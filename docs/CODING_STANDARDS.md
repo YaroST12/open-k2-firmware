@@ -5,7 +5,8 @@ status: `docs/ROADMAP.md`.
 
 1. **Self-contained drivers.** One header plus one .cpp per driver, in its own `k2::` namespace. A driver owns its pins,
    registers, clocks, DMA and IRQ setup and exposes a small init/poll/read API. Other code uses only that API; reaching into
-   another driver's registers or globals is a bug. Protocol and calculation logic is pure code over buffers and values.
+   another driver's registers or globals is a bug. A module keeps its mutable state in one zero-initialised `constinit` struct
+   (`st.x`), not loose file-scope globals: smaller and faster code (one base register); new state is a new member. Protocol and calculation logic is pure code over buffers and values.
 2. **C++23 bare metal.** Flags `-std=c++23 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit`. No
    `new`/`delete`, no heap, no `<vector>`, `<string>`, `<iostream>`, `<format>`, `std::function`. Registers through
    `constexpr` addresses. ISRs, the vector table and meta objects keep `extern "C"` plus their `section`/`used` attributes.
