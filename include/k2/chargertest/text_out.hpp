@@ -19,7 +19,7 @@ struct Out {
         if (n + 1 < cap) out[n++] = c;
         if (cap) out[n] = 0;
     }
-    void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }   // plain or K2_P
+    void str(const char* s) { strpack::for_cstr(s, [this](char c) { ch(c); }); }   // plain or K2_P
     void u(std::uint32_t v) { char t[10]; unsigned k = 0; do { t[k++] = char('0' + v % 10); v /= 10; } while (v); while (k) ch(t[--k]); }
     // v / div with the fraction (up to two digits) trimmed: 3000 mA -> 3, 3250 -> 3.25
     void frac(std::uint32_t v, std::uint32_t div) {

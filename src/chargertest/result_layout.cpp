@@ -121,6 +121,7 @@ struct TokenBuf {
         return &k;
     }
     void word(std::string_view s, Tone t) { if (Token* k = token(false, t)) put_str(k->text, sizeof k->text, s); }
+    [[gnu::noinline]] void word(const char* s, Tone t) { word(std::string_view(s), t); }   // one strlen for every C-string caller
     // `s` as plain tokens: whole words packed into tokens of at most 13 characters (what a grid cell paints), so a long label wraps onto further grid
     // lines instead of being cut. `split_at_number`: the first word that starts with a digit opens a new token ("via PPS" |
     // "5-20V 5A"), keeping a range and its current together.
@@ -327,6 +328,9 @@ struct Sink {
     }
 
     [[gnu::noinline]] void word(std::string_view s, Tone t) { TokenBuf tb = buf(); tb.word(s, t); }
+    // C-string forms: a literal or K2_P passes one pointer, the length is taken once here (not inlined per call site).
+    [[gnu::noinline]] void word(const char* s, Tone t) { word(std::string_view(s), t); }
+    void begin(CompactKind kind, const char* label, Tone label_tone, A a, uint16_t mv = 0) { begin_cstr(kind, label, label_tone, a, mv); }
     [[gnu::noinline]] void phrase(std::string_view s, Tone t, bool split_at_number) { TokenBuf tb = buf(); tb.phrase(s, t, split_at_number); }
     [[gnu::noinline]] void begin_cstr(CompactKind kind, const char* label, Tone label_tone, A a, uint16_t mv = 0) {
         begin(kind, label ? std::string_view(label) : std::string_view{}, label_tone, a, mv);

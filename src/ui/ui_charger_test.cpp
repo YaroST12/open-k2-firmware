@@ -227,7 +227,7 @@ void put_off(StrBufBase& b, const ctsweep::View& v, const ct::Step& s) {
 // A verdict word in sentence case ("CAUTION" -> "Caution", "NOT OFFERED" -> "Not offered"): a note or a toast, never an upper-case head.
 void put_sentence(StrBufBase& b, const char* word) {
     bool first = true;
-    strpack::for_chars(word, [&](char c) { b.put_char(first || c < 'A' || c > 'Z' ? c : char(c - 'A' + 'a')); first = false; });
+    strpack::for_cstr(word, [&](char c) { b.put_char(first || c < 'A' || c > 'Z' ? c : char(c - 'A' + 'a')); first = false; });
 }
 // ": <reason>" behind a step's verdict word: the tracking deviation, the walk's caution, else the refusal or skip words (none for a pass).
 void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view) {
@@ -2755,7 +2755,7 @@ void ChargerTestPage::paint_waiting(uint32_t now) {
         if (!bg.admit(1600)) return;
         gfx_text(c, kLabelFont, 6, 26, "VBUS", kDim, kBg);
         gfx_fill(c, 0, 84, c.w, 2, kRule);
-        static constexpr const char *kTags[2][2] = {{"CC1", "CC2"}, {"D+", "D-"}};
+        static constexpr std::string_view kTags[2][2] = {{"CC1", "CC2"}, {"D+", "D-"}};   // views: no strlen per label
         for (int i = 0; i < 2; ++i) {
             const int16_t y = static_cast<int16_t>(86 + i * 26);
             gfx_text(c, kSmall, 6, static_cast<int16_t>(y + 6), kTags[i][0], kDim, kBg);
