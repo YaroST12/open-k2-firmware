@@ -82,19 +82,24 @@ inline Result evaluate(const twin::Twin& sink, const pd::SourceCaps& caps, std::
     if (!caps.valid || caps.num_pdos == 0) return res;
 
     pd::Pdo sink_pdos[twin::kMaxSinkPdos];
-    const std::size_t ns = std::min<std::size_t>(sink.num_pdos, twin::kMaxSinkPdos);
+    std::size_t ns = std::min<std::size_t>(sink.num_pdos, twin::kMaxSinkPdos);
     for (std::size_t j = 0; j < ns; ++j) sink_pdos[j] = pd::decode_pdo(sink.pdos[j]);
-    const bool valid_sink_list = ns != 0 && sink_pdos[0].type == pd::PdoType::Fixed && sink_pdos[0].max_mv == pd::kVsafe5vMv;
+    const bool use_list = ns == 0 || (sink_pdos[0].type == pd::PdoType::Fixed && sink_pdos[0].max_mv == pd::kVsafe5vMv);
     const bool fixed_first = sink.pref == twin::KindPref::Fixed;
 
-    // Request-only twin support: decode its sniffed Request once if it has no sink PDO list.
-    pd::Pdo req_sp{};
-    pd::Rdo req_r{};
-    bool req_only = false;
+    // A twin with no sink PDO list, made from its sniffed Request: the Request stands in as its one sink PDO (the fixed level, or the PPS
+    // voltage it asked for, at the operating current it asked for), so the candidate rules below match it like a listed one.
     if (ns == 0 && sink.has_request()) {
-        req_sp = pd::decode_pdo(sink.rdo_pdo);
-        req_r = pd::decode_rdo(sink.rdo, &req_sp);
-        req_only = req_r.op_ma != 0 && (req_sp.type == pd::PdoType::Fixed || req_sp.type == pd::PdoType::Pps);
+        const pd::Pdo sp = pd::decode_pdo(sink.rdo_pdo);
+        const pd::Rdo r = pd::decode_rdo(sink.rdo, &sp);
+        if (r.op_ma != 0 && (sp.type == pd::PdoType::Fixed || sp.type == pd::PdoType::Pps)) {
+            pd::Pdo& s = sink_pdos[0];
+            s = pd::Pdo{};
+            s.type = sp.type;
+            s.min_mv = s.max_mv = sp.type == pd::PdoType::Fixed ? sp.max_mv : r.mv;
+            s.max_ma = r.op_ma;
+            ns = 1;
+        }
     }
 
     const twin::Facts uncapped{};
@@ -117,29 +122,13 @@ inline Result evaluate(const twin::Twin& sink, const pd::SourceCaps& caps, std::
 
         twin::detail::Cand raw_best;
         twin::detail::Cand lim_best;
-        if (valid_sink_list) {
+        if (use_list) {
             for (std::size_t j = 0; j < ns; ++j) {
                 twin::detail::Cand c;
                 if (twin::detail::candidate(p, row.pos, sink_pdos[j], uncapped, c) && twin::detail::better(c, raw_best, fixed_first))
                     raw_best = c;
                 if (twin::detail::candidate(p, row.pos, sink_pdos[j], facts, c) && twin::detail::better(c, lim_best, fixed_first))
                     lim_best = c;
-            }
-        } else if (req_only && p.type == req_sp.type) {
-            const bool match = req_sp.type == pd::PdoType::Fixed ? (p.max_mv == req_sp.max_mv)
-                                                                 : (req_r.mv >= p.min_mv && req_r.mv <= p.max_mv);
-            if (match) {
-                const std::uint16_t mv = req_sp.type == pd::PdoType::Fixed ? p.max_mv : req_r.mv;
-                raw_best.kind = twin::detail::kind_at(p, mv);
-                raw_best.mv = mv;
-                raw_best.ma = std::min(p.max_ma, req_r.op_ma);
-                if (cable_mv == 0 || mv <= cable_mv) {
-                    const std::uint16_t lim_ma = twin::detail::clip_ma(p.max_ma, facts);
-                    lim_best.kind = raw_best.kind;
-                    lim_best.mv = mv;
-                    lim_best.ma = std::min(lim_ma, req_r.op_ma);
-                    lim_best.cable_clip = lim_ma < std::min(p.max_ma, req_r.op_ma);
-                }
             }
         }
 

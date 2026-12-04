@@ -186,11 +186,56 @@ static void test_request_only_and_empty_caps() {
     CHECK_EQ(re.src_max_w, 0u);
 }
 
+// Request-only twins on rows other than the pick: a PPS Request matches every PPS range holding its voltage, a fixed one every
+// level at its voltage; the cable caps the current or blocks the voltage as for a listed sink PDO.
+static void test_request_only_other_rows() {
+    twin::Twin pps;
+    pps.rdo_pdo = pps_pdo(3300, 11000, 3000);
+    pps.rdo = pd::rdo_pps(2, 9000, 2000, false);
+    const auto caps = make_caps({fixed_pdo(5000, 3000), pps_pdo(3300, 11000, 3000), pps_pdo(3300, 21000, 5000), fixed_pdo(9000, 3000)});
+    const auto r = compat::evaluate(pps, caps, 0, 20000, 3000);
+    CHECK_EQ(r.outcome.pos, 2u);
+    CHECK_EQ(r.rows[0].verdict, compat::PdoVerdict::Unused);
+    CHECK_EQ(r.rows[1].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r.rows[2].verdict, compat::PdoVerdict::Ok);
+    CHECK_EQ(r.rows[2].got_mv, 9000u);
+    CHECK_EQ(r.rows[2].got_ma, 2000u);
+    CHECK_EQ(r.rows[3].verdict, compat::PdoVerdict::Unused);   // a fixed 9 V level is not a PPS Request's kind
+
+    twin::Twin fix;
+    fix.rdo_pdo = fixed_pdo(20000, 5000);
+    fix.rdo = pd::rdo_fixed(2, 4000, 4000, false);
+    const auto cf = make_caps({fixed_pdo(5000, 3000), fixed_pdo(20000, 5000), fixed_pdo(20000, 5000), pps_pdo(3300, 21000, 5000)});
+    const auto rf = compat::evaluate(fix, cf, 0, 20000, 3000);
+    CHECK_EQ(rf.outcome.pos, 2u);
+    CHECK_EQ(rf.rows[2].verdict, compat::PdoVerdict::CableCaps);
+    CHECK_EQ(rf.rows[2].got_mv, 20000u);
+    CHECK_EQ(rf.rows[2].got_ma, 3000u);
+    CHECK_EQ(rf.rows[2].cap_ma, 3000u);
+    CHECK_EQ(rf.rows[3].verdict, compat::PdoVerdict::Unused);
+    const auto rf5 = compat::evaluate(fix, cf, 0, 20000, 5000);
+    CHECK_EQ(rf5.rows[2].verdict, compat::PdoVerdict::Ok);
+    CHECK_EQ(rf5.rows[2].got_ma, 4000u);
+
+    twin::Twin hi;   // PPS at 21 V: a 20 V cable blocks it everywhere, so there is no pick
+    hi.rdo_pdo = pps_pdo(3300, 21000, 5000);
+    hi.rdo = pd::rdo_pps(2, 21000, 3000, false);
+    const auto rh = compat::evaluate(hi, cf, 0, 20000, 3000);
+    CHECK_EQ(rh.outcome.kind, twin::Kind::None);
+    CHECK_EQ(rh.rows[1].verdict, compat::PdoVerdict::Unused);
+    CHECK_EQ(rh.rows[3].verdict, compat::PdoVerdict::CableCaps);
+    CHECK_EQ(rh.rows[3].got_mv, 0u);
+    CHECK_EQ(rh.rows[3].cap_ma, 3000u);
+    const auto rh50 = compat::evaluate(hi, cf, 0, 50000, 5000);
+    CHECK_EQ(rh50.rows[3].verdict, compat::PdoVerdict::Pick);
+}
+
 int main() {
     test_builtin_and_record_cables();
     test_laptop_on_100w_charger();
     test_pps_phone_marks_non_pick_cable_caps();
     test_epr_and_voltage_cable_cap();
     test_request_only_and_empty_caps();
+    test_request_only_other_rows();
     return test_report("test_compat");
 }
