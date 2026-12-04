@@ -297,7 +297,7 @@ protected:
     struct KvStatic {
         const kit::KvLayout *layout;
         const uint8_t *chars;
-        const char *(*label)(int);
+        const char *const *labels;   // nullptr: memstat::row_label (a table, not a callback: the stack gate follows no PageBase indirect call)
         uint32_t marks;   // kv_ground_row's verdict-marker rows
         uint8_t rows;
         bool top_fill;    // also clears the band above kBodyY

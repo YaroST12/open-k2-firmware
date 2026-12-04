@@ -723,7 +723,7 @@ bool PageBase::kv_static(const KvStatic &s, Field *val, uint8_t &step, Elem &foo
         const int row_h = L.pitch + (i + 1 == rows ? 1 : 0);
         const int cost = ctx_.blank ? 900 : static_cast<int>(c.w) * row_h;
         if (bg && !bg->admit(cost, true)) return first;
-        const char *label = s.label(i);
+        const char *label = s.labels ? s.labels[i] : memstat::row_label(static_cast<memstat::Row>(i));
         if (!ctx_.blank) kit::kv_ground_row(c, L, label, i, s.chars, s.marks);
         kit::kv_static_row(c, L, label, i, i + 1 == rows);
         step++;
@@ -748,8 +748,7 @@ bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
 }
 
 void DiagPage::draw_static() {
-    static constexpr KvStatic kSpec{&kDgLayout, kDgValueChars, [](int i) { return kDgLabel[i]; },
-                                    (1u << 0) | (1u << 3) | (1u << 6), kRows, false, true};
+    static constexpr KvStatic kSpec{&kDgLayout, kDgValueChars, kDgLabel, (1u << 0) | (1u << 3) | (1u << 6), kRows, false, true};
     if (kv_static(kSpec, val_, static_step_, foot_)) marks_ = 0xFF;
 }
 
@@ -874,8 +873,7 @@ constexpr std::array<uint8_t, memstat::kRows> kMemValueChars = [] {
 }  // namespace
 
 void MemoryPage::draw_static() {
-    static constexpr KvStatic kSpec{&kMemLayout, kMemValueChars.data(),
-                                    [](int i) { return memstat::row_label(static_cast<memstat::Row>(i)); }, 0, kRows, true, false};
+    static constexpr KvStatic kSpec{&kMemLayout, kMemValueChars.data(), nullptr, 0, kRows, true, false};
     kv_static(kSpec, val_, static_step_, foot_);
 }
 
