@@ -22,8 +22,10 @@
  10 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
             g++ and once with clang (extras: float casts, local bounds, sign change); any report from our code or any
             failed test fails; incremental in build/san-gcc and build/san-clang
- 11 size    report against tools/size_baseline.txt; over +5 % text is a WARNING, not a failure. Also "image free N B"
-            (0x080CB000 minus the image end): a WARNING under 4096 B, a failure under 512 B
+ 11 size    "image free N B" (0x080CB000 minus the image end): a WARNING under 4096 B, a failure under 512 B; deltas against
+            the branch's last passing gate (runs/size-track/last-gate-<branch>.txt in the main checkout: a WARNING when text
+            grew more than 1024 B) and HEAD~1's size_track snapshot; tools/size_baseline.txt reported as the release
+            reference. A passing gate rewrites last-gate-<branch>.txt and snapshots its build (size_track.py snap)
  12 perf    the on-device `selftest` (3 runs, per-check minimum cycles) against tools/perf_baseline.json, on the build
             that is ON the K2 now (the gate runs before a flash and never flashes): fails on a FAIL line, a zw 1 -> 0,
             or a check slower than baseline + tolerance; SKIPPED (never failed, repeated after "GATE PASSED") when no
@@ -60,7 +62,6 @@ ROOT = Path(__file__).resolve().parent.parent
 IMAGE = "open-k2-builder:latest"
 ELF = "build/open_k2.elf"
 BASELINE = ROOT / "tools/size_baseline.txt"
-SIZE_WARN_PCT = 5.0
 RAM_TOP = 0x20018000          # 96 KB mapped (never touch SRAM above it)
 MIN_STACK_BYTES = 8192        # coarse floor: .bss end to RAM top (guard + PSP + MSP); the depth check below is the real one
 STACK_MARGIN = 1024           # PSP bytes left over after the worst main-loop path plus one exception frame
@@ -256,25 +257,61 @@ FREE_WARN = 4096               # image free below this: WARNING
 FREE_FAIL = 512                # image free below this: the gate fails
 
 
+def image_end(sym):
+    """The image end in flash (.data's load bytes close it); KeyError when a symbol is missing."""
+    return sym["_sidata"] + sym["_edata"] - sym["_sdata"]
+
+
 def image_free(sym):
-    """(line, warn, fail) for the flash left between the image end (.data's load bytes end it) and APP_END."""
+    """(line, warn, fail) for the flash left between the image end and APP_END."""
     try:
-        end = sym["_sidata"] + sym["_edata"] - sym["_sdata"]
+        free = APP_END - image_end(sym)
     except KeyError as e:
         return f"  image free: {e.args[0]} missing from the ELF", False, True
-    free = APP_END - end
     return f"  image free {free} B (to 0x{APP_END:08X})", FREE_FAIL <= free < FREE_WARN, free < FREE_FAIL
 
 
-def size_report(now, base):
+# The moving baseline: the last passing gate of this checkout's branch (runs/size-track/last-gate-<branch>.txt in the main
+# checkout, written when the gate passes) and HEAD~1's size_track snapshot. tools/size_baseline.txt is the release reference.
+STEP_WARN_B = 1024             # one change growing text by more than this against the last passing gate: WARNING
+LAST_KEYS = ("text", "data", "bss", "free")
+
+
+def format_last_gate(now):
+    return " ".join(f"{k}={now[k]}" for k in LAST_KEYS) + "\n"
+
+
+def parse_last_gate(text):
+    d = {k: int(v) for k, v in re.findall(r"(text|data|bss|free)=(-?\d+)", text)}
+    return d if set(d) == set(LAST_KEYS) else None
+
+
+def last_gate_path(store, branch):
+    return Path(store) / f"last-gate-{re.sub(r'[^A-Za-z0-9._-]', '-', branch)}.txt"
+
+
+def moving_report(now, last, parent):
+    """(lines, warn): `now` against the last passing gate (dict or None) and HEAD~1's snapshot (dict or None)."""
     lines, warn = [], False
-    for k in ("text", "data", "bss"):
-        d = now[k] - base[k]
-        pct = 100.0 * d / base[k] if base[k] else 0.0
-        lines.append(f"  {k:5} {now[k]:8} (baseline {base[k]:8}, {d:+d}, {pct:+.1f} %)")
-        if k == "text" and pct > SIZE_WARN_PCT:
-            warn = True
+    if last:
+        d = {k: now[k] - last[k] for k in ("text", "data", "bss")}
+        lines.append(f"  vs last passing gate: text {d['text']:+d} B, data {d['data']:+d} B, bss {d['bss']:+d} B, "
+                     f"image free {last['free']} -> {now['free']} B")
+        warn = d["text"] > STEP_WARN_B
+    else:
+        lines.append("  vs last passing gate: none on this branch yet")
+    if parent:
+        pf = parent["totals"]["free"]
+        lines.append(f"  vs HEAD~1 ({parent['meta']['version']}): image {pf - now['free']:+d} B, image free {pf} -> {now['free']} B")
+    else:
+        lines.append("  vs HEAD~1: no size_track snapshot")
     return lines, warn
+
+
+def release_report(now, base):
+    """The release reference (tools/size_baseline.txt, --update-baseline): reported, never a warning."""
+    return ["  release reference (tools/size_baseline.txt): "
+            + ", ".join(f"{k} {now[k]} ({now[k] - base[k]:+d})" for k in ("text", "data", "bss"))]
 
 
 # ---- steps ---------------------------------------------------------------------------------------
@@ -457,7 +494,28 @@ def failed_tests(log):
     return ("failing:\n" + "\n".join(names) + "\n---\n" if names else "") + "\n".join(lines[-25:])
 
 
+SIZE_NOW = None   # this run's {text, data, bss, free}, recorded as the branch's last passing gate when the gate passes
+
+
+def size_store():
+    import size_track   # the main checkout's runs/size-track (shared by every worktree)
+    return size_track.store_dir()
+
+
+def parent_snapshot(store):
+    """HEAD~1's size_track snapshot (a clean or -ovf one), or None."""
+    import size_track
+    sha = run(["git", "rev-parse", "--short=8", "HEAD~1"]).stdout.strip()
+    cands = [p for pat in (f"*-{sha}_*.json.gz", f"*-{sha}-ovf_*.json.gz") for p in Path(store).glob(pat)] if sha else []
+    return size_track.load(max(cands, key=lambda p: p.stat().st_mtime)) if cands else None
+
+
+def current_branch():
+    return run(["git", "rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip() or "HEAD"
+
+
 def step_size():
+    global SIZE_NOW
     now = parse_size(docker_tool("arm-none-eabi-size", ELF))
     if "--update-baseline" in sys.argv:
         BASELINE.write_text(f"# arm-none-eabi-size of build/open_k2.elf (one image, all USB modes); update with "
@@ -465,17 +523,37 @@ def step_size():
                             f"text={now['text']} data={now['data']} bss={now['bss']}\n")
         print("  baseline updated")
         return
-    lines, warn = size_report(now, parse_baseline(BASELINE.read_text()))
-    print("\n".join(lines))
-    if warn:
-        print(f"  WARNING: text grew more than {SIZE_WARN_PCT:g} % over the baseline. Explain the growth "
-              "in the commit body (Key Changes), or update the baseline if it is intended.")
     line, low, fail = image_free(parse_symbols(docker_tool("arm-none-eabi-nm", ELF)))
     print(line)
     if fail:
         raise GateError(f"image free under {FREE_FAIL} B: the next feature cannot link; trim flash first")
+    now["free"] = int(re.search(r"free (-?\d+) B", line).group(1))
+    store = size_store()
+    lp = last_gate_path(store, current_branch())
+    lines, warn = moving_report(now, parse_last_gate(lp.read_text()) if lp.exists() else None, parent_snapshot(store))
+    print("\n".join(lines + release_report(now, parse_baseline(BASELINE.read_text()))))
     if low:
         print(f"  WARNING: image free under {FREE_WARN} B")
+    if warn:
+        print(f"  WARNING: text grew more than {STEP_WARN_B} B since the last passing gate. Explain the growth in the "
+              "commit body (Key Changes).")
+    SIZE_NOW = now
+
+
+def record_passing_gate():
+    """A passing gate: its sizes become the branch's last-gate baseline, and its build gets a size_track snapshot (merge
+    commits too, which the post-commit hook skips). A failure here is reported, never fatal."""
+    if SIZE_NOW is None:
+        return
+    try:
+        lp = last_gate_path(size_store(), current_branch())
+        lp.write_text(format_last_gate(SIZE_NOW))
+        print(f"size baseline: {lp}")
+    except OSError as e:
+        print(f"size baseline not written: {e}")
+    r = run([sys.executable, str(ROOT / "tools/size_track.py"), "snap"])
+    print(r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else
+          f"size_track snap failed: {(r.stderr or r.stdout).strip()[-300:]}")
 
 
 def sanitize_errors(log):
@@ -635,6 +713,8 @@ def main():
             return 1
     print("\nPERF CHECK DONE" if "--perf-only" in sys.argv else
           "\nQUICK GATE PASSED (not a gate: run make gate before a merge)" if QUICK else "\nGATE PASSED")
+    if "--perf-only" not in sys.argv:
+        record_passing_gate()
     for name, reason in SKIPPED:
         print(f"*** SKIPPED: {name}: {reason}")
     return 0

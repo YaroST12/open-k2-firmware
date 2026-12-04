@@ -285,16 +285,6 @@ class Size(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(g.parse_size(SIZE), {"text": 83848, "data": 8, "bss": 20128})
 
-    def test_report_within_limit(self):
-        lines, warn = g.size_report({"text": 83848, "data": 8, "bss": 20128},
-                                    {"text": 83000, "data": 8, "bss": 20000})
-        self.assertFalse(warn)
-        self.assertIn("+848", "\n".join(lines))
-
-    def test_report_over_five_percent(self):
-        _, warn = g.size_report({"text": 90000, "data": 8, "bss": 1}, {"text": 83848, "data": 8, "bss": 1})
-        self.assertTrue(warn)
-
     def test_baseline_roundtrip(self):
         self.assertEqual(g.parse_baseline("# c\ntext=1 data=2 bss=3\n"), {"text": 1, "data": 2, "bss": 3})
 
@@ -854,6 +844,51 @@ class ImageFree(unittest.TestCase):
 
     def test_missing_symbols_are_an_error(self):
         self.assertTrue(g.image_free({})[2])
+
+
+class MovingBaseline(unittest.TestCase):
+    NOW = {"text": 812364, "data": 4, "bss": 111264, "free": 2068}
+
+    def test_last_gate_round_trip(self):
+        self.assertEqual(g.parse_last_gate(g.format_last_gate(self.NOW)), self.NOW)
+        self.assertIsNone(g.parse_last_gate("text=1\n"))           # a partial record is no baseline
+
+    def test_last_gate_path_per_branch(self):
+        self.assertEqual(g.last_gate_path(Path("/s"), "k2/compat-trim"), Path("/s/last-gate-k2-compat-trim.txt"))
+
+    def test_deltas_and_the_1024_b_step_warning(self):
+        last = {**self.NOW, "text": self.NOW["text"] - 1024, "free": 3092}
+        lines, warn = g.moving_report(self.NOW, last, None)
+        self.assertFalse(warn)
+        self.assertIn("  vs last passing gate: text +1024 B, data +0 B, bss +0 B, image free 3092 -> 2068 B", lines)
+        self.assertIn("  vs HEAD~1: no size_track snapshot", lines)
+        lines, warn = g.moving_report(self.NOW, {**last, "text": last["text"] - 1}, None)
+        self.assertTrue(warn)
+
+    def test_parent_snapshot_delta(self):
+        parent = {"meta": {"version": "1.3.0-937-272482c9"}, "totals": {"free": 2184}}
+        lines, warn = g.moving_report(self.NOW, None, parent)
+        self.assertFalse(warn)
+        self.assertIn("  vs last passing gate: none on this branch yet", lines)
+        self.assertIn("  vs HEAD~1 (1.3.0-937-272482c9): image +116 B, image free 2184 -> 2068 B", lines)
+
+    def test_a_passing_gate_records_and_snapshots(self):
+        import tempfile
+        calls = []
+        old = (g.SIZE_NOW, g.size_store, g.current_branch, g.run)
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                g.SIZE_NOW, g.size_store, g.current_branch = self.NOW, (lambda: Path(d)), (lambda: "k2/x")
+                g.run = lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "snapshot ok\n", "")
+                g.record_passing_gate()
+                self.assertEqual(g.parse_last_gate((Path(d) / "last-gate-k2-x.txt").read_text()), self.NOW)
+                self.assertEqual(calls[0][-1], "snap")
+            finally:
+                g.SIZE_NOW, g.size_store, g.current_branch, g.run = old
+
+    def test_release_reference_never_warns(self):
+        lines = g.release_report(self.NOW, {"text": 700000, "data": 4, "bss": 100000})
+        self.assertEqual(lines[0], "  release reference (tools/size_baseline.txt): text 812364 (+112364), data 4 (+0), bss 111264 (+11264)")
 
 
 if __name__ == "__main__":
