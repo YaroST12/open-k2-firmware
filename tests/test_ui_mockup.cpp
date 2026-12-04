@@ -120,6 +120,7 @@ static void ring_frames(Ui& ui, uint32_t& t) {
     static const char* const kNames[ring::kCount] = {"home", "numbers", "graph", "link", "tools", "log", "k2"};
     const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { ui.on_button(b, e, t += 100); };
     char nm[48];
+    ui.goto_page(uint8_t(Page::Detail), t); ui.goto_page(uint8_t(Page::Graphs), t);   // both two-view stops on their first view
     ui.goto_page(uint8_t(Page::Home), t); key(Button::Back);   // entered Home -> the ring view on Home
     for (int i = 0; i < ring::kCount; ++i) {
         if (i > 0) key(Button::Plus);

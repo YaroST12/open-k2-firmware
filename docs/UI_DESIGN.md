@@ -759,6 +759,9 @@ Ra guard window is full; `charger-test cancel` is BACK.
    | [+] | `Dn` (long label `Next`) | `+` | never mixed on one page; `Tab-` / `Tab+` and `Mode` are the exceptions |
    | OK | a verb of the focused item | a verb | `Open`, `Send`, `Confirm`, `Zoom`...; never `Yes` / `Again` / `Span` |
 
+   On a two-view ring stop (2026-12-05) [+] names the second view (`Ripple`, `Lines`) and [-] the first (`Trends`,
+   `Readings`), one at a time, the other key blank.
+
    A second press that confirms reads `Confirm`; the footer says what is being confirmed
    ("Above 5V! Send again"), not which key does it.
 9. **Footer tone (severity).** The footer has no icon: the band FILL states how the message should be

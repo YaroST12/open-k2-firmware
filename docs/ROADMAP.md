@@ -1554,6 +1554,18 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   Screen off after, Box 1 and Autorotate (screen turns live, Back keeps it), reboot and see the values kept; Reset boxes arm,
   wait out, arm + confirm; Scrub toast; long OK on FUSB302 opens the log QR; `k2_remote.py menu` for Memory / Display /
   Autorotate / Home boxes / Diag lands on the K2 page; heartbeat `stack_free` after a walk.
+- **Ring 9 -> 7 stops: Ripple and Lines become views** (2026-12-05, `k2/ui-views` 1fa6faad, b5152c58 from `k2/integ` 6e887278;
+  merge lab `runs/ui-merge/lab.html` #graphs / #numbers, user Q4, Q5 A, Q6 B; host tests and ARM build, not run on a K2). Ring: Home,
+  Numbers, Graph, Link, Tools, Log, K2. Entered, + shows the second view (Lines, Ripple), - the first (Readings, Trends); the strip
+  names the other view, OK keeps Zoom / Ripple settings, the masthead names the view, the rail follows it, the stop keeps the last
+  view. Readings drops CC1, CC2, D+, D- (6 receipt rows). Long Back stays stored in the nine-page numbering (an old Lines / Ripple
+  target lands on Numbers / Graph); remote list 0..6, `k2_remote settings set long_back Lines|Ripple` aliases; `page lines` /
+  `page ripple` open the merged stop on that view. A rotation no longer drops an entered Numbers / Lines to the ring. text +220 B,
+  bss 0. Renders `runs/ui-views/png/contact_sheet.png`. HW check: (1) walk the ring with + / -: 7 stops, mastheads HOME,
+  NUMBERS, GRAPHS, LINK, TOOLS, LOG, K2; (2) Numbers: OK, + -> LINES with `Readings` on -, live CC/D+/D- bars; - back; Back ->
+  ring shows LINES at the Numbers stop; (3) Graph: OK, OK cycles the zoom, + -> RIPPLE (rail V / A / W, `Trends` on -, OK opens
+  the settings, long OK holds), - back with the zoom kept; (4) Settings > Long Back cycles 7 names; a K2 whose stored target was
+  Lines or Ripple boots onto Numbers / Graph; (5) turn the K2 on an entered Numbers / Lines: it stays entered; (6) all four rotations.
 - **One kit text cell (size lever 1, second pilot)** (2026-12-04, `k2/ui-cells2` 70f06110 from `k2/integ` c097c089; full `make -j6
   test` passes, ARM `docker-build K2_WERROR=1` ok, not run on a K2). text -92 B, bss 0, hot headroom -244 B. `kit::text_cell` replaces the
   charger test's put_line body and PD Spec's / PD Stress's put_cell_raw; host renders byte-identical (1736 panels incl. PD Spec in four

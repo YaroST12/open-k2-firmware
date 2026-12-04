@@ -34,24 +34,24 @@ white on `kError` with a `kErrD` bar track, near is the orange chip with orange 
 renders the charge, ramp, idle, LAST and unplugged scenes, asserts the line and tint pixels (and their absence after LAST
 and unplugged) and the digit/tint contrast (WCAG 2.x); `K2_DUMP=dir` writes the Flow scenes for `tools/panel2png.py`.
 
-### 0.2 Navigation (ring, 2026-11-22; 9-stop update 2026-12-02)
+### 0.2 Navigation (ring, 2026-11-22; 9-stop update 2026-12-02; 7 stops with views 2026-12-05)
 
-One carousel of nine pages (Home through K2, with the unified 3-slice `6 LINK` page and dedicated `7 TOOLS` menu; Battery moved under `Tools > Other` on 2026-12-02 while preserving `Menu::Battery` wire ID). `include/k2/ui/ui_ring.hpp` is the pure model (`tests/test_ui_ring.cpp`); `Ui::ring_*` wires it.
+One carousel of seven stops (Home through K2; Numbers and Graph carry two views each, 2026-12-05, with the unified 3-slice `6 LINK` page and dedicated `7 TOOLS` menu; Battery moved under `Tools > Other` on 2026-12-02 while preserving `Menu::Battery` wire ID). `include/k2/ui/ui_ring.hpp` is the pure model (`tests/test_ui_ring.cpp`); `Ui::ring_*` wires it.
 
 ```
-Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
+Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log > K2 > (Home)
 ```
 
 | state | PLUS / MINUS | OK | short Back | long Back |
 |---|---|---|---|---|
-| Ring view (the page is shown, the masthead carries its name) | previous / next page, wrapping | enter the page (Lines and Numbers too: entered they show the navy masthead and a Back-only strip, nothing else moves) | Home | the page chosen in Settings > Long Back |
+| Ring view (the page is shown, the masthead carries its name) | previous / next page, wrapping | enter the page (Numbers too) | Home | the page chosen in Settings > Long Back |
 | Entered (the page's own rows and actions) | scroll the rows (or step Charger / Cable / Sink slice on Link) | the focused slice / row's action | up one level; at the top level back to the ring view | the ring view on the same page |
 
 - Boot lands on Home in the ring view. `Ui::goto_page`, the remote `page N`, `open_connection`, `open_place` and a started
   charger test land entered (the page was asked for by name).
-- Lines and Numbers entered (user 2026-11-29): same masthead and chrome as every entered page, strip `Back` with the other three slots blank (no cursor, no action); short Back leaves to the ring view. `goto_page` / remote `page 3`, `page 1` still show them in the ring view.
+- Two-view stops (user 2026-12-05, merge lab Q4-Q6): Numbers = Readings (`DetailPage`) | Lines (`LinesPage`); Graph = Trends (`GraphsPage`) | Ripple (`RipplePage`). Each view stays its own page and `Page` id. Entered at the top level, a short PLUS shows the second view and MINUS the first (`ring::view_flip`, `Ui::view_switch`); the strip names the other view on that key (`Lines` / `Readings`, `Ripple` / `Trends`), the other key is blank. OK keeps the view's own action (Graphs Zoom, Ripple settings, nothing on Readings / Lines). The masthead names the view (`NUMBERS` / `LINES`, `GRAPHS` / `RIPPLE`) in the ring and entered; the opposite rail is the view's own (Trends PK W / SAG V / PK A, Ripple V / A / W). The stop keeps the view last shown (`Ui::views_`, RAM, Readings / Trends at boot). Readings has no line volts (CC1, CC2, D+, D-: Lines view only); its receipt is 6 rows. `goto_page` / remote `page 1`, `page 3` show Numbers on that view in the ring view; `page 5`, `page 6` open Graph entered on that view; a rotation keeps an entered view entered.
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
-  Graph entered: OK = Zoom, PLUS / MINUS blank.
+  Graph entered: OK = Zoom, PLUS = Ripple view.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238` (no permanent bottom footer),
   three equal bands (`CHARGER` 79 px, `CABLE` 79 px, `SINK` 80 px) showing consistent `W` heroes alongside `V`/`A` when known
   (including live debounced `W`/`V`/`A` on inline links when K2 attached mid-session without sniffing PD caps or Requests),
@@ -84,8 +84,10 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
   owner's ring page (`Menu::Trigger`, `Menu::PdTrigger`, and `Menu::Battery` belong to `Pos::Tools`). A ring walk skips a target while `ports_busy()`
   refuses a menu target (charger test, release guard, twin, PD stress, PD spec, loop probe).
 - ChargerTest: Back goes up to the Charger slice's Actions; long Back stops the run and shows the Link ring page.
-- Long Back target: `/prefs.cfg` optional 9th byte (written only when non-zero and below 9; older firmware reads a 9-byte
-  file as defaults). K2 row `Long Back` picks one of the nine ring positions in the value editor; Home is the default.
+- Long Back target: `/prefs.cfg` optional 9th byte (written only when non-zero; older firmware reads a 9-byte
+  file as defaults). It keeps the nine-page numbering (`uiprefs::kNineOf`), so older firmware reads the same page; a stored
+  Lines or Ripple lands on Numbers / Graph. K2 row `Long Back` picks one of the seven ring stops in the value editor; Home is the default. The
+  remote list is 0..6; `k2_remote settings set long_back Lines|Ripple` are aliases.
 - Settings row `Huawei/Samsung` (toggle, between Test level and Long Back): OFF by default, hides the FCP, SCP and AFC
   units from the charger test (presets, Custom list, plan, Results). Stored as bit 7 of the `/prefs.cfg` orientation byte (set =
   shown, so old files read hidden); remote view flag bit 15 (set = shown).
@@ -916,7 +918,7 @@ is a real choice, the options are listed and none is marked.
 | 3 | Tools | focused row opens its hint; calmer blocked rows | the hub is opened most often; the hints are written and not shown |
 | 4 | every page | strip pair spelling, footer fill in landscape, who reads `Stop` | small, visible on every screen |
 | 5 | Loop probe, PD trigger setup | verdict marks for step results; the Waiting checklist instead of the card | brings two more run pages into the run language |
-| 6 | Lines | plain tags, one verdict row | removes pills from a normal state and a literal `...` |
+| 6 | Lines (Numbers' second view) | plain tags, one verdict row | removes pills from a normal state and a literal `...` |
 | 7 | Detail | words spelled out, fewer placeholders | read-only page, low traffic |
 | 8 | Settings, Diag, PD diagnosis | footer wording, blank keys | already close |
 
@@ -1026,7 +1028,7 @@ No current render in `runs/ui-all`. Read from the code and the 2026-11-08 render
 
 ### 7.7 Lines
 
-Render: `mock_lines.png`.
+Render: `mock_lines.png`. Since 2026-12-05 the second view of the Numbers stop (strip `Readings` on MINUS, masthead `LINES`); the only place the line volts show.
 
 | diverges | proposal |
 |---|---|
@@ -1036,7 +1038,7 @@ Render: `mock_lines.png`.
 
 ### 7.8 Detail
 
-Render: `mock_detail.png`. The grid (8 rows of 25 px, two columns) is an approved decision.
+Render: `mock_detail.png`. The grid (two columns, 24 px rows) is an approved decision; since 2026-12-05 it is the Readings view of the Numbers stop with 6 rows (Wh|PDO, Ah|Cable, Time|Max, Temp|FC, R|USB, Flow|Alt), the line cells moved to the Lines view (user, Q6 B).
 
 | diverges | proposal |
 |---|---|
