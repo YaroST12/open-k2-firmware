@@ -344,7 +344,7 @@ void fold_repeat(const Card& prev, Card& c) {
     c.last_uptime_s = uptime_s > 0xFFFFFF ? 0xFFFFFFu : uptime_s;
     if (!(c.name[0] && !c.name_auto) && name[0]) { std::memcpy(c.name, name, sizeof name); c.name_auto = name_auto; }
     if (c.id.vid == 0 && c.id.pid == 0) { c.id.vid = vid; c.id.pid = pid; }
-    if (c.id.pdp_w == 0) c.id.pdp_w = pdp_w;
+    if (pdp_w) c.id.pdp_w = pdp_w;   // the newest reading: an EPR charger first saved under its SPR power
 }
 
 [[gnu::noinline]] void build_into(Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ct::HandoverInfo h, Identity id, Context cx,

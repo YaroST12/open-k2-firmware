@@ -1537,6 +1537,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **EPR charger cards take the EPR power** (2026-12-04, `k2/epr-pdp` from `k2/integ` 0fc8b579, see `git log k2/epr-pdp`; host tests and ARM
+  `docker-build K2_WERROR=1` only, **not HW verified**; text +36 B, bss 0). The Baseus 140W was saved as "XIAOMI 100W N1": the card PDP
+  came from the SCEDB SPR PDP (byte 23); its logs show `Source_Cap_Ext ... PDP=100W EPR=140W`. `pd::probe_result` now takes max(SCEDB PDP, SCEDB EPR PDP, largest EPR offer at positions 8+);
+  no SCEDB: the largest offer as before; an SPR-only charger reads as before. Cards match by list (fp / sid), not PDP, so the old card
+  is kept; a repeat now takes the run's PDP (`fold_repeat`), an auto name follows the watts, a user name stays. HW check: Baseus 140W on
+  the top plug, quick PD test, card reads 140W and stays N1.
 - **strlen-per-site pass** (2026-12-04, `k2/size-strlen` from e0e9addf, dda19c4a..1580d72c; full `make -j6 test` passes, host renders
   byte-identical (2413 dump files), ARM `docker-build K2_WERROR=1` ok; not run on a K2). text -2316 B, bss 0: -foptimize-strlen on cold
   objects (-124), C-string overloads of gfx_text, text_width, draw_verdict, Ident/Stack add, mix, unpack, speed_short, Cat::s and

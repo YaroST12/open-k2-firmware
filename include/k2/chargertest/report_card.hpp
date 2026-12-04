@@ -102,7 +102,7 @@ struct ListTag;   // k2/chargertest/list_tag.hpp
 struct Identity {
     uint32_t fp = 0;   // 0 = unknown
     uint16_t vid = 0, pid = 0;
-    uint8_t pdp_w = 0;   // rated power of the source in watts (Source_Cap_Extended PDP, else the largest PDO); 0 = unknown
+    uint8_t pdp_w = 0;   // rated power of the source in watts (Source_Cap_Extended PDP, its EPR PDP and EPR offers when higher; else the largest PDO); 0 = unknown
     uint32_t fp_alt = 0; // not stored, not compared: fp of the same list with the volatile PDO0 DRD bit toggled (the second way to find the card); 0 = none
     uint32_t sid = 0;    // not stored, not compared: the stable charger id (list_tag.hpp stable_id): the lists of one charger are one card; 0 = unknown
     const ListTag* list = nullptr;   // not stored, not compared: the list this run saw, with its cable class (the caller's; used while saving)
