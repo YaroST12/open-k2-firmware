@@ -2656,7 +2656,8 @@ bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
     open_body(Body::NoPd);
     if (!paint_ident_dim(c, text::conn::kNoPd, line, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
-    const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(ctx_.fc), ctx_.pm_avg.current_ma, vbus_, vooc_, rp_ma};
+    // The debounced fc and current (Row D): the rows are built every tick, a raw jittering reading would repaint them.
+    const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(fc_), draw_ma_, vbus_, vooc_, rp_ma};
     return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_no_pd_rows, &bctx);
 }
 
@@ -2840,15 +2841,18 @@ void ConnectionPage::update(uint32_t now_ms) {
     cc2_ = static_cast<int32_t>(cc2_h_.commit(uint32_t(ctx_.analog ? ctx_.analog->cc2_mv : -1), now_ms));
     {   // the USB link from the debounced levels, adopted only once it holds (the classifier can flap on its own)
         const usblink::Link ul = fusb302::usb_link(dp_, dm_);
-        const uint32_t uk = ul.mbps * 64u + (uint32_t(ul.family) | uint32_t(ul.tbt) << 4 | uint32_t(ul.conf) << 8 | uint32_t(ul.source) << 12 |
-                                             uint32_t(ul.cable_limited) << 16 | uint32_t(ul.dp_4lane) << 17 | uint32_t(ul.dp) << 18 |
-                                             uint32_t(ul.billboard) << 19 | uint32_t(ul.dp_2lane) << 20 | uint32_t(ul.dp_adv) << 21 |
-                                             uint32_t(ul.tbt_adv) << 22);
+        const uint32_t uk = mix_u32(ul.mbps, uint32_t(ul.family) | uint32_t(ul.tbt) << 4 | uint32_t(ul.conf) << 8 | uint32_t(ul.source) << 12 |
+                                                       uint32_t(ul.cable_limited) << 16 | uint32_t(ul.dp_4lane) << 17 | uint32_t(ul.dp) << 18 |
+                                                       uint32_t(ul.billboard) << 19 | uint32_t(ul.dp_2lane) << 20 | uint32_t(ul.dp_adv) << 21 |
+                                                       uint32_t(ul.tbt_adv) << 22);
         if (ul_h_.commit(uk, now_ms) == uk) ul_ = ul;
     }
     vbus_ = static_cast<int32_t>(vbus_h_.commit(uint32_t(typec_vbus_mv(ctx_.pm_online, ctx_.vbus_fast_mv)), now_ms));
-    ibus_ = static_cast<int32_t>(
-        ibus_h_.commit(uint32_t(typec_ibus_ma(ctx_.pm_online, ctx_.pm_avg.current_ma)), now_ms));
+    {   // the no-PD Draw row reads the raw current taken when the quantized one commits: steady digits, no jitter
+        const auto ib = static_cast<int32_t>(ibus_h_.commit(uint32_t(typec_ibus_ma(ctx_.pm_online, ctx_.pm_avg.current_ma)), now_ms));
+        if (ib != ibus_) draw_ma_ = ctx_.pm_avg.current_ma;
+        ibus_ = ib;
+    }
     if (!ctx_.vooc.seen) vooc_ = 0;   // a session end clears the note at once
     else if (!vooc_ || uint32_t(now_ms - vooc_at_) >= kVoocNoteMs) { vooc_ = 1u << 16 | ctx_.vooc.r82; vooc_at_ = now_ms; }
 

@@ -734,9 +734,8 @@ static void test_trigger_pick_budgets() {
     }
 }
 
-// The PD page cheap pre-check (perf/match-precheck): with unchanged inputs the 10 Hz updates must
-// not run match_live() again after the page settled, the frame must stay pixel-identical, and one
-// real input change must run the expensive path exactly once more.
+// The PD page with unchanged inputs: the 10 Hz updates build the cells again (match_live runs every tick
+// since the input sigs went) and the frame stays pixel-identical; a real input change still runs it.
 static void test_match_precheck() {
     fixture();
     Ui ui;
@@ -758,7 +757,7 @@ static void test_match_precheck() {
     for (int i = 0; i < 240 * 240; i++) diff += before[i] != g_panel[i];
     std::printf("pd precheck: %u pixels changed over 50 unchanged updates\n", diff);
     CHECK_EQ(diff, 0u);
-    // A real change (a sniffed Request) runs match_live exactly once, then the pre-check holds again.
+    // A real change (a sniffed Request) runs match_live.
     g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 4;
     g_stub.contract.mv = 20000; g_stub.contract.op_ma = g_stub.contract.max_ma = 5000;
     const uint32_t c0 = g_match_live_calls;

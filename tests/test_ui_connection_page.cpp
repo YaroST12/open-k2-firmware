@@ -588,9 +588,8 @@ static void test_data_row_only_when_it_adds_something() {
     g_stub.em = {}; g_stub.contract = {}; g_stub.caps = {}; g_stub.ul = {};
 }
 
-// The signatures cover displayed inputs only: a change that never reaches the screen (the Request
-// counter, the VDM request counter) must not even run match_live, and a displayed change must run it
-// exactly once. No pixel change either way.
+// A change that never reaches the screen (the Request counter, the VDM request counter) writes no pixel;
+// a displayed change still runs match_live (the page builds its cells every tick since the input sigs went).
 static void test_non_displayed_inputs_do_not_run_match_live() {
     Ui &ui = fresh_ui();
     make_inline(ui, 50000);
@@ -3933,6 +3932,11 @@ static void test_charger_place_goes_stale_on_detach() {
     CHECK(unit_px() > 0);
     CHECK(count_px(hy0, hy1, px0, px1, kInk) > 0);
     dump_cable_place_rotations(ui, t, "k2_charger_live");
+    ui.goto_page(kConnTabAlias + 2, t += 100);           // the Device place, the same live scene
+    settle(ui, t);
+    dump_cable_place_rotations(ui, t, "k2_device_live");
+    ui.goto_page(kConnTabAlias, t += 100);
+    settle(ui, t);
     unplug_charger(ui, t);
     CHECK_EQ(held::shown_caps().valid, true);
     CHECK_EQ(cp(ui).overview_mode(), false);

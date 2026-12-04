@@ -1143,6 +1143,7 @@ private:
     };
     Held fc_h_, dp_h_, dm_h_, cc1_h_, cc2_h_, vbus_h_, ibus_h_, ul_h_;
     usblink::Link ul_{};                                // the USB link, adopted once its key held kHoldMs (Row D)
+    std::int32_t draw_ma_ = 0;                          // the raw current when ibus_ last committed (the no-PD Draw row)
     uint32_t fc_ = 0;                                   // the committed (debounced) values the paint reads
     std::int32_t dp_ = -1, dm_ = -1, cc1_ = -1, cc2_ = -1, vbus_ = -1, ibus_ = -1;
     // The inline VOOC monitor's raw note (Sink tab, no PD): 0 = no live session, else 1 << 16 | the last 0x82 reply word,
