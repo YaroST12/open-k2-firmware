@@ -1537,14 +1537,16 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
-- **Link page without input signatures (size lever 1 pilot)** (2026-12-04, `k2/ui-cells` 94b83b49 from `k2/integ` 0fc8b579; full
-  `make -j6 test` passes, ARM `docker-build K2_WERROR=1` ok, not run on a K2). text -2740 B, bss +24 B (page arena: the debounced USB
-  link). The Link page drops its input hashes (CheapSig, BodySig, EmptySig, dev_sig, survey_sig, eight mix_* helpers) and builds its
-  cells every tick; the painters' own output hashes decide what repaints. Host renders byte-identical (1660 panels), steady-link pixel
-  counts 0 as before; match_live and the row builders now run on every 10 Hz page tick (host -O0: about 41k extra instructions per
-  tick). Static stack worst path 7696 -> 7448 B. Validate on a real K2: Link Overview, Charger, Cable and Device places with a PD
-  charger under traffic (a sweep or renegotiation storm): no flicker, values update, heartbeat `stack_free`, and the main-loop pass
-  time on Link against another page (`k2_remote` perf / `[UI]` timings): the extra per-tick build must not show.
+- **Link page without input signatures (size lever 1 pilot)** (2026-12-04, `k2/ui-cells` 94b83b49 + 95ba711b from `k2/integ`
+  0fc8b579; full `make -j6 test` passes, ARM `docker-build K2_WERROR=1` ok, not run on a K2). text 801832 -> 799108 B (-2724), bss +24 B
+  (page arena: the debounced USB link). The Link page drops its input hashes (CheapSig, BodySig, EmptySig, dev_sig, survey_sig, eight
+  mix_* helpers) and builds its cells every 10 Hz page tick; the painters' own output hashes decide what repaints. The USB link, the
+  no-PD fc and draw current keep their Row D debounce. Host renders byte-identical (1664 panels incl. the Device place in four
+  rotations); steady-link and no-PD jitter content pixels 0 as before. match_live and the row builders now run every tick (host -O0:
+  about 41k extra instructions per tick; the Link code sits in the zero-wait window, hot headroom +2168 B). Static stack worst path
+  7696 -> 7448 B. Validate on a real K2: Link Overview, Charger, Cable and Device places with a PD charger under traffic (a sweep or a
+  renegotiation storm) and a no-PD charger with a load: no flicker, values update, heartbeat `stack_free`, and the main-loop pass time
+  on Link against another page (`[UI]` timings): the extra per-tick build must not show.
 - **strlen-per-site pass** (2026-12-04, `k2/size-strlen` from e0e9addf, dda19c4a..1580d72c; full `make -j6 test` passes, host renders
   byte-identical (2413 dump files), ARM `docker-build K2_WERROR=1` ok; not run on a K2). text -2316 B, bss 0: -foptimize-strlen on cold
   objects (-124), C-string overloads of gfx_text, text_width, draw_verdict, Ident/Stack add, mix, unpack, speed_short, Cat::s and
