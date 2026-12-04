@@ -1538,13 +1538,14 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 - **Remote + shell size pass, no visible change** (2026-12-04, `k2/size-remote` from 75902e54, 954e3c8e..127046d5; host tests and ARM
-  `docker-build K2_WERROR=1`, not HW verified). Image free 2684 -> 5288 B (-2604 B text; .data, .bss unchanged, hot block +4 B).
+  `docker-build K2_WERROR=1`, not HW verified). Image free 2684 -> 5292 B (-2608 B text, clean build b1c1a55b; .data, .bss, hot block unchanged).
   HID reply encoders write plain fields from 1-byte packed tables (`Writer::fields`, `kPack`), kept only where the ARM build
   measured a gain -1184 (954e3c8e, 15d4eb84); shell `same()` and lab `eq()` take the word as a C string (a string_view from a
   pointer costs a strlen per call site under -Oz) -792 / -88 (af514fd2, 50efa9da); lab Line keys/names as C strings -244
   (086e87c0); shell-access rules as 2-bit kinds + ops masks -212 (cf6324f4); lab option table as offsets -80 (127046d5). Proof:
   encoder goldens (every converted encoder, out sizes 0..58, random fills), a 1.28 M-line shell transcript and an exhaustive
-  `shell_control` check (50 M cases), base vs new byte-identical. Lead: string_view-from-literal strlen is still ~3.3 KB image-wide
+  `shell_control` check (50 M cases), base vs new byte-identical; host renders (test_ui_mockup, test_ui_charger_test, 1189 dumps)
+  identical. Lead: string_view-from-literal strlen is still ~3.3 KB image-wide
   (ui_connection_page, ui_pages, ui_twin, ui_home, ...). HW check: `k2_remote.py info/state/memory --json`, a shell session
   (`help`, `state`, `fc vooc`, `twin list`, a lab line with `--json`), the PC-link hourglass on a control request only.
 - **Compat size pass + gate image-free floor** (2026-12-04, `k2/compat-trim` from b74a2a08, a88d5db6..c559a936; host tests and ARM
