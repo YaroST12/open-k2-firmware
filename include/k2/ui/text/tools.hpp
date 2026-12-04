@@ -102,7 +102,6 @@ inline constexpr std::string_view kLimHintCut = K2_PSV("an earlier cut ends the 
 inline constexpr std::string_view kLimHints[] = {kLimHintVolts, kLimHintOff, kLimHintAmps, kLimHintCut};
 static_assert(all_fit_p(kLimHints, kLabelAdv, kit::kNoteMaxPx), "a PD limit hint is wider than its line");
 inline constexpr std::string_view kLimGo = K2_PSV("CONFIRM"), kLimGoOff = "OFF", kLimGoLive = K2_PSV("resets link");
-inline constexpr const char *kLimClosesIn = K2_P("closes in ");   // then "5s"
 static_assert(all_fit_p(kLimToasts, kLabelAdv, kToastTextPx), "a PD limit result is wider than the toast");
 
 }  // namespace k2::text::tools

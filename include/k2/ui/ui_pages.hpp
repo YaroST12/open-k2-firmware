@@ -207,6 +207,8 @@ void fc_pill_text(fastcharge::Protocol p, StrBuf<6> &out);
 
 // Shared out-of-line page helpers (implemented in src/ui/ui_pages.cpp) to avoid per-TU duplication.
 namespace pg {
+// The armed cell of a two-press confirm: "closes in Ns" under `word`, the bar draining over Ui::kConfirmWindowMs until `until`.
+void draw_countdown(kit::ActionCell &cell, std::string_view word, uint32_t until, uint32_t now);
 [[gnu::noinline]] bool put_field_buf(FieldBase &f, char *cur, PaintBudget *bg, std::string_view s,
                                      uint16_t fg = kText, uint16_t bg_col = kBg);
 inline bool put_field(FieldBase &f, PaintBudget *bg, std::string_view s, uint16_t fg = kText, uint16_t bg_col = kBg) {

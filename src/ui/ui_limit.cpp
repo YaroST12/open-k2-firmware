@@ -187,16 +187,10 @@ void ToolsPage::lim_paint() {
             go_.init({c.x, c.y, gw, c.h}, ty, th);
             off_.init({static_cast<int16_t>(c.x + gw), c.y, static_cast<int16_t>(c.w - gw), c.h}, ty, th);
         }
-        const auto armed_draw = [&](kit::ActionCell &cell, std::string_view word) {
-            const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(confirm_until_ - ctx_.now));
-            StrBuf<16> sub;
-            sub.put(tx::kLimClosesIn).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-            cell.draw_armed(word, sub.view(), std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000));
-        };
-        if (confirmed_for(1u)) armed_draw(go_, tx::kLimGo);
+        if (confirmed_for(1u)) pg::draw_countdown(go_, tx::kLimGo, confirm_until_, ctx_.now);
         else go_.draw_idle(tx::kLimGo, ctx_.ui->pd_limit_link_live() ? tx::kLimGoLive : std::string_view{}, nullptr, csel_ == 0);
         if (armed) {
-            if (confirmed_for(0u)) armed_draw(off_, tx::kLimGoOff);
+            if (confirmed_for(0u)) pg::draw_countdown(off_, tx::kLimGoOff, confirm_until_, ctx_.now);
             else off_.draw_idle(tx::kLimGoOff, {}, nullptr, csel_ == 1);
         }
         y = static_cast<int16_t>(ty + th);

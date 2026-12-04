@@ -258,6 +258,13 @@ kit::OppRailSpec PageBase::opp_rail() const {
 }
 
 
+void pg::draw_countdown(kit::ActionCell &cell, std::string_view word, uint32_t until, uint32_t now) {
+    const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(until - now));
+    StrBuf<24> sub;
+    sub.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
+    cell.draw_armed(word, sub.view(), std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000));
+}
+
 bool PageBase::scroll_event(ListView &lv, Event e, uint32_t now_ms) {
     if (e.press != Press::Short) return false;
     if (e.button != Button::Plus && e.button != Button::Minus) return false;

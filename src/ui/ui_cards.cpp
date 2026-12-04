@@ -1379,11 +1379,7 @@ void CardsPage::paint_delete(uint32_t now_ms, bool full) {
     }
     if (confirm_until_ != 0 && int32_t(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window closed
     if (confirm_until_ != 0) {
-        const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(confirm_until_ - now_ms));
-        const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
-        StrBuf<24> sub;
-        sub.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        action_.draw_armed(K2_PSV("CONFIRM"), sub.view(), permille);
+        pg::draw_countdown(action_, K2_PSV("CONFIRM"), confirm_until_, now_ms);
     } else {
         uint16_t g[rc::kMaxLists];
         const std::size_t lists = n_ > 0 ? rc::hw::group(nums_[idx_], g) : 1;   // the shown list is the one that goes

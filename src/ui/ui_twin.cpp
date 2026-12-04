@@ -1090,10 +1090,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         }
     }
     if (arm_ != Arm::None) {
-        const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(armed_until_ - now_ms));
-        StrBuf<24> sub;
-        sub.put("closes in ").put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        cell_.draw_armed("CONFIRM", sub.view(), std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000));
+        pg::draw_countdown(cell_, "CONFIRM", armed_until_, now_ms);
     } else if (run) {
         if (vbus_sig_ == 0 || static_cast<int32_t>(now_ms - vbus_next_) >= 0) {
             StrBuf<12> v;
