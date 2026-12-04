@@ -3382,15 +3382,16 @@ void ChargerTestPage::share_card() {
     if (!report_card::hw::get(s_.card_no_, card)) return;
     const std::size_t len = qrshare::records::card(card, ctx_.ui->share_buffer());
     const auto ext = report_card::hw::ext(s_.card_no_);
-    if (!s_.runner_.steps().empty() && !scratch::held()) {
-        const scratch::Lease lease("ct.share");   // k2-plain: scratch owner tag
+    // The steps block rides along when the scratch arena is free; one open_share call either way (the lease spans it).
+    std::span<const std::uint8_t> blk;
+    const bool lease = !s_.runner_.steps().empty() && !scratch::held();
+    if (lease) {
+        scratch::acquire("ct.share");   // k2-plain: scratch owner tag
         const std::span<std::uint8_t> sbuf(scratch::arena(), report_card::steps::kMaxBlob);
-        const std::size_t sn = report_card::steps::encode(s_.runner_.steps(), sbuf);
-        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, s_.card_name_[0] ? s_.card_name_ : "Card", len, ctx_.now,
-                            ext, sbuf.first(sn));
-        return;
+        blk = sbuf.first(report_card::steps::encode(s_.runner_.steps(), sbuf));
     }
-    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, s_.card_name_[0] ? s_.card_name_ : "Card", len, ctx_.now, ext);
+    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, s_.card_name_[0] ? s_.card_name_ : "Card", len, ctx_.now, ext, blk);
+    if (lease) scratch::release();
 }
 
 void ChargerTestPage::draw_static() {
