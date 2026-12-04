@@ -1116,11 +1116,6 @@ private:
     bool guard_primed_ = false;
     StrBuf<28> op_;                      // last action message, shown in the status bar until op_until_
     uint32_t op_until_ = 0;
-    uint32_t sig_ = 0;
-    bool sig_valid_ = false;
-    bool body_pending_ = false;            // a sliced paint_empty/paint_body did not finish on the last tick
-    bool match_valid_ = false;             // cached g_last_match matches cheap_sig_ across resumed body slices
-    uint32_t cheap_sig_ = 0;               // scalar pre-check signature; only meaningful while sig_valid_
     // What the body area shows, so a changed row repaints alone: the kind, its tab, its row count and one hash per
     // painted row (key, value, colour, cut, dim). 40 bytes, no copy of the text.
     static constexpr int kBodyRows = 9;
@@ -1146,7 +1141,8 @@ private:
             return value;
         }
     };
-    Held fc_h_, dp_h_, dm_h_, cc1_h_, cc2_h_, vbus_h_, ibus_h_;
+    Held fc_h_, dp_h_, dm_h_, cc1_h_, cc2_h_, vbus_h_, ibus_h_, ul_h_;
+    usblink::Link ul_{};                                // the USB link, adopted once its key held kHoldMs (Row D)
     uint32_t fc_ = 0;                                   // the committed (debounced) values the paint reads
     std::int32_t dp_ = -1, dm_ = -1, cc1_ = -1, cc2_ = -1, vbus_ = -1, ibus_ = -1;
     // The inline VOOC monitor's raw note (Sink tab, no PD): 0 = no live session, else 1 << 16 | the last 0x82 reply word,
