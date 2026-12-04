@@ -60,7 +60,7 @@ private:
 
 class ListView {
 public:
-    static constexpr int kMaxRows = 10;
+    static constexpr int kMaxRows = 14;   // the dense lists (16 px, 14 px timeline) show up to 14 rows
     static constexpr int kBarW = 3;   // scrollbar width: the right-most px of the list surface
     // Draws row `index` into `f`, which sits at `r` (surface coordinates) and is already
     // initialised for the row. `highlighted` marks the highlight row (-1 = none by default).
