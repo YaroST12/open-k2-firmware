@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/chargertest/step_label.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/chargertest/text_out.hpp"
 #include "k2/pd/pd.hpp"
 
 namespace k2::step_label {
@@ -11,14 +12,8 @@ using A = ct::Algorithm;
 void TextOut::put(char c) { if (t.len + 1 < kMax) t.s[t.len++] = c; t.s[t.len] = 0; }
 void TextOut::put(const char* s) { put(std::string_view(s)); }
 void TextOut::put(std::string_view s) { strpack::for_chars(s, [this](char c) { put(c); }); }
-void TextOut::num(unsigned v) { char d[10]; int k = 0; do { d[k++] = char('0' + v % 10); v /= 10; } while (v && k < 10); while (k) put(d[--k]); }
-void TextOut::milli(unsigned v) {
-    num(v / 1000);
-    if (const unsigned frac = v % 1000 / 10) {
-        put('.'); put(char('0' + frac / 10));
-        if (frac % 10) put(char('0' + frac % 10));
-    }
-}
+void TextOut::num(unsigned v) { report_card::detail::Out o{t.s, kMax, t.len}; o.u(v); t.len = o.n; }   // the card's digits
+void TextOut::milli(unsigned v) { report_card::detail::Out o{t.s, kMax, t.len}; o.frac(v, 1000); t.len = o.n; }   // "1.5", "20.25"
 
 namespace {
 using Out = TextOut;

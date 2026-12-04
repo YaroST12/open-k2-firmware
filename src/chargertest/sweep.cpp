@@ -4,6 +4,7 @@
 #include <string_view>
 #include "k2/core/hot.h"
 #include "k2/core/strpack.hpp"
+#include "k2/chargertest/text_out.hpp"
 
 namespace k2::ctsweep {
 
@@ -189,76 +190,53 @@ size_t format_point(unsigned set_mv, int measured_mv, std::span<char> out) {
     if (out.empty()) return 0;
     const unsigned got = measured_mv > 0 ? unsigned(measured_mv) : 0u;
     const int err = std::clamp(int(got) - int(set_mv), -9999, 9999);
-    size_t n = 0;
-    auto put = [&](std::string_view t) { strpack::for_chars(t, [&](char c) { if (n + 1 < out.size()) out[n++] = c; }); };
-    auto num = [&](unsigned v, unsigned min_digits) {
-        char t[10]; unsigned k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while ((v || k < min_digits) && k < sizeof t);
-        while (k) { const char c = t[--k]; put({&c, 1}); }
-    };
+    report_card::detail::Out o{out.data(), out.size()};   // the card's writer (text_out.hpp)
     auto volts = [&](unsigned mv) {   // 10 mV resolution, always two decimals: 12.30
         const unsigned r = (mv + 5) / 10;
-        num(r / 100, 1); put("."); num(r % 100, 2); put("V");
+        o.u(r / 100); o.ch('.');
+        if (r % 100 < 10) o.ch('0');
+        o.u(r % 100); o.ch('V');
     };
-    put("req "); volts(set_mv);
-    put(K2_P("  got ")); volts(got);
-    put(K2_P("  err")); put(err < 0 ? "-" : "+"); num(unsigned(err < 0 ? -err : err), 1); put("mV");
-    if (n < out.size()) out[n] = 0;
-    return n;
+    o.str("req "); volts(set_mv);
+    o.str(K2_P("  got ")); volts(got);
+    o.str(K2_P("  err")); o.ch(err < 0 ? '-' : '+'); o.u(unsigned(err < 0 ? -err : err)); o.str("mV");
+    return o.n;
 }
 
 size_t format_mv(unsigned mv, std::span<char> out) {
     if (out.empty()) return 0;
     const unsigned r = (mv + 5) / 10 * 10;   // 10 mV resolution
     unsigned whole = r / 1000, frac = (r / 10) % 100;
-    size_t n = 0;
-    auto put = [&](char c) { if (n + 1 < out.size()) out[n++] = c; };
-    auto num = [&](unsigned v) {
-        char t[8]; unsigned k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v && k < 8);
-        while (k) put(t[--k]);
-    };
-    num(whole);
-    put('.');
-    const char d2 = char('0' + frac % 10), d1 = char('0' + frac / 10);
-    if (frac % 10) { put(d1); put(d2); }   // two decimals: 19.75
-    else { put(d1); }                        // one decimal kept: 19.9, 20.0
-    if (n < out.size()) out[n] = 0;
-    return n;
+    report_card::detail::Out o{out.data(), out.size()};
+    o.u(whole);
+    o.ch('.');
+    o.ch(char('0' + frac / 10));
+    if (frac % 10) o.ch(char('0' + frac % 10));   // two decimals: 19.75; one decimal kept: 19.9, 20.0
+    return o.n;
 }
 
 size_t format_summary(const Summary& s, std::span<char> out) {
     if (out.empty()) return 0;
-    size_t n = 0;
-    auto put = [&](std::string_view t) { strpack::for_chars(t, [&](char c) { if (n + 1 < out.size()) out[n++] = c; }); };
-    auto mv = [&](unsigned v) { char b[12]; const size_t k = format_mv(v, {b, sizeof b}); put({b, k}); };
+    report_card::detail::Out o{out.data(), out.size()};
+    const auto put = [&](const char* t) { o.str(t); };
+    auto mv = [&](unsigned v) { char b[12]; format_mv(v, {b, sizeof b}); o.str(b); };
     if (!s.points) { put(K2_P("no points")); }
     else {
         put(K2_P("peak ")); mv(s.peak_mv); put(K2_P(" V at ")); mv(s.peak_at_mv); put(" V");
         if (s.fold_mv) { put(K2_P(", folds back to ")); mv(s.fold_mv); put(K2_P(" V from ")); mv(s.fold_from_mv); put(" V"); }
     }
-    if (n < out.size()) out[n] = 0;
-    return n;
+    return o.n;
 }
 
 // A level in mV as tenths of a volt, nearest: 19419 -> 194 ("19.4"). The card and the web round the same way (100 mV units).
 size_t format_fold(const Summary& s, std::span<char> out) {
     if (out.empty()) return 0;
     if (!s.fold_mv) { out[0] = 0; return 0; }
-    size_t n = 0;
-    auto put = [&](std::string_view t) { strpack::for_chars(t, [&](char c) { if (n + 1 < out.size()) out[n++] = c; }); };
-    auto tenths = [&](unsigned mv) {
-        const unsigned t = (mv + 50) / 100;
-        char d[8]; unsigned k = 0, w = t / 10;
-        do { d[k++] = char('0' + w % 10); w /= 10; } while (w && k < sizeof d);
-        while (k) { const char c = d[--k]; put({&c, 1}); }
-        if (t % 10) { const char f[2] = {'.', char('0' + t % 10)}; put({f, 2}); }   // "19.4V", "20V" (the card's put_volts reads the same)
-        put("V");
-    };
-    put(K2_P("folds to ")); tenths(s.fold_mv);
-    put(K2_P(" above ")); tenths(s.fold_ok_mv ? s.fold_ok_mv : s.fold_from_mv > kStepMv ? s.fold_from_mv - kStepMv : 0u);
-    if (n < out.size()) out[n] = 0;
-    return n;
+    report_card::detail::Out o{out.data(), out.size()};
+    const auto tenths = [&](unsigned mv) { o.volts((mv + 50) / 100); };   // "19.4V", "20V" (the card's put_volts reads the same)
+    o.str(K2_P("folds to ")); tenths(s.fold_mv);
+    o.str(K2_P(" above ")); tenths(s.fold_ok_mv ? s.fold_ok_mv : s.fold_from_mv > kStepMv ? s.fold_from_mv - kStepMv : 0u);
+    return o.n;
 }
 
 }  // namespace k2::ctsweep

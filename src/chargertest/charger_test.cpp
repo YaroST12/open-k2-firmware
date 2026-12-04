@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/chargertest/charger_test.hpp"
 #include "k2/chargertest/prog_check.hpp"
+#include "k2/chargertest/text_out.hpp"
 #include "k2/core/fmt.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
@@ -109,10 +110,9 @@ const char* name(State s) {
     static constexpr const char* names[] = {K2_P("Setup"), K2_P("Verify 5V"), K2_P("Negotiating"), "Hold", K2_P("Return to 5V"), K2_P("Complete"), K2_P("Stopped"), K2_P("UNSAFE: unplug source"), K2_P("Detach charger"), K2_P("Initializing..."), K2_P("SVOOC ceiling")};
     return names[static_cast<unsigned>(s)];
 }
-const char* name(Unit u) {
-    static constexpr const char* names[] = {"PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", K2_P("SVOOC"), K2_P("SVOOC65"), "UFCS", "VIVO", K2_P("PD low")};
-    static_assert(std::size(names) == unsigned(Unit::Count));
-    return u < Unit::Count ? names[static_cast<unsigned>(u)] : "?";
+[[gnu::noinline]] const char* name(Unit u) {   // a unit below PdLow is its group (one name table)
+    static_assert(unsigned(Unit::PdLow) == unsigned(Group::Count) && unsigned(Unit::PdLow) + 1 == unsigned(Unit::Count));
+    return u == Unit::PdLow ? K2_P("PD low") : name(static_cast<Group>(u));
 }
 const char* name(Mode m) { return m == Mode::Pd ? "PD" : K2_P("legacy"); }
 namespace {
@@ -254,30 +254,23 @@ const char* reason_words(const Step& s) {
 }
 size_t caution_text(const Step& s, std::span<char> out) {
     if (out.empty()) return 0;
-    size_t n = 0;
-    const auto put = [&](char c) { if (n + 1 < out.size()) out[n++] = c; };
-    const auto word = [&](const char* t) { strpack::for_chars(t, put); };
+    report_card::detail::Out o{out.data(), out.size()};
+    out[0] = 0;   // the empty text when nothing below applies
     if (s.reason == Reason::StepResolution) {
-        if (!s.detail) word(K2_P("steps ignored"));
+        if (!s.detail) o.str(K2_P("steps ignored"));
         else {
-            const unsigned mv = s.detail >= 50 ? (s.detail + 5u) / 10u * 10u : s.detail;
-            char d[4]; unsigned k = 0, v = mv;
-            word(K2_P("steps "));
-            do { d[k++] = char('0' + v % 10); v /= 10; } while (v);
-            while (k) put(d[--k]);
-            word(K2_P("mV, not "));
-            v = walk_step_mv(s.algorithm);
-            do { d[k++] = char('0' + v % 10); v /= 10; } while (v);
-            while (k) put(d[--k]);
-            word("mV");
+            o.str(K2_P("steps "));
+            o.u(s.detail >= 50 ? (s.detail + 5u) / 10u * 10u : s.detail);
+            o.str(K2_P("mV, not "));
+            o.u(walk_step_mv(s.algorithm));
+            o.str("mV");
         }
     } else if (s.reason == Reason::ProgCheck && s.detail) {
-        word(progcheck::flag_text(s.detail));
+        o.str(progcheck::flag_text(s.detail));
         const unsigned more = unsigned(std::popcount(unsigned(s.detail))) - 1;
-        if (more) { word(" +"); put(char('0' + more)); }
+        if (more) { o.str(" +"); o.ch(char('0' + more)); }
     }
-    out[n] = 0;
-    return n;
+    return o.n;
 }
 const char* name(HuntCause c) {
     switch (c) {
@@ -689,7 +682,8 @@ struct PlanCtx {
 }  // namespace
 
 // The rows of one unit, in plan order. Pd and PdLow share the PD plan: the low programmable rows (below 5 V) are the PdLow unit.
-void plan_unit(Unit unit, const pd::SourceCaps& caps, Options o, const Input& in, AddRef out) {
+// `caps_p` is read by the PD units only: a legacy unit may pass none (replan_fc_rows).
+void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& in, AddRef out) {
     // Light (Options::level, with_level): VBUS stays at 5 V. The PD plan asks nothing: every PDO / APDO the source lists (the 5 V
     // one too) is one Advertised row naming the whole offer (by its top), read from the list in hand. Each legacy unit's first
     // 5 V row (its handshake) runs; every other offer is one Advertised row (a UFCS mode by its top, an SCP level inside the limits
@@ -788,6 +782,7 @@ void plan_unit(Unit unit, const pd::SourceCaps& caps, Options o, const Input& in
             }
             continue;
         }
+        const pd::SourceCaps& caps = *caps_p;   // a PD row: its unit was given the list
         // No source list: a self-powered K2 that heard PD in this attach knows the source gave it up (its caps went unanswered
         // while the K2 was PD-silent), which is a different finding from a charger that never advertised PD.
         if (!caps.valid) { plan_skip(ctx, s, in.self_powered && in.pd_seen_attach ? Reason::PdGaveUp : Reason::NoOffer); continue; }
@@ -933,14 +928,14 @@ void plan_unit(Unit unit, const pd::SourceCaps& caps, Options o, const Input& in
 // Row layout: the units in execution order, each with its own rows. The PD rows (Pd, PdLow) can be re-planned when the source list
 // arrives late (replan_pd); `placeholders` stands one unplanned row in for each PD unit until then.
 void plan_pd_unit(Unit u, const pd::SourceCaps& caps, Options o, const Input& in, AddRef add, bool placeholders) {
-    if (!placeholders) { plan_unit(u, caps, o, in, add); return; }
+    if (!placeholders) { plan_unit(u, &caps, o, in, add); return; }
     Step s; s.group = Group::Pd; s.algorithm = u == Unit::Pd ? Algorithm::Pd3Fixed : Algorithm::Pps; s.mv = u == Unit::Pd ? 5000 : 3300;
     add(s);
 }
 void plan_units(const pd::SourceCaps& caps, Options o, const Input& in, const UnitList& units, AddRef add, bool placeholders = false) {
     for (size_t n = 0; n < units.n; ++n) {
         if (mode(units.u[n]) == Mode::Pd) plan_pd_unit(units.u[n], caps, o, in, add, placeholders);
-        else plan_unit(units.u[n], caps, o, in, add);
+        else plan_unit(units.u[n], &caps, o, in, add);
     }
 }
 // A cheap fingerprint of the row layout (what each row is, not how it went), to tell an identical re-plan from a changed one.
@@ -1138,8 +1133,7 @@ size_t Runner::replan_fc_rows(const Input& in, size_t& first_out) {
     constexpr size_t kMaxFresh = 2 + 3 * ufcs::kMaxCaps;   // 5 V, three levels per mode, the step back to 5 V
     Step fresh[kMaxFresh];
     size_t nf = 0;
-    static const pd::SourceCaps none{};
-    plan_unit(u, none, opts_, in, [&](Step s) { if (nf < kMaxFresh) fresh[nf++] = s; });
+    plan_unit(u, nullptr, opts_, in, [&](Step s) { if (nf < kMaxFresh) fresh[nf++] = s; });
     size_t end = first;
     while (end < count_ && unit_of(steps_[end]) == u) ++end;
     const size_t tail = count_ - end, new_end = first + nf;

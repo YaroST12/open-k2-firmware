@@ -4,6 +4,11 @@
 
 #include "k2/pd/pd.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/chargertest/text_out.hpp"
+
+#include <bit>
+#include <cstddef>
+#include <cstring>
 
 namespace k2::report_card {
 
@@ -11,44 +16,7 @@ namespace k2::report_card {
 
 namespace {
 
-struct Out {
-    char* out;
-    size_t cap;
-    size_t n = 0;
-
-    void ch(char c) {
-        if (n + 1 < cap) out[n++] = c;
-        if (cap) out[n] = 0;
-    }
-    void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }
-    void milli(unsigned v, unsigned dec) {
-        char whole[8];
-        unsigned w = v / 1000, k = 0;
-        do { whole[k++] = char('0' + w % 10); w /= 10; } while (w && k < sizeof whole);
-        while (k) ch(whole[--k]);
-        unsigned frac = v % 1000, scale = 100;
-        char digits[3];
-        unsigned nd = 0;
-        for (unsigned i = 0; i < dec && i < 3; ++i, scale /= 10) digits[nd++] = char('0' + frac / scale % 10);
-        while (nd && digits[nd - 1] == '0') --nd;
-        if (nd) {
-            ch('.');
-            for (unsigned i = 0; i < nd; ++i) ch(digits[i]);
-        }
-    }
-    void dv(unsigned d) { milli(d * 100u, 1); }
-    void amps(unsigned ma) {
-        const unsigned whole_a = ma / 1000, frac_ma = ma % 1000;
-        if (whole_a >= 10) ch(char('0' + whole_a / 10));
-        ch(char('0' + whole_a % 10));
-        if (frac_ma > 0) {
-            ch('.');
-            ch(char('0' + frac_ma / 100));
-            ch(char('0' + (frac_ma % 100) / 10));
-        }
-        ch('A');
-    }
-};
+using detail::Out;
 
 bool pps_span(const Card& c, unsigned& lo, unsigned& hi, uint16_t& max_ma) {
     lo = 0xFFFF;
@@ -536,18 +504,41 @@ Card build(std::span<const ct::Step> steps, const ct::Evidence& ev, ct::Handover
     return c;
 }
 
+namespace {
+// The card's plain little-endian fields, (offset in Card, offset in the payload, bytes): one table for encode and decode.
+struct Field { uint16_t card; uint8_t wire, n; };
+#define K2_FIELD(m, at) Field{uint16_t(offsetof(Card, m)), uint8_t(at), uint8_t(sizeof(Card::m))}
+constexpr Field kHead[] = {
+    {uint16_t(offsetof(Card, id.fp)), 0, 4}, {uint16_t(offsetof(Card, id.vid)), 4, 2}, {uint16_t(offsetof(Card, id.pid)), 6, 2},
+    K2_FIELD(card_no, 8), K2_FIELD(runs, 10), K2_FIELD(boots, 12), K2_FIELD(uptime_s, 16), K2_FIELD(fw, 20),
+    K2_FIELD(handover_ds, 24), K2_FIELD(spec_rev, 26), K2_FIELD(num_pdos, 27), K2_FIELD(ev_flags, 32)};
+constexpr Field kCableBlock[] = {   // v5
+    {uint16_t(offsetof(Card, cable.seq)), off::kCable, 4}, {uint16_t(offsetof(Card, cable.vid)), off::kCable + 4, 2},
+    {uint16_t(offsetof(Card, cable.pid)), off::kCable + 6, 2}, {uint16_t(offsetof(Card, cable.max_mv)), off::kCable + 8, 2},
+    {uint16_t(offsetof(Card, cable.max_ma)), off::kCable + 10, 2}, {uint16_t(offsetof(Card, cable.kind)), off::kCable + 12, 1},
+    {uint16_t(offsetof(Card, cable.flags)), off::kCable + 13, 1}, K2_FIELD(resumed, off::kCable + 14), K2_FIELD(src_flags, off::kCable + 15)};
+#undef K2_FIELD
+static_assert(sizeof(Identity::fp) == 4 && sizeof(Identity::vid) == 2 && sizeof(Identity::pid) == 2 && sizeof(Cable::seq) == 4 &&
+              sizeof(Cable::vid) == 2 && sizeof(Cable::pid) == 2 && sizeof(Cable::max_mv) == 2 && sizeof(Cable::max_ma) == 2 &&
+              sizeof(Cable::kind) == 1 && sizeof(Cable::flags) == 1, "the table's widths are the members'");
+static_assert(off::kCable + 15 < 256 && std::endian::native == std::endian::little, "the fields copy as stored: little-endian, in byte reach");
+[[gnu::noinline]] void put_fields(uint8_t* p, const Card& c, std::span<const Field> f) {
+    for (const Field& x : f) std::memcpy(p + x.wire, reinterpret_cast<const uint8_t*>(&c) + x.card, x.n);
+}
+[[gnu::noinline]] void get_fields(const uint8_t* p, Card& c, std::span<const Field> f) {
+    for (const Field& x : f) std::memcpy(reinterpret_cast<uint8_t*>(&c) + x.card, p + x.wire, x.n);
+}
+}  // namespace
+
 size_t encode_card(std::span<uint8_t> out, const Card& c) {
     using namespace detail;
     uint8_t* b = out.data();
     std::memset(b, 0, kMaxRecord);
     b[0] = kMagic; b[1] = kTypeCard; b[2] = kPayload; b[3] = 0;
     uint8_t* p = b + 4;
-    put32(p + 0, c.id.fp); put16(p + 4, c.id.vid); put16(p + 6, c.id.pid);
-    put16(p + 8, c.card_no); put16(p + 10, c.runs);
-    put32(p + 12, c.boots); put32(p + 16, c.uptime_s); put32(p + 20, c.fw);
-    put16(p + 24, c.handover_ds);
-    p[26] = c.spec_rev; p[27] = c.num_pdos; p[28] = uint8_t(c.handover); p[29] = uint8_t(c.state); p[30] = uint8_t(c.reason);
-    p[31] = c.n_ranges; p[32] = c.ev_flags; p[33] = kFormat;
+    put_fields(p, c, kHead);
+    p[28] = uint8_t(c.handover); p[29] = uint8_t(c.state); p[30] = uint8_t(c.reason);
+    p[31] = c.n_ranges; p[33] = kFormat;
     std::memcpy(p + off::kName, c.name, kNameMax);
     p[off::kPdp] = c.id.pdp_w;
     p[off::kFlags] = uint8_t((c.name_auto && c.name[0] ? kFlagNameAuto : 0) | (c.pd_ma / 50 > 127 ? 127 : c.pd_ma / 50) << 1);
@@ -563,12 +554,7 @@ size_t encode_card(std::span<uint8_t> out, const Card& c) {
         put16(q, c.epr[i].dv);
         pack_group(q + 2, c.epr[i].r);
     }
-    {
-        uint8_t* q = p + off::kCable;
-        put32(q, c.cable.seq); put16(q + 4, c.cable.vid); put16(q + 6, c.cable.pid);
-        put16(q + 8, c.cable.max_mv); put16(q + 10, c.cable.max_ma);
-        q[12] = c.cable.kind; q[13] = c.cable.flags; q[14] = c.resumed; q[15] = c.src_flags;
-    }
+    put_fields(p, c, kCableBlock);
     for (unsigned i = 0; i < kMaxUfcs; ++i) {
         uint8_t* q = p + off::kUfcs + 3 * i;
         const UfcsRange& r = c.ufcs[i];
@@ -608,16 +594,12 @@ bool decode_card(std::span<const uint8_t> payload, Card& c) {
     const uint8_t* p = payload.data();
     Card d;
     for (auto& a : d.spread) a.fill(kSpreadNone);
-    d.id.fp = get32(p); d.id.vid = get16(p + 4); d.id.pid = get16(p + 6);
-    d.card_no = get16(p + 8); d.runs = get16(p + 10);
-    d.boots = get32(p + 12); d.uptime_s = get32(p + 16); d.fw = get32(p + 20);
-    d.handover_ds = get16(p + 24);
-    d.spec_rev = p[26]; d.num_pdos = p[27];
+    get_fields(p, d, kHead);
     if (p[28] > uint8_t(ct::HandoverOutcome::InContract) || p[29] > uint8_t(ct::State::Attach) || p[30] >= kReasonCount || p[31] > kMaxRanges) return false;
     d.handover = ct::HandoverOutcome(p[28]); d.state = ct::State(p[29]); d.reason = ct::Reason(p[30]);
     if (p[33] > kFormat) return false;
     d.format = p[33];
-    d.n_ranges = p[31]; d.ev_flags = p[32];
+    d.n_ranges = p[31];
     std::memcpy(d.name, p + off::kName, kNameMax); d.name[kNameMax] = 0;
     if (p[33] >= 2) { d.id.pdp_w = p[off::kPdp]; d.name_auto = (p[off::kFlags] & kFlagNameAuto) && d.name[0]; }
     if (p[33] >= 3) d.pd_ma = uint16_t((p[off::kFlags] >> 1) * 50);
@@ -646,12 +628,7 @@ bool decode_card(std::span<const uint8_t> payload, Card& c) {
     } else {
         for (unsigned i = 0; i < kEprLevels; ++i) d.epr[i] = {0, {GV::None, 0, 0, 0, 0}};
     }
-    if (p[33] >= 5) {
-        const uint8_t* q = p + off::kCable;
-        d.cable = {get32(q), get16(q + 4), get16(q + 6), get16(q + 8), get16(q + 10), q[12], q[13]};
-        d.resumed = q[14];
-        d.src_flags = q[15];
-    }
+    if (p[33] >= 5) get_fields(p, d, kCableBlock);
     if (p[33] >= 6) {
         for (unsigned i = 0; i < kMaxUfcs; ++i) {
             const uint8_t* q = p + off::kUfcs + 3 * i;

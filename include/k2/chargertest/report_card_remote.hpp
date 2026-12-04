@@ -74,31 +74,20 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
     case kSetId:
         out[0] = std::uint8_t(api.set_id(le16(&p[1]), le16(&p[3]), le16(&p[5]))); out[1] = p[1]; out[2] = p[2];
         return 3;
-    case kSteps: {
-        if constexpr (requires {
-                          api.steps_chunk(std::uint16_t{}, std::uint8_t{}, std::size_t{}, std::span<std::uint8_t>{},
-                                          std::declval<std::size_t&>());
-                      }) {
-            std::size_t n = 0;
-            const Err e = api.steps_chunk(le16(&p[1]), p[3], kChunk, out.subspan(2, kChunk), n);
-            if (e != Err::Ok) return err(unsigned(e));
-            out[0] = 0; out[1] = p[3];
-            return 2 + n;
+    case kSteps:
+    case kDeep: {   // one chunk of the card's Steps or Deep blob
+        std::size_t n = 0;
+        Err e = Err::NotFound;
+        const std::uint16_t no = le16(&p[1]);
+        const auto dst = out.subspan(2, kChunk);
+        if (p[0] == kSteps) {
+            if constexpr (requires { api.steps_chunk(no, p[3], kChunk, dst, n); }) e = api.steps_chunk(no, p[3], kChunk, dst, n);
+        } else {
+            if constexpr (requires { api.deep_chunk(no, p[3], kChunk, dst, n); }) e = api.deep_chunk(no, p[3], kChunk, dst, n);
         }
-        return err(unsigned(Err::NotFound));
-    }
-    case kDeep: {
-        if constexpr (requires {
-                          api.deep_chunk(std::uint16_t{}, std::uint8_t{}, std::size_t{}, std::span<std::uint8_t>{},
-                                         std::declval<std::size_t&>());
-                      }) {
-            std::size_t n = 0;
-            const Err e = api.deep_chunk(le16(&p[1]), p[3], kChunk, out.subspan(2, kChunk), n);
-            if (e != Err::Ok) return err(unsigned(e));
-            out[0] = 0; out[1] = p[3];
-            return 2 + n;
-        }
-        return err(unsigned(Err::NotFound));
+        if (e != Err::Ok) return err(unsigned(e));
+        out[0] = 0; out[1] = p[3];
+        return 2 + n;
     }
     case kTag: {
         if constexpr (requires { api.list_of(std::uint16_t{}, std::declval<std::uint32_t&>(), std::declval<ListTag&>()); }) {

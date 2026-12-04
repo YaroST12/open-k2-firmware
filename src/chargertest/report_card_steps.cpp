@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/chargertest/report_card_steps.hpp"
 
+#include "k2/chargertest/bit_reader.hpp"
+
 #include <array>
 #include <cstring>
 
@@ -42,22 +44,7 @@ struct BitW {
     }
 };
 
-struct BitR {
-    const std::uint8_t* p;
-    unsigned nbits;
-    unsigned pos = 0;
-    bool bad = false;
-    std::uint32_t get(unsigned n) {
-        if (pos + n > nbits) { bad = true; pos = nbits; return 0; }
-        std::uint32_t v = 0;
-        for (unsigned i = 0; i < n; ++i, ++pos) v |= std::uint32_t(p[pos >> 3] >> (pos & 7u) & 1u) << i;
-        return v;
-    }
-    int get_signed(unsigned n) {
-        const int v = int(get(n));
-        return v & (1 << (n - 1)) ? v - (1 << n) : v;
-    }
-};
+using detail::BitR;
 
 constexpr unsigned word_mv(std::uint32_t w) { return (w >> 30) == 0 ? ((w >> 10) & 0x3FFu) * 50u : 0u; }
 constexpr unsigned word_ma(std::uint32_t w) {

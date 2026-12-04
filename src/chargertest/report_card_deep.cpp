@@ -3,6 +3,8 @@
 // The Deep extension blob of the report card: the sweep bucket reducer and the writer (layout in report_card_deep.hpp).
 #include "k2/chargertest/report_card_deep.hpp"
 
+#include "k2/chargertest/bit_reader.hpp"
+
 #include <algorithm>
 #include <cstring>
 
@@ -22,24 +24,7 @@ struct BitW {
     }
     void put32(std::uint32_t v) { put(v & 0xFFFFu, 16); put(v >> 16, 16); }
 };
-// The matching reader over `nbits` bits; reading past the end sets `bad` and gives 0.
-struct BitR {
-    const std::uint8_t* p;
-    unsigned nbits, pos = 0;
-    bool bad = false;
-    std::uint32_t get(unsigned n) {
-        if (pos + n > nbits) { bad = true; pos = nbits; return 0; }
-        std::uint32_t v = 0;
-        for (unsigned i = 0; i < n; ++i, ++pos) v |= std::uint32_t(p[pos >> 3] >> (pos & 7u) & 1u) << i;
-        return v;
-    }
-    std::uint32_t get32() { const std::uint32_t lo = get(16); return lo | get(16) << 16; }
-    // Steps over a field of any width (get() holds at most 32 bits; the SVOOC part is 37).
-    void skip(unsigned n) {
-        if (pos + n > nbits) { bad = true; pos = nbits; return; }
-        pos += n;
-    }
-};
+using detail::BitR;
 
 // The recorded error at setpoint index `s` of the span (false = no point there: an early stop or a gap).
 bool at(const Seg& a, const Seg& b, unsigned lo_mv, unsigned s, int& e) {

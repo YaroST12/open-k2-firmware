@@ -6,6 +6,7 @@
 
 #include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/chargertest/text_out.hpp"
 
 namespace k2::report_card {
 
@@ -19,21 +20,7 @@ void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = st
 void put32le(std::uint8_t* p, std::uint32_t v) { for (unsigned i = 0; i < 4; ++i) p[i] = std::uint8_t(v >> (8 * i)); }
 std::uint32_t get32le(const std::uint8_t* p) { return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24; }
 
-struct Out {
-    char* p; std::size_t cap, n = 0;
-    void ch(char c) { if (n + 1 < cap) p[n++] = c; }
-    void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }   // plain or K2_P
-    void u(std::uint32_t v) { char t[10]; unsigned k = 0; do { t[k++] = char('0' + v % 10); v /= 10; } while (v); while (k) ch(t[--k]); }
-    // v / div with the fraction (up to two digits) trimmed: 3000 mA -> 3, 3250 -> 3.25
-    void frac(std::uint32_t v, std::uint32_t div) {
-        u(v / div);
-        std::uint32_t f = v % div * 100 / div;
-        if (f == 0) return;
-        ch('.'); ch(char('0' + f / 10));
-        if (f % 10) ch(char('0' + f % 10));
-    }
-    void end() { p[n < cap ? n : cap - 1] = 0; }
-};
+using detail::Out;
 }  // namespace
 
 std::uint32_t normalise(std::uint32_t raw) {

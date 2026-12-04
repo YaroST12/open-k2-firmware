@@ -14,6 +14,7 @@
 #include <span>
 
 #include "k2/chargertest/report_card.hpp"
+#include "k2/chargertest/text_out.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::report_card {
@@ -27,25 +28,13 @@ struct DeltaLine {
 
 namespace detail {
 inline const char* group_label(unsigned g) {
-    static constexpr const char* n[] = {"PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", K2_P("SVOOC"), K2_P("SVOOC65"), "UFCS", "VIVO"};
-    return g < kGroups ? n[g] : "?";
+    static_assert(kGroups == unsigned(ct::Group::Count), "the card's groups are the engine's");
+    return g < kGroups ? ct::name(ct::Group(g)) : "?";   // the engine's names (one table in the image)
 }
 inline const char* alg_label(unsigned a) {
     return a == unsigned(ct::Algorithm::Pps) ? "PPS" : a == unsigned(ct::Algorithm::SprAvs) ? "AVS" : a == unsigned(ct::Algorithm::EprAvs) ? "EAVS" : "RNG";
 }
 inline const char* gv_label(GV v) { return v == GV::Pass ? "PASS" : v == GV::Fail ? "FAIL" : v == GV::Skip ? "SKIP" : "-"; }
-// Appends to a bounded buffer, always NUL terminated.
-struct Out {
-    char* p; size_t n, len = 0;
-    void str(const char* s) { strpack::for_chars(s, [this](char c) { if (len + 1 < n) p[len++] = c; }); p[len] = 0; }
-    void num(unsigned v) {
-        char t[10]; unsigned k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v && k < sizeof t);
-        while (k) { if (len + 1 < n) p[len++] = t[--k]; else --k; }
-        p[len] = 0;
-    }
-    void volts(unsigned dv) { num(dv / 10); if (dv % 10) { str("."); num(dv % 10); } str("V"); }
-};
 }  // namespace detail
 
 // Writes up to out.size() lines; returns the count. Fixed groups first, then ranges.
