@@ -1159,7 +1159,9 @@ def decode_pd_trigger(p):
             "auto_hold": bool(p[20]) if len(p) >= 21 else False,   # the hold is the K2's own PDO 1 answer, not a trigger
             # inline: the contract the K2 sniffed between charger and sink (flags bit0 valid, pos, mv, ma); absent before
             "observed": bool(p[21] & 1) if len(p) >= 27 else False,
-            "obs_pos": p[22] if len(p) >= 27 else 0, "obs_mv": u16(23) if len(p) >= 27 else 0, "obs_ma": u16(25) if len(p) >= 27 else 0}
+            "obs_pos": p[22] if len(p) >= 27 else 0, "obs_mv": u16(23) if len(p) >= 27 else 0, "obs_ma": u16(25) if len(p) >= 27 else 0,
+            # fusb302::contract() whoever owns it (valid, mv, op_ma); absent before: None
+            "contract": ({"mv": u16(28), "ma": u16(30)} if p[27] else None) if len(p) >= 32 else None}
 
 
 MATCH_VERDICTS = ["no-caps", "no-request", "outside-caps", "wants-higher-v", "current-limited",

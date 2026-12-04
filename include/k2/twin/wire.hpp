@@ -161,7 +161,9 @@ inline std::size_t encode_learn(std::uint8_t how, std::uint8_t store_err, const 
     detail::le16(&b[7], t.pid);
     b[9] = t.num_pdos;
     b[10] = std::uint8_t((t.has_request() ? kFlagRequest : 0) | (t.decl.any() ? kFlagDeclared : 0) | (t.obs.valid ? kFlagObserved : 0));
-    return kLearnBytes;
+    std::size_t n = kLearnBytes;   // then the learned name (appended: older clients read the first kLearnBytes)
+    for (std::size_t i = 0; i < t.name.size() && t.name[i] && n < out.size(); i++) b[n++] = std::uint8_t(t.name[i]);
+    return n;
 }
 
 inline constexpr std::size_t kRunBytes = 2;
@@ -194,7 +196,7 @@ inline bool parse_run(std::span<const std::uint8_t> p, RunReq& out) {
     return true;
 }
 
-inline constexpr std::size_t kStatusBytes = 9;
+inline constexpr std::size_t kStatusBytes = 10;   // byte 9 waking appended after the verdict mask
 // One bit per twin number 1..kCapacity (bit seq-1) whose slot holds a verdict from the last run.
 inline std::uint16_t verdict_mask(const live::Runner& r) {
     std::uint16_t m = 0;
@@ -213,6 +215,7 @@ inline std::size_t encode_status(const live::Runner& r, std::span<std::uint8_t> 
     b[5] = r.current();
     b[6] = r.restoring() ? 1 : 0;
     detail::le16(&b[7], verdict_mask(r));
+    b[9] = r.waking() ? 1 : 0;
     return kStatusBytes;
 }
 
@@ -244,7 +247,8 @@ inline std::size_t encode_slot(std::uint8_t seq, const live::Slot& s, std::span<
 // STATUS: [err 0, sub 0, running, pending, done, phase, step, why, match, rev, asked, ok, refused, silent, sent, dev_acks,
 //          resets_sent, resets_seen, skipped_first_reset, vid u16, pid u16, n_svids, n_modes, n_sink_pdos, sink_ext_len,
 //          revision u32, first ready, first pos, first rdo u32, second ready, second pos, second rdo u32,
-//          learn how, store err, store seq, existed, unchanged, ms u16, late mask, flags (bit0 spoof, bit1 EPR partial),
+//          learn how, store err, store seq, existed, unchanged, ms u16, late mask, flags (bit0 spoof, bit1 EPR partial, bit2 real
+//          e-marker, bit3 dry run),
 //          SOP' queries, spoof replies, n_epr_pdos]
 //   pending: started, not learned from yet; done: the last run was learned from (learn how / store say what it stored);
 //   masks are pd::iq_bit per IqStep (late: answered after the step had been given up as silent, also set in ok);
@@ -308,7 +312,7 @@ inline std::size_t encode_iq_status(bool running, const twin_hw::InlineLearn& l,
     const std::uint32_t ms = pd::iq_finished(s.phase) && s.ended_at >= s.started_at ? s.ended_at - s.started_at : 0;
     w.u16(std::uint16_t(std::min<std::uint32_t>(ms, 0xFFFFu)));
     w.u8(std::uint8_t(s.late_mask));
-    w.u8(std::uint8_t((s.spoof ? 1 : 0) | (s.epr_partial ? 2 : 0) | (s.sopp_real ? 4 : 0)));
+    w.u8(std::uint8_t((s.spoof ? 1 : 0) | (s.epr_partial ? 2 : 0) | (s.sopp_real ? 4 : 0) | (l.save ? 0 : 8)));   // bit3: a dry run (saves nothing)
     w.u8(s.sopp_queries);
     w.u8(s.sopp_replies);
     w.u8(s.num_epr_pdos);

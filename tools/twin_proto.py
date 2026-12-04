@@ -225,7 +225,8 @@ def decode_status(p):
     _ok(p, 9, "status")
     mask = _u16(p, 7)
     return {"running": bool(p[1]), "reason": REASONS[p[2]] if p[2] < len(REASONS) else f"?{p[2]}", "count": p[3], "done": p[4],
-            "current": p[5], "restoring": bool(p[6]), "with_verdict": [s for s in range(1, KAPACITY + 1) if mask & (1 << (s - 1))]}
+            "current": p[5], "restoring": bool(p[6]), "with_verdict": [s for s in range(1, KAPACITY + 1) if mask & (1 << (s - 1))],
+            "waking": bool(p[9]) if len(p) >= 10 else False}   # appended: Rd presented, waiting for a silent charger's list
 
 
 def decode_slot(p):
@@ -249,7 +250,8 @@ def decode_learn(p):
     _ok(p, 11, "learn")
     flags = p[10]
     return {"seq": p[2], "existed": bool(p[3]), "unchanged": bool(p[4]), "vid": _u16(p, 5), "pid": _u16(p, 7), "num_pdos": p[9],
-            "has": [n for bit, n in ((FLAG_REQUEST, "request"), (FLAG_DECLARED, "declared"), (FLAG_OBSERVED, "observed")) if flags & bit]}
+            "has": [n for bit, n in ((FLAG_REQUEST, "request"), (FLAG_DECLARED, "declared"), (FLAG_OBSERVED, "observed")) if flags & bit],
+            "name": bytes(p[11:]).decode("utf-8", "replace")}   # appended: the learned name (empty from older firmware)
 
 
 def _name(names, i):
@@ -292,7 +294,7 @@ def decode_iq_status(p):
                   "existed": bool(p[46]), "unchanged": bool(p[47])},
         "ms": _u16(p, 48),
         "late": _steps(p[50]), "spoof": bool(p[51] & 1), "epr_partial": bool(p[51] & 2),
-        "sopp_real": bool(p[51] & 4),
+        "sopp_real": bool(p[51] & 4), "dry": bool(p[51] & 8),
         "sopp_queries": p[52], "sopp_replies": p[53], "num_epr_pdos": p[54],
     }
 

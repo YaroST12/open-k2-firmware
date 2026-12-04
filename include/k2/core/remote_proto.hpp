@@ -1508,6 +1508,9 @@ struct PdTriggerSnapshot {
     uint8_t obs_flags = 0;             // bit0: a sniffed Request (pos/mv/ma valid), bit1: its PS_RDY seen
     uint8_t obs_pos = 0;
     uint16_t obs_mv = 0, obs_ma = 0;
+    // fusb302::contract() whoever owns it (our sink or, inline, the sniffed one): valid, mv, op_ma (appended after obs_ma).
+    uint8_t con_valid = 0;
+    uint16_t con_mv = 0, con_ma = 0;
 };
 // Result of PD_ATTACH: Ok carries the trigger snapshot; any other status is a refusal (err = pd::Err) and the
 // snapshot is not sent. `raised` (not on the wire): the attach actually started or holds a contract above 5 V (a request
