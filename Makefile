@@ -92,7 +92,7 @@ K2_HOST_REPORT ?= 0
 # K2_LAB=1 builds the CDC command shell back in: its parser, its backend and the lab families (accp, qc2, cc open, pd silent,
 # dp/dm, sniff, ...; docs/PROTOCOL_LAB.md, tools/proto_lab.py). Off by default since 2026-12-04 (about 21 KB): the CDC port
 # carries the log and the debug stream, tools/k2sh.py runs the shell words over HID. K2_SELFTEST=1 keeps
-# the parser for its selftest command. The host tests always build it (HOST_CXXFLAGS).
+# the parser for its selftest command (not the lab). The host tests always build it (HOST_CXXFLAGS).
 K2_LAB ?= 0
 
 # K2_HOT_BLOCK=0 builds without the zero-wait flash placement (include/k2/core/hot.h): K2_HOT expands to nothing and

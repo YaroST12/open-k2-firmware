@@ -60,7 +60,7 @@ K2_HOT void poll() {
     while (tud_cdc_read(buf.data(), buf.size()) > 0) {}   // no parser: typed bytes are dropped
 #endif
     if (!usb::cdc_hold()) {
-#if K2_SHELL_CMDS
+#if K2_LAB   // sniff is a lab word
         // Edge stream: whole frames while the FIFO has room, a few per call, never waiting.
         if (dpsniff::streaming()) {
             dpsniff::stream_service();

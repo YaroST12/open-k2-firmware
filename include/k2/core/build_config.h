@@ -141,7 +141,8 @@
 /* K2_LAB  1 = the CDC command shell (src/core/shell.cpp parser, shell_hw.cpp backend) and its lab families (accp, qc2, cc, pd
  *             silent, dp/dm, sniff, ...; docs/PROTOCOL_LAB.md) are built in.
  *         0 = none of it (the default): the CDC port carries the log tap and the debug stream only; tools/k2sh.py runs the
- *             shipping shell words over HID remote ids. K2_SELFTEST=1 builds the parser too (its selftest). */
+ *             shipping shell words over HID remote ids. K2_SELFTEST=1 builds the parser only (its selftest),
+ *             no lab families and no raw dp/dm, cc open, pd silent/rescan or sniff. */
 #ifndef K2_LAB
 #define K2_LAB 0
 #endif

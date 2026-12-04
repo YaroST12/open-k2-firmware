@@ -363,6 +363,7 @@ void Shell::execute(std::string_view line) {
     if (legacy_cc) return cmd_cc(b_, k);
     if (legacy_pd) return cmd_pd(b_, k);
     if (lab::is_family(c)) {
+        if constexpr (!K2_LAB) return err(b_, K2_P("needs a K2_LAB=1 build"));   // a K2_SELFTEST=1 image: the parser, no lab
         lab::Cmd cmd;
         if (const char* why = lab::parse(k.t.data(), k.n, cmd)) return err(b_, why);
         if (lab::drives_lines(cmd.id) && locked(b_)) return;
