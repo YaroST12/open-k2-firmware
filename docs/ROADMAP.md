@@ -1537,6 +1537,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **One kit text cell (size lever 1, second pilot)** (2026-12-04, `k2/ui-cells2` 70f06110 from `k2/integ` c097c089; full `make -j6
+  test` passes, ARM `docker-build K2_WERROR=1` ok, not run on a K2). text -92 B, bss 0, hot headroom -244 B. `kit::text_cell` replaces the
+  charger test's put_line body and PD Spec's / PD Stress's put_cell_raw; host renders byte-identical (1736 panels incl. PD Spec in four
+  rotations). PD Stress (off by default) compiles on the host only, no render test. Validate on a real K2: charger test Waiting, Results
+  and Resume cells, PD Spec Review and Running in portrait and landscape (right-aligned values on their edge, nothing left behind when a
+  value shortens).
 - **EPR charger cards take the EPR power** (2026-12-04, `k2/epr-pdp` from `k2/integ` 0fc8b579, see `git log k2/epr-pdp`; host tests and ARM
   `docker-build K2_WERROR=1` only, **not HW verified**; text +36 B, bss 0). The Baseus 140W was saved as "XIAOMI 100W N1": the card PDP
   came from the SCEDB SPR PDP (byte 23); its logs show `Source_Cap_Ext ... PDP=100W EPR=140W`. `pd::probe_result` now takes max(SCEDB PDP, SCEDB EPR PDP, largest EPR offer at positions 8+);

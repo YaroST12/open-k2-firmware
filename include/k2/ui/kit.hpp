@@ -120,6 +120,13 @@ struct TextRun {
 // `ground` in `bg` with every run's text on it, each pixel streamed once: the ground is filled around the runs' boxes
 // (the box a gfx_text writes is text_width x font height), then the runs are drawn. At most 6 runs leave a hole; more still draw.
 void paint_texts(const Surface &s, Box ground, const TextRun *runs, int n, uint16_t bg);
+// One text cell `chars` cells wide on kBg: the text cut to the box (fit_text; `data`: fit_data, counted, not failed), padded with
+// blanks so a shorter text leaves nothing behind; a box past the surface edge is cut to it. No signature, no budget: the caller gates.
+// Right pads with leading blanks in the one gfx_text (the charger test's cells); RightEdge fills the blanks and draws the text from
+// its own origin (PD Spec, PD Stress: in landscape the two differ by the origin stretch).
+enum class CellAlign : uint8_t { Left, Right, RightEdge };
+void text_cell(const Surface &s, const Font &f, int16_t x, int16_t y, unsigned chars, CellAlign align, bool data, std::string_view text,
+               uint16_t color K2_TRUNC_DECL);
 
 // ---- VerdictCell --------------------------------------------------------------------------------------------------------
 // pass: green tint + green ink; fail: solid red + black ink; none / stopped: no fill, dim ink (a mode the charger never

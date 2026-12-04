@@ -2598,15 +2598,7 @@ using Budget = PaintSlice;
     if (h == sig) return true;
     if (bg && !bg->admit(static_cast<int>(chars) * f.adv * f.height)) return false;
     sig = h;
-    char buf[kFitBuf];
-    const int px = static_cast<int>(chars * static_cast<unsigned>(f.adv));
-    const std::string_view t = data ? fit_data(f, text, px, buf) : fit_text(f, text, px, buf);
-    StrBuf<40> line;
-    const size_t pad = chars > t.size() ? chars - t.size() : 0;
-    if (right) for (size_t i = 0; i < pad; ++i) line.put_char(' ');
-    line.put(t);
-    if (!right) for (size_t i = 0; i < pad; ++i) line.put_char(' ');
-    gfx_text(c, f, x, y, line.view(), color, kBg);
+    kit::text_cell(c, f, x, y, chars, right ? kit::CellAlign::Right : kit::CellAlign::Left, data, text, color);
     return true;
 }
 // The hero reading: 2 decimals below 10 V, 1 above; an unknown reading is two dashes. `fine` is every mV ("7.253", "20.043"):
