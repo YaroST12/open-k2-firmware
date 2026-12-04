@@ -305,9 +305,9 @@ def _main(argv=None):
 
         try:
             names = page_names()
-            remote("page", names.index("diag") if "diag" in names else 0)   # Diag: nothing to change there
+            remote("page", names.index("diag") if "diag" in names else 0)   # Diag aliases to the K2 page: + moves the cursor
             press("plus")                                     # short press
-            press("minus", long=True)                         # long press: does nothing on Diag (no paging press any more)
+            press("minus", long=True)                         # long press: no action on the K2 page
             rep.add("remote short + long press", True, "plus short, minus long")
             debug_fake_pdos(7)
             n = remote("state").get("num_pdos")
