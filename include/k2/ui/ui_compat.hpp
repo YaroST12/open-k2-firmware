@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Offline compatibility checker UI (Charger x Cable x Sink): 3-slice kit::Stack Setup (no CHECK button),
-// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and a missing-PD-list fallback.
+// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and Setup on SOURCE when the charger has no saved PD list.
 #pragma once
 #include <cstdint>
 
@@ -25,7 +25,7 @@ static_assert(sizeof(CompatSeed) == 4, "CompatSeed stays 4 bytes");
 
 class CompatPage final : public PageBase {
 public:
-    enum class View : std::uint8_t { Setup, Pick, Result, NoCaps };
+    enum class View : std::uint8_t { Setup, Pick, Result };
 
     CompatPage(UiContext &c, CompatSeed seed = {})
         : PageBase(c, Page::Count, rail::kCompat, Icon::Plug), seed_(seed) {}
@@ -69,7 +69,6 @@ private:
     void fill_slice(int i, kit::Stack &s) const;
     void paint_setup(bool full);
     void paint_result_head(bool full);
-    void paint_no_caps(bool full);
 
     static void pick_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
     static void res_row_fn(void *self, int index, bool focused, kit::RowSpec &out);

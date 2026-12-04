@@ -255,15 +255,13 @@ void test_missing_pd_list_fallback() {
     auto *cp = ui.compat_page();
     CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
     rotations(ui, "setup_no_pd");
-    // Pick the sink -> tries to evaluate -> lands on NoCaps cleanly
+    // Pick the sink -> tries to evaluate -> no PD list: stays on Setup, focus on SOURCE (its slice says NO PD)
     press(ui, Button::Ok);
     press(ui, Button::Ok);
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::NoCaps));
+    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
+    CHECK_EQ(int(cp->slot()), 0);
     rotations(ui, "nocaps");
     CHECK_EQ(int(cp->sink_seq()), int(s_seq));
-    // BACK returns to Setup
-    press(ui, Button::Back);
-    CHECK_EQ(int(cp->view()), int(CompatPage::View::Setup));
 }
 
 void test_library_entry_points_and_rotations() {

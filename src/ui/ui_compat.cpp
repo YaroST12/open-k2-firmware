@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Offline compatibility checker UI (Charger x Cable x Sink): 3-slice kit::Stack Setup (no CHECK button),
-// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and a missing-PD-list fallback.
+// per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and Setup on SOURCE when the charger has no saved PD list.
 #include "k2/ui/ui_compat.hpp"
 
 #include <algorithm>
@@ -51,17 +51,12 @@ constexpr const char *kSavedCable = K2_P("Saved cable");
 constexpr const char *kSavedSink = K2_P("Saved sink");
 // The focused offer's verdict in words (the marker says it as a shape; the values are in the row).
 constexpr const char *kRowNotes[] = {K2_P("Not used by the sink"), K2_P("Sink picks this"), K2_P("Usable"), K2_P("Cable caps it at "), K2_P("Cable blocks it above ")};   // by compat::PdoVerdict, then the blocked note
-constexpr const char *kNoCapsHead = K2_P("NO PD LIST");
-constexpr const char *kNoCapsMsg = K2_P("Re-test charger to save PD list");
-constexpr const char *kNoCapsSub = K2_P("BACK to pick another");
 
 static_assert(all_fit_p(kSlotTags, kLabelAdv, kit::kStackChipEnd - 14), "Setup slice tag fits");
 static_assert(all_fit_p(kEmptyHints, kLabelAdv, kit::kStackRight - kit::kStackBadgeX), "Setup empty hint fits");
 static_assert(all_fit_p(kVerdictWords, kSmallAdvPx, 208 - 5 * int(kSmallAdvPx) - 8), "verdict word + \" 240W\" fits the band");
 static_assert(all_fit_p(kPickEmpty, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "Picker empty row fits");
 static_assert(all_fit_p(kRowNotes, kLabelAdv, kit::kNoteMaxPx - 5 * int(kLabelAdv)), "a row note + \"3.25A\" fits the note box");
-static_assert(fits_px_p(kLabelAdv, kNoCapsMsg, 196), "NoCaps message fits on one font-12 line");
-static_assert(fits_px_p(kLabelAdv, kNoCapsSub, 196), "NoCaps sub-line fits on one font-12 line");
 
 void copy_str(char *dst, std::size_t cap, std::string_view src) {
     if (cap == 0) return;
@@ -362,9 +357,9 @@ void CompatPage::show_filled() {
     uint16_t pdp_w = 0;
     const int got = source_caps(src_no_, caps, pdp_w);
     if (got == 2) pdp_w = src_w_;
-    if (got == 0) {
-        view_ = View::NoCaps;
-        head_elem_.invalidate();
+    if (got == 0) {   // no saved PD list: Setup on SOURCE, whose slice says so (NO PD, "No saved PD list")
+        view_ = View::Setup;
+        slot_ = 0;
         return;
     }
 
@@ -439,12 +434,6 @@ bool CompatPage::on_event(Event e) {
             return true;
         }
         return true;
-    case View::NoCaps:
-        if (e.button == Button::Back || e.button == Button::Ok) {
-            view_ = View::Setup;
-            return true;
-        }
-        return true;
     }
     return false;
 }
@@ -462,10 +451,6 @@ Strip CompatPage::labels() const {
         break;
     case View::Result:
         l = list_strip(l, res_sel_, u_.res.res.n_rows);
-        l[Button::Ok] = sl::None;
-        break;
-    case View::NoCaps:
-        l[Button::Minus] = l[Button::Plus] = sl::None;
         l[Button::Ok] = sl::None;
         break;
     }
@@ -520,9 +505,6 @@ void CompatPage::update(std::uint32_t now_ms) {
         ctx_.rows.draw(now_ms, ctx_.budget);
         break;
     }
-    case View::NoCaps:
-        paint_no_caps(switched);
-        break;
     }
 }
 
@@ -644,20 +626,6 @@ void name_row(kit::Stack &s, const char *name) {
         if (ref_w > 0) kv.put_char(' ').put_u32(got_w).put_char('/').put_u32(ref_w).put_char('W');
         kit::kv_row(c, kResKv, kit::kv_row_y(kResKv, 1), K2_P("Limit"), kv.view(), lim_col, true);
         gfx_fill(c, 0, kResRuleY, c.w, 1, kRule);
-    });
-}
-
-[[gnu::noinline]] void CompatPage::paint_no_caps(bool full) {
-    const Surface &c = ctx_.content;
-    const uint32_t sg = src_no_ | 0x10000u;   // the name follows the card number (load_source_meta)
-    if (full) head_elem_.invalidate();
-    head_elem_.paint(sg, [&] {
-        kit::draw_alert_band(c, 0, false, kNoCapsHead);
-        const int16_t y0 = static_cast<int16_t>(kit::kAlertH + kit::kAlertStripeH + 12);
-        char fb[kFitBuf];
-        gfx_text(c, kSmall, 6, y0, fit_data(kSmall, src_name_[0] ? src_name_ : K2_P("Charger"), 196, fb), kText, kBg);
-        gfx_text(c, kLabelFont, 6, static_cast<int16_t>(y0 + 26), kNoCapsMsg, kCaution, kBg);
-        gfx_text(c, kLabelFont, 6, static_cast<int16_t>(y0 + 46), kNoCapsSub, kDim, kBg);
     });
 }
 
