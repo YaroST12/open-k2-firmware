@@ -722,15 +722,22 @@ bool PageBase::kv_static(const KvStatic &s, Field *val, uint8_t &step, Elem &foo
         step++;
     }
     if (step == rows + 1) {
-        const int16_t below = static_cast<int16_t>(kit::kv_row_y(L, rows) + 1);
-        if (!ctx_.blank && below < c.h) {
-            const int cost = static_cast<int>(c.w) * (c.h - below);
-            if (bg && !bg->admit(cost, true, s.admit_last)) return first;
-            gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
-        }
+        if (!kv_below(L, rows, s.admit_last)) return first;
         step++;
     }
     return first;
+}
+
+// The ground under a KvTable's last row; false = the budget refused it.
+bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
+    const Surface &c = ctx_.content;
+    const int16_t below = static_cast<int16_t>(kit::kv_row_y(L, rows) + 1);
+    if (!ctx_.blank && below < c.h) {
+        const int cost = static_cast<int>(c.w) * (c.h - below);
+        if (ctx_.budget && !ctx_.budget->admit(cost, true, admit_last)) return false;
+        gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
+    }
+    return true;
 }
 
 void DiagPage::draw_static() {
@@ -1040,12 +1047,7 @@ void LinesPage::draw_static() {
         static_step_++;
     }
     if (static_step_ == 9) {
-        const int16_t below = static_cast<int16_t>(kit::kv_row_y(kLnKv, 3) + 1);
-        if (!ctx_.blank && below < c.h) {
-            const int cost = static_cast<int>(c.w) * (c.h - below);
-            if (bg && !bg->admit(cost, true)) return;
-            gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
-        }
+        if (!kv_below(kLnKv, 3, false)) return;
         static_step_ = 10;
     }
 }

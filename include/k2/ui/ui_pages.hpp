@@ -302,6 +302,7 @@ protected:
         bool admit_last;
     };
     bool kv_static(const KvStatic &s, Field *val, uint8_t &step, Elem &foot);
+    bool kv_below(const kit::KvLayout &L, int rows, bool admit_last);
 
     UiContext &ctx_;
     Page id_;
