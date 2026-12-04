@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Live D+/D- edge stream from the K2 over the CDC shell (passive: it never drives).
+"""Live D+/D- edge stream from the K2 over the CDC shell (passive: it never drives). Needs a K2_LAB=1 build: `sniff` is a lab word.
 
   python3 tools/sniff_stream.py [--port /dev/ttyACM0] [--seconds N] [--out PREFIX]
   python3 tools/sniff_stream.py --synth 3000 --seconds 5      synthetic source, no pins: measures the CDC path

@@ -37,8 +37,8 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    (`[RMT] host gone: stop`). A tool that holds a voltage for longer than the lease must keep talking: `k2_remote.py
    ... --hold` pings until Ctrl-C and then sends `stop`. A charger test is not host-owned voltage and is never stopped
    by the lease; the lease clears itself after 5 s of a verified idle 5 V. `k2_remote.py lease` prints the state
-   (`--json lease`: `armed`, `left_s`, `length_s`, `ended`). The shell words run over HID too (`k2sh`), so they
-   arm the lease like any HID command; interactive `k2sh` keeps it alive and sends `stop` on exit.
+   (`--json lease`: `armed`, `left_s`, `length_s`, `ended`). The shell words run over HID too (`k2sh`): `fc trigger`
+   above 5 V and `twin run` arm the lease; interactive `k2sh` keeps it alive and on exit cancels its twin run and sends `stop`.
 4. **Triggers are refused with a device inline.** PD trigger shows `LOAD: Load attached: unplug it`
    (the tool is blocked); staged on-device FC refuses with `Load/PD active: refused`, with no bypass.
    Identify retains its explicit second-OK override. Remote FC retains explicit `--allow-inline`, which needs

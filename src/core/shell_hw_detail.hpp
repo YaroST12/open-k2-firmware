@@ -11,7 +11,7 @@
 #include "tusb.h"
 
 // The CDC command parser is built only for the lab (K2_LAB=1) and the perf gate's selftest (K2_SELFTEST=1); the shipping
-// image keeps the port for the log tap and the debug stream, and k2sh / the web Terminal run the shell words over HID.
+// image keeps the port for the log tap and the debug stream, and tools/k2sh.py runs the shell words over HID.
 #define K2_SHELL_CMDS (K2_LAB || K2_SELFTEST)
 
 namespace k2 {
