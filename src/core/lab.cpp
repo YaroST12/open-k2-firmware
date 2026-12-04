@@ -3,6 +3,7 @@
 // Protocol lab grammar, see k2/core/lab.hpp. One table row per command: family, verb, id, the positional
 // kinds and the rule that decides whether the command needs `confirm`.
 #include <array>
+#include <cstddef>
 #include <iterator>
 
 #include "k2/core/lab.hpp"
@@ -155,27 +156,29 @@ constexpr auto kTable = [] {
 
 const char* entry_name(const Entry& e) { return kNames.data() + e.name; }
 
-struct OptDef {
+struct OptDef {   // 12 B a row: the field as its offset in Opts
     const char* name;
-    std::uint32_t Opts::*field;
-    std::uint32_t lo, hi;
+    std::uint32_t hi;
+    std::uint8_t field, lo;
 };
+#define K2_OPT(n, f, lo, hi) \
+    {n, hi, (static_cast<void>(static_cast<std::uint32_t Opts::*>(&Opts::f)), static_cast<std::uint8_t>(offsetof(Opts, f))), lo}
 
 constexpr OptDef kOpts[] = {
-    {"--retries", &Opts::retries, 1, 10},
-    {"--timeout-ms", &Opts::timeout_ms, 1, 60000},
-    {"--hs-ms", &Opts::hs_ms, 1, 5000},
-    {"--hold-ms", &Opts::hold_ms, 1, 10000},
-    {"--pulse-us", &Opts::pulse_us, 20, 20000},
-    {"--gap-us", &Opts::gap_us, 20, 20000},
-    {"--frame-gap-us", &Opts::frame_gap_us, 1, 100000},
-    {"--watch", &Opts::watch_ms, 10, 10000},   // blocks the main loop: keep it short
-    {"--sop", &Opts::sop, 0, 2},
-    {"--mask", &Opts::mask, 1, 0xFFF},          // pdstress start: sequence bits P1..P12
-    {"--cycles", &Opts::cycles, 1, 0xFFFF},     // percent of each sequence's cycle count
-    {"--pace", &Opts::pace, 0, 2},
-    {"--max-s", &Opts::max_s, 1, 0xFFFF},
-    {"--max-trans", &Opts::max_trans, 1, 0xFFFF},
+    K2_OPT("--retries", retries, 1, 10),
+    K2_OPT("--timeout-ms", timeout_ms, 1, 60000),
+    K2_OPT("--hs-ms", hs_ms, 1, 5000),
+    K2_OPT("--hold-ms", hold_ms, 1, 10000),
+    K2_OPT("--pulse-us", pulse_us, 20, 20000),
+    K2_OPT("--gap-us", gap_us, 20, 20000),
+    K2_OPT("--frame-gap-us", frame_gap_us, 1, 100000),
+    K2_OPT("--watch", watch_ms, 10, 10000),   // blocks the main loop: keep it short
+    K2_OPT("--sop", sop, 0, 2),
+    K2_OPT("--mask", mask, 1, 0xFFF),          // pdstress start: sequence bits P1..P12
+    K2_OPT("--cycles", cycles, 1, 0xFFFF),     // percent of each sequence's cycle count
+    K2_OPT("--pace", pace, 0, 2),
+    K2_OPT("--max-s", max_s, 1, 0xFFFF),
+    K2_OPT("--max-trans", max_trans, 1, 0xFFFF),
 };
 
 constexpr std::string_view kVdmWords[] = {"discover-identity", "svids", "modes"};
@@ -300,7 +303,7 @@ std::string_view name(Id id) {
             std::uint32_t v;
             if (i + 1 >= n || !number(t[i + 1], v)) return K2_P("option needs a number");
             if (v < d->lo || v > d->hi) return K2_P("option out of range");
-            out.o.*(d->field) = v;
+            __builtin_memcpy(reinterpret_cast<char*>(&out.o) + d->field, &v, sizeof v);
             i++;
             continue;
         }
