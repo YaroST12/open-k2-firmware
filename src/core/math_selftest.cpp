@@ -1481,7 +1481,8 @@ K2_HOT bool check_ws_slow(Out& o) {
 
 }  // namespace
 
-K2_HOT bool run_math(WriteFn write, void* ctx, Summary* out) {
+// Not K2_HOT: the driver runs outside the timed window (only the blx into a check and the cycle reads are in it).
+bool run_math(WriteFn write, void* ctx, Summary* out) {
     enable_dwt();
 
     // gold: the expected sum of a deterministic check; tol: a float check, judged by its own tolerance.
@@ -1548,7 +1549,7 @@ K2_HOT bool run_math(WriteFn write, void* ctx, Summary* out) {
 #endif
 
     char line[96];
-    auto emit = [&](std::size_t n) K2_HOT {
+    auto emit = [&](std::size_t n) {
         if (write && n) write(std::string_view(line, n), ctx);
     };
 
