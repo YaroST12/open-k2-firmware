@@ -422,6 +422,11 @@ struct IdentLayout {
     int16_t lead = 0;     // ground rows painted above y
 };
 inline constexpr IdentLayout kIdBand{kIdY, static_cast<int16_t>(kPlaceListY - kIdY)};
+// The three slices of the Link Overview (and Compat Setup) on the 208 x 238 body: y 2..80, 81..159, 160..239.
+inline constexpr IdentLayout kSlices[3] = {{2, 79, IdentLayout::GroundTop, false, 2},
+                                           {81, 79, IdentLayout::RuleTop, false, 0},
+                                           {160, 80, IdentLayout::RuleTop, false, 0}};
+static_assert(kSlices[2].y + kSlices[2].h == kFooterY, "the three slices tile y 2..239");
 // Paints the block when its content hash moved from `sig` (or `full`); sig is updated.
 bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr,
                     const IdentLayout &l = kIdBand);
