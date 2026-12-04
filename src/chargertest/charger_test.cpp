@@ -110,10 +110,9 @@ const char* name(State s) {
     static constexpr const char* names[] = {K2_P("Setup"), K2_P("Verify 5V"), K2_P("Negotiating"), "Hold", K2_P("Return to 5V"), K2_P("Complete"), K2_P("Stopped"), K2_P("UNSAFE: unplug source"), K2_P("Detach charger"), K2_P("Initializing..."), K2_P("SVOOC ceiling")};
     return names[static_cast<unsigned>(s)];
 }
-const char* name(Unit u) {
-    static constexpr const char* names[] = {"PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", K2_P("SVOOC"), K2_P("SVOOC65"), "UFCS", "VIVO", K2_P("PD low")};
-    static_assert(std::size(names) == unsigned(Unit::Count));
-    return u < Unit::Count ? names[static_cast<unsigned>(u)] : "?";
+[[gnu::noinline]] const char* name(Unit u) {   // a unit below PdLow is its group (one name table)
+    static_assert(unsigned(Unit::PdLow) == unsigned(Group::Count) && unsigned(Unit::PdLow) + 1 == unsigned(Unit::Count));
+    return u == Unit::PdLow ? K2_P("PD low") : name(static_cast<Group>(u));
 }
 const char* name(Mode m) { return m == Mode::Pd ? "PD" : K2_P("legacy"); }
 namespace {
