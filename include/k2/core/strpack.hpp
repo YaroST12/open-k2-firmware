@@ -45,6 +45,9 @@ inline bool in_section(const char *s) {
     return a - lo < hi - lo;
 }
 
+// A C string as a view; nullptr is the empty view (a `{}` argument picks a C-string overload as nullptr).
+constexpr std::string_view sv_of(const char *s) { return s ? std::string_view(s) : std::string_view(); }
+
 inline bool is_packed(const char *s) {
     if (!in_section(s)) return false;
 #ifndef __arm__
@@ -132,6 +135,11 @@ int cells_rt(const char *s);
 // Convenience: if `s` is packed, decode into `buf` and return a view of `buf`; otherwise return `s` unchanged.
 template <std::size_t N>
 inline std::string_view unpack(std::string_view s, char (&buf)[N]) {
+    return unpack_rt(s, buf, N);
+}
+std::string_view unpack_rt(const char *s, char *buf, std::size_t cap);   // the length is taken inside, not per call site
+template <std::size_t N>
+inline std::string_view unpack(const char *s, char (&buf)[N]) {
     return unpack_rt(s, buf, N);
 }
 

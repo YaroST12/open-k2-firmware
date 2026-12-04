@@ -77,6 +77,11 @@ K2_HOT void gfx_fill_panel(const Rect &r, uint16_t color) {
                    static_cast<uint16_t>(r.w), static_cast<uint16_t>(r.h), color);
 }
 
+K2_HOT void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, const char *text,
+              uint16_t fg, uint16_t bg, int16_t cell_offset K2_TRUNC_DEF) {
+    gfx_text(s, f, x, y, strpack::sv_of(text), fg, bg, cell_offset K2_TRUNC_ARG);
+}
+
 K2_HOT void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text,
               uint16_t fg, uint16_t bg, int16_t cell_offset K2_TRUNC_DEF) {
     if (x < 0 || y < 0 || x >= s.w || y >= s.h || text.empty()) return;

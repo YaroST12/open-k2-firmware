@@ -21,6 +21,8 @@ std::string_view unpack_rt(std::string_view s, char *buf, std::size_t cap) {
     return {buf, n < cap ? n : cap - 1};
 }
 
+std::string_view unpack_rt(const char *s, char *buf, std::size_t cap) { return unpack_rt(sv_of(s), buf, cap); }
+
 int cells_rt(const char *s) {
     Reader r(s);
     int n = 0;

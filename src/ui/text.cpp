@@ -113,6 +113,8 @@ K2_HOT bool glyph_change_box(const Font &f, uint32_t was, uint32_t now, CellBox 
     return any && box.x0 <= box.x1 && box.y0 <= box.y1;
 }
 
+K2_HOT int text_width(const Font &f, const char *s) { return text_width(f, strpack::sv_of(s)); }
+
 K2_HOT int text_width(const Font &f, std::string_view s) {
     if (strpack::is_packed(s)) return strpack::cells_rt(s.data()) * f.adv;
     int n = 0;

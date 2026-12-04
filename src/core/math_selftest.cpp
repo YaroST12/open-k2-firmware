@@ -503,6 +503,10 @@ K2_HOT bool run_text(std::uint32_t& acc, const Font& f, std::string_view text, u
     return ok && fg > 0 && bg > 0;
 }
 
+// The view form (a C-string overload exists too): the one the text checks time.
+constexpr void (*kGfxTextView)(const Surface &, const Font &, std::int16_t, std::int16_t, std::string_view, std::uint16_t, std::uint16_t,
+                               std::int16_t K2_TRUNC_DEF) = &gfx_text;
+
 K2_HOT bool check_text_aa(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
@@ -514,7 +518,7 @@ K2_HOT bool check_text_aa(Out& o) {
     ok = ok && run_text(acc, font_12, "PDO 20V 5A", 10, false, TextDir::Ccw, buf);
     ok = ok && run_text(acc, font_16, "Vbus", 4, true, TextDir::Ccw, buf);
     ok = ok && run_text(acc, font_16, "Vbus", 4, true, TextDir::Cw, buf);
-    touch(o, &gfx_text);
+    touch(o, kGfxTextView);
     touch(o, &gfx_text_rot);
     o.crc = acc;
     return ok;
@@ -529,7 +533,7 @@ K2_HOT bool check_text_big(Out& o) {
     ok = ok && run_text(acc, font_24, "5.00V", 5, false, TextDir::Ccw, buf);
     ok = ok && run_text(acc, font_48, "-1", 2, false, TextDir::Ccw, buf);
     ok = ok && run_text(acc, font_64, "8", 1, false, TextDir::Ccw, buf);
-    touch(o, &gfx_text);
+    touch(o, kGfxTextView);
     o.crc = acc;
     return ok;
 }

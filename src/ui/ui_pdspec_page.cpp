@@ -255,7 +255,7 @@ void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { 
 
 // ---- footer -------------------------------------------------------------------------------------------------------------------------
 
-void PdSpecPage::say(std::string_view text, uint16_t color) {
+void PdSpecPage::say(const char *text, uint16_t color) {
     note_.clear();
     note_.put(text);
     note_color_ = color;

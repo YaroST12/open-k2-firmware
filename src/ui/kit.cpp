@@ -73,6 +73,11 @@ void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t und
 
 // Every pixel of the cell is streamed once: the fill leaves a hole for the label or the glyph. The exceptions are a Skip
 // label's strike, a 1 px line painted over the text (strike_px), and a Running label's outline over the cell's rim (mark_px).
+void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, const char *label,
+                  uint16_t under, bool sweep, uint8_t kind) {
+    draw_verdict(s, x, y, w, h, v, strpack::sv_of(label), under, sweep, kind);
+}
+
 void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, std::string_view label,
                   uint16_t under, bool sweep, uint8_t kind) {
     const VerdictStyle st = verdict_style(v);

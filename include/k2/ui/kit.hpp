@@ -171,6 +171,8 @@ inline VerdictStyle verdict_style(Verdict v) {
 // None or Skip cell.
 void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, std::string_view label,
                   uint16_t under, bool sweep = false, uint8_t kind = 0);
+void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, const char *label,
+                  uint16_t under, bool sweep = false, uint8_t kind = 0);   // a C string: no strlen per call site
 // Pixels a cell streams beyond its area: a Skip label's strike is painted over the text, the label's width + 2 px (clipped to
 // the cell). 0 for every other verdict and for an empty label. The budgeted grid adds it to the cell's cost.
 int strike_px(Verdict v, std::string_view label, int16_t w, int16_t h);
@@ -423,6 +425,7 @@ struct Ident {
         chip[n].t.put(t);
         chip[n++].k = k;
     }
+    [[gnu::noinline]] void add(const char *t, Kind k) { add(strpack::sv_of(t), k); }   // one strlen here, not per call site
     // A past session's data: the words stay, the exception colours and chips go, a LAST pill ends the row.
     void make_stale() {
         n = 0;
@@ -511,6 +514,7 @@ struct Stack {
         chip[n].t.put(t);
         chip[n++].k = k;
     }
+    [[gnu::noinline]] void add(const char *t, Ident::Kind k) { add(strpack::sv_of(t), k); }   // one strlen here, not per call site
     StackRow *add_row() { return rows < kStackRows ? &row[rows++] : nullptr; }
     // A past session's data: grey everywhere, the chips go, a LAST pill on the tag line.
     void make_stale() {

@@ -34,6 +34,7 @@ bool glyph_change_box(const Font &f, uint32_t was, uint32_t now, CellBox &box);
 
 // Width in pixels of the string (monospace: code points x advance).
 int text_width(const Font &f, std::string_view s);
+int text_width(const Font &f, const char *s);   // a C string: the length is taken once inside, not per call site
 
 struct TextBounds {
     int x0, w, y0, h;
