@@ -62,6 +62,7 @@ private:
     unsigned list_saved(std::uint16_t (&ids)[kMaxPickIds]) const;
     void fill_pick(int first);
     void evaluate_and_show();
+    void show_filled();
     bool all_filled() const { return src_no_ != 0 && sink_seq_ != 0; }
     std::uint8_t first_empty_slot() const { return src_no_ == 0 ? 0 : (sink_seq_ == 0 ? 2 : 0); }
 

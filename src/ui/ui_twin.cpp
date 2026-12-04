@@ -107,11 +107,7 @@ constexpr int16_t kCellY = 156, kCellH = 64;     // the armed ActionCell / the p
 constexpr int16_t kSplitX = 102, kLeftRoom = kSplitX - 4 - kLeft, kRightX = kSplitX + 6, kRightRoom = kRight - kRightX;
 static_assert(all_fit(kLimit, kLabelAdv, kRight - kSplitX - 1 - 4), "a limit text runs into the source/device hairline");
 
-void put_level(StrBufBase &b, uint32_t milli, char unit) {
-    char t[12];
-    const int n = home::fmt_level(t, milli);
-    b.put(std::string_view(t, static_cast<std::size_t>(n))).put_char(unit);
-}
+using home::put_level;
 void put_w(StrBufBase &b, uint32_t mw) {
     b.put_u32(round::mw_to_w(mw)).put_char('W');
 }
