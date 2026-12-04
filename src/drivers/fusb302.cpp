@@ -98,82 +98,69 @@ constexpr std::uint8_t kIntHardSent = 1u << 3;
 // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
 // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
 // was lost, and the Request that followed went out on a link the source had already torn down).
-std::uint8_t g_cc_mask_x;   // stored XOR 3 so .bss zero means PC14|PC15 closed outside VCONN scans
 // The Rd seek (k2/pd/pd_rdseek.hpp): the line was picked by a scan that had no Rd on any line, so our later Rd on it may be on the wrong
 // one. `g_st.seek_passive` marks such an attach; a move to the other line keeps it, a fresh attach (scan, window re-check) decides again.
 alignas(pd::RdSeek) std::uint8_t g_rdseek_raw[sizeof(pd::RdSeek)];
-bool g_rdseek_inited;
-pd::RxStamp g_rxstamp;        // the same ISR's microsecond timestamp: the arrival time of the frame service() reads next
-std::uint32_t g_tx_start_us = 0;   // micros() right after the last transmit() wrote TX_START (the Request latency's start)
-pd::CapsLogGate g_caps_log;        // keeps a repeating source's caps from flooding the K2LOG ring
 alignas(pd::Sink) std::uint8_t g_sink_raw[sizeof(pd::Sink)];    // transmit-side state machines are pure too; this file only sends their messages
-bool g_sink_inited;
 alignas(pd::Identify) std::uint8_t g_ident_raw[sizeof(pd::Identify)];
-bool g_ident_inited;
 alignas(pd::Probe) std::uint8_t g_probe_raw[sizeof(pd::Probe)];   // report-card source probe: never retries, ends within kProbeTotalMs
-bool g_probe_inited;
 alignas(pd::Reread) std::uint8_t g_reread_raw[sizeof(pd::Reread)];   // source-cap re-read (after-contract conversation); never retries, ends within kRereadTotalMs
-bool g_reread_inited;
 alignas(pd::Interrogate) std::uint8_t g_iq_raw[sizeof(pd::Interrogate)];  // inline interrogation: an inline transmitter, ends within pd::kIqTotalMs plus its resets
 alignas(pd::Limiter) std::uint8_t g_lim_raw[sizeof(pd::Limiter)];  // PD limiter: the other inline transmitter; one forged list per kLimGapMs, at most kLimMaxInjections per arm
 
-std::uint32_t g_vconn_on_ms = 0;  // when it went on; the settled reading is logged ~5 ms later
-bool g_vconn_log_pending;
-bool g_rx_nonempty;
 constexpr std::uint32_t kIdleQuietMs = 50;
 
 }  // namespace
 
 namespace detail {
 
-std::uint8_t cc_mask() { return g_cc_mask_x ^ 3u; }
-void set_cc_mask(std::uint8_t m) { g_cc_mask_x = m ^ 3u; }
+std::uint8_t cc_mask() { return g_st.cc_mask_x ^ 3u; }
+void set_cc_mask(std::uint8_t m) { g_st.cc_mask_x = m ^ 3u; }
 void set_boot_pin(std::uint8_t pin) {
     g_st.boot_pin_rd = pin;
     pinmark::write(bootmode::pin_mark(pin));
 }
 K2_HOT pd::RdSeek& rdseek() {
-    if (!g_rdseek_inited) {
+    if (!g_st.rdseek_inited) {
         new (g_rdseek_raw) pd::RdSeek();
-        g_rdseek_inited = true;
+        g_st.rdseek_inited = true;
     }
     return *std::launder(reinterpret_cast<pd::RdSeek*>(g_rdseek_raw));
 }
 K2_HOT pd::Sink& sink() {
-    if (!g_sink_inited) {
+    if (!g_st.sink_inited) {
         new (g_sink_raw) pd::Sink();
-        g_sink_inited = true;
+        g_st.sink_inited = true;
     }
     return *std::launder(reinterpret_cast<pd::Sink*>(g_sink_raw));
 }
 #if K2_OPPO_PROBE
 // The K2's data role on SOP: DFP while the host report runs, or after a DR_Swap the sink started (lab OPPO probe; the sink
 // drops it on any hard reset, soft reset or detach). SWITCHES1 carries it, so the chip's GoodCRCs match our own headers.
-bool g_sw1_dfp = false;   // the role last written to SWITCHES1
-K2_HOT bool dfp_now() { return g_lh_dfp || (g_sink_inited && sink().dfp()); }
+K2_HOT bool dfp_now() { return g_lh_dfp || (g_st.sink_inited && sink().dfp()); }
 K2_HOT bool oppo_active() { return sink().oppo_running(); }
 #else
 // Without the OPPO lab probe the data role is the host report's alone (g_lh_dfp), and no probe ever runs.
 constexpr bool oppo_active() { return false; }
 #endif
 pd::Identify& ident() {
-    if (!g_ident_inited) {
+    if (!g_st.ident_inited) {
         new (g_ident_raw) pd::Identify();
-        g_ident_inited = true;
+        g_st.ident_inited = true;
     }
     return *std::launder(reinterpret_cast<pd::Identify*>(g_ident_raw));
 }
 pd::Probe& probe() {
-    if (!g_probe_inited) {
+    if (!g_st.probe_inited) {
         new (g_probe_raw) pd::Probe();
-        g_probe_inited = true;
+        g_st.probe_inited = true;
     }
     return *std::launder(reinterpret_cast<pd::Probe*>(g_probe_raw));
 }
 pd::Reread& reread() {
-    if (!g_reread_inited) {
+    if (!g_st.reread_inited) {
         new (g_reread_raw) pd::Reread();
-        g_reread_inited = true;
+        g_st.reread_inited = true;
     }
     return *std::launder(reinterpret_cast<pd::Reread*>(g_reread_raw));
 }
@@ -192,9 +179,9 @@ pd::Limiter& lim() {
     }
     return *std::launder(reinterpret_cast<pd::Limiter*>(g_lim_raw));
 }
-bool ident_running() { return g_ident_inited && ident().running(); }
-bool probe_running() { return g_probe_inited && probe().running(); }
-bool reread_running() { return g_reread_inited && reread().running(); }
+bool ident_running() { return g_st.ident_inited && ident().running(); }
+bool probe_running() { return g_st.probe_inited && probe().running(); }
+bool reread_running() { return g_st.reread_inited && reread().running(); }
 K2_HOT bool iq_running() { return g_st.iq_inited && iq().running(); }
 
 K2_HOT void boot_note(std::uint8_t kind, std::uint8_t val) {
@@ -215,7 +202,6 @@ K2_HOT bool wr(Reg r, std::uint8_t v) {
     }
     return ok;
 }
-i2c::retry::NackGuard g_bus_guard;
 K2_HOT bool rd(Reg r, std::uint8_t& v) { return i2c::read_reg(Bus::Fusb, kAddr, r, v); }
 // The three error-carrying registers, read only through these (INTERRUPT and INTERRUPTA clear on read: the first reader owns a
 // bit). Each feeds the error counters; with the chip's VCONN switch closed, an OCP / overtemperature cuts VCONN at once.
@@ -249,22 +235,19 @@ K2_HOT bool fifo_read(std::span<std::uint8_t> out) { return i2c::read(Bus::Fusb,
 // a frame that is not yet is left in the FIFO until it is (kRxWaitMs at most: a bad CRC never sets it). Every frame read is then
 // checked against its own CRC and dropped, with the FIFO, when it fails. A frame the chip accepted (GoodCRC sent) and we drop is not
 // retransmitted: the engines recover by their own timeouts. A frame bad on the wire got no GoodCRC and is retransmitted.
-bool g_rx_wait_on;
-std::uint32_t g_rx_wait_ms;
-std::uint16_t g_rx_crc_bad, g_rx_aged;
 K2_HOT Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>& body) {
     std::uint8_t st1;
     if (!rd_st1(st1)) return Rx::Fail;
-    if (st1 & kRxEmpty) { g_rx_wait_on = false; return Rx::Empty; }
+    if (st1 & kRxEmpty) { g_st.rx_wait_on = false; return Rx::Empty; }
     std::uint8_t st0 = kCrcChk;   // unreadable: read as before
     rd(kStatus0, st0);
     const std::uint32_t now = systick::millis();
-    if (!(st0 & kCrcChk) && (!g_rx_wait_on || now - g_rx_wait_ms < kRxWaitMs)) {
-        if (!g_rx_wait_on) { g_rx_wait_on = true; g_rx_wait_ms = now; }
+    if (!(st0 & kCrcChk) && (!g_st.rx_wait_on || now - g_st.rx_wait_ms < kRxWaitMs)) {
+        if (!g_st.rx_wait_on) { g_st.rx_wait_on = true; g_st.rx_wait_ms = now; }
         return Rx::Wait;
     }
-    const bool aged = g_rx_wait_on && !(st0 & kCrcChk);
-    g_rx_wait_on = false;
+    const bool aged = g_st.rx_wait_on && !(st0 & kCrcChk);
+    g_st.rx_wait_on = false;
     if (!fifo_read(pre)) { flush_rx(); return Rx::Fail; }   // a half-read frame leaves the FIFO misaligned
     const unsigned tok = pre[0] & 0xE0;
     if (tok != 0xE0 && tok != 0xC0 && tok != 0xA0) {   // not SOP, SOP' or SOP''
@@ -278,15 +261,15 @@ K2_HOT Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>
     if (!pd::frame_crc_ok(header, {body.data(), n})) {
         pdtrace::rx_bad(pre[0], pre[1], pre[2]);
         flush_rx();
-        if (g_rx_crc_bad < 65535) g_rx_crc_bad++;
-        if ((g_rx_crc_bad & (g_rx_crc_bad - 1)) == 0)   // the 1st, 2nd, 4th, 8th ...: a noisy line must not flood the log
-            K2LOG("[PD] rx CRC bad, frame dropped: header 0x%04X, %u objects (%u so far%s)\n", header, (header >> 12) & 7u, unsigned(g_rx_crc_bad),
+        if (g_st.rx_crc_bad < 65535) g_st.rx_crc_bad++;
+        if ((g_st.rx_crc_bad & (g_st.rx_crc_bad - 1)) == 0)   // the 1st, 2nd, 4th, 8th ...: a noisy line must not flood the log
+            K2LOG("[PD] rx CRC bad, frame dropped: header 0x%04X, %u objects (%u so far%s)\n", header, (header >> 12) & 7u, unsigned(g_st.rx_crc_bad),
                   aged ? K2_P(", CRC_CHK never set") : "");
         return Rx::Bad;
     }
     if (aged) {   // whole and good, yet CRC_CHK stayed clear: the gate would then cost every frame kRxWaitMs
-        if (g_rx_aged < 65535) g_rx_aged++;
-        if ((g_rx_aged & (g_rx_aged - 1)) == 0) K2LOG("[PD] rx frame good but CRC_CHK clear after %u ms (%u so far)\n", unsigned(kRxWaitMs), unsigned(g_rx_aged));
+        if (g_st.rx_aged < 65535) g_st.rx_aged++;
+        if ((g_st.rx_aged & (g_st.rx_aged - 1)) == 0) K2LOG("[PD] rx frame good but CRC_CHK clear after %u ms (%u so far)\n", unsigned(kRxWaitMs), unsigned(g_st.rx_aged));
     }
     return Rx::Ok;
 }
@@ -334,19 +317,6 @@ namespace {
 // Send `m` as an SOP message: token stream SOP1 SOP1 SOP1 SOP2 (0x12 0x12 0x12 0x13; SOP1 SOP1 SOP3 SOP3 is SOP', the cable), PACKSYM|len, header, objects,
 // JAM_CRC, EOP, TXOFF, then TX_START. True when INTERRUPTA reports TXSENT (the chip checked the
 // partner's GoodCRC itself, with the CONTROL3 auto retries); false on RETRYFAIL or no answer.
-// Set by every transmit(): the last TX ended without TXSENT or RETRYFAIL and no GoodCRC of ours turned up in the RX FIFO
-// either. That is ambiguous, the message may have been delivered, so a caller that waits for an answer anyway (the
-// re-read) treats it as sent.
-bool g_tx_timed_out = false;
-
-// A frame transmit() read out of the RX FIFO while looking for its GoodCRC that was not that GoodCRC. service() delivers
-// it before it reads the FIFO again, so the order holds; flush_rx() drops it with the FIFO.
-struct HeldRx {
-    bool valid = false;
-    std::array<std::uint8_t, 3> pre{};    // token, PD header
-    std::array<std::uint8_t, 36> body{};  // data objects + 4 CRC bytes
-};
-HeldRx g_rx_held;
 
 // transmit()'s second acknowledgement. Some messages come back GoodCRC'd, the GoodCRC sits in the RX FIFO with the sent
 // MessageID, and the FUSB302 raises neither TXSENT nor RETRYFAIL: Get_Source_Cap_Extended on every charger traced up to
@@ -366,7 +336,7 @@ K2_HOT bool rx_ack_peek(std::uint8_t sent_id, bool& peek) {
         return true;
     }
     f.valid = true;
-    g_rx_held = f;
+    g_st.rx_held = f;
     return false;
 }
 
@@ -397,7 +367,7 @@ K2_HOT bool transmit_inline(const pd::TxMsg& m) {
     wr(kControl3, 0);   // N_RETRIES 0, AUTO_RETRY off
     fifo_write_tx(m.header, {m.data.data(), m.len < m.data.size() ? m.len : m.data.size()}, {buf.data(), n});
     wr(kControl0, kTxStart);
-    g_tx_start_us = systick::micros();
+    g_st.tx_start_us = systick::micros();
     bool ok = false;
     pdtrace::TxResult res = pdtrace::TxResult::Inline;
     std::uint8_t last_ia = 0;
@@ -405,7 +375,7 @@ K2_HOT bool transmit_inline(const pd::TxMsg& m) {
     // clock: delay_ms(1) lasts ~2.7 ms (delay_us is a deliberately long nop loop), so a loop of four of them blocked the
     // main loop for ~11.8 ms while the log said 4 ms (laptop recording 2026-11-13). Polls are 250 nominal us apart.
     constexpr std::uint32_t kWaitUs = 4000;
-    while (std::uint32_t(systick::micros() - g_tx_start_us) < kWaitUs) {
+    while (std::uint32_t(systick::micros() - g_st.tx_start_us) < kWaitUs) {
         systick::delay_us(250);
         std::uint8_t ia = 0;
         if (!rd_ia(ia)) continue;
@@ -416,16 +386,16 @@ K2_HOT bool transmit_inline(const pd::TxMsg& m) {
     }
     wr(kControl3, kRetries3Auto);
     if (res == pdtrace::TxResult::Inline && last_ia == 0) res = pdtrace::TxResult::Timeout;   // no register read at all: unknown
-    g_tx_timed_out = res == pdtrace::TxResult::Inline || res == pdtrace::TxResult::Timeout;
-    pdtrace::tx_result(res, (std::uint32_t(systick::micros() - g_tx_start_us) + 500u) / 1000u, last_ia);
+    g_st.tx_timed_out = res == pdtrace::TxResult::Inline || res == pdtrace::TxResult::Timeout;
+    pdtrace::tx_result(res, (std::uint32_t(systick::micros() - g_st.tx_start_us) + 500u) / 1000u, last_ia);
     K2LOG("[IQ] t=%u TX type %u id %u rev %u: %s (%u us)\n", unsigned(systick::millis()), unsigned(m.header & 0x1F),
           unsigned((m.header >> 9) & 7), unsigned((m.header >> 6) & 3), ok ? "sent" : "no TXSENT",   // k2-plain: hot path
-          unsigned(systick::micros() - g_tx_start_us));
+          unsigned(systick::micros() - g_st.tx_start_us));
     return ok;
 }
 
 K2_HOT bool transmit(const pd::TxMsg& m) {
-    g_tx_timed_out = false;
+    g_st.tx_timed_out = false;
     if (!g_st.tx_allowed) {
         // Passive mode: no frame ever goes on CC - no GoodCRC, no Reject/Accept/Soft_Reset answer, not even a Hard
         // Reset - until an active user feature demands the wire (see the CrcDemand in active_tick()).
@@ -459,13 +429,13 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
     if ((header & 0x1F) == pd::kCtlSoftReset && m.len == 0) pdtrace::reset(pdtrace::ResetKind::SoftTx);
     fifo_write_tx(header, {m.data.data(), m.len < m.data.size() ? m.len : m.data.size()}, {buf.data(), n});
     wr(kControl0, kTxStart);
-    g_tx_start_us = systick::micros();
+    g_st.tx_start_us = systick::micros();
     bool ok = false;
     pdtrace::TxResult res = pdtrace::TxResult::Timeout;
     std::uint8_t last_ia = 0;
     int waited = 0;
     const std::uint8_t sent_id = std::uint8_t((header >> 9) & 7);
-    bool peek = !g_rx_held.valid;   // a frame already held stays first: nothing is read past it
+    bool peek = !g_st.rx_held.valid;   // a frame already held stays first: nothing is read past it
     for (int t = 0; t < 40; t++) {  // 40 passes of 1 ms plus the ~1.9 ms bit-banged read each (~117 ms on the Black Box); the chip's 3 retries end far sooner
         delay_ms(1);
         waited = t + 1;
@@ -480,12 +450,12 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
         // past them a GoodCRC no longer comes, and each look costs a STATUS1 read.
         if (peek && t >= 1 && t < 8 && rx_ack_peek(sent_id, peek)) { ok = true; res = pdtrace::TxResult::RxGoodCrc; break; }
     }
-    g_tx_timed_out = res == pdtrace::TxResult::Timeout;
-    if (g_tx_timed_out) g_st.err.tx_timeout();
+    g_st.tx_timed_out = res == pdtrace::TxResult::Timeout;
+    if (g_st.tx_timed_out) g_st.err.tx_timeout();
     // A timeout (neither TXSENT nor RETRYFAIL seen) is ambiguous: the source may have GoodCRC'd it (the black box showed
     // exactly that after a Get_Source_Cap_Extended). Reusing the id then makes the source drop our next message as a
     // retransmission (GoodCRC, no Accept), so only a RETRYFAIL keeps the id.
-    if (ok || g_tx_timed_out) g_st.msg_id = (g_st.msg_id + 1) & 7;
+    if (ok || g_st.tx_timed_out) g_st.msg_id = (g_st.msg_id + 1) & 7;
     // Failed: one INTERRUPT read, on this path only, tells a frame the chip never sent (I_COLLISION: CC was busy) from one that
     // went out unacknowledged. The trace says so; the id rule and the caller's result stay as they were.
     if (!ok && !(last_ia & kIntHardRst)) {
@@ -511,17 +481,17 @@ std::uint8_t ctl1() { return phy::control1(g_st.crc_on, g_st.sop_prime_hook != n
 // SWITCHES1 for the active line, Auto-CRC on or off (`g_st.crc_on`).
 void write_sw1() {
 #if K2_OPPO_PROBE
-    g_sw1_dfp = dfp_now();
-    wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_sw1_dfp ? phy::kSw1DataRole : 0)));
+    g_st.sw1_dfp = dfp_now();
+    wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_st.sw1_dfp ? phy::kSw1DataRole : 0)));
 #else
     wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_lh_dfp ? phy::kSw1DataRole : 0)));
 #endif
     wr(kControl1, ctl1());   // SOP' receive follows Auto-CRC (except while the spoof is armed)
 }
-K2_HOT void flush_rx() { wr(kControl1, ctl1()); g_rx_held.valid = false; g_rx_wait_on = false; }
+K2_HOT void flush_rx() { wr(kControl1, ctl1()); g_st.rx_held.valid = false; g_st.rx_wait_on = false; }
 // After anything that may have moved the sink's data role (a DR_Swap answer, its timeout, a reset): SWITCHES1 follows at once.
 #if K2_OPPO_PROBE
-K2_HOT void sync_role() { if (g_st.active_cc != 0 && dfp_now() != g_sw1_dfp) write_sw1(); }
+K2_HOT void sync_role() { if (g_st.active_cc != 0 && dfp_now() != g_st.sw1_dfp) write_sw1(); }
 #else
 inline void sync_role() {}
 #endif
@@ -812,7 +782,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         std::uint32_t raw[pd::kMaxPdos];
         const unsigned n = unsigned(c.num_pdos) < pd::kMaxPdos ? unsigned(c.num_pdos) : unsigned(pd::kMaxPdos);
         for (unsigned i = 0; i < n; i++) raw[i] = c.pdos[i].raw;
-        const pd::CapsLogGate::Decision d = g_caps_log.on_caps(g_st.session.id(), pd::caps_content_hash(raw, n, unsigned(c.spec_rev), unsigned(c.active_cc)),
+        const pd::CapsLogGate::Decision d = g_st.caps_log.on_caps(g_st.session.id(), pd::caps_content_hash(raw, n, unsigned(c.spec_rev), unsigned(c.active_cc)),
                                                               systick::millis());
         if (d.log) {
             if (d.repeats) K2LOG("[PD] Source_Capabilities: %u identical repeats held back\n", unsigned(d.repeats));
@@ -846,7 +816,7 @@ bool sink_downstream() { return downstream_now(); }
 
 namespace {
 
-bool line_idle(std::uint32_t now) { return !g_rx_nonempty && now - g_st.last_rx_ms >= kIdleQuietMs; }
+bool line_idle(std::uint32_t now) { return !g_st.rx_nonempty && now - g_st.last_rx_ms >= kIdleQuietMs; }
 
 K2_HOT void prep_tick(std::uint32_t now) {
     switch (g_st.prep.tick(now, g_st.caps_count)) {
@@ -948,15 +918,15 @@ K2_HOT void vconn_sync(std::uint32_t now) {
         pins::cc_vconn_gnd.write(true);
         g_st.vconn_applied = true;
         apply_rd();
-        g_vconn_on_ms = now;
-        g_vconn_log_pending = true;
+        g_st.vconn_on_ms = now;
+        g_st.vconn_log_pending = true;
         K2LOG("[VCONN] on: active cc%u, VCONN on cc%u (before: %u mV)\n", unsigned(g_st.active_cc), g_st.active_cc == 1 ? 2u : 1u, unsigned(other));
         vconn_mark();
     } else if (!want && g_st.vconn_applied) {
         vconn_force_off(g_st.vconn.why());   // the engine already gave the role up (partner's PS_RDY, timeout)
     }
-    if (g_st.vconn_applied && g_vconn_log_pending && static_cast<std::int32_t>(now - g_vconn_on_ms) >= 5) {
-        g_vconn_log_pending = false;
+    if (g_st.vconn_applied && g_st.vconn_log_pending && static_cast<std::int32_t>(now - g_st.vconn_on_ms) >= 5) {
+        g_st.vconn_log_pending = false;
         std::uint16_t c1 = 0, c2 = 0;
         cc_net_mv(c1, c2);
         K2LOG("[VCONN] settled: cc1 %u mV, cc2 %u mV\n", unsigned(c1), unsigned(c2));
@@ -1035,7 +1005,7 @@ K2_HOT void active_tick() {
     if (sink().take_tx(m)) {
         if (m.hard_reset) g_st.hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
         const bool tx_ok = transmit(m);
-        sink().set_stamp_us(g_tx_start_us);
+        sink().set_stamp_us(g_st.tx_start_us);
         sink().on_tx_result(tx_ok, now);
         sync_role();
         sent = true;
@@ -1058,7 +1028,7 @@ K2_HOT void active_tick() {
     }
     if (g_st.lim_on) {   // the limiter's forged list: only for a far sink's Request, quiet line with no unread RX frame
         lim().tick(now);
-        if (!sent && !g_rx_nonempty && far_sink_seen() && lim().take_tx(m, now)) {
+        if (!sent && !g_st.rx_nonempty && far_sink_seen() && lim().take_tx(m, now)) {
             transmit(m);   // both PHYs GoodCRC it and collide: the result means nothing, the charger's Accept is the proof
             sent = true;
         }
@@ -1070,11 +1040,10 @@ K2_HOT void active_tick() {
     g_lh_idle = g_lh && !sent && sink_quiet && line_idle(now);
 #endif
     if (ident_running() && (!sink_quiet || !line_idle(now))) {   // [ID] probe: why Identify is not transmitting
-        static std::uint32_t last_log;
-        if (now - last_log >= 1000) {
-            last_log = now;
+        if (now - g_st.ident_blocked_log_ms >= 1000) {
+            g_st.ident_blocked_log_ms = now;
             K2LOG("[ID] blocked: sink_quiet=%d rx_empty=%d quiet_ms=%u inline=%d step=%d\n", int(sink_quiet),
-                        int(!g_rx_nonempty), unsigned(now - g_st.last_rx_ms), int(inline_now()), int(ident().status().step));
+                        int(!g_st.rx_nonempty), unsigned(now - g_st.last_rx_ms), int(inline_now()), int(ident().status().step));
         }
     }
     // ticked before the idle gate so its deadline holds on a busy line; the log also when the last answer (RX) ended it
@@ -1094,7 +1063,7 @@ K2_HOT void active_tick() {
         const bool idle = !sent && sink_quiet && line_idle(now);
         reread().tick(now, idle, reread_link());
         const bool tx = idle && reread().take_tx(m);
-        if (tx) reread().on_tx_result(transmit(m) || g_tx_timed_out, now);   // a timeout may still have been delivered: wait for the answer
+        if (tx) reread().on_tx_result(transmit(m) || g_st.tx_timed_out, now);   // a timeout may still have been delivered: wait for the answer
         if (tx) return;
     }
     if (sent || !sink_quiet || !line_idle(now)) return;
@@ -1121,7 +1090,7 @@ K2_HOT void active_tick() {
 }
 
 K2_HOT void on_int_n() {
-    g_rxstamp.edge(systick::micros());   // ISR-safe, one timestamp: all the ISR adds (the budget is checked in the gate's stack report)
+    g_st.rxstamp.edge(systick::micros());   // ISR-safe, one timestamp: all the ISR adds (the budget is checked in the gate's stack report)
     g_st.irq = true;
 }
 
@@ -1167,10 +1136,9 @@ K2_HOT void scan_if_due() {
 }  // namespace
 
 K2_HOT void poll() {
-    static bool notes_logged = false;
     boot_readback_service();
-    if (!notes_logged && g_st.readback_n == kBootReadbacks) {   // the 3 s readback closes the record
-        notes_logged = true;
+    if (!g_st.boot_notes_logged && g_st.readback_n == kBootReadbacks) {   // the 3 s readback closes the record
+        g_st.boot_notes_logged = true;
         log_boot_notes();
     }
     // A detach gap nobody closed (the page was left, the run aborted): the path comes back by itself, Ra and switches, then the Rd the
@@ -1316,32 +1284,32 @@ K2_HOT void service() {
             if (g_st.lim_on) lim().on_hard_reset(systick::millis());
         }
 
-        g_rx_nonempty = false;
+        g_st.rx_nonempty = false;
         bool deferred = false;   // a frame is still arriving: its INT_N edge (CRC good) or the next poll brings the next look
         bool rx_failed = false;  // I2C NACK on STATUS1/FIFO: do not treat as non-empty, poison quiet_since, trace poll_gap, or spin passes
         for (int pkt = 0; pkt < 4; pkt++) {
             // A frame transmit() took out of the FIFO comes first (rx_ack_peek), then the FIFO.
-            const bool held = g_rx_held.valid;
+            const bool held = g_st.rx_held.valid;
             std::array<std::uint8_t, 3> pre;  // token, PD header
             std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
             const Rx rx = held ? Rx::Ok : rx_take(pre, body);
             if (rx == Rx::Fail) { rx_failed = true; break; }
             // The streak is the RX look's own (STATUS1, then the FIFO): a good read of another register does not end it.
-            if (!held && g_bus_guard.ok()) bus_fast_again();
+            if (!held && g_st.bus_guard.ok()) bus_fast_again();
             if (rx == Rx::Empty) break;
-            g_rx_nonempty = true;
+            g_st.rx_nonempty = true;
             g_st.last_rx_ms = systick::millis();
             if (rx == Rx::Wait) { deferred = true; break; }
             std::uint32_t edge_us = 0;
             if (pkt == 0) {
-                if (g_rxstamp.take(systick::micros(), edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
+                if (g_st.rxstamp.take(systick::micros(), edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
                 pdtrace::poll_gap();
             }
             if (rx != Rx::Ok) break;   // dropped with the FIFO (rx_take traced it)
             if (held) {
-                pre = g_rx_held.pre;
-                body = g_rx_held.body;
-                g_rx_held.valid = false;
+                pre = g_st.rx_held.pre;
+                body = g_st.rx_held.body;
+                g_st.rx_held.valid = false;
             }
             const std::uint16_t header = pre[1] | (pre[2] << 8);
             const unsigned num_do = (header >> 12) & 7;
@@ -1365,10 +1333,10 @@ K2_HOT void service() {
             sink().set_stamp_us(0);
         }
         if (rx_failed) {
-            if (g_bus_guard.fail(systick::millis())) bus_nack_recover();
+            if (g_st.bus_guard.fail(systick::millis())) bus_nack_recover();
             break;
         }
-        if (!g_st.irq && (!g_rx_nonempty || deferred)) break;
+        if (!g_st.irq && (!g_st.rx_nonempty || deferred)) break;
     }
     if (g_st.listen.running()) g_st.tx_allowed = false;   // the choke point stays shut: no sink engine runs, nothing is sent
     else if (g_st.active_cc != 0) active_tick();

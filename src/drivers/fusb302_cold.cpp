@@ -55,8 +55,6 @@ constexpr std::array<std::array<std::uint8_t, 14>, emk_variant::kAttempts> make_
 constexpr auto kDiFrames = make_di_frames();
 constexpr std::size_t kNoAnswer = emk_variant::kAttempts;
 
-std::uint8_t g_scan_id = 0;   // MessageID of the next re-ask; the cable session continues after it
-
 enum class Try : std::uint8_t { Silent, Acked, Answered, Abort };
 
 // One Discover Identity in table row `attempt` with MessageID `id`; `count` adds a GoodCRC to the acknowledged variants.
@@ -126,8 +124,8 @@ std::size_t scan_orientation(std::uint8_t sw0, std::uint8_t sw1, bool pc13, bool
         if (attempt == 0 || first_acked) return attempt;
         // A fallback answered on a line where the first row got no GoodCRC: re-ask it (fresh MessageID, else a retransmission).
         for (std::size_t k = 0; k < emk_variant::kFirstRetries; k++) {
-            const Try up = send_identity(sw0, 0, g_scan_id, attached, false);
-            g_scan_id = std::uint8_t((g_scan_id + 1) & 7u);
+            const Try up = send_identity(sw0, 0, g_st.scan_id, attached, false);
+            g_st.scan_id = std::uint8_t((g_st.scan_id + 1) & 7u);
             if (up == Try::Answered) {
                 K2LOG("[EMK] sw0=0x%02X attempt %d superseded: first variant answered on re-ask %d\n", sw0, int(attempt), int(k + 1));
                 return 0;
@@ -160,17 +158,15 @@ bool sniff_emarker() {
     return false;
 }
 
-bool g_cable_open = false;
-std::uint8_t g_cable_id = 0, g_cable_id2 = 0;   // MessageID counters, one per cable plug (SOP', SOP'')
 constexpr std::uint32_t kFullReplyMs = 32;
 
 bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, std::uint32_t timeout_ms) {
     rep = {};
-    if (!g_cable_open) return false;
+    if (!g_st.cable_open) return false;
     const unsigned n = req.n > emk_learn::kMaxObjs ? emk_learn::kMaxObjs : req.n;
     constexpr unsigned kMsgVdm = 0x0F;
     const bool pp = req.sop == cable_full::kSopDouble;
-    std::uint8_t& msg_id = pp ? g_cable_id2 : g_cable_id;
+    std::uint8_t& msg_id = pp ? g_st.cable_id2 : g_st.cable_id;
     const std::uint16_t header = std::uint16_t(kMsgVdm | (unsigned(req.spec_rev & 3u) << 6) | (unsigned(msg_id & 7u) << 9) |
                                                (n << 12));
     std::array<std::uint8_t, 4 + 1 + 2 + 4 * emk_learn::kMaxObjs + 3> buf;
@@ -277,7 +273,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
 
     bool found = true;
     std::size_t row = kNoAnswer;
-    g_scan_id = 1;   // every scan request goes out as MessageID 0
+    g_st.scan_id = 1;   // every scan request goes out as MessageID 0
     std::uint8_t orient = 0;
     for (std::uint8_t i = 0; i < plan.count && row == kNoAnswer && g_st.vconn_fault == pd::VconnFault::None; i++) {
         row = scan_orientation(plan.steps[i].sw0, plan.steps[i].sw1, plan.pc13, plan.attached);
@@ -293,12 +289,12 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     }
 
     if (found && body != nullptr) {
-        g_cable_open = true;
-        g_cable_id = g_scan_id;
-        g_cable_id2 = 0;
+        g_st.cable_open = true;
+        g_st.cable_id = g_st.scan_id;
+        g_st.cable_id2 = 0;
         K2LOG("[EMK] cable session open\n");
         body(ctx);
-        g_cable_open = false;
+        g_st.cable_open = false;
         K2LOG("[EMK] cable session closed\n");
     }
     g_st.cable_read = false;
@@ -372,12 +368,10 @@ void probe_set_modes(std::uint16_t m) {
     pins::cc2_switch.mode(reg::Mode((m >> 8) & 0xF));
 }
 
-bool g_drp_seen = false;   // the port toggled as a dual-role one since it was last empty or a steady Rp (set_wait_kind)
-
 // Starts Identify on the partner the K2 sinks from, with what marks it dual-role before it is asked anything.
 void ident_begin(std::uint32_t now) {
     const pd::SourceCaps& c = g_st.engine.caps;
-    ident().start(c.valid ? c.spec_rev : 2, now, g_drp_seen, c.valid && c.num_pdos ? c.pdos[0].raw : 0);
+    ident().start(c.valid ? c.spec_rev : 2, now, g_st.drp_seen, c.valid && c.num_pdos ? c.pdos[0].raw : 0);
 }
 
 }  // namespace
@@ -1192,7 +1186,7 @@ pd::IqRefusal interrogate_start(const pd::IqFacts& outside) {
     const pd::IqRefusal r = iq().start(f, now);
     if (r == pd::IqRefusal::None) {
         g_st.iq_phase = pd::IqPhase::Idle;
-        g_iq_closed = 0;
+        g_st.iq_closed = 0;
         K2LOG("[IQ] t=%u started (contract sniffed: %u, source id %u)\n", unsigned(now), unsigned(iq().watch().contract().ready),
               unsigned(iq().watch().next_id()));
     } else {
@@ -1205,12 +1199,6 @@ void interrogate_abort() {
     if (iq_running()) iq().abort(pd::IqWhy::Stopped, systick::millis());
 }
 
-// PD limiter state the log has caught up with ([LIM] lines are written when the status moves).
-static pd::LimState g_lim_logged = pd::LimState::Off;
-static std::uint8_t g_lim_logged_inj = 0;
-static std::uint32_t g_lim_logged_rdo = 0;
-static std::uint8_t g_lim_logged_ref = 0;
-
 pd::LimRefusal limit_arm(const pd::LimConfig& cfg, const pd::LimFacts& outside, bool seed) {
     pd::LimFacts f = outside;
     f.busy = f.busy || engines_busy() || iq_running();
@@ -1222,10 +1210,10 @@ pd::LimRefusal limit_arm(const pd::LimConfig& cfg, const pd::LimFacts& outside, 
     // A far sink's Request on this attach means the always-fed sniffer holds its contract: limit it now, no replug.
     lim().arm(cfg, systick::millis(), seed && far_sink_seen() ? &iq().watch() : nullptr);
     g_st.lim_on = true;
-    g_lim_logged = pd::LimState::Armed;
-    g_lim_logged_inj = 0;
-    g_lim_logged_rdo = 0;
-    g_lim_logged_ref = 0;
+    g_st.lim_logged = pd::LimState::Armed;
+    g_st.lim_logged_inj = 0;
+    g_st.lim_logged_rdo = 0;
+    g_st.lim_logged_ref = 0;
     if (cfg.limit_mw) K2LOG("[LIM] t=%u armed: limit %u mW\n", unsigned(systick::millis()), unsigned(cfg.limit_mw));
     else {
         char lb[pd::kLimLabelMax + 1]{};
@@ -1251,26 +1239,26 @@ namespace detail {
 void lim_report() {
     const pd::LimStatus& s = lim().status();
     const unsigned t = systick::millis();
-    if (s.injections != g_lim_logged_inj) {
-        g_lim_logged_inj = s.injections;
+    if (s.injections != g_st.lim_logged_inj) {
+        g_st.lim_logged_inj = s.injections;
         K2LOG("[LIM] t=%u forged list %u: %u objects, limit %u mW\n", t, unsigned(s.injections), unsigned(s.forged_n),
               unsigned(s.limit_mw));
         for (unsigned i = 0; i < s.forged_n; i++) K2LOG("[LIM] forged pos %u PDO 0x%08X\n", i + 1, unsigned(s.forged[i]));
         K2LOG("[LIM] forged list MessageID %u (%s)\n", unsigned(s.forged_id), s.forged_dup ? K2_P("the sink's newest") : K2_P("fresh"));
     }
-    if (s.refusals != g_lim_logged_ref) {
-        g_lim_logged_ref = s.refusals;
+    if (s.refusals != g_st.lim_logged_ref) {
+        g_st.lim_logged_ref = s.refusals;
         if (s.refusals != 0)
             K2LOG("[LIM] t=%u charger refused the Request to our list (%u of %u)\n", t, unsigned(s.refusals), unsigned(pd::kLimMaxRejects));
     }
-    if (s.req_rdo == 0) g_lim_logged_rdo = 0;   // a detach cleared it: the next attach's first Request logs again
-    else if (s.req_rdo != g_lim_logged_rdo) {
-        g_lim_logged_rdo = s.req_rdo;
+    if (s.req_rdo == 0) g_st.lim_logged_rdo = 0;   // a detach cleared it: the next attach's first Request logs again
+    else if (s.req_rdo != g_st.lim_logged_rdo) {
+        g_st.lim_logged_rdo = s.req_rdo;
         K2LOG("[LIM] t=%u sink Request pos %u RDO 0x%08X: %u mW (limit %u mW)\n", t, unsigned(s.req_pos), unsigned(s.req_rdo),
               unsigned(s.req_mw), unsigned(s.limit_mw));
     }
-    if (s.state != g_lim_logged) {
-        g_lim_logged = s.state;
+    if (s.state != g_st.lim_logged) {
+        g_st.lim_logged = s.state;
         if (s.state == pd::LimState::Off) K2LOG("[LIM] t=%u off: %s\n", t, pd::lim_why_name(s.why));
         else K2LOG("[LIM] t=%u %s\n", t, pd::lim_state_name(s.state));
     }
@@ -1344,10 +1332,6 @@ namespace {
 inline constexpr std::uint32_t kIdentWaitTimeoutMs = 4000;
 inline constexpr std::uint32_t kIdentSettleMs = 200;
 inline constexpr std::uint32_t kIdentGoneMs = 2000;
-std::uint32_t g_ident_gone_since = 0;
-bool g_ident_gone_timing = false;
-pd::Identity g_ident_identity;
-pd::ExtInfo g_ident_ext;
 
 void alone_handback() {
     g_st.ident_alone = false;
@@ -1359,8 +1343,6 @@ void alone_handback() {
 }  // namespace
 
 namespace detail {
-
-std::uint8_t g_iq_closed = 0;
 
 [[gnu::noinline]] void log_pdo(int n, const pd::Pdo& p) {
     const int v = p.max_mv, vmin = p.min_mv, a = p.max_ma, w = int(round::mw_to_w(p.max_mw));
@@ -1486,8 +1468,8 @@ void log_boot_notes() {
 void iq_report() {
     if (!g_st.iq_inited) return;
     const pd::IqStatus& s = iq().status();
-    if (s.closed != g_iq_closed) {
-        g_iq_closed = s.closed;
+    if (s.closed != g_st.iq_closed) {
+        g_st.iq_closed = s.closed;
         K2LOG("[IQ] t=%u Q %s id %u try %u: %s (device msgs %u, GoodCRC %u, charger msgs %u)\n", unsigned(systick::millis()),
               pd::iq_step_name(s.q.step), unsigned(s.q.id), unsigned(s.q.attempt), pd::iq_result_name(s.q.result),
               unsigned(s.q.dev_msgs), unsigned(s.q.dev_goodcrc), unsigned(s.q.src_msgs));
@@ -1577,13 +1559,13 @@ void ident_wait_refuse() {
 
 void ident_result_gate(std::uint32_t now) {
     if (g_st.wait_kind == raguard::WaitKind::NoSource || g_st.wait_kind == raguard::WaitKind::ChargerWaiting) {
-        if (!g_ident_gone_timing) { g_ident_gone_timing = true; g_ident_gone_since = now; }
-        if (now - g_ident_gone_since >= kIdentGoneMs) {
+        if (!g_st.ident_gone_timing) { g_st.ident_gone_timing = true; g_st.ident_gone_since = now; }
+        if (now - g_st.ident_gone_since >= kIdentGoneMs) {
             g_st.ident_result_valid = false;
             g_st.ident_alone_hold = false;
-            g_ident_gone_timing = false;
+            g_st.ident_gone_timing = false;
         }
-    } else g_ident_gone_timing = false;
+    } else g_st.ident_gone_timing = false;
 }
 
 void ident_service(std::uint32_t now2) {
@@ -1606,8 +1588,8 @@ void ident_service(std::uint32_t now2) {
     if (g_st.ident_was_running && !ident_running()) {
         g_st.ident_was_running = false;
         const pd::IdStatus& st = ident().status();
-        g_ident_identity = g_st.engine.vdm.identity.valid ? g_st.engine.vdm.identity : g_st.engine.sink_vdm.identity;
-        g_ident_ext = g_st.engine.ext;
+        g_st.ident_identity = g_st.engine.vdm.identity.valid ? g_st.engine.vdm.identity : g_st.engine.sink_vdm.identity;
+        g_st.ident_ext = g_st.engine.ext;
         K2LOG("[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n", int(st.state), unsigned(st.ok_mask),
               unsigned(st.skipped_mask), unsigned(st.retries), int(st.why), unsigned(st.dual_role), unsigned(st.sink_ext_len));
         if (g_st.ident_alone) alone_handback();
@@ -1688,8 +1670,8 @@ void set_inline(bool on) {
 void set_wait_kind(raguard::WaitKind kind) {
     g_st.wait_kind = kind;
     // The toggle outlives the attach (our Rd voids the trace: Unknown); an empty port or a steady Rp ends it.
-    if (kind == raguard::WaitKind::DualRolePort) g_drp_seen = true;
-    else if (kind == raguard::WaitKind::NoSource || kind == raguard::WaitKind::ChargerWaiting) g_drp_seen = false;
+    if (kind == raguard::WaitKind::DualRolePort) g_st.drp_seen = true;
+    else if (kind == raguard::WaitKind::NoSource || kind == raguard::WaitKind::ChargerWaiting) g_st.drp_seen = false;
     ident_result_gate(systick::millis());
 }
 raguard::WaitKind wait_kind() { return g_st.wait_kind; }
@@ -1774,7 +1756,6 @@ bool rd_for_run_on() { return g_st.rd_start; }
 
 // ---- lab listen attach (pd::Listen, include/k2/pd/pd_listen.hpp) ----
 namespace {
-bool s_listen_wiring = false;   // listen_start's own unit_detach / unit_attach calls are not "another owner"
 void listen_end_log(const char* how) {
     K2LOG("[LISTEN] End: %s after %u frames (window %u s, port label %u, VBUS %d mV), Rd off, passive idle\n", how, unsigned(g_st.listen.frames()),
           unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_vbus_mv));
@@ -1782,9 +1763,9 @@ void listen_end_log(const char* how) {
 // The window opens: Rd on with Auto-CRC off and the passive CONTROL1 (ENSOP1 ENSOP2 RX_FLUSH ENSOP1DB ENSOP2DB; plain SOP has no enable
 // bit and is always received), the TX choke point shut. Called once the detach wait is over, or at once for no_detach.
 void listen_rd_on() {
-    s_listen_wiring = true;
+    g_st.listen_wiring = true;
     unit_attach(true);
-    s_listen_wiring = false;
+    g_st.listen_wiring = false;
     g_st.crc_on = false;
     g_st.tx_allowed = false;
     write_sw1();
@@ -1793,7 +1774,7 @@ void listen_rd_on() {
 namespace detail {
 // Another owner took the unit's Rd (a charger-test START, an attach, a hold): the window is over and the wire is theirs.
 void listen_lost() {
-    if (s_listen_wiring || !g_st.listen.running()) return;
+    if (g_st.listen_wiring || !g_st.listen.running()) return;
     g_st.listen.lost();
     g_st.tx_allowed = false;
     listen_end_log(pd::listen_end_name(g_st.listen.end()));
@@ -1816,9 +1797,9 @@ void listen_tick() {
     if (!foreign && g_st.listen.tick(systick::millis())) return;
     g_st.tx_allowed = false;
     listen_end_log(pd::listen_end_name(g_st.listen.end()));
-    s_listen_wiring = true;
+    g_st.listen_wiring = true;
     unit_detach();
-    s_listen_wiring = false;
+    g_st.listen_wiring = false;
 }
 }  // namespace detail
 
@@ -1843,9 +1824,9 @@ pd::ListenRefusal listen_start(std::uint8_t secs, std::uint8_t port, const pd::L
     // (poll() -> listen_tick()); a source in a contract keeps it and stays silent when Rd only blinks (hardware 2026-11-18). Then
     // Rd comes back with Auto-CRC off: the source finds no GoodCRC for its caps, hard-resets and queries its cable again, which is
     // what the window is for. The unit's legacy mode keeps the TX choke point shut and the engine quiet.
-    s_listen_wiring = true;
+    g_st.listen_wiring = true;
     unit_detach();
-    s_listen_wiring = false;
+    g_st.listen_wiring = false;
     g_st.tx_allowed = false;
     if (!detach) {
         listen_rd_on();
@@ -1862,9 +1843,9 @@ void listen_stop() {
     g_st.listen.stop();
     g_st.tx_allowed = false;
     listen_end_log(pd::listen_end_name(g_st.listen.end()));
-    s_listen_wiring = true;
+    g_st.listen_wiring = true;
     unit_detach();
-    s_listen_wiring = false;
+    g_st.listen_wiring = false;
 }
 bool listen_active() { return g_st.listen.running(); }
 const pd::Listen& listen_status() { return g_st.listen; }
@@ -2019,8 +2000,8 @@ bool identify_current() {
     if (g_st.ident_session == 0 || !g_st.ident_result_valid) return false;
     return g_st.ident_session == g_st.session.id() || g_st.ident_alone_hold;
 }
-const pd::Identity& identify_identity() { return g_ident_identity; }
-const pd::ExtInfo& identify_ext() { return g_ident_ext; }
+const pd::Identity& identify_identity() { return g_st.ident_identity; }
+const pd::ExtInfo& identify_ext() { return g_st.ident_ext; }
 bool interrogate_running() { return iq_running(); }
 const pd::IqStatus& interrogate_status() { return iq().status(); }
 
@@ -2090,7 +2071,7 @@ void bus_nack_recover() {
     bool stepped = false;
     if (i2c::fusb_speed() == i2c::FusbSpeed::Fast) {
         i2c::set_fusb_speed(i2c::FusbSpeed::Slow);
-        g_bus_guard.stepped_down();
+        g_st.bus_guard.stepped_down();
         stepped = true;
     }
     i2c::recover(i2c::Bus::Fusb);
@@ -2368,7 +2349,7 @@ void detach_reset(std::uint8_t status0) {
     g_st.engine.reset_source();
     g_st.new_source = true;
     g_st.caps_acked = false;
-    g_drp_seen = false;   // the partner left: a later one proves its own toggle (Rd can outlive the unplug)
+    g_st.drp_seen = false;   // the partner left: a later one proves its own toggle (Rd can outlive the unplug)
     g_st.session.detach();
     g_st.engine.sink = {};
 #if K2_HOST_REPORT
