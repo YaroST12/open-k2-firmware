@@ -2102,7 +2102,7 @@ static void test_settings_command() {
     CHECK_EQ(f.last_confirm ? 1 : 0, 0);
     check_bytes(r, kRspHeader + setwire::kHead + 2 * size_t(setwire::Id::TestLevel), {2, 0});
     // confirm flag reaches the backend
-    CHECK_EQ(run(f, request(0x38, 4, {1, uint8_t(setwire::Id::UsbLink), 2, 0, 1}), r), 1);
+    CHECK_EQ(run(f, request(0x38, 4, {1, uint8_t(setwire::Id::UsbLink), 8, 0, 1}), r), 1);
     check_header(r, 0x38, 4, Status::Ok, uint8_t(setwire::kReplyLen));
     CHECK_EQ(f.last_confirm ? 1 : 0, 1);
     // refused before the backend: unknown id, values out of range or off the list, a mode normalize would change, flags
@@ -2119,8 +2119,9 @@ static void test_settings_command() {
         {1, uint8_t(setwire::Id::Brightness), 101, 0, 0},
         {1, uint8_t(setwire::Id::DimAfter), 45, 0, 0},
         {1, uint8_t(setwire::Id::ScreenOff), 60, 0, 0},         // 60 s is a Dim value, not an Off one
-        {1, uint8_t(setwire::Id::UsbLink), 6, 0, 0},            // Drive + Net does not fit: normalize turns it off
-        {1, uint8_t(setwire::Id::UsbLink), 11, 0, 0},           // HID + Drive + WebUSB does not fit
+        {1, uint8_t(setwire::Id::UsbLink), 2, 0, 0},            // the retired drive flag (removed in 1.4)
+        {1, uint8_t(setwire::Id::UsbLink), 6, 0, 0},
+        {1, uint8_t(setwire::Id::UsbLink), 11, 0, 0},
         {1, uint8_t(setwire::Id::UsbLink), 16, 0, 0},
         {1, uint8_t(setwire::Id::TestLevel), 0, 0, 2},          // unknown flag bit
     };
@@ -2139,7 +2140,7 @@ static void test_settings_command() {
     check_header(r, 0x38, 42, Status::BadLength, 0);
     // the backend's refusals come back as they are, with no reply body
     f.set_status = Status::NeedConfirm;
-    CHECK_EQ(run(f, request(0x38, 43, {1, uint8_t(setwire::Id::UsbLink), 2, 0, 0}), r), 1);
+    CHECK_EQ(run(f, request(0x38, 43, {1, uint8_t(setwire::Id::UsbLink), 8, 0, 0}), r), 1);
     check_header(r, 0x38, 43, Status::NeedConfirm, 0);
     f.set_status = Status::Busy;
     CHECK_EQ(run(f, request(0x38, 44, {1, uint8_t(setwire::Id::Smoothing), 1, 0, 0}), r), 1);
