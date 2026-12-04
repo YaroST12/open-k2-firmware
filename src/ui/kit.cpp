@@ -73,6 +73,29 @@ Box strike_line(const Font &f, int16_t tx, int16_t ty, int16_t tw, int16_t cx, i
     if (x1 > cx + cw) x1 = static_cast<int16_t>(cx + cw);
     return {x0, static_cast<int16_t>(ty + f.ascent - 1 - xh / 2), static_cast<int16_t>(x1 > x0 ? x1 - x0 : 0), 1};
 }
+
+// Drawn in panel pixels at the mapped origin (the pill's way), so the box keeps its size in landscape and the arrows hug the
+// value. The row's ground is already under it.
+[[gnu::noinline]] void draw_edit_tail(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, const Font &f, std::string_view value) {
+    // right-aligned on the mapped tail edge and centred on the mapped row, as a plain tail ends there in every rotation
+    const Rect m = ContentViewport::mapped_rect({static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), w, h});
+    const Rect n{static_cast<int16_t>(m.x + m.w - w), static_cast<int16_t>(m.y + (m.h - h) / 2), w, h};
+    ContentViewport::Pause unscaled;
+    const Surface p{0, 0, kScreenW, kScreenH};
+    draw_frame(p, n.x, n.y, w, h, 1, kFocus);
+    const int16_t tw = static_cast<int16_t>(text_width(f, value));
+    const int16_t tx = static_cast<int16_t>(n.x + (w - tw) / 2), ty = static_cast<int16_t>(n.y + (h - f.height) / 2);
+    const Box hole{tx, ty, tw, f.height};
+    fill_except(p, {static_cast<int16_t>(n.x + 1), static_cast<int16_t>(n.y + 1), static_cast<int16_t>(w - 2), static_cast<int16_t>(h - 2)},
+                &hole, 1, kTicket);
+    const int16_t cy = static_cast<int16_t>(n.y + h / 2);
+    for (int16_t i = 0; i < kEditArrowW; i++) {   // < and >: columns 7, 5, 3, 1 px tall towards the points
+        const int16_t len = static_cast<int16_t>(1 + 2 * i);
+        gfx_fill(p, static_cast<int16_t>(n.x + 3 + i), static_cast<int16_t>(cy - i), 1, len, kFocus);
+        gfx_fill(p, static_cast<int16_t>(n.x + w - 4 - i), static_cast<int16_t>(cy - i), 1, len, kFocus);
+    }
+    gfx_text(p, f, tx, ty, value, kFocus, kTicket);
+}
 }  // namespace detail
 
 int strike_px(Verdict v, std::string_view label, int16_t w, int16_t h) {
