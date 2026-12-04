@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Meter > Numbers (Fieldbook; it was the Detail page): V, A and W in font 24, each with its colour-key chip and a 3 px
-// underline in the quantity's spot colour, then 16 key/value receipt cells in two columns (font 12 dim keys, font 16 ink
-// values, a hairline under each row). Left: Energy, Charge, Time, Temp, R, CC1, CC2, Flow. Right: PDO, Cable, Max, D+, D-,
-// Fast chg, USB, Alt. The masthead carries the Meter pager instead of the live readout (the values are the page).
+// underline in the quantity's spot colour, then 12 key/value receipt cells in two columns (font 12 dim keys, font 16 ink
+// values, a hairline under each row). Left: Energy, Charge, Time, Temp, R, Flow. Right: PDO, Cable, Max, Fast chg, USB, Alt.
+// The line volts (CC1, CC2, D+, D-) live in the stop's Lines view only (user 2026-12-05); the receipt ends shorter.
 // Rows are pure text over the measured values; the texts come from the home_*/detail_* helpers.
 #include "k2/ui/ui_pages.hpp"
 #include "k2/core/round.hpp"
@@ -33,9 +33,9 @@ static_assert(2 * kValPitch + kUnderW <= 208, "the W column ends inside the 208 
 static_assert(kValChars * 12 <= kValPitch - 8, "a value leaves a gap before the next column");
 static_assert(kValY + 24 < kUnderY, "the value cell ends above its underline");
 
-// The receipt: 8 rows of 24 px from y 47, two columns (reclaiming TopBar + Footer height).
+// The receipt: 6 rows of 24 px from y 47, two columns; kBg below.
 // Keys font 12 at x 2 / x 104 on the value's baseline; values font 16 right-aligned to x 100 / x 206.
-constexpr int16_t kGridY0 = kChipY + kChipH + 2, kRowPitch = 24, kRows = 8;constexpr int16_t kKeyL = 2, kKeyR = 104, kValRtL = 100, kValRtR = 206;
+constexpr int16_t kGridY0 = kChipY + kChipH + 2, kRowPitch = 24, kRows = 6;constexpr int16_t kKeyL = 2, kKeyR = 104, kValRtL = 100, kValRtR = 206;
 constexpr int16_t kTextDy = 4;                                    // value line-box top inside a row
 static_assert(kGridY0 + (kRows - 1) * kRowPitch + kTextDy + 16 <= 240, "the receipt ends inside the content");
 constexpr int16_t kKeyDy = kTextDy + 12 - 9;                     // font 12 on the font 16 baseline (ascent 12 vs 9)
@@ -43,7 +43,7 @@ constexpr int16_t kRuleDy = kRowPitch - 1;
 
 enum Slot : uint8_t {
     SV, SA, SW,
-    SWh, SContract, SAh, SCable, STime, SMaxW, STemp, SDp, SOhm, SDm, SCc1, SFc, SCc2, SUsb, SFlow, SAlt,
+    SWh, SContract, SAh, SCable, STime, SMaxW, STemp, SFc, SOhm, SUsb, SFlow, SAlt,
     SCount
 };
 constexpr int kFirstCell = SWh;
@@ -53,8 +53,8 @@ constexpr int16_t row_top(int row) { return static_cast<int16_t>(kGridY0 + row *
 struct Cell { const char *key; uint8_t chars; };
 // In slot order from SWh: left, right, left, right ... The value widths are the cells' worst cases.
 constexpr Cell kCells[SCount - kFirstCell] = {   // k2-plain-begin: keys_clear() measures them at compile time
-    {"Wh", 7}, {"PDO", 9}, {"Ah", 7}, {"Cable", 8}, {"Time", 8}, {"Max", 5}, {"Temp", 4}, {"D+", 5},
-    {"R", 6}, {"D-", 5}, {"CC1", 5}, {"FC", 8}, {"CC2", 5}, {"USB", 10}, {"Flow", 8}, {"Alt", 10},
+    {"Wh", 7}, {"PDO", 9}, {"Ah", 7}, {"Cable", 8}, {"Time", 8}, {"Max", 5}, {"Temp", 4}, {"FC", 8},
+    {"R", 6}, {"USB", 10}, {"Flow", 8}, {"Alt", 10},
 };   // k2-plain-end
 constexpr bool keys_clear() {   // a key never reaches into its value's cells
     for (int i = 0; i < SCount - kFirstCell; i++) {
@@ -274,15 +274,6 @@ void DetailPage::update(uint32_t now_ms) {
             s.put("none");
         }
         if (!put(SCable, s.view(), em.valid ? live_col : kDim)) return;
-    }
-
-    {   // The lines, one cell each. They are measured whether or not VBUS is up (a waiting charger shows its Rp with VBUS dark).
-        const int32_t mv[4] = {an ? an->cc1_mv : 0, an ? an->cc2_mv : 0, an ? an->dp_mv : 0, an ? an->dm_mv : 0};
-        const int slot[4] = {SCc1, SCc2, SDp, SDm};
-        for (int i = 0; i < 4; i++) {
-            pg::put_unit_or_dash(s, an.has_value(), mv[i], 2, 'V');
-            if (!put(slot[i], s.view(), an ? kText : kFaint)) return;
-        }
     }
 
     {   // USB data link as the sniffed PD traffic describes it, and the alt mode: ink when negotiated, dim when only advertised.

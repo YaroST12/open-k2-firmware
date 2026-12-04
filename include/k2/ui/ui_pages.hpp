@@ -911,8 +911,8 @@ private:
     uint32_t slice_info_[3] = {};                     // zone signatures when info slice started
 };
 
-// Detail page: every measured value as small text (D+/D-, CC1/CC2, contract, cable, protocol, R, temperature,
-// energy, timer, flow). Pure rows are home_*/detail_* above; this class only paints them.
+// Detail page (the Numbers stop's Readings view): the measured values as small text (contract, cable, protocol, R,
+// temperature, energy, timer, flow); the line volts are the Lines view's. Pure rows are home_*/detail_* above.
 class DetailPage final : public PageBase {
 public:
     explicit DetailPage(UiContext &c) : PageBase(c, Page::Detail, rail::kNum, Icon::Meter) {}
@@ -927,7 +927,7 @@ private:
     void reset_cells();
     [[gnu::noinline]] bool put(int slot, std::string_view sv, uint16_t color);
     void paint_flow(bool live, power::Flow flow);
-    static constexpr int kFields = 19;   // V, A, W, then 8 rows x 2 receipt cells (Flow paints itself)
+    static constexpr int kFields = 15;   // V, A, W, then 6 rows x 2 receipt cells (Flow paints itself)
     CellState f_[kFields];
     uint8_t flow_sig_ = 0xFF;
     uint8_t static_step_ = 0;

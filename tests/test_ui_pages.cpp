@@ -2391,21 +2391,34 @@ static void test_detail_is_live_while_home_holds_last() {
         return h;
     };
     CHECK_EQ(count(16, 0, 224, 240, kStale), 0);                         // no frozen grey, no LAST pill
-    // Numbers: CC1 and CC2 are the left cells of rows 5 and 6 (y 170..213), D+ and D- the right cells of rows 3 and 4 (y 126..169).
-    const uint32_t cc_before = hash(4, 170, 101, 214), dm_before = hash(106, 126, 223, 170);
-    a.cc1_mv = 3300; a.cc2_mv = 0; a.dp_mv = 600; a.dm_mv = 600;        // a charger's Rp appears: Numbers follows at once
+    // Readings holds no line volts (the Lines view does, user 2026-12-05 Q6 B): six receipt rows, kBg below them (y 191..).
+    CHECK_EQ(count(16, 192, 224, 240, kBg), (224 - 16) * (240 - 192));
+    a.cc1_mv = 3300; a.cc2_mv = 0; a.dp_mv = 600; a.dm_mv = 600;        // a charger's Rp appears: only the Lines view moves
     g_stub.adc = a;
     ui.tick(83000);
     ui.tick(83200);
     settle(ui, 83200);
-    CHECK_EQ(hash(4, 170, 101, 214) != cc_before ? 1 : 0, 1);           // CC1/CC2 cells moved
-    CHECK_EQ(hash(106, 126, 223, 170) != dm_before ? 1 : 0, 1);         // D+/D- cells moved
+    CHECK_EQ(count(16, 192, 224, 240, kBg), (224 - 16) * (240 - 192));    // no line cell appears under the receipt
     CHECK_EQ(count(16, 0, 224, 240, kStale), 0);
-    // Home keeps its snapshot: back on Home the LAST pill is still there.
-    ui.goto_page(uint8_t(Page::Home), 83300);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 83250);                // entered, + the Lines view: it follows the lines live
+    ui.on_button(Button::Plus, ButtonEvent::Short, 83260);
+    settle(ui, 83300);
+    CHECK_EQ(ui.page() == Page::Lines, 1);
+    const uint32_t lines_before = hash(16, 0, 224, 240);
+    a.cc1_mv = 0; a.cc2_mv = 3300;
+    g_stub.adc = a;
     ui.tick(83400);
     ui.tick(83600);
     settle(ui, 83600);
+    CHECK_EQ(hash(16, 0, 224, 240) != lines_before ? 1 : 0, 1);
+    CHECK_EQ(count(16, 0, 224, 240, kStale), 0);
+    ui.on_button(Button::Minus, ButtonEvent::Short, 83650);             // back to Readings for the next cases
+    settle(ui, 83700);
+    // Home keeps its snapshot: back on Home the LAST pill is still there.
+    ui.goto_page(uint8_t(Page::Home), 83800);
+    ui.tick(83900);
+    ui.tick(84100);
+    settle(ui, 84100);
     CHECK_EQ(count(150, 1, 222, 18, kStale) > 100 ? 1 : 0, 1);
     g_stub.pm = {};
     g_stub.adc.reset();
