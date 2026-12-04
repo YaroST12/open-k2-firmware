@@ -472,35 +472,18 @@ static void test_lab_listen() {
     check_bytes(r, kRspHeader, {3});
 }
 
-static void test_cable_r() {
+// CABLE_R (0x50) is retired in 1.4: every shape answers UnknownCmd and nothing reaches the backend.
+static void test_cable_r_retired() {
     Fake f; Frame r;
-    // Status with no payload and with op 0: read-only, no reset.
     CHECK_EQ(run(f, request(0x50, 1, {}), r), 1);
-    check_header(r, 0x50, 1, Status::Ok, 16);
-    check_bytes(r, kRspHeader, {3, 1, 0x64, 0x00, 0xEC, 0x13, 0x28, 0x00, 0x24, 0x13, 0x02, 0x08, 0x32, 0x00, 0x46, 0x00});
-    CHECK_EQ(f.cable_kelvin, -1);
-    CHECK_EQ(f.cable_resets, 0);
+    check_header(r, 0x50, 1, Status::UnknownCmd, 0);
     CHECK_EQ(run(f, request(0x50, 2, {0}), r), 1);
-    check_header(r, 0x50, 2, Status::Ok, 16);
-    CHECK_EQ(f.cable_resets, 0);
-    // Reset clears the reference, then reports the status.
-    CHECK_EQ(run(f, request(0x50, 3, {1}), r), 1);
-    check_header(r, 0x50, 3, Status::Ok, 16);
-    CHECK_EQ(f.cable_resets, 1);
-    // Mode ops: 2 selects the passive meter, 3 the Kelvin 8-wire mode; neither resets by itself here.
-    CHECK_EQ(run(f, request(0x50, 6, {3}), r), 1);
-    check_header(r, 0x50, 6, Status::Ok, 16);
-    CHECK_EQ(f.cable_kelvin, 1);
-    CHECK_EQ(run(f, request(0x50, 7, {2}), r), 1);
-    check_header(r, 0x50, 7, Status::Ok, 16);
-    CHECK_EQ(f.cable_kelvin, 0);
-    CHECK_EQ(f.cable_resets, 1);
-    // Unknown op and a long payload are refused without touching the backend.
-    CHECK_EQ(run(f, request(0x50, 4, {4}), r), 1);
-    check_header(r, 0x50, 4, Status::BadArg, 0);
-    CHECK_EQ(run(f, request(0x50, 5, {1, 0}), r), 1);
-    check_header(r, 0x50, 5, Status::BadLength, 0);
-    CHECK_EQ(f.cable_resets, 1);
+    check_header(r, 0x50, 2, Status::UnknownCmd, 0);
+    CHECK_EQ(run(f, request(0x50, 3, {1}), r), 1);   // the old reset
+    check_header(r, 0x50, 3, Status::UnknownCmd, 0);
+    CHECK_EQ(run(f, request(0x50, 4, {3}), r), 1);   // the old Kelvin mode
+    check_header(r, 0x50, 4, Status::UnknownCmd, 0);
+    CHECK_EQ(f.calls, 0);
 }
 
 static void test_cards() {
@@ -4290,7 +4273,7 @@ int main() {
     test_pd_attach_wire();
     test_active_pd_commands();
     test_store();
-    test_cable_r();
+    test_cable_r_retired();
     test_lab();
     test_emlib();
     test_emlib_writes_refused_while_busy();

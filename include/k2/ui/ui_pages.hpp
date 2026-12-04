@@ -40,7 +40,6 @@
 #include "k2/pd/pd_limiter.hpp"
 #include "k2/pd/transcap.hpp"
 #include "k2/fastcharge/ai_recog.hpp"
-#include "k2/pd/cable_r.hpp"
 #include "k2/chargertest/ct_cable.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/ra_guard.hpp"
@@ -63,7 +62,6 @@
 #include "k2/ui/ui_pdtrig.hpp"
 #include "k2/ui/ui_wizard.hpp"
 #include "k2/ui/wait_plus.hpp"
-#include "k2/ui/ui_cabler.hpp"
 #include "k2/chargertest/charger_test.hpp"
 
 namespace k2 {
@@ -78,7 +76,7 @@ struct UiContext {
     uint32_t now K2_BSS_INIT(0);            // time of the event being dispatched
     PaintBudget *budget K2_BSS_INIT(nullptr);   // active per-pass slice budget; nullptr during atomic screenshots/boot
     power::Metrics pm K2_BSS_ZERO;             // what the screen shows: One Euro smoothed (Settings > Smoothing)
-    power::Metrics pm_avg K2_BSS_ZERO;         // the 128-sample average: the charger test's current, link detection, cable resistance
+    power::Metrics pm_avg K2_BSS_ZERO;         // the 128-sample average: the charger test's current, link detection
     std::int32_t vbus_fast_mv K2_BSS_INIT(0);   // VBUS without the 2.5 s average: every judgement of a VBUS transition reads this, pm is display
     EnergyMeter meter;
     trend::CompactTrend trend;   // Home v3 strips & Graphs: V / A / W at 100 ms, 1 s and 10 s resolution
@@ -86,12 +84,10 @@ struct UiContext {
     std::optional<adc::Reading> analog;                          // averaged ADC sweep, once available
     vooc::Live vooc K2_BSS_ZERO;           // inline VOOC monitor: a proven session now + the last raw 0x82 reply (fastcharge::vooc_live)
     uint32_t cap_mv = 5000;      // highest voltage a request may ask for (power monitor limits)
-    cable_r::Meter cable;                                        // passive two-point cable resistance
     // Home's PEAK and SAG cards: peaks and the worst dip since attach (or the last long OK on Home), fed from the raw sample
     // in Ui::tick against `sag_level_mv`, the level in force (home::sag_level_mv, refreshed every 100 ms while live).
     home::Extremes extremes;
     uint32_t sag_level_mv K2_BSS_INIT(0);
-    std::optional<cable_r::Kelvin> kelvin;                       // Kelvin mode: latest valid sense reading
     // Stale lifecycle (design 6.6): when VBUS goes away the screens keep the last live reading.
     LiveTracker live;                                            // when VBUS was last present
     struct Frozen {
@@ -167,7 +163,6 @@ struct UiContext {
     fastcharge::Protocol fc K2_BSS_INIT(fastcharge::Protocol::Pending);     // passive D+/D- verdict
     fastcharge::Protocol fc_lines K2_BSS_INIT(fastcharge::Protocol::Pending);   // the pair alone (fastcharge::lines())
     bool trig_armed K2_BSS_INIT(false);     // trigger above 5 V: first OK given, waiting for the second
-    cable_r::Mode cable_mode K2_BSS_INIT(cable_r::Mode::Passive);           // Cable R submenu: passive meter or Kelvin 8-wire
     bool id_no_device K2_BSS_INIT(false);   // Identify was refused: nothing on CC, VBUS low (clears itself once something appears)
     // The pure precheck over the live readings (unknown = -1): is there a device to ask at all?
     bool no_device() const {
@@ -184,12 +179,6 @@ void lines_row_text(int index, const std::optional<adc::Reading> &r, fastcharge:
 // "Contract PDO4 20V 3A" for the sink's Request seen on the line (or "PDO4 20V 3A" when the long
 // prefix would overflow the row); empty when no Request was decoded.
 void contract_text(const pd::Contract &c, StrBuf<24> &out);
-// Cable resistance submenu rows 0..4: live V/A, idle reference, loaded point, result, grade (host-tested).
-inline constexpr int kCableRows = 5;
-void cable_row_text(int index, bool online, int32_t vbus_mv, int32_t ibus_ma, const cable_r::Meter &m, StrBuf<24> &out);
-// The same five rows in Kelvin mode: live V/A, POS and GND legs, sense status, total, grade.
-void cable_kelvin_row_text(int index, bool online, int32_t vbus_mv, int32_t ibus_ma,
-                           const std::optional<cable_r::Kelvin> &k, StrBuf<24> &out);
 // Saved-cable table values (host-tested): row 0 the name, then VID:PID, Vendor, PD, Rating, Type, Speed.
 inline constexpr int kEmDetailRows = 7;
 void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out);
@@ -941,7 +930,7 @@ public:
     void update(uint32_t now_ms) override;
     bool on_event(Event) override { return false; }   // entered: BACK leaves to the ring
     Strip labels() const override { return {{sl::Back, sl::None, sl::None, sl::None}}; }   // nothing to scroll or act on
-    kit::OppRailSpec opp_rail() const override { return {rail::kNum, 0, 0, kit::OppTelemetry::PeakSagR}; }
+    kit::OppRailSpec opp_rail() const override { return {rail::kNum, 0, 0, kit::OppTelemetry::PeakSag}; }
     void invalidate() override;
 private:
     struct CellState { uint16_t fg = kText; bool valid = false; char cur[10] = {}; };
@@ -1360,30 +1349,6 @@ private:
     kit::ProgressBar range_;      // VOLTAGE / CURRENT: where the value sits in its range
     kit::ActionCell send_;        // CONFIRM: SEND, then CONFIRM with the draining bar
     PdoLine line_;                // the row being built by row_fn (strings stay valid until the next call)
-};
-
-// Passive cable resistance (opened from Tools): live V/A, the idle reference, the loaded point and
-// the result of the two-point method (cable_r::Meter, fed by Ui::tick). OK clears the reference,
-// [+] toggles the passive meter / Kelvin 8-wire mode. Three key/value rows (two steps, the load port), the result as a big
-// figure with a verdict cell and a grade scale, the footer states what is missing or what the figure includes.
-class CableRPage final : public PageBase {
-public:
-    explicit CableRPage(UiContext &c) : PageBase(c, Page::Count, rail::kCableR, Icon::Res) {}
-    void draw_static() override;
-    void update(uint32_t now_ms) override;
-    bool on_event(Event e) override;
-    Strip labels() const override;
-    void invalidate() override;
-private:
-    [[gnu::noinline]] void paint_table(const CrView &v);
-    [[gnu::noinline]] void paint_result(const CrView &v);
-    void paint_value(int i, const CrCard &cd);
-
-    Field val_[2];                 // the two step values (key/value rows 1 and 2)
-    uint32_t vsig_[2] = {};        // a "V A" value painted in two colours (paint_texts); 0 = the field holds the row
-    uint32_t csig_ = 0, rsig_ = 0;
-    uint32_t cleared_until_ = 0;   // Reset pressed: the footer says "Cleared" until then
-    Elem foot_;                    // footer element cache (draw_footer_cached)
 };
 
 class SettingsPage final : public PageBase {

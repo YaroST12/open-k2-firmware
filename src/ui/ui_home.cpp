@@ -128,11 +128,6 @@ uint32_t sig_items(uint32_t h, std::span<const hm::Item> items) {
     return h;
 }
 
-uint32_t effective_drop_mv(bool live, const cable_r::Meter &cable, uint32_t sag_level_mv,
-                           int32_t v_mv, int32_t a_ma) {
-    return hm::drop_mv(live, cable.has_idle(), cable.idle_mv(), cable.idle_ma(), sag_level_mv, v_mv, a_ma);
-}
-
 }  // namespace
 
 // What one update decides before it draws: the mode, the protocol, the alarms and the display texts.
@@ -264,7 +259,7 @@ void HomePage::sample_values(Frame &f, uint32_t now_ms) {
         card_.has_sag = x.has_sag();
         card_.sag_bp = x.sag_bp();
         card_.sag_level_mv = x.sag_level_mv();
-        const uint32_t drop_mv = effective_drop_mv(live, ctx_.cable, x.sag_level_mv() ? x.sag_level_mv() : ctx_.sag_level_mv, v_mv_, a_ma_);
+        const uint32_t drop_mv = hm::drop_mv(live, x.sag_level_mv() ? x.sag_level_mv() : ctx_.sag_level_mv, v_mv_, a_ma_);
         card_.drop = {live ? hm::DropState::Value : hm::DropState::None, drop_mv};
         const std::optional<adc::Reading> &an = ctx_.analog;
         card_.lines[0] = an ? an->cc1_mv : -1;
@@ -1152,9 +1147,8 @@ void HomePage::update(uint32_t now_ms) {
 
     // Box availability mask & cycler step.
     const bool live = f.mode == hm::Mode::Live;
-    const uint32_t drop_mv = effective_drop_mv(live, ctx_.cable,
-                                               ctx_.extremes.sag_level_mv() ? ctx_.extremes.sag_level_mv() : ctx_.sag_level_mv,
-                                               abs32(ctx_.pm.vbus_mv), abs32(ctx_.pm.current_ma));
+    const uint32_t drop_mv = hm::drop_mv(live, ctx_.extremes.sag_level_mv() ? ctx_.extremes.sag_level_mv() : ctx_.sag_level_mv,
+                                         abs32(ctx_.pm.vbus_mv), abs32(ctx_.pm.current_ma));
     const bool has_drop = drop_mv > 0;
     const bool has_sag = ctx_.extremes.has_sag() && ctx_.extremes.sag_bp() > 0 && ctx_.extremes.sag_level_mv() > 0;
     const std::optional<adc::Reading> &an = ctx_.analog;

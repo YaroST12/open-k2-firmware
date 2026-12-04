@@ -525,15 +525,6 @@ size_t encode_factory_wipe(std::span<uint8_t> out, const FactoryWipeInfo &i) {
     return w.size();
 }
 
-size_t encode_cable_r(std::span<uint8_t> out, const CableRInfo &i) {
-    using T = CableRInfo;
-    Writer w(out);
-    w.fields(&i, kPack<
-        K2_F(T, flags, 1), K2_F(T, grade, 1), K2_F(T, r_mohm, 2), K2_F(T, idle_mv, 2), K2_F(T, idle_ma, 2),
-        K2_F(T, load_mv, 2), K2_F(T, load_ma, 2), K2_F(T, pos_mohm, 2), K2_F(T, gnd_mohm, 2)>);
-    return w.size();
-}
-
 size_t encode_ufcs(std::span<uint8_t> out, const UfcsInfo &i) {
     using T = UfcsInfo;
     Writer w(out);

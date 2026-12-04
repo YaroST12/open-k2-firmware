@@ -141,22 +141,14 @@ static void test_card_texts() {
 
 
 
-// DROP: the cable_r two-point idea on the live reading: the idle reference, then at least 1 A more.
+// DROP: the settled level minus VBUS once current flows (the sag-based drop; no idle reference since 1.4).
 static void test_drop_state() {
-    using S = DropState;
-    CHECK_EQ(static_cast<int>(drop_of(false, true, 20000, 50, 19800, 3000).state), static_cast<int>(S::None));   // not live
-    CHECK_EQ(static_cast<int>(drop_of(true, false, 0, 0, 19800, 3000).state), static_cast<int>(S::NoIdle));
-    CHECK_EQ(static_cast<int>(drop_of(true, true, 20000, 100, 19950, 1050).state), static_cast<int>(S::NeedLoad));   // 0.95 A more
-    const Drop d = drop_of(true, true, 20000, 100, 19877, -1100);    // |I| counts: 1.0 A more
-    CHECK_EQ(static_cast<int>(d.state), static_cast<int>(S::Value));
-    CHECK_EQ(d.mv, 123u);
-    CHECK_EQ(drop_of(true, true, 20000, 100, 20050, 2000).mv, 0u);  // a rise is no drop: 0, never a sign
-    // The Home DROP box value: the two-point drop, else the idle or settled level minus VBUS once current flows.
-    CHECK_EQ(drop_mv(true, true, 20000, 100, 0, 19877, 1100), 123u);
-    CHECK_EQ(drop_mv(true, true, 20000, 100, 0, 19950, 500), 50u);     // under the step: idle reference
-    CHECK_EQ(drop_mv(true, false, 0, 0, 20000, 19900, 500), 100u);     // no idle: the settled level
-    CHECK_EQ(drop_mv(true, false, 0, 0, 20000, 19900, 50), 0u);        // no current
-    CHECK_EQ(drop_mv(false, true, 20000, 100, 0, 19877, 1100), 0u);    // not live
+    CHECK_EQ(drop_mv(true, 20000, 19877, 1100), 123u);
+    CHECK_EQ(drop_mv(true, 20000, 19900, 51), 100u);      // just above the 50 mA floor
+    CHECK_EQ(drop_mv(true, 20000, 19900, 50), 0u);        // no current
+    CHECK_EQ(drop_mv(true, 20000, 20050, 2000), 0u);      // a rise is no drop: 0, never a sign
+    CHECK_EQ(drop_mv(true, 0, 4900, 2000), 0u);           // no settled level: nothing to measure against
+    CHECK_EQ(drop_mv(false, 20000, 19877, 1100), 0u);     // not live
     // Every text of the card fits its 74 px (font 16: 9 characters; font 12: 12).
     char t[12];
     CHECK_EQ(fmt_drop(t, 9999) <= 9, 1);

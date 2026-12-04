@@ -86,8 +86,8 @@ Verified: PD trigger (fixed) and PPS on a lone charger; Identify on a Pixel; e-m
 capture and flash persistence; the inline-load loop fix; the charger test on the author's chargers (per-charger
 evidence in `CHARGER_QUIRKS.md`).
 
-Not verified: Spoof acceptance by a charger; Pixel replug after Identify; PPS step-down; WebHID in Chrome; Kelvin
-cable resistance (not implemented; the passive estimate is unchecked).
+Not verified: Spoof acceptance by a charger; Pixel replug after Identify; PPS step-down; WebHID in Chrome. (The cable
+resistance meter was removed in 1.4.)
 
 ## Open issues, each with the next step
 

@@ -96,7 +96,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    Stop the background `live` (`kill %1`). `T decode FILE` re-reads a `--raw` dump later.
 7. **Page and menu names.** Rotation pages: `R page home|detail|chargertest|pd|diag|lines|tools|settings` (or 0..7). Menus open from
    Tools: select with short `minus`/`plus` (Up/Down), `ok` opens, short `back` returns. Menu order:
-   FC trigger, E-marker, Identify, PD trigger, Cable R, Black Box, Spoof (USB Link and Autorotate are under Settings).
+   FC trigger, E-marker, Identify, PD trigger, Black Box, Spoof (USB Link and Autorotate are under Settings).
 8. **Remote vs on-device.** Each test lists both. The remote variants never replace looking at the screen once
    per release: take the screenshot.
 9. **Equipment, minimum set:** one known USB-C PD charger with a PPS APDO; a Type-C-only 5 V source (plain
@@ -597,27 +597,9 @@ coverage must demonstrate real measured transitions, not merely a reset log.
   problem; the top-plug Ra mode in `K2_PORTS_SPEC.md` is the working recipe), or a charger Hard Reset after the reply.
 - **Cleanup:** `R emarker spoof off`; delete test entries if you saved extras.
 
-### T16 Cable resistance (passive and Kelvin)
+### T16 (retired)
 
-- **Risk:** PASSIVE (never drives VBUS). **Status:** passive estimate **not verified** against a reference
-  cable. Kelvin 8-wire is selectable (`cable-r kelvin`, Mode on the page) but needs a **Kelvin sense
-  fixture** on CC1/CC2/D- and at least 0.45 A of load: **not verified**.
-- **Prerequisites:** a charger on the bottom port, the cable under test and a load drawing 1 A or more on the
-  top port (a dummy load), plus a reference cable of known resistance if you have one.
-- **Steps, on-device:** Tools, `Cable R`. `plus` = Mode (Passive / Kelvin), OK = Reset (clears the idle
-  reference). Steps: idle reference (no load), then attach the load.
-- **Steps, remote:**
-  ```bash
-  R cable-r reset
-  R cable-r passive
-  R cable-r status               # idle reference, then loaded point, result
-  R cable-r kelvin               # only with the sense fixture; below 0.45 A the page says ">= 0.45A"
-  ```
-- **Expected:** `status` shows the idle V and the loaded V/I and a milliohm result with a grade
-  (excellent / good as plain words, FAIR / POOR badges). Compare against the reference cable; the passive figure includes the K2's
-  own path.
-- **Pass:** repeat three times within +-10 % and ordered correctly across two cables; **Fail:** negative
-  or wildly changing values. **Cleanup:** `R cable-r reset`.
+The cable resistance test went with the meter in 1.4. The number stays so T17 and later keep theirs.
 
 ### T17 Black Box capture and persistence
 

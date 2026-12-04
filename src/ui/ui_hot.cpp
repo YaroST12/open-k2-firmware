@@ -267,9 +267,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
             // Home's PEAK and SAG cards: every raw sample counts (a short spike the display filter rounds away is a peak).
             ctx_.extremes.sample(raw.vbus_mv, raw.current_ma, raw.power_mw, ctx_.sag_level_mv);
         }   // the trace freezes when stale
-        if (ctx_.cable_mode == cable_r::Mode::Passive) ctx_.cable.sample(ctx_.pm_avg.vbus_mv, ctx_.pm_avg.current_ma);
     } else {
-        ctx_.cable.reset();
         current_filter_.reset();
     }
     ctx_.analog = adc::read();
@@ -308,10 +306,6 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
             alert_over_ = false;
         }
     }
-    // Kelvin mode: the far-end sense wires of the fixture arrive on CC1, CC2 and D-.
-    ctx_.kelvin.reset();
-    if (ctx_.cable_mode == cable_r::Mode::Kelvin && ctx_.pm_online && ctx_.analog)
-        ctx_.kelvin = cable_r::kelvin(ctx_.analog->cc1_mv, ctx_.analog->cc2_mv, ctx_.analog->dm_mv, ctx_.pm_avg.current_ma);
     ctx_.fc = fastcharge::read();
     ctx_.fc_lines = fastcharge::lines();
     ctx_.vooc = fastcharge::vooc_live();

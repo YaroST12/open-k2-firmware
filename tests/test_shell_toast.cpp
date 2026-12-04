@@ -105,9 +105,6 @@ static void test_sub_ops_split_by_op_byte() {
     CHECK_EQ(ctl(Cmd::QRTest, {remote::kQrTestList}), false);
     CHECK_EQ(ctl(Cmd::QRTest, {remote::kQrTestShow, 1}), true);
     CHECK_EQ(ctl(Cmd::QRTest, {remote::kQrTestStop}), true);
-    CHECK_EQ(ctl(Cmd::CableR), false);
-    CHECK_EQ(ctl(Cmd::CableR, {remote::kCableStatus}), false);
-    CHECK_EQ(ctl(Cmd::CableR, {remote::kCablePassive}), true);
     CHECK_EQ(ctl(Cmd::AppleRead, {0}), false);
     CHECK_EQ(ctl(Cmd::AppleRead, {1}), true);
     CHECK_EQ(ctl(Cmd::OppoProbe, {0, 0}), false);

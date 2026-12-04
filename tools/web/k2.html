@@ -896,11 +896,6 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div id="fc-body"></div>
   </section>
 
-  <section class="card k-pan" id="c-cabler" data-page="resistance" aria-label="Cable resistance" hidden>
-    <h2 class="k-h">Cable resistance</h2>
-    <div id="cr-body"></div>
-  </section>
-
   <section class="card k-pan k-wide" id="c-spec" data-page="spec" aria-label="PD Spec" hidden>
     <h2 class="k-h">PD Spec</h2>
     <div id="sp-body"></div>
@@ -1679,17 +1674,6 @@ var K2Proto = (function () {
     return rows;
   }
 
-  // CABLE_R (k2/cable_r): flags grade r_mohm(2) idle_mv(2) idle_ma(2) load_mv(2) load_ma(2) pos_mohm(2) gnd_mohm(2)
-  // flags bit0 idle taken, bit1 valid, bit2 Kelvin 8-wire mode (r_mohm = total, pos/gnd its legs)
-  var CABLE_GRADES = ["waiting", "excellent", "good", "fair", "poor"];
-  function decodeCableR(p) {
-    need(p, 16, "cable-r");
-    var v = dv(p);
-    return { idle: !!(p[0] & 1), valid: !!(p[0] & 2), kelvin: !!(p[0] & 4),
-             pos_mohm: v.getUint16(12, true), gnd_mohm: v.getUint16(14, true), grade: p[1] < CABLE_GRADES.length ? CABLE_GRADES[p[1]] : "?" + p[1],
-             r_mohm: v.getUint16(2, true), idle_mv: v.getUint16(4, true), idle_ma: v.getUint16(6, true),
-             load_mv: v.getUint16(8, true), load_ma: v.getUint16(10, true) };
-  }
 
   // Device statistics have no command: the firmware only prints them as log lines. Returns null for
   // any other line.
@@ -2795,11 +2779,8 @@ var K2Proto = (function () {
     return this.link.call(CMD.RIPPLE, [code], { handler: rippleHandler(CMD.RIPPLE), timeoutMs: 3000 });
   };
 
-  // op: "status" (default) | "reset" | "passive" | "kelvin" (mode select). Never drives VBUS or the load.
-  K2Remote.prototype.cableR = async function (op) {
-    var code = op === "reset" ? 1 : op === "passive" ? 2 : op === "kelvin" ? 3 : 0;
-    return decodeCableR((await this.link.call(CMD.CABLE_R, [code])).payload);
-  };
+  // CABLE_R (0x50) is retired in 1.4 (the cable resistance meter): the id stays reserved; nothing is sent.
+  K2Remote.prototype.cableR = async function () { throw new Error("cable-r: removed in 1.4"); };
   K2Remote.prototype.identity = async function () { return decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload); };
 
   // Active PD. Every call below can change what the source supplies: above 5 V the caller must have
@@ -4475,7 +4456,7 @@ var K2Proto = (function () {
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
     decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
-    decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, decodeCableR: decodeCableR, parseLogStats: parseLogStats,
+    decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,
     FC_SAFE_MV: FC_SAFE_MV, rle565Decode: rle565Decode, decodeScreenInfo: decodeScreenInfo,
@@ -4817,13 +4798,13 @@ var K2Kit = (function () {
   // The page ring mirrors the K2's own (Home, Lines, Numbers, Graph, Ripple, Link, Tools, Battery, Log, K2), plus Settings and the
   // web-only Terminal. Link has the places Charger, Cable and Sink; Tools holds the tool pages. "menu" is the phone's page list.
   // "nw" is a page that is not on the web yet: #nw:Name carries the name.
-  var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance",
+  var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc",
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
-  var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test" };
+  var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test", resistance: "tools" };   // #resistance: the cable resistance page went in 1.4
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", resistance: "Resistance", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
-  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", resistance: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
+  var PARENT = { charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
   var RING = ["home", "lines", "numbers", "graph", "ripple", "link", "tools", "log", "k2"];
   var KIDS = { link: ["charger", "cable", "sink"] };
   var NW_PAGES = ["Loop probe", "PD Stress"];   // built only with K2_LOOPPROBE / K2_PDSTRESS (off by default)
@@ -11021,7 +11002,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
             sess: K2Kit.sessionNew(), win: 5, toolFocus: "spec", setFocus: "display", poll: 500, via: "", vref: null, mem: null, lease: null };
   var MAX_MIN = 60;                                  // history kept, minutes
   // Slower data is refreshed at these intervals (ms) from the poll loop; state itself runs at the poll select.
-  var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, cabler: 1000, kcab: 10000, spoof: 1000, bb: 5000, ct: 4000, mem: 3000, match: 2000, sess: 2000, power: 5000, twins: 5000, lim: 1500, bat: 2000 };
+  var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, kcab: 10000, spoof: 1000, bb: 5000, ct: 4000, mem: 3000, match: 2000, sess: 2000, power: 5000, twins: 5000, lim: 1500, bat: 2000 };
   var RIPPLE_CYCLES = ["1.5", "7.5", "13.5", "28.5", "41.5", "55.5", "71.5", "239.5"];
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -11083,7 +11064,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (S.route !== r && K) { K.arm = null; K.error = ""; K.info = ""; }   // an armed press never follows you to another page
     S.route = r; S.arg = arg; S.view = r === "menu" ? "home" : r;
     if (r === "k2" && S.due) S.due.mem = 0;   // the Memory card is stale: read it now
-    if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "cabler", "kcab", "match", "sess", "power", "twins", "lim", "bat"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
+    if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "kcab", "match", "sess", "power", "twins", "lim", "bat"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
     if (r === "twins" && K) K.twDirty = true;   // a twin renamed or learned on the K2 since the last visit
     $("main").setAttribute("data-route", r); $("shell").setAttribute("data-route", r);
     Array.prototype.forEach.call($("main").querySelectorAll("[data-page]"), function (p) { p.classList.toggle("on", onRoute(p)); });
@@ -11424,12 +11405,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var BZ_SECS = { pdos: ["c-pd", "hm-offers", "c-pd-fake"], cables: ["c-cable", "c-saved", "c-cards"], spoof: ["c-saved"], match: ["sink-info"],
     ident: ["chg-info", "c-ident"], twins: ["tw-list"], lim: ["lim-over"], bat: ["bat-run"], settings: ["set-list", "k2-info"], set: ["set-det"],
     sess: ["nb-live"], mem: ["c-memory"], spec: ["c-spec"], bb: ["c-bb"], msg: ["c-pdmsg"], trig: ["c-pdtrig"], fc: ["c-fc", "c-fcdet"],
-    cabler: ["c-cabler"], ct: ["c-chargertest"], adc: ["adc-details"], "op:term": ["c-term"],
+    ct: ["c-chargertest"], adc: ["adc-details"], "op:term": ["c-term"],
     "op:spec": ["c-spec"], "op:fcscan": ["c-fc"], "op:ct": ["c-ctrun"], "op:ctstart": ["c-ctrun"], "op:survey": ["chg-info", "lk-chg"] };
   // guarded() labels -> feed; one that is not here (ping, lease, log) shows only on the masthead line
   var BZ_WHAT = { "PDOs": "pdos", "debug pdos": "pdos", "cables": "cables", "spoof": "spoof", "match": "match", "identity": "ident", "twins": "twins",
     "PD limit": "lim", "battery": "bat", "settings": "settings", "display": "set", "session": "sess", "memory": "mem", "PD Spec": "spec",
-    "black box": "bb", "PD messages": "msg", "PD status": "trig", "fast charge": "fc", "cable resistance": "cabler", "charger test": "ct", "adc raw": "adc" };
+    "black box": "bb", "PD messages": "msg", "PD status": "trig", "fast charge": "fc", "charger test": "ct", "adc raw": "adc" };
   // a feed's static empty box, which says "Reading..." while its first read is out
   var BZ_EMPTY = { mem: "mem", ct: "ct-results", bb: "bb-list", pdos: "pdos", adc: "adc-raw" };
   // ActionCells that stay busy while the K2-side run they started goes on (other cells stay usable: STOP must)
@@ -11699,10 +11680,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         var r = await S.k2.emLearnSave(); K.saved = await S.k2.emList();
         return (r.existed ? "Already saved as id " : "Saved as id ") + r.seq + ".";
       } },
-    crmode: { arm: false, what: function () { return "switch the cable resistance mode"; },
-      run: async function () { K.cr = await S.k2.cableR(K.cr && K.cr.kelvin ? "passive" : "kelvin"); return ""; } },
-    crreset: { arm: false, what: function () { return "reset the cable resistance reading"; },
-      run: async function () { K.cr = await S.k2.cableR("reset"); return "Reading reset."; } },
     rescan: { arm: false, escalate: true, what: function () { return "rescan the source (an inline link can drop charging)"; },
       run: async function (confirm) { await S.k2.action("pd-rescan", !!confirm); await refreshPdos(); return "Rescan requested."; } },
     resetlink: { arm: true, what: function () { return S.route === "sink" && !linkInline() ? "re-interrogate the attached sink" : "reset the link and re-read (Hard Reset: charging stops briefly)"; },
@@ -12117,22 +12094,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (K.unmatched) { var u = K2Kit.unmatchedView(K.unmatched); h += subHtml("Unmatched") + K2Kit.kvTableHtml(u.rows, { footer: u.footer, tone: "info" }); }
     return h;
   }
-  function crPanel() {
-    if (!S.k2) return noteHtml("Not connected.");
-    var c = K.cr;
-    if (!c) return noteHtml("No reading yet.");
-    var rows = c.kelvin ? [{ label: "Total", value: c.valid ? c.r_mohm + " mΩ" : "-" }, { label: "Positive leg", value: c.valid ? c.pos_mohm + " mΩ" : "-" },
-                           { label: "Ground leg", value: c.valid ? c.gnd_mohm + " mΩ" : "-" }]
-      : [{ label: "Resistance", value: c.valid ? c.r_mohm + " mΩ" : "-" },
-         { label: "Idle", value: c.idle ? volts(c.idle_mv) + " V " + (c.idle_ma / 1000).toFixed(2) + " A" : "waiting (< 0.2 A)" },
-         { label: "Load", value: c.valid ? volts(c.load_mv) + " V " + (c.load_ma / 1000).toFixed(2) + " A" : "-" }];
-    rows.unshift({ label: "Grade", value: c.valid ? c.grade : "waiting", level: c.grade === "poor" ? "error" : c.grade === "fair" ? "caution" : undefined, word: c.grade === "poor" ? "POOR" : c.grade === "fair" ? "FAIR" : undefined });
-    return K2Kit.kvTableHtml(rows, { footer: c.kelvin ? "Kelvin 8-wire: needs the sense fixture (far-end sense on CC1, CC2, D-) and 0.45 A or more. The K2's own path is not included."
-      : "Passive: uses your own load. Draw 1 A or more above an idle reading (under 0.2 A). The figure includes the K2's own path up to its VBUS tap.", tone: "info" }) +
-      actions(acell("crmode", c.kelvin ? "MODE: KELVIN" : "MODE: PASSIVE"), acell("crreset", "RESET"));
-  }
   function paintCables() {
-    setHtml("emarker", emPanel()); setHtml("saved", savedPanel()); setHtml("cards", cardsPanel()); K2Dash.card(S.k2 && K.selCard !== null ? Number(K.selCard) : null, selectedCard() ? selectedCard().runs : 0); setHtml("learn", learnPanel()); setHtml("cr-body", crPanel());
+    setHtml("emarker", emPanel()); setHtml("saved", savedPanel()); setHtml("cards", cardsPanel()); K2Dash.card(S.k2 && K.selCard !== null ? Number(K.selCard) : null, selectedCard() ? selectedCard().runs : 0); setHtml("learn", learnPanel());
     put("sv-spoof", S.k2 && K.spoof && K.spoof.active ? "spoof armed" : "");
     put("rc-count", S.k2 ? K.cards.length + " cards" : "");
     var lk = S.st && S.st.link, t = "";
@@ -12158,7 +12121,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     { grp: "PD", k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
     { grp: "Other", k: "fc", label: "FC Trigger", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, FC Trigger", "detect, engage, scan"] },
     { grp: "Other", k: "battery", label: "Battery", href: "#battery", note: "Charge session recorder", info: ["a charger and a battery", "phases, totals, efficiency", "Tools, Battery", "live run, phases"] },
-    { grp: "Other", k: "res", label: "Resistance", href: "#resistance", note: "Needs a load on the port", info: ["charger, cable, load", "cable mohm and grade", "Tools, Resistance", "live reading"] },
     { grp: "Other", k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
     { grp: "Other", k: "cards", label: "Charger results", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger results", "list, rename, delete"] },
     { grp: "Other", k: "history", label: "Saved results", href: "#history", note: "This browser's history", info: ["nothing, works offline", "reports, compare", "web only", "open, compare, paste"] },
@@ -12347,7 +12309,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("cab-info", KK.sectionHeadHtml("Info", "e-marker") + (e && e.valid ? KK.idBlockHtml((e.active ? "Active " : "Passive ") + e.max_current_a + "A cable", [e.speed, e.max_voltage_v + "V"].filter(Boolean).join("  "),
       cableEpr(e) ? [e.speed ? KK.esc(e.speed) : "", KK.kindBadgeHtml("epr") + " " + KK.esc(e.max_voltage_v + "V")].filter(Boolean).join("  ") : undefined)
       : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
-    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([{ label: "Resistance", href: "#resistance", tail: "load", chev: true },
+    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
       { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
   }
   function paintSink() {
@@ -12863,7 +12825,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var BODY = { home: paintHome, numbers: paintNumbers, graph: paintGraph, lines: paintLines, link: paintLink, charger: paintCharger, cable: paintCable,
                sink: paintSink, tools: paintTools, log: paintLog, k2: paintK2, settings: paintSettings, twins: paintTwins, pdlimit: paintLimit, battery: paintBattery };
 
-  KIT_PAINT = { pdreq: [paintPd], sink: [paintPd], log: [paintPd], fc: [paintFc], spec: [paintSpec], cable: [paintCables], cards: [paintCables], resistance: [paintCables],
+  KIT_PAINT = { pdreq: [paintPd], sink: [paintPd], log: [paintPd], fc: [paintFc], spec: [paintSpec], cable: [paintCables], cards: [paintCables],
                 charger: [], k2: [], numbers: [], graph: [], settings: [], twins: [], pdlimit: [], battery: [] };
   function kitPaint() {
     var ps = KIT_PAINT[S.route], on = !!ps;
@@ -12904,7 +12866,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       kitPaint();
     }, true);
   }
-  function refreshCableR() { S.due.cabler = Date.now(); return guarded("cable resistance", async function () { K.cr = await S.k2.cableR("status"); kitPaint(); }, true); }
   function refreshSpec() {
     S.due.spec = Date.now();
     return guarded("PD Spec", async function () {
@@ -13605,7 +13566,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     { card: "c-fc", run: function () { return S.k2.probe(async function () { K.fc = await S.k2.fc("status"); }); }, refresh: refreshFc, every: EVERY.fc, key: "fc", route: ["fc"] },
     { card: "c-spec", run: function () { return S.k2.probe(async function () { K.spStatus = await S.k2.pdSpecStatus(); }); }, refresh: refreshSpec, every: EVERY.spec, key: "spec", route: ["spec", "log", "tools"] },
     { card: "c-learn", run: function () { return S.k2.probe(async function () { K.learn = await S.k2.emLearned(); }); }, refresh: function () { return Promise.resolve(); }, every: EVERY.learn, key: "learn", route: ["cable"] },
-    { card: "c-cabler", run: function () { return S.k2.probe(async function () { K.cr = await S.k2.cableR("status"); }); }, refresh: refreshCableR, every: EVERY.cabler, key: "cabler", route: ["resistance"] },
     { card: "c-bb", run: function () { return S.k2.probe(async function () { renderBbList(await S.k2.blackboxCaptures()); }); }, refresh: refreshBb, every: EVERY.bb, key: "bb" },
     { card: "c-chargertest", run: function () { return S.k2.probe(async function () { renderChargerTest(await S.k2.chargerTest("status")); }); }, refresh: refreshChargerTest, every: EVERY.ct, key: "ct" }
   ];
@@ -13647,7 +13607,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.sess = K2Kit.sessionNew(); S.vref = null; S.mem = null; S.lease = null;
     ["m-rp", "m-bb", "m-ct"].forEach(function (id) { msg(id, ""); });
     $("rp-stats").textContent = "";
-    ["c-memory", "c-ident", "c-pdtrig", "c-pdmsg", "c-fc", "c-spec", "c-learn", "c-cabler", "c-bb", "c-chargertest", "c-ctrun"].forEach(function (id) { $(id).hidden = true; });
+    ["c-memory", "c-ident", "c-pdtrig", "c-pdmsg", "c-fc", "c-spec", "c-learn", "c-bb", "c-chargertest", "c-ctrun"].forEach(function (id) { $(id).hidden = true; });
     PROBES.forEach(function (p) { p.on = false; });
     ctReset(); paintShell(); routeNote();
     drawRipple();

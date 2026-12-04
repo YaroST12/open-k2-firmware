@@ -27,6 +27,6 @@ and D+/D- still makes the source drop VBUS.
 | P3 | CC/CV bench supply over PPS or AVS | closed loop on the measured voltage and current: trim the requested voltage in 20 mV steps to hold a setpoint at the connector, walk it down to hold a current below the source's own limit, keep the contract alive |
 | P4 | Charger profiler | step through every advertised PDO, record settling time, steady-state voltage error and ripple (PA1 capture), return to 5 V, show a pass / warn / fail card per PDO (the Charger test covers most of this) |
 | P5 | E-marker booster | answer SOP' Discover Identity with a selectable virtual cable (off, 100 W 20 V 5 A passive, 240 W EPR 50 V 5 A, or a cloned saved cable); built as Spoof, see `include/k2/pd/emk_spoof.hpp` |
-| P6 | Cable resistance | two-point estimate from an idle sample and a loaded sample at the same PDO voltage: R = (V_idle - V_load) / (I_load - I_idle); built as the passive estimate in `include/k2/pd/cable_r.hpp` |
+| P6 | Cable resistance | two-point estimate from an idle sample and a loaded sample at the same PDO voltage: R = (V_idle - V_load) / (I_load - I_idle); built as the passive estimate, removed in 1.4 (no reference check ever passed; the e-marker read stays) |
 
 Order of work: the cut-off actuators first (shared by P1 and P2), then P3.

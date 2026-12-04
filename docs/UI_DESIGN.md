@@ -79,7 +79,7 @@ key that carries that action in the current rotation. Physical keys keep the rul
 filter (docs/ARCHITECTURE.md, "Display smoothing"). OK cycles Off, Low, Medium (default), High; the
 hint under the title names the active one (`OFF: raw readings`, `LOW: light calming`, `MEDIUM:
 balanced`, `HIGH: steady, slower`). The choice applies at once, is remembered across boots, and
-touches only what the screen shows: VBUS, current and power on Home, the Cable R page and the
+touches only what the screen shows: VBUS, current and power on Home and the
 sparklines and trends. The energy meter, the charger test and every VBUS step decision read
 unfiltered or separately averaged values. A voltage drop shows within one to two samples at every
 preset; the presets differ in how much of the +-20 mV jitter of a steady rail is left (Off 100 %,
@@ -148,7 +148,7 @@ the restored sensor and rotated controller offsets still need hardware validatio
 ### 3.2 Type scale
 | token | font | use |
 |---|---|---|
-| `type-meter` | D48 (digits only) | Home V/A/W, Cable R result |
+| `type-meter` | D48 (digits only) | Home V/A/W |
 | `type-headline` | T24 | units, verdicts (`5A 50V 240W`), badge glyphs, request values |
 | `type-body` | B16 | rows, checklist, values in cards |
 | `type-caption` | S12 | pills, overlines (`TARGET`, `CONTRACT`), footer, panel |
@@ -284,9 +284,8 @@ Rules:
 | Identify | (footer status) | Actions pop-up of the Who's attached Sink tab; its progress and result are footer text on that page and the ID rows fill in; no Tools row and no separate page |
 | FC trigger | `fc_setup/edit/edit_coarse/review/armed/requesting/run/live_edit/live_review/live_edit_down/releasing/release_after_exit/safe/scan/refused` | staged protocol list → numeric draft → exact review → apply; live edit separates DRAFT, HELD and MEASURED. Every above-5V apply, including downward retargets, needs two short OKs within 3 s. Live retains the 0–20V, 10 s trace; refusal stays beside the reviewed request, never grants an inline bypass. Cleanup is measured asynchronously, including after menu exit |
 | PD trigger | `wiz_offer*`, `wiz_voltage_pps*`, `wiz_current_*`, `wiz_confirm_*`, `wiz_live_*`, `pdtrigger_refused` | step wizard: dots plus `Step N/M: NAME`, one decision per screen. OFFER (list, [+]/[-] pick, OK next), VOLTAGE (PPS/AVS only: big value, ◀ ▶ markers, range bar; 20 mV / 100 mV steps, long [+]/[-] = 1 V), CURRENT (50 mA, long = 0.5 A, capped at the offer, default = offer max), CONFIRM (summary card `9.00V 3.00A = 27.0W`, offer power, above-5V caution band; OK twice above 5 V), LIVE (state banner Requesting / Accepted / PS_RDY / Rejected / Hard reset, REQUESTED vs MEASURED V and A). BACK goes one step back, exits from OFFER, releases to 5 V from LIVE. The footer states a fact about the step ("50mA steps", "Above 5V: send twice"), never the keys, at most 30 characters |
-| USB link | `usblink_off`, `usblink_hid_pending` | RowList of three rows (HID, Drive, Network), ON/OFF as the value, the focused row opens to show its hint; OK toggles the selected row (Network turns HID on and Drive off, Drive on turns Network off, HID off turns Network off), [+]/[-] pick; footer "Replug to apply" until the next boot matches |
+| USB link | `usblink_off`, `usblink_hid_pending` | RowList of up to three rows (HID, Network when built, WebUSB when built; the Drive row went in 1.4), ON/OFF as the value, the focused row opens to show its hint; OK toggles the selected row (Network turns HID on and WebUSB off, WebUSB on turns Network off, HID off turns Network off), [+]/[-] pick; footer "Replug to apply" until the next boot matches |
 | Saved cables | `em_saved*`, `emarker_none` | RowList of saved cable identities (marker, name as a data cell, rating tail); the detail is a KvTable (+/- step the cables, OK opens its Actions RowList: Compat, Delete cable), a delete confirmation and an empty state are AlertBand pages; the e-marker live scan is on the Who's attached Cable tab, not here |
-| Cable R | `cabler_wait/result/poor/fair/kelvin/kelvin_nofix/meter_missing` | kit KvTable (IDLE / LOAD, or LIVE / SENSE in Kelvin mode, plus `Port: load on top`), then S48 `110` + S24 `mΩ`, a verdict cell (green / amber / solid red) and a flat three-segment scale (66 x 6, lit in the grade colour, otherwise `rule`) with a detail line; a missing meter is the red `METER MISSING` AlertBand; footer facts only |
 | Black Box | (no mockup yet) | state of the trace recorder: captures in RAM and in flash, the last trigger reason; OK freezes a capture by hand. Read on the host with `tools/pd_trace.py` |
 | PD diagnosis | `diagnosis_case1` (`_r1`..`_r6` focus each row), `diagnosis_ramp/stress/last/empty`, `home_diag_*`, `pd_source_diag_case1` | the passive Black Box diagnosis of the PD session (ARCHITECTURE "Diagnosis"): kit RowList, findings first with a verdict cell (Fail red, Warn amber, Info none) and the event time as the tail, healthy lines with the pass cell, the data-lane row with the USB icon and no verdict; the focused row opens its evidence note; the footer is the verdict in the worst finding's tone; LAST pill for a finished session; one waiting row before any. Home row 1 shows `Diag <word>` in the same tones (never green); the Who's attached Source footer shows the verdict of an open session. Not verified on hardware |
 | Spoof | `docs/ui_review_2026-11-06/wizard3/wiz3_rot*_spoof_*` | pick an identity from the shared cable list (Off, built-in chips, saved clones) and turn the SOP' answer on or off; the footer reads `Spoof on` / `Spoof off` style facts. Kit RowList (radio marker; the amber `ARMED` pill is the only tail pill, saved clones carry a dim `saved` tail) under a two-row KvTable (State; Asked / Replied counts) at y 24..76, list from y 76. Not verified on hardware |
@@ -501,7 +500,6 @@ host-render audit, not a claim that every dynamic state was visually checked on 
 | Charger test, Running while the engine holds a pulse | The page never stops for the QC2 / QC3 / QC3+ handshake: the LCD idle hook runs `fctrig::service_hs()` every hook round (about 0.5 to 2.2 ms), so a pulse edge slips by one round at most and the clock and hero keep painting (hardware 2026-11-11: the screen froze 1.4 s on QC2 and 3.1 s on QC3 before). The screen still sits out the windows the hook does not serve (`Engine::paint_critical`: FCP handshake, SCP wake, VOOC slices, UFCS open, vivo frames). It says why first: the step chip reads `FCP: handshake`, `SCP: handshake`, `VOOC: listening`, `UFCS: handshake` or `VIVO: handshake`, painted in the tick before the engine starts (`ChargerTestPage::kAnnouncePx` = the chip, 132 x 24, the one paint the in-flight budget does not count) and replaced by the step's own name when the window ends. The longest still time of each row is on its `[CT] gap ... blocked=Nms` line. |
 | FC trigger | Protocol picker now has the reference focus rail and neutral scroll thumb. Draft, review, live and cleanup retain their established measured/requested and warning layouts. |
 | E-marker (Saved cables) | Kit RowList with the focus rail and fitted names; detail is a KvTable, delete confirmation and the empty state are AlertBands. |
-| Cable R | Edge-to-edge table, verdict cell and flat scale segments; no cards, no flow diagram (the load port is a table row). |
 | PD trigger | Preserved approved offer, edit, confirm and live screens; focused row and held contract remain distinct. Long ranges, currents and edit context use smaller native fonts before they can cross their columns. Live flow is in the measured heading, separate from the full measured value and unit. |
 | Black Box | Capture/live-link picker already uses the focus rail; timeline and link screens are read-only. |
 | Spoof | Two-row key/value header over the kit RowList (same identities as the wizard's Cable list; the solid square marks the pick, `ARMED` is the tail pill), focus rail and scroll cue. OK arms the row at once, OK on the armed row disarms, OK on Off selects no identity and disarms. |
@@ -612,7 +610,7 @@ RAM: the page lives in the page arena (1184 B on the target, below `LoopProbePag
   distinct from the allowable PPS request.
                 BACK stops first; leaving also cancels, with verified 5V cleanup.
   Home: long OK resets energy.
-  Tools: short -/+ selects; ten rows, scrolling, in this order: FC trigger, PD trigger, Spoof, Cable R,
+  Tools: short -/+ selects; ten rows, scrolling, in this order: FC trigger, PD trigger, Spoof,
          Who's attached, Black Box, PD diagnosis, Report cards, Diag, Device twins. OK opens the row. BACK returns to
          Tools (selection kept).
          Spoof is a shortcut into Who's attached on the Cable tab's Spoof list (same list, same arming rules).

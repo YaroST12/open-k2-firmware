@@ -162,9 +162,6 @@ public:
     uint8_t fs_put(std::span<const uint8_t> p);              // Store op 7 (k2/core/fs_put.hpp): a k2::fsput::Err
     uint16_t saved_log_len();                                // Store op 8: bytes of the saved log (/log.txt), 0 = none
     size_t saved_log_read(uint16_t off, std::span<uint8_t> out);   // Store op 8: its bytes from off
-    void cable_r_reset();
-    void cable_r_mode(bool kelvin);
-    remote::CableRInfo cable_r_info();
     remote::LabResult lab_load(uint8_t duty, uint16_t ms);
     remote::SniffInfo lab_sniff(uint8_t sub);
     remote::ListenInfo lab_listen(uint8_t sub, uint8_t secs, uint8_t port, uint8_t flags);   // listen attach (k2::fusb302::listen_*)

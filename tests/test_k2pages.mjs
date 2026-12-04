@@ -54,10 +54,10 @@ test("no id the page script looks up is missing from the markup", () => {
 });
 
 test("every route opens without a page error, and its panels fill", { skip }, async () => {
-  for (const r of ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "resistance", "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw", "twins", "pdlimit", "battery"]) {
+  for (const r of ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc", "spec", "cards", "test", "log", "k2", "settings", "terminal", "menu", "nw", "twins", "pdlimit", "battery"]) {
     await go(r);
     await page.until("document.getElementById('main').getAttribute('data-route') === " + JSON.stringify(r), 3000, "route " + r);
-    await page.until("document.getElementById('k-foot').hidden === " + (["pdreq", "sink", "log", "fc", "spec", "cable", "cards", "resistance", "charger", "k2", "numbers", "graph", "settings", "twins", "pdlimit", "battery"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
+    await page.until("document.getElementById('k-foot').hidden === " + (["pdreq", "sink", "log", "fc", "spec", "cable", "cards", "charger", "k2", "numbers", "graph", "settings", "twins", "pdlimit", "battery"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
   }
   await go("cable"); await page.until('document.querySelectorAll("#saved .k-rl-row").length === 4 && document.querySelectorAll("#cards .k-rl-row").length === 1', 8000, "cables lists");
   await go("fc"); await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 8000, "the protocol list");

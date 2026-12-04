@@ -3393,7 +3393,7 @@ static bool tag_ink(int slice_y, TagInk &t) {
 }
 
 // Track 2B: Overview shows no provenance letter (data and remote keep it), PEAK chip, bottleneck Cable highlight,
-// and Cable Res. row.
+// and the Cable Spec rows (no Res. row since the cable resistance meter went in 1.4).
 static void test_overview_provenance_throttled_and_bottleneck() {
     Ui &ui = fresh_ui();
     make_inline(ui, 50000);
@@ -3409,10 +3409,6 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     g_stub.em.valid = true; g_stub.em.vid = 0x0451; g_stub.em.pid = 0x1234; g_stub.em.vendor_str = "TI";
     g_stub.em.speed_str = "USB4 Gen3"; g_stub.em.latency_str = "<10 ns (~1 m)";
     g_stub.em.max_current_a = 3; g_stub.em.max_voltage_v = 20; g_stub.em.max_power_w = 60;
-    // Feed a passive cable resistance measurement (~112 mOhm).
-    ui.context().cable.sample(20000, 100);
-    ui.context().cable.sample(19776, 2100);
-    CHECK(ui.context().cable.estimate().has_value());
 
     uint32_t t = 51000;
     for (int i = 0; i < 12; i++) ui.tick(t += 100);
@@ -3442,11 +3438,11 @@ static void test_overview_provenance_throttled_and_bottleneck() {
     // PEAK is an exception chip and stays (the tag line's right slot).
     CHECK(count_px(2 + 4, 2 + 18, kOppRailThickness, kOppRailThickness + 208, kOkT) > 0);
 
-    // Cable Spec view includes measured Res. row.
+    // Cable Spec view.
     ui.goto_page(kConnTabAlias + 1, t += 100);
     settle(ui, t);
     CHECK_EQ(cp(ui).spec_mode(), true);
-    CHECK(cp(ui).result_rows() >= 8);
+    CHECK(cp(ui).result_rows() >= 7);
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
 #endif

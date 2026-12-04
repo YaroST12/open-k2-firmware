@@ -130,6 +130,12 @@ static void ring_frames(Ui& ui, uint32_t& t) {
         if (i == int(ring::Pos::Link)) {
             key(Button::Ok);   // the focused slice's Actions
             std::snprintf(nm, sizeof nm, "ring%02d_%s_act", i, kNames[i]); render(ui, t, nm);
+            key(Button::Back); key(Button::Plus); key(Button::Ok);   // the Cable slice's Actions
+            std::snprintf(nm, sizeof nm, "ring%02d_%s_cable_act", i, kNames[i]); render(ui, t, nm);
+        }
+        if (i == int(ring::Pos::Tools)) {
+            for (int k = 0; k < 12; ++k) key(Button::Plus);   // the end of the Other section
+            std::snprintf(nm, sizeof nm, "ring%02d_%s_end", i, kNames[i]); render(ui, t, nm);
         }
         if (i == int(ring::Pos::K2)) {
             for (int k = 0; k < 8; ++k) key(Button::Plus);

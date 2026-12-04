@@ -877,14 +877,13 @@ static void test_drop_and_sag_cards() {
     CHECK_EQ(ink_logical(ui, kBoxX[2], kBoxTop + 10, 2, 40, kFocus), 0);
     CHECK_TRUE(ink_logical(ui, kBoxX[2] + 4, kBoxTop + 20, kBoxW - 8, 16, kInk) > 10);   // drop voltage rendered (not "--")
 
-    // DROP box also shows drop voltage when plugged in under load (no idle reference) or with < 1 A load.
+    // DROP box shows the drop voltage when plugged in under load (the sag-based drop: settled level minus VBUS).
     {
         unplug();
         Ui &u2 = home_ui();
         u2.set_home_boxes({hm::BoxKind::Pd, hm::BoxKind::Energy, hm::BoxKind::Drop});
-        live_pd(false, 19800, 600);                                      // already 600 mA at attach: no idle ref
+        live_pd(false, 19800, 600);                                      // already 600 mA at attach
         run(u2, 30);
-        CHECK_EQ(u2.context().cable.has_idle() ? 1 : 0, 0);
         CHECK_TRUE(ink_logical(u2, kBoxX[2] + 4, kBoxTop + 20, kBoxW - 8, 16, kInk) > 10);   // 0.20 V from sag_level_mv
     }
     // Centered hero text: unit at x169..180, no stale pixels when digit count changes (60.00 -> --).

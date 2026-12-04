@@ -417,26 +417,10 @@ Reply do_pdos(B& b, std::span<char> out) {
 
 template <remote::Backend B>
 Reply do_cables(const RequestLine& rl, B& b, std::span<char> out) {
-    if (rl.method == Method::Post) {   // reset / mode change of the passive cable meter
-        const auto op = query_get(rl.query, "op");
-        std::uint8_t id = 0xFF;
-        if (op && *op == "reset") id = remote::kCableReset;
-        else if (op && *op == "passive") id = remote::kCablePassive;
-        else if (op && *op == "kelvin") id = remote::kCableKelvin;
-        if (id == 0xFF) return error(out, 400, "op: reset|passive|kelvin");
-        const std::uint8_t p[1] = {id};
-        const auto c = call(b, static_cast<std::uint8_t>(Cmd::CableR), p);
-        if (c.status != Status::Ok) return plain(out, c);
-    }
-    const remote::CableRInfo r = b.cable_r_info();
+    if (rl.method == Method::Post) return error(out, 405, "cable resistance removed in 1.4");   // the old reset / mode ops
     const remote::EmarkerSnapshot e = b.emarker();
     Json j{out};
     j.open('{');
-    j.key("cable_r"); j.open('{');
-    j.field("flags", r.flags); j.field("grade", r.grade); j.field("r_mohm", r.r_mohm);
-    j.field("idle_mv", r.idle_mv); j.field("idle_ma", r.idle_ma); j.field("load_mv", r.load_mv);
-    j.field("load_ma", r.load_ma); j.field("pos_mohm", r.pos_mohm); j.field("gnd_mohm", r.gnd_mohm);
-    j.close('}');
     j.key("emarker"); j.open('{');
     j.field("valid", e.valid); j.field("is_active", e.is_active); j.field("vid", e.vid); j.field("pid", e.pid);
     j.field("max_a", e.max_a); j.field("max_v", e.max_v); j.field("max_w", e.max_w);

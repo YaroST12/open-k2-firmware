@@ -12,6 +12,7 @@ enum class Page : uint8_t { Home, Detail, ChargerTest, Lines, Settings, Graphs, 
 // are the Charger / Cable / Device places; Emarker is the saved-cables list opened from Connection's Cable tab; Twin is the Device twins list;
 // LoopProbe is the HID-cable loop probe; PdStress the renegotiation stress tool; PdSpec the charger-vs-PD-spec tool (appended after HomeBoxes: the menu numbers are on the wire); Diagnosis is the Black Box
 // diagnosis of the PD session; Battery the efficiency recorder (the Battery place).
+// CableR is retired (1.4, the passive cable resistance meter): its slot stays so the later ids and SET_PAGE numbers hold.
 enum class Menu : uint8_t { Trigger, Emarker, PdTrigger, CableR, BlackBox, Spoof, UsbLink, Autorotate, Cards, Share, Connection, Diag, QrTest, Twin, LoopProbe, PdStress, Diagnosis, Battery, Memory, Display, Tools, HomeBoxes, PdSpec, Compat, Count };
 inline constexpr uint8_t kMenuPageBase = static_cast<uint8_t>(Page::Count);
 // Remote-only page indices that open Connection on a tab (kConnTabAlias + Source / Cable / Sink): the old "pd",

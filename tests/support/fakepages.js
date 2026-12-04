@@ -187,9 +187,6 @@
     return { summary: { outcome: "none", vid: 0, pid: 0, entries: 0, rows: 0, attached: null, logFull: false, unmatchedPolicy: "hold" }, entries: [] };
   };
   R.emUnmatched = async function () { return { total: 0, held: 0, entries: [] }; };
-  R.cableR = async function (op) {
-    return { idle: false, valid: false, kelvin: op === "kelvin", pos_mohm: 0, gnd_mohm: 0, grade: "waiting", r_mohm: 0, idle_mv: 0, idle_ma: 0, load_mv: 0, load_ma: 0 };
-  };
   // Twins, PD Limit, Battery: decoded records as the k2proto decoders return them.
   function twin(seq, name, o) {
     return Object.assign({ version: 4, seq: seq, name: name, vid: 0x18D1, pid: 0x4EE1, id_hi: 0x1A0, pd_rev: 2, learned: "device alone",

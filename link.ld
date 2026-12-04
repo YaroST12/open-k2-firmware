@@ -103,7 +103,6 @@ SECTIONS
      * lcd.cpp PaintTimer) and the TinyUSB FIFO copy loops the hidd/cdcd transfer path calls */
     *(.text._ZN2k22pd18caps_content_hash* .text._ZNK2k22pd11Interrogate7running*)
     *(.text._ZN2k23lcd12clip_to_band* .text._ZN2k23lcd12_GLOBAL__N_110PaintTimer*)
-    *(.text._ZN2k27cable_r8fmt_mohm* .text._ZZN2k27cable_r8fmt_mohm*)
     /* K2_HOT header-inline classes and the small out-of-line helpers of the PD decoders, the power average, the scratch
      * lease and string compares (selftest gfx_fill, pd_codec, pd_sink, power_calc reach them per call) */
     *(.text._ZN2k29PixelSink* .text._ZNK2k29PixelSink* .text._ZN2k25power7Average* .text._ZNK2k25power7Average*)

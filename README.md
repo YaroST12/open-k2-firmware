@@ -15,7 +15,7 @@ components and their licences.
 - **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR; PD 2.0–3.3), the cable's e-marker and the device's request, inline or standalone. **PD Trigger** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
 - **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved as Charger results and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
-- **Cables**: e-marker read and save, cable-identity Spoof, cable resistance. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
+- **Cables**: e-marker read and save, cable-identity Spoof. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
 - **Devices**: Sink library (twins) and **Compat** (offline Charger + Cable + Sink prediction) checked against the attached charger or saved lists.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
 - **Black Box**: a PD trace recorder with trigger-frozen captures that survive power-off.
@@ -90,7 +90,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 </table>
 
 - Three slices: **Charger** (best offer, PD revision, every PDO), **Cable** (e-marker rating, vendor, type) and **Sink** (what the device asked for against what was offered).
-- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger results; Cable adds Read e-marker, Resistance, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
+- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger results; Cable adds Read e-marker, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
 - After a detach the slices stay readable in grey with a **LAST** pill until the next attach.
 - An inline K2 (between a charger and a device) never transmits on its own: offers and the contract are read from the wire.
 - Vendor modes show by name; raw ids (PDO positions, SVID hex, VDOs) are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
@@ -115,7 +115,6 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 | **Other** | |
 | FC Trigger | QC, AFC, FCP/SCP and VOOC triggers on D+/D-, with an auto detector |
 | Battery | charge, discharge and round-trip efficiency of a power bank |
-| Resistance | measures the cable resistance |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
 | Charger results | saved charger-test results, one card per charger, shareable as a QR code |
 | Black Box | the PD trace recorder: trigger-frozen captures that survive power-off |
@@ -272,7 +271,7 @@ The user guide's pictures in `docs/guide/img` come from the same run:
 | Picture in `docs/guide/img` | Frame | Driver |
 | :--- | :--- | :--- |
 | `autorotate`, `link-actions` | `mock_autorotate`, `mock_ring05_link_act` | `test_ui_mockup` |
-| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `resistance`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_cabler_live_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_detail_first_r0` | `test_ui_pages` |
+| `black-box`, `black-box-timeline`, `diag`, `pd-limit`, `saved-cables`, `saved-cable-detail` | `ui_bbox_live_only_r0`, `ui_bbox_timeline_r0`, `ui_sysstate_r0`, `limit_overview_r0`, `ui_saved_cables_first_r0`, `ui_saved_cable_detail_first_r0` | `test_ui_pages` |
 | `cable-sheet` | `cable_full_00` | `test_ui_connection_page` |
 | `charger-results` | `cards_list` | `test_ui_cards` |
 | `spoof` | `spoof_armed_unfocused` | `test_ui_capture` |

@@ -67,10 +67,7 @@ int main() {
         for (uint8_t m = 0; m < static_cast<uint8_t>(Menu::Count); ++m) {
             std::snprintf(g_where, sizeof g_where, "menu %u rot %d", unsigned(m), rot);
             ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
-            if (ui.push_menu(static_cast<Menu>(m), g_t)) {
-                draw(ui);
-                if (static_cast<Menu>(m) == Menu::CableR) dump("cabler", rot);
-            }
+            if (ui.push_menu(static_cast<Menu>(m), g_t)) draw(ui);
         }
     }
     trunc::set_text_hook(nullptr);
