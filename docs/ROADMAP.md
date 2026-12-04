@@ -1537,6 +1537,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **fusb302 driver state in one struct (size lever 5)** (2026-12-05, `k2/fusb302-state` 518dbea8..3fbbc6e6 from `k2/integ` 6e887278;
+  full `make -j6 K2_WERROR=1 test`, ARM `docker-build K2_WERROR=1`, K2_SELFTEST=1 links; not run on a K2). Every file-scope global of
+  fusb302.cpp / fusb302_cold.cpp (but the placement buffers) is a member of one constinit `detail::g_st` (2360 B, .bss). text 751632 -> 748984 B
+  (-2648 B), .data -28 B, bss +32 B, hot block -912 B, static stack worst 7416 B unchanged; service 2094 -> 1998 insns, frame -48 B.
+  The -1 levels are stored inverted (`UnknownMv`); the physical cable has a valid flag. No behaviour change intended. HW check:
+  `perf-check` on a selftest image (PD service/poll checks), then a PD soak with the Baseus 140W (attach, caps, requests, detach, re-read).
 - **One kit text cell (size lever 1, second pilot)** (2026-12-04, `k2/ui-cells2` 70f06110 from `k2/integ` c097c089; full `make -j6
   test` passes, ARM `docker-build K2_WERROR=1` ok, not run on a K2). text -92 B, bss 0, hot headroom -244 B. `kit::text_cell` replaces the
   charger test's put_line body and PD Spec's / PD Stress's put_cell_raw; host renders byte-identical (1736 panels incl. PD Spec in four
