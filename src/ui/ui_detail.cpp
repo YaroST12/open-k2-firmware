@@ -120,7 +120,6 @@ void lay_row_ground(const Surface &c, int r) {
 }  // namespace
 
 void DetailPage::reset_cells() {
-    bar_valid_ = false;
     flow_sig_ = 0xFF;
     for (auto &cell : f_) cell.valid = false;
 }

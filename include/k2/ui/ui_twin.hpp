@@ -137,6 +137,7 @@ private:
     uint32_t gen_ = 0, stamp_ = 0;
     int sel_ = 0;                                            // list cursor
     Arm arm_ = Arm::None;
+    void arm(Arm a);   // the confirm window opens: a second OK within Ui::kConfirmWindowMs acts
     uint32_t armed_until_ = 0;
     StrBuf<16> offer_;                                       // the charger's top offer ("PD 20V3A"), empty without a list
     StrBuf<28> foot_text_;   // kFooterCells (27) characters and the NUL

@@ -173,9 +173,15 @@ const TwinPage::Entry *TwinPage::entry_by_seq(uint8_t seq) const {
     return nullptr;
 }
 
+void TwinPage::arm(Arm a) {
+    arm_ = a;
+    armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
+    note_.clear();
+    note_until_ = 0;
+}
+
 void TwinPage::draw_static() {
     title_ = detail_ ? rail::kTwin : rail::kTwins;
-    has_icon_ = !detail_;
     title_bar();
     if (details_) {
         det_sig_ = 0;   // update() lays the grid and the rows out and paints them
@@ -186,9 +192,7 @@ void TwinPage::draw_static() {
         vbus_sig_ = 0;
     } else {
         kit::RowList::clear_body_around(ctx_.content);
-        ctx_.rows.init(ctx_.content, kit::kBodyY, &TwinPage::row_fn, this);
-        ctx_.rows.set_count(rows());
-        ctx_.rows.select(sel_);
+        pick_list_init(&TwinPage::row_fn, rows(), sel_);
     }
     invalidate();
 }
@@ -221,13 +225,10 @@ void TwinPage::enter() {
     details_ = false;
     wake_ok_ = false;
     title_ = rail::kTwins;
-    has_icon_ = true;
     reload();
     invalidate();
     ctx_.rows.restart();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, &TwinPage::row_fn, this);
-    ctx_.rows.set_count(rows());
-    ctx_.rows.select(sel_);
+    pick_list_init(&TwinPage::row_fn, rows(), sel_);
     compose_footer();
 }
 
@@ -245,7 +246,6 @@ void TwinPage::leave() {
     detail_ = false;
     details_ = false;
     title_ = rail::kTwins;
-    has_icon_ = true;
 }
 
 // The library and the prediction per twin against the charger's list now. One flash read per twin, only when the library or the
@@ -426,9 +426,7 @@ void TwinPage::layout_details() {
     const Surface &s = ctx_.content;
     kit::ResultRowSpec r;
     dgrid_n_ = twin_rows::grid_row(det_, -1, r, gtxt_);
-    ctx_.rows.init(s, kit::kBodyY, &TwinPage::row_fn, this);
-    ctx_.rows.set_count(details_rows());
-    ctx_.rows.select(-1);   // read-only: no focus, PLUS / MINUS move the window
+    pick_list_init(&TwinPage::row_fn, details_rows(), -1);   // read-only: no focus, PLUS / MINUS move the window
     ctx_.rows.raw().set_offset(0);
     dmax_ = dgrid_n_ + ctx_.rows.state().max_offset();
     dfirst_ = std::clamp(dfirst_, 0, dmax_);   // a shorter record (reload) pulls the window back
@@ -675,10 +673,7 @@ void TwinPage::learn_inline() {
         note_until_ = 0;
         break;
     case pd::IqRefusal::NeedConfirm:
-        arm_ = Arm::Learn;
-        armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
-        note_.clear();
-        note_until_ = 0;
+        arm(Arm::Learn);
         break;
     case pd::IqRefusal::Running:
     case pd::IqRefusal::BadSpoof:   // the page never asks for a spoof (shell and host only)
@@ -703,10 +698,7 @@ void TwinPage::renegotiate() {
         return;
     }
     if (!confirm) {
-        arm_ = Arm::Renego;
-        armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
-        note_.clear();
-        note_until_ = 0;
+        arm(Arm::Renego);
         return;
     }
     if (!ctx_.ui->trigger_hard_reset(ctx_.now, true)) {   // the driver refused (no CC): nothing went out
@@ -780,10 +772,7 @@ void TwinPage::run_entry(const Entry &e) {
         note_until_ = 0;
         break;
     case live::Refusal::NeedConfirm:
-        arm_ = Arm::Prove;
-        armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
-        note_.clear();
-        note_until_ = 0;
+        arm(Arm::Prove);
         break;
     case live::Refusal::Busy: say(kFooters[2], kCaution); break;
     case live::Refusal::Inline: say(kFooters[3], kCaution); break;
@@ -1099,10 +1088,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         }
     }
     if (arm_ != Arm::None) {
-        const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(armed_until_ - now_ms));
-        StrBuf<24> sub;
-        sub.put("closes in ").put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        cell_.draw_armed("CONFIRM", sub.view(), std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000));
+        pg::draw_countdown(cell_, "CONFIRM", armed_until_, now_ms);
     } else if (run) {
         if (vbus_sig_ == 0 || static_cast<int32_t>(now_ms - vbus_next_) >= 0) {
             StrBuf<12> v;
@@ -1222,10 +1208,7 @@ bool TwinPage::on_event(Event e) {
         } else if (act_ == kActLearn) {
             learn_row(ctx_.now);
         } else {
-            arm_ = Arm::Delete;
-            armed_until_ = ctx_.now + Ui::kConfirmWindowMs;
-            note_.clear();
-            note_until_ = 0;
+            arm(Arm::Delete);
         }
         update(ctx_.now);
         return true;

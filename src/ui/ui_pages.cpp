@@ -49,8 +49,8 @@
 namespace k2 {
 
 [[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, rail::Title title) : ctx_(c), id_(id), title_(title) {}
-[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, rail::Title title, Icon icon)
-    : ctx_(c), id_(id), title_(title), has_icon_(true), icon_(icon) {}
+[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, rail::Title title, Icon)
+    : ctx_(c), id_(id), title_(title) {}
 
 namespace {
 
@@ -257,10 +257,13 @@ kit::OppRailSpec PageBase::opp_rail() const {
     return {(is_menu() || bar_icon_) ? title_ : kBarNames[static_cast<int>(id_)], 0, 0, kit::OppTelemetry::Vaw};
 }
 
-// Option B (Pure 2-Side-Bar): title, pager dots and live telemetry live on the 16 px Opposite Telemetry Rail,
-// so the legacy horizontal TopBar helpers are no-ops.
-void PageBase::title_bar() { bar_valid_ = true; }
-void PageBase::title_badge(bool) { bar_valid_ = true; }
+
+void pg::draw_countdown(kit::ActionCell &cell, std::string_view word, uint32_t until, uint32_t now) {
+    const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(until - now));
+    StrBuf<24> sub;
+    sub.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
+    cell.draw_armed(word, sub.view(), std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000));
+}
 
 bool PageBase::scroll_event(ListView &lv, Event e, uint32_t now_ms) {
     if (e.press != Press::Short) return false;
@@ -697,37 +700,56 @@ constexpr uint8_t kDgValueChars[DiagPage::kRows] = {7, 13, 13, 7, 17, 13, 7, 11,
 const char *const kDgLabel[DiagPage::kRows] = {"Link", K2_P("RST/ISR"), K2_P("TX/drop"), K2_P("FUSB302"), "RX", K2_P("Poll gap"), K2_P("Meter"), K2_P("Uptime"), K2_P("Model")};
 }  // namespace
 
-void DiagPage::draw_static() {
+// The static half of a KvTable page (Diag, Memory), a row per budget slice: step 0 the cells, 1..rows the rows, rows + 1 the
+// ground below. True when step 0 ran in this call.
+bool PageBase::kv_static(const KvStatic &s, Field *val, uint8_t &step, Elem &foot) {
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
-    if (static_step_ == 0) {
-        if (bg && !bg->admit(140 * kBarH, true)) return;
+    const kit::KvLayout &L = *s.layout;
+    const int rows = s.rows;
+    bool first = false;
+    if (step == 0) {
+        if (bg && !bg->admit(140 * kBarH, true)) return false;
         title_bar();
-        kit::kv_cells(c, kDgLayout, val_, kRows, kDgValueChars);
-        marks_ = 0xFF;
-        foot_.invalidate();
-        pg::invalidate_fields(val_, kRows);
-        static_step_ = 1;
+        if (s.top_fill && !ctx_.blank && kit::kBodyY > 0) gfx_fill(c, 0, 0, c.w, kit::kBodyY, kBg);
+        kit::kv_cells(c, L, val, rows, s.chars);
+        foot.invalidate();
+        pg::invalidate_fields(val, rows);
+        step = 1;
+        first = true;
     }
-    constexpr uint32_t kMarksMask = (1u << 0) | (1u << 3) | (1u << 6);
-    while (static_step_ <= kRows) {
-        const int i = static_step_ - 1;
-        const int row_h = kDgLayout.pitch + (i + 1 == kRows ? 1 : 0);
+    while (step <= rows) {
+        const int i = step - 1;
+        const int row_h = L.pitch + (i + 1 == rows ? 1 : 0);
         const int cost = ctx_.blank ? 900 : static_cast<int>(c.w) * row_h;
-        if (bg && !bg->admit(cost, true)) return;
-        if (!ctx_.blank) kit::kv_ground_row(c, kDgLayout, kDgLabel[i], i, kDgValueChars, kMarksMask);
-        kit::kv_static_row(c, kDgLayout, kDgLabel[i], i, i + 1 == kRows);
-        static_step_++;
+        if (bg && !bg->admit(cost, true)) return first;
+        const char *label = s.labels ? s.labels[i] : memstat::row_label(static_cast<memstat::Row>(i));
+        if (!ctx_.blank) kit::kv_ground_row(c, L, label, i, s.chars, s.marks);
+        kit::kv_static_row(c, L, label, i, i + 1 == rows);
+        step++;
     }
-    if (static_step_ == kRows + 1) {
-        const int16_t below = static_cast<int16_t>(kit::kv_row_y(kDgLayout, kRows) + 1);
-        if (!ctx_.blank && below < c.h) {
-            const int cost = static_cast<int>(c.w) * (c.h - below);
-            if (bg && !bg->admit(cost, true, true)) return;
-            gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
-        }
-        static_step_++;
+    if (step == rows + 1) {
+        if (!kv_below(L, rows, s.admit_last)) return first;
+        step++;
     }
+    return first;
+}
+
+// The ground under a KvTable's last row; false = the budget refused it.
+bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
+    const Surface &c = ctx_.content;
+    const int16_t below = static_cast<int16_t>(kit::kv_row_y(L, rows) + 1);
+    if (!ctx_.blank && below < c.h) {
+        const int cost = static_cast<int>(c.w) * (c.h - below);
+        if (ctx_.budget && !ctx_.budget->admit(cost, true, admit_last)) return false;
+        gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
+    }
+    return true;
+}
+
+void DiagPage::draw_static() {
+    static constexpr KvStatic kSpec{&kDgLayout, kDgValueChars, kDgLabel, (1u << 0) | (1u << 3) | (1u << 6), kRows, false, true};
+    if (kv_static(kSpec, val_, static_step_, foot_)) marks_ = 0xFF;
 }
 
 void DiagPage::paint_marks(bool usb_ok, bool fusb_ok, bool meter_ok, bool meter_wait) {
@@ -851,36 +873,8 @@ constexpr std::array<uint8_t, memstat::kRows> kMemValueChars = [] {
 }  // namespace
 
 void MemoryPage::draw_static() {
-    const Surface &c = ctx_.content;
-    PaintBudget *const bg = ctx_.budget;
-    if (static_step_ == 0) {
-        if (bg && !bg->admit(140 * kBarH, true)) return;
-        title_bar();
-        if (!ctx_.blank && kit::kBodyY > 0) gfx_fill(c, 0, 0, c.w, kit::kBodyY, kBg);
-        kit::kv_cells(c, kMemLayout, val_, kRows, kMemValueChars.data());
-        foot_.invalidate();
-        pg::invalidate_fields(val_, kRows);
-        static_step_ = 1;
-    }
-    while (static_step_ <= kRows) {
-        const int i = static_step_ - 1;
-        const int row_h = kMemLayout.pitch + (i + 1 == kRows ? 1 : 0);
-        const int cost = ctx_.blank ? 900 : static_cast<int>(c.w) * row_h;
-        if (bg && !bg->admit(cost, true)) return;
-        const char *label = memstat::row_label(static_cast<memstat::Row>(i));
-        if (!ctx_.blank) kit::kv_ground_row(c, kMemLayout, label, i, kMemValueChars.data(), 0);
-        kit::kv_static_row(c, kMemLayout, label, i, i + 1 == kRows);
-        static_step_++;
-    }
-    if (static_step_ == kRows + 1) {
-        const int16_t below = static_cast<int16_t>(kit::kv_row_y(kMemLayout, kRows) + 1);
-        if (!ctx_.blank && below < c.h) {
-            const int cost = static_cast<int>(c.w) * (c.h - below);
-            if (bg && !bg->admit(cost, true)) return;
-            gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
-        }
-        static_step_++;
-    }
+    static constexpr KvStatic kSpec{&kMemLayout, kMemValueChars.data(), nullptr, 0, kRows, true, false};
+    kv_static(kSpec, val_, static_step_, foot_);
 }
 
 void MemoryPage::update(uint32_t) {
@@ -1058,12 +1052,7 @@ void LinesPage::draw_static() {
         static_step_++;
     }
     if (static_step_ == 9) {
-        const int16_t below = static_cast<int16_t>(kit::kv_row_y(kLnKv, 3) + 1);
-        if (!ctx_.blank && below < c.h) {
-            const int cost = static_cast<int>(c.w) * (c.h - below);
-            if (bg && !bg->admit(cost, true)) return;
-            gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
-        }
+        if (!kv_below(kLnKv, 3, false)) return;
         static_step_ = 10;
     }
 }
@@ -1193,33 +1182,13 @@ int16_t pt_text_y(const kit::KvLayout &l, int row) {
 void PdTriggerPage::draw_static() {
     reset_paint();
     if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
-    paint_bar();
 }
 
 void PdTriggerPage::reset_paint() {
-    rsig_ = bsig_ = barsig_ = tsig_ = vsig_ = 0;
+    rsig_ = bsig_ = tsig_ = vsig_ = 0;
     foot_.invalidate();
     body_step_ = kNoStep;
     send_.invalidate();
-}
-
-// The wizard bar: "n/3 PD <step>" with the progress rule (the voltage and current steps share segment 2, a fixed offer
-// has no voltage step). LIVE and the refusal view carry the plain name. The V x A readout behind the rule is title_badge's.
-void PdTriggerPage::paint_bar() {
-    const bool refused = refusal_ != Refusal::None;
-    const WizStep st = wiz_.step;
-    const uint32_t sg = 1u + (refused ? 8u : static_cast<uint32_t>(st));
-    if (sg == barsig_) return;
-    barsig_ = sg;
-    bar_valid_ = false;   // the band repaint erased the readout: title_badge redraws it
-    struct PtBar { const char *title; uint8_t step; };
-    static constexpr PtBar kBar[5] = {
-        {K2_P("PD offer"), 1}, {K2_P("PD voltage"), 2}, {K2_P("PD current"), 2}, {K2_P("PD confirm"), 3}, {K2_P("PD live"), 0}
-    };
-    const char *title = refused ? K2_P("PD Trigger") : kBar[static_cast<unsigned>(st)].title;
-    const int step = refused ? 0 : kBar[static_cast<unsigned>(st)].step;
-    (void)title; (void)step;
-    bar_valid_ = true;
 }
 
 // Opened from Tools: refuse outright inline, unplugged or without caps; else the wizard starts on the
@@ -1275,7 +1244,6 @@ void PdTriggerPage::update(uint32_t now_ms) {
     }
     if (refusal_ == Refusal::NoCaps && !pd::is_fake() && link.attached() && caps_->valid && caps_->num_pdos > 0) enter();   // the offers arrived
     if (refusal_ != Refusal::None) {
-        paint_bar();
         title_badge(false);
         paint_refusal();
         return;
@@ -1285,13 +1253,10 @@ void PdTriggerPage::update(uint32_t now_ms) {
     if (!ctx_.trig_armed) armed_at_ = 0;
     else if (!armed_at_) armed_at_ = now_ms ? now_ms : 1;
     if (rsig_ || body_step_ != static_cast<uint8_t>(wiz_.step)) {   // back from a refusal view, or a new step
-        const uint32_t keep_bar = barsig_;
         reset_paint();
-        barsig_ = keep_bar;
         if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBodyY);   // below the progress rule
         body_step_ = static_cast<uint8_t>(wiz_.step);
     }
-    paint_bar();
     title_badge(false);
     switch (wiz_.step) {
     case WizStep::Offer: paint_offer(now_ms); break;
@@ -1797,25 +1762,8 @@ bool TriggerPage::scan_view() const {
 
 void TriggerPage::draw_static() {
     kind_ = 255;   // the trace ring and the model survive a repaint, the paint signatures do not
-    bsig_ = barsig_ = tsig_ = ysig_ = 0;
+    bsig_ = tsig_ = ysig_ = 0;
     foot_.invalidate();
-    paint_bar();
-}
-
-// The wizard bar: "1/3 FC trigger" with the progress rule while a protocol is picked, drafted and reviewed; the live and
-// scan views carry the plain name. The live V x A readout behind the rule is title_badge's.
-void TriggerPage::paint_bar() {
-    const bool scan = scan_view();
-    const auto stage = model_.stage();
-    const bool retarget = model_.retargeting();
-    const uint32_t sg = 1u + unsigned(stage) + 8u * retarget + 16u * scan;
-    if (sg == barsig_) return;
-    barsig_ = sg;
-    bar_valid_ = false;   // the band repaint erased the readout: title_badge redraws it
-    const char *title = scan ? K2_P("FC scan") : retarget ? K2_P("Retarget") : K2_P("FC Trigger");
-    const int step = scan || stage == trig::Stage::Live ? 0 : stage == trig::Stage::Pick ? 1 : stage == trig::Stage::Edit ? 2 : 3;
-    (void)title; (void)step;
-    bar_valid_ = true;
 }
 
 void TriggerPage::sample() {
@@ -2123,7 +2071,6 @@ void TriggerPage::paint_scan() {
 }
 
 void TriggerPage::update(uint32_t now_ms) {
-    paint_bar();
     title_badge(false);
     model_.set_ceiling(power::max_vbus_mv());
     model_.tick(ctx_.now);
@@ -2222,7 +2169,7 @@ void TriggerPage::leave() {
 void TriggerPage::invalidate() {
     target_v_.invalidate(); vbus_v_.invalidate(); held_v_.invalidate(); state_v_.invalidate();
     send_.invalidate();
-    bsig_ = barsig_ = tsig_ = ysig_ = 0;
+    bsig_ = tsig_ = ysig_ = 0;
     foot_.invalidate();
     tile_sig_.fill(0);
     kind_ = 255;
@@ -2568,10 +2515,7 @@ void AutorotatePage::enter() {
 }
 
 void AutorotatePage::draw_static() {
-    title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.set_count(5);
-    ctx_.rows.select(sel_);
+    pick_list_init(row_fn, 5, sel_);
     foot_.invalidate();
 }
 
@@ -2584,11 +2528,7 @@ void AutorotatePage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     strpack::assign_sv(out.text, kNames[i]);
 }
 
-void AutorotatePage::update(uint32_t) {
-    title_badge(false);
-    ctx_.rows.select(sel_);
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
-}
+void AutorotatePage::update(uint32_t) { pick_list_draw(sel_); }
 
 bool AutorotatePage::on_event(Event e) {
     if (e.press != Press::Short) return false;
@@ -2823,9 +2763,7 @@ void ToolsPage::show(View v) {
     if (!ctx_.blank) pg::clear_body(ctx_.content, kit::kBelowBar);
     title_bar();
     if (v == View::List) {
-        ctx_.rows.init(ctx_.content, kit::kBodyY, &ToolsPage::row_fn, this);
-        ctx_.rows.set_count(rows());
-        ctx_.rows.select(sel_);
+        pick_list_init(&ToolsPage::row_fn, rows(), sel_);
     } else {
         ctx_.rows.detach();
     }
@@ -2836,11 +2774,7 @@ void ToolsPage::show(View v) {
 void ToolsPage::draw_static() {
     title_bar();
     lim_inval();
-    if (view_ == View::List) {
-        ctx_.rows.init(ctx_.content, kit::kBodyY, &ToolsPage::row_fn, this);
-        ctx_.rows.set_count(rows());
-        ctx_.rows.select(sel_);
-    }
+    if (view_ == View::List) pick_list_init(&ToolsPage::row_fn, rows(), sel_);
 }
 
 // The PD Limit row of the Tools list: the armed limit's label as its tail, Off without one.
@@ -2994,10 +2928,7 @@ void UsbLinkPage::enter() {
 }
 
 void UsbLinkPage::draw_static() {
-    title_bar();
-    ctx_.rows.init(ctx_.content, kit::kBodyY, row_fn, this);
-    ctx_.rows.set_count(kUlRows);
-    ctx_.rows.select(sel_);
+    pick_list_init(row_fn, kUlRows, sel_);
     foot_.invalidate();
 }
 

@@ -150,15 +150,20 @@ void HomePage::draw_static() {
     invalidate();   // the layout is painted by the first update (it knows the mode)
 }
 
-void HomePage::invalidate() {
-    statics_ok_ = false;
-    info_ok_ = false;
+// Every cell, box and slice repaints from the first in the next pass.
+void HomePage::forget_cells() {
     for (bool &v : cell_valid_) v = false;
     for (bool &v : box_valid_) v = false;
     for (int16_t &y : slice_y_) y = -1;
     for (int8_t &c : painted_cursor_) c = -1;
     slice_dirty_ = 0;
     rr_slot_ = 0;
+}
+
+void HomePage::invalidate() {
+    statics_ok_ = false;
+    info_ok_ = false;
+    forget_cells();
     thr_.reset();   // the digits repaint at once; mode_ and the sweeps stay (a capture re-renders strips of one frame)
     for (hm::DigitField &d : hd_) d.invalidate();
 }
@@ -1115,12 +1120,7 @@ void HomePage::paint_info(const Frame &f) {
 void HomePage::paint_statics() {
     statics_ok_ = true;
     info_ok_ = false;
-    for (bool &v : cell_valid_) v = false;
-    for (bool &v : box_valid_) v = false;
-    for (int16_t &y : slice_y_) y = -1;
-    for (int8_t &c : painted_cursor_) c = -1;
-    slice_dirty_ = 0;
-    rr_slot_ = 0;
+    forget_cells();
     hd_[0].init(kHero, kHeroDigitX, kHeroDigitTop, kDigitChars);
     hd_[1].init(kMid, sub_digit_x(0), kSubDigitTop, kDigitChars);
     hd_[2].init(kMid, sub_digit_x(1), kSubDigitTop, kDigitChars);

@@ -304,13 +304,11 @@ void GraphsPage::update(uint32_t now_ms) {
     if (static_cast<uint8_t>(s.mode) != mode_) {   // every colour changes: the lines go grey on a stale screen
         mode_ = static_cast<uint8_t>(s.mode);
         thr_.reset();
-        for (auto &band : col_) for (Col &c : band) c.lo = kUnknown;
-        graph_dirty_ = true;
+        forget_cols();
     }
     if (window_ != shown_w_) {   // Zoom: another tier, another scale
         shown_w_ = window_;
-        for (auto &band : col_) for (Col &c : band) c.lo = kUnknown;
-        graph_dirty_ = true;
+        forget_cols();
     }
     sample_shown(s, now_ms);
     // The grounds first (a pass whose budget is already spent refuses a big item, so they never wait behind the digits),
@@ -341,8 +339,13 @@ void GraphsPage::invalidate() {
     for (bool &h : head_ok_) h = false;
     for (auto &f : val_) f.invalidate();
     el_.invalidate();
-    for (auto &band : col_) for (Col &c : band) c.lo = kUnknown;
     for (uint8_t &d : dot_row_) d = kNoRow;
+    forget_cols();
+}
+
+// Every graph column repaints on the next pass.
+void GraphsPage::forget_cols() {
+    for (auto &band : col_) for (Col &c : band) c.lo = kUnknown;
     graph_dirty_ = true;
 }
 

@@ -37,6 +37,9 @@ private:
     static void build_row(void *ctx, int index, bool focused, kit::RowSpec &out);
 
     void init_fields(const Surface &S);
+    void forget_plot();
+    void reset_scope(const Surface &S);
+    void settings_rows();
     void take_sample(uint32_t now_ms);
     void enter_settings();
     void exit_settings();
@@ -62,7 +65,6 @@ private:
     bool settings_open_ = false;
     bool have_sample_ = false;
     bool cap_due_ = true;
-    bool adc_busy_ = false;
     bool frame_ok_ = false;
     bool plot_dirty_ = true;
 

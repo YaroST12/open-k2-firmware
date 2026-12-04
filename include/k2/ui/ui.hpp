@@ -64,6 +64,8 @@ namespace k2::pd { enum class LimRefusal : std::uint8_t; }
 
 namespace k2 {
 
+class ContentViewport;
+
 // Page update period: Ui::tick() runs the current page's sample()+update() at most this often.
 // Ships at 100 ms (10 Hz); test_ui_perf prints the px-per-tick cost of every page so a shorter
 // period (50 ms / 33 ms) can be picked from device timings.
@@ -577,6 +579,7 @@ private:
     void redraw(uint32_t now_ms);
     const PageIf &current() const { return *pages_.at(depth_); }
     Rect active_dest() const { return uses_opp_rail() ? layout_.twin_content : layout_.content; }
+    [[gnu::noinline]] ContentViewport content_viewport() const;
     void sync_surface();
     void draw_panel();
     void draw_opp_rail();
@@ -618,7 +621,6 @@ private:
     void store_orientation(uint8_t rotation);   // writes the orientation fields into /prefs.cfg when they changed
     void draw_rotation_notice(uint32_t now_ms);
     Layout layout_ K2_BSS_ZERO;
-    Surface panel_ K2_BSS_ZERO;
     void refresh_action_views(uint32_t now_ms);
     unsigned depth_ K2_BSS_INIT(0);
     void update_lit(int k, bool was_held, uint32_t now_ms);

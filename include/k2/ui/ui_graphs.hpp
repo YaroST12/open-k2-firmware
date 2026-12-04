@@ -68,6 +68,7 @@ private:
     SmallField<6> val_[graphs::kBands];
     SmallField<6> el_;
     uint32_t seq_seen_ = 0;
+    [[gnu::noinline]] void forget_cols();
     bool graph_dirty_ = true;                // columns left for the next pass (budget) or a full repaint pending
     uint8_t rr_ = 0;                         // the band whose columns go first (a sliced pass starves none)
     Col col_[graphs::kBands][graphs::kCols];

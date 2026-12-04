@@ -400,11 +400,7 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
     put_kv(kReviewKv, 2, 2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp, 0, spent, kUnbounded);
 
     if (confirm_until_ != 0) {
-        const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(confirm_until_ - now_ms));
-        const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
-        StrBuf<24> sub;
-        sub.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        action_.draw_armed(K2_P("CONFIRM"), sub.view(), permille);
+        pg::draw_countdown(action_, K2_P("CONFIRM"), confirm_until_, now_ms);
     } else {
         action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied() && !last_focus_);
     }

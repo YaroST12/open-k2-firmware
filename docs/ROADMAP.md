@@ -1562,6 +1562,17 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   layout gets C-string `word`/`begin` overloads (-226), Waiting tags as views and `put_sentence` (-32). Renders identical (2413 panels).
   Tried, no gain: resume_text `sv` ternaries (+40), walk levels as views (+56), `put_clip` returning its view (+24), drive 8.3 names as
   `sv` (-4).
+- **UI pages size pass** (2026-12-04, `k2/size-pages` from 75902e54, 1d81a230..012281af; host renders byte-identical (3489 dump
+  files vs base), targeted host tests pass, ARM `docker-build K2_WERROR=1` ok; no visible or behaviour change; not run on a K2). text
+  -2864 B, bss -88 (page arena 7200 -> 7120): shared kv_static/kv_below for Diag/Memory/Lines (-162), pick_list on small lists +
+  dead TopBar state (-964), ConnectionPage::open_body + dead fields (-312), dead page icon state (-172), rail opp cells (-112),
+  Graphs/Ripple resets (-160), Twin pick_list (-92), out-of-line Ui::content_viewport (-596), Cards head (-96), pg::draw_countdown
+  (-244), Twin arm (-62), Home forget_cells (-42), kv_static label table (-8, keeps the static stack worst path at 7672 B).
+  Removal cost per small page (own + inlined, strings/menu entries excluded): Trigger 5502, PdTrigger 5576, Lines 3858, Ripple 3834,
+  Detail 4004, Graphs 5368, Diag 1420, Memory 810, Display 1022, Autorotate 368, HomeBoxes 664, UsbLink 674, QrTest 628,
+  CableR 2618, Share 2014, Battery 5244 B. Follow-ups: same busy gate in four fusb302_cold request_* (~140 B); countdown copies in
+  loop_probe/pdstress/charger_test could use pg::draw_countdown (~60 B each); dead icon_/bar_valid_ writes in ui_diagnosis/
+  ui_pdstress_page; test_spec_rows does not build without K2_SPECROWS.
 - **Compat size pass + gate image-free floor** (2026-12-04, `k2/compat-trim` from b74a2a08, a88d5db6..c559a936; host tests and ARM
   `docker-build K2_WERROR=1`, not HW verified). Image free 864 -> 2068 B (-1204 B text; .data, .bss and the hot block unchanged), measured
   per step: Setup slices one builder + one saved-item reader + Request-only twins through the sink rules + small folds -800

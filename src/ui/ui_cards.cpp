@@ -1345,18 +1345,23 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
     return sel.range ? cards_range_toast(cd, sel.idx, s) : cards_group_toast(cd, sel.idx, s);
 }
 
+// The open card's head for the stops past its last row: verdict, title, id.
+void CardsPage::paint_card_head() {
+    load_cur();
+    StrBuf<32> t;
+    cards_title_text(cur_, t);
+    StrBuf<32> id;
+    cards_id_text(cur_, id);
+    paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
+}
+
 bool CardsPage::compat_stop() const { return K2_TWIN && ctx_.ui->menu_room(); }
 
 // The stop past the card's last row: the card's head, then one drill-in row (OK opens Compat with this card as the source).
 void CardsPage::paint_compat(bool full) {
     const Surface &c = ctx_.content;
     if (full) {
-        load_cur();
-        StrBuf<32> t;
-        cards_title_text(cur_, t);
-        StrBuf<32> id;
-        cards_id_text(cur_, id);
-        paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
+        paint_card_head();
         ctx_.rows.init(c, kDY, [](void *, int, bool, kit::RowSpec &out) { out.text = K2_PSV("Compat"); out.chevron = true; }, nullptr);
         ctx_.rows.invalidate();
     }
@@ -1369,21 +1374,12 @@ void CardsPage::paint_compat(bool full) {
 void CardsPage::paint_delete(uint32_t now_ms, bool full) {
     const Surface &c = ctx_.content;
     if (full) {
-        load_cur();
-        StrBuf<32> t;
-        cards_title_text(cur_, t);
-        StrBuf<32> id;
-        cards_id_text(cur_, id);
-        paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
+        paint_card_head();
         action_.init(c, kDY + 8, 64);
     }
     if (confirm_until_ != 0 && int32_t(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window closed
     if (confirm_until_ != 0) {
-        const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(confirm_until_ - now_ms));
-        const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
-        StrBuf<24> sub;
-        sub.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        action_.draw_armed(K2_PSV("CONFIRM"), sub.view(), permille);
+        pg::draw_countdown(action_, K2_PSV("CONFIRM"), confirm_until_, now_ms);
     } else {
         uint16_t g[rc::kMaxLists];
         const std::size_t lists = n_ > 0 ? rc::hw::group(nums_[idx_], g) : 1;   // the shown list is the one that goes

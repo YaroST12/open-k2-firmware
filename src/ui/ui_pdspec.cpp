@@ -600,10 +600,7 @@ void PdSpecSession::wait_refused() {
         wait_give_up_up();   // the source is up: Rd off would detach it and a bank goes to sleep (hardware 2026-11-28)
         return;
     }
-    fusb302::set_run_owner(false);
-    fusb302::rd_for_run(false);
-    drop_cable();
-    reattach_if_dark();   // any ending with the source still dark (the helper checks)
+    wait_release();   // any ending with the source still dark: reattach_if_dark checks
 }
 
 // A warm wait the K2 disturbed (the Rd-off gap, the Hard Reset for the cable) ended refused and the source is up: leave it attached as `pd attach`

@@ -51,6 +51,9 @@ uint32_t now_us() { return systick::micros(); }
 // Setup and paging
 // ---------------------------------------------------------------------------------------
 
+// The content map for this layout, one out-of-line copy for the cold paths (the hot ones build it in place).
+ContentViewport Ui::content_viewport() const { return ContentViewport(active_dest(), ctx_.content.w, ctx_.content.h); }
+
 Ui::Ui() : charger_test_(ctx_)
 #if K2_PDSTRESS
            , pdstress_(ctx_, charger_test_)
@@ -182,7 +185,6 @@ void Ui::init(uint32_t now_ms, bool cancel_resume) {
     lcd::set_rotation(orient_.rotation);
     layout_ = compute_layout(orient_.edge, kSlotCenters, kSlotLens, kPanelThickness);
     sync_surface();
-    panel_ = surface_of(layout_.panel);
     ctx_.meter.reset(now_ms);
     current_filter_.reset();
 
@@ -224,7 +226,6 @@ void Ui::set_rotation(uint8_t rotation, uint32_t now_ms) {
     ctx_.rotation = rotation;
     layout_ = compute_layout(orient_.edge, kSlotCenters, kSlotLens, kPanelThickness);
     sync_surface();
-    panel_ = surface_of(layout_.panel);
     BudgetScope scope(*this);
     lcd::set_rotation(rotation);
     start_full_clear();
@@ -329,7 +330,7 @@ void Ui::rotation_gesture(uint32_t now_ms) {
 void Ui::draw_rotation_notice(uint32_t now_ms) {
     if (!rotation_notice_until_ ||
         static_cast<int32_t>(now_ms - rotation_notice_until_) >= 0) return;
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     StrBuf<24> notice;
     if (notice_) notice.put(notice_);   // a refusal note (refuse_menu) shares the toast and its timer
     else if (rotation_lock_) notice.put(K2_P("Manual ")).put_u32(rotation() * 90).put(" deg");
@@ -933,22 +934,11 @@ struct OppCells {
     StrBuf<12> txt[4];
 };
 
-void fmt_opp_v(StrBuf<12> &out, bool ok, int32_t mv) {
+// fmt3 of a magnitude ("12.3V"), "n/a" when the reading is absent.
+void fmt_opp(StrBuf<12> &out, bool ok, uint32_t v, char unit) {
     if (!ok) { out.put("n/a"); return; }
     char buf[12];
-    const std::size_t n = readout::fmt3(buf, mv < 0 ? 0 : mv, 'V');
-    out.put({buf, n});
-}
-void fmt_opp_a(StrBuf<12> &out, bool ok, int32_t ma) {
-    if (!ok) { out.put("n/a"); return; }
-    char buf[12];
-    const std::size_t n = readout::fmt3(buf, power::magnitude(ma), 'A');
-    out.put({buf, n});
-}
-void fmt_opp_w(StrBuf<12> &out, bool ok, int32_t mw) {
-    if (!ok) { out.put("n/a"); return; }
-    char buf[12];
-    const std::size_t n = readout::fmt3(buf, power::magnitude(mw), 'W');
+    const std::size_t n = readout::fmt3(buf, v, unit);
     out.put({buf, n});
 }
 void fmt_opp_adc_v(StrBuf<12> &out, const std::optional<adc::Reading> &r, int32_t mv) {
@@ -958,6 +948,15 @@ void fmt_opp_adc_v(StrBuf<12> &out, const std::optional<adc::Reading> &r, int32_
 
 // The absent word in every rotation: tag + "n/a" in the narrowest unlinked slot (62 px less 4 of padding).
 static_assert((sizeof("SAG n/a") - 1) * kLabelAdv <= static_cast<unsigned>(kOppSlotLen[1] - 4), "the rail n/a fits its cell");
+
+// Slot i of the rail: a spot-coloured reading (no tag) or a dim tag before it (spot 0); its text is oc.txt[i].
+void opp_cell(OppCells &oc, unsigned i, std::string_view tag, uint16_t spot, uint16_t ink) {
+    kit::OppCell &c = oc.c[i];
+    c.tag = tag;
+    c.spot = spot;
+    c.value = oc.txt[i].view();
+    c.value_color = ink;
+}
 
 OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, bool active, pclink::State link) {
     OppCells oc{};
@@ -980,39 +979,26 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
     const bool ok = ctx.pm_online || stale;
     const power::Metrics &pm = stale ? ctx.last.pm : ctx.pm;
     const uint16_t ink = stale ? kDim : kInk;   // a frozen reading reads dim, never as live (Home keeps its kStale + LAST)
+    const auto spot = [stale](uint16_t c) { return stale ? kDim : c; };
 
     switch (spec.telemetry) {
     case kit::OppTelemetry::Vaw:
-        fmt_opp_v(oc.txt[1], ok, pm.vbus_mv);
-        oc.c[1].spot = stale ? kDim : kSpotVolt;
-        oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = ink;
-
-        fmt_opp_a(oc.txt[2], ok, pm.current_ma);
-        oc.c[2].spot = stale ? kDim : kSpotAmp;
-        oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = ink;
-
-        fmt_opp_w(oc.txt[3], ok, pm.power_mw);
-        oc.c[3].spot = stale ? kDim : kWattFill;
-        oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = ink;
+        fmt_opp(oc.txt[1], ok, static_cast<uint32_t>(pm.vbus_mv < 0 ? 0 : pm.vbus_mv), 'V');
+        opp_cell(oc, 1, {}, spot(kSpotVolt), ink);
+        fmt_opp(oc.txt[2], ok, power::magnitude(pm.current_ma), 'A');
+        opp_cell(oc, 2, {}, spot(kSpotAmp), ink);
+        fmt_opp(oc.txt[3], ok, power::magnitude(pm.power_mw), 'W');
+        opp_cell(oc, 3, {}, spot(kWattFill), ink);
         break;
 
     case kit::OppTelemetry::PeakSagR: {
-        fmt_opp_w(oc.txt[1], ctx.extremes.peak_mw() > 0, static_cast<int32_t>(ctx.extremes.peak_mw()));
-        oc.c[1].tag = "PK ";
-        oc.c[1].tag_color = kDim;
-        oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = stale ? kDim : kWattFill;
+        fmt_opp(oc.txt[1], ctx.extremes.peak_mw() > 0, power::magnitude(static_cast<int32_t>(ctx.extremes.peak_mw())), 'W');
+        opp_cell(oc, 1, "PK ", 0, spot(kWattFill));
 
         const bool has_sag = ctx.extremes.has_sag();
         const uint32_t sag_mv = has_sag ? (ctx.extremes.sag_bp() * ctx.extremes.sag_level_mv() + 5000u) / 10000u : 0u;
-        fmt_opp_v(oc.txt[2], has_sag, static_cast<int32_t>(sag_mv));
-        oc.c[2].tag = "SAG ";
-        oc.c[2].tag_color = kDim;
-        oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = stale ? kDim : kSpotVolt;
+        fmt_opp(oc.txt[2], has_sag, static_cast<uint32_t>(static_cast<int32_t>(sag_mv) < 0 ? 0 : static_cast<int32_t>(sag_mv)), 'V');
+        opp_cell(oc, 2, "SAG ", 0, spot(kSpotVolt));
 
         if (const auto est = ctx.cable.estimate()) {
             char rbuf[10];
@@ -1021,49 +1007,23 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
         } else {
             oc.txt[3].put("n/a");
         }
-        oc.c[3].tag = "R ";
-        oc.c[3].tag_color = kDim;
-        oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = stale ? kDim : kInk2;
+        opp_cell(oc, 3, "R ", 0, spot(kInk2));
         break;
     }
 
     case kit::OppTelemetry::WattCcDp:
-        fmt_opp_w(oc.txt[1], ok, pm.power_mw);
-        oc.c[1].spot = stale ? kDim : kWattFill;
-        oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = ink;
-
-        fmt_opp_adc_v(oc.txt[2], ctx.analog, ctx.analog ? ctx.analog->cc1_mv : -1);
-        oc.c[2].tag = "CC1 ";
-        oc.c[2].tag_color = kDim;
-        oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = ink;
-
-        fmt_opp_adc_v(oc.txt[3], ctx.analog, ctx.analog ? ctx.analog->dp_mv : -1);
-        oc.c[3].tag = "D+ ";
-        oc.c[3].tag_color = kDim;
-        oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = ink;
-        break;
-
     case kit::OppTelemetry::AmpCcDp:
-        fmt_opp_a(oc.txt[1], ok, pm.current_ma);
-        oc.c[1].spot = stale ? kDim : kSpotAmp;
-        oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = ink;
-
+        if (spec.telemetry == kit::OppTelemetry::WattCcDp) {
+            fmt_opp(oc.txt[1], ok, power::magnitude(pm.power_mw), 'W');
+            opp_cell(oc, 1, {}, spot(kWattFill), ink);
+        } else {
+            fmt_opp(oc.txt[1], ok, power::magnitude(pm.current_ma), 'A');
+            opp_cell(oc, 1, {}, spot(kSpotAmp), ink);
+        }
         fmt_opp_adc_v(oc.txt[2], ctx.analog, ctx.analog ? ctx.analog->cc1_mv : -1);
-        oc.c[2].tag = "CC1 ";
-        oc.c[2].tag_color = kDim;
-        oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = ink;
-
+        opp_cell(oc, 2, "CC1 ", 0, ink);
         fmt_opp_adc_v(oc.txt[3], ctx.analog, ctx.analog ? ctx.analog->dp_mv : -1);
-        oc.c[3].tag = "D+ ";
-        oc.c[3].tag_color = kDim;
-        oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = ink;
+        opp_cell(oc, 3, "D+ ", 0, ink);
         break;
     }
     // An absent reading is the dim word "n/a" (a stale rail keeps its stale ink).
@@ -1217,7 +1177,7 @@ void Ui::draw_hold_card(uint32_t ms) {
 }
 
 void Ui::show_rebooting() {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     gfx_text(ctx_.content, kMid, 14, 100, K2_PSV("Rebooting..."), kWarn, kBg);
 }
 
@@ -1263,7 +1223,7 @@ UiAction Ui::finish_button(UiAction action, uint32_t now_ms) {
 }
 
 UiAction Ui::dispatch_button(Event event, uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     static const char *const names[4] = {"BACK", "-", "OK", "+"};
     K2LOG("[KEY] [%s] %s page=%d\n", names[static_cast<int>(event.button)],
                 event.press == Press::Long ? "long" : event.press == Press::Hold ? "hold" : K2_P("short"), static_cast<int>(page_index()));
@@ -1375,7 +1335,7 @@ void Ui::ring_enter(uint32_t now_ms) {
     sync_panel();
     if (uses_opp_rail()) sync_opp_rail();
     if (!paint_pending_) {
-        ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+        ContentViewport viewport = content_viewport();
         current().update(now_ms);
     }
 }
@@ -1410,7 +1370,7 @@ void Ui::ring_leave(uint32_t now_ms) {
     sync_panel();
     if (uses_opp_rail()) sync_opp_rail();
     if (!paint_pending_) {
-        ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+        ContentViewport viewport = content_viewport();
         current().update(now_ms);
     }
 }
@@ -1456,7 +1416,7 @@ void Ui::open_place_actions(bench::Place p, uint32_t now_ms) {
 
 bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     // The confirm flag overrides no refusal: inline, every active TX (Identify, the VCONN cable read) is refused
     // outright - an inline K2 has no PD role of its own (2026-11-10). It is only the remote's "yes" for an action that
     // can raise the output above 5 V (remote::action_needs_confirm: FcScan), handed on to the driver.
@@ -1555,7 +1515,7 @@ static bool same_choice(const pd::Choice &a, const pd::Choice &b) {
 }
 
 Ui::TriggerOutcome Ui::trigger(const pd::Choice &c, uint32_t now_ms, bool confirm, bool over_load) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     if (ports_busy()) {
         K2LOG("[TEST] PD request refused: test running\n");
         return {pd::Err::Busy, false};
@@ -1589,7 +1549,7 @@ Ui::TriggerOutcome Ui::trigger(const pd::Choice &c, uint32_t now_ms, bool confir
 }
 
 Ui::TriggerOutcome Ui::device_trigger(const pd::Choice &c, uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     if (!pd::is_fake() && trigger_needs_confirm(pd::active_caps(), c, ctx_.cap_mv)) {
         const bool armed = ctx_.trig_armed && same_choice(c, trig_choice_) && now_ms < trig_until_;
         if (!armed) {
@@ -1606,7 +1566,7 @@ Ui::TriggerOutcome Ui::device_trigger(const pd::Choice &c, uint32_t now_ms) {
 }
 
 void Ui::trigger_release(uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     cancel_charger_test();
     cancel_twin();
     fusb302::sink_release();
@@ -1642,7 +1602,7 @@ void Ui::fc_release_changed(trig::Release::State previous) {
 }
 
 bool Ui::trigger_hard_reset(uint32_t now_ms, bool lab_inline) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     cancel_charger_test();
     cancel_twin();
     const bool ok = fusb302::sink_hard_reset(lab_inline);
@@ -1698,7 +1658,7 @@ Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_b
 }
 
 Ui::IdResult Ui::identify(uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     if (ports_busy()) {
         K2LOG("[TEST] Identify refused: test running\n");
         return IdResult::Refused;
@@ -1737,7 +1697,7 @@ Ui::IdResult Ui::identify(uint32_t now_ms) {
 
 void Ui::debug_fake_pdos(uint8_t n, uint32_t now_ms) {
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     pd::set_fake(n);
     if (n == 0) {
         link_.clear_force();
@@ -1750,7 +1710,7 @@ void Ui::debug_fake_pdos(uint8_t n, uint32_t now_ms) {
 
 void Ui::debug_link(bool attached, uint32_t now_ms) {
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     if (attached) link_.force_attached(now_ms);
     else link_.force_detached(now_ms);
     if (!attached) {
@@ -1767,7 +1727,7 @@ void Ui::debug_link(bool attached, uint32_t now_ms) {
 
 // The views an action reports into: the Connection page (status bar) and the saved-cables browser.
 void Ui::refresh_action_views(uint32_t now_ms) {
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);   // rotated layouts scale the logical content onto the panel
+    ContentViewport viewport = content_viewport();   // rotated layouts scale the logical content onto the panel
     if (menu() == Menu::Connection) top_as<ConnectionPage>().update(now_ms);
     else if (menu() == Menu::Emarker) top_as<EmarkerPage>().update(now_ms);
 }
@@ -1807,7 +1767,7 @@ bool Ui::rescan_source() {
 bool Ui::open_connection(conn::Tab tab, bool spoof, uint32_t now_ms) {
     BudgetScope scope(*this);
     if (menu() == Menu::Connection && !spoof && connection_page().spec_mode() && connection_page().tab() == tab) {   // already on this place
-        ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+        ContentViewport viewport = content_viewport();
         pump_paint(now_ms);
         return true;
     }
@@ -1825,7 +1785,7 @@ bool Ui::open_connection(conn::Tab tab, bool spoof, uint32_t now_ms) {
 bool Ui::land_rescanned(uint32_t now_ms) {
     BudgetScope scope(*this);
     if (!open_connection(conn::Tab::Source, false, now_ms)) return false;
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     ConnectionPage &conn = top_as<ConnectionPage>();
     conn.say(K2_P("Rescanned (rebooted)"), now_ms);
     // A presented read's comeback (rescan::present): the boot armed the identity and the Ra, the charger has read the cable.
@@ -1935,7 +1895,7 @@ void Ui::present_poll(uint32_t now_ms) {
 ChargerTestSession::RemoteStart Ui::charger_test_start(bool all_tests, uint32_t now_ms) {
     if (charger_test_.start_held() && !charger_test_.list_warning()) return {ChargerTestSession::RemoteStart::Result::Busy};   // nothing moves, the page stays
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     ctx_.now = now_ms;
     if (page_ != Page::ChargerTest || depth_) set_page(Page::ChargerTest, now_ms);   // the run lives on its page (leaving stops it)
     const auto r = charger_test_.remote_start(all_tests);
@@ -1945,7 +1905,7 @@ ChargerTestSession::RemoteStart Ui::charger_test_start(bool all_tests, uint32_t 
 
 ChargerTestSession::Stopped Ui::charger_test_stop(uint32_t now_ms) {
     BudgetScope scope(*this);
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     ctx_.now = now_ms;
     const auto s = charger_test_.stop();
     if (s != ChargerTestSession::Stopped::Nothing) current().update(now_ms);
@@ -1998,7 +1958,7 @@ void Ui::render_for_capture(uint32_t now_ms) {
     sync_surface();
     if (ctx_.toast.active(now_ms)) ctx_.toast.drawn = false;
     ctx_.toast.erase_pending = false;
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     rotation_notice_drawn_ = false;
     gfx_fill(ctx_.content, 0, 0, ctx_.content.w, ctx_.content.h, kBg);
     current().invalidate_for_capture();   // the clear erased everything the field caches remember
@@ -2028,7 +1988,7 @@ void Ui::resync(uint32_t now_ms) {
     ctx_.rows.set_budget(nullptr);
     ctx_.now = now_ms;
     sync_surface();
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     rotation_notice_drawn_ = false;
     current().invalidate();
     pump_paint(now_ms);
@@ -2039,7 +1999,7 @@ void Ui::resync(uint32_t now_ms) {
 void Ui::refresh(uint32_t now_ms) {
     BudgetScope scope(*this);
     ctx_.now = now_ms;
-    ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);
+    ContentViewport viewport = content_viewport();
     pump_paint(now_ms);
 }
 
