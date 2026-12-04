@@ -2634,7 +2634,7 @@ static void test_opp_rail_stale_is_dim() {
 }
 
 // A charger test's closing re-attach keeps the driver's attach session: the same charger's offers stay held through it, so a
-// run that ends on a dark charger still has its list (hardware 2026-12-05, the last unit attach got no caps). A new session
+// run that ends on a dark charger still has its list (hardware 2026-12-04, the last unit attach got no caps). A new session
 // (a real detach and attach) or any other attach still drops them at once.
 static void test_held_offers_survive_own_reattach() {
     held::reset();
