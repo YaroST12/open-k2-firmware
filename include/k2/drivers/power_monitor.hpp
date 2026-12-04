@@ -71,7 +71,8 @@ std::optional<Metrics> sample_now();
 
 // Fast VBUS sampling for the transition capture (k2/pd/transcap.hpp).
 // fast_begin() switches an INA226 from 16 averages (a fresh value every ~4.5 ms) to no averaging with 140 us
-// conversions (a fresh VBUS value every ~280 us); fast_end() restores the normal setup. The INA228 / INA237 are
+// conversions (a fresh VBUS value every ~280 us); fast_end() has the next poll() restore the normal setup after its reads (a
+// sample right after that switch can read 1/16 of VBUS, power_monitor.cpp g_restore). The INA228 / INA237 are
 // left alone, their normal conversion (~1 ms) is already fast enough. While fast the current readings are
 // noisier (the shunt average has 16 times fewer samples per value). Returns false without a chip.
 bool fast_begin();

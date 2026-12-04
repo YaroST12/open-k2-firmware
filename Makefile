@@ -680,6 +680,10 @@ $(OBJ_DIR)/tests/test_fusb302_scan.o: HOST_CXXFLAGS += -DK2_HOST_PINS
 $(HOST_DIR)/test_fusb302_scan: $(OBJ_DIR)/tests/test_fusb302_scan.o $(SCAN_OBJS)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
 
+# The power-monitor test runs the real src/drivers/power_monitor.cpp against a fake INA226 (tests/ui_stubs.cpp stubs power::).
+$(HOST_DIR)/test_power_monitor: $(OBJ_DIR)/tests/test_power_monitor.o $(OBJ_DIR)/lib/$(SRC_DIR)/drivers/power_monitor.o $(OBJ_DIR)/lib/$(SRC_DIR)/drivers/power_calc.o
+	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
+
 # The PD world replay (tests/test_world_replay.cpp, docs/TESTING.md "World replay") runs the real main loop, FUSB302 and
 # power-monitor drivers and the whole UI against tests/world_sim.cpp. Its objects come FIRST on the link line: they are built
 # with -DK2_HOST_PINS, so their copies of the inline pin accessors win over the lib set's. ui_stubs.cpp is rebuilt with
