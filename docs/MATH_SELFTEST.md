@@ -74,7 +74,7 @@ The `zw` values above are what the placement is expected to give, not measuremen
 | `one_euro` | `smoothing::Readout` (`Preset::Low`) over 32 alternating `+/-15` ticks; tolerance | Hard-float filtering |
 | `blend565` | `make_blend_lut` across 6 colour pairs x 16 alpha levels, bit-exact against `(f*a + b*(15-a) + 7) / 15` | Blend ramp |
 | `text_aa` | `gfx_text` with `font_16` ("9.0V 3A", degree and ohm signs), `font_12`, and `gfx_text_rot` Ccw and Cw, into a RAM sink: every pixel one of the 16 blend levels, no cell left unwritten, no missing glyph | Compressed-font decode, glyph blend, UTF-8 path |
-| `text_big` | `font_24` "5.00V", `font_48` "-1", `font_64` "8", same checks | Big-digit fonts |
+| `text_big` | `font_24` "5.00V", `font_48` "-1" and "8", same checks (no `font_64`: the shipping image does not link it) | Big-digit fonts |
 | `gfx_fill` | `kit::fill_except` with four overlapping and clipped holes, `gfx_fill` with three edge-clipped rectangles, against a per-pixel reference | Fill and clip |
 | `mem_ops` | `memcpy` (7 to 1024 B, aligned and not), `memset`, forward and backward `memmove`, `strlen`, against a volatile byte loop | Pinned libc helpers |
 | `fmt_line` | `fmt::format` literals (`%d %u %x %X %s %c %%`, widths, zero pad, `INT_MIN`, null `%s`, truncation) + 24 status lines against a 32-bit reference formatter | `fmt::format` |

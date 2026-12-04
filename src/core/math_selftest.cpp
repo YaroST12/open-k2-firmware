@@ -532,7 +532,9 @@ K2_HOT bool check_text_big(Out& o) {
     bool ok = true;
     ok = ok && run_text(acc, font_24, "5.00V", 5, false, TextDir::Ccw, buf);
     ok = ok && run_text(acc, font_48, "-1", 2, false, TextDir::Ccw, buf);
-    ok = ok && run_text(acc, font_64, "8", 1, false, TextDir::Ccw, buf);
+    // font_48 again, not font_64: the shipping image has no font_64 (kHero is font_48), and linking it only for this
+    // check put 2 KB of bitmap in the hot block (the selftest image overflowed it).
+    ok = ok && run_text(acc, font_48, "8", 1, false, TextDir::Ccw, buf);
     touch(o, kGfxTextView);
     o.crc = acc;
     return ok;
@@ -1503,7 +1505,7 @@ K2_HOT bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"one_euro", check_one_euro, 0u, true},    // float: tolerance
         {"blend565", check_blend565, 0x2B0E04E3u, false},
         {"text_aa", check_text_aa, 0x447FE66Eu, false},
-        {"text_big", check_text_big, 0x3C2A04BFu, false},
+        {"text_big", check_text_big, 0x19E1B5F5u, false},
         {"gfx_fill", check_gfx_fill, 0x041E7430u, false},
         {"mem_ops", check_mem_ops, 0x8B0882C5u, false},
         {"fmt_line", check_fmt_line, 0x0F171019u, false},

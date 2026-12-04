@@ -115,7 +115,7 @@ int main() {
 #if K2_TEST_MATH_OPT
         {"math_opt", "74B742B7"},
 #endif
-        {"readout_fmt", "2E7FF5D7"}, {"blend565", "2B0E04E3"}, {"text_aa", "447FE66E"},    {"text_big", "3C2A04BF"},
+        {"readout_fmt", "2E7FF5D7"}, {"blend565", "2B0E04E3"}, {"text_aa", "447FE66E"},    {"text_big", "19E1B5F5"},
         {"gfx_fill", "041E7430"},    {"mem_ops", "8B0882C5"},  {"fmt_line", "0F171019"},   {"pd_codec", "DBF8DC4D"},
         {"pd_sink", "5FEDCFA6"},     {"pdtrace_ring", "D2BDBEB5"}, {"ws_fast", "7B1CE946"}, {"ws_slow", "7B1CE946"},
         {"qr_encode", "E5CB2E43"},   {"lz_pack", "F2BAA2E3"},  {"sweep_sum", "487AC9D5"},  {"fc_classify", "7A603C47"},
