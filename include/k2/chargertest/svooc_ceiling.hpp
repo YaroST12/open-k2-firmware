@@ -17,6 +17,7 @@
 #include "k2/fastcharge/svooc_script.hpp"
 #include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/chargertest/text_out.hpp"
 
 namespace k2::svooc_ceiling {
 
@@ -148,15 +149,11 @@ inline constexpr std::size_t kCapChars = 56;   // the buffer every caller of for
 inline std::size_t format_cap(const Outcome& c, std::span<char> out) {
     if (out.empty()) return 0;
     char tmp[kCapChars] = {};
-    std::size_t n = 0;
-    const auto put = [&](const char* s) { strpack::for_chars(s, [&](char ch) { if (n + 1 < sizeof tmp) tmp[n++] = ch; }); };
+    report_card::detail::Out o{tmp, sizeof tmp};   // the card's writer (text_out.hpp): one copy of the helpers
+    const auto put = [&](const char* s) { o.str(s); };
     const auto tenths = [&](std::uint32_t t) {   // "12.5"
-        char d[8];
-        std::size_t k = 0;
-        std::uint32_t whole = t / 10u;
-        do { d[k++] = char('0' + whole % 10u); whole /= 10u; } while (whole && k < sizeof d);
-        while (k && n + 1 < sizeof tmp) tmp[n++] = d[--k];
-        if (n + 3 < sizeof tmp) { tmp[n++] = '.'; tmp[n++] = char('0' + t % 10u); }
+        o.u(t / 10u);
+        if (o.n + 3 < sizeof tmp) { o.ch('.'); o.ch(char('0' + t % 10u)); }
     };
     if (c.end == End::Refused) put(K2_P("refused"));
     else if (c.end == End::NoAdapter) put(K2_P("no adapter"));
@@ -172,18 +169,14 @@ inline std::size_t format_cap(const Outcome& c, std::span<char> out) {
             tenths(ceiling_ma(c.word) / 100u);
             put("A ");
             if (c.vmax_mv) {   // "120W ": the claim in whole watts
-                char d[8];
-                std::size_t k = 0;
-                std::uint32_t w = claim_w(c.vmax_mv, c.word);
-                do { d[k++] = char('0' + w % 10u); w /= 10u; } while (w && k < sizeof d);
-                while (k && n + 1 < sizeof tmp) tmp[n++] = d[--k];
+                o.u(claim_w(c.vmax_mv, c.word));
                 put("W ");
             }
             put(K2_P("claimed"));
         }
         else put(K2_P("none claimed"));
     }
-    n = n < out.size() - 1 ? n : out.size() - 1;
+    const std::size_t n = o.n < out.size() - 1 ? o.n : out.size() - 1;
     for (std::size_t i = 0; i < n; ++i) out[i] = tmp[i];
     out[n] = '\0';
     return n;
@@ -197,15 +190,11 @@ inline constexpr std::size_t kRowChars = 28;   // "<=36.0V 51.1A 1840W aborted":
 inline std::size_t format_row(const Outcome& c, std::span<char> out) {
     if (out.empty()) return 0;
     char tmp[kRowChars] = {};
-    std::size_t n = 0;
-    const auto put = [&](const char* s) { strpack::for_chars(s, [&](char ch) { if (n + 1 < sizeof tmp) tmp[n++] = ch; }); };
+    report_card::detail::Out o{tmp, sizeof tmp};
+    const auto put = [&](const char* s) { o.str(s); };
     const auto num = [&](std::uint32_t v, bool tenth) {   // "12.5" (tenths) or "131"
-        char d[8];
-        std::size_t k = 0;
-        std::uint32_t whole = tenth ? v / 10u : v;
-        do { d[k++] = char('0' + whole % 10u); whole /= 10u; } while (whole && k < sizeof d);
-        while (k && n + 1 < sizeof tmp) tmp[n++] = d[--k];
-        if (tenth && n + 3 < sizeof tmp) { tmp[n++] = '.'; tmp[n++] = char('0' + v % 10u); }
+        o.u(tenth ? v / 10u : v);
+        if (tenth && o.n + 3 < sizeof tmp) { o.ch('.'); o.ch(char('0' + v % 10u)); }
     };
     if (c.end == End::Refused) put(K2_P("refused"));
     else if (c.end == End::NoAdapter) put(K2_P("no adapter"));
@@ -224,7 +213,7 @@ inline std::size_t format_row(const Outcome& c, std::span<char> out) {
             if (c.end == End::Aborted) put(K2_P(" aborted"));
         }
     }
-    n = n < out.size() - 1 ? n : out.size() - 1;
+    const std::size_t n = o.n < out.size() - 1 ? o.n : out.size() - 1;
     for (std::size_t i = 0; i < n; ++i) out[i] = tmp[i];
     out[n] = '\0';
     return n;
@@ -238,20 +227,15 @@ inline constexpr std::size_t kOppoChars = 96;
 inline std::size_t format_oppo(std::uint16_t auth, const Outcome& c, bool with_cap, std::span<char> out) {
     if (out.empty()) return 0;
     char tmp[kOppoChars] = {};
-    std::size_t n = 0;
-    const auto put = [&](const char* s) { strpack::for_chars(s, [&](char ch) { if (n + 1 < sizeof tmp) tmp[n++] = ch; }); };
-    put(K2_P("cable presented, auth unanswered ("));
-    char d[6];
-    std::size_t k = 0;
-    std::uint32_t v = auth;
-    do { d[k++] = char('0' + v % 10u); v /= 10u; } while (v && k < sizeof d);
-    while (k && n + 1 < sizeof tmp) tmp[n++] = d[--k];
-    put(")");
+    report_card::detail::Out o{tmp, sizeof tmp};
+    o.str(K2_P("cable presented, auth unanswered ("));
+    o.u(auth);
+    o.str(")");
     if (with_cap) {
-        put(", ");
-        n += format_cap(c, std::span<char>(tmp + n, sizeof tmp - n));
+        o.str(", ");
+        o.n += format_cap(c, std::span<char>(tmp + o.n, sizeof tmp - o.n));
     }
-    n = n < out.size() - 1 ? n : out.size() - 1;
+    const std::size_t n = o.n < out.size() - 1 ? o.n : out.size() - 1;
     for (std::size_t i = 0; i < n; ++i) out[i] = tmp[i];
     out[n] = '\0';
     return n;
