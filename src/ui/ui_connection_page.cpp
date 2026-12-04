@@ -146,8 +146,6 @@ void ConnectionPage::enter() {
     iq_armed_until_ = 0;
     ts_disarm();
     reset_armed_until_ = 0;
-    sig_valid_ = false;
-    match_valid_ = false;
     first_ = 0;
     res_n_ = 0;
     tot_n_ = 0;
@@ -177,7 +175,6 @@ void ConnectionPage::set_overview(conn::Tab focus) {
     const bench::Place p = conn::place_of(focus);
     title_ = rail::place(static_cast<unsigned>(p));
     bar_icon_ = true;
-    sig_valid_ = false;
     slice_sig_.fill(0);
     now_sig_.fill(0);
 }
@@ -196,7 +193,6 @@ void ConnectionPage::lock(conn::Tab t) {
     const bench::Place p = conn::place_of(t);
     title_ = rail::place(static_cast<unsigned>(p));
     bar_icon_ = true;
-    sig_valid_ = false;
 }
 
 void ConnectionPage::set_actions_mode(bool on) {
@@ -301,9 +297,6 @@ void ConnectionPage::draw_static() {
 }
 
 void ConnectionPage::invalidate() {
-    sig_valid_ = false;
-    body_pending_ = false;
-    match_valid_ = false;
     body_ = Body::None;
     body_n_ = 0;
     tail_cleared_ = false;
@@ -360,7 +353,6 @@ bool ConnectionPage::on_event(Event e) {
         twin_hw::inline_cancel();
         ts_wait_ = false;
         ctx_.toast.show(FooterTone::Caution, K2_PSV("Stopped. Link reset"), ctx_.now);
-        sig_valid_ = false;
         update(ctx_.now);
         return true;
     }
@@ -370,7 +362,6 @@ bool ConnectionPage::on_event(Event e) {
         fusb302::interrogate_abort();
         iq_asked_ = false;
         set_op(K2_P("Cancelled"), ctx_.now);
-        sig_valid_ = false;
         update(ctx_.now);
         return true;
     }
@@ -398,14 +389,12 @@ bool ConnectionPage::on_event(Event e) {
                 if (tab_ == conn::Tab::Source) tab_ = conn::Tab::Cable;
                 else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Sink;
                 title_ = rail::place(static_cast<unsigned>(conn::place_of(tab_)));
-                sig_valid_ = false;
                 update(ctx_.now);
                 return true;
             case Button::Minus:
                 if (tab_ == conn::Tab::Sink) tab_ = conn::Tab::Cable;
                 else if (tab_ == conn::Tab::Cable) tab_ = conn::Tab::Source;
                 title_ = rail::place(static_cast<unsigned>(conn::place_of(tab_)));
-                sig_valid_ = false;
                 update(ctx_.now);
                 return true;
             case Button::Ok:
@@ -470,7 +459,6 @@ bool ConnectionPage::on_event(Event e) {
                     set_op(items_[static_cast<std::size_t>(at)].why, ctx_.now);
             }
         }
-        sig_valid_ = false;
         update(ctx_.now);
         return true;
     }
@@ -695,7 +683,6 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
     case conn::Act::TwinSave: twin_save(now_ms); break;
 #endif
     }
-    sig_valid_ = false;
 }
 
 #if K2_TWIN
@@ -1631,33 +1618,6 @@ void word_row(Rows &R, const char *key, pd::SvField f) {
     } else word_row(R, K2_P("Modes"), pd::SvField::Modes);
 }
 
-// What the Details page and the status line read from the survey and the extended answers, hashed for the paint signatures.
-uint32_t survey_sig(bool more) {
-    const pd::Survey &sv = survey::state();
-    const pd::ExtInfo &ex = fusb302::ext();
-    const pd::SourceCaps &epr = fusb302::epr_info_list();
-    const pd::SourceCaps &kept = held::shown_caps();
-    struct S {
-        uint16_t mfr_vid, mfr_pid, caps_vid, caps_pid;
-        uint8_t more, running, ran, resolved, planned;
-        uint8_t mfr_valid, caps_valid, pdp_w, epr_pdp_w;
-        uint8_t epr_valid, epr_num, showing_held, kept_valid, kept_num;
-    } s{
-        ex.mfr.vid, ex.mfr.pid, ex.caps_ext.vid, ex.caps_ext.pid,
-        uint8_t(more), uint8_t(sv.running()), uint8_t(sv.ran()), uint8_t(sv.resolved()), uint8_t(sv.planned()),
-        uint8_t(ex.mfr.valid), uint8_t(ex.caps_ext.valid), ex.caps_ext.pdp_w, ex.caps_ext.epr_pdp_w,
-        uint8_t(epr.valid), epr.num_pdos, uint8_t(held::showing_held()), uint8_t(kept.valid), kept.num_pdos,
-    };
-    uint32_t h = mix_pod(s);
-    for (unsigned i = 0; i < pd::kSvFields; i++) {
-        const pd::SvEntry &e = sv.entry(static_cast<pd::SvField>(i));
-        h = mix_u32(h, uint32_t(e.state) | uint32_t(e.why) << 8);
-    }
-    h = pg::mix_cstr(h, ex.mfr.name, sizeof ex.mfr.name);
-    for (std::size_t i = 0; i < epr.num_pdos && i < pd::kMaxPdos; i++) h = mix_u32(h, epr.pdos[i].raw);
-    return pg::mix_u32s(h, held::epr_raw().data(), held::epr_raw().size());
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------------------
@@ -2557,7 +2517,7 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     auto &d = *static_cast<TabData *>(tab_data);
     const pd::Link &link = ctx_.ui->link();
     d.r = &r; d.caps = &caps; d.sink = sink;
-    d.ul = fusb302::usb_link(dp_, dm_);          // the debounced ADC levels (Row D): a jittering pair repaints nothing
+    d.ul = ul_;                                  // debounced in update (Row D): a flapping link repaints nothing
     d.waiting = link.attached() && link.waiting();
     d.k2_sink = k2_is_sink(link, ctx_.inline_mode);
     d.k2_sink_ok = fusb302::pin_rd() == 1;
@@ -2696,7 +2656,8 @@ bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
     open_body(Body::NoPd);
     if (!paint_ident_dim(c, text::conn::kNoPd, line, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
-    const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(ctx_.fc), ctx_.pm_avg.current_ma, vbus_, vooc_, rp_ma};
+    // The debounced fc and current (Row D): the rows are built every tick, a raw jittering reading would repaint them.
+    const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(fc_), draw_ma_, vbus_, vooc_, rp_ma};
     return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_no_pd_rows, &bctx);
 }
 
@@ -2833,74 +2794,6 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
     (void)tone;
 }
 
-[[gnu::noinline]] static uint32_t mix_plug(uint32_t h, const cable_full::Plug &p) {
-    h = mix_u32(h, uint32_t(p.svids_ack) | uint32_t(p.nsvid) << 1 | uint32_t(p.mode_ack) << 8);
-    h = pg::mix_u16s(h, p.svid.data(), p.svid.size());
-    return pg::mix_u32s(h, p.mode.data(), p.mode.size());
-}
-
-// The Cable tab's full-read data (SVIDs, modes, SOP'' identity): a finished read repaints the rows.
-[[gnu::noinline]] static uint32_t mix_cable_full(uint32_t h, const cable_full::Full &f) {
-    h = mix_u32(h, uint32_t(f.valid) | uint32_t(f.id2_ack) << 1 | uint32_t(f.id2_n) << 2);
-    h = pg::mix_u32s(h, f.id2.data(), f.id2.size());
-    return mix_plug(mix_plug(h, f.p1), f.p2);
-}
-
-[[gnu::noinline]] static uint32_t mix_identity(uint32_t h, const pd::Identity &id) {
-    h = mix_u32(h, uint32_t(id.valid) | uint32_t(id.vid) << 8 | uint32_t(id.pid) << 16);
-    return mix_u32(h, id.id_header);
-}
-
-[[gnu::noinline]] static uint32_t mix_mfr_info(uint32_t h, const pd::ManufacturerInfo &mfr) {
-    h = mix_u32(h, uint32_t(mfr.valid));
-    h = mix_u32(h, uint32_t(mfr.vid) | (uint32_t(mfr.pid) << 16));
-    return pg::mix_cstr(h, mfr.name, sizeof mfr.name);
-}
-
-[[gnu::noinline]] static uint32_t mix_bat_mfr(uint32_t h, const pd::BatteryCaps &bat, const pd::BatteryStatus &bst,
-                                            const pd::ManufacturerInfo &mfr) {
-    struct S {
-        uint16_t design_dwh, last_full_dwh, present_dwh;
-        uint8_t bat_valid, bat_invalid_ref, bst_valid, bst_present, bst_invalid_ref, bst_charging;
-    } s{
-        bat.design_dwh, bat.last_full_dwh, bst.present_dwh,
-        uint8_t(bat.valid), uint8_t(bat.invalid_ref), uint8_t(bst.valid),
-        uint8_t(bst.present), uint8_t(bst.invalid_ref), bst.charging,
-    };
-    return mix_mfr_info(mix_pod(h, s), mfr);
-}
-
-[[gnu::noinline]] static uint32_t mix_dev_extra(uint32_t h, const pd::ManufacturerInfo &batt_mfr, const pd::Status &st) {
-    struct S {
-        uint8_t valid, internal_temp_c, present_input, battery_input, event_flags, temp_status, power_status;
-    } s{
-        uint8_t(st.valid), st.internal_temp_c, st.present_input, st.battery_input,
-        st.event_flags, st.temp_status, st.power_status,
-    };
-    return mix_pod(mix_mfr_info(h, batt_mfr), s);
-}
-
-[[gnu::noinline]] static uint32_t mix_cable_state(uint32_t h, const pd::Emarker &em) {
-    const pd::Emarker &hem = held::cable_em();
-    struct S {
-        uint32_t vdo4, cable_seq, held_vdo3, held_vdo4;
-        uint16_t vid, max_power_w, held_vid;
-        uint8_t valid, active, num_vdos, sop, held_valid, orient;
-    } s{
-        em.raw_vdos[4], fusb302::cable_seq(), hem.raw_vdos[3], hem.raw_vdos[4],
-        em.vid, em.max_power_w, hem.vid,
-        uint8_t(em.valid), uint8_t(em.is_active), em.num_vdos, uint8_t(em.sop),
-        uint8_t(hem.valid), uint8_t(held::cable_answered().orientation),
-    };
-    return mix_cable_full(mix_pod(h, s), held::cable_extra());
-}
-
-[[gnu::noinline]] static uint32_t mix_vdm_svids(uint32_t h, const pd::VdmInfo &v) {
-    h = mix_identity(h, v.identity);
-    h = mix_u32(h, v.num_svids);
-    return pg::mix_u16s(h, v.svids.data(), v.num_svids);
-}
-
 void ConnectionPage::update(uint32_t now_ms) {
     PaintBudget *const bg = ctx_.budget;
     const pd::Link &link = ctx_.ui->link();
@@ -2938,18 +2831,6 @@ void ConnectionPage::update(uint32_t now_ms) {
     paint_status(now_ms);
     if (bg && bg->more) return;
 
-    // Cheap pre-check: hash only the inputs that can reach the screen -- view, ring focus, link state,
-    // settled/shown caps (not live rx_count/raw_header so rapid renegotiation storms before settle do
-    // not churn), displayed contract fields, sink/identify headers, e-marker & cable resistance, VDM,
-    // debounced fc/ADC/VBUS, and debounced port-sense facts.
-    const pd::SourceCaps &shown_caps = held::shown_caps();
-    const pd::Contract &ct = fusb302::contract();
-    const pd::SinkCapsSeen &sniffed = fusb302::sink_caps();
-    const pd::IdStatus &idst = fusb302::identify_status();
-    const pd::Emarker &em = fusb302::emarker();
-    const pd::VdmInfo &vdm = fusb302::vdm();
-    const pd::VdmInfo &snk = fusb302::sink_vdm();
-    const int32_t cable_mohm = current_cable_mohm(ctx_);
     // Row D: debounce the volatile inputs before they reach a signature -- the fast-charge verdict, the
     // ADC levels behind the usb-link family and the Rp reading, and the Type-C row's VBUS. A value must
     // hold kHoldMs to commit, so a flapping input never even runs match_live() on a steady link.
@@ -2958,134 +2839,43 @@ void ConnectionPage::update(uint32_t now_ms) {
     dm_ = static_cast<int32_t>(dm_h_.commit(uint32_t(ctx_.analog ? ctx_.analog->dm_mv : -1), now_ms));
     cc1_ = static_cast<int32_t>(cc1_h_.commit(uint32_t(ctx_.analog ? ctx_.analog->cc1_mv : -1), now_ms));
     cc2_ = static_cast<int32_t>(cc2_h_.commit(uint32_t(ctx_.analog ? ctx_.analog->cc2_mv : -1), now_ms));
-    const int32_t vbus_mv = static_cast<int32_t>(
-        vbus_h_.commit(uint32_t(typec_vbus_mv(ctx_.pm_online, ctx_.vbus_fast_mv)), now_ms));
-    vbus_ = vbus_mv;
-    ibus_ = static_cast<int32_t>(
-        ibus_h_.commit(uint32_t(typec_ibus_ma(ctx_.pm_online, ctx_.pm_avg.current_ma)), now_ms));
+    {   // the USB link from the debounced levels, adopted only once it holds (the classifier can flap on its own)
+        const usblink::Link ul = fusb302::usb_link(dp_, dm_);
+        const uint32_t uk = mix_u32(ul.mbps, uint32_t(ul.family) | uint32_t(ul.tbt) << 4 | uint32_t(ul.conf) << 8 | uint32_t(ul.source) << 12 |
+                                                       uint32_t(ul.cable_limited) << 16 | uint32_t(ul.dp_4lane) << 17 | uint32_t(ul.dp) << 18 |
+                                                       uint32_t(ul.billboard) << 19 | uint32_t(ul.dp_2lane) << 20 | uint32_t(ul.dp_adv) << 21 |
+                                                       uint32_t(ul.tbt_adv) << 22);
+        if (ul_h_.commit(uk, now_ms) == uk) ul_ = ul;
+    }
+    vbus_ = static_cast<int32_t>(vbus_h_.commit(uint32_t(typec_vbus_mv(ctx_.pm_online, ctx_.vbus_fast_mv)), now_ms));
+    {   // the no-PD Draw row reads the raw current taken when the quantized one commits: steady digits, no jitter
+        const auto ib = static_cast<int32_t>(ibus_h_.commit(uint32_t(typec_ibus_ma(ctx_.pm_online, ctx_.pm_avg.current_ma)), now_ms));
+        if (ib != ibus_) draw_ma_ = ctx_.pm_avg.current_ma;
+        ibus_ = ib;
+    }
     if (!ctx_.vooc.seen) vooc_ = 0;   // a session end clears the note at once
     else if (!vooc_ || uint32_t(now_ms - vooc_at_) >= kVoocNoteMs) { vooc_ = 1u << 16 | ctx_.vooc.r82; vooc_at_ = now_ms; }
-    const pd::AppleInfo &ap = fusb302::apple_info();
-    struct CheapSig {
-        uint32_t vooc, live_offer_mw, cable_mohm, session, fc, dp, dm, cc1, cc2, vbus;
-        uint16_t ct_mv, ct_op_ma, ct_max_ma, id_ok, vdm_modes_svid;
-        uint8_t view, ring, charger, inline_sink, sink_seen, cable, asleep, cross, vbus_att;
-        uint8_t offer_src, offer_thr, cable_src, attached, waiting, inline_mode, fake, active_cc, tab;
-        uint8_t topo, wait, self_pwr, cable_stale, sink_left, verdict, none_why, cable_fact;
-        uint8_t caps_valid, caps_num, caps_epr, caps_rev, caps_epr_part;
-        uint8_t ct_valid, ct_ready, ct_acc, ct_rej, ct_pos, ct_flags;
-        uint8_t sniff_valid, sniff_n, id_cur, id_num, pd_traffic, pin_rd, has_analog;
-        uint8_t vdm_num_modes, vdm_cuk, vdm_mi, vdm_mi_cmd;
-        uint8_t ap_valid, ap_why, ap_reads, ap_ok, ct_epr, pad1;
-    } cs{
-        vooc_, held::live_offer_mw(), static_cast<uint32_t>(cable_mohm), fusb302::session(), fc_,
-        uint32_t(dp_), uint32_t(dm_), uint32_t(cc1_), uint32_t(cc2_), uint32_t(vbus_),
-        ct.mv, ct.op_ma, ct.max_ma, idst.ok_mask, vdm.modes_svid,
-        uint8_t(view_), uint8_t(ctx_.ui->ring_view()), uint8_t(facts_.charger), uint8_t(facts_.inline_sink),
-        uint8_t(facts_.sink_seen), uint8_t(facts_.cable), uint8_t(conn::source_asleep(facts_)),
-        uint8_t(facts_.cross), uint8_t(facts_.vbus_mv >= raguard::kVbusAttachedMv),
-        uint8_t(held::offer_source()), uint8_t(held::offer_throttled()), uint8_t(held::cable_source()),
-        uint8_t(link.attached()), uint8_t(link.waiting()), uint8_t(link.inline_mode()), uint8_t(pd::is_fake()),
-        fusb302::active_cc(), uint8_t(tab_),
-        uint8_t(facts_.topo), uint8_t(facts_.wait), uint8_t(fusb302::self_powered()),
-        uint8_t(link.cable_stale()), uint8_t(link.sink_left()), uint8_t(verdict_), uint8_t(none_why_),
-        uint8_t(facts_.cable_fact),
-        uint8_t(shown_caps.valid), shown_caps.num_pdos, uint8_t(shown_caps.epr), shown_caps.spec_rev,
-        uint8_t(shown_caps.epr_partial),
-        uint8_t(ct.valid), uint8_t(ct.ready), uint8_t(ct.accepted), uint8_t(ct.rejected), ct.pos, ct.flags,
-        uint8_t(sniffed.valid), sniffed.n, uint8_t(fusb302::identify_current()),
-        idst.num_sink_pdos, uint8_t(fusb302::pd_traffic()), fusb302::pin_rd(), uint8_t(ctx_.analog.has_value()),
-        vdm.num_modes, uint8_t(vdm.cuktech), uint8_t(vdm.xiaomi), vdm.xiaomi_cmd,
-        uint8_t(ap.valid), uint8_t(ap.why), ap.reads, ap.ok, uint8_t(ct.epr), 0,
-    };
-    uint32_t c = mix_pod(cs);
-    if (shown_caps.valid) {
-        const std::size_t np = std::min<std::size_t>(shown_caps.num_pdos, pd::kMaxPdos);
-        for (std::size_t i = 0; i < np; i++) {
-            c = mix_u32(c, shown_caps.pdos[i].raw);
-            c = mix_u32(c, uint32_t(shown_caps.pdos[i].max_mv) | uint32_t(shown_caps.pdos[i].max_ma) << 16);
+
+    // No input signature: the cells are built every tick and each painter below repaints only what its own output hash says
+    // moved (paint_identity, paint_stack, the place list and its thumb, RowList). A steady link writes no pixel.
+    const bool empty = conn::tab_empty(tab_, facts_) && !(tab_ == conn::Tab::Sink && (k2_is_sink(link, ctx_.inline_mode) || fusb302::identify_current()));
+    if (view_ == View::Spec && empty) {
+        paint_empty(false);
+        return;
+    }
+    g_last_match = match_live(link);
+    if (!g_last_match.caps_seen && !pd::is_fake() && link.attached() && !fusb302::pd_traffic()) {
+        const uint8_t acc = fusb302::active_cc();
+        const int32_t cc_mv = acc == 2 ? cc2_ : acc == 1 ? cc1_ : -1;
+        if (cc_line_has_rp(cc_mv)) {
+            g_last_match.typec_rp = true;
+            if (!g_last_match.typec_ma) g_last_match.typec_ma = typec_ma_from_cc_mv(cc_mv);
         }
     }
-    c = pg::mix_u32s(c, sniffed.raw.data(), sniffed.n);
-    c = pg::mix_u32s(c, idst.sink_pdos.data(), idst.num_sink_pdos);
-    c = mix_cable_state(c, em);
-    c = mix_vdm_svids(c, vdm);
-    c = pg::mix_u32s(c, vdm.modes.data(), vdm.num_modes);
-    {   // the lab-only Apple readout's rows (the serial is never displayed nor hashed)
-        c = pg::mix_cstr(c, ap.product.data(), ap.product.size());
-        c = pg::mix_cstr(c, ap.fw.data(), ap.fw.size());
-        c = pg::mix_cstr(c, ap.hw.data(), ap.hw.size());
-    }
-    c = mix_vdm_svids(c, snk);
-    if (view_ == View::Overview) {   // the Charger slice's LIM chip
-        const pd::LimStatus &ls = fusb302::limit_status();
-        std::array<uint8_t, pd::kLimPackBytes> lb{};   // Off hashes as all zero: an armed limit keeps one tech on
-        if (ls.state != pd::LimState::Off) pd::lim_pack(ls.cfg, lb);
-        c = pg::mix_bytes(c, lb.data(), lb.size());
-    }
-    if (view_ == View::Overview && (!shown_caps.valid || !ct.valid || fusb302::self_powered())) {
-        c = mix_u32(c, uint32_t(ibus_));
-        c = mix_u32(c, uint32_t(ctx_.ui->link_reset_inline()));
-    }
-    const uint32_t svs = survey_sig(view_ == View::Overview || tab_ == conn::Tab::Source);
-    c = mix_u32(c, svs);
     const bool iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
-    uint32_t dev_sig = 2166136261u;
-    {
-        const pd::ExtInfo &ext = fusb302::ext();
-        dev_sig = mix_bat_mfr(dev_sig, ext.battery, ext.battery_status, ext.mfr);
-        dev_sig = mix_dev_extra(dev_sig, ext.batt_mfr, ext.status);
-        dev_sig = mix_u32(dev_sig, uint32_t(ext.revision.valid) | uint32_t(ext.revision.rev_major) << 8 | uint32_t(ext.revision.rev_minor) << 16);
-        if (iq_ok) {
-            const pd::IqStatus &iq = fusb302::interrogate_status();
-            dev_sig = mix_u32(dev_sig, uint32_t(iq.phase) | uint32_t(iq.ok_mask) << 8 | uint32_t(iq.num_sink_pdos) << 24);
-            dev_sig = pg::mix_u32s(dev_sig, iq.sink_pdos.data(), iq.num_sink_pdos);
-            dev_sig = mix_u32(dev_sig, uint32_t(iq.num_epr_pdos) | uint32_t(iq.epr_partial) << 8
-                                     | uint32_t(iq.sink_ext_len) << 16 | uint32_t(iq.num_svids) << 24);
-            const std::size_t n_ext = std::min<std::size_t>(iq.sink_ext_len, iq.sink_ext.size());
-            for (std::size_t i = 0; i < n_ext; i++) dev_sig = mix_u32(dev_sig, iq.sink_ext[i]);
-            dev_sig = mix_u32(dev_sig, iq.revision);
-            dev_sig = mix_u32(dev_sig, uint32_t(iq.id.valid) | uint32_t(iq.id.vid) << 8 | uint32_t(iq.id.pid) << 16);
-            dev_sig = mix_bat_mfr(dev_sig, iq.battery, iq.battery_status, iq.mfr);
-            dev_sig = mix_dev_extra(dev_sig, iq.batt_mfr, iq.status);
-        }
-        if (fusb302::identify_current()) {
-            const pd::Identity &iid = fusb302::identify_identity();
-            const pd::ExtInfo &iext = fusb302::identify_ext();
-            dev_sig = mix_u32(dev_sig, idst.revision);
-            dev_sig = mix_u32(dev_sig, uint32_t(idst.dual_role) | uint32_t(idst.sink_ext_len) << 8);
-            for (std::size_t i = 0; i < std::min<std::size_t>(idst.sink_ext_len, idst.sink_ext.size()); i++) dev_sig = mix_u32(dev_sig, idst.sink_ext[i]);
-            dev_sig = mix_u32(dev_sig, uint32_t(iid.valid) | uint32_t(iid.vid) << 8 | uint32_t(iid.pid) << 16);
-            if (iid.valid && !iid.vendor.empty()) dev_sig = pg::mix_cstr(dev_sig, iid.vendor.c_str());
-            dev_sig = mix_bat_mfr(dev_sig, iext.battery, iext.battery_status, iext.mfr);
-            dev_sig = mix_dev_extra(dev_sig, iext.batt_mfr, iext.status);
-        }
-    }
-    const uint32_t c_base = mix_u32(c, dev_sig);
-    const uint32_t fsig = static_cast<uint32_t>(first_);
-    c = mix_u32(c_base, fsig);
-
-    auto ensure_match = [&] {
-        g_last_match = match_live(link);
-        if (!g_last_match.caps_seen && !pd::is_fake() && link.attached() && !fusb302::pd_traffic()) {
-            const uint8_t acc = fusb302::active_cc();
-            const int32_t cc_mv = acc == 2 ? cc2_ : acc == 1 ? cc1_ : -1;
-            if (cc_line_has_rp(cc_mv)) {
-                g_last_match.typec_rp = true;
-                if (!g_last_match.typec_ma) g_last_match.typec_ma = typec_ma_from_cc_mv(cc_mv);
-            }
-        }
-        match_valid_ = true;
-    };
-
+    const std::span<const uint32_t> sink = wants_now(iq_ok).pdos;
     if (view_ == View::Actions) {
-        const bool need_ident = !sig_valid_ || !match_valid_ || c != cheap_sig_ || id_sig_ == 0;
-        if (need_ident) {
-            if (!match_valid_ || c != cheap_sig_) ensure_match();
-            if (!paint_actions_ident(g_last_match, g_book.caps, wants_now(iq_ok).pdos)) return;
-            cheap_sig_ = c;
-            sig_valid_ = true;
-        }
+        if (!paint_actions_ident(g_last_match, g_book.caps, sink)) return;
         if (!actions_gap_cleared_) {
             const int16_t gap_y = kit::list_end(kit::kPlaceListY);
             if (gap_y < kFooterY) {
@@ -3099,96 +2889,11 @@ void ConnectionPage::update(uint32_t now_ms) {
         ctx_.rows.draw(now_ms, bg);
         return;
     }
-
-    if (!body_pending_ && sig_valid_ && c == cheap_sig_) return;   // nothing changed: skip match_live + the full sig
-    const bool inputs_changed = !match_valid_ || c != cheap_sig_;
-    cheap_sig_ = c;
-
     if (view_ == View::Overview) {
-        if (inputs_changed) ensure_match();
-        body_pending_ = true;
-        const bool painted_all = paint_overview(g_last_match, g_book.caps, wants_now(iq_ok).pdos);
-        if (painted_all) {
-            sig_valid_ = true;
-            body_pending_ = false;
-        }
+        paint_overview(g_last_match, g_book.caps, sink);
         return;
     }
-
-    const bool empty = conn::tab_empty(tab_, facts_) && !(tab_ == conn::Tab::Sink && (k2_is_sink(ctx_.ui->link(), ctx_.inline_mode) || fusb302::identify_current()));
-    if (empty) {
-        match_valid_ = false;
-        struct EmptySig {
-            uint8_t tab, topo, inline_sink, wait, asleep, cross, wake_off, vbus_att, cable_fact;
-        } es{
-            uint8_t(tab_), uint8_t(facts_.topo), uint8_t(facts_.inline_sink), uint8_t(facts_.wait),
-            uint8_t(conn::source_asleep(facts_)), uint8_t(facts_.cross), uint8_t(facts_.wake_port_off),
-            uint8_t(facts_.vbus_mv >= raguard::kVbusAttachedMv), uint8_t(facts_.cable_fact),
-        };
-        const uint32_t h_base = mix_pod(es);
-        const uint32_t h = mix_u32(h_base, fsig);
-        if (!body_pending_ && sig_valid_ && h == sig_) return;
-        const bool redraw = !sig_valid_;
-        body_pending_ = true;
-        const bool painted_all = paint_empty(redraw);
-        const uint32_t new_fsig = static_cast<uint32_t>(first_);
-        cheap_sig_ = mix_u32(c_base, new_fsig);   // reflect any first_ clamping done by paint_place_list()
-        if (painted_all) {
-            sig_ = mix_u32(h_base, new_fsig);
-            sig_valid_ = true;
-            body_pending_ = false;
-        }
-        return;
-    }
-
-    if (inputs_changed) ensure_match();
-    const MatchResult &r = g_last_match;
-    const pd::SourceCaps *caps = &g_book.caps;   // filled by match_live above
-    const WantsList wl = wants_now(iq_ok);
-    const std::span<const uint32_t> sink = wl.pdos;
-    const usblink::Link ul = fusb302::usb_link(dp_, dm_);   // debounced levels (Row D)
-
-    struct BodySig {
-        uint32_t vbus_mv, cable_mohm, want_mv, want_ma, want_mw, want_pos;
-        uint32_t gone, offered, src_max_mw, sink_max_mv, typec_ma;
-        uint32_t svs, fsig, mbps, fc, vooc, dev_sig;
-        uint8_t verdict, none_why, tab, waiting, caps_epr, caps_rev, r_verdict, r_flags;
-        uint8_t pd_traffic, inline_mode, typec_rp, wl_src, ct_flags, ct_acc, ct_ready, ct_rej;
-        uint8_t id_cur, ul_fam, ul_tbt, ul_dp, ul_clim, ul_dpa, ul_tbta, ul_dp2;
-        uint8_t ul_dp4, self_pwr, pin_rd1, pad;
-    } bs{
-        uint32_t(vbus_mv), static_cast<uint32_t>(cable_mohm), r.want_mv, r.want_ma, r.want_mw, uint32_t(r.want_pos),
-        uint32_t(r.gone), g_book.offered, r.src_max_mw, r.sink_max_mv, r.typec_ma,
-        svs, fsig, ul.mbps, fc_, vooc_, dev_sig,
-        uint8_t(verdict_), uint8_t(none_why_), uint8_t(tab_), uint8_t(link.waiting()),
-        uint8_t(caps->epr), caps->spec_rev, uint8_t(r.verdict), uint8_t(r.flags),
-        uint8_t(fusb302::pd_traffic()), uint8_t(link.inline_mode()), uint8_t(r.typec_rp), uint8_t(wl.src),
-        ct.flags, uint8_t(ct.accepted), uint8_t(ct.ready), uint8_t(ct.rejected),
-        uint8_t(fusb302::identify_current()), uint8_t(ul.family), uint8_t(ul.tbt), uint8_t(ul.dp),
-        uint8_t(ul.cable_limited), uint8_t(ul.dp_adv), uint8_t(ul.tbt_adv), uint8_t(ul.dp_2lane),
-        uint8_t(ul.dp_4lane), uint8_t(fusb302::self_powered()), uint8_t(fusb302::pin_rd() == 1), 0,
-    };
-    uint32_t h = mix_pod(bs);
-    for (int i = 0; i < r.rows; i++) {
-        const pd::Pdo &p = caps->pdos[i];
-        h = mix_u32(h, uint32_t(r.row[i]) | uint32_t(p.type) << 8);
-        h = mix_u32(h, uint32_t(p.min_mv) | uint32_t(p.max_mv) << 16);
-        h = mix_u32(h, p.max_ma);
-    }
-    h = pg::mix_u32s(h, sink.data(), sink.size());
-    h = mix_cable_state(h, em);
-    h = mix_vdm_svids(h, vdm);
-    h = mix_vdm_svids(h, snk);
-    if (!body_pending_ && sig_valid_ && h == sig_) return;
-    const bool redraw = !sig_valid_;   // invalidated (page entered, tab, pop-up closed, repaint pass): the area is stale
-    body_pending_ = true;
-    const bool painted_all = paint_body(r, *caps, sink, redraw);
-    cheap_sig_ = mix_u32(c_base, static_cast<uint32_t>(first_));   // reflect any scroll clamping done by place_first() during paint
-    if (painted_all) {
-        sig_ = h;
-        sig_valid_ = true;
-        body_pending_ = false;
-    }
+    paint_body(g_last_match, g_book.caps, sink, false);
 }
 
 }  // namespace k2
