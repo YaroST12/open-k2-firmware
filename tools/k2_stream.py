@@ -588,7 +588,11 @@ def record(a, clock=time.monotonic):
                         break
         except KeyboardInterrupt:
             pass
-        CONTROL(k2_remote.CDC_STOP)
+        try:
+            CONTROL(k2_remote.CDC_STOP)
+        except Exception as e:   # another tool holds the HID lock (a ct_start.py run): closing the port ends the stream
+            print(f"stream stop over HID failed ({type(e).__name__}: {e}); closing the CDC port ends it, without the stats line",
+                  file=sys.stderr)
         pump(1.0)
     finally:
         signal.signal(signal.SIGTERM, prev_term)
