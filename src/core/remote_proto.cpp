@@ -601,19 +601,22 @@ size_t encode_listen(std::span<uint8_t> out, const ListenInfo &r) {
 
 // --- vooc-monitor (k2/vooc-detect): FC op 4 pages, layout in remote_proto.hpp ---
 size_t encode_vooc(std::span<uint8_t> out, const VoocSnapshot &v, uint8_t page) {
+    using T = VoocSnapshot;
     Writer w(out);
     const vooc::Summary &s = v.s;
     if (page == 0) {
         w.u8(static_cast<uint8_t>((v.enabled ? 1 : 0) | (v.running ? 2 : 0) | (s.active ? 4 : 0) | (s.handshake ? 8 : 0) |
                                   (v.guard.paused ? 16 : 0) | (s.stalled() ? 32 : 0)));
-        w.u16(s.sessions); w.u16(s.wakes); w.u16(s.partials);
-        w.u32(s.edges); w.u32(s.frames); w.u32(s.pairs);
-        w.u8(s.hs_pairs); w.u8(s.ident); w.u16(s.ident_reply);
-        w.u16(s.r82_last); w.u16(s.r82_min); w.u16(s.r82_max); w.u16(s.r82_n);
-        w.u32(s.p82_last_us); w.u32(s.p82_mean_us()); w.u16(s.p82_n);
-        w.u8(s.ncmds); w.u16(s.other);
-        w.u16(v.guard.storms); w.u16(v.guard.edges); w.u16(v.guard.ms); w.u32(v.guard.retry_ms);
-        w.u8(s.stall_cmd); w.u16(s.stall_n);
+        w.fields(&v, kPack<
+            K2_F(T, s.sessions, 2), K2_F(T, s.wakes, 2), K2_F(T, s.partials, 2), K2_F(T, s.edges, 4),
+            K2_F(T, s.frames, 4), K2_F(T, s.pairs, 4), K2_F(T, s.hs_pairs, 1), K2_F(T, s.ident, 1),
+            K2_F(T, s.ident_reply, 2), K2_F(T, s.r82_last, 2), K2_F(T, s.r82_min, 2), K2_F(T, s.r82_max, 2),
+            K2_F(T, s.r82_n, 2), K2_F(T, s.p82_last_us, 4)>);
+        w.u32(s.p82_mean_us());
+        w.fields(&v, kPack<
+            K2_F(T, s.p82_n, 2), K2_F(T, s.ncmds, 1), K2_F(T, s.other, 2), K2_F(T, guard.storms, 2),
+            K2_F(T, guard.edges, 2), K2_F(T, guard.ms, 2), K2_F(T, guard.retry_ms, 4), K2_F(T, s.stall_cmd, 1),
+            K2_F(T, s.stall_n, 2)>);
         return w.size();
     }
     const size_t from = (page - 1u) * kVoocRowsPerPage;
@@ -749,12 +752,12 @@ size_t encode_emarker(std::span<uint8_t> out, const EmarkerSnapshot &e, uint8_t 
         return w.size();
     }
     if (part == 2) {
-        w.u8(e.sop); w.u8(e.spec_rev); w.u8(e.vdo_version); w.u8(e.latency_code);
-        w.u8(e.termination); w.u8(e.flags);
-        w.u8(e.max_temp_c); w.u8(e.shutdown_temp_c); w.u8(e.u3_power); w.u8(e.usb_lanes);
-        w.u8(e.answered_orientation); w.u8(e.answered_hdr_rev); w.u8(e.answered_svdm); w.u8(e.answered_attempt);
-        w.u8(e.read_mode); w.u8(e.read_acks);
-        w.u8(e.pull_down);
+        w.fields(&e, kPack<
+            K2_F(T, sop, 1), K2_F(T, spec_rev, 1), K2_F(T, vdo_version, 1), K2_F(T, latency_code, 1),
+            K2_F(T, termination, 1), K2_F(T, flags, 1), K2_F(T, max_temp_c, 1), K2_F(T, shutdown_temp_c, 1),
+            K2_F(T, u3_power, 1), K2_F(T, usb_lanes, 1), K2_F(T, answered_orientation, 1),
+            K2_F(T, answered_hdr_rev, 1), K2_F(T, answered_svdm, 1), K2_F(T, answered_attempt, 1),
+            K2_F(T, read_mode, 1), K2_F(T, read_acks, 1), K2_F(T, pull_down, 1)>);
         return w.size();
     }
     w.fields(&e, kPack<
