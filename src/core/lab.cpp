@@ -161,6 +161,7 @@ struct OptDef {   // 12 B a row: the field as its offset in Opts
     std::uint32_t hi;
     std::uint8_t field, lo;
 };
+static_assert(sizeof(Opts) <= 256, "kOpts keeps each field's offset in a byte");
 #define K2_OPT(n, f, lo, hi) \
     {n, hi, (static_cast<void>(static_cast<std::uint32_t Opts::*>(&Opts::f)), static_cast<std::uint8_t>(offsetof(Opts, f))), lo}
 
