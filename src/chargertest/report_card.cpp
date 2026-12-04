@@ -4,6 +4,7 @@
 
 #include "k2/pd/pd.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/chargertest/text_out.hpp"
 
 namespace k2::report_card {
 
@@ -11,44 +12,7 @@ namespace k2::report_card {
 
 namespace {
 
-struct Out {
-    char* out;
-    size_t cap;
-    size_t n = 0;
-
-    void ch(char c) {
-        if (n + 1 < cap) out[n++] = c;
-        if (cap) out[n] = 0;
-    }
-    void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }
-    void milli(unsigned v, unsigned dec) {
-        char whole[8];
-        unsigned w = v / 1000, k = 0;
-        do { whole[k++] = char('0' + w % 10); w /= 10; } while (w && k < sizeof whole);
-        while (k) ch(whole[--k]);
-        unsigned frac = v % 1000, scale = 100;
-        char digits[3];
-        unsigned nd = 0;
-        for (unsigned i = 0; i < dec && i < 3; ++i, scale /= 10) digits[nd++] = char('0' + frac / scale % 10);
-        while (nd && digits[nd - 1] == '0') --nd;
-        if (nd) {
-            ch('.');
-            for (unsigned i = 0; i < nd; ++i) ch(digits[i]);
-        }
-    }
-    void dv(unsigned d) { milli(d * 100u, 1); }
-    void amps(unsigned ma) {
-        const unsigned whole_a = ma / 1000, frac_ma = ma % 1000;
-        if (whole_a >= 10) ch(char('0' + whole_a / 10));
-        ch(char('0' + whole_a % 10));
-        if (frac_ma > 0) {
-            ch('.');
-            ch(char('0' + frac_ma / 100));
-            ch(char('0' + (frac_ma % 100) / 10));
-        }
-        ch('A');
-    }
-};
+using detail::Out;
 
 bool pps_span(const Card& c, unsigned& lo, unsigned& hi, uint16_t& max_ma) {
     lo = 0xFFFF;
