@@ -46,6 +46,7 @@ struct Out {
         }
     }
     void dv(unsigned d) { milli(d * 100u, 1); }
+    void volts(unsigned d) { u(d / 10); if (d % 10) { ch('.'); u(d % 10); } ch('V'); }   // 100 mV units: "12V", "20.5V"
     void amps(unsigned ma) {
         const unsigned whole_a = ma / 1000, frac_ma = ma % 1000;
         if (whole_a >= 10) ch(char('0' + whole_a / 10));

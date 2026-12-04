@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/chargertest/charger_test.hpp"
 #include "k2/chargertest/prog_check.hpp"
+#include "k2/chargertest/text_out.hpp"
 #include "k2/core/fmt.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
@@ -254,30 +255,23 @@ const char* reason_words(const Step& s) {
 }
 size_t caution_text(const Step& s, std::span<char> out) {
     if (out.empty()) return 0;
-    size_t n = 0;
-    const auto put = [&](char c) { if (n + 1 < out.size()) out[n++] = c; };
-    const auto word = [&](const char* t) { strpack::for_chars(t, put); };
+    report_card::detail::Out o{out.data(), out.size()};
+    out[0] = 0;   // the empty text when nothing below applies
     if (s.reason == Reason::StepResolution) {
-        if (!s.detail) word(K2_P("steps ignored"));
+        if (!s.detail) o.str(K2_P("steps ignored"));
         else {
-            const unsigned mv = s.detail >= 50 ? (s.detail + 5u) / 10u * 10u : s.detail;
-            char d[4]; unsigned k = 0, v = mv;
-            word(K2_P("steps "));
-            do { d[k++] = char('0' + v % 10); v /= 10; } while (v);
-            while (k) put(d[--k]);
-            word(K2_P("mV, not "));
-            v = walk_step_mv(s.algorithm);
-            do { d[k++] = char('0' + v % 10); v /= 10; } while (v);
-            while (k) put(d[--k]);
-            word("mV");
+            o.str(K2_P("steps "));
+            o.u(s.detail >= 50 ? (s.detail + 5u) / 10u * 10u : s.detail);
+            o.str(K2_P("mV, not "));
+            o.u(walk_step_mv(s.algorithm));
+            o.str("mV");
         }
     } else if (s.reason == Reason::ProgCheck && s.detail) {
-        word(progcheck::flag_text(s.detail));
+        o.str(progcheck::flag_text(s.detail));
         const unsigned more = unsigned(std::popcount(unsigned(s.detail))) - 1;
-        if (more) { word(" +"); put(char('0' + more)); }
+        if (more) { o.str(" +"); o.ch(char('0' + more)); }
     }
-    out[n] = 0;
-    return n;
+    return o.n;
 }
 const char* name(HuntCause c) {
     switch (c) {

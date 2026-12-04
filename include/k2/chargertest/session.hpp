@@ -17,6 +17,7 @@
 
 #include "k2/core/ringlog.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/chargertest/text_out.hpp"
 #include "k2/pd/pd_identify.hpp"
 
 namespace k2::session {
@@ -92,15 +93,10 @@ constexpr std::optional<Record> decode(const std::array<std::uint16_t, kWords>& 
 // NUL terminated, truncated to `n`; returns the length.
 inline std::size_t summarize(const Record& r, char* out, std::size_t n) {
     if (n == 0) return 0;
-    std::size_t len = 0;
-    auto put = [&](char c) { if (len + 1 < n) out[len++] = c; };
-    auto str = [&](const char* s) { strpack::for_chars(s, put); };   // id_step_short is packed
-    auto num = [&](unsigned v) {
-        char t[10];
-        int k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
-        while (k) put(t[--k]);
-    };
+    report_card::detail::Out o{out, n};   // the card's writer: one copy of each helper in the image
+    auto put = [&](char c) { o.ch(c); };
+    auto str = [&](const char* s) { o.str(s); };   // id_step_short is packed
+    auto num = [&](unsigned v) { o.u(v); };
     str("cc="); num(r.cc);
     str(K2_P(" caps=")); num(r.caps_valid ? r.num_pdos : 0);
     if (r.contract_valid) {
@@ -125,8 +121,8 @@ inline std::size_t summarize(const Record& r, char* out, std::size_t n) {
         const char* hex = "0123456789ABCDEF"; // k2-plain: indexed digit table
         str(" ok="); put(hex[r.id_ok_mask >> 4 & 15]); put(hex[r.id_ok_mask & 15]);
     }
-    out[len] = '\0';
-    return len;
+    out[o.n] = '\0';
+    return o.n;
 }
 
 }  // namespace k2::session

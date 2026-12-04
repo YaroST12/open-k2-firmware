@@ -8,6 +8,7 @@
 #include "k2/chargertest/step_label.hpp"
 #include "k2/chargertest/oem_watts.hpp"
 #include "k2/chargertest/mi_unlock.hpp"
+#include "k2/chargertest/text_out.hpp"
 #include <algorithm>
 #include <cstring>
 #include <string_view>
@@ -73,14 +74,12 @@ Progress run_progress(std::span<const ct::Step> steps) {
 }
 using A = ct::Algorithm;
 namespace {
-struct Out {
-    char* p; size_t n; size_t len = 0;
-    void put(char c) { if (len + 1 < n) p[len++] = c; p[len] = 0; }
-    void put(const char* s) {
-        if (strpack::is_packed(s)) { strpack::Reader r(s); for (int c; (c = r.next()) >= 0;) put(char(c)); return; }
-        while (*s) put(*s++);
-    }
-    void num(unsigned v) { char t[8]; int k = 0; do { t[k++] = char('0' + v % 10); v /= 10; } while (v && k < 8); while (k) put(t[--k]); }
+// The card's writer (text_out.hpp) under this file's names: one copy of each helper in the image.
+struct Out : report_card::detail::Out {
+    Out(char* p, size_t cap) : report_card::detail::Out{p, cap} {}
+    void put(char c) { ch(c); }
+    void put(const char* s) { str(s); }
+    void num(unsigned v) { u(v); }
 };
 // The chip words come from k2::step_label (one wording for the rows, the chips and the report card).
 void put_text(Token& k, const char* s) { Out o{k.text, sizeof k.text}; o.put(s); }
@@ -1227,7 +1226,7 @@ step_label::Text levels_footer(const CompactRow& r, const char* label) {
         if (r.count > 1) { o.put('-'); o.num(oem_watts::kLevels[r.first + r.count - 1].w); }
         o.put(ran ? K2_P("W not reached") : K2_P("W not tested"));
     }
-    if (std::strlen(label) + 2 + o.len <= kFooterChars) { put_word(t, label); put_word(t, ": "); }
+    if (std::strlen(label) + 2 + o.n <= kFooterChars) { put_word(t, label); put_word(t, ": "); }
     put_word(t, w);
     return t;
 }
