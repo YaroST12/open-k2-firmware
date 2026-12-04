@@ -2,6 +2,7 @@ build/
 build-net/
 build-webusb/
 build-specrows/
+build-lab/
 *.o
 *.elf
 *.bin

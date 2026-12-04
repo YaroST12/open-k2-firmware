@@ -39,6 +39,8 @@
  13 net     the K2_NET=1 variant (off by default) in build-net/: -Werror build, layout invariants, stack budget, map
  14 specrows the K2_PDSPEC=1 K2_SPECROWS=1 variant (off by default: the per-transition list does not fit the shipping
             image) in build-specrows/: the same checks
+ 15 lab     the K2_LAB=1 variant (the CDC command shell and the protocol lab, off by default) in build-lab/: the same checks;
+            also on every --hard run, so the lab path cannot rot
 
   --static  (opt-in, appended as the last step) tools/static_check.sh all: clang-tidy, ARM g++ -fanalyzer and
             cppcheck, counts printed (report only, never a failure)
@@ -646,6 +648,19 @@ def step_selftest_variant():
     print(f"  K2_SELFTEST=1 variant ({SELFTEST_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{SELFTEST_BUILD}/open_k2.elf")))
 
 
+LAB_BUILD = "build-lab"  # the K2_LAB=1 variant's own build directory
+
+
+def step_lab_variant():
+    """K2_LAB=1 (the CDC command parser, its backend and the protocol lab; off in the shipping image): build it in its own
+    directory and hold it to the same checks as the default image."""
+    step_build(LAB_BUILD, "K2_LAB=1")
+    step_invariants(LAB_BUILD)
+    step_stack(LAB_BUILD)
+    step_map(LAB_BUILD)
+    print(f"  K2_LAB=1 variant ({LAB_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{LAB_BUILD}/open_k2.elf")))
+
+
 def parse_size_line(text):
     s = parse_size(text)
     return f"text={s['text']} data={s['data']} bss={s['bss']}"
@@ -677,6 +692,7 @@ def _take_flag(name):
 
 NET = _take_flag("K2_NET")                     # K2_NET=1 variant disabled in hard-gate (overflows 798 KB FLASH); opt-in only
 SPECROWS = _take_flag("K2_SPECROWS") or HARD   # likewise the K2_SPECROWS=1 variant
+LAB = _take_flag("K2_LAB") or HARD             # the K2_LAB=1 variant: opt-in on gate, always on hard-gate
 
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
@@ -687,7 +703,8 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          [("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] if HARD else []) + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
          [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else []) + (
-         [("K2_SELFTEST=1 variant (-Werror, layout, stack, map)", step_selftest_variant)] if HARD else [])
+         [("K2_SELFTEST=1 variant (-Werror, layout, stack, map)", step_selftest_variant)] if HARD else []) + (
+         [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else [])
 
 
 def main():

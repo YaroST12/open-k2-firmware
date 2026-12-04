@@ -1575,7 +1575,9 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   golden `tests/fixtures/shell_words.json`: 184 parse lines, 56 word scenarios); lab words need K2_LAB=1. Differences: `state` V is
   the latest sample, not the 2.5 s mean; twin run/inline refusals read "busy"; fc above 5 V and twin run arm the lease over HID (k2sh keeps it; exit cancels its twin run and stops). Web Terminal unchanged (it
   never used the CDC shell).
-  k2_stream/pd_trace start over HID: start them before `ct_start.py` takes the lock. K2_SELFTEST=1 still overflows FLASH (8072 B; with K2_PDSPEC=0 K2_WEBUSB=0 the hot block overflows).
+  k2_stream/pd_trace start over HID: start them before `ct_start.py` takes the lock. K2_SELFTEST=1 builds the parser only since `k2/shell-host2` (eebb4c22): FLASH fits (9764 B free; integ f590fb57
+  was 3032 B over), the hot block still overflows the zero-wait window by 1204 B (376 B with K2_PDSPEC=0 K2_WEBUSB=0); hard-gate
+  builds a K2_LAB=1 variant (e443ed81).
   Static stack worst path 7704 B (+8: the LTO frame of `Ui::identify`, a UI path; K2_LAB=1 7696 B), PSP +168 B from .bss.
   **HW check:** flash the default build; `k2sh`: `sh state`, `sh diag`, `sh mem`, `sh fc trigger qc2 9000 confirm` (lease armed, kept
   past 30 s), `exit` (stop, 5 V); `sh twin list`; `sh log on` (log lines on the port); `k2_stream.py record --seconds 10` and

@@ -154,12 +154,14 @@ void silent_end_impl() {
 using detail::raw_to_hiz;
 using detail::silent_end;
 
+#if K2_LAB
 void sniff_stop() {
     dpsniff::cancel();
     const dpsniff::StreamStats st = dpsniff::stream_stats();
     tput(K2_P("sniff stats edges=%u overruns=%u bytes=%u\r\n"), static_cast<unsigned>(st.edges),
          static_cast<unsigned>(st.overruns), static_cast<unsigned>(st.bytes));
 }
+#endif
 #endif  // K2_SHELL_CMDS
 
 // End the debug stream and print its counters: the `trace stats` line is what tools/pd_trace.py checks, the `stream stats`
@@ -195,8 +197,10 @@ const char* stream_set(unsigned mask, unsigned hz, bool history) {
 
 // ---- protocol lab (k2/core/lab.hpp): the table is parsed and confirm-checked by the shell; this runs it ----
 
+#if K2_LAB
 constexpr int kLabDefaultRetries = 3;
 constexpr unsigned kMaxPulses = 200;
+#endif
 
 void service() {   // let the CDC FIFO drain during a long command
     tud_cdc_write_flush();
@@ -277,6 +281,7 @@ struct Line {
     }
 };
 
+#if K2_LAB   // the lab families and the raw dp/dm, cc open, pd silent/rescan, sniff words; a K2_SELFTEST=1 build has the parser only
 // Which numeric options / flags a command honours. The grammar accepts all of them; an option a command
 // does not use is refused instead of being silently ignored.
 enum : std::uint8_t { kRetries = 1, kTimeout = 2, kPulse = 4, kHold = 8, kWatch = 16, kKeep = 64 };
@@ -877,6 +882,7 @@ const char* lab_run(const lab::Cmd& c) {
     default: return K2_P("not implemented in this firmware (see docs/PROTOCOL_LAB.md)");
     }
 }
+#endif  // K2_LAB
 
 #if K2_TWIN
 // ---- device twins (k2/twin): the same library, prediction and live proof as the remote's Twin command, as text lines ----
@@ -1092,6 +1098,7 @@ struct Hw final : shell::Backend {
 
     void log_stream(bool on) override { g_log_on = on; }
 
+#if K2_LAB
     const char* drive(bool dp, dpdm::Drive d) override {
         if (d != dpdm::Drive::HiZ) {
             if (fctrig::status().state != fc::State::Idle || g_ui->ports_busy()) return "busy";
@@ -1129,6 +1136,15 @@ struct Hw final : shell::Backend {
         fusb302::rescan();
         return nullptr;
     }
+#else
+    const char* drive(bool, dpdm::Drive) override { return K2_P("needs a K2_LAB=1 build"); }
+    const char* cc_open(std::uint32_t) override { return K2_P("needs a K2_LAB=1 build"); }
+    const char* pd_silent(std::uint32_t) override { return K2_P("needs a K2_LAB=1 build"); }
+    const char* pd_rescan() override { return K2_P("needs a K2_LAB=1 build"); }
+    const char* pd_reset() override {
+        return g_remote->pd_hard_reset().status == remote::Status::Ok ? nullptr : K2_P("refused (sink attached or busy)");
+    }
+#endif
 
     const char* fc_trigger(fc::Proto p, int mv, bool confirm) override {
         const remote::Status s = g_remote->fc_cmd(remote::kFcTrigger, static_cast<std::uint8_t>(p),
@@ -1137,7 +1153,9 @@ struct Hw final : shell::Backend {
         return fc_reason(s);
     }
 
+#if K2_LAB
     const char* lab(const lab::Cmd& c) override { return lab_run(c); }
+#endif
 
     const char* fc_reset() override {
         fc_stop();
@@ -1164,6 +1182,7 @@ struct Hw final : shell::Backend {
         return stream(dbg::kTrace, 0, mode == 2);
     }
 
+#if K2_LAB
     // Same arming rules as `lab sniff arm`: nothing may own the ports, and no raw level is driven.
     const char* sniff(int mode, std::uint32_t rate) override {
         if (mode == 0) {
@@ -1177,6 +1196,9 @@ struct Hw final : shell::Backend {
         const dpsniff::ArmResult r = mode == 1 ? dpsniff::arm_stream() : dpsniff::arm_synth(rate);
         return r == dpsniff::ArmResult::Ok ? nullptr : r == dpsniff::ArmResult::NoRam ? K2_P("no RAM (drive or net mode)") : "busy";
     }
+#else
+    const char* sniff(int, std::uint32_t) override { return K2_P("needs a K2_LAB=1 build"); }
+#endif
 
     // Inline VOOC monitor: the same RAM switch and summary as remote FC op 4. Raw reply words in hex, no units.
     const char* vooc_monitor(int mode) override {
