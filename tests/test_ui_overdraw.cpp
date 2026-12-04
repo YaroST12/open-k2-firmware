@@ -50,7 +50,7 @@ void fixture() {
 // remains on the screenshot path (Ui::render_for_capture), which costs no wire time.
 // The walk is tests/ui_walk.h (shared with test_ui_capture); the budgets sit in the same order.
 constexpr unsigned kN = kWalkN;
-constexpr unsigned kFullMax[kN] = {0, 0, 57100, 27500, 0, 0, 55400, 58200, 0, 57800, 98000, 19900, 43800, 53000, 55000, 57700, 55000, 61000, 56000};   // measured Option B twin-rail costs; Diagnosis adds its floating verdict toast, Tools is the RowList menu (54537 px). Ripple: native-pixel scope face (b4d92f10); Connection: 21 px Info rows (3614728f). Spoof 49500 -> 53000 (k2/k2-pages: the counters row went, one more list row shows)
+constexpr unsigned kFullMax[kN] = {0, 0, 57100, 27500, 0, 0, 55400, 58200, 0, 57800, 98000, 19900, 55000, 53000, 55000, 57700, 55000, 61000, 56000};   // measured Option B twin-rail costs; Diagnosis adds its floating verdict toast, Tools is the RowList menu (54537 px). Ripple: native-pixel scope face (b4d92f10); Connection: 21 px Info rows (3614728f). Spoof 49500 -> 53000 (k2/k2-pages: the counters row went, one more list row shows). BlackBox 43800 -> 55000 (k2/logbb-dense: dense rows, 14 list rows fill the body)
 constexpr const WalkDest *kDests = kWalkDests;
 // The worst page switch, as a multiple of the screen (ratchet, see full_max). A menu reached from a menu is two switches
 // (goto_page pops to the base page, then pushes), which is what the worst cell is.
