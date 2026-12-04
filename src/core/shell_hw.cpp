@@ -176,6 +176,19 @@ void stream_stop() {
          static_cast<unsigned>(s.power_same), static_cast<unsigned>(s.stalls));
 }
 
+// The debug stream on or off (mask 0), shared by Cmd::CdcStream and the shell's stream / trace words. Read-only on the rings
+// and the CDC port: no arming rules, nothing it could disturb. nullptr = done, else the refusal.
+const char* stream_set(unsigned mask, unsigned hz, bool history) {
+    if (mask == 0) {
+        if (!dbg_hw::running()) return K2_P("no stream running");
+        stream_stop();
+        return nullptr;
+    }
+    if (dbg_hw::running()) return K2_P("already streaming (stream off first)");
+    dbg_hw::start(static_cast<std::uint8_t>(mask), static_cast<std::uint16_t>(hz), history);
+    return nullptr;
+}
+
 // ---- protocol lab (k2/core/lab.hpp): the table is parsed and confirm-checked by the shell; this runs it ----
 
 constexpr int kLabDefaultRetries = 3;
@@ -1139,17 +1152,7 @@ struct Hw final : shell::Backend {
         return nullptr;
     }
 
-    // Read-only on the rings and the CDC port: no arming rules, nothing it could disturb.
-    const char* stream(unsigned mask, unsigned hz, bool history) override {
-        if (mask == 0) {
-            if (!dbg_hw::running()) return K2_P("no stream running");
-            stream_stop();
-            return nullptr;
-        }
-        if (dbg_hw::running()) return K2_P("already streaming (stream off first)");
-        dbg_hw::start(static_cast<std::uint8_t>(mask), static_cast<std::uint16_t>(hz), history);
-        return nullptr;
-    }
+    const char* stream(unsigned mask, unsigned hz, bool history) override { return stream_set(mask, hz, history); }
 
     // `trace stream` / `trace stop` stay as the black-box-only alias of `stream on trace` / `stream off`.
     const char* trace(int mode) override {
@@ -1227,6 +1230,31 @@ void raw_to_hiz() { raw_to_hiz_impl(); }
 void silent_end() { silent_end_impl(); }
 void session_end() { session_end_impl(); }
 }  // namespace detail
+
+}  // namespace k2::shell_hw
+
+// Cmd::CdcStream: the stream and the log tap need the CDC session (the host holds the port open); a stop prints the same
+// stats lines as the shell's `stream off`, which tools/k2_stream.py and tools/pd_trace.py read from the port.
+size_t k2::Remote::cdc_stream(std::span<const uint8_t> p, std::span<uint8_t> out) {
+    using namespace k2::shell_hw;
+    std::uint8_t err = remote::kCdcErrNone;
+    const bool up = detail::g_session;
+    if (p[0] == remote::kCdcStart || p[0] == remote::kCdcStop) {
+        if (p[0] == remote::kCdcStart && !up) err = remote::kCdcErrNoPort;
+        else if (stream_set(p[0] == remote::kCdcStop ? 0u : p[1], p[0] == remote::kCdcStop ? 0u : static_cast<unsigned>(p[2] | p[3] << 8), p[0] == remote::kCdcStart && p[4]))
+            err = p[0] == remote::kCdcStop ? remote::kCdcErrNotRunning : remote::kCdcErrRunning;
+    } else if (p[0] == remote::kCdcLog) {
+        if (p[1] && !up) err = remote::kCdcErrNoPort;
+        else g_log_on = p[1] != 0;
+    }
+    out[0] = err;
+    out[1] = dbg_hw::running() ? dbg_hw::stream_mask() : 0;
+    out[2] = g_log_on;
+    out[3] = up;
+    return remote::kCdcRspBytes;
+}
+
+namespace k2::shell_hw {
 
 void init(Remote& remote, Ui& ui) {
     if (!usbcfg::current.shell) return;

@@ -496,6 +496,12 @@ struct Fake {
         return 2;
     }
     std::vector<uint8_t> th_req;
+    std::vector<uint8_t> cdc_req;
+    size_t cdc_stream(std::span<const uint8_t> req, std::span<uint8_t> out) {
+        calls++; cdc_req.assign(req.begin(), req.end());
+        out[0] = 0; out[1] = req[0]; out[2] = 0; out[3] = 1;
+        return 4;
+    }
     size_t trace_hid(std::span<const uint8_t> req, std::span<uint8_t> out) {
         calls++; th_req.assign(req.begin(), req.end());
         out[0] = 0x7D; out[1] = req[0];

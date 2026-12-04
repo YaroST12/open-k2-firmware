@@ -984,6 +984,41 @@ static void test_trace_hid() {
     CHECK_EQ(run(f, request(0x73, 8, {9}), r), 1);
     check_header(r, 0x73, 8, Status::BadArg, 0);
 }
+static void test_cdc_stream() {
+    Fake f; Frame r;
+    // status / stop: the op byte only; log: op on; start: op mask hz(2) history
+    for (uint8_t op : {kCdcStatus, kCdcStop}) {
+        CHECK_EQ(run(f, request(0x2C, 1, {op}), r), 1);
+        check_header(r, 0x2C, 1, Status::Ok, 4);
+        CHECK_EQ(f.cdc_req.size(), 1u); CHECK_EQ(f.cdc_req[0], op);
+        CHECK_EQ(run(f, request(0x2C, 2, {op, 0}), r), 1);
+        check_header(r, 0x2C, 2, Status::BadLength, 0);
+    }
+    CHECK_EQ(run(f, request(0x2C, 3, {kCdcStart, 15, 50, 0, 1}), r), 1);
+    check_header(r, 0x2C, 3, Status::Ok, 4);
+    CHECK_EQ(f.cdc_req.size(), 5u); CHECK_EQ(f.cdc_req[2], 50);
+    CHECK_EQ(run(f, request(0x2C, 4, {kCdcStart, 0, 0, 0, 0}), r), 1);    // no kind
+    check_header(r, 0x2C, 4, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 5, {kCdcStart, 16, 0, 0, 0}), r), 1);   // unknown kind bit
+    check_header(r, 0x2C, 5, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 6, {kCdcStart, 4, 101, 0, 0}), r), 1);  // power above 100 Hz
+    check_header(r, 0x2C, 6, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 7, {kCdcStart, 4, 0, 0, 2}), r), 1);
+    check_header(r, 0x2C, 7, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 8, {kCdcStart, 4}), r), 1);
+    check_header(r, 0x2C, 8, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x2C, 9, {kCdcLog, 1}), r), 1);
+    check_header(r, 0x2C, 9, Status::Ok, 4);
+    CHECK_EQ(run(f, request(0x2C, 10, {kCdcLog, 2}), r), 1);
+    check_header(r, 0x2C, 10, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x2C, 11, {kCdcLog}), r), 1);
+    check_header(r, 0x2C, 11, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x2C, 12, {}), r), 1);
+    check_header(r, 0x2C, 12, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x2C, 13, {4}), r), 1);
+    check_header(r, 0x2C, 13, Status::BadArg, 0);
+    CHECK_EQ(shell_control(Cmd::CdcStream, std::span<const uint8_t>{}), false);
+}
 static void test_diagnose() {
     Fake f; Frame r;
     // status: the op byte only; line: op idx off; finding: op idx
@@ -4236,6 +4271,7 @@ int main() {
     test_blackbox();
     test_transcap();
     test_trace_hid();
+    test_cdc_stream();
     test_diagnose();
     test_battery();
     test_debug_fake_pdos();

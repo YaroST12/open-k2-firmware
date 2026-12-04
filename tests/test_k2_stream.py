@@ -434,36 +434,39 @@ class TestRecordOverAPty(unittest.TestCase):
         import os
         import pty
         import threading
+        import k2_remote
         master, slave = pty.openpty()
         sent = []
+        state = {"on": False}
 
-        def k2():
-            buf = b""
-            on = False
+        def control(op, **kw):   # the HID side (Cmd::CdcStream); the stream and the stats lines flow on the CDC pty
+            sent.append((op, kw))
+            if op == k2_remote.CDC_START:
+                state["on"] = True
+                os.write(master, hello() + run(1500, 1, 1, 2) + run(1600, 12, 4, 2))
+            elif op == k2_remote.CDC_STOP and state["on"]:   # the pre-start stop finds nothing running
+                os.write(master, b"stream stats frames=3 trace=0/0 log=0/0 run=2/0 power=0 folded=0 same=0 stalls=0\r\n")
+            return {"err": "", "mask": 0, "log_on": False, "session": True}
+
+        def drain():
             while True:
                 try:
-                    d = os.read(master, 256)
+                    os.read(master, 256)
                 except OSError:
                     return
-                buf += d
-                if not on and b"stream on" in buf:
-                    on = True
-                    sent.append(buf.split(b"stream on")[1].split(b"\r")[0].strip())
-                    os.write(master, hello() + run(1500, 1, 1, 2) + run(1600, 12, 4, 2))
-                if on and b"stream off" in buf[buf.index(b"stream on"):]:   # the pre-start "stream off" is ignored
-                    os.write(master, b"stream stats frames=3 trace=0/0 log=0/0 run=2/0 power=0 folded=0 same=0 stalls=0\r\n")
-                    return
 
-        th = threading.Thread(target=k2, daemon=True)
+        th = threading.Thread(target=drain, daemon=True)
         th.start()
+        old_control, ks.CONTROL = ks.CONTROL, control
+        self.addCleanup(setattr, ks, "CONTROL", old_control)
         with tempfile.TemporaryDirectory() as t:
             out = io.StringIO()
             with redirect_stdout(out):
                 code = ks.main(["record", "--out", t + "/s", "--port", os.ttyname(slave), "--kinds", "run,power=50", "--old",
                                 "--until-run-end", "--settle", "0.2", "--seconds", "10"])
-            th.join(3)
             self.assertEqual(code, 0, out.getvalue())
-            self.assertEqual(sent, [b"run power=50 old"])
+            self.assertEqual(sent, [(k2_remote.CDC_STOP, {}), (k2_remote.CDC_START, {"mask": 12, "hz": 50, "history": True}),
+                                    (k2_remote.CDC_STOP, {})])
             self.assertIn("COMPLETE", out.getvalue())
             self.assertIn("run end", (Path(t) / "s" / "timeline.txt").read_text())
         os.close(slave)

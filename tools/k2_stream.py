@@ -524,6 +524,15 @@ def timeline_text(d, kinds=None, grep=None, t0=None, t1=None, wall=False):
 
 # ---- device access -----------------------------------------------------------------------------
 
+def hid_control(op, **kw):
+    """Starts or stops the CDC stream over the HID remote (Cmd::CdcStream); tests replace CONTROL."""
+    import k2_remote
+    return k2_remote.cdc_stream_once(op, **kw)
+
+
+CONTROL = hid_control
+
+
 def record(a, clock=time.monotonic):
     import fcntl
     import select
@@ -552,21 +561,23 @@ def record(a, clock=time.monotonic):
             if r:
                 sess.feed(os.read(fd, 4096))
 
+    import k2_remote
     kinds = [k for k in a.kinds.replace(" ", "").split(",") if k] or ["all"]
-    cmd = "stream on " + " ".join(kinds) + (" old" if a.old else "") + "\r\n"
+    mask, hz, history = k2_remote.parse_stream_kinds(kinds + (["old"] if a.old else []))
     # SIGTERM (a supervisor stopping the recorder) ends the session like Ctrl-C: "stream off" is
     # sent and meta.json written. Without this the device kept streaming and the next recorder
     # never got a fresh hello, so it had no logdb and printed "msg#N ?".
     import signal
     prev_term = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
-        os.write(fd, b"\r\n")
-        os.write(fd, b"stream off\r\n")   # a stream left on by a recorder that died: restart it for a new hello
-        end = clock() + 0.5                 # drain the old stream's tail without recording it
+        CONTROL(k2_remote.CDC_STOP)   # a stream left on by a recorder that died: restart it for a new hello
+        end = clock() + 0.5             # drain the old stream's tail without recording it
         while clock() < end:
             if select.select([fd], [], [], 0.05)[0]:
                 os.read(fd, 4096)
-        os.write(fd, cmd.encode())
+        r = CONTROL(k2_remote.CDC_START, mask=mask, hz=hz, history=history)
+        if r["err"]:
+            raise OSError(f"stream start refused: {r['err']}")
         t0, end_seen = clock(), None
         try:
             while a.seconds is None or clock() - t0 < a.seconds:
@@ -577,7 +588,7 @@ def record(a, clock=time.monotonic):
                         break
         except KeyboardInterrupt:
             pass
-        os.write(fd, b"stream off\r\n")
+        CONTROL(k2_remote.CDC_STOP)
         pump(1.0)
     finally:
         signal.signal(signal.SIGTERM, prev_term)
