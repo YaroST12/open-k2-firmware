@@ -689,7 +689,8 @@ struct PlanCtx {
 }  // namespace
 
 // The rows of one unit, in plan order. Pd and PdLow share the PD plan: the low programmable rows (below 5 V) are the PdLow unit.
-void plan_unit(Unit unit, const pd::SourceCaps& caps, Options o, const Input& in, AddRef out) {
+// `caps_p` is read by the PD units only: a legacy unit may pass none (replan_fc_rows).
+void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& in, AddRef out) {
     // Light (Options::level, with_level): VBUS stays at 5 V. The PD plan asks nothing: every PDO / APDO the source lists (the 5 V
     // one too) is one Advertised row naming the whole offer (by its top), read from the list in hand. Each legacy unit's first
     // 5 V row (its handshake) runs; every other offer is one Advertised row (a UFCS mode by its top, an SCP level inside the limits
@@ -788,6 +789,7 @@ void plan_unit(Unit unit, const pd::SourceCaps& caps, Options o, const Input& in
             }
             continue;
         }
+        const pd::SourceCaps& caps = *caps_p;   // a PD row: its unit was given the list
         // No source list: a self-powered K2 that heard PD in this attach knows the source gave it up (its caps went unanswered
         // while the K2 was PD-silent), which is a different finding from a charger that never advertised PD.
         if (!caps.valid) { plan_skip(ctx, s, in.self_powered && in.pd_seen_attach ? Reason::PdGaveUp : Reason::NoOffer); continue; }
@@ -933,14 +935,14 @@ void plan_unit(Unit unit, const pd::SourceCaps& caps, Options o, const Input& in
 // Row layout: the units in execution order, each with its own rows. The PD rows (Pd, PdLow) can be re-planned when the source list
 // arrives late (replan_pd); `placeholders` stands one unplanned row in for each PD unit until then.
 void plan_pd_unit(Unit u, const pd::SourceCaps& caps, Options o, const Input& in, AddRef add, bool placeholders) {
-    if (!placeholders) { plan_unit(u, caps, o, in, add); return; }
+    if (!placeholders) { plan_unit(u, &caps, o, in, add); return; }
     Step s; s.group = Group::Pd; s.algorithm = u == Unit::Pd ? Algorithm::Pd3Fixed : Algorithm::Pps; s.mv = u == Unit::Pd ? 5000 : 3300;
     add(s);
 }
 void plan_units(const pd::SourceCaps& caps, Options o, const Input& in, const UnitList& units, AddRef add, bool placeholders = false) {
     for (size_t n = 0; n < units.n; ++n) {
         if (mode(units.u[n]) == Mode::Pd) plan_pd_unit(units.u[n], caps, o, in, add, placeholders);
-        else plan_unit(units.u[n], caps, o, in, add);
+        else plan_unit(units.u[n], &caps, o, in, add);
     }
 }
 // A cheap fingerprint of the row layout (what each row is, not how it went), to tell an identical re-plan from a changed one.
@@ -1138,8 +1140,7 @@ size_t Runner::replan_fc_rows(const Input& in, size_t& first_out) {
     constexpr size_t kMaxFresh = 2 + 3 * ufcs::kMaxCaps;   // 5 V, three levels per mode, the step back to 5 V
     Step fresh[kMaxFresh];
     size_t nf = 0;
-    static const pd::SourceCaps none{};
-    plan_unit(u, none, opts_, in, [&](Step s) { if (nf < kMaxFresh) fresh[nf++] = s; });
+    plan_unit(u, nullptr, opts_, in, [&](Step s) { if (nf < kMaxFresh) fresh[nf++] = s; });
     size_t end = first;
     while (end < count_ && unit_of(steps_[end]) == u) ++end;
     const size_t tail = count_ - end, new_end = first + nf;
