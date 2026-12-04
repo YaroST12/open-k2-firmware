@@ -2409,7 +2409,10 @@ static void test_debug_link() {
     CHECK_EQ(f.link_arg, 0);
     CHECK_EQ(run(f, request(0x25, 4, {1}), r), 1);
     CHECK_EQ(f.link_arg, 1);
-    CHECK_EQ(run(f, request(0x25, 5, {2}), r), 1);
+    CHECK_EQ(run(f, request(0x25, 5, {2}), r), 1);   // op 2: the charger test's one-shot VBUS glitch
+    check_header(r, 0x25, 5, Status::Ok, 1);
+    CHECK_EQ(f.glitches, 1);
+    CHECK_EQ(run(f, request(0x25, 5, {3}), r), 1);
     check_header(r, 0x25, 5, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x25, 6, {}), r), 1);
     check_header(r, 0x25, 6, Status::BadLength, 0);

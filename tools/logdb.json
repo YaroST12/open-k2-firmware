@@ -879,6 +879,13 @@
   "882": "[LINK] present: Rd back, re-read %s (VBUS %d mV)\n",
   "883": "[LINK] present: cable %s, contract %d, Ra off\n",
   "884": "[LINK] present: done, asked %d, limited %d\n",
-  "885": "[UI] pd trigger: waking the charger for its offers\n"
+  "885": "[UI] pd trigger: waking the charger for its offers\n",
+  "886": "[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u sink=%u\n",
+  "887": "[CT] unsafe ended by stop vbus=%d\n",
+  "888": "[CT] pd row %u lost: vbus=%d session=%u/%u resets=%u/%u held=%u mv=%u\n",
+  "889": "[PD] release: %s\n",
+  "890": "[PD] release: VBUS %d mV, 5 V asked again (%u)\n",
+  "891": "[PD] release: no GoodCRC, Request again (%u)\n",
+  "892": "[TEST] debug vbus glitch: %d mV read as 0\n"
  }
 }

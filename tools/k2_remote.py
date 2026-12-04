@@ -42,7 +42,7 @@ CMD_CHARGER_SWEEP = 0x0F  # [on(1)] the PPS deep sweep of the next charger run (
 CMD_CHARGER_AVS_SWEEP = 0x54  # [on(1)] the AVS deep sweep of the next charger run (off at Light/Medium; Deep turns it on)
 CMD_CHARGER_SVOOC_CAP = 0x59  # [mode(1)] SuperVOOC ceiling stage of the next charger run; no payload reads mode + result
 CMD_GET_IDENTITY = 0x24  # source identity: VID/PID/bcd, SVIDs, vendor, Apple model
-CMD_DEBUG_LINK = 0x25     # debug: 1 hold the link attached, 0 detached (until the next rescan)
+CMD_DEBUG_LINK = 0x25     # debug: 1 hold the link attached, 0 detached (until the next rescan), 2 charger-test VBUS glitch
 CMD_DEBUG_PD_MSG = 0x23   # debug: feed one PD message (sop, header, data objects) to the parser
 CMD_DEBUG_CC_MATRIX = 0x26  # debug: set the CC switch matrix PC13/14/15
 CMD_DEBUG_VCONN = 0x27      # debug: VCONN_Swap experiment [op] 0 status, 1 swap, 2 off
@@ -5722,6 +5722,9 @@ def cmd_debug(link, a):
     if a.debug_cmd in ("detach", "attach"):
         link.call(CMD_DEBUG_LINK, bytes([1 if a.debug_cmd == "attach" else 0]))
         return {"link": a.debug_cmd}
+    if a.debug_cmd == "vbus-glitch":
+        link.call(CMD_DEBUG_LINK, bytes([2]))
+        return {"vbus_glitch": True}
     if a.debug_cmd == "cc-matrix":
         payload = bytes([a.v]) + (a.modes.to_bytes(2, "little") if a.modes is not None else b"")
         link.call(CMD_DEBUG_CC_MATRIX, payload)
@@ -6502,6 +6505,8 @@ def _render(name, r):
         return ("DFU_ENTER accepted: the K2 clears its app marker and resets into the "
                 "bootloader. Flash with tools/k2_flasher.py flash FILE (or hold MINUS while "
                 "plugging in if it does not show up).")
+    if name == "debug" and "vbus_glitch" in r:
+        return "vbus glitch armed: the charger test's next VBUS sample reads 0 mV (watch for [TEST] debug vbus glitch)"
     if name == "debug" and "link" in r:
         if r["link"] == "detach":
             return ("link held detached (a rescan releases it); the chip dropped Rd for 1.5 s, so the charger "
@@ -7001,6 +7006,7 @@ def build_parser():
                      help="load N synthetic PDOs (FIX/PPS/AVS mix), 0 = back to live caps")
     sds.add_parser("detach", help="pretend the charger was unplugged (stale data), until the next rescan")
     sds.add_parser("attach", help="pretend a charger is attached (live data), until the next rescan")
+    sds.add_parser("vbus-glitch", help="the running charger test reads its next VBUS sample as 0 mV, once (busy if none runs)")
     sdm = sds.add_parser("pd-msg", help="feed a raw PD message (header + data objects, hex) to the parser")
     sdm.add_argument("hex", help="little-endian wire bytes, e.g. 4f10 01a000ff")
     sdm.add_argument("--sop", choices=sorted(SOPS), default="sop", help="sop = source, sop1 = SOP', sop2 = SOP''")

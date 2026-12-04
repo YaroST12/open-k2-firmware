@@ -264,7 +264,7 @@ class Decoders(unittest.TestCase):
                 sent.append((cmd, payload))
                 return kr.parse_response(rsp(cmd, 1, 0, payload))
 
-        for word, val in (("detach", 0), ("attach", 1)):
+        for word, val in (("detach", 0), ("attach", 1), ("vbus-glitch", 2)):
             a = kr.build_parser().parse_args(["debug", word])
             kr.COMMANDS["debug"](Link(), a)
             self.assertEqual(sent[-1], (kr.CMD_DEBUG_LINK, bytes([val])))

@@ -134,6 +134,8 @@ struct Fake {
     int fake_n = -1; Status fake_status = Status::Ok;
     int link_arg = -1;
     Status debug_link(bool on) { calls++; link_arg = on; return Status::Ok; }
+    int glitches = 0;
+    Status debug_vbus_glitch() { calls++; ++glitches; return Status::Ok; }
     int cc_matrix_arg = -1; int cc_modes_arg = -1;
     Status debug_cc_matrix(uint8_t v, uint16_t m) { calls++; cc_matrix_arg = v; cc_modes_arg = m; return Status::Ok; }
     int vconn_op = -1;

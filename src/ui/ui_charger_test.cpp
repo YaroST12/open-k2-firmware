@@ -1089,7 +1089,13 @@ void ChargerTestSession::wait_abort() {
     release_run();
     set_stage(Stage::Review, kStartRow);
 }
-void ChargerTestSession::runner_tick(uint32_t now) { runner_.poll(input(now), fusb302::caps()); }
+namespace { bool g_vbus_glitch = false; }
+void ChargerTestSession::debug_vbus_glitch() { g_vbus_glitch = true; }
+void ChargerTestSession::runner_tick(uint32_t now) {
+    auto in = input(now);
+    if (g_vbus_glitch) { g_vbus_glitch = false; K2LOG("[TEST] debug vbus glitch: %d mV read as 0\n", int(in.vbus_mv)); in.vbus_mv = 0; }
+    runner_.poll(in, fusb302::caps());
+}
 void ChargerTestSession::poll(uint32_t now) {
     if (card_retry_) save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(card_retry_blk_));
     // The run owns the line in every phase, the unit cycle's Rd-off / VBUS-dark gaps included: the idle wake (a sleeping-port

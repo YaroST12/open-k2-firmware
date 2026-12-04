@@ -1907,6 +1907,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.eeprom_cal_clear(std::declval<std::span<const uint8_t, eeprom::kCalLen>>()) } -> std::same_as<eeprom::CalResult>;   // the one write: compare-and-swap of 12 fixed bytes
 #endif
     { b.debug_link(on) } -> std::same_as<Status>;
+    { b.debug_vbus_glitch() } -> std::same_as<Status>;   // DebugLink op 2: the running charger test's next VBUS sample reads 0 mV
     { b.log_enabled() } -> std::same_as<bool>;
     { b.set_log(on) } -> std::same_as<void>;
     { b.adc_raw() } -> std::same_as<AdcRawSnapshot>;
@@ -2589,7 +2590,8 @@ template <Backend B>
         return reply_status_or_byte(f, backend.debug_fake_pdos(p[0]), p[0]);
     case Cmd::DebugLink:
         if (p.size() != 1) return reply_bad_len(f);
-        if (p[0] > 1) return reply_bad_arg(f);
+        if (p[0] > 2) return reply_bad_arg(f);
+        if (p[0] == 2) return reply_status_or_byte(f, backend.debug_vbus_glitch(), p[0]);
         return reply_status_or_byte(f, backend.debug_link(p[0] != 0), p[0]);
     case Cmd::DebugPdMsg: {
         if (p.size() < 3) return reply_bad_len(f);

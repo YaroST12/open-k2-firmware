@@ -1693,9 +1693,9 @@ static void test_faults() {
         Fake f; ct::Runner r(f); r.start(f.caps, kPd, f.in, true);
         run_until(f, r, [&] { return f.pd_requests >= 1; }); f.tick(r, 600);
         if (mode == 0) f.in.inline_load = true;
-        if (mode == 1) ++f.in.session;
+        if (mode == 1) { ++f.in.session; f.in.pd.held = false; f.in.pd.state = pd::SinkState::Idle; }   // a new attach: the sink starts over
         if (mode == 2) f.in.vbus_mv = -1;
-        if (mode == 3) ++f.in.pd.source_hard_resets;
+        if (mode == 3) { ++f.in.pd.source_hard_resets; f.in.pd.held = false; f.in.pd.state = pd::SinkState::Idle; }   // as Sink::on_hard_reset_rx
         if (mode == 4) --f.caps.pdos[4].raw;   // current limit dropped on the row's own PDO (the 20 V one runs first)
         if (mode == 5) f.in.vbus_mv = 5501;
         f.tick(r, 100);
@@ -4112,6 +4112,58 @@ static void test_release_retried_until_sink_lets_go() {
     CHECK_EQ(g.releases - b2 >= 3, true);
     g.release_ok = true; g.tick(q, 1500);
     CHECK_EQ(q.state(), ct::State::Stopped);
+}
+// Soak 2026-12-04 (Baseus 140W, 2 of 228 runs): one VBUS reading under 1 V while a PD row held its level (same attach, no reset)
+// took the row's retry path, which took the contract for gone and never asked the sink to let go. VBUS stayed up, the sink stayed
+// held (its keep-alives went on), the run ended Unsafe 10 s later and stayed busy. The release follows the sink's own state.
+static void test_pd_row_vbus_glitch_still_releases_the_held_contract() {
+    Fake f; f.step_ms = 10; ct::Runner r(f); r.start(f.caps, kPd, f.in, true);
+    for (unsigned n = 0; n < 3000 && !(f.pd_requests == 2 && r.state() == ct::State::Holding); ++n) f.tick(r, 10);
+    CHECK_EQ(r.state(), ct::State::Holding);
+    CHECK_EQ(f.in.pd.held, true);
+    const int mv = f.in.vbus_mv, base = f.releases, requests = f.pd_requests;
+    f.in.vbus_mv = 400; f.tick(r, 10);   // one bad sample, the output never moved
+    if (f.in.vbus_mv == 400) f.in.vbus_mv = mv;   // (the fake follows a release at once)
+    f.tick(r, 1000);
+    CHECK_EQ(f.releases > base, true);
+    CHECK_EQ(r.state() != ct::State::Unsafe && r.state() != ct::State::Releasing, true);   // back at 5 V and on to the retry
+    f.tick(r, 90000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.pd_requests > requests, true);   // the row was asked again from 5 V
+}
+static Fake epr_run_fake();
+// The same in EPR (run-01: the EPR AVS row held at 15 V, the sink's EPR keep-alives and AVS re-request going on): the release still
+// goes to the sink, and the run goes on from 5 V.
+static void test_epr_row_vbus_glitch_still_releases_the_held_contract() {
+    Fake f = epr_run_fake(); f.step_ms = 10; ct::Runner r(f);
+    r.start(f.caps, {.selected = ct::bit(A::Epr)}, f.in, true);
+    for (unsigned n = 0; n < 30000 && !(f.in.pd.epr_mode && f.in.pd.mv > 20000 && r.state() == ct::State::Holding); ++n) f.tick(r, 10);
+    CHECK_EQ(r.state(), ct::State::Holding);
+    CHECK_EQ(f.in.pd.epr_mode && f.in.pd.held, true);
+    const int mv = f.in.vbus_mv, base = f.releases;
+    f.in.vbus_mv = 400; f.tick(r, 10);
+    if (f.in.vbus_mv == 400) f.in.vbus_mv = mv;
+    f.tick(r, 1000);
+    CHECK_EQ(f.releases > base, true);
+    f.tick(r, 240000);
+    CHECK_EQ(r.state(), ct::State::Done);
+}
+// Unsafe stays the end state while VBUS is up, but an explicit stop (BACK, the remote stop) ends it: the sink is asked once more,
+// the run stops with its reason, and START works again (the soak needed a host `pd release` for that).
+static void test_stop_ends_an_unsafe_run() {
+    Fake f; ct::Runner r(f); r.start(f.caps, kPd, f.in, true);
+    for (unsigned n = 0; n < 150 && f.pd_requests < 2; ++n) f.tick(r, 100);
+    f.release_ok = false; r.cancel(f.in); f.tick(r, 9000);
+    CHECK_EQ(r.state(), ct::State::Unsafe);
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::Busy);
+    const int base = f.releases;
+    r.cancel(f.in);
+    CHECK_EQ(r.state(), ct::State::Stopped);
+    CHECK_EQ(r.reason(), ct::Reason::Release);
+    CHECK_EQ(r.busy(), false);
+    CHECK_EQ(f.releases, base + 1);   // the sink still held 15 V: asked once more
+    f.release_ok = true; f.in.vbus_mv = 5000; f.in.pd.held = false; f.in.pd.state = pd::SinkState::Ready; f.in.pd.mv = 5000;
+    CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
 }
 static constexpr ct::Options kQc2{.selected = ct::bit(A::Qc2)};
 static unsigned count_verdict_any(const ct::Runner& r, ct::Verdict v) {
@@ -9596,6 +9648,8 @@ int main() {
     test_dark_source_that_returns_is_not_a_change(); test_apdo_current_grow_is_not_offers_changed(); test_dark_source_that_never_returns_is_source_lost(); test_pd_row_cut_twice_by_hard_resets_fails_and_the_run_goes_on(); test_ordinary_pd_row_answered_by_a_source_hard_reset_is_retried_once(); test_ordinary_pd_row_cut_by_a_second_source_hard_reset_fails_with_the_reason(); test_pps_low_step_landing_below_the_band_fails_only_that_row();
     test_low_programmable_rows_are_planned_last(); test_latch_off_at_the_low_step_ends_done_with_a_reason(); test_latch_off_that_returns_is_not_shut_off(); test_cut_that_recovers_on_its_own_is_recorded_as_such(); test_no_request_into_an_invalid_list_after_a_recovered_cut(); test_every_reason_has_a_name(); test_every_failure_kind_has_a_capture_reason();
     test_skip_while_held_releases_before_done(); test_release_retried_until_sink_lets_go();
+    test_pd_row_vbus_glitch_still_releases_the_held_contract(); test_epr_row_vbus_glitch_still_releases_the_held_contract();
+    test_stop_ends_an_unsafe_run();
     test_vivo_plan_runs_the_engine();
     test_pd_bundles();
     test_source_probe_costs_at_most_a_second(); test_source_probe_only_in_a_pd_contract_and_once(); test_source_probe_skipped_without_a_contract(); test_source_probe_not_ended_in_the_tick_it_starts();
