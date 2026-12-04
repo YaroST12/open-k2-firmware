@@ -835,5 +835,26 @@ class GateSkips(unittest.TestCase):
         g.SKIPPED.pop()
 
 
+class ImageFree(unittest.TestCase):
+    # .data loads at _sidata; the image ends after its bytes. 2028 B free is the measured compat-trim build.
+    SYM = {"_sidata": 0x080CA478, "_sdata": 0x20000000, "_edata": 0x2000039C}
+
+    def test_free_is_app_end_minus_image_end(self):
+        line, warn, err = g.image_free(self.SYM)
+        self.assertEqual(line, "  image free 2028 B (to 0x080CB000)")
+        self.assertTrue(warn)
+        self.assertFalse(err)
+
+    def test_thresholds(self):
+        at = lambda free: g.image_free({**self.SYM, "_sidata": g.APP_END - 0x39C - free})[1:]
+        self.assertEqual(at(4096), (False, False))
+        self.assertEqual(at(4095), (True, False))
+        self.assertEqual(at(512), (True, False))
+        self.assertEqual(at(511), (False, True))
+
+    def test_missing_symbols_are_an_error(self):
+        self.assertTrue(g.image_free({})[2])
+
+
 if __name__ == "__main__":
     unittest.main()

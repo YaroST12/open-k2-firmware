@@ -22,7 +22,8 @@
  10 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
             g++ and once with clang (extras: float casts, local bounds, sign change); any report from our code or any
             failed test fails; incremental in build/san-gcc and build/san-clang
- 11 size    report against tools/size_baseline.txt; over +5 % text is a WARNING, not a failure
+ 11 size    report against tools/size_baseline.txt; over +5 % text is a WARNING, not a failure. Also "image free N B"
+            (0x080CB000 minus the image end): a WARNING under 4096 B, a failure under 512 B
  12 perf    the on-device `selftest` (3 runs, per-check minimum cycles) against tools/perf_baseline.json, on the build
             that is ON the K2 now (the gate runs before a flash and never flashes): fails on a FAIL line, a zw 1 -> 0,
             or a check slower than baseline + tolerance; SKIPPED (never failed, repeated after "GATE PASSED") when no
@@ -250,6 +251,21 @@ def parse_baseline(text):
     return {k: int(v) for k, v in d.items()}
 
 
+APP_END = 0x080CB000           # link.ld FLASH end: littlefs starts here, the image cannot grow past it
+FREE_WARN = 4096               # image free below this: WARNING
+FREE_FAIL = 512                # image free below this: the gate fails
+
+
+def image_free(sym):
+    """(line, warn, fail) for the flash left between the image end (.data's load bytes end it) and APP_END."""
+    try:
+        end = sym["_sidata"] + sym["_edata"] - sym["_sdata"]
+    except KeyError as e:
+        return f"  image free: {e.args[0]} missing from the ELF", False, True
+    free = APP_END - end
+    return f"  image free {free} B (to 0x{APP_END:08X})", FREE_FAIL <= free < FREE_WARN, free < FREE_FAIL
+
+
 def size_report(now, base):
     lines, warn = [], False
     for k in ("text", "data", "bss"):
@@ -454,6 +470,12 @@ def step_size():
     if warn:
         print(f"  WARNING: text grew more than {SIZE_WARN_PCT:g} % over the baseline. Explain the growth "
               "in the commit body (Key Changes), or update the baseline if it is intended.")
+    line, low, fail = image_free(parse_symbols(docker_tool("arm-none-eabi-nm", ELF)))
+    print(line)
+    if fail:
+        raise GateError(f"image free under {FREE_FAIL} B: the next feature cannot link; trim flash first")
+    if low:
+        print(f"  WARNING: image free under {FREE_WARN} B")
 
 
 def sanitize_errors(log):
