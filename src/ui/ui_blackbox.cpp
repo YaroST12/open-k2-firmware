@@ -9,6 +9,7 @@
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/pd/pd_vdm.hpp"
 #include "k2/ui/ui_pages.hpp"
+#include "k2/ui/text.hpp"
 #include "k2/ui/ui_widgets.hpp"
 #include "k2/ui/ui_style.hpp"
 
@@ -17,37 +18,32 @@ namespace k2 {
 namespace {
 namespace view = pdtrace::view;
 
-// Timeline geometry (content surface coordinates; adapts to 208x240 portrait and 240x208 landscape).
-constexpr int16_t kTlHeadY = 4, kStripBoxY = 36, kStripBoxH = 22;
-constexpr int16_t kStripX = 8, kStripY = 38, kStripH = 18;
-constexpr int16_t kTlY = 62, kTlRowH = 18;
-constexpr int16_t kEmptyListY = 74;     // the Live link row under the empty-page text
-// Link page: a heading line at y=4, then five key/value rows (value column starts at x92).
-constexpr kit::KvLayout kLinkLayout = {26, kit::kRowH, 6, &kLabelFont, nullptr, 92, 16, Align::Left};
+// Timeline geometry (content surface coordinates, 208 x 240; the landscape map squeezes it into 240 x 208): the head lines,
+// a rule, the VBUS strip, a rule, then the event rows (dense, a tighter pitch: one line each, no note).
+constexpr int16_t kHeadY = 2, kHeadY2 = 15, kStripBoxY = 28, kStripBoxH = 29;
+constexpr int16_t kStripX = 8, kStripY = 30, kStripH = 24;
+constexpr int16_t kTlY = 58, kTlRowH = 14;
+constexpr int16_t kTlEventX = 60;   // the time since the previous event right-aligned in view::kDtCells, then the event
+static_assert(kit::kDenseMarkX + static_cast<int>(view::kDtCells) * kLabelAdv < kTlEventX, "the timeline's time runs into its event");
+// Link page: a font-12 heading at y2, then five dense key/value rows (value column from x84).
+constexpr kit::KvLayout kLinkLayout = {16, kit::kDenseRowH, 6, &kLabelFont, &kLabelFont, 84, 19, Align::Left};
+static_assert(84 + 19 * 6 <= kit::kDenseTailX, "a link value runs off the page");
 
-// A capture row is the trigger name (the tail is a time span of at most 7 cells and a gap) in the kit row's text box.
+// A capture row: the trigger's marker and name, then "#id span" at kCapIdX (span right-aligned in kCapIdCells), the age right.
+constexpr int16_t kCapIdX = 98;
+constexpr std::size_t kCapIdCells = 10, kAgeCells = 3;
 constexpr const char *kTriggerNames[] = {K2_P("Contract"), K2_P("Hard reset"), K2_P("VBUS dip"), K2_P("Detach"), K2_P("D+/D- edges"), K2_P("6 A refused"), "-"};
-static_assert(all_fit_p(kTriggerNames, kSmallAdvPx, kit::kTailX - 8 - 7 * kSmallAdvPx - kit::kTextX), "a trigger name is wider than its row");
+static_assert(all_fit_p(kTriggerNames, kLabelAdv, kCapIdX - kLabelAdv - kit::kDenseTextX), "a trigger name runs into the capture id");
+static_assert(kCapIdX + static_cast<int>((kCapIdCells + 1 + kAgeCells) * kLabelAdv) <= kit::kDenseTailX, "a capture row's id, span and age overrun it");
 constexpr const char *kLinkNames[] = {"USB", K2_P("Thunderbolt"), K2_P("DisplayPort"), K2_P("Cable"), K2_P("Partner USB")};
-static_assert(all_fit_p(kLinkNames, 6, 92 - 6 - 6), "a link key is wider than its column");
+static_assert(all_fit_p(kLinkNames, kLabelAdv, 84 - 6 - 6), "a link key is wider than its column");
 
-struct TrigMeta { const char *name; uint16_t color; Icon icon; };
-constexpr TrigMeta kTrigMeta[7] = {
-    {kTriggerNames[6], kDim,     Icon::Info},   // None = 0
-    {kTriggerNames[0], kDim,     Icon::Pd},     // Contract = 1
-    {kTriggerNames[1], kError,   Icon::Warn},   // HardReset = 2
-    {kTriggerNames[2], kCaution, Icon::Wave},   // VbusDip = 3
-    {kTriggerNames[3], kDim,     Icon::Plug},   // Detach = 4
-    {kTriggerNames[4], kDim,     Icon::Usb},    // Edges = 5
-    {kTriggerNames[5], kError,   Icon::Cross},  // Refusal = 6
-};
-const TrigMeta &trig_meta(pdtrace::Trigger t) {
-    const unsigned i = static_cast<unsigned>(t);
-    return kTrigMeta[i < 7 ? i : 0];
-}
-const char *trigger_name(pdtrace::Trigger t) { return trig_meta(t).name; }
-uint16_t trigger_color(pdtrace::Trigger t) { return trig_meta(t).color; }
-Icon trigger_icon(pdtrace::Trigger t) { return trig_meta(t).icon; }
+// The trigger's marker by its weight: a hard reset or a refusal red, a VBUS dip amber, the rest the dim empty mark.
+constexpr kit::Verdict kTrigVerdict[7] = {kit::Verdict::None, kit::Verdict::None, kit::Verdict::Fail, kit::Verdict::Partial,
+                                          kit::Verdict::None, kit::Verdict::None, kit::Verdict::Fail};
+unsigned trig_index(pdtrace::Trigger t) { const unsigned i = static_cast<unsigned>(t); return i < 7 ? i : 0; }
+const char *trigger_name(pdtrace::Trigger t) { const unsigned i = trig_index(t); return kTriggerNames[i ? i - 1 : 6]; }
+kit::Verdict trigger_verdict(pdtrace::Trigger t) { return kTrigVerdict[trig_index(t)]; }
 
 // "05AC:1234 Apple" / "67W 5PDO+2PPS" / "?": the key text and, apart, the vendor name (may be empty).
 struct KeyText {
@@ -148,23 +144,24 @@ int BlackBoxPage::sel_row() const {
     if (sel_slot_ != kLive)
         for (int i = 0; i < nrows_; i++)
             if (!rows_[i].header && rows_[i].slot == sel_slot_) return i;
-    return nrows_;
+    return live_row();
 }
 
-// Row i of the list: a group header (the key and vendor dim, the capture count at the right), a capture (icon of the
-// trigger, its name, the time span; the open row adds the sequence number and the message count) or, last, the live link.
+// Row i of the list: a group heading (the key and vendor dim, the capture count at the right), a capture (the trigger's
+// marker and name, "#id span" in a fixed column, the age at the right) or, last, the live link.
 void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     auto &p = *static_cast<BlackBoxPage *>(ctx);
     // The RowSpec views the page scratch (shared with the timeline's strip columns, which the list never needs).
     char *const abuf = p.sc_.row.a, *const tbuf = p.sc_.row.tail;
     constexpr std::size_t acap = sizeof p.sc_.row.a, tcap = sizeof p.sc_.row.tail;
-    out.marker = kit::Marker::Icon;
     if (i >= p.nrows_) {
-        out.section_before = p.nrows_ > 0;
-        out.icon = Icon::Cable;
+        if (i == 0) {   // no captures: a heading says why, the live row under it
+            out.section_before = true;
+            out.text = fs::rings_ready() ? K2_PSV("No captures yet") : K2_PSV("Storage off: not kept");
+            return;
+        }
         out.text = K2_PSV("Live link");
-        out.tail = pdtrace::live_link().any() ? "seen"sv : K2_PSV("not seen");
         out.chevron = true;
         return;
     }
@@ -175,63 +172,56 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
         StrBuf<acap> a;
         StrBuf<tcap> t;
         a.put(std::string_view(k.key, k.n));
-        if (k.vendor[0] && text_cells(std::string_view(k.key, k.n)) + 1 + text_cells(k.vendor) <= 20) a.put(" ").put(k.vendor);
+        if (k.vendor[0] && text_cells(std::string_view(k.key, k.n)) + 1 + text_cells(k.vendor) <= 23) a.put(" ").put(k.vendor);
         t.put_char('x').put_u32(r.count);
-        out.section_before = i > 0;
-        out.marker = kit::Marker::None;
+        out.section_before = true;   // dense: the group heading
         out.text = pg::stash_str(abuf, acap, a.view());
-        out.text_color = k.identity ? kText : kDim;
         out.tail = pg::stash_str(tbuf, tcap, t.view());
         return;
     }
     const auto info = pdtrace::capture_info(r.slot);
-    CaptureParts cp;
-    capture_parts(cp, info, pdtrace::capture_data(r.slot));
-    out.icon = trigger_icon(info.trigger);
-    out.marker_color = trigger_color(info.trigger);
-    out.chevron = true;
+    out.marker = kit::Marker::Verdict;
+    out.state = static_cast<uint8_t>(trigger_verdict(info.trigger));
     strpack::assign_sv(out.text, trigger_name(info.trigger));
-    if (cp.rec) {
+    if (info.filling) {
         out.tail = "REC"sv;
         out.tail_color = kCaution;
         return;
     }
-    StrBuf<acap> a;
-    a.put(cp.seq).put("  ").put(cp.count);
-    out.tail = pg::stash_str(tbuf, tcap, cp.span);
-    out.note = pg::stash_str(abuf, acap, a.view());
-}
-
-void BlackBoxPage::paint_empty_text() {
-    const Surface &c = ctx_.content;
-    if (!fs::rings_ready()) {   // rings off (k2::fs::storage): captures are not kept
-        gfx_text(c, kSmall, 8, 12, K2_PSV("Storage off"), kCaution, kBg);
-        gfx_text(c, kLabelFont, 8, 34, K2_PSV("Captures are not saved."), kDim, kBg);
-        gfx_text(c, kLabelFont, 8, 48, K2_PSV("k2_remote memory tells why."), kDim, kBg);
-        return;
+    CaptureParts cp;
+    capture_parts(cp, info, pdtrace::capture_data(r.slot));
+    StrBuf<acap> a;   // "#2479 4.2s": the span right-aligned in the id column
+    a.put(cp.seq).put_char(' ');
+    while (a.size() + cp.span.size() < kCapIdCells) a.put_char(' ');
+    a.put(cp.span);
+    out.col2 = pg::stash_str(abuf, acap, a.view());
+    if (!info.stored) {   // the age, coarse so the row stays still: "<1m", "46m", "2h", "3d" (a capture read back from flash has none)
+        const uint32_t m = info.age_ms / 60000;
+        StrBuf<tcap> t;
+        if (m == 0) t.put("<1m");
+        else if (m < 60) t.put_u32(m).put_char('m');
+        else if (m < 24 * 60) t.put_u32(m / 60).put_char('h');
+        else t.put_u32(std::min<uint32_t>(m / (24 * 60), 99)).put_char('d');
+        out.tail = pg::stash_str(tbuf, tcap, t.view());
     }
-    gfx_text(c, kSmall, 8, 12, K2_PSV("No captures yet"), kText, kBg);
-    gfx_text(c, kLabelFont, 8, 34, K2_PSV("Contract, hard reset,"), kDim, kBg);
-    gfx_text(c, kLabelFont, 8, 48, K2_PSV("VBUS dip or detach"), kDim, kBg);
 }
 
 void BlackBoxPage::paint_list() {
     const Surface &c = ctx_.content;
-    const bool empty = nrows_ == 0;
-    if (bound_ != (empty ? 1 : 0)) {                  // first paint, or the list became empty / non-empty
+    if (bound_ != 0) {                                // first paint
         if (!ctx_.blank) pg::clear_body(c);   // a blank screen is kBg already
-        if (empty) paint_empty_text();
-        ctx_.rows.init(c, empty ? kEmptyListY : kit::kBodyY, row_fn, this);
+        ctx_.rows.init_dense(c, kit::kBodyY, row_fn, this, kit::kDenseRowH, kCapIdX);
         ctx_.rows.invalidate();
-        bound_ = empty ? 1 : 0;
+        bound_ = 0;
     }
-    ctx_.rows.set_count(nrows_ + 1);                  // the groups and captures, then the live row
+    ctx_.rows.set_count(live_row() + 1);              // the groups and captures (or the empty heading), then the live row
     ctx_.rows.select(sel_row());
     ctx_.rows.draw(ctx_.now, ctx_.budget);
 }
 
 // ---- timeline -----------------------------------------------------------------------------------
 
+// Two font-12 lines: the trigger's marker and name, its #id dim, "4.2s 118 msg" dim at the right; then the group key dim.
 void BlackBoxPage::paint_timeline_head() {
     const Surface &c = ctx_.content;
     const auto info = pdtrace::capture_info(slot_);
@@ -241,31 +231,18 @@ void BlackBoxPage::paint_timeline_head() {
     const std::string_view at = cp.rec ? std::string_view("REC") : cp.all;
     uint32_t sig = pg::mix_str(at);
     sig = pg::mix_str(sig, std::string_view(k.key, k.n));
-    sig = pg::mix_cstr(sig, k.vendor);
     sig = mix_u32(sig, static_cast<uint8_t>(info.trigger));
     if (head_painted_ && sig == head_sig_) return;
-    gfx_fill(c, 0, kTlHeadY, c.w, static_cast<int16_t>(kStripBoxY - kTlHeadY), kBg);
-    draw_icon(c, 6, kTlHeadY + 2, trigger_icon(info.trigger), trigger_color(info.trigger), kBg);
-    gfx_text(c, kSmall, 24, kTlHeadY, trigger_name(info.trigger), kText, kBg);
-    const int16_t right = static_cast<int16_t>(c.w - 8);
-    if (info.filling) {
-        const int w = kit::chip_w("REC");
-        kit::draw_chip(c, static_cast<int16_t>(right - w), kTlHeadY + 1, "REC", kCaution, kBg);
-    } else {
-        const int w = static_cast<int>(at.size()) * kLabelFont.adv;
-        gfx_text(c, kLabelFont, static_cast<int16_t>(right - w), kTlHeadY + 3, at, kDim, kBg);
-    }
-    const int avail = (right - 8) / kLabelFont.adv;
-    std::size_t kn = std::min<std::size_t>(k.n, static_cast<std::size_t>(avail));
-    gfx_text(c, kLabelFont, 8, kTlHeadY + 19, std::string_view(k.key, kn), k.identity ? kText : kDim, kBg);
-    if (k.vendor[0]) {
-        const int room = avail - static_cast<int>(kn) - 1;
-        std::string_view v(k.vendor);
-        if (room > 0) {
-            if (static_cast<int>(v.size()) > room) v = v.substr(0, static_cast<std::size_t>(room));
-            gfx_text(c, kLabelFont, static_cast<int16_t>(8 + (kn + 1) * kLabelFont.adv), kTlHeadY + 19, v, kDim, kBg);
-        }
-    }
+    gfx_fill(c, 0, 0, c.w, kStripBoxY, kBg);
+    kit::draw_verdict(c, kit::kDenseMarkX, kHeadY + 1, kit::kDenseMark, kit::kDenseMark, trigger_verdict(info.trigger), {}, kBg);
+    std::string_view name;
+    strpack::assign_sv(name, trigger_name(info.trigger));
+    gfx_text(c, kLabelFont, kit::kDenseTextX, kHeadY, name, kText, kBg);
+    const std::string_view right = cp.rec ? at : at.substr(std::min(at.size(), cp.seq.size() + 1));   // "4.2s 118 msg"
+    gfx_text(c, kLabelFont, kit::kDenseTextX, kHeadY, cp.seq, kDim, kBg, static_cast<int16_t>(text_width(kLabelFont, name) + kLabelAdv));
+    gfx_text(c, kLabelFont, static_cast<int16_t>(kit::kDenseTailX - text_width(kLabelFont, right)), kHeadY, right,
+             cp.rec ? kCaution : kDim, kBg);
+    gfx_text(c, kLabelFont, kit::kDenseMarkX, kHeadY2, std::string_view(k.key, k.n), kDim, kBg);   // the group key (the list names the vendor)
     head_painted_ = true;
     head_sig_ = sig;
 }
@@ -281,7 +258,7 @@ void BlackBoxPage::paint_link() {
     for (int i = 0; i < 5; i++) sig = pg::mix_cstr(sig, rows[i]);
     if (link_painted_ && sig == link_sig_) return;
     pg::clear_body(c);
-    gfx_text(c, kSmall, 8, kTlHeadY, link_live_ ? K2_PSV("Live link") : std::string_view("Link"), kText, kBg);
+    gfx_text(c, kLabelFont, kit::kDenseMarkX, kHeadY, link_live_ ? K2_PSV("Live link") : std::string_view("Link"), kText, kBg);
     for (int i = 0; i < 5; i++) {
         const bool seen = rows[i][0] != 0;
         std::string_view key, val = K2_PSV("not seen");
@@ -304,7 +281,7 @@ void BlackBoxPage::draw_strip() {
     const view::Strip st =
         view::vbus_strip(recs, std::span<uint8_t>(sc_.heights, size_t(strip_w_)), uint8_t(kStripH - 1));
     if (!st.valid) {
-        gfx_text(c, kLabelFont, kStripX, kStripY + 3, K2_PSV("no VBUS samples"), kDim, kBg);
+        gfx_text(c, kLabelFont, kStripX, kStripY + 6, K2_PSV("no VBUS samples"), kDim, kBg);
         return;
     }
     for (int x = 0; x < strip_w_; x++) {
@@ -316,28 +293,20 @@ void BlackBoxPage::draw_strip() {
     gfx_fill(c, int16_t(kStripX + mx), kStripY, 1, kStripH, kCaution);
 }
 
-void BlackBoxPage::draw_line_row(void *self, int index, const Rect &, bool, Field &f) {
-    const BlackBoxPage &p = *static_cast<const BlackBoxPage *>(self);
+// One event: the time since the previous one right-aligned and dim, then the event: received white ("RX SrcCap"), sent in
+// the focus cyan ("TX Request"), an event (a reset, a failed send, attach or detach) red.
+void BlackBoxPage::tl_row_fn(void *self, int index, bool, kit::RowSpec &out) {
+    auto &p = *static_cast<BlackBoxPage *>(self);
     view::Row r;
-    char buf[32];
-    size_t n = 0;
-    uint16_t col = kDim;
-    if (view::row_at(p.data(), size_t(index), r)) {
-        n = view::format_row(r, buf);
-        // Power flows source -> K2: a message that came in goes the same way (kFlow green), one the K2 sent goes against it (dim).
-        // Both lead with an arrow; the unit colours stay on the values. An event keeps its exception colour.
-        col = r.dir == '!' ? kError : r.dir == '<' ? kFlow : kDim;
-    }
-    f.set_colors(col, kBg);
-    if (n > 1 && (buf[0] == '<' || buf[0] == '>')) {   // the arrow is one cell: three bytes of UTF-8 for the one the row shows
-        char row[40];
-        static constexpr char kIn[] = "\xE2\x86\x90", kOut[] = "\xE2\x86\x92";   // left (received), right (sent)
-        std::memcpy(row, buf[0] == '<' ? kIn : kOut, 3);
-        std::memcpy(row + 3, buf + 1, n - 1);
-        f.draw(std::string_view(row, n + 2));
-        return;
-    }
-    f.draw(std::string_view(buf, n));
+    if (!view::row_at(p.data(), size_t(index), r)) return;
+    char *const a = p.sc_.row.a, *const t = p.sc_.row.tail;
+    out.text = std::string_view(t, view::format_dt(r, std::span<char>(t, sizeof p.sc_.row.tail)));
+    out.text_color = kDim;
+    std::size_t k = 0;
+    if (r.dir != '!') { a[k++] = r.dir == '<' ? 'R' : 'T'; a[k++] = 'X'; a[k++] = ' '; }
+    for (const char *s = r.name; *s && k < sizeof p.sc_.row.a; s++) a[k++] = *s;
+    out.col2 = std::string_view(a, k);
+    out.marker_color = r.dir == '!' ? kError : r.dir == '>' ? kFocus : kText;   // dense, no marker: col2's ink
 }
 
 // ---- page ---------------------------------------------------------------------------------------
@@ -349,21 +318,14 @@ void BlackBoxPage::enter_mode(Mode m) {
     bound_ = -1;
     head_painted_ = false;
     link_painted_ = false;
-    foot_.invalidate();
+    ctx_.rows.detach();
     if (m == Mode::Timeline) {
-        const int vis = std::max(1, std::min(ListView::kMaxRows, (int(c.h) - kTlY) / kTlRowH));
-        ctx_.rows.detach();
-        ListView &lv = ctx_.rows.raw();
-        lv.init(c, 6, kTlY, 21, kTlRowH, vis, kSmall, &BlackBoxPage::draw_line_row, this);
-        lv.set_count(int(view::count_rows(data())), false);
-        lv.set_offset(tl_offset_);
+        ctx_.rows.init_dense(c, kTlY, &BlackBoxPage::tl_row_fn, this, kTlRowH, kTlEventX);
         strip_w_ = std::min<int>(kStripMax, std::max(16, int(c.w) - 16));
         strip_dirty_ = true;
         shown_len_ = 0xFFFF;
-        lv.invalidate();
     } else if (m == Mode::List) {
-        ctx_.rows.detach();
-        tl_offset_ = 0;
+        tl_sel_ = 0;
     }
 }
 
@@ -387,14 +349,14 @@ void BlackBoxPage::update(uint32_t) {
     if (info.len != shown_len_) {          // still recording, or replaced: recount and repaint
         shown_len_ = info.len;
         strip_dirty_ = true;
-        ctx_.rows.raw().invalidate();
+        ctx_.rows.invalidate();
     }
     if (strip_dirty_) { draw_strip(); strip_dirty_ = false; }
-    ListView &lv = ctx_.rows.raw();
-    lv.set_count(int(view::count_rows(data())));
-    lv.draw(ctx_.now, ctx_.budget);
-    const ListState &st = lv.state();
-    tl_offset_ = st.offset;
+    const int n = int(view::count_rows(data()));
+    tl_sel_ = std::clamp(tl_sel_, 0, std::max(0, n - 1));
+    ctx_.rows.set_count(n);
+    ctx_.rows.select(tl_sel_);
+    ctx_.rows.draw(ctx_.now, ctx_.budget);
 }
 
 bool BlackBoxPage::on_event(Event e) {
@@ -414,7 +376,7 @@ bool BlackBoxPage::on_event(Event e) {
                 enter_mode(Mode::Link);
             } else {
                 slot_ = sel_slot_;
-                tl_offset_ = 0;
+                tl_sel_ = 0;
                 enter_mode(Mode::Timeline);
             }
             update(ctx_.now);
@@ -442,9 +404,12 @@ bool BlackBoxPage::on_event(Event e) {
         update(ctx_.now);
         return true;
     }
-    const bool handled = scroll_event(ctx_.rows.raw(), e, ctx_.now);
-    if (handled) tl_offset_ = ctx_.rows.state().offset;
-    return handled;
+    if (e.button == Button::Plus || e.button == Button::Minus) {   // the focus walks the events; the window follows it
+        tl_sel_ += e.button == Button::Plus ? 1 : -1;
+        update(ctx_.now);
+        return true;
+    }
+    return false;
 }
 
 Strip BlackBoxPage::labels() const {
@@ -453,9 +418,12 @@ Strip BlackBoxPage::labels() const {
         int pos = norder_;
         for (uint8_t k = 0; k < norder_; k++) if (order_[k] == sel_slot_) pos = k;
         l = list_strip(l, pos, norder_ + 1);
+    } else if (mode_ == Mode::Timeline) {
+        l = list_strip(l, tl_sel_, int(view::count_rows(data())));   // not the list's count: a capture pass asks before update()
+    } else {
+        l[Button::Minus] = l[Button::Plus] = sl::None;   // five static rows: no cursor, no arrows
     }
-    if (mode_ == Mode::Link) l[Button::Minus] = l[Button::Plus] = sl::None;   // five static rows: no cursor, no arrows
-    l[Button::Ok] = mode_ == Mode::List ? sl::Open : mode_ == Mode::Timeline ? sl::Link : mode_ == Mode::Link ? sl::Dim : sl::None;
+    l[Button::Ok] = mode_ == Mode::List ? sl::Open : mode_ == Mode::Timeline ? sl::Link : sl::Dim;
     return l;
 }
 
@@ -463,7 +431,6 @@ void BlackBoxPage::invalidate() {
     ctx_.rows.invalidate();
     bound_ = -1;
     head_painted_ = false;
-    foot_.invalidate();
     link_painted_ = false;
     strip_dirty_ = true;
 }

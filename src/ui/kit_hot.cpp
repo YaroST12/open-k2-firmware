@@ -15,13 +15,23 @@ namespace {
 constexpr int kTailMaxPx = 112;
 constexpr int16_t kChevW = 6;
 constexpr int kMaxHoles = 6;
+// The row geometry of the two looks: the default (font 16, kRowH) and the dense (font 12, kDenseRowH; a tighter pitch keeps
+// the 16 px offsets, its rows carry no note).
+struct RowGeo {
+    const Font *font;
+    int16_t tail_x, mark_x, mark, mark_dy, note_dy, col2_gap;
+};
+K2_HOT_DATA const RowGeo kRowGeo[2] = {
+    {&font_16, kTailX, kMarkX, kMarkSize, 7, kNoteDy, 4},
+    {&font_12, kDenseTailX, kDenseMarkX, kDenseMark, (kDenseRowH - kDenseMark) / 2 + 1, kDenseRowH + 1, 2},
+};
 
 // Where a tail of `vw` px starts so it ends on kTailX. The landscape map stretches origins but not glyphs, so the logical
 // kTailX - vw would end further left the wider the text: anchor on the mapped right edge instead (to within a source column).
-int16_t tail_origin(const Surface &s, int16_t y, int vw) {
-    const int plain = kTailX - vw;
+int16_t tail_origin(const Surface &s, int16_t y, int vw, int16_t tail_x) {
+    const int plain = tail_x - vw;
     if (!ContentViewport::scaled()) return static_cast<int16_t>(plain);
-    const int edge = ContentViewport::mapped_rect({static_cast<int16_t>(s.x + kTailX), static_cast<int16_t>(s.y + y), 1, 1}).x;
+    const int edge = ContentViewport::mapped_rect({static_cast<int16_t>(s.x + tail_x), static_cast<int16_t>(s.y + y), 1, 1}).x;
     const int col = ContentViewport::source_x(edge - vw);
     return static_cast<int16_t>(col < 0 ? plain : col - s.x);
 }
@@ -405,10 +415,19 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     const Surface &s = self->surf_;
     RowSpec sp;
     self->fn_(self->ctx_, index, hi, sp);
-    const int16_t y = r.y;
+    // The dense look (init_dense): font 12, the dense columns, a heading row, col2 after the text or in the list's column.
+    const bool dense = self->dense_, head = dense && sp.section_before;
+    const RowGeo &g = kRowGeo[dense];
+    const Font &f = *g.font;
+    const int16_t y = r.y, pitch = self->pitch_;
+    const int16_t tail_x = g.tail_x, mark_x = g.mark_x, msz = g.mark;
+    const int16_t my = static_cast<int16_t>(y + g.mark_dy);
     const uint16_t bg = hi ? kFocusFill : kBg;
     const bool bar = hi && kFocusBar != 0;
     const uint16_t bar_col = kFocusBar;
+    const uint16_t dim = hi ? kOnFocusDim : kDim;
+    const uint16_t col2_ink = dense && sp.marker == Marker::None && sp.marker_color ? sp.marker_color : dim;
+    if (head) { sp.marker = Marker::None; sp.text_color = sp.tail_color = dim; }
     if (hi && !bar) {
         sp.text_color = kOnFocus;
         if (!sp.tail_tint) sp.tail_color = kOnFocusDim;
@@ -421,30 +440,30 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
         if (sp.tail_color == kInk3) sp.tail_color = kOnFocusDim;
     }
 
-    const int16_t ty = static_cast<int16_t>(y + row_text_y(kRowH, kSmall.height));
-    const int16_t nx = self->text_x_;   // the text's and the note's edge
+    const int16_t ty = static_cast<int16_t>(y + row_text_y(pitch, f.height));
+    const int16_t nx = head ? mark_x : self->text_x_;   // the text's and the note's edge
     const int16_t tx = nx;
     std::string_view tail = sp.tail;
     if (sp.tail_yields && !tail.empty() && !sp.chevron) {
-        const int tw = sp.tail_tint ? pill_width(text_cells(tail)) : text_width(kSmall, tail);
-        const int col2w = sp.col2.empty() ? 0 : text_width(kSmall, sp.col2) + kTailGap;
-        if (tx + text_width(kSmall, sp.text) + col2w + kTailGap + tw > kTailX) tail = {};
+        const int tw = sp.tail_tint ? pill_width(text_cells(tail)) : text_width(f, tail);
+        const int col2w = sp.col2.empty() ? 0 : text_width(f, sp.col2) + kTailGap;
+        if (tx + text_width(f, sp.text) + col2w + kTailGap + tw > tail_x) tail = {};
     }
-    int right = sp.tail_icons ? kTailIconX0 - 4 : sp.chevron || !tail.empty() ? kTailX : s.w - ListView::kBarW;
+    int right = sp.tail_icons ? kTailIconX0 - 4 : sp.chevron || !tail.empty() ? tail_x : s.w - ListView::kBarW;
     char buf[kFitBuf], tbuf[kFitBuf], cbuf[kFitBuf], nbuf[kFitBuf];
     Box holes[6];
     int nh = 0;
     const auto hole = [&](int16_t hx, int16_t hy, int w, int h) {
         holes[nh++] = {hx, hy, static_cast<int16_t>(w), static_cast<int16_t>(h)};
     };
-    if (sp.marker != Marker::None) hole(kMarkX, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
+    if (sp.marker != Marker::None) hole(mark_x, my, msz, msz);
     if (sp.tail_icons) {
         hole(kTailIconX0, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
         hole(kTailIconX1, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize);
         tail = {};
     }
     std::string_view tail_v;
-    int16_t tail_x = 0;
+    int16_t tail_x0 = 0;
     int pill_w = 0;
     if (sp.chevron) {
         right -= kChevW + kTailGap;
@@ -453,24 +472,27 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
         pill_w = pill_width(static_cast<int>(tail_v.size()));
         right -= pill_w + kTailGap;
     } else if (!tail.empty()) {
-        tail_v = fit_text(kSmall, tail, kTailMaxPx, tbuf);
-        const int vw = text_width(kSmall, tail_v);
-        tail_x = tail_origin(s, ty, vw);
-        hole(tail_x, ty, vw, kSmall.height);
+        tail_v = fit_text(f, tail, kTailMaxPx, tbuf);
+        const int vw = text_width(f, tail_v);
+        tail_x0 = tail_origin(s, ty, vw, tail_x);
+        hole(tail_x0, ty, vw, f.height);
         right -= vw + 6;   // 6 px gap: a 5-char col2 value (40 px) fits beside a 48 px margin tail
     }
+    // col2: in its column (kCol2X, or a dense list's own)
     std::string_view col2_v;
+    const int16_t c2x = dense ? self->col2_x_ : kCol2X;
     if (!sp.col2.empty()) {
-        col2_v = fit_text(kSmall, sp.col2, right - kCol2X, cbuf);
-        hole(kCol2X, ty, text_width(kSmall, col2_v), kSmall.height);
-        right = kCol2X - 4;
+        col2_v = fit_text(f, sp.col2, right - c2x, cbuf);
+        hole(c2x, ty, text_width(f, col2_v), f.height);
+        right = c2x - g.col2_gap;
     }
     const std::string_view text_v =
-        sp.data ? fit_data(kSmall, sp.text, right - tx, buf) : fit_text(kSmall, sp.text, right - tx, buf);
-    hole(tx, ty, text_width(kSmall, text_v), kSmall.height);
+        sp.data ? fit_data(f, sp.text, right - tx, buf) : fit_text(f, sp.text, right - tx, buf);
+    hole(tx, ty, text_width(f, text_v), f.height);
     std::string_view note_v;
-    if (hi && r.h > kRowH && !sp.note.empty()) {
-        const int nmax = note_max_px(nx);
+    const int16_t ny = static_cast<int16_t>(y + g.note_dy);
+    if (hi && r.h > pitch && !sp.note.empty()) {
+        const int nmax = dense ? tail_x - nx : note_max_px(nx);
         note_v = sp.data ? fit_data(kLabelFont, sp.note, nmax, nbuf) : fit_text(kLabelFont, sp.note, nmax, nbuf);
         // Notes read in sentence case: composed notes start with a mid-sentence word, so the painter capitalises.
         if (note_v[0] >= 'a' && note_v[0] <= 'z' && note_v.size() <= sizeof nbuf) {
@@ -478,27 +500,29 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
             nbuf[0] = static_cast<char>(note_v[0] - 32);
             note_v = {nbuf, note_v.size()};
         }
-        hole(nx, static_cast<int16_t>(y + kNoteDy), text_width(kLabelFont, note_v), kLabelFont.height);
+        hole(nx, ny, text_width(kLabelFont, note_v), kLabelFont.height);
     }
 
     const int16_t rw = self->list_.row_width();
-    const int16_t top = sp.section_before ? 2 : 1;
-    if (sp.section_before) gfx_fill(s, 0, y, rw, 2, kRule);
+    // a section divider: 2 px kRule on top; a dense heading: a 1 px rule under it
+    const int16_t top = sp.section_before && !head ? 2 : 1;
+    if (top == 2) gfx_fill(s, 0, y, rw, 2, kRule);
+    if (head) gfx_fill(s, 0, static_cast<int16_t>(y + r.h - 1), rw, 1, kRule);
     const int16_t gx = bar ? 3 : 0;
     if (bar) gfx_fill(s, 0, static_cast<int16_t>(y + top), 3, static_cast<int16_t>(r.h - top), bar_col);
-    fill_except(s, {gx, static_cast<int16_t>(y + top), static_cast<int16_t>(rw - gx), static_cast<int16_t>(r.h - top)},
+    fill_except(s, {gx, static_cast<int16_t>(y + top), static_cast<int16_t>(rw - gx), static_cast<int16_t>(r.h - top - head)},
                 holes, nh, bg);
 
-    draw_marker(s, kMarkX, static_cast<int16_t>(y + 7), sp, bg);
+    draw_marker(s, mark_x, my, sp, bg, msz);
     if (sp.tail_icons) {
         draw_verdict(s, kTailIconX0, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize, static_cast<Verdict>(sp.tail_icon[0]), {}, bg);
         draw_verdict(s, kTailIconX1, static_cast<int16_t>(y + 7), kMarkSize, kMarkSize, static_cast<Verdict>(sp.tail_icon[1]), {}, bg);
     }
     if (sp.chevron) {
-        draw_drill(s, kTailX, static_cast<int16_t>(y + 1 + (kRowH - 1) / 2), sp.tail_color);
+        draw_drill(s, tail_x, static_cast<int16_t>(y + 1 + (pitch - 1) / 2), sp.tail_color);
     } else if (pill_w) {
-        const int16_t px0 = static_cast<int16_t>(kTailX - pill_w);
-        const int16_t py = static_cast<int16_t>(y + 1 + (kRowH - 1 - kPillH) / 2);
+        const int16_t px0 = static_cast<int16_t>(tail_x - pill_w);
+        const int16_t py = static_cast<int16_t>(y + 1 + (pitch - 1 - kPillH) / 2);
         gfx_fill_panel(gfx_native_rect(s, px0, py, static_cast<int16_t>(pill_w), kPillH), sp.tail_tint);
         gfx_text(s, kLabelFont, static_cast<int16_t>(px0 + 4), static_cast<int16_t>(py + 1), tail_v,
                  sp.tail_color, sp.tail_tint);
@@ -508,16 +532,15 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
             const std::size_t end = unit_run(tail_v, at, u);
             const uint16_t ink = u == 'V' ? kVolt : u == 'A' ? kAmp : u == 'W' ? kWatt : sp.tail_color;
             // dx, not a moved origin: the landscape map stretches origins, a continued run must not move
-            gfx_text(s, kSmall, tail_x, ty, tail_v.substr(at, end - at), ink, bg, static_cast<int16_t>(text_width(kSmall, tail_v.substr(0, at))));
+            gfx_text(s, f, tail_x0, ty, tail_v.substr(at, end - at), ink, bg, static_cast<int16_t>(text_width(f, tail_v.substr(0, at))));
             at = end;
         }
     } else if (!tail_v.empty()) {
-        gfx_text(s, kSmall, tail_x, ty, tail_v, sp.tail_color, bg);
+        gfx_text(s, f, tail_x0, ty, tail_v, sp.tail_color, bg);
     }
-    const uint16_t dim = hi ? kOnFocusDim : kDim;
-    if (!col2_v.empty()) gfx_text(s, kSmall, kCol2X, ty, col2_v, dim, bg);
-    gfx_text(s, kSmall, tx, ty, text_v, sp.text_color, bg);
-    if (!note_v.empty()) gfx_text(s, kLabelFont, nx, static_cast<int16_t>(y + kNoteDy), note_v, dim, bg);
+    if (!col2_v.empty()) gfx_text(s, f, c2x, ty, col2_v, col2_ink, bg);
+    gfx_text(s, f, tx, ty, text_v, sp.text_color, bg);
+    if (!note_v.empty()) gfx_text(s, kLabelFont, nx, ny, note_v, dim, bg);
 }
 
 K2_HOT void RowList::draw(uint32_t now_ms, PaintBudget *bg) {
@@ -539,7 +562,7 @@ K2_HOT void RowList::draw(uint32_t now_ms, PaintBudget *bg) {
         fn_(ctx_, i, i == lit_row, probe);
         marked = probe.marker != Marker::None;
     }
-    if (const int16_t tx = text_x(marked); tx != text_x_) {
+    if (const int16_t tx = dense_ ? (marked ? kDenseTextX : kDenseMarkX) : text_x(marked); tx != text_x_) {
         text_x_ = tx;
         list_.invalidate();   // every row moves; each repaints its whole ground, so no old pixel stays
     }
@@ -547,16 +570,16 @@ K2_HOT void RowList::draw(uint32_t now_ms, PaintBudget *bg) {
     if (lit_row >= 0 && lit_row < count_) {
         RowSpec probe;
         fn_(ctx_, lit_row, true, probe);
-        if (!probe.note.empty()) want = kFocusExtra;
+        if (!probe.note.empty()) want = extra();
     }
     if (want != extra_) {
         const bool known = extra_ >= 0;
-        if (want < kFocusExtra && bg && !bg->admit(static_cast<int>(surf_.w) * (kFocusExtra - want), true)) return;
+        if (want < extra() && bg && !bg->admit(static_cast<int>(surf_.w) * (extra() - want), true)) return;
         list_.set_focus_extra(want);
         if (known) list_.invalidate_bar();   // the rows below the focus moved: ListView repaints them by position
-        if (want < kFocusExtra)
-            gfx_fill(surf_, 0, static_cast<int16_t>(y_ + st.visible * kRowH + want), surf_.w,
-                     static_cast<int16_t>(kFocusExtra - want), kBg);
+        if (want < extra())
+            gfx_fill(surf_, 0, static_cast<int16_t>(y_ + st.visible * pitch_ + want), surf_.w,
+                     static_cast<int16_t>(extra() - want), kBg);
         extra_ = want;
     }
     list_.draw(now_ms, bg);

@@ -1655,11 +1655,11 @@ void test_copy_counts_and_codes() {
         {Code::SoftReset, 2, 1, "Soft reset", "2x, 1 sent by K2", "Soft reset on SOP 2x", "first at 2:07, 1 sent by the K2"},
         {Code::Reattach, 2, 0, "Re-attached", "2x, CC bounce, VBUS kept", "Re-attached 2x, VBUS kept", "CC bounced and came back, first at 2:07"},
         {Code::WaitLoop, 5, 0, "Answered Wait", "5x, source busy, try later", "Request answered Wait 5x", "the source is busy; the sink should retry later"},
-        {Code::ManyRequests, 40, 0, "Many Requests", "40x from device, not PPS/AVS", "Many Requests: 40x in one session", "from the device; PPS/AVS keep-alives and the K2's own not counted"},
+        {Code::ManyRequests, 40, 0, "Many Requests", "40x, by device, not PPS/AVS", "Many Requests: 40x in one session", "from the device; PPS/AVS keep-alives and the K2's own not counted"},
         {Code::NoAccept, 2, 0, "No Accept", "2x, no Accept/Reject/Wait", "Request not answered 2x", "no Accept, Reject or Wait, first at 2:07"},
         {Code::CapsUnanswered, 6, 0, "Offer unanswered", "6x, no GoodCRC from sink", "Sink never answered the offer", "Source_Capabilities 6x, no GoodCRC, no Request"},
-        {Code::NoGoodCrc, 4, 0, "No GoodCRC", "4x on SOP, not acknowledged", "No GoodCRC on SOP 4x", "the partner did not acknowledge these messages"},
-        {Code::Retries, 7, 0, "Retries", "7x on SOP, message resent", "Retries on SOP 7x", "the same message sent again"},
+        {Code::NoGoodCrc, 4, 0, "No GoodCRC", "4x, not acknowledged on SOP", "No GoodCRC on SOP 4x", "the partner did not acknowledge these messages"},
+        {Code::Retries, 7, 0, "Retries", "7x, message resent on SOP", "Retries on SOP 7x", "the same message sent again"},
         {Code::TxFail, 3, 0, "K2 send failed", "3x, no GoodCRC to K2 on SOP", "K2 send failed 3x", "no GoodCRC from the partner on SOP"},
         {Code::RxBad, 2, 0, "Frames dropped", "2x, could not be decoded", "Frames dropped 2x", "unknown FIFO token; the frame was dropped"},
         {Code::CaptureGap, 3, 0, "Messages missed", "3x, K2 missed, not the link", "Messages missed 3x", "shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault"},
@@ -1683,7 +1683,9 @@ void test_copy_counts_and_codes() {
         screen::Row w;
         CHECK_COND(screen::row(r, 0, w));
         CHECK_STR(w.label.data(), c.label);
-        CHECK_STR(w.note.data(), c.note);
+        char ev[40];
+        screen::evidence(w, ev);   // the count beside the label and the note, read as one line
+        CHECK_STR(ev, c.note);
         Line t, n;
         CHECK_COND(line(r, 1, t) && line(r, 2, n));
         CHECK_STR(t.text.data(), c.title);
@@ -1722,6 +1724,10 @@ void check_fits(const screen::Row& w) {
     CHECK_COND(l > 0 && l <= screen::kLabelChars);
     CHECK_COND(t <= screen::kTailChars);
     CHECK_COND(n <= screen::kNoteChars);
+    CHECK_COND(std::strlen(w.count.data()) <= screen::kCountChars);
+    char ev[40];
+    screen::evidence(w, ev);
+    CHECK_COND(std::strlen(ev) <= screen::kNoteChars);
     if (l > screen::kLabelChars || t > screen::kTailChars || n > screen::kNoteChars)
         std::printf("  too long: '%s' '%s' '%s'\n", w.label.data(), w.tail.data(), w.note.data());
 }

@@ -25,12 +25,14 @@ constexpr const char *kWaitText = K2_P("Waiting for PD");
 constexpr const char *kWaitNote = K2_P("starts on first PD message");
 constexpr const char *kWaitTexts[] = {kWaitText};
 constexpr const char *kWaitNotes[] = {kWaitNote};
-static_assert(all_fit_p(kWaitTexts, kSmallAdvPx, kit::kTailX - kit::kTextX), "the waiting row runs into the tail");
-static_assert(all_fit_p(kWaitNotes, kLabelAdv, kit::kNoteMaxPx), "the waiting note is wider than the note box");
-// The screen form's budgets (pd::diag::screen, host-tested with worst-case numbers) fit this list's geometry (208 px canvas).
-// The tail is a hint (tail_yields): a long label keeps the row, the time gives way.
-static_assert(screen::kLabelChars * kSmallAdvPx <= static_cast<unsigned>(kit::kTailX - kit::kTextX), "a diagnosis label runs into the tail");
-static_assert(screen::kNoteChars * kLabelAdv <= static_cast<unsigned>(kit::kNoteMaxPx), "a diagnosis note is wider than the note box");
+static_assert(all_fit_p(kWaitTexts, kLabelAdv, kit::kDenseTextPx), "the waiting row runs off the row");
+static_assert(all_fit_p(kWaitNotes, kLabelAdv, kit::kDenseTextPx), "the waiting note is wider than the note line");
+// The screen form's budgets (pd::diag::screen, host-tested with worst-case numbers) fit the dense row: the label, the count in
+// its column one space after the longest label, the time at the right; the note under the text.
+constexpr int16_t kCountX = kit::kDenseTextX + static_cast<int16_t>((screen::kLabelChars + 1) * kLabelAdv);
+static_assert((screen::kLabelChars + 1 + screen::kCountChars + 1 + screen::kTailChars) * kLabelAdv <= static_cast<unsigned>(kit::kDenseTextPx),
+              "a diagnosis label, count and time overrun the dense row");
+static_assert(screen::kNoteChars * kLabelAdv <= static_cast<unsigned>(kit::kDenseTextPx), "a diagnosis note is wider than the note line");
 static_assert(screen::kVerdictChars * kLabelAdv + 16 <= static_cast<unsigned>(kTwinContentW - 8), "the diagnosis verdict is wider than the toast pill");
 static_assert(DiagnosisPage::kStampWordX + static_cast<int>(screen::kLabelChars) * kSmallAdvPx <= kTwinContentW - 2, "the stamp's word runs off the page");
 static_assert(DiagnosisPage::kStampWordX + static_cast<int>(screen::kNoteChars * kLabelAdv) <= kTwinContentW - 2, "the stamp's sub-line runs off the page");
@@ -77,23 +79,21 @@ void DiagnosisPage::paint_stamp() {
     screen::word(r, w, sev);
     const std::string_view word(w);
     const kit::Verdict v = stamp_of(r);
-    // the top finding's evidence, when the word names it (the list leaves that finding out): the sub-line
+    // the top finding's count and note, when the word names it (the list leaves that finding out): the sub-line
     screen::Row top{};
-    if (skip()) screen::row(r, 0, top);
-    const std::string_view sub(top.note.data());
+    char ev[screen::kNoteChars + 8] = {};
+    if (skip() && screen::row(r, 0, top)) screen::evidence(top, ev);
+    const std::string_view sub(ev);
     stamp_.paint_budgeted(mix_u32(mix(mix(word), sub), static_cast<uint32_t>(v)),
                           ctx_.budget, static_cast<int>(ctx_.content.w) * (kStampH + 2), [&] {
         const Surface &c = ctx_.content;
         const kit::VerdictStyle st = kit::verdict_style(v);
         const uint16_t fill = st.filled ? st.fill : kSurface, ink = st.filled ? st.ink : kText;
         const int16_t y = kit::kBelowBar;
-        constexpr int16_t kCellX = 4, kCell = 20, kCellDy = (kStampH - kCell) / 2;
+        constexpr int16_t kCellX = 5, kCell = kit::kMarkSize, kCellDy = (kStampH - kCell) / 2;
         const kit::Box cell{kCellX, static_cast<int16_t>(y + kCellDy), kCell, kCell};
-        // The word is font 24 when it fits the 208 px page, else font 16 (the longest labels, 15-16 characters).
-        const bool big = static_cast<int>(word.size()) * 12 <= c.w - kStampWordX - 2;
-        const Font &wf = big ? kMid : kSmall;
-        const int16_t word_dy = sub.empty() ? (kStampH - wf.height) / 2 : big ? kStampWordDy : kStampWordDy + 4;
-        const kit::TextRun runs[2] = {{kStampWordX, static_cast<int16_t>(y + word_dy), &wf, word, ink},
+        const int16_t word_dy = sub.empty() ? (kStampH - kSmall.height) / 2 : 0;
+        const kit::TextRun runs[2] = {{kStampWordX, static_cast<int16_t>(y + word_dy), &kSmall, word, ink},
                                       {kStampWordX, static_cast<int16_t>(y + kStampSubY), &kLabelFont, sub, ink}};
         // the ground left of the word's run: the band beside and around the glyph cell
         kit::fill_except(c, {0, y, kStampWordX, kStampH}, &cell, 1, fill);
@@ -125,7 +125,7 @@ void DiagnosisPage::draw_static() {
     if (static_step_ == 0) {
         if (bg && !bg->admit(140 * kBarH, true)) return;
         title_bar();
-        ctx_.rows.init(ctx_.content, place_ ? kPlaceListY : kit::kBodyY, &DiagnosisPage::row_fn, this);
+        ctx_.rows.init_dense(ctx_.content, place_ ? kPlaceListY : kit::kBodyY, &DiagnosisPage::row_fn, this, kit::kDenseRowH, kCountX);
         ctx_.rows.set_count(list_rows());
         ctx_.rows.select(sel_);
         stamp_.invalidate();
@@ -134,13 +134,9 @@ void DiagnosisPage::draw_static() {
         static_step_ = 1;
     }
     if (static_step_ == 1) {
-        if (place_) {
-            const int16_t end = kit::list_end(kPlaceListY);
-            if (end < kit::kListBottom) {
-                const int cost = static_cast<int>(ctx_.content.w) * (kit::kListBottom - end);
-                if (bg && !bg->admit(cost, true)) return;
-                kit::fill_list_gap(ctx_.content, kPlaceListY);
-            }
+        if (place_) {   // the strip under the list's window, once (the list repaints only its rows)
+            if (bg && !bg->admit(static_cast<int>(ctx_.content.w) * 40, true)) return;
+            ctx_.rows.fill_gap();
         }
         static_step_ = 2;
     }
@@ -161,8 +157,6 @@ void DiagnosisPage::row_fn(void *self, int index, bool focused, kit::RowSpec &ou
     if (p->place_ && index == p->rows()) {   // the Log place's last row: the Black Box, with its captures in the note
         unsigned caps = 0;
         for (std::size_t i = 0; i < pdtrace::kCapSlots; i++) caps += pdtrace::capture_info(i).trigger != pdtrace::Trigger::None;
-        out.marker = kit::Marker::Icon;
-        out.icon = Icon::Blackbox;
         strpack::assign_sv(out.text, kBlackBox);
         out.chevron = true;
         if (focused) {
@@ -174,25 +168,20 @@ void DiagnosisPage::row_fn(void *self, int index, bool focused, kit::RowSpec &ou
         return;
     }
     if (!screen::row(r, static_cast<unsigned>(index) + p->skip(), p->row_)) {   // no session yet: the waiting row
-        out.marker = kit::Marker::Icon;
-        out.icon = Icon::Blackbox;
+        out.marker = kit::Marker::Verdict;   // the dim empty mark (Verdict::None)
         strpack::assign_sv(out.text, kWaitText);
         out.text_color = kDim;
         if (focused) strpack::assign_sv(out.note, kWaitNote);
         return;
     }
     const screen::Row &w = p->row_;
-    if (w.lanes) {
-        out.marker = kit::Marker::Icon;
-        out.icon = Icon::Usb;
-    } else {
-        out.marker = kit::Marker::Verdict;
-        out.state = static_cast<uint8_t>(cell_of(w.sev));
-    }
+    out.marker = kit::Marker::Verdict;   // the lanes carry no verdict: the dim empty mark
+    if (!w.lanes) out.state = static_cast<uint8_t>(cell_of(w.sev));
     strpack::assign_sv(out.text, w.label.data());
+    if (w.sev == diag::Sev::Info) out.text_color = kDim;   // the info findings step back
+    strpack::assign_sv(out.col2, w.count.data());
     strpack::assign_sv(out.tail, w.tail.data());
     out.tail_color = kDim;
-    out.tail_yields = true;
     if (focused) strpack::assign_sv(out.note, w.note.data());
 }
 

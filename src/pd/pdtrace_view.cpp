@@ -47,6 +47,18 @@ const char* msg_name(std::uint16_t h) {
     }
 }
 
+constexpr std::uint16_t rd16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
+
+[[gnu::noinline]] void put(std::span<char> out, std::size_t& n, char c) {
+    if (n < out.size()) out[n++] = c;
+}
+void put_num(std::span<char> out, std::size_t& n, std::uint32_t v) {
+    char t[10];
+    int k = 0;
+    do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
+    while (k) put(out, n, t[--k]);
+}
+
 // The row a record makes, if any.
 bool row_of(const std::uint8_t* r, Row& out) {
     const std::uint8_t len = r[0], type = r[1];
@@ -81,6 +93,11 @@ bool row_of(const std::uint8_t* r, Row& out) {
         if (len < kHeader + 1) return false;
         name = p[0] ? K2_P("ATTACH") : K2_P("DETACH");
         break;
+    case Type::RxRepeat:   // a run of repeated Source_Capabilities the recorder collapsed: "SrcCap x9"
+        if (len < kHeader + 2) return false;
+        name = K2_P("SrcCap x");
+        dir = '<';
+        break;
     default:
         return false;
     }
@@ -88,6 +105,7 @@ bool row_of(const std::uint8_t* r, Row& out) {
     std::size_t n = 0;
     strpack::for_chars(name, [&](char c) { if (n < sizeof nm - 1) nm[n++] = c; });
     if (dir != '!' && nm[0] == 'G' && nm[4] == 'C') return false;   // GoodCRC
+    if (Type(type) == Type::RxRepeat) put_num({nm, sizeof nm - 1}, n, std::min<unsigned>(rd16(p), 999));
     std::memcpy(out.name, nm, sizeof nm);
     out.dir = dir;
     out.t_us = rd32(r + 2);
@@ -103,17 +121,6 @@ void each_record(std::span<const std::uint8_t> rec, F f) {
     }
 }
 
-constexpr std::uint16_t rd16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
-
-[[gnu::noinline]] void put(std::span<char> out, std::size_t& n, char c) {
-    if (n < out.size()) out[n++] = c;
-}
-void put_num(std::span<char> out, std::size_t& n, std::uint32_t v) {
-    char t[10];
-    int k = 0;
-    do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
-    while (k) put(out, n, t[--k]);
-}
 
 }  // namespace
 
@@ -142,12 +149,8 @@ bool row_at(std::span<const std::uint8_t> records, std::size_t index, Row& out) 
     return found;
 }
 
-std::size_t format_row(const Row& r, std::span<char> out) {
+std::size_t format_dt(const Row& r, std::span<char> out) {
     std::size_t n = 0;
-    put(out, n, r.dir);
-    std::size_t k = 0;
-    while (r.name[k]) put(out, n, r.name[k++]);
-    while (n < 12) put(out, n, ' ');
     char t[12];
     std::size_t m = 0;
     std::span<char> ts(t, sizeof t);
@@ -169,8 +172,7 @@ std::size_t format_row(const Row& r, std::span<char> out) {
             put(ts, m, 's');
         }
     }
-    std::size_t width = 21;
-    while (n + m < width) put(out, n, ' ');
+    while (n + m < kDtCells) put(out, n, ' ');
     for (std::size_t i = 0; i < m; i++) put(out, n, t[i]);
     return n;
 }

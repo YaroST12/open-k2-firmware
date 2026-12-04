@@ -1830,8 +1830,8 @@ int main() {
         open_blackbox(ui, 40000);
         test_screen(ui, "bb_empty", 40700);
         check_steady(ui, "bb_empty", 40710);
-        CHECK_EQ(g_panel[30 * 240 + 150], k2::kBg);            // the text, no card
-        CHECK_EQ(g_panel[84 * 240 + 150], k2::kFocusT);        // the live row is the only row and is highlighted (kEmptyListY = 74)
+        CHECK_EQ(g_panel[60 * 240 + 150], k2::kBg);            // nothing under the two rows
+        CHECK_EQ(g_panel[26 * 240 + 150], k2::kFocusT);        // the live row under the "No captures yet" heading, highlighted
         close_blackbox(ui, 40800);
         bb::fresh();
         bb::capture(pdtrace::Trigger::Contract, 100000, true, 0x05AC, 0x1234);
@@ -1853,19 +1853,20 @@ int main() {
         open_blackbox(ui, 42000);
         g_stub.ms = 200003;   // the capture pass spends ~0.5 s: no age crosses a second
         test_screen(ui, "bb_three", 42700);
-        // Kit RowList rows from y24: header 26 px, then the focused capture opens to 40 px (its note line), the rest are 26 px.
-        CHECK_EQ(g_panel[50 * 240 + kOx + 134], k2::kFocusT);
-        CHECK_EQ(g_panel[80 * 240 + kOx + 134], k2::kBg);
+        // Dense rows from y2, 16 px each, no notes: heading 05AC:1234, its capture, heading 15W 1PDO, its two captures, Live link.
+        // x170 is clear of the capture id column (x98..158) and the age (x184..202).
+        CHECK_EQ(g_panel[26 * 240 + kOx + 170], k2::kFocusT);
+        CHECK_EQ(g_panel[42 * 240 + kOx + 170], k2::kBg);
         ui.on_button(Button::Plus, ButtonEvent::Short, 42800);
         g_stub.ms = 200003;   // the capture pass spends ~0.5 s: no age crosses a second
         test_screen(ui, "bb_three_sel2", 42900);
-        CHECK_EQ(g_panel[38 * 240 + kOx + 134], k2::kBg);
-        CHECK_EQ(count_colours(kOx, 54, 224, 94, {k2::kFocusT}) > 100, true);
+        CHECK_EQ(g_panel[26 * 240 + kOx + 170], k2::kBg);
+        CHECK_EQ(count_colours(kOx, 51, 224, 65, {k2::kFocusT}) > 100, true);
         ui.on_button(Button::Plus, ButtonEvent::Short, 43000);
         g_stub.ms = 200003;   // the capture pass spends ~0.5 s: no age crosses a second
         test_screen(ui, "bb_three_sel3", 43100);
-        CHECK_EQ(count_colours(kOx, 80, 224, 120, {k2::kFocusT}) > 100, true);
-        CHECK_EQ(count_colours(kOx, 54, 224, 79, {k2::kFocusT}), 0);
+        CHECK_EQ(count_colours(kOx, 67, 224, 81, {k2::kFocusT}) > 100, true);
+        CHECK_EQ(count_colours(kOx, 35, 224, 65, {k2::kFocusT}), 0);
         close_blackbox(ui, 43200);
         bb::fresh();
         bb::g_link = true;

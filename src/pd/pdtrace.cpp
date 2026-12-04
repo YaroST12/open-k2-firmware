@@ -56,7 +56,10 @@ K2_HOT void push(Type t, std::span<const std::uint8_t> p) {
 K2_HOT void flush() { g_collapse.flush(emit); }
 K2_HOT void rec(Type t, std::initializer_list<std::uint8_t> p) { push(t, {p.begin(), p.size()}); }
 K2_HOT void rec_buf(Type t, std::uint8_t* p, std::size_t n) { push(t, {p, n}); }
-K2_HOT void trigger(Trigger t) { flush(); g_caps.start(t, systick::millis(), g_ring); }
+K2_HOT void trigger(Trigger t) {
+    flush();
+    g_caps.start(t, systick::millis(), g_ring, kCapPre, g_collapse.lead());
+}
 std::uint8_t lo(unsigned v) { return std::uint8_t(v); }
 std::uint8_t hi(unsigned v) { return std::uint8_t(v >> 8); }
 
