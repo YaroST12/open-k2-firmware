@@ -46,11 +46,9 @@ void slow(const char* what, std::uint32_t ms) {
                             static_cast<unsigned>(total()));
 }
 
-// One journal write, timed: any call over kSlowMs is named, a failure is reported with its time.
-template <class F>
-void timed(const char* what, F&& f) {
-    const std::uint32_t t0 = systick::millis();
-    const Err r = f();
+// The end of one timed journal write (started at t0): any call over kSlowMs is named, a failure is reported with its time.
+// One out-of-line tail for every write (a template per write repeated it).
+[[gnu::noinline]] void timed(const char* what, std::uint32_t t0, Err r) {
     const std::uint32_t ms = systick::millis() - t0;
     slow(what, ms);
     report(what, r, ms);
@@ -120,12 +118,14 @@ void pump(std::uint32_t run_id, const charger_test::Options& o, const charger_te
     }
 }
 
+// Each write: the clock first, then the write, then the timed tail.
 void phase(Phase p, std::span<const charger_test::Step> steps, std::size_t index) {
-    timed(K2_P("phase"), [&] { return g_j.phase(p, steps, index); });
+    const std::uint32_t t0 = systick::millis();
+    timed(K2_P("phase"), t0, g_j.phase(p, steps, index));
 }
-void resumed(std::uint8_t count) { timed(K2_P("resumed"), [&] { return g_j.resumed(count); }); }
-void meta(const RunMeta& m) { timed("meta", [&] { return g_j.meta(m); }); }
-void attempt(std::size_t index, std::uint8_t count) { timed(K2_P("attempt"), [&] { return g_j.attempt(index, count); }); }
-void finish(std::uint8_t state, std::uint8_t reason) { timed(K2_P("finish"), [&] { return g_j.finish(state, reason); }); }
+void resumed(std::uint8_t count) { const std::uint32_t t0 = systick::millis(); timed(K2_P("resumed"), t0, g_j.resumed(count)); }
+void meta(const RunMeta& m) { const std::uint32_t t0 = systick::millis(); timed("meta", t0, g_j.meta(m)); }
+void attempt(std::size_t index, std::uint8_t count) { const std::uint32_t t0 = systick::millis(); timed(K2_P("attempt"), t0, g_j.attempt(index, count)); }
+void finish(std::uint8_t state, std::uint8_t reason) { const std::uint32_t t0 = systick::millis(); timed(K2_P("finish"), t0, g_j.finish(state, reason)); }
 
 }  // namespace k2::charger_journal::hw
