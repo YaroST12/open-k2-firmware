@@ -47,6 +47,18 @@ const char* msg_name(std::uint16_t h) {
     }
 }
 
+constexpr std::uint16_t rd16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
+
+[[gnu::noinline]] void put(std::span<char> out, std::size_t& n, char c) {
+    if (n < out.size()) out[n++] = c;
+}
+void put_num(std::span<char> out, std::size_t& n, std::uint32_t v) {
+    char t[10];
+    int k = 0;
+    do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
+    while (k) put(out, n, t[--k]);
+}
+
 // The row a record makes, if any.
 bool row_of(const std::uint8_t* r, Row& out) {
     const std::uint8_t len = r[0], type = r[1];
@@ -81,6 +93,17 @@ bool row_of(const std::uint8_t* r, Row& out) {
         if (len < kHeader + 1) return false;
         name = p[0] ? K2_P("ATTACH") : K2_P("DETACH");
         break;
+    case Type::RxRepeat: {   // a run of repeated Source_Capabilities the recorder collapsed: "SrcCap x9"
+        if (len < kHeader + 2) return false;
+        std::size_t n = 0;
+        const std::span<char> o(out.name, sizeof out.name - 1);
+        strpack::for_chars(K2_P("SrcCap x"), [&](char c) { put(o, n, c); });
+        put_num(o, n, std::min<unsigned>(rd16(p), 999));
+        out.name[n] = 0;
+        out.dir = '<';
+        out.t_us = rd32(r + 2);
+        return true;
+    }
     default:
         return false;
     }
@@ -103,17 +126,6 @@ void each_record(std::span<const std::uint8_t> rec, F f) {
     }
 }
 
-constexpr std::uint16_t rd16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
-
-[[gnu::noinline]] void put(std::span<char> out, std::size_t& n, char c) {
-    if (n < out.size()) out[n++] = c;
-}
-void put_num(std::span<char> out, std::size_t& n, std::uint32_t v) {
-    char t[10];
-    int k = 0;
-    do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
-    while (k) put(out, n, t[--k]);
-}
 
 }  // namespace
 

@@ -224,6 +224,9 @@ public:
     }
     void reset() { have_ = poll_held_ = false; run_ = 0; }
     std::uint16_t run() const { return run_; }
+    // The ring offset of the Source_Capabilities frame the next repeats collapse into, while it is still in the ring: a capture
+    // whose pre-window starts after it leads with it (Captures::start), or its RxRepeat would stand alone, nameless.
+    bool lead(const Ring<N>& ring, std::uint32_t& at) const { at = anchor_; return anchored(ring); }
 
 private:
     static constexpr std::size_t kLook = 12;   // records after the anchor that make "its cluster"
@@ -293,6 +296,7 @@ private:
 enum class Trigger : std::uint8_t { None = 0, Contract = 1, HardReset = 2, VbusDip = 3, Detach = 4, Edges = 5, Refusal = 6 };
 inline constexpr std::size_t kCapSlots = 3, kCapBytes = 2048, kCapPre = 1536;
 inline constexpr std::uint32_t kCapPostMs = 500, kTriggerCooldownMs = 1000;
+inline constexpr std::uint32_t kNoLead = 0xFFFFFFFFu;
 
 template <std::size_t Slots, std::size_t Bytes>
 class Captures {
@@ -310,8 +314,9 @@ public:
 
     // Start a capture. `ring` supplies the pre-trigger records. A trigger of the same kind inside
     // the cooldown is ignored (a hard-reset loop would otherwise evict every other capture).
+    // `lead`: a ring offset (Collapse::lead) whose record goes first when the pre-window starts after it.
     template <std::size_t N>
-    bool start(Trigger t, std::uint32_t now_ms, const Ring<N>& ring, std::size_t pre_max = kCapPre) {
+    bool start(Trigger t, std::uint32_t now_ms, const Ring<N>& ring, std::size_t pre_max = kCapPre, std::uint32_t lead = kNoLead) {
         const std::size_t idx = std::size_t(t) % 8;
         if ((cool_mask_ & (1u << idx)) && now_ms - cool_at_[idx] < kTriggerCooldownMs) return false;
         cool_mask_ |= std::uint8_t(1u << idx);
@@ -323,8 +328,12 @@ public:
         pick->filling = true;
         pick->stored = false;
         pick->keep = false;
-        const auto r = ring.read(ring.cursor_for_last(pre_max < Bytes ? pre_max : Bytes), pick->buf);
-        pick->len = std::uint16_t(r.bytes);
+        const std::uint32_t from = ring.cursor_for_last(pre_max < Bytes ? pre_max : Bytes);
+        std::size_t n = 0;
+        if (lead != kNoLead && ring.holds(lead) && std::int32_t(from - lead) > 0)
+            for (const std::size_t len = ring.byte_at(lead); n < len; n++) pick->buf[n] = ring.byte_at(lead + std::uint32_t(n));
+        const auto r = ring.read(from, std::span<std::uint8_t>(pick->buf).subspan(n));
+        pick->len = std::uint16_t(n + r.bytes);
         pick->pre = pick->len;
         return true;
     }
