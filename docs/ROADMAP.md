@@ -1545,6 +1545,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   names, Store/remote folds -166; journal timed tail -48; one `open_share` call -72. Renders identical (2407 panels, 15 UI dump tests),
   card wire format unchanged. Tried, no gain: `noinline` on six twice-inlined helpers (plan_pd_unit, pps_span, Journal::drop, ...) net 0;
   copy_fields direction merge -8; put_clip_n share 0. Not tried: attach/hold fold, explanation ladder table, opp_rail/labels tables.
+- **Charger-test strlen pass** (2026-12-04, `k2/size-ct2` from 9a92fe40, 458113c5..ee1ad1b8; host tests, full `make test` and ARM
+  `docker-build K2_WERROR=1`, not HW verified). -576 B flash (image free 4224 -> 4800), no visible change: `strpack::for_cstr` walks a C
+  string with no string_view, so a literal no longer inlines a strlen per call; bootinfo and the card's `Out::str` use it (-302), result
+  layout gets C-string `word`/`begin` overloads (-226), Waiting tags as views and `put_sentence` (-32). Renders identical (2413 panels).
+  Tried, no gain: resume_text `sv` ternaries (+40), walk levels as views (+56), `put_clip` returning its view (+24), drive 8.3 names as
+  `sv` (-4).
 - **Compat size pass + gate image-free floor** (2026-12-04, `k2/compat-trim` from b74a2a08, a88d5db6..c559a936; host tests and ARM
   `docker-build K2_WERROR=1`, not HW verified). Image free 864 -> 2068 B (-1204 B text; .data, .bss and the hot block unchanged), measured
   per step: Setup slices one builder + one saved-item reader + Request-only twins through the sink rules + small folds -800
