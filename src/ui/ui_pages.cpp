@@ -697,37 +697,50 @@ constexpr uint8_t kDgValueChars[DiagPage::kRows] = {7, 13, 13, 7, 17, 13, 7, 11,
 const char *const kDgLabel[DiagPage::kRows] = {"Link", K2_P("RST/ISR"), K2_P("TX/drop"), K2_P("FUSB302"), "RX", K2_P("Poll gap"), K2_P("Meter"), K2_P("Uptime"), K2_P("Model")};
 }  // namespace
 
-void DiagPage::draw_static() {
+// The static half of a KvTable page (Diag, Memory), a row per budget slice: step 0 the cells, 1..rows the rows, rows + 1 the
+// ground below. True when step 0 ran in this call.
+bool PageBase::kv_static(const KvStatic &s, Field *val, uint8_t &step, Elem &foot) {
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
-    if (static_step_ == 0) {
-        if (bg && !bg->admit(140 * kBarH, true)) return;
+    const kit::KvLayout &L = *s.layout;
+    const int rows = s.rows;
+    bool first = false;
+    if (step == 0) {
+        if (bg && !bg->admit(140 * kBarH, true)) return false;
         title_bar();
-        kit::kv_cells(c, kDgLayout, val_, kRows, kDgValueChars);
-        marks_ = 0xFF;
-        foot_.invalidate();
-        pg::invalidate_fields(val_, kRows);
-        static_step_ = 1;
+        if (s.top_fill && !ctx_.blank && kit::kBodyY > 0) gfx_fill(c, 0, 0, c.w, kit::kBodyY, kBg);
+        kit::kv_cells(c, L, val, rows, s.chars);
+        foot.invalidate();
+        pg::invalidate_fields(val, rows);
+        step = 1;
+        first = true;
     }
-    constexpr uint32_t kMarksMask = (1u << 0) | (1u << 3) | (1u << 6);
-    while (static_step_ <= kRows) {
-        const int i = static_step_ - 1;
-        const int row_h = kDgLayout.pitch + (i + 1 == kRows ? 1 : 0);
+    while (step <= rows) {
+        const int i = step - 1;
+        const int row_h = L.pitch + (i + 1 == rows ? 1 : 0);
         const int cost = ctx_.blank ? 900 : static_cast<int>(c.w) * row_h;
-        if (bg && !bg->admit(cost, true)) return;
-        if (!ctx_.blank) kit::kv_ground_row(c, kDgLayout, kDgLabel[i], i, kDgValueChars, kMarksMask);
-        kit::kv_static_row(c, kDgLayout, kDgLabel[i], i, i + 1 == kRows);
-        static_step_++;
+        if (bg && !bg->admit(cost, true)) return first;
+        const char *label = s.label(i);
+        if (!ctx_.blank) kit::kv_ground_row(c, L, label, i, s.chars, s.marks);
+        kit::kv_static_row(c, L, label, i, i + 1 == rows);
+        step++;
     }
-    if (static_step_ == kRows + 1) {
-        const int16_t below = static_cast<int16_t>(kit::kv_row_y(kDgLayout, kRows) + 1);
+    if (step == rows + 1) {
+        const int16_t below = static_cast<int16_t>(kit::kv_row_y(L, rows) + 1);
         if (!ctx_.blank && below < c.h) {
             const int cost = static_cast<int>(c.w) * (c.h - below);
-            if (bg && !bg->admit(cost, true, true)) return;
+            if (bg && !bg->admit(cost, true, s.admit_last)) return first;
             gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
         }
-        static_step_++;
+        step++;
     }
+    return first;
+}
+
+void DiagPage::draw_static() {
+    static constexpr KvStatic kSpec{&kDgLayout, kDgValueChars, [](int i) { return kDgLabel[i]; },
+                                    (1u << 0) | (1u << 3) | (1u << 6), kRows, false, true};
+    if (kv_static(kSpec, val_, static_step_, foot_)) marks_ = 0xFF;
 }
 
 void DiagPage::paint_marks(bool usb_ok, bool fusb_ok, bool meter_ok, bool meter_wait) {
@@ -851,36 +864,9 @@ constexpr std::array<uint8_t, memstat::kRows> kMemValueChars = [] {
 }  // namespace
 
 void MemoryPage::draw_static() {
-    const Surface &c = ctx_.content;
-    PaintBudget *const bg = ctx_.budget;
-    if (static_step_ == 0) {
-        if (bg && !bg->admit(140 * kBarH, true)) return;
-        title_bar();
-        if (!ctx_.blank && kit::kBodyY > 0) gfx_fill(c, 0, 0, c.w, kit::kBodyY, kBg);
-        kit::kv_cells(c, kMemLayout, val_, kRows, kMemValueChars.data());
-        foot_.invalidate();
-        pg::invalidate_fields(val_, kRows);
-        static_step_ = 1;
-    }
-    while (static_step_ <= kRows) {
-        const int i = static_step_ - 1;
-        const int row_h = kMemLayout.pitch + (i + 1 == kRows ? 1 : 0);
-        const int cost = ctx_.blank ? 900 : static_cast<int>(c.w) * row_h;
-        if (bg && !bg->admit(cost, true)) return;
-        const char *label = memstat::row_label(static_cast<memstat::Row>(i));
-        if (!ctx_.blank) kit::kv_ground_row(c, kMemLayout, label, i, kMemValueChars.data(), 0);
-        kit::kv_static_row(c, kMemLayout, label, i, i + 1 == kRows);
-        static_step_++;
-    }
-    if (static_step_ == kRows + 1) {
-        const int16_t below = static_cast<int16_t>(kit::kv_row_y(kMemLayout, kRows) + 1);
-        if (!ctx_.blank && below < c.h) {
-            const int cost = static_cast<int>(c.w) * (c.h - below);
-            if (bg && !bg->admit(cost, true)) return;
-            gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
-        }
-        static_step_++;
-    }
+    static constexpr KvStatic kSpec{&kMemLayout, kMemValueChars.data(),
+                                    [](int i) { return memstat::row_label(static_cast<memstat::Row>(i)); }, 0, kRows, true, false};
+    kv_static(kSpec, val_, static_step_, foot_);
 }
 
 void MemoryPage::update(uint32_t) {

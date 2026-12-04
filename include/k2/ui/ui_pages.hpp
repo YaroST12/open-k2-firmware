@@ -292,6 +292,16 @@ protected:
     void pick_list_draw(int cur);
     bool pick_list_step(Event e, int &cur, int n);
     Strip base_labels() const;
+    struct KvStatic {
+        const kit::KvLayout *layout;
+        const uint8_t *chars;
+        const char *(*label)(int);
+        uint32_t marks;   // kv_ground_row's verdict-marker rows
+        uint8_t rows;
+        bool top_fill;    // also clears the band above kBodyY
+        bool admit_last;
+    };
+    bool kv_static(const KvStatic &s, Field *val, uint8_t &step, Elem &foot);
 
     UiContext &ctx_;
     Page id_;
