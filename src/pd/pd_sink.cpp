@@ -333,6 +333,8 @@ K2_HOT void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
     // A self-powered K2 lives on the source's VBUS: its own timeouts, aborts and over-cap guards end the attempt but never put
     // a Hard Reset on the wire (the source cuts VBUS for ~650 ms and the K2 dies). Only the explicit tool (`forced`) does.
     const bool wire = forced || !never_hard_reset_;
+    if (st_.state == SinkState::Aborting || verify_)   // the release's last step (soak 2026-12-04: one line per step)
+        K2LOG("[PD] release: %s\n", wire ? K2_P("hard reset") : K2_P("gave up, no hard reset"));
     TxMsg m;
     m.hard_reset = true;
     tx_pending_ = false;  // nothing else matters after a hard reset
@@ -829,6 +831,7 @@ K2_HOT void Sink::verify_vbus(std::uint32_t now) {
     if (elapsed < kSettleMs || falling) return;
     if (verify_tries_ < kVerifyRetries) {
         verify_tries_++;
+        K2LOG("[PD] release: VBUS %d mV, 5 V asked again (%u)\n", int(vbus_mv_), unsigned(verify_tries_));
         vref_set_ = false;
         begin_abort(abort_result_, now);   // verify_ stays set: the retry's PS_RDY starts the next window
         return;
@@ -1307,6 +1310,7 @@ K2_HOT void Sink::on_tx_result(bool ok, std::uint32_t now) {
     if (!critical) return;  // keep-alives and chunk requests are simply sent again by their timers
     if (tx_retries_ < kMaxTxRetries) {
         tx_retries_++;
+        if (st_.state == SinkState::Aborting) K2LOG("[PD] release: no GoodCRC, Request again (%u)\n", unsigned(tx_retries_));
         retx_pending_ = true;
         retx_at_ = now + kTxRetryMs;
         return;
