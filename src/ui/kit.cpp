@@ -32,6 +32,28 @@ void draw_strike(const Surface &s, const Font &f, int16_t tx, int16_t ty, int16_
 }
 }  // namespace
 
+void text_cell(const Surface &s, const Font &f, int16_t x, int16_t y, unsigned chars, CellAlign align, bool data, std::string_view text,
+               uint16_t color K2_TRUNC_DEF) {
+    // A box wider than the surface keeps the cells that are on it (the blanks past the edge would be a clip).
+    const unsigned room = s.w > x ? static_cast<unsigned>(s.w - x) / f.adv : 0u;
+    if (chars > room) chars = room;
+    char buf[kFitBuf];
+    const int px = static_cast<int>(chars * static_cast<unsigned>(f.adv));
+    const std::string_view t = data ? fit_data(f, text, px, buf K2_TRUNC_ARG) : fit_text(f, text, px, buf K2_TRUNC_ARG);
+    const size_t pad = chars > t.size() ? chars - t.size() : 0;
+    if (align == CellAlign::RightEdge) {   // blank ground, then the text from its own origin (the landscape map stretches origins)
+        const int16_t bw = static_cast<int16_t>(pad * f.adv);
+        if (bw) gfx_fill(s, x, y, bw, f.height, kBg);
+        gfx_text(s, f, static_cast<int16_t>(x + bw), y, t, color, kBg);
+        return;
+    }
+    StrBuf<40> line;   // text and blanks in one gfx_text: one LCD window per cell
+    if (align == CellAlign::Right) for (size_t i = 0; i < pad; ++i) line.put_char(' ');
+    line.put(t);
+    if (align == CellAlign::Left) for (size_t i = 0; i < pad; ++i) line.put_char(' ');
+    gfx_text(s, f, x, y, line.view(), color, kBg);
+}
+
 void set_browse(bool on) { g_browse = on; }
 bool browsing() { return g_browse; }
 

@@ -162,29 +162,13 @@ struct Budget {
     }
 };
 
-[[gnu::noinline]] void put_cell_raw(const Surface &c, const Font &f, int16_t x, int16_t y, uint8_t chars, Align align,
-                                   std::string_view text, uint16_t color K2_TRUNC_DECL) {
-    const int16_t bw = static_cast<int16_t>(chars * f.adv);
-    if (text.size() > chars) K2_TRUNC_NOTE(trunc::Kind::Cut, text, bw);
-    const std::size_t len = text.size() < chars ? text.size() : chars;
-    const int16_t tw = static_cast<int16_t>(len * f.adv);
-    const std::string_view shown = text.substr(0, len);
-    if (align == Align::Right) {
-        if (tw < bw) gfx_fill(c, x, y, static_cast<int16_t>(bw - tw), f.height, kBg);
-        gfx_text(c, f, static_cast<int16_t>(x + bw - tw), y, shown, color, kBg, 0 K2_TRUNC_ARG);
-    } else {
-        gfx_text(c, f, x, y, shown, color, kBg, 0 K2_TRUNC_ARG);
-        if (tw < bw) gfx_fill(c, static_cast<int16_t>(x + tw), y, static_cast<int16_t>(bw - tw), f.height, kBg);
-    }
-}
-
 // A cached text cell under a paint budget: it repaints only when its text or colour changed and the budget admits its box.
 [[gnu::noinline]] void put_cell(const Surface &c, const Font &f, int16_t x, int16_t y, uint8_t chars, Align align, uint32_t &sig,
                                 std::string_view text, uint16_t color, int box_px, Budget &b K2_TRUNC_DECL) {
     const uint32_t h = mix_u32(mix(text), color) | 1u;
     if (h == sig || !b.admit(box_px)) return;
     sig = h;
-    put_cell_raw(c, f, x, y, chars, align, text, color K2_TRUNC_ARG);
+    kit::text_cell(c, f, x, y, chars, align == Align::Right ? kit::CellAlign::RightEdge : kit::CellAlign::Left, false, text, color K2_TRUNC_ARG);
 }
 
 std::size_t live_reader(void *ctx, std::size_t off, std::span<std::uint8_t> out) {
@@ -621,7 +605,7 @@ void PdStressPage::paint_running(uint32_t now_ms) {
         if (secs % 60u < 10u) t.put_char('0');
         t.put_u32(secs % 60u);
         if (b.admit(6 * cell16)) {
-            put_cell_raw(c, kSmall, kClockX, kSeqY, 6, Align::Right, t.view(), kText);
+            kit::text_cell(c, kSmall, kClockX, kSeqY, 6, kit::CellAlign::RightEdge, false, t.view(), kText);
             clock_s_ = secs;
         }
     }
@@ -685,7 +669,7 @@ void PdStressPage::paint_results() {
         gfx_text(c, kSmall, 6, kScoreY + 4, "Score", kDim, kBg);   // beside the 24 px score, clear of the tally band
         StrBuf<8> s;
         put_score(s, res_score_cp_);
-        put_cell_raw(c, kMid, kScoreX, kScoreY, 6, Align::Right, res_valid_ ? s.view() : std::string_view{"--"}, kText);
+        kit::text_cell(c, kMid, kScoreX, kScoreY, 6, kit::CellAlign::RightEdge, false, res_valid_ ? s.view() : std::string_view{"--"}, kText);
         gfx_text(c, kLabelFont, kScoreNoteX, kScoreY, "provisional,", kDim, kBg);
         gfx_text(c, kLabelFont, kScoreNoteX, static_cast<int16_t>(kScoreY + 13), "0 = ideal", kDim, kBg);
         gfx_fill(c, 0, kBandRuleY, c.w, 2, kRule);

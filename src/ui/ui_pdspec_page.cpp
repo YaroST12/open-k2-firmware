@@ -104,31 +104,13 @@ struct Budget {
     }
 };
 
-[[gnu::noinline]] void put_cell_raw(const Surface &c, const Font &f, int16_t x, int16_t y, uint8_t chars, Align align, std::string_view text,
-                                    uint16_t color K2_TRUNC_DECL) {
-    char dec[24];
-    text = strpack::unpack(text, dec);   // the copy tables are packed text; a cell paints plain characters
-    const int16_t bw = static_cast<int16_t>(chars * f.adv);
-    if (text.size() > chars) K2_TRUNC_NOTE(trunc::Kind::Cut, text, bw);
-    const std::size_t len = text.size() < chars ? text.size() : chars;
-    const int16_t tw = static_cast<int16_t>(len * f.adv);
-    const std::string_view shown = text.substr(0, len);
-    if (align == Align::Right) {
-        if (tw < bw) gfx_fill(c, x, y, static_cast<int16_t>(bw - tw), f.height, kBg);
-        gfx_text(c, f, static_cast<int16_t>(x + bw - tw), y, shown, color, kBg, 0 K2_TRUNC_ARG);
-    } else {
-        gfx_text(c, f, x, y, shown, color, kBg, 0 K2_TRUNC_ARG);
-        if (tw < bw) gfx_fill(c, static_cast<int16_t>(x + tw), y, static_cast<int16_t>(bw - tw), f.height, kBg);
-    }
-}
-
 // A cached text cell under a paint budget: it repaints only when its text or colour changed and the budget admits its box.
 [[gnu::noinline]] void put_cell(const Surface &c, const Font &f, int16_t x, int16_t y, uint8_t chars, Align align, uint32_t &sig,
                                 std::string_view text, uint16_t color, int box_px, Budget &b K2_TRUNC_DECL) {
     const uint32_t h = mix_u32(mix(text), color) | 1u;
     if (h == sig || !b.admit(box_px)) return;
     sig = h;
-    put_cell_raw(c, f, x, y, chars, align, text, color K2_TRUNC_ARG);
+    kit::text_cell(c, f, x, y, chars, align == Align::Right ? kit::CellAlign::RightEdge : kit::CellAlign::Left, false, text, color K2_TRUNC_ARG);
 }
 
 }  // namespace
@@ -481,7 +463,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         if (secs % 60u < 10u) t.put_char('0');
         t.put_u32(secs % 60u);
         if (b.admit(5 * cell16)) {
-            put_cell_raw(c, kSmall, kRunClockX, kRunY, 5, Align::Right, t.view(), kText);
+            kit::text_cell(c, kSmall, kRunClockX, kRunY, 5, kit::CellAlign::RightEdge, false, t.view(), kText);
             clock_s_ = secs;
         }
     }
