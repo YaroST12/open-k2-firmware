@@ -65,7 +65,7 @@ bool same_key(const Identity& a, const Identity& b);
 // The VID of the key when it is an identity, else 0 (for the vendor name lookup).
 std::uint16_t key_vid(const Identity& id);
 
-// One capture as fixed-width JSON lines for the USB drive (BLACKBOX/CAPn.JSN). Every line is
+// One capture as fixed-width JSON lines (the 1.3 USB drive's BLACKBOX/CAPn.JSN; no firmware caller since 1.4). Every line is
 // kJsonLine bytes (space padded, newline last) so a file offset maps straight to a record:
 //   {"t":<us>,"y":<type>,"d":"<payload hex>"}
 // kJsonRows rows cover a whole 2 KB slot (shortest record is 6 bytes) plus the meta and link lines. Rows past

@@ -474,7 +474,7 @@ void test_lines_off_idle() {
 void test_names() {
     for (int i = 0; i <= int(Refusal::NoRam); ++i) CHECK(svooc::name(Refusal(i))[0] != '?');
     for (int i = 0; i <= int(Abort::ContractChanged); ++i) CHECK(svooc::name(Abort(i))[0] != '?');
-    CHECK_STR(svooc::name(Refusal::NoRam), "no RAM: USB drive enabled");
+    CHECK_STR(svooc::name(Refusal::NoRam), "no RAM: shared buffer in use");
 }
 
 // A second run on the same objects (hardware 2026-11-12: the start after a run that ended by its time cap ended at once,
