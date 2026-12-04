@@ -288,7 +288,7 @@ void TwinPage::leave() {
     det_sig_ = 0;
 }
 
-void TwinPage::say(std::string_view text, uint16_t color) {
+void TwinPage::say(const char *text, uint16_t color) {
     note_.clear();
     note_.put(text);
     note_color_ = color;

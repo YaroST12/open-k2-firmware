@@ -36,6 +36,9 @@ void gfx_fill_panel(const Rect &r, uint16_t color);
 // gate (trunc.hpp), because clipped copy is truncated copy.
 void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text,
               uint16_t fg, uint16_t bg, int16_t cell_offset = 0 K2_TRUNC_DECL);
+// A C string: the length is taken once inside, not at every call site.
+void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, const char *text,
+              uint16_t fg, uint16_t bg, int16_t cell_offset = 0 K2_TRUNC_DECL);
 
 // Same, rotated by 90 degrees (see TextDir). (x, y) is the top-left of the rotated box, which is
 // f.height wide and text_width tall. The glyphs are streamed transposed through one window; the

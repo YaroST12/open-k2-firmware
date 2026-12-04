@@ -129,6 +129,14 @@ struct Cat {   // a bounded append into a caller's buffer, NUL-terminated by end
         }
         for (char ch : v) p(ch);
     }
+    constexpr void s(const char *v) {   // a C string: no strlen per call site
+        if (!v) return;
+        if !consteval {
+            strpack::for_cstr(v, [this](char ch) { p(ch); });
+            return;
+        }
+        for (; *v; ++v) p(*v);
+    }
     constexpr void w(std::int32_t x) { n += fmt_watts(out.subspan(n), x); }
     constexpr void r(std::int32_t x) { n += fmt_rate(out.subspan(n), x); }
     constexpr std::size_t end() { if (!out.empty()) out[n] = '\0'; return n; }
@@ -215,5 +223,7 @@ constexpr std::size_t speed_short(std::span<char> out, std::string_view s) {
     }
     return c.end();
 }
+// A C string: the length is taken here once, not at every call site.
+[[gnu::noinline]] constexpr std::size_t speed_short(std::span<char> out, const char *s) { return speed_short(out, strpack::sv_of(s)); }
 
 }  // namespace k2::pdtabs

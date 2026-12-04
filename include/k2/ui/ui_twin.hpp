@@ -92,7 +92,7 @@ private:
     void entry_note(const Entry &e, bool running_this, StrBuf<40> &out) const;
     void reload();                                           // the library and the predictions
     [[gnu::noinline]] void compose_footer();
-    void say(std::string_view text, uint16_t color);
+    void say(const char *text, uint16_t color);
     void learn();
     void learned(const twin_hw::Learned &r, bool contract_changed);
     void learn_row(uint32_t now_ms);                         // OK on Learn / Re-learn: read a device alone first, then learn

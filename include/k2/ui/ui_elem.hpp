@@ -19,6 +19,7 @@ constexpr uint32_t mix_init() { return 2166136261u; }
 [[gnu::noinline]] uint32_t mix_u32(uint32_t v);                   // mix_u32(mix_init(), v)
 [[gnu::noinline]] uint32_t mix(uint32_t h, std::string_view s);   // defined in ui_calc.cpp (shared across pages)
 [[gnu::noinline]] uint32_t mix(std::string_view s);               // mix(mix_init(), s)
+[[gnu::noinline]] uint32_t mix(uint32_t h, const char *s);        // the view form's hash over a C string (no strlen per site)
 
 // A cached element: paint(sig, fn) runs fn only when sig differs from the last painted one.
 // invalidate() forces the next paint (e.g. after the surrounding area was erased or refilled).

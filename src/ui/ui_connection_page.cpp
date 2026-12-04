@@ -1035,6 +1035,9 @@ void put_tag(StrBuf<28> &v, std::string_view tag) {
     if (v.view().size() + 1 + tag.size() <= static_cast<std::size_t>(kValCells))
         v.put_char(' ').put(tag);
 }
+// C-string forms: the length is taken here once, not at every call site.
+[[gnu::noinline]] void put_if_fits(StrBuf<28> &v, const char *tag) { put_if_fits(v, strpack::sv_of(tag)); }
+[[gnu::noinline]] void put_tag(StrBuf<28> &v, const char *tag) { put_tag(v, strpack::sv_of(tag)); }
 
 // Appends a Manufacturer_Info row (VID:PID alongside name clipped to kValCells, or VID:PID alone).
 void put_mfr_row(Rows &R, const char *key, const pd::ManufacturerInfo &mfr) {

@@ -61,7 +61,7 @@ public:
 private:
     PdSpecSession &session() const;
     void go(Stage s);
-    void say(std::string_view text, uint16_t color);
+    void say(const char *text, uint16_t color);
     void compose_footer(uint32_t now_ms);
     bool start_run();
     void count();                                  // the pass / fail / skip counters of the engine's result

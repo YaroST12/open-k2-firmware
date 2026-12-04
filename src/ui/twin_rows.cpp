@@ -35,6 +35,9 @@ struct Emit {
     void put(const char *key, std::string_view v, std::uint8_t flags = 0) {
         if (next(key, flags)) out.val.put(v);
     }
+    void put(const char *key, const char *v, std::uint8_t flags = 0) {   // a C string: no strlen per call site
+        if (next(key, flags) && v) out.val.put(v);
+    }
     void section() { rule = true; }
     // A value of any length: one row per line, the key on the first. Key and value share 20 cells of font 16 (kit tail rule).
     void lines(const char *key, std::string_view text, std::uint8_t flags = 0) {

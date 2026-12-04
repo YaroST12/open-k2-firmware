@@ -23,6 +23,10 @@ inline void note_full([[maybe_unused]] const char *kept) { K2_TRUNC_NOTE_HERE(tr
     return (h ^ 0xFFu) * 16777619u;
 }
 [[gnu::noinline]] uint32_t mix(std::string_view s) { return mix(mix_init(), s); }
+[[gnu::noinline]] uint32_t mix(uint32_t h, const char *s) {   // the same hash as the view form, no strlen at the call site
+    for (; s && *s; ++s) h = (h ^ static_cast<uint8_t>(*s)) * 16777619u;
+    return (h ^ 0xFFu) * 16777619u;
+}
 
 void EnergyMeter::reset(uint32_t now_ms) {
     uj_ = 0;
