@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Fixed-size byte ring for the recent USB log text, pure and allocation free. usb::log feeds it
-// (before the on-device log gate, so the drive's LOG.TXT shows lines even while HID logging is
-// off); the drive and `store save-log` read a snapshot on request.
+// (before the on-device log gate, so the remote log shows lines even while HID logging is
+// off); `store save-log` reads a snapshot on request.
 #pragma once
 #include <array>
 #include <cstddef>

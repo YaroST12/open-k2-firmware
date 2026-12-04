@@ -2439,69 +2439,54 @@ static void test_detail_is_live_while_home_holds_last() {
 static void test_usb_link_toggles() {
     Ui &ui = fresh_ui();
     g_stub = StubState();
-    g_stub.usb_stored = {false, false};
-    k2::usbcfg::current = {false, false};
+    g_stub.usb_stored = {};
+    k2::usbcfg::current = {};
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 21000);
     ui.push_menu(Menu::UsbLink, 21100);
     CHECK_EQ(ui.menu() == Menu::UsbLink, 1);
     CHECK_STR(label(ui, Button::Ok), "Toggle");
     ui.on_button(Button::Ok, ButtonEvent::Short, 21200);          // HID on
-    CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.drive, 0);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21300);        // select Drive
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21400);
-    CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.drive, 1);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21500);          // Drive off again
-    CHECK_EQ(g_stub.usb_stored.drive, 0);
-    CHECK_EQ(g_stub.usb_sets, 3);
+    CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.net, 0);
+    CHECK_EQ(g_stub.usb_sets, 1);
     // The longest hint must clear the "OFF" pill (right edge 214).
     CHECK_EQ(44 + static_cast<int>(strlen("web 192.168.7.1")) * kLabelFont.adv <= 214 - (3 * 7 + 8) - 4, 1);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21520);          // Drive on again, then Network
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21530);        // select Network
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21540);          // Net on: HID stays, Drive goes off
-    CHECK_EQ(g_stub.usb_stored.net, 1); CHECK_EQ(g_stub.usb_stored.hid, 1); CHECK_EQ(g_stub.usb_stored.drive, 0);
-    ui.on_button(Button::Minus, ButtonEvent::Short, 21550);       // back to Drive: turning it on drops Net
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21560);
-    CHECK_EQ(g_stub.usb_stored.net, 0); CHECK_EQ(g_stub.usb_stored.drive, 1);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 21530);        // select Network (the row after HID)
+    ui.on_button(Button::Ok, ButtonEvent::Short, 21540);          // Net on: HID stays
+    CHECK_EQ(g_stub.usb_stored.net, 1); CHECK_EQ(g_stub.usb_stored.hid, 1);
     ui.on_button(Button::Minus, ButtonEvent::Short, 21570);       // up to HID: the list stops there (no wrap)
     ui.on_button(Button::Minus, ButtonEvent::Short, 21575);
     CHECK_STR(label(ui, Button::Minus), "Up");
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Minus)].dim, true);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21590);          // HID off: nothing else stays on but Drive
+    ui.on_button(Button::Ok, ButtonEvent::Short, 21590);          // HID off takes Net with it
     CHECK_EQ(g_stub.usb_stored.hid, 0); CHECK_EQ(g_stub.usb_stored.net, 0);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21595);          // HID on again, Drive off for the next checks
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21596);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 21597);
-    CHECK_EQ(g_stub.usb_stored.drive, 0);
+    CHECK_EQ(g_stub.usb_sets, 3);
     g_stub.usb_set_ok = false;                                    // flash refuses: nothing changes
     ui.on_button(Button::Ok, ButtonEvent::Short, 21600);
-    CHECK_EQ(g_stub.usb_stored.drive, 0);
+    CHECK_EQ(g_stub.usb_stored.hid, 0);
     ui.pop_menu(21700);
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     g_stub = StubState();
 }
 
-// The WebUSB row (K2_WEBUSB builds, the host build has it): fourth row, flips the webusb flag, turns HID off beside the Drive.
+// The WebUSB row (K2_WEBUSB builds, the host build has it): the last row, flips the webusb flag; HID can join beside it.
 static void test_usb_link_webusb_row() {
     Ui &ui = fresh_ui();
     g_stub = StubState();
-    g_stub.usb_stored = {false, false};
-    k2::usbcfg::current = {false, false};
-    CHECK_EQ(k2::usbcfg::rows(), 4);
+    g_stub.usb_stored = {};
+    k2::usbcfg::current = {};
+    CHECK_EQ(k2::usbcfg::rows(), 3);
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 23000);
     ui.push_menu(Menu::UsbLink, 23100);
-    for (int i = 0; i < 4; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 23200 + i);   // down to WebUSB, the last row: it stops
+    for (int i = 0; i < 3; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 23200 + i);   // down to WebUSB, the last row: it stops
     CHECK_EQ(ui.labels().b[static_cast<int>(Button::Plus)].dim, true);
     ui.on_button(Button::Ok, ButtonEvent::Short, 23300);
-    CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 0); CHECK_EQ(g_stub.usb_stored.drive, 0);
-    for (int i = 0; i < 3; i++) ui.on_button(Button::Minus, ButtonEvent::Short, 23400 + i);   // up to HID: the fallback joins
+    CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 0);
+    for (int i = 0; i < 2; i++) ui.on_button(Button::Minus, ButtonEvent::Short, 23400 + i);   // up to HID: the fallback joins
     ui.on_button(Button::Ok, ButtonEvent::Short, 23500);
     CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 1);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 23600);        // Drive on: HID drops out, WebUSB stays
-    ui.on_button(Button::Ok, ButtonEvent::Short, 23700);
-    CHECK_EQ(g_stub.usb_stored.webusb, 1); CHECK_EQ(g_stub.usb_stored.hid, 0); CHECK_EQ(g_stub.usb_stored.drive, 1);
     ui.tick(23800); ui.tick(23900);
     ui.pop_menu(24000);
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     g_stub = StubState();
 }
 
@@ -2511,8 +2496,8 @@ static void test_usb_link_footer_icon_tone() {
     auto fill_at = [](uint16_t col) { int n = 0; for (int y = 0; y < 120; y++) for (int x = 0; x < 240; x++) n += g_panel[y * 240 + x] == col; return n; };   // row icons/tails in the list
     auto icon_count = fill_at;
     g_stub = StubState();
-    g_stub.usb_stored = {false, false};
-    k2::usbcfg::current = {false, false};
+    g_stub.usb_stored = {};
+    k2::usbcfg::current = {};
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 22000);
     ui.push_menu(Menu::UsbLink, 22100);
     ui.tick(22200); ui.tick(22300);
@@ -2520,15 +2505,15 @@ static void test_usb_link_footer_icon_tone() {
     CHECK_EQ(icon_count(kBar), 0);
     ui.pop_menu(22400);
     g_stub = StubState();
-    g_stub.usb_stored = {true, false};
-    k2::usbcfg::current = {true, false};
+    g_stub.usb_stored = {.hid = true};
+    k2::usbcfg::current = {.hid = true};
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 22500);
     ui.push_menu(Menu::UsbLink, 22600);
     ui.tick(22700); ui.tick(22800);
     while (ui.painting()) ui.tick(22900);
     CHECK_EQ(icon_count(kOk) > 10, 1);                  // active row icon/tail
     ui.pop_menu(22900);
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     g_stub = StubState();
 }
 

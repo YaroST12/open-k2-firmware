@@ -397,7 +397,7 @@
 //                                    needs confirm = 1, only while armed and nothing attached). Answers state(1) reason(1)
 //                                    flags(1: bit0 overflow, bit1 stored) edges(2). The capture is read with BLACKBOX capread.
 //                                    A refused arm is Busy with one byte, SniffRefusal: 1 a trigger, scan or test owns
-//                                    D+/D-, 2 no RAM (the USB drive or net function holds the shared RAM), 3 the
+//                                    D+/D-, 2 no RAM (the net function or a capture holds the shared RAM), 3 the
 //                                    SuperVOOC trigger drives D- (also for cancel and selftest; status stays open).
 //                                    The load probe is Busy too while that trigger runs (no load on the output).
 //                                    op 0 load probe, args duty_pct(1) ms(2): pulses the PA8 test load (TIM1 CH1) for
@@ -1414,7 +1414,7 @@ struct LabResult {
     uint8_t pin_high_pct = 0;
 };
 // Why a `lab sniff arm` was refused: the one payload byte of its Busy reply (0 = no reason sent).
-enum class SniffRefusal : uint8_t { None = 0, Ports = 1, NoRam = 2, Svooc = 3 };   // a trigger / scan / test owns D+/D-; the USB drive holds the RAM; the SuperVOOC trigger drives D-
+enum class SniffRefusal : uint8_t { None = 0, Ports = 1, NoRam = 2, Svooc = 3 };   // a trigger / scan / test owns D+/D-; the shared RAM is held; the SuperVOOC trigger drives D-
 struct SniffInfo {
     uint8_t status = 0;                 // remote::Status the backend reports (0 = Ok)
     uint8_t refusal = 0;                // SniffRefusal of a refused arm, sent as the Busy reply's one byte

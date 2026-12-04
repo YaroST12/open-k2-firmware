@@ -382,8 +382,8 @@ Three pure parts (host-tested) and one glue file:
 - Guards and session (`include/k2/fastcharge/svooc_run.hpp`, `tests/test_svooc_run.cpp`). Refuses to start without
   the confirm flag, while D+/D- are owned (engine, scan, probe, charger test, Black Box arm / stream, a line not at idle),
   without the host link or the power monitor, with a sink on the bottom port (Rd on CC) or inline mode, with a PD
-  contract other than the K2's own 5 V one (see below), with |I| > 50 mA, with VBUS outside 4.5-5.5 V, or when the shared RAM belongs to the USB drive (reported as
-  "no RAM: USB drive enabled", not "busy"). While running, every main-loop pass aborts on: host gone, monitor lost,
+  contract other than the K2's own 5 V one (see below), with |I| > 50 mA, with VBUS outside 4.5-5.5 V, or when the shared RAM is held by the net function or a capture (reported as
+  "no RAM: shared buffer in use", not "busy"). While running, every main-loop pass aborts on: host gone, monitor lost,
   VBUS > 12.0 V (12.0 V itself runs), |I| > 50 mA, a sink or inline device appearing, a PD contract appearing, changing or being lost, an edge
   storm on D+/D-, the charger off-script for more than 2 frames, the run-time cap (20 s, shorter on request). The
   lease expiring or the host's `stop` ends it as "stopped".

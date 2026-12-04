@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """Decode a charger report card (the 144 byte payload of include/k2/chargertest/report_card.hpp) into the dict that
-src/chargertest/report_card_json.cpp writes for CARDS.JSON, so `k2_remote.py cards export` and the USB drive agree.
+src/chargertest/report_card_json.cpp writes, so `k2_remote.py cards export` and the firmware agree.
 
 Usage: report_card.py PAYLOAD.hex   (prints the JSON)
 The name tables mirror src/chargertest/charger_test.cpp; tests/test_report_card_py.py parses that file and compares.
@@ -85,7 +85,7 @@ SVOOC_ENDS = ["none", "refused", "no adapter", "aborted", "time cap", "judged", 
 SVOOC_ABORTS = ["", "over 12V", "current", "off-script", "host gone", "no monitor", "sink", "PD", "edge storm", "no adapter", "time cap",
                 "stopped", "PD lost", "PD changed"]                                                          # svooc_ceiling::abort_word
 SVOOC_REFUSALS = ["none", "not confirmed", "D+/D- busy", "no host link", "no power monitor", "sink on the bottom port", "inline mode",
-                  "PD contract not own 5 V", "current over 50 mA", "VBUS not 5 V", "no RAM: USB drive enabled",
+                  "PD contract not own 5 V", "current over 50 mA", "VBUS not 5 V", "no RAM: shared buffer in use",
                   "USB-A waiver but PD is active"]                                                         # svooc::name(Refusal)
 
 

@@ -7,7 +7,7 @@
 #include "usb_desc_check.hpp"
 
 int main() {
-    k2::usbcfg::current = {true, false, true};
+    k2::usbcfg::current = {.hid = true, .net = true};
     // device: golden bytes except class / subclass / protocol = EF/02/01
     const std::uint8_t* d = tud_descriptor_device_cb();
     auto g = golden::device;
@@ -49,6 +49,6 @@ int main() {
     for (int i = 0; ok && i < 12; i++) ok = s5[1 + i] == mac[i];
     CHECK_EQ(ok, 1);
 
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     return test_report("test_usb_desc_net");
 }

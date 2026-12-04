@@ -154,7 +154,7 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     const toolsAfter = await page.eval("Array.from(document.querySelectorAll('#b-tools [data-item^=\"tool:\"]')).map(el => ({ h: el.offsetHeight, top: Math.round(el.getBoundingClientRect().top) }))");
     assert.deepEqual(toolsAfter, toolsBefore, "hovering a tool row must not fan out or shift rows");
     await page.eval("location.hash = '#settings'");
-    await page.until("/dim 5 min/.test(" + t("b-settings") + ") && /Phone/.test(" + t("b-settings") + ") && /WebUSB\\+Drive, replug/.test(" + t("set-list") + ")", 8000, "settings tails");
+    await page.until("/dim 5 min/.test(" + t("b-settings") + ") && /Phone/.test(" + t("b-settings") + ") && /HID, replug/.test(" + t("set-list") + ")", 8000, "settings tails");
     await page.eval("document.querySelector('[data-seg=\"bright:50\"]').click()");
     await page.until("document.querySelector('[data-seg=\"bright:50\"]').getAttribute('aria-pressed') === 'true' && /Brightness 50%/.test(" + t("k-foot") + ")", 4000, "a brightness write");
     // every K2 row is on the list; a pick writes the saved setting through SETTINGS
@@ -169,7 +169,7 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     await page.until("!!document.querySelector('[data-item=\"pick:sw:usb_link:8\"]')", 4000, "the USB Link picker");
     await page.eval("document.querySelector('[data-item=\"pick:sw:usb_link:8\"]').click()");
     await page.until("/Press again to save/.test(" + t("set-det") + ")", 4000, "the USB Link warning");
-    assert.equal(await page.eval("__fake.settings[0]"), 10, "the first press stores nothing");
+    assert.equal(await page.eval("__fake.settings[0]"), 1, "the first press stores nothing");
     await page.eval("document.querySelector('[data-item=\"pick:sw:usb_link:8\"]').click()");
     await page.until("__fake.settings[0] === 8 && /Replug to apply/.test(" + t("k-foot") + ")", 4000, "the confirmed USB Link write");
     assert.deepEqual(await page.eval("__fake.sent.filter(function(s){return s.key==='usb_link';}).map(function(s){return s.confirm;})"), [false, true]);

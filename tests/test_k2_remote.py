@@ -2768,14 +2768,16 @@ class SettingsCommand(unittest.TestCase):
         r = kr.COMMANDS["settings"](self.link(sent), a)
         self.assertEqual(sent[0], (kr.CMD_SETTINGS, bytes([1, 6, 1, 0, 0])))
         self.assertEqual(r["set"]["text"], "Light")
-        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "WebUSB+Drive", "--confirm"])
+        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "HID+WebUSB", "--confirm"])
         kr.COMMANDS["settings"](self.link(sent), a)
-        self.assertEqual(sent[1], (kr.CMD_SETTINGS, bytes([1, 0, 10, 0, 1])))
+        self.assertEqual(sent[1], (kr.CMD_SETTINGS, bytes([1, 0, 9, 0, 1])))
         a = kr.build_parser().parse_args(["settings", "set", "screen_off", "1800"])
         kr.COMMANDS["settings"](self.link(sent), a)
         self.assertEqual(sent[2], (kr.CMD_SETTINGS, bytes([1, 15]) + (1800).to_bytes(2, "little") + b"\x00"))
         with self.assertRaises(kr.FrameError):
             kr.COMMANDS["settings"](self.link(sent), kr.build_parser().parse_args(["settings", "set", "smoothing", "fast"]))
+        with self.assertRaises(kr.FrameError):   # the drive was removed in 1.4
+            kr.COMMANDS["settings"](self.link(sent), kr.build_parser().parse_args(["settings", "set", "usb_link", "Drive"]))
 
     def test_get_one_row(self):
         a = kr.build_parser().parse_args(["settings", "get", "wake_port"])
@@ -2783,7 +2785,7 @@ class SettingsCommand(unittest.TestCase):
         self.assertEqual((r["key"], r["text"]), ("wake_port", "Off"))
 
     def test_usb_guard_refusal_says_to_confirm(self):
-        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "Drive"])
+        a = kr.build_parser().parse_args(["settings", "set", "usb_link", "WebUSB"])
         with self.assertRaises(kr.RemoteError) as e:
             kr.COMMANDS["settings"](self.link([], status=kr.STATUS_NEED_CONFIRM), a)
         self.assertIn("--confirm", str(e.exception))

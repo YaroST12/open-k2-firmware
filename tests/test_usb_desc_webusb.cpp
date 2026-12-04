@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // The WebUSB link modes: a vendor-class interface (class 0xFF, bulk OUT 0x03 / IN 0x83, 64 B) carries the remote protocol
 // instead of the HID interface. The device descriptor claims bcdUSB 2.10 (browsers need it for the BOS request) and the
-// BOS descriptor carries the WebUSB and Microsoft OS 2.0 capabilities. The modes that keep HID or the Drive keep their
+// BOS descriptor carries the WebUSB and Microsoft OS 2.0 capabilities. The modes that keep HID keep their
 // bytes (the other descriptor tests compare them against the golden descriptors). Compiled with K2_WEBUSB=1.
 #include "../src/drivers/usb_descriptors.cpp"
 #include "k2/drivers/usb_webusb.hpp"
@@ -102,7 +102,7 @@ void check_vendor(const std::uint8_t* c, std::uint8_t itf) {
 int main() {
     using k2::usbcfg::Setting;
     // WebUSB only: the vendor function is interface 0, class 0 device, no IAD.
-    k2::usbcfg::current = Setting{false, false, false, false, true};
+    k2::usbcfg::current = Setting{.webusb = true};
     const std::uint8_t* c = tud_descriptor_configuration_cb(0);
     CHECK_EQ(c[2] | (c[3] << 8), 9 + 23);
     CHECK_EQ(c[4], 1);
@@ -115,10 +115,10 @@ int main() {
     }
     check_device(false);
     check_bos(true);
-    CHECK_EQ(k2::webusb::vendor_interface(false, false), 0);
+    CHECK_EQ(k2::webusb::vendor_interface(false), 0);
 
     // WebUSB + Shell: vendor 0, CDC control 1 + data 2 (the IAD class triple appears).
-    k2::usbcfg::current = Setting{false, false, false, true, true};
+    k2::usbcfg::current = Setting{.shell = true, .webusb = true};
     c = tud_descriptor_configuration_cb(0);
     CHECK_EQ(c[2] | (c[3] << 8), 9 + 23 + TUD_CDC_DESC_LEN);
     CHECK_EQ(c[4], 3);
@@ -134,43 +134,14 @@ int main() {
     check_device(true);
     check_bos(true);
 
-    // WebUSB + Drive: vendor 0, MSC 1 (MSC bytes as in every drive mode), no shell without the flag.
-    k2::usbcfg::current = Setting{false, true, false, false, true};
-    c = tud_descriptor_configuration_cb(0);
-    CHECK_EQ(c[2] | (c[3] << 8), 9 + 23 + 23);
-    CHECK_EQ(c[4], 2);
-    check_vendor(c, 0);
-    CHECK_EQ(std::memcmp(c + 9 + 23, golden::msc.data(), golden::msc.size()), 0);
-    {
-        const Walk w = walk(c);
-        CHECK_EQ(unique_eps(w), 1); CHECK_EQ(w.vendor_itfs, 1);
-    }
-    check_device(false);
-
-    // WebUSB + Drive + Shell: vendor 0, MSC 1, CDC 2 + 3.
-    k2::usbcfg::current = Setting{false, true, false, true, true};
-    c = tud_descriptor_configuration_cb(0);
-    CHECK_EQ(c[2] | (c[3] << 8), 9 + 23 + 23 + TUD_CDC_DESC_LEN);
-    CHECK_EQ(c[4], 4);
-    check_vendor(c, 0);
-    CHECK_EQ(std::memcmp(c + 9 + 23, golden::msc.data(), golden::msc.size()), 0);
-    CHECK_EQ(c[9 + 23 + 23 + 1], TUSB_DESC_INTERFACE_ASSOCIATION);
-    CHECK_EQ(c[9 + 23 + 23 + 2], 2);                                      // the CDC function starts at interface 2
-    {
-        const Walk w = walk(c);
-        CHECK_EQ(w.interfaces, 4); CHECK_EQ(unique_eps(w), 1);
-        CHECK_EQ(has_ep(w, 0x02) && has_ep(w, 0x82) && has_ep(w, 0x03) && has_ep(w, 0x83), 1);
-    }
-    check_device(true);
-
     // HID + WebUSB: the HID bytes are untouched and stay interface 0; the vendor function is interface 1.
-    k2::usbcfg::current = Setting{true, false, false, false, true};
+    k2::usbcfg::current = Setting{.hid = true, .webusb = true};
     c = tud_descriptor_configuration_cb(0);
     CHECK_EQ(c[2] | (c[3] << 8), 41 + 23);
     CHECK_EQ(c[4], 2);
     CHECK_EQ(std::memcmp(c + 9, golden::config.data() + 9, 32), 0);          // the HID interface (9 + 9 + 7 + 7 bytes)
     check_vendor(c, 1);
-    CHECK_EQ(k2::webusb::vendor_interface(true, false), 1);
+    CHECK_EQ(k2::webusb::vendor_interface(true), 1);
     {
         const Walk w = walk(c);
         CHECK_EQ(w.vendor_itf_no, 1); CHECK_EQ(unique_eps(w), 1);
@@ -180,7 +151,7 @@ int main() {
     CHECK_EQ(same(tud_hid_descriptor_report_cb(0), golden::report), 1);
 
     // HID + WebUSB + Shell: HID 0, vendor 1, CDC 2 + 3.
-    k2::usbcfg::current = Setting{true, false, false, true, true};
+    k2::usbcfg::current = Setting{.hid = true, .shell = true, .webusb = true};
     c = tud_descriptor_configuration_cb(0);
     CHECK_EQ(c[2] | (c[3] << 8), 41 + 23 + TUD_CDC_DESC_LEN);
     CHECK_EQ(c[4], 4);
@@ -189,27 +160,21 @@ int main() {
     CHECK_EQ(unique_eps(walk(c)), 1);
     check_device(true);
 
-    // HID + WebUSB + Drive does not fit the packet memory: a raw setting that asks for it gets WebUSB + Drive.
-    k2::usbcfg::current = Setting{true, true, false, false, true};
-    c = tud_descriptor_configuration_cb(0);
-    CHECK_EQ(c[2] | (c[3] << 8), 9 + 23 + 23);
-    CHECK_EQ(k2::webusb::vendor_interface(true, true), 0);
-
     // WebUSB wins over a stray Net request.
-    k2::usbcfg::current = Setting{false, false, true, false, true};
+    k2::usbcfg::current = Setting{.net = true, .webusb = true};
     c = tud_descriptor_configuration_cb(0);
     CHECK_EQ(c[2] | (c[3] << 8), 9 + 23);
 
     // Modes without WebUSB: bcdUSB stays 2.00 and there is no BOS descriptor (the host never asks for it, and a stall is the
     // right answer if it does).
-    k2::usbcfg::current = Setting{true, false};
+    k2::usbcfg::current = Setting{.hid = true};
     CHECK_EQ(same(tud_descriptor_device_cb(), golden::device), 1);
     check_bos(false);
     CHECK_EQ(same(tud_descriptor_configuration_cb(0), golden::config), 1);
-    k2::usbcfg::current = Setting{true, true, false, true};
+    k2::usbcfg::current = Setting{.hid = true, .shell = true};
     CHECK_EQ(tud_descriptor_device_cb()[3], 0x02); CHECK_EQ(tud_descriptor_device_cb()[2], 0x00);
     check_bos(false);
 
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     return test_report("test_usb_desc_webusb");
 }

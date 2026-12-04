@@ -36,10 +36,10 @@ Other ways: pick a `.k2` file with the page's file picker, or use the Python fla
 
 ## Turn USB on (once)
 
-USB is **off** after a fresh flash. Without it the K2 still works as a meter, but the remote control, the browser tools and the drive have nothing to talk to.
+USB is **off** after a fresh flash. Without it the K2 still works as a meter, but the remote control and the browser tools have nothing to talk to.
 
 1. On the K2 press MINUS once from Home: that is the **K2** page (the last page of the ring). Press OK to enter it.
-2. Open **USB Link**, select **HID** (and **Drive** for the read-only `K2 DRIVE`, or **WebUSB** for the browser dashboard on Android), press OK to toggle.
+2. Open **USB Link**, select **HID** (or **WebUSB** for the browser dashboard on Android), press OK to toggle.
 3. Unplug and replug the K2 (the left port, C-to-A or C-to-C).
 
 ## The four buttons
@@ -109,7 +109,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 
 1. Plug the cable into the bottom port with **nothing else** connected.
 2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**: when the read ends the chip details open. The record stays until a different cable identity is read, through sleep and unplug. With a device inline the K2 never transmits: the cable read only listens (no VCONN).
-3. **Save cable** keeps it. Saved cables are listed under **Saved cables** and exported as JSON on the USB drive.
+3. **Save cable** keeps it. Saved cables are listed under **Saved cables** and exported as JSON with `k2_remote.py emarker`.
 
 ### Ask a charger for a voltage
 
@@ -144,7 +144,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 - [Battery recorder](#battery-recorder)
 - [Share (QR)](#share-qr)
 - [Settings](#settings-reference): [USB Link](#usb-link), [Autorotate](#autorotate), [Other settings](#other-settings)
-- [USB link modes](#usb-link-modes) and [USB drive contents](#usb-drive-contents)
+- [USB link modes](#usb-link-modes)
 - [Remote control and dashboards](#remote-control-and-dashboards)
 - [Backup, restore and recovery](#backup-restore-and-recovery)
 - [Erase this firmware's data](#erase-this-firmwares-data)
@@ -478,7 +478,7 @@ Reached from **Link > Cable > Saved cables**. A list of your library, which hold
 
 ![Saved cable detail](guide/img/saved-cable-detail.png)
 
-The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Type and Speed. The raw VDOs are in the exported JSON. In the detail, **OK deletes the cable** (after a Confirm view) and long OK shares it. The library is also exported as JSON on the USB drive and managed with `k2_remote.py emarker`; format: [`EMARKER_JSON.md`](EMARKER_JSON.md). Saving and deleting write flash.
+The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Type and Speed. The raw VDOs are in the exported JSON. In the detail, **OK deletes the cable** (after a Confirm view) and long OK shares it. The library is exported as JSON and managed with `k2_remote.py emarker`; format: [`EMARKER_JSON.md`](EMARKER_JSON.md). Saving and deleting write flash.
 
 ### Black Box
 
@@ -516,7 +516,7 @@ Every charger test run is stored as a card for that charger. The list shows the 
 | Card | + past the last row | Delete page: OK arms, OK again deletes |
 | Card | BACK | Step back |
 
-Cards are saved in flash and exported on the USB drive and with `k2_remote.py cards list | show | export | rename | delete`. Format: [`QR_SHARE.md`](QR_SHARE.md).
+Cards are saved in flash and exported with `k2_remote.py cards list | show | export | rename | delete`. Format: [`QR_SHARE.md`](QR_SHARE.md).
 
 ### Device twins
 
@@ -588,7 +588,7 @@ Captions say what the code contains: "Scan: full results" (card), "Scan: cable d
 
 ![USB Link](img/ui/usblink.png)
 
-Toggles: **HID** (logs and remote), **Drive** (read-only files) and **WebUSB** (the remote over a vendor interface, for the browser dashboard; the only way on Android), each On or Off. Valid sets: HID, Drive, HID + Drive, WebUSB, WebUSB + Drive, HID + WebUSB. With HID or WebUSB on, the K2 also offers a CDC-ACM serial shell. OK toggles. Changes apply **after a replug**. The focused row's note says:
+Toggles: **HID** (logs and remote) and **WebUSB** (the remote over a vendor interface, for the browser dashboard; the only way on Android), each On or Off. Valid sets: HID, WebUSB, HID + WebUSB. With HID or WebUSB on, the K2 also offers a CDC-ACM serial shell. OK toggles. Changes apply **after a replug**. The focused row's note says:
 
 - "Replug to apply" (amber): the stored choice differs from what is running,
 - "Active this boot" (green): matches,
@@ -623,27 +623,10 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
 | :--- | :--- |
 | Off (default) | nothing |
 | HID | the logger and remote channel (VID 0x0716, PID 0x5060): `k2_remote.py`, `pd_trace.py`, WebHID tools |
-| HID + Drive | HID plus the read-only `K2 DRIVE` |
-| WebUSB, WebUSB + Drive, HID + WebUSB | the remote over a vendor interface: the browser dashboard (desktop and Android Chrome) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
+| WebUSB, HID + WebUSB | the remote over a vendor interface: the browser dashboard (desktop and Android Chrome) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
 | HID + Network | only in `K2_NET=1` builds; HID plus a network link serving a dashboard at `http://192.168.7.1/` |
 
-HID, Drive and WebUSB are toggles in Settings > USB Link. Drive and Network cannot be combined, nor HID + WebUSB + Drive (USB packet memory). C-to-A and C-to-C cables both work on the left port. In a build without network, a stored "network" setting runs as HID.
-
-## USB drive contents
-
-When Drive is on, the host sees a read-only disk named `K2 DRIVE`:
-
-| Entry | Content |
-| :--- | :--- |
-| `README.TXT` | what the drive is |
-| `STATUS.TXT` | live V/A/W, source offers, cable |
-| `LOG.TXT` | recent log lines |
-| `CABLES/<name>.JSN` | one JSON file per saved cable ([`EMARKER_JSON.md`](EMARKER_JSON.md)) |
-| `NATIVE/` | only on units that carry a native e-marker library: `LIBRARY.BIN`, `LIBRARY.TXT`, read-only |
-| `SAVEDLOG.TXT` | the log, after `k2_remote.py store save-log` |
-| `RIPPLE.CSV`, `BLACKBOX/` | placeholders |
-
-The disk is a snapshot: after saving a cable, unplug and replug (or remount) to see it. Charger results are exported as `CARDS.JSON` and `SUMMARY.md`.
+HID and WebUSB are toggles in Settings > USB Link. The read-only USB drive was removed in 1.4: a stored Drive setting runs as HID (WebUSB when that was on too). C-to-A and C-to-C cables both work on the left port. In a build without network, a stored "network" setting runs as HID.
 
 ## Remote control and dashboards
 
@@ -708,8 +691,8 @@ The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware
 | USB link choice | flash, `/usb.cfg` | off by default, applies after replug |
 | Screenshot on/off, Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep resolution, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
 | Cable identity for the charger test | flash, `/cable.cfg` | remembered once picked (Off included); never written while the EPR 50 V 5 A default is in force |
-| Saved cables (up to 140) | flash | also shown on the drive as JSON |
-| Charger results (up to 64 cards) | flash | also on the drive as `CARDS.JSON` |
+| Saved cables (up to 140) | flash | `k2_remote.py emarker` exports them as JSON |
+| Charger results (up to 64 cards) | flash | `k2_remote.py cards export` |
 | Black Box captures (32) | flash | survive power-off; the live ring does not |
 | Orientation, Rotate buttons | RAM | reset at every boot |
 | Energy counter, trends | RAM | reset at boot (and by long OK on Home) |

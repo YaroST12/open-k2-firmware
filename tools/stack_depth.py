@@ -80,7 +80,6 @@ LIMITS = {
     "lfs": 1,        # littlefs block-device callbacks (they sit at the bottom: no recursion)
     "flash": 1,      # the flash BlockDevice virtual behind the lfs callbacks
     "usb": 1,        # TinyUSB class drivers behind tud_task / invoke_class_control
-    "drive": 1,      # FAT image providers
     "lwip": 1,       # lwIP callbacks
     "lcd": 1,        # the LCD capture / pixel sinks
     "list": 1,       # fs::list callbacks
@@ -149,17 +148,13 @@ RESOLVE = [
     (r"k2::(fc|fctrig)::", r"k2::fctrig::.*HwEnv::", ("env",)),
     (r"k2::shell(_hw)?::", r"k2::shell_hw::.*Hw::", ("shell",)),
     (r"k2::lcd::(?!.*run_round\()", r"k2::.*sink_(begin|pixels|fill)", ("lcd",)),
-    # The vfat image asks its provider for a file's bytes (fill) or a directory entry's long name (lfn)
-    (r"k2::drive::Drive::read\(|k2::vfat::Image::read\(", r"k2::drive::Drive::(fill|lfn)\(", ("drive",)),
-    (r"k2::vfat::Image::dir_", r"k2::drive::Drive::lfn\(", ("drive",)),
-    (r"k2::drive::Drive::(render|rebuild)", r"k2::drive::.*_FUN", ("drive",)),
     # The packed store's record visitor: each<F>'s thunk; Store::each_row (report cards) hands its visitor a page's row_visit.
     (r"k2::packstore::Store::each_raw", r"^k2::packstore::Store::each<.*_FUN\(", ("each",)),
     (r"k2::report_card::Store::each_row", r"^k2::\w+Page::row_visit\(", ("rowvisit",)),
     # Fs::list_raw's callback is a storage/journal-layer Fs::list<F> thunk (never a UI page lambda)
     (r"k2::fs::Fs::list_raw", r"^k2::fs::Fs::list<(?!.*Page::).*_FUN\(", ("list",)),
     (r"^(tud_task_ext|invoke_class_control|configuration_reset)",
-     r"^(hidd|mscd|cdcd|netd|tud_\w+_cb|tud_hid\w*|tud_msc\w*)", ("usb",)),
+     r"^(hidd|cdcd|netd|tud_\w+_cb|tud_hid\w*)", ("usb",)),
 ]
 
 

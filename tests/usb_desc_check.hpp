@@ -4,7 +4,7 @@
 // those includes src/drivers/usb_descriptors.cpp, sets k2::usbcfg::current to its mode, then calls check_common().
 //
 // The golden bytes were captured from the descriptors of commit 4b9ee31 (before the MSC interface
-// existed) by compiling src/drivers/usb_descriptors.cpp on the host. The HID side of the device is what
+// existed; the drive was removed again in 1.4) by compiling src/drivers/usb_descriptors.cpp on the host. The HID side of the device is what
 // k2_remote, the flasher, WebHID and the hands-free DFU rely on, so it must never change.
 #pragma once
 #include <array>
@@ -36,13 +36,6 @@ inline constexpr std::array<std::uint16_t, 2> str0 = {0x0304, 0x0409};
 inline constexpr std::array<std::uint16_t, 6> str1 = {0x030C, 'W', 'I', 'T', 'R', 'N'};
 inline constexpr std::array<std::uint16_t, 15> str2 = {0x031E, 'O', 'p', 'e', 'n', '-', 'K', '2', ' ', 'L', 'o', 'g', 'g', 'e', 'r'};
 inline constexpr std::array<std::uint16_t, 5> str3 = {0x030A, '0', '0', '0', '1'};
-
-// The MSC interface the HID+Drive mode appends after the HID interface: interface 1, class 08
-// (mass storage), subclass 06 (SCSI transparent), protocol 50 (bulk-only), EP2 OUT / EP2 IN bulk 64 B.
-inline constexpr std::array<std::uint8_t, 23> msc = {
-    0x09, 0x04, 0x01, 0x00, 0x02, 0x08, 0x06, 0x50, 0x00,
-    0x07, 0x05, 0x02, 0x02, 0x40, 0x00, 0x00,
-    0x07, 0x05, 0x82, 0x02, 0x40, 0x00, 0x00};
 
 }  // namespace golden
 

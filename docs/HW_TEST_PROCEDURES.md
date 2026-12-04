@@ -49,7 +49,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    leave the other port empty unless the test needs a load or a cable.
 6. **Port naming** (screen upright, `UI_DESIGN.md` section 1): the **top** edge has a **male** USB-C plug,
    the **bottom** edge a **female** receptacle; both are in the power path. The **left** female USB-C is the PC
-   link (HID, drive, network), not in the power path. Power flows bottom to top when the charger is on the bottom.
+   link (HID, WebUSB, network), not in the power path. Power flows bottom to top when the charger is on the bottom.
    The default charger position in this file is the **bottom port**, nothing on the top.
 7. **Voltage rules enforced by firmware** (what to expect when you push): requests above 5 V need confirmation
    (`--confirm`, or OK twice; this covers `R action fc-scan`, which walks the output up and is answered `need-confirm` without
@@ -589,7 +589,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
   ```
   Delete when done: `R emarker delete ID --confirm`.
 - **Expected:** read: `valid`, VID/PID, current/voltage rating match the cable label; save: `Saved as <name>`,
-  a `CABLES/<name>.JSN` appears on the K2 DRIVE (T20). Spoof: log `[SPOOF] armed: answering SOP' ...`,
+  the cable appears in `R emarker list`. Spoof: log `[SPOOF] armed: answering SOP' ...`,
   then `[SPOOF] Discover Identity on SOP': reply msg_id=.. sent` per charger query, `[SPOOF] off: N requests,
   M replies`.
 - **Pass:** read and save as above (done); spoof counts `Replied` equal to `Asked` and the charger offers
@@ -642,7 +642,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
 
   **Record a whole charger run (the ring wraps in seconds, HID is busy with `ct_start.py`):** the debug shell
   port carries the records live, so two terminals work in parallel (needs a USB build with the CDC shell: HID
-  or HID+Drive mode, left port with a C-to-A cable; `T stream` starts and stops over HID with one short locked call each,
+  or WebUSB mode, left port with a C-to-A cable; `T stream` starts and stops over HID with one short locked call each,
   so start it before `ct_start.py`).
   ```bash
   # terminal 1, start first; Ctrl-C ends it and prints the loss summary
@@ -656,18 +656,18 @@ coverage must demonstrate real measured transitions, not merely a reset log.
   (`--- device lost N records ---`) and as a `marker` row in the jsonl. `T decode "$EV/run.raw"` re-reads the raw
   file. Status: **built only** (host tests; not run on hardware yet).
 
-### T18 USB link modes: HID / Drive / Network
+### T18 USB link modes: HID / Network / WebUSB
 
-- **Risk:** low (USB packet memory budget only). **Status:** HID and Network **verified** (2026-11-01);
-  Drive (`K2 DRIVE`) **verified** per ROADMAP; Drive and Network cannot be combined.
+- **Risk:** low (USB packet memory budget only). **Status:** HID and Network **verified** (2026-11-01). The
+  drive (`K2 DRIVE`) was removed in 1.4: a stored Drive setting must come up as HID (WebUSB when that was on too).
 - **There is no remote command to change the mode**: it is a setting, kept in flash, applied on replug.
-- **Steps, on-device:** Settings, `USB Link`: three rows (HID, Drive, Network) with ON/OFF pills; OK toggles the
-  selected row (Network turns HID on and Drive off, Drive on turns Network off, HID off turns Network off);
+- **Steps, on-device:** Settings, `USB Link`: rows HID, [Network], WebUSB with ON/OFF pills; OK toggles the
+  selected row (Network turns HID on and WebUSB off, WebUSB on turns Network off, HID off turns Network off);
   `plus`/`minus` pick the row; footer `Replug to apply`. Replug the PC cable after each change.
 - **Checks:**
   ```bash
-  # HID: R ping works. Drive: a disk named K2 DRIVE appears with STATUS, the log, CABLES/*.JSN
-  lsblk -o NAME,LABEL | grep -i K2
+  # HID: R ping works. No mode shows a disk (no mass-storage interface since 1.4)
+  lsusb -v -d 0716:5060 | grep -E "bInterfaceClass|bNumInterfaces"
   # Network: the host gets 192.168.7.2 by DHCP; open the dashboard
   ip -4 addr | grep 192.168.7
   curl -sS --max-time 5 http://192.168.7.1/ | head
@@ -787,7 +787,7 @@ Never run `k2_remote fault`, never drive CC or D+/D- by hand, and stop and inves
 
 ### T22 Charger report card (save and delta)
 
-Purpose: every finished charger-test run is saved to the littlefs volume (/cards/<fingerprint>.card, newest card per charger, at most 64 chargers; see docs/ARCHITECTURE.md). Built on the host only; the Tools page, remote commands and MSC file are not implemented yet.
+Purpose: every finished charger-test run is saved to the littlefs volume (/cards/<fingerprint>.card, newest card per charger, at most 64 chargers; see docs/ARCHITECTURE.md). Built on the host only; the Tools page and remote commands are not implemented yet.
 
 Setup: a PD charger (CJ21), USB HID on, log via `k2_remote.py`.
 
@@ -803,7 +803,7 @@ Pass: card saved on every Done run, delta lines match the earlier run, nothing s
 
 Purpose: one recorded log of a run (run events with verdicts and reasons, K2LOG lines, every PD message, VBUS/IBUS/CC/D+/D- samples, heartbeat) that you read afterwards, instead of polling rings that wrap. Built on the host and in the firmware; hardware-verification pending (`docs/DEBUG_STREAMING.md`).
 
-Setup: the charger test setup of T20, USB HID enabled in Tools and the K2 on the left port with a C-to-A cable (the debug shell, a serial port, exists in HID and HID+Drive modes). The recorder uses the CDC port and takes no device lock, so it runs in parallel with `ct_start.py` and `k2_remote.py` (HID). Output goes under `runs/` (gitignored). Never run a second reader on the CDC port (`sniff stream`, `trace stream`, `picocom`) at the same time: they share a 16 B endpoint.
+Setup: the charger test setup of T20, USB HID enabled in Tools and the K2 on the left port with a C-to-A cable (the debug shell, a serial port, exists in HID and WebUSB modes). The recorder uses the CDC port and takes no device lock, so it runs in parallel with `ct_start.py` and `k2_remote.py` (HID). Output goes under `runs/` (gitignored). Never run a second reader on the CDC port (`sniff stream`, `trace stream`, `picocom`) at the same time: they share a 16 B endpoint.
 
 1. Flash the committed build (`k2_flasher flash ... --auto-dfu`), `k2_remote ping` shows the hash without `-dirty` (the stream names the hash; a dirty build decodes log ids with the working tree and says so).
 2. Terminal 1: `python3 tools/k2_stream.py record --out runs/ct-$(date +%F-%H%M) --until-run-end`. It prints the Hello (`START stream start fw=<hash> kinds=log,trace,power,run power=20Hz`) and then every run event and log line.

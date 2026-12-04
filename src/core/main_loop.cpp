@@ -39,7 +39,6 @@
 #include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
-#include "k2/drivers/msc.hpp"
 #include "k2/drivers/pins.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/systick.hpp"
@@ -319,11 +318,8 @@ void begin(Context& ctx) {
     k2::gap::loop.note(k2::systick::millis());   // the longest iteration of a charger-test row ([CT] gap)
     mark(Stage::Usb);
     k2::usb::poll();
-    if (k2::usbcfg::current.drive && k2::msc::io()) k2::usb::poll();   // READ10 renders here, never under a paint
     mark(Stage::Shell);
     k2::shell_hw::poll();
-    mark(Stage::Msc);
-    if (k2::usbcfg::current.drive) k2::msc::poll();
 #if K2_NET
     if (k2::usbcfg::current.net) k2::http_server::service();
 #endif

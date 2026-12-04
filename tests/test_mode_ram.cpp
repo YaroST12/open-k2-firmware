@@ -10,14 +10,14 @@ static void test_first_claim_wins() {
     CHECK_EQ(l.owner() == Tenant::None, true);
     CHECK_EQ(l.claim(Tenant::Net), true);
     CHECK_EQ(l.owner() == Tenant::Net, true);
-    CHECK_EQ(l.claim(Tenant::Drive), false);   // the drive would overwrite lwIP's pools
+    CHECK_EQ(l.claim(Tenant::Sniff), false);   // the sniff buffer would overwrite lwIP's pools
     CHECK_EQ(l.owner() == Tenant::Net, true);
 }
 
 static void test_reclaim_by_owner() {
     Lease l;
-    CHECK_EQ(l.claim(Tenant::Drive), true);
-    CHECK_EQ(l.claim(Tenant::Drive), true);    // init twice in one session is harmless
+    CHECK_EQ(l.claim(Tenant::Sniff), true);
+    CHECK_EQ(l.claim(Tenant::Sniff), true);    // claiming twice in one session is harmless
     CHECK_EQ(l.claim(Tenant::Net), false);
 }
 

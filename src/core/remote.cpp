@@ -1490,7 +1490,7 @@ remote::SniffInfo Remote::lab_sniff(uint8_t sub) {
             return refuse(remote::SniffRefusal::Ports);
         switch (dpsniff::arm()) {
         case dpsniff::ArmResult::Ok: break;
-        case dpsniff::ArmResult::NoRam: return refuse(remote::SniffRefusal::NoRam);   // the USB drive holds the RAM, nothing is busy
+        case dpsniff::ArmResult::NoRam: return refuse(remote::SniffRefusal::NoRam);   // the net function or a capture holds the RAM, nothing is busy
         case dpsniff::ArmResult::Busy: return refuse(remote::SniffRefusal::Ports);
         }
     } else if (sub == 0) {

@@ -823,8 +823,7 @@ var K2Proto = (function () {
   // SETTINGS (0x38): every K2 Settings row by id (k2/ui/settings_wire.hpp; the same table as tools/k2_remote.py SETTINGS).
   // Read: [] -> n, build, usb_now, then n values u16 LE in id order. Write: [1, id, value u16 LE, flags]; flags bit 0 =
   // confirm (a USB mode that drops the function this session talks over answers NEED_CONFIRM without it).
-  var SETTINGS_USB_MODES = [[0, "off"], [1, "HID"], [2, "Drive"], [3, "HID+Drive"], [5, "HID+Net"], [8, "WebUSB"],
-                            [10, "WebUSB+Drive"], [9, "HID+WebUSB"]];
+  var SETTINGS_USB_MODES = [[0, "off"], [1, "HID"], [5, "HID+Net"], [8, "WebUSB"], [9, "HID+WebUSB"]];   // 2 (the drive) retired in 1.4
   var SET_ONOFF = ["Off", "On"], SET_HOME_BOXES = ["Rotating", "PD Req", "Energy", "Drop", "E-Marker", "CC1/2", "D+/D-", "Battery", "Load R", "Off"];
   var SETTINGS = [
     { key: "usb_link", label: "USB Link", kind: "usb", min: 0, max: 15, choices: SETTINGS_USB_MODES },

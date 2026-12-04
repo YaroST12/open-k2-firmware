@@ -1,33 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// RAM shared by the USB functions that never run in the same session. The USB mode is fixed at
-// boot (k2/drivers/usbcfg.hpp) and normalize() makes Net and Drive exclusive, so the linker places their
-// buffers at the same address (OVERLAY .mode_net / .mode_drive in link.ld):
+// RAM shared by tenants that never hold it at the same time, so the linker places their buffers at the same address
+// (OVERLAY in link.ld). The USB mode is fixed at boot (k2/drivers/usbcfg.hpp): Net claims the region for the session.
 //
 //   .mode_net    lwIP heap and pools, the NCM endpoint buffers, the DHCP server, the HTTP server
 //                (selected by object file in link.ld; no source attribute needed). Empty when the
 //                firmware is built without K2_NET (the default), so the overlay is as big as .mode_sniff
-//   .mode_drive  objects marked K2_MODE_RAM_DRIVE (the MSC drive image)
 //   .mode_sniff  objects marked K2_MODE_RAM_SNIFF (the D+/D- edge buffer, claimed when a capture arms:
-//                refused while Net or Drive owns the region, i.e. it works in HID-only mode)
+//                refused while Net owns the region)
 //   .mode_trans  objects marked K2_MODE_RAM_TRANS (the transition-capture ring, k2/pd/transcap.hpp). Unlike the
 //                others this tenant gives the region back (release()), so a later sniff can take it; the
-//                region is zeroed on release. Net and Drive claim at boot, before it can ask.
+//                region is zeroed on release. Net claims at boot, before it can ask.
 //
 // The region sits inside the range Reset_Handler zeroes, so the owner starts from zeroed memory.
-// Objects in .mode_drive carry no initializer: the owner constructs them after claim().
 // Every tenant calls claim() before it touches its buffers; a second tenant is refused, which
 // turns a configuration bug into a log line instead of silently corrupted pools.
 #pragma once
 #include <cstdint>
 
-#define K2_MODE_RAM_DRIVE __attribute__((section(".bss.mode_drive")))
 #define K2_MODE_RAM_SNIFF __attribute__((section(".bss.mode_sniff")))
 #define K2_MODE_RAM_TRANS __attribute__((section(".bss.mode_trans")))
 
 namespace k2::mode_ram {
 
-enum class Tenant : std::uint8_t { None, Net, Drive, Sniff, Trans };
+enum class Tenant : std::uint8_t { None, Net, Sniff, Trans };
 
 class Lease {
 public:

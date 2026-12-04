@@ -165,7 +165,7 @@ ArmResult arm() {
     if (g_hook_owned) return ArmResult::Busy;   // the SuperVOOC trigger drives D-
     if (g_status.state != State::Idle) return ArmResult::Ok;
     if (!mode_ram::claim(mode_ram::Tenant::Sniff)) {
-        K2LOG("[SNIFF] refused: the shared RAM belongs to the USB drive or net function; switch the drive off in Tools > USB link and replug\n");
+        K2LOG("[SNIFF] refused: the shared RAM is held (net function or a capture)\n");
         return ArmResult::NoRam;
     }
     g_buf_gen++;
@@ -185,7 +185,7 @@ ArmResult arm() {
 ArmResult arm_stream() {
     if (g_hook_owned || g_status.state != State::Idle) return ArmResult::Busy;
     if (!mode_ram::claim(mode_ram::Tenant::Sniff)) {
-        K2LOG("[SNIFF] refused: the shared RAM belongs to the USB drive or net function\n");
+        K2LOG("[SNIFF] refused: the shared RAM is held (net function or a capture)\n");
         return ArmResult::NoRam;
     }
     g_buf_gen++;
@@ -298,7 +298,7 @@ bool selftest() {
 ArmResult hook_claim() {
     if (g_hook_owned || g_sess.armed() || g_stream || g_mon) return ArmResult::Busy;
     if (!mode_ram::claim(mode_ram::Tenant::Sniff)) {
-        K2LOG("[SNIFF] trigger refused: the shared RAM belongs to the USB drive or net function\n");
+        K2LOG("[SNIFF] trigger refused: the shared RAM is held (net function or a capture)\n");
         return ArmResult::NoRam;
     }
     g_hook_owned = true;

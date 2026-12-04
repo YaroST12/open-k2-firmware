@@ -13,6 +13,7 @@
 
 namespace k2::stage {
 
+// Msc is retired (the mass-storage drive went in 1.4): the id keeps its slot, the host tables are positional.
 enum class Id : std::uint8_t {
     None, Idle, Usb, Shell, Msc, Remote, Capture, Fctrig, Transcap, Service, Buttons, Fusb302, Power, PowerSource, Dpsniff,
     Pdtrace, DiagLive, Adc, LoopGuard, Accel, Fastcharge, Boottrace, Session, RdComeback, Handback, Rescan, Survey,

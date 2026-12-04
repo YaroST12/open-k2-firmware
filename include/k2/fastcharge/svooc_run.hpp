@@ -20,7 +20,7 @@
 //     sees Rd, so the K2 always has that contract, and the real phone does too before SuperVOOC takes over on D+/D-;
 //   - |I| <= kCurrentMaxMa;
 //   - VBUS is about 5 V (kFiveMinMv .. kFiveMaxMv);
-//   - the mode RAM is free (the recorder of the session's edges; the USB drive borrows it).
+//   - the mode RAM is free (the recorder of the session's edges; the net function borrows it).
 // While it runs, every poll checks, in this order, and the first that fails ends it (abort, one Next::Release):
 //   host gone (lease expiry and USB drop come in as stop()), monitor lost, VBUS > kVbusMaxMv, |I| > kCurrentMaxMa,
 //   a sink or inline device appears, a PD contract appears (started without one) or changes to anything but the same
@@ -60,7 +60,7 @@ enum class Refusal : std::uint8_t {
     PdContract,     // a PD contract is held that is not the K2's own 5 V fixed one
     Current,        // |I| > kCurrentMaxMa
     NotFiveVolts,   // VBUS outside kFiveMinMv .. kFiveMaxMv
-    NoRam,          // the mode RAM is lent out (the USB drive is on)
+    NoRam,          // the mode RAM is lent out (net function or a held capture)
     UsbAWithPd,     // --usb-a asked while PD is active anywhere (the waiver is for a PD-less legacy A port only)
 };
 
@@ -193,7 +193,7 @@ constexpr const char* name(Refusal r) {
     case Refusal::PdContract: return K2_P("PD contract not own 5 V");
     case Refusal::Current: return K2_P("current over 50 mA");
     case Refusal::NotFiveVolts: return K2_P("VBUS not 5 V");
-    case Refusal::NoRam: return K2_P("no RAM: USB drive enabled");
+    case Refusal::NoRam: return K2_P("no RAM: shared buffer in use");
     case Refusal::UsbAWithPd: return K2_P("USB-A waiver but PD is active");
     }
     return "?";

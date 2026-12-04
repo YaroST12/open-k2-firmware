@@ -204,8 +204,7 @@ ACTIONS_NEED_CONFIRM = ("fc-scan",)
 # web's tools/web/k2proto.js SETTINGS is the same table: tests/test_settings_table.py compares all three). kind: toggle,
 # pick (choices = labels in value order), range (min..max), list (choices = (value, label)), usb (choices = (flags, label);
 # net and webusb modes only on builds that have them).
-SETTINGS_USB_MODES = [(0, "off"), (1, "HID"), (2, "Drive"), (3, "HID+Drive"), (5, "HID+Net"), (8, "WebUSB"),
-                      (10, "WebUSB+Drive"), (9, "HID+WebUSB")]
+SETTINGS_USB_MODES = [(0, "off"), (1, "HID"), (5, "HID+Net"), (8, "WebUSB"), (9, "HID+WebUSB")]   # 2 (the drive) retired in 1.4
 SETTINGS = [
     {"key": "usb_link", "label": "USB Link", "kind": "usb", "min": 0, "max": 15, "choices": SETTINGS_USB_MODES},
     {"key": "autorotate", "label": "Autorotate", "kind": "pick", "min": 0, "max": 4,
@@ -434,7 +433,7 @@ class RemoteError(RuntimeError):
         if cmd == CMD_APPLE_READ and payload and payload[0] < len(APPLE_REFUSALS):
             text += f" ({APPLE_REFUSALS[payload[0]]})"   # the arm refusal reason (pd::AppleRefusal)
         if cmd == CMD_LAB and status == STATUS_BUSY and payload and payload[0] == SNIFF_REFUSED_NO_RAM:
-            text = f"command {cmd} failed: refused: no RAM: USB drive enabled (switch the drive off in Tools > USB link and replug)"
+            text = f"command {cmd} failed: refused: no RAM: shared buffer in use (a held capture or the net function)"
         elif cmd == CMD_LAB and status == STATUS_BUSY and payload and payload[0] == SNIFF_REFUSED_PORTS:
             text += " (a trigger, scan or test owns D+/D-)"
         elif cmd == CMD_LAB and status == STATUS_BUSY and payload and payload[0] == SNIFF_REFUSED_SVOOC:
@@ -4313,7 +4312,7 @@ SVOOC_CAP_MAX_S = 20
 SVOOC_NO_WORD = 0xFFFF
 SVOOC_STAGES = ["idle", "wake", "listen", "rest", "answer", "exit", "done"]
 SVOOC_REFUSALS = ["none", "not confirmed", "D+/D- busy", "no host link", "no power monitor", "sink on the bottom port",
-                  "inline mode", "PD contract not own 5 V", "current over 50 mA", "VBUS not 5 V", "no RAM: USB drive enabled",
+                  "inline mode", "PD contract not own 5 V", "current over 50 mA", "VBUS not 5 V", "no RAM: shared buffer in use",
                   "USB-A waiver but PD is active"]
 SVOOC_ABORTS = ["none", "VBUS over 12 V", "current over 50 mA", "charger off-script", "host gone", "power monitor lost",
                 "sink appeared", "PD contract appeared", "D+/D- edge storm", "no adapter answer", "time cap", "stopped", "PD contract lost", "PD contract changed"]
@@ -6544,7 +6543,7 @@ def _render(name, r):
         text = (f"store {r['action']} ok: {r['count']} e-marker records in the library"
                 f"{', native slot filled' if r['native_slot'] else ''}"
                 f"{', foreign data in the library page (kept)' if r['foreign'] else ''}"
-                f"{', ' + str(r['native_records']) + ' native library records (NATIVE/ on the drive)' if r['native_records'] else ''}; "
+                f"{', ' + str(r['native_records']) + ' native library records' if r['native_records'] else ''}; "
                 f"saved log {r['log_len']} bytes; flash bank {r['bank']}")
         return text + (f"\nsaved e-marker as slot {r['slot']}" if r["action"] == "save-emarker" else "")
     if name == "flash-dump":
@@ -6814,7 +6813,7 @@ def build_parser():
     scs.add_parser("list", help="saved cards, newest first")
     sh = scs.add_parser("show", help="one card in the run-summary format")
     sh.add_argument("id", type=int)
-    sx = scs.add_parser("export", help="all cards as a JSON array (same text as CARDS.JSON on the USB drive)")
+    sx = scs.add_parser("export", help="all cards as a JSON array")
     sx.add_argument("--out", required=True)
     sn = scs.add_parser("rename", help="name a card (the only way to name one)")
     sn.add_argument("id", type=int)
@@ -7026,11 +7025,11 @@ def build_parser():
     sfl.add_argument("--start", type=int, default=0, metavar="N", help="first pair index (default 0)")
     sfl.add_argument("--count", type=int, default=None, metavar="N", help="at most N pairs (default: all)")
     sfs.add_parser("svooc-stop", help="stop the SuperVOOC trigger: stop answering, lines to passive idle")
-    sst = sub.add_parser("store", help="flash store behind the USB drive (writes only when asked)")
+    sst = sub.add_parser("store", help="flash store (writes only when asked)")
     sss = sst.add_subparsers(dest="store_cmd", required=True)
     sss.add_parser("list", help="records in the store")
     sss.add_parser("save-emarker", help="save the inline cable into the saved-cable library (same as emarker save)")
-    sss.add_parser("save-log", help="save the recent log text to flash (shown as SAVEDLOG.TXT)")
+    sss.add_parser("save-log", help="save the recent log text to flash")
     sub.add_parser("reboot", help="reset the K2")
     sfs = sub.add_parser("fs", help="file system maintenance")
     sfsc = sfs.add_subparsers(dest="fs_cmd", required=True)

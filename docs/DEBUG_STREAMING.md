@@ -12,7 +12,7 @@ python3 tools/ct_start.py --wait 560                                      # term
 python3 tools/k2_stream.py view runs/ct-NAME --kind run,gap               # afterwards
 ```
 
-The stream needs the debug shell (CDC), which exists in the HID and HID+Drive modes (`docs/ARCHITECTURE.md`, "Debug
+The stream needs the debug shell (CDC), which exists in the HID and WebUSB modes (`docs/ARCHITECTURE.md`, "Debug
 shell"). Left port, C-to-A cable. The CDC port takes no device lock (`/tmp/k2-device.lock` guards HID only), so the
 recorder runs next to `ct_start.py`, `k2_remote.py` and `pd_trace.py`. Since 2026-12-04 the stream is started and
 stopped over HID (remote 0x2C CDC_STREAM, one short call that takes the lock): start the recorder before `ct_start.py`
@@ -27,7 +27,7 @@ or has to be read after it. "Stream" is the kind that now carries it.
 | Source | Size / change rate | Read today | What is lost | Live under ct_start | Stream |
 |---|---|---|---|---|---|
 | K2LOG text lines (HID report, `usb::log*`) | 64 B reports, 16-slot queue, hundreds of lines per run | `k2_flasher.py monitor` or a HID reader (needs the HID endpoint), `k2_remote log` | Queue full drops the oldest (`[USB] drop=`); the monitor needs the lock | No (HID) | `log` (binary form, below) |
-| Text log ring (`LogRing<2048>`, LOG.TXT 3072 B on the drive) | 2 KB, about 30 lines | USB drive file, `store save-log` | Wraps in seconds on a busy run; gone on reset | No (the drive link needs a replug) | not streamed (section 5) |
+| Text log ring (`LogRing<2048>`) | 2 KB, about 30 lines | `store save-log` | Wraps in seconds on a busy run; gone on reset | No | not streamed (section 5) |
 | Binary K2LOG ring (`BinLog<1024>`, QR "LOG" record) | 1 KB, about 150 entries of 5-12 B | QR share on the device, `k2_qr.py` | Whole oldest entries dropped (counted); gone on reset | No (QR is photographed) | `log` |
 | Black Box live ring (`pdtrace`, 4096 B) | PD messages, events, VBUS samples; a few KB/s on a chatty source | `pd_trace.py live` / `dump` (cmd 0x70, HID) | Wraps in seconds; counted since the stream work (`records_dropped`) | No (HID) | `trace` |
 | Black Box captures (3 slots x 2048 B, 32 LZ4 files in /bb) | Trigger-frozen windows | `pd_trace.py captures` / `capture N` | Slots evicted oldest first; files survive power-off | After the run only | batch only (`k2_qr.py`, `pd_trace.py`) |
@@ -36,7 +36,7 @@ or has to be read after it. "Stream" is the kind that now carries it.
 | Heartbeat (`[SYS] Heartbeat`, every 2 s) | One line per 2 s | The log monitor | With the log | No (HID) | `Beat` (1 s, with counters) |
 | Power monitor and ADC (VBUS, IBUS, CC1, CC2, D+, D-) | INA226 about 4.5 ms per value, ADC sweep 100 per average; read on demand | `k2_remote state`, `adc-raw`, `ripple` (HID) | Nothing is stored; only the instant of the call exists | No (HID) | `power` |
 | Charger-test Runner (state, rows, verdicts, reasons) | Few events per row, about 2-12 rows per unit | `k2_remote charger-test status` / `results` polled by `ct_start.py`; the `/jr` journal after the run | A poll sees only the state at that moment, a fast row is missed; journal has the outcome, not the timing | Only through ct_start's own poll | `run` |
-| Charger journal (`/jr`, littlefs) | Records per row/phase, survives reset | `k2_remote`, drive mode | Written for resume, not for timing | After the run | not streamed |
+| Charger journal (`/jr`, littlefs) | Records per row/phase, survives reset | `k2_remote` | Written for resume, not for timing | After the run | not streamed |
 | Report cards (`/cards`, littlefs) | One card per charger | `k2_remote cards show` | Overwritten by the newest run of that charger | After the run | not streamed |
 | Fast-charge engine and D+/D- sniffer (`dpsniff`, `edges`, 4096 edge words) | Edges at up to tens of kHz while a protocol runs | `sniff stream` (CDC, `tools/sniff_stream.py`), `k2_remote fc status` | Buffer fills at 4096 words; the sniff stream has its own framing (sync 0xA5) | Yes (CDC) | separate protocol |
 | E-marker spoof (`emk_spoof`: counters, `unmatched()`) | Counters since `arm()` | `k2_remote spoof`, `unmatched` | Only the counts; the unmatched message itself is in the Black Box | No (HID) | `trace` (the messages), counters not streamed |
@@ -238,5 +238,5 @@ summary reading COMPLETE has everything the device sent.
 ## 5. What is deliberately not streamed
 
 The LOG.TXT text ring, the `/jr` journal, report cards and stored captures are batch records: they are read after a run
-(drive mode, `k2_remote`, `pd_trace.py captures`). The D+/D- edge stream stays its own protocol (`tools/sniff_stream.py`,
+(`k2_remote`, `pd_trace.py captures`). The D+/D- edge stream stays its own protocol (`tools/sniff_stream.py`,
 sync 0xA5) because its rate is orders of magnitude above the rest.

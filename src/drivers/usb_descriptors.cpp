@@ -15,21 +15,18 @@
  * Modes (every configuration is a single configuration, value 1):
  *   HID         interface 0: HID logger/remote, 64-byte interrupt IN+OUT on EP1, 1 ms
  *               (byte-compatible with the M1 logger, VID/PID 0716:5060)
- *   Drive       interface 0: Bulk-Only mass storage, EP2 OUT 0x02 / IN 0x82, 64 B bulk
- *   HID+Drive   interface 0 HID (as above), interface 1 MSC on the same EP2 pair
  *   HID+Net     (K2_NET=1 builds only; the default build has no network function and none of its descriptors)
  *               interface 0 HID (as above), interfaces 1/2 CDC-NCM (control + data)
  *               notification EP2 IN 0x82 (16 B interrupt, 50 ms), data EP3 OUT 0x03 / IN 0x83 (64 B bulk)
- *   +Shell      HID and HID+Drive get a CDC-ACM function (the debug shell, k2/core/shell.hpp) after their
- *               last interface: control 1 (or 2 with the drive), data next to it; notification EP4 IN
- *               0x84 (8 B), data EP5 OUT 0x05 / IN 0x85 (16 B bulk). The device descriptor then
- *               carries the IAD class triple too. Not in Drive-only and not with Net.
+ *   +Shell      HID gets a CDC-ACM function (the debug shell, k2/core/shell.hpp) after its interface:
+ *               control 1, data 2; notification EP4 IN 0x84 (8 B), data EP5 OUT 0x05 / IN 0x85 (16 B bulk).
+ *               The device descriptor then carries the IAD class triple too. Not with Net.
+ *   (EP2 OUT / IN 0x02 / 0x82 was the mass-storage drive, removed in 1.4; HID+Net uses 0x82 for its notification.)
  *
  *   WebUSB      (K2_WEBUSB=1 builds only) a vendor-class interface (class FF, bulk OUT 0x03 / IN 0x83, 64 B) that carries
  *               the remote protocol instead of the HID interface; bcdUSB is 2.10 and the BOS descriptor announces the
  *               WebUSB landing page and the Microsoft OS 2.0 set (k2/drivers/usb_webusb.hpp). Interface 0, or 1 when
- *               the HID interface comes first (HID+WebUSB, the fallback kept for comparison). WebUSB+Drive+Shell is the
- *               HID-free end state; HID+WebUSB+Drive does not fit the packet memory. +Shell works as with HID.
+ *               the HID interface comes first (HID+WebUSB, the fallback kept for comparison). +Shell works as with HID.
  *
  * Why CDC-NCM and not RNDIS+ECM: the inbox drivers of Linux (cdc_ncm), macOS (NCM) and Windows 11
  * (usbncm.sys) all bind to it with one configuration, no MS OS 2.0 / BOS descriptors, no vendor
@@ -46,16 +43,15 @@ namespace {
 
 namespace pma = k2::usbpma;
 
-enum : std::uint8_t { ITF_NUM_HID = 0, ITF_NUM_MSC, ITF_NUM_TOTAL_DRIVE };
+enum : std::uint8_t { ITF_NUM_HID = 0 };
 #if K2_NET
 // HID+Net: HID 0, NCM control 1, NCM data 2 (the data interface follows the control one).
 enum : std::uint8_t { ITF_NUM_NCM = 1, ITF_NUM_TOTAL_NET = 3 };
 #endif
-// +Shell: CDC control interface after HID (1) or after HID and MSC (2); two interfaces each.
-enum : std::uint8_t { ITF_NUM_SHELL_HID = 1, ITF_NUM_SHELL_DRIVE = 2 };
+// +Shell: CDC control interface after HID (1); two interfaces.
+enum : std::uint8_t { ITF_NUM_SHELL_HID = 1 };
 
 constexpr std::uint8_t kEpHidOut = 0x01, kEpHidIn = 0x81;
-constexpr std::uint8_t kEpMscOut = 0x02, kEpMscIn = 0x82;
 constexpr std::uint8_t kEpShellNotif = 0x84, kEpShellOut = 0x05, kEpShellIn = 0x85;
 #if K2_WEBUSB
 constexpr std::uint8_t kEpVendorOut = 0x03, kEpVendorIn = 0x83;
@@ -127,25 +123,11 @@ const std::uint8_t desc_hid_report[] = {
 
 // Configuration headers: bmAttributes 0x20 (as before) and 100 mA.
 
-// HID + Drive: the MSC interface comes AFTER the HID one, so HID stays interface 0 with the same
-// endpoints and report descriptor (tests/test_usb_desc_msc1.cpp compares the bytes).
-constexpr std::uint16_t kConfigLen = TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN + TUD_MSC_DESC_LEN;
-const std::uint8_t desc_configuration[] = {
-    TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_TOTAL_DRIVE, 0, kConfigLen, 0x20, 100),
-    K2_HID_DESCRIPTOR,
-    TUD_MSC_DESCRIPTOR(ITF_NUM_MSC, 0, kEpMscOut, kEpMscIn, pma::kMscEpSize),
-};
-
-// HID only / Drive only: a single function (the drive alone is interface 0 on the same EP2 pair).
+// HID only: a single function.
 constexpr std::uint16_t kHidOnlyLen = TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN;
 const std::uint8_t desc_config_hid_only[] = {
     TUD_CONFIG_DESCRIPTOR(1, 1, 0, kHidOnlyLen, 0x20, 100),
     K2_HID_DESCRIPTOR,
-};
-constexpr std::uint16_t kMscOnlyLen = TUD_CONFIG_DESC_LEN + TUD_MSC_DESC_LEN;
-const std::uint8_t desc_config_msc_only[] = {
-    TUD_CONFIG_DESCRIPTOR(1, 1, 0, kMscOnlyLen, 0x20, 100),
-    TUD_MSC_DESCRIPTOR(0, 0, kEpMscOut, kEpMscIn, pma::kMscEpSize),
 };
 
 #if K2_NET
@@ -159,7 +141,7 @@ const std::uint8_t desc_config_net[] = {
 };
 #endif
 
-// HID + Shell, and HID + Drive + Shell (the shell is the last function).
+// HID + Shell (the shell is the last function).
 constexpr std::uint16_t kHidShellLen = TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN + TUD_CDC_DESC_LEN;
 const std::uint8_t desc_config_hid_shell[] = {
     TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_SHELL_HID + 2, 0, kHidShellLen, 0x20, 100),
@@ -167,17 +149,9 @@ const std::uint8_t desc_config_hid_shell[] = {
     TUD_CDC_DESCRIPTOR(ITF_NUM_SHELL_HID, 0, kEpShellNotif, pma::kShellNotifSize, kEpShellOut, kEpShellIn,
                        pma::kShellEpSize),
 };
-constexpr std::uint16_t kHidDriveShellLen = kConfigLen + TUD_CDC_DESC_LEN;
-const std::uint8_t desc_config_hid_drive_shell[] = {
-    TUD_CONFIG_DESCRIPTOR(1, ITF_NUM_SHELL_DRIVE + 2, 0, kHidDriveShellLen, 0x20, 100),
-    K2_HID_DESCRIPTOR,
-    TUD_MSC_DESCRIPTOR(ITF_NUM_MSC, 0, kEpMscOut, kEpMscIn, pma::kMscEpSize),
-    TUD_CDC_DESCRIPTOR(ITF_NUM_SHELL_DRIVE, 0, kEpShellNotif, pma::kShellNotifSize, kEpShellOut, kEpShellIn,
-                       pma::kShellEpSize),
-};
 
 #if K2_WEBUSB
-// WebUSB modes. The vendor function is first (interface 0) except after the HID interface; the MSC and CDC interface
+// WebUSB modes. The vendor function is first (interface 0) except after the HID interface; the CDC interface
 // numbers follow the functions before them. Bulk endpoints never repeat between functions (the PMA test relies on it).
 constexpr std::uint16_t kVendorDescLen = TUD_VENDOR_DESC_LEN;
 #define K2_VENDOR_DESCRIPTOR(itf) TUD_VENDOR_DESCRIPTOR(itf, 0, kEpVendorOut, kEpVendorIn, pma::kVendorEpSize)
@@ -193,19 +167,6 @@ const std::uint8_t desc_config_web_shell[] = {
     TUD_CONFIG_DESCRIPTOR(1, 3, 0, kWebShellLen, 0x20, 100),
     K2_VENDOR_DESCRIPTOR(0),
     K2_SHELL_DESCRIPTOR(1),
-};
-constexpr std::uint16_t kWebDriveLen = kWebLen + TUD_MSC_DESC_LEN;
-const std::uint8_t desc_config_web_drive[] = {
-    TUD_CONFIG_DESCRIPTOR(1, 2, 0, kWebDriveLen, 0x20, 100),
-    K2_VENDOR_DESCRIPTOR(0),
-    TUD_MSC_DESCRIPTOR(1, 0, kEpMscOut, kEpMscIn, pma::kMscEpSize),
-};
-constexpr std::uint16_t kWebDriveShellLen = kWebDriveLen + TUD_CDC_DESC_LEN;
-const std::uint8_t desc_config_web_drive_shell[] = {
-    TUD_CONFIG_DESCRIPTOR(1, 4, 0, kWebDriveShellLen, 0x20, 100),
-    K2_VENDOR_DESCRIPTOR(0),
-    TUD_MSC_DESCRIPTOR(1, 0, kEpMscOut, kEpMscIn, pma::kMscEpSize),
-    K2_SHELL_DESCRIPTOR(2),
 };
 // HID + WebUSB (the comparison fallback): the HID interface keeps number 0 and its bytes.
 constexpr std::uint16_t kHidWebLen = TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN + kVendorDescLen;
@@ -224,7 +185,7 @@ const std::uint8_t desc_config_hid_web_shell[] = {
 #endif
 
 // The WebUSB function is in this setting only when the build has it (K2_WEBUSB) and the setting asks for it; it
-// replaces the network function (the packet memory has no room for both) and, with the Drive, the HID interface.
+// replaces the network function (the packet memory has no room for both).
 constexpr bool has_webusb(const k2::usbcfg::Setting& c) { return k2::usbcfg::kWebusbBuilt && c.webusb; }
 
 // The network function is in this setting only when the build has it (K2_NET) and the setting asks for it. The
@@ -278,7 +239,6 @@ const std::uint8_t* tud_descriptor_configuration_cb(std::uint8_t) {
 #if K2_WEBUSB
     if (has_webusb(c)) {
         const bool sh = has_shell(c);
-        if (c.drive) return sh ? desc_config_web_drive_shell : desc_config_web_drive;
         if (c.hid) return sh ? desc_config_hid_web_shell : desc_config_hid_web;
         return sh ? desc_config_web_shell : desc_config_web;
     }
@@ -286,10 +246,7 @@ const std::uint8_t* tud_descriptor_configuration_cb(std::uint8_t) {
 #if K2_NET
     if (has_net(c)) return desc_config_net;
 #endif
-    if (has_shell(c)) return c.drive ? desc_config_hid_drive_shell : desc_config_hid_shell;
-    if (c.hid && !c.drive) return desc_config_hid_only;
-    if (c.drive && !c.hid) return desc_config_msc_only;
-    return desc_configuration;
+    return has_shell(c) ? desc_config_hid_shell : desc_config_hid_only;
 }
 
 const std::uint8_t* tud_hid_descriptor_report_cb(std::uint8_t) { return desc_hid_report; }

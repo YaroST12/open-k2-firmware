@@ -26,10 +26,10 @@ extern "C" {
 
 /* Every class the link modes use is compiled in; the stored USB link setting (k2/drivers/usbcfg.hpp) picks
  * the descriptors at boot (src/drivers/usb_descriptors.cpp), and TinyUSB opens only the classes that the
- * chosen configuration contains. HID: logger + remote; MSC: the FAT16 drive; NCM: network link, only in a
+ * chosen configuration contains. HID: logger + remote; NCM: network link, only in a
  * K2_NET=1 build (k2/core/build_config.h; the default build leaves the class, its buffers and lwIP out). */
 #define CFG_TUD_CDC               1   /* the debug shell (k2/core/shell.hpp), one port */
-#define CFG_TUD_MSC               1
+#define CFG_TUD_MSC               0   /* the mass-storage drive was removed in 1.4 */
 #define CFG_TUD_HID               1
 #define CFG_TUD_MIDI              0
 #define CFG_TUD_VENDOR            K2_WEBUSB   /* the WebUSB remote channel (k2/core/build_config.h) */
@@ -54,10 +54,6 @@ extern "C" {
 
 /* One 64-byte report in each direction, as the original logger did. */
 #define CFG_TUD_HID_EP_BUFSIZE    64
-
-/* MSC transfer buffer: one 512-byte sector per SCSI read/write step (must be >= the 64-byte
- * bulk packet). The bulk endpoints themselves are 64 bytes (descriptor in usb_descriptors.cpp). */
-#define CFG_TUD_MSC_EP_BUFSIZE    512
 
 /* Network: one Ethernet frame is at most 1514 bytes; 2048 is the NTB size CDC-NCM 1.0 requires as
  * a minimum. One NTB each way keeps the static cost at 2 x 2048 (+ headers) bytes. */

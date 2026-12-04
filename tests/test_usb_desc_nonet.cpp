@@ -12,7 +12,7 @@ static_assert(!k2::usbcfg::kNetBuilt, "this test is the K2_NET=0 build");
 static_assert(CFG_TUD_NCM == 0, "the NCM class is not compiled in");
 
 int main() {
-    k2::usbcfg::current = {true, false, true};   // a raw net request that did not go through normalize()
+    k2::usbcfg::current = {.hid = true, .net = true};   // a raw net request that did not go through normalize()
     const std::uint8_t* d = tud_descriptor_device_cb();
     CHECK_EQ(same(d, golden::device), 1);        // no IAD class triple: class 0
     const std::uint8_t* c = tud_descriptor_configuration_cb(0);
@@ -22,15 +22,10 @@ int main() {
     CHECK_EQ(tud_descriptor_string_cb(5, 0x409) == nullptr, 1);
     CHECK_EQ(same(tud_hid_descriptor_report_cb(0), golden::report), 1);
 
-    k2::usbcfg::current = {true, true};          // HID + Drive is unchanged
-    c = tud_descriptor_configuration_cb(0);
-    CHECK_EQ(c[2] | (c[3] << 8), 41 + 23);
-    CHECK_EQ(c[4], 2);
-
-    k2::usbcfg::current = {true, false, false, true};   // HID + Shell is unchanged
+    k2::usbcfg::current = {.hid = true, .shell = true};   // HID + Shell is unchanged
     c = tud_descriptor_configuration_cb(0);
     CHECK_EQ(c[4], 3);
 
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     return test_report("test_usb_desc_nonet");
 }

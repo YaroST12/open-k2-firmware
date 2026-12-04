@@ -2284,7 +2284,7 @@ void SettingsPage::paint_identity() {
     if (bg && bg->more) return;
     const uint32_t up_min = ctx_.now / 60000u;
     const usbcfg::Setting usb = usbcfg::current;
-    const uint32_t usb_mode = usb.hid + 2u * usb.drive + 4u * usb.net + 8u * usb.webusb;
+    const uint32_t usb_mode = usb.hid + 4u * usb.net + 8u * usb.webusb;
     line_.paint_budgeted(mix_u32(mix_u32(up_min), usb_mode), bg, static_cast<int>(c.w) * (kListY - kIdLineY), [&] {
         StrBuf<40> line;
         line.put("up ");
@@ -2901,19 +2901,17 @@ Strip ToolsPage::labels() const {
 // ---------------------------------------------------------------------------------------
 
 namespace {
-constexpr int kUlRows = usbcfg::rows();   // 2 without the network function (K2_NET=0) and the WebUSB transport (K2_WEBUSB=0)
+constexpr int kUlRows = usbcfg::rows();   // 1 without the network function (K2_NET=0) and the WebUSB transport (K2_WEBUSB=0)
 constexpr usbcfg::Row ul_row(int i) { return usbcfg::row_at(i); }
 struct UlMeta { const char *name, *hint; };
-constexpr UlMeta kUlMeta[4] = {
+constexpr UlMeta kUlMeta[3] = {
     {"HID", K2_P("logs and remote")},
-    {K2_P("Drive"), K2_P("read-only files")},
     {K2_P("Network"), K2_P("web 192.168.7.1")},
     {K2_P("WebUSB"), K2_P("web + remote")},
 };
 bool ul_on(const usbcfg::Setting &s, usbcfg::Row r) {
     switch (r) {
         case usbcfg::Row::Hid: return s.hid;
-        case usbcfg::Row::Drive: return s.drive;
         case usbcfg::Row::Net: return s.net;
         case usbcfg::Row::Webusb: return s.webusb;
     }

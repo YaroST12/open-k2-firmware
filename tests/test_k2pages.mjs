@@ -342,7 +342,7 @@ test("Settings: a firmware without SETTINGS says so per row and sends nothing", 
 test("Settings: a busy K2 refuses a write in plain words; a build without screenshots has no Screenshot row", { skip }, async () => {
   await page.eval("__fake.seed(); __fake.setBuild = 6; document.getElementById('connect').click(); document.getElementById('connect').click()");
   await go("settings");
-  await page.until("/WebUSB\\+Drive/.test(" + $("set-list") + ".textContent)", 8000, "the seeded settings");
+  await page.until("/HID, replug/.test(" + $("set-list") + ".textContent)", 8000, "the seeded settings");
   assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:screenshot\"]')"), false, "no Screenshot row");
   await page.eval("document.querySelector('[data-item=\"set:smoothing\"]').click()");
   await page.until("!!document.querySelector('[data-item=\"pick:sw:smoothing:3\"]')", 4000, "the Smoothing picker");

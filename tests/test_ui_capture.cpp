@@ -1597,8 +1597,8 @@ int main() {
     g_stub.fc = k2::fastcharge::Protocol::Dcp5V;
     test_page(ui, static_cast<uint8_t>(Page::Lines), "lines_ai_legacy");
     // USB link submenu: everything off, then HID switched on (reboot pending).
-    g_stub.usb_stored = {false, false};
-    k2::usbcfg::current = {false, false};
+    g_stub.usb_stored = {};
+    k2::usbcfg::current = {};
     ui.goto_page(static_cast<uint8_t>(k2::Page::Settings), 5400);
     ui.push_menu(k2::Menu::UsbLink, 5401);
     test_screen(ui, "usblink_off", 5410);
@@ -1606,7 +1606,7 @@ int main() {
     test_screen(ui, "usblink_hid_pending", 5430);
     CHECK_EQ(g_stub.usb_stored.hid, 1);
     ui.pop_menu(5440);
-    k2::usbcfg::current = {true, true};
+    k2::usbcfg::current = {.hid = true};
     g_stub.usb_stored = {};
     // Cable resistance submenu: waiting, idle reference taken, result shown.
     g_stub.pm_online = true;

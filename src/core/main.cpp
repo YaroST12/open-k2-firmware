@@ -58,7 +58,6 @@
 #if K2_NET
 #include "k2/net/http_server.hpp"
 #endif
-#include "k2/drivers/msc.hpp"
 #include "k2/core/remote.hpp"
 #include "k2/core/shell_hw.hpp"
 #include "k2/ui/ui.hpp"
@@ -174,7 +173,7 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     k2::load::init();   // PA8 stays a low output until a bounded probe pulse asks for the load
     k2::fault::init();
     k2::board::init();
-    // USB is off by default and remembered (k2/drivers/usbcfg.hpp): with neither HID nor the drive enabled
+    // USB is off by default and remembered (k2/drivers/usbcfg.hpp): with neither HID nor WebUSB enabled
     // the pull-up never appears and the host sees no device. DFU by MINUS at plug-in is unaffected.
     {   // littlefs volume (k2/drivers/fs_flash.hpp) before any store that lives on it
         bool formatted = false;
@@ -251,7 +250,6 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     // park() shuts the core the bootloader left behind and keeps that SE0 for the whole session: an empty port to the host.
     if (k2::usbcfg::any(k2::usbcfg::current)) k2::usb::init();
     else k2::usb::park();
-    if (k2::usbcfg::current.drive) k2::msc::init();
     k2::shell_hw::init(g_remote, g_ui);
 #if K2_NET
     if (k2::usbcfg::current.net) {

@@ -25,7 +25,7 @@ namespace k2::setwire {
 
 // The rows in K2 Settings order. Appended only: the numbers are on the wire.
 enum class Id : std::uint8_t {
-    UsbLink,        // next-boot USB mode, usbcfg flags (hid 1, drive 2, net 4, webusb 8); only normalized modes
+    UsbLink,        // next-boot USB mode, usbcfg flags (hid 1, net 4, webusb 8; 2 retired); only normalized modes
     Autorotate,     // 0 Auto, 1..4 locked at 0/90/180/270 deg
     RotateButtons,  // 0 Off, 1 On
     Screenshot,     // 0 Off, 1 On (K2_SCREENSHOT builds)
@@ -78,10 +78,10 @@ inline constexpr std::uint8_t kBuild = (K2_SCREENSHOT ? kBuildScreenshot : 0) | 
                                        (usbcfg::kWebusbBuilt ? kBuildWebusb : 0);
 
 constexpr std::uint8_t usb_flags(usbcfg::Setting s) {
-    return static_cast<std::uint8_t>((s.hid ? 1 : 0) | (s.drive ? 2 : 0) | (s.net ? 4 : 0) | (s.webusb ? 8 : 0));
+    return usbcfg::encode(s)[4];
 }
 constexpr usbcfg::Setting usb_from(std::uint16_t v) {
-    return {(v & 1) != 0, (v & 2) != 0, (v & 4) != 0, false, (v & 8) != 0};
+    return {.hid = (v & usbcfg::kFlagHid) != 0, .net = (v & usbcfg::kFlagNet) != 0, .shell = false, .webusb = (v & usbcfg::kFlagWebusb) != 0};
 }
 
 constexpr bool present(Id id, std::uint8_t build = kBuild) {
@@ -96,6 +96,7 @@ constexpr bool valid(Id id, std::uint16_t v, std::uint8_t build = kBuild) {
     if (v < d.min || v > d.max) return false;
     switch (d.kind) {
     case Kind::UsbMode: {
+        if (v & usbcfg::kFlagRetiredDrive) return false;   // the drive was removed in 1.4
         const usbcfg::Setting s = usb_from(v);
         return usbcfg::same_mode(usbcfg::normalize(s, (build & kBuildNet) != 0, (build & kBuildWebusb) != 0), s);
     }

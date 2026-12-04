@@ -64,7 +64,7 @@
     R.chargerSweepDepth = async function () { return "phone"; };
     // SETTINGS (0x38) through the page's own decoder: worst-case tails (the longest USB mode, saved but not yet replugged), and a
     // USB mode without HID answers NEED_CONFIRM until the confirm flag, as the firmware does for a WebHID session.
-    F.settings = [10, 3, 1, 1, 2, 1, 0, 1, 2, 9, 8, 7, 6, 100, 300, 1800];
+    F.settings = [1, 3, 1, 1, 2, 1, 0, 1, 2, 9, 8, 7, 6, 100, 300, 1800];
     var setReply = function () {
       var b = [F.settings.length, F.setBuild === undefined ? 7 : F.setBuild, 9];
       F.settings.forEach(function (v) { b.push(v & 255, v >> 8); });

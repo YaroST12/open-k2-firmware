@@ -7,7 +7,7 @@
 // real one.
 //
 //   0x080E3000  1 sector   native single copied-e-marker slot: read here, inside the volume
-//   0x080E3800  1 sector   native e-marker library: read here (listed on the drive as NATIVE/), inside the volume
+//   0x080E3800  1 sector   native e-marker library: read here (flash-dump reads it raw), inside the volume
 #pragma once
 #include <array>
 #include <cstdint>
@@ -87,7 +87,7 @@ struct Info {
     std::uint32_t log_len = 0;                      // size of the saved log (/log.txt), filled by storage.cpp
 };
 
-// The flags and sizes of Info without its ~1.5 KB of decoded tables (the remote and the drive only need these).
+// The flags and sizes of Info without its ~1.5 KB of decoded tables (the remote only needs these).
 struct Brief {
     bool has_single = false;
     bool library_foreign = false;

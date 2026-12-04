@@ -125,9 +125,9 @@ inline constexpr auto kUrl = make_url();
 inline constexpr auto kMsos0 = make_msos(0);   // vendor interface 0: WebUSB alone, or with the Drive
 inline constexpr auto kMsos1 = make_msos(1);   // vendor interface 1: after the HID interface
 
-// The vendor function's interface number in a configuration: 0, except after the HID interface (HID + WebUSB, no Drive;
-// HID with the Drive never has WebUSB, see usbcfg::normalize). Used by the descriptors and by the OS 2.0 set.
-constexpr std::uint8_t vendor_interface(bool hid, bool drive) { return hid && !drive ? 1 : 0; }
+// The vendor function's interface number in a configuration: 0, except after the HID interface (HID + WebUSB).
+// Used by the descriptors and by the OS 2.0 set.
+constexpr std::uint8_t vendor_interface(bool hid) { return hid ? 1 : 0; }
 
 struct Reply { const std::uint8_t* data = nullptr; std::uint16_t len = 0; };
 
