@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host tests for Settings > Display: the brightness step, the value text, and the page driven through the real Ui.
+// Host tests for the K2 page's Display rows: the brightness step, the value text, and the value editor driven through the real Ui.
 #include <string>
 
 #include "test_util.h"
@@ -82,25 +82,28 @@ static const char *label(Ui &ui, Button b) {
 }
 static bool dim(Ui &ui, Button b) { return ui.labels().b[static_cast<int>(b)].dim; }
 
+static int sel(Ui &ui) { return ui.context().keep.settings_sel; }
+
 static void open_display(Ui &ui) {
     ui.goto_page(static_cast<std::uint8_t>(Page::Settings), g_t += 100);
     while (ui.painting()) ui.tick(g_t += 2);
-    for (int i = 0; i < SettingsPage::kDisplayRow; i++) press(ui, Button::Plus);
-    CHECK_STR(label(ui, Button::Ok), "Open");
-    press(ui, Button::Ok);
-    CHECK_EQ(ui.menu() == Menu::Display, 1);
+    for (int i = 0; i < 60 && sel(ui) > 0; i++) press(ui, Button::Minus);
+    while (sel(ui) < SettingsPage::kDisplayRow) press(ui, Button::Plus);
+    CHECK_EQ(sel(ui), SettingsPage::kDisplayRow);
+    CHECK_STR(label(ui, Button::Ok), "Set");
 }
 
+// The Display rows on the K2 page: Brightness, Dim after and Screen off are kit value-editor rows. OK opens the value, -/+ step
+// it live (dim at the ends), OK or Back closes and keeps what is shown; Back never leaves the page while a value is open.
 static void test_page() {
     idle_hw::set_config(idle::Config{});
     Ui &ui = fresh_ui();
     g_t = 20000;
     open_display(ui);
-    CHECK_EQ(ui.list_state().count, 3);
+    CHECK_EQ(ui.page() == Page::Settings, 1);
+    CHECK_EQ(ui.menu_depth(), 0);
 
-    // Brightness: OK opens the adjust mode; [+] / [-] step by 10 and go dim at the limits; BACK leaves the mode, not the page.
-    CHECK_STR(label(ui, Button::Ok), "Set");
-    press(ui, Button::Ok);
+    press(ui, Button::Ok);   // Brightness opens
     CHECK_STR(label(ui, Button::Plus), "+");
     CHECK_STR(label(ui, Button::Ok), "Done");
     CHECK_EQ(dim(ui, Button::Plus) && !dim(ui, Button::Minus), 1);   // at 100 %
@@ -113,45 +116,48 @@ static void test_page() {
     CHECK_EQ(dim(ui, Button::Minus) && !dim(ui, Button::Plus), 1);
     press(ui, Button::Plus);
     CHECK_EQ(idle_hw::config().brightness, 20);
-    press(ui, Button::Back);
-    CHECK_EQ(ui.menu() == Menu::Display, 1);
+    press(ui, Button::Back);   // closes the value and keeps it (user 2026-12-05: Back keeps the shown value)
+    CHECK_EQ(ui.page() == Page::Settings, 1);
+    CHECK_EQ(idle_hw::config().brightness, 20);
     CHECK_STR(label(ui, Button::Plus), "Dn");   // the list again
+    CHECK_EQ(sel(ui), SettingsPage::kDisplayRow);
 
-    // Dim after: OK opens the pick list on the stored value (60 s), OK on an option stores it and returns to the list.
+    // Dim after: the value opens on the stored one (60 s); each step applies; OK closes.
     press(ui, Button::Plus);
-    CHECK_STR(label(ui, Button::Ok), "Pick");
+    CHECK_STR(label(ui, Button::Ok), "Set");
     press(ui, Button::Ok);
-    CHECK_EQ(ui.list_state().count, 5);
-    CHECK_STR(label(ui, Button::Ok), "Select");
     press(ui, Button::Minus);   // 30 s
-    press(ui, Button::Ok);
     CHECK_EQ(idle_hw::config().dim_after_s, 30);
     CHECK_EQ(idle_hw::config().off_after_s, 300);   // the other timeout is untouched
-    CHECK_EQ(ui.list_state().count, 3);
-    press(ui, Button::Ok);
     press(ui, Button::Minus);   // Never
+    CHECK_EQ(idle_hw::config().dim_after_s, 0);
     CHECK_EQ(dim(ui, Button::Minus), 1);
     press(ui, Button::Ok);
-    CHECK_EQ(idle_hw::config().dim_after_s, 0);
+    CHECK_STR(label(ui, Button::Ok), "Set");
 
-    // Screen off after: BACK from a pick list changes nothing and stays on the page; a value at the end dims [+].
+    // Screen off: stepping to the end dims +; long Back closes the value, keeps it and leaves the page for the ring.
     press(ui, Button::Plus);
     press(ui, Button::Ok);
     press(ui, Button::Plus);
     press(ui, Button::Plus);   // 5 min -> 10 min -> 30 min
     CHECK_EQ(dim(ui, Button::Plus), 1);
-    press(ui, Button::Back);
-    CHECK_EQ(ui.menu() == Menu::Display, 1);
-    CHECK_EQ(idle_hw::config().off_after_s, 300);
-    press(ui, Button::Ok);
-    press(ui, Button::Plus);
-    press(ui, Button::Plus);
-    press(ui, Button::Ok);
     CHECK_EQ(idle_hw::config().off_after_s, 1800);
-    press(ui, Button::Back);   // BACK from the list leaves the page
-    CHECK_EQ(ui.menu() == Menu::Display, 0);
-    CHECK_EQ(ui.page() == Page::Settings, 1);
+    g_t += 30;
+    ui.on_button(Button::Back, ButtonEvent::Long, g_t);
+    while (ui.painting()) ui.tick(g_t += 2);
+    CHECK_EQ(idle_hw::config().off_after_s, 1800);
     CHECK_EQ(idle_hw::config().brightness, 20);
+
+    // A value the remote set off the list: + starts on the first option, - on the last.
+    idle::Config c = idle_hw::config();
+    c.dim_after_s = 45;
+    idle_hw::set_config(c);
+    open_display(ui);
+    press(ui, Button::Plus);   // Dim after
+    press(ui, Button::Ok);
+    press(ui, Button::Minus);
+    CHECK_EQ(idle_hw::config().dim_after_s, uidisp::kDimAfter.back());
+    press(ui, Button::Ok);
     idle_hw::set_config(idle::Config{});
 }
 

@@ -59,6 +59,7 @@ static const char *label(Ui &ui, Button b) {
 
 static void test_label_sets() {
     Ui &ui = fresh_ui();
+    ui.context().keep.settings_sel = 0;   // K2 opens on USB Link
     // goto_page lands entered, except on the view-only pages (Numbers, Lines): those read Home / Prev / Enter (dim) / Next.
     const char *expect[9][4] = {   // Back, Minus, Ok, Plus
         {"Back", "Hero-", "Zoom", "Hero+"},        // Home entered: hero and span
@@ -69,7 +70,7 @@ static void test_label_sets() {
         {"Back", "", "Zoom", ""},                  // Graph entered
         {"Back", "", "Set/Hold", ""},              // Ripple entered
         {"Back", "Up", "Actions", "Dn"},           // Connection (Charger place): Info page (OK opens the Actions page, Back leaves it)
-        {"Back", "Up", "Share*", "Dn"},            // Diag (a submenu of K2): long OK shares the log
+        {"Back", "Up", "Share*", "Dn"},            // Diag's id: the K2 page's System rows, long OK shares the log
     };
     static constexpr uint8_t kPages[9] = {0, 1, 2, 3, 4, 5, 6, kPdPage, kDiagPage};
     for (uint8_t i = 0; i < 9; i++) {
@@ -193,9 +194,10 @@ static void test_ring_navigation() {
     key(Button::Back);                                                 // Overview -> the ring on Link
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
-    // A long Back from a page opened over a base page leaves to the ring too: K2's Diag submenu.
+    // A long Back from an entered page leaves to the ring too: the K2 page Diag's id opens.
     ui.goto_page(kDiagPage, t);
-    CHECK_EQ(int(ui.menu_depth()), 1);
+    CHECK_EQ(int(ui.menu_depth()), 0);
+    CHECK_EQ(ui.ring_view(), false);
     key(Button::Back, ButtonEvent::Long);
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));
@@ -327,12 +329,17 @@ static void test_still_pages_dim_arrows() {
         CHECK_EQ(dim(Button::Minus), true);
         CHECK_EQ(dim(Button::Plus), true);
     };
-    ui.goto_page(kDiagPage, t);   // System state: fixed cards
-    both_dim("System state");
+    ui.context().keep.settings_sel = 0;   // the K2 page: Up dims on its first row, Dn on Boot info
+    ui.goto_page(static_cast<uint8_t>(Page::Settings), t += 100);
+    CHECK_EQ(dim(Button::Minus), true);
+    CHECK_EQ(dim(Button::Plus), false);
+    ui.context().keep.settings_sel = SettingsPage::kBootRow;
+    ui.goto_page(static_cast<uint8_t>(Page::Settings), t += 100);
+    CHECK_EQ(dim(Button::Plus), true);
+    ui.context().keep.settings_sel = 0;
     ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
-    CHECK_EQ(ui.push_menu(Menu::Memory, t += 100), 1);
-    both_dim("Memory");
-    ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
+    (void)key;
+    (void)both_dim;
     CHECK_EQ(ui.push_menu(Menu::Cards, t += 100), 1);   // no cards on the host
     both_dim("Report cards (empty)");
     ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
@@ -379,10 +386,10 @@ static void test_back_goes_home() {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 20000);
     ui.on_button(Button::Back, ButtonEvent::Short, 20000);
     CHECK_EQ(ui.page() == Page::Home, 1);   // one press home, from any rotation page
-    ui.goto_page(kDiagPage, 20000);          // a Tools submenu opened from Home: BACK pops to the page under it
-    CHECK_EQ(ui.menu() == Menu::Diag, 1);
+    ui.goto_page(kDiagPage, 20000);          // Diag's id: the K2 page entered; BACK leaves to its ring view
+    CHECK_EQ(ui.page() == Page::Settings, 1);
     ui.on_button(Button::Back, ButtonEvent::Short, 20000);
-    CHECK_EQ(ui.page() == Page::Home, 1);
+    CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(ui.menu_depth(), 0u);
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 20000);   // a place's menu over Lines: BACK leaves to its ring page (K2 -> Settings)
     ui.push_menu(Menu::Diag, 20000);
@@ -464,7 +471,8 @@ static void test_reboot_hold_card() {
     CHECK_EQ(static_cast<int>(ui.tick(53149)), kNone);
     CHECK_EQ(static_cast<int>(ui.tick(53150)), kReboot);
     CHECK_EQ(static_cast<int>(ui.tick(53300)), kNone);    // once
-    CHECK_EQ(ui.menu() == Menu::Diag, 1);                  // neither key acted on the menu
+    CHECK_EQ(ui.page() == Page::Settings, 1);              // neither key acted on the page
+    CHECK_EQ(ui.ring_view(), false);
     ui.set_pressed(Button::Ok, false, 53400);
     ui.set_pressed(Button::Back, false, 53400);
     ui.tick(53500);
@@ -561,14 +569,16 @@ static void test_fake_zero_leaves_no_gone_rows() {
 }
 
 static void test_diag_is_fixed() {
-    // Diag v2 is three cards (a Tools submenu): nothing scrolls and short +/- do nothing.
+    // Diag's rows live on the K2 page now: its id opens the list on them, and +/- walk the rows.
     Ui &ui = fresh_ui();
     ui.goto_page(kDiagPage, 20000);
-    CHECK_EQ(ui.list_state().overflows(), 0);
+    CHECK_EQ(ui.list_state().overflows(), 1);
     ui.on_button(Button::Plus, ButtonEvent::Short, 20000);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow + 1);
     ui.on_button(Button::Minus, ButtonEvent::Short, 20000);
-    CHECK_EQ(ui.list_state().offset, 0);
-    CHECK_EQ(on_diag(ui), 1);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
+    CHECK_EQ(ui.page() == Page::Settings, 1);
+    ui.context().keep.settings_sel = 0;
 }
 
 // Connection's Cable tab: with no e-marker data the pop-up greys "Save cable" and "Share" and saving does nothing;
@@ -984,11 +994,12 @@ static void test_lines_page() {
     g_stub.adc.reset();                                  // sensor gone: dashes, no crash
     ui.tick(21000);
     CHECK_EQ(ui.list_state().count, 0);
-    ui.goto_page(kDiagPage, 22000);                              // Diag: fixed cards
+    ui.goto_page(kDiagPage, 22000);                              // Diag's id: the K2 page's list
     ui.tick(22500);
-    CHECK_EQ(ui.list_state().count, 0);
+    CHECK_EQ(ui.list_state().count, SettingsPage::kRows);
     CHECK_EQ(ui.goto_page(250, 23000), false);             // an unknown index changes nothing
-    CHECK_EQ(on_diag(ui), 1);
+    CHECK_EQ(ui.page() == Page::Settings, 1);
+    ui.context().keep.settings_sel = 0;
 }
 
 struct Drawn {
@@ -1959,10 +1970,8 @@ static void test_log_place() {
     CHECK_EQ(DiagnosisPage::stamp_of(r) == kit::Verdict::Pass, true);
 }
 
-// Bench > K2 is the settings page as a place: the settings, then System state (the Diag page) and Boot info (this boot's
-// record as QR codes); BACK lands on the Bench with K2 focused.
-// Settings > Test level: the charger test's default level, Medium out of the box. OK cycles Light -> Medium -> Deep ->
-// Light (from Medium: Deep, Light, Medium), stores it in uiprefs and moves the idle draft with it (the run Review shows next).
+// The K2 page's Test level: the charger test's default level, Medium out of the box. A value-editor row over Light < Medium <
+// Deep: each step moves the idle draft at once (the run Review shows next), the close stores it once in uiprefs.
 static void test_settings_test_level_row() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
@@ -1971,20 +1980,23 @@ static void test_settings_test_level_row() {
     ui.open_place(bench::Place::K2, kT0);
     for (int i = 0; i < SettingsPage::kUnitsRow - 1; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // Test level sits right above the units switch
     CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kUnitsRow - 1);
-    CHECK_STR(label(ui, Button::Ok), "Cycle");
+    CHECK_STR(label(ui, Button::Ok), "Set");
     const int sets = g_stub.prefs_sets;
-    static constexpr uint8_t kNext[3] = {2, 1, 0};   // Deep, Light, Medium
-    for (int i = 0; i < 3; i++) {
-        press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40 + i * 10);
-        CHECK_EQ(g_stub.prefs.ct_level, kNext[i]);
-        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, kNext[i]);
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);
+    const struct { Button b; uint8_t level; } steps[] = {{Button::Plus, 2}, {Button::Plus, 2}, {Button::Minus, 0}, {Button::Minus, 1}, {Button::Minus, 1}};
+    for (int i = 0; i < 5; i++) {   // Deep (and it stops there), Medium, Light (and it stops there)
+        press(ui, steps[i].b, ButtonEvent::Short, kT0 + 40 + i * 10);
+        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, steps[i].level);
         CHECK_EQ(ui.page() == Page::Settings, true);
     }
-    CHECK_EQ(g_stub.prefs_sets, sets + 3);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 90);
+    CHECK_EQ(g_stub.prefs_sets, sets);
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 95);
+    CHECK_EQ(g_stub.prefs.ct_level, 1);   // Light
+    CHECK_EQ(g_stub.prefs_sets, sets + 1);
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 100);
 }
 
-// Settings > Sweep depth: 200 mV out of the box; OK cycles 100 mV, Phone, 20 mV, 200 mV, stores it and moves the idle draft with it.
+// The K2 page's Sweep resolution: 200 mV out of the box; a value-editor row over 200 mV, 100 mV, Phone, 20 mV.
 static void test_settings_sweep_depth_row() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
@@ -1994,17 +2006,19 @@ static void test_settings_sweep_depth_row() {
     ui.open_place(bench::Place::K2, kT0);
     for (int i = 0; i < SettingsPage::kSweepRow; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);
     CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSweepRow);
-    CHECK_STR(label(ui, Button::Ok), "Cycle");
+    CHECK_STR(label(ui, Button::Ok), "Set");
     const int sets = g_stub.prefs_sets;
-    static constexpr uint8_t kNext[4] = {0, 2, 3, 1};   // 100 mV, Phone, 20 mV, back to 200 mV
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);
+    CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // 200 mV is the coarsest
+    static constexpr uint8_t kNext[4] = {0, 2, 3, 3};   // 100 mV, Phone, 20 mV, and it stops there
     for (int i = 0; i < 4; i++) {
-        press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40 + i * 10);
-        CHECK_EQ(g_stub.prefs.sweep_depth, kNext[i]);
+        press(ui, Button::Plus, ButtonEvent::Short, kT0 + 40 + i * 10);
         CHECK_EQ(ui.charger_test_sweep_depth(), kNext[i]);
-        CHECK_EQ(ui.page() == Page::Settings, true);
     }
-    CHECK_EQ(g_stub.prefs_sets, sets + 4);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 90);
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 90);
+    CHECK_EQ(g_stub.prefs.sweep_depth, 3);
+    CHECK_EQ(g_stub.prefs_sets, sets + 1);
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 100);
 }
 
 // Settings > Huawei/Samsung: FCP, SCP and AFC in the charger test. Hidden out of the box (the stored flag is off), OK flips it,
@@ -2065,27 +2079,35 @@ static void test_settings_long_back_row() {
     ui.context().keep.settings_sel = 0;
     ui.context().keep.long_back = 0;
     ui.open_place(bench::Place::K2, kT0);
-    for (int i = 0; i < SettingsPage::kHomeBoxesRow - 1; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // Long Back sits above Home boxes
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kHomeBoxesRow - 1);
-    CHECK_STR(label(ui, Button::Ok), "Cycle");
+    for (int i = 0; i < SettingsPage::kLongBackRow; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kLongBackRow);
+    CHECK_STR(label(ui, Button::Ok), "Set");   // a value-editor row
     const int sets = g_stub.prefs_sets;
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
-    CHECK_EQ(int(ui.context().keep.long_back), int(ring::Pos::Lines));
-    CHECK_EQ(int(g_stub.prefs.long_back), int(ring::Pos::Lines));
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 50);
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 60);
-    CHECK_EQ(int(g_stub.prefs.long_back), int(ring::Pos::Graph));
-    CHECK_EQ(g_stub.prefs_sets, sets + 3);
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);   // opens
+    CHECK_STR(label(ui, Button::Ok), "Done");
+    CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // Home is the first value
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 42);
+    CHECK_EQ(int(ui.context().keep.long_back), int(ring::next(ring::Pos::Home)));   // in force at once
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 44);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 46);
+    const auto want = ring::next(ring::next(ring::next(ring::Pos::Home)));
+    CHECK_EQ(int(ui.context().keep.long_back), int(want));
+    CHECK_EQ(g_stub.prefs_sets, sets);                 // nothing stored while open
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 50);   // closes: one write
+    CHECK_EQ(g_stub.prefs_sets, sets + 1);
+    CHECK_EQ(int(g_stub.prefs.long_back), int(want));
     // From the ring view of the K2 page, long Back lands on the chosen page.
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 70);
     CHECK_EQ(ui.ring_view(), true);
     press(ui, Button::Back, ButtonEvent::Long, kT0 + 80);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Graph));
+    CHECK_EQ(int(ui.ring_position()), int(want));
     CHECK_EQ(ui.ring_view(), true);
-    // The full circle ends back on Home, which the record stores as no target at all.
+    // Back to Home, which the record stores as no target at all; - stops there.
     ui.open_place(bench::Place::K2, kT0 + 100);
-    ui.context().keep.settings_sel = SettingsPage::kHomeBoxesRow - 1;
-    for (int i = 0; i < ring::kCount - 3; i++) press(ui, Button::Ok, ButtonEvent::Short, kT0 + 110 + i * 10);
+    ui.context().keep.settings_sel = SettingsPage::kLongBackRow;
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 105);
+    for (int i = 0; i < ring::kCount; i++) press(ui, Button::Minus, ButtonEvent::Short, kT0 + 110 + i * 10);
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 200);
     CHECK_EQ(int(ui.context().keep.long_back), 0);
     CHECK_EQ(int(g_stub.prefs.long_back), 0);
     // Boot: a stored target comes back, a value past the ring is Home.
@@ -2094,36 +2116,44 @@ static void test_settings_long_back_row() {
     CHECK_EQ(int(again.context().keep.long_back), int(ring::Pos::Log));
     again.restore_long_back(200);
     CHECK_EQ(int(again.context().keep.long_back), 0);
-    // Settings > Home boxes: OK on Box 1/2/3 opens radio picker; OK commits & returns, BACK cancels & returns, Reset defaults restores {Pd, Energy, Rotating}.
-    ui.open_place(bench::Place::K2, kT0 + 180);
+    // Home boxes rows: Box 1..3 are value rows over the box kinds (stored when the value closes); Reset boxes arms on the
+    // first OK (the CONFIRM pill), the second restores {Pd, Energy, Rotating}; any other key disarms.
+    ui.open_place(bench::Place::K2, kT0 + 280);
     ui.context().keep.settings_sel = SettingsPage::kHomeBoxesRow;
-    CHECK_STR(label(ui, Button::Ok), "Open");   // a chevron row opens a page
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 190);
-    CHECK_EQ(ui.menu() == Menu::HomeBoxes, 1);
-    CHECK_EQ(ui.list_state().count, HomeBoxesPage::kRows);
-    CHECK_STR(label(ui, Button::Ok), "Pick");
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 200);   // Box 1 -> PickBox
-    CHECK_EQ(ui.list_state().count, static_cast<int>(home::BoxKind::Count));
-    CHECK_STR(label(ui, Button::Ok), "Select");
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 202);   // Pd -> Energy
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 204);     // commit Energy & return to List
-    CHECK_EQ(ui.list_state().count, HomeBoxesPage::kRows);
+    CHECK_STR(label(ui, Button::Ok), "Set");
+    CHECK_EQ(int(ui.context().keep.home_boxes[0]), int(home::BoxKind::Pd));
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 290);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 292);   // Pd -> Energy, at once
     CHECK_EQ(int(ui.context().keep.home_boxes[0]), int(home::BoxKind::Energy));
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 294);     // closes: stored
     CHECK_EQ(int(g_stub.prefs.home_boxes[0]), int(home::BoxKind::Energy));
-    // Box 2: open PickBox, move, BACK cancels without changing Box 2.
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 205);   // Box 2
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 206);     // PickBox
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 207);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 208);   // cancel -> List
-    CHECK_EQ(ui.menu() == Menu::HomeBoxes, 1);
-    CHECK_EQ(ui.list_state().count, HomeBoxesPage::kRows);
-    CHECK_EQ(int(ui.context().keep.home_boxes[1]), int(home::BoxKind::Energy));
-    for (int i = 0; i < 2; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 210 + i);   // Reset defaults (row 3)
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 220);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 295);   // Box 2: open, step, Back keeps the shown value
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 296);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 297);
+    const auto box2 = ui.context().keep.home_boxes[1];
+    CHECK_EQ(int(box2) != int(home::BoxKind::Energy), true);
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 298);
+    CHECK_EQ(ui.ring_view(), false);   // Back closed the value, the page stays entered
+    CHECK_EQ(int(g_stub.prefs.home_boxes[1]), int(box2));
+    for (int i = 0; i < 2; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 300 + i);   // Reset boxes
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kResetBoxesRow);
+    CHECK_STR(label(ui, Button::Ok), "Reset");
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 310);     // arms
+    CHECK_STR(label(ui, Button::Ok), "Confirm");
+    CHECK_EQ(int(ui.context().keep.home_boxes[0]), int(home::BoxKind::Energy));
+    press(ui, Button::Minus, ButtonEvent::Short, kT0 + 312);  // another key disarms (and moves)
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 314);
+    CHECK_STR(label(ui, Button::Ok), "Reset");
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 316);     // arms
+    for (uint32_t t = kT0 + 316; t < kT0 + 316 + Ui::kConfirmWindowMs + 600; t += 100) ui.tick(t);   // the window runs out
+    CHECK_STR(label(ui, Button::Ok), "Reset");
+    const uint32_t t2 = kT0 + 316 + Ui::kConfirmWindowMs + 100;
+    press(ui, Button::Ok, ButtonEvent::Short, t2);
+    press(ui, Button::Ok, ButtonEvent::Short, t2 + 10);       // confirms
     CHECK_EQ(int(ui.context().keep.home_boxes[0]), int(home::BoxKind::Pd));
     CHECK_EQ(int(ui.context().keep.home_boxes[1]), int(home::BoxKind::Energy));
     CHECK_EQ(int(ui.context().keep.home_boxes[2]), int(home::BoxKind::Rotating));
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 230);
+    CHECK_STR(label(ui, Button::Ok), "Reset");
     CHECK_EQ(ui.menu_depth(), 0u);
     again.context().keep.settings_sel = 0;
 }
@@ -2134,20 +2164,17 @@ static void test_k2_place() {
     ui.open_place(bench::Place::K2, kT0);
     CHECK_EQ(ui.page() == Page::Settings, true);
     CHECK_EQ(ui.list_state().count, SettingsPage::kRows);
-    for (int i = 0; i < SettingsPage::kSystemRow; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);
-    CHECK_STR(label(ui, Button::Ok), "Open");
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);
-    CHECK_EQ(ui.menu() == Menu::Diag, 1);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 40);
+    while (ui.context().keep.settings_sel < SettingsPage::kScrubRow) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10);
+    CHECK_STR(label(ui, Button::Ok), "Scrub");   // Memory's Scrub storage: its own action row, the result as a toast
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 20);
     CHECK_EQ(ui.menu_depth(), 0u);
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 42);   // Memory: its own page, BACK returns
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kMemoryRow);
-    CHECK_STR(label(ui, Button::Ok), "Open");
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 44);
-    CHECK_EQ(ui.menu() == Menu::Memory, 1);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 46);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 22);   // the System heading is skipped
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
+    CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "Share");   // long OK on any System row shares the newest log
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);      // a short OK on a read-only row does nothing
     CHECK_EQ(ui.menu_depth(), 0u);
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 50);   // Boot info
+    while (ui.context().keep.settings_sel < SettingsPage::kBootRow) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 40);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 50);   // stops at Boot info
     CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kBootRow);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 60);
     CHECK_EQ(ui.menu() == Menu::Share, 1);
@@ -2156,6 +2183,17 @@ static void test_k2_place() {
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 80);   // the page leaves to the ring, K2 in view
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::K2));
+    // The retired ids open the K2 page on their section's first row, entered.
+    const struct { Menu m; int row; } alias[] = {{Menu::Autorotate, 1}, {Menu::Display, SettingsPage::kDisplayRow},
+                                                 {Menu::HomeBoxes, SettingsPage::kHomeBoxesRow}, {Menu::Memory, SettingsPage::kMemoryRow},
+                                                 {Menu::Diag, SettingsPage::kSystemRow}};
+    for (const auto &a : alias) {
+        CHECK_EQ(ui.goto_page(kMenuPageBase + static_cast<uint8_t>(a.m), kT0 + 100), true);
+        CHECK_EQ(ui.page() == Page::Settings, true);
+        CHECK_EQ(ui.menu_depth(), 0u);
+        CHECK_EQ(ui.ring_view(), false);
+        CHECK_EQ(ui.context().keep.settings_sel, a.row);
+    }
     ui.context().keep.settings_sel = 0;
 }
 
@@ -2439,10 +2477,10 @@ static void test_over_load_above_5v_needs_confirm() {
     g_stub = StubState();
 }
 
-static void test_memory_page_scrub() {
+static void test_memory_page_scrub() {   // the K2 page's Scrub storage row: OK scrubs, the result as a toast
     Ui &ui = fresh_ui();
+    ui.context().keep.settings_sel = SettingsPage::kScrubRow;
     ui.goto_page(static_cast<uint8_t>(Page::Settings), 30000);
-    ui.push_menu(Menu::Memory, 30010);
     while (ui.painting()) ui.tick(30020);
     stub_memstat_scrub(true, 2);
     ui.on_button(Button::Ok, ButtonEvent::Short, 30030);
@@ -2457,7 +2495,7 @@ static void test_memory_page_scrub() {
     while (ui.painting()) ui.tick(30080);
     CHECK_STR(ui.context().toast.view().data(), "Scrub failed");
     stub_memstat_scrub(true, 0);
-    ui.pop_menu(30090);
+    ui.context().keep.settings_sel = 0;
 }
 
 // --- PD limit row and picker on Tools ---

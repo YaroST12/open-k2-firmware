@@ -1543,6 +1543,16 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   (-2648 B), .data -28 B, bss +32 B, hot block -912 B, static stack worst 7416 B unchanged; service 2094 -> 1998 insns, frame -48 B.
   The -1 levels are stored inverted (`UnknownMv`); the physical cable has a valid flag. No behaviour change intended. HW check:
   `perf-check` on a selftest image (PD service/poll checks), then a PD soak with the Baseus 140W (attach, caps, requests, detach, re-read).
+- **K2 page merge + kit value editor** (2026-12-05, `k2/ui-k2page` from `k2/integ` 6e887278, 77ed88ea 7cb1a2a2 a13ac16e; full
+  `make -j6 K2_WERROR=1 test`, ARM `docker-build K2_WERROR=1`, not run on a K2). text 751632 -> 749160 B (-2472 B), bss 0. The
+  Memory, Display, Autorotate, Home boxes and Diag sub-pages become rows of the K2 page (42 rows, headings Display / Home
+  boxes / Memory / System); one kit value-editor row (OK boxes the value, -/+ apply live, OK or Back keeps it) for every
+  multi-value setting; two-value settings stay OK toggles; Scrub storage is its own action row with a toast; long OK on a System
+  row shares the newest log; Reset boxes arms then confirms. Old menu ids stay reserved and alias to their K2 row. UI_SYSTEM
+  7.10. HW check: K2 page in all four rotations; edit Smoothing, Test level, Sweep resolution, Long Back, Brightness, Dim after,
+  Screen off after, Box 1 and Autorotate (screen turns live, Back keeps it), reboot and see the values kept; Reset boxes arm,
+  wait out, arm + confirm; Scrub toast; long OK on FUSB302 opens the log QR; `k2_remote.py menu` for Memory / Display /
+  Autorotate / Home boxes / Diag lands on the K2 page; heartbeat `stack_free` after a walk.
 - **One kit text cell (size lever 1, second pilot)** (2026-12-04, `k2/ui-cells2` 70f06110 from `k2/integ` c097c089; full `make -j6
   test` passes, ARM `docker-build K2_WERROR=1` ok, not run on a K2). text -92 B, bss 0, hot headroom -244 B. `kit::text_cell` replaces the
   charger test's put_line body and PD Spec's / PD Stress's put_cell_raw; host renders byte-identical (1736 panels incl. PD Spec in four

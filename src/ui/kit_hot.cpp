@@ -397,7 +397,7 @@ K2_HOT uint32_t RowList::row_sig_cb(void *ctx, int index) {
     self->fn_(self->ctx_, index, focused, r);
     uint32_t h = mix_u32(static_cast<uint32_t>(r.marker) | (static_cast<uint32_t>(r.state) << 4) |
                        (static_cast<uint32_t>(r.icon) << 8) | (static_cast<uint32_t>(r.chevron) << 16) |
-                       (static_cast<uint32_t>(focused) << 17) |
+                       (static_cast<uint32_t>(focused) << 17) | (static_cast<uint32_t>(r.tail_edit) << 18) |
                        (static_cast<uint32_t>(r.section_before) << 19) | (static_cast<uint32_t>(r.tail_units) << 20) |
                        (static_cast<uint32_t>(r.tail_icons) << 21) | (static_cast<uint32_t>(r.tail_icon[0]) << 22) |
                        (static_cast<uint32_t>(r.tail_icon[1]) << 26));
@@ -464,9 +464,13 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     }
     std::string_view tail_v;
     int16_t tail_x0 = 0;
-    int pill_w = 0;
+    int pill_w = 0, edit_w = 0;
     if (sp.chevron) {
         right -= kChevW + kTailGap;
+    } else if (!tail.empty() && sp.tail_edit) {
+        tail_v = fit_text(f, tail, kTailMaxPx - kEditPadW, tbuf);
+        edit_w = text_width(f, tail_v) + kEditPadW;
+        right -= edit_w + kTailGap;
     } else if (!tail.empty() && sp.tail_tint) {
         tail_v = fit_text(kLabelFont, tail, kTailMaxPx - 8, tbuf);
         pill_w = pill_width(static_cast<int>(tail_v.size()));
@@ -520,6 +524,9 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     }
     if (sp.chevron) {
         draw_drill(s, tail_x, static_cast<int16_t>(y + 1 + (pitch - 1) / 2), sp.tail_color);
+    } else if (edit_w) {
+        detail::draw_edit_tail(s, static_cast<int16_t>(tail_x - edit_w), static_cast<int16_t>(y + 4), static_cast<int16_t>(edit_w),
+                       static_cast<int16_t>(pitch - 7), f, tail_v);
     } else if (pill_w) {
         const int16_t px0 = static_cast<int16_t>(tail_x - pill_w);
         const int16_t py = static_cast<int16_t>(y + 1 + (pitch - 1 - kPillH) / 2);

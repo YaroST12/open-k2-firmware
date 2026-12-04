@@ -263,7 +263,13 @@ struct RowSpec {
     bool tail_units = false;     // the tail's quantities wear their unit colours (V kVolt, A kAmp, W kWatt), the rest tail_color
     bool tail_icons = false;     // two verdict markers in a fixed column at the right (kTailIconX0, kTailIconX1) instead of a tail
     uint8_t tail_icon[2] = {};   // their Verdict values (None = the dim empty look); the text runs up to kTailIconX0 - 4
+    bool tail_edit = false;      // the open value of the kit value editor (value_edit.hpp): the tail boxed in kFocus between < and >
 };
+// The value editor's box: a 1 px kFocus frame, a 4 x 7 arrow each side, the font-16 value between them (native size in every
+// rotation). kEditPadW is the box's width beyond the value's text.
+constexpr int16_t kEditArrowW = 4, kEditPadW = 18;
+// Worst case: "Sweep resolution" (16 cells from x8) beside a boxed 5-cell value ("100mV") stays clear of it by kTailGap.
+static_assert(kMarkX + 16 * 8 <= kTailX - (5 * 8 + kEditPadW) - kTailGap, "the longest K2 value row fits its open value");
 // Dense rows (RowList::init_dense) read a RowSpec so: marker Verdict, Icon or None; text, col2 (at the list's col2 column), tail or chevron, note. Two fields change meaning there: section_before marks a group heading (dim
 // text at the marker column, the tail dim, a 1 px rule under it), and marker_color on a row without a marker is col2's ink
 // (0 = dim). Dense rows carry no Icon markers (a 12 px icon would touch the next row).
@@ -316,6 +322,7 @@ public:
     void draw(uint32_t now_ms, PaintBudget *bg = nullptr);
     void invalidate();   // after an erase, a capture pass or a page repaint
     void restart() { list_.set_offset(0); }   // a page with several lists on one binding (the wizard's stages): a new list starts on top
+    void show_from(int row) { list_.set_offset(row); }   // the window starts at this row (a page opened on a section shows its heading)
     // Clears the body around a default list (one at kBodyY): the strips above and below it. The list repaints every row it
     // owns (opaque rows, the tail strip), so a body fill under it would write those pixels twice.
     static void clear_body_around(const Surface &s);

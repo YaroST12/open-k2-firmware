@@ -144,7 +144,33 @@ static void test_free_helpers() {
     CHECK_EQ(image_free_bytes(s), 0u);
 }
 
+// The K2 page's compact form (row_short): no spaces before units, so the value fits beside its name in a font-16 row tail.
+static void test_short_rows() {
+    const Snapshot s = sample();
+    auto st = [](Row r, const Snapshot &snap) {
+        char buf[64];
+        const std::size_t n = row_short(r, snap, std::span<char>(buf, sizeof buf));
+        return std::string(buf, n);
+    };
+    CHECK(st(Row::StackNow, s) == "9800B");
+    CHECK(st(Row::StackLow, s) == "7500B");
+    CHECK(st(Row::IrqLow, s) == "1100B");
+    CHECK(st(Row::RamStatic, s) == "62.9/96.0KB");
+    CHECK(st(Row::FsUsed, s) == "24KB 12blk");
+    CHECK(st(Row::FsFree, s) == "266KB 133blk");
+    CHECK(st(Row::Image, s) == "678.7KB");
+    CHECK(st(Row::ImageFree, s) == "23.3KB");
+    CHECK(st(Row::Heap, s) == "none");
+    Snapshot u;   // not measured yet: a short dim word, never "--"
+    CHECK(st(Row::StackNow, u) == "n/a");
+    CHECK(st(Row::Heap, u) == "none");
+    Snapshot big = s;   // the worst case of every row stays within kShortMax
+    big.psp_now = 4294967295u; big.ram_static = 98304; big.fs_used = 999; big.fs_blocks = 999; big.image_bytes = 9999999;
+    for (int i = 0; i < kRows; i++) CHECK(st(static_cast<Row>(i), big).size() <= kShortMax);
+}
+
 int main() {
+    test_short_rows();
     test_levels();
     test_rows();
     test_unknown();

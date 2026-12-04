@@ -501,6 +501,39 @@ static void test_tails_share_a_right_edge_when_scaled() {
     }
 }
 
+// The value editor's open tail (RowSpec::tail_edit): opening it repaints the row, and the kFocus box ends on the mapped kTailX
+// in portrait and both landscape maps, at its native size.
+static void test_edit_tail() {
+    const Rect dest[] = {{16, 0, 208, 240}, {0, 16, 240, 208}};
+    struct M { bool edit; } md{false};
+    auto fn = [](void *ctx, int i, bool, kit::RowSpec &out) {
+        out.text = i == 0 ? "Sweep resolution" : "Box 1";
+        out.tail = "100mV";
+        out.tail_edit = i == 0 && static_cast<M *>(ctx)->edit;
+    };
+    for (const Rect &d : dest) {
+        lcd::fill(kBase);
+        const Surface logical{0, 0, 208, 240};
+        ContentViewport viewport(d, 208, 240);
+        kit::RowList l;
+        md.edit = false;
+        l.init(logical, kit::kBodyY, fn, &md);
+        l.set_count(2); l.select(0); l.draw(1);
+        const Rect row = ContentViewport::mapped_rect({0, kit::kBodyY, 208, 26});
+        auto focus_px = [&] { int n = 0; for (int y = row.y; y < row.y + row.h; y++) for (int x = 0; x < 240; x++) n += px(x, y) == kFocus; return n; };
+        const int before = focus_px();
+        md.edit = true;
+        l.draw(2);   // same content but the open tail: the signature must see it
+        CHECK_EQ(focus_px() > before + 40, true);
+        const int want = ContentViewport::mapped_rect({kit::kTailX, 0, 1, 1}).x;
+        int edge = -1;
+        for (int x = 239; x >= 120 && edge < 0; x--)
+            for (int y = row.y; y < row.y + row.h; y++)
+                if (px(x, y) == kFocus) { edge = x + 1; break; }
+        CHECK_EQ(std::abs(edge - want) <= 1, true);
+    }
+}
+
 // A blocked row's ink3 text is near invisible on the focus fill: the focused row lifts it to the focus-dim ink, the rest keep ink3.
 static void test_blocked_row_reads_on_the_focus_fill() {
     Model m; fill_model(m, 3);
@@ -2147,6 +2180,7 @@ void test_ladder_shrinks_with_dirty_rows() {
 } // namespace
 
 int main() {
+    test_edit_tail();
     test_verdict_cell_kind_badge();
     test_ladder();
     test_ladder_shrinks_with_dirty_rows();

@@ -85,7 +85,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
   refuses a menu target (charger test, release guard, twin, PD stress, PD spec, loop probe).
 - ChargerTest: Back goes up to the Charger slice's Actions; long Back stops the run and shows the Link ring page.
 - Long Back target: `/prefs.cfg` optional 9th byte (written only when non-zero and below 9; older firmware reads a 9-byte
-  file as defaults). Settings row `Long Back` cycles the nine ring positions; Home is the default.
+  file as defaults). K2 row `Long Back` picks one of the nine ring positions in the value editor; Home is the default.
 - Settings row `Huawei/Samsung` (toggle, between Test level and Long Back): OFF by default, hides the FCP, SCP and AFC
   units from the charger test (presets, Custom list, plan, Results). Stored as bit 7 of the `/prefs.cfg` orientation byte (set =
   shown, so old files read hidden); remote view flag bit 15 (set = shown).
@@ -130,7 +130,8 @@ on the place page.
   units and values keep their case (`mV`, `5.27V`).
 - **K2**: the version in font 16 at (8, 25), `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`) in font 12
   at y46, a dashed line at y63, the settings list from y66 (the USB Link row's note is `usbcfg::link_note`: `HID+WebUSB
-  active`, `USB link off` or `HID after a replug`, the truth the USB Link page's footer states), then `System state` (the Diag page) and `Boot info` (this boot's K2B1 record shared as QR codes).
+  active`, `USB link off` or `HID after a replug`, the truth the USB Link page's footer states), then the Display, Home boxes,
+  Memory and System sections (7.10) and `Boot info` (this boot's K2B1 record shared as QR codes).
 - A RowList that starts below an identity block or a stamp ends above y220; the page fills that gap once
   (`kit::fill_list_gap`, or `RowList::fill_gap` for any pitch).
 
@@ -1058,33 +1059,41 @@ walk-by screen with its own grid.
 `ui_home.cpp`). If value + suffix would pass 16, the value is cut after its voltage (`3.3-21V lim100W`, `5-11V lim27W`), so the
 suffix always fits and the limit is always visible. Other protocols, idle and stale rows carry no suffix. Render: `mock_pdlimit_home.png`.
 
-### 7.10 Settings, USB Link, Autorotate
+### 7.10 K2 page (Settings, Display, Home boxes, Memory, System), USB Link
 
-Settings is the K2 place since Fieldbook (0.4): identity block on top, System state and Boot info rows at the end.
+Since 2026-12-05 (`k2/ui-k2page`) the K2 place is one list of 42 rows (41 without screenshots) under the identity block,
+with dim section headings (`section_before`): settings, `Display`, `Home boxes`, `Memory`, `System`, then `Boot info`.
+The Memory, Display, Autorotate, Home boxes and Diag sub-pages are gone; their menu ids stay reserved and alias to their
+first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still land there.
 
-Display (Settings row, tail `100%, 60s/5m`) opens a page of three rows: Brightness (OK enters an adjust mode where [+] / [-]
-step 10 % live, dim at a limit, OK or BACK leaves it), Dim after and Screen off after (pick lists; BACK keeps the old value).
-Renders: `mock_settings_display.png`, `mock_display.png`, `mock_display_adjust.png`, `mock_display_dim_pick.png`,
-`mock_display_off_pick.png`.
+- **Value editor** (kit, `RowSpec::tail_edit`, logic in `include/k2/ui/value_edit.hpp`): Autorotate, Smoothing, Test level,
+  Sweep resolution, Long Back, Brightness, Dim after, Screen off after and Box 1-3. OK boxes the tail (1 px `kFocus` frame,
+  `kTicket` fill, arrows); `-` / `+` step and apply live, clamped at the list ends (the dead key dims; provisional, clamp vs wrap is open); OK or BACK leaves and
+  keeps the shown value (one flash write on close); long BACK leaves and goes on to its usual target. Strip: `Done`, `-`, `+`.
+- Two-value settings (Rotate buttons, Screenshot, Wake port, Huawei/Samsung) stay a plain OK toggle.
+- `Reset boxes` arms (`CONFIRM` tail on a caution tint), a second OK restores the defaults, any other key or the confirm
+  window disarms. `Scrub storage` is an action row with a result toast (`Storage clean`, `Scrubbed N block(s)`, `Scrub failed`).
+- Memory rows show compact values (`memstat::row_short`, at most 13 chars) in the level colour; FS free opens the store
+  note when low. System rows (USB state, resets, ISRs, log sent / dropped, FUSB302 with `no answer` / `VCONN trip` /
+  `chip hot` in red, RX, poll gap, meter, model) are read-only; long OK on any of them shares the newest log as QR.
 
-Renders: `mock_settings.png`, `mock_settings_end.png`, `mock_usblink.png`, `mock_autorotate.png`, `mock_place_k2.png`.
+Renders (`test_ui_mockup`): `settings`, `settings_sweep`, `k2_sweep_edit`, `k2_autorotate_edit`, `settings_longback`,
+`k2_display`, `k2_brightness_edit`, `k2_screenoff_edit`, `k2_homeboxes`, `k2_box1_edit`, `k2_reset_armed`, `k2_memory_low`,
+`k2_scrub`, `diag`, `diag_vconn_ocp`, `diag_chip_hot`, `k2_system_end`, `settings_end`, `usblink`.
 
 | diverges | proposal |
 |---|---|
-| Footer `Opens a settings page` describes what OK does | A fact instead. The row's note already says what it is; the footer can read `Remembered across boots` on every row |
-| Autorotate picks with OK and stays (`Apply`) | Fine. It is a pick list with no next step |
 | `ON` / `OFF` tails | A user decision (`UI_DESIGN.md` 3.3). Keep |
 
 ### 7.11 Diag and PD diagnosis
 
-The PD diagnosis is the Log place since Fieldbook (0.4); Diag is K2 > System state.
+The PD diagnosis is the Log place since Fieldbook (0.4); Diag is the K2 page's System section since 2026-12-05 (7.10).
 
 Renders: `mock_diag.png`, `mock_diagnosis_case1.png`, `mock_diagnosis_case1_r3.png`, `mock_diagnosis_empty.png`,
 `mock_place_log.png`, `mock_place_log_case1.png`, `mock_place_log_ramp.png`.
 
 | page | diverges | proposal |
 |---|---|---|
-| Diag | 22 px rows, right-aligned values, `Up` / `Dn` on a page with no cursor | Blank the pair when the table does not scroll |
 | PD diagnosis | one row uses an icon among verdict markers (`Data lanes`) | Give it a verdict too, or the dash |
 | PD diagnosis | everything else | It is the Steps list. No change |
 

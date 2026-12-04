@@ -124,6 +124,8 @@ static void test_home_self_power_status_bar() {
     CHECK_EQ(g_stub.requests + g_stub.scans + g_stub.rescans, 0);
 }
 
+// The K2 page's System rows (Diag's id opens them) at their worst: every 32-bit counter in full, in all four rotations, on
+// every row as the cursor walks it (a cut fails the run). Dropped log lines are the one amber counter.
 static void test_diag_counters() {
     Ui ui; fixture(ui);
     usb::stats.resets = UINT32_MAX;
@@ -134,33 +136,32 @@ static void test_diag_counters() {
     g_stub.caps.rx_count = UINT32_MAX;
     ui.goto_page(kDiagPage, 1100);
     ui.tick(1300);
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
+    uint32_t t = 1300;
     for (uint8_t r = 0; r < 4; ++r) {
-        ui.set_rotation(r, 1300);
-        settle(ui, 1300);
-        // Diag kit KvTable rows: value right-aligned to x204 in one 17 char box (x68), kSmall at row_y+4, rows at 2 + i*22.
-        // Rows 1/2 print compact counts (10K, 999M, ">999M": at most 5 chars each), so the worst case
-        // ">999M / >999M" is 13 chars, clear of the labels (S12 at x28).
-        // A saturated count is neutral, never the caution colour (the amber is for ordinary log drops).
-        check_text(ui, 100, 28, 204, 47, kSmall, ">999M / >999M", kText, kBg);
-        check_text(ui, 100, 50, 204, 69, kSmall, ">999M / >999M", kText, kBg);
-        check_text(ui, 68, 94, 204, 113, kSmall, "4294967295 on CC1", kText, kBg);
-        check_text(ui, 108, 116, 204, 135, kSmall, "4294967295ms", kText, kBg, 0, false, (ui.rotation() & 1) ? -1 : 0);   // right-aligned: one cell narrower than the 13-char rows, landscape origin rounds one column left
-        parity(ui, 1300);
+        ui.set_rotation(r, t);
+        settle(ui, t);
+        for (int i = 0; i < 10; i++) {   // USB link .. Model, then back up
+            ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+            settle(ui, t);
+        }
+        for (int i = 0; i < 10; i++) ui.on_button(Button::Minus, ButtonEvent::Short, t += 50);
+        settle(ui, t);
     }
-    // Ordinary log drops keep the caution colour; only the saturated count above went neutral.
+    auto amber = [] { int n = 0; for (int i = 0; i < 240 * 240; i++) n += g_panel[i] == kCaution; return n; };
     usb::stats = {};
     usb::stats.log_sent = 5000; usb::stats.log_dropped = 12;
-    ui.set_rotation(0, 1400);
-    ui.tick(1400);
-    settle(ui, 1400);
-    check_text(ui, 132, 50, 204, 69, kSmall, "5000 / 12", kCaution, kBg);
+    ui.set_rotation(0, t);
+    for (int i = 0; i < 4; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);   // Log dropped focused
+    ui.tick(t += 300);
+    settle(ui, t);
+    CHECK_EQ(amber() > 10, true);
     usb::stats = {};
     g_stub.caps.rx_count = 0;
-    ui.set_rotation(0, 1500);   // right edge: logical == physical, exact pixel match
-    ui.tick(1500);
-    settle(ui, 1500);
-    check_text(ui, 164, 28, 204, 47, kSmall, "0 / 0", kText, kBg);
-    parity(ui, 1500);
+    ui.tick(t += 300);
+    settle(ui, t);
+    CHECK_EQ(amber(), 0);
 }
 
 static void test_emarker_unpowered_setup() {
