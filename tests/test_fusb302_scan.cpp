@@ -29,9 +29,9 @@
 #include <string>
 #include <vector>
 
-using namespace k2;
+#include "../src/drivers/fusb302_internal.hpp"   // detail::g_st: the driver state the tests reset
 
-namespace k2::fusb302::detail { extern std::uint16_t g_rx_crc_bad, g_rx_aged; extern bool g_rx_wait_on, g_cc_open; extern i2c::retry::NackGuard g_bus_guard; }   // the driver's RX gate state
+using namespace k2;
 
 namespace {
 
@@ -397,15 +397,15 @@ void reset_world() {
     i2c::g_speed_at_recover = i2c::FusbSpeed::Unchecked;
     i2c::g_recover_clears_fail = false;
     i2c::g_fail_reg = -1;
-    k2::fusb302::detail::g_bus_guard.reset();
+    k2::fusb302::detail::g_st.bus_guard.reset();
     g_vconn_fault_st1 = 0;
     g_collide_tx = false;
     g_st1_extra = 0;
     g_crc_chk_off = false;
     g_crc_chk_clear_reads = 0;
-    k2::fusb302::detail::g_rx_crc_bad = k2::fusb302::detail::g_rx_aged = 0;   // the log lines are one per power of two
-    k2::fusb302::detail::g_rx_wait_on = false;
-    k2::fusb302::detail::g_cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
+    k2::fusb302::detail::g_st.rx_crc_bad = k2::fusb302::detail::g_st.rx_aged = 0;   // the log lines are one per power of two
+    k2::fusb302::detail::g_st.rx_wait_on = false;
+    k2::fusb302::detail::g_st.cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
     g_src = SrcAck{};
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
     g_reg[0x03] = 0x20;                                      // passive: SPECREV=01, Auto-CRC off
@@ -6427,7 +6427,7 @@ void test_bus_check_leaves_a_dead_chip_alone() {
     reset_world();
 }
 
-// An I2C NACK reading STATUS1 (Rx::Fail) must not spin all 8 service() passes, update g_last_rx_ms
+// An I2C NACK reading STATUS1 (Rx::Fail) must not spin all 8 service() passes, update g_st.last_rx_ms
 // (poisoning quiet_since), or emit fake TRACE POLL records. Consecutive Rx::Fail bursts recover the
 // bus once per cooldown window and step Fast -> Slow once (logging once), resetting on any good read.
 void test_service_rx_fail_no_spin_and_nack_recovery() {
@@ -6446,7 +6446,7 @@ void test_service_rx_fail_no_spin_and_nack_recovery() {
     const unsigned reads_before = i2c::g_read_calls;
     const std::uint32_t ring_before = pdtrace::live_ring().head();
     fusb302::service();
-    // Single pass only (1 STATUS1 read when g_active_cc == 0), no 8x spin, no poll_gap, quiet_ms preserved.
+    // Single pass only (1 STATUS1 read when g_st.active_cc == 0), no 8x spin, no poll_gap, quiet_ms preserved.
     CHECK_EQ(i2c::g_read_calls - reads_before, 1u);
     CHECK_EQ(pdtrace::live_ring().head(), ring_before);
     CHECK_EQ(fusb302::pd_quiet_ms(), quiet_before);
@@ -7370,7 +7370,7 @@ void test_pd_limiter_arm_without_a_heard_list_and_unseeded() {
     end_inline_case();
 }
 
-// TX Hard Reset clears iq().watch() so a seeded arm after it stays Armed; !g_rx_nonempty guards limiter TX injection.
+// TX Hard Reset clears iq().watch() so a seeded arm after it stays Armed; !g_st.rx_nonempty guards limiter TX injection.
 void test_pd_limiter_tx_hr_clears_watch_and_rx_nonempty_guards_tx() {
     pd::LimFacts f;
     attach_inline();
@@ -7391,7 +7391,7 @@ void test_pd_limiter_tx_hr_clears_watch_and_rx_nonempty_guards_tx() {
     service_ms(3);
     end_inline_case();
 
-    // !g_rx_nonempty guards limiter TX injection: >32 SOP' frames leave g_rx_nonempty=true on the first service() pass (8 passes * 4 pkts).
+    // !g_st.rx_nonempty guards limiter TX injection: >32 SOP' frames leave g_st.rx_nonempty=true on the first service() pass (8 passes * 4 pkts).
     attach_inline();
     g_log.clear(); g_usb.clear();
     push_frame(0xE0, hdr(1, 2, true, 0), {0x0A01912Cu, 0x0004B12Cu});
@@ -7405,10 +7405,10 @@ void test_pd_limiter_tx_hr_clears_watch_and_rx_nonempty_guards_tx() {
     for (int i = 0; i < 33; i++) push_frame(0xC0, 0x0101, {});   // SOP' frames leave lim().last_at_ untouched
     g_ms += 1;
     fusb302::service();
-    CHECK_EQ(tx_headers().size(), 0u);   // g_rx_nonempty was still true after 8 passes * 4 pkts
+    CHECK_EQ(tx_headers().size(), 0u);   // g_st.rx_nonempty was still true after 8 passes * 4 pkts
     CHECK_EQ(int(fusb302::limit_status().state), int(pd::LimState::Pending));
     g_ms += 1;
-    fusb302::service();                  // drains the 33rd packet -> g_rx_nonempty=false -> injects
+    fusb302::service();                  // drains the 33rd packet -> g_st.rx_nonempty=false -> injects
     CHECK_EQ(tx_headers().size(), 1u);
     CHECK_EQ(int(fusb302::limit_status().state), int(pd::LimState::Injected));
     fusb302::limit_disarm();
