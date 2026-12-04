@@ -259,14 +259,14 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     emk_attached::Facts facts;
     facts.active_cc = g_st.active_cc;
     facts.sw0 = pre.sw0;
-    facts.vbus_mv = g_vbus_mv;
+    facts.vbus_mv = g_st.vbus_mv.get();
     facts.caps_valid = g_st.engine.caps.valid;
     facts.sink_busy = sink().status().state != pd::SinkState::Idle;
     const emk_attached::Plan plan = emk_attached::plan(emk_attached::attached(facts), g_st.active_cc);
     g_st.read_info = {plan.attached ? emk_attached::Mode::Attached : emk_attached::Mode::Alone, 0};
     if (rd_up)
         K2LOG("[EMK] scan mode %s: active_cc=%d vbus_mv=%d caps=%d sink=%d (diag vbus_ok=%d contract=%d)\n",
-              emk_attached::mode_text(g_st.read_info.mode).data(), int(g_st.active_cc), int(g_vbus_mv), int(g_st.engine.caps.valid),
+              emk_attached::mode_text(g_st.read_info.mode).data(), int(g_st.active_cc), int(g_st.vbus_mv.get()), int(g_st.engine.caps.valid),
               int(sink().status().state), int((st0 & ccprobe::kStatus0VbusOk) != 0), int(g_st.engine.contract.valid));
     cc_switches(plan.pc13);
     g_st.cable_read = true;
@@ -329,7 +329,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         return false;
     }
     log_found_cable();
-    if (!inline_now()) { g_scanned_cable = pd::cable_limits(g_st.engine.cable); g_st.scanned_valid = true; }
+    if (!inline_now()) { g_st.scanned_cable = pd::cable_limits(g_st.engine.cable); g_st.scanned_valid = true; }
     return true;
 }
 
@@ -499,7 +499,7 @@ bool debug_pin(std::uint8_t line) {
 bool init() {
     pdtrace::init();
     g_st.engine.reset();
-    g_physical_cable = {};
+    g_st.physical_valid = false;
     g_st.physical_session = 0;
     g_st.read_info = {};
     g_st.pull_down = raclass::PullDown::NotProbed;
@@ -953,7 +953,7 @@ bool identify_start(bool confirmed) {
         return false;
     }
     (void)confirmed;
-    const bool alone = pd::identify_alone(false, g_vbus_mv >= 0, g_vbus_mv, g_st.session.fresh(), g_st.wait_kind);
+    const bool alone = pd::identify_alone(false, g_st.vbus_mv.get() >= 0, g_st.vbus_mv.get(), g_st.session.fresh(), g_st.wait_kind);
     if (g_st.active_cc == 0) {
         if (!alone) {
             K2LOG("[ID] Identify refused (no CC: nothing to ask)\n");
@@ -1660,7 +1660,7 @@ void set_inline(bool on) {
     g_st.is_inline = on;
     if (on) ident_wait_refuse();
     apply_rd();
-    g_cc_sink_mv = -1;
+    g_st.cc_sink_mv.set(-1);
     g_st.detach.inline_begin();
     pdtrace::link(g_st.is_inline, false);
     usb::log(on ? K2_P("[PD] Inline: real sink attached, active operations need confirm\n")
@@ -1758,7 +1758,7 @@ bool rd_for_run_on() { return g_st.rd_start; }
 namespace {
 void listen_end_log(const char* how) {
     K2LOG("[LISTEN] End: %s after %u frames (window %u s, port label %u, VBUS %d mV), Rd off, passive idle\n", how, unsigned(g_st.listen.frames()),
-          unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_vbus_mv));
+          unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_st.vbus_mv.get()));
 }
 // The window opens: Rd on with Auto-CRC off and the passive CONTROL1 (ENSOP1 ENSOP2 RX_FLUSH ENSOP1DB ENSOP2DB; plain SOP has no enable
 // bit and is always received), the TX choke point shut. Called once the detach wait is over, or at once for no_detach.
@@ -1786,7 +1786,7 @@ void listen_tick() {
     if (foreign) g_st.listen.lost();
     // The detach wait: Rd stays off until the source's VBUS is gone (or 1.5 s), then it comes on and the window opens.
     if (!foreign && g_st.listen.dropping()) {
-        const std::int32_t vbus = g_vbus_mv;
+        const std::int32_t vbus = g_st.vbus_mv.get();
         if (g_st.listen.settle(systick::millis(), vbus)) {
             listen_rd_on();
             K2LOG("[LISTEN] Rd on, VBUS %d mV after %u ms (%s), window %u s, Auto-CRC off, SOP/SOP'/SOP'' received, nothing transmitted\n",
@@ -1831,11 +1831,11 @@ pd::ListenRefusal listen_start(std::uint8_t secs, std::uint8_t port, const pd::L
     if (!detach) {
         listen_rd_on();
         K2LOG("[LISTEN] Start: %u s, port label %u, no detach: Rd on, VBUS %d mV, Auto-CRC off, SOP/SOP'/SOP'' received, nothing transmitted\n",
-              unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_vbus_mv));
+              unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_st.vbus_mv.get()));
         return r;
     }
     K2LOG("[LISTEN] Start: %u s, port label %u, detach: Rd off, VBUS %d mV, waiting for vSafe0V (max %u ms), nothing transmitted\n",
-          unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_vbus_mv), unsigned(pd::kListenDropMaxMs));
+          unsigned(g_st.listen.secs()), unsigned(g_st.listen.port()), int(g_st.vbus_mv.get()), unsigned(pd::kListenDropMaxMs));
     return r;
 }
 void listen_stop() {
@@ -1856,8 +1856,8 @@ std::uint32_t cable_seq() { return g_st.engine.cable_acks; }
 std::uint32_t session() { return g_st.session.id(); }
 const pd::CableLimits& physical_cable() {
     static constexpr pd::CableLimits unknown;
-    if (g_st.physical_session == g_st.session.id()) return g_physical_cable;
-    return g_st.rd_start && g_st.scanned_valid ? g_scanned_cable : unknown;
+    if (g_st.physical_session == g_st.session.id()) return g_st.physical_valid ? g_st.physical_cable : unknown;
+    return g_st.rd_start && g_st.scanned_valid ? g_st.scanned_cable : unknown;
 }
 const pd::Revision& source_revision() { return g_st.engine.ext.revision; }
 
@@ -2166,7 +2166,7 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     g_st.pd_seen_attach = false;
     g_st.engine.reset_sink();
     g_st.bc_max = std::uint8_t(status0 & 3);
-    g_vbus_mv = -1;
+    g_st.vbus_mv.set(-1);
     write_sw1();
     wr(kReset, kPdReset);
     flush_fifos();
@@ -2212,12 +2212,12 @@ void detect_cc_orientation() {
     const std::uint8_t held = g_st.idle_wake.line();
     pd::CcChoice c = pd::choose_cc_forced(samples, g_st.force_cc != 0 ? g_st.force_cc : pin_line != 0 ? pin_line : held);
     if (!pinned && g_st.force_cc == 0 && held == 0) {
-        const std::uint8_t rd_line = pd::rd_window_line(g_cc1_mv, g_cc2_mv);
+        const std::uint8_t rd_line = pd::rd_window_line(g_st.cc1_mv.get(), g_st.cc2_mv.get());
         if (rd_line != 0 && rd_line != c.line) {
             const pd::CcChoice alt = pd::choose_cc_forced(samples, rd_line);
             if (alt.found) {
                 K2LOG("[FUSB302] CC override: ADC cc1=%d cc2=%d mV names CC%u, the comparator chose CC%u\n",
-                          int(g_cc1_mv), int(g_cc2_mv), unsigned(rd_line), unsigned(c.line));
+                          int(g_st.cc1_mv.get()), int(g_st.cc2_mv.get()), unsigned(rd_line), unsigned(c.line));
                 c = alt;
             }
         }
@@ -2253,8 +2253,8 @@ void cc_window_recheck() {
     if (now - g_st.cc_recheck_at < kCcRecheckMinMs) return;
     g_st.cc_recheck_at = now;
     const bool ra = ra_rule_ok();
-    std::uint8_t rd_line = g_st.rxhunt.moves() == 0 ? pd::rd_window_override(g_cc1_mv, g_cc2_mv, g_st.active_cc, ra)
-                           : ra                  ? pd::ra_rule_line(g_cc1_mv, g_cc2_mv)
+    std::uint8_t rd_line = g_st.rxhunt.moves() == 0 ? pd::rd_window_override(g_st.cc1_mv.get(), g_st.cc2_mv.get(), g_st.active_cc, ra)
+                           : ra                  ? pd::ra_rule_line(g_st.cc1_mv.get(), g_st.cc2_mv.get())
                                                  : std::uint8_t(0);
     if (rd_line == g_st.active_cc) rd_line = 0;
     if (rd_line == 0) return;
@@ -2276,7 +2276,7 @@ void cc_window_recheck() {
         if (!alt.found) { wr(kSwitches0, sw0); return; }
     }
     K2LOG("[FUSB302] CC override: ADC cc1=%d cc2=%d mV names CC%u, the comparator chose CC%u\n",
-              int(g_cc1_mv), int(g_cc2_mv), unsigned(rd_line), unsigned(g_st.active_cc));
+              int(g_st.cc1_mv.get()), int(g_st.cc2_mv.get()), unsigned(rd_line), unsigned(g_st.active_cc));
     apply_cc_choice(alt, false, idle_rd());
 }
 
@@ -2320,11 +2320,11 @@ void detach_reset(std::uint8_t status0) {
     g_st.rd_op = false;
     g_st.run_left_contract = false;
     g_st.wake_attach = false;
-    g_cc_sink_mv = -1;
+    g_st.cc_sink_mv.set(-1);
     g_st.active_cc = 0;
     g_st.bc_max = 0;
     set_cc_mask(3);
-    g_vbus_mv = -1;
+    g_st.vbus_mv.set(-1);
     rdseek().reset(g_st.idle_wake.enabled());
     g_st.idle_wake.reset();
     g_st.linefb.reset();
@@ -2378,7 +2378,7 @@ bool cc_open_begin(std::uint32_t ms) {
     pins::cc_vconn_gnd.clear();
     pins::cc1_switch.clear();
     pins::cc2_switch.clear();
-    K2LOG("[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms, VBUS %d mV)\n", int(g_st.ra), unsigned(ms), int(g_vbus_mv));
+    K2LOG("[CC] path open: PC13 PC14 PC15 low (Ra mode %d, safety %u ms, VBUS %d mV)\n", int(g_st.ra), unsigned(ms), int(g_st.vbus_mv.get()));
     return true;
 }
 
@@ -2387,8 +2387,8 @@ void cc_open_close(bool expired) {
     g_st.cc_open = false;
     pc13_write(emkra::pc13_high(g_st.vconn_applied, g_st.ra) || g_st.ra_early);   // the Ra first: a source samples it at the Rd's edge
     cc_switches(g_st.vconn_applied, cc_mask());                             // then the chip's switches (and so the Rd the caller writes next)
-    if (expired) K2LOG("[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n", int(g_st.ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
-    else K2LOG("[CC] path closed: Ra %d, switches %u, VBUS %d mV\n", int(g_st.ra), unsigned(cc_mask() & 3), int(g_vbus_mv));
+    if (expired) K2LOG("[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n", int(g_st.ra), unsigned(cc_mask() & 3), int(g_st.vbus_mv.get()));
+    else K2LOG("[CC] path closed: Ra %d, switches %u, VBUS %d mV\n", int(g_st.ra), unsigned(cc_mask() & 3), int(g_st.vbus_mv.get()));
 }
 
 }  // namespace detail

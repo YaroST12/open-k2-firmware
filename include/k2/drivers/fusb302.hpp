@@ -340,7 +340,7 @@ void sink_set_hv_lock(bool on);
 // Somebody else (the SuperVOOC trigger) owns VBUS: the sink originates nothing because VBUS left its contract (pd::Sink::set_vbus_external).
 // The owner clears it on every exit path.
 void sink_set_vbus_external(bool on);
-void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv);  // measured CC voltages; inline, no sink Rd near 1.5 V = sink left. Also stored as the latest net levels (g_cc1_mv/g_cc2_mv) for the attach scan's Rd-window cross-check and its re-run on fresh levels while a line is attached with no PD decoded yet; -1 = unknown
+void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv);  // measured CC voltages; inline, no sink Rd near 1.5 V = sink left. Also stored as the latest net levels (detail::g_st.cc1_mv/cc2_mv) for the attach scan's Rd-window cross-check and its re-run on fresh levels while a line is attached with no PD decoded yet; -1 = unknown
 void sink_vbus(std::int32_t mv);      // measured VBUS; the engine aborts to 5 V above target + 10 % / the cap
 const pd::SinkStatus& sink_status();
 // The sink's record of the last Request it sent and the Xiaomi chain around it (diagnostics for a refused 6 A row).

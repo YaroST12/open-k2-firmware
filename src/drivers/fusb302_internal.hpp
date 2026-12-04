@@ -48,11 +48,6 @@ inline constexpr std::uint32_t kBootNoteSpanMs = 3000;
 inline constexpr std::array<std::uint16_t, kBootReadbacks> kReadbackAtMs = {50, 600, 3000};
 inline constexpr std::uint32_t kRereadLingerMs = 30000;
 
-extern std::int32_t g_vbus_mv;
-extern std::int32_t g_cc_sink_mv;
-extern pd::CableLimits g_physical_cable;
-extern pd::CableLimits g_scanned_cable;
-extern std::int32_t g_cc1_mv, g_cc2_mv;
 inline constexpr std::uint32_t kCcRecheckMinMs = 40;
 #if K2_HOST_REPORT
 extern LoopHost* g_lh;
@@ -155,6 +150,16 @@ struct HeldRx {
     std::array<std::uint8_t, 36> body{};  // data objects + 4 CRC bytes
 };
 
+// A millivolt level whose "unknown" (-1) is the all-zero pattern: stored inverted, so State stays zero-initialised (.bss).
+class UnknownMv {
+public:
+    constexpr std::int32_t get() const { return ~inv_; }
+    constexpr void set(std::int32_t mv) { inv_ = ~mv; }
+
+private:
+    std::int32_t inv_ = 0;
+};
+
 // The file-scope state of fusb302.cpp / fusb302_cold.cpp in one object: each function reaches every member from one
 // literal-pool base instead of one pool word per global. Every member is zero-initialised and g_st is constinit, so it
 // stays in .bss with no constructor (one non-zero initialiser moves the whole object to .data).
@@ -191,6 +196,7 @@ struct State {
     bool hr_tool_armed = false;
     bool caps_acked = false;
     bool scanned_valid = false;
+    bool physical_valid = false;   // physical_cable holds a wire ACK of physical_session (else that session reads as unknown)
     raclass::PullDown pull_down{};
     bool probe_log_pending{};
     bool reread_log_pending{};
@@ -244,6 +250,8 @@ struct State {
     bool ident_gone_timing = false;
     std::uint16_t mark_raw = 0;
     std::uint16_t rx_crc_bad = 0, rx_aged = 0;
+    UnknownMv vbus_mv{}, cc_sink_mv{};   // the latest VBUS and the CC line closest to 1.5 V (sink_vbus / sink_cc); -1 = unknown
+    UnknownMv cc1_mv{}, cc2_mv{};        // latest ADC net levels from sink_cc(); -1 = unknown
     std::uint32_t ident_session = 0;
     std::uint32_t attach_ms = 0;
     std::uint32_t req_period_ms = 0;
@@ -279,6 +287,10 @@ struct State {
     pd::Listen listen{};
     pd::Choice prep_choice{};
     pd::TriggerPrep prep{};
+    // Explicit zeros: CableLimits{} is 20 V / 3 A and would move State to .data. Neither is read before it is written:
+    // physical_cable behind physical_valid, scanned_cable behind scanned_valid.
+    pd::CableLimits physical_cable{0, 0, false};
+    pd::CableLimits scanned_cable{0, 0, false};
     pd::CapsSession session{};
     emk_variant::Answered answered{};
     emk_attached::ReadInfo read_info{};

@@ -71,11 +71,6 @@ using namespace detail;
 
 namespace detail {
 constinit State g_st;
-std::int32_t g_vbus_mv = -1;
-std::int32_t g_cc_sink_mv = -1;
-pd::CableLimits g_physical_cable;
-pd::CableLimits g_scanned_cable;
-std::int32_t g_cc1_mv = -1, g_cc2_mv = -1;  // latest ADC net levels from sink_cc(); -1 = unknown
 #if K2_HOST_REPORT
 LoopHost* g_lh = nullptr;
 bool g_lh_dfp = false;
@@ -83,8 +78,6 @@ bool g_lh_idle = false;
 #endif
 }  // namespace detail
 
-using detail::g_cc1_mv;
-using detail::g_cc2_mv;
 using detail::g_lh;
 using detail::g_lh_dfp;
 using detail::apply_cc_choice;
@@ -547,7 +540,7 @@ bool sole_sink() { return !detail::downstream_now(); }
 // CC logic toggles; never both lines (the Debug Accessory signature), never inline, and never where Rd is not ours to move.
 bool rd_seek_wanted() {
     return g_st.seek_passive && (g_st.rd_op || g_st.rd_start) && !inline_now() && !g_st.ra && g_st.pin_rd == 0 && g_st.force_cc == 0 &&
-           !g_st.pd_traffic && g_vbus_mv < 3000;   // PD traffic or a live VBUS: the line is the source's, whatever the comparator says
+           !g_st.pd_traffic && g_st.vbus_mv.get() < 3000;   // PD traffic or a live VBUS: the line is the source's, whatever the comparator says
 }
 void rd_seek_move() {
     const std::uint8_t to = g_st.active_cc == 1 ? 2 : 1;
@@ -568,7 +561,7 @@ bool line_fallback_eligible() {
 }
 bool line_fallback_other_rp() {
     if (g_st.vconn_applied) return false;   // the chip's own supply sits on that line: its level says nothing about a source
-    const std::int32_t mv = g_st.active_cc == 1 ? g_cc2_mv : g_cc1_mv;
+    const std::int32_t mv = g_st.active_cc == 1 ? g_st.cc2_mv.get() : g_st.cc1_mv.get();
     return mv >= pd::kStandbyOpenMv;
 }
 void line_fallback_move() {
@@ -588,7 +581,7 @@ void rx_hunt_move() {
     const std::uint8_t to = g_st.active_cc == 1 ? 2 : 1;
     if (g_st.rxhunt.moves() <= 8)   // a long silent contract keeps the hunt alternating: the log names the first moves only
         K2LOG("[PD] Listen CC%u -> CC%u: no PD frame, VBUS %d mV (move %u)\n", unsigned(g_st.active_cc), unsigned(to),
-              int(g_vbus_mv), unsigned(g_st.rxhunt.moves()));
+              int(g_st.vbus_mv.get()), unsigned(g_st.rxhunt.moves()));
     g_st.active_cc = to;
     wr(kSwitches0, std::uint8_t((g_st.sw0 & ~(kMeasCc1 | kMeasCc2)) | phy::sw0_measure(to)));
     write_sw1();
@@ -677,7 +670,8 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         }
     }
     if (wire && !g_st.sop_prime_hook && g_st.engine.cable_acks != cable_acks) {
-        g_physical_cable = pd::cable_limits(g_st.engine.cable);
+        g_st.physical_cable = pd::cable_limits(g_st.engine.cable);
+        g_st.physical_valid = true;
         g_st.physical_session = g_st.session.id();
     }
     {
@@ -1153,7 +1147,7 @@ K2_HOT void poll() {
     // standby signature open (pd::IdleWake) for kSlowWakeDwellMs at a time, so a sleeping source (the splitter's port,
     // VBUS 78 mV, "No source") is asked without any pin and its Rp - 1072 ms after the Rd, measured - lands on the next
     // scan. Only when nothing else owns the idle Rd: plain passive idle, no sink downstream, VBUS dark, no debug hold.
-    if (g_st.active_cc == 0 && !g_st.cc_open && idle_owner_free() && !g_st.rd_hold.held(systick::millis()) && g_vbus_mv < pd::kDarkVbusMv) {
+    if (g_st.active_cc == 0 && !g_st.cc_open && idle_owner_free() && !g_st.rd_hold.held(systick::millis()) && g_st.vbus_mv.get() < pd::kDarkVbusMv) {
         const std::uint8_t was = g_st.idle_wake.line();
         const std::uint32_t was_since = g_st.idle_wake.since();
         const std::uint8_t held = g_st.idle_wake.update(systick::millis(), rdseek().open_mv(1), rdseek().open_mv(2));
@@ -1164,7 +1158,7 @@ K2_HOT void poll() {
             rdseek().invalidate_open();
             wr(kSwitches0, idle_rd());
             K2LOG("[FUSB302] Idle wake: no Rp on CC%u after %u dwells, Rd released for %u ms to re-read the open levels (now cc1=%d cc2=%d mV)\n",
-                  unsigned(was), unsigned(pd::kIdleUnansweredDwells), unsigned(pd::kIdleReadMs), int(g_cc1_mv), int(g_cc2_mv));
+                  unsigned(was), unsigned(pd::kIdleUnansweredDwells), unsigned(pd::kIdleReadMs), int(g_st.cc1_mv.get()), int(g_st.cc2_mv.get()));
         }
         // Each dwell is logged (the line alone changes rarely): the Rd reaches the chip now, not with the next scan, and the
         // SWITCHES0 readback and the live ADC levels show on the bench whether it did and what the held net did under it.
@@ -1173,8 +1167,8 @@ K2_HOT void poll() {
             std::uint8_t back = 0;
             rd(kSwitches0, back);
             K2LOG("[FUSB302] Idle wake: Rd on CC%u for %u ms (open cc1=%d cc2=%d mV, now cc1=%d cc2=%d mV, sw0=0x%02X)\n",
-                  unsigned(held), unsigned(pd::kSlowWakeDwellMs), int(rdseek().open_mv(1)), int(rdseek().open_mv(2)), int(g_cc1_mv),
-                  int(g_cc2_mv), unsigned(back));
+                  unsigned(held), unsigned(pd::kSlowWakeDwellMs), int(rdseek().open_mv(1)), int(rdseek().open_mv(2)), int(g_st.cc1_mv.get()),
+                  int(g_st.cc2_mv.get()), unsigned(back));
         }
     }
     // No scan inside the idle wake's Rd-release window either: Rd is off there, and the unrestricted scan would take the
@@ -1194,10 +1188,10 @@ K2_HOT void poll() {
         if (got && (status0 & 3) > g_st.bc_max) g_st.bc_max = std::uint8_t(status0 & 3);
         if (got) sink().on_rp(std::uint8_t(status0 & 3), systick::millis());   // SinkTxOK / SinkTxNG for the sink's own messages
         if (got && status0 != last_status0) { last_status0 = status0; pdtrace::status0(status0); }
-        const bool sink_ok = !inline_now() || pd::sink_present(g_cc_sink_mv);
+        const bool sink_ok = !inline_now() || pd::sink_present(g_st.cc_sink_mv.get());
         // Only a known reading inside the sink band proves a sink is on the line; the sink-left timer
         // starts after that, never for a line that has not shown a sink since inline began.
-        if (inline_now() && g_cc_sink_mv >= 0 && sink_ok) g_st.detach.sink_seen();
+        if (inline_now() && g_st.cc_sink_mv.get() >= 0 && sink_ok) g_st.detach.sink_seen();
         // Our Rd on a line a Rd-less scan picked, and no Rp answers it: try the other line before the no-Rp rule gives up.
         // pattern slow-rp-wake: while the seek dwells on a standby-signature line (a sleeping source, its Rp measured
         // 1072 ms after the Rd), the 500 ms no-Rp detach must not fire inside that window - only the CC rule is held off.
@@ -1211,23 +1205,23 @@ K2_HOT void poll() {
         const std::uint32_t now_ms = systick::millis();
         const bool rx_after_attach = std::int32_t(g_st.last_rx_ms - g_st.attach_ms) > 0 && std::int32_t(now_ms - g_st.last_rx_ms) >= 0;
         const std::uint32_t quiet_since = rx_after_attach ? g_st.last_rx_ms : g_st.attach_ms;
-        if (idle_owner_free() && g_st.idle_wake.dark_attach(systick::millis(), quiet_since, g_vbus_mv, g_st.pd_traffic)) {
+        if (idle_owner_free() && g_st.idle_wake.dark_attach(systick::millis(), quiet_since, g_st.vbus_mv.get(), g_st.pd_traffic)) {
             K2LOG("[FUSB302] Detach: dark attach (VBUS %d mV, no PD for %u ms): the idle wake takes the line (cc=%d mV)\n",
-                  int(g_vbus_mv), unsigned(systick::millis() - quiet_since), int(g_cc_sink_mv));
+                  int(g_st.vbus_mv.get()), unsigned(systick::millis() - quiet_since), int(g_st.cc_sink_mv.get()));
             detach_reset(status0);
         } else if (got && rdseek().update(systick::millis(), g_st.active_cc, rd_seek_wanted(), (status0 & kComp) != 0)) rd_seek_move();
-        else if (got && g_st.linefb.update(now_ms, line_fallback_eligible(), (status0 & kComp) != 0, g_vbus_mv < pd::kDarkVbusMv,
+        else if (got && g_st.linefb.update(now_ms, line_fallback_eligible(), (status0 & kComp) != 0, g_st.vbus_mv.get() < pd::kDarkVbusMv,
                                         line_fallback_other_rp()))
             line_fallback_move();
-        else if (got && g_st.rxhunt.update(now_ms, rx_hunt_eligible(), g_st.pd_traffic, g_vbus_mv, g_st.active_cc == 1 ? g_cc2_mv : g_cc1_mv,
-                                         g_st.active_cc == 1 ? g_cc1_mv : g_cc2_mv))
+        else if (got && g_st.rxhunt.update(now_ms, rx_hunt_eligible(), g_st.pd_traffic, g_st.vbus_mv.get(), g_st.active_cc == 1 ? g_st.cc2_mv.get() : g_st.cc1_mv.get(),
+                                         g_st.active_cc == 1 ? g_st.cc1_mv.get() : g_st.cc2_mv.get()))
             rx_hunt_move();
-        else if (got && g_st.detach.update(systick::millis(), (g_st.iq_inited && iq().resetting()) ? -1 : g_vbus_mv,   // an interrogation's reset drops VBUS on purpose
+        else if (got && g_st.detach.update(systick::millis(), (g_st.iq_inited && iq().resetting()) ? -1 : g_st.vbus_mv.get(),   // an interrogation's reset drops VBUS on purpose
                                         (status0 & kComp) != 0 || rdseek().holding_slow(systick::millis(), g_st.active_cc) ||
                                             g_st.idle_wake.holding_slow(systick::millis(), g_st.active_cc, rdseek().open_mv(g_st.active_cc)),
                                         sink_ok)) {
             K2LOG("[FUSB302] Detach: %s (cc=%d mV, inline=%d)\n", pd::detach_reason_name(g_st.detach.reason()),
-                         int(g_cc_sink_mv), int(inline_now()));
+                         int(g_st.cc_sink_mv.get()), int(inline_now()));
             // No Rp on the line: it may have been the wrong one, or the partner is already back. Scan on the next poll, not up
             // to 500 ms later (pd_scanpace.hpp). A VBUS-low or dark detach leaves the Rp where it was: rescanning at once would
             // only latch it again sooner, so those keep the plain cadence.
@@ -1356,8 +1350,8 @@ K2_HOT void service() {
 bool far_sink_seen() { return g_st.engine.contract.requests != g_st.requests_base; }
 
 void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
-    g_cc1_mv = cc1_mv;   // kept for the attach scan's ADC cross-check (pd::rd_window_line) and its re-run on fresh levels
-    g_cc2_mv = cc2_mv;
+    g_st.cc1_mv.set(cc1_mv);   // kept for the attach scan's ADC cross-check (pd::rd_window_line) and its re-run on fresh levels
+    g_st.cc2_mv.set(cc2_mv);
     // pattern slow-rp-wake: keep the OPEN level per line from before our Rd went on - the Rd seek reads it back to tell
     // a sleeping source's standby pull-up (~3.0-3.3 V open, collapsing under our Rd) from a coupled net. Under our Rd the
     // level is our own divider and says nothing, so nothing is noted while any Rd is presented. These levels also arrive
@@ -1368,7 +1362,7 @@ void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
     g_st.scan_pace.feed_window_line(pd::rd_window_line(cc1_mv, cc2_mv));   // a new live net kicks the unattached scan
     // The CC line closest to 1.5 V; the other one is the unused line of the cable.
     auto dist = [](std::int32_t v) { const std::int32_t d = v - pd::kSinkBandCenterMv; return d < 0 ? -d : d; };
-    g_cc_sink_mv = dist(cc1_mv) <= dist(cc2_mv) ? cc1_mv : cc2_mv;
+    g_st.cc_sink_mv.set(dist(cc1_mv) <= dist(cc2_mv) ? cc1_mv : cc2_mv);
     // No verdict is drawn from a sink-band level while the K2 presents no Rd: a floating CC2 reads ~1.75 V on a USB-A port with
     // nothing plugged in (hardware 2026-11-15), so a level is never evidence of a sink behind the K2.
 }
@@ -1378,7 +1372,7 @@ void scan_service(std::int32_t vbus_mv) {
     scan_if_due();
 }
 void sink_vbus(std::int32_t mv) {
-    g_vbus_mv = mv;
+    g_st.vbus_mv.set(mv);
     g_st.scan_pace.feed_vbus(mv);   // VBUS rising through 3.5 V kicks the unattached scan
     sink().on_vbus(mv, systick::millis());
 }
