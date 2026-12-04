@@ -49,7 +49,7 @@ inline CableSpec cable_from_record(const emrec::Record& rec) {
     return {mv, ma, nullptr};
 }
 
-enum class PdoVerdict : std::uint8_t { Pick, Ok, CableCaps, Unused };
+enum class PdoVerdict : std::uint8_t { Unused, Pick, Ok, CableCaps };   // Unused = 0: a zeroed row
 
 struct PdoRow {
     std::uint32_t raw = 0;
@@ -68,9 +68,9 @@ struct Result {
     std::array<PdoRow, pd::kMaxPdos> rows{};
 };
 
-inline Result evaluate(const twin::Twin& sink, const pd::SourceCaps& caps, std::uint16_t src_pdp_w,
-                       std::uint16_t cable_mv, std::uint16_t cable_ma) {
-    Result res;
+// Fills `res`, which must be default-constructed (the caller's storage: no Result copy on the page's stack).
+inline void evaluate_into(Result& res, const twin::Twin& sink, const pd::SourceCaps& caps, std::uint16_t src_pdp_w,
+                          std::uint16_t cable_mv, std::uint16_t cable_ma) {
     twin::Facts facts;
     facts.claim_w = src_pdp_w;
     facts.cable_ma = cable_ma;
@@ -79,7 +79,7 @@ inline Result evaluate(const twin::Twin& sink, const pd::SourceCaps& caps, std::
     res.outcome = twin::predict(sink, caps, facts);
     const std::uint32_t caps_w = caps.valid ? rdintent::best_power_w(caps) : 0u;
     res.src_max_w = static_cast<std::uint16_t>(std::min<std::uint32_t>(std::max<std::uint32_t>(caps_w, src_pdp_w), 0xFFFFu));
-    if (!caps.valid || caps.num_pdos == 0) return res;
+    if (!caps.valid || caps.num_pdos == 0) return;
 
     pd::Pdo sink_pdos[twin::kMaxSinkPdos];
     std::size_t ns = std::min<std::size_t>(sink.num_pdos, twin::kMaxSinkPdos);
@@ -132,25 +132,20 @@ inline Result evaluate(const twin::Twin& sink, const pd::SourceCaps& caps, std::
             }
         }
 
-        if (raw_best.kind == twin::Kind::None) {
-            row.verdict = PdoVerdict::Unused;
-        } else if (lim_best.kind == twin::Kind::None) {
-            row.verdict = PdoVerdict::CableCaps;
-            row.got_mv = 0;
-            row.got_ma = 0;
-            row.cap_ma = cable_ma;
-        } else if (lim_best.cable_clip) {
-            row.verdict = PdoVerdict::CableCaps;
-            row.got_mv = lim_best.mv;
-            row.got_ma = lim_best.ma;
-            row.cap_ma = cable_ma;
-        } else {
-            row.verdict = PdoVerdict::Ok;
-            row.got_mv = lim_best.mv;
-            row.got_ma = lim_best.ma;
-            row.cap_ma = 0;
-        }
+        if (raw_best.kind == twin::Kind::None) continue;   // Unused
+        // The cable blocks the offer (no capped candidate: got stays 0) or clips it; else the sink can use it as is.
+        const bool capped = lim_best.kind == twin::Kind::None || lim_best.cable_clip;
+        row.verdict = capped ? PdoVerdict::CableCaps : PdoVerdict::Ok;
+        row.got_mv = lim_best.mv;
+        row.got_ma = lim_best.ma;
+        row.cap_ma = capped ? cable_ma : 0;
     }
+}
+
+inline Result evaluate(const twin::Twin& sink, const pd::SourceCaps& caps, std::uint16_t src_pdp_w, std::uint16_t cable_mv,
+                       std::uint16_t cable_ma) {
+    Result res;
+    evaluate_into(res, sink, caps, src_pdp_w, cable_mv, cable_ma);
     return res;
 }
 

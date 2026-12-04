@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/round.hpp"
@@ -25,16 +26,7 @@ namespace {
 
 namespace rc = report_card;
 
-// Setup 3-slice geometry: identical to Link Overview (208 x 240 logical surface, y 2..239).
-constexpr int16_t kSliceY[3] = {2, 81, 160};
-constexpr int16_t kSliceH[3] = {79, 79, 80};
-static_assert(kSliceY[2] + kSliceH[2] == kFooterY, "3-slice Compat Setup tiles y 2..239");
-
-constexpr kit::IdentLayout slice_layout(int idx) {
-    return {kSliceY[idx], kSliceH[idx], idx > 0 ? kit::IdentLayout::RuleTop : kit::IdentLayout::GroundTop, false,
-            static_cast<int16_t>(idx == 0 ? kSliceY[0] : 0)};
-}
-constexpr kit::IdentLayout kSliceLayouts[3] = {slice_layout(0), slice_layout(1), slice_layout(2)};
+// Setup: the Link Overview's three slices (kit::kSlices).
 
 // Result view geometry: 28 px verdict band (kit::draw_verdict) + 1 px rule + 2-row KvTable (29..73) + 1 px rule + PDO RowList (74..240).
 constexpr int16_t kBandH = 28;
@@ -58,7 +50,7 @@ constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved
 constexpr const char *kSavedCable = K2_P("Saved cable");
 constexpr const char *kSavedSink = K2_P("Saved sink");
 // The focused offer's verdict in words (the marker says it as a shape; the values are in the row).
-constexpr const char *kRowNotes[] = {K2_P("Sink picks this"), K2_P("Usable"), K2_P("Cable caps it at "), K2_P("Not used by the sink"), K2_P("Cable blocks it above ")};
+constexpr const char *kRowNotes[] = {K2_P("Not used by the sink"), K2_P("Sink picks this"), K2_P("Usable"), K2_P("Cable caps it at "), K2_P("Cable blocks it above ")};   // by compat::PdoVerdict, then the blocked note
 constexpr const char *kNoCapsHead = K2_P("NO PD LIST");
 constexpr const char *kNoCapsMsg = K2_P("Re-test charger to save PD list");
 constexpr const char *kNoCapsSub = K2_P("BACK to pick another");
@@ -394,8 +386,8 @@ void CompatPage::invalidate() {
         return;
     }
 
-    u_.res = ResData{};
-    u_.res.res = compat::evaluate(sink, caps, pdp_w, cab_mv_, cab_ma_);
+    ResData &rd = *new (&u_.res) ResData;   // the Result view's half of the union, built in place
+    compat::evaluate_into(rd.res, sink, caps, pdp_w, cab_mv_, cab_ma_);
     res_sel_ = 0;
     // Focus the picked PDO by default if one was chosen.
     for (uint8_t i = 0; i < u_.res.res.n_rows; ++i) {
@@ -610,7 +602,7 @@ void name_row(kit::Stack &s, const char *name) {
     for (int i = 0; i < 3; ++i) {
         kit::Stack s;
         fill_slice(i, s);
-        if (!kit::paint_stack(ctx_.content, s, full, slice_sig_[i], now_sig_[i], ctx_.budget, kSliceLayouts[i])) return;
+        if (!kit::paint_stack(ctx_.content, s, full, slice_sig_[i], now_sig_[i], ctx_.budget, kit::kSlices[i])) return;
     }
 }
 
@@ -666,7 +658,7 @@ void name_row(kit::Stack &s, const char *name) {
 
 [[gnu::noinline]] void CompatPage::paint_no_caps(bool full) {
     const Surface &c = ctx_.content;
-    const uint32_t sg = pg::mix_str(mix_u32(src_no_, 0x5Au), src_name_) | 1u;
+    const uint32_t sg = src_no_ | 0x10000u;   // the name follows the card number (load_source_meta)
     if (full) head_elem_.invalidate();
     head_elem_.paint(sg, [&] {
         kit::draw_alert_band(c, 0, false, kNoCapsHead);
@@ -723,23 +715,12 @@ void CompatPage::res_row_fn(void *self_ptr, int index, bool focused, kit::RowSpe
     const compat::PdoRow &row = rd.res.rows[index];
     format_pdo_text(pd::decode_pdo(row.raw), rd.text);
 
+    // The marker by compat::PdoVerdict (Unused, Pick, Ok, CableCaps); an unused offer reads dim.
+    static constexpr kit::Verdict kMarks[] = {kit::Verdict::None, kit::Verdict::Pass, kit::Verdict::Noted, kit::Verdict::Partial};
     out.marker = kit::Marker::Verdict;
     out.text = rd.text.view();
-    switch (row.verdict) {
-    case compat::PdoVerdict::Pick:
-        out.state = static_cast<uint8_t>(kit::Verdict::Pass);
-        break;
-    case compat::PdoVerdict::Ok:
-        out.state = static_cast<uint8_t>(kit::Verdict::Noted);
-        break;
-    case compat::PdoVerdict::CableCaps:
-        out.state = static_cast<uint8_t>(kit::Verdict::Partial);
-        break;
-    case compat::PdoVerdict::Unused:
-        out.state = static_cast<uint8_t>(kit::Verdict::None);
-        out.text_color = kDim;
-        break;
-    }
+    out.state = static_cast<uint8_t>(kMarks[static_cast<int>(row.verdict)]);
+    if (row.verdict == compat::PdoVerdict::Unused) out.text_color = kDim;
 
     if (focused) {
         StrBufBase &nb = rd.note;
