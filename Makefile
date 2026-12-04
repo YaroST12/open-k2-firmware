@@ -379,9 +379,10 @@ $(HOT_MATH_O3_OBJS): CFLAGS += -O3
 # --param=min-crossjump-insns=1 (0 B), -fno-gcse-lm (+40 B), -fno-rerun-cse-after-loop (+2.1 KB),
 # -fno-tree-ter (+1.1 KB), -fno-split-wide-types (+624 B), -fbranch-target-load-optimize (0 B), -fweb (-16 B), -fno-tree-copy-prop (+16 B).
 ifneq ($(CLANG),1)
+# -foptimize-strlen (off at -Os/-Oz) folds strlen of known strings: -124 B.
 # -Oz on cold objects stops GCC LTO from inlining cold callees into -Os hot callers (-124 B .text, -14.8 KB hot block, -56 B stack).
 COLD_SIZE_FLAGS = -Oz -fno-reorder-blocks -fno-caller-saves -fno-if-conversion -fno-tree-dominator-opts -fno-tree-loop-im \
-                  -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions
+                  -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions -foptimize-strlen
 HOT_SRC_FILES = $(shell $(PYTHON) -c "import pathlib,re; print(' '.join(str(p) for p in sorted(pathlib.Path('$(SRC_DIR)').rglob('*.cpp')) if re.search(r'\bK2_HOT(?:_DATA)?\b', re.sub(r'//[^\n]*|/\*.*?\*/', '', p.read_text(errors='replace'), flags=re.S))))")
 COLD_CXX_SRCS = $(filter-out $(HOT_SRC_FILES) $(FONT_SRCS) $(SRC_DIR)/battery/battery.cpp $(SRC_DIR)/fastcharge/dpsniff.cpp \
                 $(SRC_DIR)/drivers/adc_calc.cpp $(SRC_DIR)/drivers/power_calc.cpp $(SRC_DIR)/fastcharge/fastcharge_classify.cpp,$(CXX_SRCS))
