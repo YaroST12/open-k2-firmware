@@ -36,21 +36,18 @@ static void test_every_tool_has_text() {
     }
 }
 
+// PD Trigger (slot 1) merged into Trigger (slot 0) on 2026-12-05: the slot is never built and reads ready. Trigger blocks on a
+// load only (its FC rows work without PD); PD Stress still needs the live list.
 static void test_pd_trigger_matches_refusal() {
-    // Blocked exactly when the page's setup hint is not ready, or a load is attached.
+    CHECK_EQ(tool_built(kToolRetiredPdTrigger), false);
     for (int mask = 0; mask < 8; mask++) {
         const SetupState s = st(mask & 1, mask & 2, mask & 4);
-        const Readiness r = tool_readiness(1,s, true);
-        const bool refused = s.inline_mode || !setup_hint(Tool::PdTrigger, s).ready;
-        CHECK_EQ(r.level == ToolLevel::Blocked, refused);
+        CHECK_EQ(tool_readiness(kToolRetiredPdTrigger, s, true).level == ToolLevel::Ready, true);
+        CHECK_EQ(tool_readiness(0, s, true).level == ToolLevel::Blocked, s.inline_mode);
     }
-    CHECK_STR(tool_readiness(1,st(false, false, false), true).tag, "no PD");
-    CHECK_STR(tool_readiness(1,st(false, false, false), true).reason, "No PD source on either port");
-    CHECK_STR(tool_readiness(1,st(true, false, true), true).tag, "ready");
-    CHECK_STR(tool_readiness(1,st(true, true, true), true).tag, "load");
     SetupState held = st(false, false, false, true, 5000);
-    held.held_pd = true;   // after a charger test: 5 V, no contract, the offers held: PD Trigger wakes the charger itself
-    CHECK_STR(tool_readiness(1, held, true).tag, "ready");
+    held.held_pd = true;   // after a charger test: 5 V, no contract, the offers held: Trigger wakes the charger itself
+    CHECK_STR(tool_readiness(0, held, true).tag, "ready");
     CHECK_STR(tool_readiness(13, held, true).tag, "no PD");   // PD Stress runs on the live list only
 }
 
@@ -143,8 +140,8 @@ static void test_spoof_tool() {
 // the live tag must agree.
 static void test_hurt_table() {
     const ToolHurt kExpect[kToolCount] = {
-        ToolHurt::Load,      // 0 FC trigger: handshakes on D+/D-, a load would take the new voltage
-        ToolHurt::Load,      // 1 PD trigger: requests a contract, a load would take it
+        ToolHurt::Load,      // 0 Trigger: a PD contract or a D+/D- handshake, a load would take the new voltage
+        ToolHurt::Nothing,   // 1 retired (PD Trigger, merged into Trigger): never built
         ToolHurt::Load,      // 2 Spoof: answers as a cable with Auto-CRC off, a live sink is cut
         ToolHurt::Nothing,   // 3 Cable R: measures under the user's own load
         ToolHurt::Nothing,   // 4 Charger ID: reads, Refresh confirms on its own
@@ -192,7 +189,7 @@ static void test_bench_places_cover_every_tool() {
             if (a.a[i].kind == ActKind::Tool) seen[a.a[i].arg]++;
         }
     }
-    // Triggers (0 FC, 1 PD) live at the top of 7 TOOLS; Spoof, Charger ID, Cable read and Device ID are the place pages
+    // Trigger (0; 1 retired) lives at the top of 7 TOOLS; Spoof, Charger ID, Cable read and Device ID are the place pages
     // themselves (conn::place_actions below); Black Box (7), PD diagnosis (8) and System state (10) are Log / K2 rows.
     for (int t = 0; t < kToolCount; t++) {
         const int want = (t == 0 || t == 1 || t == kToolSpoof || t == kToolRetiredCableR || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10) ? 0
@@ -201,15 +198,14 @@ static void test_bench_places_cover_every_tool() {
     }
     const Acts tl = tools();
     CHECK_EQ(tl.n >= 7, true);
-    CHECK_STR(tl.a[0].name, "PD Trigger");
-    CHECK_EQ(tl.a[0].kind == ActKind::Tool && tl.a[0].arg == 1, true);
-    CHECK_STR(tl.a[kToolsPdBase].name, "FC Trigger");
-    CHECK_EQ(tl.a[kToolsPdBase].kind == ActKind::Tool && tl.a[kToolsPdBase].arg == 0, true);
-    CHECK_STR(tl.a[kToolsPdBase + 1].name, "Battery");
-    CHECK_EQ(tl.a[kToolsPdBase + 1].kind == ActKind::Menu && tl.a[kToolsPdBase + 1].arg == static_cast<uint8_t>(Menu::Battery), true);
-    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Spoof");   // Resistance (Cable R) went in 1.4
-    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Charger results");
-    CHECK_STR(tl.a[kToolsPdBase + 4].name, "Black Box");
+    CHECK_STR(tl.a[0].name, "Trigger");   // PD offers and FC modes in one tool (2026-12-05)
+    CHECK_EQ(tl.a[0].kind == ActKind::Tool && tl.a[0].arg == 0, true);
+    CHECK_STR(tl.a[kToolsPdBase].name, "Battery");
+    CHECK_EQ(tl.a[kToolsPdBase].kind == ActKind::Menu && tl.a[kToolsPdBase].arg == static_cast<uint8_t>(Menu::Battery), true);
+    CHECK_STR(tl.a[kToolsPdBase + 1].name, "Spoof");   // Resistance (Cable R) went in 1.4
+    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Charger results");
+    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Black Box");
+    for (int i = 0; i < tl.n; i++) CHECK_EQ(tl.a[i].kind == ActKind::Tool && tl.a[i].arg == kToolRetiredPdTrigger, false);
     for (int i = 0; i < tl.n; i++) {
         CHECK_EQ(std::strlen(tl.a[i].name) <= 16, true);
         CHECK_EQ(k2::strpack::cells_rt(act_hint(tl.a[i])) <= 27, true);

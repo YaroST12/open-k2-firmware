@@ -12115,11 +12115,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var DIMS = [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]];
   var OFFS = [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]];
   var TOOLS = [
-    { grp: "PD", k: "pdreq", label: "PD Trigger", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, PD Trigger", "request, attach, release"] },
+    { grp: "PD", k: "pdreq", label: "PD Trigger", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, Trigger", "request, attach, release"] },
     { grp: "PD", k: "pdlimit", label: "PD Limit", href: "#pdlimit", note: "Cap the charger power", info: ["a PD charger and its sink", "the list the sink sees", "Tools, PD Limit", "cut, arm, off"] },
     { grp: "PD", k: "spec", label: "PD Spec", href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, PD Spec", "run, review, results"] },
     { grp: "PD", k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
-    { grp: "Other", k: "fc", label: "FC Trigger", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, FC Trigger", "detect, engage, scan"] },
+    { grp: "Other", k: "fc", label: "FC Trigger", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Trigger", "detect, engage, scan"] },
     { grp: "Other", k: "battery", label: "Battery", href: "#battery", note: "Charge session recorder", info: ["a charger and a battery", "phases, totals, efficiency", "Tools, Battery", "live run, phases"] },
     { grp: "Other", k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
     { grp: "Other", k: "cards", label: "Charger results", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger results", "list, rename, delete"] },

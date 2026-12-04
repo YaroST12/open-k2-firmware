@@ -92,7 +92,7 @@ inline constexpr std::size_t kLargestBase =
 // and the Trigger > Emarker > Connection chain.
 inline constexpr std::size_t kLongestMenuChain =
     std::max({arena_bytes<ConnectionPage, EmarkerPage, SharePage>(), arena_bytes<ConnectionPage, SpoofPage>(),
-              arena_bytes<ConnectionPage, PdTriggerPage>(), arena_bytes<ConnectionPage, TriggerPage>(),
+              arena_bytes<ConnectionPage, TriggerPage>(),
               arena_bytes<ConnectionPage, CardsPage, SharePage>(),
 #if K2_TWIN
               arena_bytes<ConnectionPage, TwinPage>(),
@@ -113,7 +113,7 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
               arena_bytes<DiagnosisPage, BlackBoxPage, SharePage>(), arena_bytes<BlackBoxPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
-              arena_bytes<UsbLinkPage>(), arena_bytes<ToolsPage, TriggerPage>(), arena_bytes<ToolsPage, PdTriggerPage>(),
+              arena_bytes<UsbLinkPage>(), arena_bytes<ToolsPage, TriggerPage>(),
               arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, BlackBoxPage, SharePage>(),
               arena_bytes<ToolsPage, SpoofPage>()
 #if K2_TWIN
@@ -531,6 +531,8 @@ public:
     // Read-only view of the Connection page (tab, pop-up rows, facts) for the host tests.
     // It exists only while Menu::Connection is on the stack.
     const ConnectionPage &connection_page() const { return *find<ConnectionPage>(Menu::Connection); }
+    // Read-only view of the Trigger page (its pick and stage) for the host tests; nullptr when it is not on the stack.
+    const TriggerPage *trigger_page() const { return find<TriggerPage>(Menu::Trigger); }
     kit::OppRailSpec current_opp_rail() const { return opp_spec(); }
     // The page arena (host tests): how many pages are alive and how many bytes of the arena they use.
     std::size_t live_pages() const { return pages_.depth(); }

@@ -1197,11 +1197,15 @@ private:
 Menu tool_menu(int i);
 const char *tool_name(int i);
 
-// Staged FC trigger (Tools): Pick/Edit/Review/Apply. Only accepted requests touch D+/D-;
-// cancellation hands measured cleanup to Ui so leaving the menu cannot drop the safety guard.
+// Trigger (Tools; user 2026-12-05): one list of the charger's PD offers, then Scan and the nine FC modes, and one Value,
+// Confirm and Live screen for both. PD walks k2::Wizard and arms through Ui::device_trigger; FC walks trig::Model (its draft
+// survives leaving) and arms in the model. FC's scan grid and release monitor stay FC-only. Menu::PdTrigger opens this page.
+// Only accepted requests touch VBUS or D+/D-; every exit releases what this page asked for.
 class TriggerPage final : public PageBase {
 public:
+    enum class Stage : uint8_t { List, Value, Confirm, Live };
     explicit TriggerPage(UiContext &c) : PageBase(c, Page::Count, rail::kFcTrig, Icon::Brick) {}
+    void enter() override;
     void draw_static() override;
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;
@@ -1210,85 +1214,66 @@ public:
     void sample() override;
     void leave() override;
     const trig::Model &model() const { return model_; }
-    ListState list_state() const { return model_.stage() == trig::Stage::Pick ? ctx_.rows.state() : ListState{}; }
+    Stage stage() const;
+    bool pd_side() const { return pd_; }
+    trig::Pick pick() const { return pick_; }
+    ListState list_state() const { return view_ == View::List ? ctx_.rows.state() : ListState{}; }
     void poll();
     void invalidate_confirmation() { model_.invalidate_confirmation(); }
 private:
+    enum class View : uint8_t { None, List, Value, Confirm, Live, Scan, Release };
+    struct Kv { const char *key; StrBuf<24> val; uint16_t ink; };
     trig::Run run() const;
     bool scan_view() const;               // the scan results are showing (not while the release monitor runs)
-    [[gnu::noinline]] void paint_main(uint32_t now_ms);
+    bool fc_open() const;                 // an FC stage is open or an FC request runs
+    bool pd_held() const;                 // the sink holds a contract this page may release
+    int pdos() const;                     // offers in the list (0: the NoPd row)
+    void move(int dir);                   // List: the cursor one row, ends stop
+    bool row_blocked(trig::Pick p) const;
+    bool list_ok();                       // List OK: open the picked row's first stage
+    bool pd_event(Event e);
+    void fc_request(const trig::Model::Req &r);
+    void set_view(View v);
+    [[gnu::noinline]] void paint_list(uint32_t now_ms);
+    [[gnu::noinline]] void paint_value();
+    [[gnu::noinline]] void paint_confirm(uint32_t now_ms);
+    [[gnu::noinline]] void paint_live();
     [[gnu::noinline]] void paint_release(bool fresh);       // the release monitor: an AlertBand and the measured VBUS
     [[gnu::noinline]] void paint_scan();                    // one verdict row per scan step and the summary
-    void push_trace(uint32_t now_ms);
-    void draw_trace();
-    static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the protocol list
+    [[gnu::noinline]] void paint_kv(const Kv *rows, int n);
+    void hero(int32_t milli, char unit, uint16_t col, int16_t y, bool show);
+    void offer_text(StrBufBase &s) const;                   // the Offer row of the open stage
+    static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the merged list
 
-    static constexpr int kTraceLen = 40;  // 10 s at 4 samples per second
-    SmallField<8> target_v_, vbus_v_, held_v_;
-    SmallField<12> state_v_;
-    kit::ActionCell send_;                // Review: SEND, then CONFIRM with the draining bar
-    Elem foot_;
-    uint8_t kind_ = 255;                  // body painted: 0 main, 1 scan
-    uint32_t bsig_ = 0, tsig_ = 0, ysig_ = 0;
+    View view_ = View::None;
+    bool fresh_ = false;                  // the view changed this update: lay its ground
+    trig::Pick pick_{};
+    bool pd_ = false;                     // the PD wizard is past OFFER (Value, Confirm or Live)
+    bool pd_sent_ = false;                // a PD request went out from this page
+    bool pd_retarget_ = false;            // PD Live +/-: Value and Confirm again while the contract is held
+    bool load_ = false;                   // a live sink behind the K2: every row blocked
+    bool waking_ = false;                 // waking the charger for its held offers
+    pd::Err send_err_ = pd::Err::Ok;      // why the last PD send was refused (toast on Confirm)
+    uint32_t armed_at_ = 0;               // PD: when the second-OK window opened (drains the CONFIRM bar)
+    uint32_t rsig_[4] = {};               // the key/value rows last painted
+    uint32_t bsig_ = 0, ysig_ = 0;        // the stage's static part; the scan summary
+    Wizard wiz_;
+    PdoLine line_;                        // the row being built by row_fn (strings stay valid until the next call)
+    SmallField<8> hero_, vbus_v_;
+    kit::ProgressBar range_;              // Value: where the value sits in its range
+    kit::ActionCell send_;                // Confirm: SEND, then CONFIRM with the draining bar
     std::array<uint32_t, fc::kScanSteps> tile_sig_{};   // per scan row (verdict, tail) cache
-    int16_t trace_mv_[kTraceLen] = {};
-    int trace_n_ = 0;
-    uint32_t trace_ms_ = 0;
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
     fctrig::Status st_{};
     bool scanning_ = false;
-    bool dirty_ = false;              // accepted a request since the last stop/leave
+    bool dirty_ = false;                  // accepted an FC request since the last stop/leave
     bool was_running_ = false;
     uint32_t session_ = 0;
-    bool show_scan_ = false;          // the grid shows the scan results
+    bool show_scan_ = false;              // the grid shows the scan results
     std::size_t scan_step_ = 0;
     std::array<fc::ScanResult, fc::kScanSteps> res_{};
     std::size_t res_n_ = 0;
     fc::Fail refused_ = fc::Fail::None;
-};
-
-// PD trigger submenu (opened from Tools): a step wizard over the attached source's PDOs, OFFER ->
-// VOLTAGE (PPS / AVS) -> CURRENT -> CONFIRM -> LIVE. Refused inline (a live sink is attached) and
-// without caps. [+]/[-] step the value (long = coarse), OK moves on / sends (a second OK above 5 V),
-// BACK goes one step back; BACK on OFFER leaves and releases to 5 V (leave()).
-class PdTriggerPage final : public PageBase {
-public:
-    explicit PdTriggerPage(UiContext &c) : PageBase(c, Page::Count, rail::kPdTrig, Icon::Pd) {}
-    void draw_static() override;
-    void update(uint32_t now_ms) override;
-    bool on_event(Event e) override;
-    Strip labels() const override;
-    void invalidate() override;
-    void enter() override;
-    void leave() override;
-    ListState list_state() const { return active_ && wiz_.step == WizStep::Offer ? ctx_.rows.state() : ListState{}; }
-private:
-    enum class Refusal : uint8_t { None, Inline, NoCaps };
-    SetupState refusal_state() const;
-    [[gnu::noinline]] void paint_refusal();         // flow diagram, requirement checklist and the reason footer
-    [[gnu::noinline]] void paint_offer(uint32_t now_ms);   // OFFER: the PDOs as kit RowList rows
-    [[gnu::noinline]] void paint_value();           // VOLTAGE / CURRENT: key/value table, the big value, the range bar
-    [[gnu::noinline]] void paint_confirm(uint32_t now_ms);   // CONFIRM: the request table and the SEND / CONFIRM action cell
-    [[gnu::noinline]] void paint_live();            // LIVE: a verdict cell for the contract, requested vs measured
-    [[gnu::noinline]] void paint_footer();
-    void reset_paint();           // forget every signature: the next update repaints
-    static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the OFFER list
-
-    Wizard wiz_;
-    const pd::SourceCaps *caps_ = nullptr;
-    Refusal refusal_ = Refusal::None;
-    bool active_ = false;         // the wizard is open (not refused)
-    bool blocked_ = false;        // pd::can_trigger refuses: OFFER shows why, OK does nothing
-    pd::Err send_err_ = pd::Err::Ok;   // why the last send was refused (shown on CONFIRM)
-    uint8_t body_step_ = 0xFF;    // the step the body was last cleared for
-    uint32_t armed_at_ = 0;       // when the second-OK window opened (0 = not armed): drains the CONFIRM bar
-    uint32_t rsig_ = 0;           // refusal view signature (0 = not painted)
-    uint32_t bsig_ = 0, tsig_ = 0, vsig_ = 0;   // body, edge marks / resets, verdict
-    Elem foot_;
-    SmallField<12> f_[2];         // the live cells of the step: power + big value, or measured V + A
-    kit::ProgressBar range_;      // VOLTAGE / CURRENT: where the value sits in its range
-    kit::ActionCell send_;        // CONFIRM: SEND, then CONFIRM with the draining bar
-    PdoLine line_;                // the row being built by row_fn (strings stay valid until the next call)
 };
 
 class SettingsPage final : public PageBase {

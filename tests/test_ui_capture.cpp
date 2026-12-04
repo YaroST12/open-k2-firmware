@@ -3,6 +3,7 @@
 // Drives the real Ui page-draw code and the real capture_screen() through host stand-ins for the
 // drivers, and checks that the streamed screenshot equals a direct render to the panel.
 #include "test_util.h"
+#include "trigger_nav.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
 #include "k2/core/held.hpp"
@@ -1370,11 +1371,11 @@ int main() {
             test_screen(ui, "wiz_live_rejected", t); t += 200;
             g_stub.sink.held = true; g_stub.sink.state = SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok;
         }
-        press(Button::Back);                                   // BACK from LIVE releases to 5 V
+        press(Button::Back);                                   // Stop on LIVE releases to 5 V and stays on LIVE
         CHECK_EQ(g_stub.releases - rel0, 1);
-        test_screen(ui, "wiz_back_from_live", t); t += 200;    // back at CONFIRM
-        press(Button::Back);                                   // CURRENT
-        press(Button::Back);                                   // OFFER (fixed: no VOLTAGE)
+        g_stub.sink.held = false;
+        test_screen(ui, "wiz_back_from_live", t); t += 200;    // LIVE, released
+        press(Button::Back);                                   // the list
         press(Button::Back);                                   // exits: a menu over Lines belongs to 7 TOOLS, shown in the ring
         CHECK_EQ(static_cast<int>(ui.menu()), static_cast<int>(Menu::Tools));
         CHECK_EQ(ui.ring_view(), true);
@@ -1506,6 +1507,7 @@ int main() {
         CHECK_EQ(count_colours(kOx, 2, kOx + 3, 112, {k2::kFocus}) > 0, true);
         uint32_t t = 15000;
         auto key = [&](Button b, ButtonEvent p = ButtonEvent::Short) { ui.on_button(b, p, t += 100); };
+        to_fc(ui, 1, t += 100);                       // QC2, as the old FC Trigger opened
         key(Button::Plus);                            // QC3
         key(Button::Ok);
         test_screen(ui, "fc_edit", t += 100);
@@ -1515,12 +1517,12 @@ int main() {
         key(Button::Minus, ButtonEvent::Long);          // back to 9V
         key(Button::Ok);
         test_screen(ui, "fc_review", t += 100);
-        CHECK_EQ(count_colours(kOx + 8, 164, 224 - 8, 216, {k2::kTicketFrame}) > 0, true);
-        CHECK_EQ(count_colours(kOx + 8, 164, 224 - 8, 216, {k2::kTicket}) > 100, true);
+        CHECK_EQ(count_colours(kOx + 8, 76, 224 - 8, 128, {k2::kTicketFrame}) > 0, true);   // the SEND cell under three rows
+        CHECK_EQ(count_colours(kOx + 8, 76, 224 - 8, 128, {k2::kTicket}) > 100, true);
         key(Button::Ok);
         test_screen(ui, "fc_armed", t += 100);
-        CHECK_EQ(count_colours(kOx + 8, 164, 224 - 8, 216, {k2::kCaution}) > 100, true);
-        CHECK_EQ(count_colours(kOx, 214, 224, 216, {k2::kBg}) > 20, true);
+        CHECK_EQ(count_colours(kOx + 8, 76, 224 - 8, 128, {k2::kCaution}) > 100, true);
+        CHECK_EQ(count_colours(kOx, 130, 224, 132, {k2::kBg}) > 20, true);
         key(Button::Ok);
         test_screen(ui, "fc_requesting", t += 100);
         g_stub.fc_state = static_cast<int>(k2::fc::State::Active); g_stub.fc_proto = static_cast<int>(k2::fc::Proto::Qc3);
@@ -1531,8 +1533,8 @@ int main() {
         CHECK_EQ(count_colours(kOx + 6, 110, 224, 218, {k2::kVolt}) > 40, true);
         key(Button::Plus);
         test_screen(ui, "fc_live_edit", t += 100);
-        CHECK_EQ(count_colours(kOx + 72, 62, kOx + 202, 84, {k2::kVolt}) > 10, true); // HELD
-        CHECK_EQ(count_colours(kOx + 72, 42, kOx + 202, 62, {k2::kVolt}) > 10, true);  // MEASURED
+        CHECK_EQ(count_colours(kOx + 64, 42, kOx + 202, 62, {k2::kVolt}) > 10, true); // HELD
+        CHECK_EQ(count_colours(kOx + 64, 22, kOx + 202, 42, {k2::kVolt}) > 10, true); // MEASURED
         key(Button::Ok);
         test_screen(ui, "fc_live_review", t += 100);
         key(Button::Ok); key(Button::Ok);
@@ -1549,8 +1551,7 @@ int main() {
         CHECK_EQ(ui.ports_busy(), false);
         ui.push_menu(Menu::Trigger, t += 100);
         test_screen(ui, "fc_safe", t += 100);
-        key(Button::Minus);                            // QC3 -> QC2
-        key(Button::Minus);                            // QC2 -> SCAN
+        to_fc(ui, 0, t += 100);                        // Scan
         key(Button::Ok); key(Button::Ok); key(Button::Ok);
         g_stub.fc_scanning = true; g_stub.fc_scan_step = 2;
         g_stub.fc_scan_res = {{k2::fc::Proto::Fcp, k2::fc::Outcome::Rejected, 0}, {k2::fc::Proto::Scp, k2::fc::Outcome::Accepted, 5020}};
@@ -1577,9 +1578,10 @@ int main() {
     }
     {   // PD trigger refused: no charger on INPUT
         ui.debug_link(false, 20200);
-        test_menu(ui, Menu::PdTrigger, "pdtrigger_refused");
-        CHECK_EQ(count_colours(kOx, 2, 224, 62, {k2::kError}) > 0, true);
-        CHECK_EQ(count_colours(kOx, 220, 224, 236, {k2::kError}) > 0, true);
+        test_menu(ui, Menu::PdTrigger, "pdtrigger_refused");   // the Trigger list: one blocked "PD offers" row, the FC rows usable
+        CHECK_EQ(static_cast<int>(ui.menu()), static_cast<int>(Menu::Trigger));
+        CHECK_EQ(count_colours(kOx, 2, 224, 42, {k2::kFocusT}) > 100, true);   // the focused row opens its note
+        CHECK_EQ(count_colours(kOx, 2, 224, 236, {k2::kError}), 0);           // a blocked row is dim, never red
         ui.debug_link(true, 20300);
         ui.goto_page(static_cast<uint8_t>(Page::Home), 20400);
     }

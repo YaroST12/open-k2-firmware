@@ -3,6 +3,7 @@
 // Host tests for the real Ui: event routing into pages, ListView scrolling on the PD page with
 // 7 PDOs, and the panel label set per page (wording, dimming, fit in the slot).
 #include "test_util.h"
+#include "trigger_nav.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
 #include "k2/core/held.hpp"
@@ -1170,7 +1171,7 @@ static void open_tool(Ui &ui, int tool, uint32_t t) {
     ui.on_button(Button::Ok, ButtonEvent::Short, t + 10);
 }
 
-static void open_trigger(Ui &ui, uint32_t t) { open_tool(ui, 0, t); }   // 7 TOOLS > Fast charge
+static void open_trigger(Ui &ui, uint32_t t) { open_tool(ui, 0, t); to_fc(ui, 1, t + 12); }   // 7 TOOLS > Trigger, on QC2
 
 static void press(Ui &ui, Button b, ButtonEvent e, uint32_t t) { ui.on_button(b, e, t); }
 
@@ -1209,11 +1210,11 @@ static void test_tools_hub() {
     CHECK_EQ(ui.menu() == Menu::Trigger, 1);
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 100);
     CHECK_EQ(ui.menu() == Menu::Tools, 1);
-    open_tool(ui, 1, kT0 + 110);   // Request voltage: the PD trigger
-    CHECK_EQ(ui.menu() == Menu::PdTrigger, 1);
+    open_tool(ui, 0, kT0 + 110);   // the one Trigger row (PD offers and FC modes)
+    CHECK_EQ(ui.menu() == Menu::Trigger, 1);
     // Long +/- page nothing in a tool.
     press(ui, Button::Plus, ButtonEvent::Long, kT0 + 130);
-    CHECK_EQ(ui.menu() == Menu::PdTrigger, 1);
+    CHECK_EQ(ui.menu() == Menu::Trigger, 1);
     CHECK_STR(label(ui, Button::Back), "Back");
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 140);
     // BACK from the tool goes back to 7 TOOLS, a second BACK leaves to the ring on Pos::Tools.
@@ -1400,6 +1401,7 @@ static void test_fc_session_change_stops_running() {
     ui.init(0); ui.tick(6000);
     ui.goto_page(uint8_t(Page::Lines), 6000);
     ui.push_menu(Menu::Trigger, 6000);
+    to_fc(ui, 1, 6050);
     for (uint32_t t = 6100; t <= 6400; t += 100) ui.on_button(Button::Ok, ButtonEvent::Short, t);
     CHECK_EQ(g_stub.fc_starts, 1);
     CHECK_EQ(g_stub.fc_state, int(fc::State::Negotiating));
@@ -1420,6 +1422,7 @@ static void test_fc_retarget_refuses_new_load() {
     g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
     ui.init(0); ui.tick(6000);
     ui.goto_page(uint8_t(Page::Lines), 6000); ui.push_menu(Menu::Trigger, 6000);
+    to_fc(ui, 1, 6050);
     uint32_t t = 6000;
     auto key = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 100); };
     key(Button::Plus); // QC3
@@ -1585,7 +1588,7 @@ static void test_pd_trigger_wakes_on_held_offers() {
     CHECK_EQ(setup_state(ui.context()).held_pd, true);
     const int asks = g_stub.rescan_requests;
     open_pd_trigger(ui, t);
-    CHECK_EQ(static_cast<int>(ui.menu()), static_cast<int>(Menu::PdTrigger));
+    CHECK_EQ(static_cast<int>(ui.menu()), static_cast<int>(Menu::Trigger));   // PdTrigger is an alias
     CHECK_EQ(g_stub.rescan_requests, asks + 1);           // the page woke the charger
     fill_pdos(7);                                         // ... and it answered with its offers
     settle(ui, t += 200);
@@ -1639,7 +1642,7 @@ static void test_pd_trigger_menu() {
     open_pd_trigger(ui, t);
     CHECK_EQ(ui.link().attached(), 1);
     CHECK_EQ(g_stub.sink_cap, 36000u);                    // INA226: the monitor's limit reaches the engine
-    CHECK_EQ(static_cast<int>(ui.menu()), static_cast<int>(Menu::PdTrigger));
+    CHECK_EQ(static_cast<int>(ui.menu()), static_cast<int>(Menu::Trigger));   // PdTrigger is an alias
     CHECK_EQ(g_stub.requests, 0);                         // opening the menu sends nothing
     CHECK_STR(label(ui, Button::Ok), "Next");
     ui.on_button(Button::Plus, ButtonEvent::Short, t);    // OFFER: PDO 2 (9 V fixed)
@@ -1655,8 +1658,11 @@ static void test_pd_trigger_menu() {
     CHECK_EQ(g_stub.requests, 1);
     CHECK_EQ(int(g_stub.last_choice.pos), 2);
     CHECK_EQ(g_stub.last_confirmed, true);
-    // LIVE: BACK returns to CONFIRM (nothing held yet, so no release); the confirm window expires.
+    // LIVE: nothing held yet, so BACK returns to the list (no release); OK reopens PDO 2 and CONFIRM arms; the window expires.
     ui.on_button(Button::Back, ButtonEvent::Short, t + 150);
+    CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::List));
+    ui.on_button(Button::Ok, ButtonEvent::Short, t + 160);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t + 170);
     ui.on_button(Button::Ok, ButtonEvent::Short, t + 200);
     CHECK_EQ(g_stub.requests, 1);
     ui.tick(t + 200 + Ui::kConfirmWindowMs + 100);
@@ -1672,15 +1678,18 @@ static void test_pd_trigger_menu() {
     CHECK_EQ(g_stub.requests, 2);
     CHECK_EQ(int(g_stub.last_choice.pos), 1);
     CHECK_EQ(g_stub.releases, 0);
-    // BACK from LIVE releases to 5 V when the contract is held; leaving the menu then does not release twice.
+    // BACK reads Stop on LIVE while the contract is held: it releases to 5 V and stays on LIVE; the next BACK is the list, then
+    // the menu pops. Leaving does not release twice.
     g_stub.sink.held = true;
+    CHECK_STR(label(ui, Button::Back), "Stop");
     ui.on_button(Button::Back, ButtonEvent::Short, t + 20040);
     CHECK_EQ(g_stub.releases, 1);
-    CHECK_STR(label(ui, Button::Ok), "Send");             // back on CONFIRM
+    CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::Live));
     g_stub.sink.held = false;
-    for (int i = 0; i < 3; i++) ui.on_button(Button::Back, ButtonEvent::Short, t + 20050 + i);   // CURRENT, OFFER, exit
+    CHECK_STR(label(ui, Button::Back), "Back");
+    for (int i = 0; i < 2; i++) ui.on_button(Button::Back, ButtonEvent::Short, t + 20050 + i);   // the list, exit
     CHECK_EQ(ui.ring_view(), true);                       // out to the Charger ring page (its own menu shows there)
-    CHECK_EQ(ui.menu() == Menu::PdTrigger, 0);
+    CHECK_EQ(ui.menu() == Menu::Trigger, 0);
     CHECK_EQ(g_stub.releases, 1);
     g_stub.releases = 0;
     {   // PPS path (PDO 5): OFFER -> VOLTAGE -> CURRENT -> CONFIRM, long +/- is the coarse step
@@ -1697,7 +1706,7 @@ static void test_pd_trigger_menu() {
         ui.on_button(Button::Back, ButtonEvent::Short, t + 30022);  // OFFER
         ui.on_button(Button::Back, ButtonEvent::Short, t + 30023);  // exit
         CHECK_EQ(ui.ring_view(), true);
-        CHECK_EQ(ui.menu() == Menu::PdTrigger, 0);
+        CHECK_EQ(ui.menu() == Menu::Trigger, 0);
         CHECK_EQ(g_stub.releases, 0);
     }
     // Paging away from the Tools page while it is open is closed first: the release is not doubled.
@@ -1719,12 +1728,12 @@ static void test_pd_trigger_refusals() {
     ui.tick(60000);
     CHECK_EQ(ui.link().inline_mode(), 1);
     open_pd_trigger(ui, 61000);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 61100);   // inline: refused outright
+    ui.on_button(Button::Ok, ButtonEvent::Short, 61100);   // inline: every row blocked, OK opens nothing
     CHECK_EQ(g_stub.requests, 0);
-    CHECK_STR(label(ui, Button::Ok), "");
+    CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::List));
     ui.on_button(Button::Back, ButtonEvent::Short, 61200);
     CHECK_EQ(ui.ring_view(), true);
-    CHECK_EQ(ui.menu() == Menu::PdTrigger, 0);
+    CHECK_EQ(ui.menu() == Menu::Trigger, 0);
     // Identify inline: refused even with a confirm - an inline K2 never transmits; the sniffed
     // identity fills the Sink tab instead. The refusal is its own result now (the remote maps it
     // to pd::Err::Inline, not "busy").

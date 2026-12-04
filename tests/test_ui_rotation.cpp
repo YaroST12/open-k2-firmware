@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "test_util.h"
+#include "trigger_nav.h"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/ui_viewport.hpp"
@@ -554,6 +555,7 @@ static void test_rotated_fc_draft() {
     ui.set_rotation(2, 1100);
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 1200);
     CHECK_EQ(ui.push_menu(Menu::Trigger, 1300), true);
+    to_fc(ui, 1, 1350);
     ui.on_button(Button::Minus, ButtonEvent::Short, 1400);
     ui.on_button(Button::Ok, ButtonEvent::Short, 1500);
     ui.on_button(Button::Minus, ButtonEvent::Short, 1600);
@@ -581,6 +583,7 @@ static void test_fc_stages_in_four_rotations() {
         ui.set_rotation(rotation, now);
         ui.goto_page(static_cast<uint8_t>(Page::Lines), now);
         CHECK_EQ(ui.push_menu(Menu::Trigger, now), true);
+        to_fc(ui, 1, now);
         auto key = [&](Button b, ButtonEvent p = ButtonEvent::Short) { ui.on_button(b, p, now += 100); };
         auto snapshot = [&]() {
             while (ui.painting()) ui.tick(now);

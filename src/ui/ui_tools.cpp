@@ -19,14 +19,9 @@ const char *tool_hint(int tool) { return text::tools::kHints[tool_built(tool) ? 
 namespace {
 using namespace text::tools;
 
+// Trigger (PD offers and FC modes in one list): only a load blocks it; its FC rows work without PD.
 Readiness fc_trigger(const SetupState &st, bool) {   // no on-device inline override
     if (st.inline_mode) return {ToolLevel::Blocked, kTagLoad, kLoadAttached};
-    return {};
-}
-
-Readiness pd_trigger(const SetupState &st, bool) {   // refuses without a PD source or with a load
-    if (st.inline_mode) return {ToolLevel::Blocked, kTagLoad, kLoadAttached};
-    if (!setup_hint(Tool::PdTrigger, st).ready) return {ToolLevel::Blocked, kTagNoPd, kNoPd};
     return {};
 }
 
@@ -69,8 +64,8 @@ struct ToolRule {
 };
 
 constexpr ToolRule kRules[kToolSlots] = {
-    {ToolHurt::Load, fc_trigger},        // 0 FC trigger
-    {ToolHurt::Load, pd_trigger},        // 1 PD trigger
+    {ToolHurt::Load, fc_trigger},        // 0 Trigger (PD and FC)
+    {ToolHurt::Nothing, always_ready},   // 1 retired (PD Trigger, merged into Trigger 2026-12-05): never built
     {ToolHurt::Load, spoof},             // 2 Spoof (shortcut into Cable read's Spoof list)
     {ToolHurt::Nothing, always_ready},   // 3 retired (Cable R, 1.4): never built
     {ToolHurt::Nothing, always_ready},   // 4 Charger ID (reads; Refresh confirms on its own)
@@ -104,7 +99,7 @@ namespace {
 using K = ActKind;
 constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 
-// Tool slots (ui_tools.hpp / text/tools.hpp): 0 FC trigger, 1 PD trigger, 2 Spoof, 3 retired (Cable R), 4 Charger ID, 5 Cable read,
+// Tool slots (ui_tools.hpp / text/tools.hpp): 0 Trigger, 1 retired (PD Trigger), 2 Spoof, 3 retired (Cable R), 4 Charger ID, 5 Cable read,
 // 6 Device ID, 7 Black Box, 8 PD diagnosis, 9 Report cards, 10 Diag, 11 Device twins, 12 Loop probe, 13 PD Stress, 14 PD Spec.
 // Charger, Cable and Device are the place pages (the Connection page in place mode, conn::place_actions): their own reads
 // (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
@@ -119,8 +114,8 @@ constexpr Act kCharger[] = {
 #endif
 };
 constexpr Act kTools[] = {
-    // PD section (ToolsPage inserts PD Limit right after PD Trigger)
-    {K2_P("PD Trigger"), K::Tool, 1, nullptr},
+    // PD section (ToolsPage inserts PD Limit right after Trigger)
+    {K2_P("Trigger"), K::Tool, 0, nullptr},
 #if K2_PDSPEC
     {K2_P("PD Spec"), K::Tool, 14, nullptr},
 #endif
@@ -128,7 +123,6 @@ constexpr Act kTools[] = {
     {K2_P("PD Stress"), K::Tool, 13, nullptr},
 #endif
     // Other section
-    {K2_P("FC Trigger"), K::Tool, 0, nullptr},
     {K2_P("Battery"), K::Menu, static_cast<uint8_t>(Menu::Battery), nullptr},
     {K2_P("Spoof"), K::Tool, 2, nullptr},
     {K2_P("Charger results"), K::Tool, 9, nullptr},
@@ -140,7 +134,8 @@ constexpr Act kTools[] = {
     {K2_P("Loop probe"), K::Tool, 12, nullptr},
 #endif
 };
-static_assert(kTools[kToolsPdBase].kind == K::Tool && kTools[kToolsPdBase].arg == 0, "kToolsPdBase ends right before FC Trigger");
+static_assert(kTools[0].kind == K::Tool && kTools[0].arg == 0, "Trigger heads the PD section");
+static_assert(kTools[kToolsPdBase].kind == K::Menu && kTools[kToolsPdBase].arg == static_cast<uint8_t>(Menu::Battery), "kToolsPdBase ends right before Battery");
 #if K2_LOOPPROBE
 constexpr Act kCable[] = {
     {K2_P("Loop probe"), K::Tool, 12, nullptr},

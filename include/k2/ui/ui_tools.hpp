@@ -26,6 +26,7 @@ constexpr int kToolCount = K2_PDSPEC ? 15 : K2_PDSTRESS ? 14 : K2_LOOPPROBE ? 13
 constexpr int kToolSpoof = 2;        // the Spoof row opens Cable read's Spoof list, not a menu of its own
 constexpr int kToolChargerId = 4;    // Charger ID, Cable read, Device ID: the Connection page on one tab each (Tab order)
 constexpr int kToolRetiredCableR = 3;   // the passive cable resistance meter, retired in 1.4: the slot stays, never built
+constexpr int kToolRetiredPdTrigger = 1;   // merged into Trigger (slot 0) on 2026-12-05: the slot stays, never built
 constexpr int kToolCableRead = 5;
 constexpr int kToolDeviceId = 6;
 constexpr int kToolTwin = 11;        // Device twins (opt-in: K2_TWIN)
@@ -34,7 +35,7 @@ constexpr int kToolPdSpec = 14;      // PD Spec: the charger against the PD spec
 constexpr int kToolPdStress = 13;    // renegotiation stress: a PD charger, the power monitor, nothing on the output
 // A slot whose tool is in this build (Device twins, Loop probe and PD Stress are opt-in: K2_TWIN, K2_LOOPPROBE, K2_PDSTRESS).
 constexpr bool tool_built(int t) {
-    return t >= 0 && t < kToolSlots && t != kToolRetiredCableR && (t != kToolTwin || K2_TWIN) && (t != kToolLoopProbe || K2_LOOPPROBE) && (t != kToolPdStress || K2_PDSTRESS) && (t != kToolPdSpec || K2_PDSPEC);
+    return t >= 0 && t < kToolSlots && t != kToolRetiredCableR && t != kToolRetiredPdTrigger && (t != kToolTwin || K2_TWIN) && (t != kToolLoopProbe || K2_LOOPPROBE) && (t != kToolPdStress || K2_PDSTRESS) && (t != kToolPdSpec || K2_PDSPEC);
 }
 constexpr int kToolRows = 13;        // one row per tool (the list scrolls: not all of them fit above the footer at once)
 

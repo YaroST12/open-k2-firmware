@@ -32,7 +32,7 @@ inline constexpr Title kWait{"WAITING"}, kResult{"RESULTS"}, kSteps{"STEPS"}, kD
 // Bench places (the Who's attached tabs name themselves with these).
 inline constexpr Title kMeter{"METER"}, kCharger{"CHARGER"}, kCable{"CABLE"}, kSink{"SINK"}, kBattery{"BATTERY"}, kLog{"LOG"}, kLink{"LINK"};
 // Menus and tool pages. The cards are the Charger results; the cable read is the Cable place.
-inline constexpr Title kSys{"SYSTEM"}, kDiagnosis{"PD DIAG"}, kFcTrig{"FC TRIG"}, kPdTrig{"PD TRIG"}, kBlackBox{"BLK BOX"},
+inline constexpr Title kSys{"SYSTEM"}, kDiagnosis{"PD DIAG"}, kFcTrig{"TRIGGER"}, kPdTrig{"PD TRIG"}, kBlackBox{"BLK BOX"},
     kSpoof{"SPOOF"}, kUsb{"USB LINK"}, kRotate{"AUTOROT"}, kShare{"SHARE"}, kTwin{"TWIN"}, kTwins{"SINK LIB"}, kProbe{"PROBE"}, kStress{"STRESS"},
     kSpec{"PD SPEC"}, kMemory{"MEMORY"}, kDisplay{"DISPLAY"}, kHomeBoxes{"HOME BOX"}, kDim{"DIM"}, kOff{"OFF"}, kTools{"TOOLS"}, kLimit{"LIMIT"},
     kQr{"QR"}, kLibrary{"LIBRARY"}, kCompat{"COMPAT"};

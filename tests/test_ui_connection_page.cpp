@@ -3757,23 +3757,17 @@ static void test_tools_ring_position_and_triggers() {
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::Tools));
-    // Enter 7 TOOLS -> PD section (PD Trigger, PD Limit, PD Spec, PD Stress), then Other (FC Trigger, Battery, ...).
+    // Enter 7 TOOLS -> PD section (Trigger, PD Limit, PD Spec, PD Stress), then Other (Battery, Spoof, ...).
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     settle(ui, t);
     CHECK_EQ(ui.ring_view(), false);
     CHECK_EQ(ui.context().keep.tools_sel, 0);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
-    CHECK_EQ(ui.menu() == Menu::PdTrigger, true);
+    CHECK_EQ(ui.menu() == Menu::Trigger, true);   // one Trigger (PD offers and FC modes)
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     for (int i = 0; i < ToolsPage::kPdItems; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.context().keep.tools_sel, ToolsPage::kPdItems);
-    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
-    CHECK_EQ(ui.menu() == Menu::Trigger, true);
-    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
-    CHECK_EQ(ui.menu() == Menu::Tools, true);
-    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
-    CHECK_EQ(ui.context().keep.tools_sel, ToolsPage::kPdItems + 1);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Battery, true);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);

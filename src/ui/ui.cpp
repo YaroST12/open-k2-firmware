@@ -129,7 +129,7 @@ PageIf *Ui::build_menu(Menu m) {
     }
     case Menu::Battery: return pages_.push<BatteryPage>(ctx_);
     case Menu::Tools: return pages_.push<ToolsPage>(ctx_);
-    default: return pages_.push<PdTriggerPage>(ctx_);
+    default: return pages_.push<TriggerPage>(ctx_);   // Menu::PdTrigger is remapped in push_menu
     }
 }
 
@@ -139,7 +139,6 @@ ListState Ui::list_state() {
         case Menu::Trigger: return top_as<TriggerPage>().list_state();
         case Menu::Emarker: return top_as<EmarkerPage>().list_state();
         case Menu::Connection: return top_as<ConnectionPage>().list_state();
-        case Menu::PdTrigger: return top_as<PdTriggerPage>().list_state();
         case Menu::BlackBox: return top_as<BlackBoxPage>().list_state();
         case Menu::Cards: return top_as<CardsPage>().list_state();
 #if K2_TWIN
@@ -849,6 +848,7 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
         set_page(Page::Settings, now_ms);
         return true;
     }
+    if (m == Menu::PdTrigger) m = Menu::Trigger;   // merged into Trigger (2026-12-05): the id stays an alias (remote, web)
     if (depth_ >= kMaxMenuDepth) {
         refuse_menu(m, K2_P("depth"), now_ms);
         return false;
@@ -1913,6 +1913,7 @@ bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
         if (m == Menu::Share || m == Menu::QrTest) return false;   // Share needs a record, QrTest its params: only their openers make them
         if (m == Menu::CableR) return false;   // retired in 1.4 (the passive cable resistance meter); the slot stays reserved
         if (m == Menu::Connection && menu() == Menu::Connection) return true;   // already there
+        if ((m == Menu::Trigger || m == Menu::PdTrigger) && menu() == Menu::Trigger) return true;   // one Trigger (PdTrigger: its alias)
         if (depth_ > 0) set_page(page_, now_ms);
         return push_menu(m, now_ms);
     }
