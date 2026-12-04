@@ -128,12 +128,16 @@ ProbeResult probe_result(const ProbeStatus& st, const VdmInfo& vdm, const ExtInf
         }
         while (n && r.mfr[n - 1] == ' ') r.mfr[--n] = 0;
     }
-    if (cex && ext.caps_ext.pdp_w) r.pdp_w = ext.caps_ext.pdp_w;
-    else if (caps.valid) {
-        std::uint32_t mw = 0;
-        for (unsigned i = 0; i < caps.num_pdos && i < caps.pdos.size(); ++i) mw = std::max(mw, caps.pdos[i].max_mw);
-        r.pdp_w = std::uint8_t(std::min<std::uint32_t>((mw + 500) / 1000, 255));
-    }
+    // The SCEDB PDP (byte 23) is the SPR rating: an EPR charger is rated by its EPR PDP or its EPR offers (positions 8 on).
+    std::uint32_t mw = 0, epr_mw = 0;
+    if (caps.valid)
+        for (unsigned i = 0; i < caps.num_pdos && i < caps.pdos.size(); ++i) {
+            mw = std::max(mw, caps.pdos[i].max_mw);
+            if (i >= 7) epr_mw = std::max(epr_mw, caps.pdos[i].max_mw);
+        }
+    const std::uint32_t claim = cex ? std::max<std::uint32_t>(ext.caps_ext.pdp_w, ext.caps_ext.epr_pdp_w) * 1000u : 0u;
+    const std::uint32_t pick = claim ? std::max(claim, epr_mw) : mw;
+    r.pdp_w = std::uint8_t(std::min<std::uint32_t>((pick + 500) / 1000, 255));
     return r;
 }
 

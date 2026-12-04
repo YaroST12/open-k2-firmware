@@ -8293,6 +8293,23 @@ int main() {
         CHECK_EQ(c.id.pid, 0x4321);
         CHECK_EQ(c.id.pdp_w, 67);
     }
+    {
+        // An EPR charger (Baseus 140W: Source_Cap_Ext PDP=100W EPR=140W) is saved under its EPR power, not "100W".
+        fixture(); stub_cards_reset();
+        g_stub.probe_ok = false;
+        g_stub.ext.caps_ext.valid = true;
+        g_stub.ext.caps_ext.vid = 0x2717; g_stub.ext.caps_ext.pid = 0x4321;
+        g_stub.ext.caps_ext.pdp_w = 100; g_stub.ext.caps_ext.epr_pdp_w = 140;
+        Ui ui; open(ui); only_vivo_review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        for (uint32_t t = 1500; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        std::array<uint16_t, 8> nums{};
+        const size_t n = report_card::hw::numbers(nums);
+        report_card::Card c;
+        CHECK_EQ(n && report_card::hw::get(nums[0], c), true);
+        CHECK_EQ(c.id.pdp_w, 140);
+        CHECK_STR(c.name, "XIAOMI 140W");
+    }
     test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();

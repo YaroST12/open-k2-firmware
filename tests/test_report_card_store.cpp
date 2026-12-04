@@ -309,6 +309,34 @@ static void test_repeat_keeps_the_name_and_learns_the_identity() {
     CHECK_EQ(g == b, 1);
 }
 
+// An EPR charger first saved under its SPR power (100 W) is the same card when the probe reads 140 W: the card is found by its
+// list, not its power, and the higher PDP replaces the stored one on a repeat as on a new run. An auto name follows the watts; a
+// user name stays.
+static void test_higher_pdp_updates_the_same_card() {
+    Vol vol; Store& s = *vol.s;
+    rc::Card a = card(0x1111);
+    a.id.vid = 0x2717; a.id.pid = 0x0102; a.id.pdp_w = 100; rc::set_auto_name(a, {});
+    s.put(a);
+    CHECK_STR(a.name, "XIAOMI 100W");
+    rc::Card b = card(0x1111);                                          // the same results: a repeat
+    b.id.vid = 0x2717; b.id.pid = 0x0102; b.id.pdp_w = 140; rc::set_auto_name(b, {});
+    s.put(b);
+    CHECK_EQ(b.card_no, 1); CHECK_EQ(b.times, 2u); CHECK_EQ(b.id.pdp_w, 140); CHECK_STR(b.name, "XIAOMI 140W");
+    rc::Card g;
+    CHECK_EQ(s.find(0x1111, g), 1);
+    CHECK_EQ(g.id.pdp_w, 140); CHECK_STR(g.name, "XIAOMI 140W");
+    CHECK_EQ(all(s).size(), 1u);
+    rc::Card c = card(0x2222);
+    c.id.vid = 0x2717; c.id.pid = 0x0103; c.id.pdp_w = 100; rc::set_auto_name(c, {});
+    s.put(c);
+    CHECK_EQ(int(s.rename(c.card_no, "Bench")), int(rc::Err::Ok));
+    rc::Card d = card(0x2222, 2);                                       // other results: a new run of the same card
+    d.id.vid = 0x2717; d.id.pid = 0x0103; d.id.pdp_w = 140; rc::set_auto_name(d, {});
+    s.put(d);
+    CHECK_EQ(d.card_no, c.card_no); CHECK_EQ(d.times, 1u); CHECK_EQ(d.id.pdp_w, 140); CHECK_STR(d.name, "Bench");
+    CHECK_EQ(all(s).size(), 2u);
+}
+
 // The counters saturate instead of wrapping.
 static void test_repeat_counters_saturate() {
     Vol vol;
@@ -1462,6 +1490,7 @@ int main() {
     test_noise_within_the_stored_resolution_is_a_repeat();
     test_repeat_keeps_the_name_and_learns_the_identity();
     test_repeat_counters_saturate();
+    test_higher_pdp_updates_the_same_card();
     test_power_cut_everywhere();
     test_save_over_cap_ends_at_the_cap();
     test_random_ops_match_a_model();

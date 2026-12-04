@@ -147,6 +147,42 @@ void test_pdp_falls_back_to_largest_pdo() {
     CHECK_EQ(probe_result(none, r.eng.vdm, r.eng.ext, caps).pdp_w, 0);
 }
 
+// An EPR charger's card is named after its EPR power: the SCEDB PDP (byte 23) is the SPR rating, the EPR PDP (byte 24) and the
+// EPR offers (positions 8 on) can be higher. An SPR-only charger reads as before.
+void test_pdp_of_an_epr_charger() {
+    SourceCaps caps;
+    caps.valid = true; caps.num_pdos = 9;
+    caps.pdos[0] = decode_pdo((100u << 10) | 300);            // 5 V 3 A
+    caps.pdos[1] = decode_pdo((400u << 10) | 500);            // 20 V 5 A = 100 W
+    caps.pdos[2] = decode_pdo(0xc0000000 | (210u << 17) | (33u << 8) | 100);   // PPS 3.3-21 V 5 A
+    caps.pdos[7] = decode_pdo((560u << 10) | 500);            // EPR 28 V 5 A = 140 W
+    caps.pdos[8] = decode_pdo(0xd0000000 | (280u << 17) | (150u << 8) | 140);  // EPR AVS 15-28 V 140 W
+    std::uint8_t scedb[25] = {0x17, 0x27, 0x21, 0x43, 0, 0, 0, 0, 1, 2};
+    scedb[23] = 100;                                           // SPR PDP only, no EPR rating
+    Rig r; r.start();
+    r.next(); r.identity(2, 0, 0);
+    r.next(); r.control(kCtlNotSupported);
+    r.next(); r.ext(kExtSourceCapsExt, scedb, 24);
+    CHECK_EQ(probe_result(r.p.status(), r.eng.vdm, r.eng.ext, caps).pdp_w, 140);   // the EPR offers outrank the SPR PDP
+    SourceCaps spr = caps;
+    spr.num_pdos = 3; spr.pdos[7] = {}; spr.pdos[8] = {};
+    CHECK_EQ(probe_result(r.p.status(), r.eng.vdm, r.eng.ext, spr).pdp_w, 100);    // SPR list: the SPR PDP, as before
+    scedb[24] = 140;                                           // the EPR PDP, read while the list is SPR (no EPR entry)
+    Rig q; q.start();
+    q.next(); q.identity(2, 0, 0);
+    q.next(); q.control(kCtlNotSupported);
+    q.next(); q.ext(kExtSourceCapsExt, scedb, 25);
+    CHECK_EQ(probe_result(q.p.status(), q.eng.vdm, q.eng.ext, spr).pdp_w, 140);
+    ProbeStatus none;                                          // no SCEDB: the largest offer, EPR ones included
+    CHECK_EQ(probe_result(none, q.eng.vdm, q.eng.ext, caps).pdp_w, 140);
+    scedb[23] = 67; scedb[24] = 0;                             // an SPR charger claiming less than its largest offer keeps its claim
+    Rig s; s.start();
+    s.next(); s.identity(2, 0, 0);
+    s.next(); s.control(kCtlNotSupported);
+    s.next(); s.ext(kExtSourceCapsExt, scedb, 24);
+    CHECK_EQ(probe_result(s.p.status(), s.eng.vdm, s.eng.ext, spr).pdp_w, 67);
+}
+
 void test_nak_skips_without_retry() {
     Rig r; r.start();
     r.next(); r.identity(2, 0, 0);               // NAK: skipped, the next message goes out at once
@@ -254,6 +290,7 @@ int main() {
     test_vid_falls_back_to_mfr_then_caps_ext(); test_placeholder_vids_are_unknown();
     test_resolve_vid_pid_helper();
     test_pdp_falls_back_to_largest_pdo();
+    test_pdp_of_an_epr_charger();
     test_nak_skips_without_retry();
     test_silent_source_finishes_under_a_second();
     test_tx_failure_skips_the_step();
