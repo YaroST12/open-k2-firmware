@@ -81,8 +81,6 @@ private:
     std::uint8_t pick_n_ = 0;      // Picker total rows (for Cable includes 3 built-ins)
     std::uint8_t res_sel_ = 0;     // Result PDO list cursor
     bool src_has_caps_ = false;
-    std::uint8_t src_pdos_ = 0;
-    std::uint8_t sink_pdos_ = 0;
 
     std::uint16_t src_no_ = 0;
     std::uint16_t cab_seq_ = 0;

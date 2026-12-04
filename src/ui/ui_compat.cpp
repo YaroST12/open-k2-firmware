@@ -103,10 +103,9 @@ uint16_t cable_watts(uint16_t mv, uint16_t ma) {
 }
 
 // What a saved item of picker slot `slot` (0 cards, 1 cables, 2 twins) carries for the page: its watts (card PDP, cable rating, the
-// twin's want), a cable's rating, a twin's sink PDO count.
+// twin's want) and a cable's rating.
 struct ItemMeta {
     uint16_t w = 0, mv = 0, ma = 0;
-    uint8_t pdos = 0;
 };
 
 // One saved item: its name (the fallback words when unnamed or unread) and meta; false when the record could not be read.
@@ -141,7 +140,6 @@ struct ItemMeta {
     copy_str(name, cap, ok && t.name[0] ? t.name.data() : kSavedSink);
     if (ok) {
         m.w = static_cast<uint16_t>(std::min<uint32_t>(round::mw_to_w(twin::want_mw(t)), 0xFFFFu));
-        m.pdos = t.num_pdos;
     }
     return ok;
 }
@@ -208,7 +206,6 @@ void CompatPage::invalidate() {
 [[gnu::noinline]] void CompatPage::load_source_meta() {
     src_name_[0] = '\0';
     src_w_ = 0;
-    src_pdos_ = 0;
     src_has_caps_ = false;
     if (src_no_ == 0) return;
 
@@ -225,7 +222,6 @@ void CompatPage::invalidate() {
     const int got = source_caps(src_no_, caps, pdp_w);
     if (got == 0) return;
     src_has_caps_ = true;
-    src_pdos_ = caps.num_pdos;
     if (got == 2) pdp_w = 0;   // the live list has no stored PDP
     src_w_ = static_cast<uint16_t>(std::max<uint32_t>(rdintent::best_power_w(caps), std::max<uint16_t>(pdp_w, src_w_)));
 }
@@ -250,7 +246,6 @@ void CompatPage::invalidate() {
 [[gnu::noinline]] void CompatPage::load_sink_meta() {
     sink_name_[0] = '\0';
     sink_w_ = 0;
-    sink_pdos_ = 0;
     if (sink_seq_ == 0) return;
 
     ItemMeta m;
@@ -259,7 +254,6 @@ void CompatPage::invalidate() {
         sink_name_[0] = '\0';
         return;
     }
-    sink_pdos_ = m.pdos;
     sink_w_ = m.w;
 }
 
@@ -553,9 +547,6 @@ void name_row(kit::Stack &s, const char *name) {
     if (!src) {   // SINK
         s.foot.put(K2_P("saved"));
         name_row(s, sink_name_);
-        StrBufBase &v = stack_row(s, kit::StackRow::Dim);
-        if (sink_pdos_ > 0) v.put_u32(sink_pdos_).put(K2_P(" sink PDOs"));
-        else v.put(K2_P("Sniffed request"));
         return;
     }
     s.foot.put("N").put_u32(src_no_);
@@ -565,7 +556,6 @@ void name_row(kit::Stack &s, const char *name) {
         return;
     }
     name_row(s, src_name_);
-    stack_row(s, kit::StackRow::Dim).put_u32(src_pdos_).put(K2_P(" PD offers"));
 }
 
 [[gnu::noinline]] void CompatPage::paint_setup(bool full) {
