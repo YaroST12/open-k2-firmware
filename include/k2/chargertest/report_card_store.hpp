@@ -195,6 +195,7 @@ private:
     // Entry i out of the database (card, steps, section, sidecar) and the index.
     Err drop_entry(unsigned i);
     Err rename_one(std::uint16_t card_no, std::string_view name);
+    Err rewrite(unsigned i, const Card& c);   // re-encode card idx_[i] in place: the stamp and the block stay
     // The entry with the lowest stamp among those that hold what the flags ask for (n_ when none); card `keep` is never the one.
     unsigned lowest(bool deep_only, bool steps_only = false, bool spec_only = false, std::uint16_t keep = 0) const;
     Order order() const;

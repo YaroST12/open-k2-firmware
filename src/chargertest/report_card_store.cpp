@@ -270,11 +270,15 @@ Err Store::rename_one(std::uint16_t card_no, std::string_view name) {
     if (i < 0 || !load(idx_[unsigned(i)], c)) return Err::NotFound;
     set_name(c, name);
     c.name_auto = false;
-    const Ent e = idx_[unsigned(i)];
+    return rewrite(unsigned(i), c);
+}
+
+Err Store::rewrite(unsigned i, const Card& c) {
+    const Ent e = idx_[i];
     const std::size_t n = raw(e);   // the stamp and the block stay
     if (n == 0) return Err::Flash;
     encode_card(rec_buf().subspan(4), c);
-    if (!e.staged) return commit(card_no, n);
+    if (!e.staged) return commit(e.card_no, n);
     if (fs_.write_file(kRunPath, rec_buf().first(n)) != fs::Err::Ok) return Err::Flash;
     return Err::Ok;
 }
@@ -288,13 +292,7 @@ Err Store::set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid) {
     if (c.id.vid != 0 || c.id.pid != 0) return Err::Invalid;
     c.id.vid = vid; c.id.pid = pid;
     if (c.name_auto || c.name[0] == 0) set_auto_name(c, {});   // as the save would have named it; a user name stays
-    const Ent e = idx_[unsigned(i)];
-    const std::size_t n = raw(e);   // the stamp and the block stay, as for a rename
-    if (n == 0) return Err::Flash;
-    encode_card(rec_buf().subspan(4), c);
-    if (!e.staged) return commit(card_no, n);
-    if (fs_.write_file(kRunPath, rec_buf().first(n)) != fs::Err::Ok) return Err::Flash;
-    return Err::Ok;
+    return rewrite(unsigned(i), c);
 }
 
 Err Store::remove(std::uint16_t card_no) {
