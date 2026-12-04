@@ -931,22 +931,11 @@ struct OppCells {
     StrBuf<12> txt[4];
 };
 
-void fmt_opp_v(StrBuf<12> &out, bool ok, int32_t mv) {
+// fmt3 of a magnitude ("12.3V"), "n/a" when the reading is absent.
+void fmt_opp(StrBuf<12> &out, bool ok, uint32_t v, char unit) {
     if (!ok) { out.put("n/a"); return; }
     char buf[12];
-    const std::size_t n = readout::fmt3(buf, mv < 0 ? 0 : mv, 'V');
-    out.put({buf, n});
-}
-void fmt_opp_a(StrBuf<12> &out, bool ok, int32_t ma) {
-    if (!ok) { out.put("n/a"); return; }
-    char buf[12];
-    const std::size_t n = readout::fmt3(buf, power::magnitude(ma), 'A');
-    out.put({buf, n});
-}
-void fmt_opp_w(StrBuf<12> &out, bool ok, int32_t mw) {
-    if (!ok) { out.put("n/a"); return; }
-    char buf[12];
-    const std::size_t n = readout::fmt3(buf, power::magnitude(mw), 'W');
+    const std::size_t n = readout::fmt3(buf, v, unit);
     out.put({buf, n});
 }
 void fmt_opp_adc_v(StrBuf<12> &out, const std::optional<adc::Reading> &r, int32_t mv) {
@@ -956,6 +945,15 @@ void fmt_opp_adc_v(StrBuf<12> &out, const std::optional<adc::Reading> &r, int32_
 
 // The absent word in every rotation: tag + "n/a" in the narrowest unlinked slot (62 px less 4 of padding).
 static_assert((sizeof("SAG n/a") - 1) * kLabelAdv <= static_cast<unsigned>(kOppSlotLen[1] - 4), "the rail n/a fits its cell");
+
+// Slot i of the rail: a spot-coloured reading (no tag) or a dim tag before it (spot 0); its text is oc.txt[i].
+void opp_cell(OppCells &oc, unsigned i, std::string_view tag, uint16_t spot, uint16_t ink) {
+    kit::OppCell &c = oc.c[i];
+    c.tag = tag;
+    c.spot = spot;
+    c.value = oc.txt[i].view();
+    c.value_color = ink;
+}
 
 OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, bool active, pclink::State link) {
     OppCells oc{};
@@ -978,39 +976,26 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
     const bool ok = ctx.pm_online || stale;
     const power::Metrics &pm = stale ? ctx.last.pm : ctx.pm;
     const uint16_t ink = stale ? kDim : kInk;   // a frozen reading reads dim, never as live (Home keeps its kStale + LAST)
+    const auto spot = [stale](uint16_t c) { return stale ? kDim : c; };
 
     switch (spec.telemetry) {
     case kit::OppTelemetry::Vaw:
-        fmt_opp_v(oc.txt[1], ok, pm.vbus_mv);
-        oc.c[1].spot = stale ? kDim : kSpotVolt;
-        oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = ink;
-
-        fmt_opp_a(oc.txt[2], ok, pm.current_ma);
-        oc.c[2].spot = stale ? kDim : kSpotAmp;
-        oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = ink;
-
-        fmt_opp_w(oc.txt[3], ok, pm.power_mw);
-        oc.c[3].spot = stale ? kDim : kWattFill;
-        oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = ink;
+        fmt_opp(oc.txt[1], ok, static_cast<uint32_t>(pm.vbus_mv < 0 ? 0 : pm.vbus_mv), 'V');
+        opp_cell(oc, 1, {}, spot(kSpotVolt), ink);
+        fmt_opp(oc.txt[2], ok, power::magnitude(pm.current_ma), 'A');
+        opp_cell(oc, 2, {}, spot(kSpotAmp), ink);
+        fmt_opp(oc.txt[3], ok, power::magnitude(pm.power_mw), 'W');
+        opp_cell(oc, 3, {}, spot(kWattFill), ink);
         break;
 
     case kit::OppTelemetry::PeakSagR: {
-        fmt_opp_w(oc.txt[1], ctx.extremes.peak_mw() > 0, static_cast<int32_t>(ctx.extremes.peak_mw()));
-        oc.c[1].tag = "PK ";
-        oc.c[1].tag_color = kDim;
-        oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = stale ? kDim : kWattFill;
+        fmt_opp(oc.txt[1], ctx.extremes.peak_mw() > 0, power::magnitude(static_cast<int32_t>(ctx.extremes.peak_mw())), 'W');
+        opp_cell(oc, 1, "PK ", 0, spot(kWattFill));
 
         const bool has_sag = ctx.extremes.has_sag();
         const uint32_t sag_mv = has_sag ? (ctx.extremes.sag_bp() * ctx.extremes.sag_level_mv() + 5000u) / 10000u : 0u;
-        fmt_opp_v(oc.txt[2], has_sag, static_cast<int32_t>(sag_mv));
-        oc.c[2].tag = "SAG ";
-        oc.c[2].tag_color = kDim;
-        oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = stale ? kDim : kSpotVolt;
+        fmt_opp(oc.txt[2], has_sag, static_cast<uint32_t>(static_cast<int32_t>(sag_mv) < 0 ? 0 : static_cast<int32_t>(sag_mv)), 'V');
+        opp_cell(oc, 2, "SAG ", 0, spot(kSpotVolt));
 
         if (const auto est = ctx.cable.estimate()) {
             char rbuf[10];
@@ -1019,49 +1004,23 @@ OppCells build_opp_cells(const UiContext &ctx, const kit::OppRailSpec &spec, boo
         } else {
             oc.txt[3].put("n/a");
         }
-        oc.c[3].tag = "R ";
-        oc.c[3].tag_color = kDim;
-        oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = stale ? kDim : kInk2;
+        opp_cell(oc, 3, "R ", 0, spot(kInk2));
         break;
     }
 
     case kit::OppTelemetry::WattCcDp:
-        fmt_opp_w(oc.txt[1], ok, pm.power_mw);
-        oc.c[1].spot = stale ? kDim : kWattFill;
-        oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = ink;
-
-        fmt_opp_adc_v(oc.txt[2], ctx.analog, ctx.analog ? ctx.analog->cc1_mv : -1);
-        oc.c[2].tag = "CC1 ";
-        oc.c[2].tag_color = kDim;
-        oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = ink;
-
-        fmt_opp_adc_v(oc.txt[3], ctx.analog, ctx.analog ? ctx.analog->dp_mv : -1);
-        oc.c[3].tag = "D+ ";
-        oc.c[3].tag_color = kDim;
-        oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = ink;
-        break;
-
     case kit::OppTelemetry::AmpCcDp:
-        fmt_opp_a(oc.txt[1], ok, pm.current_ma);
-        oc.c[1].spot = stale ? kDim : kSpotAmp;
-        oc.c[1].value = oc.txt[1].view();
-        oc.c[1].value_color = ink;
-
+        if (spec.telemetry == kit::OppTelemetry::WattCcDp) {
+            fmt_opp(oc.txt[1], ok, power::magnitude(pm.power_mw), 'W');
+            opp_cell(oc, 1, {}, spot(kWattFill), ink);
+        } else {
+            fmt_opp(oc.txt[1], ok, power::magnitude(pm.current_ma), 'A');
+            opp_cell(oc, 1, {}, spot(kSpotAmp), ink);
+        }
         fmt_opp_adc_v(oc.txt[2], ctx.analog, ctx.analog ? ctx.analog->cc1_mv : -1);
-        oc.c[2].tag = "CC1 ";
-        oc.c[2].tag_color = kDim;
-        oc.c[2].value = oc.txt[2].view();
-        oc.c[2].value_color = ink;
-
+        opp_cell(oc, 2, "CC1 ", 0, ink);
         fmt_opp_adc_v(oc.txt[3], ctx.analog, ctx.analog ? ctx.analog->dp_mv : -1);
-        oc.c[3].tag = "D+ ";
-        oc.c[3].tag_color = kDim;
-        oc.c[3].value = oc.txt[3].view();
-        oc.c[3].value_color = ink;
+        opp_cell(oc, 3, "D+ ", 0, ink);
         break;
     }
     // An absent reading is the dim word "n/a" (a stale rail keeps its stale ink).
