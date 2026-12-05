@@ -5,7 +5,7 @@
 // history (K2History, shared with /r/). The page calls in at a few seams and this file owns the rest:
 //   K2Dash.install(K2Proto)          adds the wire reads the views need to K2Remote (a method already there, a test fake's, wins)
 //   K2Dash.bind(env)                 env: {k2() -> the connected K2Remote or null, pdos() -> live PDO list, specRev() -> 1 | 2}
-//   K2Dash.card(no)                  the Charger results page selected card #no: reads payload, PDO list, steps, Deep block, saves it
+//   K2Dash.card(no)                  the Charger library page selected card #no: reads payload, PDO list, steps, Deep block, saves it
 //   K2Dash.spec(blob)                the PD Spec page's result (K2Proto.decodePdSpecBlob) as the full report; saved once per blob
 //   K2Dash.offers()                  the Charger page's offers table (flags, caps rules, PDP, fingerprint) from the live PDO words
 //   K2Dash.history()                 the Saved results page: history by charger, open, rename, delete, compare, Paste box
@@ -169,7 +169,7 @@ var K2Dash = (function () {
   var ALG = R.ALG;
   var stepRows = R.stepRows;   // the card's steps block as stepsTable rows (k2report.js)
 
-  // ---- Charger results: the selected card -------------------------------------------------------------------------------------
+  // ---- Charger library: the selected card -------------------------------------------------------------------------------------
   // stamp: what changes when the card is rewritten (its run count); a failed read (Busy during a run) is retried after 5 s.
   async function card(no, stamp) {
     var k2 = env.k2();

@@ -328,7 +328,7 @@ var K2Kit = (function () {
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test", resistance: "tools" };   // #resistance: the cable resistance page went in 1.4
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: "PD Spec", cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
   var PARENT = { lines: "numbers", ripple: "graph", charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
   var RING = ["home", "numbers", "graph", "link", "tools", "log", "k2"];

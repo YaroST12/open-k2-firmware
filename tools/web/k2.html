@@ -842,8 +842,8 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <section class="k-sec k-span" id="c-saved" aria-label="Saved cables"><div class="k-shd"><span>Saved cables (Tools: Spoof)</span><span class="k-shd-r" id="sv-spoof"></span></div><div class="k-pad" id="saved"></div></section>
   </div>
 
-    <section class="card k-pan k-wide" id="c-cards" data-page="cards" aria-label="Charger results">
-    <h2 class="k-h">Charger results <span class="k-sub" id="rc-count"></span></h2>
+    <section class="card k-pan k-wide" id="c-cards" data-page="cards" aria-label="Charger library">
+    <h2 class="k-h">Charger library <span class="k-sub" id="rc-count"></span></h2>
     <div id="cards"></div>
   <div id="cd-report"><div id="rd-card" class="k-stk" hidden></div></div>
   </section>
@@ -4803,7 +4803,7 @@ var K2Kit = (function () {
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test", resistance: "tools" };   // #resistance: the cable resistance page went in 1.4
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: "PD Spec", cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
   var PARENT = { lines: "numbers", ripple: "graph", charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
   var RING = ["home", "numbers", "graph", "link", "tools", "log", "k2"];
@@ -10279,7 +10279,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2CardStep
 // history (K2History, shared with /r/). The page calls in at a few seams and this file owns the rest:
 //   K2Dash.install(K2Proto)          adds the wire reads the views need to K2Remote (a method already there, a test fake's, wins)
 //   K2Dash.bind(env)                 env: {k2() -> the connected K2Remote or null, pdos() -> live PDO list, specRev() -> 1 | 2}
-//   K2Dash.card(no)                  the Charger results page selected card #no: reads payload, PDO list, steps, Deep block, saves it
+//   K2Dash.card(no)                  the Charger library page selected card #no: reads payload, PDO list, steps, Deep block, saves it
 //   K2Dash.spec(blob)                the PD Spec page's result (K2Proto.decodePdSpecBlob) as the full report; saved once per blob
 //   K2Dash.offers()                  the Charger page's offers table (flags, caps rules, PDP, fingerprint) from the live PDO words
 //   K2Dash.history()                 the Saved results page: history by charger, open, rename, delete, compare, Paste box
@@ -10443,7 +10443,7 @@ var K2Dash = (function () {
   var ALG = R.ALG;
   var stepRows = R.stepRows;   // the card's steps block as stepsTable rows (k2report.js)
 
-  // ---- Charger results: the selected card -------------------------------------------------------------------------------------
+  // ---- Charger library: the selected card -------------------------------------------------------------------------------------
   // stamp: what changes when the card is rewritten (its run count); a failed read (Busy during a run) is retried after 5 s.
   async function card(no, stamp) {
     var k2 = env.k2();
@@ -12086,7 +12086,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function cardsPanel() {
     if (!S.k2) return noteHtml("Not connected.");
     var sel = selectedCard(), none = sel ? false : "Select a card";
-    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards, K2Card.title), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger results" })
+    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards, K2Card.title), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger library" })
                            : noteHtml(bzReading("cables") ? "Reading..." : "No charger results yet. A charger test writes one.");
     if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">';
     return h + actions(acell("cdrename", "RENAME", none), acell("cddel", "DELETE", none));
@@ -12129,9 +12129,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     { grp: "Other", k: "fc", label: "FC Trigger", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Trigger", "detect, engage, scan"] },
     { grp: "Other", k: "battery", label: "Battery", href: "#battery", note: "Charge session recorder", info: ["a charger and a battery", "phases, totals, efficiency", "Tools, Battery", "live run, phases"] },
     { grp: "Other", k: "spoof", label: "Spoof", href: "#cable", note: "Answer as an e-marked cable", info: ["a saved cable", "the charger sees it", "Tools, Spoof", "save, spoof, rename"] },
-    { grp: "Other", k: "cards", label: "Charger results", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger results", "list, rename, delete"] },
     { grp: "Other", k: "history", label: "Saved results", href: "#history", note: "This browser's history", info: ["nothing, works offline", "reports, compare", "web only", "open, compare, paste"] },
     { grp: "Other", k: "bb", label: "Black Box", href: "#log", note: "Passive PD recorder", info: ["a PD link", "captures, messages", "Tools, Black Box", "captures, JSON"] },
+    { grp: "Other", k: "cards", label: "Charger library", href: "#cards", note: "Saved test cards", info: ["a charger test run", "cards, pass and fail", "Tools, Charger library", "list, rename, delete"] },
     { grp: "Other", k: "twins", label: "Sink library", href: "#twins", note: "Learn a device, stand in", info: ["a device, then a charger", "what each twin would get", "Tools, Sink library", "save, rename, delete"] },
     { grp: "Other", k: "loop", label: "Loop probe", nw: true, note: "Cable into the HID port", info: ["", "", "Cable, Actions", ""] }
   ];
@@ -12308,7 +12308,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : readHint("pdos", "No source capabilities yet")));
     K2Dash.offers();
     setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (lim ? actsHtml([acell("eprread", "READ AS EPR CABLE")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
-      { label: "Test charger", href: "#test", chev: true }, { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true },
+      { label: "Test charger", href: "#test", chev: true }, { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true },
       { label: "PD Spec", href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
   }
   function paintCable() {
@@ -12317,7 +12317,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       cableEpr(e) ? [e.speed ? KK.esc(e.speed) : "", KK.kindBadgeHtml("epr") + " " + KK.esc(e.max_voltage_v + "V")].filter(Boolean).join("  ") : undefined)
       : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
     setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
-      { label: "Charger results", href: "#cards", tail: K.cards.length + " cards", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
+      { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
   }
   function paintSink() {
     var m = K.match, sp = K.identify && Array.isArray(K.identify.sink_pdos) ? K.identify.sink_pdos : [];

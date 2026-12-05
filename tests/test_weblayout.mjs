@@ -150,7 +150,7 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     await page.until("document.querySelectorAll('#b-tools .k-it').length === 12", 4000, "the tool list");   // Resistance went in 1.4
     const toolsBefore = await page.eval("Array.from(document.querySelectorAll('#b-tools [data-item^=\"tool:\"]')).map(el => ({ h: el.offsetHeight, top: Math.round(el.getBoundingClientRect().top) }))");
     await page.eval("document.querySelector('[data-item=\"tool:cards\"]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))");
-    await page.until("/Charger results/.test(document.querySelector('#b-tools .k-stk:last-child').textContent) && document.querySelectorAll('#b-tools .k-cnt-c').length === 3", 4000, "the cards tally");
+    await page.until("/Charger library/.test(document.querySelector('#b-tools .k-stk:last-child').textContent) && document.querySelectorAll('#b-tools .k-cnt-c').length === 3", 4000, "the cards tally");
     const toolsAfter = await page.eval("Array.from(document.querySelectorAll('#b-tools [data-item^=\"tool:\"]')).map(el => ({ h: el.offsetHeight, top: Math.round(el.getBoundingClientRect().top) }))");
     assert.deepEqual(toolsAfter, toolsBefore, "hovering a tool row must not fan out or shift rows");
     await page.eval("location.hash = '#settings'");

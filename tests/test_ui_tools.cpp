@@ -203,8 +203,10 @@ static void test_bench_places_cover_every_tool() {
     CHECK_STR(tl.a[kToolsPdBase].name, "Battery");
     CHECK_EQ(tl.a[kToolsPdBase].kind == ActKind::Menu && tl.a[kToolsPdBase].arg == static_cast<uint8_t>(Menu::Battery), true);
     CHECK_STR(tl.a[kToolsPdBase + 1].name, "Spoof");   // Resistance (Cable R) went in 1.4
-    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Charger results");
-    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Black Box");
+    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Black Box");
+    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Charger library");   // next to the Sink library (user walk 2026-12-05)
+    CHECK_EQ(tl.a[kToolsPdBase + 3].arg, 9);
+    if (K2_TWIN) CHECK_STR(tl.a[kToolsPdBase + 4].name, "Sink library");
     for (int i = 0; i < tl.n; i++) CHECK_EQ(tl.a[i].kind == ActKind::Tool && tl.a[i].arg == kToolRetiredPdTrigger, false);
     for (int i = 0; i < tl.n; i++) {
         CHECK_EQ(std::strlen(tl.a[i].name) <= 16, true);

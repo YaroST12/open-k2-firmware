@@ -100,7 +100,7 @@ using K = ActKind;
 constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 
 // Tool slots (ui_tools.hpp / text/tools.hpp): 0 Trigger, 1 retired (PD Trigger), 2 Spoof, 3 retired (Cable R), 4 Charger ID, 5 Cable read,
-// 6 Device ID, 7 Black Box, 8 PD diagnosis, 9 Report cards, 10 Diag, 11 Device twins, 12 Loop probe, 13 PD Stress, 14 PD Spec.
+// 6 Device ID, 7 Black Box, 8 PD diagnosis, 9 Charger library (the cards), 10 Diag, 11 Sink library (twins), 12 Loop probe, 13 PD Stress, 14 PD Spec.
 // Charger, Cable and Device are the place pages (the Connection page in place mode, conn::place_actions): their own reads
 // (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
 constexpr Act kCharger[] = {
@@ -125,8 +125,8 @@ constexpr Act kTools[] = {
     // Other section
     {K2_P("Battery"), K::Menu, static_cast<uint8_t>(Menu::Battery), nullptr},
     {K2_P("Spoof"), K::Tool, 2, nullptr},
-    {K2_P("Charger results"), K::Tool, 9, nullptr},
     {K2_P("Black Box"), K::Tool, 7, nullptr},
+    {K2_P("Charger library"), K::Tool, 9, nullptr},   // the libraries side by side
 #if K2_TWIN
     {K2_P("Sink library"), K::Tool, 11, nullptr},
 #endif

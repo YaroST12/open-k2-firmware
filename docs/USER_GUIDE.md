@@ -76,8 +76,8 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
  Tools ........ PD (PD Trigger, PD Limit, PD Spec, [PD Stress])
-                Other (FC Trigger, Battery, Spoof, Charger results,
-                       Black Box, Sink library, [Loop probe])
+                Other (FC Trigger, Battery, Spoof, Black Box,
+                       Charger library, Sink library, [Loop probe])
  Log .......... the PD diagnosis and the Black Box
  K2 ........... version, uptime, USB mode and the settings
 ```
@@ -103,7 +103,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 1. Plug the charger in with **no load** and nothing on the other port. Go to **Link**, enter it, select **Charger**, press OK and choose **Test charger**.
 2. Pick the depth and a preset (for example **PD only**), then a cable identity, then the Review step.
 3. Press OK on START, then OK again within 5 seconds. Wait: the K2 steps through voltages and holds each briefly.
-4. On Results, long OK shows a QR code. A phone camera opens a results page with badges for what the charger achieved. The result is kept in **Tools > Charger results**.
+4. On Results, long OK shows a QR code. A phone camera opens a results page with badges for what the charger achieved. The result is kept in **Tools > Charger library**.
 
 ### Read a cable's e-marker
 
@@ -130,7 +130,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 - Every trigger above 5 V asks for a confirmation (two OK presses within a few seconds) and returns to 5 V when you leave.
 - **Spoof** and **Read e-marker** use the CC line and VCONN. Do not run them with a phone or laptop on the other port.
 - Quick Charge at 20 V failing is expected (the K2 is limited to 12 V for QC2/QC3 in normal use) and is not a fault.
-- Flash is written only by actions that say so: Save cable, Delete, Settings that are "remembered", Charger results, Black Box captures, Battery runs, Sink library. See [Where things are stored](#where-things-are-stored).
+- Flash is written only by actions that say so: Save cable, Delete, Settings that are "remembered", Charger library, Black Box captures, Battery runs, Sink library. See [Where things are stored](#where-things-are-stored).
 
 ---
 
@@ -140,7 +140,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 
 - [Controls in detail](#controls-in-detail)
 - [The ring pages](#the-ring-pages): [Home](#home), [Graphs](#graphs), [Numbers](#numbers), [Lines](#lines), [Ripple](#ripple), [Link](#link), [Tools](#tools), [Charger test](#charger-test), [Settings](#settings)
-- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Link slices in detail](#link-slices-in-detail), [Saved cables](#saved-cables), [Black Box](#black-box), [Charger results](#charger-results), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
+- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Link slices in detail](#link-slices-in-detail), [Saved cables](#saved-cables), [Black Box](#black-box), [Charger library](#charger-library), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
 - [Battery recorder](#battery-recorder)
 - [Share (QR)](#share-qr)
 - [Settings](#settings-reference): [USB Link](#usb-link), [Autorotate](#autorotate), [Other settings](#other-settings)
@@ -269,7 +269,7 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 | FC Trigger | [FC Trigger](#fc-trigger) |
 | Battery | [Battery recorder](#battery-recorder) |
 | Spoof | [Spoof](#spoof) |
-| Charger results | [Charger results](#charger-results) |
+| Charger library | [Charger library](#charger-library) |
 | Black Box | [Black Box](#black-box) |
 | Sink library | [Device twins](#device-twins) |
 | PD Stress, Loop probe | only in builds made with `K2_PDSTRESS=1` / `K2_LOOPPROBE=1` (in PD / Other respectively) |
@@ -327,7 +327,7 @@ Notes:
 - Units run in two session modes: **PD** (the PD link stays up) and **Legacy** (PD-silent, D+/D- only). Legacy units run first.
 - QC at 20 V failing is normal (Class B) and is not a finding. QC2 and QC3 are limited to 12 V in the normal tests.
 - Never put a load on the output during a run.
-- Every run saves a card in **Charger results** (see [Charger results](#charger-results)) identified by what the charger did, so repeat runs of the same charger update one card.
+- Every run saves a card in **Charger library** (see [Charger library](#charger-library)) identified by what the charger did, so repeat runs of the same charger update one card.
 
 #### Test levels
 
@@ -474,11 +474,11 @@ The list shows captures newest first and a final **Live link** row. +/- selects,
 
 For the raw trace use `python3 tools/pd_trace.py live | dump | captures | capture N`. See [`DEBUG_STREAMING.md`](DEBUG_STREAMING.md). Status: capture and persistence **verified**.
 
-### Charger results
+### Charger library
 
-![Charger results](guide/img/charger-results.png)
+![Charger library](guide/img/charger-results.png)
 
-Opens from **Tools > Charger results** or **Link > Charger > Charger results**.
+Opens from **Tools > Charger library** or **Link > Charger > Charger library**.
 
 Every charger test run is stored as a card for that charger. The list shows the name (the name you set, else the vendor or VID:PID and the power, then the card number: `ANKER 100W N3`; `Charger N3` with neither), two icons (charger test **T** and PD Spec **S**: pass, caution, fail or not run) and, on the focused row, the tally, for example `Test 3/6 pass, spec 30/37`. The store holds up to 64 cards; saving a new charger when full drops the oldest. A card opens on the per-protocol results grid (PD, PPS, AVS, legacy), then a NOTES section of one-word rows (handover, QC, OPPO, SCP, lists, Xiaomi), then the PD Spec section; delete is inside the opened card. OK on any row shows its value as a toast at the top (`Caps at 19.4V of 3.3-21V 5A`, `5V max, failed at 10V`, `Back to 5V, link kept`); the full sentences are in the web card and the shell.
 
@@ -623,11 +623,11 @@ With HID on, from a computer:
 
 ![Dashboard: Link > Charger (simulated K2)](img/web/charger.png)
 
-![Dashboard: Charger results (simulated K2)](img/web/results.png)
+![Dashboard: Charger library (simulated K2)](img/web/results.png)
 
 The browser dashboard `tools/web/k2.html` mirrors the K2 ring in Chrome or Edge, desktop or Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Log, K2 and Settings, plus Battery, PD Limit, Sink library and a web-only **Terminal** (the `k2_remote.py` commands with help, Tab completion, history and watch). Open it at <https://yarost12.github.io/open-k2-firmware/k2.html> (desktop Chrome offers it when a K2 with WebUSB on is plugged in), or run `make web` and open http://localhost:8765/k2.html. **Connect** uses WebHID, **Connect via WebUSB** the vendor interface. The web adds what the K2 screen leaves out: Twins with Position, SVID numbers and Modes, the spoof's asked / replied counts, each charger-test step's window and reading. PD Limit (state, both lists, the cut, two-press ARM and OFF), Sink library (save, rename, delete, `ASK DEVICE` and inline twin learning with live phase/step status, plus `SAVE AS TWIN` on `#sink`) and Battery (run, totals, phases; start and end stay on the K2) are web pages; only PD Stress and Loop probe, off in the default build, say "not on web yet". The web **Settings** page reads and writes every K2 Settings row (stored on the K2 as if set there); a USB Link mode that would drop the page's own connection asks for a second press, and the change applies at the next replug. Charger, Cable and Sink carry **Reset & re-read** (two presses: a Hard Reset, charging stops briefly). `k2_remote.py settings` and `settings set KEY VALUE` do the same from a shell. On Linux, WebHID needs a udev rule for the hidraw node (`MODE="0666"` for VID 0716) and WebUSB one for the USB node (`TAG+="uaccess"`). Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-**Reports and Saved results.** Tools > Charger results shows the selected card in full: the results grid as the K2 draws it with its notes, groups, ranges, every step with set and measured volts, the source lists. PD Spec shows each check with what was measured, the pass window, where and why, and with newer firmware the VBUS curve of each fixed transition (and of a PPS/AVS pass's hold) as the run goes. Charger > Offer details decodes every PDO (flags, raw words, caps rules, fingerprint). Everything the dashboard reads is saved in the browser: Tools > **Saved results** lists it by charger, opens it again without a K2, compares two runs of one charger and takes a pasted result text or results link (from the phone's **Copy text** on the results page). With newer firmware the Charger test page also draws the VBUS curve of each fixed step after the step.
+**Reports and Saved results.** Tools > Charger library shows the selected card in full: the results grid as the K2 draws it with its notes, groups, ranges, every step with set and measured volts, the source lists. PD Spec shows each check with what was measured, the pass window, where and why, and with newer firmware the VBUS curve of each fixed transition (and of a PPS/AVS pass's hold) as the run goes. Charger > Offer details decodes every PDO (flags, raw words, caps rules, fingerprint). Everything the dashboard reads is saved in the browser: Tools > **Saved results** lists it by charger, opens it again without a K2, compares two runs of one charger and takes a pasted result text or results link (from the phone's **Copy text** on the results page). With newer firmware the Charger test page also draws the VBUS curve of each fixed step after the step.
 
 ## Backup, restore and recovery
 
@@ -668,7 +668,7 @@ The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware
 | Screenshot on/off, Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep resolution, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
 | Cable identity for the charger test | flash, `/cable.cfg` | remembered once picked (Off included); never written while the EPR 50 V 5 A default is in force |
 | Saved cables (up to 140) | flash | `k2_remote.py emarker` exports them as JSON |
-| Charger results (up to 64 cards) | flash | `k2_remote.py cards export` |
+| Charger library (up to 64 cards) | flash | `k2_remote.py cards export` |
 | Black Box captures (32) | flash | survive power-off; the live ring does not |
 | Orientation, Rotate buttons | RAM | reset at every boot |
 | Energy counter, trends | RAM | reset at boot (and by long OK on Home) |
