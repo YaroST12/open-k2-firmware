@@ -1068,7 +1068,7 @@ first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still
 
 - **Value editor** (kit, `RowSpec::tail_edit`, logic in `include/k2/ui/value_edit.hpp`): Autorotate, Smoothing, Test level,
   Sweep resolution, Long Back, Brightness, Dim after, Screen off after and Box 1-3. OK boxes the tail (1 px `kFocus` frame,
-  `kTicket` fill, arrows); `-` / `+` step and apply live, clamped at the list ends (the dead key dims; provisional, clamp vs wrap is open); OK or BACK leaves and
+  `kTicket` fill, arrows); `-` / `+` step and apply live, clamped at the list ends (the dead key dims); OK or BACK leaves and
   keeps the shown value (one flash write on close); long BACK leaves and goes on to its usual target. Strip: `Done`, `-`, `+`.
 - Two-value settings (Rotate buttons, Screenshot, Wake port, Huawei/Samsung) stay a plain OK toggle.
 - `Reset boxes` arms (`CONFIRM` tail on a caution tint), a second OK restores the defaults, any other key or the confirm
