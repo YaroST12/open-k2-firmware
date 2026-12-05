@@ -281,9 +281,32 @@ static void test_info_row_fc_badge() {
         }
 }
 
+// Unplugged: the stale screen reads dim like the opposite rail (kDim), never the near-white kStale: no value, line, word or
+// time may keep a colour that reads live (QA 2026-12-05: Trends 5.003V bright while the rail read a dim 5.00V).
+static void test_stale_is_dim() {
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        fixture();
+        Ui &ui = fresh_ui();
+        ui.init(0);
+        uint32_t t = 1000;
+        ui.set_rotation(rot, t);
+        ui.goto_page(static_cast<uint8_t>(Page::Graphs), t);
+        for (int i = 0; i < 20; i++) { set_pm(5003, 0); step(ui, t); }
+        set_pm(0, 0);
+        step(ui, t, 6);
+        settle(ui, t);
+        int stale = 0, dim = 0;
+        for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; i++) { stale += g_panel[i] == kStale; dim += g_panel[i] == kDim; }
+        CHECK_EQ(stale, 0);
+        CHECK_EQ(dim > 200, true);
+        CHECK_EQ(diff_vs_full(ui, t), 0u);
+    }
+}
+
 int main() {
     test_diff_equals_full_repaint();
     test_info_row_fc_badge();
+    test_stale_is_dim();
     test_paint_cost();
     render_scenarios();
     return test_report("test_ui_graphs");

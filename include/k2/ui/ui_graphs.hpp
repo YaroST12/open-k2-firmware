@@ -40,8 +40,9 @@ private:
     static constexpr uint16_t band_color(int k) {
         return k == 0 ? kWatt : k == 1 ? kVolt : k == 2 ? kAmp : kEnergy;
     }
+    // A stale screen reads dim like the opposite rail (kDim), never kStale: only Home's LAST pill earns the bright grey.
     static constexpr uint16_t tone(home::Mode m, uint16_t live) {
-        return m == home::Mode::Live ? live : m == home::Mode::Stale ? kStale : kFaint;
+        return m == home::Mode::Live ? live : m == home::Mode::Stale ? kDim : kFaint;
     }
     static bool admit(PaintBudget *bg, int px) { return !bg || bg->admit(px, true); }
     [[gnu::noinline]] void want(int k, Col (&out)[graphs::kCols], uint8_t (&lim_out)[graphs::kCols / 2],
