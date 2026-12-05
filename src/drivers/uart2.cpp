@@ -45,26 +45,30 @@ std::uint32_t g_baud = kBaud;   // the rate of the claim in force
 std::uint32_t baud_div(std::uint32_t baud) { return baud >= 1200 && baud <= 230400 ? crm::apb1_hz() / baud : crm::apb1_hz() / kBaud; }
 
 alignas(4) std::array<std::uint8_t, kRingBytes> g_ring;
-std::size_t g_tail;
-bool g_claimed;
-bool g_idle;
-Errors g_err;
-std::uint32_t g_err_prev;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool claimed{};
+    bool idle{};
+    std::uint32_t err_prev{};
+    std::size_t tail{};
+    Errors err{};
+};
+constinit ModuleState g_st;
 
 std::size_t head() { return kRingBytes - dma1().ch[5].DTCNT; }
 
 }  // namespace
 
-bool claimed() { return g_claimed; }
+bool claimed() { return g_st.claimed; }
 
 namespace {
 void on_clock_change() {
-    if (g_claimed) usart().BAUDR = baud_div(g_baud);   // a frame in flight is garbled: the idle glue holds the clock while one runs
+    if (g_st.claimed) usart().BAUDR = baud_div(g_baud);   // a frame in flight is garbled: the idle glue holds the clock while one runs
 }
 }  // namespace
 
 bool claim(const Config& cfg) {
-    if (g_claimed) return false;
+    if (g_st.claimed) return false;
     adc::release_dpdm_pins();   // scan off, PA2/PA3 no longer analog
     reg::Crm& c = reg::crm();
     c.APB2EN |= reg::Crm::APB2EN_GPIOA;
@@ -88,28 +92,28 @@ bool claim(const Config& cfg) {
     d.MADDR = reinterpret_cast<std::uintptr_t>(g_ring.data());
     d.DTCNT = kRingBytes;
     d.CTRL = DmaRegs::CTRL_MINC | DmaRegs::CTRL_CIRC | DmaRegs::CTRL_EN;
-    g_tail = 0;
-    g_idle = false;
-    g_err = {};
-    g_err_prev = 0;
+    g_st.tail = 0;
+    g_st.idle = false;
+    g_st.err = {};
+    g_st.err_prev = 0;
     u.CTRL1 = UsartRegs::CTRL1_UEN | UsartRegs::CTRL1_TEN | UsartRegs::CTRL1_REN;
-    g_claimed = true;
+    g_st.claimed = true;
     K2LOG("[UART2] claimed PA2/PA3, ADC scan paused\n");
     return true;
 }
 
 void release() {
-    if (!g_claimed) return;
+    if (!g_st.claimed) return;
     usart().CTRL1 = 0;
     usart().CTRL3 = 0;
     dma1().ch[5].CTRL = 0;
-    g_claimed = false;
+    g_st.claimed = false;
     adc::reclaim_dpdm_pins();
     K2LOG("[UART2] released PA2/PA3, ADC scan restored\n");
 }
 
 bool tx(std::span<const std::uint8_t> bytes) {
-    if (!g_claimed) return false;
+    if (!g_st.claimed) return false;
     UsartRegs& u = usart();
     for (const std::uint8_t b : bytes) {
         const std::uint32_t t0 = systick::millis();
@@ -126,28 +130,28 @@ bool tx(std::span<const std::uint8_t> bytes) {
 }
 
 std::size_t rx(std::span<std::uint8_t> out) {
-    if (!g_claimed) return 0;
+    if (!g_st.claimed) return 0;
     UsartRegs& u = usart();
     const std::uint32_t sts = u.STS;
-    tally_errors(sts, g_err_prev, g_err);   // the DMA's next DT read clears the flags
+    tally_errors(sts, g_st.err_prev, g_st.err);   // the DMA's next DT read clears the flags
     if (sts & UsartRegs::STS_IDLEF) {   // cleared by reading STS then DT
         (void)u.DT;
-        g_idle = true;
+        g_st.idle = true;
     }
     const std::size_t h = head();
     std::size_t n = 0;
-    while (g_tail != h && n < out.size()) {
-        out[n++] = g_ring[g_tail];
-        g_tail = (g_tail + 1) % kRingBytes;
+    while (g_st.tail != h && n < out.size()) {
+        out[n++] = g_ring[g_st.tail];
+        g_st.tail = (g_st.tail + 1) % kRingBytes;
     }
     return n;
 }
 
-Errors errors() { return g_err; }
+Errors errors() { return g_st.err; }
 
 bool idle_seen() {
-    const bool v = g_idle;
-    g_idle = false;
+    const bool v = g_st.idle;
+    g_st.idle = false;
     return v;
 }
 
