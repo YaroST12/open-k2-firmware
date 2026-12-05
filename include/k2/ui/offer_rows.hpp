@@ -3,6 +3,7 @@
 // The Charger tab's offer rows: SPR, EPR, PPS and AVS, one group each, and the headline watts. Pure logic over PDO values
 // (host-tested in tests/test_offer_rows.cpp); the page turns each Line into a row.
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -48,10 +49,14 @@ inline std::size_t count(const pd::SourceCaps &c, std::size_t rows, std::span<co
     return n;
 }
 
-// The headline watts: the charger's rating (Source_Capabilities_Extended PDP, the EPR one when it has it), else its best offer.
-constexpr uint32_t hero_w(bool ext_valid, uint32_t pdp_w, uint32_t epr_pdp_w, uint32_t best_mw) {
-    const uint32_t rated = ext_valid ? (epr_pdp_w > pdp_w ? epr_pdp_w : pdp_w) : 0;
-    return rated ? rated : round::mw_to_w(best_mw);
+inline uint32_t pdo_mw(const pd::Pdo &p);
+// The live charger's headline watts (Link Charger slice, Charger page header): its top mode, the largest offer power of the list
+// in hand (fixed V x I, PPS max V x max A, AVS its PDP field; the EPR list merged in when the caller has it). Never the
+// Source_Capabilities_Extended PDP: a ZIMI 50W lists 45W at most (user 2026-12-05). Cards keep the PDP in their names.
+inline uint32_t top_mode_mw(std::span<const pd::Pdo> p) {
+    uint32_t mw = 0;
+    for (const pd::Pdo &o : p) mw = std::max(mw, pdo_mw(o));
+    return mw;
 }
 
 struct Summary { bool pps = false, avs = false, epr = false; };   // what the identity chips say

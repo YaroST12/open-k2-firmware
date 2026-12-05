@@ -4430,8 +4430,7 @@ static void test_source_tab_offer_groups_epr() {
     g_stub.vdm = {}; g_stub.caps = {};
 }
 
-// The headline watts follow the extended caps (PDP): the cheap page signature must see them arrive and change, or the hero
-// would stay on the best offer until something else repaints the page.
+// The Source tab's header band (the hero and its row).
 static uint64_t hero_hash() {
     uint64_t h = 1469598103934665603ull;
     for (int y = 0; y < 46; y++)
@@ -4439,34 +4438,38 @@ static uint64_t hero_hash() {
     return h;
 }
 
-static void test_source_tab_hero_follows_the_pdp() {
-    Ui &ui = fresh_ui();
-    make_inline(ui, 20000);
-    g_stub.pm_online = true;
-    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
-    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 3000, 60000};
-    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
-    g_stub.pd_seen_attach = true;
-    uint32_t t = 21000;
-    ui.tick(t);
-    show(ui, 0, t);
-    const uint64_t best = hero_hash();
-    auto settle = [&] {
-        for (int i = 0; i < 12; i++) ui.tick(t += 100);
-        while (ui.painting()) ui.tick(t += 2);
+static void test_source_tab_hero_follows_the_pdp() {   // name kept for the run order: the hero is the top mode, never the PDP
+    // ZIMI 50W (user walk 2026-12-05): PDP 50 in its extended caps, offers 5/9/12/15V 3A, 20V 2A, PPS 5-11V 3A, 5-20V 2A. The Link
+    // hero is its top mode, 15V 3A = 45W, with or without the extended caps; a 5 A offer (as a 5 A cable spoof unlocks) lifts it.
+    auto hero = [](uint8_t pdp_w, uint8_t epr_pdp_w, uint16_t pps_ma) {
+        Ui &ui = fresh_ui();
+        make_inline(ui, 20000);
+        g_stub.pm_online = true;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 7;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, 12000, 12000, 3000, 36000};
+        g_stub.caps.pdos[3] = {pd::PdoType::Fixed, 0, 15000, 15000, 3000, 45000};
+        g_stub.caps.pdos[4] = {pd::PdoType::Fixed, 0, 20000, 20000, 2000, 40000};
+        g_stub.caps.pdos[5] = {pd::PdoType::Pps, 0, 5000, 11000, pps_ma, uint32_t(11u * pps_ma)};
+        g_stub.caps.pdos[6] = {pd::PdoType::Pps, 0, 5000, 20000, 2000, 40000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        g_stub.ext.caps_ext.valid = pdp_w != 0; g_stub.ext.caps_ext.pdp_w = pdp_w; g_stub.ext.caps_ext.epr_pdp_w = epr_pdp_w;
+        g_stub.pd_seen_attach = true;
+        static uint32_t session = 100;
+        g_stub.session = ++session;   // a new attach each: the append-only offer book starts over (and over again for the next test)
+        uint32_t t = 21000;
+        ui.tick(t);
+        show(ui, 0, t);
+        const uint64_t h = hero_hash();
+        g_stub.ext.caps_ext = {};
+        g_stub.vdm = {}; g_stub.caps = {};
+        return h;
     };
-    g_stub.ext.caps_ext.valid = true; g_stub.ext.caps_ext.pdp_w = 65;
-    settle();
-    const uint64_t pdp65 = hero_hash();
-    CHECK(pdp65 != best);
-    g_stub.ext.caps_ext.pdp_w = 100;
-    settle();
-    CHECK(hero_hash() != pdp65);
-    g_stub.ext.caps_ext = {};
-    settle();
-    CHECK(hero_hash() == best);
-    g_stub.vdm = {}; g_stub.caps = {};
+    const uint64_t best = hero(0, 0, 3000);   // 45W
+    CHECK(hero(50, 0, 3000) == best);         // never the PDP's 50W
+    CHECK(hero(50, 140, 3000) == best);
+    CHECK(hero(0, 0, 5000) != best);          // 5 A unlocked: 55W
 }
 
 // Overview slices, facts only (user decision 2026-11-25): a small line only when it adds a fact the head and chips lack; no
@@ -5153,7 +5156,7 @@ int main() {
         CHECK(tab495 != tab49);
         CHECK(slice495 != slice49);
     }
-    // 140 W EPR charger with SPR-only offers (e.g. 105 W PPS) uses caps_ext epr_pdp_w for Link Overview Charger slice too.
+    // 140 W EPR charger with SPR-only offers (e.g. 105 W PPS): the Link Overview Charger slice reads the top mode, 105W, not the PDP.
     {
         auto render_slice = [](uint8_t pdp_w, uint8_t epr_pdp_w) {
             Ui &ui = fresh_ui();
@@ -5173,7 +5176,7 @@ int main() {
         };
         const uint64_t h105 = render_slice(0, 0);
         const uint64_t h140 = render_slice(100, 140);
-        CHECK(h140 != h105);
+        CHECK(h140 == h105);   // the top mode, never the PDP (user 2026-12-05)
     }
     test_present_read();
     test_charger_header_pd_label_matches_slice();
