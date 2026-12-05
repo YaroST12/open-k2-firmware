@@ -36,36 +36,40 @@ uint32_t div_for_pwm() {
 }
 void on_clock_change() { tim1().DIV = div_for_pwm() - 1; }
 
-Pulse g_pulse;
-volatile bool g_active;
-volatile uint32_t g_deadline_ms;
-volatile uint8_t g_duty;
-bool g_blocked;
-Abort g_last = Abort::None;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    volatile bool active = false;
+    volatile uint8_t duty = 0;
+    bool blocked = false;
+    Abort last = Abort::None;
+    volatile uint32_t deadline_ms = 0;
+    Pulse pulse{};
+};
+constinit ModuleState g_st;
 
 void hw_off() {
     tim1().C1DT = 0;
     pins::load_pwm.clear();
     pins::load_pwm.mode(Mode::OutPp50);   // plain low output, the timer no longer drives it
-    g_duty = 0;
-    g_active = false;
+    g_st.duty = 0;
+    g_st.active = false;
 }
 
 void hw_on(uint8_t duty) {
     tim1().C1DT = duty;
     pins::load_pwm.mode(Mode::AfPp50);
-    g_duty = duty;
+    g_st.duty = duty;
 }
 
 void tick_hook() {   // SysTick ISR: the hard timeout, independent of the main loop
-    if (g_active && static_cast<int32_t>(systick::millis() - g_deadline_ms) >= 0) hw_off();
+    if (g_st.active && static_cast<int32_t>(systick::millis() - g_st.deadline_ms) >= 0) hw_off();
 }
 
 Inputs inputs() {
     Inputs in;
     if (const auto pm = power::sample_now()) in.vbus_mv = pm->vbus_mv;
     if (const auto a = adc::read()) { in.mcu_deci_c = a->mcu.deci_c; in.mcu_valid = a->mcu.valid; }
-    in.external_stop = g_blocked || !usb::configured();   // a unplugged USB host aborts a probe
+    in.external_stop = g_st.blocked || !usb::configured();   // a unplugged USB host aborts a probe
     return in;
 }
 
@@ -91,33 +95,33 @@ void init() {
 
 Abort start(uint8_t duty_pct, uint32_t ms) {
     const uint32_t now = systick::millis();
-    const Abort a = g_pulse.begin(duty_pct, ms, now, inputs());
-    if (a != Abort::None) { g_last = a; return a; }
+    const Abort a = g_st.pulse.begin(duty_pct, ms, now, inputs());
+    if (a != Abort::None) { g_st.last = a; return a; }
     // Pin on first, guard armed last: a SysTick hw_off() between the two must find the pin
     // already on, never be undone by a later hw_on() with the guard disarmed (all volatile, so
     // the compiler keeps this order).
-    g_deadline_ms = now + ms;
+    g_st.deadline_ms = now + ms;
     hw_on(duty_pct);
-    g_active = true;
+    g_st.active = true;
     return Abort::None;
 }
 
 void stop(Abort why) {
     hw_off();
-    g_pulse.stop(why);
-    g_last = why;
+    g_st.pulse.stop(why);
+    g_st.last = why;
 }
 
 void poll() {
-    if (!g_active) return;
-    const uint8_t d = g_pulse.poll(systick::millis(), inputs());
-    if (d == 0) { hw_off(); g_last = g_pulse.reason(); }
+    if (!g_st.active) return;
+    const uint8_t d = g_st.pulse.poll(systick::millis(), inputs());
+    if (d == 0) { hw_off(); g_st.last = g_st.pulse.reason(); }
 }
 
-bool active() { return g_active; }
-uint8_t duty() { return g_duty; }
-Abort last_reason() { return g_last; }
-void set_blocked(bool blocked) { g_blocked = blocked; if (blocked && g_active) stop(Abort::External); }
+bool active() { return g_st.active; }
+uint8_t duty() { return g_st.duty; }
+Abort last_reason() { return g_st.last; }
+void set_blocked(bool blocked) { g_st.blocked = blocked; if (blocked && g_st.active) stop(Abort::External); }
 
 Result probe(uint8_t duty_pct, uint32_t ms) {
     Result r;
@@ -131,7 +135,7 @@ Result probe(uint8_t duty_pct, uint32_t ms) {
     const uint32_t t0 = systick::millis();
     r.peak_ma = r.idle_ma;
     uint32_t hi = 0, n = 0;
-    while (g_active) {
+    while (g_st.active) {
         for (int k = 0; k < 64; k++) { hi += pins::load_pwm.read(); n++; }
         if (const auto pm = power::sample_now()) {
             const int32_t i = power::abs_sat(pm->current_ma);
@@ -144,7 +148,7 @@ Result probe(uint8_t duty_pct, uint32_t ms) {
     }
     r.pin_high_pct = n ? static_cast<uint8_t>(hi * 100 / n) : 0;
     r.ms = static_cast<uint16_t>(systick::millis() - t0);
-    r.reason = g_last;
+    r.reason = g_st.last;
     systick::delay_ms(20);   // let the averages settle before the after-read
     if (const auto ad = adc::read()) r.temp_after_deci_c = ad->mcu.deci_c;
     return r;
