@@ -125,8 +125,6 @@ constexpr const char *kOkVerbs[] = {
     "Go", "Set", "Pick", "Resume", "Diff", "Steps", "All", "Off", "Cancel",
     // Settings > Display: OK leaves the brightness adjust mode
     "Done",
-    // Charger test settings: OK opens the value editor
-    "Edit",
 };
 
 bool eq(const char *a, const char *b) {

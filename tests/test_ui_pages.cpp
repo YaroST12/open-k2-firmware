@@ -2164,7 +2164,7 @@ static void test_ct_settings_from_k2() {
     CtSettingsPage &p = open_ct_settings(ui, kT0);
     CHECK_EQ(p.selected(), 0);
     CHECK_EQ(ui.page() == Page::Settings, true);   // the K2 page stays under it
-    CHECK_STR(label(ui, Button::Ok), "Edit");      // Test level: a value editor
+    CHECK_STR(label(ui, Button::Ok), "Set");       // Test level: a value editor (Set, as every value row)
     CHECK_STR(label(ui, Button::Minus), "Up");
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 20);
     CHECK_EQ(ui.menu() == Menu::Count, true);
@@ -2217,7 +2217,7 @@ static void test_ct_settings_sweep_step() {
     CHECK_EQ(p.selected(), 1);
     CHECK_STR(unpacked(p.help().name).c_str(), "Sweep step");   // the cursor moved: the help follows
     CHECK_STR(unpacked(p.help().value).c_str(), "200mV");
-    CHECK_STR(label(ui, Button::Ok), "Edit");
+    CHECK_STR(label(ui, Button::Ok), "Set");
     const int sets = g_stub.prefs_sets;
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);
     CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // 200 mV is the coarsest

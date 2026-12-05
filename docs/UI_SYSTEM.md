@@ -1111,7 +1111,7 @@ the opener, so BACK returns to the row that opened it. By name (remote) it opens
   Phone / 20mV) are value editors (7.10); `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).
 - Under them the help window (5.19): `<Setting>: <value>` in `kFocus`, then 2-4 lines on what the shown value does; it follows
   the cursor and the open editor's value.
-- Strip: `Back` / `Up` / `Dn`, OK `Edit` (value rows) or `Toggle`; editor `Done` / `-` / `+`, the dead key dim.
+- Strip: `Back` / `Up` / `Dn`, OK `Set` (value rows, as on the K2 page) or `Toggle`; editor `Done` / `-` / `+`, the dead key dim.
 
 Renders (`test_ui_mockup`): `settings_ct`, `ctset_level`, `ctset_level_{light,medium,deep}_edit`, `ctset_sweep`,
 `ctset_sweep_{200,100,phone,20}_edit`, `ctset_units_{off,on}`, `ctset_wake_{off,on}`, `ct_setup` (the Tests list).

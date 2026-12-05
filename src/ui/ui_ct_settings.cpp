@@ -238,7 +238,7 @@ Strip CtSettingsPage::labels() const {
         return kit::edit_strip(l, kit::edit_can_step(i, n, -1), kit::edit_can_step(i, n, 1));
     }
     l = list_strip(l, sel_, kRows);
-    l[Button::Ok] = is_value(row()) ? sl::Edit : sl::Toggle;
+    l[Button::Ok] = is_value(row()) ? sl::Set : sl::Toggle;
     return l;
 }
 
