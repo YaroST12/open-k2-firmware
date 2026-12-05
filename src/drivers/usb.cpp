@@ -38,36 +38,43 @@ namespace {
 constexpr std::size_t kQueueSize = 16;
 constexpr std::size_t kSlotSize = 64;  // one HID report
 
-TxQueue<kQueueSize, kSlotSize> g_queue;
-volatile bool g_started;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    volatile bool started{};
+    bool cdc_hold = false;    // a screenshot owns the CDC bulk pipe (set_cdc_hold)
+    bool hid_quiet = false;   // a trace push session owns the IN endpoint (set_hid_quiet)
+    bool vendor_was_mounted = false;
+    bool vendor_pending = false;        // frames written to the TX FIFO and not yet handed to the endpoint
+    TxQueue<kQueueSize, kSlotSize> queue{};
+    Route route = Route::Hid; // where remote frames go (set_reply_route)
+    remote::FrameAssembler assembler{};   // bulk OUT byte stream -> 64-byte request frames
+    LogRing<2048> ring{};
+    BinLog<kLogBinBytes> bin{};
+    Tap bus_tap = nullptr;
+};
+constinit ModuleState g_st;
 bool g_log_on = true;
 #if K2_SCREENSHOT
-bool g_cdc_hold = false;    // a screenshot owns the CDC bulk pipe (set_cdc_hold)
 #endif
-bool g_hid_quiet = false;   // a trace push session owns the IN endpoint (set_hid_quiet)
 bool g_hid_on = true;       // the build's mode has the HID function (init() copies usbcfg::current.hid)
-Route g_route = Route::Hid; // where remote frames go (set_reply_route)
 #if K2_WEBUSB
-remote::FrameAssembler g_assembler;   // bulk OUT byte stream -> 64-byte request frames
-bool g_vendor_was_mounted = false;
-bool g_vendor_pending = false;        // frames written to the TX FIFO and not yet handed to the endpoint
 #endif
 
 }  // namespace
 
-void set_reply_route(Route r) { g_route = r; }
-Route reply_route() { return g_route; }
+void set_reply_route(Route r) { g_st.route = r; }
+Route reply_route() { return g_st.route; }
 
 K2_HOT void flush() {
-    while (const std::uint8_t *r = g_queue.front()) {
+    while (const std::uint8_t *r = g_st.queue.front()) {
         if (!tud_hid_ready() || !tud_hid_report(0, r, kSlotSize)) break;
-        g_queue.pop();
+        g_st.queue.pop();
         stats.log_sent++;
     }
 #if K2_WEBUSB
-    if (g_vendor_pending) {
+    if (g_st.vendor_pending) {
         tud_vendor_write_flush();
-        g_vendor_pending = false;
+        g_st.vendor_pending = false;
     }
 #endif
 }
@@ -82,7 +89,7 @@ void hold_detached() {
 
 void park() {
     using namespace reg;
-    if (g_started) return;
+    if (g_st.started) return;
     Crm& c = crm();
 
     // 1. NVIC: no USB interrupt may fire into a stack that was never started (USB_HP / USB_LP_CAN1_RX0).
@@ -160,14 +167,14 @@ void init() {
     if (usbcfg::current.net) net::init();
 #endif
     g_hid_on = usbcfg::current.hid;
-    g_route = g_hid_on ? Route::Hid : Route::Vendor;
-    g_started = true;
+    g_st.route = g_hid_on ? Route::Hid : Route::Vendor;
+    g_st.started = true;
 }
 
 void detach(std::uint32_t hold_ms) {
     using namespace reg;
-    if (!g_started) return;
-    g_started = false;                 // service() from the delay below must not touch the core
+    if (!g_st.started) return;
+    g_st.started = false;                 // service() from the delay below must not touch the core
     tud_disconnect();                  // pull-up off where the core drives it
     nvic().ICER[0] = (1u << 19) | (1u << 20);   // USB_HP / USB_LP_CAN1_RX0
     crm().APB1EN &= ~Crm::APB1EN_USB;
@@ -179,12 +186,12 @@ void detach(std::uint32_t hold_ms) {
 }
 
 bool configured() { return tud_mounted(); }
-K2_HOT bool host_active() { return g_started && tud_mounted() && !tud_suspended(); }
+K2_HOT bool host_active() { return g_st.started && tud_mounted() && !tud_suspended(); }
 
 Lines lines() {
     Lines l;
-    l.core = g_started;
-    if (g_started) {
+    l.core = g_st.started;
+    if (g_st.started) {
         const std::uint16_t fnr = reg::usb_fnr();
         l.configured = tud_mounted();
         l.rx_dp = (fnr & reg::kUsbFnrRxdp) != 0;
@@ -211,7 +218,7 @@ std::uint32_t pa12_mode() { return (reg::gpio(pins::usb_dp.port).CRH >> ((pins::
 
 Pull dp_pullup(bool on) {
     if (g_pull.kind == Pull::None) {
-        g_pull.kind = g_started ? Pull::Core : Pull::Gpio;
+        g_pull.kind = g_st.started ? Pull::Core : Pull::Gpio;
         g_pull.cfg = reg::usb_cfg() & reg::kUsbCfgPullupOff;
         g_pull.mode = pa12_mode();
         g_pull.odr = (reg::gpio(pins::usb_dp.port).ODR & pins::usb_dp.mask()) != 0;
@@ -251,26 +258,26 @@ namespace {
 // free slots.
 K2_HOT void vendor_rx(std::uint32_t now) {
     if (!tud_vendor_mounted()) {
-        if (g_vendor_was_mounted) {
-            g_vendor_was_mounted = false;
-            g_assembler.reset();
-            g_vendor_pending = false;
+        if (g_st.vendor_was_mounted) {
+            g_st.vendor_was_mounted = false;
+            g_st.assembler.reset();
+            g_st.vendor_pending = false;
         }
         return;
     }
-    g_vendor_was_mounted = true;
+    g_st.vendor_was_mounted = true;
     while (tud_vendor_available() != 0) {
         const std::size_t room = remote_free();
         if (room == 0) {
-            g_assembler.hold(now);     // our backpressure, not a stalled host: the partial frame keeps its clock
+            g_st.assembler.hold(now);     // our backpressure, not a stalled host: the partial frame keeps its clock
             return;
         }
         std::uint8_t chunk[kSlotSize];
-        const std::size_t budget = room * kSlotSize - g_assembler.pending();
+        const std::size_t budget = room * kSlotSize - g_st.assembler.pending();
         const std::size_t want = std::min<std::size_t>({sizeof chunk, budget, tud_vendor_available()});
         const std::size_t n = tud_vendor_read(chunk, static_cast<std::uint32_t>(want));
         if (n == 0) return;
-        g_assembler.feed(std::span<const std::uint8_t>(chunk, n), now, [](std::span<const std::uint8_t, remote::kFrameSize> f) {
+        g_st.assembler.feed(std::span<const std::uint8_t>(chunk, n), now, [](std::span<const std::uint8_t, remote::kFrameSize> f) {
             on_remote_report(f.data(), static_cast<std::uint16_t>(f.size()), Route::Vendor);
         });
     }
@@ -279,7 +286,7 @@ K2_HOT void vendor_rx(std::uint32_t now) {
 #endif
 
 K2_HOT void poll() {
-    if (!g_started) return;            // USB link off (k2/drivers/usbcfg.hpp): the core was never started
+    if (!g_st.started) return;            // USB link off (k2/drivers/usbcfg.hpp): the core was never started
     static std::uint32_t last_ms;
     static bool first = true;
     const std::uint32_t now = systick::millis();
@@ -298,14 +305,14 @@ K2_HOT void poll() {
 }
 
 K2_HOT void pump() {
-    if (!g_started) return;
+    if (!g_st.started) return;
     tud_int_handler(0);
     poll();
 }
 
 K2_HOT void service() {
     static bool busy;
-    if (!g_started || busy) return;
+    if (!g_st.started || busy) return;
     busy = true;
     poll();
     busy = false;
@@ -313,32 +320,30 @@ K2_HOT void service() {
 
 // Copy one 64-byte report into the queue. Log lines never evict queued frames (tx_queue.hpp).
 K2_HOT static void push(std::span<const std::uint8_t, kSlotSize> report, bool is_log) {
-    if (is_log) g_queue.push_log(report);
-    else g_queue.push_report(report);
-    stats.log_dropped = g_queue.dropped();
+    if (is_log) g_st.queue.push_log(report);
+    else g_st.queue.push_report(report);
+    stats.log_dropped = g_st.queue.dropped();
     flush();
 }
 
 static void (*g_tap)(std::string_view);
 void set_log_tap(void (*fn)(std::string_view)) { g_tap = fn; }
 
-static LogRing<2048> g_ring;
-static BinLog<kLogBinBytes> g_bin;
-const BinLog<kLogBinBytes>& log_bin_ring() { return g_bin; }
-std::size_t log_text(std::span<char> out) { return g_ring.snapshot(out); }
+const BinLog<kLogBinBytes>& log_bin_ring() { return g_st.bin; }
+std::size_t log_text(std::span<char> out) { return g_st.ring.snapshot(out); }
 std::size_t log_bin(std::span<std::uint8_t> out, std::uint32_t& base_ms, bool& older) {
-    const BinLogSnapshot s = g_bin.snapshot(out);
+    const BinLogSnapshot s = g_st.bin.snapshot(out);
     base_ms = s.base_ms;
     older = s.older;
     return s.len;
 }
-std::array<std::string_view, 2> log_view() { return g_ring.view(); }
+std::array<std::string_view, 2> log_view() { return g_st.ring.view(); }
 
 K2_HOT void log(std::string_view msg) {
-    g_ring.push(msg.substr(0, kSlotSize - 1));   // what the HID line would carry
+    g_st.ring.push(msg.substr(0, kSlotSize - 1));   // what the HID line would carry
     if (g_tap) g_tap(msg.substr(0, kSlotSize - 1));
     // Log text is HID-only: no HID function (WebUSB modes) or the remote talking over the vendor pipe means no queue.
-    if (!g_log_on || g_hid_quiet || !g_hid_on || g_route == Route::Vendor) return;
+    if (!g_log_on || g_st.hid_quiet || !g_hid_on || g_st.route == Route::Vendor) return;
     std::array<std::uint8_t, kSlotSize> slot{};
     std::copy_n(msg.begin(), std::min(msg.size(), kSlotSize - 1), slot.begin());
     push(slot, true);
@@ -346,10 +351,10 @@ K2_HOT void log(std::string_view msg) {
 
 K2_HOT void send_report(const std::uint8_t* report) {
 #if K2_WEBUSB
-    if (g_route == Route::Vendor) {
+    if (g_st.route == Route::Vendor) {
         // Straight into the TX FIFO: it holds whole frames, so a frame either fits or is dropped (streamers wait on tx_free()).
         if (tud_vendor_write_available() >= kSlotSize && tud_vendor_write(report, kSlotSize) == kSlotSize) {
-            g_vendor_pending = true;
+            g_st.vendor_pending = true;
             stats.log_sent++;
             flush();
         }
@@ -361,18 +366,18 @@ K2_HOT void send_report(const std::uint8_t* report) {
 
 std::uint8_t tx_free() {
 #if K2_WEBUSB
-    if (g_route == Route::Vendor) return static_cast<std::uint8_t>(std::min<std::uint32_t>(tud_vendor_write_available() / kSlotSize, 255));
+    if (g_st.route == Route::Vendor) return static_cast<std::uint8_t>(std::min<std::uint32_t>(tud_vendor_write_available() / kSlotSize, 255));
 #endif
-    return g_queue.free();
+    return g_st.queue.free();
 }
 
-bool cdc_ready() { return g_started && tud_mounted() && !tud_suspended() && tud_cdc_connected(); }
+bool cdc_ready() { return g_st.started && tud_mounted() && !tud_suspended() && tud_cdc_connected(); }
 std::uint32_t cdc_free() { return tud_cdc_write_available(); }
 std::uint32_t cdc_write(const std::uint8_t* data, std::uint32_t len) { return tud_cdc_write(data, len); }
 void cdc_flush() { tud_cdc_write_flush(); }
 #if K2_SCREENSHOT
-void set_cdc_hold(bool on) { g_cdc_hold = on; }
-bool cdc_hold() { return g_cdc_hold; }
+void set_cdc_hold(bool on) { g_st.cdc_hold = on; }
+bool cdc_hold() { return g_st.cdc_hold; }
 #else
 void set_cdc_hold(bool) {}
 bool cdc_hold() { return false; }
@@ -380,8 +385,8 @@ bool cdc_hold() { return false; }
 
 void log_enable(bool on) { g_log_on = on; }
 bool log_enabled() { return g_log_on; }
-void set_hid_quiet(bool on) { g_hid_quiet = on; }
-bool hid_quiet() { return g_hid_quiet; }
+void set_hid_quiet(bool on) { g_st.hid_quiet = on; }
+bool hid_quiet() { return g_st.hid_quiet; }
 
 K2_HOT void vlog_fmt(const char* fmt, std::va_list ap) {
     char buf[kSlotSize];
@@ -400,7 +405,7 @@ K2_HOT void vlog_packed(std::uint16_t id, std::uint32_t sig, std::va_list ap) {
     char buf[kSlotSize];
     std::va_list bin;
     va_copy(bin, ap);
-    g_bin.push(systick::millis(), id, sig, bin);
+    g_st.bin.push(systick::millis(), id, sig, bin);
     va_end(bin);
     const std::size_t n = logfmt::vencode(buf, id, sig, ap);
     log({buf, n});
@@ -433,14 +438,13 @@ void log_stats() {
 
 #if K2_HOST_REPORT
 namespace {
-Tap g_bus_tap = nullptr;
 }  // namespace
-void set_tap(Tap t) { g_bus_tap = t; }
+void set_tap(Tap t) { g_st.bus_tap = t; }
 
 // The enumeration tap, before TinyUSB clears anything: the bus events in ISTR, and a SETUP on EP0 read straight from the
 // packet memory (EP0's receive address in BTABLE). Only the first pending transfer is looked at (EP0 SETUPs come alone).
 K2_HOT void tap_isr() {
-    const Tap t = g_bus_tap;
+    const Tap t = g_st.bus_tap;
     if (t == nullptr) return;
     const std::uint16_t istr = reg::usb_istr();
     if (istr & reg::kUsbIstrReset) t(BusEvent::Reset, nullptr);
