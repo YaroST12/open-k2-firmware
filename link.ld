@@ -145,10 +145,14 @@ SECTIONS
     *(.text._ZN2k22qc* .text._ZZN2k22qc* .text._ZN2k23afc* .text._ZN2k24accp*)
     *(.text._ZN2k23adc9summarize* .text._ZN2k25power7abs_sat*)
     *(.text._ZN2k22lz* .text._ZZN2k22lz* .text._ZN2k27ctsweep* .text._ZNK2k27ctsweep* .text._ZZN2k27ctsweep* .text._ZZNK2k27ctsweep*)
-    /* Cold-file callees of the sweep line and the PD decoders (selftest sweep_sum, pd_codec): the packed-string reader with
-     * its pair table, the vendor and SVID names of a parsed e-marker */
+    /* Cold-file callees of the sweep line and the PD decoders (selftest sweep_sum, pd_codec, pd_sink): the packed-string
+     * reader with its pair table, the card's text writer the sweep line writes through, the vendor, SVID and Apple model
+     * names of a parsed e-marker and the byte compare of the SKEDB check */
     *(.text._ZN2k27strpack* .text._ZNK2k27strpack* .text._ZZN2k27strpack* .rodata._ZN2k27strpack5table5kPairE*)
     *(.text._ZN2k22pd11vendor_name* .text._ZN2k22pd9svid_name* .text._ZN2k22pd10VendorNameC*)
+    *(.text._ZN2k211report_card6detail3Out1uE* .text._ZN2k211report_card6detail3Out2chE* .text._ZN2k211report_card6detail3Out3strE*)
+    *(.text._ZN2k22pd11vendor_find* .text._ZN2k22pd11apple_model*)
+    *(.text._ZNSt7__equalILb1EE5equalIhEEbPKT_S4_S4_*)
     *(.text._ZN2k210StrBufBase* .text._ZN2k27mix_u32* .text._ZN2k23mixE* .text._ZN2k22pg8mix_cstr* .text._ZN2k22pg8mix_u32s* .text._ZN2k22pg8mix_u16s* .text._ZN2k22pg9mix_bytes* .text._ZN2k27fmt_fit* .text._ZN2k27fmt_u32* .text._ZN2k29fmt_fixed* .text._ZN2k213fmt_abs_fixed*)
     *(.text._ZN2k210fastcharge* .text._ZN2k27dpsniff* .text._ZN2k26fctrig4poll* .text._ZN2k26fctrig5start* .text._ZN2k26fctrig10set_target* .text._ZN2k26fctrig8ufcs_set* .text._ZN2k26fctrig10scan_start* .text._ZN2k27battery* .text._ZN2k26ripple*)
     *(.text._ZZN2k210fastcharge* .text._ZZN2k27dpsniff* .text._ZZN2k26fctrig4poll* .text._ZZN2k27battery* .text._ZZN2k26ripple*)

@@ -801,8 +801,8 @@ std::uint16_t caps_header(unsigned n, unsigned id) {
     return static_cast<std::uint16_t>(1u | (2u << 6) | (n << 12) | ((id & 7u) << 9));
 }
 
-// SourceCaps built from the first n of kFivePdos through the production decoder.
-void make_caps(pd::SourceCaps& caps, unsigned n, unsigned id) {
+// SourceCaps built from the first n of kFivePdos through the production decoder (K2_HOT: pd_codec calls it 24 times).
+K2_HOT void make_caps(pd::SourceCaps& caps, unsigned n, unsigned id) {
     std::uint8_t payload[28];
     for (unsigned i = 0; i < n; ++i) put32(payload + 4 * i, kFivePdos[i]);
     pd::decode_source_caps(caps, caps_header(n, id), std::span<const std::uint8_t>(payload, 4u * n), 1);
