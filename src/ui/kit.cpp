@@ -76,10 +76,13 @@ Box strike_line(const Font &f, int16_t tx, int16_t ty, int16_t tw, int16_t cx, i
 
 // Drawn in panel pixels at the mapped origin (the pill's way), so the box keeps its size in landscape and the arrows hug the
 // value. The row's ground is already under it.
-[[gnu::noinline]] void draw_edit_tail(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, const Font &f, std::string_view value) {
-    // right-aligned on the mapped tail edge and centred on the mapped row, as a plain tail ends there in every rotation
+[[gnu::noinline]] void draw_edit_tail(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, const Font &f, std::string_view value,
+                                      int16_t floor_y) {
+    // right-aligned on the mapped tail edge and centred on the mapped row, as a plain tail ends there in every rotation; the
+    // native box outgrows a squeezed row, so it ends a clear row above the mapped note line (the note never cuts its edge)
     const Rect m = ContentViewport::mapped_rect({static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), w, h});
-    const Rect n{static_cast<int16_t>(m.x + m.w - w), static_cast<int16_t>(m.y + (m.h - h) / 2), w, h};
+    const int16_t floor = ContentViewport::mapped_rect({0, static_cast<int16_t>(s.y + floor_y), 1, 1}).y;
+    const Rect n{static_cast<int16_t>(m.x + m.w - w), static_cast<int16_t>(std::min<int>(m.y + (m.h - h) / 2, floor - 1 - h)), w, h};
     ContentViewport::Pause unscaled;
     const Surface p{0, 0, kScreenW, kScreenH};
     draw_frame(p, n.x, n.y, w, h, 1, kFocus);
