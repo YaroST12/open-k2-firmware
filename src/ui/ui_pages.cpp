@@ -186,6 +186,10 @@ void model_row_text(StrBuf<24> &s) {
     s.put("HW ").put(hw_revision::text());
 }
 
+void rx_row_text(uint32_t rx_count, uint8_t cc, StrBuf<24> &s) {
+    s.put_count_capped(rx_count).put(cc == 1 ? K2_P(" on CC1") : cc == 2 ? K2_P(" on CC2") : K2_P(", CC off"));
+}
+
 // ---------------------------------------------------------------------------------------
 // Shared page helpers
 // ---------------------------------------------------------------------------------------
@@ -1215,7 +1219,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         break;
     }
     case K2Row::Rx:
-        t.put_count_capped(self->live_.rx_count).put(self->live_.cc == 1 ? K2_P(" on CC1") : self->live_.cc == 2 ? K2_P(" on CC2") : K2_P(" on CC-"));
+        rx_row_text(self->live_.rx_count, self->live_.cc, t);
         set_tail(t.view());
         break;
     case K2Row::PollGap: t.put_u32(self->live_.poll_gap_max).put("ms"); set_tail(t.view()); break;
