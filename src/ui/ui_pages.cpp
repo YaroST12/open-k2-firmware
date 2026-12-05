@@ -1116,6 +1116,9 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     // ctsweep::Depth order (100 mV 0, 200 mV 1, Phone 2, 20 mV 3): the deep sweeps' step.
     static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS")};
     static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep resolution note is wider than the row note");
+    // What the charger-side switches do (user walk 2026-12-05 asked for these notes).
+    static constexpr const char *kSwitchNotes[] = {K2_P("Rd at idle wakes chargers")};
+    static_assert(all_fit_p(kSwitchNotes, kLabelAdv, kit::kNoteMaxPx), "a Wake port / Huawei/Samsung note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
     const auto row = static_cast<K2Row>(i);
     const bool mem = row >= K2Row::MemFirst && row <= K2Row::MemLast;
@@ -1166,7 +1169,10 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         strpack::assign_sv(out.note, kPresetNotes[idx]);
         break;
     }
-    case K2Row::IdleWake: set_toggle(fusb302::idle_wake()); break;   // the opt-in exception to "no Rd at idle"
+    case K2Row::IdleWake:   // the opt-in exception to "no Rd at idle"
+        set_toggle(fusb302::idle_wake());
+        strpack::assign_sv(out.note, kSwitchNotes[0]);
+        break;
     case K2Row::TestLevel: {
         const unsigned l = self->ct_level_ < charger_test::kLevelCount ? self->ct_level_ : 0;
         strpack::assign_sv(out.tail, kLevels[l]);
