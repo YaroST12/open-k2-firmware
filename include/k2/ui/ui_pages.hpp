@@ -1234,6 +1234,8 @@ private:
     int pdos() const;                     // offers in the list (0: the NoPd row)
     void move(int dir);                   // List: the cursor one row, ends stop
     bool row_blocked(trig::Pick p) const;
+    bool asleep() const;                  // no live offers, held ones: the NoPd row wakes the charger
+    bool wake();                          // wake the asleep charger for its offers (Ui::wake_source)
     bool list_ok();                       // List OK: open the picked row's first stage
     bool pd_event(Event e);
     void fc_request(const trig::Model::Req &r);

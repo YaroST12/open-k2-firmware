@@ -1737,10 +1737,48 @@ static void test_pd_trigger_stage_keeps_contract() {
     CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::Confirm));
     CHECK_EQ(run(t + pd::kSinkIdleLingerMs + 5000), true);
     ui.on_button(Button::Back, ButtonEvent::Short, t + 1);   // Value
-    ui.on_button(Button::Back, ButtonEvent::Short, t + 2);   // the list: the linger runs again
+    ui.on_button(Button::Back, ButtonEvent::Short, t + 2);   // the list, PD 9V focused: still the page's contract (HW repro)
     CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::List));
+    CHECK_EQ(run(t + pd::kSinkIdleLingerMs + 5000), true);
+    ui.pop_menu(t);                                          // the page closed: the linger runs again
     CHECK_EQ(run(t + pd::kSinkIdleLingerMs + 5000), false);
     g_stub.sink = {};
+}
+
+// The list lost its live offers (Rd released, VBUS fell) while held ones remain: the NoPd row reads asleep and OK wakes it.
+static void test_pd_trigger_asleep_row_wakes() {
+    Ui &ui = fresh_ui();
+    held::reset();
+    fill_pdos(7);
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.cc = 1;
+    g_stub.pm = {};
+    g_stub.pm.vbus_mv = 5000;
+    g_stub.sink = {};
+    g_stub.reread_start_ok = true;
+    for (uint32_t i = 0; i < 40; i++) held::poll(30000 + i * 100, true);
+    uint32_t t = 50000;
+    ui.tick(t);
+    open_pd_trigger(ui, t);
+    const int asks = g_stub.rescan_requests + g_stub.reread_starts;
+    CHECK_EQ(asks, g_stub.rescan_requests + g_stub.reread_starts);   // live offers: no wake on open
+    g_stub.caps = {};                                     // the charger went dark
+    g_stub.cc = 0;
+    g_stub.pm.vbus_mv = 0;
+    settle(ui, t += 200);
+    for (int i = 0; i < 12; i++) ui.on_button(Button::Minus, ButtonEvent::Short, t += 10);   // the top row
+    CHECK_EQ(int(ui.trigger_page()->pick().kind), int(trig::Pick::NoPd));
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 10);
+    CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 1);   // OK woke it
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 10);
+    CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 1);   // once: waking
+    fill_pdos(7);
+    g_stub.cc = 1;
+    g_stub.pm.vbus_mv = 5000;
+    settle(ui, t += 400);
+    CHECK_EQ(int(ui.trigger_page()->pick().kind) != int(trig::Pick::NoPd), true);   // the offers are back in the list
+    ui.pop_menu(t += 10);
+    held::reset();
 }
 
 static void test_pd_trigger_menu() {
@@ -3955,6 +3993,7 @@ int main() {
     test_page_actions();
     test_pd_trigger_menu();
     test_pd_trigger_stage_keeps_contract();
+    test_pd_trigger_asleep_row_wakes();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
     test_opp_rail_stale_is_dim();

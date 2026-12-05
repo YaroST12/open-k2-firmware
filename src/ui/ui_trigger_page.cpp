@@ -13,6 +13,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/power_calc.hpp"
+#include "k2/core/held.hpp"
 #include "k2/fastcharge/fastcharge.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -38,7 +39,8 @@ constexpr uint8_t kHeroChars = 5;
 constexpr std::string_view kNoteNoPd = K2_PSV("Charger sent no PD offers");
 constexpr std::string_view kNoteNoLevel = K2_PSV("No level under the K2 limit");
 constexpr std::string_view kNoteOverCap = K2_PSV("Above the K2 limit");
-constexpr std::string_view kNotes[] = {kNoteNoPd, kNoteNoLevel, kNoteOverCap};
+constexpr std::string_view kNoteAsleep = K2_PSV("Charger asleep: OK wakes it");
+constexpr std::string_view kNotes[] = {kNoteNoPd, kNoteNoLevel, kNoteOverCap, kNoteAsleep};
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Trigger note is wider than its line");
 static_assert(fits_px_p(kLabelAdv, text::tools::kLoadAttached, kit::kNoteMaxPx), "the load note is wider than its line");
 
@@ -142,8 +144,22 @@ TriggerPage::Stage TriggerPage::stage() const {
     }
 }
 
+// No live offers, but held ones (a charger that went dark: Rd released, VBUS fell): the NoPd row wakes it on OK.
+bool TriggerPage::asleep() const {
+    const pd::SourceCaps &hc = held::shown_caps();
+    return pdos() == 0 && !load_ && !fc_open() && !pd::is_fake() && !ctx_.ui->link().inline_mode() && hc.valid && hc.num_pdos > 0;
+}
+
+bool TriggerPage::wake() {
+    if (waking_ || !asleep() || !ctx_.ui->wake_source()) return false;
+    waking_ = true;
+    K2LOG("[UI] pd trigger: waking the charger for its offers\n");
+    return true;
+}
+
 bool TriggerPage::row_blocked(trig::Pick p) const {
-    if (load_ || p.kind == trig::Pick::NoPd) return true;
+    if (load_) return true;
+    if (p.kind == trig::Pick::NoPd) return waking_ || !asleep();
     if (p.kind == trig::Pick::Fc) return !model_.available_at(p.index);
     return !Wizard::offer_available(pd::active_caps(), p.index, ctx_.cap_mv);
 }
@@ -167,10 +183,7 @@ void TriggerPage::enter() {
     else if (n > 0 && st.held && st.pos >= 1) pick_ = {trig::Pick::Pd, static_cast<uint8_t>(st.pos - 1)};
     else pick_ = trig::pick_at(0, n);
     waking_ = false;
-    if (n == 0 && !fc_open() && !pd::is_fake() && !link.inline_mode() && setup_state(ctx_).held_pd && ctx_.ui->wake_source()) {
-        waking_ = true;
-        K2LOG("[UI] pd trigger: waking the charger for its offers\n");
-    }
+    (void)wake();
     K2LOG("[UI] pd trigger wizard\n");
 }
 
@@ -243,6 +256,7 @@ void TriggerPage::move(int dir) {
 
 bool TriggerPage::list_ok() {
     if (row_blocked(pick_)) return true;   // the note says why; nothing is sent, no stage opens
+    if (pick_.kind == trig::Pick::NoPd) { (void)wake(); return true; }
     if (pick_.kind == trig::Pick::Fc) {
         model_.select(pick_.index);
         trig::Model::Req r;
@@ -441,6 +455,7 @@ void TriggerPage::update(uint32_t now_ms) {
     load_ = fusb302::trigger_refusal() != pd::TriggerRefusal::None || link.inline_mode();
     const int n = pdos();
     if (n > 0 && waking_) waking_ = false;   // the offers arrived
+    if (n > 0 && pick_.kind == trig::Pick::NoPd) pick_ = trig::pick_at(0, n);   // the cursor on the first offer
     if (pd_) {
         // The offers went away, or a live sink appeared: back to the list (a held contract is released).
         const bool gone = n == 0 || wiz_.cursor >= n;
@@ -451,8 +466,9 @@ void TriggerPage::update(uint32_t now_ms) {
             wiz_.step = WizStep::Offer;
         }
     }
-    // A PD stage open (Value / Confirm / Live): the contract is in use, the driver's linger must not drop Rd under the user.
-    if (pd_) fusb302::sink_in_use();
+    // The page is open on the contract (list or PD stage): it is in use, the driver's linger must not drop Rd under the user.
+    // An FC session owns the lines instead: there the 5 V PD contract may age out as before.
+    if (pd_ || (!fc_open() && !scanning_)) fusb302::sink_in_use();
     if (!ctx_.trig_armed) armed_at_ = 0;
     else if (!armed_at_) armed_at_ = now_ms ? now_ms : 1;
     // The scan results stay up while the release after a scan measures; otherwise the release monitor takes the body.
@@ -505,8 +521,10 @@ void TriggerPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out)
     std::string_view note;
     if (k.kind == trig::Pick::NoPd) {
         out.text = K2_PSV("PD offers");
-        out.tail = p->waking_ ? K2_PSV("waking") : K2_PSV("no PD");
-        note = kNoteNoPd;
+        const bool asleep = p->asleep();
+        out.tail = p->waking_ ? K2_PSV("waking") : asleep ? K2_PSV("asleep") : K2_PSV("no PD");
+        note = asleep ? kNoteAsleep : kNoteNoPd;
+        if (focused && !blocked) out.note = note;   // OK wakes it: the note says so
     } else if (k.kind == trig::Pick::Pd) {
         const pd::SourceCaps &caps = pd::active_caps();
         pdo_line(caps.pdos[k.index], p->line_);
@@ -545,7 +563,7 @@ void TriggerPage::paint_list(uint32_t now_ms) {
     }
     const int n = pdos();
     // A blocked state, the waking word or the K2 limit changes the rows' look: repaint them (the list keeps its place).
-    const uint32_t sig = (load_ ? 2u : 1u) + (waking_ ? 4u : 0u) + 8u * static_cast<uint32_t>(ctx_.cap_mv / 100u) +
+    const uint32_t sig = (load_ ? 2u : 1u) + (waking_ ? 4u : 0u) + (asleep() ? 0x8000'0000u : 0u) + 8u * static_cast<uint32_t>(ctx_.cap_mv / 100u) +
                          65536u * static_cast<uint32_t>(power::max_vbus_mv() / 100);
     if (sig != bsig_) { if (bsig_) ctx_.rows.invalidate(); bsig_ = sig; }
     ctx_.rows.set_count(trig::list_rows(n));
