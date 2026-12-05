@@ -1560,6 +1560,13 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   fastcharge, usb, mainloop, pdtrace, adc, uart2, twin_hw. text -1788 B, bss +64 B, .data unchanged, hot headroom +940 B; static stack
   worst +8 B (7424), ISR sum +8 B (692: dpsniff isr_body frame 40 -> 48). No behaviour change intended. HW check: perf-check on a
   selftest image (LCD stream, dpsniff ISR), a PD soak with the Baseus 140W, a VOOC monitor / SuperVOOC trigger run, a transition capture.
+- **Module state structs, follow-up** (2026-12-05, `k2/state-structs` 47604316..ebfad316 from `k2/integ` aed9f234; full `make -j6
+  K2_WERROR=1 test`, ARM `docker-build K2_WERROR=1`, K2_SELFTEST=1 links; not run on a K2). Charger test session/card store state in
+  g_st; non-zero-default globals folded encoded (zero = default): lcd divider (XOR) + DMA flag (inverted), usb log/HID switches
+  (inverted), uart2 baud and idle_hw saved config (set before first read, so zero-initialised). text -108 B, .data -16 B, bss +20 B, hot
+  headroom +56 B; static stack worst +8 B (7456: lcd flush_ping frame 16 -> 24), ISR sum 692 unchanged. Not kept: fctrig (+428 B text),
+  emk_spoof Mi auth config (+68 B net), usb pull state (+28 B). HW check: LCD paint and DMA, USB log on/off, a UFCS trigger, idle dim/off
+  and a brightness save.
 - **fusb302 driver state in one struct (size lever 5)** (2026-12-05, `k2/fusb302-state` 518dbea8..3fbbc6e6 from `k2/integ` 6e887278;
   full `make -j6 K2_WERROR=1 test`, ARM `docker-build K2_WERROR=1`, K2_SELFTEST=1 links; not run on a K2). Every file-scope global of
   fusb302.cpp / fusb302_cold.cpp, the placement buffers and function statics included, is a member of one constinit `detail::g_st`
