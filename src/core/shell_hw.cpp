@@ -58,36 +58,23 @@
 namespace k2::shell_hw {
 
 namespace detail {
-Remote* g_remote = nullptr;
-Ui* g_ui = nullptr;
-bool g_session = false;        // the host has the port open (DTR) and the link is up
-bool g_fc_started = false;     // a trigger this shell started and has not reset
-bool g_raw_dp = false, g_raw_dm = false;   // a raw level is driven
-std::uint32_t g_silent_until = 0;          // `pd silent` deadline (ms), 0 = not silent
+constinit State g_st;
 }  // namespace detail
 
 namespace {
 
 constexpr std::uint32_t kWriteTimeoutMs = 50;   // a stalled host must not stall the main loop
 
-using detail::g_remote;
-using detail::g_ui;
-using detail::g_session;
-using detail::g_fc_started;
-using detail::g_raw_dp;
-using detail::g_raw_dm;
-using detail::g_silent_until;
+using detail::g_st;
 using detail::kLabAbortMv;
 
-bool g_log_on = false;         // `log on`
-bool g_putting = false;        // put() is part-way through a text: the log tap keeps out of it
 
 // Whole text to the host, waiting briefly for FIFO room (the help text is longer than the FIFO). The wait keeps the 1 ms PD
 // service going through the main loop's idle hook, as a long LCD draw does: a slow or stalled host must not starve PD.
 void put_raw(std::string_view s) {
-    if (!g_session || usb::cdc_hold()) return;
+    if (!g_st.session || usb::cdc_hold()) return;
     const std::uint32_t t0 = systick::millis();
-    g_putting = true;
+    g_st.putting = true;
     while (!s.empty()) {
         const std::uint32_t n = tud_cdc_write(s.data(), static_cast<std::uint32_t>(s.size()));
         s.remove_prefix(n);
@@ -97,7 +84,7 @@ void put_raw(std::string_view s) {
         mainloop::idle_hook();
         if (systick::millis() - t0 > kWriteTimeoutMs) break;
     }
-    g_putting = false;
+    g_st.putting = false;
 }
 
 void put_impl(std::string_view s) {
@@ -117,7 +104,7 @@ inline void put(std::string_view s) { detail::put(s); }
 
 // usb::log tap: one chip log line to the terminal; dropped when the FIFO has no room.
 void tap(std::string_view line) {
-    if (!g_log_on || !g_session || usb::cdc_hold() || g_putting) return;   // a screenshot owns the pipe; or a put() is mid-text
+    if (!g_st.log_on || !g_st.session || usb::cdc_hold() || g_st.putting) return;   // a screenshot owns the pipe; or a put() is mid-text
     while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.remove_suffix(1);
     if (tud_cdc_write_available() < line.size() + 2) return;
     tud_cdc_write(line.data(), static_cast<std::uint32_t>(line.size()));
@@ -133,21 +120,21 @@ const char* fc_reason(remote::Status s) {
 }
 
 void raw_to_hiz_impl() {
-    if (!g_raw_dp && !g_raw_dm) return;
+    if (!g_st.raw_dp && !g_st.raw_dm) return;
     dpdm::set_dp(dpdm::Drive::HiZ);
     dpdm::set_dm(dpdm::Drive::HiZ);
-    g_raw_dp = g_raw_dm = false;
+    g_st.raw_dp = g_st.raw_dm = false;
     dpdm::start_reset();   // 0 V for 500 ms, then passive idle: the charger is back at 5 V
 }
 
 void fc_stop() {
-    g_remote->fc_cmd(remote::kFcReset, 0, 0, 0);
-    g_fc_started = false;
+    g_st.remote->fc_cmd(remote::kFcReset, 0, 0, 0);
+    g_st.fc_started = false;
 }
 
 void silent_end_impl() {
-    if (!g_silent_until) return;
-    g_silent_until = 0;
+    if (!g_st.silent_until) return;
+    g_st.silent_until = 0;
     fusb302::legacy_only(false);
 }
 
@@ -328,12 +315,12 @@ constexpr auto kAllowedOpts = []() {
 
 // Nothing else may own the pins; `drives` adds the rules of the raw `dp`/`dm` commands.
 const char* lab_guard(bool drives) {
-    if (g_ui->ports_busy()) return K2_P("busy (charger test or release running)");
+    if (g_st.ui->ports_busy()) return K2_P("busy (charger test or release running)");
     if (dpsniff::armed() || dpsniff::streaming()) return K2_P("busy (sniff active)");
     if (fctrig::scan_running()) return K2_P("busy (scan running)");
     if (fctrig::ufcs_probe_running()) return K2_P("busy (ufcs probe running)");
     if (drives) {
-        if (g_ui->link().inline_mode()) return K2_P("a sink is attached");
+        if (g_st.ui->link().inline_mode()) return K2_P("a sink is attached");
         if (power::max_vbus_mv() == 0) return K2_P("no power monitor");
         if (loopguard::locked()) return loopguard::kLockText;   // raw D+/D- levels are legacy raises
     }
@@ -386,7 +373,7 @@ const char* lab_accp(const lab::Cmd& c) {
     using I = lab::Id;
     if (const char* why = lab_guard(true)) return why;
     const int retries = c.o.retries ? static_cast<int>(c.o.retries) : kLabDefaultRetries;
-    g_raw_dp = g_raw_dm = true;   // the exchange drives both lines: the session end must release them
+    g_st.raw_dp = g_st.raw_dm = true;   // the exchange drives both lines: the session end must release them
     if (c.id == I::AccpPing) {
         const fctrig::LabXfer r = fctrig::lab_ping(retries);
         Line l(c);
@@ -415,7 +402,7 @@ const char* lab_accp(const lab::Cmd& c) {
                 r = fctrig::lab_xfer(tx, rx, retries);
                 accp_line(c, static_cast<int>(reg), false, rx, r);
             }
-            if (over_abort_mv() && !g_fc_started) return abort_lines();
+            if (over_abort_mv() && !g_st.fc_started) return abort_lines();
         }
     }
     if (c.o.release) raw_to_hiz();
@@ -426,7 +413,7 @@ const char* lab_accp(const lab::Cmd& c) {
 const char* lab_qc_pulse(const lab::Cmd& c) {
     using I = lab::Id;
     if (const char* why = lab_guard(true)) return why;
-    if (!g_raw_dp || !g_raw_dm) return K2_P("set the baseline first: dpdm 0.6 3.3 confirm");
+    if (!g_st.raw_dp || !g_st.raw_dm) return K2_P("set the baseline first: dpdm 0.6 3.3 confirm");
     const bool plus = c.id == I::Qc3pUp || c.id == I::Qc3pDown;
     const bool up = c.id == I::Qc3Up || c.id == I::Qc3pUp;
     const unsigned n = c.na ? c.a[0] : 1;
@@ -488,10 +475,10 @@ const char* lab_engine(const lab::Cmd& c) {
         const fctrig::Fail f = fctrig::start(p, mv, c.o.confirm, false, static_cast<int>(c.a[1]));
         s = f == fctrig::Fail::None ? remote::Status::Ok : f == fctrig::Fail::Busy ? remote::Status::Busy : remote::Status::BadArg;
     } else {
-        s = g_remote->fc_cmd(remote::kFcTrigger, static_cast<std::uint8_t>(p), static_cast<std::uint16_t>(mv),
+        s = g_st.remote->fc_cmd(remote::kFcTrigger, static_cast<std::uint8_t>(p), static_cast<std::uint16_t>(mv),
                              c.o.confirm ? remote::kFcConfirm : 0);
     }
-    if (s == remote::Status::Ok) g_fc_started = true;
+    if (s == remote::Status::Ok) g_st.fc_started = true;
     if (const char* why = fc_reason(s)) return why;
     Line l(c);
     l.u(K2_P("target_mv"), static_cast<unsigned>(mv));
@@ -504,7 +491,7 @@ const char* lab_engine(const lab::Cmd& c) {
 const char* lab_vooc_frames(const lab::Cmd& c) {
     if (const char* why = lab_guard(true)) return why;
     if (fctrig::status().state != fc::State::Idle) return "busy";
-    g_raw_dp = g_raw_dm = true;
+    g_st.raw_dp = g_st.raw_dm = true;
     dpdm::set_dp(dpdm::Drive::Listen);
     dpdm::set_dm(dpdm::Drive::RxPulldown);
     const std::uint32_t to_ms = c.o.timeout_ms ? c.o.timeout_ms : 1000;
@@ -534,8 +521,8 @@ const char* lab_dpdm(const lab::Cmd& c) {
     if (raise && (fctrig::status().state != fc::State::Idle)) return "busy";
     dpdm::set_dp(d0);
     dpdm::set_dm(d1);
-    g_raw_dp = d0 != dpdm::Drive::HiZ;
-    g_raw_dm = d1 != dpdm::Drive::HiZ;
+    g_st.raw_dp = d0 != dpdm::Drive::HiZ;
+    g_st.raw_dm = d1 != dpdm::Drive::HiZ;
     if (c.o.hold_ms) {
         const std::uint32_t t0 = systick::millis();
         while (systick::millis() - t0 < c.o.hold_ms) {
@@ -788,7 +775,7 @@ const char* lab_pd(const lab::Cmd& c) {
 const char* lab_lcd(const lab::Cmd& c) {
     if (c.id == lab::Id::LcdSpi) {
         if (!lcd::set_spi_div(c.a[0])) return K2_P("divider not changed (2, 4 or 8 only, and not while a screenshot or stream is open)");
-        g_ui->repaint(systick::millis());
+        g_st.ui->repaint(systick::millis());
     }
     const unsigned div = lcd::spi_div();
     const lcd::DmaInfo d = lcd::dma_info();
@@ -820,14 +807,14 @@ const char* lab_pdstress(const lab::Cmd& c) {
         s.pace = static_cast<std::uint8_t>(c.o.pace);
         s.max_s = static_cast<std::uint16_t>(c.o.max_s);
         s.max_trans = static_cast<std::uint16_t>(c.o.max_trans);
-        if (g_remote->pdstress_start(s) != remote::Status::Ok) return K2_P("busy (another tool owns the ports)");
+        if (g_st.remote->pdstress_start(s) != remote::Status::Ok) return K2_P("busy (another tool owns the ports)");
     } else if (c.id == I::PdStressStop) {
-        g_remote->pdstress_stop();
+        g_st.remote->pdstress_stop();
     } else if (c.id == I::PdStressResult) {
         std::uint8_t buf[32];
         const std::uint32_t off = c.na ? c.a[0] : 0;
-        const remote::PdStressInfo i = g_remote->pdstress_info();
-        const std::size_t n = off < i.blob_len ? g_remote->pdstress_read(static_cast<std::uint16_t>(off), std::span<std::uint8_t>(buf)) : 0;
+        const remote::PdStressInfo i = g_st.remote->pdstress_info();
+        const std::size_t n = off < i.blob_len ? g_st.remote->pdstress_read(static_cast<std::uint16_t>(off), std::span<std::uint8_t>(buf)) : 0;
         Line l(c, K2_P("pdstress.result"));
         l.u("off", off);
         l.u(K2_P("total"), i.blob_len);
@@ -837,7 +824,7 @@ const char* lab_pdstress(const lab::Cmd& c) {
         return nullptr;
     }
     static constexpr const char* kStates[] = {"idle", K2_P("resuming"), K2_P("running"), K2_P("finished")};
-    const remote::PdStressInfo i = g_remote->pdstress_info();
+    const remote::PdStressInfo i = g_st.remote->pdstress_info();
     Line l(c);
     l.s(K2_P("state"), i.state < 4 ? kStates[i.state] : "?");
     l.u("stop", i.stop);
@@ -878,7 +865,7 @@ const char* lab_run(const lab::Cmd& c) {
     case I::UfcsSet: case I::UfcsShow: case I::UfcsReset: case I::UfcsProbe: case I::UfcsResult: return lab_ufcs_tune(c);
     case I::PdRequest: case I::PdPps: case I::PdAvs: case I::PdEpr: case I::PdGet: case I::PdReread: case I::PdVdm: return lab_pd(c);
     case I::PdHardReset:
-        return g_remote->pd_hard_reset().status == remote::Status::Ok ? nullptr : K2_P("refused (sink attached or busy)");
+        return g_st.remote->pd_hard_reset().status == remote::Status::Ok ? nullptr : K2_P("refused (sink attached or busy)");
     default: return K2_P("not implemented in this firmware (see docs/PROTOCOL_LAB.md)");
     }
 }
@@ -969,7 +956,7 @@ unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return 
 }
 
 [[gnu::noinline]] const char* twin_learn_cmd(const shell::TwinCmd& c) {
-    if (!c.dry && g_ui->ports_busy()) return "busy";
+    if (!c.dry && g_st.ui->ports_busy()) return "busy";
     const twin_hw::Learned l = c.op == shell::TwinOp::Learn ? twin_hw::learn_from_identify(c.name, !c.dry)
                                                             : twin_hw::learn_from_sniff(c.name, !c.dry);
     if (l.how == twin_hw::Learn::Store) return twin::err_name(l.store.err);
@@ -988,7 +975,7 @@ unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return 
     case TwinOp::Status: return twin_status();
     case TwinOp::Cancel: {
         const bool was = twin_hw::live_running() || twin_hw::inline_running();
-        g_ui->cancel_twin();
+        g_st.ui->cancel_twin();
         tput(K2_P("twin cancelled was_running=%u\r\n"), was ? 1u : 0u);
         return nullptr;
     }
@@ -1002,7 +989,7 @@ unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return 
             seqs[n++] = c.seq;
         }
         const twin::live::Refusal r =
-            twin_hw::live_start(std::span<const std::uint8_t>(seqs.data(), n), c.confirm, g_ui->twin_ctx(systick::millis()));
+            twin_hw::live_start(std::span<const std::uint8_t>(seqs.data(), n), c.confirm, g_st.ui->twin_ctx(systick::millis()));
         if (r != twin::live::Refusal::None) return twin::live::name(r);
         g_twin_started = true;
         tput(K2_P("twin run started n=%u (twin status for the verdicts)\r\n"), n);
@@ -1011,7 +998,7 @@ unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return 
     case TwinOp::Learn:
     case TwinOp::LearnSniff: return twin_learn_cmd(c);
     case TwinOp::LearnInline: {
-        const twin_hw::LiveCtx ctx = g_ui->twin_ctx(systick::millis());
+        const twin_hw::LiveCtx ctx = g_st.ui->twin_ctx(systick::millis());
         const pd::IqRefusal r = c.spoof ? twin_hw::inline_start_cable(c.name, !c.dry, c.confirm, ctx, c.spoof_kind == 1, c.spoof_id)
                                         : twin_hw::inline_start(c.name, !c.dry, c.confirm, ctx);
         if (r != pd::IqRefusal::None) return pd::iq_refusal_name(r);
@@ -1021,7 +1008,7 @@ unsigned twin_numbers(std::array<std::uint8_t, twin::kCapacity>& seqs) { return 
     }
     case TwinOp::Rename:
     case TwinOp::Delete: {
-        if (g_ui->ports_busy()) return "busy";
+        if (g_st.ui->ports_busy()) return "busy";
         const twin::Err e = c.op == TwinOp::Rename ? storage::twin_rename(c.seq, c.name) : storage::twin_remove(c.seq);
         return e == twin::Err::Ok ? nullptr : twin::err_name(e);
     }
@@ -1096,22 +1083,22 @@ struct Hw final : shell::Backend {
         put({l.b, l.n});
     }
 
-    void log_stream(bool on) override { g_log_on = on; }
+    void log_stream(bool on) override { g_st.log_on = on; }
 
 #if K2_LAB
     const char* drive(bool dp, dpdm::Drive d) override {
         if (d != dpdm::Drive::HiZ) {
-            if (fctrig::status().state != fc::State::Idle || g_ui->ports_busy()) return "busy";
-            if (g_ui->link().inline_mode()) return K2_P("a sink is attached");
+            if (fctrig::status().state != fc::State::Idle || g_st.ui->ports_busy()) return "busy";
+            if (g_st.ui->link().inline_mode()) return K2_P("a sink is attached");
             if (power::max_vbus_mv() == 0) return K2_P("no power monitor");
             if (loopguard::locked()) return loopguard::kLockText;
         }
         if (dp) {
             dpdm::set_dp(d);
-            g_raw_dp = d != dpdm::Drive::HiZ;
+            g_st.raw_dp = d != dpdm::Drive::HiZ;
         } else {
             dpdm::set_dm(d);
-            g_raw_dm = d != dpdm::Drive::HiZ;
+            g_st.raw_dm = d != dpdm::Drive::HiZ;
         }
         return nullptr;
     }
@@ -1121,15 +1108,15 @@ struct Hw final : shell::Backend {
     }
 
     const char* pd_silent(std::uint32_t seconds) override {
-        if (g_ui->ports_busy()) return "busy";
+        if (g_st.ui->ports_busy()) return "busy";
         fusb302::legacy_only(true);   // blocks 300 ms
-        g_silent_until = systick::millis() + seconds * 1000u;
-        if (!g_silent_until) g_silent_until = 1;
+        g_st.silent_until = systick::millis() + seconds * 1000u;
+        if (!g_st.silent_until) g_st.silent_until = 1;
         return nullptr;
     }
 
     const char* pd_reset() override {
-        return g_remote->pd_hard_reset().status == remote::Status::Ok ? nullptr : K2_P("refused (sink attached or busy)");
+        return g_st.remote->pd_hard_reset().status == remote::Status::Ok ? nullptr : K2_P("refused (sink attached or busy)");
     }
 
     const char* pd_rescan() override {
@@ -1142,14 +1129,14 @@ struct Hw final : shell::Backend {
     const char* pd_silent(std::uint32_t) override { return K2_P("needs a K2_LAB=1 build"); }
     const char* pd_rescan() override { return K2_P("needs a K2_LAB=1 build"); }
     const char* pd_reset() override {
-        return g_remote->pd_hard_reset().status == remote::Status::Ok ? nullptr : K2_P("refused (sink attached or busy)");
+        return g_st.remote->pd_hard_reset().status == remote::Status::Ok ? nullptr : K2_P("refused (sink attached or busy)");
     }
 #endif
 
     const char* fc_trigger(fc::Proto p, int mv, bool confirm) override {
-        const remote::Status s = g_remote->fc_cmd(remote::kFcTrigger, static_cast<std::uint8_t>(p),
+        const remote::Status s = g_st.remote->fc_cmd(remote::kFcTrigger, static_cast<std::uint8_t>(p),
                                                   static_cast<std::uint16_t>(mv), confirm ? remote::kFcConfirm : 0);
-        if (s == remote::Status::Ok) g_fc_started = true;
+        if (s == remote::Status::Ok) g_st.fc_started = true;
         return fc_reason(s);
     }
 
@@ -1165,9 +1152,9 @@ struct Hw final : shell::Backend {
     // The same one-call path as the HID `stop` command (Remote::stop); on top of it the raw D+/D- levels this shell drove go
     // back to Hi-Z, since they are shell state the remote does not know about.
     const char* stop() override {
-        const remote::StopInfo s = g_remote->stop();
-        g_fc_started = false;
-        const bool raw = g_raw_dp || g_raw_dm;
+        const remote::StopInfo s = g_st.remote->stop();
+        g_st.fc_started = false;
+        const bool raw = g_st.raw_dp || g_st.raw_dm;
         if (raw) raw_to_hiz();
         tput(K2_P("stop active=%u vbus=%d fc_release_busy=%u raw=%u\r\n"), static_cast<unsigned>(s.active),
              static_cast<int>(s.vbus_mv), s.fc_release_busy ? 1u : 0u, raw ? 1u : 0u);
@@ -1191,8 +1178,8 @@ struct Hw final : shell::Backend {
             return nullptr;
         }
         if (dpsniff::armed()) return K2_P("a capture is already armed");
-        if (mode == 1 && (g_ui->ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
-                          g_raw_dp || g_raw_dm || g_fc_started)) return "busy";
+        if (mode == 1 && (g_st.ui->ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
+                          g_st.raw_dp || g_st.raw_dm || g_st.fc_started)) return "busy";
         const dpsniff::ArmResult r = mode == 1 ? dpsniff::arm_stream() : dpsniff::arm_synth(rate);
         return r == dpsniff::ArmResult::Ok ? nullptr : r == dpsniff::ArmResult::NoRam ? K2_P("no RAM (net mode or capture)") : "busy";
     }
@@ -1233,18 +1220,18 @@ shell::Shell g_shell{g_hw};
 
 // The session ended: back to 5 V and passive idle.
 void session_end_impl() {
-    g_session = false;
-    g_log_on = false;
+    g_st.session = false;
+    g_st.log_on = false;
     dbg_hw::stop();
 #if K2_SHELL_CMDS
     if (dpsniff::streaming()) dpsniff::cancel();
 #if K2_TWIN
     if (g_twin_started) {
         g_twin_started = false;
-        g_ui->cancel_twin();
+        g_st.ui->cancel_twin();
     }
 #endif
-    if (g_fc_started) fc_stop();
+    if (g_st.fc_started) fc_stop();
     silent_end();
     raw_to_hiz();
 #endif
@@ -1269,18 +1256,18 @@ void session_end() { session_end_impl(); }
 size_t k2::Remote::cdc_stream(std::span<const uint8_t> p, std::span<uint8_t> out) {
     using namespace k2::shell_hw;
     std::uint8_t err = remote::kCdcErrNone;
-    const bool up = detail::g_session;
+    const bool up = g_st.session;
     if (p[0] == remote::kCdcStart || p[0] == remote::kCdcStop) {
         if (p[0] == remote::kCdcStart && !up) err = remote::kCdcErrNoPort;
         else if (stream_set(p[0] == remote::kCdcStop ? 0u : p[1], p[0] == remote::kCdcStop ? 0u : static_cast<unsigned>(p[2] | p[3] << 8), p[0] == remote::kCdcStart && p[4]))
             err = p[0] == remote::kCdcStop ? remote::kCdcErrNotRunning : remote::kCdcErrRunning;
     } else if (p[0] == remote::kCdcLog) {
         if (p[1] && !up) err = remote::kCdcErrNoPort;
-        else g_log_on = p[1] != 0;
+        else g_st.log_on = p[1] != 0;
     }
     out[0] = err;
     out[1] = dbg_hw::running() ? dbg_hw::stream_mask() : 0;
-    out[2] = g_log_on;
+    out[2] = g_st.log_on;
     out[3] = up;
     return remote::kCdcRspBytes;
 }
@@ -1289,8 +1276,8 @@ namespace k2::shell_hw {
 
 void init(Remote& remote, Ui& ui) {
     if (!usbcfg::current.shell) return;
-    g_remote = &remote;
-    g_ui = &ui;
+    g_st.remote = &remote;
+    g_st.ui = &ui;
     dbg_hw::init(remote, ui);
     usb::set_log_tap(tap);
 }

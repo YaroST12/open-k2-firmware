@@ -24,13 +24,19 @@ namespace k2::shell_hw::detail {
 
 inline constexpr int kLabAbortMv = 12000;   // lab commands (no `fc trigger` running) drop the lines above this
 
-extern Remote* g_remote;
-extern Ui* g_ui;
-extern bool g_session;
-extern bool g_fc_started;
-extern bool g_raw_dp;
-extern bool g_raw_dm;
-extern std::uint32_t g_silent_until;
+// The shell's state in one object (one literal-pool base per function); zero-initialised and constinit (shell_hw.cpp), so it
+// stays in .bss.
+struct State {
+    bool session = false;          // the host has the port open (DTR) and the link is up
+    bool fc_started = false;       // a trigger this shell started and has not reset
+    bool raw_dp = false, raw_dm = false;   // a raw level is driven
+    bool log_on = false;           // `log on`
+    bool putting = false;          // put() is part-way through a text: the log tap keeps out of it
+    std::uint32_t silent_until = 0;   // `pd silent` deadline (ms), 0 = not silent
+    Remote* remote = nullptr;
+    Ui* ui = nullptr;
+};
+extern State g_st;
 extern shell::Shell* const g_shell_ptr;
 
 inline bool session_up() { return tud_mounted() && !tud_suspended() && tud_cdc_connected(); }

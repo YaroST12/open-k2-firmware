@@ -29,14 +29,14 @@ K2_HOT void cdc_write_frame(std::span<const std::uint8_t> f) {
 
 K2_HOT void poll() {
     using namespace detail;
-    if (!g_remote) return;
+    if (!g_st.remote) return;
     const bool up = session_up();
     if (!up) {
-        if (g_session) session_end();
+        if (g_st.session) session_end();
         return;
     }
-    if (!g_session) {
-        g_session = true;
+    if (!g_st.session) {
+        g_st.session = true;
 #if K2_SHELL_CMDS
         put("open-k2 shell, 'help' lists the commands\r\n"); // k2-plain: hot file
 #else
@@ -45,11 +45,11 @@ K2_HOT void poll() {
     }
 #if K2_SHELL_CMDS
     // A raw level above 5 V-class signalling is only safe under the monitor's ceiling: drop it if VBUS got there.
-    if (g_raw_dp || g_raw_dm) {
+    if (g_st.raw_dp || g_st.raw_dm) {
         const auto pm = power::read();
-        if (!pm || pm->vbus_mv > power::max_vbus_mv() || (!g_fc_started && pm->vbus_mv > kLabAbortMv) || loopguard::locked()) raw_to_hiz();
+        if (!pm || pm->vbus_mv > power::max_vbus_mv() || (!g_st.fc_started && pm->vbus_mv > kLabAbortMv) || loopguard::locked()) raw_to_hiz();
     }
-    if (g_silent_until && static_cast<std::int32_t>(systick::millis() - g_silent_until) >= 0) silent_end();
+    if (g_st.silent_until && static_cast<std::int32_t>(systick::millis() - g_st.silent_until) >= 0) silent_end();
     std::array<char, 32> buf;
     for (std::uint32_t n; (n = tud_cdc_read(buf.data(), buf.size())) > 0;) {
         idle_hw::request(true, systick::millis());   // typed input is a command: wake the screen, full clock for the lab timing
