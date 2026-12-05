@@ -808,15 +808,8 @@ void HomePage::paint_box(int bi, const Frame &f) {
                            p.kind == hm::ProtoKind::Pps || p.kind == hm::ProtoKind::Avs;
         if (shown && is_pd) {
             // the charger's top level in the protocol row's own format ("20V5A", "3.3-21V 5A")
-            hm::ProtoInfo top = p;
-            if (p.kind == hm::ProtoKind::PdFixed || p.kind == hm::ProtoKind::PdEpr) {
-                top.mv = p.max_mv ? p.max_mv : p.mv;
-                top.measured = false;
-            } else if (!p.lo_mv || !p.hi_mv) {
-                top.lo_mv = top.hi_mv = p.hi_mv ? p.hi_mv : p.mv;
-            }
             hm::ProtoText pt;
-            hm::format_proto(top, pt);
+            hm::format_proto(hm::top_offer(p), pt);
             sb[0].put(pt.value.view());
             fit_right(0, sb[0].view(), ink);
         } else if (shown && p.kind != hm::ProtoKind::None) {

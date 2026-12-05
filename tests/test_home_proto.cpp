@@ -348,7 +348,39 @@ static void test_shell_label_and_home_row_agree_on_a_live_session() {
     CHECK_EQ(static_cast<int>(derive_proto(none).kind), static_cast<int>(ProtoKind::None));
 }
 
+// Home's PD box names the charger's highest-voltage offer with that offer's own current (user, 2026-12-05): a ZIMI whose
+// 20 V offer is 2 A reads "20V2A", never the 3 A of its lower offers. An APDO wins only when it reaches higher.
+static pd::Pdo apdo(pd::PdoType t, uint16_t lo, uint16_t hi, uint16_t ma, uint32_t mw = 0) {
+    pd::Pdo p;
+    p.type = t; p.raw = 1; p.min_mv = lo; p.max_mv = hi; p.max_ma = ma; p.max_mw = mw;
+    return p;
+}
+static std::string top_text(const pd::SourceCaps &c, uint8_t pos, uint16_t mv) {
+    ProtoText t;
+    format_proto(top_offer(derive_proto(pd_source(c, pos, mv))), t);
+    return std::string(t.value.view());
+}
+static void test_pd_box_names_the_highest_voltage_offer() {
+    pd::SourceCaps z;   // ZIMI: 5/9/12/15V 3A, 20V 2A, PPS 5-11V 3A, PPS 5-20V 2A
+    z.valid = true; z.num_pdos = 7;
+    z.pdos[0] = fixed(5000, 3000); z.pdos[1] = fixed(9000, 3000); z.pdos[2] = fixed(12000, 3000); z.pdos[3] = fixed(15000, 3000);
+    z.pdos[4] = fixed(20000, 2000);
+    z.pdos[5] = apdo(pd::PdoType::Pps, 5000, 11000, 3000);
+    z.pdos[6] = apdo(pd::PdoType::Pps, 5000, 20000, 2000);
+    CHECK_STR(top_text(z, 1, 5000).c_str(), "20V2A");    // on a 5 V contract
+    CHECK_STR(top_text(z, 6, 9000).c_str(), "20V2A");    // on a PPS contract
+    pd::SourceCaps p = z;   // a PPS above every fixed offer: its own max V and max A
+    p.pdos[6] = apdo(pd::PdoType::Pps, 3300, 21000, 5000);
+    CHECK_STR(top_text(p, 1, 5000).c_str(), "21V5A");
+    const pd::SourceCaps e = caps_epr();   // EPR fixed 28V 5A ties the AVS 28V: the fixed offer
+    CHECK_STR(top_text(e, 4, 20000).c_str(), "28V5A");
+    pd::SourceCaps a = z;   // an AVS above: 140 W at 28 V is 5 A
+    a.num_pdos = 8; a.pdos[7] = apdo(pd::PdoType::Avs, 15000, 28000, 0, 140000);
+    CHECK_STR(top_text(a, 1, 5000).c_str(), "28V5A");
+}
+
 int main() {
+    test_pd_box_names_the_highest_voltage_offer();
     test_shell_label_and_home_row_agree_on_a_live_session();
     test_inline_vooc_session_shows_measured_level_and_current();
     test_pd_fixed();

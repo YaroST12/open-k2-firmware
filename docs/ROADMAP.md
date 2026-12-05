@@ -1554,6 +1554,10 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   `runs/ct-settings/png`. HW check: K2 > Charger test opens the page, Back lands on the row; Tests > Settings opens it, change
   Test level to Deep, Back: the preset counts and Review's Depth follow (the Tests Depth row is gone); help follows cursor and editor value in all four rotations; Wake port toggles the
   idle Rd (`k2_remote` state); `k2_remote page ctsettings` opens it over the K2 page.
+- **Home PD CHG/SNK box: highest-voltage offer with its own current** (2026-12-05, `k2/ct-settings`; host only, **not verified
+  on hardware**). The charger line read max V and max A from different offers ("20V3A" on a ZIMI whose 20V offer is 2A); now
+  `hm::top_offer` shows the top offer (a fixed one on a tie, an APDO only when higher; EPR counts): ZIMI "20V2A". HW check: the
+  ZIMI on the top port, Home box PD reads 20V2A.
 - **Selftest pd_codec / pd_sink / sweep_sum slower on 1.3.0-1120** (2026-12-05, `k2/perf-regress`; static only). The
   K2_SELFTEST=1 hot block ends 4 KB short of 0x08040000 (was 36 KB at 97820ce5), so unpinned callees fell past the window:
   make_caps, pd::apple_model/vendor_find (pd_codec), report_card Out::u/ch/str (sweep_sum, since size-ct 63f02103),
