@@ -106,10 +106,10 @@ constexpr bool is_full(const Outcome& o) {
 }
 
 // The one colour rule of a prediction, shared by the Sink library list marker and its detail page: Full (green) when the device
-// gets all it needs (is_full), else by power against what it wants (twin::grade): Partial (amber) from 60 %, Poor (red) below and
-// with no contract. All the watts with a capability mismatch (a 5 V device asking for more) is Partial.
+// is the limit or nothing holds it back (a 5 V device with Higher Capability set included: the K2 shows "device max" there), else by
+// power against what it wants (twin::grade): Partial (amber) from 60 %, Poor (red) below and with no contract.
 constexpr Grade rating(const Outcome& o) {
-    if (is_full(o)) return Grade::Full;
+    if (o.kind != Kind::None && (o.limiter == Limiter::None || o.limiter == Limiter::Device)) return Grade::Full;
     const Grade g = grade(o, o.want_mw);   // Poor with no contract
     return g == Grade::Full ? Grade::Partial : g;
 }

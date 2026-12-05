@@ -154,10 +154,11 @@ void test_rating() {
     // A device that needs more than 5 V (higher capability) on a 5 V-only charger: capability mismatch, red.
     const Outcome mm = predict(twin_of({fx(5000, 3000) | 1u << 28, fx(9000, 3000)}), caps_of({fx(5000, 3000)}), {});
     CHECK_EQ(int(present::rating(mm)), int(Grade::Poor));
-    // 5 V 3 A with higher capability (needs more than vSafe5V) on that charger: all 15 W, yet a mismatch: amber.
-    const Outcome hc = predict(twin_of({fx(5000, 3000) | 1u << 28}), c65, {});
+    // The real 5 V 3 A word (0x3601912C: dual-role, Higher Capability) on that charger: all 15 W, the device the limit: green.
+    const Outcome hc = predict(twin_of({0x3601912Cu}), c65, {});
     CHECK_EQ(hc.mismatch, true);
-    CHECK_EQ(int(present::rating(hc)), int(Grade::Partial));
+    CHECK_EQ(int(hc.limiter), int(Limiter::Device));
+    CHECK_EQ(int(present::rating(hc)), int(Grade::Full));
     // 36 W of a 55 W wish: amber; 15 W of 55 W: red; no contract: red.
     CHECK_EQ(int(present::rating(pps(12000, 3000, 55, Limiter::Charger))), int(Grade::Partial));
     CHECK_EQ(int(present::rating(pps(5000, 3000, 55, Limiter::Charger))), int(Grade::Poor));
