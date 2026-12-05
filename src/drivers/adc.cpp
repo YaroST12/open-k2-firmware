@@ -55,10 +55,14 @@ constexpr std::uint8_t kRippleChannel = 1;
 constexpr std::uint32_t kSample239 = 7;
 
 alignas(4) std::uint16_t g_dma[kScanSweeps * kSlots];
-std::optional<Reading> g_reading;
-std::uint32_t g_start_ms;
-bool g_ready;
-bool g_released;   // PA2/PA3 belong to another driver: no scan, no conversions
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool ready{};
+    bool released{};   // PA2/PA3 belong to another driver: no scan, no conversions
+    std::uint32_t start_ms{};
+    std::optional<Reading> reading{};
+};
+constinit ModuleState g_st;
 
 void set_sample_time(std::uint8_t channel, std::uint32_t code) {
     AdcRegs& a = adc1();
@@ -110,7 +114,7 @@ void start_scan() {
               AdcRegs::CTRL2_EXTSEL_SWSTART | AdcRegs::CTRL2_TSVREN;
     systick::delay_us(5);   // ADC wake-up time
     a.CTRL2 |= AdcRegs::CTRL2_SWSTART;
-    g_start_ms = systick::millis();
+    g_st.start_ms = systick::millis();
 }
 
 bool calibrate() {
@@ -126,7 +130,7 @@ bool calibrate() {
 }  // namespace
 
 bool init() {
-    if (g_ready) return true;   // the Rd comeback samples the aux rail early: the boot trace's init then finds the scan running
+    if (g_st.ready) return true;   // the Rd comeback samples the aux rail early: the boot trace's init then finds the scan running
     reg::Crm& c = reg::crm();
     c.APB2EN |= reg::Crm::APB2EN_GPIOA | kApb2enAdc1;
     c.AHBEN |= kAhbenDma1;
@@ -136,44 +140,44 @@ bool init() {
                                pins::adc_dm, pins::adc_ntc})
         pin.mode(reg::Mode::Analog);
 
-    g_ready = calibrate();
-    if (g_ready) start_scan();
-    K2LOG("[ADC] init %s adcclk=%dHz ring=%dx%d\n", g_ready ? "ok" : K2_P("CAL FAILED"),
+    g_st.ready = calibrate();
+    if (g_st.ready) start_scan();
+    K2LOG("[ADC] init %s adcclk=%dHz ring=%dx%d\n", g_st.ready ? "ok" : K2_P("CAL FAILED"),
                  static_cast<int>(kAdcClockHz), static_cast<int>(kScanSweeps), static_cast<int>(kSlots));
-    return g_ready;
+    return g_st.ready;
 }
 
 void release_dpdm_pins() {
-    if (g_released) return;
-    g_released = true;
-    if (g_ready) stop();
-    g_reading.reset();
+    if (g_st.released) return;
+    g_st.released = true;
+    if (g_st.ready) stop();
+    g_st.reading.reset();
     pins::adc_dm.mode(reg::Mode::InFloating);
     pins::adc_dp.mode(reg::Mode::InFloating);
 }
 
 void reclaim_dpdm_pins() {
-    if (!g_released) return;
+    if (!g_st.released) return;
     pins::adc_dm.mode(reg::Mode::Analog);
     pins::adc_dp.mode(reg::Mode::Analog);
-    g_released = false;
-    if (g_ready) start_scan();
+    g_st.released = false;
+    if (g_st.ready) start_scan();
 }
 
 K2_HOT void poll() {
-    if (!g_ready || g_released) return;
+    if (!g_st.ready || g_st.released) return;
     // 100 sweeps x 8 slots x 252 cycles / 15 MHz = 13.4 ms until the ring has been filled once.
-    if (systick::millis() - g_start_ms < 15) return;
+    if (systick::millis() - g_st.start_ms < 15) return;
     asm volatile("" ::: "memory");
     Raw avg;
     average_sweeps(g_dma, avg);
-    g_reading = make_reading(avg);
+    g_st.reading = make_reading(avg);
 }
 
-K2_HOT std::optional<Reading> read() { return g_reading; }
+K2_HOT std::optional<Reading> read() { return g_st.reading; }
 
 K2_HOT bool latest_cc(std::uint16_t& cc1_raw, std::uint16_t& cc2_raw) {
-    if (!g_ready || g_released || systick::millis() - g_start_ms < 15) return false;
+    if (!g_st.ready || g_st.released || systick::millis() - g_st.start_ms < 15) return false;
     const std::uint32_t left = dma1().ch[0].DTCNT;          // transfers still to go in this lap of the ring
     if (left == 0 || left > kScanSweeps * kSlots) return false;
     const std::uint32_t written = kScanSweeps * kSlots - left;
@@ -185,7 +189,7 @@ K2_HOT bool latest_cc(std::uint16_t& cc1_raw, std::uint16_t& cc2_raw) {
 }
 
 K2_HOT bool latest_dpdm(std::int32_t& dp_mv, std::int32_t& dm_mv) {
-    if (!g_ready || g_released || systick::millis() - g_start_ms < 15) return false;
+    if (!g_st.ready || g_st.released || systick::millis() - g_st.start_ms < 15) return false;
     const std::uint32_t left = dma1().ch[0].DTCNT;
     if (left == 0 || left > kScanSweeps * kSlots) return false;
     const std::uint32_t written = kScanSweeps * kSlots - left;
@@ -206,7 +210,7 @@ K2_HOT bool latest_dpdm(std::int32_t& dp_mv, std::int32_t& dm_mv) {
 }
 
 bool sweep_all(RawAll& out) {
-    if (!g_ready || g_released) return false;
+    if (!g_st.ready || g_st.released) return false;
     stop();
     AdcRegs& a = adc1();
     a.CTRL1 = 0;
@@ -239,7 +243,7 @@ void log_raw() {
 }
 
 K2_HOT std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out, std::uint8_t sample_code) {
-    if (!g_ready || g_released) return 0;
+    if (!g_st.ready || g_st.released) return 0;
     if (sample_code > 7) sample_code = 7;
     stop();
     AdcRegs& a = adc1();
