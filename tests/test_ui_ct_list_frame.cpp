@@ -26,6 +26,7 @@
 #include "k2/ui/kit.hpp"
 #include "k2/pd/emrec.hpp"
 #include "k2/pd/emlib.hpp"
+#include "k2/ui/ui_viewport.hpp"
 
 using namespace k2;
 
@@ -64,12 +65,8 @@ static int slot_top(int slot, int open_slot, int y0) {
 // (12x12), clipped to the viewport's destination — exactly what ContentViewport::native_rect computes.
 static Rect marker_phys(Ui& ui, int lx, int ly) {
     const Layout lay = compute_layout(orientation_for(ui.rotation()).edge, kSlotCenters, kSlotLens, kPanelThickness);
-    const Rect &d = lay.content;
-    const int px = d.x + lx * d.w / 224;
-    const int py = d.y + ly * d.h / 240;
-    return {static_cast<int16_t>(px), static_cast<int16_t>(py),
-            static_cast<int16_t>(std::min<int>(kit::kMarkSize, d.x + d.w - px)),
-            static_cast<int16_t>(std::min<int>(kit::kMarkSize, d.y + d.h - py))};
+    ContentViewport vp(lay.twin_content, ui.context().content.w, ui.context().content.h);   // the twin-rail map the page paints through
+    return ContentViewport::native_rect({static_cast<int16_t>(lx), static_cast<int16_t>(ly), kit::kMarkSize, kit::kMarkSize});
 }
 // Every visible row's selection square must show all four edges in the marker colour
 // (kFocus on the picked row's solid square, kDim on the others' hollow frame).

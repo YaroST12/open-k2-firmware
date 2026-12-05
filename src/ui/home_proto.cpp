@@ -20,11 +20,18 @@ ProtoInfo from_pd(const ProtoSource &s) {
     p.kind = ProtoKind::PdFixed;
     const pd::SourceCaps *c = s.caps;
     const bool have_caps = c && c->valid && c->num_pdos > 0;
-    uint32_t top = 0;
+    uint32_t top = 0, top_ma = 0;
+    bool top_fixed = false;
     if (have_caps)
-        for (int i = 0; i < c->num_pdos && i < static_cast<int>(pd::kMaxPdos); i++)
-            top = c->pdos[i].max_mv > top ? c->pdos[i].max_mv : top;
-    if (top) p.max_mv = top;
+        for (int i = 0; i < c->num_pdos && i < static_cast<int>(pd::kMaxPdos); i++) {
+            // the highest-voltage offer and its own current: a fixed offer wins a tie with an APDO (Home's PD box, "20V2A")
+            const pd::Pdo &o = c->pdos[i];
+            const bool fx = o.type == pd::PdoType::Fixed;
+            uint32_t ma = o.max_ma;
+            if (!ma && o.max_mw && o.max_mv) { ma = math::mul_div_u32(o.max_mw, 1000u, o.max_mv); ma = ma > kCableMaxMa ? kCableMaxMa : ma; }
+            if (o.max_mv > top || (o.max_mv == top && fx && (!top_fixed || ma > top_ma))) { top = o.max_mv; top_ma = ma; top_fixed = fx; }
+        }
+    if (top) { p.max_mv = top; p.top_ma = top_ma; }
     // No PDO at the Request's position (caps missed at boot, sniffed later, or the position beyond
     // the list): the RDO layout is a guess - a PPS voltage would read as a max current ("PD
     // 0V5.82A"). Show the measured level and no current, never a guessed value. A Request repeated

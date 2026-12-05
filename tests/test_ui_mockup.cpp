@@ -305,28 +305,32 @@ int main() {
         ui.configure_rotation(!locked0, rot0);
         ui.set_rotation(rot0, t); t += 200;
     }
-    go_row(SettingsPage::kSweepRow); render(ui, t, "settings_sweep");   // the widest name, closed then open
-    kk(Button::Ok); kk(Button::Plus); kk(Button::Plus); render(ui, t, "k2_sweep_edit");   // Phone
-    kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
+    go_row(SettingsPage::kCtRow); render(ui, t, "settings_ct");   // the Charger test row: chevron and its note
     go_row(SettingsPage::kLongBackRow); render(ui, t, "settings_longback");
-    go_row(SettingsPage::kUnitsRow - 2); render(ui, t, "settings_wake");
-    {   // Test level: each level closed, then the editor open on it (Light < Medium < Deep)
-        static const char *const kLv[3][2] = {{"settings_level_light", "settings_level_light_edit"},
-                                              {"settings_level_medium", "settings_level_medium_edit"},
-                                              {"settings_level_deep", "settings_level_deep_edit"}};
-        go_row(SettingsPage::kUnitsRow - 1);
-        kk(Button::Ok); kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);   // Light
-        for (int l = 0; l < 3; l++) {
-            render(ui, t, kLv[l][0]);
-            kk(Button::Ok); render(ui, t, kLv[l][1]);
-            kk(Button::Plus); kk(Button::Ok);
-        }
-        kk(Button::Ok); kk(Button::Minus); kk(Button::Ok);   // back to Medium, the default
+    {   // The charger test settings: every row with every value (the help window under the rows), editors open on each value
+        go_row(SettingsPage::kCtRow);
+        kk(Button::Ok);
+        render(ui, t, "ctset_level");                                           // Test level, Medium (the default)
+        kk(Button::Ok); kk(Button::Minus); render(ui, t, "ctset_level_light_edit");
+        kk(Button::Plus); render(ui, t, "ctset_level_medium_edit");
+        kk(Button::Plus); render(ui, t, "ctset_level_deep_edit");               // the longest help (3 lines), + dim
+        kk(Button::Minus); kk(Button::Ok);                                      // back to Medium
+        kk(Button::Plus); render(ui, t, "ctset_sweep");                         // Sweep step, 200mV
+        kk(Button::Ok); render(ui, t, "ctset_sweep_200_edit");
+        kk(Button::Plus); render(ui, t, "ctset_sweep_100_edit");
+        kk(Button::Plus); render(ui, t, "ctset_sweep_phone_edit");              // 4 help lines
+        kk(Button::Plus); render(ui, t, "ctset_sweep_20_edit");
+        kk(Button::Minus); kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
+        const bool units0 = uiprefs::legacy_units_shown;
+        uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();
+        kk(Button::Plus); render(ui, t, "ctset_units_off");
+        kk(Button::Ok); render(ui, t, "ctset_units_on");
+        uiprefs::legacy_units_shown = units0; ui.charger_test_legacy_changed();
+        kk(Button::Plus); render(ui, t, "ctset_wake_off");
+        kk(Button::Ok); render(ui, t, "ctset_wake_on");                         // 4 help lines
+        kk(Button::Ok);
+        kk(Button::Back);                                                       // the K2 page again, on the Charger test row
     }
-    go_row(SettingsPage::kUnitsRow); render(ui, t, "settings_units");
-    uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();   // the fresh K2's default
-    render(ui, t, "settings_units_off");
-    uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
     go_row(SettingsPage::kDisplayRow); render(ui, t, "k2_display");
     kk(Button::Ok); render(ui, t, "k2_brightness_edit");   // at 100 %: + dim
     kk(Button::Back);
@@ -364,7 +368,7 @@ int main() {
     ui.goto_page(uint8_t(Page::Lines), t + 100);   // leave and re-enter so the page re-reads the switch
     ui.goto_page(uint8_t(Page::ChargerTest), t + 100); render(ui, t, "ct_setup_hidden");
     for (int i = 0; i < ct::kMaxSteps; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, t);
-    for (int i = 0; i < 5; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t);
+    for (int i = 0; i < 4; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t);
     ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // Custom
     render(ui, t, "ct_custom_hidden");
     ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;

@@ -49,8 +49,8 @@ var K2Proto = (function () {
   var ID_OP_EXT = 3, ID_DRP_WHY = [[1, "cc-toggle"], [2, "sink-pdo"], [4, "drp-bit"]];
   // Rotation pages 0..6; while a submenu is open GET_STATE.page is 7 + index into MENUS (include/k2/ui/ui_types.hpp).
   var PAGES = ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple"];
-  var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat"];
-  var SETTINGS_MENUS = ["usblink", "autorotate", "memory", "display"];
+  var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings"];
+  var SETTINGS_MENUS = ["usblink", "autorotate", "memory", "display", "ctsettings"];
   function pageName(i) {
     if (i < PAGES.length) return PAGES[i];
     var k = i - PAGES.length;
@@ -824,7 +824,7 @@ var K2Proto = (function () {
     { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
     { key: "legacy_units", label: "Huawei/Samsung", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
-    { key: "sweep_resolution", label: "Sweep resolution", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
+    { key: "sweep_resolution", label: "Sweep step", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
     { key: "long_back", label: "Long Back", kind: "pick", min: 0, max: 6,
       choices: ["Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2"] },
     { key: "home_box_1", label: "Home box 1", kind: "pick", min: 0, max: 9, choices: SET_HOME_BOXES },

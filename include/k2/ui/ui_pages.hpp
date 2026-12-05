@@ -384,7 +384,7 @@ public:
     bool avs_sweep_on() const { return options_.avs_sweep; }
     void set_avs_sweep(bool on) { options_.avs_sweep = on; }
     charger_test::Level level() const { return options_.level; }
-    // Settings > Sweep resolution: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
+    // Settings > Sweep step: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
     ctsweep::Depth sweep_depth() const { return options_.sweep_depth; }
     void set_sweep_depth(ctsweep::Depth d) { options_.sweep_depth = d; invalidate_confirmation(); }
     void set_level(charger_test::Level l);   // with_level: the level and both deep sweeps; a START armed on the old plan is disarmed
@@ -1303,18 +1303,17 @@ public:
     int selected() const { return sel_; }
     bool editing() const { return editing_; }
     // ui_pages.cpp static_asserts these against its K2Row enum (no Screenshot row since 2026-12-05: screenshots always allowed).
-    static constexpr int kRows = 41;
-    static constexpr int kUnitsRow = 6;   // Huawei/Samsung: FCP, SCP, AFC in the charger test
-    static constexpr int kSweepRow = 7;   // Sweep resolution of the deep sweeps
-    static constexpr int kLongBackRow = 8;
-    static constexpr int kDisplayRow = 10;     // Brightness, the Display section's first row
-    static constexpr int kHomeBoxesRow = 14;   // Box 1
-    static constexpr int kResetBoxesRow = 17;
-    static constexpr int kMemoryRow = 19;      // Stack now
-    static constexpr int kScrubRow = 28;
-    static constexpr int kSystemRow = 30;      // USB link (the System section's first row)
-    static constexpr int kDiagRow = 35;        // FUSB302: the row Diag's id (remote "page diag") opens on
-    static constexpr int kBootRow = 40;
+    static constexpr int kRows = 38;
+    static constexpr int kCtRow = 4;           // Charger test: opens the charger test settings (CtSettingsPage)
+    static constexpr int kLongBackRow = 5;
+    static constexpr int kDisplayRow = 7;      // Brightness, the Display section's first row
+    static constexpr int kHomeBoxesRow = 11;   // Box 1
+    static constexpr int kResetBoxesRow = 14;
+    static constexpr int kMemoryRow = 16;      // Stack now
+    static constexpr int kScrubRow = 25;
+    static constexpr int kSystemRow = 27;      // USB link (the System section's first row)
+    static constexpr int kDiagRow = 32;        // FUSB302: the row Diag's id (remote "page diag") opens on
+    static constexpr int kBootRow = 37;
     // The row a retired menu id opens the K2 page on (Autorotate, Display, Home boxes, Memory, Diag); -1 for any other menu.
     static int alias_row(Menu m);
     // The kit identity block (K2 tag, version in font 24, uptime/USB line) y0..63, the list under it.
@@ -1345,14 +1344,50 @@ private:
     memstat::Snapshot mem_{};
     uint32_t armed_at_ = 0;               // Reset boxes armed (the CONFIRM pill) since then; 0 = not armed
     uint8_t static_step_ = 0;
-    uint8_t ct_level_ = 0;                // Test level: the stored default (uiprefs::Prefs::ct_level), read once in enter()
-    uint8_t sweep_depth_ = 1;             // Sweep resolution: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
-    uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read: a remote write re-reads them
+    uint8_t epoch_ = 0;                   // settings::remote_epoch at the last paint: a remote write repaints the rows
     bool editing_ = false;                // the focused value row is open
-    void sync_stored();                   // re-reads them after a remote write (update and on_event)
+    void sync_stored();                   // repaints the rows after a remote write (update and on_event)
     mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once
     mutable char tail_[24];               // the row being built: its tail text
     mutable char note_[memstat::kFooterMax + 1];   // and its note (FS free when the store is low)
+};
+
+// Charger test settings (K2 page > Charger test, and the charger test's Tests > Settings; one page, Back returns to the opener):
+// Test level and Sweep step (kit value editors), Huawei/Samsung and Wake port (OK toggles), four one-line rows over the kit help
+// window (kit::paint_help) that explains the focused row's shown value. Lab runs/ui-ct-settings (user 2026-12-05).
+class CtSettingsPage final : public PageBase {
+public:
+    enum class Row : uint8_t { Level, Sweep, Units, Wake, Count };
+    static constexpr int kRows = static_cast<int>(Row::Count);
+    explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup, Icon::Bolt) {}
+    void enter() override;
+    void leave() override;
+    void draw_static() override;
+    void update(uint32_t now_ms) override;
+    bool on_event(Event e) override;
+    Strip labels() const override;
+    void invalidate() override { ctx_.rows.invalidate(); forget_help(); }
+    int selected() const { return sel_; }
+    bool editing() const { return editing_; }
+    // The help window's head value and lines for the focused row as shown (host tests read what the page paints).
+    struct Help { const char *name, *value; const char *const *lines; int n; };
+    Help help() const;
+    static constexpr int16_t kHelpY = kit::kBodyY + kRows * kit::kRowH;   // the help window's rule, right under the rows
+private:
+    static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
+    Row row() const { return static_cast<Row>(sel_); }
+    int value_index() const;              // the shown value's place in the row's -/+ order
+    int value_count() const;
+    void step(int dir);                   // one -/+ step, applied at once (RAM only)
+    void commit();                        // closes the editor; one flash write when the value changed
+    void sync_stored();                   // re-reads the stored level and sweep step after a remote write
+    int sel_ = 0;
+    bool editing_ = false;
+    uint8_t level_ = 0;                   // Test level: the stored default (uiprefs::Prefs::ct_level)
+    uint8_t depth_ = 1;                   // Sweep step: the stored one (uiprefs::Prefs::sweep_depth)
+    uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read
+    uint32_t help_sig_[kit::kHelpSlots] = {};   // the help window's slots on screen (0: paint it)
+    void forget_help() { for (uint32_t &s : help_sig_) s = 0; }
 };
 
 // USB link (opened from Settings): USB is off by default; HID (logs and remote), [Network] and WebUSB are switched

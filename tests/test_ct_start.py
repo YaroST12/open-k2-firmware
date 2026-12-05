@@ -397,7 +397,7 @@ class LevelOption(unittest.TestCase):
 
 
 class ReviewCursor(unittest.TestCase):
-    """START is Review's only row (row 0), and Tests's All tests preset is row 1 (under Depth): the walker expects the
+    """START is Review's only row (row 0), and Tests's All tests preset is row 0: the walker expects the
     firmware's own kStartRow after a pick on Cable and kPresetFirst on Tests."""
 
     def test_the_walker_expects_the_firmware_start_row(self):
@@ -405,12 +405,12 @@ class ReviewCursor(unittest.TestCase):
         import ui_walk
         src = (Path(__file__).resolve().parent.parent / "src" / "ui" / "ui_charger_test.cpp").read_text()
         m_start = re.search(r"constexpr int kStartRow = (\d+);", src)
-        m_alg = re.search(r"constexpr int kFamilyCount = \d+, kDepthRow = (\d+), kPresetFirst = (\d+),", src)
+        m_alg = re.search(r"constexpr int kFamilyCount = \d+, kPresetFirst = (\d+), kPresets = \d+, kCustomRow = (\d+),", src)
         self.assertIsNotNone(m_start)
         self.assertIsNotNone(m_alg)
         self.assertEqual(ui_walk.START_ROW, int(m_start.group(1)))
-        self.assertEqual(ui_walk.ALG_DEPTH_ROW, int(m_alg.group(1)))
-        self.assertEqual(ui_walk.ALG_ALL_ROW, int(m_alg.group(2)))
+        self.assertEqual(ui_walk.ALG_ALL_ROW, int(m_alg.group(1)))
+        self.assertEqual(ui_walk.ALG_CUSTOM_ROW, int(m_alg.group(2)))
         self.assertIs(ct_start.START_ROW, ui_walk.START_ROW)
 
 

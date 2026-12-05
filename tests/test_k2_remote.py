@@ -2765,7 +2765,7 @@ class SettingsCommand(unittest.TestCase):
         self.assertEqual(t["screen_off"], "5 min")
         self.assertEqual(r["usb_now"], "HID")
         out = kr.render("settings", r)
-        self.assertIn("Sweep resolution", out)
+        self.assertIn("Sweep step", out)
         self.assertIn("replug to apply", out)
 
     def test_set_by_word_or_number(self):

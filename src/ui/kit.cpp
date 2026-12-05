@@ -305,13 +305,15 @@ void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint1
 
 void RowList::init(const Surface &s, int16_t y, RowFn fn, void *ctx) { bind(s, y, fn, ctx, 0, 0); }
 
-void RowList::bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x) {
+void RowList::bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x, int max_rows) {
     const bool rebind = ctx != ctx_;
     surf_ = s; y_ = y; fn_ = fn; ctx_ = ctx;
     dense_ = dense_pitch != 0;
+    fixed_ = max_rows > 0;
     pitch_ = dense_ ? dense_pitch : kRowH;
     col2_x_ = col2_x;
     int rows = (kFooterY - y - extra()) / pitch_;
+    if (fixed_ && rows > max_rows) rows = max_rows;
     if (rows > ListView::kMaxRows) rows = ListView::kMaxRows;
     list_.init(s, 0, y, 1, pitch_, rows, kSmall, draw_row_cb, this);
     list_.set_row_sig(row_sig_cb, this);
@@ -336,6 +338,40 @@ void RowList::fill_gap() const {
 void RowList::clear_body_around(const Surface &s) {
     gfx_fill(s, 0, kBelowBar, s.w, static_cast<int16_t>(kBodyY - kBelowBar), kBg);
     gfx_fill(s, 0, kListBottom, s.w, static_cast<int16_t>(kFooterY - kListBottom), kBg);
+}
+
+// ---- HelpBox ---------------------------------------------------------------------------------------------------------------
+bool paint_help(const Surface &s, int16_t y, const char *name, const char *value, const char *const *lines, int n,
+                uint32_t (&sig)[kHelpSlots], PaintBudget *bg) {
+    if (n > kHelpLines) n = kHelpLines;
+    StrBuf<32> head;
+    head.put(name).put(": ").put(value);
+    constexpr int16_t w = kHelpX + kHelpMaxPx;   // the ground: x0 .. the widest line's end (the page clears the rest once)
+    for (int k = 0; k < kHelpSlots; k++) {
+        TextRun run{kHelpX, 0, &kLabelFont, {}, kText};
+        int16_t top, h;
+        if (k == 0) {
+            run.y = static_cast<int16_t>(y + kHelpHeadDy);
+            run.text = head.view();
+            run.ink = kFocus;
+            top = static_cast<int16_t>(y + kHelpRuleH);
+            h = kHelpBodyDy - kHelpRuleH;
+        } else {
+            top = static_cast<int16_t>(y + kHelpBodyDy + (k - 1) * kHelpPitch);
+            run.y = top;
+            h = kHelpPitch;
+            if (k <= n) strpack::assign_sv(run.text, lines[k - 1]);
+        }
+        const uint32_t hs = mix(k, run.text) | 1u;   // 0 means "repaint"
+        if (hs == sig[k]) continue;
+        const int text_px = text_width(kLabelFont, run.text) * kLabelFont.height;
+        const int ground_px = w * h - text_px + (k == 0 ? s.w * kHelpRuleH : 0);
+        if (bg && !bg->admit(text_px + PaintBudget::units(ground_px, true), true)) return false;
+        if (k == 0) gfx_fill(s, 0, y, s.w, kHelpRuleH, kRule);
+        paint_texts(s, Box{0, top, w, h}, &run, run.text.empty() ? 0 : 1, kBg);
+        sig[k] = hs;
+    }
+    return true;
 }
 
 // ---- KvTable -------------------------------------------------------------------------------------------------------------

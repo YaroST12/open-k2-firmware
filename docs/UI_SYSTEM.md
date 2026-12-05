@@ -88,7 +88,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   file as defaults). It keeps the nine-page numbering (`uiprefs::kNineOf`), so older firmware reads the same page; a stored
   Lines or Ripple lands on Numbers / Graph. K2 row `Long Back` picks one of the seven ring stops in the value editor; Home is the default. The
   remote list is 0..6; `k2_remote settings set long_back Lines|Ripple` are aliases.
-- Settings row `Huawei/Samsung` (toggle, between Test level and Long Back): OFF by default, hides the FCP, SCP and AFC
+- Charger test settings row `Huawei/Samsung` (toggle, 7.10a): OFF by default, hides the FCP, SCP and AFC
   units from the charger test (presets, Custom list, plan, Results). Stored as bit 7 of the `/prefs.cfg` orientation byte (set =
   shown, so old files read hidden); remote view flag bit 15 (set = shown).
 - Long PLUS is not used. The OK + Back 3 s reboot chord and the Back-Hold cancel are unchanged.
@@ -480,7 +480,11 @@ States of a row:
 Repaints: a row repaints when its signature changes (marker, state, colours, texts, focus). A focus move
 repaints two rows. A change of the open height re-lays the rows below it.
 
-The Tests step's preset tails count what the run would make at the selected Depth (`ct::planned_tests`: runnable tests plus spec checks;
+The Tests step: the four presets, `Custom...`, `Last results` once a run exists, then `Settings` (chevron): the charger
+test settings page (7.10a), pushed over the charger test so BACK returns to that row. The level has no row here: Settings > Test
+level is the one place (it moves the idle draft too); Review's Depth row shows it.
+
+The Tests step's preset tails count what the run would make at the level set (`ct::planned_tests`: runnable tests plus spec checks;
 the real plan with caps, `ct::nominal_caps()` without), cached by input key. The Charger and Cable tabs keep their last read over sleep
 and detach (same charger, same cable) and, empty, say `No offers read` / `Tests: Light, PD` and `Not read` / `Actions: Read e-marker`.
 
@@ -804,6 +808,14 @@ overrides the 2026-12-03 note): the marker carries the verdict. The Pick line ne
 The web follows its own worker's scope; the words map the same way: SPR fixed = `PD`, EPR fixed = `EPR`, `PPS`, AVS (SPR or
 EPR) = `AVS`. PD Spec's CAPS check for the fixed offers reads `PD` (`spectext::kCheckGrid`).
 
+### 5.19 HelpBox: `kit::paint_help` (2026-12-05, charger test settings)
+
+A fixed help window under a short one-line list (`RowList::init_rows`: the window is exactly its rows, no open row), so the
+list never moves. At y (the rows' end): a 2 px `kRule` rule; a font-12 `kFocus` head `<Setting>: <value>` at y+6; up to
+`kHelpLines` (4) font-12 `kText` lines from y+24 on a 15 px pitch, x8, each within `kHelpMaxPx` (174 px, 29 cells;
+static_assert per table). One slot per line (the head carries the rule), each its own signature and budget item, painted on
+its band of the ground around the text (`paint_texts`); the page resets the signatures in `invalidate()` and `draw_static()`.
+
 ## 6 Copy
 
 ### 6.1 Footer voice
@@ -1061,16 +1073,18 @@ suffix always fits and the limit is always visible. Other protocols, idle and st
 
 ### 7.10 K2 page (Settings, Display, Home boxes, Memory, System), USB Link
 
-Since 2026-12-05 (`k2/ui-k2page`) the K2 place is one list of 42 rows (41 without screenshots) under the identity block,
+Since 2026-12-05 (`k2/ui-k2page`) the K2 place is one list of 38 rows under the identity block,
 with dim section headings (`section_before`): settings, `Display`, `Home boxes`, `Memory`, `System`, then `Boot info`.
 The Memory, Display, Autorotate, Home boxes and Diag sub-pages are gone; their menu ids stay reserved and alias to their
 first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still land there.
 
-- **Value editor** (kit, `RowSpec::tail_edit`, logic in `include/k2/ui/value_edit.hpp`): Smoothing, Test level, Sweep resolution,
+- **Charger test** (chevron, note `Level, sweep, AFC/FCP, wake`): opens the charger test settings (7.10a). Test level,
+  Sweep resolution, Huawei/Samsung and Wake port left the K2 list for it (`k2/ct-settings`).
+- **Value editor** (kit, `RowSpec::tail_edit`, logic in `include/k2/ui/value_edit.hpp`): Smoothing,
   Long Back, Brightness, Dim after, Screen off after and Box 1-3. OK boxes the tail (1 px `kFocus` frame, `kTicket` fill,
   arrows); `-` / `+` step and apply live, clamped at the list ends (the dead key dims); OK or BACK leaves and
   keeps the shown value (one flash write on close); long BACK leaves and goes on to its usual target. Strip: `Done`, `-`, `+`.
-- Two-value settings (Rotate buttons, Screenshot, Wake port, Huawei/Samsung) stay a plain OK toggle.
+- Two-value settings (Rotate buttons) stay a plain OK toggle.
 - **Autorotate: OK cycles** Auto, Fixed 0, 90, 180, 270 and wraps, applied and stored at once (strip `Toggle`; -/+ move the
   cursor). No editor: a live -/+ step under Rotate buttons swapped the keys at 180, so the next + stepped back (2026-12-05).
 - `Reset boxes` arms (`CONFIRM` tail on a caution tint), a second OK restores the defaults, any other key or the confirm
@@ -1079,13 +1093,28 @@ first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still
   note when low. System rows (USB state, resets, ISRs, log sent / dropped, FUSB302 with `no answer` / `VCONN trip` /
   `chip hot` in red, RX, poll gap, meter, model) are read-only; long OK on any of them shares the newest log as QR.
 
-Renders (`test_ui_mockup`): `settings`, `settings_sweep`, `k2_sweep_edit`, `k2_autorotate`, `settings_longback`,
+Renders (`test_ui_mockup`): `settings`, `settings_ct`, `k2_autorotate`, `settings_longback`,
 `k2_display`, `k2_brightness_edit`, `k2_screenoff_edit`, `k2_homeboxes`, `k2_box1_edit`, `k2_reset_armed`, `k2_memory_low`,
 `k2_scrub`, `diag`, `diag_vconn_ocp`, `diag_chip_hot`, `k2_system_end`, `settings_end`, `usblink`.
 
 | diverges | proposal |
 |---|---|
 | `ON` / `OFF` tails | A user decision (`UI_DESIGN.md` 3.3). Keep |
+
+### 7.10a Charger test settings (`CtSettingsPage`, masthead `CT SETUP`)
+
+Lab `runs/ui-ct-settings/lab.html` (user 2026-12-05). One page, two entries: the K2 page's `Charger test` row and the charger
+test's Tests `Settings` row; it is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
+the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Charger test row.
+
+- Four one-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) and `Sweep step` (200mV / 100mV /
+  Phone / 20mV) are value editors (7.10); `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).
+- Under them the help window (5.19): `<Setting>: <value>` in `kFocus`, then 2-4 lines on what the shown value does; it follows
+  the cursor and the open editor's value.
+- Strip: `Back` / `Up` / `Dn`, OK `Set` (value rows, as on the K2 page) or `Toggle`; editor `Done` / `-` / `+`, the dead key dim.
+
+Renders (`test_ui_mockup`): `settings_ct`, `ctset_level`, `ctset_level_{light,medium,deep}_edit`, `ctset_sweep`,
+`ctset_sweep_{200,100,phone,20}_edit`, `ctset_units_{off,on}`, `ctset_wake_{off,on}`, `ct_setup` (the Tests list).
 
 ### 7.11 Diag and PD diagnosis
 

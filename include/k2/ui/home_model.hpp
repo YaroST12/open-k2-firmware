@@ -148,6 +148,7 @@ struct ProtoInfo {
     uint32_t ma = 0;          // current rating (limit); 0 unknown
     uint32_t mw = 0;          // AVS power rating
     uint32_t max_mv = 0;      // the source's highest voltage ("max 20V")
+    uint32_t top_ma = 0;      // the current of the offer at max_mv (a fixed offer on a tie); 0 unknown
     // `mv` and `shown_ma` are live readings, not announced levels (an inline VOOC session): both print with one decimal
     // ("SVOOC 9.0V3.6A"). `shown_ma` is never a rating, so it drives no limit bar, scale or alarm (that is `ma`).
     bool measured = false;
@@ -159,6 +160,9 @@ struct ProtoText {
     StrBuf<20> value;
 };
 void format_proto(const ProtoInfo &p, ProtoText &out);
+// Home's PD box charger line: the source's highest-voltage offer with that offer's own current ("20V2A"); an APDO only when it
+// reaches higher than every fixed offer. Without caps, the contract's own level.
+ProtoInfo top_offer(const ProtoInfo &p);
 // The protocol row's value is at most this many characters (it ends before the elapsed time and the PC-link icon after it).
 inline constexpr int kProtoChars = 14;
 // Row 2 when VBUS is dark (Mode::Idle): surfaces the waiting classifier without changing Mode::Stale.

@@ -22,7 +22,7 @@ verdicts, nothing is asked above what the charger advertises). Medium and deep a
 trigger (the ceiling stage, after a detected VOOC family; light stops at the detection; ct_start sends --svooc-cap, else on at
 deep; usb-a is a no-op, the stage runs as on). --avs-sweep without --level means deep;
 --sweep / --no-sweep override the level's PPS sweep for this run. --sweep-depth 200|100|phone|20 (mV, `charger-sweep-depth`) sets the
-sweep resolution (the sweeps' step), sent right after the level. The summary ends with the VOOC family's ident and, on a
+sweep step (Settings > Sweep step), sent right after the level. The summary ends with the VOOC family's ident and, on a
 deep run, the ceiling stage's words.
 
 --units sends the unit list (names and order) with `charger-units` before START: only those test units run, in that
@@ -247,7 +247,7 @@ def parse_args(argv=None):
                     help="light: what is advertised, nothing above 5 V; medium (default): the full run, no deep sweeps; "
                          "deep: medium plus the PPS and AVS deep sweeps and the PD spec section")
     ap.add_argument("--sweep-depth", choices=kr.SWEEP_DEPTHS,
-                    help="sweep resolution: the step of the PPS and AVS deep sweeps in mV: 200 (the device default), 100, phone (100 mV plus 20 mV points in "
+                    help="sweep step: the step of the PPS and AVS deep sweeps in mV: 200 (the device default), 100, phone (100 mV plus 20 mV points in "
                          "the 6.8-11 V and 14-19 V PPS windows), 20 (every PPS quantum); sent before START, the device keeps it")
     ap.add_argument("--path")
     sweep = ap.add_mutually_exclusive_group()
@@ -339,7 +339,7 @@ def main(argv=None):
             print("\n".join(w.log))
             print("could not reach Review START", file=sys.stderr)
             return 1
-        # Sent on every start: the device keeps the last choice (Tests's Depth row, Settings > Test level) until it is set
+        # Sent on every start: the device keeps the last choice (Settings > Test level, the charger test settings page) until it is set
         # again. The level sets both deep sweeps; a sweep flag after it overrides that for this run.
         level = run_level(a)
         why = send_level(link, level)
@@ -352,9 +352,9 @@ def main(argv=None):
             try:
                 kr.charger_sweep_depth(link, a.sweep_depth)
             except kr.RemoteError as e:
-                print(f"could not set the sweep resolution {a.sweep_depth}: {e}", file=sys.stderr)
+                print(f"could not set the sweep step {a.sweep_depth}: {e}", file=sys.stderr)
                 return 1
-            print(f"sweep resolution: {a.sweep_depth} mV" if a.sweep_depth != "phone" else "sweep resolution: phone", file=sys.stderr)
+            print(f"sweep step: {a.sweep_depth} mV" if a.sweep_depth != "phone" else "sweep step: phone", file=sys.stderr)
         if pps_sweep(a) is not None:
             kr.charger_sweep(link, pps_sweep(a))
             print("PPS deep sweep: " + ("on (every 100 mV per PPS APDO, 1 A)" if pps_sweep(a) else "off (--no-sweep)"),

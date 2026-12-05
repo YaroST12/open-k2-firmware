@@ -33,7 +33,7 @@ enum class Id : std::uint8_t {
     WakePort,       // 0 Off, 1 On (Settings > Wake sleeping port)
     TestLevel,      // charger_test::Level: 0 Medium, 1 Light, 2 Deep
     LegacyUnits,    // Huawei/Samsung: 0 hidden, 1 shown
-    SweepRes,       // Sweep resolution, ctsweep::Depth: 0 100 mV, 1 200 mV, 2 Phone, 3 20 mV
+    SweepRes,       // Sweep step, ctsweep::Depth: 0 100 mV, 1 200 mV, 2 Phone, 3 20 mV
     LongBack,       // ring::Pos
     HomeBox1, HomeBox2, HomeBox3,   // home::BoxKind per Home box
     Brightness,     // percent, idle::kMinSavedPct..100

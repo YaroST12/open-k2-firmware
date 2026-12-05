@@ -1546,6 +1546,18 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Charger test settings page** (2026-12-05, `k2/ct-settings`, lab `runs/ui-ct-settings`; host tests and ARM build only,
+  **not verified on hardware**). Test level, Sweep step (was Sweep resolution; k2_remote and web labels too, key `sweep_resolution` kept), Huawei/Samsung and Wake port leave the K2 list
+  for one page (`CtSettingsPage`, masthead CT SETUP, remote page `ctsettings`): K2 page > Charger test, and the charger
+  test's Tests > Settings (after Custom... / Last results); Back returns to the opener. Four one-line rows over the kit help
+  window (`kit::paint_help`, UI_SYSTEM 5.19 / 7.10a) that explains the focused row's shown value. Renders
+  `runs/ct-settings/png`. HW check: K2 > Charger test opens the page, Back lands on the row; Tests > Settings opens it, change
+  Test level to Deep, Back: the preset counts and Review's Depth follow (the Tests Depth row is gone); help follows cursor and editor value in all four rotations; Wake port toggles the
+  idle Rd (`k2_remote` state); `k2_remote page ctsettings` opens it over the K2 page.
+- **Home PD CHG/SNK box: highest-voltage offer with its own current** (2026-12-05, `k2/ct-settings`; host only, **not verified
+  on hardware**). The charger line read max V and max A from different offers ("20V3A" on a ZIMI whose 20V offer is 2A); now
+  `hm::top_offer` shows the top offer (a fixed one on a tie, an APDO only when higher; EPR counts): ZIMI "20V2A". HW check: the
+  ZIMI on the top port, Home box PD reads 20V2A.
 - **Selftest pd_codec / pd_sink / sweep_sum slower on 1.3.0-1120** (2026-12-05, `k2/perf-regress`; static only). The
   K2_SELFTEST=1 hot block ends 4 KB short of 0x08040000 (was 36 KB at 97820ce5), so unpinned callees fell past the window:
   make_caps, pd::apple_model/vendor_find (pd_codec), report_card Out::u/ch/str (sweep_sum, since size-ct 63f02103),
@@ -1553,7 +1565,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   runs new code (plan_request's source_offers_epr, decode_rdo 61 -> 75 insns): its delta is only partly explained.
   HW check: `make perf-check` on a K2_SELFTEST=1 image.
 - **Link charger hero = top mode** (2026-12-05, `k2/ux-1205`, host tests only, **not verified on hardware**): the Link Charger slice and the Charger page header (K2 and web) read the largest offer of the live list (EPR merged when present, SPR only when cable-limited), never the SCEDB PDP; cards keep the PDP. HW check: ZIMI 50W reads 45W; with the 5 A spoof unlocking PPS 5 A, 55W.
-- **UX walk 2026-12-05 fixes** (`k2/ux-1205`, 1.3.0-1129 walk; host tests and ARM build only, **not verified on hardware**). Cable place lost the borrowed Sink library row (K2_LOOPPROBE=0 fell through to the Device list, 6cafa909); Sink library list and detail share one colour rule, a device-limited twin (a 5V 3A device on a 65 W charger, Higher Capability included) is green (`present::rating`, fb24ac40, ecc341e2); K2 page notes on Wake port (66d8e607) and Huawei/Samsung (d1f166e7); the value editor box no longer overlaps the row note in landscape (f94f7e48); PD Spec Running drops the "In item" timer (3ea251ae); "Charger results" is "Charger library", next to Sink library in Tools (3d704efa). HW check: Link > Cable actions show Read e-marker, Save cable, Library (opens Saved cables), Spoof as...; K2 page Test level OK at Medium in a landscape rotation: box edge whole above the note; Wake port / Huawei/Samsung notes; Tools order Black Box, Charger library, Sink library; a 5V-only device twin on a 65 W charger has a green bolt.
+- **UX walk 2026-12-05 fixes** (`k2/ux-1205`, 1.3.0-1129 walk; host tests and ARM build only, **not verified on hardware**). Cable place lost the borrowed Sink library row (K2_LOOPPROBE=0 fell through to the Device list, 6cafa909); Sink library list and detail share one colour rule, a device-limited twin (a 5V 3A device on a 65 W charger, Higher Capability included) is green (`present::rating`, fb24ac40, ecc341e2); K2 page notes on Wake port (66d8e607) and Huawei/Samsung (d1f166e7); the value editor box no longer overlaps the row note in landscape (f94f7e48); PD Spec Running drops the "In item" timer (3ea251ae); "Charger results" is "Charger library", next to Sink library in Tools (3d704efa). HW check: Link > Cable actions show Read e-marker, Save cable, Library (opens Saved cables), Spoof as...; ~~K2 page Test level OK at Medium in a landscape rotation: box edge whole above the note; Wake port / Huawei/Samsung notes~~ (superseded: those rows moved to the charger test settings page, `k2/ct-settings`); Tools order Black Box, Charger library, Sink library; a 5V-only device twin on a 65 W charger has a green bolt.
 - **page diag opens the FUSB302 row** (2026-12-05, `k2/hw-1205-fixes` 9b0997d6; host tests, text +0 B). `Menu::Diag` alias focuses K2 page System > FUSB302 (`SettingsPage::kDiagRow`), was USB link. HW check: `k2_remote page diag`, FUSB302 row focused.
 - **Module state structs, second set: 8 modules** (2026-12-05, `k2/state-structs2` from `k2/integ` bff50223; full `make -j6 K2_WERROR=1
   test`, ARM `docker-build K2_WERROR=1`, K2_LAB=1 and K2_SELFTEST=1 link; not run on a K2). diag_live, survey, dpdm, load, shell_hw,

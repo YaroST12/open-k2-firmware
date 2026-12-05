@@ -179,7 +179,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
     }
     static const char *const kMenuNames[] = {"trigger", "emarker", "pd-trigger", "cable-r", "black-box", "spoof", "usb-link",
                                              "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loop-probe",
-                                             "pd-stress", "diagnosis", "battery", "memory", "display", "tools", "home-boxes", "pd-spec", "compat"};
+                                             "pd-stress", "diagnosis", "battery", "memory", "display", "tools", "home-boxes", "pd-spec", "compat", "ct-settings"};
     static_assert(std::size(kMenuNames) == static_cast<std::size_t>(Menu::Count), "a menu without a name here is walked under another's label");
     for (uint8_t m = 0; m < static_cast<uint8_t>(Menu::Count); ++m) {
         enter(kMenuNames[m], rot, sc.name);
@@ -355,7 +355,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
                 ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
             }
         }
-        CHECK_EQ(value_rows, 10);   // Smoothing, Test level, Sweep, Long Back, the 3 Display and the 3 Box rows
+        CHECK_EQ(value_rows, 8);   // Smoothing, Long Back, the 3 Display and the 3 Box rows (Test level and Sweep step: ct-settings)
         stub_memstat_set(memstat::Snapshot{});
         usb::stats = saved_usb;
         uiprefs::set(saved);
@@ -368,6 +368,30 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
         ui.configure_rotation(!locked0, rot0);
         ui.set_rotation(rot0, g_t);
         ui.context().keep.settings_sel = 0;
+    }
+    // Charger test settings: every row with every value shown in the help window (the editors both ways, each toggle both states).
+    enter("ct-settings", rot, sc.name);
+    ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), g_t);
+    if (ui.push_menu(Menu::CtSettings, g_t)) {
+        const uiprefs::Prefs saved = uiprefs::stored();
+        const bool units0 = uiprefs::legacy_units_shown;
+        for (int row = 0; row < CtSettingsPage::kRows; row++) {
+            draw_for_a_while(ui, "ct-settings-row", rot, sc.name);
+            ui.on_button(Button::Ok, ButtonEvent::Short, g_t);   // opens the editor, or flips the toggle
+            draw_for_a_while(ui, "ct-settings-ok", rot, sc.name);
+            if (row < 2) {
+                for (int k = 0; k < 4; k++) { ui.on_button(Button::Plus, ButtonEvent::Short, g_t); draw_for_a_while(ui, "ct-settings-edit", rot, sc.name); }
+                for (int k = 0; k < 4; k++) { ui.on_button(Button::Minus, ButtonEvent::Short, g_t); draw_for_a_while(ui, "ct-settings-edit", rot, sc.name); }
+            }
+            ui.on_button(Button::Ok, ButtonEvent::Short, g_t);   // closes the editor, or flips the toggle back
+            draw_for_a_while(ui, "ct-settings-ok", rot, sc.name);
+            ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
+        }
+        uiprefs::set(saved);
+        uiprefs::legacy_units_shown = units0;
+        ui.charger_test_legacy_changed();
+        ui.charger_test_set_level(saved.ct_level);
+        ui.charger_test_set_sweep_depth(saved.sweep_depth);
     }
     // Battery: every row focused (note open) idle, then a round trip through its states (charging, the armed hand end, between
     // the phases, discharging, done), the saved runs and a stored run.

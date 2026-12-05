@@ -139,6 +139,18 @@ bool steady_snapshot(int32_t prev_mv, int32_t cur_mv, const ProtoInfo &prev, con
            (cur.measured || prev.mv == cur.mv);
 }
 
+ProtoInfo top_offer(const ProtoInfo &p) {
+    if (p.max_mv && p.top_ma) return {.kind = ProtoKind::PdFixed, .mv = p.max_mv, .ma = p.top_ma, .max_mv = p.max_mv};
+    ProtoInfo top = p;
+    if (p.kind == ProtoKind::PdFixed || p.kind == ProtoKind::PdEpr) {
+        top.mv = p.max_mv ? p.max_mv : p.mv;
+        top.measured = false;
+    } else if (!p.lo_mv || !p.hi_mv) {
+        top.lo_mv = top.hi_mv = p.hi_mv ? p.hi_mv : p.mv;
+    }
+    return top;
+}
+
 void format_proto(const ProtoInfo &p, ProtoText &out) {
     out.tag.clear();
     out.value.clear();

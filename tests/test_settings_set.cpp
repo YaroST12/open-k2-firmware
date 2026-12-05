@@ -191,8 +191,10 @@ static void test_open_settings_page_takes_the_remote_write() {
     ui.open_place(bench::Place::K2, g_now);
     run(ui, 50);
     CHECK_EQ(ui.page() == Page::Settings, true);
-    for (int i = 0; i < 5; i++) key(ui, Button::Plus);   // USB Link, Autorotate, Rotate buttons, Smoothing, Wake, Test level
-    CHECK_EQ(int(ui.context().keep.settings_sel), 5);
+    for (int i = 0; i < SettingsPage::kCtRow; i++) key(ui, Button::Plus);   // USB Link, Autorotate, Rotate buttons, Smoothing, Charger test
+    CHECK_EQ(int(ui.context().keep.settings_sel), SettingsPage::kCtRow);
+    key(ui, Button::Ok);   // the charger test settings, on Test level
+    CHECK_EQ(ui.menu() == Menu::CtSettings, true);
     const uint8_t epoch = settings::remote_epoch;
     CHECK_EQ(int(put(ui, Id::TestLevel, 2)), int(settings::WriteErr::Ok));   // Deep from the web while the page shows Medium
     CHECK_EQ(settings::remote_epoch != epoch, true);

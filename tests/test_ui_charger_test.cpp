@@ -68,9 +68,9 @@ static void open(Ui& ui) {
     ui.init(0); ui.set_rotation(0, 0); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100); settle(ui, 1100);
     if (ui.context().screen.x != 16) std::fprintf(stderr, "OPEN screen x=%d expected=16 content=%d\n", ui.context().screen.x, ui.context().content.w);
 }
-// A preset pick advances (there is no Next row): the first preset ("All tests", row 1) goes on to the Cable step.
+// A preset pick advances (there is no Next row): the first preset ("All tests", row 0) goes on to the Cable step.
 static void cable(Ui& ui, uint32_t now = 1200) {
-    top(ui, now); move(ui, 1, now); press(ui, Button::Ok, now); settle(ui, now);
+    top(ui, now); press(ui, Button::Ok, now); settle(ui, now);
     CHECK_EQ(ui.charger_test_stage(), 2);
 }
 // A cable pick selects and advances: the cursor starts on the cable in force, so one OK keeps it and goes on to Review.
@@ -79,8 +79,9 @@ static void review(Ui& ui, uint32_t now = 1200) {
     CHECK_EQ(ui.charger_test_stage(), 4); CHECK_EQ(ui.charger_test_cursor(), 0);   // START (row 0)
 }
 constexpr int kCustomStage = 14;   // Stage::Custom, the per-family / per-algorithm list under Tests step "Custom..." (not a numbered step)
-// Tests step rows (0-based): 0 Depth, 1 All tests, 2 PD only, 3 Legacy only, 4 Vendor modes, 5 Custom..., 6 Last results (after a run).
-constexpr int kDepthRow = 0, kAllRow = 1, kPdRow = 2, kLegacyRow = 3, kVendorRow = 4, kCustomRow = 5;
+// Tests step rows (0-based): 0 All tests, 1 PD only, 2 Legacy only, 3 Vendor modes, 4 Custom..., then Last results (after a run), Settings.
+constexpr int kAllRow = 0, kPdRow = 1, kLegacyRow = 2, kVendorRow = 3, kCustomRow = 4;
+constexpr int kSettingsRow = 5;   // the last Tests row before a run exists (Last results comes before it once one does)
 // Custom list rows (the families in run order): 0 Huawei/Honor, 1 Samsung, 2 OPPO/vivo, 3 Xiaomi/Redmi, 4 USB PD,
 // 5 QC/UFCS, 6 Done (to the Cable step). Short OK toggles a family, long OK opens its entries.
 constexpr int kFamHuawei = 0, kFamSamsung = 1, kFamOppo = 2, kFamXiaomi = 3, kFamPd = 4, kFamQc = 5, kFamDone = 6;
@@ -202,7 +203,7 @@ static void read_results(Ui& ui) {
 }
 static void test_confirmation_and_capture() {
     fixture(); Ui ui; open(ui);
-    CHECK_EQ(ui.list_state().count, 6);     CHECK_EQ(ui.list_state().visible, 8);   // Depth, four presets, Custom... (no run to view yet)
+    CHECK_EQ(ui.list_state().count, 6);     CHECK_EQ(ui.list_state().visible, 8);   // four presets, Custom..., Settings (no run to view yet)
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);
     CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);   // the OEM units come first in the default order: keep the timeline short
     review(ui);
@@ -1441,7 +1442,7 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
             const unsigned want = ct::planned_tests(with_caps ? g_stub.caps : pd::SourceCaps{}, p, in);
             char t[8]; std::snprintf(t, sizeof t, "%u", want);
             const int x0 = kit::kTailX - text_width(kSmall, t);
-            check_text_at(kSmall, wizard_text_y(kAllRow + r, kDepthRow), t, kDim, kBg, x0);   // the Depth row is focused and open
+            check_text_at(kSmall, wizard_text_y(kAllRow + r, kAllRow), t, kDim, kBg, x0);   // All tests is focused and open
             if (r == 1) pd_n = want;
             // Review's "N run" is the same plan as the picker's "All tests N" (the defaults are selected): one rule, with or without a list
             if (r == 0) CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), want);
@@ -1470,7 +1471,7 @@ static void test_preset_counts_follow_the_unit_list() {
     CHECK_EQ(want < all, true);   // the list narrows the plan
     CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), want);
     char t[8]; std::snprintf(t, sizeof t, "%u", want);
-    check_text_at(kSmall, wizard_text_y(kAllRow, kDepthRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
+    check_text_at(kSmall, wizard_text_y(kAllRow, kAllRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
     fixture(); g_stub.caps = {}; Ui rv; open(rv); review(rv, 1500);   // Review with no list read: the nominal plan's counts
     dump_screen("review_nolist");
 }
@@ -1486,8 +1487,9 @@ static void test_preset_counts_follow_the_depth() {
         const uint32_t t = 1300 + 10 * rot;
         CHECK_EQ(nui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
         nui.set_rotation(uint8_t(rot), t); top(nui, t); nui.tick(t + 1); settle(nui, t + 1);
-        for (int d = 0; d < 3; ++d) {   // OK on the Depth row steps Light, Medium, Deep
-            if (d) { press(nui, Button::Ok, t + 2 + d); nui.tick(t + 2 + d); settle(nui, t + 2 + d); }
+        static constexpr ct::Level kLv[] = {ct::Level::Light, ct::Level::Medium, ct::Level::Deep};
+        for (int d = 0; d < 3; ++d) {   // the level as the settings page sets it: Light, Medium, Deep
+            if (d) { nui.charger_test_set_level(uint8_t(kLv[d])); nui.tick(t + 2 + d); settle(nui, t + 2 + d); }
             char name[40]; std::snprintf(name, sizeof name, "tests_%s_r%d", kDepthName[d], rot);
             dump_screen(name);
         }
@@ -1520,34 +1522,31 @@ static int amber_chip_sweep_gap() {
             if (PANEL[y * LCD_WIDTH + x] == kCaution && x > last_ink) last_ink = x;
     return first_dim < LCD_WIDTH && last_ink >= 0 ? first_dim - last_ink - 1 : -1;
 }
-static void test_depth_row_cycles_and_shows_on_review() {
+// The Tests list has no Depth row (2026-12-05: the level lives on the charger test settings page, Tests > Settings): it opens on
+// All tests. The level still sets the plan (Light < Medium < Deep) and shows on Review.
+static void test_level_shows_on_review() {
     fixture();
     g_stub.caps.num_pdos = 3;
     g_stub.caps.pdos[1] = pd::decode_pdo((180u << 10) | 300);                                       // 9 V 3 A
     g_stub.caps.pdos[2] = pd::decode_pdo(0xC0000000u | (210u << 17) | (33u << 8) | 100u);           // PPS 3.3-21 V 5 A
     g_stub.vbus_ceiling_mv = 36000;
     Ui ui; open(ui);
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kAllRow);   // opens on All tests, with Depth right above
+    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kAllRow);
+    check_row_text(kAllRow, "All tests", kText, kFocusFill, kAllRow, 150);   // the first row
     press(ui, Button::Minus); settle(ui);
-    CHECK_EQ(ui.charger_test_cursor(), kDepthRow);
-    check_row_text(kDepthRow, "Depth", kText, kFocusFill, kDepthRow, 150);
-    check_row_note(kDepthRow, "Tests each advertised voltage");
+    CHECK_EQ(ui.charger_test_cursor(), kAllRow);
     const unsigned medium = ui.charger_test_view().preview.runnable;
     CHECK_EQ(ui.charger_test_selection() >> 28, 0u);
-    // OK on Depth cycles Medium -> Deep -> Light -> Medium (stays on Tests).
-    press(ui, Button::Ok); settle(ui);
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kDepthRow);
+    ui.charger_test_set_level(uint8_t(ct::Level::Deep)); settle(ui);
     CHECK_EQ(ui.charger_test_selection() >> 28, 0xEu);                             // Deep: both sweeps, level 2
-    check_row_note(kDepthRow, "Sweeps & voltage accuracy");
     const unsigned deep = ui.charger_test_view().preview.runnable;
     CHECK_EQ(unsigned(ui.charger_test_view().preview.total) >= deep, true);
-    press(ui, Button::Ok); settle(ui);
+    ui.charger_test_set_level(uint8_t(ct::Level::Light)); settle(ui);
     CHECK_EQ(ui.charger_test_selection() >> 28, 0x1u);                             // Light
-    check_row_note(kDepthRow, "Checks what charger offers");
     const unsigned light = ui.charger_test_view().preview.runnable;
     std::printf("[tests-depth] runnable: Light %u, Medium %u, Deep %u\n", light, medium, deep);
     CHECK_EQ(light < medium && medium < deep, true);
-    // Advance to Review: Depth shows as a KV row ("Light"), Plus/Minus are no-ops, OK starts confirmation.
+    // Review: Depth shows as a KV row ("Light"), Plus/Minus are no-ops, OK starts confirmation.
     review(ui); ui.tick(1300);
     const int depth_y = review_row_y(1);
     check_text_at(kSmall, depth_y, "Depth", kDim, kBg, 6);
@@ -1556,10 +1555,8 @@ static void test_depth_row_cycles_and_shows_on_review() {
     press(ui, Button::Plus); settle(ui); CHECK_EQ(ui.charger_test_cursor(), 0);
     press(ui, Button::Ok, 1300); settle(ui, 1300);
     CHECK_EQ(ui.charger_test_view().confirming, true);
-    // Back to Tests and cycle Light -> Medium.
     press(ui, Button::Back); press(ui, Button::Back); press(ui, Button::Back);
-    top(ui); press(ui, Button::Ok); settle(ui);
-    CHECK_EQ(ui.charger_test_selection() >> 28, 0u);                               // back to Medium
+    ui.charger_test_set_level(uint8_t(ct::Level::Medium)); settle(ui);
     CHECK_EQ(ui.charger_test_view().preview.runnable, medium);
 }
 static void test_results_counters_are_letters() {
@@ -2460,7 +2457,7 @@ static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
 // Every Steps row reads as a whole step label (step_label::label), never cut with dots: the ink of each visible row's text
 // cell is compared with the ink of every label of the run, and some label must match. The cut would end in "...". The same scan
 // found two repaint bugs in a list that scrolls under a fixed highlight or over a longer verdict (stale cells of the row before).
-// The setup lists stop at their ends, so Up dims on the first row and Dn on the last: Tests (Depth .. Custom...) and Custom
+// The setup lists stop at their ends, so Up dims on the first row and Dn on the last: Tests (Depth .. Settings) and Custom
 // (the families .. Done).
 static void test_setup_lists_dim_at_ends() {
     Ui ui;
@@ -2468,11 +2465,11 @@ static void test_setup_lists_dim_at_ends() {
     const auto dim = [&](Button b) { return ui.labels().b[static_cast<int>(b)].dim; };
     top(ui);
     CHECK_EQ(dim(Button::Minus), true); CHECK_EQ(dim(Button::Plus), false);
-    move(ui, kCustomRow);
-    CHECK_EQ(ui.charger_test_cursor(), kCustomRow);
+    move(ui, kSettingsRow);
+    CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
     press(ui, Button::Plus);                                  // dimmed: it moves nothing
-    CHECK_EQ(ui.charger_test_cursor(), kCustomRow);
+    CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
     custom(ui);
     top(ui);
     CHECK_EQ(dim(Button::Minus), true); CHECK_EQ(dim(Button::Plus), false);
@@ -6612,7 +6609,7 @@ static void test_view_says_what_the_wizard_shows() {
     { // the Tests step: stage 0, the rows of the list, the footer's words
         fixture(); Ui ui; open(ui); ui.tick(1200);
         const auto v = ui.charger_test_view();
-        CHECK_EQ(v.stage, 0); CHECK_EQ(v.cursor, 1); CHECK_EQ(v.on_screen, true); CHECK_EQ(v.rows >= 6, true);
+        CHECK_EQ(v.stage, 0); CHECK_EQ(v.cursor, 0); CHECK_EQ(v.on_screen, true); CHECK_EQ(v.rows >= 6, true);
         CHECK_STR(view_text(v).c_str(), "Picked: All tests");
         CHECK_EQ(v.confirming, false); CHECK_EQ(v.card_no, 0); CHECK_EQ(v.delta_n, 0);
     }
@@ -7505,7 +7502,7 @@ static void test_hidden_legacy_units_leave_the_tests_step() {
     for (int r = 0; r < 4; ++r) {   // the counters are the plans of the stripped presets
         ct::Options p = ct::with_level({}, ct::Level::Medium); p.selected = masks[r];
         char t[8]; std::snprintf(t, sizeof t, "%u", ct::planned_tests(g_stub.caps, p, in));
-        check_text_at(kSmall, wizard_text_y(kAllRow + r, kDepthRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
+        check_text_at(kSmall, wizard_text_y(kAllRow + r, kAllRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
     }
     for (int r = 0; r < 4; ++r) {   // a pick selects the stripped set
         top(ui); move(ui, kAllRow + r); press(ui, Button::Ok); settle(ui);
@@ -7557,12 +7554,39 @@ static void test_legacy_switch_refreshes_the_counters() {
     CHECK_EQ(n[0] > n[1], true);   // the fixture has legacy tests to lose
     top(ui); ui.tick(1210); settle(ui, 1210);
     char t[8]; std::snprintf(t, sizeof t, "%u", n[0]);
-    check_text_at(kSmall, wizard_text_y(kAllRow, kDepthRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
+    check_text_at(kSmall, wizard_text_y(kAllRow, kAllRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
     uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();
     top(ui); ui.tick(1500); settle(ui, 1500);
     std::snprintf(t, sizeof t, "%u", n[1]);
-    check_text_at(kSmall, wizard_text_y(kAllRow, kDepthRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
+    check_text_at(kSmall, wizard_text_y(kAllRow, kAllRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
     uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
+}
+// Tests > Settings opens the charger test settings over the page; Huawei/Samsung off and Test level Deep there, then Back: the
+// Tests list (preset counts, radios) paints exactly as a freshly entered page in the same state.
+static void test_settings_row_round_trip_repaints_the_tests_list() {
+    using namespace hidden_legacy;
+    fixture(); Ui ui; open(ui);
+    top(ui); move(ui, kSettingsRow); settle(ui);
+    press(ui, Button::Ok); settle(ui);
+    CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+    press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
+    CHECK_EQ(uiprefs::legacy_units_shown, false);
+    press(ui, Button::Minus); press(ui, Button::Minus);
+    press(ui, Button::Ok); press(ui, Button::Plus); press(ui, Button::Ok);    // Test level: Deep
+    press(ui, Button::Back); settle(ui);
+    CHECK_EQ(ui.menu() == Menu::Count, true);
+    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
+    CHECK_EQ(algos(ui) & kLegacy, 0u);
+    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, 2u);   // Deep in the draft
+    const std::vector<uint16_t> back(g_panel, g_panel + 240 * 240);
+    ui.goto_page(static_cast<uint8_t>(Page::Lines), 1600); settle(ui, 1600);   // a freshly entered Tests list, same row
+    ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1700); settle(ui, 1700);
+    top(ui); move(ui, kSettingsRow); settle(ui);
+    int diff = 0;
+    for (size_t i = 0; i < back.size(); ++i) diff += back[i] != g_panel[i];
+    CHECK_EQ(diff, 0);
+    uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
+    ui.charger_test_set_level(0);
 }
 static void test_explicit_legacy_units_still_run_when_hidden_and_do_not_leak() {
     using namespace hidden_legacy;
@@ -8021,7 +8045,7 @@ static void test_every_results_row_opens_only_its_own_steps() {
         if (rot) continue;
         // "Last results": the same page reopened from the Tests list keeps the filter
         press(ui, Button::Back, t); settle(ui, t);
-        top(ui, t); move(ui, 6, t); press(ui, Button::Ok, t); settle(ui, t);
+        top(ui, t); move(ui, 5, t); press(ui, Button::Ok, t); settle(ui, t);
         CHECK_EQ(ui.charger_test_stage(), 6);
         if (ui.charger_test_stage() == 6) CHECK_EQ(per_row_walk(ui, t, "perrow_last").size(), opened.size());
         // The saved card's steps (Tools > Charger results keeps them; its rows raise a toast, no Steps page): built as the card page
@@ -8134,6 +8158,7 @@ int main() {
     test_hidden_legacy_units_leave_the_tests_step();
     test_legacy_switch_flips_the_draft_without_losing_picks();
     test_legacy_switch_refreshes_the_counters();
+    test_settings_row_round_trip_repaints_the_tests_list();
     test_explicit_legacy_units_still_run_when_hidden_and_do_not_leak();
     test_hidden_legacy_default_run_has_no_legacy_rows();
     test_view_says_what_the_wizard_shows();
@@ -8266,7 +8291,7 @@ int main() {
     test_avs_sweep_is_a_selection_bit();
     test_avs_sweep_row_follows_the_only_sweep_kind();
     test_the_default_run_is_medium();
-    test_depth_row_cycles_and_shows_on_review();
+    test_level_shows_on_review();
     test_preset_counts_follow_the_depth();
     test_preset_counts_follow_the_unit_list();
     test_an_old_journal_resumes_without_the_default_sweep();

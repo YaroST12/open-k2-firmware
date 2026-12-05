@@ -52,7 +52,7 @@ class FirmwareTable(unittest.TestCase):
             self.assertEqual((r["kind"], r["min"], r["max"]), (s["kind"], s["min"], s["max"]), s["key"])
             if s["kind"] in ("list", "usb"):
                 self.assertEqual(r["values"], sorted(v for v, _ in s["choices"]), s["key"])
-            if r["names"]:   # Long Back, Sweep resolution, Home boxes: the K2's own tail words, in wire order
+            if r["names"]:   # Long Back, Sweep step, Home boxes: the K2's own tail words, in wire order
                 self.assertEqual(r["names"], s["choices"], s["key"])
 
 

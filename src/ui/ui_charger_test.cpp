@@ -96,9 +96,11 @@ constexpr kit::LadderGeom kLadderGeom{runlay::kLadLabelX, runlay::kLadScaleX, ru
 // Running's cells grid wraps the unit's chips to the right column: the cells right of the narrowest label column.
 constexpr result_layout::Metrics kRunMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = runlay::kSubW - kit::kResultLabelMinW - 1, .max_groups = 5,
                                              .cells = true, .sweep = 12};
-// Tests rows (wizard step 1): 0 Depth, 1..4 the presets, 5 "Custom...", 6 "Last results" once a run exists.
+// Tests rows (wizard step 1): 0..3 the presets, 4 "Custom...", 5 "Last results" once a run exists, then "Settings" (the charger
+// test settings page, CtSettingsPage: the same page as the K2 page's Charger test row; the level is set there, 2026-12-05).
 // Custom rows: 0..kFamilyCount-1 the families, then "Done" (row kFamilyCount).
-constexpr int kFamilyCount = 6, kDepthRow = 0, kPresetFirst = 1, kPresets = 4, kCustomRow = 5, kViewRow = 6;
+constexpr int kFamilyCount = 6, kPresetFirst = 0, kPresets = 4, kCustomRow = 4, kViewRow = 5;
+constexpr int settings_row(bool has_run) { return kViewRow + (has_run ? 1 : 0); }
 // Review: only START (index 0).
 constexpr int kStartRow = 0;
 // The presets are subsets of "All tests" (the default set, Class B included): PD = the PD family (its Xiaomi rows ride
@@ -115,16 +117,12 @@ static_assert(all_fit_p(kPresetNames, kSmallAdvPx, kit::kTailX - kit::kTextX - 3
 // stage of its own (27 characters at most): the second press goes straight on.
 constexpr const char* kReattachConfirm = K2_P("Press again, K2 blinks once");
 static_assert(fits_px_p(kSmallAdvPx, kReattachConfirm, 216), "the re-attach confirmation is wider than the footer");
-// Depth row's note on Tests (charger_test::Level order: Medium, Light, Deep).
+// The level words on Review (charger_test::Level order: Medium, Light, Deep).
 constexpr const char *kLevelItems[ct::kLevelCount] = {K2_P("Light"), K2_P("Medium"), "Deep"};
 constexpr int level_segment(ct::Level l) { return l == ct::Level::Light ? 0 : l == ct::Level::Medium ? 1 : 2; }
 static_assert(level_segment(ct::next_level(ct::Level::Light)) == 1 && level_segment(ct::next_level(ct::Level::Medium)) == 2 &&
               level_segment(ct::next_level(ct::Level::Deep)) == 0, "OK steps the level to the right and wraps");
 static_assert(all_fit_p(kLevelItems, kSmallAdvPx, 18 * kSmallAdvPx), "a Level word is wider than its value cell");
-constexpr const char *kLevelNotes[ct::kLevelCount] = {K2_P("Tests each advertised voltage"), K2_P("Checks what charger offers"),
-                                                       K2_P("Sweeps & voltage accuracy")};
-static_assert(all_fit_p(kLevelNotes, kLabelAdv, kit::kNoteMaxPx), "a level note is wider than the row note");
-const char *level_note(ct::Level l) { return kLevelNotes[unsigned(l) < ct::kLevelCount ? unsigned(l) : 0]; }
 // A row whose engine times its own pulses stops the screen for the length of the handshake (the engine window the LCD idle hook
 // does not serve, Runner::paint_blocked; Engine::blocks_paint names the protocols). The step chip says why (announce), painted before
 // the engine starts and left alone until the window ends; never a toast over Running. Protocols with no such window say nothing: the
@@ -1987,7 +1985,7 @@ void ChargerTestPage::describe(ChargerTestSession::View& v) {
 
 int ChargerTestPage::row_count() const {
     switch (s_.stage_) {
-    case Stage::Algorithms: return kViewRow + (s_.runner_.run_id() ? 1 : 0);
+    case Stage::Algorithms: return settings_row(s_.runner_.run_id() != 0) + 1;
     case Stage::Custom: return family_rows() + 1;   // the families, then "Done"
     case Stage::Group: {
         if (s_.family_ != kFamPd) return static_cast<int>(selected(kFamilies[s_.family_]));
@@ -2258,12 +2256,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     const char *note = nullptr;
     switch (s_.stage_) {
     case Stage::Algorithms:
-        if (index == kDepthRow) {
-            out.text = K2_PSV("Depth");
-            strpack::assign_sv(out.tail, kLevelItems[level_segment(s_.options_.level)]);
-            out.tail_color = kDim;
-            note = level_note(s_.options_.level);
-        } else if (index < kCustomRow) {
+        if (index < kCustomRow) {
             const int p = index - kPresetFirst;
             out.marker = kit::Marker::Radio;
             out.state = p + 1 == preset_row_of(s_.options_.selected);
@@ -2276,6 +2269,9 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.state = custom;
             out.text = K2_PSV("Custom...");
             out.text_color = custom ? kFocus : kText;
+            out.chevron = true;
+        } else if (index == settings_row(s_.runner_.run_id() != 0)) {
+            out.text = K2_PSV("Settings");
             out.chevron = true;
         } else {
             out.text = K2_PSV("Last results");
@@ -3580,15 +3576,16 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
     }
     if (s_.runner_.busy() || s_.vid_read_ == 1) return;   // BACK reads Stop while a run (or START's ID read) is live (UI_SYSTEM.md 7.13.1); OK is free
     switch (s_.stage_) {
-    case Stage::Algorithms:   // Depth cycles; a preset picks and advances; "Custom..." opens the per-family list
-        if (s_.selection_ == kDepthRow) {
-            s_.set_level(ct::next_level(s_.options_.level));
-        } else if (s_.selection_ < kCustomRow) {
+    case Stage::Algorithms:   // a preset picks and advances; "Custom..." opens the per-family list; Settings opens its page
+        if (s_.selection_ < kCustomRow) {
             s_.options_.selected = preset_mask(s_.selection_ - kPresetFirst);
             invalidate_confirmation();
             set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected()));
         } else if (s_.selection_ == kCustomRow) {
             set_stage(Stage::Custom, 0);
+        } else if (s_.selection_ == settings_row(s_.runner_.run_id() != 0)) {
+            ctx_.ui->push_menu(Menu::CtSettings, ctx_.now);   // over this page: Back comes back to this row
+            return;
         } else {
             set_stage(Stage::Results);
         }
@@ -3686,7 +3683,7 @@ Strip ChargerTestPage::labels() const {
     sl::Id ok = sl::None;   // while a run is busy BACK reads Stop (UI_SYSTEM.md 7.13.1) and OK is blank
     if (!s_.runner_.busy()) {
         switch (s_.stage_) {
-        case Stage::Algorithms: ok = s_.selection_ == kDepthRow ? sl::Change : s_.selection_ < kCustomRow ? sl::Pick : sl::Open; break;
+        case Stage::Algorithms: ok = s_.selection_ < kCustomRow ? sl::Pick : sl::Open; break;
         case Stage::Custom:
             ok = s_.selection_ >= family_rows() ? sl::Next : s_.selection_ + fam_skip() == kFamXiaomi ? sl::None : sl::ToggleOpen;
             break;
