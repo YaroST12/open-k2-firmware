@@ -21,10 +21,14 @@ constexpr std::uint32_t kPwrDbp = 1u << 8;            // disable backup-domain w
 
 volatile std::uint32_t& bpr(std::size_t i) { return *reinterpret_cast<volatile std::uint32_t*>(kBpr + kFirstOffset + 4 * i); }
 
-std::optional<Record> g_prev;
-Record g_last;            // what the backup registers hold now
-bool g_ready;
-std::uint32_t g_last_write_ms;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool ready{};
+    std::uint32_t last_write_ms{};
+    std::optional<Record> prev{};
+    Record last{};            // what the backup registers hold now
+};
+constinit ModuleState g_st;
 
 std::array<std::uint16_t, kWords> load() {
     std::array<std::uint16_t, kWords> w{};
@@ -35,7 +39,7 @@ std::array<std::uint16_t, kWords> load() {
 void store(const Record& r) {
     const auto w = encode(r);
     for (std::size_t i = 0; i < kWords; i++) bpr(i) = w[i];
-    g_last = r;
+    g_st.last = r;
 }
 
 Record sample() {
@@ -75,44 +79,44 @@ bool backup_alive() {
 void init() {
     reg::crm().APB1EN |= kApb1enPwr | kApb1enBpr;
     *reinterpret_cast<volatile std::uint32_t*>(kPwr) |= kPwrDbp;
-    g_prev = decode(load());
-    if (g_prev) {
+    g_st.prev = decode(load());
+    if (g_st.prev) {
         char line[96];
-        summarize(*g_prev, line, sizeof line);
-        K2LOG("[SESS] previous session #%u: %s\n", static_cast<unsigned>(g_prev->boots), line);
+        summarize(*g_st.prev, line, sizeof line);
+        K2LOG("[SESS] previous session #%u: %s\n", static_cast<unsigned>(g_st.prev->boots), line);
         for (std::size_t i = 0; i < kPdos; i++)
-            if (g_prev->pdo[i]) K2LOG("[SESS]   pdo%u=%08X\n", static_cast<unsigned>(i + 1), static_cast<unsigned>(g_prev->pdo[i]));
-        g_last = *g_prev;
+            if (g_st.prev->pdo[i]) K2LOG("[SESS]   pdo%u=%08X\n", static_cast<unsigned>(i + 1), static_cast<unsigned>(g_st.prev->pdo[i]));
+        g_st.last = *g_st.prev;
     } else {
         K2LOG("[SESS] no previous session record\n");
-        g_last = Record{};
+        g_st.last = Record{};
     }
     Record fresh;
-    fresh.boots = std::uint16_t(g_last.boots + 1);
-    g_last = fresh;
+    fresh.boots = std::uint16_t(g_st.last.boots + 1);
+    g_st.last = fresh;
     store(fresh);
-    g_ready = true;
-    g_last_write_ms = systick::millis();
+    g_st.ready = true;
+    g_st.last_write_ms = systick::millis();
 }
 
 void poll() {
-    if (!g_ready) return;
+    if (!g_st.ready) return;
     const std::uint32_t now = systick::millis();
-    if (now - g_last_write_ms < kMinGapMs) return;
+    if (now - g_st.last_write_ms < kMinGapMs) return;
     Record r = sample();
-    r.boots = g_last.boots;
-    if (r == g_last) return;
+    r.boots = g_st.last.boots;
+    if (r == g_st.last) return;
     store(r);
-    g_last_write_ms = now;
+    g_st.last_write_ms = now;
 }
 
 void wipe() {
-    g_ready = false;                                   // poll() must not write the record back
+    g_st.ready = false;                                   // poll() must not write the record back
     for (std::size_t i = 0; i < kWords; i++) bpr(i) = 0;
-    g_last = Record{};
+    g_st.last = Record{};
 }
 
-const std::optional<Record>& previous() { return g_prev; }
-std::uint16_t boots() { return g_last.boots; }
+const std::optional<Record>& previous() { return g_st.prev; }
+std::uint16_t boots() { return g_st.last.boots; }
 
 }  // namespace k2::session

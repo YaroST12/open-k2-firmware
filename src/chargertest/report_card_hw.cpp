@@ -18,12 +18,16 @@ namespace {
 static_assert(kWork <= scratch::kSize, "the card store's work area is in the scratch arena");
 std::span<std::uint8_t> arena() { return {scratch::arena(), kWork}; }
 Store g_store(fs::instance(), arena);
-std::uint32_t g_gen = 0;
-bool g_ready = false;
-bool g_full = false;   // a merge refused for room: no retry (and no log line) each pass until the volume frees
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool ready = false;
+    bool full = false;   // a merge refused for room: no retry (and no log line) each pass until the volume frees
+    std::uint32_t gen = 0;
+};
+constinit ModuleState g_st;
 bool g_quiet = true;   // the main loop's last may_write: a rename or delete waits for it (no database write mid-run)
 Err written(Err e) {
-    if (e == Err::Ok) ++g_gen;
+    if (e == Err::Ok) ++g_st.gen;
     else K2LOG("[CARD] write refused: %d\n", int(e));
     return e;
 }
@@ -35,11 +39,11 @@ Err written(Err e) {
 
 std::span<std::uint8_t> work() { return arena(); }
 Store& store() { return g_store; }
-bool ready() { return g_ready; }
-bool full() { return g_full; }
+bool ready() { return g_st.ready; }
+bool full() { return g_st.full; }
 
 void open(bool ready) {
-    g_ready = ready;
+    g_st.ready = ready;
     g_store.invalidate();
     if (!ready) return;
     K2_CARD_LEASE("card.open", );   // k2-plain: scratch owner tag
@@ -48,20 +52,20 @@ void open(bool ready) {
 
 void poll(bool may_write) {
     g_quiet = may_write;
-    if (!may_write || !g_ready) return;
-    if (g_full && !fs::instance().keeps_floor()) return;
+    if (!may_write || !g_st.ready) return;
+    if (g_st.full && !fs::instance().keeps_floor()) return;
     K2_CARD_LEASE("card.merge", );   // k2-plain: scratch owner tag
     if (g_store.tag_pending()) {   // the last save's list tag: its own pass, one flash write
         const Err t = g_store.flush_tag();
         K2LOG("[CARD] tagged the run's list -> %d\n", int(t));
-        if (t == Err::Ok) ++g_gen;
+        if (t == Err::Ok) ++g_st.gen;
         return;
     }
-    if (!g_store.staged()) { g_full = false; return; }
+    if (!g_store.staged()) { g_st.full = false; return; }
     const Err e = g_store.merge();
-    g_full = e == Err::Full;
+    g_st.full = e == Err::Full;
     K2LOG("[CARD] merged the run's card -> %d\n", int(e));
-    if (e == Err::Ok) ++g_gen;
+    if (e == Err::Ok) ++g_st.gen;
 }
 
 std::size_t list(std::span<Card> out) {
@@ -106,7 +110,7 @@ std::uint16_t entry_for(const Identity& id) {
     pdp_w = have_card && card.id.pdp_w != 0 ? std::uint16_t(card.id.pdp_w) : tag.w;
     return out.valid;
 }
-std::uint32_t generation() { return g_gen; }
+std::uint32_t generation() { return g_st.gen; }
 bool find(std::uint32_t fp, Card& c) {
     K2_CARD_LEASE("card.find", false);   // k2-plain: scratch owner tag
     return g_store.find(fp, c);
@@ -139,9 +143,9 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
     return g_store.deep_chunk(card_no, chunk, chunk_sz, out, n_out);
 }
 [[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list) {   // the caller owns the previous Card: no second one on this stack
-    if (g_ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
+    if (g_st.ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;
-    if (g_ready) {
+    if (g_st.ready) {
         const scratch::Lease lease("card.put");   // k2-plain: scratch owner tag
         e = g_store.stage(c, prev, had, blk, steps_list);
     }
@@ -154,13 +158,13 @@ Err put(Card& c) {
     return put(c, prev, had);
 }
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob) {
-    if (!g_ready || !g_quiet) return written(Err::Flash);
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE("card.spec", Err::Busy);   // k2-plain: scratch owner tag
     const Err e = g_store.put_spec(seed, blob);
     K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
     return written(e);
 }
-bool writable() { return g_ready && g_quiet && !scratch::held(); }
+bool writable() { return g_st.ready && g_quiet && !scratch::held(); }
 bool has_spec(std::uint16_t card_no) {
     K2_CARD_LEASE("card.hspec", false);   // k2-plain: scratch owner tag
     return g_store.has_spec(card_no);
@@ -180,17 +184,17 @@ std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
     return g_store.spec_blob(card_no, buf).size();
 }
 Err rename(std::uint16_t card_no, std::string_view name) {
-    if (!g_ready || !g_quiet) return written(Err::Flash);
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE("card.rename", written(Err::Flash));   // k2-plain: scratch owner tag
     return written(g_store.rename(card_no, name));
 }
 Err remove(std::uint16_t card_no) {
-    if (!g_ready || !g_quiet) return written(Err::Flash);
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE("card.remove", written(Err::Flash));   // k2-plain: scratch owner tag
     return written(g_store.remove(card_no));
 }
 Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid) {
-    if (!g_ready || !g_quiet) return written(Err::Flash);
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE("card.set_id", written(Err::Flash));   // k2-plain: scratch owner tag
     return written(g_store.set_id(card_no, vid, pid));
 }
