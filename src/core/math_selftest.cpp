@@ -1451,7 +1451,8 @@ K2_HOT bool check_rd_slow(Out& o) {
 }
 
 [[gnu::noinline]] K2_HOT std::uint32_t ws_fast_fn(std::uint32_t n) { return ws_body(0xC0FFEEu, n); }
-[[gnu::noinline]] K2_COLD_PROBE std::uint32_t ws_slow_fn(std::uint32_t n) { return ws_body(0xC0FFEEu, n); }
+// Pinned: slow-flash fetch time depends on the address mod 16 (1168 drift = +6.5 %).
+[[gnu::noinline, gnu::aligned(16)]] K2_COLD_PROBE std::uint32_t ws_slow_fn(std::uint32_t n) { return ws_body(0xC0FFEEu, n); }
 
 bool placed_ok(bool fast, std::uintptr_t addr) {
 #if defined(__arm__)
