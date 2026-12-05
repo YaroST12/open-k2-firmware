@@ -245,6 +245,8 @@ void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view
 struct Counts {
     unsigned pass = 0, fail = 0, skip = 0, caution = 0, listed = 0, adv = 0, total = 0;   // listed, adv: a Light run's listing (also in skip)
     unsigned none = 0;   // never offered (result_layout::never_offered, the "No offer" row), also in skip: the headers' skip count leaves it out
+    // The headers' S: steps whose VerdictCell is a skip (vmap), neither the "No offer" row nor a Light run's listing.
+    unsigned skip_cells() const { return skip - none - listed; }
 };
 // The Steps page's one filter: a PD line or folded row the steps behind it (`line`, result_layout::line_has), else the picked grid
 // row (`row`, result_layout::row_has; a fact row its protocol's steps) within its protocol family (`f`, -1 none); neither: every step.
@@ -3086,7 +3088,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // 2. the run strip: done/total, the pass / fail / skip counters, the clock; the progress bar under it
     const auto work = result_layout::run_progress(steps);
     const Counts all = counts(r);
-    const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip - all.none};
+    const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip_cells()};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
     const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
     const kit::Verdict fail_v = !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail;
@@ -3291,7 +3293,7 @@ void ChargerTestPage::paint_results() {
         grid_.init(c, runlay::kResGridY, kFooterY, &ChargerTestPage::result_row_fn, this);
         laid_ = true;
     }
-    const unsigned n4[4] = {all.pass, all.caution, all.fail, all.skip - all.none};
+    const unsigned n4[4] = {all.pass, all.caution, all.fail, all.skip_cells()};
     static constexpr char kLetters4[4] = {'P', 'C', 'F', 'S'};   // "34P 3F 9S": a count and its letter, one style with the cards and PD Spec
     const uint16_t ink4[4] = {kOk, kCaution, kError, kDim};
     const int cols = all.caution ? 4 : 3, pitch = c.w / cols, chars = (pitch - 18) / kSmallAdvPx;   // the text ends 2 px short of the next cell's rule

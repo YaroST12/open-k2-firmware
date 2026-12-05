@@ -56,6 +56,12 @@ def _run_level(r):
     return r.get("level") or (r.get("selection") or {}).get("run_level") or "medium"
 
 
+def _never_offered(s):
+    """A PD kind the source never offered (result_layout::never_offered): the "No offer" row, no skip on the device."""
+    return (s["result"] == "skip" and s["reason"] == "not advertised" and not s["pos"] and not step_label.is_hunt(s)
+            and s.get("group") == "pd")
+
+
 def _caution(s):
     """True for a step the run marked a caution: a pass whose reason is a fold, a step walk off its quantum or a transition flag."""
     return s["result"] == "pass" and s["reason"] in CAUTIONS
@@ -169,7 +175,7 @@ def summarize(r):
     caution = sum(_caution(s) for s in steps)   # a voltage fold: neither a pass nor a failure (the device counts it with "capped")
     n["pass"] -= caution
     noted = sum(s["result"] == "skip" and s["reason"] in NOTED for s in steps)
-    n["skip"] -= noted
+    n["skip"] -= noted + sum(_never_offered(s) for s in steps)   # the device's Results header counts neither as a skip
     cable = ev.get("physical_cable", {})
     offered_ma = max((step_label.pdo_ma(s.get("raw_pdo", 0)) for s in steps), default=0)
     limits = f"{_v(cable.get('max_mv', 0))} V/{cable.get('max_ma', 0) / 1000:g} A"
