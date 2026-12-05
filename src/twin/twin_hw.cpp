@@ -23,8 +23,18 @@ namespace {
 
 static_assert(twin::kMaxSinkPdos <= 7, "pd::Sink answers Get_Sink_Cap with at most seven objects");
 
-// The words the sink engine answers Get_Sink_Cap with while a twin is impersonated: the engine keeps the pointer, not a copy.
-std::array<std::uint32_t, twin::kMaxSinkPdos> g_words{};
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool run_inited{};
+    bool inline_inited{};
+    bool inline_spoof = false;   // the run's own spoof is armed (disarmed by inline_poll once the run is over)
+    bool iq_marked = false;
+    std::uint32_t iq_session = 0;
+    std::size_t inline_name_n = 0;
+    // The words the sink engine answers Get_Sink_Cap with while a twin is impersonated: the engine keeps the pointer, not a copy.
+    std::array<std::uint32_t, twin::kMaxSinkPdos> words{};
+};
+constinit ModuleState g_st;
 
 class HwEnv final : public twin::live::Env {
 public:
@@ -35,8 +45,8 @@ public:
             fusb302::sink_cap_override(nullptr, 0);
             return;
         }
-        g_words = t->pdos;
-        fusb302::sink_cap_override(g_words.data(), t->num_pdos);
+        g_st.words = t->pdos;
+        fusb302::sink_cap_override(g_st.words.data(), t->num_pdos);
     }
 
     void detach() override { fusb302::unit_detach(); }
@@ -91,12 +101,11 @@ private:
 
 HwEnv g_env;
 alignas(twin::live::Runner) std::uint8_t g_run_raw[sizeof(twin::live::Runner)];
-bool g_run_inited;
 
 twin::live::Runner& run_obj() {
-    if (!g_run_inited) {
+    if (!g_st.run_inited) {
         new (g_run_raw) twin::live::Runner();
-        g_run_inited = true;
+        g_st.run_inited = true;
     }
     return *std::launder(reinterpret_cast<twin::live::Runner*>(g_run_raw));
 }
@@ -205,15 +214,15 @@ twin::live::Refusal live_start(std::span<const std::uint8_t> seqs, bool confirme
 }
 
 void live_poll(const LiveCtx& ctx) {
-    if (!g_run_inited || !run_obj().running()) return;
+    if (!g_st.run_inited || !run_obj().running()) return;
     run_obj().poll(make_input(ctx));
 }
 
 void live_cancel() {
-    if (g_run_inited && run_obj().running()) run_obj().cancel();
+    if (g_st.run_inited && run_obj().running()) run_obj().cancel();
 }
 
-bool live_running() { return g_run_inited && run_obj().running(); }
+bool live_running() { return g_st.run_inited && run_obj().running(); }
 
 const twin::live::Runner& live() { return run_obj(); }
 
@@ -253,15 +262,12 @@ const twin::live::Runner& live() { return run_obj(); }
 
 namespace {
 alignas(InlineLearn) std::uint8_t g_inline_raw[sizeof(InlineLearn)];
-bool g_inline_inited;
 std::array<char, twin::kNameMax + 1> g_inline_name{};
-std::size_t g_inline_name_n = 0;
-bool g_inline_spoof = false;   // the run's own spoof is armed (disarmed by inline_poll once the run is over)
 
 InlineLearn& inline_obj() {
-    if (!g_inline_inited) {
+    if (!g_st.inline_inited) {
         new (g_inline_raw) InlineLearn();
-        g_inline_inited = true;
+        g_st.inline_inited = true;
     }
     return *std::launder(reinterpret_cast<InlineLearn*>(g_inline_raw));
 }
@@ -285,10 +291,10 @@ pd::IqRefusal inline_start_with(std::string_view name, bool save, bool confirmed
     inl = InlineLearn{};
     inl.pending = true;
     inl.save = save;
-    g_inline_name_n = std::min<std::size_t>(name.size(), twin::kNameMax);
-    std::memcpy(g_inline_name.data(), name.data(), g_inline_name_n);
+    g_st.inline_name_n = std::min<std::size_t>(name.size(), twin::kNameMax);
+    std::memcpy(g_inline_name.data(), name.data(), g_st.inline_name_n);
     // Armed after the start succeeded (the driver refuses a start while any spoof is armed). The record was checked above.
-    if (rec != nullptr) g_inline_spoof = emk_spoof::arm_run(*rec, *quirks) == emk_spoof::Err::Ok;
+    if (rec != nullptr) g_st.inline_spoof = emk_spoof::arm_run(*rec, *quirks) == emk_spoof::Err::Ok;
     return r;
 }
 }  // namespace
@@ -313,26 +319,24 @@ pd::IqRefusal inline_start_cable(std::string_view name, bool save, bool confirme
 }
 
 [[gnu::noinline]] void inline_poll() {
-    if (g_inline_spoof && !fusb302::interrogate_running()) {   // the run is over (done, cancelled, aborted or detached)
+    if (g_st.inline_spoof && !fusb302::interrogate_running()) {   // the run is over (done, cancelled, aborted or detached)
         emk_spoof::disarm();
-        g_inline_spoof = false;
+        g_st.inline_spoof = false;
     }
-    if (!g_inline_inited) return;
+    if (!g_st.inline_inited) return;
     InlineLearn& inl = inline_obj();
     if (!inl.pending || fusb302::interrogate_running()) return;
     inl.pending = false;
     inl.done = true;
-    inl.result = learn_from_interrogated(std::string_view(g_inline_name.data(), g_inline_name_n), inl.save);
+    inl.result = learn_from_interrogated(std::string_view(g_inline_name.data(), g_st.inline_name_n), inl.save);
 }
 
 namespace {
-std::uint32_t g_iq_session = 0;
-bool g_iq_marked = false;
 }  // namespace
 
 void mark_interrogated() {
-    g_iq_session = fusb302::session();
-    g_iq_marked = true;
+    g_st.iq_session = fusb302::session();
+    g_st.iq_marked = true;
 }
 
 [[gnu::noinline]] Learned learn_from_interrogated(std::string_view name, bool save) {
@@ -347,7 +351,7 @@ void mark_interrogated() {
 [[gnu::noinline]] SaveOut save_held(const LiveCtx& ctx, bool confirmed) {
     SaveOut o;
     const pd::IqStatus& iq = fusb302::interrogate_status();
-    const bool iq_current = g_iq_marked && g_iq_session == fusb302::session() && !fusb302::interrogate_running() &&
+    const bool iq_current = g_st.iq_marked && g_st.iq_session == fusb302::session() && !fusb302::interrogate_running() &&
                             iq.phase != pd::IqPhase::Idle && iq.ok_mask != 0;
     const pd::Contract& c = fusb302::contract();
     const pd::SinkCapsSeen& sc = fusb302::sink_caps();
@@ -378,13 +382,13 @@ bool learned_drp_alone(const Learned& l) {
 }
 
 void inline_cancel() {
-    const bool pending = g_inline_inited && inline_obj().pending;
+    const bool pending = g_st.inline_inited && inline_obj().pending;
     if (!pending && !fusb302::interrogate_running()) return;
-    if (g_inline_inited) inline_obj().pending = false;   // a stopped run teaches nothing
+    if (g_st.inline_inited) inline_obj().pending = false;   // a stopped run teaches nothing
     fusb302::interrogate_abort();
 }
 
-bool inline_running() { return (g_inline_inited && inline_obj().pending) || fusb302::interrogate_running(); }
+bool inline_running() { return (g_st.inline_inited && inline_obj().pending) || fusb302::interrogate_running(); }
 
 const InlineLearn& inline_learn() { return inline_obj(); }
 
