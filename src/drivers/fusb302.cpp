@@ -71,15 +71,8 @@ using namespace detail;
 
 namespace detail {
 constinit State g_st;
-#if K2_HOST_REPORT
-LoopHost* g_lh = nullptr;
-bool g_lh_dfp = false;
-bool g_lh_idle = false;
-#endif
 }  // namespace detail
 
-using detail::g_lh;
-using detail::g_lh_dfp;
 using detail::apply_cc_choice;
 using detail::cc_window_recheck;
 using detail::rebase_far_sink;
@@ -87,19 +80,6 @@ using detail::rebase_far_sink;
 namespace {
 
 constexpr std::uint8_t kIntHardSent = 1u << 3;
-
-// INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
-// they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
-// was lost, and the Request that followed went out on a link the source had already torn down).
-// The Rd seek (k2/pd/pd_rdseek.hpp): the line was picked by a scan that had no Rd on any line, so our later Rd on it may be on the wrong
-// one. `g_st.seek_passive` marks such an attach; a move to the other line keeps it, a fresh attach (scan, window re-check) decides again.
-alignas(pd::RdSeek) std::uint8_t g_rdseek_raw[sizeof(pd::RdSeek)];
-alignas(pd::Sink) std::uint8_t g_sink_raw[sizeof(pd::Sink)];    // transmit-side state machines are pure too; this file only sends their messages
-alignas(pd::Identify) std::uint8_t g_ident_raw[sizeof(pd::Identify)];
-alignas(pd::Probe) std::uint8_t g_probe_raw[sizeof(pd::Probe)];   // report-card source probe: never retries, ends within kProbeTotalMs
-alignas(pd::Reread) std::uint8_t g_reread_raw[sizeof(pd::Reread)];   // source-cap re-read (after-contract conversation); never retries, ends within kRereadTotalMs
-alignas(pd::Interrogate) std::uint8_t g_iq_raw[sizeof(pd::Interrogate)];  // inline interrogation: an inline transmitter, ends within pd::kIqTotalMs plus its resets
-alignas(pd::Limiter) std::uint8_t g_lim_raw[sizeof(pd::Limiter)];  // PD limiter: the other inline transmitter; one forged list per kLimGapMs, at most kLimMaxInjections per arm
 
 constexpr std::uint32_t kIdleQuietMs = 50;
 
@@ -115,62 +95,62 @@ void set_boot_pin(std::uint8_t pin) {
 }
 K2_HOT pd::RdSeek& rdseek() {
     if (!g_st.rdseek_inited) {
-        new (g_rdseek_raw) pd::RdSeek();
+        new (g_st.rdseek_raw) pd::RdSeek();
         g_st.rdseek_inited = true;
     }
-    return *std::launder(reinterpret_cast<pd::RdSeek*>(g_rdseek_raw));
+    return *std::launder(reinterpret_cast<pd::RdSeek*>(g_st.rdseek_raw));
 }
 K2_HOT pd::Sink& sink() {
     if (!g_st.sink_inited) {
-        new (g_sink_raw) pd::Sink();
+        new (g_st.sink_raw) pd::Sink();
         g_st.sink_inited = true;
     }
-    return *std::launder(reinterpret_cast<pd::Sink*>(g_sink_raw));
+    return *std::launder(reinterpret_cast<pd::Sink*>(g_st.sink_raw));
 }
 #if K2_OPPO_PROBE
 // The K2's data role on SOP: DFP while the host report runs, or after a DR_Swap the sink started (lab OPPO probe; the sink
 // drops it on any hard reset, soft reset or detach). SWITCHES1 carries it, so the chip's GoodCRCs match our own headers.
-K2_HOT bool dfp_now() { return g_lh_dfp || (g_st.sink_inited && sink().dfp()); }
+K2_HOT bool dfp_now() { return g_st.lh_dfp || (g_st.sink_inited && sink().dfp()); }
 K2_HOT bool oppo_active() { return sink().oppo_running(); }
 #else
-// Without the OPPO lab probe the data role is the host report's alone (g_lh_dfp), and no probe ever runs.
+// Without the OPPO lab probe the data role is the host report's alone (g_st.lh_dfp), and no probe ever runs.
 constexpr bool oppo_active() { return false; }
 #endif
 pd::Identify& ident() {
     if (!g_st.ident_inited) {
-        new (g_ident_raw) pd::Identify();
+        new (g_st.ident_raw) pd::Identify();
         g_st.ident_inited = true;
     }
-    return *std::launder(reinterpret_cast<pd::Identify*>(g_ident_raw));
+    return *std::launder(reinterpret_cast<pd::Identify*>(g_st.ident_raw));
 }
 pd::Probe& probe() {
     if (!g_st.probe_inited) {
-        new (g_probe_raw) pd::Probe();
+        new (g_st.probe_raw) pd::Probe();
         g_st.probe_inited = true;
     }
-    return *std::launder(reinterpret_cast<pd::Probe*>(g_probe_raw));
+    return *std::launder(reinterpret_cast<pd::Probe*>(g_st.probe_raw));
 }
 pd::Reread& reread() {
     if (!g_st.reread_inited) {
-        new (g_reread_raw) pd::Reread();
+        new (g_st.reread_raw) pd::Reread();
         g_st.reread_inited = true;
     }
-    return *std::launder(reinterpret_cast<pd::Reread*>(g_reread_raw));
+    return *std::launder(reinterpret_cast<pd::Reread*>(g_st.reread_raw));
 }
 pd::Interrogate& iq() {
     if (!g_st.iq_inited) {
-        new (g_iq_raw) pd::Interrogate();
+        new (g_st.iq_raw) pd::Interrogate();
         g_st.iq_step = pd::IqStep::SinkCap;
         g_st.iq_inited = true;
     }
-    return *std::launder(reinterpret_cast<pd::Interrogate*>(g_iq_raw));
+    return *std::launder(reinterpret_cast<pd::Interrogate*>(g_st.iq_raw));
 }
 pd::Limiter& lim() {
     if (!g_st.lim_inited) {
-        new (g_lim_raw) pd::Limiter();
+        new (g_st.lim_raw) pd::Limiter();
         g_st.lim_inited = true;
     }
-    return *std::launder(reinterpret_cast<pd::Limiter*>(g_lim_raw));
+    return *std::launder(reinterpret_cast<pd::Limiter*>(g_st.lim_raw));
 }
 bool ident_running() { return g_st.ident_inited && ident().running(); }
 bool probe_running() { return g_st.probe_inited && probe().running(); }
@@ -414,7 +394,7 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
 #if K2_OPPO_PROBE
     if (dfp_now() && m.sop == pd::Sop::Sop) header = std::uint16_t(header | 0x20);   // Host report or a DR_Swap: the K2 is DFP
 #else
-    if (g_lh_dfp && m.sop == pd::Sop::Sop) header = std::uint16_t(header | 0x20);   // Host report: the K2 is DFP
+    if (g_st.lh_dfp && m.sop == pd::Sop::Sop) header = std::uint16_t(header | 0x20);   // Host report: the K2 is DFP
 #endif
     TxFrame buf;
     const unsigned n = tx_frame(header, m, buf);
@@ -477,7 +457,7 @@ void write_sw1() {
     g_st.sw1_dfp = dfp_now();
     wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_st.sw1_dfp ? phy::kSw1DataRole : 0)));
 #else
-    wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_lh_dfp ? phy::kSw1DataRole : 0)));
+    wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_st.lh_dfp ? phy::kSw1DataRole : 0)));
 #endif
     wr(kControl1, ctl1());   // SOP' receive follows Auto-CRC (except while the spoof is armed)
 }
@@ -517,7 +497,7 @@ void update_crc(bool crc_busy, bool rd_busy) {
 namespace detail {
 
 std::uint8_t idle_rd() {
-    if (g_lh || downstream_now()) return 0;
+    if (g_st.lh || downstream_now()) return 0;
     const std::uint8_t run = g_st.rd_start ? pd::key_rd_lines(emkra::run_rd_lines(g_st.ra, g_st.is_inline, 0), g_st.pin_rd, 0) : std::uint8_t(0);
     const std::uint8_t own = std::uint8_t(g_st.pin_rd | run) & (kPdwn1 | kPdwn2);
     if (own != 0) return own;
@@ -526,7 +506,7 @@ std::uint8_t idle_rd() {
 }
 
 bool inline_now() { return g_st.is_inline; }
-bool downstream_now() { return (g_st.is_inline && !g_lh) || far_sink_seen(); }
+bool downstream_now() { return (g_st.is_inline && !g_st.lh) || far_sink_seen(); }
 
 }  // namespace detail
 
@@ -575,7 +555,7 @@ void line_fallback_move() {
 // (its Rd, VCONN or Auto-CRC) or the line is someone's (a pin, a forced line, the Ra mode, the loop host).
 bool rx_hunt_eligible() {
     return (g_st.sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_st.crc_on && g_st.pin_rd == 0 && g_st.force_cc == 0 && !g_st.ra &&
-           !g_lh && !g_st.run_owner && !g_st.listen.running();
+           !g_st.lh && !g_st.run_owner && !g_st.listen.running();
 }
 void rx_hunt_move() {
     const std::uint8_t to = g_st.active_cc == 1 ? 2 : 1;
@@ -596,13 +576,13 @@ void reset_contract_linger() { g_st.contract_linger.reset(); }
 
 // Sink engine state changes go to the black box; called after every place the engine can move.
 K2_HOT void trace_sink() {
-    static std::uint8_t last[5] = {0xFF, 0, 0, 0, 0};
     const pd::SinkStatus& s = sink().status();
     const std::uint8_t cur[5] = {std::uint8_t(s.state), std::uint8_t(s.result), std::uint8_t(s.held),
                                  std::uint8_t(s.epr_mode), s.pos};
+    std::array<std::uint8_t, 5>& last = g_st.sink_traced;
     for (int i = 0; i < 5; i++) {
-        if (cur[i] == last[i]) continue;
-        for (int j = 0; j < 5; j++) last[j] = cur[j];
+        if (cur[i] == std::uint8_t(i == 0 ? last[0] ^ 0xFFu : last[i])) continue;
+        for (int j = 0; j < 5; j++) last[j] = j == 0 ? std::uint8_t(cur[0] ^ 0xFFu) : cur[j];
         pdtrace::sink(cur[0], cur[1], s.held, s.epr_mode, s.pos);
         return;
     }
@@ -681,7 +661,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         // (set before this frame is handed to the sink: a far sink's Request precedes its first VDM).
         sink().set_gives_sink_cap(!g_st.legacy_only && sole_sink() && g_st.active_cc != 0);
         sink().set_answers_sop(sole_sink());
-        sink().set_never_hard_reset(g_st.pin_rd != 0 || g_lh);   // see sync_hard_reset_policy()
+        sink().set_never_hard_reset(g_st.pin_rd != 0 || g_st.lh);   // see sync_hard_reset_policy()
         const unsigned swaps_before = sink().swaps_rx(pd::SwapKind::Dr) + sink().swaps_rx(pd::SwapKind::Pr) + sink().swaps_rx(pd::SwapKind::Fr);
         sink().on_message(sop, header, payload, now);
         sync_role();   // an Accept to our DR_Swap: the next GoodCRC already carries the new role
@@ -733,7 +713,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         if (sop == pd::Sop::Sop && !ext && num_do > 0 && msg_type == pd::kDataSourceCap) {
             // A self-powered K2 (pinned Rd) asks for 5 V at a modest current and never lets a failed attempt leave the source
             // without a Request: Failed counts as idle there, so the next re-announce is asked again (nothing sends a Hard Reset).
-            const bool hold = (!g_st.rd_start && pd::self_hold_wanted(g_st.pin_rd, downstream_now(), g_st.legacy_only)) || g_lh;
+            const bool hold = (!g_st.rd_start && pd::self_hold_wanted(g_st.pin_rd, downstream_now(), g_st.legacy_only)) || g_st.lh;
             const pd::SinkState st = sink().status().state;
             const bool sink_idle = st == pd::SinkState::Idle || (hold && st == pd::SinkState::Failed);
             // After an alone-Identify handed the line back, a late caps message must not re-hold a contract (and the Rd).
@@ -750,7 +730,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         probe().on_message(sop, header, payload, now);
         reread().on_message(sop, header, payload, now);
 #if K2_HOST_REPORT
-        if (g_lh && wire && sop == pd::Sop::Sop) g_lh->on_message(header, payload, now);
+        if (g_st.lh && wire && sop == pd::Sop::Sop) g_st.lh->on_message(header, payload, now);
 #endif
     }
     // Inline, the spoof answers only inside the run's window and only a frame the chip acknowledged (Auto-CRC on): the first
@@ -929,7 +909,7 @@ K2_HOT void vconn_sync(std::uint32_t now) {
 
 // A pinned Rd means the source feeds the K2: a Hard Reset of our own would cut VBUS and kill it, so the sink engine only fails
 // (it never transmits one). The explicit sink_hard_reset() tool is not covered.
-void sync_hard_reset_policy() { sink().set_never_hard_reset(g_st.pin_rd != 0 || g_lh); }
+void sync_hard_reset_policy() { sink().set_never_hard_reset(g_st.pin_rd != 0 || g_st.lh); }
 
 // A sink behind the K2 became known (the inline latch, or another sink's Request on the line): whatever the K2 had started as the
 // device stops here. The sink engine drops its contract (no Request, no Soft Reset, no re-request) and the pin's Rd comes off.
@@ -977,7 +957,7 @@ K2_HOT void active_tick() {
                         .getcap = g_st.getcap_armed || g_st.vconn.state() != pd::VconnState::Off,   // a VCONN swap needs our GoodCRC
                         .prep = g_st.prep.crc_wanted(),
                         .run_start = g_st.rd_start && !inline_now() && !g_st.legacy_only,   // legacy-only: no GoodCRC for the source's caps
-                        .self_hold = pd::self_hold_wanted(g_st.pin_rd, downstream_now(), g_st.legacy_only) || g_lh};   // Host report: the host feeds us   // pinned Rd: the brick feeds us, keep its PD alive
+                        .self_hold = pd::self_hold_wanted(g_st.pin_rd, downstream_now(), g_st.legacy_only) || g_st.lh};   // Host report: the host feeds us   // pinned Rd: the brick feeds us, keep its PD alive
         // A Ready contract nobody holds counts only for kSinkIdleLingerMs after the last thing that used it.
         const bool engaged = in_flight || pd::rd_demand(d);
         const bool counts = g_st.contract_linger.update(now, engaged);
@@ -1031,7 +1011,7 @@ K2_HOT void active_tick() {
     const pd::SinkState ss = sink().status().state;
     const bool sink_quiet = ss == pd::SinkState::Idle || ss == pd::SinkState::Ready || ss == pd::SinkState::Failed;
 #if K2_HOST_REPORT
-    g_lh_idle = g_lh && !sent && sink_quiet && line_idle(now);
+    g_st.lh_idle = g_st.lh && !sent && sink_quiet && line_idle(now);
 #endif
     if (ident_running() && (!sink_quiet || !line_idle(now))) {   // [ID] probe: why Identify is not transmitting
         if (now - g_st.ident_blocked_log_ms >= 1000) {
@@ -1183,11 +1163,10 @@ K2_HOT void poll() {
     if (g_st.active_cc != 0) {
         g_st.scan_pace.attached();   // only edges seen while unattached may hurry the scan (a no-Rp detach below kicks anew)
         std::uint8_t status0 = 0;
-        static std::uint8_t last_status0 = 0xFF;
         const bool got = rd(kStatus0, status0);
         if (got && (status0 & 3) > g_st.bc_max) g_st.bc_max = std::uint8_t(status0 & 3);
         if (got) sink().on_rp(std::uint8_t(status0 & 3), systick::millis());   // SinkTxOK / SinkTxNG for the sink's own messages
-        if (got && status0 != last_status0) { last_status0 = status0; pdtrace::status0(status0); }
+        if (got && status0 != (g_st.status0_x ^ 0xFFu)) { g_st.status0_x = std::uint8_t(status0 ^ 0xFFu); pdtrace::status0(status0); }
         const bool sink_ok = !inline_now() || pd::sink_present(g_st.cc_sink_mv.get());
         // Only a known reading inside the sink band proves a sink is on the line; the sink-left timer
         // starts after that, never for a line that has not shown a sink since inline began.
@@ -1265,10 +1244,10 @@ K2_HOT void service() {
             sink().on_hard_reset_rx(systick::millis());
             sync_role();
 #if K2_HOST_REPORT
-            if (g_lh) {   // the host's Hard Reset: both ends are back to their default roles (UFP)
-                g_lh_dfp = false;
+            if (g_st.lh) {   // the host's Hard Reset: both ends are back to their default roles (UFP)
+                g_st.lh_dfp = false;
                 write_sw1();
-                g_lh->on_hard_reset(systick::millis());
+                g_st.lh->on_hard_reset(systick::millis());
             }
 #endif
             ident().abort(pd::IdWhy::HardReset);

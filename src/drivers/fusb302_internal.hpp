@@ -49,15 +49,6 @@ inline constexpr std::array<std::uint16_t, kBootReadbacks> kReadbackAtMs = {50, 
 inline constexpr std::uint32_t kRereadLingerMs = 30000;
 
 inline constexpr std::uint32_t kCcRecheckMinMs = 40;
-#if K2_HOST_REPORT
-extern LoopHost* g_lh;
-extern bool g_lh_dfp;
-extern bool g_lh_idle;
-#else
-inline constexpr LoopHost* g_lh = nullptr;
-inline constexpr bool g_lh_dfp = false;
-#endif
-
 std::uint8_t cc_mask();
 void set_cc_mask(std::uint8_t m);
 void set_boot_pin(std::uint8_t pin);
@@ -165,6 +156,9 @@ private:
 // stays in .bss with no constructor (one non-zero initialiser moves the whole object to .data).
 struct State {
     std::uint8_t device_id{}, active_cc{};
+    // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
+    // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
+    // was lost, and the Request that followed went out on a link the source had already torn down).
     bool hr_latched = false;
     bool pd_traffic = false;
     bool pd_seen_attach = false;
@@ -227,6 +221,7 @@ struct State {
     bool seek_passive = false;
     std::uint8_t sw0 = 0;          // the last SWITCHES0 written: whether the K2 itself pulls a CC line down (PDWN1/PDWN2)
     bool down_prev = false;
+    std::uint8_t status0_x = 0;   // poll(): the last STATUS0 sent to the black box, stored XOR 0xFF (starts as "none")
     std::uint8_t cc_mask_x = 0;   // stored XOR 3 so .bss zero means PC14|PC15 closed outside VCONN scans
     bool rdseek_inited = false, sink_inited = false, ident_inited = false, probe_inited = false, reread_inited = false;
     bool vconn_log_pending = false;
@@ -236,6 +231,14 @@ struct State {
     // either. That is ambiguous, the message may have been delivered, so a caller that waits for an answer anyway (the
     // re-read) treats it as sent.
     bool tx_timed_out = false;
+#if K2_HOST_REPORT
+    LoopHost* lh = nullptr;   // the loop probe's Host report: the host port the K2 interrogates
+    bool lh_dfp = false;
+    bool lh_idle = false;
+#else
+    static constexpr LoopHost* lh = nullptr;
+    static constexpr bool lh_dfp = false;
+#endif
     bool boot_notes_logged = false;        // poll(): the boot notes went to the log once the 3 s readback closed them
     bool rx_wait_on = false;        // rx_take(): a frame with CRC_CHK still clear is waiting, since rx_wait_ms
     std::uint8_t scan_id = 0;       // MessageID of the next e-marker re-ask; the cable session continues after it
@@ -271,6 +274,7 @@ struct State {
     std::uint32_t req_last_ms = 0;    // when that Request was decoded (0 = none this attach)
     unsigned scan_sample_n = 0;
     std::uint32_t cc_recheck_at = 0;   // rate limit of the Rd-window re-check (kCcRecheckMinMs)
+    std::uint32_t scan_sig_x = 0;   // detect_cc_orientation(): the last logged scan signature, stored inverted (starts as "none")
     std::uint32_t tx_start_us = 0;  // micros() right after the last transmit() wrote TX_START (the Request latency's start)
     std::uint32_t vconn_on_ms = 0;  // when VCONN went on; the settled reading is logged ~5 ms later
     std::uint32_t ident_blocked_log_ms = 0;   // active_tick(): the last "[ID] blocked" line (one a second)
@@ -307,10 +311,22 @@ struct State {
     std::array<BootNote, kBootReadbacks> readbacks{};
     std::array<pd::CcSample, 6> scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
     HeldRx rx_held{};
+    std::array<std::uint8_t, 5> sink_traced{};   // trace_sink(): the last sink state sent to the black box; [0] stored XOR 0xFF
     pd::Identity ident_identity{};
     pd::ExtInfo ident_ext{};
+    // The pure transmit-side state machines, placement-constructed on first use (their constructors must not run at boot);
+    // last in State, hottest first: only their addresses are taken, and each start stays below 4 KB.
+    // The Rd seek (k2/pd/pd_rdseek.hpp): the line was picked by a scan that had no Rd on any line, so our later Rd on it may be on the
+    // wrong one. `seek_passive` marks such an attach; a move to the other line keeps it, a fresh attach (scan, window re-check) decides again.
+    alignas(pd::Sink) std::uint8_t sink_raw[sizeof(pd::Sink)]{};   // this file only sends their messages
+    alignas(pd::RdSeek) std::uint8_t rdseek_raw[sizeof(pd::RdSeek)]{};
+    alignas(pd::Identify) std::uint8_t ident_raw[sizeof(pd::Identify)]{};
+    alignas(pd::Reread) std::uint8_t reread_raw[sizeof(pd::Reread)]{};   // source-cap re-read (after-contract conversation); never retries, ends within kRereadTotalMs
+    alignas(pd::Probe) std::uint8_t probe_raw[sizeof(pd::Probe)]{};   // report-card source probe: never retries, ends within kProbeTotalMs
+    alignas(pd::Limiter) std::uint8_t lim_raw[sizeof(pd::Limiter)]{};  // PD limiter: the other inline transmitter; one forged list per kLimGapMs, at most kLimMaxInjections per arm
+    alignas(pd::Interrogate) std::uint8_t iq_raw[sizeof(pd::Interrogate)]{};  // inline interrogation: an inline transmitter, ends within pd::kIqTotalMs plus its resets
 };
-static_assert(sizeof(State) < 4096, "State members must stay in reach of a 12-bit ldr offset");
+static_assert(sizeof(State) - sizeof(State::iq_raw) < 4096, "every State member must start in reach of a 12-bit offset");
 extern State g_st;
 
 }  // namespace k2::fusb302::detail

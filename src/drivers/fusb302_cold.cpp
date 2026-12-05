@@ -1809,7 +1809,7 @@ pd::ListenRefusal listen_start(std::uint8_t secs, std::uint8_t port, const pd::L
                    g_st.ident_owns_rd || g_st.reread_owns_rd || g_st.reread_made_contract || reread_running() || probe_running() ||
                    g_st.prep.active() || g_st.hr_tool_armed || g_st.cable_read
 #if K2_HOST_REPORT
-                   || g_lh != nullptr
+                   || g_st.lh != nullptr
 #endif
         ;
     f.inline_mode = f.inline_mode || inline_now();
@@ -2116,7 +2116,7 @@ void apply_rd() {
     const bool down = downstream_now();
     std::uint8_t lines = pd::rd_lines(g_st.pin_rd, g_st.rd_op, down, g_st.active_cc);
     if (g_st.rd_start) lines |= pd::key_rd_lines(emkra::run_rd_lines(g_st.ra, down, g_st.active_cc), g_st.pin_rd, g_st.active_cc);
-    if (g_lh) lines = 0;
+    if (g_st.lh) lines = 0;
     std::uint8_t vconn = 0;
     if (g_st.vconn_applied && !g_st.vconn_tripped) {   // a trip keeps the switch open until vconn_sync() drops the role
         const std::uint8_t other_bit = g_st.active_cc == 1 ? 2 : 1;
@@ -2222,11 +2222,10 @@ void detect_cc_orientation() {
             }
         }
     }
-    static std::uint32_t last_sig = 0xFFFFFFFFu;
     std::uint32_t sig = c.found ? (1u << 16 | std::uint32_t(c.mask) << 8 | c.line) : 0;
     for (const pd::CcSample& x : samples) sig = sig * 5 + (x.comp ? 1u + x.bc_lvl : 0u);
-    if (sig != last_sig) {
-        last_sig = sig;
+    if (sig != ~g_st.scan_sig_x) {
+        g_st.scan_sig_x = ~sig;
         char lv[6][2] = {};
         for (int i = 0; i < 6; i++) { lv[i][0] = samples[i].comp ? char('0' + samples[i].bc_lvl) : '-'; }
         K2LOG("[PD] CC scan sw=3:%s/%s sw=1:%s/%s sw=2:%s/%s (CC1/CC2 BC_LVL) -> %s\n", lv[0], lv[1], lv[2], lv[3],
@@ -2244,7 +2243,7 @@ void detect_cc_orientation() {
     wr(kSwitches0, rd_both);
 }
 
-bool ra_rule_ok() { return (g_st.sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_st.ra && !g_lh; }
+bool ra_rule_ok() { return (g_st.sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_st.ra && !g_st.lh; }
 
 void cc_window_recheck() {
     if (g_st.active_cc == 0 || g_st.pd_traffic || g_st.force_cc != 0 || g_st.pin_rd != 0) return;
@@ -2353,9 +2352,9 @@ void detach_reset(std::uint8_t status0) {
     g_st.session.detach();
     g_st.engine.sink = {};
 #if K2_HOST_REPORT
-    if (LoopHost* const l = g_lh) {
-        g_lh = nullptr;
-        g_lh_dfp = false;
+    if (LoopHost* const l = g_st.lh) {
+        g_st.lh = nullptr;
+        g_st.lh_dfp = false;
         l->on_detach(systick::millis());
     }
 #endif
@@ -2367,7 +2366,7 @@ void detach_reset(std::uint8_t status0) {
 // The detach gap's CC path (header: fusb302_internal.hpp). Hardware 2026-11-29, OnePlus 120W: the Rd off with the Ra's PC13 still high and
 // both switches closed never dropped the source's VBUS (the Ra is a 1 kohm on CC1, the source still reads an attached sink); every pin low did.
 bool cc_open_begin(std::uint32_t ms) {
-    if (inline_now() || g_st.pin_rd != 0 || g_lh || downstream_now()) {
+    if (inline_now() || g_st.pin_rd != 0 || g_st.lh || downstream_now()) {
         K2LOG("[CC] detach gap: path kept (inline %d, pinned Rd %u), Rd off only\n", int(inline_now()), unsigned(g_st.pin_rd));
         return false;
     }
@@ -2421,31 +2420,31 @@ void vconn_off() { vconn_force_off(pd::VconnWhy::Abort); }
 
 #if K2_HOST_REPORT
 void loop_host_begin(LoopHost* l) {
-    if (l == g_lh) return;
-    g_lh = l;
-    g_lh_dfp = false;
-    g_lh_idle = false;
+    if (l == g_st.lh) return;
+    g_st.lh = l;
+    g_st.lh_dfp = false;
+    g_st.lh_idle = false;
     if (g_st.active_cc != 0) write_sw1();
     apply_rd();
     K2LOG("[LPHR] line %s (inline=%d cc=%u)\n", l ? K2_P("owned: sole sink, no Rd, no Hard Reset") : K2_P("released"), g_st.is_inline ? 1 : 0,
           unsigned(g_st.active_cc));
 }
 bool loop_host_send(const pd::TxMsg& m) {
-    if (!g_lh || m.hard_reset || m.sop != pd::Sop::Sop || g_st.active_cc == 0) return false;
+    if (!g_st.lh || m.hard_reset || m.sop != pd::Sop::Sop || g_st.active_cc == 0) return false;
     return transmit_msg(m);
 }
 void loop_host_set_dfp(bool dfp) {
-    if (!g_lh || dfp == g_lh_dfp) return;
-    g_lh_dfp = dfp;
+    if (!g_st.lh || dfp == g_st.lh_dfp) return;
+    g_st.lh_dfp = dfp;
     write_sw1();
 }
 bool loop_host_soft_reset() {
-    if (!g_lh || g_st.active_cc == 0 || sink().status().state != pd::SinkState::Ready) return false;
+    if (!g_st.lh || g_st.active_cc == 0 || sink().status().state != pd::SinkState::Ready) return false;
     sink().soft_reset(systick::millis());
     trace_sink();
     return true;
 }
-bool loop_host_idle() { return g_lh_idle; }
+bool loop_host_idle() { return g_st.lh_idle; }
 std::uint8_t loop_host_rp() { return g_st.active_cc != 0 ? g_st.bc_max : std::uint8_t(0); }
 #endif
 
