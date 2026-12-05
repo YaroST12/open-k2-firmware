@@ -1538,6 +1538,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Selftest pd_codec / pd_sink / sweep_sum slower on 1.3.0-1120** (2026-12-05, `k2/perf-regress`; static only). The
+  K2_SELFTEST=1 hot block ends 4 KB short of 0x08040000 (was 36 KB at 97820ce5), so unpinned callees fell past the window:
+  make_caps, pd::apple_model/vendor_find (pd_codec), report_card Out::u/ch/str (sweep_sum, since size-ct 63f02103),
+  std::__equal<uchar> (pd_sink). Now K2_HOT / link.ld pins. zw only checks the check and its touch() targets. pd_sink also
+  runs new code (plan_request's source_offers_epr, decode_rdo 61 -> 75 insns): its delta is only partly explained.
+  HW check: `make perf-check` on a K2_SELFTEST=1 image.
 - **Module state structs, second set: 8 modules** (2026-12-05, `k2/state-structs2` from `k2/integ` bff50223; full `make -j6 K2_WERROR=1
   test`, ARM `docker-build K2_WERROR=1`, K2_LAB=1 and K2_SELFTEST=1 link; not run on a K2). diag_live, survey, dpdm, load, shell_hw,
   dbg_hw, bootinfo, systick move to one constinit `g_st`. text -392 B, .data -4 B, bss +20 B, hot headroom +152 B; static stack and ISR
