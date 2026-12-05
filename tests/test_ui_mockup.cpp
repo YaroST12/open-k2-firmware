@@ -118,9 +118,10 @@ static void battery_frames(Ui& ui, uint32_t& t, const char* prefix) {
 // action rows of the places. Frames: ring<NN>_<name>, ring<NN>_<name>_in, ring<NN>_<name>_act; the K2 page also scrolled to its
 // Long Back row.
 static void ring_frames(Ui& ui, uint32_t& t) {
-    static const char* const kNames[ring::kCount] = {"home", "lines", "numbers", "graph", "ripple", "link", "tools", "log", "k2"};
+    static const char* const kNames[ring::kCount] = {"home", "numbers", "graph", "link", "tools", "log", "k2"};
     const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { ui.on_button(b, e, t += 100); };
     char nm[48];
+    ui.goto_page(uint8_t(Page::Detail), t); ui.goto_page(uint8_t(Page::Graphs), t);   // both two-view stops on their first view
     ui.goto_page(uint8_t(Page::Home), t); key(Button::Back);   // entered Home -> the ring view on Home
     for (int i = 0; i < ring::kCount; ++i) {
         if (i > 0) key(Button::Plus);
@@ -128,6 +129,13 @@ static void ring_frames(Ui& ui, uint32_t& t) {
         if (!ring::can_enter(static_cast<ring::Pos>(i))) continue;
         key(Button::Ok);
         std::snprintf(nm, sizeof nm, "ring%02d_%s_in", i, kNames[i]); render(ui, t, nm);
+        if (i == int(ring::Pos::Numbers) || i == int(ring::Pos::Graph)) {   // + the second view (Lines / Ripple), then the ring keeps it
+            key(Button::Plus);
+            std::snprintf(nm, sizeof nm, "ring%02d_%s_view2_in", i, kNames[i]); render(ui, t, nm);
+            key(Button::Back);
+            std::snprintf(nm, sizeof nm, "ring%02d_%s_view2", i, kNames[i]); render(ui, t, nm);
+            key(Button::Ok); key(Button::Minus);   // back on the first view, entered
+        }
         if (i == int(ring::Pos::Link)) {
             key(Button::Ok);   // the focused slice's Actions
             std::snprintf(nm, sizeof nm, "ring%02d_%s_act", i, kNames[i]); render(ui, t, nm);

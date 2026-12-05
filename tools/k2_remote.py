@@ -215,8 +215,9 @@ SETTINGS = [
     {"key": "legacy_units", "label": "Huawei/Samsung", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
     {"key": "sweep_resolution", "label": "Sweep resolution", "kind": "pick", "min": 0, "max": 3,
      "choices": ["100mV", "200mV", "Phone", "20mV"]},
-    {"key": "long_back", "label": "Long Back", "kind": "pick", "min": 0, "max": 8,
-     "choices": ["Home", "Lines", "Numbers", "Graphs", "Ripple", "Link", "Tools", "Log", "K2"]},
+    {"key": "long_back", "label": "Long Back", "kind": "pick", "min": 0, "max": 6,
+     "choices": ["Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2"],
+     "aliases": {"Lines": 1, "Ripple": 2}},   # the old ring stops, now views of Numbers and Graphs
 ] + [{"key": f"home_box_{i}", "label": f"Home box {i}", "kind": "pick", "min": 0, "max": 9,
       "choices": ["Rotating", "PD Req", "Energy", "Drop", "E-Marker", "CC1/2", "D+/D-", "Battery", "Load R", "Off"]} for i in (1, 2, 3)] + [
     {"key": "brightness", "label": "Brightness", "kind": "range", "min": 10, "max": 100, "choices": None},
@@ -1423,7 +1424,7 @@ def parse_setting_value(key, text):
     if t.isdigit():
         return s, int(t)
     words = list(enumerate(s["choices"])) if s["kind"] in ("toggle", "pick") else [(v, w) for v, w in (s["choices"] or [])]
-    for v, w in words:
+    for v, w in words + [(v, w) for w, v in s.get("aliases", {}).items()]:
         if w.lower().replace(" ", "") == t.lower().replace(" ", ""):
             return s, v
     raise FrameError(f"settings: {key} takes " + (", ".join(w for _, w in words) if words else f"{s['min']}..{s['max']}"))

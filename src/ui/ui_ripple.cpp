@@ -418,7 +418,7 @@ Strip RipplePage::labels() const {
         l[Button::Ok] = sl::Cycle;
         return l;
     }
-    return {{sl::Back, sl::None, ctx_.keep.ripple.hold ? sl::SetRun : sl::SetHold, sl::None}};
+    return {{sl::Back, sl::ViewTrends, ctx_.keep.ripple.hold ? sl::SetRun : sl::SetHold, sl::None}};   // - the Trends view (Ui::view_switch)
 }
 
 }  // namespace k2

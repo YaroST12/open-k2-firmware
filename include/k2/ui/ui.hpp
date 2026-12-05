@@ -584,7 +584,8 @@ private:
     void ring_enter(uint32_t now_ms);
     void ring_leave(uint32_t now_ms);     // back to the ring on the same page (a menu chain is rebuilt at its top unless it already is that page)
     bool ring_page_rests() const;         // the entered menu is the ring position's own page, as the ring view would show it
-    void ring_settle();                   // after a build: Lines and Numbers show in the ring view; publish the browse state
+    void ring_settle();                   // after a build or a repaint: publish the browse state
+    void view_switch(Page to, uint32_t now_ms);   // entered + / -: the stop's other view, still entered
     void ring_key(Event e, uint32_t now_ms);
     bool pop_to(unsigned keep_depth, uint32_t now_ms);
     void draw_opp_slot(unsigned slot);
@@ -723,6 +724,7 @@ private:
     bool place_next_ K2_BSS_INIT(false); // ring_show -> build_menu: the PD diagnosis opens as the Log place
     bool ring_view_ K2_BSS_INIT(true);      // the keys walk the ring (boots in it, on Home)
     bool ring_landing_ K2_BSS_INIT(false);  // ring_show builds: the next page lands in the ring view, not entered
+    uint8_t views_ K2_BSS_INIT(0);          // the kept view of Numbers and Graph (ring::kViewLines / kViewRipple)
     bool pressed_[4] K2_BSS_ZERO;          // lit, indexed by Button
     bool down_[4] K2_BSS_ZERO;             // physically down
     bool remote_down_[4] K2_BSS_ZERO;      // a remote +/- is held, indexed by the physical key it lights

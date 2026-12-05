@@ -360,7 +360,7 @@ bool GraphsPage::on_event(Event e) {
 }
 
 Strip GraphsPage::labels() const {
-    return {{sl::Back, sl::None, sl::Zoom, sl::None}};
+    return {{sl::Back, sl::None, sl::Zoom, sl::ViewRipple}};   // + the Ripple view (Ui::view_switch)
 }
 
 }  // namespace k2

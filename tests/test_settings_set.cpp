@@ -122,9 +122,10 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     CHECK_EQ(int(reloaded().sweep_depth), 3);
     CHECK_EQ(int(ui.charger_test_sweep_depth()), 3);
 
-    CHECK_EQ(int(put(ui, Id::LongBack, 8)), int(settings::WriteErr::Ok));
-    CHECK_EQ(int(reloaded().long_back), 8);
-    CHECK_EQ(int(val(ui, Id::LongBack)), 8);
+    CHECK_EQ(int(put(ui, Id::LongBack, 6)), int(settings::WriteErr::Ok));   // K2, the last of the seven stops
+    CHECK_EQ(int(reloaded().long_back), 6);
+    CHECK_EQ(int(val(ui, Id::LongBack)), 6);
+    CHECK_EQ(int(put(ui, Id::LongBack, 7)), int(settings::WriteErr::BadArg));   // past the ring
 
     CHECK_EQ(int(put(ui, Id::HomeBox2, 9)), int(settings::WriteErr::Ok));   // box 2 Off, the others kept
     const auto hb = reloaded().home_boxes;

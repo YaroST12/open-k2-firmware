@@ -520,8 +520,8 @@ static void test_optional_rotated_buttons() {
     CHECK_EQ(ui.page(), Page::Lines);
     ui.set_pressed(Button::Plus, false, 8400);
     ui.set_pressed(Button::Plus, true, 8500);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 9100);   // a fresh one at rotation 0: Plus walks the ring on (Lines -> Numbers)
-    CHECK_EQ(ui.page(), Page::Detail);
+    ui.on_button(Button::Plus, ButtonEvent::Short, 9100);   // a fresh one at rotation 0: Plus walks the ring on (Numbers -> Graph)
+    CHECK_EQ(ui.page(), Page::Graphs);
     ui.set_pressed(Button::Plus, false, 9200);
 
     ui.set_rotation(2, 9300);
@@ -531,7 +531,7 @@ static void test_optional_rotated_buttons() {
     CHECK_EQ(ui.rotate_buttons(), false);
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 9400);
     ui.on_button(Button::Plus, ButtonEvent::Short, 9500);
-    CHECK_EQ(ui.page(), Page::Detail);
+    CHECK_EQ(ui.page(), Page::Graphs);
     Ui fresh;
     fresh.init(10000);
     CHECK_EQ(fresh.rotate_buttons(), false);
@@ -670,13 +670,13 @@ static void test_remote_keys_are_logical() {
     const int tools = static_cast<int>(ring::Pos::Tools);
     CHECK_EQ(pick(true, Button::Plus) == tools, true);    // remote plus = on (Link -> Tools)
     CHECK_EQ(pick(false, Button::Minus) == tools, true);  // physical minus at rotation 2 = on
-    CHECK_EQ(pick(false, Button::Plus) == tools, false);  // physical plus at rotation 2 = back (Link -> Ripple)
+    CHECK_EQ(pick(false, Button::Plus) == tools, false);  // physical plus at rotation 2 = back (Link -> Graph)
     CHECK_EQ(pick(true, Button::Minus) == pick(false, Button::Plus), true);   // remote minus = back, like physical plus
 
-    // Remote plus walks the ring on (Lines -> Numbers) at rotation 2, where a physical plus walks back.
+    // Remote plus walks the ring on (Numbers -> Graph) at rotation 2, where a physical plus walks back.
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 3000);
     ui.on_remote_button(Button::Plus, ButtonEvent::Short, 3100);
-    CHECK_EQ(ui.page(), Page::Detail);
+    CHECK_EQ(ui.page(), Page::Graphs);
     ui.on_remote_button(Button::Minus, ButtonEvent::Short, 3200);
     CHECK_EQ(ui.page(), Page::Lines);
     ui.on_button(Button::Plus, ButtonEvent::Short, 3300);

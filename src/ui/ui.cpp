@@ -179,6 +179,7 @@ void Ui::init(uint32_t now_ms, bool cancel_resume) {
     booting_ = true;
     lcd::fill(kBg);
     ring_landing_ = true;   // boots in the ring view, on Home
+    views_ = 0;             // Numbers and Graph open on their first view
     set_page(Page::Home, now_ms);
     ring_landing_ = false;
     ctx_.cables.load();   // the remembered cable selection, before boot_restore's boot-time arming reads it
@@ -1239,6 +1240,7 @@ UiAction Ui::dispatch_button(Event event, uint32_t now_ms) {
     const bool top_level = depth_ <= (page_ == Page::Lines || (depth_ == 1 && stack_[0] == Menu::Tools) ? 1 : 0);
     if (d.route == Route::Pop && ring::entered_back(Press::Short, top_level) == ring::Do::None) pop_menu(now_ms);
     else if (page_ == Page::ChargerTest && !depth_ && d.route == Route::Unhandled && short_back) open_place_actions(bench::Place::Charger, now_ms);   // up one level: the place's Actions
+    else if (!depth_ && d.route == Route::Unhandled && ring::view_flip(page_, event) != Page::Count) view_switch(ring::view_flip(page_, event), now_ms);
     else if (d.route == Route::Pop || d.global == Global::ToMeter || (d.route == Route::Unhandled && short_back && !depth_)) ring_leave(now_ms);
     else {
         if (prep_was_pending && (clear_pending_ || static_pending_)) {
@@ -1273,21 +1275,25 @@ Strip Ui::strip_now() const {
 kit::OppRailSpec Ui::opp_spec() const {
     kit::OppRailSpec s = current().opp_rail();
     if (ring_view_) {   // the position number replaces the page's dots; an entered page shows its own title
-        s.title = ring::mast_name(ring_position());
+        s.title = ring::mast_name(ring_position(), page_);
         s.dot_count = 0;
         s.dot_cur = 0;
     }
     return s;
 }
 
-// The view-only pages have nothing to enter, so they are always in the ring view.
+// Publish the browse state after a build or a repaint (a rotation keeps an entered page entered).
 void Ui::ring_settle() {
-    if (depth_ == 0 && (page_ == Page::Lines || page_ == Page::Detail)) ring_view_ = true;   // asked for by name: shown in the ring; OK enters
     kit::set_browse(ring_view_);
 }
 
+void Ui::view_switch(Page to, uint32_t now_ms) {
+    views_ = ring::note_view(views_, to);
+    set_page(to, now_ms);   // ring_landing_ is false: the new view is entered
+}
+
 bool Ui::ring_show(ring::Pos pos, uint32_t now_ms) {
-    const ring::Target t = ring::target(pos);
+    const ring::Target t = ring::target(pos, views_);
     if (t.menu != Menu::Count && ports_busy()) return false;   // a menu would be refused: change nothing
     BudgetScope scope(*this);
     ring_landing_ = true;
@@ -1332,7 +1338,7 @@ void Ui::ring_enter(uint32_t now_ms) {
 // the strip, the rail and the list focus. Every other chain (a tool page, a deeper menu, an Actions sub-page) is rebuilt at its top.
 bool Ui::ring_page_rests() const {
     if (depth_ != 1) return false;
-    const ring::Target t = ring::target(ring_position());
+    const ring::Target t = ring::target(ring_position(), views_);
     if (t.menu == Menu::Count || t.menu != stack_[0] || t.page != page_) return false;
     switch (t.menu) {
     case Menu::Connection: return connection_page().ring_rest();
@@ -1346,9 +1352,10 @@ void Ui::ring_leave(uint32_t now_ms) {
     if (page_ == Page::ChargerTest && !depth_) (void)charger_test_.stop();   // leaving the run's page ends it, and frees the ports for the place
     if ((depth_ > 0 && !ring_page_rests()) || page_ == Page::ChargerTest) {
         if (ring_show(ring_position(), now_ms)) return;   // the ring page again, at its top
-        if (depth_ > 0) {   // refused (a run owns the ports): the menu goes, the base page shows in the ring
+        if (depth_ > 0) {   // refused (a run owns the ports): the menu goes, the base page (a two-view stop: its kept view) shows in the ring
+            const ring::Target bt = ring::target(ring::owner(page_, Menu::Count, 0), views_);
             ring_landing_ = true;
-            set_page(page_, now_ms);
+            set_page(bt.menu == Menu::Count ? bt.page : page_, now_ms);
             ring_landing_ = false;
             return;
         }
@@ -1903,7 +1910,10 @@ ChargerTestSession::Stopped Ui::charger_test_stop(uint32_t now_ms) {
 bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
     BudgetScope scope(*this);
     if (page < static_cast<uint8_t>(Page::Count)) {
+        views_ = ring::note_view(views_, static_cast<Page>(page));   // "lines" / "ripple" are the views of their stops
+        ring_landing_ = page == static_cast<uint8_t>(Page::Lines) || page == static_cast<uint8_t>(Page::Detail);   // asked for by name: the ring view; OK enters
         set_page(static_cast<Page>(page), now_ms);
+        ring_landing_ = false;
         return true;
     }
     if (page >= kConnTabAlias && page < kConnTabAlias + conn::kTabs)   // "pd" / "emarker" / "identify" of the old numbering

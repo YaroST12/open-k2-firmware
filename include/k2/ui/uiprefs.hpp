@@ -11,7 +11,8 @@
 // on read (a stored Night or Paper loads as Classic) and written 0. Bits 6..7: Settings > Test level, the charger test's
 // default level (charger_test::Level: 0 Medium, the default, 1 Light, 2 Deep; 3 reads Medium); older firmware reads only
 // bits 0..3 (and 4..5) of the byte, so the file reads both ways.
-// Optional 9th byte: bits 0..5 Settings > Long Back, the ring position long Back jumps to (ring::Pos, 0 Home = the default);
+// Optional 9th byte: bits 0..5 Settings > Long Back, the ring position long Back jumps to (as its nine-page index, see kNineOf;
+// 0 Home = the default);
 // bits 6..7 Settings > Sweep resolution, (ctsweep::Depth - 1) & 3 (0 = 200 mV, the default; 1 Phone, 2 20 mV, 3 100 mV). Written
 // only when either is not 0, so the defaults keep the 8-byte file older firmware wrote; a value past the ring reads Home. Older
 // firmware wants exactly 8 bytes: a file with a chosen target or depth is a default file to it.
@@ -42,8 +43,11 @@ inline constexpr const char* kPath = "/prefs.cfg";   // k2-plain: littlefs path
 inline constexpr std::array<std::uint8_t, 4> kMagic{'K', '2', 'U', 'P'};
 
 inline constexpr std::array<std::uint8_t, 3> kDefaultHomeBoxes{1, 2, 0};   // Pd, Energy, Rotating
-// Byte 8 bit 5: long_back is numbered by today's nine-page ring. A file without it is from the ten-page ring (Battery at 7).
+// Byte 8 bit 5: long_back is numbered by the nine-page ring. A file without it is from the ten-page ring (Battery at 7).
+// The seven-stop ring keeps writing the nine-page numbering, so the file reads the same page on older firmware.
 inline constexpr std::uint8_t kRing9 = 0x20;
+inline constexpr std::array<std::uint8_t, ring::kCount> kNineOf{0, 2, 3, 5, 6, 7, 8};        // ring::Pos -> nine-page index
+inline constexpr std::array<std::uint8_t, 9> kPosOfNine{0, 1, 1, 2, 2, 3, 4, 5, 6};         // Lines -> Numbers, Ripple -> Graph
 
 struct Prefs {
     bool qc_after_pd = false;   // obsolete: the charger test always runs the legacy units (no option row any more); kept so stored prefs files stay valid
@@ -81,7 +85,7 @@ constexpr std::array<std::uint8_t, 8> encode(Prefs p) {
 // The record with optional bytes 8 (long_back + sweep_depth) and 9..10 (home_boxes); record_len says how much is written.
 constexpr std::array<std::uint8_t, 11> encode_ext(Prefs p) {
     const auto r = encode(p);
-    const std::uint8_t lb = p.long_back != 0 && p.long_back < ring::kCount ? static_cast<std::uint8_t>(p.long_back | kRing9) : std::uint8_t{0};
+    const std::uint8_t lb = p.long_back != 0 && p.long_back < ring::kCount ? static_cast<std::uint8_t>(kNineOf[p.long_back] | kRing9) : std::uint8_t{0};
     const std::uint8_t b0 = p.home_boxes[0] < 10 ? p.home_boxes[0] : kDefaultHomeBoxes[0];
     const std::uint8_t b1 = p.home_boxes[1] < 10 ? p.home_boxes[1] : kDefaultHomeBoxes[1];
     const std::uint8_t b2 = p.home_boxes[2] < 10 ? p.home_boxes[2] : kDefaultHomeBoxes[2];
@@ -94,12 +98,12 @@ constexpr std::size_t record_len(Prefs p) {
     return encode_ext(p)[8] != 0 ? 9 : 8;
 }
 
-// Byte 8's long-Back target as today's ring::Pos. Unflagged values count the ten-page ring: 7 was Battery (now inside Tools),
-// 8 Log, 9 K2.
+// Byte 8's long-Back target as today's ring::Pos. Flagged values count the nine-page ring, unflagged the ten-page ring (7 was
+// Battery, now inside Tools; 8 Log, 9 K2); an old Lines or Ripple target lands on its merged stop.
 constexpr std::uint8_t long_back_of(std::uint8_t b8) {
     const unsigned v = b8 & 0x1Fu;
-    if (b8 & kRing9) return static_cast<std::uint8_t>(v < ring::kCount ? v : 0);
-    return static_cast<std::uint8_t>(v < 7 ? v : v <= 9 ? v - 1 : 0);
+    const unsigned nine = b8 & kRing9 ? v : v < 7 ? v : v <= 9 ? v - 1 : 9;
+    return nine < kPosOfNine.size() ? kPosOfNine[nine] : std::uint8_t{0};
 }
 
 // 8 bytes (base record), 9 (with ring target / sweep depth), or 11 (with home boxes); any other length is no record.

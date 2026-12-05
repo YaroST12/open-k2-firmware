@@ -1405,7 +1405,7 @@ static void test_wake_any_not_while_the_ring_passes() {
     uint32_t t = 20000;
     ui.open_place(bench::Place::Meter, t);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 20);
-    for (int i = 0; i < 5; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
+    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     run_ticks(ui, t, 50);
     CHECK_EQ(wake_asks(), 0);
@@ -2271,7 +2271,7 @@ static void test_tools_rows_open_single_tools() {
     ui.open_place(bench::Place::Meter, 20000);
     ui.on_button(Button::Back, ButtonEvent::Short, 20010);             // Home entered -> the ring on Home
     CHECK_EQ(ui.ring_view(), true);
-    for (int i = 0; i < 5; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 20100 + i * 10);   // Pos::Link (5)
+    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, 20100 + i * 10);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     CHECK_EQ(cp(ui).overview_mode(), true);
     ui.on_button(Button::Ok, ButtonEvent::Short, 20500);               // enter Link Overview
@@ -3217,7 +3217,7 @@ static void test_overview_3slice_focus_and_navigation() {
     ui.open_place(bench::Place::Meter, t);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 20);
     CHECK_EQ(ui.ring_view(), true);
-    for (int i = 0; i < 5; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
+    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
     settle(ui, t);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     CHECK_EQ(cp(ui).overview_mode(), true);
@@ -3750,7 +3750,7 @@ static void test_tools_ring_position_and_triggers() {
     uint32_t t = 90000;
     ui.goto_page(uint8_t(Page::Home), t);
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);   // ring view on 1 HOME
-    for (int i = 0; i < 5; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Link));
     ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Tools));

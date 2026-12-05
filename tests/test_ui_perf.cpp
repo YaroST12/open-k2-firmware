@@ -519,6 +519,42 @@ static void test_results_grid_budgets() {
     g_stub = old;
 }
 
+// Entered on a two-view stop, + / - switch the view (Numbers <-> Lines, Graphs <-> Ripple): a page build of the other view,
+// the same build as walking the ring onto that page, and it converges to a forced redraw. Budgets: measured +10 % (Lines and
+// Ripple are not opaque: the erase pass, then their paint).
+static void test_view_switch_paint() {
+    struct { Page from; Button key; Page to; const char *name; unsigned px; } cases[] = {
+        {Page::Detail, Button::Plus, Page::Lines, "Numbers>Lines", 84600},
+        {Page::Lines, Button::Minus, Page::Detail, "Lines>Numbers", 63800},
+        {Page::Graphs, Button::Plus, Page::Ripple, "Graphs>Ripple", 115800},
+        {Page::Ripple, Button::Minus, Page::Graphs, "Ripple>Graphs", 63800}};
+    for (const auto &c : cases) {
+        fixture();
+        Ui ui;
+        ui.init(1000);
+        ui.set_rotation(0, 1000);
+        ui.tick(1100);
+        uint32_t now = 2000;
+        auto settle = [&] { for (int i = 0; i < 4; ++i) { now += kPageTickMs; ui.tick(now); } while (ui.painting()) ui.tick(now); };
+        ui.goto_page(static_cast<uint8_t>(c.from), now);
+        settle();
+        if (ui.ring_view()) { ui.on_button(Button::Ok, ButtonEvent::Short, now += 50); settle(); }
+        CHECK_EQ(ui.ring_view(), false);
+        std::memset(heat::n, 0, sizeof heat::n); heat::total = 0;
+        lcd::set_sink(&heat::sink);
+        ui.on_button(c.key, ButtonEvent::Short, now += 50);
+        settle();
+        lcd::set_sink(nullptr);
+        CHECK_EQ(ui.page() == c.to, true);
+        CHECK_EQ(ui.ring_view(), false);
+        const unsigned px = heat::total;
+        const unsigned diff = force_full_redraw(ui, now);
+        std::printf("view switch %-14s: %u px (budget %u), incremental vs forced diff=%u\n", c.name, px, c.px, diff);
+        CHECK_EQ(diff, 0u);
+        CHECK_EQ(px <= c.px, true);
+    }
+}
+
 // Stepping out of an entered ring page that already is what the ring view shows (its top level, first sub-page, nothing
 // scrolled or in flight) repaints only what differs: the key strip, the rail's title and the list focus (browse shows none).
 static void test_ring_leave_paint() {
@@ -902,6 +938,7 @@ int main() {
     test_scroll_budgets();
     test_convergence();
     test_ring_leave_paint();
+    test_view_switch_paint();
     test_trigger_pick_budgets();
     test_charger_page_flicker();
     test_wizard_budgets();

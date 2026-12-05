@@ -219,12 +219,14 @@ void test_long_back_byte() {
     using uiprefs::Prefs;
     CHECK_EQ(Prefs{}.long_back, 0);
     CHECK_EQ(uiprefs::record_len(Prefs{}), 8u);                       // Home adds nothing to the file
-    CHECK_EQ(uiprefs::record_len(Prefs{.long_back = 5}), 9u);
-    const auto r = uiprefs::encode_ext(Prefs{.qc_after_pd = true, .long_back = 5});
-    const std::array<std::uint8_t, 9> want{'K', '2', 'U', 'P', 1, 0xFE, 0, 0, uiprefs::kRing9 | 5};   // flagged: nine-page numbering
+    constexpr std::uint8_t kLink = static_cast<std::uint8_t>(ring::Pos::Link);
+    CHECK_EQ(uiprefs::record_len(Prefs{.long_back = kLink}), 9u);
+    const auto r = uiprefs::encode_ext(Prefs{.qc_after_pd = true, .long_back = kLink});
+    // flagged: stored in the nine-page numbering (Link at 5), so older firmware reads the same page
+    const std::array<std::uint8_t, 9> want{'K', '2', 'U', 'P', 1, 0xFE, 0, 0, uiprefs::kRing9 | 5};
     CHECK_EQ(std::equal(want.begin(), want.end(), r.begin()), 1);
-    CHECK_EQ(uiprefs::decode(std::span<const std::uint8_t>(r.data(), 9)).long_back, 5);
-    CHECK_EQ(uiprefs::decode(r).long_back, 5);
+    CHECK_EQ(uiprefs::decode(std::span<const std::uint8_t>(r.data(), 9)).long_back, kLink);
+    CHECK_EQ(uiprefs::decode(r).long_back, kLink);
     CHECK_EQ(uiprefs::decode(r).qc_after_pd, 1);
     // Home boxes (bytes 9..10) written only when non-default; round-trip preserves them.
     CHECK_EQ(uiprefs::record_len(Prefs{.home_boxes = {3, 4, 5}}), 11u);
@@ -234,7 +236,7 @@ void test_long_back_byte() {
     const std::array<std::uint8_t, 8> old{'K', '2', 'U', 'P', 1, 0xFE, 0, 0};
     CHECK_EQ(uiprefs::decode(old).long_back, 0);
     // a value past the last ring position reads as Home; every real position survives
-    std::array<std::uint8_t, 9> odd = want; odd[8] = uiprefs::kRing9 | ring::kCount;
+    std::array<std::uint8_t, 9> odd = want; odd[8] = uiprefs::kRing9 | 9;
     CHECK_EQ(uiprefs::decode(odd).long_back, 0);
     odd[8] = 0x3F;   // the top two bits are the sweep depth now
     CHECK_EQ(uiprefs::decode(odd).long_back, 0);
@@ -246,8 +248,8 @@ void test_long_back_byte() {
     CHECK_EQ(uiprefs::decode(std::span<const std::uint8_t>(want.data(), 7)) == Prefs{}, 1);
     // survives the file system, and a smaller record replaces a larger one
     Vol v;
-    CHECK_EQ(uiprefs::save(v.f, Prefs{.long_back = 7}) == true, 1);
-    CHECK_EQ(uiprefs::load(v.f).long_back, 7);
+    CHECK_EQ(uiprefs::save(v.f, Prefs{.long_back = 6}) == true, 1);
+    CHECK_EQ(uiprefs::load(v.f).long_back, 6);
     CHECK_EQ(uiprefs::save(v.f, Prefs{.home_hero = 1}) == true, 1);
     CHECK_EQ(uiprefs::load(v.f).long_back, 0);
     CHECK_EQ(uiprefs::load(v.f).home_hero, 1);
@@ -266,14 +268,27 @@ void test_sweep_depth_bits() {
     CHECK_EQ(uiprefs::decode(old).sweep_depth, 1);
     const std::array<std::uint8_t, 9> backed{'K', '2', 'U', 'P', 0, 0xFF, 0, 0, 5};   // an older 9-byte file: Long Back 5
     CHECK_EQ(uiprefs::decode(backed).sweep_depth, 1);
-    CHECK_EQ(uiprefs::decode(backed).long_back, 5);
+    CHECK_EQ(uiprefs::decode(backed).long_back, int(ring::Pos::Link));
     // A file from the ten-page ring (Battery at 7) carries no kRing9 flag: Battery moved into Tools, Log and K2 step down one.
     const auto old_lb = [](std::uint8_t v) { return int(uiprefs::decode(std::array<std::uint8_t, 9>{'K', '2', 'U', 'P', 0, 0xFF, 0, 0, v}).long_back); };
+    CHECK_EQ(old_lb(1), int(ring::Pos::Numbers));   // Lines is a Numbers view since the seven-stop ring
+    CHECK_EQ(old_lb(2), int(ring::Pos::Numbers));
+    CHECK_EQ(old_lb(3), int(ring::Pos::Graph));
+    CHECK_EQ(old_lb(4), int(ring::Pos::Graph));     // Ripple is a Graphs view
+    CHECK_EQ(old_lb(5), int(ring::Pos::Link));
     CHECK_EQ(old_lb(6), int(ring::Pos::Tools));
     CHECK_EQ(old_lb(7), int(ring::Pos::Tools));
     CHECK_EQ(old_lb(8), int(ring::Pos::Log));
     CHECK_EQ(old_lb(9), int(ring::Pos::K2));
     CHECK_EQ(old_lb(10), 0);
+    // A flagged nine-page file: an old Lines or Ripple target lands on its merged page; the rest keep their page.
+    const auto lb9 = [&](std::uint8_t v) { return old_lb(static_cast<std::uint8_t>(uiprefs::kRing9 | v)); };
+    CHECK_EQ(lb9(1), int(ring::Pos::Numbers));
+    CHECK_EQ(lb9(2), int(ring::Pos::Numbers));
+    CHECK_EQ(lb9(3), int(ring::Pos::Graph));
+    CHECK_EQ(lb9(4), int(ring::Pos::Graph));
+    CHECK_EQ(lb9(5), int(ring::Pos::Link));
+    CHECK_EQ(lb9(8), int(ring::Pos::K2));
     CHECK_EQ(old_lb(static_cast<std::uint8_t>(9 | (2 << 6))), int(ring::Pos::K2));   // the sweep bits do not disturb it
     Prefs k2{};
     k2.long_back = static_cast<std::uint8_t>(ring::Pos::K2);
