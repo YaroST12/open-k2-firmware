@@ -38,7 +38,6 @@ constexpr std::uint16_t kRamOffset = 80;  // 240x240 window inside the 240x320 c
 // check only) are lab values (set_spi_div, not persisted). The service cadence during a paint is elapsed time
 // (lcd_timing.hpp kServiceUs), so it does not depend on the divider.
 constexpr std::uint16_t ctrl1_for(SpiDiv div) { return (Spi::CTRL1_LCD & ~Spi::CTRL1_BR_MASK) | br_field(div); }
-SpiDiv g_div = kBootSpiDiv;
 std::uint16_t g_ctrl1 = ctrl1_for(kBootSpiDiv);
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
@@ -51,6 +50,8 @@ struct ModuleState {
     bool dma_busy{};
     bool dma_proven{};                // first completed transfer logged
     bool erase = false;
+    bool dma_off{};                   // set for good by a stalled transfer (inverted dma_ok, so it starts at zero)
+    std::uint8_t div_x{};             // the SPI divider XOR kBootSpiDiv (zero = the boot divider)
     std::uint16_t x_off{}, y_off{};
     volatile std::uint16_t fill_word{};
     const Sink* sink{};  // non-null while a screenshot is being rendered
@@ -285,7 +286,6 @@ K2_HOT void push_pixel(std::uint16_t c) { spi_write16(c); }
 // dma_wait() is where usb::service() and the idle hook keep running while the CPU has nothing else to do.
 constexpr std::uint32_t kPingPx = 512;   // 2 x 1 KB ping-pong: batches small text/column runs into full DMA bursts
 std::uint16_t g_ping[2][kPingPx];
-bool g_dma_ok = kLcdDma;          // cleared for good by a stalled transfer
 
 K2_HOT void dma_start(const std::uint16_t* src, std::uint32_t n) {
     DmaRegs& d = dma2();
@@ -308,7 +308,7 @@ K2_HOT void dma_start(const std::uint16_t* src, std::uint32_t n) {
 K2_HOT void dma_abandon(std::uint32_t left) {
     dma2().ch[kDmaCh].CTRL = 0;
     spi3().CTRL2 = spi3().CTRL2 & ~Spi::CTRL2_TXDMAEN;
-    g_dma_ok = false;
+    g_st.dma_off = true;
     g_st.dma_stalls++;
     K2LOG("[LCD] DMA stalled left=%u of %u STS=%04x, polled path from now on\n", unsigned(left), unsigned(g_st.dma_n),
           unsigned(spi3().STS));
@@ -348,7 +348,7 @@ K2_HOT void dma_wait() {
 K2_HOT void dma_fill(std::uint32_t count) {
     while (count) {
         dma_wait();
-        if (!g_dma_ok) {   // a piece stalled and DMA is off: finish the rest polled
+        if (g_st.dma_off) {   // a piece stalled and DMA is off: finish the rest polled
             for (std::uint32_t i = 0; i < count; i++) push_pixel(g_st.fill_word);
             return;
         }
@@ -364,10 +364,10 @@ K2_HOT void flush_ping() {
     if (n == 0) return;
     g_st.ping_used = 0;
     std::uint16_t* const buf = g_ping[g_st.ping_next];
-    if (kLcdDma && g_dma_ok && use_dma(n)) {
+    if (kLcdDma && !g_st.dma_off && use_dma(n)) {
         g_st.ping_next ^= 1u;
         dma_wait();
-        if (!g_dma_ok) {   // stalled before: finish polled
+        if (g_st.dma_off) {   // stalled before: finish polled
             for (std::uint32_t i = 0; i < n; i++) push_pixel(buf[i]);
             stream_service();
             return;
@@ -519,16 +519,16 @@ K2_HOT void pump() {
     if (g_pacer.force()) run_round();
 }
 
-DmaInfo dma_info() { return {kLcdDma, kLcdDma && g_dma_ok, g_st.dma_done, g_st.dma_stalls}; }
+DmaInfo dma_info() { return {kLcdDma, kLcdDma && !g_st.dma_off, g_st.dma_done, g_st.dma_stalls}; }
 
-unsigned spi_div() { return static_cast<unsigned>(g_div); }
+unsigned spi_div() { return static_cast<unsigned>(g_st.div_x ^ static_cast<std::uint8_t>(kBootSpiDiv)); }
 
 bool set_spi_div(unsigned divider) {
     SpiDiv d;
     if (!lab_spi_div(divider, d) || g_st.stream_open || g_st.sink) return false;
     close_frame();      // an in-flight transfer and the last stream's open frame still own the wire
     spi_wait_idle();
-    g_div = d;
+    g_st.div_x = static_cast<std::uint8_t>(d) ^ static_cast<std::uint8_t>(kBootSpiDiv);
     g_ctrl1 = ctrl1_for(d);
     spi3().CTRL1 = g_ctrl1 & ~Spi::CTRL1_SPIEN;   // BR only changes with SPE clear
     spi3().CTRL1 = g_ctrl1;
@@ -584,7 +584,7 @@ K2_HOT void stream_pixels(std::span<const std::uint16_t> px) {
     if (g_st.erase) return stream_fill(0, static_cast<std::uint32_t>(px.size()));
     if (px.empty()) return;
     open_window();
-    if (kLcdDma && g_dma_ok) {
+    if (kLcdDma && !g_st.dma_off) {
         buffer_pixels(px.data(), static_cast<std::uint32_t>(px.size()));
         return;
     }
@@ -602,7 +602,7 @@ K2_HOT void stream_fill(std::uint16_t color, std::uint32_t count) {
     if (count == 0) return;
     open_window();
     flush_ping();
-    if (kLcdDma && g_dma_ok && use_dma(count)) {
+    if (kLcdDma && !g_st.dma_off && use_dma(count)) {
         dma_wait();                 // the source word is shared: the previous fill must be done
         g_st.fill_word = color;
         dma_fill(count);            // the last piece is left running; the next call or close_frame waits
