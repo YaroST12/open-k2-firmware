@@ -25,18 +25,22 @@ extern "C" std::uint32_t k2_msp_free_bytes();
 namespace k2::dbg_hw {
 namespace {
 
-alignas(dbg::Mux) std::uint8_t g_mux_raw[sizeof(dbg::Mux)];
-bool g_mux_inited;
-Remote* g_remote = nullptr;
-Ui* g_ui = nullptr;
-std::uint16_t g_boot_len = 0;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool mux_inited = false;
+    std::uint16_t boot_len = 0;
+    Remote* remote = nullptr;
+    Ui* ui = nullptr;
+    alignas(dbg::Mux) std::uint8_t mux_raw[sizeof(dbg::Mux)]{};   // placement-constructed on first use
+};
+constinit ModuleState g_st;
 
 dbg::Mux& mux() {
-    if (!g_mux_inited) {
-        new (g_mux_raw) dbg::Mux();
-        g_mux_inited = true;
+    if (!g_st.mux_inited) {
+        new (g_st.mux_raw) dbg::Mux();
+        g_st.mux_inited = true;
     }
-    return *std::launder(reinterpret_cast<dbg::Mux*>(g_mux_raw));
+    return *std::launder(reinterpret_cast<dbg::Mux*>(g_st.mux_raw));
 }
 
 std::uint16_t clamp16(std::int32_t v) { return static_cast<std::uint16_t>(std::clamp<std::int32_t>(v, 0, 0xFFFE)); }
@@ -65,13 +69,13 @@ struct HwProbe final : dbg::Probe {
     void beat(dbg::BeatInfo& b) override {
         b.stack_free = static_cast<std::uint16_t>(std::min<std::uint32_t>(k2_stack_free_bytes(), 0xFFFF));
         b.msp_free = static_cast<std::uint16_t>(std::min<std::uint32_t>(k2_msp_free_bytes(), 0xFFFF));
-        b.page = g_ui ? g_ui->page_index() : 0;
+        b.page = g_st.ui ? g_st.ui->page_index() : 0;
         b.usb_dropped = usb::stats_snapshot().log_dropped;
     }
 
-    std::size_t boot_len() override { return g_boot_len; }
+    std::size_t boot_len() override { return g_st.boot_len; }
     void boot_read(std::size_t off, std::span<std::uint8_t> out) override {
-        if (g_remote) g_remote->boot_text_read(static_cast<std::uint16_t>(off), out);
+        if (g_st.remote) g_st.remote->boot_text_read(static_cast<std::uint16_t>(off), out);
     }
     std::string_view hash() override { return kGitHash; }
     void boot(dbg::BootInfo& b) override {
@@ -83,12 +87,12 @@ struct HwProbe final : dbg::Probe {
 }  // namespace
 
 void init(Remote& remote, Ui& ui) {
-    g_remote = &remote;
-    g_ui = &ui;
+    g_st.remote = &remote;
+    g_st.ui = &ui;
 }
 
 void start(std::uint8_t mask, std::uint16_t hz, bool history) {
-    g_boot_len = g_remote ? g_remote->boot_text(true) : 0;
+    g_st.boot_len = g_st.remote ? g_st.remote->boot_text(true) : 0;
     mux().start(mask, hz, history, pdtrace::live_ring(), usb::log_bin_ring(), runev::live(), systick::millis());
 }
 
@@ -97,12 +101,12 @@ dbg::Stats stop() {
     return mux().stats();
 }
 
-bool running() { return g_mux_inited && mux().running(); }
-std::uint8_t stream_mask() { return g_mux_inited ? mux().mask() : 0; }
+bool running() { return g_st.mux_inited && mux().running(); }
+std::uint8_t stream_mask() { return g_st.mux_inited ? mux().mask() : 0; }
 dbg::Stats stats() { return mux().stats(); }
 
 unsigned service(std::size_t room, void (*write)(std::span<const std::uint8_t>)) {
-    if (!g_mux_inited) return 0;
+    if (!g_st.mux_inited) return 0;
     HwProbe p;
     return mux().service(pdtrace::live_ring(), usb::log_bin_ring(), runev::live(), p, room,
                          [write](std::span<const std::uint8_t> f) { write(f); });

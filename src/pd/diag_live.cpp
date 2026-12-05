@@ -21,44 +21,49 @@ namespace k2::pd::diag::live {
 
 namespace {
 
-alignas(Analyzer) std::uint8_t g_an_raw[sizeof(Analyzer)];
-bool g_an_inited;
-WindowAcc g_acc;
-alignas(Report) std::uint8_t g_report_raw[sizeof(Report)];
-std::uint32_t g_eval_ms;
-bool g_evaluated;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays
+// in .bss. The analyzer and the report are placement-constructed on first use.
+struct ModuleState {
+    std::uint32_t eval_ms = 0;
+    std::uint32_t cursor = 0;
+    bool an_inited = false;
+    bool evaluated = false;
+    bool have_cursor = false;
+#if K2_TWIN
+    bool hint_ok = false;
+    bool twin_key_valid = false;
+    std::uint16_t twin_key_n = 0, twin_vid = 0, twin_pid = 0;
+#endif
+    WindowAcc acc{};
+#if K2_TWIN
+    // The device twin matched to the shown session's sink identity, looked up once per (session, identity).
+    TwinHint hint{};
+    twin::Twin twin{};
+#endif
+    alignas(Analyzer) std::uint8_t an_raw[sizeof(Analyzer)]{};
+    alignas(Report) std::uint8_t report_raw[sizeof(Report)]{};
+};
+constinit ModuleState g_st;
 
 Analyzer& an() {
-    if (!g_an_inited) {
-        new (g_an_raw) Analyzer();
-        g_an_inited = true;
+    if (!g_st.an_inited) {
+        new (g_st.an_raw) Analyzer();
+        g_st.an_inited = true;
     }
-    return *std::launder(reinterpret_cast<Analyzer*>(g_an_raw));
+    return *std::launder(reinterpret_cast<Analyzer*>(g_st.an_raw));
 }
-
-#if K2_TWIN
-// The device twin matched to the shown session's sink identity, looked up once per (session, identity).
-twin::Twin g_twin;
-TwinHint g_hint;
-bool g_hint_ok;
-bool g_twin_key_valid;
-std::uint16_t g_twin_key_n, g_twin_vid, g_twin_pid;
-#endif
-
-std::uint32_t g_cursor;
-bool g_have_cursor;
 
 // The ring's new records since the last call (8 KB: it never wraps between two main-loop passes). A frozen ring
 // takes no records, so the diagnosis pauses with it.
 void drain_ring() {
     const auto& ring = pdtrace::live_ring();
-    if (!g_have_cursor) { g_cursor = ring.tail(); g_have_cursor = true; }
+    if (!g_st.have_cursor) { g_st.cursor = ring.tail(); g_st.have_cursor = true; }
     std::array<std::uint8_t, 4 * pdtrace::kMaxRecord> buf;
-    for (unsigned guard = 0; guard < 64 && g_cursor != ring.head(); guard++) {
-        const auto r = ring.read(g_cursor, buf);
-        if (r.bytes == 0 && r.next == g_cursor) break;
+    for (unsigned guard = 0; guard < 64 && g_st.cursor != ring.head(); guard++) {
+        const auto r = ring.read(g_st.cursor, buf);
+        if (r.bytes == 0 && r.next == g_st.cursor) break;
         an().feed({buf.data(), r.bytes});
-        g_cursor = r.next;
+        g_st.cursor = r.next;
     }
 }
 
@@ -72,27 +77,27 @@ const TwinHint* match_twin(const Session& s) {
 #else
     if (s.snk_vid == 0) return nullptr;
     const std::uint16_t finished = an().finished();
-    if (g_twin_key_valid && g_twin_key_n == finished && g_twin_vid == s.snk_vid && g_twin_pid == s.snk_pid)
-        return g_hint_ok ? &g_hint : nullptr;
-    g_twin_key_valid = true;
-    g_twin_key_n = finished;
-    g_twin_vid = s.snk_vid;
-    g_twin_pid = s.snk_pid;
-    g_hint_ok = false;
+    if (g_st.twin_key_valid && g_st.twin_key_n == finished && g_st.twin_vid == s.snk_vid && g_st.twin_pid == s.snk_pid)
+        return g_st.hint_ok ? &g_st.hint : nullptr;
+    g_st.twin_key_valid = true;
+    g_st.twin_key_n = finished;
+    g_st.twin_vid = s.snk_vid;
+    g_st.twin_pid = s.snk_pid;
+    g_st.hint_ok = false;
     std::array<std::uint8_t, twin::kCapacity> seqs{};
     const unsigned n = storage::twin_list(seqs);
-    for (unsigned i = 0; i < n && !g_hint_ok; i++) {
-        if (!storage::twin_get(seqs[i], g_twin)) continue;
-        if (g_twin.vid != s.snk_vid || g_twin.pid != s.snk_pid || g_twin.num_pdos == 0) continue;
-        g_hint = TwinHint{};
-        g_hint.name = g_twin.name.data();
-        g_hint.pdos = std::span<const std::uint32_t>(g_twin.pdos.data(), g_twin.num_pdos);
-        g_hint.host = (g_twin.id_hi >> 8 & 1) != 0;   // ID Header bit 31: USB communications host
-        g_hint.vid = g_twin.vid;
-        g_hint.pid = g_twin.pid;
-        g_hint_ok = true;
+    for (unsigned i = 0; i < n && !g_st.hint_ok; i++) {
+        if (!storage::twin_get(seqs[i], g_st.twin)) continue;
+        if (g_st.twin.vid != s.snk_vid || g_st.twin.pid != s.snk_pid || g_st.twin.num_pdos == 0) continue;
+        g_st.hint = TwinHint{};
+        g_st.hint.name = g_st.twin.name.data();
+        g_st.hint.pdos = std::span<const std::uint32_t>(g_st.twin.pdos.data(), g_st.twin.num_pdos);
+        g_st.hint.host = (g_st.twin.id_hi >> 8 & 1) != 0;   // ID Header bit 31: USB communications host
+        g_st.hint.vid = g_st.twin.vid;
+        g_st.hint.pid = g_st.twin.pid;
+        g_st.hint_ok = true;
     }
-    return g_hint_ok ? &g_hint : nullptr;
+    return g_st.hint_ok ? &g_st.hint : nullptr;
 #endif
 }
 
@@ -103,37 +108,37 @@ void poll(std::uint32_t now_ms) {
     const std::uint32_t us = systick::micros();
     if (const auto m = power::read_raw()) {
         Window w;
-        if (g_acc.add(now_ms, clamp16(m->vbus_mv), clamp_s16(m->current_ma), w)) an().power_window(us, w);
+        if (g_st.acc.add(now_ms, clamp16(m->vbus_mv), clamp_s16(m->current_ma), w)) an().power_window(us, w);
     }
     an().advance(us);
 }
 
 const Report& report() {
     const std::uint32_t now = systick::millis();
-    if (!g_evaluated || now - g_eval_ms >= kRefreshMs) {
+    if (!g_st.evaluated || now - g_st.eval_ms >= kRefreshMs) {
         const Session& s = an().shown();
         const TwinHint* hint = match_twin(s);
-        if (!g_evaluated) {
-            new (g_report_raw) Report(evaluate(s, hint, an().now_ms()));
-            g_evaluated = true;
+        if (!g_st.evaluated) {
+            new (g_st.report_raw) Report(evaluate(s, hint, an().now_ms()));
+            g_st.evaluated = true;
         } else {
-            *std::launder(reinterpret_cast<Report*>(g_report_raw)) = evaluate(s, hint, an().now_ms());
+            *std::launder(reinterpret_cast<Report*>(g_st.report_raw)) = evaluate(s, hint, an().now_ms());
         }
-        g_eval_ms = now;
+        g_st.eval_ms = now;
     }
-    return *std::launder(reinterpret_cast<const Report*>(g_report_raw));
+    return *std::launder(reinterpret_cast<const Report*>(g_st.report_raw));
 }
 
 State state() {
-    if (!g_an_inited) return State::None;
+    if (!g_st.an_inited) return State::None;
     if (an().current().open) return State::Open;
     return an().has_last() ? State::Last : State::None;
 }
 
-std::uint16_t sessions() { return g_an_inited ? an().finished() : 0; }
+std::uint16_t sessions() { return g_st.an_inited ? an().finished() : 0; }
 
 std::uint32_t session_ms() {
-    if (!g_an_inited) return 0;
+    if (!g_st.an_inited) return 0;
     const Session& s = an().shown();
     if (!s.open && !an().has_last()) return 0;
     return (s.open ? an().now_ms() : s.end_ms) - s.start_ms;
