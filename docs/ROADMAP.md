@@ -1591,7 +1591,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   one constinit `ModuleState g_st` (.bss): dpsniff, lcd, emk_spoof, power, svooc_trig, transcap, idle_hw, rdcomeback, boottrace,
   fastcharge, usb, mainloop, pdtrace, adc, uart2, twin_hw. text -1788 B, bss +64 B, .data unchanged, hot headroom +940 B; static stack
   worst +8 B (7424), ISR sum +8 B (692: dpsniff isr_body frame 40 -> 48). No behaviour change intended. HW check: perf-check on a
-  selftest image (LCD stream, dpsniff ISR), a PD soak with the Baseus 140W, a VOOC monitor / SuperVOOC trigger run, a transition capture.
+  selftest image (LCD stream, dpsniff ISR), a PD soak with the Baseus 140W, a VOOC monitor / SuperVOOC trigger run, a transition capture. **HW 2026-12-05 partial** (1.3.0-1165-c83d9e65): PD soak passed (soak-1205a 4.0 h, soak-1205b 1.06 h, Baseus 140W, PSP low 6768 B); OnePlus 120W over USB-A to C, `--units vooc,svooc,svooc65`: 3 pass, VOOC detected (ident 0xA8), SVOOC ceiling 0x06D (10.9 A asked, 120 W claimed, vmax 11.01 V held, no load, 62/62 replies, 0 missed), OPPO auth unanswered, PSP 6768 B / MSP 1448 B free, no stalls (`runs/vooc-1205/ct2.log`, `stream2/`). The first plug orientation read D+/D- open and skipped all three (bottom port, as 11-30); flipped, all ran. Not run: perf-check on a selftest image, inline VOOC monitor, transition capture.
 - **Module state structs, follow-up** (2026-12-05, `k2/state-structs` 47604316..ebfad316 from `k2/integ` aed9f234; full `make -j6
   K2_WERROR=1 test`, ARM `docker-build K2_WERROR=1`, K2_SELFTEST=1 links; not run on a K2). Charger test session/card store state in
   g_st; non-zero-default globals folded encoded (zero = default): lcd divider (XOR) + DMA flag (inverted), usb log/HID switches
