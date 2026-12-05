@@ -268,7 +268,8 @@ struct RowSpec {
 // The value editor's box: a 1 px kFocus frame, a 4 x 7 arrow each side, the font-16 value between them (native size in every
 // rotation). kEditPadW is the box's width beyond the value's text.
 constexpr int16_t kEditArrowW = 4, kEditPadW = 18;
-// Worst case: "Sweep resolution" (16 cells from x8) beside a boxed 5-cell value ("100mV") stays clear of it by kTailGap.
+// Worst case: a 16-cell name from x8 (the old "Sweep resolution"; the K2 page's longest value row is shorter now) beside a boxed
+// 5-cell value ("100mV") stays clear of it by kTailGap.
 static_assert(kMarkX + 16 * 8 <= kTailX - (5 * 8 + kEditPadW) - kTailGap, "the longest K2 value row fits its open value");
 // Dense rows (RowList::init_dense) read a RowSpec so: marker Verdict, Icon or None; text, col2 (at the list's col2 column), tail or chevron, note. Two fields change meaning there: section_before marks a group heading (dim
 // text at the marker column, the tail dim, a 1 px rule under it), and marker_color on a row without a marker is col2's ink
@@ -309,6 +310,9 @@ public:
     void init_dense(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t pitch, int16_t col2_x) {
         bind(s, y, fn, ctx, pitch, col2_x);
     }
+    // A fixed window of `rows` one-line rows (no row opens a note): the list ends at y + rows * kRowH, so the page may paint
+    // its own part under it (the help window, kit::paint_help).
+    void init_rows(const Surface &s, int16_t y, RowFn fn, void *ctx, int rows) { bind(s, y, fn, ctx, 0, 0, rows); }
     // Clears the surface below the list's window (a page that does not clear its body) once, after init.
     void fill_gap() const;
     void set_count(int n) { count_ = n < 0 ? 0 : n; list_.set_count(count_, false); }
@@ -339,8 +343,9 @@ public:
 private:
     static void draw_row_cb(void *ctx, int index, const Rect &r, bool highlighted, Field &f);
     static uint32_t row_sig_cb(void *ctx, int index);
-    void bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x);   // dense_pitch 0: the default look
-    int16_t extra() const { return dense_ ? kDenseNoteH : kFocusExtra; }
+    // dense_pitch 0: the default look; max_rows > 0: a fixed one-line window of that many rows (init_rows)
+    void bind(const Surface &s, int16_t y, RowFn fn, void *ctx, int16_t dense_pitch, int16_t col2_x, int max_rows = 0);
+    int16_t extra() const { return fixed_ ? 0 : dense_ ? kDenseNoteH : kFocusExtra; }
     int lit() const { return browsing() ? -1 : sel_; }   // the row that shows focus (-1: none, browse)
 
     // The one firmware instance is UiContext::rows in the .bss global Ui (host tests build locals: zeroing kept there).
@@ -355,7 +360,24 @@ private:
     int16_t pitch_ = kRowH;
     int16_t col2_x_ K2_BSS_ZERO;
     bool dense_ K2_BSS_ZERO;
+    bool fixed_ K2_BSS_ZERO;      // init_rows: no note expansion, the window is exactly its rows
 };
+
+// ---- HelpBox ---------------------------------------------------------------------------------------------------------------
+// A fixed help window under a short one-line list (init_rows) that explains the focused row and the value it shows (lab
+// runs/ui-ct-settings): a 2 px kRule rule at y, a kFocus font-12 head "<Setting>: <value>", then up to kHelpLines font-12
+// lines in kText. One paint per new signature (head and lines); the ground is laid around the text, each pixel once.
+constexpr int kHelpLines = 4;
+constexpr int16_t kHelpX = kMarkX;
+constexpr int kHelpMaxPx = kNoteMaxPx;             // 29 cells of font 12: every head and line fits it (static_assert per table)
+constexpr int16_t kHelpRuleH = 2, kHelpHeadDy = 6, kHelpBodyDy = 24, kHelpPitch = 15;
+constexpr int16_t kHelpH = kHelpBodyDy + kHelpLines * kHelpPitch;   // rule to the last line's slot end: 84 px
+// `lines`: n (<= kHelpLines) packed or plain strings. One slot per line (the head with the rule, then each line on its own
+// band of the ground), each with its signature in `sig` (0 forces it: after an erase) and its own budget item, so a change
+// paints over several passes when the budget asks. Returns false while a slot is still deferred.
+constexpr int kHelpSlots = 1 + kHelpLines;
+bool paint_help(const Surface &s, int16_t y, const char *name, const char *value, const char *const *lines, int n,
+                uint32_t (&sig)[kHelpSlots], PaintBudget *bg = nullptr);
 
 // ---- KvTable -------------------------------------------------------------------------------------------------------------
 // Rows of `pitch` px under the body top, a hairline at the top of every row and one closing the table, the key dim at

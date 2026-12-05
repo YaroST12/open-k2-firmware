@@ -104,6 +104,7 @@ PageIf *Ui::build_menu(Menu m) {
     case Menu::Cards: return pages_.push<CardsPage>(ctx_);
     case Menu::Share: return pages_.push<SharePage>(ctx_, share_rec_);
     case Menu::UsbLink: return pages_.push<UsbLinkPage>(ctx_);
+    case Menu::CtSettings: return pages_.push<CtSettingsPage>(ctx_);
     case Menu::QrTest: return pages_.push<QrTestPage>(ctx_);
 #if K2_TWIN
     case Menu::Twin: return pages_.push<TwinPage>(ctx_);
@@ -651,7 +652,7 @@ Ui::Session Ui::session() {
         case Menu::Battery: case Menu::Compat:
             rows = list_state().count > 0;
             break;
-        case Menu::Spoof: case Menu::UsbLink: case Menu::BlackBox: case Menu::Tools: rows = true; break;
+        case Menu::Spoof: case Menu::UsbLink: case Menu::BlackBox: case Menu::Tools: case Menu::CtSettings: rows = true; break;
         case Menu::Connection: {
             const ConnectionPage &cp = connection_page();
             s.sub = static_cast<uint8_t>(static_cast<uint8_t>(cp.tab()) & kSubTabMask);
@@ -1924,7 +1925,13 @@ bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
         if (m == Menu::CableR) return false;   // retired in 1.4 (the passive cable resistance meter); the slot stays reserved
         if (m == Menu::Connection && menu() == Menu::Connection) return true;   // already there
         if ((m == Menu::Trigger || m == Menu::PdTrigger) && menu() == Menu::Trigger) return true;   // one Trigger (PdTrigger: its alias)
-        if (depth_ > 0) set_page(page_, now_ms);
+        if (m == Menu::CtSettings && menu() == Menu::CtSettings) return true;
+        if (m == Menu::CtSettings && page_ != Page::ChargerTest) {   // by name: over the K2 page, so Back lands on its Charger test row
+            ctx_.keep.settings_sel = SettingsPage::kCtRow;
+            set_page(Page::Settings, now_ms);
+        } else if (depth_ > 0) {
+            set_page(page_, now_ms);
+        }
         return push_menu(m, now_ms);
     }
     return false;

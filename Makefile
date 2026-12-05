@@ -607,6 +607,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_limiter.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/limit_rows.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_limit.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_trigger_page.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_ct_settings.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/graphs_model.cpp $(SRC_DIR)/ui/ui_graphs.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/ripple.cpp $(SRC_DIR)/ui/ui_ripple.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/kit_hot.cpp $(SRC_DIR)/ui/ui_graphs_hot.cpp

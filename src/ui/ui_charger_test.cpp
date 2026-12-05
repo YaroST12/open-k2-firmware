@@ -96,9 +96,11 @@ constexpr kit::LadderGeom kLadderGeom{runlay::kLadLabelX, runlay::kLadScaleX, ru
 // Running's cells grid wraps the unit's chips to the right column: the cells right of the narrowest label column.
 constexpr result_layout::Metrics kRunMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = runlay::kSubW - kit::kResultLabelMinW - 1, .max_groups = 5,
                                              .cells = true, .sweep = 12};
-// Tests rows (wizard step 1): 0 Depth, 1..4 the presets, 5 "Custom...", 6 "Last results" once a run exists.
+// Tests rows (wizard step 1): 0 Depth, 1..4 the presets, 5 "Custom...", 6 "Last results" once a run exists, then "Settings"
+// (the charger test settings page, CtSettingsPage: the same page as the K2 page's Charger test row).
 // Custom rows: 0..kFamilyCount-1 the families, then "Done" (row kFamilyCount).
 constexpr int kFamilyCount = 6, kDepthRow = 0, kPresetFirst = 1, kPresets = 4, kCustomRow = 5, kViewRow = 6;
+constexpr int settings_row(bool has_run) { return kViewRow + (has_run ? 1 : 0); }
 // Review: only START (index 0).
 constexpr int kStartRow = 0;
 // The presets are subsets of "All tests" (the default set, Class B included): PD = the PD family (its Xiaomi rows ride
@@ -1987,7 +1989,7 @@ void ChargerTestPage::describe(ChargerTestSession::View& v) {
 
 int ChargerTestPage::row_count() const {
     switch (s_.stage_) {
-    case Stage::Algorithms: return kViewRow + (s_.runner_.run_id() ? 1 : 0);
+    case Stage::Algorithms: return settings_row(s_.runner_.run_id() != 0) + 1;
     case Stage::Custom: return family_rows() + 1;   // the families, then "Done"
     case Stage::Group: {
         if (s_.family_ != kFamPd) return static_cast<int>(selected(kFamilies[s_.family_]));
@@ -2276,6 +2278,9 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.state = custom;
             out.text = K2_PSV("Custom...");
             out.text_color = custom ? kFocus : kText;
+            out.chevron = true;
+        } else if (index == settings_row(s_.runner_.run_id() != 0)) {
+            out.text = K2_PSV("Settings");
             out.chevron = true;
         } else {
             out.text = K2_PSV("Last results");
@@ -3589,6 +3594,9 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
             set_stage(Stage::Cable, ctx_.cables.index_of(ctx_.cables.selected()));
         } else if (s_.selection_ == kCustomRow) {
             set_stage(Stage::Custom, 0);
+        } else if (s_.selection_ == settings_row(s_.runner_.run_id() != 0)) {
+            ctx_.ui->push_menu(Menu::CtSettings, ctx_.now);   // over this page: Back comes back to this row
+            return;
         } else {
             set_stage(Stage::Results);
         }

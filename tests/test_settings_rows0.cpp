@@ -14,24 +14,24 @@ using namespace k2;
 #error "test_settings_rows0 is the K2_SCREENSHOT=0 object"
 #endif
 
-// 9 settings, Display (heading + 3), Home boxes (heading + 4), Memory (heading + 9 + Scrub), System (heading + 10), Boot info.
-static_assert(SettingsPage::kRows == 41, "the K2 page rows without Screenshot");
-static_assert(SettingsPage::kUnitsRow == 6);
-static_assert(SettingsPage::kSweepRow == 7);
-static_assert(SettingsPage::kLongBackRow == 8);
-static_assert(SettingsPage::kDisplayRow == 10);
-static_assert(SettingsPage::kHomeBoxesRow == 14);
-static_assert(SettingsPage::kResetBoxesRow == 17);
-static_assert(SettingsPage::kMemoryRow == 19);
-static_assert(SettingsPage::kScrubRow == 28);
-static_assert(SettingsPage::kSystemRow == 30);
-static_assert(SettingsPage::kDiagRow == 35);
-static_assert(SettingsPage::kBootRow == 40);
+// 6 settings (Charger test opens its own page), Display (heading + 3), Home boxes (heading + 4), Memory (heading + 9 + Scrub),
+// System (heading + 10), Boot info.
+static_assert(SettingsPage::kRows == 38, "the K2 page rows without Screenshot");
+static_assert(SettingsPage::kCtRow == 4);
+static_assert(SettingsPage::kLongBackRow == 5);
+static_assert(SettingsPage::kDisplayRow == 7);
+static_assert(SettingsPage::kHomeBoxesRow == 11);
+static_assert(SettingsPage::kResetBoxesRow == 14);
+static_assert(SettingsPage::kMemoryRow == 16);
+static_assert(SettingsPage::kScrubRow == 25);
+static_assert(SettingsPage::kSystemRow == 27);
+static_assert(SettingsPage::kDiagRow == 32);
+static_assert(SettingsPage::kBootRow == 37);
 static_assert(SettingsPage::kBootRow == SettingsPage::kRows - 1);
 
 int main() {
     // Runtime copies of the compile-time facts, so the run shows what was checked.
     constexpr int rows = SettingsPage::kRows;
-    CHECK_EQ(rows, 41);
+    CHECK_EQ(rows, 38);
     return test_report("test_settings_rows0");
 }

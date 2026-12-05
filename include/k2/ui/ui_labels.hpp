@@ -167,7 +167,9 @@ namespace sl {
     X(ViewRipple, "Ripple", "", "", false)                                                                             \
     X(ViewTrends, "Trends", "", "", false)                                                                             \
     X(ViewLines, "Lines", "", "", false)                                                                               \
-    X(ViewNumbers, "Numbers", "", "", false) 
+    X(ViewNumbers, "Numbers", "", "", false)                                                                           \
+    /* Charger test settings: OK opens a row's value editor */                                                         \
+    X(Edit, "Edit", "", "", false) 
 // k2-plain-end
 
 enum Id : uint8_t {

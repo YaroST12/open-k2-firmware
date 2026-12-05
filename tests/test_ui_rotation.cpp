@@ -264,9 +264,12 @@ static void test_settings_rotation_modes() {
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6240 + i);   // back to the top
         g_stub.prefs = {};
     }
-    {   // Wake sleeping port row (row 4, before System state): Off by default, OK toggles it, stores it with the other flags, applies it now
+    {   // Wake port (K2 page > Charger test, its last row): Off by default, OK toggles it, stores it with the other flags, applies it now
         g_stub.prefs = {true, false}; g_stub.prefs_sets = 0; g_stub.idle_wake = false;
-        for (int i = 0; i < 4; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
+        for (int i = 0; i < SettingsPage::kCtRow; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 6255);
+        CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+        for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6256 + i);
         CHECK_EQ(g_stub.idle_wake, false);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6260);
         CHECK_EQ(g_stub.idle_wake, true);
@@ -275,12 +278,15 @@ static void test_settings_rotation_modes() {
         CHECK_EQ(g_stub.prefs_sets, 1);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6261);
         CHECK_EQ(g_stub.idle_wake, false); CHECK_EQ(g_stub.prefs.idle_wake, false);
-        ui.on_button(Button::Plus, ButtonEvent::Short, 6262); ui.on_button(Button::Minus, ButtonEvent::Short, 6262);   // System state follows; back
+        ui.on_button(Button::Plus, ButtonEvent::Short, 6262);   // the last row: the cursor stays
         ui.on_button(Button::Ok, ButtonEvent::Short, 6263);
         CHECK_EQ(g_stub.idle_wake, true);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6264);
         CHECK_EQ(g_stub.idle_wake, false);
         CHECK_EQ(g_stub.prefs_sets, 4);
+        ui.on_button(Button::Back, ButtonEvent::Short, 6265);   // back on the K2 page's Charger test row
+        CHECK_EQ(ui.menu_depth(), 0);
+        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kCtRow);
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6270 + i);
         g_stub.prefs = {};
     }

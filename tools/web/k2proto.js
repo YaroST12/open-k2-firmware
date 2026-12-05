@@ -49,8 +49,8 @@ var K2Proto = (function () {
   var ID_OP_EXT = 3, ID_DRP_WHY = [[1, "cc-toggle"], [2, "sink-pdo"], [4, "drp-bit"]];
   // Rotation pages 0..6; while a submenu is open GET_STATE.page is 7 + index into MENUS (include/k2/ui/ui_types.hpp).
   var PAGES = ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple"];
-  var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat"];
-  var SETTINGS_MENUS = ["usblink", "autorotate", "memory", "display"];
+  var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings"];
+  var SETTINGS_MENUS = ["usblink", "autorotate", "memory", "display", "ctsettings"];
   function pageName(i) {
     if (i < PAGES.length) return PAGES[i];
     var k = i - PAGES.length;

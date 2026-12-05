@@ -81,6 +81,7 @@ static void review(Ui& ui, uint32_t now = 1200) {
 constexpr int kCustomStage = 14;   // Stage::Custom, the per-family / per-algorithm list under Tests step "Custom..." (not a numbered step)
 // Tests step rows (0-based): 0 Depth, 1 All tests, 2 PD only, 3 Legacy only, 4 Vendor modes, 5 Custom..., 6 Last results (after a run).
 constexpr int kDepthRow = 0, kAllRow = 1, kPdRow = 2, kLegacyRow = 3, kVendorRow = 4, kCustomRow = 5;
+constexpr int kSettingsRow = 6;   // the last Tests row before a run exists (Last results comes before it once one does)
 // Custom list rows (the families in run order): 0 Huawei/Honor, 1 Samsung, 2 OPPO/vivo, 3 Xiaomi/Redmi, 4 USB PD,
 // 5 QC/UFCS, 6 Done (to the Cable step). Short OK toggles a family, long OK opens its entries.
 constexpr int kFamHuawei = 0, kFamSamsung = 1, kFamOppo = 2, kFamXiaomi = 3, kFamPd = 4, kFamQc = 5, kFamDone = 6;
@@ -202,7 +203,7 @@ static void read_results(Ui& ui) {
 }
 static void test_confirmation_and_capture() {
     fixture(); Ui ui; open(ui);
-    CHECK_EQ(ui.list_state().count, 6);     CHECK_EQ(ui.list_state().visible, 8);   // Depth, four presets, Custom... (no run to view yet)
+    CHECK_EQ(ui.list_state().count, 7);     CHECK_EQ(ui.list_state().visible, 8);   // Depth, four presets, Custom..., Settings (no run to view yet)
     CHECK_EQ(algos(ui), ct::kDefaultAlgorithms);
     CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);   // the OEM units come first in the default order: keep the timeline short
     review(ui);
@@ -748,7 +749,7 @@ static void test_first_menu_and_pd_bundles() {
 // is no preset puts the pill on "Custom...".
 static void test_tests_step_presets() {
     fixture(); Ui ui; open(ui); ui.tick(1200);
-    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.list_state().count, 6);
+    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.list_state().count, 7);
     CHECK_EQ(kPdMask & kLegacyMask, 0); CHECK_EQ(kPdMask | kLegacyMask, ct::kDefaultAlgorithms);   // two halves of "All tests"
     CHECK_EQ(kPdMask != 0 && kLegacyMask != 0, true);
     CHECK_EQ(kLegacyMask & ct::bit(A::Qc2ClassB), ct::bit(A::Qc2ClassB));   // Class B rides with the legacy half
@@ -2460,7 +2461,7 @@ static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
 // Every Steps row reads as a whole step label (step_label::label), never cut with dots: the ink of each visible row's text
 // cell is compared with the ink of every label of the run, and some label must match. The cut would end in "...". The same scan
 // found two repaint bugs in a list that scrolls under a fixed highlight or over a longer verdict (stale cells of the row before).
-// The setup lists stop at their ends, so Up dims on the first row and Dn on the last: Tests (Depth .. Custom...) and Custom
+// The setup lists stop at their ends, so Up dims on the first row and Dn on the last: Tests (Depth .. Settings) and Custom
 // (the families .. Done).
 static void test_setup_lists_dim_at_ends() {
     Ui ui;
@@ -2468,11 +2469,11 @@ static void test_setup_lists_dim_at_ends() {
     const auto dim = [&](Button b) { return ui.labels().b[static_cast<int>(b)].dim; };
     top(ui);
     CHECK_EQ(dim(Button::Minus), true); CHECK_EQ(dim(Button::Plus), false);
-    move(ui, kCustomRow);
-    CHECK_EQ(ui.charger_test_cursor(), kCustomRow);
+    move(ui, kSettingsRow);
+    CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
     CHECK_EQ(dim(Button::Minus), false); CHECK_EQ(dim(Button::Plus), true);
     press(ui, Button::Plus);                                  // dimmed: it moves nothing
-    CHECK_EQ(ui.charger_test_cursor(), kCustomRow);
+    CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
     custom(ui);
     top(ui);
     CHECK_EQ(dim(Button::Minus), true); CHECK_EQ(dim(Button::Plus), false);
@@ -7564,6 +7565,33 @@ static void test_legacy_switch_refreshes_the_counters() {
     check_text_at(kSmall, wizard_text_y(kAllRow, kDepthRow), t, kDim, kBg, kit::kTailX - text_width(kSmall, t));
     uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
 }
+// Tests > Settings opens the charger test settings over the page; Huawei/Samsung off and Test level Deep there, then Back: the
+// Tests list (Depth tail, preset counts, radios) paints exactly as a freshly entered page in the same state.
+static void test_settings_row_round_trip_repaints_the_tests_list() {
+    using namespace hidden_legacy;
+    fixture(); Ui ui; open(ui);
+    top(ui); move(ui, kSettingsRow); settle(ui);
+    press(ui, Button::Ok); settle(ui);
+    CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+    press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
+    CHECK_EQ(uiprefs::legacy_units_shown, false);
+    press(ui, Button::Minus); press(ui, Button::Minus);
+    press(ui, Button::Ok); press(ui, Button::Plus); press(ui, Button::Ok);    // Test level: Deep
+    press(ui, Button::Back); settle(ui);
+    CHECK_EQ(ui.menu() == Menu::Count, true);
+    CHECK_EQ(ui.charger_test_stage(), 0); CHECK_EQ(ui.charger_test_cursor(), kSettingsRow);
+    CHECK_EQ(algos(ui) & kLegacy, 0u);
+    check_text_at(kSmall, wizard_text_y(kDepthRow, kSettingsRow), "Deep", kDim, kBg, kit::kTailX - text_width(kSmall, "Deep"));
+    const std::vector<uint16_t> back(g_panel, g_panel + 240 * 240);
+    ui.goto_page(static_cast<uint8_t>(Page::Lines), 1600); settle(ui, 1600);   // a freshly entered Tests list, same row
+    ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1700); settle(ui, 1700);
+    top(ui); move(ui, kSettingsRow); settle(ui);
+    int diff = 0;
+    for (size_t i = 0; i < back.size(); ++i) diff += back[i] != g_panel[i];
+    CHECK_EQ(diff, 0);
+    uiprefs::legacy_units_shown = true; ui.charger_test_legacy_changed();
+    ui.charger_test_set_level(0);
+}
 static void test_explicit_legacy_units_still_run_when_hidden_and_do_not_leak() {
     using namespace hidden_legacy;
     constexpr uint8_t units[] = {uint8_t(ct::Unit::Fcp), uint8_t(ct::Unit::Scp), uint8_t(ct::Unit::Afc)};
@@ -8134,6 +8162,7 @@ int main() {
     test_hidden_legacy_units_leave_the_tests_step();
     test_legacy_switch_flips_the_draft_without_losing_picks();
     test_legacy_switch_refreshes_the_counters();
+    test_settings_row_round_trip_repaints_the_tests_list();
     test_explicit_legacy_units_still_run_when_hidden_and_do_not_leak();
     test_hidden_legacy_default_run_has_no_legacy_rows();
     test_view_says_what_the_wizard_shows();

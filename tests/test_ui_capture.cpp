@@ -944,6 +944,40 @@ void test_switch_exact() {
 // the content and the strip paints every pixel of its slots. Over a screen of a colour no page uses (whatever was there
 // before: the boot QR screen, a lab redraw), the repaint must equal a clean one (a clear, then the repaint), pixel for pixel.
 // Pages that are not opaque keep the clear.
+// The charger test settings: every cursor move, editor step and toggle leaves the panel exactly as a clean paint of the page in
+// that state (rows and the help window repaint only what changed), in every rotation; then the screenshot stream matches it.
+void test_ct_settings_moves() {
+    const auto old = g_stub;
+    auto holder = std::make_unique<Ui>();
+    Ui &ui = *holder;
+    ui.init(g_walk_t);
+    const bool units0 = uiprefs::legacy_units_shown;
+    static constexpr Button kKeys[] = {Button::Plus, Button::Minus, Button::Ok, Button::Plus, Button::Plus, Button::Minus, Button::Ok,
+                                       Button::Plus, Button::Ok, Button::Plus, Button::Ok, Button::Plus, Button::Plus, Button::Ok,
+                                       Button::Ok, Button::Minus, Button::Minus, Button::Ok, Button::Back};
+    for (uint8_t r = 0; r < 4; ++r) {
+        ui.set_rotation(r, g_walk_t += 10);
+        ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), g_walk_t += 10);
+        ui.push_menu(Menu::CtSettings, g_walk_t += 10);
+        walk_settle(ui);
+        for (const Button b : kKeys) {
+            ui.on_button(b, ButtonEvent::Short, g_walk_t += 10);
+            while (ui.painting()) ui.tick(g_walk_t);
+            const std::vector<uint16_t> got(g_panel, g_panel + 240 * 240);
+            k2::lcd::fill(kBg);
+            ui.repaint(g_walk_t);
+            while (ui.painting()) ui.tick(g_walk_t);
+            int diff = 0;
+            for (size_t i = 0; i < got.size(); ++i) diff += got[i] != g_panel[i];
+            if (diff) printf("ct settings: %d px differ from a clean paint (rotation %u, after key %d)\n", diff, unsigned(r), int(b));
+            CHECK_EQ(diff, 0);
+        }
+        if (r == 0) test_screen(ui, "ctsettings", g_walk_t += 10);
+    }
+    uiprefs::legacy_units_shown = units0;
+    g_stub = old;
+}
+
 void test_repaint_opaque() {
     const auto old = g_stub;
     auto holder = std::make_unique<Ui>();
@@ -1868,6 +1902,7 @@ int main() {
     ui.goto_page(0, 9900);
     CHECK_EQ(k2::g_missing_glyphs, 0u);
     test_switch_exact();
+    test_ct_settings_moves();
     test_repaint_opaque();
     test_pc_link_icon();
     test_rail_reading_order();

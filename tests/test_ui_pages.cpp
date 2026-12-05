@@ -2142,77 +2142,124 @@ static void test_log_place() {
     CHECK_EQ(DiagnosisPage::stamp_of(r) == kit::Verdict::Pass, true);
 }
 
-// The K2 page's Test level: the charger test's default level, Medium out of the box. A value-editor row over Light < Medium <
-// Deep: each step moves the idle draft at once (the run Review shows next), the close stores it once in uiprefs.
-static void test_settings_test_level_row() {
+// Unpacked copy of a (possibly K2_P-packed) string, for comparisons.
+static std::string unpacked(const char *s) {
+    char buf[64];
+    return std::string(strpack::unpack_rt(s, buf, sizeof buf));
+}
+
+// The K2 page's Charger test row opens the charger test settings; Back lands on that row again.
+static CtSettingsPage &open_ct_settings(Ui &ui, uint32_t t) {
+    ui.context().keep.settings_sel = SettingsPage::kCtRow;
+    ui.open_place(bench::Place::K2, t);
+    CHECK_STR(label(ui, Button::Ok), "Open");
+    press(ui, Button::Ok, ButtonEvent::Short, t + 5);
+    CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+    return *ui.ct_settings_page();
+}
+
+static void test_ct_settings_from_k2() {
+    Ui &ui = fresh_ui();
+    g_stub.prefs = {};
+    CtSettingsPage &p = open_ct_settings(ui, kT0);
+    CHECK_EQ(p.selected(), 0);
+    CHECK_EQ(ui.page() == Page::Settings, true);   // the K2 page stays under it
+    CHECK_STR(label(ui, Button::Ok), "Edit");      // Test level: a value editor
+    CHECK_STR(label(ui, Button::Minus), "Up");
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 20);
+    CHECK_EQ(ui.menu() == Menu::Count, true);
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kCtRow);
+}
+
+// Test level: Medium out of the box; a value editor over Light < Medium < Deep. Each step moves the idle draft at once, the close
+// stores it once; the help window names the shown value and explains it.
+static void test_ct_settings_test_level() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
     CHECK_EQ(g_stub.prefs.ct_level, 0);   // default Medium
-    ui.context().keep.settings_sel = 0;
-    ui.open_place(bench::Place::K2, kT0);
-    for (int i = 0; i < SettingsPage::kUnitsRow - 1; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // Test level sits right above the units switch
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kUnitsRow - 1);
-    CHECK_STR(label(ui, Button::Ok), "Set");
+    CtSettingsPage &p = open_ct_settings(ui, kT0);
+    CHECK_STR(unpacked(p.help().name).c_str(), "Test level");
+    CHECK_STR(unpacked(p.help().value).c_str(), "Medium");
+    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "Asks for each advertised");
     const int sets = g_stub.prefs_sets;
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);
-    const struct { Button b; uint8_t level; } steps[] = {{Button::Plus, 2}, {Button::Plus, 2}, {Button::Minus, 0}, {Button::Minus, 1}, {Button::Minus, 1}};
+    CHECK_EQ(p.editing(), true);
+    CHECK_STR(label(ui, Button::Ok), "Done");
+    const struct { Button b; uint8_t level; const char *word, *line0; int lines; } steps[] = {
+        {Button::Plus, 2, "Deep", "Medium, plus PPS/AVS sweeps", 3}, {Button::Plus, 2, "Deep", "Medium, plus PPS/AVS sweeps", 3},
+        {Button::Minus, 0, "Medium", "Asks for each advertised", 2}, {Button::Minus, 1, "Light", "Reads what the charger", 2},
+        {Button::Minus, 1, "Light", "Reads what the charger", 2}};
     for (int i = 0; i < 5; i++) {   // Deep (and it stops there), Medium, Light (and it stops there)
         press(ui, steps[i].b, ButtonEvent::Short, kT0 + 40 + i * 10);
         CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, steps[i].level);
-        CHECK_EQ(ui.page() == Page::Settings, true);
+        CHECK_STR(unpacked(p.help().value).c_str(), steps[i].word);   // the help follows the editor's value
+        CHECK_STR(unpacked(p.help().lines[0]).c_str(), steps[i].line0);
+        CHECK_EQ(p.help().n, steps[i].lines);
     }
+    CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // Light is the low end
     CHECK_EQ(g_stub.prefs_sets, sets);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 95);
+    CHECK_EQ(p.editing(), false);
     CHECK_EQ(g_stub.prefs.ct_level, 1);   // Light
     CHECK_EQ(g_stub.prefs_sets, sets + 1);
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 100);
+    CHECK_EQ(ui.menu() == Menu::Count, true);
 }
 
-// The K2 page's Sweep resolution: 200 mV out of the box; a value-editor row over 200 mV, 100 mV, Phone, 20 mV.
-static void test_settings_sweep_depth_row() {
+// Sweep step: 200 mV out of the box; a value editor over 200 mV, 100 mV, Phone, 20 mV. The help moves with the cursor and the value.
+static void test_ct_settings_sweep_step() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
-    CHECK_EQ(g_stub.prefs.sweep_depth, 1);   // default 200 mV
-    CHECK_EQ(ui.charger_test_sweep_depth(), 1);
-    ui.context().keep.settings_sel = 0;
-    ui.open_place(bench::Place::K2, kT0);
-    for (int i = 0; i < SettingsPage::kSweepRow; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSweepRow);
-    CHECK_STR(label(ui, Button::Ok), "Set");
+    CHECK_EQ(ui.charger_test_sweep_depth(), 1);   // default 200 mV
+    CtSettingsPage &p = open_ct_settings(ui, kT0);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
+    CHECK_EQ(p.selected(), 1);
+    CHECK_STR(unpacked(p.help().name).c_str(), "Sweep step");   // the cursor moved: the help follows
+    CHECK_STR(unpacked(p.help().value).c_str(), "200mV");
+    CHECK_STR(label(ui, Button::Ok), "Edit");
     const int sets = g_stub.prefs_sets;
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);
     CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // 200 mV is the coarsest
     static constexpr uint8_t kNext[4] = {0, 2, 3, 3};   // 100 mV, Phone, 20 mV, and it stops there
+    static constexpr const char *kWord[4] = {"100mV", "Phone", "20mV", "20mV"};
+    static constexpr int kLines[4] = {2, 4, 3, 3};
     for (int i = 0; i < 4; i++) {
         press(ui, Button::Plus, ButtonEvent::Short, kT0 + 40 + i * 10);
         CHECK_EQ(ui.charger_test_sweep_depth(), kNext[i]);
+        CHECK_STR(unpacked(p.help().value).c_str(), kWord[i]);
+        CHECK_EQ(p.help().n, kLines[i]);
     }
+    CHECK_EQ(ui.labels().b[int(Button::Plus)].dim, true);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 90);
     CHECK_EQ(g_stub.prefs.sweep_depth, 3);
     CHECK_EQ(g_stub.prefs_sets, sets + 1);
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 100);
 }
 
-// Settings > Huawei/Samsung: FCP, SCP and AFC in the charger test. Hidden out of the box (the stored flag is off), OK flips it,
-// stores it in uiprefs and moves the live flag and the idle draft with it.
-static void test_settings_units_row() {
+// Huawei/Samsung: FCP, SCP and AFC in the charger test. Hidden out of the box (the stored flag is off), OK flips it, stores it
+// and moves the live flag and the idle draft with it; the help says which.
+static void test_ct_settings_units() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
     CHECK_EQ(g_stub.prefs.legacy_units, false);   // default hidden
     uiprefs::legacy_units_shown = false;
     ui.charger_test_legacy_changed();   // what main() does after reading the stored flag
-    ui.context().keep.settings_sel = 0;
-    ui.open_place(bench::Place::K2, kT0);
-    for (int i = 0; i < SettingsPage::kUnitsRow; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kUnitsRow);
+    CtSettingsPage &p = open_ct_settings(ui, kT0);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10);
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
+    CHECK_EQ(p.selected(), 2);
     CHECK_STR(label(ui, Button::Ok), "Toggle");
+    CHECK_STR(unpacked(p.help().value).c_str(), "Off");
+    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "AFC, FCP and SCP are left");
     const uint32_t hidden = ui.charger_test_selection();
     const int sets = g_stub.prefs_sets;
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
     CHECK_EQ(g_stub.prefs.legacy_units, true);
     CHECK_EQ(uiprefs::legacy_units_shown, true);
     CHECK_EQ(ui.charger_test_selection() != hidden, true);   // the draft gained the three units
-    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_STR(unpacked(p.help().value).c_str(), "On");
+    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "Adds AFC (Samsung), FCP and");
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 50);
     CHECK_EQ(g_stub.prefs.legacy_units, false);
     CHECK_EQ(uiprefs::legacy_units_shown, false);
@@ -2220,6 +2267,69 @@ static void test_settings_units_row() {
     CHECK_EQ(g_stub.prefs_sets, sets + 2);
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 90);
     uiprefs::legacy_units_shown = true;
+}
+
+// Wake port: off out of the box; OK flips the driver's idle wake and stores it.
+static void test_ct_settings_wake() {
+    Ui &ui = fresh_ui();
+    g_stub.prefs = {};
+    g_stub.idle_wake = false;
+    CtSettingsPage &p = open_ct_settings(ui, kT0);
+    for (int i = 0; i < 5; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // stops on the last row
+    CHECK_EQ(p.selected(), 3);
+    CHECK_EQ(ui.labels().b[int(Button::Plus)].dim, true);
+    CHECK_STR(unpacked(p.help().name).c_str(), "Wake port");
+    CHECK_STR(unpacked(p.help().lines[1]).c_str(), "asleep until Refresh or a");
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
+    CHECK_EQ(g_stub.idle_wake, true);
+    CHECK_EQ(g_stub.prefs.idle_wake, true);
+    CHECK_STR(unpacked(p.help().value).c_str(), "On");
+    CHECK_EQ(p.help().n, 4);
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 50);
+    CHECK_EQ(g_stub.idle_wake, false);
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 90);
+}
+
+// The charger test's Tests list: "Settings" after Custom... (and Last results) opens the same page over the charger test; a change
+// there reaches the draft, and Back comes back to the Settings row of the Tests list.
+static void test_ct_settings_from_charger_test() {
+    Ui &ui = fresh_ui();
+    g_stub.prefs = {};
+    ui.charger_test_set_level(0);   // Medium
+    ui.goto_page(uint8_t(Page::ChargerTest), kT0);
+    CHECK_EQ(ui.charger_test_stage(), 0);
+    for (int i = 0; i < 12; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // the last row
+    const int row = ui.charger_test_cursor();
+    CHECK_EQ(row, ui.list_state().count - 1);
+    CHECK_STR(label(ui, Button::Ok), "Open");
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
+    CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+    CHECK_EQ(ui.page() == Page::ChargerTest, true);
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 50);    // Test level: open
+    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 60);  // Deep
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 70);    // close
+    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, 2u);
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 80);
+    CHECK_EQ(ui.menu() == Menu::Count, true);
+    CHECK_EQ(ui.page() == Page::ChargerTest, true);
+    CHECK_EQ(ui.charger_test_stage(), 0);
+    CHECK_EQ(ui.charger_test_cursor(), row);
+    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, 2u);   // the Tests list's Depth row reads Deep
+    ui.charger_test_set_level(0);
+}
+
+// The page by name (remote "page ctsettings"): over the K2 page, so Back lands on its Charger test row.
+static void test_ct_settings_by_name() {
+    Ui &ui = fresh_ui();
+    ui.goto_page(uint8_t(Page::Home), kT0);
+    ui.context().keep.settings_sel = 0;
+    CHECK_EQ(ui.goto_page(uint8_t(kMenuPageBase + uint8_t(Menu::CtSettings)), kT0 + 10), true);
+    CHECK_EQ(ui.menu() == Menu::CtSettings, true);
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.page_index(), kMenuPageBase + uint8_t(Menu::CtSettings));
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 20);
+    CHECK_EQ(ui.page() == Page::Settings, true);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kCtRow);
 }
 
 // Settings > Long Back: the ring position long Back jumps to. Home out of the box, OK walks the ring's seven positions and
@@ -4036,9 +4146,13 @@ int main() {
     test_blackbox_submenu();
     test_log_place();
     test_k2_place();
-    test_settings_test_level_row();
-    test_settings_sweep_depth_row();
-    test_settings_units_row();
+    test_ct_settings_from_k2();
+    test_ct_settings_test_level();
+    test_ct_settings_sweep_step();
+    test_ct_settings_units();
+    test_ct_settings_wake();
+    test_ct_settings_from_charger_test();
+    test_ct_settings_by_name();
     test_settings_long_back_row();
     test_every_bench_act_is_a_row();
     test_debug_fake_zero_clears();

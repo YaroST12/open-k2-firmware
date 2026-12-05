@@ -27,6 +27,7 @@ constexpr WalkDest kWalkDests[] = {
     {"BlackBox", kMenuPageBase + static_cast<uint8_t>(Menu::BlackBox), false},
     {"Spoof", kMenuPageBase + static_cast<uint8_t>(Menu::Spoof), false},
     {"UsbLink", kMenuPageBase + static_cast<uint8_t>(Menu::UsbLink), false},
+    {"CtSettings", kMenuPageBase + static_cast<uint8_t>(Menu::CtSettings), false},
     {"Cards", kMenuPageBase + static_cast<uint8_t>(Menu::Cards), false},
     {"Battery", kMenuPageBase + static_cast<uint8_t>(Menu::Battery), false},     // the ring's Battery and Log places
     {"Diagnosis", kMenuPageBase + static_cast<uint8_t>(Menu::Diagnosis), false},

@@ -80,6 +80,7 @@ constexpr Pos owner(Page base, Menu first, uint8_t /*tab*/) {
     case Menu::BlackBox: case Menu::Diagnosis: return Pos::Log;
     case Menu::Diag: case Menu::UsbLink: case Menu::Autorotate: case Menu::Memory: case Menu::Display: case Menu::HomeBoxes: return Pos::K2;
     case Menu::Share: case Menu::QrTest: case Menu::CableR: case Menu::Count: break;
+    case Menu::CtSettings: break;   // the page that opened it: the K2 page or the charger test
     }
     return own;
 }

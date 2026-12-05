@@ -113,7 +113,7 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
               arena_bytes<DiagnosisPage, BlackBoxPage, SharePage>(), arena_bytes<BlackBoxPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
-              arena_bytes<UsbLinkPage>(), arena_bytes<ToolsPage, TriggerPage>(),
+              arena_bytes<UsbLinkPage>(), arena_bytes<CtSettingsPage>(), arena_bytes<ToolsPage, TriggerPage>(),
               arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, BlackBoxPage, SharePage>(),
               arena_bytes<ToolsPage, SpoofPage>()
 #if K2_TWIN
@@ -300,6 +300,7 @@ public:
     PdStressPage *pd_stress_page() const { return find<PdStressPage>(Menu::PdStress); }
 #if K2_PDSPEC
     CardsPage *cards_page() const { return find<CardsPage>(Menu::Cards); }   // host tests
+    CtSettingsPage *ct_settings_page() const { return find<CtSettingsPage>(Menu::CtSettings); }   // host tests
     PdSpecPage *pd_spec_page() const { return find<PdSpecPage>(Menu::PdSpec); }   // the PD Spec page while Menu::PdSpec is on the stack (host tests)
 #endif
 #endif

@@ -884,10 +884,7 @@ enum class K2Row : uint8_t {
     Autorotate,
     RotateButtons,
     Smoothing,
-    IdleWake,
-    TestLevel,
-    LegacyUnits,
-    SweepDepth,
+    ChargerTest,
     LongBack,
     HeadDisplay, Brightness, DimAfter, ScreenOff,
     HeadBoxes, Box1, Box2, Box3, ResetBoxes,
@@ -899,8 +896,7 @@ enum class K2Row : uint8_t {
 constexpr int kK2Rows = static_cast<int>(K2Row::Count);
 // The page's public constants must follow the enum.
 static_assert(kK2Rows == SettingsPage::kRows);
-static_assert(static_cast<int>(K2Row::LegacyUnits) == SettingsPage::kUnitsRow);
-static_assert(static_cast<int>(K2Row::SweepDepth) == SettingsPage::kSweepRow);
+static_assert(static_cast<int>(K2Row::ChargerTest) == SettingsPage::kCtRow);
 static_assert(static_cast<int>(K2Row::LongBack) == SettingsPage::kLongBackRow);
 static_assert(static_cast<int>(K2Row::Brightness) == SettingsPage::kDisplayRow);
 static_assert(static_cast<int>(K2Row::Box1) == SettingsPage::kHomeBoxesRow);
@@ -916,26 +912,14 @@ constexpr bool is_head(K2Row r) {
 }
 constexpr bool is_box(K2Row r) { return r >= K2Row::Box1 && r <= K2Row::Box3; }
 constexpr bool is_value(K2Row r) {
-    return r == K2Row::Smoothing || r == K2Row::TestLevel || r == K2Row::SweepDepth || r == K2Row::LongBack ||
+    return r == K2Row::Smoothing || r == K2Row::LongBack ||
            (r >= K2Row::Brightness && r <= K2Row::ScreenOff) || is_box(r);
 }
 constexpr bool is_toggle(K2Row r) {
     // Autorotate cycles on OK: a live -/+ editor under Rotate buttons swapped the keys at 180 under the user's thumb.
-    return r == K2Row::Autorotate || r == K2Row::RotateButtons || r == K2Row::IdleWake || r == K2Row::LegacyUnits;
+    return r == K2Row::Autorotate || r == K2Row::RotateButtons;
 }
 constexpr bool is_system(K2Row r) { return r >= K2Row::UsbState && r <= K2Row::Model; }
-
-// The -/+ order of Test level and Sweep resolution (their stored numbers run in another order): small to large, coarse to fine.
-constexpr uint8_t kLevelOrder[charger_test::kLevelCount] = {
-    static_cast<uint8_t>(charger_test::Level::Light), static_cast<uint8_t>(charger_test::Level::Medium), static_cast<uint8_t>(charger_test::Level::Deep)};
-constexpr uint8_t kDepthOrder[ctsweep::kDepthCount] = {
-    static_cast<uint8_t>(ctsweep::Depth::Step200), static_cast<uint8_t>(ctsweep::Depth::Step100), static_cast<uint8_t>(ctsweep::Depth::Phone),
-    static_cast<uint8_t>(ctsweep::Depth::Step20)};
-int order_of(const uint8_t *order, int n, uint8_t v) {
-    for (int i = 0; i < n; i++)
-        if (order[i] == v) return i;
-    return -1;
-}
 
 constexpr const char *kRotNames[5] = {"Auto", K2_P("Fixed 0"), K2_P("Fixed 90"), K2_P("Fixed 180"), K2_P("Fixed 270")};
 
@@ -961,9 +945,6 @@ void SettingsPage::enter() {
     armed_at_ = 0;
     sel_ = std::clamp(sel_, 0, kK2Rows - 1);
     if (is_head(static_cast<K2Row>(sel_))) sel_++;   // a heading is never focused (the last row is not one)
-    const auto stored = uiprefs::stored();   // one volume read per visit; row_fn paints from the copy
-    ct_level_ = stored.ct_level;
-    sweep_depth_ = stored.sweep_depth;
     epoch_ = settings::remote_epoch;
     sample();
     ctx_.rows.init(ctx_.content, kListY, row_fn, this);
@@ -1088,7 +1069,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     static constexpr const char *kTitles[kK2Rows] = {
         K2_P("USB Link"), K2_P("Autorotate"), K2_P("Rotate buttons"),
-        K2_P("Smoothing"), K2_P("Wake port"), K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Sweep resolution"), K2_P("Long Back"),
+        K2_P("Smoothing"), K2_P("Charger test"), K2_P("Long Back"),
         K2_P("Display"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
         K2_P("Home boxes"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
         K2_P("Memory"), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, K2_P("Scrub storage"),
@@ -1097,18 +1078,9 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         K2_P("Boot info")};
     static constexpr const char *kPresets[smoothing::kPresetCount] = {"Off", "Low", K2_P("Medium"), "High"};
     static constexpr const char *kPresetNotes[smoothing::kPresetCount] = {K2_P("Raw readings"), K2_P("Light calming"), K2_P("Balanced"), K2_P("Steady, slower")};
-    // charger_test::Level order (Medium 0, Light 1, Deep 2): the charger test's default level and what it runs.
-    static constexpr const char *kLevels[charger_test::kLevelCount] = {K2_P("Medium"), K2_P("Light"), "Deep"};
-    static constexpr const char *kLevelNotes[charger_test::kLevelCount] = {
-        K2_P("Tests each advertised voltage"), K2_P("Checks what charger offers"),
-        K2_P("Sweeps & voltage accuracy")
-    };
-    // ctsweep::Depth order (100 mV 0, 200 mV 1, Phone 2, 20 mV 3): the deep sweeps' step.
-    static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS")};
-    static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep resolution note is wider than the row note");
-    // What the charger-side switches do (user walk 2026-12-05 asked for these notes).
-    static constexpr const char *kSwitchNotes[] = {K2_P("Rd at idle wakes chargers"), K2_P("Adds FCP, SCP, AFC to tests")};
-    static_assert(all_fit_p(kSwitchNotes, kLabelAdv, kit::kNoteMaxPx), "a Wake port / Huawei/Samsung note is wider than the row note");
+    // The Charger test row's note: what its page holds (the help window there explains each value).
+    static constexpr const char *kCtNote = K2_P("Level, sweep, AFC/FCP, wake");
+    static_assert(fits_px_p(kLabelAdv, kCtNote, kit::kNoteMaxPx), "the Charger test note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
     const auto row = static_cast<K2Row>(i);
     const bool mem = row >= K2Row::MemFirst && row <= K2Row::MemLast;
@@ -1156,26 +1128,10 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         strpack::assign_sv(out.note, kPresetNotes[idx]);
         break;
     }
-    case K2Row::IdleWake:   // the opt-in exception to "no Rd at idle"
-        set_toggle(fusb302::idle_wake());
-        strpack::assign_sv(out.note, kSwitchNotes[0]);
+    case K2Row::ChargerTest:   // Test level, Sweep step, Huawei/Samsung, Wake port: their own page
+        out.chevron = true;
+        strpack::assign_sv(out.note, kCtNote);
         break;
-    case K2Row::TestLevel: {
-        const unsigned l = self->ct_level_ < charger_test::kLevelCount ? self->ct_level_ : 0;
-        strpack::assign_sv(out.tail, kLevels[l]);
-        strpack::assign_sv(out.note, kLevelNotes[l]);
-        break;
-    }
-    case K2Row::LegacyUnits:   // FCP, SCP and AFC: off until asked for
-        set_toggle(uiprefs::legacy_units_shown);
-        strpack::assign_sv(out.note, kSwitchNotes[1]);
-        break;
-    case K2Row::SweepDepth: {
-        const unsigned d = self->sweep_depth_ < ctsweep::kDepthCount ? self->sweep_depth_ : 1;
-        strpack::assign_sv(out.tail, ctsweep::depth_name(ctsweep::Depth(d)));
-        strpack::assign_sv(out.note, kDepthNotes[d]);
-        break;
-    }
     case K2Row::LongBack:   // the ring view's long Back target (ring::view_key)
         strpack::assign_sv(out.tail, ring::name(ring::sanitize_target(self->ctx_.keep.long_back)));
         break;
@@ -1240,10 +1196,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
 }
 
 void SettingsPage::sync_stored() {
-    if (epoch_ == settings::remote_epoch) return;   // the remote wrote a row: take the stored copies again
-    const auto stored = uiprefs::stored();
-    ct_level_ = stored.ct_level;
-    sweep_depth_ = stored.sweep_depth;
+    if (epoch_ == settings::remote_epoch) return;   // the remote wrote a row: paint them again
     epoch_ = settings::remote_epoch;
     ctx_.rows.invalidate();
 }
@@ -1270,8 +1223,6 @@ void SettingsPage::move(int dir) {
 int SettingsPage::value_count() const {
     switch (static_cast<K2Row>(sel_)) {
     case K2Row::Smoothing: return smoothing::kPresetCount;
-    case K2Row::TestLevel: return charger_test::kLevelCount;
-    case K2Row::SweepDepth: return ctsweep::kDepthCount;
     case K2Row::LongBack: return ring::kCount;
     case K2Row::DimAfter: return static_cast<int>(uidisp::kDimAfter.size());
     case K2Row::ScreenOff: return static_cast<int>(uidisp::kOffAfter.size());
@@ -1284,8 +1235,6 @@ int SettingsPage::value_index() const {
     const idle::Config &c = idle_hw::config();
     switch (static_cast<K2Row>(sel_)) {
     case K2Row::Smoothing: return static_cast<int>(power::smoothing_preset());
-    case K2Row::TestLevel: return order_of(kLevelOrder, charger_test::kLevelCount, ct_level_);
-    case K2Row::SweepDepth: return order_of(kDepthOrder, ctsweep::kDepthCount, sweep_depth_);
     case K2Row::LongBack: return static_cast<int>(ring::sanitize_target(ctx_.keep.long_back));
     case K2Row::DimAfter: return uidisp::index_of(uidisp::kDimAfter, c.dim_after_s);
     case K2Row::ScreenOff: return uidisp::index_of(uidisp::kOffAfter, c.off_after_s);
@@ -1306,14 +1255,6 @@ void SettingsPage::step(int dir) {
     idle::Config c = idle_hw::config();   // the Display rows: idle_hw keeps them and saves them itself, later
     switch (row) {
     case K2Row::Smoothing: power::set_smoothing(smoothing::preset_from_index(static_cast<unsigned>(i))); break;
-    case K2Row::TestLevel:
-        ct_level_ = kLevelOrder[i];
-        if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_level(ct_level_);
-        break;
-    case K2Row::SweepDepth:
-        sweep_depth_ = kDepthOrder[i];
-        if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_sweep_depth(sweep_depth_);
-        break;
     case K2Row::LongBack: ctx_.keep.long_back = static_cast<uint8_t>(i); break;   // in force at once; stored on close
     case K2Row::Brightness: c.brightness = uidisp::step_brightness(c.brightness, dir); idle_hw::set_config(c); break;
     case K2Row::DimAfter: c.dim_after_s = uidisp::kDimAfter[static_cast<std::size_t>(i)]; idle_hw::set_config(c); break;
@@ -1330,12 +1271,9 @@ void SettingsPage::step(int dir) {
 void SettingsPage::commit() {
     editing_ = false;
     switch (static_cast<K2Row>(sel_)) {
-    case K2Row::Smoothing: case K2Row::TestLevel: case K2Row::SweepDepth: {
+    case K2Row::Smoothing: {
         uiprefs::Prefs p = uiprefs::stored();
-        const auto row = static_cast<K2Row>(sel_);
-        if (row == K2Row::Smoothing) p.smoothing = smoothing::preset_from_index(static_cast<uint8_t>(power::smoothing_preset()));
-        else if (row == K2Row::TestLevel) p.ct_level = ct_level_;
-        else p.sweep_depth = sweep_depth_;
+        p.smoothing = smoothing::preset_from_index(static_cast<uint8_t>(power::smoothing_preset()));
         store_prefs(p);
         break;
     }
@@ -1374,23 +1312,13 @@ bool SettingsPage::on_event(Event e) {
         if (row == K2Row::Autorotate) {   // Auto, Fixed 0 .. Fixed 270, wrapping; applied and stored at once
             const int c = (rotation_choice(*ctx_.ui) + 1) % static_cast<int>(std::size(kRotNames));
             ctx_.ui->configure_rotation(c == 0, c == 0 ? 0 : static_cast<uint8_t>(c - 1));
-        } else if (row == K2Row::RotateButtons) {
+        } else {   // RotateButtons
             ctx_.ui->set_rotate_buttons(!ctx_.ui->rotate_buttons());   // stores it with the orientation
-        } else {
-            uiprefs::Prefs p = uiprefs::stored();
-            if (row == K2Row::IdleWake) {
-                p.idle_wake = !fusb302::idle_wake();
-                fusb302::set_idle_wake(p.idle_wake);
-            } else {   // LegacyUnits
-                p.legacy_units = !uiprefs::legacy_units_shown;
-                uiprefs::legacy_units_shown = p.legacy_units;
-                ctx_.ui->charger_test_legacy_changed();
-            }
-            uiprefs::set(p);
         }
     } else {
         switch (row) {
         case K2Row::UsbLink: ctx_.ui->push_menu(Menu::UsbLink, ctx_.now); return true;
+        case K2Row::ChargerTest: ctx_.ui->push_menu(Menu::CtSettings, ctx_.now); return true;
         case K2Row::ResetBoxes:
             if (confirm) {
                 disarm();
@@ -1425,7 +1353,7 @@ Strip SettingsPage::labels() const {
     Strip l = base_labels();
     if (editing_) return kit::edit_strip(l, can_step(-1), can_step(1));
     l = list_strip(l, sel_, kK2Rows);
-    l[Button::Ok] = is_toggle(row) ? sl::Toggle : is_value(row) ? sl::Set : row == K2Row::UsbLink ? sl::Open
+    l[Button::Ok] = is_toggle(row) ? sl::Toggle : is_value(row) ? sl::Set : row == K2Row::UsbLink || row == K2Row::ChargerTest ? sl::Open
                   : row == K2Row::ResetBoxes ? (armed_at_ ? sl::Confirm : sl::Reset) : row == K2Row::Scrub ? sl::Scrub
                   : is_system(row) ? sl::ShareLong : row == K2Row::BootInfo ? sl::Share : sl::None;
     return l;
