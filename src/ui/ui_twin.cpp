@@ -153,9 +153,9 @@ void paint_pair(const Surface &s, int16_t y, std::string_view l, std::string_vie
 
 void paint_split(const Surface &s, int16_t y, int16_t h) { gfx_fill(s, kSplitX, y, 1, h, kRule); }
 
-// The ink of a prediction's grade: green gets >= wants, amber from 60 %, red below (and no contract, 5 V only).
-uint16_t grade_ink(const twin::Outcome &o, uint32_t want) {
-    switch (twin::grade(o, want)) {
+// The ink of a prediction (present::rating, the list marker's rule too): green all it needs, amber from 60 %, red below.
+uint16_t grade_ink(const twin::Outcome &o) {
+    switch (present::rating(o)) {
     case twin::Grade::Full: return kOk;
     case twin::Grade::Partial: return kCaution;
     case twin::Grade::Poor: break;
@@ -377,15 +377,10 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
     if (this_running || cell != kit::Verdict::None) {
         out.marker = kit::Marker::Verdict;
         out.state = static_cast<uint8_t>(cell);
-    } else if (e.have && e.out.kind == twin::Kind::None) {
+    } else if (e.have) {   // the detail page's colour rule (present::rating)
         out.marker = kit::Marker::Icon;
         out.icon = Icon::Bolt;
-        out.marker_color = kError;
-    } else if (e.have) {
-        out.marker = kit::Marker::Icon;
-        out.icon = Icon::Bolt;
-        const bool full = present::is_full(e.out);
-        out.marker_color = full && e.out.kind != twin::Kind::FiveV ? kOk : kCaution;
+        out.marker_color = grade_ink(e.out);
     }
     if (!focused) return;
     entry_note(e, this_running, row_note_);
@@ -953,11 +948,11 @@ void TwinPage::paint_line(int i, int16_t y) {
     }
     case 1: {   // "gets 36W" ... "wants 55W": font 12 words on the font 24 values' baseline
         const bool proved = e && !hide_proof_ && twin_hw::live().slot(e->seq).verdict == live::Verdict::Granted;
-        // Both numbers wear the prediction's grade (gets against wants: full, 60 % and over, below); with no prediction yet
+        // Both numbers wear the prediction's rating (present::rating, as the list marker: full, 60 % and over, below); with no prediction yet
         // gets is a dim "none" and wants stays neutral. No contract and 5 V only grade red.
         uint16_t ink = kDim, want_ink = kText;
         if (e && e->have) {
-            ink = grade_ink(e->out, det_pdos_ ? det_want_mw_ : e->out.want_mw);   // a Request-only twin: against what it asked
+            ink = grade_ink(e->out);
             want_ink = det_pdos_ ? ink : kText;
         }
         paint_split(s, y, kGetsH);
@@ -991,7 +986,7 @@ void TwinPage::paint_line(int i, int16_t y) {
         const uint32_t want = det_want_mw_;
         int16_t fill = 0;
         if (have && want) fill = static_cast<int16_t>(std::min<uint32_t>(w, static_cast<uint32_t>(w) * e->out.mw / want));
-        if (fill) gfx_fill(s, kLeft, static_cast<int16_t>(y + 1), fill, 3, grade_ink(e->out, want));   // the fill wears the grade
+        if (fill) gfx_fill(s, kLeft, static_cast<int16_t>(y + 1), fill, 3, grade_ink(e->out));   // the fill wears the grade
         if (fill < w) gfx_fill(s, static_cast<int16_t>(kLeft + fill), static_cast<int16_t>(y + 1), static_cast<int16_t>(w - fill), 3, kRule);
         return;
     }

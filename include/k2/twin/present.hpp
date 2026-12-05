@@ -105,6 +105,15 @@ constexpr bool is_full(const Outcome& o) {
     return o.kind != Kind::None && !o.mismatch && (o.limiter == Limiter::None || o.limiter == Limiter::Device);
 }
 
+// The one colour rule of a prediction, shared by the Sink library list marker and its detail page: Full (green) when the device
+// gets all it needs (is_full), else by power against what it wants (twin::grade): Partial (amber) from 60 %, Poor (red) below and
+// with no contract. All the watts with a capability mismatch (a 5 V device asking for more) is Partial.
+constexpr Grade rating(const Outcome& o) {
+    if (is_full(o)) return Grade::Full;
+    const Grade g = grade(o, o.want_mw);   // Poor with no contract
+    return g == Grade::Full ? Grade::Partial : g;
+}
+
 // The Device twins page footer (at most 27 cells): the one fact about this charger and the stored devices.
 //   "No twin yet. Learn one"      the library is empty
 //   "No charger: no predictions"  no Source_Capabilities to predict from
