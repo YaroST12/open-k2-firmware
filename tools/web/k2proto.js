@@ -824,7 +824,7 @@ var K2Proto = (function () {
     { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
     { key: "legacy_units", label: "Huawei/Samsung", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
-    { key: "sweep_resolution", label: "Sweep resolution", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
+    { key: "sweep_resolution", label: "Sweep step", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
     { key: "long_back", label: "Long Back", kind: "pick", min: 0, max: 6,
       choices: ["Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2"] },
     { key: "home_box_1", label: "Home box 1", kind: "pick", min: 0, max: 9, choices: SET_HOME_BOXES },

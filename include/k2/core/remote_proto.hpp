@@ -277,7 +277,7 @@
 //                    req [1, id, value u16 LE, flags]   write one K2 Settings row, then the same reply
 //                                    Every row of the K2 Settings page by a fixed id (setwire::Id: 0 USB Link, 1 Autorotate,
 //                                    2 Rotate buttons, 3 Screenshot, 4 Smoothing, 5 Wake port, 6 Test level, 7 Huawei/Samsung,
-//                                    8 Sweep resolution, 9 Long Back, 10..12 Home boxes, 13 Brightness, 14 Dim after, 15 Screen off).
+//                                    8 Sweep step, 9 Long Back, 10..12 Home boxes, 13 Brightness, 14 Dim after, 15 Screen off).
 //                                    A write takes the K2 page's own setter and store (k2/ui/settings_set.hpp). build = the
 //                                    setwire::kBuild* bits (Screenshot row, Net, WebUSB); usb_now = this boot's USB mode, the
 //                                    USB Link value is the stored next-boot one. flags bit0 = confirm: a USB Link mode without

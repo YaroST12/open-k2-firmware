@@ -1547,7 +1547,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 - **Charger test settings page** (2026-12-05, `k2/ct-settings`, lab `runs/ui-ct-settings`; host tests and ARM build only,
-  **not verified on hardware**). Test level, Sweep step (was Sweep resolution), Huawei/Samsung and Wake port leave the K2 list
+  **not verified on hardware**). Test level, Sweep step (was Sweep resolution; k2_remote and web labels too, key `sweep_resolution` kept), Huawei/Samsung and Wake port leave the K2 list
   for one page (`CtSettingsPage`, masthead CT SETUP, remote page `ctsettings`): K2 page > Charger test, and the charger
   test's Tests > Settings (after Custom... / Last results); Back returns to the opener. Four one-line rows over the kit help
   window (`kit::paint_help`, UI_SYSTEM 5.19 / 7.10a) that explains the focused row's shown value. Renders

@@ -213,7 +213,7 @@ SETTINGS = [
     {"key": "wake_port", "label": "Wake port", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
     {"key": "test_level", "label": "Test level", "kind": "pick", "min": 0, "max": 2, "choices": ["Medium", "Light", "Deep"]},
     {"key": "legacy_units", "label": "Huawei/Samsung", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
-    {"key": "sweep_resolution", "label": "Sweep resolution", "kind": "pick", "min": 0, "max": 3,
+    {"key": "sweep_resolution", "label": "Sweep step", "kind": "pick", "min": 0, "max": 3,
      "choices": ["100mV", "200mV", "Phone", "20mV"]},
     {"key": "long_back", "label": "Long Back", "kind": "pick", "min": 0, "max": 6,
      "choices": ["Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2"],
@@ -2389,7 +2389,7 @@ def charger_sweep_depth(link, depth=None):
     else:
         idx = SWEEP_DEPTHS.index(str(depth)) if str(depth) in SWEEP_DEPTHS else int(depth)
         p = link.call(CMD_CHARGER_SWEEP_DEPTH, bytes([idx])).payload
-    _need(p, 1, "charger sweep resolution")
+    _need(p, 1, "charger sweep step")
     return SWEEP_DEPTHS[p[0]] if p[0] < len(SWEEP_DEPTHS) else str(p[0])
 
 
@@ -6721,7 +6721,7 @@ def build_parser():
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
                         "medium = the default run, deep = medium + the PPS and AVS deep sweeps")
     cl.add_argument("level", choices=TEST_LEVELS)
-    csd = sub.add_parser("charger-sweep-depth", help="sweep resolution (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, phone (100 mV plus "
+    csd = sub.add_parser("charger-sweep-depth", help="sweep step (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, phone (100 mV plus "
                          "20 mV points in the 6.8-11 V and 14-19 V PPS windows), 20; no argument reads it")
     csd.add_argument("depth", nargs="?", choices=SWEEP_DEPTHS)
     lt = sub.add_parser("charger-legacy-tune", help="Legacy timing knobs of the charger test, RAM only (the constants again at boot): no argument "

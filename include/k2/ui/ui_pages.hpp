@@ -384,7 +384,7 @@ public:
     bool avs_sweep_on() const { return options_.avs_sweep; }
     void set_avs_sweep(bool on) { options_.avs_sweep = on; }
     charger_test::Level level() const { return options_.level; }
-    // Settings > Sweep resolution: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
+    // Settings > Sweep step: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
     ctsweep::Depth sweep_depth() const { return options_.sweep_depth; }
     void set_sweep_depth(ctsweep::Depth d) { options_.sweep_depth = d; invalidate_confirmation(); }
     void set_level(charger_test::Level l);   // with_level: the level and both deep sweeps; a START armed on the old plan is disarmed
