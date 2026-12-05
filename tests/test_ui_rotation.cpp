@@ -770,7 +770,116 @@ static void test_rail_after_turn_matches_fresh() {
     }
 }
 
+// QA 2026-12-05 (180 deg): the Trigger list's first frame lacked the held contract's bolt. A contract that turns held and
+// Ready after the list painted must repaint its row: the settled panel equals a full repaint, in every rotation.
+static void test_trigger_bolt_after_entry() {
+    for (uint8_t rotation = 0; rotation < 4; ++rotation) {
+        g_stub = {};
+        g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.cc = 1;
+        Ui ui; ui.init(0);
+        uint32_t now = 6000;
+        ui.tick(now);
+        ui.set_rotation(rotation, now);
+        ui.goto_page(static_cast<uint8_t>(Page::Lines), now);
+        CHECK_EQ(ui.push_menu(Menu::Trigger, now), true);
+        while (ui.painting()) ui.tick(now);
+        auto bolt_px = [] { int n = 0; for (uint16_t p : g_panel) n += p == kEnergy; return n; };
+        CHECK_EQ(bolt_px(), 0);   // the charger still waking: no contract held yet
+        g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000;
+        for (int i = 0; i < 4; i++) ui.tick(now += 100);
+        while (ui.painting()) ui.tick(now);
+        std::array<uint16_t, 240 * 240> shown;
+        std::copy(std::begin(g_panel), std::end(g_panel), shown.begin());
+        CHECK_EQ(capture_begin(ui), true);
+        int diff = 0;
+        for (int strip = 0; strip < kCaptureStrips; ++strip) {
+            const auto *pixels = capture_strip(ui, strip, now);
+            for (int i = 0; i < kCaptureStripPixels; i++) diff += pixels[i] != shown[strip * kCaptureStripPixels + i];
+        }
+        capture_end(ui, now);
+        CHECK_EQ(diff, 0);
+        CHECK_EQ(bolt_px() > 10, true);
+    }
+}
+
+// QA 2026-12-05 (180 deg): Trigger opened on a sleeping charger (no offers: the pick is the "PD offers" row) and the charger
+// woke with its list and a held 5 V contract. The cursor showed on PD 5V but the pick stayed the old row: OK read a dim
+// "Next" and the first frame had no bolt. Offers that arrive re-resolve the pick: the held contract's row, else the top.
+static void test_trigger_offers_after_wake() {
+    for (uint8_t rotation = 0; rotation < 4; ++rotation) {
+        g_stub = {};
+        g_stub.pm_online = true; g_stub.pm.vbus_mv = 0;
+        g_stub.cc = 1;
+        Ui ui; ui.init(0);
+        uint32_t now = 6000;
+        ui.tick(now);
+        ui.set_rotation(rotation, now);
+        ui.goto_page(static_cast<uint8_t>(Page::Lines), now);
+        CHECK_EQ(ui.push_menu(Menu::Trigger, now), true);
+        while (ui.painting()) ui.tick(now);
+        CHECK_EQ(int(ui.trigger_page()->pick().kind), int(trig::Pick::NoPd));
+        g_stub.pm.vbus_mv = 5000;   // awake: the offers and the held 5 V contract
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000;
+        for (int i = 0; i < 4; i++) ui.tick(now += 100);
+        while (ui.painting()) ui.tick(now);
+        if (const char *dir = std::getenv("K2_DUMP")) {   // tools/panel2png.py
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_trigger_woken_r%u.panel", dir, unsigned(rotation));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
+        }
+        const trig::Pick p = ui.trigger_page()->pick();
+        CHECK_EQ(int(p.kind), int(trig::Pick::Pd));
+        CHECK_EQ(int(p.index), 0);
+        CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, false);
+        std::array<uint16_t, 240 * 240> shown;
+        std::copy(std::begin(g_panel), std::end(g_panel), shown.begin());
+        CHECK_EQ(capture_begin(ui), true);
+        int diff = 0;
+        for (int strip = 0; strip < kCaptureStrips; ++strip) {
+            const auto *pixels = capture_strip(ui, strip, now);
+            for (int i = 0; i < kCaptureStripPixels; i++) diff += pixels[i] != shown[strip * kCaptureStripPixels + i];
+        }
+        capture_end(ui, now);
+        CHECK_EQ(diff, 0);
+    }
+}
+
+// The contract already held at entry: the first settled frame wears the bolt, the cursor on its row.
+static void test_trigger_bolt_held_at_entry() {
+    for (uint8_t rotation = 0; rotation < 4; ++rotation) {
+        g_stub = {};
+        g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.cc = 1;
+        g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000;
+        Ui ui; ui.init(0);
+        uint32_t now = 6000;
+        ui.tick(now);
+        ui.set_rotation(rotation, now);
+        ui.goto_page(static_cast<uint8_t>(Page::Lines), now);
+        CHECK_EQ(ui.push_menu(Menu::Trigger, now), true);
+        while (ui.painting()) ui.tick(now);
+        int bolt = 0;
+        for (uint16_t px : g_panel) bolt += px == kEnergy;
+        CHECK_EQ(bolt > 10, true);
+        CHECK_EQ(int(ui.trigger_page()->pick().kind), int(trig::Pick::Pd));
+        CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, false);
+    }
+}
+
 int main() {
+    test_trigger_bolt_after_entry();
+    test_trigger_offers_after_wake();
+    test_trigger_bolt_held_at_entry();
     test_rail_after_turn_matches_fresh();
     test_remote_keys_are_logical();
     test_native_menu_fonts();

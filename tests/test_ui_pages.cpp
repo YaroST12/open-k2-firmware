@@ -1547,6 +1547,17 @@ static void test_trigger_scan() {
     ui.goto_page(0, t + 1000);
 }
 
+// QA 2026-12-05: the RX row read "4 on CC-" with no line watched; the absent line is a word, never a dash.
+static void test_rx_row() {
+    StrBuf<24> s;
+    rx_row_text(4, 1, s);
+    CHECK_STR(s.c_str(), "4 on CC1");
+    s.clear(); rx_row_text(12000, 2, s);
+    CHECK_STR(s.c_str(), "12K on CC2");
+    s.clear(); rx_row_text(4, 0, s);
+    CHECK_STR(s.c_str(), "4, CC off");
+}
+
 static void test_diag_model_row() {
     StrBuf<24> s;
     model_row_text(s);
@@ -3631,6 +3642,22 @@ static void dump_ui(const char *name, int rot) {
     }
 }
 
+// K2_DUMP=dir: the K2 page on its FUSB302 row, the RX row under it with no CC line watched (qa-ui-fixes).
+static void test_rx_row_renders() {
+    if (!std::getenv("K2_DUMP")) return;
+    for (int rot = 0; rot < 4; rot++) {
+        Ui &ui = fresh_ui();
+        g_stub.cc = 0;
+        uint32_t t = 42000;
+        ui.set_rotation(uint8_t(rot), t);
+        ui.goto_page(kDiagPage, t += 100);
+        press(ui, Button::Plus, ButtonEvent::Short, t += 100);   // Dn: the RX row
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        t = settle(ui, t);
+        dump_ui("k2_rx", rot);
+    }
+}
+
 // K2_DUMP=dir: Saved cables and Ripple settings at their ends (k2/cablewrap), every rotation.
 static void test_list_end_renders() {
     if (!std::getenv("K2_DUMP")) return;
@@ -3914,6 +3941,8 @@ static void test_trigger_state_word() {
 }
 
 int main() {
+    test_rx_row();
+    test_rx_row_renders();
     test_trigger_state_word();
     test_pd_limit_renders();
     test_strip_fix_renders();

@@ -233,6 +233,8 @@ void detail_offer_text(const pd::SourceCaps &caps, StrBuf<28> &out);
 // "CC1 1.62V"; "CC1 -.--V" while the ADC has no reading (mv < 0).
 void home_cc_text(int cc, int32_t mv, StrBuf<10> &out);
 void model_row_text(StrBuf<24> &out);                                           // "HW Q6.03"
+// K2 page RX row: "12 on CC1"; "12, CC off" while the PD chip watches no line (active_cc 0).
+void rx_row_text(uint32_t rx_count, uint8_t cc, StrBuf<24> &out);
 
 // What the Home info row says in place of the protocol tag and value while there is no source:
 // "No source" (mode 1), empty (mode 0), nullptr when live or stale. Mode: 0 no meter, 1 idle, 2 live, 3 stale.

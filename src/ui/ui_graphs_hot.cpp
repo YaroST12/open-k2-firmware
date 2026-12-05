@@ -19,7 +19,7 @@ K2_HOT [[gnu::noinline]] void GraphsPage::paint_col(int k, int c, const Col &now
     r0 = y - S.y - g_.graph_y0(k);
     r1 = r0 + h - 1;
     const uint16_t line = tone(static_cast<home::Mode>(mode_), band_color(k));
-    const uint16_t dot = mode_ == static_cast<uint8_t>(home::Mode::Stale) ? kStale : kText;
+    const uint16_t dot = mode_ == static_cast<uint8_t>(home::Mode::Stale) ? kDim : kText;
     const int dx0 = dot_x0();
     uint16_t buf[4 * 16];
     int n = 0;

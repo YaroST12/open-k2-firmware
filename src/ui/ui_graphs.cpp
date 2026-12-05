@@ -99,7 +99,7 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
             else s.word.put(w);
             s.word_ink = dt.tone == hm::DiagTone::Error ? kError : dt.tone == hm::DiagTone::Caution ? kCaution : kDim;
         }
-        if (stale) s.word_ink = kStale;
+        if (stale) s.word_ink = kDim;
     } else {
         s.word.put(s.mode == hm::Mode::NoMeter ? K2_P("No meter") : K2_P("No source"));
         s.word_ink = kDim;
@@ -135,7 +135,7 @@ bool GraphsPage::paint_head(int k, const Shown &s, bool digits) {
     const Band b = static_cast<Band>(k);
     const int16_t y0 = g_.band_y0(k);
     const hm::Mode m = s.mode;
-    const uint16_t ink = tone(m, band_color(k)), dim = m == hm::Mode::Stale ? kStale : kDim;
+    const uint16_t ink = tone(m, band_color(k)), dim = kDim;
     char sp[8];
     const uint32_t span_s = trend::window_s(window_) * (b == Band::Wh ? 10u : 1u);
     const std::string_view span{sp, static_cast<size_t>(gr::span_text(sp, span_s))};
@@ -189,7 +189,7 @@ bool GraphsPage::paint_info(const Shown &s, bool digits) {
     // The layout counts the elapsed time's own characters ("3:07" leaves the protocol one more cell than "12:34"); its field
     // keeps five cells, right-aligned, so the blank ones lie in the gap the layout keeps.
     const gr::InfoLayout l = gr::info_layout(s.word.view().size(), s.proto.view().size(), el.size(), g_.right());
-    const uint16_t pink = s.mode == hm::Mode::Stale ? kStale : kText;
+    const uint16_t pink = s.mode == hm::Mode::Stale ? kDim : kText;
     uint32_t sig = mix_u32(mix(mix(s.word.view()), s.proto.view()), (static_cast<uint32_t>(s.word_ink) << 16) | pink);
     sig = mix_u32(sig, (static_cast<uint32_t>(static_cast<uint16_t>(l.proto_x)) << 1) | (l.elapsed ? 1u : 0u));
     const int16_t ex = static_cast<int16_t>(g_.right() + 1 - kElChars * kSmall.adv);
@@ -223,7 +223,7 @@ bool GraphsPage::paint_info(const Shown &s, bool digits) {
             }
             gfx_text(S, kSmall, px, top, v, pink, kBg);
         }
-        el_.init(S, kSmall, ex, top, kElChars, Align::Right, s.mode == hm::Mode::Stale ? kStale : kDim, kBg);
+        el_.init(S, kSmall, ex, top, kElChars, Align::Right, kDim, kBg);
         el_shown_ = l.elapsed;
         info_ok_ = true;
         info_sig_ = sig;
