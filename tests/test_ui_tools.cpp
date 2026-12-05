@@ -256,6 +256,19 @@ static void test_place_actions() {
     CHECK_EQ(std::strcmp(it[2].why, conn::kWhyNoPd), 0);
 }
 
+// The shipping build has no Loop probe (K2_LOOPPROBE=0): the Cable place then shows no tools of its own, never the Device
+// place's Library (the Sink library), which it used to fall through to (user walk 2026-12-05: "Cable library goes to Sink library").
+static void test_place_list_never_borrows() {
+    using bench::Place, bench::PlaceList, bench::place_list;
+    CHECK_EQ(place_list(Place::Cable, false, true) == PlaceList::None, true);
+    CHECK_EQ(place_list(Place::Cable, true, true) == PlaceList::Cable, true);
+    CHECK_EQ(place_list(Place::Cable, false, false) == PlaceList::None, true);
+    CHECK_EQ(place_list(Place::Device, false, true) == PlaceList::Device, true);
+    CHECK_EQ(place_list(Place::Device, true, false) == PlaceList::None, true);
+    CHECK_EQ(place_list(Place::Charger, false, false) == PlaceList::Charger, true);
+    for (const Place p : {Place::Meter, Place::Battery, Place::Log, Place::K2}) CHECK_EQ(place_list(p, true, true) == PlaceList::None, true);
+}
+
 static std::string brow(bench::Place p, const bench::Facts &f) {
     const bench::Row r = bench::row(p, f);
     return std::string(r.status.view());
@@ -310,6 +323,7 @@ static void test_bench_rows() {
 int main() {
     test_bench_places_cover_every_tool();
     test_place_actions();
+    test_place_list_never_borrows();
     test_bench_rows();
     test_hurt_table();
     test_every_tool_has_text();

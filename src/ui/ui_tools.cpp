@@ -175,22 +175,15 @@ std::string_view short_version(const char *v) {
 }  // namespace
 
 Acts actions(Place p) {
-    switch (p) {
-    case Place::Charger: return acts(kCharger);
+    switch (place_list(p, K2_LOOPPROBE, K2_TWIN)) {
+    case PlaceList::Charger: return acts(kCharger);
 #if K2_LOOPPROBE
-    case Place::Cable: return acts(kCable);
-#else
-    case Place::Cable:
+    case PlaceList::Cable: return acts(kCable);
 #endif
 #if K2_TWIN
-    case Place::Device: return acts(kDevice);
-#else
-    case Place::Device:
+    case PlaceList::Device: return acts(kDevice);
 #endif
-    case Place::Battery:
-    case Place::Log:
-    case Place::K2:
-    case Place::Meter: break;
+    default: break;
     }
     return {nullptr, 0};
 }

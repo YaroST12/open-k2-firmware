@@ -73,6 +73,18 @@ struct Act {
 struct Acts { const Act *a; int n; };
 
 Acts actions(Place p);
+// Which place's own tool list a place shows, given what the build holds (K2_LOOPPROBE, K2_TWIN): a place whose tools are built
+// out shows none, never another place's list.
+enum class PlaceList : uint8_t { None, Charger, Cable, Device };
+constexpr PlaceList place_list(Place p, bool loopprobe, bool twin) {
+    switch (p) {
+    case Place::Charger: return PlaceList::Charger;
+    case Place::Cable: return loopprobe ? PlaceList::Cable : PlaceList::None;
+    case Place::Device: return twin ? PlaceList::Device : PlaceList::None;
+    case Place::Battery: case Place::Log: case Place::K2: case Place::Meter: break;
+    }
+    return PlaceList::None;
+}
 Acts tools();
 inline constexpr int kToolsPdBase = 1 + K2_PDSPEC + K2_PDSTRESS;   // PD entries at the front of tools() (ToolsPage adds PD Limit)
 const char *place_name(Place p);
