@@ -959,7 +959,7 @@ K2_HOT void active_tick() {
                         .run_start = g_st.rd_start && !inline_now() && !g_st.legacy_only,   // legacy-only: no GoodCRC for the source's caps
                         .self_hold = pd::self_hold_wanted(g_st.pin_rd, downstream_now(), g_st.legacy_only) || g_st.lh};   // Host report: the host feeds us   // pinned Rd: the brick feeds us, keep its PD alive
         // A Ready contract nobody holds counts only for kSinkIdleLingerMs after the last thing that used it.
-        const bool engaged = in_flight || pd::rd_demand(d);
+        const bool engaged = in_flight || pd::rd_demand(d) || g_st.in_use.fresh(now);
         const bool counts = g_st.contract_linger.update(now, engaged);
         d.sink_active = in_flight || (ready && counts);
         // the armed spoof needs our GoodCRC on SOP', no Rd: inline only in the run's window, else only beside an Rd of ours

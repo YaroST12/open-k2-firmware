@@ -451,6 +451,8 @@ void TriggerPage::update(uint32_t now_ms) {
             wiz_.step = WizStep::Offer;
         }
     }
+    // A PD stage open (Value / Confirm / Live): the contract is in use, the driver's linger must not drop Rd under the user.
+    if (pd_) fusb302::sink_in_use();
     if (!ctx_.trig_armed) armed_at_ = 0;
     else if (!armed_at_) armed_at_ = now_ms ? now_ms : 1;
     // The scan results stay up while the release after a scan measures; otherwise the release monitor takes the body.

@@ -1889,6 +1889,7 @@ void sink_release() {
     g_st.prep.abort();
     sink().release(systick::millis());
 }
+void sink_in_use() { g_st.in_use.touch(systick::millis()); }
 void sink_keepalive_silence(pd::KaSilence k) { sink().silence_keepalive(k, systick::millis()); }
 bool sink_hard_reset(bool lab_inline) {
     if ((inline_now() && !lab_inline) || g_st.active_cc == 0) {

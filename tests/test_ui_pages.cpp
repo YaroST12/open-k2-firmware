@@ -1701,6 +1701,48 @@ static void test_pd_trigger_wakes_dark_charger() {
     held::reset();
 }
 
+// hw-1205: `pd release` leaves Ready unheld; a user walking Value / Confirm past kSinkIdleLingerMs lost Rd and the charger.
+// The driver's linger, fed the page's in-use touches on the UI clock: a PD stage keeps the contract, the list lets it age out.
+static void test_pd_trigger_stage_keeps_contract() {
+    Ui &ui = fresh_ui();
+    fill_pdos(7);
+    g_stub.cc = 1;
+    g_stub.pm = {};
+    g_stub.pm.vbus_mv = 5000;
+    g_stub.sink = {};
+    g_stub.sink.state = pd::SinkState::Ready;   // the 5 V contract `pd release` left: not held
+    g_stub.sink.pos = 1;
+    uint32_t t = 50000;
+    ui.tick(t);
+    open_pd_trigger(ui, t);
+    pd::ContractLinger linger;
+    pd::InUse in_use;
+    CHECK_EQ(linger.update(t, true), true);    // the release's last engaged moment
+    auto run = [&](uint32_t until) {
+        bool counts = true;
+        while (t < until) {
+            t += kPageTickMs;
+            const unsigned before = g_stub.in_use_calls;
+            ui.tick(t);
+            if (g_stub.in_use_calls != before) in_use.touch(t);
+            counts = linger.update(t, in_use.fresh(t));
+        }
+        return counts;
+    };
+    ui.on_button(Button::Plus, ButtonEvent::Short, t);   // PDO 2, 9 V
+    ui.on_button(Button::Ok, ButtonEvent::Short, t + 1); // Value
+    CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::Value));
+    CHECK_EQ(run(t + pd::kSinkIdleLingerMs + 5000), true);   // 35 s on Value: still counts
+    ui.on_button(Button::Ok, ButtonEvent::Short, t + 1);     // Confirm
+    CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::Confirm));
+    CHECK_EQ(run(t + pd::kSinkIdleLingerMs + 5000), true);
+    ui.on_button(Button::Back, ButtonEvent::Short, t + 1);   // Value
+    ui.on_button(Button::Back, ButtonEvent::Short, t + 2);   // the list: the linger runs again
+    CHECK_EQ(int(ui.trigger_page()->stage()), int(TriggerPage::Stage::List));
+    CHECK_EQ(run(t + pd::kSinkIdleLingerMs + 5000), false);
+    g_stub.sink = {};
+}
+
 static void test_pd_trigger_menu() {
     Ui &ui = fresh_ui();
     fill_pdos(7);
@@ -3912,6 +3954,7 @@ int main() {
     test_pd_list_with_seven_pdos();
     test_page_actions();
     test_pd_trigger_menu();
+    test_pd_trigger_stage_keeps_contract();
     test_pd_trigger_wakes_on_held_offers();
     test_pd_trigger_wakes_dark_charger();
     test_opp_rail_stale_is_dim();

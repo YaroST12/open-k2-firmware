@@ -219,6 +219,7 @@ struct StubState {
     bool hard_reset_refuses = false;      // sink_hard_reset() refuses (no CC): nothing goes out
     k2::pd::TriggerRefusal trig_refusal = k2::pd::TriggerRefusal::None;   // fusb302::trigger_refusal(): a sink sits behind the K2
     uint32_t sink_cap = 0;
+    unsigned in_use_calls = 0;   // fusb302::sink_in_use()
     int32_t sink_vbus = 0;
     bool identify_ok = true;
     bool pd_traffic = false;      // fusb302::pd_traffic(): a PD message was seen this attach
