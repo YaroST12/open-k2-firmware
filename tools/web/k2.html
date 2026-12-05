@@ -11082,6 +11082,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     cr.hidden = !par; if (par) { cr.href = "#" + par; cr.innerHTML = "&lsaquo;<span class=\"k-ph-hide\"> " + K2Kit.esc(K2Kit.pageTitle(par)) + "</span>"; }
     paintShell(); routeNote(); kitPaint();
     if (r === "history") K2Dash.history();
+    if (r === "cable" && /:saved$/.test(location.hash) && $("c-saved").scrollIntoView) $("c-saved").scrollIntoView({ block: "start" });   // the Cable Library row: its saved cables, as on the K2
     if (r === "test") ctEnter();
     drawRipple(); if (BBV.meta) drawBb();   // canvases measure themselves only while shown
   }
@@ -12317,7 +12318,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       cableEpr(e) ? [e.speed ? KK.esc(e.speed) : "", KK.kindBadgeHtml("epr") + " " + KK.esc(e.max_voltage_v + "V")].filter(Boolean).join("  ") : undefined)
       : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
     setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
-      { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
+      { label: "Library", href: "#cable:saved", tail: K.saved.length + " cables", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
   }
   function paintSink() {
     var m = K.match, sp = K.identify && Array.isArray(K.identify.sink_pdos) ? K.identify.sink_pdos : [];
