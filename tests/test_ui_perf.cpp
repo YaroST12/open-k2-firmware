@@ -380,6 +380,7 @@ static void test_wizard_budgets() {
     // A stage change wipes the body once (22..222, about 45 k px) and paints the new list, whose rows are filled and then drawn,
     // so a stage entry writes about two to three body areas. The budgets below are the measured values plus about 10 %.
     // Tests step: one cursor move (rows are 0-based; a pick advances, there is no Next row).
+    r.move(1); r.settle();              // off row 0: its focus repaint is not part of a mid-list move
     r.measured([](ChargerRig &x) { x.move(1); x.settle(); });
     std::printf("wizard tests move: %u px (budget %u)\n", r.last_px, 23000u);
     CHECK_EQ(r.last_px <= 23000u, true);
@@ -387,7 +388,7 @@ static void test_wizard_budgets() {
     r.measured([](ChargerRig &x) { x.tick(3); });
     CHECK_EQ(r.last_px, 0u);
     // Custom list: first paint of the stage, then a move.
-    r.move(3); r.settle();              // Custom... (row 4)
+    r.move(2); r.settle();              // Custom... (row 4)
     r.measured([](ChargerRig &x) { x.press(Button::Ok); x.settle(); });
     std::printf("wizard tests -> custom: %u px (budget %u)\n", r.last_px, 157000u);
     CHECK_EQ(r.ui.charger_test_stage(), 14);
@@ -402,8 +403,7 @@ static void test_wizard_budgets() {
     r.tick(2); r.settle();
     CHECK_EQ(r.ui.charger_test_stage(), 0);
     // Tests -> Cable: a preset pick advances. First paint of the stage, a move, a scroll, an idle tick.
-    for (int i = 0; i < 6; ++i) r.press(Button::Minus);   // back on row 0 (Depth)
-    r.press(Button::Plus);                                // row 1 (All tests)
+    for (int i = 0; i < 6; ++i) r.press(Button::Minus);   // back on row 0 (All tests)
     r.settle();
     r.measured([](ChargerRig &x) { x.press(Button::Ok); x.settle(); });
     std::printf("wizard tests -> cable: %u px (budget %u)\n", r.last_px, 163000u);
@@ -473,8 +473,7 @@ static void test_results_grid_budgets() {
     g_stub.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (110u << 17) | (33u << 8) | 100);
     r.ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);   // re-enter with the richer source
     r.settle();
-    for (unsigned i = 0; i < 12; ++i) r.press(Button::Minus);
-    r.press(Button::Plus);                          // row 1 (All tests; row 0 is Depth)
+    for (unsigned i = 0; i < 12; ++i) r.press(Button::Minus);   // row 0 (All tests)
     r.press(Button::Ok); r.tick(2); r.settle();     // the first preset: advances to Cable
     r.press(Button::Ok); r.tick(2); r.settle();     // the first cable (Off): advances to Review
     CHECK_EQ(r.ui.charger_test_stage(), 4);

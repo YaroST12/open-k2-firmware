@@ -480,11 +480,11 @@ States of a row:
 Repaints: a row repaints when its signature changes (marker, state, colours, texts, focus). A focus move
 repaints two rows. A change of the open height re-lays the rows below it.
 
-The Tests step: Depth, the four presets, `Custom...`, `Last results` once a run exists, then `Settings` (chevron): the charger
-test settings page (7.10a), pushed over the charger test so BACK returns to that row. Depth stays: it sets this session's draft
-level only, the page's Test level is the stored default (it moves the idle draft too).
+The Tests step: the four presets, `Custom...`, `Last results` once a run exists, then `Settings` (chevron): the charger
+test settings page (7.10a), pushed over the charger test so BACK returns to that row. The level has no row here: Settings > Test
+level is the one place (it moves the idle draft too); Review's Depth row shows it.
 
-The Tests step's preset tails count what the run would make at the selected Depth (`ct::planned_tests`: runnable tests plus spec checks;
+The Tests step's preset tails count what the run would make at the level set (`ct::planned_tests`: runnable tests plus spec checks;
 the real plan with caps, `ct::nominal_caps()` without), cached by input key. The Charger and Cable tabs keep their last read over sleep
 and detach (same charger, same cable) and, empty, say `No offers read` / `Tests: Light, PD` and `Not read` / `Actions: Read e-marker`.
 

@@ -1552,7 +1552,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   test's Tests > Settings (after Custom... / Last results); Back returns to the opener. Four one-line rows over the kit help
   window (`kit::paint_help`, UI_SYSTEM 5.19 / 7.10a) that explains the focused row's shown value. Renders
   `runs/ct-settings/png`. HW check: K2 > Charger test opens the page, Back lands on the row; Tests > Settings opens it, change
-  Test level to Deep, Back: Depth reads Deep; help follows cursor and editor value in all four rotations; Wake port toggles the
+  Test level to Deep, Back: the preset counts and Review's Depth follow (the Tests Depth row is gone); help follows cursor and editor value in all four rotations; Wake port toggles the
   idle Rd (`k2_remote` state); `k2_remote page ctsettings` opens it over the K2 page.
 - **Selftest pd_codec / pd_sink / sweep_sum slower on 1.3.0-1120** (2026-12-05, `k2/perf-regress`; static only). The
   K2_SELFTEST=1 hot block ends 4 KB short of 0x08040000 (was 36 KB at 97820ce5), so unpinned callees fell past the window:

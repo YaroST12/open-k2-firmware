@@ -2314,7 +2314,7 @@ static void test_ct_settings_from_charger_test() {
     CHECK_EQ(ui.page() == Page::ChargerTest, true);
     CHECK_EQ(ui.charger_test_stage(), 0);
     CHECK_EQ(ui.charger_test_cursor(), row);
-    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, 2u);   // the Tests list's Depth row reads Deep
+    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, 2u);   // the draft runs Deep
     ui.charger_test_set_level(0);
 }
 

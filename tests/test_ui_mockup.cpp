@@ -368,7 +368,7 @@ int main() {
     ui.goto_page(uint8_t(Page::Lines), t + 100);   // leave and re-enter so the page re-reads the switch
     ui.goto_page(uint8_t(Page::ChargerTest), t + 100); render(ui, t, "ct_setup_hidden");
     for (int i = 0; i < ct::kMaxSteps; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, t);
-    for (int i = 0; i < 5; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t);
+    for (int i = 0; i < 4; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, t);
     ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100;   // Custom
     render(ui, t, "ct_custom_hidden");
     ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
