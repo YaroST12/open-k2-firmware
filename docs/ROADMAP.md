@@ -1537,6 +1537,11 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Module state structs, second set: 8 modules** (2026-12-05, `k2/state-structs2` from `k2/integ` bff50223; full `make -j6 K2_WERROR=1
+  test`, ARM `docker-build K2_WERROR=1`, K2_LAB=1 and K2_SELFTEST=1 link; not run on a K2). diag_live, survey, dpdm, load, shell_hw,
+  dbg_hw, bootinfo, systick move to one constinit `g_st`. text -392 B, .data -4 B, bss +20 B, hot headroom +152 B; static stack and ISR
+  sum unchanged. Measured and dropped (text grew or flat): fctrig, held, i2c. Member order matters: small fields first, the most-called
+  object at offset 0. HW check: perf-check on a selftest image (systick micros/ticks now inline sample()), a PD soak, a UFCS/QC trigger.
 - **One Trigger tool: PD offers and FC modes in one list** (2026-12-05, `k2/ui-trigger` 9b253950 + d073d1cc from `k2/integ`
   68c65c08; full `make -j6 K2_WERROR=1 test` passes, ARM `docker-build K2_WERROR=1` ok, **not verified on hardware**). text 746536 ->
   743472 B (-3064 B), bss 0. Lab `runs/ui-merge/lab.html`; user decisions 2026-12-05: Scan heads the FC rows after the PD/PPS/AVS offers (2 px divider);
