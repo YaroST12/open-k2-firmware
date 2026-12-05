@@ -39,39 +39,34 @@ constexpr const char *kOnOff[2] = {"Off", "On"};
 
 // What the shown value does, checked against the code: charger_test.hpp with_level (Light keeps VBUS at 5 V, Deep adds the
 // PPS / AVS deep sweeps over every APDO), sweep.hpp Depth and kWinMv, the legacy families the switch hides, fusb302 set_idle_wake.
-struct Text { const char *l[kit::kHelpLines]; };
+struct Text { const char *l[kit::kHelpLines]; uint8_t n; };
 constexpr Text kLevelHelp[ct::kLevelCount] = {   // kLevelOrder
-    {{K2_P("Reads what the charger"), K2_P("offers. VBUS stays at 5V.")}},
-    {{K2_P("Asks for each advertised"), K2_P("voltage once and checks it.")}},
-    {{K2_P("Medium, plus PPS/AVS sweeps"), K2_P("over every APDO."), K2_P("Longest. No load on the port.")}},
+    {{K2_P("Reads what the charger"), K2_P("offers. VBUS stays at 5V.")}, 2},
+    {{K2_P("Asks for each advertised"), K2_P("voltage once and checks it.")}, 2},
+    {{K2_P("Medium, plus PPS/AVS sweeps"), K2_P("over every APDO."), K2_P("Longest. No load on the port.")}, 3},
 };
 constexpr Text kDepthHelp[ctsweep::kDepthCount] = {   // kDepthOrder
-    {{K2_P("Deep sweeps step 200mV."), K2_P("Fastest sweep.")}},
-    {{K2_P("Deep sweeps step 100mV"), K2_P("on PPS and AVS.")}},
+    {{K2_P("Deep sweeps step 200mV."), K2_P("Fastest sweep.")}, 2},
+    {{K2_P("Deep sweeps step 100mV"), K2_P("on PPS and AVS.")}, 2},
     {{K2_P("100mV steps, 20mV on PPS"), K2_P("in 6.8-11V and 12.5-19V,"), K2_P("where phones fast-charge."),
-      K2_P("Each window once, best APDO.")}},
-    {{K2_P("Every 20mV on PPS, 100mV"), K2_P("on AVS. Slowest; finds"), K2_P("small tracking breaks.")}},
+      K2_P("Each window once, best APDO.")}, 4},
+    {{K2_P("Every 20mV on PPS, 100mV"), K2_P("on AVS. Slowest; finds"), K2_P("small tracking breaks.")}, 3},
 };
 constexpr Text kUnitsHelp[2] = {
-    {{K2_P("AFC, FCP and SCP are left"), K2_P("out of the test.")}},
-    {{K2_P("Adds AFC (Samsung), FCP and"), K2_P("SCP (Huawei) to the test.")}},
+    {{K2_P("AFC, FCP and SCP are left"), K2_P("out of the test.")}, 2},
+    {{K2_P("Adds AFC (Samsung), FCP and"), K2_P("SCP (Huawei) to the test.")}, 2},
 };
 constexpr Text kWakeHelp[2] = {
-    {{K2_P("A sleeping charger stays"), K2_P("asleep until Refresh or a"), K2_P("test wakes it.")}},
-    {{K2_P("At idle the top port holds"), K2_P("Rd on a line that reads a"), K2_P("sleeping charger, so it"), K2_P("wakes on its own.")}},
+    {{K2_P("A sleeping charger stays"), K2_P("asleep until Refresh or a"), K2_P("test wakes it.")}, 3},
+    {{K2_P("At idle the top port holds"), K2_P("Rd on a line that reads a"), K2_P("sleeping charger, so it"), K2_P("wakes on its own.")}, 4},
 };
 static_assert(ctsweep::kWinMv[0][0] == 6800 && ctsweep::kWinMv[0][1] == 11000 && ctsweep::kWinMv[1][0] == 12500 &&
               ctsweep::kWinMv[1][1] == 19000, "the Phone help names the phone windows");
 
-constexpr int lines_of(const Text &t) {
-    int n = 0;
-    while (n < kit::kHelpLines && t.l[n]) n++;
-    return n;
-}
 template <std::size_t N>
 constexpr bool all_fit(const Text (&t)[N]) {
     for (const Text &x : t)
-        for (int i = 0; i < lines_of(x); i++)
+        for (int i = 0; i < x.n; i++)
             if (!fits_px_p(kLabelAdv, x.l[i], kit::kHelpMaxPx)) return false;
     return true;
 }
@@ -153,7 +148,7 @@ CtSettingsPage::Help CtSettingsPage::help() const {
     case Row::Units: value = kOnOff[i]; t = &kUnitsHelp[i]; break;
     default: value = kOnOff[i]; t = &kWakeHelp[i]; break;
     }
-    return {kNames[sel_], value, t->l, lines_of(*t)};
+    return {kNames[sel_], value, t->l, t->n};
 }
 
 void CtSettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {

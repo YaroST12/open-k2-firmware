@@ -547,7 +547,13 @@ void pd_cells(GridBuild &b, const rc::Card &c) {
     if (fail && !fail_is_epr) items[n++] = {fail, kit::Verdict::Fail};
     for (const rc::EprLevel &e : c.epr)
         if (e.r.verdict != rc::GV::None && e.dv) items[n++] = {e.dv, level_verdict(e.r.verdict)};
-    std::sort(items, items + n, [](const Item &a, const Item &z) { return a.dv < z.dv; });
+    for (int i = 1; i < n; ++i) {
+        for (int j = i; j > 0 && items[j].dv < items[j - 1].dv; --j) {
+            const Item tmp = items[j];
+            items[j] = items[j - 1];
+            items[j - 1] = tmp;
+        }
+    }
     for (int i = 0; i < n; ++i) b.add_dv(items[i].v, items[i].dv);
     if (n) return;
     const tone::Tone t = tone::group(c, 0);

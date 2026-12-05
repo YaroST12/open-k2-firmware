@@ -2181,7 +2181,9 @@ void rows_name_the_transition() {
 // stays inside its cap.
 void rows_never_outnumber_the_measurements() {
     Sim m;
-    m.list({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), fixed(28000, true), pps(3300, 11000)});
+    m.list({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), pps(3300, 11000)});
+    m.c.pdos[7] = fixed(28000);
+    m.c.num_pdos = 8;
     m.cap = 36000;
     Engine e(m);
     CHECK_COND(e.start(0) == StartResult::Ok);
