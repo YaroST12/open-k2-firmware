@@ -1538,8 +1538,8 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 ## Not verified on hardware
 - **One Trigger tool: PD offers and FC modes in one list** (2026-12-05, `k2/ui-trigger` 9b253950 + d073d1cc from `k2/integ`
-  7ea84ca6; full `make -j6 K2_WERROR=1 test` passes, ARM `docker-build K2_WERROR=1` ok, **not verified on hardware**). text 748984 ->
-  745944 B (-3040 B), bss 0. Lab `runs/ui-merge/lab.html`; user decisions 2026-12-05: Scan heads the FC rows after the PD/PPS/AVS offers (2 px divider);
+  68c65c08; full `make -j6 K2_WERROR=1 test` passes, ARM `docker-build K2_WERROR=1` ok, **not verified on hardware**). text 746536 ->
+  743472 B (-3064 B), bss 0. Lab `runs/ui-merge/lab.html`; user decisions 2026-12-05: Scan heads the FC rows after the PD/PPS/AVS offers (2 px divider);
   one Value, Confirm and Live screen for both sides; FC Live reads Offer / Asked / Got / Resets `n/a` (the 10 s VBUS trace is gone); a fifth Live row, State, reads
   Requesting / Ready / Holding / Released plain and Rejected / Hard reset in kError (coordinator 2026-12-05, no toast).
   Stop before retreat, the scan grid and the release monitor are unchanged. `Menu::PdTrigger` stays an alias (`k2_remote page
