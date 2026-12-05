@@ -28,24 +28,28 @@ enum Reg : std::uint8_t {
 
 constexpr std::uint16_t kIdTi = 0x5449;
 
-Chip g_chip = Chip::None;
-std::uint16_t g_die_id;
-Average g_avg_v, g_avg_i;
-std::int32_t g_fast_raw;    // VBUS of the latest sample, not averaged
-std::int32_t g_raw_ma;      // forward current of the latest sample, not averaged, no dead band
-bool g_fast_valid;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool fast_valid{};
+    bool fast{};   // transition capture's fast VBUS mode is on (INA226: 0x0007 instead of 0x4407)
+    bool restore{};
+    bool settling{};
+    std::uint16_t die_id{};
+    std::int32_t fast_raw{};    // VBUS of the latest sample, not averaged
+    std::int32_t raw_ma{};      // forward current of the latest sample, not averaged, no dead band
+    std::uint32_t last_probe_ms{};
+    std::uint32_t init_ms{};
+    std::uint32_t cfg_ms{};
+    Chip chip = Chip::None;
+    Average avg_v{}, avg_i{};
+};
+constinit ModuleState g_st;
 smoothing::Readout g_disp;  // One Euro filters behind read_display()
-std::uint32_t g_last_probe_ms;
-std::uint32_t g_init_ms;
-bool g_fast;   // transition capture's fast VBUS mode is on (INA226: 0x0007 instead of 0x4407)
 // INA226 leaving the fast mode (1 -> 16 averages). A config write that lands as a conversion ends can publish that one sample
 // divided by the new 16 (soak 2026-12-04: 313 mV read on a 5.0 V bus right after a transcap freeze), and the register keeps it
-// until the next full 16-sample period, ~4.5-5 ms later. So fast_end() only asks (g_restore); poll() writes the normal setup
+// until the next full 16-sample period, ~4.5-5 ms later. So fast_end() only asks (g_st.restore); poll() writes the normal setup
 // right after its own reads, and the next poll, a loop period (20 ms) later, finds a complete average. A read off that
 // cadence within kSettleMs of the write fails like a bus error (the caller keeps its last value).
-bool g_restore;
-bool g_settling;
-std::uint32_t g_cfg_ms;
 constexpr std::uint32_t kSettleMs = 6;   // &gt; 16 x 2 x 154 us (max conversion) + the pair in flight
 
 K2_HOT bool read16(std::uint8_t reg, std::uint16_t& out) {
@@ -62,9 +66,9 @@ K2_HOT bool write16(std::uint8_t reg, std::uint16_t val) {
 
 // Big-endian 2- or 3-byte register.
 K2_HOT bool read_reg(Chip chip, std::uint8_t reg, std::uint32_t& out) {
-    if (g_settling) {
-        if (systick::millis() - g_cfg_ms <= kSettleMs) return false;
-        g_settling = false;
+    if (g_st.settling) {
+        if (systick::millis() - g_st.cfg_ms <= kSettleMs) return false;
+        g_st.settling = false;
     }
     std::uint8_t b[3];
     const std::size_t n = static_cast<std::size_t>(reg_bytes(chip));
@@ -100,13 +104,13 @@ bool detect() {
     else if (read16(kMfgId, id) && id == kIdTi) found = Chip::Ina237;
     if (found == Chip::None || !chip_setup(found)) return false;
 
-    g_chip = found;
-    g_fast = g_restore = false;
-    g_die_id = id;
-    g_avg_v.reset();
-    g_avg_i.reset();
+    g_st.chip = found;
+    g_st.fast = g_st.restore = false;
+    g_st.die_id = id;
+    g_st.avg_v.reset();
+    g_st.avg_i.reset();
     g_disp.reset();
-    g_fast_valid = false;
+    g_st.fast_valid = false;
     K2LOG("[PWR] detected %s id=%X\n", name(found), static_cast<unsigned>(id));
     return true;
 }
@@ -117,113 +121,113 @@ constexpr std::uint16_t kIna226Fast = 0x0007;     // 1 average, 140 us, continuo
 }  // namespace
 
 bool init() {
-    g_chip = Chip::None;
-    g_init_ms = g_last_probe_ms = systick::millis();
+    g_st.chip = Chip::None;
+    g_st.init_ms = g_st.last_probe_ms = systick::millis();
     if (detect()) return true;
     K2LOG("[PWR] no INA228/INA226/INA237 at 0x40\n");
     return false;
 }
 
-K2_HOT Chip chip() { return g_chip; }
+K2_HOT Chip chip() { return g_st.chip; }
 
-K2_HOT std::int32_t max_vbus_mv() { return max_vbus_mv(g_chip); }
+K2_HOT std::int32_t max_vbus_mv() { return max_vbus_mv(g_st.chip); }
 
 K2_HOT void poll() {
-    if (g_chip == Chip::None) {
+    if (g_st.chip == Chip::None) {
         const std::uint32_t now = systick::millis();
-        if (now - g_last_probe_ms >= probe_period_ms(now - g_init_ms)) {
-            g_last_probe_ms = now;
+        if (now - g_st.last_probe_ms >= probe_period_ms(now - g_st.init_ms)) {
+            g_st.last_probe_ms = now;
             detect();
         }
         return;
     }
-    const bool ina226 = g_chip == Chip::Ina226;
+    const bool ina226 = g_st.chip == Chip::Ina226;
     std::uint32_t reg_i, reg_v;
-    if (!read_reg(g_chip, ina226 ? kIna226Shunt : kVshunt, reg_i) ||
-        !read_reg(g_chip, ina226 ? kIna226Bus : kVbus, reg_v))
+    if (!read_reg(g_st.chip, ina226 ? kIna226Shunt : kVshunt, reg_i) ||
+        !read_reg(g_st.chip, ina226 ? kIna226Bus : kVbus, reg_v))
         return;  // a failed sample is skipped; the window keeps the old values
-    if (g_restore) {   // after the reads (still the fast setup's, valid): see g_restore
-        g_restore = false;
+    if (g_st.restore) {   // after the reads (still the fast setup's, valid): see g_st.restore
+        g_st.restore = false;
         write16(kConfig, kIna226Normal);
-        g_settling = true;
-        g_cfg_ms = systick::millis();
+        g_st.settling = true;
+        g_st.cfg_ms = systick::millis();
     }
-    g_avg_i.push(align_shunt(g_chip, reg_i));
-    g_avg_v.push(align_vbus(g_chip, reg_v));
-    g_fast_raw = align_vbus(g_chip, reg_v);
-    g_raw_ma = forward_ma(raw_to_ma(g_chip, align_shunt(g_chip, reg_i)));
-    g_disp.push(raw_to_mv(g_chip, g_fast_raw), g_raw_ma, systick::millis());
-    g_fast_valid = true;
+    g_st.avg_i.push(align_shunt(g_st.chip, reg_i));
+    g_st.avg_v.push(align_vbus(g_st.chip, reg_v));
+    g_st.fast_raw = align_vbus(g_st.chip, reg_v);
+    g_st.raw_ma = forward_ma(raw_to_ma(g_st.chip, align_shunt(g_st.chip, reg_i)));
+    g_disp.push(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma, systick::millis());
+    g_st.fast_valid = true;
 }
 
 K2_HOT std::optional<Metrics> sample_now() {
-    if (g_chip == Chip::None) return std::nullopt;
-    const bool ina226 = g_chip == Chip::Ina226;
+    if (g_st.chip == Chip::None) return std::nullopt;
+    const bool ina226 = g_st.chip == Chip::Ina226;
     std::uint32_t reg_i, reg_v;
-    if (!read_reg(g_chip, ina226 ? kIna226Shunt : kVshunt, reg_i) ||
-        !read_reg(g_chip, ina226 ? kIna226Bus : kVbus, reg_v))
+    if (!read_reg(g_st.chip, ina226 ? kIna226Shunt : kVshunt, reg_i) ||
+        !read_reg(g_st.chip, ina226 ? kIna226Bus : kVbus, reg_v))
         return std::nullopt;
     Metrics m;
-    m.die_id = g_die_id;
-    m.vbus_mv = raw_to_mv(g_chip, align_vbus(g_chip, reg_v));
-    m.current_ma = forward_ma(raw_to_ma(g_chip, align_shunt(g_chip, reg_i)));
+    m.die_id = g_st.die_id;
+    m.vbus_mv = raw_to_mv(g_st.chip, align_vbus(g_st.chip, reg_v));
+    m.current_ma = forward_ma(raw_to_ma(g_st.chip, align_shunt(g_st.chip, reg_i)));
     m.flow = flow_of(m.current_ma);
     m.power_mw = mw(m.vbus_mv, m.current_ma);
     return m;
 }
 
 K2_HOT bool fast_begin() {
-    if (g_chip == Chip::None) return false;
+    if (g_st.chip == Chip::None) return false;
     // A restore still pending: the chip never left the fast setup.
-    if (g_chip == Chip::Ina226 && !g_fast && !g_restore && !write16(kConfig, kIna226Fast)) return false;
-    g_fast = true;
-    g_restore = false;
+    if (g_st.chip == Chip::Ina226 && !g_st.fast && !g_st.restore && !write16(kConfig, kIna226Fast)) return false;
+    g_st.fast = true;
+    g_st.restore = false;
     return true;
 }
 
 K2_HOT void fast_end() {
-    if (!g_fast) return;
-    g_fast = false;
-    g_restore = g_chip == Chip::Ina226;
+    if (!g_st.fast) return;
+    g_st.fast = false;
+    g_st.restore = g_st.chip == Chip::Ina226;
 }
 
-bool fast_active() { return g_fast; }
+bool fast_active() { return g_st.fast; }
 
 K2_HOT bool fast_vbus_mv(std::int32_t& mv) {
-    if (g_chip == Chip::None) return false;
+    if (g_st.chip == Chip::None) return false;
     std::uint32_t reg_v;
-    if (!read_reg(g_chip, g_chip == Chip::Ina226 ? kIna226Bus : kVbus, reg_v)) return false;
-    mv = raw_to_mv(g_chip, align_vbus(g_chip, reg_v));
+    if (!read_reg(g_st.chip, g_st.chip == Chip::Ina226 ? kIna226Bus : kVbus, reg_v)) return false;
+    mv = raw_to_mv(g_st.chip, align_vbus(g_st.chip, reg_v));
     return true;
 }
 
 K2_HOT void restart_average() {
-    if (g_chip == Chip::None) return;
-    const bool ina226 = g_chip == Chip::Ina226;
+    if (g_st.chip == Chip::None) return;
+    const bool ina226 = g_st.chip == Chip::Ina226;
     std::uint32_t reg_i, reg_v;
-    if (!read_reg(g_chip, ina226 ? kIna226Shunt : kVshunt, reg_i) ||
-        !read_reg(g_chip, ina226 ? kIna226Bus : kVbus, reg_v))
+    if (!read_reg(g_st.chip, ina226 ? kIna226Shunt : kVshunt, reg_i) ||
+        !read_reg(g_st.chip, ina226 ? kIna226Bus : kVbus, reg_v))
         return;
-    g_avg_i.restart(align_shunt(g_chip, reg_i));
-    g_avg_v.restart(align_vbus(g_chip, reg_v));
-    g_fast_raw = align_vbus(g_chip, reg_v);
-    g_raw_ma = forward_ma(raw_to_ma(g_chip, align_shunt(g_chip, reg_i)));
+    g_st.avg_i.restart(align_shunt(g_st.chip, reg_i));
+    g_st.avg_v.restart(align_vbus(g_st.chip, reg_v));
+    g_st.fast_raw = align_vbus(g_st.chip, reg_v);
+    g_st.raw_ma = forward_ma(raw_to_ma(g_st.chip, align_shunt(g_st.chip, reg_i)));
     g_disp.reset();   // the display restarts from this direct reading too
-    g_disp.push(raw_to_mv(g_chip, g_fast_raw), g_raw_ma, systick::millis());
-    g_fast_valid = true;
+    g_disp.push(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma, systick::millis());
+    g_st.fast_valid = true;
 }
 
 K2_HOT std::optional<std::int32_t> vbus_fast_mv() {
-    if (g_chip == Chip::None || !g_fast_valid) return std::nullopt;
-    return raw_to_mv(g_chip, g_fast_raw);
+    if (g_st.chip == Chip::None || !g_st.fast_valid) return std::nullopt;
+    return raw_to_mv(g_st.chip, g_st.fast_raw);
 }
 
 K2_HOT std::optional<Metrics> read() {
-    if (g_chip == Chip::None || g_avg_v.count() == 0) return std::nullopt;
+    if (g_st.chip == Chip::None || g_st.avg_v.count() == 0) return std::nullopt;
     Metrics m;
-    m.die_id = g_die_id;
-    m.vbus_mv = raw_to_mv(g_chip, g_avg_v.mean());
-    m.current_ma = apply_deadband(forward_ma(raw_to_ma(g_chip, g_avg_i.mean())));
+    m.die_id = g_st.die_id;
+    m.vbus_mv = raw_to_mv(g_st.chip, g_st.avg_v.mean());
+    m.current_ma = apply_deadband(forward_ma(raw_to_ma(g_st.chip, g_st.avg_i.mean())));
     m.flow = flow_of(m.current_ma);
     m.power_mw = mw(m.vbus_mv, m.current_ma);
     return m;
@@ -232,7 +236,7 @@ K2_HOT std::optional<Metrics> read() {
 namespace {
 K2_HOT Metrics metrics_of(std::int32_t vbus_mv, std::int32_t forward_current_ma) {
     Metrics m;
-    m.die_id = g_die_id;
+    m.die_id = g_st.die_id;
     m.vbus_mv = vbus_mv;
     m.current_ma = apply_deadband(forward_current_ma);
     m.flow = flow_of(m.current_ma);
@@ -242,13 +246,13 @@ K2_HOT Metrics metrics_of(std::int32_t vbus_mv, std::int32_t forward_current_ma)
 }  // namespace
 
 K2_HOT std::optional<Metrics> read_display() {
-    if (g_chip == Chip::None || !g_fast_valid) return std::nullopt;
+    if (g_st.chip == Chip::None || !g_st.fast_valid) return std::nullopt;
     return metrics_of(g_disp.vbus_mv(), g_disp.current_ma());
 }
 
 K2_HOT std::optional<Metrics> read_raw() {
-    if (g_chip == Chip::None || !g_fast_valid) return std::nullopt;
-    return metrics_of(raw_to_mv(g_chip, g_fast_raw), g_raw_ma);
+    if (g_st.chip == Chip::None || !g_st.fast_valid) return std::nullopt;
+    return metrics_of(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma);
 }
 
 K2_HOT void set_smoothing(smoothing::Preset preset) { g_disp.set(preset); }

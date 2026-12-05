@@ -31,8 +31,27 @@ using svooc::Action;
 using svooc::Stage;
 using svooc::Next;
 
-alignas(svooc::Run) std::uint8_t g_run_raw[sizeof(svooc::Run)];
-bool g_run_inited;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool run_inited{};
+    bool wire_inited{};
+    bool exit_pending{};
+    bool vbus_owned{};   // the sink is told this run owns VBUS (fusb302::sink_set_vbus_external)
+    // The wire's own clock (Wire::deadline): a one-shot timer interrupt runs tick() at each deadline, so D- goes kHoldUs after a
+    // reply's last rise however long the main loop is away (a full repaint, a flash write). The timer and the EXTI edge ISR share
+    // the default NVIC priority: neither preempts the other. timer_live keeps a late shot off the lines once release() has
+    // given them back. The main loop still ticks too (service()): a second caller of an idempotent tick, the fallback if the
+    // timer ever did not fire. Who let D- go after a reply is counted for the diag line.
+    volatile bool timer_live = false;
+    std::uint32_t wake_ms{};   // systick ms of the latest wake (the wire's log clock starts there)
+    volatile std::uint32_t rel_timer = 0, rel_loop = 0, rel_edge = 0;
+    stage::Worst stall{};   // the main loop's worst stage from the wake to the release (k2/core/stage_meter.hpp)
+    // VBUS (monitor sample) when each logged pair closed, parallel to the wire's pair list; 0 = no sample. The wire counts
+    // pairs in the ISR, so the main loop stamps the new ones on its next pass (poll, and once more at the release).
+    std::size_t pair_vbus_n = 0;
+    alignas(svooc::Run) std::uint8_t run_raw[sizeof(svooc::Run)]{};
+};
+constinit ModuleState g_st;
 #ifdef K2_WORLD_SVOOC
 alignas(svooc::Wire) std::uint8_t g_wire_raw[sizeof(svooc::Wire)];
 std::array<std::uint16_t, svooc::kLogPairs> g_pair_vbus{};
@@ -46,32 +65,28 @@ std::uint8_t* g_wire_base;
 std::uint16_t* g_vbus_base;
 std::uint32_t g_wire_gen;
 #endif
-bool g_wire_inited;
-bool g_exit_pending;
-std::uint32_t g_wake_ms;   // systick ms of the latest wake (the wire's log clock starts there)
-bool g_vbus_owned;   // the sink is told this run owns VBUS (fusb302::sink_set_vbus_external)
 
 svooc::Run& run_obj() {
-    if (!g_run_inited) {
-        new (g_run_raw) svooc::Run();
-        g_run_inited = true;
+    if (!g_st.run_inited) {
+        new (g_st.run_raw) svooc::Run();
+        g_st.run_inited = true;
     }
-    return *std::launder(reinterpret_cast<svooc::Run*>(g_run_raw));
+    return *std::launder(reinterpret_cast<svooc::Run*>(g_st.run_raw));
 }
 
 bool wire_valid() {
 #ifdef K2_WORLD_SVOOC
-    return g_wire_inited;
+    return g_st.wire_inited;
 #else
-    return g_wire_inited && g_wire_gen == dpsniff::hook_buf_gen();
+    return g_st.wire_inited && g_wire_gen == dpsniff::hook_buf_gen();
 #endif
 }
 
 svooc::Wire& wire() {
 #ifdef K2_WORLD_SVOOC
-    if (!g_wire_inited) {
+    if (!g_st.wire_inited) {
         new (g_wire_raw) svooc::Wire();
-        g_wire_inited = true;
+        g_st.wire_inited = true;
     }
 #endif
     return *std::launder(reinterpret_cast<svooc::Wire*>(g_wire_base));
@@ -80,8 +95,8 @@ svooc::Wire& wire() {
 // The run owns VBUS: the adapter raises it outside PD while the K2 keeps its own 5 V contract silent, as a phone does. The sink
 // must not abort that contract because VBUS rose; the run has its own 12 V ceiling. Handed back once the run is over.
 void own_vbus(bool on) {
-    if (on == g_vbus_owned) return;
-    g_vbus_owned = on;
+    if (on == g_st.vbus_owned) return;
+    g_st.vbus_owned = on;
     fusb302::sink_set_vbus_external(on);
 }
 
@@ -107,18 +122,11 @@ void apply(const Action& a) {
     }
 }
 
-// The wire's own clock (Wire::deadline): a one-shot timer interrupt runs tick() at each deadline, so D- goes kHoldUs after a
-// reply's last rise however long the main loop is away (a full repaint, a flash write). The timer and the EXTI edge ISR share
-// the default NVIC priority: neither preempts the other. g_timer_live keeps a late shot off the lines once release() has
-// given them back. The main loop still ticks too (service()): a second caller of an idempotent tick, the fallback if the
-// timer ever did not fire. Who let D- go after a reply is counted for the diag line.
-volatile bool g_timer_live = false;
-volatile std::uint32_t g_rel_timer = 0, g_rel_loop = 0, g_rel_edge = 0;
 
 void on_timer();
 
 void arm_timer() {   // interrupt context or interrupts masked
-    if (!g_timer_live) return;
+    if (!g_st.timer_live) return;
     const auto d = wire().deadline();
     if (!d) return;
     const std::int32_t left = std::int32_t(*d - dpdm::cycles());
@@ -126,21 +134,20 @@ void arm_timer() {   // interrupt context or interrupts masked
 }
 
 void on_timer() {
-    if (!g_timer_live) return;
+    if (!g_st.timer_live) return;
     const Action a = wire().tick(dpdm::cycles());
-    if (a.kind == Action::Kind::Release) g_rel_timer = g_rel_timer + 1;
+    if (a.kind == Action::Kind::Release) g_st.rel_timer = g_st.rel_timer + 1;
     apply(a);
     arm_timer();
 }
 
 void on_edge(std::uint32_t word) {
     const Action a = wire().edge(word);
-    if (a.kind == Action::Kind::Release) g_rel_edge = g_rel_edge + 1;   // the next frame's first edge came first
+    if (a.kind == Action::Kind::Release) g_st.rel_edge = g_st.rel_edge + 1;   // the next frame's first edge came first
     apply(a);
     arm_timer();   // every edge may move the deadline
 }
 
-stage::Worst g_stall;   // the main loop's worst stage from the wake to the release (k2/core/stage_meter.hpp)
 
 // A line not at the passive idle, or one of the other D+/D- users running. The passive VOOC monitor is not one of them: it
 // only listens, so start() stops it (dpsniff::monitor_yield) once the other checks pass. A Black Box arm or stream is: it
@@ -158,9 +165,6 @@ unsigned lines_owners() {
            (dpsniff::streaming() ? 0x80u : 0u) | (dpsniff::hooked() ? 0x100u : 0u);
 }
 
-// VBUS (monitor sample) when each logged pair closed, parallel to the wire's pair list; 0 = no sample. The wire counts
-// pairs in the ISR, so the main loop stamps the new ones on its next pass (poll, and once more at the release).
-std::size_t g_pair_vbus_n = 0;
 
 void stamp_pair_vbus() {
     if (!wire_valid()) return;
@@ -169,10 +173,10 @@ void stamp_pair_vbus() {
         Critical cs;
         n = wire().log().n;
     }
-    if (g_pair_vbus_n >= n) return;
+    if (g_st.pair_vbus_n >= n) return;
     const auto v = power::vbus_fast_mv();
     const std::uint16_t mv = v && *v > 0 ? std::uint16_t(*v > 0xFFFF ? 0xFFFF : *v) : std::uint16_t(0);
-    while (g_pair_vbus_n < n && g_pair_vbus_n < svooc::kLogPairs) g_vbus_base[g_pair_vbus_n++] = mv;
+    while (g_st.pair_vbus_n < n && g_st.pair_vbus_n < svooc::kLogPairs) g_vbus_base[g_st.pair_vbus_n++] = mv;
 }
 
 struct Live {
@@ -211,7 +215,7 @@ Live live() {
 void wake() {
     {
         Critical cs;   // the last wake's wire gets no more shots: the burst drives D+ itself
-        g_timer_live = false;
+        g_st.timer_live = false;
         oneshot::cancel();
     }
     dpsniff::hook_mute();
@@ -224,13 +228,13 @@ void wake() {
     {
         Critical cs;
         wire().begin(dpsniff::line_word());
-        g_pair_vbus_n = 0;   // the list restarts with the wire
-        g_timer_live = true;
-        g_rel_timer = 0;
-        g_rel_loop = 0;
-        g_rel_edge = 0;
+        g_st.pair_vbus_n = 0;   // the list restarts with the wire
+        g_st.timer_live = true;
+        g_st.rel_timer = 0;
+        g_st.rel_loop = 0;
+        g_st.rel_edge = 0;
         stage::meter.reset(dpdm::cycles(), systick::millis());   // the stall diag counts from the wake
-        g_wake_ms = systick::millis();
+        g_st.wake_ms = systick::millis();
     }
     dpsniff::hook_listen(&on_edge);
     K2LOG("[SVOOC] wake %u\n", unsigned(run_obj().report().tries));
@@ -240,7 +244,7 @@ void release() {
     dpsniff::hook_end();   // the ISR no longer calls the wire; the recording is stored
     {
         Critical cs;
-        g_timer_live = false;   // no shot touches the lines after this
+        g_st.timer_live = false;   // no shot touches the lines after this
         oneshot::cancel();
         wire().stop();
     }
@@ -260,10 +264,10 @@ void release() {
     const dpsniff::Status rec = dpsniff::status();
     K2LOG("[SVOOC] diag: edges=%u last_edge=%ums poll_gap_max=%ums rec=%u end=%u\n", unsigned(lg.edges),
           unsigned(lg.last_edge_ms), unsigned(r.poll_gap_max_ms), unsigned(rec.edges), unsigned(rec.reason));
-    g_stall = stage::meter.worst();
+    g_st.stall = stage::meter.worst();
     K2LOG("[SVOOC] stall: %ums at=%ums stage=%s ticked=%ums release timer=%u loop=%u edge=%u shots=%u\n",
-          unsigned(g_stall.us / 1000), unsigned(g_stall.at_ms), stage::name(g_stall.id), unsigned(g_stall.ticked_ms),
-          unsigned(g_rel_timer), unsigned(g_rel_loop), unsigned(g_rel_edge), unsigned(oneshot::fired()));
+          unsigned(g_st.stall.us / 1000), unsigned(g_st.stall.at_ms), stage::name(g_st.stall.id), unsigned(g_st.stall.ticked_ms),
+          unsigned(g_st.rel_timer), unsigned(g_st.rel_loop), unsigned(g_st.rel_edge), unsigned(oneshot::fired()));
 }
 
 void act(Next s) {
@@ -315,7 +319,7 @@ svooc::Refusal start(bool confirmed, bool ports_busy, std::uint32_t cap_s, bool 
               usb_a ? K2_P(" (USB-A waiver asked)") : "");
         return r;
     }
-    g_exit_pending = true;
+    g_st.exit_pending = true;
     own_vbus(true);
     {
         Critical cs;
@@ -324,12 +328,12 @@ svooc::Refusal start(bool confirmed, bool ports_busy, std::uint32_t cap_s, bool 
         g_wire_base = tail.data();
         g_vbus_base = reinterpret_cast<std::uint16_t*>(g_wire_base + sizeof(svooc::Wire));
         new (g_wire_base) svooc::Wire();
-        g_wire_inited = true;
+        g_st.wire_inited = true;
 #endif
         // The last run's wire is stopped (release() stops it) and holds its log: a fresh one now, so the status shows
         // nothing of it before the wake re-begins the wire (svooc::Run ignores the wire's facts until then too).
         wire().begin(dpsniff::line_word());
-        g_pair_vbus_n = 0;
+        g_st.pair_vbus_n = 0;
         wire().set_params(params);   // the ISR is not listening yet (wake() starts it); begin() keeps them
         wire().set_vbus_mv(0);
     }
@@ -345,7 +349,7 @@ svooc::Refusal start(bool confirmed, bool ports_busy, std::uint32_t cap_s, bool 
 }
 
 void stop() {
-    if (!g_run_inited) return;
+    if (!g_st.run_inited) return;
     act(run_obj().stop(svooc::Abort::Stopped, systick::millis()));
 }
 
@@ -353,13 +357,13 @@ void service() {
     if (!lines_held()) return;
     Critical cs;
     const Action a = wire().tick(dpdm::cycles());
-    if (a.kind == Action::Kind::Release) g_rel_loop = g_rel_loop + 1;
+    if (a.kind == Action::Kind::Release) g_st.rel_loop = g_st.rel_loop + 1;
     apply(a);
     arm_timer();
 }
 
 void poll() {
-    if (!g_run_inited) {
+    if (!g_st.run_inited) {
         own_vbus(false);
         return;
     }
@@ -392,8 +396,8 @@ void poll() {
         s.accepted = wire().responder().accepted();
     }
     act(run_obj().poll(s));
-    if (run_obj().stage() == Stage::Done && g_exit_pending) {
-        g_exit_pending = false;
+    if (run_obj().stage() == Stage::Done && g_st.exit_pending) {
+        g_st.exit_pending = false;
         const svooc::Report& r = run_obj().report();
         // vmax: the run's one highest VBUS (Report::vbus_max_mv, the exit watch included), the number the charger test records;
         // the release line's vmax_held is the same field read when the lines were let go.
@@ -401,13 +405,13 @@ void poll() {
     }
 }
 
-bool running() { return g_run_inited && run_obj().running(); }
+bool running() { return g_st.run_inited && run_obj().running(); }
 bool lines_free() { return !running() && lines_owners() == 0; }
-bool lines_held() { return g_run_inited && run_obj().lines_held(); }
+bool lines_held() { return g_st.run_inited && run_obj().lines_held(); }
 
 Snapshot snapshot() {
     Snapshot s;
-    if (g_run_inited) {
+    if (g_st.run_inited) {
         s.stage = run_obj().stage();
         s.report = run_obj().report();
     }
@@ -427,12 +431,12 @@ Snapshot snapshot() {
     const dpsniff::Status rec = dpsniff::status();
     s.rec_edges = rec.edges;
     s.rec_end = static_cast<std::uint8_t>(rec.reason);
-    s.stall = lines_held() ? stage::meter.worst() : g_stall;   // frozen at the release
-    s.rel_timer = g_rel_timer;
-    s.rel_loop = g_rel_loop;
-    s.rel_edge = g_rel_edge;
+    s.stall = lines_held() ? stage::meter.worst() : g_st.stall;   // frozen at the release
+    s.rel_timer = g_st.rel_timer;
+    s.rel_loop = g_st.rel_loop;
+    s.rel_edge = g_st.rel_edge;
     if (s.stage == Stage::Answer) {   // the adapter has spoken in this wake: how long since its last edge
-        const std::uint32_t since_wake = systick::millis() - g_wake_ms;
+        const std::uint32_t since_wake = systick::millis() - g_st.wake_ms;
         s.quiet_ms = since_wake > s.log.last_edge_ms ? since_wake - s.log.last_edge_ms : 0;
     }
     return s;
@@ -445,7 +449,7 @@ std::size_t read_pairs(std::uint16_t from, std::span<svooc::PairRow> out) {
     std::size_t k = 0;
     for (; k < out.size() && from + k < n; ++k) {
         const svooc::LogPair& p = wire().pair(from + k);
-        out[k] = {p.cmd, p.word, p.t_ms, from + k < g_pair_vbus_n ? g_vbus_base[from + k] : std::uint16_t(0)};
+        out[k] = {p.cmd, p.word, p.t_ms, from + k < g_st.pair_vbus_n ? g_vbus_base[from + k] : std::uint16_t(0)};
     }
     return k;
 }

@@ -79,8 +79,6 @@ namespace {
 constexpr uint32_t kLoopMs = 20;          // service period for the FUSB302 / power monitor / UI tick
 constexpr uint32_t kHeartbeatMs = 2000;
 
-ButtonDetector g_det[4];                  // indexed by Button: Back, Minus, Ok, Plus
-ButtonDetector g_vdet[4];                 // the remote's keys (logical, separate from the physical pins)
 struct QueuedButton {
     Button button = Button::Back;
     ButtonEvent ev = ButtonEvent::None;
@@ -88,18 +86,25 @@ struct QueuedButton {
     bool remote = false;
 };
 constexpr int kBtnQueueCap = 16;
-QueuedButton g_btn_q[kBtnQueueCap]{};
-uint8_t g_btn_head = 0;
-uint8_t g_btn_tail = 0;
-uint8_t g_btn_count = 0;
-bool g_swallow[4]{};                      // a physical press that only woke the screen: its events are dropped until it is up
-bool g_was_down[4]{};
-uint32_t g_press_count = 0;
-uint32_t g_last_ms = 0;
-uint32_t g_last_btn_ms = 0;
-uint32_t g_last_loop_ms = 0;
-uint32_t g_last_heartbeat_ms = 0;
-uint32_t g_heartbeats = 0;
+
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    uint8_t btn_head = 0;
+    uint8_t btn_tail = 0;
+    uint8_t btn_count = 0;
+    uint32_t press_count = 0;
+    uint32_t last_ms = 0;
+    uint32_t last_btn_ms = 0;
+    uint32_t last_loop_ms = 0;
+    uint32_t last_heartbeat_ms = 0;
+    uint32_t heartbeats = 0;
+    ButtonDetector det[4]{};                  // indexed by Button: Back, Minus, Ok, Plus
+    ButtonDetector vdet[4]{};                 // the remote's keys (logical, separate from the physical pins)
+    QueuedButton btn_q[kBtnQueueCap]{};
+    bool swallow[4]{};                      // a physical press that only woke the screen: its events are dropped until it is up
+    bool was_down[4]{};
+};
+constinit ModuleState g_st;
 
 // Buttons are active low with pull-ups (pin map in k2/drivers/pins.hpp).
 inline bool raw_down(Button b) {
@@ -113,17 +118,17 @@ inline bool raw_down(Button b) {
 }
 
 K2_HOT void push_btn(Button b, ButtonEvent ev, uint32_t now, bool remote) {
-    if (ev == ButtonEvent::None || g_btn_count >= kBtnQueueCap) return;
-    g_btn_q[g_btn_tail] = {b, ev, now, remote};
-    g_btn_tail = static_cast<uint8_t>((g_btn_tail + 1) % kBtnQueueCap);
-    g_btn_count++;
+    if (ev == ButtonEvent::None || g_st.btn_count >= kBtnQueueCap) return;
+    g_st.btn_q[g_st.btn_tail] = {b, ev, now, remote};
+    g_st.btn_tail = static_cast<uint8_t>((g_st.btn_tail + 1) % kBtnQueueCap);
+    g_st.btn_count++;
 }
 
 K2_HOT bool pop_btn(QueuedButton &out) {
-    if (g_btn_count == 0) return false;
-    out = g_btn_q[g_btn_head];
-    g_btn_head = static_cast<uint8_t>((g_btn_head + 1) % kBtnQueueCap);
-    g_btn_count--;
+    if (g_st.btn_count == 0) return false;
+    out = g_st.btn_q[g_st.btn_head];
+    g_st.btn_head = static_cast<uint8_t>((g_st.btn_head + 1) % kBtnQueueCap);
+    g_st.btn_count--;
     return true;
 }
 
@@ -131,29 +136,29 @@ K2_HOT bool pop_btn(QueuedButton &out) {
 // are debounced and queued without invoking Ui inside the idle/wait hook (ARCH_REWORK E3).
 K2_HOT bool sample_buttons(uint32_t now) {
     Context *const c = detail::g_ctx;
-    if (!c || now == g_last_btn_ms) return false;
-    g_last_btn_ms = now;
+    if (!c || now == g_st.last_btn_ms) return false;
+    g_st.last_btn_ms = now;
     for (int i = 0; i < 4; i++) {
         const Button b = static_cast<Button>(i);
         // A remote press is a logical key with its own debouncer: it never mixes into the physical pin level,
         // so the UI does not remap it by the rotation and it cannot join the +/- rotation gesture.
         const bool vdown = c->remote.button_down(b, now);
-        const ButtonEvent vev = g_vdet[i].update(vdown, now);
+        const ButtonEvent vev = g_st.vdet[i].update(vdown, now);
         const bool down = raw_down(b);
-        const ButtonEvent ev = g_det[i].update(down, now);
+        const ButtonEvent ev = g_st.det[i].update(down, now);
         if (vev != ButtonEvent::None) push_btn(b, vev, now, true);
         // The key that chose the boot mode is still down (its Long / Hold would reach the UI, and it could be one half of
         // the OK + Back reboot chord): its events are the boot's, not the user's, until it is up. Other keys work at once.
         if (c->boot_key_swallow && b == c->boot_key) {
-            if (!down && !g_det[i].pressed()) c->boot_key_swallow = false;
+            if (!down && !g_st.det[i].pressed()) c->boot_key_swallow = false;
             continue;
         }
         // Idle power: a press while the screen is dim or off only wakes it (the whole press is dropped); any other press is activity.
-        const bool pr = g_det[i].pressed();
-        if (pr && !g_was_down[i] && !idle_hw::press(now)) g_swallow[i] = true;
-        g_was_down[i] = pr;
-        if (g_swallow[i]) {
-            if (!pr) g_swallow[i] = false;
+        const bool pr = g_st.det[i].pressed();
+        if (pr && !g_st.was_down[i] && !idle_hw::press(now)) g_st.swallow[i] = true;
+        g_st.was_down[i] = pr;
+        if (g_st.swallow[i]) {
+            if (!pr) g_st.swallow[i] = false;
             continue;
         }
         if (ev != ButtonEvent::None) {
@@ -299,15 +304,15 @@ void install_hooks() {
 void begin(Context& ctx) {
     detail::g_ctx = &ctx;
     ctx.ui.set_paint_clock(k2::systick::micros);   // every paint slice also stops on measured time (PaintBudget::kPassUs)
-    for (auto &d : g_det) d = {};
-    for (auto &d : g_vdet) d = {};
-    for (auto &s : g_swallow) s = false;
-    for (auto &w : g_was_down) w = false;
-    g_btn_head = g_btn_tail = g_btn_count = 0;
-    g_last_ms = k2::systick::millis();
-    g_last_btn_ms = g_last_ms;
-    g_last_loop_ms = g_last_ms;
-    g_last_heartbeat_ms = g_last_ms;
+    for (auto &d : g_st.det) d = {};
+    for (auto &d : g_st.vdet) d = {};
+    for (auto &s : g_st.swallow) s = false;
+    for (auto &w : g_st.was_down) w = false;
+    g_st.btn_head = g_st.btn_tail = g_st.btn_count = 0;
+    g_st.last_ms = k2::systick::millis();
+    g_st.last_btn_ms = g_st.last_ms;
+    g_st.last_loop_ms = g_st.last_ms;
+    g_st.last_heartbeat_ms = g_st.last_ms;
 }
 
 [[gnu::noinline]] K2_HOT void pass() {   // noinline: main() would otherwise swallow it into its cold boot-time body
@@ -346,20 +351,20 @@ void begin(Context& ctx) {
     k2::transcap::poll();                       // transition capture: one VBUS/CC sample when due (no-op unless armed)
 
     const uint32_t now = k2::systick::millis();
-    if (now != g_last_ms) {                     // PD service once per millisecond
-        g_last_ms = now;
+    if (now != g_st.last_ms) {                     // PD service once per millisecond
+        g_st.last_ms = now;
         k2::loopstat::stats.service.note(now);
         mark(Stage::Service);
         k2::fusb302::service();
     }
     const bool sampled = sample_buttons(now);
-    if (sampled || g_btn_count > 0) {
+    if (sampled || g_st.btn_count > 0) {
         mark(Stage::Buttons);
         if (!c.bootscreen.showing()) {
             for (int i = 0; i < 4; i++) {
                 const Button b = static_cast<Button>(i);
-                c.ui.set_remote_pressed(b, g_vdet[i].pressed(), now);
-                if (!c.boot_key_swallow || b != c.boot_key) c.ui.set_pressed(b, g_det[i].pressed() && !g_swallow[i], now);
+                c.ui.set_remote_pressed(b, g_st.vdet[i].pressed(), now);
+                if (!c.boot_key_swallow || b != c.boot_key) c.ui.set_pressed(b, g_st.det[i].pressed() && !g_st.swallow[i], now);
             }
         }
         QueuedButton qb;
@@ -368,15 +373,15 @@ void begin(Context& ctx) {
                 if (qb.button == Button::Back && qb.ev == ButtonEvent::Short) detail::end_boot_screen(qb.now);
                 continue;
             }
-            g_press_count++;
+            g_st.press_count++;
             const k2::UiAction act = qb.remote ? c.ui.on_remote_button(qb.button, qb.ev, qb.now)
                                                : c.ui.on_button(qb.button, qb.ev, qb.now);
             if (act == k2::UiAction::Reboot) c.reboot();
         }
     }
 
-    if (now - g_last_loop_ms >= kLoopMs) {
-        g_last_loop_ms = now;
+    if (now - g_st.last_loop_ms >= kLoopMs) {
+        g_st.last_loop_ms = now;
         slow_tasks(now);
         mark(Stage::Stack);
         watch_stack(g_stack_lowest);
@@ -388,10 +393,10 @@ void begin(Context& ctx) {
         c.ui.paint_more(now);
     }
 
-    if (now - g_last_heartbeat_ms >= kHeartbeatMs) {
-        g_last_heartbeat_ms = now;
+    if (now - g_st.last_heartbeat_ms >= kHeartbeatMs) {
+        g_st.last_heartbeat_ms = now;
         mark(Stage::Heartbeat);
-        detail::heartbeat(now, g_press_count, ++g_heartbeats);
+        detail::heartbeat(now, g_st.press_count, ++g_st.heartbeats);
     }
     k2::loopstat::stats.note_pass(c.ui.page_index(), k2::systick::micros() - pass_t0_us,
                                   static_cast<uint32_t>(k2::paint::meter.px_count() - pass_px0));
