@@ -38,13 +38,15 @@ struct ModuleState {
     std::uint8_t force_div{}; // 0 = automatic
     bool hold{};
     bool tick_seen{};
-    bool dirty{};              // the persisted part changed since g_saved
+    bool dirty{};              // the persisted part changed since g_st.saved
     std::uint32_t hold_until_ms{};
     std::uint32_t last_tick_ms{};
     std::uint32_t dirty_ms{};  // when it last changed
+    // What /idle.cfg holds (or the defaults when it was missing). load_config() sets it at boot before anything reads it,
+    // so it starts all zero (in .bss) instead of at Config's defaults.
+    idle::Config saved{.dim_after_s = 0, .off_after_s = 0, .brightness = 0, .dim_brightness = 0, .wake_on_remote = false};
 };
 constinit ModuleState g_st;
-idle::Config g_saved;      // what /idle.cfg holds (or the defaults when it was missing)
 
 bool before(std::uint32_t t, std::uint32_t now) { return static_cast<std::int32_t>(now - t) < 0; }
 
@@ -90,17 +92,17 @@ void load_config() {
     c.dim_after_s = s.dim_after_s;
     c.off_after_s = s.off_after_s;
     g_m.set_config(c);
-    g_saved = g_m.config();
+    g_st.saved = g_m.config();
     g_st.dirty = false;
-    K2LOG("[IDLE] settings bright=%u dim=%u dim_after=%u off_after=%u\n", unsigned(g_saved.brightness), unsigned(g_saved.dim_brightness),
-          unsigned(g_saved.dim_after_s), unsigned(g_saved.off_after_s));
+    K2LOG("[IDLE] settings bright=%u dim=%u dim_after=%u off_after=%u\n", unsigned(g_st.saved.brightness), unsigned(g_st.saved.dim_brightness),
+          unsigned(g_st.saved.dim_after_s), unsigned(g_st.saved.off_after_s));
 }
 
 const idle::Config& config() { return g_m.config(); }
 
 void set_config(const idle::Config& c) {
     g_m.set_config(c);
-    g_st.dirty = !idle_cfg::same(idle_cfg::persisted(g_m.config(), g_saved), g_saved);
+    g_st.dirty = !idle_cfg::same(idle_cfg::persisted(g_m.config(), g_st.saved), g_st.saved);
     if (g_st.dirty) g_st.dirty_ms = systick::millis();
 }
 
@@ -213,10 +215,10 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
 
     // Deferred save: one flash write per burst, never while a test owns the ports.
     if (g_st.dirty && !in.busy && now - g_st.dirty_ms >= kSaveDelayMs) {
-        const idle::Config c = idle_cfg::persisted(g_m.config(), g_saved);
+        const idle::Config c = idle_cfg::persisted(g_m.config(), g_st.saved);
         const bool ok = idle_cfg::save(fs::instance(), c);
         g_st.dirty = false;
-        if (ok) g_saved = c;
+        if (ok) g_st.saved = c;
         K2LOG("[IDLE] saved bright=%u dim=%u dim_after=%u off_after=%u (%s)\n", unsigned(c.brightness), unsigned(c.dim_brightness),
               unsigned(c.dim_after_s), unsigned(c.off_after_s), ok ? "ok" : K2_P("FLASH ERROR"));
     }
