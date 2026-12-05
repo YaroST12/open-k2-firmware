@@ -30,7 +30,7 @@ constexpr kit::KvLayout kTrKv{kit::kBodyY, 20, 6, &kLabelFont, nullptr, 64, 18, 
 constexpr kit::KvLayout kTrRelKv{kit::kBodyY + kit::kAlertH + 4, 20, 6, &kLabelFont, nullptr, 72, 16, Align::Left};
 constexpr int16_t kValueHeroY = 112, kRangeY = 162, kRangeX = 10, kRangeW = 188;   // Value: the 48 px value, the range bar
 constexpr int16_t kSendY = 76, kSendH = 52;                                        // Confirm: the SEND cell under three rows
-constexpr int16_t kLiveHeroY = 100;                                                // Live: the measured VBUS under four rows
+constexpr int16_t kLiveHeroY = 112;                                                // Live: the measured VBUS under five rows
 constexpr int16_t kScanPitch = 22, kScanSumY = kit::kBodyY + 7 * kScanPitch + 4, kScanSumH = 36;   // Scan: rows, summary cell
 constexpr uint8_t kHeroChars = 5;
 
@@ -85,6 +85,21 @@ const char *fc_kind_word(const trig::Entry &e) {
            e.kind == trig::Kind::Levels ? K2_P("levels") : K2_P("5V only");
 }
 }  // namespace
+
+// The Live State row's word: the sink's states folded to Requesting / Ready / Released; faults keep their own word.
+const char *trigger_state_word(LiveState s) {
+    switch (s) {
+        case LiveState::Requesting: case LiveState::Accepted: return K2_P("Requesting");
+        case LiveState::PsRdy: return K2_P("Ready");
+        case LiveState::Dropping: case LiveState::Released: return K2_P("Released");
+        default: return live_name(s);
+    }
+}
+
+const char *trigger_fc_state_word(trig::Run run, bool refused) {
+    if (refused) return K2_P("Rejected");
+    return run == trig::Run::Negotiating ? K2_P("Requesting") : run == trig::Run::Live ? K2_P("Holding") : K2_P("Released");
+}
 
 // ---- state ------------------------------------------------------------------------------------------------------------
 
@@ -472,8 +487,6 @@ void TriggerPage::update(uint32_t now_ms) {
     } else if (pd_ && wiz_.step == WizStep::Confirm && send_err_ != pd::Err::Ok) {
         t.put(kRefusedPrefix).put(err_short(send_err_));
         toast = t.c_str();
-    } else if (pd_ && wiz_.step == WizStep::Live && pd_sent_ && live_bad(live_state(fusb302::sink_status()))) {
-        toast = live_name(live_state(fusb302::sink_status()));
     }
     if (toast) ctx_.toast.show(tone, toast, ctx_.now);
 }
@@ -542,13 +555,15 @@ void TriggerPage::paint_list(uint32_t now_ms) {
 // colours (kv_row_units). A hairline closes the table.
 void TriggerPage::paint_kv(const Kv *rows, int n) {
     const Surface &c = ctx_.content;
+    bool last = fresh_;
     for (int i = 0; i < n; i++) {
         const uint32_t sig = pg::mix_cstr(pg::mix_str(mix_u32(rows[i].ink), rows[i].val.view()), rows[i].key) | 1u;
         if (sig == rsig_[i]) continue;
         rsig_[i] = sig;
         kit::kv_row_units(c, kTrKv, kit::kv_row_y(kTrKv, i), rows[i].key, rows[i].val.view(), rows[i].ink);
+        last |= i == n - 1;
     }
-    if (fresh_) gfx_fill(c, 0, kit::kv_row_y(kTrKv, n), c.w, 1, kRule);
+    if (last) gfx_fill(c, 0, kit::kv_row_y(kTrKv, n), c.w, 1, kRule);
 }
 
 // The 48 px value, centred with its 24 px unit; show=false leaves the digits blank (no reading: the row above says n/a).
@@ -689,10 +704,11 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
     }
 }
 
-// Live: what was asked and what the K2 measures, PD hard resets (FC: n/a), the measured VBUS as the 48 px hero. A contract
-// the source refused or reset says so in a toast.
+// Live: what was asked and what the K2 measures, PD hard resets (FC: n/a), the state word, the measured VBUS as the 48 px
+// hero. Normal states are plain; a lasting fault (Rejected, Hard reset, Failed) reads its word in kError (coordinator 2026-12-05).
 void TriggerPage::paint_live() {
-    Kv r[4]{{K2_P("Offer"), {}, kText}, {K2_P("Asked"), {}, kText}, {K2_P("Got"), {}, kText}, {K2_P("Resets"), {}, kDim}};
+    Kv r[5]{{K2_P("Offer"), {}, kText}, {K2_P("Asked"), {}, kText}, {K2_P("Got"), {}, kText}, {K2_P("Resets"), {}, kDim},
+            {K2_P("State"), {}, kText}};
     offer_text(r[0].val);
     const bool on = ctx_.pm_online;
     if (pd_) {
@@ -702,9 +718,14 @@ void TriggerPage::paint_live() {
         r[1].val.put(s.volts.view()).put_char(' ').put(s.amps.view());
         r[3].val.put_u32(st.hard_resets);
         if (st.hard_resets) r[3].ink = kCaution;
+        const LiveState ls = pd_sent_ ? live_state(st) : LiveState::PsRdy;
+        r[4].val.put(trigger_state_word(ls));
+        if (live_bad(ls)) r[4].ink = kError;
     } else {
         r[1].val.put_fixed(model_.target_mv(), 2).put_char('V');
         r[3].val.put("n/a");
+        r[4].val.put(trigger_fc_state_word(run(), refused_ != fc::Fail::None));
+        if (refused_ != fc::Fail::None) r[4].ink = kError;
     }
     if (on) {
         put_shed(r[2].val, true, ctx_.pm.vbus_mv, 'V');
@@ -714,7 +735,7 @@ void TriggerPage::paint_live() {
         r[2].val.put("n/a");
         r[2].ink = kDim;
     }
-    paint_kv(r, 4);
+    paint_kv(r, 5);
     hero(ctx_.pm.vbus_mv, 'V', kVolt, kLiveHeroY, on);
 }
 

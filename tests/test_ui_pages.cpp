@@ -3728,7 +3728,23 @@ static void test_pd_limit_renders() {
     }
 }
 
+// Live's State row (coordinator 2026-12-05, Q1 A): normal states plain, faults a kError word.
+static void test_trigger_state_word() {
+    CHECK_STR(trigger_state_word(LiveState::Requesting), "Requesting");
+    CHECK_STR(trigger_state_word(LiveState::Accepted), "Requesting");
+    CHECK_STR(trigger_state_word(LiveState::PsRdy), "Ready");
+    CHECK_STR(trigger_state_word(LiveState::Dropping), "Released");
+    CHECK_STR(trigger_state_word(LiveState::Released), "Released");
+    CHECK_STR(trigger_state_word(LiveState::Rejected), "Rejected");
+    CHECK_STR(trigger_state_word(LiveState::HardReset), "Hard reset");
+    CHECK_STR(trigger_fc_state_word(trig::Run::Negotiating, false), "Requesting");
+    CHECK_STR(trigger_fc_state_word(trig::Run::Live, false), "Holding");
+    CHECK_STR(trigger_fc_state_word(trig::Run::Idle, false), "Released");
+    CHECK_STR(trigger_fc_state_word(trig::Run::Live, true), "Rejected");
+}
+
 int main() {
+    test_trigger_state_word();
     test_pd_limit_renders();
     test_strip_fix_renders();
     test_bbox_timeline_renders();

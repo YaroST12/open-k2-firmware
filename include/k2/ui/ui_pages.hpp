@@ -1195,6 +1195,10 @@ private:
 // The Spoof slot is a shortcut: it opens Connection's Cable tab on the Spoof list, so tool_menu(2) names the Spoof menu that
 // opens on top of Connection.
 Menu tool_menu(int i);
+
+// Trigger Live's State row word (ui_trigger_page.cpp): PD from the sink's state, FC from the run and a refusal.
+const char *trigger_state_word(LiveState s);
+const char *trigger_fc_state_word(trig::Run run, bool refused);
 const char *tool_name(int i);
 
 // Trigger (Tools; user 2026-12-05): one list of the charger's PD offers, then Scan and the nine FC modes, and one Value,
@@ -1255,7 +1259,7 @@ private:
     bool waking_ = false;                 // waking the charger for its held offers
     pd::Err send_err_ = pd::Err::Ok;      // why the last PD send was refused (toast on Confirm)
     uint32_t armed_at_ = 0;               // PD: when the second-OK window opened (drains the CONFIRM bar)
-    uint32_t rsig_[4] = {};               // the key/value rows last painted
+    uint32_t rsig_[5] = {};               // the key/value rows last painted
     uint32_t bsig_ = 0, ysig_ = 0;        // the stage's static part; the scan summary
     Wizard wiz_;
     PdoLine line_;                        // the row being built by row_fn (strings stay valid until the next call)
