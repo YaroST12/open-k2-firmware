@@ -200,7 +200,7 @@ void print_tables(double worst) {
         std::printf("  %-11s", kDests[a].name);
         for (unsigned b = 0; b < kN; ++b) {
             if (a == b) { std::printf(" %6s", "-"); continue; }
-            std::printf(" %6.2f", double(g_sw[a][b].sent) / g_sw[a][b].unique);
+            std::printf(" %6.2f", g_sw[a][b].unique ? double(g_sw[a][b].sent) / g_sw[a][b].unique : 0.0);   // views of one page: 0/0
         }
         std::printf("\n");
     }
