@@ -907,6 +907,7 @@ static_assert(static_cast<int>(K2Row::ResetBoxes) == SettingsPage::kResetBoxesRo
 static_assert(static_cast<int>(K2Row::MemFirst) == SettingsPage::kMemoryRow);
 static_assert(static_cast<int>(K2Row::Scrub) == SettingsPage::kScrubRow);
 static_assert(static_cast<int>(K2Row::UsbState) == SettingsPage::kSystemRow);
+static_assert(static_cast<int>(K2Row::Fusb) == SettingsPage::kDiagRow);
 static_assert(static_cast<int>(K2Row::BootInfo) == SettingsPage::kBootRow);
 
 constexpr bool is_head(K2Row r) {
@@ -952,7 +953,7 @@ int SettingsPage::alias_row(Menu m) {
     case Menu::Display: return kDisplayRow;
     case Menu::HomeBoxes: return kHomeBoxesRow;
     case Menu::Memory: return kMemoryRow;
-    case Menu::Diag: return kSystemRow;
+    case Menu::Diag: return kDiagRow;
     default: return -1;
     }
 }

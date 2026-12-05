@@ -25,6 +25,7 @@ static_assert(SettingsPage::kResetBoxesRow == 17);
 static_assert(SettingsPage::kMemoryRow == 19);
 static_assert(SettingsPage::kScrubRow == 28);
 static_assert(SettingsPage::kSystemRow == 30);
+static_assert(SettingsPage::kDiagRow == 35);
 static_assert(SettingsPage::kBootRow == 40);
 static_assert(SettingsPage::kBootRow == SettingsPage::kRows - 1);
 

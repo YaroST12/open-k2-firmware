@@ -647,9 +647,9 @@ static void test_diag_is_fixed() {
     ui.goto_page(kDiagPage, 20000);
     CHECK_EQ(ui.list_state().overflows(), 1);
     ui.on_button(Button::Plus, ButtonEvent::Short, 20000);
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow + 1);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kDiagRow + 1);
     ui.on_button(Button::Minus, ButtonEvent::Short, 20000);
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kDiagRow);
     CHECK_EQ(ui.page() == Page::Settings, 1);
     ui.context().keep.settings_sel = 0;
 }
@@ -2267,7 +2267,7 @@ static void test_k2_place() {
     // The retired ids open the K2 page on their section's first row, entered.
     const struct { Menu m; int row; } alias[] = {{Menu::Autorotate, 1}, {Menu::Display, SettingsPage::kDisplayRow},
                                                  {Menu::HomeBoxes, SettingsPage::kHomeBoxesRow}, {Menu::Memory, SettingsPage::kMemoryRow},
-                                                 {Menu::Diag, SettingsPage::kSystemRow}};
+                                                 {Menu::Diag, SettingsPage::kDiagRow}};
     for (const auto &a : alias) {
         CHECK_EQ(ui.goto_page(kMenuPageBase + static_cast<uint8_t>(a.m), kT0 + 100), true);
         CHECK_EQ(ui.page() == Page::Settings, true);
