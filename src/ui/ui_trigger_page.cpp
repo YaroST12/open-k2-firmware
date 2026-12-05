@@ -455,7 +455,10 @@ void TriggerPage::update(uint32_t now_ms) {
     load_ = fusb302::trigger_refusal() != pd::TriggerRefusal::None || link.inline_mode();
     const int n = pdos();
     if (n > 0 && waking_) waking_ = false;   // the offers arrived
-    if (n > 0 && pick_.kind == trig::Pick::NoPd) pick_ = trig::pick_at(0, n);   // the cursor on the first offer
+    if (n > 0 && pick_.kind == trig::Pick::NoPd) {   // offers after entry (a woken charger): the held contract's row, else the first offer
+        const pd::SinkStatus &st = fusb302::sink_status();
+        pick_ = st.held && st.pos >= 1 && st.pos <= n ? trig::Pick{trig::Pick::Pd, static_cast<uint8_t>(st.pos - 1)} : trig::pick_at(0, n);
+    }
     if (pd_) {
         // The offers went away, or a live sink appeared: back to the list (a held contract is released).
         const bool gone = n == 0 || wiz_.cursor >= n;
