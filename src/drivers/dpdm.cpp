@@ -26,10 +26,15 @@ constexpr std::uint32_t kCyclesPerUs = systick::kSysclkHz / 1'000'000;
 constexpr std::uint32_t kResetHoldMs = 500;
 constexpr std::uint32_t kMaskedLimitUs = 20'000;
 
-bool g_dwt;
-bool g_resetting;
-std::uint32_t g_reset_start_ms;
-Pair g_drive = kIdle;   // what set_dp / set_dm last applied
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool dwt = false;
+    bool resetting = false;
+    Pair drive = kIdle;   // what set_dp / set_dm last applied (kIdle is all zero: HiZ, HiZ)
+    std::uint32_t reset_start_ms = 0;
+};
+static_assert(kIdle == Pair{}, "kIdle must stay the zero Pair so g_st stays in .bss");
+constinit ModuleState g_st;
 
 K2_HOT inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
 
@@ -38,7 +43,7 @@ void dwt_init() {
     *reinterpret_cast<volatile std::uint32_t*>(kDwtCtrl) |= 1u;       // CYCCNTENA
     const std::uint32_t a = cyc();
     for (volatile int i = 0; i < 16; i++) {}
-    g_dwt = cyc() != a;
+    g_st.dwt = cyc() != a;
 }
 
 using Irq = Critical;   // masks interrupts for the lifetime of the object
@@ -79,7 +84,7 @@ struct HwIo {
         set_dm(dm);
     }
     void wait_us(std::uint32_t us) {
-        if (g_dwt) {
+        if (g_st.dwt) {
             deadline += us * kCyclesPerUs;
             while (static_cast<std::int32_t>(cyc() - deadline) < 0) {}
         } else {
@@ -96,7 +101,7 @@ void init() {
     for (const Pin& pin : {p::sw_pa7, p::sw_pb0, p::dp_dm_sw1, p::dp_dm_sw2}) pin.clear();
     idle();
     dwt_init();
-    g_resetting = false;
+    g_st.resetting = false;
 }
 
 K2_HOT Levels read() {
@@ -123,14 +128,14 @@ ClockPin clock_pin() { return g_clk_pb0 ? ClockPin::Pb0 : ClockPin::Pa7; }
 K2_HOT void set_dp(Drive d) {
     if (d == Drive::Listen && g_clk_pb0) d = Drive::Sniff;   // both D+ pins floating digital inputs
     apply(p::sw_pa7, p::sw_pb0, dp_pins(d));
-    g_drive.dp = d;
+    g_st.drive.dp = d;
 }
 K2_HOT void set_dm(Drive d) {
     apply(p::dp_dm_sw1, p::dp_dm_sw2, dm_pins(d));
-    g_drive.dm = d;
+    g_st.drive.dm = d;
 }
 
-Pair drive() { return g_drive; }
+Pair drive() { return g_st.drive; }
 
 void idle() {
     set_dp(kIdle.dp);
@@ -139,8 +144,8 @@ void idle() {
 
 K2_HOT void play(std::span<const Step> steps) {
     const std::uint32_t total = fc::total_us(steps);
-    if (total > kMaskedLimitUs || !g_dwt) {     // long lists run with interrupts on
-        HwIo io{g_dwt ? cyc() : 0};
+    if (total > kMaskedLimitUs || !g_st.dwt) {     // long lists run with interrupts on
+        HwIo io{g_st.dwt ? cyc() : 0};
         fc::replay(steps, io);
         return;
     }
@@ -156,7 +161,7 @@ K2_HOT void play(std::span<const Step> steps) {
 K2_HOT std::uint32_t cycles() { return cyc(); }
 
 K2_HOT void delay_us(std::uint32_t us) {
-    if (!g_dwt) {
+    if (!g_st.dwt) {
         systick::delay_us(us);
         return;
     }
@@ -167,7 +172,7 @@ K2_HOT void delay_us(std::uint32_t us) {
 K2_HOT bool read_dm_bit() { return p::dp_dm_sw2.read(); }
 
 K2_HOT int wait_dm(bool level, std::uint32_t timeout_us) {
-    if (!g_dwt) return -1;
+    if (!g_st.dwt) return -1;
     Irq mask;
     const std::uint32_t t0 = cyc(), limit = timeout_us * kCyclesPerUs;
     while (read_dm_bit() != level) {
@@ -177,7 +182,7 @@ K2_HOT int wait_dm(bool level, std::uint32_t timeout_us) {
 }
 
 K2_HOT int wait_dp(bool level, std::uint32_t timeout_us) {
-    if (!g_dwt) return -1;
+    if (!g_st.dwt) return -1;
     Irq mask;
     const std::uint32_t t0 = cyc(), limit = timeout_us * kCyclesPerUs;
     while (p::sw_pa7.read() != level) {
@@ -236,14 +241,14 @@ struct MaskedSpan {
 }  // namespace
 
 K2_HOT int rx_command(std::uint32_t first_timeout_us) {
-    if (!g_dwt) return -1;
+    if (!g_st.dwt) return -1;
     MaskedSpan m;
     SlaveHw hw;
     return vooc::rx_command(hw, first_timeout_us);
 }
 
 K2_HOT bool tx_reply(std::uint16_t word) {
-    if (!g_dwt) return false;
+    if (!g_st.dwt) return false;
     MaskedSpan m;
     SlaveHw hw;
     return vooc::tx_reply(hw, word);
@@ -251,7 +256,7 @@ K2_HOT bool tx_reply(std::uint16_t word) {
 
 K2_HOT EdgeCount count_dp_edges(std::uint32_t window_us) {
     EdgeCount c{0, 0};
-    if (!g_dwt) return c;
+    if (!g_st.dwt) return c;
     MaskedSpan m;
     const std::uint32_t t0 = cyc(), limit = window_us * kCyclesPerUs;
     bool a = p::sw_pa7.read(), b = p::sw_pb0.read();
@@ -265,7 +270,7 @@ K2_HOT EdgeCount count_dp_edges(std::uint32_t window_us) {
 }
 
 void capture_dm(std::span<std::uint8_t> out, std::uint32_t period_us) {
-    if (!g_dwt) {
+    if (!g_st.dwt) {
         for (auto& b : out) b = 0;
         return;
     }
@@ -289,32 +294,32 @@ void discharge() {
 // Only move on from our own state: a session that took the lines meanwhile has rewritten them already.
 // Step 0 starts from the idle.
 bool dcp_probe_step(std::size_t i) {
-    if (i >= kDcpProbe.size() || g_drive != (i == 0 ? kIdle : kDcpProbe[i - 1])) return false;
+    if (i >= kDcpProbe.size() || g_st.drive != (i == 0 ? kIdle : kDcpProbe[i - 1])) return false;
     set_dp(kDcpProbe[i].dp);
     set_dm(kDcpProbe[i].dm);
     return true;
 }
 
 bool dcp_probe_end(std::size_t i) {
-    if (i >= kDcpProbe.size() || g_drive != kDcpProbe[i]) return false;
+    if (i >= kDcpProbe.size() || g_st.drive != kDcpProbe[i]) return false;
     idle();
     return true;
 }
 
 void start_reset() {
     discharge();
-    g_resetting = true;
-    g_reset_start_ms = systick::millis();
+    g_st.resetting = true;
+    g_st.reset_start_ms = systick::millis();
 }
 
-bool reset_busy() { return g_resetting; }
+bool reset_busy() { return g_st.resetting; }
 
 // A new session owns the lines: the reset hold must not rewrite them to passive idle underneath it.
-void cancel_reset() { g_resetting = false; }
+void cancel_reset() { g_st.resetting = false; }
 
 void poll() {
-    if (g_resetting && systick::millis() - g_reset_start_ms >= kResetHoldMs) {
-        g_resetting = false;
+    if (g_st.resetting && systick::millis() - g_st.reset_start_ms >= kResetHoldMs) {
+        g_st.resetting = false;
         idle();
     }
 }
