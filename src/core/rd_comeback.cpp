@@ -29,7 +29,20 @@ using rdintent::IntentKind;
 // The SRAM retention probe (BootLook::sram_words): a fixed pattern in .noinit, counted and rewritten at the top of every begin().
 __attribute__((section(".noinit"), used)) std::uint32_t g_probe[kProbeWords];
 constexpr std::uint32_t probe_word(std::size_t i) { return 0x6B32A55Au ^ (static_cast<std::uint32_t>(i) * 0x9E3779B1u); }
-BootLook g_look;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool pending = false;          // comeback boot, no verdict yet
+    bool vouched = false;          // the judge vouched for this comeback (caps seen in time)
+    bool spoof = false;            // arm() armed the recorded identity
+    bool rp_seen = false;
+    bool dirty = false;            // the follower's record is not on the volume yet
+    std::uint32_t rp_look = 0;
+    BootLook look{};
+    Intent found{};                  // what begin() read (None unless this boot is a comeback)
+    rdintent::Follower follower{};
+    ctcable::Choice run_cable{};
+};
+constinit ModuleState g_st;
 
 std::uint8_t probe_take() {
     std::uint8_t n = 0;
@@ -46,15 +59,6 @@ bool save_marker(const Intent& in) { return rdintent::save(fs::instance(), in); 
 constexpr std::uint32_t kQuietMs = 300;      // PD link quiet before a flash write (as the black box persister)
 constexpr std::uint32_t kRpLookEveryMs = 50; // the Rp comparator look is a few I2C transactions: not on every pass
 
-Intent g_found;                  // what begin() read (None unless this boot is a comeback)
-bool g_pending = false;          // comeback boot, no verdict yet
-bool g_vouched = false;          // the judge vouched for this comeback (caps seen in time)
-bool g_spoof = false;            // arm() armed the recorded identity
-bool g_rp_seen = false;
-std::uint32_t g_rp_look = 0;
-rdintent::Follower g_follower;
-bool g_dirty = false;            // the follower's record is not on the volume yet
-ctcable::Choice g_run_cable{};
 
 const char* kind_name(IntentKind k) {
     return k == IntentKind::Session ? K2_P("session") : k == IntentKind::Reattach ? K2_P("reattach") : k == IntentKind::Rescan ? K2_P("rescan") : "none";
@@ -74,9 +78,9 @@ bool host_powered_now() {
 }
 
 void release() {
-    g_pending = false;
-    if (g_spoof) emk_spoof::disarm();
-    g_spoof = false;
+    g_st.pending = false;
+    if (g_st.spoof) emk_spoof::disarm();
+    g_st.spoof = false;
     fusb302::ra_set(false);
     fusb302::self_power_drop();
     save_marker({});
@@ -97,14 +101,14 @@ void release() {
 }
 
 bootmode::Mode begin(bootmode::Mode keys, bool warm) {
-    g_look.sram_words = probe_take();
+    g_st.look.sram_words = probe_take();
     if (!rdintent::reads_marker(keys, warm)) return keys;
     fs::Fs& f = fs::instance();
     if (f.mount() != fs::Err::Ok) return keys;   // never formats here: the ordinary init does, after the Rd is decided
     const Intent in = rdintent::load(f);
-    g_look.looked = true;
-    g_look.kind = in.kind;
-    g_look.pin = in.pin;
+    g_st.look.looked = true;
+    g_st.look.kind = in.kind;
+    g_st.look.pin = in.pin;
     // The backup domain says whether this cold boot is the marker's comeback or a stale leftover: the session record the last boot
     // wrote survived this reset's dark (a charger's VBUS cut under a self-powered K2: a short dark). A bare unplug and a wait leave
     // the marker but not the backup registers, so that next plain boot stays passive - no Rd for whatever is on the port now
@@ -115,66 +119,66 @@ bootmode::Mode begin(bootmode::Mode keys, bool warm) {
         K2LOG("[RDI] record %s pin=%u ignored: the backup registers did not survive this boot (a stale record)\n", kind_name(in.kind),
               static_cast<unsigned>(in.pin));
     const bool host = in.kind != IntentKind::None && host_powered_now();
-    g_look.canary = canary;
-    g_look.host = host;
+    g_st.look.canary = canary;
+    g_st.look.host = host;
     K2LOG("[RDI] boot look: record %s pin=%u canary=%d host=%d sram=%u/%u\n", kind_name(in.kind), static_cast<unsigned>(in.pin),
-          canary ? 1 : 0, host ? 1 : 0, static_cast<unsigned>(g_look.sram_words), static_cast<unsigned>(kProbeWords));
+          canary ? 1 : 0, host ? 1 : 0, static_cast<unsigned>(g_st.look.sram_words), static_cast<unsigned>(kProbeWords));
     if (host) K2LOG("[RDI] record %s pin=%u ignored: a USB host powers this boot (aux rail up), plain boot stays passive\n", kind_name(in.kind),
                     static_cast<unsigned>(in.pin));
     const bootmode::Mode mode = rdintent::boot_mode(keys, warm, in, host, canary);
-    g_pending = mode != keys;
-    if (g_pending) g_found = in;
+    g_st.pending = mode != keys;
+    if (g_st.pending) g_st.found = in;
     return mode;
 }
 
-bool pending() { return g_pending; }
-const Intent& found() { return g_found; }
-bool planned_reattach() { return rdintent::planned_reattach(g_found.kind); }
+bool pending() { return g_st.pending; }
+const Intent& found() { return g_st.found; }
+bool planned_reattach() { return rdintent::planned_reattach(g_st.found.kind); }
 
 void early() {
-    if (g_pending && g_found.cable.kind != ctcable::Kind::Off) fusb302::self_power_early_ra();
+    if (g_st.pending && g_st.found.cable.kind != ctcable::Kind::Off) fusb302::self_power_early_ra();
 }
 
 void arm() {
-    if (!g_pending) return;
-    K2LOG("[RDI] comeback boot: %s pin=%u cable=%u/%u\n", kind_name(g_found.kind), static_cast<unsigned>(g_found.pin),
-          static_cast<unsigned>(g_found.cable.kind), static_cast<unsigned>(g_found.cable.seq));
-    if (g_found.cable.kind == ctcable::Kind::Off) return;
-    g_spoof = arm_identity(g_found.cable);
-    if (g_spoof && fusb302::ra_set(true)) return;
-    K2LOG("[RDI] identity not armed (spoof=%d); Rd kept, no Ra\n", g_spoof ? 1 : 0);
-    if (g_spoof) emk_spoof::disarm();
-    g_spoof = false;
+    if (!g_st.pending) return;
+    K2LOG("[RDI] comeback boot: %s pin=%u cable=%u/%u\n", kind_name(g_st.found.kind), static_cast<unsigned>(g_st.found.pin),
+          static_cast<unsigned>(g_st.found.cable.kind), static_cast<unsigned>(g_st.found.cable.seq));
+    if (g_st.found.cable.kind == ctcable::Kind::Off) return;
+    g_st.spoof = arm_identity(g_st.found.cable);
+    if (g_st.spoof && fusb302::ra_set(true)) return;
+    K2LOG("[RDI] identity not armed (spoof=%d); Rd kept, no Ra\n", g_st.spoof ? 1 : 0);
+    if (g_st.spoof) emk_spoof::disarm();
+    g_st.spoof = false;
     fusb302::ra_set(false);   // drops the early Ra too
 }
 
 bool judge_step(std::uint32_t ms) {
-    if (!g_pending) return false;
+    if (!g_st.pending) return false;
     rdintent::Watch w;
     w.ms = ms;
     w.caps_seen = fusb302::sink_status().state != pd::SinkState::Idle;
-    if (!w.caps_seen && ms >= rdintent::kNoRpMs && !g_rp_seen && ms - g_rp_look >= kRpLookEveryMs) {
-        g_rp_look = ms;
-        g_rp_seen = fusb302::rp_on_line();
+    if (!w.caps_seen && ms >= rdintent::kNoRpMs && !g_st.rp_seen && ms - g_st.rp_look >= kRpLookEveryMs) {
+        g_st.rp_look = ms;
+        g_st.rp_seen = fusb302::rp_on_line();
     }
-    w.rp_seen = g_rp_seen;
+    w.rp_seen = g_st.rp_seen;
     switch (rdintent::judge(w)) {
     case rdintent::Verdict::Wait: return false;
     case rdintent::Verdict::Vouched:
-        g_pending = false;
-        g_vouched = true;
+        g_st.pending = false;
+        g_st.vouched = true;
         K2LOG("[RDI] comeback vouched after %u ms (caps seen)\n", static_cast<unsigned>(ms));
         return false;
     case rdintent::Verdict::Release: break;
     }
     K2LOG("[RDI] comeback released after %u ms (%s): Rd, Ra, spoof and record dropped\n", static_cast<unsigned>(ms),
-          g_rp_seen ? K2_P("no capabilities") : K2_P("no source"));
+          g_st.rp_seen ? K2_P("no capabilities") : K2_P("no source"));
     release();
     return true;
 }
 
 void poll() {
-    if (g_pending) return;
+    if (g_st.pending) return;
     const std::uint8_t pin = fusb302::pin_rd();
     rdintent::Follower::Sample s;
     s.pinned = pin == 1 || pin == 2;
@@ -182,11 +186,11 @@ void poll() {
     s.ready = fusb302::sink_status().state == pd::SinkState::Ready;
     s.host = usb::configured();
     s.sink_downstream = fusb302::sink_downstream();
-    s.cable = g_run_cable;
-    if (g_follower.update(s) == rdintent::Follower::Act::Apply) g_dirty = true;
-    if (!g_dirty || pdtrace::since_activity_ms() < kQuietMs) return;
-    g_dirty = false;
-    const Intent& want = g_follower.wanted();
+    s.cable = g_st.run_cable;
+    if (g_st.follower.update(s) == rdintent::Follower::Act::Apply) g_st.dirty = true;
+    if (!g_st.dirty || pdtrace::since_activity_ms() < kQuietMs) return;
+    g_st.dirty = false;
+    const Intent& want = g_st.follower.wanted();
     const std::uint32_t t0 = systick::millis();
     const bool ok = save_marker(want);
     K2LOG("[RDI] marker %s: %s pin=%u cable=%u/%u (%s, %u ms)\n", want.kind == IntentKind::None ? K2_P("removed") : K2_P("written"),
@@ -194,12 +198,12 @@ void poll() {
           static_cast<unsigned>(want.cable.seq), ok ? "ok" : K2_P("FAILED"), static_cast<unsigned>(systick::millis() - t0));
 }
 
-void set_run_cable(ctcable::Choice cable) { g_run_cable = cable; }
+void set_run_cable(ctcable::Choice cable) { g_st.run_cable = cable; }
 
 void drop_identity() {
-    if (!g_spoof || g_found.kind == IntentKind::Rescan) return;   // a presented read's identity: the Link's read drops the Ra (Ui::present_poll)
+    if (!g_st.spoof || g_st.found.kind == IntentKind::Rescan) return;   // a presented read's identity: the Link's read drops the Ra (Ui::present_poll)
     emk_spoof::disarm();
-    g_spoof = false;
+    g_st.spoof = false;
     fusb302::ra_set(false);
     K2LOG("[RDI] comeback identity dropped: no run took it over\n");
 }
@@ -213,8 +217,8 @@ bool begin_reattach(ctcable::Choice cable) {
 }
 
 void end_reattach() {
-    g_follower.forget();   // the volume holds the Reattach: the follower's next look writes the session over it
-    g_dirty = false;
+    g_st.follower.forget();   // the volume holds the Reattach: the follower's next look writes the session over it
+    g_st.dirty = false;
 }
 
 bool begin_rescan(ctcable::Choice cable) {
@@ -225,8 +229,8 @@ bool begin_rescan(ctcable::Choice cable) {
     return rdintent::load(fs::instance()) == in;
 }
 
-const BootLook& boot_look() { return g_look; }
+const BootLook& boot_look() { return g_st.look; }
 
-bool rescan_landing() { return rescanbridge::lands_on_page(g_found.kind, g_vouched ? rdintent::Verdict::Vouched : rdintent::Verdict::Wait); }
+bool rescan_landing() { return rescanbridge::lands_on_page(g_st.found.kind, g_st.vouched ? rdintent::Verdict::Vouched : rdintent::Verdict::Wait); }
 
 }  // namespace k2::rdcomeback
