@@ -13,7 +13,8 @@ RUN3 = json.loads((Path(__file__).parent / "fixtures" / "charger_run3_baseus.jso
 
 def test_run3_compact_lines():
     text = charger_summary.summarize(RUN3)
-    assert "11 pass, 2 fail, 19 skip" in text
+    # the never-offered EPR / AVS placeholders are no skip (the device's Results header leaves them out): 19 - 3
+    assert "11 pass, 2 fail, 16 skip" in text
     assert "- PD: 5V 3A, 9V 3A, 12V 3A, 15V 3A, 20V 3.35A, all pass" in text
     assert "- PPS 5-11V 5A: 5V ✓, 5→8V ✓, 8→11V ✓, 11→8V ✗ aborted at 9.19 V, 8→5V skipped" in text
     assert "- PPS 5-21V 3.2A: 5V ✓, 5→13V ✓, 13→21V ✓, 21→13V ✗ aborted at 15.69 V, 13→5V skipped" in text

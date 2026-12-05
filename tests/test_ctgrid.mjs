@@ -580,3 +580,10 @@ test("Light run: advertised PD/PPS/AVS steps roll up as pass, not skip; light-ru
   assert.deepEqual([t.pass, t.fail, t.adv, t.noted, t.skip], [1, 0, 4, 6, 1]);
   assert.equal(CtGrid.tallyText(t), "1 pass · 0 fail · 6 listed · 1 skip");
 });
+
+test("the tally's skip leaves out the never-offered PD placeholders, as the device's Results header does", () => {
+  // baseus(): EPR, SPR AVS and EPR AVS never offered (the "No offer" row); the real skips: a PPS point, QC2, QC3, an FCP level
+  const t = CtGrid.tallyOf(baseus());
+  assert.equal(t.skip, 4);
+  assert.equal(CtGrid.tallyText(t), "11 pass · 3 fail · 4 skip");
+});

@@ -1927,6 +1927,31 @@ static void test_not_offered_steps_are_not_counted_as_skips() {
     const std::string want = std::to_string(skip) + "S";   // a count and its letter in every width
     check_text_at(kSmall, 4, want, kDim, kBg, (cols - 1) * pitch + 16);
 }
+// The header's S counts the steps whose VerdictCell is a skip: a Light run's listing (result_layout::noted, a Pass or Noted cell)
+// is no skip, the same count as the summary line (charger_summary.py) and the web tally (QA 2026-12-05: "1S" beside "2 skip").
+static void test_light_listing_is_not_counted_as_skips() {
+    six_pdo_fixture();
+    Ui ui; open(ui);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    ui.tick(t); t += 200; ui.tick(t); t += 200;
+    settle(ui, t);
+    const auto& r = ui.charger_test_results();
+    unsigned caution = 0, skip = 0, listed = 0;
+    for (const auto& s : r.steps()) {
+        caution += result_layout::caution(s, r.sweep_view());
+        listed += result_layout::noted(s);
+        skip += s.verdict == ct::Verdict::Skip && !result_layout::never_offered(s) && !result_layout::noted(s);
+    }
+    CHECK_EQ(listed > 0, true);   // the Light run listed offers, or the check below proves nothing
+    const int cols = caution ? 4 : 3, pitch = kTwinContentW / cols;
+    check_text_at(kSmall, 4, std::to_string(skip) + "S", kDim, kBg, (cols - 1) * pitch + 16);
+}
 // The family Steps pages of a source that offers fixed 5/9/15/20 V, two PPS ranges, SPR AVS and EPR fixed 28 V, behind a converter
 // that follows every request (a clean PD-only run with the sweep on): every Results line opened, at the four rotations, plus the
 // list scrolled. K2_DUMP=dir writes dir/k2_fam_rot<r>_line<k>[_scrolled].panel (tools/panel2png.py makes the PNGs); without K2_DUMP
@@ -8229,6 +8254,7 @@ int main() {
     test_preflight_wrong_voltage_under_pdo1_contract_is_logged();
     test_the_running_counter_counts_executed_rows_like_the_bar();
     test_not_offered_steps_are_not_counted_as_skips();
+    test_light_listing_is_not_counted_as_skips();
     test_family_steps_scenes();
     test_a_long_family_list_scrolls_under_its_header();
     test_a_voltage_fold_reads_as_a_caution();

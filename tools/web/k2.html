@@ -5681,7 +5681,13 @@ var CtGrid = (function () {
   function toneOf(s) { var t = tally(); count(t, s); return rollUp(t); }
   // A run's counts over the remote's rows, and their words in the device's order (pass, fail, caution, listed, skip): pass and fail
   // always, the others when not zero. adv is the tone's alone, never a word.
-  function tallyOf(rows) { var t = tally(); (rows || []).forEach(function (r, i) { if (r) count(t, norm(r, i)); }); return t; }
+  // A PD kind the source never offered (result_layout::never_offered, the "No offer" row) is no skip: the device's header leaves it out.
+  function neverOffered(s) { return s.result === "skip" && s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s); }
+  function tallyOf(rows) {
+    var t = tally();
+    (rows || []).forEach(function (r, i) { if (!r) return; var s = norm(r, i); if (!neverOffered(s)) count(t, s); });
+    return t;
+  }
   function tallyText(t) {
     var p = [t.pass + " pass", t.fail + " fail"];
     if (t.capped) p.push(t.capped + " caution");
