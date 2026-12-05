@@ -45,6 +45,8 @@ struct ModuleState {
     bool hid_quiet = false;   // a trace push session owns the IN endpoint (set_hid_quiet)
     bool vendor_was_mounted = false;
     bool vendor_pending = false;        // frames written to the TX FIFO and not yet handed to the endpoint
+    bool log_off{};                     // log_enable(false); stored inverted so zero = on
+    bool hid_off{};                     // the build's mode has no HID function (init() copies !usbcfg::current.hid)
     TxQueue<kQueueSize, kSlotSize> queue{};
     Route route = Route::Hid; // where remote frames go (set_reply_route)
     remote::FrameAssembler assembler{};   // bulk OUT byte stream -> 64-byte request frames
@@ -53,10 +55,8 @@ struct ModuleState {
     Tap bus_tap = nullptr;
 };
 constinit ModuleState g_st;
-bool g_log_on = true;
 #if K2_SCREENSHOT
 #endif
-bool g_hid_on = true;       // the build's mode has the HID function (init() copies usbcfg::current.hid)
 #if K2_WEBUSB
 #endif
 
@@ -166,8 +166,8 @@ void init() {
 #if K2_NET
     if (usbcfg::current.net) net::init();
 #endif
-    g_hid_on = usbcfg::current.hid;
-    g_st.route = g_hid_on ? Route::Hid : Route::Vendor;
+    g_st.hid_off = !usbcfg::current.hid;
+    g_st.route = !g_st.hid_off ? Route::Hid : Route::Vendor;
     g_st.started = true;
 }
 
@@ -343,7 +343,7 @@ K2_HOT void log(std::string_view msg) {
     g_st.ring.push(msg.substr(0, kSlotSize - 1));   // what the HID line would carry
     if (g_tap) g_tap(msg.substr(0, kSlotSize - 1));
     // Log text is HID-only: no HID function (WebUSB modes) or the remote talking over the vendor pipe means no queue.
-    if (!g_log_on || g_st.hid_quiet || !g_hid_on || g_st.route == Route::Vendor) return;
+    if (g_st.log_off || g_st.hid_quiet || g_st.hid_off || g_st.route == Route::Vendor) return;
     std::array<std::uint8_t, kSlotSize> slot{};
     std::copy_n(msg.begin(), std::min(msg.size(), kSlotSize - 1), slot.begin());
     push(slot, true);
@@ -383,8 +383,8 @@ void set_cdc_hold(bool) {}
 bool cdc_hold() { return false; }
 #endif
 
-void log_enable(bool on) { g_log_on = on; }
-bool log_enabled() { return g_log_on; }
+void log_enable(bool on) { g_st.log_off = !on; }
+bool log_enabled() { return !g_st.log_off; }
 void set_hid_quiet(bool on) { g_st.hid_quiet = on; }
 bool hid_quiet() { return g_st.hid_quiet; }
 
