@@ -240,7 +240,59 @@ static void test_widgets() {
     CHECK_STR(fail_short(fc::Fail::NoAnswer), "no answer");
     CHECK_STR(fail_long(fc::Fail::NoAnswer), "No answer to either wake");   // the footer's 27 cells: the card adds ", unloaded"
 }
+// The merged list (user 2026-12-05): PD offers first (one NoPd row without them), then Scan and the nine FC modes. A pick is
+// its kind and index, so a re-advertised PD list moves the FC rows without changing what is picked.
+static void test_list_map() {
+    CHECK_EQ(list_rows(7), 7 + kEntries);
+    CHECK_EQ(list_rows(0), 1 + kEntries);
+    CHECK_EQ(int(pick_at(0, 7).kind), int(Pick::Pd));
+    CHECK_EQ(int(pick_at(6, 7).index), 6);
+    CHECK_EQ(int(pick_at(7, 7).kind), int(Pick::Fc));
+    CHECK_EQ(int(pick_at(7, 7).index), 0);               // Scan: first of the fast-charge rows
+    CHECK_EQ(int(pick_at(7 + kEntries - 1, 7).index), kEntries - 1);
+    CHECK_EQ(int(pick_at(0, 0).kind), int(Pick::NoPd));
+    CHECK_EQ(int(pick_at(1, 0).kind), int(Pick::Fc));
+    CHECK_EQ(int(pick_at(99, 7).index), kEntries - 1);    // clamped to the last row
+    CHECK_EQ(int(pick_at(-3, 7).kind), int(Pick::Pd));
+    CHECK_EQ(row_of({Pick::Fc, 2}, 7), 9);
+    CHECK_EQ(row_of({Pick::Fc, 2}, 3), 5);               // the same pick after a shorter list
+    CHECK_EQ(row_of({Pick::Fc, 2}, 0), 3);
+    CHECK_EQ(row_of({Pick::Pd, 4}, 7), 4);
+    CHECK_EQ(row_of({Pick::Pd, 4}, 2), 0);               // that offer went: the top row
+    CHECK_EQ(row_of({Pick::NoPd, 0}, 5), 0);
+    CHECK_EQ(row_of({Pick::Pd, 0}, 0), 0);
+    CHECK_EQ(first_fc_row(7), 7);
+    CHECK_EQ(first_fc_row(0), 1);
+}
+
+// select(): the list sets the FC draft directly; only from Pick, the default target clamped, any arm dropped.
+static void test_select() {
+    Model m;
+    m.select(2);
+    CHECK_EQ(m.sel(), 2);
+    CHECK_EQ(m.target_mv(), 9000);
+    m.select(99);
+    CHECK_EQ(m.sel(), kEntries - 1);
+    CHECK_EQ(m.target_mv(), 5000);                       // SVOOC65: 5 V only
+    m.select(-1);
+    CHECK_EQ(m.sel(), 0);
+    CHECK_EQ(m.scan_selected(), true);
+    m.set_ceiling(5000);
+    m.select(4);                                         // AFC 9/12 V: nothing under a 5 V ceiling
+    CHECK_EQ(m.available(), false);
+    CHECK_EQ(m.available_at(4), false);
+    CHECK_EQ(m.available_at(1), true);                   // QC2 keeps its 5 V level
+    CHECK_EQ(m.available_at(2), true);                   // a range is never blocked
+    m.set_ceiling(kNoCeilingMv);
+    m.select(1);
+    event(m, Button::Ok);
+    CHECK_EQ(int(m.stage()), int(Stage::Edit));
+    m.select(3);
+    CHECK_EQ(m.sel(), 1);                                // not while a stage is open
+}
+
 int main() {
+    test_list_map(); test_select();
     test_pick_edit(); test_levels_fixed(); test_confirmation(); test_retarget_stop();
     test_scan_labels(); test_strip_words(); test_release(); test_widgets();
     return test_report("test_ui_trigger");

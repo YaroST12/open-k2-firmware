@@ -5,6 +5,7 @@
 // tools/panel2ascii.py. This is the fast design-iteration loop: edit src/ui*.cpp, rebuild this host
 // test, re-render, no flashing needed. Run: K2_DUMP=host-build make host-build/test_ui_mockup && ./host-build/test_ui_mockup
 #include "test_util.h"
+#include "trigger_nav.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
 #include "k2/battery/battery_hw.hpp"
@@ -945,6 +946,55 @@ int main() {
         for (int i = 0; i < 3; i++) pl.tick(tp += 100);
         render(pl, tp, "pdlimit_link_chip");
         g_stub.lim = {};
+    }
+
+    // Trigger (runs/ui-trigger): the merged list (PD offers, then Scan and the FC modes), the shared Value / Confirm / Live
+    // screens for FC and for PD, then the list with a load behind the K2 and with no PD offers.
+    {
+        fixture();
+        g_stub.pm.vbus_mv = 5020; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;   // nothing on the far port
+        g_stub.link_inline = false;
+        g_stub.contract = {};
+        static Ui tg;
+        tg.init(0);
+        tg.configure_rotation(false, rot_pages());
+        uint32_t tt = 1000;
+        const auto key = [&](Button b, ButtonEvent e = ButtonEvent::Short) { tg.on_button(b, e, tt += 100); };
+        tg.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Trigger), tt += 100); render(tg, tt, "trigger");
+        to_fc(tg, 2, tt += 100); render(tg, tt, "trigger_fc");                           // QC3
+        key(Button::Ok); render(tg, tt, "trigger_value_fc");
+        key(Button::Ok); render(tg, tt, "trigger_confirm_fc");
+        key(Button::Ok); render(tg, tt, "trigger_armed_fc");
+        key(Button::Ok);
+        g_stub.fc_state = static_cast<int>(fc::State::Active); g_stub.fc_proto = static_cast<int>(fc::Proto::Qc3);
+        g_stub.fc_target_mv = 9000; g_stub.pm.vbus_mv = 9020; g_stub.pm.current_ma = 1240;
+        render(tg, tt, "trigger_live_fc");
+        key(Button::Back);                                                               // Stop: the release monitor
+        render(tg, tt, "trigger_release_fc");
+        g_stub.fc_state = 0; g_stub.pm.vbus_mv = 5010; g_stub.pm.current_ma = 0;
+        for (int n = 0; n < 60; ++n) tg.tick(tt += 100);                                 // safe, the toast gone
+        for (int i = 0; i < 24 && !(tg.trigger_page()->pick().kind == trig::Pick::Pd && tg.trigger_page()->pick().index == 6); i++)
+            key(Button::Minus);                                                          // PPS 3.3-20V
+        render(tg, tt, "trigger_pd");
+        key(Button::Ok); render(tg, tt, "trigger_value_pd");
+        key(Button::Minus, ButtonEvent::Long); key(Button::Ok); render(tg, tt, "trigger_current_pd");
+        key(Button::Ok); render(tg, tt, "trigger_confirm_pd");
+        key(Button::Ok); render(tg, tt, "trigger_armed_pd");
+        key(Button::Ok);
+        g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 7;
+        g_stub.sink.mv = 19000; g_stub.sink.ma = 5000;
+        g_stub.pm.vbus_mv = 18980; g_stub.pm.current_ma = 2310;
+        render(tg, tt, "trigger_live_pd");
+        key(Button::Back);                                                               // Stop: released, still Live
+        g_stub.sink = {}; g_stub.pm.vbus_mv = 5010; g_stub.pm.current_ma = 0;
+        key(Button::Back);                                                               // the list
+        tg.goto_page(static_cast<uint8_t>(Page::Home), tt += 100);
+        g_stub.caps.num_pdos = 0; g_stub.caps.valid = false;
+        tg.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::PdTrigger), tt += 100); render(tg, tt, "trigger_nopd");   // the old id
+        g_stub.caps.num_pdos = 7; g_stub.caps.valid = true;
+        g_stub.pm.current_ma = 1834; g_stub.trig_refusal = pd::TriggerRefusal::Inline;   // a sink behind the K2
+        for (int n = 0; n < 8; ++n) tg.tick(tt += 100);
+        render(tg, tt, "trigger_load");
     }
 
     printf("mockups dumped\n");

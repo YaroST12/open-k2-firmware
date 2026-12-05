@@ -1537,6 +1537,17 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **One Trigger tool: PD offers and FC modes in one list** (2026-12-05, `k2/ui-trigger` 9b253950 + d073d1cc from `k2/integ`
+  7ea84ca6; full `make -j6 K2_WERROR=1 test` passes, ARM `docker-build K2_WERROR=1` ok, **not verified on hardware**). text 748984 ->
+  745944 B (-3040 B), bss 0. Lab `runs/ui-merge/lab.html`; user decisions 2026-12-05: Scan heads the FC rows after the PD/PPS/AVS offers (2 px divider);
+  one Value, Confirm and Live screen for both sides; FC Live reads Offer / Asked / Got / Resets `n/a` (the 10 s VBUS trace is gone); a fifth Live row, State, reads
+  Requesting / Ready / Holding / Released plain and Rejected / Hard reset in kError (coordinator 2026-12-05, no toast).
+  Stop before retreat, the scan grid and the release monitor are unchanged. `Menu::PdTrigger` stays an alias (`k2_remote page
+  pdtrigger`, the web); tool slot 1 retired; rail `TRIGGER`. Renders `runs/ui-trigger/sheet.png`. HW check: Tools > Trigger with a PD
+  charger lists the offers, the divider, Scan, then the FC modes; a PD row: Value (V, then A for PPS/AVS), Confirm (two OK), Live with
+  Back = Stop releasing to 5V, a second Back to the list; an FC row (QC3 charger): Value, Confirm, Live (Asked/Got), Back = Stop; Scan
+  shows the grid; a load on the other port blocks the rows (note); `k2_remote page trigger` and `page pdtrigger` both open it; all 4
+  rotations; heartbeat `stack_free`.
 - **fusb302 driver state in one struct (size lever 5)** (2026-12-05, `k2/fusb302-state` 518dbea8..100b73ef from `k2/integ` 6e887278;
   full `make -j6 K2_WERROR=1 test`, ARM `docker-build K2_WERROR=1`, K2_SELFTEST=1 links; not run on a K2). Every file-scope global of
   fusb302.cpp / fusb302_cold.cpp, the placement buffers and function statics included, is a member of one constinit `detail::g_st`

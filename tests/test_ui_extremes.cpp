@@ -347,13 +347,14 @@ static void test_live_measurements() {
     CHECK_EQ(g_stub.requests, 1);
     g_stub.sink.state = pd::SinkState::Ready;
     g_stub.sink.held = true;
-    struct Measurement { int32_t ma; const char *text; const Font *font; int y; };
+    // The Got row (row 2 of the Live table, y42): measured V, then A; a reading sheds decimals so the row never cuts.
+    struct Measurement { int32_t ma; const char *text; };
     const Measurement cases[] = {
-        {9990, "9.99A", &kSmall, 109},
-        {10000, "10.00A", &kSmall, 109},
-        {123450, "123.45A", &kSmall, 109},
-        {INT32_MAX, "2147483.65A", &kSmall, 109},
-        {INT32_MIN, "2147483.65A", &kSmall, 109},
+        {9990, "9.99A"},
+        {10000, "10.00A"},
+        {123450, "123.5A"},
+        {INT32_MAX, "2147484A"},
+        {INT32_MIN, "2147484A"},
     };
     uint32_t now = 2000;
     for (const auto &value : cases) for (auto flow : {power::Flow::Forward, power::Flow::Reverse, power::Flow::Idle}) {
@@ -366,7 +367,9 @@ static void test_live_measurements() {
         for (uint8_t r = 0; r < 4; ++r) {
             ui.set_rotation(r, now);
             settle(ui, now);
-            check_text(ui, 84, value.y, 208, 129, *value.font, value.text, kAmp, kBg);   // the measured-A cell of the LIVE table
+            check_text(ui, 64, 45, 208, 65, kSmall, "5.00V", kVolt, kBg);
+            if (r % 2 == 0)   // portrait: a continued unit run keeps its native advance, so its x maps 1:1 only here
+                check_text(ui, 64 + 6 * int(kSmallAdvPx), 45, 208, 65, kSmall, value.text, kAmp, kBg);
             check_menu_mini(ui, mini);
             parity(ui, now);
         }
@@ -378,7 +381,7 @@ static void test_live_measurements() {
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, now);
         settle(ui, now);
-        check_text(ui, 84, 69, 208, 89, kSmall, "2147483.65V", kVolt, kBg);
+        check_text(ui, 64, 45, 208, 65, kSmall, "2147484V", kVolt, kBg);
         check_menu_mini(ui, "10.0A");   // amps slot: 10000 mA fits
         check_menu_mini(ui, "2147484V", true);   // volts slot: fmt3 formats INT32_MAX in OppRail
         parity(ui, now);

@@ -40,7 +40,7 @@ struct Entry {   // 16-bit fields: every value is under 20 V in mV (24 B a row, 
 };
 
 inline constexpr std::array<Entry, kEntries> kList = {{
-    {"SCAN",    fc::Proto::Qc2,         Kind::Scan,   0, {0, 0, 0, 0},                 0, 0, 0,         0},
+    {"Scan",    fc::Proto::Qc2,         Kind::Scan,   0, {0, 0, 0, 0},                 0, 0, 0,         0},
     {"QC2",     fc::Proto::Qc2,         Kind::Levels, 4, {5000, 9000, 12000, 20000},   0, 0, 0,         9000},
     {"QC3",     fc::Proto::Qc3,         Kind::Range,  0, {0, 0, 0, 0},                 3600, 20000, 200, 9000},
     {"QC3+",    fc::Proto::Qc3Plus,     Kind::Range,  0, {0, 0, 0, 0},                 3600, 12000, 200, 9000},
@@ -53,6 +53,27 @@ inline constexpr std::array<Entry, kEntries> kList = {{
 }};
 
 inline const Entry &entry(int i) { return kList[static_cast<std::size_t>(i < 0 ? 0 : i >= kEntries ? kEntries - 1 : i)]; }
+
+// The merged Trigger list (user 2026-12-05): the charger's PD offers (one blocked NoPd row without them), then Scan and the
+// nine FC modes. A pick is its kind and index, never its row: a re-advertised PD list moves the FC rows under the cursor.
+struct Pick {
+    enum Kind : uint8_t { Pd, NoPd, Fc } kind = Pd;
+    uint8_t index = 0;
+};
+inline int pd_rows(int pdos) { return pdos > 0 ? pdos : 1; }
+inline int list_rows(int pdos) { return pd_rows(pdos) + kEntries; }
+inline int first_fc_row(int pdos) { return pd_rows(pdos); }
+inline Pick pick_at(int row, int pdos) {
+    const int last = list_rows(pdos) - 1;
+    row = row < 0 ? 0 : row > last ? last : row;
+    if (row >= pd_rows(pdos)) return {Pick::Fc, static_cast<uint8_t>(row - pd_rows(pdos))};
+    return {pdos > 0 ? Pick::Pd : Pick::NoPd, static_cast<uint8_t>(row)};
+}
+// Where the pick sits now; a PD offer the list no longer has falls back to the top row.
+inline int row_of(Pick p, int pdos) {
+    if (p.kind == Pick::Fc) return pd_rows(pdos) + (p.index < kEntries ? p.index : kEntries - 1);
+    return p.kind == Pick::Pd && p.index < pdos ? p.index : 0;
+}
 
 class Model {
 public:
@@ -81,13 +102,24 @@ public:
     }
     bool needs_confirm() const { return scan_selected() || target_ > kSafeMv; }
     bool can_step() const { const Entry &e = entry(sel_); return (e.kind == Kind::Levels && e.n > 1) || e.kind == Kind::Range; }
-    bool available() const {
-        const auto &e = entry(sel_);
+    bool available() const { return available_at(sel_); }
+    // Entry i has something to apply under the ceiling (a Levels entry with every level above it does not).
+    bool available_at(int i) const {
+        const auto &e = entry(i);
         if (e.kind == Kind::Levels) {
-            for (int i = 0; i < e.n; ++i) if (e.mv[i] <= top()) return true;
+            const int c = ceil_ < kSafeMv ? kSafeMv : ceil_;
+            for (int k = 0; k < e.n; ++k) if (e.mv[static_cast<std::size_t>(k)] <= c) return true;
             return false;
         }
         return true;
+    }
+    // The merged list picks the entry directly (Pick only): its default target, clamped; any arm is dropped.
+    void select(int i) {
+        if (stage_ != Stage::Pick) return;
+        sel_ = i < 0 ? 0 : i >= kEntries ? kEntries - 1 : i;
+        target_ = entry(sel_).def;
+        clamp();
+        disarm();
     }
 
     // Clamp drafts to the monitor ceiling. Never rewrite an already-applied target; protocols
