@@ -216,7 +216,7 @@ cells (62 px each) toward the male-plug end, and the PC-link icon at the male-pl
 `opp_slot_rect`, `rail_text_dir`). Flipping 180 degrees never swaps which physical end holds the title or icon, while horizontal
 cells still read left-to-right. A masthead is the page's own name, the row or page you came from, upper case, shortened only when it
 does not fit: at most 8 characters, 5 with three step dots (`rail::Title`, `include/k2/ui/rail_title.hpp`: consteval, a compile-time
-width check, unique names; the Charger library cards and the Charger library rail say `RESULTS`, the cable read says `CABLE`).
+width check, unique names; the charger test Results say `RESULTS`, the Charger library says `CHG LIB` (beside `SINK LIB`), the cable read says `CABLE`).
 Shortened: `FAST CHG`, `PD REQ`, `BLK BOX`, `STRESS` (PD Stress), `PROBE` (Loop probe), `SYSTEM` (System state), `HOME BOX`, `AUTOROT`. Icons
 (`Icon`, 12x12) are always drawn at native pixel scale; a landscape viewport stretches fills around them, never the bitmap. Pills
 (chips, unit badges, the toast: `draw_pill_box`), verdict marks and leader dots too: native size from their mapped origin, the
