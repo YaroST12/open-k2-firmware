@@ -202,9 +202,6 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     k2::session::init();                    // backup registers: what the previous boot was doing (PD session record)
     {
         const k2::uiprefs::Prefs prefs = k2::uiprefs::stored();   // imports the old raw preferences page (usbcfg did the same above) ...
-#if K2_SCREENSHOT
-        k2::uiprefs::screenshot_enabled = prefs.screenshot;
-#endif
         k2::power::set_smoothing(prefs.smoothing);
         k2::fusb302::set_idle_wake(prefs.idle_wake);   // Settings > Wake sleeping port: default off, no Rd at idle
         k2::fusb302::set_vbus_source(&cable_probe_vbus_mv);   // the Ra probe at the end of a silent alone cable read

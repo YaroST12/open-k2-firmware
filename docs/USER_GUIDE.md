@@ -353,7 +353,6 @@ The **K2** page, the last of the ring. The top shows the firmware version, uptim
 | USB Link | opens a submenu | across boots |
 | Autorotate | Auto / Locked, opens a submenu | across boots |
 | Rotate buttons | On / Off | across boots |
-| Screenshot | On / Off (only in builds with screenshots) | across boots |
 | Smoothing | Off / Low / Medium / High | across boots |
 | Wake port | On / Off (default Off) | across boots |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
@@ -581,7 +580,6 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
 ### Other settings
 
 - **Rotate buttons**: ON makes the buttons follow the display orientation; OFF keeps the physical key meaning ("Follow the display" vs "Physical keys"). Remembered. Remote presses (`k2_remote.py press`, the dashboard, scripts) are not affected: plus is always next / down and minus previous / up, whatever the rotation or this setting, and the remote cannot trigger the rotation gesture.
-- **Screenshot**: ON allows remote and browser screen capture. Remembered. Turn it off if you do not want the screen readable over USB.
 - **Smoothing**: Off ("Raw readings"), Low ("Light calming"), Medium ("Balanced"), High ("Steady, slower"). OK cycles. Applied at once, remembered. It filters the display readings only, not the recorded data.
 - **Wake port**: OFF by default, and then the idle K2 presents no Rd and stays passive. ON lets an idle K2 hold its own Rd on one line at a time (2 s each) when that line reads like a sleeping source (about 3.0 to 3.3 V open, for example a splitter port with nothing plugged in), so the source can wake and the PD list appears without any pin. With it ON every waiting charger also sees the K2 as a sink for a moment, so turn it off again when you do not need it. It never acts during a charger test or a cable/source tool, and turning it off lets go of the line at once. Remembered.
 - **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Sweeps & voltage accuracy"). OK cycles Light, Medium, Deep. Remembered. The Depth row on the Tests step changes it too; that choice holds for every run until the next change or a reboot, which starts again from this setting. See [Test levels](#test-levels).
@@ -614,7 +612,7 @@ With HID on, from a computer:
 | `... state`, `... pdos`, `... emarker list`, `... cards list` | read data |
 | `... press ok`, `... press --long plus` | press buttons |
 | `... page home`, `... page tools` | switch page by name: `home`, `detail` (Numbers), `lines`, `graphs`, `ripple`, `connection` (Link), `tools`, `battery`, `diagnosis` (Log), `settings` (K2), or a tool such as `pdtrigger`, `spoof`, `pdspec` |
-| `... screenshot out.png --scale 2` | save the screen as a PNG (needs Screenshot ON) |
+| `... screenshot out.png --scale 2` | save the screen as a PNG |
 | `... fc scan`, `... pd request ...` | active triggers (above 5 V needs `--confirm`) |
 | `python3 tools/pd_trace.py live` | stream the Black Box |
 | `python3 tools/ct_start.py` | start a charger test remotely |
@@ -665,7 +663,7 @@ The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware
 | Item | Where | Notes |
 | :--- | :--- | :--- |
 | USB link choice | flash, `/usb.cfg` | off by default, applies after replug |
-| Screenshot on/off, Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep resolution, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
+| Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep resolution, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
 | Cable identity for the charger test | flash, `/cable.cfg` | remembered once picked (Off included); never written while the EPR 50 V 5 A default is in force |
 | Saved cables (up to 140) | flash | `k2_remote.py emarker` exports them as JSON |
 | Charger library (up to 64 cards) | flash | `k2_remote.py cards export` |

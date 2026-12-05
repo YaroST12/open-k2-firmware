@@ -472,7 +472,7 @@ Reply route(const RequestLine& rl, B& b, std::span<char> out) {
     }
     if (path == "/api/screenshot.bmp") {
         if (post) return error(out, 405, "GET only");
-        if (!b.screenshot_enabled()) return error(out, 503, "screenshot disabled in Settings");
+        if (!b.screenshot_enabled()) return error(out, 503, "screenshot not built in");
         return {200, Body::Bmp, 0};
     }
     if (path == "/api/state" || path == "/api/pdos" || path == "/api/ping") {

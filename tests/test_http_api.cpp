@@ -287,7 +287,7 @@ static void test_static_routes() {
     CHECK_EQ(run(f, "GET /api/screenshot.bmp HTTP/1.1\r\n\r\n").r.body == Body::Bmp, 1);
     CHECK_EQ(run(f, "GET /api/screenshot.bmp HTTP/1.1\r\n\r\n").r.status, 200);
     CHECK_EQ(f.shots, 0);   // the HID screenshot path is not used
-    f.shot_enabled = false;   // Settings > Screenshot off: no body, 503, nothing rendered
+    f.shot_enabled = false;   // a build without screenshots: no body, 503, nothing rendered
     const auto off = run(f, "GET /api/screenshot.bmp HTTP/1.1\r\n\r\n");
     CHECK_EQ(off.r.status, 503);
     CHECK_EQ(off.r.body == Body::Bmp, 0);

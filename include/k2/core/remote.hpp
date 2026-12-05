@@ -94,7 +94,7 @@ public:
     void debug_fault(uint8_t kind);   // DEBUG_FAULT: poll() returns Fault after the response
     uint8_t fault_kind() const { return fault_kind_; }
     uint8_t dfu_reset_mode() const { return dfu_mode_; }   // 0 sys, 1 iwdg
-    remote::Status screenshot();                // Busy while Settings > Screenshot is off or a capture is active
+    remote::Status screenshot();                // Busy while a capture is active
     void screenshot_opts(uint8_t flags) {
         shot_want_cdc_ = (flags & remote::kShotOptCdc) != 0;
         shot_want_packed_ = (flags & remote::kShotOptCdcPacked) != 0;

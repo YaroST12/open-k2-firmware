@@ -21,10 +21,6 @@ bool write_pref(Ui& ui, Id id, std::uint16_t v) {
     uiprefs::Prefs p = uiprefs::stored();
     const bool on = v != 0;
     switch (id) {
-    case Id::Screenshot:
-        p.screenshot = on;
-        uiprefs::screenshot_enabled = on;
-        break;
     case Id::Smoothing:
         p.smoothing = smoothing::preset_from_index(v);
         power::set_smoothing(p.smoothing);
@@ -59,7 +55,6 @@ setwire::Values read(const Ui& ui) {
     s.v[at(Id::UsbLink)] = setwire::usb_flags(usbcfg::stored());
     s.v[at(Id::Autorotate)] = static_cast<std::uint16_t>(ui.rotation_locked() ? 1u + ui.rotation() : 0u);
     s.v[at(Id::RotateButtons)] = ui.rotate_buttons() ? 1 : 0;
-    s.v[at(Id::Screenshot)] = K2_SCREENSHOT && uiprefs::screenshot_enabled ? 1 : 0;
     const unsigned sm = static_cast<unsigned>(power::smoothing_preset());
     s.v[at(Id::Smoothing)] = static_cast<std::uint16_t>(sm < smoothing::kPresetCount ? sm : 0);
     s.v[at(Id::WakePort)] = fusb302::idle_wake() ? 1 : 0;

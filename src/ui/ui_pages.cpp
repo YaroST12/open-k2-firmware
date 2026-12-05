@@ -883,9 +883,6 @@ enum class K2Row : uint8_t {
     UsbLink,
     Autorotate,
     RotateButtons,
-#if K2_SCREENSHOT
-    Screenshot,
-#endif
     Smoothing,
     IdleWake,
     TestLevel,
@@ -900,7 +897,7 @@ enum class K2Row : uint8_t {
     Count
 };
 constexpr int kK2Rows = static_cast<int>(K2Row::Count);
-// Checked in both builds (K2_SCREENSHOT 0 and 1): the page's public constants must follow the enum.
+// The page's public constants must follow the enum.
 static_assert(kK2Rows == SettingsPage::kRows);
 static_assert(static_cast<int>(K2Row::LegacyUnits) == SettingsPage::kUnitsRow);
 static_assert(static_cast<int>(K2Row::SweepDepth) == SettingsPage::kSweepRow);
@@ -924,11 +921,7 @@ constexpr bool is_value(K2Row r) {
 }
 constexpr bool is_toggle(K2Row r) {
     // Autorotate cycles on OK: a live -/+ editor under Rotate buttons swapped the keys at 180 under the user's thumb.
-    return r == K2Row::Autorotate || r == K2Row::RotateButtons || r == K2Row::IdleWake || r == K2Row::LegacyUnits
-#if K2_SCREENSHOT
-           || r == K2Row::Screenshot
-#endif
-        ;
+    return r == K2Row::Autorotate || r == K2Row::RotateButtons || r == K2Row::IdleWake || r == K2Row::LegacyUnits;
 }
 constexpr bool is_system(K2Row r) { return r >= K2Row::UsbState && r <= K2Row::Model; }
 
@@ -1095,9 +1088,6 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     static constexpr const char *kTitles[kK2Rows] = {
         K2_P("USB Link"), K2_P("Autorotate"), K2_P("Rotate buttons"),
-#if K2_SCREENSHOT
-        K2_P("Screenshot"),
-#endif
         K2_P("Smoothing"), K2_P("Wake port"), K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Sweep resolution"), K2_P("Long Back"),
         K2_P("Display"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
         K2_P("Home boxes"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
@@ -1159,9 +1149,6 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         break;
     }
     case K2Row::RotateButtons: set_toggle(self->ctx_.ui->rotate_buttons()); break;
-#if K2_SCREENSHOT
-    case K2Row::Screenshot: set_toggle(uiprefs::screenshot_enabled); break;
-#endif
     case K2Row::Smoothing: {
         const auto p = static_cast<unsigned>(power::smoothing_preset());
         const unsigned idx = p < smoothing::kPresetCount ? p : 0;
@@ -1394,17 +1381,11 @@ bool SettingsPage::on_event(Event e) {
             if (row == K2Row::IdleWake) {
                 p.idle_wake = !fusb302::idle_wake();
                 fusb302::set_idle_wake(p.idle_wake);
-            } else if (row == K2Row::LegacyUnits) {
+            } else {   // LegacyUnits
                 p.legacy_units = !uiprefs::legacy_units_shown;
                 uiprefs::legacy_units_shown = p.legacy_units;
                 ctx_.ui->charger_test_legacy_changed();
             }
-#if K2_SCREENSHOT
-            else {
-                p.screenshot = !uiprefs::screenshot_enabled;
-                uiprefs::screenshot_enabled = p.screenshot;
-            }
-#endif
             uiprefs::set(p);
         }
     } else {

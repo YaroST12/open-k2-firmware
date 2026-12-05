@@ -72,7 +72,7 @@
  *                  The journal format byte stays 5 either way (the file is additive). The host tests build it off by default and
  *                  on in a second pass (`make test-specrows`, host-build-rows/): it changes struct layouts, so never per object. */
 /* K2_SCREENSHOT  1 = screenshot capture (src/ui/capture.cpp, src/ui/rle565.cpp), remote Screenshot (0x0A), HTTP
- *                    /api/screenshot.bmp and Settings > Screenshot are built in.
+ *                    /api/screenshot.bmp are built in, always allowed (the Settings > Screenshot switch went 2026-12-05).
  *                0 = none of it (the default: saves the 1920 B strip buffer and ~3 KB Flash). Remote answers UnknownCmd
  *                    and screenshot_enabled() returns false. The host tests pass -DK2_SCREENSHOT=1 explicitly;
  *                    `make K2_SCREENSHOT=1` builds screenshot capture back in. */
