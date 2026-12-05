@@ -287,7 +287,7 @@ void Ui::feed_gravity(std::optional<orientation::Gravity> gravity, uint32_t now_
     if (!rotation_lock_ && changed) set_rotation(*changed, now_ms);
 }
 
-void Ui::configure_rotation(bool automatic, uint8_t rotation, bool store) {
+void Ui::configure_rotation(bool automatic, uint8_t rotation) {
     rotation_lock_ = !automatic;
     rotation_steps_ = 0;
     rotation_notice_until_ = 0;
@@ -295,7 +295,7 @@ void Ui::configure_rotation(bool automatic, uint8_t rotation, bool store) {
     rotation_notice_drawn_ = false;
     requested_rotation_ = automatic ? gravity_.rotation() : static_cast<uint8_t>(rotation & 3);
     K2LOG("[ROT] settings=%s degrees=%u\n", automatic ? "auto" : K2_P("manual"), unsigned(requested_rotation_) * 90);
-    if (store) store_orientation(requested_rotation_);
+    store_orientation(requested_rotation_);
 }
 
 void Ui::rotation_gesture(uint32_t now_ms) {

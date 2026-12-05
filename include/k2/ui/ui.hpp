@@ -161,12 +161,13 @@ public:
     void note_calibration(bool corrupt) { if (corrupt) notice_ = kCalibrationNotice; }
     void set_rotation(uint8_t rotation, uint32_t now_ms);
     uint8_t rotation() const { return orient_.rotation; }
+    uint8_t target_rotation() const { return requested_rotation_ < 4 ? requested_rotation_ : orient_.rotation; }   // a turn not painted yet
     bool rotation_locked() const { return rotation_lock_; }
     bool rotate_buttons() const { return rotate_buttons_; }
     void set_rotate_buttons(bool enabled);
     // Applied after event rendering so a changed viewport never mixes orientations in one draw.
     // set_rotate_buttons, configure_rotation and the +/- hold gesture store the result in the uiprefs record.
-    void configure_rotation(bool automatic, uint8_t rotation, bool store = true);   // store false: the K2 page's live editor step
+    void configure_rotation(bool automatic, uint8_t rotation);
     // Boot only, before init(): puts the remembered orientation settings in force so the first frame is already
     // drawn that way (manual = locked at `rotation`; automatic leaves the default until gravity says otherwise).
     // Writes nothing.

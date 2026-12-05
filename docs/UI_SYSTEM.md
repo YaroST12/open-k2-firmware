@@ -1066,18 +1066,20 @@ with dim section headings (`section_before`): settings, `Display`, `Home boxes`,
 The Memory, Display, Autorotate, Home boxes and Diag sub-pages are gone; their menu ids stay reserved and alias to their
 first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still land there.
 
-- **Value editor** (kit, `RowSpec::tail_edit`, logic in `include/k2/ui/value_edit.hpp`): Autorotate, Smoothing, Test level,
-  Sweep resolution, Long Back, Brightness, Dim after, Screen off after and Box 1-3. OK boxes the tail (1 px `kFocus` frame,
-  `kTicket` fill, arrows); `-` / `+` step and apply live, clamped at the list ends (the dead key dims); OK or BACK leaves and
+- **Value editor** (kit, `RowSpec::tail_edit`, logic in `include/k2/ui/value_edit.hpp`): Smoothing, Test level, Sweep resolution,
+  Long Back, Brightness, Dim after, Screen off after and Box 1-3. OK boxes the tail (1 px `kFocus` frame, `kTicket` fill,
+  arrows); `-` / `+` step and apply live, clamped at the list ends (the dead key dims); OK or BACK leaves and
   keeps the shown value (one flash write on close); long BACK leaves and goes on to its usual target. Strip: `Done`, `-`, `+`.
 - Two-value settings (Rotate buttons, Screenshot, Wake port, Huawei/Samsung) stay a plain OK toggle.
+- **Autorotate: OK cycles** Auto, Fixed 0, 90, 180, 270 and wraps, applied and stored at once (strip `Toggle`; -/+ move the
+  cursor). No editor: a live -/+ step under Rotate buttons swapped the keys at 180, so the next + stepped back (2026-12-05).
 - `Reset boxes` arms (`CONFIRM` tail on a caution tint), a second OK restores the defaults, any other key or the confirm
   window disarms. `Scrub storage` is an action row with a result toast (`Storage clean`, `Scrubbed N block(s)`, `Scrub failed`).
 - Memory rows show compact values (`memstat::row_short`, at most 13 chars) in the level colour; FS free opens the store
   note when low. System rows (USB state, resets, ISRs, log sent / dropped, FUSB302 with `no answer` / `VCONN trip` /
   `chip hot` in red, RX, poll gap, meter, model) are read-only; long OK on any of them shares the newest log as QR.
 
-Renders (`test_ui_mockup`): `settings`, `settings_sweep`, `k2_sweep_edit`, `k2_autorotate_edit`, `settings_longback`,
+Renders (`test_ui_mockup`): `settings`, `settings_sweep`, `k2_sweep_edit`, `k2_autorotate`, `settings_longback`,
 `k2_display`, `k2_brightness_edit`, `k2_screenoff_edit`, `k2_homeboxes`, `k2_box1_edit`, `k2_reset_armed`, `k2_memory_low`,
 `k2_scrub`, `diag`, `diag_vconn_ocp`, `diag_chip_hot`, `k2_system_end`, `settings_end`, `usblink`.
 
