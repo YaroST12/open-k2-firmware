@@ -350,6 +350,18 @@ constexpr bool spoof_demand(bool hook, bool inline_now, bool window, bool own_rd
 // the source sees the detach. Held contracts, negotiations in flight, Identify, Get_Source_Cap, a prepare and a run's own
 // Rd are all "engaged" and never time out. Before this the Ready contract kept Rd and Auto-CRC until a reboot.
 inline constexpr std::uint32_t kSinkIdleLingerMs = 30000;
+// A page with a PD stage open on the contract (Trigger's Value / Confirm / Live) touches it on every update: while fresh the
+// contract counts as engaged, so the linger cannot drop Rd under the user (hw-1205: the woken list aged out at Confirm).
+inline constexpr std::uint32_t kInUseMs = 1000;   // a few page ticks: a page that stops updating lets the linger run again
+class InUse {
+public:
+    void touch(std::uint32_t now) { at_ = now; seen_ = true; }
+    bool fresh(std::uint32_t now) const { return seen_ && now - at_ < kInUseMs; }
+    void reset() { seen_ = false; }
+private:
+    bool seen_ = false;
+    std::uint32_t at_ = 0;
+};
 
 class ContractLinger {
 public:

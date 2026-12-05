@@ -355,6 +355,7 @@ bool sink_hard_reset(bool lab_inline) {
 }
 bool sink_soft_reset() { g_stub.ps_soft_resets++; return g_stub.ps_soft_reset_ok; }
 void sink_keepalive_silence(pd::KaSilence k) { g_stub.ka_silence = k; }
+void sink_in_use() { g_stub.in_use_calls++; }
 void sink_set_cap(std::uint32_t mv) { g_stub.sink_cap = mv; }
 void sink_vbus(std::int32_t mv) { g_stub.sink_vbus = mv; }
 const pd::SinkStatus& sink_status() { return g_stub.sink; }

@@ -302,6 +302,7 @@ struct State {
     pd::fusberr::Tracker err{};
     pd::ScanPace scan_pace{};           // when the unattached CC scan runs (pd_scanpace.hpp)
     pd::ContractLinger contract_linger{};   // a contract nobody holds times out after kSinkIdleLingerMs
+    pd::InUse in_use{};                     // a page's PD stage on the contract (sink_in_use): engaged while fresh
     pd::RxStamp rxstamp{};          // the INT_N ISR's microsecond timestamp: the arrival time of the frame service() reads next
     pd::CapsLogGate caps_log{};     // keeps a repeating source's caps from flooding the K2LOG ring
     i2c::retry::NackGuard bus_guard{};
