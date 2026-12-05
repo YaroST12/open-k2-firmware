@@ -328,7 +328,7 @@ var K2Kit = (function () {
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test", resistance: "tools" };   // #resistance: the cable resistance page went in 1.4
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: "PD Spec", cards: "Charger results", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
+                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: "PD Spec", cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
   var PARENT = { lines: "numbers", ripple: "graph", charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
   var RING = ["home", "numbers", "graph", "link", "tools", "log", "k2"];
@@ -798,10 +798,9 @@ var K2Kit = (function () {
     (pdos || []).forEach(function (p) { w = Math.max(w, p.max_mw || 0); });
     return w ? Math.round(w / 1000) : null;
   }
-  function heroOfferW(pdos, meta) {
-    if (meta && (meta.epr_pdp_w || meta.pdp_w)) return Math.max(meta.epr_pdp_w || 0, meta.pdp_w || 0);
-    return maxOfferW(pdos);
-  }
+  // The Link Charger hero: the top mode of the list (the K2's offers::top_mode_mw), never the SCEDB PDP (user 2026-12-05: ZIMI 50W
+  // reads 45W). meta stays in the signature for the callers.
+  function heroOfferW(pdos, meta) { return maxOfferW(pdos); }
   // "8 PDO, PPS, AVS, EPR" from the list itself.
   function capsText(pdos) {
     if (!pdos || !pdos.length) return null;

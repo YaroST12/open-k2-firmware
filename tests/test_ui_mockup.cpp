@@ -309,6 +309,20 @@ int main() {
     kk(Button::Ok); kk(Button::Plus); kk(Button::Plus); render(ui, t, "k2_sweep_edit");   // Phone
     kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
     go_row(SettingsPage::kLongBackRow); render(ui, t, "settings_longback");
+    go_row(SettingsPage::kUnitsRow - 2); render(ui, t, "settings_wake");
+    {   // Test level: each level closed, then the editor open on it (Light < Medium < Deep)
+        static const char *const kLv[3][2] = {{"settings_level_light", "settings_level_light_edit"},
+                                              {"settings_level_medium", "settings_level_medium_edit"},
+                                              {"settings_level_deep", "settings_level_deep_edit"}};
+        go_row(SettingsPage::kUnitsRow - 1);
+        kk(Button::Ok); kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);   // Light
+        for (int l = 0; l < 3; l++) {
+            render(ui, t, kLv[l][0]);
+            kk(Button::Ok); render(ui, t, kLv[l][1]);
+            kk(Button::Plus); kk(Button::Ok);
+        }
+        kk(Button::Ok); kk(Button::Minus); kk(Button::Ok);   // back to Medium, the default
+    }
     go_row(SettingsPage::kUnitsRow); render(ui, t, "settings_units");
     uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();   // the fresh K2's default
     render(ui, t, "settings_units_off");

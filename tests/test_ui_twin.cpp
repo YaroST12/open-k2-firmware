@@ -124,10 +124,10 @@ void test_rows_and_footer() {
     CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
     CHECK_EQ(int(s.icon), int(Icon::Bolt));
     CHECK_EQ(int(s.marker_color), int(kOk));
-    s = plain_of(ui, 1);                              // the laptop sits on 5 V: amber Bolt icon
+    s = plain_of(ui, 1);                              // the laptop takes all 15 W at 5 V, the device the limit: green (user 2026-12-05)
     CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
     CHECK_EQ(int(s.icon), int(Icon::Bolt));
-    CHECK_EQ(int(s.marker_color), int(kCaution));
+    CHECK_EQ(int(s.marker_color), int(kOk));
     s = plain_of(ui, 2);                              // OP15, held back by the cable: amber Bolt icon
     CHECK_EQ(int(s.marker), int(kit::Marker::Icon));
     CHECK_EQ(int(s.icon), int(Icon::Bolt));

@@ -129,6 +129,43 @@ void test_is_full() {
     CHECK_EQ(present::is_full(Outcome{}), false);
 }
 
+// Real predict() outputs, one rule for the list marker and the detail page (user walk 2026-12-05: a 5V 3A device on a 65 W charger
+// was amber in the Sink library list while its detail page named the device as the limit).
+void test_rating() {
+    const auto fx = [](unsigned mv, unsigned ma) { return std::uint32_t((mv / 50u) << 10 | ma / 10u); };
+    const auto caps_of = [](std::initializer_list<std::uint32_t> words) {
+        pd::SourceCaps c;
+        c.valid = true;
+        c.spec_rev = 2;
+        for (std::uint32_t w : words) c.pdos[c.num_pdos++] = pd::decode_pdo(w);
+        return c;
+    };
+    const auto twin_of = [](std::initializer_list<std::uint32_t> sink) {
+        Twin t;
+        for (std::uint32_t w : sink) t.pdos[t.num_pdos++] = w;
+        return t;
+    };
+    const pd::SourceCaps c65 = caps_of({fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 3250)});
+    const Outcome o15 = predict(twin_of({fx(5000, 3000)}), c65, {});   // asks 15 W (5V 3A)
+    CHECK_EQ(int(o15.kind), int(Kind::FiveV));
+    CHECK_EQ(int(o15.limiter), int(Limiter::Device));
+    CHECK_EQ(int(present::rating(o15)), int(Grade::Full));
+    CHECK_EQ(int(present::rating(o15)), int(grade(o15, o15.want_mw)));   // the detail page's numbers agree
+    // A device that needs more than 5 V (higher capability) on a 5 V-only charger: capability mismatch, red.
+    const Outcome mm = predict(twin_of({fx(5000, 3000) | 1u << 28, fx(9000, 3000)}), caps_of({fx(5000, 3000)}), {});
+    CHECK_EQ(int(present::rating(mm)), int(Grade::Poor));
+    // The real 5 V 3 A word (0x3601912C: dual-role, Higher Capability) on that charger: all 15 W, the device the limit: green.
+    const Outcome hc = predict(twin_of({0x3601912Cu}), c65, {});
+    CHECK_EQ(hc.mismatch, true);
+    CHECK_EQ(int(hc.limiter), int(Limiter::Device));
+    CHECK_EQ(int(present::rating(hc)), int(Grade::Full));
+    // 36 W of a 55 W wish: amber; 15 W of 55 W: red; no contract: red.
+    CHECK_EQ(int(present::rating(pps(12000, 3000, 55, Limiter::Charger))), int(Grade::Partial));
+    CHECK_EQ(int(present::rating(pps(5000, 3000, 55, Limiter::Charger))), int(Grade::Poor));
+    CHECK_EQ(int(present::rating(Outcome{})), int(Grade::Poor));
+    CHECK_EQ(int(present::rating(pps(11000, 3000, 33, Limiter::Device))), int(Grade::Full));
+}
+
 void test_footer() {
     std::array<char, 28> b{};
     present::footer(0, 0, true, b);
@@ -159,6 +196,7 @@ int main() {
     test_note();
     test_verdict_line();
     test_is_full();
+    test_rating();
     test_footer();
     return test_report("test_twin_present");
 }

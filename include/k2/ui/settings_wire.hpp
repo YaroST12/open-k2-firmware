@@ -28,7 +28,7 @@ enum class Id : std::uint8_t {
     UsbLink,        // next-boot USB mode, usbcfg flags (hid 1, net 4, webusb 8; 2 retired); only normalized modes
     Autorotate,     // 0 Auto, 1..4 locked at 0/90/180/270 deg
     RotateButtons,  // 0 Off, 1 On
-    Screenshot,     // 0 Off, 1 On (K2_SCREENSHOT builds)
+    Screenshot,     // retired 2026-12-05: never present (id kept on the wire)
     Smoothing,      // smoothing::Preset index: 0 Off, 1 Low, 2 Medium, 3 High
     WakePort,       // 0 Off, 1 On (Settings > Wake sleeping port)
     TestLevel,      // charger_test::Level: 0 Medium, 1 Light, 2 Deep
@@ -72,9 +72,10 @@ inline constexpr std::array<const char*, kCount> kKeys{
     "sweep_resolution", "long_back", "home_box_1", "home_box_2", "home_box_3", "brightness", "dim_after", "screen_off"};
 // k2-plain-end
 
-// The reply's build byte: which optional rows and USB functions this image has.
+// The reply's build byte: which optional rows and USB functions this image has. kBuildScreenshot named the Screenshot row; the row
+// went 2026-12-05 (screenshots always allowed), so no image sets it and hosts hide the row.
 inline constexpr std::uint8_t kBuildScreenshot = 1 << 0, kBuildNet = 1 << 1, kBuildWebusb = 1 << 2;
-inline constexpr std::uint8_t kBuild = (K2_SCREENSHOT ? kBuildScreenshot : 0) | (usbcfg::kNetBuilt ? kBuildNet : 0) |
+inline constexpr std::uint8_t kBuild = (usbcfg::kNetBuilt ? kBuildNet : 0) |
                                        (usbcfg::kWebusbBuilt ? kBuildWebusb : 0);
 
 constexpr std::uint8_t usb_flags(usbcfg::Setting s) {

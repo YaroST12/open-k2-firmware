@@ -238,7 +238,7 @@ static void test_settings_rotation_modes() {
     CHECK_EQ(ui.list_state().count, SettingsPage::kRows);   // ... Wake sleeping port, System state, Boot info
     {   // Smoothing row: Medium by default; a value-editor row: each -/+ step applies at once, the close stores it once
         g_stub.prefs = {true, false}; g_stub.prefs_sets = 0; g_stub.smoothing_applied = smoothing::Preset::Medium;
-        for (int i = 0; i < 4; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6205 + i);
+        for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6205 + i);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6210);   // opens
         const struct { Button b; smoothing::Preset want; } steps[] = {
             {Button::Plus, smoothing::Preset::High}, {Button::Plus, smoothing::Preset::High},   // stops at the end
@@ -264,9 +264,9 @@ static void test_settings_rotation_modes() {
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6240 + i);   // back to the top
         g_stub.prefs = {};
     }
-    {   // Wake sleeping port row (row 5, before System state): Off by default, OK toggles it, stores it with the other flags, applies it now
+    {   // Wake sleeping port row (row 4, before System state): Off by default, OK toggles it, stores it with the other flags, applies it now
         g_stub.prefs = {true, false}; g_stub.prefs_sets = 0; g_stub.idle_wake = false;
-        for (int i = 0; i < 5; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
+        for (int i = 0; i < 4; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
         CHECK_EQ(g_stub.idle_wake, false);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6260);
         CHECK_EQ(g_stub.idle_wake, true);
@@ -282,18 +282,6 @@ static void test_settings_rotation_modes() {
         CHECK_EQ(g_stub.idle_wake, false);
         CHECK_EQ(g_stub.prefs_sets, 4);
         for (int i = 0; i < 5; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6270 + i);
-        g_stub.prefs = {};
-    }
-    {   // Screenshot row: default on, OK toggles it and stores it, the stored prefs keep the other flag
-        uiprefs::screenshot_enabled = true; g_stub.prefs = {true}; g_stub.prefs_sets = 0;
-        for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6210 + i * 10);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 6250);
-        CHECK_EQ(uiprefs::screenshot_enabled, false);
-        CHECK_EQ(g_stub.prefs.screenshot, false); CHECK_EQ(g_stub.prefs.qc_after_pd, true);
-        CHECK_EQ(g_stub.prefs_sets, 1);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 6260);
-        CHECK_EQ(uiprefs::screenshot_enabled, true); CHECK_EQ(g_stub.prefs.screenshot, true);
-        for (int i = 0; i < 3; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, 6270 + i * 10);
         g_stub.prefs = {};
     }
     ui.on_button(Button::Ok, ButtonEvent::Short, 6300);

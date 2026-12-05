@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Remembered user preferences that are not the USB link: "Try QC after PD" of the charger test, the Screenshot
-// switch, the display smoothing preset and the screen orientation settings. One 8-byte record in the file
-// /prefs.cfg of the littlefs volume: "K2UP", flags (bit0 try QC after PD, bit1 screenshot DISABLED), ~flags,
+// Remembered user preferences that are not the USB link: "Try QC after PD" of the charger test, the old Screenshot
+// switch (ignored), the display smoothing preset and the screen orientation settings. One 8-byte record in the file
+// /prefs.cfg of the littlefs volume: "K2UP", flags (bit0 try QC after PD, bit1 screenshot DISABLED: kept, ignored), ~flags,
 // smoothing byte, orientation byte.
 // Smoothing byte: 0 = the default preset (Medium), else 1 + the smoothing::Preset index (1 Off, 2 Low, 3 Medium,
 // 4 High); an unknown value reads as the default. Records written before the preset existed have 0 there, and
@@ -51,7 +51,7 @@ inline constexpr std::array<std::uint8_t, 9> kPosOfNine{0, 1, 1, 2, 2, 3, 4, 5, 
 
 struct Prefs {
     bool qc_after_pd = false;   // obsolete: the charger test always runs the legacy units (no option row any more); kept so stored prefs files stay valid
-    bool screenshot = true;     // Settings > Screenshot: remote and web screenshots render the page
+    bool screenshot = true;     // obsolete: screenshots are always allowed (Screenshot row gone 2026-12-05); kept so stored prefs files stay valid
     smoothing::Preset smoothing = smoothing::kDefault;   // Settings > Smoothing: One Euro preset of the readouts and graphs
     bool rotation_manual = false;      // Settings > Autorotate (or the +/- hold): false = follows gravity, true = fixed at `rotation`
     std::uint8_t rotation = 0;         // manual orientation 0..3 (x 90 deg); only meaningful when rotation_manual
@@ -66,9 +66,6 @@ struct Prefs {
     bool operator==(const Prefs&) const = default;
 };
 
-// This boot's switch, read by the remote, the web server and the capture module without touching
-// the file system. main() loads it from stored(); the Settings page updates it with set().
-inline bool screenshot_enabled = true;
 // Huawei/Samsung units shown in the charger test. Defaults to shown so the host UI tests see today's pages; main() sets it
 // from the prefs, where the default is hidden.
 inline bool legacy_units_shown = true;

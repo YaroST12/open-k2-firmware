@@ -1302,21 +1302,19 @@ public:
     ListState list_state() const { return ctx_.rows.state(); }
     int selected() const { return sel_; }
     bool editing() const { return editing_; }
-    // The row count follows the build: the Screenshot row exists only with K2_SCREENSHOT=1. ui_pages.cpp static_asserts these
-    // against its K2Row enum, and test_settings_rows0 pins the K2_SCREENSHOT=0 values.
-    static constexpr int kScreenshotRows = K2_SCREENSHOT ? 1 : 0;
-    static constexpr int kRows = 41 + kScreenshotRows;
-    static constexpr int kUnitsRow = 6 + kScreenshotRows;   // Huawei/Samsung: FCP, SCP, AFC in the charger test
-    static constexpr int kSweepRow = 7 + kScreenshotRows;   // Sweep resolution of the deep sweeps
-    static constexpr int kLongBackRow = 8 + kScreenshotRows;
-    static constexpr int kDisplayRow = 10 + kScreenshotRows;     // Brightness, the Display section's first row
-    static constexpr int kHomeBoxesRow = 14 + kScreenshotRows;   // Box 1
-    static constexpr int kResetBoxesRow = 17 + kScreenshotRows;
-    static constexpr int kMemoryRow = 19 + kScreenshotRows;      // Stack now
-    static constexpr int kScrubRow = 28 + kScreenshotRows;
-    static constexpr int kSystemRow = 30 + kScreenshotRows;      // USB link (the System section's first row)
-    static constexpr int kDiagRow = 35 + kScreenshotRows;        // FUSB302: the row Diag's id (remote "page diag") opens on
-    static constexpr int kBootRow = 40 + kScreenshotRows;
+    // ui_pages.cpp static_asserts these against its K2Row enum (no Screenshot row since 2026-12-05: screenshots always allowed).
+    static constexpr int kRows = 41;
+    static constexpr int kUnitsRow = 6;   // Huawei/Samsung: FCP, SCP, AFC in the charger test
+    static constexpr int kSweepRow = 7;   // Sweep resolution of the deep sweeps
+    static constexpr int kLongBackRow = 8;
+    static constexpr int kDisplayRow = 10;     // Brightness, the Display section's first row
+    static constexpr int kHomeBoxesRow = 14;   // Box 1
+    static constexpr int kResetBoxesRow = 17;
+    static constexpr int kMemoryRow = 19;      // Stack now
+    static constexpr int kScrubRow = 28;
+    static constexpr int kSystemRow = 30;      // USB link (the System section's first row)
+    static constexpr int kDiagRow = 35;        // FUSB302: the row Diag's id (remote "page diag") opens on
+    static constexpr int kBootRow = 40;
     // The row a retired menu id opens the K2 page on (Autorotate, Display, Home boxes, Memory, Diag); -1 for any other menu.
     static int alias_row(Menu m);
     // The kit identity block (K2 tag, version in font 24, uptime/USB line) y0..63, the list under it.

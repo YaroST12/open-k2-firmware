@@ -31,12 +31,12 @@ inline constexpr Title kHome{"HOME"}, kNum{"NUMBERS"}, kTest{"TEST"}, kLine{"LIN
 inline constexpr Title kWait{"WAITING"}, kResult{"RESULTS"}, kSteps{"STEPS"}, kDetail{"DETAIL"};
 // Bench places (the Who's attached tabs name themselves with these).
 inline constexpr Title kMeter{"METER"}, kCharger{"CHARGER"}, kCable{"CABLE"}, kSink{"SINK"}, kBattery{"BATTERY"}, kLog{"LOG"}, kLink{"LINK"};
-// Menus and tool pages. The cards are the Charger results; the cable read is the Cable place.
+// Menus and tool pages. The cards are the Charger library; the cable read is the Cable place.
 inline constexpr Title kSys{"SYSTEM"}, kDiagnosis{"PD DIAG"}, kFcTrig{"TRIGGER"}, kPdTrig{"PD TRIG"}, kBlackBox{"BLK BOX"},
     kSpoof{"SPOOF"}, kUsb{"USB LINK"}, kRotate{"AUTOROT"}, kShare{"SHARE"}, kTwin{"TWIN"}, kTwins{"SINK LIB"}, kProbe{"PROBE"}, kStress{"STRESS"},
     kSpec{"PD SPEC"}, kMemory{"MEMORY"}, kDisplay{"DISPLAY"}, kHomeBoxes{"HOME BOX"}, kDim{"DIM"}, kOff{"OFF"}, kTools{"TOOLS"}, kLimit{"LIMIT"},
-    kQr{"QR"}, kLibrary{"LIBRARY"}, kCompat{"COMPAT"};
-inline constexpr Title kCards = kResult, kEmarker = kCable;
+    kQr{"QR"}, kLibrary{"LIBRARY"}, kCompat{"COMPAT"}, kChgLib{"CHG LIB"};
+inline constexpr Title kCards = kChgLib, kEmarker = kCable;   // CHG LIB beside SINK LIB (coordinator 2026-12-05)
 // k2-plain-end
 
 // The Bench places in Place order (ui_tools.hpp; src/ui/ui_tools.cpp pins the count).
@@ -47,7 +47,7 @@ constexpr const Title &place(unsigned i) { return kPlace[i < kPlaceCount ? i : 0
 inline constexpr std::array kAll = {kHome, kNum, kTest, kLine, kK2, kGraph, kRipple, kWait, kResult, kSteps, kDetail, kMeter, kCharger, kCable,
                                     kSink, kBattery, kLog, kLink, kSys, kDiagnosis, kFcTrig, kPdTrig, kBlackBox, kSpoof, kUsb,
                                     kRotate, kShare, kTwin, kTwins, kProbe, kStress, kSpec, kMemory, kDisplay, kHomeBoxes, kDim, kOff, kTools, kLimit,
-                                    kQr, kLibrary, kCompat};
+                                    kQr, kLibrary, kCompat, kChgLib};
 
 // Every name is present and unique: two pages never share a name.
 constexpr bool all_distinct() {

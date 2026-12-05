@@ -93,11 +93,11 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     CHECK_EQ(ui.rotate_buttons(), true);
     CHECK_EQ(reloaded().rotate_buttons, true);
 
-    CHECK_EQ(int(put(ui, Id::Screenshot, 0)), int(settings::WriteErr::Ok));
-    CHECK_EQ(uiprefs::screenshot_enabled, false);
-    CHECK_EQ(reloaded().screenshot, false);
-    CHECK_EQ(int(put(ui, Id::Screenshot, 1)), int(settings::WriteErr::Ok));
-    CHECK_EQ(uiprefs::screenshot_enabled, true);
+    // The Screenshot row went 2026-12-05 (screenshots always allowed): its id is refused and stores nothing.
+    const bool shot_before = reloaded().screenshot;
+    CHECK_EQ(int(put(ui, Id::Screenshot, 0)), int(settings::WriteErr::BadArg));
+    CHECK_EQ(reloaded().screenshot, shot_before);
+    CHECK_EQ(setwire::present(Id::Screenshot), false);
 
     CHECK_EQ(int(put(ui, Id::Smoothing, 0)), int(settings::WriteErr::Ok));
     CHECK_EQ(g_stub.smoothing_applied == smoothing::Preset::Off, true);
@@ -191,8 +191,8 @@ static void test_open_settings_page_takes_the_remote_write() {
     ui.open_place(bench::Place::K2, g_now);
     run(ui, 50);
     CHECK_EQ(ui.page() == Page::Settings, true);
-    for (int i = 0; i < 6; i++) key(ui, Button::Plus);   // USB Link, Autorotate, Rotate buttons, Screenshot, Smoothing, Wake, Test level
-    CHECK_EQ(int(ui.context().keep.settings_sel), 6);
+    for (int i = 0; i < 5; i++) key(ui, Button::Plus);   // USB Link, Autorotate, Rotate buttons, Smoothing, Wake, Test level
+    CHECK_EQ(int(ui.context().keep.settings_sel), 5);
     const uint8_t epoch = settings::remote_epoch;
     CHECK_EQ(int(put(ui, Id::TestLevel, 2)), int(settings::WriteErr::Ok));   // Deep from the web while the page shows Medium
     CHECK_EQ(settings::remote_epoch != epoch, true);

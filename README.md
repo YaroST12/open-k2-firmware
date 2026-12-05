@@ -14,7 +14,7 @@ components and their licences.
 - **Power meter**: volts, amps, watts and energy, trend graphs, a ripple scope, D+/D-/CC1/CC2 line levels.
 - **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR; PD 2.0–3.3), the cable's e-marker and the device's request, inline or standalone. **PD Trigger** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
-- **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved as Charger results and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
+- **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved in the Charger library and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
 - **Cables**: e-marker read and save, cable-identity Spoof. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
 - **Devices**: Sink library (twins) and **Compat** (offline Charger + Cable + Sink prediction) checked against the attached charger or saved lists.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
@@ -90,7 +90,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 </table>
 
 - Three slices: **Charger** (best offer, PD revision, every PDO), **Cable** (e-marker rating, vendor, type) and **Sink** (what the device asked for against what was offered).
-- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger results; Cable adds Read e-marker, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
+- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger library; Cable adds Read e-marker, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
 - After a detach the slices stay readable in grey with a **LAST** pill until the next attach.
 - An inline K2 (between a charger and a device) never transmits on its own: offers and the contract are read from the wire.
 - Vendor modes show by name; raw ids (PDO positions, SVID hex, VDOs) are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
@@ -116,7 +116,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 | FC Trigger | QC, AFC, FCP/SCP and VOOC triggers on D+/D-, with an auto detector |
 | Battery | charge, discharge and round-trip efficiency of a power bank |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
-| Charger results | saved charger-test results, one card per charger, shareable as a QR code |
+| Charger library | saved charger-test results, one card per charger, shareable as a QR code |
 | Black Box | the PD trace recorder: trigger-frozen captures that survive power-off |
 | Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 
@@ -157,7 +157,7 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 </table>
 
 - **Running** shows the step count, pass/fail/skip counters and the clock, a volts ladder with the pass window and the VBUS needle, the requested and measured volts, and the unit's cells.
-- **Results** counts pass, fail and skip; green passed, red failed, struck out skipped. **OK** opens the focused unit's steps, **long OK** shows a QR code that opens the full result on a phone. The result is saved to Charger results.
+- **Results** counts pass, fail and skip; green passed, red failed, struck out skipped. **OK** opens the focused unit's steps, **long OK** shows a QR code that opens the full result on a phone. The result is saved to Charger library.
 - **Steps** lists each step with the volts it measured; **OK** shows a toast with the reading against its pass window (`15.00V in 14.25-15.75V`) or why the step did not run.
 - A level that holds its voltage but folds back on a step up is a **caution**: the step stays a pass, its cell turns amber and its toast names the fold.
 - OPPO, OnePlus and vivo chargers (read from the PD vendor ID before START) get the VOOC tests; others skip them.
@@ -188,13 +188,13 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 </tr>
 </table>
 
-**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check; **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. It never asks for more than the charger advertises. The results are added to the charger's card in Charger results. Details: `docs/PD_SPEC_CHECK.md`.
+**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check; **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. It never asks for more than the charger advertises. The results are added to the charger's card in Charger library. Details: `docs/PD_SPEC_CHECK.md`.
 
-### Charger results
+### Charger library
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/results-card.png" width="240" alt="Charger results card"></td>
+<td align="center"><img src="docs/img/ui/results-card.png" width="240" alt="Charger library card"></td>
 </tr>
 <tr>
 <td align="center"><sub>A card: per-protocol results</sub></td>
@@ -239,7 +239,7 @@ One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`
 </table>
 
 - **Log** shows the PD diagnosis of the session (resets, refusals, data lanes) and opens the Black Box.
-- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Screenshot, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep resolution, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
+- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep resolution, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
 - **USB Link** turns HID and WebUSB on; the change applies after a replug.
 
 ### Regenerating the pictures
@@ -387,7 +387,7 @@ In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB L
 
 - Live readings and the log: `python3 tools/k2_remote.py state`, `log`
 - Saved cables (JSON, see `docs/EMARKER_JSON.md`): `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
-- Charger results: `python3 tools/k2_remote.py cards list | show <id> | export --out cards.json`
+- Charger library: `python3 tools/k2_remote.py cards list | show <id> | export --out cards.json`
 - Black Box captures: `python3 tools/pd_trace.py captures`
 - The saved log (`store save-log` writes it): `python3 tools/k2_remote.py store read-log --out log.txt`, or SAVED LOG on the dashboard's K2 page
 
@@ -405,11 +405,11 @@ and the curves the K2 stored.
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/web/results.png" width="420" alt="Dashboard: Charger results"></td>
+<td align="center"><img src="docs/img/web/results.png" width="420" alt="Dashboard: Charger library"></td>
 <td align="center"><img src="docs/img/web/pdspec.png" width="420" alt="Dashboard: PD Spec results"></td>
 </tr>
 <tr>
-<td align="center"><sub>Charger results: grid, groups, ranges, every step</sub></td>
+<td align="center"><sub>Charger library: grid, groups, ranges, every step</sub></td>
 <td align="center"><sub>PD Spec: checks grouped, measured vs window</sub></td>
 </tr>
 <tr>
@@ -427,7 +427,7 @@ and the curves the K2 stored.
 - **Open it** at <https://yarost12.github.io/open-k2-firmware/k2.html>. With WebUSB on, the K2 announces this page: desktop Chrome offers it when the K2 is plugged in. Locally: `make web` serves `tools/web` on http://localhost:8765/k2.html.
 - **Connect**: **Connect** uses WebHID (Settings > USB Link > HID). **Connect via WebUSB** uses the vendor interface (USB Link > WebUSB); it is the only way on Android Chrome.
 - **Terminal**: the `k2_remote.py` commands (state, pdos, emarker, identity, memory, press, page, stop, ...) with help, Tab completion, history and watch, plus Stop and key buttons for phones.
-- **Reports**: Charger results and PD Spec read the K2's cards and draw the same report as the results page (one
+- **Reports**: Charger library and PD Spec read the K2's cards and draw the same report as the results page (one
   renderer, `tools/web/k2report.js`), plus live charts of the run in progress and the stored curves of failed steps.
 - **History**: every report read is saved in the browser (IndexedDB), grouped by charger fingerprint (Tools > Saved results; it opens without a K2). Two PD Spec
   runs of one charger can be compared check by check; a value that moves by more than 5 % of its pass window is marked changed. Nothing is uploaded.
@@ -465,7 +465,7 @@ The Pages site is the flasher at the root plus everything under `docs/site/`, wh
 | `/fw/` | newest GitHub release | `open_k2.k2` + `latest.json`, staged by the workflow (absent until a release exists) |
 | `/r/` | `docs/site/r/` | charger-test results: the page a K2 report-card QR code opens |
 
-The K2 shows a report card as a link code (long OK on the charger test Results page or in Tools > Charger results); a phone
+The K2 shows a report card as a link code (long OK on the charger test Results page or in Tools > Charger library); a phone
 camera opens `https://yarost12.github.io/open-k2-firmware/r/#<card>` and the page shows the report in the dashboard's
 style (same renderer), with the sweep graphs the QR carries. The card travels after the `#`, so it never reaches the
 server; the page is static, loads only its own files and works offline once opened.

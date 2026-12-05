@@ -534,6 +534,54 @@ static void test_edit_tail() {
     }
 }
 
+// The open value's kFocus box and the focused row's note never overlap (user walk 2026-12-05: Test level at Medium). The box is
+// drawn at its native size, so under the landscape squeeze it grows into the note line: in portrait and both landscape maps, at
+// every focused-row position (the mapped rounding moves with y), the box's bottom edge is whole and a clear row parts it from the
+// note's ink.
+static void test_edit_tail_clears_the_note() {
+    const Rect dest[] = {{16, 0, 208, 240}, {0, 16, 240, 208}, {0, 0, 240, 208}};
+    auto fn = [](void *, int, bool focused, kit::RowSpec &out) {
+        out.text = "Test level";
+        out.tail = "Medium";
+        out.tail_edit = focused;
+        if (focused) out.note = "Tests each advertised voltage";   // the widest note: it runs under the box
+    };
+    for (const Rect &d : dest) {
+        for (int sel = 0; sel < kit::kWindowRows; sel++) {
+            lcd::fill(kBase);
+            const Surface logical{0, 0, 208, 240};
+            ContentViewport viewport(d, 208, 240);
+            kit::RowList l;
+            l.init(logical, kit::kBodyY, fn, nullptr);
+            l.set_count(kit::kWindowRows); l.select(sel); l.draw(1);
+            const int16_t ry = static_cast<int16_t>(kit::kBodyY + sel * kit::kRowH);
+            const Rect row = ContentViewport::mapped_rect({0, ry, 208, static_cast<int16_t>(kit::kRowH + kit::kFocusExtra)});
+            const int x0 = ContentViewport::mapped_rect({120, 0, 1, 1}).x;
+            int bx0 = 999, bx1 = -1, by1 = -1;   // the box: kFocus right of x 120
+            for (int y = row.y; y < row.y + row.h; y++)
+                for (int x = x0; x < 240; x++)
+                    if (px(x, y) == kFocus) { bx0 = std::min(bx0, x); bx1 = std::max(bx1, x); by1 = std::max(by1, y); }
+            CHECK_EQ(bx1 > bx0, true);
+            int gaps = 0;
+            for (int x = bx0; x <= bx1; x++) gaps += px(x, by1) != kFocus;
+            int note_top = 999;   // the note's ink under the box's columns
+            for (int y = by1 + 1; y < row.y + row.h; y++)
+                for (int x = bx0; x <= bx1 && note_top == 999; x++)
+                    if (px(x, y) != kFocusFill && px(x, y) != kBase && px(x, y) != kBg) note_top = y;
+            int ink_in_box = 0;   // note ink inside the box's rows, left of its frame: the note cell must start below the box
+            const int nx0 = ContentViewport::mapped_rect({kit::kTextX, 0, 1, 1}).x;
+            for (int y = by1 - 1; y <= by1; y++)
+                for (int x = nx0; x < bx0; x++) ink_in_box += px(x, y) != kFocusFill && px(x, y) != kBg && px(x, y) != kBase;
+            if (gaps || note_top <= by1 + 1 || ink_in_box)
+                printf("  edit box %d,%d sel %d: box x %d..%d bottom %d, %d gaps, note ink from %d, %d note px beside\n", d.x, d.y, sel,
+                       bx0, bx1, by1, gaps, note_top, ink_in_box);
+            CHECK_EQ(gaps, 0);
+            CHECK_EQ(note_top > by1 + 1, true);
+            CHECK_EQ(ink_in_box, 0);
+        }
+    }
+}
+
 // A blocked row's ink3 text is near invisible on the focus fill: the focused row lifts it to the focus-dim ink, the rest keep ink3.
 static void test_blocked_row_reads_on_the_focus_fill() {
     Model m; fill_model(m, 3);
@@ -2181,6 +2229,7 @@ void test_ladder_shrinks_with_dirty_rows() {
 
 int main() {
     test_edit_tail();
+    test_edit_tail_clears_the_note();
     test_verdict_cell_kind_badge();
     test_ladder();
     test_ladder_shrinks_with_dirty_rows();

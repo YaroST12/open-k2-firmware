@@ -2032,10 +2032,10 @@ void Remote::stream_ripple(uint8_t seq) {
 }
 
 #if K2_SCREENSHOT
-bool Remote::screenshot_enabled() { return uiprefs::screenshot_enabled; }
+bool Remote::screenshot_enabled() { return true; }   // built in: always allowed (no Settings switch since 2026-12-05)
 
 remote::Status Remote::screenshot() {
-    if (!screenshot_enabled() || shot_pending_ || capture_busy()) return remote::Status::Busy;
+    if (shot_pending_ || capture_busy()) return remote::Status::Busy;
     shot_pending_ = true;
     if (shot_want_cdc_ && usb::cdc_ready())
         shot_transport_ = shot_want_packed_ ? remote::kShotViaCdcBulk : remote::kShotViaCdc;

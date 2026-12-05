@@ -69,7 +69,7 @@ constexpr const char *kChecks[] = {K2_P("Rd presented"), K2_P("VBUS up"), K2_P("
 static_assert(fits_px_p(kSmallAdvPx, kWaitTitle, 196) && all_fit_p(kChecks, kSmallAdvPx, 208 - 28 - 4), "a Waiting line is too wide");
 constexpr int16_t kWaitTitleY = 4, kWaitBarY = 24, kWaitLabelY = 34, kWaitHeroY = 30, kWaitRuleY = 84, kWaitRowY = 86;
 
-// Running: family, item n/N and the clock over a bar; the three counters; VBUS at 48 px with a word; the item's min / max / time.
+// Running: family, item n/N and the clock over a bar; the three counters; VBUS at 48 px with a word; the item's min / max.
 constexpr const char *kFamNames[] = {K2_P("Fixed steps"), K2_P("PPS and AVS"), K2_P("PPS keep-alive"), K2_P("EPR keep-alive"), K2_P("Hard Reset"), K2_P("Detach")};
 static_assert(std::size(kFamNames) == 6, "one name per family");
 static_assert(all_fit_p(kFamNames, kSmallAdvPx, 14 * 8), "a family name is wider than its cell");
@@ -80,7 +80,7 @@ constexpr int16_t kTallyW = 69, kTallyNumX = 2, kTallyCellX = 20, kTallyCellW = 
 static_assert(3 * kTallyW <= 208, "the counters fit across 208 px");
 static_assert(all_fit_p(kTallyWords, kLabelAdv, kTallyCellW - 4), "a counter word is wider than its cell");
 constexpr kit::KvLayout kRunKv{kRunKvRuleY + 2, kit::kRowH, 6, nullptr, nullptr, 110, 12, Align::Right};
-constexpr const char *kRunKeys[] = {"Min", "Max", K2_P("In item")};
+constexpr const char *kRunKeys[] = {"Min", "Max"};
 constexpr int kRunKvRows = static_cast<int>(std::size(kRunKeys));
 static_assert(all_fit_p(kRunKeys, kSmallAdvPx, 110 - 6 - 4), "a Running key runs into its value");
 constexpr uint32_t kHeroMs = 250;   // digits at most 4 times a second
@@ -210,7 +210,7 @@ void PdSpecPage::count() {
 }
 
 // Running: what VBUS did in the item in flight.
-void PdSpecPage::track(uint32_t now_ms) {
+void PdSpecPage::track() {
     const sc::Engine *e = session().engine();
     if (!e) return;
     const auto fam = static_cast<uint8_t>(e->family());
@@ -218,7 +218,6 @@ void PdSpecPage::track(uint32_t now_ms) {
     if (fam != item_fam_ || e->item() != item_no_) {
         item_fam_ = fam;
         item_no_ = e->item();
-        item_t0_ = now_ms;
         vmin_ = vmax_ = mv;
         return;
     }
@@ -447,7 +446,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     }
     const PdSpecSession &ss = session();
     const sc::Engine *e = ss.engine();
-    track(now_ms);
+    track();
     count();
     Budget b{kRunBudgetPx};
     const int cell16 = kSmall.adv * kSmall.height;
@@ -510,16 +509,13 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     }
     put_cell(c, kLabelFont, 6, kRunWordY, 9, Align::Left, sig_[5], word, kText, 9 * kLabelFont.adv * kLabelFont.height, b);
 
-    // The item's min, max and time.
+    // The item's min and max.
     StrBuf<12> v;
     v.put_fixed(vmin_, 2).put_char('V');
     put_kv(kRunKv, 0, 6, v.view(), kVolt, 12 * cell16, b.spent, b.cap);
     v.clear();
     v.put_fixed(vmax_, 2).put_char('V');
     put_kv(kRunKv, 1, 7, v.view(), kVolt, 12 * cell16, b.spent, b.cap);
-    v.clear();
-    v.put_fixed(static_cast<int32_t>(std::min<uint32_t>((now_ms - item_t0_) / 100u, 99999u)), 1).put_char('s');
-    put_kv(kRunKv, 2, 8, v.view(), kText, 12 * cell16, b.spent, b.cap);
 }
 
 void PdSpecPage::paint_results() {

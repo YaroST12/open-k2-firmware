@@ -1800,20 +1800,13 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
     return t;
 }
 
-// The one headline-watts rule of the Charger slice and the Charger page header, live or LAST: held at 3 A for the cable, the best SPR
-// offer (the EPR list is out of reach, HW 2026-12-03: 28V 5A listed, 63W real); else the rating when the extended caps were read;
-// else the best offer with the EPR list merged in.
+// The one headline-watts rule of the Charger slice and the Charger page header, live or LAST: the top mode (offers::top_mode_mw),
+// never the PDP. Held at 3 A for the cable, the SPR list only (the EPR list is out of reach, HW 2026-12-03: 28V 5A listed, 63W
+// real); else the list with the EPR list merged in.
 uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limited) {
     const pd::SourceCaps &caps = *d.caps;
-    const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
-    uint32_t mw = 0;
-    if (limited) {
-        for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) mw = std::max(mw, offers::pdo_mw(caps.pdos[i]));
-    } else if (ce.valid && (ce.epr_pdp_w || ce.pdp_w)) {
-        mw = offers::hero_w(true, ce.pdp_w, ce.epr_pdp_w, 0) * 1000u;
-    }
-    if (mw == 0)
-        for (const pd::Pdo &o : p) mw = std::max(mw, offers::pdo_mw(o));
+    uint32_t mw = limited ? offers::top_mode_mw({caps.pdos.data(), std::min<std::size_t>(caps.num_pdos, caps.pdos.size())}) : 0u;
+    if (mw == 0) mw = offers::top_mode_mw(p);
     return mw ? mw : d.r->src_max_mw;
 }
 

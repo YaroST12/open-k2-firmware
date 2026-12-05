@@ -203,8 +203,10 @@ static void test_bench_places_cover_every_tool() {
     CHECK_STR(tl.a[kToolsPdBase].name, "Battery");
     CHECK_EQ(tl.a[kToolsPdBase].kind == ActKind::Menu && tl.a[kToolsPdBase].arg == static_cast<uint8_t>(Menu::Battery), true);
     CHECK_STR(tl.a[kToolsPdBase + 1].name, "Spoof");   // Resistance (Cable R) went in 1.4
-    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Charger results");
-    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Black Box");
+    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Black Box");
+    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Charger library");   // next to the Sink library (user walk 2026-12-05)
+    CHECK_EQ(tl.a[kToolsPdBase + 3].arg, 9);
+    if (K2_TWIN) CHECK_STR(tl.a[kToolsPdBase + 4].name, "Sink library");
     for (int i = 0; i < tl.n; i++) CHECK_EQ(tl.a[i].kind == ActKind::Tool && tl.a[i].arg == kToolRetiredPdTrigger, false);
     for (int i = 0; i < tl.n; i++) {
         CHECK_EQ(std::strlen(tl.a[i].name) <= 16, true);
@@ -254,6 +256,19 @@ static void test_place_actions() {
     conn::place_actions(conn::Tab::Sink, a, it);
     CHECK_EQ(it[2].enabled, false);
     CHECK_EQ(std::strcmp(it[2].why, conn::kWhyNoPd), 0);
+}
+
+// The shipping build has no Loop probe (K2_LOOPPROBE=0): the Cable place then shows no tools of its own, never the Device
+// place's Library (the Sink library), which it used to fall through to (user walk 2026-12-05: "Cable library goes to Sink library").
+static void test_place_list_never_borrows() {
+    using bench::Place, bench::PlaceList, bench::place_list;
+    CHECK_EQ(place_list(Place::Cable, false, true) == PlaceList::None, true);
+    CHECK_EQ(place_list(Place::Cable, true, true) == PlaceList::Cable, true);
+    CHECK_EQ(place_list(Place::Cable, false, false) == PlaceList::None, true);
+    CHECK_EQ(place_list(Place::Device, false, true) == PlaceList::Device, true);
+    CHECK_EQ(place_list(Place::Device, true, false) == PlaceList::None, true);
+    CHECK_EQ(place_list(Place::Charger, false, false) == PlaceList::Charger, true);
+    for (const Place p : {Place::Meter, Place::Battery, Place::Log, Place::K2}) CHECK_EQ(place_list(p, true, true) == PlaceList::None, true);
 }
 
 static std::string brow(bench::Place p, const bench::Facts &f) {
@@ -310,6 +325,7 @@ static void test_bench_rows() {
 int main() {
     test_bench_places_cover_every_tool();
     test_place_actions();
+    test_place_list_never_borrows();
     test_bench_rows();
     test_hurt_table();
     test_every_tool_has_text();

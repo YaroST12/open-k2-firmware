@@ -50,15 +50,17 @@ static Got rows_of(const pd::SourceCaps &c, std::span<const uint32_t> epr, bool 
     return g;
 }
 
-static void test_hero_is_pdp_else_best_offer() {
-    CHECK_EQ(offers::hero_w(true, 100, 0, 63000), 100);   // the 100 W bank: PDP over its best offer (21 V x 3 A)
-    CHECK_EQ(offers::hero_w(true, 100, 140, 100000), 140);   // an EPR charger: the EPR rating
-    CHECK_EQ(offers::hero_w(true, 0, 140, 100000), 140);
-    CHECK_EQ(offers::hero_w(false, 100, 140, 63000), 63);   // no extended caps read: the best offer
-    CHECK_EQ(offers::hero_w(true, 0, 0, 63000), 63);   // a zero rating is no rating
-    CHECK_EQ(offers::hero_w(false, 0, 0, 49500), 50);  // half-up rounding: 49.5 W -> 50 W
-    CHECK_EQ(offers::hero_w(false, 0, 0, 49499), 49);
-    CHECK_EQ(offers::hero_w(false, 0, 0, 0), 0);
+// The headline watts are the top mode of the live list, never the PDP (user 2026-12-05): ZIMI 50W reads 45W (15V 3A), and 55W once
+// a 5 A cable identity lifts PPS 5-11V to 5 A.
+static void test_hero_is_the_top_mode() {
+    std::array<pd::Pdo, 7> z{};
+    const uint32_t words[7] = {fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 3000), fixed(15000, 3000), fixed(20000, 2000),
+                               pps(5000, 11000, 3000), pps(5000, 20000, 2000)};
+    for (std::size_t i = 0; i < z.size(); i++) z[i] = pd::decode_pdo(words[i]);
+    CHECK_EQ(offers::top_mode_mw(z), 45000);
+    z[5] = pd::decode_pdo(pps(5000, 11000, 5000));
+    CHECK_EQ(offers::top_mode_mw(z), 55000);
+    CHECK_EQ(offers::top_mode_mw({}), 0);
 }
 
 static void test_bank_100w() {
@@ -325,7 +327,7 @@ int main() {
     test_stack_window_pins_the_live_row();
     test_stack_request_row();
     test_real_words_and_empty_raw_slots();
-    test_hero_is_pdp_else_best_offer();
+    test_hero_is_the_top_mode();
     test_bank_100w();
     test_epr_140w_from_the_epr_list();
     test_epr_140w_from_the_live_caps();

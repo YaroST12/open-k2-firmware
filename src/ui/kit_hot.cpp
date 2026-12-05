@@ -526,7 +526,7 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
         draw_drill(s, tail_x, static_cast<int16_t>(y + 1 + (pitch - 1) / 2), sp.tail_color);
     } else if (edit_w) {
         detail::draw_edit_tail(s, static_cast<int16_t>(tail_x - edit_w), static_cast<int16_t>(y + 4), static_cast<int16_t>(edit_w),
-                       static_cast<int16_t>(pitch - 7), f, tail_v);
+                       static_cast<int16_t>(pitch - 8), f, tail_v, static_cast<int16_t>(y + g.note_dy));   // 18 px: font 16 + frame
     } else if (pill_w) {
         const int16_t px0 = static_cast<int16_t>(tail_x - pill_w);
         const int16_t py = static_cast<int16_t>(y + 1 + (pitch - 1 - kPillH) / 2);

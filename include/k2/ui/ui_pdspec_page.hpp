@@ -67,7 +67,7 @@ private:
     void count();                                  // the pass / fail / skip counters of the engine's result
     specsec::Cell cell_at(int i) const;            // the cell of kToolOrder[i] (pending without an engine)
     unsigned fails_at(int i) const;                // its true fail count (the cell's saturates at 255)
-    void track(uint32_t now_ms);                   // Running: the item's min / max and its clock
+    void track();                                  // Running: the item's min / max
 
     [[gnu::noinline]] void paint_review(uint32_t now_ms);
     [[gnu::noinline]] void paint_waiting(uint32_t now_ms);
@@ -102,7 +102,6 @@ private:
     uint8_t res_stop_ = 0;               // pdspec::Stop of the result on show
     // Running: the item in flight and what VBUS did in it.
     uint8_t item_fam_ = 0xFF, item_no_ = 0xFF;
-    uint32_t item_t0_ = 0;
     int32_t vmin_ = 0, vmax_ = 0;
 
     StrBuf<28> note_;                    // a refusal for a moment
@@ -121,7 +120,7 @@ private:
     StrBuf<32> last_name_;               // that card's title
 
     Field hero_;                         // the 4 Hz VBUS hero (per-digit redraw)
-    std::array<uint32_t, 9> sig_{};      // Review 0..2, Waiting 0..2, Running 0..8, Detail 0..3
+    std::array<uint32_t, 8> sig_{};      // Review 0..2, Waiting 0..2, Running 0..7, Detail 0..3
     kit::ActionCell action_;
     kit::ProgressBar prog_;
     kit::ResultGrid grid_;
