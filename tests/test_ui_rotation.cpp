@@ -301,15 +301,13 @@ static void test_settings_rotation_modes() {
     ui.on_button(Button::Back, ButtonEvent::Short, 6400);
     CHECK_EQ(ui.page() == Page::Settings, true);
     CHECK_EQ(ui.menu_depth(), 0);
-    ui.on_button(Button::Plus, ButtonEvent::Short, 6500);   // Autorotate: a value-editor row (Auto, Fixed 0 .. Fixed 270)
+    ui.on_button(Button::Plus, ButtonEvent::Short, 6500);   // Autorotate: an OK-cycle row (Auto, Fixed 0 .. Fixed 270)
     CHECK_EQ(ui.context().keep.settings_sel, 1);
-    ui.on_button(Button::Ok, ButtonEvent::Short, 6600);     // opens; each step turns the panel at once
-    while (ui.painting()) ui.tick(6600);
     CHECK_EQ(ui.page() == Page::Settings, true);
     CHECK_EQ(ui.menu_depth(), 0);
     uint32_t now = 7000;
-    for (uint8_t rotation = 0; rotation < 4; ++rotation) {
-        ui.on_button(Button::Plus, ButtonEvent::Short, now);
+    for (uint8_t rotation = 0; rotation < 4; ++rotation) {   // each OK turns the panel at once
+        ui.on_button(Button::Ok, ButtonEvent::Short, now);
         while (ui.painting()) ui.tick(now);
         CHECK_EQ(ui.rotation_locked(), true);
         CHECK_EQ(ui.rotation(), rotation);
@@ -329,10 +327,8 @@ static void test_settings_rotation_modes() {
         capture_end(ui, now + 600);
         now += 1000;
     }
-    CHECK_EQ(ui.context().keep.settings_sel, 1);   // the editor held the cursor through every turn
-    for (int i = 0; i < 4; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, now);   // back to Auto
-    CHECK_EQ(ui.rotation_locked(), false);
-    ui.on_button(Button::Ok, ButtonEvent::Short, now + 100);
+    CHECK_EQ(ui.context().keep.settings_sel, 1);   // the cursor held through every turn
+    ui.on_button(Button::Ok, ButtonEvent::Short, now + 100);   // wraps to Auto
     CHECK_EQ(ui.rotation_locked(), false);
     for (uint32_t t = now + 200; t <= now + 600; t += 50)
         ui.feed_gravity(orientation::Gravity{0, 1000, 0}, t);
@@ -363,7 +359,7 @@ static void test_rotation_prefs_persist() {
         CHECK_EQ(g_stub.prefs_sets, 2);
         CHECK_EQ(g_stub.prefs.rotate_buttons, false);
     }
-    {   // Autorotate row: Fixed 90 is stored as manual + rotation 1 when the value closes, Auto clears manual
+    {   // Autorotate row: each OK stores its choice at once (Fixed 90 = manual + rotation 1), Auto clears manual
         g_stub = {};
         g_stub.prefs = {true, false};
         Ui ui;
@@ -371,21 +367,18 @@ static void test_rotation_prefs_persist() {
         ui.goto_page(static_cast<uint8_t>(Page::Settings), 1000);
         CHECK_EQ(ui.push_menu(Menu::Autorotate, 1100), true);   // the retired page id: the K2 page on the Autorotate row
         CHECK_EQ(ui.context().keep.settings_sel, 1);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 1150);     // opens
-        ui.on_button(Button::Plus, ButtonEvent::Short, 1200);   // Fixed 0
-        ui.on_button(Button::Plus, ButtonEvent::Short, 1300);   // Fixed 90
+        ui.on_button(Button::Ok, ButtonEvent::Short, 1200);     // Fixed 0
+        ui.on_button(Button::Ok, ButtonEvent::Short, 1300);     // Fixed 90
+        while (ui.painting()) ui.tick(1300);
         CHECK_EQ(ui.rotation(), 1); CHECK_EQ(ui.rotation_locked(), true);
-        CHECK_EQ(g_stub.prefs_sets, 0);                         // live, not stored yet
-        ui.on_button(Button::Ok, ButtonEvent::Short, 1400);     // closes: stored once
-        CHECK_EQ(g_stub.prefs_sets, 1);
+        CHECK_EQ(g_stub.prefs_sets, 2);                         // one write per press
         CHECK_EQ(g_stub.prefs.rotation_manual, true); CHECK_EQ(g_stub.prefs.rotation, 1);
         CHECK_EQ(g_stub.prefs.qc_after_pd, true); CHECK_EQ(g_stub.prefs.screenshot, false);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 1450);
-        ui.on_button(Button::Minus, ButtonEvent::Short, 1500);
-        ui.on_button(Button::Minus, ButtonEvent::Short, 1600);  // Auto
-        ui.on_button(Button::Back, ButtonEvent::Short, 1700);   // Back keeps it
+        ui.on_button(Button::Ok, ButtonEvent::Short, 1400);     // Fixed 180
+        ui.on_button(Button::Ok, ButtonEvent::Short, 1500);     // Fixed 270
+        ui.on_button(Button::Ok, ButtonEvent::Short, 1600);     // Auto
         CHECK_EQ(ui.rotation_locked(), false);
-        CHECK_EQ(g_stub.prefs_sets, 2);
+        CHECK_EQ(g_stub.prefs_sets, 5);
         CHECK_EQ(g_stub.prefs.rotation_manual, false);
     }
     {   // the +/- hold gesture stores the lock and each quarter-turn, and the return to Auto
@@ -448,6 +441,51 @@ static void check_physical_slot_label(Ui &ui, uint8_t rotation, unsigned slot, B
         CHECK_EQ(std::equal(g_panel + y * 240 + box.x, g_panel + y * 240 + box.x + box.w,
                             actual.begin() + y * 240 + box.x), true);
     std::copy(actual.begin(), actual.end(), std::begin(g_panel));
+}
+
+// Autorotate is an OK-cycle row (2026-12-05): a live -/+ editor under Rotate buttons swapped the keys at 180 and the
+// next + stepped back. With Rotate buttons on, the key labelled OK walks Auto, 0, 90, 180, 270 and wraps; no editor.
+static void test_autorotate_ok_cycles() {
+    g_stub = {};
+    Ui ui;
+    ui.init(0);
+    ui.set_rotate_buttons(true);
+    ui.goto_page(static_cast<uint8_t>(Page::Settings), 1000);
+    CHECK_EQ(ui.push_menu(Menu::Autorotate, 1100), true);
+    CHECK_EQ(ui.rotation_locked(), false);
+    CHECK_STR(ui.labels().b[static_cast<int>(Button::Ok)].shrt, "Toggle");
+    const auto physical = [&](Button logical) {   // the key that acts as logical in the current rotation
+        for (Button b : {Button::Back, Button::Minus, Button::Ok, Button::Plus})
+            if (oriented_button(b, ui.rotation(), true) == logical) return b;
+        return Button::Ok;
+    };
+    uint32_t t = 2000;
+    for (int i = 0; i < 10; ++i) {
+        ui.on_button(physical(Button::Ok), ButtonEvent::Short, t);
+        while (ui.painting()) ui.tick(t);
+        const int c = (i + 1) % 5;   // 1..4 = Fixed 0..270, 0 = Auto
+        CHECK_EQ(ui.rotation_locked(), c != 0);
+        if (c != 0) CHECK_EQ(ui.rotation(), c - 1);
+        CHECK_EQ(g_stub.prefs.rotation_manual, c != 0);   // stored at once
+        if (c != 0) CHECK_EQ(g_stub.prefs.rotation, c - 1);
+        CHECK_EQ(ui.context().keep.settings_sel, 1);
+        CHECK_STR(ui.labels().b[static_cast<int>(Button::Ok)].shrt, "Toggle");   // never the editor's Done
+        t += 500;
+    }
+    ui.on_button(physical(Button::Ok), ButtonEvent::Short, t);   // Fixed 0, then 90: -/+ still move the cursor
+    ui.on_button(physical(Button::Ok), ButtonEvent::Short, t + 100);
+    while (ui.painting()) ui.tick(t + 100);
+    ui.on_button(physical(Button::Plus), ButtonEvent::Short, t + 200);
+    CHECK_EQ(ui.context().keep.settings_sel, 2);
+    ui.on_button(physical(Button::Minus), ButtonEvent::Short, t + 300);
+    CHECK_EQ(ui.context().keep.settings_sel, 1);
+    CHECK_EQ(ui.rotation(), 1);
+    const Button ok = physical(Button::Ok);   // two presses inside one tick: the second steps from the first's choice
+    ui.on_button(ok, ButtonEvent::Short, t + 400);
+    ui.on_button(ok, ButtonEvent::Short, t + 410);
+    while (ui.painting()) ui.tick(t + 410);
+    CHECK_EQ(ui.rotation_locked(), true);
+    CHECK_EQ(ui.rotation(), 3);
 }
 
 static void test_optional_rotated_buttons() {
@@ -781,6 +819,7 @@ int main() {
     test_settings_rotation_modes();
     test_rotation_prefs_persist();
     test_optional_rotated_buttons();
+    test_autorotate_ok_cycles();
     test_rotated_fc_draft();
     test_fc_stages_in_four_rotations();
     return test_report("test_ui_rotation");

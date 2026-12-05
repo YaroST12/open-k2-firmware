@@ -1349,7 +1349,6 @@ private:
     uint8_t sweep_depth_ = 1;             // Sweep resolution: the stored one (uiprefs::Prefs::sweep_depth), read once in enter()
     uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read: a remote write re-reads them
     bool editing_ = false;                // the focused value row is open
-    int8_t rot_pick_ = -1;                // Autorotate while open: the choice stepped to (the panel turns a tick later)
     void sync_stored();                   // re-reads them after a remote write (update and on_event)
     mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once
     mutable char tail_[24];               // the row being built: its tail text

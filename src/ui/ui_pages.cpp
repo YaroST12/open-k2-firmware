@@ -872,7 +872,7 @@ void LinesPage::invalidate() {
 
 namespace {
 int rotation_choice(const Ui &ui) {
-    return ui.rotation_locked() ? 1 + ui.rotation() : 0;
+    return ui.rotation_locked() ? 1 + ui.target_rotation() : 0;   // the turn lands a tick later: two quick OKs still step twice
 }
 
 enum class K2Row : uint8_t {
@@ -915,11 +915,12 @@ constexpr bool is_head(K2Row r) {
 }
 constexpr bool is_box(K2Row r) { return r >= K2Row::Box1 && r <= K2Row::Box3; }
 constexpr bool is_value(K2Row r) {
-    return r == K2Row::Autorotate || r == K2Row::Smoothing || r == K2Row::TestLevel || r == K2Row::SweepDepth || r == K2Row::LongBack ||
+    return r == K2Row::Smoothing || r == K2Row::TestLevel || r == K2Row::SweepDepth || r == K2Row::LongBack ||
            (r >= K2Row::Brightness && r <= K2Row::ScreenOff) || is_box(r);
 }
 constexpr bool is_toggle(K2Row r) {
-    return r == K2Row::RotateButtons || r == K2Row::IdleWake || r == K2Row::LegacyUnits
+    // Autorotate cycles on OK: a live -/+ editor under Rotate buttons swapped the keys at 180 under the user's thumb.
+    return r == K2Row::Autorotate || r == K2Row::RotateButtons || r == K2Row::IdleWake || r == K2Row::LegacyUnits
 #if K2_SCREENSHOT
            || r == K2Row::Screenshot
 #endif
@@ -1147,8 +1148,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         out.note = self->usb_note_.view();
         break;
     case K2Row::Autorotate: {
-        const int c = self->editing_ && focused && self->rot_pick_ >= 0 ? self->rot_pick_ : rotation_choice(*self->ctx_.ui);
-        strpack::assign_sv(out.tail, kRotNames[c]);
+        strpack::assign_sv(out.tail, kRotNames[rotation_choice(*self->ctx_.ui)]);
         break;
     }
     case K2Row::RotateButtons: set_toggle(self->ctx_.ui->rotate_buttons()); break;
@@ -1269,7 +1269,6 @@ void SettingsPage::move(int dir) {
 
 int SettingsPage::value_count() const {
     switch (static_cast<K2Row>(sel_)) {
-    case K2Row::Autorotate: return 5;
     case K2Row::Smoothing: return smoothing::kPresetCount;
     case K2Row::TestLevel: return charger_test::kLevelCount;
     case K2Row::SweepDepth: return ctsweep::kDepthCount;
@@ -1284,7 +1283,6 @@ int SettingsPage::value_count() const {
 int SettingsPage::value_index() const {
     const idle::Config &c = idle_hw::config();
     switch (static_cast<K2Row>(sel_)) {
-    case K2Row::Autorotate: return rot_pick_ >= 0 ? rot_pick_ : rotation_choice(*ctx_.ui);
     case K2Row::Smoothing: return static_cast<int>(power::smoothing_preset());
     case K2Row::TestLevel: return order_of(kLevelOrder, charger_test::kLevelCount, ct_level_);
     case K2Row::SweepDepth: return order_of(kDepthOrder, ctsweep::kDepthCount, sweep_depth_);
@@ -1307,10 +1305,6 @@ void SettingsPage::step(int dir) {
     const int i = kit::edit_step(value_index(), value_count(), dir);
     idle::Config c = idle_hw::config();   // the Display rows: idle_hw keeps them and saves them itself, later
     switch (row) {
-    case K2Row::Autorotate:
-        rot_pick_ = static_cast<int8_t>(i);
-        ctx_.ui->configure_rotation(i == 0, i == 0 ? 0 : static_cast<uint8_t>(i - 1), false);
-        break;
     case K2Row::Smoothing: power::set_smoothing(smoothing::preset_from_index(static_cast<unsigned>(i))); break;
     case K2Row::TestLevel:
         ct_level_ = kLevelOrder[i];
@@ -1336,9 +1330,6 @@ void SettingsPage::step(int dir) {
 void SettingsPage::commit() {
     editing_ = false;
     switch (static_cast<K2Row>(sel_)) {
-    case K2Row::Autorotate:
-        if (rot_pick_ >= 0) ctx_.ui->configure_rotation(rot_pick_ == 0, rot_pick_ == 0 ? 0 : static_cast<uint8_t>(rot_pick_ - 1));
-        break;
     case K2Row::Smoothing: case K2Row::TestLevel: case K2Row::SweepDepth: {
         uiprefs::Prefs p = uiprefs::stored();
         const auto row = static_cast<K2Row>(sel_);
@@ -1352,7 +1343,6 @@ void SettingsPage::commit() {
     case K2Row::Box1: case K2Row::Box2: case K2Row::Box3: ctx_.ui->set_home_boxes(ctx_.keep.home_boxes); break;
     default: break;
     }
-    rot_pick_ = -1;
 }
 
 void SettingsPage::disarm() { armed_at_ = 0; }
@@ -1363,7 +1353,7 @@ bool SettingsPage::on_event(Event e) {
     const auto row = static_cast<K2Row>(sel_);
     const kit::EditKey k = kit::edit_key(editing_, is_value(row), e);
     switch (k.act) {
-    case kit::EditAct::Open: editing_ = true; rot_pick_ = -1; update(ctx_.now); return true;
+    case kit::EditAct::Open: editing_ = true; update(ctx_.now); return true;
     case kit::EditAct::Step: step(k.dir); update(ctx_.now); return true;
     case kit::EditAct::Close: commit(); update(ctx_.now); return true;
     case kit::EditAct::Leave: commit(); return false;   // long Back: the editor closes, the page goes on to the ring
@@ -1381,7 +1371,10 @@ bool SettingsPage::on_event(Event e) {
     }
     if (e.button != Button::Ok) return false;
     if (is_toggle(row)) {
-        if (row == K2Row::RotateButtons) {
+        if (row == K2Row::Autorotate) {   // Auto, Fixed 0 .. Fixed 270, wrapping; applied and stored at once
+            const int c = (rotation_choice(*ctx_.ui) + 1) % static_cast<int>(std::size(kRotNames));
+            ctx_.ui->configure_rotation(c == 0, c == 0 ? 0 : static_cast<uint8_t>(c - 1));
+        } else if (row == K2Row::RotateButtons) {
             ctx_.ui->set_rotate_buttons(!ctx_.ui->rotate_buttons());   // stores it with the orientation
         } else {
             uiprefs::Prefs p = uiprefs::stored();

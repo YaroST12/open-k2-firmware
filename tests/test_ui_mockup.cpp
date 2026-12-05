@@ -295,13 +295,13 @@ int main() {
         while (ui.context().keep.settings_sel < r) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
     };
     auto kk = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t); t += 100; };
-    {   // Autorotate open at its widest value, Fixed 270 (the panel turns with it); then the run's rotation again
+    {   // Autorotate at its widest value, Fixed 270 (OK cycles; the panel turns with it); then the run's rotation again
         const uint8_t rot0 = ui.rotation();
         const bool locked0 = ui.rotation_locked();
-        go_row(1); kk(Button::Ok);
-        for (int i = 0; i < 4; i++) kk(Button::Plus);
-        render(ui, t, "k2_autorotate_edit");
+        go_row(1);
+        ui.configure_rotation(false, 2);   // Fixed 180: the next OK steps to Fixed 270
         kk(Button::Ok);
+        render(ui, t, "k2_autorotate");
         ui.configure_rotation(!locked0, rot0);
         ui.set_rotation(rot0, t); t += 200;
     }

@@ -337,13 +337,16 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
             ui.goto_page(static_cast<uint8_t>(Page::Settings), g_t);
             for (int i = 0; i < SettingsPage::kRows; i++) {
                 draw_for_a_while(ui, pass == 0 ? "k2-row" : c.what, rot, sc.name);
+                if (pass == 0 && ui.context().keep.settings_sel == 1) {   // Autorotate cycles on OK: each of its 5 values
+                    for (int k = 0; k < 5; k++) { ui.on_button(Button::Ok, ButtonEvent::Short, g_t); draw_for_a_while(ui, "k2-autorotate", rot, sc.name); }
+                    ui.configure_rotation(!locked0, rot0); ui.set_rotation(rot0, g_t);
+                }
                 if (pass == 0 && is_set()) {   // the editor once per rotation: every value of the row, both ways
                     value_rows++;
                     ui.on_button(Button::Ok, ButtonEvent::Short, g_t);
                     for (int k = 0; k < 12; k++) { ui.on_button(Button::Plus, ButtonEvent::Short, g_t); draw_for_a_while(ui, "k2-edit", rot, sc.name); }
                     for (int k = 0; k < 12; k++) { ui.on_button(Button::Minus, ButtonEvent::Short, g_t); draw_for_a_while(ui, "k2-edit", rot, sc.name); }
                     ui.on_button(Button::Ok, ButtonEvent::Short, g_t);
-                    if (ui.context().keep.settings_sel == 1) { ui.configure_rotation(!locked0, rot0); ui.set_rotation(rot0, g_t); }
                 }
                 if (ui.context().keep.settings_sel == SettingsPage::kResetBoxesRow && pass == 0) {   // armed: the CONFIRM pill
                     ui.on_button(Button::Ok, ButtonEvent::Short, g_t);
@@ -352,7 +355,7 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
                 ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
             }
         }
-        CHECK_EQ(value_rows, 11);   // Autorotate, Smoothing, Test level, Sweep, Long Back, the 3 Display and the 3 Box rows
+        CHECK_EQ(value_rows, 10);   // Smoothing, Test level, Sweep, Long Back, the 3 Display and the 3 Box rows
         stub_memstat_set(memstat::Snapshot{});
         usb::stats = saved_usb;
         uiprefs::set(saved);
