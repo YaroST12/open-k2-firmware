@@ -14,9 +14,14 @@ namespace k2::pd::mi {
 inline constexpr unsigned kKeyCount = 10;
 inline constexpr unsigned kActiveKeyIndex = 7;   // the seed we send in cmd 0x27170104
 
-#if __has_include("../../../priv/xiaomi_keys_priv.h")
+#if __has_include("xiaomi_keys_priv.h")
+#include "xiaomi_keys_priv.h"   // defines kSessionSeed / kSecret in this namespace
+inline constexpr bool kHasPrivKeys = true;
+#elif __has_include("../../../priv/xiaomi_keys_priv.h")
 #include "../../../priv/xiaomi_keys_priv.h"   // defines kSessionSeed / kSecret in this namespace
+inline constexpr bool kHasPrivKeys = true;
 #else
+inline constexpr bool kHasPrivKeys = false;
 inline constexpr std::uint32_t kSessionSeed[kKeyCount][4] = {};
 inline constexpr std::uint8_t kSecret[kKeyCount][32] = {};
 #endif

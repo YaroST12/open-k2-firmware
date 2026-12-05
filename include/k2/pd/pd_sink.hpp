@@ -21,6 +21,7 @@
 #include "k2/pd/pd_engine.hpp"
 #include "k2/pd/pd_txok.hpp"
 #include "k2/pd/apple_readout.hpp"
+#include "k2/pd/xiaomi_keys.hpp"
 #include "k2/core/build_config.h"
 #if K2_OPPO_PROBE
 #include "k2/pd/oppo_probe.hpp"
@@ -490,6 +491,8 @@ public:
     // after 0x27170208 until the re-announced caps arrive (kXiaomiCapsWaitMs at most). The sink holds its own Request /
     // EPR entry back meanwhile, and the driver holds its own Get_Source_Cap: any of them kills the chain.
     bool xiaomi_chain_active(std::uint32_t now) const;
+    void set_mi_key(std::uint8_t k) { if (k < mi::kKeyCount) mi_key_ = k; }
+    std::uint8_t mi_key() const { return mi_key_; }
 
     bool take_tx(TxMsg& out);  // next message to send, if any
     // Our Soft_Reset is out and the caps it asks for have not come: the wait for the re-announce (400 ms), then the one
@@ -637,6 +640,7 @@ private:
     bool xiaomi_authed_ = false;      // auth completed, 20V+ PPS should be available
     bool source_has_xiaomi_svid_ = false;  // the SOURCE is Xiaomi-family: its SVIDs ACK listed 0x2717 or it sent a 0x2717 VDM (never its Discover SVIDs REQUEST)
     std::uint8_t xiaomi_cmd_ = 0;     // current Xiaomi command being processed
+    std::uint8_t mi_key_ = mi::kActiveKeyIndex;   // active usbpd_secret index (preserved across detach/resets)
     bool source_asked_identity_ = false;   // the source sent a Discover Identity REQ: our ACK's product VDO feeds the auth digest's adapter_id
     std::uint32_t xiaomi_adapter_id_ = 0;  // adapter_id picked from the charger's 0x27170205 answer (primary until one matches)
     bool discover_svids_sent_ = false;    // we have sent Discover SVIDs REQ in this session

@@ -2407,6 +2407,17 @@ def mi_cable_auth(link, on=None, key=None, trailing=None, half=None, reply=None,
     return bool(p[0]), p[1], p[2] | (p[3] << 8) | (p[4] << 16) | (p[5] << 24), p[6], p[7], p[8]
 
 
+def mi_sink_key(link, key=None):
+    """Xiaomi phone-side sink key (SVID 0x2717): no argument reads back; integer sets 0..9.
+    Returns (sink_key, key_count, priv_keys)."""
+    if key is None:
+        p = link.call(CMD_MI_CABLE_AUTH, bytes([2])).payload
+    else:
+        p = link.call(CMD_MI_CABLE_AUTH, bytes([3, int(key)])).payload
+    _need(p, 3, "mi-sink-key")
+    return p[0], p[1], bool(p[2])
+
+
 def charger_avs_sweep(link, on):
     """Turn the AVS deep sweep of the next charger-test run on or off (opt-in; never in a preset)."""
     p = link.call(CMD_CHARGER_AVS_SWEEP, bytes([1 if on else 0])).payload
@@ -2521,6 +2532,11 @@ def cmd_mi_cable_auth(link, a):
                                                                  trailing=int(a.set[2], 0), half=a.set[3], reply=a.set[4],
                                                                  payload=a.set[5])
     return {"on": on, "key": key, "trailing": f"0x{trailing:08X}", "half": half, "reply": reply, "payload": payload}
+
+
+def cmd_mi_sink_key(link, a):
+    sink_key, key_count, priv_keys = mi_sink_key(link, a.key)
+    return {"sink_key": sink_key, "key_count": key_count, "priv_keys": priv_keys}
 
 
 def charger_hunt(link, slot):
@@ -6343,6 +6359,8 @@ def _render(name, r):
         return "\n".join([head] + notes + rows)
     if name == "diagnose" and isinstance(r, dict):
         return diagnose_text(r)
+    if name == "mi-sink-key":
+        return f"sink_key={r['sink_key']}/{r['key_count']} priv_keys={r['priv_keys']}"
     if name == "transcap" and isinstance(r, list):   # `transcap list`: the stored captures
         if not r:
             return "no stored captures"
@@ -6668,7 +6686,7 @@ COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd
             "stop": cmd_stop, "lease": cmd_lease, "store": cmd_store, "blackbox": cmd_blackbox, "transcap": cmd_transcap,
             "diagnose": cmd_diagnose, "cable-r": cmd_cable_r, "ufcs": cmd_ufcs, "pd-stress": cmd_pd_stress, "pd-limit": cmd_pd_limit, "pd-spec": cmd_pd_spec, "loop-probe": cmd_loop_probe, "battery": cmd_battery, "lab": cmd_lab, "charger-legacy-tune": cmd_charger_legacy_tune, "qrtest": cmd_qrtest, "charger-test": cmd_charger_test, "charger-units": cmd_charger_units,
             "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-level": cmd_charger_level, "charger-sweep-depth": cmd_charger_sweep_depth, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
-            "mi-cable-auth": cmd_mi_cable_auth,
+            "mi-cable-auth": cmd_mi_cable_auth, "mi-sink-key": cmd_mi_sink_key,
             "twin": cmd_twin, "fs": cmd_fs}
 
 
@@ -6736,6 +6754,8 @@ def build_parser():
                         "0 = [0..15], 1 = [16..31]; payload 1 = raw seed[key]; reply 0 = cmd 0x27170105, reply 1 = mirrored 0x27170204)")
     mc.add_argument("set", nargs="*", default=None, metavar="ARG",
                     help="on|off KEY TRAILING HEX HALF REPLY PAYLOAD, e.g. 'on 7 0 0 1 0'; omitted = read back")
+    msk = sub.add_parser("mi-sink-key", help="Xiaomi phone-side sink key (SVID 0x2717, 0..9; no argument reads back)")
+    msk.add_argument("key", nargs="?", type=int, default=None, help="key index 0..9 (persists across detach/resets)")
     for name, what, how in (("charger-sweep", "PPS", "off at Light and Medium; Deep turns it on"),
                             ("charger-avs-sweep", "AVS", "off at Light and Medium; Deep turns it on")):
         cs = sub.add_parser(name, help=f"turn the {what} deep sweep of the NEXT charger run on or off "

@@ -29,6 +29,7 @@
 #include "k2/pd/emk_learn_hw.hpp"
 #include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/emlib.hpp"
+#include "k2/pd/xiaomi_keys.hpp"
 #include "k2/core/factory_wipe.hpp"
 #include "k2/fastcharge/fastcharge.hpp"
 #include "k2/drivers/flash.hpp"
@@ -276,6 +277,14 @@ remote::Status Remote::charger_level(uint8_t level) {
 }
 
 size_t Remote::mi_cable_auth(std::span<const uint8_t> p, std::span<uint8_t> out) {
+    static_assert(pd::mi::kKeyCount == 10);
+    if (!p.empty() && (p[0] == 2 || p[0] == 3)) {   // phone-side sink key: [2] reads, [3, key] sets
+        if (p[0] == 3 && p.size() >= 2 && p[1] < pd::mi::kKeyCount) fusb302::set_mi_sink_key(p[1]);
+        out[0] = fusb302::mi_sink_key();
+        out[1] = uint8_t(pd::mi::kKeyCount);
+        out[2] = uint8_t(pd::mi::kHasPrivKeys);
+        return 3;
+    }
     if (p.size() >= 10 && p[0] == 1) {   // set: [1, on, key, trailing u32 LE, half, reply, payload]
         emk_spoof::MiAuthCfg c;
         c.on = p[1] != 0;

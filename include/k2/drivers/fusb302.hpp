@@ -631,5 +631,8 @@ void rd_gap_end();
 void vconn_off();
 VconnInfo vconn_info();
 
+// ---- Xiaomi Mi Turbo Charge sink key selection (0..pd::mi::kKeyCount-1) ----
+void set_mi_sink_key(std::uint8_t k);
+std::uint8_t mi_sink_key();
 
 }  // namespace k2::fusb302

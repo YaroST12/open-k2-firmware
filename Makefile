@@ -23,6 +23,16 @@ BUILD_DIR = build
 SRC_DIR = src
 INC_DIR = include
 
+# Gitignored private keys/vectors (priv/): local checkout first, otherwise the main repo's priv/ when in a git worktree.
+ifneq ($(wildcard $(CURDIR)/priv/.),)
+PRIV_DIR := $(CURDIR)/priv
+else
+GIT_COMMON_DIR := $(shell git rev-parse --git-common-dir 2>/dev/null)
+ifneq ($(GIT_COMMON_DIR),)
+PRIV_DIR := $(wildcard $(abspath $(GIT_COMMON_DIR)/..)/priv)
+endif
+endif
+
 # One firmware image serves every USB link mode (off, HID, WebUSB, HID+WebUSB); the mode is the stored USB link
 # setting, chosen at boot (see docs/ARCHITECTURE.md).
 #
@@ -271,6 +281,9 @@ CXXFLAGS += -nostdinc++ -Wno-deprecated-volatile
 else
 CXXFLAGS += -Wno-volatile
 endif
+ifneq ($(PRIV_DIR),)
+CXXFLAGS += -I$(PRIV_DIR)
+endif
 
 LDFLAGS = $(ARCH_FLAGS)
 ifeq ($(CLANG),1)
@@ -504,6 +517,7 @@ HOTFILL_LD = $(BUILD_DIR)/hotfill.ld
 HOTFILL = $(if $(filter 1,$(CLANG)),0,$(K2_HOT_BLOCK))
 
 $(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/hotfill.py $(CFG_STAMP)
+	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
 	@echo "  LD    $@"
 	@mkdir -p $(CG_DIR) && rm -f $(CG_DIR)/*.ci
 	@touch $(HOTFILL_LD)
@@ -568,6 +582,9 @@ HOST_K2_SPECROWS ?= 0
 # layout, so it is a whole-tree choice with its own object directory (host-build-oppo, host-build-rows-oppo), never a per-object one.
 HOST_K2_OPPO_PROBE ?= $(K2_OPPO_PROBE)
 HOST_CXXFLAGS  = -std=c++23 -Wall -Wextra -O0 -g -I$(INC_DIR) -Itests -I$(LFS_DIR) -I$(QR_DIR) -DK2_NET=$(HOST_K2_NET) -DK2_WEBUSB=$(HOST_K2_WEBUSB) -DK2_PDSTRESS=1 -DK2_PDSPEC=1 -DK2_LOOPPROBE=1 -DK2_TWIN=1 -DK2_OPPO_PROBE=$(HOST_K2_OPPO_PROBE) -DK2_EEPROM_READ=1 -DK2_EEPROM_CAL_CLEAR=1 -DK2_EEPROM_WRITE=1 -DK2_SPECROWS=$(HOST_K2_SPECROWS) -DK2_SCREENSHOT=$(HOST_K2_SCREENSHOT) -DK2_SELFTEST=1 -DK2_TRUNC_LOG=1 -DK2_LAB=1
+ifneq ($(PRIV_DIR),)
+HOST_CXXFLAGS += -I$(PRIV_DIR)
+endif
 TEST_CXX_LIB   = $(SRC_DIR)/ui/ui.cpp $(SRC_DIR)/ui/ui_hot.cpp $(SRC_DIR)/ui/ui_pages.cpp $(SRC_DIR)/ui/ui_detail.cpp $(SRC_DIR)/ui/capture.cpp tests/ui_stubs.cpp $(SRC_DIR)/ui/gfx.cpp $(SRC_DIR)/ui/rle565.cpp tests/fake_lcd.cpp $(SRC_DIR)/core/remote_proto.cpp $(SRC_DIR)/core/fmt.cpp $(SRC_DIR)/pd/pd.cpp $(SRC_DIR)/pd/pd_engine.cpp $(SRC_DIR)/pd/pd_ext.cpp $(SRC_DIR)/pd/pd_vdm.cpp $(SRC_DIR)/pd/usb_link.cpp $(SRC_DIR)/pd/pd_link.cpp $(SRC_DIR)/drivers/power_calc.cpp $(SRC_DIR)/drivers/adc_calc.cpp $(SRC_DIR)/fastcharge/fastcharge_classify.cpp $(SRC_DIR)/ui/ui_calc.cpp $(SRC_DIR)/drivers/buttons.cpp $(SRC_DIR)/ui/ui_layout.cpp $(SRC_DIR)/ui/ui_labels.cpp $(SRC_DIR)/ui/list_view.cpp $(SRC_DIR)/pd/pd_source.cpp $(SRC_DIR)/pd/pd_sink.cpp $(SRC_DIR)/pd/xiaomi_auth.cpp $(SRC_DIR)/pd/pd_identify.cpp $(SRC_DIR)/pd/pd_probe.cpp $(SRC_DIR)/ui/ui_pdtrig.cpp $(SRC_DIR)/ui/ui_wizard.cpp $(SRC_DIR)/fastcharge/fc_engine.cpp $(SRC_DIR)/fastcharge/fc_scan.cpp $(SRC_DIR)/ui/text.cpp $(SRC_DIR)/pd/emrec.cpp $(SRC_DIR)/pd/emk_quirk.cpp $(SRC_DIR)/pd/emk_respond.cpp $(SRC_DIR)/pd/emk_learn.cpp $(SRC_DIR)/pd/cable_full.cpp $(SRC_DIR)/pd/emname.cpp $(SRC_DIR)/pd/emjson.cpp $(SRC_DIR)/ui/ui_widgets.cpp $(SRC_DIR)/ui/ui_widgets_cold.cpp $(SRC_DIR)/ui/ui_icons.cpp $(SRC_DIR)/ui/ui_match.cpp $(SRC_DIR)/ui/ui_lines.cpp $(SRC_DIR)/ui/ui_tools.cpp $(SRC_DIR)/ui/ui_emarker.cpp $(SRC_DIR)/ui/ui_connection_page.cpp $(SRC_DIR)/ui/ui_blackbox.cpp $(SRC_DIR)/ui/ui_spoof.cpp $(SRC_DIR)/ui/ui_cards.cpp $(SRC_DIR)/pd/pdtrace.cpp $(SRC_DIR)/pd/pdtrace_view.cpp $(SRC_DIR)/pd/pdtrace_link.cpp $(wildcard $(SRC_DIR)/ui/fonts/*.cpp)
 TEST_CXX_SRCS  = $(wildcard tests/test_*.cpp)
 ifneq ($(HOST_K2_SPECROWS),1)
@@ -844,7 +861,13 @@ docker-image:
 # Runs as the host uid so build/ stays owned by the caller (a root-owned build/ breaks later host runs).
 # --init: tini is PID 1 and forwards SIGTERM/SIGINT, so stopping the host side stops the container. Without it make runs as
 # PID 1, which ignores SIGTERM, and a cancelled build or gate kept running in the background until it finished on its own.
-DOCKER_RUN = docker run --rm --init --cpus=$(K2_J) --user $(shell id -u):$(shell id -g) -v $(CURDIR):/workspace -w /workspace
+DOCKER_PRIV_MOUNT :=
+ifeq ($(wildcard $(CURDIR)/priv/.),)
+ifneq ($(PRIV_DIR),)
+DOCKER_PRIV_MOUNT := -v $(PRIV_DIR):/workspace/priv:ro
+endif
+endif
+DOCKER_RUN = docker run --rm --init --cpus=$(K2_J) --user $(shell id -u):$(shell id -g) -v $(CURDIR):/workspace $(DOCKER_PRIV_MOUNT) -w /workspace
 
 # Code navigation: the ARM compiler's system include directories, copied out of the build image into
 # $(NAV_DIR)/root (dirs.txt lists them, as paths inside the image) so clangd on the host finds <cstdint> and the

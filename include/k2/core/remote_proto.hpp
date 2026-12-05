@@ -741,6 +741,7 @@ enum class Cmd : uint8_t {
                          // sets (on/key/half/reply/payload bounded). rsp [on, key, trailing u32 LE, half, reply, payload]. Lab-only: while a
                          // spoof is armed, an SOP' 0x27170104 is answered (reply 0: cmd 0x...105, reply 1: mirrored 0x...204) with a HMAC-SHA256
                          // half of the challenge (payload 0) or the raw session seed seed[key] (payload 1).
+                         // Sub-ops [2] (read) and [3, key] (set, BadArg >= 10) manage phone-side sink key: rsp [sink_key, kKeyCount, kHasPrivKeys].
 };
 
 inline constexpr Cmd kCmdIds[] = {
@@ -2393,6 +2394,10 @@ template <Backend B>
         if (p.empty()) return reply_bad_len(f);   // p[0] below: nothing may be read before the size is known
         if ((p[0] == 0 && p.size() == 1) || (p[0] == 1 && p.size() == 10)) {
             if (p[0] == 1 && (p[1] > 1 || p[2] >= 10 || p[7] > 1 || p[8] > 1 || p[9] > 1)) return reply_bad_arg(f);
+            return reply_ok(f, backend.mi_cable_auth(p, f.span()));
+        }
+        if ((p[0] == 2 && p.size() == 1) || (p[0] == 3 && p.size() == 2)) {
+            if (p[0] == 3 && p[1] >= 10) return reply_bad_arg(f);
             return reply_ok(f, backend.mi_cable_auth(p, f.span()));
         }
         return reply_bad_len(f);

@@ -1667,7 +1667,7 @@ K2_HOT void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> pay
         case 3: {
             // RX 0x27170203 -> TX 5-DO: 0x27170104 + the active session seed (the key table lives in
             // the gitignored priv/, referenced here by variable name only)
-            const std::uint32_t* seed = mi::kSessionSeed[mi::kActiveKeyIndex];
+            const std::uint32_t* seed = mi::kSessionSeed[mi_key_];
             const std::array<std::uint32_t, 5> vdos = {0x27170104u, seed[0], seed[1], seed[2], seed[3]};
             send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
             break;
@@ -1700,12 +1700,12 @@ K2_HOT void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> pay
                 bool dup = false;
                 for (unsigned p = 0; p < c; p++) dup = dup || candidates[c] == candidates[p];
                 if (dup) continue;
-                mi::auth_digest(mi::kActiveKeyIndex, mi::kChallenge, candidates[c], digest);
+                mi::auth_digest(mi_key_, mi::kChallenge, candidates[c], digest);
                 matched = have_rx && mi::digest_word(digest, 0) == rx[0] && mi::digest_word(digest, 1) == rx[1] &&
                           mi::digest_word(digest, 2) == rx[2] && mi::digest_word(digest, 3) == rx[3];
                 if (matched) chosen = candidates[c];
             }
-            if (!matched) mi::auth_digest(mi::kActiveKeyIndex, mi::kChallenge, primary, digest);
+            if (!matched) mi::auth_digest(mi_key_, mi::kChallenge, primary, digest);
             xiaomi_adapter_id_ = chosen;
             K2LOG("[MI] 0205 %s adapter=0x%04X rx=%08X %08X %08X %08X\n", matched ? K2_P("match") : K2_P("no-match"),
                   unsigned(chosen), unsigned(rx[0]), unsigned(rx[1]), unsigned(rx[2]), unsigned(rx[3]));
@@ -1725,7 +1725,7 @@ K2_HOT void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> pay
             // RX 0x27170207 -> TX 5-DO: 0x27170108 + HMAC[16..31] for the adapter_id chosen at
             // 0x27170205 (the reverse-auth half of the same digest the charger answered with)
             std::uint8_t digest[32];
-            mi::auth_digest(mi::kActiveKeyIndex, mi::kChallenge, xiaomi_adapter_id_, digest);
+            mi::auth_digest(mi_key_, mi::kChallenge, xiaomi_adapter_id_, digest);
             const std::array<std::uint32_t, 5> vdos = {0x27170108u, mi::digest_word(digest + 16, 0),
                                                        mi::digest_word(digest + 16, 1), mi::digest_word(digest + 16, 2),
                                                        mi::digest_word(digest + 16, 3)};

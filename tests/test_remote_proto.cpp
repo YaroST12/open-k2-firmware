@@ -4188,7 +4188,11 @@ static void test_mi_cable_auth() {
     const int calls = f.calls;
     CHECK_EQ(run(f, request(0x5C, 1, {}), r), 1); check_header(r, 0x5C, 1, Status::BadLength, 0);
     CHECK_EQ(run(f, request(0x5C, 2, {0, 0}), r), 1); check_header(r, 0x5C, 2, Status::BadLength, 0);
-    CHECK_EQ(run(f, request(0x5C, 3, {2}), r), 1); check_header(r, 0x5C, 3, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5C, 3, {4}), r), 1); check_header(r, 0x5C, 3, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5C, 4, {2, 0}), r), 1); check_header(r, 0x5C, 4, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5C, 5, {3}), r), 1); check_header(r, 0x5C, 5, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5C, 6, {3, 0, 0}), r), 1); check_header(r, 0x5C, 6, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5C, 7, {3, 10}), r), 1); check_header(r, 0x5C, 7, Status::BadArg, 0);
     for (uint8_t n = 1; n <= 11; ++n) {
         if (n == 10) continue;
         std::vector<uint8_t> p(n, 0); p[0] = 1;

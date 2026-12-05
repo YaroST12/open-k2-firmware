@@ -85,9 +85,19 @@ static void test_auth_digest_wiring() {
 
 // With the gitignored priv/ present, the digests must match the recorded expected values
 // (priv/xiaomi_vectors_priv.h). Without priv/ the zero stubs are used; the block still runs.
-#if __has_include("../priv/xiaomi_vectors_priv.h")
+#if __has_include("xiaomi_vectors_priv.h")
+#include "xiaomi_vectors_priv.h"
+#define K2_HAVE_XIAOMI_VECTORS 1
+#elif __has_include("../priv/xiaomi_vectors_priv.h")
 #include "../priv/xiaomi_vectors_priv.h"
+#define K2_HAVE_XIAOMI_VECTORS 1
+#else
+#define K2_HAVE_XIAOMI_VECTORS 0
+#endif
+
+#if K2_HAVE_XIAOMI_VECTORS
 static void test_priv_vectors() {
+    CHECK_EQ(mi::kHasPrivKeys, true);
     std::uint8_t out[32];
     mi::auth_digest(mi::kActiveKeyIndex, mi::kChallenge, 0x00000000u, out);
     CHECK_EQ(memcmp(out, mi::testvec::kDigestAdapterZero, 32), 0);
@@ -98,6 +108,7 @@ static void test_priv_vectors() {
 }
 #else
 static void test_priv_vectors() {
+    CHECK_EQ(mi::kHasPrivKeys, false);
     std::uint8_t a[32], b[32];
     mi::auth_digest(mi::kActiveKeyIndex, mi::kChallenge, 0, a);
     mi::auth_digest(mi::kActiveKeyIndex, mi::kChallenge, 0, b);

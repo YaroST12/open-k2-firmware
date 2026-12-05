@@ -1096,6 +1096,62 @@ static void test_trace_keeps_the_pre_auth_list_and_the_finish_step() {
     }
 }
 
+static void test_set_mi_key_persists_and_selects_key() {
+    Rig r;
+    CHECK_EQ(int(r.sink.mi_key()), int(mi::kActiveKeyIndex));
+    // Out-of-range key indices are ignored
+    r.sink.set_mi_key(mi::kKeyCount);
+    CHECK_EQ(int(r.sink.mi_key()), int(mi::kActiveKeyIndex));
+    r.sink.set_mi_key(255);
+    CHECK_EQ(int(r.sink.mi_key()), int(mi::kActiveKeyIndex));
+
+    constexpr std::uint8_t kTestKey = 3;
+    r.sink.set_mi_key(kTestKey);
+    CHECK_EQ(int(r.sink.mi_key()), int(kTestKey));
+
+    // Preserved across detach, soft_reset, hard_reset, and on_hard_reset_rx
+    r.sink.detach();
+    r.pump();
+    CHECK_EQ(int(r.sink.mi_key()), int(kTestKey));
+    r.sink.soft_reset(r.now);
+    r.pump();
+    CHECK_EQ(int(r.sink.mi_key()), int(kTestKey));
+    r.sink.hard_reset(r.now);
+    r.pump();
+    CHECK_EQ(int(r.sink.mi_key()), int(kTestKey));
+    r.sink.on_hard_reset_rx(r.now);
+    r.pump();
+    CHECK_EQ(int(r.sink.mi_key()), int(kTestKey));
+
+    // Mark source as Xiaomi SVID and verify 0x27170104 uses kSessionSeed[kTestKey]
+    constexpr std::array svids = {vdm_header(0xFF00, true, 1, 2), 0x27170000u, 0x00000000u};
+    send_vdm(r.sink, svids, r.now);
+    r.pump();
+    r.sent.clear();
+
+    constexpr std::array vdos3 = {vdm_header(0x2717, false, 0, 3)};
+    send_vdm(r.sink, vdos3, r.now);
+    r.pump();
+    CHECK_EQ(r.last_vdm_header(), 0x27170104u);
+    for (unsigned i = 0; i < 4; i++) CHECK_EQ(r.last_vdo(1 + i), mi::kSessionSeed[kTestKey][i]);
+
+    // Verify 0x27170108 uses auth_digest(kTestKey, ...)
+    r.sent.clear();
+    constexpr std::array vdos5 = {vdm_header(0x2717, false, 0, 5), 0xDEADBEEFu, 0xDEADBEEFu, 0xDEADBEEFu, 0xDEADBEEFu};
+    send_vdm(r.sink, vdos5, r.now);
+    r.pump();
+    CHECK_EQ(r.last_vdm_header(), 0x27170106u);
+
+    r.sent.clear();
+    constexpr std::array vdos7 = {vdm_header(0x2717, false, 0, 7)};
+    send_vdm(r.sink, vdos7, r.now);
+    r.pump();
+    std::uint8_t digest[32];
+    mi::auth_digest(kTestKey, mi::kChallenge, 0u, digest);
+    CHECK_EQ(r.last_vdm_header(), 0x27170108u);
+    for (unsigned i = 0; i < 4; i++) CHECK_EQ(r.last_vdo(1 + i), mi::digest_word(digest + 16, i));
+}
+
 int main() {
     test_source_svids_ack_listing_22d9_is_recorded_and_never_answered();
     test_source_svids_req_alone_is_not_xiaomi();
@@ -1133,5 +1189,6 @@ int main() {
     test_discover_svids_waits_out_a_transition();
     test_unanswered_010a_does_not_swallow_a_later_not_supported();
     test_trace_keeps_the_pre_auth_list_and_the_finish_step();
+    test_set_mi_key_persists_and_selects_key();
     return test_report("test_pd_sink_xiaomi");
 }
