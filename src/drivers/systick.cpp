@@ -11,15 +11,20 @@ namespace k2::systick {
 
 namespace {
 constexpr std::uint32_t kIcsrPendstset = 1u << 26;   // SCB ICSR: SysTick exception pending
-volatile std::uint32_t g_millis;
-std::uint32_t g_div = 1;   // the AHB divider SysTick was last programmed for (crm::set_hclk_div)
-void (*g_hook)();
-void (*g_wait_hook)();
-void (*g_tick_hook)();
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    volatile std::uint32_t millis = 0;
+    std::uint32_t div_m1 = 0;   // the AHB divider SysTick was last programmed for (crm::set_hclk_div), minus 1 so zero is /1
+    void (*hook)() = nullptr;
+    void (*wait_hook)() = nullptr;
+    void (*tick_hook)() = nullptr;
+};
+constinit ModuleState g_st;
+inline std::uint32_t cur_div() { return g_st.div_m1 + 1; }
 }
 
-void set_delay_hook(void (*hook)()) { g_hook = hook; }
-void set_wait_hook(void (*hook)()) { g_wait_hook = hook; }
+void set_delay_hook(void (*hook)()) { g_st.hook = hook; }
+void set_wait_hook(void (*hook)()) { g_st.wait_hook = hook; }
 
 void init() {
     auto& st = reg::systick();
@@ -28,31 +33,31 @@ void init() {
     st.CTRL = reg::SysTick::CTRL_CLKSOURCE_CORE | reg::SysTick::CTRL_TICKINT | reg::SysTick::CTRL_ENABLE;
 }
 
-void set_tick_hook(void (*hook)()) { g_tick_hook = hook; }
+void set_tick_hook(void (*hook)()) { g_st.tick_hook = hook; }
 
 K2_HOT void tick() {
-    g_millis = g_millis + 1;
-    if (g_tick_hook) g_tick_hook();
+    g_st.millis = g_st.millis + 1;
+    if (g_st.tick_hook) g_st.tick_hook();
 }
 
-K2_HOT std::uint32_t millis() { return g_millis; }
+K2_HOT std::uint32_t millis() { return g_st.millis; }
 
 // Standard pattern: VAL and the ms count are read until no tick handler ran in between, and the
 // SysTick pending bit covers a wrap the handler has not counted yet (VAL re-read after seeing it).
 K2_HOT Sample sample() {
     Sample s;
     do {
-        s.ms = g_millis;
+        s.ms = g_st.millis;
         s.val = reg::systick().VAL;
         s.pending = reg::scb().ICSR & kIcsrPendstset;
         if (s.pending) s.val = reg::systick().VAL;
-    } while (s.ms != g_millis);
+    } while (s.ms != g_st.millis);
     return s;
 }
 
-K2_HOT std::uint32_t ticks() { return ticks_of(sample(), g_div); }
+K2_HOT std::uint32_t ticks() { return ticks_of(sample(), cur_div()); }
 
-K2_HOT std::uint32_t micros() { return micros_of(sample(), g_div); }
+K2_HOT std::uint32_t micros() { return micros_of(sample(), cur_div()); }
 
 void wait_reload() {
     auto& st = reg::systick();
@@ -65,19 +70,19 @@ void wait_reload() {
 }
 
 void set_div(std::uint32_t div) {
-    g_div = div;
+    g_st.div_m1 = div - 1;
     auto& st = reg::systick();
     st.LOAD = reload_for(div) - 1;
     st.VAL = 0;   // the next clock reloads: a full millisecond of the new period starts now
 }
 
-std::uint32_t div() { return g_div; }
+std::uint32_t div() { return cur_div(); }
 
 void delay_us(std::uint32_t us) {
     // 60 iterations per microsecond: empirical factor kept from the first LCD bring-up, so
     // every wait is a little longer than nominal; the LCD init timings rely on that margin.
     // The loop runs on the core clock: with the AHB divider raised it needs div times fewer iterations.
-    volatile std::uint32_t count = us * 60 / g_div;
+    volatile std::uint32_t count = us * 60 / cur_div();
     if (us != 0 && count == 0) count = 1;
     while (count--) __asm volatile("nop");
 }
@@ -86,8 +91,8 @@ void delay_ms(std::uint32_t ms) {
     while (ms--) {
         delay_us(1000);
         usb::service();
-        if (g_hook) g_hook();
-        if (g_wait_hook) g_wait_hook();
+        if (g_st.hook) g_st.hook();
+        if (g_st.wait_hook) g_st.wait_hook();
     }
 }
 
