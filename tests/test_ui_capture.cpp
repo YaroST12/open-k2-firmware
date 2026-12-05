@@ -1679,15 +1679,15 @@ int main() {
         test_screen(ui, "lines_none", 28000);
         CHECK_EQ(g_panel[16 * 240 + kOx + 110], k2::kBg2);
     }
-    {   // Diag's id opens the K2 page on its System rows; a missing meter is a red word in the Meter row's tail
+    {   // Diag's id opens the K2 page on its FUSB302 row; a missing meter is a red word in the Meter row's tail
         g_stub.pm_online = true;
         ui.goto_page(kDiagPage, 29000);
         CHECK_EQ(ui.page() == Page::Settings, 1);
-        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
+        CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kDiagRow);
         test_screen(ui, "k2_system", 29100);
         CHECK_EQ(count_colours(kOx, 64, kOx + 208, 240, {k2::kError}), 0);
         g_stub.pm_online = false;
-        for (int i = 0; i < 8; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 30000);   // down to the Meter row
+        for (int i = 0; i < 3; i++) ui.on_button(Button::Plus, ButtonEvent::Short, 30000);   // down to the Meter row
         test_screen(ui, "k2_system_nometer", 30000);
         CHECK_EQ(count_colours(kOx, 64, kOx + 208, 240, {k2::kError}) > 20, true);
         g_stub.pm_online = true;

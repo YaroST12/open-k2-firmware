@@ -137,8 +137,9 @@ static void test_diag_counters() {
     ui.goto_page(kDiagPage, 1100);
     ui.tick(1300);
     CHECK_EQ(ui.page() == Page::Settings, true);
-    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kSystemRow);
+    CHECK_EQ(ui.context().keep.settings_sel, SettingsPage::kDiagRow);
     uint32_t t = 1300;
+    while (ui.context().keep.settings_sel > SettingsPage::kSystemRow) ui.on_button(Button::Minus, ButtonEvent::Short, t += 50);
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, t);
         settle(ui, t);

@@ -843,7 +843,7 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
     }
     if (m >= Menu::Count || m == Menu::CableR) return false;   // CableR: retired in 1.4, the id stays reserved
     // Autorotate, Display, Home boxes, Memory and Diag are K2 page rows since 1.4: their ids (remote page names, tool slot 10)
-    // open the K2 page on their section.
+    // open the K2 page on their section (Diag on its FUSB302 row).
     if (const int row = SettingsPage::alias_row(m); row >= 0) {
         ctx_.keep.settings_sel = row;
         set_page(Page::Settings, now_ms);

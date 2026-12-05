@@ -1310,7 +1310,8 @@ public:
     static constexpr int kResetBoxesRow = 17 + kScreenshotRows;
     static constexpr int kMemoryRow = 19 + kScreenshotRows;      // Stack now
     static constexpr int kScrubRow = 28 + kScreenshotRows;
-    static constexpr int kSystemRow = 30 + kScreenshotRows;      // USB link (Diag's first row)
+    static constexpr int kSystemRow = 30 + kScreenshotRows;      // USB link (the System section's first row)
+    static constexpr int kDiagRow = 35 + kScreenshotRows;        // FUSB302: the row Diag's id (remote "page diag") opens on
     static constexpr int kBootRow = 40 + kScreenshotRows;
     // The row a retired menu id opens the K2 page on (Autorotate, Display, Home boxes, Memory, Diag); -1 for any other menu.
     static int alias_row(Menu m);
