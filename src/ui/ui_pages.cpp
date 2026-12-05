@@ -1117,7 +1117,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     static constexpr const char *kDepthNotes[ctsweep::kDepthCount] = {K2_P("Every 100mV, PPS and AVS"), K2_P("Every 200mV"), K2_P("100mV, 20mV in phone zones"), K2_P("Every 20mV on PPS")};
     static_assert(all_fit_p(kDepthNotes, kLabelAdv, kit::kNoteMaxPx), "a Sweep resolution note is wider than the row note");
     // What the charger-side switches do (user walk 2026-12-05 asked for these notes).
-    static constexpr const char *kSwitchNotes[] = {K2_P("Rd at idle wakes chargers")};
+    static constexpr const char *kSwitchNotes[] = {K2_P("Rd at idle wakes chargers"), K2_P("Adds FCP, SCP, AFC to tests")};
     static_assert(all_fit_p(kSwitchNotes, kLabelAdv, kit::kNoteMaxPx), "a Wake port / Huawei/Samsung note is wider than the row note");
     const auto *self = static_cast<const SettingsPage *>(ctx);
     const auto row = static_cast<K2Row>(i);
@@ -1179,7 +1179,10 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         strpack::assign_sv(out.note, kLevelNotes[l]);
         break;
     }
-    case K2Row::LegacyUnits: set_toggle(uiprefs::legacy_units_shown); break;   // FCP, SCP and AFC: off until asked for
+    case K2Row::LegacyUnits:   // FCP, SCP and AFC: off until asked for
+        set_toggle(uiprefs::legacy_units_shown);
+        strpack::assign_sv(out.note, kSwitchNotes[1]);
+        break;
     case K2Row::SweepDepth: {
         const unsigned d = self->sweep_depth_ < ctsweep::kDepthCount ? self->sweep_depth_ : 1;
         strpack::assign_sv(out.tail, ctsweep::depth_name(ctsweep::Depth(d)));
