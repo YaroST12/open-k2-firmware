@@ -1537,6 +1537,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Module state structs, 16 modules** (2026-12-05, `k2/state-structs` b9b97d16..532bc05e from `k2/integ` 7ea84ca6; full `make -j6
+  K2_WERROR=1 test`, ARM `docker-build K2_WERROR=1`, K2_SELFTEST=1 links; not run on a K2). Each module's zero-initialised globals sit in
+  one constinit `ModuleState g_st` (.bss): dpsniff, lcd, emk_spoof, power, svooc_trig, transcap, idle_hw, rdcomeback, boottrace,
+  fastcharge, usb, mainloop, pdtrace, adc, uart2, twin_hw. text -1788 B, bss +64 B, .data unchanged, hot headroom +940 B; static stack
+  worst +8 B (7424), ISR sum +8 B (692: dpsniff isr_body frame 40 -> 48). No behaviour change intended. HW check: perf-check on a
+  selftest image (LCD stream, dpsniff ISR), a PD soak with the Baseus 140W, a VOOC monitor / SuperVOOC trigger run, a transition capture.
 - **fusb302 driver state in one struct (size lever 5)** (2026-12-05, `k2/fusb302-state` 518dbea8..3fbbc6e6 from `k2/integ` 6e887278;
   full `make -j6 K2_WERROR=1 test`, ARM `docker-build K2_WERROR=1`, K2_SELFTEST=1 links; not run on a K2). Every file-scope global of
   fusb302.cpp / fusb302_cold.cpp (but the placement buffers) is a member of one constinit `detail::g_st` (2360 B, .bss). text 751632 -> 748984 B
