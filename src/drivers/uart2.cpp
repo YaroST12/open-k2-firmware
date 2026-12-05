@@ -41,7 +41,6 @@ inline DmaRegs& dma1() { return reg::at<DmaRegs>(0x40020000); }
 constexpr std::uint32_t kApb1enUsart2 = 1u << 17, kAhbenDma1 = 1u << 0;
 // APB1 runs at /2 of HCLK (crm.cpp; a 60 MHz divider once doubled every baud): 120 MHz at the full core clock, crm::apb1_hz()
 // with the AHB divider raised. The baud divisor is derived from it at claim and re-derived on a clock change.
-std::uint32_t g_baud = kBaud;   // the rate of the claim in force
 std::uint32_t baud_div(std::uint32_t baud) { return baud >= 1200 && baud <= 230400 ? crm::apb1_hz() / baud : crm::apb1_hz() / kBaud; }
 
 alignas(4) std::array<std::uint8_t, kRingBytes> g_ring;
@@ -50,6 +49,7 @@ struct ModuleState {
     bool claimed{};
     bool idle{};
     std::uint32_t err_prev{};
+    std::uint32_t baud{};         // the rate of the claim in force (claim() sets it before anything reads it)
     std::size_t tail{};
     Errors err{};
 };
@@ -63,7 +63,7 @@ bool claimed() { return g_st.claimed; }
 
 namespace {
 void on_clock_change() {
-    if (g_st.claimed) usart().BAUDR = baud_div(g_baud);   // a frame in flight is garbled: the idle glue holds the clock while one runs
+    if (g_st.claimed) usart().BAUDR = baud_div(g_st.baud);   // a frame in flight is garbled: the idle glue holds the clock while one runs
 }
 }  // namespace
 
@@ -80,8 +80,8 @@ bool claim(const Config& cfg) {
 
     UsartRegs& u = usart();
     u.CTRL1 = 0;
-    g_baud = cfg.baud;
-    u.BAUDR = baud_div(g_baud);
+    g_st.baud = cfg.baud;
+    u.BAUDR = baud_div(g_st.baud);
     crm::on_hclk_change(on_clock_change);
     u.CTRL2 = (cfg.stop_bits == 1 ? 0u : 2u) << 12;   // default 2 stop bits (STOP field 0x2000)
     u.CTRL3 = UsartRegs::CTRL3_DMAR;
