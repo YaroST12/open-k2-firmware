@@ -1564,7 +1564,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   bss 0. Renders `runs/ui-views/png/contact_sheet.png`. HW check: (1) walk the ring with + / -: 7 stops, mastheads HOME,
   NUMBERS, GRAPHS, LINK, TOOLS, LOG, K2; (2) Numbers: OK, + -> LINES with `Numbers` on -, live CC/D+/D- bars; - back; Back ->
   ring shows LINES at the Numbers stop; (3) Graph: OK, OK cycles the zoom, + -> RIPPLE (rail V / A / W, `Trends` on -, OK opens
-  the settings, long OK holds), - back with the zoom kept; (4) Settings > Long Back cycles 7 names; a K2 whose stored target was
+  the settings, long OK holds), - back with the zoom kept; (4) the K2 row Long Back offers 7 names in the value editor; a K2 whose stored target was
   Lines or Ripple boots onto Numbers / Graph; (5) turn the K2 on an entered Numbers / Lines: it stays entered; (6) all four rotations.
 - **One kit text cell (size lever 1, second pilot)** (2026-12-04, `k2/ui-cells2` 70f06110 from `k2/integ` c097c089; full `make -j6
   test` passes, ARM `docker-build K2_WERROR=1` ok, not run on a K2). text -92 B, bss 0, hot headroom -244 B. `kit::text_cell` replaces the
