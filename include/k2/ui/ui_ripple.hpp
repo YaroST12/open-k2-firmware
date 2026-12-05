@@ -43,6 +43,8 @@ private:
     void take_sample(uint32_t now_ms);
     void enter_settings();
     void exit_settings();
+    void edit_step(int dir);
+    bool can_edit_step(int dir) const;
     void draw_chips();
     bool paint_plot();
     void draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t plot_h, ripple::ColSpan col, uint16_t trace_ink);
@@ -63,6 +65,7 @@ private:
     uint8_t active_tb_ = ripple::kDefaultTimebase;
     uint8_t saved_spi_div_ = 0;   // non-zero when SPI3 was boosted to /2 (60 MHz) on entry
     bool settings_open_ = false;
+    bool editing_ = false;   // the focused value row is open (kit value editor)
     bool have_sample_ = false;
     bool cap_due_ = true;
     bool frame_ok_ = false;

@@ -3582,7 +3582,10 @@ static void test_list_end_renders() {
         ui.goto_page(static_cast<uint8_t>(Page::Ripple), t += 100);
         key(Button::Ok);                                     // the settings rows
         shot("ripple_settings_first");
-        for (int i = 0; i < 3; i++) key(Button::Plus);
+        key(Button::Plus); key(Button::Ok);                  // Time / div open in the kit value editor
+        shot("ripple_settings_edit");
+        key(Button::Back);
+        for (int i = 0; i < 2; i++) key(Button::Plus);
         shot("ripple_settings_last");
         key(Button::Back);
         g_stub = StubState();

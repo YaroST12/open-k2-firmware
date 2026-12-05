@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 
 #include "k2/core/ripple.hpp"
 #include "k2/drivers/adc.hpp"
@@ -220,15 +221,30 @@ void test_ripple_page_navigation_and_settings() {
     for (int i = 0; i < 3; i++) ui.on_button(Button::Minus, ButtonEvent::Short, t);  // back on row 0
     CHECK_EQ(dim(Button::Minus), true);  CHECK_EQ(dim(Button::Plus), false);
 
-    // Move to row 1 (Time / div) and cycle through all 8 settings: Auto (0) -> 25us (1) -> ... -> 2ms (7) -> Auto (0).
-    ui.on_button(Button::Plus, ButtonEvent::Short, t);
-    for (uint8_t s = 0; s < ripple::kTimebaseSettingCount; s++) {
-        ui.on_button(Button::Ok, ButtonEvent::Short, t);
-    }
-
-    // Cycle 4 times from Auto (0) to select 200us fixed (setting 4 -> kTimebases[3], code 2).
-    for (int i = 0; i < 4; i++) ui.on_button(Button::Ok, ButtonEvent::Short, t);
-    // BACK closes settings and triggers fresh capture with code 2.
+    // The kit value editor (value_edit.hpp): two-value rows toggle on OK, Time / div and Scale open with OK and step with - / +.
+    const auto ok_word = [&](const char *w) {
+        char buf[24];
+        label_text(buf, ui.labels().b[static_cast<int>(Button::Ok)], 23);
+        return std::string_view(buf) == w;
+    };
+    CHECK_COND(ok_word("Toggle"));                         // Capture
+    ui.on_button(Button::Plus, ButtonEvent::Short, t);     // Time / div
+    CHECK_COND(ok_word("Set"));
+    ui.on_button(Button::Ok, ButtonEvent::Short, t);       // opens the value
+    CHECK_COND(ok_word("Done"));
+    CHECK_COND(label_violation(ui.labels()) == nullptr);
+    CHECK_EQ(dim(Button::Minus), true);                    // Auto is the first value
+    // + steps to the last value (2ms, setting 7) and stops there; - comes back to 200us (setting 4 -> kTimebases[3], code 2).
+    for (uint8_t s = 0; s < ripple::kTimebaseSettingCount + 2; s++) ui.on_button(Button::Plus, ButtonEvent::Short, t);
+    CHECK_EQ(dim(Button::Plus), true);
+    CHECK_EQ(dim(Button::Minus), false);
+    for (int i = 0; i < 3; i++) ui.on_button(Button::Minus, ButtonEvent::Short, t);
+    // BACK closes the value, still in the rows (+/- move again); a second BACK closes settings with a fresh capture at code 2.
+    ui.on_button(Button::Back, ButtonEvent::Short, t);
+    CHECK_COND(ok_word("Set"));
+    ui.on_button(Button::Plus, ButtonEvent::Short, t);     // Scale
+    ui.on_button(Button::Minus, ButtonEvent::Short, t);    // Time / div
+    CHECK_COND(ok_word("Set"));
     ui.on_button(Button::Back, ButtonEvent::Short, t);
     const int before = g_capture_calls;
     t += 100; ui.tick(t);

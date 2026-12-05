@@ -8,6 +8,7 @@
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/ui/kit.hpp"
+#include "k2/ui/value_edit.hpp"
 #include "k2/ui/ui_viewport.hpp"
 
 namespace k2 {
@@ -41,7 +42,7 @@ uint32_t hash_chips(uint8_t tb, bool is_auto, uint8_t sc, bool hold) {
 
 }  // namespace
 
-void RipplePage::build_row(void *ctx, int index, bool, kit::RowSpec &out) {
+void RipplePage::build_row(void *ctx, int index, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     const auto &self = *static_cast<const RipplePage *>(ctx);
     const auto &cfg = self.ctx_.keep.ripple;
@@ -49,6 +50,7 @@ void RipplePage::build_row(void *ctx, int index, bool, kit::RowSpec &out) {
     const bool free_trig = cfg.trigger == static_cast<uint8_t>(ripple::Trigger::Free);
 
     out.marker = kit::Marker::None;
+    out.tail_edit = focused && self.editing_;
     switch (index) {
     case 0:
         out.text = K2_PSV("Capture");
@@ -149,6 +151,7 @@ void RipplePage::leave() {
 
 void RipplePage::enter_settings() {
     settings_open_ = true;
+    editing_ = false;
     {
         ContentViewport::Pause unscaled;
         const Surface &S = ctx_.screen;
@@ -161,6 +164,7 @@ void RipplePage::enter_settings() {
 void RipplePage::exit_settings() {
     ctx_.rows.detach();
     settings_open_ = false;
+    editing_ = false;
     ContentViewport::Pause unscaled;
     const Surface &S = ctx_.screen;
     gfx_fill(S, 0, 0, S.w, S.h, kBg);
@@ -169,6 +173,21 @@ void RipplePage::exit_settings() {
     freq_f_.invalidate();
     vrms_f_.invalidate();
     foot_elem_.invalidate();
+}
+
+// The open value row (Time / div or Scale) steps one value, stopping at the ends; it applies at once.
+void RipplePage::edit_step(int dir) {
+    auto &cfg = ctx_.keep.ripple;
+    if (settings_sel_ == 1) cfg.timebase = static_cast<uint8_t>(kit::edit_step(cfg.timebase, ripple::kTimebaseSettingCount, dir));
+    else cfg.scale = static_cast<uint8_t>(kit::edit_step(cfg.scale, ripple::kScaleCount, dir));
+    if (!cfg.hold) cap_due_ = true;
+    ctx_.rows.invalidate();
+}
+
+bool RipplePage::can_edit_step(int dir) const {
+    const auto &cfg = ctx_.keep.ripple;
+    return settings_sel_ == 1 ? kit::edit_can_step(cfg.timebase, ripple::kTimebaseSettingCount, dir)
+                              : kit::edit_can_step(cfg.scale, ripple::kScaleCount, dir);
 }
 
 void RipplePage::take_sample(uint32_t now_ms) {
@@ -370,6 +389,16 @@ void RipplePage::update(uint32_t now_ms) {
 bool RipplePage::on_event(Event e) {
     auto &cfg = ctx_.keep.ripple;
     if (settings_open_) {
+        const bool value_row = settings_sel_ == 1 || settings_sel_ == 2;   // Time / div, Scale; the others are two-value toggles
+        const kit::EditKey k = kit::edit_key(editing_, value_row, e);
+        switch (k.act) {
+        case kit::EditAct::Open: editing_ = true; ctx_.rows.invalidate(); return true;
+        case kit::EditAct::Step: edit_step(k.dir); return true;
+        case kit::EditAct::Close: editing_ = false; ctx_.rows.invalidate(); return true;
+        case kit::EditAct::Leave: editing_ = false; return false;   // long Back: the editor closes, the page goes on to the ring
+        case kit::EditAct::Swallow: return true;
+        case kit::EditAct::None: break;
+        }
         if (e.press != Press::Short) return false;
         if (e.button == Button::Back) {
             exit_settings();
@@ -384,12 +413,8 @@ bool RipplePage::on_event(Event e) {
             return true;
         }
         if (e.button == Button::Ok) {
-            switch (settings_sel_) {
-            case 0: cfg.hold = !cfg.hold; break;
-            case 1: cfg.timebase = static_cast<uint8_t>((cfg.timebase + 1) % ripple::kTimebaseSettingCount); break;
-            case 2: cfg.scale = static_cast<uint8_t>((cfg.scale + 1) % ripple::kScaleCount); break;
-            case 3: cfg.trigger = static_cast<uint8_t>((cfg.trigger + 1) & 1u); break;
-            }
+            if (settings_sel_ == 0) cfg.hold = !cfg.hold;
+            else cfg.trigger = static_cast<uint8_t>((cfg.trigger + 1) & 1u);
             if (!cfg.hold) cap_due_ = true;
             ctx_.rows.invalidate();
             return true;
@@ -414,8 +439,9 @@ bool RipplePage::on_event(Event e) {
 
 Strip RipplePage::labels() const {
     if (settings_open_) {
+        if (editing_) return kit::edit_strip(nav_strip(), can_edit_step(-1), can_edit_step(1));
         Strip l = list_strip(nav_strip(), settings_sel_, kSettingRows);
-        l[Button::Ok] = sl::Cycle;
+        l[Button::Ok] = settings_sel_ == 1 || settings_sel_ == 2 ? sl::Set : sl::Toggle;
         return l;
     }
     return {{sl::Back, sl::ViewTrends, ctx_.keep.ripple.hold ? sl::SetRun : sl::SetHold, sl::None}};   // - the Trends view (Ui::view_switch)
