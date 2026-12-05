@@ -47,21 +47,25 @@ void store(const Trace& t) {
     for (std::size_t i = 0; i < kWords; i++) bpr(i) = w[i];
 }
 
-std::optional<Trace> g_prev;
-Trace g_trace;
-bootmode::Mode g_mode = bootmode::Mode::Plain;
-std::array<Sample, kMaxSamples> g_samples;    // this boot, one per period
-std::size_t g_taken, g_printed;
-bool g_active, g_busy, g_move_logged, g_done_logged;
-std::uint8_t g_moved_to;                       // the line the key mode's single Rd moved to (0 = it stayed)
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bool active{}, busy{}, move_logged{}, done_logged{};
+    std::uint8_t moved_to{};                       // the line the key mode's single Rd moved to (0 = it stayed)
+    bool vbus_seen{};                              // power monitor answered at least once
+    std::uint32_t t0{}, next_sample_ms{}, next_sensor_ms{};
+    std::optional<Trace> prev{};
+    Trace trace{};
+    bootmode::Mode mode = bootmode::Mode::Plain;
+    std::size_t taken{}, printed{};
+    std::array<Sample, kMaxSamples> samples{};    // this boot, one per period
+};
+constinit ModuleState g_st;
 bootinfo::Move g_move;                         // the rule's inputs at the move, for `bootinfo`
-std::uint32_t g_t0, g_next_sample_ms, g_next_sensor_ms;
-bool g_vbus_seen;                              // power monitor answered at least once
 
 Sample measure() {
     Sample s;
     if (const auto pm = power::read()) {
-        g_vbus_seen = true;
+        g_st.vbus_seen = true;
         s.vbus_mv = std::uint16_t(pm->vbus_mv < 0 ? 0 : pm->vbus_mv > 65535 ? 65535 : pm->vbus_mv);
     }
     if (const auto a = adc::read()) {
@@ -77,97 +81,97 @@ Sample measure() {
 }  // namespace
 
 void init(bootmode::Mode mode) {
-    g_mode = mode;
+    g_st.mode = mode;
     reg::crm().APB1EN |= kApb1enPwr | kApb1enBpr;
     *reinterpret_cast<volatile std::uint32_t*>(kPwr) |= kPwrDbp;
-    g_prev = decode(load());
-    g_trace = Trace{};
-    g_trace.mode = static_cast<std::uint8_t>(mode);
-    store(g_trace);
+    g_st.prev = decode(load());
+    g_st.trace = Trace{};
+    g_st.trace.mode = static_cast<std::uint8_t>(mode);
+    store(g_st.trace);
 
     adc::init();
     power::init();
-    g_t0 = systick::millis();
-    g_next_sample_ms = 0;
-    g_next_sensor_ms = 0;
-    g_active = true;
+    g_st.t0 = systick::millis();
+    g_st.next_sample_ms = 0;
+    g_st.next_sensor_ms = 0;
+    g_st.active = true;
     systick::set_delay_hook(poll);
     poll();
 }
 
 void poll() {
-    if (!g_active || g_busy) return;
-    const std::uint32_t t = systick::millis() - g_t0;
-    if (t >= g_next_sensor_ms) {
-        g_next_sensor_ms = t + kSensorPeriodMs;
-        g_busy = true;
+    if (!g_st.active || g_st.busy) return;
+    const std::uint32_t t = systick::millis() - g_st.t0;
+    if (t >= g_st.next_sensor_ms) {
+        g_st.next_sensor_ms = t + kSensorPeriodMs;
+        g_st.busy = true;
         power::poll();   // no chip yet: the probe-and-retry path, every 100 ms in the first seconds (a few NACKed reads each)
         adc::poll();
-        g_busy = false;
+        g_st.busy = false;
     }
-    if (t < g_next_sample_ms) return;
-    g_busy = true;
-    g_next_sample_ms += kPeriodMs;
+    if (t < g_st.next_sample_ms) return;
+    g_st.busy = true;
+    g_st.next_sample_ms += kPeriodMs;
     const Sample s = measure();
-    if (g_taken < kMaxSamples) g_samples[g_taken++] = s;
-    g_trace.push(s);
-    store(g_trace);
+    if (g_st.taken < kMaxSamples) g_st.samples[g_st.taken++] = s;
+    g_st.trace.push(s);
+    store(g_st.trace);
     // A key mode asks for VBUS with ONE Rd (PLUS: CC2, OK: CC1). No VBUS after kMoveAfterMs, no Rp on that line and an Rp on the
     // other: the charger sits on the other orientation, so the Rd moves there, once. Never Rd on both lines.
-    if (g_moved_to == 0 && g_mode != bootmode::Mode::Plain) {
-        const std::int32_t vbus = g_vbus_seen ? std::int32_t(s.vbus_mv) : -1;
+    if (g_st.moved_to == 0 && g_st.mode != bootmode::Mode::Plain) {
+        const std::int32_t vbus = g_st.vbus_seen ? std::int32_t(s.vbus_mv) : -1;
         const std::uint8_t pin = fusb302::pin_rd();
         const std::uint8_t to = bootmode::moved_pin(pin, t, vbus, s.cc1_mv, s.cc2_mv);
         if (to != pin && fusb302::self_power_move(to)) {
-            g_moved_to = to;
+            g_st.moved_to = to;
             g_move = {true, std::uint16_t(t), pin, to, vbus, s.cc1_mv, s.cc2_mv};
         }
     }
     fusb302::boot_readback_service();   // SWITCHES0 read back at ~50 / ~600 ms, even before the main loop runs
     if (t >= kSpanMs) {
-        g_active = false;
+        g_st.active = false;
         systick::set_delay_hook(nullptr);
     }
-    g_busy = false;
+    g_st.busy = false;
 }
 
 void flush_log() {
-    for (int n = 0; n < 2 && g_printed < g_taken; n++, g_printed++) {
-        const Sample& s = g_samples[g_printed];
+    for (int n = 0; n < 2 && g_st.printed < g_st.taken; n++, g_st.printed++) {
+        const Sample& s = g_st.samples[g_st.printed];
         // The sample rides as numbers: fixed phrases stay in the format string, a %s is cut at 12 bytes.
         K2LOG("[BOOT] t=%ums vbus=%u aux=%u plus=%u cc1=%u cc2=%u\n",
-              static_cast<unsigned>(std::uint32_t(g_printed) * kPeriodMs), unsigned(s.vbus_mv), unsigned(s.aux_mv),
+              static_cast<unsigned>(std::uint32_t(g_st.printed) * kPeriodMs), unsigned(s.vbus_mv), unsigned(s.aux_mv),
               unsigned(s.plus), unsigned(s.cc1_mv), unsigned(s.cc2_mv));
     }
-    if (g_moved_to != 0 && !g_move_logged) {
-        g_move_logged = true;
+    if (g_st.moved_to != 0 && !g_st.move_logged) {
+        g_st.move_logged = true;
         K2LOG("[BOOT] no VBUS after %u ms, Rp only on the other line: Rd moved to CC%d (one Rd, never both)\n",
-              static_cast<unsigned>(bootmode::kMoveAfterMs), static_cast<int>(g_moved_to));
+              static_cast<unsigned>(bootmode::kMoveAfterMs), static_cast<int>(g_st.moved_to));
     }
-    if (!g_active && g_printed == g_taken && g_taken != 0 && !g_done_logged) {
-        g_done_logged = true;        // printed once; the samples stay for `bootinfo`
-        K2LOG("[BOOT] trace done: %d samples\n", static_cast<int>(g_taken));
+    if (!g_st.active && g_st.printed == g_st.taken && g_st.taken != 0 && !g_st.done_logged) {
+        g_st.done_logged = true;        // printed once; the samples stay for `bootinfo`
+        K2LOG("[BOOT] trace done: %d samples\n", static_cast<int>(g_st.taken));
     }
 }
 
-std::size_t sample_count() { return g_taken; }
+std::size_t sample_count() { return g_st.taken; }
 
-Sample sample_at(std::size_t i) { return i < g_taken ? g_samples[i] : Sample{}; }
+Sample sample_at(std::size_t i) { return i < g_st.taken ? g_st.samples[i] : Sample{}; }
 
 bootinfo::Move move_record() { return g_move; }
 
 void report_previous() {
-    if (!g_prev) {
+    if (!g_st.prev) {
         K2LOG("[SESS] no previous boot trace\n");
         return;
     }
-    const std::size_t n = g_prev->stored();
-    K2LOG("[SESS] last boot trace: mode=%d samples=%u, newest last (t = sample * 50 ms)\n", g_prev->mode,
-                 static_cast<unsigned>(g_prev->count));
+    const std::size_t n = g_st.prev->stored();
+    K2LOG("[SESS] last boot trace: mode=%d samples=%u, newest last (t = sample * 50 ms)\n", g_st.prev->mode,
+                 static_cast<unsigned>(g_st.prev->count));
     for (std::size_t j = 0; j < n; j++) {
         const std::size_t i = n - 1 - j;                              // oldest first
-        const std::uint32_t idx = std::uint32_t(g_prev->count) - 1 - i;
-        const Sample s = unpack(g_prev->at(i));
+        const std::uint32_t idx = std::uint32_t(g_st.prev->count) - 1 - i;
+        const Sample s = unpack(g_st.prev->at(i));
         K2LOG("[SESS] t=%ums vbus=%u aux=%u plus=%u cc1=%u cc2=%u\n",
               static_cast<unsigned>(idx * kPeriodMs), unsigned(s.vbus_mv), unsigned(s.aux_mv),
               unsigned(s.plus), unsigned(s.cc1_mv), unsigned(s.cc2_mv));
