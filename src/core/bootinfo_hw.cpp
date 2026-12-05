@@ -21,8 +21,12 @@
 namespace k2::bootinfo {
 namespace {
 
-bootmode::Mode g_mode = bootmode::Mode::Plain;
-std::uint8_t g_keys = 0, g_pa = 0;
+// The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
+struct ModuleState {
+    bootmode::Mode mode = bootmode::Mode::Plain;
+    std::uint8_t keys = 0, pa = 0;
+};
+constinit ModuleState g_st;
 
 std::uint16_t clamp16(std::int32_t v) { return std::uint16_t(v < 0 ? 0 : v > 65535 ? 65535 : v); }
 
@@ -37,13 +41,13 @@ void copy_str(char (&out)[N], const char* src) {
 }  // namespace
 
 void note_boot(bootmode::Mode mode, std::uint8_t keys, std::uint8_t pa) {
-    g_mode = mode;
-    g_keys = keys;
-    g_pa = pa;
+    g_st.mode = mode;
+    g_st.keys = keys;
+    g_st.pa = pa;
 }
 
 bool boot_key_held() {
-    switch (g_mode) {
+    switch (g_st.mode) {
     case bootmode::Mode::OkRdCc1: return !pins::key_ok.read();
     case bootmode::Mode::PlusRdCc2: return !pins::key_plus.read();
     default: return false;
@@ -55,9 +59,9 @@ void collect(Snapshot& s) {
     copy_str(s.fw, kFwVersion);      // the strings PING answers
     copy_str(s.git, kGitHash);
     s.proto = remote::kProtoVersion;
-    s.mode = g_mode;
-    s.keys = g_keys;
-    s.pa = g_pa;
+    s.mode = g_st.mode;
+    s.keys = g_st.keys;
+    s.pa = g_st.pa;
     s.reset_flags = sysreset::reset_flags();
     s.warm = sysreset::warm(s.reset_flags);
     const fusb302::BootRecord r = fusb302::boot_record();
