@@ -597,7 +597,7 @@ static void test_tools_hub_lists_cards() {
     CHECK_EQ(k2::strpack::cells_rt(tool_hint(11)) <= 24, 1);   // "" where the name says it (explainer notes went)
     CHECK_STR(tool_name(8), "PD diagnosis");
     CHECK_EQ(tool_menu(8) == Menu::Diagnosis, 1);
-    CHECK_STR(tool_name(9), "Charger results");
+    CHECK_STR(tool_name(9), "Charger library");
     CHECK_EQ(tool_menu(9) == Menu::Cards, 1);
     CHECK_EQ(tool_menu(2) == Menu::Spoof, 1);
     CHECK_EQ(tool_menu(10) == Menu::Diag, 1);
