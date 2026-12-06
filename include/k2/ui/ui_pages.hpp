@@ -1131,6 +1131,12 @@ private:
     // sampled at most every kVoocNoteMs (the reply moves every ~45 ms; digits change at most 4 times a second).
     static constexpr uint32_t kVoocNoteMs = 250;
     uint32_t vooc_ = 0, vooc_at_ = 0;
+    // Post-Ready transition grace window: during rapid PPS/AVS step changes, Request -> Accept -> PS_RDY drops
+    // contract.ready for ~10-50 ms per step. Keep req_ready_ true for kReqGraceMs after leaving Ready (unless
+    // Rejected or a new session starts) so "Accepted" does not flicker on every voltage/current step.
+    static constexpr uint32_t kReqGraceMs = 600;
+    uint32_t req_ready_sess_ = 0, req_inflight_at_ = 0;
+    bool req_was_ready_ = false, req_inflight_ = false, req_ready_ = false;
 };
 
 class EmarkerPage final : public PageBase {

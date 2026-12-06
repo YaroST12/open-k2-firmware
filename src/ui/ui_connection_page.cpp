@@ -968,6 +968,7 @@ struct TabData {
     // The shown data belongs to a session that ended: the charger detached, the cable was read before the last CC detach, the
     // sink that sent the Request left. The slices show it grey with a LAST pill.
     bool stale_charger = false, stale_cable = false, stale_sink = false;
+    bool req_ready = false;   // contract.ready or within the post-Ready PPS/AVS transition grace window
 };
 
 // The Type-C row's VBUS: the un-averaged reading, 100 mV steps (the row's resolution), -1 when the
@@ -1550,7 +1551,8 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     }
     if (r.request_seen) {
         put_request(R.add(K2_P("Request"), kAmp), r, *d.caps);
-        const pd::Contract &ct = fusb302::contract();
+        pd::Contract ct = fusb302::contract();
+        if (d.req_ready) ct.ready = true;
         StrBuf<28> &st = R.add(K2_P("State"), kDim);
         st.put(request_state_name(ct));
         StrBuf<32> fl;
@@ -1920,7 +1922,8 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         if (d.k2_sink) { id.head.put("K2"); id.line.put(K2_P("The K2 draws the power itself")); return; }
         if (!r.request_seen) { id.head.put(K2_P("No request")); id.dim = true; id.line.put(K2_P("Not asked yet")); return; }
         put_va(id.head, r.want_mv, r.want_ma);
-        const pd::Contract &ct = fusb302::contract();
+        pd::Contract ct = fusb302::contract();
+        if (d.req_ready) ct.ready = true;
         const char *st = request_state_name(ct);
         if (st[0]) id.add(st, ct.ready ? Ident::Plain : Ident::Outline);
         const pd::Pdo *p = r.want_pos > 0 && r.want_pos <= d.caps->num_pdos ? &d.caps->pdos[r.want_pos - 1] : nullptr;
@@ -2233,7 +2236,7 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
         return true;
     }
     const pd::Contract &ct = fusb302::contract();
-    if (!ct.ready && !d.stale_sink) s.add(request_state_name(ct), Ident::Plain);
+    if (!d.req_ready && !d.stale_sink) s.add(request_state_name(ct), Ident::Plain);
     s.mark = live_mark(d);
     const uint32_t mv = r.want_mv ? r.want_mv : (d.vbus_mv >= 1000 ? static_cast<uint32_t>(d.vbus_mv) : 0u);
     const uint32_t ma = r.want_ma;
@@ -2494,6 +2497,7 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     // Overview slices and on the Charger / Device places alike, until the next attach.
     d.stale_charger = !link.attached() && r.caps_seen;
     d.stale_sink = link.sink_left() && r.request_seen && !d.k2_sink;
+    d.req_ready = req_ready_ || fusb302::contract().ready;
 }
 
 // A slice with data in the Stack layout; false = a state slice (kit::Ident). painted = false when the budget ran out.
@@ -2815,6 +2819,29 @@ void ConnectionPage::update(uint32_t now_ms) {
     }
     if (!ctx_.vooc.seen) vooc_ = 0;   // a session end clears the note at once
     else if (!vooc_ || uint32_t(now_ms - vooc_at_) >= kVoocNoteMs) { vooc_ = 1u << 16 | ctx_.vooc.r82; vooc_at_ = now_ms; }
+    {   // suppress brief "Accepted" / "Requested" flicker during rapid PPS/AVS step transitions
+        const pd::Contract &ct = fusb302::contract();
+        const uint32_t sess = fusb302::session();
+        if (!ct.valid || sess != req_ready_sess_) {
+            req_ready_sess_ = sess;
+            req_was_ready_ = false;
+            req_inflight_ = false;
+        }
+        if (ct.valid && ct.ready) {
+            req_was_ready_ = true;
+            req_inflight_ = false;
+            req_ready_ = true;
+        } else if (ct.valid && !ct.rejected && req_was_ready_) {
+            if (!req_inflight_) {
+                req_inflight_ = true;
+                req_inflight_at_ = now_ms;
+            }
+            req_ready_ = uint32_t(now_ms - req_inflight_at_) < kReqGraceMs;
+        } else {
+            req_inflight_ = false;
+            req_ready_ = false;
+        }
+    }
 
     // No input signature: the cells are built every tick and each painter below repaints only what its own output hash says
     // moved (paint_identity, paint_stack, the place list and its thumb, RowList). A steady link writes no pixel.

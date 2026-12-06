@@ -5227,5 +5227,54 @@ int main() {
         g_stub.sop_quiet = true;
         emk_spoof::disarm();
     }
+    // Post-Ready PPS/AVS transition grace window: brief Accepted during rapid step updates repaints 0 pixels for 600 ms,
+    // surfaces if it stalls past 600 ms, and surfaces Reject immediately.
+    {
+        Ui &ui = fresh_ui();
+        uint32_t t = 24000;
+        attach_charger(ui, t);
+        g_stub.sink.state = pd::SinkState::Ready;
+        g_stub.caps_this_attach = true;
+        g_stub.caps.pdos[0].raw = 0x0A01912Cu;
+        g_stub.caps.pdos[1].raw = (3u << 30) | (210u << 17) | (33u << 8) | 60u;   // PPS 3.3-21V 3A
+        g_stub.caps.num_pdos = 2;
+        g_stub.contract.valid = true;
+        g_stub.contract.pos = 2;
+        g_stub.contract.mv = 9000;
+        g_stub.contract.op_ma = 2000;
+        g_stub.contract.max_ma = 2000;
+        g_stub.contract.ready = true;
+        g_stub.contract.accepted = true;
+        g_stub.contract.requests = 1;
+        g_stub.pm.vbus_mv = 9000;
+        g_stub.pm.current_ma = 2000;
+        g_stub.pm.power_mw = 18000;
+        show(ui, 2, t);
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        const unsigned before = g_lcd_pixels;
+        // Brief Accepted (< 600 ms): State row does not flicker
+        g_stub.contract.ready = false;
+        g_stub.contract.requests = 2;
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        while (ui.painting()) ui.tick(t += 2);
+        CHECK_EQ(g_lcd_pixels, before);
+        // Stalled Accepted (>= 600 ms): State row surfaces "Accepted"
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        while (ui.painting()) ui.tick(t += 2);
+        CHECK(g_lcd_pixels > before);
+        // Back to Ready, then Rejected: Rejected surfaces immediately
+        g_stub.contract.ready = true;
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        while (ui.painting()) ui.tick(t += 2);
+        const unsigned before_rej = g_lcd_pixels;
+        g_stub.contract.ready = false;
+        g_stub.contract.accepted = false;
+        g_stub.contract.rejected = true;
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        while (ui.painting()) ui.tick(t += 2);
+        CHECK(g_lcd_pixels > before_rej);
+        g_stub.caps = {};
+        g_stub.contract = {};
+    }
     return test_report("test_ui_connection_page");
 }
