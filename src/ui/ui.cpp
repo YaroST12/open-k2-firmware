@@ -1463,6 +1463,14 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         if (mode == pd::EmarkerMode::Vconn && (link_.inline_mode() || fusb302::ra_active())) {
             // refused by the driver (an inline K2 never transmits; the Ra mode blocks VCONN): no scan ran, so no scan mark
             // and no listen window either
+        } else if (mode == pd::EmarkerMode::Vconn && !found && link_.attached() && !link_.inline_mode() &&
+                   !fusb302::ra_active() && !fusb302::sink_downstream() && !ports_busy() && !port_owner_busy() &&
+                   rescan::emarker_cycle()) {
+            ctx_.em_scanning = false;
+            ctx_.em_listen_until = systick::millis() + 3000;
+            ctx_.now = systick::millis();
+            refresh_action_views(ctx_.now);
+            break;
         } else if (found || mode == pd::EmarkerMode::Vconn) {   // a listen that heard nothing is not a scan
             ctx_.em_found = found;
             ctx_.em_scanned = true;
@@ -1794,6 +1802,20 @@ bool Ui::land_rescanned(uint32_t now_ms) {
     if (rdcomeback::found().cable.kind != ctcable::Kind::Off && fusb302::ra_active()) {
         present_req0_ = 0;
         present_.begin_wait(now_ms);
+    }
+    pump_paint(now_ms);
+    return true;
+}
+
+bool Ui::land_emarker_read(uint32_t now_ms) {
+    BudgetScope scope(*this);
+    if (!open_connection(conn::Tab::Cable, false, now_ms)) return false;
+    ConnectionPage &conn = top_as<ConnectionPage>();
+    if (fusb302::emarker().valid) {
+        held::mark_cable_probed();
+        conn.say(K2_P("Cable read (rebooted)"), now_ms);
+    } else {
+        conn.say(K2_P("Listening..."), now_ms);
     }
     pump_paint(now_ms);
     return true;

@@ -65,6 +65,8 @@ bool begin_rescan(ctcable::Choice cable = {});
 // This boot is a vouched Rescan comeback: the UI lands on Connection -> Source with "Rescanned (rebooted)". False for every other
 // boot, and for a Rescan the judge released (nothing served it: an ordinary plain boot).
 bool rescan_landing();
+bool begin_emarker_read();
+bool emarker_landing();
 
 // What this boot's begin() saw, for the boot-info line (k2/core/bootinfo.hpp ri= and sr=), so a failed comeback can be read
 // after the fact on a K2 that had no USB while it happened.

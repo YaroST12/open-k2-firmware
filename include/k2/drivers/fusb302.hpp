@@ -122,6 +122,8 @@ void rescan();
 // Open both CC lines for `ms` (1..1000, blocking), then close them and arm a new-source rescan.
 // False (nothing done) while inline or when ms is out of range.
 bool cc_open(std::uint32_t ms);
+// Arm the 95 ms pre-caps SOP' attach-sniff window for an upcoming fresh attach.
+void arm_attach_sniff();
 // Charger test handover: on = emulate a detach (CC open ~300 ms, blocking) and refuse every PD request
 // until off; pd_quiet_ms() = ms since the last PD frame was received.
 void legacy_only(bool on);

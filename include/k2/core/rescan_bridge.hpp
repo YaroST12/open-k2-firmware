@@ -102,6 +102,10 @@ constexpr bool lands_on_page(rdintent::IntentKind kind, rdintent::Verdict verdic
     return kind == rdintent::IntentKind::Rescan && verdict == rdintent::Verdict::Vouched;
 }
 
+constexpr bool lands_on_cable(rdintent::IntentKind kind, rdintent::Verdict verdict) {
+    return kind == rdintent::IntentKind::EmarkerRead && verdict == rdintent::Verdict::Vouched;
+}
+
 // Which marker kinds say "a charger-test RUN was bridged": the only ones that may make the boot treat its low CC1 (its own Ra) as
 // expected during a journaled run. A Rescan never was a run (the run resumes from its journal alone), so it never does.
 constexpr bool supports_run_resume(rdintent::IntentKind kind) {

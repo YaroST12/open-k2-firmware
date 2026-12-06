@@ -249,6 +249,7 @@ constexpr uint32_t kEraseQuietMs = 1000;
     if (c.rescan_landing_due && !k2::rdcomeback::pending()) {   // a Refresh's CC cycle took the K2 down: back on Connection -> Source
         c.rescan_landing_due = false;
         if (k2::rdcomeback::rescan_landing()) c.ui.land_rescanned(now);
+        else if (k2::rdcomeback::emarker_landing()) c.ui.land_emarker_read(now);
     }
     // ring maintenance erases (~35 ms each) only with no charger test, PD Stress run or other port owner and a quiet link.
     // No flash at all while the SuperVOOC trigger runs: a Black Box save stalls this loop for 95-290 ms (and masks

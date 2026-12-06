@@ -448,6 +448,7 @@ Result request() {
 void poll() {}
 bool active() { return false; }
 bool present(ctcable::Choice c) { g_stub.rescan_presents++; g_stub.rescan_present_cable = c; return g_stub.rescan_present_ok; }
+bool emarker_cycle() { return false; }
 }  // namespace rescan
 
 namespace survey {

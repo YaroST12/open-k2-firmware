@@ -258,6 +258,7 @@ public:
     LinkResetResult link_reset(bool confirmed, uint32_t now_ms, bool allow_bus_powered = false, bool inline_known = false);
     // The comeback of a bridged Refresh (core/rescan.cpp): Connection on its Source tab, saying "Rescanned (rebooted)".
     bool land_rescanned(uint32_t now_ms);
+    bool land_emarker_read(uint32_t now_ms);
     // Link > Charger "Read as EPR cable", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,
     // then re-attach so the charger reads the cable (pd::PresentRead; a K2 the charger powers takes the bridged Refresh's comeback),
     // then the Ra goes and the survey reads the new contract. Inline nothing is sent.

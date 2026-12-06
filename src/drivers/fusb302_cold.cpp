@@ -689,6 +689,22 @@ bool cc_open(std::uint32_t ms) {
     return true;
 }
 
+void arm_attach_sniff() {
+    g_st.prep.abort();
+    sink().detach();
+    g_st.engine.reset_source();
+    g_st.attach_sniff_done = false;
+    g_st.attach_sniff_forced = true;
+    g_st.attach_at_ms = systick::millis();
+    g_st.caps_acked = false;
+    g_st.engine.cable = {};
+    g_st.crc_on = false;
+    g_st.crc.reset();
+    write_sw1();
+    wr(kControl1, kControl1Passive);
+    flush_rx();
+}
+
 bool read_emarker(bool confirmed, pd::EmarkerMode mode) { return read_emarker_impl(confirmed, mode, nullptr, nullptr); }
 
 bool cable_session(bool confirmed, CableBody body, void* ctx) {

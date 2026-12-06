@@ -83,6 +83,23 @@ bool present(ctcable::Choice cable) {
     return true;
 }
 
+bool emarker_cycle() {
+    if (fusb302::legacy_only_active() || fusb302::inline_mode() || fusb302::sink_downstream()) return false;
+    const bool pinned = fusb302::pin_rd() != 0;
+    if (pinned && !rdcomeback::begin_emarker_read()) {
+        K2LOG("[EMK] comeback marker not written: no CC cycle\n");
+        return false;
+    }
+    K2LOG("[EMK] attached read: cycling CC 300 ms (pinned=%d host=%d)\n", int(pinned), int(usb::configured()));
+    if (!fusb302::cc_open(300)) {
+        if (pinned) rdcomeback::end_reattach();
+        return false;
+    }
+    if (pinned) rdcomeback::end_reattach();
+    fusb302::arm_attach_sniff();
+    return true;
+}
+
 void poll() {
     if (!g_flow.active()) return;
     const std::uint32_t now = systick::millis();

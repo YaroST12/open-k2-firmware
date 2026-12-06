@@ -121,7 +121,8 @@ k2::Ui* boot(int page) {
     static k2::mainloop::Context ctx{ui, remote, bootscreen, accel, reboot_stub, dfu_stub};
     ui.init(k2::systick::millis(), false);
     if (page) ui.goto_page(std::uint8_t(page), k2::systick::millis());
-    ctx.rescan_landing_due = k2::rdcomeback::found().kind == k2::rdintent::IntentKind::Rescan;
+    ctx.rescan_landing_due = k2::rdcomeback::found().kind == k2::rdintent::IntentKind::Rescan ||
+                             k2::rdcomeback::found().kind == k2::rdintent::IntentKind::EmarkerRead;
     if (k2::bootmode::self_powered(keys)) {   // as main.cpp: the key that chose the mode is not the user's
         bootscreen.start(0);
         ctx.boot_key_swallow = true;

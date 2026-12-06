@@ -187,6 +187,7 @@ struct State {
     bool crc_on = false;
     bool crc_wanted = false;
     bool attach_sniff_done = false;
+    bool attach_sniff_forced = false;
     std::uint32_t attach_at_ms = 0;
     bool tx_allowed = false;
     bool cable_read = false;

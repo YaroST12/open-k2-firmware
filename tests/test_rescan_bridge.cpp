@@ -137,10 +137,17 @@ void test_the_comeback_routing() {
     CHECK_EQ(lands_on_page(IntentKind::Session, Verdict::Vouched), false);
     CHECK_EQ(lands_on_page(IntentKind::Reattach, Verdict::Vouched), false);
     CHECK_EQ(lands_on_page(IntentKind::None, Verdict::Vouched), false);
+    CHECK_EQ(lands_on_page(IntentKind::EmarkerRead, Verdict::Vouched), false);
+    CHECK_EQ(lands_on_cable(IntentKind::EmarkerRead, Verdict::Vouched), true);
+    CHECK_EQ(lands_on_cable(IntentKind::EmarkerRead, Verdict::Release), false);
+    CHECK_EQ(lands_on_cable(IntentKind::EmarkerRead, Verdict::Wait), false);
+    CHECK_EQ(lands_on_cable(IntentKind::Rescan, Verdict::Vouched), false);
+    CHECK_EQ(lands_on_cable(IntentKind::None, Verdict::Vouched), false);
     // the charger test resumes from its journal and only a marker kind that says a RUN was bridged may support it: a Rescan never
     CHECK_EQ(supports_run_resume(IntentKind::Reattach), true);
     CHECK_EQ(supports_run_resume(IntentKind::Session), true);
     CHECK_EQ(supports_run_resume(IntentKind::Rescan), false);
+    CHECK_EQ(supports_run_resume(IntentKind::EmarkerRead), false);
     CHECK_EQ(supports_run_resume(IntentKind::None), false);
 }
 }  // namespace

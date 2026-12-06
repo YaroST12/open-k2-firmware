@@ -224,7 +224,8 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
 
     g_ui.note_calibration(k2::eeprom::calibration().state == k2::eeprom::CalState::Corrupt);
     g_ui.init(k2::systick::millis(), g_boot_back_held);
-    g_loop.rescan_landing_due = k2::rdcomeback::found().kind == k2::rdintent::IntentKind::Rescan;   // the verdict lands in the slow tasks
+    g_loop.rescan_landing_due = k2::rdcomeback::found().kind == k2::rdintent::IntentKind::Rescan ||
+                                k2::rdcomeback::found().kind == k2::rdintent::IntentKind::EmarkerRead;   // the verdict lands in the slow tasks
     // A key-mode boot whose key stays down for 3 s from the plug-in shows what it decided as a QR code (the first frame is drawn by the
     // main loop, not from here); a key released sooner goes straight to the UI. A marker's comeback has no key and never shows it.
     // The threshold counts from reset (the uptime clock starts there), not from this line.

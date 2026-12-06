@@ -616,6 +616,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
     const auto end_attach_sniff = [&](std::uint32_t now_ms) {
         if (g_st.attach_sniff_done) return;
         g_st.attach_sniff_done = true;
+        g_st.attach_sniff_forced = false;
         if (!g_st.crc_on && g_st.crc_wanted) {
             g_st.crc_on = true;
             g_st.crc.update(now_ms, true);
@@ -980,13 +981,20 @@ K2_HOT void active_tick() {
         const bool raw_crc = pd::crc_demand(d);
         g_st.crc_wanted = raw_crc;
         const bool sniff_eligible = g_st.active_cc != 0 && !inline_now() && g_st.rd_start && g_st.pin_rd == 0 && !reread_running();
-        const bool hold_crc = pd::attach_sniff_hold_crc(sniff_eligible,
-                                                        g_st.sop_prime_hook != nullptr, g_st.attach_sniff_done,
-                                                        g_st.engine.cable.valid, g_st.caps_acked, now,
-                                                        g_st.attach_at_ms);
-        if (!hold_crc && sniff_eligible && !g_st.attach_sniff_done && !g_st.sop_prime_hook &&
-            static_cast<std::uint32_t>(now - g_st.attach_at_ms) >= pd::kAttachSniffMs) {
+        const bool forced_sniff = g_st.attach_sniff_forced && g_st.active_cc != 0 && !inline_now() && !reread_running() &&
+                                  g_st.sop_prime_hook == nullptr && !g_st.attach_sniff_done &&
+                                  !g_st.engine.cable.valid && !g_st.caps_acked;
+        const bool forced_hold = forced_sniff && static_cast<std::uint32_t>(now - g_st.attach_at_ms) < 1500u;
+        const bool hold_crc = forced_hold || pd::attach_sniff_hold_crc(sniff_eligible,
+                                                                        g_st.sop_prime_hook != nullptr, g_st.attach_sniff_done,
+                                                                        g_st.engine.cable.valid, g_st.caps_acked, now,
+                                                                        g_st.attach_at_ms);
+        if (!hold_crc && !g_st.attach_sniff_done && !g_st.sop_prime_hook &&
+            ((sniff_eligible && static_cast<std::uint32_t>(now - g_st.attach_at_ms) >= pd::kAttachSniffMs) ||
+             (g_st.attach_sniff_forced && (g_st.engine.cable.valid || g_st.caps_acked ||
+                                           static_cast<std::uint32_t>(now - g_st.attach_at_ms) >= 1500u)))) {
             g_st.attach_sniff_done = true;
+            g_st.attach_sniff_forced = false;
         }
         // Inline the run's spoof window must close at once when it is over: the 300 ms linger would GoodCRC the charger's
         // and the device's frames and the questions would collide with it.

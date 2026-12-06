@@ -61,7 +61,11 @@ constexpr std::uint32_t kRpLookEveryMs = 50; // the Rp comparator look is a few 
 
 
 const char* kind_name(IntentKind k) {
-    return k == IntentKind::Session ? K2_P("session") : k == IntentKind::Reattach ? K2_P("reattach") : k == IntentKind::Rescan ? K2_P("rescan") : "none";
+    return k == IntentKind::Session ? K2_P("session")
+         : k == IntentKind::Reattach ? K2_P("reattach")
+         : k == IntentKind::Rescan ? K2_P("rescan")
+         : k == IntentKind::EmarkerRead ? K2_P("emarker")
+         : "none";
 }
 
 // The aux rail, once, before the Rd is decided: a USB host feeds it ~5 V, a comeback boot (powered through the charger's Rp by our own
@@ -143,6 +147,10 @@ void arm() {
     if (!g_st.pending) return;
     K2LOG("[RDI] comeback boot: %s pin=%u cable=%u/%u\n", kind_name(g_st.found.kind), static_cast<unsigned>(g_st.found.pin),
           static_cast<unsigned>(g_st.found.cable.kind), static_cast<unsigned>(g_st.found.cable.seq));
+    if (g_st.found.kind == IntentKind::EmarkerRead) {
+        fusb302::arm_attach_sniff();
+        return;
+    }
     if (g_st.found.cable.kind == ctcable::Kind::Off) return;
     g_st.spoof = arm_identity(g_st.found.cable);
     if (g_st.spoof && fusb302::ra_set(true)) return;
@@ -232,5 +240,17 @@ bool begin_rescan(ctcable::Choice cable) {
 const BootLook& boot_look() { return g_st.look; }
 
 bool rescan_landing() { return rescanbridge::lands_on_page(g_st.found.kind, g_st.vouched ? rdintent::Verdict::Vouched : rdintent::Verdict::Wait); }
+
+bool begin_emarker_read() {
+    const std::uint8_t pin = fusb302::pin_rd();
+    if (pin != 1 && pin != 2) return false;
+    const Intent in{IntentKind::EmarkerRead, pin, {}};
+    if (!save_marker(in)) return false;
+    return rdintent::load(fs::instance()) == in;
+}
+
+bool emarker_landing() {
+    return rescanbridge::lands_on_cable(g_st.found.kind, g_st.vouched ? rdintent::Verdict::Vouched : rdintent::Verdict::Wait);
+}
 
 }  // namespace k2::rdcomeback

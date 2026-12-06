@@ -65,7 +65,7 @@ void test_damage_reads_as_none() {
     CHECK_EQ(decode(blank) == kNone, 1);
     // Well-formed record, impossible content: an unknown kind, no pin, both pins, a cable on the CC1 pin (the Ra sits on CC1), a
     // clone without its id, a built-in past the table. A session may carry the cable of the run it serves (pin 2 only).
-    CHECK_EQ(decode(encode({static_cast<IntentKind>(4), 2, kOff})) == kNone, 1);
+    CHECK_EQ(decode(encode({static_cast<IntentKind>(5), 2, kOff})) == kNone, 1);
     CHECK_EQ(decode(encode({IntentKind::Session, 0, kOff})) == kNone, 1);
     CHECK_EQ(decode(encode({IntentKind::Session, 3, kOff})) == kNone, 1);
     CHECK_EQ(decode(encode(kSessionB2)) == kSessionB2, 1);
@@ -368,8 +368,15 @@ void test_the_rescan_kind() {
     // no identity rides in it, no unknown kind after it
     CHECK_EQ(decode(encode({IntentKind::Rescan, 2, kB2})) == kNone, 1);
     CHECK_EQ(decode(encode({IntentKind::Rescan, 0, kOff})) == kNone, 1);
+    constexpr Intent kEmk1{IntentKind::EmarkerRead, 1, kOff};
+    constexpr Intent kEmk2{IntentKind::EmarkerRead, 2, kOff};
+    CHECK_EQ(int(IntentKind::EmarkerRead), 4);
+    CHECK_EQ(decode(encode(kEmk1)) == kEmk1, 1);
+    CHECK_EQ(decode(encode(kEmk2)) == kEmk2, 1);
+    CHECK_EQ(decode(encode({IntentKind::EmarkerRead, 2, kB2})) == kNone, 1);
+    CHECK_EQ(decode(encode({IntentKind::EmarkerRead, 0, kOff})) == kNone, 1);
     auto bad = encode(kRescan2);
-    bad[4] = 4; bad[9] = check_of(4, 2, 0, 0, 0);
+    bad[4] = 5; bad[9] = check_of(5, 2, 0, 0, 0);
     CHECK_EQ(decode(bad) == kNone, 1);
     // a cold plain boot keeps the Rd of the record's pin; a warm reset or a key mode does not take it over
     CHECK_EQ(int(boot_mode(bootmode::Mode::Plain, false, kRescan2)), int(bootmode::Mode::PlusRdCc2));
