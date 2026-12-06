@@ -372,8 +372,8 @@ bool Ui::page_opaque(Page p, bool entering) const {
     }
 }
 
-bool Ui::menu_opaque(Menu) {
-    return false;   // the menus wipe their body on a live screen (no gain over the erase), or paint by mode, or hold data
+bool Ui::menu_opaque(Menu m) {
+    return m == Menu::PdTrigger;   // full-body menu verified within pixel budget in all 4 rotations
 }
 
 void Ui::set_page(Page p, uint32_t now_ms) {

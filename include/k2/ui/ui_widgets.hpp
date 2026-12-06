@@ -171,8 +171,8 @@ struct Toast {
     bool ink_top K2_BSS_INIT(false);         // where the pill on screen is (the band an erase wipes)
 
     void show(FooterTone t, std::string_view msg, uint32_t now_ms, uint32_t dwell_ms = kToastDefaultMs, bool at_top = false) {
-        if (drawn && len > ink) ink = len;
-        if (drawn && at_top != ink_top) ink = sizeof(text);   // the old pill is elsewhere: it must go
+        if (drawn) ink = 1;
+        const bool edge_switch = (drawn || ink > 0) && at_top != ink_top;
         top = at_top;
         tone = t;
         if (strpack::is_packed(msg)) {
@@ -183,13 +183,14 @@ struct Toast {
             for (uint8_t i = 0; i < len; i++) text[i] = msg[i];
             text[len] = '\0';
         }
-        erase_pending = erase_pending || ink > len;   // a pill the same width or wider paints over the old one
+        // Full-width toast band on the same edge overwrites the previous band directly (no restore needed).
+        erase_pending = erase_pending || edge_switch;
         until_ms = now_ms + dwell_ms;
         if (until_ms == 0) until_ms = 1;
         drawn = false;
     }
     void clear() {
-        if (drawn && len > ink) ink = len;
+        if (drawn) ink = 1;
         erase_pending = erase_pending || ink > 0;
         len = 0; text[0] = '\0'; until_ms = 0; drawn = false;
     }

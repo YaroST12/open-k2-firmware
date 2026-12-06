@@ -218,6 +218,7 @@ void footer_error_clear() { g_footer_error = false; }
 
 namespace {
 // The pill itself; `erase` first clears the band either side of it (a footer line repaints over its previous pill).
+// Transient toasts (!erase) render as a fixed full-width edge-to-edge band to avoid shrink flicker and black side borders.
 void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool erase, bool top K2_TRUNC_DEF) {
     const int16_t py = top ? kToastTopY : static_cast<int16_t>(s.h - kToastH - kToastMarginBottom);
     const int16_t eh = ContentViewport::scaled() ? static_cast<int16_t>(s.h - py) : kToastH;   // see erase_toast
@@ -234,16 +235,21 @@ void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool e
     case FooterTone::Info:    break;
     }
     char buf[kFitBuf];
+    if (!erase) {
+        const int max_tw = s.w - 16;   // 8 px inner padding each side
+        const auto fitted = fit_text(kLabelFont, text, max_tw > 12 ? max_tw : 12, buf K2_TRUNC_ARG);
+        K2_OVERLAP_OK;   // toast band floats over the page
+        draw_pill_box(s, 0, py, s.w, kToastH, fitted, ink, fill, border, fill, true);
+        return;
+    }
     const int max_tw = s.w - 24;   // 4 px outer margin + 8 px inner padding each side
     const auto fitted = fit_text(kLabelFont, text, max_tw > 12 ? max_tw : 12, buf K2_TRUNC_ARG);
     const int16_t tw = static_cast<int16_t>(text_width(kLabelFont, fitted));
     const int16_t pw = static_cast<int16_t>(tw + 16);
     const int16_t px = static_cast<int16_t>((s.w - pw) / 2);
     K2_OVERLAP_OK;   // a pill floats over the page
-    if (erase) {
-        if (px > 0) gfx_fill(s, 0, py, px, eh, kBg);
-        if (s.w - px - pw > 0) gfx_fill(s, static_cast<int16_t>(px + pw), py, static_cast<int16_t>(s.w - px - pw), eh, kBg);
-    }
+    if (px > 0) gfx_fill(s, 0, py, px, eh, kBg);
+    if (s.w - px - pw > 0) gfx_fill(s, static_cast<int16_t>(px + pw), py, static_cast<int16_t>(s.w - px - pw), eh, kBg);
     draw_pill_box(s, px, py, pw, kToastH, fitted, ink, fill, border, kBg, true);
 }
 }  // namespace

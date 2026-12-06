@@ -22,7 +22,7 @@ static uint16_t px(int x, int y) { return g_panel[y * LCD_WIDTH + x]; }
 static void test_single_pass_updates() {
     const Surface content{0, 0, 224, 240};
     clear();
-    draw_toast(content, FooterTone::Ok, "All subsystems up");
+    draw_footer(content, FooterTone::Ok, "All subsystems up");
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> expected;
     std::copy(std::begin(g_panel), std::end(g_panel), expected.begin());
     draw_footer(content, FooterTone::Caution, "Another status");
@@ -30,6 +30,21 @@ static void test_single_pass_updates() {
     draw_footer(content, FooterTone::Ok, "All subsystems up");
     CHECK_EQ(g_lcd_pixels, static_cast<unsigned>(content.w) * static_cast<unsigned>(kToastH));   // the pill and the band beside it, once
     CHECK_EQ(std::equal(expected.begin(), expected.end(), std::begin(g_panel)), true);
+
+    // Rapid wide -> narrow toast replacement on the same edge uses full-width band and never sets erase_pending.
+    Toast t;
+    t.show(FooterTone::Info, "Very long toast message here", 1000);
+    t.drawn = true;
+    t.ink_top = false;
+    t.show(FooterTone::Ok, "Short", 1100);
+    CHECK_EQ(t.erase_pending, false);
+    clear(0x0003);
+    draw_toast(content, FooterTone::Ok, "Short");
+    const int tpy = content.h - kToastH - kToastMarginBottom;
+    CHECK_EQ(px(0, tpy), kOk);
+    CHECK_EQ(px(content.w - 1, tpy), kOk);
+    CHECK_EQ(px(2, tpy + 2), kOkT);
+    CHECK_EQ(px(content.w - 3, tpy + 2), kOkT);
 
     clear();
     gfx_fill(content, 140, 0, content.w - 140, kBarH - 1, kBar);   // band rows, not the rule row

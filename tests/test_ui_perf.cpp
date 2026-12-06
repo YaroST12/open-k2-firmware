@@ -562,7 +562,7 @@ static void test_ring_leave_paint() {
     // 14 px the open focused row gives back (browse shows no focus); the rows above stay.
     struct { bench::Place place; ring::Pos pos; const char *name; unsigned px, body_px; } cases[] = {
         {bench::Place::Charger, ring::Pos::Link, "Link", 22500, 17000},
-        {bench::Place::Log, ring::Pos::Log, "Log", 51000, 41000},   // 14 dense rows: more rows move under the focus
+        {bench::Place::Log, ring::Pos::Log, "Log", 55000, 42000},   // 14 dense rows + full-width toast band (208x16)
         {bench::Place::K2, ring::Pos::K2, "K2", 50300, 44800}};
     for (const auto &c : cases) {
         fixture();

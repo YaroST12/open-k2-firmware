@@ -63,6 +63,8 @@ struct ModuleState {
     std::uint32_t dma_done{}, dma_stalls{};   // completed / abandoned transfers since boot (dma_info)
     int paint_depth = 0;
     std::uint16_t win[4]{};
+    std::uint16_t last_x0{}, last_x1{}, last_y0{}, last_y1{};
+    bool win_cached{};
 };
 constinit ModuleState g_st;
 static_assert(br_field(SpiDiv::Div2) == Spi::CTRL1_BR_DIV2 && br_field(SpiDiv::Div4) == Spi::CTRL1_BR_DIV4 &&
@@ -172,26 +174,35 @@ K2_HOT void command(Cmd cmd, std::uint8_t arg) { command(cmd, {&arg, 1}); }
 K2_HOT void set_window(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
     x0 += g_st.x_off; x1 += g_st.x_off;
     y0 += g_st.y_off; y1 += g_st.y_off;
-    const std::uint8_t cols[4] = {std::uint8_t(x0 >> 8), std::uint8_t(x0), std::uint8_t(x1 >> 8), std::uint8_t(x1)};
-    const std::uint8_t rows[4] = {std::uint8_t(y0 >> 8), std::uint8_t(y0), std::uint8_t(y1 >> 8), std::uint8_t(y1)};
+    const bool send_x = !g_st.win_cached || x0 != g_st.last_x0 || x1 != g_st.last_x1;
+    const bool send_y = !g_st.win_cached || y0 != g_st.last_y0 || y1 != g_st.last_y1;
     close_frame();
     p::lcd_cs.clear();
-    p::lcd_dc.clear();
-    spi_write8(static_cast<std::uint8_t>(Cmd::CASET));
-    spi_wait_idle();
-    p::lcd_dc.set();
-    for (std::uint8_t b : cols) spi_write8(b);
-    spi_wait_idle();
-    p::lcd_dc.clear();
-    spi_write8(static_cast<std::uint8_t>(Cmd::RASET));
-    spi_wait_idle();
-    p::lcd_dc.set();
-    for (std::uint8_t b : rows) spi_write8(b);
-    spi_wait_idle();
+    if (send_x) {
+        g_st.last_x0 = x0; g_st.last_x1 = x1;
+        const std::uint8_t cols[4] = {std::uint8_t(x0 >> 8), std::uint8_t(x0), std::uint8_t(x1 >> 8), std::uint8_t(x1)};
+        p::lcd_dc.clear();
+        spi_write8(static_cast<std::uint8_t>(Cmd::CASET));
+        spi_wait_idle();
+        p::lcd_dc.set();
+        for (std::uint8_t b : cols) spi_write8(b);
+        spi_wait_idle();
+    }
+    if (send_y) {
+        g_st.last_y0 = y0; g_st.last_y1 = y1;
+        const std::uint8_t rows[4] = {std::uint8_t(y0 >> 8), std::uint8_t(y0), std::uint8_t(y1 >> 8), std::uint8_t(y1)};
+        p::lcd_dc.clear();
+        spi_write8(static_cast<std::uint8_t>(Cmd::RASET));
+        spi_wait_idle();
+        p::lcd_dc.set();
+        for (std::uint8_t b : rows) spi_write8(b);
+        spi_wait_idle();
+    }
     p::lcd_dc.clear();
     spi_write8(static_cast<std::uint8_t>(Cmd::RAMWR));
     spi_wait_idle();
     p::lcd_dc.set();  // CS left low: the bytes that follow are the pixel stream
+    g_st.win_cached = true;
 }
 
 void (*g_idle_hook)() = nullptr;  // set_idle_hook(): time-critical work during long draws
@@ -494,6 +505,7 @@ void panel_poll() { panel_act(g_seq.poll(systick::millis())); }
 void panel_sleep(bool sleep) {
     g_seq.request(!sleep);
     if (sleep && g_st.pwm_on) pwm_apply(0);   // dark first, then the controller sleeps
+    if (!sleep) g_st.win_cached = false;
     panel_poll();
 }
 
@@ -503,6 +515,7 @@ void set_rotation(std::uint8_t rotation) {
     rotation &= 3;
     g_st.x_off = rotation == 3 ? kRamOffset : 0;
     g_st.y_off = rotation == 2 ? kRamOffset : 0;
+    g_st.win_cached = false;
     command(Cmd::MADCTL, kMadctl[rotation]);
 }
 
