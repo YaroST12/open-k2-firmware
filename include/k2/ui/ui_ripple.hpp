@@ -14,7 +14,8 @@ namespace k2 {
 class RipplePage final : public PageBase {
 public:
     static constexpr int16_t kMaxPlotW = 238;     // max native panel width (240) - 4 px borders/margins + 2 headroom
-    static constexpr uint32_t kRefreshMs = 100;   // ~10 Hz capture cadence at boosted CPU/SPI
+    static constexpr int16_t kMaxPlotH = 194;     // max native panel height (240) - 46 px header/margins
+    static constexpr uint32_t kRefreshMs = 50;    // ~20 Hz capture cadence at boosted CPU/SPI
     static constexpr uint8_t kNoCol = 0xFF;
 
     explicit RipplePage(UiContext &c) : PageBase(c, Page::Ripple, rail::kRipple, Icon::Meter) {}
@@ -47,7 +48,8 @@ private:
     bool can_edit_step(int dir) const;
     void draw_chips();
     bool paint_plot();
-    void draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t plot_h, ripple::ColSpan col, uint16_t trace_ink);
+    void draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t plot_h, int16_t y0, int16_t y1,
+                  ripple::ColSpan col, uint16_t trace_ink);
     void paint_footer();
 
     SmallField<16> vpp_f_, freq_f_, vrms_f_;
@@ -58,6 +60,7 @@ private:
     uint16_t mv_per_div_ = 50;
     uint16_t vpp_ink_ = 0;
     uint16_t freq_ink_ = 0;
+    uint16_t last_trace_ink_ = 0;
     uint16_t plot_col_ = 0;
     uint32_t last_cap_ms_ = 0;
     uint32_t chip_sig_ = 0;

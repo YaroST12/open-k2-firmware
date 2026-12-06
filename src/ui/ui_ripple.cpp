@@ -29,7 +29,7 @@ int16_t plot_w_for(const Surface &S) {
 }
 
 int16_t plot_h_for(const Surface &S) {
-    return std::max<int16_t>(2, static_cast<int16_t>(S.h - 48));
+    return std::clamp<int16_t>(static_cast<int16_t>(S.h - 48), 2, RipplePage::kMaxPlotH);
 }
 
 bool budget_ok(PaintBudget *bg, int px, bool fill = false) {
@@ -114,6 +114,7 @@ void RipplePage::invalidate() {
 void RipplePage::forget_plot() {
     for (ripple::ColSpan &c : shown_) c = {kNoCol, kNoCol};
     plot_col_ = 0;
+    last_trace_ink_ = 0;
     plot_dirty_ = true;
 }
 
@@ -273,8 +274,16 @@ void RipplePage::draw_chips() {
     chip_sig_ = sig;
 }
 
-void RipplePage::draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t plot_h, ripple::ColSpan col, uint16_t trace_ink) {
-    const int16_t sx = static_cast<int16_t>(kPlotX + x);
+void RipplePage::draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t plot_h, int16_t y0, int16_t y1,
+                          ripple::ColSpan col, uint16_t trace_ink) {
+    if (y0 < 0) y0 = 0;
+    if (y1 >= plot_h) y1 = static_cast<int16_t>(plot_h - 1);
+    const int16_t span_h = static_cast<int16_t>(y1 - y0 + 1);
+    if (span_h <= 0 || span_h > kMaxPlotH) return;
+
+    uint16_t buf[kMaxPlotH];
+    for (int16_t i = 0; i < span_h; i++) buf[i] = kBg;
+
     const int16_t q1x = static_cast<int16_t>(plot_w / 4);
     const int16_t midx = static_cast<int16_t>(plot_w / 2);
     const int16_t q3x = static_cast<int16_t>((plot_w * 3) / 4);
@@ -282,21 +291,31 @@ void RipplePage::draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t p
     const int16_t midy = static_cast<int16_t>(plot_h / 2);
     const int16_t q3y = static_cast<int16_t>((plot_h * 3) / 4);
 
-    gfx_fill(S, sx, kPlotY, 1, plot_h, kBg);
     if (x == q1x || x == midx || x == q3x) {
-        for (int16_t y = 0; y < plot_h; y = static_cast<int16_t>(y + 4))
-            gfx_fill(S, sx, static_cast<int16_t>(kPlotY + y), 1, 1, kRule);
+        const int16_t first_dot = static_cast<int16_t>((y0 + 3) & ~3);
+        for (int16_t y = first_dot; y <= y1; y = static_cast<int16_t>(y + 4)) buf[y - y0] = kRule;
     } else {
-        if ((x & 1) == 0) gfx_fill(S, sx, static_cast<int16_t>(kPlotY + midy), 1, 1, kRule);
+        if ((x & 1) == 0 && midy >= y0 && midy <= y1) buf[midy - y0] = kRule;
         if ((x & 3) == 0) {
-            gfx_fill(S, sx, static_cast<int16_t>(kPlotY + q1y), 1, 1, kRule);
-            gfx_fill(S, sx, static_cast<int16_t>(kPlotY + q3y), 1, 1, kRule);
+            if (q1y >= y0 && q1y <= y1) buf[q1y - y0] = kRule;
+            if (q3y >= y0 && q3y <= y1) buf[q3y - y0] = kRule;
         }
     }
     if (col.lo <= col.hi && col.hi < plot_h) {
-        const int16_t h = static_cast<int16_t>(col.hi - col.lo + 1);
-        gfx_fill(S, sx, static_cast<int16_t>(kPlotY + col.lo), 1, h, trace_ink);
+        const int16_t t0 = std::max<int16_t>(y0, col.lo);
+        const int16_t t1 = std::min<int16_t>(y1, col.hi);
+        for (int16_t y = t0; y <= t1; y++) buf[y - y0] = trace_ink;
     }
+
+    const uint16_t px = static_cast<uint16_t>(S.x + kPlotX + x);
+    const uint16_t py = static_cast<uint16_t>(S.y + kPlotY + y0);
+    uint16_t cy = py;
+    uint16_t ch = static_cast<uint16_t>(span_h);
+    if (!lcd::clip_to_band(cy, ch)) return;
+    const size_t off = static_cast<size_t>(cy - py);
+    lcd::stream_begin(px, cy, px, static_cast<uint16_t>(cy + ch - 1));
+    lcd::stream_pixels({buf + off, ch});
+    lcd::stream_end();
 }
 
 bool RipplePage::paint_plot() {
@@ -315,16 +334,41 @@ bool RipplePage::paint_plot() {
 
     const bool hold = ctx_.keep.ripple.hold;
     const uint16_t trace_ink = !have_sample_ ? kRule : hold ? kStale : stats_.below_floor ? kDim : kOk;
+    if (trace_ink != last_trace_ink_) {
+        forget_plot();
+        last_trace_ink_ = trace_ink;
+    }
     for (int16_t x = static_cast<int16_t>(plot_col_); x < plot_w; x++) {
         const ripple::ColSpan want = have_sample_ ? cols_[x]
                                                   : ripple::ColSpan{static_cast<uint8_t>(plot_h / 2),
                                                                     static_cast<uint8_t>(plot_h / 2)};
         if (shown_[x].lo == want.lo && shown_[x].hi == want.hi) continue;
-        if (!budget_ok(ctx_.budget, plot_h, true)) {
+        int16_t y0 = 0;
+        int16_t y1 = static_cast<int16_t>(plot_h - 1);
+        if (shown_[x].lo != kNoCol) {
+            int16_t lo = plot_h;
+            int16_t hi = -1;
+            auto expand = [&](ripple::ColSpan s) {
+                if (s.lo <= s.hi && s.hi < plot_h) {
+                    lo = std::min<int16_t>(lo, s.lo);
+                    hi = std::max<int16_t>(hi, s.hi);
+                }
+            };
+            expand(shown_[x]);
+            expand(want);
+            if (lo > hi) {
+                shown_[x] = want;
+                continue;
+            }
+            y0 = lo;
+            y1 = hi;
+        }
+        const int16_t span_h = static_cast<int16_t>(y1 - y0 + 1);
+        if (!budget_ok(ctx_.budget, span_h, true)) {
             plot_col_ = static_cast<uint16_t>(x);
             return false;
         }
-        draw_col(S, x, plot_w, plot_h, want, trace_ink);
+        draw_col(S, x, plot_w, plot_h, y0, y1, want, trace_ink);
         shown_[x] = want;
     }
     plot_col_ = 0;

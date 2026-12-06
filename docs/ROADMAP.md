@@ -1549,6 +1549,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Ripple single-burst DMA column blit, partial-Y dirty span & 20 Hz refresh** (2026-12-06, `k2/integ`; host tests + ARM `docker-build K2_WERROR=1` only, **not verified on hardware**; `text=743996 B`, `bss=102272 B`). `RipplePage::draw_col()` composes each column in a 388 B stack buffer (`uint16_t buf[kMaxPlotH]`) and streams it in one `lcd::stream_begin`/`stream_pixels`/`lcd::stream_end` burst (clipped with `lcd::clip_to_band()` for screenshots), eliminating 1x1 polled grid fills. `RipplePage::paint_plot()` tracks `last_trace_ink_` and updates only the vertical union `y0..y1` of `shown_[x]` and `want` on live frames, charging `span_h` to `PaintBudget`; `kRefreshMs` lowered `100 -> 50` ms (20 Hz). Host: `test_ripple` (494), `test_ui_capture` (218 scenes, 4 rotations, 0 diff), `test_ui_overdraw` (1,912), `test_ui_pages` (4,000) all pass. Validate on HW: open Ripple with an active ripple source, verify smooth 20 Hz trace with no flicker/tearing, Hold grey-out, and `screenshot --scale 2`.
 - **Charger test settings page** (2026-12-05, `k2/ct-settings`, lab `runs/ui-ct-settings`; host tests and ARM build only,
   **not verified on hardware**). Test level, Sweep step (was Sweep resolution; k2_remote and web labels too, key `sweep_resolution` kept), Huawei/Samsung and Wake port leave the K2 list
   for one page (`CtSettingsPage`, masthead CT SETUP, remote page `ctsettings`): K2 page > Charger test, and the charger

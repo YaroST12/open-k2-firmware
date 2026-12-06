@@ -274,6 +274,59 @@ void test_ripple_page_navigation_and_settings() {
     CHECK_EQ(lcd::spi_div(), 4u);
 }
 
+static double g_test_phase = 0.0;
+static uint32_t fake_phased_sine(std::span<uint16_t, adc::kRippleSamples> out, uint8_t sample_code) {
+    g_capture_calls++;
+    const uint32_t period_ns = adc::sample_period_ns(sample_code, adc::kAdcClockHz);
+    std::array<uint16_t, adc::kRippleSamples> tmp{};
+    fill_sine(tmp, 5000.0, period_ns, 40.0, g_test_phase);
+    for (size_t i = 0; i < out.size(); i++) out[i] = tmp[i];
+    return period_ns;
+}
+
+void test_ripple_partial_y_and_ink_cache() {
+    g_stub = {};
+    g_stub.ripple_fn = &fake_phased_sine;
+    g_capture_calls = 0;
+    g_test_phase = 0.0;
+    adc::Reading ar{};
+    ar.vref_raw = 1489;
+    g_stub.adc = ar;
+
+    Ui ui;
+    uint32_t t = 1000;
+    ui.init(t);
+    ui.goto_page(static_cast<uint8_t>(Page::Ripple), t);
+    for (int i = 0; i < 6; i++) { t += 50; ui.tick(t); }
+    const int calls_before = g_capture_calls;
+
+    // 50 ms cadence (20 Hz) triggers a new capture on a single 50 ms step.
+    g_test_phase = 1.0;
+    const unsigned w0 = g_lcd_windows;
+    const unsigned p0 = g_lcd_pixels;
+    t += 50;
+    ui.tick(t);
+    // Finish any budget-sliced columns on subsequent ticks (without triggering another capture).
+    for (int i = 0; i < 4; i++) { t += 10; ui.tick(t); }
+    CHECK_COND(g_capture_calls > calls_before);
+    const unsigned dw = g_lcd_windows - w0;
+    const unsigned dp = g_lcd_pixels - p0;
+    // Single stream per dirty column (<= 204 plot columns + readouts) and partial-Y union << full 204*192 plot.
+    CHECK_COND(dw > 0 && dw <= 220);
+    CHECK_COND(dp > 0 && dp < 204u * 192u / 2u);
+
+    // Long OK toggles Hold: trace_ink changes from kOk to kStale and repaints the trace.
+    ui.on_button(Button::Ok, ButtonEvent::Long, t);
+    for (int i = 0; i < 6; i++) { t += 10; ui.tick(t); }
+    int stale_px = 0;
+    for (int y = 46; y < 238; y++) {
+        for (int x = 18; x < 222; x++) {
+            if (g_panel[y * 240 + x] == kStale) stale_px++;
+        }
+    }
+    CHECK_COND(stale_px > 50);
+}
+
 }  // namespace
 
 int main() {
@@ -283,5 +336,6 @@ int main() {
     test_auto_timebase_resolution();
     test_formatters();
     test_ripple_page_navigation_and_settings();
+    test_ripple_partial_y_and_ink_cache();
     return test_report("test_ripple");
 }
