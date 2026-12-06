@@ -24,7 +24,7 @@ SRC_DIR = src
 INC_DIR = include
 
 # Gitignored private keys/vectors (priv/): local checkout first, otherwise the main repo's priv/ when in a git worktree.
-ifneq ($(wildcard $(CURDIR)/priv/.),)
+ifneq ($(wildcard $(CURDIR)/priv/xiaomi_keys_priv.h),)
 PRIV_DIR := $(CURDIR)/priv
 else
 GIT_COMMON_DIR := $(shell git rev-parse --git-common-dir 2>/dev/null)
@@ -862,7 +862,7 @@ docker-image:
 # --init: tini is PID 1 and forwards SIGTERM/SIGINT, so stopping the host side stops the container. Without it make runs as
 # PID 1, which ignores SIGTERM, and a cancelled build or gate kept running in the background until it finished on its own.
 DOCKER_PRIV_MOUNT :=
-ifeq ($(wildcard $(CURDIR)/priv/.),)
+ifeq ($(wildcard $(CURDIR)/priv/xiaomi_keys_priv.h),)
 ifneq ($(PRIV_DIR),)
 DOCKER_PRIV_MOUNT := -v $(PRIV_DIR):/workspace/priv:ro
 endif
