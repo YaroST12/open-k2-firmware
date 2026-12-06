@@ -39,5 +39,6 @@ emk_variant::Answered cable_answered();
 bool cable_thunderbolt();   // the held cable advertised SVID 0x8087
 pd::CableSource cable_source();
 void mark_cable_probed();
+void clear_cable();
 
 }  // namespace k2::held

@@ -2935,7 +2935,7 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(ui.context().toast.active(20200), false);
     }
 
-    // 2. VCONN ReadCable failure, no held record -> stays on Actions, "Failed to read" toast with FooterTone::Error.
+    // 2. VCONN ReadCable failure, no held record -> exits Actions to Cable tab, "Failed to read" toast with FooterTone::Error.
     {
         Ui &ui = fresh_ui();
         g_stub.em = {};
@@ -2950,7 +2950,8 @@ static void test_cable_read_emarker_ux_paths() {
         ui.on_button(Button::Ok, ButtonEvent::Short, 30150);   // Read e-marker (VCONN fails)
         ui.tick(30200);
         CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Vconn));
-        CHECK_EQ(cp(ui).actions_mode(), true);
+        CHECK_EQ(cp(ui).actions_mode(), false);
+        CHECK_EQ(held::cable_em().valid, false);
         CHECK_EQ(ui.context().toast.active(30200), true);
         CHECK_STR(ui.context().toast.view().data(), "Failed to read");
         CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
@@ -2990,7 +2991,7 @@ static void test_cable_read_emarker_ux_paths() {
         ui.debug_link(false, t += 100);
     }
 
-    // 4. Sniff async timeout (em_quiet), no held record -> stays on Actions, "Failed to read" toast with FooterTone::Error.
+    // 4. Sniff async timeout (em_quiet), no held record -> exits Actions to Cable tab, "Failed to read" toast with FooterTone::Error.
     {
         Ui &ui = fresh_ui();
         g_stub.em = {};
@@ -3014,14 +3015,15 @@ static void test_cable_read_emarker_ux_paths() {
         while (ui.painting()) ui.tick(t += 2);
         CHECK_EQ(ui.context().em_listen_until, 0u);
         CHECK_EQ(ui.context().em_quiet, true);
-        CHECK_EQ(cp(ui).actions_mode(), true);
+        CHECK_EQ(cp(ui).actions_mode(), false);
+        CHECK_EQ(held::cable_em().valid, false);
         CHECK_EQ(ui.context().toast.active(t), true);
         CHECK_STR(ui.context().toast.view().data(), "Failed to read");
         CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
         ui.debug_link(false, t += 100);
     }
 
-    // 5. VCONN failure with a held cable record -> the held chip details open, "Failed to read" in the footer.
+    // 5. VCONN failure with a held cable record -> clears old cable data, exits Actions, "Failed to read" in the footer.
     {
         Ui &ui = fresh_ui();
         g_stub.pm = {};
@@ -3041,12 +3043,12 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(ui.context().toast.active(60700), true);
         CHECK_STR(ui.context().toast.view().data(), "Failed to read");
         CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
-        CHECK_EQ(held::cable_em().valid, true);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 60800);   // the sheet is one press from Actions again
+        CHECK_EQ(held::cable_em().valid, false);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 60800);   // one press from Actions again
         CHECK_EQ(cp(ui).actions_mode(), true);
     }
 
-    // 6. Sniff timeout with a held cable record -> the held chip details open, "Failed to read" in the footer.
+    // 6. Sniff timeout with a held cable record -> clears old cable data, exits Actions, "Failed to read" in the footer.
     {
         Ui &ui = fresh_ui();
         g_stub.scan_result = false;
@@ -3057,6 +3059,7 @@ static void test_cable_read_emarker_ux_paths() {
         ui.debug_link(true, t);
         hold_cable(ui, t += 50);
         CHECK_EQ(held::cable_em().valid, true);
+        g_stub.em = {};
         t += 600;
         ui.goto_page(kConnTabAlias + 1, t += 50);
         while (ui.painting()) ui.tick(t += 2);
@@ -3072,6 +3075,7 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(ui.context().em_quiet, true);
         CHECK_EQ(cp(ui).actions_mode(), false);
         CHECK_EQ(cp(ui).spec_mode(), true);
+        CHECK_EQ(held::cable_em().valid, false);
         CHECK_EQ(ui.context().toast.active(t), true);
         CHECK_STR(ui.context().toast.view().data(), "Failed to read");
         CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));

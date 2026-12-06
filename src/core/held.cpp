@@ -87,5 +87,6 @@ emk_variant::Answered cable_answered() { return g_cable.answered(); }
 bool cable_thunderbolt() { return g_cable.thunderbolt(); }
 pd::CableSource cable_source() { return g_cable.source(); }
 void mark_cable_probed() { g_cable.mark_probed(); }
+void clear_cable() { g_cable.clear(); }
 
 }  // namespace k2::held

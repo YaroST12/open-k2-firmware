@@ -543,21 +543,23 @@ void ConnectionPage::build_items() {
 void ConnectionPage::read_cable(uint32_t now_ms) {
     em_read_pending_ = false;
     const bool ran = ctx_.ui->run_action(Action::EmarkerScan, now_ms);
+    const uint32_t done_ms = ctx_.now;
     if (ran && ctx_.em_found) {
         held::mark_cable_probed();
         if (view_ == View::Actions) exit_actions();   // the chip details are the result of the read
     } else if (ran && ctx_.em_listen_until != 0) {
         em_read_pending_ = true;
-        set_op(K2_P("Listening..."), now_ms);
+        set_op(K2_P("Listening..."), done_ms);
     } else {
-        read_failed(now_ms);
+        read_failed(done_ms);
     }
 }
 
-// A read that found nothing still opens the chip details when a cable record is held (they were one press away before
-// Chip details merged into Read e-marker). The footer says it failed; with no record the menu stays.
+// A failed read clears any stale held cable data and returns to the Cable tab so the user sees the new verdict
+// ("Chip, no answer" / "No chip") with the error toast kept visible.
 void ConnectionPage::read_failed(uint32_t now_ms) {
-    if (view_ == View::Actions && held::cable_em().valid) enter_spec();   // clears the toast: say it after
+    held::clear_cable();
+    if (view_ == View::Actions) exit_actions();   // clears the toast: say it after
     set_op(K2_P("Failed to read"), now_ms);
 }
 

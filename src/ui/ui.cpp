@@ -1450,6 +1450,9 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         refresh_action_views(now_ms);
         // The VCONN scan also reads the cable's SVIDs and modes (and SOP'' on an active one); a sniff only reports.
         bool found = mode == pd::EmarkerMode::Vconn ? fusb302::cable_scan_full(false) : fusb302::read_emarker(false, mode);
+        const std::uint32_t t_after = systick::millis();
+        const std::uint32_t done_ms = t_after > now_ms ? t_after : now_ms;
+        ctx_.now = done_ms;
         // A sniff only reports what the engine still holds. After a cable swap that is the OLD cable's
         // data: it is not a scan, so it must not clear the stale flag (a new cable_seq does, in tick()).
         if (found && mode == pd::EmarkerMode::Sniff && link_.cable_stale() && fusb302::cable_seq() == cable_seq_seen_) {
@@ -1463,17 +1466,17 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         } else if (found || mode == pd::EmarkerMode::Vconn) {   // a listen that heard nothing is not a scan
             ctx_.em_found = found;
             ctx_.em_scanned = true;
-            link_.emarker_scanned(now_ms, found);   // a miss leaves the older read shown, stale
+            link_.emarker_scanned(done_ms, found);   // a miss leaves the older read shown, stale
             cable_seq_seen_ = fusb302::cable_seq();
             if (mode == pd::EmarkerMode::Vconn && found) {
-                held::poll(now_ms, link_.inline_mode());
+                held::poll(done_ms, link_.inline_mode());
                 held::mark_cable_probed();
             }
         } else {   // sniff, nothing decoded yet: keep listening for the source's own query
-            ctx_.em_listen_until = now_ms + kListenWindowMs;
+            ctx_.em_listen_until = done_ms + kListenWindowMs;
             K2LOG("[UI] e-marker sniff: nothing yet, listening 5 s\n");
         }
-        refresh_action_views(now_ms);
+        refresh_action_views(done_ms);
         break;
     }
     case Action::Identify:

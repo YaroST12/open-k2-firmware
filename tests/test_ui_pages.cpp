@@ -1972,7 +1972,7 @@ static void test_emarker_listen_window() {
     { uint32_t t = 88100; while (ui.painting()) ui.tick(t += 2); }
     CHECK_EQ(ui.context().em_listen_until, 0u);
     CHECK_EQ(ui.context().em_quiet, true);
-    CHECK_EQ(ui.connection_page().actions_mode(), true);
+    CHECK_EQ(ui.connection_page().actions_mode(), false);
     CHECK_STR(ui.context().toast.view().data(), "Failed to read");
     CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
     // Leaving the submenu clears the state.

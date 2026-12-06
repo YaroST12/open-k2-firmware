@@ -60,7 +60,13 @@ enum class Try : std::uint8_t { Silent, Acked, Answered, Abort };
 // One Discover Identity in table row `attempt` with MessageID `id`; `count` adds a GoodCRC to the acknowledged variants.
 Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool attached, bool count) {
     const emk_variant::Variant var = emk_variant::kTable[attempt];
-    flush_fifos();
+    const std::uint8_t host_cur = (!attached && (sw0 & kPuEn1) != 0) ? kHostCur1p5A : 0;
+    if (host_cur != 0) {
+        wr(kControl0, std::uint8_t(kTxFlush | host_cur));
+        wr(kControl1, kControl1Passive);
+    } else {
+        flush_fifos();
+    }
     delay_ms(2);
     clear_irqs();
     if (attached && g_st.hr_latched) return Try::Abort;
@@ -69,7 +75,7 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
     di[6] = std::uint8_t(di[6] | ((id & 7u) << 1));   // header bits 11..9
     const std::uint32_t acks0 = g_st.engine.cable_acks;
     fifo_write_tx(std::uint16_t(di[5] | (di[6] << 8)), {di.data() + 7, 4}, di);
-    wr(kControl0, kTxStart);
+    wr(kControl0, std::uint8_t(kTxStart | host_cur));
     bool tx_seen = false, acked = false;
 
     for (int t = 0; t < 40; t++) {  // up to 80 ms for the answer
@@ -113,6 +119,8 @@ std::size_t scan_orientation(std::uint8_t sw0, std::uint8_t sw1, bool pc13, bool
     wr(kPower, kPwrAll);
     wr(kSwitches0, sw0);
     wr(kSwitches1, sw1);
+    const std::uint8_t host_cur = (!attached && (sw0 & kPuEn1) != 0) ? kHostCur1p5A : 0;
+    if (host_cur != 0) wr(kControl0, host_cur);
     delay_ms(40);  // VCONN must power up the cable's e-marker before it can answer
 
     bool first_acked = false;
