@@ -1803,11 +1803,13 @@ pd_version::Text charger_pd_label(const pd::SourceCaps &caps, std::span<const pd
 }
 
 // The one headline-watts rule of the Charger slice and the Charger page header, live or LAST: the top mode (offers::top_mode_mw),
-// never the PDP. Held at 3 A for the cable, the SPR list only (the EPR list is out of reach, HW 2026-12-03: 28V 5A listed, 63W
-// real); else the list with the EPR list merged in.
+// never the PDP. Held at 3 A for the cable or behind a live non-EPR cable (no EPR spoof), the SPR list only (the EPR list is
+// out of reach, HW 2026-12-03 / 2026-12-06); else the list with the EPR list merged in.
 uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limited) {
     const pd::SourceCaps &caps = *d.caps;
-    uint32_t mw = limited ? offers::top_mode_mw({caps.pdos.data(), std::min<std::size_t>(caps.num_pdos, caps.pdos.size())}) : 0u;
+    const pd::Emarker &em = held::cable_em();
+    const bool non_epr_cable = !d.stale_cable && em.valid && !em.epr_capable && !emk_spoof::active();
+    uint32_t mw = (limited || non_epr_cable) ? offers::top_mode_mw({caps.pdos.data(), std::min<std::size_t>(caps.num_pdos, caps.pdos.size())}) : 0u;
     if (mw == 0) mw = offers::top_mode_mw(p);
     return mw ? mw : d.r->src_max_mw;
 }

@@ -185,6 +185,9 @@ struct State {
     bool ident_alone_hold = false;
     bool legacy_only = false;
     bool crc_on = false;
+    bool crc_wanted = false;
+    bool attach_sniff_done = false;
+    std::uint32_t attach_at_ms = 0;
     bool tx_allowed = false;
     bool cable_read = false;
     bool hr_tool_armed = false;

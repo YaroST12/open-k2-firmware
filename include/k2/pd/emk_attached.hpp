@@ -48,11 +48,12 @@ struct Plan {
     bool attached = false;
     std::uint8_t count = 0;         // steps to run
     std::array<Step, 2> steps{};
-    bool pc13 = true;               // drive PC13 high during the scan
+    bool pc13 = false;              // drive PC13 high during the scan (always false: PC13 is Ra on CC1, not VCONN)
 };
 
-// PC13 high is an Ra (~1 kohm to ground) on the CC1 net (src/pd/emk_ra.hpp): with a source on CC1 it would sit beside
-// the K2's Rd on the live wire. Attached on CC1 the scan leaves PC13 low; on CC2 the Ra lands on the idle CC1.
+// PC13 high is an Ra (~1 kohm to ground) on the CC1 net (src/pd/emk_ra.hpp), not a VCONN supply switch. Driving it
+// high during a scan loads CC1 in both cable-alone scans (BMC on CC1 in A, VCONN on CC1 in B) and attached-on-CC2
+// scans (VCONN_CC1), so every scan keeps PC13 low.
 constexpr Plan plan(bool is_attached, std::uint8_t active_cc) {
     namespace phy = pd::phy;
     constexpr std::uint8_t kSw1Cc1 = phy::sw1(1, true), kSw1Cc2 = phy::sw1(2, true);   // BMC on the line, Auto-CRC, SPECREV1
@@ -67,7 +68,6 @@ constexpr Plan plan(bool is_attached, std::uint8_t active_cc) {
     p.count = 1;
     if (active_cc == 1) {
         p.steps[0] = {1, std::uint8_t(phy::kPdwn1 | phy::kMeasCc1 | phy::kVconnCc2), kSw1Cc1};
-        p.pc13 = false;
     } else {
         p.steps[0] = {2, std::uint8_t(phy::kPdwn2 | phy::kMeasCc2 | phy::kVconnCc1), kSw1Cc2};
     }

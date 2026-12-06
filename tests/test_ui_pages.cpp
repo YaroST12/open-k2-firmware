@@ -1582,6 +1582,11 @@ static void test_inline_gates_emarker_scan() {
     CHECK_EQ(int(g_stub.last_scan_mode), int(pd::EmarkerMode::Sniff));
     CHECK_EQ(ui.run_action(Action::EmarkerScan, 40000) ? 1 : 0, 1);
     CHECK_EQ(g_stub.scans, 2);
+    // Even if K2 had an active sink state, inline mode still forces Sniff.
+    g_stub.sink.state = k2::pd::SinkState::Ready;
+    CHECK_EQ(ui.run_action(Action::EmarkerScan, 40100) ? 1 : 0, 1);
+    CHECK_EQ(int(g_stub.last_scan_mode), int(pd::EmarkerMode::Sniff));
+    g_stub.sink.state = k2::pd::SinkState::Idle;
     // Rescan inline is passive and never needs a confirm.
     CHECK_EQ(ui.run_action(Action::PdRescan, 40200) ? 1 : 0, 1);
     g_stub.pm = {};
@@ -1628,6 +1633,11 @@ static void test_emarker_mode_by_link() {
     ui.tick(62000);
     CHECK_EQ(ui.link().cable_age_s(62000), 0u);
     g_stub.scan_result = true;
+    // K2 owns Rd (active sink contract) and not inline: attached Vconn scan (Rd kept).
+    g_stub.sink.state = k2::pd::SinkState::Ready;
+    CHECK_EQ(ui.run_action(Action::EmarkerScan, 62100) ? 1 : 0, 1);
+    CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Vconn));
+    g_stub.sink.state = k2::pd::SinkState::Idle;
     g_stub.pm = {};
     g_stub.cc = 0;
     ui.debug_link(false, 62100);

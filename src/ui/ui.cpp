@@ -1432,10 +1432,13 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         break;
     }
     case Action::EmarkerScan: {
-        // The method follows the link: nothing supplies VBUS = inject VCONN and ask the cable; a source
-        // present = listen only (it is the VCONN source and asks the cable at attach). The active Vconn
-        // method is refused inline by the driver - there is no confirm for it any more.
-        const pd::EmarkerMode mode = pd::emarker_mode(link_.attached(), ctx_.pm_online, ctx_.vbus_fast_mv);
+        // The method follows the link: nothing supplies VBUS, or the K2 itself owns Rd without an inline sink
+        // = inject VCONN on the idle CC and ask the cable (keeping Rd when attached); inline or passive observer
+        // = listen only. The active Vconn method is refused inline by the driver.
+        const bool own_rd = fusb302::pin_rd() != 0 || fusb302::rd_for_run_on() || fusb302::reread_own_hold() ||
+                            fusb302::sink_status().state != pd::SinkState::Idle;
+        const pd::EmarkerMode mode =
+            pd::emarker_mode(link_.attached(), ctx_.pm_online, ctx_.vbus_fast_mv, own_rd, link_.inline_mode());
         K2LOG("[EMK] mode=%s attached=%d inline=%d stale=%d pm_online=%d vbus=%dmV cable_seq=%u seen=%u\n",
                     mode == pd::EmarkerMode::Sniff ? K2_P("sniff") : K2_P("vconn"), int(link_.attached()), int(link_.inline_mode()),
                     int(link_.cable_stale()), int(ctx_.pm_online), int(ctx_.vbus_fast_mv),

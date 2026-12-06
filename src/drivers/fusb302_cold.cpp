@@ -2162,6 +2162,12 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     g_st.session.attach();
     g_st.detach.reset();
     g_st.attach_ms = systick::millis();
+    g_st.attach_at_ms = g_st.attach_ms;
+    g_st.attach_sniff_done = false;
+    if (g_st.rd_start && g_st.pin_rd == 0 && !reread_running() && !g_st.sop_prime_hook) {
+        g_st.crc.reset();
+        g_st.crc_on = false;
+    }
     rebase_far_sink();
     g_st.pd_traffic = false;
     g_st.pd_seen_attach = false;
@@ -2341,6 +2347,9 @@ void detach_reset(std::uint8_t status0) {
     g_st.getcap_force = false;
     g_st.msg_id = 0;
     g_st.engine.reset_cable();
+    g_st.attach_at_ms = 0;
+    g_st.attach_sniff_done = false;
+    g_st.crc_wanted = false;
     g_st.answered = {};
     g_st.cable_full = {};
     g_st.read_info = {};

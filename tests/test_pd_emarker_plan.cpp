@@ -13,11 +13,16 @@ int main() {
     // Attached, VBUS below vSafe0V: no source is driving the line, inject.
     CHECK_EQ(int(emarker_mode(true, true, 0)), int(EmarkerMode::Vconn));
     CHECK_EQ(int(emarker_mode(true, true, kVSafe0Mv - 1)), int(EmarkerMode::Vconn));
-    // Attached with VBUS at or above vSafe0V: a source is present, listen only.
+    // Attached with VBUS at or above vSafe0V: passive observer / inline listens only; K2 owning Rd runs Vconn.
     CHECK_EQ(int(emarker_mode(true, true, kVSafe0Mv)), int(EmarkerMode::Sniff));
     CHECK_EQ(int(emarker_mode(true, true, 5117)), int(EmarkerMode::Sniff));
     CHECK_EQ(int(emarker_mode(true, true, 20000)), int(EmarkerMode::Sniff));
-    // VBUS unknown while attached: never fight a source.
+    CHECK_EQ(int(emarker_mode(true, true, 5117, true, false)), int(EmarkerMode::Vconn));
+    CHECK_EQ(int(emarker_mode(true, true, 5117, true, true)), int(EmarkerMode::Sniff));
+    CHECK_EQ(int(emarker_mode(true, true, 5117, false, false)), int(EmarkerMode::Sniff));
+    // VBUS unknown while attached: never fight a source unless K2 owns Rd and is not inline.
     CHECK_EQ(int(emarker_mode(true, false, 0)), int(EmarkerMode::Sniff));
+    CHECK_EQ(int(emarker_mode(true, false, 0, true, false)), int(EmarkerMode::Vconn));
+    CHECK_EQ(int(emarker_mode(true, false, 0, true, true)), int(EmarkerMode::Sniff));
     return test_report("test_pd_emarker_plan");
 }

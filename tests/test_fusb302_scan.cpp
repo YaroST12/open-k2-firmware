@@ -437,7 +437,7 @@ std::vector<std::string> orientation_prefix(const char* sw0, const char* sw1) {
     // read_emarker() closes the CC switches and starts VCONN (old: one BSRR), then each orientation
     // repeats it (old: the BSRR at the top of scan_orientation) before POWER and the two SWITCHES.
     // Before any of that the pre-scan POWER / SWITCHES0 / SWITCHES1 are read back for the restore.
-    return {"R 0B", "R 02", "R 03", "PC14=1", "PC15=1", "PC13=1", "PC14=1", "PC15=1", "PC13=1", "W 0B=0F", sw0, sw1};
+    return {"R 0B", "R 02", "R 03", "PC14=1", "PC15=1", "PC13=0", "PC14=1", "PC15=1", "PC13=0", "W 0B=0F", sw0, sw1};
 }
 
 bool starts_with(const std::vector<std::string>& hay, std::size_t at, const std::vector<std::string>& seq) {
@@ -461,10 +461,11 @@ void test_cable_on_cc1_orientation_a() {
     for (const auto& s : attempt(kDi3)) want.push_back(s);
     CHECK_EQ(starts_with(g_log, 0, want), true);
     // Restore: PC13 low, Rd on both lines (no active CC: nothing measured), Auto-CRC off (passive), FIFOs flushed.
-    const int pc13_off = find_from("PC13=0");
-    CHECK_EQ(pc13_off > 0, true);
-    CHECK_EQ(find_from("W 02=03", pc13_off) > 0, true);
-    CHECK_EQ(find_from("W 03=20", pc13_off) > 0, true);
+    CHECK_EQ(find_from("PC13=1"), -1);
+    const int tx_at = find_from(kDi3);
+    const int restore_sw0 = find_from("W 02=03", tx_at);
+    CHECK_EQ(restore_sw0 > 0, true);
+    CHECK_EQ(find_from("W 03=20", restore_sw0) > 0, true);
     CHECK_EQ(g_pin[0], false);
     CHECK_EQ(g_pin[1], true);
     CHECK_EQ(g_pin[2], true);
@@ -1457,6 +1458,44 @@ void test_start_wait_loop_attaches_and_requests_without_poll() {
     end_start_test();
 }
 
+void test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc() {
+    // 1. Non-spoof attach: CONTROL1 keeps ENSOP1 on (0x67) until SOP' Discover Identity ACK arrives, then turns Auto-CRC on.
+    reset_world();
+    fusb302::init();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // Auto-CRC off during pre-caps sniff window
+    CHECK_EQ(unsigned(g_reg[0x07] & 0x01u), 1u);             // ENSOP1 on to receive cable's SOP' reply
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    fusb302::service();
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(fusb302::emarker().max_current_a, 5);
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC turned on immediately for Source_Capabilities
+    g_txfifo.clear();
+    send_caps_5v3a();
+    int passes = 0;
+    while (passes < 10 && !request_on_the_wire()) { g_ms += 1; fusb302::service(); ++passes; }
+    CHECK_EQ(request_on_the_wire(), true);
+    end_start_test();
+
+    // 2. Spoof armed: Auto-CRC + ENSOP1 stay on immediately on attach (no sniff hold).
+    reset_world();
+    fusb302::init();
+    fusb302::set_sop_prime_hook([](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {});
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC on immediately when spoof armed
+    CHECK_EQ(unsigned(g_reg[0x07] & 0x01u), 1u);             // ENSOP1 on for spoof
+    fusb302::set_sop_prime_hook(nullptr);
+    end_start_test();
+}
+
 // Attach through poll() like the first START test and leave the chip ready for the caps.
 void attach_for_start() {
     reset_world();
@@ -2031,7 +2070,7 @@ void test_cable_session_exchanges_run_with_vconn_up_and_restore_after() {
     SessionProbe s;
     CHECK_EQ(fusb302::cable_session(false, &session_body, &s), true);
     CHECK_EQ(s.calls, 1);
-    CHECK_EQ(s.pc13, true);                                  // VCONN still on while the body runs
+    CHECK_EQ(s.pc13, false);                                 // PC13 stays low (Ra off) while VCONN runs
     CHECK_EQ(g_cable.vendor_vconn_ms >= 25, true);
     // The vendor request is acknowledged and answered: the ACK's header and two VDOs.
     CHECK_EQ(s.ra, true);
@@ -2055,10 +2094,10 @@ void test_cable_session_exchanges_run_with_vconn_up_and_restore_after() {
     CHECK_EQ(g_cable.vendor_ids[3], 3u);
     // The scan state is back: VCONN off, Rd on, Auto-CRC as before.
     CHECK_EQ(g_pin[0], false);
-    const int pc13_off = find_from("PC13=0");
-    CHECK_EQ(pc13_off > 0, true);
-    CHECK_EQ(find_from("W 02=03", pc13_off) > 0, true);
-    CHECK_EQ(find_from("W 03=20", pc13_off) > 0, true);
+    CHECK_EQ(find_from("PC13=1"), -1);
+    const int restore_sw0 = find_from("W 02=03", 1);
+    CHECK_EQ(restore_sw0 > 0, true);
+    CHECK_EQ(find_from("W 03=20", restore_sw0) > 0, true);
     CHECK_EQ(usb_has("E-Marker detected"), true);
     // The session is over: an exchange now is refused.
     emk_learn::Reply rep;
@@ -6757,6 +6796,7 @@ int main() {
     test_passive_idle_stays_silent_through_a_source_hard_reset();
     test_finished_run_stays_silent_through_a_source_hard_reset();
     test_released_trigger_stays_silent_through_a_source_hard_reset();
+    test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc();
     test_finished_reread_stays_silent_through_a_source_hard_reset();
     test_aborted_reread_before_any_contract_stays_silent_through_a_source_hard_reset();
     test_held_trigger_still_resumes_after_a_source_hard_reset();

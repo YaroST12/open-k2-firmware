@@ -239,6 +239,16 @@ int main() {
         w.end();
         CHECK(w.state() == St::Idle && !w.paused() && !w.retried());
     }
+    {   // pre-caps SOP' attach-sniff window
+        CHECK(attach_sniff_hold_crc(true, false, false, false, false, 1000, 1000));
+        CHECK(attach_sniff_hold_crc(true, false, false, false, false, 1000 + kAttachSniffMs - 1, 1000));
+        CHECK(!attach_sniff_hold_crc(true, false, false, false, false, 1000 + kAttachSniffMs, 1000));
+        CHECK(!attach_sniff_hold_crc(false, false, false, false, false, 1000, 1000));
+        CHECK(!attach_sniff_hold_crc(true, true, false, false, false, 1000, 1000));
+        CHECK(!attach_sniff_hold_crc(true, false, true, false, false, 1000, 1000));
+        CHECK(!attach_sniff_hold_crc(true, false, false, true, false, 1000, 1000));
+        CHECK(!attach_sniff_hold_crc(true, false, false, false, true, 1000, 1000));
+    }
     std::printf("test_pd_ccmode: %d checks, %d failed\n", g_n, g_bad);
     return g_bad ? 1 : 0;
 }

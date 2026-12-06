@@ -613,10 +613,22 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
     }
     if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0)
         pdtrace::mark(pdtrace::kMarkCaps, std::uint16_t(inline_now() ? 2 : 0), std::uint16_t(sink().status().state));
+    const auto end_attach_sniff = [&](std::uint32_t now_ms) {
+        if (g_st.attach_sniff_done) return;
+        g_st.attach_sniff_done = true;
+        if (!g_st.crc_on && g_st.crc_wanted) {
+            g_st.crc_on = true;
+            g_st.crc.update(now_ms, true);
+            write_sw1();
+            g_st.tx_allowed = true;
+            K2LOG("[PD] Auto-CRC on (active operation)\n");
+        }
+    };
     if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0) {
         g_st.caps_count++;
         g_st.caps_acked = g_st.crc_on;
         g_st.session.caps_rx();
+        end_attach_sniff(systick::millis());
         // Source_Capabilities from another attach: the Identify result was that partner's, not this one's.
         if (g_st.ident_session != 0 && g_st.session.id() != g_st.ident_session) {
             g_st.ident_result_valid = false;
@@ -653,6 +665,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         g_st.physical_cable = pd::cable_limits(g_st.engine.cable);
         g_st.physical_valid = true;
         g_st.physical_session = g_st.session.id();
+        end_attach_sniff(systick::millis());
     }
     {
         const std::uint32_t now = systick::millis();
@@ -964,14 +977,25 @@ K2_HOT void active_tick() {
         d.sink_active = in_flight || (ready && counts);
         // the armed spoof needs our GoodCRC on SOP', no Rd: inline only in the run's window, else only beside an Rd of ours
         d.spoof = pd::spoof_demand(g_st.sop_prime_hook != nullptr, inline_now(), iq().sopp_window(now), pd::rd_demand(d) || own_rd());
+        const bool raw_crc = pd::crc_demand(d);
+        g_st.crc_wanted = raw_crc;
+        const bool sniff_eligible = g_st.active_cc != 0 && !inline_now() && g_st.rd_start && g_st.pin_rd == 0 && !reread_running();
+        const bool hold_crc = pd::attach_sniff_hold_crc(sniff_eligible,
+                                                        g_st.sop_prime_hook != nullptr, g_st.attach_sniff_done,
+                                                        g_st.engine.cable.valid, g_st.caps_acked, now,
+                                                        g_st.attach_at_ms);
+        if (!hold_crc && sniff_eligible && !g_st.attach_sniff_done && !g_st.sop_prime_hook &&
+            static_cast<std::uint32_t>(now - g_st.attach_at_ms) >= pd::kAttachSniffMs) {
+            g_st.attach_sniff_done = true;
+        }
         // Inline the run's spoof window must close at once when it is over: the 300 ms linger would GoodCRC the charger's
         // and the device's frames and the questions would collide with it.
-        if (inline_now() && g_st.sop_prime_hook != nullptr && !pd::crc_demand(d)) g_st.crc.reset();
-        update_crc(pd::crc_demand(d), pd::rd_demand(d));
+        if (inline_now() && g_st.sop_prime_hook != nullptr && !raw_crc) g_st.crc.reset();
+        update_crc(raw_crc && !hold_crc, pd::rd_demand(d));
         // The TX choke point's input: the same demand that drives Auto-CRC (plus the explicit hard-reset tool).
         // transmit() refuses everything while this is false, so a passive K2 can never put a frame on CC.
         // A running inline interrogation may transmit too, without Auto-CRC (it is no part of the CRC demand).
-        g_st.tx_allowed = pd::crc_demand(d) || g_st.hr_tool_armed || iq_running() || (g_st.lim_on && lim().wants_tx());
+        g_st.tx_allowed = (raw_crc && !hold_crc) || g_st.hr_tool_armed || iq_running() || (g_st.lim_on && lim().wants_tx());
         if (ready && !counts) contract_expired(now);
     }
     pd::TxMsg m;

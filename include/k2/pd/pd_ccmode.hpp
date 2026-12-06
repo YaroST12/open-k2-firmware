@@ -229,4 +229,14 @@ private:
     bool retry_ K2_BSS_INIT(false), paused_ K2_BSS_INIT(false);
 };
 
+// Pre-caps SOP' attach-sniff window: on a non-spoof attach, hold Auto-CRC off (CONTROL1 = 0x67, ENSOP1 on) for up to
+// kAttachSniffMs so the FUSB302 does not GoodCRC the charger's SOP' Discover Identity or drop the cable's reply.
+// Ends as soon as the cable's SOP' reply arrives, Source_Capabilities arrives, or the window expires.
+inline constexpr std::uint32_t kAttachSniffMs = 95;
+constexpr bool attach_sniff_hold_crc(bool active, bool spoof_armed, bool done, bool cable_valid,
+                                     bool caps_acked, std::uint32_t now, std::uint32_t attach_at) {
+    if (!active || spoof_armed || done || cable_valid || caps_acked) return false;
+    return static_cast<std::uint32_t>(now - attach_at) < kAttachSniffMs;
+}
+
 }  // namespace k2::pd

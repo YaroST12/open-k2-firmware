@@ -55,7 +55,7 @@ static void test_alone_plan_is_the_two_orientations_as_before() {
     CHECK_EQ(unsigned(p.steps[1].orientation), 2u);
     CHECK_EQ(unsigned(p.steps[1].sw0), 0x18u);   // VCONN_CC1 + MEAS_CC2
     CHECK_EQ(unsigned(p.steps[1].sw1), 0x26u);
-    CHECK_EQ(p.pc13, true);
+    CHECK_EQ(p.pc13, false);
 }
 
 static void test_attached_plan_is_one_orientation_with_rd_on_the_live_line() {
@@ -85,9 +85,10 @@ static void test_attached_plan_never_puts_vconn_on_the_live_line() {
 }
 
 static void test_pc13_stays_off_the_live_cc1_line() {
-    // PC13 high is an Ra on the CC1 net: on a live CC1 it would make the source see Ra beside Rd.
+    // PC13 high is an Ra on the CC1 net: keep it low during every VCONN scan (alone and attached).
+    CHECK_EQ(ea::plan(false, 0).pc13, false);
     CHECK_EQ(ea::plan(true, 1).pc13, false);
-    CHECK_EQ(ea::plan(true, 2).pc13, true);
+    CHECK_EQ(ea::plan(true, 2).pc13, false);
 }
 
 static void test_read_record() {
