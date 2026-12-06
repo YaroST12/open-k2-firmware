@@ -223,6 +223,45 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     return !failed && g_st.vconn_fault == pd::VconnFault::None && (sent || rep.got);
 }
 
+bool wake_sniff_emarker(std::uint8_t rp_cc) {
+    cc_switches(false);
+    wr(kPower, kPwrAll);
+    wr(kSwitches0, rp_cc == 1 ? std::uint8_t(kPdwn1 | kMeasCc1) : std::uint8_t(kPdwn2 | kMeasCc2));
+    wr(kSwitches1, phy::sw1(rp_cc, false));
+    wr(kControl1, kControl1Passive);
+    flush_fifos();
+    clear_irqs();
+    const std::uint32_t acks0 = g_st.engine.cable_acks;
+    const std::uint32_t t0 = systick::millis();
+    std::uint32_t usb_t = t0;
+    while (systick::millis() - t0 < emk_attached::kWakeSniffMs) {
+        delay_ms(2);
+        const std::uint32_t now = systick::millis();
+        if (now - usb_t >= 10) {
+#ifndef K2_HOST_PINS
+            usb::service();
+#endif
+            usb_t = now;
+        }
+        std::array<std::uint8_t, 3> pre;
+        std::array<std::uint8_t, 36> body;
+        const Rx rx = rx_take(pre, body);
+        if (rx != Rx::Ok) continue;
+        const pd::Sop sop = sop_from_token(pre[0]);
+        const std::uint16_t header = std::uint16_t(pre[1] | (pre[2] << 8));
+        const unsigned num_do = (header >> 12) & 7;
+        pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
+        if (sop == pd::Sop::Sop || num_do == 0) continue;
+        g_st.engine.on_message(sop, header, {body.data(), num_do * 4}, rp_cc);
+        if (g_st.engine.cable.valid && g_st.engine.cable_acks != acks0) {
+            K2LOG("[EMK] wake-sniff: cable answered on CC%u after %u ms\n", unsigned(rp_cc),
+                  unsigned(systick::millis() - t0));
+            return true;
+        }
+    }
+    return false;
+}
+
 bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, void* ctx) {
     if (mode == pd::EmarkerMode::Sniff) return sniff_emarker();
     g_st.read_info = {};
@@ -271,24 +310,41 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     cc_switches(plan.pc13);
     g_st.cable_read = true;
 
-    bool found = true;
-    std::size_t row = kNoAnswer;
-    g_st.scan_id = 1;   // every scan request goes out as MessageID 0
-    std::uint8_t orient = 0;
-    for (std::uint8_t i = 0; i < plan.count && row == kNoAnswer && g_st.vconn_fault == pd::VconnFault::None; i++) {
-        row = scan_orientation(plan.steps[i].sw0, plan.steps[i].sw1, plan.pc13, plan.attached);
-        orient = plan.steps[i].orientation;
+    bool found = false;
+    bool sniffed = false;
+    if (!plan.attached) {
+        const std::uint8_t rp_cc = emk_attached::wake_rp_line(g_st.cc1_mv.get(), g_st.cc2_mv.get(), g_st.active_cc);
+        if (rp_cc != 0) {
+            sniffed = wake_sniff_emarker(rp_cc);
+            if (sniffed) {
+                found = true;
+                g_st.read_info = {emk_attached::Mode::Attached, 0};
+            } else {
+                wr(kSwitches0, 0);
+                delay_ms(20);
+            }
+        }
     }
-    g_st.read_info.fault = g_st.vconn_fault;
-    g_st.answered = emk_variant::answered_from(orient, row);
-    if (g_st.answered.valid()) {
-        K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_st.answered).c_str(),
-              emk_variant::combo_text(g_st.answered).c_str());
-    } else {
-        found = false;
+    if (!found) {
+        found = true;
+        std::size_t row = kNoAnswer;
+        g_st.scan_id = 1;   // every scan request goes out as MessageID 0
+        std::uint8_t orient = 0;
+        for (std::uint8_t i = 0; i < plan.count && row == kNoAnswer && g_st.vconn_fault == pd::VconnFault::None; i++) {
+            row = scan_orientation(plan.steps[i].sw0, plan.steps[i].sw1, plan.pc13, plan.attached);
+            orient = plan.steps[i].orientation;
+        }
+        g_st.read_info.fault = g_st.vconn_fault;
+        g_st.answered = emk_variant::answered_from(orient, row);
+        if (g_st.answered.valid()) {
+            K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_st.answered).c_str(),
+                  emk_variant::combo_text(g_st.answered).c_str());
+        } else {
+            found = false;
+        }
     }
 
-    if (found && body != nullptr) {
+    if (found && !sniffed && body != nullptr) {
         g_st.cable_open = true;
         g_st.cable_id = g_st.scan_id;
         g_st.cable_id2 = 0;

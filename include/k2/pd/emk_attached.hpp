@@ -97,4 +97,17 @@ constexpr std::string_view mode_text(Mode m) {
 }
 // k2-plain-end
 
+// Sleeping/waiting source on the far end (VBUS = 0, Rp on CC1 or CC2): assert Rd on that line with Auto-CRC OFF and
+// ENSOP1/2 ON so the source wakes, powers VCONN, and asks the cable SOP' Discover Identity.
+inline constexpr std::int32_t kWakeRpMinMv = 250;
+inline constexpr std::uint32_t kWakeSniffMs = 700;
+constexpr std::uint8_t wake_rp_line(std::int32_t cc1_mv, std::int32_t cc2_mv, std::uint8_t active_cc) {
+    const bool c1 = cc1_mv >= kWakeRpMinMv;
+    const bool c2 = cc2_mv >= kWakeRpMinMv;
+    if (c1 && !c2) return 1;
+    if (c2 && !c1) return 2;
+    if (c1 && c2) return active_cc == 1 ? 1 : 2;
+    return active_cc == 1 || active_cc == 2 ? active_cc : 0;
+}
+
 }  // namespace k2::emk_attached

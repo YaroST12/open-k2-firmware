@@ -1496,6 +1496,28 @@ void test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc(
     end_start_test();
 }
 
+void test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn() {
+    // 1. Sleeping source with Rp on CC2 (cc2=2728 mV, VBUS=0): tries passive Rd on CC2 (0x0A), Auto-CRC off (0x22), ENSOP1/2 on (0x67), then falls back to VCONN scan.
+    reset_world();
+    fusb302::init();
+    fusb302::sink_cc(6, 2728);
+    g_cable.cc = 1;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
+    const int wake_sw0 = find_from("W 02=0A");
+    CHECK_EQ(wake_sw0 > 0, true);
+    CHECK_EQ(find_from("W 03=22", wake_sw0) > 0, true);
+    CHECK_EQ(find_from("W 07=67", wake_sw0) > 0, true);
+    CHECK_EQ(find_from("W 02=24", wake_sw0) > 0, true);
+
+    // 2. Truly bare cable (cc1=6, cc2=0): skips wake_sniff and goes straight to VCONN scan.
+    reset_world();
+    fusb302::init();
+    fusb302::sink_cc(6, 0);
+    g_cable.cc = 1;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
+    CHECK_EQ(find_from("W 02=0A"), -1);
+}
+
 // Attach through poll() like the first START test and leave the chip ready for the caps.
 void attach_for_start() {
     reset_world();
@@ -6797,6 +6819,7 @@ int main() {
     test_finished_run_stays_silent_through_a_source_hard_reset();
     test_released_trigger_stays_silent_through_a_source_hard_reset();
     test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc();
+    test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();
     test_finished_reread_stays_silent_through_a_source_hard_reset();
     test_aborted_reread_before_any_contract_stays_silent_through_a_source_hard_reset();
     test_held_trigger_still_resumes_after_a_source_hard_reset();

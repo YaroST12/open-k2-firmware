@@ -889,6 +889,7 @@
   "892": "[TEST] debug vbus glitch: %d mV read as 0\n",
   "893": "[USBCFG] drive removed: stored mode now %s (%s)\n",
   "894": "[SNIFF] refused: the shared RAM is held (net function or a capture)\n",
-  "895": "[SNIFF] trigger refused: the shared RAM is held (net function or a capture)\n"
+  "895": "[SNIFF] trigger refused: the shared RAM is held (net function or a capture)\n",
+  "896": "[EMK] wake-sniff: cable answered on CC%u after %u ms\n"
  }
 }

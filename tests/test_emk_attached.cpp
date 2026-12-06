@@ -106,6 +106,15 @@ static void test_read_record() {
     CHECK_EQ(ea::mode_text(ea::Mode::None) == std::string_view("none"), true);
 }
 
+static void test_wake_rp_line() {
+    CHECK_EQ(unsigned(ea::wake_rp_line(0, 0, 0)), 0u);
+    CHECK_EQ(unsigned(ea::wake_rp_line(10, 2728, 0)), 2u);
+    CHECK_EQ(unsigned(ea::wake_rp_line(2700, 5, 0)), 1u);
+    CHECK_EQ(unsigned(ea::wake_rp_line(3290, 3284, 2)), 2u);
+    CHECK_EQ(unsigned(ea::wake_rp_line(3290, 3284, 1)), 1u);
+    CHECK_EQ(unsigned(ea::wake_rp_line(0, 0, 2)), 2u);
+}
+
 int main() {
     test_the_hardware_state_selects_attached();
     test_attached_needs_rd_on_the_live_line_and_any_one_sign_of_a_source();
@@ -114,5 +123,6 @@ int main() {
     test_attached_plan_never_puts_vconn_on_the_live_line();
     test_pc13_stays_off_the_live_cc1_line();
     test_read_record();
+    test_wake_rp_line();
     return test_report("test_emk_attached");
 }
