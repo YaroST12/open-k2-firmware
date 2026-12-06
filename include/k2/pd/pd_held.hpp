@@ -20,6 +20,9 @@ constexpr std::size_t kSprPdos = 7;   // positions 1..7 are the SPR offers; 8 on
 enum class OfferSource : std::uint8_t { None, Sniffed, Probed };
 enum class CableSource : std::uint8_t { None, Sniffed, Probed };
 inline constexpr std::uint32_t kOfferSettleMs = 800;
+inline constexpr std::uint32_t kRebalanceGraceMs = 2500;
+inline constexpr std::uint32_t kEprCoalesceMs = 600;
+inline constexpr std::uint32_t kPdo1VolatileMask = 1u << 25;   // Dual-Role Data bit toggled between pre/post-auth lists
 
 // Maximum power (mW) advertised across a SourceCaps list (32-bit safe, no 64-bit arithmetic).
 inline std::uint32_t max_caps_mw(const SourceCaps &c) {
@@ -50,8 +53,10 @@ inline bool offers_same(const SourceCaps &a, const SourceCaps &b) {
 inline bool spr_same(const SourceCaps &a, const SourceCaps &b) {
     const std::size_t na = std::min<std::size_t>(a.num_pdos, kSprPdos), nb = std::min<std::size_t>(b.num_pdos, kSprPdos);
     if (na != nb) return false;
-    for (std::size_t i = 0; i < na; i++)
-        if (a.pdos[i].raw != b.pdos[i].raw) return false;
+    for (std::size_t i = 0; i < na; i++) {
+        const std::uint32_t mask = (i == 0) ? ~kPdo1VolatileMask : ~0u;
+        if ((a.pdos[i].raw & mask) != (b.pdos[i].raw & mask)) return false;
+    }
     return true;
 }
 
@@ -69,13 +74,15 @@ public:
 
     // Time-aware, anti-flicker, high-water-mark capture.
     void capture_settled(const SourceCaps &live, const SourceCaps &epr_live,
-                         std::uint32_t now_ms, bool inline_mode, bool probed = false) {
+                         std::uint32_t now_ms, bool inline_mode, bool probed = false, bool epr_pending = false) {
         if (!live.valid || live.num_pdos == 0) {
             pending_valid_ = false;
             pending_committed_ = false;
             capture_epr(epr_live);
             return;
         }
+        last_live_ms_ = now_ms;
+        had_live_ = true;
         if (probed) {
             if (!caps_.valid || !spr_same(caps_, live)) epr_n_ = 0;
             if (!offers_same(caps_, live)) caps_ = live;
@@ -87,6 +94,20 @@ public:
             return;
         }
         if (!inline_mode && !caps_.valid) {
+            if (epr_pending && !(epr_live.valid && epr_live.num_pdos > 0)) {
+                if (!pending_valid_ || !offers_same(pending_, live)) {
+                    pending_ = live;
+                    pending_since_ = now_ms;
+                    pending_valid_ = true;
+                    pending_committed_ = false;
+                    capture_epr(epr_live);
+                    return;
+                }
+                if (static_cast<std::uint32_t>(now_ms - pending_since_) < kEprCoalesceMs) {
+                    capture_epr(epr_live);
+                    return;
+                }
+            }
             epr_n_ = 0;
             caps_ = live;
             source_ = OfferSource::Sniffed;
@@ -118,6 +139,10 @@ public:
         capture_epr(epr_live);
     }
 
+    bool in_rebalance_grace(std::uint32_t now_ms) const {
+        return caps_.valid && had_live_ && static_cast<std::uint32_t>(now_ms - last_live_ms_) < kRebalanceGraceMs;
+    }
+
     const SourceCaps &caps() const { return caps_; }
     std::span<const std::uint32_t> epr() const { return {epr_, epr_n_}; }
     OfferSource source() const { return source_; }
@@ -146,8 +171,10 @@ private:
     std::uint32_t live_mw_ = 0;
     SourceCaps pending_{};
     std::uint32_t pending_since_ = 0;
+    std::uint32_t last_live_ms_ = 0;
     bool pending_valid_ = false;
     bool pending_committed_ = false;
+    bool had_live_ = false;
 };
 
 // The same cable: the same ID header, certification, product and cable VDO words (not the answer's bookkeeping).

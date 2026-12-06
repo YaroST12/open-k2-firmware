@@ -411,6 +411,60 @@ void test_cable_provenance_and_clear() {
     CHECK_EQ(int(h.source()), int(CableSource::None));
 }
 
+void test_spr_same_ignores_pdo1_drd_bit() {
+    const SourceCaps pre = caps({0x0A81912Cu, 0x0002D12Cu, 0x0003C12Cu});
+    const SourceCaps post = caps({0x0881912Cu, 0x0002D12Cu, 0x0003C12Cu});   // bit 25 (DRD) flipped
+    CHECK_EQ(spr_same(pre, post), true);
+
+    HeldOffers h;
+    h.capture_settled(pre, caps({0x0A81912Cu, 0x0002D12Cu, 0x0003C12Cu, 0, 0, 0, 0, 0x0088C1F4u}, true), 100, false);
+    CHECK_EQ(h.epr().size(), 8u);
+    h.capture_settled(post, kNone, 1000, false);
+    h.capture_settled(post, kNone, 1000 + kOfferSettleMs, false);
+    CHECK_EQ(h.epr().size(), 8u);   // EPR list preserved across DRD toggle
+}
+
+void test_rebalance_grace_window() {
+    HeldOffers h;
+    const SourceCaps w140 = offer_140w();
+    h.capture_settled(w140, kNone, 1000, false);
+    CHECK_EQ(h.in_rebalance_grace(1000), true);
+
+    // Live caps disappear during a brief rebalance / hard reset
+    h.capture_settled(kNone, kNone, 1500, false);
+    CHECK_EQ(h.in_rebalance_grace(1500), true);
+    CHECK_EQ(h.in_rebalance_grace(1000 + kRebalanceGraceMs - 1), true);
+    CHECK_EQ(h.in_rebalance_grace(1000 + kRebalanceGraceMs), false);
+
+    h.clear();
+    CHECK_EQ(h.in_rebalance_grace(1100), false);
+}
+
+void test_epr_pending_coalesces_until_epr_arrives_or_timeout() {
+    HeldOffers h;
+    const SourceCaps spr = offer_60w();
+    const SourceCaps epr = caps({1, 2, 3, 4, 5, 6, 7, 8, 9}, true);
+
+    // Non-inline initial attach with epr_pending=true: stages SPR list for up to kEprCoalesceMs
+    h.capture_settled(spr, kNone, 100, /*inline_mode=*/false, /*probed=*/false, /*epr_pending=*/true);
+    CHECK_EQ(h.caps().valid, false);
+    h.capture_settled(spr, kNone, 100 + kEprCoalesceMs - 1, false, false, true);
+    CHECK_EQ(h.caps().valid, false);
+
+    // EPR list arrives before timeout -> commits immediately with both SPR and EPR
+    h.capture_settled(spr, epr, 400, false, false, false);
+    CHECK_EQ(h.caps().valid, true);
+    CHECK_EQ(h.epr().size(), 9u);
+
+    // If EPR never arrives by kEprCoalesceMs, SPR list commits on timeout
+    HeldOffers h2;
+    h2.capture_settled(spr, kNone, 100, false, false, true);
+    CHECK_EQ(h2.caps().valid, false);
+    h2.capture_settled(spr, kNone, 100 + kEprCoalesceMs, false, false, true);
+    CHECK_EQ(h2.caps().valid, true);
+    CHECK_EQ(h2.epr().size(), 0u);
+}
+
 }  // namespace
 
 int main() {
@@ -434,5 +488,8 @@ int main() {
     test_probed_commits_immediately_and_overrides_prior();
     test_clear_wipes_offers_epr_provenance_and_staging();
     test_cable_provenance_and_clear();
+    test_spr_same_ignores_pdo1_drd_bit();
+    test_rebalance_grace_window();
+    test_epr_pending_coalesces_until_epr_arrives_or_timeout();
     return test_report("test_pd_held");
 }

@@ -164,6 +164,7 @@ SECTIONS
     *(.text._ZN2k210DetailPage* .text._ZNK2k210DetailPage* .text._ZN2k29LinesPage* .text._ZNK2k29LinesPage* .text._ZN2k210RipplePage* .text._ZNK2k210RipplePage* .text._ZN2k210GraphsPage* .text._ZNK2k210GraphsPage* .text._ZN2k211BatteryPage* .text._ZNK2k211BatteryPage*)
     *(.text._ZZN2k210DetailPage* .text._ZZNK2k210DetailPage* .text._ZZN2k29LinesPage* .text._ZZNK2k29LinesPage* .text._ZZN2k210RipplePage* .text._ZZNK2k210RipplePage* .text._ZZN2k210GraphsPage* .text._ZZNK2k210GraphsPage* .text._ZZN2k211BatteryPage* .text._ZZNK2k211BatteryPage*)
     *(.text._ZN2k215ChargerTestPage13paint_running* .text._ZZN2k215ChargerTestPage13paint_running*)
+    *(.text._ZN2k28ListView4draw* .text._ZN2k213draw_pill_box* .text._ZN2k27pdtrace4view7LinkAcc12feed_message*)
     *(.text._ZNK2k210StackArenaINS_6PageIfE*2atEj*)
     *libc.a:libc_a-memcpy.o(.text .text.*)
     *libc.a:libc_a-memmove.o(.text .text.*)
