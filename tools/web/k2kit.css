@@ -116,10 +116,13 @@
 
 /* Phone: no rail beside the page (the MENU page shows it full width), a short strip, the secondary mast items hidden. */
 @container (max-width: 699px) {
+  .k-mast { gap: 4px; padding: 0 6px; }
   .k-mast .k-menu-btn { display: flex; }
   .k-ph-hide { display: none !important; }
   .k-mast .k-sp { display: none; }
-  .k-mast .k-name { flex: 1; }
+  .k-mast .k-name { flex: 1; padding: 0 4px; font-size: 13px; letter-spacing: .02em; }
+  .k-mast .k-mb { padding: 0; }
+  .k-mast button, .k-mast a.k-mb { padding: 0 8px; }
   .k-strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 34px 64px; }
   .k-strip .k-xs { display: none; }
   .k-sc { padding: 0 6px; }
