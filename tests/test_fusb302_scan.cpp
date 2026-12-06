@@ -447,8 +447,8 @@ bool starts_with(const std::vector<std::string>& hay, std::size_t at, const std:
 }
 
 // Attempt: TX_FLUSH, RX_FLUSH with the passive CONTROL1 (0x67), three interrupt reads, FIFO write, TX_START.
-std::vector<std::string> attempt(const char* di, bool bias = false) {
-    return {bias ? "W 06=48" : "W 06=40", "W 07=67", "R 42", "R 3E", "R 3F", di, bias ? "W 06=09" : "W 06=01"};
+std::vector<std::string> attempt(const char* di) {
+    return {"W 06=40", "W 07=67", "R 42", "R 3E", "R 3F", di, "W 06=01"};
 }
 
 void test_cable_on_cc1_orientation_a() {
@@ -457,9 +457,8 @@ void test_cable_on_cc1_orientation_a() {
     const bool found = fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
     CHECK_EQ(found, true);
     CHECK_EQ(g_cable.answered, 1);                           // the PD 3.0 attempt of A already works
-    std::vector<std::string> want = orientation_prefix("W 02=65", "W 03=25");
-    want.push_back("W 06=08");                               // 180 uA Rp bias on CC1 during Orientation A
-    for (const auto& s : attempt(kDi3, true)) want.push_back(s);
+    std::vector<std::string> want = orientation_prefix("W 02=24", "W 03=25");
+    for (const auto& s : attempt(kDi3)) want.push_back(s);
     CHECK_EQ(starts_with(g_log, 0, want), true);
     // Restore: PC13 low, Rd on both lines (no active CC: nothing measured), Auto-CRC off (passive), FIFOs flushed.
     CHECK_EQ(find_from("PC13=1"), -1);
@@ -481,7 +480,7 @@ void test_cable_on_cc2_orientation_b() {
     g_cable.cc = 2;                                          // A fails (no answer), B works
     CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
     // A: both attempts, nobody answered.
-    std::vector<std::string> a = orientation_prefix("W 02=65", "W 03=25");
+    std::vector<std::string> a = orientation_prefix("W 02=24", "W 03=25");
     CHECK_EQ(starts_with(g_log, 0, a), true);
     const int a1 = find_from(kDi3);
     const int a2 = find_from(kDi2, a1 + 1);                  // the PD 2.0 retry (deliberate change)
@@ -552,9 +551,9 @@ void test_attempt_log_names_header_revision_and_svdm_version() {
     g_cable.answers_pd3 = false;
     g_cable.answers_pd2 = false;
     CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), false);
-    CHECK_EQ(usb_has("sw0=0x65 attempt 0 (PD 3.0, SVDM 2.0): SOP' GoodCRC"), true);
-    CHECK_EQ(usb_has("sw0=0x65 attempt 1 (PD 3.0, SVDM 1.0): SOP' GoodCRC"), true);
-    CHECK_EQ(usb_has("sw0=0x65 attempt 2 (PD 2.0, SVDM 1.0): SOP' GoodCRC"), true);
+    CHECK_EQ(usb_has("sw0=0x24 attempt 0 (PD 3.0, SVDM 2.0): SOP' GoodCRC"), true);
+    CHECK_EQ(usb_has("sw0=0x24 attempt 1 (PD 3.0, SVDM 1.0): SOP' GoodCRC"), true);
+    CHECK_EQ(usb_has("sw0=0x24 attempt 2 (PD 2.0, SVDM 1.0): SOP' GoodCRC"), true);
     CHECK_EQ(usb_has("sw0=0x18 attempt 2 (PD 2.0, SVDM 1.0): SOP' GoodCRC"), true);
 }
 
@@ -1510,7 +1509,7 @@ void test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn() {
     CHECK_EQ(wake_sw0 > 0, true);
     CHECK_EQ(find_from("W 03=22", wake_sw0) > 0, true);
     CHECK_EQ(find_from("W 07=67", wake_sw0) > 0, true);
-    CHECK_EQ(find_from("W 02=65", wake_sw0) > 0, true);
+    CHECK_EQ(find_from("W 02=24", wake_sw0) > 0, true);
     CHECK_EQ(usb_has("no Rp under Rd"), false);
     CHECK_EQ(g_ms - t0 >= emk_attached::kWakeSniffMs, true);
 
@@ -1525,7 +1524,7 @@ void test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn() {
     CHECK_EQ(find_from("W 02=0A") > 0, true);
     CHECK_EQ(usb_has("no Rp under Rd on CC2, falling back"), true);
     CHECK_EQ(g_ms - t1 < emk_attached::kWakeSniffMs, true);
-    CHECK_EQ(find_from("W 02=65") > 0, true);
+    CHECK_EQ(find_from("W 02=24") > 0, true);
 
     // 3. Truly bare cable (cc1=6, cc2=0): skips wake_sniff and goes straight to VCONN scan.
     reset_world();
@@ -3917,7 +3916,7 @@ void test_cable_read_listens_on_sop_prime_and_sop_pp_with_auto_crc_on() {
     g_cable.cc = 1;
     g_log.clear();
     CHECK_EQ(fusb302::read_emarker(true, pd::EmarkerMode::Vconn), true);
-    const int first_tx = find_from("W 06=09");
+    const int first_tx = find_from("W 06=01");
     CHECK_EQ(first_tx > 0, true);
     int last_ctl1 = -1;
     for (int i = 0; i < first_tx; i++) if (g_log[i].rfind("W 07=", 0) == 0) last_ctl1 = i;
@@ -5976,7 +5975,7 @@ void test_alone_scan_records_its_mode() {
     CHECK_EQ(int(fusb302::last_cable_read().mode), int(emk_attached::Mode::Alone));
     CHECK_EQ(int(fusb302::last_cable_read().acks), 0);
     // The cable alone still drops Rd and tries both orientations (the sequence the older tests pin).
-    CHECK_EQ(find_from("W 02=65") > 0, true);
+    CHECK_EQ(find_from("W 02=24") > 0, true);
     CHECK_EQ(find_from("W 02=18") > 0, true);
 }
 

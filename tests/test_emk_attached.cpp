@@ -50,7 +50,7 @@ static void test_alone_plan_is_the_two_orientations_as_before() {
     CHECK_EQ(p.attached, false);
     CHECK_EQ(unsigned(p.count), 2u);
     CHECK_EQ(unsigned(p.steps[0].orientation), 1u);
-    CHECK_EQ(unsigned(p.steps[0].sw0), 0x65u);   // PU_EN1 + PDWN1 + MEAS_CC1 + VCONN_CC2
+    CHECK_EQ(unsigned(p.steps[0].sw0), 0x24u);   // VCONN_CC2 + MEAS_CC1
     CHECK_EQ(unsigned(p.steps[0].sw1), 0x25u);   // BMC on CC1, Auto-CRC
     CHECK_EQ(unsigned(p.steps[1].orientation), 2u);
     CHECK_EQ(unsigned(p.steps[1].sw0), 0x18u);   // VCONN_CC1 + MEAS_CC2

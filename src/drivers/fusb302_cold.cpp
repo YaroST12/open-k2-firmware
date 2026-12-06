@@ -60,13 +60,7 @@ enum class Try : std::uint8_t { Silent, Acked, Answered, Abort };
 // One Discover Identity in table row `attempt` with MessageID `id`; `count` adds a GoodCRC to the acknowledged variants.
 Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool attached, bool count) {
     const emk_variant::Variant var = emk_variant::kTable[attempt];
-    const std::uint8_t host_cur = (!attached && (sw0 & kPuEn1) != 0) ? kHostCur1p5A : 0;
-    if (host_cur != 0) {
-        wr(kControl0, std::uint8_t(kTxFlush | host_cur));
-        wr(kControl1, kControl1Passive);
-    } else {
-        flush_fifos();
-    }
+    flush_fifos();
     delay_ms(2);
     clear_irqs();
     if (attached && g_st.hr_latched) return Try::Abort;
@@ -75,7 +69,7 @@ Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool a
     di[6] = std::uint8_t(di[6] | ((id & 7u) << 1));   // header bits 11..9
     const std::uint32_t acks0 = g_st.engine.cable_acks;
     fifo_write_tx(std::uint16_t(di[5] | (di[6] << 8)), {di.data() + 7, 4}, di);
-    wr(kControl0, std::uint8_t(kTxStart | host_cur));
+    wr(kControl0, kTxStart);
     bool tx_seen = false, acked = false;
 
     for (int t = 0; t < 40; t++) {  // up to 80 ms for the answer
@@ -119,8 +113,6 @@ std::size_t scan_orientation(std::uint8_t sw0, std::uint8_t sw1, bool pc13, bool
     wr(kPower, kPwrAll);
     wr(kSwitches0, sw0);
     wr(kSwitches1, sw1);
-    const std::uint8_t host_cur = (!attached && (sw0 & kPuEn1) != 0) ? kHostCur1p5A : 0;
-    if (host_cur != 0) wr(kControl0, host_cur);
     delay_ms(40);  // VCONN must power up the cable's e-marker before it can answer
 
     bool first_acked = false;
@@ -329,6 +321,9 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
 
     bool found = false;
     bool sniffed = false;
+#ifndef K2_HOST_PINS
+    bool pb15_on = false;
+#endif
     if (!plan.attached) {
         const std::uint8_t rp_cc = emk_attached::wake_rp_line(g_st.cc1_mv.get(), g_st.cc2_mv.get(), g_st.active_cc);
         if (rp_cc != 0) {
@@ -343,6 +338,16 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         }
     }
     if (!found) {
+#ifndef K2_HOST_PINS
+        if (!plan.attached) {
+            pins::sw_pb15.set();
+            pins::sw_pb15.mode(reg::Mode::OutPp50);
+            // Float PC14/PC15 (Mode::Analog) so the 3.3 V push-pull drivers do not clamp the CC switch gates during standalone VCONN scans.
+            pins::cc2_switch.mode(reg::Mode::Analog);
+            pins::cc1_switch.mode(reg::Mode::Analog);
+            pb15_on = true;
+        }
+#endif
         found = true;
         std::size_t row = kNoAnswer;
         g_st.scan_id = 1;   // every scan request goes out as MessageID 0
@@ -373,6 +378,14 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     g_st.cable_read = false;
     g_st.tx_allowed = tx_was_allowed;
 
+#ifndef K2_HOST_PINS
+    if (pb15_on) {
+        pins::sw_pb15.clear();
+        pins::sw_pb15.mode(reg::Mode::Analog);
+        pins::cc2_switch.mode(reg::Mode::OutPp50);
+        pins::cc1_switch.mode(reg::Mode::OutPp50);
+    }
+#endif
     cc_switches(false, cc_mask());
     wr(kPower, pre.power);
     wr(kSwitches0, pre.sw0);

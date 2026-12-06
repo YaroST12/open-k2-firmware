@@ -891,6 +891,8 @@
   "894": "[SNIFF] refused: the shared RAM is held (net function or a capture)\n",
   "895": "[SNIFF] trigger refused: the shared RAM is held (net function or a capture)\n",
   "896": "[EMK] wake-sniff: cable answered on CC%u after %u ms\n",
-  "897": "[EMK] wake-sniff: no Rp under Rd on CC%u, falling back\n"
+  "897": "[EMK] wake-sniff: no Rp under Rd on CC%u, falling back\n",
+  "898": "[EMK] diag sw0=0x%02X cc1_raw=%u cc2_raw=%u st0=0x%02X\n",
+  "899": "[EMK] ra-probe cc1_st0=0x%02X cc2_st0=0x%02X\n"
  }
 }

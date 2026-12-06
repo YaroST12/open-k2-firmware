@@ -61,9 +61,7 @@ constexpr Plan plan(bool is_attached, std::uint8_t active_cc) {
     p.attached = is_attached;
     if (!is_attached) {
         p.count = 2;
-        // Bias CC1 into the normal USB-C Rp/Rd idle band (~0.92 V = 180 uA * 5.1 kohm) during Orientation A;
-        // Orientation B's CC2 already has the K2's ~1.68 V PLUS-key bias.
-        p.steps[0] = {1, std::uint8_t(phy::kPuEn1 | phy::kPdwn1 | phy::kMeasCc1 | phy::kVconnCc2), kSw1Cc1};
+        p.steps[0] = {1, std::uint8_t(phy::kVconnCc2 | phy::kMeasCc1), kSw1Cc1};
         p.steps[1] = {2, std::uint8_t(phy::kVconnCc1 | phy::kMeasCc2), kSw1Cc2};
         return p;
     }
