@@ -1872,7 +1872,10 @@ static void test_rail_link_cell_fits() {
                 lcd::fill(kBase);
                 kit::draw_opp_slot(tight, e, dir, 3, c);
                 CHECK_EQ(count(kInk), want_val);
-                CHECK_EQ(count(kDim), want_tag + 48);   // kInk2 == kDim: 48 socket pixels share the tag ink on tight cell
+                int socket_full = 0;
+                for (int y = 0; y < kIconSize; ++y)
+                    for (int x = 0; x < kIconSize; ++x) socket_full += icon_alpha(Icon::Socket, y, x) == 3;
+                CHECK_EQ(count(kDim), want_tag + socket_full);   // kInk2 == kDim: full socket pixels share the tag ink on tight cell
                 c.link = pclink::State::Shell;
                 lcd::fill(kBase);
                 kit::draw_opp_slot(tight, e, dir, 3, c);
@@ -1901,12 +1904,14 @@ static void test_rail_link_icon_upright() {
                 lcd::fill(kBase);
                 kit::draw_opp_slot(s, e, dir, 3, c);
                 int found = 0;
+                uint16_t ink_pal[4];
+                icon_palette(k.ink, kBg2, ink_pal);
                 for (int y0 = 0; y0 + kIconSize <= s.h; ++y0)
                     for (int x0 = 0; x0 + kIconSize <= s.w; ++x0) {
                         bool same = true;
                         for (int y = 0; y < kIconSize && same; ++y)
                             for (int x = 0; x < kIconSize; ++x)
-                                if ((g_panel[(y0 + y) * 240 + x0 + x] == k.ink) != bool(kIconBits[static_cast<int>(k.icon)][y] >> (kIconSize - 1 - x) & 1)) { same = false; break; }
+                                if (g_panel[(y0 + y) * 240 + x0 + x] != ink_pal[icon_alpha(k.icon, y, x)]) { same = false; break; }
                         found += same;
                     }
                 if (found != 1) std::printf("  link icon %d edge %d dir %d: %d upright matches\n", static_cast<int>(k.icon), static_cast<int>(e), static_cast<int>(dir), found);
@@ -2011,7 +2016,8 @@ static void test_stamp_cross_is_the_icon() {
     const Rect dests[4] = {{16, 0, 208, 240}, {0, 16, 240, 208}, {0, 0, 208, 240}, {0, 16, 240, 208}};
     const Surface s{0, 0, 208, 240};
     const kit::VerdictStyle st = kit::verdict_style(kit::Verdict::Fail);
-    const uint16_t *bits = kIconBits[static_cast<int>(Icon::Cross)];
+    uint16_t pal[4];
+    icon_palette(st.ink, st.fill, pal);
     for (int r = 0; r < 4; ++r) {
         ContentViewport viewport(dests[r], 208, 240);
         std::fill(std::begin(g_panel), std::end(g_panel), kBase);
@@ -2021,7 +2027,7 @@ static void test_stamp_cross_is_the_icon() {
         int bad = 0;
         for (int y = 0; y < kIconSize; y++)
             for (int x = 0; x < kIconSize; x++)
-                bad += px(m.x + x, m.y + y) != ((bits[y] >> (kIconSize - 1 - x)) & 1 ? st.ink : st.fill);
+                bad += px(m.x + x, m.y + y) != pal[icon_alpha(Icon::Cross, y, x)];
         if (bad) std::printf("  stamp cross rotation %d: %d px off the icon\n", r, bad);
         CHECK_EQ(bad, 0);
         // the cell itself is a native 20 x 20 square of the fail fill round the glyph, like a row marker

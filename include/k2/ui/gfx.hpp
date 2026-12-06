@@ -19,6 +19,12 @@ constexpr Surface surface_of(const Rect &r) { return {r.x, r.y, r.w, r.h}; }
 
 void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
 
+// Single-burst band-clipped column stream (1 px wide, h px tall) in native surface coordinates.
+void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uint16_t *px);
+// Clip a native-coordinate rect [x, y, w, h] to the active screenshot band; returns false if outside.
+bool gfx_clip_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
+                   uint16_t &px0, uint16_t &py0, uint16_t &ph, int &r0);
+
 // Map a logical rect to its NATIVE panel rect: the origin goes through the ContentViewport
 // mapping, the size never scales, and the box is clipped to the viewport's destination rectangle
 // (exactly like a glyph box in gfx_text). Identity when no viewport is active (a 1:1 rotation).

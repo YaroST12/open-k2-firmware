@@ -61,6 +61,27 @@ K2_HOT void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t 
                      static_cast<uint16_t>(w), static_cast<uint16_t>(h), color);
 }
 
+K2_HOT bool gfx_clip_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
+                          uint16_t &px0, uint16_t &py0, uint16_t &ph, int &r0) {
+    if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > s.w || y + h > s.h) return false;
+    const uint16_t base_y = static_cast<uint16_t>(s.y + y);
+    py0 = base_y;
+    ph = static_cast<uint16_t>(h);
+    if (!lcd::clip_to_band(py0, ph)) return false;
+    px0 = static_cast<uint16_t>(s.x + x);
+    r0 = static_cast<int>(py0 - base_y);
+    return true;
+}
+
+K2_HOT void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uint16_t *px) {
+    uint16_t px0 = 0, py0 = 0, ph = 0;
+    int r0 = 0;
+    if (!gfx_clip_rect(s, x, y, 1, h, px0, py0, ph, r0)) return;
+    lcd::stream_begin(px0, py0, px0, static_cast<uint16_t>(py0 + ph - 1));
+    lcd::stream_pixels({px + r0, static_cast<std::size_t>(ph)});
+    lcd::stream_end();
+}
+
 K2_HOT Rect gfx_native_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h) {
     if (x < 0 || y < 0) return {0, 0, 0, 0};
     if (x + w > s.w) w = static_cast<int16_t>(s.w - x);

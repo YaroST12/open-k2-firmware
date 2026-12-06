@@ -307,15 +307,7 @@ void RipplePage::draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t p
         for (int16_t y = t0; y <= t1; y++) buf[y - y0] = trace_ink;
     }
 
-    const uint16_t px = static_cast<uint16_t>(S.x + kPlotX + x);
-    const uint16_t py = static_cast<uint16_t>(S.y + kPlotY + y0);
-    uint16_t cy = py;
-    uint16_t ch = static_cast<uint16_t>(span_h);
-    if (!lcd::clip_to_band(cy, ch)) return;
-    const size_t off = static_cast<size_t>(cy - py);
-    lcd::stream_begin(px, cy, px, static_cast<uint16_t>(cy + ch - 1));
-    lcd::stream_pixels({buf + off, ch});
-    lcd::stream_end();
+    gfx_stream_col(S, static_cast<int16_t>(kPlotX + x), static_cast<int16_t>(kPlotY + y0), span_h, buf);
 }
 
 bool RipplePage::paint_plot() {

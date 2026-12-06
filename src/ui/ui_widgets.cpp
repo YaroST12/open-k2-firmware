@@ -65,9 +65,11 @@ struct BandRow {
 
     K2_HOT void icon(int x, int top, Icon icon, uint16_t fg, uint16_t bg) {
         if (y < top || y >= top + kIconSize) return;
-        const uint16_t bits = kIconBits[static_cast<int>(icon)][y - top];
+        uint16_t pal[4];
+        icon_palette(fg, bg, pal);
+        const uint32_t bits = kIconBits[static_cast<int>(icon)][y - top];
         for (int c = 0; c < kIconSize; c++)
-            fill(x + c, 1, (bits >> (kIconSize - 1 - c)) & 1 ? fg : bg);
+            fill(x + c, 1, pal[icon_alpha_row(bits, c)]);
     }
 
     // One row of the physical chevron whose top-left is (x, top); a no-op outside its rows.
@@ -209,7 +211,24 @@ K2_HOT void stream_mono(const Surface &s, int16_t x, int16_t y, int sz, int src,
 }  // namespace detail
 
 K2_HOT void draw_icon(const Surface &s, int16_t x, int16_t y, Icon icon, uint16_t fg, uint16_t bg) {
-    detail::stream_mono(s, x, y, kIconSize, kIconSize, kIconBits[static_cast<int>(icon)], kIconSize - 1, fg, bg);
+    const Rect m = gfx_native_rect(s, x, y, kIconSize, kIconSize);
+    if (m.w != kIconSize || m.h != kIconSize) return;
+    ContentViewport::Pause unscaled;
+    uint16_t band_y = static_cast<uint16_t>(m.y), band_h = static_cast<uint16_t>(kIconSize);
+    if (!lcd::clip_to_band(band_y, band_h)) return;
+    uint16_t pal[4];
+    icon_palette(fg, bg, pal);
+    const uint32_t *rows = kIconBits[static_cast<int>(icon)];
+    const int r0 = band_y - m.y;
+    uint16_t line[kIconSize];
+    lcd::stream_begin(static_cast<uint16_t>(m.x), band_y, static_cast<uint16_t>(m.x + kIconSize - 1),
+                      static_cast<uint16_t>(band_y + band_h - 1));
+    for (int r = r0; r < r0 + band_h; r++) {
+        const uint32_t bits = rows[r];
+        for (int c = 0; c < kIconSize; c++) line[c] = pal[icon_alpha_row(bits, c)];
+        lcd::stream_pixels({line, static_cast<std::size_t>(kIconSize)});
+    }
+    lcd::stream_end();
 }
 
 namespace { bool g_footer_error; }

@@ -105,10 +105,9 @@ int warn_hit(int x, int y) {
 int link_hit(uint8_t state, int x, int y) {
     static_assert(kLinkBox == kIconSize, "the link box is the icon size");
     if (x < 0 || y < 0 || x >= kLinkBox || y >= kLinkBox || state < 1 || state > 3) return 0;
-    const int sh = kLinkBox - 1 - x;
-    if (state == 3 && (kIconBits[static_cast<int>(Icon::Sand)][y] >> sh & 1)) return 2;
+    if (state == 3 && icon_alpha(Icon::Sand, y, x) > 0) return 2;
     const Icon shape = state == 1 ? Icon::Socket : state == 2 ? Icon::Monitor : Icon::Glass;
-    return (kIconBits[static_cast<int>(shape)][y] >> sh & 1) ? 1 : 0;
+    return icon_alpha(shape, y, x) > 0 ? 1 : 0;
 }
 
 uint16_t bg_at(const Cell &c, int x, int y) {

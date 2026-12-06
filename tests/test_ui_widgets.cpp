@@ -96,15 +96,19 @@ static void test_draw_frame() {
 static void test_icon() {
     clear(0x0001);
     draw_icon(kScr, 5, 7, Icon::Check, 0xFFFF, 0x0001);
-    // check mask row 1 is "...........#": only the rightmost pixel is set.
-    CHECK_EQ(px(5 + 11, 7 + 1), 0xFFFF);
-    CHECK_EQ(px(5 + 10, 7 + 1), 0x0001);
-    // row 4 is "#.......##..": pixels 0, 8, 9.
-    CHECK_EQ(px(5, 7 + 4), 0xFFFF);
-    CHECK_EQ(px(5 + 1, 7 + 4), 0x0001);
-    CHECK_EQ(px(5 + 8, 7 + 4), 0xFFFF);
-    CHECK_EQ(px(5 + 9, 7 + 4), 0xFFFF);
-    CHECK_EQ(px(5 + 12, 7 + 4), 0x0001);  // outside the box: the clear colour
+    uint16_t pal[4];
+    icon_palette(0xFFFF, 0x0001, pal);
+    // check row 2 ("..........:#"): pixel 11 full, pixel 10 AA ':', pixel 9 bg.
+    CHECK_EQ(px(5 + 11, 7 + 2), pal[3]);
+    CHECK_EQ(px(5 + 10, 7 + 2), pal[1]);
+    CHECK_EQ(px(5 + 9, 7 + 2), pal[0]);
+    // row 5 ("#......+##:."): pixels 0, 8, 9 full; 7 '+'; 1 bg.
+    CHECK_EQ(px(5, 7 + 5), pal[3]);
+    CHECK_EQ(px(5 + 1, 7 + 5), pal[0]);
+    CHECK_EQ(px(5 + 7, 7 + 5), pal[2]);
+    CHECK_EQ(px(5 + 8, 7 + 5), pal[3]);
+    CHECK_EQ(px(5 + 9, 7 + 5), pal[3]);
+    CHECK_EQ(px(5 + 12, 7 + 5), 0x0001);  // outside the box: the clear colour
     CHECK_EQ(kIconCount, 25);
     CHECK_EQ(static_cast<int>(Icon::Sand) + 1, kIconCount);   // Sand (the PC-link hourglass fill) is the last icon
 }
@@ -120,12 +124,13 @@ static void test_icon_native_in_every_rotation() {
             draw_icon(s, 9, 101, static_cast<Icon>(i), 0xFFFF, 0x2222);
             const Rect m = ContentViewport::native_rect({9, 101, kIconSize, kIconSize});
             int bad = 0, outside = 0;
+            uint16_t pal[4];
+            icon_palette(0xFFFF, 0x2222, pal);
             for (int y = 0; y < LCD_HEIGHT; ++y)
                 for (int x = 0; x < LCD_WIDTH; ++x) {
                     const bool in = x >= m.x && x < m.x + kIconSize && y >= m.y && y < m.y + kIconSize;
                     if (!in) { outside += px(x, y) != 0x0001; continue; }
-                    const bool on = kIconBits[i][y - m.y] >> (kIconSize - 1 - (x - m.x)) & 1;
-                    bad += px(x, y) != (on ? 0xFFFF : 0x2222);
+                    bad += px(x, y) != pal[icon_alpha(static_cast<Icon>(i), y - m.y, x - m.x)];
                 }
             if (bad || outside) std::printf("  icon %d rotation %d: %d px wrong inside, %d outside the 12x12 box\n", i, r, bad, outside);
             CHECK_EQ(bad, 0);
@@ -151,14 +156,17 @@ static void test_mark_native_and_symmetric() {
                     for (int x = 0; x < LCD_WIDTH; ++x) {
                         const bool in = x >= m.x && x < m.x + sz && y >= m.y && y < m.y + sz;
                         if (!in) { outside += px(x, y) != 0x0001; continue; }
-                        const bool on = px(x, y) == 0xFFFF;
-                        if (!on && px(x, y) != 0x2222) wrong++;
                         if (sz == kIconSize) {
-                            const int i = static_cast<int>(check ? Icon::Check : Icon::Cross);
-                            wrong += on != ((kIconBits[i][y - m.y] >> (kIconSize - 1 - (x - m.x))) & 1);
-                        } else if (!check) {
-                            asym += on != (px(m.x + m.x + sz - 1 - x, y) == 0xFFFF);
-                            asym += on != (px(x, m.y + m.y + sz - 1 - y) == 0xFFFF);
+                            uint16_t pal[4];
+                            icon_palette(0xFFFF, 0x2222, pal);
+                            wrong += px(x, y) != pal[icon_alpha(check ? Icon::Check : Icon::Cross, y - m.y, x - m.x)];
+                        } else {
+                            const bool on = px(x, y) == 0xFFFF;
+                            if (!on && px(x, y) != 0x2222) wrong++;
+                            if (!check) {
+                                asym += on != (px(m.x + m.x + sz - 1 - x, y) == 0xFFFF);
+                                asym += on != (px(x, m.y + m.y + sz - 1 - y) == 0xFFFF);
+                            }
                         }
                     }
                 if (outside || wrong || asym)

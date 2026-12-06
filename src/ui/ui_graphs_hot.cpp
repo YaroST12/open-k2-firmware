@@ -14,16 +14,18 @@ namespace k2 {
 K2_HOT [[gnu::noinline]] void GraphsPage::paint_col(int k, int c, const Col &now, uint8_t lim, uint8_t dot_r, int r0, int r1) const {
     const Surface &S = ctx_.screen;
     const int x0 = g_.col_x(c), cw = g_.col_x(c + 1) - x0;
-    uint16_t y = static_cast<uint16_t>(S.y + g_.graph_y0(k) + r0), h = static_cast<uint16_t>(r1 - r0 + 1);
-    if (!lcd::clip_to_band(y, h)) return;
-    r0 = y - S.y - g_.graph_y0(k);
+    uint16_t px0 = 0, py0 = 0, h = 0;
+    int off = 0;
+    if (!gfx_clip_rect(S, static_cast<int16_t>(x0), static_cast<int16_t>(g_.graph_y0(k) + r0),
+                       static_cast<int16_t>(cw), static_cast<int16_t>(r1 - r0 + 1), px0, py0, h, off)) return;
+    r0 += off;
     r1 = r0 + h - 1;
     const uint16_t line = tone(static_cast<home::Mode>(mode_), band_color(k));
     const uint16_t dot = mode_ == static_cast<uint8_t>(home::Mode::Stale) ? kDim : kText;
     const int dx0 = dot_x0();
     uint16_t buf[4 * 16];
     int n = 0;
-    lcd::stream_begin(static_cast<uint16_t>(S.x + x0), y, static_cast<uint16_t>(S.x + x0 + cw - 1), static_cast<uint16_t>(y + h - 1));
+    lcd::stream_begin(px0, py0, static_cast<uint16_t>(px0 + cw - 1), static_cast<uint16_t>(py0 + h - 1));
     for (int r = r0; r <= r1; r++) {
         uint16_t px = kBg;
         if (lim == r) px = kWattL;
