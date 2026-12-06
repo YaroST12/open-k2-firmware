@@ -234,9 +234,18 @@ bool wake_sniff_emarker(std::uint8_t rp_cc) {
     const std::uint32_t acks0 = g_st.engine.cable_acks;
     const std::uint32_t t0 = systick::millis();
     std::uint32_t usb_t = t0;
+    bool rp_seen = false;
     while (systick::millis() - t0 < emk_attached::kWakeSniffMs) {
         delay_ms(2);
         const std::uint32_t now = systick::millis();
+        if (!rp_seen) {
+            std::uint8_t st0 = 0;
+            if (rd(kStatus0, st0) && (st0 & 0x03) != 0) rp_seen = true;
+            else if (now - t0 >= emk_attached::kWakeRpConfirmMs) {
+                K2LOG("[EMK] wake-sniff: no Rp under Rd on CC%u, falling back\n", unsigned(rp_cc));
+                break;
+            }
+        }
         if (now - usb_t >= 10) {
 #ifndef K2_HOST_PINS
             usb::service();

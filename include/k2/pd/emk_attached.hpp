@@ -101,6 +101,7 @@ constexpr std::string_view mode_text(Mode m) {
 // ENSOP1/2 ON so the source wakes, powers VCONN, and asks the cable SOP' Discover Identity.
 inline constexpr std::int32_t kWakeRpMinMv = 250;
 inline constexpr std::uint32_t kWakeSniffMs = 700;
+inline constexpr std::uint32_t kWakeRpConfirmMs = 100;
 constexpr std::uint8_t wake_rp_line(std::int32_t cc1_mv, std::int32_t cc2_mv, std::uint8_t active_cc) {
     const bool c1 = cc1_mv >= kWakeRpMinMv;
     const bool c2 = cc2_mv >= kWakeRpMinMv;

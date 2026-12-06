@@ -1497,19 +1497,36 @@ void test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc(
 }
 
 void test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn() {
-    // 1. Sleeping source with Rp on CC2 (cc2=2728 mV, VBUS=0): tries passive Rd on CC2 (0x0A), Auto-CRC off (0x22), ENSOP1/2 on (0x67), then falls back to VCONN scan.
+    // 1. Sleeping source with Rp on CC2 (cc2=2728 mV, BC_LVL=2, VBUS=0): tries passive Rd on CC2 (0x0A), Auto-CRC off (0x22), ENSOP1/2 on (0x67) for full 700 ms, then falls back to VCONN scan.
     reset_world();
     fusb302::init();
     fusb302::sink_cc(6, 2728);
+    g_reg[0x40] = 0x02;
     g_cable.cc = 1;
+    const std::uint32_t t0 = g_ms;
     CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
     const int wake_sw0 = find_from("W 02=0A");
     CHECK_EQ(wake_sw0 > 0, true);
     CHECK_EQ(find_from("W 03=22", wake_sw0) > 0, true);
     CHECK_EQ(find_from("W 07=67", wake_sw0) > 0, true);
     CHECK_EQ(find_from("W 02=24", wake_sw0) > 0, true);
+    CHECK_EQ(usb_has("no Rp under Rd"), false);
+    CHECK_EQ(g_ms - t0 >= emk_attached::kWakeSniffMs, true);
 
-    // 2. Truly bare cable (cc1=6, cc2=0): skips wake_sniff and goes straight to VCONN scan.
+    // 2. Floating CC2 (cc2=1680 mV, BC_LVL=0 under Rd): bails out of wake_sniff early (~100 ms) and falls back to VCONN scan.
+    reset_world();
+    fusb302::init();
+    fusb302::sink_cc(6, 1680);
+    g_reg[0x40] = 0x00;
+    g_cable.cc = 1;
+    const std::uint32_t t1 = g_ms;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
+    CHECK_EQ(find_from("W 02=0A") > 0, true);
+    CHECK_EQ(usb_has("no Rp under Rd on CC2, falling back"), true);
+    CHECK_EQ(g_ms - t1 < emk_attached::kWakeSniffMs, true);
+    CHECK_EQ(find_from("W 02=24") > 0, true);
+
+    // 3. Truly bare cable (cc1=6, cc2=0): skips wake_sniff and goes straight to VCONN scan.
     reset_world();
     fusb302::init();
     fusb302::sink_cc(6, 0);
