@@ -258,6 +258,16 @@ void toast_pill(const Surface &s, FooterTone tone, std::string_view text, bool e
         const int max_tw = s.w - 16;   // 8 px inner padding each side
         const auto fitted = fit_text(kLabelFont, text, max_tw > 12 ? max_tw : 12, buf K2_TRUNC_ARG);
         K2_OVERLAP_OK;   // toast band floats over the page
+        if (ContentViewport::scaled()) {   // the frame goes round the whole mapped band (draw_pill_box would frame a native box in it)
+            const Rect src{s.x, static_cast<int16_t>(s.y + py), s.w, kToastH};
+            const Rect m = ContentViewport::mapped_rect(src), n = ContentViewport::native_box(src, true);
+            const int16_t bx = std::min(m.x, n.x), by = std::min(m.y, n.y);
+            const int16_t bw = static_cast<int16_t>(std::max(m.x + m.w, n.x + n.w) - bx);
+            const int16_t bh = static_cast<int16_t>(std::max(m.y + m.h, n.y + n.h) - by);
+            ContentViewport::Pause unscaled;
+            draw_pill_box(Surface{0, 0, kScreenW, kScreenH}, bx, by, bw, bh, fitted, ink, fill, border, fill, true);
+            return;
+        }
         draw_pill_box(s, 0, py, s.w, kToastH, fitted, ink, fill, border, fill, true);
         return;
     }
