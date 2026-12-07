@@ -51,10 +51,11 @@ std::uint32_t micros();
 // wrap is seamless: subtract two readings to time an interval shorter than ~17 s.
 std::uint32_t ticks();
 
-// Busy-waits, NOT real time. delay_us() is a nop loop of 60 iterations per us (scaled by the AHB divider) that runs from
-// wait-state flash, and delay_ms() adds usb::service() and both hooks after every 1000 us, so every wait runs long:
-// delay_ms(1) ~2.7 ms (2026-11-13), delay_ms(300) ~1.58 s with a USB host attached (2026-12-07). Older waits were tuned
-// on these long times; a wait that needs a real duration polls millis() or micros() (fusb302 inline TX wait, cc_open).
+// Busy-waits in real time on the DWT cycle counter (core clock, 240 MHz / AHB divider), so they hold with interrupts
+// masked, in any ISR and in the fault handler, where millis()/micros() stop. delay_ms(ms) lasts ms in total: usb::service()
+// and both hooks run once per millisecond inside it (a hook that overruns eats into the next ones, never adds on top).
+// Until 2026-12-07 both were nop loops in wait-state flash that ran 2.7-5.3x long; callers tuned on that were rescaled.
+// A part whose DWT does not count falls back to the old nop loop (long, never short).
 // delay_ms() calls usb::service() every iteration so that long waits (LCD init, e-marker scan) do not starve the USB device.
 // A hook (set_delay_hook) runs once per millisecond of delay_ms() too: the boot power trace samples
 // through it while the slow init steps (LCD, USB) wait. It must not call delay_ms() itself.
@@ -68,5 +69,27 @@ void set_wait_hook(void (*hook)());
 void set_tick_hook(void (*hook)());
 void delay_us(std::uint32_t us);
 void delay_ms(std::uint32_t ms);
+
+// Core cycles of a us-microsecond wait at 240 MHz / div; delay_us() waits in chunks of kDelayChunkUs so the product fits.
+inline constexpr std::uint32_t kDelayChunkUs = 1'000'000;
+constexpr std::uint32_t delay_cycles(std::uint32_t us, std::uint32_t div = 1) {
+    return us * (kSysclkHz / 1'000'000) / div;
+}
+// A wrapping cycle count has reached a deadline set less than 2^31 cycles (~8.9 s at 240 MHz) earlier.
+constexpr bool reached(std::uint32_t now, std::uint32_t deadline) {
+    return static_cast<std::int32_t>(now - deadline) >= 0;
+}
+// delay_ms() bookkeeping: the next millisecond deadline and the milliseconds still to go.
+struct MsWait {
+    std::uint32_t deadline, left;
+};
+// After one pass (usb::service() and the hooks, finished at cycle now): consume this millisecond and every one the pass
+// overran, so slow hooks run less often instead of stretching the total. Needs w.left > 0.
+constexpr void ms_step(MsWait& w, std::uint32_t now, std::uint32_t cycles_per_ms) {
+    do {
+        w.deadline += cycles_per_ms;
+        w.left--;
+    } while (w.left != 0 && reached(now, w.deadline));
+}
 
 }  // namespace k2::systick

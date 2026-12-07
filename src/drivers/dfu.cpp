@@ -25,7 +25,7 @@ struct RealEnv {
     // delay_ms() services USB every millisecond, so queued log reports reach the host.
     void flush() {
         usb::flush();
-        systick::delay_ms(60);
+        systick::delay_ms(150);   // real ms; 60 nominal was ~160-320 real
     }
     bool clear_marker() {
         const flash::Status st = flash::clear_marker();

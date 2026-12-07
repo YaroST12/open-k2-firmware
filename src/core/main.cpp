@@ -125,7 +125,7 @@ k2::bootmode::Mode sample_boot_mode() {
 // Same exit as the OK + Back chord held 3 s: say so on the LCD, let queued USB reports go out, reset.
 [[noreturn]] void reboot_now() {
     g_ui.show_rebooting();
-    k2::systick::delay_ms(200);
+    k2::systick::delay_ms(500);        // real ms; 200 nominal was ~540-1060 real
     k2::usb::detach();                 // the host must see a disconnect, or it keeps stale state
     system_reset();
 }

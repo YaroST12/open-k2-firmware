@@ -48,7 +48,48 @@ static void test_divided_clock_keeps_nominal_units() {
     CHECK_EQ(micros_of(s, 1), micros_of(s));
 }
 
+// delay_us()/delay_ms() wait on the DWT cycle counter, which counts the core clock: 240 MHz / div.
+static void test_delay_cycles() {
+    CHECK_EQ(delay_cycles(1), 240u);
+    CHECK_EQ(delay_cycles(1000), 240'000u);
+    CHECK_EQ(delay_cycles(1000, 2), 120'000u);
+    CHECK_EQ(delay_cycles(1000, 8), 30'000u);
+    CHECK_EQ(delay_cycles(kDelayChunkUs) < 0x8000'0000u, 1);   // a chunk stays inside the signed deadline compare
+    CHECK_EQ(delay_cycles(0), 0u);
+    CHECK_EQ(delay_cycles(1000, 64), 3750u);                    // multiply first: no truncated 240 / div
+    CHECK_EQ(delay_cycles(kDelayChunkUs, 1), 240'000'000u);
+}
+
+// delay_ms() bookkeeping: a pass that overran consumes every millisecond it overran, so the total stays ms of real time.
+static void test_ms_step() {
+    MsWait w{0, 10};
+    ms_step(w, 10, 1000);           // a quick pass: one ms consumed, wait to 1000
+    CHECK_EQ(w.deadline, 1000u);
+    CHECK_EQ(w.left, 9u);
+    ms_step(w, 4500, 1000);         // the hooks ran to 4500: ms 2..5 are gone, wait to 5000
+    CHECK_EQ(w.deadline, 5000u);
+    CHECK_EQ(w.left, 5u);
+    ms_step(w, 20'000, 1000);       // overran the end: nothing left, the wait returns at once
+    CHECK_EQ(w.left, 0u);
+    CHECK_EQ(reached(20'000, w.deadline), 1);
+    MsWait z{0xFFFF'FF00u, 2};      // across the counter wrap
+    ms_step(z, 0xFFFF'FF10u, 1000);
+    CHECK_EQ(z.deadline, 0xFFFF'FF00u + 1000u);
+    CHECK_EQ(z.left, 1u);
+}
+
+static void test_deadline_reached() {
+    CHECK_EQ(reached(100, 100), 1);
+    CHECK_EQ(reached(99, 100), 0);
+    CHECK_EQ(reached(101, 100), 1);
+    CHECK_EQ(reached(5, 0xFFFF'FFF0u), 1);          // the counter wrapped past the deadline
+    CHECK_EQ(reached(0xFFFF'FFF0u, 5), 0);          // the deadline wrapped, the counter not yet
+}
+
 int main() {
+    test_delay_cycles();
+    test_deadline_reached();
+    test_ms_step();
     test_mid_millisecond();
     test_wrap_not_yet_counted();
     test_divided_clock_keeps_nominal_units();

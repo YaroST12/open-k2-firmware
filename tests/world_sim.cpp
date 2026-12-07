@@ -1029,11 +1029,14 @@ void set_delay_hook(void (*hook)()) { g_delay_hook = hook; }
 void set_wait_hook(void (*hook)()) { g_wait_hook = hook; }
 void set_tick_hook(void (*hook)()) { g_tick_hook = hook; }
 void delay_us(std::uint32_t us) { world::spend_us(us * world::g_t.delay_us_factor); }
-void delay_ms(std::uint32_t ms) {   // systick.cpp: per ms, delay_us(1000), usb::service(), the delay and wait hooks
-    while (ms--) {
-        delay_us(1000);
+void delay_ms(std::uint32_t ms) {   // systick.cpp: per ms the delay and wait hooks, then a wait to the ms deadline (ms_step)
+    double deadline = world::clock_us();
+    while (ms != 0) {
         if (g_delay_hook) g_delay_hook();
         if (g_wait_hook) g_wait_hook();
+        const double now = world::clock_us();
+        do { deadline += 1000.0; ms--; } while (ms != 0 && now >= deadline);
+        if (deadline > now) world::spend_us(deadline - now);
     }
 }
 }  // namespace systick

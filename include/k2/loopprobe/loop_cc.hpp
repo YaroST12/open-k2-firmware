@@ -19,7 +19,7 @@ inline constexpr std::size_t kCcRows = 5;
 inline constexpr std::array<std::uint8_t, kCcRows> kCcPlan = {kCcAsFound, 0x01, 0x02, 0x00, kCcAsFound};
 
 inline constexpr std::int32_t kCcVbusLimitMv = 5500;   // VBUS above this refuses the step or ends it (never above 5 V)
-inline constexpr std::uint16_t kCcMeasureUs = 100;     // BC_LVL settle after the measure switch moves to a line
+inline constexpr std::uint16_t kCcMeasureUs = 250;     // BC_LVL settle after the measure switch moves to a line (100 nominal was ~270 real us)
 
 enum class CcRefusal : std::uint8_t { None, Bus, Contract, Engine, Vconn, VbusHigh, BadPlan };
 

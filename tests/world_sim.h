@@ -58,7 +58,7 @@ const char* sop_name(std::uint8_t token);                       // "SOP", "SOP'"
 struct Timing {
     double fusb_byte_us = 43.0;     // FUSB302 bus (bit-banged ~400 kHz plus GPIO work): 1-byte write = 3 bytes ~130 us (trace)
     double ina_byte_us = 50.0;      // INA bus (~200 kHz)
-    double delay_us_factor = 2.79;  // delay_us(1000) on hardware: the scan's delay_ms(2) + read + write = 5.85 ms (trace)
+    double delay_us_factor = 1.0;   // delay_us() is DWT-timed since 2026-12-07 (real time); the old nop loop was 2.79x (trace)
     double clock_read_us = 0.2;     // one millis() / micros() / ticks() read
     double pass_us = 15.0;          // one main-loop pass outside the calls modelled here
     double px_us = 1.0667;          // LCD wire time per pixel at /8 (lcd_timing.hpp wire_us); the shipped boot divider /4 is 0.533, the model keeps the /8 figure

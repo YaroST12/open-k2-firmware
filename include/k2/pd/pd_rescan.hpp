@@ -23,10 +23,11 @@ struct Op {
 
 // Passive rescan: the CC analog switches open and close, the source sees a
 // detach and re-broadcasts Source_Capabilities. Rd, the chip registers and the FIFOs are not
-// touched and nothing is transmitted.
-inline constexpr std::array<Op, 4> kActiveRescan = {{
-    {OpKind::CcSwitches, 0}, {OpKind::Delay, 150},
-    {OpKind::CcSwitches, 1}, {OpKind::Delay, 50},
+// touched and nothing is transmitted. Real ms (delay_ms() since 2026-12-07): open >= 300 ms so every source sees the
+// detach (a Baseus 140W needs > 50 ms), as two ops since value is one byte; 150 ms after closing, the old real settle.
+inline constexpr std::array<Op, 5> kActiveRescan = {{
+    {OpKind::CcSwitches, 0}, {OpKind::Delay, 150}, {OpKind::Delay, 150},
+    {OpKind::CcSwitches, 1}, {OpKind::Delay, 150},
 }};
 
 // Inline: no ops at all. The driver only arms "next Source_Capabilities starts a new source".
