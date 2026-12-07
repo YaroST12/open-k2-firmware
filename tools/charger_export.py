@@ -35,10 +35,13 @@ def slug_of(card):
     return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-") or f"card-{card.get('no', 0)}"
 
 
-def same_charger(card, spec):
-    """A PD Spec run is this card's charger when its fingerprint (report_card::fingerprint, the cards' key) is the card's."""
+def same_charger(card, spec, lists=()):
+    """A PD Spec run is this charger's when its fingerprint (report_card::fingerprint, the cards' key: one per PDO list) is the
+    card's or one of its sibling lists'."""
     fp = spec.get("fp")
-    return bool(fp) and f"{fp:08X}" == str(card.get("fp", "")).upper()
+    if not fp:
+        return False
+    return f"{fp:08X}" == str(card.get("fp", "")).upper() or any(t.get("fp") == fp for t in lists)
 
 
 def sibling_lists(link, card):
@@ -69,13 +72,36 @@ def export(link, no, pdspec="auto", today=None):
         spec = read_pdspec(link)
         if spec is None:
             note = "no PD Spec run on the K2"
-        elif pdspec == "yes" or same_charger(card, spec):
+        elif pdspec == "yes" or same_charger(card, spec, out["lists"]):
             out["pdspec"] = spec
-            if not same_charger(card, spec):
-                note = "PD Spec run kept although its fingerprint is not the card's (--pdspec yes)"
+            if not same_charger(card, spec, out["lists"]):
+                note = "PD Spec run kept although its fingerprint is not this charger's (--pdspec yes)"
+        elif not spec.get("fp"):
+            note = "the K2's last PD Spec run names no charger (an older build): left out; --pdspec yes keeps it"
         else:
             note = "the K2's last PD Spec run is another charger's (fingerprint differs): left out; --pdspec yes keeps it"
     return out, note
+
+
+class Refused(Exception):
+    pass
+
+
+def merge_old(data, path, force=False):
+    """Checks against the file already at path: another charger's file is never replaced without force (two chargers can get
+    the same default slug), and a refresh without a PD Spec run keeps the stored run of this charger. Returns a note or None."""
+    if not os.path.isfile(path):
+        return None
+    with open(path) as f:
+        old = json.load(f)
+    oc, nc = old.get("card") or {}, data["card"]
+    fps = {str(nc.get("fp", "")).upper()} | {f"{t['fp']:08X}" for t in data["lists"] if t.get("fp")}
+    if not force and str(oc.get("fp", "")).upper() not in fps:
+        raise Refused(f"{path} holds another charger (fingerprint {oc.get('fp')}): give --slug, or --force to replace it")
+    if data["pdspec"] is None and old.get("pdspec") and same_charger(nc, old["pdspec"], data["lists"]):
+        data["pdspec"] = old["pdspec"]
+        return "kept the PD Spec run already in the file"
+    return None
 
 
 def write(data, slug, out_dir=OUT_DIR):
@@ -100,6 +126,7 @@ def build_parser():
     p.add_argument("--slug", type=slug_arg, help="the charger's folder name (default: from the card's title)")
     p.add_argument("--pdspec", choices=("auto", "yes", "no"), default="auto")
     p.add_argument("--out-dir", default=OUT_DIR)
+    p.add_argument("--force", action="store_true", help="replace a file that holds another charger")
     p.add_argument("--path", help="the K2's HID path (default: the first K2 found)")
     return p
 
@@ -116,9 +143,16 @@ def main(argv=None):
     except (kr.CardsFailed, kr.RemoteError) as e:
         print(f"cannot read card {a.no}: {e}", file=sys.stderr)
         return 1
-    path = write(data, a.slug or slug_of(data["card"]), a.out_dir)
-    if note:
-        print(note, file=sys.stderr)
+    slug = a.slug or slug_of(data["card"])
+    try:
+        kept = merge_old(data, os.path.join(a.out_dir, slug, "card.json"), a.force)
+    except Refused as e:
+        print(f"not written: {e}", file=sys.stderr)
+        return 1
+    path = write(data, slug, a.out_dir)
+    for n in (note, kept):
+        if n:
+            print(n, file=sys.stderr)
     print(f"wrote {os.path.relpath(path, ROOT)}" + (", with the PD Spec run" if data["pdspec"] else ""))
     return 0
 

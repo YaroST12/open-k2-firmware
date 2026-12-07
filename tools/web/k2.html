@@ -6644,7 +6644,7 @@ var K2Report = (function () {
     if (!focus) groups.forEach(function (gr) { gr.cs.forEach(function (c) { if (!focus && c.verdict === "fail") focus = c.key; }); });
     var out = qr ? idb("PD Spec run", "from a K2 QR, record v" + d.version + ", " + (d.checks || []).length + " cells") : "";
     var facts = kv([["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")], ["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
-      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]].concat(qr ? [] : provenanceRows(d)));
+      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]].concat(o.provenance ? provenanceRows(d) : []));
     var band = d.caps_change ? alertb("caution", "STOPPED", ["Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
@@ -7437,7 +7437,7 @@ var K2Report = (function () {
     out += idb("Charger test", "card #" + c.no + (c.level ? ", " + c.level + " run" : ""));
     out += cardReportHtml(c, { tier: "full", narrow: n, cardSteps: f.steps || null, listW: lists.map(function (t) { return t.w; }) });
     out += idb("PD Spec", sp ? "the K2's run of this charger" : "no run recorded");
-    out += sp ? specReportHtml(sp, { tier: "full", narrow: n, charger: r.name }) : hint("No PD Spec run was exported with this charger.");
+    out += sp ? specReportHtml(sp, { tier: "full", narrow: n, charger: r.name, provenance: true }) : hint("No PD Spec run was exported with this charger.");
     if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page, as tools/charger_export.py wrote it.</p>';
     return out;
   }

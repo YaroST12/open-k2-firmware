@@ -102,12 +102,13 @@ class Export(unittest.TestCase):
     def test_auto_leaves_out_another_chargers_run(self):
         d, note = ce.export(k2(), CARD_NO, "auto", DAY)
         self.assertIsNone(d["pdspec"])
-        self.assertIn("another charger", note)
+        self.assertIn("names no charger", note)   # the gold blob predates the fingerprint tail
 
-    def test_auto_keeps_the_cards_own_run(self):
+    def test_auto_keeps_the_chargers_own_run(self):
         card = {"fp": "123453BE"}
         self.assertTrue(ce.same_charger(card, {"fp": 0x123453BE}))
         self.assertFalse(ce.same_charger(card, {"fp": 0x123453BF}))
+        self.assertTrue(ce.same_charger(card, {"fp": 0x123453BF}, [{"fp": 0x123453BF}]), "a sibling list's run")
         self.assertFalse(ce.same_charger(card, {"fp": 0}))
         self.assertFalse(ce.same_charger(card, {"fp": None}))
 
@@ -138,6 +139,27 @@ class Export(unittest.TestCase):
             self.assertEqual(path, os.path.join(td, "desk-65w", "card.json"))
             self.assertEqual(json.load(open(path)), json.loads(json.dumps(d)))
 
+
+    def test_refresh_never_replaces_another_charger(self):
+        with tempfile.TemporaryDirectory() as td:
+            d, _ = ce.export(k2(), CARD_NO, "yes", DAY)
+            path = ce.write(d, "desk-65w", td)
+            other = json.loads(json.dumps(d))
+            other["card"]["fp"], other["lists"] = "DEADBEEF", []
+            with self.assertRaises(ce.Refused):
+                ce.merge_old(other, path)
+            self.assertIsNone(ce.merge_old(other, path, force=True))
+
+    def test_refresh_keeps_the_stored_pdspec_run(self):
+        with tempfile.TemporaryDirectory() as td:
+            d, _ = ce.export(k2(), CARD_NO, "yes", DAY)
+            d["pdspec"]["fp"] = 0x123453BE
+            path = ce.write(d, "desk-65w", td)
+            new, _ = ce.export(k2(spec=b""), CARD_NO, "auto", DAY)
+            self.assertEqual(ce.merge_old(new, path), "kept the PD Spec run already in the file")
+            self.assertEqual(new["pdspec"]["fp"], 0x123453BE)
+            new2, _ = ce.export(k2(), CARD_NO, "yes", DAY)   # a new run of its own replaces it
+            self.assertIsNone(ce.merge_old(new2, path))
 
 
 class Index(unittest.TestCase):
