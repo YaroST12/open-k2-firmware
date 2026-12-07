@@ -906,6 +906,8 @@
   "909": "[EMK] retry: answered on try %u, %s\n",
   "910": "[EMK] retry: ended after %u tries, chip taken by 0x%08X\n",
   "911": "[EMK] retry: start (cable alone)\n",
-  "912": "[EMK] retry: stopped after %u tries\n"
+  "912": "[EMK] retry: stopped after %u tries\n",
+  "913": "[PDSPEC] warm start: %s, K2 detaches to present the cable\n",
+  "914": "[PDSPEC] start refused: cable not presented (%s)\n"
  }
 }

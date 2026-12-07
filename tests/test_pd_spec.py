@@ -120,7 +120,7 @@ int main() {
     for (int i = 0; i <= int(Stop::CapsChanged); i++) std::printf("stop %s\n", d(stop_name(Stop(i))));
     for (int i = 0; i <= int(ChgWhy::NeverSettled); i++) std::printf("chg %s\n", d(chg_name(ChgWhy(i))));
     for (int i = 0; i <= int(k2::pd::CapsFault::BadRange); i++) std::printf("fault %s\n", d(k2::pd::caps_fault_name(k2::pd::CapsFault(i))));
-    for (int i = 0; i <= int(StartResult::BadCaps); i++) std::printf("start %s\n", d(start_name(StartResult(i))));
+    for (int i = 0; i <= int(StartResult::NoCable); i++) std::printf("start %s\n", d(start_name(StartResult(i))));
     for (int i = 0; i < int(Family::Count); i++) std::printf("family %s\n", d(family_name(Family(i))));
     std::printf("const %ld %ld %u\n", long(kNever), long(kOpenLimit), unsigned(kBlobHeader));
     std::printf("fam %u %u %u\n", unsigned(kFamAll), unsigned(kFamNew), unsigned(kFamCaps));
@@ -473,6 +473,22 @@ class Reboot(unittest.TestCase):
         p[0] = 0
         p[2] = 2
         self.assertEqual(kr.decode_pdspec_status(bytes(p))["state"], "idle")
+
+    def test_status_cable_reattach_and_refusal(self):
+        p = bytearray(17)
+        p[10] = 2 | 8   # waiting, re-attached to present the cable
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual((st["reattach"], st["cable_refusal"]), (True, None))
+        self.assertIn("re-attached the charger to present the cable", kr.render_pdspec({"pdspec": st}))
+        p[10] = 8 | 2 << 4   # refused after the re-attach: the Ra still saw a contract
+        p[2] = kr.PSC_STARTS.index("cable not presented")
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual((st["start"], st["cable_refusal"]), ("cable not presented", "contract"))
+        text = kr.render_pdspec({"pdspec": st})
+        self.assertIn("last start refused: cable not presented", text)
+        self.assertIn("cable not presented: contract", text)
+        p[10] = 7 << 4
+        self.assertEqual(kr.decode_pdspec_status(bytes(p))["cable_refusal"], "not presented")
 
     def test_family_times(self):
         seen = [("Transitions", 0), ("PPS/AVS", 40), ("PPS timeout", 400), ("Detach", 430)]

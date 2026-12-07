@@ -139,7 +139,20 @@ k2::raguard::WaitKind wait_kind() { return g_stub.wait_kind; }
 bool caps_this_attach() { return g_stub.caps_this_attach; }
 void new_source() { g_stub.new_sources++; }
 void clear_source() { g_stub.clear_sources++; g_stub.caps.num_pdos = 0; }
-bool cc_detach() { g_stub.cc_detaches++; return true; }
+static void set_rd(bool on);
+// The modelled Ra driver's source drops off the way the Ra's own detach drops it (ra_set below) and comes back on the next Rd.
+bool cc_detach() {
+    if (g_stub.inl || g_stub.pin != 0) return false;
+    g_stub.cc_detaches++;
+    if (g_stub.model_ra && g_stub.ra_detach && g_stub.caps.active_cc != 0) {
+        g_stub.ra_back = true; g_stub.ra_held_caps = g_stub.caps;
+        if (g_stub.pm.vbus_mv > 0) g_stub.unit_vbus_mv = g_stub.pm.vbus_mv;
+        g_stub.caps = {}; g_stub.sink = {};
+        if (!g_stub.ra_unseen) g_stub.pm.vbus_mv = 0;
+        set_rd(false);
+    }
+    return true;
+}
 const pd::Contract& contract() { return g_stub.contract; }
 std::uint32_t request_period_ms() { return g_stub.req_period_ms; }
 std::uint32_t typec_ma() { return g_stub.typec_ma_val; }

@@ -111,7 +111,7 @@ constexpr const char* stop_name(Stop s) {
     return "?";
 }
 
-enum class StartResult : std::uint8_t { Ok, Busy, NoCaps, Inline, SelfPowered, NoMonitor, Running, BadCaps };
+enum class StartResult : std::uint8_t { Ok, Busy, NoCaps, Inline, SelfPowered, NoMonitor, Running, BadCaps, NoCable };
 constexpr const char* start_name(StartResult r) {
     switch (r) {
         case StartResult::Ok: return "ok";
@@ -122,6 +122,7 @@ constexpr const char* start_name(StartResult r) {
         case StartResult::NoMonitor: return K2_P("no power monitor");
         case StartResult::Running: return K2_P("already running");
         case StartResult::BadCaps: return K2_P("bad source list");
+        case StartResult::NoCable: return K2_P("cable not presented");
     }
     return "?";
 }

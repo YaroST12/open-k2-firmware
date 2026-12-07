@@ -462,7 +462,7 @@ void test_warm_start_presents_the_cable() {
     {   // the remote sees the wait: Idle with bit1 (a poll that read plain Idle would call it a reboot)
         const PdSpecSession::Status w = s.status(g_now);
         CHECK_EQ(int(w.state), int(PdSpecSession::State::Idle));
-        CHECK_EQ(int(w.flags), 2);
+        CHECK_EQ(int(w.flags), 2 | 8);
         CHECK_EQ(int(w.start), int(sc::StartResult::Ok));
     }
     run(ui, k2::pd::kRdOffGapMs + 40);
@@ -598,14 +598,16 @@ void test_warm_wait_abort_gives_back() {
     CHECK_EQ(g_stub.ra_run, false);
     const PdSpecSession::Status st = s.status(g_now);   // an abort is no refusal and no wait: the remote reads plain Idle, start ok
     CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
-    CHECK_EQ(int(st.flags), 0);
+    CHECK_EQ(int(st.flags), 8);
     CHECK_EQ(int(st.start), int(sc::StartResult::Ok));
 }
 
 // Off and 3 A present nothing: a warm source stays attached and the run starts at once, as before.
 void test_warm_start_without_a_spoof_is_unchanged() {
+    for (const bool lab : {false, true})
     for (const std::uint8_t pick : {sc::kPickOff, sc::kPick3A}) {
         warm_fixture();
+        g_stub.sink.auto_hold = !lab;   // a `pd attach` contract: still no re-attach without a spoof
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
         PdSpecSession &s = ui.pd_spec();
         s.set_cable(pick);
@@ -614,28 +616,85 @@ void test_warm_start_without_a_spoof_is_unchanged() {
         CHECK_EQ(s.running(), true);
         CHECK_EQ(g_stub.ra_detaches, 0);
         CHECK_EQ(g_stub.ra_ons, 0);
+        CHECK_EQ(g_stub.cc_detaches, 0);
+        CHECK_EQ(int(s.status(g_now).flags & 0xF8), 0);
         s.cancel();
         finish(ui);
         CHECK_EQ(blob_cable(s), pick == sc::kPickOff ? sc::kCableOff : sc::kCable3A);
     }
 }
 
-// A refused Ra mode (a live sink, a tool on the line) keeps today's start: the source stays, the run goes on, the cable is unknown.
-void test_warm_start_refused_ra_keeps_the_run() {
+// A Ra mode refused for a reason a detach does not clear: START is refused and says so (never a run that silently lost its cable).
+void test_warm_start_refused_ra_refuses() {
     warm_fixture();
     g_stub.ra_refuse = true;
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecSession &s = ui.pd_spec();
     s.set_cable(sc::kPickEpr);
-    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::NoCable));
     CHECK_EQ(s.waiting(), false);
-    CHECK_EQ(s.running(), true);
+    CHECK_EQ(s.running(), false);
     CHECK_EQ(g_stub.ra_detaches, 0);
+    CHECK_EQ(g_stub.cc_detaches, 0);
     CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    const PdSpecSession::Status st = s.status(g_now);
+    CHECK_EQ(int(st.start), int(sc::StartResult::NoCable));
+    CHECK_EQ(int(st.flags >> 4 & 7), int(PdSpecSession::kCableWhyNotShown));
+    CHECK_COND(std::string(ui.context().toast.text, ui.context().toast.len) == "Spoof not shown");
+}
+
+// After `pd attach` the contract is not the K2's own hold, so the Ra refuses beside it (hardware 2026-12-08: the run went on with
+// "cable: refused"). START detaches the charger itself, arms the Ra and the spoof on the open line, attaches it fresh and says so.
+void test_warm_start_lab_contract_reattaches() {
+    warm_fixture();
+    g_stub.sink.auto_hold = false;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(g_stub.cc_detaches, 1);
+    CHECK_EQ(s.waiting(), true);
+    CHECK_EQ(g_stub.ra_on, true);
+    CHECK_EQ(emk_spoof::active(), true);
+    CHECK_EQ(g_stub.rd_run, false);
+    CHECK_EQ(int(s.status(g_now).flags), 2 | 8);   // waiting, re-attached, no refusal
+    CHECK_COND(std::string(ui.context().toast.text, ui.context().toast.len) == "Re-attaching to show cable");
+    run(ui, k2::pd::kRdOffGapMs + 40);
+    CHECK_EQ(g_stub.ra_at_first_rd, 1);   // the Ra went on before the Rd edge
+    run(ui, 4000);
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(int(s.status(g_now).flags & 8), 8);   // the remote still sees how the run started
     s.cancel();
     finish(ui);
-    CHECK_EQ(blob_cable(s), sc::kCableRefused);   // judged as Off does, and the result says the spoof was not presented
+    CHECK_EQ(blob_cable(s), sc::kCableEpr);
+    CHECK_EQ(g_stub.ra_on, false);
 }
+
+// The re-attach that cannot present the cable either (the Ra still refused on the open line): refused with the reason, and the charger
+// the K2 detached gets its plain attach back after the gap.
+void test_warm_start_reattach_failure_refuses() {
+    warm_fixture();
+    g_stub.sink.auto_hold = false;
+    g_stub.ra_refuse = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickEpr);
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::NoCable));
+    CHECK_EQ(g_stub.cc_detaches, 1);
+    CHECK_EQ(s.waiting(), false);
+    CHECK_EQ(s.running(), false);
+    CHECK_EQ(g_stub.ra_on, false);
+    CHECK_EQ(emk_spoof::active(), false);
+    const PdSpecSession::Status st = s.status(g_now);
+    CHECK_EQ(int(st.start), int(sc::StartResult::NoCable));
+    CHECK_EQ(int(st.flags & 8), 8);
+    CHECK_COND(std::string(ui.context().toast.text, ui.context().toast.len) == "Spoof not shown");
+    run(ui, k2::pd::kRdOffGapMs + 400);
+    CHECK_EQ(g_stub.unit_attaches, 1);   // the plain attach after the gap
+    CHECK_EQ(g_stub.rd_run, true);
+}
+
 
 // A Tools spoof the user armed (Ra off) is presented, not owned: its Ra mode detaches the source all the same, so START waits for the
 // re-attach, and the run's end leaves the user's spoof armed.
@@ -669,6 +728,10 @@ void test_warm_start_self_powered_does_not_detach() {
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(s.waiting(), false);
     CHECK_EQ(g_stub.ra_detaches, 0);
+    CHECK_EQ(g_stub.cc_detaches, 0);
+    // not silent: the run says the spoof is not shown (toast, status bits4-6)
+    CHECK_COND(std::string(ui.context().toast.text, ui.context().toast.len) == "Spoof not shown");
+    CHECK_EQ(int(s.status(g_now).flags >> 4 & 7), int(PdSpecSession::kCableWhyNotShown));
     s.cancel();
     finish(ui);
 }
@@ -750,7 +813,7 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     CHECK_EQ(s.running(), false);
     const PdSpecSession::Status st = s.status(g_now);
     CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
-    CHECK_EQ(int(st.flags), 0);
+    CHECK_EQ(int(st.flags), 8);
     CHECK_COND(st.start != int(sc::StartResult::Ok));
     CHECK_EQ(g_stub.ra_on, false);
     CHECK_EQ(g_stub.rd_run, true);    // a re-attach that found nothing back leaves the K2's plain Rd (what `pd attach` presents), no Ra
@@ -763,7 +826,7 @@ void test_wait_gives_up_and_the_start_byte_resets() {
     warm_fixture();
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     const PdSpecSession::Status w = s.status(g_now);
-    CHECK_EQ(int(w.flags), 2);
+    CHECK_EQ(int(w.flags), 2 | 8);
     CHECK_EQ(int(w.start), int(sc::StartResult::Ok));
     s.cancel();
 }
@@ -1002,7 +1065,7 @@ void test_dark_source_gives_up_and_is_reattached_plainly() {
     CHECK_EQ(g_stub.rescan_requests, 0);
     const PdSpecSession::Status st = s.status(g_now);
     CHECK_EQ(int(st.state), int(PdSpecSession::State::Idle));
-    CHECK_EQ(int(st.flags), 0);
+    CHECK_EQ(int(st.flags), 8);
     CHECK_EQ(int(st.start), int(sc::StartResult::NoCaps));
     CHECK_EQ(g_stub.unit_attaches, 2);     // and the give-up's plain attach
     CHECK_EQ(g_stub.hard_resets, 0);
@@ -1219,7 +1282,7 @@ void test_wait_start_holds_after_the_caps() {
     CHECK_EQ(s2.list_held(), true);
     CHECK_EQ(g_stub.rd_run, true);                                     // the Rd and the owner stay while the user decides
     CHECK_EQ(g_stub.run_owner, true);
-    CHECK_EQ(int(s2.status(g_now).flags), 6);
+    CHECK_EQ(int(s2.status(g_now).flags), 6 | 8);
     s2.list_abort();
     CHECK_EQ(s2.list_held(), false);
     CHECK_EQ(g_stub.rd_run, false);
@@ -1258,7 +1321,9 @@ int main() {
     test_warm_start_presents_the_cable();
     test_warm_wait_abort_gives_back();
     test_warm_start_without_a_spoof_is_unchanged();
-    test_warm_start_refused_ra_keeps_the_run();
+    test_warm_start_refused_ra_refuses();
+    test_warm_start_lab_contract_reattaches();
+    test_warm_start_reattach_failure_refuses();
     test_warm_start_self_powered_does_not_detach();
     test_warm_start_with_a_users_spoof();
     test_self_powered_runs();
