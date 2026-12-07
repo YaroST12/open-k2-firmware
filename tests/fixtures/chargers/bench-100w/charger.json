@@ -85,7 +85,8 @@
      "active": false,
      "speed": "USB 3.2 Gen2",
      "name": null
-    }
+    },
+    "fw_hash": "ABCDEF12"
    },
    "steps": [
     {
@@ -1709,7 +1710,8 @@
      "pdos": [
       167874860
      ]
-    }
+    },
+    "fw_hash": "ABCDEF12"
    },
    "steps": null,
    "deep": null,

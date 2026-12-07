@@ -229,7 +229,7 @@ var K2Report = (function () {
     if (!focus) groups.forEach(function (gr) { gr.cs.forEach(function (c) { if (!focus && c.verdict === "fail") focus = c.key; }); });
     var out = qr ? idb("PD Spec run", "from a K2 QR, record v" + d.version + ", " + (d.checks || []).length + " cells") : "";
     var facts = kv([["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")], ["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
-      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]].concat(o.provenance ? provenanceRows(d) : []));
+      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]].concat(o.provenance ? provenanceRows(d, o.provenanceFallback) : []));
     var band = d.caps_change ? alertb("caution", "STOPPED", ["Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
@@ -475,6 +475,8 @@ var K2Report = (function () {
   // ---- where a result came from: the firmware build and the cable the charger saw (exported beside a card's test and a PD Spec run) -
   // fw: the version text ("1.4.2-3-abcd1234"); an older export has only the card's 8-hex build hash in fw, or nothing.
   function fwOf(p) { return p && typeof p.fw === "string" && /^\d+\.\d+/.test(p.fw) ? p.fw : null; }
+  // A card's firmware line: the version, else its build hash (fw_hash; a card read before the version was saved has it in fw).
+  function cardFw(c) { return fwOf(c) || c.fw_hash || (typeof c.fw === "string" ? c.fw : "") || ""; }
   var CABLE_KIND = { spoof: "spoof", emarker: "e-marker", "no-emarker": "no e-marker", "not-read": "not read" };
   // cable_seen: {kind, vid, pid, vdos, max_current_a, max_voltage_v, max_power_w, epr, active, speed, name}: the rating line ("" for
   // none) and the identity line (VID:PID, speed), kept apart so each fits one facts row.
@@ -488,10 +490,12 @@ var K2Report = (function () {
     return [c.vid || c.pid ? hex4(c.vid || 0) + ":" + hex4(c.pid || 0) : "", c.speed ? String(c.speed) : ""].filter(Boolean).join(", ");
   }
   // The two facts rows of a part (a card's test or a PD Spec run): "unknown" when the export has none.
-  function provenanceRows(p) {
-    var fw = fwOf(p), c = p && p.cable_seen, cab = cableSeenText(c), id = cableIdText(c);
+  // fb: where the facts come from when p lacks them (the card's copy of its PD Spec section, card.pd_spec), per fact.
+  function provenanceRows(p, fb) {
+    var fw = fwOf(p) || fwOf(fb), c = p && p.cable_seen ? p.cable_seen : fb && fb.cable_seen, cab = cableSeenText(c), id = cableIdText(c);
     return [["Firmware", fw ? esc(fw) : dim("unknown")], ["Cable seen", cab ? esc(cab) : dim("unknown")]].concat(id ? [["Cable id", esc(id)]] : []);
   }
+
   function groupTally(card) {
     var t = { pass: 0, fail: 0, skip: 0 };
     Object.keys(card.groups || {}).forEach(function (k) { var v = card.groups[k].verdict; if (v === "partial") v = "pass"; if (t[v] !== undefined) t[v]++; });
@@ -570,7 +574,7 @@ var K2Report = (function () {
         : cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]].concat(
       cableIdText(card.cable_seen) ? [["Cable id", esc(cableIdText(card.cable_seen))]] : []));
     var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(hex4(card.vid) + ":" + hex4(card.pid))], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],
-      ["K2 uptime", esc(dur(card.uptime_s))], ["Firmware", fwOf(card) || card.fw ? esc(fwOf(card) || card.fw) : dim("unknown")]]);
+      ["K2 uptime", esc(dur(card.uptime_s))], ["Firmware", cardFw(card) ? esc(cardFw(card)) : dim("unknown")]]);
     out += g2(n, left, right);
     // The K2's ResultGrid from the stored steps (any tier that carries them), the card's notes beside it.
     var steps = o.cardSteps || null, notes = cardNotes(card, { lists: o.listW });
@@ -1010,7 +1014,7 @@ var K2Report = (function () {
     });
     var nc = newest.card || {};
     return { name: chargerName(c), id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "", rev: ls.length ? listRev(ls[0]) : "",
-             lists: ls.length, w: r.w, test: r.test, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || nc.fw || "" };
+             lists: ls.length, w: r.w, test: r.test, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
   }
   // list: [{slug, file}] (file null when it did not load); o: {narrow, href(slug)}.
   function chargersHtml(list, o) {
@@ -1040,7 +1044,7 @@ var K2Report = (function () {
       lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null })
       : sec("Offers", "not recorded", hint("The card holds no PDO list."));
     out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
-    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, provenance: true })
+    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, provenance: true, provenanceFallback: c.pd_spec || null })
       : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
     return out;
   }

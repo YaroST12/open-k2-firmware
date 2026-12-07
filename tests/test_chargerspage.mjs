@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 // The chargers page (/chargers/): K2Report's index and charger renderers over tests/fixtures/chargers (files as
 // tools/charger_export.py writes them; bench-100w holds two lists, the first with the firmware version and the cable seen and
-// its PD Spec run; desk-65w holds one list from before them),
+// its PD Spec run; desk-65w holds one list from before them; pocket-30w has them only in the card's copy of its PD Spec section,
+// card.pd_spec, with the build hash in fw_hash),
 // make site staging them through tools/charger_index.py, and in headless Chrome the index and a charger page at 1280 and 420 px
 // with no layout fault. The Chrome part skips without Chrome.
 import { test, before, after } from "node:test";
@@ -60,6 +61,21 @@ test("a charger page stacks every list with its offers, charger test and PD Spec
   assert.match(old, /Firmware unknown Cable seen unknown/, "a PD Spec run without the facts says unknown");
 });
 
+test("the PD Spec facts come from the run, else from the card's PD Spec section; the card shows its build hash without a version", () => {
+  const p = load("pocket-30w"), t = text(R.chargerHtml(p, {}));
+  assert.match(t, /Firmware 1\.4\.2-5-0123abcd Cable seen no e-marker, 20V 3A/, "card.pd_spec fills the PD Spec facts");
+  assert.match(t, new RegExp("Firmware " + p.lists[0].card.fw_hash), "the card's Firmware row: the build hash");
+  assert.doesNotMatch(t, /\bnull\b/);
+  assert.equal(R.chargerRow(p).fw, "1.4.2-5-0123abcd");
+  const b = load("bench-100w");
+  b.lists[0].card.pd_spec = { fw: "9.9.9-0-ffffffff", cable_seen: { kind: "not-read" } };
+  const tb = text(R.chargerHtml(b, {}));
+  assert.match(tb, /Firmware 1\.4\.2-3-abcd1234 Cable seen spoof, Xiaomi/, "the run's own facts win");
+  assert.doesNotMatch(tb, /9\.9\.9/);
+  delete b.lists[0].pdspec.fw;
+  assert.match(text(R.chargerHtml(b, {})), /Firmware 9\.9\.9-0-ffffffff Cable seen spoof, Xiaomi/, "per fact");
+});
+
 test("every value from the file is escaped", () => {
   const f = load("bench-100w"), e = f.lists[0];
   e.card.name = "<img src=x onerror=alert(1)>";
@@ -85,7 +101,7 @@ after(() => { if (site) rmSync(site, { recursive: true, force: true }); });
 test("make site stages the page, its scripts and every charger with the slug list", () => {
   const out = path.join(site, "out"), page = readFileSync(path.join(out, "chargers/index.html"), "utf8");
   for (const m of page.matchAll(/(?:src|href)="([^"#:]+)"/g)) assert.ok(existsSync(path.join(out, "chargers", m[1])), m[1] + " is not staged");
-  assert.deepEqual(JSON.parse(readFileSync(path.join(out, "chargers/index.json"), "utf8")), { chargers: ["bench-100w", "desk-65w"] });
+  assert.deepEqual(JSON.parse(readFileSync(path.join(out, "chargers/index.json"), "utf8")), { chargers: ["bench-100w", "desk-65w", "pocket-30w"] });
   assert.deepEqual(JSON.parse(readFileSync(path.join(out, "chargers/desk-65w/charger.json"), "utf8")), load("desk-65w"));
   assert.match(page, /connect-src 'self'/, "the page fetches its JSON");
 });
@@ -100,7 +116,7 @@ test("/chargers/ draws the index and a charger page without layout faults", { sk
       try {
         await page.size(w, 900);
         await page.goto(srv.url + "/chargers/");
-        await page.until('document.querySelectorAll("#c-report a.r-lnk").length === 2', 8000, "the index at " + w);
+        await page.until('document.querySelectorAll("#c-report a.r-lnk").length === 3', 8000, "the index at " + w);
         await sleep(150);
         assert.deepEqual(await page.eval(MEASURE), [], "index at " + w);
         await page.eval('document.querySelector("#c-report a.r-lnk").click()');
