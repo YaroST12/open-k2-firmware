@@ -63,7 +63,6 @@ namespace k2::fusb302 {
 
 using i2c::Bus;
 using systick::delay_ms;
-constexpr std::uint8_t kAddr = 0x22;
 namespace phy = pd::phy;
 using namespace pd::phy;
 
@@ -166,6 +165,7 @@ K2_HOT void boot_note(std::uint8_t kind, std::uint8_t val) {
 }
 
 K2_HOT bool wr(Reg r, std::uint8_t v) {
+    if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));   // anyone but the retry's own pass ends it (restore) first
     const bool ok = i2c::write_reg(Bus::Fusb, kAddr, r, v);
     pdtrace::reg_write(r, v, ok);
     if (r == kSwitches0) {
@@ -175,7 +175,10 @@ K2_HOT bool wr(Reg r, std::uint8_t v) {
     }
     return ok;
 }
-K2_HOT bool rd(Reg r, std::uint8_t& v) { return i2c::read_reg(Bus::Fusb, kAddr, r, v); }
+K2_HOT bool rd(Reg r, std::uint8_t& v) {
+    if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
+    return i2c::read_reg(Bus::Fusb, kAddr, r, v);
+}
 // The three error-carrying registers, read only through these (INTERRUPT and INTERRUPTA clear on read: the first reader owns a
 // bit). Each feeds the error counters; with the chip's VCONN switch closed, an OCP / overtemperature cuts VCONN at once.
 K2_HOT bool vconn_switch_on() { return (g_st.sw0 & (kVconnCc1 | kVconnCc2)) != 0; }
@@ -200,7 +203,10 @@ K2_HOT bool rd_st1(std::uint8_t& v) {
     if ((v & (pd::fusberr::kSt1Ocp | pd::fusberr::kSt1OvrTemp)) && vconn_switch_on()) vconn_trip(pd::fusberr::vconn_fault(true, false, v));
     return true;
 }
-K2_HOT bool fifo_read(std::span<std::uint8_t> out) { return i2c::read(Bus::Fusb, kAddr, kFifos, out); }
+K2_HOT bool fifo_read(std::span<std::uint8_t> out) {
+    if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
+    return i2c::read(Bus::Fusb, kAddr, kFifos, out);
+}
 
 // RX_EMPTY clears as the first byte of a frame arrives, so a poll that lands inside a 1.3 ms Source_Capabilities reads a frame cut
 // short: PDOs no source offers (a 0 V APDO, 40.9 V in the SPR list), and the rest of it left behind as a second, misaligned frame
@@ -251,6 +257,7 @@ K2_HOT std::uint8_t tx_sop_token(std::span<const std::uint8_t> stream) {
     return 0xE0;
 }
 K2_HOT bool fifo_write_tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::span<const std::uint8_t> stream) {
+    if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
     pdtrace::tx(header, objs, tx_sop_token(stream));
     return i2c::write(Bus::Fusb, kAddr, kFifos, stream);
 }
@@ -262,10 +269,14 @@ K2_HOT void clear_irqs() {
     pdtrace::irq(a, b, i);
 }
 // PC13 is the Ra (and VCONN's supply): it stays low for as long as a detach gap holds the CC path open (g_st.cc_open).
-K2_HOT void pc13_write(bool high) { pins::cc_vconn_gnd.write(high && !g_st.cc_open); }
+K2_HOT void pc13_write(bool high) {
+    if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
+    pins::cc_vconn_gnd.write(high && !g_st.cc_open);
+}
 // The one writer of the CC path. A detach gap (cc_open_begin) overrides it: PC13, PC14 and PC15 low whatever the caller asks, until
 // cc_open_close() gives the path back.
 K2_HOT void cc_switches(bool vconn, std::uint8_t mask) {
+    if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
     if (g_st.cc_open) mask = 0;
     pins::cc1_switch.write(mask & 1);
     pins::cc2_switch.write(mask & 2);
@@ -1122,6 +1133,7 @@ void clear_source() {
 // is noticed only after the wait, and the caps it sends meanwhile get no Request (Lenovo C135, hardware 2026-11-03:
 // attach at the next scan, caps 27 ms later, Hard Reset 57 ms after those). One scan per call, ~25 ms of I2C.
 void attach_scan() {
+    if (g_st.retry_lock != emk_retry::Lock::Off) return;
     if (g_st.active_cc != 0 || g_st.cc_open || g_st.rd_hold.held(systick::millis())) return;
     detect_cc_orientation();
 }
@@ -1153,6 +1165,7 @@ K2_HOT void scan_if_due() {
 }  // namespace
 
 K2_HOT void poll() {
+    if (g_st.retry_lock != emk_retry::Lock::Off) return;   // the cable-alone retry owns the chip (its CC levels show VCONN)
     boot_readback_service();
     if (!g_st.boot_notes_logged && g_st.readback_n == kBootReadbacks) {   // the 3 s readback closes the record
         g_st.boot_notes_logged = true;
@@ -1259,6 +1272,10 @@ K2_HOT void poll() {
 // Receive and answer: hard reset, FIFO drain, transmit engines. Cheap when idle (two register
 // reads), so the main loop runs it every millisecond to meet tSenderResponse (~30 ms).
 K2_HOT void service() {
+    if (g_st.retry_lock != emk_retry::Lock::Off) [[unlikely]] {   // the cable-alone retry steps here instead of the PD loop
+        retry_service();
+        return;
+    }
     pdtrace::service_called();
     // Legacy-only: a source that kept announcing during its give-up cycle refilled the caps; once it has
     // been quiet they are stale and would make the inline guard refuse every legacy trigger (PdContract).
@@ -1389,7 +1406,7 @@ void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
     // nothing plugged in (hardware 2026-11-15), so a level is never evidence of a sink behind the K2.
 }
 void scan_service(std::int32_t vbus_mv) {
-    if (g_st.active_cc != 0) return;
+    if (g_st.active_cc != 0 || g_st.retry_lock != emk_retry::Lock::Off) return;
     if (vbus_mv >= 0) g_st.scan_pace.feed_vbus(vbus_mv);
     scan_if_due();
 }

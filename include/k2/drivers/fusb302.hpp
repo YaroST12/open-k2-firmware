@@ -14,6 +14,7 @@
 #include "k2/pd/ra_probe.hpp"
 #include "k2/pd/ra_class.hpp"
 #include "k2/pd/emk_attached.hpp"
+#include "k2/pd/emk_retry.hpp"
 #include "k2/pd/emk_learn.hpp"
 #include "k2/pd/emk_ra.hpp"
 #include "k2/pd/pd.hpp"
@@ -270,6 +271,15 @@ void clear_source();
 //        Discover Identity exchange already gave us (poll() decodes it whenever it is heard).
 // True if the cable data is valid.
 bool read_emarker(bool confirmed = false, pd::EmarkerMode mode = pd::EmarkerMode::Vconn);
+// The Link page's cable-alone read retry (k2/pd/emk_retry.hpp): start only after a read_emarker that ran alone and missed (no fault);
+// it then asks the cable from service() in short slices until cable_retry_poll() says Found (cable_retry_finish() reads the rest
+// and restores, true = read) or the caller stops it. VBUS, inline, a VCONN fault, any other chip access or an owner that stops
+// polling (emk_retry::kOwnerMs) ends it by itself (Off).
+bool cable_retry_start();
+emk_retry::State cable_retry_poll();
+std::uint16_t cable_retry_tries();
+bool cable_retry_finish();
+void cable_retry_stop();
 
 // A powered-cable session for `emarker learn`: the same VCONN scan as read_emarker (Vconn mode only, same refusals),
 // and when a cable answers its Discover Identity, `body(ctx)` runs with VCONN and the BMC routing still set so it
