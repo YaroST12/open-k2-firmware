@@ -996,7 +996,7 @@ var K2Report = (function () {
   function chargersHtml(list, o) {
     o = o || {};
     var n = !!o.narrow, href = o.href || function (s) { return "?c=" + encodeURIComponent(s); };
-    if (!list.length) return sec("Chargers", "none yet", hint("No charger has been exported yet: run tools/charger_export.py after a test."));
+    if (!list.length) return sec("Chargers", "none yet", '<p class="r-welcome">No charger has been exported yet: run tools/charger_export.py after a test.</p>');
     var rows = list.map(function (x) {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
