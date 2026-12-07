@@ -11,6 +11,7 @@ import io
 import sys
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -2138,10 +2139,10 @@ class Scripts(unittest.TestCase):
         self.assertTrue(a.confirm)
 
     def test_action_timeout_on_a_live_device_is_not_a_dfu_hint(self):
-        msg = kr.timeout_message(alive=True)
+        msg = kr.timeout_message(alive=True, command="action")
         self.assertNotIn("DFU", msg)
-        self.assertIn("did not finish", msg)
-        self.assertIn("DFU", kr.timeout_message(alive=False))
+        self.assertIn("NOT confirmed", msg)
+        self.assertIn("NOT confirmed", kr.timeout_message(alive=False, command="action"))
 
 
 class PdLimitCli(unittest.TestCase):
@@ -2808,3 +2809,102 @@ class SettingsCommand(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Loud(unittest.TestCase):
+    """Nothing is ignored silently: a K2 in the bootloader, an unanswered command, a reset that does not happen, a failed
+    scrub each end in a message and a non-zero exit (2026-12-07: a factory-wipe sent to a K2 in DFU went unnoticed)."""
+    BOOT = [{"product_string": k2_flasher.BOOT_PRODUCT, "serial_number": ""}]
+    APP = [{"product_string": k2_flasher.APP_PRODUCT, "serial_number": "x"}]
+    WIPE_OK = bytes([0]) + (152).to_bytes(2, "little") * 3 + bytes(2) + bytes(4) + bytes([0])
+
+    class Transport:
+        """Answers each request from `replies` (cmd -> (status, payload)), echoing its seq; None = silent."""
+        def __init__(self, replies):
+            self.replies, self.queue, self.closed = replies, [], 0
+
+        def write(self, frame):
+            cmd, seq = frame[2], frame[3]
+            r = self.replies.get(cmd)
+            if r is not None:
+                self.queue.append(rsp(cmd, seq, r[0], r[1]))
+
+        def read(self, timeout_ms):
+            return self.queue.pop(0) if self.queue else b""
+
+        def close(self):
+            self.closed += 1
+
+    def run_main(self, argv, transport=None, enum=None, opener=None):
+        a = kr.build_parser().parse_args(["--timeout", "0.05"] + argv)
+        seq = list(enum or [])
+        def enumerate_fn():
+            return seq.pop(0) if len(seq) > 1 else (seq[0] if seq else [])
+        err = io.StringIO()
+        with contextlib.ExitStack() as st:
+            st.enter_context(mock.patch.object(kr, "open_transport", opener or (lambda path=None: transport)))
+            st.enter_context(mock.patch.object(kr, "ENUMERATE", enumerate_fn))
+            st.enter_context(mock.patch.object(kr, "PING_RETRY_S", 0.05))
+            st.enter_context(mock.patch.object(kr, "WIPE_TIMEOUT_S", 0.05))
+            st.enter_context(mock.patch.dict(kr.RESETS, {k: (v[0], 0.3) for k, v in kr.RESETS.items()}))
+            st.enter_context(contextlib.redirect_stderr(err))
+            st.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            code = kr._main(a)
+        return code, err.getvalue()
+
+    def test_a_bootloader_at_open_names_the_command_not_run(self):
+        def opener(path=None):
+            raise kr.BootloaderDetected("x")
+        code, err = self.run_main(["factory-wipe", "--confirm"], opener=opener)
+        self.assertEqual(code, 3)
+        self.assertIn("bootloader (DFU): `factory-wipe` not run", err)
+
+    def test_a_silent_bootloader_behind_app_strings_is_named(self):
+        code, err = self.run_main(["factory-wipe", "--confirm"], self.Transport({}), enum=[self.BOOT])
+        self.assertEqual(code, 3)
+        self.assertIn("`factory-wipe` not run", err)
+
+    def test_an_unanswered_command_is_not_confirmed(self):
+        code, err = self.run_main(["reboot"], self.Transport({kr.CMD_PING: (0, b"")}), enum=[self.APP])
+        self.assertEqual(code, 4)
+        self.assertIn("`reboot`", err)
+        self.assertIn("NOT confirmed", err)
+
+    def test_a_wipe_is_confirmed_by_the_bootloader_enumerating(self):
+        t = self.Transport({kr.CMD_FACTORY_WIPE: (0, self.WIPE_OK)})
+        code, err = self.run_main(["factory-wipe", "--confirm"], t, enum=[self.APP, [], self.BOOT])
+        self.assertEqual(code, 0)
+        self.assertIn("confirmed: the K2 is the bootloader", err)
+
+    def test_a_wipe_the_k2_never_acts_on_fails(self):
+        t = self.Transport({kr.CMD_FACTORY_WIPE: (0, self.WIPE_OK)})
+        code, err = self.run_main(["factory-wipe", "--confirm"], t, enum=[self.APP])
+        self.assertEqual(code, 7)
+        self.assertIn("never left the app", err)
+
+    def test_a_refused_wipe_is_an_error_and_no_wait(self):
+        t = self.Transport({kr.CMD_FACTORY_WIPE: (0, bytes([2]) + self.WIPE_OK[1:])})
+        code, err = self.run_main(["factory-wipe", "--confirm"], t, enum=[self.APP])
+        self.assertEqual(code, 6)
+        self.assertIn("NOT in DFU", err)
+
+    def test_dfu_and_reboot_are_confirmed(self):
+        code, _ = self.run_main(["dfu", "--confirm"], self.Transport({kr.CMD_DFU_ENTER: (0, b"")}), enum=[self.APP, self.BOOT])
+        self.assertEqual(code, 0)
+        code, _ = self.run_main(["reboot"], self.Transport({kr.CMD_REBOOT: (0, b"")}), enum=[self.APP, [], self.APP])
+        self.assertEqual(code, 0)
+        code, err = self.run_main(["reboot"], self.Transport({kr.CMD_REBOOT: (0, b"")}), enum=[self.APP, [], self.BOOT])
+        self.assertEqual(code, 7)
+        self.assertIn("does not enumerate as the app", err)
+
+    def test_a_failed_scrub_is_an_error(self):
+        t = self.Transport({kr.CMD_STORE: (0, bytes(10))})
+        code, err = self.run_main(["fs", "scrub"], t, enum=[self.APP])
+        self.assertEqual(code, 6)
+        self.assertIn("repack failed", err)
+
+    def test_a_forced_vendor_pipe_refuses_a_k2_in_dfu(self):
+        with mock.patch.object(kr.k2_usb, "vendor_wanted", lambda path=None: True), \
+             mock.patch.object(kr, "ENUMERATE", lambda: self.BOOT):
+            with self.assertRaises(kr.BootloaderDetected):
+                kr.open_transport()
