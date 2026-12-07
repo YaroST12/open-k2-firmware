@@ -65,6 +65,9 @@ class K2:
             return self.chunk(c["payload"], p[3])
         if op == 6:
             return c["tag"] if c.get("tag") else bytes([2])
+        if op == 8:   # provenance of part p[3]: [err, rec30, name]; none = no record (an older save)
+            rec = c.get("prov", {}).get(p[3])
+            return bytes([0]) + rec if rec else bytes([2])
         blob = {5: c.get("steps"), 7: self.deep if c.get("deep") else None}[op]
         return self.chunk(blob, p[3]) if blob else bytes([2])
 
@@ -79,8 +82,17 @@ def payload_no(no, fp):
 FP9, FP11 = 0x0BADF009, 0x0BADF011   # card 9: another list of the same charger (sid 7); card 11: another charger
 
 
+# CARDS op 8 records (report_card.decode_prov): build 1.4.2-3-abcd1234, the Xiaomi built-in spoof answered (test); a real EPR e-marker,
+# dirty build (PD Spec section)
+PROV_SPOOF = (bytes([1, 0x23, 1, 4, 2]) + (3).to_bytes(3, "little") + (0xABCD1234).to_bytes(4, "little") + struct.pack("<HHI", 0x2717, 0, 0x00082040)
+              + bytes(4) + bytes([5, 20, 2, 3, 0, 0]) + b"Xiaomi 6A")
+PROV_REAL = (bytes([1, 0x39, 1, 4, 2]) + (3).to_bytes(3, "little") + (0xABCD1234).to_bytes(4, "little") + struct.pack("<HHI", 0x2B01, 0x4051, 0x000A2640)
+             + bytes(4) + bytes([5, 50, 4, 0, 0, 0]))
+
+
 def k2(**kw):
-    cards = {CARD_NO: {"payload": PAYLOAD, "tag": tag(7, 65), "steps": bytes.fromhex(STEPS["blob_hex"]), "deep": True},
+    cards = {CARD_NO: {"payload": PAYLOAD, "tag": tag(7, 65), "steps": bytes.fromhex(STEPS["blob_hex"]), "deep": True,
+                       "prov": {0: PROV_SPOOF, 1: PROV_REAL}},
              9: {"payload": payload_no(9, FP9), "tag": tag(7, 100, FP9)}, 11: {"payload": payload_no(11, FP11), "tag": tag(8, 30, FP11)}}
     return K2(cards, **kw)
 
@@ -99,6 +111,13 @@ class Export(unittest.TestCase):
         self.assertEqual(d["deep"], report_card.decode_deep(DEEP, d["card"].get("ranges", ())))
         self.assertEqual(d["pdspec"], pdspec_blob.decode_blob(SPEC))
         self.assertIn("fingerprint", note)   # the gold blob names no charger: kept only because of yes
+        # what each part was made with (the chargers page reads these paths)
+        self.assertEqual(d["card"]["fw"], "1.4.2-3-abcd1234")
+        self.assertEqual(d["card"]["cable_seen"]["kind"], "spoof")
+        self.assertEqual(d["card"]["cable_seen"]["name"], "Xiaomi 6A")
+        self.assertEqual(d["card"]["pd_spec"]["fw"], "1.4.2-3-abcd1234-dirty")
+        self.assertEqual(d["card"]["pd_spec"]["cable_seen"]["kind"], "emarker")
+        self.assertIsNone(kr._card_with_tag(link, 9)["fw"])   # a card saved before provenance
 
     def test_the_lists_of_the_same_charger(self):
         d, _ = ce.export(k2(), CARD_NO, "no", DAY)
