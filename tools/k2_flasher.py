@@ -55,6 +55,7 @@ FLASH_END = 0x08100000                               # end of the 1 MB flash
 NVRAM_START = 0x080E0000                             # the native device storage (settings, e-marker records, assets)
 READ_CHUNK = 1024
 FS_START = 0x080CB000                               # our littlefs volume (link.ld FLASH ends here)
+FS_END = 0x080F7800                                 # its end (include/k2/drivers/flash.hpp kFsEnd); the debug ring follows
 MAX_CONTAINER = NVRAM_START - APP_START              # erase runs in 2 KB sectors from APP_START over the container length
 SIG_OFFSET = 2064                                    # 0x08004010: the model signature word the bootloader checks
 K200 = b"K200"
@@ -671,6 +672,12 @@ class Identity:
     info_sha256: str
     current_version: str = None
     current_marker_hex: str = None
+    fwid: str = None                     # the installed app's "K2FW" record (ours), None for the original firmware
+
+    @property
+    def original_installed(self):
+        """A committed app without our version record: the original firmware (a round trip to it)."""
+        return self.current_marker_hex == COMMIT_MARKER.hex() and self.fwid is None
 
     @property
     def confirmed_k2(self):
@@ -692,6 +699,7 @@ class K2Updater:
         self.progress = progress_cb or (lambda stage, cur, tot: None)
         self.stage = "idle"
         self.used = False
+        self.wiped = 0                       # volume sectors flash() erased (the original firmware ran over the volume)
 
     def _stage(self, name, cur=0, tot=0):
         self.stage = name
@@ -719,7 +727,8 @@ class K2Updater:
             boot_strings=strings,
             info_sha256=hashlib.sha256(info).hexdigest(),
             current_version=version_label(ver_byte, record),
-            current_marker_hex=marker.hex()
+            current_marker_hex=marker.hex(),
+            fwid=fwid_text(record)
         )
 
     def probe(self) -> Identity:
@@ -962,6 +971,22 @@ class K2Updater:
             where = f" (sector 0x{at[0]:08X})" if "at" in locals() and at[0] is not None else ""
             raise UpgradeError(self.stage, f"{exc}{where}") from exc
 
+    def _wipe_volume(self):
+        """Erases FS_START..FS_END (never the debug ring, the kept page or the bootloader) and checks the superblock sectors
+        read erased: the app formats a volume it cannot mount."""
+        sectors = range(FS_START, FS_END, SECTOR_SIZE)
+        self._stage("wipe", 0, len(sectors))
+        self.protocol.command(5)
+        for i, addr in enumerate(sectors, 1):
+            self.protocol.erase_sector(addr)
+            self._stage("wipe", i, len(sectors))
+        self.protocol.command(4)
+        for addr in (FS_START, FS_START + SECTOR_SIZE):
+            have = self.protocol.read_memory(addr, READ_CHUNK) + self.protocol.read_memory(addr + READ_CHUNK, READ_CHUNK)
+            if have != b"\xff" * SECTOR_SIZE:
+                raise ProtocolError(f"volume wipe: 0x{addr:08X} does not read erased")
+        self.wiped = len(sectors)
+
     def flash(self, fw: Firmware, auto_reboot: bool = True) -> Identity:
         if self.used:
             raise UpgradeError(self.stage, "Session already consumed")
@@ -978,6 +1003,11 @@ class K2Updater:
 
             self._stage("log-reset")
             self.protocol.command(22)
+
+            # 0. Our firmware over the original: that firmware may have written its native area over our volume (a
+            # restore-native round trip), so the volume goes first, before the app is touched; the app formats it.
+            if is_our_firmware(checked.app) and ident.original_installed:
+                self._wipe_volume()
 
             # 1. Progressive Erase
             total_sectors = len(checked.erase_addresses)
@@ -1610,6 +1640,9 @@ def run(args, log):
             bdir = Path(args.backup_dir) if args.backup_dir else default_backup_dir()
             ident = flash_with_backup(updater, fw, bdir, no_backup=args.no_backup, auto_reboot=not args.no_reboot,
                                       native=native)
+            if updater.wiped:
+                print(f"The original firmware ran over the volume: {updater.wiped} sectors from 0x{FS_START:08X} erased, "
+                      "the K2 formats it on boot (the backup keeps the old content)")
             print(f"\nFlashing completed and verified! {upgrade_line(ident.current_version, fw.version)}")
 
             if args.monitor and not args.no_reboot:
