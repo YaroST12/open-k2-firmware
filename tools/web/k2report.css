@@ -78,6 +78,11 @@
 .r-lsn { grid-template-columns: minmax(0, 1fr) 104px 70px; }
 .r-ofw { grid-template-columns: 44px 100px 110px 120px 80px minmax(0, 1fr) 100px; }
 .r-ofn { grid-template-columns: 36px 100px minmax(0, 1fr); }
+.r-chw { grid-template-columns: minmax(140px, 1fr) 150px 70px 90px 200px 200px 100px 150px; }
+.r-chn { grid-template-columns: minmax(0, 1fr) 118px 118px; }
+.r-chn > .r-td { min-height: 44px; white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; }
+.r-lnk { color: var(--k-focus); text-decoration: none; }
+.r-lnk:hover { text-decoration: underline; }
 .r-ruw { grid-template-columns: 180px minmax(0, 1fr) 80px 80px 130px; }
 .r-run { grid-template-columns: minmax(0, 1fr) 72px 72px; }
 .r-cmw { grid-template-columns: 72px 150px 196px 196px 120px 110px minmax(0, 1fr); }

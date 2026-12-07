@@ -229,7 +229,7 @@ var K2Report = (function () {
     if (!focus) groups.forEach(function (gr) { gr.cs.forEach(function (c) { if (!focus && c.verdict === "fail") focus = c.key; }); });
     var out = qr ? idb("PD Spec run", "from a K2 QR, record v" + d.version + ", " + (d.checks || []).length + " cells") : "";
     var facts = kv([["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")], ["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
-      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]]);
+      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]].concat(qr ? [] : provenanceRows(d)));
     var band = d.caps_change ? alertb("caution", "STOPPED", ["Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
@@ -471,19 +471,40 @@ var K2Report = (function () {
   function D() { return typeof K2Deep !== "undefined" ? K2Deep : require("../../docs/site/r/deep.js"); }
   function dur(s) { return s >= 3600 ? Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " min" : s >= 60 ? Math.floor(s / 60) + " min " + s % 60 + " s" : s + " s"; }
   function hex4(v) { return hex8(v).slice(4); }
+
+  // ---- where a result came from: the firmware build and the cable the charger saw (exported beside a card's test and a PD Spec run) -
+  // fw: the version text ("1.4.2-3-abcd1234"); an older export has only the card's 8-hex build hash in fw, or nothing.
+  function fwOf(p) { return p && typeof p.fw === "string" && /^\d+\.\d+/.test(p.fw) ? p.fw : null; }
+  var CABLE_KIND = { spoof: "spoof", emarker: "e-marker", "no-emarker": "no e-marker", "not-read": "not read" };
+  // cable_seen: {kind, vid, pid, vdos, max_current_a, max_voltage_v, max_power_w, epr, active, speed, name}: the rating line ("" for
+  // none) and the identity line (VID:PID, speed), kept apart so each fits one facts row.
+  function cableSeenText(c) {
+    if (!c || !c.kind) return "";
+    var va = [c.max_voltage_v ? c.max_voltage_v + "V" : "", c.max_current_a ? c.max_current_a + "A" : ""].filter(Boolean).join(" ");
+    return [CABLE_KIND[c.kind] || String(c.kind), c.name ? String(c.name) : "", va, c.epr ? "EPR" : "", c.active ? "active" : ""].filter(Boolean).join(", ");
+  }
+  function cableIdText(c) {
+    if (!c) return "";
+    return [c.vid || c.pid ? hex4(c.vid || 0) + ":" + hex4(c.pid || 0) : "", c.speed ? String(c.speed) : ""].filter(Boolean).join(", ");
+  }
+  // The two facts rows of a part (a card's test or a PD Spec run): "unknown" when the export has none.
+  function provenanceRows(p) {
+    var fw = fwOf(p), c = p && p.cable_seen, cab = cableSeenText(c), id = cableIdText(c);
+    return [["Firmware", fw ? esc(fw) : dim("unknown")], ["Cable seen", cab ? esc(cab) : dim("unknown")]].concat(id ? [["Cable id", esc(id)]] : []);
+  }
   function groupTally(card) {
     var t = { pass: 0, fail: 0, skip: 0 };
     Object.keys(card.groups || {}).forEach(function (k) { var v = card.groups[k].verdict; if (v === "partial") v = "pass"; if (t[v] !== undefined) t[v]++; });
     return t;
   }
-  function bestLine(card) {
+  function bestLine(card, max) {
     var b = [];
     var g = card.groups || {};
     if (g.PD && g.PD.verdict === "pass" && g.PD.max_mv) b.push("PD " + fv(g.PD.max_mv));
     (card.ranges || []).forEach(function (r) { if (r.max_mv && !r.fail_mv) b.push(String(r.alg).replace(/ \(.*\)$/, "").replace(/^PD\d[.\dx]*\+? /, "") + " " + fv(r.max_mv) + (r.max_ma ? " " + fa(r.max_ma) : "")); });
     Object.keys(g).forEach(function (k) { if (k !== "PD" && g[k].verdict === "pass" && g[k].max_mv) b.push(k + " " + fv(g[k].max_mv)); });
     var rev = C().pdRevision ? C().pdRevision(card.spec_rev).replace(" ", "") : "";   // the revision leads as text, as the K2's Results line
-    return (b.length ? "Best: " + (rev ? rev + "  " : "") + b.slice(0, 4).join(", ") : "Nothing above 5V passed");
+    return (b.length ? "Best: " + (rev ? rev + "  " : "") + b.slice(0, max || 4).join(", ") : "Nothing above 5V passed");
   }
   function badgeTable(card, n) {
     var bs = C().badges(card);
@@ -543,11 +564,13 @@ var K2Report = (function () {
     var sub = (qr ? "from a K2 QR, " : "") + [card.level ? card.level + " run" : "", h.facts.join(" "), card.pdos ? card.pdos + " PDOs" : ""].filter(Boolean).join(", ");
     var out = idb(h.title, sub);
     var cab = card.cable || {};
-    var left = tally(groupTally(card)) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card), false, true) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
+    var left = tally(groupTally(card)) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card, n ? 2 : 4), false, true) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
       ["Handover", esc(card.handover + (card.handover_ms ? ", " + card.handover_ms + " ms" : ""))],
-      ["Cable", cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]]);
+      ["Cable", card.cable_seen ? esc(cableSeenText(card.cable_seen)) || dim("unknown")
+        : cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]].concat(
+      cableIdText(card.cable_seen) ? [["Cable id", esc(cableIdText(card.cable_seen))]] : []));
     var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(hex4(card.vid) + ":" + hex4(card.pid))], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],
-      ["K2 uptime", esc(dur(card.uptime_s))], ["Firmware", esc(card.fw)]]);
+      ["K2 uptime", esc(dur(card.uptime_s))], ["Firmware", fwOf(card) || card.fw ? esc(fwOf(card) || card.fw) : dim("unknown")]]);
     out += g2(n, left, right);
     // The K2's ResultGrid from the stored steps (any tier that carries them), the card's notes beside it.
     var steps = o.cardSteps || null, notes = cardNotes(card, { lists: o.listW });
@@ -952,6 +975,57 @@ var K2Report = (function () {
       header: d.header === undefined || d.header === null ? null : Number(d.header), narrow: n });
   }
 
+
+  // ---- the site's /chargers/ pages: one file per charger (tools/charger_export.py: card, steps, deep, lists, pdspec, exported) ------
+  function chargerName(card) { return C().title(card).replace(/ N\d+$/, ""); }
+  function tallyText(t) {
+    if (!t) return dim("not run");
+    return (t.pass || 0) + " pass " + (t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail") + " " + (t.skip || 0) + " skip";
+  }
+  // One index row's facts, all read from the file: the K2's title, the VID:PID or brand, the PD revision (the PD Spec run's, else
+  // the card's header field), the largest offer of the card's list (else the card's PDP), each part's tally, the export date, firmware.
+  function chargerRow(f) {
+    var c = f.card || {}, sp = f.pdspec || null, words = (c.list && c.list.pdos) || [];
+    var rev = sp && sp.meta && sp.meta.revision_text ? "PD " + sp.meta.revision_text : C().pdRevision(c.spec_rev);
+    var w = words.length ? pdpOf(words.map(pdoDecode)) : c.pdp_w || 0;
+    return { name: chargerName(c), id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "",
+             rev: rev, w: w, test: groupTally(c), spec: sp ? sp.tally : null, exported: f.exported || "", fw: fwOf(c) || fwOf(sp) || c.fw || "" };
+  }
+  // list: [{slug, file}] (file null when it did not load); o: {narrow, href(slug)}.
+  function chargersHtml(list, o) {
+    o = o || {};
+    var n = !!o.narrow, href = o.href || function (s) { return "?c=" + encodeURIComponent(s); };
+    if (!list.length) return sec("Chargers", "none yet", hint("No charger has been exported yet: run tools/charger_export.py after a test."));
+    var rows = list.map(function (x) {
+      var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
+      if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
+      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>";
+      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : ""].filter(Boolean).join(", ")) + "</div>", tallyText(r.test), tallyText(r.spec)];
+      return [name, r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), tallyText(r.test), tallyText(r.spec),
+              r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
+    });
+    return sec("Chargers", list.length + (list.length === 1 ? " charger" : " chargers"), tbl(n ? "r-chn" : "r-chw",
+      n ? ["charger", "charger test", "PD Spec"] : ["charger", "VID:PID", "PD", "max offer", "charger test", "PD Spec", "exported", "firmware"], rows));
+  }
+  // A charger's page: its offers, the charger-test report (the card, its steps and Deep block) and the PD Spec report. o: {narrow, raw (the JSON's address)}.
+  function chargerHtml(f, o) {
+    o = o || {};
+    var n = !!o.narrow, c = Object.assign({}, f.card || {}), sp = f.pdspec || null, words = (c.list && c.list.pdos) || [];
+    if (f.deep) c.deep = f.deep;
+    var r = chargerRow(f), lists = f.lists || [];
+    if (sp) withWords(sp);   // the caps rules read the checks' words
+    var out = idb(r.name, [r.id, r.rev, r.w ? r.w + "W" : "", f.exported ? "exported " + f.exported : ""].filter(Boolean).join(", "));
+    out += words.length ? offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
+      lists: lists.length > 1 ? lists.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null })
+      : sec("Offers", "not recorded", hint("The card holds no PDO list."));
+    out += idb("Charger test", "card #" + c.no + (c.level ? ", " + c.level + " run" : ""));
+    out += cardReportHtml(c, { tier: "full", narrow: n, cardSteps: f.steps || null, listW: lists.map(function (t) { return t.w; }) });
+    out += idb("PD Spec", sp ? "the K2's run of this charger" : "no run recorded");
+    out += sp ? specReportHtml(sp, { tier: "full", narrow: n, charger: r.name }) : hint("No PD Spec run was exported with this charger.");
+    if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page, as tools/charger_export.py wrote it.</p>';
+    return out;
+  }
+
   // ---- results read from the K2 as share texts ------------------------------------------------------------------------------------
   var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
   function b64url(b) {
@@ -996,7 +1070,8 @@ var K2Report = (function () {
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
     cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
-    chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa
+    chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
+    fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, chargersHtml: chargersHtml, chargerHtml: chargerHtml
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Report;
