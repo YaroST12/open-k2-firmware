@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+"use strict";
+// The charger file of the site's /chargers/ page (docs/charger-tests/<slug>/charger.json), one implementation for the dashboard's
+// Publish button, tools/charger_export.mjs and the charger-submission workflow (tools/charger_submission.mjs).
+// A file is {format: 2, lists: [entry]}: one entry per exported PDO list (the K2 keeps one card per list), each
+//   {exported: "YYYY-MM-DD", card (payload + list sidecar + provenance), steps, deep, lists (the sibling list sidecars), pdspec}.
+//   read(k2, no, opts)         one entry from a connected K2 (K2Proto.K2Remote), and a note about the PD Spec part
+//   merge(entry, old, force)   the file with the entry in: replaces its own list (fingerprint), adds a sibling list, refuses another
+//                              charger's file (Refused) unless force (which starts the file over)
+//   validate(file)             the errors of an untrusted file ([] = ok): known keys, types, ranges, sizes
+//   slugOf(card)               the folder name from the card's title
+// Loaded by k2.html as a script (window.K2ChargerFile) and by Node as a module.
+var K2ChargerFile = (function () {
+  function C() { return typeof K2Card !== "undefined" ? K2Card : require("../../docs/site/r/card.js"); }
+  function CS() { return typeof K2CardSteps !== "undefined" ? K2CardSteps : require("./cardsteps.js"); }
+  function D() { return typeof K2Deep !== "undefined" ? K2Deep : require("../../docs/site/r/deep.js"); }
+  function P() { return typeof K2Proto !== "undefined" ? K2Proto : require("./k2proto.js"); }
+
+  var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/, REPO = "YaroST12/open-k2-firmware";
+  var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
+
+  function Refused(msg) { var e = new Error(msg); e.name = "Refused"; e.refused = true; return e; }
+
+  // The K2's card title without its " N<no>" tail, lower case, dashes: "ANKER 100W N3" -> "anker-100w".
+  function slugOf(card) {
+    var t = C().title(card).replace(/\s+N\d+$/, "");
+    return t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "card-" + ((card && card.no) || 0);
+  }
+  function fpHex(v) {
+    if (typeof v === "number") return ("0000000" + (v >>> 0).toString(16).toUpperCase()).slice(-8);
+    return String(v || "").toUpperCase();
+  }
+  // A PD Spec run is this list's when its fingerprint (the cards' key: one per PDO list) is the card's.
+  function sameList(card, spec) { return !!(spec && spec.fp) && fpHex(spec.fp) === fpHex(card.fp); }
+  // What names the charger of an entry: its charger id (the list sidecar's sid) and the fingerprints of its sibling lists.
+  function chargerKeys(e) {
+    var sid = ((e.card || {}).list || {}).sid, fps = {};
+    fps[fpHex(e.card.fp)] = 1;
+    (e.lists || []).forEach(function (t) { if (t.fp) fps[fpHex(t.fp)] = 1; });
+    delete fps[""];
+    return { sid: sid === undefined ? null : sid, fps: fps };
+  }
+
+  // ---- wire (tools/k2_remote.py _card_* and pdspec_read_blob) -------------------------------------------------------------
+  function u16(p, i) { return p[i] | (p[i + 1] << 8); }
+  function u32(p, i) { return (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0; }
+  function cardsErr(what, code) { var e = new Error("cards " + what + ": the K2 answered " + code); e.cards = code; return e; }
+  async function cards(k2, req, what) {
+    var p = (await k2.link.call(P().CMD.CARDS, req)).payload;
+    if (!p.length) throw cardsErr(what, "nothing");
+    if (p[0]) throw cardsErr(what, p[0]);
+    return p;
+  }
+  function soft(e) {   // an older firmware or a card without the part: null, not an error
+    var S = P().STATUS;
+    if (e && e.cards !== undefined) return true;
+    return e instanceof P().RemoteError && (e.status === S.BAD_ARG || e.status === S.BAD_LENGTH);
+  }
+  async function cardNumbers(k2) {
+    var out = [], every = true;   // flags bit0: every list of a charger; an older K2 refuses the byte (BadLength)
+    for (var g = 0; g < 64; g++) {
+      var p;
+      try { p = await cards(k2, [0, out.length & 255].concat(every ? [1] : []), "list"); }
+      catch (e) {
+        if (every && e instanceof P().RemoteError && e.status === P().STATUS.BAD_LENGTH) { every = false; continue; }
+        throw e;
+      }
+      if (p.length < 3 || p.length < 3 + 2 * p[2]) throw new Error("cards list: short answer");
+      for (var i = 0; i < p[2]; i++) out.push(u16(p, 3 + 2 * i));
+      if (!p[2] || out.length >= p[1]) break;
+    }
+    return out;
+  }
+  async function cardPayload(k2, no) {
+    var raw = [];
+    for (var k = 0; k < CARD_CHUNKS; k++) {
+      var p = await cards(k2, [1, no & 255, (no >> 8) & 255, k], "get");
+      raw = raw.concat(Array.prototype.slice.call(p, 2));
+      if (p.length - 2 < CHUNK) break;   // a short chunk is the last one
+    }
+    return C().decodePayload(new Uint8Array(raw));
+  }
+  async function cardTag(k2, no) {
+    var p;
+    try { p = await cards(k2, [6, no & 255, (no >> 8) & 255], "tag"); } catch (e) { if (soft(e)) return null; throw e; }
+    if (p.length < 14 || p.length < 14 + 4 * p[2]) return null;
+    var pdos = [];
+    for (var i = 0; i < p[2]; i++) pdos.push(u32(p, 14 + 4 * i));
+    return { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: u32(p, 4), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
+  }
+  async function pdSpecBlob(k2) {
+    var out = [], total = null;
+    for (var g = 0; g < 256 && (total === null || out.length < total); g++) {
+      var off = out.length, p = (await k2.link.call(P().CMD.PD_SPEC, [2, off & 255, off >> 8])).payload;
+      if (p.length < 5 || p.length < 5 + p[4]) throw new Error("pd-spec read: short answer");
+      total = u16(p, 2);
+      if (!p[4]) break;
+      for (var i = 0; i < p[4]; i++) out.push(p[5 + i]);
+    }
+    return new Uint8Array(out);
+  }
+  function today() {
+    var d = new Date(), z = function (n) { return (n < 10 ? "0" : "") + n; };
+    return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate());
+  }
+
+  // One list entry from the K2 and a note about the PD Spec part (null: nothing to say). opts: {pdspec: "auto"|"yes"|"no", today}.
+  // The K2 keeps only its last PD Spec run: auto takes it when its fingerprint is this list's, yes takes it anyway.
+  async function read(k2, no, opts) {
+    opts = opts || {};
+    var mode = opts.pdspec || "auto";
+    var card = await cardPayload(k2, no), tag = await cardTag(k2, no);
+    if (tag) card.list = tag;
+    var pv = await k2.cardsProv(no, 0);   // what the results were made with: the test's build and cable, the PD Spec section's own
+    card.fw_hash = card.fw === undefined ? null : card.fw;
+    card.fw = pv ? pv.fw : null;
+    card.cable_seen = pv ? pv.cable_seen : null;
+    card.pd_spec = await k2.cardsProv(no, 1);
+    var steps = await k2.cardsSteps(no), deep = await k2.cardsDeep(no), lists = [];
+    if (tag) {
+      var nos = await cardNumbers(k2);
+      for (var i = 0; i < nos.length; i++) {
+        var t = nos[i] === card.no ? tag : await cardTag(k2, nos[i]);
+        if (t && t.sid === tag.sid) lists.push(Object.assign({}, t, { no: nos[i] }));
+      }
+    }
+    var e = { exported: opts.today || today(), card: card, steps: steps ? CS().decodeSteps(steps) : null,
+              deep: deep ? D().decode(deep, card.ranges || [], C().REASONS) : null, lists: lists, pdspec: null };
+    var note = null;
+    if (mode !== "no") {
+      var blob = await pdSpecBlob(k2), spec = blob.length ? P().decodePdSpecBlob(blob) : null;
+      if (!spec) note = "no PD Spec run on the K2";
+      else if (mode === "yes" || sameList(card, spec)) {
+        e.pdspec = spec;
+        if (!sameList(card, spec)) note = "PD Spec run kept although its fingerprint is not this list's (--pdspec yes)";
+      } else if (!spec.fp) note = "the K2's last PD Spec run names no charger (an older build): left out; --pdspec yes keeps it";
+      else note = "the K2's last PD Spec run is another list's or charger's (fingerprint differs): left out; --pdspec yes keeps it";
+    }
+    return { entry: e, note: note };
+  }
+
+  // Whether a charger file holds the entry's charger: the same charger id, or a fingerprint among the sibling lists.
+  function holds(file, entry) {
+    var k = chargerKeys(entry);
+    return ((file && file.lists) || []).some(function (e) {
+      var o = chargerKeys(e);
+      return (k.sid !== null && o.sid === k.sid) || Object.keys(k.fps).some(function (f) { return o.fps[f]; });
+    });
+  }
+  // The folder for an entry: the <base> or <base>-N folder that already holds this charger, else the first free one (two chargers
+  // with one title). read(slug) -> the file there or null. -> {slug, old}
+  var MAX_SUFFIX = 99;
+  function place(entry, base, read) {
+    var free = null;
+    for (var n = 1; n <= MAX_SUFFIX; n++) {
+      var s = n === 1 ? base : base + "-" + n, f = read(s);
+      if (!f) { if (free === null) free = s; continue; }
+      if (holds(f, entry)) return { slug: s, old: f };
+    }
+    if (free === null) throw Refused("no free folder for " + base);
+    return { slug: free, old: null };
+  }
+
+  // The charger file with entry in it: {file, note, action: {kind: "new"|"add"|"replace", fp}}. old: the file there now or null.
+  function merge(entry, old, force) {
+    var fp = fpHex(entry.card.fp);
+    if (force || !old) return { file: { format: FORMAT, lists: [entry] }, note: null, action: { kind: "new", fp: fp } };
+    var olds = (old.lists || []).slice();
+    if (!holds(old, entry)) throw Refused("the file holds another charger (fingerprint " + olds.map(function (e) { return fpHex(e.card.fp); }).join(", ") + ")");
+    var note = null, kind = "add";
+    for (var i = 0; i < olds.length; i++) {
+      var e = olds[i];
+      if (fpHex(e.card.fp) !== fp) continue;
+      if (entry.pdspec === null && e.pdspec && sameList(entry.card, e.pdspec)) {
+        entry.pdspec = e.pdspec;
+        note = "kept the PD Spec run already in the file";
+      }
+      olds[i] = entry;
+      kind = "replace";
+      break;
+    }
+    if (kind === "add") olds.push(entry);
+    return { file: { format: FORMAT, lists: olds }, note: note, action: { kind: kind, fp: fp } };
+  }
+
+  // ---- validation of an untrusted file ----------------------------------------------------------------------------------------
+  // Measured on real exports (2026-12-07): strings <= 86 chars, arrays <= 48 items, depth 9, about 2600 nodes a list.
+  var LIM = { lists: 16, siblings: 16, pdos: 16, str: 400, arr: 1024, depth: 16, nodes: 200000, key: 48 };
+  var KEY = /^[A-Za-z_][A-Za-z0-9_]*$/, BAD_KEYS = { __proto__: 1, constructor: 1, prototype: 1 };
+  var DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  function isInt(v, lo, hi) { return typeof v === "number" && Math.floor(v) === v && v >= lo && v <= hi; }
+  function validate(f) {
+    var errs = [], nodes = 0;
+    function err(at, m) { if (errs.length < 20) errs.push(at + ": " + m); }
+    function walk(v, at, d) {   // every value: JSON types only, bounded size, plain keys
+      if (++nodes > LIM.nodes) { if (nodes === LIM.nodes + 1) err("file", "too many values"); return; }
+      if (d > LIM.depth) return err(at, "nested too deep");
+      if (v === null || typeof v === "boolean") return;
+      if (typeof v === "number") { if (!isFinite(v)) err(at, "not a finite number"); return; }
+      if (typeof v === "string") { if (v.length > LIM.str) err(at, "string longer than " + LIM.str); return; }
+      if (Array.isArray(v)) {
+        if (v.length > LIM.arr) return err(at, "more than " + LIM.arr + " items");
+        for (var i = 0; i < v.length; i++) walk(v[i], at + "[" + i + "]", d + 1);
+        return;
+      }
+      if (!isObj(v)) return err(at, "not JSON");
+      Object.keys(v).forEach(function (k) {
+        if (k.length > LIM.key || !KEY.test(k) || BAD_KEYS[k]) err(at, "bad key");
+        else walk(v[k], at + "." + k, d + 1);
+      });
+    }
+    function only(o, at, keys) { Object.keys(o).forEach(function (k) { if (keys.indexOf(k) < 0) err(at, "unknown key " + JSON.stringify(k.slice(0, 40))); }); }
+    function strOrNull(v, at, n) { if (v !== null && v !== undefined && (typeof v !== "string" || v.length > n)) err(at, "not a string of at most " + n); }
+    function tag(t, at, sibling) {
+      if (!isObj(t)) return err(at, "not an object");
+      only(t, at, ["cls", "n", "fp", "sid", "w", "pdos"].concat(sibling ? ["no"] : []));
+      if (typeof t.cls !== "string" || t.cls.length > 12) err(at + ".cls", "not a cable class");
+      if (!isInt(t.n, 0, LIM.pdos)) err(at + ".n", "out of range");
+      if (!isInt(t.fp, 0, 0xFFFFFFFF) || !isInt(t.sid, 0, 0xFFFFFFFF)) err(at, "fp / sid not a u32");
+      if (!isInt(t.w, 0, 0xFFFF)) err(at + ".w", "out of range");
+      if (!Array.isArray(t.pdos) || t.pdos.length > LIM.pdos || !t.pdos.every(function (w) { return isInt(w, 0, 0xFFFFFFFF); })) err(at + ".pdos", "not PDO words");
+      if (sibling && !isInt(t.no, 0, 0xFFFF)) err(at + ".no", "not a card number");
+    }
+    function prov(p, at) {
+      if (p === null || p === undefined) return;
+      if (!isObj(p)) return err(at, "not an object");
+      only(p, at, ["fw", "cable_seen"]);
+      strOrNull(p.fw, at + ".fw", 40);
+      if (p.cable_seen !== null && p.cable_seen !== undefined && !isObj(p.cable_seen)) err(at + ".cable_seen", "not an object");
+    }
+    if (!isObj(f)) return ["file: not a JSON object"];
+    walk(f, "file", 0);
+    if (errs.length) return errs;
+    only(f, "file", ["format", "lists"]);
+    if (f.format !== FORMAT) err("file.format", "not " + FORMAT);
+    if (!Array.isArray(f.lists) || !f.lists.length || f.lists.length > LIM.lists) return errs.concat(["file.lists: 1.." + LIM.lists + " lists"]);
+    f.lists.forEach(function (e, i) {
+      var at = "lists[" + i + "]";
+      if (!isObj(e)) return err(at, "not an object");
+      only(e, at, ["exported", "card", "steps", "deep", "lists", "pdspec"]);
+      if (typeof e.exported !== "string" || !DATE.test(e.exported)) err(at + ".exported", "not a YYYY-MM-DD date");
+      var c = e.card;
+      if (!isObj(c)) return err(at + ".card", "not an object");
+      if (typeof c.fp !== "string" || !/^[0-9A-F]{8}$/.test(c.fp)) err(at + ".card.fp", "not 8 hex digits");
+      if (!isInt(c.no, 0, 0xFFFF)) err(at + ".card.no", "not a card number");
+      ["vid", "pid", "pdp_w"].forEach(function (k) { if (c[k] !== undefined && c[k] !== null && !isInt(c[k], 0, 0xFFFF)) err(at + ".card." + k, "out of range"); });
+      strOrNull(c.name, at + ".card.name", 20);
+      strOrNull(c.brand, at + ".card.brand", 40);
+      strOrNull(c.fw, at + ".card.fw", 40);
+      strOrNull(c.fw_hash, at + ".card.fw_hash", 40);
+      if (c.list !== undefined) tag(c.list, at + ".card.list", false);
+      prov({ fw: c.fw, cable_seen: c.cable_seen }, at + ".card");
+      prov(c.pd_spec, at + ".card.pd_spec");
+      if (e.steps !== null && !isObj(e.steps) && !Array.isArray(e.steps)) err(at + ".steps", "not steps");
+      if (e.deep !== null && !isObj(e.deep)) err(at + ".deep", "not a Deep block");
+      if (!Array.isArray(e.lists) || e.lists.length > LIM.siblings) err(at + ".lists", "0.." + LIM.siblings + " list sidecars");
+      else e.lists.forEach(function (t, j) { tag(t, at + ".lists[" + j + "]", true); });
+      if (e.pdspec !== null) {
+        if (!isObj(e.pdspec)) err(at + ".pdspec", "not a PD Spec run");
+        else {
+          if (e.pdspec.fp !== null && e.pdspec.fp !== undefined && !isInt(e.pdspec.fp, 0, 0xFFFFFFFF)) err(at + ".pdspec.fp", "not a u32");
+          var t = e.pdspec.tally;
+          if (t !== undefined && (!isObj(t) || ["pass", "fail", "skip"].some(function (k) { return t[k] !== undefined && !isInt(t[k], 0, 0xFFFF); }))) err(at + ".pdspec.tally", "not counts");
+        }
+      }
+    });
+    if (!errs.length) {   // one charger per file: every list shares the charger id or a sibling fingerprint with the first
+      var k0 = chargerKeys(f.lists[0]);
+      f.lists.slice(1).forEach(function (e, i) {
+        var k = chargerKeys(e);
+        if (!((k0.sid !== null && k.sid === k0.sid) || Object.keys(k.fps).some(function (x) { return k0.fps[x]; }))) err("lists[" + (i + 1) + "]", "another charger");
+      });
+      var seen = {};
+      f.lists.forEach(function (e, i) { var x = fpHex(e.card.fp); if (seen[x]) err("lists[" + i + "]", "the same list twice"); seen[x] = 1; });
+    }
+    return errs;
+  }
+
+  // The dashboard's download name and the prefilled "Add charger" issue.
+  function fileName(entry) { return slugOf(entry.card) + "-card" + entry.card.no + ".json"; }
+  function issueUrl(repo, entry) {
+    return "https://github.com/" + repo + "/issues/new?template=add-charger.yml&title=" +
+      encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, ""));
+  }
+
+  return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
+           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, validate: validate, fileName: fileName, issueUrl: issueUrl,
+           cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob };
+})();
+
+if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;

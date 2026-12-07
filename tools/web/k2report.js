@@ -982,7 +982,7 @@ var K2Report = (function () {
   }
 
 
-  // ---- the site's /chargers/ pages: one file per charger (tools/charger_export.py), {lists: [one entry per exported PDO list:
+  // ---- the site's /chargers/ pages: one file per charger (tools/web/chargerfile.js), {lists: [one entry per exported PDO list:
   // card, steps, deep, lists (the sibling list sidecars), pdspec, exported]} ----------------------------------------------------
   function chargerName(card) { return C().title(card).replace(/ N\d+$/, ""); }
   function tallyText(t, n) {   // narrow: one count per line
@@ -1022,7 +1022,7 @@ var K2Report = (function () {
   function chargersHtml(list, o) {
     o = o || {};
     var n = !!o.narrow, href = o.href || function (s) { return "?c=" + encodeURIComponent(s); };
-    if (!list.length) return sec("Chargers", "none yet", '<p class="r-welcome">No charger has been exported yet: run tools/charger_export.py after a test.</p>');
+    if (!list.length) return sec("Chargers", "none yet", '<p class="r-welcome">No charger has been exported yet: publish one from the dashboard (Charger library, Publish).</p>');
     var rows = list.map(function (x) {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
@@ -1056,7 +1056,7 @@ var K2Report = (function () {
     var n = !!o.narrow, r = chargerRow(f);
     var out = idb(r.name, [r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists")].filter(Boolean).join(", "));
     (f.lists || []).forEach(function (e, i) { out += chargerListHtml(e, i, r.name, n); });
-    if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page, as tools/charger_export.py wrote it.</p>';
+    if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page.</p>';
     return out;
   }
 

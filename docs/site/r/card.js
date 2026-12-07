@@ -1305,7 +1305,7 @@ var K2Card = (function () {
     expandCardV2: expandCardV2, expandEmkV2: expandEmkV2, BitReader: BitReader,
     decodePayload: decodePayload, decodeRecord: decodeRecord, parseLink: parseLink, splitLink: splitLink,
     badges: badges, sections: sections, header: header, title: title, view: view, OEM_LEVELS: OEM_LEVELS, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels,
-    rangeVerdict: rangeVerdict, volts: volts, BRANDS: BRANDS
+    rangeVerdict: rangeVerdict, volts: volts, BRANDS: BRANDS, REASONS: REASONS
   };
 })();
 

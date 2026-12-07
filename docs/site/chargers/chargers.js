@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 "use strict";
 // The chargers page (/chargers/): index.json lists the slugs (tools/charger_index.py, make site), each <slug>/charger.json is one
-// charger as tools/charger_export.py wrote it. Without ?c= the page lists every charger; with ?c=<slug> it draws that charger
+// charger as tools/web/chargerfile.js wrote it. Without ?c= the page lists every charger; with ?c=<slug> it draws that charger
 // with the dashboard's renderer (K2Report.chargersHtml / chargerHtml). Every value is escaped by the renderer.
 (function () {
   var $ = function (id) { return document.getElementById(id); };

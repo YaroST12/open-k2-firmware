@@ -1,0 +1,62 @@
+# "Add charger" issues (.github/ISSUE_TEMPLATE/add-charger.yml): tools/charger_submission.mjs reads the event from
+# $GITHUB_EVENT_PATH; no issue text reaches a shell.
+#   opened / edited  -> preview: check the attached charger file, comment a preview or the errors. Never commits.
+#   labeled approved -> publish: the same file (sha256 of the newest preview) merged into docs/charger-tests/<slug>/charger.json
+#                       on the latest main, pushed, the issue closed. Labels need triage; the script also checks who added it.
+# A push made with the workflow token starts no workflow, so publish dispatches pages.yml on main (needs actions: write), as
+# release.yml does.
+# Repo setup: the labels "charger-submission" and "approved" exist; main accepts pushes from github-actions[bot].
+name: charger-submission
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions: {}
+
+jobs:
+  preview:
+    if: github.event.action != 'labeled' && contains(github.event.issue.labels.*.name, 'charger-submission')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: charger-preview-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the file and comment a preview
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/charger_submission.mjs preview
+
+  publish:
+    if: github.event.action == 'labeled' && github.event.label.name == 'approved' && contains(github.event.issue.labels.*.name, 'charger-submission')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    concurrency:
+      group: charger-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Merge the file into main and push
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/charger_submission.mjs commit
