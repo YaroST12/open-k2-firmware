@@ -67,9 +67,14 @@ Early early(bootmode::Mode keys, bool warm) {
     // of its capabilities (measured: the look at 136 ms uptime, hardware 2026-11-09). Chip, Ra, spoof and the bring-up loop run
     // before the slow init; the loop also gives the verdict (k2/core/rd_intent.hpp judge): no source, no capabilities = released.
     const bool comeback = rdcomeback::pending();
-    if (comeback) {
+    // A + boot that took a saved e-marker read (rdcomeback::begin): the same early start. Armed in late() the sniff came ~1.5 s
+    // after VBUS, past the charger's SOP' look, and held Auto-CRC off over its capabilities (hardware 2026-12-07: + held = the
+    // charger cut VBUS on every boot until + was let go).
+    const bool emk_key = !comeback && rdcomeback::found().kind == rdintent::IntentKind::EmarkerRead;
+    if (comeback || emk_key) {
         fusb302::init();
-        rdcomeback::arm();
+        if (comeback) rdcomeback::arm();
+        else fusb302::arm_attach_sniff();
         self_power_bringup();
         return {mode, true};
     }
@@ -85,7 +90,6 @@ Early early(bootmode::Mode keys, bool warm) {
 void late(const Early& e) {
     if (e.comeback) return;   // early() did both
     fusb302::init();
-    if (rdcomeback::found().kind == rdintent::IntentKind::EmarkerRead) fusb302::arm_attach_sniff();
     if (fusb302::self_powered()) self_power_bringup();   // before the slow init that follows: the charger feeds this boot
 }
 

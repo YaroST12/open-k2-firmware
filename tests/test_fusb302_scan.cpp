@@ -1494,6 +1494,29 @@ void test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc(
     CHECK_EQ(unsigned(g_reg[0x07] & 0x01u), 1u);             // ENSOP1 on for spoof
     fusb302::set_sop_prime_hook(nullptr);
     end_start_test();
+
+    // 3. Caps first, during the hold (a + boot that took a saved e-marker read, armed late): that copy had no GoodCRC, so the
+    // K2 must not answer it (a Request to a source still resending capabilities: Hard Reset, VBUS cut). Auto-CRC comes on
+    // and the resend gets the Request.
+    reset_world();
+    fusb302::init();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    fusb302::arm_attach_sniff();
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // held off
+    g_txfifo.clear();
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), true);
+    CHECK_EQ(request_on_the_wire(), false);
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC on for the resend
+    send_caps_5v3a();
+    int passes3 = 0;
+    while (passes3 < 10 && !request_on_the_wire()) { g_ms += 1; fusb302::service(); ++passes3; }
+    CHECK_EQ(request_on_the_wire(), true);
+    end_start_test();
 }
 
 void test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn() {

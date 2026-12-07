@@ -230,7 +230,8 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     // main loop, not from here); a key released sooner goes straight to the UI. A marker's comeback has no key and never shows it.
     // The threshold counts from reset (the uptime clock starts there), not from this line.
     if (k2::bootmode::self_powered(keys_mode)) {
-        g_bootscreen.start(0);
+        // A + boot that took a saved e-marker read lands on Cable; the user holds + until it shows, so no QR over it.
+        if (k2::rdcomeback::found().kind != k2::rdintent::IntentKind::EmarkerRead) g_bootscreen.start(0);
         g_loop.boot_key_swallow = true;
         g_loop.boot_key = keys_mode == k2::bootmode::Mode::OkRdCc1 ? Button::Ok : Button::Plus;
     }
