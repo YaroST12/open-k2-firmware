@@ -345,8 +345,8 @@ K2_HOT bool transmit_inline(const pd::TxMsg& m) {
     pdtrace::TxResult res = pdtrace::TxResult::Inline;
     std::uint8_t last_ia = 0;
     // A 30-byte frame takes ~1.2 ms on the wire; the answer comes tens of ms later. The wait is timed on the microsecond
-    // clock: delay_ms(1) lasts ~2.7 ms (delay_us is a deliberately long nop loop), so a loop of four of them blocked the
-    // main loop for ~11.8 ms while the log said 4 ms (laptop recording 2026-11-13). Polls are 250 nominal us apart.
+    // clock: before 2026-12-07 delay_ms(1) lasted ~2.7 ms (a nop loop), so four of them blocked the main loop for ~11.8 ms
+    // while the log said 4 ms (laptop recording 2026-11-13). Polls are 250 us apart.
     constexpr std::uint32_t kWaitUs = 4000;
     while (std::uint32_t(systick::micros() - g_st.tx_start_us) < kWaitUs) {
         systick::delay_us(250);
@@ -409,7 +409,7 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
     int waited = 0;
     const std::uint8_t sent_id = std::uint8_t((header >> 9) & 7);
     bool peek = !g_st.rx_held.valid;   // a frame already held stays first: nothing is read past it
-    for (int t = 0; t < 40; t++) {  // 40 passes of 1 ms plus the ~1.9 ms bit-banged read each (~117 ms on the Black Box); the chip's 3 retries end far sooner
+    for (int t = 0; t < 40; t++) {  // 40 passes of 1 ms plus the bit-banged read each (~117 ms on the Black Box with the old long delay_ms); the chip's 3 retries end far sooner
         delay_ms(1);
         waited = t + 1;
         std::uint8_t ia = 0;

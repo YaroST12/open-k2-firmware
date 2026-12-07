@@ -38,7 +38,7 @@ namespace {
 std::vector<std::string> g_log;        // ordered: GPIO and chip register events
 std::vector<std::string> g_usb_fmt;    // the raw K2LOG format strings (usb::log_fmt), for fixed-text-in-format checks
 std::uint32_t g_ms = 1000;
-unsigned g_delay_ms_calls = 0;   // systick::delay_ms() calls (it lasts ~2.7 ms on the chip: a timed wait must not use it)
+unsigned g_delay_ms_calls = 0;   // systick::delay_ms() calls (a blocking wait: a stepped state machine must not use it)
 bool g_pin[3];                          // PC13, PC14, PC15
 std::uint8_t g_reg[256];
 int g_line_mv = 1600;   // level of the measured line when STATUS0.COMP is armed (a source Rp over a sink Rd)
