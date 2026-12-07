@@ -5,6 +5,7 @@ decoders, the PD Spec run kept only for its own charger, the slug from the card'
 import datetime
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -233,6 +234,20 @@ class Index(unittest.TestCase):
                     f.write(body)
                 with self.assertRaises(SystemExit, msg=name):
                     charger_index.stage(os.path.join(td, "data"), os.path.join(td, "out"))
+
+
+class Golden(unittest.TestCase):
+    """The node port (tools/web/chargerfile.js) is pinned to tests/fixtures/charger_export_golden.json; this keeps the fixture what
+    this tool makes, so the two cannot drift. A deliberate change: python3 tests/charger_golden.py, then fix the JS until
+    tests/test_chargerfile.mjs passes."""
+
+    @unittest.skipUnless(shutil.which("g++"), "needs a host g++ (the v3 PD Spec blob)")
+    def test_fixture_is_this_tools_output(self):
+        import charger_golden
+        with open(charger_golden.FIXTURE) as f:
+            want = json.load(f)
+        self.assertEqual(json.loads(json.dumps(charger_golden.golden(), sort_keys=True)), want,
+                         "charger_export.py and tests/fixtures/charger_export_golden.json differ: see tests/charger_golden.py")
 
 
 if __name__ == "__main__":

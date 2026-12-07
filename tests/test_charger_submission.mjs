@@ -93,17 +93,30 @@ test("a bad file, no file, two files: an error comment", async () => {
   }
 });
 
-test("another charger under the same folder name is refused at preview", async () => {
-  const r = repo("other"), f = JSON.parse(fx("bench-100w"));
-  f.lists = [f.lists[0]];
-  f.lists[0].card.name = "Desk 65W";   // same slug as the published desk-65w, another charger
-  f.lists[0].lists = [];
-  f.lists[0].card.list.sid = 99;
-  f.lists[0].card.fp = "0BADBEEF";   // the fixtures share one fingerprint
-  const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) });
-  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(URL1), sender: { login: "a" } } }));
-  assert.equal(out.preview, false);
-  assert.match(said(w)[0], /another charger/);
+test("another charger with the same title goes to <slug>-2, its sibling list follows it, the first charger keeps its folder", async () => {
+  const r = repo("other"), b = JSON.parse(fx("bench-100w"));
+  const twin = (fp, no) => {   // a charger titled like the published desk-65w (sid 99), one list
+    const e = structuredClone(b.lists[0]);
+    e.card.name = "Desk 65W"; e.card.fp = fp; e.card.no = no; e.card.list.sid = 99; e.card.list.fp = parseInt(fp, 16); e.lists = [];
+    return { format: 2, lists: [e] };
+  };
+  const publish = async (f) => {
+    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(URL1), sender: { login: "maint" } };
+    const pv = await S.run(Object.assign(w, { mode: "preview", event: Object.assign({ action: "opened" }, ev) }));
+    assert.equal(pv.preview, true, said(w)[0]);
+    assert.equal((await S.run(Object.assign(w, { mode: "commit", event: Object.assign({ action: "labeled", label: { name: S.APPROVED } }, ev) }))).committed, true);
+    return said(w)[0];
+  };
+  const p1 = await publish(twin("0BADBEEF", 4));
+  assert.match(p1, /docs\/charger-tests\/desk-65w-2\/charger\.json/);
+  assert.match(p1, /another charger holds `desk-65w`/);
+  const p2 = await publish(twin("0BADBEE2", 5));   // a sibling list (same charger id) of the second charger
+  assert.match(p2, /desk-65w-2\/charger\.json`, adds list/);
+  const show = (s) => JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/" + s + "/charger.json"]));
+  assert.deepEqual(show("desk-65w-2").lists.map((e) => e.card.fp), ["0BADBEEF", "0BADBEE2"]);
+  assert.deepEqual(show("desk-65w"), JSON.parse(fx("desk-65w")), "the first charger untouched");
+  const p3 = await publish(JSON.parse(fx("desk-65w")));   // the first charger again: its own folder
+  assert.match(p3, /desk-65w\/charger\.json`, replaces list/);
 });
 
 test("approved: merged on the latest main, pushed, commented, closed, pages dispatched", async () => {

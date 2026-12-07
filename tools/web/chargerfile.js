@@ -140,16 +140,34 @@ var K2ChargerFile = (function () {
     return { entry: e, note: note };
   }
 
+  // Whether a charger file holds the entry's charger: the same charger id, or a fingerprint among the sibling lists.
+  function holds(file, entry) {
+    var k = chargerKeys(entry);
+    return ((file && file.lists) || []).some(function (e) {
+      var o = chargerKeys(e);
+      return (k.sid !== null && o.sid === k.sid) || Object.keys(k.fps).some(function (f) { return o.fps[f]; });
+    });
+  }
+  // The folder for an entry: the <base> or <base>-N folder that already holds this charger, else the first free one (two chargers
+  // with one title). read(slug) -> the file there or null. -> {slug, old}
+  var MAX_SUFFIX = 99;
+  function place(entry, base, read) {
+    var free = null;
+    for (var n = 1; n <= MAX_SUFFIX; n++) {
+      var s = n === 1 ? base : base + "-" + n, f = read(s);
+      if (!f) { if (free === null) free = s; continue; }
+      if (holds(f, entry)) return { slug: s, old: f };
+    }
+    if (free === null) throw Refused("no free folder for " + base);
+    return { slug: free, old: null };
+  }
+
   // The charger file with entry in it: {file, note, action: {kind: "new"|"add"|"replace", fp}}. old: the file there now or null.
   function merge(entry, old, force) {
     var fp = fpHex(entry.card.fp);
     if (force || !old) return { file: { format: FORMAT, lists: [entry] }, note: null, action: { kind: "new", fp: fp } };
-    var k = chargerKeys(entry), olds = (old.lists || []).slice();
-    var ours = olds.some(function (e) {
-      var o = chargerKeys(e);
-      return (k.sid !== null && o.sid === k.sid) || Object.keys(k.fps).some(function (f) { return o.fps[f]; });
-    });
-    if (!ours) throw Refused("the file holds another charger (fingerprint " + olds.map(function (e) { return fpHex(e.card.fp); }).join(", ") + ")");
+    var olds = (old.lists || []).slice();
+    if (!holds(old, entry)) throw Refused("the file holds another charger (fingerprint " + olds.map(function (e) { return fpHex(e.card.fp); }).join(", ") + ")");
     var note = null, kind = "add";
     for (var i = 0; i < olds.length; i++) {
       var e = olds[i];
@@ -268,7 +286,7 @@ var K2ChargerFile = (function () {
   }
 
   return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
-           chargerKeys: chargerKeys, read: read, merge: merge, validate: validate, fileName: fileName, issueUrl: issueUrl,
+           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob };
 })();
 

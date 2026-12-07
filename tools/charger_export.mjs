@@ -3,7 +3,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Merge a charger file the dashboard's Publish button saved into docs/charger-tests/<slug>/charger.json (the site's /chargers/
 // page), with the rules of the charger-submission workflow (tools/web/chargerfile.js): an entry replaces its own list (same
-// fingerprint), adds a sibling list of the same charger, and another charger's file is refused unless --force starts it over.
+// fingerprint), adds a sibling list of the same charger; another charger of the same title gets <slug>-2, -3...; with --slug the
+// folder is fixed and another charger's file is refused unless --force starts it over.
 //   node tools/charger_export.mjs <saved.json> [--slug baseus-140w] [--force] [--out-dir docs/charger-tests]
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
@@ -30,9 +31,11 @@ export function main(argv, out = console) {
   try { sub = JSON.parse(readFileSync(a.file, "utf8")); } catch (e) { out.error(a.file + ": " + e.message); return 1; }
   const errs = F.validate(sub);
   if (errs.length) { out.error(a.file + ": not a charger file:\n  " + errs.join("\n  ")); return 1; }
-  const slug = a.slug || F.slugOf(sub.lists[0].card), dest = path.join(a.outDir, slug, F.FILE);
-  let file = null;
-  if (existsSync(dest)) file = JSON.parse(readFileSync(dest, "utf8"));
+  const read = (s) => { const p = path.join(a.outDir, s, F.FILE); return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : null; };
+  // no --slug: this charger's <slug> or <slug>-N folder, else the first free one (the workflow's rule); --slug: that folder only
+  const at = a.slug ? { slug: a.slug, old: read(a.slug) } : F.place(sub.lists[0], F.slugOf(sub.lists[0].card), read);
+  const slug = at.slug, dest = path.join(a.outDir, slug, F.FILE);
+  let file = at.old;
   const notes = [];
   try {
     sub.lists.forEach((e, i) => { const r = F.merge(e, file, a.force && i === 0); file = r.file; if (r.note) notes.push(r.note); });

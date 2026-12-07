@@ -59,26 +59,31 @@ export function check(buf, root) {
   try { return merged(sub, sha, root); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
 }
 function merged(sub, sha, root) {
-  const slug = F.slugOf(sub.lists[0].card);
-  if (!F.SLUG.test(slug) || slug.length > 60) return { ok: false, sha, errors: ["no usable folder name from the card title"] };
-  const dest = path.join(root, DATA, slug, F.FILE);
-  let file = null;
-  if (existsSync(dest)) {
-    try { file = JSON.parse(readFileSync(dest, "utf8")); } catch (e) { return { ok: false, sha, errors: [DATA + "/" + slug + " is not readable JSON"] }; }
-  }
+  const base = F.slugOf(sub.lists[0].card);
+  if (!F.SLUG.test(base) || base.length > 60) return { ok: false, sha, errors: ["no usable folder name from the card title"] };
+  const read = (s) => {
+    const p = path.join(root, DATA, s, F.FILE);
+    if (!existsSync(p)) return null;
+    try { return JSON.parse(readFileSync(p, "utf8")); } catch (e) { throw new Error(DATA + "/" + s + " is not readable JSON"); }
+  };
+  // this charger's folder (<base> or <base>-N), else the first free one: another charger may already hold <base>
+  let at;
+  try { at = F.place(sub.lists[0], base, read); } catch (e) { if (!e.refused) throw e; return { ok: false, sha, errors: [e.message] }; }
+  const slug = at.slug, dest = path.join(root, DATA, slug, F.FILE);
+  let file = at.old;
   const actions = [];
   try {
     for (const e of JSON.parse(JSON.stringify(sub.lists))) { const r = F.merge(e, file, false); file = r.file; actions.push(r.action); }
   } catch (e) {
     if (!e.refused) throw e;
-    return { ok: false, sha, errors: [DATA + "/" + slug + ": " + e.message + "; a charger with the same name is already published"] };
+    return { ok: false, sha, errors: [DATA + "/" + slug + ": " + e.message] };
   }
   const errs = F.validate(file);
   if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
   catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, slug, dest, file, actions, sub, row };
+  return { ok: true, sha, slug, base, dest, file, actions, sub, row };
 }
 
 export function previewBody(c) {
@@ -99,7 +104,7 @@ export function previewBody(c) {
     "Firmware: " + code(row.fw || "unknown"),
     "Cable seen: " + code(cableText(e0.card.cable_seen)),
     "Exported: " + code(row.exported),
-    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + ", " + act,
+    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + ", " + act + (c.slug !== c.base ? " (another charger holds " + code(c.base) + ")" : ""),
     "File sha256: " + code(c.sha, 64),
   ].map((l) => "- " + l).join("\n") + "\n\nA maintainer publishes it by adding the " + code(APPROVED) + " label.";
 }

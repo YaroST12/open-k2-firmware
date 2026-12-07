@@ -79,6 +79,20 @@ test("the merge says what it did", async () => {
   assert.equal(r3.action.fp, a.card.fp);
 });
 
+test("place: this charger's <slug> or <slug>-N folder, else the first free one", () => {
+  const b = fx("bench-100w"), mine = b.lists[1], other = plain(fx("desk-65w"));
+  other.lists[0].card.fp = "0BADBEEF"; other.lists[0].lists = []; delete other.lists[0].card.list;
+  const at = (folders) => F.place(mine, "x", (s) => folders[s] || null);
+  assert.deepEqual(at({}), { slug: "x", old: null });
+  assert.deepEqual(at({ x: other }), { slug: "x-2", old: null });
+  assert.equal(at({ x: other, "x-3": b }).slug, "x-3", "its own folder wins over a free one before it");
+  assert.equal(at({ x: other, "x-2": other, "x-4": other }).slug, "x-3", "the first gap");
+  assert.equal(at({ x: b, "x-2": b }).slug, "x");
+  const full = {}; for (let n = 1; n <= 99; n++) full[n === 1 ? "x" : "x-" + n] = other;
+  assert.throws(() => at(full), (e) => e.refused);
+  assert.ok(F.holds(b, mine) && !F.holds(other, mine) && !F.holds(null, mine));
+});
+
 test("auto keeps only this list's own run", () => {
   const card = { fp: "1A2B3C4D" };
   assert.ok(F.sameList(card, { fp: 0x1A2B3C4D }));
@@ -152,10 +166,14 @@ test("tools/charger_export.mjs merges a saved file: new, sibling, refresh, anoth
     const o = plain(fx("desk-65w"));
     o.lists[0].card.name = "Bench 100W"; o.lists[0].card.fp = "0BADBEEF"; o.lists[0].lists = []; delete o.lists[0].card.list;
     const other = put("c.json", o);
-    assert.equal(exportMain([other, "--out-dir", dir], out), 1);
+    assert.equal(exportMain([other, "--out-dir", dir], out), 0, "another charger of the same title: the next free folder");
+    assert.equal(read("bench-100w-2").lists[0].card.fp, "0BADBEEF");
+    assert.equal(exportMain([other, "--out-dir", dir], out), 0, "again: its own folder, refreshed");
+    assert.equal(read("bench-100w-2").lists.length, 1);
+    assert.deepEqual(read("bench-100w"), b, "the first charger untouched");
+    assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w"], out), 1, "--slug fixes the folder: refused there");
     assert.match(msgs.at(-1), /another charger/);
-    assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w-b"], out), 0);
-    assert.equal(exportMain([other, "--out-dir", dir, "--force"], out), 0);
+    assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w", "--force"], out), 0);
     assert.equal(read("bench-100w").lists[0].card.fp, "0BADBEEF");
     assert.equal(exportMain([put("d.json", { format: 2, lists: [] }), "--out-dir", dir], out), 1);
     assert.equal(exportMain([one, "--slug", "../x", "--out-dir", dir], out), 2);
