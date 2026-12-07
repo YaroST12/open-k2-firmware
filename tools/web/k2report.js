@@ -976,21 +976,41 @@ var K2Report = (function () {
   }
 
 
-  // ---- the site's /chargers/ pages: one file per charger (tools/charger_export.py: card, steps, deep, lists, pdspec, exported) ------
+  // ---- the site's /chargers/ pages: one file per charger (tools/charger_export.py), {lists: [one entry per exported PDO list:
+  // card, steps, deep, lists (the sibling list sidecars), pdspec, exported]} ----------------------------------------------------
   function chargerName(card) { return C().title(card).replace(/ N\d+$/, ""); }
   function tallyText(t, n) {   // narrow: one count per line
     if (!t) return dim("not run");
     return [(t.pass || 0) + " pass", t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail", (t.skip || 0) + " skip"]
       .map(function (x) { return n ? "<div>" + x + "</div>" : x; }).join(n ? "" : " ");
   }
-  // One index row's facts, all read from the file: the K2's title, the VID:PID or brand, the PD revision (the PD Spec run's, else
-  // the card's header field), the largest offer of the card's list (else the card's PDP), each part's tally, the export date, firmware.
+  function addTally(a, b) {
+    if (!b) return a;
+    a = a || { pass: 0, fail: 0, skip: 0 };
+    ["pass", "fail", "skip"].forEach(function (k) { a[k] += b[k] || 0; });
+    return a;
+  }
+  function listWatts(e) {
+    var c = e.card || {}, words = (c.list && c.list.pdos) || [];
+    return words.length ? pdpOf(words.map(pdoDecode)) : c.pdp_w || 0;
+  }
+  function listRev(e) {
+    var sp = e.pdspec;
+    return sp && sp.meta && sp.meta.revision_text ? "PD " + sp.meta.revision_text : C().pdRevision((e.card || {}).spec_rev);
+  }
+  // One index row, all read from the file: the first list's K2 title and VID:PID (or brand), its PD revision (the PD Spec run's,
+  // else the card's header field), the best offer over the lists, each part's tally summed over the lists, the newest export.
   function chargerRow(f) {
-    var c = f.card || {}, sp = f.pdspec || null, words = (c.list && c.list.pdos) || [];
-    var rev = sp && sp.meta && sp.meta.revision_text ? "PD " + sp.meta.revision_text : C().pdRevision(c.spec_rev);
-    var w = words.length ? pdpOf(words.map(pdoDecode)) : c.pdp_w || 0;
-    return { name: chargerName(c), id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "",
-             rev: rev, w: w, test: groupTally(c), spec: sp ? sp.tally : null, exported: f.exported || "", fw: fwOf(c) || fwOf(sp) || c.fw || "" };
+    var ls = f.lists || [], c = (ls[0] || {}).card || {}, newest = ls[0] || {}, r = { test: null, spec: null, w: 0 };
+    ls.forEach(function (e) {
+      r.test = addTally(r.test, groupTally(e.card || {}));
+      r.spec = addTally(r.spec, e.pdspec ? e.pdspec.tally : null);
+      r.w = Math.max(r.w, listWatts(e));
+      if ((e.exported || "") > (newest.exported || "")) newest = e;
+    });
+    var nc = newest.card || {};
+    return { name: chargerName(c), id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "", rev: ls.length ? listRev(ls[0]) : "",
+             lists: ls.length, w: r.w, test: r.test, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || nc.fw || "" };
   }
   // list: [{slug, file}] (file null when it did not load); o: {narrow, href(slug)}.
   function chargersHtml(list, o) {
@@ -1000,29 +1020,36 @@ var K2Report = (function () {
     var rows = list.map(function (x) {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
-      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>";
-      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : ""].filter(Boolean).join(", ")) + "</div>", tallyText(r.test, true), tallyText(r.spec, true)];
-      return [name, r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), tallyText(r.test), tallyText(r.spec),
+      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", nl = r.lists > 1 ? r.lists + " lists" : "";
+      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", tallyText(r.test, true), tallyText(r.spec, true)];
+      return [name + (nl ? " " + dim(nl) : ""), r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), tallyText(r.test), tallyText(r.spec),
               r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
     });
     return sec("Chargers", list.length + (list.length === 1 ? " charger" : " chargers"), tbl(n ? "r-chn" : "r-chw",
-      n ? ["charger", "charger test", "PD Spec"] : ["charger", "VID:PID", "PD", "max offer", "charger test", "PD Spec", "exported", "firmware"], rows));
+      n ? ["charger", "charger test", "PD Spec"] : ["charger", "VID:PID", "PD", "best offer", "charger test", "PD Spec", "exported", "firmware"], rows));
   }
-  // A charger's page: its offers, the charger-test report (the card, its steps and Deep block) and the PD Spec report. o: {narrow, raw (the JSON's address)}.
+  // One list of a charger: its offers, the charger-test report (the card, its steps and Deep block) and its PD Spec report.
+  function chargerListHtml(e, i, name, n) {
+    var c = Object.assign({}, e.card || {}), sp = e.pdspec || null, words = (c.list && c.list.pdos) || [], sib = e.lists || [];
+    if (e.deep) c.deep = e.deep;
+    if (sp) withWords(sp);   // the caps rules read the checks' words
+    var w = listWatts(e);
+    var out = idb("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : ""),
+                  ["card #" + c.no, c.level ? c.level + " run" : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
+    out += words.length ? offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
+      lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null })
+      : sec("Offers", "not recorded", hint("The card holds no PDO list."));
+    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
+    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, provenance: true })
+      : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
+    return out;
+  }
+  // A charger's page: a heading, then every exported list stacked. o: {narrow, raw (the JSON's address)}.
   function chargerHtml(f, o) {
     o = o || {};
-    var n = !!o.narrow, c = Object.assign({}, f.card || {}), sp = f.pdspec || null, words = (c.list && c.list.pdos) || [];
-    if (f.deep) c.deep = f.deep;
-    var r = chargerRow(f), lists = f.lists || [];
-    if (sp) withWords(sp);   // the caps rules read the checks' words
-    var out = idb(r.name, [r.id, r.rev, r.w ? r.w + "W" : "", f.exported ? "exported " + f.exported : ""].filter(Boolean).join(", "));
-    out += words.length ? offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
-      lists: lists.length > 1 ? lists.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null })
-      : sec("Offers", "not recorded", hint("The card holds no PDO list."));
-    out += idb("Charger test", "card #" + c.no + (c.level ? ", " + c.level + " run" : ""));
-    out += cardReportHtml(c, { tier: "full", narrow: n, cardSteps: f.steps || null, listW: lists.map(function (t) { return t.w; }) });
-    out += idb("PD Spec", sp ? "the K2's run of this charger" : "no run recorded");
-    out += sp ? specReportHtml(sp, { tier: "full", narrow: n, charger: r.name, provenance: true }) : hint("No PD Spec run was exported with this charger.");
+    var n = !!o.narrow, r = chargerRow(f);
+    var out = idb(r.name, [r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists")].filter(Boolean).join(", "));
+    (f.lists || []).forEach(function (e, i) { out += chargerListHtml(e, i, r.name, n); });
     if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page, as tools/charger_export.py wrote it.</p>';
     return out;
   }

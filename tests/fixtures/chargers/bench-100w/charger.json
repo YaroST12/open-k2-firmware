@@ -1,0 +1,1743 @@
+{
+ "format": 2,
+ "lists": [
+  {
+   "exported": "2026-12-08",
+   "card": {
+    "no": 3,
+    "name": "Bench 100W",
+    "fp": "1A2B3C4D",
+    "vid": 1452,
+    "pid": 4660,
+    "brand": "APPLE",
+    "runs": 2,
+    "boots": 7,
+    "uptime_s": 123,
+    "fw": "1.4.2-3-abcd1234",
+    "state": "Complete",
+    "reason": "",
+    "pdos": 5,
+    "spec_rev": 3,
+    "handover": "fell back",
+    "handover_ms": 1500,
+    "groups": {
+     "PD": {
+      "verdict": "pass",
+      "max_mv": 20000
+     },
+     "QC2": {
+      "verdict": "skip",
+      "reason": "not advertised"
+     },
+     "AFC": {
+      "verdict": "fail",
+      "max_mv": 9000,
+      "fail_mv": 12000,
+      "reason": "request failed",
+      "detail": 7,
+      "why": "no response"
+     },
+     "SCP": {
+      "verdict": "fail",
+      "reason": "voltage outside band",
+      "detail": 3,
+      "why": "no power monitor"
+     }
+    },
+    "ranges": [
+     {
+      "alg": "PPS (PD3.x)",
+      "lo_mv": 3300,
+      "hi_mv": 11000,
+      "max_mv": 11000,
+      "fail_mv": 0
+     },
+     {
+      "alg": "PPS (PD3.x)",
+      "lo_mv": 3300,
+      "hi_mv": 21000,
+      "max_mv": 13000,
+      "fail_mv": 15000
+     }
+    ],
+    "epr_levels": {},
+    "list": {
+     "cls": "5A",
+     "n": 1,
+     "fp": 439041101,
+     "sid": 7,
+     "w": 65,
+     "pdos": [
+      167874860
+     ]
+    },
+    "cable_seen": {
+     "kind": "emarker",
+     "vid": 11037,
+     "pid": 5394,
+     "vdos": [
+      402653184
+     ],
+     "max_current_a": 5,
+     "max_voltage_v": 50,
+     "max_power_w": 240,
+     "epr": true,
+     "active": false,
+     "speed": "USB 3.2 Gen2",
+     "name": null
+    }
+   },
+   "steps": [
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 1,
+     "flags": 0,
+     "pdo": 102700,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5030,
+     "ma": 3000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 2,
+     "flags": 0,
+     "pdo": 184620,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9010,
+     "ma": 3000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 3,
+     "flags": 0,
+     "pdo": 246060,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 12010,
+     "ma": 3000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 4,
+     "flags": 0,
+     "pdo": 307500,
+     "verdict": 2,
+     "mv": 15000,
+     "measured_mv": 15020,
+     "ma": 3000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 5,
+     "flags": 0,
+     "pdo": 410100,
+     "verdict": 2,
+     "mv": 20000,
+     "measured_mv": 19413,
+     "ma": 5000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3248759140,
+     "verdict": 2,
+     "mv": 3300,
+     "measured_mv": 3320,
+     "ma": 5000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3248759140,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5040,
+     "ma": 5000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3248759140,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8990,
+     "ma": 5000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3248759140,
+     "verdict": 2,
+     "mv": 13000,
+     "measured_mv": 12965,
+     "ma": 5000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3248759140,
+     "verdict": 3,
+     "mv": 21000,
+     "measured_mv": 19419,
+     "ma": 4750,
+     "reason": 41,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5040,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9020,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 12030,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 3600,
+     "measured_mv": 3620,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9010,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 11980,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 9000,
+     "measured_mv": 5010,
+     "ma": 0,
+     "reason": 33,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 8,
+     "group": 4,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9030,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 9,
+     "group": 5,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9020,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5010,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 3,
+     "mv": 10000,
+     "measured_mv": 5010,
+     "ma": 0,
+     "reason": 13,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 11,
+     "group": 7,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 3,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 12,
+     "detail": 13,
+     "tries": 0
+    },
+    {
+     "alg": 12,
+     "group": 8,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 3,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 12,
+     "detail": 13,
+     "tries": 0
+    },
+    {
+     "alg": 13,
+     "group": 9,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 3,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 12,
+     "detail": 13,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 3,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 12,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 15,
+     "group": 11,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 3,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 12,
+     "detail": 7,
+     "tries": 0
+    }
+   ],
+   "deep": {
+    "spec": {
+     "end": "done",
+     "why": null,
+     "unconfirmed": false,
+     "tally": {
+      "pass": 0,
+      "fail": 2,
+      "skip": 0,
+      "unverified": 1,
+      "pending": 29
+     },
+     "cells": [
+      {
+       "key": "accept_time",
+       "label": "Accept",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "ps_rdy_time",
+       "label": "PS_RDY time",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "src_start",
+       "label": "VBUS start",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "ps_rdy_early",
+       "label": "PS_RDY early",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "ps_rdy_low",
+       "label": "PS_RDY low",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "rise_time",
+       "label": "Rise time",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "fall_time",
+       "label": "Fall time",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "overshoot",
+       "label": "Overshoot",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "accuracy",
+       "label": "Accuracy",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_monotonic",
+       "label": "PPS monotonic",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_accuracy",
+       "label": "PPS accuracy",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_settle",
+       "label": "PPS settle",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_band",
+       "label": "PPS in band",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_ps_rdy",
+       "label": "PPS PS_RDY",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_overshoot",
+       "label": "PPS overshoot",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_transient",
+       "label": "PPS transient",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_status",
+       "label": "PPS_Status",
+       "unit": "count",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_status_time",
+       "label": "PPS_Status t",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "pps_track",
+       "label": "PPS tracking",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "avs_monotonic",
+       "label": "AVS monotonic",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "avs_accuracy",
+       "label": "AVS accuracy",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "avs_band",
+       "label": "AVS in band",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "avs_ps_rdy",
+       "label": "AVS PS_RDY",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "avs_overshoot",
+       "label": "AVS overshoot",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "avs_transient",
+       "label": "AVS transient",
+       "unit": "us",
+       "verdict": "pending"
+      },
+      {
+       "key": "avs_track",
+       "label": "AVS tracking",
+       "unit": "mv",
+       "verdict": "pending"
+      },
+      {
+       "key": "source_reset",
+       "label": "Source reset",
+       "unit": "count",
+       "verdict": "pending"
+      },
+      {
+       "key": "pdo_order",
+       "label": "PDO order",
+       "unit": "count",
+       "verdict": "fail",
+       "value": 1,
+       "value_text": "AVS after PPS",
+       "fails": 1,
+       "at_text": "PDO 7, rev 3.2"
+      },
+      {
+       "key": "pdp_fixed",
+       "label": "Fixed per PDP",
+       "unit": "count",
+       "verdict": "pending"
+      },
+      {
+       "key": "pdp_avs",
+       "label": "AVS per PDP",
+       "unit": "count",
+       "verdict": "fail",
+       "value": 8,
+       "value_text": "15-20V want 5A",
+       "fails": 1,
+       "at_text": "PDO 7"
+      },
+      {
+       "key": "pdp_pps",
+       "label": "PPS per PDP",
+       "unit": "count",
+       "verdict": "unverified",
+       "value": 1,
+       "value_text": "9V Prog barred",
+       "at_text": "PDO 6"
+      },
+      {
+       "key": "pdp_epr",
+       "label": "EPR per PDP",
+       "unit": "count",
+       "verdict": "pending"
+      }
+     ],
+     "split": {
+      "pps": true,
+      "avs": false
+     },
+     "ranges": [
+      {
+       "pos": 5,
+       "kind": "pps",
+       "tone": "fail",
+       "word": "shape",
+       "cells": [
+        {
+         "key": "pps_accuracy",
+         "label": "PPS accuracy",
+         "verdict": "pending"
+        },
+        {
+         "key": "pps_monotonic",
+         "label": "PPS monotonic",
+         "verdict": "pending"
+        },
+        {
+         "key": "pps_track",
+         "label": "PPS tracking",
+         "verdict": "pending"
+        },
+        {
+         "key": "pps_status",
+         "label": "PPS_Status",
+         "verdict": "pending"
+        },
+        {
+         "key": "pps_band",
+         "label": "PPS in band",
+         "verdict": "pass"
+        },
+        {
+         "key": "pps_settle",
+         "label": "PPS settle",
+         "verdict": "pending"
+        },
+        {
+         "key": "pps_ps_rdy",
+         "label": "PPS PS_RDY",
+         "verdict": "pending"
+        },
+        {
+         "key": "accept_time",
+         "label": "Accept",
+         "verdict": "pending"
+        },
+        {
+         "key": "pps_status_time",
+         "label": "PPS_Status t",
+         "verdict": "pending"
+        },
+        {
+         "key": "pps_overshoot",
+         "label": "PPS overshoot",
+         "verdict": "fail"
+        },
+        {
+         "key": "pps_transient",
+         "label": "PPS transient",
+         "verdict": "pending"
+        }
+       ]
+      },
+      {
+       "pos": 7,
+       "kind": "avs",
+       "tone": "pass",
+       "word": "spec",
+       "cells": [
+        {
+         "key": "avs_accuracy",
+         "label": "AVS accuracy",
+         "verdict": "pass"
+        },
+        {
+         "key": "avs_monotonic",
+         "label": "AVS monotonic",
+         "verdict": "pending"
+        },
+        {
+         "key": "avs_track",
+         "label": "AVS tracking",
+         "verdict": "pending"
+        },
+        {
+         "key": "avs_band",
+         "label": "AVS in band",
+         "verdict": "pending"
+        },
+        {
+         "key": "avs_ps_rdy",
+         "label": "AVS PS_RDY",
+         "verdict": "pending"
+        },
+        {
+         "key": "accept_time",
+         "label": "Accept",
+         "verdict": "pending"
+        },
+        {
+         "key": "avs_overshoot",
+         "label": "AVS overshoot",
+         "verdict": "pending"
+        },
+        {
+         "key": "avs_transient",
+         "label": "AVS transient",
+         "verdict": "pending"
+        }
+       ]
+      }
+     ]
+    },
+    "xiaomi": {
+     "chain": 20,
+     "chain_text": "done, verified",
+     "done": true,
+     "modes": [
+      {
+       "label": "Mi 55W",
+       "watts": 55,
+       "mv": 11000,
+       "ma": 5000,
+       "before_pdo": 4294967295,
+       "after_pdo": 3235656292,
+       "before": "not kept",
+       "after": "PPS 5-11V 5A",
+       "verdict": "pass",
+       "reason": ""
+      }
+     ]
+    }
+   },
+   "lists": [
+    {
+     "cls": "5A",
+     "n": 1,
+     "fp": 439041101,
+     "sid": 7,
+     "w": 65,
+     "pdos": [
+      167874860
+     ],
+     "no": 3
+    },
+    {
+     "cls": "5A",
+     "n": 1,
+     "fp": 195948553,
+     "sid": 7,
+     "w": 100,
+     "pdos": [
+      167874860
+     ],
+     "no": 9
+    }
+   ],
+   "pdspec": {
+    "version": 2,
+    "caps_change": null,
+    "fp": 439041101,
+    "state": "#3",
+    "stop_code": 0,
+    "stop": "running",
+    "score": 29,
+    "elapsed_s": 321,
+    "release_unconfirmed": true,
+    "caps_note": "PPS + AVS present",
+    "full20": true,
+    "tally": {
+     "pass": 15,
+     "fail": 7,
+     "skip": 15,
+     "unverified": 4
+    },
+    "checks": [
+     {
+      "key": "accept_time",
+      "label": "Accept",
+      "kind": "max",
+      "unit": "us",
+      "weight": 1,
+      "verdict": "pass",
+      "skip": null,
+      "n": 3,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 100,
+      "lo": 0,
+      "hi": 1000,
+      "a": 0,
+      "b": 1
+     },
+     {
+      "key": "ps_rdy_time",
+      "label": "PS_RDY time",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "fail",
+      "skip": null,
+      "n": 5,
+      "fails": 2,
+      "penalty": 4,
+      "worst": 2001,
+      "lo": 10,
+      "hi": 1500,
+      "a": 2,
+      "b": 9
+     },
+     {
+      "key": "src_start",
+      "label": "VBUS start",
+      "kind": "min",
+      "unit": "us",
+      "weight": 1,
+      "verdict": "skip",
+      "skip": "no PPS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "ps_rdy_early",
+      "label": "PS_RDY early",
+      "kind": "max",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 2,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3,
+      "lo": 0,
+      "hi": 5,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "ps_rdy_low",
+      "label": "PS_RDY low",
+      "kind": "min",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "skip",
+      "skip": null,
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "rise_time",
+      "label": "Rise time",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 8,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 135,
+      "lo": 0,
+      "hi": 1000,
+      "a": 5,
+      "b": 6
+     },
+     {
+      "key": "fall_time",
+      "label": "Fall time",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "fail",
+      "skip": null,
+      "n": 5,
+      "fails": 2,
+      "penalty": 4,
+      "worst": 2006,
+      "lo": 10,
+      "hi": 1500,
+      "a": 2,
+      "b": 9
+     },
+     {
+      "key": "overshoot",
+      "label": "Overshoot",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "skip",
+      "skip": "run stopped",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "accuracy",
+      "label": "Accuracy",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 2,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3,
+      "lo": 0,
+      "hi": 5,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_monotonic",
+      "label": "PPS monotonic",
+      "kind": "min",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "skip",
+      "skip": null,
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_accuracy",
+      "label": "PPS accuracy",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 13,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 170,
+      "lo": 0,
+      "hi": 1000,
+      "a": 10,
+      "b": 11
+     },
+     {
+      "key": "pps_settle",
+      "label": "PPS settle",
+      "kind": "max",
+      "unit": "us",
+      "weight": 1,
+      "verdict": "unverified",
+      "skip": null,
+      "n": 4,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 900,
+      "lo": 0,
+      "hi": 500,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_keepalive",
+      "label": "PPS timeout",
+      "kind": "range",
+      "unit": "ms",
+      "weight": 5,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "epr_keepalive",
+      "label": "EPR timeout",
+      "kind": "range",
+      "unit": "ms",
+      "weight": 5,
+      "verdict": "pass",
+      "skip": null,
+      "n": 2,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3,
+      "lo": 0,
+      "hi": 5,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "hr_safe0v",
+      "label": "HR to 0 V",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 5,
+      "verdict": "skip",
+      "skip": null,
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "hr_recover",
+      "label": "HR off time",
+      "kind": "range",
+      "unit": "ms",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 18,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 205,
+      "lo": 0,
+      "hi": 1000,
+      "a": 15,
+      "b": 16
+     },
+     {
+      "key": "hr_turn_on",
+      "label": "HR turn-on",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 3,
+      "verdict": "fail",
+      "skip": null,
+      "n": 5,
+      "fails": 2,
+      "penalty": 6,
+      "worst": 2016,
+      "lo": 10,
+      "hi": 1500,
+      "a": 2,
+      "b": 9
+     },
+     {
+      "key": "hr_caps",
+      "label": "HR caps",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": "no EPR proof",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "detach_safe0v",
+      "label": "Detach to 0 V",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 5,
+      "verdict": "pass",
+      "skip": null,
+      "n": 2,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3,
+      "lo": 0,
+      "hi": 5,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "reattach",
+      "label": "Re-attach",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 10,
+      "verdict": "skip",
+      "skip": null,
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "source_reset",
+      "label": "Source reset",
+      "kind": "max",
+      "unit": "count",
+      "weight": 20,
+      "verdict": "pass",
+      "skip": null,
+      "n": 23,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 240,
+      "lo": 0,
+      "hi": 1000,
+      "a": 20,
+      "b": 21
+     },
+     {
+      "key": "pps_band",
+      "label": "PPS in band",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "fail",
+      "skip": null,
+      "n": 5,
+      "fails": 2,
+      "penalty": 4,
+      "worst": 2021,
+      "lo": 10,
+      "hi": 1500,
+      "a": 2,
+      "b": 9
+     },
+     {
+      "key": "pps_ps_rdy",
+      "label": "PPS PS_RDY",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": "self-powered",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_overshoot",
+      "label": "PPS overshoot",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 2,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3,
+      "lo": 0,
+      "hi": 5,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_transient",
+      "label": "PPS transient",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": null,
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_status",
+      "label": "PPS_Status",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 28,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 275,
+      "lo": 0,
+      "hi": 1000,
+      "a": 25,
+      "b": 26
+     },
+     {
+      "key": "pps_status_time",
+      "label": "PPS_Status t",
+      "kind": "max",
+      "unit": "us",
+      "weight": 1,
+      "verdict": "fail",
+      "skip": null,
+      "n": 5,
+      "fails": 2,
+      "penalty": 2,
+      "worst": 2026,
+      "lo": 10,
+      "hi": 1500,
+      "a": 2,
+      "b": 9
+     },
+     {
+      "key": "avs_monotonic",
+      "label": "AVS monotonic",
+      "kind": "min",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "skip",
+      "skip": "one fixed level",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_accuracy",
+      "label": "AVS accuracy",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 2,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3,
+      "lo": 0,
+      "hi": 5,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_band",
+      "label": "AVS in band",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": null,
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_ps_rdy",
+      "label": "AVS PS_RDY",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 33,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 310,
+      "lo": 0,
+      "hi": 1000,
+      "a": 30,
+      "b": 31
+     },
+     {
+      "key": "avs_overshoot",
+      "label": "AVS overshoot",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "fail",
+      "skip": null,
+      "n": 5,
+      "fails": 2,
+      "penalty": 6,
+      "worst": 2031,
+      "lo": 10,
+      "hi": 1500,
+      "a": 2,
+      "b": 9
+     },
+     {
+      "key": "avs_transient",
+      "label": "AVS transient",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": "level refused",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "reattach_caps",
+      "label": "Reattach caps",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 2,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3,
+      "lo": 0,
+      "hi": 5,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_track",
+      "label": "PPS tracking",
+      "kind": "max",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": null,
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_track",
+      "label": "AVS tracking",
+      "kind": "max",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 38,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 345,
+      "lo": 0,
+      "hi": 1000,
+      "a": 35,
+      "b": 36
+     },
+     {
+      "key": "pdo_order",
+      "label": "PDO order",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "unverified",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 1,
+      "lo": 0,
+      "hi": 1,
+      "a": 4,
+      "b": 0
+     },
+     {
+      "key": "pdp_fixed",
+      "label": "Fixed per PDP",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "unverified",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 24,
+      "lo": 613,
+      "hi": 255,
+      "a": 3,
+      "b": 12
+     },
+     {
+      "key": "pdp_avs",
+      "label": "AVS per PDP",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "unverified",
+      "skip": null,
+      "n": 2,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3,
+      "lo": 0,
+      "hi": 5,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pdp_pps",
+      "label": "PPS per PDP",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "fail",
+      "skip": null,
+      "n": 1,
+      "fails": 1,
+      "penalty": 3,
+      "worst": 4,
+      "lo": 316,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pdp_epr",
+      "label": "EPR per PDP",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "skip",
+      "skip": "no EPR",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     }
+    ],
+    "timers": {
+     "pps_ka_ms": 1200,
+     "epr_ka_ms": null,
+     "hr_from_mv": 9000,
+     "hr_off_ms": 700,
+     "hr_dark_ms": null,
+     "hr_on_ms": null,
+     "hr_caps_ms": null,
+     "det_from_mv": 0,
+     "det_off_ms": 40,
+     "det_back_ms": null,
+     "poll_gap_ms": 0
+    },
+    "transitions": [
+     {
+      "from": 1,
+      "to": 2,
+      "flags": [
+       "epr"
+      ],
+      "accept_ms": 5.5,
+      "psrdy_ms": 100,
+      "start_ms": null,
+      "band_ms": null,
+      "psrdy_mv": null,
+      "peak_mv": null,
+      "final_mv": 9000,
+      "gap_ms": 0
+     },
+     {
+      "from": 2,
+      "to": 1,
+      "flags": [],
+      "accept_ms": null,
+      "psrdy_ms": null,
+      "start_ms": null,
+      "band_ms": null,
+      "psrdy_mv": null,
+      "peak_mv": 4800,
+      "final_mv": null,
+      "gap_ms": 3
+     }
+    ],
+    "pps": [],
+    "passes": [
+     {
+      "pos": 3,
+      "kind": "pps",
+      "class": 1,
+      "step": "100 mV",
+      "lo_mv": 3300,
+      "hi_mv": 11000,
+      "steps": 40,
+      "band_ms": 0.0,
+      "psrdy_ms": 0.0,
+      "worst_err_mv": -12,
+      "min_delta_mv": 0,
+      "over_mv": 0,
+      "out_ms": 0.0,
+      "fails": {
+       "band": 1,
+       "ps_rdy": 0,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     }
+    ],
+    "meta": null,
+    "groups": null,
+    "caps_families": null,
+    "fw": "1.4.2-3-abcd1234",
+    "cable_seen": {
+     "kind": "spoof",
+     "vid": null,
+     "pid": null,
+     "vdos": null,
+     "max_current_a": 5,
+     "max_voltage_v": 50,
+     "max_power_w": 250,
+     "epr": true,
+     "active": null,
+     "speed": null,
+     "name": "Xiaomi"
+    }
+   }
+  },
+  {
+   "exported": "2026-12-07",
+   "card": {
+    "no": 9,
+    "name": "Bench 100W",
+    "fp": "0BADF009",
+    "vid": 1452,
+    "pid": 4660,
+    "brand": "APPLE",
+    "runs": 2,
+    "boots": 7,
+    "uptime_s": 123,
+    "fw": "1.4.2-3-abcd1234",
+    "state": "Complete",
+    "reason": "",
+    "pdos": 5,
+    "spec_rev": 3,
+    "handover": "fell back",
+    "handover_ms": 1500,
+    "groups": {
+     "PD": {
+      "verdict": "pass",
+      "max_mv": 20000
+     },
+     "QC2": {
+      "verdict": "skip",
+      "reason": "not advertised"
+     },
+     "AFC": {
+      "verdict": "fail",
+      "max_mv": 9000,
+      "fail_mv": 12000,
+      "reason": "request failed",
+      "detail": 7,
+      "why": "no response"
+     },
+     "SCP": {
+      "verdict": "fail",
+      "reason": "voltage outside band",
+      "detail": 3,
+      "why": "no power monitor"
+     }
+    },
+    "ranges": [
+     {
+      "alg": "PPS (PD3.x)",
+      "lo_mv": 3300,
+      "hi_mv": 11000,
+      "max_mv": 11000,
+      "fail_mv": 0
+     },
+     {
+      "alg": "PPS (PD3.x)",
+      "lo_mv": 3300,
+      "hi_mv": 21000,
+      "max_mv": 13000,
+      "fail_mv": 15000
+     }
+    ],
+    "epr_levels": {},
+    "list": {
+     "cls": "5A",
+     "n": 1,
+     "fp": 195948553,
+     "sid": 7,
+     "w": 100,
+     "pdos": [
+      167874860
+     ]
+    }
+   },
+   "steps": null,
+   "deep": null,
+   "lists": [
+    {
+     "cls": "5A",
+     "n": 1,
+     "fp": 439041101,
+     "sid": 7,
+     "w": 65,
+     "pdos": [
+      167874860
+     ],
+     "no": 3
+    },
+    {
+     "cls": "5A",
+     "n": 1,
+     "fp": 195948553,
+     "sid": 7,
+     "w": 100,
+     "pdos": [
+      167874860
+     ],
+     "no": 9
+    }
+   ],
+   "pdspec": null
+  }
+ ]
+}

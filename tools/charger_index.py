@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Stage the charger data for the site's /chargers/ page (make site): every <data>/<slug>/card.json (tools/charger_export.py)
-copied to <out>/<slug>/card.json, and <out>/index.json listing the slugs. The page draws everything from the files; nothing is
+"""Stage the charger data for the site's /chargers/ page (make site): every <data>/<slug>/charger.json (tools/charger_export.py)
+copied to <out>/<slug>/charger.json, and <out>/index.json listing the slugs. The page draws everything from the files; nothing is
 summarised here, so the data has one source.
 
     python3 tools/charger_index.py --data docs/charger-tests --out _site/chargers
@@ -18,10 +18,10 @@ SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 
 def stage(data, out):
-    """The staged slugs, sorted; a folder without a card.json is skipped, a bad slug or unreadable JSON fails the build."""
+    """The staged slugs, sorted; a folder without a charger.json is skipped, a bad slug or unreadable JSON fails the build."""
     slugs = []
     for name in sorted(os.listdir(data)) if os.path.isdir(data) else []:
-        src = os.path.join(data, name, "card.json")
+        src = os.path.join(data, name, "charger.json")
         if not os.path.isfile(src):
             continue
         if not SLUG_RE.match(name):
@@ -31,10 +31,11 @@ def stage(data, out):
                 d = json.load(f)
         except ValueError as e:
             raise SystemExit(f"{src}: {e}") from None
-        if not isinstance(d, dict) or not isinstance(d.get("card"), dict):
-            raise SystemExit(f"{src}: no card (write it with tools/charger_export.py)")
+        lists = d.get("lists") if isinstance(d, dict) else None
+        if not lists or not all(isinstance(e, dict) and isinstance(e.get("card"), dict) for e in lists):
+            raise SystemExit(f"{src}: no list with a card (write it with tools/charger_export.py)")
         os.makedirs(os.path.join(out, name), exist_ok=True)
-        shutil.copyfile(src, os.path.join(out, name, "card.json"))
+        shutil.copyfile(src, os.path.join(out, name, "charger.json"))
         slugs.append(name)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "index.json"), "w") as f:

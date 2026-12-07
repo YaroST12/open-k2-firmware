@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 "use strict";
-// The chargers page (/chargers/): index.json lists the slugs (tools/charger_index.py, make site), each <slug>/card.json is one
+// The chargers page (/chargers/): index.json lists the slugs (tools/charger_index.py, make site), each <slug>/charger.json is one
 // charger as tools/charger_export.py wrote it. Without ?c= the page lists every charger; with ?c=<slug> it draws that charger
 // with the dashboard's renderer (K2Report.chargersHtml / chargerHtml). Every value is escaped by the renderer.
 (function () {
@@ -20,7 +20,7 @@
   function draw() {
     var n = narrow();
     S.narrow = n;
-    if (S.slug && S.file) $("c-report").innerHTML = R.chargerHtml(S.file, { narrow: n, raw: S.slug + "/card.json" });
+    if (S.slug && S.file) $("c-report").innerHTML = R.chargerHtml(S.file, { narrow: n, raw: S.slug + "/charger.json" });
     else if (!S.slug && S.list) $("c-report").innerHTML = R.chargersHtml(S.list, { narrow: n });
   }
   function title(t) { $("c-name").textContent = t; document.title = t + " - Open-K2 chargers"; }
@@ -30,7 +30,7 @@
   S.slug = q;
   $("c-back").hidden = !q;
   if (q) {
-    getJson(q + "/card.json").then(function (f) {
+    getJson(q + "/charger.json").then(function (f) {
       S.file = f;
       title(R.chargerRow(f).name);
       draw();
@@ -39,7 +39,7 @@
     getJson("index.json").then(function (ix) {
       var slugs = (ix.chargers || []).filter(function (s) { return SLUG.test(s); });
       return Promise.all(slugs.map(function (s) {
-        return getJson(s + "/card.json").then(function (f) { return { slug: s, file: f }; }, function () { return { slug: s, file: null }; });
+        return getJson(s + "/charger.json").then(function (f) { return { slug: s, file: f }; }, function () { return { slug: s, file: null }; });
       }));
     }).then(function (list) { S.list = list; draw(); }, function () { problem("The list of chargers did not load. Reload the page."); });
   }
