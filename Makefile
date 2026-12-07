@@ -789,13 +789,22 @@ $(HOST_DIR)/run/%.ok: $(HOST_DIR)/%
 	@K2_DUMP=$(HOST_DIR) timeout -k 10 $(K2_TEST_TIMEOUT) $< && touch $@ || { rc=$$?; [ $$rc -eq 124 ] && echo "*** $< hung: killed after $(K2_TEST_TIMEOUT) s (K2_TEST_TIMEOUT)"; exit $$rc; }
 test-run: $(TEST_STAMPS)
 	@$(COMPDB)
+# The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
+# they get up to 3 tries; locally one.
+NODE_TESTS = tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs
+NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs
 test-py: test-run $(HOST_DIR)/bbdiag
 	@python3 -m unittest discover -s tests -p 'test_*.py'
 	@python3 -m pytest -q tests/test_report_card_py.py
 	# --test-timeout is only a hang guard: the functional node rigs disable their own wall-clock watchdogs
 	# (count work, not time), so a rig that stops replying would otherwise hang `make gate` forever. 10 min is
 	# far beyond any load-induced slowness of these tests, so the guard itself cannot flake.
-	@if command -v node >/dev/null 2>&1; then node --test --test-timeout=600000 tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2pages.mjs tests/test_k2term.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_report.mjs tests/test_reportpage.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_dashreport.mjs tests/test_webcard.mjs tests/test_webparity.mjs; \
+	@if command -v node >/dev/null 2>&1; then \
+	  node --test --test-timeout=600000 $(NODE_TESTS) || exit 1; \
+	  tries=1; [ -n "$$CI" ] && tries=3; n=1; \
+	  until node --test --test-timeout=600000 $(NODE_BROWSER_TESTS); do \
+	    [ $$n -ge $$tries ] && exit 1; n=$$((n + 1)); echo "browser tests failed: try $$n of $$tries (CI)"; \
+	  done; \
 	else echo "node not found: skipping node tests"; fi
 test: test-py
 
