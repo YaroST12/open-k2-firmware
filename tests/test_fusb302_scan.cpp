@@ -6851,6 +6851,23 @@ void test_retry_ends_on_vbus_inline_and_a_vconn_fault() {
     CHECK_EQ(g_pin[0], false);
 }
 
+// The ADC's CC levels under the retry's VCONN read like a source: they must not reach the CC recheck, which would take the chip
+// and end the retry (HW 2026-12-07: "chip taken by cc_window_recheck" after 33 tries, the page said "Failed to read").
+void test_cc_levels_under_the_retry_leave_it_running() {
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    fusb302::detail::g_st.active_cc = 2;                      // the dark attach on the CC2 bias
+    for (int i = 0; i < 40; i++) {
+        retry_loop(50);
+        fusb302::sink_cc(9, 3040);
+        (void)fusb302::cable_retry_poll();
+    }
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Running));
+    fusb302::cable_retry_stop();
+    check_restored();
+    fusb302::detail::g_st.active_cc = 0;
+}
+
 void test_an_unpolled_retry_ends_by_itself() {
     silent_alone_miss();
     CHECK_EQ(fusb302::cable_retry_start(), true);
@@ -6903,6 +6920,7 @@ int main() {
     test_retry_reads_a_cable_that_makes_contact_without_blocking();
     test_retry_stop_restores_the_chip();
     test_retry_ends_on_vbus_inline_and_a_vconn_fault();
+    test_cc_levels_under_the_retry_leave_it_running();
     test_an_unpolled_retry_ends_by_itself();
     test_retryfail_ends_a_query_early();
     test_any_other_chip_access_ends_the_retry_first();

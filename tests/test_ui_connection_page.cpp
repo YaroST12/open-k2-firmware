@@ -3067,6 +3067,34 @@ static void test_cable_alone_miss_retries_until_back() {
     CHECK_EQ(g_stub.retry_starts, 1);
 }
 
+// A cable read earlier, then Read cable misses and retries: the held cable is cleared, so the Cable place shows no rows of it
+// (HW 2026-12-07: the facts froze at the old read and the place drew ID 0000:0000, 0A, 0V 0W under the toast).
+static void test_cable_alone_retry_drops_the_old_cable_rows() {
+    uint32_t t = 55000;
+    Ui &ui = fresh_ui();
+    g_stub.pm = {};
+    g_stub.cc = 0;
+    g_stub.em = {};
+    g_stub.em.valid = true;
+    g_stub.em.max_current_a = 5;
+    g_stub.em.max_voltage_v = 50;
+    g_stub.pull_down = k2::raclass::PullDown::Cc2;
+    g_stub.cable_read = {emk_attached::Mode::Alone, 0};
+    ui.goto_page(kConnTabAlias + 1, t);   // Cable Spec
+    for (int i = 0; i < 5; i++) ui.tick(t += 50);
+    CHECK_EQ(cp(ui).facts().cable, true);
+    g_stub.scan_result = false;
+    g_stub.on_scan = [] { g_stub.em = {}; };   // the scan resets the driver's cable before it asks
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);    // Spec -> Actions
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 25);  // row 1 = Read cable
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 25);
+    for (int i = 0; i < 5; i++) ui.tick(t += 50);
+    g_stub.on_scan = nullptr;
+    CHECK_EQ(int(g_stub.retry_state), int(emk_retry::State::Running));
+    CHECK_EQ(cp(ui).facts().cable, false);
+    CHECK_EQ(conn::tab_empty(conn::Tab::Cable, cp(ui).facts()), true);
+}
+
 static void test_cable_alone_retry_answer_reads_the_cable() {
     uint32_t t = 60000;
     Ui &ui = retry_scene(t);
@@ -5246,6 +5274,7 @@ int main() {
     test_device_place_telemetry_rows_and_live_repaints();
     test_cable_read_emarker_ux_paths();
     test_cable_alone_miss_retries_until_back();
+    test_cable_alone_retry_drops_the_old_cable_rows();
     test_cable_alone_retry_answer_reads_the_cable();
     test_cable_alone_retry_stops_on_leave_vbus_inline_and_its_own_end();
     test_a_miss_not_alone_never_retries();

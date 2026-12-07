@@ -1389,6 +1389,7 @@ K2_HOT void service() {
 bool far_sink_seen() { return g_st.engine.contract.requests != g_st.requests_base; }
 
 void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
+    if (g_st.retry_lock != emk_retry::Lock::Off) return;   // levels under the cable retry's VCONN are not the port's (and the recheck would end it)
     g_st.cc1_mv.set(cc1_mv);   // kept for the attach scan's ADC cross-check (pd::rd_window_line) and its re-run on fresh levels
     g_st.cc2_mv.set(cc2_mv);
     // pattern slow-rp-wake: keep the OPEN level per line from before our Rd went on - the Rd seek reads it back to tell

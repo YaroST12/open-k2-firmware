@@ -2887,6 +2887,9 @@ void ConnectionPage::update(uint32_t now_ms) {
         sense(now_ms);
         auto_wake(now_ms);
         cable_presence(now_ms);
+    } else {   // the cable facts still follow the read (cleared at the start): no rows of a cable that is not held
+        facts_.cable = held::cable_em().valid;
+        facts_.cable_fact = cablefact::classify(fusb302::emarker().valid, fusb302::last_cable_read(), fusb302::pull_down());
     }
     if (iq_asked_ && !fusb302::interrogate_running()) {
         iq_asked_ = false;
