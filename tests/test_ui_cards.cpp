@@ -970,10 +970,10 @@ static void test_provenance_page() {
             if (s.starts_with("Cable") || s.starts_with("Spoof")) cable = s;
             for (int i = 0; i < 40; ++i) ui.tick(t += 100);
             calm();
-            if (fw.size() && cable.empty() && dir && rot == 3) {   // the Cable row focused next: the render
+            if (fw.size() && cable.empty() && dir) {   // the Cable row focused next: the render, each rotation
                 ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); calm();
                 char path[256];
-                std::snprintf(path, sizeof path, "%s/k2_cards_prov.panel", dir);
+                std::snprintf(path, sizeof path, "%s/k2_cards_prov_r%d.panel", dir, int(rot));
                 if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
                 continue;
             }
