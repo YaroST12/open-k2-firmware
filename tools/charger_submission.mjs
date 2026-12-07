@@ -1,0 +1,216 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// The charger-submission workflow (.github/workflows/charger-submission.yml): an "Add charger" issue carries a charger file the
+// dashboard's Publish button saved. Opened or edited: validate it and comment a preview (or the errors), never commit. Labelled
+// "approved" by a maintainer: re-validate the same file (its sha256 must be the one the newest preview names), merge it into
+// docs/charger-tests/<slug>/charger.json on the latest main, push, comment the commit, close the issue and start pages.yml.
+// The issue text and the file are untrusted: read from $GITHUB_EVENT_PATH, never passed to a shell, every value in a comment sits
+// in a code span. Usage: node tools/charger_submission.mjs preview|commit
+import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const F = require("./web/chargerfile.js");
+const R = require("./web/k2report.js");
+
+export const LABEL = "charger-submission", APPROVED = "approved", MAX_BYTES = 512 * 1024, BOT = "github-actions[bot]";
+const MARK = "<!-- k2-charger-preview ", DATA = "docs/charger-tests";
+
+// The attachment links in an issue body: the current form (github.com/user-attachments/files/<id>/<name>) and the older
+// one (github.com/<owner>/<repo>/files/<id>/<name>, this repo only).
+export function attachments(body, repo) {
+  const re = /https:\/\/github\.com\/(?:user-attachments\/files|([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/files)\/\d+\/[^\s)\]"'<>]+/g;
+  const out = [];
+  for (const m of String(body || "").slice(0, 65536).matchAll(re)) {
+    if (m[1] && m[1].toLowerCase() !== String(repo).toLowerCase()) continue;
+    if (!out.includes(m[0])) out.push(m[0]);
+  }
+  return out;
+}
+
+// A value in a comment: one line, no backticks, cut, inside a code span (no Markdown, HTML, @mention or #ref is live there).
+export function code(v, n = 80) {
+  const s = String(v === null || v === undefined ? "" : v).replace(/[\x00-\x1f\x7f`]/g, " ").trim();
+  return "`" + (s.length > n ? s.slice(0, n) + "..." : s || " ") + "`";
+}
+
+const clone = (v) => JSON.parse(JSON.stringify(v));   // K2Report annotates the objects it draws
+function tally(t) { return t ? (t.pass || 0) + " pass, " + (t.fail || 0) + " fail, " + (t.skip || 0) + " skip" : "not run"; }
+function cableText(c) {
+  if (!c || !c.kind) return "unknown";
+  const f = [c.kind];
+  if (c.name) f.push(c.name);
+  if (c.max_voltage_v) f.push(c.max_voltage_v + "V " + c.max_current_a + "A");
+  return f.join(", ");
+}
+
+// The submission, checked and merged against the file in root (no write): {ok, slug, sha, file, actions, sub} or {ok: false, errors}.
+export function check(buf, root) {
+  const sha = createHash("sha256").update(buf).digest("hex");
+  let sub;
+  try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: ["the attachment is not JSON"] }; }
+  const errors = F.validate(sub);
+  if (errors.length) return { ok: false, sha, errors };
+  const slug = F.slugOf(sub.lists[0].card);
+  if (!F.SLUG.test(slug) || slug.length > 60) return { ok: false, sha, errors: ["no usable folder name from the card title"] };
+  const dest = path.join(root, DATA, slug, F.FILE);
+  let file = null;
+  if (existsSync(dest)) {
+    try { file = JSON.parse(readFileSync(dest, "utf8")); } catch (e) { return { ok: false, sha, errors: [DATA + "/" + slug + " is not readable JSON"] }; }
+  }
+  const actions = [];
+  try {
+    for (const e of JSON.parse(JSON.stringify(sub.lists))) { const r = F.merge(e, file, false); file = r.file; actions.push(r.action); }
+  } catch (e) {
+    if (!e.refused) throw e;
+    return { ok: false, sha, errors: [DATA + "/" + slug + ": " + e.message + "; a charger with the same name is already published"] };
+  }
+  const errs = F.validate(file);
+  if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
+  try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); } catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
+  return { ok: true, sha, slug, dest, file, actions, sub };
+}
+
+export function previewBody(c) {
+  if (!c.ok) {
+    return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 160)).join("\n") +
+      "\n\nAttach a file saved by the dashboard's Publish button (edit the issue to replace it).";
+  }
+  const row = R.chargerRow(clone(c.sub)), e0 = c.sub.lists[0];
+  const act = c.actions.map((a) => (a.kind === "new" ? "new file" : (a.kind === "add" ? "adds list " : "replaces list ") + code(a.fp))).join("; ");
+  return MARK + "sha256=" + c.sha + " -->\n**Charger file preview**\n\n" + [
+    "Charger: " + code(row.name),
+    "VID:PID: " + code(row.id || "unknown"),
+    "Lists: " + c.sub.lists.length + " (" + c.sub.lists.map((e) => code((e.card.list ? e.card.list.cls + " " + e.card.list.w + "W " : "") + F.fpHex(e.card.fp))).join(", ") + ")",
+    "PD revision: " + code(row.rev || "unknown"),
+    "Max offer: " + code(row.w ? row.w + " W" : "unknown"),
+    "Charger test: " + code(tally(row.test)),
+    "PD Spec: " + code(tally(row.spec)),
+    "Firmware: " + code(row.fw || "unknown"),
+    "Cable seen: " + code(cableText(e0.card.cable_seen)),
+    "Exported: " + code(row.exported),
+    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + ", " + act,
+    "File sha256: " + code(c.sha, 64),
+  ].map((l) => "- " + l).join("\n") + "\n\nA maintainer publishes it by adding the " + code(APPROVED) + " label.";
+}
+
+// The newest preview the workflow itself wrote: its sha256, or null (none yet, or the newest says the file is bad).
+export function approvedSha(comments) {
+  const own = comments.filter((c) => c.user && c.user.login === BOT && c.user.type === "Bot" && String(c.body || "").startsWith(MARK));
+  if (!own.length) return null;
+  const m = /^<!-- k2-charger-preview sha256=([0-9a-f]{64}) -->/.exec(own[own.length - 1].body);
+  return m ? m[1] : null;
+}
+
+// ---- the world: GitHub's REST API, the attachment download, git ---------------------------------------------------------------
+export function github(token, repo) {
+  return async (method, p, body) => {
+    const r = await fetch("https://api.github.com/repos/" + repo + p, {
+      method, body: body ? JSON.stringify(body) : undefined,
+      headers: { authorization: "Bearer " + token, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28",
+                 "content-type": "application/json", "user-agent": "k2-charger-submission" } });
+    if (!r.ok) throw new Error(method + " " + p + ": " + r.status);
+    return r.status === 204 ? null : r.json();
+  };
+}
+// No token: an attachment of a public repo needs none, and the redirect leaves github.com.
+export async function download(url, cap = MAX_BYTES) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 30000);
+  try {
+    const r = await fetch(url, { redirect: "follow", signal: ac.signal, headers: { "user-agent": "k2-charger-submission" } });
+    if (!r.ok) throw new Error("the attachment did not download (" + r.status + ")");
+    const parts = [];
+    let n = 0;
+    for await (const chunk of r.body) {
+      n += chunk.length;
+      if (n > cap) { ac.abort(); throw new Error("the attachment is larger than " + (cap >> 10) + " KB"); }
+      parts.push(Buffer.from(chunk));
+    }
+    return Buffer.concat(parts);
+  } finally { clearTimeout(t); }
+}
+export function git(root) {
+  return (args) => new Promise((res, rej) => execFile("git", args, { cwd: root, maxBuffer: 1 << 20 },
+    (e, out, err) => (e ? rej(new Error("git " + args[0] + ": " + String(err || e.message).trim())) : res(String(out).trim()))));
+}
+
+async function allComments(api, no) {
+  const out = [];
+  for (let page = 1; page <= 20; page++) {
+    const a = await api("GET", "/issues/" + no + "/comments?per_page=100&page=" + page);
+    out.push(...a);
+    if (a.length < 100) break;
+  }
+  return out;
+}
+
+// One event. w: {event, mode: "preview"|"commit", repo, root, api, download, git}; returns what it did (the tests read it).
+export async function run(w) {
+  const ev = w.event, issue = ev.issue;
+  if (!issue || issue.pull_request) return { skip: "not an issue" };
+  const labels = (issue.labels || []).map((l) => (typeof l === "string" ? l : l.name));
+  if (!labels.includes(LABEL)) return { skip: "not a charger submission" };
+  if (issue.state && issue.state !== "open") return { skip: "closed" };
+  const no = issue.number, say = (body) => w.api("POST", "/issues/" + no + "/comments", { body });
+  if (w.mode === "commit") {
+    if (ev.action !== "labeled" || !ev.label || ev.label.name !== APPROVED) return { skip: "not the approved label" };
+    // labels need triage, but a label in the new-issue URL must not count: check who added it
+    const perm = await w.api("GET", "/collaborators/" + encodeURIComponent(ev.sender.login) + "/permission");
+    if (!["admin", "write"].includes(perm.permission) && !["admin", "maintain", "write", "triage"].includes(perm.role_name)) return { skip: "labelled without triage" };
+  } else if (ev.action !== "opened" && ev.action !== "edited") return { skip: "not opened or edited" };
+
+  const urls = attachments(issue.body, w.repo).filter((u) => /\.json$/i.test(u));
+  let c;
+  if (urls.length !== 1) c = { ok: false, sha: null, errors: [urls.length ? "attach one charger file, not " + urls.length : "no .json attachment in the issue"] };
+  else {
+    let buf = null;
+    try { buf = await w.download(urls[0]); } catch (e) { c = { ok: false, sha: null, errors: [e.message] }; }
+    if (buf) c = check(buf, w.root);
+  }
+  if (w.mode !== "commit") { await say(previewBody(c)); return { preview: c.ok, errors: c.errors || [] }; }
+
+  const want = approvedSha(await allComments(w.api, no));
+  if (!c.ok || !want || c.sha !== want) {
+    await say(MARK + "refused -->\nNot published: " + (!c.ok ? "the file does not pass the checks (see the preview)." : !want ?
+      "no valid preview of this file yet." : "the attached file is not the one the last preview showed. Remove and re-add the label after the new preview."));
+    return { committed: false };
+  }
+  // Merge on the latest main and push; a push that loses a race fetches and merges again.
+  let done = null;
+  for (let attempt = 0; attempt < 3 && !done; attempt++) {
+    await w.git(["fetch", "--quiet", "origin", "main"]);
+    await w.git(["checkout", "--quiet", "-B", "main", "origin/main"]);
+    const m = check(Buffer.from(JSON.stringify(c.sub)), w.root);
+    if (!m.ok) { await say(previewBody(m)); return { committed: false }; }
+    const rel = DATA + "/" + m.slug + "/" + F.FILE;
+    mkdirSync(path.dirname(m.dest), { recursive: true });
+    writeFileSync(m.dest, JSON.stringify(m.file, null, 1) + "\n");
+    await w.git(["add", "--", rel]);
+    if (!(await w.git(["status", "--porcelain", "--", rel]))) { await say("Already published: " + code(rel) + " holds this file."); done = "same"; break; }
+    await w.git(["-c", "user.name=" + BOT, "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                 "commit", "--quiet", "-m", "charger: publish " + m.slug + " (#" + no + ")", "--", rel]);
+    try { await w.git(["push", "--quiet", "origin", "HEAD:main"]); }
+    catch (e) { if (attempt === 2) throw e; continue; }
+    const sha = await w.git(["rev-parse", "HEAD"]);
+    await say("Published in https://github.com/" + w.repo + "/commit/" + sha + " (" + code(rel) + "). The site updates in a few minutes.");
+    // a push made with the workflow token starts no workflow; a dispatch does
+    await w.api("POST", "/actions/workflows/pages.yml/dispatches", { ref: "main" });
+    done = sha;
+  }
+  await w.api("PATCH", "/issues/" + no, { state: "closed", state_reason: "completed" });
+  return { committed: done !== "same", sha: done };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const mode = process.argv[2], env = process.env;
+  if (mode !== "preview" && mode !== "commit") { console.error("usage: charger_submission.mjs preview|commit"); process.exit(2); }
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
+  run({ event, mode, repo: env.GITHUB_REPOSITORY, root, api: github(env.GITHUB_TOKEN, env.GITHUB_REPOSITORY), download, git: git(root) })
+    .then((r) => console.log(JSON.stringify(r)), (e) => { console.error(e.message); process.exit(1); });
+}

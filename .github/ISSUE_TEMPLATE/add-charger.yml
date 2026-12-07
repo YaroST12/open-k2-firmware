@@ -1,0 +1,27 @@
+# A charger tested on a K2, for the site's /chargers/ page. The dashboard's Publish button saves the file and opens this form;
+# .github/workflows/charger-submission.yml checks it and comments a preview; a maintainer's "approved" label publishes it.
+name: Add charger
+description: Publish a charger you tested on a K2 to the chargers page.
+title: "Add charger: "
+labels: ["charger-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        On the dashboard, open the card in the Charger library and press **Publish**: it saves the charger file and opens this form.
+        Drop that file into the box below. A bot checks it and comments a preview; a maintainer publishes it.
+  - type: textarea
+    id: file
+    attributes:
+      label: Charger file
+      description: The .json file the Publish button saved (one file).
+      placeholder: Drop the .json file here.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Optional. The cable you used, anything unusual.
+    validations:
+      required: false
