@@ -273,7 +273,7 @@ void cards_id_text(const rc::Card &c, StrBuf<32> &out) {
 
 // ---- notes: the facts that are not a protocol's result -----------------------------------------------------------------
 
-void cards_notes(const rc::Card &c, bool mi, bool lists, CardNotes &out) {
+void cards_notes(const rc::Card &c, bool mi, bool lists, CardNotes &out, std::span<const std::uint8_t> prov) {
     out.n = 0;
     char t[48];
     if (c.handover != charger_test::HandoverOutcome::NotTried) out.kind[out.n++] = NoteKind::Handover;
@@ -282,6 +282,21 @@ void cards_notes(const rc::Card &c, bool mi, bool lists, CardNotes &out) {
     if (rc::scp_note(c, t, sizeof t)) out.kind[out.n++] = NoteKind::Scp;
     if (lists) out.kind[out.n++] = NoteKind::Lists;
     if (mi) out.kind[out.n++] = NoteKind::Mi;
+    provenance::Prov p;
+    if (!prov.empty() && provenance::decode(prov, p)) {
+        std::memcpy(out.prov.data(), &prov[1], 11);       // flags, version, iteration, hash
+        std::memcpy(out.prov.data() + 11, &prov[24], 4);  // max A, max V, speed, built-in id
+        out.kind[out.n++] = NoteKind::Firmware;
+        out.kind[out.n++] = NoteKind::Cable;
+    }
+}
+
+bool cards_note_prov(const CardNotes &n, provenance::Prov &p) {
+    std::array<std::uint8_t, provenance::kBytes> r{};
+    r[0] = provenance::kVersion;
+    std::memcpy(&r[1], n.prov.data(), 11);
+    std::memcpy(&r[24], n.prov.data() + 11, 4);
+    return provenance::decode(r, p);
 }
 
 std::string_view cards_note_label(NoteKind k) {
@@ -292,6 +307,8 @@ std::string_view cards_note_label(NoteKind k) {
     case NoteKind::Scp: return "SCP";
     case NoteKind::Lists: return K2_PSV("Lists");
     case NoteKind::Mi: return K2_PSV("Xiaomi");
+    case NoteKind::Firmware: return K2_PSV("Firmware");
+    case NoteKind::Cable: return K2_PSV("Cable");
     }
     return {};
 }
@@ -402,10 +419,26 @@ FooterTone cards_group_toast(const rc::Card &c, unsigned g, StrBuf<48> &out) {
     return tn;
 }
 
-FooterTone cards_note_toast(const rc::Card &c, NoteKind k, const rc::deep::MiSection &mi, std::string_view lists, StrBuf<48> &out) {
+FooterTone cards_note_toast(const rc::Card &c, NoteKind k, const rc::deep::MiSection &mi, std::string_view lists, StrBuf<48> &out,
+                            const provenance::Prov *prov) {
     out.clear();
     char t[48];
     switch (k) {
+    case NoteKind::Firmware:   // "Made with 1.4.2-3-abcd1234", the build alone when both do not fit, the short form past that
+        if (prov) {
+            std::size_t n = provenance::fw_long(prov->fw, t, sizeof t);
+            if (!toast_fits(n)) n = provenance::fw_short(prov->fw, t, sizeof t);
+            if (toast_fits(n + 10u)) out.put(K2_P("Made with "));
+            out.put(std::string_view(t, n));
+        }
+        return FooterTone::Info;
+    case NoteKind::Cable:      // "Cable 5A 50V EPR", "Cable Spoof Xiaomi 6A"
+        if (prov) {
+            const std::size_t n = provenance::cable_short(*prov, t, sizeof t);
+            if (toast_fits(n + 6u)) out.put(K2_P("Cable "));
+            out.put(std::string_view(t, n));
+        }
+        return FooterTone::Info;
     case NoteKind::Handover: {
         const HandoverWords w = handover_words(c.handover);
         out.put(w.toast);
@@ -610,6 +643,7 @@ int note_cells(GridBuild &b, const rc::Card &c, NoteKind k, const rc::deep::MiSe
         if (rc::scp_note(c, t, sizeof t)) b.add(kit::Verdict::None, std::string_view(t).substr(std::min<std::size_t>(8, std::strlen(t))));
         break;
     case NoteKind::Lists: break;   // the caller knows the count
+    case NoteKind::Firmware: case NoteKind::Cable: break;   // the caller holds the record
     case NoteKind::Mi:
         if (mi_done(mi) && mi.n) {
             for (unsigned i = 0; i < mi.n; ++i) {
@@ -658,6 +692,19 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
             StrBuf<12> t;
             t.put_u32(lists).put(K2_P(" lists"));
             b.add(kit::Verdict::None, t.view());
+        } else if (k == NoteKind::Firmware || k == NoteKind::Cable) {   // "1.4.2-3", "5A 50V EPR"
+            provenance::Prov p;
+            if (!cards_note_prov(notes, p)) return 0;
+            char t[24];
+            std::size_t n = k == NoteKind::Firmware ? provenance::fw_short(p.fw, t, sizeof t) : provenance::cable_short(p, t, sizeof t);
+            if (text_width(kSmall, std::string_view(t, n)) + 4 > cell_room(width, 1, 0)) {   // a long spoof label: its rating, "Spoof 5A 20V"
+                StrBuf<24> r;
+                r.put(K2_P("Spoof"));
+                if (p.max_a) r.put_char(' ').put_u32(p.max_a).put(K2_P("A ")).put_u32(p.max_v).put_char('V');
+                n = std::min<std::size_t>(r.size(), sizeof t);
+                std::memcpy(t, r.view().data(), n);
+            }
+            b.add(kit::Verdict::None, std::string_view(t, n));
         } else {
             note_cells(b, c, k, mi);
         }
@@ -754,7 +801,9 @@ void CardsPage::load_cur() {
                                                        std::span<const charger_test::Step>(steps_.data(), steps_n_), oem);
     }
     // The Xiaomi row of a card with steps is the steps' own unit; else the stored section is a note.
-    cards_notes(cur_, steps_n_ == 0 && mi_.chain != 0, lists_n_ != 0, notes_);
+    std::array<std::uint8_t, rc::kSideProv> prov;
+    const bool has_prov = rc::hw::prov_of(cur_.card_no, prov);
+    cards_notes(cur_, steps_n_ == 0 && mi_.chain != 0, lists_n_ != 0, notes_, has_prov ? std::span<const std::uint8_t>(prov) : std::span<const std::uint8_t>{});
     if (steps_n_ == 0) cards_grid(cur_, notes_, mi_, ctx_.content.w, grid_data_, lists_n_);
 }
 
@@ -1327,7 +1376,9 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
         sel = sel_at(cd, row_);
     }
     s.clear();
-    if (note >= 0) return note < notes_.n ? cards_note_toast(cd, notes_.kind[note], mi_, lists_.view(), s) : FooterTone::Info;
+    provenance::Prov pv;
+    if (note >= 0) return note < notes_.n ? cards_note_toast(cd, notes_.kind[note], mi_, lists_.view(), s, cards_note_prov(notes_, pv) ? &pv : nullptr)
+                                          : FooterTone::Info;
     if (!any && words >= 0) {
         const auto ln = compact_lines_[static_cast<size_t>(words)];
         if (compact_.rows[ln.row()].kind == result_layout::CompactKind::Probe && mi_.chain)

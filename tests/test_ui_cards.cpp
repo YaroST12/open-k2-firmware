@@ -937,6 +937,54 @@ static void test_card_toasts_page() {
     stub_cards_reset();
 }
 
+// A card saved with its provenance: the Firmware and Cable rows close the card in every rotation, OK names the full build.
+static void test_provenance_page() {
+    namespace pv = k2::provenance;
+    const char *dir = std::getenv("K2_DUMP");
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        g_stub = StubState();
+        stub_cards_reset();
+        rc::Card fh = cardfx::fh22_full();
+        rc::Card prev;
+        bool had = false;
+        pv::Prov p;
+        p.fw = k2::parse_fw("1.4.2-1234-abcd1234-dirty");
+        p.seen = pv::Seen::Spoof; p.builtin = 1; p.max_a = 5; p.max_v = 20;   // the generic cable: the longest built-in label
+        std::array<uint8_t, pv::kBytes> rec{};
+        pv::encode(p, rec);
+        CHECK_EQ(int(rc::hw::put(fh, prev, had, {}, {}, rec)), int(rc::Err::Ok));
+        uint32_t t = 95000;
+        Ui &ui = open_cards(t);
+        ui.set_rotation(rot, t += 100);
+        if (ui.menu() != Menu::Cards) ui.push_menu(Menu::Cards, t += 100);
+        const auto calm = [&] { for (int i = 0; i < 64 && (i < 2 || ui.painting()); ++i) ui.tick(t += 100); };
+        calm();
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100); calm();
+        CardsPage &cp = *ui.cards_page();
+        CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Detail));
+        std::string fw, cable;
+        for (int rows = 0; rows < 40 && cp.mode() == CardsPage::Mode::Detail; ++rows) {
+            ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+            const std::string s(ui.context().toast.view());
+            if (s.starts_with("1.4.2") || s.starts_with("Made with")) fw = s;
+            if (s.starts_with("Cable") || s.starts_with("Spoof")) cable = s;
+            for (int i = 0; i < 40; ++i) ui.tick(t += 100);
+            calm();
+            if (fw.size() && cable.empty() && dir) {   // the Cable row focused next: the render, each rotation
+                ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); calm();
+                char path[256];
+                std::snprintf(path, sizeof path, "%s/k2_cards_prov_r%d.panel", dir, int(rot));
+                if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+                continue;
+            }
+            ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); calm();
+        }
+        CHECK_STR(fw.c_str(), "1.4.2-1234-abcd1234-dirty");
+        CHECK_STR(cable.c_str(), "Cable Spoof generic 20V 5A");
+    }
+    stub_cards_reset();
+}
+
 static void test_dump_renders() {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
@@ -1193,6 +1241,68 @@ static void test_notes_rows() {
     CHECK_STR(s.view().data(), "Xiaomi 55W pass, 66W skip");
 }
 
+// The build and the cable a test was made with: two NOTES rows after the others, only when the card stores a record.
+static void test_provenance_rows() {
+    namespace pv = k2::provenance;
+    rc::Card c = cardfx::grid_mix();
+    c.handover = ct::HandoverOutcome::NotTried;
+    pv::Prov p;
+    p.fw = k2::parse_fw("1.4.2-3-abcd1234");
+    p.seen = pv::Seen::Emarker; p.epr = true; p.max_a = 5; p.max_v = 50; p.vid = 0x2B01; p.pid = 0x4051;
+    std::array<uint8_t, pv::kBytes> rec{};
+    pv::encode(p, rec);
+    CardNotes notes;
+    cards_notes(c, false, false, notes);
+    const int plain = notes.n;
+    cards_notes(c, false, false, notes, rec);
+    CHECK_EQ(int(notes.n), plain + 2);
+    CHECK_EQ(int(notes.kind[plain]), int(NoteKind::Firmware));
+    CHECK_EQ(int(notes.kind[plain + 1]), int(NoteKind::Cable));
+    char d[16];
+    CHECK_STR(std::string(strpack::unpack(cards_note_label(notes.kind[plain]), d)).c_str(), "Firmware");
+    CHECK_STR(std::string(strpack::unpack(cards_note_label(notes.kind[plain + 1]), d)).c_str(), "Cable");
+    CardGrid g;
+    cards_grid(c, notes, {}, 208, g, 0);
+    const int base = g.units - notes.n;
+    CHECK_STR(grid_unit(c, g, base + plain, notes).c_str(), "1.4.2-3/-");
+    CHECK_STR(grid_unit(c, g, base + plain + 1, notes).c_str(), "5A 50V EPR/-");
+    StrBuf<48> s;
+    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(c, NoteKind::Firmware, {}, {}, s, &q); }
+    CHECK_STR(s.view().data(), "Made with 1.4.2-3-abcd1234");
+    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(c, NoteKind::Cable, {}, {}, s, &q); }
+    CHECK_STR(s.view().data(), "Cable 5A 50V EPR");
+    p.fw = k2::parse_fw("1.4.2-99999-abcd1234-dirty");   // too long with its words: the build alone
+    pv::encode(p, rec);
+    cards_notes(c, false, false, notes, rec);
+    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(c, NoteKind::Firmware, {}, {}, s, &q); }
+    CHECK_STR(s.view().data(), "1.4.2-99999-abcd1234-dirty");
+    // Every built-in spoof, "No e-marker" and "Not read" fit their cell (the truncation log fails the run on a cut).
+    for (unsigned id = 0; id < 5; ++id) {
+        p.seen = pv::Seen::Spoof; p.builtin = uint8_t(id + 1); p.max_a = 5; p.max_v = 20;
+        pv::encode(p, rec);
+        cards_notes(c, false, false, notes, rec);
+        cards_grid(c, notes, {}, 208, g, 0);
+        const std::string cell = grid_unit(c, g, base + plain + 1, notes);
+        CHECK_EQ(cell.starts_with("Spoof "), true);
+        UnitCells uc;
+        cards_unit_cells(c, notes, {}, base + plain + 1, 208, uc, 0);
+        CHECK_EQ(text_width(kSmall, uc[0].label) + 4 <= kit::result_cell_rect(Surface{0, 0, 208, 0}, 0, 24, 1, 0).w, true);
+        if (id == 0) CHECK_STR(cell.c_str(), "Spoof 5A 20V/-");
+        { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(c, NoteKind::Cable, {}, {}, s, &q); }
+        CHECK_EQ(s.size() <= std::size_t(kToastCells), true);
+    }
+    for (pv::Seen k : {pv::Seen::NoEmarker, pv::Seen::NotRead}) {
+        p.seen = k; p.builtin = 0;
+        pv::encode(p, rec);
+        cards_notes(c, false, false, notes, rec);
+        cards_grid(c, notes, {}, 208, g, 0);
+        CHECK_STR(grid_unit(c, g, base + plain + 1, notes).c_str(), k == pv::Seen::NotRead ? "Not read/-" : "No e-marker/-");
+    }
+    rec[0] = 9;   // an unknown layout: no rows
+    cards_notes(c, false, false, notes, rec);
+    CHECK_EQ(int(notes.n), plain);
+}
+
 // A charger with several lists: the Lists note names each list's power, the most first; one list has nothing to say.
 static void test_lists_fact() {
     StrBuf<32> t;
@@ -1313,6 +1423,7 @@ int main() {
     test_delete_one_list();
     test_grid_cells();
     test_notes_rows();
+    test_provenance_rows();
     test_lists_fact();
     test_text();
     test_spec_text();
@@ -1333,6 +1444,7 @@ int main() {
     test_storage_off();
     test_card_from_a_list_mid_paint();
     test_card_toasts_page();
+    test_provenance_page();
     test_scroll_reads();
     return test_report("test_ui_cards");
 }

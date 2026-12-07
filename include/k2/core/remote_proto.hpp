@@ -900,6 +900,7 @@ inline constexpr uint8_t kCardsSetId = 4;   // [4, no u16, vid u16, pid u16]: fi
 inline constexpr uint8_t kCardsSteps = 5;   // [5, no u16, chunk u8]: chunked per-step blob (48 B chunks)
 inline constexpr uint8_t kCardsTag = 6;     // [6, no u16]: the card's list sidecar (PDO list, charger id, cable class); LIST [0, offset, flags] names the leads, flags bit0 every list of a charger
 inline constexpr uint8_t kCardsDeep = 7;    // [7, no u16, chunk u8]: chunked Deep block (48 B chunks, as kCardsSteps)
+inline constexpr uint8_t kCardsProv = 8;    // [8, no u16, part u8]: provenance of the test (0) or the PD Spec section (1): build, cable seen, spoof name
 inline constexpr uint8_t kCardsErrBusy = 5;   // Ok + [kCardsErrBusy]: a rename / delete while a run or an FC release owns the link (report_card::remote::kErrBusy)
 inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 48 = 5.2 -> 6 chunks (v10 payload; report_card::remote::kChunks, static_asserted in remote.cpp)
 

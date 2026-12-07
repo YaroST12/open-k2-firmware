@@ -16,6 +16,9 @@
 //   DEEP    req [7, no u16, chunk]   rsp [err, chunk, bytes...]               the card's Deep block (report_card_deep.hpp: bits u16 then
 //                                    the bit stream; sweep error bands, spec cells, Xiaomi section), kChunk bytes per chunk as STEPS;
 //                                    NotFound for a card without one, Invalid past its end.
+//   PROV    req [8, no u16, part]    rsp [err, prov[30], name...]             part 0 the charger test's, 1 the PD Spec section's provenance record
+//                                    (provenance.hpp: the build, the cable the charger saw), then a spoof's name (a built-in's label or the
+//                                    saved clone's name, none when unknown); NotFound for a card or part without one (an older save).
 // err: report_card::Err (0 Ok, 1 Invalid, 2 NotFound, 3 Flash, 4 Full) or kCardsErrBusy (a charger test runs).
 #pragma once
 #include <array>
@@ -30,7 +33,9 @@
 
 namespace k2::report_card::remote {
 
-inline constexpr std::uint8_t kList = 0, kGet = 1, kRename = 2, kDelete = 3, kSetId = 4, kSteps = 5, kTag = 6, kDeep = 7;
+inline constexpr std::uint8_t kList = 0, kGet = 1, kRename = 2, kDelete = 3, kSetId = 4, kSteps = 5, kTag = 6, kDeep = 7, kProv = 8;
+inline constexpr std::size_t kProvName = 24;   // a spoof name's bytes at most (a built-in label is 24, a clone's 20)
+static_assert(1 + kSideProv + kProvName <= 58, "a provenance reply fits one response payload");
 inline constexpr std::uint8_t kErrBusy = 5;
 inline constexpr std::size_t kChunk = 48;
 inline constexpr std::size_t kListPage = 27;   // card numbers per LIST response: 3 + 2 * 27 = 57 <= 58
@@ -100,6 +105,18 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
             const std::size_t n = side_encode(c.id.fp, sid, t, b);
             out[0] = 0;
             for (std::size_t i = 1; i < n; ++i) out[i] = b[i];
+            return n;
+        }
+        return err(unsigned(Err::NotFound));
+    }
+    case kProv: {
+        if constexpr (requires { api.prov_of(std::uint16_t{}, std::declval<std::span<std::uint8_t, kSideProv>>(), bool{}); }) {
+            std::array<std::uint8_t, kSideProv> b{};
+            if (!api.prov_of(le16(&p[1]), b, p[3] != 0)) return err(unsigned(Err::NotFound));
+            out[0] = 0;
+            for (std::size_t i = 0; i < kSideProv; ++i) out[1 + i] = b[i];
+            std::size_t n = 1 + kSideProv;
+            if constexpr (requires { api.spoof_name(b, out.subspan(n, kProvName)); }) n += api.spoof_name(b, out.subspan(n, kProvName));
             return n;
         }
         return err(unsigned(Err::NotFound));

@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 
+#include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
@@ -544,6 +545,24 @@ void set_known_charger() {
     g_stub.vdm.identity.valid = true; g_stub.vdm.identity.vid = 0x2717; g_stub.vdm.identity.pid = 0x1234;
     g_stub.ext.caps_ext.valid = true;
 }
+// A PD Spec save records its own build and cable seen in the section (no spoof, no e-marker: not read).
+void test_save_records_provenance() {
+    fixture(); g_now = 1000; stub_cards_reset(); set_known_charger();
+    std::unique_ptr<Ui> h; Ui &u = boot(h);
+    u.pd_spec().set_cable(sc::kPickOff);
+    CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
+    run(u, 600);
+    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));
+    std::uint16_t nums[4] = {};
+    std::array<std::uint8_t, k2::provenance::kBytes> rec{};
+    k2::provenance::Prov p;
+    CHECK_EQ(report_card::hw::numbers(nums) == 1u && report_card::hw::prov_of(nums[0], rec, true) && k2::provenance::decode(rec, p), true);
+    CHECK_EQ(int(p.seen), int(k2::provenance::Seen::NotRead));
+    CHECK_EQ(p.fw.iter, 3u); CHECK_EQ(p.fw.known, true);
+    CHECK_EQ(report_card::hw::prov_of(nums[0], rec), false);   // the charger-test part never ran
+}
+
 // A card with a PD Spec result for the charger (the fixture's 20 V 3 A list), then a new boot whose charger offers 20 V at 2.25 A.
 Ui &warn_scene(std::unique_ptr<Ui> &h, uint8_t rot) {
     fixture(); g_now = 1000; stub_cards_reset(); set_known_charger();
@@ -632,6 +651,7 @@ void test_dump_list_warning() {
 
 int main() {
     test_dump_last_result();
+    test_save_records_provenance();
     test_dump_renders();
     test_cells_paint_plain_words();
     test_tools_entry();

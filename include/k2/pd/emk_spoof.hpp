@@ -123,6 +123,7 @@ std::uint32_t replies();             // replies sent since arm() (identity, rows
 std::uint32_t requests();            // SOP' Discover Identity requests seen since arm()
 std::uint32_t frames();              // SOP' messages of any kind seen since arm() (the survey's quiet window, pd::SopQuiet)
 std::uint32_t unmatched();           // messages seen since arm() that nothing answered
+const emrec::Record& record();       // the identity armed last (kept after disarm() until the next arm or a learn borrows it)
 const emk_quirk::SeenLog& seen();    // the last of them, for the remote
 
 // The armed clone's own record and quirk table, lent to `emarker learn` as the home of the clone it learns (RAM is

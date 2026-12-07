@@ -22,6 +22,7 @@
 #include "k2/chargertest/step_label.hpp"
 #include "k2/pd/emrec.hpp"
 #include "k2/chargertest/run_events.hpp"
+#include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/ui_setup_page.hpp"
@@ -1281,6 +1282,13 @@ static void test_a_cable_read_once_stays_with_the_run() {
     CHECK_EQ((c.cable.flags & report_card::kCableObserved) != 0, true);
     CHECK_EQ(c.cable.max_mv, 50000);
     CHECK_EQ(c.cable.max_ma, 5000);
+    // the provenance record says the same: an e-marker the charger saw, and this build
+    std::array<uint8_t, k2::provenance::kBytes> rec{};
+    k2::provenance::Prov p;
+    CHECK_EQ(n && report_card::hw::prov_of(nums[0], rec) && k2::provenance::decode(rec, p), true);
+    CHECK_EQ(int(p.seen), int(k2::provenance::Seen::Emarker));
+    CHECK_EQ(p.max_a, 5); CHECK_EQ(p.max_v, 50);
+    CHECK_EQ(p.fw.iter, 3u);
 }
 static void test_vsafe5_review() {
     {
@@ -3558,12 +3566,21 @@ static void test_cable_dialog_builtin_run_owns_ra_and_spoof() {
     CHECK_EQ(g_stub.requests, 1);
     CHECK_EQ(g_stub.unit_detaches >= 1, true);
     CHECK_EQ(g_stub.ra_on, true); CHECK_EQ(g_stub.ra_offs, 0); CHECK_EQ(g_stub.spoof_on, true);   // both stay across the re-attach
+    g_stub.spoof_requests = g_stub.spoof_replies = 2;   // the charger asked the cable twice; the spoof answered
     for (; now <= 400000 && ui.charger_test_busy(); now += 100) ui.tick(now);
     CHECK_EQ(ui.charger_test_busy(), false);
     CHECK_EQ(g_stub.ra_on, false); CHECK_EQ(g_stub.force_line, 0);   // the run is over: Ra off, the scan line free again
     CHECK_EQ(g_stub.spoof_on, false); CHECK_EQ(g_stub.spoof_disarms, 1); CHECK_EQ(g_stub.rd_run, false);
     CHECK_EQ(ui.charger_test_cable_info().run == kBuiltin, true);    // the card header still names the identity used
     CHECK_EQ(ui.charger_test_cable_info().choice == kBuiltin, true);   // the choice is remembered for the next run
+    // the card records the spoof the charger asked for and was answered by (counters read after the disarm)
+    std::array<uint16_t, 8> nums{};
+    std::array<uint8_t, k2::provenance::kBytes> rec{};
+    k2::provenance::Prov p;
+    CHECK_EQ(report_card::hw::numbers(nums) && report_card::hw::prov_of(nums[0], rec) && k2::provenance::decode(rec, p), true);
+    CHECK_EQ(int(p.seen), int(k2::provenance::Seen::Spoof));
+    CHECK_EQ(p.builtin, uint8_t(ctcable::kBuiltinKind + 1));
+    CHECK_EQ(p.max_v, 50); CHECK_EQ(p.epr, true);
 }
 // Baseus 70W (2026-11-07): the Ra mode makes the charger deaf to the D+/D- handshakes, so the identity (Ra + spoof) is on for the
 // Pd-mode units only. START arms it, the Legacy unit's attach drops it (plain Rd, nothing spoofed), the Pd unit's attach puts it

@@ -1387,6 +1387,56 @@ static void test_the_tag_is_written_later() {
     CHECK_EQ(int(v.s->remove(cd.card_no)), 0); CHECK_EQ(v.s->tag_pending(), 0); CHECK_EQ(side_keys(*v.s), 3u);
 }
 
+// The charger test's provenance (provenance.hpp) rides on the list sidecar: written with it, rewritten by every run (a repeat of the same
+// list too), kept by a save that brings none, and on a sidecar of its own for a charger with no stable id (which stays untagged).
+using Prov = std::array<std::uint8_t, rc::kSideProv>;
+static Prov pbytes(std::uint8_t tag) { Prov p{}; p[0] = 1; p[1] = 3; p[2] = 1; p[5] = tag; return p; }
+static Prov prov_of(Store& s, std::uint16_t no) { Prov p{}; if (!s.prov_of(no, p)) p.fill(0xEE); return p; }
+static void test_provenance_rides_the_sidecar() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65);
+    const Prov p1 = pbytes(1), p2 = pbytes(2), none = [] { Prov p; p.fill(0xEE); return p; }();
+    rc::Card prev; bool had = false;
+    rc::Card c = tcard(4, a, 0x100);
+    CHECK_EQ(int(s.put(c, prev, had, {}, {}, p1)), 0);
+    CHECK_EQ(prov_of(s, c.card_no) == p1, 1);                  // pending: served from RAM
+    CHECK_EQ(int(s.flush_tag()), 0); v.reboot();
+    CHECK_EQ(prov_of(*v.s, c.card_no) == p1, 1);
+    // a repeat of the same list (folded into the card) still writes its own
+    rc::Card c2 = tcard(4, a, 0x100);
+    CHECK_EQ(int(v.s->put(c2, prev, had, {}, {}, p2)), 0); CHECK_EQ(c2.card_no, c.card_no); CHECK_EQ(c2.times, 2);
+    CHECK_EQ(v.s->tag_pending(), 1); CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(prov_of(*v.s, c.card_no) == p2, 1);
+    std::uint32_t sid = 0; rc::ListTag t;
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 4u); CHECK_EQ(t.same_list(a), 1);
+    // a run whose id was not read: the stored list stays, the provenance is the new one
+    rc::Card c3 = card(0x100);
+    CHECK_EQ(int(v.s->put(c3, prev, had, {}, {}, p1)), 0); CHECK_EQ(c3.card_no, c.card_no);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(prov_of(*v.s, c.card_no) == p1, 1);
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 4u);
+    // no stable id at all: a provenance-only sidecar; the card stays untagged and is its own lead
+    rc::Card d = card(0x900);
+    CHECK_EQ(int(v.s->put(d, prev, had, {}, {}, p2)), 0);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(prov_of(*v.s, d.card_no) == p2, 1);
+    CHECK_EQ(v.s->list_of(d.card_no, sid, t), 0);
+    CHECK_EQ(nums(*v.s).size(), 2u);
+    // a later save that brings an id but no provenance (a PD Spec section) tags the card and keeps its provenance
+    rc::Card seed = tcard(9, a, 0x900);
+    std::array<std::uint8_t, specsec::kToolWireBytes> w{};
+    std::array<pdspec::Agg, pdspec::kChecks> agg{};
+    const std::size_t wn = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false);
+    CHECK_EQ(int(v.s->put_spec(seed, std::span<const std::uint8_t>(w.data(), wn))), 0); CHECK_EQ(seed.card_no, d.card_no);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(d.card_no, sid, t), 1); CHECK_EQ(sid, 9u);
+    CHECK_EQ(prov_of(*v.s, d.card_no) == p2, 1);
+    // a card saved without provenance (an older firmware's) has none
+    rc::Card e = card(0xA00);
+    CHECK_EQ(int(v.s->put(e)), 0); CHECK_EQ(int(v.s->flush_tag()), 0);
+    CHECK_EQ(prov_of(*v.s, e.card_no) == none, 1);
+}
+
 static void test_cap_eviction_takes_the_sidecar() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45);
@@ -1506,6 +1556,7 @@ int main() {
     test_a_sidecar_left_by_a_cut_never_tags_another_card();
     test_rename_takes_the_whole_group_remove_one_list();
     test_the_tag_is_written_later();
+    test_provenance_rides_the_sidecar();
     test_the_group_moves_up_with_its_newest_save();
     test_the_row_wears_the_leads_name();
     test_spec_sections_follow_their_list();

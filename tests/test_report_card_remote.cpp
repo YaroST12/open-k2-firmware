@@ -10,6 +10,9 @@
 #include "k2/chargertest/report_card_store.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/mi_unlock.hpp"
+#include "k2/chargertest/provenance.hpp"
+#include "k2/chargertest/spec_tool.hpp"
+#include "k2/pd/emrec.hpp"
 #include "ramdisk.hpp"
 #include "test_util.h"
 
@@ -43,6 +46,15 @@ struct Api {
     }
     rc::Err deep_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
         return s.deep_chunk(n, chunk, chunk_sz, out, n_out);
+    }
+    bool prov_of(uint16_t n, std::span<uint8_t, rc::kSideProv> o, bool spec) { return spec ? s.spec_prov(n, o) : s.prov_of(n, o); }
+    std::size_t spoof_name(std::span<const uint8_t, rc::kSideProv> b, std::span<uint8_t> out) {   // as remote.cpp, built-ins only
+        provenance::Prov p;
+        if (!provenance::decode(b, p) || p.seen != provenance::Seen::Spoof || !p.builtin) return 0;
+        const std::string_view l = emrec::builtin_info(p.builtin - 1u).label;
+        std::size_t n = 0;
+        for (; n < l.size() && n < out.size(); ++n) out[n] = uint8_t(l[n]);
+        return n;
     }
 };
 
@@ -276,7 +288,50 @@ static void test_tag() {
     CHECK_EQ(call(api, {rr::kGet, uint8_t(plain.card_no), uint8_t(plain.card_no >> 8), 0})[0], 0);
 }
 
+// PROV (op 8): each part's record and the spoof's name; NotFound for a card or a part without one.
+static void test_prov() {
+    FakeFlash f; Store s(f); Api api{s};
+    pd::Pdo p[2];
+    p[0].raw = 100u << 10 | 300u; p[1].raw = 400u << 10 | 300u; p[1].max_mw = 60000;
+    const rc::ListTag t = rc::make_list({p, 2}, 2, 0);
+    provenance::Prov pv;
+    pv.fw = parse_fw("1.4.2-3-abcd1234"); pv.seen = provenance::Seen::Spoof; pv.builtin = emrec::kXiaomi6aId + 1; pv.vid = 0x2717;
+    std::array<uint8_t, rc::kSideProv> b{};
+    provenance::encode(pv, b);
+    rc::Card c = card(7), prev; bool had = false;
+    c.id.sid = 0xABCD; c.id.list = &t;
+    CHECK_EQ(int(s.put(c, prev, had, {}, {}, b)), 0);
+    CHECK_EQ(int(s.flush_tag()), 0);
+    auto r = call(api, {rr::kProv, uint8_t(c.card_no), 0, 0});
+    CHECK_EQ(r[0], 0);
+    CHECK_EQ(r.size(), 1 + rc::kSideProv + 9);
+    CHECK_EQ(std::memcmp(&r[1], b.data(), b.size()), 0);
+    CHECK_STR(std::string(r.begin() + 31, r.end()).c_str(), "Xiaomi 6A");
+    CHECK_EQ(call(api, {rr::kTag, uint8_t(c.card_no), 0}).size(), size_t(14 + 8));   // TAG keeps its v2 form
+    CHECK_EQ(call(api, {rr::kProv, uint8_t(c.card_no), 0, 1})[0], int(rc::Err::NotFound));   // no PD Spec section yet
+    // a PD Spec section of version 4 carries its own (a real e-marker here: no name)
+    provenance::Prov sp = pv; sp.seen = provenance::Seen::Emarker; sp.builtin = 0;
+    std::array<uint8_t, rc::kSideProv> sb{};
+    provenance::encode(sp, sb);
+    specsec::ToolWire w{};
+    std::array<pdspec::Agg, pdspec::kChecks> agg{};
+    std::size_t wn = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false);
+    wn = specsec::put_prov(w, wn, sb);
+    rc::Card seed = card(7);
+    CHECK_EQ(int(s.put_spec(seed, std::span<const uint8_t>(w.data(), wn))), 0);
+    r = call(api, {rr::kProv, uint8_t(c.card_no), 0, 1});
+    CHECK_EQ(r[0], 0); CHECK_EQ(r.size(), 1 + rc::kSideProv);
+    CHECK_EQ(std::memcmp(&r[1], sb.data(), sb.size()), 0);
+    r = call(api, {rr::kProv, uint8_t(c.card_no), 0, 0});   // the test's stays
+    CHECK_EQ(std::memcmp(&r[1], b.data(), b.size()), 0);
+    rc::Card old = card(9);
+    CHECK_EQ(int(s.put(old)), 0); CHECK_EQ(int(s.flush_tag()), 0);
+    CHECK_EQ(call(api, {rr::kProv, uint8_t(old.card_no), 0, 0})[0], int(rc::Err::NotFound));
+    CHECK_EQ(call(api, {rr::kProv, 99, 0, 0})[0], int(rc::Err::NotFound));
+}
+
 int main() {
+    test_prov();
     test_tag();
     test_steps_chunks();
     test_deep_chunks();

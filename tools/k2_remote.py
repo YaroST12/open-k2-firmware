@@ -3318,11 +3318,33 @@ def _card_tag(link, no):
             "pdos": [int.from_bytes(p[14 + 4 * i:18 + 4 * i], "little") for i in range(n)]}
 
 
+def _card_prov(link, no, part):
+    """CARDS op 8: the provenance of the card's charger test (part 0) or PD Spec section (part 1), report_card.decode_prov; None when that
+    part has none (an older save, no section) or the firmware predates the op."""
+    try:
+        p = _cards(link, [8, no & 255, no >> 8, part], "prov")
+    except CardsFailed:
+        return None
+    except RemoteError as e:
+        if e.status in (STATUS_BAD_ARG, STATUS_BAD_LENGTH):
+            return None
+        raise
+    if len(p) < 1 + report_card.PROV_BYTES:
+        return None
+    return report_card.decode_prov(p[1:1 + report_card.PROV_BYTES], p[1 + report_card.PROV_BYTES:].decode("ascii", "replace"))
+
+
 def _card_with_tag(link, no):
     c = _card_get(link, no)
     t = _card_tag(link, no)
     if t:
         c["list"] = t
+    # what the results were made with: the charger test's build and cable, and the PD Spec section's own (None: no section, or older)
+    pv = _card_prov(link, no, 0)
+    c["fw_hash"] = c.get("fw")   # the card's own build id (the commit token); "fw" is the whole version when the save recorded it
+    c["fw"] = pv["fw"] if pv else None
+    c["cable_seen"] = pv["cable_seen"] if pv else None
+    c["pd_spec"] = _card_prov(link, no, 1)
     return c
 
 
@@ -3374,6 +3396,20 @@ def _card_deep(link, no):
         return report_card.decode_deep(blob, _card_get(link, no).get("ranges", ()))
     except report_card.BadCard as e:
         raise CardsFailed(f"cards deep: {e}") from None
+
+
+def _prov_lines(card):
+    """The show lines for the build and the cable each part of the card was made with (none for an older save)."""
+    out = ""
+    for label, pv in (("Test", {"fw": card.get("fw"), "cable_seen": card.get("cable_seen")} if card.get("cable_seen") else None),
+                      ("PD Spec", card.get("pd_spec"))):
+        if pv:
+            cab = report_card.prov_text(pv)[1]
+            full = pv["fw"] or "n/a"
+            c = pv["cable_seen"]
+            ids = f" {c['vid']:04X}:{c['pid']:04X}" if c["vid"] is not None else ""
+            out += f"\n- {label} made with: firmware {full}, cable {cab}{ids}"
+    return out
 
 
 def cmd_cards(link, a):
@@ -6505,7 +6541,7 @@ def _render(name, r):
         if k == "show":
             t = r["card"].get("list")
             return charger_summary.summarize_card(r["card"]) + (
-                f"\n- List: {t['w']}W, {t['n']} PDOs, cable {t['cls']}, charger id {t['sid']:08X}" if t else "")
+                f"\n- List: {t['w']}W, {t['n']} PDOs, cable {t['cls']}, charger id {t['sid']:08X}" if t else "") + _prov_lines(r["card"])
         if k == "export":
             return f"wrote {r['count']} cards to {r['file']}"
         if k == "delete":

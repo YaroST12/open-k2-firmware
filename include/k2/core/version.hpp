@@ -10,5 +10,7 @@ namespace k2 {
 extern const char kFwVersion[];   // e.g. "1.0.0-435-26b245ac" ("-dirty" appended on a dirty tree), at most 29 characters
 extern const char kGitHash[];     // `git describe --always --dirty` of the build tree, e.g. "v1.0-435-g26b245ac"
 extern const char kBuildDate[];   // __DATE__ of the last version.cpp compile
+struct FwId;
+extern const FwId kFwId;          // kFwVersion as numbers (fw_id.hpp), parsed at compile time
 
 }  // namespace k2

@@ -38,6 +38,7 @@
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/core/version.hpp"
+#include "k2/core/fw_id.hpp"
 #include "k2/core/bootinfo_hw.hpp"
 #include "k2/core/trace_hid_hw.hpp"
 #include "k2/loopprobe/loop_probe_hw.hpp"
@@ -222,7 +223,7 @@ bool rd_for_run(bool on) {
         if (g_stub.needs_gap && !gap_ok) g_stub.rd_on_while_gap++;
         if (gap_ok) {
             ra_source_back();
-            if (g_stub.ra_on && g_stub.spoof_on && !g_stub.no_ask) g_stub.spoof_requests++;   // it attaches and asks the cable: the presented one answers
+            if (g_stub.ra_on && g_stub.spoof_on && !g_stub.no_ask) { g_stub.spoof_requests++; g_stub.spoof_replies++; }   // it attaches and asks the cable: the presented one answers
         }
     }
     return true;
@@ -349,7 +350,7 @@ bool sink_hard_reset(bool lab_inline) {
     if (g_stub.hard_reset_refuses) return false;
     g_stub.hard_resets++;
     if (lab_inline) g_stub.lab_hard_resets++;
-    if (g_stub.hr_asks && g_stub.ra_on && g_stub.spoof_on) g_stub.spoof_requests++;   // the restarted source asks the cable again
+    if (g_stub.hr_asks && g_stub.ra_on && g_stub.spoof_on) { g_stub.spoof_requests++; g_stub.spoof_replies++; }   // the restarted source asks the cable again
     if (g_stub.ra_unseen && g_stub.ra_back && !g_stub.ra_deaf) ra_source_back();   // the source restarts and announces itself
     return true;
 }
@@ -841,7 +842,8 @@ bool matches(const emrec::Record& rec, const emk_quirk::Quirks& quirks) {
 std::uint32_t generation() { return g_stub.spoof_generation; }
 std::uint16_t oppo_auth() { return g_stub.oppo_auth; }
 void oppo_auth_reset() { g_stub.oppo_auth = 0; }
-std::uint32_t replies() { return 0; }
+std::uint32_t replies() { return g_stub.spoof_replies; }
+const emrec::Record& record() { return g_stub.spoof_record; }
 std::uint32_t requests() { return g_stub.spoof_requests; }
 std::uint32_t frames() { return g_stub.spoof_requests; }
 std::uint32_t unmatched() { return 0; }
@@ -1022,6 +1024,8 @@ journal::Store& store() { return g_ram; }
 
 namespace k2 {
 const char kFwVersion[] = "1.0.0-0-host";   // what the loop probe records (src/core/version.cpp is firmware-only)
+extern const FwId kFwId;
+const FwId kFwId = parse_fw("1.4.2-3-abcd1234");   // the build a host save records (provenance)
 }  // namespace k2
 
 namespace k2::loopprobe::hw {
@@ -1456,15 +1460,18 @@ std::size_t steps(std::uint16_t no, std::span<ct::Step> out) {
 }
 Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
 int k2_stub_card_busy = 0;   // a test sets it: that many puts find the scratch arena held (Err::Busy)
-Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list) {
+Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list, std::span<const std::uint8_t> prov) {
     if (k2_stub_card_busy > 0) { --k2_stub_card_busy; return Err::Busy; }
-    const Err e = g_cf->store.put(c, prev, had, blk, steps_list);
+    const Err e = g_cf->store.put(c, prev, had, blk, steps_list, prov);
     if (e == Err::Ok) ++g_card_gen;
     return e;
 }
 int k2_stub_spec_busy = 0;   // a test sets it: writable() reads false that many times
 bool writable() { if (k2_stub_spec_busy > 0) { --k2_stub_spec_busy; return false; } return !scratch::held(); }
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob) { const Err e = g_cf->store.put_spec(seed, blob); if (e == Err::Ok) ++g_card_gen; return e; }
+bool prov_of(std::uint16_t no, std::span<std::uint8_t, kSideProv> out, bool spec) {
+    return !scratch::held() && (spec ? g_cf->store.spec_prov(no, out) : g_cf->store.prov_of(no, out));
+}
 bool has_spec(std::uint16_t no) { return !scratch::held() && g_cf->store.has_spec(no); }
 bool each_row(RowVisit v, void* ctx) { if (scratch::held()) return false; g_cf->store.each_row(v, ctx); return true; }
 bool last_spec(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_spec(); return true; }

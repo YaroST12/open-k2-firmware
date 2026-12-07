@@ -392,7 +392,7 @@ def summarize_card(c):
     light = c.get("level") == "light"   # a Light run measured 5 V only: PD is "✓ advertised", a legacy group "detected"
     out = [f"Card {c['no']} · {report_card.title(c)} · {c['pdos']} PDOs · {c['runs']} runs · "
            f"{c.get('brand', '')} {c['vid']:04X}:{c['pid']:04X}".strip()
-           + (f" · {c['pdp_w']} W" if c.get("pdp_w") else "") + f" · fw {c['fw']}" + _card_spoof(c.get("cable")),
+           + (f" · {c['pdp_w']} W" if c.get("pdp_w") else "") + f" · fw {c.get('fw') or c.get('fw_hash')}" + _card_spoof(c.get("cable")),
            f"{n['pass']} {'detected' if light else 'pass'}, {n['fail']} fail, {n['skip']} skip of {len(g)} groups · {c['state']}"
            + (f" ({c['reason']})" if c["reason"] else ""),
            f"Identity {c['fp']} · boot {c['boots']} · uptime {c['uptime_s']} s"

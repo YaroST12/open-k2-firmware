@@ -142,12 +142,13 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
     K2_CARD_LEASE("card.dchunk", Err::Busy);   // k2-plain: scratch owner tag
     return g_store.deep_chunk(card_no, chunk, chunk_sz, out, n_out);
 }
-[[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list) {   // the caller owns the previous Card: no second one on this stack
+[[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list,
+                          std::span<const std::uint8_t> prov) {   // the caller owns the previous Card: no second one on this stack
     if (g_st.ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;
     if (g_st.ready) {
         const scratch::Lease lease("card.put");   // k2-plain: scratch owner tag
-        e = g_store.stage(c, prev, had, blk, steps_list);
+        e = g_store.stage(c, prev, had, blk, steps_list, prov);
     }
     K2LOG("[CARD] save #%u fp=%08x runs=%u times=%u -> %d\n", unsigned(c.card_no), unsigned(c.id.fp), unsigned(c.runs), unsigned(c.times), int(e));
     return written(e);
@@ -163,6 +164,10 @@ Err put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     const Err e = g_store.put_spec(seed, blob);
     K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
     return written(e);
+}
+bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool spec) {
+    K2_CARD_LEASE("card.prov", false);   // k2-plain: scratch owner tag
+    return spec ? g_store.spec_prov(card_no, out) : g_store.prov_of(card_no, out);
 }
 bool writable() { return g_st.ready && g_quiet && !scratch::held(); }
 bool has_spec(std::uint16_t card_no) {

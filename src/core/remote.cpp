@@ -53,6 +53,7 @@
 #include "k2/pd/pdtrace.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/report_card_remote.hpp"
+#include "k2/chargertest/provenance.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/core/storage.hpp"
 #include "k2/drivers/sysreset.hpp"
@@ -1751,9 +1752,23 @@ struct CardsApi {
     report_card::Err deep_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
         return report_card::hw::deep_chunk(n, chunk, chunk_sz, out, n_out);
     }
+    bool prov_of(uint16_t n, std::span<uint8_t, report_card::kSideProv> o, bool spec) { return report_card::hw::prov_of(n, o, spec); }
+    // A spoof's name: the built-in's label, else the saved clone's name while the library still has it.
+    [[gnu::noinline]] std::size_t spoof_name(std::span<const uint8_t, report_card::kSideProv> b, std::span<uint8_t> out) {
+        provenance::Prov p;
+        if (!provenance::decode(b, p) || p.seen != provenance::Seen::Spoof) return 0;
+        std::string_view s;
+        emlib::Entry e;
+        if (p.builtin) s = emrec::builtin_info(p.builtin - 1u).label;
+        else if (p.seq && storage::lib_get(p.seq, e)) s = std::string_view(e.name.data());
+        std::size_t n = 0;
+        for (; n < s.size() && n < out.size(); ++n) out[n] = uint8_t(s[n]);
+        return n;
+    }
 };
 static_assert(remote::kCardsSetId == report_card::remote::kSetId && remote::kCardsSteps == report_card::remote::kSteps &&
-              remote::kCardsTag == report_card::remote::kTag && remote::kCardsDeep == report_card::remote::kDeep);
+              remote::kCardsTag == report_card::remote::kTag && remote::kCardsDeep == report_card::remote::kDeep &&
+              remote::kCardsProv == report_card::remote::kProv);
 static_assert(remote::kCardsList == report_card::remote::kList && remote::kCardsGet == report_card::remote::kGet &&
               remote::kCardsRename == report_card::remote::kRename && remote::kCardsDelete == report_card::remote::kDelete &&
               remote::kCardsChunks == report_card::remote::kChunks &&

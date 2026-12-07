@@ -503,6 +503,59 @@ def title(card):
     return f"{base or 'Charger'} N{card.get('no', 0)}"
 
 
+# ---- provenance (k2/chargertest/provenance.hpp): the build and the cable the charger saw, CARDS op 8 ----
+PROV_BYTES = 30
+CABLE_SEEN = ("not-read", "emarker", "no-emarker", "spoof")
+CABLE_SPEEDS = ("USB 2.0 (480M)", "USB 3.2 Gen1 (5G)", "USB 3.2 Gen2 (10G)", "USB4 Gen3 (40G)", "USB4 Gen4 (80G)", "Thunderbolt (40G)")
+
+
+def decode_prov(p, name=None):
+    """A 30-byte provenance record (+ the spoof name the K2 sent) -> {"fw": str | None, "cable_seen": {...}}; None for a record this
+    tool cannot read. fw is the version string "1.4.2-3-abcd1234[-dirty]" (None when the build had none); cable_seen.kind is
+    not-read / emarker / no-emarker / spoof, its numbers None unless the charger saw an identity (emarker, spoof)."""
+    p = bytes(p)
+    if len(p) != PROV_BYTES or p[0] != 1 or p[1] & 0xC0 or p[26] >= len(CABLE_SPEEDS):
+        return None
+    f = p[1]
+    u32 = lambda o: int.from_bytes(p[o:o + 4], "little")
+    fw = None
+    if f & 32:
+        it = p[5] | p[6] << 8 | p[7] << 16
+        fw = f"{p[2]}.{p[3]}.{p[4]}-{it}-{u32(8):08x}" + ("-dirty" if f & 16 else "")
+    kind = CABLE_SEEN[f & 3]
+    known = kind in ("emarker", "spoof")
+    a, v = p[24], p[25]
+    vdo1, vdo2 = u32(16), u32(20)
+    cable = {"kind": kind,
+             "vid": int.from_bytes(p[12:14], "little") if known else None,
+             "pid": int.from_bytes(p[14:16], "little") if known else None,
+             "vdos": ([vdo1] + ([vdo2] if vdo2 else [])) if known else [],
+             "max_current_a": a if known else None, "max_voltage_v": v if known else None,
+             # the e-marker's power class (pd.cpp parse_emarker): 5 A at 48 V and up is 240 W, other 5 A 100 W, 3 A 60 W
+             "max_power_w": ((240 if v >= 48 else 100) if a >= 5 else 60) if known else None,
+             "epr": bool(f & 8), "active": bool(f & 4),
+             "speed": CABLE_SPEEDS[p[26]] if known else None,
+             "name": (name or None) if kind == "spoof" else None,
+             "spoof_id": p[27] - 1 if kind == "spoof" and p[27] else None,       # emrec built-in id
+             "clone": int.from_bytes(p[28:30], "little") if kind == "spoof" and not p[27] else None}   # saved clone entry
+    return {"fw": fw, "cable_seen": cable}
+
+
+def prov_text(prov):
+    """The K2's cell words: ("1.4.2-3", "5A 50V EPR" | "Spoof Xiaomi 6A" | "No e-marker" | "Not read")."""
+    if not prov:
+        return None, None
+    fw = "-".join(prov["fw"].split("-")[:2]) if prov["fw"] else "n/a"
+    c = prov["cable_seen"]
+    if c["kind"] == "spoof":
+        cab = "Spoof " + (c["name"] if c["name"] and c["spoof_id"] is not None else "clone")
+    elif c["kind"] == "emarker":
+        cab = f"{c['max_current_a']}A {c['max_voltage_v']}V" + (" EPR" if c["epr"] else "")
+    else:
+        cab = "No e-marker" if c["kind"] == "no-emarker" else "Not read"
+    return fw, cab
+
+
 def dumps(card):
     """The same compact text the firmware renders (no spaces after , and :)."""
     return json.dumps(card, separators=(",", ":"), ensure_ascii=False)

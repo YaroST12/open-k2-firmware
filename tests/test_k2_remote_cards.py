@@ -35,7 +35,8 @@ class Link:
         return r
 
 
-NOTAG = [bytes([2])]   # TAG reply: NotFound (a card without a list sidecar, or an older firmware)
+NOTAG = [bytes([2]), bytes([2]), bytes([2])]   # TAG, then PROV of the test and of the PD Spec section: NotFound (an older save or firmware)
+NOPROV = {"fw": None, "fw_hash": SAMPLE["fw"], "cable_seen": None, "pd_spec": None}   # what a card without provenance gains
 
 
 def run(argv, replies):
@@ -50,10 +51,11 @@ class Cards(unittest.TestCase):
 
     def test_list(self):
         r, l = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks() + NOTAG)
-        self.assertEqual(r["list"][0], SAMPLE)
+        self.assertEqual(r["list"][0], {**SAMPLE, **NOPROV})
         self.assertEqual(l.sent[0], (0x62, bytes([0, 0, 1])))
         n_chunks = len(chunks())
-        self.assertEqual(l.sent[1:], [(0x62, bytes([1, 3, 0, k])) for k in range(n_chunks)] + [(0x62, bytes([6, 3, 0]))])
+        self.assertEqual(l.sent[1:], [(0x62, bytes([1, 3, 0, k])) for k in range(n_chunks)] + [(0x62, bytes([6, 3, 0])),
+                                      (0x62, bytes([8, 3, 0, 0])), (0x62, bytes([8, 3, 0, 1]))])
         self.assertIn("Desk 65W", kr.render("cards", r))
         self.assertEqual(kr.render("cards", {"cards": "list", "list": []}), "no report cards")
 
@@ -70,7 +72,7 @@ class Cards(unittest.TestCase):
         rec.extend(b"\0" * (196 - len(rec)))
         rec[190:196] = bytes([3, 9, 0, 0x10, 0x0E, 0])   # x3, last at boot 9, uptime 3600 s
         r, l = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks(bytes(rec)) + NOTAG)
-        self.assertEqual(len(l.sent), 1 + 5 + 1)   # a 196 byte payload is five chunks of 48
+        self.assertEqual(len(l.sent), 1 + 5 + 3)   # a 196 byte payload is five chunks of 48; TAG, two PROV
         text = kr.render("cards", r)
         self.assertIn("same x3, last boot 9 up 3600s", text)
         r, _ = run(["cards", "show", "3"], chunks(bytes(rec)) + NOTAG)
@@ -82,15 +84,15 @@ class Cards(unittest.TestCase):
         pdos = [0x0001912C, 0x0002D12C]
         tag = bytes([0, 1, 2, 0]) + (7).to_bytes(4, "little") + (0xABCD).to_bytes(4, "little") + (65).to_bytes(2, "little") \
             + b"".join(p.to_bytes(4, "little") for p in pdos)
-        r, l = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks() + [tag])
+        r, l = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks() + [tag] + NOTAG[1:])
         self.assertEqual(r["list"][0]["list"], {"cls": "5A", "n": 2, "fp": 7, "sid": 0xABCD, "w": 65, "pdos": pdos})
         self.assertIn("list 65W 5A 2 PDOs id=0000ABCD", kr.render("cards", r))
-        r, _ = run(["cards", "show", "3"], chunks() + [tag])
+        r, _ = run(["cards", "show", "3"], chunks() + [tag] + NOTAG[1:])
         self.assertIn("- List: 65W, 2 PDOs, cable 5A, charger id 0000ABCD", kr.render("cards", r))
         # an older firmware answers op 6 with bad argument: the card still lists, untagged
         class Old(Link):
             def call(self, cmd, payload=b""):
-                if payload[:1] == bytes([6]):
+                if payload[:1] in (bytes([6]), bytes([8])):
                     raise kr.RemoteError(kr.STATUS_BAD_ARG, cmd)
                 if payload[:1] == bytes([0]) and len(payload) == 3:   # LIST with flags: the older validator takes 1 or 2 bytes
                     raise kr.RemoteError(kr.STATUS_BAD_LENGTH, cmd)
@@ -100,12 +102,42 @@ class Cards(unittest.TestCase):
         self.assertNotIn("list", out["list"][0])
         self.assertEqual(link.sent[0], (0x62, bytes([0, 0])))   # the flagged LIST was refused, the plain one went through
 
+    def test_provenance_of_both_parts(self):   # CARDS op 8: the test's and the PD Spec section's build and cable
+        def rec(flags, vid=0, pid=0, vdo1=0, a=0, v=0, speed=0, builtin=0, seq=0):
+            return (bytes([1, flags, 1, 4, 2]) + (3).to_bytes(3, "little") + (0xABCD1234).to_bytes(4, "little") + vid.to_bytes(2, "little")
+                    + pid.to_bytes(2, "little") + vdo1.to_bytes(4, "little") + bytes(4) + bytes([a, v, speed, builtin]) + seq.to_bytes(2, "little"))
+        spoof = rec(0x20 | 3, 0x2717, 0, 0x00082040, 5, 20, 2, 3)               # fw known, the Xiaomi built-in (id 2) answered
+        real = rec(0x20 | 0x10 | 0x08 | 1, 0x2B01, 0x4051, 0x000A2640, 5, 50, 4)   # dirty build, a real EPR e-marker
+        r, l = run(["cards", "show", "3"], chunks() + [bytes([2]), bytes([0]) + spoof + b"Xiaomi 6A", bytes([0]) + real])
+        c = r["card"]
+        self.assertEqual(l.sent[-2:], [(0x62, bytes([8, 3, 0, 0])), (0x62, bytes([8, 3, 0, 1]))])
+        self.assertEqual(c["fw"], "1.4.2-3-abcd1234")
+        self.assertEqual(c["fw_hash"], SAMPLE["fw"])
+        self.assertEqual(c["cable_seen"], {"kind": "spoof", "vid": 0x2717, "pid": 0, "vdos": [0x00082040], "max_current_a": 5,
+                                           "max_voltage_v": 20, "max_power_w": 100, "epr": False, "active": False,
+                                           "speed": "USB 3.2 Gen2 (10G)", "name": "Xiaomi 6A", "spoof_id": 2, "clone": None})
+        self.assertEqual(c["pd_spec"]["fw"], "1.4.2-3-abcd1234-dirty")
+        self.assertEqual(c["pd_spec"]["cable_seen"]["kind"], "emarker")
+        self.assertEqual(c["pd_spec"]["cable_seen"]["max_power_w"], 240)
+        self.assertIsNone(c["pd_spec"]["cable_seen"]["name"])
+        text = kr.render("cards", r)
+        self.assertIn("- Test made with: firmware 1.4.2-3-abcd1234, cable Spoof Xiaomi 6A 2717:0000", text)
+        self.assertIn("- PD Spec made with: firmware 1.4.2-3-abcd1234-dirty, cable 5A 50V EPR 2B01:4051", text)
+        # nobody asked: the kind alone; a record of a newer layout reads as none
+        nr = rec(0x20)
+        r, _ = run(["cards", "show", "3"], chunks() + [bytes([2]), bytes([0]) + nr, bytes([0]) + bytes([2]) + nr[1:]])
+        self.assertEqual(r["card"]["cable_seen"]["kind"], "not-read")
+        self.assertIsNone(r["card"]["cable_seen"]["vid"])
+        self.assertEqual(r["card"]["cable_seen"]["vdos"], [])
+        self.assertIsNone(r["card"]["pd_spec"])
+        self.assertIn("cable Not read", kr.render("cards", r))
+
     def test_export_writes_a_json_array(self):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "x.json")
             r, _ = run(["cards", "export", "--out", out], [bytes([0, 1, 1, 3, 0])] + chunks() + NOTAG)
             self.assertEqual(r["count"], 1)
-            self.assertEqual(json.load(open(out)), [SAMPLE])
+            self.assertEqual(json.load(open(out)), [{**SAMPLE, **NOPROV}])
 
     def test_rename(self):
         r, l = run(["cards", "rename", "3", "Desk 65W"], [bytes([0, 3, 0])] + chunks())
@@ -182,7 +214,7 @@ class Cards(unittest.TestCase):
         rec = bytes(rec)
         self.assertEqual(len(rec), 198)
         r, l = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks(rec) + NOTAG)
-        self.assertEqual(len(l.sent), 1 + 5 + 1)       # five 48-byte chunks carry the 198-byte v8 payload
+        self.assertEqual(len(l.sent), 1 + 5 + 3)       # five 48-byte chunks carry the 198-byte v8 payload
         self.assertEqual(r["list"][0]["rebalanced"], 2)
         self.assertIn("rebalanced x2", kr.render("cards", r))            # the list line names the v8 field
         r, _ = run(["cards", "show", "3"], chunks(rec) + NOTAG)

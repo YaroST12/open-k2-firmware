@@ -181,6 +181,7 @@ bool active() { return g_st.active; }
 bool matches(const emrec::Record& rec, const emk_quirk::Quirks& quirks) { return g_st.active && g_st.rec == rec && g_st.quirks == quirks; }
 std::uint32_t generation() { return g_st.generation; }
 std::uint32_t replies() { return g_st.replies; }
+const emrec::Record& record() { return g_st.rec; }
 std::uint32_t requests() { return g_st.requests; }
 std::uint32_t frames() { return g_st.frames; }
 std::uint32_t unmatched() { return g_st.unmatched; }
