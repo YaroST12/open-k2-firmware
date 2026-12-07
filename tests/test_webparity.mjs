@@ -268,3 +268,17 @@ test("badge split: kind badges only on the visual pages; the FC readout and the 
   assert.match(await text("lk-cab"), /50V 5A/);
   assert.deepEqual([...await page.errors], []);
 });
+
+test("A failed action shows in the banner until the next user action", { skip }, async () => {
+  await page.eval(String.raw`(function () { var R = K2Proto.K2Remote.prototype; R.ctBase = R.chargerTest;
+    R.chargerTest = async function (what) { if (what === "results") throw new Error("the K2 refused: busy"); return R.ctBase.call(this, what); }; })()`);
+  try {
+    await page.eval('document.getElementById("ct-refresh").disabled = false; document.getElementById("ct-refresh").click()');
+    await page.until('/charger test failed: the K2 refused: busy/.test(document.getElementById("banner").textContent)', 4000, "the banner");
+    assert.ok(await page.eval('document.getElementById("banner").classList.contains("show")'));
+    await page.eval('document.dispatchEvent(new Event("pointerdown"))');
+    assert.equal(await text("banner"), "");
+  } finally {
+    await page.eval("(function () { var R = K2Proto.K2Remote.prototype; R.chargerTest = R.ctBase; })()");
+  }
+});

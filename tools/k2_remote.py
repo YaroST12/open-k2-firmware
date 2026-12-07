@@ -487,6 +487,8 @@ def open_transport(path=None, wait_sec=0.0):
     K2_TRANSPORT=hid|usb forces one (A/B comparison); a hidraw `path` always means HID, a `usb:<bus>:<addr>`
     path always the vendor pipe. Both take the device lock and give it back in close()."""
     if k2_usb.vendor_wanted(path):
+        if k2_flasher.classify_enumeration(ENUMERATE()) == "bootloader":   # K2_TRANSPORT=usb forced on a K2 in DFU
+            raise BootloaderDetected("the K2 enumerates as the bootloader (DFU): no app frames are sent to it")
         return k2_usb.UsbVendorTransport(path, wait_sec)
     t = LinuxHidTransport(path, wait_sec)
     # the bootloader shares the VID:PID; one app frame leaves it deaf to the flasher until a USB reset
@@ -1308,6 +1310,8 @@ def cmd_fs(link, a):
             if saved is not None:
                 link.timeout_s = saved
         _need(p, 10, "fs scrub")
+        if not p[0]:
+            raise StoreFailed("fs scrub: the K2 answered that the repack failed (see its [FS] scrub log line)")
         return {"action": "scrub", "ok": bool(p[0]), "erased": int.from_bytes(p[1:3], "little"), "merged": p[3],
                 "dups": p[4], "tmps": p[5], "used": int.from_bytes(p[6:8], "little"),
                 "total": int.from_bytes(p[8:10], "little")}
@@ -7331,11 +7335,44 @@ def build_parser():
     return p
 
 
-def timeout_message(alive):
+ENUMERATE = k2_flasher.enumerate_all     # USB strings only, no traffic (a test seam)
+PING_RETRY_S = 2.0                       # the ping after a command timed out: is the app there at all?
+# Commands that reset the K2: what it must enumerate as afterwards, and how long that may take.
+RESETS = {"factory-wipe": ("bootloader", 15.0), "dfu": ("bootloader", 10.0), "reboot": ("app", 15.0)}
+
+
+def bootloader_message(command):
+    return (f"K2 is in the bootloader (DFU): `{command}` not run. Flash with tools/k2_flasher.py, "
+            "or replug it without a button held to start the app")
+
+
+def timeout_message(alive, command="the command"):
     if alive:
-        return ("the K2 answered ping but the command did not finish in time; "
+        return (f"`{command}`: the K2 answered ping but not this command in time, so it is NOT confirmed; "
                 "it may still be busy, check `state` or a screenshot")
-    return "no response: the K2 may be in DFU, or runs firmware without remote support"
+    return f"`{command}`: no response, so it is NOT confirmed (firmware without remote support, or hung?)"
+
+
+class NotConfirmed(Exception):
+    """The K2 acknowledged a reset command but did not come back as it should."""
+
+
+def confirm_reset(command, enumerate_fn=None, sleep=time.sleep, clock=time.monotonic):
+    """After the K2 acknowledged `command` (RESETS): waits until it leaves and enumerates as it should (USB strings only).
+    Returns the seconds it took; NotConfirmed when it never left or came back as something else."""
+    want, limit = RESETS[command]
+    enumerate_fn = enumerate_fn or ENUMERATE
+    t0, left, last = clock(), False, None
+    while clock() - t0 < limit:
+        last = k2_flasher.classify_enumeration(enumerate_fn())
+        left = left or last != "app"
+        if left and last == want:
+            return round(clock() - t0, 1)
+        sleep(0.05)
+    if not left:
+        raise NotConfirmed(f"`{command}`: the K2 acknowledged it but never left the app within {limit:g} s")
+    raise NotConfirmed(f"`{command}`: the K2 acknowledged it but does not enumerate as the {want} after {limit:g} s "
+                       f"(now: {last})")
 
 
 def main(argv=None):
@@ -7352,8 +7389,7 @@ def _main(a):
     try:
         transport = open_transport(a.path)
     except BootloaderDetected:
-        print("The K2 enumerates as the bootloader: it is in DFU mode, not running the application. "
-              "Flash with tools/k2_flasher.py or replug it without a button held.", file=sys.stderr)
+        print(bootloader_message(a.command), file=sys.stderr)
         return 3
     except Exception as e:
         print(f"cannot open K2: {e}", file=sys.stderr)
@@ -7365,24 +7401,35 @@ def _main(a):
 
         # human lines (lease armed, holding) go to stderr with --json so stdout stays one JSON document
         out = (lambda text: print(text, file=sys.stderr)) if a.json else print
-        run_command(link, a, out=out, show=show)
+        result = run_command(link, a, out=out, show=show)
+        if a.command in RESETS and result is not None:
+            transport.close()
+            secs = confirm_reset(a.command)
+            print(f"confirmed: the K2 is the {RESETS[a.command][0]} after {secs:g} s", file=sys.stderr)
         return 0
     except KeyboardInterrupt:
         return 0
     except BootloaderDetected:
-        print("The K2 answered with a bootloader frame: it is in DFU mode, not running the "
-              "application. Flash with tools/k2_flasher.py or replug it without a button held.",
-              file=sys.stderr)
+        print(bootloader_message(a.command), file=sys.stderr)
         return 3
     except RemoteTimeout:
         try:
-            link.timeout_s = 2.0
+            link.timeout_s = PING_RETRY_S
             link.call(CMD_PING)
             alive = True
-        except (RemoteTimeout, RemoteError, FrameError, BootloaderDetected):
+        except BootloaderDetected:
+            print(bootloader_message(a.command), file=sys.stderr)
+            return 3
+        except (RemoteTimeout, RemoteError, FrameError):
             alive = False
-        print(timeout_message(alive), file=sys.stderr)
+        if not alive and k2_flasher.classify_enumeration(ENUMERATE()) == "bootloader":   # a bootloader stays silent
+            print(bootloader_message(a.command), file=sys.stderr)
+            return 3
+        print(timeout_message(alive, a.command), file=sys.stderr)
         return 4
+    except NotConfirmed as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 7
     except FcRefused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 5

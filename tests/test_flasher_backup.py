@@ -353,7 +353,14 @@ class Options(unittest.TestCase):
         self.assertEqual(p.parent.parent, Path(kf.__file__).resolve().parent.parent)
 
 
+def ours_fw():
+    app = bytearray(b"\xff" * 4096)
+    app[kf.FWID_OFFSET:kf.FWID_OFFSET + 12] = b"K2FW1.3.0-1\x00"
+    return SimpleNamespace(app=bytes(app))
+
+
 class StubUpdater:
+    wiped, kept, kept_unknown, restore_wiped = 0, None, False, 0
     """Records the order of calls; backup() can be told to fail or to return a partial manifest."""
 
     STAMP = {"timestamp_utc": "2026-11-08T10:00:01+00:00", "identity": {"current_version": "5.8"}}
@@ -375,7 +382,8 @@ class StubUpdater:
 
 
 class FlashWithBackup(unittest.TestCase):
-    def go(self, updater, no_backup=False, fw="fw"):
+    def go(self, updater, no_backup=False, fw=None):
+        fw = fw or ours_fw()
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as d:
             result = kf.flash_with_backup(updater, fw, Path(d) / "bk", no_backup=no_backup, auto_reboot=True, out=out)
@@ -410,6 +418,7 @@ class FlashWithBackup(unittest.TestCase):
         _, text = self.go(u, fw=SimpleNamespace(app=b"\xff" * 4096))   # no K2FW record: not this firmware
         self.assertEqual([c[0] for c in u.calls], ["backup", "flash"])
         self.assertIn("device storage", text)
+        self.assertIn(kf.ROUND_TRIP_WARNING, text)                      # the original goes on over our volume
 
     def test_a_partial_backup_stops_a_flash_of_this_firmware(self):
         # its volume runs over the native area the partial backup lacks

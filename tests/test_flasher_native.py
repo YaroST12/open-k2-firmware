@@ -189,7 +189,8 @@ class Restore(unittest.TestCase):
         self.assertEqual(restored, list(range(kf.NVRAM_START, kf.NVRAM_START + 0x8000, kf.SECTOR_SIZE)))
         self.assertEqual(sum(r["result"] == "same" for r in rows), 64 - 16)
         erased = [op[1] for op in boot.ops if op[0] == "erase"]
-        self.assertEqual(erased, restored)                     # the kept top page is never erased
+        head = list(range(kf.FS_START, kf.NVRAM_START, kf.SECTOR_SIZE))   # our volume's superblock part goes first
+        self.assertEqual(erased, head + restored)              # the kept top page is never erased
         self.assertNotIn(kf.FLASH_END - kf.SECTOR_SIZE, erased)
         self.assertIn("16 sectors restored, 48 already right, 0 refused", kf.native_summary(rows, self.nb))
 
@@ -209,8 +210,8 @@ class Restore(unittest.TestCase):
         boot = FakeBoot(ours_over(self.orig))
         restore(boot, self.nb)
         for op in boot.ops:
-            if op[0] == "erase":
-                self.assertTrue(kf.NVRAM_START <= op[1] < kf.FLASH_END and op[1] % kf.SECTOR_SIZE == 0)
+            if op[0] == "erase":                               # the native area, or our volume below it
+                self.assertTrue(kf.FS_START <= op[1] < kf.FLASH_END and op[1] % kf.SECTOR_SIZE == 0)
             if op[0] == "write":
                 self.assertTrue(kf.NVRAM_START <= op[1] and op[1] + op[2] <= kf.FLASH_END)
 
@@ -277,6 +278,8 @@ class Restore(unittest.TestCase):
 
 
 class StubUpdater:
+    wiped, kept, kept_unknown, restore_wiped = 0, None, False, 0
+
     def __init__(self, rows):
         self.calls, self.rows = [], rows
 
@@ -297,10 +300,16 @@ class StubUpdater:
 class FlashWithNative(unittest.TestCase):
     NB = kf.NativeBackup(b"\xff" * 0x20000, "bk")
 
-    def go(self, u):
+    def go(self, u, out=None):
         with tempfile.TemporaryDirectory() as d:
-            return kf.flash_with_backup(u, SimpleNamespace(app=b"\xff" * 4096), Path(d) / "bk", out=io.StringIO(),
-                                        native=self.NB)
+            return kf.flash_with_backup(u, SimpleNamespace(app=b"\xff" * 4096), Path(d) / "bk",
+                                        out=out or io.StringIO(), native=self.NB)
+
+    def test_the_round_trip_warns_that_our_next_flash_wipes_the_volume(self):
+        out = io.StringIO()
+        self.go(StubUpdater([{"addr": kf.NVRAM_START, "result": "restored"}]), out)
+        self.assertTrue(out.getvalue().startswith(kf.ROUND_TRIP_WARNING))
+        self.assertIn("wipes that file system", kf.ROUND_TRIP_WARNING)
 
     def test_backup_then_native_restore_then_flash(self):
         u = StubUpdater([{"addr": kf.NVRAM_START, "result": "restored"}])
