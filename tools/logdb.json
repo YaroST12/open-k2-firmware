@@ -896,6 +896,9 @@
   "899": "[EMK] ra-probe cc1_st0=0x%02X cc2_st0=0x%02X\n",
   "900": "[EMK] comeback marker not written: no CC cycle\n",
   "901": "[EMK] attached read: cycling CC 600 ms (pinned=%d host=%d)\n",
-  "902": "[EMK] attached read: cycling CC 300 ms (pinned=%d host=%d)\n"
+  "902": "[EMK] attached read: cycling CC 300 ms (pinned=%d host=%d)\n",
+  "903": "[EMK] attached read (self-powered): %u ms Rd glitch\n",
+  "904": "[EMK] attached read: cycling CC 50 ms (pinned=%d host=%d)\n",
+  "905": "[RDI] key-mode boot consumes EmarkerRead marker\n"
  }
 }
