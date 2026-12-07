@@ -62,6 +62,8 @@ void init();
 // the driver is dead (poll()/service() do nothing) until the next reset. Queued log reports
 // that were not flushed first are lost.
 void detach(std::uint32_t hold_ms = 300);
+// The fault handler's detach: a bare wait, no usb::service() or delay hooks (nothing may touch the chips from a fault).
+void detach_quiet(std::uint32_t hold_ms = 300);
 
 // Run the USB stack and push queued log lines. Call at least every few ms.
 void poll();

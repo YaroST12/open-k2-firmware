@@ -53,7 +53,7 @@ extern "C" [[noreturn, gnu::used]] void k2_fault_main(const std::uint32_t* frame
     if (!g_in_fault) {
         g_in_fault = true;
         report(static_cast<Kind>(kind), frame);
-        usb::detach();
+        usb::detach_quiet();
         crm::deinit();
     }
     reg::scb().AIRCR = reg::Scb::AIRCR_SYSRESET;

@@ -171,9 +171,10 @@ void init() {
     g_st.started = true;
 }
 
-void detach(std::uint32_t hold_ms) {
+namespace {
+bool detach_pins() {
     using namespace reg;
-    if (!g_st.started) return;
+    if (!g_st.started) return false;
     g_st.started = false;                 // service() from the delay below must not touch the core
     tud_disconnect();                  // pull-up off where the core drives it
     nvic().ICER[0] = (1u << 19) | (1u << 20);   // USB_HP / USB_LP_CAN1_RX0
@@ -182,7 +183,16 @@ void detach(std::uint32_t hold_ms) {
     pins::usb_dp.mode(Mode::OutPp50);
     pins::usb_dm.clear();
     pins::usb_dp.clear();
-    systick::delay_ms(hold_ms);
+    return true;
+}
+}  // namespace
+
+void detach(std::uint32_t hold_ms) {
+    if (detach_pins()) systick::delay_ms(hold_ms);
+}
+void detach_quiet(std::uint32_t hold_ms) {
+    if (detach_pins())
+        for (std::uint32_t i = 0; i < hold_ms; i++) systick::delay_us(1000);
 }
 
 bool configured() { return tud_mounted(); }
