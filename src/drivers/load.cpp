@@ -149,7 +149,7 @@ Result probe(uint8_t duty_pct, uint32_t ms) {
     r.pin_high_pct = n ? static_cast<uint8_t>(hi * 100 / n) : 0;
     r.ms = static_cast<uint16_t>(systick::millis() - t0);
     r.reason = g_st.last;
-    systick::delay_ms(20);   // let the averages settle before the after-read
+    systick::delay_ms(50);   // let the averages settle before the after-read (real ms; 20 nominal was ~54 real)
     if (const auto ad = adc::read()) r.temp_after_deci_c = ad->mcu.deci_c;
     return r;
 }

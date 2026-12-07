@@ -36,9 +36,9 @@ void report(Kind kind, const std::uint32_t* frame) {
     usb::log({line, line_regs(i, line, sizeof line)});
     usb::log({line, line_status(i, line, sizeof line)});
     // Interrupts cannot run here: drive the USB stack by hand so the lines leave the device.
-    for (int n = 0; n < 80; n++) {
+    for (int n = 0; n < 80; n++) {   // ~200 ms, as the old long delay_us(1000) took
         usb::pump();
-        systick::delay_us(1000);
+        systick::delay_us(2500);
     }
 }
 

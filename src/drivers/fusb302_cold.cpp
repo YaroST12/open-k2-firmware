@@ -113,7 +113,7 @@ std::size_t scan_orientation(std::uint8_t sw0, std::uint8_t sw1, bool pc13, bool
     wr(kPower, kPwrAll);
     wr(kSwitches0, sw0);
     wr(kSwitches1, sw1);
-    delay_ms(40);  // VCONN must power up the cable's e-marker before it can answer
+    delay_ms(100);  // VCONN must power up the cable's e-marker before it can answer (40 nominal was ~110-210 real ms)
 
     bool first_acked = false;
     for (std::size_t attempt = 0; attempt < emk_variant::kAttempts; attempt++) {
@@ -333,7 +333,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
                 g_st.read_info = {emk_attached::Mode::Attached, 0};
             } else {
                 wr(kSwitches0, 0);
-                delay_ms(20);
+                delay_ms(50);   // real ms; 20 nominal was ~54-106 real
             }
         }
     }
@@ -1004,7 +1004,7 @@ raclass::PullDown presence_probe() {
 #endif
     raprobe::Result res;
     if (ra_probe(raprobe::Args{}, g_st.vbus_source, res) != raprobe::Refusal::None) return raclass::PullDown::NotProbed;
-    delay_ms(raprobe::kSettleMs);   // the averaged CC levels the passive readers use hold no VCONN phase
+    delay_ms(80);   // the averaged CC levels (15 ms ring, refreshed ~20 ms) hold no VCONN phase; kSettleMs was ~80 real ms
     return raclass::classify(res);
 }
 

@@ -215,7 +215,7 @@ std::uint8_t loop_host_rp();         // the active line's BC_LVL now (0..3), 0 w
 // raprobe::check_args (PC13 is masked off regardless).
 raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Result &out);
 // The cable presence pulse (k2/pd/cable_presence.hpp): ra_probe with the driver's VBUS reader, the verdict only (NotProbed on a
-// refusal, or while the idle low clock runs). Quiet, and pull_down() keeps the last read's fact. Blocks raprobe::total_ms() plus kSettleMs for a clean ADC sweep.
+// refusal, or while the idle low clock runs). Quiet, and pull_down() keeps the last read's fact. Blocks raprobe::total_ms() plus 80 ms for a clean ADC sweep.
 raclass::PullDown presence_probe();
 bool rd_for_run_on();
 // The Wake sleeping port's idle Rd hold: the line (1 CC1, 2 CC2) the K2 presents an Rd on while it waits for a source that sleeps,

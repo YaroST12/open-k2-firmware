@@ -437,7 +437,7 @@ const char* lab_qc_pulse(const lab::Cmd& c) {
         if (over_abort_mv()) return abort_lines();
     }
     const std::uint32_t us = (dpdm::cycles() - t0) / 240;
-    systick::delay_ms(50);   // let VBUS settle before the read-back
+    systick::delay_ms(150);   // let VBUS settle before the read-back (real ms; 50 nominal was ~135-265 real)
     const auto after = power::read();
     Line l(c);
     l.u("n", n);

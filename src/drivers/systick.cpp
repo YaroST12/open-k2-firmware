@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// SysTick time base: 1 ms interrupt from the 240 MHz core clock, plus busy-wait delays.
+// SysTick time base: 1 ms interrupt from the 240 MHz core clock, plus real-time busy-wait delays on the DWT cycle counter.
 #include "k2/drivers/systick.hpp"
 
 #include "k2/core/hot.h"
@@ -11,6 +11,7 @@ namespace k2::systick {
 
 namespace {
 constexpr std::uint32_t kIcsrPendstset = 1u << 26;   // SCB ICSR: SysTick exception pending
+constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000, kDwtCyccnt = 0xE0001004;
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
     volatile std::uint32_t millis = 0;
@@ -18,9 +19,18 @@ struct ModuleState {
     void (*hook)() = nullptr;
     void (*wait_hook)() = nullptr;
     void (*tick_hook)() = nullptr;
+    bool dwt = false;   // the DWT cycle counter runs (checked in init()): the delays' time base
 };
 constinit ModuleState g_st;
 inline std::uint32_t cur_div() { return g_st.div_m1 + 1; }
+K2_HOT inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
+
+// The pre-2026-12-07 nop loop, kept only for a part whose DWT does not count: 60 passes per nominal us, always long.
+void delay_us_loop(std::uint32_t us) {
+    volatile std::uint32_t count = us * 60 / cur_div();
+    if (us != 0 && count == 0) count = 1;
+    while (count--) __asm volatile("nop");
+}
 }
 
 void set_delay_hook(void (*hook)()) { g_st.hook = hook; }
@@ -31,6 +41,12 @@ void init() {
     st.LOAD = kReload - 1;
     st.VAL = 0;
     st.CTRL = reg::SysTick::CTRL_CLKSOURCE_CORE | reg::SysTick::CTRL_TICKINT | reg::SysTick::CTRL_ENABLE;
+    // Cycle counter for the delays (i2c and dpdm enable it again, harmlessly). No delay runs before this point.
+    *reinterpret_cast<volatile std::uint32_t*>(kDemcr) |= 1u << 24;   // TRCENA
+    *reinterpret_cast<volatile std::uint32_t*>(kDwtCtrl) |= 1u;       // CYCCNTENA
+    const std::uint32_t a = cyc();
+    for (volatile int i = 0; i < 16; i++) {}
+    g_st.dwt = cyc() != a;
 }
 
 void set_tick_hook(void (*hook)()) { g_st.tick_hook = hook; }
@@ -78,21 +94,35 @@ void set_div(std::uint32_t div) {
 
 std::uint32_t div() { return cur_div(); }
 
-void delay_us(std::uint32_t us) {
-    // 60 iterations per microsecond: empirical factor kept from the first LCD bring-up, so
-    // every wait is a little longer than nominal; the LCD init timings rely on that margin.
-    // The loop runs on the core clock: with the AHB divider raised it needs div times fewer iterations.
-    volatile std::uint32_t count = us * 60 / cur_div();
-    if (us != 0 && count == 0) count = 1;
-    while (count--) __asm volatile("nop");
+K2_HOT void delay_us(std::uint32_t us) {
+    if (!g_st.dwt) { delay_us_loop(us); return; }
+    while (us != 0) {
+        const std::uint32_t chunk = us < kDelayChunkUs ? us : kDelayChunkUs;
+        us -= chunk;
+        const std::uint32_t t0 = cyc(), n = delay_cycles(chunk, cur_div());
+        while (cyc() - t0 < n) {}
+    }
 }
 
-void delay_ms(std::uint32_t ms) {
+// One absolute deadline per millisecond: the service and hooks run first and their time counts inside the wait, so the
+// total is ms (or the hooks' own time when they overrun), and the deadline never drifts by the per-ms overhead.
+K2_HOT void delay_ms(std::uint32_t ms) {
+    if (!g_st.dwt) {
+        while (ms--) {
+            delay_us_loop(1000);
+            usb::service();
+            if (g_st.hook) g_st.hook();
+            if (g_st.wait_hook) g_st.wait_hook();
+        }
+        return;
+    }
+    std::uint32_t deadline = cyc();
     while (ms--) {
-        delay_us(1000);
+        deadline += delay_cycles(1000, cur_div());
         usb::service();
         if (g_st.hook) g_st.hook();
         if (g_st.wait_hook) g_st.wait_hook();
+        while (!reached(cyc(), deadline)) {}
     }
 }
 

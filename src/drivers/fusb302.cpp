@@ -378,7 +378,7 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
     if (m.hard_reset) {
         pdtrace::reset(pdtrace::ResetKind::HardTx);
         wr(kControl3, kRetries3Auto | kSendHardReset);  // self-clearing
-        delay_ms(5);
+        delay_ms(15);   // real ms; 5 nominal was ~14 real
         wr(kReset, kPdReset);
         flush_fifos();
         g_st.msg_id = 0;

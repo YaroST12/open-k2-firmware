@@ -48,7 +48,27 @@ static void test_divided_clock_keeps_nominal_units() {
     CHECK_EQ(micros_of(s, 1), micros_of(s));
 }
 
+// delay_us()/delay_ms() wait on the DWT cycle counter, which counts the core clock: 240 MHz / div.
+static void test_delay_cycles() {
+    CHECK_EQ(delay_cycles(1), 240u);
+    CHECK_EQ(delay_cycles(1000), 240'000u);
+    CHECK_EQ(delay_cycles(1000, 2), 120'000u);
+    CHECK_EQ(delay_cycles(1000, 8), 30'000u);
+    CHECK_EQ(delay_cycles(kDelayChunkUs) < 0x8000'0000u, 1);   // a chunk stays inside the signed deadline compare
+    CHECK_EQ(delay_cycles(0), 0u);
+}
+
+static void test_deadline_reached() {
+    CHECK_EQ(reached(100, 100), 1);
+    CHECK_EQ(reached(99, 100), 0);
+    CHECK_EQ(reached(101, 100), 1);
+    CHECK_EQ(reached(5, 0xFFFF'FFF0u), 1);          // the counter wrapped past the deadline
+    CHECK_EQ(reached(0xFFFF'FFF0u, 5), 0);          // the deadline wrapped, the counter not yet
+}
+
 int main() {
+    test_delay_cycles();
+    test_deadline_reached();
     test_mid_millisecond();
     test_wrap_not_yet_counted();
     test_divided_clock_keeps_nominal_units();
