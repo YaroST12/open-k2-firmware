@@ -312,6 +312,132 @@ void test_cost_model() {
     CHECK_COND(w.move < 500);
 }
 
+// ---- Damaged files (an erased block under a live file, e.g. a native-area restore over the volume) ----
+using Bytes = std::vector<std::uint8_t>;
+Bytes framed(std::uint16_t key, const Bytes& d, std::uint8_t gen = 0) {
+    Bytes o(ps::kOverhead + d.size());
+    ps::frame(o, key, gen, ps::kNoSrc, d);
+    return o;
+}
+Bytes cat(std::initializer_list<Bytes> parts) {
+    Bytes o;
+    for (const auto& p : parts) o.insert(o.end(), p.begin(), p.end());
+    return o;
+}
+Bytes ff(std::size_t n) { return Bytes(n, 0xFF); }
+void put_file(Vol& v, unsigned i, const Bytes& b) {
+    v.f.mkdir("/t");
+    char p[16];
+    std::snprintf(p, sizeof p, "/t/%02u.pk", i);
+    CHECK_EQ(int(v.f.write_file(p, b)), 0);
+}
+Bytes get(ps::Store& s, Vol& v, std::uint16_t k) {
+    Bytes o(ps::kMaxData);
+    std::size_t n = 0;
+    if (s.get(k, o, n, v.work) != ps::Err::Ok) return {};
+    o.resize(n);
+    return o;
+}
+
+// The reader skips a run of 0xFF (erased flash) and reads on: the records behind it come back. A frame whose key's low byte is
+// 0xFF is not eaten by the run; a run at the end is damage too.
+void test_ff_run_is_skipped() {
+    {
+        Vol v;
+        const Bytes a = rec(1, 0, 465), b = rec(0xC001, 0, 44);
+        put_file(v, 0, cat({ff(571), framed(1, a), framed(0xC001, b)}));
+        ps::Store s(v.f, "/t", "t");
+        CHECK_EQ(get(s, v, 1) == a, 1);
+        CHECK_EQ(get(s, v, 0xC001) == b, 1);
+        const auto st = s.stats(v.work);
+        CHECK_EQ(st.records, 2u); CHECK_EQ(st.bad, 1u);
+        unsigned dups = 0;
+        CHECK_EQ(dump(s, v.work, &dups).size(), 2u); CHECK_EQ(dups, 0u);
+    }
+    {
+        Vol v;
+        const Bytes a = rec(0xFF, 0, 30);
+        put_file(v, 0, cat({ff(100), framed(0x00FF, a)}));
+        ps::Store s(v.f, "/t", "t");
+        CHECK_EQ(get(s, v, 0x00FF) == a, 1);
+    }
+    {
+        Vol v;
+        const Bytes a = rec(1, 0, 30);
+        put_file(v, 0, cat({framed(1, a), ff(50)}));
+        ps::Store s(v.f, "/t", "t");
+        CHECK_EQ(get(s, v, 1) == a, 1);
+        CHECK_EQ(s.stats(v.work).bad, 1u);
+    }
+}
+
+// A record read only past a skipped run is a recovered one: any copy of its key read without a skip wins, wherever it is; among
+// recovered copies the later one in its file wins, and the lowest file among files. One copy per key is visited.
+void test_recovered_copy_never_shadows() {
+    const Bytes old_ = rec(5, 0, 40), new_ = rec(5, 1, 40);
+    auto check = [&](Vol& v, const Bytes& want) {
+        ps::Store s(v.f, "/t", "t");
+        CHECK_EQ(get(s, v, 5) == want, 1);
+        unsigned dups = 0;
+        const auto m = dump(s, v.work, &dups);
+        CHECK_EQ(dups, 0u); CHECK_EQ(m.size(), 1u); CHECK_EQ(m.count(5) && m.at(5) == want, 1);
+    };
+    { Vol v; put_file(v, 0, cat({ff(64), framed(5, old_)})); put_file(v, 1, framed(5, new_)); check(v, new_); }   // clean copy in the higher file
+    { Vol v; put_file(v, 0, framed(5, new_)); put_file(v, 1, cat({ff(64), framed(5, old_)})); check(v, new_); }   // clean copy in the lower file
+    { Vol v; put_file(v, 0, cat({ff(64), framed(5, old_), framed(5, new_)})); check(v, new_); }                   // both recovered, one file: the later
+    { Vol v; put_file(v, 0, cat({ff(64), framed(5, new_)})); put_file(v, 1, cat({ff(64), framed(5, old_)})); check(v, new_); }   // the lower file
+}
+
+// Any rewrite of a damaged file keeps its good records only (the run goes) and remembers which were recovered, so a stale copy
+// still loses after the rewrite; fs check counts them until a scrub, which drops the stale copies and leaves clean files.
+void test_rewrite_and_scrub_repair() {
+    Vol v;
+    const Bytes old_ = rec(5, 0, 40), new_ = rec(5, 1, 40), a = rec(1, 0, 300), c = rec(3, 0, 50);
+    put_file(v, 0, cat({ff(571), framed(1, a), framed(5, old_)}));
+    put_file(v, 1, framed(5, new_));
+    {
+        ps::Store s(v.f, "/t", "t");
+        CHECK_EQ(int(s.put(3, c, v.work)), 0);   // lands in file 0 (the fullest it fits): the file is rewritten
+        std::size_t sz = 0;
+        CHECK_EQ(int(v.f.size_of("/t/00.pk", sz)), 0);
+        CHECK_EQ(sz, ps::kOverhead * 3 + a.size() + old_.size() + c.size());   // the run is gone
+        CHECK_EQ(get(s, v, 5) == new_, 1);
+        CHECK_EQ(get(s, v, 1) == a, 1);
+        CHECK_EQ(get(s, v, 3) == c, 1);
+        CHECK_EQ(s.stats(v.work).bad, 2u);   // the two recovered records, until a scrub
+    }
+    v.remount();
+    {
+        ps::Store s(v.f, "/t", "t");
+        CHECK_EQ(get(s, v, 5) == new_, 1);
+        const auto sc = s.scrub(v.work);
+        CHECK_EQ(int(sc.err), 0);
+        const auto st = s.stats(v.work);
+        CHECK_EQ(st.bad, 0u); CHECK_EQ(st.records, 3u);
+    }
+    v.remount();
+    ps::Store s(v.f, "/t", "t");
+    unsigned dups = 0;
+    const auto m = dump(s, v.work, &dups);
+    CHECK_EQ(dups, 0u); CHECK_EQ(m.size(), 3u);
+    CHECK_EQ(m.count(5) && m.count(1) && m.count(3) && m.at(5) == new_ && m.at(1) == a && m.at(3) == c, 1);
+    CHECK_EQ(int(s.remove(1, v.work)), 0);
+    CHECK_EQ(get(s, v, 1).empty(), 1);
+}
+
+// A scrub alone repairs a damaged file that cannot merge with another (the device: two files of ~1 KB each).
+void test_scrub_repairs_without_merge() {
+    Vol v;
+    const Bytes a = rec(1, 0, 465), b = rec(0xC001, 0, 44), st_ = rec(0x8001, 0, 900);
+    put_file(v, 0, cat({ff(571), framed(1, a), framed(0xC001, b)}));
+    put_file(v, 1, framed(0x8001, st_));
+    ps::Store s(v.f, "/t", "t");
+    CHECK_EQ(int(s.scrub(v.work).err), 0);
+    const auto st = s.stats(v.work);
+    CHECK_EQ(st.bad, 0u); CHECK_EQ(st.records, 3u); CHECK_EQ(st.files, 2u);
+    CHECK_EQ(get(s, v, 1) == a && get(s, v, 0xC001) == b && get(s, v, 0x8001) == st_, 1);
+}
+
 }  // namespace
 
 int main() {
@@ -324,6 +450,10 @@ int main() {
     test_power_cuts();
     test_full_names_merge_first();
     test_bad_crc_is_counted();
+    test_ff_run_is_skipped();
+    test_recovered_copy_never_shadows();
+    test_rewrite_and_scrub_repair();
+    test_scrub_repairs_without_merge();
     test_cost_model();
     return test_report("test_packstore");
 }

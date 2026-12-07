@@ -28,25 +28,62 @@ struct Rec {
     std::uint16_t key;
     std::uint8_t gen, src;
     bool ok;                 // CRC matches
+    bool recovered;          // read only past a skipped run of 0xFF, or marked kRecovered by a rewrite
     std::span<const std::uint8_t> data;
 };
 
-// Walks the records of a file image; v(rec) returns false to stop. A record running past the image ends the walk
-// (counted in `bad`).
+std::uint16_t crc_of(const std::uint8_t* p, std::size_t len) { return ringlog::crc16(0xFFFF, {p, kHeader + len}); }
+
+// Erased flash where a header should be (a block erased under a live file): where to read on past the run of 0xFF at off. The
+// byte before the run's end when a frame starts there (a key whose low byte is 0xFF), else the run's end (the image end for a
+// trailing run).
+std::size_t past_run(std::span<const std::uint8_t> img, std::size_t off) {
+    std::size_t q = off;
+    while (q < img.size() && img[q] == 0xFF) ++q;
+    if (q > off + 1 && q - 1 + kOverhead <= img.size()) {
+        const std::uint8_t* p = &img[q - 1];
+        const std::size_t len = le16(p + 2);
+        if (len <= kMaxData && q - 1 + kOverhead + len <= img.size() && crc_of(p, len) == le16(p + kHeader + len)) return q - 1;
+    }
+    return q;
+}
+
+// Walks the records of a file image; v(rec) returns false to stop. A header that runs past the image skips the run of 0xFF it
+// starts (erased flash; one `bad` per run, the records after it are recovered ones), or else ends the walk (counted in `bad`).
 template <class V>
 void walk(std::span<const std::uint8_t> img, V&& v, unsigned* bad = nullptr) {
     std::size_t off = 0;
+    bool skipped = false;
     while (off + kOverhead <= img.size()) {
         const std::uint8_t* p = &img[off];
         const std::size_t len = le16(p + 2);
-        if (off + kOverhead + len > img.size()) break;
-        const std::uint16_t crc = ringlog::crc16(0xFFFF, {p, kHeader + len});
-        Rec r{off, kOverhead + len, le16(p), p[4], p[5], crc == le16(p + kHeader + len), {p + kHeader, len}};
+        if (len > kMaxData || off + kOverhead + len > img.size()) {
+            if (p[0] != 0xFF) break;
+            if (bad) ++*bad;
+            off = past_run(img, off);
+            skipped = true;
+            continue;
+        }
+        Rec r{off, kOverhead + len, le16(p), p[4], p[5], crc_of(p, len) == le16(p + kHeader + len), skipped || p[5] == kRecovered,
+              {p + kHeader, len}};
         if (!r.ok && bad) ++*bad;
         if (!v(r)) return;
         off += r.size;
     }
-    if (off != img.size() && bad) ++*bad;
+    if (off < img.size() && bad) ++*bad;
+}
+
+// The k-th good recovered record of an image (false when it has fewer).
+bool nth_recovered(std::span<const std::uint8_t> img, unsigned k, Rec& out) {
+    bool hit = false;
+    walk(img, [&](const Rec& r) {
+        if (!r.ok || !r.recovered) return true;
+        if (k-- != 0) return true;
+        out = r;
+        hit = true;
+        return false;
+    });
+    return hit;
 }
 
 // Sets the src byte of the record at p (framed, size bytes) and its CRC.
@@ -61,12 +98,20 @@ std::size_t cut(std::span<std::uint8_t> img, std::size_t n, std::size_t off, std
     return n - size;
 }
 
-// Clears every src mark of an image (all moves before this boot's settle() are resolved).
-void unmark(std::span<std::uint8_t> img, std::size_t n) {
+// The good records of an image packed to its front: a skipped run, a bad record and anything past a break go. Recovered records
+// keep (or get) the kRecovered mark, every other move mark is cleared (all moves before this boot's settle() are resolved).
+// Returns the new size.
+std::size_t tidy(std::span<std::uint8_t> img, std::size_t n) {
+    std::size_t w = 0;
     walk(img.first(n), [&](const Rec& r) {
-        if (r.ok && r.src != kNoSrc) restamp(&img[r.off], r.size, kNoSrc);
+        if (!r.ok) return true;
+        std::memmove(&img[w], &img[r.off], r.size);
+        const std::uint8_t src = r.recovered ? kRecovered : kNoSrc;
+        if (img[w + 5] != src) restamp(&img[w], r.size, src);
+        w += r.size;
         return true;
     });
+    return w;
 }
 
 }  // namespace
@@ -137,17 +182,45 @@ bool Store::load(unsigned i, std::span<std::uint8_t> work, std::size_t& n) const
 unsigned Store::each_raw(std::span<std::uint8_t> work, Visit v, void* ctx) const {
     const Dir d = scan();
     unsigned seen = 0;
-    bool go = true;
+    bool go = true, any = false;
     for (unsigned i = 0; i < kMaxFiles && go; ++i) {
         std::size_t n;
         if (!(d.mask >> i & 1) || !load(i, work, n)) continue;
         walk(work.first(n), [&](const Rec& r) {
             if (!r.ok) return true;
+            if (r.recovered) { any = true; return true; }
             ++seen;
             return go = v(ctx, r.key, r.data);
         });
     }
+    // The recovered records last (a damaged file only), each unless another copy of its key wins (shadowed() reads the files).
+    for (unsigned i = 0; i < kMaxFiles && go && any; ++i) {
+        if (!(d.mask >> i & 1)) continue;
+        for (unsigned k = 0; go; ++k) {
+            std::size_t n;
+            Rec r{};
+            if (!load(i, work, n) || !nth_recovered(work.first(n), k, r)) break;
+            if (shadowed(r.key, i, r.off, work)) continue;
+            if (!load(i, work, n) || !nth_recovered(work.first(n), k, r)) break;
+            ++seen;
+            go = v(ctx, r.key, r.data);
+        }
+    }
     return seen;
+}
+
+bool Store::shadowed(std::uint16_t key, unsigned file, std::size_t off, std::span<std::uint8_t> work) const {
+    const Dir d = scan();
+    bool lost = false;
+    for (unsigned i = 0; i < kMaxFiles && !lost; ++i) {
+        std::size_t n;
+        if (!(d.mask >> i & 1) || !load(i, work, n)) continue;
+        walk(work.first(n), [&](const Rec& r) {
+            if (r.ok && r.key == key && (!r.recovered || i < file || (i == file && r.off > off))) lost = true;
+            return !lost;
+        });
+    }
+    return lost;
 }
 
 Err Store::get(std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work) const {
@@ -169,14 +242,29 @@ Err Store::get(std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, s
 
 Store::Hit Store::find(std::uint16_t key, const Dir& d, std::span<std::uint8_t> work) const {
     Hit h;
+    int first = -1;   // the first file with a recovered copy
     for (unsigned i = 0; i < kMaxFiles && h.file < 0; ++i) {
         std::size_t n;
         if (!(d.mask >> i & 1) || !load(i, work, n)) continue;
         walk(work.first(n), [&](const Rec& r) {
             if (!r.ok || r.key != key) return true;
+            if (r.recovered) { if (first < 0) first = int(i); return true; }
             h = {int(i), r.off, r.size, r.gen, n};
             return false;
         });
+    }
+    // Recovered copies only: the one that wins, its file read again last.
+    for (unsigned i = first < 0 ? kMaxFiles : unsigned(first); i < kMaxFiles && h.file < 0; ++i) {
+        if (!(d.mask >> i & 1)) continue;
+        for (unsigned k = 0;; ++k) {
+            std::size_t n;
+            Rec r{};
+            if (!load(i, work, n) || !nth_recovered(work.first(n), k, r)) break;
+            if (r.key != key || shadowed(key, i, r.off, work)) continue;
+            if (!load(i, work, n) || !nth_recovered(work.first(n), k, r)) break;
+            h = {int(i), r.off, r.size, r.gen, n};
+            break;
+        }
     }
     return h;
 }
@@ -221,7 +309,7 @@ Err Store::drop(unsigned i, std::uint16_t key, std::uint8_t gen, std::span<std::
         return false;
     });
     if (!found) return Err::NotFound;
-    n = cut(work, n, hit.off, hit.size);
+    n = tidy(work, cut(work, n, hit.off, hit.size));
     return commit(i, work.first(n));
 }
 
@@ -241,8 +329,7 @@ Err Store::put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<
         if (grows && !floor_ok()) return Err::Floor;
         // In place: the file that has it, when the new record fits there.
         if (h.file >= 0 && h.n - h.len + rec <= kFileMax) {
-            std::size_t n = cut(work, h.n, h.off, h.len);
-            unmark(work, n);
+            std::size_t n = tidy(work, cut(work, h.n, h.off, h.len));
             n += frame(work.subspan(n), key, std::uint8_t(h.gen + 1), kNoSrc, data);
             const Err e = commit(unsigned(h.file), work.first(n));
             if (e == Err::Ok) end();
@@ -260,8 +347,7 @@ Err Store::put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<
         if (const Err e = merge_one(work); e != Err::Ok) return e == Err::NotFound ? Err::Full : e;
     }
     std::size_t n = 0;
-    if (d.mask >> dst & 1) load(unsigned(dst), work, n);
-    unmark(work, n);
+    if (d.mask >> dst & 1 && load(unsigned(dst), work, n)) n = tidy(work, n);
     n += frame(work.subspan(n), key, std::uint8_t(h.file >= 0 ? h.gen + 1 : 0), h.file >= 0 ? std::uint8_t(h.file) : kNoSrc, data);
     Err e = commit(unsigned(dst), work.first(n));
     if (e == Err::Ok && h.file >= 0 && (e = drop(unsigned(h.file), key, h.gen, work)) != Err::Ok) settled_ = false;   // two copies now
@@ -272,14 +358,17 @@ Err Store::put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<
 Err Store::remove(std::uint16_t key, std::span<std::uint8_t> work) {
     if (!settled_) settle(work);
     begin();
-    const Dir d = scan();
-    const Hit h = find(key, d, work);
-    if (h.file < 0) return Err::NotFound;
-    std::size_t n = cut(work, h.n, h.off, h.len);
-    unmark(work, n);
-    const Err e = commit(unsigned(h.file), work.first(n));
-    if (e == Err::Ok) end();
-    return e;
+    // Every copy: a recovered one that lost to the removed record would come back.
+    for (bool any = false;; any = true) {
+        const Dir d = scan();
+        const Hit h = find(key, d, work);
+        if (h.file < 0) {
+            if (any) end();
+            return any ? Err::Ok : Err::NotFound;
+        }
+        const std::size_t n = tidy(work, cut(work, h.n, h.off, h.len));
+        if (const Err e = commit(unsigned(h.file), work.first(n)); e != Err::Ok) return e;
+    }
 }
 
 Err Store::add_file(std::span<const std::uint8_t> image) {
@@ -318,6 +407,7 @@ Stats Store::stats(std::span<std::uint8_t> work) const {
         }
         walk(work.first(n), [&](const Rec& r) {
             s.records += r.ok;
+            s.bad += r.ok && r.src == kRecovered;   // recovered by a rewrite, until a scrub
             return true;
         }, &s.bad);
     }
@@ -377,10 +467,12 @@ Err Store::merge_one(std::span<std::uint8_t> work) {
     }
     if (a < 0) return Err::NotFound;
     std::size_t na, nb;
-    if (!load(unsigned(a), work, na) || !load(unsigned(b), work.subspan(na), nb)) return Err::Flash;
-    unmark(work, na);
+    if (!load(unsigned(a), work, na)) return Err::Flash;
+    na = tidy(work, na);
+    if (!load(unsigned(b), work.subspan(na), nb)) return Err::Flash;
+    nb = tidy(work.subspan(na), nb);
     walk(work.subspan(na, nb), [&](const Rec& r) {
-        if (r.ok) restamp(&work[na + r.off], r.size, std::uint8_t(b));
+        if (!r.recovered) restamp(&work[na + r.off], r.size, std::uint8_t(b));
         return true;
     });
     if (const Err e = commit(unsigned(a), work.first(na + nb)); e != Err::Ok) return e;
@@ -391,9 +483,45 @@ Err Store::merge_one(std::span<std::uint8_t> work) {
     return Err::Ok;
 }
 
+Err Store::repair(unsigned i, std::span<std::uint8_t> work) {
+    std::size_t n;
+    if (!load(i, work, n)) return Err::NotFound;
+    unsigned bad = 0, rec = 0;
+    walk(work.first(n), [&](const Rec& r) { rec += r.ok && r.recovered; return true; }, &bad);
+    if (bad == 0 && rec == 0) return Err::NotFound;
+    std::array<std::uint8_t, (kFileMax / kOverhead + 7) / 8> lost{};   // per recovered record: another copy wins
+    for (unsigned k = 0; k < rec; ++k) {
+        Rec r{};
+        if (!load(i, work, n) || !nth_recovered(work.first(n), k, r)) return Err::Flash;
+        if (shadowed(r.key, i, r.off, work)) lost[k >> 3] = std::uint8_t(lost[k >> 3] | 1u << (k & 7));
+    }
+    if (!load(i, work, n)) return Err::Flash;
+    std::size_t w = 0;
+    unsigned k = 0;
+    walk(work.first(n), [&](const Rec& r) {
+        if (!r.ok) return true;
+        if (r.recovered && (lost[k >> 3] >> (k++ & 7) & 1)) return true;
+        std::memmove(&work[w], &work[r.off], r.size);
+        if (work[w + 5] != kNoSrc) restamp(&work[w], r.size, kNoSrc);
+        w += r.size;
+        return true;
+    });
+    return commit(i, work.first(w));
+}
+
 Scrub Store::scrub(std::span<std::uint8_t> work) {
     Scrub s = settle(work);
     if (s.err != Err::Ok) return s;
+    const Dir d = scan();
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (!(d.mask >> i & 1)) continue;
+        begin();
+        const Err e = repair(i, work);
+        if (e == Err::NotFound) continue;
+        if ((s.err = e) != Err::Ok) return s;
+        end();
+        ++s.repaired;
+    }
     for (;;) {
         begin();
         const Err e = merge_one(work);
