@@ -460,6 +460,13 @@ ROUND_TRIP_WARNING = (
     "settings, logs); the backup that flash takes first keeps a copy.")
 
 
+def restore_wipe_line(sectors):
+    """restore_native() erased our volume before writing the native area back."""
+    return (f"WARNING: this firmware's file system was still at 0x{FS_START:08X}..0x{FS_END:08X} (no factory-wipe "
+            f"ran): {sectors} sectors from 0x{FS_START:08X} erased before the native restore; its cards and settings are gone (a backup "
+            "keeps them)")
+
+
 def wipe_line(sectors):
     """The flash erased the volume (the original firmware had run over it)."""
     return (f"WARNING: file system wiped: the original firmware had run over it, so {sectors} sectors from "
@@ -714,6 +721,7 @@ class K2Updater:
         self.wiped = 0                       # volume sectors flash() erased (the original firmware ran over the volume)
         self.kept = None                     # why flash() of ours left the volume as it was
         self.kept_unknown = False            # ... on a guess (the installed app's state is unknown): a warning
+        self.restore_wiped = 0               # volume sectors restore_native() erased first (our volume was still there)
 
     def _stage(self, name, cur=0, tot=0):
         self.stage = name
@@ -910,6 +918,17 @@ class K2Updater:
                                      "would format over the native area. Flash the original firmware with "
                                      "flash --restore-native instead")
 
+            # our volume still there (no factory-wipe ran): erase its part below the native area (the superblock
+            # lives there; the restore below rewrites the rest), or our next flash mounts a volume whose blocks the
+            # native data overwrote. A failed erase stops here, before any native sector is written.
+            if self._volume_present():
+                try:
+                    self._wipe_volume(NVRAM_START)
+                except ProtocolError as exc:
+                    raise UpgradeError("wipe", f"this firmware's file system is still at 0x{FS_START:08X} and erasing "
+                                               f"it failed, so nothing was restored: {exc}") from exc
+                self.restore_wiped, self.wiped = self.wiped, 0
+
             rows, todo = [], []
             self._stage("native-read", 0, len(plan))
             for i, (addr, want) in enumerate(plan.items(), 1):
@@ -985,10 +1004,17 @@ class K2Updater:
             where = f" (sector 0x{at[0]:08X})" if "at" in locals() and at[0] is not None else ""
             raise UpgradeError(self.stage, f"{exc}{where}") from exc
 
-    def _wipe_volume(self):
-        """Erases FS_START..FS_END (never the debug ring, the kept page or the bootloader) and checks the superblock sectors
+    def _volume_present(self):
+        """Our littlefs superblock at FS_START (block 0 or 1)."""
+        for block in (FS_START, FS_START + SECTOR_SIZE):
+            if self.protocol.read_memory(block, READ_CHUNK)[8:8 + len(LFS_MAGIC)] == LFS_MAGIC:
+                return True
+        return False
+
+    def _wipe_volume(self, end=FS_END):
+        """Erases FS_START..end (never the debug ring, the kept page or the bootloader) and checks the superblock sectors
         read erased: the app formats a volume it cannot mount."""
-        sectors = range(FS_START, FS_END, SECTOR_SIZE)
+        sectors = range(FS_START, end, SECTOR_SIZE)
         self._stage("wipe", 0, len(sectors))
         self.protocol.command(5)
         for i, addr in enumerate(sectors, 1):
@@ -1478,6 +1504,8 @@ def flash_with_backup(updater, fw, backup_dir, no_backup=False, auto_reboot=True
     if native is not None:
         print(f"Writing the native area back from {native.source}", file=out)
         rows = updater.restore_native(native, check_installed=False)
+        if updater.restore_wiped:
+            print(restore_wipe_line(updater.restore_wiped), file=out)
         print(native_summary(rows, native), file=out)
         if any(r["result"] == "refused" for r in rows):
             raise UpgradeError("native-restore", "the bootloader did not take every native sector, so the firmware "
@@ -1500,6 +1528,8 @@ def restore_native_cli(updater, native, no_reboot=False, out=None, err=None, che
     print(ROUND_TRIP_WARNING, file=out)
     print(f"Writing the native area back from {native.source}", file=out)
     rows = updater.restore_native(native)
+    if getattr(updater, "restore_wiped", 0):
+        print(restore_wipe_line(updater.restore_wiped), file=out)
     print(native_summary(rows, native), file=out)
     if any(r["result"] == "refused" for r in rows):
         print("error: the bootloader refused native sectors (listed above); not rebooted, the K2 stays in "

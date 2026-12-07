@@ -360,7 +360,7 @@ def ours_fw():
 
 
 class StubUpdater:
-    wiped, kept, kept_unknown = 0, None, False
+    wiped, kept, kept_unknown, restore_wiped = 0, None, False, 0
     """Records the order of calls; backup() can be told to fail or to return a partial manifest."""
 
     STAMP = {"timestamp_utc": "2026-11-08T10:00:01+00:00", "identity": {"current_version": "5.8"}}

@@ -24,6 +24,7 @@ from test_flasher_version import app_with_record
 
 FULL = "1.4.2-21-ba00bacd"
 RING = kf.FS_END - kf.FLASH_START
+NV = kf.NVRAM_START - kf.FLASH_START
 TOP = kf.FLASH_END - kf.SECTOR_SIZE - kf.FLASH_START
 
 
@@ -185,6 +186,61 @@ class Loud(unittest.TestCase):
         code, out, _, sent = self.restore([{"addr": kf.NVRAM_START, "result": "same"}], no_reboot=True)
         self.assertEqual((code, sent), (0, []))
         self.assertIn("Not rebooted (--no-reboot)", out)
+
+
+
+class RestoreWipe(unittest.TestCase):
+    """restore-native never depends on a prior factory-wipe: our volume still there is erased first."""
+
+    def setUp(self):
+        import tempfile
+        from test_flasher_native import backup_dir
+        self.orig = original_flash()
+        with tempfile.TemporaryDirectory() as t:
+            self.nb = kf.load_native_backup(backup_dir(Path(t) / "b", self.orig))
+
+    def run_cli(self, boot):
+        up = kf.K2Updater(boot)
+        out, err = io.StringIO(), io.StringIO()
+        code = kf.restore_native_cli(up, self.nb, True, out, err)
+        return code, out.getvalue(), up
+
+    HEAD = list(range(kf.FS_START, kf.NVRAM_START, kf.SECTOR_SIZE))
+
+    def test_a_volume_still_there_is_erased_with_a_warning(self):
+        boot = FakeBoot(ours_over(self.orig))
+        code, out, up = self.run_cli(boot)
+        self.assertEqual((code, up.restore_wiped, up.wiped), (0, len(self.HEAD), 0))
+        self.assertRegex(out, r"(?m)^WARNING: this firmware's file system was still at 0x080CB000\.\.0x080F7800 "
+                              r"\(no factory-wipe ran\): 42 sectors from 0x080CB000 erased")
+        self.assertEqual(bytes(boot.image[kf.FS_START - kf.FLASH_START:NV]), b"\xff" * (kf.NVRAM_START - kf.FS_START))
+        self.assertEqual(bytes(boot.image[NV:]), bytes(self.orig[NV:]))
+        erases = [op[1] for op in boot.ops if op[0] == "erase"]
+        self.assertEqual(erases[:len(self.HEAD)], self.HEAD)              # before any native sector
+
+    def test_a_blank_volume_is_not_erased(self):
+        img = ours_over(self.orig)
+        fs = kf.FS_START - kf.FLASH_START
+        img[fs:fs + 16] = b"\xff" * 16                                   # factory-wipe ran: no superblock
+        boot = FakeBoot(img)
+        code, out, up = self.run_cli(boot)
+        self.assertEqual((code, up.restore_wiped), (0, 0))
+        self.assertNotIn("WARNING: this firmware's file system", out)
+        self.assertFalse([op for op in boot.ops if op[0] == "erase" and op[1] < kf.NVRAM_START])
+
+    def test_a_refused_erase_is_an_error_and_nothing_is_restored(self):
+        boot = FakeBoot(ours_over(self.orig), refuse=lambda a: a == kf.FS_START, refuse_style="silent")
+        with self.assertRaisesRegex(kf.UpgradeError, "erasing it failed, so nothing was restored"):
+            self.run_cli(boot)
+        self.assertFalse([op for op in boot.ops if op[0] in ("erase", "write") and op[1] >= kf.NVRAM_START])
+
+    def test_flash_restore_native_prints_it_too(self):
+        out = io.StringIO()
+        up = kf.K2Updater(FakeBoot(installed(ours_over(self.orig))))
+        kf.flash_with_backup(up, kf.Firmware.from_app(app_with_record(None)), None, no_backup=True,
+                             auto_reboot=False, out=out, native=self.nb)
+        self.assertIn("WARNING: this firmware's file system was still at", out.getvalue())
+        self.assertNotIn("WARNING: file system wiped", out.getvalue())
 
 
 class Layout(unittest.TestCase):
