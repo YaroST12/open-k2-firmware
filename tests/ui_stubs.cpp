@@ -406,6 +406,26 @@ bool cable_scan_full(bool confirmed) {
     return read_emarker(confirmed, pd::EmarkerMode::Vconn);
 }
 const cable_full::Full& cable_extra() { return g_stub.cable_full; }
+bool cable_retry_start() {
+    g_stub.retry_starts++;
+    if (!g_stub.retry_start_ok) return false;
+    g_stub.retry_state = emk_retry::State::Running;
+    return true;
+}
+emk_retry::State cable_retry_poll() { return g_stub.retry_state; }
+std::uint16_t cable_retry_tries() { return 7; }
+bool cable_retry_running() { return g_stub.retry_state != emk_retry::State::Off; }
+bool cable_retry_finish() {
+    if (g_stub.retry_state != emk_retry::State::Found) return false;
+    g_stub.retry_finishes++;
+    g_stub.retry_state = emk_retry::State::Off;
+    g_stub.scan_result = true;
+    return true;
+}
+void cable_retry_stop() {
+    if (g_stub.retry_state != emk_retry::State::Off) g_stub.retry_stops++;
+    g_stub.retry_state = emk_retry::State::Off;
+}
 std::uint32_t cable_seq() { return g_stub.cable_seq; }
 std::uint32_t session() { return g_stub.session; }
 void sink_cc(std::int32_t, std::int32_t) {}

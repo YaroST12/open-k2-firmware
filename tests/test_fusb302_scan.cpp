@@ -23,6 +23,7 @@
 #include "k2/pd/cable_fact.hpp"
 #include "k2/pd/pd_crc.hpp"
 #include "k2/pd/pdtrace.hpp"
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <deque>
@@ -38,7 +39,7 @@ namespace {
 std::vector<std::string> g_log;        // ordered: GPIO and chip register events
 std::vector<std::string> g_usb_fmt;    // the raw K2LOG format strings (usb::log_fmt), for fixed-text-in-format checks
 std::uint32_t g_ms = 1000;
-unsigned g_delay_ms_calls = 0;   // systick::delay_ms() calls (it lasts ~2.7 ms on the chip: a timed wait must not use it)
+unsigned g_delay_ms_calls = 0;   // systick::delay_ms() calls (a blocking wait: a stepped state machine must not use it)
 bool g_pin[3];                          // PC13, PC14, PC15
 std::uint8_t g_reg[256];
 int g_line_mv = 1600;   // level of the measured line when STATUS0.COMP is armed (a source Rp over a sink Rd)
@@ -52,6 +53,7 @@ std::vector<std::uint8_t> g_txfifo;
 std::deque<std::uint8_t> g_rx;
 std::deque<std::uint8_t> g_ia_script;   // INTERRUPTA (0x3E) values handed out one per read (clear-on-read), then g_reg[0x3E]
 bool g_auto_txsent;                    // every TX_START reports TXSENT once (a source that GoodCRCs everything)
+bool g_retryfail;                      // a TX_START nothing answers reports RETRYFAIL (the chip's retries ran out), as on hardware
 std::uint32_t g_vconn_since;           // ms when VCONN started flowing (0 = not)
 std::vector<std::string> g_usb;
 std::uint16_t g_mark;                  // the pin mark (backup register DR21): survives the "warm resets" the tests simulate
@@ -295,7 +297,13 @@ bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d)
     g_reg[reg] = v;
     if (reg == 0x0C && (v & 0x01)) g_reg[0x02] = 0x03;   // SW_RES: the chip is back at its power-on SWITCHES0, Rd on both lines
     if (reg == 0x06 && (v & 0x01) && g_collide_tx) g_reg[0x42] |= 0x02;   // CC busy: I_COLLISION, nothing sent
-    else if (reg == 0x06 && (v & 0x01)) { tx_start(); if (g_auto_txsent) g_reg[0x3E] |= 0x04; }
+    else if (reg == 0x06 && (v & 0x01)) {
+        const int answered = g_cable.answered;
+        const std::size_t rx = g_rx.size();
+        tx_start();
+        if (g_auto_txsent) g_reg[0x3E] |= 0x04;
+        else if (g_retryfail && g_cable.answered == answered && g_rx.size() == rx && g_ia_script.empty()) g_ia_script.push_back(0x10);
+    }
     if (reg == 0x02 && (v & 0x30) && g_vconn_fault_st1) g_reg[0x3E] |= 0x80;   // the switch trips: I_OCP_TEMP
     if (reg == 0x07 && (v & 0x04)) g_rx.clear();
     update_vconn();
@@ -381,6 +389,7 @@ namespace {
 
 void reset_world() {
     g_log.clear(); g_usb.clear(); g_usb_fmt.clear(); g_rx.clear(); g_txfifo.clear(); g_ia_script.clear(); g_auto_txsent = false;
+    g_retryfail = false;
     for (auto& r : g_reg) r = 0;
     g_pin[0] = false; g_pin[1] = true; g_pin[2] = true;      // idle: PC13 low, PC14/PC15 high
     g_vconn_since = 0;
@@ -6712,10 +6721,191 @@ void test_inline_no_wake_entry_presents_rd() {
     fusb302::set_inline(false);
 }
 
+// ---- the cable-alone read retry (k2/pd/emk_retry.hpp) ----
+
+unsigned chip_ops() {   // I2C transactions so far: every read, every register / FIFO write
+    unsigned w = 0;
+    for (const auto& s : g_log) if (s.rfind("W ", 0) == 0 || s.rfind("FIFO", 0) == 0) w++;
+    return i2c::g_read_calls + w;
+}
+
+// The main loop around the retry for `ms`: service() each ms, poll() and the paint-time scan_service() as they run; the most chip
+// operations one pass made goes to `worst`.
+void retry_loop(std::uint32_t ms, unsigned* worst = nullptr) {
+    for (std::uint32_t i = 0; i < ms; i++) {
+        g_ms++;
+        const unsigned before = chip_ops();
+        fusb302::service();
+        if (worst && chip_ops() - before > *worst) *worst = chip_ops() - before;
+        if (g_ms % 20 == 0) fusb302::poll();
+        if (g_ms % 10 == 0) fusb302::scan_service(-1);
+        if (fusb302::cable_retry_poll() != emk_retry::State::Running) return;
+    }
+}
+
+void silent_alone_miss() {
+    reset_world();
+    fusb302::detail::g_st.read_info = {};
+    g_cable.answers_pd3 = false;
+    g_cable.answers_pd2 = false;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), false);
+    CHECK_EQ(int(fusb302::last_cable_read().mode), int(emk_attached::Mode::Alone));
+}
+
+void check_restored() {
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Off));
+    CHECK_EQ(g_reg[0x02], 0x03);   // the pre-retry Rd, no VCONN
+    CHECK_EQ(g_reg[0x03], 0x20);   // passive, Auto-CRC off
+    CHECK_EQ(g_pin[0], false);
+    CHECK_EQ(fusb302::detail::g_st.cable_read, false);
+}
+
+void test_retry_starts_only_after_an_alone_miss() {
+    reset_world();
+    fusb302::detail::g_st.read_info = {};
+    CHECK_EQ(fusb302::cable_retry_start(), false);           // no read yet
+    reset_world();
+    g_cable.cc = 1;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
+    CHECK_EQ(fusb302::cable_retry_start(), false);           // it read
+    silent_alone_miss();
+    fusb302::detail::g_st.read_info.fault = pd::VconnFault::Ocp;
+    CHECK_EQ(fusb302::cable_retry_start(), false);           // the read tripped VCONN: never again on its own
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Running));
+    CHECK_EQ(fusb302::cable_retry_start(), false);           // one at a time
+    fusb302::cable_retry_stop();
+    check_restored();
+}
+
+void test_retry_reads_a_cable_that_makes_contact_without_blocking() {
+    for (int cc = 1; cc <= 2; cc++) {
+        silent_alone_miss();
+        g_cable.cc = cc;
+        const unsigned probes = unsigned(std::count_if(g_usb.begin(), g_usb.end(), [](const std::string& s) { return s.find("pull-down probe") != std::string::npos; }));
+        const unsigned delays = g_delay_ms_calls;
+        CHECK_EQ(fusb302::cable_retry_start(), true);
+        unsigned worst = 0;
+        retry_loop(3000, &worst);                             // a silent cable: three seconds of asking, the main loop still turning
+        CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Running));
+        CHECK_EQ(fusb302::cable_retry_tries() > 20, true);    // the fake's silent cable raises no RETRYFAIL: 80 ms a query
+        CHECK_EQ(worst <= 6u, true);                          // one slice: a query's TX is the biggest (3 IRQ reads, FIFO, TX_START)
+        g_cable.answers_pd3 = true;                           // the wiggle makes contact
+        g_cable.answers_pd2 = true;
+        retry_loop(1500, &worst);
+        CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Found));
+        CHECK_EQ(worst <= 9u, true);                          // the answering pass: INTERRUPTA + two frames (GoodCRC, identity)
+        CHECK_EQ(g_delay_ms_calls, delays);                   // no delay_ms while stepping
+        CHECK_EQ(fusb302::cable_retry_finish(), true);
+        CHECK_EQ(fusb302::emarker().valid, true);
+        CHECK_EQ(unsigned(fusb302::cable_answered().orientation), unsigned(cc));
+        CHECK_EQ(unsigned(fusb302::cable_answered().attempt), 1u);
+        CHECK_EQ(int(fusb302::last_cable_read().mode), int(emk_attached::Mode::Alone));
+        check_restored();
+        CHECK_EQ(unsigned(std::count_if(g_usb.begin(), g_usb.end(), [](const std::string& s) { return s.find("pull-down probe") != std::string::npos; })), probes);   // the probe ran once, after the first miss
+        CHECK_EQ(fusb302::cable_retry_finish(), false);
+    }
+}
+
+void test_retry_stop_restores_the_chip() {
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_running(), false);
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    CHECK_EQ(fusb302::cable_retry_running(), true);           // the idle timer reads it: the screen stays awake
+    retry_loop(250);
+    CHECK_EQ((g_reg[0x02] & 0x30) != 0, true);               // VCONN up between passes
+    fusb302::cable_retry_stop();
+    check_restored();
+    CHECK_EQ(fusb302::cable_retry_running(), false);
+    fusb302::cable_retry_stop();                              // idempotent
+}
+
+void test_retry_ends_on_vbus_inline_and_a_vconn_fault() {
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    retry_loop(150);
+    fusb302::sink_vbus(5000);
+    retry_loop(5);
+    check_restored();
+    fusb302::sink_vbus(0);
+
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    retry_loop(150);
+    fusb302::set_inline(true);
+    retry_loop(5);
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Off));
+    CHECK_EQ((g_reg[0x02] & 0x30), 0);                      // VCONN off (the inline Rd is the inline path's own)
+    CHECK_EQ(g_pin[0], false);
+    CHECK_EQ(fusb302::detail::g_st.cable_read, false);
+    fusb302::set_inline(false);
+
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    g_vconn_fault_st1 = 0x01;                                 // the switch trips (OCP)
+    retry_loop(400);
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Off));
+    CHECK_EQ(int(fusb302::last_cable_read().fault) != int(pd::VconnFault::None), true);
+    g_vconn_fault_st1 = 0;
+    CHECK_EQ(g_pin[0], false);
+}
+
+void test_an_unpolled_retry_ends_by_itself() {
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    for (std::uint32_t i = 0; i < emk_retry::kOwnerMs + 5; i++) { g_ms++; fusb302::service(); (void)fusb302::cable_retry_running(); }   // nobody polls (the idle reader is no owner)
+    check_restored();
+
+    silent_alone_miss();                                      // also once the answer is in and nobody finishes it
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    g_cable.answers_pd3 = g_cable.answers_pd2 = true;
+    retry_loop(1500);
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Found));
+    for (std::uint32_t i = 0; i < emk_retry::kOwnerMs + 5; i++) { g_ms++; fusb302::service(); }
+    check_restored();
+}
+
+// On hardware an unanswered query ends with RETRYFAIL after a few ms: the retry asks again at once, not after the 80 ms window.
+void test_retryfail_ends_a_query_early() {
+    silent_alone_miss();
+    g_retryfail = true;
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    unsigned worst = 0;
+    retry_loop(3000, &worst);
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Running));
+    CHECK_EQ(fusb302::cable_retry_tries() > 250, true);      // ~7 ms a query (5 ms flush wait + the 2 ms look), minus the power-ups
+    CHECK_EQ(worst <= 6u, true);
+    g_cable.answers_pd3 = g_cable.answers_pd2 = true;
+    retry_loop(1000);
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Found));
+    CHECK_EQ(fusb302::cable_retry_finish(), true);
+    CHECK_EQ(fusb302::emarker().valid, true);
+    check_restored();
+}
+
+void test_any_other_chip_access_ends_the_retry_first() {
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    retry_loop(250);
+    CHECK_EQ((g_reg[0x02] & 0x30) != 0, true);
+    // A remote one-shot read while the retry holds VCONN: the retry restores before the read takes its snapshot.
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), false);
+    CHECK_EQ(usb_has("chip taken by"), true);
+    check_restored();
+}
+
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
     test_cable_on_cc1_orientation_a();
+    test_retry_starts_only_after_an_alone_miss();
+    test_retry_reads_a_cable_that_makes_contact_without_blocking();
+    test_retry_stop_restores_the_chip();
+    test_retry_ends_on_vbus_inline_and_a_vconn_fault();
+    test_an_unpolled_retry_ends_by_itself();
+    test_retryfail_ends_a_query_early();
+    test_any_other_chip_access_ends_the_retry_first();
     test_cable_on_cc2_orientation_b();
     test_pd2_only_cable_answers_the_retry();
     test_svdm1_only_cable_answers_the_second_variant();

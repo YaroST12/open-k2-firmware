@@ -271,6 +271,53 @@ bool wake_sniff_emarker(std::uint8_t rp_cc) {
     return false;
 }
 
+ScanPre scan_snapshot() {
+    ScanPre pre{kPwrAll, 0, 0};
+    std::uint8_t v;
+    if (rd(kPower, v)) pre.power = v;
+    if (rd(kSwitches0, v)) pre.sw0 = v;
+    if (rd(kSwitches1, v)) pre.sw1 = v;
+    return pre;
+}
+
+// The standalone VCONN boost: PB15 high, PC14/PC15 floated (Mode::Analog) so their 3.3 V push-pull drivers do not clamp the CC
+// switch gates. True = on (the restore takes it back).
+bool scan_boost(bool on) {
+#ifndef K2_HOST_PINS
+    if (on) {
+        pins::sw_pb15.set();
+        pins::sw_pb15.mode(reg::Mode::OutPp50);
+        pins::cc2_switch.mode(reg::Mode::Analog);
+        pins::cc1_switch.mode(reg::Mode::Analog);
+    } else {
+        pins::sw_pb15.clear();
+        pins::sw_pb15.mode(reg::Mode::Analog);
+        pins::cc2_switch.mode(reg::Mode::OutPp50);
+        pins::cc1_switch.mode(reg::Mode::OutPp50);
+    }
+#endif
+    return on;
+}
+
+// Every VCONN scan ends here: boost off, CC path, the snapshot, Auto-CRC as the link wants it, CONTROL1, FIFOs and IRQs.
+void scan_restore(const ScanPre& pre, bool pb15_on, bool tx_was_allowed, bool found) {
+    g_st.cable_read = false;
+    g_st.tx_allowed = tx_was_allowed;
+    if (pb15_on) scan_boost(false);
+    cc_switches(false, cc_mask());
+    wr(kPower, pre.power);
+    wr(kSwitches0, pre.sw0);
+    wr(kSwitches1, std::uint8_t((pre.sw1 & ~kAutoCrc) | (g_st.crc_on ? kAutoCrc : 0)));
+    wr(kControl1, ctl1());
+    flush_fifos();
+    clear_irqs();
+    g_st.detach.reset();
+    std::uint8_t p = 0, a = 0, b = 0, c1 = 0;
+    rd(kPower, p); rd(kSwitches0, a); rd(kSwitches1, b); rd(kControl1, c1);
+    K2LOG("[EMK] restored POWER=0x%02X SW0=0x%02X SW1=0x%02X CTRL1=0x%02X found=%d\n", p, a, b, c1,
+                int(found));
+}
+
 bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, void* ctx) {
     if (mode == pd::EmarkerMode::Sniff) return sniff_emarker();
     g_st.read_info = {};
@@ -292,11 +339,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     g_st.cable_full = {};
     g_st.pull_down = raclass::PullDown::NotProbed;
     g_st.scanned_valid = false;
-    struct Pre { std::uint8_t power = kPwrAll, sw0 = 0, sw1 = 0; } pre;
-    std::uint8_t v;
-    if (rd(kPower, v)) pre.power = v;
-    if (rd(kSwitches0, v)) pre.sw0 = v;
-    if (rd(kSwitches1, v)) pre.sw1 = v;
+    const ScanPre pre = scan_snapshot();
     K2LOG("[EMARK] Scanning for E-Marker (Dual-orientation SOP')...\n");
     K2LOG("[EMK] snapshot POWER=0x%02X SW0=0x%02X SW1=0x%02X inline=%d active_cc=%d cable_acks=%u\n",
                 pre.power, pre.sw0, pre.sw1, int(inline_now()), int(g_st.active_cc), unsigned(g_st.engine.cable_acks));
@@ -321,9 +364,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
 
     bool found = false;
     bool sniffed = false;
-#ifndef K2_HOST_PINS
     bool pb15_on = false;
-#endif
     if (!plan.attached) {
         const std::uint8_t rp_cc = emk_attached::wake_rp_line(g_st.cc1_mv.get(), g_st.cc2_mv.get(), g_st.active_cc);
         if (rp_cc != 0) {
@@ -338,16 +379,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         }
     }
     if (!found) {
-#ifndef K2_HOST_PINS
-        if (!plan.attached) {   // standalone only: on an attached read the boost changed nothing (board.hpp, 2026-12-07)
-            pins::sw_pb15.set();
-            pins::sw_pb15.mode(reg::Mode::OutPp50);
-            // Float PC14/PC15 (Mode::Analog) so the 3.3 V push-pull drivers do not clamp the CC switch gates during standalone VCONN scans.
-            pins::cc2_switch.mode(reg::Mode::Analog);
-            pins::cc1_switch.mode(reg::Mode::Analog);
-            pb15_on = true;
-        }
-#endif
+        if (!plan.attached) pb15_on = scan_boost(true);   // standalone only: on an attached read the boost changed nothing (board.hpp, 2026-12-07)
         found = true;
         std::size_t row = kNoAnswer;
         g_st.scan_id = 1;   // every scan request goes out as MessageID 0
@@ -375,31 +407,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         g_st.cable_open = false;
         K2LOG("[EMK] cable session closed\n");
     }
-    g_st.cable_read = false;
-    g_st.tx_allowed = tx_was_allowed;
-
-#ifndef K2_HOST_PINS
-    if (pb15_on) {
-        pins::sw_pb15.clear();
-        pins::sw_pb15.mode(reg::Mode::Analog);
-        pins::cc2_switch.mode(reg::Mode::OutPp50);
-        pins::cc1_switch.mode(reg::Mode::OutPp50);
-    }
-#endif
-    cc_switches(false, cc_mask());
-    wr(kPower, pre.power);
-    wr(kSwitches0, pre.sw0);
-    wr(kSwitches1, std::uint8_t((pre.sw1 & ~kAutoCrc) | (g_st.crc_on ? kAutoCrc : 0)));
-    wr(kControl1, ctl1());
-    flush_fifos();
-    clear_irqs();
-    g_st.detach.reset();
-    {
-        std::uint8_t p = 0, a = 0, b = 0, c1 = 0;
-        rd(kPower, p); rd(kSwitches0, a); rd(kSwitches1, b); rd(kControl1, c1);
-        K2LOG("[EMK] restored POWER=0x%02X SW0=0x%02X SW1=0x%02X CTRL1=0x%02X found=%d\n", p, a, b, c1,
-                    int(found));
-    }
+    scan_restore(pre, pb15_on, tx_was_allowed, found);
 
     if (!found) {
         K2LOG("[EMARK] No E-Marker detected / Standard 3A cable\n");
@@ -735,6 +743,199 @@ void full_body(void*) {
 }  // namespace
 
 bool cable_scan_full(bool confirmed) { return read_emarker_impl(confirmed, pd::EmarkerMode::Vconn, &full_body, nullptr); }
+
+// ---- the cable-alone read retry (k2/pd/emk_retry.hpp) ----
+// Steps from service() (the main loop's 1 ms tick and the paint idle hook): each pass is one short I2C slice, no delay_ms. While it
+// holds VCONN, poll()/scan_service()/attach_scan() stand aside and any other register or CC-pin access ends it (restore first):
+// wr/rd/fifo_read/fifo_write_tx/cc_switches/pc13_write call retry_preempt(). Its own register writes bypass the Black Box trace.
+namespace {
+namespace er = emk_retry;
+
+void quiet_wr(Reg r, std::uint8_t v) {
+    i2c::write_reg(i2c::Bus::Fusb, kAddr, r, v);
+    if (r == kSwitches0) g_st.sw0 = v;   // vconn_switch_on() reads it for the OCP cut
+}
+
+void retry_visit(std::uint32_t now) {
+    auto& r = g_st.retry;
+    const emk_attached::Step s = emk_attached::plan(false, 0).steps[r.cur.step];
+    quiet_wr(kPower, kPwrAll);
+    quiet_wr(kSwitches0, s.sw0);
+    quiet_wr(kSwitches1, s.sw1);
+    r.phase = er::Phase::PowerUp;
+    r.t = r.visit_t = now;
+}
+
+void retry_flush(std::uint32_t now) {
+    auto& r = g_st.retry;
+    quiet_wr(kControl0, kTxFlush);
+    quiet_wr(kControl1, ctl1());
+    g_st.rx_held.valid = false;
+    g_st.rx_wait_on = false;
+    r.phase = er::Phase::Flush;
+    r.t = now;
+}
+
+void retry_send(std::uint32_t now) {
+    auto& r = g_st.retry;
+    std::uint8_t i = 0, a = 0, b = 0;
+    rd_int(i); rd_ia(a); rd(kInterruptB, b);
+    std::array<std::uint8_t, 14> di = kDiFrames[r.cur.attempt];
+    di[6] = std::uint8_t(di[6] | ((r.id & 7u) << 1));
+    r.id = std::uint8_t((r.id + 1) & 7u);
+    r.acks0 = g_st.engine.cable_acks;
+    i2c::write(i2c::Bus::Fusb, kAddr, kFifos, di);
+    quiet_wr(kControl0, kTxStart);
+    r.tx_seen = r.acked = false;
+    r.phase = er::Phase::Wait;
+    r.t = r.poll_t = now;
+    if (r.tries < 0xFFFF) r.tries++;
+    if ((r.tries & 255u) == 0) K2LOG("[EMK] retry: %u tries\n", unsigned(r.tries));
+}
+
+// One look at a query in flight; true = it ended (`o` says how).
+bool retry_look(std::uint32_t now, er::Outcome& o) {
+    auto& r = g_st.retry;
+    std::uint8_t ia = 0;
+    if (!r.tx_seen && rd_ia(ia) && (ia & (kIntTxSent | kIntRetryFail))) {
+        r.tx_seen = true;
+        r.acked = (ia & kIntTxSent) != 0;
+    }
+    for (int k = 0; k < 2; k++) {
+        std::array<std::uint8_t, 3> pre;
+        std::array<std::uint8_t, 36> body;
+        if (rx_take(pre, body) != Rx::Ok) break;
+        const std::uint16_t header = std::uint16_t(pre[1] | (pre[2] << 8));
+        const unsigned num_do = (header >> 12) & 7;
+        if (sop_from_token(pre[0]) == pd::Sop::Sop || num_do == 0) continue;
+        g_st.engine.on_message(sop_from_token(pre[0]), header, {body.data(), num_do * 4}, g_st.active_cc);
+        if (g_st.engine.cable.valid && g_st.engine.cable_acks != r.acks0) {
+            o = er::Outcome::Answered;
+            return true;
+        }
+    }
+    o = r.acked ? er::Outcome::Acked : er::Outcome::Silent;
+    return (r.tx_seen && !r.acked) || now - r.t >= er::kAnswerMs;   // no GoodCRC: nothing will answer
+}
+
+void retry_end(bool found) {
+    auto& r = g_st.retry;
+    g_st.retry_lock = er::Lock::Off;
+    scan_restore(r.pre, r.pb15, r.tx_was_allowed, found);
+    rdseek().invalidate_open();   // the open CC levels read under VCONN are not the port's
+    r.phase = er::Phase::PowerUp;
+}
+}  // namespace
+
+namespace detail {
+
+void retry_service() {
+    auto& r = g_st.retry;
+    if (g_st.retry_lock != er::Lock::Owned) return;
+    g_st.retry_lock = er::Lock::InPass;
+    const std::uint32_t now = systick::millis();
+    const bool orphan = now - r.owner_t >= er::kOwnerMs;   // the page that started it stopped polling (left without a stop)
+    if (g_st.vconn_fault != pd::VconnFault::None || g_st.vbus_mv.get() >= pd::kVSafe5MinMv || inline_now() || orphan) {
+        K2LOG("[EMK] retry: ended after %u tries (fault=%d vbus=%dmV inline=%d orphan=%d)\n", unsigned(r.tries), int(g_st.vconn_fault),
+              int(g_st.vbus_mv.get()), int(inline_now()), int(orphan));
+        g_st.read_info.fault = g_st.vconn_fault;
+        retry_end(false);
+        return;
+    }
+    switch (r.phase) {
+    case er::Phase::PowerUp:
+        if (now - r.t >= er::kPowerUpMs) retry_flush(now);
+        break;
+    case er::Phase::Flush:
+        if (now - r.t >= er::kFlushMs) retry_send(now);
+        break;
+    case er::Phase::Wait: {
+        if (now - r.poll_t < er::kPollMs) break;
+        r.poll_t = now;
+        er::Outcome o;
+        if (!retry_look(now, o)) break;
+        switch (er::after(r.cur, o, now - r.visit_t >= er::kPowerUpMs + er::kDwellMs)) {
+        case er::Next::Query: retry_flush(now); break;
+        case er::Next::Visit: retry_visit(now); break;
+        case er::Next::Found:
+            r.phase = er::Phase::Found;
+            g_st.answered = emk_variant::answered_from(emk_attached::plan(false, 0).steps[r.cur.step].orientation, r.cur.row);
+            K2LOG("[EMK] retry: answered on try %u, %s\n", unsigned(r.tries), emk_variant::combo_text(g_st.answered).c_str());
+            break;
+        }
+        break;
+    }
+    case er::Phase::Found: break;
+    }
+    if (g_st.retry_lock == er::Lock::InPass) g_st.retry_lock = er::Lock::Owned;
+}
+
+void retry_preempt(const void* by) {
+    K2LOG("[EMK] retry: ended after %u tries, chip taken by 0x%08X\n", unsigned(g_st.retry.tries), unsigned(reinterpret_cast<std::uintptr_t>(by)));
+    retry_end(false);
+}
+
+}  // namespace detail
+
+bool cable_retry_start() {
+    auto& r = g_st.retry;
+    if (g_st.retry_lock != er::Lock::Off || g_st.cable_read || g_st.read_info.mode != emk_attached::Mode::Alone ||
+        g_st.read_info.fault != pd::VconnFault::None || g_st.answered.valid() || !emkra::vconn_switch_allowed(g_st.ra) || inline_now() ||
+        g_st.vbus_mv.get() >= pd::kVSafe5MinMv)
+        return false;
+    cc_open_close(false);
+    g_st.vconn_fault = pd::VconnFault::None;
+    r = {};
+    r.tx_was_allowed = g_st.tx_allowed;
+    g_st.tx_allowed = true;
+    r.pre = scan_snapshot();
+    cc_switches(false);   // the CC path closed, PC13 low (emk_attached::plan)
+    g_st.cable_read = true;
+    wr(kControl1, ctl1());
+    r.pb15 = scan_boost(true);
+    r.id = 1;
+    r.owner_t = systick::millis();
+    retry_visit(r.owner_t);
+    g_st.retry_lock = er::Lock::Owned;
+    K2LOG("[EMK] retry: start (cable alone)\n");
+    return true;
+}
+
+er::State cable_retry_poll() {
+    if (g_st.retry_lock == er::Lock::Off) return er::State::Off;
+    g_st.retry.owner_t = systick::millis();
+    return g_st.retry.phase == er::Phase::Found ? er::State::Found : er::State::Running;
+}
+
+std::uint16_t cable_retry_tries() { return g_st.retry.tries; }
+
+bool cable_retry_running() { return g_st.retry_lock != er::Lock::Off; }
+
+void cable_retry_stop() {
+    if (g_st.retry_lock == er::Lock::Off) return;
+    K2LOG("[EMK] retry: stopped after %u tries\n", unsigned(g_st.retry.tries));
+    retry_end(false);
+}
+
+// The answer is in: the cable session (SVIDs, modes) in the variant that answered, then the restore. One blocking slice, once.
+bool cable_retry_finish() {
+    auto& r = g_st.retry;
+    if (g_st.retry_lock != er::Lock::Owned || r.phase != er::Phase::Found) return false;
+    g_st.retry_lock = er::Lock::InPass;
+    K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_st.answered).c_str(),
+          emk_variant::combo_text(g_st.answered).c_str());
+    g_st.cable_open = true;
+    g_st.cable_id = r.id;
+    g_st.cable_id2 = 0;
+    full_body(nullptr);
+    g_st.cable_open = false;
+    retry_end(true);
+    g_st.read_info = {emk_attached::Mode::Alone, 0};
+    log_found_cable();
+    g_st.scanned_cable = pd::cable_limits(g_st.engine.cable);
+    g_st.scanned_valid = true;
+    return true;
+}
 
 const cable_full::Full& cable_extra() {
     static const cable_full::Full none;

@@ -156,7 +156,7 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
     const bool ripple_boost = ui.page() == Page::Ripple && ui.menu_depth() == 0;
     idle::Inputs in;
     in.now_ms = now;
-    in.busy = boot_screen || ui.ports_busy() || ripple_boost;
+    in.busy = boot_screen || ui.ports_busy() || ripple_boost || fusb302::cable_retry_running();   // the Link cable retry: the user is wiggling
     in.alarm = ui.alert_active();
     // A PD message or VBUS move after the last tick: its age is shorter than the time since that tick.
     const std::uint32_t since = pdtrace::since_activity_ms();

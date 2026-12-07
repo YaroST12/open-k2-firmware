@@ -264,6 +264,10 @@ public:
     bool take_emk_ask() { const bool a = emk_ask_; emk_ask_ = false; return a; }
     // The user said Go on the REBOOT CHARGER alert: the cycle as run_action runs it (guards re-checked). False = refused.
     bool emk_reboot_go();
+    // The cable-alone read retry may go on: no run or other owner on the ports, not inline, no VBUS on the port.
+    bool emk_retry_ok() const;
+    // The retry read the cable: the bookkeeping of a VCONN read that found it (run_action's success path).
+    void emk_retry_read(uint32_t now_ms);
     // Link > Charger "Read as EPR cable", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,
     // then re-attach so the charger reads the cable (pd::PresentRead; a K2 the charger powers takes the bridged Refresh's comeback),
     // then the Ra goes and the survey reads the new contract. Inline nothing is sent.

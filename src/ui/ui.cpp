@@ -1840,6 +1840,21 @@ bool Ui::emk_reboot_go() {
     return true;
 }
 
+bool Ui::emk_retry_ok() const {
+    return !ports_busy() && !port_owner_busy() && !link_.inline_mode() && !ctx_.inline_mode &&
+           !(ctx_.pm_online && ctx_.vbus_fast_mv >= raguard::kVbusAttachedMv);
+}
+
+// No refresh_action_views: the Connection page calls this from its own update, which goes on to paint the read.
+[[gnu::noinline]] void Ui::emk_retry_read(uint32_t now_ms) {
+    ctx_.em_found = true;
+    ctx_.em_scanned = true;
+    link_.emarker_scanned(now_ms, true);
+    cable_seq_seen_ = fusb302::cable_seq();
+    held::poll(now_ms, link_.inline_mode());
+    held::mark_cable_probed();
+}
+
 bool Ui::land_emarker_read(uint32_t now_ms) {
     BudgetScope scope(*this);
     if (!open_connection(conn::Tab::Cable, false, now_ms)) return false;

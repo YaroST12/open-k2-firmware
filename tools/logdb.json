@@ -900,6 +900,12 @@
   "903": "[EMK] attached read (self-powered): %u ms Rd glitch\n",
   "904": "[EMK] attached read: cycling CC 50 ms (pinned=%d host=%d)\n",
   "905": "[RDI] key-mode boot consumes EmarkerRead marker\n",
-  "906": "[PD] caps during the attach sniff had no GoodCRC: dropped, waiting for the resend\n"
+  "906": "[PD] caps during the attach sniff had no GoodCRC: dropped, waiting for the resend\n",
+  "907": "[EMK] retry: %u tries\n",
+  "908": "[EMK] retry: ended after %u tries (fault=%d vbus=%dmV inline=%d orphan=%d)\n",
+  "909": "[EMK] retry: answered on try %u, %s\n",
+  "910": "[EMK] retry: ended after %u tries, chip taken by 0x%08X\n",
+  "911": "[EMK] retry: start (cable alone)\n",
+  "912": "[EMK] retry: stopped after %u tries\n"
  }
 }

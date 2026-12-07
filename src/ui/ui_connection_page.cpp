@@ -43,6 +43,8 @@
 namespace k2 {
 
 namespace {
+constexpr uint32_t kRetryToastMs = 0x40000000u;   // shown for as long as the retry runs (re-armed if anything clears it)
+static_assert(fits_px_p(kLabelAdv, K2_PSV("Reading. Wiggle cable"), kToastTextPx), "the retry toast is wider than the pill");
 
 // The charger's claim for the CABLE 3A rule: the Source_Capabilities_Extended PDP, the EPR one when it is larger (0 = not read).
 uint32_t claim_w() {
@@ -279,6 +281,7 @@ void ConnectionPage::leave() {
     op_.clear();
     op_until_ = 0;
     em_read_pending_ = false;
+    retry_stop();
     reboot_ask_ = false;
     id_asked_ = false;
     if (iq_asked_ && fusb302::interrogate_running()) fusb302::interrogate_abort();
@@ -326,7 +329,7 @@ Strip ConnectionPage::labels() const {
     constexpr bool ts_run = false;
 #endif
     if (reboot_ask_) return {{sl::Back, sl::None, sl::Go, sl::None}};   // no cursor on the alert: Up/Dn blank
-    const sl::Id back = ((iq_asked_ && fusb302::interrogate_running()) || ts_run) ? sl::Stop : sl::Back;
+    const sl::Id back = ((iq_asked_ && fusb302::interrogate_running()) || ts_run || em_retry_) ? sl::Stop : sl::Back;
     if (view_ == View::Overview) {
         const sl::Id up = tab_ == conn::Tab::Source ? sl::UpDim : sl::Up;
         const sl::Id dn = tab_ == conn::Tab::Sink ? sl::DnDim : sl::Dn;
@@ -379,6 +382,12 @@ bool ConnectionPage::on_event(Event e) {
         return true;
     }
 #endif
+    if (shrt && e.button == Button::Back && em_retry_) {
+        retry_stop();
+        set_op(K2_P("Cancelled"), ctx_.now);
+        update(ctx_.now);
+        return true;
+    }
     const bool iq_busy = iq_asked_ && fusb302::interrogate_running();
     if (shrt && e.button == Button::Back && iq_busy) {
         fusb302::interrogate_abort();
@@ -574,9 +583,39 @@ void ConnectionPage::read_cable(uint32_t now_ms) {
     } else if (ran && ctx_.em_listen_until != 0) {
         em_read_pending_ = true;
         set_op(K2_P("Listening..."), done_ms);
+    } else if (ran && fusb302::last_cable_read().mode == emk_attached::Mode::Alone && ctx_.ui->emk_retry_ok() && fusb302::cable_retry_start()) {
+        held::clear_cable();   // as read_failed: the Cable view shows the miss's verdict under the toast
+        if (view_ == View::Actions) exit_actions();
+        em_retry_ = true;
+        set_op(K2_P("Reading. Wiggle cable"), done_ms, kRetryToastMs);
     } else {
         read_failed(done_ms);
     }
+}
+
+// Every UI tick while the retry runs. A stop that is not the user's (VBUS, inline, a run or the remote taking the link) reads as a
+// failed read; the answer is the one-shot read's success.
+void ConnectionPage::retry_tick(uint32_t now_ms) {
+    const emk_retry::State s = fusb302::cable_retry_poll();
+    if (s == emk_retry::State::Running && ctx_.ui->emk_retry_ok()) {
+        if (!ctx_.toast.active(now_ms)) set_op(K2_P("Reading. Wiggle cable"), now_ms, kRetryToastMs);
+        return;
+    }
+    em_retry_ = false;
+    if (s == emk_retry::State::Found && fusb302::cable_retry_finish()) {
+        ctx_.toast.clear();
+        ctx_.ui->emk_retry_read(ctx_.now > now_ms ? ctx_.now : now_ms);
+        return;
+    }
+    fusb302::cable_retry_stop();
+    set_op(K2_P("Failed to read"), now_ms);
+}
+
+void ConnectionPage::retry_stop() {
+    if (!em_retry_) return;
+    em_retry_ = false;
+    fusb302::cable_retry_stop();
+    ctx_.toast.clear();
 }
 
 // A failed read clears any stale held cable data and returns to the Cable tab so the user sees the new verdict
@@ -636,6 +675,7 @@ void ConnectionPage::paint_reboot_ask() {
 
 void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
     if (!it.enabled) return;   // the status bar names the reason while the greyed item is selected
+    retry_stop();              // any action takes the chip: the retry restores first
     switch (it.act) {
     case conn::Act::ResetLink: {
         const bool confirmed = before(now_ms, reset_armed_until_);
@@ -2836,15 +2876,18 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
 void ConnectionPage::update(uint32_t now_ms) {
     PaintBudget *const bg = ctx_.budget;
     const pd::Link &link = ctx_.ui->link();
+    if (em_retry_) retry_tick(now_ms);
     title_badge(ctx_.stale());
     if (bg && bg->more) return;
     if (reboot_ask_) {   // the alert owns the body; no pulses or wakes on the port while the user decides
         paint_reboot_ask();
         return;
     }
-    sense(now_ms);
-    auto_wake(now_ms);
-    cable_presence(now_ms);
+    if (!em_retry_) {   // under the retry's VCONN the CC levels read as a source: no sensing, wakes or presence pulses
+        sense(now_ms);
+        auto_wake(now_ms);
+        cable_presence(now_ms);
+    }
     if (iq_asked_ && !fusb302::interrogate_running()) {
         iq_asked_ = false;
         const pd::IqStatus &iq = fusb302::interrogate_status();

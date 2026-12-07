@@ -93,6 +93,9 @@ struct StubState {
     k2::raclass::PullDown presence = k2::raclass::PullDown::Cc1;          // what fusb302::presence_probe() returns (the cable is there)
     int presence_probes = 0;
     k2::emk_attached::ReadInfo cable_read{};                              // what fusb302::last_cable_read() returns
+    bool retry_start_ok = true;                                           // fusb302::cable_retry_start() takes it
+    k2::emk_retry::State retry_state = k2::emk_retry::State::Off;         // fusb302::cable_retry_state()
+    int retry_starts = 0, retry_stops = 0, retry_finishes = 0;
     k2::pd::fusberr::Counters fusb_err{};                                 // fusb302::error_counts()
     k2::pd::VconnFault vconn_fault = k2::pd::VconnFault::None;            // fusb302::vconn_fault()
     k2::usblink::Link ul{};               // what fusb302::usb_link() returns (the USB / Data rows of the Connection page)

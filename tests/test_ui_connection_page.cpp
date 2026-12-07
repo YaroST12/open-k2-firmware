@@ -3023,6 +3023,143 @@ static void test_emarker_reboot_alert() {
     }
 }
 
+
+// Read cable on a cable alone that misses: the retry starts, shows "Reading. Wiggle cable" with BACK as Stop, and ends on BACK,
+// on its answer, on a page change, on VBUS or inline, or by itself; a miss that did not run alone never retries.
+static Ui &retry_scene(uint32_t &t, emk_attached::Mode mode = emk_attached::Mode::Alone, int rot = 0) {
+    Ui &ui = fresh_ui();
+    if (rot) ui.set_rotation(rot, t);
+    g_stub.pull_down = k2::raclass::PullDown::Cc2;   // the miss's verdict: a chip on CC2 that did not answer
+    g_stub.em = {};
+    g_stub.pm = {};
+    g_stub.cc = 0;
+    g_stub.scan_result = false;
+    g_stub.cable_read = {mode, 0};
+    ui.goto_page(kConnTabAlias + 1, t);   // Cable Spec
+    ui.tick(t += 50);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);    // Spec -> Actions
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 25);  // row 1 = Read cable
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 25);
+    ui.tick(t += 50);
+    return ui;
+}
+static const char *back_label(Ui &ui) { return ui.labels().b[static_cast<int>(Button::Back)].shrt; }
+
+static void test_cable_alone_miss_retries_until_back() {
+    uint32_t t = 50000;
+    Ui &ui = retry_scene(t);
+    CHECK_EQ(g_stub.retry_starts, 1);
+    CHECK_EQ(int(g_stub.retry_state), int(emk_retry::State::Running));
+    CHECK_EQ(cp(ui).actions_mode(), false);
+    CHECK_STR(ui.context().toast.view().data(), "Reading. Wiggle cable");
+    CHECK_STR(back_label(ui), "Stop");
+    CHECK_EQ(label_violation(ui.labels()) == nullptr, true);
+    for (int i = 0; i < 300; i++) ui.tick(t += 20);           // 6 s: no time limit, the toast stays
+    CHECK_EQ(int(g_stub.retry_state), int(emk_retry::State::Running));
+    CHECK_EQ(ui.context().toast.active(t), true);
+    CHECK_STR(ui.context().toast.view().data(), "Reading. Wiggle cable");
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 20);
+    CHECK_EQ(g_stub.retry_stops, 1);
+    CHECK_STR(ui.context().toast.view().data(), "Cancelled");
+    CHECK_STR(back_label(ui), "Back");
+    CHECK_EQ(ui.menu() == Menu::Connection || ui.page_index() >= 0, true);   // the first BACK stops, it does not leave
+    ui.tick(t += 20);
+    CHECK_EQ(g_stub.retry_starts, 1);
+}
+
+static void test_cable_alone_retry_answer_reads_the_cable() {
+    uint32_t t = 60000;
+    Ui &ui = retry_scene(t);
+    ui.tick(t += 20);
+    g_stub.retry_state = emk_retry::State::Found;
+    ui.tick(t += 20);
+    CHECK_EQ(g_stub.retry_finishes, 1);
+    CHECK_EQ(ui.context().em_found, true);
+    CHECK_EQ(ui.context().toast.active(t), false);
+    CHECK_STR(back_label(ui), "Back");
+    CHECK_EQ(g_stub.retry_stops, 0);
+}
+
+static void test_cable_alone_retry_stops_on_leave_vbus_inline_and_its_own_end() {
+    {   // a page change
+        uint32_t t = 70000;
+        Ui &ui = retry_scene(t);
+        ui.goto_page(0, t += 20);
+        CHECK_EQ(g_stub.retry_stops, 1);
+        CHECK_EQ(int(g_stub.retry_state), int(emk_retry::State::Off));
+    }
+    {   // Long BACK
+        uint32_t t = 70000;
+        Ui &ui = retry_scene(t);
+        ui.on_button(Button::Back, ButtonEvent::Long, t += 20);
+        ui.tick(t += 20);
+        CHECK_EQ(int(g_stub.retry_state), int(emk_retry::State::Off));
+    }
+    {   // VBUS on the port
+        uint32_t t = 72000;
+        Ui &ui = retry_scene(t);
+        g_stub.pm.vbus_mv = 5100;
+        for (int i = 0; i < 5; i++) ui.tick(t += 20);
+        CHECK_EQ(g_stub.retry_stops, 1);
+        CHECK_STR(ui.context().toast.view().data(), "Failed to read");
+    }
+    {   // a sink inline
+        uint32_t t = 74000;
+        Ui &ui = retry_scene(t);
+        make_inline(ui, t += 20);
+        CHECK_EQ(int(g_stub.retry_state), int(emk_retry::State::Off));
+    }
+    {   // the driver ended it (another owner took the chip, a VCONN fault)
+        uint32_t t = 76000;
+        Ui &ui = retry_scene(t);
+        g_stub.retry_state = emk_retry::State::Off;
+        for (int i = 0; i < 15; i++) ui.tick(t += 20);
+        CHECK_STR(ui.context().toast.view().data(), "Failed to read");
+        CHECK_STR(back_label(ui), "Back");
+    }
+    {   // an action row stops it before it runs
+        uint32_t t = 78000;
+        Ui &ui = retry_scene(t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 20);    // Spec -> Actions (the cursor stays on Read cable)
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 25);    // Read cable again: the retry ends, the one-shot runs
+        CHECK_EQ(g_stub.retry_stops, 1);
+        CHECK_EQ(g_stub.retry_starts, 2);                         // and a miss alone retries again
+    }
+}
+
+// The Cable view while the retry runs and after BACK, in all four rotations: panels to K2_DUMP (k2_emkretry_<state>_rot<N>), no cut.
+static void test_cable_alone_retry_renders() {
+    for (int r = 0; r < 4; r++) {
+        uint32_t t = 90000;
+        Ui &ui = retry_scene(t, emk_attached::Mode::Alone, r);
+        for (int i = 0; i < 12; i++) ui.tick(t += 100);
+        while (ui.painting()) ui.tick(t += 2);
+        CHECK_STR(back_label(ui), "Stop");
+        char name[64];
+        std::snprintf(name, sizeof name, "k2_emkretry_run_rot%d", r);
+        dump_panel(name);
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 20);
+        for (int i = 0; i < 3; i++) ui.tick(t += 100);
+        while (ui.painting()) ui.tick(t += 2);
+        std::snprintf(name, sizeof name, "k2_emkretry_cancel_rot%d", r);
+        dump_panel(name);
+    }
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+}
+
+static void test_a_miss_not_alone_never_retries() {
+    uint32_t t = 80000;
+    Ui &ui = retry_scene(t, emk_attached::Mode::Attached);
+    CHECK_EQ(g_stub.retry_starts, 0);
+    CHECK_STR(ui.context().toast.view().data(), "Failed to read");
+    uint32_t t2 = 82000;
+    g_stub.retry_start_ok = false;
+    Ui &ui2 = retry_scene(t2);
+    (void)ui2;
+}
+
 static void test_cable_read_emarker_ux_paths() {
     // 1. VCONN ReadCable success -> opens the chip details (Spec) (spec_mode() == true, actions_mode() == false), no error toast.
     {
@@ -5108,6 +5245,11 @@ int main() {
     test_cable_identity_positive_chips_and_no_trunc();
     test_device_place_telemetry_rows_and_live_repaints();
     test_cable_read_emarker_ux_paths();
+    test_cable_alone_miss_retries_until_back();
+    test_cable_alone_retry_answer_reads_the_cable();
+    test_cable_alone_retry_stops_on_leave_vbus_inline_and_its_own_end();
+    test_a_miss_not_alone_never_retries();
+    test_cable_alone_retry_renders();
     test_device_scroll_thumb_reaches_bottom();
     test_device_scroll_toast_stays_on_top();
     test_overview_3slice_focus_and_navigation();

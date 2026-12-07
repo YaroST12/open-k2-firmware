@@ -11,6 +11,7 @@
 #include "k2/drivers/i2c_retry.hpp"
 #include "k2/pd/caps_log_gate.hpp"
 #include "k2/pd/emk_ra.hpp"
+#include "k2/pd/emk_retry.hpp"
 #include "k2/pd/fusb_err.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/pd_ccscan.hpp"
@@ -34,6 +35,7 @@ namespace k2::fusb302::detail {
 
 namespace phy = pd::phy;
 using phy::Reg;
+inline constexpr std::uint8_t kAddr = 0x22;   // the chip's I2C address
 
 inline constexpr std::uint8_t kIntHardRst = 1u << 0;
 inline constexpr std::uint8_t kIntTxSent = 1u << 2;
@@ -70,6 +72,9 @@ void listen_tick();
 void listen_lost();
 
 void boot_note(std::uint8_t kind, std::uint8_t val);
+// The cable-alone retry (fusb302_cold.cpp): its pass from service(), and the end it takes when anyone else touches the chip.
+void retry_service();
+[[gnu::noinline]] void retry_preempt(const void* by);
 bool wr(Reg r, std::uint8_t v);
 bool rd(Reg r, std::uint8_t& v);
 bool rd_int(std::uint8_t& v);
@@ -151,6 +156,29 @@ private:
     std::int32_t inv_ = 0;
 };
 
+// The scan's snapshot of the chip before VCONN goes up; the restore writes it back.
+struct ScanPre {
+    std::uint8_t power = 0, sw0 = 0, sw1 = 0;
+};
+
+// The cable-alone read retry between its passes (k2/pd/emk_retry.hpp); its lock is State::retry_lock.
+struct EmkRetry {
+    emk_retry::Phase phase{};
+    emk_retry::Cursor cur{};
+    ScanPre pre{};
+    bool tx_was_allowed = false;
+    bool pb15 = false;
+    bool tx_seen = false;
+    bool acked = false;
+    std::uint8_t id = 0;            // MessageID of the next query: a repeat with the same id reads as a retransmission
+    std::uint16_t tries = 0;
+    std::uint32_t t = 0;            // the phase's start
+    std::uint32_t poll_t = 0;
+    std::uint32_t visit_t = 0;      // the orientation's VCONN went up
+    std::uint32_t owner_t = 0;      // the owner's last cable_retry_poll()
+    std::uint32_t acks0 = 0;
+};
+
 // The file-scope state of fusb302.cpp / fusb302_cold.cpp in one object: each function reaches every member from one
 // literal-pool base instead of one pool word per global. Every member is zero-initialised and g_st is constinit, so it
 // stays in .bss with no constructor (one non-zero initialiser moves the whole object to .data).
@@ -160,6 +188,7 @@ struct State {
     // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
     // was lost, and the Request that followed went out on a link the source had already torn down).
     bool hr_latched = false;
+    emk_retry::Lock retry_lock{};   // the cable-alone read retry owns the chip (read by wr/rd: near offset 0)
     bool pd_traffic = false;
     bool pd_seen_attach = false;
     volatile bool irq = false;
@@ -302,6 +331,7 @@ struct State {
     pd::CapsSession session{};
     emk_variant::Answered answered{};
     emk_attached::ReadInfo read_info{};
+    EmkRetry retry{};
     pd::Vconn vconn{};
     pd::fusberr::Tracker err{};
     pd::ScanPace scan_pace{};           // when the unattached CC scan runs (pd_scanpace.hpp)

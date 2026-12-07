@@ -31,6 +31,8 @@
 #include "k2/core/bootmode.hpp"
 #include "k2/core/loop_stats.hpp"
 #include "k2/core/main_loop.hpp"
+#include "k2/core/stage_meter.hpp"
+#include "k2/drivers/dpdm.hpp"
 #include "k2/core/rd_comeback.hpp"
 #include "k2/core/rd_intent.hpp"
 #include "k2/drivers/fs_flash.hpp"
@@ -578,6 +580,72 @@ void test_button_capture_during_repaint(const world::Scenario& sc) {
     CHECK_COND(w == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
 }
 
+// Link > Read cable on a cable alone (VBUS held dark): the one-shot misses, the retry starts and runs under the real main loop, UI and
+// driver (nothing else takes the chip) in slices under 20 ms until the scenario's cable answers on a later try; then the read is shown
+// and the chip restored. A retry still running at the end is stopped with BACK.
+void test_link_cable_retry(const world::Scenario& sc) {
+    const pid_t pid = fork();
+    if (pid == 0) {
+        world::start(sc, sc.episodes.front().t0 - kSettleMs, timing());
+        world::set_vbus_model([](double) { return 0.0; });   // no charger comes: the cable stays alone
+        k2::Ui* ui = boot(0);
+        for (int i = 0; i < 200; i++) { k2::mainloop::pass(); world::spend_us(timing().pass_us); }
+        const auto now = [] { return k2::systick::millis(); };
+        ui->goto_page(std::uint8_t(k2::kConnTabAlias + 1), now());   // Cable
+        for (int i = 0; i < 200; i++) { k2::mainloop::pass(); world::spend_us(timing().pass_us); }
+        ui->on_button(k2::Button::Ok, k2::ButtonEvent::Short, now());     // Actions
+        ui->on_button(k2::Button::Plus, k2::ButtonEvent::Short, now());   // Read cable
+        ui->on_button(k2::Button::Ok, k2::ButtonEvent::Short, now());     // the one-shot read, then the retry
+        const bool alone = k2::fusb302::last_cable_read().mode == k2::emk_attached::Mode::Alone;
+        const bool started = k2::fusb302::cable_retry_poll() == k2::emk_retry::State::Running;
+        // The longest Service stage (the retry's slices run there; idle, nothing else does) and the longest pass, with and without.
+        k2::stage::Worst longest_stage{};
+        auto window = [&](double& longest, k2::stage::Worst& svc) {
+            longest = 0;
+            svc = {};
+            longest_stage = {};
+            const double t0 = world::fw_ms();
+            while (world::fw_ms() - t0 < 3000) {
+                const double a = world::fw_ms();
+                k2::stage::meter.reset(k2::dpdm::cycles(), now());
+                k2::mainloop::pass();
+                world::spend_us(timing().pass_us);
+                const k2::stage::Worst w = k2::stage::meter.worst();
+                if (world::fw_ms() - a > longest) { longest = world::fw_ms() - a; longest_stage = w; }
+                if (w.id == k2::stage::Id::Service && w.us > svc.us) svc = w;
+            }
+        };
+        double longest = 0, longest_off = 0;
+        k2::stage::Worst svc{}, svc_off{};
+        window(longest, svc);
+        const unsigned tries = k2::fusb302::cable_retry_tries();
+        bool taken = false, answered = false;
+        for (const world::LogLine& l : world::logs()) {
+            taken = taken || l.text.find("chip taken by") != std::string::npos;
+            answered = answered || l.text.find("retry: answered") != std::string::npos;
+        }
+        const k2::stage::Worst lst = longest_stage;
+        char lst_name[24];
+        k2::strpack::decode(k2::stage::name(lst.id), lst_name, sizeof lst_name);
+        const bool read = answered && k2::fusb302::cable_retry_poll() == k2::emk_retry::State::Off && k2::fusb302::emarker().valid;
+        ui->on_button(k2::Button::Back, k2::ButtonEvent::Short, now());   // a no-op after the read
+        const bool stopped = k2::fusb302::cable_retry_poll() == k2::emk_retry::State::Off;
+        window(longest_off, svc_off);
+        const bool ok = alone && started && read && !taken && stopped && svc.us <= 20000 && tries > 1;
+        std::printf("link cable retry: alone=%d started=%d read=%d (try %u) taken=%d stopped=%d; retrying: longest Service stage %.2f ms, "
+                    "longest pass %.2f ms (its longest stage %s %.2f ms); after: longest Service %.2f ms, longest pass %.2f ms\n",
+                    int(alone), int(started), int(read), tries, int(taken), int(stopped), svc.us / 1000.0, longest,
+                    lst_name, lst.us / 1000.0, svc_off.us / 1000.0, longest_off);
+        if (!ok || std::getenv("K2_WORLD_LOG"))
+            for (const world::LogLine& l : world::logs()) std::fprintf(stderr, "  %.1f %s", l.world_ms, l.text.c_str());
+        std::fflush(stdout);
+        std::_Exit(ok ? 0 : 1);
+    }
+    int st = 0;
+    const pid_t w = waitpid(pid, &st, 0);
+    CHECK_COND(w == pid && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+
 int main() {
     const char* sdir = std::getenv("K2_WORLD_SCENARIOS");
     const std::string dir = sdir ? sdir : "tests/scenarios";
@@ -591,6 +659,7 @@ int main() {
     }
     CHECK_COND(!scs.empty());
     test_button_capture_during_repaint(scs.front());
+    test_link_cable_retry(scs.front());
     const char* only_env = std::getenv("K2_WORLD_ONLY");
     const std::vector<std::string> only = only_env ? split(only_env, ':') : std::vector<std::string>{};
     auto picked = [&](std::size_t i, const std::string& v) { return only.size() <= i || only[i] == v; };
