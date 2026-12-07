@@ -97,6 +97,13 @@ static void test_classify() {
     p.seen = pv::Seen::NoEmarker; pv::cable_short(p, t, sizeof t); CHECK_STR(t, "No e-marker");
     // the generic built-in is id 0: stored as 1
     p.seen = pv::Seen::Spoof; p.builtin = 1; pv::cable_short(p, t, sizeof t); CHECK_STR(t, "Spoof generic 20V 5A");
+    // the session dropped its reading but the run kept the e-marker's limits: a heard e-marker, no identity
+    f = {}; f.real = &none; f.kept_mv = 50000; f.kept_ma = 5000;
+    p = pv::classify(f, fw);
+    CHECK_EQ(int(p.seen), int(pv::Seen::Emarker)); CHECK_EQ(p.vid, 0); CHECK_EQ(p.max_a, 5); CHECK_EQ(p.max_v, 50);
+    pv::cable_short(p, t, sizeof t); CHECK_STR(t, "5A 50V");
+    f.real = &epr;   // a live reading wins
+    CHECK_EQ(pv::classify(f, fw).vid, 0x2B01);
 }
 
 static void test_fw_text() {

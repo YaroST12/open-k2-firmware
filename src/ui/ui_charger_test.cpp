@@ -957,19 +957,26 @@ void ChargerTestSession::capture_identity() {
     static_assert(ShareRecord::kBuffer >= report_card::deep::kMaxBlob, "build() needs the whole worst-case block");
     const std::size_t blk = report_card::deep::build(card_, runner_.steps(), runner_.evidence(), runner_.sweep_view(), ctx_.ui->share_buffer(),
                                                        runner_.sweep_depth());
-    save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(blk));
+    save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(blk), true);
 }
 // save_card's tail, on its own frame: it holds the charger's previous Card (292 B) that save_card used to keep
 // beside the new one — with both on save_card's stack the frame was stack-gated (tools/stack_depth.py). The one
 // previous Card is filled by the store's own read before the write (after put the file holds the new card) and
 // handed back, so the store keeps none of its own; the delta is taken after the write.
-[[gnu::noinline]] void ChargerTestSession::save_card_store(std::span<const uint8_t> blk) {
+[[gnu::noinline]] void ChargerTestSession::save_card_store(std::span<const uint8_t> blk, bool first) {
     report_card::Card prev;
     bool had = false;
-    std::array<uint8_t, provenance::kBytes> prov;   // this build and the cable the charger saw, on the card's sidecar
-    const bool spoof = run_cable_.kind != ctcable::Kind::Off;
-    provenance::capture(spoof, run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq + 1u) : uint8_t(0),
-                        run_cable_.kind == ctcable::Kind::Saved ? run_cable_.seq : uint16_t(0), prov);
+    // This build and the cable the charger saw, captured as the run ends and kept at the share buffer's tail (past the block) for a busy
+    // store's retry: by then the spoof may be re-armed (its counters reset) or the cable gone.
+    static_assert(ShareRecord::kBuffer >= report_card::deep::kMaxBlob + provenance::kBytes, "the provenance record fits past the block");
+    const std::span<uint8_t, provenance::kBytes> prov = ctx_.ui->share_buffer().last<provenance::kBytes>();
+    if (first) {
+        const bool spoof = run_cable_.kind != ctcable::Kind::Off;
+        const auto pc = physical_cable();   // the e-marker limits the run kept when the last session dropped the reading
+        provenance::capture(spoof, run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq + 1u) : uint8_t(0),
+                            run_cable_.kind == ctcable::Kind::Saved ? run_cable_.seq : uint16_t(0), prov, pc.observed ? pc.max_mv : uint16_t(0),
+                            pc.observed ? pc.max_ma : uint16_t(0));
+    }
     const auto err = report_card::hw::put(card_, prev, had, blk, runner_.steps(), prov);
     card_retry_ = err == report_card::Err::Busy;
     card_retry_blk_ = static_cast<uint16_t>(blk.size());

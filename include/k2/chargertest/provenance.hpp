@@ -48,9 +48,11 @@ struct Facts {
     const pd::Emarker* real = nullptr;
     std::uint8_t builtin = 0;   // the spoof's built-in id + 1 (0 = a saved clone)
     std::uint16_t seq = 0;      // the saved clone's library entry
+    std::uint16_t kept_mv = 0, kept_ma = 0;   // an e-marker's limits the run kept after its session dropped the reading (0: none)
 };
 // A spoof the charger asked and that answered is the spoof; asked and unanswered is "no e-marker"; else the real e-marker when one was
-// heard or read; else not read (the K2 hears no SOP' request without a spoof, so "nobody asked" and "asked, no cable" are one case there).
+// heard or read (else the limits the run kept, without an identity); else not read (the K2 hears no SOP' request without a spoof, so
+// "nobody asked" and "asked, no cable" are one case there).
 Prov classify(const Facts& f, const FwId& fw);
 
 // "1.4.2-3" (no hash), "n/a" when unknown; the length. `cap` >= 16.
@@ -64,6 +66,8 @@ std::size_t cable_short(const Prov& p, char* out, std::size_t cap);
 
 // The record of a run ending now: this build, and the cable the charger saw. `spoof_run`: the run armed a spoof (built-in id + 1 `builtin`, or
 // the saved clone `seq` when builtin is 0); its counters and armed identity are emk_spoof's, the real e-marker fusb302::emarker().
-void capture(bool spoof_run, std::uint8_t builtin, std::uint16_t seq, std::span<std::uint8_t, kBytes> out);
+// `kept_mv` / `kept_ma`: Facts' kept limits.
+void capture(bool spoof_run, std::uint8_t builtin, std::uint16_t seq, std::span<std::uint8_t, kBytes> out, std::uint16_t kept_mv = 0,
+             std::uint16_t kept_ma = 0);
 
 }  // namespace k2::provenance

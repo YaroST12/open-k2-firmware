@@ -88,6 +88,9 @@ Prov classify(const Facts& f, const FwId& fw) {
     if (f.real && f.real->valid) {
         p.seen = Seen::Emarker;
         cable_of(p, *f.real);
+    } else if (f.kept_ma) {
+        p.seen = Seen::Emarker;
+        p.max_a = std::uint8_t(f.kept_ma / 1000u); p.max_v = std::uint8_t(f.kept_mv / 1000u);
     }
     return p;
 }

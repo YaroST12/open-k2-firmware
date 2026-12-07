@@ -11,8 +11,10 @@
 
 namespace k2::provenance {
 
-[[gnu::noinline]] void capture(bool spoof_run, std::uint8_t builtin, std::uint16_t seq, std::span<std::uint8_t, kBytes> out) {
+[[gnu::noinline]] void capture(bool spoof_run, std::uint8_t builtin, std::uint16_t seq, std::span<std::uint8_t, kBytes> out,
+                               std::uint16_t kept_mv, std::uint16_t kept_ma) {
     Facts f;
+    f.kept_mv = kept_mv; f.kept_ma = kept_ma;
     f.spoof_run = spoof_run;
     f.asked = emk_spoof::requests();
     f.answered = emk_spoof::replies();

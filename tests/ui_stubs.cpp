@@ -223,7 +223,7 @@ bool rd_for_run(bool on) {
         if (g_stub.needs_gap && !gap_ok) g_stub.rd_on_while_gap++;
         if (gap_ok) {
             ra_source_back();
-            if (g_stub.ra_on && g_stub.spoof_on && !g_stub.no_ask) g_stub.spoof_requests++;   // it attaches and asks the cable: the presented one answers
+            if (g_stub.ra_on && g_stub.spoof_on && !g_stub.no_ask) { g_stub.spoof_requests++; g_stub.spoof_replies++; }   // it attaches and asks the cable: the presented one answers
         }
     }
     return true;
@@ -350,7 +350,7 @@ bool sink_hard_reset(bool lab_inline) {
     if (g_stub.hard_reset_refuses) return false;
     g_stub.hard_resets++;
     if (lab_inline) g_stub.lab_hard_resets++;
-    if (g_stub.hr_asks && g_stub.ra_on && g_stub.spoof_on) g_stub.spoof_requests++;   // the restarted source asks the cable again
+    if (g_stub.hr_asks && g_stub.ra_on && g_stub.spoof_on) { g_stub.spoof_requests++; g_stub.spoof_replies++; }   // the restarted source asks the cable again
     if (g_stub.ra_unseen && g_stub.ra_back && !g_stub.ra_deaf) ra_source_back();   // the source restarts and announces itself
     return true;
 }
