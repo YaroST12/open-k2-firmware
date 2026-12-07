@@ -85,7 +85,7 @@ bool chip_setup(Chip chip) {
             && write16(kAdcConfig, 0xBFF8);    // continuous VBUS+VSHUNT, 1052 us, no averaging
     case Chip::Ina237:
         if (!write16(kConfig, 0x8000)) return false;  // reset
-        systick::delay_ms(10);
+        systick::delay_ms(25);   // real ms; 10 nominal was ~27 real
         return write16(kConfig, 0x0010)        // ADCRANGE = 1
             && write16(kAdcConfig, 0xB492);
     case Chip::Ina226:

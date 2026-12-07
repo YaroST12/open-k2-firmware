@@ -61,7 +61,7 @@ enum class Try : std::uint8_t { Silent, Acked, Answered, Abort };
 Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool attached, bool count) {
     const emk_variant::Variant var = emk_variant::kTable[attempt];
     flush_fifos();
-    delay_ms(2);
+    delay_ms(5);   // real ms; 2 nominal was ~5.6 real
     clear_irqs();
     if (attached && g_st.hr_latched) return Try::Abort;
     if (g_st.vconn_fault != pd::VconnFault::None) return Try::Abort;   // VCONN tripped (that read opened the switch): the read ends
@@ -183,7 +183,7 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     buf[len++] = 0x14;   // EOP
     buf[len++] = 0xFE;   // TXOFF
     flush_fifos();
-    delay_ms(2);
+    delay_ms(5);   // real ms; 2 nominal was ~5.6 real
     clear_irqs();
     fifo_write_tx(header, {buf.data() + objs_at, 4 * n}, {buf.data(), len});
     wr(kControl0, kTxStart);
@@ -622,7 +622,7 @@ bool init() {
     wr(kSwitches0, g_st.pin_rd);
     if (g_st.pin_rd == 0) cc_switches(false, cc_mask());
     K2LOG("[FUSB302] Hardware CC switches enabled (mask %d)\n", cc_mask());
-    delay_ms(10);
+    delay_ms(25);   // real ms; 10 nominal was ~27 real
     g_st.active_cc = 0;
     configure_passive();
     flush_fifos();
@@ -1753,7 +1753,7 @@ bool rp_on_line() {
     bool seen = false;
     for (const std::uint8_t meas : {kMeasCc1, kMeasCc2}) {
         wr(kSwitches0, std::uint8_t(pd_bits | meas));
-        delay_ms(2);
+        delay_ms(5);   // MEAS_CC settle, real ms (2 nominal was ~5.6 real)
         std::uint8_t st = 0;
         if (rd(kStatus0, st) && (st & kComp)) seen = true;
     }
@@ -2263,7 +2263,7 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     if (pinned || seek_move) apply_rd();
     else wr(kSwitches0, std::uint8_t(rd_both | (i == 0 ? kMeasCc1 : kMeasCc2)));
     g_st.wake_attach = by_wake && !pinned && !seek_move;
-    delay_ms(2);
+    delay_ms(5);   // MEAS_CC settle, real ms (2 nominal was ~5.6 real)
     std::uint8_t status0 = 0;
     rd(kStatus0, status0);
     g_st.session.attach();
@@ -2308,13 +2308,13 @@ void detect_cc_orientation() {
         cc_switches(false, mask);
         for (int line = 1; line <= 2; line++) {
             wr(kSwitches0, rd_both | (line == 1 ? kMeasCc1 : kMeasCc2));
-            delay_ms(2);
+            delay_ms(5);   // MEAS_CC settle, real ms (2 nominal was ~5.6 real)
             std::uint8_t status0 = 0;
             rd(kStatus0, status0);
             bool comp = (status0 & kComp) != 0;
             if (comp && !pinned) {
                 wr(kMeasure, kMdacVconnMv);
-                delay_ms(1);
+                delay_ms(3);   // MDAC settle, real ms (1 nominal was ~2.8 real)
                 std::uint8_t hi = 0;
                 rd(kStatus0, hi);
                 if (hi & kComp) comp = false;
@@ -2380,7 +2380,7 @@ void cc_window_recheck() {
         cc_switches(false, cc_mask());
         for (int line = 1; line <= 2; line++) {
             wr(kSwitches0, std::uint8_t(idle_rd() | (line == 1 ? kMeasCc1 : kMeasCc2)));
-            delay_ms(2);
+            delay_ms(5);   // MEAS_CC settle, real ms (2 nominal was ~5.6 real)
             std::uint8_t status0 = 0;
             rd(kStatus0, status0);
             mini[line - 1] = {cc_mask(), std::uint8_t(line), (status0 & kComp) != 0, std::uint8_t(status0 & 3)};

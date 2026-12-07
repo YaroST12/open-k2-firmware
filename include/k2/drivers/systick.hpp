@@ -73,11 +73,23 @@ void delay_ms(std::uint32_t ms);
 // Core cycles of a us-microsecond wait at 240 MHz / div; delay_us() waits in chunks of kDelayChunkUs so the product fits.
 inline constexpr std::uint32_t kDelayChunkUs = 1'000'000;
 constexpr std::uint32_t delay_cycles(std::uint32_t us, std::uint32_t div = 1) {
-    return us * (kSysclkHz / 1'000'000 / div);
+    return us * (kSysclkHz / 1'000'000) / div;
 }
 // A wrapping cycle count has reached a deadline set less than 2^31 cycles (~8.9 s at 240 MHz) earlier.
 constexpr bool reached(std::uint32_t now, std::uint32_t deadline) {
     return static_cast<std::int32_t>(now - deadline) >= 0;
+}
+// delay_ms() bookkeeping: the next millisecond deadline and the milliseconds still to go.
+struct MsWait {
+    std::uint32_t deadline, left;
+};
+// After one pass (usb::service() and the hooks, finished at cycle now): consume this millisecond and every one the pass
+// overran, so slow hooks run less often instead of stretching the total. Needs w.left > 0.
+constexpr void ms_step(MsWait& w, std::uint32_t now, std::uint32_t cycles_per_ms) {
+    do {
+        w.deadline += cycles_per_ms;
+        w.left--;
+    } while (w.left != 0 && reached(now, w.deadline));
 }
 
 }  // namespace k2::systick

@@ -104,8 +104,8 @@ K2_HOT void delay_us(std::uint32_t us) {
     }
 }
 
-// One absolute deadline per millisecond: the service and hooks run first and their time counts inside the wait, so the
-// total is ms (or the hooks' own time when they overrun), and the deadline never drifts by the per-ms overhead.
+// One absolute deadline per millisecond: the service and hooks run first and their time counts inside the wait; a pass that
+// overran skips the milliseconds it used (ms_step), so the total is ms plus at most one pass, whatever the hooks cost.
 K2_HOT void delay_ms(std::uint32_t ms) {
     if (!g_st.dwt) {
         while (ms--) {
@@ -116,13 +116,13 @@ K2_HOT void delay_ms(std::uint32_t ms) {
         }
         return;
     }
-    std::uint32_t deadline = cyc();
-    while (ms--) {
-        deadline += delay_cycles(1000, cur_div());
+    MsWait w{cyc(), ms};
+    while (w.left != 0) {
         usb::service();
         if (g_st.hook) g_st.hook();
         if (g_st.wait_hook) g_st.wait_hook();
-        while (!reached(cyc(), deadline)) {}
+        ms_step(w, cyc(), delay_cycles(1000, cur_div()));
+        while (!reached(cyc(), w.deadline)) {}
     }
 }
 

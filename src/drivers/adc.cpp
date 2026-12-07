@@ -112,7 +112,7 @@ void start_scan() {
     a.CTRL1 = AdcRegs::CTRL1_SCAN;
     a.CTRL2 = AdcRegs::CTRL2_ADON | AdcRegs::CTRL2_CONT | AdcRegs::CTRL2_DMAEN | AdcRegs::CTRL2_EXTTRIG |
               AdcRegs::CTRL2_EXTSEL_SWSTART | AdcRegs::CTRL2_TSVREN;
-    systick::delay_us(5);   // ADC wake-up time
+    systick::delay_us(15);   // ADC wake-up time (real us; 5 nominal was ~13 real)
     a.CTRL2 |= AdcRegs::CTRL2_SWSTART;
     g_st.start_ms = systick::millis();
 }
@@ -120,7 +120,7 @@ void start_scan() {
 bool calibrate() {
     AdcRegs& a = adc1();
     a.CTRL2 = AdcRegs::CTRL2_ADON | AdcRegs::CTRL2_TSVREN;
-    systick::delay_us(20);
+    systick::delay_us(50);   // real us; 20 nominal was ~50 real
     a.CTRL2 |= AdcRegs::CTRL2_RSTCAL;
     if (!wait_flag(a.CTRL2, AdcRegs::CTRL2_RSTCAL, false, 5)) return false;
     a.CTRL2 |= AdcRegs::CTRL2_CAL;
@@ -215,7 +215,7 @@ bool sweep_all(RawAll& out) {
     AdcRegs& a = adc1();
     a.CTRL1 = 0;
     a.CTRL2 = AdcRegs::CTRL2_ADON | AdcRegs::CTRL2_TSVREN | AdcRegs::CTRL2_EXTTRIG | AdcRegs::CTRL2_EXTSEL_SWSTART;
-    systick::delay_us(5);
+    systick::delay_us(15);   // real us; 5 nominal was ~13 real
     bool ok = true;
     for (std::size_t i = 0; i < kRawChannels && ok; i++) {
         const std::uint8_t ch = kRawChannelIds[i];
@@ -260,7 +260,7 @@ K2_HOT std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out
     // Not circular: the channel stops after 512 halfwords and raises TC1.
     d.CTRL = DmaRegs::CTRL_MINC | DmaRegs::CTRL_PSIZE16 | DmaRegs::CTRL_MSIZE16 | DmaRegs::CTRL_PRIO_HIGH |
              DmaRegs::CTRL_EN;
-    systick::delay_us(5);
+    systick::delay_us(15);   // real us; 5 nominal was ~13 real
     a.CTRL2 |= AdcRegs::CTRL2_SWSTART;
     const bool done = wait_flag(dma1().STS, DmaRegs::STS_TC1, true, 50);
     stop();
