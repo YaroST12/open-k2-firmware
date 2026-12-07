@@ -7393,9 +7393,10 @@ var K2Report = (function () {
 
   // ---- the site's /chargers/ pages: one file per charger (tools/charger_export.py: card, steps, deep, lists, pdspec, exported) ------
   function chargerName(card) { return C().title(card).replace(/ N\d+$/, ""); }
-  function tallyText(t) {
+  function tallyText(t, n) {   // narrow: one count per line
     if (!t) return dim("not run");
-    return (t.pass || 0) + " pass " + (t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail") + " " + (t.skip || 0) + " skip";
+    return [(t.pass || 0) + " pass", t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail", (t.skip || 0) + " skip"]
+      .map(function (x) { return n ? "<div>" + x + "</div>" : x; }).join(n ? "" : " ");
   }
   // One index row's facts, all read from the file: the K2's title, the VID:PID or brand, the PD revision (the PD Spec run's, else
   // the card's header field), the largest offer of the card's list (else the card's PDP), each part's tally, the export date, firmware.
@@ -7415,7 +7416,7 @@ var K2Report = (function () {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
       var r = chargerRow(x.file), name = a + esc(r.name) + "</a>";
-      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : ""].filter(Boolean).join(", ")) + "</div>", tallyText(r.test), tallyText(r.spec)];
+      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : ""].filter(Boolean).join(", ")) + "</div>", tallyText(r.test, true), tallyText(r.spec, true)];
       return [name, r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), tallyText(r.test), tallyText(r.spec),
               r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
     });
