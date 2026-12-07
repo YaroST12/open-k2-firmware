@@ -483,7 +483,9 @@ var K2Report = (function () {
   function cableSeenText(c) {
     if (!c || !c.kind) return "";
     var va = [c.max_voltage_v ? c.max_voltage_v + "V" : "", c.max_current_a ? c.max_current_a + "A" : ""].filter(Boolean).join(" ");
-    return [CABLE_KIND[c.kind] || String(c.kind), c.name ? String(c.name) : "", va, c.epr ? "EPR" : "", c.active ? "active" : ""].filter(Boolean).join(", ");
+    var nm = c.name ? String(c.name) : "", has = function (t) { return t && (" " + nm + " ").indexOf(" " + t + " ") >= 0; };
+    if (has(c.max_voltage_v + "V") && has(c.max_current_a + "A")) va = "";   // the name already states the rating ("EPR 50V 5A")
+    return [CABLE_KIND[c.kind] || String(c.kind), nm, va, c.epr && !has("EPR") ? "EPR" : "", c.active ? "active" : ""].filter(Boolean).join(", ");
   }
   function cableIdText(c) {
     if (!c) return "";

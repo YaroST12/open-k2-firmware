@@ -227,3 +227,9 @@ test("a card read over the link becomes the version-1 link text its QR carries; 
   assert.equal(R.fingerprint([0x01020304], 2), "ACBED7F5", "tests/test_report_card.cpp known answer");
   assert.match(R.specReportHtml(R.readEntry(text).data, { tier: "full" }), /Transitions/, "a K2B text draws in full");
 });
+
+test("cable seen: a spoof name that states the rating is not repeated", () => {
+  assert.equal(R.cableSeenText({ kind: "spoof", name: "EPR 50V 5A", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, EPR 50V 5A");
+  assert.equal(R.cableSeenText({ kind: "spoof", name: "Xiaomi", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, Xiaomi, 50V 5A, EPR");
+  assert.equal(R.cableSeenText({ kind: "emarker", max_voltage_v: 20, max_current_a: 5 }), "e-marker, 20V 5A");
+});
