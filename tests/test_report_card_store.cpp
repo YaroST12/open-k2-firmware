@@ -3,6 +3,8 @@
 // Report card store (k2/chargertest/report_card_store.hpp) on a littlefs RAM disk that can lose power at any program or
 // erase, and the boot's move of the cards of the old card ring (k2/chargertest/report_card_move.hpp) on a RAM flash.
 #include <algorithm>
+#include <fstream>
+#include <string>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -1506,6 +1508,47 @@ static void test_each_row_matches_get() {
     CHECK_EQ(g.runs, r.runs);   // the staged run is what get() and each_row read
 }
 
+// A native-area restore erased the block under the live /rc/00.pk (K2 2026-12-07): its first 571 bytes read 0xFF, the card and
+// its sidecar behind them were lost to the reader (0 cards, fs check "1 bad"). The device's two files: the card comes back with
+// its provenance, steps and PD Spec section, a scrub leaves clean files, a reboot keeps them.
+static std::vector<std::uint8_t> hex_file(const char* p) {
+    std::ifstream f(p);
+    std::vector<std::uint8_t> o;
+    std::string line;
+    while (std::getline(f, line))
+        for (std::size_t i = 0; i + 1 < line.size(); i += 2) o.push_back(std::uint8_t(std::stoi(line.substr(i, 2), nullptr, 16)));
+    return o;
+}
+static void test_card_behind_an_erased_run_comes_back() {
+    Vol v;
+    const auto f0 = hex_file("tests/fixtures/card_store_ff/00.pk.hex"), f1 = hex_file("tests/fixtures/card_store_ff/01.pk.hex");
+    CHECK_EQ(f0.size(), 1096u); CHECK_EQ(f1.size(), 956u);
+    v.f->mkdir(rc::kDir);
+    CHECK_EQ(int(v.f->write_file("/rc/00.pk", f0)), 0);
+    CHECK_EQ(int(v.f->write_file("/rc/01.pk", f1)), 0);
+    v.reboot();
+    auto wk = std::span<std::uint8_t>(g_work).first(packstore::kWork);
+    CHECK_EQ(v.s->db().stats(wk).bad, 1u);   // the run, until a scrub
+    auto check = [&](Store& s) {
+        CHECK_EQ(s.count(), 1u);
+        rc::Card c;
+        CHECK_EQ(s.get(1, c), 1);
+        CHECK_EQ(c.id.fp != 0, 1);
+        Prov p{};   // the sidecar is a provenance-only one (no stable id was read)
+        CHECK_EQ(s.prov_of(1, p), 1);
+        CHECK_EQ(s.has_spec(1), 1);
+        std::array<k2::charger_test::Step, k2::charger_test::kMaxSteps> st;
+        CHECK_EQ(s.steps(1, st) > 0, 1);
+    };
+    check(*v.s);
+    const auto sc = v.s->db().scrub(wk);
+    CHECK_EQ(int(sc.err), 0); CHECK_EQ(sc.repaired, 1u);
+    const auto st = v.s->db().stats(wk);
+    CHECK_EQ(st.bad, 0u); CHECK_EQ(st.records, 4u);
+    v.reboot();
+    check(*v.s);
+}
+
 int main() {
     test_each_row_matches_get();
     test_last_spec_follows_the_newest_section();
@@ -1557,6 +1600,7 @@ int main() {
     test_rename_takes_the_whole_group_remove_one_list();
     test_the_tag_is_written_later();
     test_provenance_rides_the_sidecar();
+    test_card_behind_an_erased_run_comes_back();
     test_the_group_moves_up_with_its_newest_save();
     test_the_row_wears_the_leads_name();
     test_spec_sections_follow_their_list();

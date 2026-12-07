@@ -12,6 +12,10 @@
 // (fs::Fs::write_file: tmp + rename), so a power cut leaves the old file or the new one. A move writes the destination
 // first, then the source without the record: a cut between leaves two copies, which settle() (boot, scrub) resolves by
 // gen (the src copy goes when its gen is not newer). A record whose CRC does not match is skipped (check() counts it).
+// A damaged file (a block erased under it, e.g. a native-area restore over the volume) reads on past a run of 0xFF; the records
+// after it are recovered ones: any copy of the key read without a skip wins, then the later one in its file, then the lowest file.
+// A rewrite keeps a file's good records only and marks the recovered ones (src kRecovered); scrub() drops the losing copies and
+// clears the marks.
 //
 // Saves refuse (Err::Floor) when the volume would keep fewer than floor free blocks after them: the room the charger-test
 // journal needs (k2::fs::kJournalFloor on the device). The caller passes the work buffer (>= kWork bytes, from its own
@@ -36,6 +40,7 @@ inline constexpr std::size_t kMaxData = kFileMax - kOverhead;
 inline constexpr std::size_t kWork = kFileMax;
 inline constexpr unsigned kMaxFiles = 32;   // one bit each in a u32 mask; 48 KB per store at most
 inline constexpr std::uint8_t kNoSrc = 0xFF;
+inline constexpr std::uint8_t kRecovered = 0xFE;   // src of a record a rewrite kept from a damaged file
 inline constexpr std::uint32_t kJournalFloor = fs::kJournalFloor;
 
 enum class Err : std::uint8_t { Ok, NotFound, Full, Floor, TooBig, Flash };
@@ -58,11 +63,12 @@ using Saved = void (*)(const char* tag, const Cost& c);
 void set_hooks(Clock c, Saved s);
 
 struct Stats {
-    unsigned records = 0, files = 0, bad = 0;   // bad: records whose CRC fails or that run past the file
+    unsigned records = 0, files = 0, bad = 0;   // bad: bad CRCs, skipped runs, breaks, records marked kRecovered
     std::uint32_t bytes = 0, blocks = 0;        // bytes of all files, data blocks they take (inline files: none)
 };
 struct Scrub {
     unsigned merged = 0, dups = 0, tmps = 0;    // files merged away, duplicate copies dropped, .tmp leftovers removed
+    unsigned repaired = 0;                       // damaged files rewritten with their good records
     Err err = Err::Ok;
 };
 
@@ -93,7 +99,7 @@ public:
     Stats stats(std::span<std::uint8_t> work) const;
     // Boot: drops the stale copy of a move cut short, and the .tmp leftovers. Cheap when there is nothing to do.
     Scrub settle(std::span<std::uint8_t> work);
-    // settle() plus repacking: merges files while two fit in one.
+    // settle(), the damaged files repaired, then repacking: merges files while two fit in one.
     Scrub scrub(std::span<std::uint8_t> work);
 
     void floor(std::uint32_t blocks) { floor_ = blocks; }
@@ -123,6 +129,10 @@ private:
     bool floor_ok();
     // Removes the copy of `key` from file i unless it is newer than gen (NotFound when there is none).
     Err drop(unsigned i, std::uint16_t key, std::uint8_t gen, std::span<std::uint8_t> work);
+    // A recovered copy of key at off in file `file` loses to another copy (reads the files into work).
+    bool shadowed(std::uint16_t key, unsigned file, std::size_t off, std::span<std::uint8_t> work) const;
+    // Rewrites damaged file i with its good records, the losing recovered copies left out (NotFound: clean).
+    Err repair(unsigned i, std::span<std::uint8_t> work);
     // Merges the two smallest files that fit one (NotFound: no such pair).
     Err merge_one(std::span<std::uint8_t> work);
     void begin();
