@@ -6810,11 +6810,14 @@ void test_retry_reads_a_cable_that_makes_contact_without_blocking() {
 
 void test_retry_stop_restores_the_chip() {
     silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_running(), false);
     CHECK_EQ(fusb302::cable_retry_start(), true);
+    CHECK_EQ(fusb302::cable_retry_running(), true);           // the idle timer reads it: the screen stays awake
     retry_loop(250);
     CHECK_EQ((g_reg[0x02] & 0x30) != 0, true);               // VCONN up between passes
     fusb302::cable_retry_stop();
     check_restored();
+    CHECK_EQ(fusb302::cable_retry_running(), false);
     fusb302::cable_retry_stop();                              // idempotent
 }
 
@@ -6851,7 +6854,7 @@ void test_retry_ends_on_vbus_inline_and_a_vconn_fault() {
 void test_an_unpolled_retry_ends_by_itself() {
     silent_alone_miss();
     CHECK_EQ(fusb302::cable_retry_start(), true);
-    for (std::uint32_t i = 0; i < emk_retry::kOwnerMs + 5; i++) { g_ms++; fusb302::service(); }   // nobody polls
+    for (std::uint32_t i = 0; i < emk_retry::kOwnerMs + 5; i++) { g_ms++; fusb302::service(); (void)fusb302::cable_retry_running(); }   // nobody polls (the idle reader is no owner)
     check_restored();
 
     silent_alone_miss();                                      // also once the answer is in and nobody finishes it

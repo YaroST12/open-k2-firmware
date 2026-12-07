@@ -414,6 +414,7 @@ bool cable_retry_start() {
 }
 emk_retry::State cable_retry_poll() { return g_stub.retry_state; }
 std::uint16_t cable_retry_tries() { return 7; }
+bool cable_retry_running() { return g_stub.retry_state != emk_retry::State::Off; }
 bool cable_retry_finish() {
     if (g_stub.retry_state != emk_retry::State::Found) return false;
     g_stub.retry_finishes++;

@@ -909,6 +909,8 @@ er::State cable_retry_poll() {
 
 std::uint16_t cable_retry_tries() { return g_st.retry.tries; }
 
+bool cable_retry_running() { return g_st.retry_lock != er::Lock::Off; }
+
 void cable_retry_stop() {
     if (g_st.retry_lock == er::Lock::Off) return;
     K2LOG("[EMK] retry: stopped after %u tries\n", unsigned(g_st.retry.tries));

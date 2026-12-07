@@ -278,6 +278,7 @@ bool read_emarker(bool confirmed = false, pd::EmarkerMode mode = pd::EmarkerMode
 bool cable_retry_start();
 emk_retry::State cable_retry_poll();
 std::uint16_t cable_retry_tries();
+bool cable_retry_running();   // the retry holds the chip (readers that are not its owner: no poll, no watchdog kick)
 bool cable_retry_finish();
 void cable_retry_stop();
 
