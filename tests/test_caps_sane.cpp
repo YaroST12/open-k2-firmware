@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Source_Capabilities plausibility (k2/pd/caps_sane.hpp): the real lists recorded in docs/charger-tests and the hardware runs pass; the
+// Source_Capabilities plausibility (k2/pd/caps_sane.hpp): the real lists recorded in the hardware runs pass; the
 // corrupt list a mid-frame FIFO read produced (UGREEN Nexode Air 65 W, 2026-11-28: 0 V AVS, 40.9 V fixed in the SPR list, 0 A) and each
 // impossible PDO are refused; the signature a plan stands on ignores the MessageID and the EPR positions.
 #include <initializer_list>
@@ -37,7 +37,7 @@ int main() {
                              0xE0000000u | 325u});                             // SPR AVS 9-20 V 3.25 A
         CHECK(caps_sane(c));
     }
-    // Xiaomi 55 W bank (docs/charger-tests/xiaomi-55w-bank/caps.txt, no spoof).
+    // Xiaomi 55 W bank (recorded 2026-11-29, no spoof).
     CHECK(caps_sane(make({0x0001912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000640C8, 0xC0DC323C, 0xC1903228})));
     // The same UGREEN on its 60 W setting (3 A at 20 V), clean; and its corrupt announce of 2026-11-28 (off run): 7.15 V 0 A, 2.5 V in
     // the SPR list, a PPS from 0 V. The first bad one is PDO 5.

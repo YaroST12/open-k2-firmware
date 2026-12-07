@@ -792,7 +792,7 @@ test-run: $(TEST_STAMPS)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
 # they get up to 3 tries; locally one.
 NODE_TESTS = tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs
-NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs
+NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs
 test-py: test-run $(HOST_DIR)/bbdiag
 	@python3 -m unittest discover -s tests -p 'test_*.py'
 	@python3 -m pytest -q tests/test_report_card_py.py
@@ -838,10 +838,12 @@ webhid:
 # The whole GitHub Pages site: .github/workflows/pages.yml builds the firmware, then runs this very target with
 # SITE_DIR=_site, so the workflow and a local run cannot drift. Layout: the flasher at the root, the dashboard
 # (tools/web/k2.html, the WebUSB landing page the K2 announces) as k2.html beside it, docs/site/ copied over it
-# (the results viewer at /r/), and, when $(BUILD_DIR)/open_k2.k2 exists, fw/open_k2.k2 + fw/latest.json (tools/stage_fw.py;
+# (the results viewer at /r/, the chargers page at /chargers/ with the $(CHARGER_DATA) files), and, when $(BUILD_DIR)/open_k2.k2 exists, fw/open_k2.k2 + fw/latest.json (tools/stage_fw.py;
 # the flasher's "Latest build" row reads them). Without a build the site is staged without fw/ and the row stays hidden.
 # Open http://localhost:$(WEB_PORT)/r/#<link> to try a K2 results link.
 SITE_DIR ?= $(BUILD_DIR)/site
+# /chargers/: one charger per <slug>/charger.json (tools/charger_export.py); tools/charger_index.py stages them with the slug list.
+CHARGER_DATA ?= docs/charger-tests
 .PHONY: site
 site:
 	@rm -rf $(SITE_DIR)
@@ -850,6 +852,7 @@ site:
 	@cp tools/web/k2kit.js tools/web/k2kit.css tools/web/k2report.js tools/web/k2report.css tools/web/k2history.js tools/web/ctgrid.js tools/web/cardsteps.js $(SITE_DIR)/
 	@cp tools/web/k2.html $(SITE_DIR)/k2.html
 	@cp -r docs/site/. $(SITE_DIR)/
+	@$(PYTHON) tools/charger_index.py --data $(CHARGER_DATA) --out $(SITE_DIR)/chargers
 	@$(PYTHON) tools/stage_fw.py --build $(BUILD_DIR) --out $(SITE_DIR) --optional
 	@echo "Staged in $(SITE_DIR) (serve it: python3 -m http.server -d $(SITE_DIR) $(WEB_PORT))"
 

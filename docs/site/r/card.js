@@ -1287,7 +1287,7 @@ var K2Card = (function () {
     var run = [row("State", card.state), row("Handover", card.handover + (card.handover_ms ? " (" + card.handover_ms + " ms)" : ""))];
     if (card.reason) run.push(row("Reason", card.reason));
     run.push(row("Source PDOs", String(card.pdos)), row("Card number", "#" + card.no), row("Run", "#" + card.runs + ", boot " + card.boots),
-      row("K2 uptime", duration(card.uptime_s)), row("Firmware", card.fw), row("Fingerprint", card.fp));
+      row("K2 uptime", duration(card.uptime_s)), row("Firmware", card.fw || card.fw_hash || "unknown"), row("Fingerprint", card.fp));
     // Identical re-runs are counted on this card, not stored again: say how many and when the newest one was.
     if (card.times > 1) run.splice(run.length - 3, 0, row("Same result", card.times + " runs, last at boot " + card.last_boots + ", up " + duration(card.last_uptime_s)));
     if (card.vid || card.pid) run.splice(2, 0, row("USB ID", hex4(card.vid) + ":" + hex4(card.pid) + (card.brand ? " (" + card.brand + ")" : "")));

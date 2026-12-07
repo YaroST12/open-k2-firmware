@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// The chargers page (/chargers/): K2Report's index and charger renderers over tests/fixtures/chargers (files as
+// tools/charger_export.py writes them; bench-100w holds two lists, the first with the firmware version and the cable seen and
+// its PD Spec run; desk-65w holds one list from before them; pocket-30w has them only in the card's copy of its PD Spec section,
+// card.pd_spec, with the build hash in fw_hash),
+// make site staging them through tools/charger_index.py, and in headless Chrome the index and a charger page at 1280 and 420 px
+// with no layout fault. The Chrome part skips without Chrome.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync, mkdtempSync, rmSync, mkdirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { findChrome, launch, sleep } from "./support/chrome.mjs";
+import { MEASURE } from "./support/measure.mjs";
+import { serve } from "../tools/web/shoot_report.mjs";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const require = createRequire(import.meta.url);
+const R = require("../tools/web/k2report.js");
+const fx = path.join(root, "tests/fixtures/chargers");
+const load = (s) => JSON.parse(readFileSync(path.join(fx, s, "charger.json"), "utf8"));
+const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+test("an index row is read from the file alone, summed over the lists", () => {
+  const f = load("bench-100w"), r = R.chargerRow(f), sum = (a, b) => ({ pass: a.pass + b.pass, fail: a.fail + b.fail, skip: a.skip + b.skip });
+  assert.equal(r.name, "Bench 100W");
+  assert.equal(r.lists, 2);
+  assert.equal(r.fw, "1.4.2-3-abcd1234");
+  assert.equal(r.exported, "2026-12-08", "the newest export");
+  assert.deepEqual(r.test, sum(R.groupTally(f.lists[0].card), R.groupTally(f.lists[1].card)));
+  assert.deepEqual(r.spec, { pass: f.lists[0].pdspec.tally.pass, fail: f.lists[0].pdspec.tally.fail, skip: f.lists[0].pdspec.tally.skip });
+  assert.equal(R.chargerRow(load("desk-65w")).fw, load("desk-65w").lists[0].card.fw, "an old card shows its build hash");
+});
+
+test("the index lists every charger with a link to its page, and says when there is none", () => {
+  const list = [{ slug: "bench-100w", file: load("bench-100w") }, { slug: "desk-65w", file: load("desk-65w") }, { slug: "gone", file: null }];
+  for (const n of [false, true]) {
+    const h = R.chargersHtml(list, { narrow: n });
+    assert.match(h, /href="\?c=bench-100w"/);
+    assert.match(h, /href="\?c=desk-65w"/);
+    assert.match(text(h), /3 chargers/);
+    assert.match(text(h), /2 lists/);
+    assert.match(text(h), /did not load/);
+  }
+  assert.match(text(R.chargersHtml([])), /No charger has been exported yet/);
+});
+
+test("a charger page stacks every list with its offers, charger test and PD Spec run, each with its firmware and cable", () => {
+  for (const nw of [false, true]) {
+    const t = text(R.chargerHtml(load("bench-100w"), { narrow: nw, raw: "bench-100w/charger.json" }));
+    for (const w of ["2 lists", "List 1", "List 2", "Offers", "Charger test", "PD Spec", "Steps", "Caps rules", "1.4.2-3-abcd1234",
+                     "e-marker, 50V 5A, EPR", "Cable id 2B1D:1512, USB 3.2 Gen2", "spoof, Xiaomi, 50V 5A, EPR", "No PD Spec run was exported with this list", "raw JSON"])
+      assert.ok(t.includes(w), w + (nw ? " (narrow)" : ""));
+    assert.ok(t.indexOf("List 1") < t.indexOf("List 2"));
+    assert.doesNotMatch(t, /undefined|NaN/);
+  }
+  const old = text(R.chargerHtml(load("desk-65w"), {}));
+  assert.match(old, /Firmware unknown Cable seen unknown/, "a PD Spec run without the facts says unknown");
+});
+
+test("the PD Spec facts come from the run, else from the card's PD Spec section; the card shows its build hash without a version", () => {
+  const p = load("pocket-30w"), t = text(R.chargerHtml(p, {}));
+  assert.match(t, /Firmware 1\.4\.2-5-0123abcd Cable seen no e-marker, 20V 3A/, "card.pd_spec fills the PD Spec facts");
+  assert.match(t, new RegExp("Firmware " + p.lists[0].card.fw_hash), "the card's Firmware row: the build hash");
+  assert.doesNotMatch(t, /\bnull\b/);
+  assert.equal(R.chargerRow(p).fw, "1.4.2-5-0123abcd");
+  const b = load("bench-100w");
+  b.lists[0].card.pd_spec = { fw: "9.9.9-0-ffffffff", cable_seen: { kind: "not-read" } };
+  const tb = text(R.chargerHtml(b, {}));
+  assert.match(tb, /Firmware 1\.4\.2-3-abcd1234 Cable seen spoof, Xiaomi/, "the run's own facts win");
+  assert.doesNotMatch(tb, /9\.9\.9/);
+  delete b.lists[0].pdspec.fw;
+  assert.match(text(R.chargerHtml(b, {})), /Firmware 9\.9\.9-0-ffffffff Cable seen spoof, Xiaomi/, "per fact");
+});
+
+test("every value from the file is escaped", () => {
+  const f = load("bench-100w"), e = f.lists[0];
+  e.card.name = "<img src=x onerror=alert(1)>";
+  e.card.fw = "1.0<b>";
+  e.card.cable_seen.speed = "<script>";
+  e.exported = "<i>";
+  e.card.list.cls = "<u>";
+  const h = R.chargerHtml(f, { raw: "x/charger.json" }) + R.chargersHtml([{ slug: "a", file: f }]);
+  assert.doesNotMatch(h, /<img|<script|1\.0<b>|<i>|<u>/);
+  assert.match(h, /1\.0&lt;b&gt;/);
+});
+
+let site = null;
+before(() => {
+  mkdirSync(path.join(root, "runs"), { recursive: true });
+  site = mkdtempSync(path.join(root, "runs", "chargers-test-"));
+  const r = spawnSync("make", ["-s", "site", "BUILD_DIR=" + path.join(site, "build"), "SITE_DIR=" + path.join(site, "out"), "CHARGER_DATA=" + fx],
+                      { cwd: root, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
+after(() => { if (site) rmSync(site, { recursive: true, force: true }); });
+
+test("make site stages the page, its scripts and every charger with the slug list", () => {
+  const out = path.join(site, "out"), page = readFileSync(path.join(out, "chargers/index.html"), "utf8");
+  for (const m of page.matchAll(/(?:src|href)="([^"#:]+)"/g)) assert.ok(existsSync(path.join(out, "chargers", m[1])), m[1] + " is not staged");
+  assert.deepEqual(JSON.parse(readFileSync(path.join(out, "chargers/index.json"), "utf8")), { chargers: ["bench-100w", "desk-65w", "pocket-30w"] });
+  assert.deepEqual(JSON.parse(readFileSync(path.join(out, "chargers/desk-65w/charger.json"), "utf8")), load("desk-65w"));
+  assert.match(page, /connect-src 'self'/, "the page fetches its JSON");
+});
+
+const skip = findChrome() ? false : "no chrome";
+test("/chargers/ draws the index and a charger page without layout faults", { skip, timeout: 120000 }, async () => {
+  const srv = await serve(path.join(site, "out"));
+  const ready = 'document.getElementById("c-report").innerHTML.length > 0';
+  try {
+    for (const w of [1280, 420]) {
+      const page = await launch({ width: w, height: 900 });
+      try {
+        await page.size(w, 900);
+        await page.goto(srv.url + "/chargers/");
+        await page.until('document.querySelectorAll("#c-report a.r-lnk").length === 3', 8000, "the index at " + w);
+        await sleep(150);
+        assert.deepEqual(await page.eval(MEASURE), [], "index at " + w);
+        await page.eval('document.querySelector("#c-report a.r-lnk").click()');
+        await page.until(ready + ' && /List 2/.test(document.getElementById("c-report").textContent)', 8000, "bench-100w at " + w);
+        await sleep(150);
+        assert.equal(await page.eval("document.getElementById('c-name').textContent"), "Bench 100W");
+        assert.deepEqual(await page.eval(MEASURE), [], "bench-100w at " + w);
+        await page.goto(srv.url + "/chargers/?c=../r");
+        await page.until('!document.getElementById("c-problem").hidden', 4000, "a bad slug");
+        await page.goto(srv.url + "/chargers/?c=nope");
+        await page.until('!document.getElementById("c-problem").hidden', 4000, "an unknown slug");
+      } finally { await page.close(); }
+    }
+  } finally { await srv.close(); }
+});

@@ -1,9 +1,15 @@
 # Charger test results
 
-Raw outputs of K2 runs, one folder per charger: `k2_remote.py pd-spec result` (PD Spec), `tools/ct_start.py` (charger test) and the source caps. Each file names the firmware, the port and the cable or spoof in its first line when known. PD Spec rules change between builds: compare runs of the same build.
+The data of the site's [chargers page](https://yarost12.github.io/open-k2-firmware/chargers/): one folder per charger, each
+holding `charger.json`, the K2's exports of that charger, one entry per PDO list (the K2 keeps one card per list: plain cable,
+5 A cable...): the charger-test card (steps, Deep block, list sidecars) and that list's PD Spec run. The page lists every folder
+and draws each charger with the dashboard's report renderer, its lists stacked; nothing here is written by hand.
 
-| Charger | Reports | Files |
-|---|---|---|
-| Baseus 140W | VID 2717, PDP 100 W over its Xiaomi protocol, PD rev 3.2 | [baseus-140w](baseus-140w/) (2026-11-28, pre-1.4.0 builds) |
-| Xiaomi 55W 20K power bank | VID 2B01 (ZIMI), PD 3, 5/9/12/15 V 3 A, 20 V 2 A, PPS 5-11 V 3 A (5 A with the Xiaomi spoof), PPS 5-20 V 2 A | [xiaomi-55w-bank](xiaomi-55w-bank/) (2026-11-29) |
-| UGREEN Nexode Air 65W | VID 2FE6 (ISMARTWARE), PD rev 3.2, PDP 65 W, 5/9/15 V 3 A, 20 V 3 A (3.25 A with a 5 A cable), PPS 5-11 V 3 A (4.5 A with a 5 A cable), PPS 5-21 V 3 A, AVS 9-20 V; sends AVS ~300 ms after the first list | [ugreen-65w](ugreen-65w/) (2026-11-28/29) |
+Add or refresh a list right after its charger test (and PD Spec run) on the K2:
+
+    python3 tools/charger_export.py <card no> [--slug baseus-140w]
+
+`k2_remote.py cards list` gives the card number. An export replaces the entry of the same list or adds a new one; a folder of
+another charger is refused (`--force` starts it over). The K2 keeps only its last PD Spec run: the export takes it when its
+fingerprint is the list's (`--pdspec yes` keeps it anyway, `no` leaves it out); a refresh without one keeps the stored run.
+Preview with `make site`, then serve `build/site`.

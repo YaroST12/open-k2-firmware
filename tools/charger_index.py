@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Yaraslau Furman
+"""Stage the charger data for the site's /chargers/ page (make site): every <data>/<slug>/charger.json (tools/charger_export.py)
+copied to <out>/<slug>/charger.json, and <out>/index.json listing the slugs. The page draws everything from the files; nothing is
+summarised here, so the data has one source.
+
+    python3 tools/charger_index.py --data docs/charger-tests --out _site/chargers
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+
+SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+
+def stage(data, out):
+    """The staged slugs, sorted; a folder without a charger.json is skipped, a bad slug or unreadable JSON fails the build."""
+    slugs = []
+    for name in sorted(os.listdir(data)) if os.path.isdir(data) else []:
+        src = os.path.join(data, name, "charger.json")
+        if not os.path.isfile(src):
+            continue
+        if not SLUG_RE.match(name):
+            raise SystemExit(f"{data}/{name}: a charger folder is lower-case letters, digits and dashes")
+        try:
+            with open(src) as f:
+                d = json.load(f)
+        except ValueError as e:
+            raise SystemExit(f"{src}: {e}") from None
+        lists = d.get("lists") if isinstance(d, dict) else None
+        if not lists or not all(isinstance(e, dict) and isinstance(e.get("card"), dict) for e in lists):
+            raise SystemExit(f"{src}: no list with a card (write it with tools/charger_export.py)")
+        os.makedirs(os.path.join(out, name), exist_ok=True)
+        shutil.copyfile(src, os.path.join(out, name, "charger.json"))
+        slugs.append(name)
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "index.json"), "w") as f:
+        json.dump({"chargers": slugs}, f)
+        f.write("\n")
+    return slugs
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--data", required=True)
+    p.add_argument("--out", required=True)
+    a = p.parse_args(argv)
+    n = len(stage(a.data, a.out))
+    print(f"chargers: {n} staged")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

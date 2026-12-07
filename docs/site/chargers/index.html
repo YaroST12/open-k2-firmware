@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     Copyright (C) 2026 Yaraslau Furman -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Open-K2 chargers</title>
+<!-- the kit and the report renderer are the dashboard's own, served from the site root (make site) -->
+<link rel="stylesheet" href="../k2kit.css">
+<link rel="stylesheet" href="../k2report.css">
+</head>
+<body style="margin:0;background:#000">
+<div class="r-app">
+  <header class="k-mast">
+    <span class="k-brand r-wide">OPEN-K2 CHARGERS</span>
+    <h1 class="k-name" id="c-name">Chargers</h1>
+    <span class="k-sp"></span>
+    <a class="k-mi r-lnk" id="c-back" href="./" hidden>All chargers</a>
+  </header>
+  <main class="r-page" id="c-page">
+    <div class="r-msg r-bad" id="c-problem" role="alert" hidden></div>
+    <article class="k-body" id="c-report"></article>
+    <p class="r-foot">Charger test and PD Spec results of chargers run on a K2, as the K2 exported them.
+      <a href="https://github.com/YaroST12/open-k2-firmware">Open-K2 firmware</a></p>
+  </main>
+</div>
+<script src="../k2proto.js"></script>
+<script src="../k2kit.js"></script>
+<script src="../k2report.js"></script>
+<script src="../ctgrid.js"></script>
+<script src="../cardsteps.js"></script>
+<script src="../r/vendors.js"></script>
+<script src="../r/deep.js"></script>
+<script src="../r/card.js"></script>
+<script src="../r/pdspec.js"></script>
+<script src="chargers.js"></script>
+</body>
+</html>

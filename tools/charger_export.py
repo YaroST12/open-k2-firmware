@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Yaraslau Furman
+"""Add or refresh one charger card from a connected K2 in docs/charger-tests/<slug>/charger.json, the data of the site's
+/chargers/ page.
+
+    python3 tools/charger_export.py <card no> [--slug baseus-140w] [--pdspec auto|yes|no] [--force]
+
+A charger file holds one entry per exported PDO list (the K2 keeps one card per list: a plain cable, a 5 A cable...): "card"
+(cards show, with its list sidecar), "steps" (cards steps), "deep" (cards deep), "lists" (the list sidecars of every card of the
+same charger, the Lists note), "pdspec" (pd-spec result) and "exported" (the date of the export: a card has no wall-clock time),
+each part as k2_remote --json reads it. An export replaces the entry of the same list (same fingerprint) or adds one; a file of
+another charger is never touched without --force (which starts the file over). The K2 keeps only its last PD Spec run: auto
+takes it when its fingerprint is this list's, yes takes it anyway; a refresh without one keeps the entry's stored run.
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import k2_lock  # noqa: E402
+import k2_remote as kr  # noqa: E402
+import pdspec_blob  # noqa: E402
+import report_card  # noqa: E402
+
+FORMAT = 2
+FILE = "charger.json"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT_DIR = os.path.join(ROOT, "docs", "charger-tests")
+SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+
+def slug_of(card):
+    """The K2's card title without its " N<no>" tail, lower case, dashes: "ANKER 100W N3" -> "anker-100w"."""
+    t = re.sub(r"\s+N\d+$", "", report_card.title(card))
+    return re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-") or f"card-{card.get('no', 0)}"
+
+
+def fp_hex(v):
+    return f"{v:08X}" if isinstance(v, int) else str(v or "").upper()
+
+
+def same_list(card, spec):
+    """A PD Spec run is this list's when its fingerprint (report_card::fingerprint, the cards' key: one per PDO list) is the card's."""
+    return bool(spec.get("fp")) and fp_hex(spec["fp"]) == fp_hex(card.get("fp"))
+
+
+def charger_keys(entry):
+    """What names the charger of an entry: its charger id (the list sidecar's sid) and the fingerprints of its sibling lists."""
+    sid = (entry["card"].get("list") or {}).get("sid")
+    fps = {fp_hex(entry["card"].get("fp"))} | {fp_hex(t["fp"]) for t in entry.get("lists") or () if t.get("fp")}
+    return sid, fps - {""}
+
+
+def sibling_lists(link, card):
+    """The list sidecars (op 6) of every card that shares this card's charger id, this card's included."""
+    sid = (card.get("list") or {}).get("sid")
+    if sid is None:
+        return []
+    out = []
+    for no in kr._card_numbers(link):
+        t = card["list"] if no == card.get("no") else kr._card_tag(link, no)
+        if t and t.get("sid") == sid:
+            out.append(dict(t, no=no))
+    return out
+
+
+def read_pdspec(link):
+    blob = kr.pdspec_read_blob(link)
+    return pdspec_blob.decode_blob(blob) if blob else None
+
+
+def export(link, no, pdspec="auto", today=None):
+    """One list entry of the charger file, and a note for the user about the PD Spec part (None when there is nothing to say)."""
+    card = kr._card_with_tag(link, no)
+    out = {"exported": (today or datetime.date.today()).isoformat(), "card": card, "steps": kr._card_steps(link, no),
+           "deep": kr._card_deep(link, no), "lists": sibling_lists(link, card), "pdspec": None}
+    note = None
+    if pdspec != "no":
+        spec = read_pdspec(link)
+        if spec is None:
+            note = "no PD Spec run on the K2"
+        elif pdspec == "yes" or same_list(card, spec):
+            out["pdspec"] = spec
+            if not same_list(card, spec):
+                note = "PD Spec run kept although its fingerprint is not this list's (--pdspec yes)"
+        elif not spec.get("fp"):
+            note = "the K2's last PD Spec run names no charger (an older build): left out; --pdspec yes keeps it"
+        else:
+            note = "the K2's last PD Spec run is another list's or charger's (fingerprint differs): left out; --pdspec yes keeps it"
+    return out, note
+
+
+class Refused(Exception):
+    pass
+
+
+def merge(entry, path, force=False):
+    """The charger file with entry in it, and a note or None. The entry replaces the one of the same list (fingerprint) or joins
+    the others when the file is this charger's (same charger id, or a fingerprint among the sibling lists); another charger's
+    file raises Refused unless force, which starts the file over."""
+    if force or not os.path.isfile(path):
+        return {"format": FORMAT, "lists": [entry]}, None
+    with open(path) as f:
+        old = json.load(f)
+    sid, fps = charger_keys(entry)
+    olds = old.get("lists") or []
+    def ours(e):
+        s, f = charger_keys(e)
+        return (sid is not None and s == sid) or bool(fps & f)
+    if not any(ours(e) for e in olds):
+        names = ", ".join(fp_hex(e["card"].get("fp")) for e in olds)
+        raise Refused(f"{path} holds another charger (fingerprint {names}): give --slug, or --force to start it over")
+    note, fp = None, fp_hex(entry["card"].get("fp"))
+    for i, e in enumerate(olds):
+        if fp_hex(e["card"].get("fp")) == fp:
+            if entry["pdspec"] is None and e.get("pdspec") and same_list(entry["card"], e["pdspec"]):
+                entry["pdspec"] = e["pdspec"]
+                note = "kept the PD Spec run already in the file"
+            olds[i] = entry
+            break
+    else:
+        olds.append(entry)
+    return {"format": FORMAT, "lists": olds}, note
+
+
+def write(data, slug, out_dir=OUT_DIR):
+    d = os.path.join(out_dir, slug)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, FILE)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=1)
+        f.write("\n")
+    return path
+
+
+def slug_arg(s):
+    if not SLUG_RE.match(s):
+        raise argparse.ArgumentTypeError("a slug is lower-case letters, digits and single dashes: baseus-140w")
+    return s
+
+
+def build_parser():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("no", type=int, help="the card number (k2_remote.py cards list)")
+    p.add_argument("--slug", type=slug_arg, help="the charger's folder name (default: from the card's title)")
+    p.add_argument("--pdspec", choices=("auto", "yes", "no"), default="auto")
+    p.add_argument("--out-dir", default=OUT_DIR)
+    p.add_argument("--force", action="store_true", help="start the charger file over, even one that holds another charger")
+    p.add_argument("--path", help="the K2's HID path (default: the first K2 found)")
+    return p
+
+
+def main(argv=None):
+    a = build_parser().parse_args(argv)
+    try:
+        with k2_lock.hold():
+            link = kr.RemoteLink(kr.open_transport(a.path), 1.0)
+            entry, note = export(link, a.no, a.pdspec)
+    except k2_lock.DeviceLockTimeout as e:
+        print(f"K2 busy: {e}", file=sys.stderr)
+        return 2
+    except (kr.CardsFailed, kr.RemoteError) as e:
+        print(f"cannot read card {a.no}: {e}", file=sys.stderr)
+        return 1
+    slug = a.slug or slug_of(entry["card"])
+    try:
+        data, kept = merge(entry, os.path.join(a.out_dir, slug, FILE), a.force)
+    except Refused as e:
+        print(f"not written: {e}", file=sys.stderr)
+        return 1
+    path = write(data, slug, a.out_dir)
+    for n in (note, kept):
+        if n:
+            print(n, file=sys.stderr)
+    print(f"wrote {os.path.relpath(path, ROOT)}: {len(data['lists'])} list(s)" + (", this one with its PD Spec run" if entry["pdspec"] else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
