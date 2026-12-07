@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Board-level switch GPIOs (`PB13`, `PB15`):
-// - `PB13` must stay driven low (`OutPp50`); driving it high biases `D+`/`D-`/`CC1`/`CC2` up to
-//   ~1.71-1.99 V, causing false `active_cc=1` / false `wake-sniff` and breaking idle CC/pull-down probes.
-// - `PB15` is left floating (`Mode::Analog`) at boot and driven high (`OutPp50`) during standalone
-//   VCONN e-marker scans (`fusb302_cold.cpp`), raising VCONN by +405 mV.
+// Board-level switch GPIOs whose circuit is still unknown (no schematic). Measured on hardware 2026-12-06/07
+// (docs/K2_PORTS_SPEC.md, "Hardware findings: PB13, PB15 ..."):
+// - PB13: driven low at start-up and never touched again. High biases D+, D-, CC1 and CC2 to ~1.7-2.0 V with nothing
+//   plugged in: false active_cc / wake-sniff hits, the idle CC and pull-down probes refuse, and no e-marker read improves.
+//   No use found; keep it low.
+// - PB15: floating (analog) at boot; driving it low let a self-powered boot die when PLUS was released. fusb302_cold.cpp
+//   drives it high, with PC14/PC15 floated, for the standalone VCONN scan only (VCONN +405 mV). On an attached read
+//   (charger VBUS up, Rd on CC2) the same boost changed nothing: 3 of 3 SOP' tries still got no GoodCRC (2026-12-07).
 #pragma once
 
 namespace k2::board {

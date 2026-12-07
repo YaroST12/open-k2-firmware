@@ -339,7 +339,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     }
     if (!found) {
 #ifndef K2_HOST_PINS
-        if (!plan.attached) {
+        if (!plan.attached) {   // standalone only: on an attached read the boost changed nothing (board.hpp, 2026-12-07)
             pins::sw_pb15.set();
             pins::sw_pb15.mode(reg::Mode::OutPp50);
             // Float PC14/PC15 (Mode::Analog) so the 3.3 V push-pull drivers do not clamp the CC switch gates during standalone VCONN scans.

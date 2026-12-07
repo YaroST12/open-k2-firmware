@@ -51,8 +51,11 @@ std::uint32_t micros();
 // wrap is seamless: subtract two readings to time an interval shorter than ~17 s.
 std::uint32_t ticks();
 
-// Busy-wait (the iteration count scales with the AHB divider, so the time stays real). delay_ms() also calls usb::service() every millisecond so that long waits
-// (LCD init, e-marker scan) do not starve the USB device.
+// Busy-waits, NOT real time. delay_us() is a nop loop of 60 iterations per us (scaled by the AHB divider) that runs from
+// wait-state flash, and delay_ms() adds usb::service() and both hooks after every 1000 us, so every wait runs long:
+// delay_ms(1) ~2.7 ms (2026-11-13), delay_ms(300) ~1.58 s with a USB host attached (2026-12-07). Older waits were tuned
+// on these long times; a wait that needs a real duration polls millis() or micros() (fusb302 inline TX wait, cc_open).
+// delay_ms() calls usb::service() every iteration so that long waits (LCD init, e-marker scan) do not starve the USB device.
 // A hook (set_delay_hook) runs once per millisecond of delay_ms() too: the boot power trace samples
 // through it while the slow init steps (LCD, USB) wait. It must not call delay_ms() itself.
 void set_delay_hook(void (*hook)());
