@@ -2233,7 +2233,7 @@ var K2Proto = (function () {
   K2Remote.prototype.ping = async function () {
     var info = decodePing((await this.link.call(CMD.PING)).payload);
     try { Object.assign(info, decodePingHw((await this.link.call(CMD.PING, new Uint8Array([1]))).payload)); }
-    catch (e) { /* Older firmware has no hardware part. */ }
+    catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* older firmware: no hardware part */ }
     return info;
   };
   K2Remote.prototype.state = async function () { return decodeState((await this.link.call(CMD.GET_STATE)).payload); };
@@ -2920,7 +2920,7 @@ var K2Proto = (function () {
     try {   // the second part; an older firmware refuses op 3 and the first part stands alone
       var x = decodeIdentifyExt((await this.link.call(CMD.IDENTIFY_DEVICE, [ID_OP_EXT])).payload);
       for (var key in x) prog[key] = x[key];
-    } catch (e) { /* refused: keep the first part */ }
+    } catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* refused: keep the first part */ }
     return { identify: prog, identity: decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload) };
   };
 
@@ -11930,6 +11930,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     bzKick(); kitPaint();
   }
   ["pointerdown", "keydown"].forEach(function (ty) { document.addEventListener(ty, bzClearErr, true); });
+  // a failed action's banner stays until the next user action (or that work succeeds)
+  ["pointerdown", "keydown"].forEach(function (ty) { document.addEventListener(ty, function () { if (errWhat) { errWhat = ""; banner(""); } }, true); });
   // fn's K2 work fills the feed's sections: the bar shows if it takes > 250 ms; a timeout leaves it amber.
   async function secLoad(key, fn, text) {
     var b = bzOf(BZ.sec, key), gen = S.gen, ok = false;
@@ -14065,7 +14067,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // key: the busy feed whose sections show this work (default BZ_WHAT[what]; false: the masthead line only).
   async function guarded(what, fn, quiet, key) {
     var k = key !== undefined ? key : BZ_WHAT[what];
-    try { var r = await (k ? secLoad(k, fn) : fn()); if (errWhat === what) { errWhat = ""; banner(""); } return r; } catch (e) { if (quiet && !(e instanceof P.BootloaderDetected) && S.k2) return; reportError(what, e); }
+    try { var r = await (k ? secLoad(k, fn) : fn()); if (errWhat === what) { errWhat = ""; banner(""); } return r; }
+    catch (e) { if (quiet && !(e instanceof P.BootloaderDetected) && S.k2) { quietOnce(what, e); return; } reportError(what, e); }
+  }
+  // a background read that failed: logged once per label and message (the next poll retries it), no banner
+  var quietSeen = {};
+  function quietOnce(what, e) {
+    var m = e instanceof P.RemoteTimeout ? "timed out" : e.message || String(e), k = what + ": " + m;
+    if (!quietSeen[k]) { quietSeen[k] = 1; logAppend("[web] " + k + " (background read; retried)", true); }
   }
   function showDfu() { errWhat = ""; banner(DFU_TEXT); setStatus("DFU / bootloader", "bad"); stopSession(); }
   function setEnabled(on) {

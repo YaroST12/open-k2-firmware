@@ -277,7 +277,7 @@ class Restore(unittest.TestCase):
 
 
 class StubUpdater:
-    wiped, kept = 0, None
+    wiped, kept, kept_unknown = 0, None, False
 
     def __init__(self, rows):
         self.calls, self.rows = [], rows

@@ -1183,7 +1183,7 @@ var K2Proto = (function () {
   K2Remote.prototype.ping = async function () {
     var info = decodePing((await this.link.call(CMD.PING)).payload);
     try { Object.assign(info, decodePingHw((await this.link.call(CMD.PING, new Uint8Array([1]))).payload)); }
-    catch (e) { /* Older firmware has no hardware part. */ }
+    catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* older firmware: no hardware part */ }
     return info;
   };
   K2Remote.prototype.state = async function () { return decodeState((await this.link.call(CMD.GET_STATE)).payload); };
@@ -1870,7 +1870,7 @@ var K2Proto = (function () {
     try {   // the second part; an older firmware refuses op 3 and the first part stands alone
       var x = decodeIdentifyExt((await this.link.call(CMD.IDENTIFY_DEVICE, [ID_OP_EXT])).payload);
       for (var key in x) prog[key] = x[key];
-    } catch (e) { /* refused: keep the first part */ }
+    } catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* refused: keep the first part */ }
     return { identify: prog, identity: decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload) };
   };
 

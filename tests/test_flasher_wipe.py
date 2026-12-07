@@ -120,19 +120,22 @@ class Loud(unittest.TestCase):
     def test_a_kept_volume_says_why(self):
         self.assertIn("File system kept: the installed app is this firmware.",
                       self.say(installed(ours_over(original_flash()), record="1.4.1-3-abcdef12"), auto_reboot=True))
-        self.assertIn("not committed, so it is not known to be the original",
-                      self.say(installed(ours_over(original_flash()), committed=False)))
+        self.assertRegex(self.say(installed(ours_over(original_flash()), committed=False)),
+                         r"(?m)^WARNING: file system kept: the installed app is not committed, so it is not known to be the original")
 
     def test_flashing_the_original_warns_about_the_overlap(self):
         text = self.say(installed(ours_over(original_flash()), record=FULL), fw_record=None)
         self.assertIn(kf.ROUND_TRIP_WARNING, text)
         self.assertNotIn("File system", text)
 
+    after = 0
+
     def restore(self, rows, no_reboot=False):
         sent = []
         up = SimpleNamespace(restore_native=lambda nb: rows, protocol=SimpleNamespace(command=sent.append))
         out, err = io.StringIO(), io.StringIO()
-        code = kf.restore_native_cli(up, kf.NativeBackup(b"\xff" * 0x20000, "bk"), no_reboot, out, err)
+        code = kf.restore_native_cli(up, kf.NativeBackup(b"\xff" * 0x20000, "bk"), no_reboot, out, err,
+                                     check=lambda: self.after)
         return code, out.getvalue(), err.getvalue(), sent
 
     def test_restore_native_warns_then_reboots(self):
@@ -140,6 +143,38 @@ class Loud(unittest.TestCase):
         self.assertEqual((code, sent, err), (0, [23], ""))
         self.assertTrue(out.startswith(kf.ROUND_TRIP_WARNING))
         self.assertIn("Reboot sent.", out)
+
+    def test_restore_native_unconfirmed_reboot_fails(self):
+        self.after = 7
+        code, out, _, sent = self.restore([{"addr": kf.NVRAM_START, "result": "restored"}])
+        self.assertEqual((code, sent), (7, [23]))
+
+    def check(self, modes, limit=1.0):
+        t = [0.0]
+        seq = iter(modes)
+        last = [None]
+
+        def enum():
+            last[0] = next(seq, last[0])
+            return last[0]
+        out, err = io.StringIO(), io.StringIO()
+        code = kf.check_reboot(out, err, enum, limit, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+        return code, out.getvalue(), err.getvalue()
+
+    BOOT = [{"product_string": kf.BOOT_PRODUCT, "serial_number": kf.BOOT_SERIAL}]
+    APP = [{"product_string": kf.APP_PRODUCT, "serial_number": "x"}]
+
+    def test_a_reboot_is_confirmed_by_the_enumeration(self):
+        code, out, _ = self.check([self.BOOT, [], self.APP])
+        self.assertEqual(code, 0)
+        self.assertIn("Confirmed: the K2 left the bootloader", out)
+        self.assertIn("original firmware?", self.check([self.BOOT, [{"product_string": "X", "serial_number": "y"}]])[1])
+
+    def test_a_reboot_that_stays_in_the_bootloader_is_an_error(self):
+        code, out, err = self.check([self.BOOT])
+        self.assertEqual((code, out), (7, ""))
+        self.assertIn("reboot NOT confirmed: the K2 is still the bootloader", err)
+        self.assertIn("still gone", self.check([[]])[2])
 
     def test_restore_native_refusal_says_why_and_stays(self):
         code, out, err, sent = self.restore([{"addr": kf.NVRAM_START, "result": "refused", "detail": "x"}])
