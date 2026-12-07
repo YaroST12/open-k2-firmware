@@ -236,6 +236,25 @@ class Decode(unittest.TestCase):
         tail = bytes(self.blob[:-pb.FP_BYTES]) + bytes([0xD6, 0xB4, 0xD1, 0x06])
         self.assertEqual(pb.decode_blob(tail)["fp"], 0x06D1B4D6)
 
+    def test_provenance_tail(self):   # 1.4.2: the build and the cable seen after the fingerprint; JS reads the same
+        import json, shutil, subprocess
+        self.assertIsNone(self.r["fw"]); self.assertIsNone(self.r["cable_seen"])
+        rec = (bytes([1, 0x23, 1, 4, 2]) + (77).to_bytes(3, "little") + (0x0BCD1234).to_bytes(4, "little") + (0x2B01).to_bytes(2, "little")
+               + (0x4051).to_bytes(2, "little") + (0x000A2640).to_bytes(4, "little") + bytes(4) + bytes([5, 50, 2, 2]) + bytes(2))
+        tailed = bytes(self.blob) + rec
+        r = pb.decode_blob(tailed)
+        self.assertEqual(r["fp"], 0)
+        self.assertEqual(r["fw"], "1.4.2-77-0bcd1234")
+        c = r["cable_seen"]
+        self.assertEqual((c["kind"], c["max_current_a"], c["max_voltage_v"], c["name"], c["spoof_id"]), ("spoof", 5, 50, "EPR 50V 5A", 1))
+        node = shutil.which("node")
+        if node:
+            src = ("const P=require(%s);const b=Uint8Array.from(Buffer.from(process.argv[1],'hex'));const d=P.decodePdSpecBlob(b);"
+                   "console.log(JSON.stringify({fw:d.fw,cable_seen:d.cable_seen,fp:d.fp}))"
+                   % json.dumps(str(Path(__file__).resolve().parent.parent / "tools" / "web" / "k2proto.js")))
+            out = json.loads(subprocess.run([node, "-e", src, tailed.hex()], capture_output=True, text=True, check=True).stdout)
+            self.assertEqual(out, {"fw": r["fw"], "cable_seen": r["cable_seen"], "fp": 0})
+
     def test_header(self):
         r = self.r
         self.assertEqual((r["state"], r["stop"], r["elapsed_s"], r["release_unconfirmed"]), ("finished", "done", 321, True))

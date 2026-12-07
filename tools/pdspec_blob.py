@@ -21,6 +21,7 @@ AGG = 20
 TIMERS = 32
 TRANS = 20
 PPS = 14                # PSC1 PPS point record
+PROV_BYTES = 30         # pdspec::kProvBytes: the provenance record after the fingerprint (1.4.2 on; length-gated)
 FP_BYTES = 4            # pdspec::kFpBytes: the fingerprint tail after everything else (1.4 on; length-gated)
 CHANGE = 68             # pdspec::kChangeBytes: the list-change trailer of a "source list changed" stop (PSC3 header byte 23 = 1)
 PASS = 28               # PSC2 pass record (pdspec::PassRec)
@@ -604,8 +605,14 @@ def decode_blob(b):
     # without it (None), 0 = no fingerprint was taken.
     end = total + (CHANGE if caps_change is not None else 0)
     fp = struct.unpack_from("<I", b, end)[0] if version >= 3 and len(b) >= end + FP_BYTES else None
+    # The provenance tail (pdspec::kProvBytes, 1.4.2 on): the build and the cable the charger saw, after the fingerprint; None before.
+    prov = None
+    if version >= 3 and len(b) >= end + FP_BYTES + PROV_BYTES:
+        import report_card
+        prov = report_card.decode_prov(b[end + FP_BYTES:end + FP_BYTES + PROV_BYTES])
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
-    return {"version": version, "caps_change": caps_change, "fp": fp, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
+    return {"version": version, "caps_change": caps_change, "fp": fp, "fw": prov["fw"] if prov else None,
+            "cable_seen": prov["cable_seen"] if prov else None, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
             "elapsed_s": elapsed_s, "release_unconfirmed": bool(flags & 1), "caps_note": caps_note, "full20": bool(opts & 1),
             "tally": tally, "checks": checks, "timers": timers, "transitions": trans, "pps": pps, "passes": passes, "meta": meta,
             "groups": group_summary(checks) if version >= 3 else None,

@@ -26,6 +26,7 @@
 #include <optional>
 #include <span>
 
+#include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/pdspec/engine.hpp"
 #include "k2/ui/trunc.hpp"
@@ -91,6 +92,8 @@ public:
     // The result blob (pdspec/result.hpp) from byte `off`; 0 when there is no result or `off` is past the end.
     std::size_t result_read(std::size_t off, std::span<std::uint8_t> out) const;
     std::uint16_t blob_len() const;
+    // This build and the cable the charger saw, as the blob's tail and the card's section carry it.
+    void prov_now(std::span<std::uint8_t, provenance::kBytes> out) const;
     // The finished run as a PdSpec share record (qrshare_records.hpp pdspec()) into `out`; its length, 0 when there is no result or it does not fit.
     std::size_t share_record(std::span<std::uint8_t> out) const;
 

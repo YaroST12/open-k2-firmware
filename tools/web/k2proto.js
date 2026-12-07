@@ -1654,6 +1654,8 @@ var K2Proto = (function () {
   // max_power_w, epr, active, speed, name, spoof_id, clone}}; null for a record of another layout.
   var CABLE_SEEN = ["not-read", "emarker", "no-emarker", "spoof"];
   var CABLE_SPEEDS = ["USB 2.0 (480M)", "USB 3.2 Gen1 (5G)", "USB 3.2 Gen2 (10G)", "USB4 Gen3 (40G)", "USB4 Gen4 (80G)", "Thunderbolt (40G)"];
+  // emrec builtin_info labels by id (report_card.py PROV_BUILTINS): the PD Spec blob's tail sends no name beside the record
+  var PROV_BUILTINS = { 0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W" };
   function decodeProv(b) {
     if (b.length < 30 || b[0] !== 1 || (b[1] & 0xC0) || b[26] >= CABLE_SPEEDS.length) return null;
     var f = b[1], hex = ("0000000" + u32(b, 8).toString(16)).slice(-8), it = b[5] | (b[6] << 8) | (b[7] << 16);
@@ -1666,7 +1668,7 @@ var K2Proto = (function () {
       max_current_a: known ? a : null, max_voltage_v: known ? v : null,
       max_power_w: known ? (a >= 5 ? (v >= 48 ? 240 : 100) : 60) : null,   // the e-marker's power class (pd.cpp parse_emarker)
       epr: !!(f & 8), active: !!(f & 4), speed: known ? CABLE_SPEEDS[b[26]] : null,
-      name: kind === "spoof" && name ? name : null,
+      name: kind === "spoof" ? (name || (b[27] ? PROV_BUILTINS[b[27] - 1] || null : null)) : null,
       spoof_id: kind === "spoof" && b[27] ? b[27] - 1 : null, clone: kind === "spoof" && !b[27] ? u16(b, 28) : null } };
   }
   // part 0: the charger test's, 1: the PD Spec section's. null when the part has none or the firmware predates the op.
@@ -2563,9 +2565,11 @@ var K2Proto = (function () {
     // The fingerprint tail (pdspec::kFpBytes, 1.4 on): the charger's report_card fingerprint, the blob's last 4 bytes, after the
     // trailer; an older blob ends without it (fp null).
     var end = o + (caps_change ? 68 : 0), fp = version >= 3 && b.length >= end + 4 ? rd32(b, end) : null;
+    // The provenance tail (pdspec::kProvBytes, 1.4.2 on): the build and the cable the charger saw, after the fingerprint.
+    var prov = version >= 3 && b.length >= end + 34 ? decodeProv(b.slice(end + 4, end + 34)) : null;
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0 };
     checks.forEach(function (c) { if (c.verdict in tally) tally[c.verdict]++; });
-    return { version: version, caps_change: caps_change, fp: fp, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: u16(b, 8),
+    return { version: version, caps_change: caps_change, fp: fp, fw: prov ? prov.fw : null, cable_seen: prov ? prov.cable_seen : null, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: u16(b, 8),
              elapsed_s: u16(b, 10), release_unconfirmed: !!(b[12] & 1), caps_note: version === 1 ? null : pdSpecName(PDSPEC_CAPS_NOTES, b[14]),
              full20: version !== 1 && !!(b[15] & 1), tally: tally, checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };

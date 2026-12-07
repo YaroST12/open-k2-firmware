@@ -684,14 +684,22 @@ void PdSpecSession::yield_record() {
     }
 }
 
+// The run's provenance record (the section's and the result blob's): this build and the cable the charger saw, from the presented choice
+// (present_cable(): the built-in id + 1, else 0 and the saved clone) and the spoof's counters, which stay until the next arm.
+void PdSpecSession::prov_now(std::span<std::uint8_t, provenance::kBytes> out) const {
+    static_assert(sc::kProvBytes == provenance::kBytes, "the blob's tail is one provenance record");
+    const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
+    const std::uint8_t spoof_id = pick == sc::kPick5A ? 1 : pick == sc::kPickEpr ? 2 : pick >= sc::kPickBuiltin && pick < sc::kPickSaved ? std::uint8_t(pick - sc::kPickBuiltin + 1) : 0;
+    const std::uint16_t clone = pick >= sc::kPickSaved ? std::uint16_t(pick - sc::kPickSaved) : 0;
+    provenance::capture(spoofed(), spoof_id, clone, out);
+}
+
 // The wire (up to 622 B) in a frame of its own, below the seed card's: one frame stays under the stack gate's limit.
 // The section carries its provenance (version 4): this build and the cable the charger saw (spoof_id: the built-in id + 1, else 0 and the clone).
-[[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta, bool spoof,
-                                                   std::uint8_t spoof_id, std::uint16_t clone) {
+[[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta,
+                                                   std::span<const std::uint8_t, provenance::kBytes> prov) {
     std::array<std::uint8_t, specsec::kToolWireBytes> w;
     std::size_t n = specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta);
-    std::array<std::uint8_t, provenance::kBytes> prov;
-    provenance::capture(spoof, spoof_id, clone, prov);
     n = specsec::put_prov(w, n, prov);
     return report_card::hw::put_spec(seed, std::span<const std::uint8_t>(w.data(), n));
 }
@@ -725,10 +733,9 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     const report_card::Context cx = report_card::hw::context();
     seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
     report_card::set_auto_name(seed, mfr_);
-    const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;   // present_cable()'s choice
-    const std::uint8_t spoof_id = pick == sc::kPick5A ? 1 : pick == sc::kPickEpr ? 2 : pick >= sc::kPickBuiltin && pick < sc::kPickSaved ? std::uint8_t(pick - sc::kPickBuiltin + 1) : 0;
-    const std::uint16_t clone = pick >= sc::kPickSaved ? std::uint16_t(pick - sc::kPickSaved) : 0;
-    const report_card::Err e = put_wire(seed, *engine_, meta(), spoofed(), spoof_id, clone);
+    std::array<std::uint8_t, provenance::kBytes> prov;
+    prov_now(prov);
+    const report_card::Err e = put_wire(seed, *engine_, meta(), prov);
 
     if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
     save_ = e == report_card::Err::Ok ? Save::Saved : Save::Failed;
@@ -780,7 +787,8 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
 }
 
 std::uint16_t PdSpecSession::blob_len() const {
-    return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr)) : 0;
+    return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr, true))
+                     : 0;
 }
 
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
@@ -830,6 +838,9 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     h.rev = e.heard_rev();
     h.notes = e.notes();
     h.fp = id_.fp;
+    std::array<std::uint8_t, provenance::kBytes> prov;
+    prov_now(prov);
+    h.prov = prov.data();
     const sc::BlobReader r(h, e.agg(), e.timers(), e.trans(), e.passes(), e.caps_change());
     return r.read(off, out);
 }
