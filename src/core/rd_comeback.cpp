@@ -106,7 +106,20 @@ void release() {
 
 bootmode::Mode begin(bootmode::Mode keys, bool warm) {
     g_st.look.sram_words = probe_take();
-    if (!rdintent::reads_marker(keys, warm)) return keys;
+    if (!rdintent::reads_marker(keys, warm)) {
+        if (!warm && bootmode::self_powered(keys)) {
+            fs::Fs& f = fs::instance();
+            if (f.mount() == fs::Err::Ok) {
+                const Intent in = rdintent::load(f);
+                if (in.kind == IntentKind::EmarkerRead) {
+                    g_st.found = in;
+                    g_st.vouched = true;
+                    K2LOG("[RDI] key-mode boot consumes EmarkerRead marker\n");
+                }
+            }
+        }
+        return keys;
+    }
     fs::Fs& f = fs::instance();
     if (f.mount() != fs::Err::Ok) return keys;   // never formats here: the ordinary init does, after the Rd is decided
     const Intent in = rdintent::load(f);

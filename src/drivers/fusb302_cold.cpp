@@ -682,7 +682,12 @@ bool cc_open(std::uint32_t ms) {
     K2LOG("[PD] CC open %u ms\n", static_cast<unsigned>(ms));
     pins::cc1_switch.clear();
     pins::cc2_switch.clear();
+#ifndef K2_HOST_PINS
+    const std::uint32_t t0 = systick::millis();
+    while (systick::millis() - t0 < ms) {}
+#else
     delay_ms(ms);
+#endif
     cc_switches(false, cc_mask());
     g_st.detach.reset();
     g_st.new_source = true;

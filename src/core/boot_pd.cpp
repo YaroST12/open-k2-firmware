@@ -9,6 +9,7 @@
 #include "k2/core/lim_comeback.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/rd_comeback.hpp"
+#include "k2/core/rd_intent.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/core/strpack.hpp"
@@ -84,6 +85,7 @@ Early early(bootmode::Mode keys, bool warm) {
 void late(const Early& e) {
     if (e.comeback) return;   // early() did both
     fusb302::init();
+    if (rdcomeback::found().kind == rdintent::IntentKind::EmarkerRead) fusb302::arm_attach_sniff();
     if (fusb302::self_powered()) self_power_bringup();   // before the slow init that follows: the charger feeds this boot
 }
 
