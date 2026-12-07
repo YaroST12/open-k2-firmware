@@ -200,6 +200,24 @@ test("cards deep: op 7 chunks cut at the block's bit count; NotFound is null", a
   assert.equal(await k.cardsDeep(9), null);
 });
 
+test("cards prov: op 8 per part; NotFound and an older firmware are null", async () => {
+  const rec = [1, 0x23, 1, 4, 2, 3, 0, 0, 0x34, 0x12, 0xcd, 0xab, 0x17, 0x27, 0, 0, 0x40, 0x20, 0x08, 0, 0, 0, 0, 0, 5, 20, 2, 3, 0, 0];
+  const sent = [];
+  const k = new P.K2Remote({ call: async (cmd, p) => {
+    sent.push(Array.from(p));
+    if (p[1] === 9) throw new P.RemoteError(2, cmd, u8());
+    if (p[3] === 1) return { payload: u8(2) };
+    return { payload: Uint8Array.from([0, ...rec, ...Buffer.from("Xiaomi 6A")]) };
+  } });
+  const t = await k.cardsProv(8, 0);
+  assert.equal(t.fw, "1.4.2-3-abcd1234");
+  assert.deepEqual(t.cable_seen, { kind: "spoof", vid: 0x2717, pid: 0, vdos: [0x00082040], max_current_a: 5, max_voltage_v: 20, max_power_w: 100,
+    epr: false, active: false, speed: "USB 3.2 Gen2 (10G)", name: "Xiaomi 6A", spoof_id: 2, clone: null });
+  assert.equal(await k.cardsProv(8, 1), null);
+  assert.equal(await k.cardsProv(9, 0), null);
+  assert.deepEqual(sent, [[8, 8, 0, 0], [8, 8, 0, 1], [8, 9, 0, 0]]);
+});
+
 test("saved log: store op 8 chunks until the total; empty log is empty", async () => {
   const log = Array.from({ length: 90 }, (_, i) => 32 + i);
   const sent = [];

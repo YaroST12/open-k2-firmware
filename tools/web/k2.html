@@ -2694,6 +2694,34 @@ var K2Proto = (function () {
       k++;
     }
   };
+  // CARDS op 8: what a card part was made with (include/k2/chargertest/provenance.hpp; tools/report_card.py decode_prov): the 30-byte
+  // record, then a spoof's name. -> {fw: "1.4.2-3-abcd1234" | null, cable_seen: {kind, vid, pid, vdos, max_current_a, max_voltage_v,
+  // max_power_w, epr, active, speed, name, spoof_id, clone}}; null for a record of another layout.
+  var CABLE_SEEN = ["not-read", "emarker", "no-emarker", "spoof"];
+  var CABLE_SPEEDS = ["USB 2.0 (480M)", "USB 3.2 Gen1 (5G)", "USB 3.2 Gen2 (10G)", "USB4 Gen3 (40G)", "USB4 Gen4 (80G)", "Thunderbolt (40G)"];
+  function decodeProv(b) {
+    if (b.length < 30 || b[0] !== 1 || (b[1] & 0xC0) || b[26] >= CABLE_SPEEDS.length) return null;
+    var f = b[1], hex = ("0000000" + u32(b, 8).toString(16)).slice(-8), it = b[5] | (b[6] << 8) | (b[7] << 16);
+    var fw = f & 32 ? b[2] + "." + b[3] + "." + b[4] + "-" + it + "-" + hex + (f & 16 ? "-dirty" : "") : null;
+    var kind = CABLE_SEEN[f & 3], known = kind === "emarker" || kind === "spoof", a = b[24], v = b[25], vdo2 = u32(b, 20);
+    var name = String.fromCharCode.apply(null, Array.prototype.slice.call(b, 30));
+    return { fw: fw, cable_seen: {
+      kind: kind, vid: known ? u16(b, 12) : null, pid: known ? u16(b, 14) : null,
+      vdos: known ? [u32(b, 16)].concat(vdo2 ? [vdo2] : []) : [],
+      max_current_a: known ? a : null, max_voltage_v: known ? v : null,
+      max_power_w: known ? (a >= 5 ? (v >= 48 ? 240 : 100) : 60) : null,   // the e-marker's power class (pd.cpp parse_emarker)
+      epr: !!(f & 8), active: !!(f & 4), speed: known ? CABLE_SPEEDS[b[26]] : null,
+      name: kind === "spoof" && name ? name : null,
+      spoof_id: kind === "spoof" && b[27] ? b[27] - 1 : null, clone: kind === "spoof" && !b[27] ? u16(b, 28) : null } };
+  }
+  // part 0: the charger test's, 1: the PD Spec section's. null when the part has none or the firmware predates the op.
+  K2Remote.prototype.cardsProv = async function (no, part) {
+    var p;
+    try { p = (await this.link.call(CMD.CARDS, [8, no & 255, (no >> 8) & 255, part ? 1 : 0])).payload; }
+    catch (e) { if (e instanceof RemoteError) return null; throw e; }
+    if (!p.length || p[0]) return null;
+    return decodeProv(p.subarray ? p.subarray(1) : p.slice(1));
+  };
   // target: "status" | "off" | saved-cable id | "builtin:N" (a built-in cable, N 0..4: generic, EPR 50V, Xiaomi 6A, 3 = retired alias of 4, OnePlus)
   K2Remote.prototype.emSpoof = async function (target) {
     var bi = typeof target === "string" ? /^builtin:(\d+)$/.exec(target) : null;
@@ -4443,6 +4471,7 @@ var K2Proto = (function () {
     hidTransport: hidTransport, hidRole: hidRole, webusbTransport: webusbTransport, usbVendorInterface: usbVendorInterface,
     FRAME_SIZE: FRAME_SIZE, CMD: CMD, DFU_MAGIC: DFU_MAGIC, FACTORY_WIPE_MAGIC: FACTORY_WIPE_MAGIC, STATUS: STATUS, BUTTONS: BUTTONS, ACTIONS: ACTIONS, PAGES: PAGES, MENUS: MENUS, pageName: pageName,
     SHORT_PRESS_MS: SHORT_PRESS_MS, LONG_PRESS_MS: LONG_PRESS_MS,
+    decodeProv: decodeProv, CABLE_SEEN: CABLE_SEEN, CABLE_SPEEDS: CABLE_SPEEDS,
     decodeTwinRecord: decodeTwinRecord, decodeTwinPredict: decodeTwinPredict, decodeTwinLearn: decodeTwinLearn,
     decodeTwinInlineStart: decodeTwinInlineStart, decodeTwinInlineStatus: decodeTwinInlineStatus,
     TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,

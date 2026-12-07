@@ -104,5 +104,28 @@ class Battery(unittest.TestCase):
             self.assertEqual(g, br.decode_record(raw))
 
 
+
+@unittest.skipUnless(NODE, "no node")
+class Provenance(unittest.TestCase):   # CARDS op 8: k2proto decodeProv against report_card.decode_prov
+    def test_records(self):
+        import report_card as rcp
+
+        def rec(flags, vid=0, pid=0, vdo1=0, vdo2=0, a=0, v=0, speed=0, builtin=0, seq=0, it=3):
+            return (bytes([1, flags, 1, 4, 2]) + it.to_bytes(3, "little") + (0x0BCD1234).to_bytes(4, "little") + vid.to_bytes(2, "little")
+                    + pid.to_bytes(2, "little") + vdo1.to_bytes(4, "little") + vdo2.to_bytes(4, "little") + bytes([a, v, speed, builtin])
+                    + seq.to_bytes(2, "little"))
+        cases = [(rec(0x23, 0x2717, 0, 0x00082040, 0, 5, 20, 2, 3), b"Xiaomi 6A"),
+                 (rec(0x3D, 0x2B01, 0x4051, 0x000A2640, 0x11, 5, 50, 4, it=99999), b""),
+                 (rec(0x23, 0x2B01, 0x4051, 0x000A2640, 0, 5, 50, 4, 0, 7), b"My clone"),
+                 (rec(0x02), b""), (rec(0x00), b""), (rec(0x40), b""), (rec(0x20, speed=6), b"")]
+        got = js("decodeProv", [r + n for r, n in cases])
+        for (r, n), g in zip(cases, got):
+            self.assertEqual(g, rcp.decode_prov(r, n.decode()))
+        self.assertIsNone(got[-1]); self.assertIsNone(got[-2])
+        self.assertEqual(got[0]["cable_seen"]["name"], "Xiaomi 6A")
+        self.assertEqual(got[1]["fw"], "1.4.2-99999-0bcd1234-dirty")
+        self.assertIsNone(got[4]["fw"])
+
+
 if __name__ == "__main__":
     unittest.main()
