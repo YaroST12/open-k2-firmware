@@ -12,6 +12,7 @@
 #include "k2/core/rd_comeback.hpp"
 #include "k2/core/rd_intent.hpp"
 #include "k2/core/rescan.hpp"
+#include "k2/core/rescan_bridge.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/survey.hpp"
 #include "k2/fastcharge/dpsniff.hpp"
@@ -1445,6 +1446,7 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
                     unsigned(fusb302::cable_seq()), unsigned(cable_seq_seen_));
         ctx_.em_scanning = true;
         ctx_.em_listen_until = 0;
+        emk_ask_ = false;
         ctx_.em_found = false;
         ctx_.em_quiet = false;
         refresh_action_views(now_ms);
@@ -1463,14 +1465,6 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         if (mode == pd::EmarkerMode::Vconn && (link_.inline_mode() || fusb302::ra_active())) {
             // refused by the driver (an inline K2 never transmits; the Ra mode blocks VCONN): no scan ran, so no scan mark
             // and no listen window either
-        } else if (mode == pd::EmarkerMode::Vconn && !found && link_.attached() && !link_.inline_mode() &&
-                   !fusb302::ra_active() && !fusb302::sink_downstream() && !ports_busy() && !port_owner_busy() &&
-                   rescan::emarker_cycle()) {
-            ctx_.em_scanning = false;
-            ctx_.em_listen_until = systick::millis() + 3000;
-            ctx_.now = systick::millis();
-            refresh_action_views(ctx_.now);
-            break;
         } else if (found || mode == pd::EmarkerMode::Vconn) {   // a listen that heard nothing is not a scan
             ctx_.em_found = found;
             ctx_.em_scanned = true;
@@ -1479,6 +1473,14 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
             if (mode == pd::EmarkerMode::Vconn && found) {
                 held::poll(done_ms, link_.inline_mode());
                 held::mark_cable_probed();
+            } else if (mode == pd::EmarkerMode::Vconn) {
+                // The VCONN miss: cycle CC so the source re-queries SOP' on attach. A K2 on the charger's VBUS dies in the cycle,
+                // so it asks first (the Connection page's REBOOT CHARGER alert).
+                if (emk_ask_now()) {
+                    emk_ask_ = true;
+                } else if (emk_reboot_go()) {
+                    break;
+                }
             }
         } else {   // sniff, nothing decoded yet: keep listening for the source's own query
             ctx_.em_listen_until = done_ms + kListenWindowMs;
@@ -1804,6 +1806,37 @@ bool Ui::land_rescanned(uint32_t now_ms) {
         present_.begin_wait(now_ms);
     }
     pump_paint(now_ms);
+    return true;
+}
+
+namespace {
+rescanbridge::EmkFacts emk_facts(const pd::Link &link, bool busy, bool owner_busy) {
+    rescanbridge::EmkFacts f;
+    f.attached = link.attached();
+    f.inline_mode = link.inline_mode() || fusb302::inline_mode();
+    f.ra_active = fusb302::ra_active();
+    f.sink_downstream = fusb302::sink_downstream();
+    f.ports_busy = busy;
+    f.port_owner_busy = owner_busy;
+    f.legacy_only = fusb302::legacy_only_active();
+    f.pin = fusb302::pin_rd();
+    f.host = usb::configured();
+    return f;
+}
+}  // namespace
+
+bool Ui::emk_cycle_allowed_now() const {
+    return rescanbridge::emk_cycle_allowed(emk_facts(link_, ports_busy(), port_owner_busy()));
+}
+
+bool Ui::emk_ask_now() const { return rescanbridge::emk_ask_first(emk_facts(link_, ports_busy(), port_owner_busy())); }
+
+bool Ui::emk_reboot_go() {
+    if (!emk_cycle_allowed_now() || !rescan::emarker_cycle()) return false;   // a self-powered K2 dies inside the cycle
+    ctx_.em_scanning = false;
+    ctx_.em_listen_until = systick::millis() + 3000;
+    ctx_.now = systick::millis();
+    refresh_action_views(ctx_.now);
     return true;
 }
 

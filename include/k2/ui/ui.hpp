@@ -259,6 +259,11 @@ public:
     // The comeback of a bridged Refresh (core/rescan.cpp): Connection on its Source tab, saying "Rescanned (rebooted)".
     bool land_rescanned(uint32_t now_ms);
     bool land_emarker_read(uint32_t now_ms);
+    // Read e-marker missed on VCONN and the CC cycle would kill a self-powered K2 (rescanbridge::emk_ask_first): run_action
+    // recorded the miss and left the cycle to the user. True once, then false until the next such miss.
+    bool take_emk_ask() { const bool a = emk_ask_; emk_ask_ = false; return a; }
+    // The user said Go on the REBOOT CHARGER alert: the cycle as run_action runs it (guards re-checked). False = refused.
+    bool emk_reboot_go();
     // Link > Charger "Read as EPR cable", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,
     // then re-attach so the charger reads the cable (pd::PresentRead; a K2 the charger powers takes the bridged Refresh's comeback),
     // then the Ra goes and the survey reads the new contract. Inline nothing is sent.
@@ -658,6 +663,9 @@ private:
 
     uint32_t last_update_ms_ K2_BSS_INIT(0);
     uint32_t cable_seq_seen_ K2_BSS_INIT(0);   // fusb302::cable_seq() last folded into the link state
+    bool emk_ask_ K2_BSS_INIT(false);          // take_emk_ask(): the last VCONN miss wants the user's Go before the CC cycle
+    [[gnu::noinline]] bool emk_cycle_allowed_now() const;   // rescanbridge::emk_cycle_allowed on the facts of now
+    [[gnu::noinline]] bool emk_ask_now() const;             // rescanbridge::emk_ask_first on the facts of now
     pd::Link link_;
     pd::CurrentSpikeFilter current_filter_;
     uint32_t trig_until_ K2_BSS_INIT(0);

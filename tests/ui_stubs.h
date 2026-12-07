@@ -121,6 +121,7 @@ struct StubState {
     bool rd_run = false, vbus_on_rd = false, pm_after_rd = false;
     bool reread_hold = false;                // fusb302::reread_own_hold(): a finished re-read's own leftover PDO 1 hold
     int reread_starts = 0; bool reread_start_ok = true;
+    int emk_cycles = 0; bool emk_cycle_ok = false;   // rescan::emarker_cycle(): calls / its answer (false = refused)
     k2::ctcable::Choice eekeep_armed{};   // eekeep::spoof_user_armed (the remembered Spoof-page pick)
     k2::ctcable::Choice eekeep_user{};    // eekeep::spoof_user(): a boot's re-armed spoof
     int rescan_presents = 0; bool rescan_present_ok = true; k2::ctcable::Choice rescan_present_cable{};   // rescan::present (a presented read's comeback)

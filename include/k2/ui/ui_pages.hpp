@@ -990,7 +990,7 @@ public:
     bool spec_mode() const { return view_ == View::Spec; }
     // The page is what the ring view shows of it as it stands: 3-slice Overview, nothing of its own in flight.
     bool ring_rest() const {
-        return view_ == View::Overview && !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() &&
+        return view_ == View::Overview && !reboot_ask_ && !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() &&
                !(reset_armed_until_ && int32_t(reset_armed_until_ - ctx_.now) > 0) &&
                !(op_until_ && int32_t(op_until_ - ctx_.now) > 0);
     }
@@ -1027,6 +1027,13 @@ private:
     void share_cable(uint32_t now_ms);
     void read_cable(uint32_t now_ms);      // the cable read of Read e-marker; a good read opens the chip details
     void read_failed(uint32_t now_ms);
+public:
+    // The REBOOT CHARGER alert: Read e-marker missed on VCONN on a self-powered K2 (Ui::take_emk_ask); OK cycles CC, BACK cancels.
+    bool reboot_ask() const { return reboot_ask_; }
+private:
+    void open_reboot_ask();
+    void reboot_go(uint32_t now_ms);
+    void paint_reboot_ask();
     void paint_status(uint32_t now_ms);
     [[gnu::noinline]] bool paint_overview(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
     [[gnu::noinline]] bool paint_slice_stack(int i, const void *tab_data, bool focused, bool &painted);
@@ -1073,6 +1080,8 @@ private:
     uint32_t asleep_since_ = 0;
     StrBuf<40> status_txt_;                // last status string (for tests / toast mirror)
     bool em_read_pending_ = false;         // Read e-marker started a passive listen window from Actions
+    bool reboot_ask_ = false;              // the REBOOT CHARGER alert covers the body (view_ stays what it was under it)
+    Elem ask_;                             // the alert's one paint (invalidate() repaints it)
     bool id_asked_ = false;                // Identify started from this page: its progress shows in the status bar
     bool iq_asked_ = false;                // inline interrogation started from the Device place
     bool iq_have_ = false;                 // an inline interrogation was started during iq_session_

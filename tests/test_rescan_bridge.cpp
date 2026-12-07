@@ -150,9 +150,45 @@ void test_the_comeback_routing() {
     CHECK_EQ(supports_run_resume(IntentKind::EmarkerRead), false);
     CHECK_EQ(supports_run_resume(IntentKind::None), false);
 }
+
+// The attached e-marker re-read after a VCONN miss: the CC cycle is allowed on the facts of the moment, and a K2 that lives on the
+// charger's VBUS (Rd pinned, no USB host) asks before it, because the cycle kills it until + is held.
+EmkFacts emk_free(std::uint8_t pin = 2, bool host = false) {
+    EmkFacts f;
+    f.attached = true;
+    f.pin = pin;
+    f.host = host;
+    return f;
+}
+
+void test_the_emarker_reboot_ask() {
+    CHECK_EQ(emk_cycle_allowed(emk_free()), true);
+    CHECK_EQ(emk_ask_first(emk_free()), true);
+    CHECK_EQ(emk_ask_first(emk_free(1)), true);
+    // host-powered or no pinned Rd: the K2 outlives the cycle, it runs at once
+    CHECK_EQ(emk_cycle_allowed(emk_free(2, true)), true);
+    CHECK_EQ(emk_ask_first(emk_free(2, true)), false);
+    CHECK_EQ(emk_cycle_allowed(emk_free(0)), true);
+    CHECK_EQ(emk_ask_first(emk_free(0)), false);
+    // every guard of the cycle refuses both
+    auto flip = [](void (*set)(EmkFacts &)) {
+        EmkFacts f = emk_free();
+        set(f);
+        CHECK_EQ(emk_cycle_allowed(f), false);
+        CHECK_EQ(emk_ask_first(f), false);
+    };
+    flip([](EmkFacts &f) { f.attached = false; });
+    flip([](EmkFacts &f) { f.inline_mode = true; });
+    flip([](EmkFacts &f) { f.ra_active = true; });
+    flip([](EmkFacts &f) { f.sink_downstream = true; });
+    flip([](EmkFacts &f) { f.ports_busy = true; });
+    flip([](EmkFacts &f) { f.port_owner_busy = true; });
+    flip([](EmkFacts &f) { f.legacy_only = true; });
+}
 }  // namespace
 
 int main() {
+    test_the_emarker_reboot_ask();
     test_the_decision_table();
     test_the_fallback_way_is_decided_on_fresh_facts();
     test_a_caps_message_ends_the_flow();
