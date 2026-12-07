@@ -41,6 +41,8 @@ var K2Dash = (function () {
     for (var i = 0; i < p[2]; i++) pdos.push(u32(p, 14 + 4 * i));
     return { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: R.hex8(u32(p, 4)), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
   }
+  // the K2 refused a card read (older firmware, no such card): absent. A timeout or the bootloader is not: it throws on.
+  function refused(e) { return !!e && (e.cards !== undefined || e.name === "RemoteError"); }
   function install(P) {
     var RP = P.K2Remote.prototype, CMD = P.CMD;
     function cards(k2, req) {
@@ -67,21 +69,21 @@ var K2Dash = (function () {
       var out = [];
       for (var g = 0; g < 64; g++) {
         var p;
-        try { p = await cards(this, [0, out.length & 255, 1]); } catch (e) { return out.length ? out : null; }
+        try { p = await cards(this, [0, out.length & 255, 1]); } catch (e) { if (!refused(e)) throw e; return out.length ? out : null; }
         for (var i = 0; i < p[2]; i++) out.push(u16(p, 3 + 2 * i));
         if (!p[2] || out.length >= p[1]) break;
       }
       return out;
     });
     add("cardTag", async function (no) {
-      try { return tagOf(await cards(this, [6, no & 255, (no >> 8) & 255])); } catch (e) { return null; }
+      try { return tagOf(await cards(this, [6, no & 255, (no >> 8) & 255])); } catch (e) { if (refused(e)) return null; throw e; }
     });
     // op 7: the card's Deep block, chunked as the steps (firmware with fw-data's F5; older firmware refuses: null).
     add("cardDeep", async function (no) {
       var raw = [];
       for (var k = 0; k < 16; k++) {
         var p;
-        try { p = await cards(this, [7, no & 255, (no >> 8) & 255, k]); } catch (e) { return k ? new Uint8Array(raw) : null; }
+        try { p = await cards(this, [7, no & 255, (no >> 8) & 255, k]); } catch (e) { if (!refused(e)) throw e; return k ? new Uint8Array(raw) : null; }
         raw = raw.concat(Array.prototype.slice.call(p, 2));
         if (p.length - 2 < CHUNK) break;
       }
@@ -162,8 +164,10 @@ var K2Dash = (function () {
       });
     }
   }
-  function save(e) { return hs().save(e).then(function (r) { return refresh().then(function () { return r; }); }, function () { return null; }); }
-  function refresh() { return hs().list().then(function (a) { S.hist.entries = a; paintHistory(); }, function () { S.hist.entries = []; paintHistory(); }); }
+  function save(e) { return hs().save(e).then(function (r) { return refresh().then(function () { return r; }); }, function (x) { histFail("save")(x); return null; }); }
+  function refresh() { return hs().list().then(function (a) { S.hist.entries = a; paintHistory(); }, function (x) { S.hist.entries = []; histFail("read")(x); }); }
+  // a history store call failed: History shows it (the browser's storage, not the K2)
+  function histFail(what) { return function (x) { S.hist.msg = "History " + what + " failed: " + (x && x.message || x); paintHistory(); }; }
 
   // ---- labels -------------------------------------------------------------------------------------------------------------------
   var ALG = R.ALG;
@@ -181,12 +185,12 @@ var K2Dash = (function () {
     try {
       var payload = await k2.cardPayload(no), text = R.cardText(payload), rec = C().splitLink(text).record;
       var deep = null, tag = null, blob = null;
-      try { deep = await k2.cardDeep(no); } catch (e) { deep = null; }
+      try { deep = await k2.cardDeep(no); } catch (e) { if (!refused(e)) throw e; }
       if (deep) rec.deep = deep;
       c.card = C().decodeRecord(rec);
       c.text = text;
-      try { tag = await k2.cardTag(no); } catch (e) { tag = null; }
-      try { blob = await k2.cardsSteps(no); } catch (e) { blob = null; }
+      try { tag = await k2.cardTag(no); } catch (e) { if (!refused(e)) throw e; }
+      try { blob = await k2.cardsSteps(no); } catch (e) { if (!refused(e)) throw e; }
       c.tag = tag; c.steps = blob ? CS().decodeSteps(blob) : null;
       c.listW = tag && tag.sid ? await groupWatts(k2, tag.sid) : [];
       c.loading = false;
@@ -203,10 +207,10 @@ var K2Dash = (function () {
   // The rated watts of every list the charger's cards hold (the K2's Lists note): the tags (op 6) that share the card's source id.
   async function groupWatts(k2, sid) {
     var nos = null, out = [];
-    try { nos = k2.cardNosAll ? await k2.cardNosAll() : null; } catch (e) { nos = null; }
+    try { nos = k2.cardNosAll ? await k2.cardNosAll() : null; } catch (e) { if (!refused(e)) throw e; }
     for (var i = 0; nos && i < nos.length; i++) {
       var t = S.tags[nos[i]];
-      if (t === undefined) { try { t = await k2.cardTag(nos[i]); } catch (e) { t = null; } S.tags[nos[i]] = t; }
+      if (t === undefined) { try { t = await k2.cardTag(nos[i]); } catch (e) { if (!refused(e)) throw e; t = null; } S.tags[nos[i]] = t; }
       if (t && t.sid === sid) out.push(t.w);
     }
     return out;
@@ -406,10 +410,10 @@ var K2Dash = (function () {
     if (d.open) { h.open = d.open; h.cmp = null; h.msg = ""; paintHistory(); var o = $("rd-open"); if (o && o.scrollIntoView) o.scrollIntoView(); }
     else if (d.pick) { var i = h.picks.indexOf(d.pick); if (i >= 0) h.picks.splice(i, 1); else { h.picks.push(d.pick); if (h.picks.length > 2) h.picks.shift(); } paintHistory(); }
     else if (d.edit) { h.editing = d.edit; paintHistory(); }
-    else if (d.del) arm("del", d.del, function () { if (h.open === d.del) h.open = null; h.picks = h.picks.filter(function (x) { return x !== d.del; }); hs().remove(d.del).then(refresh); });
+    else if (d.del) arm("del", d.del, function () { if (h.open === d.del) h.open = null; h.picks = h.picks.filter(function (x) { return x !== d.del; }); hs().remove(d.del).then(refresh, histFail("delete")); });
     else if (d.item && d.item.indexOf("fp:") === 0) { h.sel = d.item.slice(3); h.picks = []; paintHistory(); }
     else if (d.act === "h-compare") compare();
-    else if (d.act === "h-clear") arm("act", "h-clear", function () { h.picks = []; h.open = null; h.cmp = null; hs().clear().then(refresh); });
+    else if (d.act === "h-clear") arm("act", "h-clear", function () { h.picks = []; h.open = null; h.cmp = null; hs().clear().then(refresh, histFail("clear")); });
     else if (d.act === "rd-show") paste();
     else if (d.act === "rd-close") { h.open = null; h.cmp = null; h.msg = ""; paintHistory(); }
     else if (d.act === "rd-copy" && (e = entryById(h.open))) copy(R.shareText(e.payload) || e.payload, "Text");
@@ -420,7 +424,7 @@ var K2Dash = (function () {
     var h = S.hist;
     if (!h.editing) return;
     var id = h.editing; h.editing = null;
-    hs().rename(id, inp.value).then(refresh);
+    hs().rename(id, inp.value).then(refresh, histFail("rename"));
   }
 
   // ---- Charger test: the step's capture after the step -------------------------------------------------------------------------

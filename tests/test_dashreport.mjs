@@ -32,6 +32,24 @@ test("capture status: 26 bytes have no step tag, 38 bytes carry run, step, seq, 
   assert.deepEqual(D.tcStatusOf(p).tag, { run_id: 0x12345678, step: 5, seq: 9, pos: 2, mv: 9000, owner: "charger", hold: true, kept: false });
 });
 
+test("card reads: a refusal is absent, a timeout or the bootloader throws on (never a silent null)", async () => {
+  class RemoteError extends Error { constructor() { super("refused"); this.name = "RemoteError"; } }
+  class RemoteTimeout extends Error { constructor() { super("timed out"); this.name = "RemoteTimeout"; } }
+  function K2Remote(answer) { this.link = { call: async (cmd, req) => answer(req) }; }
+  D.install({ K2Remote, CMD: { CARDS: 0x40, TRANS_CAP: 0x71 } });
+  const refusing = new K2Remote(() => ({ payload: Uint8Array.of(3) }));
+  assert.equal(await refusing.cardTag(1), null);
+  assert.equal(await refusing.cardDeep(1), null);
+  assert.equal(await refusing.cardNosAll(), null);
+  assert.equal(await new K2Remote(() => { throw new RemoteError(); }).cardTag(1), null);
+  for (const E of [RemoteTimeout, class BootloaderDetected extends Error {}]) {
+    const silent = new K2Remote(() => { throw new E("x"); });
+    await assert.rejects(silent.cardTag(1), E);
+    await assert.rejects(silent.cardDeep(1), E);
+    await assert.rejects(silent.cardNosAll(), E);
+  }
+});
+
 function fakeK2(o) {
   let seq = o.seq, reads = 0;
   return {
