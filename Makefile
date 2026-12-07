@@ -792,8 +792,8 @@ test-run: $(TEST_STAMPS)
 	@$(COMPDB)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
 # they get up to 3 tries; locally one.
-NODE_TESTS = tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs
-NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs
+NODE_TESTS = tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs
+NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs
 test-py: test-run $(HOST_DIR)/bbdiag
 	@python3 -m unittest discover -s tests -p 'test_*.py'
 	@python3 -m pytest -q tests/test_report_card_py.py
@@ -843,7 +843,7 @@ webhid:
 # the flasher's "Latest build" row reads them). Without a build the site is staged without fw/ and the row stays hidden.
 # Open http://localhost:$(WEB_PORT)/r/#<link> to try a K2 results link.
 SITE_DIR ?= $(BUILD_DIR)/site
-# /chargers/: one charger per <slug>/charger.json (tools/charger_export.py); tools/charger_index.py stages them with the slug list.
+# /chargers/: one charger per <slug>/charger.json (tools/web/chargerfile.js); tools/charger_index.py stages them with the slug list.
 CHARGER_DATA ?= docs/charger-tests
 .PHONY: site
 site:

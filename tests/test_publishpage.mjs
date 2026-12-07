@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// The dashboard's Publish button (Charger library) in headless Chrome against a fake K2 whose CARDS / PD_SPEC answers are the
+// bytes of tests/fixtures/charger_export_golden.json: the page reads the card through tools/web/chargerfile.js, downloads
+// <slug>-card<no>.json (the entry tools/charger_export.py made from the same bytes) and opens the prefilled "Add charger" issue;
+// a blocked pop-up leaves the issue link in the panel. Skips without Chrome.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { findChrome, launch, startServer, fakePage } from "./support/chrome.mjs";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const G = JSON.parse(readFileSync(path.join(here, "fixtures/charger_export_golden.json"), "utf8"));
+const deepHex = readFileSync(path.join(here, "fixtures/deep_form31.hex"), "utf8").trim();
+const skip = findChrome() ? false : "no chrome";
+const CASE = G.export.find((c) => c.name === "auto own");   // card 3 with its own PD Spec run
+
+// Wire answers for CARDS and PD_SPEC (the Python test's fake K2); every other command goes to the page's fakes. Records the download
+// and the pop-up.
+function wireFake(cards, specHex) {
+  return `(function () {
+  var P = K2Proto, CMD = P.CMD, cards = ${JSON.stringify(cards)}, spec = hx(${JSON.stringify(specHex)}), deep = hx(${JSON.stringify(deepHex)});
+  function hx(h) { var o = []; for (var i = 0; i + 1 < h.length; i += 2) o.push(parseInt(h.substr(i, 2), 16)); return o; }
+  function chunk(b, k) { return [0, k].concat(b.slice(48 * k, 48 * (k + 1))); }
+  function answer(cmd, p) {
+    if (cmd === CMD.PD_SPEC) { var at = p[1] | (p[2] << 8), part = spec.slice(at, at + 40); return [0, 0, spec.length & 255, spec.length >> 8, part.length].concat(part); }
+    var op = p[0], no = p.length > 2 ? p[1] | (p[2] << 8) : 0;
+    if (op === 0) { var nos = Object.keys(cards).map(Number).sort(function (a, b) { return a - b; }); return [0, nos.length, nos.length].concat([].concat.apply([], nos.map(function (n) { return [n & 255, n >> 8]; }))); }
+    var c = cards[no];
+    if (!c) return [2];
+    if (op === 1) return chunk(hx(c.payload), p[3]);
+    if (op === 6) return c.tag ? hx(c.tag) : [2];
+    if (op === 8) { var r = (c.prov || {})[p[3]]; return r ? [0].concat(hx(r)) : [2]; }
+    var blob = op === 5 ? (c.steps ? hx(c.steps) : null) : op === 7 && c.deep ? deep : null;
+    return blob ? chunk(blob, p[3]) : [2];
+  }
+  var call = P.Link.prototype.call;
+  P.Link.prototype.call = function (cmd, payload, opts) {
+    if (cmd !== CMD.CARDS && cmd !== CMD.PD_SPEC) return call.apply(this, arguments);
+    return Promise.resolve({ cmd: cmd, status: 0, payload: Uint8Array.from(answer(cmd, Array.prototype.slice.call(payload || []))) });
+  };
+  var F = window.__pub = { downloads: [], opened: [], block: false };
+  HTMLAnchorElement.prototype.click = function () {
+    var a = this;
+    if (!a.download) return;
+    fetch(a.href).then(function (r) { return r.text(); }).then(function (t) { F.downloads.push({ name: a.download, text: t }); });
+  };
+  window.open = function (u) { F.opened.push(u); return F.block ? null : {}; };
+})();`;
+}
+
+let srv, page;
+before(async () => {
+  if (skip) return;
+  const base = fakePage(), at = base.indexOf("</script>", base.indexOf("fakepages.js") >= 0 ? base.indexOf("__fake") : 0);
+  const cards = Object.fromEntries(CASE.cards.map((n) => [n, G.wire.cards[n]]));
+  const html = base.slice(0, at + 9) + "\n<script>" + wireFake(cards, CASE.spec) + "</script>\n" + base.slice(at + 9);
+  srv = await startServer(html);
+  page = await launch({ width: 1100, height: 900 });
+  await page.goto(srv.url + "#cards");
+});
+after(async () => { if (page) await page.close(); if (srv) await srv.close(); });
+
+const ev = (s) => page.eval(s);
+async function pick(no) {
+  await ev("__fake.cards = [{ no: " + no + ", name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 2, state: 'done' }]");
+  await ev("location.hash = '#home'");
+  await ev("location.hash = '#cards'");
+  await page.until("!!document.querySelector('#cards [data-id=\"" + no + "\"]')", 5000, "the card row");
+  await ev("document.querySelector('#cards [data-id=\"" + no + "\"]').click()");
+  await page.until("!!document.querySelector('.k-act[data-act=cdpublish]') && !document.querySelector('.k-act[data-act=cdpublish]').disabled", 5000, "Publish enabled");
+}
+
+test("Publish downloads the card's charger file and opens the prefilled issue", { skip, timeout: 60000 }, async () => {
+  await pick(3);
+  await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
+  await page.until("__pub.downloads.length === 1 && __pub.opened.length === 1", 8000, "the download and the issue");
+  const pub = await ev("JSON.parse(JSON.stringify(__pub))");
+  const d = pub.downloads[0], f = JSON.parse(d.text), e = f.lists[0];
+  assert.match(d.name, /^[a-z0-9-]+-card3\.json$/);
+  assert.equal(f.format, 2);
+  assert.equal(f.lists.length, 1);
+  const want = structuredClone(CASE.entry);
+  want.exported = e.exported;   // today's date in the browser
+  assert.match(e.exported, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(e, want, "the entry tools/charger_export.py made from the same bytes");
+  const u = new URL(pub.opened[0]);
+  assert.equal(u.origin + u.pathname, "https://github.com/YaroST12/open-k2-firmware/issues/new");
+  assert.equal(u.searchParams.get("template"), "add-charger.yml");
+  assert.match(u.searchParams.get("title"), /^Add charger: \S/);
+  await page.until("/with its PD Spec run/.test(document.getElementById('k-foot').textContent)", 4000, "the footer");
+  assert.equal(await ev("document.getElementById('cd-issue').getAttribute('href')"), pub.opened[0]);
+});
+
+test("a blocked pop-up leaves the issue link in the panel", { skip, timeout: 60000 }, async () => {
+  await ev("__pub.block = true; __pub.downloads.length = 0; __pub.opened.length = 0");
+  await pick(3);
+  await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
+  await page.until("__pub.downloads.length === 1", 8000, "the download");
+  await page.until("!!document.getElementById('cd-issue')", 4000, "the link");
+  const a = await ev("(function (a) { return { href: a.href, target: a.target, rel: a.rel, text: a.textContent }; })(document.getElementById('cd-issue'))");
+  assert.equal(a.target, "_blank");
+  assert.match(a.rel, /noopener/);
+  assert.match(a.href, /issues\/new\?template=add-charger\.yml/);
+  if (process.env.K2_PUB_SHOT) await page.shot(process.env.K2_PUB_SHOT);
+});

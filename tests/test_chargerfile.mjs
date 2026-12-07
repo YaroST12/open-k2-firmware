@@ -7,7 +7,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import path from "node:path";
+import { main as exportMain } from "../tools/charger_export.mjs";
 
 const require = createRequire(import.meta.url);
 const F = require("../tools/web/chargerfile.js");
@@ -132,4 +134,31 @@ test("the validator refuses hostile and broken files", () => {
   f = good(); f.lists[1] = plain(f.lists[0]); bad("same list twice", f);
   f = good(); const o = plain(fx("desk-65w").lists[0]); o.card.list = undefined; delete o.card.list; o.lists = []; f.lists.push(o); bad("another charger", f);
   f = good(); f.lists[0].card.big = new Array(1000).fill(0).map(() => new Array(300).fill(0)); bad("too many values", f);
+});
+
+test("tools/charger_export.mjs merges a saved file: new, sibling, refresh, another charger refused, --force, bad input", () => {
+  const root = new URL("..", import.meta.url).pathname;
+  mkdirSync(path.join(root, "runs"), { recursive: true });
+  const td = mkdtempSync(path.join(root, "runs", "chargerexport-test-"));
+  try {
+    const b = fx("bench-100w"), put = (name, f) => { const p = path.join(td, name); writeFileSync(p, JSON.stringify(f)); return p; };
+    const msgs = [], out = { log: (m) => msgs.push(m), error: (m) => msgs.push(m) }, dir = path.join(td, "out");
+    const one = put("a.json", { format: 2, lists: [b.lists[0]] }), two = put("b.json", { format: 2, lists: [b.lists[1]] });
+    const read = (s) => JSON.parse(readFileSync(path.join(dir, s, "charger.json"), "utf8"));
+    assert.equal(exportMain([one, "--out-dir", dir], out), 0);
+    assert.equal(exportMain([two, "--out-dir", dir], out), 0);
+    assert.equal(exportMain([one, "--out-dir", dir], out), 0);
+    assert.deepEqual(read("bench-100w"), b, "both lists, in order, refresh in place");
+    const o = plain(fx("desk-65w"));
+    o.lists[0].card.name = "Bench 100W"; o.lists[0].card.fp = "0BADBEEF"; o.lists[0].lists = []; delete o.lists[0].card.list;
+    const other = put("c.json", o);
+    assert.equal(exportMain([other, "--out-dir", dir], out), 1);
+    assert.match(msgs.at(-1), /another charger/);
+    assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w-b"], out), 0);
+    assert.equal(exportMain([other, "--out-dir", dir, "--force"], out), 0);
+    assert.equal(read("bench-100w").lists[0].card.fp, "0BADBEEF");
+    assert.equal(exportMain([put("d.json", { format: 2, lists: [] }), "--out-dir", dir], out), 1);
+    assert.equal(exportMain([one, "--slug", "../x", "--out-dir", dir], out), 2);
+    assert.equal(exportMain([], out), 2);
+  } finally { rmSync(td, { recursive: true, force: true }); }
 });

@@ -17,7 +17,7 @@ var K2ChargerFile = (function () {
   function D() { return typeof K2Deep !== "undefined" ? K2Deep : require("../../docs/site/r/deep.js"); }
   function P() { return typeof K2Proto !== "undefined" ? K2Proto : require("./k2proto.js"); }
 
-  var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+  var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/, REPO = "YaroST12/open-k2-firmware";
   var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
 
   function Refused(msg) { var e = new Error(msg); e.name = "Refused"; e.refused = true; return e; }
@@ -267,7 +267,7 @@ var K2ChargerFile = (function () {
       encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, ""));
   }
 
-  return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
+  return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
            chargerKeys: chargerKeys, read: read, merge: merge, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob };
 })();

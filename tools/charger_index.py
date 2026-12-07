@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Stage the charger data for the site's /chargers/ page (make site): every <data>/<slug>/charger.json (tools/charger_export.py)
+"""Stage the charger data for the site's /chargers/ page (make site): every <data>/<slug>/charger.json (tools/web/chargerfile.js)
 copied to <out>/<slug>/charger.json, and <out>/index.json listing the slugs. The page draws everything from the files; nothing is
 summarised here, so the data has one source.
 
@@ -33,7 +33,7 @@ def stage(data, out):
             raise SystemExit(f"{src}: {e}") from None
         lists = d.get("lists") if isinstance(d, dict) else None
         if not lists or not all(isinstance(e, dict) and isinstance(e.get("card"), dict) for e in lists):
-            raise SystemExit(f"{src}: no list with a card (write it with tools/charger_export.py)")
+            raise SystemExit(f"{src}: no list with a card (write it with tools/charger_export.mjs)")
         os.makedirs(os.path.join(out, name), exist_ok=True)
         shutil.copyfile(src, os.path.join(out, name, "charger.json"))
         slugs.append(name)
