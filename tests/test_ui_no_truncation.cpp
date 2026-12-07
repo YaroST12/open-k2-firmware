@@ -1260,6 +1260,42 @@ void test_whos_attached() {
     trunc::context("");
 }
 
+// The REBOOT CHARGER alert (a self-powered K2's Read e-marker missed on VCONN) drawn whole in every rotation, with the toasts its
+// two answers leave (Cancelled; the refused cycle's caution).
+void test_emarker_reboot_alert() {
+    apply(kScenarios[0]);
+    static Ui ui;
+    g_t += 1000;
+    ui.init(g_t);
+    g_stub.cc = 1; g_stub.pm.vbus_mv = 9000; g_stub.pm.current_ma = 0; g_stub.pm_online = true; g_stub.pin = 2; g_stub.usb_configured = false;
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;   // a charger, no sink
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.pd_seen_attach = true;
+    g_stub.em = {}; g_stub.scan_result = false; g_stub.emk_cycle_ok = false;
+    const int cuts_before = trunc::failures();
+    for (int rot = 0; rot < 4; ++rot) {
+        ui.set_rotation(static_cast<uint8_t>(rot), g_t);
+        for (int i = 0; i < 4; ++i) ui.tick(g_t += 100);
+        for (bool go : {false, true}) {
+            CHECK_EQ(ui.goto_page(static_cast<uint8_t>(kConnTabAlias + 1), g_t += 100), true);
+            ui.tick(g_t += 50);
+            ui.on_button(Button::Ok, ButtonEvent::Short, g_t += 100);     // Actions
+            for (int i = 0; i < 4; ++i) ui.on_button(Button::Minus, ButtonEvent::Short, g_t += 100);   // the top row
+            ui.on_button(Button::Plus, ButtonEvent::Short, g_t += 100);   // Read e-marker
+            ui.on_button(Button::Ok, ButtonEvent::Short, g_t += 100);
+            CHECK_EQ(ui.connection_page().reboot_ask(), true);
+            draw_for_a_while(ui, "emarker reboot alert", rot, "ask");
+            ui.on_button(go ? Button::Ok : Button::Back, ButtonEvent::Short, g_t += 100);
+            draw_for_a_while(ui, "emarker reboot alert", rot, go ? "refused" : "cancelled");
+        }
+    }
+    CHECK_EQ(trunc::failures(), cuts_before);
+    trunc::context("");
+    g_stub.pin = 0; g_stub.usb_configured = true;
+}
+
 }  // namespace
 
 // Home with no power meter, inside its grace window and past it: both protocol-row texts, every rotation.
@@ -1286,6 +1322,7 @@ int main() {
     overlap_enable();   // draw_for_a_while() checks each settled frame: overlapping text fails the run
     test_home_no_meter();
     test_whos_attached();
+    test_emarker_reboot_alert();
     test_reason_words();
     test_detail_reason_words();
     test_epr_fail_names_fit_detail();

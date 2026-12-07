@@ -1330,6 +1330,32 @@ int main() {
         g_stub.em = saved;
         g_stub.pm.vbus_mv = saved_vbus;
     }
+    {   // Connection > Cable: the REBOOT CHARGER alert (a self-powered K2's Read e-marker missed on VCONN)
+        const auto saved = g_stub.em;
+        const auto saved_vbus = g_stub.pm.vbus_mv;
+        const bool saved_result = g_stub.scan_result, saved_usb = g_stub.usb_configured;
+        const uint8_t saved_cc = g_stub.cc, saved_pin = g_stub.pin;
+        g_stub.em = {};
+        g_stub.cc = 1; g_stub.pm.vbus_mv = 9000; g_stub.pin = 2; g_stub.usb_configured = false; g_stub.scan_result = false;
+        for (uint32_t t = 34000; t < 34400; t += 100) ui.tick(t);
+        ui.goto_page(kPdPage + 1, 34400);
+        ui.tick(34405);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 34410);     // Actions
+        ui.on_button(Button::Plus, ButtonEvent::Short, 34420);   // Read e-marker
+        ui.on_button(Button::Ok, ButtonEvent::Short, 34430);
+        CHECK_EQ(ui.connection_page().reboot_ask(), true);
+        test_screen(ui, "conn_cable_reboot_ask", 34500);
+        ui.on_button(Button::Back, ButtonEvent::Short, 34600);   // Cancelled: back on Actions, nothing of the alert left
+        CHECK_EQ(ui.connection_page().actions_mode(), true);
+        test_screen(ui, "conn_cable_reboot_back", 34700 + k2::kToastDefaultMs);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 38000);     // Read e-marker again: the alert
+        CHECK_EQ(ui.connection_page().reboot_ask(), true);
+        ui.on_button(Button::Ok, ButtonEvent::Short, 38100);     // Go, the cycle refused: the Cable Spec
+        CHECK_EQ(ui.connection_page().spec_mode(), true);
+        test_screen(ui, "conn_cable_reboot_refused", 38200 + k2::kToastDefaultMs);
+        g_stub.em = saved; g_stub.pm.vbus_mv = saved_vbus; g_stub.scan_result = saved_result; g_stub.usb_configured = saved_usb;
+        g_stub.cc = saved_cc; g_stub.pin = saved_pin;
+    }
     // E-marker page with the full cable decode (active, Thunderbolt, VDO 2).
     g_stub.em.is_active = true; g_stub.em.epr_capable = true; g_stub.em.sop = 1; g_stub.em.spec_rev = 2;
     g_stub.em.vdo_version = 3; g_stub.em.latency_str = "10-20 ns (~2 m)"; g_stub.em.termination_str = "Active, one end";

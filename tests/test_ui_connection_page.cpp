@@ -2913,6 +2913,116 @@ static void hold_cable(Ui &ui, uint32_t t) {
     held::poll(t += 10, false);
 }
 
+// Read e-marker on an attached charger that gives no VCONN answer: the CC cycle that re-queries SOP' would kill a K2 the charger
+// powers, so it asks first (REBOOT CHARGER); a host-powered K2 cycles at once.
+static int count_px(int y0, int y1, int x0, int x1, uint16_t col);
+static void emk_miss_scene(Ui &ui, uint32_t &t, bool self_powered) {
+    attach_charger(ui, t);
+    g_stub.pin = 2;                       // Rd pinned on CC2 (a Plus boot): the VCONN read
+    g_stub.usb_configured = !self_powered;  // no USB host: the charger's VBUS feeds the K2
+    g_stub.em = {};
+    g_stub.scan_result = false;
+    g_stub.emk_cycles = 0;
+    ui.goto_page(kConnTabAlias + 1, t += 100);              // Cable Spec
+    settle(ui, t);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // Spec -> Actions
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); // row 1 = Read e-marker
+    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::ReadCable));
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // Read e-marker: VCONN, no answer
+    CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Vconn));
+}
+
+static void test_emarker_reboot_alert() {
+    {   // self-powered miss: the alert, no cycle yet; the miss is recorded
+        Ui &ui = fresh_ui();
+        uint32_t t = 40000;
+        emk_miss_scene(ui, t, true);
+        CHECK_EQ(cp(ui).reboot_ask(), true);
+        CHECK_EQ(g_stub.emk_cycles, 0);
+        CHECK_EQ(int(ui.context().em_scanned), 1);
+        CHECK_EQ(int(ui.context().em_found), 0);
+        const Strip s = cp(ui).labels();
+        CHECK_EQ(int(s[Button::Ok]), int(sl::Go));
+        CHECK_EQ(int(s[Button::Back]), int(sl::Back));
+        CHECK_EQ(int(s[Button::Minus]), int(sl::None));
+        CHECK_EQ(int(s[Button::Plus]), int(sl::None));
+        CHECK_EQ(label_violation(resolve(s)) == nullptr, true);
+        settle(ui, t);
+        const int amber = count_px(kit::kBodyY, kit::kBodyY + kit::kAlertH, kOppRailThickness, LCD_WIDTH, kCaution);
+        CHECK(amber > 0);
+        ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);   // +/- do nothing on the alert
+        ui.on_button(Button::Minus, ButtonEvent::Short, t += 100);
+        CHECK_EQ(cp(ui).reboot_ask(), true);
+        CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
+        for (int r = 0; r < 4; r++) {   // K2_DUMP: the alert in every rotation
+            ui.set_rotation(static_cast<uint8_t>(r), t += 100);
+            settle(ui, t);
+            CHECK_EQ(cp(ui).reboot_ask(), true);
+            char n[48];
+            std::snprintf(n, sizeof n, "k2_emk_reboot_alert_rot%d", r);
+            dump_panel(n);
+        }
+        ui.set_rotation(0, t += 100);
+        settle(ui, t);
+        // OK: the cycle runs once; the K2 survived (something fed it) -> the listen window
+        g_stub.emk_cycle_ok = true;
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.emk_cycles, 1);
+        CHECK_EQ(cp(ui).reboot_ask(), false);
+        CHECK(ui.context().em_listen_until != 0);
+        CHECK_STR(ui.context().toast.view().data(), "Listening...");
+        g_stub.emk_cycle_ok = false;
+    }
+    {   // OK, the cycle refused: a caution toast and the Cable tab
+        Ui &ui = fresh_ui();
+        uint32_t t = 50000;
+        emk_miss_scene(ui, t, true);
+        CHECK_EQ(cp(ui).reboot_ask(), true);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.emk_cycles, 1);
+        CHECK_EQ(cp(ui).reboot_ask(), false);
+        CHECK_EQ(cp(ui).spec_mode(), true);
+        CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Cable));
+        CHECK_STR(ui.context().toast.view().data(), "Reboot refused. Read again");
+        CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
+        settle(ui, t);
+    }
+    {   // BACK: no cycle, "Cancelled", back on the Actions list; the recorded miss stays
+        Ui &ui = fresh_ui();
+        uint32_t t = 60000;
+        emk_miss_scene(ui, t, true);
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 100);
+        CHECK_EQ(g_stub.emk_cycles, 0);
+        CHECK_EQ(cp(ui).reboot_ask(), false);
+        CHECK_EQ(cp(ui).actions_mode(), true);
+        CHECK_STR(ui.context().toast.view().data(), "Cancelled");
+        CHECK_EQ(int(ui.context().em_scanned), 1);
+        settle(ui, t);
+        CHECK_EQ(count_px(kit::kBodyY, kit::kBodyY + kit::kAlertH, kOppRailThickness, LCD_WIDTH, kCaution), 0);
+    }
+    {   // long BACK leaves the page and drops the alert
+        Ui &ui = fresh_ui();
+        uint32_t t = 70000;
+        emk_miss_scene(ui, t, true);
+        ui.on_button(Button::Back, ButtonEvent::Long, t += 100);
+        CHECK_EQ(g_stub.emk_cycles, 0);
+        ui.goto_page(kConnTabAlias + 1, t += 100);
+        settle(ui, t);
+        CHECK_EQ(cp(ui).reboot_ask(), false);
+    }
+    {   // host-powered miss: cycles at once, no alert (unchanged)
+        Ui &ui = fresh_ui();
+        uint32_t t = 80000;
+        g_stub.emk_cycle_ok = true;
+        emk_miss_scene(ui, t, false);
+        CHECK_EQ(g_stub.emk_cycles, 1);
+        CHECK_EQ(cp(ui).reboot_ask(), false);
+        CHECK(ui.context().em_listen_until != 0);
+        g_stub.emk_cycle_ok = false;
+        settle(ui, t);
+    }
+}
+
 static void test_cable_read_emarker_ux_paths() {
     // 1. VCONN ReadCable success -> opens the chip details (Spec) (spec_mode() == true, actions_mode() == false), no error toast.
     {
@@ -4913,6 +5023,7 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
 }
 
 int main() {
+    test_emarker_reboot_alert();
     test_sink_twin_save_row();
     test_sink_twin_save_direct();
     test_sink_twin_save_asks_after_confirm();

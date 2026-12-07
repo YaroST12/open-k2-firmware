@@ -96,6 +96,28 @@ private:
     std::uint32_t t0_ = 0, base_ = 0;
 };
 
+// The attached e-marker re-read (Action::EmarkerScan) after a VCONN miss: cycle CC so the source re-queries SOP' on attach
+// (core/rescan.cpp emarker_cycle). A K2 on the charger's VBUS (Rd pinned, no USB host) dies in that cycle and comes back only
+// when + is held, so it asks first (the Connection page's REBOOT CHARGER alert).
+struct EmkFacts {
+    bool attached = false;         // the link holds an attached source
+    bool inline_mode = false;      // a real sink is inline (link latch or driver): the K2 never transmits
+    bool ra_active = false;        // the Ra mode blocks VCONN
+    bool sink_downstream = false;  // a sink on the bottom port
+    bool ports_busy = false;       // a tool owns the ports (Ui::ports_busy)
+    bool port_owner_busy = false;  // another wire owner (Ui::port_owner_busy)
+    bool legacy_only = false;      // PD-silent legacy session: emarker_cycle refuses
+    std::uint8_t pin = 0;          // fusb302::pin_rd()
+    bool host = false;             // usb::configured()
+};
+
+constexpr bool emk_cycle_allowed(const EmkFacts &f) {
+    return f.attached && !f.inline_mode && !f.ra_active && !f.sink_downstream && !f.ports_busy && !f.port_owner_busy &&
+           !f.legacy_only;
+}
+
+constexpr bool emk_ask_first(const EmkFacts &f) { return emk_cycle_allowed(f) && f.pin != 0 && !f.host; }
+
 // The comeback boot: a vouched Rescan lands on Connection -> Source with "Rescanned (rebooted)"; a released one is an ordinary
 // plain boot (nothing served it), and the other kinds never land there.
 constexpr bool lands_on_page(rdintent::IntentKind kind, rdintent::Verdict verdict) {

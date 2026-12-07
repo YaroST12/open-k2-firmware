@@ -141,6 +141,7 @@ void ConnectionPage::enter() {
     op_.clear();
     op_until_ = 0;
     em_read_pending_ = false;
+    reboot_ask_ = false;
     id_asked_ = false;
     iq_asked_ = false;
     iq_armed_until_ = 0;
@@ -171,6 +172,7 @@ void ConnectionPage::set_overview(conn::Tab focus) {
     iq_armed_until_ = 0;
     ts_disarm();
     em_read_pending_ = false;
+    reboot_ask_ = false;
     first_ = 0;
     const bench::Place p = conn::place_of(focus);
     title_ = rail::place(static_cast<unsigned>(p));
@@ -189,6 +191,7 @@ void ConnectionPage::lock(conn::Tab t) {
     iq_armed_until_ = 0;
     ts_disarm();
     em_read_pending_ = false;
+    reboot_ask_ = false;
     first_ = 0;
     const bench::Place p = conn::place_of(t);
     title_ = rail::place(static_cast<unsigned>(p));
@@ -196,6 +199,7 @@ void ConnectionPage::lock(conn::Tab t) {
 }
 
 void ConnectionPage::set_actions_mode(bool on) {
+    reboot_ask_ = false;
     if (on) {
         if (view_ == View::Actions) return;
         view_ = View::Actions;
@@ -226,6 +230,7 @@ void ConnectionPage::enter_overview(conn::Tab t) {
     iq_armed_until_ = 0;
     ts_disarm();
     em_read_pending_ = false;
+    reboot_ask_ = false;
     const bench::Place p = conn::place_of(t);
     title_ = rail::place(static_cast<unsigned>(p));
     invalidate();
@@ -256,6 +261,7 @@ void ConnectionPage::enter_spec() {
     iq_armed_until_ = 0;
     ts_disarm();
     em_read_pending_ = false;
+    reboot_ask_ = false;
     const bench::Place p = conn::place_of(tab_);
     title_ = rail::place(static_cast<unsigned>(p));
     invalidate();
@@ -273,6 +279,7 @@ void ConnectionPage::leave() {
     op_.clear();
     op_until_ = 0;
     em_read_pending_ = false;
+    reboot_ask_ = false;
     id_asked_ = false;
     if (iq_asked_ && fusb302::interrogate_running()) fusb302::interrogate_abort();
     iq_asked_ = false;
@@ -307,6 +314,7 @@ void ConnectionPage::invalidate() {
     id_sig_ = thumb_sig_ = 0;
     actions_gap_cleared_ = false;
     status_.invalidate();
+    ask_.invalidate();
     if (view_ == View::Actions) ctx_.rows.invalidate();
 }
 
@@ -317,6 +325,7 @@ Strip ConnectionPage::labels() const {
 #else
     constexpr bool ts_run = false;
 #endif
+    if (reboot_ask_) return {{sl::Back, sl::None, sl::Go, sl::None}};   // no cursor on the alert: Up/Dn blank
     const sl::Id back = ((iq_asked_ && fusb302::interrogate_running()) || ts_run) ? sl::Stop : sl::Back;
     if (view_ == View::Overview) {
         const sl::Id up = tab_ == conn::Tab::Source ? sl::UpDim : sl::Up;
@@ -348,6 +357,19 @@ Strip ConnectionPage::labels() const {
 
 bool ConnectionPage::on_event(Event e) {
     const bool shrt = e.press == Press::Short;
+    if (reboot_ask_) {   // the alert takes every key but a long BACK (Home, as everywhere)
+        if (e.button == Button::Back && !shrt) return false;
+        if (shrt && e.button == Button::Back) {
+            reboot_ask_ = false;
+            invalidate();
+            set_op(K2_P("Cancelled"), ctx_.now);
+            update(ctx_.now);
+        } else if (shrt && e.button == Button::Ok) {
+            reboot_go(ctx_.now);
+            if (ctx_.ui->menu() == Menu::Connection) update(ctx_.now);
+        }
+        return true;
+    }
 #if K2_TWIN
     if (shrt && e.button == Button::Back && ts_wait_ && twin_hw::inline_running()) {
         twin_hw::inline_cancel();
@@ -487,7 +509,7 @@ void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
     if (view_ != View::Actions && sv == "Device read") return;
     const FooterTone tone = (sv == "Cable saved" || sv == "Device read" || sv == "Rescanned (rebooted)") ? FooterTone::Ok
                           : (sv == "Flash error" || sv == "Library full" || sv == "Storage full" || sv == "Failed to read") ? FooterTone::Error
-                          : (sv == "Power K2 via USB port" || sv == "OK again: resets link") ? FooterTone::Caution
+                          : (sv == "Power K2 via USB port" || sv == "OK again: resets link" || sv == "Reboot refused. Read again") ? FooterTone::Caution
                           : FooterTone::Info;
     ctx_.toast.show(tone, sv, now_ms, ms);
 }
@@ -544,7 +566,9 @@ void ConnectionPage::read_cable(uint32_t now_ms) {
     em_read_pending_ = false;
     const bool ran = ctx_.ui->run_action(Action::EmarkerScan, now_ms);
     const uint32_t done_ms = ctx_.now;
-    if (ran && ctx_.em_found) {
+    if (ran && ctx_.ui->take_emk_ask()) {   // the miss is recorded; the CC cycle that would kill this K2 waits for the user's Go
+        open_reboot_ask();
+    } else if (ran && ctx_.em_found) {
         held::mark_cable_probed();
         if (view_ == View::Actions) exit_actions();   // the chip details are the result of the read
     } else if (ran && ctx_.em_listen_until != 0) {
@@ -561,6 +585,53 @@ void ConnectionPage::read_failed(uint32_t now_ms) {
     held::clear_cable();
     if (view_ == View::Actions) exit_actions();   // clears the toast: say it after
     set_op(K2_P("Failed to read"), now_ms);
+}
+
+namespace {
+// The REBOOT CHARGER alert: band, then five font-16 lines at x6 on a 20 px pitch (UI_SYSTEM 5.x AlertBand).
+constexpr std::string_view kAskWord = K2_PSV("REBOOT CHARGER");
+constexpr std::string_view kAskLines[] = {K2_PSV("No answer from the cable"), K2_PSV("OK reboots the charger,"),
+                                          K2_PSV("the screen goes dark."), K2_PSV("Then hold + until the"),
+                                          K2_PSV("Cable page is back.")};
+constexpr int kAskN = static_cast<int>(sizeof kAskLines / sizeof kAskLines[0]);
+constexpr int16_t kAskX = 6, kAskPitch = 20;
+constexpr int16_t kAskY = kit::kBodyY + kit::kAlertH + kit::kAlertStripeH + 6;
+constexpr unsigned kAlertWordAdvPx = 12;   // font_24 (kMid) advance: draw_alert_band sets the word at x26
+static_assert(fits_px_p(kAlertWordAdvPx, kAskWord, 208 - 26 - 2), "the alert word is wider than its band");
+static_assert(all_fit_p(kAskLines, kSmallAdvPx, 208 - kAskX), "a REBOOT CHARGER line is wider than the body");
+static_assert(kAskY + (kAskN - 1) * kAskPitch + 16 <= 208, "the REBOOT CHARGER lines run past the 208 px body (landscape)");
+}  // namespace
+
+void ConnectionPage::open_reboot_ask() {
+    ctx_.toast.clear();
+    reboot_ask_ = true;
+    invalidate();
+}
+
+// OK on the alert: the cycle as run_action runs it. A self-powered K2 dies inside it; still here = something fed it or it refused.
+void ConnectionPage::reboot_go(uint32_t now_ms) {
+    reboot_ask_ = false;
+    invalidate();
+    if (ctx_.ui->emk_reboot_go()) {
+        em_read_pending_ = true;
+        set_op(K2_P("Listening..."), ctx_.now);
+        return;
+    }
+    if (view_ == View::Actions) exit_actions();   // clears the toast: say it after
+    set_op(K2_P("Reboot refused. Read again"), now_ms);   // set_op tones it Caution
+}
+
+// The whole body, opaque, once per invalidate(): ground above the band, the band, ground below, the lines.
+void ConnectionPage::paint_reboot_ask() {
+    const Surface &c = ctx_.content;
+    ask_.paint_budgeted(1u, ctx_.budget, static_cast<int>(c.w) * static_cast<int>(c.h), [&] {
+        gfx_fill(c, 0, 0, c.w, kit::kBodyY, kBg);
+        kit::draw_alert_band(c, kit::kBodyY, false, kAskWord);
+        const int16_t below = kit::kBodyY + kit::kAlertH + kit::kAlertStripeH;
+        if (below < c.h) gfx_fill(c, 0, below, c.w, static_cast<int16_t>(c.h - below), kBg);
+        for (int i = 0; i < kAskN; i++)
+            gfx_text(c, kSmall, kAskX, static_cast<int16_t>(kAskY + i * kAskPitch), kAskLines[i], kText, kBg);
+    });
 }
 
 void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
@@ -2767,6 +2838,10 @@ void ConnectionPage::update(uint32_t now_ms) {
     const pd::Link &link = ctx_.ui->link();
     title_badge(ctx_.stale());
     if (bg && bg->more) return;
+    if (reboot_ask_) {   // the alert owns the body; no pulses or wakes on the port while the user decides
+        paint_reboot_ask();
+        return;
+    }
     sense(now_ms);
     auto_wake(now_ms);
     cable_presence(now_ms);
