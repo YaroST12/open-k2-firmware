@@ -229,6 +229,22 @@ void blob_fingerprint_tail() {
         CHECK_EQ(int(b[e - 1]), 0xA1);
         if (chg) CHECK_EQ(int(b[e - 4 - kChangeBytes]), int(ChgWhy::Added));
     }
+    // the provenance tail after the fingerprint (with and without the list-change trailer)
+    std::array<std::uint8_t, kProvBytes> prov{};
+    for (std::size_t i = 0; i < prov.size(); ++i) prov[i] = std::uint8_t(0x40 + i);
+    h.prov = prov.data();
+    for (const CapsChange* chg : {static_cast<const CapsChange*>(nullptr), static_cast<const CapsChange*>(&c)}) {
+        const BlobReader r(h, agg, t, tr, pp, chg);
+        CHECK_EQ(int(r.size()), int(blob_len(2, 1, chg != nullptr, true)));
+        std::vector<std::uint8_t> b(r.size());
+        CHECK_EQ(int(r.read(0, b)), int(b.size()));
+        const std::size_t e = b.size() - kProvBytes;
+        CHECK_EQ(int(b[e - 4]), 0xD4);
+        CHECK_EQ(int(b[e - 1]), 0xA1);
+        CHECK_EQ(int(b[e]), 0x40);
+        CHECK_EQ(int(b[b.size() - 1]), 0x40 + int(kProvBytes) - 1);
+        if (chg) CHECK_EQ(int(b[e - 4 - kChangeBytes]), int(ChgWhy::Added));
+    }
 }
 
 int main() {

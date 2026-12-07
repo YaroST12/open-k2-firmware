@@ -561,6 +561,13 @@ void test_save_records_provenance() {
     CHECK_EQ(int(p.seen), int(k2::provenance::Seen::NotRead));
     CHECK_EQ(p.fw.iter, 3u); CHECK_EQ(p.fw.known, true);
     CHECK_EQ(report_card::hw::prov_of(nums[0], rec), false);   // the charger-test part never ran
+    // the standalone result blob ends with the same record
+    std::vector<std::uint8_t> blob(u.pd_spec().blob_len());
+    CHECK_EQ(u.pd_spec().result_read(0, blob), blob.size());
+    k2::provenance::Prov q;
+    CHECK_EQ(blob.size() > k2::provenance::kBytes &&
+                 k2::provenance::decode(std::span<const std::uint8_t>(blob).last(k2::provenance::kBytes), q), true);
+    CHECK_EQ(q == p, true);
 }
 
 // A card with a PD Spec result for the charger (the fixture's 20 V 3 A list), then a new boot whose charger offers 20 V at 2.25 A.

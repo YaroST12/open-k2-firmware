@@ -561,6 +561,7 @@ struct BlobHead {
     std::uint8_t rev = 0;               // PSC3: the revision the source reported (major << 4 | minor; 0 = none heard)
     std::uint8_t notes = 0;             // PSC3: the checks that read a note
     std::uint32_t fp = 0;               // the charger's fingerprint (report_card::fingerprint, as the cards key it; 0 = none): the tail
+    const std::uint8_t* prov = nullptr; // the run's provenance record (k2/chargertest/provenance.hpp, kProvBytes) after the fp; null = none
 };
 
 // A run the source's list stopped (Stop::CapsChanged): why, the run's list, the one that differs, and where. why Corrupt = the new list
@@ -593,9 +594,13 @@ inline constexpr std::size_t kChangeBytes = 12 + 2 * 7 * 4;
 // The fingerprint tail (BlobHead::fp, u32): the last 4 bytes of a 1.4 blob, after everything else. Readers find it by the length (older
 // blobs end without it), so older readers, which stop at what the header counts, are unchanged.
 inline constexpr std::size_t kFpBytes = 4;
+// The provenance tail (1.4.2 on): the build and the cable the charger saw (provenance::kBytes, its own version byte first), after the
+// fingerprint. Readers find it by the length; older readers stop at the fingerprint.
+inline constexpr std::size_t kProvBytes = 30;
 
-constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg = false) {
-    return kBlobHeader + kChecks * kAggBytes + kTimerBytes + n_trans * kTransBytes + n_pass * kPassBytes + (chg ? kChangeBytes : 0) + kFpBytes;
+constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg = false, bool prov = false) {
+    return kBlobHeader + kChecks * kAggBytes + kTimerBytes + n_trans * kTransBytes + n_pass * kPassBytes + (chg ? kChangeBytes : 0) + kFpBytes +
+           (prov ? kProvBytes : 0);
 }
 
 // Writes the byte at blob offset `off` (a streaming reader: the K2 never holds the whole blob, the remote reads it in chunks).
@@ -604,7 +609,7 @@ public:
     BlobReader(const BlobHead& h, std::span<const Agg> agg, const Timers& t, std::span<const TransRec> tr, std::span<const PassRec> pp,
                const CapsChange* chg = nullptr)
         : h_(h), agg_(agg), t_(t), tr_(tr), pp_(pp), chg_(chg) {}
-    std::size_t size() const { return blob_len(tr_.size(), pp_.size(), chg_ != nullptr); }
+    std::size_t size() const { return blob_len(tr_.size(), pp_.size(), chg_ != nullptr, h_.prov != nullptr); }
     std::size_t read(std::size_t off, std::span<std::uint8_t> out) const {
         std::size_t n = 0;
         for (; n < out.size() && off + n < size(); ++n) out[n] = at(off + n);
@@ -665,7 +670,8 @@ private:
         if (o < pp_.size() * kPassBytes) return bytes(pp_[o / kPassBytes], o % kPassBytes);
         o -= pp_.size() * kPassBytes;
         if (chg_ && o < kChangeBytes) return change(o);
-        return le(h_.fp, o - (chg_ ? kChangeBytes : 0));
+        if (chg_) o -= kChangeBytes;
+        return o < kFpBytes ? le(h_.fp, o) : h_.prov[o - kFpBytes];
     }
     // The trailer: why, fault, pos, flags (bit 0 = EPR list), family, item, items, 0, at_ms u32, then the run's 7 words, then the new 7.
     std::uint8_t change(std::size_t o) const {

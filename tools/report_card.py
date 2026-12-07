@@ -509,6 +509,10 @@ CABLE_SEEN = ("not-read", "emarker", "no-emarker", "spoof")
 CABLE_SPEEDS = ("USB 2.0 (480M)", "USB 3.2 Gen1 (5G)", "USB 3.2 Gen2 (10G)", "USB4 Gen3 (40G)", "USB4 Gen4 (80G)", "Thunderbolt (40G)")
 
 
+# emrec builtin_info labels by id (src/pd/emrec.cpp): a record with no name sent beside it (the PD Spec blob's tail) names its built-in
+PROV_BUILTINS = {0: "generic 20V 5A", 1: "EPR 50V 5A", 2: "Xiaomi 6A", 3: "OnePlus 100W", 4: "OnePlus 100W"}
+
+
 def decode_prov(p, name=None):
     """A 30-byte provenance record (+ the spoof name the K2 sent) -> {"fw": str | None, "cable_seen": {...}}; None for a record this
     tool cannot read. fw is the version string "1.4.2-3-abcd1234[-dirty]" (None when the build had none); cable_seen.kind is
@@ -535,7 +539,7 @@ def decode_prov(p, name=None):
              "max_power_w": ((240 if v >= 48 else 100) if a >= 5 else 60) if known else None,
              "epr": bool(f & 8), "active": bool(f & 4),
              "speed": CABLE_SPEEDS[p[26]] if known else None,
-             "name": (name or None) if kind == "spoof" else None,
+             "name": (name or (PROV_BUILTINS.get(p[27] - 1) if p[27] else None)) if kind == "spoof" else None,
              "spoof_id": p[27] - 1 if kind == "spoof" and p[27] else None,       # emrec built-in id
              "clone": int.from_bytes(p[28:30], "little") if kind == "spoof" and not p[27] else None}   # saved clone entry
     return {"fw": fw, "cable_seen": cable}
