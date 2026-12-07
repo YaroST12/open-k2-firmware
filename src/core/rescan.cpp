@@ -86,9 +86,21 @@ bool present(ctcable::Choice cable) {
 bool emarker_cycle() {
     if (fusb302::legacy_only_active() || fusb302::inline_mode() || fusb302::sink_downstream()) return false;
     const bool pinned = fusb302::pin_rd() != 0;
+    const bool self_pwr = pinned && !usb::configured();
     if (pinned && !rdcomeback::begin_emarker_read()) {
         K2LOG("[EMK] comeback marker not written: no CC cycle\n");
         return false;
+    }
+    if (self_pwr) {
+        constexpr std::uint32_t kEmarkerRdGlitchMs = 30;
+        K2LOG("[EMK] attached read (self-powered): %u ms Rd glitch\n", static_cast<unsigned>(kEmarkerRdGlitchMs));
+        fusb302::rd_glitch_begin();
+        const std::uint32_t t0 = systick::millis();
+        while (systick::millis() - t0 < kEmarkerRdGlitchMs) {}
+        fusb302::rd_glitch_end();
+        rdcomeback::end_reattach();
+        fusb302::arm_attach_sniff();
+        return true;
     }
     K2LOG("[EMK] attached read: cycling CC 300 ms (pinned=%d host=%d)\n", int(pinned), int(usb::configured()));
     if (!fusb302::cc_open(300)) {
