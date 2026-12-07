@@ -12,6 +12,7 @@
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/report_card_store.hpp"
 #include "k2/chargertest/result_layout.hpp"
+#include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/result_grid_row.hpp"
@@ -50,17 +51,22 @@ void cards_lists_text(std::span<const uint16_t> w, StrBuf<32> &out);
 
 // ---- notes (host-tested) ------------------------------------------------------------------------------------------------
 // The facts that are not a protocol's result, one grid row each under a NOTES heading: the handover (when tried), the QC4+/QC5
-// label, OPPO's SVID ("no auth"), the SCP readout, the charger's lists and (a card without steps) the Xiaomi section.
-enum class NoteKind : uint8_t { Handover, Qc, Oppo, Scp, Lists, Mi };
-struct CardNotes { NoteKind kind[6] = {}; uint8_t n = 0; };
-void cards_notes(const report_card::Card &c, bool mi, bool lists, CardNotes &out);
+// label, OPPO's SVID ("no auth"), the SCP readout, the charger's lists, (a card without steps) the Xiaomi section, and the build and
+// cable the test was made with ("1.4.2-3", "5A 50V EPR") when the card stores them (provenance.hpp).
+enum class NoteKind : uint8_t { Handover, Qc, Oppo, Scp, Lists, Mi, Firmware, Cable };
+// `prov` keeps the record's shown bytes (flags .. commit hash, max A .. built-in id): 15 of its 30 in the page arena.
+struct CardNotes { NoteKind kind[8] = {}; uint8_t n = 0; std::array<std::uint8_t, 15> prov{}; };
+bool cards_note_prov(const CardNotes &n, provenance::Prov &p);   // the Firmware / Cable rows' record (only those rows read it)
+// `prov`: the test part's record (report_card::hw::prov_of), empty when the card has none.
+void cards_notes(const report_card::Card &c, bool mi, bool lists, CardNotes &out, std::span<const std::uint8_t> prov = {});
 std::string_view cards_note_label(NoteKind k);
 // OK on a row: the toast (at most kToastCells; the tone is the row's). A range: "19.4V max of 5-21V 5A", "Folds to 19.4V above 19.9V",
 // "Caps at 19.4V of 3.3-21V"; a group: "Max 20V at 3A", "12V max, failed at 20V", the reason ("No reply: timeout"), the UFCS modes;
 // a note: "Back to 5V, link kept 3.2s", "QC5: via PD 20V 5A", "SCP cap 20V 6A", "Lists 65W 45W", "Xiaomi 55W pass".
 FooterTone cards_range_toast(const report_card::Card &c, unsigned i, StrBuf<48> &out);
 FooterTone cards_group_toast(const report_card::Card &c, unsigned g, StrBuf<48> &out);
-FooterTone cards_note_toast(const report_card::Card &c, NoteKind k, const report_card::deep::MiSection &mi, std::string_view lists, StrBuf<48> &out);
+FooterTone cards_note_toast(const report_card::Card &c, NoteKind k, const report_card::deep::MiSection &mi, std::string_view lists, StrBuf<48> &out,
+                            const provenance::Prov *prov = nullptr);
 
 // ---- the open card's verdict grid (host-tested) --------------------------------------------------------------------------
 // The card's results as the charger test's Results grid draws them (kit::ResultGrid, the tone table of report_card::tone through
