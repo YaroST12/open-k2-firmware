@@ -408,3 +408,17 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
   (hard low unplugged, ~480-660 mV sag with a charger attached). Runtime firmware has no PLUS-to-CC
   logic; CC2 readings glitch on every PLUS press (details + measurements: `docs/CHARGER_QUIRKS.md`,
   "PLUS key is coupled to CC2"). CC1 is unaffected.
+
+## Hardware findings: PB13, PB15, PC14/PC15, VCONN, and Baseus 140W CC detach (2026-12-06/07)
+
+- **`PB13` must stay low (`OutPp50`)**: driving `PB13` high at boot biases `D+`, `D-`, `CC1`, and `CC2` up to ~1.71–1.99 V (`dp`/`dm`/`cc1`/`cc2`), triggering false `active_cc=1`, false `wake-sniff`, and probe refusals (`emarker probe`, `cc-probe`, pull-down probe) with no e-marker read benefit.
+- **`PB15` high + `PC14`/`PC15` `Mode::Analog` standalone VCONN boost**: during standalone (`!attached`) VCONN e-marker scans, driving `PB15` high (`OutPp50`) and floating `PC14`/`PC15` (`Mode::Analog`) prevents the 3.3 V push-pull drivers from clamping the CC switch gates, raising measured VCONN by `+405 mV` (`VCONN_CC2` `2.64 V -> 3.04 V` (`cc2_raw=3775`), `VCONN_CC1` `2.87 V -> 3.28 V` (`cc1_raw=4067`)). Driving `PC14`/`PC15` push-pull low disconnects the FUSB302 from CC and causes `SOP' RETRYFAIL`.
+- **Standalone `Ra`-on-`CC2` `SOP' RETRYFAIL` checks**: on `CONVPOWER` (`315C:0000`) 240W, `ra-probe` (`0x44`/`0x88`) measured `cc1_st0=0x23 cc2_st0=0x01` (`Ra` on `CC2`) with the cable plugged in vs `0x23/0x23` unplugged (confirming `Ra` is the cable, not a board load). Ruled out on hardware: `SWITCHES0=0x65` (`PU_EN1|PDWN1`, `180 uA`), `PC14`/`PC15` push-pull low, `PB13` high, and `POWER=0x07` / `CONTROL3=0x06` / `CONTROL1=0x03` / `RESET=0x03` — all still returned `SOP' RETRYFAIL` standalone (requires scope/logic-analyzer capture on `CC1`/`CC2`).
+- **`systick::delay_ms()` vs `systick::millis()` timing**: blocking `systick::delay_ms()` runs ~5.25x longer than nominal (`delay_ms(300)` held CC open for ~1.58 s real time). `fusb302::cc_open()` now times the open window with `systick::millis()` on target builds.
+- **Baseus 140W (`Rp = 3.0 A`, `vOPEN = 2.60 V`) detach thresholds (`131cff7b`)**:
+  - `rd_glitch` (`SWITCHES0 = 0`, `PC14`/`PC15` closed) at `30 ms`, `60 ms`, and `150 ms`: VBUS remained `4996..5003 mV` (`0 ms` below 4 V), no detach.
+  - `cc_open(50)` (`PC14`/`PC15` open for 50 real ms): `CC2` rose to `3143 mV`, but VBUS remained `4996..5004 mV`, no detach.
+  - `cc_open(300)` (`PC14`/`PC15` open for 300 real ms): cleanly dropped VBUS `5000 -> 0 mV` (`63590 -> 63909 ms`), re-attached (`64213 ms`), and decoded `SOP'` (`64336 ms`: `CONVPOWER` `315C:0000` `50 V 5 A 240 W`).
+- **Self-powered comeback & `+`-key port-side `Rd` constraint**:
+  - The `+` button connects a 5.1 kΩ `Rd` pull-down directly on the USB-C port side of `PC14`/`PC15`, so opening `PC14`/`PC15` cannot detach a charger while `+` is held down.
+  - Because the K2 has no unpowered hardware `Rd` once Baseus 140W drops VBUS to `0 V` and enters `Unattached.SRC`, the K2 stays off until `+` is pressed; cold `Mode::Plus` boots consume any saved `IntentKind::EmarkerRead` marker, arm `attach_sniff`, and land on **Connection → Cable** with the decoded cable (`131cff7b`).

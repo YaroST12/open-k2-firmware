@@ -41,7 +41,7 @@ inline constexpr Pin sw_pa7    {Port::A, 7};   // D+/D- switch network (k2::dpdm
 inline constexpr Pin sw_pb0    {Port::B, 0};   // k2::dpdm, D+; idle analog
 inline constexpr Pin dp_dm_sw1 {Port::B, 1};   // k2::dpdm, D-; idle analog
 inline constexpr Pin dp_dm_sw2 {Port::B, 2};   // k2::dpdm, D-; idle analog
-inline constexpr Pin sw_pb13   {Port::B, 13};  // k2::board (function unknown), low
+inline constexpr Pin sw_pb13   {Port::B, 13};  // k2::board, must stay low (high biases D+/D-/CC1/CC2 to ~1.7-2.0 V and breaks idle sensing)
 inline constexpr Pin sw_pb15   {Port::B, 15};  // VCONN 5 V supply enable for standalone e-marker read (high during scan, analog/floating otherwise)
 
 // ---- Analog front end, ADC1 inputs; the scan order is in adc.cpp ----
