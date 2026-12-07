@@ -626,10 +626,21 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         }
     };
     if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0) {
+        // Capabilities that arrive while the forced attach sniff holds Auto-CRC off got no GoodCRC: the source counts them as not
+        // delivered and sends them again. Answering this copy puts a Request on a source that is still sending capabilities
+        // (a Hard Reset, and a self-powered K2 dies), so it is dropped; the resend comes with Auto-CRC on.
+        // Only the forced sniff (arm_attach_sniff: a + boot's saved read, the e-marker CC cycle); the 95 ms window of an ordinary
+        // attach answers as before (hardware-proven, and the PHY's retries usually land after Auto-CRC is back on).
+        const bool unacked = wire && g_st.attach_sniff_forced && !g_st.crc_on && g_st.crc_wanted && !g_st.attach_sniff_done &&
+                             !inline_now();
         g_st.caps_count++;
         g_st.caps_acked = g_st.crc_on;
         g_st.session.caps_rx();
         end_attach_sniff(systick::millis());
+        if (unacked) {
+            K2LOG("[PD] caps during the attach sniff had no GoodCRC: dropped, waiting for the resend\n");
+            return;
+        }
         // Source_Capabilities from another attach: the Identify result was that partner's, not this one's.
         if (g_st.ident_session != 0 && g_st.session.id() != g_st.ident_session) {
             g_st.ident_result_valid = false;
