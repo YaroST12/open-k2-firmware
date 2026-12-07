@@ -1071,6 +1071,9 @@ Status validate_cards(std::span<const uint8_t> p, bool &needs_write) {
         return p.size() == 4 ? Status::Ok : Status::BadLength;
     case kCardsTag:
         return p.size() == 3 ? Status::Ok : Status::BadLength;
+    case kCardsProv:
+        if (p.size() != 4) return Status::BadLength;
+        return p[3] <= 1 ? Status::Ok : Status::BadArg;
     case kCardsDelete:
         needs_write = true;
         if (p.size() != 4) return Status::BadLength;

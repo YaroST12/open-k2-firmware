@@ -37,6 +37,7 @@
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/report_card_delta.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
+#include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/run_events.hpp"
 #include "k2/ui/result_tone.hpp"
 #include "k2/core/scratch.hpp"
@@ -965,7 +966,11 @@ void ChargerTestSession::capture_identity() {
 [[gnu::noinline]] void ChargerTestSession::save_card_store(std::span<const uint8_t> blk) {
     report_card::Card prev;
     bool had = false;
-    const auto err = report_card::hw::put(card_, prev, had, blk, runner_.steps());
+    std::array<uint8_t, provenance::kBytes> prov;   // this build and the cable the charger saw, on the card's sidecar
+    const bool spoof = run_cable_.kind != ctcable::Kind::Off;
+    provenance::capture(spoof, run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq + 1u) : uint8_t(0),
+                        run_cable_.kind == ctcable::Kind::Saved ? run_cable_.seq : uint16_t(0), prov);
+    const auto err = report_card::hw::put(card_, prev, had, blk, runner_.steps(), prov);
     card_retry_ = err == report_card::Err::Busy;
     card_retry_blk_ = static_cast<uint16_t>(blk.size());
     if (err != report_card::Err::Ok) { if (!card_retry_) K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }

@@ -55,6 +55,7 @@ inline constexpr std::uint16_t kStepKeyBit = 0x8000u;                       // p
 inline constexpr std::size_t kMaxStepsStore = steps::kMaxBlob < packstore::kMaxData ? steps::kMaxBlob : packstore::kMaxData;
 inline constexpr std::uint16_t kSpecKeyBit = 0x4000u;                       // packstore key for a card's PD Spec section: card_no | 0x4000
 inline constexpr unsigned kMaxSpecCards = 8;                                // cards that keep the PD Spec section (the newest)
+static_assert(kSideProv == specsec::kToolProv, "one provenance record for both parts of a card");
 inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;   // the longest section (587 B + the sequence and up to 16 long counts)
 static_assert(kMaxSpecStore <= kMaxStepsStore, "the spec section is staged in the steps buffer");
 inline constexpr const char* kDir = "/rc";                                  // k2-plain: fs path
@@ -102,10 +103,17 @@ public:
     // The same save with the caller's buffer for the card it replaces: prev holds the stored card of the same charger when
     // `had` comes back true. `blk`: the run's Deep block (report_card::deep::build), empty for a run without one.
     // `steps_list`: the run's step list, encoded and stored under card_no | 0x8000 when non-empty and within kMaxStepsStore.
-    Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {});
+    // `prov`: the run's provenance record (provenance.hpp, kSideProv bytes), written with the sidecar (flush_tag); empty keeps the stored one.
+    Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {},
+            std::span<const std::uint8_t> prov = {});
     // put() into the run file instead of the database (see the header); merge() moves it. A card still staged from an
     // earlier run is merged first.
-    Err stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {});
+    Err stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {},
+              std::span<const std::uint8_t> prov = {});
+    // The charger-test provenance record of `card_no` (its sidecar's, or the one waiting for flush_tag) into `out`; false when it has none.
+    bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const;
+    // The same of its PD Spec section (a version 4 section's); false for none or an older section.
+    bool spec_prov(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const;
     bool staged() const;
     // The staged card into the database, then the run file goes. Ok when there was none.
     Err merge();
@@ -167,6 +175,8 @@ private:
     std::uint32_t tag_sid_ = 0;
     std::uint16_t tag_no_ = 0;
     bool tag_pending_ = false;   // the staged tag's sidecar and group cap are not written yet (flush_tag)
+    bool prov_on_ = false;       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id gets one for it alone)
+    std::array<std::uint8_t, kSideProv> prov_{};
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
     std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }
@@ -206,7 +216,7 @@ private:
     [[gnu::noinline]] bool index(std::span<const std::uint8_t> rec, bool staged, std::uint16_t key) const;
     void ensure() const;
     // Works out the save (number, runs, name, repeat) and builds its record in rec_buf(); returns its length (0: Invalid).
-    [[gnu::noinline]] std::size_t prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk);
+    [[gnu::noinline]] std::size_t prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const std::uint8_t> prov);
     // The record in rec_buf()[0, n) into the database, then the cap and the Deep-block cap.
     Err commit(std::uint16_t key, std::size_t n);
     // Commits the steps blob in rec_buf()[0, n) under key | kStepKeyBit and enforces kMaxStepCards.

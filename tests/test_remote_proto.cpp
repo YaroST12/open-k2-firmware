@@ -4248,7 +4248,14 @@ static void test_cards_tag_request() {
     CHECK_EQ(int(k2::remote::detail::validate_cards(longer, w)), int(k2::remote::Status::BadLength));
     const uint8_t deep[] = {k2::remote::kCardsDeep, 3, 0, 1};
     CHECK_EQ(int(k2::remote::detail::validate_cards(deep, w)), int(k2::remote::Status::Ok));
-    const uint8_t unknown[] = {k2::remote::kCardsDeep + 1, 3, 0};
+    const uint8_t prov[] = {k2::remote::kCardsProv, 3, 0, 1};   // PROV [8, no u16, part]: a read, part 0 or 1
+    CHECK_EQ(int(k2::remote::detail::validate_cards(prov, w)), int(k2::remote::Status::Ok));
+    CHECK_EQ(w, false);
+    const uint8_t prov_part[] = {k2::remote::kCardsProv, 3, 0, 2};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(prov_part, w)), int(k2::remote::Status::BadArg));
+    const uint8_t prov_short[] = {k2::remote::kCardsProv, 3, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(prov_short, w)), int(k2::remote::Status::BadLength));
+    const uint8_t unknown[] = {k2::remote::kCardsProv + 1, 3, 0};
     CHECK_EQ(int(k2::remote::detail::validate_cards(unknown, w)), int(k2::remote::Status::BadArg));
 }
 

@@ -93,19 +93,24 @@ std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid,
     return h ? h : 1;
 }
 
-std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out) {
-    const std::size_t len = kSideHead + 4u * t.n;
+std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out, std::span<const std::uint8_t> prov) {
+    const bool v3 = prov.size() == kSideProv;
+    const std::size_t len = kSideHead + 4u * t.n + (v3 ? kSideProv : 0u);
     if (out.size() < len) return 0;
-    out[0] = 2; out[1] = t.cls; out[2] = t.n; out[3] = 0;
+    out[0] = v3 ? 3 : 2; out[1] = t.cls; out[2] = t.n; out[3] = 0;
     put32le(&out[4], fp);
     put32le(&out[8], sid);
     put16(&out[12], t.w);
     for (unsigned i = 0; i < t.n; ++i) put32le(&out[kSideHead + 4u * i], t.pdo[i]);
+    if (v3) std::copy(prov.begin(), prov.end(), out.begin() + std::ptrdiff_t(kSideHead + 4u * t.n));
     return len;
 }
 
-bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t) {
-    if (in.size() < kSideHead || (in[0] != 1 && in[0] != 2) || in[2] > pd::kMaxPdos || in.size() != kSideHead + 4u * in[2]) return false;
+bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t, std::span<const std::uint8_t>* prov) {
+    if (in.size() < kSideHead || in[0] < 1 || in[0] > 3 || in[2] > pd::kMaxPdos) return false;
+    const std::size_t list_end = kSideHead + 4u * in[2];
+    if (in.size() != list_end + (in[0] == 3 ? kSideProv : 0u)) return false;
+    if (prov) *prov = in[0] == 3 ? in.subspan(list_end) : std::span<const std::uint8_t>{};
     t = {};
     t.cls = in[1]; t.n = in[2];
     t.clamped = in[0] == 1;
@@ -114,6 +119,30 @@ bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint3
     t.w = std::uint16_t(in[12] | in[13] << 8);
     for (unsigned i = 0; i < t.n; ++i) t.pdo[i] = get32le(&in[kSideHead + 4u * i]);
     return true;
+}
+
+namespace {
+// A sidecar's list length when its framing is sound (version, count, size), else 0.
+std::size_t side_list_end(std::span<const std::uint8_t> in) {
+    if (in.size() < kSideHead || in[0] < 1 || in[0] > 3 || in[2] > pd::kMaxPdos) return 0;
+    const std::size_t end = kSideHead + 4u * in[2];
+    return in.size() == end + (in[0] == 3 ? kSideProv : 0u) ? end : 0;
+}
+}  // namespace
+
+std::span<const std::uint8_t> side_prov(std::span<const std::uint8_t> in, std::uint32_t fp) {
+    const std::size_t end = side_list_end(in);
+    if (end == 0 || in[0] != 3 || get32le(&in[4]) != fp) return {};
+    return in.subspan(end);
+}
+
+int side_with_prov(std::span<std::uint8_t> buf, std::size_t n, std::uint32_t fp, std::span<const std::uint8_t> prov) {
+    const std::size_t end = n <= buf.size() ? side_list_end(buf.first(n)) : 0;
+    if (end == 0 || get32le(&buf[4]) != fp || prov.size() != kSideProv || buf.size() < end + kSideProv) return 0;
+    if (buf[0] == 1) return -1;
+    buf[0] = 3;
+    std::copy(prov.begin(), prov.end(), buf.begin() + std::ptrdiff_t(end));
+    return int(end + kSideProv);
 }
 
 namespace {

@@ -276,6 +276,7 @@ struct StubState {
     k2::emlib::Err lib_err = k2::emlib::Err::Ok;   // forced error for lib_save_current / lib_remove
     int lib_saves = 0, lib_removes = 0;
     std::uint32_t spoof_requests = 0;
+    std::uint32_t spoof_replies = 0;         // emk_spoof::replies(): answers the armed identity sent (provenance: the spoof answered)
     bool sop_quiet = true;   // survey::sop_quiet(): the charger's SOP' talk to the spoof is over
     std::uint16_t oppo_auth = 0;   // emk_spoof::oppo_auth(): the OnePlus cable challenges the spoof saw, left unanswered
     bool spoof_on = false;

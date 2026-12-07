@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/core/version.hpp"
 
+#include "k2/core/fw_id.hpp"
+
 #include <cstddef>
 
 #ifndef K2_FW_VERSION
@@ -16,6 +18,9 @@ namespace k2 {
 const char kFwVersion[] = K2_FW_VERSION;
 const char kGitHash[] = K2_GIT_HASH;
 const char kBuildDate[] = __DATE__;
+constexpr FwId kFwIdValue = parse_fw(K2_FW_VERSION);
+extern const FwId kFwId;
+const FwId kFwId = kFwIdValue;
 
 // PING carries the version as the tail of a 58-byte payload (proto 1 + uptime 4 + git 24 = 29 bytes before it), so
 // 29 characters is the most the wire holds; the boot-info field holds 31 and the record below 43. "1.0.0-99999-26b245ac-dirty"

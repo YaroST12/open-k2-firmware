@@ -26,6 +26,8 @@ inline constexpr unsigned kMaxLists = 3;                // lists (entries) one c
 inline constexpr unsigned kClampMa = 3000;              // currents above this are cable, not charger
 inline constexpr std::size_t kSideHead = 14;
 inline constexpr std::size_t kSideMax = kSideHead + 4 * pd::kMaxPdos;
+inline constexpr std::size_t kSideProv = 30;            // version 3: the run's provenance record behind the list (provenance::kBytes)
+inline constexpr std::size_t kSideMaxV3 = kSideMax + kSideProv;
 
 // Cable classes: what the run could draw through. 0 none or 3 A, 1 5 A or EPR, 2 the Xiaomi 6 A spoof, 3 the OnePlus spoof.
 inline constexpr std::uint8_t kClsPlain = 0, kClsFiveA = 1, kClsXiaomi = 2, kClsOnePlus = 3;
@@ -56,8 +58,15 @@ std::uint8_t cable_class(const Cable& c);
 std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak);
 
 // The sidecar names the fingerprint of its card: one left behind by a cut (its card removed, the number used again) never tags another card.
-std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out);
-bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t);
+// `prov` (kSideProv bytes, else empty) makes a version 3 sidecar; side_decode hands it back in `prov` (empty for a v1 / v2 one). A sidecar with
+// sid 0 carries the provenance alone (a charger with no stable id).
+std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out, std::span<const std::uint8_t> prov = {});
+bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t, std::span<const std::uint8_t>* prov = nullptr);
+// The provenance of a version 3 sidecar of card `fp` (empty for an older one, another card's or a damaged one).
+std::span<const std::uint8_t> side_prov(std::span<const std::uint8_t> in, std::uint32_t fp);
+// Card `fp`'s stored sidecar in buf[0, n) made version 3 with `prov` in place, its list untouched: the new length; 0 = not this card's
+// (or damaged); -1 = a legacy v1 list (3 A clamped, which a v3 cannot say), left alone. `buf` holds kSideMaxV3 bytes.
+int side_with_prov(std::span<std::uint8_t> buf, std::size_t n, std::uint32_t fp, std::span<const std::uint8_t> prov);
 
 // What changed between the last list and this one: the first changed position (-1 = none) and how many more.
 struct ListDiff { int at = -1; unsigned more = 0; };

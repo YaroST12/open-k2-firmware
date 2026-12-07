@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/pdspec/result.hpp"
@@ -147,7 +148,9 @@ inline constexpr std::size_t kToolCellBytes = 12, kToolTrailer = 8, kToolExtMax 
 inline constexpr std::size_t kToolWireV1 = 3 + kToolCellBytes * kToolCellsV1;
 inline constexpr std::size_t kToolWireV2 = 3 + kToolCellBytes * kToolCells + kToolTrailer;
 inline constexpr std::size_t kToolWireV3 = kToolWireV2 + 3;                    // the shortest version 3 record (no long counts)
-inline constexpr std::size_t kToolWireBytes = kToolWireV3 + 2 * kToolExtMax;   // the longest of any version: a buffer holds this
+// Version 4 = version 3 with the trailer byte 4 and the run's provenance record (provenance.hpp, kToolProv bytes) after the long counts.
+inline constexpr std::size_t kToolProv = 30;
+inline constexpr std::size_t kToolWireBytes = kToolWireV3 + 2 * kToolExtMax + kToolProv;   // the longest of any version: a buffer holds this
 using ToolWire = std::array<std::uint8_t, kToolWireBytes>;
 constexpr void put_head(ToolWire& w, End e, std::uint8_t why, bool unconfirmed) {
     w[0] = static_cast<std::uint8_t>(e); w[1] = why; w[2] = unconfirmed ? 1 : 0;
@@ -198,20 +201,36 @@ constexpr std::size_t wire_from_aggs(ToolWire& w, const std::array<sc::Agg, sc::
     }
     return put_trailer(w, m, static_cast<std::uint8_t>(notes > 255 ? 255 : notes), fails);
 }
-// The version of a record (1, 2 or 3; 0 = not a record) from its length and trailer byte, before it is validated.
+// The version of a record (1 to 4; 0 = not a record) from its length and trailer byte, before it is validated.
 constexpr unsigned wire_version(const std::uint8_t* w, std::size_t n) {
     if (n == kToolWireV1) return 1;
     if (n == kToolWireV2) return w[3 + kToolCellBytes * kToolCells] == 2 ? 2 : 0;
-    if (n >= kToolWireV3 && n <= kToolWireBytes && (n - kToolWireV3) % 2 == 0 && w[3 + kToolCellBytes * kToolCells] == 3 &&
-        w[3 + kToolCellBytes * kToolCells + 10] == (n - kToolWireV3) / 2)
-        return 3;
+    if (n < kToolWireV3 || n > kToolWireBytes) return 0;
+    const std::uint8_t ver = w[3 + kToolCellBytes * kToolCells];
+    const std::size_t tail = n - kToolWireV3 - (ver == 4 ? kToolProv : 0);
+    if ((ver == 3 || (ver == 4 && n >= kToolWireV3 + kToolProv)) && tail % 2 == 0 && tail / 2 <= kToolExtMax &&
+        w[3 + kToolCellBytes * kToolCells + 10] == tail / 2)
+        return ver;
     return 0;
+}
+// The long counts of a version 3 or 4 record.
+constexpr std::size_t ext_count(const std::uint8_t* w, std::size_t n) { return wire_version(w, n) >= 3 ? w[3 + kToolCellBytes * kToolCells + 10] : 0; }
+// Makes the record in w[0, n) (version 3, from to_wire / wire_from_aggs) version 4 with `prov` behind it; the new length (n when it is not v3).
+constexpr std::size_t put_prov(ToolWire& w, std::size_t n, std::span<const std::uint8_t> prov) {
+    if (wire_version(w.data(), n) != 3 || prov.size() != kToolProv || n + kToolProv > w.size()) return n;
+    w[3 + kToolCellBytes * kToolCells] = 4;
+    for (std::size_t i = 0; i < kToolProv; ++i) w[n + i] = prov[i];
+    return n + kToolProv;
+}
+// The provenance record of a version 4 record (empty for an older one).
+constexpr std::span<const std::uint8_t> wire_prov(const std::uint8_t* w, std::size_t n) {
+    if (wire_version(w, n) != 4) return {};
+    return {w + n - kToolProv, kToolProv};
 }
 // The cell's long count: fails above 255, from the tail of a version 3 record (0 when it has none).
 constexpr std::uint16_t get_fails_hi(const std::uint8_t* w, std::size_t n, std::size_t i) {
-    if (wire_version(w, n) != 3) return 0;
     const std::size_t o = 3 + kToolCellBytes * kToolCells + 11;
-    for (std::size_t k = 0; k < (n - kToolWireV3) / 2; ++k)
+    for (std::size_t k = 0, e = ext_count(w, n); k < e; ++k)
         if (w[o + 2 * k] == i) return static_cast<std::uint16_t>(w[o + 2 * k + 1] << 8);
     return 0;
 }
@@ -238,13 +257,13 @@ constexpr unsigned get_fails(const std::uint8_t* w, std::size_t n, std::size_t i
 }
 // The sequence number of a version 3 record (0 for an older one).
 constexpr std::uint16_t get_seq(const std::uint8_t* w, std::size_t n) {
-    if (wire_version(w, n) != 3) return 0;
+    if (wire_version(w, n) < 3) return 0;
     const std::size_t o = 3 + kToolCellBytes * kToolCells + 8;
     return static_cast<std::uint16_t>(w[o] | (w[o + 1] << 8));
 }
 // Sets the sequence number of a version 3 record in place (the store numbers the sections it keeps).
 constexpr void put_seq(std::uint8_t* w, std::size_t n, std::uint16_t seq) {
-    if (wire_version(w, n) != 3) return;
+    if (wire_version(w, n) < 3) return;
     const std::size_t o = 3 + kToolCellBytes * kToolCells + 8;
     w[o] = static_cast<std::uint8_t>(seq & 0xFF); w[o + 1] = static_cast<std::uint8_t>(seq >> 8);
 }
@@ -258,9 +277,9 @@ constexpr bool wire_valid(const std::uint8_t* w, std::size_t n) {
         const std::size_t o = 3 + kToolCellBytes * kToolCells;
         if ((static_cast<std::uint16_t>(w[o + 1] | (w[o + 2] << 8)) & ~pdspec::kFamAll) || w[o + 3] > pdspec::kCableRefused) return false;
     }
-    if (ver == 3) {
+    if (ver >= 3) {
         const std::size_t o = 3 + kToolCellBytes * kToolCells + 11;
-        for (std::size_t k = 0; k < (n - kToolWireV3) / 2; ++k)
+        for (std::size_t k = 0, e = ext_count(w, n); k < e; ++k)
             if (w[o + 2 * k] >= kToolCells || w[o + 2 * k + 1] == 0) return false;
     }
     for (std::size_t i = 0; i < cells; ++i) {
@@ -281,7 +300,8 @@ constexpr bool from_wire(const std::uint8_t* w, std::size_t n, ToolResult& r) {
     r.meta = {};
     if (ver >= 2) {
         const std::size_t o = 3 + kToolCellBytes * kToolCells;
-        r.meta.ver = static_cast<std::uint8_t>(ver); r.meta.families = static_cast<std::uint16_t>(w[o + 1] | (w[o + 2] << 8)); r.meta.cable_id = w[o + 3];
+        // v4 adds the provenance only: the cells read as v3 (the QR record keeps its form)
+        r.meta.ver = static_cast<std::uint8_t>(ver > 3 ? 3 : ver); r.meta.families = static_cast<std::uint16_t>(w[o + 1] | (w[o + 2] << 8)); r.meta.cable_id = w[o + 3];
         r.meta.cable_ma50 = w[o + 4]; r.meta.cable_mv1000 = w[o + 5]; r.meta.rev = w[o + 6]; r.meta.notes = w[o + 7];
         r.meta.seq = get_seq(w, n);
     } else {

@@ -147,7 +147,7 @@ void long_counts_past_the_room_saturate() {
     }
     specsec::ToolWire w{};
     const std::size_t n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false);
-    CHECK_EQ(n, specsec::kToolWireBytes);
+    CHECK_EQ(n, specsec::kToolWireBytes - specsec::kToolProv);   // the longest v3 record (v4 adds the provenance)
     CHECK_COND(specsec::wire_valid(w.data(), n));
     std::size_t big = 0, sat = 0;
     for (std::size_t i = 0; i < specsec::kToolCells; ++i) {

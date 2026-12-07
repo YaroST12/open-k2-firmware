@@ -72,6 +72,28 @@ bool Store::list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const
            side_decode(steps_buf().first(n), fp, sid, t) && fp == idx_[unsigned(i)].fp;
 }
 
+bool Store::prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const {
+    ensure();
+    const int i = by_no(card_no);
+    if (i < 0) return false;
+    if (prov_on_ && tag_no_ == card_no) { std::copy(prov_.begin(), prov_.end(), out.begin()); return true; }   // not written yet
+    if (idx_[unsigned(i)].staged) return false;
+    std::size_t n = 0;
+    if (db_.get(std::uint16_t(card_no | kSideKeyBit), steps_buf(), n, pack_work()) != packstore::Err::Ok) return false;
+    const auto p = side_prov(steps_buf().first(n), idx_[unsigned(i)].fp);
+    if (p.empty()) return false;
+    std::copy(p.begin(), p.end(), out.begin());
+    return true;
+}
+
+bool Store::spec_prov(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const {
+    const auto b = spec_blob(card_no, steps_buf());
+    const auto p = specsec::wire_prov(b.data(), b.size());
+    if (p.size() != out.size()) return false;
+    std::copy(p.begin(), p.end(), out.begin());
+    return true;
+}
+
 std::size_t Store::group(std::uint16_t card_no, std::span<std::uint16_t> out) const {
     ensure();
     const int i = by_no(card_no);
@@ -118,8 +140,9 @@ Err Store::put(Card& c) {
     return put(c, prev, had);
 }
 
-Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list) {
-    const std::size_t n = prepare(c, prev, had, blk);
+Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list,
+               std::span<const std::uint8_t> prov) {
+    const std::size_t n = prepare(c, prev, had, blk, prov);
     if (n == 0) return Err::Invalid;
     const bool keep_old_steps = had && same_results(prev, c);
     if (const Err e = commit(c.card_no, n); e != Err::Ok) return e;
@@ -138,11 +161,12 @@ Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk
     return Err::Ok;
 }
 
-Err Store::stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list) {
+Err Store::stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list,
+                 std::span<const std::uint8_t> prov) {
     // One run file: a card still staged from an earlier run (no quiet link since) goes into the database first.
     if (staged())
         if (const Err e = merge(); e != Err::Ok) return e;
-    const std::size_t n = prepare(c, prev, had, blk);
+    const std::size_t n = prepare(c, prev, had, blk, prov);
     if (n == 0) return Err::Invalid;
     const bool keep_old_steps = had && same_results(prev, c);
     const auto rec = rec_buf().first(n);
@@ -319,7 +343,7 @@ Err Store::drop_entry(unsigned i) {
         const packstore::Err ec = db_.remove(std::uint16_t(e.card_no | kSideKeyBit), pack_work());
         if (ec != packstore::Err::Ok && ec != packstore::Err::NotFound) return err_of(ec);
     }
-    if (e.card_no == tag_no_) tag_pending_ = false;
+    if (e.card_no == tag_no_) tag_pending_ = prov_on_ = false;
     idx_[i] = idx_[--n_];
     if (e.card_no == last_spec_no_) valid_ = false;   // the next newest section is found again
     return Err::Ok;
@@ -328,6 +352,7 @@ Err Store::drop_entry(unsigned i) {
 Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (seed.id.fp == 0 || !specsec::wire_valid(blob.data(), blob.size())) return Err::Invalid;
     flush_tag();
+    prov_on_ = false;   // the section carries its own; the card's sidecar keeps the charger test's
     ensure();
     int i = find_entry(seed.id);
     std::uint16_t no;
@@ -345,7 +370,7 @@ Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (no >= kSpecKeyBit) return Err::Invalid;
     seed.card_no = no;
     std::memcpy(steps_buf().data(), blob.data(), blob.size());
-    const bool numbered = specsec::wire_version(blob.data(), blob.size()) == 3;
+    const bool numbered = specsec::wire_version(blob.data(), blob.size()) >= 3;
     std::uint16_t seq = std::uint16_t(last_spec_seq_ + 1);
     if (seq == 0) seq = 1;   // 0 = an older section without a number
     if (numbered) specsec::put_seq(steps_buf().data(), blob.size(), seq);
@@ -486,9 +511,11 @@ void Store::set_tag(const Identity& id) {
 // the sidecar record and the group cap follow in flush_tag() from the idle poll. The card file is the only write of the save; a power
 // cut before the flush leaves a card without its tag, an untagged lead the next run of its list adopts.
 Err Store::apply_tag(std::uint16_t no) {
-    if (tag_sid_ == 0 || tag_no_ != no) return Err::Ok;
+    if (tag_no_ != no || (tag_sid_ == 0 && !prov_on_)) return Err::Ok;
     const int i = by_no(no);
     if (i < 0) return Err::Ok;
+    if (prov_on_) tag_pending_ = true;   // a re-run of the same list still writes its provenance
+    if (tag_sid_ == 0) return Err::Ok;
     Ent& e = idx_[unsigned(i)];
     const std::uint16_t lh = list_hash(tag_);
     if (!(e.sid == tag_sid_ && e.lh == lh && e.cls == tag_.cls && e.w == tag_.w)) {
@@ -503,17 +530,38 @@ Err Store::apply_tag(std::uint16_t no) {
 Err Store::flush_tag() {
     if (!tag_pending_) return Err::Ok;
     tag_pending_ = false;
+    const bool with = prov_on_;
+    prov_on_ = false;
     ensure();
     const int i = by_no(tag_no_);
-    if (i < 0 || tag_sid_ == 0) return Err::Ok;
+    if (i < 0 || (tag_sid_ == 0 && !with)) return Err::Ok;
     Ent& e = idx_[unsigned(i)];
     const std::uint16_t no = tag_no_;
-    std::array<std::uint8_t, kSideMax> b;
-    const std::size_t n = side_encode(e.fp, tag_sid_, tag_, b);
-    if (const packstore::Err pe = db_.put(std::uint16_t(no | kSideKeyBit), std::span<const std::uint8_t>(b.data(), n), pack_work()); pe != packstore::Err::Ok) {
-        e.sid = 0;   // not on flash: the entry stays an untagged card
+    // Built in the steps buffer (the packstore's work area is separate), so the save path's stack holds no sidecar.
+    const auto b = steps_buf();
+    std::size_t on = 0;
+    const bool old = db_.get(std::uint16_t(no | kSideKeyBit), b, on, pack_work()) == packstore::Err::Ok;
+    std::size_t n = 0;
+    if (tag_sid_ == 0) {   // no list this run: a stored list keeps its place and takes the provenance; none: the provenance alone
+        static constexpr ListTag kNoList{};
+        const int r = old ? side_with_prov(b, on, e.fp, prov_) : 0;
+        if (r < 0) return Err::Ok;   // a legacy v1 list of this card: left as it is
+        n = r > 0 ? std::size_t(r) : side_encode(e.fp, 0, kNoList, b, prov_);
+    } else {
+        std::array<std::uint8_t, kSideProv> keep{};
+        std::span<const std::uint8_t> pv;
+        if (with) pv = prov_;
+        else if (const auto sp = old ? side_prov(b.first(on), e.fp) : std::span<const std::uint8_t>{}; !sp.empty()) {   // the stored run's stays
+            std::copy(sp.begin(), sp.end(), keep.begin());
+            pv = keep;
+        }
+        n = side_encode(e.fp, tag_sid_, tag_, b, pv);
+    }
+    if (const packstore::Err pe = db_.put(std::uint16_t(no | kSideKeyBit), b.first(n), pack_work()); pe != packstore::Err::Ok) {
+        if (tag_sid_ != 0) e.sid = 0;   // not on flash: the entry stays an untagged card
         return err_of(pe);
     }
+    if (tag_sid_ == 0) return Err::Ok;
     e.sid = tag_sid_; e.lh = list_hash(tag_); e.w = tag_.w; e.cls = tag_.cls;
     // At most kMaxLists lists: the oldest of the others goes, never the lead and never the one just saved.
     while (group_size(tag_sid_) > kMaxLists) {
@@ -623,7 +671,7 @@ void Store::ensure() const {
             const int i = by_no(std::uint16_t(key & ~kSideKeyBit));
             ListTag t;
             std::uint32_t fp = 0, sid = 0;
-            if (i >= 0 && side_decode(rec, fp, sid, t) && fp == idx_[unsigned(i)].fp) {
+            if (i >= 0 && side_decode(rec, fp, sid, t) && fp == idx_[unsigned(i)].fp && sid != 0) {   // sid 0: a provenance-only sidecar
                 Ent& e = idx_[unsigned(i)];
                 e.sid = sid; e.lh = list_hash(t); e.w = t.w; e.cls = t.cls;
             }
@@ -653,13 +701,15 @@ void Store::ensure() const {
     valid_ = true;
 }
 
-[[gnu::noinline]] std::size_t Store::prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk) {
+[[gnu::noinline]] std::size_t Store::prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const std::uint8_t> prov) {
     had = false;
     if (c.id.fp == 0) return 0;
     flush_tag();   // the last run's tag first: tag_ is about to name this run
     ensure();
     const int i = find_entry(c.id);
     set_tag(c.id);
+    prov_on_ = prov.size() == prov_.size();
+    if (prov_on_) std::copy(prov.begin(), prov.end(), prov_.begin());
     if (i >= 0) {
         c.id.fp = idx_[unsigned(i)].fp;   // joined by the alternate: the card keeps the fingerprint it was stored under
         had = load(idx_[unsigned(i)], prev);   // rec_buf() holds the stored record now

@@ -8,6 +8,7 @@
 
 #include "k2/core/log.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
+#include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/core/loop_guard.hpp"
@@ -684,9 +685,14 @@ void PdSpecSession::yield_record() {
 }
 
 // The wire (up to 622 B) in a frame of its own, below the seed card's: one frame stays under the stack gate's limit.
-[[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta) {
+// The section carries its provenance (version 4): this build and the cable the charger saw (spoof_id: the built-in id + 1, else 0 and the clone).
+[[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta, bool spoof,
+                                                   std::uint8_t spoof_id, std::uint16_t clone) {
     std::array<std::uint8_t, specsec::kToolWireBytes> w;
-    const std::size_t n = specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta);
+    std::size_t n = specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta);
+    std::array<std::uint8_t, provenance::kBytes> prov;
+    provenance::capture(spoof, spoof_id, clone, prov);
+    n = specsec::put_prov(w, n, prov);
     return report_card::hw::put_spec(seed, std::span<const std::uint8_t>(w.data(), n));
 }
 
@@ -719,7 +725,10 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     const report_card::Context cx = report_card::hw::context();
     seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
     report_card::set_auto_name(seed, mfr_);
-    const report_card::Err e = put_wire(seed, *engine_, meta());
+    const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;   // present_cable()'s choice
+    const std::uint8_t spoof_id = pick == sc::kPick5A ? 1 : pick == sc::kPickEpr ? 2 : pick >= sc::kPickBuiltin && pick < sc::kPickSaved ? std::uint8_t(pick - sc::kPickBuiltin + 1) : 0;
+    const std::uint16_t clone = pick >= sc::kPickSaved ? std::uint16_t(pick - sc::kPickSaved) : 0;
+    const report_card::Err e = put_wire(seed, *engine_, meta(), spoofed(), spoof_id, clone);
 
     if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
     save_ = e == report_card::Err::Ok ? Save::Saved : Save::Failed;
