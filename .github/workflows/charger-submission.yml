@@ -18,6 +18,7 @@ jobs:
   preview:
     if: github.event.action != 'labeled' && contains(github.event.issue.labels.*.name, 'charger-submission')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       issues: write
@@ -40,6 +41,7 @@ jobs:
   publish:
     if: github.event.action == 'labeled' && github.event.label.name == 'approved' && contains(github.event.issue.labels.*.name, 'charger-submission')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       issues: write

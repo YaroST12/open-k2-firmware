@@ -56,6 +56,9 @@ export function check(buf, root) {
   try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: ["the attachment is not JSON"] }; }
   const errors = F.validate(sub);
   if (errors.length) return { ok: false, sha, errors };
+  try { return merged(sub, sha, root); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
+}
+function merged(sub, sha, root) {
   const slug = F.slugOf(sub.lists[0].card);
   if (!F.SLUG.test(slug) || slug.length > 60) return { ok: false, sha, errors: ["no usable folder name from the card title"] };
   const dest = path.join(root, DATA, slug, F.FILE);
@@ -72,8 +75,10 @@ export function check(buf, root) {
   }
   const errs = F.validate(file);
   if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
-  try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); } catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, slug, dest, file, actions, sub };
+  let row;
+  try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
+  catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
+  return { ok: true, sha, slug, dest, file, actions, sub, row };
 }
 
 export function previewBody(c) {
@@ -81,7 +86,7 @@ export function previewBody(c) {
     return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 160)).join("\n") +
       "\n\nAttach a file saved by the dashboard's Publish button (edit the issue to replace it).";
   }
-  const row = R.chargerRow(clone(c.sub)), e0 = c.sub.lists[0];
+  const row = c.row, e0 = c.sub.lists[0];
   const act = c.actions.map((a) => (a.kind === "new" ? "new file" : (a.kind === "add" ? "adds list " : "replaces list ") + code(a.fp))).join("; ");
   return MARK + "sha256=" + c.sha + " -->\n**Charger file preview**\n\n" + [
     "Charger: " + code(row.name),
@@ -101,7 +106,8 @@ export function previewBody(c) {
 
 // The newest preview the workflow itself wrote: its sha256, or null (none yet, or the newest says the file is bad).
 export function approvedSha(comments) {
-  const own = comments.filter((c) => c.user && c.user.login === BOT && c.user.type === "Bot" && String(c.body || "").startsWith(MARK));
+  const own = comments.filter((c) => c.user && c.user.login === BOT && c.user.type === "Bot" && String(c.body || "").startsWith(MARK) &&
+                                   !String(c.body).startsWith(MARK + "refused"));   // a refusal says nothing about the file
   if (!own.length) return null;
   const m = /^<!-- k2-charger-preview sha256=([0-9a-f]{64}) -->/.exec(own[own.length - 1].body);
   return m ? m[1] : null;
@@ -197,9 +203,11 @@ export async function run(w) {
     try { await w.git(["push", "--quiet", "origin", "HEAD:main"]); }
     catch (e) { if (attempt === 2) throw e; continue; }
     const sha = await w.git(["rev-parse", "HEAD"]);
-    await say("Published in https://github.com/" + w.repo + "/commit/" + sha + " (" + code(rel) + "). The site updates in a few minutes.");
     // a push made with the workflow token starts no workflow; a dispatch does
-    await w.api("POST", "/actions/workflows/pages.yml/dispatches", { ref: "main" });
+    let site = "The site updates in a few minutes.";
+    try { await w.api("POST", "/actions/workflows/pages.yml/dispatches", { ref: "main" }); }
+    catch (e) { site = "The site rebuild did not start: run the pages workflow on main."; }
+    await say("Published in https://github.com/" + w.repo + "/commit/" + sha + " (" + code(rel) + "). " + site);
     done = sha;
   }
   await w.api("PATCH", "/issues/" + no, { state: "closed", state_reason: "completed" });

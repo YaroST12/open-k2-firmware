@@ -168,6 +168,29 @@ test("approved refuses: a file swapped after the preview, no preview, a forged p
   assert.equal(gitIn(r.origin, ["rev-parse", "main"]), head0, "nothing pushed");
 });
 
+test("a refusal does not hide the preview before it; a card the renderer cannot read is an error comment", async () => {
+  const buf = fx("bench-100w"), pv = "<!-- k2-charger-preview sha256=" + sha(buf) + " -->";
+  const bot = (body) => ({ user: { login: S.BOT, type: "Bot" }, body });
+  assert.equal(S.approvedSha([bot(pv), bot("<!-- k2-charger-preview refused -->\nNot published")]), sha(buf));
+  assert.equal(S.approvedSha([bot(pv), bot("<!-- k2-charger-preview error -->")]), null);
+  const f = JSON.parse(buf);
+  f.lists[0].card.ranges = "x"; f.lists[0].card.groups = 5; f.lists[0].card.brand = 7;   // wrong inner types
+  const r = repo("odd"), w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) });
+  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(URL1), sender: { login: "a" } } }));
+  assert.equal(said(w).length, 1, "one comment, no crash");
+  if (!out.preview) assert.match(said(w)[0], /cannot be published/);
+});
+
+test("a failed site dispatch still closes the issue and says so", async () => {
+  const r = repo("nodispatch"), buf = fx("bench-100w"), w = world(r.dir, { [URL1]: buf }), api = w.api;
+  w.api = async (m, p, b) => { if (p.includes("/dispatches")) throw new Error("403"); return api(m, p, b); };
+  const ev = (action, extra) => Object.assign({ action, issue: issue(URL1), sender: { login: "maint" } }, extra);
+  await S.run(Object.assign(w, { mode: "preview", event: ev("opened") }));
+  assert.equal((await S.run(Object.assign(w, { mode: "commit", event: ev("labeled", { label: { name: S.APPROVED } }) }))).committed, true);
+  assert.match(said(w).at(-1), /did not start/);
+  assert.ok(w.calls.some((c) => c[0] === "PATCH" && c[2].state === "closed"));
+});
+
 test("the committed file is what chargerfile.merge makes and passes its validator", () => {
   const f = JSON.parse(fx("pocket-30w"));
   const c = S.check(Buffer.from(JSON.stringify(f)), path.join(tmp, "nothing-here"));

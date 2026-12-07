@@ -95,7 +95,10 @@ test("Publish downloads the card's charger file and opens the prefilled issue", 
 });
 
 test("a blocked pop-up leaves the issue link in the panel", { skip, timeout: 60000 }, async () => {
-  await ev("__pub.block = true; __pub.downloads.length = 0; __pub.opened.length = 0");
+  await page.goto(srv.url + "?fresh=1#cards");   // a fresh page (a hash change alone keeps it): the link must come from this press
+  await page.until("!!window.__pub", 5000, "the page");
+  assert.equal(await ev("!!document.getElementById('cd-issue')"), false);
+  await ev("__pub.block = true");
   await pick(3);
   await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
   await page.until("__pub.downloads.length === 1", 8000, "the download");
