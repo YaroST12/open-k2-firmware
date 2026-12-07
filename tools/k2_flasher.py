@@ -454,6 +454,18 @@ def holds_new_volume(flash):
     return False
 
 
+ROUND_TRIP_WARNING = (
+    f"WARNING: the original firmware's area (0x{NVRAM_START:08X}..) overlaps this firmware's file system "
+    f"(0x{FS_START:08X}..0x{FS_END:08X}). The next flash of this firmware wipes that file system (cards, "
+    "settings, logs); the backup that flash takes first keeps a copy.")
+
+
+def wipe_line(sectors):
+    """The flash erased the volume (the original firmware had run over it)."""
+    return (f"WARNING: file system wiped: the original firmware had run over it, so {sectors} sectors from "
+            f"0x{FS_START:08X} were erased; cards and settings start empty (the backup keeps the old content)")
+
+
 def is_our_firmware(app):
     """Our builds carry the "K2FW" version record (FWID_OFFSET); the original firmware does not."""
     return fwid_text(app[FWID_OFFSET:FWID_OFFSET + FWID_SIZE]) is not None
@@ -700,6 +712,7 @@ class K2Updater:
         self.stage = "idle"
         self.used = False
         self.wiped = 0                       # volume sectors flash() erased (the original firmware ran over the volume)
+        self.kept = None                     # why flash() of ours left the volume as it was
 
     def _stage(self, name, cur=0, tot=0):
         self.stage = name
@@ -1008,6 +1021,9 @@ class K2Updater:
             # restore-native round trip), so the volume goes first, before the app is touched; the app formats it.
             if is_our_firmware(checked.app) and ident.original_installed:
                 self._wipe_volume()
+            elif is_our_firmware(checked.app):
+                self.kept = ("the installed app is this firmware" if ident.fwid else
+                             "the installed app is not committed, so it is not known to be the original firmware")
 
             # 1. Progressive Erase
             total_sectors = len(checked.erase_addresses)
@@ -1417,6 +1433,8 @@ def flash_with_backup(updater, fw, backup_dir, no_backup=False, auto_reboot=True
     for going back to the original firmware; any sector it cannot restore stops the flash.
     """
     out = out if out is not None else sys.stdout
+    if native is not None or not is_our_firmware(fw.app):
+        print(ROUND_TRIP_WARNING, file=out)
     if no_backup:
         print("WARNING: flashing without a backup. The flash erases the firmware that is on this K2 now, "
               "and without a backup it cannot be brought back.", file=out)
@@ -1443,7 +1461,33 @@ def flash_with_backup(updater, fw, backup_dir, no_backup=False, auto_reboot=True
         if any(r["result"] == "refused" for r in rows):
             raise UpgradeError("native-restore", "the bootloader did not take every native sector, so the firmware "
                                                  "was not flashed; the K2 stays in the bootloader")
-    return updater.flash(fw, auto_reboot=auto_reboot)
+    ident = updater.flash(fw, auto_reboot=auto_reboot)
+    if updater.wiped:
+        print(wipe_line(updater.wiped), file=out)
+    elif updater.kept:
+        print(f"File system kept: {updater.kept}.", file=out)
+    if not auto_reboot:
+        print("Not rebooted (--no-reboot): the K2 stays in the bootloader.", file=out)
+    return ident
+
+
+def restore_native_cli(updater, native, no_reboot=False, out=None, err=None):
+    """restore-native on a K2 in the bootloader; 1 when a sector was refused (then no reboot)."""
+    out, err = out or sys.stdout, err or sys.stderr
+    print(ROUND_TRIP_WARNING, file=out)
+    print(f"Writing the native area back from {native.source}", file=out)
+    rows = updater.restore_native(native)
+    print(native_summary(rows, native), file=out)
+    if any(r["result"] == "refused" for r in rows):
+        print("error: the bootloader refused native sectors (listed above); not rebooted, the K2 stays in "
+              "the bootloader", file=err)
+        return 1
+    if no_reboot:
+        print("Not rebooted (--no-reboot): the K2 stays in the bootloader.", file=out)
+    else:
+        updater.protocol.command(23)
+        print("Reboot sent.", file=out)
+    return 0
 
 
 def build_parser():
@@ -1640,9 +1684,6 @@ def run(args, log):
             bdir = Path(args.backup_dir) if args.backup_dir else default_backup_dir()
             ident = flash_with_backup(updater, fw, bdir, no_backup=args.no_backup, auto_reboot=not args.no_reboot,
                                       native=native)
-            if updater.wiped:
-                print(f"The original firmware ran over the volume: {updater.wiped} sectors from 0x{FS_START:08X} erased, "
-                      "the K2 formats it on boot (the backup keeps the old content)")
             print(f"\nFlashing completed and verified! {upgrade_line(ident.current_version, fw.version)}")
 
             if args.monitor and not args.no_reboot:
@@ -1665,14 +1706,9 @@ def run(args, log):
                     mon_transport.close()
 
         elif args.command == "restore-native":
-            print(f"Writing the native area back from {native.source}")
-            rows = updater.restore_native(native)
-            print(native_summary(rows, native))
-            if any(r["result"] == "refused" for r in rows):
-                sys.exit(1)
-            if not args.no_reboot:
-                proto.command(23)
-                print("Device rebooted.")
+            code = restore_native_cli(updater, native, args.no_reboot)
+            if code:
+                sys.exit(code)
 
         elif args.command == "reboot":
             print(f"Sending reboot command to K2 at {transport.path.decode('latin1', errors='replace')}...")

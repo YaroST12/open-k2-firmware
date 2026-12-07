@@ -7,10 +7,12 @@ restore-native round trip leaves our littlefs superblock (below 0x080E0000) in p
 volume whose files pointed at overwritten blocks (K2 2026-12-07, a card store file read as 571 bytes of 0xFF). Flashing our
 firmware over the original (a committed app without the "K2FW" record) erases the volume first; the app formats it.
 """
+import io
 import re
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -96,6 +98,58 @@ class Wipe(unittest.TestCase):
     def test_the_identity_names_the_original(self):
         self.assertTrue(kf.K2Updater(FakeBoot(after_round_trip()))._identify().original_installed)
         self.assertFalse(kf.K2Updater(FakeBoot(installed(original_flash(), record=FULL)))._identify().original_installed)
+
+
+
+class Loud(unittest.TestCase):
+    """Every wipe, keep, skip and refusal says so."""
+
+    def say(self, img, fw_record=FULL, auto_reboot=False):
+        out = io.StringIO()
+        up = kf.K2Updater(FakeBoot(img))
+        kf.flash_with_backup(up, kf.Firmware.from_app(app_with_record(fw_record)), None, no_backup=True,
+                             auto_reboot=auto_reboot, out=out)
+        return out.getvalue()
+
+    def test_the_wipe_is_a_warning(self):
+        text = self.say(after_round_trip())
+        self.assertRegex(text, r"(?m)^WARNING: file system wiped: .* 89 sectors from 0x080CB000")
+        self.assertIn("Not rebooted (--no-reboot)", text)
+        self.assertNotIn(kf.ROUND_TRIP_WARNING, text)
+
+    def test_a_kept_volume_says_why(self):
+        self.assertIn("File system kept: the installed app is this firmware.",
+                      self.say(installed(ours_over(original_flash()), record="1.4.1-3-abcdef12"), auto_reboot=True))
+        self.assertIn("not committed, so it is not known to be the original",
+                      self.say(installed(ours_over(original_flash()), committed=False)))
+
+    def test_flashing_the_original_warns_about_the_overlap(self):
+        text = self.say(installed(ours_over(original_flash()), record=FULL), fw_record=None)
+        self.assertIn(kf.ROUND_TRIP_WARNING, text)
+        self.assertNotIn("File system", text)
+
+    def restore(self, rows, no_reboot=False):
+        sent = []
+        up = SimpleNamespace(restore_native=lambda nb: rows, protocol=SimpleNamespace(command=sent.append))
+        out, err = io.StringIO(), io.StringIO()
+        code = kf.restore_native_cli(up, kf.NativeBackup(b"\xff" * 0x20000, "bk"), no_reboot, out, err)
+        return code, out.getvalue(), err.getvalue(), sent
+
+    def test_restore_native_warns_then_reboots(self):
+        code, out, err, sent = self.restore([{"addr": kf.NVRAM_START, "result": "restored"}])
+        self.assertEqual((code, sent, err), (0, [23], ""))
+        self.assertTrue(out.startswith(kf.ROUND_TRIP_WARNING))
+        self.assertIn("Reboot sent.", out)
+
+    def test_restore_native_refusal_says_why_and_stays(self):
+        code, out, err, sent = self.restore([{"addr": kf.NVRAM_START, "result": "refused", "detail": "x"}])
+        self.assertEqual((code, sent), (1, []))
+        self.assertIn("refused native sectors", err)
+
+    def test_restore_native_no_reboot_says_so(self):
+        code, out, _, sent = self.restore([{"addr": kf.NVRAM_START, "result": "same"}], no_reboot=True)
+        self.assertEqual((code, sent), (0, []))
+        self.assertIn("Not rebooted (--no-reboot)", out)
 
 
 class Layout(unittest.TestCase):
