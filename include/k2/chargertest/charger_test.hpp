@@ -231,6 +231,9 @@ inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
 // A non-PD row's hold (the HoldMs knob default), counted from the band's stable start: the row passes once its band has held this
 // long (8474 soak rows, 0 verdicts changed in the second half of the old 1000 ms hold). PD rows keep kHoldMs, their capture's floor.
 inline constexpr uint32_t kLegacyHoldMs = 500;
+// A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
+// cuts its output after our release (OnePlus PD-silent output-off) is caught at 5 V, not inside the row (coordinator 2026-12-08).
+inline constexpr uint32_t kLegacyBaselineMinMs = 300;
 // The four waits above plus the row Hold are switchable at run time (Cmd::Lab kLabTune, `k2_remote charger-legacy-tune`): RAM only, the
 // constants again at boot. quiet_ms 0 starts the first handshake as soon as VBUS is steady at 5 V, caps still arriving or not.
 // Chain is a level, not a time: 0 = every legacy row opens its own session as before, 1 = the SCP rows of a unit retarget one session

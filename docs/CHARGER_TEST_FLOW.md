@@ -50,7 +50,9 @@ another. The runner does this:
   re-attach between them.
 - Between two Legacy units: the release drives D+/D- to 0 V, then Hi-Z; VBUS must be back at 5 V and the line PD-quiet,
   then the next handshake starts `kLegacyGapMs` (500 ms) after the release at the earliest (a >5 V row's 500 ms settle back
-  at 5 V already spends it; the engine's own RedetectHold guards the detection too). AFC has no wait of its own.
+  at 5 V already spends it; the engine's own RedetectHold guards the detection too), and never under a 300 ms Baseline
+  (`kLegacyBaselineMinMs`). AFC has no wait of its own. The Review estimate counts a D+/D- row as its hold + 400 ms and a
+  chained Legacy unit as its gap, not a detach and attach.
 - A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob); PD rows hold 1000 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle; the 200 ms wait after a
@@ -74,7 +76,7 @@ another. The runner does this:
   card show the row dim with a neutral "Class A" chip (QC3B: one dim "Class A" word for the whole ramp once no level failed,
   its 5/12 V passes being plain QC3), the group stays Pass on its Class A rows, every "Class A only" step counts as not
   offered (never a skip), and the host summary never counts it as a failure. A Class B charger that reaches 20 V shows a
-  normal pass.
+  normal pass; its chips read low to high (5V 12V 20V) on the K2, the cards and the web, the Steps list in plan order.
 - The legacy/QC section of the results and of the report card shows a passive "QC4+" / "QC5" label from the card's facts
   (Qualcomm VID plus a PPS range; QC5 at 100 W or more). It never changes what the test does.
 - The shared session is kept only while the line stays PD-quiet at 5 V. If PD traffic returns, or VBUS leaves 5 V,

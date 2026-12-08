@@ -964,6 +964,7 @@ uint32_t layout_sig(std::span<const Step> rows) {
 }
 }
 UnitList unit_order(const Options& o) { return resolve(o); }
+constexpr uint32_t kLegacyRowMs = 400;
 Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
     Summary out;
     in.epr_info = nullptr;   // a preview plans from the source list alone
@@ -977,6 +978,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
     }
     const UnitList units = resolve(o);
     uint32_t seen = 0;
+    bool chained = false;   // the previous unit was Legacy and the next one rides its attach (continue_legacy)
     auto count = [&](const Step& s) {
         if (out.total >= kMaxSteps) return;   // the Runner's add() drops past kMaxSteps: the preview counts the same rows
         // The Xiaomi chain row sends nothing: it counts as a test only on a source that lists SVID 0x2717 (its modes are found at
@@ -986,13 +988,20 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
         if (s.verdict == Verdict::Skip || no_chain) ++out.skipped;
         else {
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
-            out.estimate_ms += kHoldMs + 1000;
+            const bool legacy = mode(unit_of(s)) == Mode::Legacy;
+            // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)
+            out.estimate_ms += legacy ? legacy_tune(LegacyKnob::HoldMs) + kLegacyRowMs : kHoldMs + 1000;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth, caps)) * kSweepPointMs;
             }
             const unsigned u = static_cast<unsigned>(unit_of(s));
-            if (!(seen & (1u << u))) { seen |= 1u << u; out.estimate_ms += 4000; }   // one detach + attach per unit
+            if (!(seen & (1u << u))) {   // one detach + attach per unit; a Legacy unit after a Legacy unit only waits its gap
+                seen |= 1u << u;
+                if (legacy && chained) out.estimate_ms += std::max(kLegacyBaselineMinMs, legacy_tune(LegacyKnob::GapMs));
+                else out.estimate_ms += 4000 + (legacy ? legacy_tune(LegacyKnob::FirstWaitMs) : 0);
+                chained = legacy && legacy_tune(LegacyKnob::Chain);
+            }
         }
     };
     plan_units(caps, o, in, units, count);
@@ -2338,10 +2347,10 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     session_ = in.session; resets_ = link_resets(in.pd); caps_gone_ms_ = in.now;
     state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;
     // kLegacyGapMs of D+/D- discharge counted from the engine's reset (the fc release): a >5 V row's 500 ms back at 5 V already
-    // covered it, and the engine's own RedetectHold guards the next detection anyway.
+    // covered it, and the engine's own RedetectHold guards the next detection anyway. The Baseline keeps kLegacyBaselineMinMs.
     const uint32_t gap = legacy_tune(LegacyKnob::GapMs), since = fc_rel_ms_ ? in.now - fc_rel_ms_ : 0;
     fc_rel_ms_ = 0;
-    baseline_wait(gap - std::min(gap, since), in.now, pre_ms_, stable_ms_);
+    baseline_wait(std::max(kLegacyBaselineMinMs, gap - std::min(gap, since)), in.now, pre_ms_, stable_ms_);
 }
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
 void Runner::begin_detach(const Input& in) {
