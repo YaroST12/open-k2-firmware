@@ -190,10 +190,10 @@ function merged(sub, sha, root, facts, photo, fileSha) {
 const NAMES = { brand: "Brand", model: "Model name", ports: "Ports on the charger", model_no: "Model number", version: "Hardware / firmware version", link: "Link" };
 function publishedDiff(old, form, photo, oldPhotoBuf) {
   const om = old.meta || {}, fm = Object.fromEntries(Object.entries(form || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
-  const meta = Object.assign({}, om), lines = [], errors = [], vary = {};
+  const meta = Object.assign({}, om), lines = [], errors = [], vary = {}, fills = [];
   for (const k of ["brand", "model", "ports", "model_no", "version", "link"]) {
     if (fm[k] === undefined) continue;
-    if (om[k] === undefined) { meta[k] = fm[k]; if (Object.keys(om).length) lines.push(NAMES[k] + " " + code(fm[k]) + ": the published charger has none, filled in"); continue; }
+    if (om[k] === undefined) { meta[k] = fm[k]; if (Object.keys(om).length) fills.push([k, NAMES[k] + " " + code(fm[k]) + ": the published charger has none, filled in"]); continue; }
     if (fm[k] === om[k]) continue;
     if (F.VARIANT.includes(k)) { vary[k] = [fm[k], om[k]]; lines.push(NAMES[k] + " " + code(fm[k]) + " differs from the published " + code(om[k])); continue; }
     lines.push(NAMES[k] + " " + code(fm[k]) + " differs from the published " + code(om[k]));
@@ -206,9 +206,12 @@ function publishedDiff(old, form, photo, oldPhotoBuf) {
   let variant = null;
   if (Object.keys(vary).length) {
     const versions = [om.version].concat((old.lists || []).map((e) => e.meta && e.meta.variant && e.meta.variant.version)).filter(Boolean);
-    if (fm.version && !versions.includes(fm.version)) {
-      variant = {};
-      for (const k of F.VARIANT) if (vary[k] !== undefined || k === "version") variant[k] = fm[k];
+    const want = {};
+    for (const k of F.VARIANT) if (vary[k] !== undefined || (k === "version" && fm.version)) want[k] = fm[k];
+    const same = (old.lists || []).map((e) => e.meta && e.meta.variant).filter((v) => v && JSON.stringify(F.VARIANT.map((k) => v[k])) === JSON.stringify(F.VARIANT.map((k) => want[k])))[0];
+    if (same || (fm.version && !versions.includes(fm.version))) {   // a published variant again (another list, a refresh), or a new one
+      variant = Object.assign({}, same || want);
+      for (const k of F.VARIANT) if (om[k] === undefined) delete meta[k]; else meta[k] = om[k];   // the charger's own facts unchanged
       lines.push("Kept on the submitted lists as a variant (the charger's facts unchanged): " + Object.entries(variant).map(([k, v]) => NAMES[k] + " " + code(v)).join(", "));
     } else {
       errors.push("Differs from the published charger (" + Object.keys(vary).map((k) => NAMES[k] + " " + JSON.stringify(vary[k][0]) + ", published " + JSON.stringify(vary[k][1])).join("; ") +
@@ -216,6 +219,7 @@ function publishedDiff(old, form, photo, oldPhotoBuf) {
                   (versions.length ? " (published: " + versions.join(", ") + ")" : "") + "; else leave the field empty or edit by hand");
     }
   }
+  fills.forEach(([k, l]) => { if (!variant || !F.VARIANT.includes(k)) lines.unshift(l); });
   return { meta, variant, lines, errors };
 }
 

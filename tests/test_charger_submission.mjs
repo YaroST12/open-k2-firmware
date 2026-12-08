@@ -366,6 +366,29 @@ test("a re-submission: empty fields keep the published values, a new Version mak
   gitIn(r.dir, ["checkout", "-q", "main"]); gitIn(r.dir, ["pull", "-q", "origin", "main"]);
   [out, c] = await preview({ version: "V2", model_no: "B102" });
   assert.match(c, /published: V1, V2/);
+  // the same variant again: nothing new; on another port: another list of that variant
+  [out, c] = await preview({ version: "V2", model_no: "B101" });
+  assert.equal(out.duplicate, true, c);
+  assert.equal((await approve({ version: "V2", model_no: "B101", port: "C2" })).committed, true);
+  assert.deepEqual(show().lists.map((e) => [e.meta.port, (e.meta.variant || {}).version || null]), [["C1", null], ["C1", "V2"], ["C2", "V2"]]);
+});
+
+test("a variant against a charger published without a version leaves the charger's facts as they were", async () => {
+  const r = repo("variant0"), b = JSON.parse(fx("bench-100w")), one = Buffer.from(JSON.stringify({ format: 2, lists: [b.lists[0]] }));
+  const go = async (o) => {
+    const w = world(r.dir, { [URL1]: one }), ev = (a, x) => Object.assign({ action: a, issue: issue(form(URL1, o)), sender: { login: "m" } }, x);
+    await S.run(Object.assign(w, { mode: "preview", event: ev("opened") }));
+    const out = await S.run(Object.assign(w, { mode: "commit", event: ev("labeled", { label: { name: S.APPROVED } }) }));
+    gitIn(r.dir, ["checkout", "-q", "main"]); gitIn(r.dir, ["pull", "-q", "origin", "main"]);
+    return [out, said(w)[0]];
+  };
+  assert.equal((await go({ model_no: "B100" }))[0].committed, true);
+  const [out, c] = await go({ version: "V2", model_no: "B101" });
+  assert.equal(out.committed, true, c);
+  const f = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/bench-100w/charger.json"]));
+  assert.deepEqual(f.meta, { brand: "Bench", model: "100W", ports: "1C", model_no: "B100" }, "no version filled in");
+  assert.deepEqual(f.lists[1].meta.variant, { version: "V2", model_no: "B101" });
+  assert.doesNotMatch(c, /filled in/);
 });
 
 test("the label photo: PNG / JPEG / WebP by its bytes, at most 2 MB, committed as label.<ext>; another photo later is refused", async () => {
