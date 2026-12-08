@@ -15,6 +15,9 @@ What comes from where (nothing is filled in that the sources do not hold):
               flags (continuous, avs) from that plan, the programmable rows' continuity from the arrows of the run's summary text;
               a row's detail is its group's card detail when the row holds the group's verdict and reason, else 0; UFCS rows carry
               their mode (pack_ufcs_mode) from the run's own "[UFCS] cap" log lines. The rows are checked against the summary text.
+  journal     with --journal: the run journal kept on the backup's littlefs volume (format 3, tools/lfs_extract.c) after the run
+              finished; its rows must be the rebuilt rows (plan, verdict, reason) and then give detail, measured_mv and tries as the K2
+              recorded them
   pdspec      a saved PD Spec result's blob (tools/pdspec_blob.decode_blob, today's decoder); it names no fingerprint (an older build)
 
     python3 tools/charger_import.py --backup <zip> --fp 16F36DAF --stream <run stream dir> --summary <run summary .out> \
@@ -240,6 +243,58 @@ def build_steps(rows, total, card, pdos, summary, caps):
     return steps
 
 
+JR_SECTIONS = ("pd", "pps", "qc", "oem", "ext")   # charger_journal.hpp format 3 (1.0.2-128): /jr/<name>.sec, in this order
+JR_PLAN = ("alg", "group", "pos", "mv", "ma", "flags", "pdo", "verdict", "reason")   # what the stream rebuild must match
+
+
+def jr_record(b, kind):
+    """A journal record (0xA5, type, len, 0, payload, crc16 LE over bytes 0..3+len): its payload, CRC-checked."""
+    if len(b) < 6 or b[0] != 0xA5 or b[1] != kind or len(b) < 6 + b[2] or \
+            backup_cards.crc16(b[:4 + b[2]]) != int.from_bytes(b[4 + b[2]:6 + b[2]], "little"):
+        raise SystemExit(f"journal record type {kind}: bad")
+    return b[4:4 + b[2]]
+
+
+def journal_steps(d):
+    """The charger test's own rows from the run journal of the backup (tools/lfs_extract.c writes /jr/x.sec as jr_x.sec): format 3,
+    the plan order from the header; a run that did not finish, a bad CRC or a section the header does not name is refused."""
+    d = Path(d)
+    h = jr_record((d / "jr_h.rec").read_bytes(), 1)
+    if h[8] != 3:
+        raise SystemExit(f"journal format {h[8]}: only format 3 (1.0.2) is read")
+    jr_record((d / "jr_fin.rec").read_bytes(), 4)   # the run finished
+    total = int.from_bytes(h[10:12], "little")
+    rows = []
+    for n, name in enumerate(JR_SECTIONS):
+        b = (d / f"jr_{name}.sec").read_bytes()
+        cnt = int.from_bytes(h[30 + 6 * n:32 + 6 * n], "little")
+        if b[0] != n or b[1] != cnt or len(b) != 8 + 18 * cnt or backup_cards.crc16(b[:6] + b[8:]) != int.from_bytes(b[6:8], "little") \
+                or b[2:6] != h[32 + 6 * n:36 + 6 * n]:
+            raise SystemExit(f"journal section {name}: not the one its header names")
+        for i in range(cnt):
+            r = b[8 + 18 * i:26 + 18 * i]
+            u16 = lambda o: int.from_bytes(r[o:o + 2], "little")  # noqa: E731
+            rows.append({"alg": r[1], "group": r[0], "pos": r[2], "flags": r[12], "pdo": int.from_bytes(r[14:18], "little"),
+                         "verdict": r[3], "mv": u16(4), "measured_mv": u16(8), "ma": u16(6), "reason": r[10], "detail": r[11],
+                         "tries": r[13]})
+    order = list(h[60:60 + total])
+    if len(rows) != total or sorted(order) != list(range(total)):
+        raise SystemExit("journal: the plan order is not the rows")
+    return [rows[i] for i in order]
+
+
+def take_journal(steps, jr):
+    """The journal's rows replace the rebuilt ones when they are the same plan with the same results: the rebuild (stream + summary)
+    binds the journal to this card's run, the journal brings what the stream lacks (detail, measured_mv, tries)."""
+    if len(jr) != len(steps):
+        raise SystemExit(f"journal has {len(jr)} rows, the run {len(steps)}")
+    for i, (a, b) in enumerate(zip(jr, steps)):
+        bad = [k for k in JR_PLAN if a[k] != b[k]]
+        if bad:
+            raise SystemExit(f"journal row {i} is not the run's: {', '.join(f'{k} {a[k]} != {b[k]}' for k in bad)}")
+    return [{k: a[k] for k in b} for a, b in zip(jr, steps)]
+
+
 def check_against_summary(steps, summary):
     """The tally line and the per-unit row counts of the run summary must match the rows."""
     m = re.search(r"(\d+) pass, (\d+) fail, (\d+) skip", summary)
@@ -260,6 +315,7 @@ def main(argv=None):
     p.add_argument("--fp", required=True)
     p.add_argument("--stream", required=True, help="the run's stream directory (run.jsonl, log.jsonl, meta.json)")
     p.add_argument("--summary", required=True, help="the run's summary text (ct_start output)")
+    p.add_argument("--journal", help="the backup's run journal, extracted (host-build/lfs_extract <flash.bin> <dir>)")
     p.add_argument("--pdspec", help="a saved PD Spec result (format 1: blob_hex)")
     p.add_argument("--pdspec-fw", help="the firmware that ran it")
     p.add_argument("--from", dest="src", required=True)
@@ -291,6 +347,8 @@ def main(argv=None):
     summary = open(a.summary).read()
     steps = build_steps(rows, total, card, words, summary, ufcs_caps(a.stream))
     check_against_summary(steps, summary)
+    if a.journal:
+        steps = take_journal(steps, journal_steps(a.journal))
 
     mw = max(pdo_mw(w) for w in words)
     cable = card.get("cable") or {}

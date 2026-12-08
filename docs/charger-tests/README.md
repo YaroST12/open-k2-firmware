@@ -37,7 +37,8 @@ refresh without one keeps the stored run. Preview with `make site`, then serve `
 
 **Imported lists** (user 2026-12-08): a charger whose card is gone from the K2 and that cannot be tested again may get a list rebuilt
 by hand from an old K2 backup and that run's logs: `tools/backup_cards.py` lists and dumps the cards of a backup from the ring-store
-firmware (up to 1.0.3), `tools/charger_import.py` builds the entry (the card from the backup, steps from the run's stream log, the
+firmware (up to 1.0.3), `tools/charger_import.py` builds the entry (the card from the backup, steps from the run's stream log and, when a backup still
+holds it, the run journal read with `host-build/lfs_extract <flash.bin> <dir>` and passed as `--journal <dir>`, the
 list from the run's Source_Caps, a saved PD Spec blob). The entry carries `imported` (`from`, `fw`, `date`, `note`): `validate` and
 `make site` take it only whole, the page shows "Imported from older firmware logs; older test plan" on that list, and every submission
 path (Publish, the issue workflow, `charger_export.mjs`) refuses a file carrying one. A real export of the same list replaces it. The

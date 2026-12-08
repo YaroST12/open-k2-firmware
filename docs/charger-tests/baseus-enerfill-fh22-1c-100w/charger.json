@@ -222,7 +222,7 @@
      "measured_mv": 0,
      "ma": 0,
      "reason": 11,
-     "detail": 0,
+     "detail": 5,
      "tries": 0
     },
     {
@@ -236,7 +236,7 @@
      "measured_mv": 0,
      "ma": 0,
      "reason": 11,
-     "detail": 0,
+     "detail": 5,
      "tries": 0
     },
     {
@@ -264,7 +264,7 @@
      "measured_mv": 0,
      "ma": 2250,
      "reason": 11,
-     "detail": 0,
+     "detail": 5,
      "tries": 0
     },
     {
@@ -278,7 +278,7 @@
      "measured_mv": 0,
      "ma": 5000,
      "reason": 11,
-     "detail": 0,
+     "detail": 5,
      "tries": 0
     },
     {
@@ -292,7 +292,7 @@
      "measured_mv": 0,
      "ma": 4500,
      "reason": 11,
-     "detail": 0,
+     "detail": 5,
      "tries": 0
     },
     {
@@ -320,7 +320,7 @@
      "measured_mv": 0,
      "ma": 0,
      "reason": 11,
-     "detail": 0,
+     "detail": 5,
      "tries": 0
     },
     {
@@ -345,11 +345,11 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 5000,
-     "measured_mv": 0,
+     "measured_mv": 5019,
      "ma": 0,
      "reason": 11,
      "detail": 13,
-     "tries": 0
+     "tries": 3
     },
     {
      "alg": 13,
@@ -359,11 +359,11 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 5000,
-     "measured_mv": 0,
+     "measured_mv": 5019,
      "ma": 0,
      "reason": 11,
      "detail": 13,
-     "tries": 0
+     "tries": 3
     },
     {
      "alg": 15,
@@ -390,7 +390,7 @@
      "measured_mv": 0,
      "ma": 0,
      "reason": 11,
-     "detail": 0,
+     "detail": 7,
      "tries": 0
     },
     {
@@ -404,7 +404,7 @@
      "measured_mv": 0,
      "ma": 0,
      "reason": 11,
-     "detail": 0,
+     "detail": 7,
      "tries": 0
     },
     {
@@ -418,7 +418,7 @@
      "measured_mv": 0,
      "ma": 0,
      "reason": 11,
-     "detail": 0,
+     "detail": 7,
      "tries": 0
     },
     {
@@ -586,7 +586,7 @@
      "measured_mv": 19815,
      "ma": 1000,
      "reason": 0,
-     "detail": 0,
+     "detail": 161,
      "tries": 0
     },
     {
@@ -698,7 +698,7 @@
      "measured_mv": 19819,
      "ma": 1000,
      "reason": 0,
-     "detail": 0,
+     "detail": 161,
      "tries": 0
     },
     {
@@ -765,7 +765,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 20000,
-     "measured_mv": 0,
+     "measured_mv": 11958,
      "ma": 0,
      "reason": 37,
      "detail": 0,
@@ -877,7 +877,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 20000,
-     "measured_mv": 0,
+     "measured_mv": 11963,
      "ma": 0,
      "reason": 37,
      "detail": 0,
@@ -933,7 +933,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 9000,
-     "measured_mv": 0,
+     "measured_mv": 5010,
      "ma": 0,
      "reason": 33,
      "detail": 7,
@@ -2089,15 +2089,16 @@
     "caps_families": null
    },
    "imported": {
-    "from": "K2 backup 2026-11-18 (card 7) + that run's stream log + the PD Spec run of 2026-11-15",
+    "from": "K2 backups 2026-11-18 (card 7) and 2026-11-16 (the run's journal) + that run's stream log + the PD Spec run of 2026-11-15",
     "fw": "1.0.2-128-14b7b3c7",
     "date": "2026-11-16",
-    "note": "The card is the K2's own; its steps were rebuilt from the run's stream log (cards kept no steps then). No Deep graphs, no charger identity. PD Spec ran on 1.0.2-62-fdef1abd. The charger went back to the shop: no new run."
+    "note": "The card is the K2's own; its steps are the K2's run journal, kept on the first backup after the run and matched row by row against the run's stream log (cards kept no steps then). No Deep graphs, no charger identity. PD Spec ran on 1.0.2-62-fdef1abd. The charger went back to the shop: no new run."
    },
    "meta": {
     "port": "Single port",
     "other_ports": false,
-    "cable_used": "None: the K2 plugged straight into the charger"
+    "cable_used": "None: the K2 plugged straight into the charger",
+    "notes": "The charger sends 6 PDOs first and 7 (an added SPR AVS PDO) after the K2's Sink_Capabilities_Extended. The card's fingerprint is over the first list; the offers and the charger test are the second. The PD Spec run's caps note judged the first list."
    }
   }
  ]

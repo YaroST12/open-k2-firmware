@@ -75,5 +75,67 @@ class Steps(unittest.TestCase):
             ci.check_against_summary(steps, "2 pass, 0 fail, 0 skip")
 
 
+def rec(kind, payload):
+    b = bytes([0xA5, kind, len(payload), 0]) + payload
+    return b + ci.backup_cards.crc16(b).to_bytes(2, "little")
+
+
+def journal(d, rows, order, fmt=3):
+    """A format-3 run journal as tools/lfs_extract.c writes it: rows [(section, 18-byte row)], order = the plan order."""
+    secs = [[r for s, r in rows if s == n] for n in range(5)]
+    h = bytearray(60 + len(order))
+    h[8], h[10:12] = fmt, len(rows).to_bytes(2, "little")
+    for n, name in enumerate(ci.JR_SECTIONS):
+        body = b"".join(secs[n])
+        head = bytes([n, len(secs[n])]) + (0x1000 + n).to_bytes(4, "little")
+        (Path(d) / f"jr_{name}.sec").write_bytes(head + ci.backup_cards.crc16(head + body).to_bytes(2, "little") + body)
+        h[30 + 6 * n:32 + 6 * n], h[32 + 6 * n:36 + 6 * n] = len(secs[n]).to_bytes(2, "little"), head[2:6]
+    h[60:] = bytes(order)
+    (Path(d) / "jr_h.rec").write_bytes(rec(1, bytes(h)))
+    (Path(d) / "jr_fin.rec").write_bytes(rec(4, b"\x02\x00"))
+
+
+def row(group, alg, verdict, mv, measured, reason, detail, flags, tries, pdo):
+    return bytes([group, alg, 1, verdict]) + mv.to_bytes(2, "little") + (3000).to_bytes(2, "little") + measured.to_bytes(2, "little") + \
+        bytes([reason, detail, flags, tries]) + pdo.to_bytes(4, "little")
+
+
+class Journal(unittest.TestCase):
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.rows = [(2, row(1, 3, 3, 9000, 8990, 7, 5, 0, 3, 0)), (0, row(0, 0, 2, 5000, 5011, 0, 0, 0, 0, 167874860))]
+        journal(self.td.name, self.rows, [1, 0])   # the plan runs the PD row (section 0, array index 0) after the QC row
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def test_rows_in_plan_order_and_the_run_values_taken(self):
+        jr = ci.journal_steps(self.td.name)
+        self.assertEqual([(s["alg"], s["measured_mv"], s["detail"], s["tries"]) for s in jr], [(3, 8990, 5, 3), (0, 5011, 0, 0)])
+        mine = [dict(s, measured_mv=0, detail=0, tries=0) for s in jr]
+        self.assertEqual(ci.take_journal(mine, jr), jr)
+
+    def test_another_runs_journal_is_refused(self):
+        jr = ci.journal_steps(self.td.name)
+        mine = [dict(s, measured_mv=0) for s in jr]
+        mine[1]["verdict"] = 3
+        with self.assertRaises(SystemExit) as cm:
+            ci.take_journal(mine, jr)
+        self.assertIn("journal row 1 is not the run's: verdict 2 != 3", str(cm.exception))
+        with self.assertRaises(SystemExit):
+            ci.take_journal(mine[:1], jr)
+
+    def test_a_broken_or_other_format_journal_is_refused(self):
+        p = Path(self.td.name) / "jr_qc.sec"
+        b = bytearray(p.read_bytes()); b[10] ^= 1; p.write_bytes(bytes(b))
+        with self.assertRaises(SystemExit) as cm:
+            ci.journal_steps(self.td.name)
+        self.assertIn("journal section qc", str(cm.exception))
+        journal(self.td.name, self.rows, [1, 0], fmt=2)
+        with self.assertRaises(SystemExit) as cm:
+            ci.journal_steps(self.td.name)
+        self.assertIn("journal format 2", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
