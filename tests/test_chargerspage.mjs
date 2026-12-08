@@ -134,6 +134,7 @@ test("the charger-test counts are the K2's Results header: steps, the never-offe
     const t = text(R.chargersHtml([{ slug: "baseus-140w", file: f }], { narrow: n }));
     assert.match(t, /47 steps pass 0 fail 12 skip/, "the unit is in the count");
     assert.match(t, /34 checks pass 3 fail 9 skip 2 notes/, "the notes are counted too");
+    assert.match(t, n ? /test steps spec checks/i : /charger test steps PD Spec checks/i, "the headers as before (user 2026-12-08)");
   }
   const h = text(R.chargerHtml(f, {}));
   assert.match(h, /47 pass 0 fail 12 skip 47 steps pass, 0 fail, 12 skipped\. 1 step not run: the charger does not offer that mode/);

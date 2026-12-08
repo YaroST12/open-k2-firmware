@@ -1110,7 +1110,7 @@ var K2Report = (function () {
               r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
     });
     return sec("Chargers", list.length + (list.length === 1 ? " charger" : " chargers"), tbl(n ? "r-chn" : "r-chw",
-      n ? ["charger", "test", "spec"] : ["charger", "VID:PID", "PD", "best offer", "charger test", "PD Spec", "exported", "firmware"], rows));
+      n ? ["charger", "test steps", "spec checks"] : ["charger", "VID:PID", "PD", "best offer", "charger test steps", "PD Spec checks", "exported", "firmware"], rows));
   }
   // The list from the steps' raw words when the card's list sidecar is gone: a step names its PDO by position, so only the positions
   // some step asked are known. The card's fingerprint (report_card::fingerprint, over the SPR Source_Caps) proves the SPR part whole;
