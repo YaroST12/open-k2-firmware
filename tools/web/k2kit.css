@@ -338,6 +338,7 @@
 .k-cnt-c b { font-size: 28px; letter-spacing: 0; }
 .k-cnt-pass { background: var(--k-ok-t); color: var(--k-ok); }
 .k-cnt-fail { background: var(--k-error); color: var(--k-ink-on-error); }
+.k-cnt-partial { background: var(--k-bg2); color: var(--k-caution); }
 .k-cnt-skip, .k-cnt-plain { background: var(--k-bg2); color: var(--k-dim); }
 .k-slice { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--k-btn-border); border-radius: 6px; color: var(--k-ink); text-decoration: none;
            background: var(--k-btn-bg); box-shadow: var(--k-btn-hi); }

@@ -234,7 +234,7 @@ var K2Report = (function () {
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
       : vband("pass", "PASS", (t.unverified ? t.unverified + " note, " : "") + "no check failed");
-    var left = tally(t, true) + band;
+    var left = tally(t, true) + hint("Counted in checks") + band;
     if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score + " (0 is ideal)")]].concat(
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);
@@ -433,9 +433,11 @@ var K2Report = (function () {
   //     spec (a PD Spec decode of this charger, for the caps cells), narrow}
   // A PDO's type as its offer-kind badge; battery, variable and empty stay words.
   function typeHtml(p) { var k = K.pdoKind(p); return k ? K.kindBadgeHtml(k) : esc(p.type); }
+  // o.words may hold null for a position nobody recorded (offers from the steps); o.fp: the card's fingerprint instead of one computed.
   function offersHtml(o) {
-    var n = !!o.narrow, words = o.words || [], pdos = words.map(pdoDecode), pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
-    var fp = words.length ? fingerprint(words, o.rev || 0) : null;
+    var n = !!o.narrow, words = o.words || [], all = words.map(function (w, i) { return w === null ? { pos: i + 1, missing: true } : pdoDecode(w, i); });
+    var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
+    var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(words, o.rev || 0) : null;
     var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
@@ -446,12 +448,14 @@ var K2Report = (function () {
       : eprCap ? "capable, not in this list" : "not offered";
     var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(eprTxt)],
       ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : dim("not read")]]);
-    var rows = pdos.map(function (p) {
+    var rows = all.map(function (p) {
+      if (p.missing) return n ? [esc(p.pos), dim("unknown"), dim("no step asked")] : [esc(p.pos), dim("unknown"), dim("no step asked for it"), "", "", "", ""];
       var ty = typeHtml(p);
       return n ? [esc(p.pos), ty, esc(p.v + " " + p.a)] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
     });
-    var out = g2(n, left, right) + sec("Offers", pdos.length + " PDOs", tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
+    var out = g2(n, left, right) + sec("Offers", gaps ? pdos.length + " of " + all.length + " PDOs" : pdos.length + " PDOs", tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
     if (n && pdos.length) out += sec("Raw words", "PDO 1 to " + pdos.length, rowsHtml(pdos.map(function (p) { return { label: "PDO " + p.pos, value: hex8(p.raw) + (p.flags.length ? ", " + p.flags.join(", ") : "") }; })));
+    if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged: the list is incomplete"));
     var rules = capsRules(pdos, o.spec);
     out += sec("Caps rules", "R3.2 and R3.3, at " + pdp + "W", tbl(n ? "r-run" : "r-ruw", n ? ["rule", "R3.2", "R3.3"] : ["rule", "what it needs", "R3.2", "R3.3", "from"], rules.map(function (r) {
       return n ? [esc(r.rule), vcell(r.r32), vcell(r.r33)] : [esc(r.rule), esc(r.needs), vcell(r.r32), vcell(r.r33), esc(r.from)];
@@ -503,6 +507,32 @@ var K2Report = (function () {
     Object.keys(card.groups || {}).forEach(function (k) { var v = card.groups[k].verdict; if (v === "partial") v = "pass"; if (t[v] !== undefined) t[v]++; });
     return t;
   }
+  // The step counts of the K2's Results header (ui_charger_test.cpp counts / skip_cells): pass, caution (a fold, a step-walk miss, a
+  // transition flag, a passing sweep whose worst error passes 100 mV), fail (a capped step too), skip; a Light run's listed rows and a
+  // PD kind never offered (the "No offer" row) are counted apart, as the header leaves them out. null without steps.
+  var SWEEP_PASS_MV = 100;   // result_layout::kSweepPassMv
+  function stepTally(steps, card) {
+    if (!steps || !steps.length) return null;
+    var rows = cardWireRows(steps), t = G().tallyOf(rows), capped = 0, none = 0, dev = 0, worst = {};
+    // The APDO's worst sweep error (result_layout::sweep_worst_mv): each sweep step's range ends at its target, so ranges join by
+    // hi_mv and kind; the parts of one APDO share the worst.
+    rows.forEach(function (r, i) {
+      if (!G().isSweep(r)) return;
+      var avs = /avs/.test(r.protocol);
+      ((card && card.ranges) || []).forEach(function (g) {
+        if (g.hi_mv !== r.target_mv || /AVS/.test(g.alg) !== avs || !g.sweep || g.sweep.worst_mv === undefined) return;
+        worst[steps[i].pos] = Math.max(worst[steps[i].pos] || 0, Math.abs(g.sweep.worst_mv));
+      });
+    });
+    rows.forEach(function (r, i) {
+      if (r.result === "fail" && r.reason === "capped below target") capped++;
+      if (neverOffered(r)) none++;
+      if (r.result === "pass" && G().isSweep(r) && r.reason === "none" && (worst[steps[i].pos] || 0) > SWEEP_PASS_MV) dev++;
+    });
+    return { pass: t.pass - dev, caution: t.capped - capped + dev, fail: t.fail + capped, skip: t.skip, listed: t.noted, none: none, steps: steps.length };
+  }
+  // result_layout::never_offered on a remote row (CtGrid's own test, which tallyOf leaves out).
+  function neverOffered(r) { return r.result === "skip" && r.reason === "not advertised" && !r.pos && r.group === "pd" && !G().isHunt(r); }
   function bestLine(card, max) {
     var b = [];
     var g = card.groups || {};
@@ -561,6 +591,15 @@ var K2Report = (function () {
         errBandSvg({ data: g, limits: [100, 300] }, w, 150) + "</div></div>";
     }).join("") + "</div>");
   }
+  // The head's counters: the steps as the K2's Results header counts them, else (a record without steps) the groups, each named.
+  function headTally(card, steps) {
+    var t = stepTally(steps, card), c;
+    if (!t) return tally(groupTally(card)) + hint("Counted in groups: no steps recorded");
+    c = [{ tone: "pass", n: t.pass, word: "pass" }].concat(t.caution ? [{ tone: "partial", n: t.caution, word: "caution" }] : [],
+      [{ tone: "fail", n: t.fail, word: "fail" }, { tone: "skip", n: t.skip, word: "skip" }]);
+    var more = [t.listed ? t.listed + " listed" : "", t.none ? t.none + " not offered" : ""].filter(Boolean).join(", ");
+    return K.tallyHtml(c) + hint("Counted in steps, as on the K2" + (more ? "; " + more : ""));
+  }
   // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, cardSteps (K2CardSteps.decodeSteps: the ResultGrid and the steps
   // table), steps (stepsTable rows, else from cardSteps), step (focused step box html), lists (offersHtml lists), listW (the watts of
   // every list of the charger: the Lists note), actions}
@@ -568,9 +607,9 @@ var K2Report = (function () {
     o = o || {};
     var n = !!o.narrow, qr = o.tier === "qr", h = C().header(card);
     var sub = (qr ? "from a K2 QR, " : "") + [card.level ? card.level + " run" : "", h.facts.join(" "), card.pdos ? card.pdos + " PDOs" : ""].filter(Boolean).join(", ");
-    var out = idb(h.title, sub);
+    var out = o.inList ? hint(sub) : idb(h.title, sub);   // in a charger's list the list header names the charger already
     var cab = card.cable || {};
-    var left = tally(groupTally(card)) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card, n ? 2 : 4), false, true) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
+    var left = headTally(card, o.cardSteps) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card, n ? 2 : 4), false, true) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
       ["Handover", esc(card.handover + (card.handover_ms ? ", " + card.handover_ms + " ms" : ""))],
       ["Cable", card.cable_seen ? esc(cableSeenText(card.cable_seen)) || dim("unknown")
         : cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]].concat(
@@ -763,6 +802,7 @@ var K2Report = (function () {
                 reason: (reasons && reasons[s.reason]) || "" };
       if (pd) r.rdo = rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
       Object.assign(r, stepExtras(wire, i, deepMi));
+      if (neverOffered(wire[i])) { r.verdict = "none"; r.reason = "not offered"; }   // dim "not offered" as on the K2, never a skip
       r.reading = readingText(r);
       return r;
     });
@@ -985,15 +1025,17 @@ var K2Report = (function () {
   // ---- the site's /chargers/ pages: one file per charger (tools/web/chargerfile.js), {lists: [one entry per exported PDO list:
   // card, steps, deep, lists (the sibling list sidecars), pdspec, exported]} ----------------------------------------------------
   function chargerName(card) { return C().title(card).replace(/ N\d+$/, ""); }
-  function tallyText(t, n) {   // narrow: one count per line
-    if (!t) return dim("not run");
-    return [(t.pass || 0) + " pass", t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail", (t.skip || 0) + " skip"]
-      .map(function (x) { return n ? "<div>" + x + "</div>" : x; }).join(n ? "" : " ");
+  // A tally cell: pass, [caution], fail, skip, [note]; one element so the cell's flex keeps the spaces, each count unbroken (narrow: one a line).
+  function tallyText(t, n, none) {
+    if (!t) return dim(none || "not run");
+    var c = [(t.pass || 0) + " pass"].concat(t.caution ? ['<span class="k-u-cau">' + t.caution + " caution</span>"] : [],
+      [t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail", (t.skip || 0) + " skip"], t.unverified ? [t.unverified + " note"] : []);
+    return n ? c.map(function (x) { return "<div>" + x + "</div>"; }).join("") : '<span class="r-tly">' + c.map(function (x) { return "<span>" + x + "</span>"; }).join(" ") + "</span>";
   }
   function addTally(a, b) {
     if (!b) return a;
-    a = a || { pass: 0, fail: 0, skip: 0 };
-    ["pass", "fail", "skip"].forEach(function (k) { a[k] += b[k] || 0; });
+    a = a || { pass: 0, caution: 0, fail: 0, skip: 0, unverified: 0 };
+    ["pass", "caution", "fail", "skip", "unverified"].forEach(function (k) { a[k] += b[k] || 0; });
     return a;
   }
   function listWatts(e) {
@@ -1007,16 +1049,24 @@ var K2Report = (function () {
   // One index row, all read from the file: the first list's K2 title and VID:PID (or brand), its PD revision (the PD Spec run's,
   // else the card's header field), the best offer over the lists, each part's tally summed over the lists, the newest export.
   function chargerRow(f) {
-    var ls = f.lists || [], c = (ls[0] || {}).card || {}, newest = ls[0] || {}, r = { test: null, spec: null, w: 0 };
+    var ls = f.lists || [], c = (ls[0] || {}).card || {}, newest = ls[0] || {}, r = { test: null, spec: null, w: 0, noSteps: 0 };
     ls.forEach(function (e) {
-      r.test = addTally(r.test, groupTally(e.card || {}));
+      var st = stepTally(e.steps, e.card);
+      r.test = addTally(r.test, st);
+      if (!st) r.noSteps++;
       r.spec = addTally(r.spec, e.pdspec ? e.pdspec.tally : null);
       r.w = Math.max(r.w, listWatts(e));
       if ((e.exported || "") > (newest.exported || "")) newest = e;
     });
     var nc = newest.card || {};
     return { name: chargerName(c), id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "", rev: ls.length ? listRev(ls[0]) : "",
-             lists: ls.length, w: r.w, test: r.test, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
+             lists: ls.length, w: r.w, test: r.test, noSteps: r.test ? r.noSteps : 0, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
+  }
+  // The steps summed over the lists that hold them; a list without steps is said, never summed as zero.
+  function testCell(r, n) {
+    var gap = r.noSteps ? r.noSteps + (r.noSteps === 1 ? " list" : " lists") + " without steps" : "";
+    if (!gap) return tallyText(r.test, n, "no steps");
+    return n ? tallyText(r.test, n) + '<div class="k-dim">' + esc(gap) + "</div>" : "<span>" + tallyText(r.test, n) + ' <span class="k-dim">' + esc(gap) + "</span></span>";
   }
   // list: [{slug, file}] (file null when it did not load); o: {narrow, href(slug)}.
   function chargersHtml(list, o) {
@@ -1027,12 +1077,42 @@ var K2Report = (function () {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
       var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", nl = r.lists > 1 ? r.lists + " lists" : "";
-      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", tallyText(r.test, true), tallyText(r.spec, true)];
-      return [name + (nl ? " " + dim(nl) : ""), r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), tallyText(r.test), tallyText(r.spec),
+      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", testCell(r, true), tallyText(r.spec, true)];
+      return ["<div>" + name + (nl ? '<div class="k-dim">' + esc(nl) + "</div>" : "") + "</div>", r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), testCell(r, false), tallyText(r.spec),
               r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
     });
     return sec("Chargers", list.length + (list.length === 1 ? " charger" : " chargers"), tbl(n ? "r-chn" : "r-chw",
-      n ? ["charger", "charger test", "PD Spec"] : ["charger", "VID:PID", "PD", "best offer", "charger test", "PD Spec", "exported", "firmware"], rows));
+      n ? ["charger", "test steps", "spec checks"] : ["charger", "VID:PID", "PD", "best offer", "charger test steps", "PD Spec checks", "exported", "firmware"], rows));
+  }
+  // The list from the steps' raw words when the card's list sidecar is gone: a step names its PDO by position, so only the positions
+  // some step asked are known. The card's fingerprint (report_card::fingerprint, over the SPR Source_Caps) proves the SPR part whole;
+  // in an EPR list (over 7 objects) the SPR slots after it, up to 7, are then the empty padding. null when no step carries a word.
+  function capsFromSteps(card, steps) {
+    var at = [];
+    (steps || []).forEach(function (s) { if (s.group === 0 && s.pos > 0 && s.pdo) at[s.pos - 1] = s.pdo >>> 0; });
+    if (!at.length) return null;
+    var n = Math.max(card.pdos || 0, at.length), spr = 0, fp = String(card.fp || "").toUpperCase();
+    while (spr < Math.min(n, 7) && at[spr] !== undefined) spr++;
+    var whole = !!fp && spr > 0 && [false, true].some(function (alt) { return fingerprint(at.slice(0, spr), card.spec_rev || 0, alt) === fp; });
+    var words = [], missing = [];
+    for (var i = 0; i < n; i++) {
+      if (at[i] !== undefined) words.push(at[i]);
+      else if (whole && n > 7 && i >= spr && i < 7) words.push(0);
+      else { words.push(null); missing.push(i + 1); }
+    }
+    return { words: words, missing: missing, whole: whole, spr: spr };
+  }
+  function listOffersHtml(c, steps, sp, sib, n) {
+    var words = (c.list && c.list.pdos) || [];
+    if (words.length) return offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
+      lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null });
+    var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
+    if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
+    var why = d.missing.length ? "PDO " + d.missing.join(", ") + ": no step asked for " + (d.missing.length === 1 ? "it" : "them") + "."
+      : d.whole ? "PDOs 1-" + d.spr + " match the card's fingerprint" + (d.words.length > 7 && d.spr < 7 ? "; " + (d.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (d.spr + 1) + "-7 are") + " the empty slot before EPR." : ".")
+      : "Not checked: the card's fingerprint does not match.";
+    return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded; these are the raw words its steps carry. " + why + spec) + "</div>") +
+      offersHtml({ words: d.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null });
   }
   // One list of a charger: its offers, the charger-test report (the card, its steps and Deep block) and its PD Spec report.
   function chargerListHtml(e, i, name, n) {
@@ -1042,10 +1122,8 @@ var K2Report = (function () {
     var w = listWatts(e);
     var out = idb("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : ""),
                   ["card #" + c.no, c.level ? c.level + " run" : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
-    out += words.length ? offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
-      lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null })
-      : sec("Offers", "not recorded", hint("The card holds no PDO list."));
-    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
+    out += listOffersHtml(c, e.steps, sp, sib, n);
+    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
     out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, provenance: true, provenanceFallback: c.pd_spec || null })
       : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
     return out;
@@ -1102,7 +1180,7 @@ var K2Report = (function () {
     withWords: withWords, groupsOf: groupsOf, specReportHtml: specReportHtml, curvesHtml: curvesHtml,
     chartSvg: chartSvg, curveSvg: curveSvg, errBandSvg: errBandSvg,
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
-    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
+    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
     fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, chargersHtml: chargersHtml, chargerHtml: chargerHtml
