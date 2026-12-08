@@ -609,4 +609,8 @@ test("a Class A charger's QC3B ramp reads one Class A word, not partial chips", 
   for (const fold of [true, false]) assert.deepEqual(lines(first, { fold }), ["QC3B: Class A:none"]);
   const classB = first.map((r) => ({ ...r, result: "pass", reason: "none" }));   // a Class B charger: plan order, as the K2 grid
   assert.match(lines(classB, { fold: false })[0], /^QC3B: 20V:pass 12V:pass 5V:pass/);
+  // a failed 20 V first row (QC3 fell short of 12 V) is a real failure: the folded grid keeps the row (result_layout.cpp is_absent)
+  const fell = [S("qc3b", 20000, "fail", { reason: "timeout", cont: true }), S("qc3b", 12000, "skip", { reason: "timeout", cont: true }),
+                S("qc3b", 5000, "skip", { reason: "timeout", cont: true })];
+  for (const fold of [true, false]) assert.match(lines(fell, { fold })[0] || "", /^QC3B: 20V:fail/);
 });

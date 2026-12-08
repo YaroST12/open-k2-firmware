@@ -318,7 +318,7 @@ var CtGrid = (function () {
       // a VOOC family row skipped because no wake clocked an opener, or a unit that never answered, reads "no reply" (result_layout.cpp is_no_answer)
       if (has(VOOC_ALGS, a) && xs.every(function (s) { return s.result === "skip" && s.raw && /^no answer/.test(s.raw.detail_reason || ""); })) return true;
       if (xs.every(silentSkip)) return true;
-      return xs[0].result === "fail";
+      return xs[0].result === "fail" && a !== "qc3b";   // QC3B leads with 20 V: a fail there is a real failure
     }
     // The source offered no PD at all: every PD step is "not advertised" (a block with no chip that is not this was skipped).
     function pdAbsent() {

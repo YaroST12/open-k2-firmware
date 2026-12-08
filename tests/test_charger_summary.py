@@ -581,6 +581,11 @@ def test_qc3b_on_a_class_a_charger_reads_class_a_not_partial():
     for s in run["steps"]:                     # a Class B charger: its three levels, plan order
         s["result"], s["reason"], s["measured_mv"] = "pass", "none", s["target_mv"]
     assert "- QC3B: 20V ✓, 12V ✓, 5V ✓" in charger_summary.summarize(run)
+    for s in run["steps"]:                     # QC3 fell short of 12 V: 20 V fails, the down leg skips; never "Class A"
+        s["result"], s["reason"], s["measured_mv"] = "skip", "timeout", 0
+    run["steps"][0]["result"], run["steps"][0]["measured_mv"] = "fail", 5000
+    fell = charger_summary.summarize(run)
+    assert "QC3B: Class A" not in fell and "- QC3B: 20V ✗" in fell, fell
 
 
 def test_vooc_family_no_vbus_with_oppo_cable_names_the_cause():

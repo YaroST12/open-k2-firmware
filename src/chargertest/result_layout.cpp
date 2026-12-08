@@ -352,7 +352,8 @@ bool is_absent(std::span<const ct::Step> s, A a) {
     }
     if (pass) return false;
     if (all_none) return true;
-    for (const auto& x : s) if (x.algorithm == a) return x.verdict == ct::Verdict::Fail;   // the first (5 V) step failed
+    // the first step failed (QC3 Class B leads with 20 V after QC3 ran: a fail there is a real failure, not absence)
+    for (const auto& x : s) if (x.algorithm == a) return x.verdict == ct::Verdict::Fail && a != A::Qc3ClassB;
     return false;
 }
 // The source offered no PD at all: every PD step is "not advertised" (a block with no chip that is not this was skipped).

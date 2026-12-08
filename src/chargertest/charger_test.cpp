@@ -512,10 +512,20 @@ bool never_handshook(std::span<const Step> steps, Algorithm a) {
     return failed;
 }
 // The Class B 20 V row of a charger that did not follow it ends as a neutral skip only where "Class A only" is a claim the run can back.
-// QC3 Class B opens with its 20 V row since 2026-12-08: the same evidence from the QC3 rows, and a 20 V row that got no handshake at all
-// (its own session, detail NoHandshake) is the charger's silence, not a Class A top.
+// QC3 Class B opens with its 20 V row since 2026-12-08: "Class A" needs the run's QC3 rows to have reached 12 V (a QC3 row that failed at
+// 5 or 9 V says nothing about 12 V; QC3B selected alone has no QC3 rows and keeps the neutral skip), and a 20 V row that got no handshake
+// at all (its own session, detail NoHandshake) is the charger's silence, not a Class A top.
+bool qc3_short_of_12v(std::span<const Step> steps) {
+    bool any = false;
+    for (const auto& x : steps) {
+        if (x.algorithm != Algorithm::Qc3) continue;
+        if (x.mv >= 12000 && x.verdict == Verdict::Pass) return false;
+        any = true;
+    }
+    return any;
+}
 bool class_a_only(const Step& s, std::span<const Step> steps, uint8_t detail) {
-    if (s.algorithm == Algorithm::Qc3ClassB && (detail == uint8_t(fc::Fail::NoHandshake) || never_handshook(steps, Algorithm::Qc3))) return false;
+    if (s.algorithm == Algorithm::Qc3ClassB && (detail == uint8_t(fc::Fail::NoHandshake) || qc3_short_of_12v(steps))) return false;
     return is_class_b_peak(s) && !(s.algorithm == Algorithm::Qc2ClassB && never_handshook(steps, Algorithm::Qc2));
 }
 // The default order is the company-family order of the wizard (docs/CHARGER_TEST_FLOW.md): the OEM vendor fast modes first

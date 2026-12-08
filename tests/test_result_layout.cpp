@@ -1830,6 +1830,17 @@ static void test_qc3b_20v_first_class_b_reads_its_levels() {
     rl::Layout l; rl::build(l, s);
     CHECK_STR(chips(l, row_of(l, "QC3B")).c_str(), "20V 12V 5V");
 }
+// A failed 20 V first row is a real failure, not "never answered at 5 V": the folded layout keeps the row and its chips.
+static void test_qc3b_20v_first_fail_keeps_its_row() {
+    std::vector<ct::Step> f{step(A::Qc3, 5000, V::Pass), step(A::Qc3, 9000, V::Fail, 0, 0, ct::Reason::Timeout), step(A::Qc3, 12000, V::Skip, 0, 0, ct::Reason::Timeout),
+                            step(A::Qc3ClassB, 20000, V::Fail, 0, 0, ct::Reason::Timeout), step(A::Qc3ClassB, 12000, V::Skip, 0, 0, ct::Reason::Timeout), step(A::Qc3ClassB, 5000, V::Skip, 0, 0, ct::Reason::Timeout)};
+    for (const bool fold : {true, false}) {
+        rl::OemNotes o; o.fold = fold;
+        rl::Layout l; rl::build(l, f, o);
+        CHECK_EQ(find(l, "QC3B") != nullptr, true);
+        if (find(l, "QC3B")) CHECK_STR(chips(l, row_of(l, "QC3B")).c_str(), "20V 12V 5V");
+    }
+}
 // The best line names QC3 for a Class A charger, never "QC3B 12V".
 static void test_qc3b_class_a_best_line_is_qc3() {
     auto s = qc3b_class_a();
@@ -2490,7 +2501,7 @@ int main() {
     test_ufcs_chips_without_a_mode_stay_volts_only();
     test_summary_ignores_the_baseline_of_a_charger_without_qc3plus();
     test_qc3plus_without_response_reads_no_qc3plus();
-    test_qc3b_on_a_class_a_charger_reads_one_word(); test_qc3b_20v_first_class_a_reads_one_word(); test_qc3b_20v_first_class_b_reads_its_levels();
+    test_qc3b_on_a_class_a_charger_reads_one_word(); test_qc3b_20v_first_class_a_reads_one_word(); test_qc3b_20v_first_class_b_reads_its_levels(); test_qc3b_20v_first_fail_keeps_its_row();
     test_qc3b_class_a_with_a_failed_level_keeps_chips();
     test_qc3b_20v_pass_keeps_chips();
     test_qc3b_class_a_best_line_is_qc3();
