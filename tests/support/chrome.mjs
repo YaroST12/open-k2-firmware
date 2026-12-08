@@ -64,12 +64,12 @@ export async function launch(opts = {}) {
   const proc = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
     "--disable-extensions", "--remote-debugging-port=0", "--user-data-dir=" + prof, "about:blank"], { stdio: "ignore" });
   let alive = true;
-  const exited = new Promise((r) => proc.on("exit", () => { alive = false; r(); }));
+  const exited = new Promise((r) => proc.on("exit", (code, sig) => { alive = false; r("chrome exited (" + (sig || "code " + code) + ")"); }));
   // A chrome left running keeps this test file's process alive for ever: SIGTERM, then SIGKILL, and wait for the exit
   const stop = async () => {
     if (alive) { let t; proc.kill(); await Promise.race([exited, new Promise((r) => { t = setTimeout(r, 5000); })]); clearTimeout(t); }
     if (alive) { proc.kill("SIGKILL"); await exited; }
-    rmSync(prof, { recursive: true, force: true });
+    rmSync(prof, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });   // chrome's helpers can still be writing it
   };
   try {
     return await attach(opts, prof, exited, () => alive, stop);
@@ -91,9 +91,11 @@ async function attach(opts, prof, exited, alive, stop) {
   let id = 0;
   const waiting = new Map();
   const listeners = [];
-  const drop = (why) => { for (const w of waiting.values()) w.rej(new Error(why)); waiting.clear(); };
+  // Once chrome or its socket is gone, every call fails at once: a send on a closed socket is dropped without an error
+  let gone = null;
+  const drop = (why) => { gone = gone || why; for (const w of waiting.values()) w.rej(new Error(gone)); waiting.clear(); };
   ws.onclose = () => drop("devtools socket closed");
-  exited.then(() => drop("chrome exited"));
+  exited.then(drop);
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && waiting.has(d.id)) {
@@ -102,6 +104,7 @@ async function attach(opts, prof, exited, alive, stop) {
     } else if (d.method) for (const l of listeners) l(d);
   };
   const raw = (method, params = {}, sessionId) => new Promise((res, rej) => {
+    if (gone) return rej(new Error(gone + ": " + method));
     waiting.set(++id, { res, rej });
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
