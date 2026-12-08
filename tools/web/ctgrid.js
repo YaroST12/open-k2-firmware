@@ -564,10 +564,11 @@ var CtGrid = (function () {
           var r = rows[ri], owns = r.probe ? cur.hunt :
                                    r.sweep ? cur.sweep && cur.pos === r.pos && cur.alg === r.alg :
                                    r.pd ? !cur.hunt && !cur.sweep && isPd(cur.alg) && !REVISIONS[cur.alg] :
-                                   !!r.alg && !cur.hunt && !cur.sweep && !cur.scpSweep && r.alg === cur.alg;   // the SCP sweep has no cell
+                                   !!r.alg && !cur.hunt && !cur.sweep && r.alg === cur.alg;
           if (!owns) continue;
           var pend = r.chips.filter(function (c) { return !c.word && c.tone === "pending"; });
-          var pick = pend.filter(function (c) { return r.pd && isRange(cur.alg) ? c.alg === cur.alg && c.mv === cur.pos : !c.alg && c.mv === cur.mv; })[0] || pend[0];
+          var want = cur.scpSweep ? 5000 : cur.mv;   // the SCP sweep has no cell: the dot rests on the closing 5V cell (as the K2)
+          var pick = pend.filter(function (c) { return r.pd && isRange(cur.alg) ? c.alg === cur.alg && c.mv === cur.pos : !c.alg && c.mv === want; })[0] || (cur.scpSweep ? null : pend[0]);
           if (pick) dot = pick;
         }
       }

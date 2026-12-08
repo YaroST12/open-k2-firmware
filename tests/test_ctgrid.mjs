@@ -574,8 +574,9 @@ test("the SCP sweep is a mark on the SCP label: no cell, the label's tone, the l
     assert.equal(fmt([scp])[0], "SCP: 5V:pass 10V/22.5W:pass 11V:fail", res);
     assert.equal(scp.mark, mark, res);
   }
-  const live = CtGrid.layout(run("running").map((r, i) => ({ ...r, index: i })), { live: true, current: 3 });
-  assert.ok(live.every((l) => l.cells.every((c) => c.verdict !== "running")), "no cell lights while the sweep runs");
+  const live = CtGrid.layout(run("running").map((r, i) => ({ ...r, index: i, result: i === 4 ? "pending" : r.result })), { live: true, current: 3 });
+  const lit = live.flatMap((l) => l.cells).filter((c) => c.verdict === "running");
+  assert.deepEqual(lit.map((c) => c.label), ["5V"], "the dot rests on the closing 5V cell while the sweep runs");
   const html = K2Kit.resultGridHtml([{ label: "SCP", mark: "fail", cells: [] }]);
   assert.match(html, /<span class="k-rg-mk k-mk-fail">SCP<\/span><span class="k-rg-s">S<\/span>/);
 });
