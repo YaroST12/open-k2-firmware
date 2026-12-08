@@ -109,7 +109,8 @@ struct Token {
     uint16_t mv = 0;     // the level a fixed or legacy chip stands for (0: a word or a probe); a range chip (kind != 0): its PDO slot.
                          // The Running grid finds the chip of the step in flight by it (a legacy chip merges the up and down steps)
     uint8_t sweep = 0;   // a range chip whose APDO ran (or runs) a deep sweep: 1 + the Tone of its sweep parts (0: none). The chip's
-                         // line label wears the "S" in the worst tone of its chips (line_sweep), as the SCP label does
+                         // line label wears the "+S" in the worst tone of its chips (line_sweep), as the SCP label does
+    bool epr = false;    // a fixed EPR level: a family of its own, its chips share lines under the EPR badge (never a second PD line)
 };
 static_assert(sizeof(Token) == 24, "RowTokens and the Layout are sized by it");
 inline constexpr uint8_t kKindPps = 1, kKindSprAvs = 2, kKindEprAvs = 3;

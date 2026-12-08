@@ -804,11 +804,18 @@ static std::vector<PdLine> pd_lines(const std::vector<ct::Step>& s) {
 }
 static void test_the_fh22_deep_run_has_one_line_per_kind() {
     const auto s = fh22_deep(V::Pass, ct::Reason::Folded);
-    const auto ls = pd_lines(s);
-    CHECK_EQ(ls.size(), 3u);   // PD | PPS (both APDOs) | AVS
-    if (ls.size() != 3) return;
-    CHECK_STR(ls[0].chips.c_str(), "5V 3A 9V 3A 15V 3A 20V 5A 28V 5A");
+    auto ls = pd_lines(s);
+    CHECK_EQ(ls.size(), 4u);   // PD | EPR | PPS (both APDOs) | AVS: one family, one line (user 2026-12-08)
+    if (ls.size() != 4) return;
+    CHECK_STR(ls[0].chips.c_str(), "5V 3A 9V 3A 15V 3A 20V 5A");
     CHECK_EQ(ls[0].swept, false);
+    CHECK_STR(rl::line_word(ls[0].pick, s), "PD");
+    CHECK_STR(ls[1].chips.c_str(), "28V 5A");   // the EPR level: its own line under the EPR badge, never a second PD line
+    CHECK_STR(rl::line_word(ls[1].pick, s), "EPR");
+    std::string epr;
+    for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(ls[1].pick, s, i)) epr += std::to_string(i) + " ";
+    CHECK_STR(epr.c_str(), "4 ");
+    ls.erase(ls.begin());   // the range lines below, as before: PPS, AVS
     CHECK_STR(ls[1].label.c_str(), "PPS");
     CHECK_STR(ls[1].chips.c_str(), "5-11V 5A 5-21V 5A");
     CHECK_EQ(ls[1].swept, true);
@@ -824,14 +831,34 @@ static void test_the_fh22_deep_run_has_one_line_per_kind() {
     CHECK_STR(owned.c_str(), "5 6 7 8 9 10 13 14 ");   // both PPS APDOs: their range steps and their sweeps
     for (const V v : {V::Fail, V::Pending}) {           // a failed sweep reads red, a sweep still to run pending
         const auto lv = pd_lines(fh22_deep(v));
-        CHECK_EQ(lv.size() == 3 && lv[1].swept && int(lv[1].mark) == int(v == V::Fail ? rl::Tone::Fail : rl::Tone::Pending), true);
+        CHECK_EQ(lv.size() == 4 && lv[2].swept && int(lv[2].mark) == int(v == V::Fail ? rl::Tone::Fail : rl::Tone::Pending), true);
     }
     auto sk = fh22_deep(V::Skip, ct::Reason::Request);   // a skipped sweep leaves no mark: only 5-11V's pass is left
     const auto lk = pd_lines(sk);
-    CHECK_EQ(lk.size() == 3 && lk[1].swept && int(lk[1].mark) == int(rl::Tone::Pass), true);
+    CHECK_EQ(lk.size() == 4 && lk[2].swept && int(lk[2].mark) == int(rl::Tone::Pass), true);
     for (auto& x : sk) if (ct::is_sweep(x)) { x.verdict = V::Skip; x.reason = ct::Reason::Request; }
     const auto ln = pd_lines(sk);
-    CHECK_EQ(ln.size() == 3 && !ln[1].swept && !ln[2].swept, true);
+    CHECK_EQ(ln.size() == 4 && !ln[2].swept && !ln[3].swept, true);
+}
+// The 5-cell cap is the row's capacity (kit::kResultMaxCells), never a wrap rule (user 2026-12-08: a line wraps only when its cells do
+// not fit): every fixture wraps the same with the cap off, since six equal cells fit 153 px only with labels of 2 characters.
+static void test_the_cell_cap_never_wraps_early() {
+    std::vector<std::vector<ct::Step>> runs{fh22_deep(V::Pass, ct::Reason::Folded), fh22_deep(V::Fail)};
+    std::vector<ct::Step> u;   // UFCS 6 levels, QC3 5 levels, SCP 4: the families the user saw split
+    for (unsigned mv : {5000u, 9000u, 12000u, 15000u, 20000u, 21000u}) u.push_back(step(A::Ufcs, uint16_t(mv), V::Pass, 0, 0));
+    for (unsigned mv : {5000u, 9000u, 12000u, 3600u, 6000u}) u.push_back(step(A::Qc3, uint16_t(mv), V::Pass, 0, 0));
+    for (unsigned mv : {5000u, 10000u, 11000u, 4500u}) u.push_back(step(A::Scp, uint16_t(mv), V::Pass, 0, 0));
+    runs.push_back(u);
+    for (const auto& s : runs) {
+        rl::Layout l;
+        rl::build(l, s);
+        std::array<rl::Line, 64> a{}, b{};
+        rl::Metrics free = rl::kGridMetrics;
+        free.max_groups = 0;
+        const size_t na = rl::wrap(l, rl::kGridMetrics, a), nb = rl::wrap(l, free, b);
+        CHECK_EQ(na, nb);
+        for (size_t i = 0; i < std::min(na, nb); ++i) CHECK_EQ(a[i].first == b[i].first && a[i].count == b[i].count, true);
+    }
 }
 // SPR and EPR AVS share the "AVS" line; its Steps footer word is "AVS" (both kinds), and three wide PPS ranges wrap onto a second
 // "PPS" line (two 60 px cells fit 153 px, three do not), each line its own label and mark.
@@ -2719,6 +2746,7 @@ int main() {
     test_a_compact_row_regenerates_the_merged_chip_with_its_mark();
     test_a_range_cell_holds_the_volts_alone();
     test_the_fh22_deep_run_has_one_line_per_kind();
+    test_the_cell_cap_never_wraps_early();
     test_several_apdos_of_a_kind_share_lines();
     test_a_sweep_chip_takes_its_tone_from_the_sweep();
     test_a_fold_only_sweep_is_amber_at_any_depth();

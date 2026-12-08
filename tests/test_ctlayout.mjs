@@ -28,6 +28,9 @@ for (const [name, plan] of [["a Deep run with wrapping units", deep()], ["a run 
         assert.ok(await page.eval("document.querySelectorAll('.k-rg-row').length") > 0, "the grid is drawn");
         assert.equal(await page.eval("document.querySelectorAll('.k-rg-row.k-sec').length"), 0);
         assert.deepEqual(await page.eval("(" + layoutCheck.toString() + ")()"), []);
+        // one family, one line (user 2026-12-08): at desktop width no unit wraps; on a phone a unit wraps only where it no longer fits
+        const cont = await page.eval("document.querySelectorAll('#ctr-grid .k-rg-cont').length");
+        if (!c.mobile) assert.equal(cont, 0, "a family wrapped at " + c.w + " px");
         const notes = await page.eval("Array.prototype.map.call(document.querySelectorAll('#ct-results tr.ct-why td'), function (t) { return t.textContent; })");
         if (plan.length > 40) for (const n of DEEP_NOTES) assert.ok(notes.includes(n), "detail line " + n + " in " + JSON.stringify(notes));
         assert.ok(!notes.some((n) => /(^|\W)none(\W|$)/.test(n)), JSON.stringify(notes));

@@ -72,6 +72,11 @@ export function layoutCheck() {
         if (nb.top - tb.bottom < 3) bad.push({ k: "bracket-touches-next", row: i, t: t, gap: nb.top - tb.bottom });
       }
       if (lines(e) > 1) bad.push({ k: "wrapped", row: i, t: t });
+      if ((e.matches(".k-vc, .k-rg-label") && e.scrollWidth > e.clientWidth + 1)) bad.push({ k: "cut", row: i, t: t, d: e.scrollWidth - e.clientWidth });
+      if (e.classList.contains("k-br")) {   // a bracket's text inside its span
+        var br = document.createRange(); br.selectNodeContents(e); var bb = br.getBoundingClientRect(), eb = e.getBoundingClientRect();
+        if (bb.width > eb.width + 1) bad.push({ k: "bracket-cut", row: i, t: t, d: bb.width - eb.width });
+      }
     });
   });
   document.querySelectorAll("#ct-results td").forEach(function (td, i) {

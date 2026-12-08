@@ -57,6 +57,16 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
         if (!tk.kind || (line_kind && result_layout::kind_word(tk.kind)[0] != result_layout::kind_word(line_kind)[0])) { line_kind = 0; break; }
         line_kind = tk.kind;
     }
+    bool line_epr = !args.kind_in_cell && ln.count() > 0;   // a line of EPR levels: the EPR badge, as the Offers grid (user 2026-12-08)
+    for (int k = 0; k < ln.count() && line_epr; ++k) {
+        const auto &tk = rt.toks[static_cast<size_t>(ln.first() + k)];
+        line_epr = tk.glue || tk.epr;
+    }
+    if (line_epr) {
+        put_clip(buf.lbl, "EPR");
+        out.label = buf.lbl;
+        out.label_kind = static_cast<uint8_t>(kit::OfferKind::Epr);
+    }
     if (line_kind) {
         put_clip(buf.lbl, result_layout::kind_word(line_kind));
         out.label = buf.lbl;
@@ -64,6 +74,9 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
         // the deep sweeps of the line's APDOs: the badge wears the "S" in their worst tone, as the SCP label (user 2026-12-08)
         if (result_layout::Tone t{}; result_layout::line_sweep(rt, ln, t)) out.label_mark = tone_verdict(t);
     }
+    // The 5-cell cap is the row's capacity, never a wrap rule: at 153 px six equal cells fit only labels of 2 characters, so the width
+    // breaks a line first (test_result_layout: test_the_cell_cap_never_wraps_early).
+    static_assert(result_layout::kGridMetrics.max_groups == kit::kResultMaxCells, "the grid wraps at the row's cell capacity");
     int n = 0;
     for (int k = 0; k < ln.count() && n < kit::kResultMaxCells; ++k) {
         const size_t ti = static_cast<size_t>(ln.first() + k);

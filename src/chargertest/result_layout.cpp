@@ -161,7 +161,7 @@ struct TokenBuf {
     if (toks.empty()) { emit(ctx, 0, 0, true); return; }
     uint8_t first = 0, count = 0;
     bool head = true;
-    uint8_t word = 0;   // the kind word of the line's chips: 'P' (PPS), 'A' (AVS), 0 (none)
+    uint8_t word = 0;   // the family of the line's chips: 'P' (PPS), 'A' (AVS), 'E' (EPR fixed), 0 (any other)
     int x = 0, groups = 0, widest = 0;
     for (size_t i = 0; i < toks.size();) {
         size_t end = i + 1;
@@ -171,9 +171,9 @@ struct TokenBuf {
         // A line breaks when the chips no longer fit: side by side (x), or in `groups` equal cells of the widest one's width.
         const bool full = m.cells ? (groups + 1) * (std::max(widest, gw) + m.gap) - m.gap > m.avail
                                   : x + m.gap + gw > m.avail;
-        // The range chips of one kind word share lines of their own (the word is the line's label): a range cell never widens the volt
-        // cells, and a line never mixes PPS and AVS.
-        const uint8_t w = toks[i].kind ? uint8_t(kind_word(toks[i].kind)[0]) : 0;
+        // One family, one line (user 2026-12-08): the range chips of one kind word and the EPR levels share lines of their own (the
+        // word is the line's label), so a line never mixes PD, EPR, PPS and AVS; it wraps only when the cells do not fit.
+        const uint8_t w = toks[i].kind ? uint8_t(kind_word(toks[i].kind)[0]) : toks[i].epr ? uint8_t('E') : uint8_t(0);
         if (count && (full || w != word || (m.max_groups && groups >= m.max_groups))) {
             emit(ctx, first, count, head);
             first = static_cast<uint8_t>(i);
@@ -460,6 +460,7 @@ bool chipless(const ct::Step& x, uint16_t ranges) {
         Token* k = b.token(true, tone(*next));
         if (!k) return;
         k->mv = next->mv;
+        k->epr = next->mv > 20000;   // an EPR level by its voltage, as the Offers grid (offer_rows stack_kind): above 20 V
         put_text(*k, step_label::params(*next).c_str());   // "9V 3A", "20V 3.35A", "28V 5A"
         tag(b, *next);
     }
@@ -1236,6 +1237,12 @@ A line_algorithm(const LinePick& p, std::span<const ct::Step> s) {
 }
 const char* line_word(const LinePick& p, std::span<const ct::Step> s) {
     const A a = line_algorithm(p, s);
+    if (a == A::Count && p.lo) {   // a fixed line: "EPR" when every level on it is an EPR one
+        bool epr = true;
+        for (size_t i = 0; i < s.size() && epr; ++i)
+            if (fixed_chip(s[i], p.fold) && fixed_key(s[i], i) >= p.lo && fixed_key(s[i], i) <= p.hi) epr = s[i].mv > 20000;
+        if (epr) return "EPR";
+    }
     if (a == A::EprAvs)   // "EPR AVS" only when every AVS chip of the line is EPR
         for (const auto& x : s)
             if (x.algorithm == A::SprAvs && x.pdo && !x.hunt && x.pos < 16 && (p.mine >> x.pos & 1)) return "AVS";

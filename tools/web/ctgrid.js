@@ -375,7 +375,7 @@ var CtGrid = (function () {
         });
         if (!next) return;
         done = best;
-        chip(row, params(next.raw), toneOf(next), [next], next.mv);
+        chip(row, params(next.raw), toneOf(next), [next], next.mv, next.mv > 20000 ? { epr: true } : null);   // EPR (above 20 V, as the Offers grid): a family of its own
       }
     }
     // The worse of two tones (result_layout tone_rank): pending, then fail, then partial, then pass; a listing and a skip last.
@@ -575,9 +575,16 @@ var CtGrid = (function () {
     }
     // The cell width rule: a chip counts its volt text, a word its whole text (a range chip's kind is the line's badge, not in the cell);
     // a line breaks at 5 cells, where they stop fitting, or where the kind word changes (result_layout wrap_row_tokens).
+    // M: the K2's grid (result_layout kGridMetrics: 153 px, 5 cells, the parity of the golden tests) unless the page gives its own
+    // (webMetrics: the width it really has, no cell cap).
+    var M = opts.metrics || { adv: ADV, pad: PAD, gap: GAP, avail: opts.avail || AVAIL, cells: MAX_CELLS };
     function cellWidth(c) {
-      var n = c.word ? c.text.length : (c.text.indexOf(" ") >= 0 ? c.text.indexOf(" ") : c.text.length);
-      return n * ADV + 2 * PAD;
+      var sp = c.word ? -1 : c.text.indexOf(" ");
+      var n = sp >= 0 ? sp : c.text.length;
+      if (!M.web) return n * M.adv + 2 * M.pad;
+      if (c.tone === "partial") n++;   // the web's "~" before a partial's volts
+      var cur = sp >= 0 ? c.text.length - sp - 1 : 0;   // the bracket text under a lone cell (12 px)
+      return Math.max(n * M.adv, cur * M.curAdv) + 2 * M.pad;
     }
 
     // Layout B (a finished Deep run with its spec stage): a range line takes the kind as its label and the range's spec word as a cell of
@@ -596,9 +603,11 @@ var CtGrid = (function () {
       var cur = [], widest = 0;
       var head = true, pendingLines = [], word = "";
       r.chips.forEach(function (c) {
-        var gw = cellWidth(c), kw = c.kind || "";   // the range chips of one kind word share lines of their own (PPS, AVS)
-        var full = (cur.length + 1) * (Math.max(widest, gw) + GAP) - GAP > (opts.avail || AVAIL);
-        if (cur.length && (full || cur.length >= MAX_CELLS || kw !== word)) {
+        // One family, one line (user 2026-12-08): the range chips of one kind word (PPS, AVS) and the EPR levels share lines of their
+        // own; a line wraps only when its equal cells do not fit (M.cells: the K2's row capacity, 0 on the web).
+        var gw = cellWidth(c), kw = c.kind || (c.epr ? "EPR" : "");
+        var full = (cur.length + 1) * (Math.max(widest, gw) + M.gap) - M.gap > M.avail;
+        if (cur.length && (full || (M.cells && cur.length >= M.cells) || kw !== word)) {
           pendingLines.push({ head: head, cells: cur });
           head = false; cur = []; widest = 0;
         }
@@ -617,6 +626,7 @@ var CtGrid = (function () {
         });
         var line = { label: pl.head ? r.label : "", kind: rc && BADGE[rc.kind] ? BADGE[rc.kind] : BADGE[r.label], section: pl.head && brk, cells: cells };
         if (pl.head && r.label === "Xiaomi") line.fc = "MI";
+        if (pl.cells.length && pl.cells.every(function (c) { return c.epr; })) { line.label = "EPR"; line.kind = "epr"; }   // the Offers grid's EPR badge
         if (pl.head && r.mark) { line.mark = r.mark; line.markStep = r.markStep; }
         // a range line whose APDOs swept: the badge wears the "S" in their worst sweep tone (result_layout line_sweep)
         pl.cells.forEach(function (c) {
@@ -732,8 +742,13 @@ var CtGrid = (function () {
     return [v].concat(items.length ? items : ["No passing mode"]).filter(Boolean).join("  ");
   }
   function pdVersionText(ev) { var v = pdVersion(ev); return v.label + (v.conflict ? " (" + v.conflict + ")" : ""); }
+  // The web grid's metrics at the width it really has (user 2026-12-08: a family stays on one line wherever it fits): `px` is the
+  // whole grid's width; the label column (k2kit.css --k-rg-label 104 px + its 1 px rule) is not cells. Cell text is 13 px mono (8 px
+  // advance), the bracket text under it 12 px; 3 px padding a side plus a pixel of slack. No cell cap.
+  var WEB_LABEL_W = 105;
+  function webMetrics(px) { return { adv: 8, curAdv: 7.5, pad: 4, gap: 1, avail: Math.max(px - WEB_LABEL_W, 60), cells: 0, web: true }; }
 
-  return { milli: milli, pdVersion: pdVersion, pdVersionText: pdVersionText, isHunt: isHunt, isSweep: isSweep, isFullCurrent: isFullCurrent, protocolWord: protocolWord, pdoMa: pdoMa,
+  return { webMetrics: webMetrics, milli: milli, pdVersion: pdVersion, pdVersionText: pdVersionText, isHunt: isHunt, isSweep: isSweep, isFullCurrent: isFullCurrent, protocolWord: protocolWord, pdoMa: pdoMa,
            ampsMa: ampsMa, params: params, summary: summary, bestLine: bestLine, label: label, stepLabel: label, pdoRange: pdoRange, rangeText: rangeText,
            ufcsLevel: ufcsLevel, skipTag: skipTag, layout: layout, specLines: specLines, NAMES: NAMES,
            OEM_LEVELS: OEM_LEVELS, oemWatts: oemWatts, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels, stepMw: stepMw,

@@ -329,24 +329,26 @@ test("a row's tooltip says why: the skip reason or the measured voltage", () => 
 });
 
 // ---- the PD block: one label, fixed levels first, then a chip per PPS / AVS range ----------------------------------------------
-test("an EPR source: levels that ran stay volt chips, a skipped EPR level or AVS range is dropped, AVS is a range chip", () => {
+test("an EPR source: EPR levels are a line of their own under the EPR badge, a skipped EPR level or AVS range is dropped, AVS is a range chip", () => {
   const apdo = 0xd230968c;
   const s = [S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x1912c }), S("pd3x-fixed", 20000, "pass", { pos: 5, pdo: 0x6412c }),
              S("epr", 28000, "pass", { pos: 6, pdo: 573940 }), S("epr", 36000, "skip", { pos: 7, pdo: 573940, reason: "over voltage cap", detail: 144 }),
              S("epr-avs", 15000, "pass", { pos: 8, pdo: apdo }), S("epr-avs", 28000, "pass", { pos: 8, pdo: apdo })];
-  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass 28V/5A:pass", ": AVS 15-28V/5A:pass"]);
+  // one family, one line (user 2026-12-08): the EPR levels never share the PD line, as the Offers grid (PD 5-20V, EPR 28V 36V)
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", ": AVS 15-28V/5A:pass"]);
   // the running grid keeps the skipped level (its reason is a tag, the steps page says it)
-  assert.deepEqual(lines(s, { fold: false }), ["PD: 5V/3A:pass 20V/3A:pass 28V/5A:pass 36V/5A:skip", ": AVS 15-28V/5A:pass"]);
+  assert.deepEqual(lines(s, { fold: false }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass 36V/5A:skip", ": AVS 15-28V/5A:pass"]);
   // an EPR AVS range that was only skipped has no chip at all
   const refused = s.slice(0, 4).concat([S("epr-avs", 15000, "skip", { pos: 8, pdo: apdo, reason: "EPR entry refused" })]);
-  assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass 28V/5A:pass"]);
+  assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass"]);
   // the tooltip names the kind
-  assert.match(CtGrid.layout(s, { fold: true })[1].cells[0].title, /^AVS 15-28V 5A: pass/);
-  // the offer-kind badges: the PD block label and the range chip's kind word (an EPR AVS reads AVS)
+  assert.match(CtGrid.layout(s, { fold: true })[2].cells[0].title, /^AVS 15-28V 5A: pass/);
+  // the offer-kind badges: PD, EPR, and the range chip's kind word (an EPR AVS reads AVS)
   const lay = CtGrid.layout(s, { fold: true });
-  assert.deepEqual([lay[0].kind, lay[1].kind, lay[1].cells[0].kind], ["pd", "avs", "avs"]);
+  assert.deepEqual([lay[0].kind, lay[1].kind, lay[2].kind, lay[2].cells[0].kind], ["pd", "epr", "avs", "avs"]);
   const html = K2Kit.resultGridHtml(lay);
   assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-pd">PD<\/b><\/div>/);
+  assert.match(html, /<div class="k-rg-row( k-two)?"><div class="k-rg-label"><b class="k-kb k-kb-epr">EPR<\/b><\/div>/, "the EPR line: its own badge and rule, no k-rg-cont");
   assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-avs">AVS<\/b><\/div><div class="k-rg-cells"[^>]*><div [^>]*><span class="k-vl">15-28V<\/span>/, "the strip names the kind, the chip reads the range");
   assert.match(html, /aria-label="AVS 15-28V pass"/, "the word stays in the accessible name");
 });
@@ -696,4 +698,22 @@ test("a Class A charger's QC3B ramp reads one Class A word, not partial chips", 
   const fell = [S("qc3b", 20000, "fail", { reason: "timeout", cont: true }), S("qc3b", 12000, "skip", { reason: "timeout", cont: true }),
                 S("qc3b", 5000, "skip", { reason: "timeout", cont: true })];
   for (const fold of [true, false]) assert.match(lines(fell, { fold })[0] || "", /^QC3B: 5V:\w+ 12V:\w+ 20V:fail/);
+});
+
+test("the web lays the grid out at its own width: a family is one line wherever it fits, the K2 metrics keep the K2's wrap", () => {
+  const u = [5000, 9000, 12000, 15000, 20000, 21000].map((mv) => S("ufcs", mv, "pass", { ma: 3000 }));
+  const scp = [S("scp", 5000, "pass", { detail: 15 }), S("scp", 10000, "pass", { ma: 2250 }), S("scp", 11000, "pass"), S("scp", 4500, "pass", { ma: 4000 })];
+  const pd = [5000, 9000, 12000, 15000, 20000].map((mv, i) => S("pd3x-fixed", mv, "pass", { pos: i + 1, pdo: (((mv / 50) << 10) | 300) >>> 0 }))
+    .concat([28000, 36000].map((mv, i) => S("epr", mv, "pass", { pos: 6 + i, pdo: (((mv / 50) << 10) | 500) >>> 0 })));
+  const fam = (s, o) => CtGrid.layout(s, o).map((l) => (l.label || "+") + ":" + l.cells.length);
+  const desk = { fold: true, metrics: CtGrid.webMetrics(720) };
+  assert.deepEqual(fam(u, desk), ["UFCS:6"]);
+  assert.deepEqual(fam(scp, desk), ["SCP:4"]);
+  assert.deepEqual(fam(pd, desk), ["PD:5", "EPR:2"], "PD fixed and EPR fixed: a family each, never a second PD line");
+  assert.deepEqual(fam(u, { fold: true }), ["UFCS:5", "+:1"], "the K2's 153 px grid (the golden's metrics) still wraps UFCS");
+  // a phone: a line wraps only where its equal cells no longer fit
+  const m = CtGrid.webMetrics(300), lay = CtGrid.layout(u, { fold: true, metrics: m });
+  assert.ok(lay.length > 1);
+  assert.ok(lay[0].cells.length > 5 - 1 && lay.every((l) => l.label === "UFCS" || !l.label), "wrapped by width, one family");   // the browser check (test_ctlayout) proves the fit
+  assert.equal(CtGrid.webMetrics(720).cells, 0, "no cell cap on the web");
 });
