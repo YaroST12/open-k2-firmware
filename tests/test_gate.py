@@ -276,6 +276,12 @@ class MapCheck(unittest.TestCase):
         self.assertTrue(any("__aeabi_ldivmod" in e for e in errs), errs)
         self.assertTrue(any("__aeabi_uldivmod" in e for e in errs), errs)
 
+    def test_clang_map_allows_only_our_pure_virtual_trap(self):
+        own = " 80a3786  80a3786  2  2  build-clang/open_k2.elf.tmp.lto.o:(.text.unlikely.__cxa_pure_virtual)\n __cxa_pure_virtual\n"
+        self.assertEqual(g.clang_map_errors(own), [])
+        self.assertEqual(len(g.clang_map_errors("libstdc++.a(pure.o):(.text.__cxa_pure_virtual)\n")), 1)
+        self.assertEqual(len(g.clang_map_errors(own + "libc.a(libc_a-mallocr.o)\n __cxa_atexit\n")), 2)
+
     def test_64bit_divmod_identifiers_do_not_false_positive(self):
         text = " .text.my_udivmoddi4_test\n .text.custom__aeabi_ldivmod_stub\n"
         self.assertEqual(g.check_map(text), [])
@@ -401,6 +407,21 @@ class SanitizeStep(unittest.TestCase):
         self.assertLess(names.index("step_sanitize"), names.index("step_size"))
         self.assertNotIn("step_static", names)          # --static / --hard is the slow report-only set
         self.assertEqual(g.SANITIZE_PASSES, ("clang",))
+
+    def test_clang_variant_runs_on_gate_after_size(self):
+        names = [fn.__name__ for _, fn in g.STEPS]
+        self.assertEqual(names.index("step_clang_variant"), names.index("step_size") + 1)
+
+    def test_clang_variant_skipped_without_lld(self):
+        import types
+        old_run, old_skipped = g.run, list(g.SKIPPED)
+        g.run = lambda cmd, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="")
+        try:
+            g.step_clang_variant()          # never reaches the build: no lld
+            self.assertTrue(any(n == "CLANG=1 variant" and "ld.lld" in r for n, r in g.SKIPPED))
+        finally:
+            g.run = old_run
+            g.SKIPPED[:] = old_skipped
 
     def _step(self, logs):
         """step_sanitize with static_check.sh faked: `logs` maps pass name -> log text (None: no log written)."""

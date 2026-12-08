@@ -42,6 +42,10 @@
  15 lab     the K2_LAB=1 variant (the CDC command shell and the protocol lab, off by default) in build-lab/: the same checks;
             also on every --hard run, so the lab path cannot rot
 
+ 16 clang   the CLANG=1 build (clang + lld, never shipped) in build-clang/: -Werror build, layout invariants, hot block, map
+            (our Clang-only __cxa_pure_virtual trap allowed), size reported; on make gate and hard-gate, not gate-quick (a
+            clean Clang LTO build takes minutes); SKIPPED when the builder image has no lld (make docker-image)
+
   --static  (opt-in, appended as the last step) tools/static_check.sh all: clang-tidy, ARM g++ -fanalyzer and
             cppcheck, counts printed (report only, never a failure)
 
@@ -648,6 +652,42 @@ def step_selftest_variant():
     print(f"  K2_SELFTEST=1 variant ({SELFTEST_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{SELFTEST_BUILD}/open_k2.elf")))
 
 
+CLANG_BUILD = "build-clang"  # the CLANG=1 build's own directory (clang + lld; never the shipped image)
+
+
+def clang_map_errors(text):
+    """check_map on the lld map, less our own __cxa_pure_virtual trap (src/core/cxx_stubs.cpp, Clang only); a line naming
+    libstdc++ (its pure.o) still fails."""
+    return check_map("\n".join(l for l in text.splitlines() if "__cxa_pure_virtual" not in l or "libstdc++" in l))
+
+
+def step_clang_variant():
+    """CLANG=1 (clang + lld; link.ld rewritten by tools/lld_script.py) is never shipped, so nothing else compiles it and it
+    rots: build it in its own directory and hold it to the -Werror, layout, hot block and map checks. No stack step (the
+    call-graph files are GCC's); size is reported, not compared. SKIPPED (never failed) when the builder image has no
+    lld: rebuild it (make docker-image)."""
+    if run(["docker", "run", "--rm", "--init", IMAGE, "sh", "-c", "command -v ld.lld"]).returncode:
+        reason = f"{IMAGE} has no ld.lld: rebuild the builder image (make docker-image)"
+        SKIPPED.append(("CLANG=1 variant", reason))
+        print(f"  SKIPPED ({reason})")
+        return
+    step_build(CLANG_BUILD, "CLANG=1")
+    clang_checks()
+
+
+def clang_checks(build=CLANG_BUILD):
+    step_invariants(build)
+    info, errs = check_hot(docker_tool("arm-none-eabi-nm", f"{build}/open_k2.elf"))
+    # Clang names lambdas $_N, which link.ld's GCC-mangled lambda pins miss: a speed note for an image never shipped
+    info += [f"  note (info only): {e.splitlines()[0]}" for e in errs if "lambdas of hot-block functions" in e]
+    errs = [e for e in errs if "lambdas of hot-block functions" not in e]
+    errs += clang_map_errors((ROOT / build / "open_k2.map").read_text())
+    if errs:
+        raise GateError("CLANG=1 variant:\n  " + "\n  ".join(errs))
+    print("\n".join(i for i in info if "WARNING" not in i))
+    print(f"  CLANG=1 variant ({build}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{build}/open_k2.elf")))
+
+
 LAB_BUILD = "build-lab"  # the K2_LAB=1 variant's own build directory
 
 
@@ -699,7 +739,8 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
          ("plain string literal guard", step_strings),
          ("tests (C++, Python, node)", step_tests),
-         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size)] + (
+         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size),
+         ("CLANG=1 variant (-Werror, layout, hot block, map; skipped without lld)", step_clang_variant)] + (
          [("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] if HARD else []) + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
          [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else []) + (
@@ -717,7 +758,7 @@ def main():
         return 0
     steps = [s for s in STEPS if s[1] is step_perf] if "--perf-only" in sys.argv else STEPS   # make perf-check
     if QUICK:
-        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf)]
+        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf, step_clang_variant)]
     steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])
     for i, (name, fn) in enumerate(steps, 1):
         print(f"== gate {i}/{len(steps)}: {name}", flush=True)
