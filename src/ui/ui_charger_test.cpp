@@ -3361,7 +3361,10 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
                          -1,
                          s_.selection_};
     build_grid_row(ga, index, grid_buf_, out);
-    if (header && hdr_line > 0) out.label = {};   // a row's second header line reads as on the grid: no label of its own
+    if (header && hdr_line > 0) {   // a row's second header line reads as on the grid: no label (nor sweep mark) of its own
+        out.label = {};
+        out.label_mark = kit::Verdict::None;
+    }
 }
 
 void ChargerTestPage::paint_results() {

@@ -2102,6 +2102,7 @@ static FamilyPick pick_family(Ui& ui, const char* label) {
     return pick;
 }
 // K2_DUMP: a Deep SCP-only run with the sweep (limits 3.4-11 V): its Results grid and the SCP row's Steps (runs/scp-sweep).
+static int family_list_top();
 static void test_scp_sweep_results_scene() {
     fixture();
     g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 11000, .min_ma = 1000, .max_ma = 4000, .valid = true};
@@ -2109,6 +2110,11 @@ static void test_scp_sweep_results_scene() {
     Ui ui; ui.init(0); ui.set_rotation(0, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     CHECK_EQ(ui.charger_test_set_units(units), true);
+    static int scp_starts;   // the first SCP session ends on "detected" (as the FH22): the wide chip wraps the header onto a second line
+    scp_starts = 0;
+    g_stub.fc_start_hook = [](int proto) {
+        if (proto == int(fc::Proto::Scp)) g_stub.fc_status_fail = scp_starts++ == 0 ? int(fc::Fail::Detected) : 0;
+    };
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = 1500;
     for (; t <= 900000 && ui.charger_test_busy(); t += 100) {
@@ -2121,6 +2127,8 @@ static void test_scp_sweep_results_scene() {
         else g_stub.pm.vbus_mv = 5000;
         ui.tick(t);
     }
+    g_stub.fc_start_hook = nullptr;
+    g_stub.fc_status_fail = 0;
     const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); };
     ui.tick(t += 200); calm();
     CHECK_EQ(ui.charger_test_stage(), 6);
@@ -2139,6 +2147,18 @@ static void test_scp_sweep_results_scene() {
     press(ui, Button::Ok); ui.tick(t += 100); calm();
     CHECK_EQ(ui.charger_test_stage(), 7);
     dump_screen("scp_steps");
+    {   // only the header's first line has a label: the continuation line wears no stray sweep "S" (seen on the K2, 2026-12-08)
+        const int bottom = family_list_top();
+        int runs = 0;
+        bool prev = false;
+        for (int y = kit::kBodyY; y < bottom; ++y) {
+            bool ink = false;
+            for (int x = 16; x < 16 + kit::kResultLabelW; ++x) ink = ink || PANEL[y * LCD_WIDTH + x] == kDim || PANEL[y * LCD_WIDTH + x] == kOk;   // label text, the mark
+            runs += ink && !prev;
+            prev = ink;
+        }
+        CHECK_EQ(runs, 1);
+    }
     for (int k = 0; k < 5; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
     dump_screen("scp_steps_sweep");
 }
