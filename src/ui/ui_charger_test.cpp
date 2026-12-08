@@ -2571,6 +2571,7 @@ inline void put_clip(char (&dst)[N], std::string_view s) { put_clip_n(dst, N, s)
 // `spec`: the step is an interlude's point (identity probe, SVOOC ceiling), whose row has long been judged: a chip of any tone matches,
 // and a point with no chip of its own matches none.
 int pending_chip(const result_layout::RowTokens &rt, const ct::Step &st, bool spec = false) {
+    if (ct::is_scp_sweep(st)) return -1;   // the SCP sweep has no chip: the row's label wears its mark
     const uint8_t kind = result_layout::kind_of(st.algorithm);
     int first = -1;
     for (int k = 0; k < rt.count; ++k) {

@@ -2130,7 +2130,10 @@ static void test_scp_sweep_results_scene() {
     top(ui, t); calm();
     dump_screen("scp_results");
     const auto scp = pick_family(ui, "SCP");
-    std::printf("[scp-sweep] SCP line %d, %u steps\n", scp.line, scp.count);
+    CHECK_EQ(scp.count, 6u);   // the SCP row's Steps include the sweep ("SCP 3.4-11V")
+    unsigned ok_label = 0;     // the label wears the sweep's pass ink (rotation 0: the label strip right of the rail)
+    for (int y = 40; y < 100; ++y) for (int x = 16; x < 16 + kit::kResultLabelW; ++x) ok_label += PANEL[y * LCD_WIDTH + x] == kOk;
+    CHECK_EQ(ok_label > 0, true);
     if (scp.line < 0) return;
     for (int k = 0; k < scp.line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
     press(ui, Button::Ok); ui.tick(t += 100); calm();

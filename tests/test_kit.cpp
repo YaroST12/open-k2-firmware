@@ -277,6 +277,17 @@ static void test_kind_words() {
         lcd::fill(kBase);
         kit::draw_result_row(kSurf, 100, 26, "PPS", pass, 1, focus);   // a kind word with no label_kind (PD Limit, PD Spec): text
         for (int k = 1; k < 5; k++) CHECK_EQ(count(kit::kKindFill[k]), 0);
+        // The SCP sweep's label mark: the label in the verdict's ink, the "S" after it in the dim (or on-focus dim) ink.
+        for (const auto [v, ink] : {std::pair{kit::Verdict::Pass, kOk}, std::pair{kit::Verdict::Partial, kCaution}, std::pair{kit::Verdict::Fail, kError}}) {
+            lcd::fill(kBase);
+            kit::draw_result_row(kSurf, 100, 26, "SCP", pass, 1, focus, false, 0, {}, 0, v);
+            CHECK_EQ(count(ink) > 0, true);
+            CHECK_EQ(count(focus ? kOnFocusDim : kDim) > 0, true);
+            CHECK_EQ(count(kBase), 0);   // every pixel of the strip written
+        }
+        lcd::fill(kBase);
+        kit::draw_result_row(kSurf, 100, 26, "SCP", pass, 1, focus);   // no mark: the plain label
+        CHECK_EQ(count(kOk), 0);
     }
 }
 

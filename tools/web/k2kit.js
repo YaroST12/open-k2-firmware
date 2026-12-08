@@ -71,7 +71,9 @@ var K2Kit = (function () {
     lines.forEach(function (ln) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
       out += '<div class="k-rg-row' + (ln.section ? " k-sec" : "") + (runs.length ? " k-two" : "") + '">' +
-        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) : esc(ln.label || "")) + "</div>" +
+        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) :
+        ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)
+        : esc(ln.label || "")) + "</div>" +
         '<div class="k-rg-cells" style="--k-n:' + Math.max(cells.length, 1) + '">';
       cells.forEach(function (c, i) { out += verdictCellHtml(c, "grid-column:" + (i + 1)); });
       runs.forEach(function (r) {

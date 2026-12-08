@@ -560,6 +560,21 @@ test("the SCP sweep row names its range, 'SCP sweep' before the limits are read 
   assert.equal(CtGrid.stepLabel({ ...row, detail: 0, sweep: true }), "SCP 4.5-12V", "newer firmware: the row's sweep flag");
 });
 
+test("the SCP sweep is a mark on the SCP label: no cell, the label's tone, the level chips unchanged (result_layout scp_sweep_mark)", () => {
+  const run = (res, o = {}) => [S("scp", 5000, "pass"), S("scp", 10000, "pass", { ma: 2250 }), S("scp", 11000, "fail"),
+    S("scp", 11000, res, { sweep: true, detail: 71, pdo: 11000 * 65536 + 4500, ma: 3000, reason: o.reason }), S("scp", 5000, "pass")];
+  for (const [res, mark] of [["pass", "pass"], ["fail", "fail"], ["pending", "pending"], ["skip", undefined]]) {
+    const g = CtGrid.layout(run(res, res === "skip" ? { reason: REQ } : {}), { fold: false });
+    const scp = g.find((l) => l.label === "SCP");
+    assert.equal(fmt([scp])[0], "SCP: 5V:pass 10V/22.5W:pass 11V:fail", res);
+    assert.equal(scp.mark, mark, res);
+  }
+  const live = CtGrid.layout(run("running").map((r, i) => ({ ...r, index: i })), { live: true, current: 3 });
+  assert.ok(live.every((l) => l.cells.every((c) => c.verdict !== "running")), "no cell lights while the sweep runs");
+  const html = K2Kit.resultGridHtml([{ label: "SCP", mark: "fail", cells: [] }]);
+  assert.match(html, /<span class="k-rg-mk k-mk-fail">SCP<\/span><span class="k-rg-s">S<\/span>/);
+});
+
 test("SCP and UFCS chips read the level's claimed watts", () => {
   const s = [S("scp", 5000, "pass"), S("scp", 10000, "pass", { ma: 2250 })];
   assert.deepEqual(lines(s, { fold: false }), ["SCP: 5V:pass 10V/22.5W:pass"]);

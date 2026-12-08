@@ -768,6 +768,51 @@ static void test_qc3b_class_a_card() {
     stub_cards_reset();
 }
 
+// The SCP deep sweep on a card (user 2026-12-08, Q5' b): the stored steps keep the sweep row (step format 2), so the open card's SCP
+// label wears the "S" in the sweep's tone, the level chips stay the fixed rows. K2_DUMP=dir: dir/k2_cards_scp_sweep_r<rot>.panel.
+static void test_scp_sweep_card() {
+    g_stub = StubState();
+    stub_cards_reset();
+    namespace ct = charger_test;
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    const auto st = [](unsigned mv, V v, unsigned ma, uint32_t pdo = 0) {
+        ct::Step s; s.algorithm = A::Scp; s.group = ct::Group::Scp; s.mv = uint16_t(mv); s.verdict = v; s.measured_mv = uint16_t(mv + 10);
+        s.ma = uint16_t(ma); s.pdo = pdo;
+        if (pdo) s.detail = ct::kDetailSweep;
+        return s;
+    };
+    const std::vector<ct::Step> steps{st(5000, V::Pass, 0), st(10000, V::Pass, 2250), st(11000, V::Pass, 2250), st(4500, V::Skip, 4000),
+                                      st(11000, V::Pass, 3000, 11000u << 16 | 4500u), st(5000, V::Pass, 4000)};
+    ct::Evidence ev;
+    rc::Card c = rc::build(steps, ev, {}, {.fp = 0xF9B73CB9, .vid = 0x2717, .pid = 0, .pdp_w = 140},
+                           {.fw = 0x0FCB3128, .boots = 16, .uptime_s = 341}, ct::State::Done, ct::Reason::None);
+    std::strcpy(c.name, "Baseus 140W");
+    rc::Card prev;
+    bool had = false;
+    CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 95000;
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        Ui &ui = open_cards(t += 1000);
+        ui.set_rotation(rot, t += 50);
+        ui.tick(t += 200);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 200);
+        for (int i = 0; i < 64; ++i) ui.tick(t += 100);
+        CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+        unsigned ok_ink = 0;
+        for (size_t i = 0; i < size_t(LCD_WIDTH) * LCD_HEIGHT; ++i) ok_ink += g_panel[i] == kOk;
+        CHECK_EQ(ok_ink > 0, true);
+        if (dir) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_cards_scp_sweep_r%u.panel", dir, unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        }
+        while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+    }
+    stub_cards_reset();
+}
+
 // K2_DUMP=dir writes each rotation's panel.
 extern bool k2_stub_rings_off;
 static void test_storage_off() {
@@ -1480,6 +1525,7 @@ int main() {
     test_no_compat_stop_at_full_depth();
     test_spec_with_steps();
     test_qc3b_class_a_card();
+    test_scp_sweep_card();
     test_spec_header_first_paint();
     test_tools_hub_lists_cards();
     test_toasts_never_overflow();

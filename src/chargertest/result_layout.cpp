@@ -529,13 +529,27 @@ unsigned tone_rank(Tone t) {
         }
     }
 }
+// The SCP row's label mark (user 2026-12-08, Q5' b): the SCP deep sweep has no chip; once it ran (not skipped) the unit label wears
+// the "S" mark in the sweep's tone, by range_row's rule for a sweep part (a fail is a fail; a pass that deviates or folds a caution).
+bool scp_sweep_mark(std::span<const ct::Step> s, const ctsweep::View& v, Tone& out) {
+    for (const auto& y : s) {
+        if (!ct::is_scp_sweep(y) || y.verdict == ct::Verdict::Skip) continue;
+        Tally w;
+        if (y.verdict == ct::Verdict::Pass && caution(y, v)) ++w.capped;
+        else count(w, y);
+        out = w.fail ? Tone::Fail : roll_up(w);
+        return true;
+    }
+    return false;
+}
+// The SCP levels never include the sweep row (its mv ends at the peak's setpoint): it is the label's mark.
 [[gnu::noinline]] void legacy_row(TokenBuf& b, std::span<const ct::Step> s, A a) {
     // A unit whose detection step got no reply (every row a no-answer skip) is one dim cell, as soon as that step settles: the
     // Running grid reads like the Results fold. Chip mv = its first row's, so a token still finds its step.
     const ct::Step* first = nullptr;
     bool silent = true, open = false;
     for (const auto& y : s) {
-        if (y.algorithm != a || !y.mv) continue;
+        if (y.algorithm != a || !y.mv || ct::is_scp_sweep(y)) continue;
         if (!first) first = &y;
         open |= is_lines_open(y);
         silent &= is_no_answer(y) || is_lines_open(y);
@@ -555,16 +569,16 @@ unsigned tone_rank(Tone t) {
             if (!xp) break;
             last = xp->mv;
         } else {
-            if (xp->algorithm != a || !xp->mv) continue;
+            if (xp->algorithm != a || !xp->mv || ct::is_scp_sweep(*xp)) continue;
             bool seen = false;
-            for (size_t j = 0; j < i; ++j) seen |= s[j].algorithm == a && s[j].mv == xp->mv;
+            for (size_t j = 0; j < i; ++j) seen |= s[j].algorithm == a && s[j].mv == xp->mv && !ct::is_scp_sweep(s[j]);
             if (seen) continue;
         }
         const auto& x = *xp;
         bool detected = false, hs_ok = false, class_a = false;
         Tally t;   // the up and down steps of one level roll up through the shared tone table
         for (const auto& y : s) {
-            if (y.algorithm != a || y.mv != x.mv) continue;
+            if (y.algorithm != a || y.mv != x.mv || ct::is_scp_sweep(y)) continue;
             class_a |= y.verdict == ct::Verdict::Skip && y.reason == ct::Reason::ClassAOnly;
             hs_ok |= y.verdict == ct::Verdict::Pass && y.detail == uint8_t(fc::Fail::NoVoltage);
             detected |= y.verdict == ct::Verdict::Pass && y.detail == uint8_t(fc::Fail::Detected);
@@ -1008,6 +1022,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
                 continue;
             }
             b.begin(CompactKind::Legacy, display_name(a), Tone::Dim, a);
+            if (a == A::Scp && b.lrow) b.lrow->label_sweep = scp_sweep_mark(steps, sweep, b.lrow->label_tone);
             TokenBuf tb = b.buf();
             legacy_row(tb, steps, a);
             if (b.open_tok_count() == 0 && is_skipped_only(steps, a)) {
@@ -1099,7 +1114,7 @@ bool row_has(const CompactRow& r, const ct::Step& s) {
     }
     if (s.hunt) return false;
     if (r.kind == CompactKind::Pd) return ct::group(s.algorithm) == ct::Group::Pd;   // every PD step: fixed, PPS, AVS, sweeps, revisions
-    return !ct::is_sweep(s) && static_cast<A>(r.algo) == s.algorithm;
+    return !ct::is_pd_sweep(s) && static_cast<A>(r.algo) == s.algorithm;   // the SCP sweep is the SCP row's step
 }
 
 int row_section(const CompactGrid& g, size_t row) {
@@ -1139,7 +1154,10 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
     case CompactKind::Probe: probe_row(tb, steps); break;
     case CompactKind::Pd: pd_row(tb, steps, sweep, cr.mv & 1u); break;
     case CompactKind::Word: tb.word(row_word(static_cast<A>(cr.algo)), Tone::Dim); break;
-    case CompactKind::Legacy: legacy_row(tb, steps, static_cast<A>(cr.algo)); break;
+    case CompactKind::Legacy:
+        legacy_row(tb, steps, static_cast<A>(cr.algo));
+        if (static_cast<A>(cr.algo) == A::Scp) out.label_sweep = scp_sweep_mark(steps, sweep, out.label_tone);
+        break;
     case CompactKind::Levels: levels_row(tb, steps, static_cast<A>(cr.algo), cr.mv, cr.first, cr.count); break;
     case CompactKind::Fact:
         for (uint8_t i = 0; i < cr.count; ++i) {
@@ -1227,7 +1245,7 @@ bool row_has(const Row& r, const ct::Step& s) {
     }
     if (s.hunt) return false;
     if (r.pd) return ct::group(s.algorithm) == ct::Group::Pd;
-    return !ct::is_sweep(s) && r.algorithm == s.algorithm;
+    return !ct::is_pd_sweep(s) && r.algorithm == s.algorithm;
 }
 
 step_label::Text levels_footer(const CompactRow& r, const char* label) {

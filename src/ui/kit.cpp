@@ -985,7 +985,7 @@ void draw_overline(const Surface &s, int16_t y, std::string_view text) {
 }
 
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
-                     bool focus, bool section, int16_t label_w, std::string_view heading, uint8_t label_kind) {
+                     bool focus, bool section, int16_t label_w, std::string_view heading, uint8_t label_kind, Verdict label_mark) {
     const int16_t lw = label_w ? label_w : kResultLabelW;
     if (section) {
         const int16_t sh = heading.empty() ? kResultSectionH : kResultHeadH;
@@ -998,22 +998,31 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     gfx_fill(s, 0, static_cast<int16_t>(y + body), s.w, 1, kBg);
     // Label strip: the focus bar and tint, or the plain ground, with the right-aligned unit label on top.
     char buf[kFitBuf];
-    const std::string_view lab = row_label.empty() ? row_label : fit_text(kLabelFont, row_label, lw - 6, buf);
-    // A kind label is its badge (grey when the row has nothing offered or run), in the label's place.
     const OfferKind kind = OfferKind(label_kind);
+    const bool mark = label_mark != Verdict::None && kind == OfferKind::None;   // the sweep mark: label + kSweepGap + "S"
+    const int16_t mw = mark ? kSweepMarkW : 0;
+    const std::string_view lab = row_label.empty() ? row_label : fit_text(kLabelFont, row_label, lw - 6 - mw, buf);
+    // A kind label is its badge (grey when the row has nothing offered or run), in the label's place.
     const int16_t tw = kind != OfferKind::None ? kind_badge_w(row_label.size()) : static_cast<int16_t>(text_width(kLabelFont, lab));
-    const int16_t lx = static_cast<int16_t>(label_w ? 6 : kResultLabelW - 3 - tw);   // a fitted column reads from the body edge
+    const int16_t lx = static_cast<int16_t>(label_w ? 6 : kResultLabelW - 3 - tw - mw);   // a fitted column reads from the body edge
     const Box lab_box{lx, static_cast<int16_t>(y + (h - kLabelFont.height) / 2), tw, kLabelFont.height};
+    const Box mark_box{static_cast<int16_t>(lx + tw + kSweepGap), lab_box.y, kLabelFont.adv, kLabelFont.height};
     // Focus is inversion: the label cell is a focus block (Classic: its tint behind the 3 px bar).
     const int16_t bar = focus && kFocusBar ? 3 : 0;
     if (bar) gfx_fill(s, 0, y, bar, body, kFocusBar);
-    fill_except(s, {bar, y, static_cast<int16_t>(lw - bar), body}, &lab_box, 1, focus ? kFocusFill : kBg);
+    const Box holes[2] = {lab_box, mark_box};
+    const uint16_t ground = focus ? kFocusFill : kBg;
+    fill_except(s, {bar, y, static_cast<int16_t>(lw - bar), body}, holes, mark ? 2 : 1, ground);
+    if (mark) gfx_text(s, kLabelFont, mark_box.x, mark_box.y, "S", focus ? kOnFocusDim : kDim, ground);
     if (kind != OfferKind::None) {
         bool live = false;
         for (int i = 0; i < n; i++) live = live || (cells[i].verdict != Verdict::None && cells[i].verdict != Verdict::Skip);
         draw_kind_badge(s, lab_box.x, lab_box.y, kind, !live, focus ? kFocusFill : kBg, row_label);
     } else {
-        gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, focus ? kOnFocus : kDim, focus ? kFocusFill : kBg);
+        // The sweep mark's tone: the label in the verdict's ink (pass / caution / fail), else as any label.
+        const uint16_t ink = label_mark == Verdict::Pass ? kOk : label_mark == Verdict::Partial ? kCaution : label_mark == Verdict::Fail ? kError
+                             : focus ? kOnFocus : kDim;
+        gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, mark ? ink : focus ? kOnFocus : kDim, ground);
     }
     gfx_fill(s, lw, y, 1, body, kBg);   // Fieldbook: white space between the label strip and the cells
     if (n <= 0) {
@@ -1073,6 +1082,7 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
     k = mix_u32(k, static_cast<uint32_t>(r.label_w) | (live ? 0x10000u : 0u));
     k = mix(k, r.label);
     if (r.label_kind) k = mix_u32(k, r.label_kind);
+    if (r.label_mark != Verdict::None) k = mix_u32(k, 0x100u | static_cast<uint32_t>(r.label_mark));
     if (r.section) k = mix(k, r.heading);
     for (int i = 0; i < r.n; i++) {
         k = mix(k, r.cells[i].label);
@@ -1296,7 +1306,7 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
                 if (!valid_[slot] || sig_[slot] != sh) {
                     const int cost = surf_.w * h + row_overlay_px(surf_, r, h, ~0u);
                     if (fits_budget(cost)) {
-                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w, r.heading, r.label_kind);
+                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w, r.heading, r.label_kind, r.label_mark);
                         spent += cost;
                         sig_[slot] = sh; vd_[slot] = vd; core_[slot] = row_core(r, yy); valid_[slot] = true;
                         if (dot_on_ && dot_cell_.y >= yy && dot_cell_.y < yy + h) dot_on_ = false;   // the row covers the whole width

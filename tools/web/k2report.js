@@ -823,6 +823,7 @@ var K2Report = (function () {
       var pd = s.group === 0 && s.pos > 0, kind = s.alg === 4 ? "pps" : s.alg === 3 || s.alg === 19 ? "avs" : "fixed";
       var r = { verdict: VERD[s.verdict] || "none", label: ALG[s.alg] || "unit " + s.alg, pos: s.pos || "", mv: s.mv, meas_mv: s.measured_mv, ma: s.ma, pdo: s.pdo,
                 reason: (reasons && reasons[s.reason]) || "" };
+      if (wire[i] && wire[i].sweep && s.group === 6) r.label = G().stepLabel(wire[i]);   // "SCP 4.5-12V"
       if (pd) r.rdo = rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
       Object.assign(r, stepExtras(wire, i, deepMi));
       if (neverOffered(wire[i])) { r.verdict = "none"; r.reason = "not offered"; }   // dim "not offered" as on the K2, never a skip
@@ -841,7 +842,7 @@ var K2Report = (function () {
   function cardWireRows(steps) {
     var p = P();
     return (steps || []).map(function (s, i) {
-      var sweep = s.group === 0 && PPS_ALGS.indexOf(s.alg) >= 0 && s.detail === SWEEP_MARK;
+      var sweep = (s.group === 0 && PPS_ALGS.indexOf(s.alg) >= 0 || s.group === 6 && s.alg === 10) && s.detail === SWEEP_MARK;   // PPS / AVS or SCP sweep
       var flags = (s.flags & 3) | (Math.min(s.tries || 0, 7) << 2) | (sweep ? 32 : 0) | (s.flags & 4 ? 64 : 0);
       return p.testRow(true, i, s.alg, s.pos, flags, s.mv, s.ma, s.measured_mv, s.verdict, s.reason, s.detail, s.pdo >>> 0, 0);
     });
