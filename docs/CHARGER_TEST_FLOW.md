@@ -68,8 +68,10 @@ another. The runner does this:
   stops at 12 V does not follow the 20 V request: the 20 V row (a request that times out or lands outside the band) is
   `Skip` with `Reason::ClassAOnly` ("Class A only (12 V max)", reason 35, after `PdGaveUp` = 34, schema 1 maps it to "not advertised"), the
   rows that follow it in the ramp skip with the same reason, and no transition capture is stored. Results and the
-  card show the row dim with a neutral "Class A" chip, the group stays Pass on its Class A rows, and the host summary
-  never counts it as a failure. A Class B charger that reaches 20 V shows a normal pass.
+  card show the row dim with a neutral "Class A" chip (QC3B: one dim "Class A" word for the whole ramp once no level failed,
+  its 5/12 V passes being plain QC3), the group stays Pass on its Class A rows, every "Class A only" step counts as not
+  offered (never a skip), and the host summary never counts it as a failure. A Class B charger that reaches 20 V shows a
+  normal pass.
 - The legacy/QC section of the results and of the report card shows a passive "QC4+" / "QC5" label from the card's facts
   (Qualcomm VID plus a PPS range; QC5 at 100 W or more). It never changes what the test does.
 - The shared session is kept only while the line stays PD-quiet at 5 V. If PD traffic returns, or VBUS leaves 5 V,

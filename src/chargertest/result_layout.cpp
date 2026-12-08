@@ -30,7 +30,9 @@ bool caution(const ct::Step& s) {
            (s.reason == ct::Reason::Folded || s.reason == ct::Reason::StepResolution || s.reason == ct::Reason::ProgCheck);
 }
 bool never_offered(const ct::Step& s) {
-    return s.verdict == ct::Verdict::Skip && s.reason == ct::Reason::NoOffer && !s.pos && !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
+    if (s.verdict != ct::Verdict::Skip) return false;
+    if (s.reason == ct::Reason::ClassAOnly) return true;   // a Class A charger offers no 20 V: never a skip or a caution
+    return s.reason == ct::Reason::NoOffer && !s.pos && !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
 }
 const char* verdict_word(const ct::Step& s) {
     if (never_offered(s)) return K2_P("NOT OFFERED");
@@ -386,6 +388,16 @@ bool is_no_qc3plus(std::span<const ct::Step> s, A a) {
     for (const auto& x : s) if (x.algorithm == a && x.verdict == ct::Verdict::Skip && x.reason == ct::Reason::NoQc3Plus) return true;
     return false;
 }
+// A finished QC3 Class B ramp of a Class A charger (20 V and its down leg "Class A only", no level failed): the 5 / 12 V passes are
+// plain QC3, so the row is one neutral "Class A" word, not partial chips (Baseus FH22, 2026-12-08).
+bool is_class_a_ramp(std::span<const ct::Step> s, A a) {
+    if (a != A::Qc3ClassB || !is_class_a_only(s, a)) return false;
+    for (const auto& x : s)
+        if (x.algorithm == a && (x.verdict == ct::Verdict::Fail || x.verdict == ct::Verdict::Pending || x.verdict == ct::Verdict::Running)) return false;
+    return true;
+}
+// The word of a CompactKind::Word row.
+const char* row_word(A a) { return a == A::Qc3ClassB ? K2_P("Class A") : K2_P("no QC3+"); }
 // Why a skipped PD level did not run, in a word that sits next to its chip (the chip's colour alone does not say). Mirrors
 // ct::explanation(): the monitor ceiling for an over-cap level (kDetailMonitor*), the source's refusal, the cable limit.
 const char* skip_tag(const ct::Step& x) {
@@ -974,9 +986,9 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
             }
             if (oem.fold && is_lines_open_unit(steps, a)) { open[unsigned(a)] = true; continue; }
             if (oem.fold && is_absent(steps, a)) { absent[unsigned(a)] = true; continue; }
-            if (is_no_qc3plus(steps, a)) {
-                b.begin(CompactKind::NoQc3Plus, display_name(a), Tone::Dim, a);
-                b.word(K2_P("no QC3+"), Tone::Dim);
+            if (is_no_qc3plus(steps, a) || is_class_a_ramp(steps, a)) {
+                b.begin(CompactKind::Word, display_name(a), Tone::Dim, a);
+                b.word(row_word(a), Tone::Dim);
                 continue;
             }
             if (oem.fold && is_skipped_only(steps, a) && !is_class_a_only(steps, a)) {
@@ -1114,7 +1126,7 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
     case CompactKind::Header: break;
     case CompactKind::Probe: probe_row(tb, steps); break;
     case CompactKind::Pd: pd_row(tb, steps, sweep, cr.mv & 1u); break;
-    case CompactKind::NoQc3Plus: tb.word(K2_P("no QC3+"), Tone::Dim); break;
+    case CompactKind::Word: tb.word(row_word(static_cast<A>(cr.algo)), Tone::Dim); break;
     case CompactKind::Legacy: legacy_row(tb, steps, static_cast<A>(cr.algo)); break;
     case CompactKind::Levels: levels_row(tb, steps, static_cast<A>(cr.algo), cr.mv, cr.first, cr.count); break;
     case CompactKind::Fact:
@@ -1271,6 +1283,7 @@ size_t summarize(std::span<const ct::Step> steps, std::span<SummaryLine> out) {
         const Fam f = family_of(x);
         if (f == Fam::Count || x.verdict != ct::Verdict::Pass || is_revision(x.algorithm) || ct::is_sweep(x)) continue;
         if (x.algorithm == A::Qc3Plus && is_no_qc3plus(steps, A::Qc3Plus)) continue;   // the 5 V baseline of a charger without QC3+
+        if (is_class_a_ramp(steps, x.algorithm)) continue;   // plain QC3 levels: never "QC3B 12V"
         const bool pd = f == Fam::Pd;
         const unsigned ma = pd || x.hunt ? rank_ma(x) : 0;
         // A D+/D- handshake that proved no voltage (VOOC 5 V handshake, SVOOC frames seen) has no voltage to rank by.

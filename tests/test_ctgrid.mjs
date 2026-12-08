@@ -587,3 +587,20 @@ test("the tally's skip leaves out the never-offered PD placeholders, as the devi
   assert.equal(t.skip, 4);
   assert.equal(CtGrid.tallyText(t), "11 pass · 3 fail · 4 skip");
 });
+
+// Baseus FH22 (2026-12-08): QC3 Class B on a Class A charger: 5 / 12 V pass, 20 V and the down leg "Class A only". One neutral
+// "Class A" word (result_layout.cpp is_class_a_ramp), never amber partial chips; the skips are never offered; QC3 leads the best line.
+test("a Class A charger's QC3B ramp reads one Class A word, not partial chips", () => {
+  const CA = "Class A only (12 V max)";
+  const ramp = [S("qc3b", 5000, "pass", { cont: true }), S("qc3b", 12000, "pass", { cont: true }), S("qc3b", 20000, "skip", { reason: CA, cont: true }),
+                S("qc3b", 12000, "skip", { reason: CA, cont: true }), S("qc3b", 5000, "skip", { reason: CA, cont: true })];
+  for (const fold of [true, false]) assert.deepEqual(lines(ramp, { fold }), ["QC3B: Class A:none"]);
+  const t = CtGrid.tallyOf(ramp);
+  assert.equal(t.skip, 0, "never offered, never a skip");
+  assert.equal(t.capped, 0);
+  assert.deepEqual(CtGrid.summary([S("qc3", 12000, "pass")].concat(ramp), 3), ["QC3 12V"]);
+  const failed = ramp.map((r, i) => (i === 1 ? { ...r, result: "fail", reason: "voltage" } : r));
+  assert.notDeepEqual(lines(failed, { fold: false }), ["QC3B: Class A:none"], "a failed level keeps its chips");
+  const passed = ramp.map((r, i) => (i >= 2 ? { ...r, result: "pass", reason: "none" } : r));
+  assert.match(lines(passed, { fold: false })[0], /^QC3B: 5V:pass 12V:pass 20V:pass/);
+});

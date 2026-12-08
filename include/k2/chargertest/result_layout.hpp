@@ -260,7 +260,7 @@ inline constexpr size_t kCompactPoolBytes = 200;
 inline constexpr size_t kMaxFactTokens = 24;
 
 enum class CompactKind : uint8_t {
-    Header, Probe, Pd, NoQc3Plus, Legacy, Fact, Collapsed,
+    Header, Probe, Pd, Word, Legacy, Fact, Collapsed,   // Word: one neutral word for the unit (row_word: "no QC3+", "Class A")
     Levels   // OEM level row (OemNotes::vooc_watts): algo = the family's lead unit, mv = packed claims, first/count = oem_watts::kLevels slice
 };
 struct CompactRow {

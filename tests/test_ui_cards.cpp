@@ -721,6 +721,53 @@ static void test_cards_source_draws_firmware_text_through_checked_helpers() {
 }
 
 // Rings off: the Report cards and Black Box pages say "Storage off" in every rotation (the truncation walk checks the copy);
+// Baseus FH22 (2026-12-08): a Class A charger's QC units as the open card shows them: QC3B is one dim "Class A" word, never amber
+// partial chips. K2_DUMP=dir writes dir/k2_cards_qc3b_class_a_r<rot>.panel (the before/after renders of runs/qc3b-scp).
+static void test_qc3b_class_a_card() {
+    g_stub = StubState();
+    stub_cards_reset();
+    namespace ct = charger_test;
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    const auto st = [](A a, unsigned mv, V v, unsigned meas, ct::Reason r = ct::Reason::None) {
+        ct::Step s; s.algorithm = a; s.group = ct::group(a); s.mv = uint16_t(mv); s.verdict = v; s.measured_mv = uint16_t(meas); s.reason = r;
+        s.continuous = a == A::Qc3 || a == A::Qc3ClassB;
+        return s;
+    };
+    const ct::Reason ca = ct::Reason::ClassAOnly;
+    const std::vector<ct::Step> steps{
+        st(A::Qc2, 5000, V::Pass, 5004), st(A::Qc2, 9000, V::Pass, 8996), st(A::Qc2, 12000, V::Pass, 11995),
+        st(A::Qc2ClassB, 20000, V::Skip, 11990, ca),
+        st(A::Qc3, 5000, V::Pass, 5005), st(A::Qc3, 9000, V::Pass, 8798), st(A::Qc3, 12000, V::Pass, 11794),
+        st(A::Qc3, 9000, V::Pass, 8998), st(A::Qc3, 5000, V::Pass, 5004),
+        st(A::Qc3ClassB, 5000, V::Pass, 5004), st(A::Qc3ClassB, 12000, V::Pass, 11795), st(A::Qc3ClassB, 20000, V::Skip, 11991, ca),
+        st(A::Qc3ClassB, 12000, V::Skip, 0, ca), st(A::Qc3ClassB, 5000, V::Skip, 0, ca)};
+    ct::Evidence ev;
+    rc::Card c = rc::build(steps, ev, {}, {.fp = 0xF9B73CB9, .vid = 0x2717, .pid = 0, .pdp_w = 140},
+                           {.fw = 0x0FCB3128, .boots = 16, .uptime_s = 341}, ct::State::Done, ct::Reason::None);
+    std::strcpy(c.name, "Baseus 140W");
+    rc::Card prev;
+    bool had = false;
+    CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 90000;
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        Ui &ui = open_cards(t += 1000);
+        ui.set_rotation(rot, t += 50);
+        ui.tick(t += 200);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 200);
+        for (int i = 0; i < 64; ++i) ui.tick(t += 100);
+        CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+        if (dir) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_cards_qc3b_class_a_r%u.panel", dir, unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        }
+        while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+    }
+    stub_cards_reset();
+}
+
 // K2_DUMP=dir writes each rotation's panel.
 extern bool k2_stub_rings_off;
 static void test_storage_off() {
@@ -1432,6 +1479,7 @@ int main() {
     test_spec_section_page();
     test_no_compat_stop_at_full_depth();
     test_spec_with_steps();
+    test_qc3b_class_a_card();
     test_spec_header_first_paint();
     test_tools_hub_lists_cards();
     test_toasts_never_overflow();
