@@ -144,7 +144,7 @@ async function attach(opts, prof, exited, alive, stop) {
       const t0 = Date.now();
       let err = null;
       while (Date.now() - t0 < ms) {
-        try { if (await page.eval(expr)) return; err = null; } catch (e) { err = e; }
+        try { if (await page.eval(expr)) return; err = null; } catch (e) { if (/^(devtools socket closed|chrome exited)/.test(e.message)) throw e; err = e; }
         await sleep(50);
       }
       throw new Error("timed out waiting for " + what + (err ? " (" + err.message + ")" : ""));
