@@ -1433,6 +1433,7 @@ var K2Proto = (function () {
 
   // 0x0B req [10]: what the Running header names right now (remote_proto.cpp encode_charger_test_now): interlude, what, pos, mv(2),
   // then the name (at most 13 characters). Inside an interlude `current` is the next unit's row; this is the screen's own point.
+  // A sweep row in flight (interlude row, mv > 0): pos = the Running view's "Sweep n%", mv = the setpoint out; older firmware sends 0.
   var CT_NOW_REQ = 10, CT_NOW_FIXED = 5, CT_NOW_NAME = 13;
   var CT_INTERLUDES = ["row", "probe", "ceiling", "spec"];
   var CT_SPEC_WHATS = ["none", "fixed", "pps", "avs", "hard-reset"];
@@ -1444,8 +1445,10 @@ var K2Proto = (function () {
       if (p[i] < 0x20 || p[i] > 0x7E) throw new FrameError("charger-test now name is not text");
       name += String.fromCharCode(p[i]);
     }
+    var mv = dv(p).getUint16(3, true);
     return { interlude: CT_INTERLUDES[p[0]], name: name || null,
-             spec_point: p[0] === 3 ? { what: CT_SPEC_WHATS[p[1]], pos: p[2], mv: dv(p).getUint16(3, true) } : null };
+             spec_point: p[0] === 3 ? { what: CT_SPEC_WHATS[p[1]], pos: p[2], mv: mv } : null,
+             sweep: p[0] === 0 && mv ? { pct: p[2], set_mv: mv } : null };
   }
 
   // 24 bytes: the power block. 38: + analog front end. 40: + MCU temperature. 49: + link flags and
@@ -5713,9 +5716,11 @@ var CtGrid = (function () {
       var w = (s.raw_pdo || 0) >>> 0;
       return w >>> 16 ? "SCP " + milli(w & 0xFFFF) + "-" + milli(w >>> 16) + "V" : "SCP sweep";
     }
-    if (isSweep(s)) {
-      var span = pdoRange(s.raw_pdo || 0).split(" ")[0];
-      return protocolWord(s) + (span ? " " + span : "");
+    if (isSweep(s)) {   // its part of the APDO (step_label::label, ctsweep::part_range): a PPS sweep is split at 5 V ("PPS 3.3-4.9V", "PPS 5-21V")
+      var a = decodeApdo(s.raw_pdo || 0);
+      if (!a) return protocolWord(s);
+      var low = !!s.target_mv && s.target_mv < 5000, lo = low ? a.lo : Math.max(a.lo, 5000), hi = low ? Math.min(a.hi, 4900) : a.hi;
+      return protocolWord(s) + " " + (lo <= hi ? rangeText(lo, hi) : rangeText(a.lo, a.hi));
     }
     var p = params(s, prev);
     return protocolWord(s) + (p ? " " + p : "");
@@ -14541,6 +14546,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         s.result.toUpperCase()) +   // a fold, a step walk off its quantum or a transition flag: neither pass nor fail
       (s.result === "fail" || s.result === "skip" ? " - " + (s.explanation || s.reason) : "");
   }
+  var CT_PHASE_WORDS = { baseline: "Baseline", releasing: "Release", done: "Done", stopped: "Stopped", unsafe: "Unsafe" };   // runview::phase_word
   function ctRenderLive(st, v, active) {
     var il = st.now && st.now.interlude !== "row" ? st.now : null;   // probe / ceiling / spec stage: `current` already points at the next row
     var cur = il ? null : CT.rows[st.current];
@@ -14548,10 +14554,18 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (v && v.run_elapsed_s) head += " · " + fmtSecs(v.run_elapsed_s);
     put("ctr-headline", head);
     $("ctr-progress").max = st.total || 1; $("ctr-progress").value = Math.min(st.current, st.total);
-    kv($("ctr-now"), [
+    // a sweep row reads as the K2's Running view: the row's range (step_label) and its phase line ("Sweep 42%", runview::put_phase)
+    // plus the setpoint whose Request is out; both from the now record (older firmware: the word alone)
+    var sweep = active && cur && (CtGrid.isSweep(cur) || cur.sweep === true), sw = sweep && st.now ? st.now.sweep : null;   // PD or SCP sweep
+    var swing = st.state === "requesting" || st.state === "holding";
+    var retry = sweep && cur.group === "pd" && cur.attempts > 1 && st.state === "requesting";   // a PD retry names its try first, as the K2
+    var rows = [
       ["Unit", active && cur ? cur.group.toUpperCase() : "-"],
-      ["Step", active && cur ? cur.protocol + (cur.target_mv ? " " + volts(cur.target_mv, 2) + " V" : "") : il && il.name ? il.name : "-"],
-      ["K2", st.state + (st.reason !== "none" ? " / " + st.reason : "")]]);
+      ["Step", sweep ? CtGrid.stepLabel(cur) : active && cur ? cur.protocol + (cur.target_mv ? " " + volts(cur.target_mv, 2) + " V" : "") : il && il.name ? il.name : "-"]];
+    if (sweep) rows.push(["Phase", retry ? "Retry " + (cur.attempts - 1) : (swing ? "Sweep" + (sw ? " " + sw.pct + "%" : "") : CT_PHASE_WORDS[st.state] || st.state) +
+                                    (sw && swing && !retry ? " · req " + volts(sw.set_mv, 2) + " V" : "")]);
+    rows.push(["K2", st.state + (st.reason !== "none" ? " / " + st.reason : "")]);
+    kv($("ctr-now"), rows);
     ctDrawGrid(st, active);
   }
   // The device's ResultGrid (CtGrid.layout decides the rows and cells, K2Kit draws them). Nothing is laid out from a partial

@@ -40,6 +40,7 @@ EXPECTED_ROWS = [
 NOW_ROW = bytes(5)
 NOW_SPEC = bytes([3, 2, 2, 0x54, 0x1F]) + b"PPS 8.02V"   # the PD spec stage at PPS pos 2, 8020 mV
 NOW_CEILING = bytes([2, 0, 0, 0, 0]) + b"SVOOC ceiling"
+NOW_SWEEP = bytes([0, 0, 53, 0xE8, 0x1C])   # a sweep row: 53 % of its range, 7400 mV out
 
 
 class Link:
@@ -72,7 +73,7 @@ class ChargerTest(unittest.TestCase):
         link = Link([HEADER, NOW_ROW])
         expected = {"schema": 1, "run_id": 0x01020304, "revision": 0x05060708, "state": "holding",
                     "reason": "none", "total": 3, "current": 1, "steps": [], **LEGACY,
-                    "now": {"interlude": "row", "name": None, "spec_point": None}}
+                    "now": {"interlude": "row", "name": None, "spec_point": None, "sweep": None}}
         self.assertEqual(kr.cmd_charger_test(link, self.args("status")), expected)
         self.assertEqual(link.sent, [(0x0B, b"\x02"), (0x0B, b"\x0a")])
         expected.pop("now")
@@ -975,12 +976,25 @@ class ChargerTestNowTest(unittest.TestCase):
 
     def test_decode_the_spec_stage_point_and_words(self):
         self.assertEqual(kr.decode_charger_test_now(NOW_SPEC),
-                         {"interlude": "spec", "name": "PPS 8.02V", "spec_point": {"what": "pps", "pos": 2, "mv": 8020}})
+                         {"interlude": "spec", "name": "PPS 8.02V", "spec_point": {"what": "pps", "pos": 2, "mv": 8020}, "sweep": None})
         self.assertEqual(kr.decode_charger_test_now(bytes([3, 4, 0, 0, 0]) + b"Hard Reset")["spec_point"],
                          {"what": "hard-reset", "pos": 0, "mv": 0})
         self.assertEqual(kr.decode_charger_test_now(NOW_CEILING),
-                         {"interlude": "ceiling", "name": "SVOOC ceiling", "spec_point": None})
+                         {"interlude": "ceiling", "name": "SVOOC ceiling", "spec_point": None, "sweep": None})
         self.assertEqual(kr.decode_charger_test_now(bytes([1, 0, 0, 0, 0]) + b"Charger ID")["interlude"], "probe")
+
+    def test_a_sweep_row_carries_its_percent_and_setpoint(self):
+        # the vectors of test_remote_proto.cpp: 53 % at 7400 mV, 0 % at the low end (mv > 0), and an old firmware's zeros
+        self.assertEqual(kr.decode_charger_test_now(NOW_SWEEP),
+                         {"interlude": "row", "name": None, "spec_point": None, "sweep": {"pct": 53, "set_mv": 7400}})
+        self.assertEqual(kr.decode_charger_test_now(bytes([0, 0, 0, 0xE4, 0x0C]))["sweep"], {"pct": 0, "set_mv": 3300})
+        self.assertIsNone(kr.decode_charger_test_now(NOW_ROW)["sweep"])
+        s = kr.cmd_charger_test(Link([HEADER, NOW_SWEEP]), self.args("status"))
+        self.assertEqual(s["now"]["sweep"], {"pct": 53, "set_mv": 7400})
+        self.assertIn("(Sweep 53%, req 7.40 V)", kr._render("charger-test", s))
+        v = kr.cmd_charger_test(Link([VIEW, NOW_SWEEP]), self.args("view"))
+        self.assertIn("now: Sweep 53%, req 7.40 V", kr._render("charger-test", v))
+        self.assertNotIn("Sweep", kr._render("charger-test", kr.cmd_charger_test(Link([HEADER, NOW_ROW]), self.args("status"))))
 
     def test_bad_shapes_are_frame_errors(self):
         for bad in (NOW_ROW[:4], NOW_CEILING + b"x", bytes([4, 0, 0, 0, 0]), bytes([3, 5, 0, 0, 0]), NOW_CEILING[:-1] + b"\xff"):

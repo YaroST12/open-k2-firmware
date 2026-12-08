@@ -558,6 +558,14 @@ test("a skipped VOOC sibling reads the first row's detail, not 'request failed'"
   assert.match(plain.title, /request failed/);
 });
 
+test("a PD sweep row names its part of the APDO, split at 5 V (step_label.cpp, ctsweep::part_range)", () => {
+  const pps = 3248759140;   // PPS 3.3-21V 5A
+  assert.equal(CtGrid.stepLabel(S("pps", 3300, "pending", { pos: 7, pdo: pps, sweep: true })), "PPS 3.3-4.9V");
+  assert.equal(CtGrid.stepLabel(S("pps", 5000, "pending", { pos: 7, pdo: pps, sweep: true })), "PPS 5-21V");
+  assert.equal(CtGrid.stepLabel(S("pps", 5000, "pending", { pos: 6, pdo: 3235656292, sweep: true })), "PPS 5-11V", "an APDO from 5 V: one part");
+  assert.equal(CtGrid.stepLabel(S("spr-avs", 9000, "pending", { pos: 6, pdo: 0xE00001F4, sweep: true, avs: true })), "AVS 9-20V");
+});
+
 test("the SCP sweep row names its range, 'SCP sweep' before the limits are read (step_label.cpp)", () => {
   const row = { protocol: "scp", target_mv: 11000, request_ma: 3000, detail: 161, raw_pdo: (12000 * 65536 + 4500) };
   assert.equal(CtGrid.stepLabel(row), "SCP 4.5-12V");

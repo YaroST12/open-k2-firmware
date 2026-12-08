@@ -265,8 +265,11 @@ size_t encode_charger_test_now(std::span<uint8_t> out, const ChargerTestSnapshot
     const auto il = static_cast<charger_test::Interlude>(s.interlude);
     const auto name = il == charger_test::Interlude::None ? step_label::Text{} : step_label::interlude_label(il);
     if (out.size() < kChargerTestNowFixed + name.len) return 0;
+    // A sweep row in flight: pos = the Running view's "Sweep n%", mv = the setpoint out (0 = none yet); what stays 0 for old decoders.
+    const ctsweep::Live& l = s.sweep_live;
+    const int pct = il == charger_test::Interlude::None && l.active ? ctsweep::range_pct(l.lo_mv, l.hi_mv, l.set_mv) : -1;
     Writer w(out);
-    w.u8(s.interlude); w.u8(0); w.u8(0); w.u16(0);
+    w.u8(s.interlude); w.u8(0); w.u8(pct < 0 ? 0 : static_cast<uint8_t>(pct)); w.u16(pct < 0 ? 0 : l.set_mv);
     w.text(name.view());
     return w.size();
 }

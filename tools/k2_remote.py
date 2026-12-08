@@ -2248,7 +2248,9 @@ def decode_charger_test_now(p):
     if not name.isprintable():
         raise FrameError("charger-test now name is not text")
     point = {"what": CT_SPEC_WHATS[what], "pos": pos, "mv": mv} if interlude == 3 else None
-    return {"interlude": CT_INTERLUDES[interlude], "name": name or None, "spec_point": point}
+    # a sweep row in flight (row, mv > 0): pos = the Running view's "Sweep n%", mv = the setpoint out; older firmware sends 0
+    sweep = {"pct": pos, "set_mv": mv} if interlude == 0 and mv else None
+    return {"interlude": CT_INTERLUDES[interlude], "name": name or None, "spec_point": point, "sweep": sweep}
 
 
 def read_charger_test_now(link):
@@ -6410,6 +6412,11 @@ def _hunt_line(h):
             f"chain [{' '.join(h['flag_names'])}] last {last}; rdo {h['rdo']:#010x}; {ans}")
 
 
+def _sweep_now(s):
+    """The Running view's sweep phase ("Sweep 42%") and the setpoint whose Request is out."""
+    return f"Sweep {s['pct']}%, req {s['set_mv'] / 1000:.2f} V"
+
+
 def _render(name, r):
     if name == "charger-test" and r.pop("_summary", False):
         return charger_summary.summarize(r)
@@ -6423,6 +6430,8 @@ def _render(name, r):
                  f"{r['message'] or '-'}"]
         if r.get("now") and r["now"]["interlude"] != "row":
             lines.append(f"  now: {r['now']['interlude']} stage, {r['now']['name']}")
+        elif (r.get("now") or {}).get("sweep"):
+            lines.append(f"  now: {_sweep_now(r['now']['sweep'])}")
         if r["confirming"]:
             lines.append(f"  START confirmation open, {r['confirm_left_ms']} ms left" + (" (announces the re-attach)" if r["confirm_reattach"] else ""))
         if w["total_ms"]:
@@ -6441,6 +6450,8 @@ def _render(name, r):
         head =f"run {r['run_id']} rev {r['revision']}: {r['state']} ({r['reason']}); step {r['current']}/{r['total']}"
         if r.get("now") and r["now"]["interlude"] != "row":
             head += f" ({r['now']['interlude']} stage: {r['now']['name']})"
+        elif (r.get("now") or {}).get("sweep"):
+            head += f" ({_sweep_now(r['now']['sweep'])})"
         notes = ["  PASS = negotiation / voltage hold, not power or revision conformance"]
         if r["selection"] is None:
             notes.append("  legacy schema: selection / source evidence unavailable; some entries omitted")

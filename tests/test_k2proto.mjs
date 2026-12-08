@@ -445,9 +445,13 @@ const TEST_NOW_SPEC = [3, 2, 2, 0x54, 0x1F, ...text("PPS 8.02V")];
 const TEST_NOW_CEILING = [2, 0, 0, 0, 0, ...text("SVOOC ceiling")];
 test("charger-test now names the interlude and the spec point", async () => {
   assert.deepEqual(P.decodeChargerTestNow(u8(...TEST_NOW_SPEC)),
-    { interlude: "spec", name: "PPS 8.02V", spec_point: { what: "pps", pos: 2, mv: 8020 } });
-  assert.deepEqual(P.decodeChargerTestNow(u8(...TEST_NOW_CEILING)), { interlude: "ceiling", name: "SVOOC ceiling", spec_point: null });
-  assert.deepEqual(P.decodeChargerTestNow(u8(...TEST_NOW_ROW)), { interlude: "row", name: null, spec_point: null });
+    { interlude: "spec", name: "PPS 8.02V", spec_point: { what: "pps", pos: 2, mv: 8020 }, sweep: null });
+  assert.deepEqual(P.decodeChargerTestNow(u8(...TEST_NOW_CEILING)), { interlude: "ceiling", name: "SVOOC ceiling", spec_point: null, sweep: null });
+  assert.deepEqual(P.decodeChargerTestNow(u8(...TEST_NOW_ROW)), { interlude: "row", name: null, spec_point: null, sweep: null });   // older firmware too
+  // a sweep row in flight: 53 % of its range, 7400 mV out; 0 % at the low end still carries its setpoint
+  assert.deepEqual(P.decodeChargerTestNow(u8(0, 0, 53, 0xE8, 0x1C)), { interlude: "row", name: null, spec_point: null, sweep: { pct: 53, set_mv: 7400 } });
+  assert.deepEqual(P.decodeChargerTestNow(u8(0, 0, 0, 0xE4, 0x0C)).sweep, { pct: 0, set_mv: 3300 });
+  assert.equal((await chargerRig([TEST_HEADER2, [0, 0, 53, 0xE8, 0x1C]]).remote.chargerTest("status")).now.sweep.set_mv, 7400);
   assert.equal(P.decodeChargerTestNow(u8(1, 0, 0, 0, 0, ...text("Charger ID"))).interlude, "probe");
   assert.equal(P.decodeChargerTestNow(u8(3, 4, 0, 0, 0, ...text("Hard Reset"))).spec_point.what, "hard-reset");
   for (const bad of [TEST_NOW_ROW.slice(0, 4), [...TEST_NOW_CEILING, 0x41], [4, 0, 0, 0, 0], [3, 5, 0, 0, 0], [...TEST_NOW_CEILING.slice(0, 17), 0xFF]])

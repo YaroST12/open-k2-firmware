@@ -1103,12 +1103,13 @@ struct ChargerTestSnapshot {
     ctsweep::View sweep{}; // the finished sweep rows; a sweep row's wire detail byte is its recorded point count
     charger_test::Level level = charger_test::Level::Medium;   // the run in hand's level (wire: run_selected bits 28..29)
     uint8_t interlude = 0;           // charger_test::Interlude: what the K2 does between two rows (the screen's name, not index())
+    ctsweep::Live sweep_live{};      // the sweep row in flight (Runner::sweep_live): the now record's range position and setpoint
 };
 inline ChargerTestSnapshot charger_test_snapshot(const charger_test::Runner& r,
                                                  uint32_t configured = charger_test::kAllAlgorithms, uint8_t stage = 0, uint8_t cursor = 0) {
     return {r.run_id(), r.revision(), static_cast<uint8_t>(r.state()),
             static_cast<uint8_t>(r.reason()), static_cast<uint8_t>(r.index()), r.steps(), r.evidence(), configured, stage, cursor,
-            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude())};
+            r.resumed(), r.sweep_view(), r.level(), static_cast<uint8_t>(r.interlude()), r.sweep_live()};
 }
 constexpr uint8_t kChargerTestSchema = 1;
 constexpr size_t kChargerTestHeader = 15, kChargerTestRow = 16, kChargerTestPage = 2;
