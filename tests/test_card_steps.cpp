@@ -74,6 +74,26 @@ static void test_round_trips() {
     check_round_trip(stepsfx::worst());
 }
 
+// The SCP sweep row carries its range as the word hi << 16 | lo (format 2); an older blob (format 1, no SCP word) still decodes.
+static void test_scp_sweep_row_round_trips() {
+    using stepsfx::st; using A = ct::Algorithm; using G = ct::Group; using V = ct::Verdict;
+    std::vector<ct::Step> s;
+    for (unsigned mv : {5000u, 10000u, 11000u, 4500u}) s.push_back(st(A::Scp, G::Scp, 0, mv, V::Pass, mv + 10, ct::Reason::None, 0, 2250));
+    s.push_back(st(A::Scp, G::Scp, 0, 11000, V::Pass, 11010, ct::Reason::None, 11000u << 16 | 4500u, 3000, false, false, ct::kDetailSweep));
+    s.push_back(st(A::Scp, G::Scp, 0, 5000, V::Pass, 5010, ct::Reason::None, 0, 4000));
+    check_round_trip(s);
+    check_same_grid(s);
+    const auto b = enc(s);
+    CHECK_EQ(b.size() > 2 && (b[2] & 7u) == 2u, true);   // format 2
+    const auto out = dec(b);
+    CHECK_EQ(out.size() == 6 && out[4].pdo == (11000u << 16 | 4500u) && ct::is_scp_sweep(out[4]), true);
+    // tools/report_card.py and tools/web/cardsteps.js pin this blob (tests/test_report_card_py.py, tests/test_cardsteps.mjs)
+    // format 1 (tests/fixtures/card_steps_golden.json pd_only_65w): 7 steps
+    static const char kV1[] = "900139144b6400004bb400004b2c014051900100590837b0201008158140102582c1204f0404428a202ac510291265444974133b";
+    std::vector<uint8_t> v1;
+    for (size_t i = 0; kV1[i] && kV1[i + 1]; i += 2) v1.push_back(uint8_t(std::stoul(std::string(kV1 + i, 2), nullptr, 16)));
+    CHECK_EQ(dec(v1).size(), 7u);
+}
 static void test_empty_and_malformed() {
     std::array<ct::Step, 4> o{};
     CHECK_EQ(cs::decode({}, o), 0u);
@@ -170,6 +190,7 @@ int main() {
     test_round_trips();
     test_non_pd_continuous_light_run();
     test_empty_and_malformed();
+    test_scp_sweep_row_round_trips();
     test_qr_single_code_fit();
     print_sizes();
     return test_report("card_steps");

@@ -721,7 +721,8 @@ def decode_steps(blob: bytes):
         if a == 15: return 11       # Vivo
         return 0                    # Pd
 
-    if get(3) != 1:
+    ver = get(3)
+    if ver not in (1, 2):   # 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV)
         return None
     n = get(7)
     nw = get(4)
@@ -745,7 +746,7 @@ def decode_steps(blob: bytes):
             cont = get(1)
             avs = get(1)
             hunt = get(1)
-            if grp in (0, 10) and wb:
+            if (grp in (0, 10) or (ver >= 2 and grp == 6)) and wb:
                 wi = get(wb)
                 pdo = words[wi - 1] if 0 < wi <= nw else 0
             s = {"alg": alg, "group": grp, "pos": pos_v, "flags": cont | (avs << 1) | (hunt << 2), "pdo": pdo}

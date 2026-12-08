@@ -56,7 +56,8 @@ var K2CardSteps = (function () {
       return (v & (1 << (n - 1))) ? v - (1 << n) : v;
     }
 
-    if (get(3) !== 1) return null;
+    var ver = get(3);
+    if (ver !== 1 && ver !== 2) return null;   // 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV)
     var n = get(7);
     var nw = get(4);
     if (nw > 15) return null;
@@ -82,7 +83,7 @@ var K2CardSteps = (function () {
         var cont = get(1);
         var avs = get(1);
         var hunt = get(1);
-        if ((grp === 0 || grp === 10) && wb) {
+        if ((grp === 0 || grp === 10 || (ver >= 2 && grp === 6)) && wb) {
           var wi = get(wb);
           pdo = (wi > 0 && wi <= nw) ? words[wi - 1] : 0;
         }

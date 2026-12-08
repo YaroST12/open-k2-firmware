@@ -52,7 +52,7 @@ constexpr unsigned word_ma(std::uint32_t w) {
 }
 
 constexpr bool has_pos(ct::Group g) { return g == ct::Group::Pd; }
-constexpr bool has_word(ct::Group g) { return g == ct::Group::Pd || g == ct::Group::Ufcs; }
+constexpr bool has_word(ct::Group g, unsigned ver = kVer) { return g == ct::Group::Pd || g == ct::Group::Ufcs || (ver >= 2 && g == ct::Group::Scp); }
 constexpr unsigned widx_bits(unsigned nw) { return nw == 0 ? 0u : nw == 1 ? 1u : nw <= 3 ? 2u : nw <= 7 ? 3u : 4u; }
 
 constexpr bool same_key(const ct::Step& a, const ct::Step& b) {
@@ -157,7 +157,8 @@ std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out) 
     if (!blob_valid(blob)) return 0;
     const unsigned nbits = blob_bits(blob);
     BitR r{blob.data() + 2, nbits};
-    if (r.get(3) != kVer) return 0;
+    const unsigned ver = r.get(3);
+    if (ver != 1 && ver != kVer) return 0;
     const unsigned n = r.get(7), nw = r.get(4);
     if (n > out.size() || nw > kMaxWords) return 0;
     std::array<std::uint32_t, kMaxWords> words{};
@@ -178,7 +179,7 @@ std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out) 
             s.continuous = r.get(1) != 0;
             s.avs = r.get(1) != 0;
             s.hunt = r.get(1) != 0;
-            if (has_word(s.group) && wb) {
+            if (has_word(s.group, ver) && wb) {
                 const unsigned wi = r.get(wb);
                 s.pdo = wi && wi <= nw ? words[wi - 1] : 0;
             }

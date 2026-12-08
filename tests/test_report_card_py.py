@@ -19,6 +19,14 @@ def test_sample_matches_the_firmware_json_fixture():
     assert report_card.dumps(report_card.decode(PAYLOAD)) == (FIX / "report_card_sample.json").read_text().strip()
 
 
+def test_steps_format_2_keeps_the_scp_sweep_word():
+    # tests/test_card_steps.cpp test_scp_sweep_row_round_trips: the C++ encoder's blob (format 2: the SCP group carries a word)
+    s = report_card.decode_steps(bytes.fromhex("0e0132046504be0a0520c5e188645228ba49a1d8228528886e52cc52201414401929860c"))
+    assert len(s) == 6
+    assert (s[4]["group"], s[4]["pdo"], s[4]["detail"], s[4]["mv"]) == (6, 11000 << 16 | 4500, 161, 11000)
+    assert [x["pdo"] for x in s] == [0, 0, 0, 0, 11000 << 16 | 4500, 0]
+
+
 def test_format_byte_matches_the_firmware():
     # "card format is newer than this decoder" on a card the same build made means the two constants drifted apart
     hpp = (ROOT / "include" / "k2" / "chargertest" / "report_card.hpp").read_text()
