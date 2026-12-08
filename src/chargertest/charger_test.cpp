@@ -1623,7 +1623,8 @@ void Runner::release(const Input& in, bool stop) {
     stopping_ = stop;
     if (stop) skip_pending(reason_);
     // Our own D+/D- release of a PD-quiet silent attach: the source's announcement that may follow is its answer to it (own_rel_).
-    own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms();
+    // Only when the next row rides this attach: before a detach or the run's end an announcement changes nothing (1.5 s saved).
+    own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms() && next_rides_attach();
     if (own_rel_) own_rel_ms_ = in.now;
     reissue_release(in);
     // Nothing is held and VBUS never left vSafe5V: there is nothing to wait for.
@@ -2090,6 +2091,15 @@ size_t Runner::scp_next(const Input& in, bool passed) const {
 // instead of keeping the session.
 static constexpr bool vooc_unit(Unit u) { return u >= Unit::Vooc && u <= Unit::SuperVooc65; }
 static constexpr bool bbk_unit(Unit u) { return vooc_unit(u) || u == Unit::Vivo; }
+// Legacy -> Legacy keeps the PD-silent session (continue_legacy), unless the OPPO cable identity changes at the hand-over.
+bool Runner::legacy_continues(Unit u) const {
+    return mode_ == Mode::Legacy && mode(u) == Mode::Legacy && legacy_active_ && silent_ && (vooc_unit(u) == vooc_unit(unit_) || !env_.oppo_available());
+}
+// The next pending row runs in this attach: a row of the unit in progress, or a Legacy unit next() continues the session with.
+bool Runner::next_rides_attach() const {
+    const size_t i = pick();
+    return i != SIZE_MAX && (unit_of(steps_[i]) == unit_ || legacy_continues(unit_of(steps_[i])));
+}
 void Runner::next(const Input& in) {
     ceil_recover_ = false;   // the release after the stage is over
     // The SVOOC ceiling stage runs once the VOOC family's session is let go: D+/D- free, VBUS back at 5 V, nothing drawn.
@@ -2137,8 +2147,7 @@ void Runner::next(const Input& in) {
         }
         // Legacy -> Legacy keeps the PD-silent session: only the D+/D- cleanup (the release above) sits in between. Any PD traffic
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
-        if (i != SIZE_MAX && mode_ == Mode::Legacy && mode(unit_of(steps_[i])) == Mode::Legacy && legacy_active_ && silent_ &&
-            (vooc_unit(unit_of(steps_[i])) == vooc_unit(unit_) || !env_.oppo_available()) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
+        if (i != SIZE_MAX && legacy_continues(unit_of(steps_[i])) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
         ending_ = true; begin_detach(in); return;
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.

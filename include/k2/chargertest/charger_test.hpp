@@ -997,6 +997,8 @@ private:
     [[gnu::noinline]] void note_lost(const Input& in) const;
     void next(const Input&);
     size_t pick() const;
+    bool legacy_continues(Unit u) const;
+    bool next_rides_attach() const;
     size_t scp_next(const Input&, bool passed) const;
     void skip_group_rows(Group g, bool raises_only, uint8_t detail);
     bool lines_open_cause(const Input&) const;   // the DCP check found D+/D- open on a source that never spoke PD, and no D+/D- row has answered
