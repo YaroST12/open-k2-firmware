@@ -2273,6 +2273,12 @@ static void test_oppo_identity_without_vbus_skips_the_vooc_family_at_once() {
     }
     CHECK_EQ(f.in.now - t0 < ct::kOppoNoVbusMs + 5000, true);   // the detach and the run's end included; was over 20 s
     CHECK_STR(ct::name(ct::Reason::NoVbusOppo), "no VBUS with OPPO cable");
+    Fake g; g.ra_on = true; g.oppo_avail = true; g.back_ms = ct::kOppoNoVbusMs - 200; ct::Runner q(g);   // a slow output still runs
+    CHECK_EQ(q.start(g.caps, o, g.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(g, q, [&] { return !q.busy(); }, 120000), true);
+    unsigned passed = 0;
+    for (const auto& s : q.steps()) { passed += s.verdict == ct::Verdict::Pass; CHECK_EQ(int(s.reason) == int(ct::Reason::NoVbusOppo), false); }
+    CHECK_EQ(passed > 0, true);
 }
 static void test_oppo_units_present_the_oppo_identity_then_restore_the_run_choice() {
     Fake f; f.caps = {}; f.ra_on = true; f.oppo_avail = true; ct::Runner r(f);

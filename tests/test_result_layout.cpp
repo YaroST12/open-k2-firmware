@@ -1823,6 +1823,13 @@ static void test_qc3b_20v_first_class_a_reads_one_word() {
         CHECK_EQ(find(l, "Skipped") == nullptr, true);
     }
 }
+// A Class B charger on that plan: 20 / 12 / 5 V all pass; the chips follow the plan order (open question 2026-12-08: sort low to high?).
+static void test_qc3b_20v_first_class_b_reads_its_levels() {
+    std::vector<ct::Step> s{step(A::Qc3ClassB, 20000, V::Pass), step(A::Qc3ClassB, 12000, V::Pass), step(A::Qc3ClassB, 5000, V::Pass)};
+    for (auto& x : s) x.continuous = true;
+    rl::Layout l; rl::build(l, s);
+    CHECK_STR(chips(l, row_of(l, "QC3B")).c_str(), "20V 12V 5V");
+}
 // The best line names QC3 for a Class A charger, never "QC3B 12V".
 static void test_qc3b_class_a_best_line_is_qc3() {
     auto s = qc3b_class_a();
@@ -2483,7 +2490,7 @@ int main() {
     test_ufcs_chips_without_a_mode_stay_volts_only();
     test_summary_ignores_the_baseline_of_a_charger_without_qc3plus();
     test_qc3plus_without_response_reads_no_qc3plus();
-    test_qc3b_on_a_class_a_charger_reads_one_word(); test_qc3b_20v_first_class_a_reads_one_word();
+    test_qc3b_on_a_class_a_charger_reads_one_word(); test_qc3b_20v_first_class_a_reads_one_word(); test_qc3b_20v_first_class_b_reads_its_levels();
     test_qc3b_class_a_with_a_failed_level_keeps_chips();
     test_qc3b_20v_pass_keeps_chips();
     test_qc3b_class_a_best_line_is_qc3();

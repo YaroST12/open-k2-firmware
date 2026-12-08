@@ -607,4 +607,6 @@ test("a Class A charger's QC3B ramp reads one Class A word, not partial chips", 
   const first = [S("qc3b", 20000, "skip", { reason: CA, cont: true }), S("qc3b", 12000, "skip", { reason: CA, cont: true }),
                  S("qc3b", 5000, "skip", { reason: CA, cont: true })];
   for (const fold of [true, false]) assert.deepEqual(lines(first, { fold }), ["QC3B: Class A:none"]);
+  const classB = first.map((r) => ({ ...r, result: "pass", reason: "none" }));   // a Class B charger: plan order, as the K2 grid
+  assert.match(lines(classB, { fold: false })[0], /^QC3B: 20V:pass 12V:pass 5V:pass/);
 });
