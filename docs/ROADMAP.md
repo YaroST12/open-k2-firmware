@@ -1589,7 +1589,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 - **Web Running panel follows the deep sweep** (user 2026-12-08: web said "Step: pps 5.00 V" while the K2 swept; `k2/web-sweep-live` ff41644a + SCP/retry follow-up; host tests `test_remote_proto`, `test_charger_test`, `test_run_view`, `test_ui_charger_test`, pytest `test_k2_remote_charger_test`, `test_ct_remote_ids`, node `tests/*.mjs` incl. `test_ctpage` in Chrome; +88 B text). The 0x0B now record carries the sweep row's percent and setpoint; the web Step names the row as the K2 (`PPS 5-21V` / `PPS 3.3-4.9V`, split at 5 V), a Phase line reads `Sweep 42% · req 7.40 V`; `k2_remote charger-test status/view` show `Sweep n%, req V`.
   Validate: a deep run (PPS low and high parts, AVS, SCP sweep) with the dashboard open; the web Phase percent and setpoint track the K2's phase line (within a 1 s poll), Step matches the K2's row label; `k2_remote.py --json charger-test status` mid-sweep has `now.sweep`.
-- **One grid rule for every deep sweep: "PPS+S" / "AVS+S" / "SCP+S" labels** (user 2026-12-08, `k2/ct-grid-consistency` 04e217f0; host
+- **One grid rule for every deep sweep: "PPS+S" / "AVS+S" / "SCP+S" labels** (user 2026-12-08, `k2/ct-grid-consistency` d8572c1a, b95c9dac, d6a15dfc; host
   tests `test_result_layout`, `test_ui_charger_test` (new `test_grid_one_line_per_kind_renders`: FH22-like Deep, PPS-only with 3
   APDOs, AVS-only, sweeps skipped, a sweep failed, 4 rotations), `test_kit`, `test_ui_cards`, `test_ui_no_truncation`,
   `test_ui_capture`, `test_ui_perf`, `test_web_card_golden` (new `fh22_deep` fixture + line mark), node `test_ctgrid` /
