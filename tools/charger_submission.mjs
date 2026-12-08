@@ -8,7 +8,9 @@
 // The form's fields (brand, model, port, cable...: what the K2 cannot know) go into the file (chargerfile.js applyMeta: the charger's
 // meta from the newest approved submission, the list fields to the lists it brings); a label photo (a GitHub image upload, PNG /
 // JPEG / WebP by its bytes, at most 2 MB) is stored as label.<ext> beside it. The preview's sha256 covers the file, the fields and
-// the photo, so an edit after the preview needs a new one.
+// the photo, so an edit after the preview needs a new one. A submission that brings nothing new (the published lists and facts,
+// export dates aside) is labelled "duplicate" by its preview (an edit that brings something removes it); its approval commits
+// nothing and leaves the issue open.
 // The issue text and the file are untrusted: read from $GITHUB_EVENT_PATH, never passed to a shell, every value in a comment sits
 // in a code span. Usage: node tools/charger_submission.mjs preview|commit
 import { createRequire } from "node:module";
@@ -22,9 +24,9 @@ const require = createRequire(import.meta.url);
 const F = require("./web/chargerfile.js");
 const R = require("./web/k2report.js");
 
-export const LABEL = "charger-submission", APPROVED = "approved", MAX_BYTES = 512 * 1024, BOT = "github-actions[bot]";
+export const LABEL = "charger-submission", APPROVED = "approved", DUPLICATE = "duplicate", MAX_BYTES = 512 * 1024, BOT = "github-actions[bot]";
 export const PHOTO_MAX = F.PHOTO_MAX;
-const MARK = "<!-- k2-charger-preview ", DATA = "docs/charger-tests";
+const MARK = "<!-- k2-charger-preview ", DATA = "docs/charger-tests", SITE = "https://yarost12.github.io/open-k2-firmware/chargers/";
 
 // The attachment links in an issue body: the current form (github.com/user-attachments/files/<id>/<name>) and the older
 // one (github.com/<owner>/<repo>/files/<id>/<name>, this repo only).
@@ -153,10 +155,15 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
   const errs = F.validate(file).concat(facts ? F.submitErrors(file) : []);
   if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
+  // nothing new (user 2026-12-08): the published file again, the export dates aside, and no other label photo
+  const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+  const bare = (f) => JSON.stringify(canon(Object.assign({}, f, { lists: f.lists.map((e) => Object.assign({}, e, { exported: null })) })));
+  const oldPhotoBuf = oldPhoto && existsSync(path.join(root, DATA, slug, oldPhoto)) ? readFileSync(path.join(root, DATA, slug, oldPhoto)) : null;
+  const nothing = !!at.old && bare(file) === bare(at.old) && (!photo || (oldPhotoBuf !== null && hash(oldPhotoBuf) === photo.sha));
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
   catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, fileSha, slug, base, why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
+  return { ok: true, sha, fileSha, slug, base, nothing, why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
            dropPhoto: photo && oldPhoto && oldPhoto !== "label." + photo.type ? oldPhoto : null };
 }
 
@@ -183,6 +190,11 @@ export function previewBody(c) {
     "Cable used: " + opt(lm.cable_used, 160), "Notes: " + opt(lm.notes, 400),
     "Label photo: " + (c.photo ? code(c.photo.type + ", " + Math.round(c.photo.buf.length / 1024) + " KB") + " as " + code("label." + c.photo.type) + ", sha256 " + code(c.photo.sha, 64) : "none"),
   ] : [];
+  if (c.nothing) {
+    return MARK + "sha256=" + c.sha + " -->\n**Nothing new: already published.** " + code(DATA + "/" + c.slug + "/" + F.FILE) + " holds these lists and facts" +
+      " (only the export dates differ, if anything): " + SITE + "?c=" + c.slug + "\n\nLabelled " + code(DUPLICATE) + "; approving it commits nothing. Edit the issue" +
+      " (another list, a changed fact) for a new preview.";
+  }
   const act = c.actions.map((a) => (a.kind === "new" ? "new file" : (a.kind === "add" ? "adds list " : "replaces list ") + code(a.fp))).join("; ");
   return MARK + "sha256=" + c.sha + " -->\n**Charger file preview**\n\n" + [
     "Charger: " + code(row.name),
@@ -283,7 +295,14 @@ export async function run(w) {
     }
     if (buf && !c) c = check(buf, w.root, facts, photo);
   }
-  if (w.mode !== "commit") { await say(previewBody(c)); return { preview: c.ok, errors: c.errors || [] }; }
+  if (w.mode !== "commit") {
+    await say(previewBody(c));
+    // the duplicate label follows the newest preview: on for nothing new, off again after an edit that brings something
+    const dup = !!(c.ok && c.nothing);
+    if (dup && !labels.includes(DUPLICATE)) await w.api("POST", "/issues/" + no + "/labels", { labels: [DUPLICATE] });
+    if (!dup && labels.includes(DUPLICATE)) await w.api("DELETE", "/issues/" + no + "/labels/" + DUPLICATE);
+    return { preview: c.ok, errors: c.errors || [], duplicate: dup };
+  }
 
   const want = approvedSha(await allComments(w.api, no));
   if (!c.ok || !want || c.sha !== want) {
@@ -298,6 +317,10 @@ export async function run(w) {
     await w.git(["checkout", "--quiet", "-B", "main", "origin/main"]);
     const m = check(buf, w.root, facts, photo);
     if (!m.ok) { await say(previewBody(m)); return { committed: false }; }
+    if (m.nothing) {   // a duplicate: nothing to commit, the issue stays open for the maintainer
+      await say("Nothing committed: " + code(DATA + "/" + m.slug + "/" + F.FILE) + " already holds these lists and facts (" + SITE + "?c=" + m.slug + ").");
+      return { committed: false, duplicate: true };
+    }
     const rel = DATA + "/" + m.slug + "/" + F.FILE, paths = [rel];
     mkdirSync(path.dirname(m.dest), { recursive: true });
     writeFileSync(m.dest, JSON.stringify(m.file, null, 1) + "\n");
@@ -308,7 +331,7 @@ export async function run(w) {
       if (m.dropPhoto) { const dr = DATA + "/" + m.slug + "/" + m.dropPhoto; await w.git(["rm", "--quiet", "--ignore-unmatch", "--", dr]); paths.push(dr); }
     }
     await w.git(["add", "--", ...paths.filter((p) => existsSync(path.join(w.root, p)))]);
-    if (!(await w.git(["status", "--porcelain", "--", ...paths]))) { await say("Already published: " + code(rel) + " holds this file."); done = "same"; break; }
+    if (!(await w.git(["status", "--porcelain", "--", ...paths]))) { await say("Nothing committed: " + code(rel) + " already holds this file."); return { committed: false, duplicate: true }; }
     await w.git(["-c", "user.name=" + BOT, "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                  "commit", "--quiet", "-m", "charger: publish " + m.slug + " (#" + no + ")", "--", ...paths]);
     try { await w.git(["push", "--quiet", "origin", "HEAD:main"]); }
@@ -322,7 +345,7 @@ export async function run(w) {
     done = sha;
   }
   await w.api("PATCH", "/issues/" + no, { state: "closed", state_reason: "completed" });
-  return { committed: done !== "same", sha: done };
+  return { committed: true, sha: done };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

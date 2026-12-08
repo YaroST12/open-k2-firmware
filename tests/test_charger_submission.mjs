@@ -163,6 +163,39 @@ test("approved: merged on the latest main, pushed, commented, closed, pages disp
   assert.ok(w.calls.some((c) => c[0] === "PATCH" && c[1] === "/issues/7" && c[2].state === "closed"));
 });
 
+test("nothing new: the preview says so and labels it duplicate, an edit that brings something unlabels it, approval commits nothing", async () => {
+  const r = repo("dup"), b = JSON.parse(fx("bench-100w"));
+  const one = { format: 2, lists: [b.lists[0]] }, buf = Buffer.from(JSON.stringify(one));
+  const w = world(r.dir, { [URL1]: buf }), ev = (action, extra, labels = [S.LABEL]) =>
+    Object.assign({ action, issue: issue(form(URL1), { labels: labels.map((name) => ({ name })) }), sender: { login: "maint" } }, extra);
+  await S.run(Object.assign(w, { mode: "preview", event: ev("opened") }));
+  assert.equal((await S.run(Object.assign(w, { mode: "commit", event: ev("labeled", { label: { name: S.APPROVED } }) }))).committed, true);
+  gitIn(r.dir, ["checkout", "-q", "main"]);
+  const head = gitIn(r.origin, ["rev-parse", "main"]);
+  // the same list and facts again, exported on another day: nothing new
+  const again = structuredClone(one); again.lists[0].exported = "2027-01-02";
+  const w2 = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(again)) });
+  const pv = await S.run(Object.assign(w2, { mode: "preview", event: ev("opened") }));
+  assert.equal(pv.duplicate, true, said(w2)[0]);
+  assert.match(said(w2)[0], /\*\*Nothing new: already published\.\*\* `docs\/charger-tests\/bench-100w\/charger\.json`.*\?c=bench-100w/);
+  assert.deepEqual(w2.calls.filter((c) => c[1].includes("/labels")), [["POST", "/issues/7/labels", { labels: ["duplicate"] }]]);
+  const out = await S.run(Object.assign(w2, { mode: "commit", event: ev("labeled", { label: { name: S.APPROVED } }, [S.LABEL, "duplicate", S.APPROVED]) }));
+  assert.deepEqual(out, { committed: false, duplicate: true });
+  assert.match(said(w2).at(-1), /^Nothing committed: `docs\/charger-tests\/bench-100w\/charger\.json` already holds these lists and facts/);
+  assert.equal(gitIn(r.origin, ["rev-parse", "main"]), head, "no commit");
+  assert.ok(!w2.calls.some((c) => c[0] === "PATCH" || c[1].includes("dispatches")), "not closed, no site build");
+  // already labelled: no second POST; an edit with a new fact takes the label off
+  const w3 = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(again)) });
+  await S.run(Object.assign(w3, { mode: "preview", event: ev("edited", {}, [S.LABEL, "duplicate"]) }));
+  assert.ok(!w3.calls.some((c) => c[1].includes("/labels")));
+  const ev4 = Object.assign(ev("edited", {}, [S.LABEL, "duplicate"]), {});
+  ev4.issue.body = form(URL1, { notes: "now with a phone on A1" });
+  const pv4 = await S.run(Object.assign(w3, { mode: "preview", event: ev4 }));
+  assert.equal(pv4.duplicate, false);
+  assert.deepEqual(w3.calls.filter((c) => c[1].includes("/labels")), [["DELETE", "/issues/7/labels/duplicate", undefined]]);
+  assert.doesNotMatch(said(w3).at(-1), /Nothing new/);
+});
+
 test("approved adds a sibling list to a published charger", async () => {
   const r = repo("sib"), b = JSON.parse(fx("bench-100w"));
   const first = Buffer.from(JSON.stringify({ format: 2, lists: [b.lists[0]] })), second = Buffer.from(JSON.stringify({ format: 2, lists: [b.lists[1]] }));
