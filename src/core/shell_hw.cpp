@@ -1154,6 +1154,8 @@ struct Hw final : shell::Backend {
 #endif
 
     const char* fc_reset() override {
+        if (remote::fc_refused(remote::kFcReset, g_st.ui->charger_test_busy(), g_st.ui->ports_busy()))
+            return K2_P("busy (charger test running: stop it first)");
         fc_stop();
         return nullptr;
     }

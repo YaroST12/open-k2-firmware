@@ -1417,7 +1417,8 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
     // The confirm flag overrides no refusal: inline, every active TX (Identify, the VCONN cable read) is refused
     // outright - an inline K2 has no PD role of its own (2026-11-10). It is only the remote's "yes" for an action that
     // can raise the output above 5 V (remote::action_needs_confirm: FcScan), handed on to the driver.
-    if (ports_busy() && a != Action::FcReset) {
+    // FcReset still ends a stuck release, but never a charger test (it cancelled one silently, 2026-12-08: stop is the way).
+    if (ports_busy() && (a != Action::FcReset || charger_test_busy())) {
         K2LOG("[TEST] action refused: charger test owns ports\n");
         return false;
     }
