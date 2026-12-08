@@ -122,6 +122,15 @@ static void test_amps_only_when_the_step_has_a_current() {
     hunt.mv = 0; CHECK_STR(stl::label(hunt).c_str(), "Xiaomi");                       // the chain row
     ct::Step plain = hunt; plain.hunt = false; plain.mv = 20000; CHECK_EQ(stl::mi_watts(plain), 0u);
 }
+// The SCP deep sweep row names the adapter range it sweeps; before the limits are read it is the placeholder "SCP sweep".
+static void test_the_scp_sweep_row_names_its_range() {
+    ct::Step s; s.algorithm = A::Scp; s.group = ct::Group::Scp; s.detail = ct::kDetailSweep; s.mv = 4500; s.ma = 3000;
+    CHECK_STR(stl::label(s).c_str(), "SCP sweep");
+    s.pdo = ct::scp_sweep_word(4500, 12000);
+    CHECK_STR(stl::label(s).c_str(), "SCP 4.5-12V");
+    s.mv = 12000;   // a finished row's mv is its peak's setpoint: the label stays the range
+    CHECK_STR(stl::label(s).c_str(), "SCP 4.5-12V");
+}
 static void test_a_ramp_needs_the_previous_row_of_the_same_offer() {
     ct::Step prev; prev.algorithm = A::Pps; prev.pos = 6; prev.mv = 11000; prev.pdo = 0xC1A42164u;
     ct::Step s = prev; s.mv = 8000; s.continuous = true;
@@ -263,6 +272,7 @@ static void test_an_interlude_names_what_the_k2_is_doing() {
 int main() {
     test_an_interlude_names_what_the_k2_is_doing();
     test_a_sweep_row_names_the_range_it_sweeps();
+    test_the_scp_sweep_row_names_its_range();
     test_the_golden_labels();
     test_every_algorithm_has_a_label_without_the_internal_name();
     test_amps_only_when_the_step_has_a_current();

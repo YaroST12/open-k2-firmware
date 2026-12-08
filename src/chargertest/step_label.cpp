@@ -118,10 +118,15 @@ Text label(const ct::Step& s, const ct::Step* prev) {
         Text t = protocol(s);
         Out o{t};
         o.put(' ');
-        const pd::Pdo p = pd::decode_pdo(s.pdo);
+        const auto sp = ct::sweep_span(s);
+        if (ct::is_scp_sweep(s)) {   // one row, no split: "SCP 4.5-12V"; the placeholder before the limits are read: "SCP sweep"
+            if (!sp.hi) o.put(K2_P("sweep"));
+            else o.put(range(sp.lo, sp.hi, 0).c_str());
+            return t;
+        }
         // its part of the advertised range: a PPS sweep is split at 5 V ("PPS 3.3-4.9V" below, "PPS 5-21V" from 5 V up)
-        const auto part = ctsweep::part_range({p.min_mv, p.max_mv}, ct::sweep_low(s));
-        const Text r = part.empty() ? range(p.min_mv, p.max_mv, 0) : range(part.lo, part.hi, 0);
+        const auto part = ctsweep::part_range({sp.lo, sp.hi}, ct::sweep_low(s));
+        const Text r = part.empty() ? range(sp.lo, sp.hi, 0) : range(part.lo, part.hi, 0);
         o.put(r.c_str());
         return t;
     }
