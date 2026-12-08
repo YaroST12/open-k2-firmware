@@ -2919,7 +2919,10 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             // in.probe_done was read before the start (an idle probe reads as done): judge it from the next poll on.
             if (probe_ == Probe::Running) return;
         } else if (in.now - phase_ms_ < kProbeMaxMs) return;
-        else probe_ = Probe::Off;
+        else {
+            probe_ = Probe::Off;
+            K2LOG("[CT] identity not asked: no PD contract within %u ms\n", unsigned(kProbeMaxMs));
+        }
     }
     if (probe_ == Probe::Running) {
         if (!in.probe_done && in.now - probe_ms_ < kProbeMaxMs) return;

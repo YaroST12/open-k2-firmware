@@ -38,11 +38,19 @@ inline TxMsg get_manufacturer_info_msg(std::uint8_t rev) {
 enum class ProbeStep : std::uint8_t { Identity, MfrInfo, CapsExt, Done };
 enum class ProbeState : std::uint8_t { Idle, Running, Done, Aborted };
 
+// How the Discover Identity step ended. Stored with the charger card and decoded by the tools by value: new values go last.
+// NotAsked / Resumed are the charger test's (no probe this run; a resumed run does not ask again).
+enum class IdOut : std::uint8_t { None, Ack, Nak, Busy, NotSupported, Reject, Wait, NoReply, TxFail, Reset, Stopped, NotAsked, Resumed };
+inline constexpr std::size_t kIdVdos = 6;   // an ACK's ID header, Cert Stat, Product VDO and up to three product-type VDOs
+
 struct ProbeStatus {
     ProbeState state = ProbeState::Idle;
     ProbeStep step = ProbeStep::Identity;
     std::uint8_t ok_mask = 0;       // bit per ProbeStep that was answered
     std::uint8_t skipped_mask = 0;  // bit per ProbeStep that was refused, ignored or never asked
+    IdOut id = IdOut::None;         // the Identity step's outcome (None while it is open)
+    std::uint8_t id_n = 0;          // VDOs of this probe's own ACK kept in id_vdo
+    std::array<std::uint32_t, kIdVdos> id_vdo{};
 };
 constexpr std::uint8_t probe_bit(ProbeStep s) { return std::uint8_t(1u << unsigned(s)); }
 
@@ -50,7 +58,11 @@ class Probe {
 public:
     // rev = wire spec revision of the source (1 = PD 2.0: no extended messages, only Discover Identity).
     void start(std::uint8_t rev, std::uint32_t now);
-    void abort() { if (st_.state == ProbeState::Running) st_.state = ProbeState::Aborted; tx_pending_ = awaiting_ = false; }
+    // why: the Identity outcome when that step was still open (Reset = a hard reset or detach cut it).
+    void abort(IdOut why = IdOut::Stopped) {
+        if (st_.state == ProbeState::Running) { id_end(why); st_.state = ProbeState::Aborted; }
+        tx_pending_ = awaiting_ = false;
+    }
     bool running() const { return st_.state == ProbeState::Running; }
     bool finished() const { return st_.state == ProbeState::Done || st_.state == ProbeState::Aborted; }
 
@@ -62,6 +74,7 @@ public:
 
 private:
     void step_done(bool ok);
+    void id_end(IdOut o) { if (st_.id == IdOut::None) st_.id = o; }   // the first word on the Identity step stands
     void build();
     ProbeStatus st_{};
     std::uint8_t rev_ = 2;

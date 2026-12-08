@@ -7683,6 +7683,45 @@ static void test_start_reads_the_vid_before_vivo_rows() {
         g_stub.reread_st = {};
     }
 }
+// User 2026-12-08: the run asks the charger who it is (the source probe's Discover Identity) and the card keeps every outcome, never an
+// empty field: ACK with its VDOs, NAK, Not_Supported, no reply, a reset during the query, a refused probe; a run with no Pd unit says
+// "not asked".
+static void pd_only_review(Ui& ui, uint32_t now = 1200) {
+    top(ui, now); move(ui, kPdRow, now); press(ui, Button::Ok, now); settle(ui, now);
+    CHECK_EQ(ui.charger_test_stage(), 2);
+    press(ui, Button::Ok, now); settle(ui, now);
+    CHECK_EQ(ui.charger_test_stage(), 4);
+}
+static void test_card_keeps_the_charger_identity() {
+    using pd::IdOut;
+    struct Case { IdOut out; bool refused; bool pd; };
+    const Case cases[] = {{IdOut::Ack, false, true}, {IdOut::Nak, false, true}, {IdOut::NotSupported, false, true}, {IdOut::NoReply, false, true},
+                          {IdOut::Reset, false, true}, {IdOut::NotAsked, true, true}, {IdOut::NotAsked, false, false}};
+    for (const Case& c : cases) {
+        fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
+        g_stub.probe = {};
+        g_stub.probe.state = pd::ProbeState::Done;   // answered at once: the runner reads it on its next poll
+        if (!c.refused && c.out != IdOut::NotAsked) g_stub.probe.id = c.out;
+        if (c.out == IdOut::Ack) { g_stub.probe.id_n = 3; g_stub.probe.id_vdo = {0x18002B01u, 0x00000123u, 0x00200100u}; }
+        g_stub.probe_ok = !c.refused;
+        const int asked = g_stub.probes;
+        Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+        if (c.pd) pd_only_review(ui); else only_vivo_review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        run_to_end(ui, 1500);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        CHECK_EQ(g_stub.probes > asked, c.pd);
+        std::array<uint16_t, 8> nums{};
+        std::array<uint8_t, report_card::kSideIdent> rec{};
+        CHECK_EQ(report_card::hw::numbers(nums), 1u);
+        CHECK_EQ(report_card::hw::ident_of(nums[0], rec), true);
+        CHECK_EQ(rec[0], report_card::kIdentVersion);
+        CHECK_EQ(int(rec[1]), int(c.out));
+        CHECK_EQ(int(rec[2]), c.out == IdOut::Ack ? 3 : 0);
+        if (c.out == IdOut::Ack) { CHECK_EQ(rec[4], 0x01); CHECK_EQ(rec[5], 0x2B); CHECK_EQ(rec[8], 0x23); CHECK_EQ(rec[14], 0x20); }
+        g_stub.probe = {}; g_stub.probe_ok = true;
+    }
+}
 static void test_start_warns_when_the_list_changed() {
     fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
@@ -8379,6 +8418,7 @@ int main() {
         CHECK_STR(c.name, "XIAOMI 140W");
     }
     test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
+    test_card_keeps_the_charger_identity();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();
     return test_report("test_ui_charger_test");

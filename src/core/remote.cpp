@@ -1753,6 +1753,7 @@ struct CardsApi {
         return report_card::hw::deep_chunk(n, chunk, chunk_sz, out, n_out);
     }
     bool prov_of(uint16_t n, std::span<uint8_t, report_card::kSideProv> o, bool spec) { return report_card::hw::prov_of(n, o, spec); }
+    bool ident_of(uint16_t n, std::span<uint8_t, report_card::kSideIdent> o) { return report_card::hw::ident_of(n, o); }
     // A spoof's name: the built-in's label, else the saved clone's name while the library still has it.
     [[gnu::noinline]] std::size_t spoof_name(std::span<const uint8_t, report_card::kSideProv> b, std::span<uint8_t> out) {
         provenance::Prov p;
@@ -1768,7 +1769,7 @@ struct CardsApi {
 };
 static_assert(remote::kCardsSetId == report_card::remote::kSetId && remote::kCardsSteps == report_card::remote::kSteps &&
               remote::kCardsTag == report_card::remote::kTag && remote::kCardsDeep == report_card::remote::kDeep &&
-              remote::kCardsProv == report_card::remote::kProv);
+              remote::kCardsProv == report_card::remote::kProv && remote::kCardsIdent == report_card::remote::kIdent);
 static_assert(remote::kCardsList == report_card::remote::kList && remote::kCardsGet == report_card::remote::kGet &&
               remote::kCardsRename == report_card::remote::kRename && remote::kCardsDelete == report_card::remote::kDelete &&
               remote::kCardsChunks == report_card::remote::kChunks &&

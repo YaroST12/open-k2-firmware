@@ -32,7 +32,8 @@ def _golden(t, tps):
         out = {}
         for no, c in link.cards.items():
             out[str(no)] = {"payload": c["payload"].hex(), "tag": (c.get("tag") or b"").hex(), "steps": (c.get("steps") or b"").hex(),
-                            "deep": bool(c.get("deep")), "prov": {str(k): v.hex() for k, v in (c.get("prov") or {}).items()}}
+                            "deep": bool(c.get("deep")), "prov": {str(k): v.hex() for k, v in (c.get("prov") or {}).items()},
+                            "ident": (c.get("ident") or b"").hex()}
         return out
     cases = []
     def ex(name, link, no, mode):
@@ -95,7 +96,18 @@ def _golden(t, tps):
         kept, _ = ce.merge(e, p)
         meta.append({"name": "refresh keeps the facts", "old": a, "entry": e, "out": kept})
     slugs = [[c, ce.slug_of(c)] for c in ({"name": "Desk 65W", "no": 3}, {"vid": 0x2717, "brand": "Xiaomi", "pdp_w": 140, "no": 4}, {"no": 4}, cases[0]["entry"]["card"])]
-    return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta}
+    # the charger's identity (CARDS op 9): records decoded, and the validator's verdict on good and hostile objects
+    import report_card
+    recs = [t.IDENT_ACK, t.IDENT_NAK, bytes([1, 1, 1, 0]) + struct.pack("<I", 0x18000000 | 0x05AC) + bytes(20),
+            bytes([1, 9, 0, 0]) + bytes(24), bytes([1, 12, 0, 0]) + bytes(24), bytes([1, 1, 6, 0]) + bytes(range(24)),
+            bytes([2, 1, 0, 0]) + bytes(24), bytes([1, 13, 0, 0]) + bytes(24), bytes([1, 2, 1, 0]) + bytes(24), bytes([1, 0, 0, 0]) + bytes(24)]
+    ident = [{"hex": r.hex(), "decoded": report_card.decode_ident(r)} for r in recs]
+    good = report_card.decode_ident(t.IDENT_ACK)
+    objs = [good, report_card.decode_ident(t.IDENT_NAK), None, "x", dict(good, vid=1), dict(good, extra=1), dict(good, outcome="none"),
+            dict(good, outcome="nak"), dict(good, vdos=[1] * 7), dict(good, vdos=[-1]), dict(good, certified=1), {"outcome": "ack"}]
+    checks = [{"in": o, "errors": report_card.ident_errors(o, "identity")} for o in objs]
+    return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
+            "ident": ident, "ident_checks": checks}
 
 
 if __name__ == "__main__":

@@ -1483,6 +1483,7 @@ Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::
 int k2_stub_spec_busy = 0;   // a test sets it: writable() reads false that many times
 bool writable() { if (k2_stub_spec_busy > 0) { --k2_stub_spec_busy; return false; } return !scratch::held(); }
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob) { const Err e = g_cf->store.put_spec(seed, blob); if (e == Err::Ok) ++g_card_gen; return e; }
+bool ident_of(std::uint16_t no, std::span<std::uint8_t, kSideIdent> out) { return !scratch::held() && g_cf->store.ident_of(no, out); }
 bool prov_of(std::uint16_t no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     return !scratch::held() && (spec ? g_cf->store.spec_prov(no, out) : g_cf->store.prov_of(no, out));
 }

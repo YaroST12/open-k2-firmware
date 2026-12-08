@@ -132,15 +132,16 @@ function merged(sub, sha, root, facts, photo, fileSha) {
     if (!existsSync(p)) return null;
     try { return JSON.parse(readFileSync(p, "utf8")); } catch (e) { throw new Error(DATA + "/" + s + " is not readable JSON"); }
   };
-  // this charger's folder (<base> or <base>-N), else the first free one: another charger may already hold <base>
+  // the brand + model's folder (user 2026-12-08: the name decides, never the PDO list); a file without a name: the card title's
   const dir = path.join(root, DATA), all = existsSync(dir) ? readdirSync(dir).filter((s) => F.SLUG.test(s)).sort() : [];
+  const named = !!(sub.meta && sub.meta.brand && sub.meta.model);
   let at;
-  try { at = F.place(sub.lists[0], base, read, all); } catch (e) { if (!e.refused) throw e; return { ok: false, sha, errors: [e.message] }; }
+  try { at = F.place(sub.lists[0], base, read, all, sub.meta); } catch (e) { if (!e.refused) throw e; return { ok: false, sha, errors: [e.message] }; }
   const slug = at.slug, dest = path.join(root, DATA, slug, F.FILE);
   let file = at.old;
   const actions = [];
   try {
-    for (const e of JSON.parse(JSON.stringify(sub.lists))) { const r = F.merge(e, file, false); file = r.file; actions.push(r.action); }
+    for (const e of JSON.parse(JSON.stringify(sub.lists))) { const r = F.merge(e, file, false, named); file = r.file; actions.push(r.action); }
   } catch (e) {
     if (!e.refused) throw e;
     return { ok: false, sha, errors: [DATA + "/" + slug + ": " + e.message] };
@@ -152,8 +153,18 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
   catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, fileSha, slug, base, kept: !!at.kept, oldName, dest, file, actions, sub, row, facts, photo,
+  return { ok: true, sha, fileSha, slug, base, why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
            dropPhoto: photo && oldPhoto && oldPhoto !== "label." + photo.type ? oldPhoto : null };
+}
+
+// The charger's Discover Identity in one line: "2B01:0020 XID 291 bcd 0100 power brick", or its outcome; older files have none.
+function identText(i) {
+  if (!i) return "not recorded (older firmware)";
+  if (i.outcome !== "ack") return i.outcome;
+  if (i.vid === null) return "ack, no VDOs";
+  const h = (v) => v.toString(16).toUpperCase().padStart(4, "0");
+  return [h(i.vid) + (i.pid !== null ? ":" + h(i.pid) : ""), i.xid !== null ? (i.xid ? "XID " + i.xid : "no XID") : "",
+          i.bcd !== null ? "bcd " + h(i.bcd) : "", i.dfp || i.ufp || ""].filter(Boolean).join(" ");
 }
 
 export function previewBody(c) {
@@ -182,7 +193,9 @@ export function previewBody(c) {
     "Firmware: " + code(row.fw || "unknown"),
     "Cable seen: " + code(cableText(e0.card.cable_seen)),
     "Exported: " + code(row.exported),
-    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + (c.kept ? " (this charger's folder: its fingerprint is there)" : c.slug !== c.base ? " (another charger holds " + code(c.base) + ")" : ""),
+    "Charger identity: " + code(identText(e0.card.identity)),
+    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + " (" + c.why + ")",
+    ...(c.warn ? ["Warning: " + code(c.warn)] : []),
     ...(c.facts && c.oldName && c.oldName !== m.brand + " " + m.model ? ["Renames the charger: was " + code(c.oldName)] : []),
     "File sha256: " + code(c.fileSha || c.sha, 64),
   ].map((l) => "- " + l).join("\n") + "\n\nA maintainer publishes it by adding the " + code(APPROVED) + " label.";

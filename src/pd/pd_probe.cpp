@@ -21,6 +21,7 @@ void Probe::start(std::uint8_t rev, std::uint32_t now) {
 }
 
 void Probe::step_done(bool ok) {
+    if (st_.step == ProbeStep::Identity) id_end(ok ? IdOut::Ack : IdOut::NoReply);   // a refusal set its own outcome first
     (ok ? st_.ok_mask : st_.skipped_mask) |= probe_bit(st_.step);
     awaiting_ = tx_pending_ = tx_sent_ = false;
     do st_.step = ProbeStep(unsigned(st_.step) + 1);
@@ -49,6 +50,7 @@ void Probe::build() {
 void Probe::tick(std::uint32_t now, bool cc_idle) {
     if (st_.state != ProbeState::Running) return;
     if (std::int32_t(now - started_) >= std::int32_t(kProbeTotalMs)) {   // out of time: what was not answered is skipped
+        id_end(IdOut::NoReply);
         for (auto s : {ProbeStep::Identity, ProbeStep::MfrInfo, ProbeStep::CapsExt})
             if (!(st_.ok_mask & probe_bit(s))) st_.skipped_mask |= probe_bit(s);
         st_.state = ProbeState::Done; st_.step = ProbeStep::Done; tx_pending_ = awaiting_ = false;
@@ -73,7 +75,11 @@ bool Probe::take_tx(TxMsg& out) {
 void Probe::on_tx_result(bool ok, std::uint32_t now) {
     if (st_.state != ProbeState::Running || !tx_sent_) return;
     tx_sent_ = false;
-    if (!ok) { step_done(false); return; }   // no GoodCRC: not retried
+    if (!ok) {   // no GoodCRC: not retried
+        if (st_.step == ProbeStep::Identity) id_end(IdOut::TxFail);
+        step_done(false);
+        return;
+    }
     awaiting_ = true;
     deadline_ = now + kProbeRespMs;
 }
@@ -84,7 +90,11 @@ void Probe::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8
     const unsigned num_do = (header >> 12) & 7;
     const bool ext = (header >> 15) & 1;
     if (num_do == 0 && !ext) {
-        if (type == kCtlReject || type == kCtlNotSupported || type == kCtlWait) step_done(false);
+        if (type == kCtlReject || type == kCtlNotSupported || type == kCtlWait) {
+            if (st_.step == ProbeStep::Identity)
+                id_end(type == kCtlReject ? IdOut::Reject : type == kCtlWait ? IdOut::Wait : IdOut::NotSupported);
+            step_done(false);
+        }
         return;
     }
     switch (st_.step) {
@@ -92,8 +102,17 @@ void Probe::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8
             if (ext || type != kMsgVendorDefined || payload.size() < 4 || !(payload[1] & 0x80)) return;
             if ((payload[0] & 0x1F) != kVdmDiscoverIdentity) return;
             const std::uint8_t ctype = (payload[0] >> 6) & 3;   // 0 is our own request echoed
-            if (ctype == 1) step_done(true);
-            else if (ctype != 0) step_done(false);              // NAK or BUSY
+            if (ctype == 1) {   // this probe's own ACK: its VDOs, whatever else the engine heard before
+                st_.id_n = std::uint8_t(std::min<std::size_t>(payload.size() / 4 - 1, kIdVdos));
+                for (unsigned i = 0; i < st_.id_n; ++i) {
+                    const std::uint8_t* v = &payload[4 + 4 * i];
+                    st_.id_vdo[i] = v[0] | unsigned(v[1]) << 8 | unsigned(v[2]) << 16 | std::uint32_t(v[3]) << 24;
+                }
+                step_done(true);
+            } else if (ctype != 0) {   // NAK or BUSY
+                id_end(ctype == 2 ? IdOut::Nak : IdOut::Busy);
+                step_done(false);
+            }
             break;
         }
         case ProbeStep::MfrInfo:

@@ -1671,6 +1671,31 @@ var K2Proto = (function () {
       name: kind === "spoof" ? (name || (b[27] ? PROV_BUILTINS[b[27] - 1] || null : null)) : null,
       spoof_id: kind === "spoof" && b[27] ? b[27] - 1 : null, clone: kind === "spoof" && !b[27] ? u16(b, 28) : null } };
   }
+  // CARDS op 9: the charger's Discover Identity of the card's test (include/k2/chargertest/list_tag.hpp kSideIdent; tools/report_card.py
+  // decode_ident, the same object): {outcome, vdos, vid, pid, xid, bcd, ufp, dfp, certified}; null for a record of another layout.
+  var IDENT_OUTCOMES = ["none", "ack", "nak", "busy", "not-supported", "reject", "wait", "no-reply", "tx-fail", "reset", "stopped", "not-asked", "resumed"];
+  var IDENT_UFP = { 1: "PDUSB hub", 2: "PDUSB peripheral", 3: "PSD", 5: "alternate mode adapter" };
+  var IDENT_DFP = { 1: "PDUSB hub", 2: "PDUSB host", 3: "power brick" };
+  function identType(t, v) { return v ? (t[v] || "reserved (" + v + ")") : null; }
+  function identFields(v) {
+    var n = v.length, h = n ? v[0] >>> 0 : null;
+    return { vid: h === null ? null : h & 0xFFFF, pid: n >= 3 ? v[2] >>> 16 : null, xid: n >= 2 ? v[1] >>> 0 : null,
+             bcd: n >= 3 ? v[2] & 0xFFFF : null, ufp: h === null ? null : identType(IDENT_UFP, (h >>> 27) & 7),
+             dfp: h === null ? null : identType(IDENT_DFP, (h >>> 23) & 7), certified: n >= 2 ? v[1] !== 0 : null };
+  }
+  function decodeIdent(b) {
+    if (b.length < 28 || b[0] !== 1 || b[1] < 1 || b[1] >= IDENT_OUTCOMES.length || b[2] > 6 || (b[2] && b[1] !== 1)) return null;
+    var vdos = [];
+    for (var i = 0; i < b[2]; i++) vdos.push(u32(b, 4 + 4 * i));
+    return Object.assign({ outcome: IDENT_OUTCOMES[b[1]], vdos: vdos }, identFields(vdos));
+  }
+  K2Remote.prototype.cardsIdent = async function (no) {
+    var p;
+    try { p = (await this.link.call(CMD.CARDS, [9, no & 255, (no >> 8) & 255])).payload; }
+    catch (e) { if (e instanceof RemoteError) return null; throw e; }
+    if (!p.length || p[0]) return null;
+    return decodeIdent(p.subarray ? p.subarray(1) : p.slice(1));
+  };
   // part 0: the charger test's, 1: the PD Spec section's. null when the part has none or the firmware predates the op.
   K2Remote.prototype.cardsProv = async function (no, part) {
     var p;
@@ -3433,6 +3458,7 @@ var K2Proto = (function () {
     FRAME_SIZE: FRAME_SIZE, CMD: CMD, DFU_MAGIC: DFU_MAGIC, FACTORY_WIPE_MAGIC: FACTORY_WIPE_MAGIC, STATUS: STATUS, BUTTONS: BUTTONS, ACTIONS: ACTIONS, PAGES: PAGES, MENUS: MENUS, pageName: pageName,
     SHORT_PRESS_MS: SHORT_PRESS_MS, LONG_PRESS_MS: LONG_PRESS_MS,
     decodeProv: decodeProv, CABLE_SEEN: CABLE_SEEN, CABLE_SPEEDS: CABLE_SPEEDS,
+    decodeIdent: decodeIdent, identFields: identFields, IDENT_OUTCOMES: IDENT_OUTCOMES,
     decodeTwinRecord: decodeTwinRecord, decodeTwinPredict: decodeTwinPredict, decodeTwinLearn: decodeTwinLearn,
     decodeTwinInlineStart: decodeTwinInlineStart, decodeTwinInlineStatus: decodeTwinInlineStatus,
     TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,

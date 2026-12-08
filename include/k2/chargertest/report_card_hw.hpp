@@ -34,6 +34,8 @@ Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, 
         std::span<const std::uint8_t> prov = {});
 // The charger-test provenance record of a card (Store::prov_of); false when it has none or the arena is held.
 bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool spec = false);   // spec: the PD Spec section's
+// The charger-test identity record of a card (Store::ident_of); false when it has none or the arena is held.
+bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out);
 // The Deep block stored with a card (a copy, valid until the next ext call), empty when none.
 std::span<const std::uint8_t> ext(std::uint16_t card_no);
 // The encoded per-step blob copied into `buf` (>= kMaxStepsStore bytes), empty when none.

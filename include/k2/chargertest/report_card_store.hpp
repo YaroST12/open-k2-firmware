@@ -104,6 +104,7 @@ public:
     // `had` comes back true. `blk`: the run's Deep block (report_card::deep::build), empty for a run without one.
     // `steps_list`: the run's step list, encoded and stored under card_no | 0x8000 when non-empty and within kMaxStepsStore.
     // `prov`: the run's provenance record (provenance.hpp, kSideProv bytes), written with the sidecar (flush_tag); empty keeps the stored one.
+    // kSideTail bytes: the provenance, then the charger's identity record (list_tag.hpp, a version 4 sidecar).
     Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {},
             std::span<const std::uint8_t> prov = {});
     // put() into the run file instead of the database (see the header); merge() moves it. A card still staged from an
@@ -112,6 +113,8 @@ public:
               std::span<const std::uint8_t> prov = {});
     // The charger-test provenance record of `card_no` (its sidecar's, or the one waiting for flush_tag) into `out`; false when it has none.
     bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const;
+    // The charger-test identity record of `card_no` (list_tag.hpp kSideIdent; a v4 sidecar's or the one waiting); false when it has none.
+    bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out) const;
     // The same of its PD Spec section (a version 4 section's); false for none or an older section.
     bool spec_prov(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const;
     bool staged() const;
@@ -176,7 +179,9 @@ private:
     std::uint16_t tag_no_ = 0;
     bool tag_pending_ = false;   // the staged tag's sidecar and group cap are not written yet (flush_tag)
     bool prov_on_ = false;       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
-    std::array<std::uint8_t, kSideProv> prov_{};
+    std::uint8_t prov_n_ = 0;    // kSideProv, or kSideTail with the identity record behind it
+    std::array<std::uint8_t, kSideTail> prov_{};
+    std::span<const std::uint8_t> prov_tail() const { return std::span<const std::uint8_t>(prov_).first(prov_n_); }
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
     std::span<std::uint8_t> rec_buf() const { return work_().subspan(packstore::kWork, kMaxRec); }

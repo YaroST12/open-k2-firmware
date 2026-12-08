@@ -1439,6 +1439,69 @@ static void test_provenance_rides_the_sidecar() {
     CHECK_EQ(prov_of(*v.s, e.card_no) == none, 1);
 }
 
+// The charger's Discover Identity record (version 4 sidecar) rides behind the provenance: served pending from RAM, kept on flash, replaced by
+// a re-run (any outcome, a NAK too), kept by a PD Spec save that brings none; a v3 card (provenance only) reads on without one.
+using Tail = std::array<std::uint8_t, rc::kSideTail>;
+using Ident = std::array<std::uint8_t, rc::kSideIdent>;
+static Tail tail_of(std::uint8_t tag, k2::pd::IdOut out, std::uint32_t id_header) {
+    Tail t{};
+    const Prov p = pbytes(tag);
+    std::copy(p.begin(), p.end(), t.begin());
+    const std::uint32_t vdos[3] = {id_header, 0x1234u, 0x00020100u};
+    rc::ident_encode(out, vdos, std::span<std::uint8_t, rc::kSideIdent>(t.data() + rc::kSideProv, rc::kSideIdent));
+    return t;
+}
+static Ident ident_of(Store& s, std::uint16_t no) { Ident d{}; if (!s.ident_of(no, d)) d.fill(0xEE); return d; }
+static Ident ident_part(const Tail& t) { Ident d{}; std::copy(t.begin() + rc::kSideProv, t.end(), d.begin()); return d; }
+static void test_identity_rides_the_sidecar() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65);
+    const Tail t1 = tail_of(1, k2::pd::IdOut::Ack, 0x40002717u), t2 = tail_of(2, k2::pd::IdOut::Nak, 0);
+    const Ident none = [] { Ident d; d.fill(0xEE); return d; }();
+    rc::Card prev; bool had = false;
+    rc::Card c = tcard(4, a, 0x100);
+    CHECK_EQ(int(s.put(c, prev, had, {}, {}, t1)), 0);
+    CHECK_EQ(ident_of(s, c.card_no) == ident_part(t1), 1);       // pending: served from RAM
+    CHECK_EQ(prov_of(s, c.card_no) == pbytes(1), 1);
+    CHECK_EQ(int(s.flush_tag()), 0); v.reboot();
+    CHECK_EQ(ident_of(*v.s, c.card_no) == ident_part(t1), 1);
+    CHECK_EQ(prov_of(*v.s, c.card_no) == pbytes(1), 1);
+    CHECK_EQ(ident_of(*v.s, c.card_no)[1], std::uint8_t(k2::pd::IdOut::Ack));
+    CHECK_EQ(ident_of(*v.s, c.card_no)[2], 3);
+    // a re-run replaces it, a NAK too
+    rc::Card c2 = tcard(4, a, 0x100);
+    CHECK_EQ(int(v.s->put(c2, prev, had, {}, {}, t2)), 0); CHECK_EQ(c2.card_no, c.card_no);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(ident_of(*v.s, c.card_no) == ident_part(t2), 1);
+    CHECK_EQ(ident_of(*v.s, c.card_no)[2], 0);                    // a NAK keeps no VDOs
+    // a PD Spec save after it keeps the test's identity
+    std::array<std::uint8_t, specsec::kToolWireBytes> w{};
+    std::array<pdspec::Agg, pdspec::kChecks> agg{};
+    const std::size_t wn = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false);
+    rc::Card seed = tcard(4, a, 0x100);
+    CHECK_EQ(int(v.s->put_spec(seed, std::span<const std::uint8_t>(w.data(), wn))), 0); CHECK_EQ(seed.card_no, c.card_no);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(ident_of(*v.s, c.card_no) == ident_part(t2), 1);
+    CHECK_EQ(prov_of(*v.s, c.card_no) == pbytes(2), 1);
+    // no stable id: the tail rides a sidecar of its own (sid 0), identity included
+    rc::Card d = card(0x900);
+    CHECK_EQ(int(v.s->put(d, prev, had, {}, {}, t1)), 0);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(ident_of(*v.s, d.card_no) == ident_part(t1), 1);
+    // a v3 card (provenance, no identity) reads its provenance and has no identity; a later v4 run adds one in place
+    rc::Card e = card(0xA00);
+    CHECK_EQ(int(v.s->put(e, prev, had, {}, {}, pbytes(3))), 0); CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(prov_of(*v.s, e.card_no) == pbytes(3), 1);
+    CHECK_EQ(ident_of(*v.s, e.card_no) == none, 1);
+    rc::Card e2 = card(0xA00);
+    CHECK_EQ(int(v.s->put(e2, prev, had, {}, {}, t1)), 0); CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(ident_of(*v.s, e.card_no) == ident_part(t1), 1);
+    // an older card with no sidecar at all has none
+    rc::Card f = card(0xB00);
+    CHECK_EQ(int(v.s->put(f)), 0); CHECK_EQ(int(v.s->flush_tag()), 0);
+    CHECK_EQ(ident_of(*v.s, f.card_no) == none, 1);
+}
+
 static void test_cap_eviction_takes_the_sidecar() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45);
@@ -1676,6 +1739,7 @@ int main() {
     test_rename_takes_the_whole_group_remove_one_list();
     test_the_tag_is_written_later();
     test_provenance_rides_the_sidecar();
+    test_identity_rides_the_sidecar();
     test_card_behind_an_erased_run_comes_back();
     test_the_group_moves_up_with_its_newest_save();
     test_the_row_wears_the_leads_name();

@@ -237,6 +237,46 @@ void test_abort_and_foreign_traffic() {
     CHECK_EQ(r.next(100), false);
 }
 
+// Every way the Discover Identity step ends is its own outcome; an ACK keeps this probe's own VDOs (never the engine's older ones).
+void test_identity_outcomes() {
+    Rig a; a.start();
+    a.next(); a.identity(1, 0x291A, 0x0102);
+    CHECK_EQ(int(a.p.status().id), int(IdOut::Ack));
+    CHECK_EQ(a.p.status().id_n, 3);
+    CHECK_EQ(a.p.status().id_vdo[0], 0x4000291Au);               // ID header as sent
+    CHECK_EQ(a.p.status().id_vdo[2], 0x01020000u);               // Product VDO: PID 31:16
+    a.next(); a.control(kCtlNotSupported);                        // a later step's refusal leaves the Identity outcome alone
+    CHECK_EQ(int(a.p.status().id), int(IdOut::Ack));
+    struct { void (*f)(Rig&); IdOut want; } cases[] = {
+        {[](Rig& r) { r.identity(2, 0, 0); }, IdOut::Nak},
+        {[](Rig& r) { r.identity(3, 0, 0); }, IdOut::Busy},
+        {[](Rig& r) { r.control(kCtlNotSupported); }, IdOut::NotSupported},
+        {[](Rig& r) { r.control(kCtlReject); }, IdOut::Reject},
+        {[](Rig& r) { r.control(kCtlWait); }, IdOut::Wait},
+        {[](Rig& r) { for (int i = 0; i < 40; ++i) r.step(); }, IdOut::NoReply},
+        {[](Rig& r) { r.p.abort(IdOut::Reset); }, IdOut::Reset},   // the driver's hard reset / detach
+        {[](Rig& r) { r.p.abort(); }, IdOut::Stopped},             // the run ended the probe
+    };
+    for (const auto& c : cases) {
+        Rig r; r.start();
+        r.next();
+        c.f(r);
+        CHECK_EQ(int(r.p.status().id), int(c.want));
+        CHECK_EQ(r.p.status().id_n, 0);
+    }
+    Rig t; t.start();
+    t.step(false);
+    CHECK_EQ(int(t.p.status().id), int(IdOut::TxFail));
+    Rig s; s.start();                                             // never sent (a busy line) until the probe's time is up
+    for (int i = 0; i < 100; ++i) { s.p.tick(s.now, false); s.now += 10; }
+    CHECK_EQ(int(s.p.status().id), int(IdOut::NoReply));
+    Rig d; d.start();                                             // a reset after the ACK keeps the ACK
+    d.next(); d.identity(1, 0x291A, 0x0102);
+    d.p.abort(IdOut::Reset);
+    CHECK_EQ(int(d.p.status().id), int(IdOut::Ack));
+    CHECK_EQ(d.p.status().id_n, 3);
+}
+
 void test_resolve_vid_pid_helper() {
     CHECK_EQ(real_vid(0x0000), false);
     CHECK_EQ(real_vid(0xFFFF), false);
@@ -296,5 +336,6 @@ int main() {
     test_tx_failure_skips_the_step();
     test_pd2_source_only_gets_identity();
     test_abort_and_foreign_traffic();
+    test_identity_outcomes();
     return test_report("test_pd_probe");
 }

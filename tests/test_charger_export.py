@@ -69,6 +69,8 @@ class K2:
         if op == 8:   # provenance of part p[3]: [err, rec30, name]; none = no record (an older save)
             rec = c.get("prov", {}).get(p[3])
             return bytes([0]) + rec if rec else bytes([2])
+        if op == 9:   # the charger's identity record: [err, rec28]; none = an older save
+            return bytes([0]) + c["ident"] if c.get("ident") else bytes([2])
         blob = {5: c.get("steps"), 7: self.deep if c.get("deep") else None}[op]
         return self.chunk(blob, p[3]) if blob else bytes([2])
 
@@ -91,10 +93,15 @@ PROV_REAL = (bytes([1, 0x39, 1, 4, 2]) + (3).to_bytes(3, "little") + (0xABCD1234
              + bytes(4) + bytes([5, 50, 4, 0, 0, 0]))
 
 
+# CARDS op 9 records: an ACK (ID header: power brick, VID 0x2B01; XID 0x123; Product VDO PID 0x0020 bcd 0x0100) and a NAK
+IDENT_ACK = bytes([1, 1, 3, 0]) + struct.pack("<III", 0x01802B01, 0x123, 0x00200100) + bytes(12)
+IDENT_NAK = bytes([1, 2, 0, 0]) + bytes(24)
+
+
 def k2(**kw):
     cards = {CARD_NO: {"payload": PAYLOAD, "tag": tag(7, 65), "steps": bytes.fromhex(STEPS["blob_hex"]), "deep": True,
-                       "prov": {0: PROV_SPOOF, 1: PROV_REAL}},
-             9: {"payload": payload_no(9, FP9), "tag": tag(7, 100, FP9)}, 11: {"payload": payload_no(11, FP11), "tag": tag(8, 30, FP11)}}
+                       "prov": {0: PROV_SPOOF, 1: PROV_REAL}, "ident": IDENT_ACK},
+             9: {"payload": payload_no(9, FP9), "tag": tag(7, 100, FP9), "ident": IDENT_NAK}, 11: {"payload": payload_no(11, FP11), "tag": tag(8, 30, FP11)}}
     return K2(cards, **kw)
 
 
@@ -118,6 +125,12 @@ class Export(unittest.TestCase):
         self.assertEqual(d["card"]["cable_seen"]["name"], "Xiaomi 6A")
         self.assertEqual(d["card"]["pd_spec"]["fw"], "1.4.2-3-abcd1234-dirty")
         self.assertEqual(d["card"]["pd_spec"]["cable_seen"]["kind"], "emarker")
+        # the charger's own identity (CARDS op 9)
+        self.assertEqual(d["card"]["identity"], {"outcome": "ack", "vdos": [0x01802B01, 0x123, 0x00200100], "vid": 0x2B01, "pid": 0x20,
+                                                 "xid": 0x123, "bcd": 0x100, "ufp": None, "dfp": "power brick", "certified": True})
+        self.assertEqual(report_card.ident_errors(d["card"]["identity"]), [])
+        self.assertEqual(ce.export(link, 9, "no", DAY)[0]["card"]["identity"]["outcome"], "nak")
+        self.assertIsNone(ce.export(link, 11, "no", DAY)[0]["card"]["identity"])   # an older save: none
         self.assertIsNone(kr._card_with_tag(link, 9)["fw"])   # a card saved before provenance
 
     def test_the_lists_of_the_same_charger(self):
@@ -283,17 +296,47 @@ class Facts(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.out, "baseus-enerfill-fh22-2c1a-140w", "label.png")))
         self.assertEqual(ce.meta_errors(d), [])
 
-    def test_a_charger_keeps_its_folder_and_a_refresh_keeps_its_facts(self):
-        self.assertEqual(self.run_main()[0], 0)   # by the card's title first
-        slug = ce.slug_of(self.load(os.listdir(self.out)[0])["lists"][0]["card"])
-        self.assertEqual(self.run_main("--brand", "B", "--model", "M", "--port", "C2")[0], 0)
-        self.assertEqual(os.listdir(self.out), [slug], "the folder it was in")
-        self.assertEqual(self.run_main()[0], 0)   # a plain re-export
-        d = self.load(slug)
+    def test_the_name_picks_the_folder_and_a_refresh_keeps_its_facts(self):
+        # user 2026-12-08: brand + model decide the folder, never the PDO list
+        self.assertEqual(self.run_main()[0], 0)   # no name: the card's title
+        title = ce.slug_of(self.load(os.listdir(self.out)[0])["lists"][0]["card"])
+        rc, err = self.run_main("--brand", "B", "--model", "M", "--port", "C2")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("folder: b-m (this brand + model's folder)", err)
+        self.assertEqual(sorted(os.listdir(self.out)), sorted([title, "b-m"]), "the same list under a name is the name's folder")
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)   # the same name: the same folder, its list replaced
+        d = self.load("b-m")
+        self.assertEqual(len(d["lists"]), 1)
         self.assertEqual(d["meta"], {"brand": "B", "model": "M"})
-        self.assertEqual(d["lists"][0]["meta"], {"port": "C2"})
-        self.assertEqual(self.run_main("--other-ports", "no", "--model", "M2")[0], 0)
-        self.assertEqual(self.load(slug)["meta"], {"brand": "B", "model": "M2"}, "a flag replaces its own field")
+        self.assertEqual(d["lists"][0]["meta"], {"port": "C2"}, "a refresh keeps the list's facts")
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M2")[0], 0)   # another name, the same PDOs and identity
+        self.assertEqual(sorted(os.listdir(self.out)), sorted([title, "b-m", "b-m2"]))
+        self.assertEqual(self.load("b-m")["meta"], {"brand": "B", "model": "M"}, "the other folder stays as it was")
+
+    def test_a_model_number_in_another_folder_is_warned_not_merged(self):
+        self.assertEqual(self.run_main("--brand", "Baseus", "--model", "FH22", "--model-no", "E01255")[0], 0)
+        rc, err = self.run_main("--brand", "baseus", "--model", "EnerFill 140W", "--model-no", " e01255 ")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("warning: same model number as baseus-fh22; rename by hand", err)
+        self.assertEqual(sorted(os.listdir(self.out)), ["baseus-enerfill-140w", "baseus-fh22"])
+        self.assertEqual(len(self.load("baseus-fh22")["lists"]), 1)
+
+    def test_a_published_list_without_identity_is_replaced_by_its_identity(self):
+        # the published files carry no identity: the first re-export with one replaces the list of the same fingerprint
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)
+        d = self.load("b-m")
+        del d["lists"][0]["card"]["identity"]
+        ce.write(d, "b-m", self.out)
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)
+        d = self.load("b-m")
+        self.assertEqual(len(d["lists"]), 1)
+        self.assertEqual(d["lists"][0]["card"]["identity"]["outcome"], "ack")
+        # another identity behind the same PDOs is another list
+        d["lists"][0]["card"]["identity"] = dict(d["lists"][0]["card"]["identity"], vdos=[0x01800001, 0, 0x00010000], vid=1, pid=1, xid=0,
+                                                  bcd=0, certified=False)
+        ce.write(d, "b-m", self.out)
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)
+        self.assertEqual(len(self.load("b-m")["lists"]), 2)
 
     def test_bad_flags_write_nothing(self):
         for args, msg in ((["--brand", "B", "--model", "M", "--link", "http://x.com"], "not an https link"),

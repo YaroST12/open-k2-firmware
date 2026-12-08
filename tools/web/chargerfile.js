@@ -109,6 +109,32 @@ var K2ChargerFile = (function () {
     if (typeof v === "number") return ("0000000" + (v >>> 0).toString(16).toUpperCase()).slice(-8);
     return String(v || "").toUpperCase();
   }
+  // The list key within a charger's folder: the PDO fingerprint and, when both lists' chargers ACKed Discover Identity, its VID:PID.
+  // A list without an ACKed identity (an older export) is the same list as one with it: a re-export with the identity replaces it.
+  function hex4(v) { return ("000" + (v >>> 0).toString(16).toUpperCase()).slice(-4); }
+  function identKey(card) {
+    var i = card && card.identity;
+    return i && i.outcome === "ack" && typeof i.vid === "number" && typeof i.pid === "number" ? hex4(i.vid) + ":" + hex4(i.pid) : null;
+  }
+  function sameEntry(a, b) {
+    if (fpHex(a.card.fp) !== fpHex(b.card.fp)) return false;
+    var x = identKey(a.card), y = identKey(b.card);
+    return !x || !y || x === y;
+  }
+  // The errors of a card's identity ([] = ok; null / absent: an older card). One rule with tools/report_card.py ident_errors.
+  function identErrors(ident, at) {
+    if (ident === null || ident === undefined) return [];
+    if (!isObj(ident)) return [at + ": not an object"];
+    var F0 = P().identFields([]), errs = [];
+    Object.keys(ident).forEach(function (k) { if (k !== "outcome" && k !== "vdos" && !(k in F0)) errs.push(at + ": unknown key " + JSON.stringify(k.slice(0, 40))); });
+    if (P().IDENT_OUTCOMES.indexOf(ident.outcome) < 1) errs.push(at + ".outcome: not one of " + P().IDENT_OUTCOMES.slice(1).join(", "));
+    var v = ident.vdos;
+    if (!Array.isArray(v) || v.length > 6 || !v.every(function (w) { return isInt(w, 0, 0xFFFFFFFF); })) return errs.concat([at + ".vdos: 0..6 u32 words"]);
+    if (v.length && ident.outcome !== "ack") errs.push(at + ".vdos: only an ack carries VDOs");
+    var want = P().identFields(v);
+    Object.keys(want).forEach(function (k) { if (ident[k] !== want[k]) errs.push(at + "." + k + ": does not match the VDOs"); });
+    return errs;
+  }
   // A PD Spec run is this list's when its fingerprint (the cards' key: one per PDO list) is the card's.
   function sameList(card, spec) { return !!(spec && spec.fp) && fpHex(spec.fp) === fpHex(card.fp); }
   // What names the charger of an entry: its charger id (the list sidecar's sid) and the fingerprints of its sibling lists.
@@ -195,6 +221,7 @@ var K2ChargerFile = (function () {
     card.fw = pv ? pv.fw : null;
     card.cable_seen = pv ? pv.cable_seen : null;
     card.pd_spec = await k2.cardsProv(no, 1);
+    card.identity = await k2.cardsIdent(no);   // the charger's Discover Identity (null: an older save)
     var steps = await k2.cardsSteps(no), deep = await k2.cardsDeep(no), lists = [];
     if (tag) {
       var nos = await cardNumbers(k2);
@@ -226,41 +253,50 @@ var K2ChargerFile = (function () {
       return (k.sid !== null && o.sid === k.sid) || Object.keys(k.fps).some(function (f) { return o.fps[f]; });
     });
   }
-  // The folder for an entry: the <base> or <base>-N folder that already holds this charger, else the first free one (two chargers
-  // with one title). read(slug) -> the file there or null. -> {slug, old}
-  // all: every folder name there is (optional): a charger already published under another base keeps its folder. Across
-  // names only a fingerprint counts: a charger id (sid) is one K2's own number, so two testers' chargers can share it.
+  // The folder for an entry (user 2026-12-08: the name decides, never the PDO list). named (the file's meta has brand + model): <base>
+  // itself, the same name always the same folder, whatever lists are in it. Not named (an export without --brand / --model): the
+  // card title's <base> or <base>-N that holds this charger, else the first free one. read(slug) -> the file there or null;
+  // all: every folder name there is, for the model-number warning. -> {slug, old, why, warn}
   var MAX_SUFFIX = 99;
-  function holdsFp(file, entry) {
-    var k = chargerKeys(entry);
-    return ((file && file.lists) || []).some(function (e) { var o = chargerKeys(e); return Object.keys(k.fps).some(function (f) { return o.fps[f]; }); });
-  }
-  function place(entry, base, read, all) {
-    var free = null;
+  function norm(s) { return String(s || "").trim().toLowerCase().replace(/\s+/g, " "); }
+  // Another folder with this brand and model number: said by name, never merged (a rename is a manual git mv).
+  function modelNoWarn(meta, slug, read, all) {
+    if (!meta || !meta.brand || !meta.model_no) return null;
     for (var a = 0; a < (all || []).length; a++) {
-      var fa = SLUG.test(all[a]) ? read(all[a]) : null;
-      if (fa && holdsFp(fa, entry)) return { slug: all[a], old: fa, kept: true };
+      if (all[a] === slug || !SLUG.test(all[a])) continue;
+      var m = (read(all[a]) || {}).meta;
+      if (m && norm(m.brand) === norm(meta.brand) && norm(m.model_no) === norm(meta.model_no))
+        return "same model number as " + all[a] + "; rename by hand";
     }
+    return null;
+  }
+  function place(entry, base, read, all, meta) {
+    if (meta && meta.brand && meta.model) {
+      var old = read(base);
+      return { slug: base, old: old, why: old ? "this brand + model's folder" : "a new folder for this brand + model", warn: modelNoWarn(meta, base, read, all) };
+    }
+    var free = null;
     for (var n = 1; n <= MAX_SUFFIX; n++) {
       var s = n === 1 ? base : base + "-" + n, f = read(s);
       if (!f) { if (free === null) free = s; continue; }
-      if (holds(f, entry)) return { slug: s, old: f };
+      if (holds(f, entry)) return { slug: s, old: f, why: "no brand + model: the card title's folder that holds this charger", warn: null };
     }
     if (free === null) throw Refused("no free folder for " + base);
-    return { slug: free, old: null };
+    return { slug: free, old: null, why: "no brand + model: a new folder from the card title" + (free !== base ? " (" + base + " holds another charger)" : ""), warn: null };
   }
 
   // The charger file with entry in it: {file, note, action: {kind: "new"|"add"|"replace", fp}}. old: the file there now or null.
-  function merge(entry, old, force) {
+  // named: the folder is the charger's name, so any lists there are this charger's; else another charger's file is refused.
+  function merge(entry, old, force, named) {
     var fp = fpHex(entry.card.fp);
     if (force || !old) return { file: { format: FORMAT, lists: [entry] }, note: null, action: { kind: "new", fp: fp } };
     var keep = old.meta ? { meta: old.meta } : {};   // the user's facts stay with the charger
     var olds = (old.lists || []).slice();
-    if (!holds(old, entry)) throw Refused("the file holds another charger (fingerprint " + olds.map(function (e) { return fpHex(e.card.fp); }).join(", ") + ")");
+    if (!named && !holds(old, entry)) throw Refused("the file holds another charger (fingerprint " + olds.map(function (e) { return fpHex(e.card.fp); }).join(", ") + ")");
     var note = null, kind = "add";
     for (var i = 0; i < olds.length; i++) {
       var e = olds[i];
-      if (fpHex(e.card.fp) !== fp) continue;
+      if (!sameEntry(e, entry)) continue;
       if (entry.pdspec === null && e.pdspec && sameList(entry.card, e.pdspec)) {
         entry.pdspec = e.pdspec;
         note = "kept the PD Spec run already in the file";
@@ -343,6 +379,7 @@ var K2ChargerFile = (function () {
       if (c.list !== undefined) tag(c.list, at + ".card.list", false);
       prov({ fw: c.fw, cable_seen: c.cable_seen }, at + ".card");
       prov(c.pd_spec, at + ".card.pd_spec");
+      identErrors(c.identity, at + ".card.identity").forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
       if (e.steps !== null && !isObj(e.steps) && !Array.isArray(e.steps)) err(at + ".steps", "not steps");
       if (e.deep !== null && !isObj(e.deep)) err(at + ".deep", "not a Deep block");
       if (!Array.isArray(e.lists) || e.lists.length > LIM.siblings) err(at + ".lists", "0.." + LIM.siblings + " list sidecars");
@@ -357,15 +394,8 @@ var K2ChargerFile = (function () {
       }
     });
     if (!errs.length) metaErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
-    if (!errs.length) {   // one charger per file: every list shares the charger id or a sibling fingerprint with the first
-      var k0 = chargerKeys(f.lists[0]);
-      f.lists.slice(1).forEach(function (e, i) {
-        var k = chargerKeys(e);
-        if (!((k0.sid !== null && k.sid === k0.sid) || Object.keys(k.fps).some(function (x) { return k0.fps[x]; }))) err("lists[" + (i + 1) + "]", "another charger");
-      });
-      var seen = {};
-      f.lists.forEach(function (e, i) { var x = fpHex(e.card.fp); if (seen[x]) err("lists[" + i + "]", "the same list twice"); seen[x] = 1; });
-    }
+    if (!errs.length)   // a folder is one name (user 2026-12-08), its lists may come from several testers; each list once (sameEntry)
+      f.lists.forEach(function (e, i) { for (var j = 0; j < i; j++) if (sameEntry(f.lists[j], e)) return err("lists[" + i + "]", "the same list twice"); });
     return errs;
   }
 
@@ -378,7 +408,7 @@ var K2ChargerFile = (function () {
   }
 
   return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
-           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, validate: validate, fileName: fileName, issueUrl: issueUrl,
+           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
            metaErrors: metaErrors, applyMeta: applyMeta };
