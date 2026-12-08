@@ -89,6 +89,11 @@ class Cards(unittest.TestCase):
         self.assertIn("list 65W 5A 2 PDOs id=0000ABCD", kr.render("cards", r))
         r, _ = run(["cards", "show", "3"], chunks() + [tag] + NOTAG[1:])
         self.assertIn("- List: 65W, 2 PDOs, cable 5A, charger id 0000ABCD", kr.render("cards", r))
+        untagged = tag[:8] + bytes(4) + tag[12:]   # sid 0: a charger with no stable id
+        r, _ = run(["cards", "list"], [bytes([0, 1, 1, 3, 0])] + chunks() + [untagged] + NOTAG[1:])
+        self.assertIn("list 65W 5A 2 PDOs id=none", kr.render("cards", r))
+        r, _ = run(["cards", "show", "3"], chunks() + [untagged] + NOTAG[1:])
+        self.assertIn("charger id none", kr.render("cards", r))
         # an older firmware answers op 6 with bad argument: the card still lists, untagged
         class Old(Link):
             def call(self, cmd, payload=b""):

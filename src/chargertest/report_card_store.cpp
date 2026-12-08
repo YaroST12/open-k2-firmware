@@ -65,7 +65,7 @@ bool Store::list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const
     ensure();
     const int i = by_no(card_no);
     if (i < 0 || idx_[unsigned(i)].staged) return false;
-    if (tag_pending_ && tag_no_ == card_no && tag_.n != 0) { sid = tag_sid_; t = tag_; return true; }   // staged, not written yet
+    if (tag_pending_ && tag_no_ == card_no && tag_.n != 0 && (tag_sid_ != 0 || idx_[unsigned(i)].sid == 0)) { sid = tag_sid_; t = tag_; return true; }   // staged, not written yet
     std::size_t n = 0;
     std::uint32_t fp = 0;
     // sid 0: the list of a charger with no stable id (untagged); a provenance-only sidecar holds none
@@ -340,10 +340,9 @@ Err Store::drop_entry(unsigned i) {
     if (es != packstore::Err::Ok && es != packstore::Err::NotFound) return err_of(es);
     const packstore::Err ep = db_.remove(std::uint16_t(e.card_no | kSpecKeyBit), pack_work());
     if (ep != packstore::Err::Ok && ep != packstore::Err::NotFound) return err_of(ep);
-    if (e.sid != 0) {
-        const packstore::Err ec = db_.remove(std::uint16_t(e.card_no | kSideKeyBit), pack_work());
-        if (ec != packstore::Err::Ok && ec != packstore::Err::NotFound) return err_of(ec);
-    }
+    // every card may own a sidecar (an untagged one: its list or provenance, sid 0)
+    if (const packstore::Err ec = db_.remove(std::uint16_t(e.card_no | kSideKeyBit), pack_work()); ec != packstore::Err::Ok && ec != packstore::Err::NotFound)
+        return err_of(ec);
     if (e.card_no == tag_no_) tag_pending_ = prov_on_ = false;
     idx_[i] = idx_[--n_];
     if (e.card_no == last_spec_no_) valid_ = false;   // the next newest section is found again
@@ -544,7 +543,7 @@ Err Store::flush_tag() {
     std::size_t on = 0;
     const bool old = db_.get(std::uint16_t(no | kSideKeyBit), b, on, pack_work()) == packstore::Err::Ok;
     std::size_t n = 0;
-    if (tag_sid_ == 0 && tag_.n == 0) {   // no list this run: a stored list keeps its place and takes the provenance; none: the provenance alone
+    if (tag_sid_ == 0 && (tag_.n == 0 || e.sid != 0)) {   // no list (or no id) this run on a tagged card: a stored list keeps its place and takes the provenance; none: the provenance alone
         static constexpr ListTag kNoList{};
         const int r = old ? side_with_prov(b, on, e.fp, prov_) : 0;
         if (r < 0) return Err::Ok;   // a legacy v1 list of this card: left as it is

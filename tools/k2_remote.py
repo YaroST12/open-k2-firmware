@@ -6540,12 +6540,12 @@ def _render(name, r):
                              + (f" same x{c['times']}, last boot {c['last_boots']} up {c['last_uptime_s']}s" if c.get("times", 1) > 1 else "")
                              + (f" rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 field (offset 196)
                              + (f" level={c['level']}" if c.get("level") else "")   # the run's level (offset 197; Medium has no key)
-                             + (f" list {c['list']['w']}W {c['list']['cls']} {c['list']['n']} PDOs id={c['list']['sid']:08X}" if c.get("list") else "")   # op 6
+                             + (f" list {c['list']['w']}W {c['list']['cls']} {c['list']['n']} PDOs id={format(c['list']['sid'], '08X') if c['list']['sid'] else 'none'}" if c.get("list") else "")   # op 6
                              for c in r["list"])
         if k == "show":
             t = r["card"].get("list")
             return charger_summary.summarize_card(r["card"]) + (
-                f"\n- List: {t['w']}W, {t['n']} PDOs, cable {t['cls']}, charger id {t['sid']:08X}" if t else "") + _prov_lines(r["card"])
+                f"\n- List: {t['w']}W, {t['n']} PDOs, cable {t['cls']}, charger id {format(t['sid'], '08X') if t['sid'] else 'none'}" if t else "") + _prov_lines(r["card"])
         if k == "export":
             return f"wrote {r['count']} cards to {r['file']}"
         if k == "delete":

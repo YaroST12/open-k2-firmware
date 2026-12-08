@@ -1459,9 +1459,9 @@ static void test_runs_without_identity_stay_as_before() {
     s.put(a); s.put(b);
     CHECK_EQ(nums(s).size(), 2u); CHECK_EQ(side_keys(s), 0u);
     const auto t = lt(65);
-    rc::Card c = card(0x300); c.id.list = &t;         // a list without an id is not a tag
-    s.put(c);
-    CHECK_EQ(nums(s).size(), 3u); CHECK_EQ(side_keys(s), 0u);
+    rc::Card c = card(0x300); c.id.list = &t;         // a list without an id is not a tag: an untagged sidecar keeps it
+    s.put(c); CHECK_EQ(int(s.flush_tag()), 0);
+    CHECK_EQ(nums(s).size(), 3u); CHECK_EQ(side_keys(s), 1u);
     CHECK_EQ(s.entry_for(a.id), a.card_no);
 }
 
@@ -1505,6 +1505,25 @@ static void test_a_list_without_a_stable_id_is_kept() {
     CHECK_EQ(int(v.s->put(c4, prev, had, {}, {}, p2)), 0);
     CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
     CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 5u); CHECK_EQ(t.same_list(l2), 1);
+    // ...and a later run whose id was not read (sid 0, the same list) leaves the tag and the list alone, before and after the write
+    rc::Card c5 = card(0x100, 5); c5.id.list = &l2;
+    CHECK_EQ(int(v.s->put(c5, prev, had, {}, {}, p1)), 0);
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 5u);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 5u); CHECK_EQ(t.same_list(l2), 1);
+    CHECK_EQ(prov_of(*v.s, c.card_no) == p1, 1);
+    // an untagged card's sidecar goes with the card
+    rc::Card d = card(0x900); d.id.list = &l;
+    CHECK_EQ(int(v.s->put(d, prev, had, {}, {}, p1)), 0); CHECK_EQ(int(v.s->flush_tag()), 0);
+    CHECK_EQ(side_keys(*v.s), 2u);
+    CHECK_EQ(int(v.s->remove(d.card_no)), 0); CHECK_EQ(side_keys(*v.s), 1u);
+    v.reboot(); CHECK_EQ(side_keys(*v.s), 1u);
+    // a staged run (the Light path) keeps its list through the merge
+    rc::Card f = card(0xB00); f.id.list = &l;
+    CHECK_EQ(int(v.s->stage(f, prev, had, {}, {}, p2)), 0);
+    CHECK_EQ(int(v.s->merge()), 0); CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(f.card_no, sid, t), 1); CHECK_EQ(sid, 0u); CHECK_EQ(t.same_list(l), 1);
+    CHECK_EQ(prov_of(*v.s, f.card_no) == p2, 1);
 }
 
 // each_row (the cards list's one pass) visits every entry once with what get() reads, the staged run file's card
