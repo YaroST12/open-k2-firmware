@@ -6894,6 +6894,13 @@ var K2Report = (function () {
     if (s.kind === "avs") return (b | (((Math.floor(s.mv / 100) * 4) & 0xFFF) << 9) | Math.min(127, Math.floor(ma / 50))) >>> 0;
     return (b | (Math.min(1023, Math.floor(ma / 10)) << 10) | Math.min(1023, Math.floor(ma / 10))) >>> 0;
   }
+  // The SPR part of a list, which report_card::fingerprint hashes: positions 1-7 less the trailing empty slots (an EPR list's padding).
+  function sprWords(words) { var w = (words || []).slice(0, 7); while (w.length && !w[w.length - 1]) w.pop(); return w; }
+  // The list's SPR part is the card's (either DRD listing, as the firmware's fp_alt).
+  function fpMatches(words, card) {
+    var fp = String(card.fp || "").toUpperCase(), spr = sprWords(words);
+    return !!fp && spr.length > 0 && [false, true].some(function (alt) { return fingerprint(spr, card.spec_rev || 0, alt) === fp; });
+  }
   // The PDP from the PDOs alone (no SCE): the largest fixed or AVS power, rounded down to a whole watt.
   function pdpOf(pdos) {
     var w = 0;
@@ -6929,7 +6936,7 @@ var K2Report = (function () {
   function offersHtml(o) {
     var n = !!o.narrow, words = o.words || [], all = words.map(function (w, i) { return w === null ? { pos: i + 1, missing: true } : pdoDecode(w, i); });
     var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
-    var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(words, o.rev || 0) : null;
+    var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(sprWords(words), o.rev || 0) : null;
     var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
@@ -7532,7 +7539,9 @@ var K2Report = (function () {
   }
   function listWatts(e) {
     var c = e.card || {}, words = (c.list && c.list.pdos) || [];
-    return words.length ? pdpOf(words.map(pdoDecode)) : c.pdp_w || 0;
+    if (!words.length) return c.pdp_w || 0;
+    var w = pdpOf(words.map(pdoDecode));
+    return words.length <= 7 && (c.pdos || 0) > 7 ? Math.max(w, c.pdp_w || 0) : w;   // a list kept without the EPR part of a run that had one
   }
   function listRev(e) {
     var sp = e.pdspec;
@@ -7606,10 +7615,34 @@ var K2Report = (function () {
     }
     return { words: words, missing: missing, whole: whole, spr: spr, clash: clash };
   }
+  // A list kept without the EPR part (a K2 before 1.4.3 kept only the SPR Source_Caps) of a run whose card counts more than 7 PDOs: the
+  // SPR words from the list (fingerprint-checked), the empty padding up to 7, the EPR positions from the steps' raw words. null: not that case.
+  function eprFromSteps(c, words, steps) {
+    if (words.length > 7 || (c.pdos || 0) <= 7 || !fpMatches(words, c)) return null;
+    var spr = sprWords(words), d = capsFromSteps(c, steps), out = spr.slice(), missing = [];
+    while (out.length < 7) out.push(0);
+    for (var i = 7; i < c.pdos; i++) {
+      var w = d && d.words[i] !== undefined ? d.words[i] : null;
+      out.push(w);
+      if (w === null) missing.push(i + 1);
+    }
+    return { words: out, spr: spr.length, missing: missing };
+  }
   function listOffersHtml(c, steps, sp, sib, n) {
     var words = (c.list && c.list.pdos) || [];
-    if (words.length) return offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
-      lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null });
+    var lists = sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null;
+    var cardPdp = c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null;
+    var m = words.length ? eprFromSteps(c, words, steps) : null;
+    if (m) {
+      var epr = "PDO 8" + (c.pdos > 8 ? "-" + c.pdos : "");
+      var how = "PDOs 1-" + m.spr + " are the card's PDO list (they match its fingerprint)" + (m.spr < 7 ? "; " + (m.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (m.spr + 1) + "-7 are") + " the empty slot before EPR" : "") +
+        ". The list was kept without its EPR part: " + epr + (m.missing.length === c.pdos - 7 ? " no step asked for." : " from the steps' raw words" + (m.missing.length ? " (PDO " + m.missing.join(", ") + ": no step asked)." : "."));
+      return sec("Offers source", "the list and the steps", '<div class="r-welcome">' + esc(how) + "</div>") +
+        offersHtml({ words: m.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: cardPdp, lists: lists });
+    }
+    // a whole list: the fingerprint row is the card's when the list's SPR part is (a DRD-flipped listing included)
+    if (words.length) return offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: fpMatches(words, c) ? c.fp : null,
+      pdp: words.length <= 7 && (c.pdos || 0) > 7 ? cardPdp : null, lists: lists });
     var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
     if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
     var lost = d.missing.filter(function (p) { return d.clash.indexOf(p) < 0; });
@@ -10621,6 +10654,7 @@ var K2ChargerFile = (function () {
 
   var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/, REPO = "YaroST12/open-k2-firmware";
   var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
+  var LIST_MAX = 11;   // pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR); k2_remote CARD_LIST_MAX
 
   function Refused(msg) { var e = new Error(msg); e.name = "Refused"; e.refused = true; return e; }
 
@@ -10787,7 +10821,7 @@ var K2ChargerFile = (function () {
   async function cardTag(k2, no) {
     var p;
     try { p = await cards(k2, [6, no & 255, (no >> 8) & 255], "tag"); } catch (e) { if (soft(e)) return null; throw e; }
-    if (p.length < 14 || p.length < 14 + 4 * p[2]) return null;
+    if (p.length < 14 || p[2] > LIST_MAX || p.length < 14 + 4 * p[2]) return null;
     var pdos = [];
     for (var i = 0; i < p[2]; i++) pdos.push(u32(p, 14 + 4 * i));
     return { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: u32(p, 4), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
@@ -10911,7 +10945,7 @@ var K2ChargerFile = (function () {
 
   // ---- validation of an untrusted file ----------------------------------------------------------------------------------------
   // Measured on real exports (2026-12-07): strings <= 86 chars, arrays <= 48 items, depth 9, about 2600 nodes a list.
-  var LIM = { lists: 16, siblings: 16, pdos: 16, str: 400, arr: 1024, depth: 16, nodes: 200000, key: 48 };
+  var LIM = { lists: 16, siblings: 16, pdos: LIST_MAX, str: 400, arr: 1024, depth: 16, nodes: 200000, key: 48 };
   var KEY = /^[A-Za-z0-9_][A-Za-z0-9_+]*$/, BAD_KEYS = { __proto__: 1, constructor: 1, prototype: 1 };   // real cards: "QC3+" groups, "28V" EPR levels
   var DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -10946,6 +10980,7 @@ var K2ChargerFile = (function () {
       if (!isInt(t.fp, 0, 0xFFFFFFFF) || !isInt(t.sid, 0, 0xFFFFFFFF)) err(at, "fp / sid not a u32");
       if (!isInt(t.w, 0, 0xFFFF)) err(at + ".w", "out of range");
       if (!Array.isArray(t.pdos) || t.pdos.length > LIM.pdos || !t.pdos.every(function (w) { return isInt(w, 0, 0xFFFFFFFF); })) err(at + ".pdos", "not PDO words");
+      else if (t.pdos.length !== t.n) err(at + ".pdos", "not n words");
       if (sibling && !isInt(t.no, 0, 0xFFFF)) err(at + ".no", "not a card number");
     }
     function prov(p, at) {
@@ -11053,8 +11088,8 @@ var K2Dash = (function () {
     }
     return s;
   }
-  function tagOf(p) {   // CARDS op 6: the card's PDO-list sidecar (tools/k2_remote.py _card_tag)
-    if (p.length < 14 || p.length < 14 + 4 * p[2]) return null;
+  function tagOf(p) {   // CARDS op 6: the card's PDO-list sidecar (tools/k2_remote.py _card_tag; up to 11 words, a whole EPR list)
+    if (p.length < 14 || p[2] > 11 || p.length < 14 + 4 * p[2]) return null;
     var pdos = [];
     for (var i = 0; i < p[2]; i++) pdos.push(u32(p, 14 + 4 * i));
     return { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: R.hex8(u32(p, 4)), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
