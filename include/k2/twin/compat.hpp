@@ -104,13 +104,13 @@ inline void evaluate_into(Result& res, const twin::Twin& sink, const pd::SourceC
 
     const twin::Facts uncapped{};
     const std::size_t n = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
-    res.n_rows = static_cast<std::uint8_t>(n);
     for (std::size_t i = 0; i < n; ++i) {
-        PdoRow& row = res.rows[i];
         const pd::Pdo& p = caps.pdos[i];
+        if (p.raw == 0) continue;   // an EPR list's empty SPR slot (position 7) is no offer: no row; rows keep their position
+        PdoRow& row = res.rows[res.n_rows++];
         row.raw = p.raw;
         row.pos = static_cast<std::uint8_t>(i + 1);
-        if (p.raw == 0 || p.type == pd::PdoType::Unknown) continue;
+        if (p.type == pd::PdoType::Unknown) continue;
 
         if (res.outcome.kind != twin::Kind::None && row.pos == res.outcome.pos) {
             row.verdict = PdoVerdict::Pick;

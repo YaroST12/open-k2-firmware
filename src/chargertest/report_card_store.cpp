@@ -575,6 +575,12 @@ Err Store::flush_tag() {
             std::copy(sp.begin(), sp.end(), keep.begin());
             pv = std::span<const std::uint8_t>(keep).first(sp.size());
         }
+        // A run that never entered EPR (or a PD Spec save) of the list this card holds whole keeps the stored EPR words.
+        if (ListTag st; old && tag_.n <= kSprSlots) {
+            std::uint32_t sfp = 0, ssid = 0;
+            if (side_decode(b.first(on), sfp, ssid, st) && sfp == e.fp && keep_epr(tag_, st))
+                K2LOG("[CARD] card %u: EPR list kept from the last run (%u PDOs)\n", unsigned(no), unsigned(tag_.n));
+        }
         n = side_encode(e.fp, tag_sid_, tag_, b, pv);
     }
     if (const packstore::Err pe = db_.put(std::uint16_t(no | kSideKeyBit), b.first(n), pack_work()); pe != packstore::Err::Ok) {

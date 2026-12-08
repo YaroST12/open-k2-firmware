@@ -3305,6 +3305,7 @@ def _card_get(link, no):
 
 
 CARD_CLS = ("plain", "5A", "Xiaomi", "OnePlus")   # report_card list_tag.hpp cable classes
+CARD_LIST_MAX = 11   # pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR)
 
 
 def _card_tag(link, no):
@@ -3317,7 +3318,7 @@ def _card_tag(link, no):
         if e.status in (STATUS_BAD_ARG, STATUS_BAD_LENGTH):
             return None
         raise
-    if len(p) < 14 or len(p) < 14 + 4 * p[2]:
+    if len(p) < 14 or p[2] > CARD_LIST_MAX or len(p) < 14 + 4 * p[2]:
         return None
     n = p[2]
     return {"cls": CARD_CLS[p[1]] if p[1] < len(CARD_CLS) else str(p[1]), "n": n, "fp": int.from_bytes(p[4:8], "little"),

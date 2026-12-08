@@ -410,6 +410,15 @@ var K2Report = (function () {
     if (s.kind === "avs") return (b | (((Math.floor(s.mv / 100) * 4) & 0xFFF) << 9) | Math.min(127, Math.floor(ma / 50))) >>> 0;
     return (b | (Math.min(1023, Math.floor(ma / 10)) << 10) | Math.min(1023, Math.floor(ma / 10))) >>> 0;
   }
+  // The SPR part of a list, which report_card::fingerprint hashes: positions 1-7 less the trailing empty slots (an EPR list's padding).
+  function sprWords(words) { var w = (words || []).slice(0, 7); while (w.length && !w[w.length - 1]) w.pop(); return w; }
+  // A list without the EPR part of an EPR charger: the run had more than 7 PDOs, or PDO 1 says EPR capable. Its PDP is the card's.
+  function lacksEpr(c, words) { return words.length > 0 && words.length <= 7 && ((c.pdos || 0) > 7 || !!(words[0] & (1 << 23))); }
+  // The list's SPR part is the card's (either DRD listing, as the firmware's fp_alt).
+  function fpMatches(words, card) {
+    var fp = String(card.fp || "").toUpperCase(), spr = sprWords(words);
+    return !!fp && spr.length > 0 && [false, true].some(function (alt) { return fingerprint(spr, card.spec_rev || 0, alt) === fp; });
+  }
   // The PDP from the PDOs alone (no SCE): the largest fixed or AVS power, rounded down to a whole watt.
   function pdpOf(pdos) {
     var w = 0;
@@ -445,7 +454,7 @@ var K2Report = (function () {
   function offersHtml(o) {
     var n = !!o.narrow, words = o.words || [], all = words.map(function (w, i) { return w === null ? { pos: i + 1, missing: true } : pdoDecode(w, i); });
     var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
-    var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(words, o.rev || 0) : null;
+    var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(sprWords(words), o.rev || 0) : null;
     var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
@@ -1051,7 +1060,9 @@ var K2Report = (function () {
   }
   function listWatts(e) {
     var c = e.card || {}, words = (c.list && c.list.pdos) || [];
-    return words.length ? pdpOf(words.map(pdoDecode)) : c.pdp_w || 0;
+    if (!words.length) return c.pdp_w || 0;
+    var w = pdpOf(words.map(pdoDecode));
+    return lacksEpr(c, words) ? Math.max(w, c.pdp_w || 0) : w;
   }
   function listRev(e) {
     var sp = e.pdspec;
@@ -1136,10 +1147,34 @@ var K2Report = (function () {
     }
     return { words: words, missing: missing, whole: whole, spr: spr, clash: clash };
   }
+  // A list kept without the EPR part (a K2 before 1.4.3 kept only the SPR Source_Caps) of a run whose card counts more than 7 PDOs: the
+  // SPR words from the list (fingerprint-checked), the empty padding up to 7, the EPR positions from the steps' raw words. null: not that case.
+  function eprFromSteps(c, words, steps) {
+    if (words.length > 7 || (c.pdos || 0) <= 7 || !fpMatches(words, c)) return null;
+    var spr = sprWords(words), d = capsFromSteps(c, steps), out = spr.slice(), missing = [];
+    while (out.length < 7) out.push(0);
+    for (var i = 7; i < c.pdos; i++) {
+      var w = d && d.words[i] !== undefined ? d.words[i] : null;
+      out.push(w);
+      if (w === null) missing.push(i + 1);
+    }
+    return { words: out, spr: spr.length, missing: missing };
+  }
   function listOffersHtml(c, steps, sp, sib, n) {
     var words = (c.list && c.list.pdos) || [];
-    if (words.length) return offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
-      lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null });
+    var lists = sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null;
+    var cardPdp = c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null;
+    var m = words.length ? eprFromSteps(c, words, steps) : null;
+    if (m) {
+      var epr = "PDO 8" + (c.pdos > 8 ? "-" + c.pdos : "");
+      var how = "PDOs 1-" + m.spr + " are the card's PDO list (they match its fingerprint)" + (m.spr < 7 ? "; " + (m.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (m.spr + 1) + "-7 are") + " the empty slot before EPR" : "") +
+        ". The list was kept without its EPR part: " + epr + (m.missing.length === c.pdos - 7 ? " no step asked for." : " from the steps' raw words" + (m.missing.length ? " (PDO " + m.missing.join(", ") + ": no step asked)." : "."));
+      return sec("Offers source", "the list and the steps", '<div class="r-welcome">' + esc(how) + "</div>") +
+        offersHtml({ words: m.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: cardPdp, lists: lists });
+    }
+    // a whole list: the fingerprint row is the card's when the list's SPR part is (a DRD-flipped listing included)
+    if (words.length) return offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: fpMatches(words, c) ? c.fp : null,
+      pdp: lacksEpr(c, words) ? cardPdp : null, lists: lists });
     var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
     if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
     var lost = d.missing.filter(function (p) { return d.clash.indexOf(p) < 0; });

@@ -45,9 +45,16 @@ std::uint32_t normalise(std::uint32_t raw) {
     }
 }
 
+unsigned spr_count(const ListTag& t) {
+    unsigned m = std::min<unsigned>(t.n, kSprSlots);
+    while (m > 0 && t.pdo[m - 1] == 0) --m;
+    return m;
+}
+
 bool ListTag::same_list(const ListTag& o) const {
-    if (n != o.n) return false;
-    for (unsigned i = 0; i < n; ++i)
+    const unsigned m = spr_count(*this);
+    if (m != spr_count(o)) return false;
+    for (unsigned i = 0; i < m; ++i)
         if (normalise(pdo[i]) != normalise(o.pdo[i])) return false;
     return true;
 }
@@ -65,9 +72,24 @@ ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls) {
     return t;
 }
 
+EprTake take_epr(ListTag& list, const pd::SourceCaps& caps) {
+    if (!caps.valid || !caps.epr || caps.epr_partial || caps.num_pdos <= kSprSlots || list.n > kSprSlots) return EprTake::None;
+    ListTag t = make_list(std::span<const pd::Pdo>(caps.pdos.data(), caps.num_pdos), caps.num_pdos, list.cls);
+    if (list.n == 0 || !t.same_list(list)) return EprTake::Differs;
+    list = t;
+    return EprTake::Kept;
+}
+
+bool keep_epr(ListTag& now, const ListTag& stored) {
+    if (now.n > kSprSlots || stored.n <= kSprSlots || now.cls != stored.cls || !now.same_list(stored)) return false;
+    now = stored;
+    return true;
+}
+
 std::uint16_t list_hash(const ListTag& t) {
-    std::uint32_t h = fnv(2166136261u, t.n);
-    for (unsigned i = 0; i < t.n; ++i) h = fnv32(h, normalise(t.pdo[i]));
+    const unsigned m = spr_count(t);   // an old 1-7 word list hashes as before (no trailing empty slot was ever stored)
+    std::uint32_t h = fnv(2166136261u, std::uint8_t(m));
+    for (unsigned i = 0; i < m; ++i) h = fnv32(h, normalise(t.pdo[i]));
     return std::uint16_t(h ^ (h >> 16));
 }
 
@@ -95,8 +117,8 @@ std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid,
 
 namespace {
 // The tail a version carries after its list; ~0 for a version this build does not know.
-constexpr std::size_t tail_of(std::uint8_t v) { return v == 1 || v == 2 ? 0u : v == 3 ? kSideProv : v == 4 ? kSideTail : ~std::size_t(0); }
-constexpr std::uint8_t version_of(std::size_t tail) { return tail == kSideTail ? 4 : tail == kSideProv ? 3 : 2; }
+constexpr std::size_t tail_of(std::uint8_t v) { return v == 1 || v == 2 ? 0u : v == 3 ? kSideProv : v == 4 || v == 5 ? kSideTail : ~std::size_t(0); }
+constexpr std::uint8_t version_of(std::size_t tail) { return tail == kSideTail ? 5 : tail == kSideProv ? 3 : 2; }
 }  // namespace
 
 std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out, std::span<const std::uint8_t> prov) {
@@ -232,8 +254,9 @@ void to_source_caps(const ListTag& t, pd::SourceCaps& out, std::uint8_t spec_rev
 
 ListDiff diff_lists(const ListTag& last, const ListTag& now) {
     ListDiff d;
-    for (unsigned i = 0; i < std::max(last.n, now.n); ++i) {
-        const std::uint32_t a = i < last.n ? normalise(last.pdo[i]) : 0, b = i < now.n ? normalise(now.pdo[i]) : 0;
+    const unsigned ln = spr_count(last), nn = spr_count(now);
+    for (unsigned i = 0; i < std::max(ln, nn); ++i) {
+        const std::uint32_t a = i < ln ? normalise(last.pdo[i]) : 0, b = i < nn ? normalise(now.pdo[i]) : 0;
         if (a == b) continue;
         if (d.at < 0) d.at = int(i); else ++d.more;
     }
@@ -274,24 +297,35 @@ std::uint32_t pdo_mw(std::uint32_t w) {
     }
 }
 
+namespace {
+// The SPR part's largest power (the live list at START is SPR only, so a stored EPR list compares by its SPR part).
+std::uint16_t spr_w(const ListTag& t) {
+    if (t.n <= kSprSlots) return t.w;
+    std::uint32_t mw = 0;
+    for (unsigned i = 0, m = spr_count(t); i < m; ++i) mw = std::max(mw, pd::decode_pdo(t.pdo[i]).max_mw);
+    return std::uint16_t(std::min<std::uint32_t>(round::mw_to_w(mw), 0xFFFFu));
+}
+}  // namespace
+
 bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w) {
     if (last.same_list(now)) return false;
     w = {};
-    w.last_w = last.w; w.now_w = now.w;
+    w.last_w = spr_w(last); w.now_w = spr_w(now);
     // The warning names the changed PDO with the most power (either side of the change), the first at a tie; the rest are counted.
     int at = -1;
     std::uint32_t best = 0;
     unsigned changed = 0;
-    for (unsigned i = 0; i < std::max(last.n, now.n); ++i) {
-        const std::uint32_t a = i < last.n ? normalise(last.pdo[i]) : 0, b = i < now.n ? normalise(now.pdo[i]) : 0;
+    const unsigned ln = spr_count(last), nn = spr_count(now);
+    for (unsigned i = 0; i < std::max(ln, nn); ++i) {
+        const std::uint32_t a = i < ln ? normalise(last.pdo[i]) : 0, b = i < nn ? normalise(now.pdo[i]) : 0;
         if (a == b) continue;
         ++changed;
         const std::uint32_t mw = std::max(pdo_mw(a), pdo_mw(b));
         if (at < 0 || mw > best) { at = int(i); best = mw; }
     }
     if (at >= 0) {
-        w.last_pdo = unsigned(at) < last.n ? normalise(last.pdo[at]) : 0;
-        w.now_pdo = unsigned(at) < now.n ? normalise(now.pdo[at]) : 0;
+        w.last_pdo = unsigned(at) < ln ? normalise(last.pdo[at]) : 0;
+        w.now_pdo = unsigned(at) < nn ? normalise(now.pdo[at]) : 0;
         w.more = std::uint8_t(changed - 1);
     }
     return true;

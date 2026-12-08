@@ -129,6 +129,13 @@ test("wire: card payload, tag, Deep block, capture status, stream and the raw PD
   const tag = [0, 1, 2, 0, 0x3C, 0x1F, 0x8A, 0x6B, 3, 0, 0, 0, 100, 0, 0x2C, 0x91, 0x01, 0x00, 0x2C, 0xD1, 0x02, 0x00];
   k2 = script(() => tag);
   assert.deepEqual(await k2.cardTag(7), { cls: "5A", n: 2, fp: "6B8A1F3C", sid: 3, w: 100, pdos: [0x0001912C, 0x0002D12C] });
+  // a whole EPR list (the Baseus 140W: 6 SPR words, the empty slot 7, EPR 8-9) reads all 9; more than 11 words never
+  const epr = [176263468, 184620, 307500, 410100, 3369874020, 3382981220, 0, 0x0008C1F4, 0xD230968C];
+  const words = (ws) => [0, 1, ws.length, 0, 0xB9, 0x3C, 0xB7, 0xF9, 0, 0, 0, 0, 140, 0].concat(ws.flatMap((w) => [w & 255, (w >>> 8) & 255, (w >>> 16) & 255, w >>> 24]));
+  k2 = script(() => words(epr));
+  assert.deepEqual(await k2.cardTag(1), { cls: "5A", n: 9, fp: "F9B73CB9", sid: 0, w: 140, pdos: epr });
+  k2 = script(() => words(epr.concat([0, 0, 0])));
+  assert.equal(await k2.cardTag(1), null);
   sent.length = 0;
   const parts = [Array(58).fill(1), Array(58).fill(2), Array(20).fill(3), []];
   k2 = script((cmd, r) => parts[sent.length - 1]);

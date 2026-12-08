@@ -183,6 +183,22 @@ test("the download name and the prefilled issue", () => {
   assert.doesNotMatch(u.searchParams.get("title"), / N3$/);
 });
 
+test("list sidecars read as the Python tool: up to 11 words (a whole EPR list)", async () => {
+  assert.ok(G.tags.length >= 5 && G.tags.some((t) => t.decoded && t.decoded.n === 9) && G.tags.some((t) => t.decoded === null));
+  for (const t of G.tags) assert.deepEqual(plain(await F.cardTag(fakeK2({ 1: { payload: G.wire.cards[3].payload, tag: t.hex } }), 1)), t.decoded, t.hex);
+});
+
+test("the validator takes an EPR list and refuses a list longer than PD allows", () => {
+  const e = G.export.find((c) => c.name === "epr list").entry;
+  assert.equal(e.card.list.n, 9);
+  assert.deepEqual(F.validate({ format: 2, lists: [e] }), []);
+  const bad = (f) => F.validate(f).filter((m) => /\.pdos|\.n:/.test(m));
+  let f = { format: 2, lists: [plain(e)] }; f.lists[0].card.list.pdos.push(0, 0, 0); f.lists[0].card.list.n = 12;
+  assert.ok(bad(f).length, "12 words");
+  f = { format: 2, lists: [plain(e)] }; f.lists[0].card.list.n = 6;
+  assert.ok(bad(f).some((m) => /not n words/.test(m)), "n is not the word count");
+});
+
 test("the validator takes every real file", () => {
   for (const s of ["bench-100w", "desk-65w", "pocket-30w"]) assert.deepEqual(F.validate(fx(s)), [], s);
   for (const c of G.export) assert.deepEqual(F.validate({ format: 2, lists: [c.entry] }), [], c.name);

@@ -11,6 +11,9 @@
 //   - stable_id(): VID/PID (an unlisted-chip VID needs the PID and the XID too), never the PDP: that follows the list.
 //   - the sidecar: a card's list, the id and the cable class in one small record (key card_no | kSideKeyBit, a CRC from the packstore).
 //     Its tail after the list: v3 the run's provenance (kSideProv), v4 that and the charger's Discover Identity record (kSideIdent).
+//     v5: the v4 layout; a run that entered EPR keeps the whole EPR_Source_Capabilities (1-7 SPR, empty slots included, 8-11 EPR).
+//   - the list key (same_list, list_hash, diff_lists, make_warn) is the SPR part alone (1-7, trailing empty slots out): an EPR run of a
+//     charger is the same list as its SPR-only runs and its live Source_Caps.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -37,6 +40,7 @@ inline constexpr std::size_t kSideIdent = 4 + 4 * pd::kIdVdos;
 inline constexpr std::size_t kSideTail = kSideProv + kSideIdent;   // a v4 sidecar's tail: provenance, then identity
 inline constexpr std::size_t kSideMaxV4 = kSideMax + kSideTail;
 inline constexpr std::uint8_t kIdentVersion = 1;
+inline constexpr unsigned kSprSlots = 7;                // EPR_Source_Capabilities positions 1-7 are the SPR part
 
 // Cable classes: what the run could draw through. 0 none or 3 A, 1 5 A or EPR, 2 the Xiaomi 6 A spoof, 3 the OnePlus spoof.
 inline constexpr std::uint8_t kClsPlain = 0, kClsFiveA = 1, kClsXiaomi = 2, kClsOnePlus = 3;
@@ -49,6 +53,17 @@ struct ListTag {
     bool clamped = false;                       // true when decoded from a legacy v1 sidecar (3 A-clamped)
     bool same_list(const ListTag& o) const;
 };
+
+// The SPR part of a list: its first kSprSlots words less the trailing empty slots (the whole list when it is SPR only).
+unsigned spr_count(const ListTag& t);
+
+// A run that entered EPR: `caps` the live list. Kept: `list` (the run's start list) became the whole EPR list (w over all of it, cls kept);
+// Differs: a complete EPR list whose SPR part is not `list` (left as it was; the caller logs it); None: not a complete EPR list, or
+// `list` is already whole.
+enum class EprTake : std::uint8_t { None, Kept, Differs };
+EprTake take_epr(ListTag& list, const pd::SourceCaps& caps);
+// A save without EPR words (a Light run, a PD Spec save) of the list `stored` holds whole: `now` takes the stored words (true).
+bool keep_epr(ListTag& now, const ListTag& stored);
 
 // Best-effort unclamp of a legacy v1 (3 A-clamped) ListTag using the saved Card's APDO ranges and fixed current/power.
 // No-op when !t.clamped.
