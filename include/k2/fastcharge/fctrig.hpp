@@ -28,6 +28,8 @@ Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline = false, in
 Fail set_target(int target_mv, bool confirmed, int ufcs_ma = 0, int scp_ma = -1);
 // SCP only, call after start() / set_target(): a detect or "no change" end then leaves the session held for the next row.
 void keep(bool on);
+// The charger test's FCP -> SCP hand-over: SCP on the live FCP session (fc::Engine::join_scp); Unsupported unless FCP is Active.
+Fail join_scp(int target_mv, int scp_ma);
 void stop();       // BACK / leaving the page / remote reset: discharge to 5 V, then passive idle
 
 // The guarded SuperVOOC trigger (k2/fastcharge/svooc_trig.hpp, remote only) holds D+/D- or still watches VBUS come

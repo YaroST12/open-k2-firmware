@@ -924,6 +924,10 @@
   "927": "[CARD] listed EPR list not kept: its SPR part is not the start list\n",
   "928": "[CARD] listed EPR list not kept: %u PDOs, epr %u, partial %u\n",
   "929": "[CARD] listed EPR list not kept: valid %u, %u PDOs\n",
-  "930": "[CT] no VBUS with the OPPO identity: vbus=%dmV after %ums\n"
+  "930": "[CT] no VBUS with the OPPO identity: vbus=%dmV after %ums\n",
+  "931": "[CT] SCP joins the FCP session\n",
+  "932": "[FC] scp join: no SCP answer in the FCP session, fresh start vbus=%dmV\n",
+  "933": "[FC] scp join: FCP session vbus=%dmV\n",
+  "934": "[FC] join SCP %dmV ma=%d -> %s\n"
  }
 }

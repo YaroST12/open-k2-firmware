@@ -31,8 +31,8 @@ PY = sys.executable
 KR = [PY, os.path.join(ROOT, "tools", "k2_remote.py")]
 # Random values per legacy knob (k2_remote LEGACY_KNOBS order), and the firmware defaults restored at the end.
 KNOB_CHOICES = {"quiet_ms": [0, 0, 500, 1500, 2500], "steady_ms": [200, 500, 1000], "first_wait_ms": [300, 500, 1000, 2000],
-                "gap_ms": [100, 250, 500, 1000], "hold_ms": [300, 500, 1000, 1000], "chain_level": [0, 1]}
-KNOB_DEFAULTS = {"quiet_ms": 0, "steady_ms": 500, "first_wait_ms": 1000, "gap_ms": 500, "hold_ms": 1000, "chain_level": 1}
+                "gap_ms": [100, 250, 500, 1000], "hold_ms": [300, 500, 1000, 1000], "chain_level": [0, 1, 2]}
+KNOB_DEFAULTS = {"quiet_ms": 0, "steady_ms": 500, "first_wait_ms": 1000, "gap_ms": 500, "hold_ms": 1000, "chain_level": 2}
 BAD_WORDS = ("UNSAFE", "[FAULT]", "Stopped", "5V release failed")
 
 

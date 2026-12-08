@@ -237,7 +237,7 @@ inline constexpr uint32_t kLegacyBaselineMinMs = 300;
 // The four waits above plus the row Hold are switchable at run time (Cmd::Lab kLabTune, `k2_remote charger-legacy-tune`): RAM only, the
 // constants again at boot. quiet_ms 0 starts the first handshake as soon as VBUS is steady at 5 V, caps still arriving or not.
 // Chain is a level, not a time: 0 = every legacy row opens its own session as before, 1 = the SCP rows of a unit retarget one session
-// (no D+/D- release between them).
+// (no D+/D- release between them), 2 = also the SCP unit joins the FCP unit's live session (no release, no second handshake).
 enum class LegacyKnob : uint8_t { QuietMs, SteadyMs, FirstWaitMs, GapMs, HoldMs, Chain, Count };
 uint32_t legacy_tune(LegacyKnob k);
 bool legacy_tune_set(uint8_t knob, uint32_t value);   // false: unknown knob or out of range
@@ -668,6 +668,9 @@ struct Env {
     virtual fc::Fail request_fc(fc::Proto, int mv, bool retarget, int ma) = 0;
     // After a request_fc that started or retargeted an SCP row: whether the session outlives a detect / "no change" end (a row follows).
     virtual void fc_keep(bool) {}
+    // The SCP unit's first row on the FCP unit's live session (Chain level 2, fc::Engine::join_scp). Anything but None: not joinable,
+    // the Runner opens the row's own session with request_fc as before.
+    virtual fc::Fail join_fc(fc::Proto, int /*mv*/, int /*ma*/) { return fc::Fail::Unsupported; }
     virtual void release(bool pd) = 0;
     // One unit's attach (docs/CHARGER_TEST_FLOW.md). detach(): Rd off, the 5 V default, the source sees a detach and drops its
     // output. attach(mode): Rd on again as a fresh attach, the sink PD-active (Pd: caps, an immediate PDO 1 request) or PD-silent
@@ -1009,6 +1012,8 @@ private:
     bool legacy_continues(Unit u) const;
     bool next_rides_attach() const;
     size_t scp_next(const Input&, bool passed) const;
+    size_t fcp_hands_over(const Input&) const;
+    void join_scp_unit(size_t i, const Input&);
     void skip_group_rows(Group g, int above_mv, uint8_t detail);
     static int scp_rows_ruled_out(const Step& s, Verdict v, uint8_t detail);   // the group's pending rows above above_mv (-1: all)
     bool lines_open_cause(const Input&) const;   // the DCP check found D+/D- open on a source that never spoke PD, and no D+/D- row has answered
@@ -1194,6 +1199,7 @@ private:
     size_t race_idx_ = SIZE_MAX; uint32_t race_ms_ K2_BSS_INIT(0);
     bool race_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a first step the announcement spoiled is asked again (true)
     void race_reset() { race_seen_ = race_fast_ = race_tried_ = race_wait_ = false; race_idx_ = SIZE_MAX; }
+    bool fc_join_ = false;   // the next SCP request joins the FCP unit's live session (join_scp_unit)
     void track_cut(const Input&);
     void track_dip(const Input&);                            // the dip clocks above (every poll)
     bool dip_wait(const Input&) const;                       // VBUS is in a dip that may still come back: the 5 V check waits

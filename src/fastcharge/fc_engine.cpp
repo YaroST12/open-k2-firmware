@@ -17,6 +17,7 @@ constexpr std::uint32_t kDischargeMs = 100, kFloatDpMs = 100, kBiasMs = 50;   //
 constexpr std::uint32_t kRedetectHoldMs = 500;   // a new D+/D- detection after a session: both lines 0 V for this long (inferred)
 constexpr std::uint32_t kDropTimeoutMs = 2000, kDropPollMs = 10;
 constexpr std::uint32_t kBandTimeoutMs = 3000, kLostMs = 1000, kPrevHoldMs = 1000;
+constexpr std::uint32_t kScpJoinSettleMs = 2000;   // FCP 12 V -> 5 V on a join; past it the join falls back to a fresh SCP start
 constexpr std::uint32_t kQc3TransitionMs = 12000;
 constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
@@ -241,6 +242,7 @@ void Engine::run_script() {
         if ((a.chk == Chk::NonZero && v == 0) || (a.chk == Chk::Bit4Set && (!accp::scp_supported(v) || v == 0xFF))) {   // 0xFF: an idle/floating line, not a register
             return abort(Fail::Unsupported);
         }
+        if (a.chk == Chk::Bit4Set) joined_ = false;   // the joined session answers SCP: it is the session from here on
     } else {
         const bool acked = reg_write(a.reg, a.val);
         env_.log_write(a.reg, a.val, acked);
@@ -827,7 +829,7 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     if (held_) release_bus();   // a kept SCP session ends here: the re-detection hold below counts from this release
     const std::uint32_t now = env_.now_ms();
     keep_ = false;
-    scp_read_ = scp_on_ = false;
+    scp_read_ = scp_on_ = joined_ = false;
     scp_iset_ma_ = 0;
     proto_ = p;
     target_mv_ = target_mv;
@@ -872,13 +874,63 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     return Fail::None;
 }
 
+Fail Engine::join_scp(int target_mv, int scp_ma) {
+    if (busy_ || held_ || proto_ != Proto::Fcp || state_ != State::Active || !acked_) return Fail::Unsupported;
+    if (!inline_ok_ && env_.inline_reason() != link::Reason::None) return Fail::Inline;
+    const Fail f = validate(Proto::Scp, target_mv, true);
+    if (f != Fail::None) return f;
+    const std::uint32_t now = env_.now_ms();
+    const int from_mv = applied_mv_;
+    prev_mv_ = guard_mv();
+    proto_ = Proto::Scp;
+    keep_ = false;
+    scp_read_ = scp_on_ = false;
+    joined_ = true;
+    scp_iset_ma_ = 0;
+    caps_.scp = {};
+    adapter_mv_ = adapter_ma_ = 0;
+    target_mv_ = target_mv;
+    scp_ma_ = scp_ma;
+    change_ms_ = now;
+    entry_mv_ = std::max(0, env_.vbus_mv());   // a 5 V target below it reads as a step down, not an overvoltage, until VBUS is back
+    fail_ = Fail::None;
+    state_ = State::Negotiating;
+    band_ms_ = lost_ms_ = 0;
+    env_.log_scp_join(false, entry_mv_);
+    join_w_ = from_mv > kConfirmAboveMv ? 2 : 0;   // FCP's own 5 V first (poll() writes it): the detect row is a 5 V row
+    go(Phase::ScpJoin, 0);
+    return Fail::None;
+}
+
+// A joined session the charger did not take: what start(Scp) does, from the lines at 0 V (they stay there for the strict
+// handshake's own reset time, so no separate D+/D- reset), with the session's answers forgotten.
+void Engine::scp_fresh_start() {
+    joined_ = false;
+    env_.log_scp_join(true, env_.vbus_mv());
+    const std::uint32_t now = env_.now_ms();
+    acked_ = false;
+    scp_read_ = scp_on_ = false;
+    scp_iset_ma_ = 0;
+    caps_.scp = {};
+    adapter_mv_ = adapter_ma_ = 0;
+    applied_mv_ = prev_mv_ = kConfirmAboveMv;
+    change_ms_ = now;
+    entry_mv_ = std::max(0, env_.vbus_mv());
+    fail_ = Fail::None;
+    state_ = State::Negotiating;
+    band_ms_ = lost_ms_ = 0;
+    env_.set_dp(Drive::V0);
+    env_.set_dm(Drive::V0);
+    go(Phase::HsbReset, qc::kHsbResetMs);
+}
+
 Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) {
     if (state_ != State::Negotiating && state_ != State::Active && !held_) return Fail::Unsupported;
     if (vooc_family(proto_)) return Fail::Unsupported;   // detection only: the VOOC output never leaves 5 V
     if (phase_ == Phase::RedetectHold || phase_ == Phase::HsDischarge || phase_ == Phase::HsFloatDp || phase_ == Phase::HsBias ||
         phase_ == Phase::HsSample || phase_ == Phase::HsWaitDrop || phase_ == Phase::UfcsOpen ||
         phase_ == Phase::UfcsPing || phase_ == Phase::UfcsCaps || phase_ == Phase::UfcsRequest ||
-        phase_ == Phase::UfcsPower || phase_ == Phase::VivoOpen || phase_ == Phase::VivoSeq) {
+        phase_ == Phase::UfcsPower || phase_ == Phase::VivoOpen || phase_ == Phase::VivoSeq || phase_ == Phase::ScpJoin) {
         return Fail::Busy;
     }
     const int new_ma = proto_ == Proto::Scp && scp_ma >= 0 ? scp_ma : scp_ma_;
@@ -990,6 +1042,7 @@ void Engine::ufcs_exit_poll(std::uint32_t now) {
 void Engine::abort(Fail why) {
     // AFC / FCP / SCP that never answered: no reply to the first exchange (or no HVDCP handshake to carry it) means the charger does
     // not speak the protocol. The rest (overvoltage above the ceiling, source lost, ...) keeps its own code.
+    if (joined_ && (why == Fail::NoResponse || why == Fail::Unsupported)) return scp_fresh_start();   // the join decides no verdict
     if (unacked_handshake() && (why == Fail::NoResponse || why == Fail::NoHandshake)) why = Fail::Unsupported;
     if (keep_ && proto_ == Proto::Scp && (why == Fail::Detected || why == Fail::NoChange || why == Fail::SetIgnored)) {
         // Kept: the session is fine, only the row ended. Lines untouched, keep-alive from hold_poll().
@@ -1365,6 +1418,24 @@ void Engine::poll_step() {
         return hsb_poll(now);
     case Phase::Script:
         if (now >= due_ms_) run_script();
+        return;
+    case Phase::ScpJoin:
+        if (join_w_ > 0) {   // one exchange a pass, as run_script(): FCP Vout 5 V, then the enable
+            const bool vout = join_w_ == 2;
+            const std::uint8_t reg = vout ? accp::kRegFcpVout : accp::kRegFcpVoutEn;
+            const std::uint8_t val = vout ? *accp::fcp_vout_code(kConfirmAboveMv) : 1;
+            const bool ok = reg_write(reg, val);
+            env_.log_write(reg, val, ok);
+            if (!ok) return scp_fresh_start();
+            --join_w_;
+            return;
+        }
+        if (pd::is_vsafe5(vbus)) {
+            applied_mv_ = target_mv_;
+            build_script();
+            return begin_script();
+        }
+        if (now - phase_ms_ >= kScpJoinSettleMs) return scp_fresh_start();
         return;
     case Phase::ScpKeep:
         if (now < due_ms_) return;

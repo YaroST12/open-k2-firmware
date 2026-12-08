@@ -774,6 +774,115 @@ static void scp_keep_alive_loss_is_relative_to_the_target() {
     }
 }
 
+// FCP -> SCP in one ACCP session (charger test, legacy-detect P11): the SCP rows join the FCP unit's live session. The output comes
+// back to 5 V through FCP, then the SCP reads go out on the same wire with no D+/D- reset and no strict handshake.
+static void fcp_scp_charger(FakeCharger& c) {
+    fcp_charger(c);
+    c.scp_charger = c.fcp_too = true;
+    c.regs[accp::kRegScpType0] = 0x10;
+}
+static bool run_until_failed(FakeCharger& c, Engine& e, int ms) {
+    for (int i = 0; i < ms && e.state() != State::Failed; i++) c.run(e, 1);
+    return e.state() == State::Failed;
+}
+static void scp_joins_a_live_fcp_session() {
+    FakeCharger c;
+    fcp_scp_charger(c);
+    Engine e(c);
+    CHECK(e.start(Proto::Fcp, 12000, true) == Fail::None);
+    c.run(e, 4000);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 12000);
+    const int resets = c.resets;
+    const std::uint32_t t0 = c.now;
+    CHECK(e.join_scp(5000, 0) == Fail::None);
+    e.keep(true);   // the Runner's fc_keep after the request
+    CHECK(run_until_failed(c, e, 3000));
+    CHECK(e.fail() == Fail::Detected && e.held());
+    CHECK(c.resets == resets);            // no D+/D- reset, no strict handshake
+    CHECK(c.now - t0 < 1000);
+    CHECK(c.vbus_mv() == 5000);           // back at 5 V before the detect row ends
+    CHECK(e.set_target(10000, true, 0, 2250) == Fail::None);   // the next SCP row retargets the joined session
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 10000);
+}
+// The charger answers FCP but not the SCP reads in that session: the join falls back to today's start (release, strict handshake),
+// and the row ends as a fresh SCP session would.
+static void scp_join_falls_back_to_the_strict_handshake() {
+    {
+        FakeCharger c;
+        fcp_scp_charger(c);
+        c.scp_needs_hsb = true;
+        Engine e(c);
+        e.start(Proto::Fcp, 12000, true);
+        c.run(e, 4000);
+        const int resets = c.resets;
+        CHECK(e.join_scp(5000, 0) == Fail::None);
+        e.keep(true);
+        CHECK(run_until_failed(c, e, 8000));
+        CHECK(e.fail() == Fail::Detected && e.held());
+        CHECK(c.resets == resets && c.hsb_open);   // lines to 0 V for the strict handshake, which opened the session
+    }
+    {   // FCP only: the fallback session reads type 0 without bit 4, as a fresh start would
+        FakeCharger c;
+        fcp_scp_charger(c);
+        c.regs[accp::kRegScpType0] = 0;
+        Engine e(c);
+        e.start(Proto::Fcp, 9000, true);
+        c.run(e, 4000);
+        CHECK(e.join_scp(5000, 0) == Fail::None);
+        CHECK(run_until_failed(c, e, 8000));
+        CHECK(e.fail() == Fail::Unsupported);
+        CHECK(c.resets >= 1);
+    }
+    {   // the strict-handshake session hears nothing either: unanswered, as a fresh start would say
+        FakeCharger c;
+        fcp_scp_charger(c);
+        c.scp_needs_hsb = true;
+        Engine e(c);
+        e.start(Proto::Fcp, 9000, true);
+        c.run(e, 4000);
+        CHECK(e.join_scp(5000, 0) == Fail::None);
+        c.run(e, 30);
+        c.afc_ok = false;
+        CHECK(run_until_failed(c, e, 8000));
+        CHECK(e.fail() == Fail::Unsupported);
+    }
+}
+// The FH22 shape in a joined session: the 16-bit 10 V set is stored and never applied, so the readback judges it SetIgnored and the
+// session stays held; the 8-bit 5 V row after it passes, as in a session of its own.
+static void scp_join_keeps_the_readback_judging() {
+    FakeCharger c;
+    fcp_scp_charger(c);
+    c.scp_set8_only = true;
+    c.scp_floor_mv = 4500;
+    c.hold_vbus = true;
+    Engine e(c);
+    e.start(Proto::Fcp, 12000, true);
+    c.run(e, 4000);
+    CHECK(e.join_scp(5000, 0) == Fail::None);
+    e.keep(true);
+    CHECK(run_until_failed(c, e, 3000));
+    CHECK(e.fail() == Fail::Detected && e.held());
+    CHECK(e.set_target(10000, true, 0, 2250) == Fail::None);
+    e.keep(true);
+    CHECK(run_until_failed(c, e, 6000));
+    CHECK(e.fail() == Fail::SetIgnored && e.held());
+    CHECK(e.set_target(5000, true, 0, 4500) == Fail::None);
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
+}
+// Only a live FCP session is joined.
+static void scp_join_needs_a_live_fcp_session() {
+    FakeCharger c;
+    fcp_scp_charger(c);
+    Engine e(c);
+    CHECK(e.join_scp(5000, 0) != Fail::None);
+    e.start(Proto::Qc2, 9000, true);
+    c.run(e, 3000);
+    CHECK(e.state() == State::Active);
+    CHECK(e.join_scp(5000, 0) != Fail::None);
+}
+
 // SCP detection flow: ping, Reg 0x80 bit 4, Reg 0x7E bit 4 clear, limits 0x90..0x97. With a zero current
 // request only those reads run: the adapter is "detected" and nothing is written (no 0xA0 enable, no V/I set).
 static void scp_detect_only_reads_without_writing() {
@@ -1908,6 +2017,10 @@ int main() {
     scp_flow();
     scp_keep_alive_loss_is_relative_to_the_target();
     scp_detect_only_reads_without_writing();
+    scp_joins_a_live_fcp_session();
+    scp_join_falls_back_to_the_strict_handshake();
+    scp_join_needs_a_live_fcp_session();
+    scp_join_keeps_the_readback_judging();
     scp_detect_only_still_rejects_a_non_scp_adapter();
     scp_detect_rejects_an_all_ones_type_byte();
     scp_detect_needs_a_valid_ack();
