@@ -12,14 +12,15 @@ Add or refresh a list right after its charger test (and PD Spec run) on the K2. 
   charger" issue; drop the file into it and give the brand, model and ports on the charger. The charger-submission workflow
   comments a preview (or the errors); a maintainer's `approved` label merges it into main and the site rebuilds.
   `node tools/charger_export.mjs <saved.json>` does the same merge locally. Both use `tools/web/chargerfile.js`.
-- **Hosts and agents with a K2 on USB:** `python3 tools/charger_export.py <card no> --brand B --model M --ports 2C1A` reads the card
-  directly (`k2_remote.py cards list` gives the number). `tests/fixtures/charger_export_golden.json` pins the JS to this tool's
+- **Hosts and agents with a K2 on USB:** `python3 tools/charger_export.py <card no> --brand B --model M --ports 2C1A`
+  reads the card directly (`k2_remote.py cards list` gives the number). `tests/fixtures/charger_export_golden.json` pins the JS to this tool's
   output; `tests/test_charger_export.py` fails when the two drift (`python3 tests/charger_golden.py` rewrites it on purpose).
 
 The folder is the brand + model (needed by both tools, as on the form). A list is its PDOs + identity + test setup: the same
 setup replaces it, another setup (port, cable, notes, a variant) adds a list; two lists with one setup are refused. Lists with
-equal results on two ports show once as "C1/C2". A re-submission never clears a published fact: a new Version with a differing
-model number or link goes on its lists as a variant; another spelling, port count or label photo is refused. A submission with
-nothing new is labelled `duplicate` and its approval commits nothing. The K2 keeps only its last PD Spec run:
+equal results on two ports show once as "C1/C2". On the submission workflow (the CLI flags still replace charger facts), a
+re-submission never clears a published fact: a Version no list has yet goes, with its model number and link, on its lists as a
+variant; any other difference (a name spelled otherwise, model number, link, port count, label photo) is refused. A submission
+with nothing new is labelled `duplicate` and its approval commits nothing. The K2 keeps only its last PD Spec run:
 an export takes it when its fingerprint is the list's (Python: `--pdspec yes` keeps it anyway, `no` leaves it out); a
 refresh without one keeps the stored run. Preview with `make site`, then serve `build/site`.
