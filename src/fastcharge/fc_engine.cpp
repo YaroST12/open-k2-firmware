@@ -23,7 +23,8 @@ constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms aft
 constexpr std::uint32_t kQc3StableQuietMs = 100;   // no movement of kQc3MoveMv for this long before "stable" counts
 constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) that left VBUS where it was
 // QC3 entry: 1000 ms after the handshake, then D+ 0.6 V / D- 3.3 V and 200 ms before pulsing.
-constexpr std::uint32_t kQc3EnterWaitMs = 1000, kQc3BaselineMs = 200;
+// QC2 5 V state (D- low) before the continuous-mode levels. 1000 ms had no recorded reason; settle times are unknown (QC_RESEARCH 2).
+constexpr std::uint32_t kQc3EnterWaitMs = 200, kQc3BaselineMs = 200;
 constexpr int kQc3BatchPulses = 4;       // 4 x 4.5 ms: a blocking list stays under 20 ms
 constexpr int kQc3PlusBatchPulses = 50;
 constexpr int kQc3CoarseMinPulses = 5;   // up pulses a batch needs before its per-pulse step can call the charger QC3-like
@@ -1072,7 +1073,7 @@ Fail Engine::hs_step(std::uint32_t now) {
                 go(Phase::Qc2Settle, 0);
             } else {
                 applied_mv_ = target_mv_;
-                go(Phase::Qc3Enter, kQc3EnterWaitMs);   // 1000 ms with D- low before the baseline
+                go(Phase::Qc3Enter, kQc3EnterWaitMs);   // D- low before the baseline
             }
             break;
         }

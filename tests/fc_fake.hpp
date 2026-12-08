@@ -60,6 +60,7 @@ struct FakeCharger : k2::fc::Env {
     bool open = false;
     std::uint32_t dp_since = 0;
     bool continuous = false;
+    std::uint32_t qc5v_at = 0, continuous_at = 0;   // first D+ 0.6 / D- 0 after the short opened; first continuous-mode entry
     int vbus = 5000;               // volts the charger delivers right now
     int vbus_pending = 5000;
     int rest_mv = 5000;            // where the output sits with no handshake (a bank reads 5.1-5.2 V unloaded)
@@ -123,6 +124,8 @@ struct FakeCharger : k2::fc::Env {
         }
         const bool was_continuous = continuous;
         continuous = dp == Drive::V0p6 && dm == Drive::V3p3;
+        if (continuous && !was_continuous && !continuous_at) continuous_at = now;
+        if (dp == Drive::V0p6 && dm == Drive::V0 && !qc5v_at) qc5v_at = now;
         if (continuous) {
             if (!was_continuous && rest_mv != 5000) { vbus_pending = rest_mv; apply_at = now + qc3_delay_ms; }   // the bank settles at its own level
             return;

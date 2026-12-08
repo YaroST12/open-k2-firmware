@@ -229,9 +229,11 @@ static void qc3_walk() {
     FakeCharger c;
     Engine e(c);
     CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
-    c.run(e, 2000);   // handshake at ~1.3 s, then a 1000 ms wait: no pulse or baseline yet
+    c.run(e, 1300);   // handshake at ~1.3 s: no pulse or baseline yet
     CHECK(c.pulses_up == 0 && c.pulses_down == 0 && !c.continuous);
-    c.run(e, 4000);
+    c.run(e, 4700);
+    // Continuous mode about 200 ms after the QC2 5 V state (D- low), not a second later.
+    CHECK(c.qc5v_at > 0 && c.continuous_at > c.qc5v_at && c.continuous_at - c.qc5v_at <= 250);
     CHECK(e.state() == State::Active);
     CHECK(c.vbus_mv() >= 8700 && c.vbus_mv() <= 9150);   // the asymmetric pass band: -300 / +150 mV
     CHECK(c.pulses_up >= 15);
@@ -1749,7 +1751,7 @@ static void same_pins_and_waits(const std::vector<EdgeLog::Edge>& ref, const std
         CHECK(got[i].pin == ref[i].pin && got[i].drive == ref[i].drive);
         if (i == 0) continue;
         const int r = int(ref[i].t - ref[i - 1].t), g = int(got[i].t - got[i - 1].t);
-        const bool polled = r >= 1000;   // the drop wait and the 1 s of the QC3 baseline entry
+        const bool polled = r >= 150;   // the drop wait and the 200 ms of the QC3 baseline entry (served by poll())
         CHECK(g - r >= (polled ? -10 : 0));
         CHECK(g - r <= int(kHookGapMs) + (polled ? 10 : 0) + 1);
     }
@@ -1757,12 +1759,17 @@ static void same_pins_and_waits(const std::vector<EdgeLog::Edge>& ref, const std
 // Every Hs phase (discharge, float, bias, wait for the drop) and the hand-over to the QC2 levels / the QC3 baseline, under paints of
 // 7 ms (a text row) and 20 ms (the largest row repaint): the hook keeps the handshake on its timing, the pin sequence does not move.
 static void service_hs_keeps_the_handshake_on_time_under_paints() {
-    struct Case { Proto p; unsigned horizon; } const cases[] = {{Proto::Qc2, 1700}, {Proto::Qc3, 2700}, {Proto::Qc3Plus, 2700}};
+    struct Case { Proto p; unsigned horizon; } const cases[] = {{Proto::Qc2, 1700}, {Proto::Qc3, 1800}, {Proto::Qc3Plus, 1800}};
     for (const Case& k : cases) {
         State s0{}, s7{}, s20{};
         const auto ref = hs_edges(k.p, 0, k.horizon, &s0);
         const auto p7 = hs_edges(k.p, 7, k.horizon, &s7);
         const auto p20 = hs_edges(k.p, 20, k.horizon, &s20);
+        if (k.p != Proto::Qc2) {   // the QC3 baseline entry (D- 3.3 V) is inside the compared edges
+            bool entry = false;
+            for (const auto& g : ref) entry = entry || (g.pin == 1 && g.drive == int(Drive::V3p3) && g.t + 40 < k.horizon);
+            CHECK(entry);
+        }
         same_pins_and_waits(ref, p7, k.horizon);
         same_pins_and_waits(ref, p20, k.horizon);
         CHECK(s7 == s0 && s20 == s0);
