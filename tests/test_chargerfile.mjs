@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import path from "node:path";
 import { main as exportMain } from "../tools/charger_export.mjs";
 
@@ -261,6 +261,7 @@ test("the user's facts: applyMeta, the messages and the folder base equal the Py
       assert.equal(F.baseOf(out), c.base, c.name);
     }
     assert.deepEqual(F.metaErrors(c.out || c.file), c.errors, c.name);
+    if (c.submit !== undefined) assert.deepEqual(F.submitErrors(c.file), c.submit, c.name);
   }
 });
 
@@ -296,12 +297,12 @@ test("charger_export.mjs writes the flags as the page reads them, names the fold
     writeFileSync(saved, JSON.stringify(b));
     const quiet = { log() {}, error() {} };
     assert.equal(exportMain([saved, "--out-dir", out], quiet), 0);
-    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--port", "C1",
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--ports", "2c 1a", "--port", "C1",
                              "--other-ports", "no", "--cable-used", "Anker 240W USB-C (EPR 5A 50V)", "--notes", "USB-A: Xiaomi 11V 4A", "--photo", png], quiet), 0);
     const named = "baseus-enerfill-fh22-2c1a-140w";   // the name's folder; the title's one from the first export stays as it was
     const f = JSON.parse(readFileSync(path.join(out, named, "charger.json"), "utf8"));
     assert.equal(JSON.parse(readFileSync(path.join(out, "baseus-140w/charger.json"), "utf8")).meta, undefined);
-    assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255", photo: "label.png" }, "the name's folder, the facts in");
+    assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255", ports: "2C1A", photo: "label.png" }, "the name's folder, the facts in");
     assert.deepEqual(f.lists[0].meta, { port: "C1", other_ports: false, cable_used: "Anker 240W USB-C (EPR 5A 50V)", notes: "USB-A: Xiaomi 11V 4A" });
     assert.deepEqual(readFileSync(path.join(out, named, "label.png")), readFileSync(png));
     const R = require("../tools/web/k2report.js");
@@ -309,10 +310,13 @@ test("charger_export.mjs writes the flags as the page reads them, names the fold
     const errs = [];
     const say = { log() {}, error(m) { errs.push(m); } };
     assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--link", "javascript:x"], say), 1);
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--ports", "2X"], say), 1);
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Other", "--model", "One"], say), 1);
     assert.equal(exportMain([saved, "--out-dir", out, "--port", "C7"], say), 2);
     assert.equal(exportMain([saved, "--out-dir", out, "--other-ports", "yes"], say), 2);
     assert.equal(exportMain([saved, "--out-dir", out, "--photo", saved], say), 2);
-    assert.match(errs.join("\n"), /link: not an https link[\s\S]*--port[\s\S]*--other-ports[\s\S]*not a PNG/);
+    assert.match(errs.join("\n"), /link: not an https link[\s\S]*ports: not a count[\s\S]*ports: needed[\s\S]*--port[\s\S]*--other-ports[\s\S]*not a PNG/);
+    assert.ok(!existsSync(path.join(out, "other-one")), "a name without the ports writes nothing");
     const f2 = JSON.parse(readFileSync(path.join(out, named, "charger.json"), "utf8"));
     assert.deepEqual(f2, f, "a refused run writes nothing");
   } finally { rmSync(dir, { recursive: true, force: true }); }

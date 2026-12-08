@@ -63,10 +63,10 @@ function world(dir, files, comments = [], perm = "write") {
 const issue = (body, extra = {}) => Object.assign({ number: 7, state: "open", body, labels: [{ name: S.LABEL }] }, extra);
 // The issue body GitHub writes for the form (FORM labels, "_No response_" for an empty field); o overrides a field by id.
 const form = (url, o = {}) => {
-  const v = Object.assign({ file: url, brand: "Bench", model: "100W", port: "C1", other_ports: "No" }, o);
+  const v = Object.assign({ file: url, brand: "Bench", model: "100W", ports: "1c", port: "C1", other_ports: "No" }, o);
   return S.FORM.map(([id, label]) => "### " + label + "\n\n" + (v[id] || "_No response_")).join("\n\n");
 };
-const FACTS = { meta: { brand: "Bench", model: "100W" }, list: { port: "C1", other_ports: false } };
+const FACTS = { meta: { brand: "Bench", model: "100W", ports: "1C" }, list: { port: "C1", other_ports: false } };
 const said = (w) => w.calls.filter((c) => c[0] === "POST" && c[1].endsWith("/comments")).map((c) => c[2].body);
 
 test("attachment links: the current and the older form, this repo only, deduplicated", () => {
@@ -130,7 +130,7 @@ test("the same brand + model is one folder whatever its lists; another name its 
   const p2 = await publish(twin("0BADBEE2", 5));
   assert.match(p2, /desk-65w\/charger\.json`, adds list/);
   assert.deepEqual(show("desk-65w").lists.map((e) => e.card.fp), seedFps.concat(["0BADBEEF", "0BADBEE2"]));
-  assert.deepEqual(show("desk-65w").meta, { brand: "Desk", model: "65W" });
+  assert.deepEqual(show("desk-65w").meta, { brand: "Desk", model: "65W", ports: "1C" });
   const p3 = await publish(twin("0BADBEEF", 6));   // the same list again (from another card): replaced in place
   assert.match(p3, /desk-65w\/charger\.json`, replaces list `0BADBEEF`/);
   const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(twin("0BADBEEF", 4))) });
@@ -250,7 +250,7 @@ test("the form: sections by the form's own labels, _No response_ is empty, a hea
     assert.equal(p.fields.notes, "a\n### " + h + "\nb", h + " is no field");
   }
   const none = S.formFacts(S.parseForm("just a link " + URL1));
-  for (const l of ["Brand: required", "Model name: required", "Port tested: required", "Other ports loaded during the test: required"]) assert.ok(none.errors.includes(l), l);
+  for (const l of ["Brand: required", "Model name: required", "Ports on the charger: required", "Port tested: required", "Other ports loaded during the test: required"]) assert.ok(none.errors.includes(l), l);
 });
 
 test("hostile input in every field: refused with the form's label, nothing written, every value inert in the comment", async () => {
@@ -342,8 +342,8 @@ test("the name picks the folder: a new name a new folder, a model number elsewhe
   assert.match(p, /- Writes: `docs\/charger-tests\/baseus-enerfill-fh22-2c1a-140w\/charger\.json`, new file \(a new folder for this brand \+ model\)\n/);
   assert.doesNotMatch(p, /Warning/);
   const f = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-enerfill-fh22-2c1a-140w/charger.json"]));
-  assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255" });
-  assert.deepEqual(JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-140w/charger.json"])).meta, { brand: "Baseus", model: "140W" }, "the first folder stays");
+  assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", ports: "1C", model_no: "E01255" });
+  assert.deepEqual(JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-140w/charger.json"])).meta, { brand: "Baseus", model: "140W", ports: "1C" }, "the first folder stays");
   const p2 = await pub(base, { brand: "BASEUS", model: "FH22", model_no: "e01255" });
   assert.match(p2, /- Writes: `docs\/charger-tests\/baseus-fh22\/charger\.json`, new file/);
   assert.match(p2, /- Warning: `same model number as baseus-enerfill-fh22-2c1a-140w; rename by hand`/);

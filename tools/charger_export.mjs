@@ -8,7 +8,7 @@
 // -3...; with --slug the folder is fixed and another charger's file is refused unless --force starts it over. The flags of tools/charger_export.py add what the K2
 // cannot know: a given flag replaces its field (the charger's meta; the list meta goes to every list of the saved file).
 //   node tools/charger_export.mjs <saved.json> [--slug baseus-140w] [--force] [--out-dir docs/charger-tests]
-//     [--brand B --model M --model-no N --version V --link URL --photo label.png]
+//     [--brand B --model M --ports 2C1A --model-no N --version V --link URL --photo label.png]   (--ports needed with a name)
 //     [--port C1 --other-ports no|"A1 phone" --cable-used C --notes T]
 import { createRequire } from "node:module";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -18,9 +18,9 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const F = require("./web/chargerfile.js");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const USAGE = "usage: charger_export.mjs <saved.json> [--slug s] [--force] [--out-dir d] [--brand B] [--model M] [--model-no N] [--version V] " +
+const USAGE = "usage: charger_export.mjs <saved.json> [--slug s] [--force] [--out-dir d] [--brand B] [--model M] [--ports 2C1A] [--model-no N] [--version V] " +
   "[--link URL] [--photo file] [--port P] [--other-ports no|what] [--cable-used C] [--notes T]";
-const META_FLAGS = { "--brand": "brand", "--model": "model", "--model-no": "model_no", "--version": "version", "--link": "link" };
+const META_FLAGS = { "--brand": "brand", "--model": "model", "--model-no": "model_no", "--version": "version", "--link": "link", "--ports": "ports" };
 const LIST_FLAGS = { "--port": "port", "--cable-used": "cable_used", "--notes": "notes" };
 
 export function main(argv, out = console) {
@@ -31,7 +31,7 @@ export function main(argv, out = console) {
     else if (s === "--slug") a.slug = argv[++i];
     else if (s === "--out-dir") a.outDir = argv[++i];
     else if (s === "--photo") a.photo = argv[++i];
-    else if (META_FLAGS[s]) a.meta[META_FLAGS[s]] = argv[++i];
+    else if (META_FLAGS[s]) a.meta[META_FLAGS[s]] = s === "--ports" ? F.portsNorm(argv[++i]) : argv[++i];
     else if (LIST_FLAGS[s]) a.lm[LIST_FLAGS[s]] = argv[++i];
     else if (s === "--other-ports") {
       const v = String(argv[++i] || "").trim();
@@ -75,7 +75,7 @@ export function main(argv, out = console) {
     return 1;
   }
   file = F.applyMeta(file, Object.assign({}, a.meta, photo ? { photo: photo.name } : {}), null, false);
-  const bad = F.validate(file);
+  const bad = F.validate(file).concat(F.submitErrors(file));
   if (bad.length) { out.error("not written: " + bad.join("; ")); return 1; }
   mkdirSync(path.dirname(dest), { recursive: true });
   if (photo) {

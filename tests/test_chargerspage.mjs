@@ -146,6 +146,18 @@ test("the charger-test counts are the K2's Results header: steps, the never-offe
   assert.equal(rows.filter((x) => x.verdict === "skip").length, 12, "the table's skips are the head's");
 });
 
+test("the index counts the ports the charger has (the form), its absence dim, never guessed from the lists", () => {
+  for (const n of [false, true]) {
+    const h = R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }, { slug: "bench-100w", file: load("bench-100w") }], { narrow: n });
+    assert.match(text(h), /Baseus EnerFill FH22 2C1A 140W.*3 ports/);
+    assert.match(h, /<span class="k-dim">2 lists, ports not given<\/span>/, "bench: no ports in the file");
+    assert.doesNotMatch(text(h), /port C1|ports: /, "the tested port is no port count");
+  }
+  assert.match(text(R.chargerHtml(load("baseus-140w"), {})), /E01255, 2717:0000, PD 3\.2, best 140W, 1 list, 3 ports \(2C1A\)/);
+  assert.match(text(R.chargerHtml(load("bench-100w"), {})), /2 lists, ports not given/);
+  assert.deepEqual(["2C1A", "4", "1A", "9C9A", "2A1C", "", null].map(R.portsCount), [3, 4, 1, 18, null, null, null]);
+});
+
 test("the empty PDO slot before EPR keeps its row, all grey", () => {
   for (const n of [false, true]) {
     const h = R.chargerHtml(load("baseus-140w"), { narrow: n }), m = /role="cell">(?:<span class="k-dim">)?7(?:<\/span>)?<\/div>((?:<div class="r-td"[^>]*>.*?<\/div>){2,6})/.exec(h);
@@ -213,13 +225,13 @@ test("the user's facts: Brand Model, the model number, link and label photo in t
   f.meta.link = "https://www.example.com/fh22?ref=1";
   const h = R.chargerHtml(f, { base: "baseus-140w/" }), t = text(h);
   assert.equal(R.chargerRow(f).name, "Baseus EnerFill FH22 2C1A 140W");
-  assert.match(t, /Baseus EnerFill FH22 2C1A 140W E01255, 2717:0000, PD 3\.2, best 140W, 1 list, port C1/);
+  assert.match(t, /Baseus EnerFill FH22 2C1A 140W E01255, 2717:0000, PD 3\.2, best 140W, 1 list, 3 ports \(2C1A\)/);
   assert.match(h, /<a class="r-photo" href="baseus-140w\/label\.png" target="_blank"><img src="baseus-140w\/label\.png" alt="Label of the charger"/);
   assert.match(h, /<a class="r-lnk" href="https:\/\/www\.example\.com\/fh22\?ref=1" rel="noopener noreferrer nofollow" target="_blank">example\.com<\/a>/);
   assert.match(t, /Test setup as the tester told it Port Port C1, other ports idle Cable used Anker 240W USB-C \(EPR 5A 50V\) Notes USB-A port carries Xiaomi HyperCharge 11V 4A/);
   f.lists[0].meta = { port: "C2", other_ports: true, other_ports_what: "A1 phone" };
   assert.match(text(R.chargerHtml(f, {})), /Port C2, other ports loaded: A1 phone Cable used not given/);
-  for (const n of [false, true]) assert.match(text(R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }], { narrow: n })), /Baseus EnerFill FH22 2C1A 140W .*port C1/);
+  for (const n of [false, true]) assert.match(text(R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }], { narrow: n })), /Baseus EnerFill FH22 2C1A 140W .*3 ports/);
   const old = text(R.chargerHtml(load("desk-65w"), {}));
   assert.match(old, /Name from the K2: the tester gave no brand or model/);
   assert.match(old, /Test setup not given No port, cable or notes were given for this list/);

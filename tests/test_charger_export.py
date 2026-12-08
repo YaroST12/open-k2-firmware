@@ -287,11 +287,11 @@ class Facts(unittest.TestCase):
             return json.load(f)
 
     def test_flags_name_a_new_charger_and_fill_its_fields(self):
-        rc, err = self.run_main("--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--link", "https://example.com/fh22",
+        rc, err = self.run_main("--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--link", "https://example.com/fh22", "--ports", "2c1a",
                                 "--port", "C1", "--other-ports", "A1 phone", "--cable-used", "Anker 240W", "--notes", "two\nlines", "--photo", self.PNG)
         self.assertEqual(rc, 0, err)
         d = self.load("baseus-enerfill-fh22-2c1a-140w")
-        self.assertEqual(d["meta"], {"brand": "Baseus", "model": "EnerFill FH22 2C1A 140W", "model_no": "E01255", "link": "https://example.com/fh22", "photo": "label.png"})
+        self.assertEqual(d["meta"], {"brand": "Baseus", "model": "EnerFill FH22 2C1A 140W", "model_no": "E01255", "link": "https://example.com/fh22", "ports": "2C1A", "photo": "label.png"})
         self.assertEqual(d["lists"][0]["meta"], {"port": "C1", "cable_used": "Anker 240W", "notes": "two\nlines", "other_ports": True, "other_ports_what": "A1 phone"})
         self.assertTrue(os.path.isfile(os.path.join(self.out, "baseus-enerfill-fh22-2c1a-140w", "label.png")))
         self.assertEqual(ce.meta_errors(d), [])
@@ -300,22 +300,23 @@ class Facts(unittest.TestCase):
         # user 2026-12-08: brand + model decide the folder, never the PDO list
         self.assertEqual(self.run_main()[0], 0)   # no name: the card's title
         title = ce.slug_of(self.load(os.listdir(self.out)[0])["lists"][0]["card"])
-        rc, err = self.run_main("--brand", "B", "--model", "M", "--port", "C2")
+        rc, err = self.run_main("--brand", "B", "--model", "M", "--ports", "1", "--port", "C2")
         self.assertEqual(rc, 0, err)
         self.assertIn("folder: b-m (this brand + model's folder)", err)
         self.assertEqual(sorted(os.listdir(self.out)), sorted([title, "b-m"]), "the same list under a name is the name's folder")
         self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)   # the same name: the same folder, its list replaced
         d = self.load("b-m")
         self.assertEqual(len(d["lists"]), 1)
-        self.assertEqual(d["meta"], {"brand": "B", "model": "M"})
+        self.assertEqual(d["meta"], {"brand": "B", "model": "M", "ports": "1"}, "a refresh keeps the charger's facts")
         self.assertEqual(d["lists"][0]["meta"], {"port": "C2"}, "a refresh keeps the list's facts")
-        self.assertEqual(self.run_main("--brand", "B", "--model", "M2")[0], 0)   # another name, the same PDOs and identity
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M2")[0], 1, "a new name needs --ports")
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M2", "--ports", "1")[0], 0)   # another name, the same PDOs and identity
         self.assertEqual(sorted(os.listdir(self.out)), sorted([title, "b-m", "b-m2"]))
-        self.assertEqual(self.load("b-m")["meta"], {"brand": "B", "model": "M"}, "the other folder stays as it was")
+        self.assertEqual(self.load("b-m")["meta"], {"brand": "B", "model": "M", "ports": "1"}, "the other folder stays as it was")
 
     def test_a_model_number_in_another_folder_is_warned_not_merged(self):
-        self.assertEqual(self.run_main("--brand", "Baseus", "--model", "FH22", "--model-no", "E01255")[0], 0)
-        rc, err = self.run_main("--brand", "baseus", "--model", "EnerFill 140W", "--model-no", " e01255 ")
+        self.assertEqual(self.run_main("--brand", "Baseus", "--model", "FH22", "--model-no", "E01255", "--ports", "2C1A")[0], 0)
+        rc, err = self.run_main("--brand", "baseus", "--model", "EnerFill 140W", "--model-no", " e01255 ", "--ports", "2C1A")
         self.assertEqual(rc, 0, err)
         self.assertIn("warning: same model number as baseus-fh22; rename by hand", err)
         self.assertEqual(sorted(os.listdir(self.out)), ["baseus-enerfill-140w", "baseus-fh22"])
@@ -323,7 +324,7 @@ class Facts(unittest.TestCase):
 
     def test_a_published_list_without_identity_is_replaced_by_its_identity(self):
         # the published files carry no identity: the first re-export with one replaces the list of the same fingerprint
-        self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M", "--ports", "3")[0], 0)
         d = self.load("b-m")
         del d["lists"][0]["card"]["identity"]
         ce.write(d, "b-m", self.out)
@@ -339,14 +340,16 @@ class Facts(unittest.TestCase):
         self.assertEqual(len(self.load("b-m")["lists"]), 2)
 
     def test_bad_flags_write_nothing(self):
-        for args, msg in ((["--brand", "B", "--model", "M", "--link", "http://x.com"], "not an https link"),
+        for args, msg in ((["--brand", "B", "--model", "M", "--ports", "3", "--link", "http://x.com"], "not an https link"),
+                          (["--brand", "B", "--model", "M", "--ports", "2A1C"], "ports: not a count"),
+                          (["--brand", "B", "--model", "M"], "ports: needed"),
                           (["--brand", "B" * 41, "--model", "M"], "not a text of 1 to 40"),
                           (["--model", "M"], "brand and model are needed"),
                           (["--brand", "B", "--model", "M", "--notes", "a\x07"], "control characters"),
                           (["--other-ports", "yes"], "say which ports"),
                           (["--photo", __file__], "not a PNG, JPEG or WebP"),
                           (["--photo", self.PNG], "brand and model are needed"),
-                          (["--brand", "B", "--model", "M", "--other-ports", "no"], None)):
+                          (["--brand", "B", "--model", "M", "--ports", "3", "--other-ports", "no"], None)):
             rc, err = self.run_main(*args)
             if msg is None:
                 self.assertEqual(rc, 0, err)
@@ -374,7 +377,7 @@ class Facts(unittest.TestCase):
         self.assertEqual(ce.main([str(CARD_NO), "--no-k2", "--out-dir", self.out, "--port", "C1"]), 2, "needs --slug")
 
     def test_the_label_photo_is_staged(self):
-        self.run_main("--brand", "B", "--model", "M", "--photo", self.PNG)
+        self.run_main("--brand", "B", "--model", "M", "--ports", "3", "--photo", self.PNG)
         out = os.path.join(self.out, "site")
         self.assertEqual(charger_index.stage(self.out, out), ["b-m"])
         self.assertTrue(os.path.isfile(os.path.join(out, "b-m", "label.png")))

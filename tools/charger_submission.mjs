@@ -40,7 +40,7 @@ export function attachments(body, repo) {
 
 // ---- the issue form (.github/ISSUE_TEMPLATE/add-charger.yml): GitHub writes each field as "### <label>", a blank line, the value;
 // an empty optional field reads "_No response_" -----------------------------------------------------------------------------------
-export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Model name"], ["model_no", "Model number"],
+export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Model name"], ["ports", "Ports on the charger"], ["model_no", "Model number"],
   ["version", "Hardware / firmware version"], ["port", "Port tested"], ["other_ports", "Other ports loaded during the test"],
   ["other_ports_what", "Which other ports, and what was on them"], ["cable_used", "Cable used"], ["link", "Link"], ["photo", "Label photo"],
   ["notes", "Notes"]];
@@ -64,10 +64,10 @@ const IMAGE = /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f]{8}-[0-9
 // The form's fields as the file's facts: {meta, listMeta, photo (the image URL or null), errors}; messages name the form's labels.
 export function formFacts(form) {
   const f = form.fields, errors = form.errors.slice();
-  for (const k of ["brand", "model", "port", "other_ports"]) if (!f[k]) errors.push(LABEL_OF[k] + ": required");
+  for (const k of ["brand", "model", "ports", "port", "other_ports"]) if (!f[k]) errors.push(LABEL_OF[k] + ": required");
   const other = f.other_ports;
   if (other && other !== "No" && other !== "Yes") errors.push(LABEL_OF.other_ports + ": not No or Yes");
-  const meta = { brand: f.brand, model: f.model, model_no: f.model_no, version: f.version, link: f.link };
+  const meta = { brand: f.brand, model: f.model, ports: F.portsNorm(f.ports), model_no: f.model_no, version: f.version, link: f.link };
   const listMeta = { port: f.port, other_ports: other === "Yes" ? true : other === "No" ? false : undefined, other_ports_what: f.other_ports_what,
                      cable_used: f.cable_used, notes: f.notes };
   const imgs = [...new Set(String(f.photo || "").match(IMAGE) || [])];
@@ -151,7 +151,7 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   }
   const oldPhoto = file.meta && file.meta.photo, oldName = at.old && at.old.meta ? at.old.meta.brand + " " + at.old.meta.model : null;
   if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
-  const errs = F.validate(file);
+  const errs = F.validate(file).concat(facts ? F.submitErrors(file) : []);
   if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
@@ -178,7 +178,7 @@ export function previewBody(c) {
   const row = c.row, e0 = c.sub.lists[0], m = (c.facts && c.facts.meta) || {}, lm = (c.facts && c.facts.listMeta) || {};
   const opt = (v, n) => (v ? code(v, n) : "none");
   const facts = c.facts ? [
-    "Brand: " + code(m.brand), "Model: " + code(m.model), "Model number: " + opt(m.model_no), "Version: " + opt(m.version), "Link: " + opt(m.link, 200),
+    "Brand: " + code(m.brand), "Model: " + code(m.model), "Ports on the charger: " + code(m.ports), "Model number: " + opt(m.model_no), "Version: " + opt(m.version), "Link: " + opt(m.link, 200),
     "Port tested: " + code(lm.port), "Other ports: " + (lm.other_ports ? "loaded, " + code(lm.other_ports_what) : "idle"),
     "Cable used: " + opt(lm.cable_used, 160), "Notes: " + opt(lm.notes, 400),
     "Label photo: " + (c.photo ? code(c.photo.type + ", " + Math.round(c.photo.buf.length / 1024) + " KB") + " as " + code("label." + c.photo.type) + ", sha256 " + code(c.photo.sha, 64) : "none"),

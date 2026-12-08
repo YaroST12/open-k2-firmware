@@ -11,7 +11,7 @@
 //   validate(file)             the errors of an untrusted file ([] = ok): known keys, types, ranges, sizes
 //   slugOf(card)               the folder name from the card's title; baseOf(file): from meta brand + model when there is one
 //   metaErrors(file) / applyMeta(file, meta, listMeta, whole)   what the user tells about the charger (the K2 cannot know it):
-//     file.meta {brand, model, model_no, version, link, photo}, each list's meta {port, other_ports, other_ports_what, cable_used, notes}
+//     file.meta {brand, model, model_no, version, link, photo, ports}, each list's meta {port, other_ports, other_ports_what, cable_used, notes}
 //   photoType(bytes)           "png" | "jpg" | "webp" by the magic bytes, else null
 // Loaded by k2.html as a script (window.K2ChargerFile) and by Node as a module.
 var K2ChargerFile = (function () {
@@ -34,6 +34,11 @@ var K2ChargerFile = (function () {
   var PORTS = ["Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other"];
   var META = { brand: 40, model: 80, model_no: 40, version: 60, link: 300 }, LIST_META = { other_ports_what: 160, cable_used: 160, notes: 400 };
   var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024;
+  // The ports the charger has (user 2026-12-08): a count ("3") or USB-C then USB-A ports ("2C1A", "4C", "1A"). One rule with Python.
+  var PORTS_ON = /^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$/;
+  function portsNorm(s) { return s === undefined || s === null ? s : String(s).toUpperCase().replace(/\s+/g, ""); }
+  // What a new submission must carry beyond validate(): an old published file without the ports stays valid.
+  function submitErrors(f) { return f && f.meta && !f.meta.ports ? ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"] : []; }
   function slugify(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
   // The folder base: brand + model when the user named the charger ("baseus-enerfill-fh22-2c1a-140w"), else the K2's title.
   function baseOf(file) {
@@ -66,11 +71,12 @@ var K2ChargerFile = (function () {
     if (m !== undefined) {
       if (!isObj(m)) errs.push("file.meta: not an object");
       else {
-        keys(m, "file.meta", Object.keys(META).concat(["photo"]));
+        keys(m, "file.meta", Object.keys(META).concat(["photo", "ports"]));
         Object.keys(META).forEach(function (k) { text(m, k, META[k], "file.meta"); });
         if (!m.brand || !m.model) errs.push("file.meta: brand and model are needed");
         if (typeof m.link === "string" && linkError(m.link)) errs.push("file.meta.link: " + linkError(m.link));
         if (m.photo !== undefined && m.photo !== null && (typeof m.photo !== "string" || !PHOTO.test(m.photo))) errs.push("file.meta.photo: not label.png, label.jpg or label.webp");
+        if (m.ports !== undefined && m.ports !== null && (typeof m.ports !== "string" || !PORTS_ON.test(m.ports))) errs.push("file.meta.ports: not a count (3) or ports like 2C1A");
       }
     }
     (f.lists || []).forEach(function (e, i) {
@@ -411,7 +417,7 @@ var K2ChargerFile = (function () {
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
-           metaErrors: metaErrors, applyMeta: applyMeta };
+           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;

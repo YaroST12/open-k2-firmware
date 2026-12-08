@@ -5,7 +5,7 @@
 /chargers/ page.
 
     python3 tools/charger_export.py <card no> [--slug baseus-140w] [--pdspec auto|yes|no] [--force]
-        [--brand B --model M --model-no N --version V --link URL --photo label.png]
+        [--brand B --model M --ports 2C1A --model-no N --version V --link URL --photo label.png]
         [--port C1 --other-ports no|"A1 phone" --cable-used C --notes T] [--no-k2]
 
 A charger file holds one entry per exported PDO list (the K2 keeps one card per list: a plain cable, a 5 A cable...): "card"
@@ -17,7 +17,8 @@ never touched without --force (which starts the file over). The K2 keeps only it
 takes it when its fingerprint is this list's, yes takes it anyway; a refresh without one keeps the entry's stored run.
 
 What the K2 cannot know comes from the flags, the same fields as the "Add charger" issue form (tools/web/chargerfile.js):
-the charger's meta (brand, model, model_no, version, link, photo: label.<ext> beside the file) and this list's meta (port,
+the charger's meta (brand, model, ports, model_no, version, link, photo: label.<ext> beside the file; --ports is needed with
+--brand / --model) and this list's meta (port,
 other_ports + other_ports_what, cable_used, notes). A given flag replaces its field; the rest stay. --no-k2 writes only the
 flags into the list of card <no> in an existing file. The folder is the name: --brand + --model, the same name always the same
 folder (another folder with the same brand + model number is warned about, not merged); without them the card's title.
@@ -47,6 +48,7 @@ META = {"brand": 40, "model": 80, "model_no": 40, "version": 60, "link": 300}
 LIST_META = {"other_ports_what": 160, "cable_used": 160, "notes": 400}
 PHOTO_RE = re.compile(r"^label\.(png|jpg|webp)$")
 PHOTO_MAX = 2 * 1024 * 1024
+PORTS_ON_RE = re.compile(r"^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$")   # the ports the charger has: "3" or "2C1A"
 LINK_RE = re.compile(r"^https://([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(:\d{1,5})?([/?#][^\s\"'<>`\\]*)?$")
 CTRL = re.compile(r"[\x00-\x1f\x7f]")
 CTRL_MULTI = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
@@ -75,6 +77,16 @@ def photo_type(b):
     return None
 
 
+def ports_norm(s):
+    return None if s is None else re.sub(r"\s+", "", str(s)).upper()
+
+
+def submit_errors(data):
+    """chargerfile.js submitErrors: what a new submission needs beyond meta_errors (old files without it stay valid)."""
+    m = data.get("meta")
+    return ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"] if m and not m.get("ports") else []
+
+
 def meta_errors(data):
     """The errors of the user's facts in a charger file ([] = ok)."""
     errs = []
@@ -96,7 +108,7 @@ def meta_errors(data):
         if not isinstance(m, dict):
             errs.append("file.meta: not an object")
         else:
-            keys(m, "file.meta", list(META) + ["photo"])
+            keys(m, "file.meta", list(META) + ["photo", "ports"])
             for k, n in META.items():
                 text(m, k, n, "file.meta")
             if not m.get("brand") or not m.get("model"):
@@ -105,6 +117,8 @@ def meta_errors(data):
                 errs.append("file.meta.link: not an https link")
             if m.get("photo") is not None and (not isinstance(m["photo"], str) or not PHOTO_RE.match(m["photo"])):
                 errs.append("file.meta.photo: not label.png, label.jpg or label.webp")
+            if m.get("ports") is not None and (not isinstance(m["ports"], str) or not PORTS_ON_RE.match(m["ports"])):
+                errs.append("file.meta.ports: not a count (3) or ports like 2C1A")
     for i, e in enumerate(data.get("lists") or ()):
         lm, at = (e or {}).get("meta"), f"lists[{i}].meta"
         if lm is None:
@@ -291,6 +305,7 @@ def build_parser():
     g.add_argument("--model-no", help="the model number printed on it")
     g.add_argument("--version", help="the hardware / firmware version printed on it")
     g.add_argument("--link", help="a storefront or maker page, https only")
+    g.add_argument("--ports", help="the ports on the charger: 2C1A (USB-C then USB-A) or a count; needed with --brand / --model")
     g.add_argument("--photo", help="a label photo (PNG, JPEG or WebP, at most 2 MB), stored as label.<ext> beside the file")
     g = p.add_argument_group("this list's test")
     g.add_argument("--port", choices=PORTS)
@@ -302,7 +317,7 @@ def build_parser():
 
 def flag_meta(a):
     """The charger meta and the list meta the flags give (None for a flag not given). --other-ports: "no" or what was loaded."""
-    meta = {"brand": a.brand, "model": a.model, "model_no": a.model_no, "version": a.version, "link": a.link}
+    meta = {"brand": a.brand, "model": a.model, "model_no": a.model_no, "version": a.version, "link": a.link, "ports": ports_norm(a.ports)}
     lm = {"port": a.port, "cable_used": a.cable_used, "notes": a.notes}
     if a.other_ports is not None:
         no = a.other_ports.strip().lower() == "no"
@@ -375,7 +390,7 @@ def main(argv=None):
     data = apply_meta(data, meta, lm, False, {fp_hex(entry["card"].get("fp"))})
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
-    errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
+    errs = meta_errors(data) + submit_errors(data)   # the final file, photo name in: nothing is written when it fails
     for i, e in enumerate(data["lists"]):
         errs += report_card.ident_errors(e["card"].get("identity"), f"lists[{i}].card.identity")
     if errs:

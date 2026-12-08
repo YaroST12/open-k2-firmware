@@ -72,7 +72,7 @@ def _golden(t, tps):
     e0 = cases[0]["entry"]
     f0 = {"format": 2, "lists": [e0]}
     fp0 = ce.fp_hex(e0["card"]["fp"])
-    real = {"brand": "Baseus", "model": "EnerFill FH22 2C1A 140W", "model_no": "E01255", "photo": "label.png"}
+    real = {"brand": "Baseus", "model": "EnerFill FH22 2C1A 140W", "model_no": "E01255", "ports": "2C1A", "photo": "label.png"}
     lm0 = {"port": "C1", "other_ports": True, "other_ports_what": "A1 phone", "cable_used": "Anker 240W", "notes": "two\nlines"}
     meta = []
     def mc(name, f, m, lm, whole, fps):
@@ -84,11 +84,15 @@ def _golden(t, tps):
     b = mc("flags replace their own field", a, {"model": "FH22", "link": "https://example.com/fh22?x=1"}, {"other_ports": False}, False, None)
     mc("the form replaces, the photo stays", b, {"brand": "Baseus", "model": "FH22 140W"}, {"port": "A1", "other_ports": False}, True, None)
     mc("other fingerprints untouched", f0, None, {"port": "C2"}, False, ["0BADF00D"])
-    bad = {"format": 2, "meta": {"brand": "x" * 41, "model": "M\x07", "link": "https://user:pw@example.com", "photo": "../x.png", "extra": 1},
+    bad = {"format": 2, "meta": {"brand": "x" * 41, "model": "M\x07", "link": "https://user:pw@example.com", "photo": "../x.png", "ports": "2A1C", "extra": 1},
            "lists": [dict(e0, meta={"port": "C9", "other_ports": "yes", "other_ports_what": "", "notes": "a\tb", "cable_used": 5, "x": 1})]}
     meta.append({"name": "hostile", "file": bad, "errors": ce.meta_errors(bad)})
     nobrand = {"format": 2, "meta": {"model": "M"}, "lists": [dict(e0, meta={"other_ports": False, "other_ports_what": "A1"})]}
-    meta.append({"name": "no brand", "file": nobrand, "errors": ce.meta_errors(nobrand)})
+    meta.append({"name": "no brand", "file": nobrand, "errors": ce.meta_errors(nobrand), "submit": ce.submit_errors(nobrand)})
+    for v in ("3", "16", "17", "2C1A", "1A", "4C", "9C9A", "2A1C", "0", "2c1a", "C", "", 3):   # the ports on the charger
+        pf = {"format": 2, "meta": {"brand": "B", "model": "M", "ports": v}, "lists": [e0]}
+        meta.append({"name": f"ports {v!r}", "file": pf, "errors": ce.meta_errors(pf), "submit": ce.submit_errors(pf)})
+    meta.append({"name": "no meta: nothing to submit", "file": f0, "errors": ce.meta_errors(f0), "submit": ce.submit_errors(f0)})
     with tempfile.TemporaryDirectory() as td:   # a refresh keeps the charger's and the list's facts
         p = os.path.join(td, "x", "charger.json")
         ce.write(a, "x", td)

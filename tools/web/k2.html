@@ -7562,8 +7562,7 @@ var K2Report = (function () {
       r.w = Math.max(r.w, listWatts(e));
       if ((e.exported || "") > (newest.exported || "")) newest = e;
     });
-    var nc = newest.card || {}, m = f.meta || {}, ports = [];
-    ls.forEach(function (e) { var p = e.meta && e.meta.port; if (p && ports.indexOf(p) < 0) ports.push(p); });
+    var nc = newest.card || {}, m = f.meta || {}, ports = m.ports || null;   // the ports the charger has (the form), never guessed from the lists
     // the user's brand + model when the file has them (the form, the host flags), else the K2's title, said so on the page
     // VID:PID: the charger's ACKed Discover Identity first (any list's), else the card's own header fields
     var ack = ls.map(function (e) { return (e.card || {}).identity; }).filter(function (i) { return i && i.outcome === "ack" && i.vid !== null; })[0];
@@ -7571,7 +7570,16 @@ var K2Report = (function () {
     return { name: m.brand && m.model ? m.brand + " " + m.model : chargerName(c), fromK2: !(m.brand && m.model), meta: m, ports: ports, id: id, rev: ls.length ? listRev(ls[0]) : "",
              lists: ls.length, w: r.w, test: r.test, noSteps: r.test ? r.noSteps : 0, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
   }
-  function portsText(p) { return p.length ? (p.length === 1 ? "port " : p.length + " ports: ") + p.join(", ") : ""; }
+  // The ports the charger has (file.meta.ports, chargerfile.js PORTS_ON): "2C1A" -> 3, "4" -> 4; null when not one.
+  function portsCount(s) {
+    if (typeof s !== "string" || !/^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$/.test(s)) return null;
+    return /[CA]/.test(s) ? s.match(/\d+/g).reduce(function (a, d) { return a + Number(d); }, 0) : Number(s);
+  }
+  // "3 ports", the page adds the kinds: "3 ports (2C1A)"; null when the file does not say.
+  function portsText(p, kinds) {
+    var n = portsCount(p);
+    return n === null ? null : n + (n === 1 ? " port" : " ports") + (kinds && /[CA]/.test(p) ? " (" + p + ")" : "");
+  }
   // The steps summed over the lists that hold them; a list without steps is said, never summed as zero.
   function testCell(r, n) {
     var gap = r.noSteps ? r.noSteps + (r.noSteps === 1 ? " list" : " lists") + " without steps" : "";
@@ -7586,9 +7594,11 @@ var K2Report = (function () {
     var rows = list.map(function (x) {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
-      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", nl = [r.lists > 1 ? r.lists + " lists" : "", portsText(r.ports)].filter(Boolean).join(", ");
-      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", testCell(r, true), tallyText(r.spec, true, null, "check")];
-      return ["<div>" + name + (nl ? '<div class="k-dim">' + esc(nl) + "</div>" : "") + "</div>", r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), testCell(r, false), tallyText(r.spec, false, null, "check"),
+      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", pt = portsText(r.ports);
+      // the ports: plain when the file says, its absence dim
+      var lw = r.lists > 1 ? r.lists + " lists, " : "", lp = pt ? (lw ? dim(lw) : "") + esc(pt) : dim(lw + "ports not given");
+      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : ""].filter(Boolean).join(", ")) + "</div><div>" + lp + "</div>", testCell(r, true), tallyText(r.spec, true, null, "check")];
+      return ["<div>" + name + "<div>" + lp + "</div></div>", r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), testCell(r, false), tallyText(r.spec, false, null, "check"),
               r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
     });
     return sec("Chargers", list.length + (list.length === 1 ? " charger" : " chargers"), tbl(n ? "r-chn" : "r-chw",
@@ -7690,7 +7700,7 @@ var K2Report = (function () {
     o = o || {};
     var n = !!o.narrow, r = chargerRow(f);
     // the charger's own heading may wrap: a real model name is longer than a K2 title
-    var out = '<div class="r-idw r-chid"><div class="r-chn1">' + esc(r.name) + '</div><div class="r-chn2">' + esc([r.meta.model_no || "", r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists"), portsText(r.ports)].filter(Boolean).join(", ")) + "</div></div>" + chargerHead(r, o);
+    var out = '<div class="r-idw r-chid"><div class="r-chn1">' + esc(r.name) + '</div><div class="r-chn2">' + esc([r.meta.model_no || "", r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists"), portsText(r.ports, true) || "ports not given"].filter(Boolean).join(", ")) + "</div></div>" + chargerHead(r, o);
     (f.lists || []).forEach(function (e, i) { out += chargerListHtml(e, i, r.name, n); });
     if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page.</p>';
     return out;
@@ -7741,7 +7751,7 @@ var K2Report = (function () {
     cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
-    fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, chargersHtml: chargersHtml, chargerHtml: chargerHtml, identityHtml: identityHtml
+    fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, portsCount: portsCount, chargersHtml: chargersHtml, chargerHtml: chargerHtml, identityHtml: identityHtml
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Report;
@@ -10622,7 +10632,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2CardStep
 //   validate(file)             the errors of an untrusted file ([] = ok): known keys, types, ranges, sizes
 //   slugOf(card)               the folder name from the card's title; baseOf(file): from meta brand + model when there is one
 //   metaErrors(file) / applyMeta(file, meta, listMeta, whole)   what the user tells about the charger (the K2 cannot know it):
-//     file.meta {brand, model, model_no, version, link, photo}, each list's meta {port, other_ports, other_ports_what, cable_used, notes}
+//     file.meta {brand, model, model_no, version, link, photo, ports}, each list's meta {port, other_ports, other_ports_what, cable_used, notes}
 //   photoType(bytes)           "png" | "jpg" | "webp" by the magic bytes, else null
 // Loaded by k2.html as a script (window.K2ChargerFile) and by Node as a module.
 var K2ChargerFile = (function () {
@@ -10645,6 +10655,11 @@ var K2ChargerFile = (function () {
   var PORTS = ["Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other"];
   var META = { brand: 40, model: 80, model_no: 40, version: 60, link: 300 }, LIST_META = { other_ports_what: 160, cable_used: 160, notes: 400 };
   var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024;
+  // The ports the charger has (user 2026-12-08): a count ("3") or USB-C then USB-A ports ("2C1A", "4C", "1A"). One rule with Python.
+  var PORTS_ON = /^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$/;
+  function portsNorm(s) { return s === undefined || s === null ? s : String(s).toUpperCase().replace(/\s+/g, ""); }
+  // What a new submission must carry beyond validate(): an old published file without the ports stays valid.
+  function submitErrors(f) { return f && f.meta && !f.meta.ports ? ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"] : []; }
   function slugify(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
   // The folder base: brand + model when the user named the charger ("baseus-enerfill-fh22-2c1a-140w"), else the K2's title.
   function baseOf(file) {
@@ -10677,11 +10692,12 @@ var K2ChargerFile = (function () {
     if (m !== undefined) {
       if (!isObj(m)) errs.push("file.meta: not an object");
       else {
-        keys(m, "file.meta", Object.keys(META).concat(["photo"]));
+        keys(m, "file.meta", Object.keys(META).concat(["photo", "ports"]));
         Object.keys(META).forEach(function (k) { text(m, k, META[k], "file.meta"); });
         if (!m.brand || !m.model) errs.push("file.meta: brand and model are needed");
         if (typeof m.link === "string" && linkError(m.link)) errs.push("file.meta.link: " + linkError(m.link));
         if (m.photo !== undefined && m.photo !== null && (typeof m.photo !== "string" || !PHOTO.test(m.photo))) errs.push("file.meta.photo: not label.png, label.jpg or label.webp");
+        if (m.ports !== undefined && m.ports !== null && (typeof m.ports !== "string" || !PORTS_ON.test(m.ports))) errs.push("file.meta.ports: not a count (3) or ports like 2C1A");
       }
     }
     (f.lists || []).forEach(function (e, i) {
@@ -11022,7 +11038,7 @@ var K2ChargerFile = (function () {
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
-           metaErrors: metaErrors, applyMeta: applyMeta };
+           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;

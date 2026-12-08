@@ -37,6 +37,14 @@ body:
     validations:
       required: true
   - type: input
+    id: ports
+    attributes:
+      label: Ports on the charger
+      description: How many ports it has, USB-C then USB-A (2C1A = two USB-C, one USB-A), or just a number.
+      placeholder: 2C1A
+    validations:
+      required: true
+  - type: input
     id: model_no
     attributes:
       label: Model number
