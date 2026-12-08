@@ -6616,10 +6616,11 @@ static void test_silent_ufcs_source_reports_no_response_not_pd_active() {
             CHECK_EQ(int(s.detail), int(fc::Fail::NoResponse));
         }
 }
-// Waits: about a second after the PD-silent attach settles before the first handshake, 500 ms of D+/D- discharge between units,
-// AFC no more than the others (the engine's AFC settle waits for the short).
+// Waits: about a second after the PD-silent attach settles before the first handshake, 500 ms of D+/D- discharge between units
+// counted from the release (a >5 V row's settle back at 5 V already spent it), AFC no more than the others (the engine's AFC settle
+// waits for the short). A charger that ignores a detection inside 500 ms of the release (redetect_gap_ms) is never asked early.
 static void test_legacy_waits_between_units() {
-    Fake f; ct::Runner r(f);
+    Fake f; ct::Runner r(f); f.redetect_gap_ms = ct::kLegacyGapMs;
     const auto o = with_units(ct::bit(A::Qc2) | ct::bit(A::Afc) | ct::bit(A::Qc3), {ct::Unit::Qc2, ct::Unit::Afc, ct::Unit::Qc3});
     CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
     CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy == 1 && r.state() == ct::State::Baseline; }, 60000), true);
@@ -6633,14 +6634,16 @@ static void test_legacy_waits_between_units() {
     const uint32_t t_afc = f.in.now; const int n0 = f.fc_requests;
     CHECK_EQ(run_until(f, r, [&] { return f.fc_requests > n0; }, 10000), true);
     CHECK_EQ(int(f.protocols.back()), int(fc::Proto::Afc));
-    CHECK_EQ(f.in.now - t_afc >= ct::kLegacyGapMs, true);
-    CHECK_EQ(f.in.now - t_afc < ct::kLegacyGapMs + 400, true);
+    CHECK_EQ(f.in.now - f.fc_released_at >= ct::kLegacyGapMs, true);
+    CHECK_EQ(f.in.now - t_afc < 300, true);   // QC2's 12 V row came back to 5 V for 500 ms: the gap is spent
     // The unit after AFC has no pre-wait beyond the gap.
     CHECK_EQ(run_until(f, r, [&] { return r.unit() == ct::Unit::Qc3; }, 60000), true);
     const uint32_t t_qc3 = f.in.now; const int n1 = f.fc_requests;
     CHECK_EQ(run_until(f, r, [&] { return f.fc_requests > n1; }, 10000), true);
-    CHECK_EQ(f.in.now - t_qc3 >= ct::kLegacyGapMs, true);
-    CHECK_EQ(f.in.now - t_qc3 < ct::kLegacyGapMs + 400, true);
+    CHECK_EQ(f.in.now - f.fc_released_at >= ct::kLegacyGapMs, true);
+    CHECK_EQ(f.in.now - t_qc3 < 300, true);
+    CHECK_EQ(f.redetect_refused, 0);
+    CHECK_EQ(count_verdict_any(r, ct::Verdict::Fail), 0u);
 }
 // The Legacy timing knobs: first_wait_ms and gap_ms shorten the waits, quiet_ms 0 starts the handshake while the source still floods caps,
 // a Hold under 300 ms is refused, and a new Runner (a Fake) starts from the constants.
@@ -6958,8 +6961,7 @@ static bool run_to_second_legacy_baseline(Fake& f, ct::Runner& r) {
 // gets its own attach.
 static void test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe() {
     Fake f; ct::Runner r(f);
-    CHECK_EQ(run_to_second_legacy_baseline(f, r), true);
-    f.tick(r, 300);
+    CHECK_EQ(run_to_second_legacy_baseline(f, r), true);   // the cut comes at once: QC2's 12 V settle spent the unit gap
     CHECK_EQ(int(r.state()), int(ct::State::Baseline));
     f.in.pd_quiet_ms = 1000000;   // the session reading stays unchanged, as on hardware (the Rp is not seen as a new attach)
     bool unsafe = false; uint32_t cut_t = 0;

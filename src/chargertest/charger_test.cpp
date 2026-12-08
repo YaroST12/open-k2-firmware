@@ -1626,6 +1626,7 @@ void Runner::release(const Input& in, bool stop) {
     // Only when the next row rides this attach: before a detach or the run's end an announcement changes nothing (1.5 s saved).
     own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms() && next_rides_attach();
     if (own_rel_) own_rel_ms_ = in.now;
+    if (fc_owned_) fc_rel_ms_ = in.now ? in.now : 1;
     reissue_release(in);
     // Nothing is held and VBUS never left vSafe5V: there is nothing to wait for.
     if (!stop && !pd_owned_ && !fc_owned_ && !hot_ && !recover_ && safe5(in.vbus_mv)) { next(in); return; }   // the sink may refuse and is asked again by poll(); the legacy engine always lets go
@@ -2302,7 +2303,7 @@ void Runner::begin_unit(Unit u, const Input& in) {
     attached_ = silent_ = ending_ = false; attach_try_ = 0; pd_retry_ = cut_index_ = SIZE_MAX;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = 0;
     pd_owned_ = fc_owned_ = recover_ = hot_ = sag_cut_ = sag_open_ = own_cut_ = false;   // a detach/attach boundary: the window does not cross it
-    unit_ms_ = in.now; pre_ms_ = 0;
+    unit_ms_ = in.now; pre_ms_ = 0; fc_rel_ms_ = 0;
     if (mode_ == Mode::Legacy) env_.phase(Phase::Handover, index_);   // journal marker BEFORE the detach: a reboot from here is a skipped handover
     if (detached_) begin_attach(in); else begin_detach(in);
 }
@@ -2312,8 +2313,12 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     pd_owned_ = fc_owned_ = recover_ = hot_ = false; pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
     session_ = in.session; resets_ = link_resets(in.pd); caps_gone_ms_ = in.now;
-    state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;   // kLegacyGapMs before the first row
-    baseline_wait(legacy_tune(LegacyKnob::GapMs), in.now, pre_ms_, stable_ms_);
+    state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;
+    // kLegacyGapMs of D+/D- discharge counted from the engine's reset (the fc release): a >5 V row's 500 ms back at 5 V already
+    // covered it, and the engine's own RedetectHold guards the next detection anyway.
+    const uint32_t gap = legacy_tune(LegacyKnob::GapMs), since = fc_rel_ms_ ? in.now - fc_rel_ms_ : 0;
+    fc_rel_ms_ = 0;
+    baseline_wait(gap - std::min(gap, since), in.now, pre_ms_, stable_ms_);
 }
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
 void Runner::begin_detach(const Input& in) {

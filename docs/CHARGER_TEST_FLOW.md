@@ -48,8 +48,10 @@ another. The runner does this:
 - A **session boundary** (detach, then a fresh attach) happens only where the session mode changes: Legacy to Pd, and
   Pd to PdLow (the risky low PPS/AVS rows). Consecutive Legacy units share one PD-silent attach: no detach and no
   re-attach between them.
-- Between two Legacy units: the release drives D+/D- to 0 V for 500 ms (`kLegacyGapMs`), then Hi-Z; VBUS must be back at 5 V and the line PD-quiet, then the next handshake starts. AFC waits a
-  further 500 ms (`kAfcPreMs`) before it starts.
+- Between two Legacy units: the release drives D+/D- to 0 V, then Hi-Z; VBUS must be back at 5 V and the line PD-quiet,
+  then the next handshake starts `kLegacyGapMs` (500 ms) after the release at the earliest (a >5 V row's 500 ms settle back
+  at 5 V already spends it; the engine's own RedetectHold guards the detection too). AFC has no wait of its own.
+- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob); PD rows hold 1000 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle; the 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
