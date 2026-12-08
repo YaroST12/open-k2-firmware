@@ -1332,6 +1332,18 @@ void Engine::poll() {
 }
 
 // The step this level asks for was acked and VBUS has not followed it (either direction); a step below the noise is not asked.
+// The adapter settled on a set of its own (FH22: 4.5 V held at its 5 V floor, readback 5000 after a 12 V row): the readback
+// is not the target, has not changed for kScpClampMs and VBUS sits on it. Called every keep-alive pass (it tracks the readback).
+bool Engine::scp_clamped(int vbus, std::uint32_t now) {
+    if (adapter_mv_ != rb_mv_) {
+        rb_mv_ = adapter_mv_;
+        rb_ms_ = now;
+        return false;
+    }
+    return adapter_mv_ > 0 && std::abs(adapter_mv_ - target_mv_) > kScpSetTolMv && std::abs(vbus - adapter_mv_) <= kScpClampTolMv &&
+           now - rb_ms_ >= kScpClampMs;
+}
+
 bool Engine::scp_unmoved(int vbus) const {
     const int step = target_mv_ - entry_mv_;
     if (std::abs(step) < kScpNoChangeStepMv) return false;
@@ -1388,6 +1400,7 @@ void Engine::poll_step() {
         // Flat: the charger's fault only when its set readback shows the target (the FH22 stores a 16-bit set it never applies).
         if (state_ == State::Negotiating && now - band_ms_ >= kScpNoChangeMs && scp_unmoved(vbus))
             return abort(std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv ? Fail::NoChange : Fail::SetIgnored);
+        if (state_ == State::Negotiating && scp_clamped(vbus, now) && now - band_ms_ >= kScpNoChangeMs) return abort(Fail::SetIgnored);
         break;
     case Phase::VoocListen:
     case Phase::VoocRest:

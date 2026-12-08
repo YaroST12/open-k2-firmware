@@ -1155,9 +1155,10 @@ static void scp_fh22_follows_10v_through_the_multibyte_set() {
     CHECK(e.set_target(10000, true) == Fail::None);
     c.run(e, 3000);
     CHECK(e.set_target(4500, true) == Fail::None);
-    for (int n = 0; n < 1500 && e.state() == State::Active; ++n) c.run(e, 10);
-    for (int n = 0; n < 1500 && e.state() == State::Negotiating; ++n) c.run(e, 10);
+    int ticks = 0;   // well inside the charger test's 12 s row timeout, which would read it as a timeout
+    for (; ticks < 1500 && e.state() != State::Failed; ++ticks) c.run(e, 10);
     CHECK(e.state() == State::Failed && e.fail() == Fail::SetIgnored);
+    CHECK(ticks < 600);
 }
 
 // An adapter that refuses the multi-byte write (NACK) and ignores the single-byte 16-bit set: the rows stay "set not taken".
