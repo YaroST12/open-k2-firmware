@@ -16,6 +16,5 @@ src/net/http_server.cpp  opt-in lab build (Makefile filter-out): not in the ship
 src/pd/oppo_probe.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
 src/pdstress/engine.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
 src/ui/ui_loop_probe.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
-src/ui/ui_twin.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
 src/ui/ui_pdstress.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
 src/ui/ui_pdstress_page.cpp  opt-in lab build (Makefile filter-out): not in the shipping image

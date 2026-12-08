@@ -70,20 +70,24 @@ const char *label(Ui &ui, Button b) {
     return buf;
 }
 
+std::string plain(std::string_view s) {   // packed (K2_P) or plain text as plain bytes
+    char b[96];
+    return std::string(k2::strpack::unpack(s, b));
+}
 std::string text_of(Ui &ui, int index) {
     kit::RowSpec s;
     ui.twin_page().peek(index, false, s);
-    return std::string(s.text);
+    return plain(s.text);
 }
 std::string tail_of(Ui &ui, int index) {
     kit::RowSpec s;
     ui.twin_page().peek(index, false, s);
-    return std::string(s.tail);
+    return plain(s.tail);
 }
 std::string note_of(Ui &ui, int index) {
     kit::RowSpec s;
     ui.twin_page().peek(index, true, s);
-    return std::string(s.note);
+    return plain(s.note);
 }
 kit::RowSpec spec_of(Ui &ui, int index) {
     kit::RowSpec s;
@@ -183,7 +187,7 @@ void test_no_charger_and_empty() {
     open_twin(ui, 0);
     CHECK_STR(std::string(ui.twin_page().info_left(0)).c_str(), "none");
     CHECK_STR(std::string(ui.twin_page().empty_word(1)).c_str(), "none");
-    CHECK_STR(std::string(ui.twin_page().empty_word(3)).c_str(), "no charger");
+    CHECK_STR(plain(ui.twin_page().empty_word(3)).c_str(), "no charger");
     for (int i = 0; i < 2; i++) {
         CHECK_EQ(ui.twin_page().info_left(i).find("--") == std::string_view::npos, true);
         CHECK_EQ(ui.twin_page().info_right(i).find("--") == std::string_view::npos, true);
