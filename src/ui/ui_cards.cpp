@@ -821,7 +821,7 @@ void CardsPage::share_cur() {
     const std::size_t len = qrshare::records::card(cur_, ctx_.ui->share_buffer());
     const auto ext = rc::hw::ext(cur_.card_no);
     if (steps_n_ > 0 && !scratch::held()) {
-        const scratch::Lease lease("card.share");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("card.share"));
         static_assert(rc::steps::kMaxBlob <= scratch::kSize, "steps blob fits scratch arena");
         const std::span<std::uint8_t> sbuf(scratch::arena(), rc::steps::kMaxBlob);
         const std::size_t sn = rc::steps::encode(std::span<const charger_test::Step>(steps_.data(), steps_n_), sbuf);

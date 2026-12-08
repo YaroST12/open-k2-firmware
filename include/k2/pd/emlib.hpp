@@ -105,7 +105,7 @@ public:
 
     // Cable numbers in ascending order into `out`; returns how many (at most out.size()).
     unsigned list(std::span<std::uint16_t> out) const {
-        const scratch::Lease lease("emlib.list");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("emlib.list"));
         return list_in(out);
     }
 
@@ -118,7 +118,7 @@ public:
     // its file. A file that reads but is not a cable record is removed; one that does not read is kept. Settles first.
     Moved migrate() {
         Moved m;
-        const scratch::Lease lease("emlib.migrate");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("emlib.migrate"));
         auto& s = scratch();
         db_.settle(s.work);
         All old;
@@ -193,7 +193,7 @@ public:
     Result save(const emrec::Record& in, const emk_quirk::Quirks& quirks = {}) {
         Result r;
         if (!emrec::valid(in)) { r.err = Err::Invalid; return r; }
-        const scratch::Lease lease("emlib.save");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("emlib.save"));
         auto& blk = scratch().block;
         const std::size_t blen = quirks.empty() ? 0 : emk_quirk::encode(quirks, blk);
         if (!quirks.empty() && blen == 0) { r.err = Err::Invalid; return r; }
@@ -224,7 +224,7 @@ public:
     }
 
     Err remove(std::uint16_t seq) {
-        const scratch::Lease lease("emlib.remove");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("emlib.remove"));
         const packstore::Err e = db_.remove(seq, scratch().work);
         return e == packstore::Err::Ok ? Err::Ok : e == packstore::Err::NotFound ? Err::NotFound : Err::Flash;
     }
@@ -232,7 +232,7 @@ public:
     // Gives the cable a new name (name_valid, not used by another cable, compared ignoring case).
     Err rename(std::uint16_t seq, std::string_view name) {
         if (!name_valid(name)) return Err::Invalid;
-        const scratch::Lease lease("emlib.rename");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("emlib.rename"));
         Entry cur;
         const std::size_t flen = read_file(seq, cur);
         if (flen == 0) return Err::NotFound;
@@ -341,7 +341,7 @@ private:
     // Reads cable `seq`. `q` / `q_ok` get the parsed quirk table (empty without a block; q_ok false and `*q`
     // untouched when the block does not parse). A null `q` skips the table (q_ok must then be null too).
     bool load(std::uint16_t seq, Entry& out, emk_quirk::Quirks* q, bool* q_ok = nullptr) const {
-        const scratch::Lease lease("emlib.load");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("emlib.load"));
         const std::size_t n = read_file(seq, out);
         if (n == 0) return false;
         if (q != nullptr) {

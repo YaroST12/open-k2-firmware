@@ -46,7 +46,7 @@ void open(bool ready) {
     g_st.ready = ready;
     g_store.invalidate();
     if (!ready) return;
-    K2_CARD_LEASE("card.open", );   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.open"), );
     if (g_store.staged()) K2LOG("[CARD] boot merge of a staged card -> %d\n", int(g_store.merge()));
 }
 
@@ -54,7 +54,7 @@ void poll(bool may_write) {
     g_quiet = may_write;
     if (!may_write || !g_st.ready) return;
     if (g_st.full && !fs::instance().keeps_floor()) return;
-    K2_CARD_LEASE("card.merge", );   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.merge"), );
     if (g_store.tag_pending()) {   // the last save's list tag: its own pass, one flash write
         const Err t = g_store.flush_tag();
         K2LOG("[CARD] tagged the run's list -> %d\n", int(t));
@@ -69,37 +69,37 @@ void poll(bool may_write) {
 }
 
 std::size_t list(std::span<Card> out) {
-    K2_CARD_LEASE("card.list", 0);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.list"), 0);
     return g_store.list(out);
 }
 std::size_t numbers(std::span<std::uint16_t> out) {
-    K2_CARD_LEASE("card.numbers", 0);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.numbers"), 0);
     return g_store.numbers(out);
 }
 std::size_t all_numbers(std::span<std::uint16_t> out) {
-    K2_CARD_LEASE("card.all", 0);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.all"), 0);
     return g_store.all_numbers(out);
 }
 bool list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) {
-    K2_CARD_LEASE("card.listof", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.listof"), false);
     return g_store.list_of(card_no, sid, t);
 }
 std::size_t group(std::uint16_t card_no, std::span<std::uint16_t> out) {
-    K2_CARD_LEASE("card.group", 0);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.group"), 0);
     return g_store.group(card_no, out);
 }
 bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) {
-    K2_CARD_LEASE("card.lastlist", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.lastlist"), false);
     return g_store.last_list(sid, cls, t);
 }
 std::uint16_t entry_for(const Identity& id) {
-    K2_CARD_LEASE("card.entry", 0);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.entry"), 0);
     return g_store.entry_for(id);
 }
 [[gnu::noinline]] bool load_caps(std::uint16_t card_no, pd::SourceCaps& out, std::uint16_t& pdp_w) {
     out = pd::SourceCaps{};
     pdp_w = 0;
-    K2_CARD_LEASE("card.caps", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.caps"), false);
     std::uint32_t sid = 0;
     ListTag tag;
     if (!g_store.list_of(card_no, sid, tag) || tag.n == 0) return false;
@@ -112,34 +112,34 @@ std::uint16_t entry_for(const Identity& id) {
 }
 std::uint32_t generation() { return g_st.gen; }
 bool find(std::uint32_t fp, Card& c) {
-    K2_CARD_LEASE("card.find", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.find"), false);
     return g_store.find(fp, c);
 }
 bool get(std::uint16_t card_no, Card& c) {
-    K2_CARD_LEASE("card.get", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.get"), false);
     return g_store.get(card_no, c);
 }
 std::span<const std::uint8_t> ext(std::uint16_t card_no) {
     static std::array<std::uint8_t, deep::kMaxBlob> buf;   // the share view packs it after the lease is gone
-    K2_CARD_LEASE("card.ext", {});   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.ext"), {});
     return g_store.ext(card_no, buf);
 }
 std::span<const std::uint8_t> steps_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
-    K2_CARD_LEASE("card.sblob", {});   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.sblob"), {});
     return g_store.steps_blob(card_no, buf);
 }
 std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out) {
-    K2_CARD_LEASE("card.steps", 0);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.steps"), 0);
     return g_store.steps(card_no, out);
 }
 Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) {
     n_out = 0;
-    K2_CARD_LEASE("card.schunk", Err::Busy);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.schunk"), Err::Busy);
     return g_store.steps_chunk(card_no, chunk, chunk_sz, out, n_out);
 }
 Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) {
     n_out = 0;
-    K2_CARD_LEASE("card.dchunk", Err::Busy);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.dchunk"), Err::Busy);
     return g_store.deep_chunk(card_no, chunk, chunk_sz, out, n_out);
 }
 [[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list,
@@ -147,7 +147,7 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
     if (g_st.ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;
     if (g_st.ready) {
-        const scratch::Lease lease("card.put");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("card.put"));
         e = g_store.stage(c, prev, had, blk, steps_list, prov);
     }
     K2LOG("[CARD] save #%u fp=%08x runs=%u times=%u -> %d\n", unsigned(c.card_no), unsigned(c.id.fp), unsigned(c.runs), unsigned(c.times), int(e));
@@ -160,56 +160,56 @@ Err put(Card& c) {
 }
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (!g_st.ready || !g_quiet) return written(Err::Flash);
-    K2_CARD_LEASE("card.spec", Err::Busy);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.spec"), Err::Busy);
     const Err e = g_store.put_spec(seed, blob);
     K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
     return written(e);
 }
 bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool spec) {
-    K2_CARD_LEASE("card.prov", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.prov"), false);
     return spec ? g_store.spec_prov(card_no, out) : g_store.prov_of(card_no, out);
 }
 bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out) {
-    K2_CARD_LEASE("card.ident", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.ident"), false);
     return g_store.ident_of(card_no, out);
 }
 bool writable() { return g_st.ready && g_quiet && !scratch::held(); }
 bool has_spec(std::uint16_t card_no) {
-    K2_CARD_LEASE("card.hspec", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.hspec"), false);
     return g_store.has_spec(card_no);
 }
 bool each_row(RowVisit v, void* ctx) {
-    K2_CARD_LEASE("card.rows", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.rows"), false);
     g_store.each_row(v, ctx);
     return true;
 }
 bool last_spec(std::uint16_t& card_no) {
-    K2_CARD_LEASE("card.lspec", false);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.lspec"), false);
     card_no = g_store.last_spec();
     return true;
 }
 std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
-    K2_CARD_LEASE("card.sspec", 0);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.sspec"), 0);
     return g_store.spec_blob(card_no, buf).size();
 }
 Err rename(std::uint16_t card_no, std::string_view name) {
     if (!g_st.ready || !g_quiet) return written(Err::Flash);
-    K2_CARD_LEASE("card.rename", written(Err::Flash));   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.rename"), written(Err::Flash));
     return written(g_store.rename(card_no, name));
 }
 Err remove(std::uint16_t card_no) {
     if (!g_st.ready || !g_quiet) return written(Err::Flash);
-    K2_CARD_LEASE("card.remove", written(Err::Flash));   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.remove"), written(Err::Flash));
     return written(g_store.remove(card_no));
 }
 Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid) {
     if (!g_st.ready || !g_quiet) return written(Err::Flash);
-    K2_CARD_LEASE("card.set_id", written(Err::Flash));   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.set_id"), written(Err::Flash));
     return written(g_store.set_id(card_no, vid, pid));
 }
 Info info() {
     Info i;
-    K2_CARD_LEASE("card.info", i);   // k2-plain: scratch owner tag
+    K2_CARD_LEASE(K2_P("card.info"), i);
     i.cards = std::uint16_t(g_store.count());
     i.staged = g_store.staged();
     i.blocks = std::uint16_t(g_store.db().blocks());

@@ -499,7 +499,7 @@ void EmarkerPage::share_cur() {
     if (menu_.idx < 0 || menu_.idx >= n_seqs_) return;
     std::size_t len = 0;
     {
-        const scratch::Lease lease("emk.share");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("emk.share"));
         auto &quirks = scratch::make<emk_quirk::Quirks>();
         if (!storage::lib_get(seqs_[menu_.idx], cur_, quirks)) return;
         cur_seq_ = seqs_[menu_.idx];
@@ -1646,7 +1646,7 @@ void QrTestPage::paint() {
         std::uint8_t code[qrtest::kWsBufLen];
     };
     static_assert(sizeof(PaintWork) <= scratch::kSize, "qrtest paint fits the scratch arena");
-    scratch::Lease lease("qrtest");   // k2-plain: scratch owner tag
+    scratch::Lease lease(K2_P("qrtest"));
     auto &pw = scratch::as<PaintWork>();
     const std::uint16_t key = static_cast<std::uint16_t>((version_ << 8) | (px_ & 0xFF));
     const bool kept = code_n_ != 0 && code_key_ == key && scratch::epoch() == code_epoch_ + 1;
