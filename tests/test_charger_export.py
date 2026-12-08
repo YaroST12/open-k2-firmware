@@ -298,12 +298,14 @@ class Facts(unittest.TestCase):
 
     def test_the_name_picks_the_folder_and_a_refresh_keeps_its_facts(self):
         # user 2026-12-08: brand + model decide the folder, never the PDO list
-        self.assertEqual(self.run_main()[0], 0)   # no name: the card's title
-        title = ce.slug_of(self.load(os.listdir(self.out)[0])["lists"][0]["card"])
+        rc, err = self.run_main()   # no name: refused, as the form
+        self.assertEqual(rc, 1)
+        self.assertIn("brand and model are needed", err)
+        self.assertFalse(os.path.isdir(self.out) and os.listdir(self.out))
         rc, err = self.run_main("--brand", "B", "--model", "M", "--ports", "1", "--port", "C2")
         self.assertEqual(rc, 0, err)
         self.assertIn("folder: b-m (this brand + model's folder)", err)
-        self.assertEqual(sorted(os.listdir(self.out)), sorted([title, "b-m"]), "the same list under a name is the name's folder")
+        self.assertEqual(sorted(os.listdir(self.out)), ["b-m"])
         self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)   # the same name: the same folder, its list replaced
         d = self.load("b-m")
         self.assertEqual(len(d["lists"]), 1)
@@ -311,7 +313,7 @@ class Facts(unittest.TestCase):
         self.assertEqual(d["lists"][0]["meta"], {"port": "C2"}, "a refresh keeps the list's facts")
         self.assertEqual(self.run_main("--brand", "B", "--model", "M2")[0], 1, "a new name needs --ports")
         self.assertEqual(self.run_main("--brand", "B", "--model", "M2", "--ports", "1")[0], 0)   # another name, the same PDOs and identity
-        self.assertEqual(sorted(os.listdir(self.out)), sorted([title, "b-m", "b-m2"]))
+        self.assertEqual(sorted(os.listdir(self.out)), ["b-m", "b-m2"])
         self.assertEqual(self.load("b-m")["meta"], {"brand": "B", "model": "M", "ports": "1"}, "the other folder stays as it was")
 
     def test_a_model_number_in_another_folder_is_warned_not_merged(self):
@@ -369,7 +371,7 @@ class Facts(unittest.TestCase):
         self.assertIn("larger than 2 MB", err)
 
     def test_no_k2_writes_only_the_flags(self):
-        self.assertEqual(self.run_main()[0], 0)
+        self.assertEqual(self.run_main("--brand", "A", "--model", "Z", "--ports", "1")[0], 0)
         slug = os.listdir(self.out)[0]
         before = self.load(slug)
         rc = ce.main([str(CARD_NO), "--no-k2", "--slug", slug, "--out-dir", self.out, "--brand", "B", "--model", "M", "--port", "Single port"])

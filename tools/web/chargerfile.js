@@ -38,7 +38,11 @@ var K2ChargerFile = (function () {
   var PORTS_ON = /^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$/;
   function portsNorm(s) { return s === undefined || s === null ? s : String(s).toUpperCase().replace(/\s+/g, ""); }
   // What a new submission must carry beyond validate(): an old published file without the ports stays valid.
-  function submitErrors(f) { return f && f.meta && !f.meta.ports ? ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"] : []; }
+  function submitErrors(f) {
+    var m = (f && f.meta) || {};
+    if (!m.brand || !m.model) return ["file.meta: brand and model are needed (the form's Brand and Model name; --brand / --model)"];
+    return m.ports ? [] : ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"];
+  }
   function slugify(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
   // The folder base: brand + model when the user named the charger ("baseus-enerfill-fh22-2c1a-140w"), else the K2's title.
   function baseOf(file) {

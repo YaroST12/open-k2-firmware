@@ -4,8 +4,7 @@
 // Merge a charger file the dashboard's Publish button saved into docs/charger-tests/<slug>/charger.json (the site's /chargers/
 // page), with the rules of the charger-submission workflow (tools/web/chargerfile.js): an entry replaces its own list (same
 // fingerprint, same identity VID:PID when both have one) or adds one. The folder is the name: --brand + --model (or the file's own)
-// pick it, the same name always the same folder; without a name the card title, another charger of that title getting <slug>-2,
-// -3...; with --slug the folder is fixed and another charger's file is refused unless --force starts it over. The flags of tools/charger_export.py add what the K2
+// pick it, the same name always the same folder; no name is refused, as on the form; with --slug the folder is fixed and another charger's file is refused unless --force starts it over. The flags of tools/charger_export.py add what the K2
 // cannot know: a given flag replaces its field (the charger's meta; the list meta goes to every list of the saved file).
 //   node tools/charger_export.mjs <saved.json> [--slug baseus-140w] [--force] [--out-dir docs/charger-tests]
 //     [--brand B --model M --ports 2C1A --model-no N --version V --link URL --photo label.png]   (--ports needed with a name)

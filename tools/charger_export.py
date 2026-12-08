@@ -20,8 +20,9 @@ What the K2 cannot know comes from the flags, the same fields as the "Add charge
 the charger's meta (brand, model, ports, model_no, version, link, photo: label.<ext> beside the file; --ports is needed with
 --brand / --model) and this list's meta (port,
 other_ports + other_ports_what, cable_used, notes). A given flag replaces its field; the rest stay. --no-k2 writes only the
-flags into the list of card <no> in an existing file. The folder is the name: --brand + --model, the same name always the same
-folder (another folder with the same brand + model number is warned about, not merged); without them the card's title.
+flags into the list of card <no> in an existing file. The folder is the name: --brand + --model (needed, as on the form; a refresh
+of a named folder keeps its name), the same name always the same folder (another folder with the same brand + model number is
+warned about, not merged).
 """
 import argparse
 import datetime
@@ -83,8 +84,10 @@ def ports_norm(s):
 
 def submit_errors(data):
     """chargerfile.js submitErrors: what a new submission needs beyond meta_errors (old files without it stay valid)."""
-    m = data.get("meta")
-    return ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"] if m and not m.get("ports") else []
+    m = data.get("meta") or {}
+    if not m.get("brand") or not m.get("model"):
+        return ["file.meta: brand and model are needed (the form's Brand and Model name; --brand / --model)"]
+    return [] if m.get("ports") else ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"]
 
 
 def meta_errors(data):
