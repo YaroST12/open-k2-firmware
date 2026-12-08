@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """Stage the charger data for the site's /chargers/ page (make site): every <data>/<slug>/charger.json (tools/web/chargerfile.js)
-copied to <out>/<slug>/charger.json (with its label photo), and <out>/index.json listing the slugs. The page draws everything from the files; nothing is
+copied to <out>/<slug>/charger.json (with its label photo), and <out>/index.json listing the slugs. A list the database does not take
+(no USB PD, not a Deep run: tools/charger_rules.py) fails the build. The page draws everything from the files; nothing is
 summarised here, so the data has one source.
 
     python3 tools/charger_index.py --data docs/charger-tests --out _site/chargers
@@ -13,6 +14,9 @@ import os
 import re
 import shutil
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from charger_rules import publish_errors  # noqa: E402  (PD chargers, Deep runs only; user 2026-12-08)
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 PHOTO_RE = re.compile(r"^label\.(png|jpg|webp)$")
@@ -35,6 +39,9 @@ def stage(data, out):
         lists = d.get("lists") if isinstance(d, dict) else None
         if not lists or not all(isinstance(e, dict) and isinstance(e.get("card"), dict) for e in lists):
             raise SystemExit(f"{src}: no list with a card (write it with tools/charger_export.mjs)")
+        bad = publish_errors(d)   # a hand-committed list the database does not take fails the build, named
+        if bad:
+            raise SystemExit(f"{src}: " + "; ".join(bad))
         os.makedirs(os.path.join(out, name), exist_ok=True)
         shutil.copyfile(src, os.path.join(out, name, "charger.json"))
         photo = (d.get("meta") or {}).get("photo")   # the label photo beside the file (meta.photo, label.<ext>)

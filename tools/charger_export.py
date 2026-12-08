@@ -35,6 +35,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import k2_lock  # noqa: E402
+from charger_rules import DEEP_ONLY, PD_ONLY, level_error, pd_error, publish_errors  # noqa: E402,F401  (the database's rule)
 import k2_remote as kr  # noqa: E402
 import pdspec_blob  # noqa: E402
 import report_card  # noqa: E402
@@ -83,37 +84,6 @@ def photo_type(b):
 
 def ports_norm(s):
     return None if s is None else re.sub(r"\s+", "", str(s)).upper()
-
-
-DEEP_ONLY = "the charger database takes Deep runs only (run a Deep test); a card keeps its latest run only, an earlier Deep run is gone"
-
-
-def level_error(card):
-    """chargerfile.js levelError: None for a Deep run, else why the list cannot be published (user 2026-12-08: Deep runs only).
-    No level key is a Medium run (or a card saved before levels); the dashboard spells them "Deep", k2_remote "deep"."""
-    lvl = str(card.get("level") or "medium").lower()
-    return None if lvl == "deep" else f"card {card.get('no')} is {'an' if lvl[:1] in 'aeiou' else 'a'} {lvl} run: {DEEP_ONLY}"
-
-
-PD_ONLY = "the charger database takes PD chargers only for now"
-
-
-def pd_error(card):
-    """chargerfile.js pdError: a card with no Source_Capabilities (pdos 0: QC-only, legacy, Apple 2.4 A...) is refused (user 2026-12-08)."""
-    return None if (card.get("pdos") or 0) > 0 else f"card {card.get('no')} has no USB PD: {PD_ONLY}"
-
-
-def publish_errors(data):
-    """Why lists of a charger file cannot go into the database ([] = they can): no USB PD first, then a run that is not Deep."""
-    out = []
-    for i, e in enumerate(data.get("lists") or ()):
-        c = e.get("card") or {}
-        m = pd_error(c)
-        if m:
-            out.append(f"lists[{i}].card.pdos: {m}")
-        elif level_error(c):
-            out.append(f"lists[{i}].card.level: {level_error(c)}")
-    return out
 
 
 def submit_errors(data):

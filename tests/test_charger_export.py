@@ -290,6 +290,18 @@ class Index(unittest.TestCase):
             self.assertEqual(charger_index.stage(os.path.join(td, "none"), os.path.join(td, "out")), [])
             self.assertEqual(json.load(open(os.path.join(td, "out", "index.json"))), {"chargers": []})
 
+    def test_refuses_what_the_database_does_not_take(self):   # user 2026-12-08: PD chargers, Deep runs only; the build names the list
+        good, _ = ce.export(k2(), CARD_NO, "no", DAY)
+        for card, want in (({"level": "light"}, f"lists[1].card.level: card {CARD_NO} is a light run: the charger database takes Deep runs only"),
+                           ({"pdos": 0}, f"lists[1].card.pdos: card {CARD_NO} has no USB PD: the charger database takes PD chargers only for now")):
+            with tempfile.TemporaryDirectory() as td:
+                bad = dict(good, card=dict(good["card"], fp="0BADF00D", **card))
+                ce.write({"format": 2, "lists": [good, bad]}, "x-charger", os.path.join(td, "data"))
+                with self.assertRaises(SystemExit) as cm:
+                    charger_index.stage(os.path.join(td, "data"), os.path.join(td, "out"))
+                self.assertIn("x-charger/charger.json: " + want, str(cm.exception))
+                self.assertFalse(os.path.exists(os.path.join(td, "out", "x-charger")), "nothing staged")
+
     def test_refusals(self):
         for name, body in (("Bad Name", '{"lists": [{"card": {}}]}'), ("broken", "{"), ("nocard", '{"lists": [{"pdspec": null}]}'), ("empty", '{"lists": []}')):
             with tempfile.TemporaryDirectory() as td:
