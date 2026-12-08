@@ -95,7 +95,8 @@ test("the notes are the firmware's words", () => {
 test("the Xiaomi note: the chain's words, the modes by their watts", () => {
   for (const [code, words] of golden.mi_chain) {
     const done = code === 20 || code === 21;
-    assert.equal(R.miNote({ chain: code, chain_text: words, done: done, modes: [] }), done ? "done, no new modes" : words);
+    const want = code === 0 ? "" : done ? "done, no new modes" : words;   // 0: the chain never ran, the card has no Xiaomi note
+    assert.equal(R.miNote({ chain: code, chain_text: words, done: done, modes: [] }), want);
   }
   // the watts the Deep block decoder names a mode by are the firmware's (report_card_deep mi_watts)
   for (const [mv, ma, w] of golden.mi_watts) assert.equal(Math.floor((mv * ma + 500000) / 1000000), w, mv + " mV " + ma + " mA");

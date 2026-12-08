@@ -123,6 +123,10 @@ def test_a_skipped_sibling_says_the_engine_words_not_request_failed():
     run["steps"] = [dict(row("scp", "skip"), detail_reason="acked, no change", detail=16)]
     text = charger_summary.summarize(run)
     assert "request failed" not in text and "SCP: skipped, acked, no change" in text
+    # an SCP set the adapter's readback never showed (FH22 USB-A): a skip with the engine's word, no fail
+    run["steps"] = [dict(row("scp", "skip"), detail_reason="set not taken", detail=17)]
+    text = charger_summary.summarize(run)
+    assert "SCP: skipped, set not taken" in text and "✗" not in text
 
 
 def test_open_dpdm_lines_say_the_one_cause():
@@ -554,6 +558,7 @@ def test_the_xiaomi_unit_is_one_line_with_the_chain_outcome():
     # no SVID, a silent source, a chain that stopped
     assert "- Xiaomi: auth skipped (no 0x2717 SVID)" in charger_summary.summarize(_xiaomi_run(1))
     assert "- Xiaomi: auth skipped (no answer)" in charger_summary.summarize(_xiaomi_run(2))
+    assert "- Xiaomi: auth skipped (no PD)" in charger_summary.summarize(_xiaomi_run(0))   # legacy-only run: the chain never ran
     assert "- Xiaomi: auth skipped (failed at step 3)" in charger_summary.summarize(_xiaomi_run(6))
 
 

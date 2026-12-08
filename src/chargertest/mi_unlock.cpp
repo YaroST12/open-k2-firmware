@@ -143,7 +143,7 @@ step_label::Text chain_text(uint8_t code) {
     case Chain::Stalled: o.put(K2_P("failed at step ")); o.num(chain_step(code)); break;
     case Chain::Verified: o.put(K2_P("done, verified")); break;
     case Chain::Finished: o.put(K2_P("done via 020A")); break;
-    default: break;
+    default: if (code == 0) o.put(K2_P("no PD")); break;   // 0: the chain never ran (no PD session reached it: a legacy-only port)
     }
     return t;
 }

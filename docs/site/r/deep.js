@@ -151,6 +151,7 @@ var K2Deep = (function () {
   }
   // How the 0x2717 chain ended (step_label.py mi_chain_text).
   function chainText(code) {
+    if (code === 0) return "no PD";   // the chain never ran (a legacy-only port)
     if (code === 1) return "no 0x2717 SVID";
     if (code === 2) return "no answer";
     if (code >= 4 && code <= 13) return "failed at step " + (code - 3);

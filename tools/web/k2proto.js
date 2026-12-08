@@ -117,6 +117,7 @@ var K2Proto = (function () {
   var TEST_ALL = (1 << TEST_ALGORITHMS.length) - 1;
   // How the Xiaomi 0x2717 auth chain ended, from its row's detail (mi_unlock::chain_text; tools/step_label.py mi_chain_text).
   function miChainText(code) {
+    if (code === 0) return "no PD";   // the chain never ran (a legacy-only port)
     if (code === 1) return "no 0x2717 SVID";
     if (code === 2) return "no answer";
     if (code >= 4 && code <= 13) return "failed at step " + (code - 3);

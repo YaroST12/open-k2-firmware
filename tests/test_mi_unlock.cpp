@@ -126,6 +126,7 @@ static void test_chain_codes() {
     CHECK_EQ(text_is(mu::chain_text(mu::kCodeFinished), "done via 020A"), true);
     CHECK_EQ(text_is(mu::chain_text(mu::kCodeNoAnswer), "no answer"), true);
     CHECK_EQ(text_is(mu::chain_text(mu::kCodeNoSvid), "no 0x2717 SVID"), true);
+    CHECK_EQ(text_is(mu::chain_text(0), "no PD"), true);   // never ran: a legacy-only port (was empty, "unknown (0)" on the host)
 }
 
 // Every mode text fits a Steps row (step_label::kRowCells glyph cells, the arrow one cell): a wide range with a fractional current

@@ -140,6 +140,8 @@ def label(s, prev=None):
 
 def mi_chain_text(code):
     """How the Xiaomi 0x2717 auth chain ended, from the chain row's detail (mi_unlock::chain_text in the firmware)."""
+    if code == 0:   # the chain never ran: no PD session reached it (a legacy-only port)
+        return "no PD"
     if code == 1:
         return "no 0x2717 SVID"
     if code == 2:
