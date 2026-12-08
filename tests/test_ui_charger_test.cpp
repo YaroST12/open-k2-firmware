@@ -4897,6 +4897,33 @@ static void count_words_at_start(int proto) {
     g_start_with_words += chip_says(w);
 
 }
+// The VOOC family is detection only (no voltage asked): its step chip names the unit alone, never a "5V" level (user 2026-12-08).
+static void test_the_vooc_chip_names_the_unit() {
+  for (int rot = 0; rot < 4; ++rot) {
+    Ui ui; start_all_run(ui); ui.set_rotation(uint8_t(rot), 1450);
+    unsigned seen = 0, bad = 0;
+    bool dumped = false;
+    for (uint32_t now = 1500; now <= 400000 && ui.charger_test_busy(); now += 100) {
+        ui.tick(now);
+        const auto& r = ui.charger_test_results();
+        if (ui.charger_test_stage() != kRunningStage || g_stub.fc_critical || r.index() >= r.steps().size()) continue;
+        const ct::Algorithm a = r.steps()[r.index()].algorithm;
+        if (a != ct::Algorithm::Vooc && a != ct::Algorithm::SuperVooc && a != ct::Algorithm::SuperVooc65) continue;
+        for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(now += 20);
+        if (r.index() >= r.steps().size() || r.steps()[r.index()].algorithm != a) continue;
+        ++seen;
+        const std::string_view word = a == ct::Algorithm::Vooc ? "VOOC" : a == ct::Algorithm::SuperVooc ? "SVOOC" : "SVOOC65";
+        if (rot == 0) bad += !chip_says(word);   // chip_says paints rotation 0
+        if (a == ct::Algorithm::SuperVooc65 && !dumped) {   // the widest word, in every rotation
+            dumped = true;
+            char name[32]; std::snprintf(name, sizeof name, "vooc65_chip_rot%d", rot); dump_screen(name);
+        }
+    }
+    CHECK_EQ(seen > 0, true);
+    CHECK_EQ(dumped, true);
+    CHECK_EQ(bad, 0u);
+  }
+}
 static void test_a_handshake_window_says_why_the_screen_is_still() {
     Ui ui; start_all_run(ui);
     g_start_calls = g_start_with_words = 0;
@@ -8313,6 +8340,7 @@ int main() {
     test_the_plan_is_written_in_pieces_before_the_first_request(); test_a_busy_link_defers_the_plan_but_not_for_ever(); test_a_cancel_during_the_plan_leaves_no_run(); test_a_replan_is_polled_and_done_before_the_first_phase_marker();
     test_a_row_in_an_engine_window_paints_nothing(); test_the_unit_row_shows_the_step_under_test(); test_a_light_run_bar_starts_empty_and_only_fills();
     test_the_gap_line_names_the_blocked_window(); test_a_started_row_that_ends_as_a_skip_still_logs_its_gap();
+    test_the_vooc_chip_names_the_unit();
     test_a_handshake_window_says_why_the_screen_is_still(); test_the_running_screen_keeps_updating_through_a_qc_handshake();
     test_the_graph_label_and_the_dot_follow_the_step();
     test_the_ladder_rescales_only_at_a_row_change();

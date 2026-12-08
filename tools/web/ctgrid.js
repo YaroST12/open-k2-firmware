@@ -420,6 +420,7 @@ var CtGrid = (function () {
         var tone = rollUp(t), failed = t.fail !== 0, c;
         if (hsOk && !failed) { c = chip(row, "handshake ok", tone, at, x.mv); c.word = true; }
         else if (detected && !failed) { c = chip(row, "detected", tone, at, x.mv); c.word = true; }
+        else if (VOOC_ALGS.indexOf(a) >= 0) c = chip(row, NAMES[a], tone, at, x.mv);   // no voltage asked (detection only): the unit, never "5V"
         else c = chip(row, oemChip(x.raw) || (a === "ufcs" ? ufcsLevel(x.raw) : params(x.raw)), tone, at, x.mv);   // SCP / UFCS: watts
         if (classA && !t.pass && !failed) c.note = "Class A";
       });

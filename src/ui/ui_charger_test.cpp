@@ -2968,7 +2968,9 @@ uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
         ct::Step pt;
         const ct::Step *st = shown_step(r, pt);
         if (!st) return 0;
-        const auto name = step_label::label(*st);
+        // the VOOC family asks no voltage (detection only): the unit's word alone, never "VOOC 5V"
+        const bool vooc = st->algorithm == A::Vooc || st->algorithm == A::SuperVooc || st->algorithm == A::SuperVooc65;
+        const auto name = vooc ? step_label::protocol(*st) : step_label::label(*st);
         std::string_view v = name.view();
         kind = static_cast<uint8_t>(kit::split_kind(v));   // "AVS 12V": the name leads with the offer's kind
         out.put(v);

@@ -476,6 +476,10 @@ test("the level table matches the firmware's", () => {
   for (const l of CtGrid.OEM_LEVELS) assert.ok(src.includes(`{Family::Vooc, "${l.word}", ${l.mv}, ${l.ma}, ${l.w}, ${l.ceiling}},`), l.word + l.w);
 });
 
+test("VOOC-family cells name the unit, never a 5V level (result_layout legacy_row)", () => {
+  const fam = ["vooc", "svooc", "svooc65"].map((p) => S(p, 5000, "pending"));
+  assert.deepEqual(lines(fam, { fold: false }), ["VOOC: VOOC:pending", "SVOOC: SVOOC:pending", "SVOOC65: SVOOC65:pending"]);
+});
 test("the finished grid reads the VOOC family as watts levels", () => {
   const fam = ["vooc", "svooc", "svooc65"].map((p) => S(p, 5000, "pass", { detail: 15 }));
   // Medium: the detection alone, every level not tested (struck)
