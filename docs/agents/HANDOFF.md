@@ -78,6 +78,9 @@ Reads up to 0x08100000 are proven by complete full backups; whether the bootload
    the device lock for itself, so other tools run between commands and a replugged K2 is picked up. `help [cmd]`,
    `:json`, `watch [-n s] <cmd>`, `!<line>` / `sh <line>` to the CDC shell (msg# decoded; closing it resets the
    shell's D+/D-/FC/PD overrides, back to 5 V), `-c 'state; pdos'` for scripts.
+   **Raw register writes** (lab `accp raw`, shell register pokes): the adapter keeps what was written until it is
+   powered off. Undo them, or power-cycle the charger before judging any of its limits or results; a raw SCP
+   session on the FH22 left its UFCS 11 V cap at 1820 mA instead of 4000 mA until a power cycle (2026-12-08).
 8. **Commits**: `<type>(<scope>): <summary>`, sections Summary / Rationale / Key Changes, explicit `git add`.
 
 ## Verified on hardware vs not
