@@ -928,6 +928,7 @@
   "931": "[CT] SCP joins the FCP session\n",
   "932": "[FC] scp join: no SCP answer in the FCP session, fresh start vbus=%dmV\n",
   "933": "[FC] scp join: FCP session vbus=%dmV\n",
-  "934": "[FC] join SCP %dmV ma=%d -> %s\n"
+  "934": "[FC] join SCP %dmV ma=%d -> %s\n",
+  "935": "[CT] Pd unit skipped: no PD heard on an always-on port\n"
  }
 }

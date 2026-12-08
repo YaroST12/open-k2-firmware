@@ -2123,6 +2123,24 @@ size_t Runner::scp_next(const Input& in, bool passed) const {
     const size_t i = pick();
     return i != SIZE_MAX && unit_of(steps_[i]) == unit_ && steps_[i].group == Group::Scp && steps_[i].ma > 0 ? i : SIZE_MAX;
 }
+// A USB-A port with no PD (user 2026-12-08): the next unit is a Pd unit, no PD message or list was heard in any attach of the run,
+// a PD-silent attach settled, and a detach kept the output up (no CC-switched VBUS). Its rows skip "no PD" as a Pd attach that
+// heard nothing ends (fail_unit), without that attach; the legacy units around it keep their session.
+[[gnu::noinline]] bool Runner::skip_absent_pd(const Input& in) {
+    const size_t i = pick();
+    if (i == SIZE_MAX || mode(unit_of(steps_[i])) != Mode::Pd || unit_of(steps_[i]) == unit_ || selfpwr_ || !late_pd_ ||
+        evidence_.num_pdos || caps_now_.valid || in.pd_seen_attach || !dark_wait_.never_dark() ||
+        handover_.outcome != HandoverOutcome::FellBack) return false;
+    K2LOG("[CT] Pd unit skipped: no PD heard on an always-on port\n");
+    replan_pd(caps_now_, in, true);   // no PD source at all: the plan says NoOffer
+    epr_stage_ = 0;
+    for (auto& s : std::span<Step>(steps_.data(), count_)) {
+        if (s.verdict != Verdict::Pending || mode(unit_of(s)) != Mode::Pd) continue;
+        s.verdict = Verdict::Skip; s.reason = Reason::NoOffer;
+        s.measured_mv = static_cast<uint16_t>(std::clamp(in.vbus_mv, 0, 65535)); env_.record(s);
+    }
+    return true;
+}
 // The SCP unit's first row when the FCP unit just ended on a live session that can take it (Chain level 2): FCP and SCP are one
 // ACCP slave, so the SCP reads go out on FCP's session instead of a release, the unit gap and SCP's own strict handshake.
 size_t Runner::fcp_hands_over(const Input& in) const {
@@ -2167,6 +2185,7 @@ void Runner::next(const Input& in) {
     ceil_recover_ = false;   // the release after the stage is over
     // The SVOOC ceiling stage runs once the VOOC family's session is let go: D+/D- free, VBUS back at 5 V, nothing drawn.
     if (ceiling_pending_ && attached_ && !ending_ && !pd_owned_ && !fc_owned_ && safe5(in.vbus_mv) && begin_ceiling(in)) return;
+    skip_absent_pd(in);
     const size_t i = pick();
     if (i != SIZE_MAX && attached_ && !ending_ && unit_of(steps_[i]) == unit_) { index_ = i; request(in); return; }
     // Restart rules, rule 4 (end-of-unit sweep): before the PD unit closes, re-check the Withdrawn rows ONCE against the

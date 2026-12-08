@@ -7552,6 +7552,34 @@ static void test_default_run_on_a_source_without_pd_never_fails_a_pd_row() {
     CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach), 0u);
     CHECK_EQ(count_unit_verdict(r, ct::Unit::Pd, ct::Verdict::Fail), 0u);
 }
+// A USB-A port (output never went dark at a detach) with no PD heard in any attach of the run: the Pd unit skips "no PD" without
+// its own attach, and the legacy units around it share one PD-silent attach. A C port that went dark, PD traffic heard in an attach,
+// a self-powered K2, or a Pd unit before any legacy attach keep the Pd attach.
+static void test_usb_a_without_pd_skips_the_pd_attach() {
+    for (const int arm : {0, 1, 2, 3, 4, 5}) {   // 0 USB-A no PD; 1 C port (goes dark); 2 PD message heard; 3 self-powered; 4 Pd first;
+        Fake f; f.caps.valid = false; f.caps.active_cc = 1; f.never_dark = arm != 1; f.silent_after_rd = true;   // 5 Pd first, no CC at START
+        if (arm == 3) f.in.self_powered = true;
+        if (arm == 5) f.in.no_cc = true;
+        ct::Runner r(f);
+        const auto o = arm >= 4 ? with_units(ct::bit(A::Fcp) | ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2), {ct::Unit::Pd, ct::Unit::Fcp, ct::Unit::Qc2})
+                                : with_units(ct::bit(A::Fcp) | ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2), {ct::Unit::Fcp, ct::Unit::Pd, ct::Unit::Qc2});
+        CHECK_EQ(int(r.start(f.caps, o, f.in, true)), int(ct::Reason::None));
+        if (arm == 2) { CHECK_EQ(run_until(f, r, [&] { return f.fc_requests >= 1; }, 100000), true); f.in.pd_seen_attach = true; }
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 300000), true);
+        unsigned pd_rows = 0;
+        for (const auto& s : r.steps()) {
+            if (ct::mode(ct::unit_of(s)) != ct::Mode::Pd) { CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass)); continue; }
+            ++pd_rows;
+            CHECK_EQ(int(s.verdict), int(ct::Verdict::Skip));
+            CHECK_EQ(int(s.reason), arm == 3 ? int(s.reason) : int(ct::Reason::NoOffer));
+        }
+        CHECK_EQ(pd_rows > 0, true);
+        if (arm == 2) printf("[DEBUG-c1] seq %.*s\n", int(f.seq.size()), f.seq.data());
+        if (arm == 0) { CHECK_EQ(f.attaches_pd, 1); CHECK_EQ(f.seq.back(), 'P'); CHECK_EQ(f.attaches_legacy, 1); }   // the one Pd attach gives PD back at the end
+        else if (arm == 3) CHECK_EQ(f.holds_pd >= 1, true);
+        else CHECK_EQ(f.attaches_pd >= 2, true);
+    }
+}
 // A source that never lets go of VBUS (a USB-A port, or a run on the measured VBUS): the default plan finishes, a self-powered K2
 // never detaches, and a non-self-powered one does not wait out the long dark window at each unit.
 static void test_always_on_source_never_stalls() {
@@ -9910,7 +9938,7 @@ int main() {
     test_unsafe_clears_when_vbus_is_gone_for_the_debounce();
     test_failed_release_at_low_vbus_is_a_lost_source_not_unsafe();
     test_unsafe_clears_when_vbus_stays_under_vsafe5();
-    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
+    test_pd_attach_without_vbus_or_caps_is_no_reattach(); test_legacy_attach_with_rp_but_no_vbus_cycles_rd_early(); test_start_on_a_port_without_cc_detaches_quickly(); test_first_detach_on_an_always_on_port_without_pd_is_short(); test_default_run_on_a_source_without_pd_never_fails_a_pd_row(); test_usb_a_without_pd_skips_the_pd_attach(); test_release_that_leaves_vbus_up_falls_back_to_an_rd_off(); test_pd_plan_comes_from_the_first_attach(); test_source_gone_in_a_unit_skips_the_remaining_units();
     test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage();
     test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_voltage();
     test_pd_attach_without_any_caps_stays_no_reattach();
