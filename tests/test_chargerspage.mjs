@@ -3,7 +3,7 @@
 // The chargers page (/chargers/): K2Report's index and charger renderers over tests/fixtures/chargers (files as
 // tools/charger_export.py writes them; bench-100w holds two lists, the first with the firmware version and the cable seen and
 // its PD Spec run; desk-65w holds one list from before them; pocket-30w has them only in the card's copy of its PD Spec section,
-// card.pd_spec, with the build hash in fw_hash),
+// card.pd_spec, with the build hash in fw_hash; baseus-140w is a real export whose PDO list sidecar was lost, 47 / 0 / 12 steps on the K2),
 // make site staging them through tools/charger_index.py, and in headless Chrome the index and a charger page at 1280 and 420 px
 // with no layout fault. The Chrome part skips without Chrome.
 import { test, before, after } from "node:test";
@@ -22,16 +22,18 @@ const require = createRequire(import.meta.url);
 const R = require("../tools/web/k2report.js");
 const fx = path.join(root, "tests/fixtures/chargers");
 const load = (s) => JSON.parse(readFileSync(path.join(fx, s, "charger.json"), "utf8"));
-const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ");
 
 test("an index row is read from the file alone, summed over the lists", () => {
-  const f = load("bench-100w"), r = R.chargerRow(f), sum = (a, b) => ({ pass: a.pass + b.pass, fail: a.fail + b.fail, skip: a.skip + b.skip });
+  const f = load("bench-100w"), r = R.chargerRow(f), st = R.stepTally(f.lists[0].steps, f.lists[0].card), sp = f.lists[0].pdspec.tally;
   assert.equal(r.name, "Bench 100W");
   assert.equal(r.lists, 2);
   assert.equal(r.fw, "1.4.2-3-abcd1234");
   assert.equal(r.exported, "2026-12-08", "the newest export");
-  assert.deepEqual(r.test, sum(R.groupTally(f.lists[0].card), R.groupTally(f.lists[1].card)));
-  assert.deepEqual(r.spec, { pass: f.lists[0].pdspec.tally.pass, fail: f.lists[0].pdspec.tally.fail, skip: f.lists[0].pdspec.tally.skip });
+  assert.equal(f.lists[1].steps, null, "list 2 holds no steps");
+  assert.deepEqual(r.test, { pass: st.pass, caution: st.caution, fail: st.fail, skip: st.skip, unverified: 0 }, "steps of the lists that hold them");
+  assert.equal(r.noSteps, 1);
+  assert.deepEqual(r.spec, { pass: sp.pass, caution: 0, fail: sp.fail, skip: sp.skip, unverified: sp.unverified || 0 });
   assert.equal(R.chargerRow(load("desk-65w")).fw, load("desk-65w").lists[0].card.fw, "an old card shows its build hash");
 });
 
@@ -88,6 +90,103 @@ test("every value from the file is escaped", () => {
   assert.match(h, /1\.0&lt;b&gt;/);
 });
 
+// ---- the Baseus 140W export (tests/fixtures/chargers/baseus-140w) ----------------------------------------------------------
+test("the charger-test counts are the K2's Results header: steps, the never-offered row apart; PD Spec counts checks", () => {
+  const f = load("baseus-140w"), e = f.lists[0], st = R.stepTally(e.steps, e.card);
+  assert.deepEqual(st, { pass: 47, caution: 0, fail: 0, skip: 12, listed: 0, none: 1, steps: 60 }, "47 / 0 / 12 as the run reported, SPR AVS not offered");
+  const r = R.chargerRow(f);
+  assert.deepEqual(r.test, { pass: 47, caution: 0, fail: 0, skip: 12, unverified: 0 });
+  for (const n of [false, true]) {
+    const t = text(R.chargersHtml([{ slug: "baseus-140w", file: f }], { narrow: n }));
+    assert.match(t, /47 pass 0 fail 12 skip/);
+    assert.match(t, /34 pass 3 fail 9 skip 2 note/, "the notes are counted too");
+    assert.match(t, n ? /test steps spec checks/i : /charger test steps PD Spec checks/i, "the unit is in the header");
+  }
+  const h = text(R.chargerHtml(f, {}));
+  assert.match(h, /47 pass 0 fail 12 skip Counted in steps, as on the K2; 1 not offered/);
+  assert.match(h, /34 pass 3 fail 9 skip 2 note Counted in checks/);
+  assert.doesNotMatch(h, /\b4 pass 0 fail 5 skip/, "never the group count");
+  const rows = R.stepRows(e.steps), avs = rows.filter((x) => x.reason === "not offered");
+  assert.equal(avs.length, 1, "the SPR AVS row reads not offered");
+  assert.equal(avs[0].verdict, "none");
+  assert.equal(rows.filter((x) => x.verdict === "skip").length, 12, "the table's skips are the head's");
+});
+
+test("a caution, a capped fail and a deviating sweep count as on the K2; a record without steps counts groups, named so", () => {
+  const e = structuredClone(load("baseus-140w").lists[0]);
+  const at = (alg, pos, mv) => e.steps.findIndex((s) => s.alg === alg && s.pos === pos && s.mv === mv);
+  e.steps[at(1, 4, 20000)].verdict = 3; e.steps[at(1, 4, 20000)].reason = require("../tools/web/k2proto.js").TEST_REASONS.indexOf("capped below target");
+  e.card.ranges[0].sweep.worst_mv = -150;   // PPS 5-11V: the pos 5 sweep and its parts read caution
+  const st = R.stepTally(e.steps, e.card);
+  assert.equal(st.fail, 1, "a capped step is a fail");
+  assert.equal(st.caution, 1, "the sweep past 100 mV is a caution");
+  assert.equal(st.pass, 45);
+  const h = R.cardReportHtml(e.card, { cardSteps: e.steps });
+  assert.match(text(h), /45 pass 1 caution 1 fail 12 skip/);
+  assert.match(text(R.cardReportHtml(e.card, {})), /Counted in groups: no steps recorded/);
+});
+
+test("offers come from the steps when the list sidecar is gone, proven by the card's fingerprint, else say what is missing", () => {
+  const f = load("baseus-140w");
+  let t = text(R.chargerHtml(f, {}));
+  assert.match(t, /Offers source the steps The card's PDO list was not recorded; these are the raw words its steps carry\. PDOs 1-6 match the card's fingerprint; PDO 7 is the empty slot before EPR\. The PD Spec run stores no PDO words\./);
+  assert.match(t, /Offers 9 PDOs/);
+  assert.match(t, /Fingerprint F9B73CB9/);
+  for (const w of ["0A81912C", "C9A43264", "0008C1F4", "D230968C"]) assert.ok(t.includes(w), w);
+  assert.doesNotMatch(t, /holds no PDO list/);
+  const g = structuredClone(f);
+  g.lists[0].steps = g.lists[0].steps.filter((s) => s.pos !== 2);
+  t = text(R.chargerHtml(g, {}));
+  assert.match(t, /PDO 2, 7: no step asked for them\./, "without the proof the padding slot is unknown too");
+  assert.match(t, /Offers 7 of 9 PDOs/);
+  assert.match(t, /Caps rules not judged Not judged: the list is incomplete/);
+  const h = structuredClone(f);
+  h.lists[0].card.fp = "00000000";
+  assert.match(text(R.chargerHtml(h, {})), /PDO 7: no step asked for it\./);
+  const c = structuredClone(f), s5 = c.lists[0].steps.find((s) => s.pos === 5);
+  c.lists[0].steps.push({ ...s5, pdo: s5.pdo ^ 1 });
+  t = text(R.chargerHtml(c, {}));
+  assert.match(t, /PDO 5: the steps carry two words, so unknown\. PDO 7: no step asked\./, "two words for one place are never merged");
+  assert.match(t, /Caps rules not judged/);
+  const k = structuredClone(f);
+  k.lists[0].steps = k.lists[0].steps.filter((s) => !s.pos);
+  assert.match(text(R.chargerHtml(k, {})), /Offers not recorded The card holds no PDO list and no step carries a PDO word\. The PD Spec run stores no PDO words\./);
+});
+
+test("inside a list the charger is named once: the list header, not the card's own heading", () => {
+  const f = load("baseus-140w"), h = R.chargerHtml(f, {});
+  assert.equal((h.match(/class="(?:r-chn1|k-id1)">[^<]*Baseus/g) || []).length, 1, "the page heading only");
+  assert.doesNotMatch(h, /class="k-id1">Baseus 140W</, "the K2's own title is not a heading");
+  assert.match(text(h), /deep run, PD 3\.x 140W XIAOMI, 9 PDOs/, "the card's facts stay");
+  assert.match(R.cardReportHtml(f.lists[0].card, { cardSteps: f.lists[0].steps }), /class="k-id1">Baseus 140W</, "a lone card keeps its heading");
+});
+
+test("the user's facts: Brand Model, the model number, link and label photo in the header, each list's port, cable and notes", () => {
+  const f = load("baseus-140w");
+  f.meta.link = "https://www.example.com/fh22?ref=1";
+  const h = R.chargerHtml(f, { base: "baseus-140w/" }), t = text(h);
+  assert.equal(R.chargerRow(f).name, "Baseus EnerFill FH22 2C1A 140W");
+  assert.match(t, /Baseus EnerFill FH22 2C1A 140W E01255, 2717:0000, PD 3\.2, best 140W, 1 list, port C1/);
+  assert.match(h, /<a class="r-photo" href="baseus-140w\/label\.png" target="_blank"><img src="baseus-140w\/label\.png" alt="Label of the charger"/);
+  assert.match(h, /<a class="r-lnk" href="https:\/\/www\.example\.com\/fh22\?ref=1" rel="noopener noreferrer nofollow" target="_blank">example\.com<\/a>/);
+  assert.match(t, /Test setup as the tester told it Port Port C1, other ports idle Cable used Anker 240W USB-C \(EPR 5A 50V\) Notes USB-A port carries Xiaomi HyperCharge 11V 4A/);
+  f.lists[0].meta = { port: "C2", other_ports: true, other_ports_what: "A1 phone" };
+  assert.match(text(R.chargerHtml(f, {})), /Port C2, other ports loaded: A1 phone Cable used not given/);
+  for (const n of [false, true]) assert.match(text(R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }], { narrow: n })), /Baseus EnerFill FH22 2C1A 140W .*port C1/);
+  const old = text(R.chargerHtml(load("desk-65w"), {}));
+  assert.match(old, /Name from the K2: the tester gave no brand or model/);
+  assert.match(old, /Test setup not given No port, cable or notes were given for this list/);
+});
+
+test("hostile facts reach the page inert: escaped text, no non-https link, no photo outside the folder", () => {
+  const f = load("baseus-140w");
+  f.meta = { brand: "<script>alert(1)</script>", model: '"><img src=x onerror=alert(1)>', link: "javascript:alert(1)", photo: "../../evil.png" };
+  f.lists[0].meta = { port: "<b>C1</b>", cable_used: "<i>x</i>", notes: "<svg onload=alert(1)>", other_ports: true, other_ports_what: "<u>A1</u>" };
+  const h = R.chargerHtml(f, { base: "x/" }) + R.chargersHtml([{ slug: "x", file: f }]);
+  assert.doesNotMatch(h, /<script|<img src=x|<svg onload|<b>C1|<i>x|<u>A1|javascript:|evil\.png/);
+  assert.match(h, /&lt;script&gt;/);
+});
+
 let site = null;
 before(() => {
   mkdirSync(path.join(root, "runs"), { recursive: true });
@@ -101,29 +200,41 @@ after(() => { if (site) rmSync(site, { recursive: true, force: true }); });
 test("make site stages the page, its scripts and every charger with the slug list", () => {
   const out = path.join(site, "out"), page = readFileSync(path.join(out, "chargers/index.html"), "utf8");
   for (const m of page.matchAll(/(?:src|href)="([^"#:]+)"/g)) assert.ok(existsSync(path.join(out, "chargers", m[1])), m[1] + " is not staged");
-  assert.deepEqual(JSON.parse(readFileSync(path.join(out, "chargers/index.json"), "utf8")), { chargers: ["bench-100w", "desk-65w", "pocket-30w"] });
+  assert.deepEqual(JSON.parse(readFileSync(path.join(out, "chargers/index.json"), "utf8")), { chargers: ["baseus-140w", "bench-100w", "desk-65w", "pocket-30w"] });
   assert.deepEqual(JSON.parse(readFileSync(path.join(out, "chargers/desk-65w/charger.json"), "utf8")), load("desk-65w"));
   assert.match(page, /connect-src 'self'/, "the page fetches its JSON");
 });
 
 const skip = findChrome() ? false : "no chrome";
-test("/chargers/ draws the index and a charger page without layout faults", { skip, timeout: 120000 }, async () => {
+// No table cell clips its text (the cells hide their overflow, so the layout check cannot see it) and the page does not scroll sideways.
+const CLIPPED = '(function(){var o=[];document.querySelectorAll(".r-tb > .r-td, .r-tb > .r-th").forEach(function(e){if(e.offsetParent&&e.scrollWidth>e.clientWidth+1)o.push(e.textContent.trim().slice(0,30))});' +
+  'if(document.documentElement.scrollWidth>innerWidth+1)o.push("page");return o})()';
+test("/chargers/ draws the index and a charger page without layout faults", { skip, timeout: 180000 }, async () => {
   const srv = await serve(path.join(site, "out"));
   const ready = 'document.getElementById("c-report").innerHTML.length > 0';
   try {
-    for (const w of [1280, 420]) {
+    for (const w of [1280, 1024, 420]) {
       const page = await launch({ width: w, height: 900 });
       try {
         await page.size(w, 900);
         await page.goto(srv.url + "/chargers/");
-        await page.until('document.querySelectorAll("#c-report a.r-lnk").length === 3', 8000, "the index at " + w);
+        await page.until('document.querySelectorAll("#c-report a.r-lnk").length === 4', 8000, "the index at " + w);
         await sleep(150);
         assert.deepEqual(await page.eval(MEASURE), [], "index at " + w);
-        await page.eval('document.querySelector("#c-report a.r-lnk").click()');
+        assert.deepEqual(await page.eval(CLIPPED), [], "index cells at " + w);
+        await page.goto(srv.url + "/chargers/?c=baseus-140w");
+        await page.until(ready + ' && /Offers source/.test(document.getElementById("c-report").textContent)', 8000, "baseus-140w at " + w);
+        await sleep(150);
+        assert.deepEqual(await page.eval(MEASURE), [], "baseus-140w at " + w);
+        assert.deepEqual(await page.eval(CLIPPED), [], "baseus-140w cells at " + w);
+        await page.goto(srv.url + "/chargers/");
+        await page.until('document.querySelectorAll("#c-report a.r-lnk").length === 4', 8000, "the index again at " + w);
+        await page.eval('document.querySelector("#c-report a.r-lnk[href=\'?c=bench-100w\']").click()');
         await page.until(ready + ' && /List 2/.test(document.getElementById("c-report").textContent)', 8000, "bench-100w at " + w);
         await sleep(150);
         assert.equal(await page.eval("document.getElementById('c-name').textContent"), "Bench 100W");
         assert.deepEqual(await page.eval(MEASURE), [], "bench-100w at " + w);
+        assert.deepEqual(await page.eval(CLIPPED), [], "bench-100w cells at " + w);
         await page.goto(srv.url + "/chargers/?c=../r");
         await page.until('!document.getElementById("c-problem").hidden', 4000, "a bad slug");
         await page.goto(srv.url + "/chargers/?c=nope");

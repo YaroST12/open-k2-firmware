@@ -3,37 +3,65 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Merge a charger file the dashboard's Publish button saved into docs/charger-tests/<slug>/charger.json (the site's /chargers/
 // page), with the rules of the charger-submission workflow (tools/web/chargerfile.js): an entry replaces its own list (same
-// fingerprint), adds a sibling list of the same charger; another charger of the same title gets <slug>-2, -3...; with --slug the
-// folder is fixed and another charger's file is refused unless --force starts it over.
+// fingerprint), adds a sibling list of the same charger; a charger already in a folder keeps it; a new one is named from
+// --brand + --model, else the card title, another charger of the same name getting <slug>-2, -3...; with --slug the folder is
+// fixed and another charger's file is refused unless --force starts it over. The flags of tools/charger_export.py add what the K2
+// cannot know: a given flag replaces its field (the charger's meta; the list meta goes to every list of the saved file).
 //   node tools/charger_export.mjs <saved.json> [--slug baseus-140w] [--force] [--out-dir docs/charger-tests]
+//     [--brand B --model M --model-no N --version V --link URL --photo label.png]
+//     [--port C1 --other-ports no|"A1 phone" --cable-used C --notes T]
 import { createRequire } from "node:module";
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const F = require("./web/chargerfile.js");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const USAGE = "usage: charger_export.mjs <saved.json> [--slug s] [--force] [--out-dir d] [--brand B] [--model M] [--model-no N] [--version V] " +
+  "[--link URL] [--photo file] [--port P] [--other-ports no|what] [--cable-used C] [--notes T]";
+const META_FLAGS = { "--brand": "brand", "--model": "model", "--model-no": "model_no", "--version": "version", "--link": "link" };
+const LIST_FLAGS = { "--port": "port", "--cable-used": "cable_used", "--notes": "notes" };
 
 export function main(argv, out = console) {
-  const a = { force: false, outDir: path.join(ROOT, "docs/charger-tests"), slug: null, file: null };
+  const a = { force: false, outDir: path.join(ROOT, "docs/charger-tests"), slug: null, file: null, meta: {}, lm: {}, photo: null };
   for (let i = 0; i < argv.length; i++) {
     const s = argv[i];
     if (s === "--force") a.force = true;
     else if (s === "--slug") a.slug = argv[++i];
     else if (s === "--out-dir") a.outDir = argv[++i];
-    else if (s.startsWith("-") || a.file) { out.error("usage: charger_export.mjs <saved.json> [--slug s] [--force] [--out-dir d]"); return 2; }
+    else if (s === "--photo") a.photo = argv[++i];
+    else if (META_FLAGS[s]) a.meta[META_FLAGS[s]] = argv[++i];
+    else if (LIST_FLAGS[s]) a.lm[LIST_FLAGS[s]] = argv[++i];
+    else if (s === "--other-ports") {
+      const v = String(argv[++i] || "").trim();
+      if (v.toLowerCase() === "yes") { out.error('--other-ports: say which ports were loaded and with what ("A1 phone"), or no'); return 2; }
+      a.lm.other_ports = v.toLowerCase() !== "no";
+      a.lm.other_ports_what = a.lm.other_ports ? v : null;
+    } else if (s.startsWith("-") || a.file) { out.error(USAGE); return 2; }
     else a.file = s;
   }
-  if (!a.file) { out.error("usage: charger_export.mjs <saved.json> [--slug s] [--force] [--out-dir d]"); return 2; }
+  if (!a.file) { out.error(USAGE); return 2; }
   if (a.slug !== null && !F.SLUG.test(a.slug)) { out.error("a slug is lower-case letters, digits and single dashes: baseus-140w"); return 2; }
+  if (a.lm.port !== undefined && F.PORTS.indexOf(a.lm.port) < 0) { out.error("--port: one of " + F.PORTS.join(", ")); return 2; }
+  let photo = null;
+  if (a.photo) {
+    try {
+      if (statSync(a.photo).size > F.PHOTO_MAX) throw new Error("larger than " + (F.PHOTO_MAX >> 20) + " MB");
+      const b = readFileSync(a.photo), t = F.photoType(b);
+      if (!t) throw new Error("not a PNG, JPEG or WebP image");
+      photo = { b, name: "label." + t };
+    } catch (e) { out.error("not written: " + a.photo + ": " + e.message); return 2; }
+  }
   let sub;
   try { sub = JSON.parse(readFileSync(a.file, "utf8")); } catch (e) { out.error(a.file + ": " + e.message); return 1; }
   const errs = F.validate(sub);
   if (errs.length) { out.error(a.file + ": not a charger file:\n  " + errs.join("\n  ")); return 1; }
+  sub = F.applyMeta(sub, a.meta, a.lm, false);
   const read = (s) => { const p = path.join(a.outDir, s, F.FILE); return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : null; };
-  // no --slug: this charger's <slug> or <slug>-N folder, else the first free one (the workflow's rule); --slug: that folder only
-  const at = a.slug ? { slug: a.slug, old: read(a.slug) } : F.place(sub.lists[0], F.slugOf(sub.lists[0].card), read);
+  const all = existsSync(a.outDir) ? readdirSync(a.outDir).filter((s) => F.SLUG.test(s)).sort() : [];
+  // no --slug: the folder that holds this charger, else <base> or <base>-N (the workflow's rule); --slug: that folder only
+  const at = a.slug ? { slug: a.slug, old: read(a.slug) } : F.place(sub.lists[0], F.baseOf(sub), read, all);
   const slug = at.slug, dest = path.join(a.outDir, slug, F.FILE);
   let file = at.old;
   const notes = [];
@@ -44,7 +72,15 @@ export function main(argv, out = console) {
     out.error("not written: " + path.relative(ROOT, dest) + ": " + e.message + ": give --slug, or --force to start it over");
     return 1;
   }
+  file = F.applyMeta(file, Object.assign({}, a.meta, photo ? { photo: photo.name } : {}), null, false);
+  const bad = F.validate(file);
+  if (bad.length) { out.error("not written: " + bad.join("; ")); return 1; }
   mkdirSync(path.dirname(dest), { recursive: true });
+  if (photo) {
+    const old = at.old && at.old.meta && at.old.meta.photo;
+    if (old && old !== photo.name && F.PHOTO.test(old) && existsSync(path.join(a.outDir, slug, old))) rmSync(path.join(a.outDir, slug, old));
+    writeFileSync(path.join(a.outDir, slug, photo.name), photo.b);
+  }
   writeFileSync(dest, JSON.stringify(file, null, 1) + "\n");
   notes.forEach((n) => out.error(n));
   out.log("wrote " + path.relative(ROOT, dest) + ": " + file.lists.length + " list(s)");

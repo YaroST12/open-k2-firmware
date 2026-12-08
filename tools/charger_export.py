@@ -5,6 +5,8 @@
 /chargers/ page.
 
     python3 tools/charger_export.py <card no> [--slug baseus-140w] [--pdspec auto|yes|no] [--force]
+        [--brand B --model M --model-no N --version V --link URL --photo label.png]
+        [--port C1 --other-ports no|"A1 phone" --cable-used C --notes T] [--no-k2]
 
 A charger file holds one entry per exported PDO list (the K2 keeps one card per list: a plain cable, a 5 A cable...): "card"
 (cards show, with its list sidecar), "steps" (cards steps), "deep" (cards deep), "lists" (the list sidecars of every card of the
@@ -12,6 +14,12 @@ same charger, the Lists note), "pdspec" (pd-spec result) and "exported" (the dat
 each part as k2_remote --json reads it. An export replaces the entry of the same list (same fingerprint) or adds one; a file of
 another charger is never touched without --force (which starts the file over). The K2 keeps only its last PD Spec run: auto
 takes it when its fingerprint is this list's, yes takes it anyway; a refresh without one keeps the entry's stored run.
+
+What the K2 cannot know comes from the flags, the same fields as the "Add charger" issue form (tools/web/chargerfile.js):
+the charger's meta (brand, model, model_no, version, link, photo: label.<ext> beside the file) and this list's meta (port,
+other_ports + other_ports_what, cable_used, notes). A given flag replaces its field; the rest stay. --no-k2 writes only the
+flags into the list of card <no> in an existing file. A charger already in a folder keeps it; a new one is named from brand +
+model when given, else from the card's title.
 """
 import argparse
 import datetime
@@ -31,6 +39,115 @@ FILE = "charger.json"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, "docs", "charger-tests")
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+# The user's facts: one rule set with tools/web/chargerfile.js (metaErrors, applyMeta, LINK, photoType); the messages match.
+PORTS = ("Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other")
+META = {"brand": 40, "model": 80, "model_no": 40, "version": 60, "link": 300}
+LIST_META = {"other_ports_what": 160, "cable_used": 160, "notes": 400}
+PHOTO_RE = re.compile(r"^label\.(png|jpg|webp)$")
+PHOTO_MAX = 2 * 1024 * 1024
+LINK_RE = re.compile(r"^https://([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(:\d{1,5})?([/?#][^\s\"'<>`\\]*)?$")
+CTRL = re.compile(r"[\x00-\x1f\x7f]")
+CTRL_MULTI = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
+
+
+def slugify(t):
+    return re.sub(r"[^a-z0-9]+", "-", str(t).lower()).strip("-")
+
+
+def base_of(data):
+    """The folder base: brand + model when the user named the charger, else the K2's title (slug_of)."""
+    m = data.get("meta") or {}
+    s = slugify(m["brand"] + " " + m["model"])[:60].rstrip("-") if m.get("brand") and m.get("model") else ""
+    return s or slug_of(data["lists"][0]["card"])
+
+
+def photo_type(b):
+    if len(b) < 12:
+        return None
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if b[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def meta_errors(data):
+    """The errors of the user's facts in a charger file ([] = ok)."""
+    errs = []
+    def text(o, k, n, at, multi=False):
+        v = o.get(k)
+        if v is None:
+            return
+        if not isinstance(v, str) or not v.strip() or len(v) > n:
+            errs.append(f"{at}.{k}: not a text of 1 to {n} characters")
+            return
+        if (CTRL_MULTI if multi else CTRL).search(v):
+            errs.append(f"{at}.{k}: holds control characters")
+    def keys(o, at, allowed):
+        for k in o:
+            if k not in allowed:
+                errs.append(f"{at}: unknown key {json.dumps(k[:40], ensure_ascii=False)}")
+    m = data.get("meta")
+    if m is not None:
+        if not isinstance(m, dict):
+            errs.append("file.meta: not an object")
+        else:
+            keys(m, "file.meta", list(META) + ["photo"])
+            for k, n in META.items():
+                text(m, k, n, "file.meta")
+            if not m.get("brand") or not m.get("model"):
+                errs.append("file.meta: brand and model are needed")
+            if isinstance(m.get("link"), str) and not LINK_RE.match(m["link"]):
+                errs.append("file.meta.link: not an https link")
+            if m.get("photo") is not None and (not isinstance(m["photo"], str) or not PHOTO_RE.match(m["photo"])):
+                errs.append("file.meta.photo: not label.png, label.jpg or label.webp")
+    for i, e in enumerate(data.get("lists") or ()):
+        lm, at = (e or {}).get("meta"), f"lists[{i}].meta"
+        if lm is None:
+            continue
+        if not isinstance(lm, dict):
+            errs.append(f"{at}: not an object")
+            continue
+        keys(lm, at, ["port", "other_ports"] + list(LIST_META))
+        if lm.get("port") is not None and lm["port"] not in PORTS:
+            errs.append(f"{at}.port: not one of {', '.join(PORTS)}")
+        if lm.get("other_ports") is not None and not isinstance(lm["other_ports"], bool):
+            errs.append(f"{at}.other_ports: not true or false")
+        for k, n in LIST_META.items():
+            text(lm, k, n, at, k == "notes")
+        if lm.get("other_ports") is True and not lm.get("other_ports_what"):
+            errs.append(f"{at}.other_ports_what: say which other ports were loaded")
+        if lm.get("other_ports") is not True and lm.get("other_ports_what"):
+            errs.append(f"{at}.other_ports_what: given, but other ports are not marked loaded")
+    return errs
+
+
+def _compact(o):
+    return {k: v for k, v in (o or {}).items() if v is not None and v != ""}
+
+
+def apply_meta(data, meta, list_meta, whole=False, fps=None):
+    """The file with the user's facts in (chargerfile.js applyMeta): whole replaces the meta (a photo stays when none comes),
+    else each given field replaces its own; list_meta goes to the lists whose fingerprint is in fps (all when None)."""
+    out = json.loads(json.dumps(data))
+    m = _compact(meta)
+    if m:
+        old = out.get("meta") or {}
+        out["meta"] = dict(m) if whole else {**old, **m}
+        if whole and not m.get("photo") and old.get("photo"):
+            out["meta"]["photo"] = old["photo"]
+    lm = _compact(list_meta)
+    if lm:
+        for e in out["lists"]:
+            if fps is not None and fp_hex(e["card"].get("fp")) not in fps:
+                continue
+            e["meta"] = dict(lm) if whole else {**(e.get("meta") or {}), **lm}
+            if not whole and lm.get("other_ports") is False:
+                e["meta"].pop("other_ports_what", None)   # --other-ports no clears the old "which"
+    return out
 
 
 def slug_of(card):
@@ -120,11 +237,17 @@ def merge(entry, path, force=False):
             if entry["pdspec"] is None and e.get("pdspec") and same_list(entry["card"], e["pdspec"]):
                 entry["pdspec"] = e["pdspec"]
                 note = "kept the PD Spec run already in the file"
+            if "meta" not in entry and "meta" in e:
+                entry["meta"] = e["meta"]   # a re-export keeps the list's test setup
             olds[i] = entry
             break
     else:
         olds.append(entry)
-    return {"format": FORMAT, "lists": olds}, note
+    out = {"format": FORMAT}
+    if "meta" in old:
+        out["meta"] = old["meta"]   # the user's facts stay with the charger
+    out["lists"] = olds
+    return out, note
 
 
 def write(data, slug, out_dir=OUT_DIR):
@@ -151,11 +274,72 @@ def build_parser():
     p.add_argument("--out-dir", default=OUT_DIR)
     p.add_argument("--force", action="store_true", help="start the charger file over, even one that holds another charger")
     p.add_argument("--path", help="the K2's HID path (default: the first K2 found)")
+    p.add_argument("--no-k2", action="store_true", help="write only the flags below into the list of card <no> in the --slug file")
+    g = p.add_argument_group("the charger (what the K2 cannot know)")
+    g.add_argument("--brand")
+    g.add_argument("--model", help="the model name: \"EnerFill FH22 2C1A 140W\"")
+    g.add_argument("--model-no", help="the model number printed on it")
+    g.add_argument("--version", help="the hardware / firmware version printed on it")
+    g.add_argument("--link", help="a storefront or maker page, https only")
+    g.add_argument("--photo", help="a label photo (PNG, JPEG or WebP, at most 2 MB), stored as label.<ext> beside the file")
+    g = p.add_argument_group("this list's test")
+    g.add_argument("--port", choices=PORTS)
+    g.add_argument("--other-ports", help="'no', or which other ports were loaded and with what: \"A1 phone\"")
+    g.add_argument("--cable-used")
+    g.add_argument("--notes")
     return p
+
+
+def flag_meta(a):
+    """The charger meta and the list meta the flags give (None for a flag not given). --other-ports: "no" or what was loaded."""
+    meta = {"brand": a.brand, "model": a.model, "model_no": a.model_no, "version": a.version, "link": a.link}
+    lm = {"port": a.port, "cable_used": a.cable_used, "notes": a.notes}
+    if a.other_ports is not None:
+        no = a.other_ports.strip().lower() == "no"
+        if a.other_ports.strip().lower() == "yes":
+            raise ValueError("--other-ports: say which ports were loaded and with what (\"A1 phone\"), or no")
+        lm.update(other_ports=not no, other_ports_what=None if no else a.other_ports)
+    return meta, lm
+
+
+def read_photo(path):
+    with open(path, "rb") as f:
+        b = f.read(PHOTO_MAX + 1)
+    if len(b) > PHOTO_MAX:
+        raise ValueError(f"{path}: larger than {PHOTO_MAX >> 20} MB")
+    t = photo_type(b)
+    if not t:
+        raise ValueError(f"{path}: not a PNG, JPEG or WebP image")
+    return b, t
+
+
+def folder_of(entry, out_dir):
+    """The folder that already holds this charger by a fingerprint (a charger id is one K2's own number), or None."""
+    _, fps = charger_keys(entry)
+    if not os.path.isdir(out_dir):
+        return None
+    for s in sorted(os.listdir(out_dir)):
+        p = os.path.join(out_dir, s, FILE)
+        if not SLUG_RE.match(s) or not os.path.isfile(p):
+            continue
+        with open(p) as f:
+            old = json.load(f)
+        for e in old.get("lists") or ():
+            if fps & charger_keys(e)[1]:
+                return s
+    return None
 
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
+    try:
+        meta, lm = flag_meta(a)
+        photo = read_photo(a.photo) if a.photo else None
+    except (ValueError, OSError) as e:
+        print(f"not written: {e}", file=sys.stderr)
+        return 2
+    if a.no_k2:
+        return offline(a, meta, lm, photo)
     try:
         with k2_lock.hold():
             link = kr.RemoteLink(kr.open_transport(a.path), 1.0)
@@ -166,17 +350,76 @@ def main(argv=None):
     except (kr.CardsFailed, kr.RemoteError) as e:
         print(f"cannot read card {a.no}: {e}", file=sys.stderr)
         return 1
-    slug = a.slug or slug_of(entry["card"])
+    # --slug, else the folder that holds this charger, else brand + model (a new charger), else the card's title
+    slug = a.slug or folder_of(entry, a.out_dir) or base_of(apply_meta({"lists": [entry]}, meta, None))
     try:
         data, kept = merge(entry, os.path.join(a.out_dir, slug, FILE), a.force)
     except Refused as e:
         print(f"not written: {e}", file=sys.stderr)
         return 1
+    data = apply_meta(data, meta, lm, False, {fp_hex(entry["card"].get("fp"))})
+    if photo:
+        data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
+    errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
+    if errs:
+        print("not written: " + "; ".join(errs), file=sys.stderr)
+        return 1
+    if photo:
+        put_photo(data, slug, a.out_dir, photo, old_meta(os.path.join(a.out_dir, slug, FILE)))
     path = write(data, slug, a.out_dir)
     for n in (note, kept):
         if n:
             print(n, file=sys.stderr)
     print(f"wrote {os.path.relpath(path, ROOT)}: {len(data['lists'])} list(s)" + (", this one with its PD Spec run" if entry["pdspec"] else ""))
+    return 0
+
+
+def old_meta(path):
+    if not os.path.isfile(path):
+        return {}
+    with open(path) as f:
+        return json.load(f).get("meta") or {}
+
+
+def put_photo(data, slug, out_dir, photo, old):
+    """label.<ext> beside the file (data already names it); the old label of another type there is removed."""
+    b, t = photo
+    d = os.path.join(out_dir, slug)
+    os.makedirs(d, exist_ok=True)
+    name, was = f"label.{t}", old.get("photo")
+    if was and was != name and PHOTO_RE.match(was) and os.path.isfile(os.path.join(d, was)):
+        os.remove(os.path.join(d, was))
+    with open(os.path.join(d, name), "wb") as f:
+        f.write(b)
+
+
+def offline(a, meta, lm, photo):
+    """--no-k2: the flags into an existing file, the list of card <no>; nothing is read from a K2."""
+    if not a.slug:
+        print("not written: --no-k2 needs --slug", file=sys.stderr)
+        return 2
+    path = os.path.join(a.out_dir, a.slug, FILE)
+    if not os.path.isfile(path):
+        print(f"not written: no {os.path.relpath(path, ROOT)}", file=sys.stderr)
+        return 1
+    with open(path) as f:
+        data = json.load(f)
+    fps = {fp_hex(e["card"].get("fp")) for e in data.get("lists") or () if e["card"].get("no") == a.no}
+    if not fps:
+        print(f"not written: no list of card {a.no} in {os.path.relpath(path, ROOT)}", file=sys.stderr)
+        return 1
+    was = data.get("meta") or {}
+    data = apply_meta(data, meta, lm, False, fps)
+    if photo:
+        data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
+    errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
+    if errs:
+        print("not written: " + "; ".join(errs), file=sys.stderr)
+        return 1
+    if photo:
+        put_photo(data, a.slug, a.out_dir, photo, was)
+    write(data, a.slug, a.out_dir)
+    print(f"wrote {os.path.relpath(path, ROOT)}: meta of card {a.no}")
     return 0
 
 

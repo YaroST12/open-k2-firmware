@@ -26,6 +26,13 @@ let tmp;
 before(() => { mkdirSync(path.join(root, "runs"), { recursive: true }); tmp = mkdtempSync(path.join(root, "runs", "submission-test-")); });
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
+// desk-65w with its own fingerprint: the bench-100w fixture shares 1A2B3C4D with the real desk-65w, which makes them one charger
+function deskSeed() {
+  const f = JSON.parse(fx("desk-65w"));
+  f.lists[0].card.fp = "0D35C065"; f.lists[0].lists = [];
+  if (f.lists[0].card.list) { f.lists[0].card.list.fp = 0x0D35C065; f.lists[0].card.list.sid = 98; }
+  return f;
+}
 function gitIn(dir, args) { return execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim(); }
 // a bare origin with main holding one published charger (desk-65w), and a clone the workflow works in
 function repo(name) {
@@ -33,7 +40,7 @@ function repo(name) {
   gitIn(tmp, ["init", "-q", "--bare", "-b", "main", o]);
   gitIn(tmp, ["init", "-q", "-b", "main", seed]);
   mkdirSync(path.join(seed, "docs/charger-tests/desk-65w"), { recursive: true });
-  writeFileSync(path.join(seed, "docs/charger-tests/desk-65w/charger.json"), fx("desk-65w"));
+  writeFileSync(path.join(seed, "docs/charger-tests/desk-65w/charger.json"), JSON.stringify(deskSeed()));
   gitIn(seed, ["add", "."]);
   gitIn(seed, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "seed"]);
   gitIn(seed, ["push", "-q", o, "main"]);
@@ -54,6 +61,12 @@ function world(dir, files, comments = [], perm = "write") {
   return { calls, comments, api, download, git: gitf, root: dir, repo: REPO };
 }
 const issue = (body, extra = {}) => Object.assign({ number: 7, state: "open", body, labels: [{ name: S.LABEL }] }, extra);
+// The issue body GitHub writes for the form (FORM labels, "_No response_" for an empty field); o overrides a field by id.
+const form = (url, o = {}) => {
+  const v = Object.assign({ file: url, brand: "Bench", model: "100W", port: "C1", other_ports: "No" }, o);
+  return S.FORM.map(([id, label]) => "### " + label + "\n\n" + (v[id] || "_No response_")).join("\n\n");
+};
+const FACTS = { meta: { brand: "Bench", model: "100W" }, list: { port: "C1", other_ports: false } };
 const said = (w) => w.calls.filter((c) => c[0] === "POST" && c[1].endsWith("/comments")).map((c) => c[2].body);
 
 test("attachment links: the current and the older form, this repo only, deduplicated", () => {
@@ -70,10 +83,11 @@ test("comment values are inert: no backtick, newline, HTML or mention leaves the
 
 test("opened: a preview comment with the facts and the file's sha256, nothing written", async () => {
   const r = repo("open"), buf = fx("bench-100w"), w = world(r.dir, { [URL1]: buf });
-  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue("file: " + URL1), sender: { login: "anyone" } } }));
+  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1)), sender: { login: "anyone" } } }));
   assert.equal(out.preview, true);
   const [c] = said(w);
-  for (const s of ["Bench 100W", "Lists: 2", "1.4.2-3-abcd1234", "sha256=" + sha(buf), "docs/charger-tests/bench-100w/charger.json", "new file", "Exported: `2026-12-08`"])
+  for (const s of ["Bench 100W", "Lists: 2", "1.4.2-3-abcd1234", "File sha256: `" + sha(buf), "docs/charger-tests/bench-100w/charger.json", "new file", "Exported: `2026-12-08`",
+                   "Brand: `Bench`", "Port tested: `C1`", "Other ports: idle", "Cable used: none", "Label photo: none"])
     assert.ok(c.includes(s), s + " in\n" + c);
   assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")));
   assert.equal(w.calls.filter((c) => c[0] !== "POST").length, 0, "no other API call");
@@ -86,7 +100,7 @@ test("a bad file, no file, two files: an error comment", async () => {
                  [URL1, { [URL1]: Buffer.from("{not json") }, /not JSON/], [URL1, {}, /did not download/]];
   for (const [body, files, re] of cases) {
     const w = world(r.dir, files);
-    const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "edited", issue: issue(body), sender: { login: "a" } } }));
+    const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "edited", issue: issue(form(body)), sender: { login: "a" } } }));
     assert.equal(out.preview, false);
     assert.match(said(w)[0], re);
     assert.doesNotMatch(said(w)[0], /<script>/);
@@ -101,7 +115,7 @@ test("another charger with the same title goes to <slug>-2, its sibling list fol
     return { format: 2, lists: [e] };
   };
   const publish = async (f) => {
-    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(URL1), sender: { login: "maint" } };
+    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(form(URL1, { brand: "Desk", model: "65W" })), sender: { login: "maint" } };
     const pv = await S.run(Object.assign(w, { mode: "preview", event: Object.assign({ action: "opened" }, ev) }));
     assert.equal(pv.preview, true, said(w)[0]);
     assert.equal((await S.run(Object.assign(w, { mode: "commit", event: Object.assign({ action: "labeled", label: { name: S.APPROVED } }, ev) }))).committed, true);
@@ -114,14 +128,15 @@ test("another charger with the same title goes to <slug>-2, its sibling list fol
   assert.match(p2, /desk-65w-2\/charger\.json`, adds list/);
   const show = (s) => JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/" + s + "/charger.json"]));
   assert.deepEqual(show("desk-65w-2").lists.map((e) => e.card.fp), ["0BADBEEF", "0BADBEE2"]);
-  assert.deepEqual(show("desk-65w"), JSON.parse(fx("desk-65w")), "the first charger untouched");
-  const p3 = await publish(JSON.parse(fx("desk-65w")));   // the first charger again: its own folder
+  assert.deepEqual(show("desk-65w"), deskSeed(), "the first charger untouched");
+  assert.deepEqual(show("desk-65w-2").meta, { brand: "Desk", model: "65W" });
+  const p3 = await publish(deskSeed());   // the first charger again: its own folder
   assert.match(p3, /desk-65w\/charger\.json`, replaces list/);
 });
 
 test("approved: merged on the latest main, pushed, commented, closed, pages dispatched", async () => {
   const r = repo("ok"), buf = fx("bench-100w"), w = world(r.dir, { [URL1]: buf });
-  const ev = (action, extra) => Object.assign({ action, issue: issue(URL1), sender: { login: "maint" } }, extra);
+  const ev = (action, extra) => Object.assign({ action, issue: issue(form(URL1)), sender: { login: "maint" } }, extra);
   await S.run(Object.assign(w, { mode: "preview", event: ev("opened") }));
   // main moves on after the clone: the job must merge on top of it
   const other = path.join(tmp, "ok-other");
@@ -138,7 +153,7 @@ test("approved: merged on the latest main, pushed, commented, closed, pages disp
   assert.deepEqual(gitIn(r.origin, ["show", "--name-only", "--format=", "main"]).split("\n"), ["docs/charger-tests/bench-100w/charger.json"]);
   assert.equal(gitIn(r.origin, ["show", "main~1:README"]), "x", "on top of the newer main");
   const pub = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/bench-100w/charger.json"]));
-  assert.deepEqual(pub, JSON.parse(buf));
+  assert.deepEqual(pub, F.applyMeta(JSON.parse(buf), FACTS.meta, FACTS.list, true), "the file with the form's facts");
   assert.match(said(w).at(-1), new RegExp("commit/" + head));
   assert.ok(w.calls.some((c) => c[0] === "POST" && c[1] === "/actions/workflows/pages.yml/dispatches" && c[2].ref === "main"));
   assert.ok(w.calls.some((c) => c[0] === "PATCH" && c[1] === "/issues/7" && c[2].state === "closed"));
@@ -148,7 +163,7 @@ test("approved adds a sibling list to a published charger", async () => {
   const r = repo("sib"), b = JSON.parse(fx("bench-100w"));
   const first = Buffer.from(JSON.stringify({ format: 2, lists: [b.lists[0]] })), second = Buffer.from(JSON.stringify({ format: 2, lists: [b.lists[1]] }));
   for (const buf of [first, second]) {
-    const w = world(r.dir, { [URL1]: buf }), ev = { issue: issue(URL1), sender: { login: "maint" } };
+    const w = world(r.dir, { [URL1]: buf }), ev = { issue: issue(form(URL1)), sender: { login: "maint" } };
     await S.run(Object.assign(w, { mode: "preview", event: Object.assign({ action: "opened" }, ev) }));
     if (buf === second) assert.match(said(w)[0], /adds list/);
     assert.equal((await S.run(Object.assign(w, { mode: "commit", event: Object.assign({ action: "labeled", label: { name: S.APPROVED } }, ev) }))).committed, true);
@@ -159,7 +174,7 @@ test("approved adds a sibling list to a published charger", async () => {
 
 test("approved refuses: a file swapped after the preview, no preview, a forged preview, no triage, another label", async () => {
   const r = repo("ref"), buf = fx("bench-100w"), head0 = gitIn(r.origin, ["rev-parse", "main"]);
-  const ev = (o) => Object.assign({ action: "labeled", label: { name: S.APPROVED }, issue: issue(URL1), sender: { login: "maint" } }, o);
+  const ev = (o) => Object.assign({ action: "labeled", label: { name: S.APPROVED }, issue: issue(form(URL1)), sender: { login: "maint" } }, o);
   // the preview named another file
   let w = world(r.dir, { [URL1]: buf }, [{ user: { login: S.BOT, type: "Bot" }, body: "<!-- k2-charger-preview sha256=" + "0".repeat(64) + " -->" }]);
   assert.equal((await S.run(Object.assign(w, { mode: "commit", event: ev() }))).committed, false);
@@ -177,7 +192,7 @@ test("approved refuses: a file swapped after the preview, no preview, a forged p
   assert.match((await S.run(Object.assign(w, { mode: "commit", event: ev() }))).skip, /triage/);
   w = world(r.dir, { [URL1]: buf });
   assert.match((await S.run(Object.assign(w, { mode: "commit", event: ev({ label: { name: "bug" } }) }))).skip, /approved/);
-  assert.match((await S.run(Object.assign(w, { mode: "commit", event: ev({ issue: issue(URL1, { labels: [] }) }) }))).skip, /not a charger/);
+  assert.match((await S.run(Object.assign(w, { mode: "commit", event: ev({ issue: issue(form(URL1), { labels: [] }) }) }))).skip, /not a charger/);
   assert.equal(gitIn(r.origin, ["rev-parse", "main"]), head0, "nothing pushed");
 });
 
@@ -189,7 +204,7 @@ test("a refusal does not hide the preview before it; a card the renderer cannot 
   const f = JSON.parse(buf);
   f.lists[0].card.ranges = "x"; f.lists[0].card.groups = 5; f.lists[0].card.brand = 7;   // wrong inner types
   const r = repo("odd"), w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) });
-  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(URL1), sender: { login: "a" } } }));
+  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1)), sender: { login: "a" } } }));
   assert.equal(said(w).length, 1, "one comment, no crash");
   if (!out.preview) assert.match(said(w)[0], /cannot be published/);
 });
@@ -197,7 +212,7 @@ test("a refusal does not hide the preview before it; a card the renderer cannot 
 test("a failed site dispatch still closes the issue and says so", async () => {
   const r = repo("nodispatch"), buf = fx("bench-100w"), w = world(r.dir, { [URL1]: buf }), api = w.api;
   w.api = async (m, p, b) => { if (p.includes("/dispatches")) throw new Error("403"); return api(m, p, b); };
-  const ev = (action, extra) => Object.assign({ action, issue: issue(URL1), sender: { login: "maint" } }, extra);
+  const ev = (action, extra) => Object.assign({ action, issue: issue(form(URL1)), sender: { login: "maint" } }, extra);
   await S.run(Object.assign(w, { mode: "preview", event: ev("opened") }));
   assert.equal((await S.run(Object.assign(w, { mode: "commit", event: ev("labeled", { label: { name: S.APPROVED } }) }))).committed, true);
   assert.match(said(w).at(-1), /did not start/);
@@ -210,4 +225,133 @@ test("the committed file is what chargerfile.merge makes and passes its validato
   assert.equal(c.ok, true);
   assert.deepEqual(F.validate(c.file), []);
   assert.equal(c.slug, F.slugOf(f.lists[0].card));
+});
+
+// ---- the form's fields and the label photo ------------------------------------------------------------------------------------
+const IMG = "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-4968-8776-655443322110";
+const IMG2 = "https://github.com/user-attachments/assets/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const PNG = readFileSync(path.join(root, "tests/fixtures/chargers/baseus-140w/label.png"));
+const JPG = Buffer.concat([Buffer.from([0xFF, 0xD8, 0xFF, 0xE0]), Buffer.alloc(60)]);
+
+test("the form: sections by the form's own labels, _No response_ is empty, a heading twice is an error", () => {
+  const b = form(URL1, { notes: "line 1\n### Not a field\nline 3", model_no: "" }).replace(/\n/g, "\r\n");
+  const f = S.parseForm(b);
+  assert.deepEqual(f.errors, []);
+  assert.equal(f.fields.brand, "Bench");
+  assert.equal(f.fields.model_no, "", "_No response_");
+  assert.equal(f.fields.notes, "line 1\n### Not a field\nline 3", "an unknown heading stays in the value");
+  assert.match(S.parseForm(form(URL1) + "\n\n### Brand\n\nEvil").errors[0], /two "Brand" sections/);
+  for (const h of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    const p = S.parseForm(form(URL1, { notes: "a\n### " + h + "\nb" }));
+    assert.equal(p.fields.notes, "a\n### " + h + "\nb", h + " is no field");
+  }
+  const none = S.formFacts(S.parseForm("just a link " + URL1));
+  for (const l of ["Brand: required", "Model name: required", "Port tested: required", "Other ports loaded during the test: required"]) assert.ok(none.errors.includes(l), l);
+});
+
+test("hostile input in every field: refused with the form's label, nothing written, every value inert in the comment", async () => {
+  const long = (n) => "x".repeat(n + 1), ctl = "a" + String.fromCharCode(7) + "b";
+  const cases = [
+    [{ brand: long(40) }, /Brand: not a text of 1 to 40/], [{ brand: ctl }, /Brand: holds control characters/],
+    [{ model: long(80) }, /Model name: not a text/], [{ model_no: ctl }, /Model number: holds control/], [{ version: long(60) }, /version: not a text/],
+    [{ port: "C9" }, /Port tested: not one of/], [{ port: "C1\nA1" }, /Port tested: not one of/],
+    [{ other_ports: "Maybe" }, /Other ports loaded during the test: not No or Yes/],
+    [{ other_ports: "Yes" }, /Which other ports, and what was on them: say which/],
+    [{ other_ports_what: "A1 phone" }, /given, but other ports are not marked loaded/],
+    [{ cable_used: long(160) }, /Cable used: not a text/], [{ notes: long(400) }, /Notes: not a text/], [{ notes: ctl }, /Notes: holds control/],
+    [{ link: "javascript:alert(1)" }, /Link: not an https link/], [{ link: "http://example.com" }, /Link: not an https link/],
+    [{ link: "https://user:pw@example.com/" }, /Link: not an https link/], [{ link: "https://example.com/a\"onmouseover=x" }, /Link: not an https link/],
+    [{ link: "https://localhost/" }, /Link: not an https link/],
+    [{ photo: "https://evil.example/a.png" }, /Label photo: not a picture dropped into the form/],
+    [{ photo: "![a](" + IMG + ") ![b](" + IMG2 + ")" }, /Label photo: one photo, not 2/],
+  ];
+  const r = repo("hostile");
+  for (const [o, re] of cases) {
+    const w = world(r.dir, { [URL1]: fx("bench-100w") });
+    const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, o)), sender: { login: "a" } } }));
+    assert.equal(out.preview, false, JSON.stringify(o));
+    assert.match(said(w)[0], re, JSON.stringify(o));
+  }
+  // accepted values with markup stay in code spans
+  const w = world(r.dir, { [URL1]: fx("bench-100w") });
+  await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "@admin <img src=x>", model: "a`b [x](javascript:y)", notes: "#1 @someone\n- [ ] x" })), sender: { login: "a" } } }));
+  const c = said(w)[0];
+  assert.match(c, /Brand: `@admin <img src=x>`/);
+  assert.match(c, /Model: `a b \[x\]\(javascript:y\)`/);
+  assert.match(c, /Notes: `#1 @someone - \[ \] x`/);
+  assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")), "nothing written by a preview");
+});
+
+test("the label photo: PNG / JPEG / WebP by its bytes, at most 2 MB, committed as label.<ext>; another type replaces it", async () => {
+  assert.equal(S.checkPhoto(PNG).type, "png");
+  assert.equal(S.checkPhoto(JPG).type, "jpg");
+  assert.equal(S.checkPhoto(Buffer.concat([Buffer.from("RIFF0000WEBP"), Buffer.alloc(8)])).type, "webp");
+  assert.match(S.checkPhoto(Buffer.from("GIF89a" + "x".repeat(20))), /not a PNG, JPEG or WebP/);
+  assert.match(S.checkPhoto(Buffer.from("<svg onload=alert(1)>" + "x".repeat(20))), /not a PNG/);
+  assert.match(S.checkPhoto(Buffer.concat([PNG, Buffer.alloc(S.PHOTO_MAX)])), /larger than 2 MB/);
+  const r = repo("photo"), ev = (body, action, extra) => Object.assign({ action, issue: issue(body), sender: { login: "maint" } }, extra);
+  for (const [img, bad] of [[Buffer.from("not an image at all"), /not a PNG, JPEG or WebP/], [null, /did not download/]]) {
+    const w = world(r.dir, Object.assign({ [URL1]: fx("bench-100w") }, img ? { [IMG]: img } : {}));
+    assert.equal((await S.run(Object.assign(w, { mode: "preview", event: ev(form(URL1, { photo: "![label](" + IMG + ")" }), "opened") }))).preview, false);
+    assert.match(said(w)[0], bad);
+  }
+  const publish = async (img) => {
+    const w = world(r.dir, { [URL1]: fx("bench-100w"), [IMG]: img }), body = form(URL1, { photo: '<img alt="label" src="' + IMG + '">' });
+    assert.equal((await S.run(Object.assign(w, { mode: "preview", event: ev(body, "opened") }))).preview, true, said(w)[0]);
+    assert.match(said(w)[0], /Label photo: `(png|jpg), \d+ KB` as `label\.(png|jpg)`/);
+    assert.equal((await S.run(Object.assign(w, { mode: "commit", event: ev(body, "labeled", { label: { name: S.APPROVED } }) }))).committed, true);
+  };
+  await publish(JPG);
+  assert.deepEqual(gitIn(r.origin, ["show", "--name-only", "--format=", "main"]).split("\n").sort(), ["docs/charger-tests/bench-100w/charger.json", "docs/charger-tests/bench-100w/label.jpg"]);
+  await publish(PNG);
+  const pub = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/bench-100w/charger.json"]));
+  assert.equal(pub.meta.photo, "label.png");
+  assert.ok(gitIn(r.origin, ["show", "main:docs/charger-tests/bench-100w/label.png"]).length > 0);
+  assert.equal(gitIn(r.origin, ["ls-tree", "--name-only", "main", "docs/charger-tests/bench-100w/"]).split("\n").sort().join(","),
+               "docs/charger-tests/bench-100w/charger.json,docs/charger-tests/bench-100w/label.png", "the old label.jpg is gone");
+});
+
+test("the approval binds the fields and the photo: an edit after the preview is refused", async () => {
+  const r = repo("bind"), body = form(URL1, { photo: "![l](" + IMG + ")" });
+  const w = world(r.dir, { [URL1]: fx("bench-100w"), [IMG]: PNG });
+  await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(body), sender: { login: "m" } } }));
+  for (const [b, files] of [[form(URL1, { photo: "![l](" + IMG + ")", brand: "Other" }), { [URL1]: fx("bench-100w"), [IMG]: PNG }],
+                            [body, { [URL1]: fx("bench-100w"), [IMG]: JPG }]]) {
+    const w2 = world(r.dir, files, w.comments.slice());
+    assert.equal((await S.run(Object.assign(w2, { mode: "commit", event: { action: "labeled", label: { name: S.APPROVED }, issue: issue(b), sender: { login: "m" } } }))).committed, false);
+    assert.match(said(w2)[0], /not the one the last preview showed/);
+  }
+});
+
+test("a charger already published keeps its folder; a new one is named from brand + model", async () => {
+  const r = repo("names"), base = JSON.parse(fx("baseus-140w"));
+  delete base.meta;
+  // published first by its K2 name (baseus-140w), then submitted with the real name: same fingerprint, same folder
+  const pub = async (f, o) => {
+    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(form(URL1, o)), sender: { login: "m" } };
+    assert.equal((await S.run(Object.assign(w, { mode: "preview", event: Object.assign({ action: "opened" }, ev) }))).preview, true, said(w)[0]);
+    await S.run(Object.assign(w, { mode: "commit", event: Object.assign({ action: "labeled", label: { name: S.APPROVED } }, ev) }));
+    return said(w)[0];
+  };
+  assert.match(await pub(base, { brand: "Baseus", model: "140W" }), /docs\/charger-tests\/baseus-140w\/charger\.json`, new file/);
+  const p = await pub(base, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255" });
+  assert.match(p, /- Writes: `docs\/charger-tests\/baseus-140w\/charger\.json`, replaces list `F9B73CB9` \(this charger's folder: its fingerprint is there\)\n/);
+  assert.match(p, /- Renames the charger: was `Baseus 140W`/);
+  assert.doesNotMatch(p, /another charger holds/);
+  const f = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-140w/charger.json"]));
+  assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255" }, "the newest submission's facts");
+  const other = structuredClone(base);
+  other.lists[0].card.fp = "0123ABCD"; other.lists[0].card.vid = 0x1234;
+  other.lists[0].steps = other.lists[0].steps.map((s) => Object.assign({}, s, { pdo: s.pdo ? (s.pdo ^ 1) >>> 0 : 0 }));
+  assert.match(await pub(other, { brand: "Acme", model: "Brick 140W" }), /docs\/charger-tests\/acme-brick-140w\/charger\.json`, new file/);
+});
+
+test("the issue form and the parser agree: every label and id, the port options, No / Yes as text", () => {
+  const yml = readFileSync(path.join(root, ".github/ISSUE_TEMPLATE/add-charger.yml"), "utf8");
+  const fields = [...yml.matchAll(/^ {4}id: (\w+)\n {4}attributes:\n {6}label: (.+)$/gm)].map((m) => [m[1], m[2].trim()]);
+  assert.deepEqual(fields, S.FORM, "add-charger.yml ids and labels are tools/charger_submission.mjs FORM, in order");
+  const opts = (id) => yml.split(/\n  - type: /).find((b) => b.includes("id: " + id + "\n")).match(/^ {8}- (.+)$/gm).map((l) => l.replace(/^ {8}- /, ""));
+  assert.deepEqual(opts("port"), F.PORTS);
+  assert.deepEqual(opts("other_ports"), ['"No"', '"Yes"'], "quoted: YAML would read No / Yes as booleans");
+  assert.ok(fields.some(([id]) => id === "cable_used"), "the Publish prefill's field");
 });

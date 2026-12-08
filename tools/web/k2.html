@@ -350,6 +350,7 @@
 .k-cnt-c b { font-size: 28px; letter-spacing: 0; }
 .k-cnt-pass { background: var(--k-ok-t); color: var(--k-ok); }
 .k-cnt-fail { background: var(--k-error); color: var(--k-ink-on-error); }
+.k-cnt-partial { background: var(--k-bg2); color: var(--k-caution); }
 .k-cnt-skip, .k-cnt-plain { background: var(--k-bg2); color: var(--k-dim); }
 .k-slice { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--k-btn-border); border-radius: 6px; color: var(--k-ink); text-decoration: none;
            background: var(--k-btn-bg); box-shadow: var(--k-btn-hi); }
@@ -554,12 +555,26 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-gpn { grid-template-columns: minmax(0, 1fr) 100px; }
 .r-gpn > .r-td:nth-child(2n+3), .r-gpn > .r-td.r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }
 .r-stw { grid-template-columns: 64px 116px 44px 72px 92px 152px 96px 64px 92px minmax(0, 1fr); }
+.r-stw > .r-td:nth-child(10n) { white-space: normal; }   /* the reason wraps in a narrow window, never clipped */
 .r-stn { grid-template-columns: 72px minmax(0, 1fr) 72px 92px; }
-.r-lsw { grid-template-columns: 110px 120px 70px 60px 60px minmax(0, 1fr); }
+.r-lsw { grid-template-columns: 130px 120px 70px 60px 60px minmax(0, 1fr); }
 .r-lsn { grid-template-columns: minmax(0, 1fr) 104px 70px; }
 .r-ofw { grid-template-columns: 44px 100px 110px 120px 80px minmax(0, 1fr) 100px; }
 .r-ofn { grid-template-columns: 36px 100px minmax(0, 1fr); }
-.r-chw { grid-template-columns: minmax(140px, 1fr) 150px 70px 90px 200px 200px 100px 150px; }
+/* the fixed columns fit their widest value (ch: the table's monospace); tallies and long names wrap between whole counts */
+.r-chw { grid-template-columns: minmax(12ch, 1.2fr) calc(9ch + 16px) calc(6ch + 16px) calc(5ch + 16px) minmax(0, 1fr) minmax(0, 1fr) calc(10ch + 16px) minmax(calc(14ch + 16px), auto); }
+.r-chw > .r-td, .r-chw > .r-th { white-space: normal; }
+.r-chw > .r-t0 { overflow-wrap: anywhere; }
+/* VID:PID, PD, best offer, exported, firmware stay one line: the clip check sees a column too narrow */
+.r-chw > .r-td:nth-child(8n+2), .r-chw > .r-td:nth-child(8n+3), .r-chw > .r-td:nth-child(8n+4), .r-chw > .r-td:nth-child(8n+7), .r-chw > .r-td:nth-child(8n) { white-space: nowrap; }
+.r-tly > span { white-space: nowrap; }
+.r-chid { padding: 10px 12px; border-top: 1px solid var(--k-rule); }
+.r-chn1 { font-size: 28px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.r-chn2 { font-size: 12px; color: var(--k-dim); margin-top: 2px; }
+.r-chead { display: flex; align-items: center; gap: 16px; padding: 8px 12px; flex-wrap: wrap; }
+.r-photo img { display: block; max-height: 120px; max-width: 200px; border: 1px solid var(--k-rule); }
+.r-clink { font-size: 14px; }
+.r-clink .r-lnk { overflow-wrap: anywhere; }
 .r-chn { grid-template-columns: minmax(0, 1fr) 118px 118px; }
 .r-chn > .r-td { min-height: 44px; white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; }
 .r-lnk { color: var(--k-focus); text-decoration: none; }
@@ -572,7 +587,7 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-c2w { grid-template-columns: minmax(0, 1fr) 140px 140px 140px; }
 .r-c2n { grid-template-columns: minmax(0, 1fr) 110px 110px; }
 .r-hrw { grid-template-columns: 170px 170px minmax(0, 1fr) 140px 236px; }
-.r-hrw > .r-td:nth-child(5n+3) { white-space: normal; }
+.r-hrw > .r-td:nth-child(5n+3), .r-hrw > .r-td:nth-child(5n+4) { white-space: normal; }
 .r-tb .r-lnk { white-space: normal; overflow-wrap: anywhere; }
 .r-hrn { grid-template-columns: minmax(0, 1fr) 236px; }
 .r-hrn > .r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }
@@ -594,6 +609,7 @@ button.k-bz-bot { position: relative; overflow: hidden; }
   .r-g2, .r-g3, .r-g38 { grid-template-columns: minmax(0, 1fr); }
   .r-ck { grid-template-columns: 56px minmax(0, 1fr) minmax(0, 150px); }
   .r-open .k-kv2 { margin-left: 0; }
+  .r-open .k-kv-row { font-size: 13px; }   /* a walk's place ("APDO 6 500 mV down to 18.0 V") on one line */
   .k-cnt-c { gap: 4px; letter-spacing: 0; }
   .k-cnt-c b { font-size: 20px; }
   .r-vb b, .r-al-h { font-size: 22px; }
@@ -6678,13 +6694,13 @@ var K2Report = (function () {
     var groups = groupsOf(d), focus = o.focus;
     if (!focus) groups.forEach(function (gr) { gr.cs.forEach(function (c) { if (!focus && c.verdict === "fail") focus = c.key; }); });
     var out = qr ? idb("PD Spec run", "from a K2 QR, record v" + d.version + ", " + (d.checks || []).length + " cells") : "";
-    var facts = kv([["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")], ["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
-      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]].concat(o.provenance ? provenanceRows(d, o.provenanceFallback) : []));
+    var facts = kv((o.inList ? [] : [["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")]]).concat([["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
+      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]]).concat(o.provenance ? provenanceRows(d, o.provenanceFallback) : []));   // in a charger's list the heading names it
     var band = d.caps_change ? alertb("caution", "STOPPED", ["Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
       : vband("pass", "PASS", (t.unverified ? t.unverified + " note, " : "") + "no check failed");
-    var left = tally(t, true) + band;
+    var left = tally(t, true) + hint("Counted in checks") + band;
     if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score + " (0 is ideal)")]].concat(
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);
@@ -6883,9 +6899,11 @@ var K2Report = (function () {
   //     spec (a PD Spec decode of this charger, for the caps cells), narrow}
   // A PDO's type as its offer-kind badge; battery, variable and empty stay words.
   function typeHtml(p) { var k = K.pdoKind(p); return k ? K.kindBadgeHtml(k) : esc(p.type); }
+  // o.words may hold null for a position nobody recorded (offers from the steps); o.fp: the card's fingerprint instead of one computed.
   function offersHtml(o) {
-    var n = !!o.narrow, words = o.words || [], pdos = words.map(pdoDecode), pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
-    var fp = words.length ? fingerprint(words, o.rev || 0) : null;
+    var n = !!o.narrow, words = o.words || [], all = words.map(function (w, i) { return w === null ? { pos: i + 1, missing: true } : pdoDecode(w, i); });
+    var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
+    var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(words, o.rev || 0) : null;
     var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
       ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
@@ -6896,12 +6914,14 @@ var K2Report = (function () {
       : eprCap ? "capable, not in this list" : "not offered";
     var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(eprTxt)],
       ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : dim("not read")]]);
-    var rows = pdos.map(function (p) {
+    var rows = all.map(function (p) {
+      if (p.missing) return n ? [esc(p.pos), dim("unknown"), dim("no step asked")] : [esc(p.pos), dim("unknown"), dim("no step asked for it"), "", "", "", ""];
       var ty = typeHtml(p);
       return n ? [esc(p.pos), ty, esc(p.v + " " + p.a)] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
     });
-    var out = g2(n, left, right) + sec("Offers", pdos.length + " PDOs", tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
+    var out = g2(n, left, right) + sec("Offers", gaps ? pdos.length + " of " + all.length + " PDOs" : pdos.length + " PDOs", tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
     if (n && pdos.length) out += sec("Raw words", "PDO 1 to " + pdos.length, rowsHtml(pdos.map(function (p) { return { label: "PDO " + p.pos, value: hex8(p.raw) + (p.flags.length ? ", " + p.flags.join(", ") : "") }; })));
+    if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged: the list is incomplete"));
     var rules = capsRules(pdos, o.spec);
     out += sec("Caps rules", "R3.2 and R3.3, at " + pdp + "W", tbl(n ? "r-run" : "r-ruw", n ? ["rule", "R3.2", "R3.3"] : ["rule", "what it needs", "R3.2", "R3.3", "from"], rules.map(function (r) {
       return n ? [esc(r.rule), vcell(r.r32), vcell(r.r33)] : [esc(r.rule), esc(r.needs), vcell(r.r32), vcell(r.r33), esc(r.from)];
@@ -6953,6 +6973,32 @@ var K2Report = (function () {
     Object.keys(card.groups || {}).forEach(function (k) { var v = card.groups[k].verdict; if (v === "partial") v = "pass"; if (t[v] !== undefined) t[v]++; });
     return t;
   }
+  // The step counts of the K2's Results header (ui_charger_test.cpp counts / skip_cells): pass, caution (a fold, a step-walk miss, a
+  // transition flag, a passing sweep whose worst error passes 100 mV), fail (a capped step too), skip; a Light run's listed rows and a
+  // PD kind never offered (the "No offer" row) are counted apart, as the header leaves them out. null without steps.
+  var SWEEP_PASS_MV = 100;   // result_layout::kSweepPassMv
+  function stepTally(steps, card) {
+    if (!steps || !steps.length) return null;
+    var rows = cardWireRows(steps), t = G().tallyOf(rows), capped = 0, none = 0, dev = 0, worst = {};
+    // The APDO's worst sweep error (result_layout::sweep_worst_mv): each sweep step's range ends at its target, so ranges join by
+    // hi_mv and kind; the parts of one APDO share the worst.
+    rows.forEach(function (r, i) {
+      if (!G().isSweep(r)) return;
+      var avs = /avs/.test(r.protocol);
+      ((card && card.ranges) || []).forEach(function (g) {
+        if (g.hi_mv !== r.target_mv || /AVS/.test(g.alg) !== avs || !g.sweep || g.sweep.worst_mv === undefined) return;
+        worst[steps[i].pos] = Math.max(worst[steps[i].pos] || 0, Math.abs(g.sweep.worst_mv));
+      });
+    });
+    rows.forEach(function (r, i) {
+      if (r.result === "fail" && r.reason === "capped below target") capped++;
+      if (neverOffered(r)) none++;
+      if (r.result === "pass" && G().isSweep(r) && r.reason === "none" && (worst[steps[i].pos] || 0) > SWEEP_PASS_MV) dev++;
+    });
+    return { pass: t.pass - dev, caution: t.capped - capped + dev, fail: t.fail + capped, skip: t.skip, listed: t.noted, none: none, steps: steps.length };
+  }
+  // result_layout::never_offered on a remote row (CtGrid's own test, which tallyOf leaves out).
+  function neverOffered(r) { return r.result === "skip" && r.reason === "not advertised" && !r.pos && r.group === "pd" && !G().isHunt(r); }
   function bestLine(card, max) {
     var b = [];
     var g = card.groups || {};
@@ -7011,6 +7057,15 @@ var K2Report = (function () {
         errBandSvg({ data: g, limits: [100, 300] }, w, 150) + "</div></div>";
     }).join("") + "</div>");
   }
+  // The head's counters: the steps as the K2's Results header counts them, else (a record without steps) the groups, each named.
+  function headTally(card, steps) {
+    var t = stepTally(steps, card), c;
+    if (!t) return tally(groupTally(card)) + hint("Counted in groups: no steps recorded");
+    c = [{ tone: "pass", n: t.pass, word: "pass" }].concat(t.caution ? [{ tone: "partial", n: t.caution, word: "caution" }] : [],
+      [{ tone: "fail", n: t.fail, word: "fail" }, { tone: "skip", n: t.skip, word: "skip" }]);
+    var more = [t.listed ? t.listed + " listed" : "", t.none ? t.none + " not offered" : ""].filter(Boolean).join(", ");
+    return K.tallyHtml(c) + hint("Counted in steps, as on the K2" + (more ? "; " + more : ""));
+  }
   // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, cardSteps (K2CardSteps.decodeSteps: the ResultGrid and the steps
   // table), steps (stepsTable rows, else from cardSteps), step (focused step box html), lists (offersHtml lists), listW (the watts of
   // every list of the charger: the Lists note), actions}
@@ -7018,9 +7073,9 @@ var K2Report = (function () {
     o = o || {};
     var n = !!o.narrow, qr = o.tier === "qr", h = C().header(card);
     var sub = (qr ? "from a K2 QR, " : "") + [card.level ? card.level + " run" : "", h.facts.join(" "), card.pdos ? card.pdos + " PDOs" : ""].filter(Boolean).join(", ");
-    var out = idb(h.title, sub);
+    var out = o.inList ? hint(sub) : idb(h.title, sub);   // in a charger's list the list header names the charger already
     var cab = card.cable || {};
-    var left = tally(groupTally(card)) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card, n ? 2 : 4), false, true) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
+    var left = headTally(card, o.cardSteps) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card, n ? 2 : 4), false, true) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
       ["Handover", esc(card.handover + (card.handover_ms ? ", " + card.handover_ms + " ms" : ""))],
       ["Cable", card.cable_seen ? esc(cableSeenText(card.cable_seen)) || dim("unknown")
         : cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]].concat(
@@ -7213,6 +7268,7 @@ var K2Report = (function () {
                 reason: (reasons && reasons[s.reason]) || "" };
       if (pd) r.rdo = rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
       Object.assign(r, stepExtras(wire, i, deepMi));
+      if (neverOffered(wire[i])) { r.verdict = "none"; r.reason = "not offered"; }   // dim "not offered" as on the K2, never a skip
       r.reading = readingText(r);
       return r;
     });
@@ -7336,7 +7392,7 @@ var K2Report = (function () {
     });
     (A.ranges || []).forEach(function (r, i) { var q = (B.ranges || [])[i]; add(r.alg + " max", r.max_mv, q && q.max_mv, (r.hi_mv - r.lo_mv) || 1); });
     var ta = groupTally(A), tb = groupTally(B);
-    return '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(ta)) + sec("Run B", o.whenB || "", tally(tb)) + "</div>" +
+    return '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(ta) + hint("Counted in groups")) + sec("Run B", o.whenB || "", tally(tb) + hint("Counted in groups")) + "</div>" +
       sec("Charger test", "A against B", tbl(n ? "r-c2n" : "r-c2w", n ? ["level", "A", "B"] : ["level", "A", "B", "A - B"], rows, same));
   }
 
@@ -7391,13 +7447,13 @@ var K2Report = (function () {
   function entryOf(rd, text, source) {
     var d = rd.data || {}, e = { kind: rd.kind, payload: text, source: source || "qr", fp: "", title: "", summary: "" };
     if (rd.kind === "card") {
-      var t = groupTally(d);
+      var st = stepTally(stepsOf(rd), d), t = st || groupTally(d);   // the unit is said: steps when the link carries them, else groups
       e.fp = d.fp || ""; e.charger = C().header(d).title; e.title = "Card #" + d.no + (d.level ? ", " + d.level : "");
-      e.summary = t.pass + " pass " + t.fail + " fail";
+      e.summary = t.pass + (st ? " steps" : " groups") + " pass " + t.fail + " fail";
     } else if (rd.kind === "pdspec") {
       var s = d.tally || {};
       e.title = "PD Spec" + (d.meta && d.meta.revision_text ? ", PD " + d.meta.revision_text : "");
-      e.summary = (s.pass || 0) + " pass " + (s.fail || 0) + " fail";
+      e.summary = (s.pass || 0) + " checks pass " + (s.fail || 0) + " fail";
     } else if (rd.kind === "pdcaps") {
       var words = (d.pdos || []).map(function (p) { return p.raw >>> 0; });
       if (words.length) e.fp = fingerprint(words, d.spec_rev || 0);
@@ -7435,15 +7491,17 @@ var K2Report = (function () {
   // ---- the site's /chargers/ pages: one file per charger (tools/web/chargerfile.js), {lists: [one entry per exported PDO list:
   // card, steps, deep, lists (the sibling list sidecars), pdspec, exported]} ----------------------------------------------------
   function chargerName(card) { return C().title(card).replace(/ N\d+$/, ""); }
-  function tallyText(t, n) {   // narrow: one count per line
-    if (!t) return dim("not run");
-    return [(t.pass || 0) + " pass", t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail", (t.skip || 0) + " skip"]
-      .map(function (x) { return n ? "<div>" + x + "</div>" : x; }).join(n ? "" : " ");
+  // A tally cell: pass, [caution], fail, skip, [note]; one element so the cell's flex keeps the spaces, each count unbroken (narrow: one a line).
+  function tallyText(t, n, none) {
+    if (!t) return dim(none || "not run");
+    var c = [(t.pass || 0) + " pass"].concat(t.caution ? ['<span class="k-u-cau">' + t.caution + " caution</span>"] : [],
+      [t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail", (t.skip || 0) + " skip"], t.unverified ? [t.unverified + " note"] : []);
+    return n ? c.map(function (x) { return "<div>" + x + "</div>"; }).join("") : '<span class="r-tly">' + c.map(function (x) { return "<span>" + x + "</span>"; }).join(" ") + "</span>";
   }
   function addTally(a, b) {
     if (!b) return a;
-    a = a || { pass: 0, fail: 0, skip: 0 };
-    ["pass", "fail", "skip"].forEach(function (k) { a[k] += b[k] || 0; });
+    a = a || { pass: 0, caution: 0, fail: 0, skip: 0, unverified: 0 };
+    ["pass", "caution", "fail", "skip", "unverified"].forEach(function (k) { a[k] += b[k] || 0; });
     return a;
   }
   function listWatts(e) {
@@ -7457,16 +7515,27 @@ var K2Report = (function () {
   // One index row, all read from the file: the first list's K2 title and VID:PID (or brand), its PD revision (the PD Spec run's,
   // else the card's header field), the best offer over the lists, each part's tally summed over the lists, the newest export.
   function chargerRow(f) {
-    var ls = f.lists || [], c = (ls[0] || {}).card || {}, newest = ls[0] || {}, r = { test: null, spec: null, w: 0 };
+    var ls = f.lists || [], c = (ls[0] || {}).card || {}, newest = ls[0] || {}, r = { test: null, spec: null, w: 0, noSteps: 0 };
     ls.forEach(function (e) {
-      r.test = addTally(r.test, groupTally(e.card || {}));
+      var st = stepTally(e.steps, e.card);
+      r.test = addTally(r.test, st);
+      if (!st) r.noSteps++;
       r.spec = addTally(r.spec, e.pdspec ? e.pdspec.tally : null);
       r.w = Math.max(r.w, listWatts(e));
       if ((e.exported || "") > (newest.exported || "")) newest = e;
     });
-    var nc = newest.card || {};
-    return { name: chargerName(c), id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "", rev: ls.length ? listRev(ls[0]) : "",
-             lists: ls.length, w: r.w, test: r.test, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
+    var nc = newest.card || {}, m = f.meta || {}, ports = [];
+    ls.forEach(function (e) { var p = e.meta && e.meta.port; if (p && ports.indexOf(p) < 0) ports.push(p); });
+    // the user's brand + model when the file has them (the form, the host flags), else the K2's title, said so on the page
+    return { name: m.brand && m.model ? m.brand + " " + m.model : chargerName(c), fromK2: !(m.brand && m.model), meta: m, ports: ports, id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "", rev: ls.length ? listRev(ls[0]) : "",
+             lists: ls.length, w: r.w, test: r.test, noSteps: r.test ? r.noSteps : 0, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
+  }
+  function portsText(p) { return p.length ? (p.length === 1 ? "port " : p.length + " ports: ") + p.join(", ") : ""; }
+  // The steps summed over the lists that hold them; a list without steps is said, never summed as zero.
+  function testCell(r, n) {
+    var gap = r.noSteps ? r.noSteps + (r.noSteps === 1 ? " list" : " lists") + " without steps" : "";
+    if (!gap) return tallyText(r.test, n, "no steps");
+    return n ? tallyText(r.test, n) + '<div class="k-dim">' + esc(gap) + "</div>" : "<span>" + tallyText(r.test, n) + ' <span class="k-dim">' + esc(gap) + "</span></span>";
   }
   // list: [{slug, file}] (file null when it did not load); o: {narrow, href(slug)}.
   function chargersHtml(list, o) {
@@ -7476,13 +7545,72 @@ var K2Report = (function () {
     var rows = list.map(function (x) {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
-      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", nl = r.lists > 1 ? r.lists + " lists" : "";
-      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", tallyText(r.test, true), tallyText(r.spec, true)];
-      return [name + (nl ? " " + dim(nl) : ""), r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), tallyText(r.test), tallyText(r.spec),
+      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", nl = [r.lists > 1 ? r.lists + " lists" : "", portsText(r.ports)].filter(Boolean).join(", ");
+      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", testCell(r, true), tallyText(r.spec, true)];
+      return ["<div>" + name + (nl ? '<div class="k-dim">' + esc(nl) + "</div>" : "") + "</div>", r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), testCell(r, false), tallyText(r.spec),
               r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
     });
     return sec("Chargers", list.length + (list.length === 1 ? " charger" : " chargers"), tbl(n ? "r-chn" : "r-chw",
-      n ? ["charger", "charger test", "PD Spec"] : ["charger", "VID:PID", "PD", "best offer", "charger test", "PD Spec", "exported", "firmware"], rows));
+      n ? ["charger", "test steps", "spec checks"] : ["charger", "VID:PID", "PD", "best offer", "charger test steps", "PD Spec checks", "exported", "firmware"], rows));
+  }
+  // The list from the steps' raw words when the card's list sidecar is gone: a step names its PDO by position, so only the positions
+  // some step asked are known. The card's fingerprint (report_card::fingerprint, over the SPR Source_Caps) proves the SPR part whole;
+  // in an EPR list (over 7 objects) the SPR slots after it, up to 7, are then the empty padding. null when no step carries a word.
+  function capsFromSteps(card, steps) {
+    var at = [], clash = [];
+    (steps || []).forEach(function (s) {
+      if (!(s.group === 0 && s.pos > 0 && s.pdo)) return;
+      var w = s.pdo >>> 0, i = s.pos - 1;
+      if (at[i] !== undefined && at[i] !== w && clash.indexOf(s.pos) < 0) clash.push(s.pos);   // two lists in one run: never merged
+      at[i] = w;
+    });
+    clash.forEach(function (p) { delete at[p - 1]; });
+    if (!at.length) return null;
+    var n = Math.max(card.pdos || 0, at.length), spr = 0, fp = String(card.fp || "").toUpperCase();
+    while (spr < Math.min(n, 7) && at[spr] !== undefined) spr++;
+    var whole = !!fp && spr > 0 && [false, true].some(function (alt) { return fingerprint(at.slice(0, spr), card.spec_rev || 0, alt) === fp; });
+    var words = [], missing = [];
+    for (var i = 0; i < n; i++) {
+      if (at[i] !== undefined) words.push(at[i]);
+      else if (whole && n > 7 && i >= spr && i < 7) words.push(0);
+      else { words.push(null); missing.push(i + 1); }
+    }
+    return { words: words, missing: missing, whole: whole, spr: spr, clash: clash };
+  }
+  function listOffersHtml(c, steps, sp, sib, n) {
+    var words = (c.list && c.list.pdos) || [];
+    if (words.length) return offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
+      lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null });
+    var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
+    if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
+    var lost = d.missing.filter(function (p) { return d.clash.indexOf(p) < 0; });
+    var why = d.clash.length ? "PDO " + d.clash.join(", ") + ": the steps carry two words, so unknown." + (lost.length ? " PDO " + lost.join(", ") + ": no step asked." : "")
+      : d.missing.length ? "PDO " + d.missing.join(", ") + ": no step asked for " + (d.missing.length === 1 ? "it" : "them") + "."
+      : d.whole ? "PDOs 1-" + d.spr + " match the card's fingerprint" + (d.words.length > 7 && d.spr < 7 ? "; " + (d.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (d.spr + 1) + "-7 are") + " the empty slot before EPR." : ".")
+      : "Not checked: the card's fingerprint does not match.";
+    return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded; these are the raw words its steps carry. " + why + spec) + "</div>") +
+      offersHtml({ words: d.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null });
+  }
+  // A list's test setup as the user told it (the issue form): the port and the other ports, the cable, notes.
+  function setupHtml(lm) {
+    if (!lm || !Object.keys(lm).length) return sec("Test setup", "not given", hint("No port, cable or notes were given for this list"));
+    var port = lm.port ? "Port " + lm.port : "Port not given";
+    port += lm.other_ports === true ? ", other ports loaded: " + lm.other_ports_what : lm.other_ports === false ? ", other ports idle" : "";
+    return sec("Test setup", "as the tester told it", rowsHtml([{ label: "Port", value: port }, { label: "Cable used", value: lm.cable_used || "not given" }]
+      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : [])));
+  }
+  // The charger header: the user's model number, version, link and label photo, or that the name is the K2's own.
+  function chargerHead(r, o) {
+    var m = r.meta, rows = [];
+    if (r.fromK2) return hint("Name from the K2: the tester gave no brand or model");
+    if (m.version) rows.push({ label: "Version", value: m.version });
+    var out = rows.length ? rowsHtml(rows) : "";
+    var link = m.link && /^https:\/\//.test(m.link) ? '<a class="r-lnk" href="' + esc(m.link) + '" rel="noopener noreferrer nofollow" target="_blank">' +
+      esc(m.link.replace(/^https:\/\/(www\.)?/, "").replace(/\/.*$/, "")) + "</a>" : "";
+    var ph = m.photo && /^label\.(png|jpg|webp)$/.test(m.photo) ? esc((o.base || "") + m.photo) : "";
+    if (link || ph) out += '<div class="r-chead">' + (ph ? '<a class="r-photo" href="' + ph + '" target="_blank"><img src="' + ph + '" alt="Label of the charger" loading="lazy"></a>' : "") +
+      (link ? '<div class="r-clink">Link: ' + link + "</div>" : "") + "</div>";
+    return out;
   }
   // One list of a charger: its offers, the charger-test report (the card, its steps and Deep block) and its PD Spec report.
   function chargerListHtml(e, i, name, n) {
@@ -7492,11 +7620,10 @@ var K2Report = (function () {
     var w = listWatts(e);
     var out = idb("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : ""),
                   ["card #" + c.no, c.level ? c.level + " run" : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
-    out += words.length ? offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp,
-      lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null })
-      : sec("Offers", "not recorded", hint("The card holds no PDO list."));
-    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
-    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, provenance: true, provenanceFallback: c.pd_spec || null })
+    out += setupHtml(e.meta);
+    out += listOffersHtml(c, e.steps, sp, sib, n);
+    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
+    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
       : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
     return out;
   }
@@ -7504,7 +7631,8 @@ var K2Report = (function () {
   function chargerHtml(f, o) {
     o = o || {};
     var n = !!o.narrow, r = chargerRow(f);
-    var out = idb(r.name, [r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists")].filter(Boolean).join(", "));
+    // the charger's own heading may wrap: a real model name is longer than a K2 title
+    var out = '<div class="r-idw r-chid"><div class="r-chn1">' + esc(r.name) + '</div><div class="r-chn2">' + esc([r.meta.model_no || "", r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists"), portsText(r.ports)].filter(Boolean).join(", ")) + "</div></div>" + chargerHead(r, o);
     (f.lists || []).forEach(function (e, i) { out += chargerListHtml(e, i, r.name, n); });
     if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page.</p>';
     return out;
@@ -7552,7 +7680,7 @@ var K2Report = (function () {
     withWords: withWords, groupsOf: groupsOf, specReportHtml: specReportHtml, curvesHtml: curvesHtml,
     chartSvg: chartSvg, curveSvg: curveSvg, errBandSvg: errBandSvg,
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
-    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
+    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
     fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, chargersHtml: chargersHtml, chargerHtml: chargerHtml
@@ -10434,7 +10562,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2CardStep
 //   merge(entry, old, force)   the file with the entry in: replaces its own list (fingerprint), adds a sibling list, refuses another
 //                              charger's file (Refused) unless force (which starts the file over)
 //   validate(file)             the errors of an untrusted file ([] = ok): known keys, types, ranges, sizes
-//   slugOf(card)               the folder name from the card's title
+//   slugOf(card)               the folder name from the card's title; baseOf(file): from meta brand + model when there is one
+//   metaErrors(file) / applyMeta(file, meta, listMeta, whole)   what the user tells about the charger (the K2 cannot know it):
+//     file.meta {brand, model, model_no, version, link, photo}, each list's meta {port, other_ports, other_ports_what, cable_used, notes}
+//   photoType(bytes)           "png" | "jpg" | "webp" by the magic bytes, else null
 // Loaded by k2.html as a script (window.K2ChargerFile) and by Node as a module.
 var K2ChargerFile = (function () {
   function C() { return typeof K2Card !== "undefined" ? K2Card : require("../../docs/site/r/card.js"); }
@@ -10451,6 +10582,81 @@ var K2ChargerFile = (function () {
   function slugOf(card) {
     var t = C().title(card).replace(/\s+N\d+$/, "");
     return t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "card-" + ((card && card.no) || 0);
+  }
+  // ---- the user's facts (the issue form, the host export's flags) ----------------------------------------------------------------
+  var PORTS = ["Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other"];
+  var META = { brand: 40, model: 80, model_no: 40, version: 60, link: 300 }, LIST_META = { other_ports_what: 160, cable_used: 160, notes: 400 };
+  var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024;
+  function slugify(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
+  // The folder base: brand + model when the user named the charger ("baseus-enerfill-fh22-2c1a-140w"), else the K2's title.
+  function baseOf(file) {
+    var m = file && file.meta;
+    var s = m && m.brand && m.model ? slugify(m.brand + " " + m.model).slice(0, 60).replace(/-+$/, "") : "";
+    return s || slugOf(file.lists[0].card);
+  }
+  // A link the page may show: https, a dotted host name (no user name or password), no spaces or quotes. One rule with the
+  // Python tool (tools/charger_export.py LINK_RE).
+  var LINK = /^https:\/\/([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(:\d{1,5})?([/?#][^\s"'<>`\\]*)?$/;
+  function linkError(s) { return LINK.test(s) ? null : "not an https link"; }
+  function photoType(b) {
+    if (!b || b.length < 12) return null;
+    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47 && b[4] === 0x0D && b[5] === 0x0A && b[6] === 0x1A && b[7] === 0x0A) return "png";
+    if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return "jpg";
+    if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "webp";
+    return null;
+  }
+  // The errors of the user's facts in a file ([] = ok). Text: one line (notes may hold line breaks), no control characters.
+  function metaErrors(f) {
+    var errs = [];
+    function text(o, k, n, at, multi) {
+      var v = o[k];
+      if (v === undefined || v === null) return;
+      if (typeof v !== "string" || !v.trim() || v.length > n) return errs.push(at + "." + k + ": not a text of 1 to " + n + " characters");
+      if ((multi ? /[\x00-\x09\x0b-\x1f\x7f]/ : /[\x00-\x1f\x7f]/).test(v)) errs.push(at + "." + k + ": holds control characters");
+    }
+    function keys(o, at, list) { Object.keys(o).forEach(function (k) { if (list.indexOf(k) < 0) errs.push(at + ": unknown key " + JSON.stringify(k.slice(0, 40))); }); }
+    var m = f.meta;
+    if (m !== undefined) {
+      if (!isObj(m)) errs.push("file.meta: not an object");
+      else {
+        keys(m, "file.meta", Object.keys(META).concat(["photo"]));
+        Object.keys(META).forEach(function (k) { text(m, k, META[k], "file.meta"); });
+        if (!m.brand || !m.model) errs.push("file.meta: brand and model are needed");
+        if (typeof m.link === "string" && linkError(m.link)) errs.push("file.meta.link: " + linkError(m.link));
+        if (m.photo !== undefined && m.photo !== null && (typeof m.photo !== "string" || !PHOTO.test(m.photo))) errs.push("file.meta.photo: not label.png, label.jpg or label.webp");
+      }
+    }
+    (f.lists || []).forEach(function (e, i) {
+      var lm = e && e.meta, at = "lists[" + i + "].meta";
+      if (lm === undefined) return;
+      if (!isObj(lm)) return errs.push(at + ": not an object");
+      keys(lm, at, ["port", "other_ports"].concat(Object.keys(LIST_META)));
+      if (lm.port !== undefined && lm.port !== null && PORTS.indexOf(lm.port) < 0) errs.push(at + ".port: not one of " + PORTS.join(", "));
+      if (lm.other_ports !== undefined && lm.other_ports !== null && typeof lm.other_ports !== "boolean") errs.push(at + ".other_ports: not true or false");
+      Object.keys(LIST_META).forEach(function (k) { text(lm, k, LIST_META[k], at, k === "notes"); });
+      if (lm.other_ports === true && !lm.other_ports_what) errs.push(at + ".other_ports_what: say which other ports were loaded");
+      if (lm.other_ports !== true && lm.other_ports_what) errs.push(at + ".other_ports_what: given, but other ports are not marked loaded");
+    });
+    return errs;
+  }
+  // The file with the user's facts in. whole (the issue form): meta replaces the file's, but a photo stays when none comes;
+  // else (the host flags) each given field replaces its own. listMeta goes to every list the submission brings (lists: their
+  // fingerprints; all lists when null). Empty fields are left out.
+  function compact(o) { var r = {}; Object.keys(o || {}).forEach(function (k) { if (o[k] !== undefined && o[k] !== null && o[k] !== "") r[k] = o[k]; }); return r; }
+  function applyMeta(file, meta, listMeta, whole, fps) {
+    var out = JSON.parse(JSON.stringify(file)), m = compact(meta);
+    if (Object.keys(m).length) {
+      var old = out.meta || {};
+      out.meta = whole ? m : Object.assign({}, old, m);
+      if (whole && !m.photo && old.photo) out.meta.photo = old.photo;
+    }
+    var lm = compact(listMeta);
+    if (Object.keys(lm).length) out.lists.forEach(function (e) {
+      if (fps && fps.indexOf(fpHex(e.card.fp)) < 0) return;
+      e.meta = whole ? lm : Object.assign({}, e.meta || {}, lm);
+      if (!whole && lm.other_ports === false) delete e.meta.other_ports_what;   // --other-ports no clears the old "which"
+    });
+    return out;
   }
   function fpHex(v) {
     if (typeof v === "number") return ("0000000" + (v >>> 0).toString(16).toUpperCase()).slice(-8);
@@ -10575,9 +10781,19 @@ var K2ChargerFile = (function () {
   }
   // The folder for an entry: the <base> or <base>-N folder that already holds this charger, else the first free one (two chargers
   // with one title). read(slug) -> the file there or null. -> {slug, old}
+  // all: every folder name there is (optional): a charger already published under another base keeps its folder. Across
+  // names only a fingerprint counts: a charger id (sid) is one K2's own number, so two testers' chargers can share it.
   var MAX_SUFFIX = 99;
-  function place(entry, base, read) {
+  function holdsFp(file, entry) {
+    var k = chargerKeys(entry);
+    return ((file && file.lists) || []).some(function (e) { var o = chargerKeys(e); return Object.keys(k.fps).some(function (f) { return o.fps[f]; }); });
+  }
+  function place(entry, base, read, all) {
     var free = null;
+    for (var a = 0; a < (all || []).length; a++) {
+      var fa = SLUG.test(all[a]) ? read(all[a]) : null;
+      if (fa && holdsFp(fa, entry)) return { slug: all[a], old: fa, kept: true };
+    }
     for (var n = 1; n <= MAX_SUFFIX; n++) {
       var s = n === 1 ? base : base + "-" + n, f = read(s);
       if (!f) { if (free === null) free = s; continue; }
@@ -10591,6 +10807,7 @@ var K2ChargerFile = (function () {
   function merge(entry, old, force) {
     var fp = fpHex(entry.card.fp);
     if (force || !old) return { file: { format: FORMAT, lists: [entry] }, note: null, action: { kind: "new", fp: fp } };
+    var keep = old.meta ? { meta: old.meta } : {};   // the user's facts stay with the charger
     var olds = (old.lists || []).slice();
     if (!holds(old, entry)) throw Refused("the file holds another charger (fingerprint " + olds.map(function (e) { return fpHex(e.card.fp); }).join(", ") + ")");
     var note = null, kind = "add";
@@ -10601,18 +10818,19 @@ var K2ChargerFile = (function () {
         entry.pdspec = e.pdspec;
         note = "kept the PD Spec run already in the file";
       }
+      if (entry.meta === undefined && e.meta !== undefined) entry.meta = e.meta;   // a re-export keeps the list's test setup
       olds[i] = entry;
       kind = "replace";
       break;
     }
     if (kind === "add") olds.push(entry);
-    return { file: { format: FORMAT, lists: olds }, note: note, action: { kind: kind, fp: fp } };
+    return { file: Object.assign({ format: FORMAT }, keep, { lists: olds }), note: note, action: { kind: kind, fp: fp } };
   }
 
   // ---- validation of an untrusted file ----------------------------------------------------------------------------------------
   // Measured on real exports (2026-12-07): strings <= 86 chars, arrays <= 48 items, depth 9, about 2600 nodes a list.
   var LIM = { lists: 16, siblings: 16, pdos: 16, str: 400, arr: 1024, depth: 16, nodes: 200000, key: 48 };
-  var KEY = /^[A-Za-z_][A-Za-z0-9_]*$/, BAD_KEYS = { __proto__: 1, constructor: 1, prototype: 1 };
+  var KEY = /^[A-Za-z0-9_][A-Za-z0-9_+]*$/, BAD_KEYS = { __proto__: 1, constructor: 1, prototype: 1 };   // real cards: "QC3+" groups, "28V" EPR levels
   var DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function isInt(v, lo, hi) { return typeof v === "number" && Math.floor(v) === v && v >= lo && v <= hi; }
@@ -10658,13 +10876,13 @@ var K2ChargerFile = (function () {
     if (!isObj(f)) return ["file: not a JSON object"];
     walk(f, "file", 0);
     if (errs.length) return errs;
-    only(f, "file", ["format", "lists"]);
+    only(f, "file", ["format", "lists", "meta"]);
     if (f.format !== FORMAT) err("file.format", "not " + FORMAT);
     if (!Array.isArray(f.lists) || !f.lists.length || f.lists.length > LIM.lists) return errs.concat(["file.lists: 1.." + LIM.lists + " lists"]);
     f.lists.forEach(function (e, i) {
       var at = "lists[" + i + "]";
       if (!isObj(e)) return err(at, "not an object");
-      only(e, at, ["exported", "card", "steps", "deep", "lists", "pdspec"]);
+      only(e, at, ["exported", "card", "steps", "deep", "lists", "pdspec", "meta"]);
       if (typeof e.exported !== "string" || !DATE.test(e.exported)) err(at + ".exported", "not a YYYY-MM-DD date");
       var c = e.card;
       if (!isObj(c)) return err(at + ".card", "not an object");
@@ -10691,6 +10909,7 @@ var K2ChargerFile = (function () {
         }
       }
     });
+    if (!errs.length) metaErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
     if (!errs.length) {   // one charger per file: every list shares the charger id or a sibling fingerprint with the first
       var k0 = chargerKeys(f.lists[0]);
       f.lists.slice(1).forEach(function (e, i) {
@@ -10705,14 +10924,17 @@ var K2ChargerFile = (function () {
 
   // The dashboard's download name and the prefilled "Add charger" issue.
   function fileName(entry) { return slugOf(entry.card) + "-card" + entry.card.no + ".json"; }
-  function issueUrl(repo, entry) {
+  // The form's fields by id take query values (GitHub issue forms): the title and, when the K2 read the cable, the cable used.
+  function issueUrl(repo, entry, cable) {
     return "https://github.com/" + repo + "/issues/new?template=add-charger.yml&title=" +
-      encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, ""));
+      encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, "")) + (cable ? "&cable_used=" + encodeURIComponent(cable) : "");
   }
 
   return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, validate: validate, fileName: fileName, issueUrl: issueUrl,
-           cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob };
+           cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
+           PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
+           metaErrors: metaErrors, applyMeta: applyMeta };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;
@@ -12132,7 +12354,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () {
         var CF = K2ChargerFile, r = await CF.read(S.k2, Number(K.selCard), { pdspec: "auto" }), f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f);
         if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
-        var name = CF.fileName(r.entry), url = CF.issueUrl(CF.REPO, r.entry), a = el("a");
+        var name = CF.fileName(r.entry), cs = r.entry.card.cable_seen, url = CF.issueUrl(CF.REPO, r.entry, cs && cs.kind === "emarker" ? K2Report.cableSeenText(cs) : ""), a = el("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 1) + "\n"], { type: "application/json" })); a.download = name;
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
         K.pub = { no: K.selCard, name: name, url: url };

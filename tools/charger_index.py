@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """Stage the charger data for the site's /chargers/ page (make site): every <data>/<slug>/charger.json (tools/web/chargerfile.js)
-copied to <out>/<slug>/charger.json, and <out>/index.json listing the slugs. The page draws everything from the files; nothing is
+copied to <out>/<slug>/charger.json (with its label photo), and <out>/index.json listing the slugs. The page draws everything from the files; nothing is
 summarised here, so the data has one source.
 
     python3 tools/charger_index.py --data docs/charger-tests --out _site/chargers
@@ -15,6 +15,7 @@ import shutil
 import sys
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+PHOTO_RE = re.compile(r"^label\.(png|jpg|webp)$")
 
 
 def stage(data, out):
@@ -36,6 +37,11 @@ def stage(data, out):
             raise SystemExit(f"{src}: no list with a card (write it with tools/charger_export.mjs)")
         os.makedirs(os.path.join(out, name), exist_ok=True)
         shutil.copyfile(src, os.path.join(out, name, "charger.json"))
+        photo = (d.get("meta") or {}).get("photo")   # the label photo beside the file (meta.photo, label.<ext>)
+        if photo is not None:
+            if not isinstance(photo, str) or not PHOTO_RE.match(photo) or not os.path.isfile(os.path.join(data, name, photo)):
+                raise SystemExit(f"{src}: meta.photo {photo!r} is not a label.png / .jpg / .webp beside it")
+            shutil.copyfile(os.path.join(data, name, photo), os.path.join(out, name, photo))
         slugs.append(name)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "index.json"), "w") as f:

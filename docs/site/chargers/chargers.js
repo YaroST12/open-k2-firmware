@@ -20,7 +20,7 @@
   function draw() {
     var n = narrow();
     S.narrow = n;
-    if (S.slug && S.file) $("c-report").innerHTML = R.chargerHtml(S.file, { narrow: n, raw: S.slug + "/charger.json" });
+    if (S.slug && S.file) $("c-report").innerHTML = R.chargerHtml(S.file, { narrow: n, raw: S.slug + "/charger.json", base: S.slug + "/" });
     else if (!S.slug && S.list) $("c-report").innerHTML = R.chargersHtml(S.list, { narrow: n });
   }
   function title(t) { $("c-name").textContent = t; document.title = t + " - Open-K2 chargers"; }
