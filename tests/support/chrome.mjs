@@ -98,11 +98,25 @@ export async function launch(opts = {}) {
       if (r.exceptionDetails) throw new Error("page eval: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
       return r.result.value;
     },
-    async goto(url) { await send("Page.navigate", { url }); await sleep(200); },
+    // Waits for the new document's load event (its scripts have run); a same-document (hash) navigation has no load to wait for.
+    async goto(url) {
+      let hear;
+      const loaded = new Promise((res) => { hear = (d) => { if (d.method === "Page.loadEventFired" && d.sessionId === sessionId) res(); }; listeners.push(hear); });
+      try {
+        const r = await send("Page.navigate", { url });
+        if (r.errorText) throw new Error("navigate " + url + ": " + r.errorText);
+        if (r.loaderId) await Promise.race([loaded, sleep(30000).then(() => { throw new Error("no load event for " + url); })]);
+      } finally { listeners.splice(listeners.indexOf(hear), 1); }
+    },
+    // A condition that throws (a node not there yet, a page mid-navigation) is not met yet; the last error goes in the timeout.
     async until(expr, ms = 8000, what = expr) {
       const t0 = Date.now();
-      while (Date.now() - t0 < ms) { if (await page.eval(expr)) return; await sleep(50); }
-      throw new Error("timed out waiting for " + what);
+      let err = null;
+      while (Date.now() - t0 < ms) {
+        try { if (await page.eval(expr)) return; err = null; } catch (e) { err = e; }
+        await sleep(50);
+      }
+      throw new Error("timed out waiting for " + what + (err ? " (" + err.message + ")" : ""));
     },
     // the whole page, not just the viewport
     async shot(file, o = {}) {
