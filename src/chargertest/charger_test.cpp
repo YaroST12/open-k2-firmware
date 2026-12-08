@@ -295,12 +295,13 @@ constexpr uint32_t kHoldFloorMs = progcheck::kStableMs + progcheck::kPostMs + 10
 constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band
 constexpr uint32_t kTuneMaxMs = 60000;
 constexpr uint32_t kChainMaxLevel = 1;
-constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kHoldMs, 1};
+constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 1};
+static_assert(kHoldFloorMs == kHoldMs, "a PD row's hold is its capture floor whatever the knob says");
 std::array<uint32_t, size_t(LegacyKnob::Count)> g_tune = kTuneDefault;
 uint32_t quiet_ms() { return g_tune[size_t(LegacyKnob::QuietMs)]; }
 // The wait `want` ms after the Baseline's own 500 ms settle (stable_ms_ / pre_ms_ count the Baseline); a shorter want pulls the start back.
-void baseline_wait(uint32_t want, uint32_t extra, uint32_t now, uint32_t& pre_ms, uint32_t& stable_ms) {
-    pre_ms = (want > 500 ? want - 500 : 0) + extra;
+void baseline_wait(uint32_t want, uint32_t now, uint32_t& pre_ms, uint32_t& stable_ms) {
+    pre_ms = want > 500 ? want - 500 : 0;
     stable_ms = want < 500 ? now - (500 - want) : now;
 }
 // The walk's move in the detail byte, nudged 1 mV off the two row markers (kDetailStepWalk, kDetailSweep) so a finished row never reads as a sweep.
@@ -1637,17 +1638,16 @@ void Runner::finish(const Input& in, Verdict v, Reason r, uint8_t detail) {
     if (cut_hold(in, v, r, detail) || race_hold(in, v, r, detail)) return;
     finish_row(in, v, r, detail);
 }
-// A unit that started inside the source's announcement (quiet under kLegacyQuietMs) and failed its first step with a race-type reason
-// (the guard refused it, the handshake never came) is asked once more after real quiet; the row goes back to Pending and waits in
-// Releasing (race_wait_), where a load behind the K2 still ends the run. "Unsupported" / "no response" are a charger's own answers
-// (a silent UFCS or VIVO source would pay a second window for nothing): verdicts, not races.
+// A unit that started inside the source's announcement (quiet under kLegacyQuietMs) and whose first step the link guard refused (Inline)
+// is asked once more after real quiet; the row goes back to Pending and waits in Releasing (race_wait_), where a load behind the K2 still
+// ends the run. A handshake that got nothing back (NoHandshake) is the charger's own answer: 14 of 14 such retries failed again on the
+// soak and cost 8-11 s on a DCP-short PD port (runs/legacy-detect, coordinator decision 2026-12-08). "Unsupported" / "no response" alike.
 bool Runner::race_hold(const Input& in, Verdict v, Reason r, uint8_t detail) {
-    const auto why = static_cast<fc::Fail>(detail);
-    const bool silent_skip = v == Verdict::Skip && index_ < count_ && never_answered(steps_[index_].group, why);   // a first step's "no reply" is held like the fail it was
     if (lines_open_cause(in)) return false;   // open lines: the retry cannot hear anything either
-    if ((v != Verdict::Fail && !silent_skip) || r != Reason::Request || !race_fast_ || race_tried_ || race_wait_ || cut_wait_ || index_ != race_idx_ || index_ >= count_ ||
+    if (v != Verdict::Fail || r != Reason::Request || !race_fast_ || race_tried_ || race_wait_ || cut_wait_ || index_ != race_idx_ || index_ >= count_ ||
         mode_ != Mode::Legacy || pd_owned_ || stopping_ || !silent_ || in.inline_load || steps_[index_].group == Group::Pd) return false;
-    if (why != fc::Fail::Inline && why != fc::Fail::NoHandshake) return false;
+    const auto why = static_cast<fc::Fail>(detail);
+    if (why != fc::Fail::Inline) return false;
     race_tried_ = true; race_wait_ = true; race_ms_ = in.now;
     K2LOG("[CT] legacy retry %s after %s\n", name(unit_), fc::name(why));
     steps_[index_].verdict = Verdict::Pending; steps_[index_].reason = Reason::None;
@@ -2303,8 +2303,8 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     pd_owned_ = fc_owned_ = recover_ = hot_ = false; pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
     session_ = in.session; resets_ = link_resets(in.pd); caps_gone_ms_ = in.now;
-    state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;   // kLegacyGapMs (+ kAfcPreMs) before the first row
-    baseline_wait(legacy_tune(LegacyKnob::GapMs), u == Unit::Afc ? kAfcPreMs : 0, in.now, pre_ms_, stable_ms_);
+    state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;   // kLegacyGapMs before the first row
+    baseline_wait(legacy_tune(LegacyKnob::GapMs), in.now, pre_ms_, stable_ms_);
 }
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
 void Runner::begin_detach(const Input& in) {
@@ -2382,7 +2382,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
             attached_ = silent_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now;
             ceil_cycled_ = false; own_rel_ = false; reann_ = 0;
             // The first handshake waits 1000 ms after the PD-silent attach (the baseline settle is 500 of it).
-            baseline_wait(legacy_tune(LegacyKnob::FirstWaitMs), unit_ == Unit::Afc ? kAfcPreMs : 0, in.now, pre_ms_, stable_ms_);
+            baseline_wait(legacy_tune(LegacyKnob::FirstWaitMs), in.now, pre_ms_, stable_ms_);
             state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;
             return;
         }

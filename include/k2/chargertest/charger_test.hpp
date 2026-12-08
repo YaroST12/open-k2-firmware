@@ -220,8 +220,12 @@ inline constexpr uint32_t kRestartCapsMs = 1000, kRestartSettleMs = 10000;
 // A session boundary (detach + fresh attach) happens only when the session mode changes:
 // consecutive Legacy units share one PD-silent attach and only clean up the D+/D- lines in between (the engine's release holds
 // them at 0 V, then Hi-Z). Waits before a unit's first handshake: kLegacyFirstWaitMs after the PD-silent attach (1000 ms),
-// kLegacyGapMs after the previous unit's release (the 500 ms D+/D- discharge), plus kAfcPreMs more before AFC.
-inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500, kAfcPreMs = 500;
+// kLegacyGapMs after the previous unit's release (the 500 ms D+/D- discharge). AFC has no wait of its own: the engine's AFC settle
+// already waits for the BC1.2 short.
+inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
+// A non-PD row's hold (the HoldMs knob default), counted from the band's stable start: the row passes once its band has held this
+// long (8474 soak rows, 0 verdicts changed in the second half of the old 1000 ms hold). PD rows keep kHoldMs, their capture's floor.
+inline constexpr uint32_t kLegacyHoldMs = 500;
 // The four waits above plus the row Hold are switchable at run time (Cmd::Lab kLabTune, `k2_remote charger-legacy-tune`): RAM only, the
 // constants again at boot. quiet_ms 0 starts the first handshake as soon as VBUS is steady at 5 V, caps still arriving or not.
 // Chain is a level, not a time: 0 = every legacy row opens its own session as before, 1 = the SCP rows of a unit retarget one session
@@ -764,7 +768,7 @@ inline constexpr uint32_t kPlateauRenewMs = 1000;
 inline constexpr int kCappedFloorMv = 5500;
 // A QC Class B 20 V row (15 s QC2 / 12 s QC3 timeout) whose VBUS has stayed inside the 12 V band for kClassAStuckMs since the row
 // started is a Class A top: nothing is on its way to 20 V. The row ends as the timeout would end it, without the rest of the wait.
-inline constexpr uint32_t kClassAStuckMs = 3000;
+inline constexpr uint32_t kClassAStuckMs = 1500;
 inline constexpr int kClassAStuckLoMv = 11400, kClassAStuckHiMv = 12600;
 class VbusMean {
 public:

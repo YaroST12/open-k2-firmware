@@ -4805,8 +4805,9 @@ static void test_the_gap_line_names_the_blocked_window() {
         const auto& r = ui.charger_test_results();
         const bool quiet = ui.charger_test_stage() == kRunningStage && r.quiet();
         if (quiet && r.index() != prev_idx) { prev_idx = r.index(); if (target == ~size_t(0) && prev_idx >= 2) { target = prev_idx; first = now + 200; } }
-        // Row `target`: an engine window from 200 ms into the row for 600 ms (it may be cut short by the row's own end).
-        g_stub.fc_critical = quiet && r.index() == target && now >= first && now < first + 600;
+        // Row `target`: an engine window from 200 ms into the row for 300 ms (inside a D+/D- row's 500 ms hold; this loop reads the
+        // index a tick late, so a window cut by the row's end would bill its last tick to the next row).
+        g_stub.fc_critical = quiet && r.index() == target && now >= first && now < first + 300;
         const bool was_open = open;
         open = g_stub.fc_critical;
         if (open && !was_open) expect = 0;
@@ -5001,6 +5002,7 @@ static void test_the_unit_row_shows_the_step_under_test() {
 // the window and kError outside. In a run whose rows all pass and in one whose legacy units all fail.
 static void window_and_dot_move_together(bool fail_legacy) {
     Ui ui; start_all_run(ui);
+    ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), 1000);   // a D+/D- hold long enough to see its repaint (the default ends at once)
     if (fail_legacy) g_stub.fc_start_fail = static_cast<int>(k2::fc::Fail::NoResponse);
     uint32_t now = 1500; size_t prev_idx = ~size_t(0); int prev_mv = -1;
     unsigned moves = 0, label_late = 0, double_dots = 0, ticks = 0, err_checked = 0, err_wrong = 0, lag = 0, held = 0;
@@ -5045,6 +5047,7 @@ static void window_and_dot_move_together(bool fail_legacy) {
     CHECK_EQ(double_dots, 0u);
     CHECK_EQ(err_wrong, 0u);
     if (!fail_legacy) CHECK_EQ(err_checked > 5, true);
+    ct::legacy_tune_reset();
     std::printf("[flight] window+dot (%s): %u ticks, %u target changes, %u late sets, %u double dots, error checked %u, wrong %u\n",
                 fail_legacy ? "legacy fails" : "all pass", ticks, moves, label_late, double_dots, err_checked, err_wrong);
 }
@@ -5252,6 +5255,7 @@ static void dump_handshake_at_start(int proto) {
 }
 static void running_states_in(uint8_t rot, bool no_reply) {
     fixture();
+    ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), 1000);   // the QC3 hold scene needs a few samples into a D+/D- hold
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4, 0xD230968C};
     g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
     g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
@@ -5341,6 +5345,7 @@ static void running_states_in(uint8_t rot, bool no_reply) {
     CHECK_EQ(unrated_bad, 0u);
     if (no_reply) CHECK_EQ(done, 1u);
     else CHECK_EQ(done & 0x4FCu, 0x4FCu);   // every scene but the two the offer may not have (watts, no rating) came up
+    ct::legacy_tune_reset();
 }
 // The step walk on Running (hardware 2026-11-27: a 14 s walk looked frozen at "Hold", "◎8V", 1 px stairs). A Deep run whose source
 // lands 40 mV above every walk level and swings +-5 mV (never steady: each level waits the full kWalkSteadyTimeoutMs, as on the
