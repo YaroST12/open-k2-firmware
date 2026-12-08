@@ -71,7 +71,9 @@ var K2Kit = (function () {
     var out = '<div class="k-rg' + (opts && opts.cls ? " " + esc(opts.cls) : "") + '">';
     lines.forEach(function (ln, i) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
-      var cont = i > 0 && !ln.label && !ln.kind && !ln.fc && !ln.mark;
+      // a wrapped line of the unit above (no label; a PD block's wrap repeats its badge); a range line (PPS/AVS cells) is its own
+      var cont = i > 0 && !ln.label && !ln.fc && !ln.mark && (!ln.kind || ln.kind === lines[i - 1].kind) &&
+        !cells.some(function (c) { return c.kind; });
       out += '<div class="k-rg-row' + (ln.section ? " k-rg-sec" : "") + (cont ? " k-rg-cont" : "") + (runs.length ? " k-two" : "") + '">' +
         '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) :
         ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)

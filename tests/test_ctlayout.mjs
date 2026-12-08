@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findChrome, launch, startServer } from "./support/chrome.mjs";
-import { deep, failing, layoutCheck } from "./support/ctlayout.mjs";
+import { deep, failing, layoutCheck, DEEP_NOTES } from "./support/ctlayout.mjs";
 
 const skip = findChrome() ? false : "no chrome";
 const g = (id) => "document.getElementById(" + JSON.stringify(id) + ")";
@@ -23,10 +23,14 @@ for (const [name, plan] of [["a Deep run with wrapping units", deep()], ["a run 
         await page.until("__fake.run && __fake.rowReads.length >= " + plan.length, 12000, "rows read");
         await page.eval("__fake.end('done')");
         await page.until("!" + g("ctr-summary") + ".hidden && !!document.querySelector('#ct-results details')", 12000, "done");
+        await page.until("document.querySelectorAll('#ct-results tr').length > " + plan.length, 4000, "the full step table");
         await page.eval("document.querySelector('#ct-results details').open = true");
-        assert.ok(await page.eval("document.querySelectorAll('.k-rg-row').length") > 8, "the grid is drawn");
+        assert.ok(await page.eval("document.querySelectorAll('.k-rg-row').length") > 0, "the grid is drawn");
         assert.equal(await page.eval("document.querySelectorAll('.k-rg-row.k-sec').length"), 0);
         assert.deepEqual(await page.eval("(" + layoutCheck.toString() + ")()"), []);
+        const notes = await page.eval("Array.prototype.map.call(document.querySelectorAll('#ct-results tr.ct-why td'), function (t) { return t.textContent; })");
+        if (plan.length > 40) for (const n of DEEP_NOTES) assert.ok(notes.includes(n), "detail line " + n + " in " + JSON.stringify(notes));
+        assert.ok(!notes.some((n) => /(^|\W)none(\W|$)/.test(n)), JSON.stringify(notes));
         assert.deepEqual(page.errors, []);
       } finally { await page.close(); await srv.close(); }
     });

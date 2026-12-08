@@ -718,6 +718,7 @@ main { display: grid; gap: 12px; padding: 12px 14px 28px; grid-template-columns:
 .ct-steps td { vertical-align: middle; padding-top: 6px; padding-bottom: 6px; }
 .ct-steps tr.ct-has-why > td { border-bottom: 0; padding-bottom: 3px; }
 .ct-steps tr.ct-why > td { padding-top: 0; padding-bottom: 8px; line-height: 16px; white-space: normal; }
+.ct-steps tr.ct-why > td > div { position: sticky; left: 0; max-width: 300px; }   /* stays in view when a phone scrolls the table sideways */
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
 .tile { background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; }
@@ -4650,7 +4651,9 @@ var K2Kit = (function () {
     var out = '<div class="k-rg' + (opts && opts.cls ? " " + esc(opts.cls) : "") + '">';
     lines.forEach(function (ln, i) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
-      var cont = i > 0 && !ln.label && !ln.kind && !ln.fc && !ln.mark;
+      // a wrapped line of the unit above (no label; a PD block's wrap repeats its badge); a range line (PPS/AVS cells) is its own
+      var cont = i > 0 && !ln.label && !ln.fc && !ln.mark && (!ln.kind || ln.kind === lines[i - 1].kind) &&
+        !cells.some(function (c) { return c.kind; });
       out += '<div class="k-rg-row' + (ln.section ? " k-rg-sec" : "") + (cont ? " k-rg-cont" : "") + (runs.length ? " k-two" : "") + '">' +
         '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) :
         ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)
@@ -14196,8 +14199,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       tr.appendChild(result); table.appendChild(tr);
       if (!reason) return;
       // the detail on a line of its own under the step, across the columns: never squeezed beside the pill
-      var why = el("tr", undefined, "ct-why"), wtd = el("td", reason, "note");
-      wtd.colSpan = 6; why.appendChild(el("td")); why.appendChild(wtd); table.appendChild(why); tr.className = "ct-has-why";
+      var why = el("tr", undefined, "ct-why"), wtd = el("td", undefined, "note");
+      wtd.colSpan = 6; wtd.appendChild(el("div", reason)); why.appendChild(el("td")); why.appendChild(wtd); table.appendChild(why); tr.className = "ct-has-why";
     });
     scroll.appendChild(table); detail.appendChild(scroll); box.appendChild(detail);
   }
