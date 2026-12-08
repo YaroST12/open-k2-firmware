@@ -297,10 +297,20 @@ std::uint32_t pdo_mw(std::uint32_t w) {
     }
 }
 
+namespace {
+// The SPR part's largest power (the live list at START is SPR only, so a stored EPR list compares by its SPR part).
+std::uint16_t spr_w(const ListTag& t) {
+    if (t.n <= kSprSlots) return t.w;
+    std::uint32_t mw = 0;
+    for (unsigned i = 0, m = spr_count(t); i < m; ++i) mw = std::max(mw, pd::decode_pdo(t.pdo[i]).max_mw);
+    return std::uint16_t(std::min<std::uint32_t>(round::mw_to_w(mw), 0xFFFFu));
+}
+}  // namespace
+
 bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w) {
     if (last.same_list(now)) return false;
     w = {};
-    w.last_w = last.w; w.now_w = now.w;
+    w.last_w = spr_w(last); w.now_w = spr_w(now);
     // The warning names the changed PDO with the most power (either side of the change), the first at a tie; the rest are counted.
     int at = -1;
     std::uint32_t best = 0;

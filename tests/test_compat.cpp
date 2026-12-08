@@ -230,7 +230,20 @@ static void test_request_only_other_rows() {
     CHECK_EQ(rh50.rows[3].verdict, compat::PdoVerdict::Pick);
 }
 
+// A card's whole EPR list (the Baseus 140W: 6 SPR words, the empty slot 7, EPR 28 V and AVS 15-28 V): the empty slot is no row; positions kept.
+static void test_epr_list_empty_slot_is_no_row() {
+    const auto caps = make_caps({176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u, 0u, 0x0008C1F4u, 0xD230968Cu});
+    const auto laptop = make_twin({fixed_pdo(5000, 3000), fixed_pdo(20000, 5000)});
+    const auto r = compat::evaluate(laptop, caps, 140, 50000, 5000);
+    CHECK_EQ(r.n_rows, 8u);
+    for (unsigned i = 0; i < r.n_rows; ++i) CHECK_EQ(r.rows[i].raw != 0, true);
+    CHECK_EQ(r.rows[5].pos, 6u); CHECK_EQ(r.rows[6].pos, 8u); CHECK_EQ(r.rows[7].pos, 9u);
+    CHECK_EQ(r.rows[3].verdict, compat::PdoVerdict::Pick);
+    CHECK_EQ(r.src_max_w, 140u);
+}
+
 int main() {
+    test_epr_list_empty_slot_is_no_row();
     test_builtin_and_record_cables();
     test_laptop_on_100w_charger();
     test_pps_phone_marks_non_pick_cable_caps();

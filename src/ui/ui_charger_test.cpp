@@ -965,6 +965,8 @@ void ChargerTestSession::capture_identity() {
     report_card::build_into(card_, runner_.steps(), runner_.evidence(), runner_.handover(), card_id_,
                             report_card::hw::context(), runner_.state(), runner_.reason(), cable, runner_.resumed(),
                             runner_.sweep_view());
+    if (card_.num_pdos > report_card::kSprSlots && list_.n != 0 && list_.n <= report_card::kSprSlots && !epr_differs_)   // a resume, or no complete EPR list heard
+        K2LOG("[CARD] EPR list not kept: the run saw %u PDOs, the list keeps %u\n", unsigned(card_.num_pdos), unsigned(list_.n));
     card_.level = runner_.level();             // the card names a Light / Deep run (v8 spare byte)
     report_card::set_auto_name(card_, mfr_);   // "<Brand> <PDP>W"; hw::put keeps a name the user gave
     // The run's block (a Deep run's SVOOC ceiling and sweep graphs; the Xiaomi section of any run whose chain row ran) is

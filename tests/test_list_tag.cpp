@@ -302,6 +302,11 @@ static void test_epr_list_is_kept_whole() {
     rc::ListWarn w;
     CHECK_EQ(rc::make_warn(l, start, w), 0);
     CHECK_EQ(rc::diff_lists(l, start).at, -1);
+    // a changed SPR part against a stored whole list: the warning compares SPR power (105 W), never the EPR 140 W
+    std::uint32_t cut[6]; std::copy(std::begin(kBaseusSpr), std::end(kBaseusSpr), cut); cut[3] = fixed(20000, 2250);
+    const rc::ListTag now = list_of_caps(caps_of(cut, false), rc::kClsFiveA);
+    CHECK_EQ(rc::make_warn(l, now, w), 1);
+    CHECK_EQ(w.last_w, 105); CHECK_EQ(w.now_w, 105);
     // an EPR list whose SPR part is another list is not this run's: left as it was
     rc::ListTag other = list_of_caps(caps_of(std::span<const std::uint32_t>(kBaseusSpr).first(5), false));
     CHECK_EQ(int(rc::take_epr(other, eprc)), int(rc::EprTake::Differs));

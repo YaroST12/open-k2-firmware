@@ -1719,6 +1719,12 @@ static void test_epr_list_saved_whole(std::uint32_t sid) {
     CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 9); CHECK_EQ(t.w, 140);
     CHECK_EQ(alln(*v.s).size(), 1u);
     if (sid) { rc::ListTag last; CHECK_EQ(v.s->last_list(sid, rc::kClsFiveA, last), 1); CHECK_EQ(last.same_list(spr), 1); }
+    // a PD Spec save of the same list (its own staged list, SPR only) keeps the whole list too
+    rc::Card seed = tcard(sid, spr, 0xF9B73CB9u);
+    CHECK_EQ(int(v.s->put_spec(seed, spec_blob_of(1))), 0); CHECK_EQ(int(v.s->flush_tag()), 0);
+    v.reboot();
+    CHECK_EQ(v.s->has_spec(a.card_no), true);
+    CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 9); CHECK_EQ(t.w, 140);
 }
 
 int main() {
