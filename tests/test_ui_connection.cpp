@@ -81,7 +81,8 @@ static void test_empty_states() {
     CHECK_STR(e(Tab::Cable, Topology::DirectReceptacle).title, "No cable");
     CHECK_STR(e(Tab::Cable, Topology::DirectReceptacle).hint, "Charger plugged in direct");
     CHECK_STR(e(Tab::Cable, Topology::CableSingleCc).title, "Not read");
-    CHECK_STR(e(Tab::Cable, Topology::CableSingleCc).hint, "Unplug the charger to read");
+    // A charger waiting on the cable: the VCONN read runs with it plugged in, so the hint is the read itself (never "unplug").
+    CHECK_STR(e(Tab::Cable, Topology::CableSingleCc).hint, "Actions: Read e-marker");
     CHECK_STR(e(Tab::Cable, Topology::Unknown).title, "Not read");
     CHECK_STR(e(Tab::Cable, Topology::Unknown).hint, "Actions: Read e-marker");
     CHECK_STR(e(Tab::Cable, Topology::NoSource).title, "Not read");
@@ -258,7 +259,15 @@ static void test_silent_cable_chip_words() {
     };
     const Empty silent = empty_state(Tab::Cable, cable_f(Fact::ChipSilent));
     CHECK_STR(silent.title, "Chip, no answer");
-    { char b[64]; CHECK_EQ(strpack::unpack(silent.hint, b).find("charger attached") != std::string_view::npos, 1); }
+    { char b[64]; CHECK_STR(std::string(strpack::unpack(silent.hint, b)).c_str(), "Wiggle, or use a charger"); }
+    // Silent alone, then a charger powers the port: the attached read (and its CC cycle) is the action, not "use a charger".
+    {
+        Facts on = cable_f(Fact::ChipSilent);
+        on.vbus_mv = 5000;
+        const Empty e = empty_state(Tab::Cable, on);
+        CHECK_STR(e.title, "Chip, no answer");
+        char b[64]; CHECK_STR(std::string(strpack::unpack(e.hint, b)).c_str(), "Actions: Read e-marker");
+    }
     const Empty none = empty_state(Tab::Cable, cable_f(Fact::NoChip));
     CHECK_STR(none.title, "No chip");
     { char b[64]; CHECK_EQ(strpack::unpack(none.hint, b).find("e-marker") != std::string_view::npos, 1); }
@@ -269,6 +278,15 @@ static void test_silent_cable_chip_words() {
     Facts in = cable_f(Fact::ChipSilent);
     in.inline_sink = true;
     CHECK_STR(empty_state(Tab::Cable, in).title, "Not read");
+    // Inline the K2 never transmits on its own: only the charger's attach query reads the cable (a Hard Reset is not proven to
+    // make chargers re-ask SOP').
+    { char b[64]; CHECK_STR(std::string(strpack::unpack(empty_state(Tab::Cable, in).hint, b)).c_str(), "Replug charger to read"); }
+    // Silent beside a charger that waits on the cable (VBUS dark): Reset & re-read wakes it with Rd, so it asks the cable at attach.
+    {
+        const Empty e = empty_state(Tab::Cable, cable_f(Fact::ChipSilent, Topology::CableSingleCc));
+        CHECK_STR(e.title, "Chip, no answer");
+        char b[64]; CHECK_STR(std::string(strpack::unpack(e.hint, b)).c_str(), "Actions: Reset & re-read");
+    }
     CHECK_STR(empty_state(Tab::Source, cable_f(Fact::ChipSilent)).title, "No charger");
     CHECK_STR(empty_state(Tab::Sink, cable_f(Fact::NoChip)).title, "No sink");
     // A read the PD chip cut (its VCONN switch tripped): "Not read", and the line says why.

@@ -107,8 +107,10 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 
 ### Read a cable's e-marker
 
-1. Plug the cable into the bottom port with **nothing else** connected.
+1. Plug the cable into the bottom port alone, or with its other end in a charger. No phone or laptop on the other port.
 2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**: when the read ends the chip details open. The record stays until a different cable identity is read, through sleep and unplug. With a device inline the K2 never transmits: the cable read only listens (no VCONN).
+   - Cable alone and no answer: the K2 keeps asking ("Reading. Wiggle cable") until it reads or you press BACK. A chip that stays silent ("Chip, no answer": "Wiggle, or use a charger") often answers on a charger. Silent beside a charger that waits on the cable unpowered: "Actions: Reset & re-read" wakes the charger, which asks the cable when it attaches.
+   - On a charger and no answer: the K2 cycles the line so the charger asks the cable itself. A K2 powered only by the charger asks first (REBOOT CHARGER). A read that only listens and hears nothing, and the Cable tab with a device inline, say "Replug charger to read": the charger asks the cable when it is plugged in.
 3. **Save cable** keeps it. Saved cables are listed under **Saved cables** and exported as JSON with `k2_remote.py emarker`.
 
 ### Ask a charger for a voltage
@@ -442,7 +444,7 @@ The [Link](#link) page holds the three records: **Charger** (the source), **Cabl
 - **A sleeping charger or power bank** (no VBUS and nothing else on the port, for example a bank that idles dark, or after a K2 reboot on the PC's USB) is woken by the Charger slice once: the K2 presents Rd, the toast says "Waking charger", then the read above follows. An empty port gets the same single try and then says "No charger". A dual-role bank and a charger waiting with VBUS off are woken the same way. It does not retry by itself: one try per page open and one per replug (up to three), otherwise leave the page and come back, or use Reset & re-read. After a Reset & re-read Hard Reset, a bank that drops VBUS and falls asleep is woken once more after about 2 s. It never runs while a load, a test or a spoof is on the port.
 - Vendor PD protocols are named from the partner's SVIDs: Xiaomi PD, OPPO PD, Huawei PD, Vivo PD, Injoinic PD, UFCS; SVIDs without a name count as `+N`. The K2 shows no raw ids: the PDO position of the contract, the SVID numbers, the cable VDOs and undecoded modes are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
 - **Inline** (charger -> K2 -> device) the K2 never transmits on its own: offers, the contract and the device's request are read from the wire. **Read e-marker** then only listens (no VCONN). **Ask device** is refused; the Sink record shows what the device already told the charger, marked "sniff". **Save as twin** asks for a two-press confirm and resets the link to ask the device itself.
-- **Read e-marker** and **Ask device** are active on their own: they drive CC and VCONN. Run **Read e-marker** with the cable alone in the bottom port, never with a phone or laptop attached. Status: both **verified** (cable read and save; Ask device on a Pixel).
+- **Read e-marker** and **Ask device** are active on their own: they drive CC and VCONN. Run **Read e-marker** with the cable alone in the bottom port or on a charger, never with a phone or laptop attached. Status: both **verified** (cable read and save; Ask device on a Pixel).
 - A blocked action says why when chosen: "No caps yet", "No cable read", "Live sink: unplug load", "No device seen".
 
 ### Saved cables

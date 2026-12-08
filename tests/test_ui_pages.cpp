@@ -1958,7 +1958,7 @@ static void test_emarker_listen_window() {
     CHECK_EQ(ui.context().em_quiet, false);
     CHECK_EQ(ui.connection_page().actions_mode(), false);
     CHECK_EQ(ui.connection_page().spec_mode(), true);
-    // Re-enter Actions and listen again; nothing arrives: the window expires into the quiet state + Error toast.
+    // Re-enter Actions and listen again; nothing arrives: the window expires into the quiet state; the toast names the replug.
     ui.on_button(Button::Ok, ButtonEvent::Short, 82300);   // Overview/Spec -> Actions
     CHECK_EQ(ui.connection_page().actions_mode(), true);
     while (ui.connection_page().action_row() >= 0 &&
@@ -1973,8 +1973,8 @@ static void test_emarker_listen_window() {
     CHECK_EQ(ui.context().em_listen_until, 0u);
     CHECK_EQ(ui.context().em_quiet, true);
     CHECK_EQ(ui.connection_page().actions_mode(), false);
-    CHECK_STR(ui.context().toast.view().data(), "Failed to read");
-    CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
+    CHECK_STR(ui.context().toast.view().data(), "Replug charger to read");
+    CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
     // Leaving the submenu clears the state.
     ui.on_button(Button::Back, ButtonEvent::Short, 88200);   // Actions -> Overview
     ui.on_button(Button::Back, ButtonEvent::Short, 88210);   // Overview -> ring view

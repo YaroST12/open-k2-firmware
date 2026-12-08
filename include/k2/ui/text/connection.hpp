@@ -35,8 +35,12 @@ inline constexpr const char *kNoDevDirectL = K2_P("Plug into the other port"), *
                             *kNoDevL = K2_P("Plug into either port");
 // Cable tab (Cable and Sink heads in sentence case, user 2026-11-29; one word for one state: "Not read")
 inline constexpr const char *kCableNotRead = K2_P("Not read");
-inline constexpr const char *kCableInUseL = K2_P("A device may be in use"), *kCableViaL = K2_P("Unplug the charger to read");
-inline constexpr const char *kChipSilent = K2_P("Chip, no answer"),  *kChipSilentL = K2_P("Try with charger attached");
+// One action per state, true for it: Read e-marker reads with a charger plugged in too (VCONN, then a CC cycle or the REBOOT
+// CHARGER ask on a miss), so no hint says "unplug"; a chip silent alone is the worn port or a chip that wants a charger's VCONN.
+// Inline only the charger's attach query reads it (the listen-miss toast says the same); beside a waiting charger Reset & re-read
+// wakes it so it asks at attach.
+inline constexpr const char *kReplugToRead = K2_P("Replug charger to read"), *kCableResetL = K2_P("Actions: Reset & re-read");
+inline constexpr const char *kChipSilent = K2_P("Chip, no answer"),  *kChipSilentL = K2_P("Wiggle, or use a charger");
 inline constexpr const char *kNoChip = K2_P("No chip"),        *kNoChipL = K2_P("Plain cable, no e-marker");
 inline constexpr const char *kNoCable = K2_P("No cable"),            *kNoCableL = K2_P("Charger plugged in direct");
 inline constexpr const char *kNoCableRead = kCableNotRead,          *kNoCableReadL = kCableNoneL;
@@ -47,7 +51,7 @@ inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kLineInUse
                                              kNoDevice, kCableNotRead, kChipSilent, kNoChip, kNoCable, kNoCableRead};
 static_assert(all_fit_p(kBandWords, 12, kBandWordPx), "a Who's attached band word is wider than the band");
 inline constexpr const char *kLines[] = {kOffersNoneL, kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
-                                         kDevInUseL, kDualRoleSinkL, kNoDevDirectL, kNoDevViaL, kNoDevL, kCableInUseL, kCableViaL,
+                                         kDevInUseL, kDualRoleSinkL, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kCableResetL,
                                          kChipSilentL, kNoChipL, kNoCableL, kNoCableReadL, kVconnOcpL, kChipHotL};
 static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider than 26 cells");
 
