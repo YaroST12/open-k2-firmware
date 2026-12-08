@@ -2501,7 +2501,10 @@ void detect_cc_orientation() {
     // A hit with no Rd of ours is only a voltage on a high-impedance net: a floating line reads anything (CC2 ~1.7 V with nothing
     // plugged in, 2026-12-08). Our Rd on that line for 5 ms tells: an Rp still holds it above 210 mV, a floating net drops to 0.
     // Far under tCCDebounce, so no source acts on it; never inline or under another Rd owner, never with VBUS up (a live link).
-    const bool rd_probe = !inline_now() && idle_owner_free() && !g_st.lh && g_st.vbus_mv.get() < pd::kDarkVbusMv;
+    // The boot scan runs before the first VBUS feed: ask the power monitor directly, so a live link is never probed.
+    std::int32_t vb = g_st.vbus_mv.get();
+    if (vb < 0 && g_st.vbus_source) vb = g_st.vbus_source();
+    const bool rd_probe = !inline_now() && idle_owner_free() && !g_st.lh && vb < pd::kDarkVbusMv;
     std::uint8_t floating = 0;
     bool sweep = pinned;
     std::uint8_t pin_line = 0;

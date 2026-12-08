@@ -4358,10 +4358,15 @@ void seek_world() {
     g_lvl_rd[0] = 1600;                                      // ... and carries the Rp only over our Rd
     g_reg[0x40] = 0x23;                                      // COMP armed, BC_LVL 3 while a line is above the threshold
 }
+// Since the Rd probe (2026-12-08) a passive pick needs an Rp under our Rd: CC2 shows one to the probe, then goes quiet, so the
+// run's Rd on CC2 finds nothing (the seek's case); CC1 still carries the Rp only over our Rd.
 void seek_attach_cc2() {
-    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    const int rd2 = g_lvl_rd[1];
+    g_lvl_rd[1] = 1600;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); }
+    g_lvl_rd[1] = rd2;
     CHECK_EQ(usb_has("Active CC detected: CC2"), true);
-    CHECK_EQ(sw0_rd(), 0u);                                  // the scan was passive: no Rd on any line
+    CHECK_EQ(sw0_rd(), 0u);                                  // the scan was passive: no Rd left on any line
 }
 // Every SWITCHES0 write from `from` on keeps at most one Rd line (two is the Debug Accessory signature).
 bool never_rd_on_both_lines(std::size_t from, std::size_t to = std::size_t(-1)) {
@@ -4409,6 +4414,32 @@ void test_floating_cc_line_is_not_attached_and_says_so() {
     CHECK_EQ(sw0_rd(), 0u);                                  // the probe's Rd comes off again: idle stays Rd-less
     floating_end();
 }
+// A live link (VBUS up) is never probed: the passive pick stands as before and no Rd of ours touches the line.
+void test_floating_world_with_vbus_up_is_never_probed() {
+    floating_world(1700, 0);
+    g_log.clear();
+    for (unsigned t = 0; t < 2000; t += 20) { g_ms += 20; fusb302::sink_vbus(5000); fusb302::sink_cc(6, 1700); fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(usb_has("Active CC detected: CC2"), true);
+    CHECK_EQ(usb_has("Floating CC"), false);
+    bool pdwn = false;
+    for (const auto& e : g_log) if (e.rfind("W 02=", 0) == 0 && (std::stoul(e.substr(5), nullptr, 16) & 3u) != 0) pdwn = true;
+    CHECK_EQ(pdwn, false);
+    floating_end();
+}
+// The boot scan, before the first VBUS feed: the power monitor's own reading says the link is live, so no probe either.
+void test_floating_world_boot_scan_asks_the_monitor_for_vbus() {
+    floating_world(1700, 0);
+    fusb302::set_vbus_source([]() -> std::int32_t { return 5000; });
+    fusb302::sink_vbus(-1);                                  // no feed yet
+    g_log.clear();
+    for (int i = 0; i < 50; i++) { g_ms += 20; fusb302::poll(); }
+    bool pdwn = false;
+    for (const auto& e : g_log) if (e.rfind("W 02=", 0) == 0 && (std::stoul(e.substr(5), nullptr, 16) & 3u) != 0) pdwn = true;
+    CHECK_EQ(pdwn, false);
+    CHECK_EQ(usb_has("Floating CC"), false);
+    fusb302::set_vbus_source(nullptr);
+    floating_end();
+}
 // A source whose Rp already has a sink's Rd behind it (inline, VBUS not up yet) still reads above 210 mV under our Rd too.
 void test_rp_with_a_load_still_attaches_through_the_rd_probe() {
     floating_world(1650, 1100);
@@ -4423,7 +4454,7 @@ void test_rp_with_a_load_still_attaches_through_the_rd_probe() {
 // run's Rd (both lines while none is known) then finds the splitter's Rp on CC1 at once, with no seek.
 void test_seek_world_floating_cc2_is_not_picked_and_the_run_rd_finds_cc1() {
     seek_world();
-    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); }
+    for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); }
     CHECK_EQ(usb_has("Active CC detected"), false);
     CHECK_EQ(usb_has("Floating CC"), true);
     CHECK_EQ(sw0_rd(), 0u);
@@ -4452,6 +4483,67 @@ void test_seek_world_with_no_rp_attaches_nothing() {
     clean_up_rd_tests();
 }
 
+void test_seek_moves_the_rd_to_the_line_that_answers_and_keeps_the_attach() {
+    seek_world();
+    seek_attach_cc2();
+    g_log.clear();
+    CHECK_EQ(fusb302::rd_for_run(true), true);               // the re-read's Rd goes on CC2
+    CHECK_EQ(sw0_rd(), 2u);
+    const std::uint32_t t0 = g_ms;
+    std::uint32_t moved_at = 0;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected: CC1"); i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    moved_at = g_ms - t0;
+    CHECK_EQ(usb_has("Active CC detected: CC1"), true);
+    CHECK_EQ(moved_at >= 200u, true);                     // not before the dwell ...
+    CHECK_EQ(moved_at < 400u, true);                         // ... and far inside the old 500 ms give-up
+    CHECK_EQ(sw0_rd(), 1u);                                  // the single Rd followed
+    CHECK_EQ(never_rd_on_both_lines(0), true);
+    CHECK_EQ(seek_moves_logged(), 1);
+    settle_ms(3000);                                         // the Rp is there now: no detach, no second move, no Rd pair
+    CHECK_EQ(usb_has("Detach"), false);
+    CHECK_EQ(seek_moves_logged(), 1);
+    CHECK_EQ(sw0_rd(), 1u);
+    CHECK_EQ(never_rd_on_both_lines(0), true);
+    clean_up_rd_tests();
+}
+
+// The chip's own signature: the move is a new attach for the sink side (session, PD reset) but never a detach for the source.
+void test_seek_move_is_an_attach_not_a_detach() {
+    seek_world();
+    seek_attach_cc2();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_log.clear();
+    settle_ms(400);
+    CHECK_EQ(find_from("W 0C=02") >= 0, true);               // the new attach resets the PD logic (an ordinary attach does) ...
+    CHECK_EQ(find_from("W 0C=01"), -1);                      // ... but the chip is never soft-reset by a move (SW_RES)
+    CHECK_EQ(usb_has("Detach"), false);
+    clean_up_rd_tests();
+}
+
+// Nothing answers on either line: three moves, then the ordinary no-Rp detach; about a second in all, never an Rd pair.
+void test_seek_is_bounded_and_ends_in_the_ordinary_detach() {
+    seek_world();
+    g_lvl_rd[0] = 0;                                         // no line ever shows an Rp
+    seek_attach_cc2();
+    g_log.clear();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    const std::uint32_t t0 = g_ms;
+    std::size_t before_detach = 0;                           // the log up to the poll that detached (a detach's own rescan is the START's)
+    for (int i = 0; i < 200 && !usb_has("Detach"); i++) {
+        before_detach = g_log.size();
+        g_ms += 20; fusb302::poll(); fusb302::service();
+    }
+    const std::uint32_t gave_up = g_ms - t0;
+    CHECK_EQ(usb_has("Detach"), true);
+    CHECK_EQ(seek_moves_logged(), 3);
+    CHECK_EQ(gave_up >= 1000u, true);                        // a real sink's debounce plus the source's VBUS-on
+    CHECK_EQ(gave_up <= 1300u, true);
+    CHECK_EQ(never_rd_on_both_lines(0, before_detach), true);
+    fusb302::rd_for_run(false);
+    settle_ms(100);
+    clean_up_rd_tests();
+}
+
 // The seek only starts from a passive pick: a line the scan took while our Rd was on it was verified by its Rp already.
 void test_seek_ignores_an_attach_that_was_picked_with_rd_on() {
     seek_world();
@@ -4472,12 +4564,11 @@ void test_seek_ignores_an_attach_that_was_picked_with_rd_on() {
 
 // Never inline (a real sink's Rd must stay alone on the line), never in the Ra mode (CC2 Rd by design), never on a forced line.
 void test_seek_never_runs_inline_in_the_ra_mode_or_on_a_forced_line() {
-    {   // inline: no Rd probe either, so the passive pick stays as before
+    {   // inline
         seek_world();
-        fusb302::set_inline(true);                           // a sink is inline: our Rd stays off, active features refuse
         seek_attach_cc2();
-        CHECK_EQ(usb_has("Floating CC"), false);
-        (void)fusb302::rd_for_run(true);
+        CHECK_EQ(fusb302::rd_for_run(true), true);
+        fusb302::set_inline(true);                           // a sink arrived: our Rd comes off, active features refuse
         g_log.clear();
         settle_ms(2000);
         CHECK_EQ(seek_moves_logged(), 0);
@@ -7099,6 +7190,9 @@ int main() {
     test_rd_glitch_drops_the_rd_keeps_the_ra_and_restores_the_pin();
     test_seek_world_floating_cc2_is_not_picked_and_the_run_rd_finds_cc1();   // last: each one ends with a detach / Rd off
     test_seek_world_with_no_rp_attaches_nothing();
+    test_seek_moves_the_rd_to_the_line_that_answers_and_keeps_the_attach();
+    test_seek_move_is_an_attach_not_a_detach();
+    test_seek_is_bounded_and_ends_in_the_ordinary_detach();
     test_seek_ignores_an_attach_that_was_picked_with_rd_on();
     test_seek_never_runs_inline_in_the_ra_mode_or_on_a_forced_line();
     test_seek_never_moves_a_pinned_rd();
@@ -7124,6 +7218,8 @@ int main() {
     test_idle_wake_off_after_on_leaves_nothing_behind();
     test_floating_cc_line_is_not_attached_and_says_so();
     test_rp_with_a_load_still_attaches_through_the_rd_probe();
+    test_floating_world_with_vbus_up_is_never_probed();
+    test_floating_world_boot_scan_asks_the_monitor_for_vbus();
     test_rig_with_the_setting_off_keeps_the_dark_attach_as_before();   // each rig case ends with a detach and the setting off
     test_rig_with_vbus_up_is_not_a_dark_attach();
     test_rig_dark_attach_does_not_block_the_idle_wake_turned_on_afterwards();
