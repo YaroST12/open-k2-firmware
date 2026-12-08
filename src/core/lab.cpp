@@ -94,6 +94,7 @@ constexpr Row kRows[] = {
     {"pdstress", "status", "pdstress.status", Id::PdStressStatus, "", Raise::Never},
     {"pdstress", "result", "pdstress.result", Id::PdStressResult, "o", Raise::Never},
     {"pdstress", "stop", "pdstress.stop", Id::PdStressStop, "", Raise::Never},
+    {"accp", "raw", "accp.raw", Id::AccpRaw, "x", Raise::Always},   // a whole frame without its CRC (appended), e.g. a multi-byte write
 };
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<std::size_t>(Id::Count));
 

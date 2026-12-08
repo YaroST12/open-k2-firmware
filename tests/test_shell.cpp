@@ -371,7 +371,7 @@ int main() {
     // VBUS, LCD, PD Stress or UFCS tuner ones.
     {
         using lab::Id;
-        for (Id id : {Id::AccpPing, Id::AccpRead, Id::AccpWrite, Id::AccpDump, Id::Qc2, Id::Qc3Set, Id::Qc3Up, Id::Qc3Down,
+        for (Id id : {Id::AccpPing, Id::AccpRead, Id::AccpWrite, Id::AccpDump, Id::AccpRaw, Id::Qc2, Id::Qc3Set, Id::Qc3Up, Id::Qc3Down,
                       Id::Qc3pSet, Id::Qc3pUp, Id::Qc3pDown, Id::Afc, Id::Fcp, Id::Scp, Id::VoocWake, Id::VoocListen,
                       Id::VoocAnswer, Id::VoocSniff, Id::UfcsPing, Id::UfcsCaps, Id::UfcsRequest, Id::UfcsRaw, Id::UfcsProbe,
                       Id::VivoRaw, Id::VivoRequest, Id::Dpdm})
@@ -465,8 +465,8 @@ int main() {
                     }
             }
         }
-        CHECK_EQ(total, 99036);
-        CHECK_EQ(h, 0x6fb0582fu);
+        CHECK_EQ(total, 101574);
+        CHECK_EQ(h, 0xf3d9cfe5u);
     }
 
     return test_report("test_shell");

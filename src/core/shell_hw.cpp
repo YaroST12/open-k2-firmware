@@ -276,7 +276,7 @@ enum : std::uint8_t { kRetries = 1, kTimeout = 2, kPulse = 4, kHold = 8, kWatch 
 constexpr std::uint8_t allowed_opts(lab::Id id) {
     using I = lab::Id;
     switch (id) {
-    case I::AccpPing: case I::AccpRead: case I::AccpWrite: case I::AccpDump: return kRetries | kKeep;
+    case I::AccpPing: case I::AccpRead: case I::AccpWrite: case I::AccpDump: case I::AccpRaw: return kRetries | kKeep;
     case I::Qc3Up: case I::Qc3Down: case I::Qc3pUp: case I::Qc3pDown: return kPulse | kKeep;
     case I::Dpdm: return kHold | kKeep;
     case I::Vbus: return kWatch;
@@ -381,6 +381,15 @@ const char* lab_accp(const lab::Cmd& c) {
         l.u(K2_P("tries"), r.tries);
         l.u("us", r.us);
         l.send();
+    } else if (c.id == I::AccpRaw) {
+        if (c.nbytes < 2 || c.nbytes > fctrig::kLabMaxFrame - 1) return K2_P("frame is 2..5 bytes before the CRC");
+        std::array<std::uint8_t, fctrig::kLabMaxFrame> tx{};
+        std::copy_n(c.bytes.begin(), c.nbytes, tx.begin());
+        tx[c.nbytes] = accp::crc8(std::span<const std::uint8_t>(tx.data(), c.nbytes));
+        std::array<std::uint8_t, 3> rx{};
+        const fctrig::LabXfer r = fctrig::lab_xfer(std::span<const std::uint8_t>(tx.data(), c.nbytes + 1),
+                                                   std::span<std::uint8_t>(rx.data(), 2), retries);
+        accp_line(c, c.bytes[1], true, std::span<const std::uint8_t>(rx.data(), 2), r);
     } else {
         unsigned from = c.a[0], to = from;
         if (c.id == I::AccpRead && c.na > 1) {
@@ -853,7 +862,7 @@ const char* lab_run(const lab::Cmd& c) {
         return K2_P("PD Stress is not built in (make K2_PDSTRESS=1)");
 #endif
     case I::LcdShow: case I::LcdSpi: return lab_lcd(c);
-    case I::AccpPing: case I::AccpRead: case I::AccpWrite: case I::AccpDump: return lab_accp(c);
+    case I::AccpPing: case I::AccpRead: case I::AccpWrite: case I::AccpDump: case I::AccpRaw: return lab_accp(c);
     case I::Qc3Up: case I::Qc3Down: case I::Qc3pUp: case I::Qc3pDown: return lab_qc_pulse(c);
     case I::Qc2: case I::Qc3Set: case I::Qc3pSet: case I::Afc: case I::Fcp: case I::Scp: case I::VoocWake:
     case I::UfcsRequest: case I::VivoRequest: return lab_engine(c);

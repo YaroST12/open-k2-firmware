@@ -49,6 +49,15 @@ bool slave_ping() {
 // One command frame on the wire (bits + the trailing master ping). Out of line: the step list (~520 B) is gone before
 // exchange_once() captures the reply and logs, both of which can sit under the LCD idle hook (tools/stack_depth.py).
 [[gnu::noinline]] void play_frame(std::span<const std::uint8_t> tx) {
+#if K2_LAB
+    if (tx.size() > 4) {   // the lab's raw frames: 13 steps a byte at most, plus sync and pings
+        fc::StepList<4 + 13 * kLabMaxFrame + 8> l;
+        wire::frame_steps(l, tx);
+        wire::master_ping(l);
+        dpdm::play(l.span());
+        return;
+    }
+#endif
     fc::StepList<64> l;
     wire::frame_steps(l, tx);
     wire::master_ping(l);
