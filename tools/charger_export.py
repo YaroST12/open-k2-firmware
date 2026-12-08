@@ -147,10 +147,32 @@ SETUP = ("port", "other_ports", "other_ports_what", "cable_used", "notes")
 SETUP_WORDS = "Port tested, Other ports loaded, Which other ports, Cable used or Notes"
 
 
+def setup_key(e):
+    """chargerfile.js setupKey: the setup fields and the variant."""
+    m = (e or {}).get("meta") or {}
+    v = m.get("variant")
+    return [None if m.get(k) in (None, "") else m[k] for k in SETUP] + [";".join(f"{k}={v[k]}" for k in sorted(v)) if v else None]
+
+
+def has_setup(e):
+    return setup_key(e) != setup_key(None)
+
+
+def inherit_setup(entry, olds):
+    """chargerfile.js inheritSetup: an entry given without any setup takes its list's setup in the folder."""
+    if "meta" in entry:
+        return entry
+    for e in olds:
+        if e.get("meta") and same_entry(e, entry):
+            entry["meta"] = json.loads(json.dumps(e["meta"]))
+            break
+    return entry
+
+
 def setup_clashes(data, fps):
     """chargerfile.js setupClashes: two lists with the same test setup, either of them in fps (the new ones)."""
     ls, errs = data.get("lists") or [], []
-    key = lambda e: [None if (e.get("meta") or {}).get(k) in (None, "") else e["meta"][k] for k in SETUP]
+    key = setup_key
     name = lambda i: f"list {i + 1} (card #{ls[i]['card']['no']}, {fp_hex(ls[i]['card'].get('fp'))})"
     for i in range(len(ls)):
         for j in range(i + 1, len(ls)):
@@ -252,12 +274,14 @@ class Refused(Exception):
 
 
 def same_entry(a, b):
-    """The list key within a folder (chargerfile.js sameEntry): the fingerprint and, when both chargers ACKed Discover Identity, its
-    VID:PID; a list without one (an older export) is the same list as one with it."""
+    """The list key within a folder (chargerfile.js sameEntry): the fingerprint, when both chargers ACKed Discover Identity its
+    VID:PID (a list without one, an older export, is the same list as one with it), and the test setup when both have one."""
     if fp_hex(a["card"].get("fp")) != fp_hex(b["card"].get("fp")):
         return False
     x, y = report_card.ident_key(a["card"]), report_card.ident_key(b["card"])
-    return not x or not y or x == y
+    if x and y and x != y:
+        return False
+    return not has_setup(a) or not has_setup(b) or setup_key(a) == setup_key(b)   # and the test setup (Q1 b, 2026-12-08)
 
 
 def merge(entry, path, force=False, named=False):
@@ -403,19 +427,22 @@ def main(argv=None):
     slug = a.slug or base_of(named_file)
     why = "--slug" if a.slug else "this brand + model's folder" if named else "no brand + model: the card title's folder"
     warn = model_no_warning(meta, slug, a.out_dir) if named else None
+    # the list's setup: its list's in the folder, the flags over it; another setup is another list (Q1 b)
+    dest = os.path.join(a.out_dir, slug, FILE)
+    if not a.force and os.path.isfile(dest):
+        with open(dest) as f:
+            inherit_setup(entry, json.load(f).get("lists") or [])
+    lmc = _compact(lm)
+    if lmc:
+        entry["meta"] = {**(entry.get("meta") or {}), **lmc}
+        if lmc.get("other_ports") is False:
+            entry["meta"].pop("other_ports_what", None)
     try:
-        data, kept = merge(entry, os.path.join(a.out_dir, slug, FILE), a.force, named)
+        data, kept = merge(entry, dest, a.force, named)
     except Refused as e:
         print(f"not written: {e}", file=sys.stderr)
         return 1
-    # the list facts to this entry's list only (two lists may share a fingerprint behind different identities)
     data = apply_meta(data, meta, None, False)
-    lmc = _compact(lm)
-    if lmc:
-        e = next(x for x in data["lists"] if same_entry(x, entry))
-        e["meta"] = {**(e.get("meta") or {}), **lmc}
-        if lmc.get("other_ports") is False:
-            e["meta"].pop("other_ports_what", None)
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
     errs = meta_errors(data) + submit_errors(data) + setup_clashes(data, {fp_hex(entry["card"].get("fp"))})   # nothing written when it fails

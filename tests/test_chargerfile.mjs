@@ -266,6 +266,11 @@ test("the user's facts: applyMeta, the messages and the folder base equal the Py
   }
 });
 
+test("the list key: PDOs + identity + setup (variant in it); no setup on a side matches by PDOs + identity, as Python", () => {
+  assert.deepEqual(G.keys.map((k) => k.same), [true, true, true, false, false, true, false]);
+  for (const k of G.keys) assert.equal(F.sameEntry(k.a, k.b), k.same, JSON.stringify([k.a.meta, k.b.meta]));
+});
+
 test("two lists with one setup are refused when either is new, named as the Python tool names them", () => {
   assert.equal(G.clash.length, 3);
   for (const c of G.clash) assert.deepEqual(F.setupClashes(c.file, c.fps), c.errors, JSON.stringify(c.fps));

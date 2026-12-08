@@ -118,7 +118,21 @@ var K2ChargerFile = (function () {
   // ---- each list of a charger told apart (user 2026-12-08) ---------------------------------------------------------------------
   var SETUP = ["port", "other_ports", "other_ports_what", "cable_used", "notes"];
   var SETUP_WORDS = "Port tested, Other ports loaded, Which other ports, Cable used or Notes";
-  function setupKey(e) { var m = (e && e.meta) || {}; return JSON.stringify(SETUP.map(function (k) { return m[k] === undefined || m[k] === "" ? null : m[k]; })); }
+  // A list's setup, the variant (a re-submission's differing version / model number / link) with it: two lists with the same PDOs
+  // but another setup are two lists (user 2026-12-08, Q1 b).
+  function setupKey(e) {
+    var m = (e && e.meta) || {}, v = m.variant || null;
+    return JSON.stringify(SETUP.map(function (k) { return m[k] === undefined || m[k] === "" ? null : m[k]; })
+      .concat([v ? Object.keys(v).sort().map(function (k) { return k + "=" + v[k]; }).join(";") : null]));
+  }
+  function hasSetup(e) { return setupKey(e) !== setupKey(null); }
+  // A list given without any setup (an older export, a host export without list flags) takes the setup of its list in the folder.
+  function inheritSetup(entry, old) {
+    if (entry.meta !== undefined || !old) return entry;
+    var m = (old.lists || []).filter(function (e) { return e.meta && sameEntry(e, entry); })[0];
+    if (m) entry.meta = JSON.parse(JSON.stringify(m.meta));
+    return entry;
+  }
   // The form's list facts fill only what a list lacks (other_ports and its "which" as one); a field the list already holds keeps its
   // value and is named in unused. -> {file, unused: [{list, field, kept, form}]}
   function fillListMeta(file, listMeta) {
@@ -159,10 +173,12 @@ var K2ChargerFile = (function () {
     var i = card && card.identity;
     return i && i.outcome === "ack" && typeof i.vid === "number" && typeof i.pid === "number" ? hex4(i.vid) + ":" + hex4(i.pid) : null;
   }
+  // ... and the test setup (setupKey): a list with no setup on either side matches by PDOs + identity alone.
   function sameEntry(a, b) {
     if (fpHex(a.card.fp) !== fpHex(b.card.fp)) return false;
     var x = identKey(a.card), y = identKey(b.card);
-    return !x || !y || x === y;
+    if (x && y && x !== y) return false;
+    return !hasSetup(a) || !hasSetup(b) || setupKey(a) === setupKey(b);
   }
   // The errors of a card's identity ([] = ok; null / absent: an older card). One rule with tools/report_card.py ident_errors.
   function identErrors(ident, at) {
@@ -455,7 +471,7 @@ var K2ChargerFile = (function () {
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
            metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors,
-           SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes };
+           SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes, setupKey: setupKey, inheritSetup: inheritSetup };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;

@@ -56,7 +56,7 @@ export function main(argv, out = console) {
   try { sub = JSON.parse(readFileSync(a.file, "utf8")); } catch (e) { out.error(a.file + ": " + e.message); return 1; }
   const errs = F.validate(sub);
   if (errs.length) { out.error(a.file + ": not a charger file:\n  " + errs.join("\n  ")); return 1; }
-  sub = F.applyMeta(sub, a.meta, a.lm, false);
+  sub = F.applyMeta(sub, a.meta, null, false);
   const read = (s) => { const p = path.join(a.outDir, s, F.FILE); return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : null; };
   const all = existsSync(a.outDir) ? readdirSync(a.outDir).filter((s) => F.SLUG.test(s)).sort() : [];
   // no --slug: the brand + model's folder, else the title's <base> or <base>-N (the workflow's rule); --slug: that folder only
@@ -67,7 +67,13 @@ export function main(argv, out = console) {
   const notes = [];
   if (at.warn) notes.push("warning: " + at.warn);
   try {
-    sub.lists.forEach((e, i) => { const r = F.merge(e, file, a.force && i === 0, named); file = r.file; if (r.note) notes.push(r.note); });
+    sub.lists.forEach((e, i) => {
+      // the list's setup: its list's in the folder (when the file brings none), the flags over it; another setup is another list
+      if (!a.force) F.inheritSetup(e, file);
+      if (Object.keys(a.lm).length) e = F.applyMeta({ format: 2, lists: [e] }, null, a.lm, false).lists[0];
+      sub.lists[i] = e;
+      const r = F.merge(e, file, a.force && i === 0, named); file = r.file; if (r.note) notes.push(r.note);
+    });
   } catch (e) {
     if (!e.refused) throw e;
     out.error("not written: " + path.relative(ROOT, dest) + ": " + e.message + ": give --slug, or --force to start it over");

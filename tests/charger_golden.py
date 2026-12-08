@@ -94,6 +94,16 @@ def _golden(t, tps):
         meta.append({"name": f"ports {v!r}", "file": pf, "errors": ce.meta_errors(pf), "submit": ce.submit_errors(pf)})
     two = {"format": 2, "lists": [dict(e0, meta={"port": "C1"}), dict(cases[6]["entry"], meta={"port": "C1"}),
                                   dict(cases[7]["entry"], meta={"port": "C2"})]}
+    keys = []   # the list key (Q1 b): PDOs + identity + setup; no setup on either side matches by PDOs + identity
+    for ma, mb in ((None, None), (None, {"port": "C1"}), ({"port": "C1"}, {"port": "C1"}), ({"port": "C1"}, {"port": "C2"}),
+                   ({"port": "C1", "variant": {"version": "V2"}}, {"port": "C1"}), ({"port": "C1", "variant": {"version": "V2", "link": "https://a.b"}},
+                    {"port": "C1", "variant": {"link": "https://a.b", "version": "V2"}}), ({"notes": "x"}, {"notes": "y"})):
+        a2, b2 = dict(e0), dict(e0)
+        if ma is not None:
+            a2["meta"] = ma
+        if mb is not None:
+            b2["meta"] = mb
+        keys.append({"a": a2, "b": b2, "same": ce.same_entry(a2, b2)})
     clash = []
     for fps in ([], [fp0], [ce.fp_hex(cases[7]["entry"]["card"]["fp"])]):
         clash.append({"file": two, "fps": fps, "errors": ce.setup_clashes(two, set(fps))})
@@ -116,7 +126,7 @@ def _golden(t, tps):
             dict(good, outcome="nak"), dict(good, vdos=[1] * 7), dict(good, vdos=[-1]), dict(good, certified=1), {"outcome": "ack"}]
     checks = [{"in": o, "errors": report_card.ident_errors(o, "identity")} for o in objs]
     return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
-            "ident": ident, "ident_checks": checks, "clash": clash}
+            "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys}
 
 
 if __name__ == "__main__":

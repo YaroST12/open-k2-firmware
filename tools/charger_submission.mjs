@@ -127,9 +127,8 @@ export function check(buf, root, facts = null, photo = null) {
   const errors = pre.concat(F.validate(sub));
   if (errors.length) return { ok: false, sha, errors };
   // the charger's facts from the form; the list facts fill only what a list lacks (the dashboard's Publish asks each list's setup)
-  let unused = [];
-  if (facts) { sub = F.applyMeta(sub, facts.meta, null, true); const fl = F.fillListMeta(sub, facts.listMeta); sub = fl.file; unused = fl.unused; }
-  try { return Object.assign(merged(sub, sha, root, facts, photo, fileSha), { unused }); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
+  if (facts) sub = F.applyMeta(sub, facts.meta, null, true);
+  try { return merged(sub, sha, root, facts, photo, fileSha); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
 }
 function merged(sub, sha, root, facts, photo, fileSha) {
   const base = F.baseOf(sub);
@@ -145,6 +144,11 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   let at;
   try { at = F.place(sub.lists[0], base, read, all, sub.meta); } catch (e) { if (!e.refused) throw e; return { ok: false, sha, errors: [e.message] }; }
   const slug = at.slug, dest = path.join(root, DATA, slug, F.FILE);
+  // each list's setup: its own (the dashboard asks it), the form filling what it lacks; a list still without one takes its list's in
+  // the folder. Another setup is another list (Q1 b).
+  let unused = [];
+  if (facts) { const fl = F.fillListMeta(sub, facts.listMeta); sub = fl.file; unused = fl.unused; }
+  sub.lists.forEach((e) => F.inheritSetup(e, at.old));
   let file = at.old;
   const actions = [];
   try {
@@ -167,7 +171,7 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
   catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, fileSha, slug, base, nothing, why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
+  return { ok: true, sha, fileSha, slug, base, nothing, unused, why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
            dropPhoto: photo && oldPhoto && oldPhoto !== "label." + photo.type ? oldPhoto : null };
 }
 

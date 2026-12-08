@@ -144,6 +144,10 @@ test("the same brand + model is one folder whatever its lists; another name its 
   assert.deepEqual(show("desk-65w").meta, { brand: "Desk", model: "65W", ports: "1C" });
   const p3 = await publish(twin("0BADBEEF", 6));   // the same list again (from another card): replaced in place
   assert.match(p3, /desk-65w\/charger\.json`, replaces list `0BADBEEF`/);
+  const p4 = await publish(twin("0BADBEEF", 7), { port: "C2" });   // the same PDOs on another port: another list (Q1 b)
+  assert.match(p4, /desk-65w\/charger\.json`, adds list `0BADBEEF`/);
+  assert.deepEqual(show("desk-65w").lists.map((e) => [e.card.fp, (e.meta || {}).port || null]),
+    [["0D35C065", null], ["0BADBEEF", "C1"], ["0BADBEE2", "C1"], ["0BADBEEF", "C2"]]);
   const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(twin("0BADBEEF", 4))) });
   await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Desk", model: "65W Pro" })), sender: { login: "a" } } }));
   assert.match(said(w)[0], /desk-65w-pro\/charger\.json`, new file \(a new folder for this brand \+ model\)/, "the same PDOs under another name");

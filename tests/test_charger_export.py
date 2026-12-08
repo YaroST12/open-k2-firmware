@@ -316,6 +316,16 @@ class Facts(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.out)), ["b-m", "b-m2"])
         self.assertEqual(self.load("b-m")["meta"], {"brand": "B", "model": "M", "ports": "1"}, "the other folder stays as it was")
 
+    def test_the_same_list_on_another_port_is_another_list(self):
+        # user 2026-12-08 (Q1 b): the list key gains the setup; a refresh without list flags keeps the list's setup
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M", "--ports", "2C", "--port", "C1")[0], 0)
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M", "--port", "C2")[0], 0)
+        self.assertEqual([e["meta"] for e in self.load("b-m")["lists"]], [{"port": "C1"}, {"port": "C2"}])
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M", "--cable-used", "X")[0], 0)   # the first C1 list, cable added
+        self.assertEqual([e["meta"] for e in self.load("b-m")["lists"]], [{"port": "C1"}, {"port": "C2"}, {"port": "C1", "cable_used": "X"}])
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)   # no flags: the first match's setup, replaced in place
+        self.assertEqual(len(self.load("b-m")["lists"]), 3)
+
     def test_a_model_number_in_another_folder_is_warned_not_merged(self):
         self.assertEqual(self.run_main("--brand", "Baseus", "--model", "FH22", "--model-no", "E01255", "--ports", "2C1A")[0], 0)
         rc, err = self.run_main("--brand", "baseus", "--model", "EnerFill 140W", "--model-no", " e01255 ", "--ports", "2C1A")
