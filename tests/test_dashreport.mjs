@@ -168,7 +168,7 @@ test("a decoded capture becomes a curve with the request, accept and PS_RDY mark
 // The Baseus 140W lists (tests above): 6 SPR words; after Light the EPR list the K2 asked for, padded to 7, EPR 8-9; after Deep, live.
 const BASEUS = [0x0A81912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0xC9A43264];
 const BASEUS_EPR = BASEUS.concat([0, 0x0008C1F4, 0xD230968C]);
-test("offers details list: the EPR offers by position after Light and Deep, SPR-only unchanged, fingerprint over SPR only", () => {
+test("offers details list: the EPR offers by position after Light and in EPR mode, SPR-only unchanged, fingerprint over SPR only", () => {
   const live = (w) => w.map((raw) => ({ raw }));
   const R = require("../tools/web/k2report.js");
   const light = D.offerList(live(BASEUS), { state: 2, raw: BASEUS_EPR });
@@ -318,7 +318,9 @@ function livePdo(w) {
   w = w >>> 0;
   const t = w >>> 30, sub = (w >>> 28) & 3;
   if (!w) return { type: "unknown", raw: 0, min_mv: 0, max_mv: 0, max_ma: 0, max_mw: 0 };
+  if (t === 1 || t === 2) { const lo = ((w >>> 10) & 0x3FF) * 50, hi = ((w >>> 20) & 0x3FF) * 50, x = w & 0x3FF; return t === 1 ? { type: "battery", raw: w, min_mv: lo, max_mv: hi, max_ma: Math.round(x * 250 * 1000 / hi), max_mw: x * 250 } : { type: "variable", raw: w, min_mv: lo, max_mv: hi, max_ma: x * 10, max_mw: hi * x / 100 }; }
   if (t === 0) { const mv = ((w >>> 10) & 0x3FF) * 50, ma = (w & 0x3FF) * 10; return { type: "fixed", raw: w, min_mv: mv, max_mv: mv, max_ma: ma, max_mw: mv * ma / 1000 }; }
+  if (sub === 2) return { type: "avs", raw: w, min_mv: 9000, max_mv: 20000, max_ma: ((w >>> 10) & 0x3FF) * 10, max_mw: 20 * (w & 0x3FF) * 10 };
   if (sub === 0) { const lo = ((w >>> 8) & 0xFF) * 100, hi = ((w >>> 17) & 0xFF) * 100, ma = (w & 0x7F) * 50; return { type: "pps", raw: w, min_mv: lo, max_mv: hi, max_ma: ma, max_mw: hi * ma / 1000 }; }
   const lo = ((w >>> 8) & 0xFF) * 100, hi = ((w >>> 17) & 0x1FF) * 100, pdp = w & 0xFF;
   return { type: "avs", raw: w, min_mv: lo, max_mv: hi, max_ma: Math.round(pdp * 1e6 / hi), max_mw: pdp * 1000 };
@@ -326,7 +328,11 @@ function livePdo(w) {
 const OFFER_CASES = [
   { name: "spr", live: [0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC1A42164], epr: null, count: "5 PDOs", seen: "SPR" },
   { name: "light", live: BASEUS, epr: { state: 2, raw: BASEUS_EPR }, count: "9 PDOs, EPR listed only", seen: "SPR, EPR listed only" },
-  { name: "deep", live: BASEUS_EPR, epr: { state: 0, raw: [] }, count: "9 PDOs", seen: "SPR and EPR, in EPR mode" },
+  { name: "eprmode", live: BASEUS_EPR, epr: { state: 0, raw: [] }, count: "9 PDOs", seen: "SPR and EPR, in EPR mode" },
+  // the widest cell of each column: battery 100.25W, variable 3.25A, PPS 3.3-21V 6.35A 133.35W, SPR AVS 4.95A / 3.25A, EPR AVS 15.1V-47.9V
+  { name: "wide", live: [0x0A01912C, ((1 << 30) | (400 << 20) | (100 << 10) | 401) >>> 0, ((2 << 30) | (400 << 20) | (100 << 10) | 325) >>> 0,
+                         ((3 << 30) | (210 << 17) | (33 << 8) | 127) >>> 0, ((3 << 30) | (2 << 28) | (495 << 10) | 325) >>> 0, 0, 0,
+                         ((3 << 30) | (1 << 28) | (479 << 17) | (151 << 8) | 240) >>> 0], epr: { state: 0, raw: [] }, count: "8 PDOs", seen: "SPR and EPR, in EPR mode" },
 ];
 for (const width of [1280, 960, 420]) {
   test("offer details match the OFFERS grid at " + width + " px", { skip, timeout: 60000 }, async () => {
@@ -351,7 +357,7 @@ for (const width of [1280, 960, 420]) {
         assert.ok(txt.indexOf(c.count) >= 0, c.name + ": " + c.count);
         const grid = await page.eval('document.getElementById("chg-offers").textContent');
         assert.match(grid, /28V/.test(txt) ? /28V/ : /20V/, c.name + ": the grid and the details show the same offers");
-        if (c.name !== "spr") { assert.match(txt, /0008C1F4/); assert.match(txt, /D230968C/); }
+        if (c.name === "light" || c.name === "eprmode") { assert.match(txt, /0008C1F4/); assert.match(txt, /D230968C/); }
       }
     } finally { await page.close(); }
   });

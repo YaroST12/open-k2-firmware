@@ -347,7 +347,7 @@ class PdosEprList(unittest.TestCase):
                 if cmd == kr.CMD_DEBUG_EPR_INFO:
                     if epr is None:
                         raise kr.RemoteError(1, cmd)   # unknown command
-                    return kr.parse_response(rsp(cmd, 1, 0, bytes([1, 0, 2, len(epr)]) + b"".join(w.to_bytes(4, "little") for w in epr)))
+                    return kr.parse_response(rsp(cmd, 1, 0, bytes([1, 0, 2 if epr else 3, len(epr)]) + b"".join(w.to_bytes(4, "little") for w in epr)))
                 raise kr.RemoteError(1, cmd)
         return Link(), sent
 
@@ -361,6 +361,12 @@ class PdosEprList(unittest.TestCase):
         out = kr.render("pdos", r)
         self.assertIn("EPR PDO 8: 28V 5A  raw=0x0008C1F4", out)
         self.assertIn("EPR list: got, listed only", out)
+
+    def test_refused_ask_is_not_listed(self):
+        link, _ = self.link(self.LIVE, [])
+        r = kr.cmd_pdos(link, None)
+        self.assertEqual((r["epr_list"]["listed"], r["epr_list"]["pdos"]), (False, []))
+        self.assertIn("EPR list: refused", kr.render("pdos", r))
 
     def test_older_firmware_and_epr_mode_have_no_epr_list(self):
         link, _ = self.link(self.LIVE, None)

@@ -3022,8 +3022,9 @@ def _epr_list(link, live):
     except RemoteError:
         return None
     words = e["raw"]
-    return {"state": e["state"], "listed": True, "num_pdos": e["num_pdos"],
-            "pdos": [{"pos": k + 1, "raw": w, "text": _raw_pdo_summary(w)} for k, w in enumerate(words) if k >= 7 and w]}
+    pdos = [{"pos": k + 1, "raw": w, "text": _raw_pdo_summary(w)} for k, w in enumerate(words) if k >= 7 and w]
+    # listed: EPR offers heard in SPR mode (EPR_Get_Source_Cap answered); a refused or unread ask has none
+    return {"state": e["state"], "listed": bool(pdos), "num_pdos": e["num_pdos"], "pdos": pdos}
 
 
 def cmd_pdos(link, a):
@@ -6625,7 +6626,7 @@ def _render(name, r):
                          + f", header 0x{r['raw_header']:04X}")
         e = r.get("epr_list")
         if e:
-            lines.append(f"  EPR list: {e['state']}" + (", listed only (SPR mode)" if e["pdos"] else ""))
+            lines.append(f"  EPR list: {e['state']}" + (", listed only (SPR mode)" if e["listed"] else ""))
             lines += [f"  EPR PDO {p['pos']}: {p['text']}  raw=0x{p['raw']:08X}" for p in e["pdos"]]
         return "\n".join(lines)
     if r.get("twin"):
