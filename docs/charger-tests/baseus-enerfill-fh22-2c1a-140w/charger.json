@@ -1,5 +1,12 @@
 {
  "format": 2,
+ "meta": {
+  "brand": "Baseus",
+  "model": "EnerFill FH22 2C1A 140W",
+  "model_no": "E01255",
+  "photo": "label.jpg",
+  "ports": "2C1A"
+ },
  "lists": [
   {
    "exported": "2026-12-08",
@@ -11,11 +18,11 @@
     "pid": 0,
     "brand": "XIAOMI",
     "pdp_w": 140,
-    "runs": 2,
-    "boots": 29,
-    "uptime_s": 969,
+    "runs": 4,
+    "boots": 10,
+    "uptime_s": 472,
     "level": "deep",
-    "fw": "1.4.2-37-7898c5f5",
+    "fw": "1.4.2-94-fa997107",
     "state": "Complete",
     "reason": "",
     "pdos": 9,
@@ -73,16 +80,16 @@
       "fail_mv": 0,
       "max_ma": 5000,
       "err_mv": [
-       1,
-       -2,
-       -2,
-       -5
+       4,
+       0,
+       0,
+       -7
       ],
       "sweep": {
-       "min_mv": -11,
-       "max_mv": 2,
-       "worst_mv": -11,
-       "worst_at_mv": 8900,
+       "min_mv": -8,
+       "max_mv": 4,
+       "worst_mv": -8,
+       "worst_at_mv": 10000,
        "peak_mv": 10900,
        "peak_at_mv": 11000
       }
@@ -95,16 +102,16 @@
       "fail_mv": 0,
       "max_ma": 5000,
       "err_mv": [
-       1,
-       -6,
-       -11,
-       -31
+       3,
+       -5,
+       -7,
+       -32
       ],
       "sweep": {
-       "min_mv": -37,
-       "max_mv": 3,
-       "worst_mv": -37,
-       "worst_at_mv": 20900,
+       "min_mv": -33,
+       "max_mv": 4,
+       "worst_mv": -33,
+       "worst_at_mv": 21000,
        "peak_mv": 20900,
        "peak_at_mv": 21000
       }
@@ -118,14 +125,14 @@
       "max_ma": 5000,
       "err_mv": [
        -15,
-       -26,
-       -36,
-       -62
+       -20,
+       -32,
+       -54
       ],
       "sweep": {
-       "min_mv": -66,
-       "max_mv": -13,
-       "worst_mv": -66,
+       "min_mv": -57,
+       "max_mv": -11,
+       "worst_mv": -57,
        "worst_at_mv": 27900,
        "peak_mv": 27900,
        "peak_at_mv": 28000
@@ -160,7 +167,25 @@
       "max_ma": 4000
      }
     ],
-    "fw_hash": "7898C5F5",
+    "list": {
+     "cls": "5A",
+     "n": 9,
+     "fp": 4189535417,
+     "sid": 0,
+     "w": 140,
+     "pdos": [
+      176263468,
+      184620,
+      307500,
+      410100,
+      3369874020,
+      3382981220,
+      0,
+      573940,
+      3526399628
+     ]
+    },
+    "fw_hash": "FA997107",
     "cable_seen": {
      "kind": "emarker",
      "vid": 11911,
@@ -179,7 +204,7 @@
      "clone": null
     },
     "pd_spec": {
-     "fw": "1.4.2-37-7898c5f5",
+     "fw": "1.4.2-70-ed19fbd4",
      "cable_seen": {
       "kind": "spoof",
       "vid": 11009,
@@ -197,6 +222,21 @@
       "spoof_id": 1,
       "clone": null
      }
+    },
+    "identity": {
+     "outcome": "ack",
+     "vdos": [
+      96478999,
+      0,
+      0
+     ],
+     "vid": 10007,
+     "pid": 0,
+     "xid": 0,
+     "bcd": 0,
+     "ufp": null,
+     "dfp": "power brick",
+     "certified": false
     }
    },
    "steps": [
@@ -264,7 +304,7 @@
      "pdo": 410100,
      "verdict": 2,
      "mv": 20000,
-     "measured_mv": 19959,
+     "measured_mv": 19961,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -278,7 +318,7 @@
      "pdo": 307500,
      "verdict": 2,
      "mv": 15000,
-     "measured_mv": 14984,
+     "measured_mv": 14975,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -292,7 +332,7 @@
      "pdo": 184620,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 8993,
+     "measured_mv": 8995,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -306,7 +346,7 @@
      "pdo": 176263468,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5003,
+     "measured_mv": 5000,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -320,7 +360,7 @@
      "pdo": 573940,
      "verdict": 2,
      "mv": 28000,
-     "measured_mv": 27933,
+     "measured_mv": 27936,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -362,7 +402,7 @@
      "pdo": 3369874020,
      "verdict": 2,
      "mv": 11000,
-     "measured_mv": 10995,
+     "measured_mv": 10993,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -376,7 +416,7 @@
      "pdo": 3369874020,
      "verdict": 2,
      "mv": 8000,
-     "measured_mv": 7998,
+     "measured_mv": 8000,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -390,7 +430,7 @@
      "pdo": 3369874020,
      "verdict": 2,
      "mv": 6500,
-     "measured_mv": 6498,
+     "measured_mv": 6500,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -404,7 +444,7 @@
      "pdo": 3369874020,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5001,
+     "measured_mv": 5004,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -432,7 +472,7 @@
      "pdo": 3369874020,
      "verdict": 2,
      "mv": 8000,
-     "measured_mv": 8098,
+     "measured_mv": 8100,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -446,7 +486,7 @@
      "pdo": 3369874020,
      "verdict": 2,
      "mv": 11000,
-     "measured_mv": 10994,
+     "measured_mv": 10996,
      "ma": 1000,
      "reason": 0,
      "detail": 161,
@@ -474,7 +514,7 @@
      "pdo": 3382981220,
      "verdict": 2,
      "mv": 21000,
-     "measured_mv": 20969,
+     "measured_mv": 20968,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -488,7 +528,7 @@
      "pdo": 3382981220,
      "verdict": 2,
      "mv": 13000,
-     "measured_mv": 12989,
+     "measured_mv": 12993,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -502,7 +542,7 @@
      "pdo": 3382981220,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 8994,
+     "measured_mv": 8995,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -516,7 +556,7 @@
      "pdo": 3382981220,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5001,
+     "measured_mv": 5003,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -530,7 +570,7 @@
      "pdo": 3382981220,
      "verdict": 2,
      "mv": 21000,
-     "measured_mv": 20965,
+     "measured_mv": 20968,
      "ma": 5000,
      "reason": 0,
      "detail": 0,
@@ -544,7 +584,7 @@
      "pdo": 3382981220,
      "verdict": 2,
      "mv": 13000,
-     "measured_mv": 13088,
+     "measured_mv": 13091,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -558,7 +598,7 @@
      "pdo": 3382981220,
      "verdict": 2,
      "mv": 21000,
-     "measured_mv": 20964,
+     "measured_mv": 20967,
      "ma": 1000,
      "reason": 0,
      "detail": 161,
@@ -572,7 +612,7 @@
      "pdo": 3526399628,
      "verdict": 2,
      "mv": 21500,
-     "measured_mv": 21463,
+     "measured_mv": 21468,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -586,7 +626,7 @@
      "pdo": 3526399628,
      "verdict": 2,
      "mv": 28000,
-     "measured_mv": 27938,
+     "measured_mv": 27946,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -600,7 +640,7 @@
      "pdo": 3526399628,
      "verdict": 2,
      "mv": 21500,
-     "measured_mv": 21464,
+     "measured_mv": 21468,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -614,7 +654,7 @@
      "pdo": 3526399628,
      "verdict": 2,
      "mv": 18200,
-     "measured_mv": 18174,
+     "measured_mv": 18180,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -642,7 +682,7 @@
      "pdo": 3526399628,
      "verdict": 2,
      "mv": 21500,
-     "measured_mv": 21963,
+     "measured_mv": 21978,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -656,7 +696,7 @@
      "pdo": 3526399628,
      "verdict": 2,
      "mv": 28000,
-     "measured_mv": 27935,
+     "measured_mv": 27944,
      "ma": 1000,
      "reason": 0,
      "detail": 161,
@@ -684,7 +724,7 @@
      "pdo": 2018536994,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5000,
+     "measured_mv": 5003,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -698,7 +738,7 @@
      "pdo": 2018536994,
      "verdict": 2,
      "mv": 3400,
-     "measured_mv": 3404,
+     "measured_mv": 3406,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -712,7 +752,7 @@
      "pdo": 2018536994,
      "verdict": 2,
      "mv": 4400,
-     "measured_mv": 4399,
+     "measured_mv": 4400,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -740,7 +780,7 @@
      "pdo": 2689653815,
      "verdict": 2,
      "mv": 8200,
-     "measured_mv": 8196,
+     "measured_mv": 8198,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -754,7 +794,7 @@
      "pdo": 2689653815,
      "verdict": 2,
      "mv": 11000,
-     "measured_mv": 10993,
+     "measured_mv": 10995,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -768,7 +808,7 @@
      "pdo": 2018536994,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5000,
+     "measured_mv": 5003,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -796,7 +836,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 8993,
+     "measured_mv": 8996,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -810,7 +850,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 12000,
-     "measured_mv": 11986,
+     "measured_mv": 11991,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -824,7 +864,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 20000,
-     "measured_mv": 11988,
+     "measured_mv": 11990,
      "ma": 0,
      "reason": 37,
      "detail": 0,
@@ -838,7 +878,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5000,
+     "measured_mv": 5003,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -852,7 +892,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 8790,
+     "measured_mv": 8794,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -866,7 +906,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 12000,
-     "measured_mv": 11788,
+     "measured_mv": 11793,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -880,7 +920,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 8995,
+     "measured_mv": 8996,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -894,7 +934,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5000,
+     "measured_mv": 5001,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -908,7 +948,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5000,
+     "measured_mv": 5001,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -922,7 +962,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 12000,
-     "measured_mv": 11788,
+     "measured_mv": 11790,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -936,7 +976,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 20000,
-     "measured_mv": 11988,
+     "measured_mv": 11990,
      "ma": 0,
      "reason": 37,
      "detail": 0,
@@ -978,7 +1018,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5001,
+     "measured_mv": 5003,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -992,7 +1032,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 9000,
-     "measured_mv": 5000,
+     "measured_mv": 5001,
      "ma": 0,
      "reason": 33,
      "detail": 7,
@@ -1057,8 +1097,8 @@
        },
        {
         "mean_mv": 2,
-        "min_mv": 1,
-        "max_mv": 2
+        "min_mv": 0,
+        "max_mv": 4
        },
        {
         "mean_mv": -1,
@@ -1066,24 +1106,9 @@
         "max_mv": 0
        },
        {
-        "mean_mv": -4,
-        "min_mv": -6,
-        "max_mv": -2
-       },
-       {
-        "mean_mv": -4,
-        "min_mv": -5,
-        "max_mv": -2
-       },
-       {
         "mean_mv": -3,
         "min_mv": -3,
         "max_mv": -2
-       },
-       {
-        "mean_mv": -4,
-        "min_mv": -5,
-        "max_mv": -3
        },
        {
         "mean_mv": -2,
@@ -1091,34 +1116,69 @@
         "max_mv": -1
        },
        {
-        "mean_mv": -3,
-        "min_mv": -4,
-        "max_mv": -2
-       },
-       {
-        "mean_mv": -2,
-        "min_mv": -3,
+        "mean_mv": -1,
+        "min_mv": -2,
         "max_mv": 0
        },
        {
-        "mean_mv": -3,
-        "min_mv": -3,
-        "max_mv": -3
+        "mean_mv": -2,
+        "min_mv": -2,
+        "max_mv": -2
        },
        {
-        "mean_mv": -2,
-        "min_mv": -5,
+        "mean_mv": -1,
+        "min_mv": -3,
         "max_mv": 1
        },
        {
+        "mean_mv": 1,
+        "min_mv": 0,
+        "max_mv": 2
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -4,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": 1,
+        "min_mv": -2,
+        "max_mv": 3
+       },
+       {
         "mean_mv": -1,
         "min_mv": -2,
         "max_mv": 0
        },
        {
-        "mean_mv": -4,
-        "min_mv": -5,
-        "max_mv": -2
+        "mean_mv": -2,
+        "min_mv": -3,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -2,
+        "min_mv": -3,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -4,
+        "max_mv": -1
        },
        {
         "mean_mv": -3,
@@ -1126,34 +1186,9 @@
         "max_mv": 0
        },
        {
-        "mean_mv": -2,
-        "min_mv": -2,
-        "max_mv": -1
-       },
-       {
-        "mean_mv": -1,
-        "min_mv": -2,
-        "max_mv": 0
-       },
-       {
-        "mean_mv": -6,
-        "min_mv": -7,
+        "mean_mv": -5,
+        "min_mv": -5,
         "max_mv": -4
-       },
-       {
-        "mean_mv": -6,
-        "min_mv": -6,
-        "max_mv": -5
-       },
-       {
-        "mean_mv": -6,
-        "min_mv": -6,
-        "max_mv": -5
-       },
-       {
-        "mean_mv": -7,
-        "min_mv": -9,
-        "max_mv": -5
        },
        {
         "mean_mv": -4,
@@ -1161,6 +1196,46 @@
         "max_mv": -4
        },
        {
+        "mean_mv": -4,
+        "min_mv": -4,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -6,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -4,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -7,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -7,
+        "min_mv": -8,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -7,
+        "min_mv": -8,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
         "mean_mv": -5,
         "min_mv": -5,
         "max_mv": -4
@@ -1171,44 +1246,9 @@
         "max_mv": -5
        },
        {
-        "mean_mv": -6,
-        "min_mv": -8,
-        "max_mv": -3
-       },
-       {
-        "mean_mv": -5,
-        "min_mv": -5,
-        "max_mv": -5
-       },
-       {
-        "mean_mv": -7,
-        "min_mv": -8,
-        "max_mv": -6
-       },
-       {
-        "mean_mv": -8,
-        "min_mv": -8,
-        "max_mv": -7
-       },
-       {
-        "mean_mv": -5,
-        "min_mv": -6,
+        "mean_mv": -4,
+        "min_mv": -4,
         "max_mv": -4
-       },
-       {
-        "mean_mv": -7,
-        "min_mv": -7,
-        "max_mv": -6
-       },
-       {
-        "mean_mv": -7,
-        "min_mv": -7,
-        "max_mv": -7
-       },
-       {
-        "mean_mv": -6,
-        "min_mv": -6,
-        "max_mv": -6
        }
       ],
       "alg": "PPS (PD3.x)"
@@ -1221,69 +1261,84 @@
       "unit_mv": 1,
       "buckets": [
        {
-        "mean_mv": 1,
-        "min_mv": -2,
-        "max_mv": 3
+        "mean_mv": 2,
+        "min_mv": 1,
+        "max_mv": 4
        },
        {
-        "mean_mv": -3,
+        "mean_mv": 0,
+        "min_mv": -1,
+        "max_mv": 2
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -2,
+        "max_mv": 1
+       },
+       {
+        "mean_mv": 0,
+        "min_mv": -3,
+        "max_mv": 2
+       },
+       {
+        "mean_mv": 0,
+        "min_mv": -2,
+        "max_mv": 2
+       },
+       {
+        "mean_mv": -1,
         "min_mv": -4,
-        "max_mv": -1
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -5,
+        "max_mv": 2
        },
        {
         "mean_mv": -4,
+        "min_mv": -5,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -6,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -3,
         "min_mv": -5,
         "max_mv": -3
        },
        {
-        "mean_mv": -2,
-        "min_mv": -4,
-        "max_mv": -1
-       },
-       {
-        "mean_mv": -2,
-        "min_mv": -5,
-        "max_mv": 1
-       },
-       {
         "mean_mv": -4,
-        "min_mv": -7,
+        "min_mv": -6,
         "max_mv": -1
        },
        {
-        "mean_mv": -2,
-        "min_mv": -5,
-        "max_mv": 0
+        "mean_mv": -5,
+        "min_mv": -7,
+        "max_mv": -3
        },
        {
-        "mean_mv": -6,
-        "min_mv": -7,
-        "max_mv": -5
-       },
-       {
-        "mean_mv": -6,
-        "min_mv": -7,
+        "mean_mv": -5,
+        "min_mv": -6,
         "max_mv": -4
        },
        {
-        "mean_mv": -6,
-        "min_mv": -8,
-        "max_mv": -4
+        "mean_mv": -9,
+        "min_mv": -11,
+        "max_mv": -7
        },
        {
-        "mean_mv": -7,
+        "mean_mv": -8,
         "min_mv": -9,
-        "max_mv": -5
+        "max_mv": -6
        },
        {
-        "mean_mv": -7,
-        "min_mv": -9,
-        "max_mv": -5
-       },
-       {
-        "mean_mv": -6,
-        "min_mv": -7,
-        "max_mv": -5
+        "mean_mv": -8,
+        "min_mv": -10,
+        "max_mv": -6
        },
        {
         "mean_mv": -9,
@@ -1291,59 +1346,44 @@
         "max_mv": -8
        },
        {
-        "mean_mv": -13,
-        "min_mv": -15,
-        "max_mv": -11
+        "mean_mv": -10,
+        "min_mv": -12,
+        "max_mv": -5
        },
        {
-        "mean_mv": -11,
-        "min_mv": -14,
-        "max_mv": -7
-       },
-       {
-        "mean_mv": -14,
-        "min_mv": -16,
-        "max_mv": -11
+        "mean_mv": -10,
+        "min_mv": -12,
+        "max_mv": -8
        },
        {
         "mean_mv": -13,
-        "min_mv": -15,
-        "max_mv": -12
-       },
-       {
-        "mean_mv": -14,
         "min_mv": -16,
-        "max_mv": -13
+        "max_mv": -10
        },
        {
-        "mean_mv": -17,
-        "min_mv": -20,
-        "max_mv": -14
-       },
-       {
-        "mean_mv": -19,
-        "min_mv": -21,
-        "max_mv": -16
-       },
-       {
-        "mean_mv": -18,
-        "min_mv": -20,
-        "max_mv": -15
-       },
-       {
-        "mean_mv": -14,
-        "min_mv": -17,
+        "mean_mv": -15,
+        "min_mv": -19,
         "max_mv": -10
        },
        {
         "mean_mv": -15,
         "min_mv": -17,
-        "max_mv": -14
+        "max_mv": -12
        },
        {
-        "mean_mv": -20,
-        "min_mv": -22,
-        "max_mv": -19
+        "mean_mv": -12,
+        "min_mv": -13,
+        "max_mv": -11
+       },
+       {
+        "mean_mv": -14,
+        "min_mv": -16,
+        "max_mv": -10
+       },
+       {
+        "mean_mv": -16,
+        "min_mv": -18,
+        "max_mv": -14
        },
        {
         "mean_mv": -21,
@@ -1351,34 +1391,34 @@
         "max_mv": -18
        },
        {
-        "mean_mv": -24,
+        "mean_mv": -20,
+        "min_mv": -23,
+        "max_mv": -17
+       },
+       {
+        "mean_mv": -23,
         "min_mv": -25,
+        "max_mv": -20
+       },
+       {
+        "mean_mv": -22,
+        "min_mv": -25,
+        "max_mv": -21
+       },
+       {
+        "mean_mv": -24,
+        "min_mv": -26,
         "max_mv": -22
        },
        {
         "mean_mv": -27,
         "min_mv": -30,
-        "max_mv": -24
-       },
-       {
-        "mean_mv": -26,
-        "min_mv": -28,
-        "max_mv": -23
+        "max_mv": -20
        },
        {
         "mean_mv": -29,
-        "min_mv": -30,
-        "max_mv": -27
-       },
-       {
-        "mean_mv": -31,
-        "min_mv": -36,
-        "max_mv": -28
-       },
-       {
-        "mean_mv": -33,
-        "min_mv": -37,
-        "max_mv": -30
+        "min_mv": -33,
+        "max_mv": -26
        }
       ],
       "alg": "PPS (PD3.x)"
@@ -1391,19 +1431,24 @@
       "unit_mv": 1,
       "buckets": [
        {
-        "mean_mv": -20,
-        "min_mv": -22,
-        "max_mv": -18
+        "mean_mv": -14,
+        "min_mv": -15,
+        "max_mv": -12
        },
        {
-        "mean_mv": -18,
-        "min_mv": -19,
-        "max_mv": -16
+        "mean_mv": -13,
+        "min_mv": -14,
+        "max_mv": -12
        },
        {
-        "mean_mv": -16,
+        "mean_mv": -14,
         "min_mv": -17,
-        "max_mv": -15
+        "max_mv": -11
+       },
+       {
+        "mean_mv": -13,
+        "min_mv": -16,
+        "max_mv": -11
        },
        {
         "mean_mv": -15,
@@ -1413,67 +1458,62 @@
        {
         "mean_mv": -16,
         "min_mv": -17,
-        "max_mv": -15
-       },
-       {
-        "mean_mv": -16,
-        "min_mv": -17,
-        "max_mv": -15
-       },
-       {
-        "mean_mv": -16,
-        "min_mv": -17,
-        "max_mv": -13
-       },
-       {
-        "mean_mv": -19,
-        "min_mv": -20,
-        "max_mv": -18
-       },
-       {
-        "mean_mv": -21,
-        "min_mv": -24,
         "max_mv": -16
        },
        {
-        "mean_mv": -22,
-        "min_mv": -24,
+        "mean_mv": -14,
+        "min_mv": -15,
+        "max_mv": -13
+       },
+       {
+        "mean_mv": -21,
+        "min_mv": -22,
         "max_mv": -19
        },
        {
         "mean_mv": -23,
-        "min_mv": -25,
+        "min_mv": -24,
         "max_mv": -22
        },
        {
+        "mean_mv": -22,
+        "min_mv": -23,
+        "max_mv": -20
+       },
+       {
+        "mean_mv": -23,
+        "min_mv": -25,
+        "max_mv": -21
+       },
+       {
         "mean_mv": -25,
-        "min_mv": -26,
-        "max_mv": -25
+        "min_mv": -28,
+        "max_mv": -21
        },
        {
         "mean_mv": -26,
-        "min_mv": -30,
-        "max_mv": -21
+        "min_mv": -29,
+        "max_mv": -23
        },
        {
         "mean_mv": -27,
         "min_mv": -28,
-        "max_mv": -26
+        "max_mv": -25
        },
        {
-        "mean_mv": -31,
+        "mean_mv": -29,
         "min_mv": -33,
-        "max_mv": -28
+        "max_mv": -25
        },
        {
-        "mean_mv": -34,
+        "mean_mv": -33,
+        "min_mv": -35,
+        "max_mv": -31
+       },
+       {
+        "mean_mv": -33,
         "min_mv": -35,
         "max_mv": -30
-       },
-       {
-        "mean_mv": -31,
-        "min_mv": -34,
-        "max_mv": -28
        },
        {
         "mean_mv": -35,
@@ -1481,74 +1521,74 @@
         "max_mv": -34
        },
        {
-        "mean_mv": -33,
-        "min_mv": -34,
-        "max_mv": -32
+        "mean_mv": -32,
+        "min_mv": -33,
+        "max_mv": -30
        },
        {
-        "mean_mv": -36,
+        "mean_mv": -35,
+        "min_mv": -37,
+        "max_mv": -33
+       },
+       {
+        "mean_mv": -37,
         "min_mv": -39,
         "max_mv": -35
        },
        {
-        "mean_mv": -38,
-        "min_mv": -40,
+        "mean_mv": -37,
+        "min_mv": -39,
         "max_mv": -36
        },
        {
-        "mean_mv": -38,
-        "min_mv": -41,
-        "max_mv": -34
+        "mean_mv": -40,
+        "min_mv": -43,
+        "max_mv": -38
        },
        {
-        "mean_mv": -43,
+        "mean_mv": -41,
+        "min_mv": -42,
+        "max_mv": -40
+       },
+       {
+        "mean_mv": -42,
         "min_mv": -46,
+        "max_mv": -40
+       },
+       {
+        "mean_mv": -42,
+        "min_mv": -43,
+        "max_mv": -40
+       },
+       {
+        "mean_mv": -41,
+        "min_mv": -43,
         "max_mv": -39
        },
        {
         "mean_mv": -44,
-        "min_mv": -48,
+        "min_mv": -46,
+        "max_mv": -41
+       },
+       {
+        "mean_mv": -44,
+        "min_mv": -45,
+        "max_mv": -43
+       },
+       {
+        "mean_mv": -43,
+        "min_mv": -46,
         "max_mv": -41
        },
        {
         "mean_mv": -48,
         "min_mv": -50,
-        "max_mv": -46
-       },
-       {
-        "mean_mv": -50,
-        "min_mv": -56,
-        "max_mv": -47
-       },
-       {
-        "mean_mv": -50,
-        "min_mv": -52,
-        "max_mv": -48
-       },
-       {
-        "mean_mv": -52,
-        "min_mv": -56,
-        "max_mv": -50
+        "max_mv": -45
        },
        {
         "mean_mv": -54,
-        "min_mv": -55,
-        "max_mv": -53
-       },
-       {
-        "mean_mv": -53,
-        "min_mv": -55,
+        "min_mv": -57,
         "max_mv": -51
-       },
-       {
-        "mean_mv": -58,
-        "min_mv": -61,
-        "max_mv": -53
-       },
-       {
-        "mean_mv": -64,
-        "min_mv": -66,
-        "max_mv": -61
        }
       ],
       "alg": "EPR AVS"
@@ -1562,7 +1602,27 @@
     },
     "sweep_depth": "Phone"
    },
-   "lists": [],
+   "lists": [
+    {
+     "cls": "5A",
+     "n": 9,
+     "fp": 4189535417,
+     "sid": 0,
+     "w": 140,
+     "pdos": [
+      176263468,
+      184620,
+      307500,
+      410100,
+      3369874020,
+      3382981220,
+      0,
+      573940,
+      3526399628
+     ],
+     "no": 1
+    }
+   ],
    "pdspec": {
     "version": 3,
     "caps_change": null,
@@ -3063,12 +3123,5 @@
     "other_ports": false
    }
   }
- ],
- "meta": {
-  "brand": "Baseus",
-  "model": "EnerFill FH22 2C1A 140W",
-  "model_no": "E01255",
-  "photo": "label.jpg",
-  "ports": "2C1A"
- }
+ ]
 }
