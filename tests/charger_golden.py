@@ -50,6 +50,7 @@ def _golden(t, tps):
     ex("auto sibling", t.k2(spec=SPEC_FP), 9, "auto")
     ex("sibling card", t.k2(), 9, "no")
     ex("other charger", t.k2(), 11, "no")
+    ex("epr list", t.k2(), 13, "no")   # a deep run that entered EPR: the whole EPR list, 9 words
     bare = t.K2({5: {"payload": t.payload_no(5, 0x55)}})
     e5, n5 = ce.export(bare, 5, "no", t.DAY)
     cases.append({"name": "bare", "bare": True, "no": 5, "pdspec": "no", "entry": e5, "note": n5})
@@ -106,8 +107,13 @@ def _golden(t, tps):
     objs = [good, report_card.decode_ident(t.IDENT_NAK), None, "x", dict(good, vid=1), dict(good, extra=1), dict(good, outcome="none"),
             dict(good, outcome="nak"), dict(good, vdos=[1] * 7), dict(good, vdos=[-1]), dict(good, certified=1), {"outcome": "ack"}]
     checks = [{"in": o, "errors": report_card.ident_errors(o, "identity")} for o in objs]
+    # list sidecars (CARDS op 6) as k2_remote reads them: up to 11 words (a whole EPR list), more is refused
+    import k2_remote as kr
+    tag_raw = [t.tag(7, 65), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13), t.tag_words(9, 140, t.BASEUS_EPR + (0, 0), t.FP13),
+               t.tag_words(9, 140, t.BASEUS_EPR + (0, 0, 0), t.FP13), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13)[:-1]]
+    tags = [{"hex": r.hex(), "decoded": kr._card_tag(t.K2({1: {"payload": t.PAYLOAD, "tag": r}}), 1)} for r in tag_raw]
     return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
-            "ident": ident, "ident_checks": checks}
+            "ident": ident, "ident_checks": checks, "tags": tags}
 
 
 if __name__ == "__main__":

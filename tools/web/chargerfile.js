@@ -22,6 +22,7 @@ var K2ChargerFile = (function () {
 
   var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/, REPO = "YaroST12/open-k2-firmware";
   var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
+  var LIST_MAX = 11;   // pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR); k2_remote CARD_LIST_MAX
 
   function Refused(msg) { var e = new Error(msg); e.name = "Refused"; e.refused = true; return e; }
 
@@ -188,7 +189,7 @@ var K2ChargerFile = (function () {
   async function cardTag(k2, no) {
     var p;
     try { p = await cards(k2, [6, no & 255, (no >> 8) & 255], "tag"); } catch (e) { if (soft(e)) return null; throw e; }
-    if (p.length < 14 || p.length < 14 + 4 * p[2]) return null;
+    if (p.length < 14 || p[2] > LIST_MAX || p.length < 14 + 4 * p[2]) return null;
     var pdos = [];
     for (var i = 0; i < p[2]; i++) pdos.push(u32(p, 14 + 4 * i));
     return { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: u32(p, 4), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
@@ -312,7 +313,7 @@ var K2ChargerFile = (function () {
 
   // ---- validation of an untrusted file ----------------------------------------------------------------------------------------
   // Measured on real exports (2026-12-07): strings <= 86 chars, arrays <= 48 items, depth 9, about 2600 nodes a list.
-  var LIM = { lists: 16, siblings: 16, pdos: 16, str: 400, arr: 1024, depth: 16, nodes: 200000, key: 48 };
+  var LIM = { lists: 16, siblings: 16, pdos: LIST_MAX, str: 400, arr: 1024, depth: 16, nodes: 200000, key: 48 };
   var KEY = /^[A-Za-z0-9_][A-Za-z0-9_+]*$/, BAD_KEYS = { __proto__: 1, constructor: 1, prototype: 1 };   // real cards: "QC3+" groups, "28V" EPR levels
   var DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
@@ -347,6 +348,7 @@ var K2ChargerFile = (function () {
       if (!isInt(t.fp, 0, 0xFFFFFFFF) || !isInt(t.sid, 0, 0xFFFFFFFF)) err(at, "fp / sid not a u32");
       if (!isInt(t.w, 0, 0xFFFF)) err(at + ".w", "out of range");
       if (!Array.isArray(t.pdos) || t.pdos.length > LIM.pdos || !t.pdos.every(function (w) { return isInt(w, 0, 0xFFFFFFFF); })) err(at + ".pdos", "not PDO words");
+      else if (t.pdos.length !== t.n) err(at + ".pdos", "not n words");
       if (sibling && !isInt(t.no, 0, 0xFFFF)) err(at + ".no", "not a card number");
     }
     function prov(p, at) {

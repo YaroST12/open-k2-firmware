@@ -35,8 +35,8 @@ var K2Dash = (function () {
     }
     return s;
   }
-  function tagOf(p) {   // CARDS op 6: the card's PDO-list sidecar (tools/k2_remote.py _card_tag)
-    if (p.length < 14 || p.length < 14 + 4 * p[2]) return null;
+  function tagOf(p) {   // CARDS op 6: the card's PDO-list sidecar (tools/k2_remote.py _card_tag; up to 11 words, a whole EPR list)
+    if (p.length < 14 || p[2] > 11 || p.length < 14 + 4 * p[2]) return null;
     var pdos = [];
     for (var i = 0; i < p[2]; i++) pdos.push(u32(p, 14 + 4 * i));
     return { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: R.hex8(u32(p, 4)), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
