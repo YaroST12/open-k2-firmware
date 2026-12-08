@@ -52,7 +52,7 @@ def _golden(t, tps):
     ex("other charger", t.k2(), 11, "no")
     ex("epr list", t.k2(), 13, "no")   # a deep run that entered EPR: the whole EPR list, 9 words
     ex("listed epr list", t.k2(), 15, "no")   # a Light run that heard it in SPR mode: the same, "listed": true
-    bare = t.K2({5: {"payload": t.payload_no(5, 0x55)}})
+    bare = t.K2({5: {"payload": t.payload_no(5, 0x55, 0)}})   # a Medium run: refused by level_errors
     e5, n5 = ce.export(bare, 5, "no", t.DAY)
     cases.append({"name": "bare", "bare": True, "no": 5, "pdspec": "no", "entry": e5, "note": n5})
     # merge sequences on the yes/no entries
@@ -137,8 +137,18 @@ def _golden(t, tps):
                t.tag_words(9, 140, t.BASEUS_EPR + (0, 0, 0), t.FP13), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13)[:-1],
                t.tag_words(9, 140, t.BASEUS_EPR, t.FP13, cls=0, flags=1), t.tag(7, 65)[:3] + b"\x01" + t.tag(7, 65)[4:]]   # listed only; the flag on an SPR list means nothing
     tags = [{"hex": r.hex(), "decoded": kr._card_tag(t.K2({1: {"payload": t.PAYLOAD, "tag": r}}), 1)} for r in tag_raw]
+    # Deep runs only (user 2026-12-08): every exported list, and the level spellings and gaps
+    levels = [{"name": c["name"], "file": {"format": 2, "lists": [c["entry"]]}} for c in cases if "entry" in c]
+    for lvl in ("Deep", "Light", "old", None, ""):
+        card = {k: v for k, v in e0["card"].items() if k != "level"}
+        card["fp"] = "0BADF00D"   # another list: the file stays valid but for the level
+        if lvl is not None:
+            card["level"] = lvl
+        levels.append({"name": f"level {lvl!r}", "file": {"format": 2, "lists": [e0, dict(e0, card=card)]}})
+    for x in levels:
+        x["errors"] = ce.level_errors(x["file"])
     return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
-            "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys, "tags": tags}
+            "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys, "tags": tags, "levels": levels}
 
 
 if __name__ == "__main__":

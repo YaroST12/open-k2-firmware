@@ -16,6 +16,7 @@ the same list (same fingerprint, same identity VID:PID when both have one) or ad
 never touched without --force (which starts the file over). The K2 keeps only its last PD Spec run: auto
 takes it when its fingerprint is this list's, yes takes it anyway; a refresh without one keeps the entry's stored run.
 
+Deep runs only (user 2026-12-08): a card whose latest run is not a Deep charger test is refused (level_error), never written.
 What the K2 cannot know comes from the flags, the same fields as the "Add charger" issue form (tools/web/chargerfile.js):
 the charger's meta (brand, model, ports, model_no, version, link, photo: label.<ext> beside the file; --ports is needed with
 --brand / --model) and this list's meta (port,
@@ -81,6 +82,20 @@ def photo_type(b):
 
 def ports_norm(s):
     return None if s is None else re.sub(r"\s+", "", str(s)).upper()
+
+
+DEEP_ONLY = "the charger database takes Deep runs only (run a Deep test: a card keeps its latest run only, an earlier Deep run is gone)"
+
+
+def level_error(card):
+    """chargerfile.js levelError: None for a Deep run, else why the list cannot be published (user 2026-12-08: Deep runs only).
+    No level key is a Medium run (or a card saved before levels); the dashboard spells them "Deep", k2_remote "deep"."""
+    lvl = str(card.get("level") or "medium").lower()
+    return None if lvl == "deep" else f"card {card.get('no')} is {'an' if lvl[:1] in 'aeiou' else 'a'} {lvl} run: {DEEP_ONLY}"
+
+
+def level_errors(data):
+    return [f"lists[{i}].card.level: {m}" for i, e in enumerate(data.get("lists") or ()) for m in [level_error(e.get("card") or {})] if m]
 
 
 def submit_errors(data):
@@ -432,6 +447,10 @@ def main(argv=None):
     except (kr.CardsFailed, kr.RemoteError) as e:
         print(f"cannot read card {a.no}: {e}", file=sys.stderr)
         return 1
+    why_not = level_error(entry["card"])
+    if why_not:
+        print(f"not written: {why_not}", file=sys.stderr)
+        return 1
     # --slug, else brand + model (user 2026-12-08: the name decides the folder, never the PDO list), else the card's title
     named_file = apply_meta({"lists": [entry]}, meta, None)
     named = not a.slug and bool(meta.get("brand") and meta.get("model"))
@@ -456,7 +475,7 @@ def main(argv=None):
     data = apply_meta(data, meta, None, False)
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
-    errs = meta_errors(data) + submit_errors(data) + setup_clashes(data, {fp_hex(entry["card"].get("fp"))})   # nothing written when it fails
+    errs = level_errors(data) + meta_errors(data) + submit_errors(data) + setup_clashes(data, {fp_hex(entry["card"].get("fp"))})   # nothing written when it fails
     for i, e in enumerate(data["lists"]):
         errs += report_card.ident_errors(e["card"].get("identity"), f"lists[{i}].card.identity")
     if errs:
@@ -510,7 +529,7 @@ def offline(a, meta, lm, photo):
     data = apply_meta(data, meta, lm, False, fps)
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
-    errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
+    errs = level_errors(data) + meta_errors(data)   # the final file, photo name in: nothing is written when it fails
     if errs:
         print("not written: " + "; ".join(errs), file=sys.stderr)
         return 1

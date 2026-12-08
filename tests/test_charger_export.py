@@ -75,8 +75,18 @@ class K2:
         return self.chunk(blob, p[3]) if blob else bytes([2])
 
 
-def payload_no(no, fp):
-    b = bytearray(PAYLOAD)
+def leveled(payload, level):   # a v10 payload (250 bytes, as the K2 saves) whose run level (byte 197) is 0 Medium, 1 Light, 2 Deep;
+    b = bytearray(payload)        # no v9 spread (0x80 = none) and an empty v10 deep-sweep summary
+    b[33] = 10
+    b[162:166] = struct.pack("<I", 1)   # cable seq 1 (seq 0: card.js leaves the key out, report_card.py keeps it)
+    return bytes(b[:196]) + bytes(196 - len(b)) + bytes([0, level]) + b"\x80" * 16 + bytes(36)
+
+
+DEEP_RUN, LIGHT_RUN = 2, 1
+
+
+def payload_no(no, fp, level=DEEP_RUN):
+    b = bytearray(leveled(PAYLOAD, level))
     b[0:4] = struct.pack("<I", fp)   # report_card payload: the fingerprint, VID, PID, then the card number at 8
     b[8:10] = struct.pack("<H", no)
     return bytes(b)
@@ -106,11 +116,11 @@ IDENT_NAK = bytes([1, 2, 0, 0]) + bytes(24)
 
 
 def k2(**kw):
-    cards = {CARD_NO: {"payload": PAYLOAD, "tag": tag(7, 65), "steps": bytes.fromhex(STEPS["blob_hex"]), "deep": True,
+    cards = {CARD_NO: {"payload": leveled(PAYLOAD, DEEP_RUN), "tag": tag(7, 65), "steps": bytes.fromhex(STEPS["blob_hex"]), "deep": True,
                        "prov": {0: PROV_SPOOF, 1: PROV_REAL}, "ident": IDENT_ACK},
              9: {"payload": payload_no(9, FP9), "tag": tag(7, 100, FP9), "ident": IDENT_NAK}, 11: {"payload": payload_no(11, FP11), "tag": tag(8, 30, FP11)},
              13: {"payload": payload_no(13, FP13), "tag": tag_words(9, 140, BASEUS_EPR, FP13)},
-             15: {"payload": payload_no(15, FP15), "tag": tag_words(10, 140, BASEUS_EPR, FP15, cls=0, flags=1)}}
+             15: {"payload": payload_no(15, FP15, LIGHT_RUN), "tag": tag_words(10, 140, BASEUS_EPR, FP15, cls=0, flags=1)}}
     return K2(cards, **kw)
 
 
@@ -298,14 +308,14 @@ class Facts(unittest.TestCase):
     def tearDown(self):
         self.td.cleanup()
 
-    def run_main(self, *args):
+    def run_main(self, *args, no=CARD_NO, link=None):
         import contextlib
         import io
         from unittest import mock
         err = io.StringIO()
-        with mock.patch.object(ce.kr, "open_transport", lambda p: None), mock.patch.object(ce.kr, "RemoteLink", lambda t, s: k2()), \
+        with mock.patch.object(ce.kr, "open_transport", lambda p: None), mock.patch.object(ce.kr, "RemoteLink", lambda t, s: link or k2()), \
              mock.patch.object(ce.k2_lock, "hold", contextlib.nullcontext), mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
-            rc = ce.main([str(CARD_NO), "--pdspec", "no", "--out-dir", self.out, *args])
+            rc = ce.main([str(no), "--pdspec", "no", "--out-dir", self.out, *args])
         return rc, err.getvalue()
 
     def load(self, slug):
@@ -417,6 +427,34 @@ class Facts(unittest.TestCase):
         self.assertEqual({k: v for k, v in d["lists"][0].items() if k != "meta"}, before["lists"][0], "nothing else changes")
         self.assertEqual(ce.main(["99", "--no-k2", "--slug", slug, "--out-dir", self.out, "--port", "C1"]), 1, "no list of card 99")
         self.assertEqual(ce.main([str(CARD_NO), "--no-k2", "--out-dir", self.out, "--port", "C1"]), 2, "needs --slug")
+
+    def test_only_deep_runs_are_written(self):   # user 2026-12-08: the charger database takes Deep runs only
+        named = ("--brand", "B", "--model", "M", "--ports", "1")
+        rc, err = self.run_main(*named, no=15)
+        self.assertEqual(rc, 1)
+        self.assertIn("card 15 is a light run: the charger database takes Deep runs only (run a Deep test", err)
+        self.assertIn("latest run", err)
+        link = k2()
+        link.cards[CARD_NO]["payload"] = leveled(PAYLOAD, 0)
+        rc, err = self.run_main(*named, link=link)
+        self.assertEqual(rc, 1)
+        self.assertIn(f"card {CARD_NO} is a medium run: the charger database takes Deep runs only", err)
+        self.assertFalse(os.path.isdir(self.out) and os.listdir(self.out), "nothing written")
+        self.assertEqual(self.run_main(*named)[0], 0, "a Deep run is written")
+        slug = os.listdir(self.out)[0]
+        p = os.path.join(self.out, slug, "charger.json")
+        d = self.load(slug)
+        d["lists"][0]["card"]["level"] = "light"   # a non-Deep list in a file: --no-k2 refuses to touch it
+        with open(p, "w") as f:
+            json.dump(d, f)
+        self.assertEqual(ce.main([str(CARD_NO), "--no-k2", "--slug", slug, "--out-dir", self.out, "--port", "C1"]), 1)
+
+    def test_level_errors(self):
+        e = lambda lvl: {"card": dict({"no": 7}, **({"level": lvl} if lvl else {}))}
+        self.assertEqual(ce.level_errors({"lists": [e("deep")]}), [])
+        self.assertEqual(ce.level_errors({"lists": [e("Deep")]}), [], "the dashboard's spelling")
+        self.assertEqual(ce.level_errors({"lists": [e("deep"), e(None), e("old")]}),
+                         ["lists[1].card.level: card 7 is a medium run: " + ce.DEEP_ONLY, "lists[2].card.level: card 7 is an old run: " + ce.DEEP_ONLY])
 
     def test_the_label_photo_is_staged(self):
         self.run_main("--brand", "B", "--model", "M", "--ports", "3", "--photo", self.PNG)

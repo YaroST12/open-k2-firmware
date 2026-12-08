@@ -5,7 +5,12 @@ holding `charger.json`, the K2's exports of that charger, one entry per PDO list
 5 A cable...): the charger-test card (steps, Deep block, list sidecars) and that list's PD Spec run. The page lists every folder
 and draws each charger with the dashboard's report renderer, its lists stacked; nothing here is written by hand.
 
-Add or refresh a list right after its charger test (and PD Spec run) on the K2. Two tools write these files, with the same rules:
+Deep runs only (user 2026-12-08): a list is published only when its card's latest run is a Deep charger test (`card.level`
+`deep`). Every path refuses a Light or Medium run and says why (the dashboard's Publish, both export tools, the submission
+workflow, `validate`); a card keeps only its latest run, so a Light run after a Deep one needs a new Deep run. The K2 itself
+keeps every run.
+
+Add or refresh a list right after its Deep charger test (and PD Spec run) on the K2. Two tools write these files, with the same rules:
 
 - **Users (no Python):** on the dashboard (k2.html, WebUSB), open the card in the Charger library and press **Publish**. It saves
   `<slug>-card<no>.json` (with the list's test setup it asks: port, other ports, cable, notes) and opens a prefilled "Add

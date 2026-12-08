@@ -21,6 +21,7 @@ var K2ChargerFile = (function () {
   function P() { return typeof K2Proto !== "undefined" ? K2Proto : require("./k2proto.js"); }
 
   var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/, REPO = "YaroST12/open-k2-firmware";
+  var LEVELS = ["medium", "light", "deep", "old"];   // charger_test::Level wire values (report_card.py LEVELS)
   var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
   var LIST_MAX = 11;   // pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR); k2_remote CARD_LIST_MAX
 
@@ -39,6 +40,18 @@ var K2ChargerFile = (function () {
   var PORTS_ON = /^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$/;
   function portsNorm(s) { return s === undefined || s === null ? s : String(s).toUpperCase().replace(/\s+/g, ""); }
   // What a new submission must carry beyond validate(): an old published file without the ports stays valid.
+  // Deep runs only (user 2026-12-08): the charger database takes a list only when its card's run level is Deep. No level key is a
+  // Medium run (or a card saved before levels); the dashboard spells levels "Deep", k2_remote "deep". charger_export.py level_error.
+  var DEEP_ONLY = "the charger database takes Deep runs only (run a Deep test: a card keeps its latest run only, an earlier Deep run is gone)";
+  function levelError(card) {
+    var l = String((card && card.level) || "medium").toLowerCase();
+    return l === "deep" ? null : "card " + (card ? card.no : undefined) + " is " + (/^[aeiou]/.test(l) ? "an " : "a ") + l + " run: " + DEEP_ONLY;
+  }
+  function levelErrors(f) {
+    var out = [];
+    ((f && f.lists) || []).forEach(function (e, i) { var m = levelError((e && e.card) || {}); if (m) out.push("lists[" + i + "].card.level: " + m); });
+    return out;
+  }
   function submitErrors(f) {
     var m = (f && f.meta) || {};
     if (!m.brand || !m.model) return ["file.meta: brand and model are needed (the form's Brand and Model name; --brand / --model)"];
@@ -251,7 +264,11 @@ var K2ChargerFile = (function () {
       raw = raw.concat(Array.prototype.slice.call(p, 2));
       if (p.length - 2 < CHUNK) break;   // a short chunk is the last one
     }
-    return C().decodePayload(new Uint8Array(raw));
+    var b = new Uint8Array(raw), card = C().decodePayload(b);
+    // the run level as k2_remote reads it (report_card.py LEVELS: lower case, "old" kept): the file format is k2_remote's JSON
+    delete card.level;
+    if (b[33] >= 8 && b.length >= 198 && b[197] >= 1 && b[197] <= 3) card.level = LEVELS[b[197]];
+    return card;
   }
   async function cardTag(k2, no) {
     var p;
@@ -465,6 +482,7 @@ var K2ChargerFile = (function () {
         }
       }
     });
+    if (!errs.length) levelErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
     if (!errs.length) metaErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
     if (!errs.length)   // a folder is one name (user 2026-12-08), its lists may come from several testers; each list once (sameEntry)
       f.lists.forEach(function (e, i) { for (var j = 0; j < i; j++) if (sameEntry(f.lists[j], e)) return err("lists[" + i + "]", "the same list twice"); });
@@ -483,7 +501,7 @@ var K2ChargerFile = (function () {
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
-           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
+           metaErrors: metaErrors, levelError: levelError, levelErrors: levelErrors, DEEP_ONLY: DEEP_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
            SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes, setupKey: setupKey, inheritSetup: inheritSetup };
 })();
 
