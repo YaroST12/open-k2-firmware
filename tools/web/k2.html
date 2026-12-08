@@ -5938,7 +5938,9 @@ var CtGrid = (function () {
     function legacyRow(row, a) {
       if (linesOpenUnit(a)) { word(row, "No D+/D-", "caution"); return; }   // as legacy_row: one cell, the cause
       var seen = {};
-      steps.forEach(function (x) {
+      // QC3B climbs to 20 V first; its chips read low to high like every row (result_layout.cpp legacy_row)
+      var order = a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
+      order.forEach(function (x) {
         if (x.alg !== a || !x.mv || seen[x.mv]) return;
         seen[x.mv] = true;
         var hsOk = false, detected = false, classA = false, t = tally(), at = [];

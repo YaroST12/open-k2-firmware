@@ -257,6 +257,8 @@ def summarize(r):
                 skipped.setdefault(why, []).append(name)
             continue
         # The heading is the step_label protocol word; a PPS / AVS offer adds its range and current, so its rows drop the amps.
+        if k[0] == "qc3b" and rows[0]["target_mv"] > rows[-1]["target_mv"]:
+            rows = sorted(rows, key=lambda s: s["target_mv"])   # the plan climbs 20 V first; the levels read low to high, as the K2 grid
         name = step_label.protocol(rows[0])
         rng = step_label.pdo_range(rows[0]["raw_pdo"]) if k[1] else ""
         if rng:
