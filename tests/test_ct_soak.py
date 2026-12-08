@@ -20,6 +20,16 @@ class SoakTest(unittest.TestCase):
         self.assertEqual(sorted(ct_soak.KNOB_CHOICES), sorted(kr.LEGACY_KNOBS))
         self.assertEqual(sorted(ct_soak.KNOB_DEFAULTS), sorted(kr.LEGACY_KNOBS))
 
+    def test_knob_defaults_follow_the_firmware(self):
+        import re
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "include", "k2", "chargertest", "charger_test.hpp"), encoding="utf-8") as f:
+            hpp = f.read()
+        fw = {k: int(re.search(r"\b%s = (\d+)[,;]" % c, hpp).group(1))
+              for k, c in (("steady_ms", "kLegacySteadyMs"), ("first_wait_ms", "kLegacyFirstWaitMs"),
+                           ("gap_ms", "kLegacyGapMs"), ("hold_ms", "kLegacyHoldMs"))}
+        self.assertEqual({k: ct_soak.KNOB_DEFAULTS[k] for k in fw}, fw)
+
     def test_read_log_skips_broken_lines(self):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:

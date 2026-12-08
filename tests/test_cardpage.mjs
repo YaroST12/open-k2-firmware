@@ -157,6 +157,18 @@ test("a QC / UFCS group whose first handshake got nothing is grey 'no reply'; a 
   assert.notEqual(heard.tone, "skip");
 });
 
+test("the VOOC family badge names no 5V level (no voltage asked)", () => {
+  const card = JSON.parse(JSON.stringify(K2Card.parseLink(golden.fh22_full.link).card));
+  card.groups.VOOC = { verdict: "pass", max_mv: 5000 };
+  let x = K2Card.badges(card).find((y) => y.id === "grp:VOOC");
+  assert.equal(x.label, "VOOC");
+  assert.equal(x.status, "passed");
+  card.groups.VOOC = { verdict: "fail", max_mv: 5000, fail_mv: 5000, reason: "timeout" };
+  x = K2Card.badges(card).find((y) => y.id === "grp:VOOC");
+  assert.equal(x.label, "VOOC");
+  assert.ok(!/5V/.test(x.status), x.status);
+});
+
 test("a protocol that answered and then failed stays amber; an AVS range cut short of its top is amber too", () => {
   const card = JSON.parse(JSON.stringify(K2Card.parseLink(golden.fh22_full.link).card));
   card.groups.QC3 = { verdict: "fail", max_mv: 9000, fail_mv: 12000, reason: "timeout" };

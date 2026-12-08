@@ -5677,7 +5677,7 @@ var CtGrid = (function () {
   // "20V 5A", "12V", "11→8V" ("" with no voltage). prev = the row before: a continuous row of the same protocol and slot reads from→to.
   function params(s, prev, amps) {
     var mv = s.target_mv || 0;
-    if (!mv) return "";
+    if (!mv || /vooc/.test(s.protocol)) return "";   // the VOOC family names no level: no voltage asked (detection only)
     if (s.continuous && prev && has(PROGRAMMABLE, s.protocol) && prev.protocol === s.protocol && prev.pos === s.pos &&
         !isHunt(prev) && !isHunt(s) && prev.target_mv && prev.target_mv !== mv)
       return milli(prev.target_mv) + "→" + milli(mv) + "V";
@@ -5965,6 +5965,7 @@ var CtGrid = (function () {
         var tone = rollUp(t), failed = t.fail !== 0, c;
         if (hsOk && !failed) { c = chip(row, "handshake ok", tone, at, x.mv); c.word = true; }
         else if (detected && !failed) { c = chip(row, "detected", tone, at, x.mv); c.word = true; }
+        else if (VOOC_ALGS.indexOf(a) >= 0) c = chip(row, NAMES[a], tone, at, x.mv);   // no voltage asked (detection only): the unit, never "5V"
         else c = chip(row, oemChip(x.raw) || (a === "ufcs" ? ufcsLevel(x.raw) : params(x.raw)), tone, at, x.mv);   // SCP / UFCS: watts
         if (classA && !t.pass && !failed) c.note = "Class A";
       });
@@ -6274,7 +6275,8 @@ var CtGrid = (function () {
     order.sort(function (a, b) { var x = best[a], y = best[b]; return x.mw !== y.mw ? y.mw - x.mw : y.mv - x.mv; });
     return order.slice(0, n || 3).map(function (f) {
       var b = best[f], w = f === "oppo" ? "VOOC" : protocolWord(b.s);
-      return w + " " + (b.cw ? oemWatts(b.cw) : b.mv ? params(b.s) : b.hs ? "ok" : "seen");
+      var t = b.cw ? oemWatts(b.cw) : b.mv ? params(b.s) : b.hs ? "ok" : "seen";   // a VOOC level has no params: the word alone
+      return t ? w + " " + t : w;
     });
   }
   // The device's Results line: the PD version, then the best items, two spaces apart ("PD3.0  PD 20V 3A  QC3 12V").
@@ -9684,15 +9686,16 @@ var K2Card = (function () {
   function groupBadge(name, g, card) {
     var label = GROUP_NAMES[name] || name;
     var okDetail = g.detail === 14 || g.detail === 15;   // "handshake ok" / "detected": a pass with no voltage
+    var vooc = VOOC_GROUPS.indexOf(name) >= 0;   // no voltage asked (detection only): never a "5V" level
     var why = g.why || g.reason;
     var modes = name === "UFCS" && card && card.ufcs ? card.ufcs.map(ufcsModeText).join(", ") : "";
     if (g.verdict === "pass") {
-      return {id: "grp:" + name, kind: "group", tone: "pass", label: label + (g.max_mv && !okDetail ? " " + volts(g.max_mv) : ""),
-        status: okDetail ? why || "handshake ok" : g.max_mv ? "up to " + volts(g.max_mv) + (modes ? " (" + modes + ")" : "") : "passed"};
+      return {id: "grp:" + name, kind: "group", tone: "pass", label: label + (g.max_mv && !okDetail && !vooc ? " " + volts(g.max_mv) : ""),
+        status: okDetail ? why || "handshake ok" : g.max_mv && !vooc ? "up to " + volts(g.max_mv) + (modes ? " (" + modes + ")" : "") : "passed"};
     }
     if (g.verdict === "fail") {
-      if (g.max_mv) return {id: "grp:" + name, kind: "group", tone: "partial", label: label + " " + volts(g.max_mv),
-        status: (g.fail_mv ? "fails at " + volts(g.fail_mv) : why || "stopped") + (modes ? " (" + modes + ")" : "")};
+      if (g.max_mv) return {id: "grp:" + name, kind: "group", tone: "partial", label: vooc ? label : label + " " + volts(g.max_mv),
+        status: (g.fail_mv && !vooc ? "fails at " + volts(g.fail_mv) : why || "stopped") + (modes ? " (" + modes + ")" : "")};
       // never answered: not offered (grey, with the reason), the Results grid's "No reply" row
       return {id: "grp:" + name, kind: "group", tone: "skip", label: label, status: why || "not offered"};
     }

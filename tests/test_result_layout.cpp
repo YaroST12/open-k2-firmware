@@ -1796,6 +1796,8 @@ static void test_summary_names_a_handshake_without_a_voltage() {
     const auto v = summary_of(s);
     CHECK_EQ(v.size(), 1u);                  // one OPPO family line: on a tie the more capable protocol wins
     CHECK_STR(v[0].text, "VOOC seen");
+    s.clear(); s.push_back(step(A::SuperVooc65, 5000, V::Pass));   // a stored plain pass: the family word, never "VOOC 5V"
+    CHECK_STR(summary_of(s)[0].text, "VOOC");
 }
 static void test_summary_class_b_folds_into_the_qc_family() {
     std::vector<ct::Step> s;
@@ -2115,6 +2117,19 @@ static void test_vooc_family_reads_as_watts_levels() {
         rl::build(v, vooc_detected(), {});
         CHECK_EQ(find(v, "SVOOC65") != nullptr, true);
     }
+}
+// The K2 asks the VOOC family for no voltage (detection, listen only): its cells name the unit, never a "5V" level (user 2026-12-08).
+static void test_vooc_cells_read_the_unit_word() {
+    std::vector<ct::Step> s;
+    for (A a : {A::Vooc, A::SuperVooc, A::SuperVooc65}) s.push_back(step(a, 5000, V::Pending));
+    rl::Layout l; rl::build(l, s);
+    CHECK_STR(chips(l, row_of(l, "VOOC")).c_str(), "VOOC");
+    CHECK_STR(chips(l, row_of(l, "SVOOC")).c_str(), "SVOOC");
+    CHECK_STR(chips(l, row_of(l, "SVOOC65")).c_str(), "SVOOC65");
+    s[0].verdict = V::Pass; s[0].detail = uint8_t(fc::Fail::Detected);   // mid-run: the detection answered, the others wait
+    rl::build(l, s);
+    CHECK_STR(chips(l, row_of(l, "VOOC")).c_str(), "detected");
+    CHECK_STR(chips(l, row_of(l, "SVOOC65")).c_str(), "SVOOC65");
 }
 // A family that never answered folds as one word, never three ("VOOC SVOOC SVOOC65").
 static void test_a_silent_vooc_family_folds_as_one_word() {
@@ -2624,6 +2639,7 @@ int main() {
     test_vooc_family_reads_as_watts_levels();
     test_each_fact_row_lists_only_its_protocols_steps();
     test_a_silent_vooc_family_folds_as_one_word();
+    test_vooc_cells_read_the_unit_word();
     test_a_silent_protocol_folds_as_no_reply_and_a_heard_one_stays_red();
     test_open_dpdm_units_fold_as_one_cause();
     test_scp_chips_and_summary_read_watts();

@@ -94,10 +94,11 @@ def _retry(s):
     return f"passed on retry {n}" if s["result"] == "pass" and pd_row and n > 0 else ""
 
 
-def _step_text(s, prev, amps=True):
+def _step_text(s, prev, amps=True, label=None):
     """One row of a group line: its step_label numbers ("5V 3A", "11→8V") and the verdict. `prev` = the plan row before it."""
     # A Xiaomi mode row carries its protocol word and watts ("Mi 55W"): the group has no heading of its own.
-    label = step_label.label(s, prev) if step_label.is_hunt(s) else _params(s, prev, amps)
+    if label is None:
+        label = step_label.label(s, prev) if step_label.is_hunt(s) else _params(s, prev, amps)
     if _caution(s) and s["reason"] != FOLDED:
         return f"{label} ⚠ {_caution_words(s)}"
     if _caution(s):   # a fixed row measured the folded level; a sweep row has no single level of its own
@@ -161,7 +162,8 @@ def _vooc_family_lines(rows, sv, skipped, not_adv):
                 why = "no answer to either wake, unloaded"
             (not_adv if why == "not advertised" else skipped.setdefault(why, [])).append("VOOC")
             return []
-        return ["- VOOC: " + _step_text(next(s for s in rows if s["result"] != "skip"), None)]
+        # no level: the K2 asks the family for no voltage (detection only), so the line never names "5V"
+        return ["- VOOC: " + _step_text(next(s for s in rows if s["result"] != "skip"), None, label="").lstrip()]
     hit = next(s for s in rows if s["result"] == "pass")
     word = "handshake ok" if hit["detail_reason"] == "handshake ok" else "detected"
     return [f"- VOOC: ✓ {word}", _vooc_levels_line(sv)]
@@ -428,10 +430,10 @@ def summarize_card(c):
                 continue
             hit = next((g[n] for n in fam if g[n]["verdict"] == "pass"), None)
             if hit:
-                out.append("- VOOC: " + ("detected" if light else _group_text(hit)))
+                out.append("- VOOC: " + ("detected" if light else _group_text(dict(hit, max_mv=0))))   # no level asked: never "5 V only"
                 out.append(_vooc_levels_line((c.get("deep") or {}).get("svooc")))
                 continue
-            e = next((g[n] for n in fam if g[n]["verdict"] == "fail"), e)
+            e = dict(next((g[n] for n in fam if g[n]["verdict"] == "fail"), e), fail_mv=0)   # no level asked: never "✗ 5 V"
             name = "VOOC"
         if light and e["verdict"] == "pass":
             out.append(f"- {name}: " + ("✓ advertised" if name == "PD" else "detected"))   # PD is listed by the source (green); a legacy group only answered

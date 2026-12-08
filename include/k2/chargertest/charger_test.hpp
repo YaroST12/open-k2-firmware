@@ -1027,6 +1027,10 @@ private:
     bool next_rides_attach() const;
     size_t scp_next(const Input&, bool passed) const;
     size_t fcp_hands_over(const Input&) const;
+    bool skip_absent_pd(const Input&);
+    bool qc3b_waits() const;
+    size_t qc3_mode_switch(const Input&, bool passed) const;
+    void ride_session(size_t i, Unit u, const Input& in);
     void join_scp_unit(size_t i, const Input&);
     void skip_group_rows(Group g, int above_mv, uint8_t detail);
     static int scp_rows_ruled_out(const Step& s, Verdict v, uint8_t detail);   // the group's pending rows above above_mv (-1: all)

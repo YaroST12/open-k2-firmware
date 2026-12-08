@@ -106,6 +106,15 @@ def test_the_vooc_family_reads_as_watts_levels():
     assert "SVOOC 65W claimed, SVOOC 100W not reached, SVOOC 120W not reached" in charger_summary.summarize(_vooc_run(svooc=sv))
 
 
+def test_a_vooc_family_line_names_no_5v_level():
+    # The K2 asks the family for no voltage (detection only): the line never reads "5V"; the measured volts stay
+    run = _vooc_run()
+    run["steps"][0].update(result="fail", reason="request failed", detail_reason="no answer")
+    for s in run["steps"][1:]:
+        s.update(result="skip", reason="request failed", detail_reason="no answer")
+    assert "- VOOC: ✗ no answer at 5.00 V" in charger_summary.summarize(run)
+
+
 def test_a_skipped_sibling_says_the_engine_words_not_request_failed():
     # The Baseus Deep run: VOOC read "no answer", its siblings were skipped with the same detail under the bare reason.
     def row(p, res):
@@ -168,6 +177,8 @@ def test_card_summary_folds_the_vooc_family_into_one_line_and_its_levels():
     assert "SVOOC65" not in text
     silent = _card({n: {"verdict": "skip", "reason": "PD active: use QC port"} for n in ("VOOC", "SVOOC", "SVOOC65")})
     assert "- VOOC: skipped, PD active: use QC port" in charger_summary.summarize_card(silent)
+    failed = _card({"VOOC": {"verdict": "fail", "fail_mv": 5000, "reason": "request failed", "why": "overvoltage"}})
+    assert "- VOOC: ✗ overvoltage" in charger_summary.summarize_card(failed)   # never "✗ 5 V"
 
 
 def test_card_summary_names_the_scp_sweep_and_its_untaken_setpoints():
@@ -229,7 +240,7 @@ def test_card_summary_names_the_passing_ceiling_and_the_first_failure():
     assert "- AFC: ✓ up to 9 V, ✗ 12 V (no response)" in text
     assert "- VIVO: 5 V only, ✗ 9 V (no response)" in text
     assert "- SCP: ✗ 5 V (timeout)" in text            # a pure failure still names the target and a readable cause
-    assert "- VOOC: ✓ 5 V only" in text
+    assert "- VOOC: ✓\n" in text + "\n" and "VOOC: ✓ 5 V" not in text   # no level asked: the family never reads "5 V"
     assert "detail" not in text
 
 

@@ -107,12 +107,15 @@ def amps_ma(s):
     return s.get("request_ma", 0) if s["protocol"] == "scp" else 0
 
 
+_VOOC = ("vooc-5v-handshake", "svooc-5v-handshake", "svooc65-5v-handshake")
+
+
 def params(s, prev=None, amps=True):
     """'20V 5A', '12V', '11→8V' ('' with no voltage). `prev` = the plan row before this one: a continuous row of the same
     protocol and PDO position reads from→to. amps=False drops the current (a heading that already states it), except
     on the full-current PPS row: its current is what it requested, which the heading's advertised one does not say."""
     mv = s.get("target_mv", 0)
-    if not mv:
+    if not mv or s["protocol"] in _VOOC:   # the VOOC family names no level: the K2 asks it for no voltage (detection only)
         return ""
     if (s.get("continuous") and prev and s["protocol"] in _PROGRAMMABLE and prev["protocol"] == s["protocol"]
             and prev.get("pos") == s.get("pos") and not is_hunt(prev) and not is_hunt(s)

@@ -92,7 +92,9 @@ Text ufcs_range(const ct::Step& s) {
 
 Text params(const ct::Step& s, const ct::Step* prev) {
     Text t;
-    if (!s.mv) return t;
+    // the VOOC family names no level: the K2 asks it for no voltage (detection only), so its label is the unit word
+    const bool vooc = s.algorithm == ct::Algorithm::Vooc || s.algorithm == ct::Algorithm::SuperVooc || s.algorithm == ct::Algorithm::SuperVooc65;
+    if (!s.mv || vooc) return t;
     Out o{t};
     const bool ramp = s.continuous && prev && is_programmable(s) && prev->algorithm == s.algorithm && prev->pos == s.pos &&
                       !prev->hunt && !s.hunt && prev->mv && prev->mv != s.mv;

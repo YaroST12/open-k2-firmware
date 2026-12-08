@@ -616,11 +616,14 @@ void legacy_cells(GridBuild &b, const rc::Card &c, unsigned g) {
     const unsigned top = rc::detail::dv_round(r.max_mv), fail = rc::detail::dv_round(r.fail_mv);
     if (rc::group_handshake_ok(r)) { b.add(tone_verdict(t), K2_PSV("handshake ok")); return; }
     if (rc::group_detected(r)) { b.add(tone_verdict(t), K2_PSV("detected")); return; }
+    const bool vooc = rc::vooc_group(g);   // no voltage asked (detection only): the unit's word, never "5V"
     if (r.verdict == rc::GV::Pass) {
-        if (top) b.add_dv(tone_verdict(t), top);
+        if (vooc) b.add(tone_verdict(t), rc::group_word(g));
+        else if (top) b.add_dv(tone_verdict(t), top);
         else b.add(tone_verdict(t), "pass");
         return;
     }
+    if (r.verdict == rc::GV::Fail && top && vooc) { b.add(kit::Verdict::Fail, rc::group_word(g)); return; }
     if (r.verdict == rc::GV::Fail && top) {   // answered, then a higher level failed
         b.add_dv(kit::Verdict::Pass, top);
         if (fail) b.add_dv(kit::Verdict::Fail, fail);
