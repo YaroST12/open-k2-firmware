@@ -8068,7 +8068,7 @@ var K2Deep = (function () {
   var VERDICTS = ["pending","pass","fail","skip","unverified"];
   var SKIPS = ["-","not offered","one fixed level","no PPS","no EPR","no EPR proof","capture busy","level refused","run stopped","not reached","self-powered","no data","not selected","no AVS","no SCE"];
   var STOPS = ["running","done","cancelled","VBUS over the limit","load on the output","source did not come back","step stuck","no PD contract","link inline","run time cap","source list changed"];
-  var STARTS = ["ok","ports busy","no PD source","link inline","K2 powered by the charger","no power monitor","already running","bad source list"];
+  var STARTS = ["ok","ports busy","no PD source","link inline","K2 powered by the charger","no power monitor","already running","bad source list","cable not presented"];
   var STEPS = {us: 100, mv: 10, ms: 1};                 // the unit of a quantised value
   var PLAN = {pps: [20, 100, 500], avs: [100, 500, 1000]};   // pdspec plan.hpp: the step of class 0..2 (class 3 = the slams)
   var PS_BITS = [[1, "Not_Supported"], [2, "no answer"], [4, "voltage"], [8, "current"], [16, "OMF"], [32, "flags"]];
