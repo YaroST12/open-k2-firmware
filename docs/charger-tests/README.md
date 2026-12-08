@@ -10,7 +10,8 @@ and its card's latest run is a Deep charger test (`card.level` `deep`). Every pa
 dashboard's Publish, both export tools, the submission workflow, `validate`): "card N has no USB PD: the charger database
 takes PD chargers only for now" (QC-only, legacy, Apple 2.4 A...), else "card N is a light run: the charger database takes Deep
 runs only (run a Deep test); ...". A card keeps only its latest run, so a Light run after a Deep one needs a new Deep run. The
-K2 itself keeps every run.
+K2 itself keeps every run. `make site` (`tools/charger_index.py`) fails on such a list and names it, so a hand-committed
+file cannot slip through (the rule: `tools/charger_rules.py`, `chargerfile.js` `publishErrors`).
 
 Add or refresh a list right after its Deep charger test (and PD Spec run) on the K2. Two tools write these files, with the same rules:
 
