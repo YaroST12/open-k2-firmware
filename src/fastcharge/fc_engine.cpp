@@ -1420,7 +1420,9 @@ void Engine::poll_step() {
         if (lost_ms_ == 0) lost_ms_ = now;
         else if (now - lost_ms_ >= kLostMs) abort(Fail::SourceLost);
     } else if (now - band_ms_ >= (phase_ == Phase::Band ? kBandTimeoutMs : kQc2TransitionMs)) {
-        abort(Fail::NoBand);
+        // SCP: a set readback that never showed the target (the FH22 holds 4.5 V at its 5 V floor) is "set not taken".
+        const bool untaken = proto_ == Proto::Scp && adapter_mv_ > 0 && std::abs(adapter_mv_ - target_mv_) > kScpSetTolMv;
+        abort(untaken ? Fail::SetIgnored : Fail::NoBand);
     }
 }
 

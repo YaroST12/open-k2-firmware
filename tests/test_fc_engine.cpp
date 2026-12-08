@@ -1151,6 +1151,13 @@ static void scp_fh22_follows_10v_through_the_multibyte_set() {
     CHECK(e.set_target(5000, true) == Fail::None);
     c.run(e, 3000);
     CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
+    // 4.5 V from 10 V (deep run 2026-12-08): VBUS moves to the 5 V floor, the readback says 5000: "set not taken", not a timeout.
+    CHECK(e.set_target(10000, true) == Fail::None);
+    c.run(e, 3000);
+    CHECK(e.set_target(4500, true) == Fail::None);
+    for (int n = 0; n < 1500 && e.state() == State::Active; ++n) c.run(e, 10);
+    for (int n = 0; n < 1500 && e.state() == State::Negotiating; ++n) c.run(e, 10);
+    CHECK(e.state() == State::Failed && e.fail() == Fail::SetIgnored);
 }
 
 // An adapter that refuses the multi-byte write (NACK) and ignores the single-byte 16-bit set: the rows stay "set not taken".
