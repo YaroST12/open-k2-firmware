@@ -74,6 +74,7 @@ export async function launch(opts = {}) {
   let id = 0;
   const waiting = new Map();
   const listeners = [];
+  ws.onclose = () => { for (const w of waiting.values()) w.rej(new Error("devtools socket closed (chrome exited?)")); waiting.clear(); };
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && waiting.has(d.id)) {
