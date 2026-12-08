@@ -144,6 +144,11 @@ test("an EPR charger's offers read 140W and 9 PDOs from a whole list, a 6-word l
     }
     assert.equal(R.chargerRow(f).w, 140, name + ": the index's best offer");
   }
+  // a run that never entered EPR (6 PDOs) of an EPR-capable charger: its 6 words, the card's PDP (PDO 1 says EPR capable)
+  const light = eprFile(); light.lists[0].card.pdos = 6;
+  const lt = offersOf(text(R.chargerHtml(light, {})));
+  assert.match(lt, /Offers 6 PDOs/); assert.match(lt, /PDP 140 W , from the card/); assert.match(lt, /Fingerprint F9B73CB9/);
+  assert.equal(R.chargerRow(light).w, 140);
   // a list whose SPR part is not the card's is shown as it is: no steps merged, no fingerprint claimed, the card's PDP
   const other = eprFile((l) => Object.assign({}, l, { pdos: l.pdos.map((w, i) => i === 1 ? 0x0002D0C8 : w) }));
   const t = offersOf(text(R.chargerHtml(other, {})));

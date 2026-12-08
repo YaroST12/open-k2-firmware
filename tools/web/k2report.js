@@ -404,6 +404,8 @@ var K2Report = (function () {
   }
   // The SPR part of a list, which report_card::fingerprint hashes: positions 1-7 less the trailing empty slots (an EPR list's padding).
   function sprWords(words) { var w = (words || []).slice(0, 7); while (w.length && !w[w.length - 1]) w.pop(); return w; }
+  // A list without the EPR part of an EPR charger: the run had more than 7 PDOs, or PDO 1 says EPR capable. Its PDP is the card's.
+  function lacksEpr(c, words) { return words.length > 0 && words.length <= 7 && ((c.pdos || 0) > 7 || !!(words[0] & (1 << 23))); }
   // The list's SPR part is the card's (either DRD listing, as the firmware's fp_alt).
   function fpMatches(words, card) {
     var fp = String(card.fp || "").toUpperCase(), spr = sprWords(words);
@@ -1049,7 +1051,7 @@ var K2Report = (function () {
     var c = e.card || {}, words = (c.list && c.list.pdos) || [];
     if (!words.length) return c.pdp_w || 0;
     var w = pdpOf(words.map(pdoDecode));
-    return words.length <= 7 && (c.pdos || 0) > 7 ? Math.max(w, c.pdp_w || 0) : w;   // a list kept without the EPR part of a run that had one
+    return lacksEpr(c, words) ? Math.max(w, c.pdp_w || 0) : w;
   }
   function listRev(e) {
     var sp = e.pdspec;
@@ -1150,7 +1152,7 @@ var K2Report = (function () {
     }
     // a whole list: the fingerprint row is the card's when the list's SPR part is (a DRD-flipped listing included)
     if (words.length) return offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: fpMatches(words, c) ? c.fp : null,
-      pdp: words.length <= 7 && (c.pdos || 0) > 7 ? cardPdp : null, lists: lists });
+      pdp: lacksEpr(c, words) ? cardPdp : null, lists: lists });
     var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
     if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
     var lost = d.missing.filter(function (p) { return d.clash.indexOf(p) < 0; });
