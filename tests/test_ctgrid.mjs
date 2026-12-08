@@ -31,6 +31,7 @@ test("the best line: the best passing mode per family, revision and sweeps out, 
   const s = baseus().concat([S("qc3", 12000, "pass"), S("afc", 9000, "pass")]);
   assert.deepEqual(CtGrid.summary(s, 3), ["PPS 21V 3.2A", "QC3 12V", "AFC 9V"]);
   assert.deepEqual(CtGrid.summary([S("qc3", 12000, "fail")], 3), []);
+  assert.deepEqual(CtGrid.summary([S("svooc65", 5000, "pass")], 3), ["VOOC"], "a stored plain VOOC pass names no 5V level");
   assert.match(CtGrid.bestLine([], null), /No passing mode$/);
   const ev32 = { wire_revision_code: 2, source_rmdo: { revision: "3.2" }, advertised: { spr_avs: true } };
   assert.equal(CtGrid.bestLine(baseus(), ev32), "PD3.2  PPS 21V 3.2A", "the revision leads as text");

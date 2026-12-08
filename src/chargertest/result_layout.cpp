@@ -1329,10 +1329,9 @@ size_t summarize(std::span<const ct::Step> steps, std::span<SummaryLine> out) {
         line = {};
         Out o{line.text, sizeof line.text};
         o.put(order[i] == Fam::Oppo ? "VOOC" : step_label::protocol(*b.step).c_str());   // the family's word, never a version
-        o.put(' ');
-        if (b.cw) o.put(oem_watts::watts(b.cw).c_str());   // "SCP 22.5W", "UFCS 60W": claimed, unranked
-        else if (b.mv) o.put(step_label::params(*b.step).c_str());   // "20V 3.35A", "12V"
-        else o.put(b.hs ? "ok" : "seen");
+        const step_label::Text t = b.cw ? oem_watts::watts(b.cw) : b.mv ? step_label::params(*b.step) : step_label::Text{};
+        if (b.cw || b.mv) { if (t.len) { o.put(' '); o.put(t.c_str()); } }   // "SCP 22.5W", "20V 3.35A"; a VOOC level: the word alone
+        else { o.put(' '); o.put(b.hs ? "ok" : "seen"); }
         line.mw = b.mw; line.mv = b.mv;
     }
     return written;

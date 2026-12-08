@@ -1761,6 +1761,8 @@ static void test_summary_names_a_handshake_without_a_voltage() {
     const auto v = summary_of(s);
     CHECK_EQ(v.size(), 1u);                  // one OPPO family line: on a tie the more capable protocol wins
     CHECK_STR(v[0].text, "VOOC seen");
+    s.clear(); s.push_back(step(A::SuperVooc65, 5000, V::Pass));   // a stored plain pass: the family word, never "VOOC 5V"
+    CHECK_STR(summary_of(s)[0].text, "VOOC");
 }
 static void test_summary_class_b_folds_into_the_qc_family() {
     std::vector<ct::Step> s;

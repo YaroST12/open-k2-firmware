@@ -137,7 +137,7 @@ var CtGrid = (function () {
   // "20V 5A", "12V", "11→8V" ("" with no voltage). prev = the row before: a continuous row of the same protocol and slot reads from→to.
   function params(s, prev, amps) {
     var mv = s.target_mv || 0;
-    if (!mv) return "";
+    if (!mv || /vooc/.test(s.protocol)) return "";   // the VOOC family names no level: no voltage asked (detection only)
     if (s.continuous && prev && has(PROGRAMMABLE, s.protocol) && prev.protocol === s.protocol && prev.pos === s.pos &&
         !isHunt(prev) && !isHunt(s) && prev.target_mv && prev.target_mv !== mv)
       return milli(prev.target_mv) + "→" + milli(mv) + "V";
@@ -723,7 +723,8 @@ var CtGrid = (function () {
     order.sort(function (a, b) { var x = best[a], y = best[b]; return x.mw !== y.mw ? y.mw - x.mw : y.mv - x.mv; });
     return order.slice(0, n || 3).map(function (f) {
       var b = best[f], w = f === "oppo" ? "VOOC" : protocolWord(b.s);
-      return w + " " + (b.cw ? oemWatts(b.cw) : b.mv ? params(b.s) : b.hs ? "ok" : "seen");
+      var t = b.cw ? oemWatts(b.cw) : b.mv ? params(b.s) : b.hs ? "ok" : "seen";   // a VOOC level has no params: the word alone
+      return t ? w + " " + t : w;
     });
   }
   // The device's Results line: the PD version, then the best items, two spaces apart ("PD3.0  PD 20V 3A  QC3 12V").
