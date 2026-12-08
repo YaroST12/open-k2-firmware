@@ -147,18 +147,28 @@ bool Engine::reg_write(std::uint8_t reg, std::uint8_t val) {
     return true;
 }
 
+bool Engine::reg_write16(std::uint8_t reg, std::uint16_t val) {
+    const auto tx = accp::write16_frame(reg, val);
+    std::uint8_t rx[2] = {};
+    if (!env_.xfer(tx, rx) || !accp::parse_write_ack(rx)) return false;
+    acked_ = true;
+    return true;
+}
+
 // The register scripts. FCP: read caps (must be non-zero), write voltage, current,
 // enable. SCP: type checks, limits (logged only), control bytes, initial 5 V / 3.5 A, then the target.
 void Engine::build_script() {
     using Op = Action::Op;
     using Chk = Action::Chk;
     script_n_ = 0;
-    auto add = [&](Op op, Chk chk, std::uint8_t reg, std::uint8_t val, std::uint16_t wait) {
+    auto add = [&](Op op, Chk chk, std::uint8_t reg, std::uint16_t val, std::uint16_t wait) {
         if (script_n_ < script_.size()) script_[script_n_++] = {op, chk, reg, val, wait};
     };
     auto set_v = [&](int mv) {
         add(Op::Write, Chk::None, accp::kRegScpVset, accp::hi8(mv), 0);
         add(Op::Write, Chk::None, accp::kRegScpVset + 1, accp::lo8(mv), 0);
+        // FH22 USB-A: the applied set takes only a multi-byte write; adapters that refuse it (NACK) keep the paths below.
+        add(Op::Write16, Chk::Soft, accp::kRegScpVapply, static_cast<std::uint16_t>(mv), 0);
         // Anker Prime A2343: only the 8-bit register moves the output (16-bit writes are stored and ignored).
         if (mv <= accp::kScpMaxMv8) add(Op::Write, Chk::None, accp::kRegScpVset8, accp::scp_vset8(mv), 0);
     };
@@ -241,8 +251,14 @@ void Engine::run_script() {
             return abort(Fail::Unsupported);
         }
     } else {
-        const bool acked = reg_write(a.reg, a.val);
-        env_.log_write(a.reg, a.val, acked);
+        const bool wide = a.op == Action::Op::Write16;
+        const bool acked = wide ? reg_write16(a.reg, a.val) : reg_write(a.reg, static_cast<std::uint8_t>(a.val));
+        if (wide) {
+            env_.log_write(a.reg, accp::hi8(a.val), acked);
+            env_.log_write(static_cast<std::uint8_t>(a.reg + 1), accp::lo8(a.val), acked);
+        } else {
+            env_.log_write(a.reg, static_cast<std::uint8_t>(a.val), acked);
+        }
         if (!acked && a.chk != Chk::Soft) return abort(Fail::NoResponse);
     }
     due_ms_ = env_.now_ms() + a.wait_ms;

@@ -23,7 +23,7 @@ constexpr std::uint8_t crc8(std::span<const std::uint8_t> buf) {
     return crc;
 }
 
-inline constexpr std::uint8_t kCmdRead = 0x0C, kCmdWrite = 0x0B, kAck = 0x08;
+inline constexpr std::uint8_t kCmdRead = 0x0C, kCmdWrite = 0x0B, kCmdMultiWrite = 0x1B, kAck = 0x08;
 // Write ack CRC quoted by the spec (5.3); its algorithm gives 0xF1 for [0x08]. Both are accepted.
 inline constexpr std::uint8_t kSpecWriteAckCrc = 0xD2;
 
@@ -35,6 +35,13 @@ constexpr std::array<std::uint8_t, 3> read_frame(std::uint8_t reg) {
 constexpr std::array<std::uint8_t, 4> write_frame(std::uint8_t reg, std::uint8_t val) {
     const std::uint8_t b[3] = {kCmdWrite, reg, val};
     return {kCmdWrite, reg, val, crc8(b)};
+}
+
+// Multi-byte write of a 16-bit register pair: [0x1B, reg, length 2, high, low, crc]. The FH22 applies its 16-bit SCP set
+// (0xB8/0xB9) only from this frame; single-byte writes to the pair are acked and dropped.
+constexpr std::array<std::uint8_t, 6> write16_frame(std::uint8_t reg, std::uint16_t val) {
+    const std::uint8_t b[5] = {kCmdMultiWrite, reg, 2, static_cast<std::uint8_t>(val >> 8), static_cast<std::uint8_t>(val)};
+    return {b[0], b[1], b[2], b[3], b[4], crc8(b)};
 }
 
 // Response [0x08, data, crc] to a read.
@@ -66,6 +73,8 @@ inline constexpr std::uint8_t kRegScpType1 = 0x7E, kRegScpType0 = 0x80, kRegScpM
                               kRegScpLimits = 0x90,   // 0x90 .. 0x97
                               kRegScpCtrl0 = 0xA0, kRegScpCtrl1 = 0xA1, kRegScpVset = 0xB0, kRegScpIset = 0xB2,
                               kRegScpVread = 0xB8, kRegScpIread = 0xBA;
+// 0xB0/0xB1 is stored and never applied on the FH22 (a boundary); 0xB8/0xB9 is the applied set, written by write16_frame.
+inline constexpr std::uint8_t kRegScpVapply = kRegScpVread;
 inline constexpr std::uint8_t kScpCtrl0Enable = 0xC0, kScpCtrl1Value = 0x06;
 inline constexpr int kScpInitMv = 5000, kScpInitMa = 3500, kScpEnableWaitMs = 22, kScpKeepAliveMs = 100;
 inline constexpr std::uint8_t kRegScpVset8 = 0xCA, kRegScpIset8 = 0xCB;   // the set registers this adapter honours

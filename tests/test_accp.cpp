@@ -26,6 +26,9 @@ static void test_frames() {
     CHECK(r[0] == 0x0C && r[1] == 0x21 && r[2] == 0xB0);
     const auto w = accp::write_frame(0x2C, 0x5A);
     CHECK(w[0] == 0x0B && w[1] == 0x2C && w[2] == 0x5A && w[3] == 0x34);
+    const auto m = accp::write16_frame(0xB8, 10000);   // the multi-byte set the FH22 acked and applied (runs/scp-unlock)
+    const std::uint8_t body[5] = {0x1B, 0xB8, 0x02, 0x27, 0x10};
+    CHECK(m[0] == 0x1B && m[1] == 0xB8 && m[2] == 2 && m[3] == 0x27 && m[4] == 0x10 && m[5] == accp::crc8(body));
 }
 
 static void test_parse_read() {

@@ -248,9 +248,10 @@ private:
     enum class UPend : std::uint8_t { None, Ping, Caps, Request };       // a main message queued until tMsgTransDelay has passed
 
     struct Action {
-        enum class Op : std::uint8_t { Read, Write } op;
+        enum class Op : std::uint8_t { Read, Write, Write16 } op;   // Write16: a multi-byte write of a register pair
         enum class Chk : std::uint8_t { None, NonZero, Bit4Set, Bit4Clear, Log, Soft } chk;   // Soft: a write the adapter may refuse (FCP current)
-        std::uint8_t reg, val;
+        std::uint8_t reg;
+        std::uint16_t val;   // a byte, or the 16-bit value of Write16
         std::uint16_t wait_ms;
     };
     void poll_step();        // poll() inside its re-entrancy guard
@@ -283,6 +284,7 @@ private:
     void vivo_release();
     bool reg_read(std::uint8_t reg, std::uint8_t& out);
     bool reg_write(std::uint8_t reg, std::uint8_t val);
+    bool reg_write16(std::uint8_t reg, std::uint16_t val);
     void begin_script();
     void abort(Fail why);
     void release_bus();                   // UART closed, both lines to 0 V, the release stamped

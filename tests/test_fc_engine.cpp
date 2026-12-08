@@ -1139,6 +1139,21 @@ static FakeCharger* fh22_usba(FakeCharger& c) {
     c.regs[0x94] = 0x5E;
     return &c;
 }
+// FH22 USB-A, 2026-12-08 (runs/scp-unlock t8): the multi-byte write 0x1B 0xB8 len 2 applies the 16-bit set; 10 V follows.
+static void scp_fh22_follows_10v_through_the_multibyte_set() {
+    FakeCharger c;
+    fh22_usba(c)->scp_multi_set = true;
+    Engine e(c);
+    CHECK(e.start(Proto::Scp, 10000, true, false, 2250) == Fail::None);
+    c.run(e, 6000);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 10000);
+    CHECK(!c.mwrites.empty() && c.mwrites.back().first == 0xB8 && c.mwrites.back().second == 10000);
+    CHECK(e.set_target(5000, true) == Fail::None);
+    c.run(e, 3000);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
+}
+
+// An adapter that refuses the multi-byte write (NACK) and ignores the single-byte 16-bit set: the rows stay "set not taken".
 static void scp_fh22_ignored_16bit_set_is_set_not_taken() {
     for (const int target : {10000, 4500}) {
         FakeCharger c;
@@ -1915,6 +1930,7 @@ int main() {
     scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
     scp_not_supported(); scp_down_target_with_unchanged_vbus_is_not_overvoltage();
     scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut(); scp_fh22_ignored_16bit_set_is_set_not_taken();
+    scp_fh22_follows_10v_through_the_multibyte_set();
     unacked_rise_is_unsupported_afc();
     unacked_rise_is_unsupported_fcp();
     unacked_rise_is_unsupported_scp();
