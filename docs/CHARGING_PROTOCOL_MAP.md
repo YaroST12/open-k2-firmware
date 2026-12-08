@@ -88,7 +88,7 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
 
 - **FCP** (Fast Charge Protocol, 9V/2A) and **SCP** (SuperCharge Protocol) run a **D+/D- ACCP single-wire
   register protocol** (D+ held 0.6V at BC1.2 entry, frames on D-, 160µs UI, odd parity, CRC-8/0x39; regs 0x80 =
-  SCP-supported, 0xA0 = control (0xC0 = output enable), 0xB0/B1 = voltage mV, 0xB2/B3 = current mA) — the K2 spec
+  SCP-supported, 0xA0 = control (0xC0 = output enable), 0xB0/B1 = voltage boundary mV, 0xB8/B9 = applied voltage mV (multi-byte write 0x1B on the FH22), 0xB2/B3 = current mA) — the K2 spec
   covers the wire patterns (`docs/FASTCHARGE_PROTOCOLS.md` §2) and the register map is now public in
   [Huawei's GPL kernel `adapter_protocol_scp.c`](https://github.com/Huawei-Dev/android_kernel_huawei_kirin970),
   the public [CCSA draft App. B](https://qxb-img-osscache.qixin.com/standards/cffee4628ca228767edbc6482c25ca32.pdf)

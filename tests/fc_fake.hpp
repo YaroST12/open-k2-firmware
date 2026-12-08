@@ -38,8 +38,8 @@ struct FakeCharger : k2::fc::Env {
     bool scp_on = false;
     // 0xB8/0xB9 read back the set the adapter applied (FH22 and A2343 readbacks); 0 = nothing set yet, they read VBUS.
     int scp_set_mv = 0;
-    // Baseus FH22 USB-A (hardware 2026-12-08): only the 8-bit 0xCA set moves the output, clamped to the floor; the 16-bit
-    // 0xB0/0xB1 pair is stored and never applied.
+    // Baseus FH22 USB-A (hardware 2026-12-08): the 8-bit 0xCA set moves the output, clamped to the floor; the single-byte 16-bit
+    // 0xB0/0xB1 pair is stored and never applied (scp_multi_set adds the multi-byte 0xB8 set it does apply).
     bool scp_set8_only = false;
     int scp_floor_mv = 0;
     // FH22 USB-A (hardware 2026-12-08, runs/scp-unlock): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
