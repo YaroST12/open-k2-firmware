@@ -876,8 +876,9 @@ void conn::sense_passive(Facts &f, const UiContext &ctx, const pd::Link &link, c
     // The same passive recipe the charger test's Ra guard uses: valid only while the K2 holds nothing on the
     // lines and VBUS is down (a charger waiting for a sink). Anything else is Unknown. Nothing here drives CC.
     raguard::Reading r;
-    r.cc1_mv = guard.cc1();
-    r.cc2_mv = guard.cc2();
+    const std::uint8_t fl = fusb302::floating_cc();   // the scan's Rd probe: a floating line is no Rp
+    r.cc1_mv = (fl & 1) ? 0 : guard.cc1();
+    r.cc2_mv = (fl & 2) ? 0 : guard.cc2();
     r.vbus_mv = ctx.pm_online ? ctx.vbus_fast_mv : -1;
     r.passive = !fusb302::rd_for_run_on() && !fusb302::ra_active() && !fusb302::self_powered() && !ctx.inline_mode && !link.inline_mode();
     f.topo = raguard::classify(r);

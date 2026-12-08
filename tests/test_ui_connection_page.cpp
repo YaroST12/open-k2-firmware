@@ -1332,6 +1332,22 @@ static void test_wake_any_dual_role_bank_wakes_once() {
     CHECK_EQ(wake_asks(), 1);
 }
 
+// Nothing plugged in, CC2 floating at 3.3 V (hardware 2026-12-08): the scan's Rd probe found it floating, so it is no waiting
+// charger (the Source tab, the bar and the remote state read this verdict).
+static void test_a_floating_cc_line_is_no_waiting_charger() {
+    Ui &ui = fresh_ui();
+    g_stub.pm_online = true;
+    g_stub.rescan_result = rescan::Result::Cycled;
+    g_stub.floating_cc = 2;
+    set_cc(6, 3285);
+    uint32_t t = run_ticks(ui, 12000, 10);
+    CHECK_EQ(int(ui.link().wait_kind()), int(raguard::WaitKind::NoSource));
+    t = run_ticks(ui, t, 30);
+    CHECK_EQ(int(ui.link().wait_kind()), int(raguard::WaitKind::NoSource));
+    (void)t;
+    g_stub.floating_cc = 0;
+}
+
 // A charger idling with its Rp at standby level and VBUS off (a Xiaomi-ID'd brick reads charger-waiting) is woken the same way.
 static void test_wake_any_charger_waiting_wakes_once() {
     Ui &ui = fresh_ui();
@@ -5213,6 +5229,7 @@ int main() {
     test_wake_any_empty_port_one_attempt();
     test_wake_any_never_inline_or_blocked();
     test_wake_any_dual_role_bank_wakes_once();
+    test_a_floating_cc_line_is_no_waiting_charger();
     test_wake_any_charger_waiting_wakes_once();
     test_wake_any_idle_setting_without_a_hold();
     test_wake_any_replug_rearms();
