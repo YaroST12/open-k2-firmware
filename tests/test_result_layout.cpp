@@ -455,6 +455,20 @@ static void test_a_deviating_sweep_is_a_caution_never_red() {
         const rl::Tone expect = v == V::Fail ? rl::Tone::Fail : v == V::Running ? rl::Tone::Pending
                               : caution ? rl::Tone::Partial : rl::Tone::Pass;   // a skipped sweep leaves the passing steps' Pass
         CHECK_EQ(int(tn), int(expect));
+        // the PPS line's "S" reads the view's deviation too (line_sweep): amber, never red, for a passing sweep
+        static rl::CompactGrid g;
+        g = rl::CompactGrid{};
+        std::array<rl::CompactLine, rl::kMaxLines> ln{};
+        const size_t n = rl::build_compact(g, rl::kGridMetrics, ln, s, {}, view);
+        for (size_t k = 0; k < n; ++k) {
+            if (g.rows[ln[k].row()].kind != rl::CompactKind::Pd) continue;
+            rl::RowTokens rt; rl::row_tokens(g, ln[k].row(), s, view, rt);
+            if (rt.toks[ln[k].first()].kind != rl::kKindPps) continue;
+            rl::Tone mt{};
+            const bool swept = rl::line_sweep(rt, ln[k], mt);
+            CHECK_EQ(swept, v != V::Skip);
+            if (swept) CHECK_EQ(int(mt), int(expect));
+        }
         // the tally the strip's footer and the header use: a caution is counted apart, red appears only with a failed step
         rl::Tally t;
         for (const auto& y : s) if (ct::is_sweep(y)) (rl::caution(y, view) ? ++t.capped : y.verdict == V::Fail ? ++t.fail : ++t.pass);
