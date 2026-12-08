@@ -772,6 +772,10 @@ $(HOST_DIR)/bbdiag: $(OBJ_DIR)/tools/bbdiag.o $(BBDIAG_OBJS)
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
 .PHONY: bbdiag
 bbdiag: $(HOST_DIR)/bbdiag
+# An old backup's littlefs volume, listed and extracted read-only (tools/charger_import.py --journal reads its /jr files).
+$(HOST_DIR)/lfs_extract: tools/lfs_extract.c $(LFS_SRCS)
+	@mkdir -p $(HOST_DIR)
+	@$(HOST_CC) -std=c11 -Wall -Wextra -Wno-unused-parameter -O1 -I$(LFS_DIR) -DLFS_NO_DEBUG -DLFS_NO_WARN -DLFS_NO_ERROR $^ -o $@
 
 -include $(shell find $(HOST_DIR)/obj $(HOST_DIR)/nettest -name '*.d' 2>/dev/null)
 

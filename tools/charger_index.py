@@ -16,7 +16,7 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from charger_rules import publish_errors  # noqa: E402  (PD chargers, Deep runs only; user 2026-12-08)
+from charger_rules import imported_shape, publish_errors  # noqa: E402  (PD chargers, Deep runs only; user 2026-12-08)
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 PHOTO_RE = re.compile(r"^label\.(png|jpg|webp)$")
@@ -40,6 +40,9 @@ def stage(data, out):
         if not lists or not all(isinstance(e, dict) and isinstance(e.get("card"), dict) for e in lists):
             raise SystemExit(f"{src}: no list with a card (write it with tools/charger_export.mjs)")
         bad = publish_errors(d)   # a hand-committed list the database does not take fails the build, named
+        for i, e in enumerate(lists):   # an imported list (tools/charger_import.py): its provenance must be whole, the page shows it
+            if "imported" in e:
+                bad += imported_shape(e["imported"], f"lists[{i}].imported")
         if bad:
             raise SystemExit(f"{src}: " + "; ".join(bad))
         os.makedirs(os.path.join(out, name), exist_ok=True)

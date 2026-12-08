@@ -35,7 +35,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import k2_lock  # noqa: E402
-from charger_rules import DEEP_ONLY, PD_ONLY, level_error, pd_error, publish_errors  # noqa: E402,F401  (the database's rule)
+from charger_rules import DEEP_ONLY, PD_ONLY, imported_shape, level_error, pd_error, publish_errors  # noqa: E402,F401  (the database's rule)
 import k2_remote as kr  # noqa: E402
 import pdspec_blob  # noqa: E402
 import report_card  # noqa: E402
@@ -465,6 +465,8 @@ def main(argv=None):
     errs = publish_errors(data) + meta_errors(data) + submit_errors(data) + setup_clashes(data, {fp_hex(entry["card"].get("fp"))})   # nothing written when it fails
     for i, e in enumerate(data["lists"]):
         errs += report_card.ident_errors(e["card"].get("identity"), f"lists[{i}].card.identity")
+        if "imported" in e:   # a hand-committed imported list stays (a refresh of its own list replaces it): its provenance must be whole
+            errs += imported_shape(e["imported"], f"lists[{i}].imported")
     if errs:
         print("not written: " + "; ".join(errs), file=sys.stderr)
         return 1

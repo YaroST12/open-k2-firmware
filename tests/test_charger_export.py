@@ -302,6 +302,24 @@ class Index(unittest.TestCase):
                 self.assertIn("x-charger/charger.json: " + want, str(cm.exception))
                 self.assertFalse(os.path.exists(os.path.join(td, "out", "x-charger")), "nothing staged")
 
+    def test_an_imported_list_stages_whole_only(self):   # tools/charger_import.py: committed by hand, its provenance whole
+        good, _ = ce.export(k2(), CARD_NO, "no", DAY)
+        ok = {"from": "K2 backup", "fw": "1.0.2-128-14b7b3c7", "date": "2026-11-16", "note": "rebuilt from logs"}
+        for imp, want in ((ok, None), (dict(ok, date="16.11.2026"), "lists[1].imported.date: not a YYYY-MM-DD date"),
+                          (dict(ok, x=1), 'lists[1].imported: unknown key "x"')):
+            with tempfile.TemporaryDirectory() as td:
+                ce.write({"format": 2, "lists": [good, dict(good, card=dict(good["card"], fp="0BADF00D"), imported=imp)]}, "x-charger",
+                         os.path.join(td, "data"))
+                if want is None:
+                    self.assertEqual(charger_index.stage(os.path.join(td, "data"), os.path.join(td, "out")), ["x-charger"])
+                    continue
+                with self.assertRaises(SystemExit) as cm:
+                    charger_index.stage(os.path.join(td, "data"), os.path.join(td, "out"))
+                self.assertIn(want, str(cm.exception))
+        self.assertEqual(ce.imported_shape(ok, "x"), [])
+        import charger_rules
+        self.assertEqual(charger_rules.imported_errors({"lists": [good, dict(good, imported=ok)]}), [f"lists[1].imported: {charger_rules.HAND_ONLY}"])
+
     def test_refusals(self):
         for name, body in (("Bad Name", '{"lists": [{"card": {}}]}'), ("broken", "{"), ("nocard", '{"lists": [{"pdspec": null}]}'), ("empty", '{"lists": []}')):
             with tempfile.TemporaryDirectory() as td:

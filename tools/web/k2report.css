@@ -35,7 +35,7 @@
 .r-t-pass { color: var(--k-ok); } .r-t-fail { color: var(--k-error); } .r-t-partial { color: var(--k-caution); } .r-t-skip { color: var(--k-dim); }
 .k-u-err { color: var(--k-error); } .k-u-cau { color: var(--k-caution); }
 /* check rows: verdict, name, measured, window, place, n / fails; the why under them */
-.r-ck { display: grid; grid-template-columns: 64px 160px 170px 170px minmax(0, 1fr) 80px; border-top: 1px solid var(--k-rule); align-items: center; }
+.r-ck { display: grid; grid-template-columns: 64px 160px 170px 170px minmax(0, 1fr) 112px;   /* n / fails: "1986 / 434" */ border-top: 1px solid var(--k-rule); align-items: center; }
 .r-ck > .r-bx { min-height: 32px; display: flex; align-items: center; padding: 0 8px; }
 .r-ck > .r-ms, .r-ck > .r-at, .r-ck > .r-wn { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
 .r-ck .r-lead { display: flex; align-items: center; justify-content: center; min-height: 32px; }
@@ -61,9 +61,10 @@
 .r-tb > .r-same { color: var(--k-dim); }
 .r-tb > .r-same .k-u-err { color: var(--k-dim); }
 .r-trw { grid-template-columns: minmax(0, 1fr) 96px 96px 96px 96px 100px 90px 90px 112px; }
-.r-trn { grid-template-columns: minmax(0, 1fr) 84px 84px 84px; }
+.r-trn { grid-template-columns: minmax(0, 1fr) 92px 92px 92px; }   /* "65534 ms" (a capped PS_RDY) fits */
 .r-psw { grid-template-columns: minmax(0, 1fr) 110px 64px 96px 96px 96px 96px 150px 64px; }
 .r-psw.r-pst { grid-template-columns: minmax(0, 1fr) 110px 64px 90px 90px 90px 90px 130px 52px 112px; }
+.r-psw:not(.r-pst) > .r-td:nth-child(9n+1), .r-psw.r-pst > .r-td:nth-child(10n+1) { white-space: normal; padding-top: 4px; padding-bottom: 4px; }   /* the pass name wraps, never clipped */
 .r-psn { grid-template-columns: minmax(0, 1fr) 72px 104px; }
 .r-ccw { grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr) 110px 110px 110px; }
 .r-ccn { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); }
@@ -73,7 +74,7 @@
 .r-gpn { grid-template-columns: minmax(0, 1fr) 100px; }
 .r-gpn > .r-td:nth-child(2n+3), .r-gpn > .r-td.r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }
 .r-stw { grid-template-columns: 64px 116px 44px 72px 92px 152px 96px 64px 92px minmax(0, 1fr); }
-.r-stw > .r-td:nth-child(10n) { white-space: normal; }   /* the reason wraps in a narrow window, never clipped */
+.r-stw > .r-td:nth-child(10n) { white-space: normal; overflow-wrap: anywhere; }   /* the reason wraps in a narrow window, never clipped */
 .r-stn { grid-template-columns: 72px minmax(0, 1fr) 72px 92px; }
 .r-lsw { grid-template-columns: 130px 120px 70px 60px 60px minmax(0, 1fr); }
 .r-lsn { grid-template-columns: minmax(0, 1fr) 104px 70px; }
@@ -133,6 +134,7 @@
   .r-g2, .r-g3, .r-g38 { grid-template-columns: minmax(0, 1fr); }
   .r-ck { grid-template-columns: 56px minmax(0, 1fr) minmax(0, 150px); }
   .r-open .k-kv2 { margin-left: 0; }
+  .r-kvn .k-kv-row { grid-template-columns: minmax(0, 1fr); align-items: start; padding: 4px 0; }   /* card notes: key above its value */
   .r-open .k-kv-row { font-size: 13px; }   /* a walk's place ("APDO 6 500 mV down to 18.0 V") on one line */
   .k-cnt-c { gap: 4px; letter-spacing: 0; }
   .k-cnt-c b { font-size: 20px; }

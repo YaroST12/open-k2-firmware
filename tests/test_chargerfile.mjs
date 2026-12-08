@@ -406,3 +406,54 @@ test("charger_export.mjs writes the flags as the page reads them, names the fold
     assert.deepEqual(f2, f, "a refused run writes nothing");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Imported lists (user 2026-12-08, tools/charger_import.py): the provenance's shape as the Python rule, taken by validate() in a committed
+// file, refused on every submission path (importedErrors: the issue workflow, charger_export.mjs, the dashboard's Publish).
+test("an imported list: validate takes its provenance, every submission path refuses it, as the Python rule", () => {
+  const I = G.imported;
+  assert.ok(I.shapes.some((c) => !c.errors.length) && I.shapes.some((c) => c.errors.length));
+  for (const c of I.shapes) assert.deepEqual(F.importedShape(c.in, "lists[1].imported"), c.errors, JSON.stringify(c.in));
+  assert.deepEqual(F.validate(I.file), [], "a committed file with an imported list is valid");
+  assert.deepEqual(F.importedErrors(I.file), I.hand_only);
+  assert.equal(F.HAND_ONLY, I.message);
+  for (const c of I.shapes.filter((x) => x.errors.length)) {
+    const f = plain(I.file); f.lists[1].imported = c.in;
+    assert.deepEqual(F.validate(f), c.errors, "validate names a bad provenance: " + JSON.stringify(c.in));
+  }
+  assert.deepEqual(F.importedErrors({ format: 2, lists: [I.file.lists[0]] }), [], "an export without it is never refused for it");
+});
+
+test("charger_export.mjs refuses a file with an imported list and writes nothing", () => {
+  const root = new URL("..", import.meta.url).pathname;
+  mkdirSync(path.join(root, "runs"), { recursive: true });
+  const td = mkdtempSync(path.join(root, "runs", "chargerexport-test-"));
+  try {
+    const msgs = [], out = { log: (m) => msgs.push(m), error: (m) => msgs.push(m) }, dir = path.join(td, "out");
+    const p = path.join(td, "x.json"); writeFileSync(p, JSON.stringify(G.imported.file));
+    assert.equal(exportMain([p, "--out-dir", dir, "--brand", "Bench", "--model", "100W", "--ports", "1C"], out), 1);
+    assert.ok(msgs.some((m) => m.includes(G.imported.hand_only[0])), msgs.join("\n"));
+    assert.equal(existsSync(dir), false, "nothing written");
+  } finally { rmSync(td, { recursive: true, force: true }); }
+});
+
+test("the committed imported charger (Baseus FH22 100W) validates and keeps its provenance", () => {
+  const f = JSON.parse(readFileSync(new URL("../docs/charger-tests/baseus-enerfill-fh22-1c-100w/charger.json", import.meta.url), "utf8"));
+  assert.deepEqual(F.validate(f), []);
+  assert.deepEqual(F.importedShape(f.lists[0].imported, "x"), []);
+  assert.equal(F.importedErrors(f).length, 1, "a submission of it would be refused");
+  assert.equal(F.baseOf(f), "baseus-enerfill-fh22-1c-100w", "the folder is the brand + model's");
+  assert.equal(f.lists[0].card.level, "deep", "the backup's card is a Deep run");
+});
+
+test("a folder with an imported list: another list stacks beside it, a real export of the same list replaces it", () => {
+  const I = plain(G.imported.file), imp = I.lists[1], other = plain(I.lists[0]);
+  const old = { format: 2, lists: [imp] };
+  const add = F.merge(other, old).file;
+  assert.equal(add.lists.length, 2);
+  assert.deepEqual(add.lists.find((e) => e.card.fp === imp.card.fp).imported, imp.imported, "the imported list stays as committed");
+  assert.deepEqual(F.validate(add), []);
+  const fresh = plain(imp); delete fresh.imported;
+  const rep = F.merge(fresh, old).file;
+  assert.equal(rep.lists.length, 1);
+  assert.equal(rep.lists[0].imported, undefined, "the K2's own export replaces the imported list");
+});
