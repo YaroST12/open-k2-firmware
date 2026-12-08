@@ -132,13 +132,13 @@ test("the charger-test counts are the K2's Results header: steps, the never-offe
   assert.deepEqual(r.test, { pass: 47, caution: 0, fail: 0, skip: 12, unverified: 0 });
   for (const n of [false, true]) {
     const t = text(R.chargersHtml([{ slug: "baseus-140w", file: f }], { narrow: n }));
-    assert.match(t, /47 pass 0 fail 12 skip/);
-    assert.match(t, /34 pass 3 fail 9 skip 2 note/, "the notes are counted too");
-    assert.match(t, n ? /test steps spec checks/i : /charger test steps PD Spec checks/i, "the unit is in the header");
+    assert.match(t, /47 steps pass 0 fail 12 skip/, "the unit is in the count");
+    assert.match(t, /34 checks pass 3 fail 9 skip 2 notes/, "the notes are counted too");
   }
   const h = text(R.chargerHtml(f, {}));
-  assert.match(h, /47 pass 0 fail 12 skip Counted in steps, as on the K2; 1 not offered/);
-  assert.match(h, /34 pass 3 fail 9 skip 2 note Counted in checks/);
+  assert.match(h, /47 pass 0 fail 12 skip 47 steps pass, 0 fail, 12 skipped\. 1 step not run: the charger does not offer that mode/);
+  assert.match(h, /34 pass 3 fail 9 skip 2 note 34 checks pass, 3 fail, 9 skipped, 2 notes/);
+  assert.doesNotMatch(h, /as on the K2|Counted in steps/);
   assert.doesNotMatch(h, /\b4 pass 0 fail 5 skip/, "never the group count");
   const rows = R.stepRows(e.steps), avs = rows.filter((x) => x.reason === "not offered");
   assert.equal(avs.length, 1, "the SPR AVS row reads not offered");
@@ -157,7 +157,10 @@ test("a caution, a capped fail and a deviating sweep count as on the K2; a recor
   assert.equal(st.pass, 45);
   const h = R.cardReportHtml(e.card, { cardSteps: e.steps });
   assert.match(text(h), /45 pass 1 caution 1 fail 12 skip/);
-  assert.match(text(R.cardReportHtml(e.card, {})), /Counted in groups: no steps recorded/);
+  assert.match(text(R.cardReportHtml(e.card, {})), /4 groups pass, 0 fail, 5 skipped\. No steps recorded, so groups are counted/);
+  const lt = structuredClone(load("baseus-140w").lists[0]);
+  lt.steps.filter((s) => s.verdict === 4 && s.reason !== require("../tools/web/k2proto.js").TEST_REASONS.indexOf("not advertised")).slice(0, 2).forEach((s) => { s.reason = require("../tools/web/k2proto.js").TEST_REASONS.indexOf("light run: not asked"); });
+  assert.match(text(R.cardReportHtml(lt.card, { cardSteps: lt.steps })), /2 steps listed, not tested: a Light run only reads the offer/);
 });
 
 test("offers come from the steps when the list sidecar is gone, proven by the card's fingerprint, else say what is missing", () => {

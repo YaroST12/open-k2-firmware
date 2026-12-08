@@ -41,11 +41,19 @@ var K2Report = (function () {
   function sec(left, right, inner, cls) { return K.secHtml(left, right, inner, cls); }
   function kv(rows) { return '<div class="r-kv">' + K.kvHtml(rows.map(function (r) { return { label: r[0], html: r[1] }; })) + "</div>"; }
   function hint(t) { return '<div class="k-hint">' + esc(t) + "</div>"; }
+  function hintWrap(t) { return '<div class="r-hw">' + esc(t) + "</div>"; }   // a hint that may be long: it wraps
   function idb(a, b) { return '<div class="r-idw">' + K.idBlockHtml(a, b) + "</div>"; }
-  function tally(t, note) {
+  // unit ("step", "check", "group"): named in the pass count, "47 steps pass".
+  function units(n, u) { return n + " " + u + (n === 1 ? "" : "s"); }
+  function tally(t, note, unit) {
     var c = [{ tone: "pass", n: t.pass || 0, word: "pass" }, { tone: "fail", n: t.fail || 0, word: "fail" }, { tone: "skip", n: t.skip || 0, word: "skip" }];
     if (note) c.push({ tone: t.unverified ? "note" : "plain", n: t.unverified || 0, word: "note" });
-    return K.tallyHtml(c);
+    return K.tallyHtml(c) + (unit ? hintWrap(countsText(t, unit, note)) : "");
+  }
+  // The counts in words with their unit (the cells are too narrow for it): "47 steps pass, 1 caution, 0 fail, 12 skipped".
+  function countsText(t, unit, note) {
+    return [units(t.pass || 0, unit) + " pass"].concat(t.caution ? [t.caution + " caution"] : [], [(t.fail || 0) + " fail", (t.skip || 0) + " skipped"],
+      note && t.unverified ? [units(t.unverified, "note")] : []).join(", ");
   }
   function vband(tone, word, text) {
     return '<div class="r-vb r-' + tone + '"><i class="r-tri"></i><b>' + esc(word) + "</b><span>" + esc(text) + "</span></div>";
@@ -234,7 +242,7 @@ var K2Report = (function () {
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
       : vband("pass", "PASS", (t.unverified ? t.unverified + " note, " : "") + "no check failed");
-    var left = tally(t, true) + hint("Counted in checks") + band;
+    var left = tally(t, true, "check") + band;
     if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score + " (0 is ideal)")]].concat(
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);
@@ -594,11 +602,13 @@ var K2Report = (function () {
   // The head's counters: the steps as the K2's Results header counts them, else (a record without steps) the groups, each named.
   function headTally(card, steps) {
     var t = stepTally(steps, card), c;
-    if (!t) return tally(groupTally(card)) + hint("Counted in groups: no steps recorded");
+    if (!t) { var gt = groupTally(card); return tally(gt) + hintWrap(countsText(gt, "group") + ". No steps recorded, so groups are counted"); }
     c = [{ tone: "pass", n: t.pass, word: "pass" }].concat(t.caution ? [{ tone: "partial", n: t.caution, word: "caution" }] : [],
       [{ tone: "fail", n: t.fail, word: "fail" }, { tone: "skip", n: t.skip, word: "skip" }]);
-    var more = [t.listed ? t.listed + " listed" : "", t.none ? t.none + " not offered" : ""].filter(Boolean).join(", ");
-    return K.tallyHtml(c) + hint("Counted in steps, as on the K2" + (more ? "; " + more : ""));
+    // the steps outside the four counts, each said in words (ctgrid.js isNoted, neverOffered)
+    var more = [countsText(t, "step"), t.none ? units(t.none, "step") + " not run: the charger does not offer that mode" : "",
+                t.listed ? units(t.listed, "step") + " listed, not tested: a Light run only reads the offer" : ""].filter(Boolean);
+    return K.tallyHtml(c) + hintWrap(more.join(". "));
   }
   // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, cardSteps (K2CardSteps.decodeSteps: the ResultGrid and the steps
   // table), steps (stepsTable rows, else from cardSteps), step (focused step box html), lists (offersHtml lists), listW (the watts of
@@ -1026,10 +1036,10 @@ var K2Report = (function () {
   // card, steps, deep, lists (the sibling list sidecars), pdspec, exported]} ----------------------------------------------------
   function chargerName(card) { return C().title(card).replace(/ N\d+$/, ""); }
   // A tally cell: pass, [caution], fail, skip, [note]; one element so the cell's flex keeps the spaces, each count unbroken (narrow: one a line).
-  function tallyText(t, n, none) {
+  function tallyText(t, n, none, unit) {
     if (!t) return dim(none || "not run");
-    var c = [(t.pass || 0) + " pass"].concat(t.caution ? ['<span class="k-u-cau">' + t.caution + " caution</span>"] : [],
-      [t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail", (t.skip || 0) + " skip"], t.unverified ? [t.unverified + " note"] : []);
+    var c = [(unit ? units(t.pass || 0, unit) : t.pass || 0) + " pass"].concat(t.caution ? ['<span class="k-u-cau">' + t.caution + " caution</span>"] : [],
+      [t.fail ? '<span class="k-u-err">' + t.fail + " fail</span>" : "0 fail", (t.skip || 0) + " skip"], t.unverified ? [units(t.unverified, "note")] : []);
     return n ? c.map(function (x) { return "<div>" + x + "</div>"; }).join("") : '<span class="r-tly">' + c.map(function (x) { return "<span>" + x + "</span>"; }).join(" ") + "</span>";
   }
   function addTally(a, b) {
@@ -1071,8 +1081,8 @@ var K2Report = (function () {
   // The steps summed over the lists that hold them; a list without steps is said, never summed as zero.
   function testCell(r, n) {
     var gap = r.noSteps ? r.noSteps + (r.noSteps === 1 ? " list" : " lists") + " without steps" : "";
-    if (!gap) return tallyText(r.test, n, "no steps");
-    return n ? tallyText(r.test, n) + '<div class="k-dim">' + esc(gap) + "</div>" : "<span>" + tallyText(r.test, n) + ' <span class="k-dim">' + esc(gap) + "</span></span>";
+    if (!gap) return tallyText(r.test, n, "no steps", "step");
+    return n ? tallyText(r.test, n, null, "step") + '<div class="k-dim">' + esc(gap) + "</div>" : "<div>" + tallyText(r.test, n, null, "step") + '<div class="k-dim">' + esc(gap) + "</div></div>";
   }
   // list: [{slug, file}] (file null when it did not load); o: {narrow, href(slug)}.
   function chargersHtml(list, o) {
@@ -1083,12 +1093,12 @@ var K2Report = (function () {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
       var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", nl = [r.lists > 1 ? r.lists + " lists" : "", portsText(r.ports)].filter(Boolean).join(", ");
-      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", testCell(r, true), tallyText(r.spec, true)];
-      return ["<div>" + name + (nl ? '<div class="k-dim">' + esc(nl) + "</div>" : "") + "</div>", r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), testCell(r, false), tallyText(r.spec),
+      if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", testCell(r, true), tallyText(r.spec, true, null, "check")];
+      return ["<div>" + name + (nl ? '<div class="k-dim">' + esc(nl) + "</div>" : "") + "</div>", r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), testCell(r, false), tallyText(r.spec, false, null, "check"),
               r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
     });
     return sec("Chargers", list.length + (list.length === 1 ? " charger" : " chargers"), tbl(n ? "r-chn" : "r-chw",
-      n ? ["charger", "test steps", "spec checks"] : ["charger", "VID:PID", "PD", "best offer", "charger test steps", "PD Spec checks", "exported", "firmware"], rows));
+      n ? ["charger", "test", "spec"] : ["charger", "VID:PID", "PD", "best offer", "charger test", "PD Spec", "exported", "firmware"], rows));
   }
   // The list from the steps' raw words when the card's list sidecar is gone: a step names its PDO by position, so only the positions
   // some step asked are known. The card's fingerprint (report_card::fingerprint, over the SPR Source_Caps) proves the SPR part whole;

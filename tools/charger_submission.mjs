@@ -91,7 +91,10 @@ export function code(v, n = 80) {
 }
 
 const clone = (v) => JSON.parse(JSON.stringify(v));   // K2Report annotates the objects it draws
-function tally(t) { return t ? (t.pass || 0) + " pass, " + (t.fail || 0) + " fail, " + (t.skip || 0) + " skip" : "not run"; }
+function tally(t, unit) {
+  const n = t ? t.pass || 0 : 0;
+  return t ? n + " " + unit + (n === 1 ? "" : "s") + " pass, " + (t.fail || 0) + " fail, " + (t.skip || 0) + " skip" : "not run";
+}
 function cableText(c) {
   if (!c || !c.kind) return "unknown";
   const f = [c.kind];
@@ -188,8 +191,8 @@ export function previewBody(c) {
     "Lists: " + c.sub.lists.length + " (" + c.sub.lists.map((e) => code((e.card.list ? e.card.list.cls + " " + e.card.list.w + "W " : "") + F.fpHex(e.card.fp))).join(", ") + ")",
     "PD revision: " + code(row.rev || "unknown"),
     "Max offer: " + code(row.w ? row.w + " W" : "unknown"),
-    "Charger test: " + code(tally(row.test)),
-    "PD Spec: " + code(tally(row.spec)),
+    "Charger test: " + code(tally(row.test, "step")),
+    "PD Spec: " + code(tally(row.spec, "check")),
     "Firmware: " + code(row.fw || "unknown"),
     "Cable seen: " + code(cableText(e0.card.cable_seen)),
     "Exported: " + code(row.exported),
