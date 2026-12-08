@@ -1,7 +1,8 @@
 # "Add charger" issues (.github/ISSUE_TEMPLATE/add-charger.yml): tools/charger_submission.mjs reads the event from
 # $GITHUB_EVENT_PATH; no issue text reaches a shell.
 #   opened / edited  -> preview: check the attached charger file, comment a preview or the errors. Never commits.
-#   labeled approved -> publish: the same file (sha256 of the newest preview) merged into docs/charger-tests/<slug>/charger.json
+#   labeled approved -> publish: the same file, form fields and label photo (the newest preview's sha256 covers all three) merged
+#                       into docs/charger-tests/<slug>/charger.json (+ label.<ext>)
 #                       on the latest main, pushed, the issue closed. Labels need triage; the script also checks who added it.
 # A push made with the workflow token starts no workflow, so publish dispatches pages.yml on main (needs actions: write), as
 # release.yml does.

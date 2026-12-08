@@ -236,6 +236,97 @@ class Index(unittest.TestCase):
                     charger_index.stage(os.path.join(td, "data"), os.path.join(td, "out"))
 
 
+class Facts(unittest.TestCase):
+    """What the K2 cannot know, from the flags (the issue form's fields): written as tools/web/chargerfile.js reads them."""
+
+    PNG = os.path.join(FIX, "chargers", "baseus-140w", "label.png")
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.out = self.td.name
+
+    def tearDown(self):
+        self.td.cleanup()
+
+    def run_main(self, *args):
+        from unittest import mock
+        import contextlib
+        import io
+        err = io.StringIO()
+        with mock.patch.object(ce.kr, "open_transport", lambda p: None), mock.patch.object(ce.kr, "RemoteLink", lambda t, s: k2()), \
+             mock.patch.object(ce.k2_lock, "hold", contextlib.nullcontext), mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
+            rc = ce.main([str(CARD_NO), "--pdspec", "no", "--out-dir", self.out, *args])
+        return rc, err.getvalue()
+
+    def load(self, slug):
+        with open(os.path.join(self.out, slug, "charger.json")) as f:
+            return json.load(f)
+
+    def test_flags_name_a_new_charger_and_fill_its_fields(self):
+        rc, err = self.run_main("--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--link", "https://example.com/fh22",
+                                "--port", "C1", "--other-ports", "A1 phone", "--cable-used", "Anker 240W", "--notes", "two\nlines", "--photo", self.PNG)
+        self.assertEqual(rc, 0, err)
+        d = self.load("baseus-enerfill-fh22-2c1a-140w")
+        self.assertEqual(d["meta"], {"brand": "Baseus", "model": "EnerFill FH22 2C1A 140W", "model_no": "E01255", "link": "https://example.com/fh22", "photo": "label.png"})
+        self.assertEqual(d["lists"][0]["meta"], {"port": "C1", "cable_used": "Anker 240W", "notes": "two\nlines", "other_ports": True, "other_ports_what": "A1 phone"})
+        self.assertTrue(os.path.isfile(os.path.join(self.out, "baseus-enerfill-fh22-2c1a-140w", "label.png")))
+        self.assertEqual(ce.meta_errors(d), [])
+
+    def test_a_charger_keeps_its_folder_and_a_refresh_keeps_its_facts(self):
+        self.assertEqual(self.run_main()[0], 0)   # by the card's title first
+        slug = ce.slug_of(self.load(os.listdir(self.out)[0])["lists"][0]["card"])
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M", "--port", "C2")[0], 0)
+        self.assertEqual(os.listdir(self.out), [slug], "the folder it was in")
+        self.assertEqual(self.run_main()[0], 0)   # a plain re-export
+        d = self.load(slug)
+        self.assertEqual(d["meta"], {"brand": "B", "model": "M"})
+        self.assertEqual(d["lists"][0]["meta"], {"port": "C2"})
+        self.assertEqual(self.run_main("--other-ports", "no", "--model", "M2")[0], 0)
+        self.assertEqual(self.load(slug)["meta"], {"brand": "B", "model": "M2"}, "a flag replaces its own field")
+
+    def test_bad_flags_write_nothing(self):
+        for args, msg in ((["--brand", "B", "--model", "M", "--link", "http://x.com"], "not an https link"),
+                          (["--brand", "B" * 41, "--model", "M"], "not a text of 1 to 40"),
+                          (["--model", "M"], "brand and model are needed"),
+                          (["--brand", "B", "--model", "M", "--notes", "a\x07"], "control characters"),
+                          (["--other-ports", "yes"], "say which ports"),
+                          (["--photo", __file__], "not a PNG, JPEG or WebP"),
+                          (["--brand", "B", "--model", "M", "--other-ports", "no"], None)):
+            rc, err = self.run_main(*args)
+            if msg is None:
+                self.assertEqual(rc, 0, err)
+                continue
+            self.assertNotEqual(rc, 0, args)
+            self.assertIn(msg, err, args)
+        with open(self.PNG, "rb") as f:
+            big = os.path.join(self.out, "big.png")
+            with open(big, "wb") as g:
+                g.write(f.read() + b"\0" * ce.PHOTO_MAX)
+        rc, err = self.run_main("--photo", big)
+        self.assertIn("larger than 2 MB", err)
+
+    def test_no_k2_writes_only_the_flags(self):
+        self.assertEqual(self.run_main()[0], 0)
+        slug = os.listdir(self.out)[0]
+        before = self.load(slug)
+        rc = ce.main([str(CARD_NO), "--no-k2", "--slug", slug, "--out-dir", self.out, "--brand", "B", "--model", "M", "--port", "Single port"])
+        self.assertEqual(rc, 0)
+        d = self.load(slug)
+        self.assertEqual(d["lists"][0]["meta"], {"port": "Single port"})
+        self.assertEqual({k: v for k, v in d["lists"][0].items() if k != "meta"}, before["lists"][0], "nothing else changes")
+        self.assertEqual(ce.main(["99", "--no-k2", "--slug", slug, "--out-dir", self.out, "--port", "C1"]), 1, "no list of card 99")
+        self.assertEqual(ce.main([str(CARD_NO), "--no-k2", "--out-dir", self.out, "--port", "C1"]), 2, "needs --slug")
+
+    def test_the_label_photo_is_staged(self):
+        self.run_main("--brand", "B", "--model", "M", "--photo", self.PNG)
+        out = os.path.join(self.out, "site")
+        self.assertEqual(charger_index.stage(self.out, out), ["b-m"])
+        self.assertTrue(os.path.isfile(os.path.join(out, "b-m", "label.png")))
+        os.remove(os.path.join(self.out, "b-m", "label.png"))
+        with self.assertRaises(SystemExit):
+            charger_index.stage(self.out, out)
+
+
 class Golden(unittest.TestCase):
     """The node port (tools/web/chargerfile.js) is pinned to tests/fixtures/charger_export_golden.json; this keeps the fixture what
     this tool makes, so the two cannot drift. A deliberate change: python3 tests/charger_golden.py, then fix the JS until

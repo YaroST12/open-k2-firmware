@@ -86,6 +86,13 @@
 /* VID:PID, PD, best offer, exported, firmware stay one line: the clip check sees a column too narrow */
 .r-chw > .r-td:nth-child(8n+2), .r-chw > .r-td:nth-child(8n+3), .r-chw > .r-td:nth-child(8n+4), .r-chw > .r-td:nth-child(8n+7), .r-chw > .r-td:nth-child(8n) { white-space: nowrap; }
 .r-tly > span { white-space: nowrap; }
+.r-chid { padding: 10px 12px; border-top: 1px solid var(--k-rule); }
+.r-chn1 { font-size: 28px; font-weight: 700; line-height: 1.15; overflow-wrap: anywhere; }
+.r-chn2 { font-size: 12px; color: var(--k-dim); margin-top: 2px; }
+.r-chead { display: flex; align-items: center; gap: 16px; padding: 8px 12px; flex-wrap: wrap; }
+.r-photo img { display: block; max-height: 120px; max-width: 200px; border: 1px solid var(--k-rule); }
+.r-clink { font-size: 14px; }
+.r-clink .r-lnk { overflow-wrap: anywhere; }
 .r-chn { grid-template-columns: minmax(0, 1fr) 118px 118px; }
 .r-chn > .r-td { min-height: 44px; white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; }
 .r-lnk { color: var(--k-focus); text-decoration: none; }

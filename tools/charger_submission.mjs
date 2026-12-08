@@ -5,12 +5,16 @@
 // dashboard's Publish button saved. Opened or edited: validate it and comment a preview (or the errors), never commit. Labelled
 // "approved" by a maintainer: re-validate the same file (its sha256 must be the one the newest preview names), merge it into
 // docs/charger-tests/<slug>/charger.json on the latest main, push, comment the commit, close the issue and start pages.yml.
+// The form's fields (brand, model, port, cable...: what the K2 cannot know) go into the file (chargerfile.js applyMeta: the charger's
+// meta from the newest approved submission, the list fields to the lists it brings); a label photo (a GitHub image upload, PNG /
+// JPEG / WebP by its bytes, at most 2 MB) is stored as label.<ext> beside it. The preview's sha256 covers the file, the fields and
+// the photo, so an edit after the preview needs a new one.
 // The issue text and the file are untrusted: read from $GITHUB_EVENT_PATH, never passed to a shell, every value in a comment sits
 // in a code span. Usage: node tools/charger_submission.mjs preview|commit
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +23,7 @@ const F = require("./web/chargerfile.js");
 const R = require("./web/k2report.js");
 
 export const LABEL = "charger-submission", APPROVED = "approved", MAX_BYTES = 512 * 1024, BOT = "github-actions[bot]";
+export const PHOTO_MAX = F.PHOTO_MAX;
 const MARK = "<!-- k2-charger-preview ", DATA = "docs/charger-tests";
 
 // The attachment links in an issue body: the current form (github.com/user-attachments/files/<id>/<name>) and the older
@@ -31,6 +36,52 @@ export function attachments(body, repo) {
     if (!out.includes(m[0])) out.push(m[0]);
   }
   return out;
+}
+
+// ---- the issue form (.github/ISSUE_TEMPLATE/add-charger.yml): GitHub writes each field as "### <label>", a blank line, the value;
+// an empty optional field reads "_No response_" -----------------------------------------------------------------------------------
+export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Model name"], ["model_no", "Model number"],
+  ["version", "Hardware / firmware version"], ["port", "Port tested"], ["other_ports", "Other ports loaded during the test"],
+  ["other_ports_what", "Which other ports, and what was on them"], ["cable_used", "Cable used"], ["link", "Link"], ["photo", "Label photo"],
+  ["notes", "Notes"]];
+const LABEL_OF = Object.fromEntries(FORM), ID_OF = Object.fromEntries(FORM.map(([k, l]) => [l, k]));
+// {fields: {id: value}, errors}. Only the form's own headings split; a heading twice is an error, never a silent pick.
+export function parseForm(body) {
+  const fields = {}, errors = [];
+  let at = null, buf = [];
+  const close = () => { if (at) fields[at] = buf.join("\n").trim().replace(/^_No response_$/, ""); };
+  for (const line of String(body || "").slice(0, 65536).split(/\r?\n/)) {
+    const m = /^###\s+(.+?)\s*$/.exec(line), id = m && ID_OF[m[1]];
+    if (!id) { if (at) buf.push(line); continue; }
+    close();
+    if (id in fields) { errors.push("the form has two " + JSON.stringify(m[1]) + " sections"); at = null; continue; }
+    at = id; buf = [];
+  }
+  close();
+  return { fields, errors };
+}
+const IMAGE = /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+// The form's fields as the file's facts: {meta, listMeta, photo (the image URL or null), errors}; messages name the form's labels.
+export function formFacts(form) {
+  const f = form.fields, errors = form.errors.slice();
+  for (const k of ["brand", "model", "port", "other_ports"]) if (!f[k]) errors.push(LABEL_OF[k] + ": required");
+  const other = f.other_ports;
+  if (other && other !== "No" && other !== "Yes") errors.push(LABEL_OF.other_ports + ": not No or Yes");
+  const meta = { brand: f.brand, model: f.model, model_no: f.model_no, version: f.version, link: f.link };
+  const listMeta = { port: f.port, other_ports: other === "Yes" ? true : other === "No" ? false : undefined, other_ports_what: f.other_ports_what,
+                     cable_used: f.cable_used, notes: f.notes };
+  const imgs = [...new Set(String(f.photo || "").match(IMAGE) || [])];
+  if (imgs.length > 1) errors.push(LABEL_OF.photo + ": one photo, not " + imgs.length);
+  else if (f.photo && !imgs.length) errors.push(LABEL_OF.photo + ": not a picture dropped into the form (a github.com/user-attachments image)");
+  // the file's rules (chargerfile.js metaErrors) on the fields alone, said with the form's labels
+  const probe = F.applyMeta({ format: 2, lists: [{ card: { fp: "00000000" } }] }, meta, listMeta, true);
+  if (!probe.meta) probe.meta = {};
+  for (const e of F.metaErrors(probe)) {
+    if (/brand and model are needed/.test(e)) continue;   // said above as "required"
+    const m = /^(?:file\.meta|lists\[0\]\.meta)\.(\w+): (.*)$/.exec(e);
+    errors.push(m ? (LABEL_OF[m[1]] || m[1]) + ": " + m[2] : e);
+  }
+  return { meta, listMeta, photo: imgs[0] || null, errors };
 }
 
 // A value in a comment: one line, no backticks, cut, inside a code span (no Markdown, HTML, @mention or #ref is live there).
@@ -49,17 +100,32 @@ function cableText(c) {
   return f.join(", ");
 }
 
-// The submission, checked and merged against the file in root (no write): {ok, slug, sha, file, actions, sub} or {ok: false, errors}.
-export function check(buf, root) {
-  const sha = createHash("sha256").update(buf).digest("hex");
-  let sub;
-  try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: ["the attachment is not JSON"] }; }
-  const errors = F.validate(sub);
-  if (errors.length) return { ok: false, sha, errors };
-  try { return merged(sub, sha, root); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
+const hash = (b) => createHash("sha256").update(b).digest("hex");
+// What the approval binds: the file, the form's facts and the photo (a field edited after the preview changes it).
+export function submissionSha(fileSha, facts, photo) {
+  return hash(fileSha + "\n" + JSON.stringify(facts ? { meta: facts.meta, listMeta: facts.listMeta } : null) + "\n" + (photo ? photo.sha : ""));
 }
-function merged(sub, sha, root) {
-  const base = F.slugOf(sub.lists[0].card);
+// A downloaded photo: {buf, type, sha} or an error message.
+export function checkPhoto(buf) {
+  if (buf.length > PHOTO_MAX) return "the label photo is larger than " + (PHOTO_MAX >> 20) + " MB";
+  const type = F.photoType(buf);
+  return type ? { buf, type, sha: hash(buf) } : "the label photo is not a PNG, JPEG or WebP image";
+}
+
+// The submission, checked and merged against the file in root (no write): {ok, slug, sha (the submission's), fileSha, file,
+// actions, sub, photo} or {ok: false, errors}. facts: formFacts(...) or null (the file alone); photo: checkPhoto(...) or null.
+export function check(buf, root, facts = null, photo = null) {
+  const fileSha = hash(buf), sha = submissionSha(fileSha, facts, photo);
+  const pre = facts ? facts.errors : [];   // the form's errors and the file's, said together
+  let sub;
+  try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: pre.concat(["the attachment is not JSON"]) }; }
+  const errors = pre.concat(F.validate(sub));
+  if (errors.length) return { ok: false, sha, errors };
+  if (facts) sub = F.applyMeta(sub, facts.meta, facts.listMeta, true);
+  try { return merged(sub, sha, root, facts, photo, fileSha); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
+}
+function merged(sub, sha, root, facts, photo, fileSha) {
+  const base = F.baseOf(sub);
   if (!F.SLUG.test(base) || base.length > 60) return { ok: false, sha, errors: ["no usable folder name from the card title"] };
   const read = (s) => {
     const p = path.join(root, DATA, s, F.FILE);
@@ -67,8 +133,9 @@ function merged(sub, sha, root) {
     try { return JSON.parse(readFileSync(p, "utf8")); } catch (e) { throw new Error(DATA + "/" + s + " is not readable JSON"); }
   };
   // this charger's folder (<base> or <base>-N), else the first free one: another charger may already hold <base>
+  const dir = path.join(root, DATA), all = existsSync(dir) ? readdirSync(dir).filter((s) => F.SLUG.test(s)).sort() : [];
   let at;
-  try { at = F.place(sub.lists[0], base, read); } catch (e) { if (!e.refused) throw e; return { ok: false, sha, errors: [e.message] }; }
+  try { at = F.place(sub.lists[0], base, read, all); } catch (e) { if (!e.refused) throw e; return { ok: false, sha, errors: [e.message] }; }
   const slug = at.slug, dest = path.join(root, DATA, slug, F.FILE);
   let file = at.old;
   const actions = [];
@@ -78,12 +145,15 @@ function merged(sub, sha, root) {
     if (!e.refused) throw e;
     return { ok: false, sha, errors: [DATA + "/" + slug + ": " + e.message] };
   }
+  const oldPhoto = file.meta && file.meta.photo;
+  if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
   const errs = F.validate(file);
   if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
   catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, slug, base, dest, file, actions, sub, row };
+  return { ok: true, sha, fileSha, slug, base, dest, file, actions, sub, row, facts, photo,
+           dropPhoto: photo && oldPhoto && oldPhoto !== "label." + photo.type ? oldPhoto : null };
 }
 
 export function previewBody(c) {
@@ -91,10 +161,18 @@ export function previewBody(c) {
     return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 160)).join("\n") +
       "\n\nAttach a file saved by the dashboard's Publish button (edit the issue to replace it).";
   }
-  const row = c.row, e0 = c.sub.lists[0];
+  const row = c.row, e0 = c.sub.lists[0], m = (c.facts && c.facts.meta) || {}, lm = (c.facts && c.facts.listMeta) || {};
+  const opt = (v, n) => (v ? code(v, n) : "none");
+  const facts = c.facts ? [
+    "Brand: " + code(m.brand), "Model: " + code(m.model), "Model number: " + opt(m.model_no), "Version: " + opt(m.version), "Link: " + opt(m.link, 200),
+    "Port tested: " + code(lm.port), "Other ports: " + (lm.other_ports ? "loaded, " + code(lm.other_ports_what) : "idle"),
+    "Cable used: " + opt(lm.cable_used, 160), "Notes: " + opt(lm.notes, 400),
+    "Label photo: " + (c.photo ? code(c.photo.type + ", " + Math.round(c.photo.buf.length / 1024) + " KB") + " as " + code("label." + c.photo.type) + ", sha256 " + code(c.photo.sha, 64) : "none"),
+  ] : [];
   const act = c.actions.map((a) => (a.kind === "new" ? "new file" : (a.kind === "add" ? "adds list " : "replaces list ") + code(a.fp))).join("; ");
   return MARK + "sha256=" + c.sha + " -->\n**Charger file preview**\n\n" + [
     "Charger: " + code(row.name),
+    ...facts,
     "VID:PID: " + code(row.id || "unknown"),
     "Lists: " + c.sub.lists.length + " (" + c.sub.lists.map((e) => code((e.card.list ? e.card.list.cls + " " + e.card.list.w + "W " : "") + F.fpHex(e.card.fp))).join(", ") + ")",
     "PD revision: " + code(row.rev || "unknown"),
@@ -104,8 +182,8 @@ export function previewBody(c) {
     "Firmware: " + code(row.fw || "unknown"),
     "Cable seen: " + code(cableText(e0.card.cable_seen)),
     "Exported: " + code(row.exported),
-    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + ", " + act + (c.slug !== c.base ? " (another charger holds " + code(c.base) + ")" : ""),
-    "File sha256: " + code(c.sha, 64),
+    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + (c.slug !== c.base ? " (another charger holds " + code(c.base) + ")" : ""),
+    "File sha256: " + code(c.fileSha || c.sha, 64),
   ].map((l) => "- " + l).join("\n") + "\n\nA maintainer publishes it by adding the " + code(APPROVED) + " label.";
 }
 
@@ -175,13 +253,18 @@ export async function run(w) {
     if (!["admin", "write"].includes(perm.permission) && !["admin", "maintain", "write", "triage"].includes(perm.role_name)) return { skip: "labelled without triage" };
   } else if (ev.action !== "opened" && ev.action !== "edited") return { skip: "not opened or edited" };
 
+  const form = parseForm(issue.body), facts = formFacts(form);
   const urls = attachments(issue.body, w.repo).filter((u) => /\.json$/i.test(u));
-  let c;
+  let c, buf = null, photo = null;
   if (urls.length !== 1) c = { ok: false, sha: null, errors: [urls.length ? "attach one charger file, not " + urls.length : "no .json attachment in the issue"] };
   else {
-    let buf = null;
     try { buf = await w.download(urls[0]); } catch (e) { c = { ok: false, sha: null, errors: [e.message] }; }
-    if (buf) c = check(buf, w.root);
+    if (buf && facts.photo && !facts.errors.length) {
+      let p = null;
+      try { p = checkPhoto(await w.download(facts.photo, PHOTO_MAX + 1)); } catch (e) { p = "the label photo did not download: " + e.message; }
+      if (typeof p === "string") c = { ok: false, sha: null, errors: [p] }; else photo = p;
+    }
+    if (buf && !c) c = check(buf, w.root, facts, photo);
   }
   if (w.mode !== "commit") { await say(previewBody(c)); return { preview: c.ok, errors: c.errors || [] }; }
 
@@ -196,15 +279,21 @@ export async function run(w) {
   for (let attempt = 0; attempt < 3 && !done; attempt++) {
     await w.git(["fetch", "--quiet", "origin", "main"]);
     await w.git(["checkout", "--quiet", "-B", "main", "origin/main"]);
-    const m = check(Buffer.from(JSON.stringify(c.sub)), w.root);
+    const m = check(buf, w.root, facts, photo);
     if (!m.ok) { await say(previewBody(m)); return { committed: false }; }
-    const rel = DATA + "/" + m.slug + "/" + F.FILE;
+    const rel = DATA + "/" + m.slug + "/" + F.FILE, paths = [rel];
     mkdirSync(path.dirname(m.dest), { recursive: true });
     writeFileSync(m.dest, JSON.stringify(m.file, null, 1) + "\n");
-    await w.git(["add", "--", rel]);
-    if (!(await w.git(["status", "--porcelain", "--", rel]))) { await say("Already published: " + code(rel) + " holds this file."); done = "same"; break; }
+    if (photo) {   // the label beside the file; a label of another type there goes
+      const pr = DATA + "/" + m.slug + "/label." + photo.type;
+      writeFileSync(path.join(w.root, pr), photo.buf);
+      paths.push(pr);
+      if (m.dropPhoto) { const dr = DATA + "/" + m.slug + "/" + m.dropPhoto; await w.git(["rm", "--quiet", "--ignore-unmatch", "--", dr]); paths.push(dr); }
+    }
+    await w.git(["add", "--", ...paths.filter((p) => existsSync(path.join(w.root, p)))]);
+    if (!(await w.git(["status", "--porcelain", "--", ...paths]))) { await say("Already published: " + code(rel) + " holds this file."); done = "same"; break; }
     await w.git(["-c", "user.name=" + BOT, "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                 "commit", "--quiet", "-m", "charger: publish " + m.slug + " (#" + no + ")", "--", rel]);
+                 "commit", "--quiet", "-m", "charger: publish " + m.slug + " (#" + no + ")", "--", ...paths]);
     try { await w.git(["push", "--quiet", "origin", "HEAD:main"]); }
     catch (e) { if (attempt === 2) throw e; continue; }
     const sha = await w.git(["rev-parse", "HEAD"]);

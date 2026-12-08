@@ -67,8 +67,35 @@ def _golden(t, tps):
         put(3); put(9); put(3); put(11); put(11, force=True); put(3, force=True)
         put(3, "auto", SPEC_FP); put(3, "auto", b""); put(3, "no")
     wire = {"cards": cards_wire(t.k2()), "bare": cards_wire(bare), "spec": t.SPEC.hex(), "spec_fp": SPEC_FP.hex(), "day": t.DAY.isoformat()}
+    # the user's facts (chargerfile.js applyMeta / metaErrors / baseOf): the same outputs and messages
+    e0 = cases[0]["entry"]
+    f0 = {"format": 2, "lists": [e0]}
+    fp0 = ce.fp_hex(e0["card"]["fp"])
+    real = {"brand": "Baseus", "model": "EnerFill FH22 2C1A 140W", "model_no": "E01255", "photo": "label.png"}
+    lm0 = {"port": "C1", "other_ports": True, "other_ports_what": "A1 phone", "cable_used": "Anker 240W", "notes": "two\nlines"}
+    meta = []
+    def mc(name, f, m, lm, whole, fps):
+        out = ce.apply_meta(f, m, lm, whole, fps)
+        meta.append({"name": name, "file": f, "meta": m, "list_meta": lm, "whole": whole, "fps": fps, "out": out,
+                     "errors": ce.meta_errors(out), "base": ce.base_of(out)})
+        return out
+    a = mc("flags on a bare file", f0, real, lm0, False, [fp0])
+    b = mc("flags replace their own field", a, {"model": "FH22", "link": "https://example.com/fh22?x=1"}, {"other_ports": False}, False, None)
+    mc("the form replaces, the photo stays", b, {"brand": "Baseus", "model": "FH22 140W"}, {"port": "A1", "other_ports": False}, True, None)
+    mc("other fingerprints untouched", f0, None, {"port": "C2"}, False, ["0BADF00D"])
+    bad = {"format": 2, "meta": {"brand": "x" * 41, "model": "M\x07", "link": "https://user:pw@example.com", "photo": "../x.png", "extra": 1},
+           "lists": [dict(e0, meta={"port": "C9", "other_ports": "yes", "other_ports_what": "", "notes": "a\tb", "cable_used": 5, "x": 1})]}
+    meta.append({"name": "hostile", "file": bad, "errors": ce.meta_errors(bad)})
+    nobrand = {"format": 2, "meta": {"model": "M"}, "lists": [dict(e0, meta={"other_ports": False, "other_ports_what": "A1"})]}
+    meta.append({"name": "no brand", "file": nobrand, "errors": ce.meta_errors(nobrand)})
+    with tempfile.TemporaryDirectory() as td:   # a refresh keeps the charger's and the list's facts
+        p = os.path.join(td, "x", "charger.json")
+        ce.write(a, "x", td)
+        e, _ = ce.export(t.k2(spec=t.SPEC), 3, "no", t.DAY)
+        kept, _ = ce.merge(e, p)
+        meta.append({"name": "refresh keeps the facts", "old": a, "entry": e, "out": kept})
     slugs = [[c, ce.slug_of(c)] for c in ({"name": "Desk 65W", "no": 3}, {"vid": 0x2717, "brand": "Xiaomi", "pdp_w": 140, "no": 4}, {"no": 4}, cases[0]["entry"]["card"])]
-    return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs}
+    return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta}
 
 
 if __name__ == "__main__":

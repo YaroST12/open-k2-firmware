@@ -1,5 +1,6 @@
 # A charger tested on a K2, for the site's /chargers/ page. The dashboard's Publish button saves the file and opens this form;
 # .github/workflows/charger-submission.yml checks it and comments a preview; a maintainer's "approved" label publishes it.
+# tools/charger_submission.mjs reads the fields by their labels (FORM there): rename a label in both places.
 name: Add charger
 description: Publish a charger you tested on a K2 to the chargers page.
 title: "Add charger: "
@@ -9,7 +10,8 @@ body:
     attributes:
       value: |
         On the dashboard, open the card in the Charger library and press **Publish**: it saves the charger file and opens this form.
-        Drop that file into the box below. A bot checks it and comments a preview; a maintainer publishes it.
+        Drop that file into the box below and tell what the K2 cannot know: the charger's real name, the port you tested, the cable.
+        A bot checks it and comments a preview; a maintainer publishes it.
   - type: textarea
     id: file
     attributes:
@@ -18,10 +20,96 @@ body:
       placeholder: Drop the .json file here.
     validations:
       required: true
+  - type: input
+    id: brand
+    attributes:
+      label: Brand
+      description: As printed on the charger.
+      placeholder: Baseus
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model name
+      description: The product name, not what the K2 calls it.
+      placeholder: EnerFill FH22 2C1A 140W
+    validations:
+      required: true
+  - type: input
+    id: model_no
+    attributes:
+      label: Model number
+      description: Optional. The model number on the label.
+      placeholder: E01255
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Hardware / firmware version
+      description: Optional. A version printed on it.
+    validations:
+      required: false
+  - type: dropdown
+    id: port
+    attributes:
+      label: Port tested
+      description: The port the K2 was plugged into.
+      options:
+        - Single port
+        - C1
+        - C2
+        - C3
+        - C4
+        - A1
+        - A2
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: other_ports
+    attributes:
+      label: Other ports loaded during the test
+      options:
+        - "No"
+        - "Yes"
+    validations:
+      required: true
+  - type: input
+    id: other_ports_what
+    attributes:
+      label: Which other ports, and what was on them
+      description: Only when other ports were loaded.
+      placeholder: A1 phone
+    validations:
+      required: false
+  - type: input
+    id: cable_used
+    attributes:
+      label: Cable used
+      description: Optional. The cable between the charger and the K2.
+      placeholder: Anker 240W USB-C (EPR 5A 50V)
+    validations:
+      required: false
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: Optional. The maker's page or a store page (https).
+    validations:
+      required: false
+  - type: textarea
+    id: photo
+    attributes:
+      label: Label photo
+      description: Optional. Drop one photo of the charger's label (PNG, JPEG or WebP, at most 2 MB).
+    validations:
+      required: false
   - type: textarea
     id: notes
     attributes:
       label: Notes
-      description: Optional. The cable you used, anything unusual.
+      description: Optional. Anything unusual about this test.
     validations:
       required: false

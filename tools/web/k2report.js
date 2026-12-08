@@ -228,8 +228,8 @@ var K2Report = (function () {
     var groups = groupsOf(d), focus = o.focus;
     if (!focus) groups.forEach(function (gr) { gr.cs.forEach(function (c) { if (!focus && c.verdict === "fail") focus = c.key; }); });
     var out = qr ? idb("PD Spec run", "from a K2 QR, record v" + d.version + ", " + (d.checks || []).length + " cells") : "";
-    var facts = kv([["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")], ["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
-      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]].concat(o.provenance ? provenanceRows(d, o.provenanceFallback) : []));
+    var facts = kv((o.inList ? [] : [["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")]]).concat([["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
+      ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]]).concat(o.provenance ? provenanceRows(d, o.provenanceFallback) : []));   // in a charger's list the heading names it
     var band = d.caps_change ? alertb("caution", "STOPPED", ["Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
@@ -1058,10 +1058,13 @@ var K2Report = (function () {
       r.w = Math.max(r.w, listWatts(e));
       if ((e.exported || "") > (newest.exported || "")) newest = e;
     });
-    var nc = newest.card || {};
-    return { name: chargerName(c), id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "", rev: ls.length ? listRev(ls[0]) : "",
+    var nc = newest.card || {}, m = f.meta || {}, ports = [];
+    ls.forEach(function (e) { var p = e.meta && e.meta.port; if (p && ports.indexOf(p) < 0) ports.push(p); });
+    // the user's brand + model when the file has them (the form, the host flags), else the K2's title, said so on the page
+    return { name: m.brand && m.model ? m.brand + " " + m.model : chargerName(c), fromK2: !(m.brand && m.model), meta: m, ports: ports, id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "", rev: ls.length ? listRev(ls[0]) : "",
              lists: ls.length, w: r.w, test: r.test, noSteps: r.test ? r.noSteps : 0, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
   }
+  function portsText(p) { return p.length ? (p.length === 1 ? "port " : p.length + " ports: ") + p.join(", ") : ""; }
   // The steps summed over the lists that hold them; a list without steps is said, never summed as zero.
   function testCell(r, n) {
     var gap = r.noSteps ? r.noSteps + (r.noSteps === 1 ? " list" : " lists") + " without steps" : "";
@@ -1076,7 +1079,7 @@ var K2Report = (function () {
     var rows = list.map(function (x) {
       var a = '<a class="r-lnk" href="' + esc(href(x.slug)) + '">';
       if (!x.file) return n ? [a + esc(x.slug) + "</a>", dim("did not load"), ""] : [a + esc(x.slug) + "</a>", dim("did not load"), "", "", "", "", "", ""];
-      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", nl = r.lists > 1 ? r.lists + " lists" : "";
+      var r = chargerRow(x.file), name = a + esc(r.name) + "</a>", nl = [r.lists > 1 ? r.lists + " lists" : "", portsText(r.ports)].filter(Boolean).join(", ");
       if (n) return [name + '<div class="k-dim">' + esc([r.id, r.rev, r.w ? r.w + "W" : "", nl].filter(Boolean).join(", ")) + "</div>", testCell(r, true), tallyText(r.spec, true)];
       return ["<div>" + name + (nl ? '<div class="k-dim">' + esc(nl) + "</div>" : "") + "</div>", r.id ? esc(r.id) : dim("none"), r.rev ? esc(r.rev) : dim("n/a"), r.w ? esc(r.w + "W") : dim("n/a"), testCell(r, false), tallyText(r.spec),
               r.exported ? esc(r.exported) : dim("n/a"), r.fw ? esc(r.fw) : dim("unknown")];
@@ -1122,6 +1125,27 @@ var K2Report = (function () {
     return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded; these are the raw words its steps carry. " + why + spec) + "</div>") +
       offersHtml({ words: d.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null });
   }
+  // A list's test setup as the user told it (the issue form): the port and the other ports, the cable, notes.
+  function setupHtml(lm) {
+    if (!lm || !Object.keys(lm).length) return sec("Test setup", "not given", hint("No port, cable or notes were given for this list"));
+    var port = lm.port ? "Port " + lm.port : "Port not given";
+    port += lm.other_ports === true ? ", other ports loaded: " + lm.other_ports_what : lm.other_ports === false ? ", other ports idle" : "";
+    return sec("Test setup", "as the tester told it", rowsHtml([{ label: "Port", value: port }, { label: "Cable used", value: lm.cable_used || "not given" }]
+      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : [])));
+  }
+  // The charger header: the user's model number, version, link and label photo, or that the name is the K2's own.
+  function chargerHead(r, o) {
+    var m = r.meta, rows = [];
+    if (r.fromK2) return hint("Name from the K2: the tester gave no brand or model");
+    if (m.version) rows.push({ label: "Version", value: m.version });
+    var out = rows.length ? rowsHtml(rows) : "";
+    var link = m.link && /^https:\/\//.test(m.link) ? '<a class="r-lnk" href="' + esc(m.link) + '" rel="noopener noreferrer nofollow" target="_blank">' +
+      esc(m.link.replace(/^https:\/\/(www\.)?/, "").replace(/\/.*$/, "")) + "</a>" : "";
+    var ph = m.photo && /^label\.(png|jpg|webp)$/.test(m.photo) ? esc((o.base || "") + m.photo) : "";
+    if (link || ph) out += '<div class="r-chead">' + (ph ? '<a class="r-photo" href="' + ph + '" target="_blank"><img src="' + ph + '" alt="Label of the charger" loading="lazy"></a>' : "") +
+      (link ? '<div class="r-clink">Link: ' + link + "</div>" : "") + "</div>";
+    return out;
+  }
   // One list of a charger: its offers, the charger-test report (the card, its steps and Deep block) and its PD Spec report.
   function chargerListHtml(e, i, name, n) {
     var c = Object.assign({}, e.card || {}), sp = e.pdspec || null, words = (c.list && c.list.pdos) || [], sib = e.lists || [];
@@ -1130,9 +1154,10 @@ var K2Report = (function () {
     var w = listWatts(e);
     var out = idb("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : ""),
                   ["card #" + c.no, c.level ? c.level + " run" : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
+    out += setupHtml(e.meta);
     out += listOffersHtml(c, e.steps, sp, sib, n);
     out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
-    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, provenance: true, provenanceFallback: c.pd_spec || null })
+    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
       : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
     return out;
   }
@@ -1140,7 +1165,8 @@ var K2Report = (function () {
   function chargerHtml(f, o) {
     o = o || {};
     var n = !!o.narrow, r = chargerRow(f);
-    var out = idb(r.name, [r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists")].filter(Boolean).join(", "));
+    // the charger's own heading may wrap: a real model name is longer than a K2 title
+    var out = '<div class="r-idw r-chid"><div class="r-chn1">' + esc(r.name) + '</div><div class="r-chn2">' + esc([r.meta.model_no || "", r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists"), portsText(r.ports)].filter(Boolean).join(", ")) + "</div></div>" + chargerHead(r, o);
     (f.lists || []).forEach(function (e, i) { out += chargerListHtml(e, i, r.name, n); });
     if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page.</p>';
     return out;

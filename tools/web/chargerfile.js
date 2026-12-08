@@ -9,7 +9,10 @@
 //   merge(entry, old, force)   the file with the entry in: replaces its own list (fingerprint), adds a sibling list, refuses another
 //                              charger's file (Refused) unless force (which starts the file over)
 //   validate(file)             the errors of an untrusted file ([] = ok): known keys, types, ranges, sizes
-//   slugOf(card)               the folder name from the card's title
+//   slugOf(card)               the folder name from the card's title; baseOf(file): from meta brand + model when there is one
+//   metaErrors(file) / applyMeta(file, meta, listMeta, whole)   what the user tells about the charger (the K2 cannot know it):
+//     file.meta {brand, model, model_no, version, link, photo}, each list's meta {port, other_ports, other_ports_what, cable_used, notes}
+//   photoType(bytes)           "png" | "jpg" | "webp" by the magic bytes, else null
 // Loaded by k2.html as a script (window.K2ChargerFile) and by Node as a module.
 var K2ChargerFile = (function () {
   function C() { return typeof K2Card !== "undefined" ? K2Card : require("../../docs/site/r/card.js"); }
@@ -26,6 +29,81 @@ var K2ChargerFile = (function () {
   function slugOf(card) {
     var t = C().title(card).replace(/\s+N\d+$/, "");
     return t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "card-" + ((card && card.no) || 0);
+  }
+  // ---- the user's facts (the issue form, the host export's flags) ----------------------------------------------------------------
+  var PORTS = ["Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other"];
+  var META = { brand: 40, model: 80, model_no: 40, version: 60, link: 300 }, LIST_META = { other_ports_what: 160, cable_used: 160, notes: 400 };
+  var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024;
+  function slugify(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
+  // The folder base: brand + model when the user named the charger ("baseus-enerfill-fh22-2c1a-140w"), else the K2's title.
+  function baseOf(file) {
+    var m = file && file.meta;
+    var s = m && m.brand && m.model ? slugify(m.brand + " " + m.model).slice(0, 60).replace(/-+$/, "") : "";
+    return s || slugOf(file.lists[0].card);
+  }
+  // A link the page may show: https, a dotted host name (no user name or password), no spaces or quotes. One rule with the
+  // Python tool (tools/charger_export.py LINK_RE).
+  var LINK = /^https:\/\/([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(:\d{1,5})?([/?#][^\s"'<>`\\]*)?$/;
+  function linkError(s) { return LINK.test(s) ? null : "not an https link"; }
+  function photoType(b) {
+    if (!b || b.length < 12) return null;
+    if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47 && b[4] === 0x0D && b[5] === 0x0A && b[6] === 0x1A && b[7] === 0x0A) return "png";
+    if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return "jpg";
+    if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "webp";
+    return null;
+  }
+  // The errors of the user's facts in a file ([] = ok). Text: one line (notes may hold line breaks), no control characters.
+  function metaErrors(f) {
+    var errs = [];
+    function text(o, k, n, at, multi) {
+      var v = o[k];
+      if (v === undefined || v === null) return;
+      if (typeof v !== "string" || !v.trim() || v.length > n) return errs.push(at + "." + k + ": not a text of 1 to " + n + " characters");
+      if ((multi ? /[\x00-\x09\x0b-\x1f\x7f]/ : /[\x00-\x1f\x7f]/).test(v)) errs.push(at + "." + k + ": holds control characters");
+    }
+    function keys(o, at, list) { Object.keys(o).forEach(function (k) { if (list.indexOf(k) < 0) errs.push(at + ": unknown key " + JSON.stringify(k.slice(0, 40))); }); }
+    var m = f.meta;
+    if (m !== undefined) {
+      if (!isObj(m)) errs.push("file.meta: not an object");
+      else {
+        keys(m, "file.meta", Object.keys(META).concat(["photo"]));
+        Object.keys(META).forEach(function (k) { text(m, k, META[k], "file.meta"); });
+        if (!m.brand || !m.model) errs.push("file.meta: brand and model are needed");
+        if (typeof m.link === "string" && linkError(m.link)) errs.push("file.meta.link: " + linkError(m.link));
+        if (m.photo !== undefined && m.photo !== null && (typeof m.photo !== "string" || !PHOTO.test(m.photo))) errs.push("file.meta.photo: not label.png, label.jpg or label.webp");
+      }
+    }
+    (f.lists || []).forEach(function (e, i) {
+      var lm = e && e.meta, at = "lists[" + i + "].meta";
+      if (lm === undefined) return;
+      if (!isObj(lm)) return errs.push(at + ": not an object");
+      keys(lm, at, ["port", "other_ports"].concat(Object.keys(LIST_META)));
+      if (lm.port !== undefined && lm.port !== null && PORTS.indexOf(lm.port) < 0) errs.push(at + ".port: not one of " + PORTS.join(", "));
+      if (lm.other_ports !== undefined && lm.other_ports !== null && typeof lm.other_ports !== "boolean") errs.push(at + ".other_ports: not true or false");
+      Object.keys(LIST_META).forEach(function (k) { text(lm, k, LIST_META[k], at, k === "notes"); });
+      if (lm.other_ports === true && !lm.other_ports_what) errs.push(at + ".other_ports_what: say which other ports were loaded");
+      if (lm.other_ports !== true && lm.other_ports_what) errs.push(at + ".other_ports_what: given, but other ports are not marked loaded");
+    });
+    return errs;
+  }
+  // The file with the user's facts in. whole (the issue form): meta replaces the file's, but a photo stays when none comes;
+  // else (the host flags) each given field replaces its own. listMeta goes to every list the submission brings (lists: their
+  // fingerprints; all lists when null). Empty fields are left out.
+  function compact(o) { var r = {}; Object.keys(o || {}).forEach(function (k) { if (o[k] !== undefined && o[k] !== null && o[k] !== "") r[k] = o[k]; }); return r; }
+  function applyMeta(file, meta, listMeta, whole, fps) {
+    var out = JSON.parse(JSON.stringify(file)), m = compact(meta);
+    if (Object.keys(m).length) {
+      var old = out.meta || {};
+      out.meta = whole ? m : Object.assign({}, old, m);
+      if (whole && !m.photo && old.photo) out.meta.photo = old.photo;
+    }
+    var lm = compact(listMeta);
+    if (Object.keys(lm).length) out.lists.forEach(function (e) {
+      if (fps && fps.indexOf(fpHex(e.card.fp)) < 0) return;
+      e.meta = whole ? lm : Object.assign({}, e.meta || {}, lm);
+      if (!whole && lm.other_ports === false) delete e.meta.other_ports_what;   // --other-ports no clears the old "which"
+    });
+    return out;
   }
   function fpHex(v) {
     if (typeof v === "number") return ("0000000" + (v >>> 0).toString(16).toUpperCase()).slice(-8);
@@ -150,9 +228,19 @@ var K2ChargerFile = (function () {
   }
   // The folder for an entry: the <base> or <base>-N folder that already holds this charger, else the first free one (two chargers
   // with one title). read(slug) -> the file there or null. -> {slug, old}
+  // all: every folder name there is (optional): a charger already published under another base keeps its folder. Across
+  // names only a fingerprint counts: a charger id (sid) is one K2's own number, so two testers' chargers can share it.
   var MAX_SUFFIX = 99;
-  function place(entry, base, read) {
+  function holdsFp(file, entry) {
+    var k = chargerKeys(entry);
+    return ((file && file.lists) || []).some(function (e) { var o = chargerKeys(e); return Object.keys(k.fps).some(function (f) { return o.fps[f]; }); });
+  }
+  function place(entry, base, read, all) {
     var free = null;
+    for (var a = 0; a < (all || []).length; a++) {
+      var fa = SLUG.test(all[a]) ? read(all[a]) : null;
+      if (fa && holdsFp(fa, entry)) return { slug: all[a], old: fa };
+    }
     for (var n = 1; n <= MAX_SUFFIX; n++) {
       var s = n === 1 ? base : base + "-" + n, f = read(s);
       if (!f) { if (free === null) free = s; continue; }
@@ -166,6 +254,7 @@ var K2ChargerFile = (function () {
   function merge(entry, old, force) {
     var fp = fpHex(entry.card.fp);
     if (force || !old) return { file: { format: FORMAT, lists: [entry] }, note: null, action: { kind: "new", fp: fp } };
+    var keep = old.meta ? { meta: old.meta } : {};   // the user's facts stay with the charger
     var olds = (old.lists || []).slice();
     if (!holds(old, entry)) throw Refused("the file holds another charger (fingerprint " + olds.map(function (e) { return fpHex(e.card.fp); }).join(", ") + ")");
     var note = null, kind = "add";
@@ -176,18 +265,19 @@ var K2ChargerFile = (function () {
         entry.pdspec = e.pdspec;
         note = "kept the PD Spec run already in the file";
       }
+      if (entry.meta === undefined && e.meta !== undefined) entry.meta = e.meta;   // a re-export keeps the list's test setup
       olds[i] = entry;
       kind = "replace";
       break;
     }
     if (kind === "add") olds.push(entry);
-    return { file: { format: FORMAT, lists: olds }, note: note, action: { kind: kind, fp: fp } };
+    return { file: Object.assign({ format: FORMAT }, keep, { lists: olds }), note: note, action: { kind: kind, fp: fp } };
   }
 
   // ---- validation of an untrusted file ----------------------------------------------------------------------------------------
   // Measured on real exports (2026-12-07): strings <= 86 chars, arrays <= 48 items, depth 9, about 2600 nodes a list.
   var LIM = { lists: 16, siblings: 16, pdos: 16, str: 400, arr: 1024, depth: 16, nodes: 200000, key: 48 };
-  var KEY = /^[A-Za-z_][A-Za-z0-9_]*$/, BAD_KEYS = { __proto__: 1, constructor: 1, prototype: 1 };
+  var KEY = /^[A-Za-z0-9_][A-Za-z0-9_+]*$/, BAD_KEYS = { __proto__: 1, constructor: 1, prototype: 1 };   // real cards: "QC3+" groups, "28V" EPR levels
   var DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
   function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
   function isInt(v, lo, hi) { return typeof v === "number" && Math.floor(v) === v && v >= lo && v <= hi; }
@@ -233,13 +323,13 @@ var K2ChargerFile = (function () {
     if (!isObj(f)) return ["file: not a JSON object"];
     walk(f, "file", 0);
     if (errs.length) return errs;
-    only(f, "file", ["format", "lists"]);
+    only(f, "file", ["format", "lists", "meta"]);
     if (f.format !== FORMAT) err("file.format", "not " + FORMAT);
     if (!Array.isArray(f.lists) || !f.lists.length || f.lists.length > LIM.lists) return errs.concat(["file.lists: 1.." + LIM.lists + " lists"]);
     f.lists.forEach(function (e, i) {
       var at = "lists[" + i + "]";
       if (!isObj(e)) return err(at, "not an object");
-      only(e, at, ["exported", "card", "steps", "deep", "lists", "pdspec"]);
+      only(e, at, ["exported", "card", "steps", "deep", "lists", "pdspec", "meta"]);
       if (typeof e.exported !== "string" || !DATE.test(e.exported)) err(at + ".exported", "not a YYYY-MM-DD date");
       var c = e.card;
       if (!isObj(c)) return err(at + ".card", "not an object");
@@ -266,6 +356,7 @@ var K2ChargerFile = (function () {
         }
       }
     });
+    if (!errs.length) metaErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
     if (!errs.length) {   // one charger per file: every list shares the charger id or a sibling fingerprint with the first
       var k0 = chargerKeys(f.lists[0]);
       f.lists.slice(1).forEach(function (e, i) {
@@ -280,14 +371,17 @@ var K2ChargerFile = (function () {
 
   // The dashboard's download name and the prefilled "Add charger" issue.
   function fileName(entry) { return slugOf(entry.card) + "-card" + entry.card.no + ".json"; }
-  function issueUrl(repo, entry) {
+  // The form's fields by id take query values (GitHub issue forms): the title and, when the K2 read the cable, the cable used.
+  function issueUrl(repo, entry, cable) {
     return "https://github.com/" + repo + "/issues/new?template=add-charger.yml&title=" +
-      encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, ""));
+      encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, "")) + (cable ? "&cable_used=" + encodeURIComponent(cable) : "");
   }
 
   return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, validate: validate, fileName: fileName, issueUrl: issueUrl,
-           cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob };
+           cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
+           PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
+           metaErrors: metaErrors, applyMeta: applyMeta };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;

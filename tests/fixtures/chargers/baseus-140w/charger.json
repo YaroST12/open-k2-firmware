@@ -3055,7 +3055,19 @@
       "worst": null
      }
     ]
+   },
+   "meta": {
+    "port": "C1",
+    "cable_used": "Anker 240W USB-C (EPR 5A 50V)",
+    "notes": "USB-A port carries Xiaomi HyperCharge 11V 4A; the C port also passes Xiaomi auth, so the K2 names it XIAOMI",
+    "other_ports": false
    }
   }
- ]
+ ],
+ "meta": {
+  "brand": "Baseus",
+  "model": "EnerFill FH22 2C1A 140W",
+  "model_no": "E01255",
+  "photo": "label.png"
+ }
 }

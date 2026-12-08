@@ -180,3 +180,72 @@ test("tools/charger_export.mjs merges a saved file: new, sibling, refresh, anoth
     assert.equal(exportMain([], out), 2);
   } finally { rmSync(td, { recursive: true, force: true }); }
 });
+
+// ---- the user's facts (file.meta, each list's meta) ---------------------------------------------------------------------------
+test("the user's facts: applyMeta, the messages and the folder base equal the Python tool's", () => {
+  assert.ok(G.meta.length >= 7);
+  for (const c of G.meta) {
+    if (c.out && c.entry) {   // a refresh through merge keeps the charger's and the list's facts
+      assert.deepEqual(plain(F.merge(plain(c.entry), plain(c.old)).file), c.out, c.name);
+      continue;
+    }
+    if (c.out) {
+      const out = F.applyMeta(c.file, c.meta, c.list_meta, c.whole, c.fps);
+      assert.deepEqual(out, c.out, c.name);
+      assert.equal(F.baseOf(out), c.base, c.name);
+    }
+    assert.deepEqual(F.metaErrors(c.out || c.file), c.errors, c.name);
+  }
+});
+
+test("the validator takes the facts and refuses a bad one; an old file without them still loads", () => {
+  const b = fx("baseus-140w");
+  assert.deepEqual(F.validate(b), [], "the real export with its facts");
+  assert.deepEqual(F.validate(fx("desk-65w")), [], "a file from before the facts");
+  const bad = (f, re) => assert.ok(F.validate(f).some((e) => re.test(e)), re + ": " + F.validate(f).join("; "));
+  bad(Object.assign(plain(b), { meta: "x" }), /meta: not an object/);
+  bad(Object.assign(plain(b), { meta: { brand: "B" } }), /brand and model are needed/);
+  bad(Object.assign(plain(b), { meta: Object.assign({}, b.meta, { link: "data:text/html,x" }) }), /link: not an https link/);
+  bad(Object.assign(plain(b), { meta: Object.assign({}, b.meta, { photo: "label.svg" }) }), /photo: not label/);
+  const l = plain(b); l.lists[0].meta.port = "USB"; bad(l, /port: not one of/);
+  assert.equal(F.photoType(Uint8Array.from(readFileSync(new URL("./fixtures/chargers/baseus-140w/label.png", import.meta.url)))), "png");
+  assert.equal(F.photoType(Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0, 0, 0, 0, 0, 0])), null);
+  assert.equal(F.baseOf(b), "baseus-enerfill-fh22-2c1a-140w");
+  assert.equal(F.baseOf(fx("desk-65w")), "desk-65w", "no facts: the K2's title");
+  assert.equal(F.baseOf({ meta: { brand: "../..", model: "<x>" }, lists: [{ card: { name: "Y", no: 1 } }] }), "x");
+});
+
+test("the prefilled issue carries the cable the K2 read", () => {
+  const u = new URL(F.issueUrl("o/r", G.export[0].entry, "e-marker, 50V 5A, EPR"));
+  assert.equal(u.searchParams.get("cable_used"), "e-marker, 50V 5A, EPR");
+  assert.equal(new URL(F.issueUrl("o/r", G.export[0].entry, "")).searchParams.get("cable_used"), null);
+});
+
+test("charger_export.mjs writes the flags as the page reads them, keeps a charger's folder, refuses a bad flag", () => {
+  mkdirSync(new URL("../runs/", import.meta.url), { recursive: true });
+  const dir = mkdtempSync(path.join(new URL("../runs/", import.meta.url).pathname, "export-meta-"));
+  try {
+    const saved = path.join(dir, "saved.json"), b = plain(fx("baseus-140w")), out = path.join(dir, "out"), png = new URL("./fixtures/chargers/baseus-140w/label.png", import.meta.url).pathname;
+    delete b.meta; delete b.lists[0].meta;
+    writeFileSync(saved, JSON.stringify(b));
+    const quiet = { log() {}, error() {} };
+    assert.equal(exportMain([saved, "--out-dir", out], quiet), 0);
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--port", "C1",
+                             "--other-ports", "no", "--cable-used", "Anker 240W USB-C (EPR 5A 50V)", "--notes", "USB-A: Xiaomi 11V 4A", "--photo", png], quiet), 0);
+    const f = JSON.parse(readFileSync(path.join(out, "baseus-140w/charger.json"), "utf8"));
+    assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255", photo: "label.png" }, "the folder it was in, the facts in");
+    assert.deepEqual(f.lists[0].meta, { port: "C1", other_ports: false, cable_used: "Anker 240W USB-C (EPR 5A 50V)", notes: "USB-A: Xiaomi 11V 4A" });
+    assert.deepEqual(readFileSync(path.join(out, "baseus-140w/label.png")), readFileSync(png));
+    const R = require("../tools/web/k2report.js");
+    assert.equal(R.chargerRow(f).name, "Baseus EnerFill FH22 2C1A 140W", "the page reads what the tool wrote");
+    const errs = [];
+    const say = { log() {}, error(m) { errs.push(m); } };
+    assert.equal(exportMain([saved, "--out-dir", out, "--link", "javascript:x"], say), 1);
+    assert.equal(exportMain([saved, "--out-dir", out, "--port", "C7"], say), 2);
+    assert.equal(exportMain([saved, "--out-dir", out, "--other-ports", "yes"], say), 2);
+    assert.equal(exportMain([saved, "--out-dir", out, "--photo", saved], say), 2);
+    assert.match(errs.join("\n"), /link: not an https link[\s\S]*--port[\s\S]*--other-ports[\s\S]*not a PNG/);
+    const f2 = JSON.parse(readFileSync(path.join(out, "baseus-140w/charger.json"), "utf8"));
+    assert.deepEqual(f2, f, "a refused run writes nothing");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

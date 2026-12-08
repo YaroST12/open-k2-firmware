@@ -155,9 +155,36 @@ test("offers come from the steps when the list sidecar is gone, proven by the ca
 
 test("inside a list the charger is named once: the list header, not the card's own heading", () => {
   const f = load("baseus-140w"), h = R.chargerHtml(f, {});
-  assert.equal((h.match(/class="k-id1">Baseus 140W</g) || []).length, 1, "the page heading only");
+  assert.equal((h.match(/class="(?:r-chn1|k-id1)">[^<]*Baseus/g) || []).length, 1, "the page heading only");
+  assert.doesNotMatch(h, /class="k-id1">Baseus 140W</, "the K2's own title is not a heading");
   assert.match(text(h), /deep run, PD 3\.x 140W XIAOMI, 9 PDOs/, "the card's facts stay");
   assert.match(R.cardReportHtml(f.lists[0].card, { cardSteps: f.lists[0].steps }), /class="k-id1">Baseus 140W</, "a lone card keeps its heading");
+});
+
+test("the user's facts: Brand Model, the model number, link and label photo in the header, each list's port, cable and notes", () => {
+  const f = load("baseus-140w");
+  f.meta.link = "https://www.example.com/fh22?ref=1";
+  const h = R.chargerHtml(f, { base: "baseus-140w/" }), t = text(h);
+  assert.equal(R.chargerRow(f).name, "Baseus EnerFill FH22 2C1A 140W");
+  assert.match(t, /Baseus EnerFill FH22 2C1A 140W E01255, 2717:0000, PD 3\.2, best 140W, 1 list, port C1/);
+  assert.match(h, /<a class="r-photo" href="baseus-140w\/label\.png" target="_blank"><img src="baseus-140w\/label\.png" alt="Label of the charger"/);
+  assert.match(h, /<a class="r-lnk" href="https:\/\/www\.example\.com\/fh22\?ref=1" rel="noopener noreferrer nofollow" target="_blank">example\.com<\/a>/);
+  assert.match(t, /Test setup as the tester told it Port Port C1, other ports idle Cable used Anker 240W USB-C \(EPR 5A 50V\) Notes USB-A port carries Xiaomi HyperCharge 11V 4A/);
+  f.lists[0].meta = { port: "C2", other_ports: true, other_ports_what: "A1 phone" };
+  assert.match(text(R.chargerHtml(f, {})), /Port C2, other ports loaded: A1 phone Cable used not given/);
+  for (const n of [false, true]) assert.match(text(R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }], { narrow: n })), /Baseus EnerFill FH22 2C1A 140W .*port C1/);
+  const old = text(R.chargerHtml(load("desk-65w"), {}));
+  assert.match(old, /Name from the K2: the tester gave no brand or model/);
+  assert.match(old, /Test setup not given No port, cable or notes were given for this list/);
+});
+
+test("hostile facts reach the page inert: escaped text, no non-https link, no photo outside the folder", () => {
+  const f = load("baseus-140w");
+  f.meta = { brand: "<script>alert(1)</script>", model: '"><img src=x onerror=alert(1)>', link: "javascript:alert(1)", photo: "../../evil.png" };
+  f.lists[0].meta = { port: "<b>C1</b>", cable_used: "<i>x</i>", notes: "<svg onload=alert(1)>", other_ports: true, other_ports_what: "<u>A1</u>" };
+  const h = R.chargerHtml(f, { base: "x/" }) + R.chargersHtml([{ slug: "x", file: f }]);
+  assert.doesNotMatch(h, /<script|<img src=x|<svg onload|<b>C1|<i>x|<u>A1|javascript:|evil\.png/);
+  assert.match(h, /&lt;script&gt;/);
 });
 
 let site = null;
