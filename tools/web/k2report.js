@@ -1236,14 +1236,21 @@ var K2Report = (function () {
       (link ? '<div class="r-clink">Link: ' + link + "</div>" : "") + "</div>";
     return out;
   }
+  // An imported list (chargerfile.js importedShape, tools/charger_import.py): rebuilt by hand from an old K2 backup and run logs, older test plan.
+  function importedHtml(m) {
+    return alertb("caution", "IMPORTED", ["Imported from older firmware logs; older test plan",
+      "From " + m.from, "Firmware " + m.fw + ", tested " + m.date].concat(m.note ? [m.note] : []));
+  }
   // One list of a charger: its offers, the charger-test report (the card, its steps and Deep block) and its PD Spec report.
   function chargerListHtml(e, i, name, n, same) {
     var c = Object.assign({}, e.card || {}), sp = e.pdspec || null, words = (c.list && c.list.pdos) || [], sib = e.lists || [];
     if (e.deep) c.deep = e.deep;
     if (sp) withWords(sp);   // the caps rules read the checks' words
     var w = listWatts(e);
-    var out = idb("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : ""),
-                  ["card #" + c.no, c.level ? c.level + " run" : "", c.list && c.list.listed ? c.list.n + " PDOs, " + LISTED : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
+    // the list's heading may wrap on a phone ("List 1: plain cable, 100W"), as the charger's own does
+    var out = '<div class="r-idw r-chid"><div class="r-chn1">' + esc("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : "")) +
+      '</div><div class="r-chn2">' + esc(["card #" + c.no, c.level ? c.level + " run" : "", c.list && c.list.listed ? c.list.n + " PDOs, " + LISTED : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", ")) + "</div></div>";
+    if (e.imported) out += importedHtml(e.imported);
     out += setupHtml(e.meta, same);
     out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);

@@ -60,6 +60,27 @@ var K2ChargerFile = (function () {
     });
     return out;
   }
+  // Imported lists (user 2026-12-08, the Baseus FH22 100W): a list rebuilt by hand (tools/charger_import.py) from an old K2 backup and
+  // the run logs of a charger that cannot be tested again. validate() takes its provenance (entry.imported) in a committed file and the
+  // page shows it; a submission or Publish never carries one (importedErrors). One rule with charger_rules.py (golden-pinned).
+  var IMPORTED = { from: 200, fw: 40, date: 10, note: 400 };
+  var HAND_ONLY = "an imported list (older firmware logs) is committed by hand only: a submission or Publish takes the K2's own exports";
+  function importedShape(v, at) {
+    if (!isObj(v)) return [at + ": not an object"];
+    var out = [];
+    Object.keys(v).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(IMPORTED, k)) out.push(at + ": unknown key " + JSON.stringify(k.slice(0, 40))); });
+    Object.keys(IMPORTED).forEach(function (k) {
+      var s = v[k];
+      if (typeof s !== "string" || !s.trim() || s.length > IMPORTED[k] || /[\x00-\x1f\x7f]/.test(s)) out.push(at + "." + k + ": not a text of 1 to " + IMPORTED[k] + " characters");
+      else if (k === "date" && !DATE.test(s)) out.push(at + ".date: not a YYYY-MM-DD date");
+    });
+    return out;
+  }
+  function importedErrors(f) {
+    var out = [];
+    ((f && f.lists) || []).forEach(function (e, i) { if (e && e.imported !== undefined) out.push("lists[" + i + "].imported: " + HAND_ONLY); });
+    return out;
+  }
   function submitErrors(f) {
     var m = (f && f.meta) || {};
     if (!m.brand || !m.model) return ["file.meta: brand and model are needed (the form's Brand and Model name; --brand / --model)"];
@@ -462,7 +483,8 @@ var K2ChargerFile = (function () {
     f.lists.forEach(function (e, i) {
       var at = "lists[" + i + "]";
       if (!isObj(e)) return err(at, "not an object");
-      only(e, at, ["exported", "card", "steps", "deep", "lists", "pdspec", "meta"]);
+      only(e, at, ["exported", "card", "steps", "deep", "lists", "pdspec", "meta", "imported"]);
+      if (e.imported !== undefined) importedShape(e.imported, at + ".imported").forEach(function (m) { var k = m.indexOf(": "); err(m.slice(0, k), m.slice(k + 2)); });
       if (typeof e.exported !== "string" || !DATE.test(e.exported)) err(at + ".exported", "not a YYYY-MM-DD date");
       var c = e.card;
       if (!isObj(c)) return err(at + ".card", "not an object");
@@ -510,6 +532,7 @@ var K2ChargerFile = (function () {
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORT_MAX: PORT_MAX, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
            metaErrors: metaErrors, levelError: levelError, publishError: publishError, publishErrors: publishErrors, DEEP_ONLY: DEEP_ONLY, PD_ONLY: PD_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
+           importedShape: importedShape, importedErrors: importedErrors, HAND_ONLY: HAND_ONLY, IMPORTED: IMPORTED,
            SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes, setupKey: setupKey, inheritSetup: inheritSetup };
 })();
 

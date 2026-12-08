@@ -37,6 +37,18 @@ test("an index row is read from the file alone, summed over the lists", () => {
   assert.equal(R.chargerRow(load("desk-65w")).fw, load("desk-65w").lists[0].card.fw, "an old card shows its build hash");
 });
 
+// An imported list (tools/charger_import.py): the page says so on that list, with where it came from; other lists show nothing.
+test("an imported list shows its provenance note; a list without one shows none", () => {
+  const f = load("bench-100w");
+  f.lists[1].imported = { from: "K2 backup 2026-11-18 + run logs", fw: "1.0.2-128-14b7b3c7", date: "2026-11-16", note: "steps rebuilt from the stream" };
+  const t = text(R.chargerHtml(f, {}));
+  assert.equal((t.match(/IMPORTED/g) || []).length, 1, "one note, on that list only");
+  for (const s of ["Imported from older firmware logs; older test plan", "From K2 backup 2026-11-18 + run logs",
+                   "Firmware 1.0.2-128-14b7b3c7, tested 2026-11-16", "steps rebuilt from the stream"]) assert.ok(t.includes(s), s);
+  assert.ok(t.indexOf("List 2") < t.indexOf("IMPORTED"), "under its list's heading");
+  assert.ok(!/IMPORTED/.test(text(R.chargerHtml(load("bench-100w"), {}))));
+});
+
 // User 2026-12-08: the charger's own Discover Identity on its page, the vendor named by the USB-IF registrant's shortening
 // (vendors.js); every other outcome in words, and a file from before the field says it was not recorded.
 test("a charger page shows the charger's identity, or the outcome in words", () => {

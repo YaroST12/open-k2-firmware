@@ -155,8 +155,16 @@ def _golden(t, tps):
             levels.append({"name": f"pdos {pdos!r} {lvl}", "file": {"format": 2, "lists": [e0, dict(e0, card=card)]}})
     for x in levels:
         x["errors"] = ce.publish_errors(x["file"])
+    # imported lists (user 2026-12-08, tools/charger_import.py): the provenance's shape, and every submission path refuses one
+    import charger_rules as cr
+    ok = {"from": "K2 backup 2026-11-18 + run logs", "fw": "1.0.2-128-14b7b3c7", "date": "2026-11-16", "note": "rebuilt from logs"}
+    shapes = [ok, None, "x", [], {}, dict(ok, extra=1), dict(ok, date="2026-13-01"), dict(ok, date=5), dict(ok, note=""), dict(ok, note="a\nb"),
+              dict(ok, fw="x" * 41), dict(ok, **{"from": " "}), {k: v for k, v in ok.items() if k != "note"}]
+    imp_file = {"format": 2, "lists": [e0, dict(e0, card=dict(e0["card"], fp="0BADF00D"), imported=ok)]}
+    imported = {"shapes": [{"in": o, "errors": cr.imported_shape(o, "lists[1].imported")} for o in shapes],
+                "file": imp_file, "hand_only": cr.imported_errors(imp_file), "message": cr.HAND_ONLY}
     return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
-            "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys, "tags": tags, "publish": levels}
+            "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys, "tags": tags, "publish": levels, "imported": imported}
 
 
 if __name__ == "__main__":

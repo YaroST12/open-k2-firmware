@@ -133,7 +133,7 @@ export function check(buf, root, facts = null, photo = null) {
   const pre = facts ? facts.errors : [];   // the form's errors and the file's, said together
   let sub;
   try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: pre.concat(["the charger file is not JSON"]) }; }
-  const errors = pre.concat(F.validate(sub));
+  const errors = pre.concat(F.validate(sub), F.importedErrors(sub));   // an imported list is committed by hand only
   if (errors.length) return { ok: false, sha, errors };
   // the charger's facts from the form; the list facts fill only what a list lacks (the dashboard's Publish asks each list's setup)
   if (facts) sub = F.applyMeta(sub, facts.meta, null, true);

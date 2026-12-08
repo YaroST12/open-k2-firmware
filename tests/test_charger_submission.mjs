@@ -190,6 +190,20 @@ test("a Light or Medium run, a charger with no USB PD: the preview names the ref
   }
 });
 
+test("an imported list (older firmware logs) is refused: committed by hand only", async () => {
+  const r = repo("imported"), b = JSON.parse(fx("bench-100w")), head0 = gitIn(r.origin, ["rev-parse", "main"]);
+  b.lists[1].imported = { from: "K2 backup", fw: "1.0.2-128-14b7b3c7", date: "2026-11-16", note: "rebuilt from logs" };
+  const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(b)) });
+  const ev = (action, extra) => Object.assign({ action, issue: issue(form(URL1)), sender: { login: "maint" } }, extra);
+  const out = await S.run(Object.assign(w, { mode: "preview", event: ev("opened") }));
+  assert.equal(out.preview, false);
+  assert.ok(said(w)[0].includes("lists[1].imported: " + F.HAND_ONLY), said(w)[0]);
+  const done = await S.run(Object.assign(w, { mode: "commit", event: ev("labeled", { label: { name: S.APPROVED } }) }));
+  assert.equal(done.committed, false);
+  assert.equal(gitIn(r.origin, ["rev-parse", "main"]), head0, "nothing pushed");
+  assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")), "nothing written");
+});
+
 test("approved: merged on the latest main, pushed, commented, closed, pages dispatched", async () => {
   const r = repo("ok"), buf = fx("bench-100w"), w = world(r.dir, { [URL1]: buf });
   const ev = (action, extra) => Object.assign({ action, issue: issue(form(URL1)), sender: { login: "maint" } }, extra);
