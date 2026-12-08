@@ -871,6 +871,28 @@ static void scp_join_keeps_the_readback_judging() {
     c.run(e, 1500);
     CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
 }
+// The join's 5 V baseline: FCP back at 5 V, then 300 ms there before the first SCP read (user 2026-12-08), from 12 V and from 5 V.
+static void scp_join_waits_a_5v_baseline() {
+    for (const int from : {12000, 5000}) {
+        FakeCharger c;
+        fcp_scp_charger(c);
+        Engine e(c);
+        e.start(Proto::Fcp, from, true);
+        c.run(e, 4000);
+        CHECK(e.state() == State::Active && c.vbus_mv() == from);
+        CHECK(e.join_scp(5000, 0) == Fail::None);
+        c.reads.clear();
+        std::uint32_t at5 = 0, read = 0;
+        for (int i = 0; i < 3000 && !read; i++) {
+            c.run(e, 1);
+            if (!at5 && c.vbus_mv() == 5000) at5 = c.now;
+            for (const auto r : c.reads) if (r == accp::kRegScpType0) read = c.now;
+        }
+        CHECK(at5 != 0 && read != 0);
+        CHECK(read - at5 >= 300);
+        CHECK(read - at5 < 400);
+    }
+}
 // Only a live FCP session is joined.
 static void scp_join_needs_a_live_fcp_session() {
     FakeCharger c;
@@ -2020,6 +2042,7 @@ int main() {
     scp_joins_a_live_fcp_session();
     scp_join_falls_back_to_the_strict_handshake();
     scp_join_needs_a_live_fcp_session();
+    scp_join_waits_a_5v_baseline();
     scp_join_keeps_the_readback_judging();
     scp_detect_only_still_rejects_a_non_scp_adapter();
     scp_detect_rejects_an_all_ones_type_byte();

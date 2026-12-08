@@ -18,6 +18,7 @@ constexpr std::uint32_t kRedetectHoldMs = 500;   // a new D+/D- detection after 
 constexpr std::uint32_t kDropTimeoutMs = 2000, kDropPollMs = 10;
 constexpr std::uint32_t kBandTimeoutMs = 3000, kLostMs = 1000, kPrevHoldMs = 1000;
 constexpr std::uint32_t kScpJoinSettleMs = 2000;   // FCP 12 V -> 5 V on a join; past it the join falls back to a fresh SCP start
+constexpr std::uint32_t kScpJoinBaselineMs = 300;  // then this long at vSafe5V before the first SCP read (the units' Baseline floor)
 constexpr std::uint32_t kQc3TransitionMs = 12000;
 constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
@@ -897,6 +898,7 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
     state_ = State::Negotiating;
     band_ms_ = lost_ms_ = 0;
     env_.log_scp_join(false, entry_mv_);
+    join_base_ms_ = 0;
     join_w_ = from_mv > kConfirmAboveMv ? 2 : 0;   // FCP's own 5 V first (poll() writes it): the detect row is a 5 V row
     go(Phase::ScpJoin, 0);
     return Fail::None;
@@ -1431,10 +1433,13 @@ void Engine::poll_step() {
             return;
         }
         if (pd::is_vsafe5(vbus)) {
+            if (!join_base_ms_) join_base_ms_ = now ? now : 1;
+            if (now - join_base_ms_ < kScpJoinBaselineMs) return;
             applied_mv_ = target_mv_;
             build_script();
             return begin_script();
         }
+        join_base_ms_ = 0;
         if (now - phase_ms_ >= kScpJoinSettleMs) return scp_fresh_start();
         return;
     case Phase::ScpKeep:
