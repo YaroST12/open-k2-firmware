@@ -250,6 +250,10 @@ static void test_group_keeps_max_pass_and_first_fail() {
     CHECK_EQ(int(q.verdict), int(rc::GV::Fail));
     CHECK_EQ(q.max_mv, 9000); CHECK_EQ(q.fail_mv, 12000); CHECK_EQ(q.detail, kNoBand);
     CHECK_STR(rc::group_why(unsigned(ct::Group::Qc2), q), "voltage not reached");
+    {   // a VOOC family skipped "no VBUS with OPPO cable": the cell word is "no VBUS"
+        rc::GroupResult g{}; g.verdict = rc::GV::Skip; g.reason = uint8_t(ct::Reason::NoVbusOppo);
+        CHECK_STR(rc::group_why(unsigned(ct::Group::Vooc), g), "no VBUS");
+    }
     const auto& a = c.group[unsigned(ct::Group::Afc)];
     CHECK_EQ(a.max_mv, 9100); CHECK_EQ(a.fail_mv, 12000);
     CHECK_STR(rc::group_why(unsigned(ct::Group::Afc), a), "no response");

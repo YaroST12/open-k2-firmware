@@ -145,4 +145,8 @@ test("card group reasons 54 (LinesOpen) and 55 (NotBbk) decode without throwing"
   assert.equal(card.groups.QC2.why, "lines open");
   assert.equal(card.groups.VOOC.reason, "VID not OPPO/OnePlus/vivo");
   assert.equal(card.groups.VOOC.why, "other vendor");
+  payload[84] = 0xC0 | 56;   // NoVbusOppo
+  const card2 = C.decodePayload(payload);
+  assert.equal(card2.groups.VOOC.reason, "no VBUS with OPPO cable");
+  assert.equal(card2.groups.VOOC.why, "no VBUS");
 });

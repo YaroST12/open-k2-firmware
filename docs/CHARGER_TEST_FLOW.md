@@ -48,8 +48,12 @@ another. The runner does this:
 - A **session boundary** (detach, then a fresh attach) happens only where the session mode changes: Legacy to Pd, and
   Pd to PdLow (the risky low PPS/AVS rows). Consecutive Legacy units share one PD-silent attach: no detach and no
   re-attach between them.
-- Between two Legacy units: the release drives D+/D- to 0 V for 500 ms (`kLegacyGapMs`), then Hi-Z; VBUS must be back at 5 V and the line PD-quiet, then the next handshake starts. AFC waits a
-  further 500 ms (`kAfcPreMs`) before it starts.
+- Between two Legacy units: the release drives D+/D- to 0 V, then Hi-Z; VBUS must be back at 5 V and the line PD-quiet,
+  then the next handshake starts `kLegacyGapMs` (500 ms) after the release at the earliest (a >5 V row's 500 ms settle back
+  at 5 V already spends it; the engine's own RedetectHold guards the detection too), and never under a 300 ms Baseline
+  (`kLegacyBaselineMinMs`). AFC has no wait of its own. The Review estimate counts a D+/D- row as its hold + 400 ms and a
+  chained Legacy unit as its gap, not a detach and attach.
+- A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob); PD rows hold 1000 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle; the 200 ms wait after a
   QC3 entry belongs to the fast-charge engine.
@@ -62,7 +66,8 @@ another. The runner does this:
 - A QC3+ attempt where VBUS never leaves ~5 V (100 pulses, still within 150 mV of the entry level) is "no QC3+
   response": the row and the group are `Skip` (`Reason::NoQc3Plus`), not `Fail`; the group verdict is "skip, no
   response", and every reason table (card, JSON, k2_remote, web) carries the name.
-- QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: the 5/12/20/12/5 ramp) is part of the default selection and runs
+- QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: 20 V first, then the 12 V and 5 V down leg, which run only after 20 V passed; a Class A charger leaves the band
+  `kClassAStuckMs` (1.5 s) after entering 12 V) is part of the default selection and runs
   inside the QC2 / QC3 units, after their Class A rows. The K2's own limits stay in front of the 20 V request (the
   run's voltage cap and the monitor ceiling: a cap below 20 V gives `OverCap` before any pulse). A Class A charger that
   stops at 12 V does not follow the 20 V request: the 20 V row (a request that times out or lands outside the band) is
@@ -71,7 +76,7 @@ another. The runner does this:
   card show the row dim with a neutral "Class A" chip (QC3B: one dim "Class A" word for the whole ramp once no level failed,
   its 5/12 V passes being plain QC3), the group stays Pass on its Class A rows, every "Class A only" step counts as not
   offered (never a skip), and the host summary never counts it as a failure. A Class B charger that reaches 20 V shows a
-  normal pass.
+  normal pass; its chips read low to high (5V 12V 20V) on the K2, the cards and the web, the Steps list in plan order.
 - The legacy/QC section of the results and of the report card shows a passive "QC4+" / "QC5" label from the card's facts
   (Qualcomm VID plus a PPS range; QC5 at 100 W or more). It never changes what the test does.
 - The shared session is kept only while the line stays PD-quiet at 5 V. If PD traffic returns, or VBUS leaves 5 V,

@@ -588,3 +588,22 @@ def test_qc3b_on_a_class_a_charger_reads_class_a_not_partial():
     assert "2 pass, 0 fail, 0 skip" in text   # never offered: no skip, as the K2's Results header
     bad = charger_summary.summarize(_qc3b_class_a_run(fail_12v=True))
     assert "- QC3B: 5V ✓, 12V ✗" in bad and "QC3B: Class A" not in bad
+    run = _qc3b_class_a_run()   # the plan since 2026-12-08: 20 V first, all three rows "Class A only"
+    run["steps"] = run["steps"][2:]
+    assert "- QC3B: Class A" in charger_summary.summarize(run)
+    for s in run["steps"]:                     # a Class B charger: its three levels, low to high
+        s["result"], s["reason"], s["measured_mv"] = "pass", "none", s["target_mv"]
+    assert "- QC3B: 5V ✓, 12V ✓, 20V ✓" in charger_summary.summarize(run)
+    for s in run["steps"]:                     # QC3 fell short of 12 V: 20 V fails, the down leg skips; never "Class A"
+        s["result"], s["reason"], s["measured_mv"] = "skip", "timeout", 0
+    run["steps"][0]["result"], run["steps"][0]["measured_mv"] = "fail", 5000
+    fell = charger_summary.summarize(run)
+    assert "QC3B: Class A" not in fell and "- QC3B: 5V" in fell and "20V ✗" in fell, fell
+
+
+def test_vooc_family_no_vbus_with_oppo_cable_names_the_cause():
+    """Reason 56 (coordinator 2026-12-08): the VOOC family skipped because VBUS stayed off for the OPPO identity."""
+    steps = [{"protocol": p, "pos": 0, "result": "skip", "reason": "no VBUS with OPPO cable", "detail_reason": "none", "target_mv": 5000,
+              "measured_mv": 0, "continuous": False, "raw_pdo": 0, "attempts": 0, "group": p} for p in ("vooc", "svooc")]
+    text = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": steps})
+    assert "skipped, no VBUS with OPPO cable" in text

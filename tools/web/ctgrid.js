@@ -318,7 +318,7 @@ var CtGrid = (function () {
       // a VOOC family row skipped because no wake clocked an opener, or a unit that never answered, reads "no reply" (result_layout.cpp is_no_answer)
       if (has(VOOC_ALGS, a) && xs.every(function (s) { return s.result === "skip" && s.raw && /^no answer/.test(s.raw.detail_reason || ""); })) return true;
       if (xs.every(silentSkip)) return true;
-      return xs[0].result === "fail";
+      return xs[0].result === "fail" && a !== "qc3b";   // QC3B leads with 20 V: a fail there is a real failure
     }
     // The source offered no PD at all: every PD step is "not advertised" (a block with no chip that is not this was skipped).
     function pdAbsent() {
@@ -403,7 +403,9 @@ var CtGrid = (function () {
     function legacyRow(row, a) {
       if (linesOpenUnit(a)) { word(row, "No D+/D-", "caution"); return; }   // as legacy_row: one cell, the cause
       var seen = {};
-      steps.forEach(function (x) {
+      // QC3B climbs to 20 V first; its chips read low to high like every row (result_layout.cpp legacy_row)
+      var order = a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
+      order.forEach(function (x) {
         if (x.alg !== a || !x.mv || seen[x.mv]) return;
         seen[x.mv] = true;
         var hsOk = false, detected = false, classA = false, t = tally(), at = [];

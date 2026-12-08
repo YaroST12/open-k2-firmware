@@ -923,6 +923,7 @@
   "926": "[CARD] EPR list kept, listed only: %u PDOs, %u W\n",
   "927": "[CARD] listed EPR list not kept: its SPR part is not the start list\n",
   "928": "[CARD] listed EPR list not kept: %u PDOs, epr %u, partial %u\n",
-  "929": "[CARD] listed EPR list not kept: valid %u, %u PDOs\n"
+  "929": "[CARD] listed EPR list not kept: valid %u, %u PDOs\n",
+  "930": "[CT] no VBUS with the OPPO identity: vbus=%dmV after %ums\n"
  }
 }

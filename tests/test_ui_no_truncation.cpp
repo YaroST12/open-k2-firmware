@@ -946,7 +946,7 @@ void test_card_screens() {
         g_t += 1000;
         ui.init(g_t);
         ui.set_rotation(0, g_t);
-        for (unsigned why = 0; why <= unsigned(ct::Reason::Capped); ++why)
+        for (unsigned why = 0; why < rc::kReasonCount; ++why)
             for (const rc::GV verdict : {rc::GV::Fail, rc::GV::Skip}) {
                 for (const uint16_t max_mv : {uint16_t(0), uint16_t(20000)}) {
                     rc::Card d = cardfx::fh22_full();

@@ -45,7 +45,7 @@ constexpr fc::Fail silent_code(Group g) {
 enum class Lines : uint8_t { Unknown, Open, Short };
 static_assert(unsigned(Algorithm::Count) < 32);
 inline constexpr uint32_t kAllAlgorithms = (1u << unsigned(Algorithm::Count)) - 1;
-inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + the six default Class B rows (Qc2ClassB 1, Qc3ClassB 5); the journal's one-block section assert caps this
+inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + six Class B rows (Qc2ClassB 1, Qc3ClassB 3 since 2026-12-08: 2 spare); the journal's one-block section assert caps this
 // The current a PD plan row requests: 1 A (clamped to the offer and the cable). The one exception is the full-current PPS row, the
 // last row of each PPS APDO: top voltage at the APDO's whole current, so it is the only plain row above this. The Xiaomi unit's mode
 // rows (Step::hunt) ask an unlocked PDO at its new level, never above what it advertises.
@@ -104,8 +104,10 @@ enum class Reason : uint8_t {
                          // transient, level off): a CAUTION on a Pass, never a fail - the level was delivered
     LinesOpen,           // a D+/D- unit skipped because the DCP check found the lines open (Lines::Open) on a source that never spoke PD and the first
                          // attempt got no reply: one cause for the whole D+/D- family. detail = silent_code(group), the same word as its no-reply skip
-    NotBbk               // user 2026-11-29: a VOOC-family or VIVO row of a source whose VID is known and is none of bbk_vid() (and no OPPO SVID seen):
+    NotBbk,              // user 2026-11-29: a VOOC-family or VIVO row of a source whose VID is known and is none of bbk_vid() (and no OPPO SVID seen):
                          // only OPPO / OnePlus / vivo chargers speak those protocols. A skip, nothing asked
+    NoVbusOppo           // coordinator 2026-12-08: the VOOC family's attach wore the OPPO cable identity, Rp was on the line and VBUS stayed under
+                         // vSafe5V min for kOppoNoVbusMs: the source keeps its output off for that cable (a PD port). A skip, the family's rows with it
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
@@ -210,6 +212,9 @@ inline constexpr uint32_t kLegacyQuietMs = 2500, kLegacySteadyMs = 500, kLegacyG
 // pattern rp-without-vbus: the source's Rp is on the line but VBUS stays dark this long into an attach: the Rd is cycled at once
 // (the same one retry as the give-up, taken 2 s in instead of 20 s).
 inline constexpr uint32_t kLegacyNoVbusMs = 2000;
+// The VOOC family's attach with the OPPO identity: Rp present and VBUS under vSafe5V min this long ends the family as NoVbusOppo
+// (was a 20 s wait ending "blocked by PD").
+inline constexpr uint32_t kOppoNoVbusMs = 2000;
 // pattern output-reset-after-unanswered-scp: a source that cuts its own output between two rows of a PD-silent Legacy unit and
 // announces Source_Capabilities again when VBUS is back (UGREEN X865, runs/ugreen-qa/r1a-stream: first frame ~300 ms after the
 // return; its PD-silent attach announced for ~6.1 s). The next row waits after the return: kRestartCapsMs with no frame means the
@@ -220,8 +225,15 @@ inline constexpr uint32_t kRestartCapsMs = 1000, kRestartSettleMs = 10000;
 // A session boundary (detach + fresh attach) happens only when the session mode changes:
 // consecutive Legacy units share one PD-silent attach and only clean up the D+/D- lines in between (the engine's release holds
 // them at 0 V, then Hi-Z). Waits before a unit's first handshake: kLegacyFirstWaitMs after the PD-silent attach (1000 ms),
-// kLegacyGapMs after the previous unit's release (the 500 ms D+/D- discharge), plus kAfcPreMs more before AFC.
-inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500, kAfcPreMs = 500;
+// kLegacyGapMs after the previous unit's release (the 500 ms D+/D- discharge). AFC has no wait of its own: the engine's AFC settle
+// already waits for the BC1.2 short.
+inline constexpr uint32_t kLegacyFirstWaitMs = 1000, kLegacyGapMs = 500;
+// A non-PD row's hold (the HoldMs knob default), counted from the band's stable start: the row passes once its band has held this
+// long (8474 soak rows, 0 verdicts changed in the second half of the old 1000 ms hold). PD rows keep kHoldMs, their capture's floor.
+inline constexpr uint32_t kLegacyHoldMs = 500;
+// A unit's Baseline before its first row never ends under this, however much of the gap the release already spent: a source that
+// cuts its output after our release (OnePlus PD-silent output-off) is caught at 5 V, not inside the row (coordinator 2026-12-08).
+inline constexpr uint32_t kLegacyBaselineMinMs = 300;
 // The four waits above plus the row Hold are switchable at run time (Cmd::Lab kLabTune, `k2_remote charger-legacy-tune`): RAM only, the
 // constants again at boot. quiet_ms 0 starts the first handshake as soon as VBUS is steady at 5 V, caps still arriving or not.
 // Chain is a level, not a time: 0 = every legacy row opens its own session as before, 1 = the SCP rows of a unit retarget one session
@@ -762,9 +774,10 @@ inline constexpr uint32_t kCappedPlateauMs = 5000;
 // PS_RDY (FH22, 2026-11-11): that window does not restart the plateau. A Request unanswered for longer than this does.
 inline constexpr uint32_t kPlateauRenewMs = 1000;
 inline constexpr int kCappedFloorMv = 5500;
-// A QC Class B 20 V row (15 s QC2 / 12 s QC3 timeout) whose VBUS has stayed inside the 12 V band for kClassAStuckMs since the row
-// started is a Class A top: nothing is on its way to 20 V. The row ends as the timeout would end it, without the rest of the wait.
-inline constexpr uint32_t kClassAStuckMs = 3000;
+// A QC Class B 20 V row (15 s QC2 / 12 s QC3 timeout) whose VBUS has stayed inside the 12 V band for kClassAStuckMs is a Class A top:
+// nothing is on its way to 20 V. The row ends as the timeout would end it, without the rest of the wait. The dwell counts from the
+// band's entry (the QC3 row climbs from 5 V); a Class B charger left the band within 1.0 s (QC3, n=12) and 77-82 ms (QC2).
+inline constexpr uint32_t kClassAStuckMs = 1500;
 inline constexpr int kClassAStuckLoMv = 11400, kClassAStuckHiMv = 12600;
 class VbusMean {
 public:
@@ -993,6 +1006,8 @@ private:
     [[gnu::noinline]] void note_lost(const Input& in) const;
     void next(const Input&);
     size_t pick() const;
+    bool legacy_continues(Unit u) const;
+    bool next_rides_attach() const;
     size_t scp_next(const Input&, bool passed) const;
     void skip_group_rows(Group g, int above_mv, uint8_t detail);
     static int scp_rows_ruled_out(const Step& s, Verdict v, uint8_t detail);   // the group's pending rows above above_mv (-1: all)
@@ -1089,8 +1104,8 @@ private:
     uint16_t plat_mv_ K2_BSS_INIT(0);     // the level a Requesting programmable row's samples have stayed within 1 % of (0 = none yet)
     uint16_t plat_nr_ms_ K2_BSS_INIT(0);  // how long the sink's keep-alive Request has been unanswered inside that plateau (kPlateauRenewMs)
     uint32_t plat_ms_ K2_BSS_INIT(0);     // since when
-    // The lowest / highest VBUS a Requesting QC Class B 20 V row has seen (kClassAStuck*); reset by request().
-    uint16_t peak_lo_mv_ = 0xFFFF, peak_hi_mv_ K2_BSS_INIT(0);
+    // Since when a Requesting QC Class B 20 V row's VBUS has stayed inside the 12 V band (kClassAStuck*; 0 = outside); reset by request().
+    uint32_t a_band_ms_ K2_BSS_INIT(0);
     // The step-walk row in flight (is_step_walk): walk_mv_ = the target of the Request out now (s.mv at the first one,
     // +kStepMv per granted step), walk_n_ = levels granted after the base, walk_prev_mv_ = VBUS at the previous granted level.
     uint16_t walk_mv_ K2_BSS_INIT(0);
@@ -1154,6 +1169,9 @@ private:
     // own_rel_ = the last fc release of a silent Legacy attach is watched (kOwnReleaseCapsMs), own_rel_ms_ = its time; reann_ = what this
     // attach's source did after a release: 0 not seen yet, 1 quiet (not watched again), 2 announces (every release is waited out).
     bool own_rel_ K2_BSS_INIT(false); uint8_t reann_ K2_BSS_INIT(0); uint32_t own_rel_ms_ K2_BSS_INIT(0);
+    uint32_t fc_rel_ms_ K2_BSS_INIT(0);
+    uint32_t oppo_dark_ms_ K2_BSS_INIT(0);   // since when this OPPO-identity attach has had Rp and no vSafe5V (0 = not now)
+    bool oppo_att_ K2_BSS_INIT(false);        // this attach wears the OPPO cable identity   // the last fc release (the engine's D+/D- reset starts there); 0 = none since the last unit began
     // pattern usb-a-no-load-auto-off (kCutMv): the cut clocks of the legacy attach. cut_start_ms_ = the first sample under kCutMv of the
     // last completed fall, cut_back_ms_ = the first vSafe5V sample after it, both 0 = none since the row's request, row_hi_ = the highest VBUS since the row's request.
     // cut_onsets_ = the onsets of the cuts that came back inside kCutWindowMs (the period is read from them), cut_retry_idx_ = the row

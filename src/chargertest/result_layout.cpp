@@ -352,7 +352,8 @@ bool is_absent(std::span<const ct::Step> s, A a) {
     }
     if (pass) return false;
     if (all_none) return true;
-    for (const auto& x : s) if (x.algorithm == a) return x.verdict == ct::Verdict::Fail;   // the first (5 V) step failed
+    // the first step failed (QC3 Class B leads with 20 V after QC3 ran: a fail there is a real failure, not absence)
+    for (const auto& x : s) if (x.algorithm == a) return x.verdict == ct::Verdict::Fail && a != A::Qc3ClassB;
     return false;
 }
 // The source offered no PD at all: every PD step is "not advertised" (a block with no chip that is not this was skipped).
@@ -543,12 +544,23 @@ unsigned tone_rank(Tone t) {
         if (Token* k = b.token(false, open ? Tone::Caution : Tone::Dim)) { k->mv = first->mv; put_text(*k, open ? K2_P("No D+/D-") : K2_P("No reply")); }   // a word, not a chip: a chip splits at its space
         return;
     }
+    // QC3 Class B climbs to 20 V first; its chips read low to high like every other row (coordinator 2026-12-08).
+    const bool up = a == A::Qc3ClassB;
+    uint16_t last = 0;
     for (size_t i = 0; i < s.size(); ++i) {
-        const auto& x = s[i];
-        if (x.algorithm != a || !x.mv) continue;
-        bool seen = false;
-        for (size_t j = 0; j < i; ++j) seen |= s[j].algorithm == a && s[j].mv == x.mv;
-        if (seen) continue;
+        const ct::Step* xp = &s[i];
+        if (up) {
+            xp = nullptr;
+            for (const auto& y : s) if (y.algorithm == a && y.mv > last && (!xp || y.mv < xp->mv)) xp = &y;
+            if (!xp) break;
+            last = xp->mv;
+        } else {
+            if (xp->algorithm != a || !xp->mv) continue;
+            bool seen = false;
+            for (size_t j = 0; j < i; ++j) seen |= s[j].algorithm == a && s[j].mv == xp->mv;
+            if (seen) continue;
+        }
+        const auto& x = *xp;
         bool detected = false, hs_ok = false, class_a = false;
         Tally t;   // the up and down steps of one level roll up through the shared tone table
         for (const auto& y : s) {

@@ -64,9 +64,9 @@ const char* name(Reason r) {
         K2_P("withdrawn by source"), K2_P("wrong voltage on 5V contract"), K2_P("needs load"), K2_P("floored above target"), K2_P("step resolution"),
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
-        K2_P("VID not OPPO/OnePlus/vivo")
+        K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable")
     };
-    static_assert(std::size(names) == unsigned(Reason::NotBbk) + 1);
+    static_assert(std::size(names) == unsigned(Reason::NoVbusOppo) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -295,12 +295,13 @@ constexpr uint32_t kHoldFloorMs = progcheck::kStableMs + progcheck::kPostMs + 10
 constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band
 constexpr uint32_t kTuneMaxMs = 60000;
 constexpr uint32_t kChainMaxLevel = 1;
-constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kHoldMs, 1};
+constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 1};
+static_assert(kHoldFloorMs == kHoldMs, "a PD row's hold is its capture floor whatever the knob says");
 std::array<uint32_t, size_t(LegacyKnob::Count)> g_tune = kTuneDefault;
 uint32_t quiet_ms() { return g_tune[size_t(LegacyKnob::QuietMs)]; }
 // The wait `want` ms after the Baseline's own 500 ms settle (stable_ms_ / pre_ms_ count the Baseline); a shorter want pulls the start back.
-void baseline_wait(uint32_t want, uint32_t extra, uint32_t now, uint32_t& pre_ms, uint32_t& stable_ms) {
-    pre_ms = (want > 500 ? want - 500 : 0) + extra;
+void baseline_wait(uint32_t want, uint32_t now, uint32_t& pre_ms, uint32_t& stable_ms) {
+    pre_ms = want > 500 ? want - 500 : 0;
     stable_ms = want < 500 ? now - (500 - want) : now;
 }
 // The walk's move in the detail byte, nudged 1 mV off the two row markers (kDetailStepWalk, kDetailSweep) so a finished row never reads as a sweep.
@@ -501,18 +502,31 @@ bool qc3_class_b_peak_passed(std::span<const Step> steps) {
 // that failed in the engine (Reason::Request) with none passed is the evidence it never did, and the Class B row carries that failure.
 // A run with no QC2 Class A row to learn from (Class B selected alone, rows skipped) has no such evidence: the neutral skip stays.
 // The silent first handshake is a skip "no reply" (never_answered), the same evidence as the failure it replaced.
-bool qc2_never_handshook(std::span<const Step> steps) {
+bool never_handshook(std::span<const Step> steps, Algorithm a) {
     bool failed = false;
     for (const auto& x : steps) {
-        if (x.algorithm != Algorithm::Qc2) continue;
+        if (x.algorithm != a) continue;
         if (x.verdict == Verdict::Pass) return false;
         failed |= x.reason == Reason::Request && (x.verdict == Verdict::Fail || (x.verdict == Verdict::Skip && no_reply(x.group, fc::Fail(x.detail))));
     }
     return failed;
 }
 // The Class B 20 V row of a charger that did not follow it ends as a neutral skip only where "Class A only" is a claim the run can back.
-bool class_a_only(const Step& s, std::span<const Step> steps) {
-    return is_class_b_peak(s) && !(s.algorithm == Algorithm::Qc2ClassB && qc2_never_handshook(steps));
+// QC3 Class B opens with its 20 V row since 2026-12-08: "Class A" needs the run's QC3 rows to have reached 12 V (a QC3 row that failed at
+// 5 or 9 V says nothing about 12 V; QC3B selected alone has no QC3 rows and keeps the neutral skip), and a 20 V row that got no handshake
+// at all (its own session, detail NoHandshake) is the charger's silence, not a Class A top.
+bool qc3_short_of_12v(std::span<const Step> steps) {
+    bool any = false;
+    for (const auto& x : steps) {
+        if (x.algorithm != Algorithm::Qc3) continue;
+        if (x.mv >= 12000 && x.verdict == Verdict::Pass) return false;
+        any = true;
+    }
+    return any;
+}
+bool class_a_only(const Step& s, std::span<const Step> steps, uint8_t detail) {
+    if (s.algorithm == Algorithm::Qc3ClassB && (detail == uint8_t(fc::Fail::NoHandshake) || qc3_short_of_12v(steps))) return false;
+    return is_class_b_peak(s) && !(s.algorithm == Algorithm::Qc2ClassB && never_handshook(steps, Algorithm::Qc2));
 }
 // The default order is the company-family order of the wizard (docs/CHARGER_TEST_FLOW.md): the OEM vendor fast modes first
 // (Huawei / Honor: FCP, SCP; Samsung: AFC; OPPO / OnePlus / vivo: VOOC, SVOOC, SVOOC65, VIVO), then USB PD (its rows end with the
@@ -710,7 +724,9 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             // and the first QC3 row open the session, every later level is a retarget in it (QC2: the D+/D- levels, QC3: pulses), and
             // the Class B rows of the unit (default-selected, own algorithms) go on in the same session when their Class A rows are in the plan. A Class B row
             // selected alone opens its own. The engine takes 20 V in a session that started as QC2 / QC3 (qc2_levels, clamp_qc3_mv).
-            static constexpr uint16_t kQc3b[] = {5000, 12000, 20000, 12000, 5000};
+            // QC3 Class B: 20 V first (a Class A charger reads "Class A" from that one row), the 12 V and 5 V down leg only after it passed
+            // (coordinator decision 2026-12-08, Q6 = C); the 5 / 12 V up leg was the QC3 unit's own levels again.
+            static constexpr uint16_t kQc3b[] = {20000, 12000, 5000};
             static constexpr uint16_t kQc3[] = {5000, 9000, 12000, 9000, 5000};
             static constexpr uint16_t kQc2[] = {5000, 9000, 12000};
             static constexpr uint16_t kAfc[] = {9000, 12000};
@@ -948,6 +964,7 @@ uint32_t layout_sig(std::span<const Step> rows) {
 }
 }
 UnitList unit_order(const Options& o) { return resolve(o); }
+constexpr uint32_t kLegacyRowMs = 400;
 Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
     Summary out;
     in.epr_info = nullptr;   // a preview plans from the source list alone
@@ -961,6 +978,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
     }
     const UnitList units = resolve(o);
     uint32_t seen = 0;
+    bool chained = false;   // the previous unit was Legacy and the next one rides its attach (continue_legacy)
     auto count = [&](const Step& s) {
         if (out.total >= kMaxSteps) return;   // the Runner's add() drops past kMaxSteps: the preview counts the same rows
         // The Xiaomi chain row sends nothing: it counts as a test only on a source that lists SVID 0x2717 (its modes are found at
@@ -970,13 +988,20 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
         if (s.verdict == Verdict::Skip || no_chain) ++out.skipped;
         else {
             ++out.runnable; out.max_mv = std::max(out.max_mv, s.mv);
-            out.estimate_ms += kHoldMs + 1000;
+            const bool legacy = mode(unit_of(s)) == Mode::Legacy;
+            // a D+/D- row: its hold plus about kLegacyRowMs of request, rise and the settle back at 5 V (host model 2026-12-08)
+            out.estimate_ms += legacy ? legacy_tune(LegacyKnob::HoldMs) + kLegacyRowMs : kHoldMs + 1000;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth, caps)) * kSweepPointMs;
             }
             const unsigned u = static_cast<unsigned>(unit_of(s));
-            if (!(seen & (1u << u))) { seen |= 1u << u; out.estimate_ms += 4000; }   // one detach + attach per unit
+            if (!(seen & (1u << u))) {   // one detach + attach per unit; a Legacy unit after a Legacy unit only waits its gap
+                seen |= 1u << u;
+                if (legacy && chained) out.estimate_ms += std::max(kLegacyBaselineMinMs, legacy_tune(LegacyKnob::GapMs));
+                else out.estimate_ms += 4000 + (legacy ? legacy_tune(LegacyKnob::FirstWaitMs) : 0);
+                chained = legacy && legacy_tune(LegacyKnob::Chain);
+            }
         }
     };
     plan_units(caps, o, in, units, count);
@@ -1487,7 +1512,7 @@ void Runner::request(const Input& in) {
     if (is_sweep(s)) sweep_begin(s, in);   // the sweep starts at the APDO's first point
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
     phase_ms_ = in.now; stable_ = false; resets_ = link_resets(in.pd); band_.clear(); plat_mv_ = 0; plat_nr_ms_ = 0; from_mv_ = std::max(in.vbus_mv, 0);
-    peak_lo_mv_ = 0xFFFF; peak_hi_mv_ = 0;
+    a_band_ms_ = 0;
     row_accepted_ = row_ps_rdy_ = false; row_max_ma_ = 0;   // the needs-load latch is per Request (a retry starts it again)
     row_timing_ = 0; row_ps_rdy_ms_ = 0;
     state_ = State::Requesting;
@@ -1629,8 +1654,10 @@ void Runner::release(const Input& in, bool stop) {
     stopping_ = stop;
     if (stop) skip_pending(reason_);
     // Our own D+/D- release of a PD-quiet silent attach: the source's announcement that may follow is its answer to it (own_rel_).
-    own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms();
+    // Only when the next row rides this attach: before a detach or the run's end an announcement changes nothing (1.5 s saved).
+    own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms() && next_rides_attach();
     if (own_rel_) own_rel_ms_ = in.now;
+    if (fc_owned_) fc_rel_ms_ = in.now ? in.now : 1;
     reissue_release(in);
     // Nothing is held and VBUS never left vSafe5V: there is nothing to wait for.
     if (!stop && !pd_owned_ && !fc_owned_ && !hot_ && !recover_ && safe5(in.vbus_mv)) { next(in); return; }   // the sink may refuse and is asked again by poll(); the legacy engine always lets go
@@ -1644,17 +1671,16 @@ void Runner::finish(const Input& in, Verdict v, Reason r, uint8_t detail) {
     if (cut_hold(in, v, r, detail) || race_hold(in, v, r, detail)) return;
     finish_row(in, v, r, detail);
 }
-// A unit that started inside the source's announcement (quiet under kLegacyQuietMs) and failed its first step with a race-type reason
-// (the guard refused it, the handshake never came) is asked once more after real quiet; the row goes back to Pending and waits in
-// Releasing (race_wait_), where a load behind the K2 still ends the run. "Unsupported" / "no response" are a charger's own answers
-// (a silent UFCS or VIVO source would pay a second window for nothing): verdicts, not races.
+// A unit that started inside the source's announcement (quiet under kLegacyQuietMs) and whose first step the link guard refused (Inline)
+// is asked once more after real quiet; the row goes back to Pending and waits in Releasing (race_wait_), where a load behind the K2 still
+// ends the run. A handshake that got nothing back (NoHandshake) is the charger's own answer: 14 of 14 such retries failed again on the
+// soak and cost 8-11 s on a DCP-short PD port (runs/legacy-detect, coordinator decision 2026-12-08). "Unsupported" / "no response" alike.
 bool Runner::race_hold(const Input& in, Verdict v, Reason r, uint8_t detail) {
-    const auto why = static_cast<fc::Fail>(detail);
-    const bool silent_skip = v == Verdict::Skip && index_ < count_ && never_answered(steps_[index_].group, why);   // a first step's "no reply" is held like the fail it was
     if (lines_open_cause(in)) return false;   // open lines: the retry cannot hear anything either
-    if ((v != Verdict::Fail && !silent_skip) || r != Reason::Request || !race_fast_ || race_tried_ || race_wait_ || cut_wait_ || index_ != race_idx_ || index_ >= count_ ||
+    if (v != Verdict::Fail || r != Reason::Request || !race_fast_ || race_tried_ || race_wait_ || cut_wait_ || index_ != race_idx_ || index_ >= count_ ||
         mode_ != Mode::Legacy || pd_owned_ || stopping_ || !silent_ || in.inline_load || steps_[index_].group == Group::Pd) return false;
-    if (why != fc::Fail::Inline && why != fc::Fail::NoHandshake) return false;
+    const auto why = static_cast<fc::Fail>(detail);
+    if (why != fc::Fail::Inline) return false;
     race_tried_ = true; race_wait_ = true; race_ms_ = in.now;
     K2LOG("[CT] legacy retry %s after %s\n", name(unit_), fc::name(why));
     steps_[index_].verdict = Verdict::Pending; steps_[index_].reason = Reason::None;
@@ -2098,6 +2124,15 @@ size_t Runner::scp_next(const Input& in, bool passed) const {
 // instead of keeping the session.
 static constexpr bool vooc_unit(Unit u) { return u >= Unit::Vooc && u <= Unit::SuperVooc65; }
 static constexpr bool bbk_unit(Unit u) { return vooc_unit(u) || u == Unit::Vivo; }
+// Legacy -> Legacy keeps the PD-silent session (continue_legacy), unless the OPPO cable identity changes at the hand-over.
+bool Runner::legacy_continues(Unit u) const {
+    return mode_ == Mode::Legacy && mode(u) == Mode::Legacy && legacy_active_ && silent_ && (vooc_unit(u) == vooc_unit(unit_) || !env_.oppo_available());
+}
+// The next pending row runs in this attach: a row of the unit in progress, or a Legacy unit next() continues the session with.
+bool Runner::next_rides_attach() const {
+    const size_t i = pick();
+    return i != SIZE_MAX && (unit_of(steps_[i]) == unit_ || legacy_continues(unit_of(steps_[i])));
+}
 void Runner::next(const Input& in) {
     ceil_recover_ = false;   // the release after the stage is over
     // The SVOOC ceiling stage runs once the VOOC family's session is let go: D+/D- free, VBUS back at 5 V, nothing drawn.
@@ -2145,8 +2180,7 @@ void Runner::next(const Input& in) {
         }
         // Legacy -> Legacy keeps the PD-silent session: only the D+/D- cleanup (the release above) sits in between. Any PD traffic
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
-        if (i != SIZE_MAX && mode_ == Mode::Legacy && mode(unit_of(steps_[i])) == Mode::Legacy && legacy_active_ && silent_ &&
-            (vooc_unit(unit_of(steps_[i])) == vooc_unit(unit_) || !env_.oppo_available()) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
+        if (i != SIZE_MAX && legacy_continues(unit_of(steps_[i])) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
         ending_ = true; begin_detach(in); return;
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.
@@ -2301,7 +2335,7 @@ void Runner::begin_unit(Unit u, const Input& in) {
     attached_ = silent_ = ending_ = false; attach_try_ = 0; pd_retry_ = cut_index_ = SIZE_MAX;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = 0;
     pd_owned_ = fc_owned_ = recover_ = hot_ = sag_cut_ = sag_open_ = own_cut_ = false;   // a detach/attach boundary: the window does not cross it
-    unit_ms_ = in.now; pre_ms_ = 0;
+    unit_ms_ = in.now; pre_ms_ = 0; fc_rel_ms_ = 0;
     if (mode_ == Mode::Legacy) env_.phase(Phase::Handover, index_);   // journal marker BEFORE the detach: a reboot from here is a skipped handover
     if (detached_) begin_attach(in); else begin_detach(in);
 }
@@ -2311,8 +2345,12 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     pd_owned_ = fc_owned_ = recover_ = hot_ = false; pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
     session_ = in.session; resets_ = link_resets(in.pd); caps_gone_ms_ = in.now;
-    state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;   // kLegacyGapMs (+ kAfcPreMs) before the first row
-    baseline_wait(legacy_tune(LegacyKnob::GapMs), u == Unit::Afc ? kAfcPreMs : 0, in.now, pre_ms_, stable_ms_);
+    state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;
+    // kLegacyGapMs of D+/D- discharge counted from the engine's reset (the fc release): a >5 V row's 500 ms back at 5 V already
+    // covered it, and the engine's own RedetectHold guards the next detection anyway. The Baseline keeps kLegacyBaselineMinMs.
+    const uint32_t gap = legacy_tune(LegacyKnob::GapMs), since = fc_rel_ms_ ? in.now - fc_rel_ms_ : 0;
+    fc_rel_ms_ = 0;
+    baseline_wait(std::max(kLegacyBaselineMinMs, gap - std::min(gap, since)), in.now, pre_ms_, stable_ms_);
 }
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
 void Runner::begin_detach(const Input& in) {
@@ -2350,7 +2388,9 @@ void Runner::begin_attach(const Input& in) {
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (selfpwr_) { env_.hold(mode_); return; }
     // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
-    if (mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo()) evidence_.oppo_cable = true;
+    oppo_att_ = mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo();
+    oppo_dark_ms_ = 0;
+    if (oppo_att_) evidence_.oppo_cable = true;
     else env_.identity(mode_ != Mode::Legacy);
     env_.attach(mode_);
 }
@@ -2390,13 +2430,26 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
             attached_ = silent_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now;
             ceil_cycled_ = false; own_rel_ = false; reann_ = 0;
             // The first handshake waits 1000 ms after the PD-silent attach (the baseline settle is 500 of it).
-            baseline_wait(legacy_tune(LegacyKnob::FirstWaitMs), unit_ == Unit::Afc ? kAfcPreMs : 0, in.now, pre_ms_, stable_ms_);
+            baseline_wait(legacy_tune(LegacyKnob::FirstWaitMs), in.now, pre_ms_, stable_ms_);
             state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;
             return;
         }
+        // A source that keeps its output off for the OPPO identity (Rp on, VBUS under vSafe5V min): the family's rows end with that cause
+        // now, not after the 20 s give-up ending "blocked by PD".
+        if (oppo_att_ && caps.active_cc && in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv) {
+            if (!oppo_dark_ms_) oppo_dark_ms_ = in.now ? in.now : 1;
+            if (in.now - oppo_dark_ms_ >= kOppoNoVbusMs) {
+                K2LOG("[CT] no VBUS with the OPPO identity: vbus=%dmV after %ums\n", int(in.vbus_mv), unsigned(in.now - att_ms_));
+                skip_unit(Reason::NoVbusOppo);
+                for (auto& s : std::span<Step>(steps_.data(), count_))
+                    if (s.verdict == Verdict::Pending && vooc_unit(unit_of(s))) record_skip(s, Reason::NoVbusOppo);
+                ending_ = true; begin_detach(in);
+                return;
+            }
+        } else oppo_dark_ms_ = 0;
         // Rp on the line and still no VBUS: the retry's Rd cycle now, not after the give-up wait.
         const bool rp_no_vbus = caps.active_cc && in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe0Mv && in.now - att_ms_ >= kLegacyNoVbusMs;
-        if (rp_no_vbus && !selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) {
+        if (rp_no_vbus && !oppo_att_ && !selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) {   // the OPPO identity: above
             K2LOG("[CT] Rp without VBUS %ums into the attach: Rd cycle\n", unsigned(in.now - att_ms_));
             attach_try_ = 1; begin_detach(in); return;
         }
@@ -2776,7 +2829,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         finish(in, Verdict::Fail, Reason::Qc3Only20V, detail);
         return true;
     }
-    if (class_a_only(s, {steps_.data(), count_})) {
+    if (class_a_only(s, {steps_.data(), count_}, detail)) {
         finish(in, Verdict::Skip, Reason::ClassAOnly);
         return true;
     }
@@ -3032,8 +3085,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
         if (is_class_b_peak(s) && in.vbus_mv >= 0) {
-            peak_lo_mv_ = std::min<uint16_t>(peak_lo_mv_, static_cast<uint16_t>(std::min(in.vbus_mv, 65535)));
-            peak_hi_mv_ = std::max<uint16_t>(peak_hi_mv_, static_cast<uint16_t>(std::min(in.vbus_mv, 65535)));
+            if (in.vbus_mv < kClassAStuckLoMv || in.vbus_mv > kClassAStuckHiMv) a_band_ms_ = 0;
+            else if (!a_band_ms_) a_band_ms_ = in.now ? in.now : 1;
         }
         if (state_ == State::Requesting && ready && !banded && !is_sweep(s) && plat_mv_ && in.now - plat_ms_ >= kCappedPlateauMs &&
             capped(eff, in, ready)) {
@@ -3041,8 +3094,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             return;
         }
         const uint32_t timeout = s.group == Group::Qc2 ? fc::kQc2TransitionMs + 3000 : kRequestTimeoutMs;
-        const bool stuck_at_12v = is_class_b_peak(s) && in.now - phase_ms_ >= kClassAStuckMs &&
-                                  peak_lo_mv_ >= kClassAStuckLoMv && peak_hi_mv_ <= kClassAStuckHiMv;
+        const bool stuck_at_12v = is_class_b_peak(s) && a_band_ms_ && in.now - a_band_ms_ >= kClassAStuckMs;
         if (state_ == State::Requesting && (in.now - phase_ms_ >= timeout || stuck_at_12v)) {
             if (!finish_class_b(in, s, 0)) {
                 finish(in, Verdict::Fail, capped(eff, in, ready) ? Reason::Capped :
