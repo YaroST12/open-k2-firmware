@@ -71,13 +71,23 @@ export async function launch(opts = {}) {
     if (alive) { proc.kill("SIGKILL"); await exited; }
     rmSync(prof, { recursive: true, force: true });
   };
-  // 60 s is a hang guard: a loaded machine can take over 10 s to bring chrome up
+  try {
+    return await attach(opts, prof, exited, () => alive, stop);
+  } catch (e) { await stop(); throw e; }   // a half-started chrome is reaped too, or the file never exits
+}
+
+async function attach(opts, prof, exited, alive, stop) {
+  // DevToolsActivePort: "<port>\n<ws path>", read until both lines are there (it can be seen half written). 60 s is a hang
+  // guard: a loaded machine can take over 10 s to bring chrome up.
   const portFile = path.join(prof, "DevToolsActivePort");
-  for (const t0 = Date.now(); alive && !existsSync(portFile) && Date.now() - t0 < 60000;) await sleep(100);
-  if (!existsSync(portFile)) { await stop(); throw new Error(alive ? "chrome did not start in 60 s" : "chrome exited at start"); }
-  const [port, wsPath] = readFileSync(portFile, "utf8").trim().split("\n");
-  const ws = new WebSocket("ws://127.0.0.1:" + port + wsPath);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("devtools socket")); });
+  let lines = [];
+  for (const t0 = Date.now(); alive() && Date.now() - t0 < 60000; await sleep(100)) {
+    lines = existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n").map((s) => s.trim()) : [];
+    if (/^\d+$/.test(lines[0]) && /^\/devtools\/browser\//.test(lines[1] || "")) break;
+  }
+  if (!/^\/devtools\/browser\//.test(lines[1] || "")) throw new Error(alive() ? "chrome did not start in 60 s" : "chrome exited at start");
+  const ws = new WebSocket("ws://127.0.0.1:" + lines[0] + lines[1]);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = (e) => rej(new Error("devtools socket: " + (e.message || e.error?.message || e.type))); });
   let id = 0;
   const waiting = new Map();
   const listeners = [];
