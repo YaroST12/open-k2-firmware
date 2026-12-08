@@ -2154,7 +2154,6 @@ template <Backend B>
 [[gnu::noinline]] bool handle_control(Cmd cmd, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
     switch (cmd) {
     case Cmd::Button: {
-        if (p.size() != 3) return reply_bad_len(f);
         const uint16_t ms = rd16(&p[1]);
         if (p[0] > 3 || ms < kMinPressMs || ms > kMaxPressMs) return reply_bad_arg(f);
         const Status st = backend.press(p[0], ms);
@@ -2162,7 +2161,6 @@ template <Backend B>
         return reply_copy_ok(f, p.data(), 3);
     }
     case Cmd::Action: {
-        if (p.size() != 1 && p.size() != 2) return reply_bad_len(f);
         const bool confirm = p.size() == 2 && p[1] != 0;
         if (p[0] == kActionLinkReset) {
             const uint8_t r = backend.link_reset(confirm);
@@ -2177,10 +2175,8 @@ template <Backend B>
         return reply_ok_byte(f, p[0]);
     }
     case Cmd::SetPage:
-        if (p.size() != 1) return reply_bad_len(f);
         return reply_status_or_byte(f, backend.set_page(p[0]), p[0]);
     case Cmd::Reboot:
-        if (!p.empty()) return reply_bad_len(f);
         backend.reboot();
         return reply_ok(f, 0);
     case Cmd::DfuEnter: {
@@ -2190,7 +2186,6 @@ template <Backend B>
         return reply_ok(f, 0);
     }
     case Cmd::Log:
-        if (p.size() > 1) return reply_bad_len(f);
         if (p.size() == 1) backend.set_log(p[0] != 0);
         return reply_ok_byte(f, backend.log_enabled() ? 1 : 0);
     default:
@@ -2202,13 +2197,11 @@ template <Backend B>
 [[gnu::noinline]] bool handle_state(Cmd cmd, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
     switch (cmd) {
     case Cmd::Ping: {
-        if (p.size() > 1) return reply_bad_len(f);
         if (!p.empty() && p[0] != 1) return reply_bad_arg(f);
         const PingInfo info = backend.ping();
         return reply_ok(f, p.empty() ? encode_ping(f.span(), info) : encode_ping_hw(f.span(), info));
     }
     case Cmd::GetState: {
-        if (p.size() > 1) return reply_bad_len(f);
         switch (p.empty() ? 0 : p[0]) {
         case 0: return reply_ok(f, encode_state(f.span(), backend.state()));
         case 1: return reply_ok(f, encode_session(f.span(), backend.session()));
@@ -2219,20 +2212,17 @@ template <Backend B>
         }
     }
     case Cmd::GetPdos: {
-        if (p.size() > 1) return reply_bad_len(f);
         const uint8_t index = p.empty() ? 0 : p[0];
         const PdoSnapshot snap = backend.pdos();
         if (index >= kMaxPdos || (index > 0 && index >= snap.num_pdos)) return reply_bad_arg(f);
         return reply_ok(f, encode_pdo(f.span(), snap, index));
     }
     case Cmd::GetEmarker: {
-        if (p.size() > 1) return reply_bad_len(f);
         const uint8_t part = p.empty() ? 0 : p[0];
         if (part > 4) return reply_bad_arg(f);
         return reply_ok(f, encode_emarker(f.span(), backend.emarker(), part));
     }
     case Cmd::GetIdentity:
-        if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_identity(f.span(), backend.identity()));
     case Cmd::FactoryWipe: {
         const int mode = parse_magic_reset(p, kFactoryWipeMagic);
@@ -2240,7 +2230,6 @@ template <Backend B>
         return reply_ok(f, encode_factory_wipe(f.span(), backend.factory_wipe(static_cast<uint8_t>(mode))));
     }
     case Cmd::FlashDump: {
-        if (p.size() != 5) return reply_bad_len(f);
         const uint32_t addr = rd32(p.data());
         const uint8_t n = p[4];
         if (n == 0 || n > kFlashDumpMax || addr < kFlashDumpBase || addr > kFlashDumpEnd - n)
@@ -2250,7 +2239,6 @@ template <Backend B>
         return reply_ok(f, 5 + n);
     }
     case Cmd::BootInfo: {
-        if (p.size() != 3) return reply_bad_len(f);
         const uint8_t part = p[0];
         const uint16_t off = rd16(&p[1]);
         if (part == kBootInfoText) {
@@ -2277,14 +2265,12 @@ template <Backend B>
         return reply_bad_arg(f);
     }
     case Cmd::Screenshot: {
-        if (p.size() > 1) return reply_bad_len(f);
         if constexpr (requires { backend.screenshot_opts(uint8_t{}); }) backend.screenshot_opts(p.empty() ? uint8_t{0} : p[0]);
         const Status st = backend.screenshot();
         if (st != Status::Ok) return reply_status(f, st);
         return reply_ok(f, encode_screen_info(f.span(), backend.screen_info()));
     }
     case Cmd::Memory:
-        if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_memory(f.span(), backend.memory()));
     case Cmd::Power: {
         if (!p.empty()) {
@@ -2296,7 +2282,6 @@ template <Backend B>
         return reply_ok(f, encode_power(f.span(), backend.power()));
     }
     case Cmd::UsbLink:
-        if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_usb_link(f.span(), backend.usb_link()));
     case Cmd::Settings: {
         if (!p.empty() && p[0] == setwire::kOpWrite && p.size() == setwire::kWriteLen) {
@@ -2311,7 +2296,6 @@ template <Backend B>
         return reply_ok(f, setwire::encode(f.span(), backend.settings()));
     }
     case Cmd::PdMatch:
-        if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_match(f.span(), backend.match_info()));
     default:
         return reply_status(f, Status::UnknownCmd);
@@ -2365,7 +2349,6 @@ template <Backend B>
         return reply_status_or_byte(f, backend.charger_units(p.subspan(1)), p[0]);
     }
     case Cmd::ChargerCable: {
-        if (p.size() != 0 && p.size() != 3) return reply_bad_len(f);
         ctcable::Choice choice;
         if (!p.empty()) {
             if (p[0] > static_cast<uint8_t>(ctcable::Kind::Saved)) return reply_bad_arg(f);
@@ -2377,40 +2360,35 @@ template <Backend B>
         return reply_ok(f, encode_charger_cable(f.span(), r.info));
     }
     case Cmd::ChargerSvoocCap: {
-        if (p.size() > 1) return reply_bad_len(f);
         if (!p.empty() && p[0] >= svooc_ceiling::kModeCount) return reply_bad_arg(f);
         const auto r = backend.charger_svooc_cap(p.empty() ? nullptr : &p[0]);
         if (r.status != Status::Ok) return reply_status(f, r.status);
         return reply_ok(f, encode_charger_svooc_cap(f.span(), r.info));
     }
     case Cmd::ChargerHunt: {
-        if (p.size() != 1) return reply_bad_len(f);
         if (p[0] >= charger_test::kHuntSlots) return reply_bad_arg(f);
         const auto r = backend.charger_hunt(p[0]);
         if (r.status != Status::Ok) return reply_status(f, r.status);
         return reply_ok(f, encode_charger_hunt(f.span(), r, p[0] < r.count));
     }
     case Cmd::ChargerSweep:
-        if (p.size() != 1 || p[0] > 1) return reply_bad_len(f);
+        if (p[0] > 1) return reply_bad_len(f);
         return reply_status_or_byte(f, backend.charger_sweep(p[0] != 0), p[0]);
     case Cmd::ChargerAvsSweep:
-        if (p.size() != 1 || p[0] > 1) return reply_bad_len(f);
+        if (p[0] > 1) return reply_bad_len(f);
         return reply_status_or_byte(f, backend.charger_avs_sweep(p[0] != 0), p[0]);
     case Cmd::ChargerScpSweep:
-        if (p.size() != 1 || p[0] > 1) return reply_bad_len(f);
+        if (p[0] > 1) return reply_bad_len(f);
         return reply_status_or_byte(f, backend.charger_scp_sweep(p[0] != 0), p[0]);
     case Cmd::ChargerLevel:
-        if (p.size() != 1) return reply_bad_len(f);
         if (p[0] >= charger_test::kLevelCount) return reply_bad_arg(f);
         return reply_status_or_byte(f, backend.charger_level(p[0]), p[0]);
     case Cmd::ChargerSweepDepth: {
-        if (p.size() > 1) return reply_bad_len(f);
         if (!p.empty() && p[0] >= ctsweep::kDepthCount) return reply_bad_arg(f);
         const auto r = backend.charger_sweep_depth(p.empty() ? nullptr : &p[0]);
         return reply_status_or_byte(f, r.status, r.depth);
     }
     case Cmd::MiCableAuth:
-        if (p.empty()) return reply_bad_len(f);   // p[0] below: nothing may be read before the size is known
         if ((p[0] == 0 && p.size() == 1) || (p[0] == 1 && p.size() == 10)) {
             if (p[0] == 1 && (p[1] > 1 || p[2] >= 10 || p[7] > 1 || p[8] > 1 || p[9] > 1)) return reply_bad_arg(f);
             return reply_ok(f, backend.mi_cable_auth(p, f.span()));
@@ -2429,7 +2407,6 @@ template <Backend B>
 [[gnu::noinline]] bool handle_pd(Cmd cmd, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
     switch (cmd) {
     case Cmd::IdentifyDevice: {
-        if (p.size() != 1) return reply_bad_len(f);
         if (p[0] > kIdentifyOpExt) return reply_bad_arg(f);
         const bool ext = p[0] == kIdentifyOpExt;
         const IdentifyResult res = backend.identify_device(ext ? uint8_t{0} : p[0]);
@@ -2444,7 +2421,6 @@ template <Backend B>
         return reply_ok(f, encode_reread(f.span(), res.info));
     }
     case Cmd::AppleRead: {
-        if (p.empty() || p.size() > 2) return reply_bad_len(f);
         if (p[0] > 1) return reply_bad_arg(f);
         if ((p[0] == 1 && p.size() != 1) || (p[0] == 0 && p.size() != 2)) return reply_bad_len(f);
         const uint8_t part = p[0] == 0 ? p[1] : uint8_t{0};
@@ -2454,7 +2430,6 @@ template <Backend B>
         return reply_ok(f, encode_apple_read(f.span(), res.info, part));
     }
     case Cmd::PdLimit: {
-        if (p.empty()) return reply_bad_len(f);
         const uint8_t op = p[0];
         if (op > kLimitConfig) return reply_bad_arg(f);
         const size_t want_len = op == kLimitArm ? 5u : op == kLimitArmCfg ? kLimitCfgBytes : 1u;
@@ -2510,7 +2485,6 @@ template <Backend B>
 #endif
     }
     case Cmd::PdRequest: {
-        if (p.size() != 6) return reply_bad_len(f);
         const PdOpResult res = backend.pd_request(p[0], rd16(&p[2]), rd16(&p[4]),
                                                   (p[1] & kPdFlagConfirm) != 0, (p[1] & kPdFlagOverLoad) != 0);
         if (res.status == Status::Ok && (p[0] != 1 || rd16(&p[2]) > kFcSafeMv)) backend.lease_arm();
@@ -2519,22 +2493,18 @@ template <Backend B>
         return reply_buf(f, res.status, res.why != 0 ? 2u : 1u);
     }
     case Cmd::PdReset: {
-        if (p.size() > 1) return reply_bad_len(f);
         const uint8_t flags = p.empty() ? uint8_t{0} : p[0];
         if (flags & ~uint8_t(kPdFlagConfirm | kPdFlagResetInline)) return reply_bad_arg(f);
         const PdOpResult res = backend.pd_hard_reset(flags);
         return reply_byte(f, res.status, res.err);
     }
     case Cmd::PdRelease: {
-        if (!p.empty()) return reply_bad_len(f);
         const PdOpResult res = backend.pd_release();
         return reply_byte(f, res.status, res.err);
     }
     case Cmd::Stop:
-        if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_stop(f.span(), backend.stop()));
     case Cmd::Lease: {
-        if (p.empty()) return reply_bad_len(f);
         if (p[0] > 1) return reply_bad_arg(f);
         if (p.size() != (p[0] == 0 ? 1u : 3u)) return reply_bad_len(f);
         const uint16_t secs = p[0] == 1 ? rd16(&p[1]) : uint16_t{0};
@@ -2542,7 +2512,6 @@ template <Backend B>
         return reply_ok(f, encode_lease(f.span(), backend.lease(p[0], secs)));
     }
     case Cmd::PdAttach: {
-        if (p.size() != 2 && p.size() != 4 && p.size() != 5) return reply_bad_len(f);
         const uint8_t flags = p.size() == 5 ? p[4] : uint8_t{0};
         if (flags & ~uint8_t(kPdFlagConfirm)) return reply_bad_arg(f);
         const uint16_t target_mv = rd16(&p[0]);
@@ -2553,14 +2522,12 @@ template <Backend B>
         return reply_ok(f, encode_pd_trigger(f.span(), res.snapshot));
     }
     case Cmd::PdHandback: {
-        if (p.size() > 1) return reply_bad_len(f);
         const uint8_t flags = p.empty() ? uint8_t{0} : p[0];
         if (flags & ~uint8_t(kPdFlagConfirm)) return reply_bad_arg(f);
         const HandbackResult res = backend.pd_handback(flags);
         return reply_byte(f, res.status, res.verdict);
     }
     case Cmd::PdTriggerStatus:
-        if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_pd_trigger(f.span(), backend.pd_trigger()));
     default:
         return reply_status(f, Status::UnknownCmd);
@@ -2569,7 +2536,6 @@ template <Backend B>
 
 template <Backend B>
 [[gnu::noinline]] bool handle_fc(Cmd /*cmd: Fc is the group's only id since CableR went*/, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
-    if (p.empty()) return reply_bad_len(f);
     if (p[0] == kFcVooc) {
         if (p.size() != 2 && p.size() != 3) return reply_bad_len(f);
         if (p[1] >= kVoocPages || (p.size() == 3 && p[2] > 1)) return reply_bad_arg(f);
@@ -2630,21 +2596,17 @@ template <Backend B>
 [[gnu::noinline]] bool handle_debug(Cmd cmd, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
     switch (cmd) {
     case Cmd::DebugFault:
-        if (p.size() != 5) return reply_bad_len(f);
         if (rd32(p.data()) != kFaultMagic || p[4] > 2) return reply_bad_arg(f);
         backend.debug_fault(p[4]);
         return reply_ok(f, 0);
     case Cmd::DebugPdos:
-        if (p.size() != 1) return reply_bad_len(f);
         if (p[0] > kMaxPdos) return reply_bad_arg(f);
         return reply_status_or_byte(f, backend.debug_fake_pdos(p[0]), p[0]);
     case Cmd::DebugLink:
-        if (p.size() != 1) return reply_bad_len(f);
         if (p[0] > 2) return reply_bad_arg(f);
         if (p[0] == 2) return reply_status_or_byte(f, backend.debug_vbus_glitch(), p[0]);
         return reply_status_or_byte(f, backend.debug_link(p[0] != 0), p[0]);
     case Cmd::DebugPdMsg: {
-        if (p.size() < 3) return reply_bad_len(f);
         const uint16_t header = rd16(&p[1]);
         const size_t body = ((header >> 12) & 7) * 4u;
         if (p.size() != 3 + body) return reply_bad_len(f);
@@ -2657,20 +2619,16 @@ template <Backend B>
         return reply_status(f, backend.debug_cc_matrix(p[0], modes));
     }
     case Cmd::DebugVconn:
-        if (p.size() != 1) return reply_bad_len(f);
         if (p[0] > 4) return reply_bad_arg(f);
         return reply_ok(f, encode_vconn(f.span(), backend.debug_vconn(p[0])));
     case Cmd::DebugEprInfo:
-        if (p.size() != 1) return reply_bad_len(f);
         if (p[0] > 2) return reply_bad_arg(f);
         return reply_ok(f, encode_epr_info(f.span(), backend.debug_epr_info(p[0])));
     case Cmd::DebugLcd:
         if (p.empty()) return reply_ok(f, encode_lcd(f.span(), backend.debug_lcd()));
-        if (p.size() != 3) return reply_bad_len(f);
         if (p[0] != 1 || (p[2] & ~1u)) return reply_bad_arg(f);
         return reply_ok(f, encode_loop(f.span(), backend.debug_loop(p[1], (p[2] & 1) != 0)));
     case Cmd::CdcStream: {
-        if (p.empty()) return reply_bad_len(f);
         if (p[0] > kCdcLog) return reply_bad_arg(f);
         if (p.size() != (p[0] == kCdcStart ? 5u : p[0] == kCdcLog ? 2u : 1u)) return reply_bad_len(f);
         if (p[0] == kCdcStart && (p[1] == 0 || p[1] > kCdcMaskAll || rd16(&p[2]) > kCdcMaxHz || p[4] > 1)) return reply_bad_arg(f);
@@ -2678,7 +2636,6 @@ template <Backend B>
         return reply_ok(f, backend.cdc_stream(p, f.span()));
     }
     case Cmd::DebugCcProbe: {
-        if (p.size() != 4 && p.size() != 6) return reply_bad_len(f);
         ccprobe::Args a;
         a.sw0 = p[0]; a.pc = p[1]; a.ms = rd16(&p[2]);
         if (p.size() == 6) a.modes = rd16(&p[4]);
@@ -2738,7 +2695,6 @@ template <Backend B>
 #endif
     }
     case Cmd::EmarkerProbe: {
-        if (p.size() > 1) return reply_bad_len(f);
         raprobe::Args a;
         if (!p.empty()) a.vconn_pc = p[0];
         if (const raprobe::ArgError e = raprobe::check_args(a); e != raprobe::ArgError::None)
@@ -2749,10 +2705,8 @@ template <Backend B>
         return reply_ok(f, encode_ra_probe(f.span(), res));
     }
     case Cmd::AdcRaw:
-        if (!p.empty()) return reply_bad_len(f);
         return reply_ok(f, encode_adc_raw(f.span(), backend.adc_raw()));
     case Cmd::Ripple: {
-        if (p.size() > 1) return reply_bad_len(f);
         const uint8_t code = p.empty() ? 0 : p[0];
         if (code > 7) return reply_bad_arg(f);
         const Status st = backend.ripple(code);
@@ -2768,7 +2722,6 @@ template <Backend B>
 [[gnu::noinline]] bool handle_tools(Cmd cmd, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
     switch (cmd) {
     case Cmd::Store:
-        if (p.empty()) return reply_bad_len(f);
         if constexpr (requires { backend.fs_check(); backend.fs_scrub(); backend.fs_busy(); }) {
             if (p[0] == kStoreCheck || p[0] == kStoreScrub) {
                 if (p.size() != 1) return reply_bad_len(f);
@@ -2799,7 +2752,6 @@ template <Backend B>
         if (p[0] != kStoreList && backend.ports_busy()) return reply_status(f, Status::Busy);
         return reply_ok(f, encode_store(f.span(), backend.store_cmd(p[0], 0)));
     case Cmd::Lab: {
-        if (p.empty()) return reply_bad_len(f);
         if (p[0] == kLabSniff) {
             if (p.size() != 2 && p.size() != 3) return reply_bad_len(f);
             if (p[1] > 3) return reply_bad_arg(f);
@@ -2839,7 +2791,6 @@ template <Backend B>
         return reply_ok(f, encode_lab(f.span(), r));
     }
     case Cmd::Ufcs: {
-        if (p.empty()) return reply_bad_len(f);
         switch (p[0]) {
         case kUfcsStatus: case kUfcsReset: case kUfcsProbe: case kUfcsStop:
             if (p.size() != 1) return reply_bad_len(f);
@@ -2954,7 +2905,6 @@ template <Backend B>
 #endif
     }
     case Cmd::QRTest: {
-        if (p.empty()) return reply_bad_len(f);
         switch (p[0]) {
         case kQrTestList: {
             if (p.size() != 1 && p.size() != 3) return reply_bad_len(f);
@@ -3025,7 +2975,6 @@ template <Backend B>
         return reply_ok(f, backend.transcap(p, f.span()));
     }
     case Cmd::Diagnose: {
-        if (p.empty()) return reply_bad_len(f);
         const Status vst = check_sub_len(p, p[0] == 0 ? 1u : p[0] == 1 ? 3u : p[0] == 2 ? 2u : 0u);
         if (vst != Status::Ok) return reply_status(f, vst);
         return reply_ok(f, backend.diagnose(p, f.span()));
@@ -3036,7 +2985,6 @@ template <Backend B>
         return reply_ok(f, backend.trace_hid(p, f.span()));
     }
     case Cmd::Battery: {
-        if (p.empty()) return reply_bad_len(f);
         const Status vst = check_sub_len(p, k2::battery::wire::req_len(p[0]));
         if (vst != Status::Ok) return reply_status(f, vst);
         return reply_ok(f, backend.battery(p, f.span()));
@@ -3109,6 +3057,68 @@ constexpr bool cmd_groups_valid() {
 }
 static_assert(cmd_groups_valid(), "all kCmdIds must fit in kCmdGroupTable");
 
+// The payload lengths a command takes, checked before its handler runs (BadLength otherwise): bit n = length n (0..6),
+// bit 7 = 7 and up. 0xFF = the handler checks for itself: commands that look at a byte first, answer another status for a
+// bad length, or whose body is compiled out in some builds (UnknownCmd there for any length).
+constexpr uint8_t cmd_len_mask(Cmd cmd) {
+    switch (cmd) {
+    case Cmd::Reboot: case Cmd::GetIdentity: case Cmd::Memory: case Cmd::UsbLink: case Cmd::PdMatch:
+    case Cmd::PdRelease: case Cmd::Stop: case Cmd::PdTriggerStatus: case Cmd::AdcRaw:
+        return 0x01;   // none
+    case Cmd::SetPage: case Cmd::ChargerHunt: case Cmd::ChargerSweep: case Cmd::ChargerAvsSweep: case Cmd::ChargerScpSweep:
+    case Cmd::ChargerLevel: case Cmd::IdentifyDevice: case Cmd::DebugPdos: case Cmd::DebugLink: case Cmd::DebugVconn:
+    case Cmd::DebugEprInfo:
+        return 0x02;   // 1
+    case Cmd::Log: case Cmd::Ping: case Cmd::GetState: case Cmd::GetPdos: case Cmd::GetEmarker: case Cmd::Screenshot:
+    case Cmd::ChargerSvoocCap: case Cmd::ChargerSweepDepth: case Cmd::PdReset: case Cmd::PdHandback: case Cmd::EmarkerProbe:
+    case Cmd::Ripple:
+        return 0x03;   // 0 or 1
+    case Cmd::Action: case Cmd::AppleRead: return 0x06;              // 1 or 2
+    case Cmd::Button: case Cmd::BootInfo: return 0x08;               // 3
+    case Cmd::ChargerCable: case Cmd::DebugLcd: return 0x09;         // 0 or 3
+    case Cmd::FlashDump: case Cmd::DebugFault: return 0x20;          // 5
+    case Cmd::PdAttach: return 0x34;                                 // 2, 4 or 5
+    case Cmd::PdRequest: return 0x40;                                // 6
+    case Cmd::DebugCcProbe: return 0x50;                             // 4 or 6
+    case Cmd::DebugPdMsg: return 0xF8;                               // 3 and up
+    case Cmd::MiCableAuth: case Cmd::PdLimit: case Cmd::Lease: case Cmd::CdcStream: case Cmd::Store: case Cmd::Lab:
+    case Cmd::Ufcs: case Cmd::QRTest: case Cmd::Diagnose: case Cmd::Battery: case Cmd::Fc:
+        return 0xFE;   // any but none
+    default:
+        return 0xFF;
+    }
+}
+
+// The distinct masks (index 0 = 0xFF), and one 4-bit index per command id.
+struct CmdLenTable {
+    std::array<uint8_t, 16> masks{};
+    std::array<uint8_t, kCmdGroupTableSlots / 2> idx{};
+    size_t n = 1;
+};
+constexpr CmdLenTable make_cmd_len_table() {
+    CmdLenTable t;
+    t.masks[0] = 0xFF;
+    for (const Cmd c : kCmdIds) {
+        const uint8_t m = cmd_len_mask(c);
+        size_t i = 0;
+        while (i < t.n && t.masks[i] != m) i++;
+        if (i == t.n) { if (t.n == t.masks.size()) return {}; t.masks[t.n++] = m; }
+        const uint8_t v = static_cast<uint8_t>(c);
+        t.idx[v >> 1] |= static_cast<uint8_t>(i << ((v & 1) * 4));
+    }
+    return t;
+}
+inline constexpr CmdLenTable kCmdLenTable = make_cmd_len_table();
+static_assert(kCmdLenTable.n > 1, "more than 16 distinct length masks");
+inline constexpr auto kCmdLenMasks = kCmdLenTable.masks;
+inline constexpr auto kCmdLenIdx = kCmdLenTable.idx;
+
+constexpr bool cmd_len_ok(uint8_t c, size_t n) {
+    if (c >= kCmdGroupTableSlots) return true;
+    const uint8_t m = kCmdLenMasks[(kCmdLenIdx[c >> 1] >> ((c & 1) * 4)) & 0xFu];
+    return (m >> (n < 7 ? n : 7)) & 1u;
+}
+
 }  // namespace detail
 
 // Parses `raw`, runs the command on `backend` and writes the response into `out`.
@@ -3128,6 +3138,7 @@ bool handle_request(std::span<const uint8_t> raw, B &backend, std::span<uint8_t,
     // The idle machine wants to know before the command runs (a wake repaints, the full clock is back for the lab timing).
     if constexpr (requires { backend.request_seen(true); }) backend.request_seen(wakes_screen(cmd, p.size()));
     if constexpr (requires { backend.shell_control_seen(); }) { if (shell_control(cmd, p)) backend.shell_control_seen(); }
+    if (!detail::cmd_len_ok(r.cmd, p.size())) return detail::reply_bad_len(f);
     switch (detail::lookup_cmd_group(r.cmd)) {
     case detail::CmdGroup::Control: return detail::handle_control(cmd, p, backend, f);
     case detail::CmdGroup::State:   return detail::handle_state(cmd, p, backend, f);
