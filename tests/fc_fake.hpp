@@ -36,6 +36,12 @@ struct FakeCharger : k2::fc::Env {
     std::array<bool, 256> nack_write{};   // registers whose write is refused with [0x03, crc] (read-only on that adapter)
     std::array<std::uint8_t, 256> regs{};
     bool scp_on = false;
+    // 0xB8/0xB9 read back the set the adapter applied (FH22 and A2343 readbacks); 0 = nothing set yet, they read VBUS.
+    int scp_set_mv = 0;
+    // Baseus FH22 USB-A (hardware 2026-12-08): only the 8-bit 0xCA set moves the output, clamped to the floor; the 16-bit
+    // 0xB0/0xB1 pair is stored and never applied.
+    bool scp_set8_only = false;
+    int scp_floor_mv = 0;
     std::uint32_t last_xfer = 0;
     bool stuck_at_12v = false;     // misbehaving charger: ignores requests and sits at 12 V once opened
     int dm_fixed_mv = -1;          // >= 0: D- reads this with the pin released (Apple divider 2.7 V, a bare 0 V), never an HVDCP
@@ -190,8 +196,9 @@ struct FakeCharger : k2::fc::Env {
         last_xfer = now;
         if (tx.size() == 3 && tx[0] == accp::kCmdRead && tx[2] == accp::crc8(tx.first(2)) && rx.size() == 3) {
             std::uint8_t v = regs[tx[1]];
-            if (tx[1] == accp::kRegScpVread) v = accp::hi8(vbus);
-            if (tx[1] == accp::kRegScpVread + 1) v = accp::lo8(vbus);
+            const int rb = scp_set_mv ? scp_set_mv : vbus;
+            if (tx[1] == accp::kRegScpVread) v = accp::hi8(rb);
+            if (tx[1] == accp::kRegScpVread + 1) v = accp::lo8(rb);
             rx[0] = accp::kAck;
             rx[1] = v;
             rx[2] = accp::crc8(rx.first(2));
@@ -204,7 +211,14 @@ struct FakeCharger : k2::fc::Env {
             regs[tx[1]] = tx[2];
             if (tx[1] == accp::kRegFcpVoutEn && tx[2] == 1 && !scp_charger) { vbus_pending = regs[accp::kRegFcpVout] * 100; apply_at = now + 100; }
             if (tx[1] == accp::kRegScpCtrl1 && regs[accp::kRegScpCtrl0] == 0xC0) scp_on = true;
-            if (tx[1] == accp::kRegScpVset + 1 && scp_on) { vbus_pending = accp::be16(regs[accp::kRegScpVset], tx[2]); apply_at = now + 50; }
+            if (tx[1] == accp::kRegScpVset + 1 && scp_on && !scp_set8_only) {
+                scp_set_mv = vbus_pending = accp::be16(regs[accp::kRegScpVset], tx[2]);
+                apply_at = now + 50;
+            }
+            if (tx[1] == accp::kRegScpVset8 && scp_on && scp_set8_only) {
+                scp_set_mv = vbus_pending = std::max(scp_floor_mv, tx[2] * 10 + 3000);
+                apply_at = now + 50;
+            }
             rx[0] = accp::kAck;
             rx[1] = accp::kSpecWriteAckCrc;
             return true;

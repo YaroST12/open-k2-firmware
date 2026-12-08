@@ -72,6 +72,7 @@ const char* name(Fail f) {
         "none", K2_P("need confirm"), K2_P("over limit"), K2_P("no power monitor"), "busy", K2_P("unsupported"),
         K2_P("no handshake"), K2_P("no response"), K2_P("voltage not reached"), K2_P("overvoltage"), K2_P("source lost"), K2_P("aborted"),
         K2_P("PD or load active"), K2_P("no answer"), K2_P("handshake ok"), K2_P("detected"), K2_P("acked, no change"),
+        K2_P("set not taken"),
     };
     const auto i = static_cast<std::size_t>(f);
     return i < std::size(kNames) ? kNames[i] : "?";
@@ -250,6 +251,8 @@ void Engine::run_script() {
     band_ms_ = env_.now_ms();
     keep_fail_ = 0;
     if (proto_ == Proto::Scp) {
+        adapter_mv_ = 0;   // the set readback judged below must come after this script's writes
+        keep_i_ = 0;
         phase_ = Phase::ScpKeep;
         due_ms_ = band_ms_ + accp::kScpKeepAliveMs;
     } else {
@@ -987,7 +990,7 @@ void Engine::abort(Fail why) {
     // AFC / FCP / SCP that never answered: no reply to the first exchange (or no HVDCP handshake to carry it) means the charger does
     // not speak the protocol. The rest (overvoltage above the ceiling, source lost, ...) keeps its own code.
     if (unacked_handshake() && (why == Fail::NoResponse || why == Fail::NoHandshake)) why = Fail::Unsupported;
-    if (keep_ && proto_ == Proto::Scp && (why == Fail::Detected || why == Fail::NoChange)) {
+    if (keep_ && proto_ == Proto::Scp && (why == Fail::Detected || why == Fail::NoChange || why == Fail::SetIgnored)) {
         // Kept: the session is fine, only the row ended. Lines untouched, keep-alive from hold_poll().
         held_ = true;
         hold_ms_ = env_.now_ms();
@@ -1095,11 +1098,11 @@ void Engine::hold_poll(std::uint32_t now) {
     const int vbus = env_.vbus_mv();
     if (vbus < 0 || vbus > env_.ceiling_mv() || now - hold_ms_ >= kScpHoldMs) {
         vivo_release();
-        release_bus();   // the failure stays the row's (Detected / NoChange)
+        release_bus();   // the failure stays the row's (Detected / NoChange / SetIgnored)
         return;
     }
     if (now < due_ms_) return;
-    keep_alive();   // three misses release it (abort(): held only for Detected / NoChange)
+    keep_alive();   // three misses release it (abort(): held only for Detected / NoChange / SetIgnored)
 }
 
 void Engine::poll() {
@@ -1366,7 +1369,9 @@ void Engine::poll_step() {
         if (now < due_ms_) return;
         keep_alive();
         if (state_ == State::Failed) return;
-        if (state_ == State::Negotiating && now - band_ms_ >= kScpNoChangeMs && scp_unmoved(vbus)) return abort(Fail::NoChange);
+        // Flat: the charger's fault only when its set readback shows the target (the FH22 stores a 16-bit set it never applies).
+        if (state_ == State::Negotiating && now - band_ms_ >= kScpNoChangeMs && scp_unmoved(vbus))
+            return abort(std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv ? Fail::NoChange : Fail::SetIgnored);
         break;
     case Phase::VoocListen:
     case Phase::VoocRest:

@@ -1143,7 +1143,7 @@ var K2Proto = (function () {
   var FC_STATES = ["idle", "negotiating", "active", "failed"];
   var FC_FAILS = ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake",
                   "no response", "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active",
-            "no answer", "handshake ok", "detected", "acked, no change"];
+            "no answer", "handshake ok", "detected", "acked, no change", "set not taken"];
   var FC_OUTCOMES = ["-", "accepted", "rejected", "skipped"];
   var FC_OP = { status: 0, reset: 1, scan: 2, trigger: 3 };
   var FC_OP_VOOC = 4;   // vooc-monitor: inline VOOC monitor pages (k2_remote.py fc vooc), read by K2Remote.voocMonitor
@@ -8713,7 +8713,7 @@ var K2Card = (function () {
   var VERDICT = ["none", "pass", "fail", "skip"];
   var FC_FAILS = ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake",
     "no response", "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active",
-    "no answer", "handshake ok", "detected", "acked, no change"];
+    "no answer", "handshake ok", "detected", "acked, no change", "set not taken"];
   var PD_ERRS = ["ok", "no source capabilities", "bad PDO position", "above the voltage cap", "bad voltage",
     "live sink attached", "busy", "PDO advertises no current"];
   var SINK_RESULTS = ["none", "ok", "rejected", "source busy", "timeout", "no GoodCRC", "hard reset", "soft reset",
