@@ -141,7 +141,10 @@ def _xiaomi_line(rows, prev_of):
 
 
 def _params(s, prev=None, amps=True):
-    """A row's numbers: SCP / UFCS the level's volts and claimed watts ("10V 22.5W", oem_watts.chip), else step_label's."""
+    """A row's numbers: SCP / UFCS the level's volts and claimed watts ("10V 22.5W", oem_watts.chip), else step_label's.
+    The SCP sweep names its range ("sweep 4.5-12V"), never its last point's watts."""
+    if step_label.is_scp_sweep(s):
+        return "sweep" + step_label.label(s)[3:] if s.get("raw_pdo", 0) >> 16 else "sweep"
     return oem_watts.chip(s) or step_label.params(s, prev, amps=amps)
 
 
@@ -447,6 +450,7 @@ def summarize_card(c):
     for why, names in skipped.items():
         out.append(f"- {', '.join(names)}: skipped" + (f", {why}" if why else ""))
     out += _xiaomi_card_lines((c.get("deep") or {}).get("xiaomi"))
+    out += _scp_sweep_card_lines((c.get("deep") or {}).get("graphs"))
     for r in c["ranges"]:
         rng = f"- {step_label.range_protocol(r['alg'])} {step_label.range_text(r['lo_mv'], r['hi_mv'], r.get('max_ma', 0))}: "
         spread = _spread_text(r)   # v9 card: the setpoint error per passed level, e.g. ", err +10 / +20 / +8 / -12 mV"
@@ -463,6 +467,15 @@ def summarize_card(c):
             out.append(rng + (f"reached {_v(r['max_mv'])} V" if r["max_mv"] else "✓ advertised" if light else "no step measured")
                        + spread + sweep)
     return "\n".join(out)
+
+
+def _scp_sweep_card_lines(graphs):
+    """The SCP deep sweep (format 17 block): its setpoints and how many the adapter held at its floor ("set not taken", never a fail)."""
+    g = next((g for g in graphs or [] if g.get("alg") == "Scp"), None)
+    if not g:
+        return []
+    hi = g["lo_mv"] + (g["n"] - 1) * g["step_mv"]
+    return [f"- SCP sweep {_v(g['lo_mv'])}-{_v(hi)} V" + (f", {g['untaken']} set not taken" if g.get("untaken") else "")]
 
 
 def _xiaomi_card_lines(x):

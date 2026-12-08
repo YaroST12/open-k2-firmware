@@ -48,6 +48,11 @@ def is_sweep(s):
     return s["protocol"] in _PROGRAMMABLE and s.get("detail") == SWEEP_DETAIL
 
 
+def is_scp_sweep(s):
+    """The SCP deep-sweep row: one row, raw_pdo = hi << 16 | lo in mV (0 until the adapter's limits are read)."""
+    return s["protocol"] == "scp" and (s.get("sweep") is True or s.get("detail") == SWEEP_DETAIL)
+
+
 def is_full_current(s):
     """The full-current PPS row: not a hunt, asks more than a plan row's 1 A (the APDO's whole current, cable-clamped)."""
     return s["protocol"] == "pps" and PLAN_ROW_MA < s.get("request_ma", 0) <= HUNT_MA and not is_hunt(s)
@@ -126,7 +131,10 @@ def params(s, prev=None, amps=True):
 def label(s, prev=None):
     """protocol + ' ' + params ('PPS 20V 5A'), the bare protocol when there are no params. A deep-sweep row names the
     range it sweeps, not its first point: 'PPS 5-21V', 'AVS 9-20V'. A PPS sweep is split at 5 V (SWEEP_SPLIT_MV): the row
-    below it (target under 5 V) reads 'PPS 3.3-4.9V'."""
+    below it (target under 5 V) reads 'PPS 3.3-4.9V'. The SCP sweep reads 'SCP 4.5-12V', 'SCP sweep' before the limits are read."""
+    if is_scp_sweep(s):
+        w = s.get("raw_pdo", 0)
+        return f"SCP {milli(w & 0xFFFF)}-{milli(w >> 16)}V" if w >> 16 else "SCP sweep"
     if is_sweep(s):
         span = pdo_range(s.get("raw_pdo", 0)).split(" ")[0]   # '3.3-21V' (the current stays out of the badge)
         lo, _, hi = span[:-1].partition("-") if span else ("", "", "")

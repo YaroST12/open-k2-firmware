@@ -59,6 +59,13 @@ class StepLabelTest(unittest.TestCase):
         assert step_label.label(dict(pps, detail=0, target_mv=5000)) == "PPS 5V 5A"   # a plan row of the same APDO: unchanged
 
 
+    def test_the_scp_sweep_row_names_its_range(self):
+        # As test_step_label.cpp: one row, raw_pdo = hi << 16 | lo; the placeholder (0) reads "SCP sweep".
+        row = {"protocol": "scp", "pos": 0, "target_mv": 11000, "request_ma": 3000, "detail": 161, "raw_pdo": 12000 << 16 | 4500}
+        assert step_label.label(row) == "SCP 4.5-12V"
+        assert step_label.label(dict(row, raw_pdo=0)) == "SCP sweep"
+        assert step_label.label(dict(row, detail=0)) == "SCP 11V 3A"
+
     def test_hunt_rows_read_mi(self):
         row = {"protocol": "pd3x-fixed", "pos": 5, "target_mv": 20000, "request_ma": 6000, "raw_pdo": 0x6412C}
         assert step_label.is_hunt(row)

@@ -41,7 +41,7 @@ unsigned plan_total(const pd::SourceCaps& caps, unsigned cap_mv, Kind kind, Dept
         if (!want) continue;
         const auto r = point_range(p.min_mv, p.max_mv, cap_mv);
         const unsigned c = point_count(r);   // the record's cells: the budget is memory, whatever the depth
-        if (cells >= kMaxPoints) break;
+        if (cells >= kPdPoints) break;
         // The points measured: both parts of the split row, each stepped by the depth (the top point included).
         unsigned pts = 0;
         const unsigned limit = std::min<unsigned>(p.max_mv, cap_mv), wins = kind == Kind::Pps ? phone_wins(caps, cap_mv, unsigned(i + 1)) : 0u;
@@ -49,7 +49,7 @@ unsigned plan_total(const pd::SourceCaps& caps, unsigned cap_mv, Kind kind, Dept
             const auto part = part_range(r, low);
             if (!part.empty()) pts += plan_points(make_plan(depth, kind, part, limit, wins));
         }
-        const unsigned room = kMaxPoints - cells;
+        const unsigned room = kPdPoints - cells;
         total += c <= room ? pts : pts * room / c;
         cells += std::min(c, room);
     }

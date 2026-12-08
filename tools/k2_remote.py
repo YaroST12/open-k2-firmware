@@ -40,6 +40,7 @@ CMD_CHARGER_CABLE = 0x0D  # [kind, seq(2)] the cable identity of the next START 
 CMD_CHARGER_HUNT = 0x0E   # [slot] read-only: the evidence of one refused 6 A hunt row
 CMD_CHARGER_SWEEP = 0x0F  # [on(1)] the PPS deep sweep of the next charger run (off at Light/Medium; Deep turns it on)
 CMD_CHARGER_AVS_SWEEP = 0x54  # [on(1)] the AVS deep sweep of the next charger run (off at Light/Medium; Deep turns it on)
+CMD_CHARGER_SCP_SWEEP = 0x5E  # [on(1)] the SCP deep sweep of the next charger run (off at Light/Medium; Deep turns it on)
 CMD_CHARGER_SVOOC_CAP = 0x59  # [mode(1)] SuperVOOC ceiling stage of the next charger run; no payload reads mode + result
 CMD_GET_IDENTITY = 0x24  # source identity: VID/PID/bcd, SVIDs, vendor, Apple model
 CMD_DEBUG_LINK = 0x25     # debug: 1 hold the link attached, 0 detached (until the next rescan), 2 charger-test VBUS glitch
@@ -336,6 +337,7 @@ TEST_SWEEP_BIT = 1 << 31   # draft_selected bit 31 = the PPS deep sweep on (remo
 TEST_AVS_SWEEP_BIT = 1 << 30   # draft_selected bit 30 = the AVS deep sweep on (remote_proto.hpp)
 TEST_LEVEL_SHIFT = 28          # draft_selected bits 28..29 = the level of the next run (charger_test::Level)
 TEST_LEVEL_MASK = 3 << TEST_LEVEL_SHIFT
+TEST_SCP_SWEEP_BIT = 1 << 27   # draft_selected bit 27 = the SCP deep sweep on (remote_proto.hpp)
 SWEEP_DEPTHS = ["100", "200", "phone", "20"]   # ctsweep::Depth order (mV; phone = 100 mV plus 20 mV windows, PPS only)
 TEST_LEVELS = ["medium", "light", "deep"]   # charger_test::Level order: Medium 0 (the default), Light 1, Deep 2
 TEST_STATES = ["idle", "baseline", "requesting", "holding", "releasing", "done", "stopped", "unsafe", "detach charger", "initializing...",
@@ -2074,8 +2076,9 @@ def decode_charger_test(p):
         out["resumed"] = p[23] >> 6   # times this run was resumed after a reboot (saturates at 3)
         sweep = bool(draft_mask & TEST_SWEEP_BIT)   # draft bit 31: the PPS deep sweep is on (an Options flag, not a test)
         avs_sweep = bool(draft_mask & TEST_AVS_SWEEP_BIT)   # draft bit 30: the AVS deep sweep is on
+        scp_sweep = bool(draft_mask & TEST_SCP_SWEEP_BIT)   # draft bit 27: the SCP deep sweep is on
         level = (draft_mask & TEST_LEVEL_MASK) >> TEST_LEVEL_SHIFT   # draft bits 28..29: the level of the next run
-        draft_mask &= ~(TEST_SWEEP_BIT | TEST_AVS_SWEEP_BIT | TEST_LEVEL_MASK)
+        draft_mask &= ~(TEST_SWEEP_BIT | TEST_AVS_SWEEP_BIT | TEST_LEVEL_MASK | TEST_SCP_SWEEP_BIT)
         run_level = (run_mask & TEST_LEVEL_MASK) >> TEST_LEVEL_SHIFT   # run bits 28..29: the level the run in hand ran at
         dpdm_bits = run_mask >> 30   # run bits 30..31: the D+/D- check of this attach (0 on older firmware; 3 is no word)
         run_mask &= ~(TEST_LEVEL_MASK | 3 << 30)
@@ -2083,7 +2086,7 @@ def decode_charger_test(p):
                 or stage >= len(TEST_STAGES) or p[39] & 15 > 11:
             raise FrameError("invalid charger-test selection or evidence")
         out["selection"] = {"run_mask": run_mask, "configured_mask": draft_mask, "pps_sweep": sweep,
-                            "avs_sweep": avs_sweep, "level": TEST_LEVELS[level], "run_level": TEST_LEVELS[run_level],
+                            "avs_sweep": avs_sweep, "scp_sweep": scp_sweep, "level": TEST_LEVELS[level], "run_level": TEST_LEVELS[run_level],
                             "run": [a for i, a in enumerate(TEST_ALGORITHMS) if run_mask & (1 << i)],
                             "configured": [a for i, a in enumerate(TEST_ALGORITHMS) if draft_mask & (1 << i)]}
         out["stage"] = TEST_STAGES[stage]
@@ -2134,8 +2137,8 @@ def decode_charger_test(p):
             kind = pdo >> 30
             protocol = "pd-fixed" if kind == 0 else ("pd-avs" if flags & 2 else "pd-pps") if kind == 3 else "pd-other"
         detail_reason = "none"
-        if flags & 0x20 and group == 0:
-            # a deep-sweep row: the detail byte is the recorded point count, not a code (remote_proto.hpp)
+        if flags & 0x20:
+            # a deep-sweep row (PD or SCP): the detail byte is the recorded point count, not a code (remote_proto.hpp)
             detail_reason = f"deep sweep ({detail} points)"
         elif why == TEST_REASONS.index("transition check") and group == 0:   # the detail is the flag bits, not a code
             detail_reason = step_label.prog_check_text(detail) or "none"
@@ -2432,6 +2435,13 @@ def charger_avs_sweep(link, on):
     return bool(p[0])
 
 
+def charger_scp_sweep(link, on):
+    """Turn the SCP deep sweep of the next charger-test run on or off (the level sets it: on at Deep)."""
+    p = link.call(CMD_CHARGER_SCP_SWEEP, bytes([1 if on else 0])).payload
+    _need(p, 1, "charger scp sweep")
+    return bool(p[0])
+
+
 SVOOC_CAP_MODES = ["off", "on", "usb-a"]
 SVOOC_CAP_ENDS = ["not run", "refused", "no adapter", "aborted", "cap", "judged", "cancelled", "stopped"]
 SVOOC_CAP_NOTE = ("the highest 0x86 word the K2 asked for while the adapter kept the session going (100 mA per count): "
@@ -2518,6 +2528,10 @@ def cmd_charger_sweep(link, a):
 
 def cmd_charger_avs_sweep(link, a):
     return {"avs_sweep": charger_avs_sweep(link, a.state == "on")}
+
+
+def cmd_charger_scp_sweep(link, a):
+    return {"scp_sweep": charger_scp_sweep(link, a.state == "on")}
 
 
 def cmd_charger_level(link, a):
@@ -6781,7 +6795,7 @@ COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd
             "pd": cmd_pd, "identify-device": cmd_identify_device, "pd-reread": cmd_pd_reread, "apple-read": cmd_apple_read,
             "stop": cmd_stop, "lease": cmd_lease, "store": cmd_store, "blackbox": cmd_blackbox, "transcap": cmd_transcap,
             "diagnose": cmd_diagnose, "cable-r": cmd_cable_r, "ufcs": cmd_ufcs, "pd-stress": cmd_pd_stress, "pd-limit": cmd_pd_limit, "pd-spec": cmd_pd_spec, "loop-probe": cmd_loop_probe, "battery": cmd_battery, "lab": cmd_lab, "charger-legacy-tune": cmd_charger_legacy_tune, "qrtest": cmd_qrtest, "charger-test": cmd_charger_test, "charger-units": cmd_charger_units,
-            "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-level": cmd_charger_level, "charger-sweep-depth": cmd_charger_sweep_depth, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
+            "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-scp-sweep": cmd_charger_scp_sweep, "charger-level": cmd_charger_level, "charger-sweep-depth": cmd_charger_sweep_depth, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
             "mi-cable-auth": cmd_mi_cable_auth, "mi-sink-key": cmd_mi_sink_key,
             "twin": cmd_twin, "fs": cmd_fs}
 
@@ -6857,6 +6871,9 @@ def build_parser():
         cs = sub.add_parser(name, help=f"turn the {what} deep sweep of the NEXT charger run on or off "
                             f"(every 100 mV across each APDO, 1 A; {how})")
         cs.add_argument("state", choices=["on", "off"])
+    cs = sub.add_parser("charger-scp-sweep", help="turn the SCP deep sweep of the NEXT charger run on or off (the adapter's listed "
+                        "range from 4.5 V, the sweep depth's step, no load; off at Light and Medium; Deep turns it on)")
+    cs.add_argument("state", choices=["on", "off"])
     sv = sub.add_parser("charger-svooc-cap", help="SuperVOOC ceiling stage of the NEXT charger run (no argument: read the mode and "
                         "the latest result). on = needs the guards to pass; usb-a is accepted and runs as on (the charger test "
                         "waives nothing; the Review START hint asks for an empty other port). "

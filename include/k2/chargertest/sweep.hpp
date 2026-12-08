@@ -25,13 +25,17 @@
 
 namespace k2::ctsweep {
 
-// A point plan per range kind; the AVS sweep (100 mV is the AVS Request granularity) reuses the PPS one.
-enum class Kind : uint8_t { Pps, Avs };
+// A point plan per range kind; the AVS sweep (100 mV is the AVS Request granularity) reuses the PPS one. Scp: the SCP adapter's
+// listed range (ROADMAP "SCP deep sweep"), 16-bit set in mV: 100 mV, 20 mV at Step20, no phone windows.
+enum class Kind : uint8_t { Pps, Avs, Scp };
 inline constexpr unsigned kStepMv = 100;      // every 100 mV across the range (the PPS quantum is 20 mV)
 inline constexpr unsigned kSweepMa = 1000;    // 1 A per point, clamped by point_ma() to the offer and the cable
 // All APDOs of one plan together: the record is one int16 error per point, kMaxPoints * 2 B, no heap. A plan that
-// would exceed it sweeps fewer APDOs (plan_total counts the same budget), so the Tests-list count and the plan agree.
-inline constexpr unsigned kMaxPoints = 640;
+// would exceed kPdPoints sweeps fewer APDOs (plan_total counts the same budget), so the Tests-list count and the plan agree.
+// The SCP sweep has its own kScpPoints cells on top (3.0-20.0 V at 100 mV), so a full PD list never starves it.
+inline constexpr unsigned kPdPoints = 640;
+inline constexpr unsigned kScpPoints = 171;
+inline constexpr unsigned kMaxPoints = kPdPoints + kScpPoints;
 inline constexpr unsigned kMaxRows = 12;      // one result row per APDO part (a PPS sweep is two, split at 5 V); the card keeps at most 4 ranges
 
 // Sweep depth (Settings "Sweep depth"): how finely the deep sweeps step. The record stays one error per 100 mV cell whatever the
@@ -68,6 +72,7 @@ inline constexpr unsigned kWinMv[kWinCount][2] = {{6800, 11000}, {12500, 19000}}
 // A depth's step at a setpoint (wins = bit per kWin window this APDO sweeps finely).
 constexpr unsigned depth_step(Depth d, Kind k, unsigned wins, unsigned mv) {
     if (d == Depth::Step200) return 200;
+    if (k == Kind::Scp) return d == Depth::Step20 ? kFineMv : kStepMv;
     if (k != Kind::Pps) return kStepMv;
     if (d == Depth::Step20) return kFineMv;
     if (d == Depth::Phone)
@@ -179,6 +184,7 @@ struct Summary {
     // by this and a fold of any depth stays amber (user decision 2026-11-16). worst_err above stays the whole record's.
     uint16_t track_err_mv = 0;
     bool out_of_band = false;    // some recorded point sat outside the row's band (steady, still recorded)
+    uint16_t untaken = 0;        // SCP: points the adapter held elsewhere ("set not taken": its floor), no cell, no fail
 };
 Summary summarize(std::span<const int16_t> err, unsigned lo_mv);
 // Two segments in setpoint order, each from its own first setpoint: the low part of a split sweep, then the part from 5 V up.

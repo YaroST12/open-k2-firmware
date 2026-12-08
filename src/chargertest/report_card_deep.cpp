@@ -109,7 +109,7 @@ MiSection mi_of(std::span<const ct::Step> steps, const ct::Evidence& ev) {
 
 namespace {
 // Leaves `r` at the block's tail (the Xiaomi section, then the step) past the header, SVOOC, spec and sweep parts; false when it does not parse.
-bool skip_to_tail(BitR& r) {
+bool skip_to_tail(BitR& r, ScpGraph* scp = nullptr) {
     const bool has_spec = r.get(1), has_sv = r.get(1);
     const unsigned mask = r.get(kMaxRanges);
     if (has_sv) r.skip(kSvoocBits);
@@ -137,6 +137,18 @@ bool skip_to_tail(BitR& r) {
         r.skip(3);
         r.skip(bucket_count(n) * kBucketBits);
     }
+    if (scp) *scp = {};
+    if (!r.bad && r.nbits - r.pos >= kScpHeadBits) {   // v17: the SCP section, told by its mark
+        BitR p = r;
+        if (p.get(5) == kScpMark) {
+            r = p;
+            const unsigned lo = r.get(9), n = r.get(kSpanBits);
+            r.skip(3);
+            const unsigned untaken = r.get(8);
+            r.skip(bucket_count(n) * kBucketBits);
+            if (scp && !r.bad) *scp = {true, lo * 100u, lo * 100u + (n ? n - 1u : 0u) * ctsweep::kStepMv, n, untaken};
+        }
+    }
     return !r.bad;
 }
 }  // namespace
@@ -155,6 +167,13 @@ ctsweep::Depth read_depth(std::span<const std::uint8_t> blob) {
         left = r.nbits - r.pos;
     }
     return left == kDepthBits ? ctsweep::Depth(r.get(kDepthBits)) : ctsweep::Depth::Step100;
+}
+
+ScpGraph read_scp(std::span<const std::uint8_t> blob) {
+    ScpGraph g;
+    if (!blob_valid(blob)) return g;
+    BitR r{blob.data() + 2, blob_bits(blob)};
+    return skip_to_tail(r, &g) ? g : ScpGraph{};
 }
 
 MiSection read_mi(std::span<const std::uint8_t> blob) {
@@ -191,8 +210,10 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
         hi[i] = sweep.find(c.range[i].alg, c.range[i].pos, false);
         if (lo[i] || hi[i]) mask |= 1u << i;
     }
+    const ctsweep::RowView* scp = nullptr;   // the SCP deep sweep: one row, its own section
+    for (const auto& rw : sweep.rows) if (deep && rw.alg == std::uint8_t(ct::Algorithm::Scp)) scp = &rw;
     const MiSection mi = mi_of(steps, ev);
-    if (!has_sv && !mask && !mi.chain) return 0;
+    if (!has_sv && !mask && !scp && !mi.chain) return 0;
 
     std::memset(out.data(), 0, kMaxBlob);
     BitW w{out.data() + 2};
@@ -217,6 +238,17 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
             w.put(bk.mean, 8); w.put(bk.down, 4); w.put(bk.up, 4);
         }
     }
+    if (scp) {
+        const unsigned n = std::min<unsigned>(scp->hi_mv >= scp->lo_mv ? (scp->hi_mv - scp->lo_mv) / ctsweep::kStepMv + 1u : 1u, (1u << kSpanBits) - 1u);
+        const Seg a = seg_of(scp, sweep.points);
+        const unsigned sc = choose_scale(a, {}, scp->lo_mv, n);
+        w.put(kScpMark, 5); w.put(std::min<unsigned>(scp->lo_mv / 100u, 511), 9); w.put(n, kSpanBits); w.put(sc, 3);
+        w.put(std::min<unsigned>(scp->sum.untaken, 255), 8);
+        for (unsigned k = 0, nb = bucket_count(n); k < nb; ++k) {
+            const Bucket bk = bucket(a, {}, scp->lo_mv, n, k, sc);
+            w.put(bk.mean, 8); w.put(bk.down, 4); w.put(bk.up, 4);
+        }
+    }
     if (mi.chain) {
         w.put(mi.chain, 5); w.put(mi.n, 3);
         for (unsigned k = 0; k < mi.n; ++k) {
@@ -225,7 +257,7 @@ std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evid
             w.put(x.mv, 9); w.put(x.ma, 7); w.put(x.verdict, 3); w.put(x.reason, 6);
         }
     }
-    if (mask && depth != ctsweep::Depth::Step100) w.put(unsigned(depth), kDepthBits);
+    if ((mask || scp) && depth != ctsweep::Depth::Step100) w.put(unsigned(depth), kDepthBits);
     out[0] = static_cast<std::uint8_t>(w.pos & 0xFFu);
     out[1] = static_cast<std::uint8_t>(w.pos >> 8);
     return 2u + (w.pos + 7u) / 8u;

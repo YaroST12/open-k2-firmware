@@ -168,6 +168,8 @@
 .k-rg-row { display: grid; grid-template-columns: var(--k-rg-label, 76px) minmax(0, 1fr); border-top: 1px solid var(--k-rule); }
 .k-rg-row:first-child { border-top: 0; }
 .k-rg-row.k-sec { display: grid; background: none; border-top: 2px solid var(--k-rule); }   /* not the .k-sec section box */
+.k-mk-pass { color: var(--k-ok); } .k-mk-partial { color: var(--k-caution); } .k-mk-fail { color: var(--k-error); }
+.k-rg-s { margin-left: 6px; color: var(--k-dim); }   /* the SCP sweep's "S" after the unit label, as the K2's kSweepGap + mark */
 .k-rg-label { padding: 6px 8px 0 0; text-align: right; font-size: 12px; line-height: 14px; color: var(--k-dim); white-space: nowrap;
               border-right: 1px solid var(--k-rule); }
 .k-rg-cells { display: grid; grid-template-columns: repeat(var(--k-n, 5), minmax(0, 1fr)); gap: 1px;
@@ -1079,7 +1081,7 @@ var K2Proto = (function () {
   var FACTORY_WIPE_MAGIC = [0x57, 0x49, 0x50, 0x45];   // "WIPE", u32 0x45504957 little endian (kFactoryWipeMagic)
   var CMD = { PING: 1, BUTTON: 2, GET_STATE: 3, GET_PDOS: 4, GET_EMARKER: 5, ACTION: 6, SET_PAGE: 7,
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
-              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
+              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, CHARGER_SCP_SWEEP: 0x5E, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
               IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E,
               STORE: 0x60, CDC_STREAM: 0x2C,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
@@ -1311,14 +1313,15 @@ var K2Proto = (function () {
       var ppsSweep = draft >= 0x80000000;   // draft bit 31: the PPS deep sweep is on (an Options flag, not a test)
       var avsSweep = !!(draft & 0x40000000);   // draft bit 30: the AVS deep sweep is on
       var level = (draft >>> 28) & 3;           // draft bits 28..29: the level of the next run (charger_test::Level)
-      draft = draft & 0x0FFFFFFF;
+      var scpSweep = !!(draft & 0x08000000);   // draft bit 27: the SCP deep sweep is on
+      draft = draft & 0x07FFFFFF;
       var runLevel = (runMask >>> 28) & 3;      // run bits 28..29: the level the run in hand ran at
       var dpdm = ["unknown", "open", "short"][runMask >>> 30];   // run bits 30..31: the D+/D- check of this attach (0 on older firmware; 3 is no word)
       runMask = (runMask & 0x0FFFFFFF) >>> 0;
       wire = p[23] & 3;
       if (dpdm === undefined || (runMask | draft) & ~TEST_ALL || level >= TEST_LEVELS.length || runLevel >= TEST_LEVELS.length || stage >= TEST_STAGES.length || (p[39] & 15) > 11)
         throw new FrameError("invalid charger-test selection or evidence");
-      out.selection = { run_mask: runMask, configured_mask: draft, pps_sweep: ppsSweep, avs_sweep: avsSweep, level: TEST_LEVELS[level], run_level: TEST_LEVELS[runLevel],
+      out.selection = { run_mask: runMask, configured_mask: draft, pps_sweep: ppsSweep, avs_sweep: avsSweep, scp_sweep: scpSweep, level: TEST_LEVELS[level], run_level: TEST_LEVELS[runLevel],
                         run: TEST_ALGORITHMS.filter(function (_, i) { return runMask & (1 << i); }),
                         configured: TEST_ALGORITHMS.filter(function (_, i) { return draft & (1 << i); }) };
       out.stage = TEST_STAGES[stage];
@@ -1373,7 +1376,7 @@ var K2Proto = (function () {
       var row = { index: index, group: TEST_GROUPS[group], protocol: protocol, pos: pos,
                   target_mv: target, request_ma: request,
                   measured_mv: measured, result: TEST_RESULTS[verdict], reason: TEST_REASONS[why],
-                  detail: detail, detail_reason: flags & 32 && group === 0 ? "deep sweep (" + detail + " points)" :
+                  detail: detail, detail_reason: flags & 32 ? "deep sweep (" + detail + " points)" :   // a PD or SCP sweep row
                     group === 0 && why === TEST_REASONS.indexOf("transition check") ? (progCheckText(detail) || "none") :
                     group === 0 && EPR_DETAILS[detail] ? EPR_DETAILS[detail] :
                     group === 0 && detail === 161 ? "deep sweep" :   // older firmware: kDetailSweep marker, no flag bit
@@ -4637,7 +4640,9 @@ var K2Kit = (function () {
     lines.forEach(function (ln) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
       out += '<div class="k-rg-row' + (ln.section ? " k-sec" : "") + (runs.length ? " k-two" : "") + '">' +
-        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) : esc(ln.label || "")) + "</div>" +
+        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) :
+        ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)
+        : esc(ln.label || "")) + "</div>" +
         '<div class="k-rg-cells" style="--k-n:' + Math.max(cells.length, 1) + '">';
       cells.forEach(function (c, i) { out += verdictCellHtml(c, "grid-column:" + (i + 1)); });
       runs.forEach(function (r) {
@@ -5704,6 +5709,10 @@ var CtGrid = (function () {
     return a ? rangeText(a.lo, a.hi, a.ma) : "";
   }
   function label(s, prev) {
+    if (s.protocol === "scp" && (s.detail === SWEEP_DETAIL || s.sweep === true)) {   // the SCP sweep: raw_pdo = hi << 16 | lo, 0 before the limits
+      var w = (s.raw_pdo || 0) >>> 0;
+      return w >>> 16 ? "SCP " + milli(w & 0xFFFF) + "-" + milli(w >>> 16) + "V" : "SCP sweep";
+    }
     if (isSweep(s)) {
       var span = pdoRange(s.raw_pdo || 0).split(" ")[0];
       return protocolWord(s) + (span ? " " + span : "");
@@ -5726,7 +5735,8 @@ var CtGrid = (function () {
   }
   function norm(r, i) {
     return { i: r.index !== undefined ? r.index : i, alg: algOf(r), mv: r.target_mv || 0, pdo: (r.raw_pdo || 0) >>> 0, pos: r.pos || 0,
-             result: r.result, reason: r.reason || "none", detail: r.detail || 0, hunt: isHunt(r), sweep: isSweep(r), raw: r };
+             result: r.result, reason: r.reason || "none", detail: r.detail || 0, hunt: isHunt(r), sweep: isSweep(r), raw: r,
+             scpSweep: algOf(r) === "scp" && (r.detail === SWEEP_DETAIL || r.sweep === true) };
   }
   // A pass the run marked a caution (result_layout caution): a voltage fold, a step walk the source did not follow at its quantum
   // (the detail is the measured move in mV, 0 = ignored) or a transition that broke a spec limit (the detail is progcheck's flag bits).
@@ -5941,11 +5951,11 @@ var CtGrid = (function () {
       // QC3B climbs to 20 V first; its chips read low to high like every row (result_layout.cpp legacy_row)
       var order = a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
       order.forEach(function (x) {
-        if (x.alg !== a || !x.mv || seen[x.mv]) return;
+        if (x.alg !== a || !x.mv || x.scpSweep || seen[x.mv]) return;   // the SCP sweep is the label's mark, never a level chip
         seen[x.mv] = true;
         var hsOk = false, detected = false, classA = false, t = tally(), at = [];
         steps.forEach(function (y) {
-          if (y.alg !== a || y.mv !== x.mv) return;
+          if (y.alg !== a || y.mv !== x.mv || y.scpSweep) return;
           at.push(y);
           classA = classA || (y.result === "skip" && y.reason === "Class A only (12 V max)");
           hsOk = hsOk || (y.result === "pass" && y.detail === 14);
@@ -5959,6 +5969,12 @@ var CtGrid = (function () {
         else c = chip(row, oemChip(x.raw) || (a === "ufcs" ? ufcsLevel(x.raw) : params(x.raw)), tone, at, x.mv);   // SCP / UFCS: watts
         if (classA && !t.pass && !failed) c.note = "Class A";
       });
+      // The SCP deep sweep (result_layout scp_sweep_mark): once it ran, the label wears the "S" in its tone (a pass with a caution amber).
+      var sw = a === "scp" ? steps.filter(function (s) { return s.scpSweep && s.result !== "skip"; })[0] : null;
+      if (sw) {
+        row.mark = sw.result === "fail" ? "fail" : sw.result === "pass" ? (isCaution(sw) ? "partial" : "pass") : "pending";
+        row.markStep = sw.i;
+      }
     }
     // The deep sweep's range: the APDO's window, capped at the meter and on the step grid (20 mV), the APDO's own when that leaves nothing.
     function sweepRange(a, pos) {
@@ -6091,7 +6107,8 @@ var CtGrid = (function () {
                                    !!r.alg && !cur.hunt && !cur.sweep && r.alg === cur.alg;
           if (!owns) continue;
           var pend = r.chips.filter(function (c) { return !c.word && c.tone === "pending"; });
-          var pick = pend.filter(function (c) { return r.pd && isRange(cur.alg) ? c.alg === cur.alg && c.mv === cur.pos : !c.alg && c.mv === cur.mv; })[0] || pend[0];
+          var want = cur.scpSweep ? 5000 : cur.mv;   // the SCP sweep has no cell: the dot rests on the closing 5V cell (as the K2)
+          var pick = pend.filter(function (c) { return r.pd && isRange(cur.alg) ? c.alg === cur.alg && c.mv === cur.pos : !c.alg && c.mv === want; })[0] || (cur.scpSweep ? null : pend[0]);
           if (pick) dot = pick;
         }
       }
@@ -6158,6 +6175,7 @@ var CtGrid = (function () {
         var rc = pl.cells.filter(function (c) { return c.kind && !c.word; })[0];
         var line = { label: pl.head ? r.label : "", kind: rc && BADGE[rc.kind] ? BADGE[rc.kind] : BADGE[r.label], section: pl.head && brk, cells: pl.cells.map(function (c) { return cellOf(c, c === kc); }) };
         if (pl.head && r.label === "Xiaomi") line.fc = "MI";
+        if (pl.head && r.mark) { line.mark = r.mark; line.markStep = r.markStep; }
         if (kc) {
           line.label = kc.kind;
           line.kind = BADGE[kc.kind];
@@ -7120,7 +7138,7 @@ var K2Report = (function () {
     var w = n ? 414 : gs.length === 1 ? 760 : gs.length === 2 ? 480 : 340;
     return sec("Sweep error", "mV, limits 100 / 300", '<div class="' + cls + '">' + gs.map(function (g) {
       var hi = g.lo_mv + (g.n - 1) * g.step_mv;
-      return '<div class="k-stk">' + hint((g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
+      return '<div class="k-stk">' + hint((g.alg === "Scp" ? "SCP" : g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
         errBandSvg({ data: g, limits: [100, 300] }, w, 150) + "</div></div>";
     }).join("") + "</div>");
   }
@@ -7335,6 +7353,7 @@ var K2Report = (function () {
       var pd = s.group === 0 && s.pos > 0, kind = s.alg === 4 ? "pps" : s.alg === 3 || s.alg === 19 ? "avs" : "fixed";
       var r = { verdict: VERD[s.verdict] || "none", label: ALG[s.alg] || "unit " + s.alg, pos: s.pos || "", mv: s.mv, meas_mv: s.measured_mv, ma: s.ma, pdo: s.pdo,
                 reason: (reasons && reasons[s.reason]) || "" };
+      if (wire[i] && wire[i].sweep && s.group === 6) r.label = G().stepLabel(wire[i]);   // "SCP 4.5-12V"
       if (pd) r.rdo = rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
       Object.assign(r, stepExtras(wire, i, deepMi));
       if (neverOffered(wire[i])) { r.verdict = "none"; r.reason = "not offered"; }   // dim "not offered" as on the K2, never a skip
@@ -7353,7 +7372,7 @@ var K2Report = (function () {
   function cardWireRows(steps) {
     var p = P();
     return (steps || []).map(function (s, i) {
-      var sweep = s.group === 0 && PPS_ALGS.indexOf(s.alg) >= 0 && s.detail === SWEEP_MARK;
+      var sweep = (s.group === 0 && PPS_ALGS.indexOf(s.alg) >= 0 || s.group === 6 && s.alg === 10) && s.detail === SWEEP_MARK;   // PPS / AVS or SCP sweep
       var flags = (s.flags & 3) | (Math.min(s.tries || 0, 7) << 2) | (sweep ? 32 : 0) | (s.flags & 4 ? 64 : 0);
       return p.testRow(true, i, s.alg, s.pos, flags, s.mv, s.ma, s.measured_mv, s.verdict, s.reason, s.detail, s.pdo >>> 0, 0);
     });
@@ -8293,6 +8312,8 @@ var K2Deep = (function () {
   var UNSEEN = -4096;         // the unseen value of the 13-bit signed cell
   var SPEC_CELLS = 27;        // specsec::kCellsV1: the cells of forms 27 / 28 (format 15's forms 29 / 30 add the PDO order)
   var FORMS = {27: [27, false], 28: [27, true], 29: [28, false], 30: [28, true]};   // form -> [cells, each range's word follows]
+  var SCP_MARK = 31;          // report_card::deep::kScpMark (format 17): the SCP sweep section's mark, no Xiaomi chain code
+  var SCP_HEAD_BITS = 5 + 9 + 10 + 3 + 8;   // kScpHeadBits
   var FORM_EXT = 31;          // report_card::deep::kSpecFormExt (format 16): the cell count u6 and the ranges bit follow the form
 
   // [key, label, unit, where the worst value came from]: 0 = a transition (PDO pair, or an APDO move when b is a level), 1 = an
@@ -8562,18 +8583,28 @@ var K2Deep = (function () {
         endName === "refused" ? nameOf(STARTS, swhy) : null, unconfirmed: !!unconfirmed, tally: tally, cells: cells};
       if (withRanges) { var sr = decodeSpecRanges(r); out.spec.split = sr.split; out.spec.ranges = sr.ranges; }
     }
-    var graphs = [];
-    for (i = 0; i < MAX_RANGES; i++) {
-      if (!((mask >> i) & 1)) continue;
-      var lo = r.get(9), n = r.get(10), sc = r.get(3);
-      var e = Math.pow(2, sc), nb = Math.min(BUCKETS, n), buckets = [];
+    function bucketsOf(n, e) {
+      var nb = Math.min(BUCKETS, n), buckets = [];
       for (var k = 0; k < nb; k++) {
         var m = r.sget(8), dn = r.get(4), up = r.get(4);
         buckets.push(m === -128 ? null : {mean_mv: m * e, min_mv: (m - dn) * e, max_mv: (m + up) * e});
       }
-      var g = {range: i, lo_mv: lo * 100, n: n, step_mv: 100, unit_mv: e, buckets: buckets};
+      return buckets;
+    }
+    var graphs = [];
+    for (i = 0; i < MAX_RANGES; i++) {
+      if (!((mask >> i) & 1)) continue;
+      var lo = r.get(9), n = r.get(10), sc = r.get(3), e = Math.pow(2, sc);
+      var g = {range: i, lo_mv: lo * 100, n: n, step_mv: 100, unit_mv: e, buckets: bucketsOf(n, e)};
       if (ranges && i < ranges.length) g.alg = ranges[i].alg;
       graphs.push(g);
+    }
+    if (nbits - r.pos >= SCP_HEAD_BITS) {   // format 17: the SCP sweep, the block's 5th range, told by its mark
+      var at = r.pos;
+      if (r.get(5) === SCP_MARK) {
+        var slo = r.get(9), sn = r.get(10), ssc = r.get(3), untaken = r.get(8), se = Math.pow(2, ssc);
+        graphs.push({range: MAX_RANGES, lo_mv: slo * 100, n: sn, step_mv: 100, unit_mv: se, buckets: bucketsOf(sn, se), alg: "Scp", untaken: untaken});
+      } else r.pos = at;
     }
     if (graphs.length) out.graphs = graphs;
     // Bits, not the padded bytes: the two-bit step tail (none = 100 mV) must not read as a byte's 8.
@@ -8693,7 +8724,7 @@ var K2Card = (function () {
   var V10_PAYLOAD = 250;  // format 10 payload
   var UFCS_AT = 178;      // format 6: 4 modes of u24 (lo 100 mV 8 bits, hi 100 mV 9 bits, current in 50 mA 7 bits); hi 0 = unused
   var MAX_UFCS = 4;
-  var FORMAT = 16;        // the newest card format this file reads (16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
+  var FORMAT = 17;        // the newest card format this file reads (17 = the Deep block may carry the SCP sweep section; 16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
   var MAX_RANGES = 4;
   var RECORD_MAGIC = 0xA6;
   var MAX_UNPACKED = 4096;
@@ -9529,7 +9560,7 @@ var K2Card = (function () {
     return have.filter(function (g) { return g.verdict === "pass"; })[0] || have.filter(function (g) { return g.verdict === "fail"; })[0] || have[0] || null;
   }
   var CLAIM_TONE = {claimed: "noted", "not reached": "", "not tested": "skip"};
-  var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS"};
+  var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS", "Scp": "SCP"};
 
   function rangeName(alg) { return RANGE_NAMES[alg] || alg; }
 
@@ -9828,6 +9859,7 @@ var K2Card = (function () {
       rows.push(row("Error band", signed(s.min_mv) + " to " + signed(s.max_mv), tone),
         row("Largest mean", signed(s.worst_mv) + " near " + volts(s.worst_at_mv)));
     } else rows.push(row("Error band", "no data"));
+    if (g.untaken) rows.push(row("Set not taken", g.untaken + " setpoints", "skip"));   // the SCP sweep: held at the adapter's floor, never a fail
     rows.push(row("Resolution", g.buckets.length + " buckets, error to " + g.unit_mv + " mV"));
     return {title: rangeName(g.alg || "range " + (g.range + 1)) + " sweep error", tone: tone, rows: rows,
       graph: {data: g, limits: [ERR_OK_MV, ERR_CAUTION_MV]}};
@@ -10639,7 +10671,8 @@ var K2CardSteps = (function () {
       return (v & (1 << (n - 1))) ? v - (1 << n) : v;
     }
 
-    if (get(3) !== 1) return null;
+    var ver = get(3);
+    if (ver !== 1 && ver !== 2) return null;   // 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV)
     var n = get(7);
     var nw = get(4);
     if (nw > 15) return null;
@@ -10665,7 +10698,7 @@ var K2CardSteps = (function () {
         var cont = get(1);
         var avs = get(1);
         var hunt = get(1);
-        if ((grp === 0 || grp === 10) && wb) {
+        if ((grp === 0 || grp === 10 || (ver >= 2 && grp === 6)) && wb) {
           var wi = get(wb);
           pdo = (wi > 0 && wi <= nw) ? words[wi - 1] : 0;
         }

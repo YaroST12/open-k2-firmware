@@ -320,6 +320,8 @@ struct Options {
     bool pps_sweep = false;
     // The AVS deep sweep (ROADMAP "AVS deep sweep"): its own flag next to the PPS one, opt-in (off in the default run).
     bool avs_sweep = false;
+    // The SCP deep sweep (ROADMAP "SCP deep sweep"): the SCP adapter's listed range, one row; on at Deep like the PD sweeps.
+    bool scp_sweep = false;
     // How finely the deep sweeps step (Settings "Sweep depth", sweep.hpp Depth). Journaled in the meta byte; Step100 = 0 on every wire.
     ctsweep::Depth sweep_depth = ctsweep::Depth::Step100;
     // The SVOOC ceiling stage (svooc_ceiling.hpp): opt-in like the sweeps, never in a preset. On = after a detected VOOC family
@@ -347,7 +349,7 @@ struct Options {
 // the retired waiver and runs as On).
 constexpr Options with_level(Options o, Level l) {
     o.level = l;
-    o.pps_sweep = o.avs_sweep = l == Level::Deep;
+    o.pps_sweep = o.avs_sweep = o.scp_sweep = l == Level::Deep;
     if (l == Level::Light) o.svooc_cap = svooc_ceiling::Mode::Off;
     else if (o.svooc_cap == svooc_ceiling::Mode::Off) o.svooc_cap = svooc_ceiling::Mode::On;
     return o;
@@ -381,10 +383,19 @@ constexpr bool is_step_walk(const Step& s) {
     return s.group == Group::Pd && (kPpsAlgorithms & bit(s.algorithm)) && s.detail == kDetailStepWalk &&
            (s.verdict == Verdict::Pending || s.verdict == Verdict::Running);
 }
-// True when `s` is a deep-sweep row (one per APDO part, ctsweep::part_range; the points live in the Runner's sweep record, not as rows).
-constexpr bool is_sweep(const Step& s) {
+// True when `s` is a PD deep-sweep row (one per APDO part, ctsweep::part_range; the points live in the Runner's sweep record, not as rows).
+constexpr bool is_pd_sweep(const Step& s) {
     return s.group == Group::Pd && (kPpsAlgorithms & bit(s.algorithm)) && s.detail == kDetailSweep;
 }
+// The SCP deep sweep row: its range rides Step::pdo as hi_mv << 16 | lo_mv (0 = a placeholder until the adapter's limits are read).
+constexpr bool is_scp_sweep(const Step& s) { return s.group == Group::Scp && s.detail == kDetailSweep; }
+constexpr bool is_sweep(const Step& s) { return is_pd_sweep(s) || is_scp_sweep(s); }
+constexpr uint32_t scp_sweep_word(unsigned lo_mv, unsigned hi_mv) { return uint32_t(hi_mv) << 16 | uint32_t(lo_mv & 0xFFFFu); }
+// A sweep row's advertised span (mV): the APDO's min..max, or the SCP row's own range. {0, 0} = an SCP placeholder.
+struct SweepSpan { unsigned lo = 0, hi = 0; };
+SweepSpan sweep_span(const Step& s);
+// The SCP sweep's points at depth d before the adapter's limits are read: 4.5 V up to the fixed rows' 11 V, capped (Tests list, estimate).
+unsigned scp_sweep_points(ctsweep::Depth d, unsigned cap_mv);
 // The Xiaomi unit (SVID 0x2717): one chain row, planned last of the Pd unit, that waits for the sink's auth chain and diffs the list
 // re-announced after it against the list before it (mi_unlock::diff); each raised or new PDO then gets a mode row right behind it,
 // asking that PDO at its new level (mi_unlock::test_point) like any PD row. Both ride Step::hunt (journal bit 4, Step stays 20 B).
@@ -400,7 +411,10 @@ bool in_pass_band(const Step& s, int mv, int from_mv = 0, int prev_mv = 5000);
 PassBand step_band(std::span<const Step> steps, size_t index);
 // Which part of its APDO a sweep row covers: below ctsweep::kSplitMv (the PdLow row) or from it up. The row's mv is its first
 // setpoint until it closes and the setpoint of its peak after; both stay on the row's side of the split.
-constexpr bool sweep_low(const Step& s) { return s.mv && s.mv < ctsweep::kSplitMv; }
+constexpr bool sweep_low(const Step& s) {   // an SCP sweep is one row keyed by its range's lo (its mv ends at the peak's setpoint)
+    const unsigned mv = is_scp_sweep(s) ? (s.pdo & 0xFFFFu) : s.mv;
+    return mv && mv < ctsweep::kSplitMv;
+}
 // The setpoints a sweep row walks: its part of the APDO's point range, capped at cap_mv (monitor ceiling, cable limit).
 ctsweep::PointRange sweep_range(const Step& s, unsigned cap_mv);
 // The row's point sequence at a depth (the phone windows need the source's list for their APDO choice).
@@ -1141,6 +1155,7 @@ private:
     ctsweep::Plan sweep_plan_ K2_BSS_ZERO;
     uint16_t sweep_pts_ K2_BSS_INIT(0), sweep_prev_mv_ K2_BSS_INIT(0), sweep_prev_lv_ K2_BSS_INIT(0), sweep_resume_mv_ K2_BSS_INIT(0);
     bool sweep_refining_ K2_BSS_INIT(false), sweep_refined_ K2_BSS_INIT(false);
+    uint16_t sweep_untaken_ K2_BSS_INIT(0);   // SCP sweep points the adapter did not take (Summary::untaken)
     pd::TrackScan sweep_scan_;
     ctsweep::Refiner sweep_ref_;
     ctsweep::Summary sweep_off_ K2_BSS_ZERO;   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
@@ -1148,6 +1163,7 @@ private:
     void sweep_ask(const Input&, const Step&, unsigned mv);   // the Request of one point (or step-back point) through the gate
     bool sweep_settled(const Input&) const;   // the point's early close: steady for kSweepSettleMs since PS_RDY
     [[gnu::noinline]] void sweep_point(const Input&, const Step&);   // one granted point: record it, ask the next or finish the row
+    void sweep_untaken(const Input&);   // an SCP point held elsewhere ("set not taken"): counted, the next point
     void sweep_close(Step&);                // finish(): summarize the row's points into sweep_rows_ (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);

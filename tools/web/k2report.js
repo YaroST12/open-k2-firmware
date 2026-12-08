@@ -608,7 +608,7 @@ var K2Report = (function () {
     var w = n ? 414 : gs.length === 1 ? 760 : gs.length === 2 ? 480 : 340;
     return sec("Sweep error", "mV, limits 100 / 300", '<div class="' + cls + '">' + gs.map(function (g) {
       var hi = g.lo_mv + (g.n - 1) * g.step_mv;
-      return '<div class="k-stk">' + hint((g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
+      return '<div class="k-stk">' + hint((g.alg === "Scp" ? "SCP" : g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
         errBandSvg({ data: g, limits: [100, 300] }, w, 150) + "</div></div>";
     }).join("") + "</div>");
   }
@@ -823,6 +823,7 @@ var K2Report = (function () {
       var pd = s.group === 0 && s.pos > 0, kind = s.alg === 4 ? "pps" : s.alg === 3 || s.alg === 19 ? "avs" : "fixed";
       var r = { verdict: VERD[s.verdict] || "none", label: ALG[s.alg] || "unit " + s.alg, pos: s.pos || "", mv: s.mv, meas_mv: s.measured_mv, ma: s.ma, pdo: s.pdo,
                 reason: (reasons && reasons[s.reason]) || "" };
+      if (wire[i] && wire[i].sweep && s.group === 6) r.label = G().stepLabel(wire[i]);   // "SCP 4.5-12V"
       if (pd) r.rdo = rdoDerived({ kind: kind, pos: s.pos, mv: s.mv, ma: s.ma, epr: s.alg === 2 || s.alg === 19 });
       Object.assign(r, stepExtras(wire, i, deepMi));
       if (neverOffered(wire[i])) { r.verdict = "none"; r.reason = "not offered"; }   // dim "not offered" as on the K2, never a skip
@@ -841,7 +842,7 @@ var K2Report = (function () {
   function cardWireRows(steps) {
     var p = P();
     return (steps || []).map(function (s, i) {
-      var sweep = s.group === 0 && PPS_ALGS.indexOf(s.alg) >= 0 && s.detail === SWEEP_MARK;
+      var sweep = (s.group === 0 && PPS_ALGS.indexOf(s.alg) >= 0 || s.group === 6 && s.alg === 10) && s.detail === SWEEP_MARK;   // PPS / AVS or SCP sweep
       var flags = (s.flags & 3) | (Math.min(s.tries || 0, 7) << 2) | (sweep ? 32 : 0) | (s.flags & 4 ? 64 : 0);
       return p.testRow(true, i, s.alg, s.pos, flags, s.mv, s.ma, s.measured_mv, s.verdict, s.reason, s.detail, s.pdo >>> 0, 0);
     });

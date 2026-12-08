@@ -21,7 +21,7 @@ sweeps, deep adds the PPS and AVS deep sweeps and the PD spec section (a build w
 verdicts, nothing is asked above what the charger advertises). Medium and deep also run the OPPO test's guarded SuperVOOC
 trigger (the ceiling stage, after a detected VOOC family; light stops at the detection; ct_start sends --svooc-cap, else on at
 deep; usb-a is a no-op, the stage runs as on). --avs-sweep without --level means deep;
---sweep / --no-sweep override the level's PPS sweep for this run. --sweep-depth 200|100|phone|20 (mV, `charger-sweep-depth`) sets the
+--sweep / --no-sweep override the level's PPS sweep for this run, --scp-sweep / --no-scp-sweep the SCP sweep's. --sweep-depth 200|100|phone|20 (mV, `charger-sweep-depth`) sets the
 sweep step (Settings > Sweep step), sent right after the level. The summary ends with the VOOC family's ident and, on a
 deep run, the ceiling stage's words.
 
@@ -256,6 +256,11 @@ def parse_args(argv=None):
                             "checks; part of --level deep)")
     sweep.add_argument("--no-sweep", action="store_true",
                        help="leave the PPS deep sweep out of this run (e.g. a deep run with the AVS sweep alone)")
+    scp = ap.add_mutually_exclusive_group()
+    scp.add_argument("--scp-sweep", action="store_true",
+                     help="also run the SCP deep sweep (the SCP adapter's listed range from 4.5 V at the sweep step, no load, after the "
+                          "SCP unit's fixed rows; part of --level deep)")
+    scp.add_argument("--no-scp-sweep", action="store_true", help="leave the SCP deep sweep out of this run (e.g. a deep run without it)")
     ap.add_argument("--avs-sweep", action="store_true",
                     help="also run the AVS deep sweep (every 100 mV across each AVS APDO, 1 A); alone it means --level deep")
     ap.add_argument("--svooc-cap", choices=["on", "usb-a"],
@@ -272,7 +277,7 @@ def parse_args(argv=None):
                          "or saved:<library id>. Default: the device's own choice (the EPR spoof until another one is picked); "
                          "it is printed before START. 'off' is remembered by the device like any pick")
     a = ap.parse_args(argv)
-    if a.level == "light" and (a.sweep or a.avs_sweep):
+    if a.level == "light" and (a.sweep or a.avs_sweep or a.scp_sweep):
         ap.error("--level light asks for nothing above 5 V: no deep sweep with it")
     if a.level == "light" and a.svooc_cap:
         ap.error("the OPPO test's SuperVOOC trigger runs at --level medium and deep (light stops at the detection)")
@@ -306,6 +311,12 @@ def pps_sweep(a):
     """The PPS deep sweep state ct_start sends after the level: True (--sweep), False (--no-sweep) or None (the level
     decides: on at deep, off at light and medium)."""
     return True if a.sweep else False if a.no_sweep else None
+
+
+def scp_sweep(a):
+    """The SCP deep sweep state ct_start sends after the level: True (--scp-sweep), False (--no-scp-sweep) or None (the level
+    decides: on at deep, off at light and medium)."""
+    return True if a.scp_sweep else False if a.no_scp_sweep else None
 
 
 def main(argv=None):
@@ -358,6 +369,10 @@ def main(argv=None):
         if pps_sweep(a) is not None:
             kr.charger_sweep(link, pps_sweep(a))
             print("PPS deep sweep: " + ("on (every 100 mV per PPS APDO, 1 A)" if pps_sweep(a) else "off (--no-sweep)"),
+                  file=sys.stderr)
+        if scp_sweep(a) is not None:
+            kr.charger_scp_sweep(link, scp_sweep(a))
+            print("SCP deep sweep: " + ("on (the adapter's listed range, no load)" if scp_sweep(a) else "off (--no-scp-sweep)"),
                   file=sys.stderr)
         if a.avs_sweep and level != "deep":
             kr.charger_avs_sweep(link, True)

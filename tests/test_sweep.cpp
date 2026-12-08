@@ -79,7 +79,7 @@ static void test_plan_total_counts_every_pps_apdo_within_the_budget() {
     pd::SourceCaps big; big.valid = true; big.spec_rev = 2;
     big.num_pdos = 7;
     for (unsigned i = 0; i < 7; ++i) big.pdos[i] = pps_apdo(3300, 21000, 5000);
-    CHECK_EQ(sw::plan_total(big, 36000), sw::kMaxPoints);
+    CHECK_EQ(sw::plan_total(big, 36000), sw::kPdPoints);
 }
 
 // The Tests-list count follows the depth: measured points, while the budget stays in record cells.
@@ -286,7 +286,7 @@ static void test_avs_plan_spr_plus_epr_capped_at_the_ceiling() {
     pd::SourceCaps big; big.valid = true; big.spec_rev = 2; big.epr = true; big.num_pdos = 11;
     for (unsigned i = 0; i < 7; ++i) big.pdos[i] = spr_avs_apdo(200, 50);
     for (unsigned i = 7; i < 11; ++i) big.pdos[i] = epr_avs_apdo(15000, 48000, 140);
-    CHECK_EQ(sw::plan_total(big, 36000, sw::Kind::Avs), sw::kMaxPoints);
+    CHECK_EQ(sw::plan_total(big, 36000, sw::Kind::Avs), sw::kPdPoints);
     // the capped variant applies the monitor ceiling and the cable limit (no 21 V PPS bump for AVS)
     CHECK_EQ(sw::plan_total_capped(caps, 36000, 20000, sw::Kind::Avs), 111u + 51u);   // EPR part caps at the 20 V cable: 15..20 V
     CHECK_EQ(sw::plan_total_capped(caps, 36000, 50000, sw::Kind::Avs), 111u + 211u);

@@ -562,6 +562,17 @@ test("charger-test schema2: draft bit 30 is the AVS deep sweep flag, not a test"
   assert.deepEqual(sel.configured, plain.configured);
 });
 
+test("charger-test schema2: draft bit 27 is the SCP deep sweep flag, not a test", () => {
+  const h = new Uint8Array(TEST_HEADER2);
+  const plain = P.decodeChargerTest(h).selection;
+  h[22] |= 0x08;   // remote_proto.hpp: draft_selected bit 27 = the SCP deep sweep on
+  const sel = P.decodeChargerTest(h).selection;
+  assert.equal(sel.scp_sweep, true);
+  assert.equal(plain.scp_sweep, false);
+  assert.equal(sel.configured_mask, plain.configured_mask);
+  assert.equal(P.CMD.CHARGER_SCP_SWEEP, 0x5E);
+});
+
 test("charger-test sweep row: flags bit 5, the detail byte is the recorded point count", () => {
   // remote_proto.hpp: a deep-sweep row sets flags bit 5; its detail byte is then the point count, not the
   // in-RAM kDetailSweep marker 161. 61 points must read as 61.
@@ -570,6 +581,10 @@ test("charger-test sweep row: flags bit 5, the detail byte is the recorded point
   assert.equal(step.sweep, true);
   assert.equal(step.detail, 61);
   assert.equal(step.detail_reason, "deep sweep (61 points)");
+  // the SCP sweep row (group 6) sets bit 5 too: the detail is its point count, not an engine failure code
+  const scpRow = u8(10, 0, 0x20, 0x94, 0x11, 0xB8, 0x0B, 0xF8, 0x2A, 2, 0, 71, 0x94, 0x11, 0xF8, 0x2A);
+  const scp = P.decodeChargerTest(testPage(TEST_HEADER2, 0, [scpRow])).steps[0];
+  assert.deepEqual([scp.sweep, scp.detail_reason], [true, "deep sweep (71 points)"]);
   const allFlags = u8(4, 6, 0x3F, 0x88, 0x13, 0x88, 0x13, 0xC2, 0x51, 2, 0, 61, 0x40, 0x32, 0xDC, 0xC0);
   assert.equal(P.decodeChargerTest(testPage(TEST_HEADER2, 0, [allFlags])).steps[0].sweep, true);
   const bit7 = u8(4, 6, 0x80, 0x88, 0x13, 0x88, 0x13, 0xC2, 0x51, 2, 0, 61, 0x40, 0x32, 0xDC, 0xC0);
@@ -593,8 +608,8 @@ test("charger-test sweep row: flags bit 5, the detail byte is the recorded point
 
 test("charger-test schema2 rejects malformed shapes, unknown masks and unselected rows", () => {
   const good = testPage(TEST_HEADER2, 0, [TEST_ROWS[0]]);
-  for (const [at, value] of [[0, 3], [11, 107], [23, 0x42], [39, 12], [18, 0xC0], [22, 0x30], [22, 0x08],
-                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 57]]) {   // 57 = one past the last reason (56 = NoVbusOppo); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x08] = draft bit 27, below the level
+  for (const [at, value] of [[0, 3], [11, 107], [23, 0x42], [39, 12], [18, 0xC0], [22, 0x30], [22, 0x04],
+                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 57]]) {   // 57 = one past the last reason (56 = NoVbusOppo); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x04] = draft bit 26, below the SCP sweep's bit 27
     const bad = new Uint8Array(good); bad[at] = value;
     assert.throws(() => P.decodeChargerTest(bad), P.FrameError, "offset " + at);
   }

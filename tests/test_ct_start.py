@@ -390,8 +390,16 @@ class LevelOption(unittest.TestCase):
         self.assertEqual(ct_start.run_level(a), "medium")
         self.assertTrue(a.avs_sweep)
 
+    def test_scp_sweep_flags_override_the_level(self):
+        self.assertIsNone(ct_start.scp_sweep(ct_start.parse_args(["--level", "deep"])))
+        self.assertIs(ct_start.scp_sweep(ct_start.parse_args(["--level", "medium", "--scp-sweep"])), True)
+        self.assertIs(ct_start.scp_sweep(ct_start.parse_args(["--level", "deep", "--no-scp-sweep"])), False)
+        self.assertEqual(ct_start.run_level(ct_start.parse_args(["--scp-sweep"])), "medium")   # like --sweep: added to the level
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ct_start.parse_args(["--scp-sweep", "--no-scp-sweep"])
+
     def test_light_with_a_sweep_flag_is_refused(self):
-        for flag in ("--avs-sweep", "--sweep"):
+        for flag in ("--avs-sweep", "--sweep", "--scp-sweep"):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 ct_start.parse_args(["--level", "light", flag])
 

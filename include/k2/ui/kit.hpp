@@ -664,6 +664,7 @@ struct ResultRowSpec {
     int16_t label_w = 0;        // 0: the kResultLabelW strip, label right-aligned; else a column this wide, label left-aligned at x6
     std::string_view heading;   // the row's group: with section, a kResultHeadH overline replaces the 2 px rule (a pinned grid shows it on top)
     uint8_t label_kind = 0;     // an OfferKind: the label is that badge, grey while no cell is offered or run (the charger test's grids only)
+    Verdict label_mark = Verdict::None;   // not None: a deep sweep with no chip of its own (SCP): the label in the verdict's ink + the dim "S"
 };
 constexpr int16_t kResultHeadH = 16;                        // a group heading: font-12 overline at x4 + hairline to the edge
 constexpr int16_t result_section_h(const ResultRowSpec &r) {
@@ -690,7 +691,7 @@ CellRect result_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i,
 // One row at y (h from result_row_h). Every pixel of the row is streamed exactly once, so repainting it needs no erase.
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
                      bool focus = false, bool section = false, int16_t label_w = 0, std::string_view heading = {},
-                     uint8_t label_kind = 0);
+                     uint8_t label_kind = 0, Verdict label_mark = Verdict::None);
 
 // The scrolling body: rows of different heights from `first`, only whole rows draw. Each visible slot has a signature, so a
 // repaint writes the rows that changed and nothing else (the grid repaints between steps, never inside one).

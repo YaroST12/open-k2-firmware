@@ -104,6 +104,9 @@ struct Fake final : ct::Env {
     fc::Proto no_change_proto = fc::Proto::Count; bool no_change_early = true, restart_after_flat = false, flat_session = false;
     fc::Fail no_change_fail = fc::Fail::NoChange;   // SetIgnored: the set readback never showed the target (FH22 USB-A)
     uint32_t no_change_end_at = 0;
+    // An SCP adapter's floor (FH22 USB-A: 4.5 V is held at 5 V): a request below it stays at the floor and ends "set not taken"
+    // (SetIgnored) after kScpNoChangeMs, the session held when the Runner keeps it (the engine's abort under keep). 0 = no floor.
+    int scp_floor_mv = 0; bool floor_end = false;
     // A QC-only bank asked for a protocol it does not speak: the engine ends every request of it as Unsupported (it never got an
     // answer, whatever VBUS did) and the abort puts the lines back to 0 V, so the output is back at 5 V.
     fc::Proto unsupported_proto = fc::Proto::Count;
@@ -333,6 +336,7 @@ struct Fake final : ct::Env {
     fc::Fail request_fc(fc::Proto p, int mv, bool retarget, int ma) override {
         if (!alive()) return fc::Fail::NoHandshake;
         in.fc_held = false;   // a request takes the held lines (a retarget continues them, a new session replaces them)
+        floor_end = false;
         ++fc_requests; retargets += retarget; retarget_log.push_back(retarget); protocols.push_back(p); fc_mas.push_back(ma); fc_mvs.push_back(mv);
         if (std::find(cut_on_requests.begin(), cut_on_requests.end(), fc_requests) != cut_on_requests.end()) cut_start_at = in.now + cut_delay_ms;
         if (cut_on) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoHandshake; return fc::Fail::None; }   // the output is dark: nobody answers
@@ -358,6 +362,11 @@ struct Fake final : ct::Env {
         if (silent_legacy) { in.fc_state = fc::State::Failed; in.fc_fail = silent_fail(p); in.vbus_mv = 5000; return fc::Fail::None; }
         if (no_handshake_proto == p) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoHandshake; in.vbus_mv = 5000; return fc::Fail::None; }
         if (unsupported_proto == p) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::Unsupported; in.vbus_mv = 5000; return fc::Fail::None; }
+        if (scp_floor_mv && p == fc::Proto::Scp && mv < scp_floor_mv) {
+            in.fc_state = fc::State::Negotiating; in.fc_fail = fc::Fail::None; in.vbus_mv = scp_floor_mv; floor_end = true;
+            no_change_end_at = in.now + fc::kScpNoChangeMs;
+            return fc::Fail::None;
+        }
         if (no_change_proto == p && (mv >= 5300 || mv <= 4700)) {
             in.fc_state = fc::State::Negotiating; in.fc_fail = fc::Fail::None; in.vbus_mv = 5000; flat_session = true;
             if (no_change_early) no_change_end_at = in.now + fc::kScpNoChangeMs;
@@ -698,8 +707,10 @@ struct Fake final : ct::Env {
             if (no_change_end_at && in.now >= no_change_end_at) {
                 no_change_end_at = 0;
                 if (in.fc_state == fc::State::Negotiating) {
-                    in.fc_state = fc::State::Failed; in.fc_fail = no_change_fail; in.vbus_mv = 5000;
-                    in.fc_held = model_held && keep_on;
+                    in.fc_state = fc::State::Failed; in.fc_fail = floor_end ? fc::Fail::SetIgnored : no_change_fail;
+                    in.vbus_mv = floor_end ? scp_floor_mv : 5000;
+                    in.fc_held = (model_held || floor_end) && keep_on;
+                    floor_end = false;
                 }
             }
             if (silent_end_at && in.now >= silent_end_at) {
@@ -9014,6 +9025,124 @@ static void test_scp_set_not_taken_is_a_skip_not_a_fail() {
     CHECK_EQ(f.fc_mvs == std::vector<int>({5000, 10000, 4500, 5000}), true);
   }
 }
+// ROADMAP "SCP deep sweep" (user 2026-12-08): a Deep run sweeps the SCP adapter's range like a PPS APDO, one row (kDetailSweep, the
+// range in Step::pdo: hi << 16 | lo), after the fixed rows and before the closing 5 V row. Range: 4.5 V (or the adapter's listed min
+// if lower; a self-powered K2 stops at 4.5 V) to the listed max, capped by the monitor ceiling and the cable; up only; no load,
+// min(listed max, 3 A) per point. Every point is a retarget in the unit's one session; a point the adapter holds at its floor
+// ("set not taken") is no fail: it is counted, the sweep goes on.
+static std::vector<ct::Step> scp_sweep_rows(const ct::Runner& r) {
+    std::vector<ct::Step> out;
+    for (const auto& s : r.steps()) if (ct::is_scp_sweep(s)) out.push_back(s);
+    return out;
+}
+static void test_scp_sweep_is_a_deep_check() {
+    for (const auto lv : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
+        const auto o = ct::with_level({.selected = ct::bit(A::Scp)}, lv);
+        CHECK_EQ(o.scp_sweep, lv == ct::Level::Deep);
+        Fake f; f.caps = {}; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        const auto sw = scp_sweep_rows(r);
+        CHECK_EQ(sw.size(), lv == ct::Level::Deep ? 1u : 0u);
+        if (sw.empty()) continue;
+        // nothing read yet: a placeholder (no range) between the 4.5 V row and the closing 5 V row
+        CHECK_EQ(sw[0].pdo, 0u); CHECK_EQ(ct::is_sweep(sw[0]), true); CHECK_EQ(ct::is_pd_sweep(sw[0]), false);
+        const auto rows = rows_of(r, A::Scp);
+        CHECK_EQ(rows.size(), 5u);
+        CHECK_EQ(rows[2].mv, 4500); CHECK_EQ(rows[4].mv, 5000);
+        size_t k = 0, at = 99;
+        for (const auto& s : r.steps()) if (s.algorithm == A::Scp) { if (ct::is_scp_sweep(s)) at = k; ++k; }
+        CHECK_EQ(at, 3u);
+    }
+}
+// FH22 USB-A (limits 5-12 V, 0.3-3 A; 4.5 V held at the 5 V floor): the sweep runs 4.5..12 V in one session; the points under 5 V are
+// "set not taken" (counted, no cell, no fail), every point from 5 V up is recorded, and the unit releases once.
+static void test_scp_sweep_follows_the_adapter_limits() {
+    Fake f; f.caps = {}; const auto caps = scp_caps_of(5000, 12000, 300, 3000); f.serve_caps = &caps; f.scp_floor_mv = 5000;
+    ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Scp), {ct::Unit::Scp}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = scp_sweep_rows(r);
+    CHECK_EQ(sw.size(), 1u);
+    if (sw.empty()) return;
+    CHECK_EQ(sw[0].pdo, (12000u << 16) | 4500u);
+    CHECK_EQ(sw[0].ma, 3000);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
+    const auto rows = rows_of(r, A::Scp);   // 5, 10, 12, 4.5, sweep, 5
+    CHECK_EQ(rows.size(), 6u);
+    if (rows.size() == 6) { CHECK_EQ(rows[3].mv, 4500); CHECK_EQ(rows[3].v, ct::Verdict::Skip); CHECK_EQ(rows[5].mv, 5000); CHECK_EQ(rows[5].v, ct::Verdict::Pass); }
+    // the points: 4.5 V up to 12 V at 100 mV, every one a retarget, in setpoint order
+    std::vector<int> pts;
+    bool in_sweep = false; size_t rt_bad = 0;
+    for (size_t i = 0; i < f.fc_mvs.size(); ++i) {
+        if (i > 3 && f.fc_mvs[i] == 4500) in_sweep = true;
+        if (!in_sweep) continue;
+        if (pts.size() && f.fc_mvs[i] <= pts.back()) break;   // the closing 5 V row
+        pts.push_back(f.fc_mvs[i]);
+        rt_bad += !f.retarget_log[i];
+    }
+    CHECK_EQ(pts.size(), 76u);
+    CHECK_EQ(pts.empty() ? 0 : pts.front(), 4500); CHECK_EQ(pts.empty() ? 0 : pts.back(), 12000);
+    CHECK_EQ(rt_bad, 0u);
+    CHECK_EQ(f.fc_releases, 1);
+    for (int ma : f.fc_mas) CHECK_EQ(ma <= 3000, true);
+    const auto* rw = r.sweep_view().find(uint8_t(A::Scp), sw[0].pos, ct::sweep_low(sw[0]));
+    CHECK_EQ(rw != nullptr, true);
+    if (!rw) return;
+    CHECK_EQ(rw->lo_mv, 4500); CHECK_EQ(rw->hi_mv, 12000);
+    CHECK_EQ(rw->sum.points, 71u);     // 5.0 .. 12.0 V
+    CHECK_EQ(rw->sum.untaken, 5u);     // 4.5 .. 4.9 V held at the floor
+    CHECK_EQ(rw->sum.peak_mv, 12000);
+    CHECK_EQ(rw->sum.fold_mv, 0);
+}
+// The range: the listed min when it is under 4.5 V (a K2 on external power), 4.5 V on a self-powered K2; the top capped by the monitor.
+static void test_scp_sweep_range_follows_floor_cap_and_power() {
+    struct Case { bool self; int cap; uint32_t pdo; };
+    for (const Case c : {Case{false, 0, (20000u << 16) | 3300u}, Case{true, 0, (20000u << 16) | 4500u}, Case{false, 15000, (15000u << 16) | 3300u}}) {
+        Fake f; f.caps = {}; const auto caps = scp_caps_of(3300, 20000, 1000, 6000); f.serve_caps = &caps;
+        f.in.self_powered = c.self;
+        if (c.cap) f.in.cap_mv = c.cap;
+        ct::Runner r(f);
+        const auto o = ct::with_level(with_units(ct::bit(A::Scp), {ct::Unit::Scp}), ct::Level::Deep);
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+        const auto sw = scp_sweep_rows(r);
+        CHECK_EQ(sw.size(), 1u);
+        if (sw.empty()) continue;
+        CHECK_EQ(sw[0].pdo, c.pdo);
+        CHECK_EQ(sw[0].ma, 3000);   // min(listed 6 A, 3 A)
+        CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
+        for (int mv : f.fc_mvs) CHECK_EQ(mv <= int(c.pdo >> 16), true);
+    }
+}
+// A raise the adapter never takes (10 V "set not taken" rules out everything above the 8-bit set's 5.55 V): the sweep stops at 5.5 V
+// instead of waiting out every higher point.
+static void test_scp_sweep_is_trimmed_by_a_ruled_out_raise() {
+    Fake f; ct::Runner r(f);
+    const fc::Caps caps = scp_caps_of(3300, 12000, 1000, 2500);
+    f.caps = {}; f.serve_caps = &caps; f.no_change_proto = fc::Proto::Scp; f.no_change_fail = fc::Fail::SetIgnored; f.model_held = true;
+    const auto o = ct::with_level(with_units(ct::bit(A::Scp), {ct::Unit::Scp}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = scp_sweep_rows(r);
+    CHECK_EQ(sw.size(), 1u);
+    if (sw.empty()) return;
+    CHECK_EQ(sw[0].pdo >> 16, 5500u);
+    for (size_t i = 3; i < f.fc_mvs.size(); ++i) CHECK_EQ(f.fc_mvs[i] <= 5500, true);
+    for (const auto& s : r.steps()) CHECK_EQ(s.verdict != ct::Verdict::Fail, true);
+}
+// Limits never read: the placeholder is skipped "not advertised", nothing is swept blind.
+static void test_scp_sweep_placeholder_never_sweeps_blind() {
+    Fake f; f.caps = {}; ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Scp), {ct::Unit::Scp}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+    const auto sw = scp_sweep_rows(r);
+    CHECK_EQ(sw.size(), 1u);
+    if (sw.empty()) return;
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Skip); CHECK_EQ(sw[0].reason, ct::Reason::NoOffer);
+    CHECK_EQ(f.fc_mvs == std::vector<int>({5000, 10000, 4500, 5000}), true);
+}
 // A row that left 5 V's neighbourhood alone and a charger that does not restart: the next row follows the release without the
 // restart wait (nothing to wait for), so a no-change row costs its own window and no more.
 static void test_scp_no_change_without_restart_does_not_wait() {
@@ -10039,6 +10168,8 @@ int main() {
     test_a_first_step_spoiled_by_the_announcement_is_asked_again_after_quiet(); test_a_silent_qc2_first_step_in_the_announcement_is_not_retried(); test_a_real_no_answer_is_not_retried(); test_a_quiet_start_is_not_retried();
     test_a_load_at_the_refusal_ends_the_run_before_the_retry(); test_the_retry_wait_is_bounded();
     test_scp_ack_without_voltage_ends_early_and_skips_the_raises(); test_scp_no_change_without_restart_does_not_wait(); test_scp_set_not_taken_is_a_skip_not_a_fail();
+    test_scp_sweep_is_a_deep_check(); test_scp_sweep_follows_the_adapter_limits(); test_scp_sweep_range_follows_floor_cap_and_power();
+    test_scp_sweep_is_trimmed_by_a_ruled_out_raise(); test_scp_sweep_placeholder_never_sweeps_blind();
     test_level_maps_to_the_run_switches(); test_level_plans_per_level(); test_step_walk_is_planned_only_in_deep(); test_prog_check_flags_a_passing_programmable_row(); test_prog_check_clean_capture_changes_nothing();
     test_prog_check_without_a_capture_asks_nothing_more(); test_prog_check_follows_the_sweep_switches(); test_light_run_requests_nothing_but_5v(); test_light_lists_the_epr_levels_as_advertised();
     test_light_pd_only_run_asks_nothing(); test_light_asks_epr_caps_only_when_pdo1_is_epr_capable();

@@ -272,6 +272,7 @@ void Engine::run_script() {
     keep_fail_ = 0;
     if (proto_ == Proto::Scp) {
         adapter_mv_ = 0;   // the set readback judged below must come after this script's writes
+        rb_seen_ = false;
         keep_i_ = 0;
         phase_ = Phase::ScpKeep;
         due_ms_ = band_ms_ + accp::kScpKeepAliveMs;
@@ -289,7 +290,7 @@ void Engine::keep_alive() {
     if (reg_read(kRegs[keep_i_], v)) {
         keep_fail_ = 0;
         keep_raw_[keep_i_] = v;
-        if (keep_i_ == 1) adapter_mv_ = accp::be16(keep_raw_[0], keep_raw_[1]);
+        if (keep_i_ == 1) { adapter_mv_ = accp::be16(keep_raw_[0], keep_raw_[1]); rb_seen_ = true; }
         if (keep_i_ == 3) adapter_ma_ = accp::be16(keep_raw_[2], keep_raw_[3]);
     } else if (++keep_fail_ >= 3) {
         return abort(env_.vbus_mv() >= target_mv_ * 85 / 100 ? Fail::NoResponse : Fail::SourceLost);   // relative to the target
@@ -1532,7 +1533,12 @@ void Engine::poll_step() {
                           : in_band(target_mv_, vbus);
     // Phases that get here: Qc2Settle / Qc3Loop / ScpKeep wait kQc2TransitionMs (12 s) for the band, Band waits kBandTimeoutMs.
     static_assert(kQc2TransitionMs == 12000);
-    if (band) {
+    // SCP: VBUS nearer a set readback kScpRbOffMv or more off the target than the target is the adapter's own level (the FH22 holds 4.8 V
+    // at its 5 V floor, inside 4.8 V's band): not reached; scp_clamped ends it "set not taken". Only while Negotiating: an Active level stays.
+    // The level's first readback comes ~200 ms after its writes: until then a Negotiating SCP level waits for it.
+    const bool rb_held = proto_ == Proto::Scp && (!rb_seen_ || (adapter_mv_ > 0 && std::abs(adapter_mv_ - target_mv_) >= kScpRbOffMv &&
+                         std::abs(vbus - adapter_mv_) < std::abs(vbus - target_mv_)));
+    if (band && !(rb_held && state_ == State::Negotiating)) {
         state_ = State::Active;
         lost_ms_ = 0;
         band_ms_ = now;

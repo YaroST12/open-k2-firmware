@@ -554,6 +554,21 @@ static void test_meta_keeps_the_sweep_depth() {
     cj::RunMeta m = meta3(); cj::encode_meta(buf, m);
     CHECK_EQ((buf[4 + 1] >> 5) & 3, 0);
 }
+// The SCP deep sweep rides in bit 7; a journal from before it (zero bit) replays with it off.
+static void test_meta_keeps_the_scp_sweep() {
+    for (const bool on : {false, true}) {
+        Vol v; cj::Replay r;
+        cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.scp_sweep = on; m.sweep_depth = ctsweep::Depth::Step20;
+        arm(v, plan(6));
+        CHECK_EQ(int(v.j->meta(m)), 0);
+        v.reboot(); v.j->replay(r);
+        CHECK_EQ(r.meta.scp_sweep, on); CHECK_EQ(r.options.scp_sweep, on);
+        CHECK_EQ(int(r.options.sweep_depth), int(ctsweep::Depth::Step20)); CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
+    }
+    std::array<std::uint8_t, 64> buf{};
+    cj::RunMeta m = meta3(); cj::encode_meta(buf, m);
+    CHECK_EQ(buf[4 + 1] >> 7, 0);
+}
 // A meta written without a guard reading (no identity, or a firmware before the byte existed) replays as "not judged".
 static void test_meta_without_a_guard_reads_zero() {
     Vol v; cj::Replay r;
@@ -1068,7 +1083,7 @@ int main() {
     test_polled_arm_stops_at_a_failure_and_a_too_big_plan();
     test_failure_keeps_the_filesystem_error();
     test_roundtrip(); test_capped_step_roundtrip(); test_power_cut_at_every_operation(); test_power_cut_during_begin();
-    test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth();
+    test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth(); test_meta_keeps_the_scp_sweep();
     test_meta_and_attempt_power_cut(); test_an_ended_run_is_not_resumable(); test_finish_cut_at_every_operation();
     test_finish_is_tried_after_a_failed_write(); test_resume_gate();
     test_an_old_journal_with_spec_records_still_restores();

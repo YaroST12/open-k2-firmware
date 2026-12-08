@@ -32,11 +32,13 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
     const auto ln = args.lines[static_cast<size_t>(index)];
     const size_t r_idx = ln.row();
     const auto &row = args.layout.rows[r_idx];
+    bool label_mark_pending = false;
     if (ln.head() || args.header) {
         char dec[sizeof buf.lbl];
         put_clip(buf.lbl, strpack::unpack(result_layout::row_label(args.layout, r_idx), dec));
         out.label = buf.lbl;
         out.label_kind = static_cast<uint8_t>(kit::kind_of_word(out.label));
+        label_mark_pending = true;
         static_assert(kit::kind_badge_w(2) <= kit::kResultLabelW - 6, "the MI badge fits the label strip");
         if (row.kind == result_layout::CompactKind::Probe && !args.kind_in_cell) {   // the Xiaomi row: the blue MI badge (Running's chip keeps the word)
             put_clip(buf.lbl, "MI");
@@ -46,6 +48,7 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
     }
     result_layout::RowTokens rt;
     result_layout::row_tokens(args.layout, r_idx, args.steps, args.sweep_view, rt);
+    if (label_mark_pending && rt.label_sweep) out.label_mark = tone_verdict(rt.label_tone);   // the SCP sweep: the label's "S" in its tone
     // A line of one kind's chips: the kind word is the line's label (the kit badge), not a prefix of every cell.
     uint8_t line_kind = 0;
     for (int k = 0; k < ln.count() && !args.kind_in_cell; ++k) {

@@ -26,6 +26,13 @@ test("golden cases: the JS decode equals the Python decode of the same blob", ()
   }
 });
 
+test("format 2: the SCP sweep row keeps its range word (tests/test_card_steps.cpp test_scp_sweep_row_round_trips)", () => {
+  const s = K2CardSteps.decodeSteps(bytesOf("0e0132046504be0a0520c5e188645228ba49a1d8228528886e52cc52201414401929860c"));
+  assert.equal(s.length, 6);
+  assert.deepEqual([s[4].group, s[4].pdo >>> 0, s[4].detail, s[4].mv, s[4].measured_mv], [6, (11000 * 65536 + 4500), 161, 11000, 11010]);
+  assert.deepEqual(s.map((x) => x.pdo), [0, 0, 0, 0, 11000 * 65536 + 4500, 0]);
+});
+
 test("golden cases: a plain number array decodes the same as a Uint8Array", () => {
   const c = golden.cases[0];
   assert.deepStrictEqual(K2CardSteps.decodeSteps(Array.from(bytesOf(c.blob_hex))), c.steps);

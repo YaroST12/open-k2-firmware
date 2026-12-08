@@ -931,6 +931,7 @@
   "934": "[FC] join SCP %dmV ma=%d -> %s\n",
   "935": "[CT] Pd unit skipped: no PD heard on an always-on port\n",
   "936": "[CT] %s rides the QC3 session\n",
-  "937": "[FC] join %s %dmV -> %s\n"
+  "937": "[FC] join %s %dmV -> %s\n",
+  "938": "[TEST] scp deep sweep %s\n"
  }
 }

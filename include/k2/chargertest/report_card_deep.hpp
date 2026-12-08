@@ -23,6 +23,9 @@
 //            2 no answer, 4..13 stalled, 20 / 21 done) | n u3 (modes, at most mi_unlock::kMaxModes) | per mode in plan order:
 //            before u32 (the PDO before the chain; 0 = a new PDO, kBeforeLost = a resumed run lost it) | after u32 (the PDO the chain
 //            unlocked) | mv u9 (100 mV) | ma u7 (50 mA): the level the row asked | verdict u3 (ct::Verdict) | reason u6 (ct::Reason)
+//   scp      (v17) right after the ranges: mark u5 = kScpMark (a code no Xiaomi chain has, so an older reader drops the Xiaomi section
+//            rather than misread it) | lo u9 | n u10 | scale u3 | untaken u8 (points held off the target, "set not taken"; saturating)
+//            | buckets as a range: the SCP deep sweep, the block's 5th range
 //   depth    (appended) a card with a sweep that ran at a step other than 100 mV ends with step u2 (ctsweep::Depth). Two bits: a reader that
 //            takes the Xiaomi section only from 8 or more bits left (every earlier one) never sees it; no tail reads as 100 mV, what every
 //            earlier card ran. A step of 200 mV leaves every second 100 mV cell of the record empty, so a bucket of one cell can be empty.
@@ -86,9 +89,14 @@ static_assert(kDepthBits < kMiHeadBits && unsigned(ctsweep::kDepthCount) <= (1u 
 inline constexpr unsigned kMiModeBits = 32 + 32 + 9 + 7 + 3 + 6;
 inline constexpr std::uint32_t kBeforeLost = 0xFFFFFFFFu;   // a mode's PDO before the chain is not known (the run resumed; never a PDO)
 
+inline constexpr unsigned kScpMark = 31;
+inline constexpr unsigned kScpHeadBits = 5 + 9 + kSpanBits + 3 + 8;
+// The worst block: an old one (every spec cell failing) or one this firmware writes (no spec part since it left the test; the SCP range).
 consteval unsigned worst_bits() {
-    return kHdrBits + kSvoocBits + kSpecHeadBits + unsigned(specsec::kCells) * kCellFailBits + kSpecRangesBits + kMaxRanges * kRangeBits +
-           kMiHeadBits + unsigned(mi_unlock::kMaxModes) * kMiModeBits + kDepthBits;
+    const unsigned tail = kMaxRanges * kRangeBits + kMiHeadBits + unsigned(mi_unlock::kMaxModes) * kMiModeBits + kDepthBits;
+    const unsigned old = kHdrBits + kSvoocBits + kSpecHeadBits + unsigned(specsec::kCells) * kCellFailBits + kSpecRangesBits + tail;
+    const unsigned now = kHdrBits + kSvoocBits + kScpHeadBits + kBuckets * kBucketBits + tail;
+    return old > now ? old : now;
 }
 inline constexpr unsigned kMaxBits = worst_bits();                       // every cell failing, four ranges, four full sweeps, four Xiaomi modes, the step: 4020 (3853 before the caps power rules)
 inline constexpr std::size_t kMaxBlob = 2 + (kMaxBits + 7) / 8;           // the blob with its length: 505 B
@@ -147,6 +155,9 @@ struct MiSection {
 MiSection mi_of(std::span<const ct::Step> steps, const ct::Evidence& ev);
 // The section a block carries (chain 0 for a block without one, a v11 block, or one that does not parse).
 MiSection read_mi(std::span<const std::uint8_t> blob);
+// The SCP sweep section (v17): its span and the points the adapter did not take. present = false without one.
+struct ScpGraph { bool present = false; unsigned lo_mv = 0, hi_mv = 0, n = 0, untaken = 0; };
+ScpGraph read_scp(std::span<const std::uint8_t> blob);
 // The watts a mode is named by ("Mi 55W": step_label::mi_watts of the level it asked).
 unsigned mi_watts(const MiMode& m);
 

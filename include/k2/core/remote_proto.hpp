@@ -117,8 +117,8 @@
 //                                    level the run in hand ran at, as in draft_selected; bits 30..31 = the D+/D- check of
 //                                    the attach, 0 not read / 1 open / 2 short, always 0 on older firmware),
 //                                    draft_selected(4; bit 31 = the PPS deep sweep on, bit 30 = the AVS deep sweep
-//                                    on, bits 28..29 = the level, 0 Medium / 1 Light / 2 Deep - Options fields, not
-//                                    algorithm bits - they were always 0 before),
+//                                    on, bits 28..29 = the level, 0 Medium / 1 Light / 2 Deep, bit 27 = the SCP deep
+//                                    sweep on - Options fields, not algorithm bits - they were always 0 before),
 //                                    wire_rev[1:0]/draft_stage[5:2](1),
 //                                    RMDO spec nibbles(1), EvidenceFlag(1), monitor_mv(2),
 //                                    physical_cable_mv(2) ma(2), RMDO version nibbles(1),
@@ -719,6 +719,8 @@ enum class Cmd : uint8_t {
     ChargerAvsSweep = 0x54, // [on(1)] the AVS deep sweep of the next charger run (off at Light and Medium, on at Deep; an Options flag
                          // next to the PPS sweep's, journaled in the meta record). rsp [on(1)]. Busy while a run is active.
     PdStress = 0x55,        // PD Stress: status / start / result (chunked) / stop, see the layout above (0x54 is the AVS sweep)
+    ChargerScpSweep = 0x5E, // [on(1)] the SCP deep sweep of the next charger run (off at Light and Medium, on at Deep; an Options flag,
+                         // journaled; draft selection bit 27 in CHARGER_TEST schema 2). rsp [on(1)]. Busy while a run is active.
     EmarkerProbe = 0x56,    // optional [vconn_pc]: the silent-cable-chip probe, raw ADC samples only -> see encode_ra_probe (k2/pd/ra_probe.hpp); a refusal = Busy + [raprobe::Refusal], a bad argument = BadArg + [raprobe::ArgError]
     LoopProbe = 0x57,       // off(2): the loop probe's stored result file, chunked, see the layout above
     Battery = 0x58,         // battery efficiency recorder: status / start / end / next / finish / config / list / read / continue, see above
@@ -755,7 +757,7 @@ inline constexpr Cmd kCmdIds[] = {
     Cmd::ChargerUnits, Cmd::ChargerCable, Cmd::ChargerHunt, Cmd::ChargerSweep, Cmd::ChargerAvsSweep, Cmd::BootInfo, Cmd::Memory, Cmd::Power,
     Cmd::PdStress, Cmd::EmarkerProbe, Cmd::LoopProbe, Cmd::Diagnose, Cmd::TraceHid, Cmd::Battery, Cmd::ChargerSvoocCap,
     Cmd::PdSpec, Cmd::ChargerLevel, Cmd::MiCableAuth, Cmd::PdLimit, Cmd::ChargerSweepDepth,
-    Cmd::Settings, Cmd::CdcStream,
+    Cmd::Settings, Cmd::CdcStream, Cmd::ChargerScpSweep,
 };
 
 constexpr bool cmd_ids_unique() {
@@ -1606,6 +1608,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::Power, ShellKind::Ops, kShellAnyOp}, {Cmd::ChargerCable, ShellKind::Ops, kShellAnyOp},
     {Cmd::ChargerSvoocCap, ShellKind::Ops, kShellAnyOp}, {Cmd::ChargerSweep, ShellKind::Ops, kShellAnyOp},
     {Cmd::ChargerAvsSweep, ShellKind::Ops, kShellAnyOp}, {Cmd::ChargerLevel, ShellKind::Ops, kShellAnyOp},
+    {Cmd::ChargerScpSweep, ShellKind::Ops, kShellAnyOp},
     {Cmd::ChargerSweepDepth, ShellKind::Ops, kShellAnyOp},
     {Cmd::Settings, ShellKind::Ops, shell_ops(setwire::kOpWrite)},
     {Cmd::ChargerTest, ShellKind::ChargerTest}, {Cmd::Fc, ShellKind::Fc},
@@ -1902,6 +1905,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.charger_units(std::span<const uint8_t>{}) } -> std::same_as<Status>;   // unit order of the next run (empty = default)
     { b.charger_sweep(true) } -> std::same_as<Status>;   // the PPS deep sweep of the next run (the level sets it; this overrides)
     { b.charger_avs_sweep(true) } -> std::same_as<Status>;   // the AVS deep sweep of the next run (opt-in)
+    { b.charger_scp_sweep(true) } -> std::same_as<Status>;   // the SCP deep sweep of the next run (the level sets it; this overrides)
     { b.charger_sweep_depth(static_cast<const uint8_t *>(nullptr)) } -> std::same_as<ChargerSweepDepthReply>;   // the sweep step of the next run; null = read
     { b.charger_level(u8) } -> std::same_as<Status>;         // the level of the next run (charger_test::Level; sets the sweeps)
     { b.charger_cable(static_cast<const ctcable::Choice *>(nullptr)) } -> std::same_as<ChargerCableReply>;   // null = read only
@@ -2388,6 +2392,9 @@ template <Backend B>
     case Cmd::ChargerAvsSweep:
         if (p.size() != 1 || p[0] > 1) return reply_bad_len(f);
         return reply_status_or_byte(f, backend.charger_avs_sweep(p[0] != 0), p[0]);
+    case Cmd::ChargerScpSweep:
+        if (p.size() != 1 || p[0] > 1) return reply_bad_len(f);
+        return reply_status_or_byte(f, backend.charger_scp_sweep(p[0] != 0), p[0]);
     case Cmd::ChargerLevel:
         if (p.size() != 1) return reply_bad_len(f);
         if (p[0] >= charger_test::kLevelCount) return reply_bad_arg(f);
@@ -3047,7 +3054,7 @@ constexpr CmdGroup cmd_group_of(Cmd cmd) {
         return CmdGroup::State;
     case Cmd::ChargerTest: case Cmd::ChargerUnits: case Cmd::ChargerCable: case Cmd::ChargerSvoocCap:
     case Cmd::ChargerHunt: case Cmd::ChargerSweep: case Cmd::ChargerAvsSweep: case Cmd::ChargerLevel:
-    case Cmd::ChargerSweepDepth: case Cmd::MiCableAuth:
+    case Cmd::ChargerSweepDepth: case Cmd::MiCableAuth: case Cmd::ChargerScpSweep:
         return CmdGroup::Charger;
     case Cmd::IdentifyDevice: case Cmd::PdReread: case Cmd::AppleRead: case Cmd::OppoProbe: case Cmd::PdRequest:
     case Cmd::PdReset: case Cmd::PdRelease: case Cmd::Stop: case Cmd::Lease:

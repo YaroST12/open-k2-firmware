@@ -42,7 +42,7 @@ var K2Card = (function () {
   var V10_PAYLOAD = 250;  // format 10 payload
   var UFCS_AT = 178;      // format 6: 4 modes of u24 (lo 100 mV 8 bits, hi 100 mV 9 bits, current in 50 mA 7 bits); hi 0 = unused
   var MAX_UFCS = 4;
-  var FORMAT = 16;        // the newest card format this file reads (16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
+  var FORMAT = 17;        // the newest card format this file reads (17 = the Deep block may carry the SCP sweep section; 16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
   var MAX_RANGES = 4;
   var RECORD_MAGIC = 0xA6;
   var MAX_UNPACKED = 4096;
@@ -878,7 +878,7 @@ var K2Card = (function () {
     return have.filter(function (g) { return g.verdict === "pass"; })[0] || have.filter(function (g) { return g.verdict === "fail"; })[0] || have[0] || null;
   }
   var CLAIM_TONE = {claimed: "noted", "not reached": "", "not tested": "skip"};
-  var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS"};
+  var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS", "Scp": "SCP"};
 
   function rangeName(alg) { return RANGE_NAMES[alg] || alg; }
 
@@ -1177,6 +1177,7 @@ var K2Card = (function () {
       rows.push(row("Error band", signed(s.min_mv) + " to " + signed(s.max_mv), tone),
         row("Largest mean", signed(s.worst_mv) + " near " + volts(s.worst_at_mv)));
     } else rows.push(row("Error band", "no data"));
+    if (g.untaken) rows.push(row("Set not taken", g.untaken + " setpoints", "skip"));   // the SCP sweep: held at the adapter's floor, never a fail
     rows.push(row("Resolution", g.buckets.length + " buckets, error to " + g.unit_mv + " mV"));
     return {title: rangeName(g.alg || "range " + (g.range + 1)) + " sweep error", tone: tone, rows: rows,
       graph: {data: g, limits: [ERR_OK_MV, ERR_CAUTION_MV]}};

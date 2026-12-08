@@ -59,7 +59,7 @@ EPR_DETAILS = {136: "cause unknown", 137: "cable not EPR capable", 138: "no VCON
                153: "source busy, retry", 154: "no EPR bit in PDO",
                155: "not unlocked (no OEM chain)", 156: "not unlocked (chain unfinished)", 157: "not unlocked (3 A cable)",
                158: "not unlocked (vendor not accepted)", 159: "not unlocked (source reset)"}
-FORMAT = 16   # payload byte 33: 16 = the block's spec part may carry the caps power rule cells (form 31: a cell count and the ranges bit), 15 = the block's spec part may carry the PDO order cell (forms 29 / 30), 14 = per-step record keyed card_no | 0x8000 (no payload change), 13 = the block's spec part may carry each range's word (form 28), 12 = the block may carry the Xiaomi section, on a card of any level (no payload change), 11 = the record is v10's and a Deep run's blob (decode_deep) travels beside it, 0 = first cards (u16 mV max, plain detail), 1 = 9+9 bit 100 mV voltages, 6 bit detail, ... 7 = repeat counter, 8 = + the re-balance count at V8_AT, 9 = + the spread block at V9_AT, 10 = + the deep-sweep summary at V10_AT, 11 = the Deep block beside the record
+FORMAT = 17   # payload byte 33: 17 = the block may carry the SCP sweep section (no payload change), 16 = the block's spec part may carry the caps power rule cells (form 31: a cell count and the ranges bit), 15 = the block's spec part may carry the PDO order cell (forms 29 / 30), 14 = per-step record keyed card_no | 0x8000 (no payload change), 13 = the block's spec part may carry each range's word (form 28), 12 = the block may carry the Xiaomi section, on a card of any level (no payload change), 11 = the record is v10's and a Deep run's blob (decode_deep) travels beside it, 0 = first cards (u16 mV max, plain detail), 1 = 9+9 bit 100 mV voltages, 6 bit detail, ... 7 = repeat counter, 8 = + the re-balance count at V8_AT, 9 = + the spread block at V9_AT, 10 = + the deep-sweep summary at V10_AT, 11 = the Deep block beside the record
              # 2 = byte 54 pdp_w and byte 55 flags (bit0 name_auto),
              # 3 = range lo bits 9..15 = APDO max current (50 mA), flags bits 1..7 = highest fixed PDO current (50 mA),
              # 4 = per-EPR-level verdicts (3 entries of 6 bytes: u16 dv + 4-byte group packing),
@@ -81,6 +81,8 @@ DEEP_DEPTHS = ((100, "100 mV"), (200, "200 mV"), (20, "Phone"), (20, "20 mV"))  
 VERDICTS = ["pending", "running", "pass", "fail", "skip"]   # charger_test::Verdict, the Xiaomi section's verdict field
 MI_BEFORE_LOST = 0xFFFFFFFF   # deep::kBeforeLost: the PDO before the chain is not known (the run resumed)
 DEEP_BUCKETS = 32
+DEEP_SCP_MARK = 31          # report_card::deep::kScpMark (format 17): the SCP sweep section's first five bits, no Xiaomi chain code
+DEEP_SCP_HEAD_BITS = 5 + 9 + 10 + 3 + 8   # kScpHeadBits: mark, lo, n, scale, untaken
 SVOOC_ENDS = ["none", "refused", "no adapter", "aborted", "time cap", "judged", "cancelled", "stopped"]   # svooc_ceiling::End
 SVOOC_ABORTS = ["", "over 12V", "current", "off-script", "host gone", "no monitor", "sink", "PD", "edge storm", "no adapter", "time cap",
                 "stopped", "PD lost", "PD changed"]                                                          # svooc_ceiling::abort_word
@@ -185,21 +187,31 @@ def decode_deep(blob, ranges=()):
         out["spec"] = {"end": end_name, "why": why_text, "unconfirmed": bool(unconfirmed), "tally": tally, "cells": cells}
         if with_ranges:
             out["spec"].update(_decode_spec_ranges(r, s, t))
+    def buckets_of(n, e):
+        out_b = []
+        for _ in range(min(DEEP_BUCKETS, n)):
+            m, dn, up = r.sget(8), r.get(4), r.get(4)
+            out_b.append(None if m == -128 else {"mean_mv": m * e, "min_mv": (m - dn) * e, "max_mv": (m + up) * e})
+        return out_b
     graphs = []
     for i in range(MAX_RANGES):
         if not mask >> i & 1:
             continue
         lo, n, sc = r.get(9), r.get(10), r.get(3)
         e = 1 << sc
-        nb = min(DEEP_BUCKETS, n)
-        buckets = []
-        for _ in range(nb):
-            m, dn, up = r.sget(8), r.get(4), r.get(4)
-            buckets.append(None if m == -128 else {"mean_mv": m * e, "min_mv": (m - dn) * e, "max_mv": (m + up) * e})
-        g = {"range": i, "lo_mv": lo * 100, "n": n, "step_mv": 100, "unit_mv": e, "buckets": buckets}
+        g = {"range": i, "lo_mv": lo * 100, "n": n, "step_mv": 100, "unit_mv": e, "buckets": buckets_of(n, e)}
         if i < len(ranges):
             g["alg"] = ranges[i]["alg"]
         graphs.append(g)
+    if nbits - r.pos >= DEEP_SCP_HEAD_BITS:   # format 17: the SCP sweep, the block's 5th range, told by its mark
+        at = r.pos
+        if r.get(5) == DEEP_SCP_MARK:
+            lo, n, sc, untaken = r.get(9), r.get(10), r.get(3), r.get(8)
+            e = 1 << sc
+            graphs.append({"range": MAX_RANGES, "lo_mv": lo * 100, "n": n, "step_mv": 100, "unit_mv": e, "buckets": buckets_of(n, e),
+                           "alg": "Scp", "untaken": untaken})
+        else:
+            r.pos = at
     if graphs:
         out["graphs"] = graphs
     left = nbits - r.pos   # bits, not the padded bytes: the two-bit step tail must not read as 8 bits to a byte count
@@ -709,7 +721,8 @@ def decode_steps(blob: bytes):
         if a == 15: return 11       # Vivo
         return 0                    # Pd
 
-    if get(3) != 1:
+    ver = get(3)
+    if ver not in (1, 2):   # 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV)
         return None
     n = get(7)
     nw = get(4)
@@ -733,7 +746,7 @@ def decode_steps(blob: bytes):
             cont = get(1)
             avs = get(1)
             hunt = get(1)
-            if grp in (0, 10) and wb:
+            if (grp in (0, 10) or (ver >= 2 and grp == 6)) and wb:
                 wi = get(wb)
                 pdo = words[wi - 1] if 0 < wi <= nw else 0
             s = {"alg": alg, "group": grp, "pos": pos_v, "flags": cont | (avs << 1) | (hunt << 2), "pdo": pdo}

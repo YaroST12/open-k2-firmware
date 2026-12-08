@@ -116,6 +116,7 @@ const char* name(State s) {
 }
 const char* name(Mode m) { return m == Mode::Pd ? "PD" : K2_P("legacy"); }
 namespace {
+constexpr unsigned kScpSweepMa = 3000, kScpSweepFloorMv = 4500;   // the SCP deep sweep's current and floor (plan_scp_sweep)
 // The low edge of a programmable range (below 5 V): some sources stop regulating there and latch their output off until
 // the mains is replugged (pattern latch-off-low-pps, Lenovo C135). Those rows are the PdLow unit and run last.
 bool low_programmable(const Step& s) {
@@ -127,14 +128,25 @@ Unit unit_of(const Step& s) {
     return s.group >= Group::Count ? Unit::Count : s.group != Group::Pd ? static_cast<Unit>(s.group) :
         low_programmable(s) ? Unit::PdLow : Unit::Pd;
 }
-ctsweep::PointRange sweep_range(const Step& s, unsigned cap_mv) {
+unsigned scp_sweep_points(ctsweep::Depth d, unsigned cap_mv) {
+    const auto r = ctsweep::point_range(kScpSweepFloorMv, unsigned(accp::kScpMaxMv), cap_mv);
+    return r.empty() ? 0u : ctsweep::plan_points(ctsweep::make_plan(d, ctsweep::Kind::Scp, r, r.hi, 0));
+}
+SweepSpan sweep_span(const Step& s) {
+    if (is_scp_sweep(s)) return {s.pdo & 0xFFFFu, s.pdo >> 16};
     const auto p = pd::decode_pdo(s.pdo);
-    return ctsweep::part_range(ctsweep::point_range(p.min_mv, p.max_mv, cap_mv), sweep_low(s));
+    return {p.min_mv, p.max_mv};
+}
+ctsweep::PointRange sweep_range(const Step& s, unsigned cap_mv) {
+    const auto sp = sweep_span(s);
+    if (is_scp_sweep(s)) return sp.hi ? ctsweep::point_range(sp.lo, sp.hi, cap_mv) : ctsweep::PointRange{1, 0};   // one row, no 5 V split
+    return ctsweep::part_range(ctsweep::point_range(sp.lo, sp.hi, cap_mv), sweep_low(s));
 }
 ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv, ctsweep::Depth d, const pd::SourceCaps& caps) {
     const bool pps = s.algorithm == Algorithm::Pps;
-    return ctsweep::make_plan(d, pps ? ctsweep::Kind::Pps : ctsweep::Kind::Avs, sweep_range(s, cap_mv),
-                              std::min<unsigned>(pd::decode_pdo(s.pdo).max_mv, cap_mv), pps ? ctsweep::phone_wins(caps, cap_mv, s.pos) : 0u);
+    const auto kind = is_scp_sweep(s) ? ctsweep::Kind::Scp : pps ? ctsweep::Kind::Pps : ctsweep::Kind::Avs;
+    return ctsweep::make_plan(d, kind, sweep_range(s, cap_mv), std::min<unsigned>(sweep_span(s).hi, cap_mv),
+                              pps ? ctsweep::phone_wins(caps, cap_mv, s.pos) : 0u);
 }
 Verdict unit_outcome(std::span<const Step> steps, Unit u) {
     bool pass = false, fail = false;
@@ -666,6 +678,23 @@ struct PlanCtx {
         ctx.sweep_budget -= std::min(n, ctx.sweep_budget);
     }
 }
+// The SCP deep sweep row (ROADMAP "SCP deep sweep", user 2026-12-08): from 4.5 V, or the adapter's listed min when lower (never under the
+// engine's kScpMinMv; a self-powered K2 stops at 4.5 V like the PdLow rows), up to the listed max capped by the monitor and the cable, at
+// min(listed max, kScpSweepMa). No limits read yet: a placeholder (pdo 0) the unit's replan fills in, or skips at its turn.
+[[gnu::noinline]] void plan_scp_sweep(PlanCtx& ctx, Step s, const accp::ScpCaps* lim, unsigned cap) {
+    s.detail = kDetailSweep; s.continuous = false; s.verdict = Verdict::Pending; s.reason = Reason::None;
+    s.mv = kScpSweepFloorMv; s.ma = kScpLowMa; s.pdo = 0;
+    if (lim) {
+        unsigned lo = std::max<unsigned>(unsigned(accp::kScpMinMv), std::min<unsigned>(kScpSweepFloorMv, unsigned(lim->min_mv)));
+        if (ctx.in.self_powered) lo = kScpSweepFloorMv;
+        auto r = ctsweep::point_range(lo, unsigned(lim->max_mv), cap);
+        r.hi = std::min(r.hi, r.lo + (ctsweep::kScpPoints - 1) * ctsweep::kStepMv);   // its own cells of the record
+        s.ma = uint16_t(std::min<unsigned>(kScpSweepMa, unsigned(lim->max_ma)));
+        if (r.empty()) { plan_skip(ctx, s, limit_reason(unsigned(lim->max_mv), ctx.in, s.algorithm)); return; }
+        s.mv = uint16_t(r.lo); s.pdo = scp_sweep_word(r.lo, r.hi);
+    }
+    plan_add(ctx, s);
+}
 [[gnu::noinline]] Reason base_fault_core(const Input& in) {
     return in.vbus_mv < 0 || in.cap_mv < 5000 ? Reason::NoMonitor
          : in.loop_lock ? Reason::Loop
@@ -705,7 +734,7 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
     // is a LightLevel skip. No hunts, walks, sweeps or full-current rows (one row per offer). Rows that already carry a reason
     // (not offered, over the monitor, the cable) keep it.
     PlanCtx ctx{unit, o, in, out, o.level == Level::Light};
-    ctx.sweep_budget = (o.pps_sweep || o.avs_sweep) ? ctsweep::kMaxPoints : 0;   // the deep sweeps' point record, shared by the APDOs
+    ctx.sweep_budget = (o.pps_sweep || o.avs_sweep) ? ctsweep::kPdPoints : 0;   // the deep sweeps' point record, shared by the APDOs
     const bool pd_unit = unit == Unit::Pd || unit == Unit::PdLow;
     for (const auto algorithm : kPlanOrder) {
         if (!o.contains(algorithm)) continue;
@@ -779,7 +808,9 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             case Group::Scp: {
                 if (!in.fc_caps || !in.fc_caps->scp.valid) {
                     plan_level(ctx, s, 5000); plan_level(ctx, s, 10000, false, kScpLowMa);
-                    plan_level(ctx, s, 4500, false, 5000); plan_level(ctx, s, 5000, false, 4500);
+                    plan_level(ctx, s, 4500, false, 5000);
+                    if (o.scp_sweep) plan_scp_sweep(ctx, s, nullptr, cap);
+                    plan_level(ctx, s, 5000, false, 4500);
                     break;
                 }
                 const auto& lim = in.fc_caps->scp;
@@ -791,6 +822,7 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                 plan_level(ctx, s, 10000, false, low_ma, inside(10000));
                 if (top > 5000 && top != 10000) plan_level(ctx, s, top, false, low_ma, inside(top));
                 plan_level(ctx, s, 4500, false, ask(5000), inside(4500));
+                if (o.scp_sweep) plan_scp_sweep(ctx, s, &lim, cap);
                 plan_level(ctx, s, 5000, false, ask(4500), inside(5000));
                 break;
             }
@@ -993,7 +1025,8 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
             out.estimate_ms += legacy ? legacy_tune(LegacyKnob::HoldMs) + kLegacyRowMs : kHoldMs + 1000;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
-                out.estimate_ms += ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth, caps)) * kSweepPointMs;
+                out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
+                                    : ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth, caps))) * kSweepPointMs;
             }
             const unsigned u = static_cast<unsigned>(unit_of(s));
             if (!(seen & (1u << u))) {   // one detach + attach per unit; a Legacy unit after a Legacy unit only waits its gap
@@ -1486,10 +1519,13 @@ void Runner::request(const Input& in) {
     const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000;
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
-    if (light || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
+    const bool blind = is_scp_sweep(s) && !s.pdo;   // the SCP sweep's placeholder: the adapter's limits were never read, nothing to sweep
+    if (light || blind || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
         s.verdict = Verdict::Skip;
-        s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : limit == Reason::None ? Reason::CableLimit : limit;
-        s.detail = s.reason == Reason::OverCap && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) ? monitor_detail(in.cap_mv) : uint8_t(0);
+        s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : blind ? Reason::NoOffer :
+                   limit == Reason::None ? Reason::CableLimit : limit;
+        s.detail = is_scp_sweep(s) ? kDetailSweep :
+                   s.reason == Reason::OverCap && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) ? monitor_detail(in.cap_mv) : uint8_t(0);
         env_.record(s);
         // A skipped step must not leave a contract held: hand it back and wait for vSafe5V.
         if (pd_owned_ || fc_owned_) { release(in, false); return; }
@@ -1540,6 +1576,7 @@ void Runner::request(const Input& in) {
         else if (s.group == Group::Scp && legacy_tune(LegacyKnob::Chain) >= 1) {
             bool more = false;   // a later SCP row of the unit still wants the session
             for (size_t n = index_ + 1; n < count_; ++n) more = more || (steps_[n].group == Group::Scp && steps_[n].verdict == Verdict::Pending);
+            more = more || is_scp_sweep(s);   // a point the adapter does not take must leave the session held for the next point
             env_.fc_keep(more);
         } else if (s.group == Group::Qc3Plus && legacy_tune(LegacyKnob::Chain) >= 2) {
             env_.fc_keep(qc3b_waits());   // a "no QC3+" end keeps the lines for the Class B rows
@@ -1637,7 +1674,12 @@ int Runner::scp_rows_ruled_out(const Step& s, Verdict v, uint8_t detail) {
 void Runner::skip_group_rows(Group g, int above_mv, uint8_t detail) {
     for (size_t n = 0; n < count_; ++n) {
         auto& o = steps_[n];
-        if (o.verdict != Verdict::Pending || o.group != g || o.mv <= above_mv) continue;
+        if (o.verdict != Verdict::Pending || o.group != g) continue;
+        if (is_scp_sweep(o) && o.pdo && above_mv >= 0) {   // the sweep keeps its points up to the ruled-out level
+            const unsigned lo = o.pdo & 0xFFFFu, hi = std::min<unsigned>(o.pdo >> 16, unsigned(above_mv) / ctsweep::kStepMv * ctsweep::kStepMv);
+            if (hi >= lo) { o.pdo = scp_sweep_word(lo, hi); env_.amend(o); continue; }
+        }
+        if (o.mv <= above_mv && !is_scp_sweep(o)) continue;
         record_skip(o, Reason::Request, detail);
     }
 }
@@ -1978,7 +2020,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_hi_ = sweep_plan_.hi;
     sweep_mv_ = sweep_plan_.first();
     sweep_first_ = sweep_used_;
-    sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = 0;
+    sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = 0;
     sweep_refining_ = sweep_refined_ = false;
     sweep_scan_.clear();
     sweep_ref_ = {};
@@ -1991,11 +2033,16 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
 // The Request of one sweep point (or step-back point) through the sink's single gate; the point is its own Accept / PS_RDY exchange (latch_row).
 void Runner::sweep_ask(const Input& in, const Step& s, unsigned mv) {
     sweep_mv_ = uint16_t(mv);
-    const auto ma = ctsweep::point_ma(pd::decode_pdo(s.pdo), mv, cable_ma(in));
     stable_ = false;
     phase_ms_ = in.now;
     from_mv_ = std::max(in.vbus_mv, 0);
     row_accepted_ = row_ps_rdy_ = false;
+    if (is_scp_sweep(s)) {   // a retarget in the unit's session (the row's own current, no load)
+        const auto f = env_.request_fc(fc::Proto::Scp, int(mv), true, s.ma);
+        if (f != fc::Fail::None) finish(in, Verdict::Fail, Reason::Request, static_cast<uint8_t>(f));
+        return;
+    }
+    const auto ma = ctsweep::point_ma(pd::decode_pdo(s.pdo), mv, cable_ma(in));
     const auto err = env_.request_pd({s.pos, sweep_mv_, uint16_t(ma), false});
     if (err == pd::Err::Busy) busy_retry_at_ = in.now + 200;
     else if (err != pd::Err::Ok) finish(in, Verdict::Fail, Reason::Request, 128 + static_cast<uint8_t>(err));
@@ -2052,12 +2099,22 @@ void Runner::sweep_point(const Input& in, const Step&) {
     if (!sweep_refined_ && sweep_scan_.found()) {
         sweep_refined_ = true;
         sweep_resume_mv_ = uint16_t(next);
-        sweep_ref_.begin(pps ? ctsweep::Kind::Pps : ctsweep::Kind::Avs, sweep_scan_.kind(), sweep_scan_.req_mv() - sweep_scan_.step_mv(),
+        sweep_ref_.begin(pps ? ctsweep::Kind::Pps : is_scp_sweep(s) ? ctsweep::Kind::Scp : ctsweep::Kind::Avs, sweep_scan_.kind(), sweep_scan_.req_mv() - sweep_scan_.step_mv(),
                          sweep_scan_.from_mv(), sweep_scan_.req_mv(), sweep_scan_.to_mv());
         if (!sweep_ref_.done()) { sweep_refining_ = true; sweep_ask(in, s, sweep_ref_.next()); return; }
     }
     if (!next) finish(in, Verdict::Pass, Reason::None);   // the last point of the APDO: the row is done
     else sweep_ask(in, s, next);
+}
+// An SCP sweep point the adapter did not take (held at its floor: "set not taken", the session kept): counted, no cell, no finding;
+// the sweep goes on with the next point. A row with no point taken at all ends as the fixed rows do: a skip.
+void Runner::sweep_untaken(const Input& in) {
+    auto& s = steps_[index_];
+    ++sweep_untaken_;
+    if (sweep_refining_) { sweep_refining_ = false; if (sweep_resume_mv_) { sweep_ask(in, s, sweep_resume_mv_); return; } }
+    if (const unsigned next = sweep_plan_.next(sweep_mv_)) { sweep_ask(in, s, next); return; }
+    if (sweep_pts_) finish(in, Verdict::Pass, Reason::None);
+    else finish(in, Verdict::Skip, Reason::Request, uint8_t(fc::Fail::SetIgnored));
 }
 // The sweep row closed (finish()): summarize its cells into the row table (keyed by algorithm + PDO slot), so the
 // results strip and the card read one summary per APDO. Cells past the kMaxPoints budget were never recorded.
@@ -2066,6 +2123,7 @@ void Runner::sweep_close(Step& s) {
     const unsigned n = std::min<unsigned>(sweep_n_, ctsweep::kMaxPoints - first);
     auto sum = ctsweep::summarize({sweep_err_.data() + first, n}, sweep_lo_);
     ctsweep::merge_extrema(sum, sweep_off_);
+    sum.untaken = sweep_untaken_;
     if (const auto& l = sweep_ref_.result(); sweep_refined_ && l.found && (sum.fold_mv || l.kind == pd::Track::Fold)) {
         sum.fold_located = true; sum.fold_ok_mv = l.ok_mv; sum.fold_from_mv = l.bad_mv;
         if (!sum.fold_mv) {
@@ -2890,7 +2948,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::record_skip(Step& s, Reason r, int detail) {
     s.verdict = Verdict::Skip;
     s.reason = r;
-    if (detail >= 0) s.detail = static_cast<uint8_t>(detail);
+    if (detail >= 0 && !is_scp_sweep(s)) s.detail = static_cast<uint8_t>(detail);   // the SCP sweep keeps its marker (no other key)
     env_.record(s);
 }
 
@@ -3145,6 +3203,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         finish(in, Verdict::Pass, Reason::None, static_cast<uint8_t>(in.fc_fail));
         return;
     }
+    if (is_scp_sweep(s) && in.fc_state == fc::State::Failed && in.fc_fail == fc::Fail::SetIgnored && in.fc_held) { sweep_untaken(in); return; }
     if ((s.group == Group::Pd && (in.pd.state == pd::SinkState::Failed ||
         (in.pd.state == pd::SinkState::Ready && in.pd.result != pd::SinkResult::None && in.pd.result != pd::SinkResult::Ok))) ||
         (s.group != Group::Pd && in.fc_state == fc::State::Failed)) {

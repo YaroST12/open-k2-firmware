@@ -19,6 +19,14 @@ def test_sample_matches_the_firmware_json_fixture():
     assert report_card.dumps(report_card.decode(PAYLOAD)) == (FIX / "report_card_sample.json").read_text().strip()
 
 
+def test_steps_format_2_keeps_the_scp_sweep_word():
+    # tests/test_card_steps.cpp test_scp_sweep_row_round_trips: the C++ encoder's blob (format 2: the SCP group carries a word)
+    s = report_card.decode_steps(bytes.fromhex("0e0132046504be0a0520c5e188645228ba49a1d8228528886e52cc52201414401929860c"))
+    assert len(s) == 6
+    assert (s[4]["group"], s[4]["pdo"], s[4]["detail"], s[4]["mv"]) == (6, 11000 << 16 | 4500, 161, 11000)
+    assert [x["pdo"] for x in s] == [0, 0, 0, 0, 11000 << 16 | 4500, 0]
+
+
 def test_format_byte_matches_the_firmware():
     # "card format is newer than this decoder" on a card the same build made means the two constants drifted apart
     hpp = (ROOT / "include" / "k2" / "chargertest" / "report_card.hpp").read_text()
@@ -102,7 +110,7 @@ def test_qc_label_needs_the_samsung_vid():
 def test_v9_spread_decodes_per_level():
     # ROADMAP "PPS coverage" item 3: format 9 adds the setpoint error in mV per level of each APDO (block at 198:
     # 4 ranges x 4 levels, int8, -128 = none). A v8-length payload of the same card decodes with no spread.
-    assert report_card.PAYLOAD == 198 and report_card.FORMAT == 16  # v9 added the spread block at 198; v10 the deep-sweep summary; v11 the Deep block beside the record; v12 the Xiaomi section in it; v13 each range's spec word; v14 per-step results; v15 the PDO order cell; v16 the caps power rules
+    assert report_card.PAYLOAD == 198 and report_card.FORMAT == 17  # v9 added the spread block at 198; v10 the deep-sweep summary; v11 the Deep block beside the record; v12 the Xiaomi section in it; v13 each range's spec word; v14 per-step results; v15 the PDO order cell; v16 the caps power rules; v17 the SCP sweep section
     rec = bytearray(214)
     rec[31] = 1                                   # one range
     rec[33] = 9                                   # format v9

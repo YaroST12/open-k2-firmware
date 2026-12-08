@@ -28,7 +28,7 @@
     return { schema: 2, run_id: none ? 0 : r.id, revision: none ? 0 : r.rev, state: none ? "idle" : r.state,
              reason: none ? "none" : r.reason, total: none ? 0 : r.final.length, current: none ? 0 : Math.min(r.progress, r.final.length),
              start: 0, count: steps ? steps.length : 0,
-             selection: { run: [], configured: [], run_mask: 0, configured_mask: 0, pps_sweep: false, avs_sweep: false },
+             selection: { run: [], configured: [], run_mask: 0, configured_mask: 0, pps_sweep: false, avs_sweep: false, scp_sweep: false },
              stage: none || r.state === "done" || r.state === "stopped" ? "results" : "running",
              evidence: { origin: none ? "no-run" : "run-start", source_session: 7, raw_header: 0x1161, pdo_count: 7,
                          wire_revision: "PD 3.1", source_rmdo: null,

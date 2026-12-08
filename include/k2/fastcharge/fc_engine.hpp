@@ -39,6 +39,8 @@ inline constexpr int kScpNoChangeMv = 100, kScpNoChangeStepMv = 300;
 inline constexpr int kScpSetTolMv = 50;   // the set readback (0xB8/0xB9) counts as the target within this (0xCA steps 10 mV)
 // A clamped set: VBUS within kScpClampTolMv of a readback that is not the target and has held kScpClampMs (Engine::scp_clamped).
 inline constexpr int kScpClampTolMv = 150;
+// A readback this far off the target, with VBUS nearer it than the target, is no band for a Negotiating level (a 100 mV sweep step).
+inline constexpr int kScpRbOffMv = 100;
 inline constexpr std::uint32_t kScpClampMs = 1000;
 
 enum class Proto : std::uint8_t { Qc2, Qc3, Qc3Plus, Afc, Fcp, Scp, Vooc, SuperVooc, SuperVooc65, Ufcs, Vivo, Count };
@@ -336,6 +338,7 @@ private:
     std::array<std::uint8_t, 8> scp_lim_ K2_BSS_ZERO;      // SCP limit registers 0x90..0x97 as read in this session
     void patch_scp_current();
     bool inline_ok_ K2_BSS_INIT(false);   // start() was allowed to run inline (the charger test's own PD-silent start)
+    bool rb_seen_ K2_BSS_INIT(false);   // SCP: the set readback was read since the level's writes (the band waits for it)
     bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange / SetIgnored end; held_: it is held now
     bool scp_read_ K2_BSS_INIT(false), scp_on_ K2_BSS_INIT(false);   // this session read the adapter's registers / wrote the enable and init
     bool joined_ K2_BSS_INIT(false);   // an SCP session joined from FCP whose type read has not answered yet (join_scp)

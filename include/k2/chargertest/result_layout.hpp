@@ -119,6 +119,7 @@ uint16_t range_positions(std::span<const charger_test::Step>);
 struct Row {
     char label[9] = {};
     Tone label_tone = Tone::Dim;
+    bool label_sweep = false;       // the SCP row: its deep sweep ran; the label wears the "S" mark and label_tone is the sweep's tone
     charger_test::Algorithm algorithm = charger_test::Algorithm::Count;   // Count: a collapsed row or a header
     bool header = false;            // section header row: no tokens, not openable
     bool probe = false;             // the Xiaomi row (algorithm Count): every hunt step (the chain row and its modes)
@@ -296,6 +297,7 @@ struct CompactGrid {
 struct RowTokens {
     char label[10] = {};
     Tone label_tone = Tone::Dim;
+    bool label_sweep = false;   // as Row::label_sweep
     uint8_t count = 0;
     std::array<Token, kMaxRowTokens> toks{};
 };

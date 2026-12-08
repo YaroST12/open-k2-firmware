@@ -258,6 +258,27 @@ class SchemaV2(unittest.TestCase):
         link = "https://yarost12.github.io/open-k2-firmware/r/#2c." + base64.urlsafe_b64encode(FIX["card_deep_v2"]["record"]).rstrip(b"=").decode()
         self.assertEqual(q.decode_link(link)["record"]["deep"], deep)
 
+    def test_scp_sweep_section_is_pinned_for_the_web_page(self):
+        # tests/fixtures/deep_scp.hex is the K2's block for a Deep card with a PPS range, the SCP sweep (format 17: the 5th range, 5 points
+        # not taken), a Xiaomi section and the 200 mV tail (test_report_card_deep pins the bytes); deep_scp_decoded.json is its graphs and
+        # step as decode_deep reads them, and tests/test_cardpage.mjs checks docs/site/r/deep.js against it. K2_QRLINK_WRITE=1 rewrites it.
+        with open(os.path.join(HERE, "fixtures", "deep_scp.hex")) as f:
+            blob = bytes.fromhex(f.read().strip())
+        d = report_card.decode_deep(blob, [{"alg": "Pps"}])
+        scp = d["graphs"][-1]
+        self.assertEqual((scp["range"], scp["alg"], scp["lo_mv"], scp["n"], scp["untaken"]), (4, "Scp", 4500, 76, 5))
+        self.assertEqual((scp["buckets"][0], scp["buckets"][1]), (None, None))
+        self.assertEqual(d["sweep_depth"], "200 mV")
+        self.assertEqual(len(d["xiaomi"]["modes"]), 1)
+        pinned = {"graphs": d["graphs"], "sweep_depth": d["sweep_depth"]}
+        path = os.path.join(HERE, "fixtures", "deep_scp_decoded.json")
+        text = json.dumps(pinned, indent=1, sort_keys=True) + "\n"
+        if os.environ.get("K2_QRLINK_WRITE"):
+            with open(path, "w") as f:
+                f.write(text)
+        with open(path) as f:
+            self.assertEqual(json.loads(text), json.load(f))
+
     def test_deep_block_is_only_read_after_the_level_byte(self):
         # The golden's block is the tail of the stream: cutting it leaves the card the older readers see (CRC unchanged).
         rec = FIX["card_deep_v2"]["record"]

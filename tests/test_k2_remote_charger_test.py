@@ -285,7 +285,7 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual(r["selection"]["configured_mask"], draft)
         self.assertEqual(r["selection"]["configured"], ["pps", "pd3.2-revision"])
         self.assertFalse(kr.decode_charger_test(HEADER2)["selection"]["pps_sweep"])
-        struct.pack_into("<I", h, 19, draft | (1 << 27))   # an unknown bit below the flags and the level still fails
+        struct.pack_into("<I", h, 19, draft | (1 << 26))   # an unknown bit below the flags and the level still fails
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(bytes(h))
 
@@ -332,6 +332,16 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual(r["selection"]["configured"], ["pps", "pd3.2-revision"])
         self.assertFalse(kr.decode_charger_test(HEADER2)["selection"]["avs_sweep"])
 
+    def test_schema2_draft_bit27_is_the_scp_sweep_flag(self):
+        # remote_proto.hpp: draft_selected bit 27 = the SCP deep sweep on (an Options flag above the algorithm bits)
+        h = bytearray(HEADER2)
+        draft = struct.unpack_from("<I", h, 19)[0]
+        struct.pack_into("<I", h, 19, draft | (1 << 27))
+        r = kr.decode_charger_test(bytes(h))
+        self.assertTrue(r["selection"]["scp_sweep"])
+        self.assertEqual(r["selection"]["configured_mask"], draft)
+        self.assertFalse(kr.decode_charger_test(HEADER2)["selection"]["scp_sweep"])
+
     def test_sweep_row_wire_bit5_detail_is_the_point_count(self):
         # remote_proto.hpp: a deep-sweep row sets flags bit 5 and carries the recorded point count in the
         # detail byte (the in-RAM kDetailSweep marker 161 was the old wording); 61 points must read as 61.
@@ -347,6 +357,11 @@ class ChargerTest(unittest.TestCase):
         row = struct.pack("<BBBHHHBBBI", 4, 6, 0x80, 5000, 5000, 20978, 2, 0, 61, 0xC0DC3240)
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(page(HEADER2, 0, [row]))
+        # the SCP sweep row (group 6) sets bit 5 too: the detail is its point count, not an engine failure code
+        row = struct.pack("<BBBHHHBBBI", 10, 0, 0x20, 4500, 3000, 11000, 2, 0, 71, 11000 << 16 | 4500)
+        scp = kr.decode_charger_test(page(HEADER2, 0, [row]))["steps"][0]
+        self.assertEqual((scp["sweep"], scp["detail_reason"]), (True, "deep sweep (71 points)"))
+        self.assertEqual(kr.step_label.label(scp), "SCP 4.5-11V")
         # older firmware: no bit 5, the kDetailSweep marker in the detail byte
         row = struct.pack("<BBBHHHBBBI", 0, 6, 0, 5000, 5000, 20978, 2, 0, 161, 0xC0DC3240)
         step = kr.decode_charger_test(page(HEADER, 0, [row]))["steps"][0]
