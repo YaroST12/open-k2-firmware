@@ -166,6 +166,16 @@ def test_scp_and_ufcs_rows_read_watts():
     assert "- SCP: 5V, 10V 22.5W, all pass" in text
 
 
+def test_scp_sweep_row_reads_its_range():
+    # FH22 USB-A deep run, 1.4.2-181-6debcb6c (runs/scp-sweep/hw/deep1-results.json): the sweep row read "12V 36W"
+    def scp(mv, ma, **kw):
+        return dict({"protocol": "scp", "pos": 0, "result": "pass", "reason": "none", "detail_reason": "none", "target_mv": mv,
+                     "measured_mv": mv, "continuous": False, "raw_pdo": 0, "request_ma": ma, "detail": 0}, **kw)
+    steps = [scp(10000, 2250), scp(12000, 3000, sweep=True, detail=161, raw_pdo=12000 << 16 | 4500, detail_reason="deep sweep (76 points)")]
+    text = charger_summary.summarize({"run_id": 4, "state": "done", "reason": "none", "evidence": {}, "steps": steps})
+    assert "- SCP: 10V 22.5W, sweep 4.5-12V, all pass" in text and "36W" not in text
+
+
 def test_card_summary_folds_the_vooc_family_into_one_line_and_its_levels():
     card = _card({"VOOC": {"verdict": "pass", "max_mv": 5000, "why": "detected"},
                   "SVOOC": {"verdict": "pass", "max_mv": 5000, "why": "detected"},

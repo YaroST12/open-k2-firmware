@@ -141,7 +141,10 @@ def _xiaomi_line(rows, prev_of):
 
 
 def _params(s, prev=None, amps=True):
-    """A row's numbers: SCP / UFCS the level's volts and claimed watts ("10V 22.5W", oem_watts.chip), else step_label's."""
+    """A row's numbers: SCP / UFCS the level's volts and claimed watts ("10V 22.5W", oem_watts.chip), else step_label's.
+    The SCP sweep names its range ("sweep 4.5-12V"), never its last point's watts."""
+    if step_label.is_scp_sweep(s):
+        return "sweep" + step_label.label(s)[3:] if s.get("raw_pdo", 0) >> 16 else "sweep"
     return oem_watts.chip(s) or step_label.params(s, prev, amps=amps)
 
 
