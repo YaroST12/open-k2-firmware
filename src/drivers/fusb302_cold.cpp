@@ -2649,7 +2649,7 @@ void detach_reset(std::uint8_t status0) {
     g_st.prep.abort();
     ident_wait_refuse();
     ident().abort(pd::IdWhy::Detached);
-    probe().abort();
+    probe().abort(pd::IdOut::Reset);
     reread().abort();
     g_st.getcap_armed = false;
     g_st.getcap_force = false;

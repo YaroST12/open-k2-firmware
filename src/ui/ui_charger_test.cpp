@@ -395,10 +395,22 @@ static uint32_t source_claim_w() {
     const auto& e = fusb302::ext().caps_ext;
     return e.valid ? e.pdp_w : 0u;
 }
+void ChargerTestSession::set_ident(pd::IdOut out, std::span<const uint32_t> vdos) {
+    report_card::ident_encode(out, vdos, ident_);
+}
 bool ChargerTestSession::probe_identity(bool on) {
-    if (on) return fusb302::probe_start();
+    if (on) {
+        if (fusb302::probe_start()) return true;
+        K2LOG("[PROBE] identity not asked: the probe was refused (sink busy or inline)\n");
+        return false;   // ident_ stays NotAsked
+    }
     fusb302::probe_abort();
     const auto st = fusb302::probe_status();
+    // The Identity step's own outcome; an ACK keeps this probe's VDOs (an older answer the engine heard does not count).
+    const pd::IdOut out = st.id == pd::IdOut::None ? pd::IdOut::NotAsked : st.id;
+    set_ident(out, std::span<const uint32_t>(st.id_vdo.data(), st.id_n));
+    K2LOG("[PROBE] identity %u (1 ack 2 nak 3 busy 4 not-supported 5 reject 6 wait 7 no-reply 8 tx-fail 9 reset 10 stopped 11 not-asked) "
+          "vdos=%u id_header=%08X product=%08X\n", unsigned(out), unsigned(st.id_n), unsigned(st.id_vdo[0]), unsigned(st.id_vdo[2]));
     const auto r = pd::probe_result(st, fusb302::vdm(), fusb302::ext(), fusb302::caps());
     // After a 5 A identity was read the offer should have grown to the claim: when it did not, the run's evidence says so.
     if (run_cable_.kind != ctcable::Kind::Off && run_facts_.max_ma >= 5000 && source_claim_w() != 0) {
@@ -796,6 +808,8 @@ void ChargerTestSession::resume_run(uint32_t now) {
     resume_rd_ = resume_hold_ = false;   // the Rd (if we presented it) belongs to the run now; release_run() ends it with the run
     wait_.end();
     capture_identity();
+    set_ident(pd::IdOut::Resumed);   // a resumed run does not ask again: what the lost part heard went with the power
+    K2LOG("[PROBE] identity not asked: resumed run\n");
     fusb302::set_run_owner(true);
     charger_journal::hw::resumed(runner_.resumed());
     g_ev_row = kNoRow;
@@ -904,6 +918,7 @@ report_card::Identity live_card_identity(std::span<char> mfr) {
 void ChargerTestSession::capture_identity() {
     card_no_ = 0; delta_n_ = 0; mfr_[0] = 0; card_name_[0] = 0;
     facts_ = {};   // a new run: its facts freeze when it ends
+    set_ident(pd::IdOut::NotAsked);   // until the probe says otherwise (a run with no Pd unit never asks)
     card_id_ = live_card_identity();
     list_ = live_list(0);
 }
@@ -969,15 +984,20 @@ void ChargerTestSession::capture_identity() {
     // This build and the cable the charger saw, captured as the run ends and kept at the share buffer's tail (past the block) for a busy
     // store's retry: by then the spoof may be re-armed (its counters reset) or the cable gone.
     static_assert(ShareRecord::kBuffer >= report_card::deep::kMaxBlob + provenance::kBytes, "the provenance record fits past the block");
-    const std::span<uint8_t, provenance::kBytes> prov = ctx_.ui->share_buffer().last<provenance::kBytes>();
+    // The charger's identity record rides behind it (a version 4 sidecar).
+    static_assert(ShareRecord::kBuffer >= report_card::deep::kMaxBlob + report_card::kSideTail, "the provenance + identity tail fits past the block");
+    const std::span<uint8_t, report_card::kSideTail> tail = ctx_.ui->share_buffer().last<report_card::kSideTail>();
+    const std::span<uint8_t, provenance::kBytes> prov = tail.first<provenance::kBytes>();
     if (first) {
+        std::copy(ident_.begin(), ident_.end(), tail.last<report_card::kSideIdent>().begin());
+        if (ident_[1] == uint8_t(pd::IdOut::NotAsked)) K2LOG("[CARD] charger identity: not asked this run (saved as such)\n");
         const bool spoof = run_cable_.kind != ctcable::Kind::Off;
         const auto pc = physical_cable();   // the e-marker limits the run kept when the last session dropped the reading
         provenance::capture(spoof, run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq + 1u) : uint8_t(0),
                             run_cable_.kind == ctcable::Kind::Saved ? run_cable_.seq : uint16_t(0), prov, pc.observed ? pc.max_mv : uint16_t(0),
                             pc.observed ? pc.max_ma : uint16_t(0));
     }
-    const auto err = report_card::hw::put(card_, prev, had, blk, runner_.steps(), prov);
+    const auto err = report_card::hw::put(card_, prev, had, blk, runner_.steps(), tail);
     card_retry_ = err == report_card::Err::Busy;
     card_retry_blk_ = static_cast<uint16_t>(blk.size());
     if (err != report_card::Err::Ok) { if (!card_retry_) K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }

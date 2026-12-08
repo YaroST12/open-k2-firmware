@@ -908,6 +908,12 @@
   "911": "[EMK] retry: start (cable alone)\n",
   "912": "[EMK] retry: stopped after %u tries\n",
   "913": "[PDSPEC] warm start: %s, K2 detaches to present the cable\n",
-  "914": "[PDSPEC] start refused: cable not presented (%s)\n"
+  "914": "[PDSPEC] start refused: cable not presented (%s)\n",
+  "915": "[CT] identity not asked: no PD contract within %u ms\n",
+  "916": "[CARD] card %u: legacy v1 list, provenance and identity not stored\n",
+  "917": "[PROBE] identity not asked: the probe was refused (sink busy or inline)\n",
+  "918": "[PROBE] identity %u (1 ack 2 nak 3 busy 4 not-supported 5 reject 6 wait 7 no-reply 8 tx-fail 9 reset 10 stopped 11 not-asked) vdos=%u id_header=%08X product=%08X\n",
+  "919": "[PROBE] identity not asked: resumed run\n",
+  "920": "[CARD] charger identity: not asked this run (saved as such)\n"
  }
 }

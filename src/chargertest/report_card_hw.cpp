@@ -169,6 +169,10 @@ bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool
     K2_CARD_LEASE("card.prov", false);   // k2-plain: scratch owner tag
     return spec ? g_store.spec_prov(card_no, out) : g_store.prov_of(card_no, out);
 }
+bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out) {
+    K2_CARD_LEASE("card.ident", false);   // k2-plain: scratch owner tag
+    return g_store.ident_of(card_no, out);
+}
 bool writable() { return g_st.ready && g_quiet && !scratch::held(); }
 bool has_spec(std::uint16_t card_no) {
     K2_CARD_LEASE("card.hspec", false);   // k2-plain: scratch owner tag

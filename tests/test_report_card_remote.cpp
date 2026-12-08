@@ -48,6 +48,7 @@ struct Api {
         return s.deep_chunk(n, chunk, chunk_sz, out, n_out);
     }
     bool prov_of(uint16_t n, std::span<uint8_t, rc::kSideProv> o, bool spec) { return spec ? s.spec_prov(n, o) : s.prov_of(n, o); }
+    bool ident_of(uint16_t n, std::span<uint8_t, rc::kSideIdent> o) { return s.ident_of(n, o); }
     std::size_t spoof_name(std::span<const uint8_t, rc::kSideProv> b, std::span<uint8_t> out) {   // as remote.cpp, built-ins only
         provenance::Prov p;
         if (!provenance::decode(b, p) || p.seen != provenance::Seen::Spoof || !p.builtin) return 0;
@@ -289,6 +290,24 @@ static void test_tag() {
 }
 
 // PROV (op 8): each part's record and the spoof's name; NotFound for a card or a part without one.
+// IDENT (op 9): the test's identity record; NotFound for a card saved without one.
+static void test_ident() {
+    FakeFlash f; Store s(f); Api api{s};
+    std::array<uint8_t, rc::kSideTail> tail{};
+    tail[0] = 1;
+    const uint32_t vdos[3] = {0x18002B01u, 0, 0x00100200u};
+    rc::ident_encode(pd::IdOut::Ack, vdos, std::span<uint8_t, rc::kSideIdent>(tail.data() + rc::kSideProv, rc::kSideIdent));
+    rc::Card c = card(7), prev; bool had = false;
+    CHECK_EQ(int(s.put(c, prev, had, {}, {}, tail)), 0);
+    CHECK_EQ(int(s.flush_tag()), 0);
+    auto r = call(api, {rr::kIdent, uint8_t(c.card_no), 0});
+    CHECK_EQ(r[0], 0); CHECK_EQ(r.size(), 1 + rc::kSideIdent);
+    CHECK_EQ(std::memcmp(&r[1], tail.data() + rc::kSideProv, rc::kSideIdent), 0);
+    rc::Card old = card(9);
+    CHECK_EQ(int(s.put(old)), 0); CHECK_EQ(int(s.flush_tag()), 0);
+    CHECK_EQ(call(api, {rr::kIdent, uint8_t(old.card_no), 0})[0], int(rc::Err::NotFound));
+}
+
 static void test_prov() {
     FakeFlash f; Store s(f); Api api{s};
     pd::Pdo p[2];
@@ -332,6 +351,7 @@ static void test_prov() {
 
 int main() {
     test_prov();
+    test_ident();
     test_tag();
     test_steps_chunks();
     test_deep_chunks();

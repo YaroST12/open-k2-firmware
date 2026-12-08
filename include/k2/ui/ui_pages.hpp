@@ -603,6 +603,9 @@ private:
     uint16_t card_retry_blk_ K2_BSS_INIT(0);
     char card_name_[24];       // saved card name of this run, the Results heading
     char mfr_[13];             // Manufacturer_Info name from the source probe, only used to name the card
+    // The run's Discover Identity record (list_tag.hpp kSideIdent: outcome, the ACK's VDOs), saved with the card's list sidecar.
+    std::array<uint8_t, report_card::kSideIdent> ident_;
+    void set_ident(pd::IdOut out, std::span<const uint32_t> vdos = {});
     char run_cable_name_[ctcable::kNameLen];
     Stage stage_ K2_BSS_INIT(Stage::Algorithms);   // 0
     raguard::Topology topology_ K2_BSS_INIT(raguard::Topology::Unknown);   // 0   // the guard's last reading (the Warning screen, the run's journal)

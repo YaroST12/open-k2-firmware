@@ -1311,7 +1311,7 @@ K2_HOT void service() {
             }
 #endif
             ident().abort(pd::IdWhy::HardReset);
-            probe().abort();
+            probe().abort(pd::IdOut::Reset);
             reread().on_link_reset();   // an attach still waiting for its contract goes on: the sink re-requests after a hard reset
             iq().on_hard_reset(systick::millis());   // the charger's or the device's: a run sniffs the renegotiation and goes on
             if (g_st.lim_on) lim().on_hard_reset(systick::millis());

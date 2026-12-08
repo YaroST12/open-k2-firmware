@@ -93,24 +93,31 @@ std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid,
     return h ? h : 1;
 }
 
+namespace {
+// The tail a version carries after its list; ~0 for a version this build does not know.
+constexpr std::size_t tail_of(std::uint8_t v) { return v == 1 || v == 2 ? 0u : v == 3 ? kSideProv : v == 4 ? kSideTail : ~std::size_t(0); }
+constexpr std::uint8_t version_of(std::size_t tail) { return tail == kSideTail ? 4 : tail == kSideProv ? 3 : 2; }
+}  // namespace
+
 std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out, std::span<const std::uint8_t> prov) {
-    const bool v3 = prov.size() == kSideProv;
-    const std::size_t len = kSideHead + 4u * t.n + (v3 ? kSideProv : 0u);
+    const std::uint8_t v = version_of(prov.size());
+    const std::size_t tail = tail_of(v);
+    const std::size_t len = kSideHead + 4u * t.n + tail;
     if (out.size() < len) return 0;
-    out[0] = v3 ? 3 : 2; out[1] = t.cls; out[2] = t.n; out[3] = 0;
+    out[0] = v; out[1] = t.cls; out[2] = t.n; out[3] = 0;
     put32le(&out[4], fp);
     put32le(&out[8], sid);
     put16(&out[12], t.w);
     for (unsigned i = 0; i < t.n; ++i) put32le(&out[kSideHead + 4u * i], t.pdo[i]);
-    if (v3) std::copy(prov.begin(), prov.end(), out.begin() + std::ptrdiff_t(kSideHead + 4u * t.n));
+    if (tail) std::copy(prov.begin(), prov.end(), out.begin() + std::ptrdiff_t(kSideHead + 4u * t.n));
     return len;
 }
 
 bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t, std::span<const std::uint8_t>* prov) {
-    if (in.size() < kSideHead || in[0] < 1 || in[0] > 3 || in[2] > pd::kMaxPdos) return false;
-    const std::size_t list_end = kSideHead + 4u * in[2];
-    if (in.size() != list_end + (in[0] == 3 ? kSideProv : 0u)) return false;
-    if (prov) *prov = in[0] == 3 ? in.subspan(list_end) : std::span<const std::uint8_t>{};
+    if (in.size() < kSideHead || in[2] > pd::kMaxPdos) return false;
+    const std::size_t list_end = kSideHead + 4u * in[2], tail = tail_of(in[0]);
+    if (tail == ~std::size_t(0) || in.size() != list_end + tail) return false;
+    if (prov) *prov = tail ? in.subspan(list_end, kSideProv) : std::span<const std::uint8_t>{};
     t = {};
     t.cls = in[1]; t.n = in[2];
     t.clamped = in[0] == 1;
@@ -124,25 +131,43 @@ bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint3
 namespace {
 // A sidecar's list length when its framing is sound (version, count, size), else 0.
 std::size_t side_list_end(std::span<const std::uint8_t> in) {
-    if (in.size() < kSideHead || in[0] < 1 || in[0] > 3 || in[2] > pd::kMaxPdos) return 0;
-    const std::size_t end = kSideHead + 4u * in[2];
-    return in.size() == end + (in[0] == 3 ? kSideProv : 0u) ? end : 0;
+    if (in.size() < kSideHead || in[2] > pd::kMaxPdos) return 0;
+    const std::size_t end = kSideHead + 4u * in[2], tail = tail_of(in[0]);
+    return tail != ~std::size_t(0) && in.size() == end + tail ? end : 0;
 }
 }  // namespace
 
-std::span<const std::uint8_t> side_prov(std::span<const std::uint8_t> in, std::uint32_t fp) {
+std::span<const std::uint8_t> side_tail(std::span<const std::uint8_t> in, std::uint32_t fp) {
     const std::size_t end = side_list_end(in);
-    if (end == 0 || in[0] != 3 || get32le(&in[4]) != fp) return {};
+    if (end == 0 || in[0] < 3 || get32le(&in[4]) != fp) return {};
     return in.subspan(end);
+}
+
+std::span<const std::uint8_t> side_prov(std::span<const std::uint8_t> in, std::uint32_t fp) {
+    const auto t = side_tail(in, fp);
+    return t.empty() ? t : t.first(kSideProv);
+}
+
+std::span<const std::uint8_t> side_ident(std::span<const std::uint8_t> in, std::uint32_t fp) {
+    const auto t = side_tail(in, fp);
+    return t.size() == kSideTail ? t.subspan(kSideProv) : std::span<const std::uint8_t>{};
+}
+
+void ident_encode(pd::IdOut out, std::span<const std::uint32_t> vdos, std::span<std::uint8_t, kSideIdent> rec) {
+    std::fill(rec.begin(), rec.end(), std::uint8_t(0));
+    const std::size_t n = out == pd::IdOut::Ack ? std::min(vdos.size(), pd::kIdVdos) : 0u;
+    rec[0] = kIdentVersion; rec[1] = std::uint8_t(out); rec[2] = std::uint8_t(n);
+    for (std::size_t i = 0; i < n; ++i) put32le(&rec[4 + 4 * i], vdos[i]);
 }
 
 int side_with_prov(std::span<std::uint8_t> buf, std::size_t n, std::uint32_t fp, std::span<const std::uint8_t> prov) {
     const std::size_t end = n <= buf.size() ? side_list_end(buf.first(n)) : 0;
-    if (end == 0 || get32le(&buf[4]) != fp || prov.size() != kSideProv || buf.size() < end + kSideProv) return 0;
+    const std::uint8_t v = version_of(prov.size());
+    if (end == 0 || get32le(&buf[4]) != fp || v < 3 || buf.size() < end + prov.size()) return 0;
     if (buf[0] == 1) return -1;
-    buf[0] = 3;
+    buf[0] = v;
     std::copy(prov.begin(), prov.end(), buf.begin() + std::ptrdiff_t(end));
-    return int(end + kSideProv);
+    return int(end + prov.size());
 }
 
 namespace {

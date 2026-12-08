@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/chargertest/report_card_store.hpp"
 
+#include "k2/core/log.hpp"
+
 namespace k2::report_card {
 
 namespace {
@@ -77,11 +79,25 @@ bool Store::prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> ou
     ensure();
     const int i = by_no(card_no);
     if (i < 0) return false;
-    if (prov_on_ && tag_no_ == card_no) { std::copy(prov_.begin(), prov_.end(), out.begin()); return true; }   // not written yet
+    if (prov_on_ && tag_no_ == card_no) { std::copy_n(prov_.begin(), kSideProv, out.begin()); return true; }   // not written yet
     if (idx_[unsigned(i)].staged) return false;
     std::size_t n = 0;
     if (db_.get(std::uint16_t(card_no | kSideKeyBit), steps_buf(), n, pack_work()) != packstore::Err::Ok) return false;
     const auto p = side_prov(steps_buf().first(n), idx_[unsigned(i)].fp);
+    if (p.empty()) return false;
+    std::copy(p.begin(), p.end(), out.begin());
+    return true;
+}
+
+bool Store::ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out) const {
+    ensure();
+    const int i = by_no(card_no);
+    if (i < 0) return false;
+    if (prov_on_ && tag_no_ == card_no && prov_n_ == kSideTail) { std::copy_n(prov_.begin() + kSideProv, kSideIdent, out.begin()); return true; }
+    if (idx_[unsigned(i)].staged) return false;
+    std::size_t n = 0;
+    if (db_.get(std::uint16_t(card_no | kSideKeyBit), steps_buf(), n, pack_work()) != packstore::Err::Ok) return false;
+    const auto p = side_ident(steps_buf().first(n), idx_[unsigned(i)].fp);
     if (p.empty()) return false;
     std::copy(p.begin(), p.end(), out.begin());
     return true;
@@ -545,16 +561,19 @@ Err Store::flush_tag() {
     std::size_t n = 0;
     if (tag_sid_ == 0 && (tag_.n == 0 || e.sid != 0)) {   // no list (or no id) this run on a tagged card: a stored list keeps its place and takes the provenance; none: the provenance alone
         static constexpr ListTag kNoList{};
-        const int r = old ? side_with_prov(b, on, e.fp, prov_) : 0;
-        if (r < 0) return Err::Ok;   // a legacy v1 list of this card: left as it is
-        n = r > 0 ? std::size_t(r) : side_encode(e.fp, 0, kNoList, b, prov_);
+        const int r = old ? side_with_prov(b, on, e.fp, prov_tail()) : 0;
+        if (r < 0) {   // a legacy v1 list of this card: left as it is (a v1 sidecar carries no tail)
+            K2LOG("[CARD] card %u: legacy v1 list, provenance and identity not stored\n", unsigned(no));
+            return Err::Ok;
+        }
+        n = r > 0 ? std::size_t(r) : side_encode(e.fp, 0, kNoList, b, prov_tail());
     } else {
-        std::array<std::uint8_t, kSideProv> keep{};
+        std::array<std::uint8_t, kSideTail> keep{};
         std::span<const std::uint8_t> pv;
-        if (with) pv = prov_;
-        else if (const auto sp = old ? side_prov(b.first(on), e.fp) : std::span<const std::uint8_t>{}; !sp.empty()) {   // the stored run's stays
+        if (with) pv = prov_tail();
+        else if (const auto sp = old ? side_tail(b.first(on), e.fp) : std::span<const std::uint8_t>{}; !sp.empty()) {   // the stored run's stays
             std::copy(sp.begin(), sp.end(), keep.begin());
-            pv = keep;
+            pv = std::span<const std::uint8_t>(keep).first(sp.size());
         }
         n = side_encode(e.fp, tag_sid_, tag_, b, pv);
     }
@@ -709,7 +728,8 @@ void Store::ensure() const {
     ensure();
     const int i = find_entry(c.id);
     set_tag(c.id);
-    prov_on_ = prov.size() == prov_.size();
+    prov_on_ = prov.size() == kSideProv || prov.size() == kSideTail;
+    prov_n_ = prov_on_ ? std::uint8_t(prov.size()) : 0;
     if (prov_on_) std::copy(prov.begin(), prov.end(), prov_.begin());
     if (i >= 0) {
         c.id.fp = idx_[unsigned(i)].fp;   // joined by the alternate: the card keeps the fingerprint it was stored under

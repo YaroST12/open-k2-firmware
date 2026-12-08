@@ -10,6 +10,7 @@
 //     new list (the cable class is a separate key). EPR AVS stays as listed.
 //   - stable_id(): VID/PID (an unlisted-chip VID needs the PID and the XID too), never the PDP: that follows the list.
 //   - the sidecar: a card's list, the id and the cable class in one small record (key card_no | kSideKeyBit, a CRC from the packstore).
+//     Its tail after the list: v3 the run's provenance (kSideProv), v4 that and the charger's Discover Identity record (kSideIdent).
 #pragma once
 #include <array>
 #include <cstddef>
@@ -18,6 +19,7 @@
 
 #include "k2/chargertest/report_card.hpp"
 #include "k2/pd/pd.hpp"
+#include "k2/pd/pd_probe.hpp"
 
 namespace k2::report_card {
 
@@ -28,6 +30,13 @@ inline constexpr std::size_t kSideHead = 14;
 inline constexpr std::size_t kSideMax = kSideHead + 4 * pd::kMaxPdos;
 inline constexpr std::size_t kSideProv = 30;            // version 3: the run's provenance record behind the list (provenance::kBytes)
 inline constexpr std::size_t kSideMaxV3 = kSideMax + kSideProv;
+// Version 4 adds the charger's identity record after the provenance:
+//   0 u8 version (1)   1 u8 outcome (pd::IdOut)   2 u8 VDOs kept (0..6, only for Ack)   3 u8 0   4 u32 x 6 the ACK's VDOs, little endian
+// (ID header, Cert Stat, Product VDO, product-type VDOs).
+inline constexpr std::size_t kSideIdent = 4 + 4 * pd::kIdVdos;
+inline constexpr std::size_t kSideTail = kSideProv + kSideIdent;   // a v4 sidecar's tail: provenance, then identity
+inline constexpr std::size_t kSideMaxV4 = kSideMax + kSideTail;
+inline constexpr std::uint8_t kIdentVersion = 1;
 
 // Cable classes: what the run could draw through. 0 none or 3 A, 1 5 A or EPR, 2 the Xiaomi 6 A spoof, 3 the OnePlus spoof.
 inline constexpr std::uint8_t kClsPlain = 0, kClsFiveA = 1, kClsXiaomi = 2, kClsOnePlus = 3;
@@ -60,12 +69,20 @@ std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid,
 // The sidecar names the fingerprint of its card: one left behind by a cut (its card removed, the number used again) never tags another card.
 // `prov` (kSideProv bytes, else empty) makes a version 3 sidecar; side_decode hands it back in `prov` (empty for a v1 / v2 one). A sidecar with
 // sid 0 carries the provenance alone (a charger with no stable id).
+// `prov` of kSideTail bytes (provenance, then identity) makes a version 4 one.
 std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, std::span<std::uint8_t> out, std::span<const std::uint8_t> prov = {});
 bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint32_t& sid, ListTag& t, std::span<const std::uint8_t>* prov = nullptr);
 // The provenance of a version 3 sidecar of card `fp` (empty for an older one, another card's or a damaged one).
 std::span<const std::uint8_t> side_prov(std::span<const std::uint8_t> in, std::uint32_t fp);
-// Card `fp`'s stored sidecar in buf[0, n) made version 3 with `prov` in place, its list untouched: the new length; 0 = not this card's
-// (or damaged); -1 = a legacy v1 list (3 A clamped, which a v3 cannot say), left alone. `buf` holds kSideMaxV3 bytes.
+// The whole tail after the list (kSideProv for v3, kSideTail for v4; empty for v1 / v2, another card's or a damaged one).
+std::span<const std::uint8_t> side_tail(std::span<const std::uint8_t> in, std::uint32_t fp);
+// The identity record of a version 4 sidecar of card `fp` (kSideIdent bytes), else empty.
+std::span<const std::uint8_t> side_ident(std::span<const std::uint8_t> in, std::uint32_t fp);
+// The identity record (kSideIdent bytes): outcome, then the VDOs of an Ack (n at most pd::kIdVdos; ignored for another outcome).
+void ident_encode(pd::IdOut out, std::span<const std::uint32_t> vdos, std::span<std::uint8_t, kSideIdent> rec);
+// Card `fp`'s stored sidecar in buf[0, n) made version 3 with `prov` in place (version 4 when `prov` is a kSideTail tail), its list
+// untouched: the new length; 0 = not this card's (or damaged); -1 = a legacy v1 list (3 A clamped, which a v3 cannot say), left alone.
+// `buf` holds kSideMaxV4 bytes.
 int side_with_prov(std::span<std::uint8_t> buf, std::size_t n, std::uint32_t fp, std::span<const std::uint8_t> prov);
 
 // What changed between the last list and this one: the first changed position (-1 = none) and how many more.
