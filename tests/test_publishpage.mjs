@@ -95,6 +95,25 @@ test("Publish downloads the card's charger file and opens the prefilled issue", 
   assert.equal(await ev("document.getElementById('cd-issue').getAttribute('href')"), pub.opened[0]);
 });
 
+test("Publish asks this list's setup and stores it as the list's meta; a repaint keeps it", { skip, timeout: 60000 }, async () => {
+  await page.goto(srv.url + "?setup=1#cards");
+  await page.until("!!window.__pub", 5000, "the page");
+  await pick(3);
+  const put = (id, v) => ev("(function (e) { e.value = " + JSON.stringify(v) + "; e.dispatchEvent(new Event('input', { bubbles: true })); })(document.getElementById('" + id + "'))");
+  await put("cd-port", "C2");
+  await put("cd-other", "yes");
+  await page.until("!!document.getElementById('cd-what')", 3000, "loaded asks which");
+  await put("cd-what", "A1 phone");
+  await put("cd-cable", "Anker 240W");
+  await ev("location.hash = '#home'"); await ev("location.hash = '#cards'");   // a repaint
+  await page.until("!!document.getElementById('cd-what') && document.getElementById('cd-what').value === 'A1 phone'", 4000, "kept");
+  assert.equal(await ev("document.getElementById('cd-port').value"), "C2");
+  await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
+  await page.until("__pub.downloads.length === 1", 8000, "the download");
+  const f = JSON.parse(await ev("__pub.downloads[0].text"));
+  assert.deepEqual(f.lists[0].meta, { port: "C2", other_ports: true, other_ports_what: "A1 phone", cable_used: "Anker 240W" });
+});
+
 test("a blocked pop-up leaves the issue link in the panel", { skip, timeout: 60000 }, async () => {
   await page.goto(srv.url + "?fresh=1#cards");   // a fresh page (a hash change alone keeps it): the link must come from this press
   await page.until("!!window.__pub", 5000, "the page");

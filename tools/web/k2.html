@@ -12456,7 +12456,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     // Publish: the card as a /chargers/ file (tools/web/chargerfile.js), saved, and the prefilled "Add charger" issue to attach it to
     cdpublish: { arm: false, what: function () { return "publish the charger result"; },
       run: async function () {
-        var CF = K2ChargerFile, r = await CF.read(S.k2, Number(K.selCard), { pdspec: "auto" }), f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f);
+        var CF = K2ChargerFile, r = await CF.read(S.k2, Number(K.selCard), { pdspec: "auto" }), lm = pubListMeta();
+        if (Object.keys(lm).length) r.entry.meta = lm;
+        var f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f);
         if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
         var name = CF.fileName(r.entry), cs = r.entry.card.cable_seen, url = CF.issueUrl(CF.REPO, r.entry, cs && cs.kind === "emarker" ? K2Report.cableSeenText(cs) : ""), a = el("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 1) + "\n"], { type: "application/json" })); a.download = name;
@@ -12714,6 +12716,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (t.id === "sv-name") K.ren.saved = { id: K.selSaved, text: t.value };
     else if (t.id === "cd-name") K.ren.card = { id: K.selCard, text: t.value };
     else if (t.id === "tw-name") K.ren.twin = { id: K.selTwin, text: t.value };
+    else if (/^cd-(port|other|what|cable|notes)$/.test(t.id)) {
+      pubSet()[t.id.slice(3)] = t.value;
+      if (t.id === "cd-other") kitPaint();   // "loaded" asks which
+    }
   });
 
   function pdPanel() {
@@ -12880,11 +12886,36 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var sel = selectedCard(), none = sel ? false : "Select a card";
     var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards, K2Card.title), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger library" })
                            : noteHtml(bzReading("cables") ? "Reading..." : "No charger results yet. A charger test writes one.");
-    if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">';
+    if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">' + pubSetupHtml();
     h += actions(acell("cdrename", "RENAME", none), acell("cdpublish", "PUBLISH", none), acell("cddel", "DELETE", none));
     if (sel && K.pub && K.pub.no === K.selCard)
       h += actions('<a class="k-act" id="cd-issue" style="text-decoration: none" target="_blank" rel="noopener" href="' + K2Kit.esc(K.pub.url) + '">OPEN ISSUE</a>') + noteHtml("Attach " + K.pub.name + " to the Add charger issue.");
     return h;
+  }
+  // Publish: this list's test setup, stored in the file's list meta (user 2026-12-08: each list of a charger told apart; the issue
+  // form's facts fill only what a list lacks). Kept per selected card in K.pubSet so a repaint keeps what was typed.
+  function pubSet() {
+    if (!K.pubSet || K.pubSet.id !== K.selCard) K.pubSet = { id: K.selCard, port: "", other: "", what: "", cable: "", notes: "" };
+    return K.pubSet;
+  }
+  function pubSetupHtml() {
+    var s = pubSet(), E = K2Kit.esc;
+    var opt = function (v, label) { return '<option value="' + E(v) + '"' + (v === (label ? s.other : s.port) ? " selected" : "") + ">" + E(label || v) + "</option>"; };
+    var inp = function (id, n, ph, v) { return '<input type="text" class="k-in" id="' + id + '" maxlength="' + n + '" placeholder="' + ph + '" aria-label="' + ph + '" value="' + E(v) + '">'; };
+    return noteHtml("Publish: this list's test setup (each list of a charger needs its own).") +
+      '<select class="k-in" id="cd-port" aria-label="Port tested"><option value="">Port tested...</option>' + K2ChargerFile.PORTS.map(function (p) { return opt(p); }).join("") + "</select>" +
+      '<select class="k-in" id="cd-other" aria-label="Other ports"><option value="">Other ports...</option>' + opt("no", "Other ports idle") + opt("yes", "Other ports loaded") + "</select>" +
+      (s.other === "yes" ? inp("cd-what", 160, "Which ports, what was on them", s.what) : "") + inp("cd-cable", 160, "Cable used", s.cable) + inp("cd-notes", 400, "Notes", s.notes);
+  }
+  // The setup as list meta (chargerfile.js metaErrors names a missing "which"); empty fields left out.
+  function pubListMeta() {
+    var s = pubSet(), lm = {};
+    if (s.port) lm.port = s.port;
+    if (s.other) lm.other_ports = s.other === "yes";
+    if (lm.other_ports && s.what.trim()) lm.other_ports_what = s.what.trim();
+    if (s.cable.trim()) lm.cable_used = s.cable.trim();
+    if (s.notes.trim()) lm.notes = s.notes.trim();
+    return lm;
   }
   function learnPanel() {
     if (!S.k2) return noteHtml("Not connected.");
