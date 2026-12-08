@@ -10,7 +10,8 @@ body:
     attributes:
       value: |
         On the dashboard, open the card in the Charger library and press **Publish**: it saves the charger file and opens this form.
-        Drop that file into the box below and tell what the K2 cannot know: the charger's real name, the port you tested, the cable.
+        Drop that file into the box below and tell what the K2 cannot know: the charger's real name, its ports, the port you tested,
+        the cable. Publish asks each list's setup; the fields below fill only what the file leaves out.
         A bot checks it and comments a preview; a maintainer publishes it.
   - type: textarea
     id: file
