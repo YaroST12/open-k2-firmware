@@ -45,7 +45,7 @@ constexpr fc::Fail silent_code(Group g) {
 enum class Lines : uint8_t { Unknown, Open, Short };
 static_assert(unsigned(Algorithm::Count) < 32);
 inline constexpr uint32_t kAllAlgorithms = (1u << unsigned(Algorithm::Count)) - 1;
-inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + the six default Class B rows (Qc2ClassB 1, Qc3ClassB 5); the journal's one-block section assert caps this
+inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + six Class B rows (Qc2ClassB 1, Qc3ClassB 3 since 2026-12-08: 2 spare); the journal's one-block section assert caps this
 // The current a PD plan row requests: 1 A (clamped to the offer and the cable). The one exception is the full-current PPS row, the
 // last row of each PPS APDO: top voltage at the APDO's whole current, so it is the only plain row above this. The Xiaomi unit's mode
 // rows (Step::hunt) ask an unlocked PDO at its new level, never above what it advertises.
@@ -766,8 +766,9 @@ inline constexpr uint32_t kCappedPlateauMs = 5000;
 // PS_RDY (FH22, 2026-11-11): that window does not restart the plateau. A Request unanswered for longer than this does.
 inline constexpr uint32_t kPlateauRenewMs = 1000;
 inline constexpr int kCappedFloorMv = 5500;
-// A QC Class B 20 V row (15 s QC2 / 12 s QC3 timeout) whose VBUS has stayed inside the 12 V band for kClassAStuckMs since the row
-// started is a Class A top: nothing is on its way to 20 V. The row ends as the timeout would end it, without the rest of the wait.
+// A QC Class B 20 V row (15 s QC2 / 12 s QC3 timeout) whose VBUS has stayed inside the 12 V band for kClassAStuckMs is a Class A top:
+// nothing is on its way to 20 V. The row ends as the timeout would end it, without the rest of the wait. The dwell counts from the
+// band's entry (the QC3 row climbs from 5 V); a Class B charger left the band within 1.0 s (QC3, n=12) and 77-82 ms (QC2).
 inline constexpr uint32_t kClassAStuckMs = 1500;
 inline constexpr int kClassAStuckLoMv = 11400, kClassAStuckHiMv = 12600;
 class VbusMean {
@@ -1094,8 +1095,8 @@ private:
     uint16_t plat_mv_ K2_BSS_INIT(0);     // the level a Requesting programmable row's samples have stayed within 1 % of (0 = none yet)
     uint16_t plat_nr_ms_ K2_BSS_INIT(0);  // how long the sink's keep-alive Request has been unanswered inside that plateau (kPlateauRenewMs)
     uint32_t plat_ms_ K2_BSS_INIT(0);     // since when
-    // The lowest / highest VBUS a Requesting QC Class B 20 V row has seen (kClassAStuck*); reset by request().
-    uint16_t peak_lo_mv_ = 0xFFFF, peak_hi_mv_ K2_BSS_INIT(0);
+    // Since when a Requesting QC Class B 20 V row's VBUS has stayed inside the 12 V band (kClassAStuck*; 0 = outside); reset by request().
+    uint32_t a_band_ms_ K2_BSS_INIT(0);
     // The step-walk row in flight (is_step_walk): walk_mv_ = the target of the Request out now (s.mv at the first one,
     // +kStepMv per granted step), walk_n_ = levels granted after the base, walk_prev_mv_ = VBUS at the previous granted level.
     uint16_t walk_mv_ K2_BSS_INIT(0);

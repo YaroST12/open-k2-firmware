@@ -811,13 +811,13 @@ static void test_plan_and_run() {
             CHECK_EQ(s.mv >= 5000 && s.mv <= (s.pos == 6 ? 11000 : 21000), true);
         }
     }
-    CHECK_EQ(fixed, 5); CHECK_EQ(pps, 12); CHECK_EQ(skips, 3); CHECK_EQ(r.steps().size(), 62);   // 40 legacy rows (Class B included) and the vendor rows, the PD rows + 2 full-current rows (11V 3.2A, 20V 3.2A) + the Xiaomi chain row (the 6 A hunt rows retired 2026-11-18; no step-walk rows: Deep only)
+    CHECK_EQ(fixed, 5); CHECK_EQ(pps, 12); CHECK_EQ(skips, 3); CHECK_EQ(r.steps().size(), 60);   // 38 legacy rows (Class B included) and the vendor rows, the PD rows + 2 full-current rows (11V 3.2A, 20V 3.2A) + the Xiaomi chain row (the 6 A hunt rows retired 2026-11-18; no step-walk rows: Deep only)
     f.tick(r, 200000);
     CHECK_EQ(r.state(), ct::State::Done);
     read_only(r, f);
     // Every 5 V row of a legacy unit asks the engine (the attach's own 5 V proves nothing): QC3 / QC3+ ramps retarget four times each.
     // 17 = 19 - the 2 hunt rows: this source advertises its APDOs at 3.2 A, so no 6 A Request goes out (decision 2026-11-07).
-    CHECK_EQ(f.pd_requests, 17); CHECK_EQ(f.fc_requests, 41); CHECK_EQ(f.retargets, 27);   // + the six Class B rows (QC2B 20 V, the QC3B ramp); retargets: QC2 9/12/20 V, QC3 x4, QC3B x5 (all five go on in the QC3 session), QC3+ x4, UFCS 9/11/5/12/20 V, AFC 12 V, FCP 9/12 V, SCP 10/4.5/5 V (the rows share one session)
+    CHECK_EQ(f.pd_requests, 17); CHECK_EQ(f.fc_requests, 39); CHECK_EQ(f.retargets, 25);   // + the four Class B rows (QC2B 20 V, QC3B 20/12/5 V); retargets: QC2 9/12/20 V, QC3 x4, QC3B x3 (all three go on in the QC3 session), QC3+ x4, UFCS 9/11/5/12/20 V, AFC 12 V, FCP 9/12 V, SCP 10/4.5/5 V (the rows share one session)
     // Seven vendor units share ONE PD-silent attach (a session boundary only where the session mode changes), then the Pd unit
     // (detach, Pd attach), then the standard protocols (QC2, QC3, QC3+, UFCS) in a second PD-silent attach; the run ends detached
     // and re-attaches in Pd.
@@ -2993,7 +2993,7 @@ static void test_class_b_on_a_class_a_charger_is_a_neutral_skip() {
         }
         CHECK_EQ(failed, 0u);
         if (a == A::Qc2ClassB) { CHECK_EQ(skipped, 1u); CHECK_EQ(passed, 0u); }
-        else { CHECK_EQ(skipped, 3u); CHECK_EQ(passed, 2u); }   // 5 V and 12 V pass; 20 V, 12 V, 5 V skip
+        else { CHECK_EQ(skipped, 3u); CHECK_EQ(passed, 0u); }   // 20 V first: it and its 12 V / 5 V down leg skip
     }
     CHECK_STR(ct::name(ct::Reason::ClassAOnly), "Class A only (12 V max)");
     // The default run: QC2 / QC3 pass, Class B reads as skips, the run has no failed row.
@@ -3113,6 +3113,40 @@ static void test_class_b_keeps_the_voltage_ceiling_in_front() {
         for (const auto& s : r.steps()) if (s.mv == 20000) { CHECK_EQ(s.verdict, ct::Verdict::Skip); CHECK_EQ(s.reason, ct::Reason::OverCap); }
     }
 }
+// QC3 Class B climbs to 20 V from 5 V (its first row since 2026-12-08): the Class A verdict counts the dwell in the 12 V band, not the
+// time since the row began, so a charger that took 3 s to reach 12 V still ends kClassAStuckMs after it got there.
+static void test_qc3_class_b_stuck_time_counts_from_the_12v_band() {
+    Fake f; f.caps = {}; f.fc_max_mv = 12000;
+    ct::Runner r(f);
+    r.start(f.caps, {.selected = ct::bit(A::Qc3ClassB)}, f.in, true);
+    const size_t k = row_at_20v(r);
+    CHECK_EQ(k, 0u);
+    CHECK_EQ(run_until(f, r, [&] { return r.steps()[k].verdict == ct::Verdict::Running && f.fc_requests > 0; }, 60000), true);
+    f.in.vbus_mv = 8000; f.tick(r, 3000);   // still on its way up
+    CHECK_EQ(r.steps()[k].verdict, ct::Verdict::Running);
+    f.in.vbus_mv = 12000;
+    const uint32_t t12 = f.in.now;
+    CHECK_EQ(run_until(f, r, [&] { return r.steps()[k].verdict != ct::Verdict::Running; }, 60000), true);
+    CHECK_EQ(f.in.now - t12 >= ct::kClassAStuckMs, true);
+    CHECK_EQ(f.in.now - t12 <= ct::kClassAStuckMs + 300, true);
+    CHECK_EQ(r.steps()[k].verdict, ct::Verdict::Skip); CHECK_EQ(r.steps()[k].reason, ct::Reason::ClassAOnly);
+    for (const auto& s : r.steps()) CHECK_EQ(int(s.reason), int(ct::Reason::ClassAOnly));   // the down leg reads Class A too
+}
+// A QC3 Class B 20 V row that opens its own session and gets no handshake (a port that speaks no QC), or whose QC3 rows never
+// handshook, is no Class A top: it keeps the charger's silence.
+static void test_qc3_class_b_without_a_qc3_handshake_is_not_class_a() {
+    for (const bool with_qc3 : {false, true}) {
+        Fake f; f.caps = {}; f.no_handshake_proto = fc::Proto::Qc3;
+        ct::Runner r(f);
+        r.start(f.caps, {.selected = ct::bit(A::Qc3ClassB) | (with_qc3 ? ct::bit(A::Qc3) : 0u)}, f.in, true);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        for (const auto& s : r.steps()) {
+            CHECK_EQ(s.verdict == ct::Verdict::Pass, false);
+            CHECK_EQ(int(s.reason) == int(ct::Reason::ClassAOnly), false);
+        }
+    }
+}
 static void test_qc_class_b_rows_are_planned_per_algorithm() {
     for (const auto a : {A::Qc2ClassB, A::Qc3ClassB}) {
         Fake f; f.caps = {}; ct::Runner r(f);
@@ -3124,7 +3158,11 @@ static void test_qc_class_b_rows_are_planned_per_algorithm() {
             CHECK_EQ(s.group, a == A::Qc2ClassB ? ct::Group::Qc2 : ct::Group::Qc3);
             n20 += s.mv == 20000; ++n;
         }
-        CHECK_EQ(n20, 1u); CHECK_EQ(n, a == A::Qc2ClassB ? 1u : 5u);
+        CHECK_EQ(n20, 1u); CHECK_EQ(n, a == A::Qc2ClassB ? 1u : 3u);
+        if (a == A::Qc3ClassB) {   // 20 V first, then the down leg (Q6 = C, 2026-12-08)
+            CHECK_EQ(r.steps()[0].mv, 20000); CHECK_EQ(r.steps()[1].mv, 12000); CHECK_EQ(r.steps()[2].mv, 5000);
+            CHECK_EQ(r.steps()[1].continuous && r.steps()[2].continuous, true);
+        }
     }
 }
 // pattern qc-redetect-after-reset (power strip USB-A, 2026-11-07): the QC2 rows are one session (5 V opens it, 9 V / 12 V / Class B 20 V
@@ -3144,15 +3182,15 @@ static void test_qc_rows_after_the_first_are_retargets_in_one_session() {
         const std::vector<int> mvs{5000, 9000, 12000, 20000};
         CHECK_EQ(f.fc_mvs == mvs, true);
     }
-    {   // QC3 unit: the Class B ramp continues the QC3 session (5 rows + 5 rows, one fresh handshake)
+    {   // QC3 unit: the Class B ramp continues the QC3 session (5 rows + 3 rows, one fresh handshake)
         Fake f; f.caps = {}; f.redetect_gap_ms = 1000;
         ct::Runner r(f);
         r.start(f.caps, {.selected = ct::bit(A::Qc3) | ct::bit(A::Qc3ClassB)}, f.in, true);
         f.tick(r, 300000);
         CHECK_EQ(r.state(), ct::State::Done);
         for (const auto& s : r.steps()) CHECK_EQ(s.verdict, ct::Verdict::Pass);
-        CHECK_EQ(r.steps().size(), 10u);
-        CHECK_EQ(f.fc_requests, 10); CHECK_EQ(f.retargets, 9); CHECK_EQ(f.redetect_refused, 0);
+        CHECK_EQ(r.steps().size(), 8u);
+        CHECK_EQ(f.fc_requests, 8); CHECK_EQ(f.retargets, 7); CHECK_EQ(f.redetect_refused, 0);
         CHECK_EQ(f.fc_releases, 1);
     }
     for (const auto a : {A::Qc2ClassB, A::Qc3ClassB}) {   // selected alone: nothing before it to continue, its own session
@@ -3161,7 +3199,7 @@ static void test_qc_rows_after_the_first_are_retargets_in_one_session() {
         r.start(f.caps, {.selected = ct::bit(a)}, f.in, true);
         CHECK_EQ(r.steps()[0].continuous, false);
         f.tick(r, 200000);
-        CHECK_EQ(f.retargets, a == A::Qc2ClassB ? 0 : 4);
+        CHECK_EQ(f.retargets, a == A::Qc2ClassB ? 0 : 2);
     }
 }
 // A level the charger does not follow ends that row and the session; the Class B row after it is still tried (fresh session) and keeps
@@ -3201,7 +3239,7 @@ static void test_full_legacy_ranges_and_guards() {
     CHECK_EQ(qc20 || qc320, false);   // QC2/QC3 never plan a 20 V row
     f.tick(r, 500000);
     CHECK_EQ(r.state(), ct::State::Done); CHECK_EQ(f.pd_requests, 0); CHECK_EQ(f.rescans, 0);
-    CHECK_EQ(f.fc_requests, 41); CHECK_EQ(f.retargets, 27);   // the QC 5 V rows are requested too; 40 = 34 + the six Class B rows; retargets as in the full plan: QC2 3, QC3 4 + QC3B 5, QC3+ 4, UFCS 5, AFC 1, FCP 2, SCP 3
+    CHECK_EQ(f.fc_requests, 39); CHECK_EQ(f.retargets, 25);   // the QC 5 V rows are requested too; 39 = 35 + the four Class B rows; retargets as in the full plan: QC2 3, QC3 4 + QC3B 3, QC3+ 4, UFCS 5, AFC 1, FCP 2, SCP 3
     for (const auto p : f.protocols) CHECK_EQ(p < fc::Proto::Count, true);
 
     for (unsigned mode = 0; mode < 3; ++mode) {
@@ -4030,7 +4068,7 @@ static void test_measured_dwell_and_plan_capacity() {
         0xD0000000 | (480u << 17) | (150u << 8) | 140);
     ct::Runner mr(many); const auto preview = ct::Runner::preview(many.caps, {}, many.in);
     mr.start(many.caps, {}, many.in, true);
-    CHECK_EQ(preview.total, 111); CHECK_EQ(mr.steps().size(), preview.total);   // + the Xiaomi chain row
+    CHECK_EQ(preview.total, 109); CHECK_EQ(mr.steps().size(), preview.total);   // + the Xiaomi chain row
     CHECK_EQ(mr.steps().size() <= ct::kMaxSteps, true);
     // Rows are laid out in the unit order: the vendor modes first (FCP first), the PD rows in the middle (Vivo before them), the
     // standard protocols behind them: the plan's tail is the last QC3+ row, the last PD row sits before the standard protocols.
@@ -9726,7 +9764,7 @@ int main() {
     test_capped_pps_top_is_recorded_and_the_chain_goes_on(); test_an_uncapped_pps_run_has_no_capped_step(); test_a_pps_stuck_at_5v_is_a_timeout_not_capped();
     test_read_revision();
     test_selection(); test_selected_skip_without_operations(); test_wire_classes_and_feature_evidence();
-    test_qc_class_b_is_in_the_default_selection(); test_class_b_on_a_class_a_charger_is_a_neutral_skip(); test_class_b_pass_on_a_class_b_charger_stays_a_pass(); test_class_b_row_on_a_charger_stuck_at_12v_ends_early(); test_qc2_class_b_miss_on_a_qc3_class_b_charger_is_a_fail(); test_qc2_class_b_after_a_failed_qc2_handshake_is_not_class_a_only(); test_class_b_keeps_the_voltage_ceiling_in_front(); test_qc_class_b_rows_are_planned_per_algorithm(); test_qc_rows_after_the_first_are_retargets_in_one_session(); test_a_failed_qc2_retarget_leaves_the_class_b_row_to_run(); test_full_legacy_ranges_and_guards(); test_scp_rows_ignore_the_cable_current(); test_scp_row_aborts_when_a_load_draws_current(); test_scp_rows_follow_the_reported_capabilities(); test_scp_replan_is_announced_once(); test_ufcs_levels_follow_the_reported_modes(); test_ufcs_steps_carry_their_mode(); test_epr_physical_guard_and_spoof_separation(); test_epr_rows_respect_the_36v_ceiling(); test_epr_levels_follow_the_monitor_ceiling(); test_epr_entry_before_rows(); test_epr_info_names_the_levels_without_an_epr_cable(); test_run_version_counts_the_epr_info_list(); test_epr_info_refused_or_silent_changes_nothing(); test_epr_info_levels_survive_a_refused_entry(); test_epr_info_padding_word_is_no_offer(); test_epr_info_with_no_epr_pdos_is_named_withheld(); test_epr_info_is_not_asked_when_entry_works(); test_rows_survive_the_exit_to_the_spr_list(); test_overcap_abort_is_the_monitor_ceiling_plus_5_percent();
+    test_qc_class_b_is_in_the_default_selection(); test_class_b_on_a_class_a_charger_is_a_neutral_skip(); test_class_b_pass_on_a_class_b_charger_stays_a_pass(); test_class_b_row_on_a_charger_stuck_at_12v_ends_early(); test_qc3_class_b_stuck_time_counts_from_the_12v_band(); test_qc3_class_b_without_a_qc3_handshake_is_not_class_a(); test_qc2_class_b_miss_on_a_qc3_class_b_charger_is_a_fail(); test_qc2_class_b_after_a_failed_qc2_handshake_is_not_class_a_only(); test_class_b_keeps_the_voltage_ceiling_in_front(); test_qc_class_b_rows_are_planned_per_algorithm(); test_qc_rows_after_the_first_are_retargets_in_one_session(); test_a_failed_qc2_retarget_leaves_the_class_b_row_to_run(); test_full_legacy_ranges_and_guards(); test_scp_rows_ignore_the_cable_current(); test_scp_row_aborts_when_a_load_draws_current(); test_scp_rows_follow_the_reported_capabilities(); test_scp_replan_is_announced_once(); test_ufcs_levels_follow_the_reported_modes(); test_ufcs_steps_carry_their_mode(); test_epr_physical_guard_and_spoof_separation(); test_epr_rows_respect_the_36v_ceiling(); test_epr_levels_follow_the_monitor_ceiling(); test_epr_entry_before_rows(); test_epr_info_names_the_levels_without_an_epr_cable(); test_run_version_counts_the_epr_info_list(); test_epr_info_refused_or_silent_changes_nothing(); test_epr_info_levels_survive_a_refused_entry(); test_epr_info_padding_word_is_no_offer(); test_epr_info_with_no_epr_pdos_is_named_withheld(); test_epr_info_is_not_asked_when_entry_works(); test_rows_survive_the_exit_to_the_spr_list(); test_overcap_abort_is_the_monitor_ceiling_plus_5_percent();
     test_spr_pps_21v_on_standard_cable();
     test_standard_cable_measured_tolerance();
     test_observed_30v_cable();

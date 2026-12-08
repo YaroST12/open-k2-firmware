@@ -64,7 +64,8 @@ another. The runner does this:
 - A QC3+ attempt where VBUS never leaves ~5 V (100 pulses, still within 150 mV of the entry level) is "no QC3+
   response": the row and the group are `Skip` (`Reason::NoQc3Plus`), not `Fail`; the group verdict is "skip, no
   response", and every reason table (card, JSON, k2_remote, web) carries the name.
-- QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: the 5/12/20/12/5 ramp) is part of the default selection and runs
+- QC Class B (`Qc2ClassB`: one 20 V row; `Qc3ClassB`: 20 V first, then the 12 V and 5 V down leg, which run only after 20 V passed; a Class A charger leaves the band
+  `kClassAStuckMs` (1.5 s) after entering 12 V) is part of the default selection and runs
   inside the QC2 / QC3 units, after their Class A rows. The K2's own limits stay in front of the 20 V request (the
   run's voltage cap and the monitor ceiling: a cap below 20 V gives `OverCap` before any pulse). A Class A charger that
   stops at 12 V does not follow the 20 V request: the 20 V row (a request that times out or lands outside the band) is

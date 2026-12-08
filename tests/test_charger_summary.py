@@ -575,3 +575,6 @@ def test_qc3b_on_a_class_a_charger_reads_class_a_not_partial():
     assert "2 pass, 0 fail, 0 skip" in text   # never offered: no skip, as the K2's Results header
     bad = charger_summary.summarize(_qc3b_class_a_run(fail_12v=True))
     assert "- QC3B: 5V ✓, 12V ✗" in bad and "QC3B: Class A" not in bad
+    run = _qc3b_class_a_run()   # the plan since 2026-12-08: 20 V first, all three rows "Class A only"
+    run["steps"] = run["steps"][2:]
+    assert "- QC3B: Class A" in charger_summary.summarize(run)

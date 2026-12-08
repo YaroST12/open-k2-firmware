@@ -502,18 +502,21 @@ bool qc3_class_b_peak_passed(std::span<const Step> steps) {
 // that failed in the engine (Reason::Request) with none passed is the evidence it never did, and the Class B row carries that failure.
 // A run with no QC2 Class A row to learn from (Class B selected alone, rows skipped) has no such evidence: the neutral skip stays.
 // The silent first handshake is a skip "no reply" (never_answered), the same evidence as the failure it replaced.
-bool qc2_never_handshook(std::span<const Step> steps) {
+bool never_handshook(std::span<const Step> steps, Algorithm a) {
     bool failed = false;
     for (const auto& x : steps) {
-        if (x.algorithm != Algorithm::Qc2) continue;
+        if (x.algorithm != a) continue;
         if (x.verdict == Verdict::Pass) return false;
         failed |= x.reason == Reason::Request && (x.verdict == Verdict::Fail || (x.verdict == Verdict::Skip && no_reply(x.group, fc::Fail(x.detail))));
     }
     return failed;
 }
 // The Class B 20 V row of a charger that did not follow it ends as a neutral skip only where "Class A only" is a claim the run can back.
-bool class_a_only(const Step& s, std::span<const Step> steps) {
-    return is_class_b_peak(s) && !(s.algorithm == Algorithm::Qc2ClassB && qc2_never_handshook(steps));
+// QC3 Class B opens with its 20 V row since 2026-12-08: the same evidence from the QC3 rows, and a 20 V row that got no handshake at all
+// (its own session, detail NoHandshake) is the charger's silence, not a Class A top.
+bool class_a_only(const Step& s, std::span<const Step> steps, uint8_t detail) {
+    if (s.algorithm == Algorithm::Qc3ClassB && (detail == uint8_t(fc::Fail::NoHandshake) || never_handshook(steps, Algorithm::Qc3))) return false;
+    return is_class_b_peak(s) && !(s.algorithm == Algorithm::Qc2ClassB && never_handshook(steps, Algorithm::Qc2));
 }
 // The default order is the company-family order of the wizard (docs/CHARGER_TEST_FLOW.md): the OEM vendor fast modes first
 // (Huawei / Honor: FCP, SCP; Samsung: AFC; OPPO / OnePlus / vivo: VOOC, SVOOC, SVOOC65, VIVO), then USB PD (its rows end with the
@@ -711,7 +714,9 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             // and the first QC3 row open the session, every later level is a retarget in it (QC2: the D+/D- levels, QC3: pulses), and
             // the Class B rows of the unit (default-selected, own algorithms) go on in the same session when their Class A rows are in the plan. A Class B row
             // selected alone opens its own. The engine takes 20 V in a session that started as QC2 / QC3 (qc2_levels, clamp_qc3_mv).
-            static constexpr uint16_t kQc3b[] = {5000, 12000, 20000, 12000, 5000};
+            // QC3 Class B: 20 V first (a Class A charger reads "Class A" from that one row), the 12 V and 5 V down leg only after it passed
+            // (coordinator decision 2026-12-08, Q6 = C); the 5 / 12 V up leg was the QC3 unit's own levels again.
+            static constexpr uint16_t kQc3b[] = {20000, 12000, 5000};
             static constexpr uint16_t kQc3[] = {5000, 9000, 12000, 9000, 5000};
             static constexpr uint16_t kQc2[] = {5000, 9000, 12000};
             static constexpr uint16_t kAfc[] = {9000, 12000};
@@ -1488,7 +1493,7 @@ void Runner::request(const Input& in) {
     if (is_sweep(s)) sweep_begin(s, in);   // the sweep starts at the APDO's first point
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
     phase_ms_ = in.now; stable_ = false; resets_ = link_resets(in.pd); band_.clear(); plat_mv_ = 0; plat_nr_ms_ = 0; from_mv_ = std::max(in.vbus_mv, 0);
-    peak_lo_mv_ = 0xFFFF; peak_hi_mv_ = 0;
+    a_band_ms_ = 0;
     row_accepted_ = row_ps_rdy_ = false; row_max_ma_ = 0;   // the needs-load latch is per Request (a retry starts it again)
     row_timing_ = 0; row_ps_rdy_ms_ = 0;
     state_ = State::Requesting;
@@ -2782,7 +2787,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         finish(in, Verdict::Fail, Reason::Qc3Only20V, detail);
         return true;
     }
-    if (class_a_only(s, {steps_.data(), count_})) {
+    if (class_a_only(s, {steps_.data(), count_}, detail)) {
         finish(in, Verdict::Skip, Reason::ClassAOnly);
         return true;
     }
@@ -3034,8 +3039,8 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
         if (is_class_b_peak(s) && in.vbus_mv >= 0) {
-            peak_lo_mv_ = std::min<uint16_t>(peak_lo_mv_, static_cast<uint16_t>(std::min(in.vbus_mv, 65535)));
-            peak_hi_mv_ = std::max<uint16_t>(peak_hi_mv_, static_cast<uint16_t>(std::min(in.vbus_mv, 65535)));
+            if (in.vbus_mv < kClassAStuckLoMv || in.vbus_mv > kClassAStuckHiMv) a_band_ms_ = 0;
+            else if (!a_band_ms_) a_band_ms_ = in.now ? in.now : 1;
         }
         if (state_ == State::Requesting && ready && !banded && !is_sweep(s) && plat_mv_ && in.now - plat_ms_ >= kCappedPlateauMs &&
             capped(eff, in, ready)) {
@@ -3043,8 +3048,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             return;
         }
         const uint32_t timeout = s.group == Group::Qc2 ? fc::kQc2TransitionMs + 3000 : kRequestTimeoutMs;
-        const bool stuck_at_12v = is_class_b_peak(s) && in.now - phase_ms_ >= kClassAStuckMs &&
-                                  peak_lo_mv_ >= kClassAStuckLoMv && peak_hi_mv_ <= kClassAStuckHiMv;
+        const bool stuck_at_12v = is_class_b_peak(s) && a_band_ms_ && in.now - a_band_ms_ >= kClassAStuckMs;
         if (state_ == State::Requesting && (in.now - phase_ms_ >= timeout || stuck_at_12v)) {
             if (!finish_class_b(in, s, 0)) {
                 finish(in, Verdict::Fail, capped(eff, in, ready) ? Reason::Capped :
