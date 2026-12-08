@@ -3266,7 +3266,8 @@ static void test_cable_read_emarker_ux_paths() {
         ui.debug_link(false, t += 100);
     }
 
-    // 4. Sniff async timeout (em_quiet), no held record -> exits Actions to Cable tab, "Failed to read" toast with FooterTone::Error.
+    // 4. Sniff async timeout (em_quiet), no held record -> exits Actions to Cable tab; the listen heard nothing, so the one action left
+    // is the charger end's replug (its attach query): "Replug charger to read", Caution.
     {
         Ui &ui = fresh_ui();
         g_stub.em = {};
@@ -3293,8 +3294,8 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(cp(ui).actions_mode(), false);
         CHECK_EQ(held::cable_em().valid, false);
         CHECK_EQ(ui.context().toast.active(t), true);
-        CHECK_STR(ui.context().toast.view().data(), "Failed to read");
-        CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
+        CHECK_STR(ui.context().toast.view().data(), "Replug charger to read");
+        CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
         ui.debug_link(false, t += 100);
     }
 
@@ -3323,7 +3324,7 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(cp(ui).actions_mode(), true);
     }
 
-    // 6. Sniff timeout with a held cable record -> clears old cable data, exits Actions, "Failed to read" in the footer.
+    // 6. Sniff timeout with a held cable record -> clears old cable data, exits Actions, "Replug charger to read".
     {
         Ui &ui = fresh_ui();
         g_stub.scan_result = false;
@@ -3352,8 +3353,8 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(cp(ui).spec_mode(), true);
         CHECK_EQ(held::cable_em().valid, false);
         CHECK_EQ(ui.context().toast.active(t), true);
-        CHECK_STR(ui.context().toast.view().data(), "Failed to read");
-        CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
+        CHECK_STR(ui.context().toast.view().data(), "Replug charger to read");
+        CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
         ui.debug_link(false, t += 100);
     }
 
@@ -4351,6 +4352,39 @@ static void dump_cable_place_rotations(Ui &ui, uint32_t &t, const char *name) {
     settle(ui, t);
 }
 
+// Every Cable-place state with no read, in all four rotations (K2_DUMP panels k2_cable_empty_<state>_rot<N>): the hint under
+// "Not read" is one action, true for that state (ui_connection.hpp empty_state).
+static void cable_empty_scene(Ui &ui, uint32_t &t, int cc1, int cc2, int vbus, raclass::PullDown pdn, emk_attached::Mode mode) {
+    g_stub.em = {}; g_stub.cc = 0; g_stub.pm = {}; g_stub.pm.vbus_mv = vbus; g_stub.pm_online = true;
+    g_stub.pull_down = pdn; g_stub.cable_read = {mode, 0};
+    set_cc(cc1, cc2);
+    ui.goto_page(kConnTabAlias + 1, t += 100);   // the Cable place
+    settle(ui, t);
+}
+static void test_cable_empty_hints_render() {
+    struct S { const char *name; int cc1, cc2, vbus; raclass::PullDown pdn; emk_attached::Mode mode; };
+    const S states[] = {
+        {"none", 0, 0, 0, raclass::PullDown::NotProbed, emk_attached::Mode::None},
+        {"silent_alone", 0, 0, 0, raclass::PullDown::Cc2, emk_attached::Mode::Alone},
+        {"silent_vbus", 0, 0, 5000, raclass::PullDown::Cc2, emk_attached::Mode::Alone},
+        {"nochip", 0, 0, 0, raclass::PullDown::None, emk_attached::Mode::Alone},
+        {"via_cable", 3000, 0, 0, raclass::PullDown::NotProbed, emk_attached::Mode::None},
+        {"direct", 3000, 3000, 0, raclass::PullDown::NotProbed, emk_attached::Mode::None},
+    };
+    for (const S &s : states) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 90000;
+        cable_empty_scene(ui, t, s.cc1, s.cc2, s.vbus, s.pdn, s.mode);
+        char n[64];
+        std::snprintf(n, sizeof n, "k2_cable_empty_%s", s.name);
+        dump_cable_place_rotations(ui, t, n);
+    }
+    g_stub.adc.reset(); g_stub.pull_down = raclass::PullDown::NotProbed; g_stub.cable_read = {};
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+}
+
 // A bare cable whose re-read gets no answer: the last good read stays shown, LAST on the slice and grey on the Cable place.
 static void test_failed_cable_reread_marks_the_read_last() {
     Ui &ui = fresh_ui();
@@ -5296,6 +5330,7 @@ int main() {
     test_standalone_cable_read_is_not_stale();
     test_cable_slice_goes_stale_on_a_vbus_only_detach();
     test_failed_cable_reread_marks_the_read_last();
+    test_cable_empty_hints_render();
     test_presence_marks_an_unplugged_cable_last();
     test_presence_runs_on_the_cable_place_only();
     test_presence_guards_stop_the_pulse();

@@ -252,13 +252,13 @@ constexpr Empty empty_state(Tab t, const Facts &f) {
         if (f.cable_fact == cablefact::Fact::ChipHot) return {tx::kCableNotRead, tx::kChipHotL};
         // A silent chip is not "no e-marker": its pull-down is on the cable, it only did not answer alone (it answers once a
         // source powers it). No pull-down at all means no chip. Both come from the Ra probe of an alone read (pull_down()).
+        // The fact outlives the alone read: with VBUS up now, the attached read is the action, not "use a charger".
         if (f.cable_fact == cablefact::Fact::ChipSilent)
-            return {tx::kChipSilent, tx::kChipSilentL};
+            return {tx::kChipSilent, f.vbus_mv >= raguard::kVbusAttachedMv ? tx::kCableNoneL : tx::kChipSilentL};
         if (f.cable_fact == cablefact::Fact::NoChip)
             return {tx::kNoChip, tx::kNoChipL};
         if (direct) return {tx::kNoCable, tx::kNoCableL};
-        if (via_cable) return {tx::kCableNotRead, tx::kCableViaL};
-        return {tx::kNoCableRead, tx::kNoCableReadL};
+        return {tx::kNoCableRead, tx::kNoCableReadL};   // a charger waiting on the cable too: the VCONN read runs with it in
     }
     return {"", ""};
 }

@@ -694,7 +694,7 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
   | :--- | :--- | :--- | :--- |
   | Source | "No charger": plug a charger into the top port or bottom port | "Charger waiting": charger waits for a sink, start a charger test | same |
   | Sink | NO DEVICE: plug a device into the bottom port | NO DEVICE: plug a device into the bottom port | NO DEVICE: charger is on the bottom port, no device side in this setup |
-  | Cable | Not read: plug a cable into the bottom port, then Read cable | No cable: charger is plugged straight in | Not read: OK -> Read cable (unplug the charger first) |
+  | Cable | Not read: Actions: Read e-marker | No cable: charger is plugged straight in | Not read: Actions: Read e-marker (the read runs with the charger plugged in) |
 
   **Crossed CC.** With the K2 passive and VBUS dark for >= 1 s, `pd::Link::cc_cross()` can override the Source row
   above: `CC CROSSED` (hint "Flip one of the two cables (the CC wires meet no partner).") when a steady line (Rp, or

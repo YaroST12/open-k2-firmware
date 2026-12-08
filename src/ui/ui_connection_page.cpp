@@ -45,6 +45,7 @@ namespace k2 {
 namespace {
 constexpr uint32_t kRetryToastMs = 0x40000000u;   // shown for as long as the retry runs (re-armed if anything clears it)
 static_assert(fits_px_p(kLabelAdv, K2_PSV("Reading. Wiggle cable"), kToastTextPx), "the retry toast is wider than the pill");
+static_assert(fits_px_p(kLabelAdv, K2_PSV("Replug charger to read"), kToastTextPx), "the listen-miss toast is wider than the pill");
 
 // The charger's claim for the CABLE 3A rule: the Source_Capabilities_Extended PDP, the EPR one when it is larger (0 = not read).
 uint32_t claim_w() {
@@ -518,7 +519,8 @@ void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
     if (view_ != View::Actions && sv == "Device read") return;
     const FooterTone tone = (sv == "Cable saved" || sv == "Device read" || sv == "Rescanned (rebooted)") ? FooterTone::Ok
                           : (sv == "Flash error" || sv == "Library full" || sv == "Storage full" || sv == "Failed to read") ? FooterTone::Error
-                          : (sv == "Power K2 via USB port" || sv == "OK again: resets link" || sv == "Reboot refused. Read again") ? FooterTone::Caution
+                          : (sv == "Power K2 via USB port" || sv == "OK again: resets link" || sv == "Reboot refused. Read again" ||
+                             sv == "Replug charger to read") ? FooterTone::Caution
                           : FooterTone::Info;
     ctx_.toast.show(tone, sv, now_ms, ms);
 }
@@ -620,10 +622,10 @@ void ConnectionPage::retry_stop() {
 
 // A failed read clears any stale held cable data and returns to the Cable tab so the user sees the new verdict
 // ("Chip, no answer" / "No chip") with the error toast kept visible.
-void ConnectionPage::read_failed(uint32_t now_ms) {
+void ConnectionPage::read_failed(uint32_t now_ms, const char *why) {
     held::clear_cable();
     if (view_ == View::Actions) exit_actions();   // clears the toast: say it after
-    set_op(K2_P("Failed to read"), now_ms);
+    set_op(why, now_ms);
 }
 
 namespace {
@@ -2905,8 +2907,8 @@ void ConnectionPage::update(uint32_t now_ms) {
     build_items();   // the action rows and the OK verb follow the live state
     if (em_read_pending_ && ctx_.em_listen_until == 0) {
         em_read_pending_ = false;
-        if (ctx_.em_quiet) {
-            read_failed(now_ms);
+        if (ctx_.em_quiet) {   // a listen that heard nothing: only the charger's own attach query is left to catch
+            read_failed(now_ms, K2_P("Replug charger to read"));
         } else if (view_ == View::Actions) {
             exit_actions();
         }
