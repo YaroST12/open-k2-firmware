@@ -278,6 +278,15 @@ static void test_silent_cable_chip_words() {
     Facts in = cable_f(Fact::ChipSilent);
     in.inline_sink = true;
     CHECK_STR(empty_state(Tab::Cable, in).title, "Not read");
+    // Inline the K2 never transmits on its own: only the charger's attach query reads the cable (a Hard Reset is not proven to
+    // make chargers re-ask SOP').
+    { char b[64]; CHECK_STR(std::string(strpack::unpack(empty_state(Tab::Cable, in).hint, b)).c_str(), "Replug charger to read"); }
+    // Silent beside a charger that waits on the cable (VBUS dark): Reset & re-read wakes it with Rd, so it asks the cable at attach.
+    {
+        const Empty e = empty_state(Tab::Cable, cable_f(Fact::ChipSilent, Topology::CableSingleCc));
+        CHECK_STR(e.title, "Chip, no answer");
+        char b[64]; CHECK_STR(std::string(strpack::unpack(e.hint, b)).c_str(), "Actions: Reset & re-read");
+    }
     CHECK_STR(empty_state(Tab::Source, cable_f(Fact::ChipSilent)).title, "No charger");
     CHECK_STR(empty_state(Tab::Sink, cable_f(Fact::NoChip)).title, "No sink");
     // A read the PD chip cut (its VCONN switch tripped): "Not read", and the line says why.

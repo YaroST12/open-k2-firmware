@@ -2908,7 +2908,7 @@ void ConnectionPage::update(uint32_t now_ms) {
     if (em_read_pending_ && ctx_.em_listen_until == 0) {
         em_read_pending_ = false;
         if (ctx_.em_quiet) {   // a listen that heard nothing: only the charger's own attach query is left to catch
-            read_failed(now_ms, K2_P("Replug charger to read"));
+            read_failed(now_ms, text::conn::kReplugToRead);
         } else if (view_ == View::Actions) {
             exit_actions();
         }

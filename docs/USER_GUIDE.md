@@ -109,8 +109,8 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 
 1. Plug the cable into the bottom port alone, or with its other end in a charger. No phone or laptop on the other port.
 2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**: when the read ends the chip details open. The record stays until a different cable identity is read, through sleep and unplug. With a device inline the K2 never transmits: the cable read only listens (no VCONN).
-   - Cable alone and no answer: the K2 keeps asking ("Reading. Wiggle cable") until it reads or you press BACK. A chip that stays silent ("Chip, no answer": "Wiggle, or use a charger") often answers on a charger.
-   - On a charger and no answer: the K2 cycles the line so the charger asks the cable itself. A K2 powered only by the charger asks first (REBOOT CHARGER). A read that only listens and hears nothing says "Replug charger to read": the charger asks the cable when it is plugged in.
+   - Cable alone and no answer: the K2 keeps asking ("Reading. Wiggle cable") until it reads or you press BACK. A chip that stays silent ("Chip, no answer": "Wiggle, or use a charger") often answers on a charger. Silent beside a charger that waits on the cable unpowered: "Actions: Reset & re-read" wakes the charger, which asks the cable when it attaches.
+   - On a charger and no answer: the K2 cycles the line so the charger asks the cable itself. A K2 powered only by the charger asks first (REBOOT CHARGER). A read that only listens and hears nothing, and the Cable tab with a device inline, say "Replug charger to read": the charger asks the cable when it is plugged in.
 3. **Save cable** keeps it. Saved cables are listed under **Saved cables** and exported as JSON with `k2_remote.py emarker`.
 
 ### Ask a charger for a voltage

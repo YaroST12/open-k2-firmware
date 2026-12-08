@@ -4362,7 +4362,7 @@ static void cable_empty_scene(Ui &ui, uint32_t &t, int cc1, int cc2, int vbus, r
     settle(ui, t);
 }
 static void test_cable_empty_hints_render() {
-    struct S { const char *name; int cc1, cc2, vbus; raclass::PullDown pdn; emk_attached::Mode mode; };
+    struct S { const char *name; int cc1, cc2, vbus; raclass::PullDown pdn; emk_attached::Mode mode; bool inl = false; };
     const S states[] = {
         {"none", 0, 0, 0, raclass::PullDown::NotProbed, emk_attached::Mode::None},
         {"silent_alone", 0, 0, 0, raclass::PullDown::Cc2, emk_attached::Mode::Alone},
@@ -4370,11 +4370,18 @@ static void test_cable_empty_hints_render() {
         {"nochip", 0, 0, 0, raclass::PullDown::None, emk_attached::Mode::Alone},
         {"via_cable", 3000, 0, 0, raclass::PullDown::NotProbed, emk_attached::Mode::None},
         {"direct", 3000, 3000, 0, raclass::PullDown::NotProbed, emk_attached::Mode::None},
+        {"silent_via_cable", 3000, 0, 0, raclass::PullDown::Cc2, emk_attached::Mode::Alone},
+        {"inline", 0, 0, 0, raclass::PullDown::NotProbed, emk_attached::Mode::None, true},
     };
     for (const S &s : states) {
         Ui &ui = fresh_ui();
         uint32_t t = 90000;
         cable_empty_scene(ui, t, s.cc1, s.cc2, s.vbus, s.pdn, s.mode);
+        if (s.inl) {
+            make_inline(ui, t += 100);
+            t += 300;
+            settle(ui, t);
+        }
         char n[64];
         std::snprintf(n, sizeof n, "k2_cable_empty_%s", s.name);
         dump_cable_place_rotations(ui, t, n);

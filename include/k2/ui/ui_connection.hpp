@@ -247,14 +247,14 @@ constexpr Empty empty_state(Tab t, const Facts &f) {
         if (via_cable) return {tx::kNoDevice, tx::kNoDevViaL};
         return {tx::kNoDevice, tx::kNoDevL};
     case Tab::Cable:
-        if (f.inline_sink) return {tx::kCableNotRead, tx::kCableInUseL};
+        if (f.inline_sink) return {tx::kCableNotRead, tx::kReplugToRead};   // a Hard Reset is not proven to make chargers re-ask SOP'
         if (f.cable_fact == cablefact::Fact::VconnOcp) return {tx::kCableNotRead, tx::kVconnOcpL};   // the read was cut, the line says why
         if (f.cable_fact == cablefact::Fact::ChipHot) return {tx::kCableNotRead, tx::kChipHotL};
         // A silent chip is not "no e-marker": its pull-down is on the cable, it only did not answer alone (it answers once a
         // source powers it). No pull-down at all means no chip. Both come from the Ra probe of an alone read (pull_down()).
         // The fact outlives the alone read: with VBUS up now, the attached read is the action, not "use a charger".
         if (f.cable_fact == cablefact::Fact::ChipSilent)
-            return {tx::kChipSilent, f.vbus_mv >= raguard::kVbusAttachedMv ? tx::kCableNoneL : tx::kChipSilentL};
+            return {tx::kChipSilent, f.vbus_mv >= raguard::kVbusAttachedMv ? tx::kCableNoneL : via_cable ? tx::kCableResetL : tx::kChipSilentL};
         if (f.cable_fact == cablefact::Fact::NoChip)
             return {tx::kNoChip, tx::kNoChipL};
         if (direct) return {tx::kNoCable, tx::kNoCableL};
