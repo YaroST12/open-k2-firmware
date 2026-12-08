@@ -51,6 +51,7 @@ def _golden(t, tps):
     ex("sibling card", t.k2(), 9, "no")
     ex("other charger", t.k2(), 11, "no")
     ex("epr list", t.k2(), 13, "no")   # a deep run that entered EPR: the whole EPR list, 9 words
+    ex("listed epr list", t.k2(), 15, "no")   # a Light run that heard it in SPR mode: the same, "listed": true
     bare = t.K2({5: {"payload": t.payload_no(5, 0x55)}})
     e5, n5 = ce.export(bare, 5, "no", t.DAY)
     cases.append({"name": "bare", "bare": True, "no": 5, "pdspec": "no", "entry": e5, "note": n5})

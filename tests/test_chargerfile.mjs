@@ -191,8 +191,8 @@ test("list sidecars read as the Python tool: up to 11 words (a whole EPR list)",
 test("a listed-only EPR list reads, validates and is refused where it cannot be", () => {
   assert.ok(G.tags.some((t) => t.decoded && t.decoded.listed === true), "the golden pins a listed list");
   assert.ok(G.tags.every((t) => !t.decoded || t.decoded.listed === undefined || t.decoded.n > 7));
-  const e = plain(G.export.find((c) => c.name === "epr list").entry);
-  e.card.list.listed = true;
+  const e = plain(G.export.find((c) => c.name === "listed epr list").entry);
+  assert.equal(e.card.list.listed, true); assert.equal(e.lists[0].listed, true);
   assert.deepEqual(F.validate({ format: 2, lists: [e] }), []);
   const bad = (f) => F.validate(f).filter((m) => /\.listed/.test(m));
   let f = { format: 2, lists: [plain(e)] }; f.lists[0].card.list.listed = false;

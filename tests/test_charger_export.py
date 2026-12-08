@@ -83,6 +83,7 @@ def payload_no(no, fp):
 
 
 FP9, FP11 = 0x0BADF009, 0x0BADF011   # card 9: another list of the same charger (sid 7); card 11: another charger
+FP15 = 0x0BADF015   # card 15: a Light run that heard the EPR list in SPR mode only (listed; sid 10)
 FP13 = 0xF9B73CB9   # card 13: the Baseus 140W (2026-12-08), a deep run that entered EPR: the whole EPR list (sid 9)
 BASEUS_EPR = (176263468, 184620, 307500, 410100, 3369874020, 3382981220, 0, 0x0008C1F4, 0xD230968C)
 
@@ -108,7 +109,8 @@ def k2(**kw):
     cards = {CARD_NO: {"payload": PAYLOAD, "tag": tag(7, 65), "steps": bytes.fromhex(STEPS["blob_hex"]), "deep": True,
                        "prov": {0: PROV_SPOOF, 1: PROV_REAL}, "ident": IDENT_ACK},
              9: {"payload": payload_no(9, FP9), "tag": tag(7, 100, FP9), "ident": IDENT_NAK}, 11: {"payload": payload_no(11, FP11), "tag": tag(8, 30, FP11)},
-             13: {"payload": payload_no(13, FP13), "tag": tag_words(9, 140, BASEUS_EPR, FP13)}}
+             13: {"payload": payload_no(13, FP13), "tag": tag_words(9, 140, BASEUS_EPR, FP13)},
+             15: {"payload": payload_no(15, FP15), "tag": tag_words(10, 140, BASEUS_EPR, FP15, cls=0, flags=1)}}
     return K2(cards, **kw)
 
 
