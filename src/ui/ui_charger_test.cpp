@@ -367,6 +367,11 @@ fc::Fail ChargerTestSession::request_fc(fc::Proto p, int mv, bool retarget, int 
     return fctrig::start(p, mv, true, silent_caps, ma, ufcs_ma);
 }
 fc::Fail ChargerTestSession::join_fc(fc::Proto p, int mv, int ma) {
+    if (p == fc::Proto::Qc3 || p == fc::Proto::Qc3Plus) {
+        const fc::Fail f = fctrig::join_qc3(p, mv);
+        if (f != fc::Fail::None) fctrig::stop();   // the Runner's fallback opens the row's own session: the old one must not be live
+        return f;
+    }
     if (p != fc::Proto::Scp) return fc::Fail::Unsupported;
     fc_words_ = handshake_words(p);   // a fallback inside the engine opens SCP's own handshake window
     if (fc_words_ && view_) view_->announce(fc_words_);

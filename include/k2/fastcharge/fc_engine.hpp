@@ -181,6 +181,8 @@ public:
     // (silence, a NACK, type bit 4 clear) or never gets back to 5 V gets today's fresh start (release, strict handshake): the join
     // only saves time, it decides no verdict. Refused (Unsupported) unless an answered FCP session is Active.
     Fail join_scp(int target_mv, int scp_ma);
+    // The charger test's QC3 <-> QC3+ hand-over: the live (or held) continuous-mode session takes the other pulse size, no handshake.
+    Fail join_qc3(Proto p, int target_mv);
     // Leave the session and go Idle. A running UFCS session first sends Exit_UFCS_Mode and keeps the UART (D- idle high)
     // until the source's ACK or kUfcsExitMs, which poll() serves (exiting()); only then the bus reset takes both lines to 0 V:
     // D- low for 2 ms or more while the source is still in UFCS mode is a hardware reset, which cuts VBUS. Every other
@@ -341,6 +343,7 @@ private:
     void scp_fresh_start();
     int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
     std::uint32_t hold_ms_ K2_BSS_INIT(0);                            // when the hold began
+    std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP
     void hold_poll(std::uint32_t now);
     std::uint8_t uid_ K2_BSS_INIT(0);                       // message number of our next message (0..15); the source's ACK moves it on
     std::array<std::uint8_t, 14> utx_ K2_BSS_ZERO;         // the message sent last that is still waiting for its ACK (kept for the retransmit; a Request is the longest, 14 bytes)
