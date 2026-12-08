@@ -1374,7 +1374,7 @@ var K2Proto = (function () {
       var row = { index: index, group: TEST_GROUPS[group], protocol: protocol, pos: pos,
                   target_mv: target, request_ma: request,
                   measured_mv: measured, result: TEST_RESULTS[verdict], reason: TEST_REASONS[why],
-                  detail: detail, detail_reason: flags & 32 && group === 0 ? "deep sweep (" + detail + " points)" :
+                  detail: detail, detail_reason: flags & 32 ? "deep sweep (" + detail + " points)" :   // a PD or SCP sweep row
                     group === 0 && why === TEST_REASONS.indexOf("transition check") ? (progCheckText(detail) || "none") :
                     group === 0 && EPR_DETAILS[detail] ? EPR_DETAILS[detail] :
                     group === 0 && detail === 161 ? "deep sweep" :   // older firmware: kDetailSweep marker, no flag bit
@@ -5705,6 +5705,10 @@ var CtGrid = (function () {
     return a ? rangeText(a.lo, a.hi, a.ma) : "";
   }
   function label(s, prev) {
+    if (s.protocol === "scp" && (s.detail === SWEEP_DETAIL || s.sweep === true)) {   // the SCP sweep: raw_pdo = hi << 16 | lo, 0 before the limits
+      var w = (s.raw_pdo || 0) >>> 0;
+      return w >>> 16 ? "SCP " + milli(w & 0xFFFF) + "-" + milli(w >>> 16) + "V" : "SCP sweep";
+    }
     if (isSweep(s)) {
       var span = pdoRange(s.raw_pdo || 0).split(" ")[0];
       return protocolWord(s) + (span ? " " + span : "");
@@ -7119,7 +7123,7 @@ var K2Report = (function () {
     var w = n ? 414 : gs.length === 1 ? 760 : gs.length === 2 ? 480 : 340;
     return sec("Sweep error", "mV, limits 100 / 300", '<div class="' + cls + '">' + gs.map(function (g) {
       var hi = g.lo_mv + (g.n - 1) * g.step_mv;
-      return '<div class="k-stk">' + hint((g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
+      return '<div class="k-stk">' + hint((g.alg === "Scp" ? "SCP" : g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
         errBandSvg({ data: g, limits: [100, 300] }, w, 150) + "</div></div>";
     }).join("") + "</div>");
   }
@@ -9540,7 +9544,7 @@ var K2Card = (function () {
     return have.filter(function (g) { return g.verdict === "pass"; })[0] || have.filter(function (g) { return g.verdict === "fail"; })[0] || have[0] || null;
   }
   var CLAIM_TONE = {claimed: "noted", "not reached": "", "not tested": "skip"};
-  var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS"};
+  var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS", "Scp": "SCP"};
 
   function rangeName(alg) { return RANGE_NAMES[alg] || alg; }
 
@@ -9838,6 +9842,7 @@ var K2Card = (function () {
       rows.push(row("Error band", signed(s.min_mv) + " to " + signed(s.max_mv), tone),
         row("Largest mean", signed(s.worst_mv) + " near " + volts(s.worst_at_mv)));
     } else rows.push(row("Error band", "no data"));
+    if (g.untaken) rows.push(row("Set not taken", g.untaken + " setpoints", "skip"));   // the SCP sweep: held at the adapter's floor, never a fail
     rows.push(row("Resolution", g.buckets.length + " buckets, error to " + g.unit_mv + " mV"));
     return {title: rangeName(g.alg || "range " + (g.range + 1)) + " sweep error", tone: tone, rows: rows,
       graph: {data: g, limits: [ERR_OK_MV, ERR_CAUTION_MV]}};

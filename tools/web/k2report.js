@@ -608,7 +608,7 @@ var K2Report = (function () {
     var w = n ? 414 : gs.length === 1 ? 760 : gs.length === 2 ? 480 : 340;
     return sec("Sweep error", "mV, limits 100 / 300", '<div class="' + cls + '">' + gs.map(function (g) {
       var hi = g.lo_mv + (g.n - 1) * g.step_mv;
-      return '<div class="k-stk">' + hint((g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
+      return '<div class="k-stk">' + hint((g.alg === "Scp" ? "SCP" : g.alg || "range " + (g.range + 1)) + "  " + fv(g.lo_mv) + "-" + fv(hi)) + '<div class="r-gfx">' +
         errBandSvg({ data: g, limits: [100, 300] }, w, 150) + "</div></div>";
     }).join("") + "</div>");
   }

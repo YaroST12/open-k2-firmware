@@ -307,7 +307,7 @@ var K2Proto = (function () {
       var row = { index: index, group: TEST_GROUPS[group], protocol: protocol, pos: pos,
                   target_mv: target, request_ma: request,
                   measured_mv: measured, result: TEST_RESULTS[verdict], reason: TEST_REASONS[why],
-                  detail: detail, detail_reason: flags & 32 && group === 0 ? "deep sweep (" + detail + " points)" :
+                  detail: detail, detail_reason: flags & 32 ? "deep sweep (" + detail + " points)" :   // a PD or SCP sweep row
                     group === 0 && why === TEST_REASONS.indexOf("transition check") ? (progCheckText(detail) || "none") :
                     group === 0 && EPR_DETAILS[detail] ? EPR_DETAILS[detail] :
                     group === 0 && detail === 161 ? "deep sweep" :   // older firmware: kDetailSweep marker, no flag bit

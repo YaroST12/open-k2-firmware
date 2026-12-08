@@ -2137,8 +2137,8 @@ def decode_charger_test(p):
             kind = pdo >> 30
             protocol = "pd-fixed" if kind == 0 else ("pd-avs" if flags & 2 else "pd-pps") if kind == 3 else "pd-other"
         detail_reason = "none"
-        if flags & 0x20 and group == 0:
-            # a deep-sweep row: the detail byte is the recorded point count, not a code (remote_proto.hpp)
+        if flags & 0x20:
+            # a deep-sweep row (PD or SCP): the detail byte is the recorded point count, not a code (remote_proto.hpp)
             detail_reason = f"deep sweep ({detail} points)"
         elif why == TEST_REASONS.index("transition check") and group == 0:   # the detail is the flag bits, not a code
             detail_reason = step_label.prog_check_text(detail) or "none"

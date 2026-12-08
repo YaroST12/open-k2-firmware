@@ -515,6 +515,18 @@ test("format 16: the caps rules read as their finding and PDO, a note too (tests
   assert.deepEqual([avs.value, avs.tone], ["15-20V want 5A at PDO 7", "fail"]);
 });
 
+test("format 17: the SCP sweep graph reads as SCP and says how many setpoints were not taken", () => {
+  const card = K2Card.parseLink(deepLink).card;
+  card.deep = K2Deep.decode(fromHex(readFileSync(new URL("./fixtures/deep_scp.hex", import.meta.url), "utf8").trim()), [{alg: "Pps"}]);
+  const g = K2Card.sections(card).find((x) => x.title === "Deep run details").groups.find((x) => x.title === "SCP sweep error");
+  assert.ok(g);
+  const want = JSON.parse(readFileSync(new URL("./fixtures/deep_scp_decoded.json", import.meta.url), "utf8"));
+  const scp = (want.graphs || []).find((x) => x.alg === "Scp");
+  const nt = g.rows.find((r) => r.label === "Set not taken");
+  if (scp.untaken) assert.deepEqual([nt.value, nt.tone], [scp.untaken + " setpoints", "skip"]);
+  else assert.equal(nt, undefined);
+});
+
 test("a card without a block shows no Deep section, and a Deep card is the same card plus the block", () => {
   const plain = K2Card.parseLink(BASE + "2c." + toB64url(qrshare.card_v2)).card;
   assert.equal(plain.deep, undefined);

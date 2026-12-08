@@ -169,6 +169,10 @@ var CtGrid = (function () {
     return a ? rangeText(a.lo, a.hi, a.ma) : "";
   }
   function label(s, prev) {
+    if (s.protocol === "scp" && (s.detail === SWEEP_DETAIL || s.sweep === true)) {   // the SCP sweep: raw_pdo = hi << 16 | lo, 0 before the limits
+      var w = (s.raw_pdo || 0) >>> 0;
+      return w >>> 16 ? "SCP " + milli(w & 0xFFFF) + "-" + milli(w >>> 16) + "V" : "SCP sweep";
+    }
     if (isSweep(s)) {
       var span = pdoRange(s.raw_pdo || 0).split(" ")[0];
       return protocolWord(s) + (span ? " " + span : "");

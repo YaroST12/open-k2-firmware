@@ -581,6 +581,10 @@ test("charger-test sweep row: flags bit 5, the detail byte is the recorded point
   assert.equal(step.sweep, true);
   assert.equal(step.detail, 61);
   assert.equal(step.detail_reason, "deep sweep (61 points)");
+  // the SCP sweep row (group 6) sets bit 5 too: the detail is its point count, not an engine failure code
+  const scpRow = u8(10, 0, 0x20, 0x94, 0x11, 0xB8, 0x0B, 0xF8, 0x2A, 2, 0, 71, 0x94, 0x11, 0xF8, 0x2A);
+  const scp = P.decodeChargerTest(testPage(TEST_HEADER2, 0, [scpRow])).steps[0];
+  assert.deepEqual([scp.sweep, scp.detail_reason], [true, "deep sweep (71 points)"]);
   const allFlags = u8(4, 6, 0x3F, 0x88, 0x13, 0x88, 0x13, 0xC2, 0x51, 2, 0, 61, 0x40, 0x32, 0xDC, 0xC0);
   assert.equal(P.decodeChargerTest(testPage(TEST_HEADER2, 0, [allFlags])).steps[0].sweep, true);
   const bit7 = u8(4, 6, 0x80, 0x88, 0x13, 0x88, 0x13, 0xC2, 0x51, 2, 0, 61, 0x40, 0x32, 0xDC, 0xC0);

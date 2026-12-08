@@ -878,7 +878,7 @@ var K2Card = (function () {
     return have.filter(function (g) { return g.verdict === "pass"; })[0] || have.filter(function (g) { return g.verdict === "fail"; })[0] || have[0] || null;
   }
   var CLAIM_TONE = {claimed: "noted", "not reached": "", "not tested": "skip"};
-  var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS"};
+  var RANGE_NAMES = {"PPS (PD3.x)": "PPS", "PD3.2+ SPR AVS": "AVS", "EPR AVS": "EPR AVS", "Scp": "SCP"};
 
   function rangeName(alg) { return RANGE_NAMES[alg] || alg; }
 
@@ -1176,6 +1176,7 @@ var K2Card = (function () {
       rows.push(row("Error band", signed(s.min_mv) + " to " + signed(s.max_mv), tone),
         row("Largest mean", signed(s.worst_mv) + " near " + volts(s.worst_at_mv)));
     } else rows.push(row("Error band", "no data"));
+    if (g.untaken) rows.push(row("Set not taken", g.untaken + " setpoints", "skip"));   // the SCP sweep: held at the adapter's floor, never a fail
     rows.push(row("Resolution", g.buckets.length + " buckets, error to " + g.unit_mv + " mV"));
     return {title: rangeName(g.alg || "range " + (g.range + 1)) + " sweep error", tone: tone, rows: rows,
       graph: {data: g, limits: [ERR_OK_MV, ERR_CAUTION_MV]}};

@@ -553,6 +553,13 @@ test("a skipped VOOC sibling reads the first row's detail, not 'request failed'"
   assert.match(plain.title, /request failed/);
 });
 
+test("the SCP sweep row names its range, 'SCP sweep' before the limits are read (step_label.cpp)", () => {
+  const row = { protocol: "scp", target_mv: 11000, request_ma: 3000, detail: 161, raw_pdo: (12000 * 65536 + 4500) };
+  assert.equal(CtGrid.stepLabel(row), "SCP 4.5-12V");
+  assert.equal(CtGrid.stepLabel({ ...row, raw_pdo: 0 }), "SCP sweep");
+  assert.equal(CtGrid.stepLabel({ ...row, detail: 0, sweep: true }), "SCP 4.5-12V", "newer firmware: the row's sweep flag");
+});
+
 test("SCP and UFCS chips read the level's claimed watts", () => {
   const s = [S("scp", 5000, "pass"), S("scp", 10000, "pass", { ma: 2250 })];
   assert.deepEqual(lines(s, { fold: false }), ["SCP: 5V:pass 10V/22.5W:pass"]);

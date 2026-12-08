@@ -357,6 +357,11 @@ class ChargerTest(unittest.TestCase):
         row = struct.pack("<BBBHHHBBBI", 4, 6, 0x80, 5000, 5000, 20978, 2, 0, 61, 0xC0DC3240)
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(page(HEADER2, 0, [row]))
+        # the SCP sweep row (group 6) sets bit 5 too: the detail is its point count, not an engine failure code
+        row = struct.pack("<BBBHHHBBBI", 10, 0, 0x20, 4500, 3000, 11000, 2, 0, 71, 11000 << 16 | 4500)
+        scp = kr.decode_charger_test(page(HEADER2, 0, [row]))["steps"][0]
+        self.assertEqual((scp["sweep"], scp["detail_reason"]), (True, "deep sweep (71 points)"))
+        self.assertEqual(kr.step_label.label(scp), "SCP 4.5-11V")
         # older firmware: no bit 5, the kDetailSweep marker in the detail byte
         row = struct.pack("<BBBHHHBBBI", 0, 6, 0, 5000, 5000, 20978, 2, 0, 161, 0xC0DC3240)
         step = kr.decode_charger_test(page(HEADER, 0, [row]))["steps"][0]

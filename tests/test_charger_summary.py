@@ -170,6 +170,15 @@ def test_card_summary_folds_the_vooc_family_into_one_line_and_its_levels():
     assert "- VOOC: skipped, PD active: use QC port" in charger_summary.summarize_card(silent)
 
 
+def test_card_summary_names_the_scp_sweep_and_its_untaken_setpoints():
+    card = _card({"SCP": {"verdict": "pass", "max_mv": 11000, "why": ""}})
+    card["deep"] = {"graphs": [{"range": 4, "alg": "Scp", "lo_mv": 4500, "n": 66, "step_mv": 100, "unit_mv": 4, "buckets": [], "untaken": 5}]}
+    assert "- SCP sweep 4.5-11 V, 5 set not taken" in charger_summary.summarize_card(card)
+    card["deep"]["graphs"][0]["untaken"] = 0
+    text = charger_summary.summarize_card(card)
+    assert "- SCP sweep 4.5-11 V" in text and "not taken" not in text
+
+
 def test_card_summary():
     import report_card
     fix = Path(__file__).parent / "fixtures" / "report_card_sample.hex"
