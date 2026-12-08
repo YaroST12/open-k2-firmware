@@ -840,6 +840,37 @@ static void test_cable_full_rows() {
     g_stub.em = {}; g_stub.cable_full = {};
 }
 
+// The remote's held EPR list (Remote::debug_epr_info) is the one the Offers page shows after the live list is gone:
+// an SPR-mode EPR list held as words, or a run's EPR caps held as the high-water list.
+static void test_held_epr_list_outlives_the_live_one() {
+    Ui &ui = fresh_ui();
+    make_inline(ui, 56000);
+    g_stub.pm_online = true;
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 2;
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0x0A81912Cu, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0x000641F4u, 20000, 20000, 5000, 100000};
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.pd_seen_attach = true;
+    std::array<uint32_t, 11> out{};
+    uint32_t t = 57000;
+    ui.tick(t);
+    show(ui, 0, t);
+    CHECK_EQ(held::held_epr(out), 0u);                 // no EPR list heard: nothing
+    g_stub.epr_info_caps = g_stub.caps;                // the SPR-mode answer: 2 SPR words, padding, EPR 28 V at 8
+    g_stub.epr_info_caps.num_pdos = 8; g_stub.epr_info_caps.epr = true;
+    for (int k = 2; k < 7; k++) g_stub.epr_info_caps.pdos[k] = {};
+    g_stub.epr_info_caps.pdos[7] = {pd::PdoType::Fixed, 0x0008C1F4u, 28000, 28000, 5000, 140000};
+    show(ui, 0, t);
+    g_stub.epr_info_caps = {};                         // the run's re-attach clears it
+    show(ui, 0, t);
+    CHECK_EQ(held::held_epr(out), 8u);
+    CHECK_EQ(out[7], 0x0008C1F4u);
+    CHECK_EQ(out[0], 0x0A81912Cu);
+    g_stub.caps = {}; g_stub.epr_info_caps = {};
+    g_stub.pm.vbus_mv = 0;
+    held::reset();
+}
+
 // The Charger tab keeps the high-water-mark offers after the charger goes quiet (VBUS off, Rd dropped) or throttles
 // to a lower power offer (marking offer_throttled), and replaces them only for a higher/equal-power list after 800 ms.
 static void test_charger_tab_keeps_the_offers() {
@@ -5294,6 +5325,7 @@ int main() {
     test_cable_tab_answered_row();
     test_cable_full_rows();
     test_charger_tab_keeps_the_offers();
+    test_held_epr_list_outlives_the_live_one();
     test_cable_tab_keeps_a_read_cable();
     test_empty_pages_say_what_fills_them();
     test_each_tab_shows_its_own_side();

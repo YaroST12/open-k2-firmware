@@ -1289,9 +1289,12 @@ struct VconnSnapshot {
 // `err` = pd::Err of the ask, `state` = pd::EprInfo (None, Pending, Got, Refused, Timeout), then the PDOs of the
 // list that came back (raw words by position; EPR PDOs from position 8) when state is Got.
 constexpr size_t kEprInfoPdos = 11;
+// held = 1: no live list (state != Got), the words are the EPR list the Offers page still shows (k2/core/held.hpp), sent
+// after the words so older readers stop before it.
 struct EprInfoSnapshot {
     uint8_t ok = 0, err = 0, state = 0, num_pdos = 0;
     std::array<uint32_t, kEprInfoPdos> pdos{};
+    uint8_t held = 0;
 };
 // LCD DMA state (DebugLcd): flags bit0 build option on, bit1 DMA still trusted (no stalled transfer). Behind it the paint
 // totals since boot (k2/core/paint_meter.hpp): pixels sent to the panel, ms inside the lcd stream calls (wire wait and the

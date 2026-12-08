@@ -3023,8 +3023,10 @@ def _epr_list(link, live):
         return None
     words = e["raw"]
     pdos = [{"pos": k + 1, "raw": w, "text": _raw_pdo_summary(w)} for k, w in enumerate(words) if k >= 7 and w]
-    # listed: EPR offers heard in SPR mode (EPR_Get_Source_Cap answered); a refused or unread ask has none
-    return {"state": e["state"], "listed": bool(pdos), "num_pdos": e["num_pdos"], "pdos": pdos}
+    # listed: EPR offers heard in SPR mode (EPR_Get_Source_Cap answered); a refused or unread ask has none.
+    # held: the live list is gone (a run's re-attach), these are the ones the K2's Offers page still shows
+    held = e["held"] and bool(pdos)
+    return {"state": e["state"], "listed": bool(pdos) and not held, "held": held, "num_pdos": e["num_pdos"], "pdos": pdos}
 
 
 def cmd_pdos(link, a):
@@ -6044,14 +6046,15 @@ EPR_INFO_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage c
 
 
 def decode_epr_info(p):
-    """DebugEprInfo reply: [ok, err, state, n] + n raw PDO words (positions 1..n; EPR ones from 8)."""
+    """DebugEprInfo reply: [ok, err, state, n] + n raw PDO words (positions 1..n; EPR ones from 8), then (newer firmware)
+    held u8: no live list, the words are the EPR list the K2's Offers page still shows (k2/core/held.hpp)."""
     _need(p, 4, "epr-info")
     ok, err, state, n = p[0], p[1], p[2], p[3]
     _need(p, 4 + 4 * n, "epr-info pdos")
     pdos = [int.from_bytes(p[4 + 4 * k:8 + 4 * k], "little") for k in range(n)]
     return {"ok": bool(ok), "err": EPR_INFO_ERRS[err] if err < len(EPR_INFO_ERRS) else err,
             "state": EPR_INFO_STATES[state] if state < len(EPR_INFO_STATES) else state,
-            "num_pdos": n, "raw": pdos, "epr_pdos": [f"{k + 1}:0x{w:08X}" for k, w in enumerate(pdos) if k >= 7 and w],
+            "num_pdos": n, "raw": pdos, "held": len(p) > 4 + 4 * n and bool(p[4 + 4 * n]), "epr_pdos": [f"{k + 1}:0x{w:08X}" for k, w in enumerate(pdos) if k >= 7 and w],
             # every raw word by position; an all-zero word is padding (unused SPR slots up to 7), not a PDO
             "words": [f"{k + 1}:0x{w:08X}" + ("" if w else " (empty)") for k, w in enumerate(pdos)]}
 
@@ -6626,7 +6629,8 @@ def _render(name, r):
                          + f", header 0x{r['raw_header']:04X}")
         e = r.get("epr_list")
         if e:
-            lines.append(f"  EPR list: {e['state']}" + (", listed only (SPR mode)" if e["listed"] else ""))
+            lines.append(f"  EPR list: {e['state']}" + (", listed only (SPR mode)" if e["listed"] else "")
+                         + (", held (no live list; as the Offers page)" if e.get("held") else ""))
             lines += [f"  EPR PDO {p['pos']}: {p['text']}  raw=0x{p['raw']:08X}" for p in e["pdos"]]
         return "\n".join(lines)
     if r.get("twin"):

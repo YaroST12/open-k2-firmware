@@ -452,6 +452,7 @@ size_t encode_epr_info(std::span<uint8_t> out, const EprInfoSnapshot &s) {
     const size_t n = std::min<size_t>(s.num_pdos, s.pdos.size());
     w.u8(s.ok); w.u8(s.err); w.u8(s.state); w.u8(static_cast<uint8_t>(n));
     for (size_t k = 0; k < n; k++) w.u32(s.pdos[k]);
+    w.u8(s.held);
     return w.size();
 }
 
