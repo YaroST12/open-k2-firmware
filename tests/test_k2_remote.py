@@ -1914,6 +1914,12 @@ class ChargerSweepCli(unittest.TestCase):
         self.assertEqual(link.sent, [(kr.CMD_CHARGER_AVS_SWEEP, b"\x00")])
         self.assertEqual(r, {"avs_sweep": False})
 
+    def test_scp_sweep_sends_0x5e(self):
+        for state, byte in (("on", 1), ("off", 0)):
+            r, link = self.invoke(["charger-scp-sweep", state], [bytes([byte])])
+            self.assertEqual(link.sent, [(kr.CMD_CHARGER_SCP_SWEEP, bytes([byte]))])
+            self.assertEqual(r, {"scp_sweep": bool(byte)})
+
     def test_pps_sweep_on_sends_0x0f_with_one(self):
         r, link = self.invoke(["charger-sweep", "on"], [bytes([1])])
         self.assertEqual(link.sent, [(kr.CMD_CHARGER_SWEEP, b"\x01")])

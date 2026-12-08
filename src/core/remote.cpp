@@ -271,6 +271,13 @@ remote::Status Remote::charger_avs_sweep(bool on) {
     return remote::Status::Ok;
 }
 
+remote::Status Remote::charger_scp_sweep(bool on) {
+    if (ui_.charger_test_busy()) return remote::Status::Busy;
+    K2LOG("[TEST] scp deep sweep %s\n", on ? "on" : "off");
+    ui_.charger_test_set_scp_sweep(on);
+    return remote::Status::Ok;
+}
+
 remote::Status Remote::charger_level(uint8_t level) {
     if (ui_.charger_test_busy()) return remote::Status::Busy;
     if (!ui_.charger_test_set_level(level)) return remote::Status::BadArg;

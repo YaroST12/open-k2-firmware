@@ -3754,6 +3754,23 @@ static void test_charger_avs_sweep() {
     CHECK_EQ(run(f, request(0x54, 5, {1}), r), 1); check_header(r, 0x54, 5, Status::Busy, 0);
 }
 
+// Cmd::ChargerScpSweep (0x5E): [on(1)] toggles the SCP deep sweep of the next run, rsp [on(1)]; Busy while a run is active.
+static void test_charger_scp_sweep() {
+    Fake f; Frame r;
+    CHECK_EQ(run(f, request(0x5E, 1, {1}), r), 1);
+    check_header(r, 0x5E, 1, Status::Ok, 1); check_bytes(r, kRspHeader, {1});
+    CHECK_EQ(f.scp_sweep_set, true); CHECK_EQ(f.scp_sweep_sets, 1);
+    CHECK_EQ(run(f, request(0x5E, 2, {0}), r), 1);
+    check_header(r, 0x5E, 2, Status::Ok, 1); check_bytes(r, kRspHeader, {0});
+    CHECK_EQ(f.scp_sweep_set, false);
+    const int calls = f.calls;
+    CHECK_EQ(run(f, request(0x5E, 3, {}), r), 1); check_header(r, 0x5E, 3, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5E, 4, {2}), r), 1); check_header(r, 0x5E, 4, Status::BadLength, 0);
+    CHECK_EQ(f.calls, calls);
+    f.scp_sweep_status = Status::Busy;
+    CHECK_EQ(run(f, request(0x5E, 5, {1}), r), 1); check_header(r, 0x5E, 5, Status::Busy, 0);
+}
+
 // Cmd::ChargerLevel (0x5B): [level(1)] the level of the next run (0 Medium, 1 Light, 2 Deep), rsp [level(1)]; BadArg past Deep;
 // Busy while a run is active.
 static void test_charger_level() {
@@ -4293,6 +4310,7 @@ int main() {
     test_charger_units();
     test_charger_test_start_cancel_wire();
     test_charger_avs_sweep();
+    test_charger_scp_sweep();
     test_charger_level();
     test_charger_sweep_depth();
     test_charger_svooc_cap();

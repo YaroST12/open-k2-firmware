@@ -36,6 +36,8 @@ struct Fake {
     Status charger_sweep(bool on) { calls++; sweep_set = on; ++sweep_sets; return sweep_status; }
     bool avs_sweep_set = false; int avs_sweep_sets = 0; Status avs_sweep_status = Status::Ok;
     Status charger_avs_sweep(bool on) { calls++; avs_sweep_set = on; ++avs_sweep_sets; return avs_sweep_status; }
+    bool scp_sweep_set = false; int scp_sweep_sets = 0; Status scp_sweep_status = Status::Ok;
+    Status charger_scp_sweep(bool on) { calls++; scp_sweep_set = on; ++scp_sweep_sets; return scp_sweep_status; }
     int level_set = -1, level_sets = 0; Status level_status = Status::Ok;
     Status charger_level(uint8_t l) { calls++; level_set = l; ++level_sets; return level_status; }
     uint8_t depth_set = 0xFF, depth_now = 1; int depth_sets = 0; Status depth_status = Status::Ok;   // what charger_sweep_depth() was given, and its answer

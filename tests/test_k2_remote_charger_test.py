@@ -285,7 +285,7 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual(r["selection"]["configured_mask"], draft)
         self.assertEqual(r["selection"]["configured"], ["pps", "pd3.2-revision"])
         self.assertFalse(kr.decode_charger_test(HEADER2)["selection"]["pps_sweep"])
-        struct.pack_into("<I", h, 19, draft | (1 << 27))   # an unknown bit below the flags and the level still fails
+        struct.pack_into("<I", h, 19, draft | (1 << 26))   # an unknown bit below the flags and the level still fails
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(bytes(h))
 
@@ -331,6 +331,16 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual(r["selection"]["configured_mask"], draft)
         self.assertEqual(r["selection"]["configured"], ["pps", "pd3.2-revision"])
         self.assertFalse(kr.decode_charger_test(HEADER2)["selection"]["avs_sweep"])
+
+    def test_schema2_draft_bit27_is_the_scp_sweep_flag(self):
+        # remote_proto.hpp: draft_selected bit 27 = the SCP deep sweep on (an Options flag above the algorithm bits)
+        h = bytearray(HEADER2)
+        draft = struct.unpack_from("<I", h, 19)[0]
+        struct.pack_into("<I", h, 19, draft | (1 << 27))
+        r = kr.decode_charger_test(bytes(h))
+        self.assertTrue(r["selection"]["scp_sweep"])
+        self.assertEqual(r["selection"]["configured_mask"], draft)
+        self.assertFalse(kr.decode_charger_test(HEADER2)["selection"]["scp_sweep"])
 
     def test_sweep_row_wire_bit5_detail_is_the_point_count(self):
         # remote_proto.hpp: a deep-sweep row sets flags bit 5 and carries the recorded point count in the

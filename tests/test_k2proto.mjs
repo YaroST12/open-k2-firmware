@@ -562,6 +562,17 @@ test("charger-test schema2: draft bit 30 is the AVS deep sweep flag, not a test"
   assert.deepEqual(sel.configured, plain.configured);
 });
 
+test("charger-test schema2: draft bit 27 is the SCP deep sweep flag, not a test", () => {
+  const h = new Uint8Array(TEST_HEADER2);
+  const plain = P.decodeChargerTest(h).selection;
+  h[22] |= 0x08;   // remote_proto.hpp: draft_selected bit 27 = the SCP deep sweep on
+  const sel = P.decodeChargerTest(h).selection;
+  assert.equal(sel.scp_sweep, true);
+  assert.equal(plain.scp_sweep, false);
+  assert.equal(sel.configured_mask, plain.configured_mask);
+  assert.equal(P.CMD.CHARGER_SCP_SWEEP, 0x5E);
+});
+
 test("charger-test sweep row: flags bit 5, the detail byte is the recorded point count", () => {
   // remote_proto.hpp: a deep-sweep row sets flags bit 5; its detail byte is then the point count, not the
   // in-RAM kDetailSweep marker 161. 61 points must read as 61.
@@ -593,8 +604,8 @@ test("charger-test sweep row: flags bit 5, the detail byte is the recorded point
 
 test("charger-test schema2 rejects malformed shapes, unknown masks and unselected rows", () => {
   const good = testPage(TEST_HEADER2, 0, [TEST_ROWS[0]]);
-  for (const [at, value] of [[0, 3], [11, 107], [23, 0x42], [39, 12], [18, 0xC0], [22, 0x30], [22, 0x08],
-                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 57]]) {   // 57 = one past the last reason (56 = NoVbusOppo); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x08] = draft bit 27, below the level
+  for (const [at, value] of [[0, 3], [11, 107], [23, 0x42], [39, 12], [18, 0xC0], [22, 0x30], [22, 0x04],
+                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 57]]) {   // 57 = one past the last reason (56 = NoVbusOppo); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x04] = draft bit 26, below the SCP sweep's bit 27
     const bad = new Uint8Array(good); bad[at] = value;
     assert.throws(() => P.decodeChargerTest(bad), P.FrameError, "offset " + at);
   }

@@ -1703,6 +1703,7 @@ void ChargerTestSession::begin_run() {
     meta.units = options_.units;
     meta.pps_sweep = options_.pps_sweep;   // a resumed run re-plans the sweep rows from the journaled options
     meta.avs_sweep = options_.avs_sweep;
+    meta.scp_sweep = options_.scp_sweep;
     meta.level = options_.level;           // a resumed Light run stays Light (never replanned as Medium)
     meta.sweep_depth = options_.sweep_depth;
     meta.unattended = self_supplied();   // the K2 runs on the measured port (pinned Rd or bus-powered): the run never detaches
@@ -1972,7 +1973,7 @@ void ChargerTestSession::update_preset_counts(const ct::Input& in) {
     const auto& caps = fusb302::caps();
     uint32_t key = mix_init();
     const uint32_t w[] = {
-        uint32_t(options_.level), options_.pps_sweep, options_.avs_sweep,
+        uint32_t(options_.level), options_.pps_sweep, options_.avs_sweep, options_.scp_sweep,
         in.cap_mv, in.cable_mv, in.cable_ma, in.cable_observed, in.pd.xiaomi_svid,
         in.spoof_on, in.spoof_mv, in.spoof_ma, legacy_hidden(),
         caps.valid, caps.num_pdos, uint32_t(options_.units.n),

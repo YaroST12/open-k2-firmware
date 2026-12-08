@@ -386,12 +386,13 @@ public:
     }
     const charger_test::Runner& charger_test_results() const { return charger_test_.results(); }
     // The draft selection on the wire (Cmd::ChargerTest schema 2): the algorithm mask, with bit 31 = the PPS deep
-    // sweep on, bit 30 = the AVS deep sweep on and bits 28..29 = the level (Options fields, not algorithm bits; all were
-    // always 0 before, and Medium is 0, so old clients read the mask alone).
+    // sweep on, bit 30 = the AVS deep sweep on, bits 28..29 = the level and bit 27 = the SCP deep sweep on (Options fields,
+    // not algorithm bits; all were always 0 before, and Medium is 0, so old clients read the mask alone).
     uint32_t charger_test_selection() const {
-        static_assert(unsigned(charger_test::Algorithm::Count) <= 28, "the level bits sit above the algorithm bits");
+        static_assert(unsigned(charger_test::Algorithm::Count) <= 27, "the Options bits sit above the algorithm bits");
         return charger_test_.selection_mask() | (charger_test_.sweep_on() ? 1u << 31 : 0) |
-               (charger_test_.avs_sweep_on() ? 1u << 30 : 0) | (uint32_t(charger_test_.level()) & 3u) << 28;
+               (charger_test_.avs_sweep_on() ? 1u << 30 : 0) | (uint32_t(charger_test_.level()) & 3u) << 28 |
+               (charger_test_.scp_sweep_on() ? 1u << 27 : 0);
     }
     // The level of the next run (charger_test::Level as a byte; false for an unknown level). Sets the deep sweeps with it.
     bool charger_test_set_level(uint8_t level) {
@@ -410,6 +411,7 @@ public:
     void charger_test_legacy_changed() { charger_test_.sync_legacy(); }
     void charger_test_set_sweep(bool on) { charger_test_.set_sweep(on); }
     void charger_test_set_avs_sweep(bool on) { charger_test_.set_avs_sweep(on); }
+    void charger_test_set_scp_sweep(bool on) { charger_test_.set_scp_sweep(on); }
     // The SVOOC ceiling stage of the next run (Off / On / UsbA, svooc_ceiling::Mode as a byte; false for an unknown mode).
     bool charger_test_set_svooc_cap(uint8_t mode) {
         if (mode >= svooc_ceiling::kModeCount) return false;

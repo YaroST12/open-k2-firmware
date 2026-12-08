@@ -58,6 +58,7 @@ public:
     remote::Status charger_units(std::span<const uint8_t> units);   // unit order of the next charger run (empty = default)
     remote::Status charger_sweep(bool on);   // the PPS deep sweep of the next charger run (on by default; off = opt-out)
     remote::Status charger_avs_sweep(bool on);   // the AVS deep sweep of the next charger run (opt-in)
+    remote::Status charger_scp_sweep(bool on);   // the SCP deep sweep of the next charger run (the level sets it)
     remote::ChargerSweepDepthReply charger_sweep_depth(const uint8_t* set);   // sweep step of the next run (ctsweep::Depth; null = read)
     remote::Status charger_level(uint8_t level); // the level of the next charger run (charger_test::Level, below kLevelCount)
     remote::ChargerCableReply charger_cable(const ctcable::Choice* set);   // cable identity of the START dialog (null = read)

@@ -1394,6 +1394,18 @@ static void test_avs_sweep_is_a_selection_bit() {
     ui.charger_test_set_avs_sweep(false);
     CHECK_EQ(ui.charger_test_selection() & (1u << 30), 0u);
 }
+// The SCP deep sweep is bit 27 of the draft selection on the wire; the level sets it (Deep on, Medium off).
+static void test_scp_sweep_is_a_selection_bit() {
+    fixture(); Ui ui; open(ui);
+    ui.charger_test_set_level(uint8_t(ct::Level::Medium));
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 0u);
+    ui.charger_test_set_scp_sweep(true);
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
+    ui.charger_test_set_scp_sweep(false);
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 0u);
+    ui.charger_test_set_level(uint8_t(ct::Level::Deep));
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
+}
 // Row B item 10 (red): with an AVS-only source the AVS sweep is row 2 of the PD entries - today it is pinned at
 // row 3, beyond the list (row_count = 2 + 0 PPS + 1 AVS), so an AVS-only source cannot reach its own sweep.
 static void test_avs_sweep_row_follows_the_only_sweep_kind() {
@@ -8394,6 +8406,7 @@ int main() {
     test_sweep_log_line_has_no_literal_format_bug();
     test_state_change_log_keeps_the_full_state_name_in_the_format();
     test_avs_sweep_is_a_selection_bit();
+    test_scp_sweep_is_a_selection_bit();
     test_avs_sweep_row_follows_the_only_sweep_kind();
     test_the_default_run_is_medium();
     test_level_shows_on_review();
