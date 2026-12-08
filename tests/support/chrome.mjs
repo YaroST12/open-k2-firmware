@@ -100,13 +100,18 @@ export async function launch(opts = {}) {
     },
     // Waits for the new document's load event (its scripts have run); a same-document (hash) navigation has no load to wait for.
     async goto(url) {
-      let hear;
-      const loaded = new Promise((res) => { hear = (d) => { if (d.method === "Page.loadEventFired" && d.sessionId === sessionId) res(); }; listeners.push(hear); });
+      let hear, timer;
+      const loaded = new Promise((res, rej) => {
+        hear = (d) => { if (d.method === "Page.loadEventFired" && d.sessionId === sessionId) res(); };
+        listeners.push(hear);
+        timer = setTimeout(() => rej(new Error("no load event for " + url)), 30000);
+      });
+      loaded.catch(() => {});
       try {
         const r = await send("Page.navigate", { url });
         if (r.errorText) throw new Error("navigate " + url + ": " + r.errorText);
-        if (r.loaderId) await Promise.race([loaded, sleep(30000).then(() => { throw new Error("no load event for " + url); })]);
-      } finally { listeners.splice(listeners.indexOf(hear), 1); }
+        if (r.loaderId) await loaded;
+      } finally { clearTimeout(timer); listeners.splice(listeners.indexOf(hear), 1); }
     },
     // A condition that throws (a node not there yet, a page mid-navigation) is not met yet; the last error goes in the timeout.
     async until(expr, ms = 8000, what = expr) {

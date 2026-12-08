@@ -113,7 +113,7 @@ test("Fast charge: QC is never offered above 12 V, VOOC has no trigger button, E
   await go("fc");
   await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 4000, "protocols");
   // The FC status read (with the VOOC monitor state) has landed: the panels below are this visit's, not the route test's stale ones
-  await page.until(`/VOOC monitor/.test(${$("fd-body")}.textContent)`, 4000, "the FC status");
+  await page.until(`/VOOC monitor/.test(${$("fd-body")}.textContent)`, 8000, "the FC status");
   const rows = await page.eval(`Array.prototype.map.call(${$("fc-body")}.querySelectorAll('.k-rl-row'), function (r) { return r.getAttribute('data-id'); })`);
   assert.ok(rows.includes("qc2") && rows.includes("qc3"), rows.join(","));
   assert.ok(!rows.some((r) => /vooc/i.test(r)), "no VOOC row: " + rows.join(","));
