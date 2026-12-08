@@ -267,6 +267,10 @@ struct HwEnv final : fc::Env {
     void log_qc3_coarse(int step_mv) override {
         K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);
     }
+    void log_scp_join(bool fell_back, int vbus_mv) override {
+        if (fell_back) K2LOG("[FC] scp join: no SCP answer in the FCP session, fresh start vbus=%dmV\n", vbus_mv);
+        else K2LOG("[FC] scp join: FCP session vbus=%dmV\n", vbus_mv);
+    }
     void log_write(std::uint8_t reg, std::uint8_t value, bool acked) override {
         K2LOG("[FC] write 0x%02X = 0x%02X %s\n", reg, value, acked ? "ack" : K2_P("REFUSED"));
     }
@@ -415,6 +419,12 @@ Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline, int scp_ma
 }
 
 void keep(bool on) { g_engine.keep(on); }
+
+Fail join_scp(int target_mv, int scp_ma) {
+    const Fail f = g_engine.join_scp(target_mv, scp_ma);
+    K2LOG("[FC] join SCP %dmV ma=%d -> %s\n", target_mv, scp_ma, fc::name(f));
+    return f;
+}
 
 Fail set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) {
     const Fail f = g_engine.set_target(target_mv, confirmed, ufcs_ma, scp_ma);

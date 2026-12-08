@@ -406,8 +406,8 @@ static void test_lab_tune() {
     check_header(r, 0x51, 4, Status::BadArg, 0);
     { const auto q = request(0x51, 9, {3, 5}); CHECK_EQ(run(f, q, r), 1); }                       // chain level: on by default
     check_header(r, 0x51, 9, Status::Ok, 5);
-    check_bytes(r, kRspHeader, {5, 1, 0, 0, 0});   // the reply starts with the knob id
-    { const auto q = request(0x51, 10, {3, 5, 2, 0, 0, 0}); CHECK_EQ(run(f, q, r), 1); }          // a level above the known ones
+    check_bytes(r, kRspHeader, {5, 2, 0, 0, 0});   // the reply starts with the knob id
+    { const auto q = request(0x51, 10, {3, 5, 3, 0, 0, 0}); CHECK_EQ(run(f, q, r), 1); }          // a level above the known ones
     check_header(r, 0x51, 10, Status::BadArg, 0);
     { const auto q = request(0x51, 5, {3, 1, 0x60, 0xEA, 0, 0}); CHECK_EQ(run(f, q, r), 1); }     // 60000 ms is the cap
     check_header(r, 0x51, 5, Status::Ok, 5);

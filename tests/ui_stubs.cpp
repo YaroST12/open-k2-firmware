@@ -1128,6 +1128,7 @@ Fail start(Proto proto, int mv, bool confirmed, bool allow_inline, int, int) {
     return static_cast<Fail>(g_stub.fc_start_fail);
 }
 void keep(bool) {}
+Fail join_scp(int, int) { return Fail::Unsupported; }
 Fail set_target(int mv, bool confirmed, int, int) {
     g_stub.fc_retargets++;
     g_stub.fc_retarget_mv = mv;

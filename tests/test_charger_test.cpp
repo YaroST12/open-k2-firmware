@@ -40,6 +40,13 @@ struct Fake final : ct::Env {
     // instead of Failed-and-free, as the engine does.
     bool keep_on = false, model_held = false; int keeps_on = 0;
     void fc_keep(bool k) override { keep_on = k; keeps_on += k; }
+    // The FCP -> SCP hand-over (Chain 2): joins counts the calls; joinable = false refuses as an engine with no live FCP session would.
+    int joins = 0; bool joinable = true;
+    fc::Fail join_fc(fc::Proto p, int mv, int ma) override {
+        ++joins;
+        if (!joinable) return fc::Fail::Unsupported;
+        return request_fc(p, mv, false, ma);   // the session goes on: no release, no new attach (counted as a request, not a retarget)
+    }
     // A bank that browns out: the n-th fc request drops VBUS to 4.45 V with a new attach session until low_until.
     int drop_at = 0, glitch_at = 0, pd_drop_at = 0, pd_drop_times = 1; uint32_t low_until = 0; bool gone = false;
     // pattern usb-a-cuts-on-low-dpdm: an A-to-C cable's Rp is fed from VBUS, so CC comes back (a new attach session) only some ms
@@ -4278,6 +4285,40 @@ static void test_fcp_rows_after_the_first_are_retargets_in_one_session() {
     CHECK_EQ(f.fc_mvs[0], 5000); CHECK_EQ(f.fc_mvs[1], 9000); CHECK_EQ(f.fc_mvs[2], 12000);
     CHECK_EQ(f.fc_releases, 1);
 }
+// legacy-detect P11: the SCP unit starts on the FCP unit's live session (no release, no gap, no second handshake). The verdicts are
+// the ones a run with Chain 1 (every unit its own session) gives; only the time and one release go.
+struct JoinRun { std::vector<ct::Verdict> v; uint32_t ms = 0; int releases = 0, joins = 0, requests = 0; std::vector<bool> retargets; };
+static JoinRun run_fcp_scp(uint32_t chain, bool joinable, fc::Proto no_response = fc::Proto::Qc2) {
+    Fake f; f.caps = {}; f.joinable = joinable; f.no_response_proto = no_response; ct::Runner r(f);
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), chain), true);   // after the Fake: a new one starts from the constants
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Fcp) | ct::bit(A::Scp)}, f.in, true), ct::Reason::None);
+    const uint32_t t0 = f.in.now;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 200000), true);
+    JoinRun out;
+    for (const auto& s : r.steps()) out.v.push_back(s.verdict);
+    out.ms = f.in.now - t0; out.releases = f.fc_releases; out.joins = f.joins; out.requests = f.fc_requests; out.retargets = f.retarget_log;
+    ct::legacy_tune_reset();
+    return out;
+}
+static void test_scp_unit_joins_the_fcp_session() {
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 2u);   // on by default
+    const JoinRun own = run_fcp_scp(1, true), joined = run_fcp_scp(2, true);
+    CHECK_EQ(own.joins, 0); CHECK_EQ(joined.joins, 1);
+    CHECK_EQ(joined.v == own.v, true);
+    CHECK_EQ(joined.releases, own.releases - 1);
+    CHECK_EQ(joined.ms + 500 <= own.ms, true);
+    CHECK_EQ(joined.requests, own.requests);
+    // Not joinable (no live FCP session in the engine): the row opens its own session in the same place, same verdicts.
+    const JoinRun refused = run_fcp_scp(2, false);
+    CHECK_EQ(refused.joins, 1);
+    CHECK_EQ(refused.v == own.v, true);
+    CHECK_EQ(refused.requests, own.requests);
+    CHECK_EQ(refused.retargets == own.retargets, true);
+    // FCP's 9 / 12 V rows fail: no live session to hand over, the SCP unit starts as before.
+    const JoinRun failed = run_fcp_scp(2, true, fc::Proto::Fcp);
+    CHECK_EQ(failed.joins, 0);
+    CHECK_EQ(failed.v == run_fcp_scp(1, true, fc::Proto::Fcp).v, true);
+}
 static void test_5v_row_needs_the_handshake() {
     // 5 V is what every source gives: a source that refuses the handshake passes no row, the 5 V one included. The 5 V row opens
     // the session, so its failure is the unit's: 9 V and 12 V are retargets in it and are skipped (no request of their own).
@@ -6299,6 +6340,7 @@ static void test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run() {
     constexpr uint32_t kUnits = ct::bit(A::Fcp) | ct::bit(A::Scp) | ct::bit(A::Vooc) | ct::bit(A::SuperVooc) | ct::bit(A::SuperVooc65) |
                             ct::bit(A::Vivo) | ct::bit(A::Qc2) | ct::bit(A::Qc3) | ct::bit(A::Afc) | ct::bit(A::Ufcs);   // the units of the run, in factory order
     Fake f; f.caps = {}; f.cut_period_ms = 7000; f.cut_first_ms = f.in.now + 11600; ct::Runner r(f);   // the first cut in the first unit's rows
+    ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 1);   // the recorded run's timeline: SCP opened its own session then
     CHECK_EQ(r.start(f.caps, {.selected = kUnits}, f.in, true), ct::Reason::None);
     for (unsigned t = 0; r.state() != ct::State::Done && t < 300000; t += 100) f.tick(r, 100);
     CHECK_EQ(r.state(), ct::State::Done);
@@ -6738,8 +6780,8 @@ static void test_legacy_tune_knobs() {
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::HoldMs), 300), true);
     ct::legacy_tune_reset();
     CHECK_EQ(ct::legacy_tune_set(9, 1), false);
-    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 1u);
-    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 2), false);   // a level, not a time: only the known ones
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 2u);
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 3), false);   // a level, not a time: only the known ones
     CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 0), true);
     CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 0u);
     ct::legacy_tune_reset();
@@ -8982,7 +9024,7 @@ static void test_scp_no_change_held_session_takes_the_next_rows() {
 }
 // The knob's default is on and a unit without SCP is untouched by it.
 static void test_chain_knob_default_and_other_units() {
-    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 1u);
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::Chain), 2u);
     Fake f; f.caps = {}; ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Fcp)}, f.in, true), ct::Reason::None);
     f.tick(r, 60000);
@@ -9819,7 +9861,7 @@ int main() {
     test_baseline_epr_entry_cut_by_a_source_hard_reset_is_retried(); test_epr_entry_waits_after_a_rejected_row();
     test_resume_keeps_the_epr_proof_of_an_unread_cable(); test_resume_replans_the_late_pd_rows(); test_resume_replans_the_late_pd_rows_with_epr();
     test_epr_row_cut_by_a_source_hard_reset_passes_on_retry();
-    test_fc_release_is_issued_once_per_row(); test_fcp_rows_after_the_first_are_retargets_in_one_session(); test_5v_row_needs_the_handshake(); test_source_drop_recovers_on_a_non_pd_source(); test_a_lost_row_ends_the_session_so_the_next_row_handshakes_again(); test_session_blip_with_vbus_up_is_not_source_lost(); test_source_gone_stops_the_run(); test_pd_row_survives_one_source_hard_reset(); test_pd_row_gives_up_after_a_second_source_hard_reset();
+    test_fc_release_is_issued_once_per_row(); test_fcp_rows_after_the_first_are_retargets_in_one_session(); test_scp_unit_joins_the_fcp_session(); test_5v_row_needs_the_handshake(); test_source_drop_recovers_on_a_non_pd_source(); test_a_lost_row_ends_the_session_so_the_next_row_handshakes_again(); test_session_blip_with_vbus_up_is_not_source_lost(); test_source_gone_stops_the_run(); test_pd_row_survives_one_source_hard_reset(); test_pd_row_gives_up_after_a_second_source_hard_reset();
     test_dark_source_that_returns_is_not_a_change(); test_apdo_current_grow_is_not_offers_changed(); test_dark_source_that_never_returns_is_source_lost(); test_pd_row_cut_twice_by_hard_resets_fails_and_the_run_goes_on(); test_ordinary_pd_row_answered_by_a_source_hard_reset_is_retried_once(); test_ordinary_pd_row_cut_by_a_second_source_hard_reset_fails_with_the_reason(); test_pps_low_step_landing_below_the_band_fails_only_that_row();
     test_low_programmable_rows_are_planned_last(); test_latch_off_at_the_low_step_ends_done_with_a_reason(); test_latch_off_that_returns_is_not_shut_off(); test_cut_that_recovers_on_its_own_is_recorded_as_such(); test_no_request_into_an_invalid_list_after_a_recovered_cut(); test_every_reason_has_a_name(); test_every_failure_kind_has_a_capture_reason();
     test_skip_while_held_releases_before_done(); test_release_retried_until_sink_lets_go();

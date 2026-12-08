@@ -366,6 +366,12 @@ fc::Fail ChargerTestSession::request_fc(fc::Proto p, int mv, bool retarget, int 
     const bool silent_caps = ct::legacy_guard_override() && link::silent_caps_only_now();
     return fctrig::start(p, mv, true, silent_caps, ma, ufcs_ma);
 }
+fc::Fail ChargerTestSession::join_fc(fc::Proto p, int mv, int ma) {
+    if (p != fc::Proto::Scp) return fc::Fail::Unsupported;
+    fc_words_ = handshake_words(p);   // a fallback inside the engine opens SCP's own handshake window
+    if (fc_words_ && view_) view_->announce(fc_words_);
+    return fctrig::join_scp(mv, ma);
+}
 void ChargerTestSession::fc_keep(bool on) { fctrig::keep(on); }
 void ChargerTestSession::legacy_only(bool on) { fusb302::legacy_only(on); }
 void ChargerTestSession::pd_rescan() { fusb302::rescan(); }

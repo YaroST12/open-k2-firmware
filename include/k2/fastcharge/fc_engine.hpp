@@ -112,6 +112,7 @@ struct Env {
     virtual void log_qc3(int /*vbus_mv*/, int /*pending_mv*/, int /*step_mv*/, int /*n*/) {}   // one line per QC3 pulse batch
     virtual void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
     virtual void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
+    virtual void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
     // VOOC: one adapter command frame (9 bits: 8 command bits + a trailing 0, D+ clocked) or -1 when none
     // arrived within the timeout. There is no transmit: the engine answers nothing (operator rule 2026-11-11).
     virtual int vooc_rx(std::uint32_t /*timeout_us*/) { return -1; }
@@ -172,6 +173,11 @@ public:
     // SCP detection. The state reads Failed with that fail until then; stop(), start() or kScpHoldMs release it. start() clears the flag.
     void keep(bool on) { keep_ = on; }
     bool held() const { return held_; }
+    // SCP inside a live FCP session (the charger test's FCP -> SCP hand-over): FCP brings the output back to 5 V, then the SCP script
+    // runs on the same ACCP session, no D+/D- reset and no strict handshake. A charger that does not answer the SCP type read there
+    // (silence, a NACK, type bit 4 clear) or never gets back to 5 V gets today's fresh start (release, strict handshake): the join
+    // only saves time, it decides no verdict. Refused (Unsupported) unless an answered FCP session is Active.
+    Fail join_scp(int target_mv, int scp_ma);
     // Leave the session and go Idle. A running UFCS session first sends Exit_UFCS_Mode and keeps the UART (D- idle high)
     // until the source's ACK or kUfcsExitMs, which poll() serves (exiting()); only then the bus reset takes both lines to 0 V:
     // D- low for 2 ms or more while the source is still in UFCS mode is a hardware reset, which cuts VBUS. Every other
@@ -238,6 +244,7 @@ private:
         AfcSettle, AfcSend, Band,
         HsbReset, HsbBias, HsbWake, HsbWaitLow, HsbFinish,       // strict handshake
         Script, ScpKeep,
+        ScpJoin,                                                  // FCP back to 5 V before the SCP script of a joined session
         VoocListen, VoocRest,
         UfcsOpen, UfcsPing, UfcsCaps, UfcsRequest, UfcsPower, UfcsKeep,
         VivoOpen, VivoSeq, VivoRun,
@@ -321,6 +328,9 @@ private:
     bool inline_ok_ K2_BSS_INIT(false);   // start() was allowed to run inline (the charger test's own PD-silent start)
     bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange / SetIgnored end; held_: it is held now
     bool scp_read_ K2_BSS_INIT(false), scp_on_ K2_BSS_INIT(false);   // this session read the adapter's registers / wrote the enable and init
+    bool joined_ K2_BSS_INIT(false);   // an SCP session joined from FCP whose type read has not answered yet (join_scp)
+    std::uint8_t join_w_ K2_BSS_INIT(0);   // FCP writes (Vout 5 V, enable) still to go before the joined SCP script
+    void scp_fresh_start();
     int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
     std::uint32_t hold_ms_ K2_BSS_INIT(0);                            // when the hold began
     void hold_poll(std::uint32_t now);

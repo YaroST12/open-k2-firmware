@@ -229,9 +229,11 @@ static void qc3_walk() {
     FakeCharger c;
     Engine e(c);
     CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
-    c.run(e, 2000);   // handshake at ~1.3 s, then a 1000 ms wait: no pulse or baseline yet
+    c.run(e, 1300);   // handshake at ~1.3 s: no pulse or baseline yet
     CHECK(c.pulses_up == 0 && c.pulses_down == 0 && !c.continuous);
-    c.run(e, 4000);
+    c.run(e, 4700);
+    // Continuous mode about 200 ms after the QC2 5 V state (D- low), not a second later.
+    CHECK(c.qc5v_at > 0 && c.continuous_at > c.qc5v_at && c.continuous_at - c.qc5v_at <= 250);
     CHECK(e.state() == State::Active);
     CHECK(c.vbus_mv() >= 8700 && c.vbus_mv() <= 9150);   // the asymmetric pass band: -300 / +150 mV
     CHECK(c.pulses_up >= 15);
@@ -770,6 +772,115 @@ static void scp_keep_alive_loss_is_relative_to_the_target() {
         CHECK(e.state() == State::Failed);
         CHECK(e.fail() == (held ? Fail::NoResponse : Fail::SourceLost));
     }
+}
+
+// FCP -> SCP in one ACCP session (charger test, legacy-detect P11): the SCP rows join the FCP unit's live session. The output comes
+// back to 5 V through FCP, then the SCP reads go out on the same wire with no D+/D- reset and no strict handshake.
+static void fcp_scp_charger(FakeCharger& c) {
+    fcp_charger(c);
+    c.scp_charger = c.fcp_too = true;
+    c.regs[accp::kRegScpType0] = 0x10;
+}
+static bool run_until_failed(FakeCharger& c, Engine& e, int ms) {
+    for (int i = 0; i < ms && e.state() != State::Failed; i++) c.run(e, 1);
+    return e.state() == State::Failed;
+}
+static void scp_joins_a_live_fcp_session() {
+    FakeCharger c;
+    fcp_scp_charger(c);
+    Engine e(c);
+    CHECK(e.start(Proto::Fcp, 12000, true) == Fail::None);
+    c.run(e, 4000);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 12000);
+    const int resets = c.resets;
+    const std::uint32_t t0 = c.now;
+    CHECK(e.join_scp(5000, 0) == Fail::None);
+    e.keep(true);   // the Runner's fc_keep after the request
+    CHECK(run_until_failed(c, e, 3000));
+    CHECK(e.fail() == Fail::Detected && e.held());
+    CHECK(c.resets == resets);            // no D+/D- reset, no strict handshake
+    CHECK(c.now - t0 < 1000);
+    CHECK(c.vbus_mv() == 5000);           // back at 5 V before the detect row ends
+    CHECK(e.set_target(10000, true, 0, 2250) == Fail::None);   // the next SCP row retargets the joined session
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 10000);
+}
+// The charger answers FCP but not the SCP reads in that session: the join falls back to today's start (release, strict handshake),
+// and the row ends as a fresh SCP session would.
+static void scp_join_falls_back_to_the_strict_handshake() {
+    {
+        FakeCharger c;
+        fcp_scp_charger(c);
+        c.scp_needs_hsb = true;
+        Engine e(c);
+        e.start(Proto::Fcp, 12000, true);
+        c.run(e, 4000);
+        const int resets = c.resets;
+        CHECK(e.join_scp(5000, 0) == Fail::None);
+        e.keep(true);
+        CHECK(run_until_failed(c, e, 8000));
+        CHECK(e.fail() == Fail::Detected && e.held());
+        CHECK(c.resets == resets && c.hsb_open);   // lines to 0 V for the strict handshake, which opened the session
+    }
+    {   // FCP only: the fallback session reads type 0 without bit 4, as a fresh start would
+        FakeCharger c;
+        fcp_scp_charger(c);
+        c.regs[accp::kRegScpType0] = 0;
+        Engine e(c);
+        e.start(Proto::Fcp, 9000, true);
+        c.run(e, 4000);
+        CHECK(e.join_scp(5000, 0) == Fail::None);
+        CHECK(run_until_failed(c, e, 8000));
+        CHECK(e.fail() == Fail::Unsupported);
+        CHECK(c.resets >= 1);
+    }
+    {   // the strict-handshake session hears nothing either: unanswered, as a fresh start would say
+        FakeCharger c;
+        fcp_scp_charger(c);
+        c.scp_needs_hsb = true;
+        Engine e(c);
+        e.start(Proto::Fcp, 9000, true);
+        c.run(e, 4000);
+        CHECK(e.join_scp(5000, 0) == Fail::None);
+        c.run(e, 30);
+        c.afc_ok = false;
+        CHECK(run_until_failed(c, e, 8000));
+        CHECK(e.fail() == Fail::Unsupported);
+    }
+}
+// The FH22 shape in a joined session: the 16-bit 10 V set is stored and never applied, so the readback judges it SetIgnored and the
+// session stays held; the 8-bit 5 V row after it passes, as in a session of its own.
+static void scp_join_keeps_the_readback_judging() {
+    FakeCharger c;
+    fcp_scp_charger(c);
+    c.scp_set8_only = true;
+    c.scp_floor_mv = 4500;
+    c.hold_vbus = true;
+    Engine e(c);
+    e.start(Proto::Fcp, 12000, true);
+    c.run(e, 4000);
+    CHECK(e.join_scp(5000, 0) == Fail::None);
+    e.keep(true);
+    CHECK(run_until_failed(c, e, 3000));
+    CHECK(e.fail() == Fail::Detected && e.held());
+    CHECK(e.set_target(10000, true, 0, 2250) == Fail::None);
+    e.keep(true);
+    CHECK(run_until_failed(c, e, 6000));
+    CHECK(e.fail() == Fail::SetIgnored && e.held());
+    CHECK(e.set_target(5000, true, 0, 4500) == Fail::None);
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
+}
+// Only a live FCP session is joined.
+static void scp_join_needs_a_live_fcp_session() {
+    FakeCharger c;
+    fcp_scp_charger(c);
+    Engine e(c);
+    CHECK(e.join_scp(5000, 0) != Fail::None);
+    e.start(Proto::Qc2, 9000, true);
+    c.run(e, 3000);
+    CHECK(e.state() == State::Active);
+    CHECK(e.join_scp(5000, 0) != Fail::None);
 }
 
 // SCP detection flow: ping, Reg 0x80 bit 4, Reg 0x7E bit 4 clear, limits 0x90..0x97. With a zero current
@@ -1749,7 +1860,7 @@ static void same_pins_and_waits(const std::vector<EdgeLog::Edge>& ref, const std
         CHECK(got[i].pin == ref[i].pin && got[i].drive == ref[i].drive);
         if (i == 0) continue;
         const int r = int(ref[i].t - ref[i - 1].t), g = int(got[i].t - got[i - 1].t);
-        const bool polled = r >= 1000;   // the drop wait and the 1 s of the QC3 baseline entry
+        const bool polled = r >= 150;   // the drop wait and the 200 ms of the QC3 baseline entry (served by poll())
         CHECK(g - r >= (polled ? -10 : 0));
         CHECK(g - r <= int(kHookGapMs) + (polled ? 10 : 0) + 1);
     }
@@ -1757,12 +1868,17 @@ static void same_pins_and_waits(const std::vector<EdgeLog::Edge>& ref, const std
 // Every Hs phase (discharge, float, bias, wait for the drop) and the hand-over to the QC2 levels / the QC3 baseline, under paints of
 // 7 ms (a text row) and 20 ms (the largest row repaint): the hook keeps the handshake on its timing, the pin sequence does not move.
 static void service_hs_keeps_the_handshake_on_time_under_paints() {
-    struct Case { Proto p; unsigned horizon; } const cases[] = {{Proto::Qc2, 1700}, {Proto::Qc3, 2700}, {Proto::Qc3Plus, 2700}};
+    struct Case { Proto p; unsigned horizon; } const cases[] = {{Proto::Qc2, 1700}, {Proto::Qc3, 1800}, {Proto::Qc3Plus, 1800}};
     for (const Case& k : cases) {
         State s0{}, s7{}, s20{};
         const auto ref = hs_edges(k.p, 0, k.horizon, &s0);
         const auto p7 = hs_edges(k.p, 7, k.horizon, &s7);
         const auto p20 = hs_edges(k.p, 20, k.horizon, &s20);
+        if (k.p != Proto::Qc2) {   // the QC3 baseline entry (D- 3.3 V) is inside the compared edges
+            bool entry = false;
+            for (const auto& g : ref) entry = entry || (g.pin == 1 && g.drive == int(Drive::V3p3) && g.t + 40 < k.horizon);
+            CHECK(entry);
+        }
         same_pins_and_waits(ref, p7, k.horizon);
         same_pins_and_waits(ref, p20, k.horizon);
         CHECK(s7 == s0 && s20 == s0);
@@ -1901,6 +2017,10 @@ int main() {
     scp_flow();
     scp_keep_alive_loss_is_relative_to_the_target();
     scp_detect_only_reads_without_writing();
+    scp_joins_a_live_fcp_session();
+    scp_join_falls_back_to_the_strict_handshake();
+    scp_join_needs_a_live_fcp_session();
+    scp_join_keeps_the_readback_judging();
     scp_detect_only_still_rejects_a_non_scp_adapter();
     scp_detect_rejects_an_all_ones_type_byte();
     scp_detect_needs_a_valid_ack();

@@ -33,6 +33,9 @@ struct FakeCharger : k2::fc::Env {
     bool afc_ok = true;            // AFC charger answers the ping
     bool accp_charger = false;     // answers ACCP register frames (FCP / SCP) once the switch opened
     bool scp_charger = false;
+    bool fcp_too = false;          // an SCP charger whose FCP VoutEn moves VBUS too (Baseus FH22 USB-A answers both)
+    bool scp_needs_hsb = false;    // SCP registers (0x7E and up) answered only in a session the strict handshake opened
+    bool hsb_open = false;
     std::array<bool, 256> nack_write{};   // registers whose write is refused with [0x03, crc] (read-only on that adapter)
     std::array<std::uint8_t, 256> regs{};
     bool scp_on = false;
@@ -60,6 +63,7 @@ struct FakeCharger : k2::fc::Env {
     bool open = false;
     std::uint32_t dp_since = 0;
     bool continuous = false;
+    std::uint32_t qc5v_at = 0, continuous_at = 0;   // first D+ 0.6 / D- 0 after the short opened; first continuous-mode entry
     int vbus = 5000;               // volts the charger delivers right now
     int vbus_pending = 5000;
     int rest_mv = 5000;            // where the output sits with no handshake (a bank reads 5.1-5.2 V unloaded)
@@ -123,6 +127,8 @@ struct FakeCharger : k2::fc::Env {
         }
         const bool was_continuous = continuous;
         continuous = dp == Drive::V0p6 && dm == Drive::V3p3;
+        if (continuous && !was_continuous && !continuous_at) continuous_at = now;
+        if (dp == Drive::V0p6 && dm == Drive::V0 && !qc5v_at) qc5v_at = now;
         if (continuous) {
             if (!was_continuous && rest_mv != 5000) { vbus_pending = rest_mv; apply_at = now + qc3_delay_ms; }   // the bank settles at its own level
             return;
@@ -143,7 +149,7 @@ struct FakeCharger : k2::fc::Env {
         set_calls++;
         if (d != dp) {
             if (d == Drive::V0p6 && dp == Drive::V0 && dm == Drive::HiZ && hvdcp && now - dp_since >= 80 && now - dp_since <= 95)
-                open = true;   // strict handshake: the 87 ms low pulse of the wake-up sequence
+                open = hsb_open = true;   // strict handshake: the 87 ms low pulse of the wake-up sequence
             dp_since = now;
         }
         dp = d;
@@ -193,6 +199,7 @@ struct FakeCharger : k2::fc::Env {
     }
     bool accp_xfer(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) {
         if (!afc_ok || !open || dm != Drive::V0) return false;
+        if (scp_needs_hsb && !hsb_open && tx.size() == 3 && tx[1] >= accp::kRegScpType1) return false;
         last_xfer = now;
         if (tx.size() == 3 && tx[0] == accp::kCmdRead && tx[2] == accp::crc8(tx.first(2)) && rx.size() == 3) {
             std::uint8_t v = regs[tx[1]];
@@ -209,7 +216,7 @@ struct FakeCharger : k2::fc::Env {
             writes.push_back({tx[1], tx[2]});
             if (nack_write[tx[1]]) { const std::uint8_t n[1] = {0x03}; rx[0] = n[0]; rx[1] = accp::crc8(n); return true; }
             regs[tx[1]] = tx[2];
-            if (tx[1] == accp::kRegFcpVoutEn && tx[2] == 1 && !scp_charger) { vbus_pending = regs[accp::kRegFcpVout] * 100; apply_at = now + 100; }
+            if (tx[1] == accp::kRegFcpVoutEn && tx[2] == 1 && (!scp_charger || fcp_too)) { vbus_pending = regs[accp::kRegFcpVout] * 100; apply_at = now + 100; }
             if (tx[1] == accp::kRegScpCtrl1 && regs[accp::kRegScpCtrl0] == 0xC0) scp_on = true;
             if (tx[1] == accp::kRegScpVset + 1 && scp_on && !scp_set8_only) {
                 scp_set_mv = vbus_pending = accp::be16(regs[accp::kRegScpVset], tx[2]);
@@ -245,7 +252,7 @@ struct FakeCharger : k2::fc::Env {
         resetting = true;
         reset_until = now + 500;
         dp = dm = Drive::V0;
-        open = false;
+        open = hsb_open = false;
         continuous = false;
         vbus_pending = rest_mv;
         apply_at = now + 100;

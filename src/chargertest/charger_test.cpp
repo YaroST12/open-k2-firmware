@@ -294,8 +294,8 @@ constexpr uint32_t kHoldMs = 1000;
 constexpr uint32_t kHoldFloorMs = progcheck::kStableMs + progcheck::kPostMs + 100;   // below it the transition capture would outlive the hold (PD rows only)
 constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band
 constexpr uint32_t kTuneMaxMs = 60000;
-constexpr uint32_t kChainMaxLevel = 1;
-constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 1};
+constexpr uint32_t kChainMaxLevel = 2;
+constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 2};
 static_assert(kHoldFloorMs == kHoldMs, "a PD row's hold is its capture floor whatever the knob says");
 std::array<uint32_t, size_t(LegacyKnob::Count)> g_tune = kTuneDefault;
 uint32_t quiet_ms() { return g_tune[size_t(LegacyKnob::QuietMs)]; }
@@ -1529,7 +1529,10 @@ void Runner::request(const Input& in) {
         const bool retarget = fc_owned_ && (s.continuous || chained);
         if (!race_seen_ && mode_ == Mode::Legacy) { race_seen_ = true; race_fast_ = silent_ && in.pd_quiet_ms < kLegacyQuietMs; race_idx_ = index_; }
         fc_owned_ = true;
-        const auto err = env_.request_fc(proto(s.group), s.mv, retarget, s.ma);
+        const bool join = fc_join_ && s.group == Group::Scp;
+        fc_join_ = false;
+        auto err = join ? env_.join_fc(proto(s.group), s.mv, s.ma) : env_.request_fc(proto(s.group), s.mv, retarget, s.ma);
+        if (join && err != fc::Fail::None) err = env_.request_fc(proto(s.group), s.mv, false, s.ma);   // not joinable: its own session
         if (err != fc::Fail::None) finish(in, Verdict::Fail, Reason::Request, static_cast<uint8_t>(err));
         else if (s.group == Group::Scp && legacy_tune(LegacyKnob::Chain) >= 1) {
             bool more = false;   // a later SCP row of the unit still wants the session
@@ -1880,6 +1883,9 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
             if (const int above = scp_rows_ruled_out(s, v, detail); above >= 0) skip_group_rows(Group::Scp, above, detail);
         }
         if (scp_next(in, v == Verdict::Pass) != SIZE_MAX) { next(in); return; }
+        if (v == Verdict::Pass) {
+            if (const size_t j = fcp_hands_over(in); j != SIZE_MAX) { join_scp_unit(j, in); return; }
+        }
         release(in, false);
     }
 }
@@ -2116,6 +2122,30 @@ size_t Runner::scp_next(const Input& in, bool passed) const {
     if (!in.fc_held && !(passed && in.fc_state == fc::State::Active)) return SIZE_MAX;
     const size_t i = pick();
     return i != SIZE_MAX && unit_of(steps_[i]) == unit_ && steps_[i].group == Group::Scp && steps_[i].ma > 0 ? i : SIZE_MAX;
+}
+// The SCP unit's first row when the FCP unit just ended on a live session that can take it (Chain level 2): FCP and SCP are one
+// ACCP slave, so the SCP reads go out on FCP's session instead of a release, the unit gap and SCP's own strict handshake.
+size_t Runner::fcp_hands_over(const Input& in) const {
+    if (legacy_tune(LegacyKnob::Chain) < 2 || unit_ != Unit::Fcp || !fc_owned_ || pd_owned_ || !attached_ || ending_ || stopping_ ||
+        cut_wait_ || race_wait_ || in.fc_held || in.fc_state != fc::State::Active || in.pd_quiet_ms < quiet_ms()) return SIZE_MAX;
+    const size_t i = pick();
+    if (i == SIZE_MAX || unit_of(steps_[i]) != Unit::Scp || steps_[i].group != Group::Scp || !legacy_continues(Unit::Scp)) return SIZE_MAX;
+    for (size_t n = 0; n < count_; ++n)   // every FCP row is judged: nothing of the SCP unit can touch an FCP verdict
+        if (unit_of(steps_[n]) == Unit::Fcp && steps_[n].verdict == Verdict::Pending) return SIZE_MAX;
+    return i;
+}
+// continue_legacy() without the release and the Baseline: the SCP unit starts on the live session (Engine::join_scp brings the
+// output back to 5 V through FCP first; a charger that does not answer SCP there gets the fresh start inside the engine).
+void Runner::join_scp_unit(size_t i, const Input& in) {
+    K2LOG("[CT] SCP joins the FCP session\n");
+    unit_ = Unit::Scp; own_cut_ = false; race_reset();
+    pd_retry_ = cut_index_ = SIZE_MAX;
+    unit_ms_ = in.now;
+    session_ = in.session; resets_ = link_resets(in.pd); caps_gone_ms_ = in.now;
+    fc_rel_ms_ = 0;
+    fc_join_ = true;
+    index_ = i;
+    request(in);
 }
 // The run's one scheduler: the unit in progress goes on with its next row; when it has none left it ends with its detach, and
 // the next detached state starts the next unit (docs/CHARGER_TEST_FLOW.md).
