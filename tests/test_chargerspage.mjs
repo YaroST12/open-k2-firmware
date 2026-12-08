@@ -146,6 +146,16 @@ test("the charger-test counts are the K2's Results header: steps, the never-offe
   assert.equal(rows.filter((x) => x.verdict === "skip").length, 12, "the table's skips are the head's");
 });
 
+test("the empty PDO slot before EPR keeps its row, all grey", () => {
+  for (const n of [false, true]) {
+    const h = R.chargerHtml(load("baseus-140w"), { narrow: n }), m = /role="cell">(?:<span class="k-dim">)?7(?:<\/span>)?<\/div>((?:<div class="r-td"[^>]*>.*?<\/div>){2,6})/.exec(h);
+    assert.ok(m, "PDO 7 row");
+    const cells = m[1].split('<div class="r-td" role="cell">').slice(1).map((c) => c.replace(/<\/div>$/, ""));
+    assert.ok(cells.length >= 2 && cells.every((c) => /^<span class="k-dim">[^<]*<\/span>$/.test(c)), cells.join(" | "));
+    assert.ok(cells[0].includes("Empty"));
+  }
+});
+
 test("a caution, a capped fail and a deviating sweep count as on the K2; a record without steps counts groups, named so", () => {
   const e = structuredClone(load("baseus-140w").lists[0]);
   const at = (alg, pos, mv) => e.steps.findIndex((s) => s.alg === alg && s.pos === pos && s.mv === mv);

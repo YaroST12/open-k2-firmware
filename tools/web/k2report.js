@@ -459,6 +459,7 @@ var K2Report = (function () {
     var rows = all.map(function (p) {
       if (p.missing) return n ? [esc(p.pos), dim("unknown"), dim("no step asked")] : [esc(p.pos), dim("unknown"), dim("no step asked for it"), "", "", "", ""];
       var ty = typeHtml(p);
+      if (!p.raw) return (n ? [p.pos, "Empty", p.v + " " + p.a] : [p.pos, "Empty", p.v, p.a, trim2(p.w) + "W", "none", hex8(0)]).map(function (x) { return dim(String(x)); });   // the empty slot before EPR: grey
       return n ? [esc(p.pos), ty, esc(p.v + " " + p.a)] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
     });
     var out = g2(n, left, right) + sec("Offers", gaps ? pdos.length + " of " + all.length + " PDOs" : pdos.length + " PDOs", tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
