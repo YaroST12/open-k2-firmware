@@ -16,6 +16,8 @@ the same list (same fingerprint, same identity VID:PID when both have one) or ad
 never touched without --force (which starts the file over). The K2 keeps only its last PD Spec run: auto
 takes it when its fingerprint is this list's, yes takes it anyway; a refresh without one keeps the entry's stored run.
 
+PD chargers, Deep runs only (user 2026-12-08): a card with no USB PD or whose latest run is not a Deep charger test is refused
+(publish_errors), never written.
 What the K2 cannot know comes from the flags, the same fields as the "Add charger" issue form (tools/web/chargerfile.js):
 the charger's meta (brand, model, ports, model_no, version, link, photo: label.<ext> beside the file; --ports is needed with
 --brand / --model) and this list's meta (port,
@@ -33,6 +35,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import k2_lock  # noqa: E402
+from charger_rules import DEEP_ONLY, PD_ONLY, level_error, pd_error, publish_errors  # noqa: E402,F401  (the database's rule)
 import k2_remote as kr  # noqa: E402
 import pdspec_blob  # noqa: E402
 import report_card  # noqa: E402
@@ -432,6 +435,10 @@ def main(argv=None):
     except (kr.CardsFailed, kr.RemoteError) as e:
         print(f"cannot read card {a.no}: {e}", file=sys.stderr)
         return 1
+    why_not = publish_errors({"lists": [entry]})
+    if why_not:
+        print(f"not written: {why_not[0].split(': ', 1)[1]}", file=sys.stderr)
+        return 1
     # --slug, else brand + model (user 2026-12-08: the name decides the folder, never the PDO list), else the card's title
     named_file = apply_meta({"lists": [entry]}, meta, None)
     named = not a.slug and bool(meta.get("brand") and meta.get("model"))
@@ -456,7 +463,7 @@ def main(argv=None):
     data = apply_meta(data, meta, None, False)
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
-    errs = meta_errors(data) + submit_errors(data) + setup_clashes(data, {fp_hex(entry["card"].get("fp"))})   # nothing written when it fails
+    errs = publish_errors(data) + meta_errors(data) + submit_errors(data) + setup_clashes(data, {fp_hex(entry["card"].get("fp"))})   # nothing written when it fails
     for i, e in enumerate(data["lists"]):
         errs += report_card.ident_errors(e["card"].get("identity"), f"lists[{i}].card.identity")
     if errs:
@@ -510,7 +517,7 @@ def offline(a, meta, lm, photo):
     data = apply_meta(data, meta, lm, False, fps)
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
-    errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
+    errs = publish_errors(data) + meta_errors(data)   # the final file, photo name in: nothing is written when it fails
     if errs:
         print("not written: " + "; ".join(errs), file=sys.stderr)
         return 1

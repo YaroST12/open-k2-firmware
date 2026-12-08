@@ -65,13 +65,15 @@ before(async () => {
 after(async () => { if (page) await page.close(); if (srv) await srv.close(); });
 
 const ev = (s) => page.eval(s);
-async function pick(no) {
-  await ev("__fake.cards = [{ no: " + no + ", name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 2, state: 'done' }]");
+async function pick(no, level = "deep", enabled = true, pdos = 1) {
+  await ev("__fake.cards = [{ no: " + no + ", name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: " + pdos + ", runs: 2, state: 'done'" +
+           (level ? ", level: '" + level + "'" : "") + " }]");
   await ev("location.hash = '#home'");
   await ev("location.hash = '#cards'");
   await page.until("!!document.querySelector('#cards [data-id=\"" + no + "\"]')", 5000, "the card row");
   await ev("document.querySelector('#cards [data-id=\"" + no + "\"]').click()");
-  await page.until("!!document.querySelector('.k-act[data-act=cdpublish]') && !document.querySelector('.k-act[data-act=cdpublish]').disabled", 5000, "Publish enabled");
+  if (enabled) await page.until("!!document.querySelector('.k-act[data-act=cdpublish]') && !document.querySelector('.k-act[data-act=cdpublish]').disabled", 5000, "Publish enabled");
+  else await page.until("!!document.querySelector('.k-act[data-act=cdpublish]')", 5000, "Publish");
 }
 
 test("Publish downloads the card's charger file and opens the prefilled issue", { skip, timeout: 60000 }, async () => {
@@ -112,6 +114,27 @@ test("Publish asks this list's setup and stores it as the list's meta; a repaint
   await page.until("__pub.downloads.length === 1", 8000, "the download");
   const f = JSON.parse(await ev("__pub.downloads[0].text"));
   assert.deepEqual(f.lists[0].meta, { port: "C2", other_ports: true, other_ports_what: "A1 phone", cable_used: "Anker 240W" });
+});
+
+// User 2026-12-08: the charger database takes Deep runs only. A Light or Medium card: Publish off with the reason in view; forced, it
+// refuses and saves nothing.
+test("a Light or Medium run, a charger with no USB PD: Publish disabled with the reason, refused if forced", { skip, timeout: 60000 }, async () => {
+  for (const [no, level, word, pdos] of [[15, "light", "a light", 1], [3, null, "a medium", 1], [17, "deep", null, 0]]) {
+    await page.goto(srv.url + "?lvl=" + no + "#cards");
+    await page.until("!!window.__pub", 5000, "the page");
+    await pick(no, level, false, pdos);
+    const why = "Card " + no + (word ? " is " + word + " run: the charger database takes Deep runs only (run a Deep test" : " has no USB PD: the charger database takes PD chargers only for now");
+    const btn = "document.querySelector('.k-act[data-act=cdpublish]')";
+    assert.equal(await ev(btn + ".disabled"), true, "Publish disabled");
+    assert.ok((await ev(btn + ".title")).includes(why), "the reason on the button");
+    assert.ok((await ev("document.getElementById('cards').textContent")).includes(why), "the reason in view");
+    if (no === 3) continue;   // card 3 is a Deep run on the wire: forcing it would publish; card 15 is Light on the wire too
+    if (process.env.K2_PUB_SHOT) await page.shot(process.env.K2_PUB_SHOT.replace(/\.png$/, "-card" + no + ".png"));
+    await ev("(function (b) { b.disabled = false; b.click(); })(" + btn + ")");   // forced: the card on the wire is refused too
+    await page.until((word ? "/Deep runs only/" : "/PD chargers only/") + ".test(document.getElementById('k-foot').textContent)", 8000, "the refusal in the footer");
+    const pub = await ev("JSON.parse(JSON.stringify(__pub))");
+    assert.deepEqual([pub.downloads.length, pub.opened.length], [0, 0], "nothing saved, no issue");
+  }
 });
 
 test("a blocked pop-up leaves the issue link in the panel", { skip, timeout: 60000 }, async () => {

@@ -54,7 +54,8 @@ export function main(argv, out = console) {
   }
   let sub;
   try { sub = JSON.parse(readFileSync(a.file, "utf8")); } catch (e) { out.error(a.file + ": " + e.message); return 1; }
-  const errs = F.validate(sub);
+  const errs = F.validate(sub), lv = F.publishErrors(sub);
+  if (errs.length && lv.length && errs.every((m) => lv.includes(m))) { out.error("not written: " + errs.join("; ")); return 1; }   // PD chargers, Deep runs only
   if (errs.length) { out.error(a.file + ": not a charger file:\n  " + errs.join("\n  ")); return 1; }
   sub = F.applyMeta(sub, a.meta, null, false);
   const read = (s) => { const p = path.join(a.outDir, s, F.FILE); return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : null; };

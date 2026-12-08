@@ -5,7 +5,15 @@ holding `charger.json`, the K2's exports of that charger, one entry per PDO list
 5 A cable...): the charger-test card (steps, Deep block, list sidecars) and that list's PD Spec run. The page lists every folder
 and draws each charger with the dashboard's report renderer, its lists stacked; nothing here is written by hand.
 
-Add or refresh a list right after its charger test (and PD Spec run) on the K2. Two tools write these files, with the same rules:
+PD chargers, Deep runs only (user 2026-12-08): a list is published only when its charger offered USB PD (`card.pdos` > 0)
+and its card's latest run is a Deep charger test (`card.level` `deep`). Every path refuses the rest and says why (the
+dashboard's Publish, both export tools, the submission workflow, `validate`): "card N has no USB PD: the charger database
+takes PD chargers only for now" (QC-only, legacy, Apple 2.4 A...), else "card N is a light run: the charger database takes Deep
+runs only (run a Deep test); ...". A card keeps only its latest run, so a Light run after a Deep one needs a new Deep run. The
+K2 itself keeps every run. `make site` (`tools/charger_index.py`) fails on such a list and names it, so a hand-committed
+file cannot slip through (the rule: `tools/charger_rules.py`, `chargerfile.js` `publishErrors`).
+
+Add or refresh a list right after its Deep charger test (and PD Spec run) on the K2. Two tools write these files, with the same rules:
 
 - **Users (no Python):** on the dashboard (k2.html, WebUSB), open the card in the Charger library and press **Publish**. It saves
   `<slug>-card<no>.json` (with the list's test setup it asks: port, other ports, cable, notes) and opens a prefilled "Add

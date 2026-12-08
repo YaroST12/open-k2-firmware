@@ -11,6 +11,7 @@
     "pid": 4660,
     "brand": "APPLE",
     "runs": 2,
+    "level": "deep",
     "boots": 7,
     "uptime_s": 123,
     "fw": "ABCDEF12",

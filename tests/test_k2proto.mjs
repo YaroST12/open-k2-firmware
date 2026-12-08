@@ -1991,6 +1991,17 @@ test("report cards: list reads each card in three chunks and counts the verdicts
                    [3, "Desk 65W", 0x5AC, 0x1234, 2, 5, "Complete"]);
   assert.deepEqual([l[0].pass, l[0].fail, l[0].skip], [1, 2, 1]);
   assert.deepEqual(Array.from(sent[3].slice(5, 9)), [1, 3, 0, 2]);
+  assert.equal(l[0].level, undefined, "a format 4 card has no run level");
+});
+
+test("report cards: the list carries the run level as k2_remote names it (Publish takes Deep runs only)", async () => {
+  const base = Buffer.from(readFileSync(path.join(here, "fixtures", "report_card_sample.hex"), "utf8").trim(), "hex");
+  for (const [byte, want] of [[0, undefined], [1, "light"], [2, "deep"], [3, "old"]]) {
+    const b = new Uint8Array(250); b.set(base); b[33] = 10; b[197] = byte;
+    const { link } = rig((f) => [f[5] === 0 ? rsp(0x62, f[3], 0, [0, 1, 1, 3, 0])
+      : rsp(0x62, f[3], 0, [0, f[8], ...b.slice(48 * f[8], 48 * f[8] + 48)])]);
+    assert.equal((await new P.K2Remote(link).cardsList())[0].level, want, String(byte));
+  }
 });
 
 test("report cards: a device error is reported by name", async () => {

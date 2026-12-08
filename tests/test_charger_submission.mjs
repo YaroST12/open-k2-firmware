@@ -153,6 +153,28 @@ test("the same brand + model is one folder whatever its lists; another name its 
   assert.match(said(w)[0], /desk-65w-pro\/charger\.json`, new file \(a new folder for this brand \+ model\)/, "the same PDOs under another name");
 });
 
+// User 2026-12-08: the charger database takes Deep runs only; the preview names the refused list and an approval commits nothing.
+test("a Light or Medium run, a charger with no USB PD: the preview names the refused list, approval commits nothing", async () => {
+  for (const [lvl, word] of [["light", "a light"], [null, "a medium"], ["deep", null]]) {
+    const r = repo("level-" + (word ? word.slice(2) : "nopd")), b = JSON.parse(fx("bench-100w")), head0 = gitIn(r.origin, ["rev-parse", "main"]);
+    if (lvl) b.lists[1].card.level = lvl; else delete b.lists[1].card.level;
+    if (!word) b.lists[1].card.pdos = 0;   // user 2026-12-08: PD chargers only for now
+    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(b)) });
+    const ev = (action, extra) => Object.assign({ action, issue: issue(form(URL1)), sender: { login: "maint" } }, extra);
+    const out = await S.run(Object.assign(w, { mode: "preview", event: ev("opened") }));
+    assert.equal(out.preview, false);
+    assert.match(said(w)[0], /cannot be published/);
+    const want = word ? "lists[1].card.level: card " + b.lists[1].card.no + " is " + word + " run: the charger database takes Deep runs only (run a Deep test"
+                      : "lists[1].card.pdos: card " + b.lists[1].card.no + " has no USB PD: the charger database takes PD chargers only for now";
+    assert.ok(said(w)[0].includes(want), said(w)[0]);
+    const done = await S.run(Object.assign(w, { mode: "commit", event: ev("labeled", { label: { name: S.APPROVED } }) }));
+    assert.equal(done.committed, false);
+    assert.equal(gitIn(r.origin, ["rev-parse", "main"]), head0, "nothing pushed");
+    assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")), "nothing written");
+    assert.match(said(w).at(-1), /Not published: the file does not pass the checks/);
+  }
+});
+
 test("approved: merged on the latest main, pushed, commented, closed, pages dispatched", async () => {
   const r = repo("ok"), buf = fx("bench-100w"), w = world(r.dir, { [URL1]: buf });
   const ev = (action, extra) => Object.assign({ action, issue: issue(form(URL1)), sender: { login: "maint" } }, extra);

@@ -2642,6 +2642,7 @@ var K2Proto = (function () {
   // Charger report cards (command 0x62), read-only here; rename and delete live in k2_remote.py cards. A card's
   // payload grew with the formats (162 bytes in v4, 214 in v9, 250 in v10) and is read as 48 byte chunks
   // (include/k2/chargertest/report_card.hpp; tools/report_card.py and docs/site/r/card.js decode all of it).
+  var CARD_LEVELS = [undefined, "light", "deep", "old"];   // charger_test::Level 1..3 (0 = Medium has no key, as k2_remote)
   var CARD_STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped", "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"];
   var CARD_ERRS = ["ok", "invalid", "not found", "flash error", "full", "a charger test is running"];
   var CARD_CHUNKS = 6;   // v10: 250 bytes / 48 = 5.2 -> 6 chunks (the summary below only reads the header, older firmwares send fewer)
@@ -2661,9 +2662,12 @@ var K2Proto = (function () {
     var n = 34; while (n < 54 && b[n]) n++;   // the name is 20 bytes; 54 and 55 are pdp_w and the name_auto flag (format 2 on)
     var cnt = { pass: 0, fail: 0, skip: 0 };
     for (var g = 0; g < 12; g++) { var v = b[56 + 4 * g] >> 6; if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++; }
-    return { no: u16(b, 8), name: String.fromCharCode.apply(null, Array.prototype.slice.call(b, 34, n)), fp: u32(b, 0),
+    var s = { no: u16(b, 8), name: String.fromCharCode.apply(null, Array.prototype.slice.call(b, 34, n)), fp: u32(b, 0),
              vid: u16(b, 4), pid: u16(b, 6), runs: u16(b, 10), pdos: b[27], state: CARD_STATES[b[29]],
              pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
+    var lvl = b[33] >= 8 && b.length >= 198 ? CARD_LEVELS[b[197]] : undefined;   // the run level (report_card.py LEVELS; 0 Medium: no key)
+    if (lvl) s.level = lvl;
+    return s;
   }
   K2Remote.prototype.cardsList = async function () {
     var p = cardsOk((await this.link.call(CMD.CARDS, [0])).payload, "cards list");
@@ -10715,6 +10719,7 @@ var K2ChargerFile = (function () {
   function P() { return typeof K2Proto !== "undefined" ? K2Proto : require("./k2proto.js"); }
 
   var FORMAT = 2, FILE = "charger.json", SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/, REPO = "YaroST12/open-k2-firmware";
+  var LEVELS = ["medium", "light", "deep", "old"];   // charger_test::Level wire values (report_card.py LEVELS)
   var CHUNK = 48, CARD_CHUNKS = 6, CARD_CLS = ["plain", "5A", "Xiaomi", "OnePlus"];
   var LIST_MAX = 11;   // pd::kMaxPdos: a list sidecar holds a whole EPR list (1-7 SPR, empty slots included, 8-11 EPR); k2_remote CARD_LIST_MAX
 
@@ -10733,6 +10738,26 @@ var K2ChargerFile = (function () {
   var PORTS_ON = /^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$/;
   function portsNorm(s) { return s === undefined || s === null ? s : String(s).toUpperCase().replace(/\s+/g, ""); }
   // What a new submission must carry beyond validate(): an old published file without the ports stays valid.
+  // Deep runs only (user 2026-12-08): the charger database takes a list only when its card's run level is Deep. No level key is a
+  // Medium run (or a card saved before levels); the dashboard spells levels "Deep", k2_remote "deep". charger_export.py level_error.
+  var DEEP_ONLY = "the charger database takes Deep runs only (run a Deep test); a card keeps its latest run only, an earlier Deep run is gone";
+  function levelError(card) {
+    var l = String((card && card.level) || "medium").toLowerCase();
+    return l === "deep" ? null : "card " + (card ? card.no : undefined) + " is " + (/^[aeiou]/.test(l) ? "an " : "a ") + l + " run: " + DEEP_ONLY;
+  }
+  // PD chargers only for now (user 2026-12-08): a card with no Source_Capabilities (pdos 0: QC-only, legacy, Apple 2.4 A...).
+  var PD_ONLY = "the charger database takes PD chargers only for now";
+  function pdError(card) { return card && card.pdos > 0 ? null : "card " + (card ? card.no : undefined) + " has no USB PD: " + PD_ONLY; }
+  // Why a card's list cannot go into the database (null: it can): no USB PD first, then a run that is not Deep. charger_export.py.
+  function publishError(card) { return pdError(card) || levelError(card); }
+  function publishErrors(f) {
+    var out = [];
+    ((f && f.lists) || []).forEach(function (e, i) {
+      var c = (e && e.card) || {}, p = pdError(c), l = p ? null : levelError(c);
+      if (p) out.push("lists[" + i + "].card.pdos: " + p); else if (l) out.push("lists[" + i + "].card.level: " + l);
+    });
+    return out;
+  }
   function submitErrors(f) {
     var m = (f && f.meta) || {};
     if (!m.brand || !m.model) return ["file.meta: brand and model are needed (the form's Brand and Model name; --brand / --model)"];
@@ -10945,7 +10970,11 @@ var K2ChargerFile = (function () {
       raw = raw.concat(Array.prototype.slice.call(p, 2));
       if (p.length - 2 < CHUNK) break;   // a short chunk is the last one
     }
-    return C().decodePayload(new Uint8Array(raw));
+    var b = new Uint8Array(raw), card = C().decodePayload(b);
+    // the run level as k2_remote reads it (report_card.py LEVELS: lower case, "old" kept): the file format is k2_remote's JSON
+    delete card.level;
+    if (b[33] >= 8 && b.length >= 198 && b[197] >= 1 && b[197] <= 3) card.level = LEVELS[b[197]];
+    return card;
   }
   async function cardTag(k2, no) {
     var p;
@@ -11159,6 +11188,7 @@ var K2ChargerFile = (function () {
         }
       }
     });
+    if (!errs.length) publishErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
     if (!errs.length) metaErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
     if (!errs.length)   // a folder is one name (user 2026-12-08), its lists may come from several testers; each list once (sameEntry)
       f.lists.forEach(function (e, i) { for (var j = 0; j < i; j++) if (sameEntry(f.lists[j], e)) return err("lists[" + i + "]", "the same list twice"); });
@@ -11177,7 +11207,7 @@ var K2ChargerFile = (function () {
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
-           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
+           metaErrors: metaErrors, levelError: levelError, publishError: publishError, publishErrors: publishErrors, DEEP_ONLY: DEEP_ONLY, PD_ONLY: PD_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
            SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes, setupKey: setupKey, inheritSetup: inheritSetup };
 })();
 
@@ -12598,7 +12628,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     // Publish: the card as a /chargers/ file (tools/web/chargerfile.js), saved, and the prefilled "Add charger" issue to attach it to
     cdpublish: { arm: false, what: function () { return "publish the charger result"; },
       run: async function () {
-        var CF = K2ChargerFile, r = await CF.read(S.k2, Number(K.selCard), { pdspec: "auto" }), lm = pubListMeta();
+        var CF = K2ChargerFile, r = await CF.read(S.k2, Number(K.selCard), { pdspec: "auto" }), lm = pubListMeta(), why = CF.publishError(r.entry.card);
+        if (why) throw new RangeError(upFirst(why));   // PD chargers, Deep runs only (user 2026-12-08), even when the button was forced on
         if (Object.keys(lm).length) r.entry.meta = lm;
         var f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f);
         if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
@@ -13025,17 +13056,18 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function cardsPanel() {
     if (!S.k2) return noteHtml("Not connected.");
-    var sel = selectedCard(), none = sel ? false : "Select a card";
+    var sel = selectedCard(), none = sel ? false : "Select a card", why = sel ? K2ChargerFile.publishError(sel) : null;   // PD chargers, Deep runs only
     var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards, K2Card.title), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger library" })
                            : noteHtml(bzReading("cables") ? "Reading..." : "No charger results yet. A charger test writes one.");
-    if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">' + pubSetupHtml();
-    h += actions(acell("cdrename", "RENAME", none), acell("cdpublish", "PUBLISH", none), acell("cddel", "DELETE", none));
+    if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">' + (why ? noteHtml(upFirst(why)) : pubSetupHtml());
+    h += actions(acell("cdrename", "RENAME", none), acell("cdpublish", "PUBLISH", why ? upFirst(why) : none), acell("cddel", "DELETE", none));
     if (sel && K.pub && K.pub.no === K.selCard)
       h += actions('<a class="k-act" id="cd-issue" style="text-decoration: none" target="_blank" rel="noopener" href="' + K2Kit.esc(K.pub.url) + '">OPEN ISSUE</a>') + noteHtml("Attach " + K.pub.name + " to the Add charger issue.");
     return h;
   }
   // Publish: this list's test setup, stored in the file's list meta (user 2026-12-08: each list of a charger told apart; the issue
   // form's facts fill only what a list lacks). Kept per selected card in K.pubSet so a repaint keeps what was typed.
+  function upFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function pubSet() {
     if (!K.pubSet || K.pubSet.id !== K.selCard) K.pubSet = { id: K.selCard, port: "", other: "", what: "", cable: "", notes: "" };
     return K.pubSet;

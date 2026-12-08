@@ -13,7 +13,7 @@
   F.spec = { state: "idle", stop: "done", start: "ok", family: "Transitions", item: 0, items: 0, families: 63, families_text: "all", fails: 0, passes: 0,
              skips: 0, release_unconfirmed: false, score: 0, elapsed_s: 0, blob_len: 0 };
   F.saved = [{ seq: 1, name: "Cable A", vid: 0x1111, pid: 0x2222 }];
-  F.cards = [{ no: 1, name: "Baseus", pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 7, runs: 2, state: "done" }];
+  F.cards = [{ no: 1, name: "Baseus", pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 7, runs: 2, state: "done", level: "deep" }];
   F.spoof = { active: false, seq: 0, requests: 0, replies: 0 };
 
   // F.seed(): opt-in worst-case data for the page bodies (layout sweep, screenshots): the longest values each field can show.
@@ -98,7 +98,7 @@
     };
     F.spoof = { active: true, seq: 1, requests: 65535, replies: 65535 };
     F.saved = [{ seq: 1, name: "Cable name of 24 chars X", vid: 0x1111, pid: 0x2222 }];
-    F.cards = [{ no: 999, name: "Anker 737 Prime 300W", pass: 99, fail: 99, skip: 99, vid: 0x291A, pid: 0x2000, pdos: 8, runs: 99, state: "done" }];
+    F.cards = [{ no: 999, name: "Anker 737 Prime 300W", pass: 99, fail: 99, skip: 99, vid: 0x291A, pid: 0x2000, pdos: 8, runs: 99, state: "done", level: "deep" }];
     return 1;
   };
 
