@@ -1798,6 +1798,12 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   encoder goldens (every converted encoder, out sizes 0..58, random fills), a 1.28 M-line shell transcript and an exhaustive
   `shell_control` check (50 M cases), base vs new byte-identical; host renders (test_ui_mockup, test_ui_charger_test, 1189 dumps)
   identical. Lead: string_view-from-literal strlen is still ~3.3 KB image-wide
+- **Remote handler length checks from one table** (2026-12-09, `k2/size-remote` from b274fb76, 437a4bba; host tests and ARM
+  `docker-build K2_WERROR=1`, not HW verified). -152 B text (765656 -> 765504, image free 48736 -> 48888 B; rebuild noise 12-20 B);
+  .bss, main-loop stack 7448 B, hot block unchanged. 55 handlers' leading length checks are a 4-bit index into 12 length masks,
+  checked in `handle_request`. Proof: `test_remote_replies` (every reply byte + backend call count of a request sweep, idle and
+  busy fake) identical; three seeded mutations turn it red. Dropped: first-byte bounds as a {cmd, max} table (+36 B on top). The
+  handlers' 26.5 KB is mostly inlined backend and encoder code (remote_proto.hpp's own share ~0.8 KB per handler).
   (ui_connection_page, ui_pages, ui_twin, ui_home, ...). HW check: `k2_remote.py info/state/memory --json`, a shell session
   (`help`, `state`, `fc vooc`, `twin list`, a lab line with `--json`), the PC-link hourglass on a control request only.
 - **Charger-test strlen pass** (2026-12-04, `k2/size-ct2` from 9a92fe40, 458113c5..ee1ad1b8; host tests, full `make test` and ARM
