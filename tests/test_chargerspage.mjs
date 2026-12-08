@@ -63,7 +63,8 @@ test("a charger page shows the charger's identity, or the outcome in words", () 
   for (const [o, w] of Object.entries(words)) {
     const t = text(R.chargerHtml(page(Object.assign({ outcome: o }, none)), {}));
     assert.ok(t.includes("Charger identity") && t.includes(w), o);
-    assert.doesNotMatch(t, /undefined|NaN|VID:PID 2B01/, o);
+    assert.doesNotMatch(t, /undefined|NaN/, o);
+    assert.doesNotMatch(text(R.identityHtml(Object.assign({ outcome: o }, none))), /VID:PID|XID/, o);
   }
   assert.ok(text(R.chargerHtml(page(undefined), {})).includes("An older export: no Discover Identity kept"), "an older file");
   const nox = Object.assign({ outcome: "ack", vdos: [0x01802B01, 0] }, P.identFields([0x01802B01, 0]));
@@ -268,6 +269,16 @@ test("/chargers/ draws the index and a charger page without layout faults", { sk
         assert.equal(await page.eval("document.getElementById('c-name').textContent"), "Bench 100W");
         assert.deepEqual(await page.eval(MEASURE), [], "bench-100w at " + w);
         assert.deepEqual(await page.eval(CLIPPED), [], "bench-100w cells at " + w);
+        // the identity rows: an ACK with a vendor name on list 1, the longest outcome on list 2
+        const ok = await page.eval('fetch("bench-100w/charger.json").then(function(r){return r.json()}).then(function(f){' +
+          'var v=[0x01802B01,0x123,0x00200100],a=Object.assign({outcome:"ack",vdos:v},K2Proto.identFields(v));' +
+          'f.lists[0].card.identity=a;f.lists[1].card.identity={outcome:"reset",vdos:[],vid:null,pid:null,xid:null,bcd:null,ufp:null,dfp:null,certified:null};' +
+          'document.getElementById("c-report").innerHTML=K2Report.chargerHtml(f,{narrow:document.getElementById("c-page").clientWidth<700});' +
+          'return /2B01:0020/.test(document.getElementById("c-report").textContent)})');
+        assert.equal(ok, true, "identity drawn at " + w);
+        await sleep(150);
+        assert.deepEqual(await page.eval(MEASURE), [], "bench-100w identity at " + w);
+        assert.deepEqual(await page.eval(CLIPPED), [], "bench-100w identity cells at " + w);
         await page.goto(srv.url + "/chargers/?c=../r");
         await page.until('!document.getElementById("c-problem").hidden', 4000, "a bad slug");
         await page.goto(srv.url + "/chargers/?c=nope");
