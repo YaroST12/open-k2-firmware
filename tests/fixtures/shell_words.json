@@ -246,7 +246,7 @@
  ],
  "names": {
   "fc_state": ["idle", "negotiating", "active", "failed", "?", "?", "?", "?"],
-  "fc_fail": ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake", "no response", "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active", "no answer", "handshake ok", "detected", "acked, no change", "?", "?", "?", "?", "?", "?", "?"],
+  "fc_fail": ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake", "no response", "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active", "no answer", "handshake ok", "detected", "acked, no change", "set not taken", "?", "?", "?", "?", "?", "?"],
   "fc_label": ["...", "NO INPUT", "NO QUICK", "DCP 5V", "QC3.0", "QC2.0 5V", "QC2.0 9V", "QC2.0 12V", "QC2.0 20V", "AFC FCP", "SCP", "APPLE 2.4A", "APPLE 2.1A", "APPLE 1.0A", "USB2.0 HI", "USB1.1 LOW", "SAM 2.0A", "VOOC WARP", "SVOOC", "PD PE", "PD MTK", "PD", "USB DATA", "PD?"],
   "iq_phase": ["idle", "reset", "sniff", "settle", "ask", "reset back", "sniff back", "done", "aborted", "?", "?", "?"],
   "iq_why": ["none", "stopped", "detached", "inline link lost", "no renegotiation", "too many resets", "time limit", "charger resets when asked", "charger restarts when asked", "?", "?", "?", "?", "?", "?", "?"],

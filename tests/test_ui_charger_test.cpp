@@ -1787,6 +1787,21 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
     dump_screen("skip_toast");
     calm();
     press(ui, Button::Back); ui.tick(t += 100); calm();
+    {   // an SCP set the readback never showed: the row ran, so its toast is the engine's words, never "Not run"
+        const auto keep = std::vector<ct::Step>(r.steps().begin(), r.steps().end());
+        for (const auto& s : r.steps()) {
+            auto& w = const_cast<ct::Step&>(s);
+            w.group = ct::Group::Scp; w.algorithm = ct::Algorithm::Scp; w.verdict = ct::Verdict::Skip; w.reason = ct::Reason::Request;
+            w.detail = uint8_t(fc::Fail::SetIgnored); w.measured_mv = 5008;
+        }
+        open_steps();
+        press(ui, Button::Back); ui.tick(t += 100); calm();   // the way back rebuilds the grid from the SCP rows
+        open_steps();
+        CHECK_EQ(ok_toast(ui, t) == "Set not taken by charger", true);
+        calm();
+        press(ui, Button::Back); ui.tick(t += 100); calm();
+        for (size_t i = 0; i < keep.size(); ++i) const_cast<ct::Step&>(r.steps()[i]) = keep[i];
+    }
     mark(ct::Verdict::Fail);   // a fail whose reading sits inside the band (a timing fail): never "out of" a span that holds it
     open_steps();
     for (int n = 0; n < 8; ++n) {

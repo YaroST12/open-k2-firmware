@@ -200,7 +200,7 @@ static std::string golden() {
         o += std::string(h ? ", " : "") + "[" + js(kHo[h]) + ", " + js(t.view()) + "]";
     }
     o += "],\n  \"mi_chain\": [";
-    const std::uint8_t codes[] = {1, 2, 4, 8, 13, 20, 21};
+    const std::uint8_t codes[] = {0, 1, 2, 4, 8, 13, 20, 21};
     for (std::size_t i = 0; i < std::size(codes); ++i)
         o += std::string(i ? ", " : "") + "[" + std::to_string(codes[i]) + ", " + js(mi_unlock::chain_text(codes[i]).view()) + "]";
     o += "],\n  \"mi_watts\": [";

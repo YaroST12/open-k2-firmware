@@ -117,6 +117,8 @@ def _step_text(s, prev, amps=True):
         return f"{label} advertised" if s["reason"] == ADVERTISED else f"{label} not asked"
     # An older firmware's 6 A row the source did not offer: its "not unlocked" skip says which link of the OEM chain was missing.
     # A Xiaomi mode skips for a reason worth naming (the cable limit, a light run).
+    if s.get("detail_reason") == "set not taken":   # an SCP set the adapter's readback never showed: ran, proved nothing
+        return f"{label} skipped: set not taken"
     return f"{label} skipped: {_not_unlocked(s)}" if s["reason"] == "not unlocked" else \
         f"{label} skipped: {s['reason']}" if s["reason"] == PORT_CUTS or (step_label.is_hunt(s) and s["reason"] != "none") \
         else f"{label} skipped"

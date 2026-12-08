@@ -300,6 +300,8 @@ static void test_group_why_names() {
     CHECK_STR(rc::group_why(unsigned(ct::Group::SuperVooc), r), "detected");
     r.detail = uint8_t(k2::fc::Fail::NoChange);                    // an SCP row that was acked and never moved VBUS
     CHECK_STR(rc::group_why(unsigned(ct::Group::Scp), r), "acked, no change");
+    r.detail = uint8_t(k2::fc::Fail::SetIgnored);                  // the set readback never showed the target (FH22 USB-A)
+    CHECK_STR(rc::group_why(unsigned(ct::Group::Scp), r), "set not taken");
     r = {rc::GV::Skip, 0, 0, uint8_t(ct::Reason::LinesOpen)};     // open D+/D-: the card says the cause, not a silent skip
     CHECK_STR(rc::group_why(unsigned(ct::Group::Qc2), r), ct::kLinesOpenCell);
     r = {rc::GV::Fail, 0, 0, uint8_t(ct::Reason::Request)};

@@ -54,6 +54,6 @@
     {"name": "scp_fail", "record_hex": "a601fa00a9443412d112341203000000070000003c0000002831cb0f000003050005000002100000000000000000000000000000000000000000165040c8000000000000000000000000000000000000000000008000640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000050000000000000000000000000010000000000000080808080808080808080808080808080000000000000000000000000000000000000000000000000000000000000000000000000fc95", "qc": "", "scp": "SCP cap 2A", "oppo": "", "toasts": {"SCP": "SCP cap 2A"}}
   ],
   "handover": [["not tried", "Handover not tried 1.5s"], ["fell back", "Back to 5V, link kept 1.5s"], ["stayed PD", "Stayed in PD 1.5s"], ["fault", "Handover fault 1.5s"], ["reboot", "Rebooted in the handover 1.5s"], ["in PD contract", "Kept the PD contract 1.5s"]],
-  "mi_chain": [[1, "no 0x2717 SVID"], [2, "no answer"], [4, "failed at step 1"], [8, "failed at step 5"], [13, "failed at step 10"], [20, "done, verified"], [21, "done via 020A"]],
+  "mi_chain": [[0, "no PD"], [1, "no 0x2717 SVID"], [2, "no answer"], [4, "failed at step 1"], [8, "failed at step 5"], [13, "failed at step 10"], [20, "done, verified"], [21, "done via 020A"]],
   "mi_watts": [[11000, 5000, 55], [20000, 3300, 66], [11000, 6000, 66], [20000, 6000, 120], [12000, 5500, 66]]
 }

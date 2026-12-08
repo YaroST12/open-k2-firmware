@@ -527,6 +527,7 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual([step_label.label(s) for s in joined], ["Xiaomi", "PPS 11V 6A"])
         self.assertEqual(step_label.mi_chain_text(1), "no 0x2717 SVID")
         self.assertEqual(step_label.mi_chain_text(4 + 4), "failed at step 5")
+        self.assertEqual(step_label.mi_chain_text(0), "no PD")   # the chain never ran (legacy-only port)
 
     def test_reason_53_transition_check_decodes_its_flag_bits(self):
         # a passing PPS level whose capture broke a limit: the detail byte is the progcheck flag bits (overshoot 1, slow rise 2,

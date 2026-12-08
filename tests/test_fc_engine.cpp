@@ -1125,6 +1125,46 @@ static void scp_unkept_or_stale_sessions_release() {
         CHECK(e.state() == State::Failed && e.fail() == Fail::Detected && !e.held() && c.resets == 2);
     }
 }
+// Baseus FH22 USB-A (runs/scp-hv, 2026-12-08; limits 0x92..0x95 = B2 CC 5E 9E: 5-12 V, 3 A): the 16-bit set is stored and never
+// applied (0xB0/0xB1 = 0x2710 read back, 0xB8/0xB9 stay 0x1388), and 0xCA below the 5 V floor is held at 5 V. A flat row whose
+// readback never showed the target is "set not taken", not the charger's "acked, no change".
+static FakeCharger* fh22_usba(FakeCharger& c) {
+    fcp_charger(c);
+    c.scp_charger = true;
+    c.scp_set8_only = true;
+    c.scp_floor_mv = 5000;
+    c.regs[accp::kRegScpType1] = 0xBC;
+    c.regs[accp::kRegScpType0] = 0x90;
+    set_scp_limits(c, 0xB2, 0xCC, 0x9E);
+    c.regs[0x94] = 0x5E;
+    return &c;
+}
+static void scp_fh22_ignored_16bit_set_is_set_not_taken() {
+    for (const int target : {10000, 4500}) {
+        FakeCharger c;
+        fh22_usba(c);
+        Engine e(c);
+        CHECK(e.start(Proto::Scp, target, true, false, 2250) == Fail::None);
+        for (int n = 0; n < 1500 && e.state() == State::Negotiating; ++n) c.run(e, 10);
+        CHECK(e.state() == State::Failed && e.fail() == Fail::SetIgnored);
+        CHECK(c.vbus_mv() == 5000);
+        CHECK(c.scp_set_mv == 5000);
+    }
+    FakeCharger c;
+    fh22_usba(c);
+    Engine e(c);
+    CHECK(e.start(Proto::Scp, 10000, true, false, 2250) == Fail::None);
+    for (int n = 0; n < 1500 && e.state() == State::Negotiating; ++n) c.run(e, 10);
+    CHECK(c.regs[0xB0] == 0x27 && c.regs[0xB1] == 0x10);
+    // 5.5 V rides the 8-bit set and follows
+    FakeCharger d;
+    fh22_usba(d);
+    Engine g(d);
+    CHECK(g.start(Proto::Scp, 5500, true, false, 2250) == Fail::None);
+    d.run(g, 4000);
+    CHECK(g.state() == State::Active && d.vbus_mv() == 5500);
+}
+
 static void scp_acked_write_with_flat_vbus_ends_early() {
     for (const int target : {9000, 12000, 4500}) {
         std::uint32_t after = 0;
@@ -1874,7 +1914,7 @@ int main() {
     scp_session_rereads_caps_and_refuses_above_them();
     scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
     scp_not_supported(); scp_down_target_with_unchanged_vbus_is_not_overvoltage();
-    scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut();
+    scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut(); scp_fh22_ignored_16bit_set_is_set_not_taken();
     unacked_rise_is_unsupported_afc();
     unacked_rise_is_unsupported_fcp();
     unacked_rise_is_unsupported_scp();

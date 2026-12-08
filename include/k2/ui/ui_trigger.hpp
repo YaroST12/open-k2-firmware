@@ -324,6 +324,7 @@ inline const char *fail_short(fc::Fail f) {
     case fc::Fail::NoVoltage: return K2_P("handshake ok");
     case fc::Fail::Detected: return K2_P("detected");
     case fc::Fail::NoChange: return K2_P("no move");
+    case fc::Fail::SetIgnored: return K2_P("not taken");
     }
     return "?";
 }
@@ -379,6 +380,7 @@ inline const char *fail_long(fc::Fail f) {
     case fc::Fail::NoVoltage: return K2_P("Handshake ok (no voltage)");
     case fc::Fail::Detected: return K2_P("Adapter detected (no load)");
     case fc::Fail::NoChange: return K2_P("Acked, voltage did not move");
+    case fc::Fail::SetIgnored: return K2_P("Set not taken by charger");
     default: return K2_P("Refused");
     }
 }

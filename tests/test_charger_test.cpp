@@ -95,6 +95,7 @@ struct Fake final : ct::Env {
     // the old engine: the Runner's row timeout decides). restart_after_flat: that session's release is followed by the source's
     // own output restart (restart_*), as that charger's was after every write session.
     fc::Proto no_change_proto = fc::Proto::Count; bool no_change_early = true, restart_after_flat = false, flat_session = false;
+    fc::Fail no_change_fail = fc::Fail::NoChange;   // SetIgnored: the set readback never showed the target (FH22 USB-A)
     uint32_t no_change_end_at = 0;
     // A QC-only bank asked for a protocol it does not speak: the engine ends every request of it as Unsupported (it never got an
     // answer, whatever VBUS did) and the abort puts the lines back to 0 V, so the output is back at 5 V.
@@ -689,7 +690,7 @@ struct Fake final : ct::Env {
             if (no_change_end_at && in.now >= no_change_end_at) {
                 no_change_end_at = 0;
                 if (in.fc_state == fc::State::Negotiating) {
-                    in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoChange; in.vbus_mv = 5000;
+                    in.fc_state = fc::State::Failed; in.fc_fail = no_change_fail; in.vbus_mv = 5000;
                     in.fc_held = model_held && keep_on;
                 }
             }
@@ -8851,6 +8852,33 @@ static void test_scp_ack_without_voltage_ends_early_and_skips_the_raises() {
     std::printf("legacy early end: unit %u ms -> %u ms (requests %d -> %d)\n", then_.total_ms, now_.total_ms, then_.requests, now_.requests);
     CHECK_EQ(then_.total_ms > now_.total_ms + 30000, true);
 }
+// Baseus FH22 USB-A (runs/scp-hv, 2026-12-08): 10 V and 4.5 V acked, VBUS flat, and the set readback never showed the target (the
+// 16-bit set is stored, not applied; 0xCA is held at the 5 V floor). Not proven a charger fault: those rows are skipped "set not taken",
+// the 12 V row (the same 16-bit set) is skipped with them, 4.5 V (the 8-bit set) still runs, and nothing reads as a fail.
+static void test_scp_set_not_taken_is_a_skip_not_a_fail() {
+  for (const bool restarts : {false, true}) {   // true: the USB-C port's own output restart after each write session (as the NoChange test)
+    Fake f; ct::Runner r(f);
+    const fc::Caps caps = scp_caps_of(3300, 12000, 1000, 2500);
+    f.caps = {}; f.serve_caps = &caps; f.no_change_proto = fc::Proto::Scp; f.no_change_fail = fc::Fail::SetIgnored; f.link_guard = true;
+    if (restarts) { f.restart_after_flat = true; f.restart_chatter_ms = 6000; }
+    const auto o = with_units(ct::bit(A::Scp), {ct::Unit::Scp});
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+    size_t n = 0;
+    for (const auto& s : r.steps()) {
+        if (s.algorithm != A::Scp) continue;
+        CHECK_EQ(s.verdict != ct::Verdict::Fail, true);
+        switch (n++) {
+        case 1: CHECK_EQ(s.mv, 10000); CHECK_EQ(s.verdict, ct::Verdict::Skip); CHECK_EQ(s.detail, uint8_t(fc::Fail::SetIgnored)); break;
+        case 2: CHECK_EQ(s.mv, 12000); CHECK_EQ(s.verdict, ct::Verdict::Skip); CHECK_EQ(s.detail, uint8_t(fc::Fail::SetIgnored)); break;
+        case 3: CHECK_EQ(s.mv, 4500); CHECK_EQ(s.verdict, ct::Verdict::Skip); CHECK_EQ(s.detail, uint8_t(fc::Fail::SetIgnored)); break;
+        case 4: CHECK_EQ(s.mv, 5000); CHECK_EQ(s.verdict, ct::Verdict::Pass); break;
+        }
+    }
+    CHECK_EQ(n, 5u);
+    CHECK_EQ(f.fc_mvs == std::vector<int>({5000, 10000, 4500, 5000}), true);
+  }
+}
 // A row that left 5 V's neighbourhood alone and a charger that does not restart: the next row follows the release without the
 // restart wait (nothing to wait for), so a no-change row costs its own window and no more.
 static void test_scp_no_change_without_restart_does_not_wait() {
@@ -9875,7 +9903,7 @@ int main() {
     test_a_quiet_source_is_watched_once_per_attach(); test_pd_traffic_before_the_release_still_skips_the_unit(); test_endless_reannounce_after_a_release_is_bounded(); test_quiet_zero_reaches_the_charger_through_the_attach_announcement(); test_load_during_the_reannounce_wait_stops_the_run(); test_reannounce_then_output_restart_on_the_same_unit(); test_a_reannounce_as_long_as_the_attach_flood_is_waited_out();
     test_a_first_step_spoiled_by_the_announcement_is_asked_again_after_quiet(); test_a_silent_qc2_first_step_in_the_announcement_is_not_retried(); test_a_real_no_answer_is_not_retried(); test_a_quiet_start_is_not_retried();
     test_a_load_at_the_refusal_ends_the_run_before_the_retry(); test_the_retry_wait_is_bounded();
-    test_scp_ack_without_voltage_ends_early_and_skips_the_raises(); test_scp_no_change_without_restart_does_not_wait();
+    test_scp_ack_without_voltage_ends_early_and_skips_the_raises(); test_scp_no_change_without_restart_does_not_wait(); test_scp_set_not_taken_is_a_skip_not_a_fail();
     test_level_maps_to_the_run_switches(); test_level_plans_per_level(); test_step_walk_is_planned_only_in_deep(); test_prog_check_flags_a_passing_programmable_row(); test_prog_check_clean_capture_changes_nothing();
     test_prog_check_without_a_capture_asks_nothing_more(); test_prog_check_follows_the_sweep_switches(); test_light_run_requests_nothing_but_5v(); test_light_lists_the_epr_levels_as_advertised();
     test_light_pd_only_run_asks_nothing(); test_light_asks_epr_caps_only_when_pdo1_is_epr_capable();
