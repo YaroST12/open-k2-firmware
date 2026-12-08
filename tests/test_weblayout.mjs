@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The dashboard's layout check in headless Chrome against a fake K2: every route at 1280 and 420 px, connected and not connected.
+// The dashboard's layout check in headless Chrome against a fake K2: every route at 1280, 960 and 420 px, connected and not connected.
 // Ported from the lab's measure(): no horizontal scroll, nothing outside the screen, no ellipsis, no wrapped one-line cell, no
 // two text boxes on top of each other, no "undefined"/"NaN" in the text. Needs Chrome; skips without.
 import { test, before, after } from "node:test";
@@ -113,7 +113,7 @@ async function sweep(width, connected, seeded) {
   return { viol, notes };
 }
 
-for (const width of [1280, 420]) for (const [connected, seeded] of [[true, false], [false, false], [true, true]])
+for (const width of [1280, 960, 420]) for (const [connected, seeded] of [[true, false], [false, false], [true, true]])
   test("layout: every route at " + width + " px, " + (connected ? "connected" : "not connected") + (seeded ? ", worst-case values" : "") + ", no overflow or overlap", { skip }, async () => {
     const { viol } = await sweep(width, connected, seeded);
     assert.deepEqual(viol.slice(0, 25), [], viol.length + " violations");

@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/core/held.hpp"
 
+#include <algorithm>
+
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/pd/pd_held.hpp"
@@ -54,6 +56,16 @@ std::span<const std::uint32_t> epr_raw() {
         return {live, n};
     }
     return g_held.epr();
+}
+
+std::size_t held_epr(std::span<std::uint32_t> out) {
+    const pd::SourceCaps &hc = shown_caps();
+    const bool caps_epr = hc.valid && hc.num_pdos > 7 && pd::active_caps().num_pdos <= 7;
+    const std::span<const std::uint32_t> he = epr_raw();
+    const std::size_t n = std::min<std::size_t>(caps_epr ? hc.num_pdos : he.size(), out.size());
+    if (n <= 7) return 0;
+    for (std::size_t k = 0; k < n; k++) out[k] = caps_epr ? hc.pdos[k].raw : he[k];
+    return n;
 }
 
 pd::OfferSource offer_source() { return g_held.source(); }

@@ -324,5 +324,64 @@ class SourceCableTabCoverage(unittest.TestCase):
             self.assertIn(name, kr.COMMANDS)
 
 
+
+class PdosEprList(unittest.TestCase):
+    """`pdos` lists the EPR list beside the live one, as the K2's Offers page (held::epr_raw) and the dashboard do (2026-12-08)."""
+    LIVE = [0x0A81912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0xC9A43264]
+    EPR = LIVE + [0, 0x0008C1F4, 0xD230968C]
+
+    def link(self, live, epr, held=False):
+        sent = []
+
+        def pdo(i):
+            p = bytearray(19)
+            p[0], p[1], p[2], p[3], p[4] = 1, 2, len(live), i, 1
+            p[5:9] = live[i].to_bytes(4, "little")
+            return bytes(p)
+
+        class Link:
+            def call(self, cmd, payload=b""):
+                sent.append((cmd, bytes(payload)))
+                if cmd == kr.CMD_GET_PDOS:
+                    return kr.parse_response(rsp(cmd, 1, 0, pdo(payload[0])))
+                if cmd == kr.CMD_DEBUG_EPR_INFO:
+                    if epr is None:
+                        raise kr.RemoteError(1, cmd)   # unknown command
+                    return kr.parse_response(rsp(cmd, 1, 0, bytes([1, 0, 0 if held else 2 if epr else 3, len(epr)])
+                                                + b"".join(w.to_bytes(4, "little") for w in epr) + bytes([1 if held else 0])))
+                raise kr.RemoteError(1, cmd)
+        return Link(), sent
+
+    def test_light_lists_the_epr_offers_by_position(self):
+        link, sent = self.link(self.LIVE, self.EPR)
+        r = kr.cmd_pdos(link, None)
+        self.assertIn((kr.CMD_DEBUG_EPR_INFO, b"\x00"), sent)   # op 0: status only, never an ask
+        e = r["epr_list"]
+        self.assertEqual(e["state"], "got")
+        self.assertEqual([(p["pos"], p["raw"], p["text"]) for p in e["pdos"]], [(8, 0x0008C1F4, "28V 5A"), (9, 0xD230968C, "15-28V 140W")])
+        out = kr.render("pdos", r)
+        self.assertIn("EPR PDO 8: 28V 5A  raw=0x0008C1F4", out)
+        self.assertIn("EPR list: got, listed only", out)
+
+    def test_held_list_after_a_run(self):
+        link, _ = self.link(self.LIVE, self.EPR, held=True)
+        e = kr.cmd_pdos(link, None)["epr_list"]
+        self.assertEqual((e["held"], e["listed"], [p["pos"] for p in e["pdos"]]), (True, False, [8, 9]))
+        self.assertIn("held (no live list", kr.render("pdos", kr.cmd_pdos(link, None)))
+
+    def test_refused_ask_is_not_listed(self):
+        link, _ = self.link(self.LIVE, [])
+        r = kr.cmd_pdos(link, None)
+        self.assertEqual((r["epr_list"]["listed"], r["epr_list"]["pdos"]), (False, []))
+        self.assertIn("EPR list: refused", kr.render("pdos", r))
+
+    def test_older_firmware_and_epr_mode_have_no_epr_list(self):
+        link, _ = self.link(self.LIVE, None)
+        self.assertNotIn("epr_list", kr.cmd_pdos(link, None))
+        link, sent = self.link(self.EPR, self.EPR)
+        self.assertNotIn("epr_list", kr.cmd_pdos(link, None))
+        self.assertNotIn(kr.CMD_DEBUG_EPR_INFO, [c for c, _ in sent])   # EPR mode: the live list already holds 8+
+
+
 if __name__ == "__main__":
     unittest.main()

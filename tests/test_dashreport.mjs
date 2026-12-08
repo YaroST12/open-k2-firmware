@@ -165,6 +165,48 @@ test("a decoded capture becomes a curve with the request, accept and PS_RDY mark
   assert.deepEqual(wrapped.marks, [[2.256, "acc"]]);
 });
 
+// The Baseus 140W lists (tests above): 6 SPR words; after Light the EPR list the K2 asked for, padded to 7, EPR 8-9; after Deep, live.
+const BASEUS = [0x0A81912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0xC9A43264];
+const BASEUS_EPR = BASEUS.concat([0, 0x0008C1F4, 0xD230968C]);
+test("offers details list: the EPR offers by position after Light and in EPR mode, SPR-only unchanged, fingerprint over SPR only", () => {
+  const live = (w) => w.map((raw) => ({ raw }));
+  const R = require("../tools/web/k2report.js");
+  const light = D.offerList(live(BASEUS), { state: 2, raw: BASEUS_EPR });
+  assert.deepEqual(light.words, BASEUS_EPR);
+  assert.equal(light.listed, true);
+  assert.equal(light.msg, "Source_Caps, 6 objects");
+  assert.equal(light.eprMsg, "EPR_Source_Caps, 9 PDOs");
+  assert.equal(light.seen, "SPR, EPR listed only");
+  const deep = D.offerList(live(BASEUS_EPR), { state: 0, raw: [] });
+  assert.deepEqual(deep.words, BASEUS_EPR);
+  assert.equal(deep.listed, false);
+  assert.equal(deep.msg, "EPR_Source_Caps, 9 PDOs");
+  assert.equal(deep.seen, "SPR and EPR, in EPR mode");
+  const refused = D.offerList(live(BASEUS), { state: 3, raw: [] });
+  assert.deepEqual(refused.words, BASEUS);
+  assert.equal(refused.seen, "SPR; EPR refused");
+  assert.equal(D.offerList(live(BASEUS), null).seen, "SPR; EPR not read");
+  // after a run the live list is gone: the held words the K2's Offers page shows, marked held, not listed
+  const held = D.offerList(live(BASEUS), { state: 0, raw: BASEUS_EPR, held: true });
+  assert.deepEqual(held.words, BASEUS_EPR);
+  assert.equal(held.listed, false); assert.equal(held.held, true); assert.equal(held.seen, "SPR, EPR held");
+  assert.match(R.offersHtml(Object.assign({ rev: 2, epr_pdp_w: 140 }, held)), /8 PDOs, EPR held/);
+  assert.match(R.offersHtml(Object.assign({ rev: 2, epr_pdp_w: 140 }, held)), /held, 140W/);
+  const spr = D.offerList(live([0x0001912C, 0x0002D12C]), null);
+  assert.equal(spr.seen, "SPR"); assert.equal(spr.msg, "Source_Caps, 2 objects");
+  // every view keys the charger on its SPR list: the EPR words never change the fingerprint
+  for (const o of [light, deep]) {
+    const html = R.offersHtml(Object.assign({ rev: 2, epr_pdp_w: 140 }, o));
+    assert.match(html, /F9B73CB9/);
+    assert.match(html, /8 PDOs/);           // the empty slot 7 is a grey row, not an offer: the count matches the OFFERS grid
+    assert.match(html, /15V-28V<\/div><div[^>]*>5A</);   // the EPR AVS current is PDP / max V, never watts
+    assert.match(html, /28V/); assert.match(html, /D230968C/);
+  }
+  assert.match(R.offersHtml(Object.assign({ rev: 2, epr_pdp_w: 140 }, light)), /EPR listed only/);
+  assert.match(R.offersHtml(Object.assign({ rev: 2, epr_pdp_w: 140 }, light)), /SPR, EPR listed only/);
+  assert.doesNotMatch(R.offersHtml(Object.assign({ rev: 2, epr_pdp_w: 140 }, light)), /offered, 140W/);
+});
+
 // ---- Chrome --------------------------------------------------------------------------------------------------------------------
 const skip = findChrome() ? false : "no chrome";
 const links = Object.fromEntries(readFileSync(path.join(here, "fixtures/qrlink.tsv"), "utf8").split("\n").filter((l) => l && l[0] !== "#").map((l) => l.split("\t")).map((r) => [r[0], r[3]]));
@@ -276,3 +318,60 @@ test("Saved results opens without a K2", { skip, timeout: 60000 }, async () => {
     assert.equal(await page.eval('getComputedStyle(document.getElementById("c-off")).display'), "none");
   } finally { await page.close(); }
 });
+
+// The Charger page's Offer details against the OFFERS grid for three sources (2026-12-08: after Light the details lost the EPR
+// offers the grid showed): SPR only, an EPR source after Light (EPR list read in SPR mode), an EPR source after Deep (in EPR mode).
+function livePdo(w) {
+  w = w >>> 0;
+  const t = w >>> 30, sub = (w >>> 28) & 3;
+  if (!w) return { type: "unknown", raw: 0, min_mv: 0, max_mv: 0, max_ma: 0, max_mw: 0 };
+  if (t === 1 || t === 2) { const lo = ((w >>> 10) & 0x3FF) * 50, hi = ((w >>> 20) & 0x3FF) * 50, x = w & 0x3FF; return t === 1 ? { type: "battery", raw: w, min_mv: lo, max_mv: hi, max_ma: Math.round(x * 250 * 1000 / hi), max_mw: x * 250 } : { type: "variable", raw: w, min_mv: lo, max_mv: hi, max_ma: x * 10, max_mw: hi * x / 100 }; }
+  if (t === 0) { const mv = ((w >>> 10) & 0x3FF) * 50, ma = (w & 0x3FF) * 10; return { type: "fixed", raw: w, min_mv: mv, max_mv: mv, max_ma: ma, max_mw: mv * ma / 1000 }; }
+  if (sub === 2) return { type: "avs", raw: w, min_mv: 9000, max_mv: 20000, max_ma: ((w >>> 10) & 0x3FF) * 10, max_mw: 20 * (w & 0x3FF) * 10 };
+  if (sub === 0) { const lo = ((w >>> 8) & 0xFF) * 100, hi = ((w >>> 17) & 0xFF) * 100, ma = (w & 0x7F) * 50; return { type: "pps", raw: w, min_mv: lo, max_mv: hi, max_ma: ma, max_mw: hi * ma / 1000 }; }
+  const lo = ((w >>> 8) & 0xFF) * 100, hi = ((w >>> 17) & 0x1FF) * 100, pdp = w & 0xFF;
+  return { type: "avs", raw: w, min_mv: lo, max_mv: hi, max_ma: Math.round(pdp * 1e6 / hi), max_mw: pdp * 1000 };
+}
+const OFFER_CASES = [
+  { name: "spr", live: [0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC1A42164], epr: null, count: "5 PDOs", seen: "SPR" },
+  { name: "light", live: BASEUS, epr: { state: 2, raw: BASEUS_EPR }, count: "8 PDOs, EPR listed only", seen: "SPR, EPR listed only" },
+  { name: "held", live: BASEUS, epr: { state: 0, raw: BASEUS_EPR, held: true }, count: "8 PDOs, EPR held", seen: "SPR, EPR held" },
+  { name: "eprmode", live: BASEUS_EPR, epr: { state: 0, raw: [] }, count: "8 PDOs", seen: "SPR and EPR, in EPR mode" },
+  // the widest cell of each column: battery 100.25W, variable 3.25A, PPS 3.3-21V 6.35A 133.35W, SPR AVS 4.95A / 3.25A, EPR AVS 15.1V-47.9V
+  { name: "wide", live: [0x0A01912C, ((1 << 30) | (400 << 20) | (100 << 10) | 401) >>> 0, ((2 << 30) | (400 << 20) | (100 << 10) | 325) >>> 0,
+                         ((3 << 30) | (210 << 17) | (33 << 8) | 127) >>> 0, ((3 << 30) | (2 << 28) | (495 << 10) | 325) >>> 0, 0, 0,
+                         ((3 << 30) | (1 << 28) | (479 << 17) | (151 << 8) | 240) >>> 0], epr: { state: 0, raw: [] }, count: "6 PDOs", seen: "SPR and EPR, in EPR mode" },
+];
+for (const width of [1280, 960, 420]) {
+  test("offer details match the OFFERS grid at " + width + " px", { skip, timeout: 60000 }, async () => {
+    const page = await open(width, 2400);
+    try {
+      for (const c of OFFER_CASES) {
+        const n = c.epr ? c.epr.raw.length : 0, pay = [1, 0, c.epr ? c.epr.state : 0, n];
+        (c.epr ? c.epr.raw : []).forEach((w) => { for (let k = 0; k < 4; k++) pay.push((w >>> (8 * k)) & 255); });
+        pay.push(c.epr && c.epr.held ? 1 : 0);   // the held byte after the words (newer firmware)
+        await page.eval("__fake.pd.pdos = " + JSON.stringify(c.live.map(livePdo)) + "; K2Proto.K2Remote.prototype.eprInfo = " +
+          (c.epr ? "async function () { return K2Proto.decodeEprInfo(Uint8Array.from(" + JSON.stringify(pay) + ")); }" : "async function () { throw new K2Proto.RemoteError(2, 0x28); }"));
+        await page.eval("location.hash = '#charger'");
+        await page.until("document.getElementById('main').getAttribute('data-route') === 'charger'", 3000, "charger");
+        await page.until('document.querySelector("[data-act=readoffers]") && !document.querySelector("[data-act=readoffers]").disabled', 6000, "read offers");
+        await page.eval('document.querySelector("[data-act=readoffers]").click()');
+        await page.until('document.getElementById("rd-offers").textContent.indexOf(' + JSON.stringify(c.seen) + ') >= 0', 6000, c.name + " offers");
+        await page.eval('document.getElementById("rd-offers").parentNode.open = true');
+        if (shots) { await page.eval('document.getElementById("rd-offers").scrollIntoView()'); await sleep(200); await page.shot(path.join(shots, "dash-offers-" + c.name + "-" + width + ".png"), { full: false }); }
+        assert.deepEqual(await page.eval(MEASURE), [], "offers-" + c.name + " at " + width);
+        if (width >= 960 && c.name !== "spr") {   // PDO 1's flags: at most 2 lines, broken between words only
+          const f = await page.eval('(function(){var c=document.querySelectorAll("#rd-offers .r-ofw > .r-td")[5],s=getComputedStyle(c);return {h:c.getBoundingClientRect().height,lh:parseFloat(s.lineHeight)||1.2*parseFloat(s.fontSize),wb:s.wordBreak,ow:s.overflowWrap,t:c.textContent}})()');
+          assert.match(f.t, /Unconstrained/);
+          assert.ok(f.h <= 2 * f.lh + 8 + 1, "flags in 2 lines at " + width + ": " + JSON.stringify(f));
+          assert.equal(f.wb, "normal"); assert.equal(f.ow, "normal");
+        }
+        const txt = await page.eval('document.getElementById("rd-offers").textContent');
+        assert.ok(txt.indexOf(c.count) >= 0, c.name + ": " + c.count);
+        const grid = await page.eval('document.getElementById("chg-offers").textContent');
+        assert.match(grid, new RegExp(c.count.split(",")[0]), c.name + ": the grid and the details count the same offers");
+        if (c.name === "light" || c.name === "held" || c.name === "eprmode") { assert.match(txt, /0008C1F4/); assert.match(txt, /D230968C/); }
+      }
+    } finally { await page.close(); }
+  });
+}

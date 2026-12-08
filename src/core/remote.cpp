@@ -4,6 +4,7 @@
 // FUSB302 and power monitor. Everything here runs in the main loop; the USB callback only queues.
 #include "k2/core/remote.hpp"
 #include "k2/core/remote_keys.hpp"
+#include "k2/core/held.hpp"
 #include "k2/core/survey.hpp"
 #include "k2/battery/battery_hw.hpp"
 #include "k2/ui/capture.hpp"
@@ -1330,6 +1331,10 @@ remote::EprInfoSnapshot Remote::debug_epr_info(uint8_t op) {
     if (s.state == static_cast<uint8_t>(pd::EprInfo::Got) && list.valid) {
         s.num_pdos = list.num_pdos;
         for (size_t k = 0; k < s.pdos.size() && k < list.num_pdos; k++) s.pdos[k] = list.pdos[k].raw;
+    } else {
+        // a run's re-attach clears the live list; serve the one the Offers page still shows, marked held
+        s.num_pdos = static_cast<uint8_t>(held::held_epr(s.pdos));
+        s.held = s.num_pdos ? 1 : 0;
     }
     K2LOG("[RMT] debug epr-info op=%u ok=%u err=%u state=%u pdos=%u\n", op, s.ok, s.err, s.state, s.num_pdos);
     return s;

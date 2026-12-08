@@ -27,6 +27,10 @@ const pd::SourceCaps &shown_caps();
 bool showing_held();   // the live caps are gone, the held ones are shown
 // The EPR PDOs: the live EPR list when it has one, else the held one.
 std::span<const std::uint32_t> epr_raw();
+// The EPR list the Offers page shows once the driver's live one is gone (a run's re-attach clears it): the held caps when
+// they are an EPR list (a run entered EPR) and the live caps are not, else the held EPR words. Copies at most out.size()
+// words; returns the count, 0 when there is no EPR part (8 or more words) to show.
+std::size_t held_epr(std::span<std::uint32_t> out);
 pd::OfferSource offer_source();
 bool offer_throttled();
 std::uint32_t live_offer_mw();

@@ -2465,15 +2465,21 @@ static void test_debug_epr_info() {
     f.epr_info_snap.ok = 1; f.epr_info_snap.err = 0; f.epr_info_snap.state = 2; f.epr_info_snap.num_pdos = 9;
     f.epr_info_snap.pdos[7] = 0xA0000000u; f.epr_info_snap.pdos[8] = 0xCAFEF00Du;
     CHECK_EQ(run(f, request(0x28, 1, {2}), r), 1);
-    check_header(r, 0x28, 1, Status::Ok, 4 + 9 * 4);
+    check_header(r, 0x28, 1, Status::Ok, 4 + 9 * 4 + 1);
     CHECK_EQ(f.epr_info_op, 2);
     check_bytes(r, kRspHeader, {1, 0, 2, 9});
-    check_bytes(r, kRspHeader + 4 + 7 * 4, {0x00, 0x00, 0x00, 0xA0, 0x0D, 0xF0, 0xFE, 0xCA});
+    check_bytes(r, kRspHeader + 4 + 7 * 4, {0x00, 0x00, 0x00, 0xA0, 0x0D, 0xF0, 0xFE, 0xCA, 0});
+    // a held list (no live one): the same words, the held byte after them
+    f.epr_info_snap.state = 0; f.epr_info_snap.held = 1;
+    CHECK_EQ(run(f, request(0x28, 5, {0}), r), 1);
+    check_header(r, 0x28, 5, Status::Ok, 4 + 9 * 4 + 1);
+    check_bytes(r, kRspHeader + 4 + 9 * 4, {1});
+    f.epr_info_snap.held = 0;
     // no list: the header only, whatever the PDO array holds
     f.epr_info_snap.num_pdos = 0; f.epr_info_snap.state = 4; f.epr_info_snap.err = 6;
     CHECK_EQ(run(f, request(0x28, 2, {0}), r), 1);
-    check_header(r, 0x28, 2, Status::Ok, 4);
-    check_bytes(r, kRspHeader, {1, 6, 4, 0});
+    check_header(r, 0x28, 2, Status::Ok, 5);
+    check_bytes(r, kRspHeader, {1, 6, 4, 0, 0});
     CHECK_EQ(run(f, request(0x28, 3, {3}), r), 1);
     check_header(r, 0x28, 3, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x28, 4, {}), r), 1);

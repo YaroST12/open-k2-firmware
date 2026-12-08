@@ -725,7 +725,8 @@ var K2Proto = (function () {
         if (d) { d.pos = i + 1; pdos.push(d); }
       }
     }
-    return { ok: !!p[0], err: p[1], state: p[2], raw_pdos: raw_pdos, pdos: pdos };
+    // held (newer firmware, after the words): no live list, these are the words the K2's Offers page still shows
+    return { ok: !!p[0], err: p[1], state: p[2], raw_pdos: raw_pdos, pdos: pdos, held: p.length > 4 + n * 4 ? !!p[4 + n * 4] : false };
   }
 
   // PD_TRIGGER_STATUS: [state, result, held, epr, pos, mv u16, ma u16, hard_resets u32] (13 bytes read here; a source_hard_resets u32 and a pin u8 follow, not shown).

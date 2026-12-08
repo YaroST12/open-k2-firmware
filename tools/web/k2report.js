@@ -370,7 +370,7 @@ var K2Report = (function () {
       o.type = K.isEprPdo({ type: "fixed", max_mv: mv }) ? "EPR fixed" : "Fixed"; o.v = fv(mv); o.a = fa(ma); o.w = mv * ma / 1e6; o.max_mv = mv; o.min_mv = mv; o.max_ma = ma;
       return o;
     }
-    if (t === 1) { o.type = "Battery"; o.min_mv = ((w >>> 10) & 0x3FF) * 50; o.max_mv = ((w >>> 20) & 0x3FF) * 50; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = trim2((w & 0x3FF) / 4) + "W"; o.w = (w & 0x3FF) / 4; return o; }
+    if (t === 1) { o.type = "Battery"; o.min_mv = ((w >>> 10) & 0x3FF) * 50; o.max_mv = ((w >>> 20) & 0x3FF) * 50; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = "-"; o.w = (w & 0x3FF) / 4; return o; }   // a power limit, no current: A column "-"
     if (t === 2) { o.type = "Variable"; o.min_mv = ((w >>> 10) & 0x3FF) * 50; o.max_mv = ((w >>> 20) & 0x3FF) * 50; o.max_ma = (w & 0x3FF) * 10; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = fa(o.max_ma); o.w = o.max_mv * o.max_ma / 1e6; return o; }
     var sub = (w >>> 28) & 3;
     if (sub === 0) {
@@ -386,7 +386,8 @@ var K2Report = (function () {
     if (sub === 1) {
       var pk3 = (w >>> 26) & 3;
       if (pk3) f.push("Peak " + pk3);
-      o.type = "EPR AVS"; o.max_mv = ((w >>> 17) & 0x1FF) * 100; o.min_mv = ((w >>> 8) & 0xFF) * 100; o.pdp = w & 0xFF; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = o.pdp + "W"; o.w = o.pdp; return o;
+      o.type = "EPR AVS"; o.max_mv = ((w >>> 17) & 0x1FF) * 100; o.min_mv = ((w >>> 8) & 0xFF) * 100; o.pdp = w & 0xFF; o.v = fv(o.min_mv) + "-" + fv(o.max_mv);
+      o.a = o.max_mv ? fa(Math.floor(o.pdp * 1e5 / o.max_mv) * 10) : "-"; o.w = o.pdp; return o;   // the current the APDO allows: PDP / max V
     }
     o.type = "Reserved"; o.v = "-"; o.a = "-"; o.w = 0; return o;
   }
@@ -450,31 +451,35 @@ var K2Report = (function () {
     return rows;
   }
   // o: {words: [u32], rev (header spec revision field), header (raw u16 | null), pdp: {w, src} | null, lists: [{n, cls, w, pdos, card, diff}],
-  //     spec (a PD Spec decode of this charger, for the caps cells), narrow}
+  //     spec (a PD Spec decode of this charger, for the caps cells), narrow, listed (EPR words from an SPR-mode EPR_Get_Source_Cap),
+  //     held (EPR words the K2 still shows after the live list went), msg / eprMsg / seen (the dashboard's Message rows and Lists seen: the messages heard, K2Dash.offerList)}
   // A PDO's type as its offer-kind badge; battery, variable and empty stay words.
   function typeHtml(p) { var k = K.pdoKind(p); return k ? K.kindBadgeHtml(k) : esc(p.type); }
   // o.words may hold null for a position nobody recorded (offers from the steps); o.fp: the card's fingerprint instead of one computed.
   function offersHtml(o) {
     var n = !!o.narrow, words = o.words || [], all = words.map(function (w, i) { return w === null ? { pos: i + 1, missing: true } : pdoDecode(w, i); });
-    var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
+    // the empty slot 7 of an EPR list stays as a grey row but is no offer (the count matches the OFFERS grid)
+    var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, offered = pdos.filter(function (p) { return p.raw; }).length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
     var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(sprWords(words), o.rev || 0) : null;
-    var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
+    // the SPR PDP (SCE or the PDOs); an EPR charger's EPR PDP is the EPR row's, so the basis says which one this is
+    var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.epr_pdp_w ? "SPR, " : "") + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
-      ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
+      ["Message", esc(o.msg || "Source_Caps, " + words.length + " objects")]].concat(o.eprMsg ? [["EPR message", esc(o.eprMsg)]] : [],
+      [["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]));
     var eprOffered = pdos.some(K.isEprPdo);
     var eprCap = words.length && (words[0] & (1 << 23));
-    var eprTxt = eprOffered ? (o.epr_pdp_w ? "offered, " + o.epr_pdp_w + "W" : "offered")
+    var eprTxt = eprOffered ? (o.listed ? "listed only" : o.held ? "held" : "offered") + (o.epr_pdp_w ? ", " + o.epr_pdp_w + "W" : "")
       : o.epr_pdp_w ? "capable, " + o.epr_pdp_w + "W EPR"
       : eprCap ? "capable, not in this list" : "not offered";
     var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(eprTxt)],
-      ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : dim("not read")]]);
+      ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : o.seen ? esc(o.seen) : dim("not read")]]);
     var rows = all.map(function (p) {
       if (p.missing) return n ? [esc(p.pos), dim("unknown"), dim("no step asked")] : [esc(p.pos), dim("unknown"), dim("no step asked for it"), "", "", "", ""];
       var ty = typeHtml(p);
       if (!p.raw) return (n ? [p.pos, "Empty", p.v + " " + p.a] : [p.pos, "Empty", p.v, p.a, trim2(p.w) + "W", "none", hex8(0)]).map(function (x) { return dim(String(x)); });   // the empty slot before EPR: grey
-      return n ? [esc(p.pos), ty, esc(p.v + " " + p.a)] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
+      return n ? [esc(p.pos), ty, esc(p.v + " " + (p.a === "-" ? trim2(p.w) + "W" : p.a))] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
     });
-    var out = g2(n, left, right) + sec("Offers", (gaps ? pdos.length + " of " + all.length + " PDOs" : pdos.length + " PDOs") + (o.listed ? ", " + LISTED : ""), tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
+    var out = g2(n, left, right) + sec("Offers", (gaps ? pdos.length + " of " + all.length + " PDOs" : offered + " PDOs") + (o.listed ? ", " + LISTED : o.held ? ", EPR held" : ""), tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
     if (n && pdos.length) out += sec("Raw words", "PDO 1 to " + pdos.length, rowsHtml(pdos.map(function (p) { return { label: "PDO " + p.pos, value: hex8(p.raw) + (p.flags.length ? ", " + p.flags.join(", ") : "") }; })));
     if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged: the list is incomplete"));
     var rules = capsRules(pdos, o.spec);

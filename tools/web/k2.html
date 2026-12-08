@@ -329,7 +329,8 @@
 .k-body .k-shd-r { text-transform: none; letter-spacing: 0; }
 .k-body .k-pad > .k-kv { font-size: 14px; }
 .k-kv2 { font-size: 16px; border-bottom: 0; }
-.k-kv2 .k-kv-row { display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr); gap: 0; padding: 0; min-height: 32px; align-items: center; }
+/* the key column never narrower than its key (UNCONSTRAINED ran into its value at 960 px) */
+.k-kv2 .k-kv-row { display: grid; grid-template-columns: minmax(max-content, 32%) minmax(0, 1fr); gap: 0; padding: 0; min-height: 32px; align-items: center; }
 .k-kv2 .k-kv-k { padding: 0 12px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .k-kv2 .k-kv-v { padding: 0 12px; text-align: left; }
 .k-kv2 .k-kv-row:first-child { border-top: 1px solid var(--k-rule); }
@@ -437,6 +438,11 @@ a.k-it.k-cur:not(.k-nw), .k-it[data-item].k-cur:not(.k-nw) {
 .k-vals.k-nb-vals > div .k-un { font-size: 16px; }
 .k-acts { display: grid; grid-template-columns: repeat(var(--k-n, 2), minmax(0, 1fr)); gap: 8px; padding: 10px; }
 .k-acts .k-act { width: 100%; min-height: 40px; font-size: 13px; }
+/* a mid window (rail + under ~870 px of body): the side-by-side cards fold to one column, so the k-kv2 key and value columns
+   keep their widths (UNCONSTRAINED, Max offered and long values ran into each other at 960 px) */
+@container (max-width: 1099px) {
+  .k-gw, .k-gl, .k-g2, .k-g3, .k-body .r-g2 { grid-template-columns: minmax(0, 1fr); }
+}
 @container (max-width: 699px) {
   .k-body { gap: 6px; padding: 6px; }
   .k-body .k-g2, .k-body .k-g3, .k-stk { gap: 6px; }
@@ -448,7 +454,7 @@ a.k-it.k-cur:not(.k-nw), .k-it[data-item].k-cur:not(.k-nw) {
   .k-tscale-x { padding-left: 52px; }
   .k-vals.k-nb-vals { grid-template-columns: minmax(0, 1fr); }
   .k-vals.k-nb-vals > div { font-size: 28px; padding: 8px 12px; }
-  .k-kv2 .k-kv-row { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
+  .k-kv2 .k-kv-row { grid-template-columns: minmax(max-content, 40%) minmax(0, 1fr); }
   .k-kv2 { font-size: 14px; }
 }
 
@@ -564,7 +570,13 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-stn { grid-template-columns: 72px minmax(0, 1fr) 72px 92px; }
 .r-lsw { grid-template-columns: 130px 120px 70px 60px 60px minmax(0, 1fr); }
 .r-lsn { grid-template-columns: minmax(0, 1fr) 104px 70px; }
-.r-ofw { grid-template-columns: 44px 100px 110px 120px 80px minmax(0, 1fr) 100px; }
+/* Offers: tight fixed columns (ch: the table's monospace, 6 px side padding) so FLAGS keeps the spare width. Voltage, current
+   and power wrap at a hyphen or space ("15.1V-" / "47.9V", "4.95A /" / "3.25A"); FLAGS at 13 px wraps between words, never
+   inside one, and never runs under RAW. */
+.r-ofw > .r-td, .r-ofw > .r-th { padding: 0 6px; }
+.r-ofw { grid-template-columns: calc(2ch + 12px) calc(8ch + 12px) calc(8ch + 12px) calc(7ch + 12px) calc(7ch + 12px) minmax(0, 1fr) calc(8ch + 12px); }
+.r-ofw > .r-td:nth-child(7n+3), .r-ofw > .r-td:nth-child(7n+4), .r-ofw > .r-td:nth-child(7n+5), .r-ofw > .r-td:nth-child(7n+6) { white-space: normal; padding-top: 4px; padding-bottom: 4px; }
+.r-ofw > .r-td:nth-child(7n+6) { font-size: 13px; }
 .r-ofn { grid-template-columns: 36px 100px minmax(0, 1fr); }
 /* the fixed columns fit their widest value (ch: the table's monospace); tallies and long names wrap between whole counts */
 .r-chw { grid-template-columns: minmax(12ch, 1.2fr) calc(9ch + 16px) calc(6ch + 16px) calc(5ch + 16px) minmax(calc(15ch + 16px), 1fr) minmax(calc(15ch + 16px), 1fr) calc(10ch + 16px) minmax(calc(14ch + 16px), auto); }
@@ -1803,7 +1815,8 @@ var K2Proto = (function () {
         if (d) { d.pos = i + 1; pdos.push(d); }
       }
     }
-    return { ok: !!p[0], err: p[1], state: p[2], raw_pdos: raw_pdos, pdos: pdos };
+    // held (newer firmware, after the words): no live list, these are the words the K2's Offers page still shows
+    return { ok: !!p[0], err: p[1], state: p[2], raw_pdos: raw_pdos, pdos: pdos, held: p.length > 4 + n * 4 ? !!p[4 + n * 4] : false };
   }
 
   // PD_TRIGGER_STATUS: [state, result, held, epr, pos, mv u16, ma u16, hard_resets u32] (13 bytes read here; a source_hard_resets u32 and a pin u8 follow, not shown).
@@ -5390,7 +5403,8 @@ var K2Kit = (function () {
   // "8 PDO, PPS, AVS, EPR" from the list itself.
   function capsText(pdos) {
     if (!pdos || !pdos.length) return null;
-    var t = [pdos.length + " PDO"], has = function (f) { return pdos.some(f); };
+    // the empty slot 7 of an EPR list (raw 0) is no offer
+    var t = [pdos.filter(function (p) { return !(p.raw === 0 && !p.max_mv); }).length + " PDO"], has = function (f) { return pdos.some(f); };
     if (has(function (p) { return p.type === "pps"; })) t.push("PPS");
     if (has(function (p) { return p.type === "avs"; })) t.push("AVS");
     if (has(isEprPdo)) t.push("EPR");
@@ -6901,7 +6915,7 @@ var K2Report = (function () {
       o.type = K.isEprPdo({ type: "fixed", max_mv: mv }) ? "EPR fixed" : "Fixed"; o.v = fv(mv); o.a = fa(ma); o.w = mv * ma / 1e6; o.max_mv = mv; o.min_mv = mv; o.max_ma = ma;
       return o;
     }
-    if (t === 1) { o.type = "Battery"; o.min_mv = ((w >>> 10) & 0x3FF) * 50; o.max_mv = ((w >>> 20) & 0x3FF) * 50; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = trim2((w & 0x3FF) / 4) + "W"; o.w = (w & 0x3FF) / 4; return o; }
+    if (t === 1) { o.type = "Battery"; o.min_mv = ((w >>> 10) & 0x3FF) * 50; o.max_mv = ((w >>> 20) & 0x3FF) * 50; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = "-"; o.w = (w & 0x3FF) / 4; return o; }   // a power limit, no current: A column "-"
     if (t === 2) { o.type = "Variable"; o.min_mv = ((w >>> 10) & 0x3FF) * 50; o.max_mv = ((w >>> 20) & 0x3FF) * 50; o.max_ma = (w & 0x3FF) * 10; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = fa(o.max_ma); o.w = o.max_mv * o.max_ma / 1e6; return o; }
     var sub = (w >>> 28) & 3;
     if (sub === 0) {
@@ -6917,7 +6931,8 @@ var K2Report = (function () {
     if (sub === 1) {
       var pk3 = (w >>> 26) & 3;
       if (pk3) f.push("Peak " + pk3);
-      o.type = "EPR AVS"; o.max_mv = ((w >>> 17) & 0x1FF) * 100; o.min_mv = ((w >>> 8) & 0xFF) * 100; o.pdp = w & 0xFF; o.v = fv(o.min_mv) + "-" + fv(o.max_mv); o.a = o.pdp + "W"; o.w = o.pdp; return o;
+      o.type = "EPR AVS"; o.max_mv = ((w >>> 17) & 0x1FF) * 100; o.min_mv = ((w >>> 8) & 0xFF) * 100; o.pdp = w & 0xFF; o.v = fv(o.min_mv) + "-" + fv(o.max_mv);
+      o.a = o.max_mv ? fa(Math.floor(o.pdp * 1e5 / o.max_mv) * 10) : "-"; o.w = o.pdp; return o;   // the current the APDO allows: PDP / max V
     }
     o.type = "Reserved"; o.v = "-"; o.a = "-"; o.w = 0; return o;
   }
@@ -6981,31 +6996,35 @@ var K2Report = (function () {
     return rows;
   }
   // o: {words: [u32], rev (header spec revision field), header (raw u16 | null), pdp: {w, src} | null, lists: [{n, cls, w, pdos, card, diff}],
-  //     spec (a PD Spec decode of this charger, for the caps cells), narrow}
+  //     spec (a PD Spec decode of this charger, for the caps cells), narrow, listed (EPR words from an SPR-mode EPR_Get_Source_Cap),
+  //     held (EPR words the K2 still shows after the live list went), msg / eprMsg / seen (the dashboard's Message rows and Lists seen: the messages heard, K2Dash.offerList)}
   // A PDO's type as its offer-kind badge; battery, variable and empty stay words.
   function typeHtml(p) { var k = K.pdoKind(p); return k ? K.kindBadgeHtml(k) : esc(p.type); }
   // o.words may hold null for a position nobody recorded (offers from the steps); o.fp: the card's fingerprint instead of one computed.
   function offersHtml(o) {
     var n = !!o.narrow, words = o.words || [], all = words.map(function (w, i) { return w === null ? { pos: i + 1, missing: true } : pdoDecode(w, i); });
-    var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
+    // the empty slot 7 of an EPR list stays as a grey row but is no offer (the count matches the OFFERS grid)
+    var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, offered = pdos.filter(function (p) { return p.raw; }).length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
     var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(sprWords(words), o.rev || 0) : null;
-    var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
+    // the SPR PDP (SCE or the PDOs); an EPR charger's EPR PDP is the EPR row's, so the basis says which one this is
+    var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.epr_pdp_w ? "SPR, " : "") + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
-      ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
+      ["Message", esc(o.msg || "Source_Caps, " + words.length + " objects")]].concat(o.eprMsg ? [["EPR message", esc(o.eprMsg)]] : [],
+      [["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]));
     var eprOffered = pdos.some(K.isEprPdo);
     var eprCap = words.length && (words[0] & (1 << 23));
-    var eprTxt = eprOffered ? (o.epr_pdp_w ? "offered, " + o.epr_pdp_w + "W" : "offered")
+    var eprTxt = eprOffered ? (o.listed ? "listed only" : o.held ? "held" : "offered") + (o.epr_pdp_w ? ", " + o.epr_pdp_w + "W" : "")
       : o.epr_pdp_w ? "capable, " + o.epr_pdp_w + "W EPR"
       : eprCap ? "capable, not in this list" : "not offered";
     var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(eprTxt)],
-      ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : dim("not read")]]);
+      ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : o.seen ? esc(o.seen) : dim("not read")]]);
     var rows = all.map(function (p) {
       if (p.missing) return n ? [esc(p.pos), dim("unknown"), dim("no step asked")] : [esc(p.pos), dim("unknown"), dim("no step asked for it"), "", "", "", ""];
       var ty = typeHtml(p);
       if (!p.raw) return (n ? [p.pos, "Empty", p.v + " " + p.a] : [p.pos, "Empty", p.v, p.a, trim2(p.w) + "W", "none", hex8(0)]).map(function (x) { return dim(String(x)); });   // the empty slot before EPR: grey
-      return n ? [esc(p.pos), ty, esc(p.v + " " + p.a)] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
+      return n ? [esc(p.pos), ty, esc(p.v + " " + (p.a === "-" ? trim2(p.w) + "W" : p.a))] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
     });
-    var out = g2(n, left, right) + sec("Offers", (gaps ? pdos.length + " of " + all.length + " PDOs" : pdos.length + " PDOs") + (o.listed ? ", " + LISTED : ""), tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
+    var out = g2(n, left, right) + sec("Offers", (gaps ? pdos.length + " of " + all.length + " PDOs" : offered + " PDOs") + (o.listed ? ", " + LISTED : o.held ? ", EPR held" : ""), tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
     if (n && pdos.length) out += sec("Raw words", "PDO 1 to " + pdos.length, rowsHtml(pdos.map(function (p) { return { label: "PDO " + p.pos, value: hex8(p.raw) + (p.flags.length ? ", " + p.flags.join(", ") : "") }; })));
     if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged: the list is incomplete"));
     var rules = capsRules(pdos, o.spec);
@@ -11573,12 +11592,32 @@ var K2Dash = (function () {
   }
 
   // ---- offers ------------------------------------------------------------------------------------------------------------------
+  // The details' list by position, as the OFFERS grid shows it: the live list (in EPR mode its empty slot 7 stays, so the EPR
+  // offers keep positions 8+), plus the EPR list the K2 asked for in SPR mode (Light) while the live list has none.
+  // live: [{raw}] (GET_PDOS); epr: {state: pd::EprInfo 0..4, raw: [u32] by position, held} (DEBUG_EPR_INFO), null on older firmware.
+  // held: the live list is gone (a run's re-attach), the words are the ones the K2's Offers page still shows.
+  var EPR_STATE = ["not read", "asking", "read", "refused", "no answer"];
+  function offerList(live, epr) {
+    var w = (live || []).map(function (p) { return (p && p.raw) >>> 0; });
+    while (w.length && !w[w.length - 1]) w.pop();
+    if (w.length > 7) return { words: w, listed: false, msg: "EPR_Source_Caps, " + w.length + " PDOs", seen: "SPR and EPR, in EPR mode" };
+    var msg = "Source_Caps, " + w.length + " objects", er = epr && (epr.state === 2 || epr.held) && epr.raw && epr.raw.length > 7 ? epr.raw : null;
+    if (w.length && er) {
+      var words = w.slice();
+      while (words.length < 7) words.push(0);
+      return { words: words.concat(er.slice(7).map(function (x) { return x >>> 0; })), listed: !epr.held, held: !!epr.held,
+               msg: msg, eprMsg: epr.held ? "held, " + er.length + " PDOs" : "EPR_Source_Caps, " + er.length + " PDOs",
+               seen: epr.held ? "SPR, EPR held" : "SPR, EPR listed only" };
+    }
+    var bit = w.length && (w[0] >>> 23) & 1;
+    return { words: w, listed: false, msg: msg, seen: bit ? "SPR; EPR " + (epr && EPR_STATE[epr.state] || "not read") : "SPR" };
+  }
   function offers() {
     var el = $("rd-offers");
     if (!el) return;
-    var words = liveWords(), meta = env.pdoMeta ? env.pdoMeta() : null;
+    var meta = env.pdoMeta ? env.pdoMeta() : null, l = offerList(env.pdos(), env.eprList ? env.eprList() : null), words = l.words;
     put("rd-offers", words.length ? R.offersHtml({
-      words: words, rev: env.specRev(),
+      words: words, rev: env.specRev(), listed: l.listed, held: l.held, msg: l.msg, eprMsg: l.eprMsg, seen: l.seen,
       header: meta && meta.raw_header ? meta.raw_header : null,
       pdp: meta && meta.pdp_w ? { w: meta.pdp_w, src: meta.pdp_src || "ext" } : null,
       epr_pdp_w: meta && meta.epr_pdp_w ? meta.epr_pdp_w : 0,
@@ -11810,7 +11849,7 @@ var K2Dash = (function () {
     }
   }
 
-  return { install: install, bind: bind, card: card, spec: spec, offers: offers, history: history, ctTick: ctTick, ctPick: ctPick, specTick: specTick, specLive: specLive, specCurves: specCurves,
+  return { install: install, bind: bind, card: card, spec: spec, offers: offers, offerList: offerList, history: history, ctTick: ctTick, ctPick: ctPick, specTick: specTick, specLive: specLive, specCurves: specCurves,
            curveOf: curveOf, tcStatusOf: tcStatusOf, walkStep: walkStep, tagOf: tagOf, stepRows: stepRows, state: S };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Dash;
@@ -12003,7 +12042,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var P = K2Proto;
   var $ = function (id) { return document.getElementById(id); };
   var VID = 0x0716, PID = 0x5060;
-  var S = { dev: null, link: null, k2: null, gen: 0, samples: [], pdoKey: "", pdoDirty: true, emDirty: true, lastCableAge: null, pdos: null, pdoMeta: null, eprPdos: [],
+  var S = { dev: null, link: null, k2: null, gen: 0, samples: [], pdoKey: "", pdoDirty: true, emDirty: true, lastCableAge: null, pdos: null, pdoMeta: null, eprPdos: [], eprRaw: [],
             timerStart: 0, lastEnergy: null, emScanAt: 0, st: null, due: {}, ping: null, pingAt: 0, vdd: null,
             stats: { usb: null, rst: null, fault: null }, rippleBusy: false, ripple: null,
             sess: K2Kit.sessionNew(), win: 5, toolFocus: "spec", setFocus: "display", poll: 500, via: "", vref: null, mem: null, lease: null };
@@ -12263,7 +12302,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   async function readPdos() {
     renderPdos(await S.k2.pdos());
     var ei = await S.k2.eprInfo().catch(function (e) { if (e instanceof P.RemoteError || e instanceof P.FrameError) return null; throw e; });   // older firmware: no survey
-    S.eprPdos = ei && ei.state === 2 && ei.pdos ? ei.pdos : []; S.eprState = ei ? ei.state : 0;
+    var eg = ei && (ei.state === 2 || ei.held);   // a live SPR-mode list, or the held one the K2's Offers page still shows
+    S.eprPdos = eg && ei.pdos ? ei.pdos : []; S.eprState = ei ? ei.state : 0; S.eprRaw = eg ? ei.raw_pdos : []; S.eprHeld = !!(ei && ei.held);
     kitPaint();
   }
   for (var i = 0; i < 8; i++) { var o = el("option", i === 0 ? "0 (clear)" : i + " PDOs"); o.value = String(i); $("fake").appendChild(o); }
@@ -12389,6 +12429,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var K = kitNew();
   K2Dash.install(P);   // the report views (tools/web/k2dash.js): card, PD Spec, offers, Saved results, step curves
   K2Dash.bind({ k2: function () { return S.k2; }, pdos: function () { return S.pdos || []; }, pdoMeta: function () { return S.pdoMeta; }, paint: function () { kitPaint(); },
+                eprList: function () { return S.eprState || S.eprRaw.length ? { state: S.eprState, raw: S.eprRaw, held: !!S.eprHeld } : null; },
                 specRev: function () { return Math.max(0, ["unknown", "PD2.0", "PD3.x", "reserved"].indexOf(S.st && S.st.spec_rev)); } });   // the header's revision field, as the card fingerprint uses it
   function kitReset() { K = kitNew(); kitCache = {}; }
   function setHtml(id, html) {
@@ -13372,7 +13413,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "Vendor", html: or(d && d.valid ? d.vendor : null, "not read") }, { label: "VID:PID", html: d && d.valid ? KK.esc(hex(d.vid, 4).slice(2) + ":" + hex(d.pid, 4).slice(2)) : dimHtml("n/a") },
       { label: "Source caps", html: KK.capsHtml(p) || dimHtml("none") }, { label: "PD revision", html: or(st && st.pd_valid ? st.spec_rev : null, "no PD") },
       { label: "EPR", html: or(epr) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
-    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : readHint("pdos", "No source capabilities yet")));
+    setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.filter(function (x) { return !(x.raw === 0 && !x.max_mv); }).length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : readHint("pdos", "No source capabilities yet")));
     K2Dash.offers();
     setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (lim ? actsHtml([acell("eprread", "READ AS EPR CABLE")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
       { label: "Test charger", href: "#test", chev: true }, { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true },
@@ -14698,7 +14739,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.lastEnergy = null; S.emScanAt = 0; S.due = {}; S.memShown = false; $("mem").className = "empty"; $("mem").textContent = "No answer yet."; leaseSeenArmed = false; $("lease").hidden = true; S.stats = { usb: null, rst: null, fault: null }; S.ripple = null;
     S.chargerTest = null; $("ct-results").textContent = "No run read yet.";
     $("ct-kv").textContent = $("ct-evidence").textContent = "";
-    $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; S.eprState = 0; kitReset();
+    $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; S.eprState = 0; S.eprRaw = []; S.eprHeld = false; kitReset();
     $("adc-raw").className = "empty"; $("adc-raw").textContent = "Not read yet.";
     S.sess = K2Kit.sessionNew(); S.vref = null; S.mem = null; S.lease = null;
     ["m-rp", "m-bb", "m-ct"].forEach(function (id) { msg(id, ""); });
