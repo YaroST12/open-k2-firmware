@@ -64,12 +64,13 @@ std::size_t Store::all_numbers(std::span<std::uint16_t> out) const {
 bool Store::list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const {
     ensure();
     const int i = by_no(card_no);
-    if (i < 0 || idx_[unsigned(i)].sid == 0 || idx_[unsigned(i)].staged) return false;
-    if (tag_pending_ && tag_no_ == card_no) { sid = tag_sid_; t = tag_; return true; }   // staged, not written yet
+    if (i < 0 || idx_[unsigned(i)].staged) return false;
+    if (tag_pending_ && tag_no_ == card_no && tag_.n != 0) { sid = tag_sid_; t = tag_; return true; }   // staged, not written yet
     std::size_t n = 0;
     std::uint32_t fp = 0;
+    // sid 0: the list of a charger with no stable id (untagged); a provenance-only sidecar holds none
     return db_.get(std::uint16_t(card_no | kSideKeyBit), steps_buf(), n, pack_work()) == packstore::Err::Ok &&
-           side_decode(steps_buf().first(n), fp, sid, t) && fp == idx_[unsigned(i)].fp;
+           side_decode(steps_buf().first(n), fp, sid, t) && fp == idx_[unsigned(i)].fp && t.n != 0;
 }
 
 bool Store::prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const {
@@ -364,6 +365,7 @@ Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     } else {
         no = idx_[unsigned(i)].card_no;
         set_tag(seed.id);
+        if (tag_sid_ == 0) tag_ = {};   // an untagged card keeps the charger test's list (its cable class)
         tag_no_ = no;
         apply_tag(no);   // an older card of the charger is tagged by this run
     }
@@ -503,18 +505,18 @@ unsigned Store::group_size(std::uint32_t sid) const {
 }
 
 void Store::set_tag(const Identity& id) {
-    tag_sid_ = 0; tag_no_ = 0;
-    if (id.sid != 0 && id.list != nullptr) { tag_sid_ = id.sid; tag_ = *id.list; }
+    tag_sid_ = 0; tag_no_ = 0; tag_ = {};
+    if (id.list != nullptr) { tag_sid_ = id.sid; tag_ = *id.list; }   // no stable id: the list is kept untagged (sid 0)
 }
 
 // The run's tag is staged, not written: the entry is tagged in the index now (the next START's comparison and the lists see it at once),
 // the sidecar record and the group cap follow in flush_tag() from the idle poll. The card file is the only write of the save; a power
 // cut before the flush leaves a card without its tag, an untagged lead the next run of its list adopts.
 Err Store::apply_tag(std::uint16_t no) {
-    if (tag_no_ != no || (tag_sid_ == 0 && !prov_on_)) return Err::Ok;
+    if (tag_no_ != no || (tag_sid_ == 0 && !prov_on_ && tag_.n == 0)) return Err::Ok;
     const int i = by_no(no);
     if (i < 0) return Err::Ok;
-    if (prov_on_) tag_pending_ = true;   // a re-run of the same list still writes its provenance
+    if (prov_on_ || tag_sid_ == 0) tag_pending_ = true;   // a re-run of the same list still writes its provenance
     if (tag_sid_ == 0) return Err::Ok;
     Ent& e = idx_[unsigned(i)];
     const std::uint16_t lh = list_hash(tag_);
@@ -534,7 +536,7 @@ Err Store::flush_tag() {
     prov_on_ = false;
     ensure();
     const int i = by_no(tag_no_);
-    if (i < 0 || (tag_sid_ == 0 && !with)) return Err::Ok;
+    if (i < 0 || (tag_sid_ == 0 && !with && tag_.n == 0)) return Err::Ok;
     Ent& e = idx_[unsigned(i)];
     const std::uint16_t no = tag_no_;
     // Built in the steps buffer (the packstore's work area is separate), so the save path's stack holds no sidecar.
@@ -542,7 +544,7 @@ Err Store::flush_tag() {
     std::size_t on = 0;
     const bool old = db_.get(std::uint16_t(no | kSideKeyBit), b, on, pack_work()) == packstore::Err::Ok;
     std::size_t n = 0;
-    if (tag_sid_ == 0) {   // no list this run: a stored list keeps its place and takes the provenance; none: the provenance alone
+    if (tag_sid_ == 0 && tag_.n == 0) {   // no list this run: a stored list keeps its place and takes the provenance; none: the provenance alone
         static constexpr ListTag kNoList{};
         const int r = old ? side_with_prov(b, on, e.fp, prov_) : 0;
         if (r < 0) return Err::Ok;   // a legacy v1 list of this card: left as it is

@@ -175,7 +175,7 @@ private:
     std::uint32_t tag_sid_ = 0;
     std::uint16_t tag_no_ = 0;
     bool tag_pending_ = false;   // the staged tag's sidecar and group cap are not written yet (flush_tag)
-    bool prov_on_ = false;       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id gets one for it alone)
+    bool prov_on_ = false;       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
     std::array<std::uint8_t, kSideProv> prov_{};
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }

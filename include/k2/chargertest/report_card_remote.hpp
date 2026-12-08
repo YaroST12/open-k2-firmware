@@ -12,7 +12,7 @@
 //   SET_ID  req [4, no u16, vid u16, pid u16]  rsp [err, no u16]              only a card with vid = pid = 0 (Store::set_id)
 //   TAG     req [6, no u16]          rsp [err, cls, n, 0, fp u32, sid u32, w u16, n * pdo u32]   the card's list sidecar (list_tag.hpp, less its
 //                                    version byte); NotFound for a card without one. LIST names every entry (each list of a charger), the
-//                                    sid says which entries are one charger.
+//                                    sid says which entries are one charger (0: no charger id, the entry stands alone).
 //   DEEP    req [7, no u16, chunk]   rsp [err, chunk, bytes...]               the card's Deep block (report_card_deep.hpp: bits u16 then
 //                                    the bit stream; sweep error bands, spec cells, Xiaomi section), kChunk bytes per chunk as STEPS;
 //                                    NotFound for a card without one, Invalid past its end.
