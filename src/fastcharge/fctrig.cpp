@@ -426,6 +426,12 @@ Fail join_scp(int target_mv, int scp_ma) {
     return f;
 }
 
+Fail join_qc3(Proto p, int target_mv) {
+    const Fail f = g_engine.join_qc3(p, target_mv);
+    K2LOG("[FC] join %s %dmV -> %s\n", fc::name(p), target_mv, fc::name(f));
+    return f;
+}
+
 Fail set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) {
     const Fail f = g_engine.set_target(target_mv, confirmed, ufcs_ma, scp_ma);
     K2LOG("[FC] target %dmV confirmed=%d -> %s\n", target_mv, confirmed ? 1 : 0, fc::name(f));

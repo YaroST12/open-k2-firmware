@@ -904,6 +904,35 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
     return Fail::None;
 }
 
+// QC3 <-> QC3+ (charger test, user 2026-12-08): the continuous-mode session in hand, live at its level or held after a QC3+
+// "no response", takes the other pulse size. The lines stay at D+ 0.6 V / D- 3.3 V; the step is learnt again from this mode's pulses.
+Fail Engine::join_qc3(Proto p, int target_mv) {
+    const bool qc3 = proto_ == Proto::Qc3 || proto_ == Proto::Qc3Plus;
+    const bool live = state_ == State::Active && phase_ == Phase::Qc3Loop;
+    if (busy_ || !qc3 || (p != Proto::Qc3 && p != Proto::Qc3Plus) || p == proto_ || !(live || held_)) return Fail::Unsupported;
+    if (!inline_ok_ && env_.inline_reason() != link::Reason::None) return Fail::Inline;
+    const Fail f = validate(p, target_mv, true);
+    if (f != Fail::None) return f;
+    const std::uint32_t now = env_.now_ms();
+    const int vbus = std::max(0, env_.vbus_mv());
+    prev_mv_ = std::max(guard_mv(), vbus);
+    held_ = keep_ = false;
+    proto_ = p;
+    qc3_pending_mv_ = qc3_cmd_n_ = 0;
+    qc3_sent_ms_ = change_ms_ = band_ms_ = now;
+    qc3_seen_mv_ = qc3_base_mv_ = entry_mv_ = vbus;
+    qc3_learned_ = false;
+    qc3_nomove_ = qc3_dead_ = 0;
+    qc3_settle_.reset();
+    qc3_step_mv_ = qc::step_mv(p == Proto::Qc3 ? qc::Mode::Qc3 : qc::Mode::Qc3Plus);
+    target_mv_ = applied_mv_ = target_mv;
+    fail_ = Fail::None;
+    state_ = State::Negotiating;
+    lost_ms_ = 0;
+    go(Phase::Qc3Loop, kQc3BaselineMs);
+    return Fail::None;
+}
+
 // A joined session the charger did not take: what start(Scp) does, from the lines at 0 V (they stay there for the strict
 // handshake's own reset time, so no separate D+/D- reset), with the session's answers forgotten.
 void Engine::scp_fresh_start() {
@@ -1046,7 +1075,8 @@ void Engine::abort(Fail why) {
     // not speak the protocol. The rest (overvoltage above the ceiling, source lost, ...) keeps its own code.
     if (joined_ && (why == Fail::NoResponse || why == Fail::Unsupported)) return scp_fresh_start();   // the join decides no verdict
     if (unacked_handshake() && (why == Fail::NoResponse || why == Fail::NoHandshake)) why = Fail::Unsupported;
-    if (keep_ && proto_ == Proto::Scp && (why == Fail::Detected || why == Fail::NoChange || why == Fail::SetIgnored)) {
+    if (keep_ && ((proto_ == Proto::Scp && (why == Fail::Detected || why == Fail::NoChange || why == Fail::SetIgnored)) ||
+                  (proto_ == Proto::Qc3Plus && why == Fail::NoResponse))) {
         // Kept: the session is fine, only the row ended. Lines untouched, keep-alive from hold_poll().
         held_ = true;
         hold_ms_ = env_.now_ms();
@@ -1157,7 +1187,7 @@ void Engine::hold_poll(std::uint32_t now) {
         release_bus();   // the failure stays the row's (Detected / NoChange / SetIgnored)
         return;
     }
-    if (now < due_ms_) return;
+    if (now < due_ms_ || proto_ != Proto::Scp) return;   // a held QC3+ session has nothing to keep alive: the lines hold the mode
     keep_alive();   // three misses release it (abort(): held only for Detected / NoChange / SetIgnored)
 }
 

@@ -30,6 +30,8 @@ Fail set_target(int target_mv, bool confirmed, int ufcs_ma = 0, int scp_ma = -1)
 void keep(bool on);
 // The charger test's FCP -> SCP hand-over: SCP on the live FCP session (fc::Engine::join_scp); Unsupported unless FCP is Active.
 Fail join_scp(int target_mv, int scp_ma);
+// The charger test's QC3 <-> QC3+ hand-over: the other pulse size on the live (or held) continuous-mode session (fc::Engine::join_qc3).
+Fail join_qc3(Proto p, int target_mv);
 void stop();       // BACK / leaving the page / remote reset: discharge to 5 V, then passive idle
 
 // The guarded SuperVOOC trigger (k2/fastcharge/svooc_trig.hpp, remote only) holds D+/D- or still watches VBUS come

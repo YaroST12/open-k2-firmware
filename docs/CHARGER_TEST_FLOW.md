@@ -53,6 +53,12 @@ another. The runner does this:
   at 5 V already spends it; the engine's own RedetectHold guards the detection too), and never under a 300 ms Baseline
   (`kLegacyBaselineMinMs`). AFC has no wait of its own. The Review estimate counts a D+/D- row as its hold + 400 ms and a
   chained Legacy unit as its gap, not a detach and attach.
+- Chain level 2 (the `chain_level` knob, default) joins live sessions across units: the SCP unit starts on the FCP unit's
+  ACCP session (FCP back to 5 V, 300 ms at vSafe5V, then the SCP reads), and the QC3+ rows run in the QC3 session right after
+  the QC3 unit's last Class A row, before its Class B rows, which take the session back (live, or held after "no QC3+"). The
+  run order changes there; the Results order does not.
+- A Pd unit on an always-on port (a detach never went dark) where no PD message or list was heard in any attach of the run,
+  after a PD-silent attach settled, skips its rows "no PD" without its own attach (`Runner::skip_absent_pd`).
 - A D+/D- row passes once its band has held `kLegacyHoldMs` (500 ms, the HoldMs knob); PD rows hold 1000 ms.
 - The first handshake of a session waits about 1000 ms after the PD-silent attach has settled
   (`kLegacyFirstWaitMs`). The QC3 return-to-5 V (below 5.8 V for 300 ms) is the release settle; the 200 ms wait after a

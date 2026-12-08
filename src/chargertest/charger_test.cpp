@@ -998,7 +998,10 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
             const unsigned u = static_cast<unsigned>(unit_of(s));
             if (!(seen & (1u << u))) {   // one detach + attach per unit; a Legacy unit after a Legacy unit only waits its gap
                 seen |= 1u << u;
-                if (legacy && chained) out.estimate_ms += std::max(kLegacyBaselineMinMs, legacy_tune(LegacyKnob::GapMs));
+                // Chain 2 joins (SCP on FCP's session after its 5 V baseline, QC3+ on the QC3 session) wait no unit gap
+                const bool joins = legacy_tune(LegacyKnob::Chain) >= 2 && ((unit_of(s) == Unit::Scp && (seen & (1u << unsigned(Unit::Fcp)))) ||
+                                                                        (unit_of(s) == Unit::Qc3Plus && (seen & (1u << unsigned(Unit::Qc3)))));
+                if (legacy && chained) out.estimate_ms += joins ? (unit_of(s) == Unit::Scp ? kLegacyBaselineMinMs : 0) : std::max(kLegacyBaselineMinMs, legacy_tune(LegacyKnob::GapMs));
                 else out.estimate_ms += 4000 + (legacy ? legacy_tune(LegacyKnob::FirstWaitMs) : 0);
                 chained = legacy && legacy_tune(LegacyKnob::Chain);
             }
@@ -1529,7 +1532,7 @@ void Runner::request(const Input& in) {
         const bool retarget = fc_owned_ && (s.continuous || chained);
         if (!race_seen_ && mode_ == Mode::Legacy) { race_seen_ = true; race_fast_ = silent_ && in.pd_quiet_ms < kLegacyQuietMs; race_idx_ = index_; }
         fc_owned_ = true;
-        const bool join = fc_join_ && s.group == Group::Scp;
+        const bool join = fc_join_;
         fc_join_ = false;
         auto err = join ? env_.join_fc(proto(s.group), s.mv, s.ma) : env_.request_fc(proto(s.group), s.mv, retarget, s.ma);
         if (join && err != fc::Fail::None) err = env_.request_fc(proto(s.group), s.mv, false, s.ma);   // not joinable: its own session
@@ -1538,6 +1541,8 @@ void Runner::request(const Input& in) {
             bool more = false;   // a later SCP row of the unit still wants the session
             for (size_t n = index_ + 1; n < count_; ++n) more = more || (steps_[n].group == Group::Scp && steps_[n].verdict == Verdict::Pending);
             env_.fc_keep(more);
+        } else if (s.group == Group::Qc3Plus && legacy_tune(LegacyKnob::Chain) >= 2) {
+            env_.fc_keep(qc3b_waits());   // a "no QC3+" end keeps the lines for the Class B rows
         }
     }
 }
@@ -1861,7 +1866,10 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         }
     // A Capped row is a ceiling the source accepted the contract up to: the levels after it prove their own things, so the chain
     // goes on like after a pass (and never skips them, below).
-    if ((v == Verdict::Pass || r == Reason::Capped) && index_ + 1 < count_ && steps_[index_ + 1].continuous &&
+    const size_t to_plus = v == Verdict::Pass && unit_ == Unit::Qc3 ? qc3_mode_switch(in, true) : SIZE_MAX;
+    if (to_plus != SIZE_MAX) {
+        ride_session(to_plus, Unit::Qc3Plus, in);
+    } else if ((v == Verdict::Pass || r == Reason::Capped) && index_ + 1 < count_ && steps_[index_ + 1].continuous &&
         steps_[index_ + 1].verdict == Verdict::Pending) {
         ++index_; request(in);
     } else {
@@ -1886,6 +1894,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         if (v == Verdict::Pass) {
             if (const size_t j = fcp_hands_over(in); j != SIZE_MAX) { join_scp_unit(j, in); return; }
         }
+        if (const size_t j = qc3_mode_switch(in, v == Verdict::Pass); j != SIZE_MAX) { ride_session(j, unit_of(steps_[j]), in); return; }
         release(in, false);
     }
 }
@@ -2156,7 +2165,54 @@ size_t Runner::fcp_hands_over(const Input& in) const {
 // output back to 5 V through FCP first; a charger that does not answer SCP there gets the fresh start inside the engine).
 void Runner::join_scp_unit(size_t i, const Input& in) {
     K2LOG("[CT] SCP joins the FCP session\n");
-    unit_ = Unit::Scp; own_cut_ = false; race_reset();
+    ride_session(i, Unit::Scp, in);
+}
+// QC3 <-> QC3+ in one HVDCP session (Chain level 2, user 2026-12-08): the QC3+ unit's rows run right after the QC3 unit's last Class A
+// row passed, before its Class B rows, which then take the session back (live, or held at "no QC3+"). The run order changes, the
+// Results order does not. The row the switch goes to, or SIZE_MAX.
+bool Runner::qc3b_waits() const {
+    bool b = false;
+    for (size_t n = 0; n < count_; ++n) {
+        const Step& o = steps_[n];
+        if (o.verdict != Verdict::Pending || unit_of(o) != Unit::Qc3) continue;
+        if (o.algorithm != Algorithm::Qc3ClassB) return false;   // the Class A rows have not run: the units go in their own order
+        b = true;
+    }
+    return b;
+}
+size_t Runner::qc3_mode_switch(const Input& in, bool passed) const {
+    if (legacy_tune(LegacyKnob::Chain) < 2 || !fc_owned_ || pd_owned_ || !attached_ || ending_ || stopping_ || cut_wait_ || race_wait_) return SIZE_MAX;
+    Unit to;
+    if (unit_ == Unit::Qc3 && steps_[index_].algorithm == Algorithm::Qc3) {
+        // the last Class A row: the Class B rows are next, or the unit is over (no Class B planned) and the QC3+ unit is next
+        const bool b_next = index_ + 1 < count_ && steps_[index_ + 1].algorithm == Algorithm::Qc3ClassB && steps_[index_ + 1].verdict == Verdict::Pending;
+        if (!passed || in.fc_state != fc::State::Active) return SIZE_MAX;
+        if (!b_next) {
+            const size_t i = pick();
+            if (i == SIZE_MAX || unit_of(steps_[i]) != Unit::Qc3Plus) return SIZE_MAX;
+        }
+        to = Unit::Qc3Plus;
+    } else if (unit_ == Unit::Qc3Plus) {
+        if (!qc3b_waits() || (!in.fc_held && !(passed && in.fc_state == fc::State::Active))) return SIZE_MAX;
+        to = Unit::Qc3;
+    } else {
+        return SIZE_MAX;
+    }
+    if (!legacy_continues(to)) return SIZE_MAX;
+    size_t first = SIZE_MAX;
+    for (size_t n = 0; n < count_; ++n) {
+        const Step& o = steps_[n];
+        if (o.verdict != Verdict::Pending) continue;
+        if (to == Unit::Qc3 && unit_of(o) == Unit::Qc3Plus) return SIZE_MAX;   // QC3+ rows still to run
+        if (first == SIZE_MAX && (to == Unit::Qc3Plus ? o.group == Group::Qc3Plus : o.algorithm == Algorithm::Qc3ClassB)) first = n;
+    }
+    return first;
+}
+// The next unit's row on the live session: no release, no unit gap, no handshake (the engine's join; a refused join opens the row's
+// own session in request()).
+void Runner::ride_session(size_t i, Unit u, const Input& in) {
+    if (u != Unit::Scp) K2LOG("[CT] %s rides the QC3 session\n", name(u));
+    unit_ = u; own_cut_ = false; race_reset();
     pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
     session_ = in.session; resets_ = link_resets(in.pd); caps_gone_ms_ = in.now;
