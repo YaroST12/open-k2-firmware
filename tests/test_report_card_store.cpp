@@ -1727,7 +1727,35 @@ static void test_epr_list_saved_whole(std::uint32_t sid) {
     CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 9); CHECK_EQ(t.w, 140);
 }
 
+// A Light run's listed-only EPR list (list_tag.hpp take_epr listed): stored, marked; never over an entered one
+static void test_listed_epr_list_saved(std::uint32_t sid) {
+    Vol v; Store& s = *v.s;
+    const auto spr = words(kBaseusSpr, rc::kClsPlain);
+    rc::ListTag listed = words(kBaseusEpr, rc::kClsPlain); listed.listed = true;
+    rc::ListTag entered = words(kBaseusEpr, rc::kClsPlain);
+    std::uint32_t got = 0; rc::ListTag t;
+    rc::Card a = tcard(sid, listed, 0xF9B73CB9u);          // listed over nothing: stored, marked
+    CHECK_EQ(int(s.put(a)), 0); CHECK_EQ(int(s.flush_tag()), 0);
+    v.reboot();
+    CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 9); CHECK_EQ(t.w, 140); CHECK_EQ(t.listed, true);
+    rc::Card b = tcard(sid, spr, 0xF9B73CB9u, 2);          // an SPR-only save: the listed words stay, flag included
+    CHECK_EQ(int(v.s->put(b)), 0); CHECK_EQ(b.card_no, a.card_no); CHECK_EQ(int(v.s->flush_tag()), 0);
+    v.reboot();
+    CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 9); CHECK_EQ(t.listed, true);
+    rc::Card c = tcard(sid, entered, 0xF9B73CB9u, 3);      // entered over listed: replaces
+    CHECK_EQ(int(v.s->put(c)), 0); CHECK_EQ(c.card_no, a.card_no); CHECK_EQ(int(v.s->flush_tag()), 0);
+    v.reboot();
+    CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 9); CHECK_EQ(t.listed, false);
+    rc::Card d = tcard(sid, listed, 0xF9B73CB9u, 4);       // listed over entered: the entered words stay
+    CHECK_EQ(int(v.s->put(d)), 0); CHECK_EQ(d.card_no, a.card_no); CHECK_EQ(int(v.s->flush_tag()), 0);
+    v.reboot();
+    CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 9); CHECK_EQ(t.listed, false);
+    CHECK_EQ(alln(*v.s).size(), 1u);
+}
+
 int main() {
+    test_listed_epr_list_saved(7);
+    test_listed_epr_list_saved(0);
     test_epr_list_saved_whole(7);
     test_epr_list_saved_whole(0);
     test_each_row_matches_get();

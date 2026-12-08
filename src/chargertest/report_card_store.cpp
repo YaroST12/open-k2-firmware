@@ -531,7 +531,8 @@ Err Store::apply_tag(std::uint16_t no) {
     if (tag_no_ != no || (tag_sid_ == 0 && !prov_on_ && tag_.n == 0)) return Err::Ok;
     const int i = by_no(no);
     if (i < 0) return Err::Ok;
-    if (prov_on_ || tag_sid_ == 0) tag_pending_ = true;   // a re-run of the same list still writes its provenance
+    // a re-run of the same list still writes its provenance; an entered EPR list may replace stored listed-only words (the index lacks the flag)
+    if (prov_on_ || tag_sid_ == 0 || (tag_.n > kSprSlots && !tag_.listed)) tag_pending_ = true;
     if (tag_sid_ == 0) return Err::Ok;
     Ent& e = idx_[unsigned(i)];
     const std::uint16_t lh = list_hash(tag_);
@@ -575,8 +576,9 @@ Err Store::flush_tag() {
             std::copy(sp.begin(), sp.end(), keep.begin());
             pv = std::span<const std::uint8_t>(keep).first(sp.size());
         }
-        // A run that never entered EPR (or a PD Spec save) of the list this card holds whole keeps the stored EPR words.
-        if (ListTag st; old && tag_.n <= kSprSlots) {
+        // A run that never entered EPR (or a PD Spec save) of the list this card holds whole keeps the stored EPR words; a list heard
+        // only (listed) never replaces entered ones.
+        if (ListTag st; old && (tag_.n <= kSprSlots || tag_.listed)) {
             std::uint32_t sfp = 0, ssid = 0;
             if (side_decode(b.first(on), sfp, ssid, st) && sfp == e.fp && keep_epr(tag_, st))
                 K2LOG("[CARD] card %u: EPR list kept from the last run (%u PDOs)\n", unsigned(no), unsigned(tag_.n));

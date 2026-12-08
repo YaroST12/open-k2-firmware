@@ -12,6 +12,7 @@
 //   - the sidecar: a card's list, the id and the cable class in one small record (key card_no | kSideKeyBit, a CRC from the packstore).
 //     Its tail after the list: v3 the run's provenance (kSideProv), v4 that and the charger's Discover Identity record (kSideIdent).
 //     v5: the v4 layout; a run that entered EPR keeps the whole EPR_Source_Capabilities (1-7 SPR, empty slots included, 8-11 EPR).
+//     Header byte 3 bit 0 (0 before): the EPR list was heard in SPR mode only (EPR_Get_Source_Cap, "listed only"); 0 = entered.
 //   - the list key (same_list, list_hash, diff_lists, make_warn) is the SPR part alone (1-7, trailing empty slots out): an EPR run of a
 //     charger is the same list as its SPR-only runs and its live Source_Caps.
 #pragma once
@@ -51,18 +52,21 @@ struct ListTag {
     std::uint16_t w = 0;                        // the list's largest power in watts, currents unclamped
     std::array<std::uint32_t, pd::kMaxPdos> pdo{};   // raw PDO words (v2); normalised on the fly by same_list/list_hash/diff_lists/make_warn
     bool clamped = false;                       // true when decoded from a legacy v1 sidecar (3 A-clamped)
+    bool listed = false;                        // n > 7 heard in SPR mode only, never entered (not part of same_list())
     bool same_list(const ListTag& o) const;
 };
 
 // The SPR part of a list: its first kSprSlots words less the trailing empty slots (the whole list when it is SPR only).
 unsigned spr_count(const ListTag& t);
 
-// A run that entered EPR: `caps` the live list. Kept: `list` (the run's start list) became the whole EPR list (w over all of it, cls kept);
-// Differs: a complete EPR list whose SPR part is not `list` (left as it was; the caller logs it); None: not a complete EPR list, or
-// `list` is already whole.
+// A run that entered EPR (`caps` the live list), or heard the list in SPR mode (`listed`, `caps` the EPR_Get_Source_Cap answer).
+// Kept: `list` (the run's start list) became the whole EPR list (w over all of it, cls kept, marked `listed`); Differs: a complete EPR
+// list whose SPR part is not `list` (left as it was; the caller logs it); None: not a complete EPR list, or `list` is already whole
+// (an entered list replaces a listed one, never the reverse).
 enum class EprTake : std::uint8_t { None, Kept, Differs };
-EprTake take_epr(ListTag& list, const pd::SourceCaps& caps);
-// A save without EPR words (a Light run, a PD Spec save) of the list `stored` holds whole: `now` takes the stored words (true).
+EprTake take_epr(ListTag& list, const pd::SourceCaps& caps, bool listed = false);
+// A save of the list `stored` holds whole, without EPR words (a Light run, a PD Spec save) or only listed over a stored entered one:
+// `now` takes the stored words (true).
 bool keep_epr(ListTag& now, const ListTag& stored);
 
 // Best-effort unclamp of a legacy v1 (3 A-clamped) ListTag using the saved Card's APDO ranges and fixed current/power.

@@ -919,6 +919,9 @@
   "922": "[CARD] card %u: EPR list kept from the last run (%u PDOs)\n",
   "923": "[CARD] EPR list kept: %u PDOs, %u W\n",
   "924": "[CARD] EPR list not kept: its SPR part is not the start list\n",
-  "925": "[CARD] EPR list not kept: the run saw %u PDOs, the list keeps %u\n"
+  "925": "[CARD] EPR list not kept: the run saw %u PDOs, the list keeps %u\n",
+  "926": "[CARD] EPR list kept, listed only: %u PDOs, %u W\n",
+  "927": "[CARD] listed EPR list not kept: its SPR part is not the start list\n",
+  "928": "[CARD] listed EPR list not kept: %u PDOs, epr %u, partial %u\n"
  }
 }

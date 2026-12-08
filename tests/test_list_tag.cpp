@@ -354,7 +354,52 @@ static void test_sidecar_v5_carries_the_epr_list() {
     CHECK_EQ(rc::side_decode(std::span<const std::uint8_t>(b).first(n4), fp, sid, d), 0);
 }
 
+// A Light run hears the EPR list in SPR mode (EPR_Get_Source_Cap): kept whole, marked listed only; an entry always wins over it.
+static void test_listed_epr_list() {
+    const auto spr = caps_of(kBaseusSpr, false), eprc = caps_of(kBaseusEpr, true);
+    const rc::ListTag start = list_of_caps(spr, rc::kClsPlain);
+    rc::ListTag l = start;
+    CHECK_EQ(int(rc::take_epr(l, caps_of(kBaseusEpr, true, true), true)), int(rc::EprTake::None));   // partial: never
+    CHECK_EQ(int(rc::take_epr(l, spr, true)), int(rc::EprTake::None));                               // no EPR part
+    CHECK_EQ(int(rc::take_epr(l, eprc, true)), int(rc::EprTake::Kept));
+    CHECK_EQ(l.n, 9); CHECK_EQ(l.w, 140); CHECK_EQ(l.listed, true); CHECK_EQ(l.cls, rc::kClsPlain);
+    CHECK_EQ(rc::list_hash(l), rc::list_hash(start)); CHECK_EQ(l.same_list(start), 1);
+    CHECK_EQ(int(rc::take_epr(l, eprc, true)), int(rc::EprTake::None));   // once listed, kept
+    CHECK_EQ(int(rc::take_epr(l, eprc)), int(rc::EprTake::Kept));         // the run then entered EPR: entered replaces listed
+    CHECK_EQ(l.n, 9); CHECK_EQ(l.listed, false);
+    CHECK_EQ(int(rc::take_epr(l, eprc, true)), int(rc::EprTake::None));   // and listed never replaces entered
+    CHECK_EQ(l.listed, false);
+    rc::ListTag other = list_of_caps(caps_of(std::span<const std::uint32_t>(kBaseusSpr).first(5), false));
+    CHECK_EQ(int(rc::take_epr(other, eprc, true)), int(rc::EprTake::Differs)); CHECK_EQ(other.n, 5); CHECK_EQ(other.listed, false);
+    // the save rules: listed over stored entered keeps the stored; entered over stored listed replaces; SPR over stored listed keeps it
+    rc::ListTag entered = start; rc::take_epr(entered, eprc);
+    rc::ListTag listed = start; rc::take_epr(listed, eprc, true);
+    rc::ListTag now = listed;
+    CHECK_EQ(rc::keep_epr(now, entered), 1); CHECK_EQ(now.listed, false); CHECK_EQ(now.n, 9);
+    now = entered;
+    CHECK_EQ(rc::keep_epr(now, listed), 0); CHECK_EQ(now.listed, false);
+    now = start;
+    CHECK_EQ(rc::keep_epr(now, listed), 1); CHECK_EQ(now.listed, true); CHECK_EQ(now.n, 9);
+    now = listed;
+    CHECK_EQ(rc::keep_epr(now, listed), 0); CHECK_EQ(now.listed, true);
+    // the flag rides the sidecar's spare byte 3 (no version bump); an older sidecar (byte 3 zero) of 9 words reads as entered
+    std::array<std::uint8_t, rc::kSideMaxV4> b{};
+    std::array<std::uint8_t, rc::kSideTail> tail{};
+    std::size_t n = rc::side_encode(0xF9B73CB9u, 7, listed, b, tail);
+    CHECK_EQ(b[0], 5); CHECK_EQ(b[3], 1);
+    std::uint32_t fp = 0, sid = 0; rc::ListTag d;
+    CHECK_EQ(rc::side_decode(std::span<const std::uint8_t>(b).first(n), fp, sid, d), 1);
+    CHECK_EQ(d.n, 9); CHECK_EQ(d.listed, true);
+    CHECK_EQ(rc::side_with_prov(b, n, 0xF9B73CB9u, tail), int(n)); CHECK_EQ(b[3], 1);   // a provenance-only save keeps the flag
+    b[3] = 0;
+    CHECK_EQ(rc::side_decode(std::span<const std::uint8_t>(b).first(n), fp, sid, d), 1); CHECK_EQ(d.listed, false);
+    n = rc::side_encode(0xF9B73CB9u, 7, start, b, tail);
+    b[3] = 1;   // the flag means nothing on an SPR-only list
+    CHECK_EQ(rc::side_decode(std::span<const std::uint8_t>(b).first(n), fp, sid, d), 1); CHECK_EQ(d.listed, false);
+}
+
 int main() {
+    test_listed_epr_list();
     test_warn_lines();
     test_warn_lines_fit_in_the_worst_case();
     test_normalise_masks_flags_and_clamps_current();

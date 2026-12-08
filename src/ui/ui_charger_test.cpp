@@ -921,7 +921,7 @@ void ChargerTestSession::capture_identity() {
     set_ident(pd::IdOut::NotAsked);   // until the probe says otherwise (a run with no Pd unit never asks)
     card_id_ = live_card_identity();
     list_ = live_list(0);   // SPR at the start; take_epr_list() widens it once the run is in EPR
-    epr_differs_ = false;
+    epr_differs_ = epr_info_done_ = false;
 }
 // Out of line: the card under construction is a large local, and LTO inlining it into poll() (it did once the main loop moved
 // to its own unit) put poll()'s frame over the 1 KB budget.
@@ -1133,12 +1133,25 @@ void ChargerTestSession::runner_tick(uint32_t now) {
     take_epr_list();
 }
 // The live list is the whole EPR_Source_Capabilities only while the run is in EPR, and SPR again by the save: kept as it is heard.
+// A list heard in SPR mode (the informational EPR_Get_Source_Cap answer of this attach) is kept marked listed; an entry replaces it.
 void ChargerTestSession::take_epr_list() {
-    if (list_.n > report_card::kSprSlots || epr_differs_) return;
-    switch (report_card::take_epr(list_, fusb302::caps())) {
-    case report_card::EprTake::Kept: K2LOG("[CARD] EPR list kept: %u PDOs, %u W\n", unsigned(list_.n), unsigned(list_.w)); break;
-    case report_card::EprTake::Differs: epr_differs_ = true; K2LOG("[CARD] EPR list not kept: its SPR part is not the start list\n"); break;
-    case report_card::EprTake::None: break;
+    using report_card::EprTake;
+    if ((list_.n <= report_card::kSprSlots || list_.listed) && !epr_differs_) {
+        switch (report_card::take_epr(list_, fusb302::caps())) {
+        case EprTake::Kept: K2LOG("[CARD] EPR list kept: %u PDOs, %u W\n", unsigned(list_.n), unsigned(list_.w)); break;
+        case EprTake::Differs: epr_differs_ = true; K2LOG("[CARD] EPR list not kept: its SPR part is not the start list\n"); break;
+        case EprTake::None: break;
+        }
+    }
+    if (epr_info_done_ || list_.n > report_card::kSprSlots || fusb302::sink_status().epr_info != pd::EprInfo::Got) return;
+    epr_info_done_ = true;
+    const pd::SourceCaps& info = fusb302::epr_info_list();
+    switch (report_card::take_epr(list_, info, true)) {
+    case EprTake::Kept: K2LOG("[CARD] EPR list kept, listed only: %u PDOs, %u W\n", unsigned(list_.n), unsigned(list_.w)); break;
+    case EprTake::Differs: K2LOG("[CARD] listed EPR list not kept: its SPR part is not the start list\n"); break;
+    case EprTake::None:   // a heard list the checks refuse (no EPR part, partial, not an EPR list)
+        K2LOG("[CARD] listed EPR list not kept: %u PDOs, epr %u, partial %u\n", unsigned(info.num_pdos), unsigned(info.epr), unsigned(info.epr_partial));
+        break;
     }
 }
 void ChargerTestSession::poll(uint32_t now) {

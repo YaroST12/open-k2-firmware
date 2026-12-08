@@ -451,7 +451,7 @@ private:
     // One Runner tick (runner_.poll with the Input it reads). Kept out of poll(): inlined there with its Input copy, the Runner's
     // own frame pushed poll() to 1056 B in the K2_PDSTRESS=1 build (over FRAME_MAX).
     [[gnu::noinline]] void runner_tick(uint32_t now);
-    [[gnu::noinline]] void take_epr_list();   // the run entered EPR: list_ becomes the whole EPR list (report_card::take_epr)
+    [[gnu::noinline]] void take_epr_list();   // the run entered EPR or heard its list: list_ becomes the whole EPR list (report_card::take_epr)
     bool request_pending() const;     // the sink engine is still settling the start's own Request
     void ok_event();               // a short OK on the current stage (split from on_event: its frame sits under share_card on the stack's worst path)
     void open_confirmation();      // the first START press: the preview and the confirm window; nothing is touched
@@ -531,6 +531,7 @@ private:
     report_card::Identity card_id_ K2_BSS_ZERO;
     report_card::ListTag list_ K2_BSS_ZERO;   // the list this run saw (card_id_.list points at it for the save); cls filled from the cable at the save
     bool epr_differs_ K2_BSS_INIT(false);      // this run's EPR list did not match its start list (logged once, list_ kept SPR)
+    bool epr_info_done_ K2_BSS_INIT(false);    // this run's SPR-mode EPR list (EPR_Get_Source_Cap answer) was judged (once)
     // The live inputs of the Results grid that are not part of the runner's stored result: the Xiaomi SVID seen on the wire, the
     // Mi auth state and the monitor ceiling. Frozen when the run ends (freeze_facts), so the grid built on every later entry of
     // Results is the one of the run, whatever the charger does afterwards (an unplugged source must not change its rows).
