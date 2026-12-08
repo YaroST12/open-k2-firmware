@@ -237,7 +237,15 @@ var CtGrid = (function () {
   // A run's counts over the remote's rows, and their words in the device's order (pass, fail, caution, listed, skip): pass and fail
   // always, the others when not zero. adv is the tone's alone, never a word.
   // A PD kind the source never offered (result_layout::never_offered, the "No offer" row) is no skip: the device's header leaves it out.
-  function neverOffered(s) { return s.result === "skip" && s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s); }
+  // A Class A charger offers no 20 V: its QC Class B "Class A only" skips are never offered too (never a skip, never a caution).
+  var CLASS_A = "Class A only (12 V max)";
+  function neverOffered(s) { return s.result === "skip" && (s.reason === CLASS_A || (s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s))); }
+  // A finished QC3 Class B ramp of a Class A charger (result_layout.cpp is_class_a_ramp): 20 V and its down leg "Class A only", no level
+  // failed or pending. Its 5 / 12 V passes are plain QC3: the row is one "Class A" word and the best line never names QC3B.
+  function classARamp(xs) {
+    return xs.length > 0 && xs.some(function (s) { return s.result === "skip" && s.reason === CLASS_A; }) &&
+           xs.every(function (s) { return s.result === "pass" || s.result === "skip"; });
+  }
   function tallyOf(rows) {
     var t = tally();
     (rows || []).forEach(function (r, i) { if (!r) return; var s = norm(r, i); if (!neverOffered(s)) count(t, s); });
@@ -504,6 +512,7 @@ var CtGrid = (function () {
         if (opts.absentCell) { row = begin(NAMES[a] || a, key); word(row, "no reply", "dim"); row.chips[0].steps = of(a); return; }
       }
       if (noQc3Plus(a)) { word(begin(NAMES[a] || a, key), "no QC3+", "dim"); return; }
+      if (a === "qc3b" && classARamp(of(a))) { word(begin(NAMES[a] || a, key), "Class A", "dim"); return; }
       if (opts.fold && legacy && skippedOnly(a) && !classAOnly(a)) { skipped[a] = true; return; }
       row = begin(NAMES[a] || a, key);
       legacyRow(row, a);
@@ -699,6 +708,7 @@ var CtGrid = (function () {
       var alg = algOf(s), f = famOf(s, alg);
       if (!f || s.result !== "pass" || REVISIONS[alg] || isSweep(s)) return;
       if (alg === "qc3+" && rows.some(function (x) { return algOf(x) === "qc3+" && x.result === "skip" && x.reason === "no QC3+ response"; })) return;
+      if (alg === "qc3b" && classARamp(rows.filter(function (x) { return algOf(x) === "qc3b"; }))) return;   // plain QC3 levels
       var pd = f === "pd", ma = pd || isHunt(s) ? rankMa(s) : 0;
       var unproven = !pd && !isHunt(s) && (s.detail === FAIL_NO_VOLTAGE || s.detail === FAIL_DETECTED), mv = unproven ? 0 : s.target_mv || 0;
       if (!unproven && !mv) return;

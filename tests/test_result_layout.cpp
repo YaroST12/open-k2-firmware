@@ -1785,6 +1785,53 @@ static void test_class_b_on_a_class_a_charger_reads_neutral() {
     }
     CHECK_EQ(find(l, "QC3B") != nullptr, true);
 }
+// Baseus FH22 (2026-12-08, cards 1 and 2): the real QC3 Class B shape of a Class A charger: 5 V and 12 V pass, 20 V and the down
+// leg skip "Class A only". The row reads one neutral "Class A" word, never amber partial chips (a mode never offered is never caution).
+static std::vector<ct::Step> qc3b_class_a() {
+    std::vector<ct::Step> s{step(A::Qc3ClassB, 5000, V::Pass), step(A::Qc3ClassB, 12000, V::Pass),
+                            step(A::Qc3ClassB, 20000, V::Skip, 0, 0, ct::Reason::ClassAOnly),
+                            step(A::Qc3ClassB, 12000, V::Skip, 0, 0, ct::Reason::ClassAOnly),
+                            step(A::Qc3ClassB, 5000, V::Skip, 0, 0, ct::Reason::ClassAOnly)};
+    for (auto& x : s) x.continuous = true;
+    return s;
+}
+static void test_qc3b_on_a_class_a_charger_reads_one_word() {
+    for (const bool fold : {true, false}) {
+        const auto s = qc3b_class_a();
+        rl::OemNotes o; o.fold = fold;
+        rl::Layout l; rl::build(l, s, o);
+        const rl::Row* r = find(l, "QC3B");
+        CHECK_EQ(r != nullptr, true);
+        CHECK_STR(chips(l, row_of(l, "QC3B")).c_str(), "Class A");
+        for (unsigned i = r->first; i < unsigned(r->first) + r->count; ++i) CHECK_EQ(int(l.tokens[i].tone), int(rl::Tone::Dim));
+        CHECK_EQ(find(l, "Skipped") == nullptr, true);
+    }
+    for (const auto& x : qc3b_class_a())   // the 20 V level and the down leg count as never offered, never as a skip or caution
+        if (x.verdict == V::Skip) { CHECK_EQ(rl::never_offered(x), true); CHECK_STR(rl::verdict_word(x), "NOT OFFERED"); }
+}
+// The best line names QC3 for a Class A charger, never "QC3B 12V".
+static void test_qc3b_class_a_best_line_is_qc3() {
+    auto s = qc3b_class_a();
+    s.insert(s.begin(), step(A::Qc3, 12000, V::Pass));
+    const auto v = summary_of(s);
+    CHECK_EQ(v.size(), 1u);
+    CHECK_STR(v[0].text, "QC3 12V");
+}
+// A failed 5 V or 12 V level is a failure of its own: the row keeps its chips.
+static void test_qc3b_class_a_with_a_failed_level_keeps_chips() {
+    auto s = qc3b_class_a();
+    s[1].verdict = V::Fail; s[1].reason = ct::Reason::Voltage;
+    rl::Layout l; rl::build(l, s);
+    CHECK_EQ(chips(l, row_of(l, "QC3B")) != "Class A", true);
+    CHECK_EQ(std::string(chips(l, row_of(l, "QC3B"))).find("12V") != std::string::npos, true);
+}
+// A QC3 Class B 20 V pass keeps today's chips.
+static void test_qc3b_20v_pass_keeps_chips() {
+    auto s = qc3b_class_a();
+    for (size_t i = 2; i < s.size(); ++i) { s[i].verdict = V::Pass; s[i].reason = ct::Reason::None; }
+    rl::Layout l; rl::build(l, s);
+    CHECK_STR(chips(l, row_of(l, "QC3B")).c_str(), "5V 12V 20V");
+}
 static void test_class_b_pass_reads_as_a_normal_pass() {
     std::vector<ct::Step> s{step(A::Qc2ClassB, 20000, V::Pass)};
     rl::Layout l; rl::build(l, s);
@@ -2422,6 +2469,10 @@ int main() {
     test_ufcs_chips_without_a_mode_stay_volts_only();
     test_summary_ignores_the_baseline_of_a_charger_without_qc3plus();
     test_qc3plus_without_response_reads_no_qc3plus();
+    test_qc3b_on_a_class_a_charger_reads_one_word();
+    test_qc3b_class_a_with_a_failed_level_keeps_chips();
+    test_qc3b_20v_pass_keeps_chips();
+    test_qc3b_class_a_best_line_is_qc3();
     test_a_real_qc3plus_charger_keeps_its_chips();
     test_class_b_on_a_class_a_charger_reads_neutral();
     test_class_b_pass_reads_as_a_normal_pass();

@@ -555,3 +555,23 @@ def test_the_xiaomi_unit_is_one_line_with_the_chain_outcome():
     assert "- Xiaomi: auth skipped (no 0x2717 SVID)" in charger_summary.summarize(_xiaomi_run(1))
     assert "- Xiaomi: auth skipped (no answer)" in charger_summary.summarize(_xiaomi_run(2))
     assert "- Xiaomi: auth skipped (failed at step 3)" in charger_summary.summarize(_xiaomi_run(6))
+
+
+def _qc3b_class_a_run(fail_12v=False):
+    """Baseus FH22 (2026-12-08): QC3 Class B on a Class A charger: 5 / 12 V pass, 20 V and the down leg "Class A only"."""
+    ca = "Class A only (12 V max)"
+    rows = [("pass", 5000, "none"), ("fail" if fail_12v else "pass", 12000, "voltage" if fail_12v else "none"),
+            ("skip", 20000, ca), ("skip", 12000, ca), ("skip", 5000, ca)]
+    steps = [{"protocol": "qc3b", "pos": 0, "result": res, "reason": why, "detail_reason": "none", "target_mv": mv,
+              "measured_mv": mv if res == "pass" else 0, "continuous": True, "raw_pdo": 0, "attempts": 1, "group": "qc3"}
+             for res, mv, why in rows]
+    return {"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": steps}
+
+
+def test_qc3b_on_a_class_a_charger_reads_class_a_not_partial():
+    text = charger_summary.summarize(_qc3b_class_a_run())
+    assert "- QC3B: Class A" in text
+    assert "QC3B: 5V" not in text
+    assert "2 pass, 0 fail, 0 skip" in text   # never offered: no skip, as the K2's Results header
+    bad = charger_summary.summarize(_qc3b_class_a_run(fail_12v=True))
+    assert "- QC3B: 5V ✓, 12V ✗" in bad and "QC3B: Class A" not in bad

@@ -1361,7 +1361,7 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
                 }
                 if (!any) { sel = {false, 0}; any = true; }   // the fixed levels: the PD group
             } else if (r.kind == result_layout::CompactKind::Legacy || r.kind == result_layout::CompactKind::Levels ||
-                       r.kind == result_layout::CompactKind::NoQc3Plus) {
+                       r.kind == result_layout::CompactKind::Word) {
                 using A = charger_test::Algorithm;
                 const A raw = static_cast<A>(r.algo);
                 const A alg = raw == A::Qc2ClassB ? A::Qc2 : raw == A::Qc3ClassB ? A::Qc3

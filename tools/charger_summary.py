@@ -56,10 +56,21 @@ def _run_level(r):
     return r.get("level") or (r.get("selection") or {}).get("run_level") or "medium"
 
 
+CLASS_A = "Class A only (12 V max)"   # a QC Class B level a Class A charger does not offer (Reason::ClassAOnly)
+
+
 def _never_offered(s):
-    """A PD kind the source never offered (result_layout::never_offered): the "No offer" row, no skip on the device."""
+    """A PD kind the source never offered or a Class A charger's QC Class B level (result_layout::never_offered): no skip on the device."""
+    if s["result"] == "skip" and s["reason"] == CLASS_A:
+        return True
     return (s["result"] == "skip" and s["reason"] == "not advertised" and not s["pos"] and not step_label.is_hunt(s)
             and s.get("group") == "pd")
+
+
+def _class_a_ramp(rows):
+    """A finished QC3 Class B ramp of a Class A charger (result_layout is_class_a_ramp): its 5 / 12 V passes are plain QC3."""
+    return (rows[0]["protocol"] == "qc3b" and any(s["result"] == "skip" and s["reason"] == CLASS_A for s in rows)
+            and all(s["result"] in ("pass", "skip") for s in rows))
 
 
 def _caution(s):
@@ -227,6 +238,9 @@ def summarize(r):
             # passed is not partial support, so it is a parenthesis and no ✓ row. The totals above still count it.
             base = " (5V baseline ✓)" if rows[0]["result"] == "pass" else ""
             out.append(f"- {name}: no QC3+{base}")
+            continue
+        if _class_a_ramp(rows):
+            out.append(f"- {step_label.protocol(rows[0])}: Class A")   # one neutral word, as the K2 grid; never partial chips
             continue
         if all(s["result"] == "skip" for s in rows):
             why = _skip_why(rows[0])

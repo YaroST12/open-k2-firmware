@@ -176,24 +176,25 @@ test("a listed-only EPR list reads 140W and says EPR listed only", () => {
 // ---- the Baseus 140W export (tests/fixtures/chargers/baseus-140w) ----------------------------------------------------------
 test("the charger-test counts are the K2's Results header: steps, the never-offered row apart; PD Spec counts checks", () => {
   const f = load("baseus-140w"), e = f.lists[0], st = R.stepTally(e.steps, e.card);
-  assert.deepEqual(st, { pass: 47, caution: 0, fail: 0, skip: 12, listed: 0, none: 1, steps: 60 }, "47 / 0 / 12 as the run reported, SPR AVS not offered");
+  assert.deepEqual(st, { pass: 47, caution: 0, fail: 0, skip: 8, listed: 0, none: 5, steps: 60 },
+                   "47 / 0 / 8: SPR AVS and the four Class A only QC Class B steps not offered");
   const r = R.chargerRow(f);
-  assert.deepEqual(r.test, { pass: 47, caution: 0, fail: 0, skip: 12, unverified: 0 });
+  assert.deepEqual(r.test, { pass: 47, caution: 0, fail: 0, skip: 8, unverified: 0 });
   for (const n of [false, true]) {
     const t = text(R.chargersHtml([{ slug: "baseus-140w", file: f }], { narrow: n }));
-    assert.match(t, /47 steps pass 0 fail 12 skip/, "the unit is in the count");
+    assert.match(t, /47 steps pass 0 fail 8 skip/, "the unit is in the count");
     assert.match(t, /34 checks pass 3 fail 9 skip 2 notes/, "the notes are counted too");
     assert.match(t, n ? /test steps spec checks/i : /charger test steps PD Spec checks/i, "the headers as before (user 2026-12-08)");
   }
   const h = text(R.chargerHtml(f, {}));
-  assert.match(h, /47 pass 0 fail 12 skip 47 steps pass, 0 fail, 12 skipped\. 1 step not run: the charger does not offer that mode/);
+  assert.match(h, /47 pass 0 fail 8 skip 47 steps pass, 0 fail, 8 skipped\. 5 steps not run: the charger does not offer that mode/);
   assert.match(h, /34 pass 3 fail 9 skip 2 note 34 checks pass, 3 fail, 9 skipped, 2 notes/);
   assert.doesNotMatch(h, /as on the K2|Counted in steps/);
   assert.doesNotMatch(h, /\b4 pass 0 fail 5 skip/, "never the group count");
   const rows = R.stepRows(e.steps), avs = rows.filter((x) => x.reason === "not offered");
-  assert.equal(avs.length, 1, "the SPR AVS row reads not offered");
-  assert.equal(avs[0].verdict, "none");
-  assert.equal(rows.filter((x) => x.verdict === "skip").length, 12, "the table's skips are the head's");
+  assert.equal(avs.length, 5, "the SPR AVS row and the Class A only QC Class B rows read not offered");
+  assert.ok(avs.every((x) => x.verdict === "none"));
+  assert.equal(rows.filter((x) => x.verdict === "skip").length, 8, "the table's skips are the head's");
 });
 
 test("the index counts the ports the charger has (the form), its absence dim, never guessed from the lists", () => {
@@ -263,7 +264,7 @@ test("a caution, a capped fail and a deviating sweep count as on the K2; a recor
   assert.equal(st.caution, 1, "the sweep past 100 mV is a caution");
   assert.equal(st.pass, 45);
   const h = R.cardReportHtml(e.card, { cardSteps: e.steps });
-  assert.match(text(h), /45 pass 1 caution 1 fail 12 skip/);
+  assert.match(text(h), /45 pass 1 caution 1 fail 8 skip/);
   assert.match(text(R.cardReportHtml(e.card, {})), /4 groups pass, 0 fail, 5 skipped\. No steps recorded, so groups are counted/);
   const lt = structuredClone(load("baseus-140w").lists[0]);
   lt.steps.filter((s) => s.verdict === 4 && s.reason !== require("../tools/web/k2proto.js").TEST_REASONS.indexOf("not advertised")).slice(0, 2).forEach((s) => { s.reason = require("../tools/web/k2proto.js").TEST_REASONS.indexOf("light run: not asked"); });
