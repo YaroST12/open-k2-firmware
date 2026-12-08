@@ -2101,6 +2101,44 @@ static FamilyPick pick_family(Ui& ui, const char* label) {
     }
     return pick;
 }
+// K2_DUMP: a Deep SCP-only run with the sweep (limits 3.4-11 V): its Results grid and the SCP row's Steps (runs/scp-sweep).
+static void test_scp_sweep_results_scene() {
+    fixture();
+    g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 11000, .min_ma = 1000, .max_ma = 4000, .valid = true};
+    constexpr uint8_t units[] = {uint8_t(ct::Unit::Scp)};
+    Ui ui; ui.init(0); ui.set_rotation(0, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    CHECK_EQ(ui.charger_test_set_units(units), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 900000 && ui.charger_test_busy(); t += 100) {
+        const auto& r = ui.charger_test_results();
+        const ctsweep::Live live = r.sweep_live();
+        if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+        else if (!r.steps().empty() && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+            g_stub.pm.vbus_mv = r.steps()[r.index()].mv;
+        else g_stub.pm.vbus_mv = 5000;
+        ui.tick(t);
+    }
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); };
+    ui.tick(t += 200); calm();
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    unsigned sweeps = 0;
+    for (const auto& s : ui.charger_test_results().steps()) sweeps += ct::is_scp_sweep(s) && s.verdict == ct::Verdict::Pass;
+    CHECK_EQ(sweeps, 1u);
+    top(ui, t); calm();
+    dump_screen("scp_results");
+    const auto scp = pick_family(ui, "SCP");
+    std::printf("[scp-sweep] SCP line %d, %u steps\n", scp.line, scp.count);
+    if (scp.line < 0) return;
+    for (int k = 0; k < scp.line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
+    press(ui, Button::Ok); ui.tick(t += 100); calm();
+    CHECK_EQ(ui.charger_test_stage(), 7);
+    dump_screen("scp_steps");
+    for (int k = 0; k < 5; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
+    dump_screen("scp_steps_sweep");
+}
 // The y of the first list row's top on a family Steps page: the grid header sits above it. The cursor is on the first row, so the focus
 // bar (x 0..2) starts 1 px under that row's top hairline.
 static int family_list_top() {
@@ -8428,6 +8466,7 @@ int main() {
     test_avs_sweep_is_a_selection_bit();
     test_scp_sweep_is_a_selection_bit();
     test_scp_sweep_row_in_the_huawei_entries();
+    test_scp_sweep_results_scene();
     test_avs_sweep_row_follows_the_only_sweep_kind();
     test_the_default_run_is_medium();
     test_level_shows_on_review();

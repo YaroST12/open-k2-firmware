@@ -474,6 +474,13 @@ is turned on; a list past 640 points sweeps fewer parts, the parts from 5 V up f
 bit (older firmware) resumes without sweep rows. Host tests: `test_default_run_sweeps_each_pps_apdo_after_its_checks`,
 `test_pps_sweep_splits_at_5v_by_unit`, `test_default_sweep_on_a_low_latch_source`, `test_self_powered_run_sweeps_from_5v`.
 
+The SCP deep sweep (Deep on, Medium/Light off; Tests list "SCP sweep", `charger-scp-sweep on|off`, `ct_start.py --scp-sweep`)
+is one row after the SCP fixed rows, before the closing 5 V: 4.5 V (or the adapter's listed min when lower) up to the listed
+max, capped by the monitor and the cable, at min(listed max, 3 A), no load, up only, retargets in one kept ACCP session. A point
+the adapter holds at its floor is "set not taken" (counted, skipped), never a fail. Its points live in their own 171-cell record
+(3.0-20.0 V) after the 640 PD points. Host tests: `test_scp_sweep_follows_the_adapter_limits`,
+`test_scp_sweep_placeholder_never_sweeps_blind`, `test_scp_sweep_is_trimmed_by_a_ruled_out_raise`.
+
 Sessions: Legacy (1), Pd (2), Legacy (3), PdLow (4); a session boundary is only a mode change, so a custom order that
 puts PD first, or drops a family, plans fewer or more attaches. The plan still needs the source caps before the PD
 unit: they are taken from caps heard (unacknowledged) during the first Legacy attach, or from the first Pd attach.
