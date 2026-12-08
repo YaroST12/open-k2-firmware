@@ -131,6 +131,7 @@ struct StubState {
     k2::pd::RereadStatus reread_st{};   // fusb302::reread_status(): Idle by default (a VID read before START ends on the next tick)   // fusb302::reread_start(): the Rd-presenting wake (asks counted, refusal settable)
     int reread_take_overs = 0;               // fusb302::reread_take_over(): a tool (PD Stress, twin run) took the re-read's attach over
     std::uint8_t idle_wake_hold = 0;         // fusb302::idle_wake_line(): the Wake sleeping port's Rd hold
+    std::uint8_t floating_cc = 0;            // fusb302::floating_cc(): lines the scan's Rd probe found floating
     std::int32_t open_cc_mv[2] = {-1, -1};   // fusb302::open_cc_mv(): the settled open readings of CC1 / CC2
     int rd_run_changes = 0;
     int rd_pauses = 0;       // rd_for_run_pause(): Rd off that keeps the scanned cable

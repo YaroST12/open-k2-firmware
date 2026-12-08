@@ -1417,6 +1417,7 @@ void sink_vbus(std::int32_t mv) {
     sink().on_vbus(mv, systick::millis());
 }
 std::uint8_t active_cc() { return g_st.active_cc; }
+std::uint8_t floating_cc() { return g_st.float_cc; }
 void set_mi_sink_key(std::uint8_t k) { sink().set_mi_key(k); }
 std::uint8_t mi_sink_key() { return sink().mi_key(); }
 

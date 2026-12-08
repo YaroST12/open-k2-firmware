@@ -331,8 +331,10 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     in.sink_answered = fusb302::over_load_facts().far_pd_message;
     in.self_supply_ma = usb::configured() ? 0 : pd::kSelfSupplyAllowanceMa;   // no USB host: the K2 may run on this VBUS
     // The waiting classifier's input: the passive CC levels and the same passive gate the connection page uses.
-    in.cc1_mv = ctx_.analog ? ctx_.analog->cc1_mv : -1;
-    in.cc2_mv = ctx_.analog ? ctx_.analog->cc2_mv : -1;
+    // A line the scan's Rd probe found floating carries no Rp, whatever its level (CC2 floats at 1.7-3.3 V with nothing plugged in).
+    const std::uint8_t fl = fusb302::floating_cc();
+    in.cc1_mv = ctx_.analog ? ((fl & 1) ? 0 : ctx_.analog->cc1_mv) : -1;
+    in.cc2_mv = ctx_.analog ? ((fl & 2) ? 0 : ctx_.analog->cc2_mv) : -1;
     in.passive = !fusb302::rd_for_run_on() && !fusb302::ra_active() && !fusb302::self_powered() && !link_.inline_mode();
     in.line_held = fusb302::idle_wake_line() != 0 || fusb302::pin_rd() != 0;   // a hold of ours (Wake sleeping port, boot-pinned Rd): not the far ports' own levels
     {   // VBUS this K2 drives itself: the PD trigger (held or mid-negotiation), a fast-charge trigger, or the SuperVOOC trigger
