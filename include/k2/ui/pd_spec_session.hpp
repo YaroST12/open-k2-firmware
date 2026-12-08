@@ -105,10 +105,12 @@ public:
         std::uint8_t start = 0;                // pdspec::StartResult of the last start() call
         std::uint8_t family = 0, item = 0, items = 0, families = 0;
         std::uint8_t fails = 0, passes = 0, skips = 0;
-        std::uint8_t flags = 0;                // bit0: the end-of-run 5 V restore was not confirmed; bit1: waiting for the charger (state reads Idle)
+        std::uint8_t flags = 0;                // bit0: the end-of-run 5 V restore was not confirmed; bit1: waiting for the charger (state reads Idle);
+                                               // bit3: START re-attached the charger to present the cable; bits4-6: why the cable was not presented (kCableWhy*)
         std::uint16_t score = 0, elapsed_s = 0, blob_len = 0;
     };
     Status status(std::uint32_t now_ms) const;
+    static constexpr std::uint8_t kCableWhyNotShown = 7;   // status bits4-6 beyond emkra::Refuse: no such cable / source attached
 
     // The finished run's section on the charger's card (report_card::hw::put_spec): a Done run is saved from poll() once the card store
     // may write (the link quiet; tried for kSaveGiveUpMs), a stopped or faulted one is not (its cells are partial). Pending = waiting for
@@ -167,6 +169,7 @@ private:
     // may_detach (start_waiting: it waits for the re-attach); a spoof that cannot be presented runs as Off does (cable_real), id kCableRefused.
     void present_cable(bool may_detach);
     void cable_real(std::uint8_t id);   // the physical cable's e-marker when one was read, else a 3 A / 20 V one, under this id
+    pdspec::StartResult refuse_cable(bool detached);   // a warm START whose cable cannot be presented: refused, with a toast and the reason
     bool spoofed() const { return cable_id_ >= pdspec::kCable5A && cable_id_ <= pdspec::kCableVendor; }   // an identity this tool presented
     void drop_cable();      // the spoof this tool armed goes off again
     void reattach_if_dark();   // a warm wait ended and the source it re-attached is still dark: the plain Rd attach brings it back (after the Rd-off gap)
@@ -216,6 +219,8 @@ private:
     // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.
     std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(60), cable_v_ K2_BSS_INIT(20);
     bool cable_own_ K2_BSS_ZERO;
+    bool reattach_ K2_BSS_ZERO;                      // this START detached the charger itself to present the cable (status bit3)
+    std::uint8_t cable_why_ K2_BSS_ZERO;             // why the cable was not presented: emkra::Refuse 1..6, kCableWhyNotShown (status bits4-6)
     std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);   // wait_pause_until_: the cable-read window
     pd::RdGap gap_;   // the Rd-off gap before a plain attach: the retry's, the plain wake's, and a dark give-up's (it outlives the wait)
     pd::StartWait wait_;   // the VBUS wait, the scan pace and the one retry (the plain wake stands in for it: mark_retried)

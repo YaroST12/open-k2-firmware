@@ -2272,7 +2272,8 @@ var K2Proto = (function () {
   // ---- PD Spec Check (command 0x5A, docs/PD_SPEC_CHECK.md): status / start / stop / the result blob ----------------------
   // Names in the order of include/k2/pdspec/engine.hpp and result.hpp (tests/test_k2tools.mjs reads both headers and compares).
   var PDSPEC_STATES = ["idle", "running", "finished"];
-  var PDSPEC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list"];
+  var PDSPEC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list", "cable not presented"];
+  var PDSPEC_CABLE_WHY = ["", "inline", "contract", "busy", "pinned-rd", "vconn", "line", "not presented"];   // status flags bits4-6
   var PDSPEC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
                       "no PD contract", "link inline", "run time cap", "source list changed"];
   var PDSPEC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"];
@@ -2382,6 +2383,7 @@ var K2Proto = (function () {
     return { state: p[10] & 4 && p[0] === 0 ? "listwarn" : p[10] & 2 && p[0] === 0 ? "waiting" : pdSpecName(PDSPEC_STATES, p[0]), stop: pdSpecName(PDSPEC_STOPS, p[1]), start: pdSpecName(PDSPEC_STARTS, p[2]),
              family: pdSpecName(PDSPEC_FAMILIES, p[3]), item: p[4], items: p[5], families: p[6], families_text: fams.join(", ") || "none",
              fails: p[7], passes: p[8], skips: p[9], release_unconfirmed: !!(p[10] & 1),
+             reattach: !!(p[10] & 8), cable_refusal: p[10] & 0x70 ? pdSpecName(PDSPEC_CABLE_WHY, p[10] >> 4 & 7) : null,
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };
   }
   function i32(b, i) { return rd32(b, i) | 0; }

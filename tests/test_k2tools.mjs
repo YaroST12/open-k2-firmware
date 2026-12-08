@@ -157,6 +157,10 @@ test("pdspec: the 17-byte status block", () => {
   assert.deepEqual([s.state, s.stop, s.start, s.family, s.item, s.items, s.families], ["running", "running", "ok", "PPS timeout", 4, 9, 0x3F]);
   assert.deepEqual([s.fails, s.passes, s.skips, s.release_unconfirmed, s.score, s.elapsed_s, s.blob_len], [3, 12, 1, true, 300, 90, 832]);
   assert.equal(s.families_text, "Transitions, PPS/AVS, PPS timeout, EPR timeout, Hard Reset, Detach");
+  assert.deepEqual([s.reattach, s.cable_refusal], [false, null]);
+  p[2] = 8; p[10] = 8 | 2 << 4;   // refused after the re-attach: the Ra still saw a contract
+  const r = P.decodePdSpecStatus(p);
+  assert.deepEqual([r.start, r.reattach, r.cable_refusal], ["cable not presented", true, "contract"]);
   assert.throws(() => P.decodePdSpecStatus(new Uint8Array(16)), /too short/);
   // bit1 of flags on an idle block: the START is waiting for the charger (reads "waiting", not a reboot)
   const w = P.decodePdSpecStatus(Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]));

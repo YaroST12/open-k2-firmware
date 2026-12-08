@@ -45,8 +45,8 @@ constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter"
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
 
 // sc::StartResult as the refusal toast (font 16, 25 characters).
-constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load inline: unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list: retry")};
-static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::BadCaps) + 1, "one refusal per StartResult");
+constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load inline: unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list: retry"), K2_P("Spoof not shown")};
+static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::NoCable) + 1, "one refusal per StartResult");
 static_assert(all_fit_p(kRefusal, kSmallAdvPx, kFooterTextPx), "a refusal is wider than the footer line");
 
 // sc::Stop as the Results footer (font 16).
@@ -277,6 +277,7 @@ bool PdSpecPage::start_run() {
         go(ss.list_held() ? Stage::Warning : ss.running() ? Stage::Running : Stage::Waiting);
         return true;
     }
+    if (r == sc::StartResult::NoCable) return false;   // the session's toast names the reason
     say(kRefusal[std::min<std::size_t>(static_cast<std::size_t>(r), std::size(kRefusal) - 1)], kCaution);
     return false;
 }

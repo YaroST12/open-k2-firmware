@@ -155,7 +155,10 @@ PSC_FAM_GROUPS = {"caps": 0x1F00, "transitions": 0x1, "timeouts": 0x4 | 0x8, "ha
 PSC_CABLES = {"default": 0, "off": 1, "3a": 2, "5a": 3, "epr": 4}   # pdspec kPick*; 16 + n = built-in vendor identity n, 64 + n = saved clone n
 PSC_STATES = ["idle", "running", "finished"]
 # Same order as k2::pdspec::StartResult / Stop / Family (include/k2/pdspec/engine.hpp); tests/test_pd_spec.py checks the sync.
-PSC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list"]
+PSC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list",
+              "cable not presented"]
+# Status flags bits4-6: why the picked cable was not presented (emkra::Refuse, then PdSpecSession::kCableWhyNotShown).
+PSC_CABLE_WHY = ["", "inline", "contract", "busy", "pinned-rd", "vconn", "line", "not presented"]
 PSC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
              "no PD contract", "link inline", "run time cap", "source list changed"]
 PSC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"]
@@ -5108,7 +5111,8 @@ def decode_pdspec_status(p):
     """17-byte status block: state stop start family item items families fails passes skips flags (u8), score u16 (penalty points,
     0 = ideal), elapsed_s u16, blob_len u16. flags bit0: the end-of-run return to 5 V was not confirmed; bit1: the START is waiting for the
     charger's caps (the state then reads "waiting"; a refusal after the wait shows as idle with the start byte); bit2: the START is held at
-    the list warning (the charger lists other PDOs than its card's last run; the state reads "listwarn" until it is continued or cancelled)."""
+    the list warning (the charger lists other PDOs than its card's last run; the state reads "listwarn" until it is continued or cancelled);
+    bit3: the START detached the attached charger itself to present the picked cable; bits4-6: why that cable was not presented."""
     _need(p, 17, "pd-spec status")
     u16 = lambda o: p[o] | p[o + 1] << 8
     fam = p[3]
@@ -5116,6 +5120,7 @@ def decode_pdspec_status(p):
             "start": _name_of(PSC_STARTS, p[2]), "family": _name_of(PSC_FAMILIES, fam), "item": p[4], "items": p[5], "families": p[6],
             "families_text": ", ".join(f for i, f in enumerate(PSC_FAMILIES) if p[6] >> i & 1) or "none",
             "fails": p[7], "passes": p[8], "skips": p[9], "release_unconfirmed": bool(p[10] & 1),
+            "reattach": bool(p[10] & 8), "cable_refusal": _name_of(PSC_CABLE_WHY, p[10] >> 4 & 7) if p[10] & 0x70 else None,
             "score": u16(11), "elapsed_s": u16(13), "blob_len": u16(15)}
 
 
@@ -5222,6 +5227,10 @@ def render_pdspec(r):
             head += f", stop: {s['stop']}"
         if s["start"] != "ok":
             head += f", last start refused: {s['start']}"
+        if s.get("reattach"):
+            head += ", re-attached the charger to present the cable"
+        if s.get("cable_refusal"):
+            head += f", cable not presented: {s['cable_refusal']}"
         out = (head + f"; families {s['families_text']}; {s['passes']}P {s['fails']}F {s['skips']}S, "
                f"score {s['score']} (0 = ideal), {s['elapsed_s']} s")
         if s["release_unconfirmed"]:

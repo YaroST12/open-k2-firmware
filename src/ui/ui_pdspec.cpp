@@ -28,6 +28,12 @@ namespace k2 {
 
 namespace sc = pdspec;
 
+namespace {
+constexpr const char* kReattachToast = K2_P("Re-attaching to show cable");
+constexpr const char* kNotAskedToast = K2_P("Cable not asked. Run as Off");
+static_assert(fits_px_p(kLabelAdv, kReattachToast, kToastTextPx) && fits_px_p(kLabelAdv, kNotAskedToast, kToastTextPx), "a PD Spec toast must fit");
+}  // namespace
+
 // The Deep section's family mask and cell list must follow the engine: the mask selects exactly the families whose checks the cells
 // list (plus the Source reset observer, owned by no family).
 namespace {
@@ -181,6 +187,7 @@ void PdSpecSession::present_cable(bool may_detach) {
     else c.seq = static_cast<std::uint16_t>(pick - sc::kPickBuiltin);
     if (!ctcable::valid(c) || (!may_detach && !fusb302::ra_active())) {
         K2LOG("[PDSPEC] cable not presented: %s\n", ctcable::valid(c) ? K2_P("source attached") : K2_P("no such cable"));
+        cable_why_ = kCableWhyNotShown;
         cable_real(sc::kCableRefused);
         return;
     }
@@ -190,10 +197,13 @@ void PdSpecSession::present_cable(bool may_detach) {
     const auto r = ctx_.cables.present(c, f, name, already, ra_ok);
     if (r != CableIdentityList::ArmErr::Ok || !ra_ok) {
         K2LOG("[PDSPEC] cable not presented: %u\n", unsigned(ra_ok ? unsigned(r) : 9u));
+        const emkra::Refuse ra = fusb302::ra_refusal();
+        cable_why_ = ra_ok || ra == emkra::Refuse::None ? kCableWhyNotShown : static_cast<std::uint8_t>(ra);
         cable_real(sc::kCableRefused);
         return;
     }
     cable_own_ = !already;
+    cable_why_ = 0;
     fusb302::ra_run_own();   // the Ra mode survives the run's Hard Reset and re-attach (the twin does the same)
     cable_id_ = pick == sc::kPick5A ? sc::kCable5A : pick == sc::kPickEpr ? sc::kCableEpr : sc::kCableVendor;
     cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_ma / 50, 255));
@@ -322,6 +332,8 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
         return sc::StartResult::Ok;
     }
     if (waiting_) return sc::StartResult::Running;
+    reattach_ = false;
+    cable_why_ = 0;
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
     const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
     if (!cold) {
@@ -333,8 +345,17 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
                                                                                                                    : start(families, now_ms, opts);
         }
         present_cable(true);
-        if (!spoofed())   // not presented (a refused Ra mode); an armed Tools spoof counts: its Ra detaches too
-            return list_hold(cable_cls_, families, opts, false) ? sc::StartResult::Ok : start(families, now_ms, opts);
+        // A contract the K2 does not hold itself (`pd attach`, a lab hold) or a re-read keeps the Ra off: the K2 detaches the charger
+        // (Rd off, it drops to 0 V), then arms the Ra and the spoof on the open line, and the wait below attaches it fresh.
+        const auto why = static_cast<emkra::Refuse>(cable_why_);
+        const bool detached = !spoofed() && (why == emkra::Refuse::Contract || why == emkra::Refuse::Busy) && fusb302::cc_detach();
+        if (detached) {
+            K2LOG("[PDSPEC] warm start: %s, K2 detaches to present the cable\n", emkra::refuse_name(why));
+            present_cable(true);
+        }
+        if (!spoofed()) return refuse_cable(detached);   // never a silent run without the picked cable
+        reattach_ = true;   // the Ra's own detach or the one above: either way the charger is attached fresh
+        ctx_.toast.show(FooterTone::Info, kReattachToast, now_ms);
     } else {
         // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
         if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
@@ -460,7 +481,25 @@ void PdSpecSession::wait_restart(std::uint32_t now) {
 void PdSpecSession::cable_refused() {
     drop_cable();
     cable_real(sc::kCableRefused);
+    cable_why_ = kCableWhyNotShown;
     wake_ = Wake::None;
+    ctx_.toast.show(FooterTone::Caution, kNotAskedToast, systick::millis());
+}
+
+// A warm START whose cable cannot be presented is refused (the user rule: never a run that silently lost its cable). A charger the K2
+// detached for it gets the plain attach back after the gap, as a dark give-up does.
+sc::StartResult PdSpecSession::refuse_cable(bool detached) {
+    const auto why = static_cast<emkra::Refuse>(cable_why_ <= std::uint8_t(emkra::Refuse::Line) ? cable_why_ : 0);
+    K2LOG("[PDSPEC] start refused: cable not presented (%s)\n", why == emkra::Refuse::None ? K2_P("identity") : emkra::refuse_name(why));
+    drop_cable();
+    if (detached) {
+        fusb302::rd_for_run_pause();
+        gap_.arm();
+    }
+    ctx_.toast.show(FooterTone::Caution, emkra::spoof_not_shown(why), systick::millis());
+    reattach_ = detached;   // status bit3: the charger was taken off its Rd for this START
+    last_start_ = static_cast<std::uint8_t>(sc::StartResult::NoCable);
+    return sc::StartResult::NoCable;
 }
 
 // The source is back at 5 V after the plain wake and has not seen the presented cable: arm the Ra on the attached source (a detach would
@@ -649,6 +688,11 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
         drop_cable();
     } else {
         run_no_++;
+        // Every run that lost its picked cable says so (a self-powered K2, a cold START's refused Ra); a toast already up keeps its words.
+        if (cable_id_ == sc::kCableRefused && !ctx_.toast.active(now_ms)) {
+            const auto why = static_cast<emkra::Refuse>(cable_why_ <= std::uint8_t(emkra::Refuse::Line) ? cable_why_ : 0);
+            ctx_.toast.show(FooterTone::Caution, emkra::spoof_not_shown(why), now_ms);
+        }
         const sc::Levels& L = engine_->levels();
         // (The move count is the host's to work out from the caps: sc::family_moves; not computed here, for the flash budget.)
         K2LOG("[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u cap_mv=%u\n", unsigned(engine_->families()),
@@ -794,8 +838,10 @@ std::uint16_t PdSpecSession::blob_len() const {
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
     s.start = last_start_;
-    if (warn_hold_) { s.flags = 6; return s; }   // a wait (bit1) held at the list warning (bit2)
-    if (waiting_) { s.flags = 2; return s; }   // the wait is no run, and the result of an earlier one is not this START's
+    const auto cf = static_cast<std::uint8_t>((reattach_ ? 8u : 0u) | (cable_why_ & 7u) << 4);   // bit3 re-attached, bits4-6 the cable's refusal
+    if (warn_hold_) { s.flags = 6 | cf; return s; }   // a wait (bit1) held at the list warning (bit2)
+    if (waiting_) { s.flags = 2 | cf; return s; }   // the wait is no run, and the result of an earlier one is not this START's
+    s.flags = cf;
     if (!started()) return s;
     const sc::Engine& e = *engine_;
     s.state = e.running() ? State::Running : State::Finished;
@@ -813,7 +859,7 @@ PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
             case sc::Verdict::Unverified: break;   // in none of the three: the remote reads the blob for those
         }
     }
-    s.flags = e.release_unconfirmed() ? 1 : 0;
+    s.flags = static_cast<std::uint8_t>(cf | (e.release_unconfirmed() ? 1 : 0));
     s.score = e.score();
     s.elapsed_s = static_cast<std::uint16_t>(std::min<std::uint32_t>(e.elapsed_ms(now_ms) / 1000, 0xFFFF));
     s.blob_len = blob_len();
