@@ -47,7 +47,7 @@ OUT_DIR = os.path.join(ROOT, "docs", "charger-tests")
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
 # The user's facts: one rule set with tools/web/chargerfile.js (metaErrors, applyMeta, LINK, photoType); the messages match.
-PORTS = ("Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other")
+PORT_MAX = 40   # the port tested: free text, one line
 META = {"brand": 40, "model": 80, "model_no": 40, "version": 60, "link": 300}
 LIST_META = {"other_ports_what": 160, "cable_used": 160, "notes": 400}
 PHOTO_RE = re.compile(r"^label\.(png|jpg|webp)$")
@@ -144,8 +144,7 @@ def meta_errors(data):
                     text(v, k, META[k], f"{at}.variant")
                 if isinstance(v.get("link"), str) and not LINK_RE.match(v["link"]):
                     errs.append(f"{at}.variant.link: not an https link")
-        if lm.get("port") is not None and lm["port"] not in PORTS:
-            errs.append(f"{at}.port: not one of {', '.join(PORTS)}")
+        text(lm, "port", PORT_MAX, at)
         if lm.get("other_ports") is not None and not isinstance(lm["other_ports"], bool):
             errs.append(f"{at}.other_ports: not true or false")
         for k, n in LIST_META.items():
@@ -367,7 +366,7 @@ def build_parser():
     g.add_argument("--ports", help="the ports on the charger: 2C1A (USB-C then USB-A) or a count; needed with --brand / --model")
     g.add_argument("--photo", help="a label photo (PNG, JPEG or WebP, at most 2 MB), stored as label.<ext> beside the file")
     g = p.add_argument_group("this list's test")
-    g.add_argument("--port", choices=PORTS)
+    g.add_argument("--port", help="the port tested, as printed on the charger: C1, \"USB-A 2\", \"Single port\"")
     g.add_argument("--other-ports", help="'no', or which other ports were loaded and with what: \"A1 phone\"")
     g.add_argument("--cable-used")
     g.add_argument("--notes")

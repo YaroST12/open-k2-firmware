@@ -9,25 +9,20 @@ body:
   - type: markdown
     attributes:
       value: |
-        PD chargers, Deep runs only: the chargers page takes a USB PD charger whose card's latest run is a Deep charger test
-        (Light and Medium runs and chargers with no USB PD are refused for now).
-        On the dashboard, open the card in the Charger library and press **Publish**: it saves the charger file and opens this form.
-        Drop that file into the box below and tell what the K2 cannot know: the charger's real name, its ports, the port you tested,
-        the cable. Publish asks each list's setup; the fields below fill only what the file leaves out.
+        USB PD chargers, Deep runs only. On the dashboard, open the card in the Charger library and press **Publish**:
+        it saves the charger file, copies its text and opens this form. Paste the text below (or drop the .json file).
         A bot checks it and comments a preview; a maintainer publishes it.
   - type: textarea
     id: file
     attributes:
       label: Charger file
-      description: The .json file the Publish button saved (one file).
-      placeholder: Drop the .json file here.
+      placeholder: Paste the file's text, or drop the .json file here.
     validations:
       required: true
   - type: input
     id: brand
     attributes:
       label: Brand
-      description: As printed on the charger.
       placeholder: Baseus
     validations:
       required: true
@@ -35,7 +30,6 @@ body:
     id: model
     attributes:
       label: Model name
-      description: The product name, not what the K2 calls it.
       placeholder: EnerFill FH22 2C1A 140W
     validations:
       required: true
@@ -43,7 +37,6 @@ body:
     id: ports
     attributes:
       label: Ports on the charger
-      description: How many ports it has, USB-C then USB-A (2C1A = two USB-C, one USB-A), or just a number.
       placeholder: 2C1A
     validations:
       required: true
@@ -51,7 +44,6 @@ body:
     id: model_no
     attributes:
       label: Model number
-      description: Optional. The model number on the label.
       placeholder: E01255
     validations:
       required: false
@@ -59,23 +51,13 @@ body:
     id: version
     attributes:
       label: Hardware / firmware version
-      description: Optional. A version printed on it.
     validations:
       required: false
-  - type: dropdown
+  - type: input
     id: port
     attributes:
       label: Port tested
-      description: The port the K2 was plugged into.
-      options:
-        - Single port
-        - C1
-        - C2
-        - C3
-        - C4
-        - A1
-        - A2
-        - Other
+      placeholder: C1
     validations:
       required: true
   - type: dropdown
@@ -91,7 +73,6 @@ body:
     id: other_ports_what
     attributes:
       label: Which other ports, and what was on them
-      description: Only when other ports were loaded.
       placeholder: A1 phone
     validations:
       required: false
@@ -99,7 +80,6 @@ body:
     id: cable_used
     attributes:
       label: Cable used
-      description: Optional. The cable between the charger and the K2.
       placeholder: Anker 240W USB-C (EPR 5A 50V)
     validations:
       required: false
@@ -107,20 +87,19 @@ body:
     id: link
     attributes:
       label: Link
-      description: Optional. The maker's page or a store page (https).
+      placeholder: https://
     validations:
       required: false
   - type: textarea
     id: photo
     attributes:
       label: Label photo
-      description: Optional. Drop one photo of the charger's label (PNG, JPEG or WebP, at most 2 MB).
+      placeholder: Drop one photo of the label (PNG, JPEG or WebP, at most 2 MB).
     validations:
       required: false
   - type: textarea
     id: notes
     attributes:
       label: Notes
-      description: Optional. Anything unusual about this test.
     validations:
       required: false

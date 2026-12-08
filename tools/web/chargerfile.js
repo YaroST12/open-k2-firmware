@@ -33,7 +33,7 @@ var K2ChargerFile = (function () {
     return t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "card-" + ((card && card.no) || 0);
   }
   // ---- the user's facts (the issue form, the host export's flags) ----------------------------------------------------------------
-  var PORTS = ["Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other"];
+  var PORT_MAX = 40;   // the port tested: free text, one line (user 2026-12-08: "C1", "USB-A 2", "Single port")
   var META = { brand: 40, model: 80, model_no: 40, version: 60, link: 300 }, LIST_META = { other_ports_what: 160, cable_used: 160, notes: 400 };
   var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024, VARIANT = ["version", "model_no", "link"];
   // The ports the charger has (user 2026-12-08): a count ("3") or USB-C then USB-A ports ("2C1A", "4C", "1A"). One rule with Python.
@@ -118,7 +118,7 @@ var K2ChargerFile = (function () {
           if (typeof lm.variant.link === "string" && linkError(lm.variant.link)) errs.push(at + ".variant.link: " + linkError(lm.variant.link));
         }
       }
-      if (lm.port !== undefined && lm.port !== null && PORTS.indexOf(lm.port) < 0) errs.push(at + ".port: not one of " + PORTS.join(", "));
+      text(lm, "port", PORT_MAX, at);
       if (lm.other_ports !== undefined && lm.other_ports !== null && typeof lm.other_ports !== "boolean") errs.push(at + ".other_ports: not true or false");
       Object.keys(LIST_META).forEach(function (k) { text(lm, k, LIST_META[k], at, k === "notes"); });
       if (lm.other_ports === true && !lm.other_ports_what) errs.push(at + ".other_ports_what: say which other ports were loaded");
@@ -508,7 +508,7 @@ var K2ChargerFile = (function () {
   return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
-           PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
+           PORT_MAX: PORT_MAX, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
            metaErrors: metaErrors, levelError: levelError, publishError: publishError, publishErrors: publishErrors, DEEP_ONLY: DEEP_ONLY, PD_ONLY: PD_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
            SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes, setupKey: setupKey, inheritSetup: inheritSetup };
 })();

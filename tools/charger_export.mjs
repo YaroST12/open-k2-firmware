@@ -42,7 +42,6 @@ export function main(argv, out = console) {
   }
   if (!a.file) { out.error(USAGE); return 2; }
   if (a.slug !== null && !F.SLUG.test(a.slug)) { out.error("a slug is lower-case letters, digits and single dashes: baseus-140w"); return 2; }
-  if (a.lm.port !== undefined && F.PORTS.indexOf(a.lm.port) < 0) { out.error("--port: one of " + F.PORTS.join(", ")); return 2; }
   let photo = null;
   if (a.photo) {
     try {

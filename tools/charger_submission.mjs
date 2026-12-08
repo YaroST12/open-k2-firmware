@@ -42,6 +42,13 @@ export function attachments(body, repo) {
   return out;
 }
 
+// The Charger file field's pasted text (Publish copies it inside a json code block; bare text works too), or null when it holds no pasted file
+// (a dropped .json attachment, or nothing).
+export function pasted(field) {
+  const s = String(field || "").trim().replace(/^```[\w-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```$/, "$1").trim();
+  return s.startsWith("{") ? Buffer.from(s, "utf8") : null;
+}
+
 // ---- the issue form (.github/ISSUE_TEMPLATE/add-charger.yml): GitHub writes each field as "### <label>", a blank line, the value;
 // an empty optional field reads "_No response_" -----------------------------------------------------------------------------------
 export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Model name"], ["ports", "Ports on the charger"], ["model_no", "Model number"],
@@ -125,7 +132,7 @@ export function check(buf, root, facts = null, photo = null) {
   const fileSha = hash(buf), sha = submissionSha(fileSha, facts, photo);
   const pre = facts ? facts.errors : [];   // the form's errors and the file's, said together
   let sub;
-  try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: pre.concat(["the attachment is not JSON"]) }; }
+  try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: pre.concat(["the charger file is not JSON"]) }; }
   const errors = pre.concat(F.validate(sub));
   if (errors.length) return { ok: false, sha, errors };
   // the charger's facts from the form; the list facts fill only what a list lacks (the dashboard's Publish asks each list's setup)
@@ -346,11 +353,13 @@ export async function run(w) {
   } else if (ev.action !== "opened" && ev.action !== "edited") return { skip: "not opened or edited" };
 
   const form = parseForm(issue.body), facts = formFacts(form);
-  const urls = attachments(issue.body, w.repo).filter((u) => /\.json$/i.test(u));
-  let c, buf = null, photo = null;
-  if (urls.length !== 1) c = { ok: false, sha: null, errors: [urls.length ? "attach one charger file, not " + urls.length : "no .json attachment in the issue"] };
+  // the file pasted into its field, else exactly one .json attachment anywhere in the issue
+  const paste = pasted(form.fields.file), urls = paste ? [] : attachments(issue.body, w.repo).filter((u) => /\.json$/i.test(u));
+  let c, buf = paste, photo = null;
+  if (!paste && urls.length !== 1)
+    c = { ok: false, sha: null, errors: [urls.length ? "attach one charger file, not " + urls.length : "no charger file: paste its text or attach the .json file"] };
   else {
-    try { buf = await w.download(urls[0]); } catch (e) { c = { ok: false, sha: null, errors: [e.message] }; }
+    if (!paste) try { buf = await w.download(urls[0]); } catch (e) { c = { ok: false, sha: null, errors: [e.message] }; }
     if (buf && facts.photo && !facts.errors.length) {
       let p = null;
       try { p = checkPhoto(await w.download(facts.photo, PHOTO_MAX + 1)); } catch (e) { p = "the label photo did not download: " + e.message; }
@@ -370,7 +379,7 @@ export async function run(w) {
   const want = approvedSha(await allComments(w.api, no));
   if (!c.ok || !want || c.sha !== want) {
     await say(MARK + "refused -->\nNot published: " + (!c.ok ? "the file does not pass the checks (see the preview)." : !want ?
-      "no valid preview of this file yet." : "the attached file is not the one the last preview showed. Remove and re-add the label after the new preview."));
+      "no valid preview of this file yet." : "the charger file is not the one the last preview showed. Remove and re-add the label after the new preview."));
     return { committed: false };
   }
   // Merge on the latest main and push; a push that loses a race fetches and merges again.

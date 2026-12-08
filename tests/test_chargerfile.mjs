@@ -357,7 +357,8 @@ test("the validator takes the facts and refuses a bad one; an old file without t
   bad(Object.assign(plain(b), { meta: { brand: "B" } }), /brand and model are needed/);
   bad(Object.assign(plain(b), { meta: Object.assign({}, b.meta, { link: "data:text/html,x" }) }), /link: not an https link/);
   bad(Object.assign(plain(b), { meta: Object.assign({}, b.meta, { photo: "label.svg" }) }), /photo: not label/);
-  const l = plain(b); l.lists[0].meta.port = "USB"; bad(l, /port: not one of/);
+  const l = plain(b); l.lists[0].meta.port = "x".repeat(41); bad(l, /port: not a text of 1 to 40/);
+  const l2 = plain(b); l2.lists[0].meta.port = "C1\nA1"; bad(l2, /port: holds control characters/);
   assert.equal(F.photoType(Uint8Array.from(readFileSync(new URL("./fixtures/chargers/baseus-140w/label.png", import.meta.url)))), "png");
   assert.equal(F.photoType(Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0, 0, 0, 0, 0, 0])), null);
   assert.equal(F.baseOf(b), "baseus-enerfill-fh22-2c1a-140w");
@@ -396,10 +397,10 @@ test("charger_export.mjs writes the flags as the page reads them, names the fold
     assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--link", "javascript:x"], say), 1);
     assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--ports", "2X"], say), 1);
     assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Other", "--model", "One"], say), 1);
-    assert.equal(exportMain([saved, "--out-dir", out, "--port", "C7"], say), 2);
+    assert.equal(exportMain([saved, "--out-dir", out, "--port", "x".repeat(41)], say), 1);
     assert.equal(exportMain([saved, "--out-dir", out, "--other-ports", "yes"], say), 2);
     assert.equal(exportMain([saved, "--out-dir", out, "--photo", saved], say), 2);
-    assert.match(errs.join("\n"), /link: not an https link[\s\S]*ports: not a count[\s\S]*ports: needed[\s\S]*--port[\s\S]*--other-ports[\s\S]*not a PNG/);
+    assert.match(errs.join("\n"), /link: not an https link[\s\S]*ports: not a count[\s\S]*ports: needed[\s\S]*port: not a text of 1 to 40[\s\S]*--other-ports[\s\S]*not a PNG/);
     assert.ok(!existsSync(path.join(out, "other-one")), "a name without the ports writes nothing");
     const f2 = JSON.parse(readFileSync(path.join(out, named, "charger.json"), "utf8"));
     assert.deepEqual(f2, f, "a refused run writes nothing");

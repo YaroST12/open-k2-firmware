@@ -16,8 +16,9 @@ file cannot slip through (the rule: `tools/charger_rules.py`, `chargerfile.js` `
 Add or refresh a list right after its Deep charger test (and PD Spec run) on the K2. Two tools write these files, with the same rules:
 
 - **Users (no Python):** on the dashboard (k2.html, WebUSB), open the card in the Charger library and press **Publish**. It saves
-  `<slug>-card<no>.json` (with the list's test setup it asks: port, other ports, cable, notes) and opens a prefilled "Add
-  charger" issue; drop the file into it and give the brand, model and ports on the charger. The charger-submission workflow
+  `<slug>-card<no>.json` (with the list's test setup it asks: port as free text, other ports, cable, notes), copies its text
+  (COPY FILE when the browser refuses) and opens a prefilled "Add charger" issue; paste the text into its Charger file box (or
+  drop the .json file there) and give the brand, model and ports on the charger. The charger-submission workflow
   comments a preview (or the errors); a maintainer's `approved` label merges it into main and the site rebuilds.
   `node tools/charger_export.mjs <saved.json>` does the same merge locally. Both use `tools/web/chargerfile.js`.
 - **Hosts and agents with a K2 on USB:** `python3 tools/charger_export.py <card no> --brand B --model M --ports 2C1A`

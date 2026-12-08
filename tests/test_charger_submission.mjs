@@ -102,7 +102,7 @@ test("opened: a preview comment with the facts and the file's sha256, nothing wr
 
 test("a bad file, no file, two files: an error comment", async () => {
   const r = repo("bad"), evil = Buffer.from(JSON.stringify({ format: 2, lists: [{ card: { name: "<script>@x" } }] }));
-  const cases = [[URL1, { [URL1]: evil }, /cannot be published/], ["no link", {}, /no .json attachment/],
+  const cases = [[URL1, { [URL1]: evil }, /cannot be published/], ["no link", {}, /no charger file: paste its text or attach/],
                  [URL1 + " https://github.com/user-attachments/files/124/b.json", {}, /attach one charger file, not 2/],
                  [URL1, { [URL1]: Buffer.from("{not json") }, /not JSON/], [URL1, {}, /did not download/]];
   for (const [body, files, re] of cases) {
@@ -116,6 +116,21 @@ test("a bad file, no file, two files: an error comment", async () => {
 
 // User 2026-12-08: the brand + model typed in the form decide the folder, never the PDO list: the same name is one folder whatever
 // lists come (added or replaced by fingerprint + identity), another name with the same lists gets its own.
+test("a pasted file: the field's json block (or bare text) is the file, no download; text that is not JSON says so", async () => {
+  const r = repo("paste"), text = String(fx("bench-100w")).trim();
+  for (const body of ["```json\n" + text + "\n```", text, JSON.stringify(JSON.parse(text))]) {
+    const w = world(r.dir, {});
+    const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(body)), sender: { login: "a" } } }));
+    assert.equal(out.preview, true, said(w)[0]);
+  }
+  const w = world(r.dir, {});
+  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form("```json\n{not json\n```")), sender: { login: "a" } } }));
+  assert.equal(out.preview, false);
+  assert.match(said(w)[0], /charger file is not JSON/);
+  assert.equal(S.pasted("[bench.json](" + URL1 + ")"), null);
+  assert.equal(S.pasted(""), null);
+});
+
 test("the same brand + model is one folder whatever its lists; another name its own", async () => {
   const r = repo("other"), b = JSON.parse(fx("bench-100w"));
   const twin = (fp, no) => {   // a charger titled like the published desk-65w (sid 99), one list
@@ -329,7 +344,7 @@ test("hostile input in every field: refused with the form's label, nothing writt
   const cases = [
     [{ brand: long(40) }, /Brand: not a text of 1 to 40/], [{ brand: ctl }, /Brand: holds control characters/],
     [{ model: long(80) }, /Model name: not a text/], [{ model_no: ctl }, /Model number: holds control/], [{ version: long(60) }, /version: not a text/],
-    [{ port: "C9" }, /Port tested: not one of/], [{ port: "C1\nA1" }, /Port tested: not one of/],
+    [{ port: "x".repeat(41) }, /Port tested: not a text of 1 to 40/], [{ port: "C1" + String.fromCharCode(7) }, /Port tested: holds control/],
     [{ other_ports: "Maybe" }, /Other ports loaded during the test: not No or Yes/],
     [{ other_ports: "Yes" }, /Which other ports, and what was on them: say which/],
     [{ other_ports_what: "A1 phone" }, /given, but other ports are not marked loaded/],
@@ -484,12 +499,12 @@ test("the name picks the folder: a new name a new folder, a model number elsewhe
   assert.match(await pub(other, { brand: "Acme", model: "Brick 140W" }), /docs\/charger-tests\/acme-brick-140w\/charger\.json`, new file/);
 });
 
-test("the issue form and the parser agree: every label and id, the port options, No / Yes as text", () => {
+test("the issue form and the parser agree: every label and id, the port as text, No / Yes as text", () => {
   const yml = readFileSync(path.join(root, ".github/ISSUE_TEMPLATE/add-charger.yml"), "utf8");
   const fields = [...yml.matchAll(/^ {4}id: (\w+)\n {4}attributes:\n {6}label: (.+)$/gm)].map((m) => [m[1], m[2].trim()]);
   assert.deepEqual(fields, S.FORM, "add-charger.yml ids and labels are tools/charger_submission.mjs FORM, in order");
   const opts = (id) => yml.split(/\n  - type: /).find((b) => b.includes("id: " + id + "\n")).match(/^ {8}- (.+)$/gm).map((l) => l.replace(/^ {8}- /, ""));
-  assert.deepEqual(opts("port"), F.PORTS);
+  assert.ok(yml.split(/\n  - type: /).some((b) => /^input\n {4}id: port\n/.test(b)), "the port tested is free text");
   assert.deepEqual(opts("other_ports"), ['"No"', '"Yes"'], "quoted: YAML would read No / Yes as booleans");
   assert.ok(fields.some(([id]) => id === "cable_used"), "the Publish prefill's field");
 });

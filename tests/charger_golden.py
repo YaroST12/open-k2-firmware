@@ -88,7 +88,7 @@ def _golden(t, tps):
     mc("the form replaces, the photo stays", b, {"brand": "Baseus", "model": "FH22 140W"}, {"port": "A1", "other_ports": False}, True, None)
     mc("other fingerprints untouched", f0, None, {"port": "C2"}, False, ["0BADF00D"])
     bad = {"format": 2, "meta": {"brand": "x" * 41, "model": "M\x07", "link": "https://user:pw@example.com", "photo": "../x.png", "ports": "2A1C", "extra": 1},
-           "lists": [dict(e0, meta={"port": "C9", "other_ports": "yes", "other_ports_what": "", "notes": "a\tb", "cable_used": 5, "x": 1})]}
+           "lists": [dict(e0, meta={"port": "C1\nA1", "other_ports": "yes", "other_ports_what": "", "notes": "a\tb", "cable_used": 5, "x": 1})]}
     meta.append({"name": "hostile", "file": bad, "errors": ce.meta_errors(bad)})
     nobrand = {"format": 2, "meta": {"model": "M"}, "lists": [dict(e0, meta={"other_ports": False, "other_ports_what": "A1"})]}
     meta.append({"name": "no brand", "file": nobrand, "errors": ce.meta_errors(nobrand), "submit": ce.submit_errors(nobrand)})
