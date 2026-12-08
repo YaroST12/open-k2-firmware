@@ -314,7 +314,8 @@
 .k-body .k-shd-r { text-transform: none; letter-spacing: 0; }
 .k-body .k-pad > .k-kv { font-size: 14px; }
 .k-kv2 { font-size: 16px; border-bottom: 0; }
-.k-kv2 .k-kv-row { display: grid; grid-template-columns: minmax(0, 32%) minmax(0, 1fr); gap: 0; padding: 0; min-height: 32px; align-items: center; }
+/* the key column never narrower than its key (UNCONSTRAINED ran into its value at 960 px) */
+.k-kv2 .k-kv-row { display: grid; grid-template-columns: minmax(max-content, 32%) minmax(0, 1fr); gap: 0; padding: 0; min-height: 32px; align-items: center; }
 .k-kv2 .k-kv-k { padding: 0 12px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
 .k-kv2 .k-kv-v { padding: 0 12px; text-align: left; }
 .k-kv2 .k-kv-row:first-child { border-top: 1px solid var(--k-rule); }
@@ -422,6 +423,11 @@ a.k-it.k-cur:not(.k-nw), .k-it[data-item].k-cur:not(.k-nw) {
 .k-vals.k-nb-vals > div .k-un { font-size: 16px; }
 .k-acts { display: grid; grid-template-columns: repeat(var(--k-n, 2), minmax(0, 1fr)); gap: 8px; padding: 10px; }
 .k-acts .k-act { width: 100%; min-height: 40px; font-size: 13px; }
+/* a mid window (rail + under ~870 px of body): the side-by-side cards fold to one column, so the k-kv2 key and value columns
+   keep their widths (UNCONSTRAINED, Max offered and long values ran into each other at 960 px) */
+@container (max-width: 1099px) {
+  .k-gw, .k-gl, .k-g2, .k-g3, .k-body .r-g2 { grid-template-columns: minmax(0, 1fr); }
+}
 @container (max-width: 699px) {
   .k-body { gap: 6px; padding: 6px; }
   .k-body .k-g2, .k-body .k-g3, .k-stk { gap: 6px; }
@@ -433,7 +439,7 @@ a.k-it.k-cur:not(.k-nw), .k-it[data-item].k-cur:not(.k-nw) {
   .k-tscale-x { padding-left: 52px; }
   .k-vals.k-nb-vals { grid-template-columns: minmax(0, 1fr); }
   .k-vals.k-nb-vals > div { font-size: 28px; padding: 8px 12px; }
-  .k-kv2 .k-kv-row { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
+  .k-kv2 .k-kv-row { grid-template-columns: minmax(max-content, 40%) minmax(0, 1fr); }
   .k-kv2 { font-size: 14px; }
 }
 

@@ -806,7 +806,8 @@ var K2Kit = (function () {
   // "8 PDO, PPS, AVS, EPR" from the list itself.
   function capsText(pdos) {
     if (!pdos || !pdos.length) return null;
-    var t = [pdos.length + " PDO"], has = function (f) { return pdos.some(f); };
+    // the empty slot 7 of an EPR list (raw 0) is no offer
+    var t = [pdos.filter(function (p) { return !(p.raw === 0 && !p.max_mv); }).length + " PDO"], has = function (f) { return pdos.some(f); };
     if (has(function (p) { return p.type === "pps"; })) t.push("PPS");
     if (has(function (p) { return p.type === "avs"; })) t.push("AVS");
     if (has(isEprPdo)) t.push("EPR");

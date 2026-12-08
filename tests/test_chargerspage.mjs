@@ -128,7 +128,7 @@ test("every value from the file is escaped", () => {
 const BASEUS_EPR = [176263468, 184620, 307500, 410100, 3369874020, 3382981220, 0, 0x0008C1F4, 0xD230968C];
 const eprFile = (list) => { const f = JSON.parse(readFileSync(path.join(root, "tests/fixtures/baseus-epr-list6.json"), "utf8")); if (list) f.lists[0].card.list = list(f.lists[0].card.list); return f; };
 const offersOf = (t) => t.slice(t.indexOf("Offers source") >= 0 ? t.indexOf("Offers source") : t.indexOf(" PDP "), t.indexOf("Caps rules"));
-test("an EPR charger's offers read 140W and 9 PDOs from a whole list, a 6-word list plus the steps, or the steps alone", () => {
+test("an EPR charger's offers read 140W and 8 offers from a whole list, a 6-word list plus the steps, or the steps alone", () => {
   const six = eprFile(), nine = eprFile((l) => Object.assign({}, l, { n: 9, w: 140, pdos: BASEUS_EPR })), none = load("baseus-140w");
   assert.equal(six.lists[0].card.list.n, 6);
   for (const [name, f, src] of [["6 words + steps", six, /Offers source the list and the steps PDOs 1-6 are the card's PDO list \(they match its fingerprint\); PDO 7 is the empty slot before EPR\. The list was kept without its EPR part: PDO 8-9 from the steps' raw words\./],
@@ -137,7 +137,7 @@ test("an EPR charger's offers read 140W and 9 PDOs from a whole list, a 6-word l
       const t = offersOf(text(R.chargerHtml(f, { narrow: n })));
       assert.match(t, /PDP 140 W/, name);
       assert.doesNotMatch(t, /PDP 100 W/, name + ": never the SPR part's 100W");
-      assert.match(t, /Offers 9 PDOs/, name);
+      assert.match(t, /Offers 8 PDOs/, name);   // the empty slot 7 is no offer
       assert.match(t, /EPR 28V 5A/, name);
       assert.match(t, /Fingerprint F9B73CB9/, name + ": the SPR part's hash is the card's");
       if (src) assert.match(t, src, name); else assert.doesNotMatch(t, /Offers source/, name);
@@ -166,7 +166,7 @@ test("a listed-only EPR list reads 140W and says EPR listed only", () => {
     assert.match(t, /List 1: plain cable, 140W/, "the header");
     assert.match(h, /card #\d+, Light run, 9 PDOs, EPR listed only/, "the header's dim line");
     assert.match(o, /PDP 140 W/); assert.doesNotMatch(o, /PDP 100 W/); assert.match(o, /Fingerprint F9B73CB9/);
-    assert.match(o, /Offers 9 PDOs, EPR listed only/);
+    assert.match(o, /Offers 8 PDOs, EPR listed only/);
   }
   assert.equal(R.chargerRow(light).w, 140);
   const entered = eprFile((l) => Object.assign({}, l, { n: 9, w: 140, pdos: BASEUS_EPR }));
@@ -275,7 +275,7 @@ test("offers come from the steps when the list sidecar is gone, proven by the ca
   const f = load("baseus-140w");
   let t = text(R.chargerHtml(f, {}));
   assert.match(t, /Offers source the steps The card's PDO list was not recorded; these are the raw words its steps carry\. PDOs 1-6 match the card's fingerprint; PDO 7 is the empty slot before EPR\. The PD Spec run stores no PDO words\./);
-  assert.match(t, /Offers 9 PDOs/);
+  assert.match(t, /Offers 8 PDOs/);
   assert.match(t, /Fingerprint F9B73CB9/);
   for (const w of ["0A81912C", "C9A43264", "0008C1F4", "D230968C"]) assert.ok(t.includes(w), w);
   assert.doesNotMatch(t, /holds no PDO list/);
