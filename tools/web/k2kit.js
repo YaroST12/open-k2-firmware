@@ -65,12 +65,14 @@ var K2Kit = (function () {
     return runs;
   }
   // The ResultGrid. Lines: [{label, section, cells}]. A line with a section flag starts under a 2 px rule; a line
-  // with no label continues the row above it. opts.cls adds a class to the grid (a page sizes it, the kit does not).
+  // with no label continues the row above it (no rule between them: one unit reads as one block). opts.cls adds a class
+  // to the grid (a page sizes it, the kit does not). The section class is k-rg-sec: .k-sec is the page's section box.
   function resultGridHtml(lines, opts) {
     var out = '<div class="k-rg' + (opts && opts.cls ? " " + esc(opts.cls) : "") + '">';
-    lines.forEach(function (ln) {
+    lines.forEach(function (ln, i) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
-      out += '<div class="k-rg-row' + (ln.section ? " k-sec" : "") + (runs.length ? " k-two" : "") + '">' +
+      var cont = i > 0 && !ln.label && !ln.kind && !ln.fc && !ln.mark;
+      out += '<div class="k-rg-row' + (ln.section ? " k-rg-sec" : "") + (cont ? " k-rg-cont" : "") + (runs.length ? " k-two" : "") + '">' +
         '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) :
         ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)
         : esc(ln.label || "")) + "</div>" +

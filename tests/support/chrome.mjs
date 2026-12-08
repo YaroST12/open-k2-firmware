@@ -152,7 +152,7 @@ async function attach(opts, prof, exited, alive, stop) {
     // the whole page, not just the viewport
     async shot(file, o = {}) {
       const w = opts.width || 1200;
-      const h = o.full === false ? opts.height || 900 : Math.max(opts.height || 900, await page.eval("document.documentElement.scrollHeight"));
+      const h = o.full === false ? opts.height || 900 : Math.max(opts.height || 900, o.minHeight || 0, await page.eval("document.documentElement.scrollHeight"));   // minHeight: a page that scrolls inside a box
       await page.size(w, h);
       await sleep(80);
       const clip = o.selector ? await page.eval(`(function(){var r=document.querySelector(${JSON.stringify(o.selector)}).getBoundingClientRect();return {x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:r.height,scale:1};})()`) : undefined;
