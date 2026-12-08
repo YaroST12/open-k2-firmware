@@ -105,8 +105,7 @@ static std::string grid_json(const char* name, const std::vector<ct::Step>& step
              (spec.label_mark != kit::Verdict::None ? std::string(", \"mark\": \"") + verdict_word(spec.label_mark) + "\"" : std::string()) + ", \"cells\": [";
         for (int k = 0; k < spec.n; ++k) {
             const kit::ResultCell& c = spec.cells[k];
-            o += std::string(k ? ", " : "") + "[\"" + verdict_word(c.verdict) + "\", " + js(c.label) + ", " + js(c.current) + ", " +
-                 (c.sweep ? "true" : "false") + "]";
+            o += std::string(k ? ", " : "") + "[\"" + verdict_word(c.verdict) + "\", " + js(c.label) + ", " + js(c.current) + "]";
         }
         o += std::string("]}") + (i + 1 < ln ? "," : "") + "\n";
     }

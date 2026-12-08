@@ -165,12 +165,12 @@
 /* ResultGrid: a label column, then up to five cells per line with 1 px gaps; a bracket row under cells that carry a current;
    a 2 px rule where the section changes (no header text). */
 .k-rg { max-width: var(--k-rg-max, 640px); font-family: var(--k-font); }
-.k-rg-row { display: grid; grid-template-columns: var(--k-rg-label, 76px) minmax(0, 1fr); border-top: 1px solid var(--k-rule); }
+.k-rg-row { display: grid; grid-template-columns: var(--k-rg-label, 104px) minmax(0, 1fr); border-top: 1px solid var(--k-rule); }
 .k-rg-row:first-child { border-top: 0; }
 .k-rg-row.k-sec { display: grid; background: none; border-top: 2px solid var(--k-rule); }   /* not the .k-sec section box */
 .k-mk-pass { color: var(--k-ok); } .k-mk-partial { color: var(--k-caution); } .k-mk-fail { color: var(--k-error); }
-.k-rg-s { margin-left: 6px; color: var(--k-dim); }   /* the SCP sweep's "S" after the unit label, as the K2's kSweepGap + mark */
-.k-rg-s.k-mk-pass { color: var(--k-ok); } .k-rg-s.k-mk-partial { color: var(--k-caution); } .k-rg-s.k-mk-fail { color: var(--k-error); }   /* a PPS / AVS badge's S: the badge keeps its colour, the S takes the tone */
+.k-rg-s { margin-left: 4px; }   /* a deep sweep's "+Sweep" after the unit label or badge ("PPS +Sweep"), as the K2's "+S" */
+.k-rg-s.k-mk-pass { color: var(--k-ok); } .k-rg-s.k-mk-partial { color: var(--k-caution); } .k-rg-s.k-mk-fail { color: var(--k-error); }   /* the label keeps its look, the mark takes the tone */
 .k-rg-label { padding: 6px 8px 0 0; text-align: right; font-size: 12px; line-height: 14px; color: var(--k-dim); white-space: nowrap;
               border-right: 1px solid var(--k-rule); }
 .k-rg-cells { display: grid; grid-template-columns: repeat(var(--k-n, 5), minmax(0, 1fr)); gap: 1px;
@@ -4644,10 +4644,8 @@ var K2Kit = (function () {
     lines.forEach(function (ln) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
       out += '<div class="k-rg-row' + (ln.section ? " k-sec" : "") + (runs.length ? " k-two" : "") + '">' +
-        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) +
-          (ln.mark ? '<span class="k-rg-s k-mk-' + esc(ln.mark) + '">S</span>' : "") :   // a PPS / AVS line's deep sweeps: the S in their tone
-        ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)
-        : esc(ln.label || "")) + "</div>" +
+        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) : esc(ln.label || "")) +
+          (ln.mark ? '<span class="k-rg-s k-mk-' + esc(ln.mark) + '">+Sweep</span>' : "") + "</div>" +   // a deep sweep ran: "PPS +Sweep", "SCP +Sweep" in the worst sweep's tone
         '<div class="k-rg-cells" style="--k-n:' + Math.max(cells.length, 1) + '">';
       cells.forEach(function (c, i) { out += verdictCellHtml(c, "grid-column:" + (i + 1)); });
       runs.forEach(function (r) {

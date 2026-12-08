@@ -1273,7 +1273,31 @@ static void test_grid_cells() {
     std::string all;
     for (int u = 0; u < g.units; ++u) all += grid_unit(fh, g, u) + "|";
     CHECK_EQ(all.find("/F") == std::string::npos, true);
-    // Every line's cells fit their boxes (the grid's S16 cell label, 2 px each side, the sweep mark's room), notes included.
+    // The sweep mark of a card without steps ("AVS+S" on the range's label): a fold is amber, a clean sweep green, a failed range
+    // lends its own tone, no stored sweep no mark (user 2026-12-08: one rule with the charger-test grid).
+    const auto marks = [&](const rc::Card &c) {
+        std::string s;
+        CardNotes nn;
+        cards_grid(c, nn, {}, 208, g);
+        for (int u = 0; u < g.units; ++u) {
+            UnitCells uc;
+            const int n = cards_unit_cells(c, nn, {}, u, 208, uc, 0);
+            for (int k = 0; k < n; ++k)
+                if (uc[k].sweep != kit::Verdict::None) s += std::to_string(int(uc[k].sweep)) + " ";
+        }
+        return s;
+    };
+    rc::Card sw = cardfx::fh22_full();
+    sw.sweep = {};
+    CHECK_STR(marks(sw).c_str(), "");
+    sw.sweep[0].peak_dv = 200;   // a clean sweep stored on range 0
+    CHECK_STR(marks(sw).c_str(), (std::to_string(int(kit::Verdict::Pass)) + " ").c_str());
+    sw.sweep[0].fold_dv = 194; sw.sweep[0].fold_from_dv = 200;
+    CHECK_STR(marks(sw).c_str(), (std::to_string(int(kit::Verdict::Partial)) + " ").c_str());
+    sw.range[0].fail_dv = 150;   // the range failed (no max reached): the mark takes the range's red, never green
+    sw.range[0].max_dv = 0;
+    CHECK_STR(marks(sw).c_str(), (std::to_string(int(kit::Verdict::Fail)) + " ").c_str());
+    // Every line's cells fit their boxes (the grid's S16 cell label, 2 px each side), notes included.
     rc::deep::MiSection mi;
     mi.chain = mi_unlock::kCodeVerified; mi.n = 4;
     for (unsigned i = 0; i < 4; ++i) mi.mode[i] = {0, 0xC9903278u, 200, 120, uint8_t(ct::Verdict::Pass), 0};
@@ -1293,7 +1317,7 @@ static void test_grid_cells() {
                 const Surface s{0, 0, 208, 200};
                 const kit::CellRect r = kit::result_cell_rect(s, 0, 24, ln.n, k);
                 const GridCell &cell = cells[ln.first + k];
-                const int need = text_width(kSmall, cell.label) + 4 + (cell.sweep ? kit::kSweepMarkW : 0);
+                const int need = text_width(kSmall, cell.label) + 4;
                 if (need > r.w) std::printf("grid cell '%s' %d px > %d px\n", cell.label, need, r.w);
                 CHECK_EQ(need <= r.w, true);
             }

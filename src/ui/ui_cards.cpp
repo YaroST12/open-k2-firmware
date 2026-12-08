@@ -505,7 +505,7 @@ int legacy_count(const rc::Card &c) {
 int base_units(const rc::Card &c) { return 1 + int(c.n_ranges) + legacy_count(c); }   // PD, ranges, legacy; then the notes
 // The room of cell i of a line of n (the kit's own geometry).
 int16_t cell_room(int16_t width, int n, int i) { return kit::result_cell_rect(Surface{0, 0, width, 0}, 0, 24, n, i).w; }
-int cell_need(const GridCell &g) { return text_width(kSmall, g.label) + 4 + (g.sweep ? kit::kSweepMarkW : 0); }
+int cell_need(const GridCell &g) { return text_width(kSmall, g.label) + 4; }
 // A cell's own copy of a text (plain or packed).
 template <std::size_t N>
 void cell_text(char (&dst)[N], std::string_view s) {
@@ -604,7 +604,10 @@ void range_cells(GridBuild &b, const rc::Card &c, unsigned i) {
     StrBuf<8> am;
     cards_amps_text(r.ma, am);
     cell_text(cell->cur, am.view());
-    cell->sweep = i < c.sweep.size() && c.sweep[i] != rc::Card::SweepSum{};
+    // The card keeps no sweep verdict: a failed range lends the mark its own tone (never a green beside red), a fold or deviation is
+    // amber, else green.
+    if (i < c.sweep.size() && c.sweep[i] != rc::Card::SweepSum{})
+        cell->sweep = r.fail_dv ? tone_verdict(t) : tone::caution(c, r) ? kit::Verdict::Partial : kit::Verdict::Pass;
     StrBuf<16> st;
     cards_range_status_text(c, r, st);
     if (st.view().size()) b.add(r.fail_dv && !tone::capped(c) ? kit::Verdict::Fail : kit::Verdict::Partial, st.view());
@@ -1209,7 +1212,7 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
         const int u = base_units(p.cur_) + k;
         out.label = cards_unit_label(p.cur_, p.notes_, u);
         const int n = std::min<int>(cards_unit_cells(p.cur_, p.notes_, p.mi_, u, p.ctx_.content.w, p.cells_, p.lists_n_), kit::kResultMaxCells);
-        for (int i = 0; i < n; ++i) out.cells[i] = {p.cells_[i].verdict, p.cells_[i].label, p.cells_[i].cur, p.cells_[i].sweep};
+        for (int i = 0; i < n; ++i) out.cells[i] = {p.cells_[i].verdict, p.cells_[i].label, p.cells_[i].cur};
         out.n = uint8_t(n);
         out.section = k == 0;
         if (k == 0) out.heading = K2_PSV("NOTES");
@@ -1238,8 +1241,10 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     const int n = cards_unit_cells(p.cur_, p.notes_, p.mi_, ln.unit, p.ctx_.content.w, p.cells_, p.lists_n_);
     for (int k = 0; k < ln.n && ln.first + k < n; ++k) {
         const GridCell &g = p.cells_[ln.first + k];
-        out.cells[k] = {g.verdict, g.label, g.cur, g.sweep};
+        out.cells[k] = {g.verdict, g.label, g.cur};
     }
+    for (int k = 0; ln.head && k < n; ++k)   // the range's sweep: "PPS+S" on the unit's label, as the charger-test grid
+        if (p.cells_[k].sweep != kit::Verdict::None) out.label_mark = p.cells_[k].sweep;
     out.n = ln.n;
     out.section = ln.section;
     if (ln.heading) out.heading = K2_PSV("NOTES");

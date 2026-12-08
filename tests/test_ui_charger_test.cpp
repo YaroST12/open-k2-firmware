@@ -1540,7 +1540,7 @@ static void test_preset_counts_follow_the_depth() {
 // Medium -> Deep -> Light -> Medium (next_level), the Tests row's step count follows the level, and the footer says what the
 // level does. PLUS goes back to START, whose OK opens the confirmation as before.
 static void dump_screen(const char* name);
-// The amber range chip's line: the blank columns between its kind badge (the PPS fill) and the label strip's "S" mark in kCaution (a
+// The amber range chip's line: the blank columns between its kind badge (the PPS fill) and the label strip's "+S" mark in kCaution (a
 // folded sweep: the caution tone), -1 when there is no such line. The rows scanned are the chip body (the first run of kCautionT rows);
 // the mark sits left of the chip, in the label strip, right of the badge.
 static int amber_chip_sweep_gap() {
@@ -2374,18 +2374,18 @@ static void test_a_voltage_fold_reads_as_a_caution() {
     CHECK_EQ(ui.charger_test_stage(), 6);
     top(ui, t); calm();
     dump_screen("fold_results");
-    CHECK_EQ(amber_chip_sweep_gap() >= 4, true);   // the S mark sits in the label strip after the PPS badge, never hugging it, in every rotation
+    CHECK_EQ(amber_chip_sweep_gap() >= kit::kSweepGap, true);   // "PPS+S": the "+S" sits in the label strip after the PPS badge, never touching it, in every rotation
     const auto readme_rot3 = [&](const char* name, bool results = true) {   // the README's picture of the same screen, rotation 3 (the strip at the bottom)
         ui.set_rotation(3, t); calm();
         dump_screen(name);
-        if (results) CHECK_EQ(amber_chip_sweep_gap() >= 4, true);   // the Results grid has the chip; the Detail page does not
+        if (results) CHECK_EQ(amber_chip_sweep_gap() >= kit::kSweepGap, true);   // the Results grid has the chip; the Detail page does not
         ui.set_rotation(0, t); calm();
     };
     readme_rot3("readme_ct_caution");
     for (const uint8_t rot : {1, 2}) {   // the merged chip with its S mark in the landscape mappings too (every cut would fail the run)
         ui.set_rotation(rot, t); calm();
         dump_screen(rot == 1 ? "fold_results_rot1" : "fold_results_rot2");
-        CHECK_EQ(amber_chip_sweep_gap() >= 4, true);
+        CHECK_EQ(amber_chip_sweep_gap() >= kit::kSweepGap, true);
         ui.set_rotation(0, t); calm();
     }
     // The header: pass / caution / fail / skip; the caution cell is amber (four columns: the number only, behind its amber mark).

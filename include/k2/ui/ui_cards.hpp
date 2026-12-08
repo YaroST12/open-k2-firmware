@@ -83,7 +83,7 @@ struct GridCell {
     char label[kGridLabel] = {};
     char cur[8] = {};
     kit::Verdict verdict = kit::Verdict::None;
-    bool sweep = false;
+    kit::Verdict sweep = kit::Verdict::None;   // a range's deep sweep ran: its tone, worn by the unit's label as "+S" ("PPS+S")
 };
 using UnitCells = GridCell[kit::kResultMaxCells];   // a unit has at most 5 cells (PD: SPR top, a failed target, 3 EPR levels)
 struct GridLine {

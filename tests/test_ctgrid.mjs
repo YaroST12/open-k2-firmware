@@ -190,7 +190,7 @@ test("a deep sweep merges into its APDO's range chip and marks the line's badge"
   // the kit draws the S after the badge, in the tone
   s[2].result = "fail"; s[2].reason = "request failed";
   const html = K2Kit.resultGridHtml(CtGrid.layout(s, { fold: false }));
-  assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-pps">PPS<\/b><span class="k-rg-s k-mk-fail">S<\/span><\/div>/);
+  assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-pps">PPS<\/b><span class="k-rg-s k-mk-fail">\+Sweep<\/span><\/div>/);
 });
 // Every PPS APDO on one PPS line and SPR + EPR AVS on one AVS line (the FH22 Deep run): each line's S is the worst of its sweeps.
 test("the APDOs of one kind share a line, each line marked by its worst sweep", () => {
@@ -624,7 +624,7 @@ test("the SCP sweep is a mark on the SCP label: no cell, the label's tone, the l
   const lit = live.flatMap((l) => l.cells).filter((c) => c.verdict === "running");
   assert.deepEqual(lit.map((c) => c.label), ["5V"], "the dot rests on the closing 5V cell while the sweep runs");
   const html = K2Kit.resultGridHtml([{ label: "SCP", mark: "fail", cells: [] }]);
-  assert.match(html, /<span class="k-rg-mk k-mk-fail">SCP<\/span><span class="k-rg-s">S<\/span>/);
+  assert.match(html, /class="k-rg-label">SCP<span class="k-rg-s k-mk-fail">\+Sweep<\/span><\/div>/);
 });
 
 test("SCP and UFCS chips read the level's claimed watts", () => {

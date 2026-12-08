@@ -823,7 +823,7 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   own in the Results grid any more: its verdict folds into the APDO's one chip (the worst of the range steps and the sweep;
   `result_layout::range_row`), and the footer of that row reads the sweep (the fold text, or "peak X V@Y V"). The range chips of one
   kind word share one line (every PPS APDO on the PPS line, SPR and EPR AVS on the AVS line; user 2026-12-08), and once a sweep
-  ran that line's kind badge wears an "S" in the worst sweep tone of its chips (`result_layout::line_sweep`), as the SCP label does.
+  ran the line's label reads "PPS+S" / "AVS+S", the "+S" in the worst sweep tone of its chips (`result_layout::line_sweep`), one rule with "SCP+S".
   The sweep part follows the step's verdict: red only when the step failed. A passing sweep (`Verdict::Pass`) is green while its worst
   |error| (`worst_err`, the larger of the two parts of a split PPS sweep) stays within `result_layout::kSweepPassMv` = 100 mV,
   amber above it and amber at any fold depth, never red at any error. The deviation counts like the fold: `result_layout::deviates` /
@@ -833,7 +833,7 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   `deviates`; card row "off >100mV", sheet "Caution" with a Note row "sweep off >100mV"). A fold dominates (already a caution),
   a failed range keeps its own verdict. `worst_err` / `worst_mv` keep the whole record (card, log); `track_err_mv` no longer
   grades a chip. The web wire rows carry no worst error, so `tools/web/ctgrid.js` keeps the verdict grading (plus the fold
-  reason) and cannot show a deviation caution; its grid has the same one-line-per-kind rows and badge "S" (`CtGrid.layout` line `mark`). Tests: `test_a_deviating_sweep_is_a_caution_never_red`,
+  reason) and cannot show a deviation caution; its grid has the same one-line-per-kind rows and the label mark "PPS +Sweep" / "SCP +Sweep" (`CtGrid.layout` line `mark`). Tests: `test_a_deviating_sweep_is_a_caution_never_red`,
   `test_a_split_sweep_deviation_reads_the_same_on_both_parts` (`tests/test_result_layout.cpp`),
   `test_a_tracking_deviation_is_a_caution` (`tests/test_card_tone.cpp`), `test_a_sweep_off_by_more_than_100mv_reads_as_a_caution`
   (`tests/test_ui_charger_test.cpp`), `tests/test_cardpage.mjs`; `test_track_err_stops_at_the_fold_onset` (`tests/test_sweep.cpp`) still pins the summary. Further host tests: `test_a_fold_the_sweep_finds_is_a_caution_on_the_apdos_rows`,
