@@ -1688,7 +1688,42 @@ static void test_card_behind_an_erased_run_comes_back() {
     CHECK_EQ(v.s->list_of(1, sid, t), 1); CHECK_EQ(unsigned(t.n), 9u);
 }
 
+// ---- an EPR run's whole list (list_tag.hpp take_epr / keep_epr) ----
+static constexpr std::uint32_t kBaseusSpr[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u};
+static constexpr std::uint32_t kBaseusEpr[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u, 0u, 0x0008C1F4u, 0xD230968Cu};
+static rc::ListTag words(std::span<const std::uint32_t> w, std::uint8_t cls = rc::kClsFiveA) {
+    pd::Pdo p[pd::kMaxPdos];
+    for (std::size_t i = 0; i < w.size(); ++i) p[i] = pd::decode_pdo(w[i]);
+    return rc::make_list({p, w.size()}, unsigned(w.size()), cls);
+}
+static void test_epr_list_saved_whole(std::uint32_t sid) {
+    Vol v; Store& s = *v.s;
+    const auto spr = words(kBaseusSpr), whole = words(kBaseusEpr);
+    CHECK_EQ(whole.n, 9); CHECK_EQ(whole.w, 140);
+    // a 1.4.2 card: the 6-word list
+    rc::Card a = tcard(sid, spr, 0xF9B73CB9u);
+    CHECK_EQ(int(s.put(a)), 0); CHECK_EQ(int(s.flush_tag()), 0);
+    std::uint32_t got = 0; rc::ListTag t;
+    CHECK_EQ(s.list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 6);
+    // the deep run that entered EPR lands on the same card and stores all 9 words
+    rc::Card b = tcard(sid, whole, 0xF9B73CB9u, 2);
+    CHECK_EQ(int(s.put(b)), 0); CHECK_EQ(b.card_no, a.card_no); CHECK_EQ(int(s.flush_tag()), 0);
+    v.reboot();
+    CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(got, sid); CHECK_EQ(t.n, 9); CHECK_EQ(t.w, 140);
+    CHECK_EQ(t.pdo[6], 0u); CHECK_EQ(t.pdo[8], 0xD230968Cu);
+    CHECK_EQ(alln(*v.s).size(), 1u);
+    // a Light run of the same list (no EPR entry) keeps the whole list
+    rc::Card c = tcard(sid, spr, 0xF9B73CB9u, 3);
+    CHECK_EQ(int(v.s->put(c)), 0); CHECK_EQ(c.card_no, a.card_no); CHECK_EQ(int(v.s->flush_tag()), 0);
+    v.reboot();
+    CHECK_EQ(v.s->list_of(a.card_no, got, t), 1); CHECK_EQ(t.n, 9); CHECK_EQ(t.w, 140);
+    CHECK_EQ(alln(*v.s).size(), 1u);
+    if (sid) { rc::ListTag last; CHECK_EQ(v.s->last_list(sid, rc::kClsFiveA, last), 1); CHECK_EQ(last.same_list(spr), 1); }
+}
+
 int main() {
+    test_epr_list_saved_whole(7);
+    test_epr_list_saved_whole(0);
     test_each_row_matches_get();
     test_last_spec_follows_the_newest_section();
     test_spec_cap_keeps_the_newest();

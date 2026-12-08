@@ -920,7 +920,8 @@ void ChargerTestSession::capture_identity() {
     facts_ = {};   // a new run: its facts freeze when it ends
     set_ident(pd::IdOut::NotAsked);   // until the probe says otherwise (a run with no Pd unit never asks)
     card_id_ = live_card_identity();
-    list_ = live_list(0);
+    list_ = live_list(0);   // SPR at the start; take_epr_list() widens it once the run is in EPR
+    epr_differs_ = false;
 }
 // Out of line: the card under construction is a large local, and LTO inlining it into poll() (it did once the main loop moved
 // to its own unit) put poll()'s frame over the 1 KB budget.
@@ -1127,6 +1128,16 @@ void ChargerTestSession::runner_tick(uint32_t now) {
     auto in = input(now);
     if (g_vbus_glitch) { g_vbus_glitch = false; K2LOG("[TEST] debug vbus glitch: %d mV read as 0\n", int(in.vbus_mv)); in.vbus_mv = 0; }
     runner_.poll(in, fusb302::caps());
+    take_epr_list();
+}
+// The live list is the whole EPR_Source_Capabilities only while the run is in EPR, and SPR again by the save: kept as it is heard.
+void ChargerTestSession::take_epr_list() {
+    if (list_.n > report_card::kSprSlots || epr_differs_) return;
+    switch (report_card::take_epr(list_, fusb302::caps())) {
+    case report_card::EprTake::Kept: K2LOG("[CARD] EPR list kept: %u PDOs, %u W\n", unsigned(list_.n), unsigned(list_.w)); break;
+    case report_card::EprTake::Differs: epr_differs_ = true; K2LOG("[CARD] EPR list not kept: its SPR part is not the start list\n"); break;
+    case report_card::EprTake::None: break;
+    }
 }
 void ChargerTestSession::poll(uint32_t now) {
     if (card_retry_) save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(card_retry_blk_));

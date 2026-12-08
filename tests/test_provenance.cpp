@@ -152,8 +152,8 @@ static void test_sidecar_v3() {
     CHECK_EQ(rc::side_decode(std::span<const std::uint8_t>(b).first(n0), fp, sid, back, &got), 1); CHECK_EQ(sid, 0u); CHECK_EQ(back.n, 0);
 }
 
-// Version 4: the provenance, then the identity record. side_prov reads the first part of either tail, side_ident only a v4 one; a v3 sidecar
-// grows into a v4 in place; an unknown version is refused.
+// Version 4 / 5: the provenance, then the identity record. side_prov reads the first part of either tail, side_ident only a v4 / v5 one;
+// a v3 sidecar grows into a v5 in place; an unknown version is refused.
 static void test_sidecar_v4() {
     const rc::ListTag t = two_pdos();
     std::array<std::uint8_t, rc::kSideTail> tail{};
@@ -163,7 +163,7 @@ static void test_sidecar_v4() {
     CHECK_EQ(tail[pv::kBytes], rc::kIdentVersion); CHECK_EQ(tail[pv::kBytes + 1], 1); CHECK_EQ(tail[pv::kBytes + 2], 4);
     std::array<std::uint8_t, rc::kSideMaxV4> b{};
     const std::size_t n = rc::side_encode(0x1111, 9, t, b, tail);
-    CHECK_EQ(n, rc::kSideHead + 8 + rc::kSideTail); CHECK_EQ(b[0], 4);
+    CHECK_EQ(n, rc::kSideHead + 8 + rc::kSideTail); CHECK_EQ(b[0], 5);   // v5: the v4 layout, the list may be a whole EPR list
     const auto in = std::span<const std::uint8_t>(b).first(n);
     std::uint32_t fp = 0, sid = 0; rc::ListTag back; std::span<const std::uint8_t> got;
     CHECK_EQ(rc::side_decode(in, fp, sid, back, &got), 1);
@@ -173,15 +173,18 @@ static void test_sidecar_v4() {
     CHECK_EQ(rc::side_ident(in, 0x1111)[5], 0x2B);                 // the ID header's VID high byte (VDO 0 at offset 4)
     CHECK_EQ(rc::side_ident(in, 0x2222).size(), 0u);               // another card's
     CHECK_EQ(rc::side_decode(in.first(n - 1), fp, sid, back), 0);
-    b[0] = 5;
-    CHECK_EQ(rc::side_decode(in, fp, sid, back), 0);               // a later version this build does not know
     b[0] = 4;
+    CHECK_EQ(rc::side_decode(in, fp, sid, back), 1);               // a v4 one (1.4.2) reads the same
+    CHECK_EQ(rc::side_ident(in, 0x1111).size(), rc::kSideIdent);
+    b[0] = 6;
+    CHECK_EQ(rc::side_decode(in, fp, sid, back), 0);               // a later version this build does not know
+    b[0] = 5;
     // a v3 sidecar has provenance and no identity, and grows into a v4 in place
     const std::size_t n3 = rc::side_encode(0x1111, 9, t, b, std::span<const std::uint8_t>(tail).first(pv::kBytes));
     CHECK_EQ(b[0], 3);
     CHECK_EQ(rc::side_ident(std::span<const std::uint8_t>(b).first(n3), 0x1111).size(), 0u);
     CHECK_EQ(rc::side_with_prov(b, n3, 0x1111, tail), int(n));
-    CHECK_EQ(b[0], 4);
+    CHECK_EQ(b[0], 5);
     CHECK_EQ(rc::side_ident(std::span<const std::uint8_t>(b).first(n), 0x1111).size(), rc::kSideIdent);
     // outcomes other than an ACK keep no VDOs
     std::array<std::uint8_t, rc::kSideIdent> rec{};

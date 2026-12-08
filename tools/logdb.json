@@ -915,6 +915,9 @@
   "918": "[PROBE] identity not asked: the probe was refused (sink busy or inline)\n",
   "919": "[PROBE] identity %u (1 ack 2 nak 3 busy 4 not-supported 5 reject 6 wait 7 no-reply 8 tx-fail 9 reset 10 stopped 11 not-asked) vdos=%u id_header=%08X product=%08X\n",
   "920": "[PROBE] identity not asked: resumed run\n",
-  "921": "[CARD] charger identity: not asked this run (saved as such)\n"
+  "921": "[CARD] charger identity: not asked this run (saved as such)\n",
+  "922": "[CARD] card %u: EPR list kept from the last run (%u PDOs)\n",
+  "923": "[CARD] EPR list kept: %u PDOs, %u W\n",
+  "924": "[CARD] EPR list not kept: its SPR part is not the start list\n"
  }
 }

@@ -271,6 +271,84 @@ static void test_v2_raw_and_unclamp_v1() {
     CHECK_EQ(caps.pdos[2].max_ma, 5000u);
 }
 
+// The Baseus EnerFill 140W (2026-12-08, deep run through a 5 A EPR cable): its SPR Source_Caps (6 words) and its EPR_Source_Capabilities
+// (positions 1-7 the SPR part with the empty slot 7, then EPR 28 V 5 A and AVS 15-28 V 140 W).
+static constexpr std::uint32_t kBaseusSpr[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u};
+static constexpr std::uint32_t kBaseusEpr[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u, 0u, 0x0008C1F4u, 0xD230968Cu};
+static pd::SourceCaps caps_of(std::span<const std::uint32_t> w, bool epr, bool partial = false) {
+    pd::SourceCaps c;
+    c.valid = true; c.epr = epr; c.epr_partial = partial; c.spec_rev = 2;
+    c.num_pdos = std::uint8_t(w.size());
+    for (std::size_t i = 0; i < w.size(); ++i) c.pdos[i] = pd::decode_pdo(w[i]);
+    return c;
+}
+static rc::ListTag list_of_caps(const pd::SourceCaps& c, std::uint8_t cls = 0) { return rc::make_list({&c.pdos[0], c.num_pdos}, c.num_pdos, cls); }
+
+static void test_epr_list_is_kept_whole() {
+    const auto spr = caps_of(kBaseusSpr, false), eprc = caps_of(kBaseusEpr, true);
+    const rc::ListTag start = list_of_caps(spr, rc::kClsFiveA);
+    CHECK_EQ(start.n, 6); CHECK_EQ(start.w, 105);
+    rc::ListTag l = start;
+    CHECK_EQ(int(rc::take_epr(l, spr)), int(rc::EprTake::None));        // the SPR list: nothing to take
+    CHECK_EQ(int(rc::take_epr(l, caps_of(kBaseusEpr, true, true))), int(rc::EprTake::None));   // a partial EPR list never
+    CHECK_EQ(l.n, 6);
+    CHECK_EQ(int(rc::take_epr(l, eprc)), int(rc::EprTake::Kept));
+    CHECK_EQ(l.n, 9); CHECK_EQ(l.w, 140); CHECK_EQ(l.cls, rc::kClsFiveA);
+    for (unsigned i = 0; i < 9; ++i) CHECK_EQ(l.pdo[i], kBaseusEpr[i]);
+    CHECK_EQ(int(rc::take_epr(l, eprc)), int(rc::EprTake::None));       // once whole, kept
+    // the list key stays the SPR part: the same entry, the same hash, no START warning against the 6-word live list
+    CHECK_EQ(l.same_list(start), 1); CHECK_EQ(start.same_list(l), 1);
+    CHECK_EQ(rc::list_hash(l), rc::list_hash(start));
+    rc::ListWarn w;
+    CHECK_EQ(rc::make_warn(l, start, w), 0);
+    CHECK_EQ(rc::diff_lists(l, start).at, -1);
+    // an EPR list whose SPR part is another list is not this run's: left as it was
+    rc::ListTag other = list_of_caps(caps_of(std::span<const std::uint32_t>(kBaseusSpr).first(5), false));
+    CHECK_EQ(int(rc::take_epr(other, eprc)), int(rc::EprTake::Differs));
+    CHECK_EQ(other.n, 5);
+    rc::ListTag none;
+    CHECK_EQ(int(rc::take_epr(none, eprc)), int(rc::EprTake::Differs));   // no start list: nothing proves the SPR part
+}
+
+static void test_epr_list_survives_a_shorter_save() {
+    const rc::ListTag spr = list_of_caps(caps_of(kBaseusSpr, false), rc::kClsFiveA);
+    rc::ListTag whole = spr;
+    CHECK_EQ(int(rc::take_epr(whole, caps_of(kBaseusEpr, true))), int(rc::EprTake::Kept));
+    rc::ListTag now = spr;                         // a Light run or a PD Spec save of the same list: the stored EPR words stay
+    CHECK_EQ(rc::keep_epr(now, whole), 1);
+    CHECK_EQ(now.n, 9); CHECK_EQ(now.w, 140); CHECK_EQ(now.pdo[8], kBaseusEpr[8]);
+    rc::ListTag again = whole;                     // a whole list replaces, never merges
+    CHECK_EQ(rc::keep_epr(again, whole), 0);
+    rc::ListTag five = spr; five.cls = rc::kClsPlain;   // another cable class: another entry
+    CHECK_EQ(rc::keep_epr(five, whole), 0); CHECK_EQ(five.n, 6);
+    rc::ListTag changed = list_of_caps(caps_of(std::span<const std::uint32_t>(kBaseusSpr).first(5), false), rc::kClsFiveA);
+    CHECK_EQ(rc::keep_epr(changed, whole), 0); CHECK_EQ(changed.n, 5);
+}
+
+static void test_sidecar_v5_carries_the_epr_list() {
+    rc::ListTag l = list_of_caps(caps_of(kBaseusSpr, false), rc::kClsFiveA);
+    CHECK_EQ(int(rc::take_epr(l, caps_of(kBaseusEpr, true))), int(rc::EprTake::Kept));
+    std::array<std::uint8_t, rc::kSideTail> tail{};
+    tail[0] = 0x5A; tail[rc::kSideTail - 1] = 0xA5;
+    std::array<std::uint8_t, rc::kSideMaxV4> b{};
+    const std::size_t n = rc::side_encode(0xF9B73CB9u, 0, l, b, tail);
+    CHECK_EQ(n, rc::kSideHead + 4 * 9 + rc::kSideTail); CHECK_EQ(b[0], 5);
+    std::uint32_t fp = 0, sid = 1; rc::ListTag d; std::span<const std::uint8_t> pv;
+    CHECK_EQ(rc::side_decode(std::span<const std::uint8_t>(b).first(n), fp, sid, d, &pv), 1);
+    CHECK_EQ(fp, 0xF9B73CB9u); CHECK_EQ(sid, 0u); CHECK_EQ(d.n, 9); CHECK_EQ(d.w, 140); CHECK_EQ(d.pdo[7], 0x0008C1F4u);
+    CHECK_EQ(rc::side_tail(std::span<const std::uint8_t>(b).first(n), 0xF9B73CB9u).size(), rc::kSideTail);
+    CHECK_EQ(rc::side_ident(std::span<const std::uint8_t>(b).first(n), 0xF9B73CB9u)[rc::kSideIdent - 1], 0xA5);
+    // a v4 sidecar (the 6-word list a 1.4.2 build stored) still reads, list and tail
+    const rc::ListTag spr = list_of_caps(caps_of(kBaseusSpr, false), rc::kClsFiveA);
+    std::size_t n4 = rc::side_encode(0xF9B73CB9u, 0, spr, b, tail);
+    b[0] = 4;
+    CHECK_EQ(rc::side_decode(std::span<const std::uint8_t>(b).first(n4), fp, sid, d), 1);
+    CHECK_EQ(d.n, 6); CHECK_EQ(d.w, 105);
+    CHECK_EQ(rc::side_ident(std::span<const std::uint8_t>(b).first(n4), 0xF9B73CB9u).size(), rc::kSideIdent);
+    b[0] = 6;   // a version this build does not know
+    CHECK_EQ(rc::side_decode(std::span<const std::uint8_t>(b).first(n4), fp, sid, d), 0);
+}
+
 int main() {
     test_warn_lines();
     test_warn_lines_fit_in_the_worst_case();
@@ -281,5 +359,8 @@ int main() {
     test_sidecar_round_trip();
     test_diff_and_describe();
     test_v2_raw_and_unclamp_v1();
+    test_epr_list_is_kept_whole();
+    test_epr_list_survives_a_shorter_save();
+    test_sidecar_v5_carries_the_epr_list();
     return test_report("test_list_tag");
 }
