@@ -54,6 +54,9 @@ struct Decoded {
     std::vector<DSpecRange> spec_ranges;   // v13: the spec part's form 28 (27 cells, then the ranges)
     unsigned split_pps = 0, split_avs = 0;   // ... and which kinds' merged rows the range lines replace (specsec::split)
     std::vector<DRange> ranges;   // in range-index order of the set bits
+    bool has_scp = false;          // v17: the SCP sweep section (mark u5 = 31) after the ranges
+    unsigned scp_untaken = 0;
+    DRange scp;
 };
 
 static Decoded decode(const Bytes& blob) {
@@ -106,6 +109,16 @@ static Decoded decode(const Bytes& blob) {
         }
         d.ranges.push_back(g);
     }
+    if (d.bits - r.pos >= 35) {   // v17: the SCP sweep section, marked by a chain code no Xiaomi section has
+        Rd peek = r;
+        if (peek.get(5) == 31) {
+            r = peek;
+            d.has_scp = true;
+            d.scp.lo_dv = r.get(9); d.scp.n = r.get(10); d.scp.scale = r.get(3); d.scp_untaken = r.get(8);
+            const unsigned nb = d.scp.n < 32 ? d.scp.n : 32;
+            for (unsigned k = 0; k < nb; ++k) { DBucket b; b.mean = r.gets(8); b.down = r.get(4); b.up = r.get(4); d.scp.b.push_back(b); }
+        }
+    }
     if (d.bits - r.pos >= 8) {   // v12: the Xiaomi section after the sweeps
         d.has_mi = true;
         d.mi_chain = r.get(5);
@@ -128,9 +141,10 @@ struct Sweep {
     std::vector<std::int16_t> pts;
     std::vector<ctsweep::RowView> rows;
     // Adds a part: n recorded points starting at lo_mv with the planned last setpoint hi_mv; err(i) is point i's error.
-    template <class F> void row(unsigned pos, unsigned lo_mv, unsigned hi_mv, unsigned n, F err) {
+    template <class F> void row(unsigned pos, unsigned lo_mv, unsigned hi_mv, unsigned n, F err, ct::Algorithm alg = ct::Algorithm::Pps,
+                                unsigned untaken = 0) {
         ctsweep::RowView rv{};
-        rv.pos = std::uint8_t(pos); rv.alg = std::uint8_t(ct::Algorithm::Pps);
+        rv.pos = std::uint8_t(pos); rv.alg = std::uint8_t(alg); rv.sum.untaken = std::uint16_t(untaken);
         rv.lo_mv = std::uint16_t(lo_mv); rv.hi_mv = std::uint16_t(hi_mv);
         rv.first = std::uint16_t(pts.size()); rv.n = std::uint16_t(n);
         for (unsigned i = 0; i < n; ++i) pts.push_back(std::int16_t(err(i)));
@@ -456,6 +470,59 @@ static void test_depth_tail() {
     CHECK_EQ(int(dp::read_depth({})), int(ctsweep::Depth::Step100));
 }
 
+// ROADMAP "SCP deep sweep" (user 2026-12-08, Q1 a): the SCP sweep is the block's 5th range, its own section after the four ranges
+// (format 17): mark u5 = 31 (no Xiaomi chain code) | lo u9 | n u10 | scale u3 | untaken u8 | buckets. Older sections still read around it.
+static void test_scp_sweep_section() {
+    Sweep s;
+    s.row(1, 5000, 21000, 161, [](unsigned i) { return -int(i % 7); });
+    s.row(0, 4500, 12000, 76, [](unsigned i) { return i < 5 ? int(ctsweep::kHole) : -20; }, ct::Algorithm::Scp, 5);
+    const rc::Card dc = deep_card(1);
+    const Bytes b = run_build(dc, no_ev(), s);
+    CHECK_COND(dp::blob_valid(b));
+    const Decoded d = decode(b);
+    CHECK_EQ(d.sweep_mask, 1u);
+    CHECK_COND(d.has_scp);
+    CHECK_EQ(d.scp.lo_dv, 45u); CHECK_EQ(d.scp.n, 76u); CHECK_EQ(d.scp_untaken, 5u);
+    CHECK_EQ(d.scp.b.size(), 32u);
+    if (d.scp.b.size() == 32) { CHECK_EQ(d.scp.b[0].mean, -128); CHECK_EQ(d.scp.b[1].mean, -128); CHECK_EQ(d.scp.b[31].mean != -128, true); }
+    CHECK_EQ(d.used, d.bits);
+    const dp::ScpGraph g = dp::read_scp(b);
+    CHECK_COND(g.present);
+    CHECK_EQ(g.lo_mv, 4500u); CHECK_EQ(g.hi_mv, 12000u); CHECK_EQ(g.untaken, 5u);
+    // behind it the Xiaomi section and the step tail still read
+    const std::vector<ct::Step> bank{mi_chain_row(k2::mi_unlock::kCodeVerified), mi_mode_row(6, 0xC0DC3264u, 11000, 5000, ct::Verdict::Pass)};
+    ct::Evidence ev{};
+    ev.mi_chain = k2::mi_unlock::kCodeVerified; ev.mi_n = 1; ev.mi[0] = {0xC0DC323Cu, 0xC0DC3264u, 6};
+    const Bytes all = run_build(dc, ev, s, bank, ctsweep::Depth::Step200);
+    CHECK_COND(dp::blob_valid(all));
+    {   // the producer's bytes, pinned for the Python and web decoders (tests/fixtures/deep_scp.hex, decoded in deep_scp_decoded.json)
+        std::string hex;
+        for (const auto x : all) { static const char* d = "0123456789abcdef"; hex += d[x >> 4]; hex += d[x & 15]; }
+        std::string want;
+        if (FILE* f = std::fopen("tests/fixtures/deep_scp.hex", "r")) { char buf[2048]; const size_t n = std::fread(buf, 1, sizeof buf, f); std::fclose(f); want.assign(buf, n); }
+        while (!want.empty() && (want.back() == '\n' || want.back() == ' ')) want.pop_back();
+        CHECK_EQ(hex == want, true);
+        if (hex != want) std::printf("deep_scp.hex: %s\n", hex.c_str());
+    }
+    CHECK_EQ(dp::read_mi(all) == dp::mi_of(bank, ev), true);
+    CHECK_EQ(int(dp::read_depth(all)), int(ctsweep::Depth::Step200));
+    CHECK_EQ(dp::read_scp(all).untaken, 5u);
+    CHECK_EQ(decode(all).modes.size(), 1u); CHECK_EQ(decode(all).depth, int(ctsweep::Depth::Step200));
+    // an SCP sweep alone (no PPS / AVS range) still makes a block; a block without one has no section
+    Sweep only;
+    only.row(0, 4500, 12000, 76, [](unsigned) { return 10; }, ct::Algorithm::Scp);
+    const Bytes ob = run_build(deep_card(0), no_ev(), only, {}, ctsweep::Depth::Step200);
+    CHECK_COND(dp::blob_valid(ob));
+    CHECK_COND(decode(ob).has_scp); CHECK_EQ(decode(ob).depth, int(ctsweep::Depth::Step200));
+    CHECK_EQ(dp::read_scp(ob).present, true);
+    Sweep pps;
+    pps.row(1, 5000, 21000, 161, [](unsigned) { return 0; });
+    CHECK_EQ(dp::read_scp(run_build(dc, no_ev(), pps)).present, false);
+    CHECK_EQ(decode(run_build(dc, no_ev(), pps)).has_scp, false);
+    // a Medium card carries no sweep
+    rc::Card med = deep_card(0); med.level = ct::Level::Medium;
+    CHECK_EQ(run_build(med, no_ev(), only).size(), 0u);
+}
 // A 200 mV sweep records every second 100 mV cell: the holes stay out of the bucket means.
 static void test_holes_stay_out_of_the_buckets() {
     Sweep s;
@@ -491,6 +558,7 @@ int main() {
     test_nothing_to_carry();
     test_xiaomi_section();
     test_depth_tail();
+    test_scp_sweep_section();
     test_holes_stay_out_of_the_buckets();
     test_old_spec_blocks_still_read();
     test_blob_valid_checks();

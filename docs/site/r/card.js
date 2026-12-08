@@ -42,7 +42,7 @@ var K2Card = (function () {
   var V10_PAYLOAD = 250;  // format 10 payload
   var UFCS_AT = 178;      // format 6: 4 modes of u24 (lo 100 mV 8 bits, hi 100 mV 9 bits, current in 50 mA 7 bits); hi 0 = unused
   var MAX_UFCS = 4;
-  var FORMAT = 16;        // the newest card format this file reads (16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
+  var FORMAT = 17;        // the newest card format this file reads (17 = the Deep block may carry the SCP sweep section; 16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
   var MAX_RANGES = 4;
   var RECORD_MAGIC = 0xA6;
   var MAX_UNPACKED = 4096;

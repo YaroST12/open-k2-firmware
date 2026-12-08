@@ -283,7 +283,7 @@ test("bad fragments say what is wrong", () => {
   flipped[20] ^= 1;
   assert.equal(code(BASE + "1c." + toB64url(flipped)), "bad-crc");
   const newer = payloadOf("fh22");
-  newer[33] = 17;   // one past format 16
+  newer[33] = 18;   // one past format 17
   assert.equal(code(BASE + "1c." + toB64url(recordOf(newer))), "newer-card");
 });
 
@@ -485,6 +485,13 @@ test("the golden Deep card's block decodes to what tools/k2_qr.py reads from the
   assert.equal(card.level, "Deep");
   assert.equal(card.deep_error, undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(card.deep)), deepJson);
+});
+
+test("format 17: the SCP sweep is the block's 5th range graph, as tools/report_card.py reads it (tests/fixtures/deep_scp.hex)", () => {
+  const d = K2Deep.decode(fromHex(readFileSync(new URL("./fixtures/deep_scp.hex", import.meta.url), "utf8").trim()), [{alg: "Pps"}]);
+  const want = JSON.parse(readFileSync(new URL("./fixtures/deep_scp_decoded.json", import.meta.url), "utf8"));
+  assert.deepEqual(JSON.parse(JSON.stringify({graphs: d.graphs, sweep_depth: d.sweep_depth})), want);
+  assert.equal(d.xiaomi.modes.length, 1);
 });
 
 test("format 15: a failed PDO order reads as its finding and place (tests/fixtures/deep_form30.hex)", () => {

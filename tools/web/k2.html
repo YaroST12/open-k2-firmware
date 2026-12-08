@@ -8291,6 +8291,8 @@ var K2Deep = (function () {
   var UNSEEN = -4096;         // the unseen value of the 13-bit signed cell
   var SPEC_CELLS = 27;        // specsec::kCellsV1: the cells of forms 27 / 28 (format 15's forms 29 / 30 add the PDO order)
   var FORMS = {27: [27, false], 28: [27, true], 29: [28, false], 30: [28, true]};   // form -> [cells, each range's word follows]
+  var SCP_MARK = 31;          // report_card::deep::kScpMark (format 17): the SCP sweep section's mark, no Xiaomi chain code
+  var SCP_HEAD_BITS = 5 + 9 + 10 + 3 + 8;   // kScpHeadBits
   var FORM_EXT = 31;          // report_card::deep::kSpecFormExt (format 16): the cell count u6 and the ranges bit follow the form
 
   // [key, label, unit, where the worst value came from]: 0 = a transition (PDO pair, or an APDO move when b is a level), 1 = an
@@ -8560,18 +8562,28 @@ var K2Deep = (function () {
         endName === "refused" ? nameOf(STARTS, swhy) : null, unconfirmed: !!unconfirmed, tally: tally, cells: cells};
       if (withRanges) { var sr = decodeSpecRanges(r); out.spec.split = sr.split; out.spec.ranges = sr.ranges; }
     }
-    var graphs = [];
-    for (i = 0; i < MAX_RANGES; i++) {
-      if (!((mask >> i) & 1)) continue;
-      var lo = r.get(9), n = r.get(10), sc = r.get(3);
-      var e = Math.pow(2, sc), nb = Math.min(BUCKETS, n), buckets = [];
+    function bucketsOf(n, e) {
+      var nb = Math.min(BUCKETS, n), buckets = [];
       for (var k = 0; k < nb; k++) {
         var m = r.sget(8), dn = r.get(4), up = r.get(4);
         buckets.push(m === -128 ? null : {mean_mv: m * e, min_mv: (m - dn) * e, max_mv: (m + up) * e});
       }
-      var g = {range: i, lo_mv: lo * 100, n: n, step_mv: 100, unit_mv: e, buckets: buckets};
+      return buckets;
+    }
+    var graphs = [];
+    for (i = 0; i < MAX_RANGES; i++) {
+      if (!((mask >> i) & 1)) continue;
+      var lo = r.get(9), n = r.get(10), sc = r.get(3), e = Math.pow(2, sc);
+      var g = {range: i, lo_mv: lo * 100, n: n, step_mv: 100, unit_mv: e, buckets: bucketsOf(n, e)};
       if (ranges && i < ranges.length) g.alg = ranges[i].alg;
       graphs.push(g);
+    }
+    if (nbits - r.pos >= SCP_HEAD_BITS) {   // format 17: the SCP sweep, the block's 5th range, told by its mark
+      var at = r.pos;
+      if (r.get(5) === SCP_MARK) {
+        var slo = r.get(9), sn = r.get(10), ssc = r.get(3), untaken = r.get(8), se = Math.pow(2, ssc);
+        graphs.push({range: MAX_RANGES, lo_mv: slo * 100, n: sn, step_mv: 100, unit_mv: se, buckets: bucketsOf(sn, se), alg: "Scp", untaken: untaken});
+      } else r.pos = at;
     }
     if (graphs.length) out.graphs = graphs;
     // Bits, not the padded bytes: the two-bit step tail (none = 100 mV) must not read as a byte's 8.
@@ -8691,7 +8703,7 @@ var K2Card = (function () {
   var V10_PAYLOAD = 250;  // format 10 payload
   var UFCS_AT = 178;      // format 6: 4 modes of u24 (lo 100 mV 8 bits, hi 100 mV 9 bits, current in 50 mA 7 bits); hi 0 = unused
   var MAX_UFCS = 4;
-  var FORMAT = 16;        // the newest card format this file reads (16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
+  var FORMAT = 17;        // the newest card format this file reads (17 = the Deep block may carry the SCP sweep section; 16 = the Deep block's spec part may carry the caps power rule cells; 15 = the Deep block's spec part may carry the PDO order cell; 14 = v2 link may carry per-step results; 13 = the block's spec part may carry each range's word; 12 = the block may carry the Xiaomi section; payload as 11)
   var MAX_RANGES = 4;
   var RECORD_MAGIC = 0xA6;
   var MAX_UNPACKED = 4096;

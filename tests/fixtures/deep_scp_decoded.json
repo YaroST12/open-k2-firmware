@@ -1,0 +1,338 @@
+{
+ "graphs": [
+  {
+   "alg": "Pps",
+   "buckets": [
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -4
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -1,
+     "mean_mv": -3,
+     "min_mv": -5
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -2,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -4
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -1,
+     "mean_mv": -3,
+     "min_mv": -5
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -2,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -4
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -1,
+     "mean_mv": -3,
+     "min_mv": -5
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -2,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -4
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -1,
+     "mean_mv": -3,
+     "min_mv": -5
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -2,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -2,
+     "min_mv": -4
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -3,
+     "min_mv": -6
+    },
+    {
+     "max_mv": 0,
+     "mean_mv": -4,
+     "min_mv": -6
+    },
+    {
+     "max_mv": -1,
+     "mean_mv": -4,
+     "min_mv": -6
+    }
+   ],
+   "lo_mv": 5000,
+   "n": 161,
+   "range": 0,
+   "step_mv": 100,
+   "unit_mv": 1
+  },
+  {
+   "alg": "Scp",
+   "buckets": [
+    null,
+    null,
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    },
+    {
+     "max_mv": -20,
+     "mean_mv": -20,
+     "min_mv": -20
+    }
+   ],
+   "lo_mv": 4500,
+   "n": 76,
+   "range": 4,
+   "step_mv": 100,
+   "unit_mv": 1,
+   "untaken": 5
+  }
+ ],
+ "sweep_depth": "200 mV"
+}
