@@ -143,6 +143,11 @@ test("offers come from the steps when the list sidecar is gone, proven by the ca
   const h = structuredClone(f);
   h.lists[0].card.fp = "00000000";
   assert.match(text(R.chargerHtml(h, {})), /PDO 7: no step asked for it\./);
+  const c = structuredClone(f), s5 = c.lists[0].steps.find((s) => s.pos === 5);
+  c.lists[0].steps.push({ ...s5, pdo: s5.pdo ^ 1 });
+  t = text(R.chargerHtml(c, {}));
+  assert.match(t, /PDO 5: the steps carry two words, so unknown\. PDO 7: no step asked\./, "two words for one place are never merged");
+  assert.match(t, /Caps rules not judged/);
   const k = structuredClone(f);
   k.lists[0].steps = k.lists[0].steps.filter((s) => !s.pos);
   assert.match(text(R.chargerHtml(k, {})), /Offers not recorded The card holds no PDO list and no step carries a PDO word\. The PD Spec run stores no PDO words\./);

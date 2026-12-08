@@ -81,7 +81,10 @@
 .r-ofn { grid-template-columns: 36px 100px minmax(0, 1fr); }
 /* the fixed columns fit their widest value (ch: the table's monospace); tallies and long names wrap between whole counts */
 .r-chw { grid-template-columns: minmax(12ch, 1.2fr) calc(9ch + 16px) calc(6ch + 16px) calc(5ch + 16px) minmax(0, 1fr) minmax(0, 1fr) calc(10ch + 16px) minmax(calc(14ch + 16px), auto); }
-.r-chw > .r-td, .r-chw > .r-th { white-space: normal; overflow-wrap: anywhere; }
+.r-chw > .r-td, .r-chw > .r-th { white-space: normal; }
+.r-chw > .r-t0 { overflow-wrap: anywhere; }
+/* VID:PID, PD, best offer, exported, firmware stay one line: the clip check sees a column too narrow */
+.r-chw > .r-td:nth-child(8n+2), .r-chw > .r-td:nth-child(8n+3), .r-chw > .r-td:nth-child(8n+4), .r-chw > .r-td:nth-child(8n+7), .r-chw > .r-td:nth-child(8n) { white-space: nowrap; }
 .r-tly > span { white-space: nowrap; }
 .r-chn { grid-template-columns: minmax(0, 1fr) 118px 118px; }
 .r-chn > .r-td { min-height: 44px; white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; }
@@ -95,7 +98,7 @@
 .r-c2w { grid-template-columns: minmax(0, 1fr) 140px 140px 140px; }
 .r-c2n { grid-template-columns: minmax(0, 1fr) 110px 110px; }
 .r-hrw { grid-template-columns: 170px 170px minmax(0, 1fr) 140px 236px; }
-.r-hrw > .r-td:nth-child(5n+3) { white-space: normal; }
+.r-hrw > .r-td:nth-child(5n+3), .r-hrw > .r-td:nth-child(5n+4) { white-space: normal; }
 .r-tb .r-lnk { white-space: normal; overflow-wrap: anywhere; }
 .r-hrn { grid-template-columns: minmax(0, 1fr) 236px; }
 .r-hrn > .r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }

@@ -926,7 +926,7 @@ var K2Report = (function () {
     });
     (A.ranges || []).forEach(function (r, i) { var q = (B.ranges || [])[i]; add(r.alg + " max", r.max_mv, q && q.max_mv, (r.hi_mv - r.lo_mv) || 1); });
     var ta = groupTally(A), tb = groupTally(B);
-    return '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(ta)) + sec("Run B", o.whenB || "", tally(tb)) + "</div>" +
+    return '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(ta) + hint("Counted in groups")) + sec("Run B", o.whenB || "", tally(tb) + hint("Counted in groups")) + "</div>" +
       sec("Charger test", "A against B", tbl(n ? "r-c2n" : "r-c2w", n ? ["level", "A", "B"] : ["level", "A", "B", "A - B"], rows, same));
   }
 
@@ -981,13 +981,13 @@ var K2Report = (function () {
   function entryOf(rd, text, source) {
     var d = rd.data || {}, e = { kind: rd.kind, payload: text, source: source || "qr", fp: "", title: "", summary: "" };
     if (rd.kind === "card") {
-      var t = groupTally(d);
+      var st = stepTally(stepsOf(rd), d), t = st || groupTally(d);   // the unit is said: steps when the link carries them, else groups
       e.fp = d.fp || ""; e.charger = C().header(d).title; e.title = "Card #" + d.no + (d.level ? ", " + d.level : "");
-      e.summary = t.pass + " pass " + t.fail + " fail";
+      e.summary = t.pass + (st ? " steps" : " groups") + " pass " + t.fail + " fail";
     } else if (rd.kind === "pdspec") {
       var s = d.tally || {};
       e.title = "PD Spec" + (d.meta && d.meta.revision_text ? ", PD " + d.meta.revision_text : "");
-      e.summary = (s.pass || 0) + " pass " + (s.fail || 0) + " fail";
+      e.summary = (s.pass || 0) + " checks pass " + (s.fail || 0) + " fail";
     } else if (rd.kind === "pdcaps") {
       var words = (d.pdos || []).map(function (p) { return p.raw >>> 0; });
       if (words.length) e.fp = fingerprint(words, d.spec_rev || 0);
@@ -1088,8 +1088,14 @@ var K2Report = (function () {
   // some step asked are known. The card's fingerprint (report_card::fingerprint, over the SPR Source_Caps) proves the SPR part whole;
   // in an EPR list (over 7 objects) the SPR slots after it, up to 7, are then the empty padding. null when no step carries a word.
   function capsFromSteps(card, steps) {
-    var at = [];
-    (steps || []).forEach(function (s) { if (s.group === 0 && s.pos > 0 && s.pdo) at[s.pos - 1] = s.pdo >>> 0; });
+    var at = [], clash = [];
+    (steps || []).forEach(function (s) {
+      if (!(s.group === 0 && s.pos > 0 && s.pdo)) return;
+      var w = s.pdo >>> 0, i = s.pos - 1;
+      if (at[i] !== undefined && at[i] !== w && clash.indexOf(s.pos) < 0) clash.push(s.pos);   // two lists in one run: never merged
+      at[i] = w;
+    });
+    clash.forEach(function (p) { delete at[p - 1]; });
     if (!at.length) return null;
     var n = Math.max(card.pdos || 0, at.length), spr = 0, fp = String(card.fp || "").toUpperCase();
     while (spr < Math.min(n, 7) && at[spr] !== undefined) spr++;
@@ -1100,7 +1106,7 @@ var K2Report = (function () {
       else if (whole && n > 7 && i >= spr && i < 7) words.push(0);
       else { words.push(null); missing.push(i + 1); }
     }
-    return { words: words, missing: missing, whole: whole, spr: spr };
+    return { words: words, missing: missing, whole: whole, spr: spr, clash: clash };
   }
   function listOffersHtml(c, steps, sp, sib, n) {
     var words = (c.list && c.list.pdos) || [];
@@ -1108,7 +1114,9 @@ var K2Report = (function () {
       lists: sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null });
     var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
     if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
-    var why = d.missing.length ? "PDO " + d.missing.join(", ") + ": no step asked for " + (d.missing.length === 1 ? "it" : "them") + "."
+    var lost = d.missing.filter(function (p) { return d.clash.indexOf(p) < 0; });
+    var why = d.clash.length ? "PDO " + d.clash.join(", ") + ": the steps carry two words, so unknown." + (lost.length ? " PDO " + lost.join(", ") + ": no step asked." : "")
+      : d.missing.length ? "PDO " + d.missing.join(", ") + ": no step asked for " + (d.missing.length === 1 ? "it" : "them") + "."
       : d.whole ? "PDOs 1-" + d.spr + " match the card's fingerprint" + (d.words.length > 7 && d.spr < 7 ? "; " + (d.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (d.spr + 1) + "-7 are") + " the empty slot before EPR." : ".")
       : "Not checked: the card's fingerprint does not match.";
     return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded; these are the raw words its steps carry. " + why + spec) + "</div>") +
