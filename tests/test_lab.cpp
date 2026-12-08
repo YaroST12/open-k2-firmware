@@ -184,7 +184,7 @@ int main() {
         "cc.rp", "cc.rd", "vbus", "pd.caps", "pd.request", "pd.pps",
         "pd.avs", "pd.epr", "pd.vdm", "pd.get", "pd.reread", "pd.hardreset",
         "pd.softreset", "pd.raw", "lcd.show", "lcd.spi", "pdstress.start", "pdstress.status",
-        "pdstress.result", "pdstress.stop",
+        "pdstress.result", "pdstress.stop", "accp.raw",
         };
         static_assert(sizeof kNames / sizeof kNames[0] == std::size_t(lab::Id::Count), "one name per lab::Id");
         for (int i = 0; i < int(lab::Id::Count); i++) {
