@@ -39,7 +39,7 @@ var K2Report = (function () {
     return '<div class="k-vc k-' + v + ' r-vs"><span class="k-vl">' + esc(text || VWORD[v]) + "</span></div>";
   }
   function sec(left, right, inner, cls) { return K.secHtml(left, right, inner, cls); }
-  function kv(rows) { return '<div class="r-kv">' + K.kvHtml(rows.map(function (r) { return { label: r[0], html: r[1] }; })) + "</div>"; }
+  function kv(rows, cls) { return '<div class="r-kv' + (cls ? " " + cls : "") + '">' + K.kvHtml(rows.map(function (r) { return { label: r[0], html: r[1] }; })) + "</div>"; }
   function hint(t) { return '<div class="k-hint">' + esc(t) + "</div>"; }
   function hintWrap(t) { return '<div class="r-hw">' + esc(t) + "</div>"; }   // a hint that may be long: it wraps
   function idb(a, b) { return '<div class="r-idw">' + K.idBlockHtml(a, b) + "</div>"; }
@@ -649,7 +649,7 @@ var K2Report = (function () {
     var steps = o.cardSteps || null, notes = cardNotes(card, { lists: o.listW });
     var notesHtml = sec("Notes", "facts beside the results", kv(notes.map(function (x) {
       return [x.key, x.tone === "fail" ? '<span class="k-u-err">' + esc(x.text) + "</span>" : esc(x.text)];
-    })));
+    }), "r-kvn"));   // the K2's note text is never shortened: on a phone each note sits under its key
     if (steps && steps.length) out += '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + sec("Results", "as the K2 draws them", cardGridHtml(steps, card.vid)) +
       '</div><div class="k-stk">' + notesHtml + (o.step || "") + "</div></div>";
     else out += notesHtml;
@@ -1237,9 +1237,11 @@ var K2Report = (function () {
     return out;
   }
   // An imported list (chargerfile.js importedShape, tools/charger_import.py): rebuilt by hand from an old K2 backup and run logs, older test plan.
-  function importedHtml(m) {
+  // spec: the list's PD Spec run when it has one: its firmware (card.pd_spec.fw) is named too, each part with the build that ran it.
+  function importedHtml(m, spec) {
     return alertb("caution", "IMPORTED", ["Imported from older firmware logs; older test plan",
-      "From " + m.from, "Firmware " + m.fw + ", tested " + m.date].concat(m.note ? [m.note] : []));
+      "From " + m.from, "Charger test: firmware " + m.fw + ", tested " + m.date].concat(spec ? ["PD Spec: firmware " + (spec.fw || "unknown")] : [],
+      m.note ? [m.note] : []));
   }
   // One list of a charger: its offers, the charger-test report (the card, its steps and Deep block) and its PD Spec report.
   function chargerListHtml(e, i, name, n, same) {
@@ -1250,7 +1252,7 @@ var K2Report = (function () {
     // the list's heading may wrap on a phone ("List 1: plain cable, 100W"), as the charger's own does
     var out = '<div class="r-idw r-chid"><div class="r-chn1">' + esc("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : "")) +
       '</div><div class="r-chn2">' + esc(["card #" + c.no, c.level ? c.level + " run" : "", c.list && c.list.listed ? c.list.n + " PDOs, " + LISTED : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", ")) + "</div></div>";
-    if (e.imported) out += importedHtml(e.imported);
+    if (e.imported) out += importedHtml(e.imported, e.pdspec ? c.pd_spec || {} : null);
     out += setupHtml(e.meta, same);
     out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);

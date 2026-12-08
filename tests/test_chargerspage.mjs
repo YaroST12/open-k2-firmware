@@ -44,7 +44,10 @@ test("an imported list shows its provenance note; a list without one shows none"
   const t = text(R.chargerHtml(f, {}));
   assert.equal((t.match(/IMPORTED/g) || []).length, 1, "one note, on that list only");
   for (const s of ["Imported from older firmware logs; older test plan", "From K2 backup 2026-11-18 + run logs",
-                   "Firmware 1.0.2-128-14b7b3c7, tested 2026-11-16", "steps rebuilt from the stream"]) assert.ok(t.includes(s), s);
+                   "Charger test: firmware 1.0.2-128-14b7b3c7, tested 2026-11-16", "steps rebuilt from the stream"]) assert.ok(t.includes(s), s);
+  assert.ok(!/PD Spec: firmware/.test(t), "no PD Spec run on that list: none named");
+  const fh = JSON.parse(readFileSync(new URL("../docs/charger-tests/baseus-enerfill-fh22-1c-100w/charger.json", import.meta.url), "utf8"));
+  assert.match(text(R.chargerHtml(fh, {})), /Charger test: firmware 1\.0\.2-128-14b7b3c7, tested 2026-11-16 PD Spec: firmware 1\.0\.2-62-fdef1abd/);
   assert.ok(t.indexOf("List 2") < t.indexOf("IMPORTED"), "under its list's heading");
   assert.ok(!/IMPORTED/.test(text(R.chargerHtml(load("bench-100w"), {}))));
 });
@@ -363,8 +366,9 @@ test("make site stages the page, its scripts and every charger with the slug lis
 });
 
 const skip = findChrome() ? false : "no chrome";
+const published = path.join(root, "docs", "charger-tests");
 // No table cell clips its text (the cells hide their overflow, so the layout check cannot see it) and the page does not scroll sideways.
-const CLIPPED = '(function(){var o=[];document.querySelectorAll(".r-tb > .r-td, .r-tb > .r-th").forEach(function(e){if(e.offsetParent&&e.scrollWidth>e.clientWidth+1)o.push(e.textContent.trim().slice(0,30))});' +
+const CLIPPED = '(function(){var o=[];document.querySelectorAll(".r-tb > .r-td, .r-tb > .r-th, .r-ck > .r-bx").forEach(function(e){if(e.offsetParent&&e.scrollWidth>e.clientWidth+1)o.push(e.textContent.trim().slice(0,30))});' +
   'if(document.documentElement.scrollWidth>innerWidth+1)o.push("page");return o})()';
 test("/chargers/ draws the index and a charger page without layout faults", { skip, timeout: 180000 }, async () => {
   const srv = await serve(path.join(site, "out"));
@@ -409,4 +413,32 @@ test("/chargers/ draws the index and a charger page without layout faults", { sk
       } finally { await page.close(); }
     }
   } finally { await srv.close(); }
+});
+
+// Every published charger (docs/charger-tests) as the site serves it: no layout fault, no clipped cell, at 1280 / 960 / 420 px.
+test("every published charger page draws without layout faults", { skip, timeout: 300000 }, async () => {
+  const td = mkdtempSync(path.join(root, "runs", "chargers-pub-"));
+  try {
+    const r = spawnSync("make", ["-s", "site", "BUILD_DIR=" + path.join(td, "build"), "SITE_DIR=" + path.join(td, "out"), "CHARGER_DATA=" + published],
+                        { cwd: root, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const slugs = JSON.parse(readFileSync(path.join(td, "out", "chargers", "index.json"), "utf8")).chargers;
+    assert.ok(slugs.includes("baseus-enerfill-fh22-1c-100w"), slugs.join(" "));
+    const srv = await serve(path.join(td, "out"));
+    try {
+      for (const w of [1280, 960, 420]) {
+        const page = await launch({ width: w, height: 900 });
+        try {
+          await page.size(w, 900);
+          for (const s of slugs) {
+            await page.goto(srv.url + "/chargers/?c=" + s);
+            await page.until('document.getElementById("c-report").innerHTML.length > 0 && /STEPS/i.test(document.getElementById("c-report").textContent)', 8000, s + " at " + w);
+            await sleep(200);
+            assert.deepEqual(await page.eval(MEASURE), [], s + " at " + w);
+            assert.deepEqual(await page.eval(CLIPPED), [], s + " cells at " + w);
+          }
+        } finally { await page.close(); }
+      }
+    } finally { await srv.close(); }
+  } finally { rmSync(td, { recursive: true, force: true }); }
 });
