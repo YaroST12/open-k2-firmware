@@ -192,10 +192,10 @@ static void test_a_pps_sweep_merges_into_its_apdos_range_chip() {
     CHECK_STR(sweep_chips(l, 7).c_str(), "5-21V 3.2A");
     const rl::Token& k = l.tokens[r->first];
     CHECK_EQ(k.chip, true);
-    CHECK_EQ(k.sweep, true);                                                        // the S mark
+    CHECK_EQ(k.sweep != 0, true);                                                        // the S mark
     CHECK_EQ(k.mv, 7);                                                              // a range chip's mv is its PDO slot (no per-level dot)
     CHECK_EQ(int(k.tone), int(rl::Tone::Pending));                                  // the sweep has not run: the Running dot sits here
-    CHECK_EQ(l.tokens[sweep_row_of(l, 6)->first].sweep, false);                     // slot 6 ran none
+    CHECK_EQ(l.tokens[sweep_row_of(l, 6)->first].sweep != 0, false);                     // slot 6 ran none
 }
 // The AVS rows merge the same way: SPR AVS and EPR AVS, one chip, the S mark, no Sweep row.
 static void test_an_avs_sweep_merges_into_its_apdos_range_chip() {
@@ -217,9 +217,9 @@ static void test_an_avs_sweep_merges_into_its_apdos_range_chip() {
     CHECK_EQ(sp != nullptr && ep != nullptr, true);
     if (!sp || !ep) return;
     CHECK_EQ(sp->count, 1);
-    CHECK_EQ(l.tokens[sp->first].sweep, true);
+    CHECK_EQ(l.tokens[sp->first].sweep != 0, true);
     CHECK_EQ(int(l.tokens[sp->first].tone), int(rl::Tone::Pass));
-    CHECK_EQ(l.tokens[ep->first].sweep, true);
+    CHECK_EQ(l.tokens[ep->first].sweep != 0, true);
     CHECK_EQ(int(l.tokens[ep->first].tone), int(rl::Tone::Fail));                   // the failed sweep wins over the passing step
     CHECK_EQ(sweep_chips(l, 3, A::SprAvs).compare(0, 5, "9-20V"), 0);
 }
@@ -251,7 +251,7 @@ static void test_default_sweep_rows_fit_without_a_cut() {
         CHECK_EQ(r != nullptr, true);
         if (!r) continue;
         CHECK_EQ(r->count, 1);                              // one chip for both parts
-        CHECK_EQ(l.tokens[r->first].sweep, true);
+        CHECK_EQ(l.tokens[r->first].sweep != 0, true);
         CHECK_EQ(int(l.tokens[r->first].tone), int(rl::Tone::Pending));   // the low part is still to run
         const std::string chip = sweep_chips(l, pos);
         CHECK_EQ(chip.compare(0, 4, "3.3-"), 0);
@@ -406,7 +406,7 @@ static void test_a_fold_is_a_caution_not_a_pass_and_not_a_fail() {
     CHECK_EQ(int(rl::mark(l.tokens[r->first].tone)), int(rl::mark(rl::Tone::Partial)));
     // the APDO's range row (slot 7): some levels passed, one is a caution -> amber; slot 6 has no fold
     CHECK_EQ(int(l.tokens[r->first].tone), int(rl::Tone::Partial));
-    CHECK_EQ(l.tokens[r->first].sweep, true);
+    CHECK_EQ(l.tokens[r->first].sweep != 0, true);
     // the tally never calls a caution a pass or a fail
     auto reach = rl::reach(s, A::Pps, 7);
     CHECK_EQ(reach.folded, true);
@@ -547,7 +547,7 @@ static void test_a_skipped_sweep_leaves_no_mark_and_no_verdict() {
     s.back().reason = ct::Reason::CableLimit;
     rl::Layout l; rl::build(l, s);
     const rl::Token& k = l.tokens[sweep_row_of(l, 7)->first];
-    CHECK_EQ(k.sweep, false);
+    CHECK_EQ(k.sweep != 0, false);
     CHECK_EQ(int(k.tone), int(rl::Tone::Pass));
     // everything skipped (range and sweep): grey, no mark, the reason beside the chip
     s.clear();
@@ -559,7 +559,7 @@ static void test_a_skipped_sweep_leaves_no_mark_and_no_verdict() {
     CHECK_EQ(r != nullptr, true);
     if (!r) return;
     CHECK_EQ(int(l.tokens[r->first].tone), int(rl::Tone::Skip));
-    CHECK_EQ(l.tokens[r->first].sweep, false);
+    CHECK_EQ(l.tokens[r->first].sweep != 0, false);
     CHECK_STR(sweep_chips(l, 7).c_str(), "5-21V 3.2A cable");
     CHECK_EQ(l.cuts, 0);
 }
@@ -630,8 +630,8 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
         for (unsigned i = lines[k].first(); i < unsigned(lines[k].first()) + lines[k].count(); ++i) w += std::string(w.empty() ? "" : " ") + rt.toks[i].text;
         words.push_back(w);
     }
-    CHECK_EQ(picks.size(), 4u);   // 5 9 12 15 20 | 28 | PPS 6 | PPS 7
-    if (picks.size() != 4) return;
+    CHECK_EQ(picks.size(), 3u);   // 5 9 12 15 20 | 28 | PPS 6 + PPS 7 (one PPS line)
+    if (picks.size() != 3) return;
     CHECK_STR(words[1].c_str(), "28V");
     const auto owned = [&](size_t line) {
         std::string out;
@@ -640,8 +640,7 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     };
     CHECK_STR(owned(0).c_str(), "0 1 2 3 4 ");              // the five levels alone
     CHECK_STR(owned(1).c_str(), "22 ");                     // 28 V alone
-    CHECK_STR(owned(2).c_str(), "7 8 9 10 11 ");            // PPS #6: its five range steps
-    CHECK_STR(owned(3).c_str(), "12 13 14 21 ");            // PPS #7: its range steps and its sweep
+    CHECK_STR(owned(2).c_str(), "7 8 9 10 11 12 13 14 21 ");   // the PPS line: #6's five range steps, #7's range steps and its sweep
     // the Skipped row: QC2 and QC3 (PD active), then the Epr / SPR AVS / EPR AVS placeholders and the folded 36 V
     size_t skipped = n;
     for (size_t k = 0; k < n; ++k)
@@ -649,7 +648,7 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     CHECK_EQ(skipped < n, true);
     if (skipped == n) return;
     picks.push_back(rl::collapsed_pick(g, lines[skipped].row(), s));
-    CHECK_STR(owned(4).c_str(), "16 17 23 ");   // the placeholders of a kind not offered are the "No offer" row's (user, 2026-11-28)
+    CHECK_STR(owned(3).c_str(), "16 17 23 ");   // the placeholders of a kind not offered are the "No offer" row's (user, 2026-11-28)
     const auto row_words = [&](size_t line) {
         rl::RowTokens rt; rl::row_tokens(g, lines[line].row(), s, {}, rt);
         std::string w;
@@ -665,7 +664,7 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     if (none == n) return;
     CHECK_STR(rl::row_label(g, lines[none].row()), "No offer");
     picks.push_back(rl::collapsed_pick(g, lines[none].row(), s));
-    CHECK_STR(owned(5).c_str(), "5 6 15 ");
+    CHECK_STR(owned(4).c_str(), "5 6 15 ");
     CHECK_STR(row_words(none).c_str(), "EPR AVS");
     {
         rl::RowTokens rt; rl::row_tokens(g, lines[none].row(), s, {}, rt);
@@ -724,23 +723,127 @@ static void test_a_compact_row_regenerates_the_merged_chip_with_its_mark() {
             if (rt.toks[i].kind != rl::kKindPps || rt.toks[i].mv != 7) continue;
             ++found;
             CHECK_STR(rt.toks[i].text, "5-21V 3.2A");
-            CHECK_EQ(rt.toks[i].sweep, true);
+            CHECK_EQ(rt.toks[i].sweep != 0, true);
             CHECK_EQ(int(rt.toks[i].tone), int(rl::Tone::Partial));
         }
     }
     CHECK_EQ(found, 1);
     CHECK_EQ(g.cuts, 0);
 }
-// The mark keeps m.sweep (12 px) beside the volts (the kit draws a 6 px "S" a fixed 6 px right of the text), so the grid cell
-// and the chip width grow by that; a chip without the mark keeps its width.
-static void test_the_sweep_mark_widens_the_chip_by_its_gap_and_glyph() {
+// The S mark lives on the range line's label (line_sweep), never in the cell: a swept chip keeps its width. The kind word ("PPS ")
+// counts in the cell only where the cell draws it (Running's column, kind_cells); on Results it is the line's label.
+static void test_a_range_cell_holds_the_volts_alone() {
     rl::Token t; std::strcpy(t.text, "5-21V 3.2A"); t.chip = true;
-    rl::Token u = t; u.sweep = true;
+    rl::Token u = t; u.sweep = uint8_t(1 + unsigned(rl::Tone::Pass));
     const rl::Metrics m = rl::kGridMetrics;
-    CHECK_EQ(m.sweep, 12);
-    CHECK_EQ(rl::cell_width(u, m), rl::cell_width(t, m) + m.sweep);
-    CHECK_EQ(rl::token_width(u, m), rl::token_width(t, m) + m.sweep);
+    CHECK_EQ(rl::cell_width(u, m), rl::cell_width(t, m));
+    CHECK_EQ(rl::token_width(u, m), rl::token_width(t, m));
     CHECK_EQ(rl::cell_width(t, m), 5 * m.adv + 2 * m.pad);                          // the volts only: "5-21V"
+    rl::Token k = t; k.kind = rl::kKindPps;
+    CHECK_EQ(rl::cell_width(k, m), rl::cell_width(t, m));                           // Results: the badge is the line's label
+    rl::Metrics run = m; run.kind_cells = true;
+    CHECK_EQ(rl::cell_width(k, run), rl::cell_width(t, run) + 4 * run.adv);         // Running: "PPS " leads the volts in the cell
+}
+// The FH22 Deep run (user screenshots 2026-12-08): fixed 5-20V 3A + EPR 28V 5A, PPS 5-11V and 5-21V (5A), EPR AVS 15-28V, every APDO
+// swept. The PPS APDOs share ONE "PPS" line, the AVS its own line; no Sweep row; each line's label wears the "S" in the worst tone of
+// its sweeps (line_sweep), and the PPS line opens both APDOs' range steps and sweeps (line_pick / line_has).
+static uint32_t pps_apdo(unsigned lo, unsigned hi, unsigned ma) { return 3u << 30 | (hi / 100u) << 17 | (lo / 100u) << 8 | ma / 50u; }
+static uint32_t epr_avs_apdo(unsigned lo, unsigned hi, unsigned w) { return 3u << 30 | 1u << 28 | (hi / 100u) << 17 | (lo / 100u) << 8 | w; }
+static std::vector<ct::Step> fh22_deep(V pps7_sweep, ct::Reason why = ct::Reason::None) {
+    std::vector<ct::Step> s;
+    const unsigned mv[] = {5000, 9000, 15000, 20000};
+    for (unsigned i = 0; i < 4; ++i) s.push_back(step(A::Pd3Fixed, mv[i], V::Pass, uint8_t(i + 1), (mv[i] / 50u) << 10 | (i == 3 ? 500u : 300u)));
+    s.push_back(step(A::Epr, 28000, V::Pass, 8, (28000u / 50u) << 10 | 500u));
+    for (unsigned t : {5000u, 8000u, 11000u}) s.push_back(step(A::Pps, t, V::Pass, 6, pps_apdo(5000, 11000, 5000)));
+    for (unsigned t : {5000u, 13000u, 21000u}) s.push_back(step(A::Pps, t, V::Pass, 7, pps_apdo(5000, 21000, 5000)));
+    for (unsigned t : {15000u, 28000u}) { s.push_back(step(A::EprAvs, t, V::Pass, 9, epr_avs_apdo(15000, 28000, 140))); s.back().avs = true; }
+    s.push_back(sweep_step(A::Pps, 6, pps_apdo(5000, 11000, 5000), V::Pass));
+    s.push_back(sweep_step(A::Pps, 7, pps_apdo(5000, 21000, 5000), pps7_sweep));
+    s.back().reason = why;
+    s.push_back(sweep_step(A::EprAvs, 9, epr_avs_apdo(15000, 28000, 140), V::Pass));
+    return s;
+}
+struct PdLine { std::string label, chips; bool swept = false; rl::Tone mark = rl::Tone::Dim; rl::LinePick pick; };
+static std::vector<PdLine> pd_lines(const std::vector<ct::Step>& s) {
+    static rl::CompactGrid g;
+    g = rl::CompactGrid{};
+    std::array<rl::CompactLine, rl::kMaxLines> lines;
+    const size_t n = rl::build_compact(g, rl::kGridMetrics, lines, s);
+    CHECK_EQ(g.cuts, 0);
+    std::vector<PdLine> out;
+    for (size_t k = 0; k < n; ++k) {
+        const auto& cr = g.rows[lines[k].row()];
+        CHECK_EQ(label_of(g, lines[k].row()) == "Sweep", false);
+        if (cr.kind != rl::CompactKind::Pd) continue;
+        rl::RowTokens rt; rl::row_tokens(g, lines[k].row(), s, {}, rt);
+        PdLine l;
+        for (unsigned i = lines[k].first(); i < unsigned(lines[k].first()) + lines[k].count(); ++i) {
+            if (rt.toks[i].glue) continue;
+            if (rt.toks[i].kind && l.label.empty()) l.label = rl::kind_word(rt.toks[i].kind);
+            l.chips += std::string(l.chips.empty() ? "" : " ") + rt.toks[i].text;
+        }
+        l.swept = rl::line_sweep(rt, lines[k], l.mark);
+        l.pick = rl::line_pick(rt, lines[k], s, cr.mv & 1u);
+        out.push_back(l);
+    }
+    return out;
+}
+static void test_the_fh22_deep_run_has_one_line_per_kind() {
+    const auto s = fh22_deep(V::Pass, ct::Reason::Folded);
+    const auto ls = pd_lines(s);
+    CHECK_EQ(ls.size(), 3u);   // PD | PPS (both APDOs) | AVS
+    if (ls.size() != 3) return;
+    CHECK_STR(ls[0].chips.c_str(), "5V 3A 9V 3A 15V 3A 20V 5A 28V 5A");
+    CHECK_EQ(ls[0].swept, false);
+    CHECK_STR(ls[1].label.c_str(), "PPS");
+    CHECK_STR(ls[1].chips.c_str(), "5-11V 5A 5-21V 5A");
+    CHECK_EQ(ls[1].swept, true);
+    CHECK_EQ(int(ls[1].mark), int(rl::Tone::Partial));   // the 5-21V sweep folded: the worst of the line's sweeps, a caution
+    CHECK_STR(ls[2].label.c_str(), "AVS");
+    CHECK_STR(ls[2].chips.c_str(), "15-28V 5A");
+    CHECK_EQ(ls[2].swept, true);
+    CHECK_EQ(int(ls[2].mark), int(rl::Tone::Pass));
+    CHECK_STR(rl::line_word(ls[1].pick, s), "PPS");
+    CHECK_STR(rl::line_word(ls[2].pick, s), "EPR AVS");
+    std::string owned;
+    for (size_t i = 0; i < s.size(); ++i) if (rl::line_has(ls[1].pick, s, i)) owned += std::to_string(i) + " ";
+    CHECK_STR(owned.c_str(), "5 6 7 8 9 10 13 14 ");   // both PPS APDOs: their range steps and their sweeps
+    for (const V v : {V::Fail, V::Pending}) {           // a failed sweep reads red, a sweep still to run pending
+        const auto lv = pd_lines(fh22_deep(v));
+        CHECK_EQ(lv.size() == 3 && lv[1].swept && int(lv[1].mark) == int(v == V::Fail ? rl::Tone::Fail : rl::Tone::Pending), true);
+    }
+    auto sk = fh22_deep(V::Skip, ct::Reason::Request);   // a skipped sweep leaves no mark: only 5-11V's pass is left
+    const auto lk = pd_lines(sk);
+    CHECK_EQ(lk.size() == 3 && lk[1].swept && int(lk[1].mark) == int(rl::Tone::Pass), true);
+    for (auto& x : sk) if (ct::is_sweep(x)) { x.verdict = V::Skip; x.reason = ct::Reason::Request; }
+    const auto ln = pd_lines(sk);
+    CHECK_EQ(ln.size() == 3 && !ln[1].swept && !ln[2].swept, true);
+}
+// SPR and EPR AVS share the "AVS" line; its Steps footer word is "AVS" (both kinds), and three wide PPS ranges wrap onto a second
+// "PPS" line (two 60 px cells fit 153 px, three do not), each line its own label and mark.
+static void test_several_apdos_of_a_kind_share_lines() {
+    std::vector<ct::Step> s;
+    s.push_back(step(A::Pd3Fixed, 5000, V::Pass, 1, 167874860u));
+    for (uint8_t pos : {2, 3, 4}) {
+        const uint32_t pdo = pps_apdo(3300, pos == 2 ? 11000u : pos == 3 ? 16000u : 21000u, 5000);
+        s.push_back(step(A::Pps, 5000, V::Pass, pos, pdo));
+        s.push_back(sweep_step(A::Pps, pos, pdo, pos == 4 ? V::Fail : V::Pass));
+    }
+    ct::Step spr = step(A::SprAvs, 9000, V::Pass, 5, 0xE004B145u); spr.avs = true;
+    s.push_back(spr);
+    for (unsigned t : {15000u, 28000u}) { s.push_back(step(A::EprAvs, t, V::Pass, 9, epr_avs_apdo(15000, 28000, 140))); s.back().avs = true; }
+    const auto ls = pd_lines(s);
+    CHECK_EQ(ls.size(), 4u);   // 5V | PPS 3.3-11V 3.3-16V | PPS 3.3-21V | AVS 9-20V 15-28V
+    if (ls.size() != 4) return;
+    CHECK_STR(ls[1].chips.c_str(), "3.3-11V 5A 3.3-16V 5A");
+    CHECK_STR(ls[2].label.c_str(), "PPS");
+    CHECK_STR(ls[2].chips.c_str(), "3.3-21V 5A");
+    CHECK_EQ(int(ls[1].mark), int(rl::Tone::Pass));
+    CHECK_EQ(int(ls[2].mark), int(rl::Tone::Fail));
+    CHECK_STR(ls[3].label.c_str(), "AVS");
+    CHECK_EQ(ls[3].chips.compare(0, 6, "9-20V "), 0);
+    CHECK_EQ(ls[3].swept, false);
+    CHECK_STR(rl::line_word(ls[3].pick, s), "AVS");
 }
 // ---- The tone rules (one table for fixed, range and legacy chips) ------------------------------------------------------------
 //   a step still to run  -> Pending      nothing sampled (all skipped) -> Skip (grey, the tag says why)
@@ -1073,20 +1176,32 @@ static void test_the_pd_block_is_one_row_fixed_then_pps_then_avs() {
     CHECK_STR(rl::kind_word(rl::kKindEprAvs), "AVS");
     CHECK_STR(rl::kind_word(0), "");
     CHECK_EQ(l.cuts, 0u);
-    // the wrap: the label sits on the first line only, a range chip never shares a line, the fixed run wraps by itself
+    // the wrap: the label sits on the first line only, the range chips of one kind word share a line of their own (SPR and EPR AVS
+    // are one "AVS" line), the fixed run wraps by itself
     std::array<rl::Line, rl::kMaxLines> lines;
     const size_t nl = rl::wrap(l, rl::kGridMetrics, lines);
-    size_t heads = 0, range_lines = 0;
+    size_t heads = 0, range_lines = 0, range_chips = 0;
     for (size_t i = 0; i < nl; ++i) {
         if (!l.rows[lines[i].row].pd) continue;
         heads += lines[i].head;
         unsigned ranges = 0, fixed = 0;
-        for (unsigned k = lines[i].first; k < unsigned(lines[i].first) + lines[i].count; ++k) if (!l.tokens[k].glue) (l.tokens[k].kind ? ranges : fixed)++;
-        CHECK_EQ(ranges <= 1 && (ranges == 0 || fixed == 0), true);
-        range_lines += ranges;
+        char word = 0;
+        bool one_word = true;
+        for (unsigned k = lines[i].first; k < unsigned(lines[i].first) + lines[i].count; ++k) {
+            const rl::Token& tk = l.tokens[k];
+            if (tk.glue) continue;
+            (tk.kind ? ranges : fixed)++;
+            if (!tk.kind) continue;
+            one_word &= !word || word == rl::kind_word(tk.kind)[0];
+            word = rl::kind_word(tk.kind)[0];
+        }
+        CHECK_EQ(ranges == 0 || (fixed == 0 && one_word), true);
+        range_lines += ranges != 0;
+        range_chips += ranges;
     }
     CHECK_EQ(heads, 1u);
-    CHECK_EQ(range_lines, 3u);
+    CHECK_EQ(range_lines, 2u);   // PPS | AVS (SPR + EPR)
+    CHECK_EQ(range_chips, 3u);
 }
 // A source with no PD at all: every PD step is "not advertised", the block has no chip, and the word "PD" folds into "No reply".
 static void test_a_source_without_pd_reads_pd_under_no_reply() {
@@ -2588,7 +2703,9 @@ int main() {
     test_a_range_line_is_its_apdo_not_a_xiaomi_mode();
     test_a_level_split_across_lines_stays_with_its_chip();
     test_a_compact_row_regenerates_the_merged_chip_with_its_mark();
-    test_the_sweep_mark_widens_the_chip_by_its_gap_and_glyph();
+    test_a_range_cell_holds_the_volts_alone();
+    test_the_fh22_deep_run_has_one_line_per_kind();
+    test_several_apdos_of_a_kind_share_lines();
     test_a_sweep_chip_takes_its_tone_from_the_sweep();
     test_a_fold_only_sweep_is_amber_at_any_depth();
     test_a_fold_is_a_caution_not_a_pass_and_not_a_fail(); test_a_step_walk_miss_is_an_amber_caution_on_the_range_chip(); test_a_transition_check_flag_is_an_amber_caution_on_the_range_chip();

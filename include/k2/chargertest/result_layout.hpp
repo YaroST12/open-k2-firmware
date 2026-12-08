@@ -5,9 +5,10 @@
 //   PD:        ONE block, labelled "PD" on its first line only (later lines have no label). In order: a chip per offered fixed
 //              level ("5V 3A": the advertised current, from the PDO in the run evidence; PD2.0, PD3.x and EPR levels together,
 //              ascending), then a chip per advertised PPS range ("PPS 3.3-11V" over its "3A"), then one per AVS range (SPR and
-//              EPR, "AVS 15-28V"), coloured by the worst of the range's steps and its deep sweep; a small "S" beside the volts
-//              says a sweep ran on that APDO (Token::sweep). Each range chip has a line to itself (Token::kind says PPS / AVS;
-//              the word is drawn, never stored in the text). A kind the source never offered has no chip: no "None" rows.
+//              EPR, "AVS 15-28V"), coloured by the worst of the range's steps and its deep sweep. The range chips of one kind word
+//              share lines (every PPS APDO on one "PPS" line, SPR and EPR AVS on one "AVS" line; Token::kind, the word is the
+//              line's label, never stored in the text); once a sweep ran, that label wears the "S" mark in the worst sweep tone
+//              of its chips (Token::sweep, line_sweep), as the SCP label does (user 2026-12-08). A kind the source never offered has no chip: no "None" rows.
 //              Skipped EPR levels (cable, refused, over the monitor cap) have no chip in the Results grid (OemNotes::fold): they and the
 //              placeholders of a kind not offered join the "Skipped" row, whose Steps page gives the reasons. The sweep has no chip of its own.
 //   Legacy:    one chip per distinct target voltage ("9V"), so QC3 up and down steps collapse; SCP adds its limit ("10V 2.25A").
@@ -107,7 +108,8 @@ struct Token {
                          // label or as a badge on four cells before the volts: in the cell width but not in `text`
     uint16_t mv = 0;     // the level a fixed or legacy chip stands for (0: a word or a probe); a range chip (kind != 0): its PDO slot.
                          // The Running grid finds the chip of the step in flight by it (a legacy chip merges the up and down steps)
-    bool sweep = false;  // a range chip whose APDO ran (or runs) a deep sweep: the grid draws a small dim "S" after the volts
+    uint8_t sweep = 0;   // a range chip whose APDO ran (or runs) a deep sweep: 1 + the Tone of its sweep parts (0: none). The chip's
+                         // line label wears the "S" in the worst tone of its chips (line_sweep), as the SCP label does
 };
 static_assert(sizeof(Token) == 24, "RowTokens and the Layout are sized by it");
 inline constexpr uint8_t kKindPps = 1, kKindSprAvs = 2, kKindEprAvs = 3;
@@ -146,11 +148,11 @@ struct Line {
 // max_groups = most chips (a chip and the tags glued to it count once) on one line, 0 = no limit (the verdict grid: 5 cells).
 // cells = the verdict grid: a line is `groups` EQUAL cells as wide as the widest volt text (a chip's text before its space, a
 // word whole; the glued tags are not shown there) plus 2 * pad, one `gap` apart, in `avail` px in all.
-// sweep = the room a chip with a sweep keeps right of its text: the gap + the "S" glyph (kit::kSweepMarkW, checked in ui_charger_test).
-struct Metrics { int adv = 6, pad = 2, gap = 2, avail = 158, mark = 11, max_groups = 0; bool cells = false; int sweep = 12; };
+// kind_cells = a range chip's kind word ("PPS ") is drawn in its cell (Running's column: no label strip); off, it is the line's label.
+struct Metrics { int adv = 6, pad = 2, gap = 2, avail = 158, mark = 11, max_groups = 0; bool cells = false; bool kind_cells = true; };
 // The Results / Running verdict grid wraps the layout into lines of at most 5 equal cells (8 px glyphs, 163 px beside the label
 // strip, 1 px gaps). Shared with the gate's sweep of every passive label (tests/test_ui_no_truncation.cpp).
-inline constexpr Metrics kGridMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = 153, .max_groups = 5, .cells = true, .sweep = 12};
+inline constexpr Metrics kGridMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = 153, .max_groups = 5, .cells = true, .kind_cells = false};
 
 // Results-tab sections, in the default run order (docs/CHARGER_TEST_FLOW.md): the OEM vendor modes by company
 // (Huawei / Honor, Samsung, OPPO / OnePlus / vivo), the identity facts of a PD source (QC4+/QC5, Lenovo, HP), USB PD (CC) with
@@ -321,7 +323,8 @@ struct LinePick {
     uint32_t lo = 0, hi = 0;   // the sort keys (level << 10 | plan index) of the line's first and last fixed chip: lo > hi or 0, none
     uint32_t units = 0;        // a folded row: its units (bit = Algorithm)
     uint16_t ranges = 0;       // the APDO slots that have a range chip (bit = PDO position)
-    uint8_t pos = 0;           // the line's range chip: its APDO slot (0: none)
+    uint8_t pos = 0;           // the line's first range chip: its APDO slot (0: none)
+    uint16_t mine = 0;         // the APDO slots of the line's range chips (bit = PDO position)
     bool rest = false;         // the PD steps no chip stands for
     bool none = false;         // with rest: the never-offered ones (the "No offer" row), else the skipped ones
     bool fold = false;         // the row's fold (CompactRow::mv bit 0): which EPR levels have a chip
@@ -333,6 +336,8 @@ LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<cons
 LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const charger_test::Step>);
 // Does plan step `index` sit on the picked line? The steps must be the ones the pick read.
 bool line_has(const LinePick&, std::span<const charger_test::Step>, size_t index);
+// A range line's "S" mark (user 2026-12-08): true when a chip on line `line` of `row` swept, `out` = the worst sweep tone of them.
+bool line_sweep(const RowTokens& row, const CompactLine& line, Tone& out);
 // The algorithm of a PD line's range chip (the APDO at LinePick::pos; a Xiaomi mode row on the same slot is not it); Algorithm::Count: no
 // range line.
 charger_test::Algorithm line_algorithm(const LinePick&, std::span<const charger_test::Step>);

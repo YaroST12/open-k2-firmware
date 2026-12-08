@@ -172,7 +172,8 @@ inline VerdictStyle verdict_style(Verdict v) {
 }
 // Paints the cell (w x h at x, y): its base (the style's fill, else `under`), the outline, then `label` centred (S12, or
 // S16 from 22 px tall) in the ink colour, or the state's glyph (check, cross, tilde, dash, dot) when the label is empty.
-// `sweep` adds the small dim "S" mark right of a labelled cell's text (a deep sweep ran on what the chip names): the label is
+// `sweep` adds the small dim "S" mark right of a labelled cell's text (a deep sweep ran on what the chip names; only the card page's
+// summary range cells of a card without steps since 2026-12-08: the charger-test grids put it on the line's label): the label is
 // centred in the cell minus kSweepMarkW, so label + a fixed kSweepGap (6 px) + mark is the centred group; the mark takes no tone of its own.
 // `kind` (an OfferKind): the label starts with kKindCells blank cells and the kit badge sits on them ("[PPS] 3.3-11V"), grey on a
 // None or Skip cell.
@@ -652,7 +653,7 @@ struct ResultCell {
     Verdict verdict = Verdict::Pending;
     std::string_view label;     // the volt text ("5V"), or the reason on a lone never-ran cell
     std::string_view current;   // "3A": brackets are drawn under the run of cells that share it; empty = volt-only
-    bool sweep = false;         // a deep sweep ran on this chip's APDO: the dim "S" mark after the label
+    bool sweep = false;         // a deep sweep ran on this chip's APDO: the dim "S" mark after the label (card summary cells only)
     uint8_t kind = 0;           // an OfferKind: the label leads with kKindCells blanks and the cell paints the badge on them
 };
 struct ResultRowSpec {
@@ -664,7 +665,8 @@ struct ResultRowSpec {
     int16_t label_w = 0;        // 0: the kResultLabelW strip, label right-aligned; else a column this wide, label left-aligned at x6
     std::string_view heading;   // the row's group: with section, a kResultHeadH overline replaces the 2 px rule (a pinned grid shows it on top)
     uint8_t label_kind = 0;     // an OfferKind: the label is that badge, grey while no cell is offered or run (the charger test's grids only)
-    Verdict label_mark = Verdict::None;   // not None: a deep sweep with no chip of its own (SCP): the label in the verdict's ink + the dim "S"
+    Verdict label_mark = Verdict::None;   // not None: the unit's deep sweep ran: the label in the verdict's ink + the dim "S" (SCP), or the
+                                          // kind badge + the "S" in the verdict's ink (a PPS / AVS line)
 };
 constexpr int16_t kResultHeadH = 16;                        // a group heading: font-12 overline at x4 + hairline to the edge
 constexpr int16_t result_section_h(const ResultRowSpec &r) {

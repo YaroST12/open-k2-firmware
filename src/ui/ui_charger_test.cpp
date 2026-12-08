@@ -96,7 +96,7 @@ constexpr kit::LadderGeom kLadderGeom{runlay::kLadLabelX, runlay::kLadScaleX, ru
                                       runlay::kLadTickX, runlay::kLadTickW, runlay::kLadTickH, runlay::kLadNeedleX, runlay::kLadNeedleW, runlay::kLadNeedleH};
 // Running's cells grid wraps the unit's chips to the right column: the cells right of the narrowest label column.
 constexpr result_layout::Metrics kRunMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = runlay::kSubW - kit::kResultLabelMinW - 1, .max_groups = 5,
-                                             .cells = true, .sweep = 12};
+                                             .cells = true};
 // Tests rows (wizard step 1): 0..3 the presets, 4 "Custom...", 5 "Last results" once a run exists, then "Settings" (the charger
 // test settings page, CtSettingsPage: the same page as the K2 page's Charger test row; the level is set there, 2026-12-05).
 // Custom rows: 0..kFamilyCount-1 the families, then "Done" (row kFamilyCount).
@@ -3334,7 +3334,6 @@ void ChargerTestPage::result_row_fn(void *p, int index, kit::ResultRowSpec &out)
 }
 
 // Row `index` of the verdict grid (a layout line, or the Changes pseudo-row after them). The text lives in the page's cell buffers.
-static_assert(result_layout::kGridMetrics.sweep == kit::kSweepMarkW, "the S mark's room in a chip's cell width is the kit's mark width");   // result_layout::cell_width
 void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     if (s_.stage_ == Stage::Running) { unit_row(index, out); return; }
     out = {};

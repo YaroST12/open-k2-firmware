@@ -170,6 +170,7 @@
 .k-rg-row.k-sec { display: grid; background: none; border-top: 2px solid var(--k-rule); }   /* not the .k-sec section box */
 .k-mk-pass { color: var(--k-ok); } .k-mk-partial { color: var(--k-caution); } .k-mk-fail { color: var(--k-error); }
 .k-rg-s { margin-left: 6px; color: var(--k-dim); }   /* the SCP sweep's "S" after the unit label, as the K2's kSweepGap + mark */
+.k-rg-s.k-mk-pass { color: var(--k-ok); } .k-rg-s.k-mk-partial { color: var(--k-caution); } .k-rg-s.k-mk-fail { color: var(--k-error); }   /* a PPS / AVS badge's S: the badge keeps its colour, the S takes the tone */
 .k-rg-label { padding: 6px 8px 0 0; text-align: right; font-size: 12px; line-height: 14px; color: var(--k-dim); white-space: nowrap;
               border-right: 1px solid var(--k-rule); }
 .k-rg-cells { display: grid; grid-template-columns: repeat(var(--k-n, 5), minmax(0, 1fr)); gap: 1px;
@@ -4643,7 +4644,8 @@ var K2Kit = (function () {
     lines.forEach(function (ln) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
       out += '<div class="k-rg-row' + (ln.section ? " k-sec" : "") + (runs.length ? " k-two" : "") + '">' +
-        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) :
+        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) +
+          (ln.mark ? '<span class="k-rg-s k-mk-' + esc(ln.mark) + '">S</span>' : "") :   // a PPS / AVS line's deep sweeps: the S in their tone
         ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)
         : esc(ln.label || "")) + "</div>" +
         '<div class="k-rg-cells" style="--k-n:' + Math.max(cells.length, 1) + '">';
@@ -5580,8 +5582,9 @@ var CtGrid = (function () {
   var WORD_KEYS = /^(pdo_order|pdp_(fixed|avs|pps|epr))$/;
   // Sections (the device's order of families); a rule separates two runs of different sections.
   var SEC_HUAWEI = 0, SEC_SAMSUNG = 1, SEC_OPPO = 2, SEC_XIAOMI = 3, SEC_PD = 5, SEC_QC = 6;
-  // The grid's metrics, from the device's Results grid: 8 px glyphs, 2 px padding, 1 px gap, 163 px of cells, 5 cells at most.
-  var ADV = 8, PAD = 2, GAP = 1, AVAIL = 163, MAX_CELLS = 5;
+  // The grid's metrics, from the device's Results grid (result_layout kGridMetrics): 8 px glyphs, 2 px padding, 1 px gap, 153 px of
+  // cells, 5 cells at most.
+  var ADV = 8, PAD = 2, GAP = 1, AVAIL = 153, MAX_CELLS = 5;
 
   // ---- the words of a step (tools/step_label.py) -----------------------------------------------------------------
   function milli(v) {
@@ -5844,7 +5847,6 @@ var CtGrid = (function () {
   //   absentCell  a legacy unit that never answered (and is not folded) is one "no reply" cell instead of its failed chips
   //   live, current   the running dot goes on the cell of step `current` (a step index) while live
   //   stopped     a step that never ran reads stopped (no fill, dim), not pending
-  //   monitorMv   the meter's ceiling: a deep sweep's range stops there
   //   spec        the Deep run's PD spec section (k2proto decodeChargerSpecSection): its checks follow the unit lines
   //   oemWatts    the finished grid's VOOC family: two level rows ("VOOC" detection + 20W, "SVOOC" 50W..120W), each level claimed
   //               ("unverified" look), not reached ("none") or not tested (struck); svooc = the ceiling readout (decodeChargerSvoocCap)
@@ -5878,21 +5880,21 @@ var CtGrid = (function () {
     var classAOnly = function (a) { return of(a).some(function (s) { return s.result === "skip" && s.reason === "Class A only (12 V max)"; }); };
     var noQc3Plus = function (a) { return of(a).some(function (s) { return s.result === "skip" && s.reason === "no QC3+ response"; }); };
 
-    // keys: one per row of the plan, in plan order. Every PD step (fixed, PPS, AVS) shares the one PD block key; a deep sweep keeps its own.
+    // keys: one per row of the plan, in plan order. Every PD step (fixed, PPS, AVS and their deep sweeps) shares the one PD block key.
     var keys = [];
     steps.forEach(function (s) {
       if (REVISIONS[s.alg]) return;
-      var pd = !s.hunt && !s.sweep && isPd(s.alg);
-      var k = s.hunt ? { alg: "", probe: true, sweep: false, mv: 0, pd: false }   // the Xiaomi unit: one row
-            : pd ? { alg: s.alg, probe: false, sweep: false, mv: 0, pd: true }
-            : { alg: s.alg, probe: false, sweep: s.sweep, mv: isRange(s.alg) ? s.pos : 0, pd: false };
-      if (!keys.some(function (o) { return pd ? o.pd : (!o.pd && o.alg === k.alg && o.probe === k.probe && o.sweep === k.sweep && o.mv === k.mv); })) keys.push(k);
+      var pd = !s.hunt && isPd(s.alg);
+      var k = s.hunt ? { alg: "", probe: true, mv: 0, pd: false }   // the Xiaomi unit: one row
+            : pd ? { alg: s.alg, probe: false, mv: 0, pd: true }
+            : { alg: s.alg, probe: false, mv: 0, pd: false };
+      if (!keys.some(function (o) { return pd ? o.pd : (!o.pd && o.alg === k.alg && o.probe === k.probe); })) keys.push(k);
     });
 
     var rows = [];
     function begin(text, key) {
       var r = { label: text, sec: key ? sectionOf(key) : null, chips: [], alg: key ? key.alg : "", probe: !!(key && key.probe),
-                sweep: !!(key && key.sweep), pd: !!(key && key.pd), mv: key ? key.mv : 0, pos: 0 };
+                pd: !!(key && key.pd), mv: key ? key.mv : 0, pos: 0 };
       rows.push(r);
       return r;
     }
@@ -5921,16 +5923,29 @@ var CtGrid = (function () {
         chip(row, params(next.raw), toneOf(next), [next], next.mv);
       }
     }
-    // One chip for one APDO: its advertised window, the kind word drawn before the volts (kind), mv = its PDO slot.
+    // The worse of two tones (result_layout tone_rank): pending, then fail, then partial, then pass; a listing and a skip last.
+    var RANK = { pending: 5, fail: 4, partial: 3, pass: 2, none: 1 };
+    function worse(a, b) { return (RANK[b] || 0) > (RANK[a] || 0) ? b : a; }
+    // One chip for one APDO (result_layout range_row): its advertised window, the kind word drawn as the line's badge (kind), mv = its
+    // PDO slot. Its steps are the range steps and the APDO's deep sweep parts: the chip is the worse of the two (a skipped part not
+    // counting, a pass with a caution amber), and once a part ran, sweep = the sweep parts' tone (the line label's "S").
     function rangeChip(row, a, pos) {
       var xs = steps.filter(function (s) { return s.alg === a && s.pos === pos && !s.hunt && !s.sweep; });
-      var first = xs.filter(function (s) { return s.pdo; })[0];
+      var sw = steps.filter(function (s) { return s.alg === a && s.pos === pos && !s.hunt && s.sweep; });
+      var first = xs.filter(function (s) { return s.pdo; })[0] || sw.filter(function (s) { return s.pdo; })[0];
       if (!first) return;
-      var t = tally();
+      var t = tally(), w = tally();
       xs.forEach(function (s) { count(t, s); });
-      var tone = rollUp(t);
+      sw.forEach(function (s) { if (s.result !== "skip") count(w, s); });
+      var tone = xs.length ? rollUp(t) : "skip";
+      var swept = w.pass + w.fail + w.capped + w.pending > 0, swTone = w.fail ? "fail" : rollUp(w);
+      if (swept) tone = worse(tone, swTone);
       if (opts.fold && a === "epr-avs" && tone === "skip") return;   // an EPR AVS range that was only skipped: no chip, like the EPR levels
-      var c = chip(row, pdoRange(first.pdo) || params(first.raw), tone, xs, pos, { kind: KIND_WORD[a], alg: a });
+      var c = chip(row, pdoRange(first.pdo) || params(first.raw), tone, xs.concat(sw), pos, { kind: KIND_WORD[a], alg: a });
+      if (swept) {
+        c.sweep = swTone;
+        c.sweepStep = (sw.filter(function (s) { return toneOf(s) === swTone || (swTone === "partial" && isCaution(s)); })[0] || sw[0]).i;
+      }
       if (tone === "skip") c.tag = skipTag(first);
       else {
         var nl = xs.filter(function (s) { return s.result === "skip" && s.reason === "needs load"; })[0];
@@ -5944,7 +5959,7 @@ var CtGrid = (function () {
       RANGE_ALGS.forEach(function (a) {
         var seen = {};
         steps.forEach(function (s) {
-          if (s.alg !== a || !s.pdo || s.hunt || s.sweep || seen[s.pos]) return;
+          if (s.alg !== a || !s.pdo || s.hunt || seen[s.pos]) return;
           seen[s.pos] = true;
           rangeChip(row, a, s.pos);
         });
@@ -5981,22 +5996,6 @@ var CtGrid = (function () {
         row.markStep = sw.i;
       }
     }
-    // The deep sweep's range: the APDO's window, capped at the meter and on the step grid (20 mV), the APDO's own when that leaves nothing.
-    function sweepRange(a, pos) {
-      var st = steps.filter(function (s) { return s.alg === a && s.pos === pos && s.sweep; })[0];
-      var pdo = (st && st.pdo) || (steps.filter(function (s) { return s.alg === a && s.pos === pos && s.pdo; })[0] || {}).pdo;
-      var apdo = decodeApdo(pdo || 0);
-      var parts = steps.filter(function (s) { return s.alg === a && s.pos === pos && s.sweep; });
-      return { st: st, parts: parts, text: apdo ? rangeText(sweepLo(apdo), sweepHi(apdo), apdo.ma) : "sweep" };
-    }
-    function sweepLo(apdo) { var lo = Math.ceil(apdo.lo / 20) * 20, hi = sweepHi(apdo); return hi < lo ? apdo.lo : lo; }
-    function sweepHi(apdo) {
-      var hi = apdo.hi, cap = opts.monitorMv || 0;
-      if (cap && hi > cap) hi = cap;
-      hi = Math.floor(hi / 20) * 20;
-      return hi < Math.ceil(apdo.lo / 20) * 20 ? apdo.hi : hi;
-    }
-
     // The VOOC family as level rows (opts.oemWatts): a family that never answered folds as one word, never three versions.
     var voocDone = false, LEVEL_TONE = { claimed: "unverified", "not reached": "dim", "not tested": "skip" };
     function voocRows(key, a) {
@@ -6033,28 +6032,6 @@ var CtGrid = (function () {
         if (!modes.length) steps.forEach(function (s) {
           if (s.hunt && !s.mv) chip(row, "auth", s.result === "skip" ? "skip" : toneOf(s), [s], 0);
         });
-        return;
-      }
-      if (key.sweep) {
-        row = begin("Sweep", key); row.pos = key.mv;
-        // A PPS sweep split at 5 V is two steps (from 5 V up, the part below) in ONE row: the chip reads them together, as the firmware
-        // sweep_row does. Pending while either part is pending or running, fail when either failed, skip only when every part skipped.
-        var sw = sweepRange(a, key.mv), st = sw.st, parts = sw.parts, tone = "pending", skipPart = null;
-        var isPending = false, failed = false, passed = false, folded = false;
-        parts.forEach(function (s) {
-          if (s.result === "pass") { passed = true; if (s.reason === "output folds back") folded = true; }
-          else if (s.result === "fail") failed = true;
-          else if (s.result === "skip") { if (!skipPart) skipPart = s; }
-          else isPending = true;
-        });
-        // Tone: the verdicts alone. The wire rows carry no per-point error (no worst_err, no track_err), so the web cannot grade a
-        // passing sweep by its error as the device does (green to 100 mV, amber above): a pass is green here, and amber only with the fold flag.
-        if (isPending) tone = "pending";
-        else if (failed) tone = "fail";
-        else if (passed) tone = folded ? "partial" : "pass";
-        else if (skipPart) tone = "skip";
-        chip(row, sw.text, tone, parts, st ? st.mv : 0);
-        if (skipPart && tone === "skip") row.chips[0].tag = skipTag(skipPart);
         return;
       }
       if (key.pd) {
@@ -6107,8 +6084,7 @@ var CtGrid = (function () {
       if (cur && (cur.result === "running" || cur.result === "pending")) {
         for (var ri = 0; ri < rows.length && !dot; ri++) {
           var r = rows[ri], owns = r.probe ? cur.hunt :
-                                   r.sweep ? cur.sweep && cur.pos === r.pos && cur.alg === r.alg :
-                                   r.pd ? !cur.hunt && !cur.sweep && isPd(cur.alg) && !REVISIONS[cur.alg] :
+                                   r.pd ? !cur.hunt && isPd(cur.alg) && !REVISIONS[cur.alg] :
                                    !!r.alg && !cur.hunt && !cur.sweep && r.alg === cur.alg;
           if (!owns) continue;
           var pend = r.chips.filter(function (c) { return !c.word && c.tone === "pending"; });
@@ -6142,10 +6118,10 @@ var CtGrid = (function () {
       // the strip's badge names the kind (every line of the PD block): the chip reads the range only
       return { verdict: v, kind: kind ? BADGE[c.kind] : undefined, label: kind && BADGE[c.kind] ? lab : kind + lab, current: cur, steps: c.steps.map(function (s) { return s.i; }), title: c.levelTitle || kind + c.text + (vw ? ": " + vw : "") + (w ? " (" + w + ")" : "") };
     }
-    // The cell width rule: a chip counts its volt text, a word its whole text; a line breaks at 5 cells or where they stop fitting.
+    // The cell width rule: a chip counts its volt text, a word its whole text (a range chip's kind is the line's badge, not in the cell);
+    // a line breaks at 5 cells, where they stop fitting, or where the kind word changes (result_layout wrap_row_tokens).
     function cellWidth(c) {
       var n = c.word ? c.text.length : (c.text.indexOf(" ") >= 0 ? c.text.indexOf(" ") : c.text.length);
-      if (c.kind && !c.word) n += c.kind.length + 1;
       return n * ADV + 2 * PAD;
     }
 
@@ -6163,29 +6139,39 @@ var CtGrid = (function () {
       var sec = r.sec !== null ? r.sec : lastSec;    // a collapsed row sits in the section of the row before it
       var brk = !first && sec !== prevSec;
       var cur = [], widest = 0;
-      var head = true, pendingLines = [], solo = false;
+      var head = true, pendingLines = [], word = "";
       r.chips.forEach(function (c) {
-        var gw = cellWidth(c);
+        var gw = cellWidth(c), kw = c.kind || "";   // the range chips of one kind word share lines of their own (PPS, AVS)
         var full = (cur.length + 1) * (Math.max(widest, gw) + GAP) - GAP > (opts.avail || AVAIL);
-        if (cur.length && (full || cur.length >= MAX_CELLS || c.kind || solo)) {   // a range chip has its line to itself
+        if (cur.length && (full || cur.length >= MAX_CELLS || kw !== word)) {
           pendingLines.push({ head: head, cells: cur });
           head = false; cur = []; widest = 0;
         }
-        cur.push(c); widest = Math.max(widest, gw); solo = !!c.kind;
+        cur.push(c); widest = Math.max(widest, gw); word = kw;
       });
       pendingLines.push({ head: head, cells: cur });
       var prevKind = false;
       pendingLines.forEach(function (pl, k) {
-        var kc = specB ? pl.cells.filter(function (c) { return c.kind && !c.word; })[0] : null;
-        var rc = pl.cells.filter(function (c) { return c.kind && !c.word; })[0];
-        var line = { label: pl.head ? r.label : "", kind: rc && BADGE[rc.kind] ? BADGE[rc.kind] : BADGE[r.label], section: pl.head && brk, cells: pl.cells.map(function (c) { return cellOf(c, c === kc); }) };
+        var isRangeChip = function (c) { return c.kind && !c.word; };
+        var rc = pl.cells.filter(isRangeChip)[0], kc = specB ? rc : null;
+        // Layout B: each range chip reads bare, its spec word cell right after it
+        var cells = [];
+        pl.cells.forEach(function (c) {
+          cells.push(cellOf(c, specB && isRangeChip(c)));
+          if (specB && isRangeChip(c)) cells.push(rangeWordCell(c.mv));
+        });
+        var line = { label: pl.head ? r.label : "", kind: rc && BADGE[rc.kind] ? BADGE[rc.kind] : BADGE[r.label], section: pl.head && brk, cells: cells };
         if (pl.head && r.label === "Xiaomi") line.fc = "MI";
         if (pl.head && r.mark) { line.mark = r.mark; line.markStep = r.markStep; }
+        // a range line whose APDOs swept: the badge wears the "S" in their worst sweep tone (result_layout line_sweep)
+        pl.cells.forEach(function (c) {
+          if (!c.sweep || (line.mark && worse(line.mark, c.sweep) === line.mark)) return;
+          line.mark = c.sweep; line.markStep = c.sweepStep;
+        });
         if (kc) {
           line.label = kc.kind;
           line.kind = BADGE[kc.kind];
           line.section = line.section || (k > 0 && !prevKind);
-          line.cells.push(rangeWordCell(kc.mv));
         }
         prevKind = pl.cells.some(function (c) { return c.kind && !c.word; });
         lines.push(line);

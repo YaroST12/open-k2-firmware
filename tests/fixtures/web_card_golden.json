@@ -38,6 +38,11 @@
       {"label": "OEM", "section": false, "cells": [["none", "Xiaomi", "", false]]},
       {"label": "PD", "section": true, "cells": [["pass", "5V", "3A", false], ["pass", "9V", "3A", false], ["pass", "15V", "3A", false], ["pass", "20V", "3.25A", false]]},
       {"label": "PPS", "section": false, "cells": [["pass", "3.3-11V", "5A", false]]}
+    ]},
+    {"name": "fh22_deep", "vid": 0, "blob_hex": "470372204b6400004bb400004b2c01007d9001007d300200990c3730990c6930a3258cb4201090020281400a08060329202010a4000151101b888aa18c149321ba492184e55046764569d965ca215a8aad8831b610154337010c840261399436f292e7509872981831130a", "link": "2c.Av7KrQsAAAAAAAAJeCgxyw8AGwqYACBDlgljBAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAKZLhxA4BMDGRIkwaAPBMsYcSIkVwAECMAAAAAgACACgoAgPb2gYDs7ICAgICAgAA8GnIgS2QAAEu0AABLLAEAfZABAH0wAgCZDDcwmQxpMKMljLQgEJACAoFACggGAykgIBCkAAFREBuIiqGMFJMhukkhhOVQRnZFadllyiFaiq2IMbYQFUM3AQyEAmE5lDbykudQmHKYGDETipFx", "bands": [[4750, 5500], [8550, 9450], [14250, 15750], [19000, 21000], [26600, 29400], [4750, 5600], [10450, 12100], [4750, 5600], [19950, 23100], [14250, 16500], [26600, 30800], [10450, 12100], [19950, 23100], [26600, 30800]], "lines": [
+      {"label": "PD", "section": false, "cells": [["pass", "5V", "3A", false], ["pass", "9V", "3A", false], ["pass", "15V", "3A", false], ["pass", "20V", "5A", false], ["pass", "28V", "5A", false]]},
+      {"label": "PPS", "section": false, "mark": "partial", "cells": [["pass", "5-11V", "5A", false], ["partial", "5-21V", "5A", false]]},
+      {"label": "AVS", "section": false, "mark": "fail", "cells": [["fail", "15-28V", "5A", false]]}
     ]}
   ],
   "notes": [

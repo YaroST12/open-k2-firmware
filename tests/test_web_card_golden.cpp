@@ -101,7 +101,8 @@ static std::string grid_json(const char* name, const std::vector<ct::Step>& step
         const GridRowArgs ga{g, std::span<const rl::CompactLine>(lines.data(), ln), std::span<const ct::Step>(steps.data(), steps.size()),
                              {}, false, false, -1, -1};   // as the card page: a range chip reads the range, its line's label is the kind
         build_grid_row(ga, int(i), buf, spec);
-        o += "      {\"label\": " + js(spec.label) + ", \"section\": " + (spec.section ? "true" : "false") + ", \"cells\": [";
+        o += "      {\"label\": " + js(spec.label) + ", \"section\": " + (spec.section ? "true" : "false") +
+             (spec.label_mark != kit::Verdict::None ? std::string(", \"mark\": \"") + verdict_word(spec.label_mark) + "\"" : std::string()) + ", \"cells\": [";
         for (int k = 0; k < spec.n; ++k) {
             const kit::ResultCell& c = spec.cells[k];
             o += std::string(k ? ", " : "") + "[\"" + verdict_word(c.verdict) + "\", " + js(c.label) + ", " + js(c.current) + ", " +
@@ -167,11 +168,33 @@ static std::string notes_json(const char* name, const rc::Card& c) {
            ", \"oppo\": " + js(oppo ? oppo : "") + ", \"toasts\": {" + toasts + "}}";
 }
 
+// The FH22 Deep run (user screenshots 2026-12-08): fixed 5-20V + EPR 28V, PPS 5-11V and 5-21V, EPR AVS 15-28V, every APDO swept (the
+// 5-21V sweep folds back: a caution; the AVS sweep failed). One PPS line, one AVS line, each badge wearing the "S" in its worst sweep tone.
+static std::vector<ct::Step> fh22_deep() {
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    using G = ct::Group;
+    const std::uint32_t p1 = 3u << 30 | 110u << 17 | 50u << 8 | 100u, p2 = 3u << 30 | 210u << 17 | 50u << 8 | 100u,
+                        av = 3u << 30 | 1u << 28 | 280u << 17 | 150u << 8 | 140u;
+    std::vector<ct::Step> s;
+    const unsigned mv[] = {5000, 9000, 15000, 20000};
+    for (unsigned i = 0; i < 4; ++i) s.push_back(stepsfx::st(A::Pd3Fixed, G::Pd, std::uint8_t(i + 1), mv[i], V::Pass, mv[i] + 10, ct::Reason::None, fixed(mv[i], i == 3 ? 5000 : 3000)));
+    s.push_back(stepsfx::st(A::Epr, G::Pd, 8, 28000, V::Pass, 27980, ct::Reason::None, fixed(28000, 5000)));
+    for (unsigned t : {5000u, 11000u}) s.push_back(stepsfx::st(A::Pps, G::Pd, 5, t, V::Pass, t + 10, ct::Reason::None, p1, 1000, true));
+    for (unsigned t : {5000u, 21000u}) s.push_back(stepsfx::st(A::Pps, G::Pd, 6, t, V::Pass, t - 10, ct::Reason::None, p2, 1000, true));
+    for (unsigned t : {15000u, 28000u}) s.push_back(stepsfx::st(A::EprAvs, G::Pd, 9, t, V::Pass, t - 20, ct::Reason::None, av, 1000, true, true));
+    s.push_back(stepsfx::st(A::Pps, G::Pd, 5, 11000, V::Pass, 11000, ct::Reason::None, p1, 1000, true, false, ct::kDetailSweep));
+    s.push_back(stepsfx::st(A::Pps, G::Pd, 6, 21000, V::Pass, 19400, ct::Reason::Folded, p2, 1000, true, false, ct::kDetailSweep));
+    s.push_back(stepsfx::st(A::EprAvs, G::Pd, 9, 28000, V::Fail, 0, ct::Reason::Timeout, av, 1000, true, true, ct::kDetailSweep));
+    return s;
+}
+
 static std::string golden() {
     std::string o = "{\n  \"grids\": [\n";
     const struct { const char* name; std::vector<ct::Step> steps; std::uint16_t vid = 0; } grids[] = {
         {"example_100w", stepsfx::example_100w()}, {"pd_only_65w", stepsfx::pd_only_65w()}, {"realistic_112", stepsfx::realistic_112()},
-        {"worst", stepsfx::worst()}, {"lenovo_oem", stepsfx::pd_only_65w(), 0x17EF}, {"xiaomi_oem", stepsfx::pd_only_65w(), 0x2717}};
+        {"worst", stepsfx::worst()}, {"lenovo_oem", stepsfx::pd_only_65w(), 0x17EF}, {"xiaomi_oem", stepsfx::pd_only_65w(), 0x2717},
+        {"fh22_deep", fh22_deep()}};
     for (std::size_t i = 0; i < std::size(grids); ++i) o += grid_json(grids[i].name, grids[i].steps, grids[i].vid) + (i + 1 < std::size(grids) ? ",\n" : "\n");
     o += "  ],\n  \"notes\": [\n";
     const struct { const char* name; rc::Card c; } cards[] = {

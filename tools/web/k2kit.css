@@ -158,6 +158,7 @@
 .k-rg-row.k-sec { display: grid; background: none; border-top: 2px solid var(--k-rule); }   /* not the .k-sec section box */
 .k-mk-pass { color: var(--k-ok); } .k-mk-partial { color: var(--k-caution); } .k-mk-fail { color: var(--k-error); }
 .k-rg-s { margin-left: 6px; color: var(--k-dim); }   /* the SCP sweep's "S" after the unit label, as the K2's kSweepGap + mark */
+.k-rg-s.k-mk-pass { color: var(--k-ok); } .k-rg-s.k-mk-partial { color: var(--k-caution); } .k-rg-s.k-mk-fail { color: var(--k-error); }   /* a PPS / AVS badge's S: the badge keeps its colour, the S takes the tone */
 .k-rg-label { padding: 6px 8px 0 0; text-align: right; font-size: 12px; line-height: 14px; color: var(--k-dim); white-space: nowrap;
               border-right: 1px solid var(--k-rule); }
 .k-rg-cells { display: grid; grid-template-columns: repeat(var(--k-n, 5), minmax(0, 1fr)); gap: 1px;

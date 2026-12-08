@@ -160,7 +160,8 @@ struct TokenBuf {
                                       void (*emit)(void*, uint8_t first, uint8_t count, bool head), void* ctx) {
     if (toks.empty()) { emit(ctx, 0, 0, true); return; }
     uint8_t first = 0, count = 0;
-    bool head = true, after_range = false;
+    bool head = true;
+    uint8_t word = 0;   // the kind word of the line's chips: 'P' (PPS), 'A' (AVS), 0 (none)
     int x = 0, groups = 0, widest = 0;
     for (size_t i = 0; i < toks.size();) {
         size_t end = i + 1;
@@ -170,9 +171,10 @@ struct TokenBuf {
         // A line breaks when the chips no longer fit: side by side (x), or in `groups` equal cells of the widest one's width.
         const bool full = m.cells ? (groups + 1) * (std::max(widest, gw) + m.gap) - m.gap > m.avail
                                   : x + m.gap + gw > m.avail;
-        // A PD range chip has a line to itself: its wide cell must not widen the equal cells of the volt chips, and a line is one APDO.
-        const bool range = toks[i].kind != 0;
-        if (count && (full || range || after_range || (m.max_groups && groups >= m.max_groups))) {
+        // The range chips of one kind word share lines of their own (the word is the line's label): a range cell never widens the volt
+        // cells, and a line never mixes PPS and AVS.
+        const uint8_t w = toks[i].kind ? uint8_t(kind_word(toks[i].kind)[0]) : 0;
+        if (count && (full || w != word || (m.max_groups && groups >= m.max_groups))) {
             emit(ctx, first, count, head);
             first = static_cast<uint8_t>(i);
             count = 0;
@@ -180,7 +182,7 @@ struct TokenBuf {
             x = 0; groups = 0; widest = 0;
         }
         ++groups;
-        after_range = range;
+        word = w;
         widest = std::max(widest, gw);
         x += (count ? m.gap : 0) + gw;
         count = static_cast<uint8_t>(count + (end - i));
@@ -477,8 +479,8 @@ unsigned tone_rank(Tone t) {
 }
 // One chip for one APDO (`pos`), Token::kind and mv = its slot. The range steps roll up by the shared tone table (roll_up); the APDO's deep sweep steps (PPS / AVS sweeps
 // have no row of their own) roll up the same way, a pass that deviates or folds counting as a caution (caution(step, view)),
-// a skipped part not counting at all; the chip takes the worse of the two and wears the "S" mark (Token::sweep) when a sweep
-// part was planned, ran or runs. PPS / AVS ranges are continuous; the steps only sample them. The chip text stays the advertised
+// a skipped part not counting at all; the chip takes the worse of the two, and Token::sweep keeps the sweep parts' own tone when a
+// sweep part was planned, ran or runs (the line label's "S", line_sweep). PPS / AVS ranges are continuous; the steps only sample them. The chip text stays the advertised
 // range: reach() says how far the source got, the Results footer how the sweep ended. `fold`: an EPR AVS range that was only skipped
 // (no EPR cable, entry refused, over the cap) has no chip, like the skipped EPR levels (fixed_row).
 [[gnu::noinline]] void range_row(TokenBuf& b, std::span<const ct::Step> s, const ctsweep::View& v, A a, uint8_t pos, bool fold) {
@@ -496,16 +498,14 @@ unsigned tone_rank(Tone t) {
     if (!x) return;
     const bool swept = w.pass + w.fail + w.capped + w.pending != 0;
     Tone tn = has_range ? roll_up(t) : Tone::Skip;
-    if (swept) {
-        const Tone sw = w.fail ? Tone::Fail : roll_up(w);   // one failed part (a lost source) fails the chip, whatever the other part did
-        if (tone_rank(sw) > tone_rank(tn)) tn = sw;
-    }
+    const Tone sw = w.fail ? Tone::Fail : roll_up(w);   // one failed part (a lost source) fails the chip, whatever the other part did
+    if (swept && tone_rank(sw) > tone_rank(tn)) tn = sw;
     if (fold && a == A::EprAvs && tn == Tone::Skip) return;
     Token* k = b.token(true, tn);   // one chip per APDO
     if (!k) return;
     k->kind = kind_of(a);
     k->mv = pos;
-    k->sweep = swept;
+    k->sweep = swept ? uint8_t(1 + unsigned(sw)) : 0;
     put_text(*k, step_label::range(x->pdo).c_str());   // "3.3-21V 5A", "15-28V 5A": the PPS / AVS word is drawn from `kind`
     if (tn == Tone::Skip) tag(b, *x);   // every step was skipped: say why
     else {   // some levels ran: a "needs load" level (pattern pps-off-at-no-load) still says so next to the range
@@ -1181,7 +1181,10 @@ LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<cons
         const bool here = k >= line.first() && k < unsigned(line.first()) + line.count();
         if (t.kind) {
             if (t.mv < 16) p.ranges = uint16_t(p.ranges | 1u << t.mv);
-            if (here) p.pos = uint8_t(t.mv);
+            if (here && t.mv < 16) {
+                if (!p.pos) p.pos = uint8_t(t.mv);
+                p.mine = uint16_t(p.mine | 1u << t.mv);
+            }
         } else if (t.chip && t.mv) {
             before += k < line.first();
             on += here;
@@ -1204,7 +1207,7 @@ bool line_has(const LinePick& p, std::span<const ct::Step> s, size_t i) {
     if (ct::group(x.algorithm) != ct::Group::Pd) return false;
     if (p.pd) return true;   // the PD block folded as one word
     if (on_chip(x, p.ranges, p.fold)) {
-        if (kind_of(x.algorithm)) return x.pos == p.pos;   // an APDO's steps and sweep
+        if (kind_of(x.algorithm)) return x.pos < 16 && (p.mine >> x.pos & 1);   // the line's APDOs: their steps and sweeps
         const uint32_t k = fixed_key(x, i);
         return p.lo && p.lo <= k && k <= p.hi;
     }
@@ -1233,7 +1236,21 @@ A line_algorithm(const LinePick& p, std::span<const ct::Step> s) {
 }
 const char* line_word(const LinePick& p, std::span<const ct::Step> s) {
     const A a = line_algorithm(p, s);
+    if (a == A::EprAvs)   // "EPR AVS" only when every AVS chip of the line is EPR
+        for (const auto& x : s)
+            if (x.algorithm == A::SprAvs && x.pdo && !x.hunt && x.pos < 16 && (p.mine >> x.pos & 1)) return "AVS";
     return a == A::Count ? "PD" : a == A::EprAvs ? K2_P("EPR AVS") : kind_word(kind_of(a));
+}
+bool line_sweep(const RowTokens& row, const CompactLine& line, Tone& out) {
+    bool any = false;
+    for (unsigned k = line.first(); k < unsigned(line.first()) + line.count() && k < row.count; ++k) {
+        const Token& t = row.toks[k];
+        if (!t.sweep) continue;
+        const Tone tn = Tone(t.sweep - 1);
+        if (!any || tone_rank(tn) > tone_rank(out)) out = tn;
+        any = true;
+    }
+    return any;
 }
 
 bool row_has(const Row& r, const ct::Step& s) {
@@ -1369,13 +1386,13 @@ uint16_t range_positions(std::span<const ct::Step> s) {
     return m;
 }
 int token_width(const Token& t, const Metrics& m) {
-    const int word = t.kind ? int(std::strlen(kind_word(t.kind)) + 1) : 0;   // "PPS " is drawn before a range chip's volts
-    return (int(std::strlen(t.text)) + word) * m.adv + (t.chip ? 2 * m.pad + m.mark : 0) + (t.sweep ? m.sweep : 0);   // the S mark: its fixed gap + one glyph
+    const int word = t.kind && m.kind_cells ? int(std::strlen(kind_word(t.kind)) + 1) : 0;   // "PPS " drawn before a range chip's volts
+    return (int(std::strlen(t.text)) + word) * m.adv + (t.chip ? 2 * m.pad + m.mark : 0);
 }
 int cell_width(const Token& t, const Metrics& m) {
-    int n = t.kind ? int(std::strlen(kind_word(t.kind)) + 1) : 0;
+    int n = t.kind && m.kind_cells ? int(std::strlen(kind_word(t.kind)) + 1) : 0;
     for (int i = 0; t.text[i] && (!t.chip || t.text[i] != ' '); ++i) ++n;   // a chip's volt text; a word is whole
-    return n * m.adv + 2 * m.pad + (t.sweep ? m.sweep : 0);
+    return n * m.adv + 2 * m.pad;
 }
 char mark(Tone t) {
     switch (t) {

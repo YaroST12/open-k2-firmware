@@ -1540,8 +1540,9 @@ static void test_preset_counts_follow_the_depth() {
 // Medium -> Deep -> Light -> Medium (next_level), the Tests row's step count follows the level, and the footer says what the
 // level does. PLUS goes back to START, whose OK opens the confirmation as before.
 static void dump_screen(const char* name);
-// The panel's blank columns between the amber chip's label ink and its dim "S" mark (-1: no such chip): the label is drawn with
-// kCaution on the kCautionT fill, the mark with kDim; the rows scanned are the chip body (the Partial bar below it is kCaution too).
+// The amber range chip's line: the blank columns between its kind badge (the PPS fill) and the label strip's "S" mark in kCaution (a
+// folded sweep: the caution tone), -1 when there is no such line. The rows scanned are the chip body (the first run of kCautionT rows);
+// the mark sits left of the chip, in the label strip, right of the badge.
 static int amber_chip_sweep_gap() {
     int y0 = -1, y1 = -1;
     for (int y = 0; y < LCD_HEIGHT; ++y) {   // the first run of chip rows; the footer's own tone (a caution count) is a later run
@@ -1551,17 +1552,17 @@ static int amber_chip_sweep_gap() {
         else if (y0 >= 0) break;
     }
     if (y0 < 0) return -1;
-    int fill_x0 = LCD_WIDTH, first_dim = LCD_WIDTH;
+    int fill_x0 = LCD_WIDTH;
     for (int x = 0; x < LCD_WIDTH; ++x)
         if (PANEL[y0 * LCD_WIDTH + x] == kCautionT && x < fill_x0) fill_x0 = x;
+    int first_mark = LCD_WIDTH, last_badge = -1;
     for (int y = y0; y <= y1; ++y)
-        for (int x = fill_x0; x < LCD_WIDTH; ++x)   // inside the chip: the row label ("PPS") is dim too, left of it
-            if (PANEL[y * LCD_WIDTH + x] == kDim && x < first_dim) first_dim = x;
-    int last_ink = -1;
-    for (int y = y0; y <= y1; ++y)
-        for (int x = 0; x < first_dim; ++x)
-            if (PANEL[y * LCD_WIDTH + x] == kCaution && x > last_ink) last_ink = x;
-    return first_dim < LCD_WIDTH && last_ink >= 0 ? first_dim - last_ink - 1 : -1;
+        for (int x = 0; x < fill_x0; ++x) {
+            const uint16_t c = PANEL[y * LCD_WIDTH + x];
+            if (c == kCaution && x < first_mark) first_mark = x;
+            if (c == kit::kKindFill[unsigned(kit::OfferKind::Pps)] && x > last_badge) last_badge = x;
+        }
+    return first_mark < LCD_WIDTH && last_badge >= 0 && first_mark > last_badge ? first_mark - last_badge - 1 : -1;
 }
 // The Tests list has no Depth row (2026-12-05: the level lives on the charger test settings page, Tests > Settings): it opens on
 // All tests. The level still sets the plan (Light < Medium < Deep) and shows on Review.
@@ -2373,18 +2374,18 @@ static void test_a_voltage_fold_reads_as_a_caution() {
     CHECK_EQ(ui.charger_test_stage(), 6);
     top(ui, t); calm();
     dump_screen("fold_results");
-    CHECK_EQ(amber_chip_sweep_gap() >= 6, true);   // the S mark never hugs the label: at least one font-12 advance in every rotation
+    CHECK_EQ(amber_chip_sweep_gap() >= 4, true);   // the S mark sits in the label strip after the PPS badge, never hugging it, in every rotation
     const auto readme_rot3 = [&](const char* name, bool results = true) {   // the README's picture of the same screen, rotation 3 (the strip at the bottom)
         ui.set_rotation(3, t); calm();
         dump_screen(name);
-        if (results) CHECK_EQ(amber_chip_sweep_gap() >= 6, true);   // the Results grid has the chip; the Detail page does not
+        if (results) CHECK_EQ(amber_chip_sweep_gap() >= 4, true);   // the Results grid has the chip; the Detail page does not
         ui.set_rotation(0, t); calm();
     };
     readme_rot3("readme_ct_caution");
     for (const uint8_t rot : {1, 2}) {   // the merged chip with its S mark in the landscape mappings too (every cut would fail the run)
         ui.set_rotation(rot, t); calm();
         dump_screen(rot == 1 ? "fold_results_rot1" : "fold_results_rot2");
-        CHECK_EQ(amber_chip_sweep_gap() >= 6, true);
+        CHECK_EQ(amber_chip_sweep_gap() >= 4, true);
         ui.set_rotation(0, t); calm();
     }
     // The header: pass / caution / fail / skip; the caution cell is amber (four columns: the number only, behind its amber mark).
@@ -2876,6 +2877,94 @@ static void test_every_step_is_on_some_results_line() {
         CHECK_EQ(seen[i] > 0, true);
     }
 }
+// One rule for every deep sweep (user 2026-12-08): no Sweep rows, the range chips of one kind share a line, and a line whose APDOs
+// swept wears the "S" after its kind badge in the worst sweep tone. Deep "PD only" runs of an FH22-like source (2 PPS + EPR AVS + EPR
+// 28 V), a PPS-only source with three APDOs (the PPS line wraps), an AVS-only one, then the FH22 run with every sweep skipped and
+// with one failed, in all four rotations (a cut fails the run). K2_DUMP: grid_<tag>_rot<r>, grid_<tag>_rot<r>_pps (the PPS line's Steps).
+static void test_grid_one_line_per_kind_renders() {
+    struct Scene { const char* tag; std::vector<uint32_t> offer; bool epr; unsigned pps_apdos, avs_apdos; };
+    const Scene scenes[] = {
+        {"fh22", {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC3264, 0xC1A43264, 0x0008C1F4, 0xD230968C}, true, 2, 1},
+        {"pps3", {0x0001912C, 0x0002D12C, 0x0004B12C, 0x00064145, 0xC0DC2164, 0xC140215F, 0xC1A4215F}, false, 3, 0},
+        {"avs", {0x0001912C, 0x0002D12C, 0x0004B12C, 0x0006412C, 0xE004B12C}, false, 0, 1},
+    };
+    for (const Scene& sc : scenes) for (uint8_t rot = 0; rot < 4; ++rot) {
+        fixture();
+        g_stub.caps.spec_rev = 2; g_stub.caps.epr = sc.epr;
+        g_stub.vbus_ceiling_mv = 36000;
+        if (sc.epr) g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
+        g_stub.caps.num_pdos = uint8_t(sc.offer.size());
+        for (size_t i = 0; i < sc.offer.size(); ++i) g_stub.caps.pdos[i] = pd::decode_pdo(sc.offer[i]);
+        Ui ui;
+        open(ui); ui.set_rotation(rot, 1100);
+        ui.charger_test_set_level(uint8_t(ct::Level::Deep));
+        top(ui); move(ui, kPdRow); press(ui, Button::Ok); press(ui, Button::Ok);
+        CHECK_EQ(ui.charger_test_stage(), 4);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        uint32_t t = 1500;
+        for (; t <= 1800000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        const auto& r = ui.charger_test_results();
+        unsigned sweeps = 0;
+        for (const auto& s : r.steps()) sweeps += ct::is_pd_sweep(s);
+        CHECK_EQ(sweeps >= sc.pps_apdos + sc.avs_apdos, true);   // every APDO swept (a PPS one may be two parts)
+        // the grid's PD lines: one per kind word (the three 3.3 V PPS ranges wrap onto a second PPS line), no Sweep row
+        static result_layout::CompactGrid g;
+        g = result_layout::CompactGrid{};
+        std::array<result_layout::CompactLine, result_layout::kMaxLines> lines{};
+        const size_t n = result_layout::build_compact(g, result_layout::kGridMetrics, lines, r.steps(), {}, r.sweep_view());
+        unsigned pps_lines = 0, avs_lines = 0, marked = 0;
+        for (size_t k = 0; k < n; ++k) {
+            char dec[32];
+            CHECK_EQ(strpack::unpack(result_layout::row_label(g, lines[k].row()), dec) == "Sweep", false);
+            if (g.rows[lines[k].row()].kind != result_layout::CompactKind::Pd) continue;
+            result_layout::RowTokens rt; result_layout::row_tokens(g, lines[k].row(), r.steps(), r.sweep_view(), rt);
+            const auto& tk = rt.toks[lines[k].first()];
+            pps_lines += tk.kind == result_layout::kKindPps;
+            avs_lines += tk.kind && tk.kind != result_layout::kKindPps;
+            result_layout::Tone mt{};
+            marked += result_layout::line_sweep(rt, lines[k], mt);
+        }
+        CHECK_EQ(pps_lines, sc.pps_apdos > 2 ? 2u : sc.pps_apdos ? 1u : 0u);
+        CHECK_EQ(avs_lines, sc.avs_apdos ? 1u : 0u);
+        CHECK_EQ(marked, pps_lines + avs_lines);
+        char name[64];
+        const auto shot = [&](const char* suffix) {
+            top(ui, t); settle(ui, t);
+            std::snprintf(name, sizeof name, "grid_%s_rot%u%s", sc.tag, unsigned(rot), suffix);
+            dump_panel(name);
+        };
+        shot("");
+        if (rot == 0) {   // the PPS line (else the AVS one) opens both APDOs' steps with their sweeps
+            for (unsigned k = 1; k < 6; ++k) {
+                top(ui, t); move(ui, k, t); settle(ui, t);
+                press(ui, Button::Ok, t); settle(ui, t);
+                if (ui.charger_test_stage() != 7) continue;
+                const std::string label = ui.charger_test_steps_label();
+                if (label == "PPS" || label == "AVS" || label == "EPR AVS") {
+                    std::snprintf(name, sizeof name, "grid_%s_rot0_steps_%s", sc.tag, label == "PPS" ? "pps" : "avs");
+                    dump_panel(name);
+                }
+                press(ui, Button::Back, t); settle(ui, t);
+            }
+        }
+        if (std::string(sc.tag) != "fh22") continue;
+        // the same run with every sweep skipped (no mark), then with the 5-21V sweep failed (a red S on the PPS line)
+        for (const int v : {0, 1}) {
+            for (const auto& s0 : r.steps()) {
+                auto& s = const_cast<ct::Step&>(s0);
+                if (!ct::is_pd_sweep(s)) continue;
+                if (v == 0) { s.verdict = ct::Verdict::Skip; s.reason = ct::Reason::Request; }
+                else if (s.algorithm == A::Pps && s.pos == 6) { s.verdict = ct::Verdict::Fail; s.reason = ct::Reason::Timeout; }
+                else if (s.verdict == ct::Verdict::Skip) { s.verdict = ct::Verdict::Pass; s.reason = ct::Reason::None; }
+            }
+            top(ui, t); settle(ui, t);
+            press(ui, Button::Ok, t); settle(ui, t);   // into a row's Steps and back: the grid rebuilds from the steps
+            press(ui, Button::Back, t); settle(ui, t);
+            shot(v == 0 ? "_skipped" : "_failed");
+        }
+    }
+}
 // A line of the Results PD block opens the steps behind its own chips (user, 2026-11-27: "PPS 5-21V" listed every PD step): a range
 // line its APDO's range steps and sweep parts, a fixed line exactly its levels. The block steps no chip stands for (a folded EPR level,
 // a placeholder) sit on the "Skipped" row. Over a real run every PD step sits on exactly one line, and a line's footer reads the same
@@ -2970,13 +3059,15 @@ static void test_a_pd_line_opens_its_own_steps() {
             if (pd) {
                 ++pd_lines;
                 for (size_t i : listed) ++owners[i];
-                // a range line: one APDO, and all of it (its range steps and its sweep parts)
+                // a range line: the APDOs of one kind word (every PPS one, or SPR + EPR AVS), and all of each (range steps, sweep parts)
                 int pos = -1; A alg = A::Count; bool fixed = false, mixed = false;
+                uint32_t slots = 0;
                 for (size_t i : listed) {
                     const A a = steps[i].algorithm;
                     if ((a == A::Pps || a == A::SprAvs || a == A::EprAvs) && steps[i].pdo) {
                         if (pos < 0) { pos = steps[i].pos; alg = a; }
-                        mixed |= steps[i].pos != pos || a != alg;
+                        mixed |= (a == A::Pps) != (alg == A::Pps);
+                        slots |= 1u << (steps[i].pos & 31u);
                     } else fixed |= (ct::kPdFixedAlgorithms & ct::bit(a)) && steps[i].mv;
                 }
                 CHECK_EQ(mixed, false);
@@ -2984,7 +3075,7 @@ static void test_a_pd_line_opens_its_own_steps() {
                     CHECK_EQ(fixed, false);   // a range line holds no fixed level
                     ++range_lines;
                     size_t whole = 0;
-                    for (const auto& s : steps) whole += s.algorithm == alg && s.pos == pos && s.pdo && !s.hunt;
+                    for (const auto& s : steps) whole += (slots >> (s.pos & 31u) & 1u) && s.pdo && !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
                     CHECK_EQ(listed.size(), whole);
                 } else {
                     ++fixed_lines;
@@ -3012,8 +3103,8 @@ static void test_a_pd_line_opens_its_own_steps() {
             press(ui, Button::Back, t); settle(ui, t);
             CHECK_EQ(ui.charger_test_stage(), 6);
         }
-        CHECK_EQ(pd_lines >= 4u, true);
-        CHECK_EQ(range_lines >= 3u, true);   // two PPS and the SPR AVS APDO (and the EPR AVS one with the EPR cable)
+        CHECK_EQ(pd_lines >= 3u, true);
+        CHECK_EQ(range_lines >= 2u, true);   // the PPS line (both APDOs) and the AVS line (SPR, and EPR with the EPR cable)
         CHECK_EQ(fixed_lines >= 1u, true);
         CHECK_EQ(epr_lines, mode == 0 ? 1u : 0u);
         CHECK_EQ(skipped_rows, mode == 2 ? 1u : 0u);   // the EPR levels over the cable
@@ -8222,12 +8313,12 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
         } else if (label == "PD" || label == "PPS" || label == "AVS" || label == "EPR AVS") {
             opened.push_back(label);
             for (size_t i : listed) CHECK_EQ(steps[i].group == ct::Group::Pd && !steps[i].hunt, true);
-            int pos = -1; bool mixed = false;
+            int pps = -1; bool mixed = false;
             for (size_t i : listed) {
                 const A a = steps[i].algorithm;
-                if ((a == A::Pps || a == A::SprAvs || a == A::EprAvs) && steps[i].pdo) { if (pos < 0) pos = steps[i].pos; mixed |= steps[i].pos != pos; }
+                if ((a == A::Pps || a == A::SprAvs || a == A::EprAvs) && steps[i].pdo) { if (pps < 0) pps = a == A::Pps; mixed |= (a == A::Pps) != bool(pps); }
             }
-            CHECK_EQ(mixed, false);   // a range line: one APDO
+            CHECK_EQ(mixed, false);   // a range line: the APDOs of one kind word
         } else if (fact_protocol(label) >= 0) {
             check_fact_steps(ui, t, label, steps, listed);
             opened.push_back("fact:" + label);
@@ -8493,6 +8584,7 @@ int main() {
     test_step_label_gallery();
     test_pd_block_scenes();
     test_a_pd_line_opens_its_own_steps();
+    test_grid_one_line_per_kind_renders();
     test_every_step_is_on_some_results_line();
     test_readme_frames();
     test_ufcs_results_and_detail_show_the_mode_current();

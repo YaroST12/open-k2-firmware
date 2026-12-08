@@ -984,6 +984,7 @@ void draw_overline(const Surface &s, int16_t y, std::string_view text) {
     if (s.w - 4 > rx) gfx_fill(s, rx, static_cast<int16_t>(y + 8), static_cast<int16_t>(s.w - 4 - rx), 1, kRule);
 }
 
+static_assert(kind_badge_w(3) + kSweepMarkW <= kResultLabelW - 6, "a PPS / AVS badge and its sweep S fit the label strip");
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
                      bool focus, bool section, int16_t label_w, std::string_view heading, uint8_t label_kind, Verdict label_mark) {
     const int16_t lw = label_w ? label_w : kResultLabelW;
@@ -999,7 +1000,7 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     // Label strip: the focus bar and tint, or the plain ground, with the right-aligned unit label on top.
     char buf[kFitBuf];
     const OfferKind kind = OfferKind(label_kind);
-    const bool mark = label_mark != Verdict::None && kind == OfferKind::None;   // the sweep mark: label + kSweepGap + "S"
+    const bool mark = label_mark != Verdict::None;   // the sweep mark: label (or kind badge) + kSweepGap + "S"
     const int16_t mw = mark ? kSweepMarkW : 0;
     const std::string_view lab = row_label.empty() ? row_label : fit_text(kLabelFont, row_label, lw - 6 - mw, buf);
     // A kind label is its badge (grey when the row has nothing offered or run), in the label's place.
@@ -1013,15 +1014,17 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     const Box holes[2] = {lab_box, mark_box};
     const uint16_t ground = focus ? kFocusFill : kBg;
     fill_except(s, {bar, y, static_cast<int16_t>(lw - bar), body}, holes, mark ? 2 : 1, ground);
-    if (mark) gfx_text(s, kLabelFont, mark_box.x, mark_box.y, "S", focus ? kOnFocusDim : kDim, ground);
+    // The sweep mark's tone: the label in the verdict's ink (pass / caution / fail), else as any label. A kind badge keeps its fixed
+    // colour, so there the "S" itself takes the ink.
+    const uint16_t dim = focus ? kOnFocusDim : kDim;
+    const uint16_t ink = label_mark == Verdict::Pass ? kOk : label_mark == Verdict::Partial ? kCaution : label_mark == Verdict::Fail ? kError
+                         : focus ? kOnFocus : kDim;
+    if (mark) gfx_text(s, kLabelFont, mark_box.x, mark_box.y, "S", kind != OfferKind::None && ink != kOnFocus ? ink : dim, ground);
     if (kind != OfferKind::None) {
         bool live = false;
         for (int i = 0; i < n; i++) live = live || (cells[i].verdict != Verdict::None && cells[i].verdict != Verdict::Skip);
         draw_kind_badge(s, lab_box.x, lab_box.y, kind, !live, focus ? kFocusFill : kBg, row_label);
     } else {
-        // The sweep mark's tone: the label in the verdict's ink (pass / caution / fail), else as any label.
-        const uint16_t ink = label_mark == Verdict::Pass ? kOk : label_mark == Verdict::Partial ? kCaution : label_mark == Verdict::Fail ? kError
-                             : focus ? kOnFocus : kDim;
         gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, mark ? ink : focus ? kOnFocus : kDim, ground);
     }
     gfx_fill(s, lw, y, 1, body, kBg);   // Fieldbook: white space between the label strip and the cells
