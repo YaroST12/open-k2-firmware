@@ -908,6 +908,7 @@
   "911": "[EMK] retry: start (cable alone)\n",
   "912": "[EMK] retry: stopped after %u tries\n",
   "913": "[PDSPEC] warm start: %s, K2 detaches to present the cable\n",
-  "914": "[PDSPEC] start refused: cable not presented (%s)\n"
+  "914": "[PDSPEC] start refused: cable not presented (%s)\n",
+  "915": "[FUSB302] Floating CC (lines %u): high with no Rd, nothing under our Rd; not a source, not attached (adc cc1=%d cc2=%d mV)\n"
  }
 }

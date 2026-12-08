@@ -2498,6 +2498,11 @@ void detect_cc_orientation() {
     std::array<pd::CcSample, 6> samples{};
     int n = 0;
     const bool pinned = g_st.pin_rd != 0;
+    // A hit with no Rd of ours is only a voltage on a high-impedance net: a floating line reads anything (CC2 ~1.7 V with nothing
+    // plugged in, 2026-12-08). Our Rd on that line for 5 ms tells: an Rp still holds it above 210 mV, a floating net drops to 0.
+    // Far under tCCDebounce, so no source acts on it; never inline or under another Rd owner, never with VBUS up (a live link).
+    const bool rd_probe = !inline_now() && idle_owner_free() && !g_st.lh && g_st.vbus_mv.get() < pd::kDarkVbusMv;
+    std::uint8_t floating = 0;
     bool sweep = pinned;
     std::uint8_t pin_line = 0;
     for (const std::uint8_t mask : pd::kCcScanMasks) {
@@ -2520,6 +2525,15 @@ void detect_cc_orientation() {
                 rd(kStatus0, hi);
                 if (hi & kComp) comp = false;
                 wr(kMeasure, kMdac210mV);
+            }
+            const std::uint8_t pdwn = line == 1 ? kPdwn1 : kPdwn2;
+            if (comp && rd_probe && rd_both == 0) {   // one Rd line only: never both (the Debug Accessory signature)
+                wr(kSwitches0, std::uint8_t(rd_both | pdwn | (line == 1 ? kMeasCc1 : kMeasCc2)));
+                delay_ms(5);   // MEAS_CC settle with the Rd, real ms
+                std::uint8_t loaded = 0;
+                rd(kStatus0, loaded);
+                if (loaded & kComp) status0 = loaded;   // BC_LVL means something only under an Rd
+                else { comp = false; floating |= std::uint8_t(1u << (line - 1)); }
             }
             samples[n++] = {mask, std::uint8_t(line), comp, std::uint8_t(status0 & 3)};
         }
@@ -2546,6 +2560,10 @@ void detect_cc_orientation() {
         K2LOG("[PD] CC scan sw=3:%s/%s sw=1:%s/%s sw=2:%s/%s (CC1/CC2 BC_LVL) -> %s\n", lv[0], lv[1], lv[2], lv[3],
                      lv[4], lv[5], c.found ? "live" : "none");
     }
+    if (floating != g_st.float_cc && floating != 0)
+        K2LOG("[FUSB302] Floating CC (lines %u): high with no Rd, nothing under our Rd; not a source, not attached (adc cc1=%d cc2=%d mV)\n",
+              unsigned(floating), int(g_st.cc1_mv.get()), int(g_st.cc2_mv.get()));
+    g_st.float_cc = floating;
     g_st.scan_samples = samples;
     g_st.scan_sample_n = unsigned(n);
     if (c.found) {

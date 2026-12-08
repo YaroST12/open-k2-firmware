@@ -184,6 +184,7 @@ struct EmkRetry {
 // stays in .bss with no constructor (one non-zero initialiser moves the whole object to .data).
 struct State {
     std::uint8_t device_id{}, active_cc{};
+    std::uint8_t float_cc{};   // detect_cc_orientation(): lines (bit0 CC1, bit1 CC2) high with no Rd and empty under our Rd probe
     // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
     // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
     // was lost, and the Request that followed went out on a link the source had already torn down).
