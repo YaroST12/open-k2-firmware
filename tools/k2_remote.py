@@ -3341,6 +3341,20 @@ def _card_prov(link, no, part):
     return report_card.decode_prov(p[1:1 + report_card.PROV_BYTES], p[1 + report_card.PROV_BYTES:].decode("ascii", "replace"))
 
 
+def _card_ident(link, no):
+    """CARDS op 9: the charger's Discover Identity of the card's test (report_card.decode_ident); None for a card saved without one
+    or firmware that predates the op."""
+    try:
+        p = _cards(link, [9, no & 255, no >> 8], "ident")
+    except CardsFailed:
+        return None
+    except RemoteError as e:
+        if e.status in (STATUS_BAD_ARG, STATUS_BAD_LENGTH):
+            return None
+        raise
+    return report_card.decode_ident(p[1:1 + report_card.IDENT_BYTES]) if len(p) >= 1 + report_card.IDENT_BYTES else None
+
+
 def _card_with_tag(link, no):
     c = _card_get(link, no)
     t = _card_tag(link, no)
@@ -3352,6 +3366,7 @@ def _card_with_tag(link, no):
     c["fw"] = pv["fw"] if pv else None
     c["cable_seen"] = pv["cable_seen"] if pv else None
     c["pd_spec"] = _card_prov(link, no, 1)
+    c["identity"] = _card_ident(link, no)   # the charger's Discover Identity (None: an older save)
     return c
 
 
@@ -3405,6 +3420,33 @@ def _card_deep(link, no):
         raise CardsFailed(f"cards deep: {e}") from None
 
 
+IDENT_WORDS = {"ack": "answered", "nak": "NAK", "busy": "BUSY", "not-supported": "Not_Supported", "reject": "Reject", "wait": "Wait",
+               "no-reply": "no reply", "tx-fail": "not delivered (no GoodCRC)", "reset": "charger reset during the query",
+               "stopped": "cut short by the run", "not-asked": "not asked", "resumed": "not asked (resumed run)"}
+
+
+def ident_line(ident):
+    """One line for a card's charger identity: "2B01:0020 (VENDOR) XID 291 bcd 0100, power brick" or the outcome; None when the
+    card has no record (an older save)."""
+    if not ident:
+        return None
+    if ident["outcome"] != "ack":
+        return "identity: " + IDENT_WORDS.get(ident["outcome"], ident["outcome"])
+    if ident["vid"] is None:
+        return "identity: answered, no VDOs"
+    s = f"identity: {ident['vid']:04X}"
+    if ident["pid"] is not None:
+        s += f":{ident['pid']:04X}"
+    if report_card.BRANDS.get(ident["vid"]):
+        s += f" ({report_card.BRANDS[ident['vid']]})"
+    if ident["xid"] is not None:
+        s += f", XID {ident['xid']}" if ident["xid"] else ", no XID (not certified)"
+    if ident["bcd"] is not None:
+        s += f", bcdDevice {ident['bcd']:04X}"
+    kinds = [k for k in (ident["dfp"], ident["ufp"]) if k]
+    return s + (", " + " / ".join(kinds) if kinds else "")
+
+
 def _prov_lines(card):
     """The show lines for the build and the cable each part of the card was made with (none for an older save)."""
     out = ""
@@ -3416,6 +3458,9 @@ def _prov_lines(card):
             c = pv["cable_seen"]
             ids = f" {c['vid']:04X}:{c['pid']:04X}" if c["vid"] is not None else ""
             out += f"\n- {label} made with: firmware {full}, cable {cab}{ids}"
+    il = ident_line(card.get("identity"))
+    if il:
+        out += f"\n- Charger {il}"
     return out
 
 

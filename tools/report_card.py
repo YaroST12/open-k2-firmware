@@ -545,6 +545,69 @@ def decode_prov(p, name=None):
     return {"fw": fw, "cable_seen": cable}
 
 
+# ---- the charger's Discover Identity (k2/chargertest/list_tag.hpp kSideIdent, pd::IdOut), CARDS op 9 ----
+IDENT_BYTES = 28
+IDENT_OUTCOMES = ("none", "ack", "nak", "busy", "not-supported", "reject", "wait", "no-reply", "tx-fail", "reset", "stopped",
+                  "not-asked", "resumed")
+# ID header product types (PD 3.x; 5 = a PD 2.0 alternate mode adapter); 0 = undefined
+IDENT_UFP = {1: "PDUSB hub", 2: "PDUSB peripheral", 3: "PSD", 5: "alternate mode adapter"}
+IDENT_DFP = {1: "PDUSB hub", 2: "PDUSB host", 3: "power brick"}
+
+
+def _ptype(table, v):
+    return table.get(v, f"reserved ({v})") if v else None
+
+
+def ident_fields(vdos):
+    """The decoded part of card.identity from the ACK's VDOs (ID header, Cert Stat, Product VDO, ...): one rule with
+    tools/web/chargerfile.js identFields."""
+    n = len(vdos)
+    h = vdos[0] if n >= 1 else None
+    return {"vid": h & 0xFFFF if h is not None else None,
+            "pid": vdos[2] >> 16 if n >= 3 else None,
+            "xid": vdos[1] if n >= 2 else None,
+            "bcd": vdos[2] & 0xFFFF if n >= 3 else None,
+            "ufp": _ptype(IDENT_UFP, (h >> 27) & 7) if h is not None else None,
+            "dfp": _ptype(IDENT_DFP, (h >> 23) & 7) if h is not None else None,
+            "certified": vdos[1] != 0 if n >= 2 else None}
+
+
+def decode_ident(p):
+    """A 28-byte identity record -> card.identity {outcome, vdos, vid, pid, xid, bcd, ufp, dfp, certified}; None for a record this
+    tool cannot read. Only an ACK carries VDOs; every other outcome has its decoded fields None."""
+    p = bytes(p)
+    if len(p) != IDENT_BYTES or p[0] != 1 or not 1 <= p[1] < len(IDENT_OUTCOMES) or p[2] > 6 or (p[2] and p[1] != 1):
+        return None
+    vdos = [int.from_bytes(p[4 + 4 * i:8 + 4 * i], "little") for i in range(p[2])]
+    return {"outcome": IDENT_OUTCOMES[p[1]], "vdos": vdos, **ident_fields(vdos)}
+
+
+def ident_errors(ident, at="identity"):
+    """The errors of a card.identity from an untrusted file ([] = ok; None / absent is an older card): tools/web/chargerfile.js
+    identErrors, the same rules."""
+    if ident is None:
+        return []
+    if not isinstance(ident, dict):
+        return [f"{at}: not an object"]
+    errs = [f"{at}: unknown key {json.dumps(k[:40])}" for k in ident if k not in ("outcome", "vdos", *ident_fields([]))]
+    if ident.get("outcome") not in IDENT_OUTCOMES[1:]:
+        errs.append(f"{at}.outcome: not one of {', '.join(IDENT_OUTCOMES[1:])}")
+    v = ident.get("vdos")
+    if not isinstance(v, list) or len(v) > 6 or not all(isinstance(w, int) and not isinstance(w, bool) and 0 <= w <= 0xFFFFFFFF for w in v):
+        return errs + [f"{at}.vdos: 0..6 u32 words"]
+    if v and ident.get("outcome") != "ack":
+        errs.append(f"{at}.vdos: only an ack carries VDOs")
+    want = ident_fields(v)
+    errs += [f"{at}.{k}: does not match the VDOs" for k in want if ident.get(k) != want[k] or type(ident.get(k)) is not type(want[k])]
+    return errs
+
+
+def ident_key(card):
+    """The list key's identity part: "VVVV:PPPP" from an ACKed identity, else None (chargerfile.js identKey)."""
+    i = (card or {}).get("identity") or {}
+    return f"{i['vid']:04X}:{i['pid']:04X}" if i.get("outcome") == "ack" and i.get("vid") is not None and i.get("pid") is not None else None
+
+
 def prov_text(prov):
     """The K2's cell words: ("1.4.2-3", "5A 50V EPR" | "Spoof Xiaomi 6A" | "No e-marker" | "Not read")."""
     if not prov:

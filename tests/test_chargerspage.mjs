@@ -37,6 +37,39 @@ test("an index row is read from the file alone, summed over the lists", () => {
   assert.equal(R.chargerRow(load("desk-65w")).fw, load("desk-65w").lists[0].card.fw, "an old card shows its build hash");
 });
 
+// User 2026-12-08: the charger's own Discover Identity on its page, the vendor named by the USB-IF registrant's shortening
+// (vendors.js); every other outcome in words, and a file from before the field says it was not recorded.
+test("a charger page shows the charger's identity, or the outcome in words", () => {
+  const P = require("../tools/web/k2proto.js");
+  const ack = Object.assign({ outcome: "ack", vdos: [0x01802B01, 0x123, 0x00200100] }, P.identFields([0x01802B01, 0x123, 0x00200100]));
+  const none = { vdos: [], vid: null, pid: null, xid: null, bcd: null, ufp: null, dfp: null, certified: null };
+  const page = (ident) => {
+    const f = JSON.parse(JSON.stringify(load("bench-100w")));
+    f.lists.forEach((e) => { if (ident === undefined) delete e.card.identity; else e.card.identity = ident; });
+    return f;
+  };
+  for (const nw of [false, true]) {
+    const f = page(ack), t = text(R.chargerHtml(f, { narrow: nw }));
+    const brand = require("../docs/site/r/vendors.js")[0x2B01];
+    assert.ok(t.includes("Charger identity"), "section");
+    assert.ok(t.includes("VID:PID 2B01:0020" + (brand ? " (" + brand + ")" : "")), t.slice(0, 200));
+    assert.ok(t.includes("XID 291 (USB-IF certified)") && t.includes("bcdDevice 0100") && t.includes("Product type power brick"));
+    assert.equal(R.chargerRow(f).id, "2B01:0020", "the index takes the identity's VID:PID");
+    assert.doesNotMatch(t, /undefined|NaN|null/);
+  }
+  const words = { nak: "NAK: the charger refuses the question", "not-supported": "Not_Supported", "no-reply": "no reply",
+                  reset: "the charger reset during the query", "not-asked": "not asked in this run", resumed: "not asked (a resumed run)",
+                  busy: "BUSY", stopped: "cut short by the run", "tx-fail": "not delivered" };
+  for (const [o, w] of Object.entries(words)) {
+    const t = text(R.chargerHtml(page(Object.assign({ outcome: o }, none)), {}));
+    assert.ok(t.includes("Charger identity") && t.includes(w), o);
+    assert.doesNotMatch(t, /undefined|NaN|VID:PID 2B01/, o);
+  }
+  assert.ok(text(R.chargerHtml(page(undefined), {})).includes("An older export: no Discover Identity kept"), "an older file");
+  const nox = Object.assign({ outcome: "ack", vdos: [0x01802B01, 0] }, P.identFields([0x01802B01, 0]));
+  assert.ok(text(R.chargerHtml(page(nox), {})).includes("XID none (not certified)"));
+});
+
 test("the index lists every charger with a link to its page, and says when there is none", () => {
   const list = [{ slug: "bench-100w", file: load("bench-100w") }, { slug: "desk-65w", file: load("desk-65w") }, { slug: "gone", file: null }];
   for (const n of [false, true]) {

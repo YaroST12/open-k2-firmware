@@ -38,6 +38,7 @@ export function fakeK2(cards, specHex) {
     if (op === 1) return chunk(hex(c.payload), p[3]);
     if (op === 6) return c.tag ? hex(c.tag) : Uint8Array.from([2]);
     if (op === 8) { const r = (c.prov || {})[p[3]]; return r ? Uint8Array.from([0, ...hex(r)]) : Uint8Array.from([2]); }
+    if (op === 9) return c.ident ? Uint8Array.from([0, ...hex(c.ident)]) : Uint8Array.from([2]);
     const blob = op === 5 ? (c.steps ? hex(c.steps) : null) : op === 7 && c.deep ? deep : null;
     return blob ? chunk(blob, p[3]) : Uint8Array.from([2]);
   };
@@ -45,6 +46,12 @@ export function fakeK2(cards, specHex) {
   return new P.K2Remote(link);
 }
 const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("the charger identity decodes and validates as the Python tool", () => {
+  assert.ok(G.ident.length >= 8 && G.ident_checks.length >= 10);
+  for (const c of G.ident) assert.deepEqual(plain(P.decodeIdent(hex(c.hex))), c.decoded, c.hex);
+  for (const c of G.ident_checks) assert.deepEqual(F.identErrors(c.in, "identity"), c.errors, JSON.stringify(c.in));
+});
 
 test("every export case equals the Python tool's entry and note", async () => {
   assert.ok(G.export.length >= 9);
@@ -95,18 +102,61 @@ test("the merge says what it did", async () => {
   assert.equal(r3.action.fp, a.card.fp);
 });
 
-test("place: this charger's <slug> or <slug>-N folder, else the first free one", () => {
+test("place without a name: this charger's <slug> or <slug>-N folder, else the first free one", () => {
   const b = fx("bench-100w"), mine = b.lists[1], other = plain(fx("desk-65w"));
   other.lists[0].card.fp = "0BADBEEF"; other.lists[0].lists = []; delete other.lists[0].card.list;
   const at = (folders) => F.place(mine, "x", (s) => folders[s] || null);
-  assert.deepEqual(at({}), { slug: "x", old: null });
-  assert.deepEqual(at({ x: other }), { slug: "x-2", old: null });
+  const so = (r) => ({ slug: r.slug, old: r.old });
+  assert.deepEqual(so(at({})), { slug: "x", old: null });
+  assert.match(at({}).why, /no brand \+ model/);
+  assert.deepEqual(so(at({ x: other })), { slug: "x-2", old: null });
+  assert.match(at({ x: other }).why, /x holds another charger/);
   assert.equal(at({ x: other, "x-3": b }).slug, "x-3", "its own folder wins over a free one before it");
   assert.equal(at({ x: other, "x-2": other, "x-4": other }).slug, "x-3", "the first gap");
   assert.equal(at({ x: b, "x-2": b }).slug, "x");
   const full = {}; for (let n = 1; n <= 99; n++) full[n === 1 ? "x" : "x-" + n] = other;
   assert.throws(() => at(full), (e) => e.refused);
   assert.ok(F.holds(b, mine) && !F.holds(other, mine) && !F.holds(null, mine));
+});
+
+// User 2026-12-08: the brand + model name decides the folder: the same name the same folder (its lists merged by fingerprint +
+// identity), another name with the same PDOs its own; a brand + model number already in another folder is warned about, not merged.
+test("place by name: the same name the same folder, a model number elsewhere warned", () => {
+  const b = fx("bench-100w"), mine = b.lists[1], other = plain(fx("desk-65w"));
+  other.lists[0].card.fp = "0BADBEEF"; other.lists[0].lists = []; delete other.lists[0].card.list;
+  const folders = { "baseus-fh22": Object.assign(plain(other), { meta: { brand: "Baseus", model: "FH22", model_no: "E01255" } }) };
+  const read = (s) => folders[s] || null, all = Object.keys(folders);
+  const r = F.place(mine, "baseus-fh22", read, all, { brand: "Baseus", model: "FH22" });
+  assert.equal(r.slug, "baseus-fh22"); assert.equal(r.old, folders["baseus-fh22"]); assert.equal(r.warn, null);
+  assert.match(r.why, /this brand \+ model's folder/);
+  const merged = F.merge(plain(mine), r.old, false, true);   // another charger's lists: still this name's folder
+  assert.equal(merged.action.kind, "add");
+  assert.deepEqual(F.validate(merged.file), []);
+  assert.throws(() => F.merge(plain(mine), r.old, false, false), (e) => e.refused, "without a name another charger is refused");
+  const n = F.place(mine, "baseus-enerfill-140w", read, all, { brand: " baseus ", model: "EnerFill 140W", model_no: "e01255" });
+  assert.deepEqual([n.slug, n.old, n.warn], ["baseus-enerfill-140w", null, "same model number as baseus-fh22; rename by hand"]);
+  assert.match(n.why, /a new folder/);
+  assert.equal(F.place(mine, "baseus-x", read, all, { brand: "Baseus", model: "X", model_no: "E9" }).warn, null);
+});
+
+test("the list key: fingerprint + identity VID:PID; a list without identity is replaced by its identity", async () => {
+  const k = fakeK2(G.wire.cards, "");
+  const a = (await F.read(k, 3, { pdspec: "no", today: "2026-12-07" })).entry;
+  assert.equal(F.identKey(a.card), "2B01:0020");
+  const old = plain(a); delete old.card.identity;
+  const r1 = F.merge(plain(a), { format: 2, lists: [old] }, false, true);
+  assert.equal(r1.action.kind, "replace");
+  assert.equal(r1.file.lists[0].card.identity.outcome, "ack");
+  const nak = plain(a); nak.card.identity = { outcome: "nak", vdos: [], vid: null, pid: null, xid: null, bcd: null, ufp: null, dfp: null, certified: null };
+  assert.equal(F.merge(nak, r1.file, false, true).action.kind, "replace", "a NAK names no VID:PID: the same list");
+  const twin = plain(a); twin.card.identity = Object.assign({}, a.card.identity, P.identFields([0x01800001, 0, 0x00010000]), { vdos: [0x01800001, 0, 0x00010000] });
+  const r3 = F.merge(twin, r1.file, false, true);
+  assert.equal(r3.action.kind, "add", "the same PDOs, another identity: another list");
+  assert.deepEqual(F.validate(r3.file), []);
+  r3.file.lists[1].card.identity = a.card.identity;
+  assert.ok(F.validate(r3.file).some((e) => /the same list twice/.test(e)));
+  const bad = plain(r1.file); bad.lists[0].card.identity.vid = 1;
+  assert.ok(F.validate(bad).some((e) => /identity.vid: does not match the VDOs/.test(e)));
 });
 
 test("auto keeps only this list's own run", () => {
@@ -237,7 +287,7 @@ test("the prefilled issue carries the cable the K2 read", () => {
   assert.equal(new URL(F.issueUrl("o/r", G.export[0].entry, "")).searchParams.get("cable_used"), null);
 });
 
-test("charger_export.mjs writes the flags as the page reads them, keeps a charger's folder, refuses a bad flag", () => {
+test("charger_export.mjs writes the flags as the page reads them, names the folder, refuses a bad flag", () => {
   mkdirSync(new URL("../runs/", import.meta.url), { recursive: true });
   const dir = mkdtempSync(path.join(new URL("../runs/", import.meta.url).pathname, "export-meta-"));
   try {
@@ -248,20 +298,22 @@ test("charger_export.mjs writes the flags as the page reads them, keeps a charge
     assert.equal(exportMain([saved, "--out-dir", out], quiet), 0);
     assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--port", "C1",
                              "--other-ports", "no", "--cable-used", "Anker 240W USB-C (EPR 5A 50V)", "--notes", "USB-A: Xiaomi 11V 4A", "--photo", png], quiet), 0);
-    const f = JSON.parse(readFileSync(path.join(out, "baseus-140w/charger.json"), "utf8"));
-    assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255", photo: "label.png" }, "the folder it was in, the facts in");
+    const named = "baseus-enerfill-fh22-2c1a-140w";   // the name's folder; the title's one from the first export stays as it was
+    const f = JSON.parse(readFileSync(path.join(out, named, "charger.json"), "utf8"));
+    assert.equal(JSON.parse(readFileSync(path.join(out, "baseus-140w/charger.json"), "utf8")).meta, undefined);
+    assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255", photo: "label.png" }, "the name's folder, the facts in");
     assert.deepEqual(f.lists[0].meta, { port: "C1", other_ports: false, cable_used: "Anker 240W USB-C (EPR 5A 50V)", notes: "USB-A: Xiaomi 11V 4A" });
-    assert.deepEqual(readFileSync(path.join(out, "baseus-140w/label.png")), readFileSync(png));
+    assert.deepEqual(readFileSync(path.join(out, named, "label.png")), readFileSync(png));
     const R = require("../tools/web/k2report.js");
     assert.equal(R.chargerRow(f).name, "Baseus EnerFill FH22 2C1A 140W", "the page reads what the tool wrote");
     const errs = [];
     const say = { log() {}, error(m) { errs.push(m); } };
-    assert.equal(exportMain([saved, "--out-dir", out, "--link", "javascript:x"], say), 1);
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--link", "javascript:x"], say), 1);
     assert.equal(exportMain([saved, "--out-dir", out, "--port", "C7"], say), 2);
     assert.equal(exportMain([saved, "--out-dir", out, "--other-ports", "yes"], say), 2);
     assert.equal(exportMain([saved, "--out-dir", out, "--photo", saved], say), 2);
     assert.match(errs.join("\n"), /link: not an https link[\s\S]*--port[\s\S]*--other-ports[\s\S]*not a PNG/);
-    const f2 = JSON.parse(readFileSync(path.join(out, "baseus-140w/charger.json"), "utf8"));
+    const f2 = JSON.parse(readFileSync(path.join(out, named, "charger.json"), "utf8"));
     assert.deepEqual(f2, f, "a refused run writes nothing");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

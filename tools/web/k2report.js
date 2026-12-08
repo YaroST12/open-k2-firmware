@@ -1061,7 +1061,10 @@ var K2Report = (function () {
     var nc = newest.card || {}, m = f.meta || {}, ports = [];
     ls.forEach(function (e) { var p = e.meta && e.meta.port; if (p && ports.indexOf(p) < 0) ports.push(p); });
     // the user's brand + model when the file has them (the form, the host flags), else the K2's title, said so on the page
-    return { name: m.brand && m.model ? m.brand + " " + m.model : chargerName(c), fromK2: !(m.brand && m.model), meta: m, ports: ports, id: c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "", rev: ls.length ? listRev(ls[0]) : "",
+    // VID:PID: the charger's ACKed Discover Identity first (any list's), else the card's own header fields
+    var ack = ls.map(function (e) { return (e.card || {}).identity; }).filter(function (i) { return i && i.outcome === "ack" && i.vid !== null; })[0];
+    var id = ack ? hex4(ack.vid) + ":" + hex4(ack.pid || 0) : c.vid ? hex4(c.vid) + ":" + hex4(c.pid || 0) : c.brand || "";
+    return { name: m.brand && m.model ? m.brand + " " + m.model : chargerName(c), fromK2: !(m.brand && m.model), meta: m, ports: ports, id: id, rev: ls.length ? listRev(ls[0]) : "",
              lists: ls.length, w: r.w, test: r.test, noSteps: r.test ? r.noSteps : 0, spec: r.spec, exported: newest.exported || "", fw: fwOf(nc) || fwOf(newest.pdspec) || fwOf(nc.pd_spec) || cardFw(nc) };
   }
   function portsText(p) { return p.length ? (p.length === 1 ? "port " : p.length + " ports: ") + p.join(", ") : ""; }
@@ -1125,6 +1128,22 @@ var K2Report = (function () {
     return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded; these are the raw words its steps carry. " + why + spec) + "</div>") +
       offersHtml({ words: d.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null });
   }
+  // The charger's own Discover Identity (the charger test asks it, card.identity): VID:PID with the USB-IF registrant's name (vendors.js),
+  // XID and certification, bcdDevice, product type; else the outcome in words. A file from before the field: not recorded.
+  var ID_WORDS = { nak: "NAK: the charger refuses the question", busy: "BUSY: the charger did not answer then", "not-supported": "Not_Supported",
+                   reject: "Reject", wait: "Wait", "no-reply": "no reply", "tx-fail": "not delivered (no GoodCRC)",
+                   reset: "the charger reset during the query", stopped: "cut short by the run", "not-asked": "not asked in this run",
+                   resumed: "not asked (a resumed run)" };
+  function identityHtml(i) {
+    if (!i) return sec("Charger identity", "not recorded", hint("An older export: no Discover Identity kept"));
+    if (i.outcome !== "ack") return sec("Charger identity", ID_WORDS[i.outcome] ? "not answered" : "", rowsHtml([{ label: "Discover Identity", value: ID_WORDS[i.outcome] || i.outcome }]));
+    if (i.vid === null) return sec("Charger identity", "answered", rowsHtml([{ label: "Discover Identity", value: "ACK with no VDOs" }]));
+    var brand = C().BRANDS[i.vid], rows = [{ label: "VID:PID", value: hex4(i.vid) + (i.pid !== null ? ":" + hex4(i.pid) : "") + (brand ? " (" + brand + ")" : "") }];
+    if (i.xid !== null) rows.push({ label: "XID", value: i.xid ? i.xid + " (USB-IF certified)" : "none (not certified)" });
+    if (i.bcd !== null) rows.push({ label: "bcdDevice", value: hex4(i.bcd) });
+    rows.push({ label: "Product type", value: [i.dfp, i.ufp].filter(Boolean).join(" / ") || "not given" });
+    return sec("Charger identity", "Discover Identity", rowsHtml(rows));
+  }
   // A list's test setup as the user told it (the issue form): the port and the other ports, the cable, notes.
   function setupHtml(lm) {
     if (!lm || !Object.keys(lm).length) return sec("Test setup", "not given", hint("No port, cable or notes were given for this list"));
@@ -1155,6 +1174,7 @@ var K2Report = (function () {
     var out = idb("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : ""),
                   ["card #" + c.no, c.level ? c.level + " run" : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
     out += setupHtml(e.meta);
+    out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);
     out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
     out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
@@ -1217,7 +1237,7 @@ var K2Report = (function () {
     cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
-    fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, chargersHtml: chargersHtml, chargerHtml: chargerHtml
+    fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, chargersHtml: chargersHtml, chargerHtml: chargerHtml, identityHtml: identityHtml
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Report;

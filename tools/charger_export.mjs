@@ -3,9 +3,9 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Merge a charger file the dashboard's Publish button saved into docs/charger-tests/<slug>/charger.json (the site's /chargers/
 // page), with the rules of the charger-submission workflow (tools/web/chargerfile.js): an entry replaces its own list (same
-// fingerprint), adds a sibling list of the same charger; a charger already in a folder keeps it; a new one is named from
-// --brand + --model, else the card title, another charger of the same name getting <slug>-2, -3...; with --slug the folder is
-// fixed and another charger's file is refused unless --force starts it over. The flags of tools/charger_export.py add what the K2
+// fingerprint, same identity VID:PID when both have one) or adds one. The folder is the name: --brand + --model (or the file's own)
+// pick it, the same name always the same folder; without a name the card title, another charger of that title getting <slug>-2,
+// -3...; with --slug the folder is fixed and another charger's file is refused unless --force starts it over. The flags of tools/charger_export.py add what the K2
 // cannot know: a given flag replaces its field (the charger's meta; the list meta goes to every list of the saved file).
 //   node tools/charger_export.mjs <saved.json> [--slug baseus-140w] [--force] [--out-dir docs/charger-tests]
 //     [--brand B --model M --model-no N --version V --link URL --photo label.png]
@@ -60,13 +60,15 @@ export function main(argv, out = console) {
   sub = F.applyMeta(sub, a.meta, a.lm, false);
   const read = (s) => { const p = path.join(a.outDir, s, F.FILE); return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : null; };
   const all = existsSync(a.outDir) ? readdirSync(a.outDir).filter((s) => F.SLUG.test(s)).sort() : [];
-  // no --slug: the folder that holds this charger, else <base> or <base>-N (the workflow's rule); --slug: that folder only
-  const at = a.slug ? { slug: a.slug, old: read(a.slug) } : F.place(sub.lists[0], F.baseOf(sub), read, all);
+  // no --slug: the brand + model's folder, else the title's <base> or <base>-N (the workflow's rule); --slug: that folder only
+  const at = a.slug ? { slug: a.slug, old: read(a.slug), why: "--slug", warn: null } : F.place(sub.lists[0], F.baseOf(sub), read, all, sub.meta);
+  const named = !a.slug && !!(sub.meta && sub.meta.brand && sub.meta.model);
   const slug = at.slug, dest = path.join(a.outDir, slug, F.FILE);
   let file = at.old;
   const notes = [];
+  if (at.warn) notes.push("warning: " + at.warn);
   try {
-    sub.lists.forEach((e, i) => { const r = F.merge(e, file, a.force && i === 0); file = r.file; if (r.note) notes.push(r.note); });
+    sub.lists.forEach((e, i) => { const r = F.merge(e, file, a.force && i === 0, named); file = r.file; if (r.note) notes.push(r.note); });
   } catch (e) {
     if (!e.refused) throw e;
     out.error("not written: " + path.relative(ROOT, dest) + ": " + e.message + ": give --slug, or --force to start it over");
@@ -83,7 +85,7 @@ export function main(argv, out = console) {
   }
   writeFileSync(dest, JSON.stringify(file, null, 1) + "\n");
   notes.forEach((n) => out.error(n));
-  out.log("wrote " + path.relative(ROOT, dest) + ": " + file.lists.length + " list(s)");
+  out.log("wrote " + path.relative(ROOT, dest) + ": " + file.lists.length + " list(s) (" + at.why + ")");
   return 0;
 }
 

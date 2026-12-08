@@ -32,6 +32,7 @@ function wireFake(cards, specHex) {
     if (!c) return [2];
     if (op === 1) return chunk(hx(c.payload), p[3]);
     if (op === 6) return c.tag ? hx(c.tag) : [2];
+    if (op === 9) return c.ident ? [0].concat(hx(c.ident)) : [2];
     if (op === 8) { var r = (c.prov || {})[p[3]]; return r ? [0].concat(hx(r)) : [2]; }
     var blob = op === 5 ? (c.steps ? hx(c.steps) : null) : op === 7 && c.deep ? deep : null;
     return blob ? chunk(blob, p[3]) : [2];

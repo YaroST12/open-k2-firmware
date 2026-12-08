@@ -107,7 +107,9 @@ test("a bad file, no file, two files: an error comment", async () => {
   }
 });
 
-test("another charger with the same title goes to <slug>-2, its sibling list follows it, the first charger keeps its folder", async () => {
+// User 2026-12-08: the brand + model typed in the form decide the folder, never the PDO list: the same name is one folder whatever
+// lists come (added or replaced by fingerprint + identity), another name with the same lists gets its own.
+test("the same brand + model is one folder whatever its lists; another name its own", async () => {
   const r = repo("other"), b = JSON.parse(fx("bench-100w"));
   const twin = (fp, no) => {   // a charger titled like the published desk-65w (sid 99), one list
     const e = structuredClone(b.lists[0]);
@@ -121,17 +123,19 @@ test("another charger with the same title goes to <slug>-2, its sibling list fol
     assert.equal((await S.run(Object.assign(w, { mode: "commit", event: Object.assign({ action: "labeled", label: { name: S.APPROVED } }, ev) }))).committed, true);
     return said(w)[0];
   };
-  const p1 = await publish(twin("0BADBEEF", 4));
-  assert.match(p1, /docs\/charger-tests\/desk-65w-2\/charger\.json/);
-  assert.match(p1, /another charger holds `desk-65w`/);
-  const p2 = await publish(twin("0BADBEE2", 5));   // a sibling list (same charger id) of the second charger
-  assert.match(p2, /desk-65w-2\/charger\.json`, adds list/);
   const show = (s) => JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/" + s + "/charger.json"]));
-  assert.deepEqual(show("desk-65w-2").lists.map((e) => e.card.fp), ["0BADBEEF", "0BADBEE2"]);
-  assert.deepEqual(show("desk-65w"), deskSeed(), "the first charger untouched");
-  assert.deepEqual(show("desk-65w-2").meta, { brand: "Desk", model: "65W" });
-  const p3 = await publish(deskSeed());   // the first charger again: its own folder
-  assert.match(p3, /desk-65w\/charger\.json`, replaces list/);
+  const seedFps = deskSeed().lists.map((e) => e.card.fp);
+  const p1 = await publish(twin("0BADBEEF", 4));
+  assert.match(p1, /- Writes: `docs\/charger-tests\/desk-65w\/charger\.json`, adds list `0BADBEEF` \(this brand \+ model's folder\)\n/);
+  const p2 = await publish(twin("0BADBEE2", 5));
+  assert.match(p2, /desk-65w\/charger\.json`, adds list/);
+  assert.deepEqual(show("desk-65w").lists.map((e) => e.card.fp), seedFps.concat(["0BADBEEF", "0BADBEE2"]));
+  assert.deepEqual(show("desk-65w").meta, { brand: "Desk", model: "65W" });
+  const p3 = await publish(twin("0BADBEEF", 6));   // the same list again (from another card): replaced in place
+  assert.match(p3, /desk-65w\/charger\.json`, replaces list `0BADBEEF`/);
+  const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(twin("0BADBEEF", 4))) });
+  await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Desk", model: "65W Pro" })), sender: { login: "a" } } }));
+  assert.match(said(w)[0], /desk-65w-pro\/charger\.json`, new file \(a new folder for this brand \+ model\)/, "the same PDOs under another name");
 });
 
 test("approved: merged on the latest main, pushed, commented, closed, pages dispatched", async () => {
@@ -323,10 +327,10 @@ test("the approval binds the fields and the photo: an edit after the preview is 
   }
 });
 
-test("a charger already published keeps its folder; a new one is named from brand + model", async () => {
+test("the name picks the folder: a new name a new folder, a model number elsewhere warned, never merged", async () => {
   const r = repo("names"), base = JSON.parse(fx("baseus-140w"));
   delete base.meta;
-  // published first by its K2 name (baseus-140w), then submitted with the real name: same fingerprint, same folder
+  // published first as "Baseus 140W", then with the real name: its own folder (a published folder is renamed by hand, git mv)
   const pub = async (f, o) => {
     const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(form(URL1, o)), sender: { login: "m" } };
     assert.equal((await S.run(Object.assign(w, { mode: "preview", event: Object.assign({ action: "opened" }, ev) }))).preview, true, said(w)[0]);
@@ -335,11 +339,18 @@ test("a charger already published keeps its folder; a new one is named from bran
   };
   assert.match(await pub(base, { brand: "Baseus", model: "140W" }), /docs\/charger-tests\/baseus-140w\/charger\.json`, new file/);
   const p = await pub(base, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255" });
-  assert.match(p, /- Writes: `docs\/charger-tests\/baseus-140w\/charger\.json`, replaces list `F9B73CB9` \(this charger's folder: its fingerprint is there\)\n/);
-  assert.match(p, /- Renames the charger: was `Baseus 140W`/);
-  assert.doesNotMatch(p, /another charger holds/);
-  const f = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-140w/charger.json"]));
-  assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255" }, "the newest submission's facts");
+  assert.match(p, /- Writes: `docs\/charger-tests\/baseus-enerfill-fh22-2c1a-140w\/charger\.json`, new file \(a new folder for this brand \+ model\)\n/);
+  assert.doesNotMatch(p, /Warning/);
+  const f = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-enerfill-fh22-2c1a-140w/charger.json"]));
+  assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255" });
+  assert.deepEqual(JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-140w/charger.json"])).meta, { brand: "Baseus", model: "140W" }, "the first folder stays");
+  const p2 = await pub(base, { brand: "BASEUS", model: "FH22", model_no: "e01255" });
+  assert.match(p2, /- Writes: `docs\/charger-tests\/baseus-fh22\/charger\.json`, new file/);
+  assert.match(p2, /- Warning: `same model number as baseus-enerfill-fh22-2c1a-140w; rename by hand`/);
+  const p3 = await pub(base, { brand: "baseus", model: "enerfill FH22 2C1A 140W", model_no: "E01255" });   // the same name, other case
+  assert.match(p3, /baseus-enerfill-fh22-2c1a-140w\/charger\.json`, replaces list `F9B73CB9`/);
+  assert.match(p3, /- Renames the charger: was `Baseus EnerFill FH22 2C1A 140W`/);
+  assert.match(p3, /- Warning: `same model number as baseus-fh22; rename by hand`/);
   const other = structuredClone(base);
   other.lists[0].card.fp = "0123ABCD"; other.lists[0].card.vid = 0x1234;
   other.lists[0].steps = other.lists[0].steps.map((s) => Object.assign({}, s, { pdo: s.pdo ? (s.pdo ^ 1) >>> 0 : 0 }));

@@ -11,15 +11,16 @@
 A charger file holds one entry per exported PDO list (the K2 keeps one card per list: a plain cable, a 5 A cable...): "card"
 (cards show, with its list sidecar), "steps" (cards steps), "deep" (cards deep), "lists" (the list sidecars of every card of the
 same charger, the Lists note), "pdspec" (pd-spec result) and "exported" (the date of the export: a card has no wall-clock time),
-each part as k2_remote --json reads it. An export replaces the entry of the same list (same fingerprint) or adds one; a file of
-another charger is never touched without --force (which starts the file over). The K2 keeps only its last PD Spec run: auto
+each part as k2_remote --json reads it, the card with the charger's Discover Identity ("identity"). An export replaces the entry of
+the same list (same fingerprint, same identity VID:PID when both have one) or adds one; without a name, a file of another charger is
+never touched without --force (which starts the file over). The K2 keeps only its last PD Spec run: auto
 takes it when its fingerprint is this list's, yes takes it anyway; a refresh without one keeps the entry's stored run.
 
 What the K2 cannot know comes from the flags, the same fields as the "Add charger" issue form (tools/web/chargerfile.js):
 the charger's meta (brand, model, model_no, version, link, photo: label.<ext> beside the file) and this list's meta (port,
 other_ports + other_ports_what, cable_used, notes). A given flag replaces its field; the rest stay. --no-k2 writes only the
-flags into the list of card <no> in an existing file. A charger already in a folder keeps it; a new one is named from brand +
-model when given, else from the card's title.
+flags into the list of card <no> in an existing file. The folder is the name: --brand + --model, the same name always the same
+folder (another folder with the same brand + model number is warned about, not merged); without them the card's title.
 """
 import argparse
 import datetime
@@ -215,10 +216,19 @@ class Refused(Exception):
     pass
 
 
-def merge(entry, path, force=False):
-    """The charger file with entry in it, and a note or None. The entry replaces the one of the same list (fingerprint) or joins
-    the others when the file is this charger's (same charger id, or a fingerprint among the sibling lists); another charger's
-    file raises Refused unless force, which starts the file over."""
+def same_entry(a, b):
+    """The list key within a folder (chargerfile.js sameEntry): the fingerprint and, when both chargers ACKed Discover Identity, its
+    VID:PID; a list without one (an older export) is the same list as one with it."""
+    if fp_hex(a["card"].get("fp")) != fp_hex(b["card"].get("fp")):
+        return False
+    x, y = report_card.ident_key(a["card"]), report_card.ident_key(b["card"])
+    return not x or not y or x == y
+
+
+def merge(entry, path, force=False, named=False):
+    """The charger file with entry in it, and a note or None. The entry replaces the one of the same list (same_entry) or joins
+    the others; named (the folder is the charger's brand + model) takes any file there, else the file must be this charger's (same
+    charger id, or a fingerprint among the sibling lists) and another charger's raises Refused unless force, which starts it over."""
     if force or not os.path.isfile(path):
         return {"format": FORMAT, "lists": [entry]}, None
     with open(path) as f:
@@ -228,12 +238,12 @@ def merge(entry, path, force=False):
     def ours(e):
         s, f = charger_keys(e)
         return (sid is not None and s == sid) or bool(fps & f)
-    if not any(ours(e) for e in olds):
+    if not named and not any(ours(e) for e in olds):
         names = ", ".join(fp_hex(e["card"].get("fp")) for e in olds)
         raise Refused(f"{path} holds another charger (fingerprint {names}): give --slug, or --force to start it over")
-    note, fp = None, fp_hex(entry["card"].get("fp"))
+    note = None
     for i, e in enumerate(olds):
-        if fp_hex(e["card"].get("fp")) == fp:
+        if same_entry(e, entry):
             if entry["pdspec"] is None and e.get("pdspec") and same_list(entry["card"], e["pdspec"]):
                 entry["pdspec"] = e["pdspec"]
                 note = "kept the PD Spec run already in the file"
@@ -313,20 +323,21 @@ def read_photo(path):
     return b, t
 
 
-def folder_of(entry, out_dir):
-    """The folder that already holds this charger by a fingerprint (a charger id is one K2's own number), or None."""
-    _, fps = charger_keys(entry)
-    if not os.path.isdir(out_dir):
+def _norm(s):
+    return " ".join(str(s or "").split()).lower()
+
+
+def model_no_warning(meta, slug, out_dir):
+    """Another folder with this brand and model number (chargerfile.js modelNoWarn): said by name, never merged."""
+    if not meta.get("brand") or not meta.get("model_no") or not os.path.isdir(out_dir):
         return None
     for s in sorted(os.listdir(out_dir)):
         p = os.path.join(out_dir, s, FILE)
-        if not SLUG_RE.match(s) or not os.path.isfile(p):
+        if s == slug or not SLUG_RE.match(s) or not os.path.isfile(p):
             continue
-        with open(p) as f:
-            old = json.load(f)
-        for e in old.get("lists") or ():
-            if fps & charger_keys(e)[1]:
-                return s
+        m = old_meta(p)
+        if _norm(m.get("brand")) == _norm(meta["brand"]) and _norm(m.get("model_no")) == _norm(meta["model_no"]):
+            return f"same model number as {s}; rename by hand"
     return None
 
 
@@ -350,10 +361,14 @@ def main(argv=None):
     except (kr.CardsFailed, kr.RemoteError) as e:
         print(f"cannot read card {a.no}: {e}", file=sys.stderr)
         return 1
-    # --slug, else the folder that holds this charger, else brand + model (a new charger), else the card's title
-    slug = a.slug or folder_of(entry, a.out_dir) or base_of(apply_meta({"lists": [entry]}, meta, None))
+    # --slug, else brand + model (user 2026-12-08: the name decides the folder, never the PDO list), else the card's title
+    named_file = apply_meta({"lists": [entry]}, meta, None)
+    named = not a.slug and bool(meta.get("brand") and meta.get("model"))
+    slug = a.slug or base_of(named_file)
+    why = "--slug" if a.slug else "this brand + model's folder" if named else "no brand + model: the card title's folder"
+    warn = model_no_warning(meta, slug, a.out_dir) if named else None
     try:
-        data, kept = merge(entry, os.path.join(a.out_dir, slug, FILE), a.force)
+        data, kept = merge(entry, os.path.join(a.out_dir, slug, FILE), a.force, named)
     except Refused as e:
         print(f"not written: {e}", file=sys.stderr)
         return 1
@@ -361,13 +376,15 @@ def main(argv=None):
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
     errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
+    for i, e in enumerate(data["lists"]):
+        errs += report_card.ident_errors(e["card"].get("identity"), f"lists[{i}].card.identity")
     if errs:
         print("not written: " + "; ".join(errs), file=sys.stderr)
         return 1
     if photo:
         put_photo(data, slug, a.out_dir, photo, old_meta(os.path.join(a.out_dir, slug, FILE)))
     path = write(data, slug, a.out_dir)
-    for n in (note, kept):
+    for n in (note, kept, f"warning: {warn}" if warn else None, f"folder: {slug} ({why})"):
         if n:
             print(n, file=sys.stderr)
     print(f"wrote {os.path.relpath(path, ROOT)}: {len(data['lists'])} list(s)" + (", this one with its PD Spec run" if entry["pdspec"] else ""))
