@@ -43,13 +43,15 @@
             also on every --hard run, so the lab path cannot rot
 
  16 clang   the CLANG=1 build (clang + lld, never shipped) in build-clang/: -Werror build, layout invariants, hot block, map
-            (our Clang-only __cxa_pure_virtual trap allowed), size reported; on make gate and hard-gate, not gate-quick (a
-            clean Clang LTO build takes minutes); SKIPPED when the builder image has no lld (make docker-image)
+            (our Clang-only __cxa_pure_virtual trap allowed), size reported; always the default image (K2_SELFTEST=0: Clang's
+            selftest image overflows the zero-wait window); on make gate and hard-gate, not gate-quick (a clean Clang LTO
+            build takes 78 s); SKIPPED when the builder image has no lld (make docker-image); tools/lld_script.py is
+            tested by make test (tests/test_lld_script.py) either way
 
   --static  (opt-in, appended as the last step) tools/static_check.sh all: clang-tidy, ARM g++ -fanalyzer and
             cppcheck, counts printed (report only, never a failure)
 
-The printed `== gate i/N` lines are the numbering above (N = 12 by default).
+The printed `== gate i/N` lines count the steps that run (N = 11 on make gate), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
 import os
@@ -671,7 +673,8 @@ def step_clang_variant():
         SKIPPED.append(("CLANG=1 variant", reason))
         print(f"  SKIPPED ({reason})")
         return
-    step_build(CLANG_BUILD, "CLANG=1")
+    # Pinned to the default image: CLANG=1 K2_SELFTEST=1 overflows the zero-wait window (Clang code is larger)
+    step_build(CLANG_BUILD, "CLANG=1", "K2_SELFTEST=0")
     clang_checks()
 
 
