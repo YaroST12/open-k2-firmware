@@ -125,6 +125,17 @@ class Export(unittest.TestCase):
         self.assertEqual([(t["no"], t["w"]) for t in d["lists"]], [(CARD_NO, 65), (9, 100)])
         self.assertIsNone(d["pdspec"])
 
+    def test_a_list_with_no_charger_id_has_no_siblings(self):   # sid 0 (no stable id) names no charger
+        link = k2()
+        for no in link.cards:
+            link.cards[no]["tag"] = tag(0, link.cards[no]["tag"][12] | link.cards[no]["tag"][13] << 8, int.from_bytes(link.cards[no]["tag"][4:8], "little"))
+        d, _ = ce.export(link, CARD_NO, "no", DAY)
+        self.assertEqual([(t["no"], t["w"]) for t in d["lists"]], [(CARD_NO, 65)])
+        self.assertEqual(d["card"]["list"]["sid"], 0)
+        other, _ = ce.export(link, 11, "no", DAY)
+        self.assertEqual(ce.charger_keys(d)[0], None)
+        self.assertFalse(ce.charger_keys(d)[1] & ce.charger_keys(other)[1])
+
     def test_auto_leaves_out_another_chargers_run(self):
         d, note = ce.export(k2(), CARD_NO, "auto", DAY)
         self.assertIsNone(d["pdspec"])

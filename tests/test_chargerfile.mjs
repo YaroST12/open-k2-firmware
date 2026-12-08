@@ -57,6 +57,22 @@ test("every export case equals the Python tool's entry and note", async () => {
   }
 });
 
+test("a list with no charger id (sid 0) has no siblings and names no charger", async () => {
+  const cards = plain(G.wire.cards);
+  for (const n of Object.keys(cards)) if (cards[n].tag) cards[n].tag = cards[n].tag.slice(0, 16) + "00000000" + cards[n].tag.slice(24);
+  const no = Number(Object.keys(cards).find((n) => cards[n].tag));
+  const r = await F.read(fakeK2(cards, ""), no, { pdspec: "no", today: G.wire.day });
+  assert.equal(r.entry.card.list.sid, 0);
+  assert.deepEqual(r.entry.lists.map((t) => t.no), [no]);
+  const others = Object.keys(cards).map(Number).filter((n) => n !== no && cards[n].tag);
+  assert.ok(others.length > 0);
+  for (const o of others) {
+    const e = (await F.read(fakeK2(cards, ""), o, { pdspec: "no", today: G.wire.day })).entry;
+    if (e.card.fp === r.entry.card.fp) continue;
+    assert.equal(F.holds({ lists: [r.entry] }, e), false, "card " + o);
+  }
+});
+
 test("merges as the Python tool: refresh in place, siblings stack, another charger refused, force starts over, stored run kept", async () => {
   let file = null;
   for (const [i, s] of G.merge.entries()) {

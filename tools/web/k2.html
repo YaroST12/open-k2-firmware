@@ -10462,7 +10462,7 @@ var K2ChargerFile = (function () {
     fps[fpHex(e.card.fp)] = 1;
     (e.lists || []).forEach(function (t) { if (t.fp) fps[fpHex(t.fp)] = 1; });
     delete fps[""];
-    return { sid: sid === undefined ? null : sid, fps: fps };
+    return { sid: sid ? sid : null, fps: fps };   // sid 0: a list with no charger id
   }
 
   // ---- wire (tools/k2_remote.py _card_* and pdspec_read_blob) -------------------------------------------------------------
@@ -10545,7 +10545,7 @@ var K2ChargerFile = (function () {
       var nos = await cardNumbers(k2);
       for (var i = 0; i < nos.length; i++) {
         var t = nos[i] === card.no ? tag : await cardTag(k2, nos[i]);
-        if (t && t.sid === tag.sid) lists.push(Object.assign({}, t, { no: nos[i] }));
+        if (t && (nos[i] === card.no || (tag.sid && t.sid === tag.sid))) lists.push(Object.assign({}, t, { no: nos[i] }));
       }
     }
     var e = { exported: opts.today || today(), card: card, steps: steps ? CS().decodeSteps(steps) : null,
