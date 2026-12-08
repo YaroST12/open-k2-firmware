@@ -1594,10 +1594,17 @@ bool Runner::prog_wanted(const Step& s) const {
 uint32_t Runner::hold_left_ms(uint32_t now) const {
     return state_ == State::Holding ? hold_ms() - std::min(hold_ms(), now - phase_ms_) : 0;
 }
-void Runner::skip_group_rows(Group g, bool raises_only, uint8_t detail) {
+// The SCP rows a row's end rules out, as the level they lie above (-1: none). Acked and flat: every raise. Set not taken above the
+// 8-bit set's top: the other rows on the 16-bit set (the FH22 stores it and never applies it); the 8-bit rows still run.
+int Runner::scp_rows_ruled_out(const Step& s, Verdict v, uint8_t detail) {
+    if (v == Verdict::Fail && s.mv > 5000 && detail == uint8_t(fc::Fail::NoChange)) return 5000;
+    if (v == Verdict::Skip && s.mv > accp::kScpMaxMv8 && detail == uint8_t(fc::Fail::SetIgnored)) return accp::kScpMaxMv8;
+    return -1;
+}
+void Runner::skip_group_rows(Group g, int above_mv, uint8_t detail) {
     for (size_t n = 0; n < count_; ++n) {
         auto& o = steps_[n];
-        if (o.verdict != Verdict::Pending || o.group != g || (raises_only && o.mv <= 5000)) continue;
+        if (o.verdict != Verdict::Pending || o.group != g || o.mv <= above_mv) continue;
         record_skip(o, Reason::Request, detail);
     }
 }
@@ -1843,8 +1850,9 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         }
         // The held session hops to the next row inside this call, so the raise rows a no-change end rules out are skipped here, before it
         // (the failure path's own skip comes after finish() returns).
-        if (v == Verdict::Fail && s.group == Group::Scp && s.mv > 5000 && detail == uint8_t(fc::Fail::NoChange) && !cut_wait_)
-            skip_group_rows(Group::Scp, true, detail);
+        if (s.group == Group::Scp && !cut_wait_) {
+            if (const int above = scp_rows_ruled_out(s, v, detail); above >= 0) skip_group_rows(Group::Scp, above, detail);
+        }
         if (scp_next(in, v == Verdict::Pass) != SIZE_MAX) { next(in); return; }
         release(in, false);
     }
@@ -2992,11 +3000,15 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         bool heard = false;
         for (size_t n = 0; n < index_; ++n) heard |= steps_[n].group == group && steps_[n].verdict == Verdict::Pass;
         const bool no_answer = silent_vooc(group, in.fc_fail) || (unanswered && !heard);
-        finish(in, no_answer ? Verdict::Skip : Verdict::Fail, Reason::Request, group == Group::Pd ? static_cast<uint8_t>(in.pd.result) : static_cast<uint8_t>(in.fc_fail));
+        // An SCP set the adapter's readback never showed is no proven request: a skip, not the charger's fail.
+        const bool set_ignored = group == Group::Scp && in.fc_fail == fc::Fail::SetIgnored;
+        const Verdict v = no_answer || set_ignored ? Verdict::Skip : Verdict::Fail;
+        finish(in, v, Reason::Request, group == Group::Pd ? static_cast<uint8_t>(in.pd.result) : static_cast<uint8_t>(in.fc_fail));
         if (cut_wait_ || race_wait_) return;
-        const bool scp_ignores_raise = group == Group::Scp && in.fc_fail == fc::Fail::NoChange && s.mv > 5000;
         const bool dead_unit = unanswered && !(heard && in.fc_fail == fc::Fail::NoHandshake);
-        if (dead_unit || scp_ignores_raise) skip_group_rows(group, !dead_unit, static_cast<uint8_t>(in.fc_fail));
+        const int scp_above = group == Group::Scp ? scp_rows_ruled_out(s, v, static_cast<uint8_t>(in.fc_fail)) : -1;
+        if (dead_unit) skip_group_rows(group, -1, static_cast<uint8_t>(in.fc_fail));
+        else if (scp_above >= 0) skip_group_rows(group, scp_above, static_cast<uint8_t>(in.fc_fail));
         return;
     }
     const bool banded = band_ok(eff, in, gap);

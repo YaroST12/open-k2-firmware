@@ -3590,6 +3590,9 @@ bool ChargerTestPage::on_event(Event e) {
     if (result_layout::never_offered(s)) { t.put(kNotOfferedFooter); return FooterTone::Info; }
     if (result_layout::is_lines_open(s)) { t.put(kLinesOpenFooter); return FooterTone::Caution; }
     if (result_layout::is_no_answer(s)) { t.put(trig::fail_long(fc::Fail(s.detail))); return tone; }
+    // an SCP set the readback never showed ran but proved nothing: the engine's words, not "Not run"
+    if (s.verdict == ct::Verdict::Skip && s.reason == ct::Reason::Request && s.group == ct::Group::Scp &&
+        s.detail == uint8_t(fc::Fail::SetIgnored)) { t.put(trig::fail_long(fc::Fail::SetIgnored)); return tone; }
     if (s.reason == ct::Reason::Folded) {
         const auto rw = view.apdo(uint8_t(s.algorithm), s.pos);
         char nb[ctsweep::kFoldTextMax];

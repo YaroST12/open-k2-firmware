@@ -76,7 +76,7 @@ var K2Proto = (function () {
   var FC_STATES = ["idle", "negotiating", "active", "failed"];
   var FC_FAILS = ["none", "need confirm", "over limit", "no power monitor", "busy", "unsupported", "no handshake",
                   "no response", "voltage not reached", "overvoltage", "source lost", "aborted", "PD or load active",
-            "no answer", "handshake ok", "detected", "acked, no change"];
+            "no answer", "handshake ok", "detected", "acked, no change", "set not taken"];
   var FC_OUTCOMES = ["-", "accepted", "rejected", "skipped"];
   var FC_OP = { status: 0, reset: 1, scan: 2, trigger: 3 };
   var FC_OP_VOOC = 4;   // vooc-monitor: inline VOOC monitor pages (k2_remote.py fc vooc), read by K2Remote.voocMonitor
@@ -117,6 +117,7 @@ var K2Proto = (function () {
   var TEST_ALL = (1 << TEST_ALGORITHMS.length) - 1;
   // How the Xiaomi 0x2717 auth chain ended, from its row's detail (mi_unlock::chain_text; tools/step_label.py mi_chain_text).
   function miChainText(code) {
+    if (code === 0) return "no PD";   // the chain never ran (a legacy-only port)
     if (code === 1) return "no 0x2717 SVID";
     if (code === 2) return "no answer";
     if (code >= 4 && code <= 13) return "failed at step " + (code - 3);

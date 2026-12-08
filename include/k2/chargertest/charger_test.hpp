@@ -994,7 +994,8 @@ private:
     void next(const Input&);
     size_t pick() const;
     size_t scp_next(const Input&, bool passed) const;
-    void skip_group_rows(Group g, bool raises_only, uint8_t detail);
+    void skip_group_rows(Group g, int above_mv, uint8_t detail);
+    static int scp_rows_ruled_out(const Step& s, Verdict v, uint8_t detail);   // the group's pending rows above above_mv (-1: all)
     bool lines_open_cause(const Input&) const;   // the DCP check found D+/D- open on a source that never spoke PD, and no D+/D- row has answered
     void lines_open_sweep();                      // every D+/D- row still Pending, or ended "no reply", reads LinesOpen
     void skip_pending(Reason);

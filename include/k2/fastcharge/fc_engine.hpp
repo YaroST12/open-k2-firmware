@@ -36,6 +36,7 @@ inline constexpr std::uint32_t kScpNoChangeMs = 2000;
 // A kept SCP session (Engine::keep) nobody retargets within this long is released.
 inline constexpr std::uint32_t kScpHoldMs = 4000;
 inline constexpr int kScpNoChangeMv = 100, kScpNoChangeStepMv = 300;
+inline constexpr int kScpSetTolMv = 50;   // the set readback (0xB8/0xB9) counts as the target within this (0xCA steps 10 mV)
 
 enum class Proto : std::uint8_t { Qc2, Qc3, Qc3Plus, Afc, Fcp, Scp, Vooc, SuperVooc, SuperVooc65, Ufcs, Vivo, Count };
 enum class State : std::uint8_t { Idle, Negotiating, Active, Failed };
@@ -48,6 +49,7 @@ enum class Fail : std::uint8_t {
     Detected,   // SCP: every identifying read answered; VOOC family: the adapter clocked its ident and nothing was answered.
                 // Not a failure: the row passes as "detected"
     NoChange,   // SCP: every setpoint write acked, VBUS did not move toward the target within kScpNoChangeMs
+    SetIgnored, // SCP: as NoChange, but the adapter's set readback (0xB8/0xB9) never showed the target: the request is not proven
 };
 
 // VOOC wake lists (the fake chargers count wakes by these lengths): the phone's burst of the 2026-11-11 capture, D+ 40 x
@@ -165,7 +167,7 @@ public:
     // Change the target of a running trigger (QC2 level, QC3 voltage, a new UFCS Request at `ufcs_ma`).
     // `scp_ma` >= 0 sets the SCP current limit of the new level (an SCP session the first row left detect-only gets its init then).
     Fail set_target(int target_mv, bool confirmed, int ufcs_ma = 0, int scp_ma = -1);
-    // SCP: with keep(true) a session that ends Detected or NoChange is not released: the lines stay as they are, the keep-alive reads
+    // SCP: with keep(true) a session that ends Detected, NoChange or SetIgnored is not released: the lines stay as they are, the keep-alive reads
     // go on and set_target() takes the next level on the live session (held()), so the next rows skip the BC1.2 re-detection and the
     // SCP detection. The state reads Failed with that fail until then; stop(), start() or kScpHoldMs release it. start() clears the flag.
     void keep(bool on) { keep_ = on; }
@@ -317,7 +319,7 @@ private:
     std::array<std::uint8_t, 8> scp_lim_ K2_BSS_ZERO;      // SCP limit registers 0x90..0x97 as read in this session
     void patch_scp_current();
     bool inline_ok_ K2_BSS_INIT(false);   // start() was allowed to run inline (the charger test's own PD-silent start)
-    bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange end; held_: it is held now
+    bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange / SetIgnored end; held_: it is held now
     bool scp_read_ K2_BSS_INIT(false), scp_on_ K2_BSS_INIT(false);   // this session read the adapter's registers / wrote the enable and init
     int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
     std::uint32_t hold_ms_ K2_BSS_INIT(0);                            // when the hold began
