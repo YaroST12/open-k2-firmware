@@ -39,7 +39,9 @@ var K2Dash = (function () {
     if (p.length < 14 || p[2] > 11 || p.length < 14 + 4 * p[2]) return null;
     var pdos = [];
     for (var i = 0; i < p[2]; i++) pdos.push(u32(p, 14 + 4 * i));
-    return { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: R.hex8(u32(p, 4)), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
+    var t = { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: R.hex8(u32(p, 4)), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
+    if (p[2] > 7 && (p[3] & 1)) t.listed = true;   // the EPR list was heard in SPR mode only (list_tag.hpp header byte 3)
+    return t;
   }
   // the K2 refused a card read (older firmware, no such card): absent. A timeout or the bootloader is not: it throws on.
   function refused(e) { return !!e && (e.cards !== undefined || e.name === "RemoteError"); }
@@ -218,7 +220,7 @@ var K2Dash = (function () {
   function cardHtml(c, n) {
     if (c.loading) return R.hint("Reading card #" + c.no + " from the K2.");
     if (c.error) return R.hint("Card #" + c.no + " could not be read: " + c.error);
-    var lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" ") }] : [];
+    var lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" "), listed: !!c.tag.listed }] : [];
     return R.cardReportHtml(c.card, { tier: "full", narrow: n, cardSteps: c.steps, listW: c.listW, lists: lists }) +
       (c.card.deep ? "" : R.hint("Sweep graphs: in the card's QR"));
   }
@@ -321,7 +323,7 @@ var K2Dash = (function () {
   function reportOf(e, n) {
     var rd = R.readEntry(e.payload), x = e.extra || {};
     if (rd.kind === "card") {
-      var lists = x.tag ? [{ n: x.tag.n, cls: x.tag.cls, w: x.tag.w, pdos: x.tag.n, sid: x.tag.sid, words: (x.tag.pdos || []).map(R.hex8).join(" ") }] : [];
+      var lists = x.tag ? [{ n: x.tag.n, cls: x.tag.cls, w: x.tag.w, pdos: x.tag.n, sid: x.tag.sid, words: (x.tag.pdos || []).map(R.hex8).join(" "), listed: !!x.tag.listed }] : [];
       return R.cardReportHtml(rd.data, { tier: "full", narrow: n, cardSteps: x.steps || R.stepsOf(rd), listW: x.listW, lists: lists });
     }
     if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n, focus: S.hist.focus }) +

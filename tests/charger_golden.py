@@ -51,6 +51,7 @@ def _golden(t, tps):
     ex("sibling card", t.k2(), 9, "no")
     ex("other charger", t.k2(), 11, "no")
     ex("epr list", t.k2(), 13, "no")   # a deep run that entered EPR: the whole EPR list, 9 words
+    ex("listed epr list", t.k2(), 15, "no")   # a Light run that heard it in SPR mode: the same, "listed": true
     bare = t.K2({5: {"payload": t.payload_no(5, 0x55)}})
     e5, n5 = ce.export(bare, 5, "no", t.DAY)
     cases.append({"name": "bare", "bare": True, "no": 5, "pdspec": "no", "entry": e5, "note": n5})
@@ -133,7 +134,8 @@ def _golden(t, tps):
     # list sidecars (CARDS op 6) as k2_remote reads them: up to 11 words (a whole EPR list), more is refused
     import k2_remote as kr
     tag_raw = [t.tag(7, 65), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13), t.tag_words(9, 140, t.BASEUS_EPR + (0, 0), t.FP13),
-               t.tag_words(9, 140, t.BASEUS_EPR + (0, 0, 0), t.FP13), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13)[:-1]]
+               t.tag_words(9, 140, t.BASEUS_EPR + (0, 0, 0), t.FP13), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13)[:-1],
+               t.tag_words(9, 140, t.BASEUS_EPR, t.FP13, cls=0, flags=1), t.tag(7, 65)[:3] + b"\x01" + t.tag(7, 65)[4:]]   # listed only; the flag on an SPR list means nothing
     tags = [{"hex": r.hex(), "decoded": kr._card_tag(t.K2({1: {"payload": t.PAYLOAD, "tag": r}}), 1)} for r in tag_raw]
     return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
             "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys, "tags": tags}

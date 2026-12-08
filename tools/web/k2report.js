@@ -413,6 +413,9 @@ var K2Report = (function () {
   // The SPR part of a list, which report_card::fingerprint hashes: positions 1-7 less the trailing empty slots (an EPR list's padding).
   function sprWords(words) { var w = (words || []).slice(0, 7); while (w.length && !w[w.length - 1]) w.pop(); return w; }
   // A list without the EPR part of an EPR charger: the run had more than 7 PDOs, or PDO 1 says EPR capable. Its PDP is the card's.
+  // A list heard in SPR mode only (EPR_Get_Source_Cap, the run never entered EPR): sidecar flag "listed", the site's dim note.
+  var LISTED = "EPR listed only";
+  function listedNote(l) { return l && l.listed ? " " + dim(LISTED) : ""; }
   function lacksEpr(c, words) { return words.length > 0 && words.length <= 7 && ((c.pdos || 0) > 7 || !!(words[0] & (1 << 23))); }
   // The list's SPR part is the card's (either DRD listing, as the firmware's fp_alt).
   function fpMatches(words, card) {
@@ -471,7 +474,7 @@ var K2Report = (function () {
       if (!p.raw) return (n ? [p.pos, "Empty", p.v + " " + p.a] : [p.pos, "Empty", p.v, p.a, trim2(p.w) + "W", "none", hex8(0)]).map(function (x) { return dim(String(x)); });   // the empty slot before EPR: grey
       return n ? [esc(p.pos), ty, esc(p.v + " " + p.a)] : [esc(p.pos), ty, esc(p.v), esc(p.a), esc(trim2(p.w) + "W"), p.flags.length ? esc(p.flags.join(", ")) : dim("none"), esc(hex8(p.raw))];
     });
-    var out = g2(n, left, right) + sec("Offers", gaps ? pdos.length + " of " + all.length + " PDOs" : pdos.length + " PDOs", tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
+    var out = g2(n, left, right) + sec("Offers", (gaps ? pdos.length + " of " + all.length + " PDOs" : pdos.length + " PDOs") + (o.listed ? ", " + LISTED : ""), tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
     if (n && pdos.length) out += sec("Raw words", "PDO 1 to " + pdos.length, rowsHtml(pdos.map(function (p) { return { label: "PDO " + p.pos, value: hex8(p.raw) + (p.flags.length ? ", " + p.flags.join(", ") : "") }; })));
     if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged: the list is incomplete"));
     var rules = capsRules(pdos, o.spec);
@@ -481,7 +484,7 @@ var K2Report = (function () {
     if (o.lists && o.lists.length) {
       out += sec("Source lists", "one card per list", tbl(n ? "r-lsn" : "r-lsw", n ? ["list", "cable", "power"] : ["list", "cable class", "power", "PDOs", "card", "differs from list 1"],
         o.lists.map(function (l, i) {
-          return n ? [esc(l.n + (l.self ? " this card" : "")), esc(l.cls), esc(l.w + "W")] : [esc(l.n + (l.self ? " this card" : "")), esc(l.cls), esc(l.w + "W"), esc(l.pdos), esc(l.card || "-"), i ? esc(l.diff || "same") : dim("base")];
+          return n ? [esc(l.n + (l.self ? " this card" : "")), esc(l.cls), esc(l.w + "W") + listedNote(l)] : [esc(l.n + (l.self ? " this card" : "")), esc(l.cls), esc(l.w + "W"), esc(l.pdos) + listedNote(l), esc(l.card || "-"), i ? esc(l.diff || "same") : dim("base")];
         })));
     }
     return out;
@@ -661,7 +664,7 @@ var K2Report = (function () {
     var rows = o.steps || (steps ? stepRows(steps, null, card.deep && card.deep.xiaomi) : []);
     if (qr) return out + (rows.length ? sec("Steps", rows.length + " steps", stepsTable(rows, n)) : "") + hint(rows.length ? "Step curves: on the dashboard" : "Step volts and curves: on the dashboard");
     if (o.lists && o.lists.length) out += sec("Source lists", "one card per list", tbl(n ? "r-lsn" : "r-lsw", n ? ["list", "cable", "power"] : ["list", "cable class", "power", "PDOs", "sid", "words"],
-      o.lists.map(function (l) { return n ? [esc(l.n), esc(l.cls), esc(l.w + "W")] : [esc(l.n), esc(l.cls), esc(l.w + "W"), esc(l.pdos), esc(l.sid === undefined ? "-" : l.sid), esc(l.words || "")]; })));
+      o.lists.map(function (l) { return n ? [esc(l.n), esc(l.cls), esc(l.w + "W") + listedNote(l)] : [esc(l.n), esc(l.cls), esc(l.w + "W"), esc(l.pdos) + listedNote(l), esc(l.sid === undefined ? "-" : l.sid), esc(l.words || "")]; })));
     if (rows.length) out += sec("Steps", rows.length + " steps", stepsTable(rows, n));
     if (o.actions) out += acts(o.actions);
     return out;
@@ -1162,7 +1165,7 @@ var K2Report = (function () {
   }
   function listOffersHtml(c, steps, sp, sib, n) {
     var words = (c.list && c.list.pdos) || [];
-    var lists = sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no }; }) : null;
+    var lists = sib.length > 1 ? sib.map(function (t) { return { n: t.n, cls: t.cls, w: t.w, pdos: t.n, card: "#" + t.no, self: t.no === c.no, listed: !!t.listed }; }) : null;
     var cardPdp = c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null;
     var m = words.length ? eprFromSteps(c, words, steps) : null;
     if (m) {
@@ -1174,7 +1177,7 @@ var K2Report = (function () {
     }
     // a whole list: the fingerprint row is the card's when the list's SPR part is (a DRD-flipped listing included)
     if (words.length) return offersHtml({ words: words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: fpMatches(words, c) ? c.fp : null,
-      pdp: lacksEpr(c, words) ? cardPdp : null, lists: lists });
+      pdp: lacksEpr(c, words) ? cardPdp : null, lists: lists, listed: !!c.list.listed });
     var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
     if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
     var lost = d.missing.filter(function (p) { return d.clash.indexOf(p) < 0; });
@@ -1234,7 +1237,7 @@ var K2Report = (function () {
     if (sp) withWords(sp);   // the caps rules read the checks' words
     var w = listWatts(e);
     var out = idb("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : ""),
-                  ["card #" + c.no, c.level ? c.level + " run" : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
+                  ["card #" + c.no, c.level ? c.level + " run" : "", c.list && c.list.listed ? c.list.n + " PDOs, " + LISTED : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
     out += setupHtml(e.meta, same);
     out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);

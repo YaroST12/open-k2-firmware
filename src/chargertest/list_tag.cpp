@@ -72,16 +72,18 @@ ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls) {
     return t;
 }
 
-EprTake take_epr(ListTag& list, const pd::SourceCaps& caps) {
-    if (!caps.valid || !caps.epr || caps.epr_partial || caps.num_pdos <= kSprSlots || list.n > kSprSlots) return EprTake::None;
+EprTake take_epr(ListTag& list, const pd::SourceCaps& caps, bool listed) {
+    if (!caps.valid || !caps.epr || caps.epr_partial || caps.num_pdos <= kSprSlots) return EprTake::None;
+    if (list.n > kSprSlots && (listed || !list.listed)) return EprTake::None;
     ListTag t = make_list(std::span<const pd::Pdo>(caps.pdos.data(), caps.num_pdos), caps.num_pdos, list.cls);
+    t.listed = listed;
     if (list.n == 0 || !t.same_list(list)) return EprTake::Differs;
     list = t;
     return EprTake::Kept;
 }
 
 bool keep_epr(ListTag& now, const ListTag& stored) {
-    if (now.n > kSprSlots || stored.n <= kSprSlots || now.cls != stored.cls || !now.same_list(stored)) return false;
+    if ((now.n > kSprSlots && (!now.listed || stored.listed)) || stored.n <= kSprSlots || now.cls != stored.cls || !now.same_list(stored)) return false;
     now = stored;
     return true;
 }
@@ -126,7 +128,7 @@ std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, s
     const std::size_t tail = tail_of(v);
     const std::size_t len = kSideHead + 4u * t.n + tail;
     if (out.size() < len) return 0;
-    out[0] = v; out[1] = t.cls; out[2] = t.n; out[3] = 0;
+    out[0] = v; out[1] = t.cls; out[2] = t.n; out[3] = t.listed && t.n > kSprSlots ? 1 : 0;
     put32le(&out[4], fp);
     put32le(&out[8], sid);
     put16(&out[12], t.w);
@@ -143,6 +145,7 @@ bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint3
     t = {};
     t.cls = in[1]; t.n = in[2];
     t.clamped = in[0] == 1;
+    t.listed = t.n > kSprSlots && (in[3] & 1);
     fp = get32le(&in[4]);
     sid = get32le(&in[8]);
     t.w = std::uint16_t(in[12] | in[13] << 8);

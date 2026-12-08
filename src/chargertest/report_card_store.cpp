@@ -535,8 +535,8 @@ Err Store::apply_tag(std::uint16_t no) {
     if (tag_sid_ == 0) return Err::Ok;
     Ent& e = idx_[unsigned(i)];
     const std::uint16_t lh = list_hash(tag_);
-    if (!(e.sid == tag_sid_ && e.lh == lh && e.cls == tag_.cls && e.w == tag_.w)) {
-        e.sid = tag_sid_; e.lh = lh; e.w = tag_.w; e.cls = tag_.cls;
+    if (!(e.sid == tag_sid_ && e.lh == lh && e.cls == tag_.cls && e.w == tag_.w && e.listed == tag_.listed)) {   // listed: entered replaces it
+        e.sid = tag_sid_; e.lh = lh; e.w = tag_.w; e.cls = tag_.cls; e.listed = tag_.listed;
         tag_pending_ = true;
     } else if (group_size(tag_sid_) > kMaxLists) {
         tag_pending_ = true;   // an earlier cut left the cap undone
@@ -575,8 +575,9 @@ Err Store::flush_tag() {
             std::copy(sp.begin(), sp.end(), keep.begin());
             pv = std::span<const std::uint8_t>(keep).first(sp.size());
         }
-        // A run that never entered EPR (or a PD Spec save) of the list this card holds whole keeps the stored EPR words.
-        if (ListTag st; old && tag_.n <= kSprSlots) {
+        // A run that never entered EPR (or a PD Spec save) of the list this card holds whole keeps the stored EPR words; a list heard
+        // only (listed) never replaces entered ones.
+        if (ListTag st; old && (tag_.n <= kSprSlots || tag_.listed)) {
             std::uint32_t sfp = 0, ssid = 0;
             if (side_decode(b.first(on), sfp, ssid, st) && sfp == e.fp && keep_epr(tag_, st))
                 K2LOG("[CARD] card %u: EPR list kept from the last run (%u PDOs)\n", unsigned(no), unsigned(tag_.n));
@@ -588,7 +589,7 @@ Err Store::flush_tag() {
         return err_of(pe);
     }
     if (tag_sid_ == 0) return Err::Ok;
-    e.sid = tag_sid_; e.lh = list_hash(tag_); e.w = tag_.w; e.cls = tag_.cls;
+    e.sid = tag_sid_; e.lh = list_hash(tag_); e.w = tag_.w; e.cls = tag_.cls; e.listed = tag_.listed;   // tag_ may be the kept stored list
     // At most kMaxLists lists: the oldest of the others goes, never the lead and never the one just saved.
     while (group_size(tag_sid_) > kMaxLists) {
         const int lead = rep_of(tag_sid_);
@@ -650,7 +651,7 @@ bool Store::load(const Ent& e, Card& c) const {
     const Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false, c.worth()};
     auto keep = [this](unsigned at, const Ent& old) {
         idx_[at].steps = old.steps; idx_[at].spec = old.spec;
-        if (old.fp == idx_[at].fp) { idx_[at].sid = old.sid; idx_[at].lh = old.lh; idx_[at].w = old.w; idx_[at].cls = old.cls; }   // the sidecar names the card's fingerprint
+        if (old.fp == idx_[at].fp) { idx_[at].sid = old.sid; idx_[at].lh = old.lh; idx_[at].w = old.w; idx_[at].cls = old.cls; idx_[at].listed = old.listed; }   // the sidecar names the card's fingerprint
     };
     if (const int i = by_fp(e.fp); i >= 0) {
         const Ent old = idx_[unsigned(i)];
@@ -699,7 +700,7 @@ void Store::ensure() const {
             std::uint32_t fp = 0, sid = 0;
             if (i >= 0 && side_decode(rec, fp, sid, t) && fp == idx_[unsigned(i)].fp && sid != 0) {   // sid 0: a provenance-only sidecar
                 Ent& e = idx_[unsigned(i)];
-                e.sid = sid; e.lh = list_hash(t); e.w = t.w; e.cls = t.cls;
+                e.sid = sid; e.lh = list_hash(t); e.w = t.w; e.cls = t.cls; e.listed = t.listed;
             }
             return true;
         });

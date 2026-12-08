@@ -259,7 +259,9 @@ var K2ChargerFile = (function () {
     if (p.length < 14 || p[2] > LIST_MAX || p.length < 14 + 4 * p[2]) return null;
     var pdos = [];
     for (var i = 0; i < p[2]; i++) pdos.push(u32(p, 14 + 4 * i));
-    return { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: u32(p, 4), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
+    var t = { cls: CARD_CLS[p[1]] || String(p[1]), n: p[2], fp: u32(p, 4), sid: u32(p, 8), w: u16(p, 12), pdos: pdos };
+    if (p[2] > 7 && (p[3] & 1)) t.listed = true;   // heard in SPR mode only (list_tag.hpp header byte 3); absent = entered; k2_remote _card_tag
+    return t;
   }
   async function pdSpecBlob(k2) {
     var out = [], total = null;
@@ -409,13 +411,14 @@ var K2ChargerFile = (function () {
     function strOrNull(v, at, n) { if (v !== null && v !== undefined && (typeof v !== "string" || v.length > n)) err(at, "not a string of at most " + n); }
     function tag(t, at, sibling) {
       if (!isObj(t)) return err(at, "not an object");
-      only(t, at, ["cls", "n", "fp", "sid", "w", "pdos"].concat(sibling ? ["no"] : []));
+      only(t, at, ["cls", "n", "fp", "sid", "w", "pdos", "listed"].concat(sibling ? ["no"] : []));
       if (typeof t.cls !== "string" || t.cls.length > 12) err(at + ".cls", "not a cable class");
       if (!isInt(t.n, 0, LIM.pdos)) err(at + ".n", "out of range");
       if (!isInt(t.fp, 0, 0xFFFFFFFF) || !isInt(t.sid, 0, 0xFFFFFFFF)) err(at, "fp / sid not a u32");
       if (!isInt(t.w, 0, 0xFFFF)) err(at + ".w", "out of range");
       if (!Array.isArray(t.pdos) || t.pdos.length > LIM.pdos || !t.pdos.every(function (w) { return isInt(w, 0, 0xFFFFFFFF); })) err(at + ".pdos", "not PDO words");
       else if (t.pdos.length !== t.n) err(at + ".pdos", "not n words");
+      if (t.listed !== undefined && (t.listed !== true || !(t.n > 7))) err(at + ".listed", "only true, on an EPR list");
       if (sibling && !isInt(t.no, 0, 0xFFFF)) err(at + ".no", "not a card number");
     }
     function prov(p, at) {

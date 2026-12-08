@@ -3323,7 +3323,8 @@ def _card_tag(link, no):
     n = p[2]
     return {"cls": CARD_CLS[p[1]] if p[1] < len(CARD_CLS) else str(p[1]), "n": n, "fp": int.from_bytes(p[4:8], "little"),
             "sid": int.from_bytes(p[8:12], "little"), "w": int.from_bytes(p[12:14], "little"),
-            "pdos": [int.from_bytes(p[14 + 4 * i:18 + 4 * i], "little") for i in range(n)]}
+            "pdos": [int.from_bytes(p[14 + 4 * i:18 + 4 * i], "little") for i in range(n)],
+            **({"listed": True} if n > 7 and p[3] & 1 else {})}   # the EPR list heard in SPR mode only (list_tag.hpp header byte 3); absent = entered
 
 
 def _card_prov(link, no, part):
@@ -6595,12 +6596,12 @@ def _render(name, r):
                              + (f" same x{c['times']}, last boot {c['last_boots']} up {c['last_uptime_s']}s" if c.get("times", 1) > 1 else "")
                              + (f" rebalanced x{c['rebalanced']}" if c.get("rebalanced") else "")   # v8 field (offset 196)
                              + (f" level={c['level']}" if c.get("level") else "")   # the run's level (offset 197; Medium has no key)
-                             + (f" list {c['list']['w']}W {c['list']['cls']} {c['list']['n']} PDOs id={format(c['list']['sid'], '08X') if c['list']['sid'] else 'none'}" if c.get("list") else "")   # op 6
+                             + (f" list {c['list']['w']}W {c['list']['cls']} {c['list']['n']} PDOs{' EPR listed only' if c['list'].get('listed') else ''} id={format(c['list']['sid'], '08X') if c['list']['sid'] else 'none'}" if c.get("list") else "")   # op 6
                              for c in r["list"])
         if k == "show":
             t = r["card"].get("list")
             return charger_summary.summarize_card(r["card"]) + (
-                f"\n- List: {t['w']}W, {t['n']} PDOs, cable {t['cls']}, charger id {format(t['sid'], '08X') if t['sid'] else 'none'}" if t else "") + _prov_lines(r["card"])
+                f"\n- List: {t['w']}W, {t['n']} PDOs{', EPR listed only' if t.get('listed') else ''}, cable {t['cls']}, charger id {format(t['sid'], '08X') if t['sid'] else 'none'}" if t else "") + _prov_lines(r["card"])
         if k == "export":
             return f"wrote {r['count']} cards to {r['file']}"
         if k == "delete":

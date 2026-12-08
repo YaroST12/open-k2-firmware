@@ -7722,6 +7722,31 @@ static void test_card_keeps_the_charger_identity() {
         g_stub.probe = {}; g_stub.probe_ok = true;
     }
 }
+// A run that hears the EPR list in SPR mode (EPR_Get_Source_Cap answered, never entered) stores it whole, marked listed only; one
+// whose SPR part is another list keeps the start list. Baseus 140W words (2026-12-08).
+static void test_card_keeps_a_listed_epr_list() {
+    static constexpr uint32_t spr[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u};
+    static constexpr uint32_t epr[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u, 0u, 0x0008C1F4u, 0xD230968Cu};
+    for (const bool same : {true, false}) {
+        fixture(); stub_cards_reset(); known_charger();
+        g_stub.caps.num_pdos = 6;
+        for (unsigned i = 0; i < 6; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(spr[i]);
+        g_stub.epr_info_caps.valid = true; g_stub.epr_info_caps.epr = true; g_stub.epr_info_caps.num_pdos = 9; g_stub.epr_info_caps.spec_rev = 2;
+        for (unsigned i = 0; i < 9; ++i) g_stub.epr_info_caps.pdos[i] = pd::decode_pdo(epr[i]);
+        if (!same) g_stub.epr_info_caps.pdos[3] = pd::decode_pdo((400u << 10) | 225);
+        g_stub.sink.epr_info = pd::EprInfo::Got;
+        Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); pd_only_review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        run_to_end(ui, 1500);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        std::array<uint16_t, 8> nums{};
+        CHECK_EQ(report_card::hw::numbers(nums), 1u);
+        report_card::ListTag lt; uint32_t sid = 0;
+        CHECK_EQ(report_card::hw::list_of(nums[0], sid, lt), true);
+        CHECK_EQ(lt.n, same ? 9 : 6); CHECK_EQ(lt.listed, same); CHECK_EQ(lt.w, same ? 140 : 105);
+        if (same) CHECK_EQ(lt.pdo[8], 0xD230968Cu);
+    }
+}
 static void test_start_warns_when_the_list_changed() {
     fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); only_vivo_review(ui);
@@ -8417,7 +8442,7 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 140);
         CHECK_STR(c.name, "XIAOMI 140W");
     }
-    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_start_does_not_warn_without_a_known_charger();
+    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
     test_card_keeps_the_charger_identity();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();
