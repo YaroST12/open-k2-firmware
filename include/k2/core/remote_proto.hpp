@@ -811,6 +811,12 @@ static_assert(6 + kBootInfoSamples * kBootInfoSampleBytes <= kMaxRspPayload);
 
 // FC op codes (first payload byte of Cmd::Fc).
 constexpr uint8_t kFcStatus = 0, kFcReset = 1, kFcScan = 2, kFcTrigger = 3;
+// An FC op against the ports' owners (Remote::fc_cmd, the shell's fc reset): a reset is refused while a charger test runs (it
+// used to cancel the run; stop is the explicit cancel), a stuck 5 V release still takes it; other ops but status wait for any owner.
+constexpr bool fc_refused(uint8_t op, bool test_running, bool ports_busy) {
+    if (op == kFcStatus) return false;
+    return op == kFcReset ? test_running : ports_busy;
+}
 constexpr uint8_t kFcProtoCount = 11;         // fc::Proto: Qc2 .. Vivo
 constexpr uint16_t kFcSafeMv = 5000;          // above this a request needs the confirm flag
 constexpr uint8_t kFcConfirm = 1;             // flags bit0: the voltage (above 5 V, and the scan) is confirmed

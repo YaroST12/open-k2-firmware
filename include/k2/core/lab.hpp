@@ -31,6 +31,7 @@ enum class Id : std::uint8_t {
     PdCaps, PdRequest, PdPps, PdAvs, PdEpr, PdVdm, PdGet, PdReread, PdHardReset, PdSoftReset, PdRaw,
     LcdShow, LcdSpi,
     PdStressStart, PdStressStatus, PdStressResult, PdStressStop,
+    AccpRaw,
     Count
 };
 
@@ -66,7 +67,7 @@ std::string_view name(Id id);
 // tuner (RAM), CC, VBUS, PD, LCD and PD Stress commands.
 constexpr bool drives_lines(Id id) {
     switch (id) {
-    case Id::AccpPing: case Id::AccpRead: case Id::AccpWrite: case Id::AccpDump:
+    case Id::AccpPing: case Id::AccpRead: case Id::AccpWrite: case Id::AccpDump: case Id::AccpRaw:
     case Id::Qc2: case Id::Qc3Set: case Id::Qc3Up: case Id::Qc3Down: case Id::Qc3pSet: case Id::Qc3pUp: case Id::Qc3pDown:
     case Id::Afc: case Id::Fcp: case Id::Scp:
     case Id::VoocWake: case Id::VoocListen: case Id::VoocAnswer: case Id::VoocSniff:

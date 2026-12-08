@@ -149,18 +149,28 @@ bool Engine::reg_write(std::uint8_t reg, std::uint8_t val) {
     return true;
 }
 
+bool Engine::reg_write16(std::uint8_t reg, std::uint16_t val) {
+    const auto tx = accp::write16_frame(reg, val);
+    std::uint8_t rx[2] = {};
+    if (!env_.xfer(tx, rx) || !accp::parse_write_ack(rx)) return false;
+    acked_ = true;
+    return true;
+}
+
 // The register scripts. FCP: read caps (must be non-zero), write voltage, current,
 // enable. SCP: type checks, limits (logged only), control bytes, initial 5 V / 3.5 A, then the target.
 void Engine::build_script() {
     using Op = Action::Op;
     using Chk = Action::Chk;
     script_n_ = 0;
-    auto add = [&](Op op, Chk chk, std::uint8_t reg, std::uint8_t val, std::uint16_t wait) {
+    auto add = [&](Op op, Chk chk, std::uint8_t reg, std::uint16_t val, std::uint16_t wait) {
         if (script_n_ < script_.size()) script_[script_n_++] = {op, chk, reg, val, wait};
     };
     auto set_v = [&](int mv) {
         add(Op::Write, Chk::None, accp::kRegScpVset, accp::hi8(mv), 0);
         add(Op::Write, Chk::None, accp::kRegScpVset + 1, accp::lo8(mv), 0);
+        // FH22 USB-A: the applied set takes only a multi-byte write; adapters that refuse it (NACK) keep the paths below.
+        add(Op::Write16, Chk::Soft, accp::kRegScpVapply, static_cast<std::uint16_t>(mv), 0);
         // Anker Prime A2343: only the 8-bit register moves the output (16-bit writes are stored and ignored).
         if (mv <= accp::kScpMaxMv8) add(Op::Write, Chk::None, accp::kRegScpVset8, accp::scp_vset8(mv), 0);
     };
@@ -244,8 +254,14 @@ void Engine::run_script() {
         }
         if (a.chk == Chk::Bit4Set) joined_ = false;   // the joined session answers SCP: it is the session from here on
     } else {
-        const bool acked = reg_write(a.reg, a.val);
-        env_.log_write(a.reg, a.val, acked);
+        const bool wide = a.op == Action::Op::Write16;
+        const bool acked = wide ? reg_write16(a.reg, a.val) : reg_write(a.reg, static_cast<std::uint8_t>(a.val));
+        if (wide) {
+            env_.log_write(a.reg, accp::hi8(a.val), acked);
+            env_.log_write(static_cast<std::uint8_t>(a.reg + 1), accp::lo8(a.val), acked);
+        } else {
+            env_.log_write(a.reg, static_cast<std::uint8_t>(a.val), acked);
+        }
         if (!acked && a.chk != Chk::Soft) return abort(Fail::NoResponse);
     }
     due_ms_ = env_.now_ms() + a.wait_ms;
@@ -1370,6 +1386,18 @@ void Engine::poll() {
 }
 
 // The step this level asks for was acked and VBUS has not followed it (either direction); a step below the noise is not asked.
+// The adapter settled on a set of its own (FH22: 4.5 V held at its 5 V floor, readback 5000 after a 12 V row): the readback
+// is not the target, has not changed for kScpClampMs and VBUS sits on it. Called every keep-alive pass (it tracks the readback).
+bool Engine::scp_clamped(int vbus, std::uint32_t now) {
+    if (adapter_mv_ != rb_mv_) {
+        rb_mv_ = adapter_mv_;
+        rb_ms_ = now;
+        return false;
+    }
+    return adapter_mv_ > 0 && std::abs(adapter_mv_ - target_mv_) > kScpSetTolMv && std::abs(vbus - adapter_mv_) <= kScpClampTolMv &&
+           now - rb_ms_ >= kScpClampMs;
+}
+
 bool Engine::scp_unmoved(int vbus) const {
     const int step = target_mv_ - entry_mv_;
     if (std::abs(step) < kScpNoChangeStepMv) return false;
@@ -1444,6 +1472,7 @@ void Engine::poll_step() {
         // Flat: the charger's fault only when its set readback shows the target (the FH22 stores a 16-bit set it never applies).
         if (state_ == State::Negotiating && now - band_ms_ >= kScpNoChangeMs && scp_unmoved(vbus))
             return abort(std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv ? Fail::NoChange : Fail::SetIgnored);
+        if (state_ == State::Negotiating && scp_clamped(vbus, now) && now - band_ms_ >= kScpNoChangeMs) return abort(Fail::SetIgnored);
         break;
     case Phase::VoocListen:
     case Phase::VoocRest:
@@ -1476,7 +1505,9 @@ void Engine::poll_step() {
         if (lost_ms_ == 0) lost_ms_ = now;
         else if (now - lost_ms_ >= kLostMs) abort(Fail::SourceLost);
     } else if (now - band_ms_ >= (phase_ == Phase::Band ? kBandTimeoutMs : kQc2TransitionMs)) {
-        abort(Fail::NoBand);
+        // SCP: a set readback that never showed the target (the FH22 holds 4.5 V at its 5 V floor) is "set not taken".
+        const bool untaken = proto_ == Proto::Scp && adapter_mv_ > 0 && std::abs(adapter_mv_ - target_mv_) > kScpSetTolMv;
+        abort(untaken ? Fail::SetIgnored : Fail::NoBand);
     }
 }
 

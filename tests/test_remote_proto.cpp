@@ -4264,7 +4264,20 @@ static void test_cards_tag_request() {
     CHECK_EQ(int(k2::remote::detail::validate_cards(unknown, w)), int(k2::remote::Status::BadArg));
 }
 
+// fc reset while a charger test runs is refused (it cancelled the user's run on 2026-12-08); stop stays the explicit cancel. A
+// stuck 5 V release still takes it; every other op but status waits for any owner of the ports.
+static void test_fc_reset_refused_while_a_test_runs() {
+    CHECK(fc_refused(kFcReset, true, true));
+    CHECK(!fc_refused(kFcReset, false, true));    // a release holds the ports: the reset ends a stuck one
+    CHECK(!fc_refused(kFcReset, false, false));
+    CHECK(!fc_refused(kFcStatus, true, true));
+    CHECK(fc_refused(kFcTrigger, false, true));
+    CHECK(fc_refused(kFcScan, true, true));
+    CHECK(!fc_refused(kFcTrigger, false, false));
+}
+
 int main() {
+    test_fc_reset_refused_while_a_test_runs();
     test_settings_command();
     test_action_link_reset();
     test_action_epr_read();

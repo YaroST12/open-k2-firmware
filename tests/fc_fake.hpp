@@ -41,10 +41,12 @@ struct FakeCharger : k2::fc::Env {
     bool scp_on = false;
     // 0xB8/0xB9 read back the set the adapter applied (FH22 and A2343 readbacks); 0 = nothing set yet, they read VBUS.
     int scp_set_mv = 0;
-    // Baseus FH22 USB-A (hardware 2026-12-08): only the 8-bit 0xCA set moves the output, clamped to the floor; the 16-bit
-    // 0xB0/0xB1 pair is stored and never applied.
+    // Baseus FH22 USB-A (hardware 2026-12-08): the 8-bit 0xCA set moves the output, clamped to the floor; the single-byte 16-bit
+    // 0xB0/0xB1 pair is stored and never applied (scp_multi_set adds the multi-byte 0xB8 set it does apply).
     bool scp_set8_only = false;
     int scp_floor_mv = 0;
+    // FH22 USB-A (hardware 2026-12-08, runs/scp-unlock): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
+    bool scp_multi_set = false;
     std::uint32_t last_xfer = 0;
     bool stuck_at_12v = false;     // misbehaving charger: ignores requests and sits at 12 V once opened
     int dm_fixed_mv = -1;          // >= 0: D- reads this with the pin released (Apple divider 2.7 V, a bare 0 V), never an HVDCP
@@ -230,8 +232,22 @@ struct FakeCharger : k2::fc::Env {
             rx[1] = accp::kSpecWriteAckCrc;
             return true;
         }
+        if (tx.size() == 6 && tx[0] == 0x1B && tx[2] == 2 && tx[5] == accp::crc8(tx.first(5)) && rx.size() == 2) {
+            mwrites.push_back({tx[1], accp::be16(tx[3], tx[4])});
+            if (!scp_multi_set) { const std::uint8_t n[1] = {0x03}; rx[0] = n[0]; rx[1] = accp::crc8(n); return true; }
+            regs[tx[1]] = tx[3];
+            regs[tx[1] + 1] = tx[4];
+            if (tx[1] == 0xB8 && scp_on) {
+                scp_set_mv = vbus_pending = std::max(scp_floor_mv, accp::be16(tx[3], tx[4]));
+                apply_at = now + 50;
+            }
+            rx[0] = accp::kAck;
+            rx[1] = accp::kSpecWriteAckCrc;
+            return true;
+        }
         return false;
     }
+    std::vector<std::pair<std::uint8_t, int>> mwrites;   // multi-byte writes: register, 16-bit value
     std::vector<std::uint8_t> reads;
     std::vector<std::pair<std::uint8_t, std::uint8_t>> writes;
     bool xfer(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) override {

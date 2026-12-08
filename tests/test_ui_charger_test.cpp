@@ -229,6 +229,10 @@ static void test_confirmation_and_capture() {
     CHECK_EQ(ui.trigger({1, 5000, 1000}, now + 100, true).err, pd::Err::Busy);
     CHECK_EQ(ui.run_action(Action::PdRescan, now + 100), false);
     CHECK_EQ(g_stub.rescans, 0);
+    const int fc_stops = g_stub.fc_stops;   // an fc reset never ends a run silently (2026-12-08); stop is the explicit way
+    CHECK_EQ(ui.run_action(Action::FcReset, now + 100), false);
+    CHECK_EQ(g_stub.fc_stops, fc_stops);
+    CHECK_EQ(ui.charger_test_busy(), true);
     ui.goto_page(static_cast<uint8_t>(Page::Home), now + 200);
     CHECK_EQ(g_stub.releases > 0, true);
     read_results(ui); // releasing

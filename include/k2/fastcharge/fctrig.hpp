@@ -73,6 +73,7 @@ struct LabXfer {
 };
 LabXfer lab_ping(int retries);
 LabXfer lab_xfer(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx, int retries);   // rx.size() <= 3
+inline constexpr std::size_t kLabMaxFrame = 6;   // longest tx frame, CRC included (the SCP multi-byte set)
 
 // UFCS tuner and probe (k2/fastcharge/ufcs_tune.hpp, k2/fastcharge/ufcs_probe.hpp). The tuner is RAM only and reset at boot;
 // it shapes the engine's UFCS frames and the probe. The probe runs only the handshake and the opener

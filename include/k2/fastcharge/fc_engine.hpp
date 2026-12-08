@@ -37,6 +37,9 @@ inline constexpr std::uint32_t kScpNoChangeMs = 2000;
 inline constexpr std::uint32_t kScpHoldMs = 4000;
 inline constexpr int kScpNoChangeMv = 100, kScpNoChangeStepMv = 300;
 inline constexpr int kScpSetTolMv = 50;   // the set readback (0xB8/0xB9) counts as the target within this (0xCA steps 10 mV)
+// A clamped set: VBUS within kScpClampTolMv of a readback that is not the target and has held kScpClampMs (Engine::scp_clamped).
+inline constexpr int kScpClampTolMv = 150;
+inline constexpr std::uint32_t kScpClampMs = 1000;
 
 enum class Proto : std::uint8_t { Qc2, Qc3, Qc3Plus, Afc, Fcp, Scp, Vooc, SuperVooc, SuperVooc65, Ufcs, Vivo, Count };
 enum class State : std::uint8_t { Idle, Negotiating, Active, Failed };
@@ -255,9 +258,10 @@ private:
     enum class UPend : std::uint8_t { None, Ping, Caps, Request };       // a main message queued until tMsgTransDelay has passed
 
     struct Action {
-        enum class Op : std::uint8_t { Read, Write } op;
+        enum class Op : std::uint8_t { Read, Write, Write16 } op;   // Write16: a multi-byte write of a register pair
         enum class Chk : std::uint8_t { None, NonZero, Bit4Set, Bit4Clear, Log, Soft } chk;   // Soft: a write the adapter may refuse (FCP current)
-        std::uint8_t reg, val;
+        std::uint8_t reg;
+        std::uint16_t val;   // a byte, or the 16-bit value of Write16
         std::uint16_t wait_ms;
     };
     void poll_step();        // poll() inside its re-entrancy guard
@@ -268,6 +272,9 @@ private:
     void keep_alive();
     bool vooc_inline_blocked();   // VOOC family: any inline reason, but the caller-allowed silent-caps window
     bool scp_unmoved(int vbus) const;
+    bool scp_clamped(int vbus, std::uint32_t now);
+    int rb_mv_ = 0;               // scp_clamped: the readback last seen and since when
+    std::uint32_t rb_ms_ = 0;
     void ufcs_poll(std::uint32_t now);
     void ufcs_track(std::size_t n, UKind kind, std::uint32_t now);
     void ufcs_send_ctl(std::uint8_t cmd, UKind kind);
@@ -290,6 +297,7 @@ private:
     void vivo_release();
     bool reg_read(std::uint8_t reg, std::uint8_t& out);
     bool reg_write(std::uint8_t reg, std::uint8_t val);
+    bool reg_write16(std::uint8_t reg, std::uint16_t val);
     void begin_script();
     void abort(Fail why);
     void release_bus();                   // UART closed, both lines to 0 V, the release stamped

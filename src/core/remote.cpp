@@ -1403,8 +1403,7 @@ remote::Status Remote::ripple(uint8_t sample_code) {
 // Active fast-charge trigger. The confirm rule is enforced again here (and in fctrig::start): a
 // refusal comes back as BadArg, a running trigger as Busy.
 remote::Status Remote::fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t flags) {
-    if (op == remote::kFcReset) ui_.cancel_charger_test();
-    else if (op != remote::kFcStatus && ui_.ports_busy()) {
+    if (remote::fc_refused(op, ui_.charger_test_busy(), ui_.ports_busy())) {
         K2LOG("[TEST] FC request refused: test running\n");
         return remote::Status::Busy;
     }
