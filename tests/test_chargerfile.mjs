@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import path from "node:path";
 import { main as exportMain } from "../tools/charger_export.mjs";
 
@@ -225,21 +225,22 @@ test("tools/charger_export.mjs merges a saved file: new, sibling, refresh, anoth
     const msgs = [], out = { log: (m) => msgs.push(m), error: (m) => msgs.push(m) }, dir = path.join(td, "out");
     const one = put("a.json", { format: 2, lists: [b.lists[0]] }), two = put("b.json", { format: 2, lists: [b.lists[1]] });
     const read = (s) => JSON.parse(readFileSync(path.join(dir, s, "charger.json"), "utf8"));
-    assert.equal(exportMain([one, "--out-dir", dir], out), 0);
-    assert.equal(exportMain([two, "--out-dir", dir], out), 0);
-    assert.equal(exportMain([one, "--out-dir", dir], out), 0);
-    assert.deepEqual(read("bench-100w"), b, "both lists, in order, refresh in place");
+    const name = ["--brand", "Bench", "--model", "100W", "--ports", "1C"];
+    assert.equal(exportMain([one, "--out-dir", dir], out), 1, "no name: refused, as the form");
+    assert.match(msgs.at(-1), /brand and model are needed/);
+    assert.equal(exportMain([one, "--out-dir", dir].concat(name), out), 0);
+    assert.equal(exportMain([two, "--out-dir", dir, "--brand", "Bench", "--model", "100W"], out), 1, "a second list with the same (empty) setup");
+    assert.match(msgs.at(-1), /have the same test setup/);
+    assert.equal(exportMain([two, "--out-dir", dir, "--brand", "Bench", "--model", "100W", "--port", "C2"], out), 0, "the name's folder keeps its facts");
+    assert.equal(exportMain([one, "--out-dir", dir, "--brand", "Bench", "--model", "100W"], out), 0);
+    const b2 = Object.assign({ format: 2, meta: { brand: "Bench", model: "100W", ports: "1C" } }, { lists: plain(b).lists });
+    b2.lists[1].meta = { port: "C2" };
+    assert.deepEqual(read("bench-100w"), b2, "both lists, in order, refresh in place");
     const o = plain(fx("desk-65w"));
     o.lists[0].card.name = "Bench 100W"; o.lists[0].card.fp = "0BADBEEF"; o.lists[0].lists = []; delete o.lists[0].card.list;
     const other = put("c.json", o);
-    assert.equal(exportMain([other, "--out-dir", dir], out), 0, "another charger of the same title: the next free folder");
-    assert.equal(read("bench-100w-2").lists[0].card.fp, "0BADBEEF");
-    assert.equal(exportMain([other, "--out-dir", dir], out), 0, "again: its own folder, refreshed");
-    assert.equal(read("bench-100w-2").lists.length, 1);
-    assert.deepEqual(read("bench-100w"), b, "the first charger untouched");
-    assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w"], out), 1, "--slug fixes the folder: refused there");
-    assert.match(msgs.at(-1), /another charger/);
-    assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w", "--force"], out), 0);
+    assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w"], out), 1, "--slug without a name: refused");
+    assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w", "--force"].concat(name), out), 0);
     assert.equal(read("bench-100w").lists[0].card.fp, "0BADBEEF");
     assert.equal(exportMain([put("d.json", { format: 2, lists: [] }), "--out-dir", dir], out), 1);
     assert.equal(exportMain([one, "--slug", "../x", "--out-dir", dir], out), 2);
@@ -261,7 +262,24 @@ test("the user's facts: applyMeta, the messages and the folder base equal the Py
       assert.equal(F.baseOf(out), c.base, c.name);
     }
     assert.deepEqual(F.metaErrors(c.out || c.file), c.errors, c.name);
+    if (c.submit !== undefined) assert.deepEqual(F.submitErrors(c.file), c.submit, c.name);
   }
+});
+
+test("the list key: PDOs + identity + setup (variant in it); no setup on a side matches by PDOs + identity, as Python", () => {
+  assert.deepEqual(G.keys.map((k) => k.same), [true, true, true, false, false, true, false]);
+  for (const k of G.keys) assert.equal(F.sameEntry(k.a, k.b), k.same, JSON.stringify([k.a.meta, k.b.meta]));
+});
+
+test("two lists with one setup are refused when either is new, named as the Python tool names them", () => {
+  assert.equal(G.clash.length, 3);
+  for (const c of G.clash) assert.deepEqual(F.setupClashes(c.file, c.fps), c.errors, JSON.stringify(c.fps));
+  assert.equal(G.clash[0].errors.length, 0, "an older published pair alone");
+  assert.match(G.clash[1].errors[0], /^list 1 \(card #3, [0-9A-F]{8}\) and list 2 \(card #9, [0-9A-F]{8}\) have the same test setup/);
+  const f = F.fillListMeta({ format: 2, lists: [{ card: { fp: "1" } , meta: { port: "C2", other_ports: true, other_ports_what: "A1 phone" } }, { card: { fp: "2" } }] },
+    { port: "C1", other_ports: false, cable_used: "X" });
+  assert.deepEqual(f.file.lists.map((e) => e.meta), [{ port: "C2", other_ports: true, other_ports_what: "A1 phone", cable_used: "X" }, { port: "C1", other_ports: false, cable_used: "X" }]);
+  assert.deepEqual(f.unused, [{ list: 0, field: "port", kept: "C2", form: "C1" }, { list: 0, field: "other_ports", kept: true, form: false }]);
 });
 
 test("the validator takes the facts and refuses a bad one; an old file without them still loads", () => {
@@ -295,13 +313,14 @@ test("charger_export.mjs writes the flags as the page reads them, names the fold
     delete b.meta; delete b.lists[0].meta;
     writeFileSync(saved, JSON.stringify(b));
     const quiet = { log() {}, error() {} };
-    assert.equal(exportMain([saved, "--out-dir", out], quiet), 0);
-    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--port", "C1",
+    assert.equal(exportMain([saved, "--out-dir", out], quiet), 1, "no name: refused");
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "140W", "--ports", "3"], quiet), 0);
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--model-no", "E01255", "--ports", "2c 1a", "--port", "C1",
                              "--other-ports", "no", "--cable-used", "Anker 240W USB-C (EPR 5A 50V)", "--notes", "USB-A: Xiaomi 11V 4A", "--photo", png], quiet), 0);
     const named = "baseus-enerfill-fh22-2c1a-140w";   // the name's folder; the title's one from the first export stays as it was
     const f = JSON.parse(readFileSync(path.join(out, named, "charger.json"), "utf8"));
-    assert.equal(JSON.parse(readFileSync(path.join(out, "baseus-140w/charger.json"), "utf8")).meta, undefined);
-    assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255", photo: "label.png" }, "the name's folder, the facts in");
+    assert.deepEqual(JSON.parse(readFileSync(path.join(out, "baseus-140w/charger.json"), "utf8")).meta, { brand: "Baseus", model: "140W", ports: "3" });
+    assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255", ports: "2C1A", photo: "label.png" }, "the name's folder, the facts in");
     assert.deepEqual(f.lists[0].meta, { port: "C1", other_ports: false, cable_used: "Anker 240W USB-C (EPR 5A 50V)", notes: "USB-A: Xiaomi 11V 4A" });
     assert.deepEqual(readFileSync(path.join(out, named, "label.png")), readFileSync(png));
     const R = require("../tools/web/k2report.js");
@@ -309,10 +328,13 @@ test("charger_export.mjs writes the flags as the page reads them, names the fold
     const errs = [];
     const say = { log() {}, error(m) { errs.push(m); } };
     assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--link", "javascript:x"], say), 1);
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Baseus", "--model", "EnerFill FH22 2C1A 140W", "--ports", "2X"], say), 1);
+    assert.equal(exportMain([saved, "--out-dir", out, "--brand", "Other", "--model", "One"], say), 1);
     assert.equal(exportMain([saved, "--out-dir", out, "--port", "C7"], say), 2);
     assert.equal(exportMain([saved, "--out-dir", out, "--other-ports", "yes"], say), 2);
     assert.equal(exportMain([saved, "--out-dir", out, "--photo", saved], say), 2);
-    assert.match(errs.join("\n"), /link: not an https link[\s\S]*--port[\s\S]*--other-ports[\s\S]*not a PNG/);
+    assert.match(errs.join("\n"), /link: not an https link[\s\S]*ports: not a count[\s\S]*ports: needed[\s\S]*--port[\s\S]*--other-ports[\s\S]*not a PNG/);
+    assert.ok(!existsSync(path.join(out, "other-one")), "a name without the ports writes nothing");
     const f2 = JSON.parse(readFileSync(path.join(out, named, "charger.json"), "utf8"));
     assert.deepEqual(f2, f, "a refused run writes nothing");
   } finally { rmSync(dir, { recursive: true, force: true }); }

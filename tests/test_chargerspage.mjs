@@ -132,18 +132,76 @@ test("the charger-test counts are the K2's Results header: steps, the never-offe
   assert.deepEqual(r.test, { pass: 47, caution: 0, fail: 0, skip: 12, unverified: 0 });
   for (const n of [false, true]) {
     const t = text(R.chargersHtml([{ slug: "baseus-140w", file: f }], { narrow: n }));
-    assert.match(t, /47 pass 0 fail 12 skip/);
-    assert.match(t, /34 pass 3 fail 9 skip 2 note/, "the notes are counted too");
-    assert.match(t, n ? /test steps spec checks/i : /charger test steps PD Spec checks/i, "the unit is in the header");
+    assert.match(t, /47 steps pass 0 fail 12 skip/, "the unit is in the count");
+    assert.match(t, /34 checks pass 3 fail 9 skip 2 notes/, "the notes are counted too");
+    assert.match(t, n ? /test steps spec checks/i : /charger test steps PD Spec checks/i, "the headers as before (user 2026-12-08)");
   }
   const h = text(R.chargerHtml(f, {}));
-  assert.match(h, /47 pass 0 fail 12 skip Counted in steps, as on the K2; 1 not offered/);
-  assert.match(h, /34 pass 3 fail 9 skip 2 note Counted in checks/);
+  assert.match(h, /47 pass 0 fail 12 skip 47 steps pass, 0 fail, 12 skipped\. 1 step not run: the charger does not offer that mode/);
+  assert.match(h, /34 pass 3 fail 9 skip 2 note 34 checks pass, 3 fail, 9 skipped, 2 notes/);
+  assert.doesNotMatch(h, /as on the K2|Counted in steps/);
   assert.doesNotMatch(h, /\b4 pass 0 fail 5 skip/, "never the group count");
   const rows = R.stepRows(e.steps), avs = rows.filter((x) => x.reason === "not offered");
   assert.equal(avs.length, 1, "the SPR AVS row reads not offered");
   assert.equal(avs[0].verdict, "none");
   assert.equal(rows.filter((x) => x.verdict === "skip").length, 12, "the table's skips are the head's");
+});
+
+test("the index counts the ports the charger has (the form), its absence dim, never guessed from the lists", () => {
+  for (const n of [false, true]) {
+    const h = R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }, { slug: "bench-100w", file: load("bench-100w") }], { narrow: n });
+    assert.match(text(h), /Baseus EnerFill FH22 2C1A 140W.*3 ports/);
+    assert.match(h, /<span class="k-dim">2 lists, ports not given<\/span>/, "bench: no ports in the file");
+    assert.doesNotMatch(text(h), /port C1|ports: /, "the tested port is no port count");
+  }
+  assert.match(text(R.chargerHtml(load("baseus-140w"), {})), /E01255, 2717:0000, PD 3\.2, best 140W, 1 list, 3 ports \(2C1A\)/);
+  assert.match(text(R.chargerHtml(load("bench-100w"), {})), /2 lists, ports not given/);
+  assert.deepEqual(["2C1A", "4", "1A", "9C9A", "2A1C", "", null].map(R.portsCount), [3, 4, 1, 18, null, null, null]);
+});
+
+test("lists with truly equal results on different ports show once as C1/C2; any other difference keeps them apart", () => {
+  const b = load("baseus-140w"), two = (fix) => {
+    const f = structuredClone(b), e2 = structuredClone(f.lists[0]);
+    e2.card.no = 2; e2.meta = Object.assign({}, e2.meta, { port: "C2" }); e2.exported = "2026-12-09";
+    if (fix) fix(e2);
+    f.lists.push(e2);
+    return f;
+  };
+  const f = two((e) => { e.steps[5].measured_mv += 37; });   // a measured value differs, no verdict: equal
+  assert.deepEqual(R.equalGroups(f.lists), [[0, 1]]);
+  for (const n of [false, true]) {
+    const t = text(R.chargerHtml(f, { narrow: n }));
+    assert.match(t, /Port C1\/C2, other ports idle/);
+    assert.match(t, /Ports C1 and C2 were tested separately with equal results \(cards #1, #2\)/);
+    assert.doesNotMatch(t, /List 2/);
+    assert.match(t, /1 list, 3 ports/);
+  }
+  assert.deepEqual(R.chargerRow(f).test, R.chargerRow(b).test, "counted once");
+  assert.equal(R.chargerRow(f).exported, "2026-12-09", "the newest export of the group");
+  const apart = { "a step verdict": (e) => { e.steps[5].verdict = 3; }, "a PD Spec verdict": (e) => { e.pdspec.checks[0].verdict = "fail"; },
+                  "the notes": (e) => { e.meta.notes = "other"; }, "the same port": (e) => { e.meta.port = "C1"; e.meta.notes = "x"; },
+                  "no steps": (e) => { e.steps = null; }, "another identity": (e) => { e.card.identity = { outcome: "ack", vdos: [], vid: 1, pid: 2 }; } };
+  for (const [what, fix] of Object.entries(apart)) {
+    const g = two(fix);
+    assert.deepEqual(R.equalGroups(g.lists), [[0], [1]], what);
+    assert.match(text(R.chargerHtml(g, {})), /List 2/, what);
+  }
+});
+
+test("a list's variant (a re-submission's own version / model number / link) shows in its setup", () => {
+  const f = structuredClone(load("baseus-140w"));
+  f.lists[0].meta.variant = { version: "V2", model_no: "E01256" };
+  assert.match(text(R.chargerHtml(f, {})), /Variant version V2, model number E01256 \(this list; the charger's own facts above\)/);
+});
+
+test("the empty PDO slot before EPR keeps its row, all grey", () => {
+  for (const n of [false, true]) {
+    const h = R.chargerHtml(load("baseus-140w"), { narrow: n }), m = /role="cell">(?:<span class="k-dim">)?7(?:<\/span>)?<\/div>((?:<div class="r-td"[^>]*>.*?<\/div>){2,6})/.exec(h);
+    assert.ok(m, "PDO 7 row");
+    const cells = m[1].split('<div class="r-td" role="cell">').slice(1).map((c) => c.replace(/<\/div>$/, ""));
+    assert.ok(cells.length >= 2 && cells.every((c) => /^<span class="k-dim">[^<]*<\/span>$/.test(c)), cells.join(" | "));
+    assert.ok(cells[0].includes("Empty"));
+  }
 });
 
 test("a caution, a capped fail and a deviating sweep count as on the K2; a record without steps counts groups, named so", () => {
@@ -157,7 +215,10 @@ test("a caution, a capped fail and a deviating sweep count as on the K2; a recor
   assert.equal(st.pass, 45);
   const h = R.cardReportHtml(e.card, { cardSteps: e.steps });
   assert.match(text(h), /45 pass 1 caution 1 fail 12 skip/);
-  assert.match(text(R.cardReportHtml(e.card, {})), /Counted in groups: no steps recorded/);
+  assert.match(text(R.cardReportHtml(e.card, {})), /4 groups pass, 0 fail, 5 skipped\. No steps recorded, so groups are counted/);
+  const lt = structuredClone(load("baseus-140w").lists[0]);
+  lt.steps.filter((s) => s.verdict === 4 && s.reason !== require("../tools/web/k2proto.js").TEST_REASONS.indexOf("not advertised")).slice(0, 2).forEach((s) => { s.reason = require("../tools/web/k2proto.js").TEST_REASONS.indexOf("light run: not asked"); });
+  assert.match(text(R.cardReportHtml(lt.card, { cardSteps: lt.steps })), /2 steps listed, not tested: a Light run only reads the offer/);
 });
 
 test("offers come from the steps when the list sidecar is gone, proven by the card's fingerprint, else say what is missing", () => {
@@ -200,13 +261,13 @@ test("the user's facts: Brand Model, the model number, link and label photo in t
   f.meta.link = "https://www.example.com/fh22?ref=1";
   const h = R.chargerHtml(f, { base: "baseus-140w/" }), t = text(h);
   assert.equal(R.chargerRow(f).name, "Baseus EnerFill FH22 2C1A 140W");
-  assert.match(t, /Baseus EnerFill FH22 2C1A 140W E01255, 2717:0000, PD 3\.2, best 140W, 1 list, port C1/);
+  assert.match(t, /Baseus EnerFill FH22 2C1A 140W E01255, 2717:0000, PD 3\.2, best 140W, 1 list, 3 ports \(2C1A\)/);
   assert.match(h, /<a class="r-photo" href="baseus-140w\/label\.png" target="_blank"><img src="baseus-140w\/label\.png" alt="Label of the charger"/);
   assert.match(h, /<a class="r-lnk" href="https:\/\/www\.example\.com\/fh22\?ref=1" rel="noopener noreferrer nofollow" target="_blank">example\.com<\/a>/);
   assert.match(t, /Test setup as the tester told it Port Port C1, other ports idle Cable used Anker 240W USB-C \(EPR 5A 50V\) Notes USB-A port carries Xiaomi HyperCharge 11V 4A/);
   f.lists[0].meta = { port: "C2", other_ports: true, other_ports_what: "A1 phone" };
   assert.match(text(R.chargerHtml(f, {})), /Port C2, other ports loaded: A1 phone Cable used not given/);
-  for (const n of [false, true]) assert.match(text(R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }], { narrow: n })), /Baseus EnerFill FH22 2C1A 140W .*port C1/);
+  for (const n of [false, true]) assert.match(text(R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }], { narrow: n })), /Baseus EnerFill FH22 2C1A 140W .*3 ports/);
   const old = text(R.chargerHtml(load("desk-65w"), {}));
   assert.match(old, /Name from the K2: the tester gave no brand or model/);
   assert.match(old, /Test setup not given No port, cable or notes were given for this list/);

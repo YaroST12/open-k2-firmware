@@ -11,7 +11,7 @@
 //   validate(file)             the errors of an untrusted file ([] = ok): known keys, types, ranges, sizes
 //   slugOf(card)               the folder name from the card's title; baseOf(file): from meta brand + model when there is one
 //   metaErrors(file) / applyMeta(file, meta, listMeta, whole)   what the user tells about the charger (the K2 cannot know it):
-//     file.meta {brand, model, model_no, version, link, photo}, each list's meta {port, other_ports, other_ports_what, cable_used, notes}
+//     file.meta {brand, model, model_no, version, link, photo, ports}, each list's meta {port, other_ports, other_ports_what, cable_used, notes}
 //   photoType(bytes)           "png" | "jpg" | "webp" by the magic bytes, else null
 // Loaded by k2.html as a script (window.K2ChargerFile) and by Node as a module.
 var K2ChargerFile = (function () {
@@ -33,7 +33,16 @@ var K2ChargerFile = (function () {
   // ---- the user's facts (the issue form, the host export's flags) ----------------------------------------------------------------
   var PORTS = ["Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other"];
   var META = { brand: 40, model: 80, model_no: 40, version: 60, link: 300 }, LIST_META = { other_ports_what: 160, cable_used: 160, notes: 400 };
-  var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024;
+  var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024, VARIANT = ["version", "model_no", "link"];
+  // The ports the charger has (user 2026-12-08): a count ("3") or USB-C then USB-A ports ("2C1A", "4C", "1A"). One rule with Python.
+  var PORTS_ON = /^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$/;
+  function portsNorm(s) { return s === undefined || s === null ? s : String(s).toUpperCase().replace(/\s+/g, ""); }
+  // What a new submission must carry beyond validate(): an old published file without the ports stays valid.
+  function submitErrors(f) {
+    var m = (f && f.meta) || {};
+    if (!m.brand || !m.model) return ["file.meta: brand and model are needed (the form's Brand and Model name; --brand / --model)"];
+    return m.ports ? [] : ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"];
+  }
   function slugify(t) { return String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); }
   // The folder base: brand + model when the user named the charger ("baseus-enerfill-fh22-2c1a-140w"), else the K2's title.
   function baseOf(file) {
@@ -66,18 +75,27 @@ var K2ChargerFile = (function () {
     if (m !== undefined) {
       if (!isObj(m)) errs.push("file.meta: not an object");
       else {
-        keys(m, "file.meta", Object.keys(META).concat(["photo"]));
+        keys(m, "file.meta", Object.keys(META).concat(["photo", "ports"]));
         Object.keys(META).forEach(function (k) { text(m, k, META[k], "file.meta"); });
         if (!m.brand || !m.model) errs.push("file.meta: brand and model are needed");
         if (typeof m.link === "string" && linkError(m.link)) errs.push("file.meta.link: " + linkError(m.link));
         if (m.photo !== undefined && m.photo !== null && (typeof m.photo !== "string" || !PHOTO.test(m.photo))) errs.push("file.meta.photo: not label.png, label.jpg or label.webp");
+        if (m.ports !== undefined && m.ports !== null && (typeof m.ports !== "string" || !PORTS_ON.test(m.ports))) errs.push("file.meta.ports: not a count (3) or ports like 2C1A");
       }
     }
     (f.lists || []).forEach(function (e, i) {
       var lm = e && e.meta, at = "lists[" + i + "].meta";
       if (lm === undefined) return;
       if (!isObj(lm)) return errs.push(at + ": not an object");
-      keys(lm, at, ["port", "other_ports"].concat(Object.keys(LIST_META)));
+      keys(lm, at, ["port", "other_ports", "variant"].concat(Object.keys(LIST_META)));
+      if (lm.variant !== undefined) {   // a re-submission's differing version / model number / link, on this list (Q2 a)
+        if (!isObj(lm.variant) || !Object.keys(lm.variant).length) errs.push(at + ".variant: not an object of version, model_no, link");
+        else {
+          keys(lm.variant, at + ".variant", VARIANT);
+          VARIANT.forEach(function (k) { text(lm.variant, k, META[k], at + ".variant"); });
+          if (typeof lm.variant.link === "string" && linkError(lm.variant.link)) errs.push(at + ".variant.link: " + linkError(lm.variant.link));
+        }
+      }
       if (lm.port !== undefined && lm.port !== null && PORTS.indexOf(lm.port) < 0) errs.push(at + ".port: not one of " + PORTS.join(", "));
       if (lm.other_ports !== undefined && lm.other_ports !== null && typeof lm.other_ports !== "boolean") errs.push(at + ".other_ports: not true or false");
       Object.keys(LIST_META).forEach(function (k) { text(lm, k, LIST_META[k], at, k === "notes"); });
@@ -105,6 +123,53 @@ var K2ChargerFile = (function () {
     });
     return out;
   }
+  // ---- each list of a charger told apart (user 2026-12-08) ---------------------------------------------------------------------
+  var SETUP = ["port", "other_ports", "other_ports_what", "cable_used", "notes"];
+  var SETUP_WORDS = "Port tested, Other ports loaded, Which other ports, Cable used or Notes";
+  // A list's setup, the variant (a re-submission's differing version / model number / link) with it: two lists with the same PDOs
+  // but another setup are two lists (user 2026-12-08, Q1 b).
+  function setupKey(e) {
+    var m = (e && e.meta) || {}, v = m.variant || null;
+    return JSON.stringify(SETUP.map(function (k) { return m[k] === undefined || m[k] === "" ? null : m[k]; })
+      .concat([v ? Object.keys(v).sort().map(function (k) { return k + "=" + v[k]; }).join(";") : null]));
+  }
+  function hasSetup(e) { return setupKey(e) !== setupKey(null); }
+  // A list given without any setup (an older export, a host export without list flags) takes the setup of its list in the folder.
+  function inheritSetup(entry, old) {
+    if (entry.meta !== undefined || !old) return entry;
+    var m = (old.lists || []).filter(function (e) { return e.meta && sameEntry(e, entry); })[0];
+    if (m) entry.meta = JSON.parse(JSON.stringify(m.meta));
+    return entry;
+  }
+  // The form's list facts fill only what a list lacks (other_ports and its "which" as one); a field the list already holds keeps its
+  // value and is named in unused. -> {file, unused: [{list, field, kept, form}]}
+  function fillListMeta(file, listMeta) {
+    var out = JSON.parse(JSON.stringify(file)), lm = compact(listMeta), unused = [];
+    out.lists.forEach(function (e, i) {
+      var m = Object.assign({}, e.meta || {});
+      var groups = [["port"], ["other_ports", "other_ports_what"], ["cable_used"], ["notes"]];
+      groups.forEach(function (g) {
+        if (!g.some(function (k) { return lm[k] !== undefined; })) return;
+        if (g.some(function (k) { return m[k] !== undefined; })) {
+          g.forEach(function (k) { if (lm[k] !== undefined && lm[k] !== m[k]) unused.push({ list: i, field: k, kept: m[k] === undefined ? null : m[k], form: lm[k] }); });
+          return;
+        }
+        g.forEach(function (k) { if (lm[k] !== undefined) m[k] = lm[k]; });
+      });
+      if (Object.keys(m).length) e.meta = m;
+    });
+    return { file: out, unused: unused };
+  }
+  // Two lists of one folder with the same setup cannot be told apart: refused when either is a submitted one (fps: their
+  // fingerprints; an older published pair alone never blocks a folder). One rule with Python (setup_clashes).
+  function setupClashes(file, fps) {
+    var ls = file.lists || [], errs = [], name = function (i) { return "list " + (i + 1) + " (card #" + ls[i].card.no + ", " + fpHex(ls[i].card.fp) + ")"; };
+    for (var i = 0; i < ls.length; i++) for (var j = i + 1; j < ls.length; j++) {
+      if (fps.indexOf(fpHex(ls[i].card.fp)) < 0 && fps.indexOf(fpHex(ls[j].card.fp)) < 0) continue;
+      if (setupKey(ls[i]) === setupKey(ls[j])) errs.push(name(i) + " and " + name(j) + " have the same test setup: give one a different " + SETUP_WORDS);
+    }
+    return errs;
+  }
   function fpHex(v) {
     if (typeof v === "number") return ("0000000" + (v >>> 0).toString(16).toUpperCase()).slice(-8);
     return String(v || "").toUpperCase();
@@ -116,10 +181,12 @@ var K2ChargerFile = (function () {
     var i = card && card.identity;
     return i && i.outcome === "ack" && typeof i.vid === "number" && typeof i.pid === "number" ? hex4(i.vid) + ":" + hex4(i.pid) : null;
   }
+  // ... and the test setup (setupKey): a list with no setup on either side matches by PDOs + identity alone.
   function sameEntry(a, b) {
     if (fpHex(a.card.fp) !== fpHex(b.card.fp)) return false;
     var x = identKey(a.card), y = identKey(b.card);
-    return !x || !y || x === y;
+    if (x && y && x !== y) return false;
+    return !hasSetup(a) || !hasSetup(b) || setupKey(a) === setupKey(b);
   }
   // The errors of a card's identity ([] = ok; null / absent: an older card). One rule with tools/report_card.py ident_errors.
   function identErrors(ident, at) {
@@ -411,7 +478,8 @@ var K2ChargerFile = (function () {
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
-           metaErrors: metaErrors, applyMeta: applyMeta };
+           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
+           SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes, setupKey: setupKey, inheritSetup: inheritSetup };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;

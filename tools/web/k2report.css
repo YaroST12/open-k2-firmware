@@ -80,7 +80,7 @@
 .r-ofw { grid-template-columns: 44px 100px 110px 120px 80px minmax(0, 1fr) 100px; }
 .r-ofn { grid-template-columns: 36px 100px minmax(0, 1fr); }
 /* the fixed columns fit their widest value (ch: the table's monospace); tallies and long names wrap between whole counts */
-.r-chw { grid-template-columns: minmax(12ch, 1.2fr) calc(9ch + 16px) calc(6ch + 16px) calc(5ch + 16px) minmax(0, 1fr) minmax(0, 1fr) calc(10ch + 16px) minmax(calc(14ch + 16px), auto); }
+.r-chw { grid-template-columns: minmax(12ch, 1.2fr) calc(9ch + 16px) calc(6ch + 16px) calc(5ch + 16px) minmax(calc(15ch + 16px), 1fr) minmax(calc(15ch + 16px), 1fr) calc(10ch + 16px) minmax(calc(14ch + 16px), auto); }
 .r-chw > .r-td, .r-chw > .r-th { white-space: normal; }
 .r-chw > .r-t0 { overflow-wrap: anywhere; }
 /* VID:PID, PD, best offer, exported, firmware stay one line: the clip check sees a column too narrow */
@@ -146,6 +146,7 @@
 .r-msg { min-height: 32px; display: flex; align-items: center; padding: 0 12px; font-size: 14px; }
 .r-msg.r-bad { background: var(--k-error-t); color: var(--k-ink); }
 .r-msg.r-good { background: var(--k-ok-t); color: var(--k-ok); }
+.r-hw { padding: 6px 12px; font-size: 12px; line-height: 1.4; color: var(--k-dim); white-space: normal; }
 .r-welcome { padding: 10px 12px; font-size: 14px; line-height: 1.45; color: var(--k-ink); white-space: normal; }
 .r-foot { padding: 10px 12px; font-size: 12px; color: var(--k-dim); line-height: 1.45; }
 .r-foot a { color: var(--k-focus); }

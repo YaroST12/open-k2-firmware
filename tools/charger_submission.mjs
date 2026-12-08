@@ -8,7 +8,11 @@
 // The form's fields (brand, model, port, cable...: what the K2 cannot know) go into the file (chargerfile.js applyMeta: the charger's
 // meta from the newest approved submission, the list fields to the lists it brings); a label photo (a GitHub image upload, PNG /
 // JPEG / WebP by its bytes, at most 2 MB) is stored as label.<ext> beside it. The preview's sha256 covers the file, the fields and
-// the photo, so an edit after the preview needs a new one.
+// the photo, so an edit after the preview needs a new one. A submission that brings nothing new (the published lists and facts,
+// export dates aside) is labelled "duplicate" by its preview (an edit that brings something removes it); its approval commits
+// nothing and leaves the issue open. Against a published charger the form's facts never clear one: an empty field keeps the old
+// value, a published empty field is filled, a new Version with a differing model number / link goes on the lists as a variant;
+// another brand / model spelling, port count or label photo is refused. The preview names every difference.
 // The issue text and the file are untrusted: read from $GITHUB_EVENT_PATH, never passed to a shell, every value in a comment sits
 // in a code span. Usage: node tools/charger_submission.mjs preview|commit
 import { createRequire } from "node:module";
@@ -22,9 +26,9 @@ const require = createRequire(import.meta.url);
 const F = require("./web/chargerfile.js");
 const R = require("./web/k2report.js");
 
-export const LABEL = "charger-submission", APPROVED = "approved", MAX_BYTES = 512 * 1024, BOT = "github-actions[bot]";
+export const LABEL = "charger-submission", APPROVED = "approved", DUPLICATE = "duplicate", MAX_BYTES = 512 * 1024, BOT = "github-actions[bot]";
 export const PHOTO_MAX = F.PHOTO_MAX;
-const MARK = "<!-- k2-charger-preview ", DATA = "docs/charger-tests";
+const MARK = "<!-- k2-charger-preview ", DATA = "docs/charger-tests", SITE = "https://yarost12.github.io/open-k2-firmware/chargers/";
 
 // The attachment links in an issue body: the current form (github.com/user-attachments/files/<id>/<name>) and the older
 // one (github.com/<owner>/<repo>/files/<id>/<name>, this repo only).
@@ -40,7 +44,7 @@ export function attachments(body, repo) {
 
 // ---- the issue form (.github/ISSUE_TEMPLATE/add-charger.yml): GitHub writes each field as "### <label>", a blank line, the value;
 // an empty optional field reads "_No response_" -----------------------------------------------------------------------------------
-export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Model name"], ["model_no", "Model number"],
+export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Model name"], ["ports", "Ports on the charger"], ["model_no", "Model number"],
   ["version", "Hardware / firmware version"], ["port", "Port tested"], ["other_ports", "Other ports loaded during the test"],
   ["other_ports_what", "Which other ports, and what was on them"], ["cable_used", "Cable used"], ["link", "Link"], ["photo", "Label photo"],
   ["notes", "Notes"]];
@@ -64,10 +68,10 @@ const IMAGE = /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f]{8}-[0-9
 // The form's fields as the file's facts: {meta, listMeta, photo (the image URL or null), errors}; messages name the form's labels.
 export function formFacts(form) {
   const f = form.fields, errors = form.errors.slice();
-  for (const k of ["brand", "model", "port", "other_ports"]) if (!f[k]) errors.push(LABEL_OF[k] + ": required");
+  for (const k of ["brand", "model", "ports", "port", "other_ports"]) if (!f[k]) errors.push(LABEL_OF[k] + ": required");
   const other = f.other_ports;
   if (other && other !== "No" && other !== "Yes") errors.push(LABEL_OF.other_ports + ": not No or Yes");
-  const meta = { brand: f.brand, model: f.model, model_no: f.model_no, version: f.version, link: f.link };
+  const meta = { brand: f.brand, model: f.model, ports: F.portsNorm(f.ports), model_no: f.model_no, version: f.version, link: f.link };
   const listMeta = { port: f.port, other_ports: other === "Yes" ? true : other === "No" ? false : undefined, other_ports_what: f.other_ports_what,
                      cable_used: f.cable_used, notes: f.notes };
   const imgs = [...new Set(String(f.photo || "").match(IMAGE) || [])];
@@ -91,7 +95,10 @@ export function code(v, n = 80) {
 }
 
 const clone = (v) => JSON.parse(JSON.stringify(v));   // K2Report annotates the objects it draws
-function tally(t) { return t ? (t.pass || 0) + " pass, " + (t.fail || 0) + " fail, " + (t.skip || 0) + " skip" : "not run"; }
+function tally(t, unit) {
+  const n = t ? t.pass || 0 : 0;
+  return t ? n + " " + unit + (n === 1 ? "" : "s") + " pass, " + (t.fail || 0) + " fail, " + (t.skip || 0) + " skip" : "not run";
+}
 function cableText(c) {
   if (!c || !c.kind) return "unknown";
   const f = [c.kind];
@@ -121,7 +128,8 @@ export function check(buf, root, facts = null, photo = null) {
   try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: pre.concat(["the attachment is not JSON"]) }; }
   const errors = pre.concat(F.validate(sub));
   if (errors.length) return { ok: false, sha, errors };
-  if (facts) sub = F.applyMeta(sub, facts.meta, facts.listMeta, true);
+  // the charger's facts from the form; the list facts fill only what a list lacks (the dashboard's Publish asks each list's setup)
+  if (facts) sub = F.applyMeta(sub, facts.meta, null, true);
   try { return merged(sub, sha, root, facts, photo, fileSha); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
 }
 function merged(sub, sha, root, facts, photo, fileSha) {
@@ -138,6 +146,18 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   let at;
   try { at = F.place(sub.lists[0], base, read, all, sub.meta); } catch (e) { if (!e.refused) throw e; return { ok: false, sha, errors: [e.message] }; }
   const slug = at.slug, dest = path.join(root, DATA, slug, F.FILE);
+  const oldPhoto0 = at.old && at.old.meta && at.old.meta.photo;
+  const oldPhotoBuf = oldPhoto0 && existsSync(path.join(root, DATA, slug, oldPhoto0)) ? readFileSync(path.join(root, DATA, slug, oldPhoto0)) : null;
+  // a re-submission against the published charger's facts (Q2 a): empty fields keep the old values, a published empty field is filled,
+  // a differing version / model number / link goes on the lists as a variant when the version is new, anything else is refused
+  const pd = at.old && facts ? publishedDiff(at.old, facts.meta, photo, oldPhotoBuf) : null;
+  if (pd && pd.errors.length) return { ok: false, sha, errors: pd.errors };
+  if (pd && pd.variant) sub.lists.forEach((e) => { e.meta = Object.assign({}, e.meta || {}, { variant: pd.variant }); });
+  // each list's setup: its own (the dashboard asks it), the form filling what it lacks; a list still without one takes its list's in
+  // the folder. Another setup is another list (Q1 b).
+  let unused = [];
+  if (facts) { const fl = F.fillListMeta(sub, facts.listMeta); sub = fl.file; unused = fl.unused; }
+  sub.lists.forEach((e) => F.inheritSetup(e, at.old));
   let file = at.old;
   const actions = [];
   try {
@@ -146,15 +166,61 @@ function merged(sub, sha, root, facts, photo, fileSha) {
     if (!e.refused) throw e;
     return { ok: false, sha, errors: [DATA + "/" + slug + ": " + e.message] };
   }
+  const clash = F.setupClashes(file, sub.lists.map((e) => F.fpHex(e.card.fp)));
+  if (clash.length) return { ok: false, sha, errors: clash.map((x) => DATA + "/" + slug + ": " + x) };
   const oldPhoto = file.meta && file.meta.photo, oldName = at.old && at.old.meta ? at.old.meta.brand + " " + at.old.meta.model : null;
-  if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
-  const errs = F.validate(file);
+  if (pd) file = Object.assign({}, file, { meta: Object.assign({}, pd.meta, photo && !pd.meta.photo ? { photo: "label." + photo.type } : {}) });
+  else if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
+  const errs = F.validate(file).concat(facts ? F.submitErrors(file) : []);
   if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
+  // nothing new (user 2026-12-08): the published file again, the export dates aside, and no other label photo
+  const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+  const bare = (f) => JSON.stringify(canon(Object.assign({}, f, { lists: f.lists.map((e) => Object.assign({}, e, { exported: null })) })));
+  const nothing = !!at.old && bare(file) === bare(at.old) && (!photo || (oldPhotoBuf !== null && hash(oldPhotoBuf) === photo.sha));
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
   catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, fileSha, slug, base, why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
+  return { ok: true, sha, fileSha, slug, base, nothing, unused, diff: pd ? pd.lines : [], why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
            dropPhoto: photo && oldPhoto && oldPhoto !== "label." + photo.type ? oldPhoto : null };
+}
+
+// The form's charger facts against the published file's: {meta (the published, its empty fields filled), variant (or null), lines (every
+// difference in words), errors}. Brand and model spelling, ports and the label photo must match (or the published one be empty); a
+// differing version / model number / link becomes this submission's variant when its Version is one no published list has.
+const NAMES = { brand: "Brand", model: "Model name", ports: "Ports on the charger", model_no: "Model number", version: "Hardware / firmware version", link: "Link" };
+function publishedDiff(old, form, photo, oldPhotoBuf) {
+  const om = old.meta || {}, fm = Object.fromEntries(Object.entries(form || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+  const meta = Object.assign({}, om), lines = [], errors = [], vary = {}, fills = [];
+  for (const k of ["brand", "model", "ports", "model_no", "version", "link"]) {
+    if (fm[k] === undefined) continue;
+    if (om[k] === undefined) { meta[k] = fm[k]; if (Object.keys(om).length) fills.push([k, NAMES[k] + " " + code(fm[k]) + ": the published charger has none, filled in"]); continue; }
+    if (fm[k] === om[k]) continue;
+    if (F.VARIANT.includes(k)) { vary[k] = [fm[k], om[k]]; lines.push(NAMES[k] + " " + code(fm[k]) + " differs from the published " + code(om[k])); continue; }
+    lines.push(NAMES[k] + " " + code(fm[k]) + " differs from the published " + code(om[k]));
+    errors.push(NAMES[k] + ": " + JSON.stringify(fm[k]) + " differs from the published " + JSON.stringify(om[k]) + ": use the published value or edit by hand");
+  }
+  if (photo && oldPhotoBuf && hash(oldPhotoBuf) !== photo.sha) {
+    lines.push("Label photo differs from the published one");
+    errors.push("Label photo: differs from the published one: leave it empty or edit by hand");
+  }
+  let variant = null;
+  if (Object.keys(vary).length) {
+    const versions = [om.version].concat((old.lists || []).map((e) => e.meta && e.meta.variant && e.meta.variant.version)).filter(Boolean);
+    const want = {};
+    for (const k of F.VARIANT) if (vary[k] !== undefined || (k === "version" && fm.version)) want[k] = fm[k];
+    const same = (old.lists || []).map((e) => e.meta && e.meta.variant).filter((v) => v && JSON.stringify(F.VARIANT.map((k) => v[k])) === JSON.stringify(F.VARIANT.map((k) => want[k])))[0];
+    if (same || (fm.version && !versions.includes(fm.version))) {   // a published variant again (another list, a refresh), or a new one
+      variant = Object.assign({}, same || want);
+      for (const k of F.VARIANT) if (om[k] === undefined) delete meta[k]; else meta[k] = om[k];   // the charger's own facts unchanged
+      lines.push("Kept on the submitted lists as a variant (the charger's facts unchanged): " + Object.entries(variant).map(([k, v]) => NAMES[k] + " " + code(v)).join(", "));
+    } else {
+      errors.push("Differs from the published charger (" + Object.keys(vary).map((k) => NAMES[k] + " " + JSON.stringify(vary[k][0]) + ", published " + JSON.stringify(vary[k][1])).join("; ") +
+                  "): another hardware needs a Version no published list has" +
+                  (versions.length ? " (published: " + versions.join(", ") + ")" : "") + "; else leave the field empty or edit by hand");
+    }
+  }
+  fills.forEach(([k, l]) => { if (!variant || !F.VARIANT.includes(k)) lines.unshift(l); });
+  return { meta, variant, lines, errors };
 }
 
 // The charger's Discover Identity in one line: "2B01:0020 XID 291 bcd 0100 power brick", or its outcome; older files have none.
@@ -167,36 +233,48 @@ function identText(i) {
           i.bcd !== null ? "bcd " + h(i.bcd) : "", i.dfp || i.ufp || ""].filter(Boolean).join(" ");
 }
 
+const FIELD = { port: "Port tested", other_ports: "Other ports loaded", other_ports_what: "Which other ports", cable_used: "Cable used", notes: "Notes" };
+function setupText(m) {
+  m = m || {};
+  return [m.port ? "port " + code(m.port) : "port not given", m.other_ports === true ? "other ports loaded, " + code(m.other_ports_what) : m.other_ports === false ? "other ports idle" : "other ports not given",
+          "cable " + (m.cable_used ? code(m.cable_used, 160) : "not given"), "notes " + (m.notes ? code(m.notes, 400) : "none")].join(", ");
+}
 export function previewBody(c) {
   if (!c.ok) {
-    return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 160)).join("\n") +
+    return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 300)).join("\n") +
       "\n\nAttach a file saved by the dashboard's Publish button (edit the issue to replace it).";
   }
-  const row = c.row, e0 = c.sub.lists[0], m = (c.facts && c.facts.meta) || {}, lm = (c.facts && c.facts.listMeta) || {};
+  const row = c.row, e0 = c.sub.lists[0], m = (c.facts && c.facts.meta) || {};
   const opt = (v, n) => (v ? code(v, n) : "none");
   const facts = c.facts ? [
-    "Brand: " + code(m.brand), "Model: " + code(m.model), "Model number: " + opt(m.model_no), "Version: " + opt(m.version), "Link: " + opt(m.link, 200),
-    "Port tested: " + code(lm.port), "Other ports: " + (lm.other_ports ? "loaded, " + code(lm.other_ports_what) : "idle"),
-    "Cable used: " + opt(lm.cable_used, 160), "Notes: " + opt(lm.notes, 400),
+    "Brand: " + code(m.brand), "Model: " + code(m.model), "Ports on the charger: " + code(m.ports), "Model number: " + opt(m.model_no), "Version: " + opt(m.version), "Link: " + opt(m.link, 200),
     "Label photo: " + (c.photo ? code(c.photo.type + ", " + Math.round(c.photo.buf.length / 1024) + " KB") + " as " + code("label." + c.photo.type) + ", sha256 " + code(c.photo.sha, 64) : "none"),
   ] : [];
+  if (c.nothing) {
+    return MARK + "sha256=" + c.sha + " -->\n**Nothing new: already published.** " + code(DATA + "/" + c.slug + "/" + F.FILE) + " holds these lists and facts" +
+      " (only the export dates differ, if anything): " + SITE + "?c=" + c.slug + "\n\nLabelled " + code(DUPLICATE) + "; approving it commits nothing. Edit the issue" +
+      " (another list, a changed fact) for a new preview.";
+  }
   const act = c.actions.map((a) => (a.kind === "new" ? "new file" : (a.kind === "add" ? "adds list " : "replaces list ") + code(a.fp))).join("; ");
   return MARK + "sha256=" + c.sha + " -->\n**Charger file preview**\n\n" + [
     "Charger: " + code(row.name),
     ...facts,
+    ...c.sub.lists.map((e) => "Setup of card #" + e.card.no + " " + code(F.fpHex(e.card.fp)) + ": " + setupText(e.meta)),
+    ...(c.unused || []).map((u) => "Form value not used: card #" + c.sub.lists[u.list].card.no + " keeps " + (FIELD[u.field] || u.field) + " " + code(u.kept === null ? "not given" : u.kept) +
+                                    " from the file (the form says " + code(u.form) + ")"),
     "VID:PID: " + code(row.id || "unknown"),
     "Lists: " + c.sub.lists.length + " (" + c.sub.lists.map((e) => code((e.card.list ? e.card.list.cls + " " + e.card.list.w + "W " : "") + F.fpHex(e.card.fp))).join(", ") + ")",
     "PD revision: " + code(row.rev || "unknown"),
     "Max offer: " + code(row.w ? row.w + " W" : "unknown"),
-    "Charger test: " + code(tally(row.test)),
-    "PD Spec: " + code(tally(row.spec)),
+    "Charger test: " + code(tally(row.test, "step")),
+    "PD Spec: " + code(tally(row.spec, "check")),
     "Firmware: " + code(row.fw || "unknown"),
     "Cable seen: " + code(cableText(e0.card.cable_seen)),
     "Exported: " + code(row.exported),
     "Charger identity: " + code(identText(e0.card.identity)),
     "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + " (" + c.why + ")",
     ...(c.warn ? ["Warning: " + code(c.warn)] : []),
-    ...(c.facts && c.oldName && c.oldName !== m.brand + " " + m.model ? ["Renames the charger: was " + code(c.oldName)] : []),
+    ...(c.diff || []).map((l) => "Published facts: " + l),
     "File sha256: " + code(c.fileSha || c.sha, 64),
   ].map((l) => "- " + l).join("\n") + "\n\nA maintainer publishes it by adding the " + code(APPROVED) + " label.";
 }
@@ -280,7 +358,14 @@ export async function run(w) {
     }
     if (buf && !c) c = check(buf, w.root, facts, photo);
   }
-  if (w.mode !== "commit") { await say(previewBody(c)); return { preview: c.ok, errors: c.errors || [] }; }
+  if (w.mode !== "commit") {
+    await say(previewBody(c));
+    // the duplicate label follows the newest preview: on for nothing new, off again after an edit that brings something
+    const dup = !!(c.ok && c.nothing);
+    if (dup && !labels.includes(DUPLICATE)) await w.api("POST", "/issues/" + no + "/labels", { labels: [DUPLICATE] });
+    if (!dup && labels.includes(DUPLICATE)) await w.api("DELETE", "/issues/" + no + "/labels/" + DUPLICATE);
+    return { preview: c.ok, errors: c.errors || [], duplicate: dup };
+  }
 
   const want = approvedSha(await allComments(w.api, no));
   if (!c.ok || !want || c.sha !== want) {
@@ -295,6 +380,10 @@ export async function run(w) {
     await w.git(["checkout", "--quiet", "-B", "main", "origin/main"]);
     const m = check(buf, w.root, facts, photo);
     if (!m.ok) { await say(previewBody(m)); return { committed: false }; }
+    if (m.nothing) {   // a duplicate: nothing to commit, the issue stays open for the maintainer
+      await say("Nothing committed: " + code(DATA + "/" + m.slug + "/" + F.FILE) + " already holds these lists and facts (" + SITE + "?c=" + m.slug + ").");
+      return { committed: false, duplicate: true };
+    }
     const rel = DATA + "/" + m.slug + "/" + F.FILE, paths = [rel];
     mkdirSync(path.dirname(m.dest), { recursive: true });
     writeFileSync(m.dest, JSON.stringify(m.file, null, 1) + "\n");
@@ -305,7 +394,7 @@ export async function run(w) {
       if (m.dropPhoto) { const dr = DATA + "/" + m.slug + "/" + m.dropPhoto; await w.git(["rm", "--quiet", "--ignore-unmatch", "--", dr]); paths.push(dr); }
     }
     await w.git(["add", "--", ...paths.filter((p) => existsSync(path.join(w.root, p)))]);
-    if (!(await w.git(["status", "--porcelain", "--", ...paths]))) { await say("Already published: " + code(rel) + " holds this file."); done = "same"; break; }
+    if (!(await w.git(["status", "--porcelain", "--", ...paths]))) { await say("Nothing committed: " + code(rel) + " already holds this file."); return { committed: false, duplicate: true }; }
     await w.git(["-c", "user.name=" + BOT, "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                  "commit", "--quiet", "-m", "charger: publish " + m.slug + " (#" + no + ")", "--", ...paths]);
     try { await w.git(["push", "--quiet", "origin", "HEAD:main"]); }
@@ -319,7 +408,7 @@ export async function run(w) {
     done = sha;
   }
   await w.api("PATCH", "/issues/" + no, { state: "closed", state_reason: "completed" });
-  return { committed: done !== "same", sha: done };
+  return { committed: true, sha: done };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

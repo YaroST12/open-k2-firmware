@@ -5,7 +5,7 @@
 /chargers/ page.
 
     python3 tools/charger_export.py <card no> [--slug baseus-140w] [--pdspec auto|yes|no] [--force]
-        [--brand B --model M --model-no N --version V --link URL --photo label.png]
+        [--brand B --model M --ports 2C1A --model-no N --version V --link URL --photo label.png]
         [--port C1 --other-ports no|"A1 phone" --cable-used C --notes T] [--no-k2]
 
 A charger file holds one entry per exported PDO list (the K2 keeps one card per list: a plain cable, a 5 A cable...): "card"
@@ -17,10 +17,12 @@ never touched without --force (which starts the file over). The K2 keeps only it
 takes it when its fingerprint is this list's, yes takes it anyway; a refresh without one keeps the entry's stored run.
 
 What the K2 cannot know comes from the flags, the same fields as the "Add charger" issue form (tools/web/chargerfile.js):
-the charger's meta (brand, model, model_no, version, link, photo: label.<ext> beside the file) and this list's meta (port,
+the charger's meta (brand, model, ports, model_no, version, link, photo: label.<ext> beside the file; --ports is needed with
+--brand / --model) and this list's meta (port,
 other_ports + other_ports_what, cable_used, notes). A given flag replaces its field; the rest stay. --no-k2 writes only the
-flags into the list of card <no> in an existing file. The folder is the name: --brand + --model, the same name always the same
-folder (another folder with the same brand + model number is warned about, not merged); without them the card's title.
+flags into the list of card <no> in an existing file. The folder is the name: --brand + --model (needed, as on the form; a refresh
+of a named folder keeps its name), the same name always the same folder (another folder with the same brand + model number is
+warned about, not merged).
 """
 import argparse
 import datetime
@@ -47,6 +49,8 @@ META = {"brand": 40, "model": 80, "model_no": 40, "version": 60, "link": 300}
 LIST_META = {"other_ports_what": 160, "cable_used": 160, "notes": 400}
 PHOTO_RE = re.compile(r"^label\.(png|jpg|webp)$")
 PHOTO_MAX = 2 * 1024 * 1024
+VARIANT = ("version", "model_no", "link")
+PORTS_ON_RE = re.compile(r"^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$")   # the ports the charger has: "3" or "2C1A"
 LINK_RE = re.compile(r"^https://([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(:\d{1,5})?([/?#][^\s\"'<>`\\]*)?$")
 CTRL = re.compile(r"[\x00-\x1f\x7f]")
 CTRL_MULTI = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
@@ -75,6 +79,18 @@ def photo_type(b):
     return None
 
 
+def ports_norm(s):
+    return None if s is None else re.sub(r"\s+", "", str(s)).upper()
+
+
+def submit_errors(data):
+    """chargerfile.js submitErrors: what a new submission needs beyond meta_errors (old files without it stay valid)."""
+    m = data.get("meta") or {}
+    if not m.get("brand") or not m.get("model"):
+        return ["file.meta: brand and model are needed (the form's Brand and Model name; --brand / --model)"]
+    return [] if m.get("ports") else ["file.meta.ports: needed (the ports on the charger: 2C1A, or a count)"]
+
+
 def meta_errors(data):
     """The errors of the user's facts in a charger file ([] = ok)."""
     errs = []
@@ -96,7 +112,7 @@ def meta_errors(data):
         if not isinstance(m, dict):
             errs.append("file.meta: not an object")
         else:
-            keys(m, "file.meta", list(META) + ["photo"])
+            keys(m, "file.meta", list(META) + ["photo", "ports"])
             for k, n in META.items():
                 text(m, k, n, "file.meta")
             if not m.get("brand") or not m.get("model"):
@@ -105,6 +121,8 @@ def meta_errors(data):
                 errs.append("file.meta.link: not an https link")
             if m.get("photo") is not None and (not isinstance(m["photo"], str) or not PHOTO_RE.match(m["photo"])):
                 errs.append("file.meta.photo: not label.png, label.jpg or label.webp")
+            if m.get("ports") is not None and (not isinstance(m["ports"], str) or not PORTS_ON_RE.match(m["ports"])):
+                errs.append("file.meta.ports: not a count (3) or ports like 2C1A")
     for i, e in enumerate(data.get("lists") or ()):
         lm, at = (e or {}).get("meta"), f"lists[{i}].meta"
         if lm is None:
@@ -112,7 +130,17 @@ def meta_errors(data):
         if not isinstance(lm, dict):
             errs.append(f"{at}: not an object")
             continue
-        keys(lm, at, ["port", "other_ports"] + list(LIST_META))
+        keys(lm, at, ["port", "other_ports", "variant"] + list(LIST_META))
+        if "variant" in lm:   # a re-submission's differing version / model number / link, on this list
+            v = lm["variant"]
+            if not isinstance(v, dict) or not v:
+                errs.append(f"{at}.variant: not an object of version, model_no, link")
+            else:
+                keys(v, f"{at}.variant", list(VARIANT))
+                for k in VARIANT:
+                    text(v, k, META[k], f"{at}.variant")
+                if isinstance(v.get("link"), str) and not LINK_RE.match(v["link"]):
+                    errs.append(f"{at}.variant.link: not an https link")
         if lm.get("port") is not None and lm["port"] not in PORTS:
             errs.append(f"{at}.port: not one of {', '.join(PORTS)}")
         if lm.get("other_ports") is not None and not isinstance(lm["other_ports"], bool):
@@ -123,6 +151,46 @@ def meta_errors(data):
             errs.append(f"{at}.other_ports_what: say which other ports were loaded")
         if lm.get("other_ports") is not True and lm.get("other_ports_what"):
             errs.append(f"{at}.other_ports_what: given, but other ports are not marked loaded")
+    return errs
+
+
+SETUP = ("port", "other_ports", "other_ports_what", "cable_used", "notes")
+SETUP_WORDS = "Port tested, Other ports loaded, Which other ports, Cable used or Notes"
+
+
+def setup_key(e):
+    """chargerfile.js setupKey: the setup fields and the variant."""
+    m = (e or {}).get("meta") or {}
+    v = m.get("variant")
+    return [None if m.get(k) in (None, "") else m[k] for k in SETUP] + [";".join(f"{k}={v[k]}" for k in sorted(v)) if v else None]
+
+
+def has_setup(e):
+    return setup_key(e) != setup_key(None)
+
+
+def inherit_setup(entry, olds):
+    """chargerfile.js inheritSetup: an entry given without any setup takes its list's setup in the folder."""
+    if "meta" in entry:
+        return entry
+    for e in olds:
+        if e.get("meta") and same_entry(e, entry):
+            entry["meta"] = json.loads(json.dumps(e["meta"]))
+            break
+    return entry
+
+
+def setup_clashes(data, fps):
+    """chargerfile.js setupClashes: two lists with the same test setup, either of them in fps (the new ones)."""
+    ls, errs = data.get("lists") or [], []
+    key = setup_key
+    name = lambda i: f"list {i + 1} (card #{ls[i]['card']['no']}, {fp_hex(ls[i]['card'].get('fp'))})"
+    for i in range(len(ls)):
+        for j in range(i + 1, len(ls)):
+            if fp_hex(ls[i]["card"].get("fp")) not in fps and fp_hex(ls[j]["card"].get("fp")) not in fps:
+                continue
+            if key(ls[i]) == key(ls[j]):
+                errs.append(f"{name(i)} and {name(j)} have the same test setup: give one a different {SETUP_WORDS}")
     return errs
 
 
@@ -217,12 +285,14 @@ class Refused(Exception):
 
 
 def same_entry(a, b):
-    """The list key within a folder (chargerfile.js sameEntry): the fingerprint and, when both chargers ACKed Discover Identity, its
-    VID:PID; a list without one (an older export) is the same list as one with it."""
+    """The list key within a folder (chargerfile.js sameEntry): the fingerprint, when both chargers ACKed Discover Identity its
+    VID:PID (a list without one, an older export, is the same list as one with it), and the test setup when both have one."""
     if fp_hex(a["card"].get("fp")) != fp_hex(b["card"].get("fp")):
         return False
     x, y = report_card.ident_key(a["card"]), report_card.ident_key(b["card"])
-    return not x or not y or x == y
+    if x and y and x != y:
+        return False
+    return not has_setup(a) or not has_setup(b) or setup_key(a) == setup_key(b)   # and the test setup (Q1 b, 2026-12-08)
 
 
 def merge(entry, path, force=False, named=False):
@@ -291,6 +361,7 @@ def build_parser():
     g.add_argument("--model-no", help="the model number printed on it")
     g.add_argument("--version", help="the hardware / firmware version printed on it")
     g.add_argument("--link", help="a storefront or maker page, https only")
+    g.add_argument("--ports", help="the ports on the charger: 2C1A (USB-C then USB-A) or a count; needed with --brand / --model")
     g.add_argument("--photo", help="a label photo (PNG, JPEG or WebP, at most 2 MB), stored as label.<ext> beside the file")
     g = p.add_argument_group("this list's test")
     g.add_argument("--port", choices=PORTS)
@@ -302,7 +373,7 @@ def build_parser():
 
 def flag_meta(a):
     """The charger meta and the list meta the flags give (None for a flag not given). --other-ports: "no" or what was loaded."""
-    meta = {"brand": a.brand, "model": a.model, "model_no": a.model_no, "version": a.version, "link": a.link}
+    meta = {"brand": a.brand, "model": a.model, "model_no": a.model_no, "version": a.version, "link": a.link, "ports": ports_norm(a.ports)}
     lm = {"port": a.port, "cable_used": a.cable_used, "notes": a.notes}
     if a.other_ports is not None:
         no = a.other_ports.strip().lower() == "no"
@@ -367,15 +438,25 @@ def main(argv=None):
     slug = a.slug or base_of(named_file)
     why = "--slug" if a.slug else "this brand + model's folder" if named else "no brand + model: the card title's folder"
     warn = model_no_warning(meta, slug, a.out_dir) if named else None
+    # the list's setup: its list's in the folder, the flags over it; another setup is another list (Q1 b)
+    dest = os.path.join(a.out_dir, slug, FILE)
+    if not a.force and os.path.isfile(dest):
+        with open(dest) as f:
+            inherit_setup(entry, json.load(f).get("lists") or [])
+    lmc = _compact(lm)
+    if lmc:
+        entry["meta"] = {**(entry.get("meta") or {}), **lmc}
+        if lmc.get("other_ports") is False:
+            entry["meta"].pop("other_ports_what", None)
     try:
-        data, kept = merge(entry, os.path.join(a.out_dir, slug, FILE), a.force, named)
+        data, kept = merge(entry, dest, a.force, named)
     except Refused as e:
         print(f"not written: {e}", file=sys.stderr)
         return 1
-    data = apply_meta(data, meta, lm, False, {fp_hex(entry["card"].get("fp"))})
+    data = apply_meta(data, meta, None, False)
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
-    errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
+    errs = meta_errors(data) + submit_errors(data) + setup_clashes(data, {fp_hex(entry["card"].get("fp"))})   # nothing written when it fails
     for i, e in enumerate(data["lists"]):
         errs += report_card.ident_errors(e["card"].get("identity"), f"lists[{i}].card.identity")
     if errs:

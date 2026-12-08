@@ -8,15 +8,19 @@ and draws each charger with the dashboard's report renderer, its lists stacked; 
 Add or refresh a list right after its charger test (and PD Spec run) on the K2. Two tools write these files, with the same rules:
 
 - **Users (no Python):** on the dashboard (k2.html, WebUSB), open the card in the Charger library and press **Publish**. It saves
-  `<slug>-card<no>.json` and opens a prefilled "Add charger" issue; drop the file into it. The charger-submission workflow
+  `<slug>-card<no>.json` (with the list's test setup it asks: port, other ports, cable, notes) and opens a prefilled "Add
+  charger" issue; drop the file into it and give the brand, model and ports on the charger. The charger-submission workflow
   comments a preview (or the errors); a maintainer's `approved` label merges it into main and the site rebuilds.
   `node tools/charger_export.mjs <saved.json>` does the same merge locally. Both use `tools/web/chargerfile.js`.
-- **Hosts and agents with a K2 on USB:** `python3 tools/charger_export.py <card no> [--slug baseus-140w]` reads the card
-  directly (`k2_remote.py cards list` gives the number). `tests/fixtures/charger_export_golden.json` pins the JS to this tool's
+- **Hosts and agents with a K2 on USB:** `python3 tools/charger_export.py <card no> --brand B --model M --ports 2C1A`
+  reads the card directly (`k2_remote.py cards list` gives the number). `tests/fixtures/charger_export_golden.json` pins the JS to this tool's
   output; `tests/test_charger_export.py` fails when the two drift (`python3 tests/charger_golden.py` rewrites it on purpose).
 
-An export replaces the entry of the same list or adds a sibling list of the same charger. Another charger with the same title
-goes to the next free `<slug>-2`, `-3`... folder (Publish and the node CLI; a later list of that charger finds its folder);
-the Python tool refuses instead: give `--slug`, or `--force` to start the folder over. The K2 keeps only its last PD Spec run:
+The folder is the brand + model (needed by both tools, as on the form). A list is its PDOs + identity + test setup: the same
+setup replaces it, another setup (port, cable, notes, a variant) adds a list; two lists with one setup are refused. Lists with
+equal results on two ports show once as "C1/C2". On the submission workflow (the CLI flags still replace charger facts), a
+re-submission never clears a published fact: a Version no list has yet goes, with its model number and link, on its lists as a
+variant; any other difference (a name spelled otherwise, model number, link, port count, label photo) is refused. A submission
+with nothing new is labelled `duplicate` and its approval commits nothing. The K2 keeps only its last PD Spec run:
 an export takes it when its fingerprint is the list's (Python: `--pdspec yes` keeps it anyway, `no` leaves it out); a
 refresh without one keeps the stored run. Preview with `make site`, then serve `build/site`.

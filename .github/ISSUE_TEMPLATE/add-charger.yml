@@ -10,7 +10,8 @@ body:
     attributes:
       value: |
         On the dashboard, open the card in the Charger library and press **Publish**: it saves the charger file and opens this form.
-        Drop that file into the box below and tell what the K2 cannot know: the charger's real name, the port you tested, the cable.
+        Drop that file into the box below and tell what the K2 cannot know: the charger's real name, its ports, the port you tested,
+        the cable. Publish asks each list's setup; the fields below fill only what the file leaves out.
         A bot checks it and comments a preview; a maintainer publishes it.
   - type: textarea
     id: file
@@ -34,6 +35,14 @@ body:
       label: Model name
       description: The product name, not what the K2 calls it.
       placeholder: EnerFill FH22 2C1A 140W
+    validations:
+      required: true
+  - type: input
+    id: ports
+    attributes:
+      label: Ports on the charger
+      description: How many ports it has, USB-C then USB-A (2C1A = two USB-C, one USB-A), or just a number.
+      placeholder: 2C1A
     validations:
       required: true
   - type: input
