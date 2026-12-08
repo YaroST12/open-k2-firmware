@@ -158,6 +158,35 @@ test("the index counts the ports the charger has (the form), its absence dim, ne
   assert.deepEqual(["2C1A", "4", "1A", "9C9A", "2A1C", "", null].map(R.portsCount), [3, 4, 1, 18, null, null, null]);
 });
 
+test("lists with truly equal results on different ports show once as C1/C2; any other difference keeps them apart", () => {
+  const b = load("baseus-140w"), two = (fix) => {
+    const f = structuredClone(b), e2 = structuredClone(f.lists[0]);
+    e2.card.no = 2; e2.meta = Object.assign({}, e2.meta, { port: "C2" }); e2.exported = "2026-12-09";
+    if (fix) fix(e2);
+    f.lists.push(e2);
+    return f;
+  };
+  const f = two((e) => { e.steps[5].measured_mv += 37; });   // a measured value differs, no verdict: equal
+  assert.deepEqual(R.equalGroups(f.lists), [[0, 1]]);
+  for (const n of [false, true]) {
+    const t = text(R.chargerHtml(f, { narrow: n }));
+    assert.match(t, /Port C1\/C2, other ports idle/);
+    assert.match(t, /Ports C1 and C2 were tested separately with equal results \(cards #1, #2\)/);
+    assert.doesNotMatch(t, /List 2/);
+    assert.match(t, /1 list, 3 ports/);
+  }
+  assert.deepEqual(R.chargerRow(f).test, R.chargerRow(b).test, "counted once");
+  assert.equal(R.chargerRow(f).exported, "2026-12-09", "the newest export of the group");
+  const apart = { "a step verdict": (e) => { e.steps[5].verdict = 3; }, "a PD Spec verdict": (e) => { e.pdspec.checks[0].verdict = "fail"; },
+                  "the notes": (e) => { e.meta.notes = "other"; }, "the same port": (e) => { e.meta.port = "C1"; e.meta.notes = "x"; },
+                  "no steps": (e) => { e.steps = null; }, "another identity": (e) => { e.card.identity = { outcome: "ack", vdos: [], vid: 1, pid: 2 }; } };
+  for (const [what, fix] of Object.entries(apart)) {
+    const g = two(fix);
+    assert.deepEqual(R.equalGroups(g.lists), [[0], [1]], what);
+    assert.match(text(R.chargerHtml(g, {})), /List 2/, what);
+  }
+});
+
 test("the empty PDO slot before EPR keeps its row, all grey", () => {
   for (const n of [false, true]) {
     const h = R.chargerHtml(load("baseus-140w"), { narrow: n }), m = /role="cell">(?:<span class="k-dim">)?7(?:<\/span>)?<\/div>((?:<div class="r-td"[^>]*>.*?<\/div>){2,6})/.exec(h);

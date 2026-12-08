@@ -7553,15 +7553,16 @@ var K2Report = (function () {
   // One index row, all read from the file: the first list's K2 title and VID:PID (or brand), its PD revision (the PD Spec run's,
   // else the card's header field), the best offer over the lists, each part's tally summed over the lists, the newest export.
   function chargerRow(f) {
-    var ls = f.lists || [], c = (ls[0] || {}).card || {}, newest = ls[0] || {}, r = { test: null, spec: null, w: 0, noSteps: 0 };
+    var all = f.lists || [], ls = equalGroups(all).map(function (g) { return all[g[0]]; });   // equal-result lists count once
+    var c = (ls[0] || {}).card || {}, newest = ls[0] || {}, r = { test: null, spec: null, w: 0, noSteps: 0 };
     ls.forEach(function (e) {
       var st = stepTally(e.steps, e.card);
       r.test = addTally(r.test, st);
       if (!st) r.noSteps++;
       r.spec = addTally(r.spec, e.pdspec ? e.pdspec.tally : null);
       r.w = Math.max(r.w, listWatts(e));
-      if ((e.exported || "") > (newest.exported || "")) newest = e;
     });
+    all.forEach(function (e) { if ((e.exported || "") > (newest.exported || "")) newest = e; });
     var nc = newest.card || {}, m = f.meta || {}, ports = m.ports || null;   // the ports the charger has (the form), never guessed from the lists
     // the user's brand + model when the file has them (the form, the host flags), else the K2's title, said so on the page
     // VID:PID: the charger's ACKed Discover Identity first (any list's), else the card's own header fields
@@ -7659,12 +7660,16 @@ var K2Report = (function () {
     return sec("Charger identity", "Discover Identity", rowsHtml(rows));
   }
   // A list's test setup as the user told it (the issue form): the port and the other ports, the cable, notes.
-  function setupHtml(lm) {
+  function setupHtml(lm, same) {
     if (!lm || !Object.keys(lm).length) return sec("Test setup", "not given", hint("No port, cable or notes were given for this list"));
+    if (same) return sec("Test setup", "ports tested separately", '<div class="r-hw">' + esc(same) + "</div>" + setupRows(lm));
+    return sec("Test setup", "as the tester told it", setupRows(lm));
+  }
+  function setupRows(lm) {
     var port = lm.port ? "Port " + lm.port : "Port not given";
     port += lm.other_ports === true ? ", other ports loaded: " + lm.other_ports_what : lm.other_ports === false ? ", other ports idle" : "";
-    return sec("Test setup", "as the tester told it", rowsHtml([{ label: "Port", value: port }, { label: "Cable used", value: lm.cable_used || "not given" }]
-      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : [])));
+    return rowsHtml([{ label: "Port", value: port }, { label: "Cable used", value: lm.cable_used || "not given" }]
+      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : []));
   }
   // The charger header: the user's model number, version, link and label photo, or that the name is the K2's own.
   function chargerHead(r, o) {
@@ -7680,19 +7685,41 @@ var K2Report = (function () {
     return out;
   }
   // One list of a charger: its offers, the charger-test report (the card, its steps and Deep block) and its PD Spec report.
-  function chargerListHtml(e, i, name, n) {
+  function chargerListHtml(e, i, name, n, same) {
     var c = Object.assign({}, e.card || {}), sp = e.pdspec || null, words = (c.list && c.list.pdos) || [], sib = e.lists || [];
     if (e.deep) c.deep = e.deep;
     if (sp) withWords(sp);   // the caps rules read the checks' words
     var w = listWatts(e);
     var out = idb("List " + (i + 1) + (c.list ? ": " + c.list.cls + " cable" : "") + (w ? ", " + w + "W" : ""),
                   ["card #" + c.no, c.level ? c.level + " run" : "", e.exported ? "exported " + e.exported : ""].filter(Boolean).join(", "));
-    out += setupHtml(e.meta);
+    out += setupHtml(e.meta, same);
     out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);
     out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
     out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
       : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
+    return out;
+  }
+  // Lists of one charger with truly equal results, tested on different ports (user 2026-12-08, the Anker IQ4 case): the same PDOs
+  // (fingerprint) and identity, the same setup but the port, the same steps in order with the same verdict (alg, PDO position, target
+  // and verdict; never the measured mV) and the same PD Spec verdict per check (or neither ran PD Spec). A list without steps is never
+  // equal to one. -> [[list index, ...], ...] in file order; a group of one is a plain list.
+  function equalKey(e) {
+    var c = e.card || {}, m = e.meta || {}, sp = e.pdspec, id = c.identity && c.identity.outcome === "ack" && c.identity.vid !== null ? hex4(c.identity.vid) + ":" + hex4(c.identity.pid || 0) : "";
+    if (!e.steps || !e.steps.length || !m.port) return null;
+    var setup = ["other_ports", "other_ports_what", "cable_used", "notes"].map(function (k) { return m[k] === undefined ? null : m[k]; });
+    var v = m.variant || null;
+    return JSON.stringify([String(c.fp || "").toUpperCase(), id, setup, v ? Object.keys(v).sort().map(function (k) { return [k, v[k]]; }) : null,
+      e.steps.map(function (s) { return [s.alg, s.pos, s.mv, s.verdict]; }), sp ? (sp.checks || []).map(function (k) { return [k.key, k.verdict]; }) : null]);
+  }
+  function equalGroups(lists) {
+    var out = [], at = {};
+    (lists || []).forEach(function (e, i) {
+      var k = equalKey(e), g = k !== null && at[k] !== undefined ? out[at[k]] : null;
+      if (g && g.every(function (j) { return lists[j].meta.port !== e.meta.port; })) return g.push(i);
+      if (k !== null && at[k] === undefined) at[k] = out.length;
+      out.push([i]);
+    });
     return out;
   }
   // A charger's page: a heading, then every exported list stacked. o: {narrow, raw (the JSON's address)}.
@@ -7701,7 +7728,14 @@ var K2Report = (function () {
     var n = !!o.narrow, r = chargerRow(f);
     // the charger's own heading may wrap: a real model name is longer than a K2 title
     var out = '<div class="r-idw r-chid"><div class="r-chn1">' + esc(r.name) + '</div><div class="r-chn2">' + esc([r.meta.model_no || "", r.id, r.rev, r.w ? "best " + r.w + "W" : "", r.lists + (r.lists === 1 ? " list" : " lists"), portsText(r.ports, true) || "ports not given"].filter(Boolean).join(", ")) + "</div></div>" + chargerHead(r, o);
-    (f.lists || []).forEach(function (e, i) { out += chargerListHtml(e, i, r.name, n); });
+    equalGroups(f.lists).forEach(function (g, i) {
+      var e = f.lists[g[0]];
+      if (g.length === 1) return (out += chargerListHtml(e, i, r.name, n));
+      var ls = g.map(function (j) { return f.lists[j]; }), ports = ls.map(function (x) { return x.meta.port; });
+      out += chargerListHtml(Object.assign({}, e, { meta: Object.assign({}, e.meta, { port: ports.join("/") }) }), i, r.name, n,
+        "Ports " + ports.slice(0, -1).join(", ") + " and " + ports[ports.length - 1] + " were tested separately with equal results (cards " +
+        ls.map(function (x) { return "#" + x.card.no; }).join(", ") + "): the same offers, identity, step verdicts and PD Spec verdicts. Shown once.");
+    });
     if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page.</p>';
     return out;
   }
@@ -7751,7 +7785,7 @@ var K2Report = (function () {
     cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
-    fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, portsCount: portsCount, chargersHtml: chargersHtml, chargerHtml: chargerHtml, identityHtml: identityHtml
+    fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, equalGroups: equalGroups, portsCount: portsCount, chargersHtml: chargersHtml, chargerHtml: chargerHtml, identityHtml: identityHtml
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Report;
