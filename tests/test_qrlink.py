@@ -151,6 +151,21 @@ class QrLink(unittest.TestCase):
                 self.assertNotIn("ufcs", card)
                 self.assertEqual(normalise(card), normalise(g["json"]))
 
+    def test_v16_cards_still_decode(self):
+        """tests/fixtures/qrlink_v16.tsv is frozen: links shared before format 17. Each decodes, its CRC holds, and it is the same card
+        as the current golden row of its name."""
+        old, now = load("qrlink_v16.tsv"), load()
+        self.assertEqual(len(old), 7)
+        for name, g in old.items():
+            with self.subTest(name):
+                a = q.decode_link(g["link"])["record"]
+                b = q.decode_link(now[name]["link"])["record"]
+                self.assertTrue(a.pop("_store_crc_ok"))
+                b.pop("_store_crc_ok")
+                a.pop("format", None), b.pop("format", None)
+                self.assertEqual(normalise(a), normalise(b))
+                self.assertEqual(normalise(a), normalise(g["json"]))
+
     def test_ufcs_modes_golden_carries_the_current(self):
         card = q.decode_link(load()["ufcs_modes"]["link"])["record"]
         self.assertEqual(card["ufcs"], [{"lo_mv": 3300, "hi_mv": 5500, "max_ma": 5000},

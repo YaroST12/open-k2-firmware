@@ -353,6 +353,21 @@ test("a UFCS mode with no current read is the span alone, and an unused slot end
   assert.equal(K2Card.badges(card).find((x) => x.id === "grp:UFCS").status, "up to 20V (3.3-5.5V 5A, 5-11V)");
 });
 
+// tests/fixtures/qrlink_v16.tsv is frozen: links shared before format 17 (the SCP sweep section, no payload change).
+const v16 = Object.fromEntries(readFileSync(new URL("./fixtures/qrlink_v16.tsv", import.meta.url), "utf8")
+  .split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t"))
+  .map(([name, packed, hex, link]) => [name, { link }]));
+
+test("v16 links read as the same card as today's", () => {
+  assert.equal(Object.keys(v16).length, 7);
+  for (const [name, g] of Object.entries(v16)) {
+    const a = K2Card.parseLink(g.link), b = K2Card.parseLink(golden[name].link);
+    assert.ok(a && a.card, name);
+    const strip = (c) => { const x = JSON.parse(JSON.stringify(c)); delete x.format; return x; };
+    assert.deepEqual(strip(a.card), strip(b.card), name);
+  }
+});
+
 test("v5 cards still read: no UFCS modes, the badge shows volts only", () => {
   for (const [name, g] of Object.entries(v5)) {
     const r = K2Card.parseLink(g.link);

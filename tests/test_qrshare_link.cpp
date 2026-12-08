@@ -759,6 +759,45 @@ static void test_v5_links_still_decode() {
     }
 }
 
+// The frozen v16 cards (tests/fixtures/qrlink_v16.tsv, links shared before format 17): the version '1' rows decode to a format 16
+// card whose JSON is the current golden's; the version '2' rows carry the v2 packing of that same card (format byte apart).
+static void test_v16_links_still_decode() {
+    const auto rows = read_golden("tests/fixtures/qrlink_v16.tsv");
+    CHECK_EQ(rows.size(), 7u);
+    const auto gs = goldens();
+    for (const auto& r : rows) {
+        CHECK_EQ(r.size(), 5u);
+        if (r.size() != 5) continue;
+        const Golden* g = nullptr;
+        for (const auto& x : gs) if (x.name == r[0]) g = &x;
+        CHECK(g != nullptr);
+        if (!g) continue;
+        CHECK(r[4] == g->json);   // the same card as the current row
+        Bytes rec;
+        CHECK(b64_decode(r[3].substr(lk::kBase.size() + 3), rec));
+        if (r[3][lk::kBase.size()] == lk::kVersionV2) {
+            CHECK_EQ(rec.size(), g->rec.size());   // v2: the same packing, only the format byte and the CRC moved
+            continue;
+        }
+        if (r[1] == "1") {
+            Bytes raw(qs::records::kMaxEmarker);
+            const std::size_t n = lz::decompress(rec, raw);
+            CHECK(n != lz::kError);
+            raw.resize(n == lz::kError ? 0 : n);
+            rec = raw;
+        }
+        CHECK_EQ(rec.size(), rc::kMaxRecord);
+        if (rec.size() != rc::kMaxRecord) continue;
+        rc::Card d;
+        CHECK(rc::decode_card(std::span(rec).subspan(4, rc::kPayload), d));
+        CHECK_EQ(d.format, 16u);
+        char js[rc::kJsonMax];
+        CHECK(std::string(js, rc::render_json(d, js)) == r[4]);
+        d.format = g->card.format;
+        CHECK(d == g->card);
+    }
+}
+
 int main() {
     test_base64url();
     test_text_and_refusals();
@@ -771,5 +810,6 @@ int main() {
     test_cards_are_what_the_ui_tests_say();
     test_golden();
     test_v5_links_still_decode();
+    test_v16_links_still_decode();
     return test_report("qrshare_link");
 }
