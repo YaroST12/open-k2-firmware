@@ -64,16 +64,38 @@ export async function launch(opts = {}) {
   const proc = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
     "--disable-extensions", "--remote-debugging-port=0", "--user-data-dir=" + prof, "about:blank"], { stdio: "ignore" });
   let alive = true;
-  proc.on("exit", () => { alive = false; });
+  const exited = new Promise((r) => proc.on("exit", (code, sig) => { alive = false; r("chrome exited (" + (sig || "code " + code) + ")"); }));
+  // A chrome left running keeps this test file's process alive for ever: SIGTERM, then SIGKILL, and wait for the exit
+  const stop = async () => {
+    if (alive) { let t; proc.kill(); await Promise.race([exited, new Promise((r) => { t = setTimeout(r, 5000); })]); clearTimeout(t); }
+    if (alive) { proc.kill("SIGKILL"); await exited; }
+    rmSync(prof, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });   // chrome's helpers can still be writing it
+  };
+  try {
+    return await attach(opts, prof, exited, () => alive, stop);
+  } catch (e) { await stop(); throw e; }   // a half-started chrome is reaped too, or the file never exits
+}
+
+async function attach(opts, prof, exited, alive, stop) {
+  // DevToolsActivePort: "<port>\n<ws path>", read until both lines are there (it can be seen half written). 60 s is a hang
+  // guard: a loaded machine can take over 10 s to bring chrome up.
   const portFile = path.join(prof, "DevToolsActivePort");
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  if (!existsSync(portFile)) { proc.kill(); rmSync(prof, { recursive: true, force: true }); throw new Error("chrome did not start"); }
-  const [port, wsPath] = readFileSync(portFile, "utf8").trim().split("\n");
-  const ws = new WebSocket("ws://127.0.0.1:" + port + wsPath);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("devtools socket")); });
+  let lines = [];
+  for (const t0 = Date.now(); alive() && Date.now() - t0 < 60000; await sleep(100)) {
+    lines = existsSync(portFile) ? readFileSync(portFile, "utf8").split("\n").map((s) => s.trim()) : [];
+    if (/^\d+$/.test(lines[0]) && /^\/devtools\/browser\//.test(lines[1] || "")) break;
+  }
+  if (!/^\/devtools\/browser\//.test(lines[1] || "")) throw new Error(alive() ? "chrome did not start in 60 s" : "chrome exited at start");
+  const ws = new WebSocket("ws://127.0.0.1:" + lines[0] + lines[1]);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = (e) => rej(new Error("devtools socket: " + (e.message || e.error?.message || e.type))); });
   let id = 0;
   const waiting = new Map();
   const listeners = [];
+  // Once chrome or its socket is gone, every call fails at once: a send on a closed socket is dropped without an error
+  let gone = null;
+  const drop = (why) => { gone = gone || why; for (const w of waiting.values()) w.rej(new Error(gone)); waiting.clear(); };
+  ws.onclose = () => drop("devtools socket closed");
+  exited.then(drop);
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && waiting.has(d.id)) {
@@ -82,6 +104,7 @@ export async function launch(opts = {}) {
     } else if (d.method) for (const l of listeners) l(d);
   };
   const raw = (method, params = {}, sessionId) => new Promise((res, rej) => {
+    if (gone) return rej(new Error(gone + ": " + method));
     waiting.set(++id, { res, rej });
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
@@ -98,11 +121,33 @@ export async function launch(opts = {}) {
       if (r.exceptionDetails) throw new Error("page eval: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
       return r.result.value;
     },
-    async goto(url) { await send("Page.navigate", { url }); await sleep(200); },
+    // Waits for the new document's load event (its scripts have run); a same-document (hash) navigation has no load to wait for.
+    async goto(url) {
+      let hear, timer;
+      const loaded = new Promise((res, rej) => {
+        hear = (d) => { if (d.method === "Page.loadEventFired" && d.sessionId === sessionId) res(); };
+        listeners.push(hear);
+        timer = setTimeout(() => rej(new Error("no load event for " + url)), 30000);
+      });
+      loaded.catch(() => {});
+      try {
+        const r = await send("Page.navigate", { url });
+        if (r.errorText) throw new Error("navigate " + url + ": " + r.errorText);
+        if (r.loaderId) await loaded;
+      } finally { clearTimeout(timer); listeners.splice(listeners.indexOf(hear), 1); }
+    },
+    // A condition that throws (a node not there yet, a page mid-navigation) is not met yet; the last error goes in the timeout.
+    // The time limit is a hang guard, never the check: at least 30 s, since a loaded gate (load 40-90 on 16 cores measured
+    // 2026-12-08) took over 8 s to show an IndexedDB history a quiet run shows at once.
     async until(expr, ms = 8000, what = expr) {
+      ms = Math.max(ms, 30000);
       const t0 = Date.now();
-      while (Date.now() - t0 < ms) { if (await page.eval(expr)) return; await sleep(50); }
-      throw new Error("timed out waiting for " + what);
+      let err = null;
+      while (Date.now() - t0 < ms) {
+        try { if (await page.eval(expr)) return; err = null; } catch (e) { if (/^(devtools socket closed|chrome exited)/.test(e.message)) throw e; err = e; }
+        await sleep(50);
+      }
+      throw new Error("timed out waiting for " + what + (err ? " (" + err.message + ")" : ""));
     },
     // the whole page, not just the viewport
     async shot(file, o = {}) {
@@ -118,9 +163,7 @@ export async function launch(opts = {}) {
     },
     async close() {
       try { ws.close(); } catch (e) { /* closing anyway */ }
-      if (alive) proc.kill();
-      await sleep(150);
-      rmSync(prof, { recursive: true, force: true });
+      await stop();
     },
   };
   listeners.push((d) => {

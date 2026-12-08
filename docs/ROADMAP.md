@@ -1250,6 +1250,15 @@ and the hardware check). A row leaves this list when its fix is merged and the h
   - Validate: the capture names the trigger; then a fix that keeps VBUS up, or a CHARGER_QUIRKS pattern if it is the
     source's behaviour, and a self-powered Apple run that finishes with no comeback boot in `bootinfo`.
 - ~~**Flaky host tests**~~ completed: 1feba0e; `make gate` green on every merge since.
+- ~~**Flaky browser tests**~~ completed (2026-12-08, `k2/flaky-web`): under load the node browser suites failed or hung at
+  random (test_publishpage `__fake is not defined`, test_k2pages FC VOOC check, test_chargerspage mid-navigation eval, files
+  never exiting). Causes: `goto` waited 200 ms instead of the load event; the FC test raced the status read that adds
+  the VOOC monitor switch; a half-written DevToolsActivePort (Invalid URL) or a slow chrome start (10 s cap) left chrome
+  running so the file process never exited; a chrome gone mid-file left a CDP call waiting for ever; /r/ hash-only gotos
+  read the previous report; 4-8 s wait limits ran out at load 90; the profile rm raced chrome's helpers (ENOTEMPTY).
+  `tests/support/chrome.mjs` waits on load and page state (30 s floor, a hang guard), reaps chrome on every path and fails
+  calls at once when chrome or its socket goes. Loaded (3 suites in parallel + stress, load 20-90): 8ef3e5b4 16 of 17 runs
+  failed (several files hung for ever), 172a50a9 30 of 30 passed.
 - ~~**Wrong comment**~~ completed: 8f4acaf (k2_qr.py base45 comment).
 - **Charger-test journal keeps its own row order** (2026-11-09, fixed in 5a0220f, hardware check pending): `charger_journal.hpp`
   `detail::plan_order` placed the 6 A hunt rows by its own rule when it rebuilt the steps on a resume: a third copy of the

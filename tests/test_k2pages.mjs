@@ -112,13 +112,16 @@ test("PD: the identity panel and the contract table fill", { skip }, async () =>
 test("Fast charge: QC is never offered above 12 V, VOOC has no trigger button, ENGAGE needs two presses", { skip }, async () => {
   await go("fc");
   await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 4000, "protocols");
+  // The FC status read (with the VOOC monitor state) has landed: the panels below are this visit's, not the route test's stale ones
+  await page.until(`/VOOC monitor/.test(${$("fd-body")}.textContent)`, 8000, "the FC status");
   const rows = await page.eval(`Array.prototype.map.call(${$("fc-body")}.querySelectorAll('.k-rl-row'), function (r) { return r.getAttribute('data-id'); })`);
   assert.ok(rows.includes("qc2") && rows.includes("qc3"), rows.join(","));
   assert.ok(!rows.some((r) => /vooc/i.test(r)), "no VOOC row: " + rows.join(","));
   const body = await page.eval(`${$("fc-body")}.textContent + ${$("fd-body")}.textContent`);
   assert.ok(!/(?:QC[23]?)[^.]{0,20}(?:20|24|28) ?V/i.test(await page.eval(`${$("fc-body")}.querySelector('.k-rl-row[data-id="qc2"]').textContent`)), "QC2 row mentions no level above 12 V");
   assert.match(body, /never triggers them|read only/i);
-  assert.ok(!(await page.eval("Array.prototype.some.call(document.querySelectorAll('.k-act'), function (b) { return /vooc/i.test(b.textContent + b.getAttribute('data-act')); })")));
+  // The only VOOC action is the passive monitor switch: nothing triggers VOOC
+  assert.deepEqual(await page.eval("Array.prototype.filter.call(document.querySelectorAll('.k-act'), function (b) { return /vooc/i.test(b.textContent + b.getAttribute('data-act')); }).map(function (b) { return b.getAttribute('data-act'); })"), ["voocmon"]);
   await page.eval("document.querySelector('#fc-body .k-rl-row[data-id=\"qc2\"]').click()");
   await page.until(`/ENGAGE QC2/.test(${$("fc-body")}.textContent)`, 3000, "QC2 selected");
   for (let i = 0; i < 8; i++) await page.eval("var b = document.querySelector('.k-btn[data-step=\"fc+\"]'); if (b && !b.disabled) b.click()");

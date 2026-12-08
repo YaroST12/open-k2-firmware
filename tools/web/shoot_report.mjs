@@ -42,7 +42,7 @@ async function main() {
     for (const [name, key] of Object.entries(pick)) {
       const frag = L[key].slice(L[key].indexOf("#"));
       await page.goto(srv.url + "/r/" + frag);
-      try { await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&e.innerHTML.length>0})()', 5000, name); }
+      try { await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&e.innerHTML.length>0&&document.getElementById("r-text").value===' + JSON.stringify(frag.slice(1)) + '})()', 5000, name); }
       catch (e) { console.error(name, w, await page.eval('(document.getElementById("r-problem")||{}).textContent + " | " + document.body.innerText.slice(0, 300)')); throw e; }
       await sleep(300);
       found[name + "-" + w] = await page.eval(MEASURE);

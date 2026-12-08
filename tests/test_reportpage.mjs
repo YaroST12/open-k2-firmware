@@ -61,11 +61,12 @@ test("/r/ draws golden links without layout faults and shares one history with t
       try {
         await page.size(w, 900);
         for (const key of ["fh22_full", "pdspec_v3", "emk_rows4", "pdcaps_epr"]) {
-          await page.goto(srv.url + "/r/" + L[key].slice(L[key].indexOf("#")));
-          await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&e.innerHTML.length>0})()', 6000, key);
+          await page.goto(srv.url + "/r/" + L[key].slice(L[key].indexOf("#")));   // after the first: a hash change, the old report still drawn
+          const text = L[key].slice(L[key].indexOf("#") + 1);
+          await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&e.innerHTML.length>0&&document.getElementById("r-text").value===' + JSON.stringify(text) + '})()', 6000, key);
           await sleep(200);
           assert.deepEqual(await page.eval(MEASURE), [], key + " at " + w);
-          assert.equal(await page.eval('document.getElementById("r-text").value'), L[key].slice(L[key].indexOf("#") + 1), key + " share text");
+          assert.equal(await page.eval('document.getElementById("r-text").value'), text, key + " share text");
         }
         await page.until('document.querySelectorAll("[data-item]").length >= 3', 4000, "the history list");
         assert.deepEqual(await page.eval(MEASURE), [], "history at " + w);
