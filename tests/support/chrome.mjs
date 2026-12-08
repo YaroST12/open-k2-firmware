@@ -137,7 +137,10 @@ async function attach(opts, prof, exited, alive, stop) {
       } finally { clearTimeout(timer); listeners.splice(listeners.indexOf(hear), 1); }
     },
     // A condition that throws (a node not there yet, a page mid-navigation) is not met yet; the last error goes in the timeout.
+    // The time limit is a hang guard, never the check: at least 30 s, since a loaded gate (load 40-90 on 16 cores measured
+    // 2026-12-08) took over 8 s to show an IndexedDB history a quiet run shows at once.
     async until(expr, ms = 8000, what = expr) {
+      ms = Math.max(ms, 30000);
       const t0 = Date.now();
       let err = null;
       while (Date.now() - t0 < ms) {
