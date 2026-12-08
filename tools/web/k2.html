@@ -167,7 +167,9 @@
 .k-rg { max-width: var(--k-rg-max, 640px); font-family: var(--k-font); }
 .k-rg-row { display: grid; grid-template-columns: var(--k-rg-label, 76px) minmax(0, 1fr); border-top: 1px solid var(--k-rule); }
 .k-rg-row:first-child { border-top: 0; }
-.k-rg-row.k-sec { display: grid; background: none; border-top: 2px solid var(--k-rule); }   /* not the .k-sec section box */
+.k-rg-row.k-rg-sec { border-top: 2px solid var(--k-rule); }
+.k-rg-row.k-rg-cont { border-top: 0; }   /* a unit's continuation line: same block, no rule */
+.k-rg-cont > .k-rg-cells { padding-top: 4px; }   /* clear of the bracket labels of the line above */
 .k-mk-pass { color: var(--k-ok); } .k-mk-partial { color: var(--k-caution); } .k-mk-fail { color: var(--k-error); }
 .k-rg-s { margin-left: 6px; color: var(--k-dim); }   /* the SCP sweep's "S" after the unit label, as the K2's kSweepGap + mark */
 .k-rg-label { padding: 6px 8px 0 0; text-align: right; font-size: 12px; line-height: 14px; color: var(--k-dim); white-space: nowrap;
@@ -175,7 +177,7 @@
 .k-rg-cells { display: grid; grid-template-columns: repeat(var(--k-n, 5), minmax(0, 1fr)); gap: 1px;
               width: 100%; max-width: calc(var(--k-n, 5) * var(--k-cell-max, 92px)); }
 .k-rg-cells > .k-vc { grid-row: 1; }
-.k-br { grid-row: 2; position: relative; padding: 6px 0 2px; text-align: center; font-size: 12px; line-height: 12px; color: var(--k-dim);
+.k-br { grid-row: 2; position: relative; padding: 6px 0 5px; text-align: center; font-size: 12px; line-height: 12px; color: var(--k-dim);
         white-space: nowrap; }
 .k-br::before { content: ""; position: absolute; left: 4px; right: 4px; top: 1px; height: 4px; border: 1px solid var(--k-dim); border-top: 0; }
 
@@ -711,6 +713,12 @@ main { display: grid; gap: 12px; padding: 12px 14px 28px; grid-template-columns:
 .empty { color: var(--muted); }
 .test-scroll { overflow-x: auto; }
 .test-scroll table { min-width: 520px; }
+/* the step table: values stay on one line (the box scrolls sideways on a phone); the detail line sits under its pill */
+.ct-steps td, .ct-steps th { padding-right: 8px; white-space: nowrap; }
+.ct-steps td { vertical-align: middle; padding-top: 6px; padding-bottom: 6px; }
+.ct-steps tr.ct-has-why > td { border-bottom: 0; padding-bottom: 3px; }
+.ct-steps tr.ct-why > td { padding-top: 0; padding-bottom: 8px; line-height: 16px; white-space: normal; }
+.ct-steps tr.ct-why > td > div { position: sticky; left: 0; max-width: 300px; }   /* stays in view when a phone scrolls the table sideways */
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
 .tile { background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; }
@@ -4637,12 +4645,16 @@ var K2Kit = (function () {
     return runs;
   }
   // The ResultGrid. Lines: [{label, section, cells}]. A line with a section flag starts under a 2 px rule; a line
-  // with no label continues the row above it. opts.cls adds a class to the grid (a page sizes it, the kit does not).
+  // with no label continues the row above it (no rule between them: one unit reads as one block). opts.cls adds a class
+  // to the grid (a page sizes it, the kit does not). The section class is k-rg-sec: .k-sec is the page's section box.
   function resultGridHtml(lines, opts) {
     var out = '<div class="k-rg' + (opts && opts.cls ? " " + esc(opts.cls) : "") + '">';
-    lines.forEach(function (ln) {
+    lines.forEach(function (ln, i) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
-      out += '<div class="k-rg-row' + (ln.section ? " k-sec" : "") + (runs.length ? " k-two" : "") + '">' +
+      // a wrapped line of the unit above (no label; a PD block's wrap repeats its badge); a range line (PPS/AVS cells) is its own
+      var cont = i > 0 && !ln.label && !ln.fc && !ln.mark && (!ln.kind || ln.kind === lines[i - 1].kind) &&
+        !cells.some(function (c) { return c.kind; });
+      out += '<div class="k-rg-row' + (ln.section ? " k-rg-sec" : "") + (cont ? " k-rg-cont" : "") + (runs.length ? " k-two" : "") + '">' +
         '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) :
         ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)
         : esc(ln.label || "")) + "</div>" +
@@ -14168,7 +14180,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (wasOpen) detail.open = true;
     summary.textContent = "Every step with its evidence (" + r.steps.length + ")";
     detail.appendChild(summary);
-    var scroll = el("div", undefined, "test-scroll"), table = el("table"), head = el("tr");
+    var scroll = el("div", undefined, "test-scroll"), table = el("table", undefined, "ct-steps"), head = el("tr");
     ["Unit", "Algorithm / scope", "Target", "Request setting", "Measured", "Window", "Result / reason"].forEach(function (s) { head.appendChild(el("th", s)); });
     table.appendChild(head);
     r.steps.forEach(function (s, i) {
@@ -14180,11 +14192,15 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       tr.appendChild(el("td", s.measured_mv ? volts(s.measured_mv, 3) + " V" : "—", "mono"));
       tr.appendChild(el("td", x.lo_mv ? volts(x.lo_mv, 2) + "-" + volts(x.hi_mv, 2) + " V" : "—", "mono"));
       result.appendChild(el("span", s.result.toUpperCase(), "pill " + (s.result === "pass" ? "ok" : s.result === "fail" ? "bad" : "warn")));
-      var reason = s.explanation || s.reason;
-      if (s.detail) reason += " / " + s.detail_reason;
-      if (x.mode) reason += " / mode " + x.mode;
-      if (x.after) reason += " / now " + x.after;
-      result.appendChild(el("div", reason, "note")); tr.appendChild(result); table.appendChild(tr);
+      // the detail line: only words that say something ("none" is the wire's empty reason, never shown)
+      var said = function (t) { return t && t !== "none" ? t : ""; };
+      var reason = [said(s.explanation) || said(s.reason), s.detail ? said(s.detail_reason) : "", x.mode ? "mode " + x.mode : "", x.after ? "now " + x.after : ""]
+        .filter(Boolean).join(" / ");
+      tr.appendChild(result); table.appendChild(tr);
+      if (!reason) return;
+      // the detail on a line of its own under the step, across the columns: never squeezed beside the pill
+      var why = el("tr", undefined, "ct-why"), wtd = el("td", undefined, "note");
+      wtd.colSpan = 6; wtd.appendChild(el("div", reason)); why.appendChild(el("td")); why.appendChild(wtd); table.appendChild(why); tr.className = "ct-has-why";
     });
     scroll.appendChild(table); detail.appendChild(scroll); box.appendChild(detail);
   }

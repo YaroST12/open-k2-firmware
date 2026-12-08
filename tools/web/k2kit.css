@@ -155,7 +155,9 @@
 .k-rg { max-width: var(--k-rg-max, 640px); font-family: var(--k-font); }
 .k-rg-row { display: grid; grid-template-columns: var(--k-rg-label, 76px) minmax(0, 1fr); border-top: 1px solid var(--k-rule); }
 .k-rg-row:first-child { border-top: 0; }
-.k-rg-row.k-sec { display: grid; background: none; border-top: 2px solid var(--k-rule); }   /* not the .k-sec section box */
+.k-rg-row.k-rg-sec { border-top: 2px solid var(--k-rule); }
+.k-rg-row.k-rg-cont { border-top: 0; }   /* a unit's continuation line: same block, no rule */
+.k-rg-cont > .k-rg-cells { padding-top: 4px; }   /* clear of the bracket labels of the line above */
 .k-mk-pass { color: var(--k-ok); } .k-mk-partial { color: var(--k-caution); } .k-mk-fail { color: var(--k-error); }
 .k-rg-s { margin-left: 6px; color: var(--k-dim); }   /* the SCP sweep's "S" after the unit label, as the K2's kSweepGap + mark */
 .k-rg-label { padding: 6px 8px 0 0; text-align: right; font-size: 12px; line-height: 14px; color: var(--k-dim); white-space: nowrap;
@@ -163,7 +165,7 @@
 .k-rg-cells { display: grid; grid-template-columns: repeat(var(--k-n, 5), minmax(0, 1fr)); gap: 1px;
               width: 100%; max-width: calc(var(--k-n, 5) * var(--k-cell-max, 92px)); }
 .k-rg-cells > .k-vc { grid-row: 1; }
-.k-br { grid-row: 2; position: relative; padding: 6px 0 2px; text-align: center; font-size: 12px; line-height: 12px; color: var(--k-dim);
+.k-br { grid-row: 2; position: relative; padding: 6px 0 5px; text-align: center; font-size: 12px; line-height: 12px; color: var(--k-dim);
         white-space: nowrap; }
 .k-br::before { content: ""; position: absolute; left: 4px; right: 4px; top: 1px; height: 4px; border: 1px solid var(--k-dim); border-top: 0; }
 

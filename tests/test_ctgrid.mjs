@@ -356,8 +356,17 @@ test("the grid html: label column, device verdict classes, brackets, rules, esca
   for (const k of ["k-pass", "k-fail", "k-skip", "k-running", "k-none", "k-stopped", "k-partial", "k-pending"])
     assert.ok(html.includes("k-vc " + k), k);
   assert.match(html, /class="k-rg-label">PD3\.x</);
-  assert.match(html, /k-rg-row k-sec/);
-  assert.equal((html.match(/k-rg-row k-sec/g) || []).length, 1);
+  assert.match(html, /k-rg-row k-rg-sec/);
+  assert.equal((html.match(/k-rg-row k-rg-sec/g) || []).length, 1);
+  assert.ok(!/class="[^"]*\bk-sec\b/.test(html), "the row never wears the page's .k-sec section box");
+  // a label-less line continues its unit: no rule above it; a labelled line never does
+  const two = K2Kit.resultGridHtml([{ label: "UFCS", cells: [{ verdict: "pass", label: "5V" }] }, { label: "", cells: [{ verdict: "pass", label: "11V" }] }]);
+  assert.equal((two.match(/k-rg-cont/g) || []).length, 1);
+  assert.match(two, /k-rg-row k-rg-cont"><div class="k-rg-label"><\/div>/);
+  // a PD block's wrap keeps its badge and joins it; a range line (a kind cell) under it keeps its own rule
+  const pd = K2Kit.resultGridHtml([{ label: "PD", kind: "pd", cells: [{ verdict: "pass", label: "5V" }] }, { label: "", kind: "pd", cells: [{ verdict: "pass", label: "28V" }] },
+    { label: "", kind: "pps", cells: [{ verdict: "pass", kind: "pps", label: "5-11V" }] }]);
+  assert.equal((pd.match(/k-rg-cont/g) || []).length, 1);
   assert.match(html, /class="k-br"[^>]*>3A</);                // one bracket under the four 3 A cells
   assert.equal((html.match(/class="k-br"/g) || []).length, 2);  // the PD3.x run and the 5 A of the partial chip
   assert.ok(!html.includes("<b>x</b>") && html.includes("&lt;b&gt;x&lt;/b&gt;"));
