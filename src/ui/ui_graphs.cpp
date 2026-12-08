@@ -30,7 +30,6 @@ using Band = gr::Band;
 constexpr int kBands = gr::kBands, kCols = gr::kCols;
 constexpr const char *kLabel[kBands] = {"POWER", "VBUS", "IBUS", "ENERGY"};   // k2-plain: measured by size()
 constexpr int kElChars = 5;   // hm::fmt_elapsed: never over five characters
-constexpr uint8_t kNoRow = GraphsPage::kNoRow, kUnknown = GraphsPage::kUnknown;
 
 int16_t text_px(std::string_view s) {
     K2_EXPECT_PLAIN(s);

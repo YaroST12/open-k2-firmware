@@ -375,7 +375,8 @@ K2_HOT void draw_top_readout(const Surface &s, StatusReadout mode, std::string_v
     now.flow = mode == StatusReadout::Live ? flow : Arrow::Idle;
     now.rotation = rotation;
     const std::string_view v = detail::slot_text(volts), a = detail::slot_text(amps);
-    const bool cells = ReadoutShown::set(now.volts, v) & ReadoutShown::set(now.amps, a);
+    const bool v_same = ReadoutShown::set(now.volts, v), a_same = ReadoutShown::set(now.amps, a);   // both run: each stores its cell
+    const bool cells = v_same && a_same;
     const bool delta = cells && shown.valid && mode == StatusReadout::Live && shown.mode == StatusReadout::Live &&
                        shown.rotation == rotation;
     if (!delta) {

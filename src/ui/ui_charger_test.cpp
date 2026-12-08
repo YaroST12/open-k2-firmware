@@ -68,7 +68,7 @@ uint8_t ev8(size_t v) { return static_cast<uint8_t>(std::min<size_t>(v, 255)); }
 // The families, in the default run order (docs/CHARGER_TEST_FLOW.md): OEM vendor modes by company, then USB PD, then the
 // legacy / standard D+/D- protocols. Xiaomi / Redmi has no algorithm bit of its own: its rows (the SVID 0x2717 chain row and the
 // modes it unlocks) are planned inside the PD unit, so its row follows the PD selection and cannot be toggled alone.
-constexpr int kFamHuawei = 0, kFamSamsung = 1, kFamOppo = 2, kFamXiaomi = 3, kFamPd = 4, kFamQc = 5;
+constexpr int kFamHuawei = 0, kFamSamsung = 1, kFamOppo = 2, kFamXiaomi = 3, kFamPd = 4;
 constexpr uint32_t kFamilies[] = {
     ct::bit(A::Fcp) | ct::bit(A::Scp),
     ct::bit(A::Afc),

@@ -22,7 +22,7 @@ using reg::R32;
 
 struct UsartRegs {
     R32 STS, DT, BAUDR, CTRL1, CTRL2, CTRL3;
-    static constexpr std::uint32_t STS_IDLEF = 1u << 4, STS_RDBF = 1u << 5, STS_TDBE = 1u << 7, STS_TDC = 1u << 6;
+    static constexpr std::uint32_t STS_IDLEF = 1u << 4, STS_TDBE = 1u << 7, STS_TDC = 1u << 6;
     static constexpr std::uint32_t CTRL1_REN = 1u << 2, CTRL1_TEN = 1u << 3, CTRL1_UEN = 1u << 13;
     static constexpr std::uint32_t CTRL3_DMAR = 1u << 6;
 };
@@ -31,7 +31,7 @@ struct DmaRegs {
     R32 STS, CLR;
     DmaChannel ch[7];
     static constexpr std::uint32_t CTRL_EN = 1u << 0, CTRL_CIRC = 1u << 5, CTRL_MINC = 1u << 7;
-    static constexpr std::uint32_t STS_GIF6 = 1u << 20, CLR_ALL6 = 0xFu << 20;
+    static constexpr std::uint32_t CLR_ALL6 = 0xFu << 20;
 };
 static_assert(sizeof(DmaChannel) == 0x14);
 
