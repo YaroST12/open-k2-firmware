@@ -9655,15 +9655,16 @@ var K2Card = (function () {
   function groupBadge(name, g, card) {
     var label = GROUP_NAMES[name] || name;
     var okDetail = g.detail === 14 || g.detail === 15;   // "handshake ok" / "detected": a pass with no voltage
+    var vooc = VOOC_GROUPS.indexOf(name) >= 0;   // no voltage asked (detection only): never a "5V" level
     var why = g.why || g.reason;
     var modes = name === "UFCS" && card && card.ufcs ? card.ufcs.map(ufcsModeText).join(", ") : "";
     if (g.verdict === "pass") {
-      return {id: "grp:" + name, kind: "group", tone: "pass", label: label + (g.max_mv && !okDetail ? " " + volts(g.max_mv) : ""),
-        status: okDetail ? why || "handshake ok" : g.max_mv ? "up to " + volts(g.max_mv) + (modes ? " (" + modes + ")" : "") : "passed"};
+      return {id: "grp:" + name, kind: "group", tone: "pass", label: label + (g.max_mv && !okDetail && !vooc ? " " + volts(g.max_mv) : ""),
+        status: okDetail ? why || "handshake ok" : g.max_mv && !vooc ? "up to " + volts(g.max_mv) + (modes ? " (" + modes + ")" : "") : "passed"};
     }
     if (g.verdict === "fail") {
-      if (g.max_mv) return {id: "grp:" + name, kind: "group", tone: "partial", label: label + " " + volts(g.max_mv),
-        status: (g.fail_mv ? "fails at " + volts(g.fail_mv) : why || "stopped") + (modes ? " (" + modes + ")" : "")};
+      if (g.max_mv) return {id: "grp:" + name, kind: "group", tone: "partial", label: vooc ? label : label + " " + volts(g.max_mv),
+        status: (g.fail_mv && !vooc ? "fails at " + volts(g.fail_mv) : why || "stopped") + (modes ? " (" + modes + ")" : "")};
       // never answered: not offered (grey, with the reason), the Results grid's "No reply" row
       return {id: "grp:" + name, kind: "group", tone: "skip", label: label, status: why || "not offered"};
     }

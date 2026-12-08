@@ -232,7 +232,9 @@ std::size_t render_summary(const Card& c, std::span<char> out) {
         if (r.verdict == GV::Skip) { (silent_skip(g, r) ? any_silent : any_skip) = true; continue; }
         if (r.verdict != GV::Pass && r.verdict != GV::Fail) continue;
         K2_TPUT(t, "- %s: ", group_word(g));
-        const bool handshake = r.max_mv && r.max_mv <= kHandshakeMv;
+        // the VOOC family asks no voltage (detection only): its line names no level ("5 V only", "✗ 5 V")
+        const unsigned max_mv = vooc_group(g) ? 0u : unsigned(r.max_mv), fail_mv = vooc_group(g) ? 0u : unsigned(r.fail_mv);
+        const bool handshake = max_mv && max_mv <= kHandshakeMv;
         if (light && r.verdict == GV::Pass) {
             t.put_raw(g == 0 ? std::string_view("\xE2\x9C\x93 advertised") : K2_PSV("detected"));
         } else if (group_handshake_ok(r)) {
@@ -241,15 +243,15 @@ std::size_t render_summary(const Card& c, std::span<char> out) {
             t.put("\xE2\x9C\x93 detected");
         } else if (r.verdict == GV::Pass) {
             if (handshake) t.put("\xE2\x9C\x93 5 V only");
-            else if (r.max_mv) { t.put("\xE2\x9C\x93 up to "); volts(t, r.max_mv); t.put(" V"); if (g == 0 && c.pd_ma) { t.put(", "); volts(t, c.pd_ma); t.put(" A"); } }
+            else if (max_mv) { t.put("\xE2\x9C\x93 up to "); volts(t, max_mv); t.put(" V"); if (g == 0 && c.pd_ma) { t.put(", "); volts(t, c.pd_ma); t.put(" A"); } }
             else t.put("\xE2\x9C\x93");
         } else {
             if (handshake) t.put_raw(K2_PSV("5 V only, "));
-            else if (r.max_mv) { t.put("\xE2\x9C\x93 up to "); volts(t, r.max_mv); t.put(" V, "); }
+            else if (max_mv) { t.put("\xE2\x9C\x93 up to "); volts(t, max_mv); t.put(" V, "); }
             const char* why = r.detail ? group_why(g, r) : r.reason ? ct::name(ct::Reason(r.reason)) : "";
             t.put("\xE2\x9C\x97");
-            if (r.fail_mv) { t.put(" "); volts(t, r.fail_mv); t.put(" V"); }
-            if (*why) t.put_p(r.fail_mv ? K2_P(" (%s)") : " %s", why);
+            if (fail_mv) { t.put(" "); volts(t, fail_mv); t.put(" V"); }
+            if (*why) t.put_p(fail_mv ? K2_P(" (%s)") : " %s", why);
         }
         t.put("\n");
     }

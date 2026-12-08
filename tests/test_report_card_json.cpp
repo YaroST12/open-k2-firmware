@@ -395,6 +395,14 @@ static void test_summary_folds_the_vooc_family() {
     std::array<char, rc::kJsonMax> jb;
     const std::string j(jb.data(), rc::render_json(c, jb));
     CHECK_EQ(j.find("\"SVOOC65\":") != std::string::npos, true);   // the export keeps every group
+    // No voltage asked (detection only): a plain pass or a fail never names "5 V"
+    c.group[unsigned(G::Vooc)] = {rc::GV::Pass, 5000, 0, 0};
+    const std::string p(sb.data(), rc::render_summary(c, std::span<char>(sb.data(), sb.size() - 1)));
+    CHECK_EQ(p.find("- VOOC: \xE2\x9C\x93\n") != std::string::npos, true);
+    c.group[unsigned(G::Vooc)] = {rc::GV::Fail, 0, 0, uint8_t(ct::Reason::Request)};
+    c.group[unsigned(G::Vooc)].fail_mv = 5000;
+    const std::string f(sb.data(), rc::render_summary(c, std::span<char>(sb.data(), sb.size() - 1)));
+    CHECK_EQ(f.find("- VOOC: \xE2\x9C\x97 request failed\n") != std::string::npos, true);
 }
 
 static void test_json_steps() {
