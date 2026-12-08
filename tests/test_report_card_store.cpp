@@ -1459,10 +1459,71 @@ static void test_runs_without_identity_stay_as_before() {
     s.put(a); s.put(b);
     CHECK_EQ(nums(s).size(), 2u); CHECK_EQ(side_keys(s), 0u);
     const auto t = lt(65);
-    rc::Card c = card(0x300); c.id.list = &t;         // a list without an id is not a tag
-    s.put(c);
-    CHECK_EQ(nums(s).size(), 3u); CHECK_EQ(side_keys(s), 0u);
+    rc::Card c = card(0x300); c.id.list = &t;         // a list without an id is not a tag: an untagged sidecar keeps it
+    s.put(c); CHECK_EQ(int(s.flush_tag()), 0);
+    CHECK_EQ(nums(s).size(), 3u); CHECK_EQ(side_keys(s), 1u);
     CHECK_EQ(s.entry_for(a.id), a.card_no);
+}
+
+// A charger with no stable id (Baseus 140W: VID 0x2717, PID 0, no XID; K2 2026-12-08) still keeps its PDO list: the sidecar
+// carries it with sid 0 (untagged, its own lead) and the run's provenance; a re-run replaces both.
+static rc::ListTag nine(unsigned step_mv = 2000) {
+    pd::Pdo p[9];
+    for (unsigned i = 0; i < 9; ++i) { p[i].raw = ((5000u + i * step_mv) / 50u) << 10 | 500u; p[i].max_mw = (5000u + i * step_mv) * 5u; }
+    return rc::make_list({p, 9}, 9, rc::kClsFiveA);
+}
+static void test_a_list_without_a_stable_id_is_kept() {
+    Vol v; Store& s = *v.s;
+    const auto l = nine(), l2 = nine(1000);
+    const Prov p1 = pbytes(1), p2 = pbytes(2);
+    rc::Card prev; bool had = false;
+    rc::Card c = card(0x100); c.id.list = &l;   // no sid
+    CHECK_EQ(int(s.put(c, prev, had, {}, {}, p1)), 0);
+    std::uint32_t sid = 7; rc::ListTag t;
+    CHECK_EQ(s.list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 0u); CHECK_EQ(unsigned(t.n), 9u);   // pending: from RAM
+    CHECK_EQ(int(s.flush_tag()), 0); v.reboot();
+    sid = 7; t = {};
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 0u); CHECK_EQ(unsigned(t.n), 9u); CHECK_EQ(t.same_list(l), 1);
+    CHECK_EQ(unsigned(t.cls), unsigned(rc::kClsFiveA));
+    CHECK_EQ(prov_of(*v.s, c.card_no) == p1, 1);
+    CHECK_EQ(nums(*v.s).size(), 1u);
+    // a re-run with another list replaces the sidecar
+    rc::Card c2 = card(0x100, 2); c2.id.list = &l2;
+    CHECK_EQ(int(v.s->put(c2, prev, had, {}, {}, p2)), 0); CHECK_EQ(c2.card_no, c.card_no);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(t.same_list(l2), 1); CHECK_EQ(t.same_list(l), 0);
+    CHECK_EQ(prov_of(*v.s, c.card_no) == p2, 1);
+    CHECK_EQ(side_keys(*v.s), 1u);
+    // a run that read no list keeps the stored one and takes its provenance
+    rc::Card c3 = card(0x100, 3);
+    CHECK_EQ(int(v.s->put(c3, prev, had, {}, {}, p1)), 0);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(t.same_list(l2), 1);
+    CHECK_EQ(prov_of(*v.s, c.card_no) == p1, 1);
+    // a stable id read later tags the card as before
+    rc::Card c4 = card(0x100, 4); c4.id.sid = 5; c4.id.list = &l2;
+    CHECK_EQ(int(v.s->put(c4, prev, had, {}, {}, p2)), 0);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 5u); CHECK_EQ(t.same_list(l2), 1);
+    // ...and a later run whose id was not read (sid 0, the same list) leaves the tag and the list alone, before and after the write
+    rc::Card c5 = card(0x100, 5); c5.id.list = &l2;
+    CHECK_EQ(int(v.s->put(c5, prev, had, {}, {}, p1)), 0);
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 5u);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(c.card_no, sid, t), 1); CHECK_EQ(sid, 5u); CHECK_EQ(t.same_list(l2), 1);
+    CHECK_EQ(prov_of(*v.s, c.card_no) == p1, 1);
+    // an untagged card's sidecar goes with the card
+    rc::Card d = card(0x900); d.id.list = &l;
+    CHECK_EQ(int(v.s->put(d, prev, had, {}, {}, p1)), 0); CHECK_EQ(int(v.s->flush_tag()), 0);
+    CHECK_EQ(side_keys(*v.s), 2u);
+    CHECK_EQ(int(v.s->remove(d.card_no)), 0); CHECK_EQ(side_keys(*v.s), 1u);
+    v.reboot(); CHECK_EQ(side_keys(*v.s), 1u);
+    // a staged run (the Light path) keeps its list through the merge
+    rc::Card f = card(0xB00); f.id.list = &l;
+    CHECK_EQ(int(v.s->stage(f, prev, had, {}, {}, p2)), 0);
+    CHECK_EQ(int(v.s->merge()), 0); CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(f.card_no, sid, t), 1); CHECK_EQ(sid, 0u); CHECK_EQ(t.same_list(l), 1);
+    CHECK_EQ(prov_of(*v.s, f.card_no) == p2, 1);
 }
 
 // each_row (the cards list's one pass) visits every entry once with what get() reads, the staged run file's card
@@ -1547,6 +1608,21 @@ static void test_card_behind_an_erased_run_comes_back() {
     CHECK_EQ(st.bad, 0u); CHECK_EQ(st.records, 4u);
     v.reboot();
     check(*v.s);
+    std::uint32_t sid = 0; rc::ListTag t;
+    CHECK_EQ(v.s->list_of(1, sid, t), 0);   // the 1.4.2-21 save: n = 0
+    // a deep re-run over it (same charger, still no stable id) stores the full list
+    rc::Card old;
+    CHECK_EQ(v.s->get(1, old), 1);
+    const auto l = nine();
+    rc::Card c = old; c.runs = 0; c.card_no = 0; c.id.list = &l; c.id.sid = 0;
+    rc::Card prev; bool had = false;
+    CHECK_EQ(int(v.s->put(c, prev, had, {}, {}, pbytes(3))), 0); CHECK_EQ(unsigned(c.card_no), 1u);
+    CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(1, sid, t), 1); CHECK_EQ(unsigned(t.n), 9u); CHECK_EQ(sid, 0u);
+    CHECK_EQ(prov_of(*v.s, 1) == pbytes(3), 1);
+    const auto sc2 = v.s->db().scrub(wk);
+    CHECK_EQ(int(sc2.err), 0); v.reboot();
+    CHECK_EQ(v.s->list_of(1, sid, t), 1); CHECK_EQ(unsigned(t.n), 9u);
 }
 
 int main() {
@@ -1607,5 +1683,6 @@ int main() {
     test_staged_list_is_tagged_when_it_merges();
     test_cap_eviction_takes_the_sidecar();
     test_runs_without_identity_stay_as_before();
+    test_a_list_without_a_stable_id_is_kept();
     return test_report("test_report_card_store");
 }

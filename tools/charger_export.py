@@ -50,7 +50,7 @@ def same_list(card, spec):
 
 def charger_keys(entry):
     """What names the charger of an entry: its charger id (the list sidecar's sid) and the fingerprints of its sibling lists."""
-    sid = (entry["card"].get("list") or {}).get("sid")
+    sid = (entry["card"].get("list") or {}).get("sid") or None   # 0: a list with no charger id
     fps = {fp_hex(entry["card"].get("fp"))} | {fp_hex(t["fp"]) for t in entry.get("lists") or () if t.get("fp")}
     return sid, fps - {""}
 
@@ -58,8 +58,8 @@ def charger_keys(entry):
 def sibling_lists(link, card):
     """The list sidecars (op 6) of every card that shares this card's charger id, this card's included."""
     sid = (card.get("list") or {}).get("sid")
-    if sid is None:
-        return []
+    if not sid:   # 0: no charger id, the card is its own list
+        return [dict(card["list"], no=card.get("no"))] if card.get("list") else []
     out = []
     for no in kr._card_numbers(link):
         t = card["list"] if no == card.get("no") else kr._card_tag(link, no)
