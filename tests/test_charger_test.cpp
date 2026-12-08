@@ -4993,6 +4993,13 @@ static void test_sweep_live_follows_the_row_in_flight() {
     CHECK_EQ(l.last_measured_mv(), int(l.last_set_mv()) - 150);
     // the row's range is the APDO's, clamped like the planner did: the pos-6 APDO (5-11 V) is first, 5000..11000
     CHECK_EQ(l.lo_mv == 5000u && l.hi_mv == 11000u, true);
+    {   // the remote now record carries the same point: pos = the Running view's percent, mv = the setpoint in flight
+        std::array<uint8_t, 32> b{};
+        CHECK_EQ(remote::encode_charger_test_now(b, remote::charger_test_snapshot(r)), remote::kChargerTestNowFixed);
+        CHECK_EQ(b[0], 0); CHECK_EQ(b[1], 0);
+        CHECK_EQ(int(b[2]), ctsweep::range_pct(l.lo_mv, l.hi_mv, l.set_mv));
+        CHECK_EQ(unsigned(b[3] | b[4] << 8), unsigned(l.set_mv));
+    }
     f.tick(r, 900000);
     CHECK_EQ(r.state(), ct::State::Done);
     CHECK_EQ(r.sweep_live().active, false);   // nothing is running any more

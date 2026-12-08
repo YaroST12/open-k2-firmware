@@ -364,6 +364,7 @@ var K2Proto = (function () {
 
   // 0x0B req [10]: what the Running header names right now (remote_proto.cpp encode_charger_test_now): interlude, what, pos, mv(2),
   // then the name (at most 13 characters). Inside an interlude `current` is the next unit's row; this is the screen's own point.
+  // A sweep row in flight (interlude row, mv > 0): pos = the Running view's "Sweep n%", mv = the setpoint out; older firmware sends 0.
   var CT_NOW_REQ = 10, CT_NOW_FIXED = 5, CT_NOW_NAME = 13;
   var CT_INTERLUDES = ["row", "probe", "ceiling", "spec"];
   var CT_SPEC_WHATS = ["none", "fixed", "pps", "avs", "hard-reset"];
@@ -375,8 +376,10 @@ var K2Proto = (function () {
       if (p[i] < 0x20 || p[i] > 0x7E) throw new FrameError("charger-test now name is not text");
       name += String.fromCharCode(p[i]);
     }
+    var mv = dv(p).getUint16(3, true);
     return { interlude: CT_INTERLUDES[p[0]], name: name || null,
-             spec_point: p[0] === 3 ? { what: CT_SPEC_WHATS[p[1]], pos: p[2], mv: dv(p).getUint16(3, true) } : null };
+             spec_point: p[0] === 3 ? { what: CT_SPEC_WHATS[p[1]], pos: p[2], mv: mv } : null,
+             sweep: p[0] === 0 && mv ? { pct: p[2], set_mv: mv } : null };
   }
 
   // 24 bytes: the power block. 38: + analog front end. 40: + MCU temperature. 49: + link flags and

@@ -4,7 +4,7 @@
 // Drive it from the test with page.eval("__fake.begin(rows)") / "__fake.advance(n)" / "__fake.end('done')".
 (function () {
   var P = K2Proto, R = P.K2Remote.prototype;
-  var F = window.__fake = { run: null, nextId: 41, plan: [], reads: 0, rowReads: [], rowDelayMs: 15, calls: [], cancels: 0 };
+  var F = window.__fake = { run: null, nextId: 41, plan: [], reads: 0, rowReads: [], rowDelayMs: 15, calls: [], cancels: 0, now: null };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function pendingRow(r) {
@@ -85,7 +85,9 @@
                self_supplied: false, armed_is_pick: false, cable_armed: false, legacy_units: false, rmdo: null, message: "" };
     }
     if (kind === "results") { F.reads++; var all = F.run ? shown(F.run) : []; return meta(all); }
-    return meta(null);
+    var m = meta(null);
+    if (F.now) m.now = clone(F.now);   // the 0x0B req [10] record, as a test sets it (decoded form)
+    return m;
   };
   R.chargerTestRow = async function (m, i) {
     await sleep(F.rowDelayMs);

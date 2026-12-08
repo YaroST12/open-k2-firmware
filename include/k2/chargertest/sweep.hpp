@@ -201,6 +201,14 @@ bool out_of_band(unsigned set_mv, int measured_mv);
 inline constexpr unsigned kErrOkMv = 100;
 inline constexpr unsigned kErrCautionMv = 300;
 
+// The set point's place in [lo, hi] in whole percent (0..100, clamped), -1 with no set point; a one-point range is 100. The Running
+// view's "Sweep n%" and the remote now record share it (runview::sweep_pct).
+constexpr int range_pct(int lo_mv, int hi_mv, int set_mv) {
+    if (set_mv <= 0) return -1;
+    if (hi_mv <= lo_mv || set_mv >= hi_mv) return 100;
+    return set_mv <= lo_mv ? 0 : (set_mv - lo_mv) * 100 / (hi_mv - lo_mv);
+}
+
 // The sweep row in flight, as the Running view reads it (Runner::sweep_live): the planned point range, the setpoint of the
 // Request that is out, and the last recorded point. Not a record: the view keeps nothing of its own.
 struct Live {

@@ -173,9 +173,11 @@ var CtGrid = (function () {
       var w = (s.raw_pdo || 0) >>> 0;
       return w >>> 16 ? "SCP " + milli(w & 0xFFFF) + "-" + milli(w >>> 16) + "V" : "SCP sweep";
     }
-    if (isSweep(s)) {
-      var span = pdoRange(s.raw_pdo || 0).split(" ")[0];
-      return protocolWord(s) + (span ? " " + span : "");
+    if (isSweep(s)) {   // its part of the APDO (step_label::label, ctsweep::part_range): a PPS sweep is split at 5 V ("PPS 3.3-4.9V", "PPS 5-21V")
+      var a = decodeApdo(s.raw_pdo || 0);
+      if (!a) return protocolWord(s);
+      var low = !!s.target_mv && s.target_mv < 5000, lo = low ? a.lo : Math.max(a.lo, 5000), hi = low ? Math.min(a.hi, 4900) : a.hi;
+      return protocolWord(s) + " " + (lo <= hi ? rangeText(lo, hi) : rangeText(a.lo, a.hi));
     }
     var p = params(s, prev);
     return protocolWord(s) + (p ? " " + p : "");

@@ -3522,6 +3522,25 @@ static void test_charger_test_now_wire() {
     CHECK_EQ(run(f, request(0x0B, 44, {10}), r), 1);
     check_header(r, 0x0B, 44, Status::Ok, 5 + 10);   // "Charger ID"
 
+    // A sweep row in flight: pos = the K2's "Sweep n%" (sweep_pct), mv = the setpoint whose Request is out; what stays 0 so an old
+    // decoder still reads the record. Only for a row (no interlude), and only once a setpoint is out.
+    f.test_results.sweep_live = {.active = true, .lo_mv = 3300, .hi_mv = 11000, .set_mv = 7400};
+    CHECK_EQ(run(f, request(0x0B, 46, {10}), r), 1);
+    check_header(r, 0x0B, 46, Status::Ok, 5 + 10);   // still the probe: the interlude wins, no point
+    check_bytes(r, 6, {uint8_t(IL::Probe), 0, 0, 0, 0});
+    f.test_results.interlude = 0;
+    CHECK_EQ(run(f, request(0x0B, 47, {10}), r), 1);
+    check_header(r, 0x0B, 47, Status::Ok, 5);
+    check_bytes(r, 6, {0, 0, 53, 0xE8, 0x1C});   // 53 %, 7400 mV
+    f.test_results.sweep_live.set_mv = 3300;
+    CHECK_EQ(run(f, request(0x0B, 48, {10}), r), 1);
+    check_bytes(r, 6, {0, 0, 0, 0xE4, 0x0C});    // 0 % at the low end: mv > 0 tells it from "no sweep"
+    f.test_results.sweep_live.set_mv = 0;
+    CHECK_EQ(run(f, request(0x0B, 49, {10}), r), 1);
+    check_bytes(r, 6, {0, 0, 0, 0, 0});          // no Request out yet: the K2 shows "Sweep" alone
+    f.test_results.sweep_live = {};
+    f.test_results.interlude = uint8_t(IL::Probe);
+
     std::array<uint8_t, 8> small{};
     CHECK_EQ(encode_charger_test_now(small, f.test_results), 0);   // nothing half-written when the name does not fit
 

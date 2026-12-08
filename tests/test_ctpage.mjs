@@ -6,7 +6,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { findChrome, launch, startServer, sleep } from "./support/chrome.mjs";
-import { baseus, withIndex } from "./support/ctfixture.mjs";
+import { S, baseus, withIndex } from "./support/ctfixture.mjs";
 
 const skip = findChrome() ? false : "no chrome";
 const PLAN = withIndex(baseus());
@@ -130,6 +130,36 @@ test("Cancel stops the run through the K2 and the page lands on a stopped result
   })()`);
   assert.equal(s.dots, 0);
   assert.ok(s.pass >= 3 && s.stopped >= 1, "pass " + s.pass + " unfinished " + s.stopped);
+  assert.deepEqual(page.errors, [], "no page errors");
+});
+
+test("a deep sweep row reads as the K2's Running view: the row's range, Sweep n% and the setpoint out", { skip }, async () => {
+  const before = await page.eval("__fake.run.id");
+  const PPS21 = 3248759140;   // PPS 3.3-21V 5A
+  const plan = withIndex([S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 167874860 }), S("pps", 3300, "pass", { pos: 7, pdo: PPS21, sweep: true }),
+                          S("pps", 5000, "pass", { pos: 7, pdo: PPS21, sweep: true })]);
+  await page.eval("__fake.plan = " + JSON.stringify(plan));
+  await page.eval(`${$("ctr-again")}.click()`);
+  await page.eval(`${$("ctr-start")}.click()`);
+  await page.eval(`${$("ctr-go")}.click()`);
+  await page.until(`__fake.run.id > ${before} && !${$("ctr-cancel")}.hidden`, 10000, "the sweep run live");
+  await page.eval("__fake.advance(2)");   // the upper part of the PPS sweep (5 V up) is the row under test
+  await page.eval('__fake.now = { interlude: "row", name: null, spec_point: null, sweep: { pct: 42, set_mv: 7400 } }');
+  await page.until(`/Sweep 42%/.test(${$("ctr-now")}.textContent)`, 6000, "the sweep phase");
+  const now = await text("ctr-now");
+  assert.match(now, /StepPPS 5-21V/, "the K2's step label for the part from 5 V up, never its first point: " + now);
+  assert.match(now, /PhaseSweep 42% · req 7\.40 V/, now);
+  assert.doesNotMatch(now, /pps 5\.00 V/);
+  await page.eval("__fake.now = { interlude: 'row', name: null, spec_point: null, sweep: null }");   // older firmware: no point in the record
+  await page.until(`!/42%/.test(${$("ctr-now")}.textContent)`, 6000, "the word alone");
+  assert.match(await text("ctr-now"), /PhaseSweepK2/);
+  await page.eval("__fake.now = null; __fake.run.progress = 1; __fake.run.rev++");   // the low part (3.3-4.9 V)
+  await page.until(`/StepPPS 3\.3-4\.9V/.test(${$("ctr-now")}.textContent)`, 6000, "the low part's label");
+  await page.eval("__fake.run.progress = 0; __fake.run.rev++");   // a plain row: no phase line, the step as before
+  await page.until(`/Steppd3x-fixed 5\.00 V/.test(${$("ctr-now")}.textContent)`, 6000, "a plain row");
+  assert.doesNotMatch(await text("ctr-now"), /Phase/);
+  await page.eval("__fake.end('done')");
+  await page.until(`${$("ctr-headline")}.textContent.indexOf("complete") >= 0`, 12000, "the run ends");
   assert.deepEqual(page.errors, [], "no page errors");
 });
 
