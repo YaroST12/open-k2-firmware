@@ -78,8 +78,6 @@ using detail::rebase_far_sink;
 
 namespace {
 
-constexpr std::uint8_t kIntHardSent = 1u << 3;
-
 constexpr std::uint32_t kIdleQuietMs = 50;
 
 }  // namespace

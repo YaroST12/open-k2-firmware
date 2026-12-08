@@ -62,7 +62,7 @@ Summary summarize(std::span<const int16_t> err, unsigned lo_mv) { return summari
 // A kHole cell (not measured at this depth) is skipped; the fold rule then judges neighbouring MEASURED points.
 // K2_HOT keeps this file off the cold -Oz flags and flatten inlines TrackScan::feed; the per-point state lives in locals, stored
 // once at the end (selftest sweep_sum).
-K2_HOT [[gnu::flatten]] Summary summarize(std::span<const int16_t> a, unsigned a_lo_mv, std::span<const int16_t> b, unsigned b_lo_mv) {
+[[gnu::flatten]] K2_HOT Summary summarize(std::span<const int16_t> a, unsigned a_lo_mv, std::span<const int16_t> b, unsigned b_lo_mv) {
     Summary s;
     const std::span<const int16_t> seg[2] = {a, b};
     const unsigned seg_lo[2] = {a_lo_mv, b_lo_mv};

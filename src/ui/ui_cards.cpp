@@ -35,7 +35,6 @@ inline void put_amps(StrBufBase &s, unsigned ma) { pg::put_exact_unit(s, (ma / 1
 
 // The open card: a 36 px head, then the verdict grid from kDY (cards_grid) down to the footer.
 constexpr int16_t kDY = 60;
-constexpr int kPdWhyPx = 120;                   // the PD fixed row's cause: x84 .. the right margin
 
 struct Sel { bool range; unsigned idx; };       // range: index into Card::range, else the ct::Group number
 

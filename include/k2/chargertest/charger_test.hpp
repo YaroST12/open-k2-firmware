@@ -1257,8 +1257,9 @@ private:
     uint32_t wd_wait_ms_ K2_BSS_INIT(0);
     bool plan_frozen_ K2_BSS_INIT(false);    // a restored run: the journaled rows are the plan, a later list does not replan them
     uint8_t fc_replanned_ K2_BSS_INIT(0);    // bit 0: the SCP rows follow the adapter's limits already, bit 1: the UFCS rows follow its modes
-    bool pd_skips_recorded_ = true, probe_asked_ K2_BSS_INIT(false);
-    bool pd_skips_held_ K2_BSS_INIT(false);   // record_pd_skips kept provisional EPR "not offered" rows back (the entry has not decided them yet)
+    bool pd_skips_recorded_ = true;
+    // alignas(2): pd_skips_held_ + attach_try_ stay one aligned halfword (reset_run_state clears both in one store)
+    alignas(2) bool pd_skips_held_ K2_BSS_INIT(false);   // record_pd_skips kept provisional EPR "not offered" rows back (the entry has not decided them yet)
     uint8_t attach_try_ K2_BSS_INIT(0);
     uint32_t unit_ms_ K2_BSS_INIT(0), att_ms_ K2_BSS_INIT(0);   // the unit's detach began; this attach phase began
     std::array<uint32_t, size_t(Unit::Count)> unit_time_ K2_BSS_ZERO;   // busy ms per unit this run (the end-of-run [CT] split)

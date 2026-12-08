@@ -116,6 +116,11 @@ LINK_LD = $(BUILD_DIR)/link_nohot.ld
 else
 LINK_LD = link.ld
 endif
+# lld 19 (CLANG=1) cannot link link.ld's RAM OVERLAY as written: Clang links a rewritten copy (tools/lld_script.py).
+ifeq ($(CLANG),1)
+LINK_LD_GNU := $(LINK_LD)
+LINK_LD = $(BUILD_DIR)/link_lld.ld
+endif
 
 # K2_WERROR=1 (set by `make gate`): our own sources build with -Werror; third_party never does.
 K2_WERROR ?= 0
@@ -277,7 +282,9 @@ CFLAGS += -I$(LWIP_DIR)/include -I$(TUSB_NET_DIR) -I$(LFS_DIR) -I$(QR_DIR)
 # Bare-metal C++: no exceptions, RTTI, thread-safe statics or atexit registration; no heap.
 CXXFLAGS  = $(CFLAGS) -std=c++23 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
 ifeq ($(CLANG),1)
-CXXFLAGS += -nostdinc++ -Wno-deprecated-volatile
+# -fno-c++-static-destructors: the firmware never exits; without it Clang registers g_ui's destructor with atexit,
+# which pulls newlib's exit/stdio machinery (GCC drops the empty registration itself).
+CXXFLAGS += -nostdinc++ -Wno-deprecated-volatile -fno-c++-static-destructors
 else
 CXXFLAGS += -Wno-volatile
 endif
@@ -508,6 +515,9 @@ $(BUILD_DIR)/lwip/%.o: $(LWIP_DIR)/%.c $(CFG_STAMP) | $(BUILD_DIR)
 
 $(BUILD_DIR)/link_nohot.ld: link.ld | $(BUILD_DIR)
 	@sed -e '/K2_HOT_BLOCK_BEGIN/,/K2_HOT_BLOCK_END/d' -e '/K2_HOT_FILL_BEGIN/,/K2_HOT_FILL_END/d' $< > $@
+
+$(BUILD_DIR)/link_lld.ld: $(LINK_LD_GNU) tools/lld_script.py | $(BUILD_DIR)
+	@$(PYTHON) tools/lld_script.py $< $@
 
 # The zero-wait window past the hot block is filled with the cold code the hot block calls, ranked by
 # tools/hotfill.py from this link's call graph into $(HOTFILL_LD). The list depends on the code only, not on
@@ -902,7 +912,7 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR)
+	$(DOCKER_RUN) $(DOCKER_IMG) make CLANG=$(CLANG) K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS CLANG_OPT CLANG_SIZE_FLAGS CLANG_LLD_FLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
 
 docker-flash:
 	docker run --rm --init --privileged -v $(CURDIR):/workspace -v /dev:/dev $(DOCKER_IMG) make flash
