@@ -111,6 +111,39 @@ var K2ChargerFile = (function () {
     });
     return out;
   }
+  // ---- each list of a charger told apart (user 2026-12-08) ---------------------------------------------------------------------
+  var SETUP = ["port", "other_ports", "other_ports_what", "cable_used", "notes"];
+  var SETUP_WORDS = "Port tested, Other ports loaded, Which other ports, Cable used or Notes";
+  function setupKey(e) { var m = (e && e.meta) || {}; return JSON.stringify(SETUP.map(function (k) { return m[k] === undefined || m[k] === "" ? null : m[k]; })); }
+  // The form's list facts fill only what a list lacks (other_ports and its "which" as one); a field the list already holds keeps its
+  // value and is named in unused. -> {file, unused: [{list, field, kept, form}]}
+  function fillListMeta(file, listMeta) {
+    var out = JSON.parse(JSON.stringify(file)), lm = compact(listMeta), unused = [];
+    out.lists.forEach(function (e, i) {
+      var m = Object.assign({}, e.meta || {});
+      var groups = [["port"], ["other_ports", "other_ports_what"], ["cable_used"], ["notes"]];
+      groups.forEach(function (g) {
+        if (!g.some(function (k) { return lm[k] !== undefined; })) return;
+        if (g.some(function (k) { return m[k] !== undefined; })) {
+          g.forEach(function (k) { if (lm[k] !== undefined && lm[k] !== m[k]) unused.push({ list: i, field: k, kept: m[k] === undefined ? null : m[k], form: lm[k] }); });
+          return;
+        }
+        g.forEach(function (k) { if (lm[k] !== undefined) m[k] = lm[k]; });
+      });
+      if (Object.keys(m).length) e.meta = m;
+    });
+    return { file: out, unused: unused };
+  }
+  // Two lists of one folder with the same setup cannot be told apart: refused when either is a submitted one (fps: their
+  // fingerprints; an older published pair alone never blocks a folder). One rule with Python (setup_clashes).
+  function setupClashes(file, fps) {
+    var ls = file.lists || [], errs = [], name = function (i) { return "list " + (i + 1) + " (card #" + ls[i].card.no + ", " + fpHex(ls[i].card.fp) + ")"; };
+    for (var i = 0; i < ls.length; i++) for (var j = i + 1; j < ls.length; j++) {
+      if (fps.indexOf(fpHex(ls[i].card.fp)) < 0 && fps.indexOf(fpHex(ls[j].card.fp)) < 0) continue;
+      if (setupKey(ls[i]) === setupKey(ls[j])) errs.push(name(i) + " and " + name(j) + " have the same test setup: give one a different " + SETUP_WORDS);
+    }
+    return errs;
+  }
   function fpHex(v) {
     if (typeof v === "number") return ("0000000" + (v >>> 0).toString(16).toUpperCase()).slice(-8);
     return String(v || "").toUpperCase();
@@ -417,7 +450,8 @@ var K2ChargerFile = (function () {
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
-           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors };
+           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors,
+           SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;

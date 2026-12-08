@@ -75,7 +75,7 @@ export function main(argv, out = console) {
     return 1;
   }
   file = F.applyMeta(file, Object.assign({}, a.meta, photo ? { photo: photo.name } : {}), null, false);
-  const bad = F.validate(file).concat(F.submitErrors(file));
+  const bad = F.validate(file).concat(F.submitErrors(file), F.setupClashes(file, sub.lists.map((e) => F.fpHex(e.card.fp))));
   if (bad.length) { out.error("not written: " + bad.join("; ")); return 1; }
   mkdirSync(path.dirname(dest), { recursive: true });
   if (photo) {

@@ -126,8 +126,10 @@ export function check(buf, root, facts = null, photo = null) {
   try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: pre.concat(["the attachment is not JSON"]) }; }
   const errors = pre.concat(F.validate(sub));
   if (errors.length) return { ok: false, sha, errors };
-  if (facts) sub = F.applyMeta(sub, facts.meta, facts.listMeta, true);
-  try { return merged(sub, sha, root, facts, photo, fileSha); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
+  // the charger's facts from the form; the list facts fill only what a list lacks (the dashboard's Publish asks each list's setup)
+  let unused = [];
+  if (facts) { sub = F.applyMeta(sub, facts.meta, null, true); const fl = F.fillListMeta(sub, facts.listMeta); sub = fl.file; unused = fl.unused; }
+  try { return Object.assign(merged(sub, sha, root, facts, photo, fileSha), { unused }); } catch (e) { return { ok: false, sha, errors: ["the file cannot be read: " + e.message] }; }
 }
 function merged(sub, sha, root, facts, photo, fileSha) {
   const base = F.baseOf(sub);
@@ -151,6 +153,8 @@ function merged(sub, sha, root, facts, photo, fileSha) {
     if (!e.refused) throw e;
     return { ok: false, sha, errors: [DATA + "/" + slug + ": " + e.message] };
   }
+  const clash = F.setupClashes(file, sub.lists.map((e) => F.fpHex(e.card.fp)));
+  if (clash.length) return { ok: false, sha, errors: clash.map((x) => DATA + "/" + slug + ": " + x) };
   const oldPhoto = file.meta && file.meta.photo, oldName = at.old && at.old.meta ? at.old.meta.brand + " " + at.old.meta.model : null;
   if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
   const errs = F.validate(file).concat(facts ? F.submitErrors(file) : []);
@@ -177,17 +181,21 @@ function identText(i) {
           i.bcd !== null ? "bcd " + h(i.bcd) : "", i.dfp || i.ufp || ""].filter(Boolean).join(" ");
 }
 
+const FIELD = { port: "Port tested", other_ports: "Other ports loaded", other_ports_what: "Which other ports", cable_used: "Cable used", notes: "Notes" };
+function setupText(m) {
+  m = m || {};
+  return [m.port ? "port " + code(m.port) : "port not given", m.other_ports === true ? "other ports loaded, " + code(m.other_ports_what) : m.other_ports === false ? "other ports idle" : "other ports not given",
+          "cable " + (m.cable_used ? code(m.cable_used, 160) : "not given"), "notes " + (m.notes ? code(m.notes, 400) : "none")].join(", ");
+}
 export function previewBody(c) {
   if (!c.ok) {
-    return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 160)).join("\n") +
+    return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 300)).join("\n") +
       "\n\nAttach a file saved by the dashboard's Publish button (edit the issue to replace it).";
   }
-  const row = c.row, e0 = c.sub.lists[0], m = (c.facts && c.facts.meta) || {}, lm = (c.facts && c.facts.listMeta) || {};
+  const row = c.row, e0 = c.sub.lists[0], m = (c.facts && c.facts.meta) || {};
   const opt = (v, n) => (v ? code(v, n) : "none");
   const facts = c.facts ? [
     "Brand: " + code(m.brand), "Model: " + code(m.model), "Ports on the charger: " + code(m.ports), "Model number: " + opt(m.model_no), "Version: " + opt(m.version), "Link: " + opt(m.link, 200),
-    "Port tested: " + code(lm.port), "Other ports: " + (lm.other_ports ? "loaded, " + code(lm.other_ports_what) : "idle"),
-    "Cable used: " + opt(lm.cable_used, 160), "Notes: " + opt(lm.notes, 400),
     "Label photo: " + (c.photo ? code(c.photo.type + ", " + Math.round(c.photo.buf.length / 1024) + " KB") + " as " + code("label." + c.photo.type) + ", sha256 " + code(c.photo.sha, 64) : "none"),
   ] : [];
   if (c.nothing) {
@@ -199,6 +207,9 @@ export function previewBody(c) {
   return MARK + "sha256=" + c.sha + " -->\n**Charger file preview**\n\n" + [
     "Charger: " + code(row.name),
     ...facts,
+    ...c.sub.lists.map((e) => "Setup of card #" + e.card.no + " " + code(F.fpHex(e.card.fp)) + ": " + setupText(e.meta)),
+    ...(c.unused || []).map((u) => "Form value not used: card #" + c.sub.lists[u.list].card.no + " keeps " + (FIELD[u.field] || u.field) + " " + code(u.kept === null ? "not given" : u.kept) +
+                                    " from the file (the form says " + code(u.form) + ")"),
     "VID:PID: " + code(row.id || "unknown"),
     "Lists: " + c.sub.lists.length + " (" + c.sub.lists.map((e) => code((e.card.list ? e.card.list.cls + " " + e.card.list.w + "W " : "") + F.fpHex(e.card.fp))).join(", ") + ")",
     "PD revision: " + code(row.rev || "unknown"),

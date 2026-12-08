@@ -92,6 +92,11 @@ def _golden(t, tps):
     for v in ("3", "16", "17", "2C1A", "1A", "4C", "9C9A", "2A1C", "0", "2c1a", "C", "", 3):   # the ports on the charger
         pf = {"format": 2, "meta": {"brand": "B", "model": "M", "ports": v}, "lists": [e0]}
         meta.append({"name": f"ports {v!r}", "file": pf, "errors": ce.meta_errors(pf), "submit": ce.submit_errors(pf)})
+    two = {"format": 2, "lists": [dict(e0, meta={"port": "C1"}), dict(cases[6]["entry"], meta={"port": "C1"}),
+                                  dict(cases[7]["entry"], meta={"port": "C2"})]}
+    clash = []
+    for fps in ([], [fp0], [ce.fp_hex(cases[7]["entry"]["card"]["fp"])]):
+        clash.append({"file": two, "fps": fps, "errors": ce.setup_clashes(two, set(fps))})
     meta.append({"name": "no meta: nothing to submit", "file": f0, "errors": ce.meta_errors(f0), "submit": ce.submit_errors(f0)})
     with tempfile.TemporaryDirectory() as td:   # a refresh keeps the charger's and the list's facts
         p = os.path.join(td, "x", "charger.json")
@@ -111,7 +116,7 @@ def _golden(t, tps):
             dict(good, outcome="nak"), dict(good, vdos=[1] * 7), dict(good, vdos=[-1]), dict(good, certified=1), {"outcome": "ack"}]
     checks = [{"in": o, "errors": report_card.ident_errors(o, "identity")} for o in objs]
     return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
-            "ident": ident, "ident_checks": checks}
+            "ident": ident, "ident_checks": checks, "clash": clash}
 
 
 if __name__ == "__main__":

@@ -336,7 +336,11 @@ class Facts(unittest.TestCase):
         d["lists"][0]["card"]["identity"] = dict(d["lists"][0]["card"]["identity"], vdos=[0x01800001, 0, 0x00010000], vid=1, pid=1, xid=0,
                                                   bcd=0, certified=False)
         ce.write(d, "b-m", self.out)
-        self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)
+        rc, err = self.run_main("--brand", "B", "--model", "M")   # a second list with the same (empty) setup: refused
+        self.assertEqual(rc, 1)
+        self.assertIn("list 1 (card #3, ", err)
+        self.assertIn("have the same test setup: give one a different Port tested", err)
+        self.assertEqual(self.run_main("--brand", "B", "--model", "M", "--port", "C2")[0], 0)
         self.assertEqual(len(self.load("b-m")["lists"]), 2)
 
     def test_bad_flags_write_nothing(self):

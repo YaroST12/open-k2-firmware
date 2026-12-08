@@ -17,7 +17,13 @@ import * as S from "../tools/charger_submission.mjs";
 const require = createRequire(import.meta.url);
 const F = require("../tools/web/chargerfile.js");
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const fx = (s) => readFileSync(path.join(root, "tests/fixtures/chargers", s, "charger.json"));
+// bench-100w's second list carries the setup the dashboard's Publish asks (each list of a charger told apart)
+const fx = (s) => {
+  const b = readFileSync(path.join(root, "tests/fixtures/chargers", s, "charger.json"));
+  if (s !== "bench-100w") return b;
+  const f = JSON.parse(b); f.lists[1].meta = { port: "C2", other_ports: false };
+  return Buffer.from(JSON.stringify(f));
+};
 const REPO = "owner/k2";
 const URL1 = "https://github.com/user-attachments/files/123/bench-100w-card3.json";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -87,7 +93,8 @@ test("opened: a preview comment with the facts and the file's sha256, nothing wr
   assert.equal(out.preview, true);
   const [c] = said(w);
   for (const s of ["Bench 100W", "Lists: 2", "1.4.2-3-abcd1234", "File sha256: `" + sha(buf), "docs/charger-tests/bench-100w/charger.json", "new file", "Exported: `2026-12-08`",
-                   "Brand: `Bench`", "Port tested: `C1`", "Other ports: idle", "Cable used: none", "Label photo: none"])
+                   "Brand: `Bench`", "Setup of card #3 `1A2B3C4D`: port `C1`, other ports idle, cable not given, notes none",
+                   "Setup of card #9 `0BADF009`: port `C2`, other ports idle", "Form value not used: card #9 keeps Port tested `C2` from the file (the form says `C1`)", "Label photo: none"])
     assert.ok(c.includes(s), s + " in\n" + c);
   assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")));
   assert.equal(w.calls.filter((c) => c[0] !== "POST").length, 0, "no other API call");
@@ -116,8 +123,8 @@ test("the same brand + model is one folder whatever its lists; another name its 
     e.card.name = "Desk 65W"; e.card.fp = fp; e.card.no = no; e.card.list.sid = 99; e.card.list.fp = parseInt(fp, 16); e.lists = [];
     return { format: 2, lists: [e] };
   };
-  const publish = async (f) => {
-    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(form(URL1, { brand: "Desk", model: "65W" })), sender: { login: "maint" } };
+  const publish = async (f, o = {}) => {
+    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(form(URL1, Object.assign({ brand: "Desk", model: "65W" }, o))), sender: { login: "maint" } };
     const pv = await S.run(Object.assign(w, { mode: "preview", event: Object.assign({ action: "opened" }, ev) }));
     assert.equal(pv.preview, true, said(w)[0]);
     assert.equal((await S.run(Object.assign(w, { mode: "commit", event: Object.assign({ action: "labeled", label: { name: S.APPROVED } }, ev) }))).committed, true);
@@ -127,7 +134,11 @@ test("the same brand + model is one folder whatever its lists; another name its 
   const seedFps = deskSeed().lists.map((e) => e.card.fp);
   const p1 = await publish(twin("0BADBEEF", 4));
   assert.match(p1, /- Writes: `docs\/charger-tests\/desk-65w\/charger\.json`, adds list `0BADBEEF` \(this brand \+ model's folder\)\n/);
-  const p2 = await publish(twin("0BADBEE2", 5));
+  // another list with the same setup as 0BADBEEF: refused, both named, the fields to fill said
+  const wc = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(twin("0BADBEE2", 5))) });
+  assert.equal((await S.run(Object.assign(wc, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Desk", model: "65W" })), sender: { login: "a" } } }))).preview, false);
+  assert.match(said(wc)[0], /list 2 \(card #4, 0BADBEEF\) and list 3 \(card #5, 0BADBEE2\) have the same test setup: give one a different Port tested, Other ports loaded, Which other ports, Cable used or Notes/);
+  const p2 = await publish(twin("0BADBEE2", 5), { notes: "a phone on A1" });
   assert.match(p2, /desk-65w\/charger\.json`, adds list/);
   assert.deepEqual(show("desk-65w").lists.map((e) => e.card.fp), seedFps.concat(["0BADBEEF", "0BADBEE2"]));
   assert.deepEqual(show("desk-65w").meta, { brand: "Desk", model: "65W", ports: "1C" });
@@ -157,7 +168,8 @@ test("approved: merged on the latest main, pushed, commented, closed, pages disp
   assert.deepEqual(gitIn(r.origin, ["show", "--name-only", "--format=", "main"]).split("\n"), ["docs/charger-tests/bench-100w/charger.json"]);
   assert.equal(gitIn(r.origin, ["show", "main~1:README"]), "x", "on top of the newer main");
   const pub = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/bench-100w/charger.json"]));
-  assert.deepEqual(pub, F.applyMeta(JSON.parse(buf), FACTS.meta, FACTS.list, true), "the file with the form's facts");
+  assert.deepEqual(pub, F.fillListMeta(F.applyMeta(JSON.parse(buf), FACTS.meta, null, true), FACTS.list).file, "the file with the form's facts, the lists' own setup first");
+  assert.deepEqual(pub.lists.map((e) => e.meta), [{ port: "C1", other_ports: false }, { port: "C2", other_ports: false }]);
   assert.match(said(w).at(-1), new RegExp("commit/" + head));
   assert.ok(w.calls.some((c) => c[0] === "POST" && c[1] === "/actions/workflows/pages.yml/dispatches" && c[2].ref === "main"));
   assert.ok(w.calls.some((c) => c[0] === "PATCH" && c[1] === "/issues/7" && c[2].state === "closed"));
@@ -315,7 +327,7 @@ test("hostile input in every field: refused with the form's label, nothing writt
   const c = said(w)[0];
   assert.match(c, /Brand: `@admin <img src=x>`/);
   assert.match(c, /Model: `a b \[x\]\(javascript:y\)`/);
-  assert.match(c, /Notes: `#1 @someone - \[ \] x`/);
+  assert.match(c, /notes `#1 @someone - \[ \] x`/);
   assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")), "nothing written by a preview");
 });
 

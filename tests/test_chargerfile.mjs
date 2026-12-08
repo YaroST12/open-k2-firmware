@@ -226,9 +226,12 @@ test("tools/charger_export.mjs merges a saved file: new, sibling, refresh, anoth
     const one = put("a.json", { format: 2, lists: [b.lists[0]] }), two = put("b.json", { format: 2, lists: [b.lists[1]] });
     const read = (s) => JSON.parse(readFileSync(path.join(dir, s, "charger.json"), "utf8"));
     assert.equal(exportMain([one, "--out-dir", dir], out), 0);
-    assert.equal(exportMain([two, "--out-dir", dir], out), 0);
+    assert.equal(exportMain([two, "--out-dir", dir], out), 1, "a second list with the same (empty) setup");
+    assert.match(msgs.at(-1), /have the same test setup/);
+    assert.equal(exportMain([two, "--out-dir", dir, "--port", "C2"], out), 0);
     assert.equal(exportMain([one, "--out-dir", dir], out), 0);
-    assert.deepEqual(read("bench-100w"), b, "both lists, in order, refresh in place");
+    const b2 = plain(b); b2.lists[1].meta = { port: "C2" };
+    assert.deepEqual(read("bench-100w"), b2, "both lists, in order, refresh in place");
     const o = plain(fx("desk-65w"));
     o.lists[0].card.name = "Bench 100W"; o.lists[0].card.fp = "0BADBEEF"; o.lists[0].lists = []; delete o.lists[0].card.list;
     const other = put("c.json", o);
@@ -236,7 +239,7 @@ test("tools/charger_export.mjs merges a saved file: new, sibling, refresh, anoth
     assert.equal(read("bench-100w-2").lists[0].card.fp, "0BADBEEF");
     assert.equal(exportMain([other, "--out-dir", dir], out), 0, "again: its own folder, refreshed");
     assert.equal(read("bench-100w-2").lists.length, 1);
-    assert.deepEqual(read("bench-100w"), b, "the first charger untouched");
+    assert.deepEqual(read("bench-100w"), b2, "the first charger untouched");
     assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w"], out), 1, "--slug fixes the folder: refused there");
     assert.match(msgs.at(-1), /another charger/);
     assert.equal(exportMain([other, "--out-dir", dir, "--slug", "bench-100w", "--force"], out), 0);
@@ -263,6 +266,17 @@ test("the user's facts: applyMeta, the messages and the folder base equal the Py
     assert.deepEqual(F.metaErrors(c.out || c.file), c.errors, c.name);
     if (c.submit !== undefined) assert.deepEqual(F.submitErrors(c.file), c.submit, c.name);
   }
+});
+
+test("two lists with one setup are refused when either is new, named as the Python tool names them", () => {
+  assert.equal(G.clash.length, 3);
+  for (const c of G.clash) assert.deepEqual(F.setupClashes(c.file, c.fps), c.errors, JSON.stringify(c.fps));
+  assert.equal(G.clash[0].errors.length, 0, "an older published pair alone");
+  assert.match(G.clash[1].errors[0], /^list 1 \(card #3, [0-9A-F]{8}\) and list 2 \(card #9, [0-9A-F]{8}\) have the same test setup/);
+  const f = F.fillListMeta({ format: 2, lists: [{ card: { fp: "1" } , meta: { port: "C2", other_ports: true, other_ports_what: "A1 phone" } }, { card: { fp: "2" } }] },
+    { port: "C1", other_ports: false, cable_used: "X" });
+  assert.deepEqual(f.file.lists.map((e) => e.meta), [{ port: "C2", other_ports: true, other_ports_what: "A1 phone", cable_used: "X" }, { port: "C1", other_ports: false, cable_used: "X" }]);
+  assert.deepEqual(f.unused, [{ list: 0, field: "port", kept: "C2", form: "C1" }, { list: 0, field: "other_ports", kept: true, form: false }]);
 });
 
 test("the validator takes the facts and refuses a bad one; an old file without them still loads", () => {

@@ -140,6 +140,24 @@ def meta_errors(data):
     return errs
 
 
+SETUP = ("port", "other_ports", "other_ports_what", "cable_used", "notes")
+SETUP_WORDS = "Port tested, Other ports loaded, Which other ports, Cable used or Notes"
+
+
+def setup_clashes(data, fps):
+    """chargerfile.js setupClashes: two lists with the same test setup, either of them in fps (the new ones)."""
+    ls, errs = data.get("lists") or [], []
+    key = lambda e: [None if (e.get("meta") or {}).get(k) in (None, "") else e["meta"][k] for k in SETUP]
+    name = lambda i: f"list {i + 1} (card #{ls[i]['card']['no']}, {fp_hex(ls[i]['card'].get('fp'))})"
+    for i in range(len(ls)):
+        for j in range(i + 1, len(ls)):
+            if fp_hex(ls[i]["card"].get("fp")) not in fps and fp_hex(ls[j]["card"].get("fp")) not in fps:
+                continue
+            if key(ls[i]) == key(ls[j]):
+                errs.append(f"{name(i)} and {name(j)} have the same test setup: give one a different {SETUP_WORDS}")
+    return errs
+
+
 def _compact(o):
     return {k: v for k, v in (o or {}).items() if v is not None and v != ""}
 
@@ -387,10 +405,17 @@ def main(argv=None):
     except Refused as e:
         print(f"not written: {e}", file=sys.stderr)
         return 1
-    data = apply_meta(data, meta, lm, False, {fp_hex(entry["card"].get("fp"))})
+    # the list facts to this entry's list only (two lists may share a fingerprint behind different identities)
+    data = apply_meta(data, meta, None, False)
+    lmc = _compact(lm)
+    if lmc:
+        e = next(x for x in data["lists"] if same_entry(x, entry))
+        e["meta"] = {**(e.get("meta") or {}), **lmc}
+        if lmc.get("other_ports") is False:
+            e["meta"].pop("other_ports_what", None)
     if photo:
         data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
-    errs = meta_errors(data) + submit_errors(data)   # the final file, photo name in: nothing is written when it fails
+    errs = meta_errors(data) + submit_errors(data) + setup_clashes(data, {fp_hex(entry["card"].get("fp"))})   # nothing written when it fails
     for i, e in enumerate(data["lists"]):
         errs += report_card.ident_errors(e["card"].get("identity"), f"lists[{i}].card.identity")
     if errs:
