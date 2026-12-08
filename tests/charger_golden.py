@@ -107,6 +107,10 @@ def _golden(t, tps):
     clash = []
     for fps in ([], [fp0], [ce.fp_hex(cases[7]["entry"]["card"]["fp"])]):
         clash.append({"file": two, "fps": fps, "errors": ce.setup_clashes(two, set(fps))})
+    for v in ({"version": "V2"}, {"version": "V2", "model_no": "E2", "link": "https://a.example/x"}, {}, "V2", {"version": ""},
+              {"link": "http://a.b"}, {"photo": "label.png"}, {"version": "x" * 61}):
+        vf = {"format": 2, "meta": {"brand": "B", "model": "M", "ports": "1C"}, "lists": [dict(e0, meta={"port": "C1", "variant": v})]}
+        meta.append({"name": f"variant {v!r}"[:60], "file": vf, "errors": ce.meta_errors(vf)})
     meta.append({"name": "no meta: nothing to submit", "file": f0, "errors": ce.meta_errors(f0), "submit": ce.submit_errors(f0)})
     with tempfile.TemporaryDirectory() as td:   # a refresh keeps the charger's and the list's facts
         p = os.path.join(td, "x", "charger.json")

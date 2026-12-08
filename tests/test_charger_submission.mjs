@@ -335,7 +335,40 @@ test("hostile input in every field: refused with the form's label, nothing writt
   assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")), "nothing written by a preview");
 });
 
-test("the label photo: PNG / JPEG / WebP by its bytes, at most 2 MB, committed as label.<ext>; another type replaces it", async () => {
+test("a re-submission: empty fields keep the published values, a new Version makes a variant list, any other difference is refused and named", async () => {
+  const r = repo("variant"), b = JSON.parse(fx("bench-100w")), one = Buffer.from(JSON.stringify({ format: 2, lists: [b.lists[0]] }));
+  const ev = (o, action, extra) => Object.assign({ action, issue: issue(form(URL1, o)), sender: { login: "maint" } }, extra);
+  const preview = async (o, buf = one) => { const w = world(r.dir, { [URL1]: buf }); const out = await S.run(Object.assign(w, { mode: "preview", event: ev(o, "opened") })); return [out, said(w)[0], w]; };
+  const approve = async (o, buf = one) => { const [, , w] = await preview(o, buf); return S.run(Object.assign(w, { mode: "commit", event: ev(o, "labeled", { label: { name: S.APPROVED } }) })); };
+  const show = () => JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/bench-100w/charger.json"]));
+  assert.equal((await approve({ version: "V1", model_no: "B100", link: "https://example.com/b" })).committed, true);
+  gitIn(r.dir, ["checkout", "-q", "main"]);
+  // empty optional fields: the published values stay, nothing new
+  let [out, c] = await preview({});
+  assert.equal(out.duplicate, true, c);
+  // a model number alone differs: refused, every difference named
+  [out, c] = await preview({ model_no: "B101" });
+  assert.equal(out.preview, false);
+  assert.match(c, /Differs from the published charger \(Model number "B101", published "B100"\): another hardware needs a Version no published list has \(published: V1\)/);
+  // the ports on the charger differ: refused
+  [out, c] = await preview({ ports: "2C" });
+  assert.match(c, /Ports on the charger: "2C" differs from the published "1C"/);
+  // a new Version with a new model number: the same list kept apart as a variant, the charger's facts unchanged
+  [out, c] = await preview({ version: "V2", model_no: "B101" });
+  assert.equal(out.preview, true, c);
+  assert.match(c, /Published facts: Hardware \/ firmware version `V2` differs from the published `V1`/);
+  assert.match(c, /Published facts: Kept on the submitted lists as a variant \(the charger's facts unchanged\): Hardware \/ firmware version `V2`, Model number `B101`\n/);
+  assert.equal((await approve({ version: "V2", model_no: "B101" })).committed, true);
+  const f = show();
+  assert.deepEqual(f.meta, { brand: "Bench", model: "100W", ports: "1C", version: "V1", model_no: "B100", link: "https://example.com/b" });
+  assert.deepEqual(f.lists.map((e) => (e.meta || {}).variant || null), [null, { version: "V2", model_no: "B101" }]);
+  // V2 again with another model number: V2 is published now, refused
+  gitIn(r.dir, ["checkout", "-q", "main"]); gitIn(r.dir, ["pull", "-q", "origin", "main"]);
+  [out, c] = await preview({ version: "V2", model_no: "B102" });
+  assert.match(c, /published: V1, V2/);
+});
+
+test("the label photo: PNG / JPEG / WebP by its bytes, at most 2 MB, committed as label.<ext>; another photo later is refused", async () => {
   assert.equal(S.checkPhoto(PNG).type, "png");
   assert.equal(S.checkPhoto(JPG).type, "jpg");
   assert.equal(S.checkPhoto(Buffer.concat([Buffer.from("RIFF0000WEBP"), Buffer.alloc(8)])).type, "webp");
@@ -356,12 +389,12 @@ test("the label photo: PNG / JPEG / WebP by its bytes, at most 2 MB, committed a
   };
   await publish(JPG);
   assert.deepEqual(gitIn(r.origin, ["show", "--name-only", "--format=", "main"]).split("\n").sort(), ["docs/charger-tests/bench-100w/charger.json", "docs/charger-tests/bench-100w/label.jpg"]);
-  await publish(PNG);
-  const pub = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/bench-100w/charger.json"]));
-  assert.equal(pub.meta.photo, "label.png");
-  assert.ok(gitIn(r.origin, ["show", "main:docs/charger-tests/bench-100w/label.png"]).length > 0);
-  assert.equal(gitIn(r.origin, ["ls-tree", "--name-only", "main", "docs/charger-tests/bench-100w/"]).split("\n").sort().join(","),
-               "docs/charger-tests/bench-100w/charger.json,docs/charger-tests/bench-100w/label.png", "the old label.jpg is gone");
+  gitIn(r.dir, ["checkout", "-q", "main"]); gitIn(r.dir, ["pull", "-q", "origin", "main"]);
+  const w = world(r.dir, { [URL1]: fx("bench-100w"), [IMG]: PNG });   // another photo of a published charger (Q2 a): refused
+  assert.equal((await S.run(Object.assign(w, { mode: "preview", event: ev(form(URL1, { photo: "![l](" + IMG + ")" }), "opened") }))).preview, false);
+  assert.match(said(w)[0], /Label photo: differs from the published one: leave it empty or edit by hand/);
+  const w2 = world(r.dir, { [URL1]: fx("bench-100w"), [IMG]: JPG });   // the same photo again: nothing new
+  assert.equal((await S.run(Object.assign(w2, { mode: "preview", event: ev(form(URL1, { photo: "![l](" + IMG + ")" }), "opened") }))).duplicate, true, said(w2)[0]);
 });
 
 test("the approval binds the fields and the photo: an edit after the preview is refused", async () => {
@@ -396,10 +429,10 @@ test("the name picks the folder: a new name a new folder, a model number elsewhe
   const p2 = await pub(base, { brand: "BASEUS", model: "FH22", model_no: "e01255" });
   assert.match(p2, /- Writes: `docs\/charger-tests\/baseus-fh22\/charger\.json`, new file/);
   assert.match(p2, /- Warning: `same model number as baseus-enerfill-fh22-2c1a-140w; rename by hand`/);
-  const p3 = await pub(base, { brand: "baseus", model: "enerfill FH22 2C1A 140W", model_no: "E01255" });   // the same name, other case
-  assert.match(p3, /baseus-enerfill-fh22-2c1a-140w\/charger\.json`, replaces list `F9B73CB9`/);
-  assert.match(p3, /- Renames the charger: was `Baseus EnerFill FH22 2C1A 140W`/);
-  assert.match(p3, /- Warning: `same model number as baseus-fh22; rename by hand`/);
+  // the same folder, other spelling (Q2 a): refused, the difference named
+  const w3 = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(base)) });
+  assert.equal((await S.run(Object.assign(w3, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "baseus", model: "EnerFill FH22 2C1A 140W" })), sender: { login: "m" } } }))).preview, false);
+  assert.match(said(w3)[0], /Brand: "baseus" differs from the published "Baseus": use the published value or edit by hand/);
   const other = structuredClone(base);
   other.lists[0].card.fp = "0123ABCD"; other.lists[0].card.vid = 0x1234;
   other.lists[0].steps = other.lists[0].steps.map((s) => Object.assign({}, s, { pdo: s.pdo ? (s.pdo ^ 1) >>> 0 : 0 }));

@@ -33,7 +33,7 @@ var K2ChargerFile = (function () {
   // ---- the user's facts (the issue form, the host export's flags) ----------------------------------------------------------------
   var PORTS = ["Single port", "C1", "C2", "C3", "C4", "A1", "A2", "Other"];
   var META = { brand: 40, model: 80, model_no: 40, version: 60, link: 300 }, LIST_META = { other_ports_what: 160, cable_used: 160, notes: 400 };
-  var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024;
+  var PHOTO = /^label\.(png|jpg|webp)$/, PHOTO_MAX = 2 * 1024 * 1024, VARIANT = ["version", "model_no", "link"];
   // The ports the charger has (user 2026-12-08): a count ("3") or USB-C then USB-A ports ("2C1A", "4C", "1A"). One rule with Python.
   var PORTS_ON = /^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$/;
   function portsNorm(s) { return s === undefined || s === null ? s : String(s).toUpperCase().replace(/\s+/g, ""); }
@@ -87,7 +87,15 @@ var K2ChargerFile = (function () {
       var lm = e && e.meta, at = "lists[" + i + "].meta";
       if (lm === undefined) return;
       if (!isObj(lm)) return errs.push(at + ": not an object");
-      keys(lm, at, ["port", "other_ports"].concat(Object.keys(LIST_META)));
+      keys(lm, at, ["port", "other_ports", "variant"].concat(Object.keys(LIST_META)));
+      if (lm.variant !== undefined) {   // a re-submission's differing version / model number / link, on this list (Q2 a)
+        if (!isObj(lm.variant) || !Object.keys(lm.variant).length) errs.push(at + ".variant: not an object of version, model_no, link");
+        else {
+          keys(lm.variant, at + ".variant", VARIANT);
+          VARIANT.forEach(function (k) { text(lm.variant, k, META[k], at + ".variant"); });
+          if (typeof lm.variant.link === "string" && linkError(lm.variant.link)) errs.push(at + ".variant.link: " + linkError(lm.variant.link));
+        }
+      }
       if (lm.port !== undefined && lm.port !== null && PORTS.indexOf(lm.port) < 0) errs.push(at + ".port: not one of " + PORTS.join(", "));
       if (lm.other_ports !== undefined && lm.other_ports !== null && typeof lm.other_ports !== "boolean") errs.push(at + ".other_ports: not true or false");
       Object.keys(LIST_META).forEach(function (k) { text(lm, k, LIST_META[k], at, k === "notes"); });
@@ -470,7 +478,7 @@ var K2ChargerFile = (function () {
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
-           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors,
+           metaErrors: metaErrors, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
            SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes, setupKey: setupKey, inheritSetup: inheritSetup };
 })();
 

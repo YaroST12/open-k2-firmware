@@ -49,6 +49,7 @@ META = {"brand": 40, "model": 80, "model_no": 40, "version": 60, "link": 300}
 LIST_META = {"other_ports_what": 160, "cable_used": 160, "notes": 400}
 PHOTO_RE = re.compile(r"^label\.(png|jpg|webp)$")
 PHOTO_MAX = 2 * 1024 * 1024
+VARIANT = ("version", "model_no", "link")
 PORTS_ON_RE = re.compile(r"^(?:[1-9]|1[0-6]|[1-9]C(?:[1-9]A)?|[1-9]A)$")   # the ports the charger has: "3" or "2C1A"
 LINK_RE = re.compile(r"^https://([A-Za-z0-9-]+\.)+[A-Za-z0-9-]+(:\d{1,5})?([/?#][^\s\"'<>`\\]*)?$")
 CTRL = re.compile(r"[\x00-\x1f\x7f]")
@@ -129,7 +130,17 @@ def meta_errors(data):
         if not isinstance(lm, dict):
             errs.append(f"{at}: not an object")
             continue
-        keys(lm, at, ["port", "other_ports"] + list(LIST_META))
+        keys(lm, at, ["port", "other_ports", "variant"] + list(LIST_META))
+        if "variant" in lm:   # a re-submission's differing version / model number / link, on this list
+            v = lm["variant"]
+            if not isinstance(v, dict) or not v:
+                errs.append(f"{at}.variant: not an object of version, model_no, link")
+            else:
+                keys(v, f"{at}.variant", list(VARIANT))
+                for k in VARIANT:
+                    text(v, k, META[k], f"{at}.variant")
+                if isinstance(v.get("link"), str) and not LINK_RE.match(v["link"]):
+                    errs.append(f"{at}.variant.link: not an https link")
         if lm.get("port") is not None and lm["port"] not in PORTS:
             errs.append(f"{at}.port: not one of {', '.join(PORTS)}")
         if lm.get("other_ports") is not None and not isinstance(lm["other_ports"], bool):

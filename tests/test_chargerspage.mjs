@@ -187,6 +187,12 @@ test("lists with truly equal results on different ports show once as C1/C2; any 
   }
 });
 
+test("a list's variant (a re-submission's own version / model number / link) shows in its setup", () => {
+  const f = structuredClone(load("baseus-140w"));
+  f.lists[0].meta.variant = { version: "V2", model_no: "E01256" };
+  assert.match(text(R.chargerHtml(f, {})), /Variant version V2, model number E01256 \(this list; the charger's own facts above\)/);
+});
+
 test("the empty PDO slot before EPR keeps its row, all grey", () => {
   for (const n of [false, true]) {
     const h = R.chargerHtml(load("baseus-140w"), { narrow: n }), m = /role="cell">(?:<span class="k-dim">)?7(?:<\/span>)?<\/div>((?:<div class="r-td"[^>]*>.*?<\/div>){2,6})/.exec(h);

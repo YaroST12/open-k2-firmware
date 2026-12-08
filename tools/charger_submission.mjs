@@ -10,7 +10,9 @@
 // JPEG / WebP by its bytes, at most 2 MB) is stored as label.<ext> beside it. The preview's sha256 covers the file, the fields and
 // the photo, so an edit after the preview needs a new one. A submission that brings nothing new (the published lists and facts,
 // export dates aside) is labelled "duplicate" by its preview (an edit that brings something removes it); its approval commits
-// nothing and leaves the issue open.
+// nothing and leaves the issue open. Against a published charger the form's facts never clear one: an empty field keeps the old
+// value, a published empty field is filled, a new Version with a differing model number / link goes on the lists as a variant;
+// another brand / model spelling, port count or label photo is refused. The preview names every difference.
 // The issue text and the file are untrusted: read from $GITHUB_EVENT_PATH, never passed to a shell, every value in a comment sits
 // in a code span. Usage: node tools/charger_submission.mjs preview|commit
 import { createRequire } from "node:module";
@@ -144,6 +146,13 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   let at;
   try { at = F.place(sub.lists[0], base, read, all, sub.meta); } catch (e) { if (!e.refused) throw e; return { ok: false, sha, errors: [e.message] }; }
   const slug = at.slug, dest = path.join(root, DATA, slug, F.FILE);
+  const oldPhoto0 = at.old && at.old.meta && at.old.meta.photo;
+  const oldPhotoBuf = oldPhoto0 && existsSync(path.join(root, DATA, slug, oldPhoto0)) ? readFileSync(path.join(root, DATA, slug, oldPhoto0)) : null;
+  // a re-submission against the published charger's facts (Q2 a): empty fields keep the old values, a published empty field is filled,
+  // a differing version / model number / link goes on the lists as a variant when the version is new, anything else is refused
+  const pd = at.old && facts ? publishedDiff(at.old, facts.meta, photo, oldPhotoBuf) : null;
+  if (pd && pd.errors.length) return { ok: false, sha, errors: pd.errors };
+  if (pd && pd.variant) sub.lists.forEach((e) => { e.meta = Object.assign({}, e.meta || {}, { variant: pd.variant }); });
   // each list's setup: its own (the dashboard asks it), the form filling what it lacks; a list still without one takes its list's in
   // the folder. Another setup is another list (Q1 b).
   let unused = [];
@@ -160,19 +169,54 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   const clash = F.setupClashes(file, sub.lists.map((e) => F.fpHex(e.card.fp)));
   if (clash.length) return { ok: false, sha, errors: clash.map((x) => DATA + "/" + slug + ": " + x) };
   const oldPhoto = file.meta && file.meta.photo, oldName = at.old && at.old.meta ? at.old.meta.brand + " " + at.old.meta.model : null;
-  if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
+  if (pd) file = Object.assign({}, file, { meta: Object.assign({}, pd.meta, photo && !pd.meta.photo ? { photo: "label." + photo.type } : {}) });
+  else if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
   const errs = F.validate(file).concat(facts ? F.submitErrors(file) : []);
   if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
   // nothing new (user 2026-12-08): the published file again, the export dates aside, and no other label photo
   const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
   const bare = (f) => JSON.stringify(canon(Object.assign({}, f, { lists: f.lists.map((e) => Object.assign({}, e, { exported: null })) })));
-  const oldPhotoBuf = oldPhoto && existsSync(path.join(root, DATA, slug, oldPhoto)) ? readFileSync(path.join(root, DATA, slug, oldPhoto)) : null;
   const nothing = !!at.old && bare(file) === bare(at.old) && (!photo || (oldPhotoBuf !== null && hash(oldPhotoBuf) === photo.sha));
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
   catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, fileSha, slug, base, nothing, unused, why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
+  return { ok: true, sha, fileSha, slug, base, nothing, unused, diff: pd ? pd.lines : [], why: at.why, warn: at.warn, oldName, dest, file, actions, sub, row, facts, photo,
            dropPhoto: photo && oldPhoto && oldPhoto !== "label." + photo.type ? oldPhoto : null };
+}
+
+// The form's charger facts against the published file's: {meta (the published, its empty fields filled), variant (or null), lines (every
+// difference in words), errors}. Brand and model spelling, ports and the label photo must match (or the published one be empty); a
+// differing version / model number / link becomes this submission's variant when its Version is one no published list has.
+const NAMES = { brand: "Brand", model: "Model name", ports: "Ports on the charger", model_no: "Model number", version: "Hardware / firmware version", link: "Link" };
+function publishedDiff(old, form, photo, oldPhotoBuf) {
+  const om = old.meta || {}, fm = Object.fromEntries(Object.entries(form || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
+  const meta = Object.assign({}, om), lines = [], errors = [], vary = {};
+  for (const k of ["brand", "model", "ports", "model_no", "version", "link"]) {
+    if (fm[k] === undefined) continue;
+    if (om[k] === undefined) { meta[k] = fm[k]; if (Object.keys(om).length) lines.push(NAMES[k] + " " + code(fm[k]) + ": the published charger has none, filled in"); continue; }
+    if (fm[k] === om[k]) continue;
+    if (F.VARIANT.includes(k)) { vary[k] = [fm[k], om[k]]; lines.push(NAMES[k] + " " + code(fm[k]) + " differs from the published " + code(om[k])); continue; }
+    lines.push(NAMES[k] + " " + code(fm[k]) + " differs from the published " + code(om[k]));
+    errors.push(NAMES[k] + ": " + JSON.stringify(fm[k]) + " differs from the published " + JSON.stringify(om[k]) + ": use the published value or edit by hand");
+  }
+  if (photo && oldPhotoBuf && hash(oldPhotoBuf) !== photo.sha) {
+    lines.push("Label photo differs from the published one");
+    errors.push("Label photo: differs from the published one: leave it empty or edit by hand");
+  }
+  let variant = null;
+  if (Object.keys(vary).length) {
+    const versions = [om.version].concat((old.lists || []).map((e) => e.meta && e.meta.variant && e.meta.variant.version)).filter(Boolean);
+    if (fm.version && !versions.includes(fm.version)) {
+      variant = {};
+      for (const k of F.VARIANT) if (vary[k] !== undefined || k === "version") variant[k] = fm[k];
+      lines.push("Kept on the submitted lists as a variant (the charger's facts unchanged): " + Object.entries(variant).map(([k, v]) => NAMES[k] + " " + code(v)).join(", "));
+    } else {
+      errors.push("Differs from the published charger (" + Object.keys(vary).map((k) => NAMES[k] + " " + JSON.stringify(vary[k][0]) + ", published " + JSON.stringify(vary[k][1])).join("; ") +
+                  "): another hardware needs a Version no published list has" +
+                  (versions.length ? " (published: " + versions.join(", ") + ")" : "") + "; else leave the field empty or edit by hand");
+    }
+  }
+  return { meta, variant, lines, errors };
 }
 
 // The charger's Discover Identity in one line: "2B01:0020 XID 291 bcd 0100 power brick", or its outcome; older files have none.
@@ -226,7 +270,7 @@ export function previewBody(c) {
     "Charger identity: " + code(identText(e0.card.identity)),
     "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + " (" + c.why + ")",
     ...(c.warn ? ["Warning: " + code(c.warn)] : []),
-    ...(c.facts && c.oldName && c.oldName !== m.brand + " " + m.model ? ["Renames the charger: was " + code(c.oldName)] : []),
+    ...(c.diff || []).map((l) => "Published facts: " + l),
     "File sha256: " + code(c.fileSha || c.sha, 64),
   ].map((l) => "- " + l).join("\n") + "\n\nA maintainer publishes it by adding the " + code(APPROVED) + " label.";
 }

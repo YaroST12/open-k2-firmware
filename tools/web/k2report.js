@@ -1175,8 +1175,9 @@ var K2Report = (function () {
   function setupRows(lm) {
     var port = lm.port ? "Port " + lm.port : "Port not given";
     port += lm.other_ports === true ? ", other ports loaded: " + lm.other_ports_what : lm.other_ports === false ? ", other ports idle" : "";
+    var v = lm.variant || {}, vt = [v.version ? "version " + v.version : "", v.model_no ? "model number " + v.model_no : "", v.link ? "link " + v.link : ""].filter(Boolean);
     return rowsHtml([{ label: "Port", value: port }, { label: "Cable used", value: lm.cable_used || "not given" }]
-      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : []));
+      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : [], vt.length ? [{ label: "Variant", value: vt.join(", ") + " (this list; the charger's own facts above)" }] : []));
   }
   // The charger header: the user's model number, version, link and label photo, or that the name is the K2's own.
   function chargerHead(r, o) {
