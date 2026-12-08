@@ -323,6 +323,7 @@ Open defects, newest first. A row leaves this list when its fix is merged and se
   NoReattach; it now skips "no offer" with the other PD rows. `decode_charger_test` reports a ran-row/wire contradiction as a
   `warnings` entry instead of raising (the JS decoder, `tools/web/k2proto.js` and `k2.html`, still raises). Verify: a legacy-only
   run on a USB-A port ends with no PD row red, and `ct_start.py` reads the summary.
+  **Hardware 2026-12-08** (1.4.2-100-783d3bf8, Baseus EnerFill FH22 140W USB-A port, A-to-C cable, self-powered, card 2): PD group "skipped, not advertised" (7 PD rows dim skip, none FAIL), no Xiaomi row, identity "not asked"; QC2 5/9/12 V, QC3 5-12-5 V, QC3B 5/12 V, UFCS 3.4/4.4/5.5/8.2/11 V pass (modes 3.4-5.5 V 3 A, 5.5-11 V 4 A = the label's 44 W HyperCharge); VOOC/VIVO/QC3+ no reply. `cards steps 2` read cleanly.
 - **The first unit detach waits 10 s on a USB-A port** (2026-11-23, same run: later detaches took ~1.5 s). Fixed on host, not
   verified on hardware: with no source list ever heard and VBUS at 5 V at every sample of the detach, the first detach uses
   `kDetachQuickMs` too (host 2.1 s from START, was at least 10 s). Verify: A-port run, the first Rd off to attach about 1.5 s;

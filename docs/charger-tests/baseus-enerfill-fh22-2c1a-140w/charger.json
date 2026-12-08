@@ -3119,7 +3119,7 @@
    "meta": {
     "port": "C1",
     "cable_used": "Anker 240W USB-C (EPR 5A 50V)",
-    "notes": "USB-A port carries Xiaomi HyperCharge 11V 4A; the C port also passes Xiaomi auth, so the K2 names it XIAOMI",
+    "notes": "UFCS 5.5-11V 4A (44W: the label's HyperCharge 11V 4A) on C1 and on the USB-A port (USB-A: card 2, no PD); the C port passes Xiaomi auth, so the K2 names it XIAOMI",
     "other_ports": false
    }
   }
