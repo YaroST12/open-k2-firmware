@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// libstdc++ throw helpers, replaced for a -fno-exceptions build.
+// libstdc++ throw helpers and __cxa_pure_virtual, replaced for a -fno-exceptions build.
 //
 // Header code (std::string_view::substr, std::array::at, ...) calls std::__throw_* on a contract
 // violation. Without LTO the optimiser usually proves those calls dead; with LTO the IR symbol
@@ -17,3 +17,10 @@ namespace std {
 [[noreturn, gnu::cold]] void __throw_bad_alloc() { __builtin_trap(); }
 [[noreturn, gnu::cold]] void __throw_bad_array_new_length() { __builtin_trap(); }
 }  // namespace std
+
+// Clang only: an abstract class's vtable (k2::PageBase) names __cxa_pure_virtual, and lld pulls libstdc++'s
+// pure.o for it, with std::terminate, the exception runtime and malloc. GCC links without it (a definition
+// here would cost it 8 B and a __cxa_ symbol in the map). Calling a pure virtual is a firmware bug: trap.
+#ifdef __clang__
+extern "C" [[noreturn, gnu::cold]] void __cxa_pure_virtual() { __builtin_trap(); }
+#endif
