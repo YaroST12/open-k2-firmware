@@ -14556,13 +14556,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     $("ctr-progress").max = st.total || 1; $("ctr-progress").value = Math.min(st.current, st.total);
     // a sweep row reads as the K2's Running view: the row's range (step_label) and its phase line ("Sweep 42%", runview::put_phase)
     // plus the setpoint whose Request is out; both from the now record (older firmware: the word alone)
-    var sweep = active && cur && CtGrid.isSweep(cur), sw = sweep && st.now ? st.now.sweep : null;
+    var sweep = active && cur && (CtGrid.isSweep(cur) || cur.sweep === true), sw = sweep && st.now ? st.now.sweep : null;   // PD or SCP sweep
     var swing = st.state === "requesting" || st.state === "holding";
+    var retry = sweep && cur.group === "pd" && cur.attempts > 1 && st.state === "requesting";   // a PD retry names its try first, as the K2
     var rows = [
       ["Unit", active && cur ? cur.group.toUpperCase() : "-"],
       ["Step", sweep ? CtGrid.stepLabel(cur) : active && cur ? cur.protocol + (cur.target_mv ? " " + volts(cur.target_mv, 2) + " V" : "") : il && il.name ? il.name : "-"]];
-    if (sweep) rows.push(["Phase", (swing ? "Sweep" + (sw ? " " + sw.pct + "%" : "") : CT_PHASE_WORDS[st.state] || st.state) +
-                                    (sw && swing ? " · req " + volts(sw.set_mv, 2) + " V" : "")]);
+    if (sweep) rows.push(["Phase", retry ? "Retry " + (cur.attempts - 1) : (swing ? "Sweep" + (sw ? " " + sw.pct + "%" : "") : CT_PHASE_WORDS[st.state] || st.state) +
+                                    (sw && swing && !retry ? " · req " + volts(sw.set_mv, 2) + " V" : "")]);
     rows.push(["K2", st.state + (st.reason !== "none" ? " / " + st.reason : "")]);
     kv($("ctr-now"), rows);
     ctDrawGrid(st, active);

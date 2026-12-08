@@ -137,7 +137,8 @@ test("a deep sweep row reads as the K2's Running view: the row's range, Sweep n%
   const before = await page.eval("__fake.run.id");
   const PPS21 = 3248759140;   // PPS 3.3-21V 5A
   const plan = withIndex([S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 167874860 }), S("pps", 3300, "pass", { pos: 7, pdo: PPS21, sweep: true }),
-                          S("pps", 5000, "pass", { pos: 7, pdo: PPS21, sweep: true })]);
+                          S("pps", 5000, "pass", { pos: 7, pdo: PPS21, sweep: true }),
+                          S("scp", 4500, "pass", { sweep: true, detail: 71, pdo: 12000 * 65536 + 4500, ma: 3000 })]);
   await page.eval("__fake.plan = " + JSON.stringify(plan));
   await page.eval(`${$("ctr-again")}.click()`);
   await page.eval(`${$("ctr-start")}.click()`);
@@ -155,7 +156,10 @@ test("a deep sweep row reads as the K2's Running view: the row's range, Sweep n%
   assert.match(await text("ctr-now"), /PhaseSweepK2/);
   await page.eval("__fake.now = null; __fake.run.progress = 1; __fake.run.rev++");   // the low part (3.3-4.9 V)
   await page.until(`/StepPPS 3\.3-4\.9V/.test(${$("ctr-now")}.textContent)`, 6000, "the low part's label");
-  await page.eval("__fake.run.progress = 0; __fake.run.rev++");   // a plain row: no phase line, the step as before
+  await page.eval('__fake.now = { interlude: "row", name: null, spec_point: null, sweep: { pct: 70, set_mv: 9800 } }; __fake.run.progress = 3; __fake.run.rev++');
+  await page.until(`/StepSCP 4\.5-12V/.test(${$("ctr-now")}.textContent)`, 6000, "the SCP sweep's label");   // the SCP sweep: one row, no split
+  await page.until(`/PhaseSweep 70% · req 9\.80 V/.test(${$("ctr-now")}.textContent)`, 6000, "the SCP sweep's phase");
+  await page.eval("__fake.now = null; __fake.run.progress = 0; __fake.run.rev++");   // a plain row: no phase line, the step as before
   await page.until(`/Steppd3x-fixed 5\.00 V/.test(${$("ctr-now")}.textContent)`, 6000, "a plain row");
   assert.doesNotMatch(await text("ctr-now"), /Phase/);
   await page.eval("__fake.end('done')");
