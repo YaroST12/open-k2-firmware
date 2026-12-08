@@ -252,6 +252,19 @@ static void test_tag() {
     CHECK_EQ(r[14], uint8_t(t.pdo[0])); CHECK_EQ(r[18], uint8_t(t.pdo[1]));
     CHECK_EQ(call(api, {rr::kTag, uint8_t(plain.card_no), 0})[0], int(rc::Err::NotFound));
     CHECK_EQ(call(api, {rr::kTag, 99, 0})[0], int(rc::Err::NotFound));
+    {   // a Light run's EPR list heard in SPR mode: 9 words, byte 3 bit 0 says listed only (k2_remote / chargerfile.js read it)
+        static constexpr uint32_t w9[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u, 0u, 0x0008C1F4u, 0xD230968Cu};
+        pd::Pdo e[9];
+        for (int i = 0; i < 9; ++i) e[i] = pd::decode_pdo(w9[i]);
+        rc::ListTag l = rc::make_list({e, 9}, 9, rc::kClsPlain);
+        l.listed = true;
+        rc::Card lc = card(11);
+        lc.id.sid = 0xBEEF; lc.id.list = &l;
+        CHECK_EQ(int(s.put(lc)), 0); CHECK_EQ(int(s.flush_tag()), 0);
+        auto lr = call(api, {rr::kTag, uint8_t(lc.card_no), 0});
+        CHECK_EQ(lr.size(), size_t(14 + 36)); CHECK_EQ(lr[2], 9); CHECK_EQ(lr[3], 1); CHECK_EQ(lr[12], 140);
+        CHECK_EQ(int(s.remove(lc.card_no)), 0);
+    }
     // a second list of the charger: LIST shows both entries
     pd::Pdo q[2] = {p[0], p[1]};
     q[1].raw = (1100u / 10) << 10 | 225u;

@@ -162,7 +162,7 @@ public:
 private:
     // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
     // spec: has a card_no | 0x4000 record; worth: Card::worth() (a name or group results); sid, lh, w, cls: the sidecar (sid 0 = none)
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; };
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; bool listed = false; };   // listed: the sidecar's EPR list was heard only (ListTag::listed)
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;

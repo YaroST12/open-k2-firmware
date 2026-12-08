@@ -1149,8 +1149,8 @@ void ChargerTestSession::take_epr_list() {
     switch (report_card::take_epr(list_, info, true)) {
     case EprTake::Kept: K2LOG("[CARD] EPR list kept, listed only: %u PDOs, %u W\n", unsigned(list_.n), unsigned(list_.w)); break;
     case EprTake::Differs: K2LOG("[CARD] listed EPR list not kept: its SPR part is not the start list\n"); break;
-    case EprTake::None:   // a heard list the checks refuse (no EPR part, partial, not an EPR list)
-        K2LOG("[CARD] listed EPR list not kept: %u PDOs, epr %u, partial %u\n", unsigned(info.num_pdos), unsigned(info.epr), unsigned(info.epr_partial));
+    case EprTake::None:   // Got means whole and EPR: the checks refuse only an invalid list or one without an EPR part
+        K2LOG("[CARD] listed EPR list not kept: valid %u, %u PDOs\n", unsigned(info.valid), unsigned(info.num_pdos));
         break;
     }
 }
