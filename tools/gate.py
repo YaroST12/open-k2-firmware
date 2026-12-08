@@ -43,8 +43,8 @@
             also on every --hard run, so the lab path cannot rot
 
  16 clang   the CLANG=1 build (clang + lld, never shipped) in build-clang/: -Werror build, layout invariants, hot block, map
-            (our Clang-only __cxa_pure_virtual trap allowed), size reported; always the default image (K2_SELFTEST=0: Clang's
-            selftest image overflows the zero-wait window); on make gate and hard-gate, not gate-quick (a clean Clang LTO
+            (our Clang-only __cxa_pure_virtual trap allowed), no newlib exit/heap or unwinder symbols; a flash or zero-wait
+            overflow of the Clang image only WARNs (repeated after GATE PASSED); always the default image (K2_SELFTEST=0); on make gate and hard-gate, not gate-quick (a clean Clang LTO
             build takes 78 s); SKIPPED when the builder image has no lld (make docker-image); tools/lld_script.py is
             tested by make test (tests/test_lld_script.py) either way
 
@@ -456,6 +456,7 @@ def step_map(build="build"):
 
 
 SKIPPED = []          # (step, reason) of every step that did not really run, repeated after "GATE PASSED"
+WARNED = []           # WARNING lines that do not fail the gate (CLANG=1 overflow), repeated after "GATE PASSED"
 NO_HOT_BLOCK = os.environ.get("K2_HOT_BLOCK") == "0"    # Makefile K2_HOT_BLOCK=0: the A/B image without the placement
 
 
@@ -665,29 +666,71 @@ def clang_map_errors(text):
 
 def step_clang_variant():
     """CLANG=1 (clang + lld; link.ld rewritten by tools/lld_script.py) is never shipped, so nothing else compiles it and it
-    rots: build it in its own directory and hold it to the -Werror, layout, hot block and map checks. No stack step (the
-    call-graph files are GCC's); size is reported, not compared. SKIPPED (never failed) when the builder image has no
-    lld: rebuild it (make docker-image)."""
+    rots: build it in its own directory and hold it to the -Werror, layout, map and forbidden-symbol checks (clang_verdict).
+    A flash or zero-wait overflow only WARNs with the bytes over. No stack step (the call-graph files are GCC's); size is
+    reported, not compared. SKIPPED (never failed) only when the builder image has no ld.lld (an image older than the
+    Dockerfile's lld: make docker-image); with lld every failure fails."""
     if run(["docker", "run", "--rm", "--init", IMAGE, "sh", "-c", "command -v ld.lld"]).returncode:
         reason = f"{IMAGE} has no ld.lld: rebuild the builder image (make docker-image)"
         SKIPPED.append(("CLANG=1 variant", reason))
         print(f"  SKIPPED ({reason})")
         return
-    # Pinned to the default image: CLANG=1 K2_SELFTEST=1 overflows the zero-wait window (Clang code is larger)
+    # Pinned to the default image: make gate K2_SELFTEST=1 would otherwise check Clang's selftest image (its overflow
+    # would only warn, but the default image is the one the check is about)
     step_build(CLANG_BUILD, "CLANG=1", "K2_SELFTEST=0")
     clang_checks()
 
 
+# Newlib exit / signal / heap and the libgcc unwinder: Clang pulled them once (atexit, pure.o -> std::terminate); GCC's
+# map step catches malloc and __cxa_, these name the rest of that chain in the Clang image.
+CLANG_FORBIDDEN_SYM = re.compile(r"^(abort|raise|_exit|_sbrk(_r)?|_kill(_r)?|_getpid(_r)?|atexit|__aeabi_unwind_cpp_pr\d|"
+                                 r"_Unwind_\w+|__gnu_unwind_\w+)$")
+
+
+def clang_verdict(nm_text, map_text):
+    """(info, warnings, errors) for the CLANG=1 image. A flash or zero-wait overflow is only a WARNING (bytes over): the
+    Clang build is a compile/link health check, never shipped, and must not block GCC growth (tools/lld_script.py widens
+    the regions so it links). Forbidden symbols and the map check fail."""
+    info, errs = check_hot(nm_text)
+    warns = []
+    keep = []
+    for e in errs:
+        if "lambdas of hot-block functions" in e:
+            # Clang names lambdas $_N, which link.ld's GCC-mangled lambda pins miss: a speed note for an image never shipped
+            info.append(f"  note (info only): {e.splitlines()[0]}")
+        elif "past the zero-wait flash window" in e:
+            sym = parse_symbols(nm_text)
+            warns.append(f"WARNING: CLANG=1 hot block {sym['__hot_end'] - FAST_FLASH_END} B over the zero-wait window "
+                         f"(0x{FAST_FLASH_END:08x}); GCC is unaffected")
+        else:
+            keep.append(e)
+    errs = keep
+    sym = parse_symbols(nm_text)
+    try:
+        free = APP_END - image_end(sym)
+        if free < 0:
+            warns.append(f"WARNING: CLANG=1 image {-free} B over the app region (0x{APP_END:08X}); GCC is unaffected")
+        else:
+            info.append(f"  image free {free} B (to 0x{APP_END:08X})")
+    except KeyError as e:
+        errs.append(f"image end: {e.args[0]} missing from the ELF")
+    bad = sorted({l.split()[-1] for l in nm_text.splitlines() if l.split() and CLANG_FORBIDDEN_SYM.match(l.split()[-1])})
+    if bad:
+        errs.append("newlib exit/heap or the unwinder linked: " + ", ".join(bad))
+    errs += clang_map_errors(map_text)
+    return [i for i in info if "WARNING" not in i], warns, errs
+
+
 def clang_checks(build=CLANG_BUILD):
     step_invariants(build)
-    info, errs = check_hot(docker_tool("arm-none-eabi-nm", f"{build}/open_k2.elf"))
-    # Clang names lambdas $_N, which link.ld's GCC-mangled lambda pins miss: a speed note for an image never shipped
-    info += [f"  note (info only): {e.splitlines()[0]}" for e in errs if "lambdas of hot-block functions" in e]
-    errs = [e for e in errs if "lambdas of hot-block functions" not in e]
-    errs += clang_map_errors((ROOT / build / "open_k2.map").read_text())
+    info, warns, errs = clang_verdict(docker_tool("arm-none-eabi-nm", f"{build}/open_k2.elf"),
+                                      (ROOT / build / "open_k2.map").read_text())
     if errs:
         raise GateError("CLANG=1 variant:\n  " + "\n  ".join(errs))
-    print("\n".join(i for i in info if "WARNING" not in i))
+    print("\n".join(info))
+    for w in warns:
+        print(f"  *** {w}")
+        WARNED.append(w)
     print(f"  CLANG=1 variant ({build}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{build}/open_k2.elf")))
 
 
@@ -778,6 +821,8 @@ def main():
         record_passing_gate()
     for name, reason in SKIPPED:
         print(f"*** SKIPPED: {name}: {reason}")
+    for w in WARNED:
+        print(f"*** {w}")
     return 0
 
 

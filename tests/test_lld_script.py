@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Yaraslau Furman
 """tools/lld_script.py (the CLANG=1 link script): it must accept the tree's link.ld and fail on one it cannot rewrite, so a
 link.ld edit breaks here (make test) even where the builder image has no lld."""
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,10 +35,17 @@ class LldScript(unittest.TestCase):
         self.assertNotIn("ALIGN(8)", overlay)
         self.assertNotIn("> RAM", overlay)
         self.assertRegex(out, r"\.bss ALIGN\(_sbss \+ MAX\(SIZEOF\(\.mode_\w+\).*\), 8\) : AT\(LOADADDR\(\.mode_\w+\) \+ SIZEOF")
-        # outside the RAM_OVL line, the overlay and the .bss line the script is unchanged
-        plain = "\n".join(l for l in out.splitlines() if not l.lstrip().startswith("RAM_OVL")) + "\n"
-        self.assertEqual(plain.split("  OVERLAY _sbss :")[0], self.ld.split("  OVERLAY : NOCROSSREFS")[0])
-        self.assertEqual(plain.split(" : AT(LOADADDR(", 1)[1].split("\n", 1)[1], self.ld.split("  .bss :\n", 1)[1])
+        # the check build links past the app end and the zero-wait window (the gate warns); _flash_end keeps the app end
+        self.assertRegex(out, r"FLASH \(rx\)\s*: ORIGIN = 0x08003800, LENGTH = 1034240")
+        self.assertIn("_flash_end = ORIGIN(FLASH) + 798K;", out)
+        self.assertNotIn("ASSERT(__hot_end", out)
+        self.assertIn("ASSERT(_eguard <= _psp_top", out)
+        # outside those lines, the overlay and the .bss line the script is unchanged
+        undo = re.sub(r"LENGTH = 1034240", "LENGTH = 798K", out).replace("+ 798K;", "+ LENGTH(FLASH);")
+        plain = "\n".join(l for l in undo.splitlines() if not l.lstrip().startswith("RAM_OVL")) + "\n"
+        orig = re.sub(r"^[ \t]*ASSERT\(__hot_end.*\n", "", self.ld, flags=re.M)
+        self.assertEqual(plain.split("  OVERLAY _sbss :")[0], orig.split("  OVERLAY : NOCROSSREFS")[0])
+        self.assertEqual(plain.split(" : AT(LOADADDR(", 1)[1].split("\n", 1)[1], orig.split("  .bss :\n", 1)[1])
 
     def test_fails_without_the_overlay(self):
         r, _ = rewrite(self.ld.replace("OVERLAY : NOCROSSREFS", "OVERLAY :"))

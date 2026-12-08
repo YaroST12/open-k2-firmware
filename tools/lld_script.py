@@ -10,6 +10,7 @@ lld 19 differs from GNU ld on the RAM OVERLAY (the mode tenants, k2/drivers/mode
     and .bss is placed explicitly at the overlay start + the largest member, 8-aligned (GNU's dot after the overlay);
   - the members' load addresses run on one after another (as in GNU ld), so .bss loads after the last one,
     or lld reports a load-address overlap.
+It also lets a Clang-only flash or hot-window overflow link (see the end of main): the gate warns on it.
 Every rewrite must match exactly once: a changed link.ld fails here instead of linking a wrong layout.
 Usage: lld_script.py <in.ld> <out.ld>
 """
@@ -45,6 +46,17 @@ def main(src, dst):
     last = members[-1]
     text = sub1(r"^(\s*)\.bss\s*:\s*$",
                 lambda mm: f"{mm[1]}.bss ALIGN(_sbss + {size}, 8) : AT(LOADADDR({last}) + SIZEOF({last}))", text, ".bss")
+    # A check build, never flashed: a Clang-only overflow must still link so the gate can WARN with the bytes over (gate.py
+    # clang_verdict). FLASH runs to the 1 MB end of the part, _flash_end (memstat) keeps the real app end, and the hot-block
+    # ASSERT goes (the gate measures __hot_end). The RAM / stack ASSERTs stay.
+    flash = re.search(r"^\s*FLASH\s+\(rx\)\s*:\s*ORIGIN\s*=\s*(0x[0-9A-Fa-f]+),\s*LENGTH\s*=\s*(\w+)", text, re.M)
+    if not flash:
+        sys.exit("lld_script.py: MEMORY FLASH not found (link.ld changed?)")
+    wide = 0x08100000 - int(flash[1], 16)
+    text = sub1(r"^(\s*FLASH\s+\(rx\)\s*:\s*ORIGIN\s*=\s*0x[0-9A-Fa-f]+,\s*LENGTH\s*=\s*)\w+",
+                lambda mm: f"{mm[1]}{wide}", text, "MEMORY FLASH")
+    text = sub1(r"^(_flash_end\s*=\s*ORIGIN\(FLASH\)\s*\+\s*)LENGTH\(FLASH\);", lambda mm: f"{mm[1]}{flash[2]};", text, "_flash_end")
+    text = sub1(r"^[ \t]*ASSERT\(__hot_end\s*<=.*\n", "", text, "hot-block ASSERT")
     open(dst, "w", encoding="utf-8").write(text)
 
 
