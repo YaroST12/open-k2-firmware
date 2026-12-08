@@ -249,9 +249,9 @@ class Facts(unittest.TestCase):
         self.td.cleanup()
 
     def run_main(self, *args):
-        from unittest import mock
         import contextlib
         import io
+        from unittest import mock
         err = io.StringIO()
         with mock.patch.object(ce.kr, "open_transport", lambda p: None), mock.patch.object(ce.kr, "RemoteLink", lambda t, s: k2()), \
              mock.patch.object(ce.k2_lock, "hold", contextlib.nullcontext), mock.patch("sys.stderr", err), mock.patch("sys.stdout", io.StringIO()):
@@ -291,6 +291,7 @@ class Facts(unittest.TestCase):
                           (["--brand", "B", "--model", "M", "--notes", "a\x07"], "control characters"),
                           (["--other-ports", "yes"], "say which ports"),
                           (["--photo", __file__], "not a PNG, JPEG or WebP"),
+                          (["--photo", self.PNG], "brand and model are needed"),
                           (["--brand", "B", "--model", "M", "--other-ports", "no"], None)):
             rc, err = self.run_main(*args)
             if msg is None:
@@ -298,6 +299,7 @@ class Facts(unittest.TestCase):
                 continue
             self.assertNotEqual(rc, 0, args)
             self.assertIn(msg, err, args)
+            self.assertFalse(any(f.startswith("label.") for _, _, fs in os.walk(self.out) for f in fs), args)
         with open(self.PNG, "rb") as f:
             big = os.path.join(self.out, "big.png")
             with open(big, "wb") as g:

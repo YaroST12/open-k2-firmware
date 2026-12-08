@@ -358,12 +358,14 @@ def main(argv=None):
         print(f"not written: {e}", file=sys.stderr)
         return 1
     data = apply_meta(data, meta, lm, False, {fp_hex(entry["card"].get("fp"))})
-    errs = meta_errors(data)
+    if photo:
+        data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
+    errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
     if errs:
         print("not written: " + "; ".join(errs), file=sys.stderr)
         return 1
     if photo:
-        data = put_photo(data, slug, a.out_dir, photo)
+        put_photo(data, slug, a.out_dir, photo, old_meta(os.path.join(a.out_dir, slug, FILE)))
     path = write(data, slug, a.out_dir)
     for n in (note, kept):
         if n:
@@ -372,18 +374,23 @@ def main(argv=None):
     return 0
 
 
-def put_photo(data, slug, out_dir, photo):
-    """label.<ext> beside the file; a label of another type there is replaced."""
+def old_meta(path):
+    if not os.path.isfile(path):
+        return {}
+    with open(path) as f:
+        return json.load(f).get("meta") or {}
+
+
+def put_photo(data, slug, out_dir, photo, old):
+    """label.<ext> beside the file (data already names it); the old label of another type there is removed."""
     b, t = photo
     d = os.path.join(out_dir, slug)
     os.makedirs(d, exist_ok=True)
-    name = f"label.{t}"
-    old = (data.get("meta") or {}).get("photo")
-    if old and old != name and PHOTO_RE.match(old) and os.path.isfile(os.path.join(d, old)):
-        os.remove(os.path.join(d, old))
+    name, was = f"label.{t}", old.get("photo")
+    if was and was != name and PHOTO_RE.match(was) and os.path.isfile(os.path.join(d, was)):
+        os.remove(os.path.join(d, was))
     with open(os.path.join(d, name), "wb") as f:
         f.write(b)
-    return apply_meta(data, {"photo": name}, None)
 
 
 def offline(a, meta, lm, photo):
@@ -401,16 +408,16 @@ def offline(a, meta, lm, photo):
     if not fps:
         print(f"not written: no list of card {a.no} in {os.path.relpath(path, ROOT)}", file=sys.stderr)
         return 1
+    was = data.get("meta") or {}
     data = apply_meta(data, meta, lm, False, fps)
-    if (data.get("meta") or {}) and not (data["meta"].get("brand") and data["meta"].get("model")):
-        print("not written: a charger's meta needs --brand and --model", file=sys.stderr)
-        return 1
-    errs = meta_errors(data)
+    if photo:
+        data = apply_meta(data, {"photo": f"label.{photo[1]}"}, None)
+    errs = meta_errors(data)   # the final file, photo name in: nothing is written when it fails
     if errs:
         print("not written: " + "; ".join(errs), file=sys.stderr)
         return 1
     if photo:
-        data = put_photo(data, a.slug, a.out_dir, photo)
+        put_photo(data, a.slug, a.out_dir, photo, was)
     write(data, a.slug, a.out_dir)
     print(f"wrote {os.path.relpath(path, ROOT)}: meta of card {a.no}")
     return 0

@@ -10790,7 +10790,7 @@ var K2ChargerFile = (function () {
     var free = null;
     for (var a = 0; a < (all || []).length; a++) {
       var fa = SLUG.test(all[a]) ? read(all[a]) : null;
-      if (fa && holdsFp(fa, entry)) return { slug: all[a], old: fa };
+      if (fa && holdsFp(fa, entry)) return { slug: all[a], old: fa, kept: true };
     }
     for (var n = 1; n <= MAX_SUFFIX; n++) {
       var s = n === 1 ? base : base + "-" + n, f = read(s);
@@ -12352,7 +12352,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () {
         var CF = K2ChargerFile, r = await CF.read(S.k2, Number(K.selCard), { pdspec: "auto" }), f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f);
         if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
-        var name = CF.fileName(r.entry), url = CF.issueUrl(CF.REPO, r.entry, K2Report.cableSeenText(r.entry.card.cable_seen)), a = el("a");
+        var name = CF.fileName(r.entry), cs = r.entry.card.cable_seen, url = CF.issueUrl(CF.REPO, r.entry, cs && cs.kind === "emarker" ? K2Report.cableSeenText(cs) : ""), a = el("a");
         a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 1) + "\n"], { type: "application/json" })); a.download = name;
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
         K.pub = { no: K.selCard, name: name, url: url };

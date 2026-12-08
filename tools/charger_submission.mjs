@@ -44,17 +44,17 @@ export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Mo
   ["version", "Hardware / firmware version"], ["port", "Port tested"], ["other_ports", "Other ports loaded during the test"],
   ["other_ports_what", "Which other ports, and what was on them"], ["cable_used", "Cable used"], ["link", "Link"], ["photo", "Label photo"],
   ["notes", "Notes"]];
-const LABEL_OF = Object.fromEntries(FORM), ID_OF = Object.fromEntries(FORM.map(([k, l]) => [l, k]));
+const LABEL_OF = Object.fromEntries(FORM), ID_OF = new Map(FORM.map(([k, l]) => [l, k]));   // a Map: "### constructor" is no field
 // {fields: {id: value}, errors}. Only the form's own headings split; a heading twice is an error, never a silent pick.
 export function parseForm(body) {
   const fields = {}, errors = [];
   let at = null, buf = [];
   const close = () => { if (at) fields[at] = buf.join("\n").trim().replace(/^_No response_$/, ""); };
   for (const line of String(body || "").slice(0, 65536).split(/\r?\n/)) {
-    const m = /^###\s+(.+?)\s*$/.exec(line), id = m && ID_OF[m[1]];
+    const m = /^###\s+(.+?)\s*$/.exec(line), id = m && ID_OF.get(m[1]);
     if (!id) { if (at) buf.push(line); continue; }
     close();
-    if (id in fields) { errors.push("the form has two " + JSON.stringify(m[1]) + " sections"); at = null; continue; }
+    if (Object.prototype.hasOwnProperty.call(fields, id)) { errors.push("the form has two " + JSON.stringify(m[1]) + " sections"); at = null; continue; }
     at = id; buf = [];
   }
   close();
@@ -145,14 +145,14 @@ function merged(sub, sha, root, facts, photo, fileSha) {
     if (!e.refused) throw e;
     return { ok: false, sha, errors: [DATA + "/" + slug + ": " + e.message] };
   }
-  const oldPhoto = file.meta && file.meta.photo;
+  const oldPhoto = file.meta && file.meta.photo, oldName = at.old && at.old.meta ? at.old.meta.brand + " " + at.old.meta.model : null;
   if (facts) file = F.applyMeta(file, Object.assign({}, facts.meta, photo ? { photo: "label." + photo.type } : {}), null, true);
   const errs = F.validate(file);
   if (errs.length) return { ok: false, sha, errors: errs.map((x) => "merged file: " + x) };
   let row;
   try { const p = clone(file); R.chargerRow(p); R.chargerHtml(p, {}); row = R.chargerRow(clone(sub)); }
   catch (e) { return { ok: false, sha, errors: ["the chargers page cannot draw it: " + e.message] }; }
-  return { ok: true, sha, fileSha, slug, base, dest, file, actions, sub, row, facts, photo,
+  return { ok: true, sha, fileSha, slug, base, kept: !!at.kept, oldName, dest, file, actions, sub, row, facts, photo,
            dropPhoto: photo && oldPhoto && oldPhoto !== "label." + photo.type ? oldPhoto : null };
 }
 
@@ -182,7 +182,8 @@ export function previewBody(c) {
     "Firmware: " + code(row.fw || "unknown"),
     "Cable seen: " + code(cableText(e0.card.cable_seen)),
     "Exported: " + code(row.exported),
-    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + (c.slug !== c.base ? " (another charger holds " + code(c.base) + ")" : ""),
+    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + (c.kept ? " (this charger's folder: its fingerprint is there)" : c.slug !== c.base ? " (another charger holds " + code(c.base) + ")" : ""),
+    ...(c.facts && c.oldName && c.oldName !== m.brand + " " + m.model ? ["Renames the charger: was " + code(c.oldName)] : []),
     "File sha256: " + code(c.fileSha || c.sha, 64),
   ].map((l) => "- " + l).join("\n") + "\n\nA maintainer publishes it by adding the " + code(APPROVED) + " label.";
 }

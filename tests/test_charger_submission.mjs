@@ -241,6 +241,10 @@ test("the form: sections by the form's own labels, _No response_ is empty, a hea
   assert.equal(f.fields.model_no, "", "_No response_");
   assert.equal(f.fields.notes, "line 1\n### Not a field\nline 3", "an unknown heading stays in the value");
   assert.match(S.parseForm(form(URL1) + "\n\n### Brand\n\nEvil").errors[0], /two "Brand" sections/);
+  for (const h of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    const p = S.parseForm(form(URL1, { notes: "a\n### " + h + "\nb" }));
+    assert.equal(p.fields.notes, "a\n### " + h + "\nb", h + " is no field");
+  }
   const none = S.formFacts(S.parseForm("just a link " + URL1));
   for (const l of ["Brand: required", "Model name: required", "Port tested: required", "Other ports loaded during the test: required"]) assert.ok(none.errors.includes(l), l);
 });
@@ -331,11 +335,23 @@ test("a charger already published keeps its folder; a new one is named from bran
   };
   assert.match(await pub(base, { brand: "Baseus", model: "140W" }), /docs\/charger-tests\/baseus-140w\/charger\.json`, new file/);
   const p = await pub(base, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255" });
-  assert.match(p, /docs\/charger-tests\/baseus-140w\/charger\.json`, replaces list/);
+  assert.match(p, /- Writes: `docs\/charger-tests\/baseus-140w\/charger\.json`, replaces list `F9B73CB9` \(this charger's folder: its fingerprint is there\)\n/);
+  assert.match(p, /- Renames the charger: was `Baseus 140W`/);
+  assert.doesNotMatch(p, /another charger holds/);
   const f = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-140w/charger.json"]));
   assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", model_no: "E01255" }, "the newest submission's facts");
   const other = structuredClone(base);
   other.lists[0].card.fp = "0123ABCD"; other.lists[0].card.vid = 0x1234;
   other.lists[0].steps = other.lists[0].steps.map((s) => Object.assign({}, s, { pdo: s.pdo ? (s.pdo ^ 1) >>> 0 : 0 }));
   assert.match(await pub(other, { brand: "Acme", model: "Brick 140W" }), /docs\/charger-tests\/acme-brick-140w\/charger\.json`, new file/);
+});
+
+test("the issue form and the parser agree: every label and id, the port options, No / Yes as text", () => {
+  const yml = readFileSync(path.join(root, ".github/ISSUE_TEMPLATE/add-charger.yml"), "utf8");
+  const fields = [...yml.matchAll(/^ {4}id: (\w+)\n {4}attributes:\n {6}label: (.+)$/gm)].map((m) => [m[1], m[2].trim()]);
+  assert.deepEqual(fields, S.FORM, "add-charger.yml ids and labels are tools/charger_submission.mjs FORM, in order");
+  const opts = (id) => yml.split(/\n  - type: /).find((b) => b.includes("id: " + id + "\n")).match(/^ {8}- (.+)$/gm).map((l) => l.replace(/^ {8}- /, ""));
+  assert.deepEqual(opts("port"), F.PORTS);
+  assert.deepEqual(opts("other_ports"), ['"No"', '"Yes"'], "quoted: YAML would read No / Yes as booleans");
+  assert.ok(fields.some(([id]) => id === "cable_used"), "the Publish prefill's field");
 });

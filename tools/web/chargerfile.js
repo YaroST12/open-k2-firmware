@@ -239,7 +239,7 @@ var K2ChargerFile = (function () {
     var free = null;
     for (var a = 0; a < (all || []).length; a++) {
       var fa = SLUG.test(all[a]) ? read(all[a]) : null;
-      if (fa && holdsFp(fa, entry)) return { slug: all[a], old: fa };
+      if (fa && holdsFp(fa, entry)) return { slug: all[a], old: fa, kept: true };
     }
     for (var n = 1; n <= MAX_SUFFIX; n++) {
       var s = n === 1 ? base : base + "-" + n, f = read(s);
