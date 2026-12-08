@@ -193,7 +193,7 @@ test("a listed-only EPR list reads, validates and is refused where it cannot be"
   assert.ok(G.tags.every((t) => !t.decoded || t.decoded.listed === undefined || t.decoded.n > 7));
   const e = plain(G.export.find((c) => c.name === "listed epr list").entry);
   assert.equal(e.card.list.listed, true); assert.equal(e.lists[0].listed, true);
-  assert.deepEqual(F.validate({ format: 2, lists: [e] }), G.levels.find((c) => c.name === "listed epr list").errors, "a Light run: refused for its level only");
+  assert.deepEqual(F.validate({ format: 2, lists: [e] }), G.publish.find((c) => c.name === "listed epr list").errors, "a Light run: refused for its level only");
   const bad = (f) => F.validate(f).filter((m) => /\.listed/.test(m));
   let f = { format: 2, lists: [plain(e)] }; f.lists[0].card.list.listed = false;
   assert.ok(bad(f).length, "only true");
@@ -216,17 +216,22 @@ test("the validator takes an EPR list and refuses a list longer than PD allows",
 
 test("the validator takes every real file", () => {
   for (const s of ["bench-100w", "desk-65w", "pocket-30w"]) assert.deepEqual(F.validate(fx(s)), [], s);
-  for (const c of G.levels) assert.deepEqual(F.validate(c.file), c.errors, c.name);
+  for (const c of G.publish) assert.deepEqual(F.validate(c.file), c.errors, c.name);
 });
 
-test("Deep runs only: levelErrors equals the Python tool's, validate refuses every non-Deep list", () => {
-  assert.ok(G.levels.some((c) => c.errors.length) && G.levels.some((c) => !c.errors.length));
-  for (const c of G.levels) assert.deepEqual(F.levelErrors(c.file), c.errors, c.name);
-  assert.equal(F.levelError({ no: 4, level: "Deep" }), null, "the dashboard's spelling");
-  assert.equal(F.levelError({ no: 4, level: "Light" }), "card 4 is a light run: " + F.DEEP_ONLY);
+test("PD chargers, Deep runs only: publishErrors equals the Python tool's, validate refuses the rest", () => {
+  assert.ok(G.publish.some((c) => c.errors.length) && G.publish.some((c) => !c.errors.length));
+  for (const c of G.publish) assert.deepEqual(F.publishErrors(c.file), c.errors, c.name);
+  assert.ok(G.publish.some((c) => c.errors.some((m) => /\.card\.pdos: card \d+ has no USB PD/.test(m))), "the golden pins a no-PD card");
+  assert.equal(F.publishError({ no: 4, level: "deep", pdos: 0 }), "card 4 has no USB PD: " + F.PD_ONLY);
+  assert.equal(F.publishError({ no: 4, level: "light" }), "card 4 has no USB PD: " + F.PD_ONLY, "no PD first, whatever the level");
+  assert.equal(F.publishError({ no: 4, level: "deep", pdos: 3 }), null);
+  assert.equal(F.PD_ONLY, "the charger database takes PD chargers only for now");
+  assert.equal(F.publishError({ no: 4, level: "Deep", pdos: 1 }), null, "the dashboard's spelling");
+  assert.equal(F.publishError({ no: 4, level: "Light", pdos: 1 }), "card 4 is a light run: " + F.DEEP_ONLY);
   assert.match(F.DEEP_ONLY, /^the charger database takes Deep runs only \(run a Deep test/);
   assert.match(F.DEEP_ONLY, /latest run/, "an earlier Deep run of the card does not count");
-  for (const s of ["bench-100w", "desk-65w", "pocket-30w", "baseus-140w"]) assert.deepEqual(F.levelErrors(fx(s)), [], s);
+  for (const s of ["bench-100w", "desk-65w", "pocket-30w", "baseus-140w"]) assert.deepEqual(F.publishErrors(fx(s)), [], s);
 });
 
 test("charger_export.mjs refuses a Light or Medium run and writes nothing", () => {
@@ -236,12 +241,14 @@ test("charger_export.mjs refuses a Light or Medium run and writes nothing", () =
   try {
     const msgs = [], out = { log: (m) => msgs.push(m), error: (m) => msgs.push(m) }, dir = path.join(td, "out");
     const name = ["--brand", "Bench", "--model", "100W", "--ports", "1C"];
-    for (const [lvl, word] of [["light", "a light"], [undefined, "a medium"], ["Light", "a light"]]) {
+    for (const [lvl, word] of [["light", "a light"], [undefined, "a medium"], ["Light", "a light"], ["deep", null]]) {
       const f = fx("bench-100w"); f.lists = [f.lists[0]];
       if (lvl === undefined) delete f.lists[0].card.level; else f.lists[0].card.level = lvl;
+      if (!word) f.lists[0].card.pdos = 0;   // a Deep run on a charger with no USB PD
       const p = path.join(td, "x.json"); writeFileSync(p, JSON.stringify(f));
       assert.equal(exportMain([p, "--out-dir", dir].concat(name), out), 1, String(lvl));
-      assert.ok(msgs.some((m) => m.includes("card " + f.lists[0].card.no + " is " + word + " run: the charger database takes Deep runs only (run a Deep test")), msgs.join("\n"));
+      const want = word ? " is " + word + " run: the charger database takes Deep runs only (run a Deep test" : " has no USB PD: the charger database takes PD chargers only for now";
+      assert.ok(msgs.some((m) => m.startsWith("not written: ") && m.includes("card " + f.lists[0].card.no + want)), msgs.join("\n"));
       assert.equal(existsSync(dir), false, "nothing written");
     }
   } finally { rmSync(td, { recursive: true, force: true }); }

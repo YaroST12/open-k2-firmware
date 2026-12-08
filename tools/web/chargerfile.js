@@ -47,9 +47,17 @@ var K2ChargerFile = (function () {
     var l = String((card && card.level) || "medium").toLowerCase();
     return l === "deep" ? null : "card " + (card ? card.no : undefined) + " is " + (/^[aeiou]/.test(l) ? "an " : "a ") + l + " run: " + DEEP_ONLY;
   }
-  function levelErrors(f) {
+  // PD chargers only for now (user 2026-12-08): a card with no Source_Capabilities (pdos 0: QC-only, legacy, Apple 2.4 A...).
+  var PD_ONLY = "the charger database takes PD chargers only for now";
+  function pdError(card) { return card && card.pdos > 0 ? null : "card " + (card ? card.no : undefined) + " has no USB PD: " + PD_ONLY; }
+  // Why a card's list cannot go into the database (null: it can): no USB PD first, then a run that is not Deep. charger_export.py.
+  function publishError(card) { return pdError(card) || levelError(card); }
+  function publishErrors(f) {
     var out = [];
-    ((f && f.lists) || []).forEach(function (e, i) { var m = levelError((e && e.card) || {}); if (m) out.push("lists[" + i + "].card.level: " + m); });
+    ((f && f.lists) || []).forEach(function (e, i) {
+      var c = (e && e.card) || {}, p = pdError(c), l = p ? null : levelError(c);
+      if (p) out.push("lists[" + i + "].card.pdos: " + p); else if (l) out.push("lists[" + i + "].card.level: " + l);
+    });
     return out;
   }
   function submitErrors(f) {
@@ -482,7 +490,7 @@ var K2ChargerFile = (function () {
         }
       }
     });
-    if (!errs.length) levelErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
+    if (!errs.length) publishErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
     if (!errs.length) metaErrors(f).forEach(function (m) { err(m.split(": ")[0], m.slice(m.indexOf(": ") + 2)); });
     if (!errs.length)   // a folder is one name (user 2026-12-08), its lists may come from several testers; each list once (sameEntry)
       f.lists.forEach(function (e, i) { for (var j = 0; j < i; j++) if (sameEntry(f.lists[j], e)) return err("lists[" + i + "]", "the same list twice"); });
@@ -501,7 +509,7 @@ var K2ChargerFile = (function () {
            chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORTS: PORTS, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
-           metaErrors: metaErrors, levelError: levelError, levelErrors: levelErrors, DEEP_ONLY: DEEP_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
+           metaErrors: metaErrors, levelError: levelError, publishError: publishError, publishErrors: publishErrors, DEEP_ONLY: DEEP_ONLY, PD_ONLY: PD_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
            SETUP: SETUP, fillListMeta: fillListMeta, setupClashes: setupClashes, setupKey: setupKey, inheritSetup: inheritSetup };
 })();
 

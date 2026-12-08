@@ -51,7 +51,8 @@ def _golden(t, tps):
     ex("sibling card", t.k2(), 9, "no")
     ex("other charger", t.k2(), 11, "no")
     ex("epr list", t.k2(), 13, "no")   # a deep run that entered EPR: the whole EPR list, 9 words
-    ex("listed epr list", t.k2(), 15, "no")   # a Light run that heard it in SPR mode: the same, "listed": true
+    ex("listed epr list", t.k2(), 15, "no")
+    ex("no pd", t.k2(), 17, "no")   # a charger with no USB PD (pdos 0, no list): refused by publish_errors   # a Light run that heard it in SPR mode: the same, "listed": true
     bare = t.K2({5: {"payload": t.payload_no(5, 0x55, 0)}})   # a Medium run: refused by level_errors
     e5, n5 = ce.export(bare, 5, "no", t.DAY)
     cases.append({"name": "bare", "bare": True, "no": 5, "pdspec": "no", "entry": e5, "note": n5})
@@ -145,10 +146,17 @@ def _golden(t, tps):
         if lvl is not None:
             card["level"] = lvl
         levels.append({"name": f"level {lvl!r}", "file": {"format": 2, "lists": [e0, dict(e0, card=card)]}})
+    for pdos in (0, None):   # no USB PD (user 2026-12-08: PD chargers only for now), on a Deep and on a Light run
+        for lvl in ("deep", "light"):
+            card = {k: v for k, v in e0["card"].items() if k != "pdos"}
+            card.update(fp="0BADF00D", level=lvl)
+            if pdos is not None:
+                card["pdos"] = pdos
+            levels.append({"name": f"pdos {pdos!r} {lvl}", "file": {"format": 2, "lists": [e0, dict(e0, card=card)]}})
     for x in levels:
-        x["errors"] = ce.level_errors(x["file"])
+        x["errors"] = ce.publish_errors(x["file"])
     return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
-            "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys, "tags": tags, "levels": levels}
+            "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys, "tags": tags, "publish": levels}
 
 
 if __name__ == "__main__":

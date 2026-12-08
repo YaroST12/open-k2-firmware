@@ -85,14 +85,17 @@ def leveled(payload, level):   # a v10 payload (250 bytes, as the K2 saves) whos
 DEEP_RUN, LIGHT_RUN = 2, 1
 
 
-def payload_no(no, fp, level=DEEP_RUN):
+def payload_no(no, fp, level=DEEP_RUN, pdos=None):
     b = bytearray(leveled(PAYLOAD, level))
+    if pdos is not None:
+        b[27] = pdos   # the Source_Capabilities count (0: the charger offered no USB PD)
     b[0:4] = struct.pack("<I", fp)   # report_card payload: the fingerprint, VID, PID, then the card number at 8
     b[8:10] = struct.pack("<H", no)
     return bytes(b)
 
 
 FP9, FP11 = 0x0BADF009, 0x0BADF011   # card 9: another list of the same charger (sid 7); card 11: another charger
+FP17 = 0x0BADF017   # card 17: a Deep run on a charger with no USB PD (QC / legacy only: no PDO list, a legacy fingerprint)
 FP15 = 0x0BADF015   # card 15: a Light run that heard the EPR list in SPR mode only (listed; sid 10)
 FP13 = 0xF9B73CB9   # card 13: the Baseus 140W (2026-12-08), a deep run that entered EPR: the whole EPR list (sid 9)
 BASEUS_EPR = (176263468, 184620, 307500, 410100, 3369874020, 3382981220, 0, 0x0008C1F4, 0xD230968C)
@@ -120,7 +123,8 @@ def k2(**kw):
                        "prov": {0: PROV_SPOOF, 1: PROV_REAL}, "ident": IDENT_ACK},
              9: {"payload": payload_no(9, FP9), "tag": tag(7, 100, FP9), "ident": IDENT_NAK}, 11: {"payload": payload_no(11, FP11), "tag": tag(8, 30, FP11)},
              13: {"payload": payload_no(13, FP13), "tag": tag_words(9, 140, BASEUS_EPR, FP13)},
-             15: {"payload": payload_no(15, FP15, LIGHT_RUN), "tag": tag_words(10, 140, BASEUS_EPR, FP15, cls=0, flags=1)}}
+             15: {"payload": payload_no(15, FP15, LIGHT_RUN), "tag": tag_words(10, 140, BASEUS_EPR, FP15, cls=0, flags=1)},
+             17: {"payload": payload_no(17, FP17, pdos=0)}}
     return K2(cards, **kw)
 
 
@@ -176,7 +180,7 @@ class Export(unittest.TestCase):
 
     def test_a_list_with_no_charger_id_has_no_siblings(self):   # sid 0 (no stable id) names no charger
         link = k2()
-        for no in link.cards:
+        for no in [n for n in link.cards if link.cards[n].get("tag")]:
             link.cards[no]["tag"] = tag(0, link.cards[no]["tag"][12] | link.cards[no]["tag"][13] << 8, int.from_bytes(link.cards[no]["tag"][4:8], "little"))
         d, _ = ce.export(link, CARD_NO, "no", DAY)
         self.assertEqual([(t["no"], t["w"]) for t in d["lists"]], [(CARD_NO, 65)])
@@ -440,6 +444,10 @@ class Facts(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn(f"card {CARD_NO} is a medium run: the charger database takes Deep runs only", err)
         self.assertFalse(os.path.isdir(self.out) and os.listdir(self.out), "nothing written")
+        rc, err = self.run_main(*named, no=17)   # user 2026-12-08: PD chargers only for now
+        self.assertEqual(rc, 1)
+        self.assertIn("card 17 has no USB PD: the charger database takes PD chargers only for now", err)
+        self.assertFalse(os.path.isdir(self.out) and os.listdir(self.out), "nothing written")
         self.assertEqual(self.run_main(*named)[0], 0, "a Deep run is written")
         slug = os.listdir(self.out)[0]
         p = os.path.join(self.out, slug, "charger.json")
@@ -451,10 +459,14 @@ class Facts(unittest.TestCase):
 
     def test_level_errors(self):
         e = lambda lvl: {"card": dict({"no": 7}, **({"level": lvl} if lvl else {}))}
-        self.assertEqual(ce.level_errors({"lists": [e("deep")]}), [])
-        self.assertEqual(ce.level_errors({"lists": [e("Deep")]}), [], "the dashboard's spelling")
-        self.assertEqual(ce.level_errors({"lists": [e("deep"), e(None), e("old")]}),
+        e = lambda lvl, pdos=5: {"card": dict({"no": 7, "pdos": pdos}, **({"level": lvl} if lvl else {}))}
+        self.assertEqual(ce.publish_errors({"lists": [e("deep")]}), [])
+        self.assertEqual(ce.publish_errors({"lists": [e("Deep")]}), [], "the dashboard's spelling")
+        self.assertEqual(ce.publish_errors({"lists": [e("deep"), e(None), e("old")]}),
                          ["lists[1].card.level: card 7 is a medium run: " + ce.DEEP_ONLY, "lists[2].card.level: card 7 is an old run: " + ce.DEEP_ONLY])
+        no_pd = "card 7 has no USB PD: the charger database takes PD chargers only for now"
+        self.assertEqual(ce.publish_errors({"lists": [e("deep", 0), e("light", 0), {"card": {"no": 7, "level": "deep"}}]}),
+                         ["lists[0].card.pdos: " + no_pd, "lists[1].card.pdos: " + no_pd, "lists[2].card.pdos: " + no_pd], "no PD first, whatever the level")
 
     def test_the_label_photo_is_staged(self):
         self.run_main("--brand", "B", "--model", "M", "--ports", "3", "--photo", self.PNG)
