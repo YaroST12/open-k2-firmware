@@ -879,7 +879,7 @@ old spec record on replay and the next arm sweeps the old spec files. Remote `0x
 tool; the `0x0B` spec forms (6, 7, 9, 11, and 8 under `K2_SPECROWS`) answer total 0.
 `result_layout` turns the run's steps into rows and tokens (`build`; the on-device grid has no header rows, a skip tag
 glued to a token is not drawn), `wrap` fits them to the cell area (`Metrics{adv, pad, gap, avail, mark, max_groups, cells}`:
-the grid sets `cells` (equal-width cells, only the head's volt text counts) and `max_groups = 5` (163 px at 8 px advance);
+the grid sets `cells` (equal-width cells, only the head's volt text counts) and `max_groups = 5` (153 px at 8 px advance; the row's capacity, which never wraps a line before the width does); a line holds one family (PD fixed, EPR fixed above 20 V, PPS, AVS, each legacy protocol) and wraps only on width;
 the text layouts keep the defaults) and `summarize` picks, per protocol family, the passing mode
 with the most watts (volts and amps from the step: the PDO's advertised current for PD, the requested one on a full-current
 PPS row, the probed current for a Mi hunt).

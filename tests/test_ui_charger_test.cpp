@@ -2902,7 +2902,17 @@ static void test_grid_one_line_per_kind_renders() {
         CHECK_EQ(ui.charger_test_stage(), 4);
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
-        for (; t <= 1800000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        bool ran_epr = false;   // Running while an EPR level holds: the unit's lines in the right column, EPR on its own
+        for (; t <= 1800000 && ui.charger_test_busy(); t += 100) {
+            ui.tick(t);
+            const auto& rr = ui.charger_test_results();
+            if (ran_epr || rr.steps().empty() || rr.state() != ct::State::Holding) continue;
+            if (rr.steps()[std::min(rr.index(), rr.steps().size() - 1)].mv <= 20000 || !(ct::kPdFixedAlgorithms >> unsigned(rr.steps()[std::min(rr.index(), rr.steps().size() - 1)].algorithm) & 1)) continue;
+            ran_epr = true;
+            char nm[48]; std::snprintf(nm, sizeof nm, "grid_%s_rot%u_running_epr", sc.tag, unsigned(rot));
+            dump_panel(nm);
+        }
+        CHECK_EQ(ran_epr, sc.epr);
         CHECK_EQ(ui.charger_test_stage(), 6);
         const auto& r = ui.charger_test_results();
         unsigned sweeps = 0;
@@ -2913,13 +2923,14 @@ static void test_grid_one_line_per_kind_renders() {
         g = result_layout::CompactGrid{};
         std::array<result_layout::CompactLine, result_layout::kMaxLines> lines{};
         const size_t n = result_layout::build_compact(g, result_layout::kGridMetrics, lines, r.steps(), {}, r.sweep_view());
-        unsigned pps_lines = 0, avs_lines = 0, marked = 0;
+        unsigned pps_lines = 0, avs_lines = 0, marked = 0, epr_lines = 0;
         for (size_t k = 0; k < n; ++k) {
             char dec[32];
             CHECK_EQ(strpack::unpack(result_layout::row_label(g, lines[k].row()), dec) == "Sweep", false);
             if (g.rows[lines[k].row()].kind != result_layout::CompactKind::Pd) continue;
             result_layout::RowTokens rt; result_layout::row_tokens(g, lines[k].row(), r.steps(), r.sweep_view(), rt);
             const auto& tk = rt.toks[lines[k].first()];
+            epr_lines += tk.epr;
             pps_lines += tk.kind == result_layout::kKindPps;
             avs_lines += tk.kind && tk.kind != result_layout::kKindPps;
             result_layout::Tone mt{};
@@ -2928,6 +2939,7 @@ static void test_grid_one_line_per_kind_renders() {
         CHECK_EQ(pps_lines, sc.pps_apdos > 2 ? 2u : sc.pps_apdos ? 1u : 0u);
         CHECK_EQ(avs_lines, sc.avs_apdos ? 1u : 0u);
         CHECK_EQ(marked, pps_lines + avs_lines);
+        CHECK_EQ(epr_lines, sc.epr ? 1u : 0u);   // the EPR levels: a line of their own (user 2026-12-08), never on the PD line
         char name[64];
         const auto shot = [&](const char* suffix) {
             top(ui, t); settle(ui, t);
