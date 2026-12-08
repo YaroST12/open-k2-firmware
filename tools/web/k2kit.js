@@ -65,12 +65,16 @@ var K2Kit = (function () {
     return runs;
   }
   // The ResultGrid. Lines: [{label, section, cells}]. A line with a section flag starts under a 2 px rule; a line
-  // with no label continues the row above it. opts.cls adds a class to the grid (a page sizes it, the kit does not).
+  // with no label continues the row above it (no rule between them: one unit reads as one block). opts.cls adds a class
+  // to the grid (a page sizes it, the kit does not). The section class is k-rg-sec: .k-sec is the page's section box.
   function resultGridHtml(lines, opts) {
     var out = '<div class="k-rg' + (opts && opts.cls ? " " + esc(opts.cls) : "") + '">';
-    lines.forEach(function (ln) {
+    lines.forEach(function (ln, i) {
       var cells = ln.cells || [], runs = bracketRuns(cells);
-      out += '<div class="k-rg-row' + (ln.section ? " k-sec" : "") + (runs.length ? " k-two" : "") + '">' +
+      // a wrapped line of the unit above (no label; a PD block's wrap repeats its badge); a range line (PPS/AVS cells) is its own
+      var cont = i > 0 && !ln.label && !ln.fc && !ln.mark && (!ln.kind || ln.kind === lines[i - 1].kind) &&
+        !cells.some(function (c) { return c.kind; });
+      out += '<div class="k-rg-row' + (ln.section ? " k-rg-sec" : "") + (cont ? " k-rg-cont" : "") + (runs.length ? " k-two" : "") + '">' +
         '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) : esc(ln.label || "")) +
           (ln.mark ? '<span class="k-rg-s k-mk-' + esc(ln.mark) + '">+Sweep</span>' : "") + "</div>" +   // a deep sweep ran: "PPS +Sweep", "SCP +Sweep" in the worst sweep's tone
         '<div class="k-rg-cells" style="--k-n:' + Math.max(cells.length, 1) + '">';
