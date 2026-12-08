@@ -620,7 +620,7 @@ static void test_toasts_never_overflow() {
     };
     for (unsigned g = 0; g < rc::kGroups; ++g)
         for (const rc::GV verdict : {rc::GV::Fail, rc::GV::Skip, rc::GV::Pass})
-            for (unsigned why = 0; why <= unsigned(ct::Reason::Capped); ++why)
+            for (unsigned why = 0; why < rc::kReasonCount; ++why)
                 for (unsigned detail = 0; detail < 256; ++detail)
                     for (const uint16_t max_mv : {uint16_t(0), uint16_t(20000)})
                         for (const uint16_t fail_mv : {uint16_t(0), uint16_t(9000), uint16_t(48000)}) {

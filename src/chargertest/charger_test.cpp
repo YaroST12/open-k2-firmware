@@ -64,9 +64,9 @@ const char* name(Reason r) {
         K2_P("withdrawn by source"), K2_P("wrong voltage on 5V contract"), K2_P("needs load"), K2_P("floored above target"), K2_P("step resolution"),
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
-        K2_P("VID not OPPO/OnePlus/vivo")
+        K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable")
     };
-    static_assert(std::size(names) == unsigned(Reason::NotBbk) + 1);
+    static_assert(std::size(names) == unsigned(Reason::NoVbusOppo) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -2361,7 +2361,9 @@ void Runner::begin_attach(const Input& in) {
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (selfpwr_) { env_.hold(mode_); return; }
     // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
-    if (mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo()) evidence_.oppo_cable = true;
+    oppo_att_ = mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo();
+    oppo_dark_ms_ = 0;
+    if (oppo_att_) evidence_.oppo_cable = true;
     else env_.identity(mode_ != Mode::Legacy);
     env_.attach(mode_);
 }
@@ -2405,9 +2407,22 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
             state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;
             return;
         }
+        // A source that keeps its output off for the OPPO identity (Rp on, VBUS under vSafe5V min): the family's rows end with that cause
+        // now, not after the 20 s give-up ending "blocked by PD".
+        if (oppo_att_ && caps.active_cc && in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe5MinMv) {
+            if (!oppo_dark_ms_) oppo_dark_ms_ = in.now ? in.now : 1;
+            if (in.now - oppo_dark_ms_ >= kOppoNoVbusMs) {
+                K2LOG("[CT] no VBUS with the OPPO identity: vbus=%dmV after %ums\n", int(in.vbus_mv), unsigned(in.now - att_ms_));
+                skip_unit(Reason::NoVbusOppo);
+                for (auto& s : std::span<Step>(steps_.data(), count_))
+                    if (s.verdict == Verdict::Pending && vooc_unit(unit_of(s))) record_skip(s, Reason::NoVbusOppo);
+                ending_ = true; begin_detach(in);
+                return;
+            }
+        } else oppo_dark_ms_ = 0;
         // Rp on the line and still no VBUS: the retry's Rd cycle now, not after the give-up wait.
         const bool rp_no_vbus = caps.active_cc && in.vbus_mv >= 0 && in.vbus_mv < pd::kVSafe0Mv && in.now - att_ms_ >= kLegacyNoVbusMs;
-        if (rp_no_vbus && !selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) {
+        if (rp_no_vbus && !oppo_att_ && !selfpwr_ && !attach_try_ && handover_.outcome != HandoverOutcome::StayedPd) {   // the OPPO identity: above
             K2LOG("[CT] Rp without VBUS %ums into the attach: Rd cycle\n", unsigned(in.now - att_ms_));
             attach_try_ = 1; begin_detach(in); return;
         }

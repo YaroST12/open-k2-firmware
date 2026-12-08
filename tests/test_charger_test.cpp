@@ -2256,6 +2256,24 @@ static void run_oppo_family(Fake& f, ct::Runner& r, fc::Fail why = fc::Fail::Det
     run_until(f, r, [&] { return f.fc_requests >= 1; });
     f.in.fc_state = fc::State::Failed; f.in.fc_fail = why; f.in.fc_tries = 1; f.in.vbus_mv = 5000;
 }
+// A PD port that keeps its output off for the OPPO cable identity (Rp on, VBUS 0): the VOOC family ends "no VBUS with OPPO cable"
+// kOppoNoVbusMs into the attach, every family unit with it, instead of the 20 s give-up reading "blocked by PD".
+static void test_oppo_identity_without_vbus_skips_the_vooc_family_at_once() {
+    Fake f; f.ra_on = true; f.oppo_avail = true; f.no_vbus_after_rd = true; ct::Runner r(f);
+    const auto o = with_units(ct::bit(A::Vooc) | ct::bit(A::SuperVooc), {ct::Unit::Vooc, ct::Unit::SuperVooc});
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0; }, 60000), true);
+    const uint32_t t0 = f.in.now;
+    CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 120000), true);
+    CHECK_EQ(f.attaches_legacy, 1);   // the family's second unit does not attach again
+    CHECK_EQ(f.fc_requests, 0);
+    for (const auto& s : r.steps()) {
+        CHECK_EQ(int(s.verdict), int(ct::Verdict::Skip));
+        CHECK_EQ(int(s.reason), int(ct::Reason::NoVbusOppo));
+    }
+    CHECK_EQ(f.in.now - t0 < ct::kOppoNoVbusMs + 5000, true);   // the detach and the run's end included; was over 20 s
+    CHECK_STR(ct::name(ct::Reason::NoVbusOppo), "no VBUS with OPPO cable");
+}
 static void test_oppo_units_present_the_oppo_identity_then_restore_the_run_choice() {
     Fake f; f.caps = {}; f.ra_on = true; f.oppo_avail = true; ct::Runner r(f);
     const auto o = with_units(ct::bit(A::Vooc) | ct::bit(A::Pd3Fixed), {ct::Unit::Vooc, ct::Unit::Pd});
@@ -6775,7 +6793,8 @@ static uint32_t legacy_run_timing(bool print) {
     }
     return total;
 }
-static void test_legacy_run_timing() { legacy_run_timing(true); }
+// 51.4 s before the legacy-fast plan (2026-12-08), 34.1 s after it.
+static void test_legacy_run_timing() { CHECK_EQ(legacy_run_timing(true) < 36000, true); }
 // The own-release watch (kOwnReleaseCapsMs) only before a row that rides the same attach: the last unit's release before the run's
 // end, or before a PD unit's detach, does not wait for an announcement that changes nothing. A unit that goes on still waits for it.
 static void test_own_release_watch_only_when_the_attach_goes_on() {
@@ -9757,7 +9776,7 @@ int main() {
     test_a_cut_short_list_without_a_xiaomi_chain_is_still_offers_changed();
     test_an_unsolicited_list_change_during_a_normal_row_replans_per_row();
     test_plan_and_run(); test_an_auto_hold_counts_as_released(); test_quiet_is_exactly_the_row_in_flight(); test_paint_blocked_needs_flight_and_an_engine_window(); test_refusals(); test_hold_keeps_the_baseline_until_released(); test_safe5_baseline();test_cancel_and_failed_release(); test_release_waits_for_the_sink_verification_and_its_hard_reset();
-    test_faults(); test_loop_lock_refuses_and_aborts(); test_timeouts_and_skips(); test_one_second_holds(); test_qc2_settles_within_two_percent(); test_qc2_5v_accepts_vsafe5_reading(); test_legacy_5v_accepts_vsafe5_reading(); test_qc3_rows_use_an_asymmetric_band(); test_legacy_rows_use_a_five_percent_band(); test_legacy_5v_row_uses_the_vsafe5_window(); test_scp_4v5_row_judges_the_adapter_readback(); test_qc3plus_without_response_is_a_distinct_skip(); test_unsupported_protocol_skips_its_other_rows(); test_silent_source_fails_every_handshake_row(); test_silent_first_handshake_is_no_reply(); test_a_handshake_that_answered_then_fails_stays_a_fail(); test_open_lines_give_one_cause_after_one_attempt(); test_late_open_verdict_relabels_the_earlier_no_reply_rows(); test_short_or_unknown_lines_keep_the_no_reply_rows(); test_open_lines_on_a_pd_source_give_no_hint(); test_open_lines_but_an_answering_unit_give_no_hint(); test_answered_handshake_passes_the_5v_row(); test_svooc_row_follows_the_adapter_ramp(); test_svooc_detected_is_a_pass(); test_vooc_family_shares_one_session(); test_ceiling_off_runs_no_stage(); test_ceiling_runs_from_medium_and_the_ident_is_kept(); test_oppo_units_present_the_oppo_identity_then_restore_the_run_choice(); test_oppo_identity_is_the_same_at_light(); test_oppo_identity_refused_falls_back_to_off(); test_oppo_identity_is_for_the_vooc_family_only(); test_oppo_auth_count_is_kept_in_the_evidence(); test_ceiling_judged_ladder_is_the_result(); test_ceiling_refusal_is_recorded_and_the_run_goes_on(); test_ceiling_no_adapter_and_early_abort(); test_ceiling_cap_stops_a_session_that_is_never_judged(); test_ceiling_cancel_stops_the_trigger(); test_ceiling_needs_a_detected_svooc_family(); test_ceiling_waits_for_the_lines_after_the_family_release(); test_ceiling_lines_never_free_is_a_recorded_refusal(); test_ceiling_usb_a_mode_is_the_plain_on(); test_ceiling_quiet_adapter_is_stopped_at(); test_ceiling_runner_guard_names_its_cause(); test_ceiling_vbus_lost_after_the_stage_is_recovered_by_an_rd_cycle(); test_ceiling_vbus_that_never_returns_ends_the_run(); test_ceiling_adapter_ramp_is_part_of_the_stage(); test_ceiling_vbus_stuck_high_after_the_stage_is_unsafe(); test_vivo_no_response_skips_the_other_vivo_rows(); test_vivo_that_answered_then_fails_stays_a_fail(); test_pps_min_step_accepts_unloaded_floor(); test_pps_up_step_uses_the_tight_band();
+    test_faults(); test_loop_lock_refuses_and_aborts(); test_timeouts_and_skips(); test_one_second_holds(); test_qc2_settles_within_two_percent(); test_qc2_5v_accepts_vsafe5_reading(); test_legacy_5v_accepts_vsafe5_reading(); test_qc3_rows_use_an_asymmetric_band(); test_legacy_rows_use_a_five_percent_band(); test_legacy_5v_row_uses_the_vsafe5_window(); test_scp_4v5_row_judges_the_adapter_readback(); test_qc3plus_without_response_is_a_distinct_skip(); test_unsupported_protocol_skips_its_other_rows(); test_silent_source_fails_every_handshake_row(); test_silent_first_handshake_is_no_reply(); test_a_handshake_that_answered_then_fails_stays_a_fail(); test_open_lines_give_one_cause_after_one_attempt(); test_late_open_verdict_relabels_the_earlier_no_reply_rows(); test_short_or_unknown_lines_keep_the_no_reply_rows(); test_open_lines_on_a_pd_source_give_no_hint(); test_open_lines_but_an_answering_unit_give_no_hint(); test_answered_handshake_passes_the_5v_row(); test_svooc_row_follows_the_adapter_ramp(); test_svooc_detected_is_a_pass(); test_vooc_family_shares_one_session(); test_ceiling_off_runs_no_stage(); test_ceiling_runs_from_medium_and_the_ident_is_kept(); test_oppo_units_present_the_oppo_identity_then_restore_the_run_choice(); test_oppo_identity_without_vbus_skips_the_vooc_family_at_once(); test_oppo_identity_is_the_same_at_light(); test_oppo_identity_refused_falls_back_to_off(); test_oppo_identity_is_for_the_vooc_family_only(); test_oppo_auth_count_is_kept_in_the_evidence(); test_ceiling_judged_ladder_is_the_result(); test_ceiling_refusal_is_recorded_and_the_run_goes_on(); test_ceiling_no_adapter_and_early_abort(); test_ceiling_cap_stops_a_session_that_is_never_judged(); test_ceiling_cancel_stops_the_trigger(); test_ceiling_needs_a_detected_svooc_family(); test_ceiling_waits_for_the_lines_after_the_family_release(); test_ceiling_lines_never_free_is_a_recorded_refusal(); test_ceiling_usb_a_mode_is_the_plain_on(); test_ceiling_quiet_adapter_is_stopped_at(); test_ceiling_runner_guard_names_its_cause(); test_ceiling_vbus_lost_after_the_stage_is_recovered_by_an_rd_cycle(); test_ceiling_vbus_that_never_returns_ends_the_run(); test_ceiling_adapter_ramp_is_part_of_the_stage(); test_ceiling_vbus_stuck_high_after_the_stage_is_unsafe(); test_vivo_no_response_skips_the_other_vivo_rows(); test_vivo_that_answered_then_fails_stays_a_fail(); test_pps_min_step_accepts_unloaded_floor(); test_pps_up_step_uses_the_tight_band();
     test_missing_samples_and_wrap();
     test_fixed_band_judges_a_burst_mode_ripple_on_its_mean(); test_fixed_band_still_fails_a_steady_low_or_high_level(); test_fixed_band_keeps_the_per_sample_overvoltage_guards();
     test_pps_renewal();

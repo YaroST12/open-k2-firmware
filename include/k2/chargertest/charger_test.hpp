@@ -104,8 +104,10 @@ enum class Reason : uint8_t {
                          // transient, level off): a CAUTION on a Pass, never a fail - the level was delivered
     LinesOpen,           // a D+/D- unit skipped because the DCP check found the lines open (Lines::Open) on a source that never spoke PD and the first
                          // attempt got no reply: one cause for the whole D+/D- family. detail = silent_code(group), the same word as its no-reply skip
-    NotBbk               // user 2026-11-29: a VOOC-family or VIVO row of a source whose VID is known and is none of bbk_vid() (and no OPPO SVID seen):
+    NotBbk,              // user 2026-11-29: a VOOC-family or VIVO row of a source whose VID is known and is none of bbk_vid() (and no OPPO SVID seen):
                          // only OPPO / OnePlus / vivo chargers speak those protocols. A skip, nothing asked
+    NoVbusOppo           // coordinator 2026-12-08: the VOOC family's attach wore the OPPO cable identity, Rp was on the line and VBUS stayed under
+                         // vSafe5V min for kOppoNoVbusMs: the source keeps its output off for that cable (a PD port). A skip, the family's rows with it
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
@@ -210,6 +212,9 @@ inline constexpr uint32_t kLegacyQuietMs = 2500, kLegacySteadyMs = 500, kLegacyG
 // pattern rp-without-vbus: the source's Rp is on the line but VBUS stays dark this long into an attach: the Rd is cycled at once
 // (the same one retry as the give-up, taken 2 s in instead of 20 s).
 inline constexpr uint32_t kLegacyNoVbusMs = 2000;
+// The VOOC family's attach with the OPPO identity: Rp present and VBUS under vSafe5V min this long ends the family as NoVbusOppo
+// (was a 20 s wait ending "blocked by PD").
+inline constexpr uint32_t kOppoNoVbusMs = 2000;
 // pattern output-reset-after-unanswered-scp: a source that cuts its own output between two rows of a PD-silent Legacy unit and
 // announces Source_Capabilities again when VBUS is back (UGREEN X865, runs/ugreen-qa/r1a-stream: first frame ~300 ms after the
 // return; its PD-silent attach announced for ~6.1 s). The next row waits after the return: kRestartCapsMs with no frame means the
@@ -1160,7 +1165,9 @@ private:
     // own_rel_ = the last fc release of a silent Legacy attach is watched (kOwnReleaseCapsMs), own_rel_ms_ = its time; reann_ = what this
     // attach's source did after a release: 0 not seen yet, 1 quiet (not watched again), 2 announces (every release is waited out).
     bool own_rel_ K2_BSS_INIT(false); uint8_t reann_ K2_BSS_INIT(0); uint32_t own_rel_ms_ K2_BSS_INIT(0);
-    uint32_t fc_rel_ms_ K2_BSS_INIT(0);   // the last fc release (the engine's D+/D- reset starts there); 0 = none since the last unit began
+    uint32_t fc_rel_ms_ K2_BSS_INIT(0);
+    uint32_t oppo_dark_ms_ K2_BSS_INIT(0);   // since when this OPPO-identity attach has had Rp and no vSafe5V (0 = not now)
+    bool oppo_att_ K2_BSS_INIT(false);        // this attach wears the OPPO cable identity   // the last fc release (the engine's D+/D- reset starts there); 0 = none since the last unit began
     // pattern usb-a-no-load-auto-off (kCutMv): the cut clocks of the legacy attach. cut_start_ms_ = the first sample under kCutMv of the
     // last completed fall, cut_back_ms_ = the first vSafe5V sample after it, both 0 = none since the row's request, row_hi_ = the highest VBUS since the row's request.
     // cut_onsets_ = the onsets of the cuts that came back inside kCutWindowMs (the period is read from them), cut_retry_idx_ = the row
