@@ -156,6 +156,23 @@ test("an EPR charger's offers read 140W and 9 PDOs from a whole list, a 6-word l
   assert.doesNotMatch(t, /F9B73CB9/);
 });
 
+// A Light run that heard the EPR list in SPR mode (user 2026-12-08, "Store it, marked"): the whole list, PDP and best offer 140W, a dim
+// "EPR listed only" note in the list header and the offers; an entered list says nothing.
+test("a listed-only EPR list reads 140W and says EPR listed only", () => {
+  const light = eprFile((l) => Object.assign({}, l, { cls: "plain", n: 9, w: 140, pdos: BASEUS_EPR, listed: true }));
+  light.lists[0].card.pdos = 6; light.lists[0].card.level = "Light";
+  for (const n of [false, true]) {
+    const h = R.chargerHtml(light, { narrow: n }), t = text(h), o = offersOf(t);
+    assert.match(t, /List 1: plain cable, 140W/, "the header");
+    assert.match(h, /card #\d+, Light run, 9 PDOs, EPR listed only/, "the header's dim line");
+    assert.match(o, /PDP 140 W/); assert.doesNotMatch(o, /PDP 100 W/); assert.match(o, /Fingerprint F9B73CB9/);
+    assert.match(o, /Offers 9 PDOs, EPR listed only/);
+  }
+  assert.equal(R.chargerRow(light).w, 140);
+  const entered = eprFile((l) => Object.assign({}, l, { n: 9, w: 140, pdos: BASEUS_EPR }));
+  assert.doesNotMatch(R.chargerHtml(entered, {}), /listed only/);
+});
+
 // ---- the Baseus 140W export (tests/fixtures/chargers/baseus-140w) ----------------------------------------------------------
 test("the charger-test counts are the K2's Results header: steps, the never-offered row apart; PD Spec counts checks", () => {
   const f = load("baseus-140w"), e = f.lists[0], st = R.stepTally(e.steps, e.card);

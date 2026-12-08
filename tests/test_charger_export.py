@@ -87,8 +87,8 @@ FP13 = 0xF9B73CB9   # card 13: the Baseus 140W (2026-12-08), a deep run that ent
 BASEUS_EPR = (176263468, 184620, 307500, 410100, 3369874020, 3382981220, 0, 0x0008C1F4, 0xD230968C)
 
 
-def tag_words(sid, w, words, fp, cls=1):   # op 6 reply with a given list (an EPR one: 1-7 SPR with the empty slot, then EPR)
-    return bytes([0, cls, len(words), 0]) + struct.pack("<IIH", fp, sid, w) + b"".join(struct.pack("<I", x) for x in words)
+def tag_words(sid, w, words, fp, cls=1, flags=0):   # op 6 reply with a given list (an EPR one: 1-7 SPR with the empty slot, then EPR); flags 1 = listed only
+    return bytes([0, cls, len(words), flags]) + struct.pack("<IIH", fp, sid, w) + b"".join(struct.pack("<I", x) for x in words)
 
 
 # CARDS op 8 records (report_card.decode_prov): build 1.4.2-3-abcd1234, the Xiaomi built-in spoof answered (test); a real EPR e-marker,
@@ -147,6 +147,15 @@ class Export(unittest.TestCase):
         self.assertEqual([(t["no"], t["n"]) for t in d["lists"]], [(13, 9)])
         link.cards[13]["tag"] = tag_words(9, 140, BASEUS_EPR + (0, 0, 0), FP13)   # 12 words: more than any PD list, refused
         self.assertIsNone(kr._card_tag(link, 13))
+
+    def test_a_listed_epr_list_is_marked(self):   # a Light run heard the EPR list in SPR mode (byte 3 bit 0): "listed" only then
+        link = k2()
+        link.cards[13]["tag"] = tag_words(9, 140, BASEUS_EPR, FP13, cls=0, flags=1)
+        d, _ = ce.export(link, 13, "no", DAY)
+        self.assertEqual(d["card"]["list"], {"cls": "plain", "n": 9, "fp": FP13, "sid": 9, "w": 140, "pdos": list(BASEUS_EPR), "listed": True})
+        self.assertTrue(d["lists"][0]["listed"])
+        link.cards[13]["tag"] = tag_words(9, 140, BASEUS_EPR[:6], FP13, flags=1)   # an SPR list: no flag
+        self.assertNotIn("listed", kr._card_tag(link, 13))
 
     def test_the_lists_of_the_same_charger(self):
         d, _ = ce.export(k2(), CARD_NO, "no", DAY)

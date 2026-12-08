@@ -133,7 +133,8 @@ def _golden(t, tps):
     # list sidecars (CARDS op 6) as k2_remote reads them: up to 11 words (a whole EPR list), more is refused
     import k2_remote as kr
     tag_raw = [t.tag(7, 65), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13), t.tag_words(9, 140, t.BASEUS_EPR + (0, 0), t.FP13),
-               t.tag_words(9, 140, t.BASEUS_EPR + (0, 0, 0), t.FP13), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13)[:-1]]
+               t.tag_words(9, 140, t.BASEUS_EPR + (0, 0, 0), t.FP13), t.tag_words(9, 140, t.BASEUS_EPR, t.FP13)[:-1],
+               t.tag_words(9, 140, t.BASEUS_EPR, t.FP13, cls=0, flags=1), t.tag(7, 65)[:3] + b"\x01" + t.tag(7, 65)[4:]]   # listed only; the flag on an SPR list means nothing
     tags = [{"hex": r.hex(), "decoded": kr._card_tag(t.K2({1: {"payload": t.PAYLOAD, "tag": r}}), 1)} for r in tag_raw]
     return {"about": "tools/charger_export.py (k2/charger-site) outputs, frozen for tools/web/chargerfile.js", "wire": wire, "export": cases, "merge": seq, "slugs": slugs, "meta": meta,
             "ident": ident, "ident_checks": checks, "clash": clash, "keys": keys, "tags": tags}

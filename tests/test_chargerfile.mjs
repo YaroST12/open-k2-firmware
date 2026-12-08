@@ -188,6 +188,21 @@ test("list sidecars read as the Python tool: up to 11 words (a whole EPR list)",
   for (const t of G.tags) assert.deepEqual(plain(await F.cardTag(fakeK2({ 1: { payload: G.wire.cards[3].payload, tag: t.hex } }), 1)), t.decoded, t.hex);
 });
 
+test("a listed-only EPR list reads, validates and is refused where it cannot be", () => {
+  assert.ok(G.tags.some((t) => t.decoded && t.decoded.listed === true), "the golden pins a listed list");
+  assert.ok(G.tags.every((t) => !t.decoded || t.decoded.listed === undefined || t.decoded.n > 7));
+  const e = plain(G.export.find((c) => c.name === "epr list").entry);
+  e.card.list.listed = true;
+  assert.deepEqual(F.validate({ format: 2, lists: [e] }), []);
+  const bad = (f) => F.validate(f).filter((m) => /\.listed/.test(m));
+  let f = { format: 2, lists: [plain(e)] }; f.lists[0].card.list.listed = false;
+  assert.ok(bad(f).length, "only true");
+  f = { format: 2, lists: [plain(e)] }; f.lists[0].card.list.listed = 1;
+  assert.ok(bad(f).length, "a boolean");
+  f = { format: 2, lists: [plain(e)] }; Object.assign(f.lists[0].card.list, { n: 6, pdos: e.card.list.pdos.slice(0, 6) });
+  assert.ok(bad(f).length, "only on an EPR list");
+});
+
 test("the validator takes an EPR list and refuses a list longer than PD allows", () => {
   const e = G.export.find((c) => c.name === "epr list").entry;
   assert.equal(e.card.list.n, 9);
