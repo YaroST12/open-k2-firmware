@@ -6,6 +6,7 @@
 #   previous row's mV: the preceding row of the same protocol and PDO position (0 = none), what a ramp row reads "from"
 # Amps are shown only where the step has a meaningful current: a PD fixed / PPS row shows the PDO's advertised current (the
 # row itself requests at most 1 A), a Xiaomi mode row the current it requests, SCP its limit; AVS and the D+/D- modes show volts only.
+# The VOOC family names no level: the K2 asks it for no voltage (detection only), so its rows read the unit word alone.
 # The one exception is the full-current PPS row (top voltage at the APDO's whole current): it shows what it requests.
 #
 # PD fixed
@@ -55,9 +56,9 @@ fcp     | 0 |  9000 |    0 |       0 | - |     0 | FCP 9V
 scp     | 0 | 10000 | 2250 |       0 | - |     0 | SCP 10V 2.25A
 scp     | 0 |  4500 | 5000 |       0 | - |     0 | SCP 4.5V 5A
 scp     | 0 |  5000 |    0 |       0 | - |     0 | SCP 5V
-vooc    | 0 |  5000 |    0 |       0 | - |     0 | VOOC 5V
-svooc   | 0 | 10000 |    0 |       0 | - |     0 | SVOOC 10V
-svooc65 | 0 | 10000 |    0 |       0 | - |     0 | SVOOC65 10V
+vooc    | 0 |  5000 |    0 |       0 | - |     0 | VOOC
+svooc   | 0 | 10000 |    0 |       0 | - |     0 | SVOOC
+svooc65 | 0 | 10000 |    0 |       0 | - |     0 | SVOOC65
 ufcs    | 0 |  9000 |    0 |       0 | - |     0 | UFCS 9V
 vivo    | 0 | 11000 |    0 |       0 | - |     0 | VIVO 11V
 qc2b    | 0 | 20000 |    0 |       0 | - |     0 | QC2B 20V

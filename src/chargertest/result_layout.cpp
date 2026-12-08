@@ -529,6 +529,8 @@ unsigned tone_rank(Tone t) {
         }
     }
 }
+// The VOOC family's units (one shared detection) as OEM level rows (OemNotes::vooc_watts, oem_watts.hpp).
+bool is_vooc(A a) { return a == A::Vooc || a == A::SuperVooc || a == A::SuperVooc65; }
 [[gnu::noinline]] void legacy_row(TokenBuf& b, std::span<const ct::Step> s, A a) {
     // A unit whose detection step got no reply (every row a no-answer skip) is one dim cell, as soon as that step settles: the
     // Running grid reads like the Results fold. Chip mv = its first row's, so a token still finds its step.
@@ -578,6 +580,7 @@ unsigned tone_rank(Tone t) {
         if (hs_ok && !fail) o.put(K2_P("handshake ok"));
         else if (detected && !fail) o.put(K2_P("detected"));   // answered SVOOC frames, no voltage proof
         else if (const auto w = oem_watts::chip(x); w.len) put_text(*k, w.c_str());   // SCP / UFCS: "10V 22.5W", the level's claimed watts
+        else if (is_vooc(a)) put_text(*k, display_name(a));   // the K2 asks no voltage (detection only): the unit, never "5V"
         else if (a == A::Ufcs) put_text(*k, step_label::ufcs_level(x).c_str());   // "9V": planned before the mode list was read
         else put_text(*k, step_label::params(x).c_str());   // "9V"
         if (class_a && !t.pass && !fail) {   // a Class A charger: the neutral chip says why the 20 V level shows no verdict
@@ -585,8 +588,6 @@ unsigned tone_rank(Tone t) {
         }
     }
 }
-// The VOOC family's units (one shared detection) as OEM level rows (OemNotes::vooc_watts, oem_watts.hpp).
-bool is_vooc(A a) { return a == A::Vooc || a == A::SuperVooc || a == A::SuperVooc65; }
 // A unit's word in a "No reply" / "Skipped" row: the VOOC family's units read once, as "VOOC" (`vooc`: already said); nullptr = said.
 const char* fold_word(A a, bool& vooc) {
     if (ct::group(a) == ct::Group::Pd) return "PD";   // the PD block is one word, never its algorithms
@@ -1328,10 +1329,9 @@ size_t summarize(std::span<const ct::Step> steps, std::span<SummaryLine> out) {
         line = {};
         Out o{line.text, sizeof line.text};
         o.put(order[i] == Fam::Oppo ? "VOOC" : step_label::protocol(*b.step).c_str());   // the family's word, never a version
-        o.put(' ');
-        if (b.cw) o.put(oem_watts::watts(b.cw).c_str());   // "SCP 22.5W", "UFCS 60W": claimed, unranked
-        else if (b.mv) o.put(step_label::params(*b.step).c_str());   // "20V 3.35A", "12V"
-        else o.put(b.hs ? "ok" : "seen");
+        const step_label::Text t = b.cw ? oem_watts::watts(b.cw) : b.mv ? step_label::params(*b.step) : step_label::Text{};
+        if (b.cw || b.mv) { if (t.len) { o.put(' '); o.put(t.c_str()); } }   // "SCP 22.5W", "20V 3.35A"; a VOOC level: the word alone
+        else { o.put(' '); o.put(b.hs ? "ok" : "seen"); }
         line.mw = b.mw; line.mv = b.mv;
     }
     return written;

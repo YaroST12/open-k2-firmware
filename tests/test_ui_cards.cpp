@@ -1466,7 +1466,26 @@ static void test_scroll_reads() {
     stub_cards_reset();
 }
 
+// The VOOC family asks no voltage (detection only): a stored plain pass or a fail reads the unit word, never "5V" (user 2026-12-08).
+static void test_card_vooc_cell_names_the_unit() {
+    rc::Card c = make_card(0xBEEF0001u, "OPPO 65W");
+    c.group[unsigned(ct::Group::Vooc)] = {rc::GV::Pass, 5000, 0, 0};
+    CardNotes notes;
+    CardGrid g;
+    cards_grid(c, notes, {}, 208, g);
+    int u = -1;
+    for (int i = 0; i < g.units; ++i) if (cards_unit_label(c, notes, i) == "VOOC") u = i;
+    CHECK_EQ(u >= 0, true);
+    if (u < 0) return;
+    CHECK_STR(grid_unit(c, g, u, notes).c_str(), "VOOC/P");
+    c.group[unsigned(ct::Group::Vooc)] = {rc::GV::Fail, 5000, 0, uint8_t(ct::Reason::Request)};
+    c.group[unsigned(ct::Group::Vooc)].fail_mv = 5000;
+    cards_grid(c, notes, {}, 208, g);
+    CHECK_STR(grid_unit(c, g, u, notes).c_str(), "VOOC/F");
+}
+
 int main() {
+    test_card_vooc_cell_names_the_unit();
     test_delete_one_list();
     test_grid_cells();
     test_notes_rows();
