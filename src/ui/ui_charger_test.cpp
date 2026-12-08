@@ -738,7 +738,7 @@ bool ChargerTestSession::boot_load(bool cancel) {
         // The replay (~2.6 KB) is transient: it is leased from the scratch arena only while its fields move into the Runner and
         // the page (steps, options, cable identity); a pending resume keeps those copies, never the Replay. The lease covers
         // pure copies and a log line, nothing that leases again; the journal write below runs after it is released.
-        const scratch::Lease lease("cjrn.boot");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("cjrn.boot"));
         auto& r = scratch::make<cj::Replay>();
         if (!cj::hw::load(r)) {
             if (fusb302::rd_inherited()) fusb302::self_power_release();
@@ -3473,7 +3473,7 @@ void ChargerTestPage::share_card() {
     std::span<const std::uint8_t> blk;
     const bool lease = !s_.runner_.steps().empty() && !scratch::held();
     if (lease) {
-        scratch::acquire("ct.share");   // k2-plain: scratch owner tag
+        scratch::acquire(K2_P("ct.share"));
         const std::span<std::uint8_t> sbuf(scratch::arena(), report_card::steps::kMaxBlob);
         blk = sbuf.first(report_card::steps::encode(s_.runner_.steps(), sbuf));
     }

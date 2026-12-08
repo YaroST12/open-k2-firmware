@@ -10,6 +10,8 @@
 #pragma once
 #include <string_view>
 
+#include "k2/core/strpack.hpp"
+
 namespace k2::resumetext {
 
 inline constexpr unsigned kStatusMax = 20, kRowMax = 22, kNoteMax = 29, kFooterMax = 27;
@@ -23,23 +25,23 @@ struct In {
     bool held = false;           // the identity or the Rd could not go on: OK asks again
 };
 
-constexpr std::string_view status(const In& in) { return in.self_now ? "Self-powered, paused" : "Rebooted mid-run"; } // k2-plain: string_view sized by the truncation walk
+constexpr std::string_view status(const In& in) { return in.self_now ? K2_PSV("Self-powered, paused") : K2_PSV("Rebooted mid-run"); }
 
 constexpr std::string_view row(const In& in) {
-    if (in.gate_ready) return "VBUS 5V stable: ready"; // k2-plain: string_view sized by the truncation walk
-    if (in.held) return "Press OK to try again"; // k2-plain: string_view sized by the truncation walk
-    if (in.behind_cable) return "Needs a direct plug"; // k2-plain: string_view sized by the truncation walk
-    if (in.rd_on && !in.wait_over) return "Rd on, charger pending"; // k2-plain: string_view sized by the truncation walk
-    return "Waiting for stable 5V"; // k2-plain: string_view sized by the truncation walk
+    if (in.gate_ready) return K2_PSV("VBUS 5V stable: ready");
+    if (in.held) return K2_PSV("Press OK to try again");
+    if (in.behind_cable) return K2_PSV("Needs a direct plug");
+    if (in.rd_on && !in.wait_over) return K2_PSV("Rd on, charger pending");
+    return K2_PSV("Waiting for stable 5V");
 }
 
 constexpr std::string_view note(const In& in) {
-    if (in.gate_ready) return "Resumes at 5V, never raises"; // k2-plain: string_view sized by the truncation walk
-    return in.rd_on ? "Rd on; 5V steady for 0.5s" : "Waiting for 5V, steady 0.5s"; // k2-plain: string_view sized by the truncation walk
+    if (in.gate_ready) return K2_PSV("Resumes at 5V, never raises");
+    return in.rd_on ? K2_PSV("Rd on; 5V steady for 0.5s") : K2_PSV("Waiting for 5V, steady 0.5s");
 }
 
 constexpr std::string_view footer(const In& in) {
-    return in.held ? "Held. Results are kept" : "Auto-resumes; results kept";   // a fact, no key names; 27-cell footer // k2-plain: string_view sized by the truncation walk
+    return in.held ? K2_PSV("Held. Results are kept") : K2_PSV("Auto-resumes; results kept");   // a fact, no key names; 27-cell footer
 }
 
 }  // namespace k2::resumetext

@@ -1222,16 +1222,20 @@ void test_builtin_cables() {
     }
 }
 
-// The Resume stage fields (status, row, note, footer): every wording of every input fits its box.
+// The Resume stage fields (status, row, note, footer): every wording of every input fits its box (decoded: they are packed).
+static std::size_t resume_cells(std::string_view s) {
+    char d[64];
+    return k2::strpack::unpack(s, d).size();
+}
 void test_resume_words() {
     for (int bits = 0; bits < 64; ++bits) {
         resumetext::In in;
         in.self_now = bits & 1; in.gate_ready = bits & 2; in.rd_on = bits & 4;
         in.wait_over = bits & 8; in.behind_cable = bits & 16; in.held = bits & 32;
-        CHECK_EQ(int(resumetext::status(in).size() <= resumetext::kStatusMax), 1);
-        CHECK_EQ(int(resumetext::row(in).size() <= resumetext::kRowMax), 1);
-        CHECK_EQ(int(resumetext::note(in).size() <= resumetext::kNoteMax), 1);
-        CHECK_EQ(int(resumetext::footer(in).size() <= static_cast<size_t>(kToastCells)), 1);
+        CHECK_EQ(int(resume_cells(resumetext::status(in)) <= resumetext::kStatusMax), 1);
+        CHECK_EQ(int(resume_cells(resumetext::row(in)) <= resumetext::kRowMax), 1);
+        CHECK_EQ(int(resume_cells(resumetext::note(in)) <= resumetext::kNoteMax), 1);
+        CHECK_EQ(int(resume_cells(resumetext::footer(in)) <= static_cast<size_t>(kToastCells)), 1);
     }
 }
 

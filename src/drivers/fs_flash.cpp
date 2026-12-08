@@ -134,7 +134,7 @@ void open_stores() {
 }
 
 fsmaint::Check check() {
-    const scratch::Lease lease("fs.check");   // k2-plain: scratch owner tag
+    const scratch::Lease lease(K2_P("fs.check"));
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
     const fsmaint::Check c = fsmaint::check(g_fs, report_card::hw::store().db(), emlib::Library(g_fs).db(), work);
     K2LOG("[FS] check: ok=%u used=%u/%u floor=%u cards=%u/%u bad=%u cables=%u/%u bad=%u", c.ok, c.used, c.total, c.floor_ok,
@@ -143,7 +143,7 @@ fsmaint::Check check() {
 }
 
 fsmaint::Scrub scrub() {
-    const scratch::Lease lease("fs.scrub");   // k2-plain: scratch owner tag
+    const scratch::Lease lease(K2_P("fs.scrub"));
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
     emlib::Library lib(g_fs);
     twin::Library tlib(g_fs);

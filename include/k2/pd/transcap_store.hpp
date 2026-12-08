@@ -82,7 +82,7 @@ public:
             std::array<std::uint8_t, 4 + kMetaBytes> mb;
             Meta m;
         };
-        const scratch::Lease lease("transcap.save");   // k2-plain: scratch owner tag
+        const scratch::Lease lease(K2_P("transcap.save"));
         Work& w = scratch::make<Work>();
         Encoder<Rec> enc(r);
         std::uint32_t off = 0, first = 0;
