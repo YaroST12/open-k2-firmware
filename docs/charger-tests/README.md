@@ -3,7 +3,8 @@
 The data of the site's [chargers page](https://yarost12.github.io/open-k2-firmware/chargers/): one folder per charger, each
 holding `charger.json`, the K2's exports of that charger, one entry per PDO list (the K2 keeps one card per list: plain cable,
 5 A cable...): the charger-test card (steps, Deep block, list sidecars) and that list's PD Spec run. The page lists every folder
-and draws each charger with the dashboard's report renderer, its lists stacked; nothing here is written by hand.
+and draws each charger with the dashboard's report renderer, its lists stacked; nothing here is written by hand, but for imported lists
+(below).
 
 PD chargers, Deep runs only (user 2026-12-08): a list is published only when its charger offered USB PD (`card.pdos` > 0)
 and its card's latest run is a Deep charger test (`card.level` `deep`). Every path refuses the rest and says why (the
@@ -33,3 +34,12 @@ variant; any other difference (a name spelled otherwise, model number, link, por
 with nothing new is labelled `duplicate` and its approval commits nothing. The K2 keeps only its last PD Spec run:
 an export takes it when its fingerprint is the list's (Python: `--pdspec yes` keeps it anyway, `no` leaves it out); a
 refresh without one keeps the stored run. Preview with `make site`, then serve `build/site`.
+
+**Imported lists** (user 2026-12-08): a charger whose card is gone from the K2 and that cannot be tested again may get a list rebuilt
+by hand from an old K2 backup and that run's logs: `tools/backup_cards.py` lists and dumps the cards of a backup from the ring-store
+firmware (up to 1.0.3), `tools/charger_import.py` builds the entry (the card from the backup, steps from the run's stream log, the
+list from the run's Source_Caps, a saved PD Spec blob). The entry carries `imported` (`from`, `fw`, `date`, `note`): `validate` and
+`make site` take it only whole, the page shows "Imported from older firmware logs; older test plan" on that list, and every submission
+path (Publish, the issue workflow, `charger_export.mjs`) refuses a file carrying one. A real export of the same list replaces it. The
+PD and Deep rules still apply. Imported so far: `baseus-enerfill-fh22-1c-100w` (card 7 of the 2026-11-18 backup, the Deep run of
+2026-11-16 on 1.0.2-128).
