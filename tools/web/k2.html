@@ -10740,7 +10740,7 @@ var K2ChargerFile = (function () {
   // What a new submission must carry beyond validate(): an old published file without the ports stays valid.
   // Deep runs only (user 2026-12-08): the charger database takes a list only when its card's run level is Deep. No level key is a
   // Medium run (or a card saved before levels); the dashboard spells levels "Deep", k2_remote "deep". charger_export.py level_error.
-  var DEEP_ONLY = "the charger database takes Deep runs only (run a Deep test: a card keeps its latest run only, an earlier Deep run is gone)";
+  var DEEP_ONLY = "the charger database takes Deep runs only (run a Deep test); a card keeps its latest run only, an earlier Deep run is gone";
   function levelError(card) {
     var l = String((card && card.level) || "medium").toLowerCase();
     return l === "deep" ? null : "card " + (card ? card.no : undefined) + " is " + (/^[aeiou]/.test(l) ? "an " : "a ") + l + " run: " + DEEP_ONLY;

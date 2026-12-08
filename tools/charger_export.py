@@ -84,7 +84,7 @@ def ports_norm(s):
     return None if s is None else re.sub(r"\s+", "", str(s)).upper()
 
 
-DEEP_ONLY = "the charger database takes Deep runs only (run a Deep test: a card keeps its latest run only, an earlier Deep run is gone)"
+DEEP_ONLY = "the charger database takes Deep runs only (run a Deep test); a card keeps its latest run only, an earlier Deep run is gone"
 
 
 def level_error(card):

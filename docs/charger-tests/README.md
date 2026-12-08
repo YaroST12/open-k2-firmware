@@ -7,7 +7,7 @@ and draws each charger with the dashboard's report renderer, its lists stacked; 
 
 Deep runs only (user 2026-12-08): a list is published only when its card's latest run is a Deep charger test (`card.level`
 `deep`). Every path refuses a Light or Medium run and says why (the dashboard's Publish, both export tools, the submission
-workflow, `validate`); a card keeps only its latest run, so a Light run after a Deep one needs a new Deep run. The K2 itself
+workflow, `validate`): "card N is a light run: the charger database takes Deep runs only (run a Deep test); ...". A card keeps only its latest run, so a Light run after a Deep one needs a new Deep run. The K2 itself
 keeps every run.
 
 Add or refresh a list right after its Deep charger test (and PD Spec run) on the K2. Two tools write these files, with the same rules:
