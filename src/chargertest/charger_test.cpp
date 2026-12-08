@@ -116,6 +116,7 @@ const char* name(State s) {
 }
 const char* name(Mode m) { return m == Mode::Pd ? "PD" : K2_P("legacy"); }
 namespace {
+constexpr unsigned kScpSweepMa = 3000, kScpSweepFloorMv = 4500;   // the SCP deep sweep's current and floor (plan_scp_sweep)
 // The low edge of a programmable range (below 5 V): some sources stop regulating there and latch their output off until
 // the mains is replugged (pattern latch-off-low-pps, Lenovo C135). Those rows are the PdLow unit and run last.
 bool low_programmable(const Step& s) {
@@ -126,6 +127,10 @@ bool low_programmable(const Step& s) {
 Unit unit_of(const Step& s) {
     return s.group >= Group::Count ? Unit::Count : s.group != Group::Pd ? static_cast<Unit>(s.group) :
         low_programmable(s) ? Unit::PdLow : Unit::Pd;
+}
+unsigned scp_sweep_points(ctsweep::Depth d, unsigned cap_mv) {
+    const auto r = ctsweep::point_range(kScpSweepFloorMv, unsigned(accp::kScpMaxMv), cap_mv);
+    return r.empty() ? 0u : ctsweep::plan_points(ctsweep::make_plan(d, ctsweep::Kind::Scp, r, r.hi, 0));
 }
 SweepSpan sweep_span(const Step& s) {
     if (is_scp_sweep(s)) return {s.pdo & 0xFFFFu, s.pdo >> 16};
@@ -676,7 +681,6 @@ struct PlanCtx {
 // The SCP deep sweep row (ROADMAP "SCP deep sweep", user 2026-12-08): from 4.5 V, or the adapter's listed min when lower (never under the
 // engine's kScpMinMv; a self-powered K2 stops at 4.5 V like the PdLow rows), up to the listed max capped by the monitor and the cable, at
 // min(listed max, kScpSweepMa). No limits read yet: a placeholder (pdo 0) the unit's replan fills in, or skips at its turn.
-constexpr unsigned kScpSweepMa = 3000, kScpSweepFloorMv = 4500;
 [[gnu::noinline]] void plan_scp_sweep(PlanCtx& ctx, Step s, const accp::ScpCaps* lim, unsigned cap) {
     s.detail = kDetailSweep; s.continuous = false; s.verdict = Verdict::Pending; s.reason = Reason::None;
     s.mv = kScpSweepFloorMv; s.ma = kScpLowMa; s.pdo = 0;
@@ -1021,9 +1025,8 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
             out.estimate_ms += legacy ? legacy_tune(LegacyKnob::HoldMs) + kLegacyRowMs : kHoldMs + 1000;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
-                Step e = s;   // an SCP placeholder counts as 4.5 V up to the fixed rows' 11 V until the limits are read
-                if (is_scp_sweep(e) && !e.pdo) e.pdo = scp_sweep_word(kScpSweepFloorMv, unsigned(accp::kScpMaxMv));
-                out.estimate_ms += ctsweep::plan_points(sweep_plan(e, cap, o.sweep_depth, caps)) * kSweepPointMs;
+                out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
+                                    : ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth, caps))) * kSweepPointMs;
             }
             const unsigned u = static_cast<unsigned>(unit_of(s));
             if (!(seen & (1u << u))) {   // one detach + attach per unit; a Legacy unit after a Legacy unit only waits its gap

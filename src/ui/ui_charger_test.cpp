@@ -1944,6 +1944,7 @@ bool sweep_row_shown(int family, int row, unsigned pps_points, unsigned avs_poin
 unsigned ChargerTestSession::sweep_points() const {
     return ctsweep::plan_total_capped(fusb302::caps(), ctx_.cap_mv, fusb302::physical_cable().max_mv, ctsweep::Kind::Pps, options_.sweep_depth);
 }
+unsigned ChargerTestSession::scp_sweep_points() const { return ct::scp_sweep_points(options_.sweep_depth, ctx_.cap_mv); }
 unsigned ChargerTestSession::avs_sweep_points() const {
     return ctsweep::plan_total_capped(fusb302::caps(), ctx_.cap_mv, fusb302::physical_cable().max_mv, ctsweep::Kind::Avs, options_.sweep_depth);
 }
@@ -2053,7 +2054,7 @@ int ChargerTestPage::row_count() const {
     case Stage::Algorithms: return settings_row(s_.runner_.run_id() != 0) + 1;
     case Stage::Custom: return family_rows() + 1;   // the families, then "Done"
     case Stage::Group: {
-        if (s_.family_ != kFamPd) return static_cast<int>(selected(kFamilies[s_.family_]));
+        if (s_.family_ != kFamPd) return static_cast<int>(selected(kFamilies[s_.family_])) + (s_.family_ == kFamHuawei ? 1 : 0);
         const unsigned pps_pts = s_.sweep_points(), avs_pts = s_.avs_sweep_points();
         return 2 + (pps_pts ? 1 : 0) + (avs_pts ? 1 : 0);
     }
@@ -2103,10 +2104,17 @@ constexpr const char *kNoteXiaomi = K2_P("Runs in PD, nothing to toggle"),
                      *kNoteClassB = K2_P("20 V; Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V; needs UFCS"),
                      *kNoteVivo = K2_P("UART 5/9/11V, unproven"), *kNoteHs = K2_P("5V handshake, not power"),
                      *kNoteSweep = K2_P("Every 100mV, 1A; opt-in"),
-                     *kNoteSweep200 = K2_P("Every 200mV, 1A; opt-in"), *kNoteSweepPhone = K2_P("100mV, 20mV in phone zones"), *kNoteSweep20 = K2_P("Every 20mV, 1A; opt-in");
+                     *kNoteSweep200 = K2_P("Every 200mV, 1A; opt-in"), *kNoteSweepPhone = K2_P("100mV, 20mV in phone zones"), *kNoteSweep20 = K2_P("Every 20mV, 1A; opt-in"),
+                     *kNoteScp = K2_P("Every 100mV, no load"), *kNoteScp200 = K2_P("Every 200mV, no load"), *kNoteScp20 = K2_P("Every 20mV, no load");
 constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,
                                   kNoteUfcs, kNoteVivo, kNoteHs, kNoteSweep,
-                                  kNoteSweep200, kNoteSweepPhone, kNoteSweep20};
+                                  kNoteSweep200, kNoteSweepPhone, kNoteSweep20, kNoteScp, kNoteScp200, kNoteScp20};
+// The SCP sweep line's note: its step at the depth (no phone windows: Phone steps 100 mV).
+const char *scp_sweep_note(ctsweep::Depth d) {
+    return d == ctsweep::Depth::Step200 ? kNoteScp200 : d == ctsweep::Depth::Step20 ? kNoteScp20 : kNoteScp;
+}
+// The Huawei family's Entries list ends with the SCP deep sweep's own line (an Options flag, no algorithm bit).
+bool scp_sweep_row(int family, int row) { return family == kFamHuawei && row == int(selected(kFamilies[kFamHuawei])); }
 // A deep sweep line's note names the step; the AVS sweep steps 100 mV (its Request quantum) at Phone and 20 mV.
 const char *sweep_note(ctsweep::Depth d, bool avs) {
     if (d == ctsweep::Depth::Step200) return kNoteSweep200;
@@ -2372,6 +2380,13 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.text = avs ? K2_PSV("AVS sweep") : K2_PSV("PPS sweep");
             row_tail_.put_u32(avs ? s_.avs_sweep_points() : s_.sweep_points()).put(" pts");
             note = sweep_note(s_.options_.sweep_depth, avs);
+            break;
+        }
+        if (scp_sweep_row(s_.family_, index)) {
+            out.state = s_.options_.scp_sweep;
+            out.text = K2_PSV("SCP sweep");
+            row_tail_.put_u32(s_.scp_sweep_points()).put(" pts");
+            note = scp_sweep_note(s_.options_.sweep_depth);
             break;
         }
         out.state = (s_.options_.selected & m) == m;
@@ -3671,6 +3686,9 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         if (sweep_row_shown(s_.family_, s_.selection_, s_.sweep_points(), s_.avs_sweep_points())) {   // a deep sweep's own line: an Options flag, not an algorithm bit
             if (sweep_kind_at(s_.selection_, s_.sweep_points(), s_.avs_sweep_points()) == 1) s_.options_.avs_sweep = !s_.options_.avs_sweep;
             else s_.options_.pps_sweep = !s_.options_.pps_sweep;
+            invalidate_confirmation();
+        } else if (scp_sweep_row(s_.family_, s_.selection_)) {
+            s_.options_.scp_sweep = !s_.options_.scp_sweep;
             invalidate_confirmation();
         } else if (const A a = algorithm_at(s_.selection_); a != A::Count) {
             const uint32_t mask = group_mask(s_.family_, s_.selection_, a);

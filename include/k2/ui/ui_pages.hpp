@@ -379,6 +379,7 @@ public:
     // The AVS deep sweep's point count (SPR AVS, plus EPR AVS when the EPR list is in hand, capped at the monitor
     // ceiling); 0 = no AVS APDO offered: the line is hidden.
     unsigned avs_sweep_points() const;
+    unsigned scp_sweep_points() const;   // the SCP sweep's points before the adapter's limits are read (4.5 V to the fixed rows' 11 V)
     bool sweep_on() const { return options_.pps_sweep; }
     void set_sweep(bool on) { options_.pps_sweep = on; }
     bool avs_sweep_on() const { return options_.avs_sweep; }

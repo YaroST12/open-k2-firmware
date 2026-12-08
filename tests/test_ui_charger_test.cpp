@@ -1406,6 +1406,23 @@ static void test_scp_sweep_is_a_selection_bit() {
     ui.charger_test_set_level(uint8_t(ct::Level::Deep));
     CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
 }
+// The Huawei entries end with the SCP deep sweep's own line (user 2026-12-08): OK toggles it (bit 27), its note names the step.
+static void test_scp_sweep_row_in_the_huawei_entries() {
+    fixture(); Ui ui; open(ui);
+    ui.charger_test_set_level(uint8_t(ct::Level::Medium));
+    custom(ui); open_group(ui, kFamHuawei, 1300); ui.tick(1300);
+    CHECK_EQ(ui.charger_test_stage(), 1);
+    move(ui, 2, 1310); ui.tick(1310);
+    dump_screen("ct_group_scp_sweep");   // K2_DUMP render
+    check_row_text(2, "SCP sweep", kText, kFocusFill, 2, 150);
+    check_row_note(2, "Every 200mV, no load");   // the default depth
+    press(ui, Button::Ok, 1320); ui.tick(1320);
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
+    press(ui, Button::Ok, 1330); ui.tick(1330);
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 0u);
+    CHECK_EQ(ct::scp_sweep_points(ctsweep::Depth::Step100, 36000), 66u);   // 4.5-11 V every 100 mV
+    CHECK_EQ(ct::scp_sweep_points(ctsweep::Depth::Step200, 36000), 34u);
+}
 // Row B item 10 (red): with an AVS-only source the AVS sweep is row 2 of the PD entries - today it is pinned at
 // row 3, beyond the list (row_count = 2 + 0 PPS + 1 AVS), so an AVS-only source cannot reach its own sweep.
 static void test_avs_sweep_row_follows_the_only_sweep_kind() {
@@ -5293,6 +5310,7 @@ static void running_states_in(uint8_t rot, bool no_reply) {
     g_stub.caps.num_pdos = 9;
     for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
     g_stub.svooc_n_asks = 0;
+    g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 11000, .min_ma = 1000, .max_ma = 4000, .valid = true};   // the SCP sweep's limits
     Ui ui; ui.init(0); ui.set_rotation(rot, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
@@ -5339,7 +5357,9 @@ static void running_states_in(uint8_t rot, bool no_reply) {
         if (il == ct::Interlude::Ceiling) scene(1u << 2, "ceiling", now);
         else if (il == ct::Interlude::Probe) scene(1u << 3, "probe", now);
         else if (il != ct::Interlude::None) continue;
-        else if (live.active && live.n >= 12) scene(st.algorithm == A::Pps ? 1u << 4 : 1u << 5, st.algorithm == A::Pps ? "sweep_pps" : "sweep_avs", now);
+        else if (live.active && live.n >= 12)
+            scene(st.group == ct::Group::Scp ? 1u << 11 : st.algorithm == A::Pps ? 1u << 4 : 1u << 5,
+                  st.group == ct::Group::Scp ? "sweep_scp" : st.algorithm == A::Pps ? "sweep_pps" : "sweep_avs", now);
         else if (live.active) continue;
         else if (r.state() == ct::State::Holding && st.group == ct::Group::Pd && st.mv == 9000 && !(done & 1u << 6)) {
             for (int i = 0; i < 4; ++i) tick(now += 100);   // a few samples into the hold
@@ -5375,7 +5395,7 @@ static void running_states_in(uint8_t rot, bool no_reply) {
     }
     CHECK_EQ(unrated_bad, 0u);
     if (no_reply) CHECK_EQ(done, 1u);
-    else CHECK_EQ(done & 0x4FCu, 0x4FCu);   // every scene but the two the offer may not have (watts, no rating) came up
+    else CHECK_EQ(done & 0xCFCu, 0xCFCu);   // every scene but the two the offer may not have (watts, no rating) came up
     ct::legacy_tune_reset();
 }
 // The step walk on Running (hardware 2026-11-27: a 14 s walk looked frozen at "Hold", "◎8V", 1 px stairs). A Deep run whose source
@@ -8407,6 +8427,7 @@ int main() {
     test_state_change_log_keeps_the_full_state_name_in_the_format();
     test_avs_sweep_is_a_selection_bit();
     test_scp_sweep_is_a_selection_bit();
+    test_scp_sweep_row_in_the_huawei_entries();
     test_avs_sweep_row_follows_the_only_sweep_kind();
     test_the_default_run_is_medium();
     test_level_shows_on_review();

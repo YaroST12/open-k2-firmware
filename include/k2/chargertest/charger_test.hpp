@@ -394,6 +394,8 @@ constexpr uint32_t scp_sweep_word(unsigned lo_mv, unsigned hi_mv) { return uint3
 // A sweep row's advertised span (mV): the APDO's min..max, or the SCP row's own range. {0, 0} = an SCP placeholder.
 struct SweepSpan { unsigned lo = 0, hi = 0; };
 SweepSpan sweep_span(const Step& s);
+// The SCP sweep's points at depth d before the adapter's limits are read: 4.5 V up to the fixed rows' 11 V, capped (Tests list, estimate).
+unsigned scp_sweep_points(ctsweep::Depth d, unsigned cap_mv);
 // The Xiaomi unit (SVID 0x2717): one chain row, planned last of the Pd unit, that waits for the sink's auth chain and diffs the list
 // re-announced after it against the list before it (mi_unlock::diff); each raised or new PDO then gets a mode row right behind it,
 // asking that PDO at its new level (mi_unlock::test_point) like any PD row. Both ride Step::hunt (journal bit 4, Step stays 20 B).
