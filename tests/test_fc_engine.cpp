@@ -1272,6 +1272,31 @@ static void scp_fh22_follows_10v_through_the_multibyte_set() {
     CHECK(ticks < 600);
 }
 
+// The SCP deep sweep (ROADMAP "SCP deep sweep") on the FH22 USB-A: one kept session retargeted every 100 mV from 4.5 V to 12 V. The
+// points under the 5 V floor end "set not taken" with the lines held, each well inside the charger test's 12 s row timeout; every
+// point from 5 V up follows; the session is never dropped.
+static void scp_fh22_sweep_retargets_in_one_kept_session() {
+    FakeCharger c;
+    fh22_usba(c)->scp_multi_set = true;
+    Engine e(c);
+    CHECK(e.start(Proto::Scp, 5000, true, false, 3000) == Fail::None);
+    e.keep(true);   // after start(), which clears it (the Runner's fc_keep follows its request)
+    c.run(e, 3000);
+    CHECK(e.state() == State::Active);
+    for (int mv = 4500; mv <= 12000; mv += 100) {
+        CHECK(e.set_target(mv, true, -1, 3000) == Fail::None);
+        int ticks = 0;
+        for (; ticks < 1200 && e.state() == State::Negotiating; ++ticks) c.run(e, 10);
+        if (mv < 5000) {
+            CHECK(e.state() == State::Failed && e.fail() == Fail::SetIgnored && e.held());
+        } else {
+            CHECK(e.state() == State::Active && std::abs(c.vbus_mv() - mv) <= 20);
+            if (e.state() != State::Active) std::printf("sweep point %d: state %d fail %d vbus %d\n", mv, int(e.state()), int(e.fail()), c.vbus_mv());
+        }
+        CHECK(ticks < 600);
+        c.run(e, 300);   // the runner's settle before the next point
+    }
+}
 // An adapter that refuses the multi-byte write (NACK) and ignores the single-byte 16-bit set: the rows stay "set not taken".
 static void scp_fh22_ignored_16bit_set_is_set_not_taken() {
     for (const int target : {10000, 4500}) {
@@ -2058,7 +2083,7 @@ int main() {
     scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
     scp_not_supported(); scp_down_target_with_unchanged_vbus_is_not_overvoltage();
     scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut(); scp_fh22_ignored_16bit_set_is_set_not_taken();
-    scp_fh22_follows_10v_through_the_multibyte_set();
+    scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session();
     unacked_rise_is_unsupported_afc();
     unacked_rise_is_unsupported_fcp();
     unacked_rise_is_unsupported_scp();
