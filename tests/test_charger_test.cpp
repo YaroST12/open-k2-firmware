@@ -8728,9 +8728,11 @@ static void test_scp_ack_without_voltage_ends_early_and_skips_the_raises() {
 // 16-bit set is stored, not applied; 0xCA is held at the 5 V floor). Not proven a charger fault: those rows are skipped "set not taken",
 // the 12 V row (the same 16-bit set) is skipped with them, 4.5 V (the 8-bit set) still runs, and nothing reads as a fail.
 static void test_scp_set_not_taken_is_a_skip_not_a_fail() {
+  for (const bool restarts : {false, true}) {   // true: the USB-C port's own output restart after each write session (as the NoChange test)
     Fake f; ct::Runner r(f);
     const fc::Caps caps = scp_caps_of(3300, 12000, 1000, 2500);
     f.caps = {}; f.serve_caps = &caps; f.no_change_proto = fc::Proto::Scp; f.no_change_fail = fc::Fail::SetIgnored; f.link_guard = true;
+    if (restarts) { f.restart_after_flat = true; f.restart_chatter_ms = 6000; }
     const auto o = with_units(ct::bit(A::Scp), {ct::Unit::Scp});
     CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
     CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
@@ -8747,6 +8749,7 @@ static void test_scp_set_not_taken_is_a_skip_not_a_fail() {
     }
     CHECK_EQ(n, 5u);
     CHECK_EQ(f.fc_mvs == std::vector<int>({5000, 10000, 4500, 5000}), true);
+  }
 }
 // A row that left 5 V's neighbourhood alone and a charger that does not restart: the next row follows the release without the
 // restart wait (nothing to wait for), so a no-change row costs its own window and no more.

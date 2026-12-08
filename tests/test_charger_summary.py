@@ -123,6 +123,14 @@ def test_a_skipped_sibling_says_the_engine_words_not_request_failed():
     run["steps"] = [dict(row("scp", "skip"), detail_reason="acked, no change", detail=16)]
     text = charger_summary.summarize(run)
     assert "request failed" not in text and "SCP: skipped, acked, no change" in text
+    # FH22 USB-A, 1.4.2-115-55e57bff (runs/scp-hv/ct-scp-fix): the mixed line names why each raise was skipped
+    def scp(mv, res, why, detail):
+        return {"protocol": "scp", "pos": 0, "result": res, "reason": "request failed" if res == "skip" else "none", "detail": detail,
+                "detail_reason": why, "target_mv": mv, "measured_mv": 5008, "continuous": False, "raw_pdo": 0}
+    run["steps"] = [scp(5000, "pass", "detected", 15), scp(10000, "skip", "set not taken", 17), scp(12000, "skip", "set not taken", 17),
+                    scp(4500, "skip", "set not taken", 17), scp(5000, "pass", "none", 0)]
+    text = charger_summary.summarize(run)
+    assert text.count("skipped: set not taken") == 3 and "✗" not in text, text
     # an SCP set the adapter's readback never showed (FH22 USB-A): a skip with the engine's word, no fail
     run["steps"] = [dict(row("scp", "skip"), detail_reason="set not taken", detail=17)]
     text = charger_summary.summarize(run)
