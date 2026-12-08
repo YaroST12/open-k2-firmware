@@ -91,9 +91,8 @@ test("an APDO decodes with unsigned shifts (the kind bits are the top two)", () 
 // ---- the layout: the Baseus run, as the device's finished Results grid (fold) --------------------------------------------
 test("the finished grid folds the silent and the skipped units into word rows", () => {
   assert.deepEqual(lines(baseus(), { fold: true }), [
-    "PD: 5V/3A:pass 9V/3A:pass 12V/3A:pass 15V/3A:pass 20V/3.35A:pass",   // one PD block: the fixed levels, then a range chip per line
-    ": PPS 5-11V/5A:partial",                                             // (the continuation lines carry no label)
-    ": PPS 5-21V/3.2A:pass",
+    "PD: 5V/3A:pass 9V/3A:pass 12V/3A:pass 15V/3A:pass 20V/3.35A:pass",   // one PD block: the fixed levels, then the range chips,
+    ": PPS 5-11V/5A:partial PPS 5-21V/3.2A:pass",                          // one line per kind word (the continuation lines carry no label)
     "No reply: FCP:none UFCS:none",                                        // the kinds the source never offered are dropped, no "None" row
     "Skipped: QC2:none QC3:none",
   ]);
@@ -173,10 +172,40 @@ test("the Xiaomi unit is one row: the chain outcome, then each unlocked mode by 
   assert.equal(CtGrid.stepLabel(plain, null), "PPS 11V 6A");
 });
 
-test("a deep sweep is one range cell under its own Sweep label", () => {
+// A deep sweep has no row of its own (result_layout range_row, user 2026-12-08): its APDO's range chip takes the worse of the range steps
+// and the sweep, and the range line's badge wears the "S" in the sweep's tone (line.mark), as the SCP label does.
+test("a deep sweep merges into its APDO's range chip and marks the line's badge", () => {
   const s = [S("pps", 5000, "pass", { pos: 7, pdo: 3248763456 }), S("pps", 21000, "pass", { pos: 7, pdo: 3248763456 }),
              S("pps", 5000, "pending", { pos: 7, pdo: 3248763456, detail: 161, sweep: true })];
-  assert.deepEqual(lines(s, { fold: false, monitorMv: 36000 }), ["PD: PPS 5-21V/3.2A:pass", "Sweep: 5-21V/3.2A:pending"]);
+  assert.deepEqual(lines(s, { fold: false }), ["PD: PPS 5-21V/3.2A:pending"]);
+  const lay = CtGrid.layout(s, { fold: false });
+  assert.equal(lay[0].mark, "pending");
+  assert.equal(lay[0].markStep, 2);
+  assert.ok(!lay.some((l) => l.label === "Sweep"));
+  assert.deepEqual(lay[0].cells[0].steps, [0, 1, 2], "the chip's steps: the range steps and the sweep");
+  // a skipped sweep leaves no mark; no sweep, no mark
+  s[2].result = "skip"; s[2].reason = "cable";
+  assert.equal(CtGrid.layout(s, { fold: false })[0].mark, undefined);
+  assert.equal(CtGrid.layout(s.slice(0, 2), { fold: false })[0].mark, undefined);
+  // the kit draws the S after the badge, in the tone
+  s[2].result = "fail"; s[2].reason = "request failed";
+  const html = K2Kit.resultGridHtml(CtGrid.layout(s, { fold: false }));
+  assert.match(html, /class="k-rg-label"><b class="k-kb k-kb-pps">PPS<\/b><span class="k-rg-s k-mk-fail">\+Sweep<\/span><\/div>/);
+});
+// Every PPS APDO on one PPS line and SPR + EPR AVS on one AVS line (the FH22 Deep run): each line's S is the worst of its sweeps.
+test("the APDOs of one kind share a line, each line marked by its worst sweep", () => {
+  const p1 = 0xc0dc3264, p2 = 0xc1a43264, av = 0xd230968c;
+  const s = [S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x1912c }),
+             S("pps", 5000, "pass", { pos: 5, pdo: p1 }), S("pps", 11000, "pass", { pos: 5, pdo: p1 }),
+             S("pps", 5000, "pass", { pos: 6, pdo: p2 }), S("pps", 21000, "pass", { pos: 6, pdo: p2 }),
+             S("epr-avs", 15000, "pass", { pos: 9, pdo: av }), S("epr-avs", 28000, "pass", { pos: 9, pdo: av }),
+             S("pps", 5000, "pass", { pos: 5, pdo: p1, detail: 161, sweep: true }),
+             S("pps", 5000, "pass", { pos: 6, pdo: p2, detail: 161, sweep: true, reason: "output folds back" }),
+             S("epr-avs", 15000, "pass", { pos: 9, pdo: av, detail: 161, sweep: true })];
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass", ": PPS 5-11V/5A:pass PPS 5-21V/5A:partial", ": AVS 15-28V/5A:pass"]);
+  const lay = CtGrid.layout(s, { fold: true });
+  assert.deepEqual(lay.map((l) => [l.kind, l.mark || ""]), [["pd", ""], ["pps", "partial"], ["avs", "pass"]]);
+  assert.equal(lay[1].markStep, 8, "the S opens the worst sweep");
 });
 
 // Deep checks fold into the range chip as a caution (result_layout caution / step_caution): a walk the source did not follow at its
@@ -205,38 +234,43 @@ test("a step-walk miss or a transition flag turns the range chip amber and says 
 test("a deep sweep that folds back is an amber chip, not a green one", () => {
   const swp = (extra) => S("pps", 5000, "pass", { pos: 7, pdo: 3248763456, detail: 161, sweep: true, ...extra });
   const base = [S("pps", 5000, "pass", { pos: 7, pdo: 3248763456 }), S("pps", 21000, "pass", { pos: 7, pdo: 3248763456 })];
-  const opts = { fold: false, monitorMv: 36000 };
-  assert.deepEqual(lines([...base, swp({ reason: "output folds back" })], opts), ["PD: PPS 5-21V/3.2A:pass", "Sweep: 5-21V/3.2A:partial"]);
+  const opts = { fold: false };
+  const mark = (steps) => CtGrid.layout(steps, opts)[0].mark;
+  assert.deepEqual(lines([...base, swp({ reason: "output folds back" })], opts), ["PD: PPS 5-21V/3.2A:partial"]);
+  assert.equal(mark([...base, swp({ reason: "output folds back" })]), "partial");
   // The caution on any part of a split sweep (the part from 5 V up, the part below) colours the one chip.
   const low = S("pps", 5000, "pass", { pos: 7, pdo: 3248763456, detail: 161, sweep: true, reason: "output folds back" });
-  assert.deepEqual(lines([...base, swp({}), low], opts), ["PD: PPS 5-21V/3.2A:pass", "Sweep: 5-21V/3.2A:partial"]);
+  assert.deepEqual(lines([...base, swp({}), low], opts), ["PD: PPS 5-21V/3.2A:partial"]);
   // No caution keeps the plain grade; a failed sweep stays red and a fold does not hide it.
-  assert.deepEqual(lines([...base, swp({})], opts), ["PD: PPS 5-21V/3.2A:pass", "Sweep: 5-21V/3.2A:pass"]);
-  assert.deepEqual(lines([...base, S("pps", 5000, "fail", { pos: 7, pdo: 3248763456, detail: 161, sweep: true, reason: "output folds back" })], opts), ["PD: PPS 5-21V/3.2A:pass", "Sweep: 5-21V/3.2A:fail"]);
+  assert.deepEqual(lines([...base, swp({})], opts), ["PD: PPS 5-21V/3.2A:pass"]);
+  assert.equal(mark([...base, swp({})]), "pass");
+  const failed = [...base, S("pps", 5000, "fail", { pos: 7, pdo: 3248763456, detail: 161, sweep: true, reason: "output folds back" })];
+  assert.deepEqual(lines(failed, opts), ["PD: PPS 5-21V/3.2A:fail"]);
+  assert.equal(mark(failed), "fail");
 });
 
-// A PPS sweep split at 5 V is two steps (the part from 5 V up, the part below it, PdLow) in ONE strip row. The firmware reads the
+// A PPS sweep split at 5 V is two steps (the part from 5 V up, the part below it, PdLow) in ONE range chip. The firmware reads the
 // two together (sweep_row: Fail when either failed, Pending while either is pending, Skip only when every part skipped, amber when
 // either carries the fold caution); the web must not take the verdict of the first part alone.
 test("a split deep sweep is graded over both parts, a failure in the second half is red", () => {
   const part = (result, extra) => S("pps", 5000, result, { pos: 7, pdo: 3248763456, detail: 161, sweep: true, ...extra });
   const base = [S("pps", 5000, "pass", { pos: 7, pdo: 3248763456 }), S("pps", 21000, "pass", { pos: 7, pdo: 3248763456 })];
-  const opts = { fold: false, monitorMv: 36000 };
-  const sweep = (...parts) => lines([...base, ...parts], opts)[1];
-  assert.equal(sweep(part("pass"), part("fail", { reason: "output folds back" })), "Sweep: 5-21V/3.2A:fail");
-  assert.equal(sweep(part("pass"), part("fail")), "Sweep: 5-21V/3.2A:fail");
-  assert.equal(sweep(part("fail"), part("pass")), "Sweep: 5-21V/3.2A:fail");
-  assert.equal(sweep(part("pass"), part("pending")), "Sweep: 5-21V/3.2A:pending");
-  assert.equal(sweep(part("pass"), part("running")), "Sweep: 5-21V/3.2A:pending");
-  assert.equal(sweep(part("skip", { reason: "cable" }), part("pass")), "Sweep: 5-21V/3.2A:pass");
-  assert.equal(sweep(part("pass"), part("pass", { reason: "output folds back" })), "Sweep: 5-21V/3.2A:partial");
-  assert.equal(sweep(part("pass"), part("pass")), "Sweep: 5-21V/3.2A:pass");
+  const opts = { fold: false };
+  const sweep = (...parts) => { const l = CtGrid.layout([...base, ...parts], opts)[0]; return fmt([l])[0] + " S:" + l.mark; };
+  assert.equal(sweep(part("pass"), part("fail", { reason: "output folds back" })), "PD: PPS 5-21V/3.2A:fail S:fail");
+  assert.equal(sweep(part("pass"), part("fail")), "PD: PPS 5-21V/3.2A:fail S:fail");
+  assert.equal(sweep(part("fail"), part("pass")), "PD: PPS 5-21V/3.2A:fail S:fail");
+  assert.equal(sweep(part("pass"), part("pending")), "PD: PPS 5-21V/3.2A:pending S:pending");
+  assert.equal(sweep(part("pass"), part("running")), "PD: PPS 5-21V/3.2A:pending S:pending");
+  assert.equal(sweep(part("skip", { reason: "cable" }), part("pass")), "PD: PPS 5-21V/3.2A:pass S:pass");
+  assert.equal(sweep(part("pass"), part("pass", { reason: "output folds back" })), "PD: PPS 5-21V/3.2A:partial S:partial");
+  assert.equal(sweep(part("pass"), part("pass")), "PD: PPS 5-21V/3.2A:pass S:pass");
   // The tooltip names the part that failed, not the first part.
-  const cell = CtGrid.layout([...base, part("pass"), part("fail", { reason: "request failed" })], opts)[1].cells[0];
+  const cell = CtGrid.layout([...base, part("pass"), part("fail", { reason: "request failed" })], opts)[0].cells[0];
   assert.match(cell.title, /fail \(request failed\)/);
   // The running dot still sits on the one chip while the second part runs.
   const run = CtGrid.layout([...base, part("pass"), part("running")], { ...opts, live: true, current: 3 });
-  assert.equal(run[1].cells[0].verdict, "running");
+  assert.equal(run[0].cells[0].verdict, "running");
 });
 
 test("legacy levels roll the up and down steps into one cell; a ramp that stops fails its level", () => {
@@ -256,11 +290,12 @@ test("more than five cells wrap onto a continuation line without a label", () =>
 test("a long label takes a wider cell, so fewer fit on a line (the device's width rule)", () => {
   const s = [S("pps", 5000, "pass", { pos: 6, pdo: 3235656292 }), S("pps", 5000, "pass", { pos: 7, pdo: 3248763456 }),
              S("pps", 5000, "pass", { pos: 8, pdo: 0xc1a42164 })];
-  // one range chip per APDO slot, each on a line of its own (one PD block: the label on the first line only)
+  // one range chip per APDO slot; the PPS chips share lines as wide as the widest ("3.3-21V": 60 px, two fit 153 px, three do not)
   const blk = CtGrid.layout(s, { fold: false });
-  assert.equal(blk.length, 3);
-  assert.deepEqual(blk.map((l) => l.label), ["PD", "", ""]);
-  assert.ok(blk.every((l) => l.cells.length === 1 && l.cells[0].kind === "pps" && l.kind === "pps" && /^[\d.]+-[\d.]+V$/.test(l.cells[0].label)), "every range line wears the badge, the chip reads the range");
+  assert.equal(blk.length, 2);
+  assert.deepEqual(blk.map((l) => l.label), ["PD", ""]);
+  assert.deepEqual(blk.map((l) => l.cells.length), [2, 1]);
+  assert.ok(blk.every((l) => l.cells.every((c) => c.kind === "pps" && /^[\d.]+-[\d.]+V$/.test(c.label)) && l.kind === "pps"), "every range line wears the badge, the chip reads the range");
   const many = [3, 4, 5, 6].map((v) => S("scp", v * 1000, "pass", { ma: 2250 }));
   // "4.5V" style labels stay narrow: the width rule only bites past 5 characters
   assert.equal(CtGrid.layout(many, { fold: false }).length, 1);
@@ -332,8 +367,11 @@ test("the running dot lands on the range chip of the step under test", () => {
   const s = [S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x1912c }),
              S("pps", 5000, "pending", { pos: 6, pdo: 3235656292 }), S("pps", 11000, "pending", { pos: 6, pdo: 3235656292 }),
              S("pps", 5000, "pending", { pos: 7, pdo: 3248763456 })];
-  assert.deepEqual(lines(s, { fold: false, live: true, current: 3 }), ["PD: 5V/3A:pass", ": PPS 5-11V/5A:pending", ": PPS 5-21V/3.2A:running"]);
-  assert.deepEqual(lines(s, { fold: false, live: true, current: 1 })[1], ": PPS 5-11V/5A:running");
+  assert.deepEqual(lines(s, { fold: false, live: true, current: 3 }), ["PD: 5V/3A:pass", ": PPS 5-11V/5A:pending PPS 5-21V/3.2A:running"]);
+  assert.deepEqual(lines(s, { fold: false, live: true, current: 1 })[1], ": PPS 5-11V/5A:running PPS 5-21V/3.2A:pending");
+  // a sweep step under test: the dot on its APDO's chip (the sweep is no row of its own)
+  const sw = s.concat([S("pps", 5000, "pending", { pos: 7, pdo: 3248763456, detail: 161, sweep: true })]);
+  assert.deepEqual(lines(sw, { fold: false, live: true, current: 4 })[1], ": PPS 5-11V/5A:pending PPS 5-21V/3.2A:running");
 });
 
 // ---- the kit ---------------------------------------------------------------------------------------------------------------
@@ -430,7 +468,7 @@ test("the spec section is one wide cell per check, with rules above the family b
 });
 
 // Layout B (src/ui/ui_charger_test.cpp, a finished Deep run with its spec stage): a range line reads "PPS | 5-21V 3.2A | shape", the kind as
-// its label and the range's spec word in a cell of its own, a rule above the block's first range line; a split kind's merged spec block
+// its label and each range's spec word in a cell right after its chip (the APDOs of one kind share the line), a rule above the block's first range line; a split kind's merged spec block
 // leaves the check lines (its range lines carry it). While running, or with no spec stage, the range chip keeps its kind word.
 test("layout B: each range line carries its spec word, and a split kind's merged block leaves the spec lines", () => {
   const P = require("../tools/web/k2proto.js");
@@ -443,9 +481,9 @@ test("layout B: each range line carries its spec word, and a split kind's merged
   sp.ranges = [{ pos: 5, kind: "pps", tone: "fail", word: "shape", cells: [] }, { pos: 6, kind: "avs", tone: "caution", word: "timing", cells: [] },
                { pos: 9, kind: "avs", tone: "pass", word: "spec", cells: [] }];
   const got = lines(steps, { spec: sp });
-  assert.deepEqual(got.slice(0, 4), ["PD: 5V/3A:pass 9V/3A:pass", "-- PPS: 5-21V/3.2A:pass shape:fail", "AVS: 5-21V/3.2A:pass timing:partial",
-                                     "AVS: 5-21V/3.2A:pass spec:pass"]);
-  const checks = got.slice(4);
+  assert.deepEqual(got.slice(0, 3), ["PD: 5V/3A:pass 9V/3A:pass", "-- PPS: 5-21V/3.2A:pass shape:fail",
+                                     "AVS: 5-21V/3.2A:pass timing:partial 5-21V/3.2A:pass spec:pass"]);
+  const checks = got.slice(3);
   assert.equal(checks.length, 32 - 10);                                   // the PPS block (10 checks) left with the split
   assert.ok(!checks.some((l) => /PPS mon|PPS lvl|PPS trk/.test(l)));
   assert.ok(checks.some((l) => /^-- AVS mon:/.test(l)));
@@ -595,7 +633,7 @@ test("the SCP sweep is a mark on the SCP label: no cell, the label's tone, the l
   const lit = live.flatMap((l) => l.cells).filter((c) => c.verdict === "running");
   assert.deepEqual(lit.map((c) => c.label), ["5V"], "the dot rests on the closing 5V cell while the sweep runs");
   const html = K2Kit.resultGridHtml([{ label: "SCP", mark: "fail", cells: [] }]);
-  assert.match(html, /<span class="k-rg-mk k-mk-fail">SCP<\/span><span class="k-rg-s">S<\/span>/);
+  assert.match(html, /class="k-rg-label">SCP<span class="k-rg-s k-mk-fail">\+Sweep<\/span><\/div>/);
 });
 
 test("SCP and UFCS chips read the level's claimed watts", () => {

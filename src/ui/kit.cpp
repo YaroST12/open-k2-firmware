@@ -122,22 +122,19 @@ void draw_run_mark(const Surface &s, const CellRect &cell, bool on, uint16_t und
 // Every pixel of the cell is streamed once: the fill leaves a hole for the label or the glyph. The exceptions are a Skip
 // label's strike, a 1 px line painted over the text (strike_px), and a Running label's outline over the cell's rim (mark_px).
 void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, const char *label,
-                  uint16_t under, bool sweep, uint8_t kind) {
-    draw_verdict(s, x, y, w, h, v, strpack::sv_of(label), under, sweep, kind);
+                  uint16_t under, uint8_t kind) {
+    draw_verdict(s, x, y, w, h, v, strpack::sv_of(label), under, kind);
 }
 
 void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, Verdict v, std::string_view label,
-                  uint16_t under, bool sweep, uint8_t kind) {
+                  uint16_t under, uint8_t kind) {
     const VerdictStyle st = verdict_style(v);
     const uint16_t base = st.filled ? st.fill : under;
     Box inner{x, y, w, h};
     if (!label.empty()) {
         char buf[kFitBuf];
-        const detail::LabelLayout lay = detail::label_layout(x, y, sweep ? static_cast<int16_t>(w - kSweepMarkW) : w, h, label, buf);
+        const detail::LabelLayout lay = detail::label_layout(x, y, w, h, label, buf);
         const Box hole = lay.hole;
-        // The sweep mark sits on the label's baseline, right of it; it is a second hole, so every pixel is still streamed once.
-        const Box sm{static_cast<int16_t>(hole.x + hole.w + kSweepGap), static_cast<int16_t>(hole.y + lay.font->ascent - kLabelFont.ascent),
-                     static_cast<int16_t>(kLabelFont.adv), static_cast<int16_t>(kLabelFont.height)};
         if (v == Verdict::Partial) {   // the shape cue: a bar along the bottom edge, so a partial never reads as a pass in grey
             inner.h = static_cast<int16_t>(inner.h - kPartialBarH);
             gfx_fill(s, x, static_cast<int16_t>(y + h - kPartialBarH), w, kPartialBarH, st.ink);
@@ -146,9 +143,7 @@ void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, 
             inner.w = static_cast<int16_t>(inner.w - kNotedBarW);
             gfx_fill(s, x, y, kNotedBarW, h, st.mark);
         }
-        const Box holes[2] = {hole, sm};
-        fill_except(s, inner, holes, sweep ? 2 : 1, base);
-        if (sweep) gfx_text(s, kLabelFont, sm.x, sm.y, "S", v == Verdict::Fail ? st.ink : kDim, base);   // dim; black on the solid red
+        fill_except(s, inner, &hole, 1, base);
         gfx_text(s, *lay.font, hole.x, hole.y, lay.text, st.ink, base);
         if (v == Verdict::Skip && !lay.text.empty()) draw_strike(s, *lay.font, hole.x, hole.y, hole.w, x, w, st.ink);
         if (kind) draw_kind_at(s, *lay.font, hole.x, hole.y, 0, OfferKind(kind), v == Verdict::None || v == Verdict::Skip, base);
@@ -165,7 +160,7 @@ void draw_verdict(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, 
         const Surface panel{0, 0, kScreenW, kScreenH};
         if (m.x + m.w > n.x + w) gfx_fill(panel, static_cast<int16_t>(n.x + w), m.y, static_cast<int16_t>(m.x + m.w - n.x - w), m.h, under);
         if (m.y + m.h > n.y + h) gfx_fill(panel, m.x, static_cast<int16_t>(n.y + h), m.w, static_cast<int16_t>(m.y + m.h - n.y - h), under);
-        draw_verdict(panel, n.x, n.y, w, h, v, label, under, sweep);
+        draw_verdict(panel, n.x, n.y, w, h, v, label, under);
         return;
     }
     int sz = (w < h ? w : h) - 4;
@@ -984,6 +979,8 @@ void draw_overline(const Surface &s, int16_t y, std::string_view text) {
     if (s.w - 4 > rx) gfx_fill(s, rx, static_cast<int16_t>(y + 8), static_cast<int16_t>(s.w - 4 - rx), 1, kRule);
 }
 
+static_assert(kind_badge_w(3) + kSweepGap + kSweepMarkW <= kResultLabelW - 6, "a PPS / AVS badge and its \"+S\" fit the label strip");
+static_assert(3 * 6 + kSweepMarkW <= kResultLabelW - 6, "\"SCP+S\" fits the label strip");
 void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view row_label, const ResultCell *cells, int n,
                      bool focus, bool section, int16_t label_w, std::string_view heading, uint8_t label_kind, Verdict label_mark) {
     const int16_t lw = label_w ? label_w : kResultLabelW;
@@ -999,30 +996,35 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     // Label strip: the focus bar and tint, or the plain ground, with the right-aligned unit label on top.
     char buf[kFitBuf];
     const OfferKind kind = OfferKind(label_kind);
-    const bool mark = label_mark != Verdict::None && kind == OfferKind::None;   // the sweep mark: label + kSweepGap + "S"
-    const int16_t mw = mark ? kSweepMarkW : 0;
+    const bool mark = label_mark != Verdict::None;   // the sweep mark: "PPS+S" / "SCP+S", the "+S" in the worst sweep's tone
+    const int16_t gap = kind != OfferKind::None ? kSweepGap : 0;   // a badge is a box: the "+S" stands off it; text runs on ("SCP+S")
+    const int16_t mw = mark ? static_cast<int16_t>(gap + kSweepMarkW) : 0;
     const std::string_view lab = row_label.empty() ? row_label : fit_text(kLabelFont, row_label, lw - 6 - mw, buf);
     // A kind label is its badge (grey when the row has nothing offered or run), in the label's place.
-    const int16_t tw = kind != OfferKind::None ? kind_badge_w(row_label.size()) : static_cast<int16_t>(text_width(kLabelFont, lab));
+    // The badge's own word sets its width (an "EAVS" / "EPR AVS" label draws the AVS badge), an FC badge's is the label.
+    const int16_t tw = kind != OfferKind::None ? kind_badge_w(kind < OfferKind::Fc ? kind_word(kind).size() : row_label.size())
+                                               : static_cast<int16_t>(text_width(kLabelFont, lab));
     const int16_t lx = static_cast<int16_t>(label_w ? 6 : kResultLabelW - 3 - tw - mw);   // a fitted column reads from the body edge
     const Box lab_box{lx, static_cast<int16_t>(y + (h - kLabelFont.height) / 2), tw, kLabelFont.height};
-    const Box mark_box{static_cast<int16_t>(lx + tw + kSweepGap), lab_box.y, kLabelFont.adv, kLabelFont.height};
+    const Box mark_box{static_cast<int16_t>(lx + tw + gap), lab_box.y, kSweepMarkW, kLabelFont.height};
     // Focus is inversion: the label cell is a focus block (Classic: its tint behind the 3 px bar).
     const int16_t bar = focus && kFocusBar ? 3 : 0;
     if (bar) gfx_fill(s, 0, y, bar, body, kFocusBar);
     const Box holes[2] = {lab_box, mark_box};
     const uint16_t ground = focus ? kFocusFill : kBg;
     fill_except(s, {bar, y, static_cast<int16_t>(lw - bar), body}, holes, mark ? 2 : 1, ground);
-    if (mark) gfx_text(s, kLabelFont, mark_box.x, mark_box.y, "S", focus ? kOnFocusDim : kDim, ground);
+    // One rule for PPS, AVS and SCP: the label (badge or text) as always, the "+S" in the sweep's verdict ink (pass / caution / fail).
+    if (mark) {
+        const uint16_t ink = label_mark == Verdict::Pass ? kOk : label_mark == Verdict::Partial ? kCaution : label_mark == Verdict::Fail ? kError
+                             : focus ? kOnFocusDim : kDim;   // a part still pending
+        gfx_text(s, kLabelFont, mark_box.x, mark_box.y, "+S", ink, ground);
+    }
     if (kind != OfferKind::None) {
         bool live = false;
         for (int i = 0; i < n; i++) live = live || (cells[i].verdict != Verdict::None && cells[i].verdict != Verdict::Skip);
         draw_kind_badge(s, lab_box.x, lab_box.y, kind, !live, focus ? kFocusFill : kBg, row_label);
     } else {
-        // The sweep mark's tone: the label in the verdict's ink (pass / caution / fail), else as any label.
-        const uint16_t ink = label_mark == Verdict::Pass ? kOk : label_mark == Verdict::Partial ? kCaution : label_mark == Verdict::Fail ? kError
-                             : focus ? kOnFocus : kDim;
-        gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, mark ? ink : focus ? kOnFocus : kDim, ground);
+        gfx_text(s, kLabelFont, lab_box.x, lab_box.y, lab, focus ? kOnFocus : kDim, ground);
     }
     gfx_fill(s, lw, y, 1, body, kBg);   // Fieldbook: white space between the label strip and the cells
     if (n <= 0) {
@@ -1034,7 +1036,7 @@ void draw_result_row(const Surface &s, int16_t y, int16_t h, std::string_view ro
     const int16_t vh = two ? 24 : body;
     for (int i = 0; i < n; i++) {
         const CellRect cr = verdict_cell_rect(s, y, vh, n, i, label_w);
-        draw_verdict(s, cr.x, cr.y, cr.w, cr.h, cells[i].verdict, cells[i].label, kBg, cells[i].sweep, cells[i].kind);
+        draw_verdict(s, cr.x, cr.y, cr.w, cr.h, cells[i].verdict, cells[i].label, kBg, cells[i].kind);
         gfx_fill(s, static_cast<int16_t>(cr.x + cr.w), y, 1, vh, kBg);   // the gap column between neighbours
     }
     if (!two) return;
@@ -1086,7 +1088,7 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
     if (r.section) k = mix(k, r.heading);
     for (int i = 0; i < r.n; i++) {
         k = mix(k, r.cells[i].label);
-        k = mix_u32(k, static_cast<uint32_t>(r.cells[i].sweep) | static_cast<uint32_t>(r.cells[i].kind) << 1);   // the mark moves the label: a new shape
+        k = mix_u32(k, static_cast<uint32_t>(r.cells[i].kind));   // the badge moves the label: a new shape
         if (with_cur) k = mix(k, r.cells[i].current);
     }
     return k;
@@ -1187,9 +1189,9 @@ int ResultGrid::row_y(int index) const {
 // Whether the outline's rim of a labelled cell overlaps the ink box of one of its glyphs (then wiping the outline would wipe
 // label pixels, so the caller repaints the cell instead). The ink boxes are exact: in a grid cell the line box starts 4 px
 // down and the ink 7, and a label is narrower than its cell by more than the rim, so the cheap wipe applies.
-bool mark_hits_label(const CellRect &cr, std::string_view label, bool sweep) {
+bool mark_hits_label(const CellRect &cr, std::string_view label) {
     char buf[kFitBuf];
-    const detail::LabelLayout lay = detail::label_layout(cr.x, cr.y, sweep ? static_cast<int16_t>(cr.w - kSweepMarkW) : cr.w, cr.h, label, buf);
+    const detail::LabelLayout lay = detail::label_layout(cr.x, cr.y, cr.w, cr.h, label, buf);
     const int x0 = cr.x + kRunFrame, x1 = cr.x + cr.w - kRunFrame, y0 = cr.y + kRunFrame, y1 = cr.y + cr.h - kRunFrame;
     const Font &f = *lay.font;
     int pen = lay.hole.x;
@@ -1210,7 +1212,7 @@ void ResultGrid::note_dot(const CellRect &cell, bool running, const ResultCell &
     if (dot_on_ && dot_cell_.x == cell.x && dot_cell_.y == cell.y) dot_on_ = false;
     if (!running || c.label.empty()) return;
     dot_on_ = true; dot_cell_ = cell; dot_slot_ = slot; dot_k_ = k;
-    dot_hit_ = mark_hits_label(cell, c.label, c.sweep);
+    dot_hit_ = mark_hits_label(cell, c.label);
 }
 
 int ResultGrid::sync_dots() {
@@ -1230,7 +1232,7 @@ int ResultGrid::sync_dots() {
             for (int k = 0; k < r.n; k++) {
                 if (r.cells[k].verdict != Verdict::Running || r.cells[k].label.empty()) continue;
                 want = verdict_cell_rect(surf_, cy, vh, r.n, k, r.label_w);
-                want_hit = mark_hits_label(want, r.cells[k].label, r.cells[k].sweep);
+                want_hit = mark_hits_label(want, r.cells[k].label);
                 wslot = slot; wk = k; have = true;
             }
         }
@@ -1323,7 +1325,7 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
                         for (int k = 0; k < r.n; k++) {
                             if (!((chg >> k) & 1)) continue;
                             const CellRect cr = verdict_cell_rect(surf_, cy, vh, r.n, k, r.label_w);
-                            draw_verdict(surf_, cr.x, cr.y, cr.w, cr.h, r.cells[k].verdict, r.cells[k].label, kBg, r.cells[k].sweep, r.cells[k].kind);
+                            draw_verdict(surf_, cr.x, cr.y, cr.w, cr.h, r.cells[k].verdict, r.cells[k].label, kBg, r.cells[k].kind);
                             note_dot(cr, r.cells[k].verdict == Verdict::Running, r.cells[k], slot, k);
                         }
                         spent += cost;

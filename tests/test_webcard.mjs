@@ -20,13 +20,14 @@ const ALG_GROUP = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0,
 // line's label, the web keeps it on the chips (a line of one kind's chips).
 const KW = { pps: "PPS", avs: "AVS" };
 const lineKind = (l) => (l.cells.length && l.cells.every((c) => c.kind && c.kind === l.cells[0].kind) ? KW[l.cells[0].kind] || "" : "");
-const shape = (lines) => lines.map((l) => ({ label: l.label || lineKind(l), section: !!l.section,
+// mark: a deep sweep's "+S" on the line's label ("SCP+S", "PPS+S", "AVS+S") in the worst sweep's tone (user 2026-12-08)
+const shape = (lines) => lines.map((l) => ({ label: l.label || lineKind(l), section: !!l.section, mark: l.mark || "",
   cells: l.cells.map((c) => [c.verdict, c.label, c.current || ""]) }));
 
 test("the card grid from stored steps is the K2's, line for line", () => {
   assert.ok(golden.grids.length >= 4);
   for (const g of golden.grids) {
-    const want = g.lines.map((l) => ({ label: l.label, section: l.section, cells: l.cells.map((c) => [c[0], c[1], c[2]]) }));
+    const want = g.lines.map((l) => ({ label: l.label, section: l.section, mark: l.mark || "", cells: l.cells.map((c) => [c[0], c[1], c[2]]) }));
     assert.deepEqual(shape(R.cardGridLines(CS.decodeSteps(bytes(g.blob_hex)), g.vid)), want, g.name);
   }
 });

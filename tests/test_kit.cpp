@@ -277,13 +277,24 @@ static void test_kind_words() {
         lcd::fill(kBase);
         kit::draw_result_row(kSurf, 100, 26, "PPS", pass, 1, focus);   // a kind word with no label_kind (PD Limit, PD Spec): text
         for (int k = 1; k < 5; k++) CHECK_EQ(count(kit::kKindFill[k]), 0);
-        // The SCP sweep's label mark: the label in the verdict's ink, the "S" after it in the dim (or on-focus dim) ink.
+        // The sweep mark, one rule for SCP, PPS and AVS: the label as always ("SCP" text, the PPS badge), "+S" after it in the verdict's ink.
+        const auto cols = [](uint16_t c) { int lo = 1000, hi = -1; for (int y = 100; y < 126; y++) for (int x = 0; x < kit::kResultLabelW; x++)
+                                                if (px(x, y) == c) { lo = std::min(lo, x); hi = std::max(hi, x); } return std::pair{lo, hi}; };
         for (const auto [v, ink] : {std::pair{kit::Verdict::Pass, kOk}, std::pair{kit::Verdict::Partial, kCaution}, std::pair{kit::Verdict::Fail, kError}}) {
             lcd::fill(kBase);
             kit::draw_result_row(kSurf, 100, 26, "SCP", pass, 1, focus, false, 0, {}, 0, v);
             CHECK_EQ(count(ink) > 0, true);
-            CHECK_EQ(count(focus ? kOnFocusDim : kDim) > 0, true);
+            const uint16_t text = focus ? kOnFocus : kDim;
+            CHECK_EQ(count(text) > 0, true);
+            CHECK_EQ(cols(text).second < cols(ink).first, true);   // "SCP" then "+S"
             CHECK_EQ(count(kBase), 0);   // every pixel of the strip written
+            lcd::fill(kBase);
+            kit::draw_result_row(kSurf, 100, 26, "PPS", pass, 1, focus, false, 0, {}, uint8_t(OfferKind::Pps), v);
+            const uint16_t fill = kit::kKindFill[unsigned(OfferKind::Pps)];
+            CHECK_EQ(count(fill) > box / 2, true);
+            CHECK_EQ(cols(fill).second + kit::kSweepGap < cols(ink).first, true);   // the badge, a gap, "+S"
+            CHECK_EQ(cols(ink).second < kit::kResultLabelW - 2, true);
+            CHECK_EQ(count(kBase), 0);
         }
         lcd::fill(kBase);
         kit::draw_result_row(kSurf, 100, 26, "SCP", pass, 1, focus);   // no mark: the plain label
@@ -375,7 +386,7 @@ static void test_verdict_cell_kind_badge() {
     const int full = kit::kBadgeW * kit::kBadgeH;
     for (const kit::Verdict v : {kit::Verdict::Pending, kit::Verdict::Pass, kit::Verdict::Fail, kit::Verdict::Running, kit::Verdict::None, kit::Verdict::Skip}) {
         lcd::fill(kBase);
-        kit::draw_verdict(kSurf, 10, 100, 120, 24, v, "    3.3-11V", kBg, false, uint8_t(kit::OfferKind::Pps));
+        kit::draw_verdict(kSurf, 10, 100, 120, 24, v, "    3.3-11V", kBg, uint8_t(kit::OfferKind::Pps));
         const bool dim = v == kit::Verdict::None || v == kit::Verdict::Skip;
         CHECK_EQ(count(kit::kKindFill[2]) > (dim ? -1 : full / 2), true);
         CHECK_EQ(dim ? count(kit::kKindFill[2]) : 0, 0);
@@ -715,51 +726,6 @@ static void test_verdict_cell() {
 // Skip is the one verdict that strikes its label through (the shape cue; Pending is faint with no strike, None is dim with no
 // strike): a 1 px kDim line across the text at the font's x-height centre, the text width plus 1 px each side, clipped to the cell.
 // The line is painted over the text, so a Skip label costs its width + 2 px more than the cell's area.
-// The sweep mark: a dim "S" on the label's baseline, 2 px right of the text, in a cell the S makes 8 px wider. It is a second hole of
-// the cell's fill (no extra pixels), it takes no tone of its own (kDim; the solid red keeps its black ink), and the label sits
-// where a cell 8 px narrower would put it, so label + gap + mark is the centred group.
-static void test_sweep_mark() {
-    using kit::Verdict;
-    const auto count = [](int x0, int x1, int y0, int y1, uint16_t c) {
-        int n = 0;
-        for (int yy = y0; yy < y1; ++yy)
-            for (int xx = x0; xx < x1; ++xx) n += px(xx, yy) == c;
-        return n;
-    };
-    for (const Verdict v : {Verdict::Pass, Verdict::Pending, Verdict::Partial, Verdict::Fail, Verdict::Running}) {
-        lcd::fill(kBase);
-        g_lcd_pixels = 0;
-        kit::draw_verdict(kSurf, 10, 100, 72, 24, v, "3.3-11V", kBg, true);
-        // the label is 7 x 8 px, centred in 72 - 12: x12..67, a 6 px gap, the mark at x74..79, 2 px inside the cell
-        const uint16_t mink = v == Verdict::Fail ? kit::verdict_style(v).ink : kDim;
-        const uint16_t link = kit::verdict_style(v).ink;
-        const int mark = v == Verdict::Fail ? 0 : count(74, 80, 100, 124, kDim);
-        const int inked = count(74, 80, 100, 124, mink);
-        CHECK_EQ(inked > 0, true);
-        if (v != Verdict::Fail) CHECK_EQ(mark > 0, true);
-        CHECK_EQ(count(80, 82, 100, 124, kDim), 0);   // nothing right of it
-        // the fixed gap: from the label's last ink column to the mark's first, at least one 12 px advance (6 px) of plain cell
-        int last_label = -1, first_mark = 1000;
-        for (int xx = 10; xx < 82; ++xx) {
-            const int lc = count(xx, xx + 1, 104, 120, link), mc = count(xx, xx + 1, 104, 120, mink);   // inside the Partial bar and the rim
-            if (xx < 74 && lc > 0) last_label = xx;
-            if (xx >= 70 && mc > 0 && xx < first_mark && !(v == Verdict::Fail && lc > 0 && xx < 74)) first_mark = xx;
-        }
-        CHECK_EQ(first_mark - last_label - 1 >= 6, true);
-        CHECK_EQ(g_lcd_pixels, 72u * 24u + unsigned(kit::mark_px(v, true, 72, 24)));   // no pixel twice (a Running rim is the only overlay)
-        const kit::CellRect cell{10, 100, 72, 24};
-        CHECK_EQ(kit::mark_hits_label(cell, "3.3-11V", true), false);
-    }
-    // the mark is not a verdict: Pass with and without it differ only by the mark and the label's 4 px shift
-    lcd::fill(kBase);
-    kit::draw_verdict(kSurf, 10, 100, 72, 24, Verdict::Pass, "3.3-11V", kBg, false);
-    CHECK_EQ(count(74, 80, 100, 124, kDim), 0);
-    // a 12 px label (a cell under 22 px tall) puts the mark on the same baseline
-    lcd::fill(kBase);
-    kit::draw_verdict(kSurf, 10, 100, 60, 18, Verdict::Pass, "5V", kBg, true);
-    CHECK_EQ(count(10, 70, 100, 118, kDim) > 0, true);
-}
-
 static void test_skip_strike() {
     using kit::Verdict;
     struct Case { int16_t h; int16_t tw; int16_t hole_y; int16_t strike_dy; };
@@ -1079,9 +1045,8 @@ static void test_result_rows_stream_each_pixel_once() {
                 if (h == 12 && !label.empty()) continue;   // a 12 px cell is the row marker: it never carries a label
                 lcd::fill(kBase);
                 g_lcd_pixels = 0;
-                const bool sw = !label.empty() && h == 24;
-                const int16_t cw = sw ? 46 : 34;   // a chip with the S mark keeps 12 px (gap + mark) beside a 24 px label
-                kit::draw_verdict(kSurf, 70, 100, cw, h, v, label, kBg, sw);   // the S mark is part of the cell: no extra pixels
+                const int16_t cw = 34;
+                kit::draw_verdict(kSurf, 70, 100, cw, h, v, label, kBg);
                 // A Skip label is struck through: the line (text width 24 + 2 px) is painted twice; a labelled Running cell's
                 // outline is painted over its rim (a label-less one paints its square inside the glyph's hole).
                 CHECK_EQ(g_lcd_pixels, unsigned(cw) * unsigned(h) + (v == Verdict::Skip && !label.empty() ? 26u : 0u) +
@@ -1096,7 +1061,7 @@ static void test_result_rows_stream_each_pixel_once() {
     const ResultCell mixed[3] = {{Verdict::Pass, "5V", "3A"}, {Verdict::Pass, "9V", {}}, {Verdict::Pass, "12V", "2.25A"}};
     const ResultCell scp[3] = {{Verdict::Pass, "5V", {}}, {Verdict::Fail, "10V", "2.25A"}, {Verdict::Fail, "4.5V", "5A"}};
     const ResultCell lone[1] = {{Verdict::None, "not offered", {}}};
-    const ResultCell swept[2] = {{Verdict::Pass, "3.3-11V", "5A", true}, {Verdict::Partial, "3.3-21V", "4.75A", true}};   // PPS chips with the S mark
+    const ResultCell swept[2] = {{Verdict::Pass, "3.3-11V", "5A"}, {Verdict::Partial, "3.3-21V", "4.75A"}};   // PPS range chips
     // strike: the struck "12V" of the row (26 px), 0 = no Skip cell in it; run: a Running cell's outline is in it (its rim,
     // measured as one_rim, is painted over the cell)
     struct Case { const ResultCell *cells; int n; const char *label; unsigned strike; bool run; };
@@ -2292,7 +2257,6 @@ int main() {
     test_blocked_row_reads_on_the_focus_fill();
     test_thumb_and_lane();
     test_verdict_cell();
-    test_sweep_mark();
     test_skip_strike();
     test_skip_strike_in_landscape();
     test_alert_band();

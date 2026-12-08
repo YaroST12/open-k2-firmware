@@ -75,9 +75,8 @@ var K2Kit = (function () {
       var cont = i > 0 && !ln.label && !ln.fc && !ln.mark && (!ln.kind || ln.kind === lines[i - 1].kind) &&
         !cells.some(function (c) { return c.kind; });
       out += '<div class="k-rg-row' + (ln.section ? " k-rg-sec" : "") + (cont ? " k-rg-cont" : "") + (runs.length ? " k-two" : "") + '">' +
-        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) :
-        ln.mark ? '<span class="k-rg-mk k-mk-' + esc(ln.mark) + '">' + esc(ln.label || "") + '</span><span class="k-rg-s">S</span>'   // a deep sweep with no cell (SCP)
-        : esc(ln.label || "")) + "</div>" +
+        '<div class="k-rg-label">' + (ln.fc ? fcBadgeHtml(ln.fc) : ln.kind ? kindBadgeHtml(ln.kind, ln.kindOff) : esc(ln.label || "")) +
+          (ln.mark ? '<span class="k-rg-s k-mk-' + esc(ln.mark) + '">+Sweep</span>' : "") + "</div>" +   // a deep sweep ran: "PPS +Sweep", "SCP +Sweep" in the worst sweep's tone
         '<div class="k-rg-cells" style="--k-n:' + Math.max(cells.length, 1) + '">';
       cells.forEach(function (c, i) { out += verdictCellHtml(c, "grid-column:" + (i + 1)); });
       runs.forEach(function (r) {

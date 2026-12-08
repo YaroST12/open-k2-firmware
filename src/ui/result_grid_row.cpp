@@ -61,6 +61,8 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
         put_clip(buf.lbl, result_layout::kind_word(line_kind));
         out.label = buf.lbl;
         out.label_kind = static_cast<uint8_t>(kit::kind_of_word(out.label));
+        // the deep sweeps of the line's APDOs: the badge wears the "S" in their worst tone, as the SCP label (user 2026-12-08)
+        if (result_layout::Tone t{}; result_layout::line_sweep(rt, ln, t)) out.label_mark = tone_verdict(t);
     }
     int n = 0;
     for (int k = 0; k < ln.count() && n < kit::kResultMaxCells; ++k) {
@@ -90,7 +92,6 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
             out.cells[n].current = buf.txt[n][1];
         }
         out.cells[n].verdict = static_cast<int>(ti) == args.running_token ? kit::Verdict::Running : tone_verdict(tk.tone);
-        out.cells[n].sweep = tk.sweep;
         ++n;
     }
     out.n = static_cast<uint8_t>(n);
