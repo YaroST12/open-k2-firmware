@@ -305,12 +305,30 @@ var K2Dash = (function () {
   }
 
   // ---- offers ------------------------------------------------------------------------------------------------------------------
+  // The details' list by position, as the OFFERS grid shows it: the live list (in EPR mode its empty slot 7 stays, so the EPR
+  // offers keep positions 8+), plus the EPR list the K2 asked for in SPR mode (Light) while the live list has none.
+  // live: [{raw}] (GET_PDOS); epr: {state: pd::EprInfo 0..4, raw: [u32] by position} (DEBUG_EPR_INFO), null on older firmware.
+  var EPR_STATE = ["not read", "asking", "read", "refused", "no answer"];
+  function offerList(live, epr) {
+    var w = (live || []).map(function (p) { return (p && p.raw) >>> 0; });
+    while (w.length && !w[w.length - 1]) w.pop();
+    if (w.length > 7) return { words: w, listed: false, msg: "EPR_Source_Caps, " + w.length + " PDOs", seen: "SPR and EPR, in EPR mode" };
+    var msg = "Source_Caps, " + w.length + " objects", er = epr && epr.state === 2 && epr.raw && epr.raw.length > 7 ? epr.raw : null;
+    if (w.length && er) {
+      var words = w.slice();
+      while (words.length < 7) words.push(0);
+      return { words: words.concat(er.slice(7).map(function (x) { return x >>> 0; })), listed: true,
+               msg: msg, eprMsg: "EPR_Source_Caps, " + er.length + " PDOs", seen: "SPR, EPR listed only" };
+    }
+    var bit = w.length && (w[0] >>> 23) & 1;
+    return { words: w, listed: false, msg: msg, seen: bit ? "SPR; EPR " + (epr && EPR_STATE[epr.state] || "not read") : "SPR" };
+  }
   function offers() {
     var el = $("rd-offers");
     if (!el) return;
-    var words = liveWords(), meta = env.pdoMeta ? env.pdoMeta() : null;
+    var meta = env.pdoMeta ? env.pdoMeta() : null, l = offerList(env.pdos(), env.eprList ? env.eprList() : null), words = l.words;
     put("rd-offers", words.length ? R.offersHtml({
-      words: words, rev: env.specRev(),
+      words: words, rev: env.specRev(), listed: l.listed, msg: l.msg, eprMsg: l.eprMsg, seen: l.seen,
       header: meta && meta.raw_header ? meta.raw_header : null,
       pdp: meta && meta.pdp_w ? { w: meta.pdp_w, src: meta.pdp_src || "ext" } : null,
       epr_pdp_w: meta && meta.epr_pdp_w ? meta.epr_pdp_w : 0,
@@ -542,7 +560,7 @@ var K2Dash = (function () {
     }
   }
 
-  return { install: install, bind: bind, card: card, spec: spec, offers: offers, history: history, ctTick: ctTick, ctPick: ctPick, specTick: specTick, specLive: specLive, specCurves: specCurves,
+  return { install: install, bind: bind, card: card, spec: spec, offers: offers, offerList: offerList, history: history, ctTick: ctTick, ctPick: ctPick, specTick: specTick, specLive: specLive, specCurves: specCurves,
            curveOf: curveOf, tcStatusOf: tcStatusOf, walkStep: walkStep, tagOf: tagOf, stepRows: stepRows, state: S };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Dash;

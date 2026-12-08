@@ -3012,12 +3012,27 @@ def _link_fields(link, keys):
     return {k: st[k] for k in keys if k in st}
 
 
+def _epr_list(link, live):
+    """The EPR list beside the live one, as the K2's Offers page and the dashboard show it: DEBUG_EPR_INFO op 0 (status only,
+    never asks). None on older firmware or while the live list is the EPR one (EPR mode: positions 8+ are in pdos already)."""
+    if len(live) > 7:
+        return None
+    try:
+        e = decode_epr_info(link.call(CMD_DEBUG_EPR_INFO, bytes([0])).payload)
+    except RemoteError:
+        return None
+    words = e["raw"]
+    return {"state": e["state"], "listed": True, "num_pdos": e["num_pdos"],
+            "pdos": [{"pos": k + 1, "raw": w, "text": _raw_pdo_summary(w)} for k, w in enumerate(words) if k >= 7 and w]}
+
+
 def cmd_pdos(link, a):
     head, first = decode_pdo(link.call(CMD_GET_PDOS, bytes([0])).payload)
     pdos = [first] if first else []
     for i in range(1, head["num_pdos"]):
         pdos.append(decode_pdo(link.call(CMD_GET_PDOS, bytes([i])).payload)[1])
-    return {**head, "pdos": pdos, **_link_fields(link, ("stale", "waiting", "age_s", "inline"))}
+    epr = _epr_list(link, pdos) if pdos else None
+    return {**head, "pdos": pdos, **({"epr_list": epr} if epr else {}), **_link_fields(link, ("stale", "waiting", "age_s", "inline"))}
 
 
 EM_ERRS = ["Ok", "Full", "Invalid", "NotFound", "Flash", "Exists", "Inline", "Busy"]
@@ -6035,7 +6050,7 @@ def decode_epr_info(p):
     pdos = [int.from_bytes(p[4 + 4 * k:8 + 4 * k], "little") for k in range(n)]
     return {"ok": bool(ok), "err": EPR_INFO_ERRS[err] if err < len(EPR_INFO_ERRS) else err,
             "state": EPR_INFO_STATES[state] if state < len(EPR_INFO_STATES) else state,
-            "num_pdos": n, "epr_pdos": [f"{k + 1}:0x{w:08X}" for k, w in enumerate(pdos) if k >= 7 and w],
+            "num_pdos": n, "raw": pdos, "epr_pdos": [f"{k + 1}:0x{w:08X}" for k, w in enumerate(pdos) if k >= 7 and w],
             # every raw word by position; an all-zero word is padding (unused SPR slots up to 7), not a PDO
             "words": [f"{k + 1}:0x{w:08X}" + ("" if w else " (empty)") for k, w in enumerate(pdos)]}
 
@@ -6608,6 +6623,10 @@ def _render(name, r):
         if r.get("pdp_src") is not None:
             lines.append(f"  PDP {r['pdp_w']} W ({r['pdp_src']})" + (f", EPR PDP {r['epr_pdp_w']} W" if r.get("epr_pdp_w") else "")
                          + f", header 0x{r['raw_header']:04X}")
+        e = r.get("epr_list")
+        if e:
+            lines.append(f"  EPR list: {e['state']}" + (", listed only (SPR mode)" if e["pdos"] else ""))
+            lines += [f"  EPR PDO {p['pos']}: {p['text']}  raw=0x{p['raw']:08X}" for p in e["pdos"]]
         return "\n".join(lines)
     if r.get("twin"):
         return render_twin(r)

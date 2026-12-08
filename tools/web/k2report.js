@@ -450,7 +450,8 @@ var K2Report = (function () {
     return rows;
   }
   // o: {words: [u32], rev (header spec revision field), header (raw u16 | null), pdp: {w, src} | null, lists: [{n, cls, w, pdos, card, diff}],
-  //     spec (a PD Spec decode of this charger, for the caps cells), narrow}
+  //     spec (a PD Spec decode of this charger, for the caps cells), narrow, listed (EPR words from an SPR-mode EPR_Get_Source_Cap),
+  //     msg / eprMsg / seen (the dashboard's Message rows and Lists seen: the messages heard, K2Dash.offerList)}
   // A PDO's type as its offer-kind badge; battery, variable and empty stay words.
   function typeHtml(p) { var k = K.pdoKind(p); return k ? K.kindBadgeHtml(k) : esc(p.type); }
   // o.words may hold null for a position nobody recorded (offers from the steps); o.fp: the card's fingerprint instead of one computed.
@@ -458,16 +459,18 @@ var K2Report = (function () {
     var n = !!o.narrow, words = o.words || [], all = words.map(function (w, i) { return w === null ? { pos: i + 1, missing: true } : pdoDecode(w, i); });
     var pdos = all.filter(function (p) { return !p.missing; }), gaps = all.length - pdos.length, pdp = o.pdp ? o.pdp.w : pdpOf(pdos);
     var fp = o.fp ? String(o.fp) : words.length && !gaps ? fingerprint(sprWords(words), o.rev || 0) : null;
-    var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.pdp ? o.pdp.src : "from the PDOs"));
+    // the SPR PDP (SCE or the PDOs); an EPR charger's EPR PDP is the EPR row's, so the basis says which one this is
+    var pdpTxt = unit("w", String(pdp), "W") + esc(", " + (o.epr_pdp_w ? "SPR, " : "") + (o.pdp ? o.pdp.src : "from the PDOs"));
     var left = kv([["PDP", pdpTxt], ["Revision", esc(o.rev === 2 ? "PD 3.x" : o.rev === 1 ? "PD 2.0" : "rev field " + (o.rev || 0))],
-      ["Message", esc("Source_Caps, " + words.length + " objects")], ["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]);
+      ["Message", esc(o.msg || "Source_Caps, " + words.length + " objects")]].concat(o.eprMsg ? [["EPR message", esc(o.eprMsg)]] : [],
+      [["Header", o.header === null || o.header === undefined ? dim("not sent by this firmware") : esc("0x" + hex8(o.header).slice(4) + " raw")]]));
     var eprOffered = pdos.some(K.isEprPdo);
     var eprCap = words.length && (words[0] & (1 << 23));
-    var eprTxt = eprOffered ? (o.epr_pdp_w ? "offered, " + o.epr_pdp_w + "W" : "offered")
+    var eprTxt = eprOffered ? (o.listed ? "listed only" : "offered") + (o.epr_pdp_w ? ", " + o.epr_pdp_w + "W" : "")
       : o.epr_pdp_w ? "capable, " + o.epr_pdp_w + "W EPR"
       : eprCap ? "capable, not in this list" : "not offered";
     var right = kv([["Fingerprint", fp ? esc(fp) : dim("no PDOs")], ["EPR", esc(eprTxt)],
-      ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : dim("not read")]]);
+      ["Lists seen", o.lists ? esc(o.lists.length + " for this charger") : o.seen ? esc(o.seen) : dim("not read")]]);
     var rows = all.map(function (p) {
       if (p.missing) return n ? [esc(p.pos), dim("unknown"), dim("no step asked")] : [esc(p.pos), dim("unknown"), dim("no step asked for it"), "", "", "", ""];
       var ty = typeHtml(p);
