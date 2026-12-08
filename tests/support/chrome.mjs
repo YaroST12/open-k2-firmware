@@ -64,17 +64,26 @@ export async function launch(opts = {}) {
   const proc = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
     "--disable-extensions", "--remote-debugging-port=0", "--user-data-dir=" + prof, "about:blank"], { stdio: "ignore" });
   let alive = true;
-  proc.on("exit", () => { alive = false; });
+  const exited = new Promise((r) => proc.on("exit", () => { alive = false; r(); }));
+  // A chrome left running keeps this test file's process alive for ever: SIGTERM, then SIGKILL, and wait for the exit
+  const stop = async () => {
+    if (alive) { let t; proc.kill(); await Promise.race([exited, new Promise((r) => { t = setTimeout(r, 5000); })]); clearTimeout(t); }
+    if (alive) { proc.kill("SIGKILL"); await exited; }
+    rmSync(prof, { recursive: true, force: true });
+  };
+  // 60 s is a hang guard: a loaded machine can take over 10 s to bring chrome up
   const portFile = path.join(prof, "DevToolsActivePort");
-  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
-  if (!existsSync(portFile)) { proc.kill(); rmSync(prof, { recursive: true, force: true }); throw new Error("chrome did not start"); }
+  for (const t0 = Date.now(); alive && !existsSync(portFile) && Date.now() - t0 < 60000;) await sleep(100);
+  if (!existsSync(portFile)) { await stop(); throw new Error(alive ? "chrome did not start in 60 s" : "chrome exited at start"); }
   const [port, wsPath] = readFileSync(portFile, "utf8").trim().split("\n");
   const ws = new WebSocket("ws://127.0.0.1:" + port + wsPath);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("devtools socket")); });
   let id = 0;
   const waiting = new Map();
   const listeners = [];
-  ws.onclose = () => { for (const w of waiting.values()) w.rej(new Error("devtools socket closed (chrome exited?)")); waiting.clear(); };
+  const drop = (why) => { for (const w of waiting.values()) w.rej(new Error(why)); waiting.clear(); };
+  ws.onclose = () => drop("devtools socket closed");
+  exited.then(() => drop("chrome exited"));
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.id && waiting.has(d.id)) {
@@ -138,9 +147,7 @@ export async function launch(opts = {}) {
     },
     async close() {
       try { ws.close(); } catch (e) { /* closing anyway */ }
-      if (alive) proc.kill();
-      await sleep(150);
-      rmSync(prof, { recursive: true, force: true });
+      await stop();
     },
   };
   listeners.push((d) => {
