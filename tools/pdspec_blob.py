@@ -266,7 +266,7 @@ def decode_section(b, detail=None):
     end_name = s["ends"][end]
     why_text = (_name(t["stops"], why) if end_name in ("cancelled", "fault") else
                 _name(t["starts"], why) if end_name == "refused" else None)
-    cells, order_b = [], 0
+    cells, order_b = [], None
     for i, d in enumerate(s["cells"]):
         # a cell past an older record's: not measured (the firmware loads it as Skip, no data)
         code, fails, raw = struct.unpack_from("<BBh", b, SEC_HEADER + SEC_CELL * i) if i < n_wire else (t["verdicts"].index("skip") | t["skips"].index("no data") << 3, 0, 0)
@@ -282,12 +282,12 @@ def decode_section(b, detail=None):
         if detail is not None:
             cell.update(_detail_of(s, t, d, measured, detail, i))
             want = cell.pop("b")
-            if d["key"] == "pdo_order" and measured:
-                order_b = want
+            if d["key"] == "pdo_order" and measured and cell["count"]:
+                order_b = want or 0
             if d["key"] in t["caps_keys"] and cell["count"]:   # a caps rule's want rides in the detail's b
                 cell["value_text"] = cell_text(d["key"], d["unit"], value, want)
         cells.append(cell)
-    if detail is not None:
+    if detail is not None and order_b is not None:
         rejudge(cells, order_b, value="value", count="count")
     tally = {v: sum(1 for c in cells if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     return {"end": end_name, "why": why_text, "unconfirmed": bool(flags & 1), "tally": tally, "cells": cells,
@@ -471,7 +471,7 @@ def word_fail_bits(key, bits, heard):
     Revision answer the R2.0 / R3.0 order rules still fail. tests/fixtures/pdspec/word_verdicts.tsv locks it to the engine."""
     t = load_tables()
     if key == "pdo_order":
-        return bits & sum(b for b, rv in t["order_revs"] if rv <= (heard or 0x30))
+        return bits & sum(b for b, rv in t["order_revs"] if rv <= (heard or 0x31))
     if key not in t["caps_keys"]:
         return 0
     hard, notes = _caps_judge(key, heard)
@@ -480,15 +480,19 @@ def word_fail_bits(key, bits, heard):
 
 
 def heard_of(checks):
-    """The revision the source reported (its Revision answer): the PdoOrder cell's b; 0 = none (or no order cell)."""
+    """The revision the source reported (its Revision answer): the PdoOrder cell's b; 0 = none; None = no order cell measured (the
+    run's revision is not known: its word cells stay as kept)."""
     c = next((c for c in checks if c["key"] == "pdo_order"), None)
-    return (c.get("b") or 0) if c and c.get("verdict") not in ("pending", "skip") else 0
+    measured = c and c.get("verdict") not in ("pending", "skip") and (c.get("n") or c.get("count"))
+    return (c.get("b") or 0) if measured else None
 
 
 def rejudge(checks, heard=None, value="worst", count="n"):
     """The word checks judged again from their bits and the revision heard (result.hpp word_verdict), as the K2 does when it reads a
     stored run: a re-tag of the rule tables needs no re-run. A cell without its detail (count 0) stays as kept."""
     heard = heard_of(checks) if heard is None else heard
+    if heard is None:
+        return None
     for c in checks:
         if c["key"] != "pdo_order" and c["key"] not in load_tables()["caps_keys"]:
             continue
@@ -528,7 +532,7 @@ def caps_families(checks, meta):
     worst (the first failing check's finding in it). Derived from the cells' finding bits and the source's revision (meta), as the K2's own
     Detail rows are; tests/fixtures/pdspec/caps_families.tsv locks it to the engine (result.hpp caps_split)."""
     t = load_tables()
-    heard = heard_of(checks)   # the Revision answer (the PdoOrder cell's b), as the K2 judges
+    heard = heard_of(checks) or 0   # the Revision answer (the PdoOrder cell's b), as the K2 judges
     mask = (meta or {}).get("families") or 0
     out = [{"key": "order", "name": "Caps order", "fail": 0, "notes": 0, "selected": True, "worst": None}]
     out += [{"key": k, "name": n, "fail": 0, "notes": 0, "selected": not mask & FAM_NEW or bool(mask >> (8 + i) & 1), "worst": None}

@@ -446,6 +446,22 @@ class CapsFamilies(unittest.TestCase):
             bits = every if int(ns) else every & ~nosce
             self.assertEqual(pb.word_fail_bits(key, bits, int(heard)), int(mask), (i, heard, ns))
 
+    def test_a_real_run_reads_the_same_in_python_and_on_the_web(self):
+        # the recorded Baseus 140W blob: both decoders judge its word cells again from one table (word_verdicts.tsv locks the engine)
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("needs node")
+        h = (FIXTURES / "psc3_fh22_140w.hex").read_text().strip()
+        r = pb.decode_blob(bytes.fromhex(h))
+        src = ("const P=require(" + json.dumps(str(ROOT / "tools/web/k2proto.js")) + ");const d=P.decodePdSpecBlob(Uint8Array.from("
+               "Buffer.from(process.argv[1],'hex')));console.log(JSON.stringify({v:d.checks.map(c=>[c.key,c.verdict,c.fails,c.penalty]),"
+               "t:d.tally,s:d.score,f:d.caps_families}))")
+        j = json.loads(subprocess.run([node, "-e", src, h], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(j, {"v": [[c["key"], c["verdict"], c["fails"], c["penalty"]] for c in r["checks"]], "t": r["tally"],
+                             "s": r["score"], "f": r["caps_families"]})
+        self.assertEqual([c["verdict"] for c in r["checks"] if c["key"] in ("pdo_order", "pdp_fixed", "pdp_pps", "pdp_epr")],
+                         ["pass", "pass", "unverified", "pass"])
+
     def test_a_stored_cell_is_judged_again(self):
         # "needs #" (fixed current) is an R2.0 rule: an R3.1 source's note from before the re-tag reads a fail, as on the K2.
         checks = [{"key": "pdo_order", "verdict": "pass", "n": 1, "worst": 0, "b": 0x31, "fails": 0, "weight": 3, "penalty": 0},

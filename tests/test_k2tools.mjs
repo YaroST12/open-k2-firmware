@@ -38,6 +38,27 @@ test("cards: rename sends [2, no lo, no hi, name] and returns true", async () =>
   assert.deepEqual(body(sent[0]), [2, 3, 1, ...Array.from("Desk 65W", (c) => c.charCodeAt(0))]);
 });
 
+test("pdspec: the fixed set and PPS rules over a list are the engine's (caps_lists.tsv, written by test_pdspec_plan from caps_rules)", () => {
+  const rows = readFileSync(path.join(here, "fixtures/pdspec/caps_lists.tsv"), "utf8").split("\n").filter((l) => l).map((l) => l.split("\t"));
+  assert.ok(rows.length > 5000);
+  for (const [w, pdp, c5, heard, ...want] of rows) {
+    const r = P.pdSpecCapsRules(w.split(",").map((x) => parseInt(x, 16)), { pdp_w: +pdp, cable5: c5 === "1", heard: +heard });
+    assert.deepEqual([r.fixed.bits, r.fixed.a, r.fixed.b, r.pps.bits, r.pps.a, r.pps.b, r.pps.skip ? 1 : 0], want.map(Number), [w, pdp, c5, heard].join(" "));
+  }
+});
+
+test("pdspec: a stored run's list is judged again with the rules added since; a list that does not give back its bits is left alone", () => {
+  // 5 V 3 A, 9 V 3 A (27 W), 12 V 2 A (24 W): the run kept "12V out of spec" (8, a note); 9 V gives more power than 12 V (R3.2 3.2.1, 128)
+  const w = [0x0A01912C, 0x0002D12C, 0x0003C0C8];
+  const run = (fixed) => ({ version: 3, meta: { cable: 0 }, tally: { pass: 0, fail: 0, skip: 0, unverified: 0 }, groups: null, checks: [
+    { key: "pdo_order", verdict: "pass", n: 1, worst: 0, b: 0x32, weight: 3, penalty: 0, fails: 0 },
+    { key: "pdp_fixed", label: "Fixed per PDP", unit: "count", verdict: "unverified", n: 1, worst: fixed, lo: 27, a: 3, b: 12, weight: 3, penalty: 0, fails: 0, text: "12V out of spec" }] });
+  const a = P.pdSpecRejudgeRun(run(8), w), f = a.checks[1];
+  assert.deepEqual([f.worst, f.a, f.b, f.verdict, f.penalty, f.text, a.tally.fail], [8 | 128, 3, 12, "fail", 3, undefined, 1]);
+  assert.equal(P.pdSpecRejudgeRun(run(8)).checks[1].verdict, "unverified");   // no list: the kept bits only
+  assert.equal(P.pdSpecRejudgeRun(run(2), w).checks[1].worst, 2);             // the list does not give back the kept bits: as kept
+});
+
 test("pdspec: the word verdicts are the engine's (word_verdicts.tsv, written by test_pdspec_plan from result.hpp word_fail_bits)", () => {
   const rows = readFileSync(path.join(here, "fixtures/pdspec/word_verdicts.tsv"), "utf8").split("\n").filter((l) => l).map((l) => l.split("\t").map(Number));
   const keys = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];

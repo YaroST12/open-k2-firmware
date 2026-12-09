@@ -10,11 +10,14 @@ R3.2 V1.2; R3.3 from the notes the code already carries (no copy here). Our word
   revision does not count.
 - A finding **fails** when heard >= its first revision (and <= its last one, for a rule a later revision replaced). Below it, or above
   its last one, it is a **note**.
-- **None heard**: a caps finding is a note; a PDO order finding of R2.0 / R3.0 fails (every PD source owes it), a later one is a note.
+- **None heard**: a caps finding is a note; a PDO order finding up to R3.1 fails (as before the tables; an EPR layout is an R3.1
+  source's at least), AVS after PPS (R3.2) is a note. No PDO order cell measured: the revision is unknown and the cells stay as kept.
 - **Hard** (the cable limit) fails at every revision, heard or not. **Note** words are notes at every revision.
 - The K2, the web (`tools/web/k2proto.js` pdSpecRejudge) and `tools/pdspec_blob.py` judge from the bits and heard with these
   tables at display, so stored runs and published files follow a re-tag without a re-run. `tests/fixtures/pdspec/word_verdicts.tsv`
   locks the three together.
+- The web also judges a stored run's fixed and PPS cells again over the list kept beside it (`k2proto.js` pdSpecCapsRules, locked
+  to `caps_rules` by `tests/fixtures/pdspec/caps_lists.tsv`), only when the list gives back the bits the run kept.
 
 ## PDO order (Check pdo_order)
 
@@ -73,5 +76,5 @@ All R3.2 (the SPR AVS APDO is new in R3.2): 3.2.4 T3.1 / T3.2 and note 1 (bits 1
 
 Variable and battery PDOs against the PDP (R2.0 10.2.3, R3.2 3.2.5.1 (2, 4c, 4d)); the 5 V current against Rp in the first caps
 (R3.2 3.2.1 (5)); the EPR fixed levels a Max PDP requires and their minimum currents (R3.1 T10-9, R3.2 T3.5 / T3.6); the EPR AVS
-maximum voltage against the top EPR fixed PDO (R3.2 3.2.5.3); the 5 V Prog column (R3.0 / R3.1 T10-7). New rules on stored runs: judged on
-new runs only (K2 and web); a stored run's re-tags apply at display, its missing new-rule bits do not.
+maximum voltage against the top EPR fixed PDO (R3.2 3.2.5.3); the 5 V Prog column (R3.0 / R3.1 T10-7). New rules on stored runs: the web
+adds the fixed and PPS ones from the kept list; the EPR one (no EPR PDP kept) and the K2 (no list beside the run) judge new runs only.

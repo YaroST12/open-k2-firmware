@@ -287,6 +287,8 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
 - `pdp_pps`: `9V Prog barred` (9 V Prog only between 15 and 45 W, 15 V between 27 and 60 W, 20 V above 45 W; the Prog is the APDO's
   maximum voltage class 11 / 16 / 21 V); `needs 3A` (RoundDown(PDP / V) to 50 mA where Table 3.4 divides, else at least 3 A
   and above 3 A only with a 5 A cable). No PPS: skipped ("no PPS").
+- Rules per PD revision (R2.0..R3.3) and the newer words (`# over PDP`, `# W > next V`, `Prog want #`, `no # Prog`,
+  `# EPR barred`): docs/PD_SPEC_RULES.md.
 - `pdp_epr`: `no 20V fixed` (a PPS source, or 100 W and up), `20V fixed want 5A` (100 W and up), `no 20V Prog` (a PPS source keeps
   it), `AVS PDP want 140W` (Table 3.6: the top EPR fixed PDO fixes the PDP to the watt, or bounds it when under 5 A). The EPR PDP is the
   EPR AVS's PDP field, else the SCEDB's EPR PDP, else the largest EPR fixed PDO. No EPR caps held: skipped ("no EPR").
