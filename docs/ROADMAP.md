@@ -1588,7 +1588,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
-- **PD Spec runs saved with the card** (2026-12-09, `k2/pdspec-persist` from `k2/integ` af391c24; host tests, ARM `docker-build K2_WERROR=1`; **not
+- **PD Spec runs saved with the card** (2026-12-09, `k2/pdspec-persist` from `k2/integ` af391c24; host tests, ARM `docker-build K2_WERROR=1`; **not HW 2026-12-09, 1.4.2-262-9f230576, Baseus FH22 140W (card 1, charger-test card): two PD Spec runs saved ("save": "saved", blob 1626 B; run 1 30P/7F, run 2 32P/5F, so a different outcome replaced the run: the "same as saved run" path was not hit on hardware, these checks flip run to run); after `k2_remote reboot`, `pd-spec result` and `pd-spec result --card 1` both serve the run; stack low 6600 B free. Not checked on hardware: "Run a charger test first", "Same as saved run".
   verified on hardware**). A Done run's result blob (the PD_SPEC read's PSC blob, 1.0-2.7 KB; Baseus 140W 1626 B) goes into
   `/rc/NNNN.psc` after its card section, for the 4 newest cards with a section (`report_card::kMaxRuns`; it goes with its section).
   PD_SPEC op 2 serves the newest saved run when RAM has none; new op 4 `no(2) off(2)` reads card N's (0 = newest); `k2_remote pd-spec
