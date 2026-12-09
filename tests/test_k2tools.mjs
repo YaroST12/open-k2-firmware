@@ -87,6 +87,24 @@ test("pdspec: the word verdicts are the engine's (word_verdicts.tsv, written by 
   assert.equal(s.text, "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: no ?V fixed");
 });
 
+test("pdspec: the claim line is the K2's (claim_sums.tsv, written by test_spec_tool from spec_tool.hpp claim_sum)", () => {
+  const rows = readFileSync(path.join(here, "fixtures/pdspec/claim_sums.tsv"), "utf8").split("\n").filter((l) => l).map((l) => l.split("\t").map(Number));
+  const keys = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"], V = ["pending", "pass", "fail", "skip", "unverified"];
+  assert.ok(rows.length > 50);
+  for (const r of rows) {
+    const [b, lo, meta] = r, cells = keys.map((key, i) => {
+      const [v, , value] = r.slice(3 + 3 * i, 6 + 3 * i);
+      return { key, verdict: V[v] || "?", skip: v === 3 ? "skipped" : null, n: v === 3 ? 0 : 1, worst: value, b: 0 };
+    });
+    const [code, from, legacy, disagree, missed, first, firstBit, judged, skip] = r.slice(18);
+    const s = P.pdSpecClaimSum(cells, P.pdSpecClaimOf(b, lo, meta));
+    const why = r.slice(0, 3).join() + " " + r.slice(3, 18).join();
+    if (!code) { assert.equal(s, null, why); continue; }
+    assert.deepEqual([s.code, s.from, s.legacy, s.disagree, s.missed, s.first_key, s.first_bit, s.caps_judged, !!s.caps_skip],
+      [code, ["", "header", "revision"][from], !!legacy, !!disagree, missed, keys[first] || null, firstBit, judged, !!skip], why);
+  }
+});
+
 test("cards: rename checks the name before it sends anything", async () => {
   const { remote, sent } = rig(() => []);
   for (const bad of ["", "x".repeat(21), "tab\there", "Zażółć"]) {

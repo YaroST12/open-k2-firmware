@@ -446,6 +446,25 @@ class CapsFamilies(unittest.TestCase):
             bits = every if int(ns) else every & ~nosce
             self.assertEqual(pb.word_fail_bits(key, bits, int(heard), bool(int(legacy))), int(mask), (i, heard, ns, legacy))
 
+    def test_claim_sums_match_the_k2(self):
+        # claim_sums.tsv (test_spec_tool, spec_tool.hpp claim_sum): the claim line's counts over a spread of claims and Caps cells.
+        keys = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"]
+        verdicts = ["pending", "pass", "fail", "skip", "unverified"]
+        rows = [[int(x) for x in l.split("\t")] for l in (FIXTURES / "claim_sums.tsv").read_text().splitlines()]
+        self.assertGreater(len(rows), 50)
+        for r in rows:
+            cells = [{"key": k, "verdict": verdicts[r[3 + 3 * i]], "skip": "skipped" if r[3 + 3 * i] == 3 else None,
+                      "n": 0 if r[3 + 3 * i] == 3 else 1, "worst": r[5 + 3 * i], "b": 0} for i, k in enumerate(keys)]
+            code, frm, legacy, disagree, missed, first, first_bit, judged, skip = r[18:]
+            s = pb.claim_sum(cells, pb.claim_of(*r[:3]))
+            if not code:
+                self.assertIsNone(s, r)
+                continue
+            self.assertEqual([s["code"], s["from"], s["legacy"], s["disagree"], s["missed"], s["first_key"], s["first_bit"],
+                              s["caps_judged"], bool(s["caps_skip"])],
+                             [code, ["none", "header", "revision"][frm], bool(legacy), bool(disagree), missed,
+                              keys[first] if first < len(keys) else None, first_bit, judged, bool(skip)], r)
+
     def test_a_real_run_reads_the_same_in_python_and_on_the_web(self):
         # the recorded Baseus 140W blob: both decoders judge its word cells again from one table (word_verdicts.tsv locks the engine)
         node = shutil.which("node")

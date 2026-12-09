@@ -553,9 +553,9 @@ def claim_sum(checks, cl, value="worst", count="n"):
     t = load_tables()
     out = {"code": cl["code"], "from": cl["from"], "header": cl["header"], "legacy": bool(cl["legacy"]),
            "disagree": cl["from"] == "revision" and bool(cl["header"]) and (cl["header"] >> 4) != (cl["code"] >> 4),
-           "missed": 0, "first": None, "caps_judged": 0, "caps_skip": None}
+           "missed": 0, "first": None, "first_key": None, "first_bit": 0, "caps_judged": 0, "caps_skip": None}
     by_key = {c["key"]: c for c in checks}
-    for key in ["pdo_order"] + t["caps_keys"]:
+    for key in ("pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"):   # the K2's Caps cells (kToolOrder)
         c = by_key.get(key)
         if c is None:
             continue
@@ -575,6 +575,7 @@ def claim_sum(checks, cl, value="worst", count="n"):
             if f & b:
                 out["missed"] += 1
                 if out["first"] is None:
+                    out["first_key"], out["first_bit"] = key, b
                     if key == "pdo_order":
                         txt = order_text(b)
                     elif b == v & -v:
@@ -996,6 +997,8 @@ def render_record_text(d):
     lines = [f"PD Spec run {d['end']}" + (f" ({d['why']})" if d["why"] else "") + (", return to 5 V not confirmed" if d["unconfirmed"] else ""),
              f"score {pen} (0 = ideal)  pass {tl['pass']}  fail {tl['fail']}  skip {tl['skip']}  unverified {tl['unverified']}",
              f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}"]
+    if d.get("claim"):
+        lines.append(d["claim"]["text"])
     for g in d["groups"]:
         w = g["worst"]
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
@@ -1036,6 +1039,8 @@ def render_text(r):
     m = r.get("meta")
     if m:
         lines.append(f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}")
+    if r.get("claim"):
+        lines.append(r["claim"]["text"])
     for g in r.get("groups") or []:
         w = g["worst"]
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"

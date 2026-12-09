@@ -3822,14 +3822,14 @@ var K2Proto = (function () {
   }
   // The revision-claim line (result.hpp claim_sum): the rules of the claimed revision and the ones before it the run missed (the fail
   // bits of its word checks), the first named; a run with the PDP rules skipped says they were not judged. claim: pdSpecClaim.
-  var PDSPEC_WORD_KEYS = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];
+  var PDSPEC_WORD_KEYS = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];   // the K2's Caps cells (kToolOrder)
   function pdSpecRevName(code) { return "R" + (code >> 4) + "." + (code & 15); }
   function pdSpecClaimSum(checks, claim, value, count) {
     value = value || "worst"; count = count || "n";
     if (!claim || !claim.code) return null;
     var out = { code: claim.code, from: claim.from, header: claim.header, legacy: !!claim.legacy,
                 disagree: claim.from === "revision" && !!claim.header && (claim.header >> 4) !== (claim.code >> 4),
-                missed: 0, first: null, caps_judged: 0, caps_skip: null };
+                missed: 0, first: null, first_key: null, first_bit: 0, caps_judged: 0, caps_skip: null };
     PDSPEC_WORD_KEYS.forEach(function (key) {
       var c = (checks || []).filter(function (x) { return x.key === key; })[0];
       if (!c) return;
@@ -3842,6 +3842,7 @@ var K2Proto = (function () {
         if (!(f & b)) continue;
         out.missed++;
         if (out.first) continue;
+        out.first_key = key; out.first_bit = b;
         var d = PDSPEC_CHECKS.filter(function (x) { return x.key === key; })[0], t;
         if (key === "pdo_order") t = pdSpecOrderText(b);
         else if (b === (v & -v)) t = pdSpecCapsText(key, b, c.b);

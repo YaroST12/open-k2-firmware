@@ -212,7 +212,58 @@ void a_stored_record_is_judged_at_the_header_claim() {
     }
 }
 
+// tests/fixtures/pdspec/claim_sums.tsv: claim_sum over a spread of claims and Caps cells; k2proto.js pdSpecClaimSum and pdspec_blob.py
+// claim_sum read the same lines. K2_WRITE_CAPS_FIXTURE=1 rewrites it. Line: b, lo, meta; per Caps cell (kToolOrder) verdict, skip,
+// value; then code, from (0 none, 1 header, 2 revision), legacy, disagree, missed, first cell, first bit, caps judged, caps skip.
+void claim_sum_fixture() {
+    using namespace k2::specsec;
+    std::string path = __FILE__;
+    path = path.substr(0, path.rfind('/')) + "/fixtures/pdspec/claim_sums.tsv";
+    struct Cl { std::uint8_t b; std::int16_t lo; std::uint8_t meta; };
+    const Cl claims[] = {{0x32, 0x30, 0x32}, {0x31, 0x20, 0x31}, {0x33, 0, 0x33}, {0, 0x30, 0x30}, {0, 0, 0x30}, {0, 0, 0x20}, {0, 0, 0}};
+    struct Pat { std::int16_t order, fixed, pps, avs, epr; };   // -1 = skipped (NoSce on fixed, NoPps / NoAvs / NoEpr on the rest)
+    const Pat pats[] = {{0, 0, -1, -1, -1}, {32, 0, -1, -1, 1}, {2, 1 | 2 | 4, 256 | 32, -1, -1}, {0, -1, -1, -1, -1}, {1, 8, 2, 1, 128},
+                        {16, 64, 4, 2, 8 | 2}, {0, 128, 4 | 8, -1, 32}, {4 | 8, 32, 128, 32, 64}};
+    std::string out;
+    char line[200];
+    for (const Cl& k : claims)
+        for (const Pat& p : pats) {
+            std::array<Cell, kToolCaps> cells{};
+            const std::int16_t v[kToolCaps] = {p.order, p.fixed, p.avs, p.pps, p.epr};   // kToolOrder
+            std::snprintf(line, sizeof line, "%u\t%d\t%u", unsigned(k.b), int(k.lo), unsigned(k.meta));
+            out += line;
+            for (std::size_t i = 0; i < kToolCaps; ++i) {
+                const C k = kToolOrder[i];
+                const sc::Skip sk = k == C::PdpFixed ? sc::Skip::NoSce : k == C::PdpPps ? sc::Skip::NoPps : k == C::PdpAvs ? sc::Skip::NoAvs : sc::Skip::NoEpr;
+                if (v[i] < 0) cells[i] = make_cell(sc::Verdict::Skip, sk, 0, 0);
+                else { cells[i] = make_cell(sc::Verdict::Pass, sc::Skip::None, 0, v[i]); cells[i].n = 1; }
+                std::snprintf(line, sizeof line, "\t%u\t%u\t%d", unsigned(cells[i].verdict()), unsigned(cells[i].skip()), int(cells[i].value));
+                out += line;
+            }
+            const ClaimSum s = claim_sum(sc::claim_of(k.b, k.lo, k.meta), cells.data());
+            std::snprintf(line, sizeof line, "\t%u\t%u\t%d\t%d\t%u\t%u\t%d\t%u\t%u\n", unsigned(s.claim.code), unsigned(s.claim.from), int(s.claim.legacy),
+                          int(s.claim.disagree()), unsigned(s.missed), unsigned(s.first), int(s.first_bit), unsigned(s.caps_judged), unsigned(s.caps_skip));
+            out += line;
+        }
+    if (std::getenv("K2_WRITE_CAPS_FIXTURE")) { FILE* f = std::fopen(path.c_str(), "wb"); CHECK_COND(f); if (f) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); } return; }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    CHECK_COND(f);
+    std::string have;
+    if (f) { char buf[4096]; std::size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) have.append(buf, n); std::fclose(f); }
+    CHECK_COND(have == out);   // a rule moved: rewrite the fixture (K2_WRITE_CAPS_FIXTURE=1); the JS and Python twins follow
+    // Spot checks: a header claim of R3.0 misses the R2.0 order rule; the EPR layout (R3.1) is a note there, a fail on an R3.2 answer.
+    std::array<Cell, kToolCaps> c{};
+    c[0] = make_cell(sc::Verdict::Pass, sc::Skip::None, 0, 32 | 2); c[0].n = 1;
+    for (std::size_t i = 1; i < kToolCaps; ++i) c[i] = make_cell(sc::Verdict::Skip, sc::Skip::NoSce, 0, 0);
+    ClaimSum s = claim_sum(sc::claim_of(0, 0x30, 0x30), c.data());
+    CHECK_EQ(int(s.missed), 1); CHECK_EQ(int(s.first_bit), 2); CHECK_EQ(int(s.caps_skip), int(sc::Skip::NoSce)); CHECK_EQ(int(s.caps_judged), 0);
+    s = claim_sum(sc::claim_of(0x32, 0x30, 0x32), c.data());
+    CHECK_EQ(int(s.missed), 2); CHECK_COND(s.verdict() == sc::Verdict::Fail);
+    CHECK_COND(claim_sum(sc::claim_of(0, 0, 0), c.data()).verdict() == sc::Verdict::Skip);
+}
+
 int main() {
+    claim_sum_fixture();
     a_stored_record_is_judged_at_the_header_claim();
     a_stored_caps_cell_is_judged_again();
     order_covers_every_check_once();
