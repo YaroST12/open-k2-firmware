@@ -13,7 +13,7 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 
 - The **coordinator** is the session talking to the user: it briefs workers, reviews, merges worker branches into `main` in the main checkout, gates, flashes and pushes. `main` is the one integration branch: worktrees branch off it, and work merges back only after its gates pass.
 - **Workers** (k2-dev, k2-qa, k2-qa-hw) work on their own branch in `.claude/worktrees/<topic>` and do what their brief says.
-- Implementation in `src/ include/ tests/ tools/` goes to k2-dev (user decision).
+- Implementation in `src/ include/ tests/ tools/` goes to k2-dev (user decision). Small fixes (a few lines in one file) the coordinator makes itself on a worktree branch, gated like any other (user decision 2026-12-10).
 - k2-dev runs at medium effort. When its work comes back shallow, re-brief it at high effort (Agent `effort: "high"`) before adding more instructions to the brief.
 - Up to 4 agents at once: a user limit, a backstop rather than a target. Split work by the context each part needs.
 - k2-qa / k2-qa-hw check finished work: once per batch, after the full gate and flash, before the push, against the batch's ROADMAP Validate steps. Send specific failures back to the worker.
