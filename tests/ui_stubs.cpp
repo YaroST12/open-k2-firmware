@@ -1489,9 +1489,24 @@ bool ident_of(std::uint16_t no, std::span<std::uint8_t, kSideIdent> out) { retur
 bool prov_of(std::uint16_t no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     return !scratch::held() && (spec ? g_cf->store.spec_prov(no, out) : g_cf->store.prov_of(no, out));
 }
+int k2_stub_run_full = 0;   // a test sets it: put_run answers Full that many times
+Err put_run(std::uint16_t no, std::size_t total, fs::Fs::Fill fill, void* ctx) {
+    if (k2_stub_run_full > 0) { --k2_stub_run_full; return Err::Full; }
+    if (scratch::held()) return Err::Busy;
+    return g_cf->store.put_run(no, total, fill, ctx);
+}
+std::size_t run_size(std::uint16_t no) { return g_cf->store.run_size(no); }
+std::size_t run_read(std::uint16_t no, std::size_t off, std::span<std::uint8_t> out) { return g_cf->store.run_read(no, off, out); }
 bool has_spec(std::uint16_t no) { return !scratch::held() && g_cf->store.has_spec(no); }
 bool each_row(RowVisit v, void* ctx) { if (scratch::held()) return false; g_cf->store.each_row(v, ctx); return true; }
 bool last_spec(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_spec(); return true; }
+bool card_of(const Identity& id, std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.card_of(id); return true; }
+bool last_run(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_run(); return true; }
+Err bump_run(std::uint16_t no, RunSeen& out) {
+    if (scratch::held()) return Err::Busy;
+    const Context cx = context();
+    return g_cf->store.bump_run(no, std::uint16_t(cx.boots), cx.uptime_s, out);
+}
 std::size_t spec_blob(std::uint16_t no, std::span<std::uint8_t> buf) { return scratch::held() ? 0 : g_cf->store.spec_blob(no, buf).size(); }
 Err rename(std::uint16_t no, std::string_view n) { const Err e = g_cf->store.rename(no, n); if (e == Err::Ok) ++g_card_gen; return e; }
 Err remove(std::uint16_t no) { const Err e = g_cf->store.remove(no); if (e == Err::Ok) ++g_card_gen; return e; }

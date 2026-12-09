@@ -256,8 +256,14 @@ def sibling_lists(link, card):
     return out
 
 
-def read_pdspec(link):
-    blob = kr.pdspec_read_blob(link)
+def read_pdspec(link, card=None):
+    """The K2's PD Spec run (RAM, else the newest saved), or with `card` the run saved with that card (None: none, or an older build)."""
+    try:
+        blob = kr.pdspec_read_blob(link, card)
+    except kr.RemoteError:
+        if card is None:
+            raise
+        return None   # a build before saved runs: no op 4
     return pdspec_blob.decode_blob(blob) if blob else None
 
 
@@ -269,6 +275,10 @@ def export(link, no, pdspec="auto", today=None):
     note = None
     if pdspec != "no":
         spec = read_pdspec(link)
+        if spec is None or not same_list(card, spec):   # the run saved with this card, when RAM's (or the newest saved) is another's
+            saved = read_pdspec(link, no)
+            if saved is not None and (spec is None or same_list(card, saved)):
+                spec = saved
         if spec is None:
             note = "no PD Spec run on the K2"
         elif pdspec == "yes" or same_list(card, spec):

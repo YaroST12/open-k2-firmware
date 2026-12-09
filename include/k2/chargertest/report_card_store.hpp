@@ -21,6 +21,12 @@
 // kMaxSpecStore bytes) beside the card, replaced by every tool run of that charger and independent of the charger test's saves.
 // A tool run of a charger without a card makes one from the identity it brings (put_spec). Only the kMaxSpecCards newest cards
 // keep it; a card's removal or eviction takes it along. Card numbers stay below kSpecKeyBit.
+// The PD Spec run itself (the result blob the remote's PD_SPEC read serves, ~1-2.7 KB, over a packed record) is a plain file
+// /rc/NNNN.psc beside the packed files (packstore lists only NN.pk), one per card that keeps a section, for the kMaxRuns newest:
+// it goes with its card's section (a new section, eviction, removal) and a save beyond the cap drops the run of the card with the oldest
+// save stamp (a card's charger-test or section save renews it). Only a card a charger test made keeps a run (Card::tested): the
+// run belongs with the charger test's results. A re-run with the same outcome is counted, not stored: /rc/NNNN.pss (RunSeen, inline,
+// no data block) beside the run holds how often and when last; it goes with the run.
 // The in-RAM index (fingerprint, stamp, number per card) is built on the first use and kept up to date by every write.
 // One charger, several lists (k2/chargertest/list_tag.hpp): a charger whose identity is known (Identity::sid) keeps one card record per
 // PDO list and cable class, up to kMaxLists, each with a sidecar record card_no | kSideKeyBit (the id, the list, the cable class). The
@@ -58,6 +64,17 @@ inline constexpr unsigned kMaxSpecCards = 8;                                // c
 static_assert(kSideProv == specsec::kToolProv, "one provenance record for both parts of a card");
 inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;   // the longest section (587 B + the sequence and up to 16 long counts)
 static_assert(kMaxSpecStore <= kMaxStepsStore, "the spec section is staged in the steps buffer");
+inline constexpr unsigned kMaxRuns = 4;                                     // cards that keep their full PD Spec run file (the newest)
+static_assert(kMaxRuns <= kMaxSpecCards, "a run goes with its section");
+inline constexpr std::size_t kMaxRunBytes = 3072;                           // a run file's ceiling (pdspec's longest blob, checked where it is seen)
+inline constexpr std::size_t kRunPathLen = 13;                              // "/rc/xxxx.psc" + NUL (and "/rc/xxxx.pss")
+
+// How often a stored run's outcome was seen (1 = the run itself) and when last: the session boot counter and uptime (no clock).
+struct RunSeen {
+    std::uint16_t times = 1, boots = 0;
+    std::uint32_t uptime_s = 0;
+};
+inline constexpr std::size_t kRunSeenBytes = 8;
 inline constexpr const char* kDir = "/rc";                                  // k2-plain: fs path
 inline constexpr const char* kRunPath = "/rc.run";                          // k2-plain: fs path
 inline constexpr const char* kStepsRunPath = "/rc.stp";                     // k2-plain: fs path
@@ -143,6 +160,25 @@ public:
     std::uint16_t last_spec() const;
     // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, empty when none.
     std::span<const std::uint8_t> spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
+    // The full PD Spec run of card `card_no` (which must keep a section: put_spec first): `total` bytes from `fill` (fs::Fs::write_chunks)
+    // replace its run file; then only the kMaxRuns newest cards keep one. Invalid: no such card or section, total 0 or over kMaxRunBytes;
+    // NotFound: the card has no charger test (Card::tested; only the section is kept);
+    // Full: the write would leave less than the journal floor free (the card's older run goes too: the file is its section's run);
+    // Flash: the write failed.
+    Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx);
+    // The run file of `card_no`: its length (0 = none), and bytes [off, off + out.size()) of it (the count read, 0 past its end).
+    // Plain file reads: no index, no work buffer.
+    std::size_t run_size(std::uint16_t card_no) const;
+    std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) const;
+    // The card a save of `id` goes to (put_spec's find_card), 0 when none.
+    std::uint16_t card_of(const Identity& id) const;
+    // The newest card (save stamp) with a run file, 0 when none.
+    std::uint16_t last_run() const;
+    // The run of `card_no` was seen again: its count (saturating) and last time from `boots` / `uptime_s`, written; `out` the new
+    // record. NotFound: the card keeps no run; Flash: the write failed.
+    Err bump_run(std::uint16_t card_no, std::uint16_t boots, std::uint32_t uptime_s, RunSeen& out);
+    // The seen record of a run (times 1 and no time when the run was never seen again); false when the card keeps no run.
+    bool run_seen(std::uint16_t card_no, RunSeen& out) const;
     Err rename(std::uint16_t card_no, std::string_view name);
     // Fills the charger VID/PID of a card saved without one (backfill from logs); Invalid when the card already has one
     // or vid is 0 / 0xFFFF. An auto or empty name is redone from the new vid.
@@ -162,7 +198,7 @@ public:
 private:
     // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
     // spec: has a card_no | 0x4000 record; worth: Card::worth() (a name or group results); sid, lh, w, cls: the sidecar (sid 0 = none)
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; bool listed = false; };   // listed: the sidecar's EPR list was heard only (ListTag::listed)
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; bool listed = false; bool tested = false; };   // listed: the sidecar's EPR list was heard only (ListTag::listed)
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -228,6 +264,9 @@ private:
     Err commit_steps(std::uint16_t card_no, std::size_t n);
     // Commits the section in steps_buf()[0, n) under card_no | kSpecKeyBit and enforces kMaxSpecCards.
     Err commit_spec(std::uint16_t card_no, std::size_t n);
+    Err drop_run(std::uint16_t card_no) const;   // its run file and seen record gone (Ok when it had none)
+    // Run files beyond kMaxRuns (the lowest card stamps first, `keep` never) and those of no card or no section, removed.
+    void trim_runs(std::uint16_t keep) const;
 };
 
 }  // namespace k2::report_card

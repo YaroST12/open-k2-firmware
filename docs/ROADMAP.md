@@ -1588,6 +1588,25 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **PD Spec runs saved with the card** (2026-12-09, `k2/pdspec-persist` from `k2/integ` af391c24; host tests, ARM `docker-build K2_WERROR=1`; **not
+  verified on hardware**). A Done run's result blob (the PD_SPEC read's PSC blob, 1.0-2.7 KB; Baseus 140W 1626 B) goes into
+  `/rc/NNNN.psc` after its card section, for the 4 newest cards with a section (`report_card::kMaxRuns`; it goes with its section).
+  PD_SPEC op 2 serves the newest saved run when RAM has none; new op 4 `no(2) off(2)` reads card N's (0 = newest); `k2_remote pd-spec
+  result --card N`; charger_export / chargerfile (Publish) take the card's saved run under the auto fingerprint rule. A refused save:
+  footer `Storage full: run unsaved`, status flags bit7 (`save_failed`). Volume: 16 blocks alone; all stores at cap 37 -> 25 free (PD
+  Stress too 25 -> 13). text +1300 B, bss 0. Saves: section then run file in the next loop pass (cost model 253 / 361 ms worst). Validate: finish a PD Spec run (Baseus 140W), `[CARD] spec run no=N bytes=1626 -> 0`;
+  reboot; `k2_remote pd-spec result` and `--card N` show the run; Publish of the card carries PD Spec; `fs check` clean; `memory`
+  stack_free after the save.
+  User decisions 2026-12-09 (second commit set): only a card a charger test made keeps the full run (`Card::tested`); a tool-made card
+  keeps the section, footer `Run a charger test first` (Caution), status byte 17 save=4 "summary". A re-run whose every check has the
+  stored run's verdict and skip and a worst value within the margin (`pdspec::same_agg`: a tenth of the limit, floors us 500 / ms 2 /
+  mV 50, counts exact) writes nothing but `/rc/NNNN.pss` (8 B inline: times, boots, uptime): footer `Same as saved run xN` (Ok tone),
+  save=3 seen=N. A different outcome replaces the run and resets the count. Status block 17 -> 19 bytes (save, seen; older readers
+  read 17). Op 2 / op 4 no 0 = the newest card with a run file. k2.html / k2kit show save_failed, summary and same on the progress
+  line. The save give-up clock now starts at the first save try on the poll's time (was systick at the run's end). text +1504 B on
+  top (+2804 B from af391c24), bss 0, main-loop stack 7448 B. Validate: PD Spec on a charger with no charger test -> footer and
+  `[PDSPEC] full run not kept`; charger test, PD Spec -> `spec run ... -> 0`; PD Spec again -> `[PDSPEC] same as saved run no=N
+  seen=2`, no `[CARD] spec run ... bytes` line; `pd-spec status` shows the line.
 - **String packing pass** (2026-12-09, `k2/size-strings` from `k2/integ` 65a1a899; host tests, ARM `docker-build K2_WERROR=1`, 2045
   host dump panels byte-identical; not run on a K2). text 765504 -> 764152 (-1352 B), bss and main-loop stack (7448 B) unchanged: Device
   twins UI text packed (-908), Resume texts (-96), scratch owner tags (-112), pair table retrained (-236). Measured and dropped: diag

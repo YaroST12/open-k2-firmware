@@ -27,6 +27,7 @@ function wireFake(cards, specHex) {
   function hx(h) { var o = []; for (var i = 0; i + 1 < h.length; i += 2) o.push(parseInt(h.substr(i, 2), 16)); return o; }
   function chunk(b, k) { return [0, k].concat(b.slice(48 * k, 48 * (k + 1))); }
   function answer(cmd, p) {
+    if (cmd === CMD.PD_SPEC && p[0] === 4) return [p[3], p[4], 0, 0, 0];   // no run saved with any card
     if (cmd === CMD.PD_SPEC) { var at = p[1] | (p[2] << 8), part = spec.slice(at, at + 40); return [0, 0, spec.length & 255, spec.length >> 8, part.length].concat(part); }
     var op = p[0], no = p.length > 2 ? p[1] | (p[2] << 8) : 0;
     if (op === 0) { var nos = Object.keys(cards).map(Number).sort(function (a, b) { return a - b; }); return [0, nos.length, nos.length].concat([].concat.apply([], nos.map(function (n) { return [n & 255, n >> 8]; }))); }

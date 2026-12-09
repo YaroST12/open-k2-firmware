@@ -243,7 +243,87 @@ void blob_fingerprint_tail() {
         CHECK_EQ(int(b[e - 1]), 0xA1);
         CHECK_EQ(int(b[e]), 0x40);
         CHECK_EQ(int(b[b.size() - 1]), 0x40 + int(kProvBytes) - 1);
+        // The run file is written in fs write_chunks pieces (64 B) and read back in remote pieces (48 B): every piece size, every
+        // section boundary crossed, gives the whole blob's bytes.
+        for (const std::size_t piece : {std::size_t(64), std::size_t(48), std::size_t(7)}) {
+            std::vector<std::uint8_t> p(b.size());
+            for (std::size_t off = 0; off < p.size();) {
+                const std::size_t n = r.read(off, std::span<std::uint8_t>(p).subspan(off, std::min(piece, p.size() - off)));
+                CHECK_COND(n > 0);
+                if (n == 0) break;
+                off += n;
+            }
+            CHECK_COND(p == b);
+        }
         if (chg) CHECK_EQ(int(b[e - 4 - kChangeBytes]), int(ChgWhy::Added));
+    }
+}
+
+
+namespace sc = k2::pdspec;
+// A re-run is one outcome with the stored run when every check reads the same verdict and its worst lies within the margin.
+static std::array<std::uint8_t, sc::kAggBytes> wire_agg(std::uint8_t verdict, std::int32_t worst, std::int32_t lo, std::int32_t hi) {
+    std::array<std::uint8_t, sc::kAggBytes> w{};
+    w[0] = verdict;
+    const auto put = [&](std::size_t at, std::int32_t v) { for (std::size_t i = 0; i < 4; ++i) w[at + i] = std::uint8_t(std::uint32_t(v) >> (8 * i)); };
+    put(8, worst); put(12, lo); put(16, hi);
+    return w;
+}
+void same_outcome_margins() {
+    using sc::Check;
+    const auto pass = std::uint8_t(sc::Verdict::Pass), fail = std::uint8_t(sc::Verdict::Fail);
+    // Accept (Max, us): limit 15000 -> margin 1500
+    CHECK_COND(sc::same_agg(Check::AcceptTime, wire_agg(pass, 3000, 0, 15000), wire_agg(pass, 4400, 0, 15000)));
+    CHECK_COND(!sc::same_agg(Check::AcceptTime, wire_agg(pass, 3000, 0, 15000), wire_agg(pass, 4600, 0, 15000)));
+    CHECK_COND(!sc::same_agg(Check::AcceptTime, wire_agg(pass, 3000, 0, 15000), wire_agg(fail, 3000, 0, 15000)));
+    // a small limit keeps the unit's floor: Accuracy (Range, mV) +-100 mV -> 50 mV, not 10
+    CHECK_EQ(sc::same_margin(Check::Accuracy, 4900, 5100), 50);
+    CHECK_COND(sc::same_agg(Check::Accuracy, wire_agg(pass, 5040, 4900, 5100), wire_agg(pass, 5000, 4900, 5100)));
+    // an open side: the closed one sets the margin
+    CHECK_EQ(sc::same_margin(Check::Overshoot, -sc::kOpenLimit, 2000), 200);
+    CHECK_EQ(sc::same_margin(Check::Overshoot, 600, sc::kOpenLimit), 60);
+    CHECK_EQ(sc::same_margin(Check::Overshoot, 600, sc::kOpenLimit + 5), 60);
+    // a count is exact; an event that never came matches only itself
+    CHECK_COND(!sc::same_agg(Check::SourceReset, wire_agg(fail, 1, 0, 0), wire_agg(fail, 2, 0, 0)));
+    CHECK_COND(sc::same_agg(Check::Reattach, wire_agg(fail, sc::kNever, 0, 1000), wire_agg(fail, sc::kNever, 0, 1000)));
+    CHECK_COND(!sc::same_agg(Check::Reattach, wire_agg(fail, sc::kNever, 0, 1000), wire_agg(fail, 1500, 0, 1000)));
+    // the skip reason is part of the outcome
+    auto a = wire_agg(std::uint8_t(sc::Verdict::Skip), 0, 0, 0), b = a;
+    a[1] = 1; b[1] = 2;
+    CHECK_COND(!sc::same_agg(Check::AcceptTime, a, b));
+}
+
+// The Baseus 140W run (tests/fixtures/pdspec/psc3_fh22_140w.hex): one outcome with itself; a worst moved past its margin or a verdict
+// flipped is another. No check takes its margin from an open or never limit (a margin that wide would match anything).
+static std::vector<std::uint8_t> fh22_blob() {
+    std::vector<std::uint8_t> b;
+    if (std::FILE* f = std::fopen("tests/fixtures/pdspec/psc3_fh22_140w.hex", "r")) {
+        char hx[3] = {};
+        while (std::fscanf(f, "%2s", hx) == 1) b.push_back(std::uint8_t(std::strtoul(hx, nullptr, 16)));
+        std::fclose(f);
+    }
+    return b;
+}
+void same_outcome_on_a_real_run() {
+    const auto b = fh22_blob();
+    CHECK_EQ(b.size(), std::size_t(1626));
+    CHECK_EQ(int(b[13]), int(sc::kChecks));
+    const auto agg = [&](const std::vector<std::uint8_t>& v, std::size_t k) { return std::span(v).subspan(sc::kBlobHeader + k * sc::kAggBytes, sc::kAggBytes); };
+    const auto i32 = [](std::span<const std::uint8_t> s, std::size_t at) { return std::int32_t(s[at] | s[at + 1] << 8 | s[at + 2] << 16 | std::uint32_t(s[at + 3]) << 24); };
+    for (std::size_t k = 0; k < sc::kChecks; ++k) {
+        const auto a = agg(b, k);
+        CHECK_COND(sc::same_agg(sc::Check(k), a, a));
+        const std::int32_t m = sc::same_margin(sc::Check(k), i32(a, 12), i32(a, 16));
+        if (std::getenv("K2_MARGINS"))
+            std::printf("  %-14s v%u n%u worst %d lo %d hi %d margin %d\n", sc::kDefs[k].label, a[0], unsigned(a[4] | a[5] << 8), i32(a, 8), i32(a, 12), i32(a, 16), m);
+        CHECK_COND(m < sc::kOpenLimit / 10);   // the largest real one: PS_RDY time 32.5 ms of 325 ms
+        auto moved = b;
+        const std::int32_t w = i32(a, 8) + m + 1;
+        for (std::size_t i = 0; i < 4; ++i) moved[sc::kBlobHeader + k * sc::kAggBytes + 8 + i] = std::uint8_t(std::uint32_t(w) >> (8 * i));
+        if (i32(a, 8) != sc::kNever) CHECK_COND(!sc::same_agg(sc::Check(k), agg(moved, k), a));
+        auto flipped = b;
+        flipped[sc::kBlobHeader + k * sc::kAggBytes] ^= 1;
+        CHECK_COND(!sc::same_agg(sc::Check(k), agg(flipped, k), a));
     }
 }
 
@@ -257,5 +337,7 @@ int main() {
     defs_are_complete();
     blob_layout();
     blob_change_trailer();
+    same_outcome_margins();
+    same_outcome_on_a_real_run();
     return test_report("test_pdspec_result");
 }

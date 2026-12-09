@@ -474,6 +474,43 @@ class Reboot(unittest.TestCase):
         p[2] = 2
         self.assertEqual(kr.decode_pdspec_status(bytes(p))["state"], "idle")
 
+    def test_status_save_byte(self):
+        p = bytearray(17)
+        self.assertIsNone(kr.decode_pdspec_status(bytes(p))["save"])   # older firmware: 17 bytes
+        p = bytearray(19)
+        p[17] = 4   # summary only: the card has no charger test
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual(st["save"], "summary")
+        self.assertIn("run a charger test", kr.render_pdspec({"pdspec": st}))
+        p[17], p[18] = 3, 5   # same as the saved run, seen 5 times
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual((st["save"], st["seen"]), ("same", 5))
+        self.assertIn("seen 5 times", kr.render_pdspec({"pdspec": st}))
+
+    def test_status_save_failed_and_saved_run_read(self):
+        p = bytearray(17)
+        self.assertFalse(kr.decode_pdspec_status(bytes(p))["save_failed"])
+        p[10] = 0x80   # the finished run was not saved whole (storage full)
+        self.assertTrue(kr.decode_pdspec_status(bytes(p))["save_failed"])
+        self.assertIn("not saved whole to its card", kr.render_pdspec({"pdspec": kr.decode_pdspec_status(bytes(p))}))
+        blob = bytes(range(100))
+        sent = []
+
+        class Link:
+            def call(self, cmd, req):
+                sent.append(bytes(req))
+                at = req[-2] | req[-1] << 8
+                part = blob[at:at + 48]
+
+                class R:
+                    payload = bytes([at & 255, at >> 8, len(blob), 0, len(part)]) + part
+                return R()
+        self.assertEqual(kr.pdspec_read_blob(Link(), 0x0102), blob)   # op 4, the card number, then the offset
+        self.assertEqual(sent[:3], [bytes([4, 2, 1, 0, 0]), bytes([4, 2, 1, 48, 0]), bytes([4, 2, 1, 96, 0])])
+        sent.clear()
+        self.assertEqual(kr.pdspec_read_blob(Link()), blob)   # op 2: RAM, else the newest saved run
+        self.assertEqual(sent[0], bytes([2, 0, 0]))
+
     def test_status_cable_reattach_and_refusal(self):
         p = bytearray(17)
         p[10] = 2 | 8   # waiting, re-attached to present the cable

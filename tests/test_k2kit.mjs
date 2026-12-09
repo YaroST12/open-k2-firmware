@@ -440,6 +440,20 @@ test("specProgress: the running line names the family, the item, the elapsed tim
   assert.equal(K.specProgress({ state: "finished", stop: "done", start: "ok", fails: 0, release_unconfirmed: false }).tone, "ok");
   assert.equal(K.specProgress({ state: "finished", stop: "done", start: "ok", fails: 2, release_unconfirmed: false }).tone, "error");
   assert.equal(K.specProgress({ state: "finished", stop: "cancelled", start: "ok", fails: 0, release_unconfirmed: false }).tone, "caution");
+  // what became of the run on its card is never silent
+  const fin = { state: "finished", stop: "done", start: "ok", fails: 0, release_unconfirmed: false };
+  const failed = K.specProgress(Object.assign({}, fin, { save_failed: true, save: "partial" }));
+  assert.equal(failed.tone, "caution");
+  assert.match(failed.text, /Not saved whole to its card/);
+  assert.equal(K.specProgress(Object.assign({}, fin, { fails: 1, save_failed: true })).tone, "error");
+  const summary = K.specProgress(Object.assign({}, fin, { save: "summary" }));
+  assert.equal(summary.tone, "caution");
+  assert.match(summary.text, /run a charger test first/);
+  const same = K.specProgress(Object.assign({}, fin, { save: "same", seen: 3 }));
+  assert.equal(same.tone, "ok");
+  assert.match(same.text, /Same as the saved run \(seen 3 times\)/);
+  assert.equal(K.specProgress(Object.assign({}, fin, { save: "saved" })).text, "Finished: all checks passed.");
+  assert.match(K.specProgress(Object.assign({}, fin, { release_unconfirmed: true, save_failed: true })).text, /5 V release.*Not saved whole/);
 });
 
 // ---- cables page lists as RowLists -----------------------------------------------------------------------------------------

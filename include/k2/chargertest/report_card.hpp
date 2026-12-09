@@ -224,8 +224,9 @@ struct Card {
     char name[kNameMax + 1] = {};
     bool name_auto = false;   // name came from auto_name(), not from the user
     // A card worth joining: the user named it (or an auto name was built) or a charger test left group results on it.
-    bool worth() const {
-        if (name[0] != 0) return true;
+    bool worth() const { return name[0] != 0 || tested(); }
+    // A charger test left group results on it (a card the PD Spec tool made from an identity has none).
+    bool tested() const {
         for (const auto& g : group)
             if (g.verdict != GV::None) return true;
         return false;

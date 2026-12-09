@@ -847,6 +847,242 @@ static void test_spec_section_lifecycle() {
     CHECK_EQ(int(v.s->db().get(uint16_t(c.card_no | rc::kSpecKeyBit), buf, n, work())), int(packstore::Err::NotFound));
 }
 
+// The full PD Spec run (a run file beside the section): bytes served by a fill callback, read back in pieces.
+struct RunBytes { std::vector<std::uint8_t> b; };
+static void run_fill(void* ctx, std::size_t off, std::span<std::uint8_t> out) {
+    const auto& r = *static_cast<const RunBytes*>(ctx);
+    std::memcpy(out.data(), r.b.data() + off, out.size());
+}
+static RunBytes run_of(unsigned tag, std::size_t n) {
+    RunBytes r;
+    r.b.resize(n);
+    for (std::size_t i = 0; i < n; ++i) r.b[i] = std::uint8_t(tag * 31 + i * 7);
+    return r;
+}
+static bool run_is(const Store& s, std::uint16_t no, const RunBytes& want) {
+    if (s.run_size(no) != want.b.size()) return false;
+    std::vector<std::uint8_t> got;
+    std::array<std::uint8_t, 48> chunk{};   // the remote's piece
+    for (std::size_t off = 0;;) {
+        const std::size_t n = s.run_read(no, off, chunk);
+        if (n == 0) break;
+        got.insert(got.end(), chunk.begin(), chunk.begin() + std::ptrdiff_t(n));
+        off += n;
+    }
+    return got == want.b;
+}
+static rc::Err put_run(Store& s, std::uint16_t no, RunBytes& r) { return s.put_run(no, r.b.size(), run_fill, &r); }
+
+static void test_run_file_lifecycle() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card c = card(0x7301);
+    CHECK_EQ(int(s.put(c)), int(rc::Err::Ok));
+    RunBytes a = run_of(1, 1626), b = run_of(2, 2664), none;
+    // A card without a section takes no run; nor a card that is not there, nor an empty or oversized one.
+    CHECK_EQ(int(put_run(s, c.card_no, a)), int(rc::Err::Invalid));
+    CHECK_EQ(int(put_run(s, 99, a)), int(rc::Err::Invalid));
+    rc::Card seed = card(0x7301);
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(1))), int(rc::Err::Ok));
+    CHECK_EQ(int(put_run(s, c.card_no, none)), int(rc::Err::Invalid));
+    RunBytes big = run_of(3, rc::kMaxRunBytes + 1);
+    CHECK_EQ(int(put_run(s, c.card_no, big)), int(rc::Err::Invalid));
+    CHECK_EQ(s.run_size(c.card_no), 0u);
+    // Stored, read back in remote pieces; past the end reads nothing.
+    CHECK_EQ(int(put_run(s, c.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(run_is(s, c.card_no, a), true);
+    std::array<std::uint8_t, 8> x{};
+    CHECK_EQ(s.run_read(c.card_no, a.b.size(), x), 0u);
+    CHECK_EQ(s.run_read(c.card_no, a.b.size() - 3, x), 3u);
+    // A new section takes the older run along (it is not that section's); the new run, a two-block one, survives a charger-test
+    // re-save, a rename and a reboot.
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(2))), int(rc::Err::Ok));
+    CHECK_EQ(s.run_size(c.card_no), 0u);
+    CHECK_EQ(int(put_run(s, c.card_no, b)), int(rc::Err::Ok));
+    rc::Card again = card(0x7301, 2, 1);
+    CHECK_EQ(int(s.put(again)), int(rc::Err::Ok));
+    CHECK_EQ(int(s.rename(c.card_no, "Desk")), int(rc::Err::Ok));
+    v.reboot();
+    CHECK_EQ(run_is(*v.s, c.card_no, b), true);
+    // Removing the card takes the run.
+    CHECK_EQ(int(v.s->remove(c.card_no)), int(rc::Err::Ok));
+    v.reboot();
+    CHECK_EQ(v.s->run_size(c.card_no), 0u);
+    CHECK_EQ(v.f->exists("/rc/0001.psc"), false);
+}
+
+// The device cost of a PD Spec save on a full store: the section and the run file are separate loop passes, each its own stall.
+static void test_run_costs() {
+    Vol v;
+    for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+        rc::Card c = card(0x8000 + i, 1 + i % 4);
+        v.put(c);
+    }
+    // A PD Spec save at the run cap: the section (packed), then in a later pass the worst run file (2766 B) with the eviction.
+    double sec = 0, run = 0;
+    for (unsigned k = 0; k < rc::kMaxRuns + 3; ++k) {
+        rc::Card seed = card(0x8000 + 1 + k);
+        v.disk.reset_counters();
+        CHECK_EQ(int(v.s->put_spec(seed, spec_blob_of(k))), int(rc::Err::Ok));
+        sec = std::max(sec, v.disk.cost_ms());
+        RunBytes r = run_of(k, 2766);
+        v.disk.reset_counters();
+        CHECK_EQ(int(put_run(*v.s, seed.card_no, r)), int(rc::Err::Ok));
+        run = std::max(run, v.disk.cost_ms());
+    }
+    std::printf("  cost: PD Spec section save worst %.0f ms, run file (2766 B, at the run cap) worst %.0f ms\n", sec, run);
+    // The repeat check before a save: the header, then 8 checks per read (PdSpecSession::same_as_saved), and the count record.
+    const std::uint16_t no = v.s->last_run();
+    std::array<std::uint8_t, 8 * pdspec::kAggBytes> piece{};
+    v.disk.reset_counters();
+    CHECK_EQ(v.s->run_read(no, 0, std::span(piece).first(pdspec::kBlobHeader)), pdspec::kBlobHeader);
+    for (std::size_t k = 0; k < pdspec::kChecks; k += 8)
+        CHECK_EQ(v.s->run_read(no, pdspec::kBlobHeader + k * pdspec::kAggBytes, piece), piece.size());
+    const double cmp = v.disk.cost_ms();
+    rc::RunSeen seen;
+    v.disk.reset_counters();
+    CHECK_EQ(int(v.s->bump_run(no, 1, 2, seen)), int(rc::Err::Ok));
+    std::printf("  cost: repeat check (7 reads) %.0f ms, count record write %.0f ms\n", cmp, v.disk.cost_ms());
+}
+
+// Only the kMaxRuns newest cards keep their run; the section cap (kMaxSpecCards) takes a run with its section.
+static void test_run_files_capped() {
+    Vol v;
+    Store& s = *v.s;
+    std::vector<std::uint16_t> nos;
+    std::vector<RunBytes> runs;
+    for (unsigned i = 0; i < rc::kMaxRuns + 2; ++i) {
+        rc::Card seed = card(0x7400 + i);
+        CHECK_EQ(int(s.put_spec(seed, spec_blob_of(i))), int(rc::Err::Ok));
+        nos.push_back(seed.card_no);
+        runs.push_back(run_of(i, 1200 + 100 * i));
+        CHECK_EQ(int(put_run(s, seed.card_no, runs.back())), int(rc::Err::Ok));
+    }
+    v.reboot();
+    for (unsigned i = 0; i < nos.size(); ++i) {
+        const bool kept = i >= 2;   // the two oldest cards' runs went; their sections stay
+        CHECK_EQ(v.s->run_size(nos[i]) != 0, kept);
+        if (kept) CHECK_EQ(run_is(*v.s, nos[i], runs[i]), true);
+        CHECK_EQ(v.s->has_spec(nos[i]), true);
+    }
+    // A replaced run stays one file; a re-saved older card is newer than the others, so a new charger's run drops the next oldest.
+    rc::Card re = card(0x7400 + 2, 3, 0);
+    CHECK_EQ(int(v.s->put(re)), int(rc::Err::Ok));   // its card is now the newest
+    RunBytes r2 = run_of(42, 900);
+    CHECK_EQ(int(put_run(*v.s, nos[2], r2)), int(rc::Err::Ok));
+    CHECK_EQ(run_is(*v.s, nos[2], r2), true);
+    CHECK_EQ(v.s->run_size(nos[3]) != 0, true);
+    rc::Card fresh = card(0x74F0);
+    CHECK_EQ(int(v.s->put_spec(fresh, spec_blob_of(60))), int(rc::Err::Ok));
+    RunBytes r3 = run_of(43, 800);
+    CHECK_EQ(int(put_run(*v.s, fresh.card_no, r3)), int(rc::Err::Ok));
+    CHECK_EQ(v.s->run_size(nos[3]), 0u);
+    CHECK_EQ(run_is(*v.s, nos[2], r2), true);
+    // Sections beyond their cap take their runs along: fill the store with newer sections.
+    for (unsigned i = 0; i < rc::kMaxSpecCards; ++i) {
+        rc::Card seed = card(0x7500 + i);
+        CHECK_EQ(int(v.s->put_spec(seed, spec_blob_of(50 + i))), int(rc::Err::Ok));
+    }
+    for (unsigned i = 0; i < nos.size(); ++i) CHECK_EQ(v.s->run_size(nos[i]), 0u);
+}
+
+// A run file of no card (a power cut between a card's removal and its run's) is dropped by the next run save.
+static void test_orphan_run_file_is_dropped() {
+    Vol v;
+    Store& s = *v.s;
+    RunBytes o = run_of(7, 600);
+    rc::Card seed = card(0x7601);
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(1))), int(rc::Err::Ok));
+    CHECK_EQ(int(v.f->write_file("/rc/0033.psc", o.b)), int(fs::Err::Ok));
+    RunBytes a = run_of(1, 700);
+    CHECK_EQ(int(put_run(s, seed.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(v.f->exists("/rc/0033.psc"), false);
+    CHECK_EQ(run_is(s, seed.card_no, a), true);
+    // The packed store never takes it for one of its files.
+    v.reboot();
+    CHECK_EQ(v.s->has_spec(seed.card_no), true);
+    CHECK_EQ(run_is(*v.s, seed.card_no, a), true);
+}
+
+// Only a card a charger test made keeps the full run: the PD Spec tool's own card (made from the identity) keeps the section alone.
+static void test_run_needs_a_charger_test() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card seed;
+    seed.id.fp = 0x7801;
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(1))), int(rc::Err::Ok));
+    RunBytes a = run_of(1, 1500);
+    CHECK_EQ(int(put_run(s, seed.card_no, a)), int(rc::Err::NotFound));
+    CHECK_EQ(s.run_size(seed.card_no), 0u);
+    rc::Identity id; id.fp = 0x7801;
+    CHECK_EQ(s.card_of(id), seed.card_no);
+    rc::Card tested = card(0x7801);   // the charger test of the same charger lands on that card
+    CHECK_EQ(int(s.put(tested)), int(rc::Err::Ok));
+    CHECK_EQ(tested.card_no, seed.card_no);
+    v.reboot();
+    CHECK_EQ(int(put_run(*v.s, seed.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(run_is(*v.s, seed.card_no, a), true);
+}
+
+// A re-run with the same outcome is counted beside the run (inline, no data block); a new run or a new section starts it again.
+static void test_run_seen_again() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card c1 = card(0x7901), c2 = card(0x7902);
+    CHECK_EQ(int(s.put_spec(c1, spec_blob_of(1))), int(rc::Err::Ok));
+    CHECK_EQ(int(s.put_spec(c2, spec_blob_of(2))), int(rc::Err::Ok));
+    rc::RunSeen seen;
+    CHECK_EQ(s.run_seen(c1.card_no, seen), false);
+    CHECK_EQ(int(s.bump_run(c1.card_no, 3, 40, seen)), int(rc::Err::NotFound));
+    CHECK_EQ(s.last_run(), 0u);
+    RunBytes a = run_of(1, 1500), b = run_of(2, 1600);
+    CHECK_EQ(int(put_run(s, c1.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(s.last_run(), c1.card_no);
+    CHECK_EQ(int(put_run(s, c2.card_no, b)), int(rc::Err::Ok));
+    CHECK_EQ(s.last_run(), c2.card_no);
+    CHECK_EQ(s.run_seen(c1.card_no, seen), true);
+    CHECK_EQ(int(seen.times), 1);
+    const std::uint32_t used = v.f->used_blocks();
+    CHECK_EQ(int(s.bump_run(c1.card_no, 3, 40, seen)), int(rc::Err::Ok));
+    CHECK_EQ(int(s.bump_run(c1.card_no, 4, 50, seen)), int(rc::Err::Ok));
+    CHECK_EQ(v.f->used_blocks(), used);
+    v.reboot();
+    CHECK_EQ(v.s->run_seen(c1.card_no, seen), true);
+    CHECK_EQ(int(seen.times), 3); CHECK_EQ(int(seen.boots), 4); CHECK_EQ(seen.uptime_s, 50u);
+    CHECK_EQ(run_is(*v.s, c1.card_no, a), true);
+    // A different outcome replaces the run and its count.
+    CHECK_EQ(int(put_run(*v.s, c1.card_no, b)), int(rc::Err::Ok));
+    CHECK_EQ(v.s->run_seen(c1.card_no, seen), true);
+    CHECK_EQ(int(seen.times), 1);
+    CHECK_EQ(int(v.s->bump_run(c1.card_no, 5, 60, seen)), int(rc::Err::Ok));
+    CHECK_EQ(int(v.s->put_spec(c1, spec_blob_of(3))), int(rc::Err::Ok));   // a new section: run and count go
+    CHECK_EQ(v.f->exists("/rc/0001.pss"), false);
+    CHECK_EQ(v.f->exists("/rc/0001.psc"), false);
+    // A count of no run (a power cut between the two removals) goes at the next run save.
+    CHECK_EQ(int(v.f->write_file("/rc/0001.pss", std::vector<std::uint8_t>(rc::kRunSeenBytes, 1))), int(fs::Err::Ok));
+    CHECK_EQ(int(put_run(*v.s, c2.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(v.f->exists("/rc/0001.pss"), false);
+}
+
+// A volume short of the journal floor refuses the run (Full); the card's older run goes with it.
+static void test_run_refused_at_the_floor() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card seed = card(0x7701);
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(1))), int(rc::Err::Ok));
+    RunBytes a = run_of(1, 700), b = run_of(2, 2600);
+    CHECK_EQ(int(put_run(s, seed.card_no, a)), int(rc::Err::Ok));
+    std::vector<std::uint8_t> fill(fs::kBlockSize, 0x5A);
+    char p[16];
+    for (unsigned k = 0; v.f->keeps_floor(fs::kJournalFloor + 1); ++k) {
+        std::snprintf(p, sizeof p, "/pad%u", k);
+        CHECK_EQ(int(v.f->write_file(p, fill)), int(fs::Err::Ok));
+    }
+    CHECK_EQ(int(put_run(s, seed.card_no, b)), int(rc::Err::Full));
+    CHECK_EQ(s.run_size(seed.card_no), 0u);   // the older run is not the section's any more: it goes
+    CHECK_EQ(s.has_spec(seed.card_no), true);
+}
+
 static void test_spec_section_makes_a_card() {
     Vol v;
     Store& s = *v.s;
@@ -1763,6 +1999,13 @@ int main() {
     test_spec_cap_keeps_the_newest();
     test_spec_true_fail_counts();
     test_spec_section_lifecycle();
+    test_run_file_lifecycle();
+    test_run_files_capped();
+    test_orphan_run_file_is_dropped();
+    test_run_refused_at_the_floor();
+    test_run_needs_a_charger_test();
+    test_run_seen_again();
+    test_run_costs();
     test_spec_section_makes_a_card();
     test_spec_section_joins_the_alternate_fp();
     test_one_card_per_charger_by_either_fp();

@@ -20,6 +20,8 @@ namespace sc = pdspec;
 
 namespace k2::report_card::hw { extern int k2_stub_spec_busy; }
 using k2::report_card::hw::k2_stub_spec_busy;
+namespace k2::report_card::hw { extern int k2_stub_run_full; }
+using k2::report_card::hw::k2_stub_run_full;
 
 namespace {
 
@@ -243,7 +245,7 @@ void test_the_result_goes_on_the_card() {
     for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
     CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
     run(ui, 200);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
     CHECK_EQ(k2_stub_spec_busy, 0);
     const report_card::Identity id = live_card_identity();
     CHECK_EQ(id.fp != 0, true);
@@ -328,8 +330,94 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));
     for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
     run(ui, 200);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
     CHECK_EQ(c.card_no, s.card_no());
+}
+
+// The full run (the blob the remote's read serves) goes into the card's run file, byte for byte what RAM holds; it outlives the RAM
+// result. A store that refuses it (storage full) leaves the section, says Partial and sets status bit7.
+static std::vector<std::uint8_t> ram_blob(const PdSpecSession& s) {
+    std::vector<std::uint8_t> b(s.blob_len());
+    for (std::size_t off = 0; off < b.size();) off += s.result_read(off, std::span<std::uint8_t>(b).subspan(off, std::min<std::size_t>(48, b.size() - off)));
+    return b;
+}
+static std::vector<std::uint8_t> file_blob(std::uint16_t no) {
+    std::vector<std::uint8_t> b(report_card::hw::run_size(no));
+    for (std::size_t off = 0; off < b.size();) {
+        const std::size_t n = report_card::hw::run_read(no, off, std::span<std::uint8_t>(b).subspan(off, std::min<std::size_t>(48, b.size() - off)));
+        if (n == 0) break;
+        off += n;
+    }
+    return b;
+}
+void test_the_full_run_goes_in_a_run_file() {
+    fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    const std::uint8_t one = 1u << int(sc::Family::Pps);   // the fixture has no PPS: Done at once, every check skipped
+    const auto run_once = [&] {
+        CHECK_EQ(int(s.start(one, g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 2000 && s.running(); i++) run(ui, 200);
+        CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
+        run(ui, 200);
+    };
+    // A charger with no charger test: the tool's card keeps the section, not the run; the page and the remote say so.
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
+    CHECK_EQ(int(s.status(g_now).save), int(PdSpecSession::kSaveSummary));
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);
+    CHECK_EQ(report_card::hw::has_spec(s.card_no()), true);
+    CHECK_EQ(report_card::hw::run_size(s.card_no()), 0u);
+    // The charger test of that charger: its card now keeps the run.
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::get(s.card_no(), c), true);
+    c.group[0].verdict = report_card::GV::Pass;
+    CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    // Storage full: the section is in, the run is not; the page and the remote say so.
+    k2_stub_run_full = 1;
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Partial));
+    CHECK_EQ(k2_stub_run_full, 0);
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0x80);
+    CHECK_EQ(int(s.status(g_now).save), int(PdSpecSession::kSavePartial));
+    CHECK_EQ(s.run_full(), true);
+    CHECK_EQ(report_card::hw::run_size(s.card_no()), 0u);
+    // Room again: the run is the RAM blob, byte for byte.
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    const auto ram = ram_blob(s);
+    CHECK_EQ(ram.size() > 1000, true);
+    CHECK_EQ(ram[0] == 'P' && ram[1] == 'S' && ram[2] == 'C', true);
+    CHECK_COND(file_blob(s.card_no()) == ram);
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);
+    // The same outcome again: counted, nothing written (no section, no run file).
+    const auto gen = report_card::hw::generation();
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Same));
+    CHECK_EQ(int(s.seen()), 2);
+    run_once();
+    CHECK_EQ(int(s.seen()), 3);
+    CHECK_EQ(int(s.status(g_now).save), int(PdSpecSession::kSaveSame));
+    CHECK_EQ(int(s.status(g_now).seen), 3);
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);
+    CHECK_EQ(report_card::hw::generation(), gen);
+    CHECK_COND(file_blob(s.card_no()) == ram);
+    // A different stored outcome (one verdict flipped in the file): the next run replaces it and its count starts again.
+    auto other = ram;
+    other[sc::kBlobHeader] ^= 1;
+    const auto put = [](void* c, std::size_t off, std::span<std::uint8_t> out) {
+        const auto& v = *static_cast<const std::vector<std::uint8_t>*>(c);
+        std::memcpy(out.data(), v.data() + off, out.size());
+    };
+    CHECK_EQ(int(report_card::hw::put_run(s.card_no(), other.size(), put, &other)), int(report_card::Err::Ok));
+    CHECK_COND(file_blob(s.card_no()) == other);
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_COND(file_blob(s.card_no()) == ram);
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Same));
+    CHECK_EQ(int(s.seen()), 2);
 }
 
 // The card is the charger's, named as the charger test names it. The identity is taken when the run starts: by the time the result
@@ -358,7 +446,7 @@ void test_the_card_is_the_chargers_and_named() {
     fixture(); stub_cards_reset(); set_known_charger();
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     hold_save_until_the_identity_is_gone(ui, ui.pd_spec(), pps);
-    CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Saved));   // the flags moved and the info is gone: the start's identity is kept
+    CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Summary));   // the flags moved and the info is gone: the start's identity is kept
     CHECK_EQ(ncards(), size_t(1));
     const report_card::Card c = cards[0];
     CHECK_EQ(int(c.id.vid), 0x2717);
@@ -373,7 +461,7 @@ void test_the_card_is_the_chargers_and_named() {
     fixture(); set_known_charger();
     Ui &ui2 = boot(h);
     hold_save_until_the_identity_is_gone(ui2, ui2.pd_spec(), std::uint16_t(1u << int(sc::Family::PpsKeepAlive)));
-    CHECK_EQ(int(ui2.pd_spec().save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(ui2.pd_spec().save()), int(PdSpecSession::Save::Summary));
     CHECK_EQ(ncards(), size_t(1));
     CHECK_EQ(int(ui2.pd_spec().card_no()), int(first_no));
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
@@ -1171,7 +1259,7 @@ void run_and_save(Ui &ui, PdSpecSession &s, bool go_on_past_warning) {
     }
     for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
     run(ui, 400);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
 }
 
 // The direct START (the charger is up, no spoof): the same list goes on, a changed list holds before anything is taken, Cancel starts
@@ -1266,7 +1354,7 @@ void test_wait_start_holds_after_the_caps() {
     run(ui, 4000);
     for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
     run(ui, 400);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));          // the first run: nothing to compare with
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));          // the first run: nothing to compare with
     h.reset();
     warm_fixture(); set_known_charger(); g_now = 1000; set_20v(2250);
     Ui &ui2 = boot(h);
@@ -1328,6 +1416,7 @@ int main() {
     test_warm_start_with_a_users_spoof();
     test_self_powered_runs();
     test_the_result_goes_on_the_card();
+    test_the_full_run_goes_in_a_run_file();
     test_the_card_is_the_chargers_and_named();
     test_start_alone();
     test_a_changed_list_stops_with_the_record();

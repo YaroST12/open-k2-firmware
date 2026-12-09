@@ -193,6 +193,8 @@ public:
     remote::Status pdspec_start(const remote::PdSpecStart &s);   // Busy when another tool owns the ports; other refusals show in info().start
     void pdspec_stop();                                          // never refused
     size_t pdspec_read(uint16_t off, std::span<uint8_t> out);
+    uint16_t pdspec_saved_len(uint16_t no);                                   // the run file of card no (0 = the newest section's card)
+    size_t pdspec_saved_read(uint16_t no, uint16_t off, std::span<uint8_t> out);
     // ---- end PD Spec Check ----
     // Cmd::LoopProbe: the last loop probe result file (k2/loopprobe/loop_probe_hw.hpp); read only, the probe starts on the K2.
     uint16_t loopprobe_len();
