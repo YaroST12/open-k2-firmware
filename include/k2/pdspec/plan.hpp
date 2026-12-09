@@ -268,18 +268,31 @@ inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = n
     return r.valid && (r.rev_major > (code >> 4) || (r.rev_major == (code >> 4) && r.rev_minor >= (code & 15)));
 }
 constexpr bool rev_32(const pd::Revision& r) { return rev_at_least(r, 0x32); }
-// The check's measurement: the bits, hi = the bits that stay a note (kOrdAvsPps without a reported R3.2), a = the PDO, b = the
-// Revision the source reported (major << 4 | minor; 0 = no answer).
-inline Meas order_meas(const Order& o, const pd::Revision& r) {
+// The claim (claim_of): the Revision answer, else the header's claim (header_claim; 0 = not known), raised to R3.1 by an EPR list.
+constexpr std::uint8_t claim_code(const pd::Revision& r, std::uint8_t header, bool epr) {
+    const auto code = static_cast<std::uint8_t>(r.valid ? (r.rev_major << 4 | (r.rev_minor & 15)) : header);
+    return epr && code < kEprClaim ? kEprClaim : code;
+}
+// The check's measurement: the bits, hi = the bits that stay a note at the revision claimed (kOrdWords), a = the PDO, b = the Revision
+// the source reported (major << 4 | minor; 0 = no answer), lo = the header's claim | kClaimEpr when an EPR list was read.
+inline Meas order_meas(const Order& o, const pd::Revision& r, std::uint8_t header = 0, bool epr = false) {
     const auto code = static_cast<std::uint8_t>(r.valid ? (r.rev_major << 4 | (r.rev_minor & 15)) : 0);
-    return {o.bits, 0, 0, rev_32(r) ? 0 : kOrdAvsPps, o.pos, code};
+    return {o.bits, 0, header | (epr ? kClaimEpr : 0), o.bits & ~order_fail_bits(claim_code(r, header, epr)), o.pos, code};
+}
+// The claim as a Revision (caps_rules, caps_meas): claim_code, minor and all (not valid when nothing is known).
+constexpr pd::Revision claim_rev(const pd::Revision& r, std::uint8_t header, bool epr = false) {
+    const std::uint8_t code = claim_code(r, header, epr);
+    if (!code || (r.valid && code == (r.rev_major << 4 | (r.rev_minor & 15)))) return r;
+    pd::Revision c;
+    c.valid = true; c.rev_major = static_cast<std::uint8_t>(code >> 4); c.rev_minor = static_cast<std::uint8_t>(code & 15);
+    return c;
 }
 
 // ---- the caps power rules (Check::PdpFixed .. PdpEpr; out of line in caps_rules.cpp) --------------------------------------------
 // What the rules read: the live list, the EPR list heard whole (nullptr = none), Source_Capabilities_Extended's SPR and EPR PDP (0 = not
 // read), whether the source saw a 5 A cable (a physical e-marker or an armed spoof that says 5 A; false = none read or one that says 3 A:
-// with every offer at 3 A and a PDP over 60 W the EPR rules then judge a 3 A cable, USB PD R3.2 3.2.2 item 2a), the source's Revision (not valid = not
-// known: the strict superset, every finding a note) and whether the live list came after the K2 sent its Sink_Capabilities_Extended.
+// with every offer at 3 A and a PDP over 60 W the EPR rules then judge a 3 A cable, USB PD R3.2 3.2.2 item 2a), the revision the source claims (claim_rev; not
+// valid = not known: the strict superset, every finding a note) and whether the live list came after the K2 sent its Sink_Capabilities_Extended.
 struct CapsIn {
     const pd::SourceCaps* caps = nullptr;
     const pd::SourceCaps* epr = nullptr;
@@ -295,7 +308,7 @@ struct CapsIn {
     bool cable_epr = false;
     // Per-check selected finding bits (default: all bits). Unselected bits are ignored inside caps_rules() so f.a/f.b never latch
     // from a masked-out lower bit.
-    std::array<std::uint8_t, kCapsChecks> sel = {0xFF, 0xFF, 0xFF, 0xFF};
+    std::array<std::uint16_t, kCapsChecks> sel = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
 };
 // One rule family's finding: the kCapsWords bits, the PDO the first one names (0 = none: a missing PDO) and the value it wants
 // (kCapsWords unit); skip != None = the family does not apply (no AVS, no PPS, no EPR list).
@@ -312,8 +325,10 @@ struct CapsRules {
     bool any() const { for (const CapsFind& x : f) if (x.bits) return true; return false; }
 };
 CapsRules caps_rules(const CapsIn& in);
+// An EPR list was heard whole (the EPR caps rule judges it): the claim is R3.1 at least.
+bool epr_caps_seen(const CapsIn& in);
 // The check's measurement: lo = the PDP | 0x100 when it came from Source_Capabilities_Extended,
-// hi = kCapsNote when every bit set is a note (a word whose revision the source did not report), the soft bits alone (on R3.2+), else 0.
+// hi = kCapsNote when every bit set is a note (a word whose revision is above the claim, rev), the soft bits alone (on R3.2+), else 0.
 Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev);
 
 // The walk: node indices into Levels::fixed. Every ordered pair (a, b), a != b, appears exactly once as consecutive entries; the walk

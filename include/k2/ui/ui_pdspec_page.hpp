@@ -33,6 +33,7 @@ public:
     enum class Stage : uint8_t { Review, Waiting, Running, Results, Detail, Warning };
 
     static constexpr int kRows = static_cast<int>(specsec::kToolCells);
+    static constexpr int kGridRows = kRows + 1;   // Results: the Claim row first, then a row per check
     // Running paints at most kRunBudgetPx a tick after its layout (docs/UI_DESIGN.md paint budgets).
     static constexpr int kRunBudgetPx = 6000;
 
@@ -51,6 +52,7 @@ public:
     bool armed() const { return confirm_until_ != 0; }
     int result_selected() const { return res_sel_; }
     unsigned tally(int i) const { return tally_[static_cast<std::size_t>(i)]; }   // pass, fail, skip
+    const specsec::ClaimSum& claim() const { return claim_; }                      // the revision claim (the line and the Claim row)
     // The rows as the ResultGrid gets them (the tests read them the same way).
     void result_row(int index, kit::ResultRowSpec &out);
     // Review's "Last result" row (the newest PD SPEC section on a card; absent when no card has one).
@@ -99,6 +101,8 @@ private:
     uint32_t clock_s_ = 0xFFFFFFFF;      // Running: the elapsed second last painted
     int res_sel_ = 0;                    // Results: the grid's row; Detail: the open check
     std::array<uint16_t, 3> tally_{};    // pass, fail, skip
+    specsec::ClaimSum claim_{};          // count(): the claim over the Caps cells
+    uint16_t claim_sig_ = 0xFFFF;        // the claim line on screen (code, from, missed)
     uint8_t res_stop_ = 0;               // pdspec::Stop of the result on show
     // Running: the item in flight and what VBUS did in it.
     uint8_t item_fam_ = 0xFF, item_no_ = 0xFF;

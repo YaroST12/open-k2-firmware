@@ -57,10 +57,11 @@ int main() {
     // The PDO order (the last cell): AVS after PPS from an R3.2 source fails; the place is the object and the revision.
     r.cells[27] = make_cell(sc::Verdict::Fail, sc::Skip::None, 1, quantize(unit(27), sc::kOrdAvsPps));
     r.cells[27].lo = 0; r.cells[27].hi = 0; r.cells[27].n = 1; r.cells[27].a = 7; r.cells[27].b = 0x32;
-    // The caps power rules (cells 28..31): AVS 15-20 V wants 5 A at PDO 7 (PDP 100 W from the SCEDB); PPS 9 V Prog barred, a note.
+    // The caps power rules (cells 28..31): AVS 15-20 V wants 5 A at PDO 7 (PDP 100 W from the SCEDB); PPS 9 V Prog barred with no SCE answer
+    // (kCapsNoSce, the PDOs' PDP a bound), a note at every revision.
     r.cells[29] = make_cell(sc::Verdict::Fail, sc::Skip::None, 1, quantize(unit(29), 8));
     r.cells[29].lo = 100 | 0x100; r.cells[29].hi = 0; r.cells[29].n = 1; r.cells[29].a = 7; r.cells[29].b = 100;
-    r.cells[30] = make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, quantize(unit(30), 1));
+    r.cells[30] = make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, quantize(unit(30), 1 | sc::kCapsNoSce));
     r.cells[30].lo = 100; r.cells[30].hi = sc::kCapsNote; r.cells[30].n = 1; r.cells[30].a = 6; r.cells[30].b = 9;
     // The per-transition rows file: cell 1 (a us check) lists two fixed transitions, cell 20 a programmable pass.
     {
@@ -487,7 +488,7 @@ class Summary(unittest.TestCase):
         self.assertIn("PDO order: FAIL, AVS after PPS\n", text)
         self.assertIn("PDO order: FAIL, AVS after PPS at PDO 7, rev 3.2", "\n".join(self.lines(self.full)))
         self.assertIn("AVS per PDP: FAIL, 15-20V want 5A at PDO 7", "\n".join(self.lines(self.full)))
-        self.assertIn("PPS per PDP: note, 9V Prog barred at PDO 6 (a fail from PD R3.2 on)", "\n".join(self.lines(self.full)))
+        self.assertIn("PPS per PDP: note, 9V Prog barred at PDO 6 (no SCE answer: the PDP of the PDOs is a bound)", "\n".join(self.lines(self.full)))
         self.assertIn("return to 5 V was not confirmed", text)
         fail = pb.section_tables()["cells"][1]["label"]
         self.assertIn(f"{fail}: FAIL", text)

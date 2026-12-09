@@ -97,8 +97,8 @@ constexpr const char *kWords[] = {K2_P("no HR"), "HR", K2_P("VBUS on"), K2_P("VB
 static_assert(all_fit_p(kWords, kLabelAdv, 9 * static_cast<int>(kLabelAdv)), "a VBUS word is too wide");
 constexpr int32_t kHrMv = 2000, kOffMv = 800;
 
-// Results: the three counters (the Running band's look), then the grid.
-constexpr int16_t kResTallyY = 2, kResRuleY = 26, kResGridY = 28;
+// Results: the three counters (the Running band's look), the claim line (font 12), then the grid.
+constexpr int16_t kResTallyY = 2, kResRuleY = 26, kResClaimY = 28, kResClaimH = 16, kResGridY = kResClaimY + kResClaimH;
 
 constexpr uint32_t kNoteMs = 2500;
 
@@ -204,14 +204,22 @@ unsigned PdSpecPage::fails_at(int i) const {
 // The counters as PdSpecSession::status() counts them (a pending or unverified check is in none).
 void PdSpecPage::count() {
     tally_ = {};
+    // The claim from the Caps cells, raised to R3.1 by any EPR check measured (spec_tool claim_of without an array of every cell).
+    std::array<specsec::Cell, specsec::kToolCaps> caps{};
+    bool epr = false;
     for (int i = 0; i < kRows; i++) {
-        switch (cell_at(i).verdict()) {
+        const specsec::Cell c = cell_at(i);
+        switch (c.verdict()) {
         case sc::Verdict::Pass: tally_[0]++; break;
         case sc::Verdict::Fail: tally_[1]++; break;
         case sc::Verdict::Skip: tally_[2]++; break;
         default: break;
         }
+        if (i < static_cast<int>(specsec::kToolCaps)) caps[static_cast<std::size_t>(i)] = c;
+        epr = epr || (sc::epr_check(specsec::kToolOrder[static_cast<std::size_t>(i)]) && c.measured());
     }
+    const specsec::Cell &o = caps[0];
+    claim_ = specsec::claim_sum(o.measured() && o.detailed() ? sc::claim_of(o.b, o.lo, 0, epr) : sc::Claim{}, caps.data());
     const sc::Engine *e = session().engine();
     res_stop_ = e ? static_cast<uint8_t>(e->stop()) : 0;
 }
@@ -235,8 +243,10 @@ void PdSpecPage::track() {
 // ---- rows ---------------------------------------------------------------------------------------------------------------------------
 
 void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) {
-    const int t = spectext::view_tool(i);   // the rows are grouped for reading; the cells keep the record's order
-    spectext::tool_row(i, cell_at(t), i == res_sel_, row_text_, out, fails_at(t));
+    if (i == 0) { spectext::claim_row(claim_, res_sel_ == 0, row_text_, out); return; }   // the Claim row opens CAPS
+    const int t = spectext::view_tool(i - 1);   // the rows are grouped for reading; the cells keep the record's order
+    spectext::tool_row(i - 1, cell_at(t), i == res_sel_, row_text_, out, fails_at(t));
+    if (i == 1) out.section = false;   // CAPS opened on the Claim row
 }
 
 void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { static_cast<PdSpecPage *>(ctx)->result_row(index, out); }
@@ -551,9 +561,19 @@ void PdSpecPage::paint_results() {
         gfx_fill(c, 0, kResRuleY, c.w, 2, kRule);
         grid_.init(c, kResGridY, kFooterY, result_row_fn, this);
         grid_.pin_heading(true);
+        claim_sig_ = 0xFFFF;
         laid_ = true;
     }
-    grid_.set_count(kRows);
+    const auto sig = static_cast<uint16_t>(claim_.claim.code << 8 ^ static_cast<unsigned>(claim_.claim.from) << 6 ^ claim_.missed);
+    if (sig != claim_sig_) {   // the claim line: its word says the verdict, the ink repeats it
+        claim_sig_ = sig;
+        StrBuf<40> t;
+        spectext::claim_line(t, claim_);
+        const uint16_t ink = !claim_.claim.code ? kDim : claim_.missed ? kError : kOk;
+        gfx_fill(c, 0, kResClaimY, c.w, kResClaimH, kBg);
+        gfx_text(c, kLabelFont, 4, static_cast<int16_t>(kResClaimY + 2), t.view(), ink, kBg);
+    }
+    grid_.set_count(kGridRows);
     grid_.show(res_sel_);
     grid_.draw();
 }
@@ -642,10 +662,18 @@ bool PdSpecPage::on_results(Event e) {
         if (res_sel_ > 0) res_sel_--;
         return true;
     case Button::Plus:
-        if (res_sel_ + 1 < kRows) res_sel_++;
+        if (res_sel_ + 1 < kGridRows) res_sel_++;
         return true;
-    case Button::Ok: {   // the check's value and limit, over the counter strip
-        const int t = spectext::view_tool(res_sel_);
+    case Button::Ok: {   // the check's value and limit, over the counter strip; the Claim row: the first rule missed
+        if (res_sel_ == 0) {
+            std::array<specsec::Cell, specsec::kToolCaps> caps{};
+            for (std::size_t i = 0; i < caps.size(); i++) caps[i] = cell_at(static_cast<int>(i));
+            StrBuf<48> s;
+            const FooterTone tone = spectext::claim_toast(claim_, caps.data(), s);
+            ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
+            return true;
+        }
+        const int t = spectext::view_tool(res_sel_ - 1);
         StrBuf<48> s;   // room for a limit that check_toast then drops
         const FooterTone tone = spectext::check_toast(static_cast<int>(specsec::kToolOrder[static_cast<std::size_t>(t)]), cell_at(t), s, fails_at(t));
         ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
@@ -767,7 +795,7 @@ Strip PdSpecPage::labels() const {
         l[Button::Minus] = l[Button::Plus] = l[Button::Ok] = sl::None;
         break;
     case Stage::Results:
-        l = list_strip(l, res_sel_, kRows);
+        l = list_strip(l, res_sel_, kGridRows);
         l[Button::Ok] = sl::ViewShare;   // OK toasts the value and limit, Long OK the share (held OK reads "Share")
         break;
     case Stage::Detail: break;

@@ -112,9 +112,14 @@ def load_tables():
     # The caps power rules' findings (result.hpp kCapsWords: check, bit, unit of '#' in b, text, the first PD revision it fails on as
     # major << 4 | minor, 0 = never; the lowest set bit names the value)
     words = re.search(r"kCapsWords\{(.*?)\n\};", res, re.S).group(1)
-    caps_words = [{"enum": e, "bit": int(bit), "unit": "" if u == "0" else u.strip("'"), "text": w, "rev": int(rv, 0), "note": nt == "true"}
-                  for e, bit, u, w, rv, nt in re.findall(r"CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*" + _LIT +
-                                                         r",\s*(0x[0-9A-Fa-f]+|0)(?:,\s*(true|false))?\}", words)]
+    # (note: a note at every revision; hard: a fail at every revision; until: the last revision it fails on, 0 = every one from rev)
+    caps_words = [{"enum": e, "bit": int(bit), "unit": "" if u == "0" else u.strip("'"), "text": w, "rev": int(rv, 0), "note": nt == "true",
+                   "hard": hd == "true", "until": int(ut, 0) if ut else 0}
+                  for e, bit, u, w, rv, nt, hd, ut in re.findall(r"CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*" + _LIT +
+                                                                 r",\s*(0x[0-9A-Fa-f]+|0)(?:,\s*(true|false))?(?:,\s*(true|false))?"
+                                                                 r"(?:,\s*(0x[0-9A-Fa-f]+))?\}", words)]
+    # The first revision of each PDO order bit (result.hpp kOrdWords)
+    ord_revs = [(ord_bits[n], int(rv, 0)) for n, rv in re.findall(r"OrdWord\{kOrd(\w+),\s*(0x[0-9A-Fa-f]+)\}", res)]
     caps_pass = re.search(r"kCapsPass\s*=\s*" + _LIT, res).group(1)
     steps = {k: [int(x) for x in re.search(k + r"\[3\]\s*=\s*\{([^}]*)\}", plan).group(1).split(",")] for k in ("pps", "avs")}
     t = {
@@ -127,7 +132,7 @@ def load_tables():
         "caps_notes": [note_txt[n] for n in _enum_names(res, "CapsNote")],
         "chg_whys": [chg_txt[n] for n in _enum_names(res, "ChgWhy")],
         "caps_faults": [fault_txt[n] for n in _enum_names(sane, "CapsFault")],
-        "order_words": order_words, "order_ok": order_ok, "order_avs_pps": ord_bits["AvsPps"],
+        "order_words": order_words, "order_ok": order_ok, "order_avs_pps": ord_bits["AvsPps"], "order_revs": ord_revs,
         "caps_words": caps_words, "caps_pass": caps_pass, "caps_note": int(re.search(r"kCapsNote\s*=\s*0x([0-9A-Fa-f]+)", res).group(1), 16),
         "caps_no_sce": int(re.search(r"kCapsNoSce\s*=\s*(\d+)", res).group(1)),   # the flag bit: no SCEDB heard, every finding a note
         "steps": steps,   # plan.hpp step_mv: the step of class 0..2 per kind (class 3 = the slams)
@@ -261,7 +266,7 @@ def decode_section(b, detail=None):
     end_name = s["ends"][end]
     why_text = (_name(t["stops"], why) if end_name in ("cancelled", "fault") else
                 _name(t["starts"], why) if end_name == "refused" else None)
-    cells = []
+    cells, order_b, order_lo = [], None, 0
     for i, d in enumerate(s["cells"]):
         # a cell past an older record's: not measured (the firmware loads it as Skip, no data)
         code, fails, raw = struct.unpack_from("<BBh", b, SEC_HEADER + SEC_CELL * i) if i < n_wire else (t["verdicts"].index("skip") | t["skips"].index("no data") << 3, 0, 0)
@@ -277,9 +282,13 @@ def decode_section(b, detail=None):
         if detail is not None:
             cell.update(_detail_of(s, t, d, measured, detail, i))
             want = cell.pop("b")
+            if d["key"] == "pdo_order" and measured and cell["count"]:
+                order_b, order_lo = want or 0, cell["limit"][0]
             if d["key"] in t["caps_keys"] and cell["count"]:   # a caps rule's want rides in the detail's b
                 cell["value_text"] = cell_text(d["key"], d["unit"], value, want)
         cells.append(cell)
+    if detail is not None and order_b is not None:
+        rejudge(cells, claim_of(order_b, order_lo, 0, epr_seen(cells)), value="value", count="count")   # the header's claim in lo since the claim
     tally = {v: sum(1 for c in cells if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     return {"end": end_name, "why": why_text, "unconfirmed": bool(flags & 1), "tally": tally, "cells": cells,
             "detailed": detail is not None and any(c["count"] for c in cells)}
@@ -435,21 +444,189 @@ def caps_rev_index(rev):
     return 4 if rev >= 0x33 else 3 if rev in (0x32, 0) else 2 if rev == 0x31 else 1 if rev == 0x30 else 0
 
 
-def caps_split(key, bits, heard):
+def caps_fails(w, heard):
+    """result.hpp caps_fails: whether a word's finding fails at the revision heard (0 = no Revision answer: only a hard word fails)."""
+    if w["note"] or not w["rev"]:
+        return False
+    if w["hard"]:
+        return True
+    return bool(heard) and heard >= w["rev"] and (not w["until"] or heard <= w["until"])
+
+
+def _caps_judge(key, heard):
+    t = load_tables()
+    hard = notes = 0
+    for w in t["caps_words"]:
+        if w["key"] != key:
+            continue
+        if w["hard"]:
+            hard |= w["bit"]
+        elif w["bit"] != t["caps_no_sce"] and not caps_fails(w, heard):
+            notes |= w["bit"]
+    return hard, notes
+
+
+# result.hpp claim_loose: the caps words a run stored before the claim computed by the strictest rules: a note at a header claim there.
+CLAIM_LOOSE = {"pdp_fixed": 1, "pdp_pps": 2 | 128 | 256}
+
+
+def word_fail_bits(key, bits, heard, legacy=False):
+    """result.hpp word_fail_bits: the finding bits of a word check (the PDO order, a caps rule) that fail at the revision claimed; claim 0
+    (not known): the R2.0 .. R3.1 order rules still fail; legacy: a header claim on a run from before it (CLAIM_LOOSE stay notes).
+    tests/fixtures/pdspec/word_verdicts.tsv locks it to the engine."""
+    t = load_tables()
+    if key == "pdo_order":
+        return bits & sum(b for b, rv in t["order_revs"] if rv <= (heard or 0x31))
+    if key not in t["caps_keys"]:
+        return 0
+    hard, notes = _caps_judge(key, heard)
+    nosce = t["caps_no_sce"]
+    loose = CLAIM_LOOSE.get(key, 0) if legacy else 0
+    return bits & (hard | (0 if bits & nosce else ~(notes | nosce | loose)))
+
+
+def _order_cell(checks):
+    c = next((c for c in checks if c["key"] == "pdo_order"), None)
+    measured = c and c.get("verdict") not in ("pending", "skip") and (c.get("n") or c.get("count"))
+    return c if measured else None
+
+
+def heard_of(checks):
+    """The revision the source reported (its Revision answer): the PdoOrder cell's b; 0 = none; None = no order cell measured (the
+    run's revision is not known: its word cells stay as kept)."""
+    c = _order_cell(checks)
+    return (c.get("b") or 0) if c else None
+
+
+def claim_of(b, lo, meta, epr=False):
+    """result.hpp claim_of: the revision the source claims, its Revision answer (order cell b), else its header (order cell lo since the
+    claim, else the record's revision byte: a run from before it, legacy), raised to R3.1 by an EPR list (epr, or lo's 0x100).
+    {code, from: revision | header | epr | none, header, legacy, answer}."""
+    h0 = lo & ~0x100 if lo >= 0 else -1
+    ok = 0 <= lo < 0x200 and (h0 in (0x20, 0x30) or (h0 == 0 and lo != 0))   # a claim's lo only
+    hl = h0 if ok else 0
+    epr = bool(epr) or (ok and bool(lo & 0x100))
+    if b:
+        c = {"code": b, "from": "revision", "header": hl, "legacy": False, "answer": b}
+    elif hl:
+        c = {"code": hl, "from": "header", "header": hl, "legacy": False, "answer": 0}
+    else:
+        h = 0 if ok else 0x30 if meta >= 0x30 else 0x20 if meta >= 0x20 else 0   # no answer kept: the byte is the header's claim
+        c = ({"code": h, "from": "header", "header": h, "legacy": True, "answer": 0} if h
+             else {"code": 0, "from": "none", "header": 0, "legacy": False, "answer": 0})
+    if epr and c["code"] < 0x31:
+        c["code"], c["from"] = 0x31, "epr"
+    return c
+
+
+def epr_seen(checks):
+    """result.hpp epr_check: an EPR check measured (the EPR caps rule, EPR keep-alive, the EPR AVS walk)."""
+    return any((c["key"] in ("pdp_epr", "epr_keepalive") or c["key"].startswith("eavs_")) and c["verdict"] not in ("skip", "pending")
+               for c in checks)
+
+
+def claim(checks, revision=0):
+    """A run's claim from its order cell, its revision byte (meta revision) and its EPR checks; None = no order cell measured."""
+    c = _order_cell(checks)
+    if not c:
+        return None
+    return claim_of(c.get("b") or 0, c.get("lo") or 0, revision or 0, epr_seen(checks))
+
+
+def rejudge(checks, cl=None, value="worst", count="n"):
+    """The word checks judged again from their bits and the revision claimed (result.hpp word_verdict), as the K2 does when it reads a
+    stored run: a re-tag of the rule tables needs no re-run. cl: a claim (claim_of), or the record's revision byte (an int; None or 0 =
+    none kept). A cell without its detail (count 0) stays as kept. Returns the claim (None: not known, nothing judged again)."""
+    if cl is None or isinstance(cl, int):
+        cl = claim(checks, cl or 0)
+    if cl is None:
+        return None
+    for c in checks:
+        if c["key"] != "pdo_order" and c["key"] not in load_tables()["caps_keys"]:
+            continue
+        if c["verdict"] not in ("pass", "fail", "unverified") or not c.get(count) or c.get(value) is None or c[value] >= NEVER:
+            continue
+        bits = int(c[value])
+        c["verdict"] = "fail" if word_fail_bits(c["key"], bits, cl["code"], cl["legacy"]) else "unverified" if bits else "pass"
+        c["fails"] = 1 if c["verdict"] == "fail" else 0
+        if "penalty" in c:
+            c["penalty"] = c["weight"] * c["fails"]
+    return cl
+
+
+def _rev_name(code):
+    return f"R{code >> 4}.{code & 15}"
+
+
+def claim_sum(checks, cl, value="worst", count="n"):
+    """The revision-claim line (k2proto.js pdSpecClaimSum): the rules of the claimed revision and the ones before it the run missed (the
+    fail bits of its word checks), the first named; a run with the PDP rules skipped says they were not judged. None: no claim."""
+    if not cl or not cl["code"]:
+        return None
+    t = load_tables()
+    out = {"code": cl["code"], "from": cl["from"], "header": cl["header"], "legacy": bool(cl["legacy"]),
+           "disagree": cl["from"] == "revision" and bool(cl["header"]) and (cl["header"] >> 4) != (cl["code"] >> 4),
+           "missed": 0, "first": None, "first_key": None, "first_bit": 0, "caps_judged": 0, "caps_skip": None}
+    by_key = {c["key"]: c for c in checks}
+    for key in ("pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"):   # the K2's Caps cells (kToolOrder)
+        c = by_key.get(key)
+        if c is None:
+            continue
+        if c["verdict"] == "skip":
+            if key == "pdp_fixed":
+                out["caps_skip"] = c.get("skip") or "skipped"
+            continue
+        v = c.get(value)
+        if c["verdict"] not in ("pass", "fail", "unverified") or not c.get(count) or v is None or v >= NEVER:
+            continue
+        v = int(v)
+        if key != "pdo_order":
+            out["caps_judged"] += 1
+        f = word_fail_bits(key, v, cl["code"], cl["legacy"])
+        b = 1
+        while b <= f:
+            if f & b:
+                out["missed"] += 1
+                if out["first"] is None:
+                    out["first_key"], out["first_bit"] = key, b
+                    if key == "pdo_order":
+                        txt = order_text(b)
+                    elif b == v & -v:
+                        txt = caps_text(key, b, c.get("b"))
+                    else:
+                        w = next((w for w in t["caps_words"] if w["key"] == key and w["bit"] == b), None)
+                        txt = w["text"].replace("#", "?" + w["unit"], 1) if w else "?"   # its value is the lowest bit's: the unit only
+                    out["first"] = f"{c.get('label', key)}: {txt}"
+            b <<= 1
+    rv = _rev_name(cl["code"])
+    out["verdict"] = "fail" if out["missed"] else "pass"
+    said = (f"Revision says {_rev_name(cl['answer'])}" if cl.get("answer") else f"header says {_rev_name(cl['header'])}" if cl["header"] else "")
+    src = ((f" (Revision; header says {_rev_name(cl['header'])})" if out["disagree"] else " (Revision)") if cl["from"] == "revision"
+           else f" (EPR{'; ' + said if said else ''})" if cl["from"] == "epr" else " (header)")
+    out["head"] = f"Claims {rv}{src}"
+    if out["missed"]:
+        out["body"] = f"{out['missed']} of {rv}'s rules missed, first: {out['first']}"
+    elif out["caps_judged"] or not out["caps_skip"]:
+        out["body"] = f"meets {rv}"
+    else:
+        out["body"] = f"meets {rv} on PDO order; PDP rules not judged ({out['caps_skip']})"
+    out["text"] = f"{out['head']}: {out['body']}"
+    return out
+
+
+def caps_split(key, bits, heard, legacy=False):
     """result.hpp caps_split: the findings a caps check's value names, by family: (fail mask, note mask), bit i = CAPS_FAMS[i].
-    heard = the source's PD revision (major << 4 | minor, 0 = none heard). A finding is a fail when its word is hard (a Shall since
-    R2.0) or its revision was reached, else a note; a family with both reads fail. The NoSce flag names no finding."""
+    heard = the source's PD revision (major << 4 | minor, 0 = none heard). A finding is a fail when its word fails at that revision
+    (caps_fails), else a note; a family with both reads fail. The NoSce flag names no finding."""
     t = load_tables()
     if bits & t["caps_no_sce"]:
         return 0, 0
-    words = [w for w in t["caps_words"] if w["key"] == key]
-    soft = sum(w["bit"] for w in words if (not w["rev"] or w["note"]) and w["bit"] != t["caps_no_sce"])
-    hard = sum(w["bit"] for w in words if w["rev"] and w["rev"] <= 0x20 and not w["note"])
-    notes = soft | sum(w["bit"] for w in words if not (w["rev"] and w["rev"] <= 0x20 and not w["note"]) and w["rev"]
-                       and not (heard and heard >= w["rev"]))
+    hard, notes = _caps_judge(key, heard)
+    if legacy:
+        notes |= CLAIM_LOOSE.get(key, 0)
     fail = note = 0
-    for w in words:
-        if not bits & w["bit"]:
+    for w in t["caps_words"]:
+        if w["key"] != key or not bits & w["bit"]:
             continue
         f = 1 << caps_rev_index(w["rev"])
         if hard & w["bit"] or not notes & w["bit"]:
@@ -459,13 +636,15 @@ def caps_split(key, bits, heard):
     return fail, note & ~fail
 
 
-def caps_families(checks, meta):
+def caps_families(checks, meta, cl=None):
     """The caps findings of a decoded run by the PD revision their rule comes from: the PDO order apart ("Caps order"), then one entry per
     revision R2.0 .. R3.3: key, name, fail / notes (the checks with a failing / a note finding in it), selected (the run asked for it),
     worst (the first failing check's finding in it). Derived from the cells' finding bits and the source's revision (meta), as the K2's own
     Detail rows are; tests/fixtures/pdspec/caps_families.tsv locks it to the engine (result.hpp caps_split)."""
     t = load_tables()
-    heard = (meta or {}).get("revision") or 0
+    if cl is None:
+        cl = claim(checks, (meta or {}).get("revision") or 0)
+    heard, legacy = (cl["code"], cl["legacy"]) if cl else (0, False)   # the claim, as the K2 judges
     mask = (meta or {}).get("families") or 0
     out = [{"key": "order", "name": "Caps order", "fail": 0, "notes": 0, "selected": True, "worst": None}]
     out += [{"key": k, "name": n, "fail": 0, "notes": 0, "selected": not mask & FAM_NEW or bool(mask >> (8 + i) & 1), "worst": None}
@@ -480,7 +659,7 @@ def caps_families(checks, meta):
             f, nt = (1, 0) if c["verdict"] == "fail" else (0, 1)   # a pass or unverified cell with a finding is a note
             fam = [(out[0], f, nt)]
         else:
-            f, nt = caps_split(key, bits, heard)
+            f, nt = caps_split(key, bits, heard, legacy)
             if c["verdict"] == "fail" and not f:   # the cell is the authority: a fail the rule words do not explain sits with its first word
                 w = next((w for w in t["caps_words"] if w["key"] == key and bits & w["bit"]), None)
                 f, nt = 1 << caps_rev_index(w["rev"] if w else 0x32), 0
@@ -610,13 +789,19 @@ def decode_blob(b):
     if version >= 3 and len(b) >= end + FP_BYTES + PROV_BYTES:
         import report_card
         prov = report_card.decode_prov(b[end + FP_BYTES:end + FP_BYTES + PROV_BYTES])
+    if version >= 2:   # the word checks at today's rule tables (rejudge); the score follows their penalties
+        words = lambda: sum(c["penalty"] for c in checks if c["key"] == "pdo_order" or c["key"] in t["caps_keys"])
+        was = words()
+        cl = rejudge(checks, (meta or {}).get("revision") or 0)
+        score = max(0, min(0xFFFF, score - was + words()))
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
     return {"version": version, "caps_change": caps_change, "fp": fp, "fw": prov["fw"] if prov else None,
             "cable_seen": prov["cable_seen"] if prov else None, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
             "elapsed_s": elapsed_s, "release_unconfirmed": bool(flags & 1), "caps_note": caps_note, "full20": bool(opts & 1),
             "tally": tally, "checks": checks, "timers": timers, "transitions": trans, "pps": pps, "passes": passes, "meta": meta,
             "groups": group_summary(checks) if version >= 3 else None,
-            "caps_families": caps_families(checks, meta) if version >= 3 else None}
+            "caps_families": caps_families(checks, meta, cl) if version >= 3 else None,
+            "claim": claim_sum(checks, cl) if version >= 2 else None}
 
 
 def _leb(b, o):
@@ -699,9 +884,10 @@ def decode_tool_record(rec):
         raise ValueError(f"PD Spec record has {len(b) - o} bytes past its cells")
     meta = {"families": fams, "families_text": fam_mask_text(fams), "cable": cid, "cable_ma": ma50 * 50, "cable_mv": mv1000 * 1000,
             "cable_text": cable_text(cid, ma50, mv1000), "revision": rev, "revision_text": rev_text(rev), "notes": notes}
+    cl = rejudge(checks, rev)
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     d = {"version": ver, "end": end_name, "why": why_text, "unconfirmed": bool(endb & 0x80), "tally": tally, "checks": checks,
-         "meta": meta, "groups": group_summary(checks), "caps_families": caps_families(checks, meta)}
+         "meta": meta, "groups": group_summary(checks), "caps_families": caps_families(checks, meta, cl), "claim": claim_sum(checks, cl)}
     d["text"] = render_record_text(d)
     return d
 
@@ -752,7 +938,9 @@ def note_text(key, bits):
         return "no SCE answer: the PDP of the PDOs is a bound"
     if w is not None and (not w["rev"] or w["note"]):
         return "a note at every revision"
-    rev = w["rev"] if w is not None else 0x32
+    if w is not None and w["until"]:   # a rule a later revision replaced
+        return f"a fail on PD R{w['rev'] >> 4}.{w['rev'] & 15}-{w['until'] >> 4}.{w['until'] & 15}"
+    rev = w["rev"] if w is not None else next((rv for b, rv in t["order_revs"] if (bits or 0) & b), 0x32)
     return f"a fail from PD R{rev >> 4}.{rev & 15} on"
 
 
@@ -771,7 +959,7 @@ def cell_text(key, unit, v, b=None):
 
 def fmt_limit(c):
     if c.get("key") == "pdo_order":   # the limit is the rule set (spectext::detail_value): AVS after PPS fails from PD R3.2 on
-        return "AVS: fail if R3.2" if c["hi"] else "spec order"
+        return "later rules: note" if c["hi"] else "spec order"   # hi: findings above the claim, notes
     if c.get("key") in load_tables()["caps_keys"]:   # the PDP the rules used and its source (caps_meas lo: watts, 0x100 = the SCEDB, 0x200 = none heard)
         return f"PDP {int(c['lo']) & 0xFF}W, " + ("no SCE" if int(c["lo"]) & 0x200 else "ext" if int(c["lo"]) & 0x100 else "PDOs")
     u, lo, hi = c["unit"], c["lo"], c["hi"]
@@ -824,6 +1012,8 @@ def render_record_text(d):
     lines = [f"PD Spec run {d['end']}" + (f" ({d['why']})" if d["why"] else "") + (", return to 5 V not confirmed" if d["unconfirmed"] else ""),
              f"score {pen} (0 = ideal)  pass {tl['pass']}  fail {tl['fail']}  skip {tl['skip']}  unverified {tl['unverified']}",
              f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}"]
+    if d.get("claim"):
+        lines.append(d["claim"]["text"])
     for g in d["groups"]:
         w = g["worst"]
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
@@ -864,6 +1054,8 @@ def render_text(r):
     m = r.get("meta")
     if m:
         lines.append(f"families: {m['families_text']}; cable: {m['cable_text']}; source revision: {m['revision_text']}; notes {m['notes']}")
+    if r.get("claim"):
+        lines.append(r["claim"]["text"])
     for g in r.get("groups") or []:
         w = g["worst"]
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"

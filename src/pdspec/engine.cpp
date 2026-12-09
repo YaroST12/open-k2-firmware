@@ -978,6 +978,13 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
     }
 }
 
+bool Engine::epr_heard() const {
+    CapsIn in;
+    in.caps = &env_->caps();
+    in.epr = env_->epr_list();
+    return epr_caps_seen(in);
+}
+
 CapsRules Engine::caps_rules_now() {
     CapsIn in;
     in.caps = &env_->caps();
@@ -988,17 +995,17 @@ CapsRules Engine::caps_rules_now() {
     in.cable_id = cable_.id;
     in.cable_ma = cable_.max_ma;
     in.cable_epr = cable_.epr();
-    in.rev = env_->source_revision();
+    in.rev = claim_rev(env_->source_revision(), header_claim(env_->caps().spec_rev), epr_caps_seen(in));
     in.skedb = env_->caps_after_skedb();
     in.sce_lost = sce_tried_ && !env_->sce_heard();
     for (std::size_t i = 0; i < kCapsChecks; ++i)
-        in.sel[i] = static_cast<std::uint8_t>(caps_sel_bits(static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i), mask_));
+        in.sel[i] = static_cast<std::uint16_t>(caps_sel_bits(static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i), mask_));
     return caps_rules(in);
 }
 
 void Engine::judge_order() {
     const pd::Revision rev = env_->source_revision();
-    heard_rev_ = rev.valid ? static_cast<std::uint8_t>(rev.rev_major << 4 | (rev.rev_minor & 15)) : env_->caps().spec_rev >= 2 ? 0x30 : env_->caps().spec_rev == 1 ? 0x20 : 0;
+    heard_rev_ = rev.valid ? static_cast<std::uint8_t>(rev.rev_major << 4 | (rev.rev_minor & 15)) : header_claim(env_->caps().spec_rev);
     // R3.3 relaxed the EPR layout: judged again on that answer (only then, and only while the caps still hold).
     if (rev_at_least(rev, 0x33) && env_->caps().valid) order_ = pdo_order(env_->caps(), env_->epr_list(), true);
     if (!(mask_ & kFamCaps)) {   // no revision's rules selected
@@ -1006,14 +1013,17 @@ void Engine::judge_order() {
         for (std::size_t i = 0; i < kCapsChecks; ++i) skip(static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i), Skip::NotSelected);
         return;
     }
-    meas(Check::PdoOrder, order_meas(order_, rev));
+    const std::uint8_t header = header_claim(env_->caps().spec_rev);
+    const bool epr = epr_heard();
+    meas(Check::PdoOrder, order_meas(order_, rev, header, epr));
+    const pd::Revision claim = claim_rev(rev, header, epr);
     CapsRules r = caps_rules_now();
     for (std::size_t i = 0; i < kCapsChecks; ++i) {
         const Check c = static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i);
         const std::int32_t sel = caps_sel_bits(c, mask_);
         if (!sel) skip(c, Skip::NotSelected);
         else if (r.f[i].skip != Skip::None) skip(c, r.f[i].skip);
-        else meas(c, caps_meas(r, i, rev));
+        else meas(c, caps_meas(r, i, claim));
     }
 }
 

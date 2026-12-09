@@ -2443,18 +2443,24 @@ var K2Proto = (function () {
     return PDSPEC_ORDER_OK;
   }
   // The caps power rules' findings (result.hpp kCapsWords): [key, bit, unit of '#' (b: V whole volts, A 50 mA steps, W whole watts;
-  // "" = no '#'), text, the first PD revision it fails on (major << 4 | minor; 0 = never, a note)]; the lowest set bit names the
-  // value, none reads PDSPEC_CAPS_PASS.
+  // "" = no '#'), text, the first PD revision it fails on (major << 4 | minor; 0 = never, a note), note (a note at every revision), hard
+  // (a fail at every revision: the cable), until (the last revision it fails on, a rule a later one replaced; 0 = none)]; the lowest
+  // set bit names the value, none reads PDSPEC_CAPS_PASS. docs/PD_SPEC_RULES.md lists the spec sections.
   var PDSPEC_CAPS_WORDS = [
-    ["pdp_fixed", 1, "V", "no # fixed", 0x32], ["pdp_fixed", 2, "A", "needs #", 0x32], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
-    ["pdp_fixed", 8, "V", "# out of spec", 0x32, true], ["pdp_fixed", 16, "", "no SCE", 0], ["pdp_fixed", 32, "A", "# over cable", 0x20],
+    ["pdp_fixed", 1, "V", "no # fixed", 0x20], ["pdp_fixed", 2, "A", "needs #", 0x20], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
+    ["pdp_fixed", 8, "V", "# out of spec", 0x32, true], ["pdp_fixed", 16, "", "no SCE", 0], ["pdp_fixed", 32, "A", "# over cable", 0x20, false, true],
+    ["pdp_fixed", 64, "A", "# over PDP", 0x20], ["pdp_fixed", 128, "V", "# W > next V", 0x32],
     ["pdp_avs", 1, "", "no 15V fixed", 0x32], ["pdp_avs", 2, "V", "max V want #", 0x32], ["pdp_avs", 4, "A", "9-15V want #", 0x32],
-    ["pdp_avs", 8, "A", "15-20V want #", 0x32], ["pdp_avs", 16, "", "no SCE", 0], ["pdp_avs", 32, "A", "# over cable", 0x20],
-    ["pdp_pps", 1, "V", "# Prog barred", 0x32], ["pdp_pps", 2, "A", "needs #", 0x32], ["pdp_pps", 4, "", "no SPR AVS", 0x33],
-    ["pdp_pps", 8, "", "no AVS yet", 0], ["pdp_pps", 16, "", "no SCE", 0], ["pdp_pps", 32, "", "9V out of spec", 0x32, true], ["pdp_pps", 64, "A", "# over cable", 0x20],
-    ["pdp_epr", 1, "", "no 20V fixed", 0x32], ["pdp_epr", 2, "", "20V fixed want 5A", 0x32], ["pdp_epr", 4, "", "no 20V Prog", 0x32],
-    ["pdp_epr", 8, "W", "AVS PDP want #", 0x32], ["pdp_epr", 16, "", "no SCE", 0],
-    ["pdp_epr", 32, "", "EPR, 3A cable", 0x32, true], ["pdp_epr", 64, "A", "# over cable", 0x20]];
+    ["pdp_avs", 8, "A", "15-20V want #", 0x32], ["pdp_avs", 16, "", "no SCE", 0], ["pdp_avs", 32, "A", "# over cable", 0x20, false, true],
+    ["pdp_pps", 1, "V", "# Prog barred", 0x32], ["pdp_pps", 2, "A", "needs #", 0x30], ["pdp_pps", 4, "", "no SPR AVS", 0x33],
+    ["pdp_pps", 8, "", "no AVS yet", 0], ["pdp_pps", 16, "", "no SCE", 0], ["pdp_pps", 32, "", "9V out of spec", 0x32, true],
+    ["pdp_pps", 64, "A", "# over cable", 0x20, false, true], ["pdp_pps", 128, "A", "Prog want #", 0x30, false, false, 0x31],
+    ["pdp_pps", 256, "V", "no # Prog", 0x30],
+    ["pdp_epr", 1, "", "no 20V fixed", 0x31], ["pdp_epr", 2, "", "20V fixed want 5A", 0x31], ["pdp_epr", 4, "", "no 20V Prog", 0x32],
+    ["pdp_epr", 8, "W", "AVS PDP want #", 0x31], ["pdp_epr", 16, "", "no SCE", 0],
+    ["pdp_epr", 32, "", "EPR, 3A cable", 0x32, true], ["pdp_epr", 64, "A", "# over cable", 0x20, false, true], ["pdp_epr", 128, "V", "# EPR barred", 0x31]];
+  // The first PD revision each PDO order finding fails on (result.hpp kOrdWords): [bit, rev].
+  var PDSPEC_ORDER_REVS = [[2, 0x20], [4, 0x20], [8, 0x20], [16, 0x20], [32, 0x31], [1, 0x32]];
   var PDSPEC_CAPS_PASS = "fits PDP";
   var PDSPEC_CAPS_KEYS = { pdp_fixed: 1, pdp_avs: 1, pdp_pps: 1, pdp_epr: 1 };
   // A caps rule's finding in the K2's words (spectext::put_word); b undefined: the want is not known ("?").
@@ -2470,8 +2476,10 @@ var K2Proto = (function () {
     var w = PDSPEC_CAPS_WORDS.filter(function (x) { return x[0] === key && (bits & x[1]); })[0];
     if (PDSPEC_CAPS_KEYS[key] && (bits & 16)) return "no SCE answer: the PDP of the PDOs is a bound";
     if (w && (w[4] === 0 || w[5])) return "a note at every revision";
-    var rev = w ? w[4] : 0x32;
-    return "a fail from PD R" + (rev >> 4) + "." + (rev & 15) + " on";
+    var rv = function (r) { return (r >> 4) + "." + (r & 15); };
+    if (w && w[7]) return "a fail on PD R" + rv(w[4]) + "-" + rv(w[7]);   // a rule a later revision replaced
+    var o = PDSPEC_ORDER_REVS.filter(function (x) { return bits & x[0]; })[0];
+    return "a fail from PD R" + rv(w ? w[4] : o ? o[1] : 0x32) + " on";
   }
   // The checks that read in words: the PDO order and the caps power rules (pdspec::word_check).
   function pdSpecWordCheck(key) { return key === "pdo_order" || !!PDSPEC_CAPS_KEYS[key]; }
@@ -2490,26 +2498,290 @@ var K2Proto = (function () {
   var PDSPEC_CAPS_FAMS = [["r20", "Caps R2.0"], ["r30", "Caps R3.0"], ["r31", "Caps R3.1"], ["r32", "Caps R3.2"], ["r33", "Caps R3.3"]];
   var PDSPEC_CAPS_NO_SCE = 16;
   function pdSpecCapsRevIndex(rev) { return rev >= 0x33 ? 4 : rev === 0x32 || rev === 0 ? 3 : rev === 0x31 ? 2 : rev === 0x30 ? 1 : 0; }
-  function pdSpecCapsSplit(key, bits, heard) {
-    if (bits & PDSPEC_CAPS_NO_SCE) return { fail: 0, note: 0 };
-    var words = PDSPEC_CAPS_WORDS.filter(function (w) { return w[0] === key; }), hard = 0, notes = 0, fail = 0, note = 0;
-    words.forEach(function (w) {
-      var isHard = w[4] && w[4] <= 0x20 && !w[5];
-      if (isHard) hard |= w[1];
-      else if ((!w[4] || w[5]) && w[1] !== PDSPEC_CAPS_NO_SCE) notes |= w[1];
-      else if (w[4] && !(heard && heard >= w[4])) notes |= w[1];
+  // result.hpp caps_fails: whether a caps word's finding fails at the revision heard (0 = no Revision answer: only a hard word fails).
+  function pdSpecCapsFails(w, heard) {
+    if (w[5] || !w[4]) return false;
+    if (w[6]) return true;
+    return !!heard && heard >= w[4] && (!w[7] || heard <= w[7]);
+  }
+  function pdSpecCapsJudge(key, heard) {
+    var hard = 0, notes = 0;
+    PDSPEC_CAPS_WORDS.forEach(function (w) {
+      if (w[0] !== key) return;
+      if (w[6]) hard |= w[1];
+      else if (w[1] !== PDSPEC_CAPS_NO_SCE && !pdSpecCapsFails(w, heard)) notes |= w[1];
     });
-    words.forEach(function (w) {
-      if (!(bits & w[1])) return;
+    return { hard: hard, notes: notes };
+  }
+  // result.hpp claim_loose: the caps words a run stored before the claim computed by the strictest rules; a note at a header claim there.
+  var PDSPEC_CLAIM_LOOSE = { pdp_fixed: 1, pdp_pps: 2 | 128 | 256 };
+  // result.hpp word_fail_bits: the finding bits of a word check that fail at the revision claimed (tests/fixtures/pdspec/word_verdicts.tsv
+  // locks it to the engine); claim 0 (not known): the order rules up to R3.1 still fail; legacy: a header claim on a run from before it.
+  function pdSpecWordFailBits(key, bits, heard, legacy) {
+    if (key === "pdo_order") return bits & PDSPEC_ORDER_REVS.reduce(function (m, x) { return x[1] <= (heard || 0x31) ? m | x[0] : m; }, 0);
+    if (!PDSPEC_CAPS_KEYS[key]) return 0;
+    var j = pdSpecCapsJudge(key, heard);
+    return bits & (j.hard | ((bits & PDSPEC_CAPS_NO_SCE) ? 0 : ~(j.notes | PDSPEC_CAPS_NO_SCE | (legacy ? PDSPEC_CLAIM_LOOSE[key] || 0 : 0))));
+  }
+  function pdSpecOrderCell(checks) {
+    var c = (checks || []).filter(function (x) { return x.key === "pdo_order"; })[0];
+    return c && c.verdict !== "pending" && c.verdict !== "skip" && (c.n || c.count) ? c : null;
+  }
+  // The revision the source answered (its Revision message): the PdoOrder cell's b; 0 = none; null = no order cell measured (the run's
+  // revision is not known: its word cells stay as kept).
+  function pdSpecHeard(checks) {
+    var c = pdSpecOrderCell(checks);
+    return c ? c.b || 0 : null;
+  }
+  // result.hpp claim_of: the revision the source claims, its Revision answer (order cell b), else its header (order cell lo since the
+  // claim, else the record's revision byte: a run from before it, legacy). {code, from: "revision" | "header" | "none", header, legacy}.
+  // epr: an EPR check measured (pdSpecEprSeen); it raises the claim to R3.1 (result.hpp kClaimEpr in lo says the same on new runs).
+  function pdSpecClaimOf(b, lo, meta, epr) {
+    var h0 = lo & ~0x100, ok = lo >= 0 && lo < 0x200 && (h0 === 0x20 || h0 === 0x30 || (h0 === 0 && lo !== 0));   // a claim's lo only
+    var hl = ok ? h0 : 0, c;
+    epr = !!epr || (ok && (lo & 0x100) !== 0);
+    if (b) c = { code: b, from: "revision", header: hl, legacy: false, answer: b };
+    else if (hl) c = { code: hl, from: "header", header: hl, legacy: false, answer: 0 };
+    else {
+      var h = ok ? 0 : meta >= 0x30 ? 0x30 : meta >= 0x20 ? 0x20 : 0;   // no answer kept: the byte is the header's claim
+      c = h ? { code: h, from: "header", header: h, legacy: true, answer: 0 } : { code: 0, from: "none", header: 0, legacy: false, answer: 0 };
+    }
+    if (epr && c.code < 0x31) { c.code = 0x31; c.from = "epr"; }
+    return c;
+  }
+  // An EPR check measured (result.hpp epr_check): the EPR caps rule, EPR keep-alive, the EPR AVS walk.
+  function pdSpecEprSeen(checks) {
+    return (checks || []).some(function (c) {
+      return (c.key === "pdp_epr" || c.key === "epr_keepalive" || /^eavs_/.test(c.key)) && c.verdict !== "skip" && c.verdict !== "pending";
+    });
+  }
+  // A run's claim from its order cell, its revision byte (meta.revision) and its EPR checks; null = no order cell measured.
+  function pdSpecClaim(checks, revision) {
+    var c = pdSpecOrderCell(checks);
+    return c ? pdSpecClaimOf(c.b || 0, c.lo || 0, revision || 0, pdSpecEprSeen(checks)) : null;
+  }
+  // The word checks judged again from their bits and the revision claimed (result.hpp word_verdict), as the K2 does when it reads a
+  // stored run: a re-tag of the rule tables needs no re-run. claim: a pdSpecClaim, or the record's revision byte (a number, 0 = none
+  // kept). value / count: the cell's fields (a decoded blob: worst / n). Returns the claim (null: not known, nothing judged again).
+  function pdSpecRejudge(checks, claim, value, count) {
+    value = value || "worst"; count = count || "n";
+    if (claim === undefined || typeof claim === "number") claim = pdSpecClaim(checks, claim || 0);
+    if (!claim) return null;
+    checks.forEach(function (c) {
+      if (!pdSpecWordCheck(c.key) || (c.verdict !== "pass" && c.verdict !== "fail" && c.verdict !== "unverified")) return;
+      var v = c[value];
+      if (!c[count] || v === null || v === undefined || v >= PDSPEC_NEVER) return;
+      c.verdict = pdSpecWordFailBits(c.key, v, claim.code, claim.legacy) ? "fail" : v ? "unverified" : "pass";
+      c.fails = c.verdict === "fail" ? 1 : 0;
+      if (c.penalty !== undefined) c.penalty = (c.weight || 0) * c.fails;
+    });
+    return claim;
+  }
+  // The fixed set and PPS caps rules (src/pdspec/caps_rules.cpp fixed_set / pps, locked by tests/fixtures/pdspec/caps_lists.tsv) over a
+  // stored list's raw words: o = {pdp_w: the SCEDB's PDP W (0 = none), cable5, heard}. -> {fixed: {bits, a, b}, pps: {bits, a, b, skip}}.
+  // A stored run's list is judged again with it, so the rules added since the run show on its page.
+  function pdSpecCapsRules(raws, o) {
+    var pdos = [], n = Math.min(raws.length, 7);
+    for (var i = 0; i < n; i++) {
+      var r = raws[i] >>> 0, t = r >>> 30, d = { raw: r, type: "other", max_mv: 0, max_ma: 0, max_mw: 0 };
+      if (t === 0) { d.type = "fixed"; d.max_mv = ((r >>> 10) & 0x3FF) * 50; d.max_ma = (r & 0x3FF) * 10; d.max_mw = Math.floor(d.max_mv * d.max_ma / 1000); }
+      else if (t === 3 && ((r >>> 28) & 3) === 0) { d.type = "pps"; d.max_mv = ((r >>> 17) & 0xFF) * 100; d.max_ma = (r & 0x7F) * 50; }
+      else if (t === 3) d.type = "avs";
+      if (!r || (d.type === "fixed" && d.max_mv > 20000) || (d.type === "avs" && (r >>> 28) === 0xD)) break;   // spr_count
+      pdos.push(d);
+    }
+    var k = pdos.length, heard = o.heard || 0, cable5 = !!o.cable5, pdpW = o.pdp_w || 0;
+    var maxFixed = pdos.reduce(function (m, d) { return d.type === "fixed" && d.max_mv <= 20000 && d.max_mw > m ? d.max_mw : m; }, 0);
+    var pmax = Math.min(pdpW ? pdpW * 1000 : maxFixed, 100000), present = Math.min(Math.min(maxFixed, 100000), pmax);
+    var r33 = heard >= 0x33, r30 = heard === 0x30, pre32 = !!heard && heard < 0x32, eprSrc = k > 0 && pdos[0].type === "fixed" && !!((pdos[0].raw >>> 23) & 1);
+    var pdpExt = pdpW ? Math.min(pdpW, 100) : 0;
+    var amps50 = function (ma) { return Math.min(Math.floor((ma + 25) / 50), 255); };
+    var hit = function (f, bit, pos, b) {
+      if (!f.bits || bit < (f.bits & -f.bits)) { f.a = pos; f.b = Math.min(b, 255); }
+      f.bits |= bit;
+    };
+    var findFixed = function (mv) { for (var i = 0; i < k; i++) if (pdos[i].type === "fixed" && pdos[i].max_mv === mv) return i; return -1; };
+    var REQ_MV = [5000, 9000, 15000, 20000], REQ_ABOVE = [0, 15000, 27000, 45000];
+    var fx = { bits: 0, a: 0, b: 0 }, top = 5000, j, i2, d2;
+    for (j = 0; j < 4; j++) {
+      var req = (pre32 ? present : pmax) > REQ_ABOVE[j];
+      if (req) top = REQ_MV[j];
+      var at = findFixed(REQ_MV[j]);
+      if (at < 0) {
+        if (req && (j === 0 || present > 15000) && !(r33 && j >= 2 && present <= 27000)) hit(fx, 1, 0, REQ_MV[j] / 1000);
+        continue;
+      }
+      if (!req) continue;
+      var cap = j === 3 && cable5 && !eprSrc ? 5000 : 3000;
+      var want = Math.min(Math.floor(Math.floor(present / (REQ_MV[j] / 1000)) / 10) * 10, cap);
+      if (pdos[at].max_ma < want) hit(fx, 2, at + 1, amps50(want));
+    }
+    for (i2 = 1; i2 < k; i2++) {
+      d2 = pdos[i2];
+      if (d2.type !== "fixed" || d2.max_mv > 20000) continue;
+      var bit = !eprSrc && d2.max_mv <= 9000 && d2.max_mv <= top ? 0 : 8;
+      for (j = 0; j < 4; j++) if (d2.max_mv === REQ_MV[j]) bit = pmax > REQ_ABOVE[j] ? 0 : 4;
+      if (bit) hit(fx, bit, i2 + 1, Math.floor((d2.max_mv + 500) / 1000));
+    }
+    for (i2 = 0; i2 < k; i2++) {
+      d2 = pdos[i2];
+      if (d2.type !== "fixed" || d2.max_mv > 20000 || !d2.max_mv) continue;
+      var step = d2.max_mv * 10, capMa = Math.floor((pdpExt * 1000000 + step - 1) / step) * 10;
+      if (pdpExt && d2.max_ma > capMa) hit(fx, 64, i2 + 1, amps50(capMa));
+      for (j = i2 + 1; j < k; j++) {
+        var h = pdos[j];
+        if (h.type === "fixed" && h.max_mv > d2.max_mv && h.max_mv <= 20000 && d2.max_mw > h.max_mw + Math.floor((d2.max_mv + h.max_mv) / 100)) {
+          hit(fx, 128, i2 + 1, Math.floor((d2.max_mv + 500) / 1000));
+          break;
+        }
+      }
+    }
+    var pp = { bits: 0, a: 0, b: 0, skip: false }, any = false;
+    var avs = pdos.some(function (d) { return d.type === "avs" && (d.raw >>> 28) === 0xE; });
+    var bounds = function (v, div, pdp) {
+      var rd = Math.floor(Math.floor(pdp / v) / 50) * 50;
+      if (div) return { lo: rd > 3000 && !cable5 ? 3000 : rd, hi: rd };
+      return { lo: 3000, hi: cable5 ? Math.max(rd, 3000) : 3000 };
+    };
+    for (i2 = 0; i2 < k; i2++) {
+      d2 = pdos[i2];
+      if (d2.type !== "pps") continue;
+      any = true;
+      var v = d2.max_mv <= 11000 ? 9 : d2.max_mv <= 16000 ? 15 : 20;
+      if (r33 && ((v === 9 && pmax > 45000) || (v === 15 && pmax >= 60000))) continue;
+      var allowed = v === 9 ? pmax > 15000 && (r33 ? pmax <= 45000 : pmax < 45000) : v === 15 ? pmax > 27000 && pmax < 60000 : pmax > 45000;
+      if (!allowed) {
+        hit(pp, v === 9 ? 32 : 1, i2 + 1, v);
+        var rd = Math.floor(Math.floor(pmax / v) / 50) * 50, lo = Math.min(rd, cable5 ? 5000 : 3000), hi = cable5 ? lo : rd;
+        if (d2.max_ma < lo || d2.max_ma > hi) hit(pp, 128, i2 + 1, amps50(d2.max_ma < lo ? lo : hi));
+        continue;
+      }
+      var b = bounds(v, v === 9 ? pmax < 27000 : v === 15 ? pmax < 45000 : true, pmax);
+      if (r33) { var rb = bounds(v, true, Math.floor(present / 1000) * 1000); b = { lo: Math.min(b.lo, rb.lo), hi: Math.max(b.hi, rb.hi) }; }
+      if (r30) b = { lo: Math.min(b.lo, Math.min(3000, Math.floor(Math.floor(pmax / v) / 50) * 50)), hi: Math.max(b.hi, 3000) };   // V1.1: 3 A or PDP / V
+      if (d2.max_ma < b.lo) hit(pp, 2, i2 + 1, amps50(b.lo));
+      else if (d2.max_ma > b.hi) hit(pp, 2, i2 + 1, amps50(b.hi));
+    }
+    if (!any) pp.skip = true;
+    else {
+      var have = [false, false, false];
+      pdos.forEach(function (d) { if (d.type === "pps" && d.max_mv > 6000) have[d.max_mv <= 11000 ? 0 : d.max_mv <= 16000 ? 1 : 2] = true; });
+      var need = [pmax > 15000 && (r33 ? pmax <= 45000 : pmax < 45000), pmax > 27000 && pmax < 60000, pmax > 45000], PV = [9, 15, 20];
+      for (j = 0; j < 3; j++) if (need[j] && !have[j] && !(r33 && present < PV[j] * 1000)) hit(pp, 256, 0, PV[j]);
+      if (!avs && r33) hit(pp, o.skedb ? 4 : 8, 0, 0);
+    }
+    return { fixed: fx, pps: pp };
+  }
+  // The fixed set and PPS cells of a stored run with the rules added since (pdSpecCapsRules over the run's list), in place. Only when the
+  // list, the PDP basis and a cable reading give back the bits the run kept under the rules it knew (else the cells stay as kept); the
+  // cable limit and the SPR AVS bits are the run's own.
+  function pdSpecListBits(checks, raws, meta) {
+    var by = {};
+    checks.forEach(function (c) { by[c.key] = c; });
+    var fx = by.pdp_fixed, pp = by.pdp_pps, claim = pdSpecClaim(checks, meta && meta.revision), heard = claim ? claim.code : null;
+    if (heard === null) return false;
+    var live = function (c) { return c && c.n && (c.verdict === "pass" || c.verdict === "fail" || c.verdict === "unverified") && c.worst !== null && c.worst < PDSPEC_NEVER && !(c.worst & PDSPEC_CAPS_NO_SCE); };
+    if (!live(fx)) return false;
+    var pdpW = (fx.lo & 0x100) ? fx.lo & 0xFF : 0;
+    var KEEP = { pdp_fixed: 32, pdp_pps: 4 | 8 | 64 }, NEW = { pdp_fixed: 64 | 128, pdp_pps: 128 | 256 };
+    var same = function (c, f, key) { return !c || ((f.bits & ~NEW[key]) & ~KEEP[key]) === (c.worst & ~NEW[key] & ~KEEP[key]); };
+    var c5s = meta && meta.cable && meta.cable_ma >= 5000 ? [true, false] : [false, true];
+    for (var t = 0; t < 2; t++) {
+      // the rules the run knew: R3.2's fixed set at every revision, no new bit
+      var old = pdSpecCapsRules(raws, { pdp_w: pdpW, cable5: c5s[t], heard: heard >= 0x32 || !heard ? heard : 0x32 });
+      if (!same(fx, old.fixed, "pdp_fixed") || (live(pp) && !same(pp, old.pps, "pdp_pps"))) continue;
+      var now = pdSpecCapsRules(raws, { pdp_w: pdpW, cable5: c5s[t], heard: heard });
+      [[fx, now.fixed, "pdp_fixed"], [pp, now.pps, "pdp_pps"]].forEach(function (x) {
+        var c = x[0], f = x[1];
+        if (!live(c)) return;
+        var bits = f.bits | (c.worst & KEEP[x[2]]);
+        if (bits === c.worst) return;
+        if ((bits & -bits) !== (c.worst & -c.worst) || !c.worst) { c.a = f.a; c.b = f.b; }
+        c.worst = bits;
+        delete c.text; delete c.limit_text; delete c.at_text;   // the page words them again
+      });
+      return true;   // the bits are the claim's own now
+    }
+    return false;
+  }
+  // A decoded run as kept (a published charger.json's pdspec, decoded by an older page): its word checks at today's rule tables, the
+  // tally, score, groups and caps families with them. A copy; a run from before the word checks (PSC1) comes back as it was.
+  // list: the list's raw words (a charger.json card.list.pdos): the fixed set and PPS cells are judged again over it (pdSpecListBits).
+  function pdSpecRejudgeRun(d, list) {
+    if (!d || !d.checks || d.version === 1) return d;
+    var checks = d.checks.map(function (c) { return Object.assign({}, c); });
+    var words = function () { return checks.reduce(function (s, c) { return s + (pdSpecWordCheck(c.key) ? c.penalty || 0 : 0); }, 0); };
+    var was = words(), claim = pdSpecClaim(checks, d.meta && d.meta.revision);
+    if (list && list.length && pdSpecListBits(checks, list, d.meta) && claim) claim.legacy = false;
+    pdSpecRejudge(checks, claim);
+    var out = Object.assign({}, d, { checks: checks });
+    if (d.score !== undefined && d.score !== null) out.score = Math.max(0, Math.min(0xFFFF, d.score - was + words()));
+    if (d.tally) {
+      out.tally = {};
+      Object.keys(d.tally).forEach(function (k) { out.tally[k] = 0; });
+      checks.forEach(function (c) { if (c.verdict in out.tally) out.tally[c.verdict]++; });
+    }
+    if (d.groups) out.groups = pdSpecGroups(checks);
+    if (d.caps_families) out.caps_families = pdSpecCapsFamilies(checks, d.meta, claim);
+    if (claim) out.claim = pdSpecClaimSum(checks, claim);
+    return out;
+  }
+  // The revision-claim line (result.hpp claim_sum): the rules of the claimed revision and the ones before it the run missed (the fail
+  // bits of its word checks), the first named; a run with the PDP rules skipped says they were not judged. claim: pdSpecClaim.
+  var PDSPEC_WORD_KEYS = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];   // the K2's Caps cells (kToolOrder)
+  function pdSpecRevName(code) { return "R" + (code >> 4) + "." + (code & 15); }
+  function pdSpecClaimSum(checks, claim, value, count) {
+    value = value || "worst"; count = count || "n";
+    if (!claim || !claim.code) return null;
+    var out = { code: claim.code, from: claim.from, header: claim.header, legacy: !!claim.legacy,
+                disagree: claim.from === "revision" && !!claim.header && (claim.header >> 4) !== (claim.code >> 4),
+                missed: 0, first: null, first_key: null, first_bit: 0, caps_judged: 0, caps_skip: null };
+    PDSPEC_WORD_KEYS.forEach(function (key) {
+      var c = (checks || []).filter(function (x) { return x.key === key; })[0];
+      if (!c) return;
+      if (c.verdict === "skip") { if (key === "pdp_fixed") out.caps_skip = c.skip || "skipped"; return; }
+      var v = c[value];
+      if ((c.verdict !== "pass" && c.verdict !== "fail" && c.verdict !== "unverified") || !c[count] || v === null || v === undefined || v >= PDSPEC_NEVER) return;
+      if (key !== "pdo_order") out.caps_judged++;
+      var f = pdSpecWordFailBits(key, v, claim.code, claim.legacy);
+      for (var b = 1; b <= f; b <<= 1) {
+        if (!(f & b)) continue;
+        out.missed++;
+        if (out.first) continue;
+        out.first_key = key; out.first_bit = b;
+        var d = PDSPEC_CHECKS.filter(function (x) { return x.key === key; })[0], t;
+        if (key === "pdo_order") t = pdSpecOrderText(b);
+        else if (b === (v & -v)) t = pdSpecCapsText(key, b, c.b);
+        else { var w = PDSPEC_CAPS_WORDS.filter(function (x) { return x[0] === key && x[1] === b; })[0]; t = w ? w[3].replace("#", "?" + (w[2] || "")) : "?"; }   // its value is the lowest bit's: the unit only
+        out.first = (d ? d.label : key) + ": " + t;
+      }
+    });
+    var rv = pdSpecRevName(claim.code);
+    out.verdict = out.missed ? "fail" : "pass";
+    var said = claim.answer ? "Revision says " + pdSpecRevName(claim.answer) : claim.header ? "header says " + pdSpecRevName(claim.header) : "";
+    out.head = "Claims " + rv + (claim.from === "revision" ? out.disagree ? " (Revision; header says " + pdSpecRevName(claim.header) + ")" : " (Revision)"
+                                 : claim.from === "epr" ? " (EPR" + (said ? "; " + said : "") + ")" : " (header)");
+    out.body = out.missed ? out.missed + " of " + rv + "'s rules missed, first: " + out.first
+             : out.caps_judged || !out.caps_skip ? "meets " + rv : "meets " + rv + " on PDO order; PDP rules not judged (" + out.caps_skip + ")";
+    out.text = out.head + ": " + out.body;
+    return out;
+  }
+  function pdSpecCapsSplit(key, bits, heard, legacy) {
+    if (bits & PDSPEC_CAPS_NO_SCE) return { fail: 0, note: 0 };
+    var j = pdSpecCapsJudge(key, heard), fail = 0, note = 0;
+    if (legacy) j.notes |= PDSPEC_CLAIM_LOOSE[key] || 0;
+    PDSPEC_CAPS_WORDS.forEach(function (w) {
+      if (w[0] !== key || !(bits & w[1])) return;
       var f = 1 << pdSpecCapsRevIndex(w[4]);
-      if ((hard & w[1]) || !(notes & w[1])) fail |= f; else note |= f;
+      if ((j.hard & w[1]) || !(j.notes & w[1])) fail |= f; else note |= f;
     });
     return { fail: fail, note: note & ~fail };
   }
   // The PDO order apart, then one entry per revision: key, name, fail / notes (checks with a failing / a note finding in it), selected
   // (the run asked for it), worst (the first failing check's finding in it).
-  function pdSpecCapsFamilies(checks, meta) {
-    var heard = (meta && meta.revision) || 0, mask = (meta && meta.families) || 0, by = {};
+  function pdSpecCapsFamilies(checks, meta, claim) {
+    if (claim === undefined) claim = pdSpecClaim(checks, meta && meta.revision);
+    var heard = claim ? claim.code : 0, legacy = !!(claim && claim.legacy), mask = (meta && meta.families) || 0, by = {};   // the Revision answer, as the K2 judges
     checks.forEach(function (c) { by[c.key] = c; });
     var out = [{ key: "order", name: "Caps order", fail: 0, notes: 0, selected: true, worst: null }];
     PDSPEC_CAPS_FAMS.forEach(function (f, i) {
@@ -2521,7 +2793,7 @@ var K2Proto = (function () {
       var bits = c.worst && c.worst < PDSPEC_NEVER ? c.worst : 0, f, nt;
       if (key === "pdo_order") { f = c.verdict === "fail" ? 1 : 0; nt = 1 - f; }
       else {
-        var s = pdSpecCapsSplit(key, bits, heard);
+        var s = pdSpecCapsSplit(key, bits, heard, legacy);
         f = s.fail; nt = s.note;
         if (c.verdict === "fail" && !f) {   // the cell is the authority: a fail the rule words do not explain sits with its first word
           var w0 = PDSPEC_CAPS_WORDS.filter(function (w) { return w[0] === key && (bits & w[1]); })[0];
@@ -2612,11 +2884,18 @@ var K2Proto = (function () {
     var end = o + (caps_change ? 68 : 0), fp = version >= 3 && b.length >= end + 4 ? rd32(b, end) : null;
     // The provenance tail (pdspec::kProvBytes, 1.4.2 on): the build and the cable the charger saw, after the fingerprint.
     var prov = version >= 3 && b.length >= end + 34 ? decodeProv(b.slice(end + 4, end + 34)) : null;
+    var score = u16(b, 8), claim = null;
+    if (version >= 2) {   // the word checks at today's rule tables (pdSpecRejudge); the score follows their penalties
+      var words = function () { return checks.reduce(function (s, c) { return s + (pdSpecWordCheck(c.key) ? c.penalty : 0); }, 0); };
+      var was = words();
+      claim = pdSpecRejudge(checks, meta ? meta.revision : 0);
+      score = Math.max(0, Math.min(0xFFFF, score - was + words()));
+    }
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0 };
     checks.forEach(function (c) { if (c.verdict in tally) tally[c.verdict]++; });
-    return { version: version, caps_change: caps_change, fp: fp, fw: prov ? prov.fw : null, cable_seen: prov ? prov.cable_seen : null, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: u16(b, 8),
+    return { version: version, caps_change: caps_change, fp: fp, fw: prov ? prov.fw : null, cable_seen: prov ? prov.cable_seen : null, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: score,
              elapsed_s: u16(b, 10), release_unconfirmed: !!(b[12] & 1), caps_note: version === 1 ? null : pdSpecName(PDSPEC_CAPS_NOTES, b[14]),
-             full20: version !== 1 && !!(b[15] & 1), tally: tally, checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
+             full20: version !== 1 && !!(b[15] & 1), tally: tally, claim: pdSpecClaimSum(checks, claim), checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };
   }
   // The PD Spec QR record (type PDS, the compact ToolResult of qrshare_records.hpp pdspec(); tools/pdspec_blob.py decode_tool_record is the
@@ -2667,13 +2946,14 @@ var K2Proto = (function () {
                worst: measured && cn ? (v === PDSPEC_REC_UNSEEN ? PDSPEC_NEVER : v * step) : null, lo: side(lo, false), hi: side(hi, true), a: ca, b: cb };
     });
     if (at !== b.length) throw new FrameError("PD Spec record has " + (b.length - at) + " bytes past its cells");
+    var claim = pdSpecRejudge(checks, b[8]);
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0, pending: 0 };
     checks.forEach(function (c) { tally[c.verdict]++; });
     var meta = { families: fams, families_text: pdSpecFamText(fams), cable: b[5], cable_ma: b[6] * 50, cable_mv: b[7] * 1000,
                  cable_text: pdSpecCableText(b[5], b[6], b[7]), revision: b[8], revision_text: pdSpecRevText(b[8]), notes: b[9] };
     return { version: ver, end: endName, why: endName === "cancelled" || endName === "fault" ? pdSpecName(PDSPEC_STOPS, why) :
              endName === "refused" ? pdSpecName(PDSPEC_STARTS, why) : null, unconfirmed: !!(endb & 0x80), tally: tally, checks: checks,
-             meta: meta, groups: pdSpecGroups(checks), caps_families: pdSpecCapsFamilies(checks, meta) };
+             meta: meta, groups: pdSpecGroups(checks), caps_families: pdSpecCapsFamilies(checks, meta, claim), claim: pdSpecClaimSum(checks, claim) };
   }
   // A check's value in the K2's own words: us as ms with one decimal, ms, mV as V, a count.
   function pdSpecValue(unit, v) {
@@ -2685,7 +2965,7 @@ var K2Proto = (function () {
     return String(v);
   }
   function pdSpecLimit(c) {
-    if (c.key === "pdo_order") return c.hi ? "AVS: fail if R3.2" : "spec order";   // the rule set (spectext::detail_value)
+    if (c.key === "pdo_order") return c.hi ? "later rules: note" : "spec order";   // hi: findings above the claim, notes
     if (PDSPEC_CAPS_KEYS[c.key]) return "PDP " + (c.lo & 0xFF) + "W, " + (c.lo & 0x200 ? "no SCE" : c.lo & 0x100 ? "ext" : "PDOs");   // the PDP the rules used, its source
     if (c.kind === "max" || (c.kind === "range" && c.lo <= -PDSPEC_OPEN)) return "<= " + pdSpecValue(c.unit, c.hi);
     if (c.kind === "min" || (c.kind === "range" && c.hi >= PDSPEC_OPEN)) return ">= " + pdSpecValue(c.unit, c.lo);
@@ -2899,7 +3179,7 @@ var K2Proto = (function () {
     var end = CT_SPEC_ENDS[b[0]], why = null;
     if (end === "cancelled" || end === "fault") why = name(PDSPEC_STOPS, b[1]);
     else if (end === "refused") why = name(PDSPEC_STARTS, b[1]);
-    var tally = { pass: 0, fail: 0, skip: 0, unverified: 0, pending: 0 };
+    var orderB = null, orderLo = 0;
     var cells = CT_SPEC_ORDER.map(function (key, i) {
       var d = PDSPEC_CHECKS.filter(function (c) { return c.key === key; })[0], o = 3 + 4 * i, code = b[o];
       var verdict = PDSPEC_VERDICTS[code & 7], skip = (code >> 3) & 15, raw = s16(b, o + 2);
@@ -2907,16 +3187,19 @@ var K2Proto = (function () {
       var measured = verdict !== "pending" && verdict !== "skip";
       var value = !measured ? null : raw === CT_SPEC_UNSEEN ? PDSPEC_NEVER : raw * CT_SPEC_STEP[d.unit];
       var text = value === null ? "-" : pdSpecCellText(key, d.unit, value);
-      tally[verdict]++;
       var cell = { key: key, label: d.label, short: CT_SPEC_SHORT[key], unit: d.unit, verdict: verdict, skip: verdict === "skip" ? PDSPEC_SKIPS[skip] : null,
                    fails: b[o + 1], value: value, value_text: text, section: i === 0 || !!CT_SPEC_SECTION_AT[key] };
       if (detail) {
         var x = ctSpecDetail(d, measured, detail, i);
         cell.count = x.count; cell.limit = x.limit; cell.limit_text = x.limit_text; cell.at_text = x.at_text;
         if (PDSPEC_CAPS_KEYS[key] && x.count) cell.value_text = pdSpecCellText(key, d.unit, value, x.b);   // the want rides in b
+        if (key === "pdo_order" && measured && x.count) { orderB = x.b || 0; orderLo = x.limit[0]; }
       }
       return cell;
     });
+    if (detail && orderB !== null) pdSpecRejudge(cells, pdSpecClaimOf(orderB, orderLo, 0, pdSpecEprSeen(cells)), "value", "count");   // the header's claim in lo since the claim   // the word cells at today's rule tables, as the K2 reads them
+    var tally = { pass: 0, fail: 0, skip: 0, unverified: 0, pending: 0 };
+    cells.forEach(function (c) { tally[c.verdict]++; });
     return { end: end, why: why, unconfirmed: !!(b[2] & 1), tally: tally, cells: cells,
              detailed: !!detail && cells.some(function (c) { return c.count > 0; }) };
   }
@@ -3522,7 +3805,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines
   };

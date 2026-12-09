@@ -245,10 +245,63 @@ constexpr Cell get_cell(const std::uint8_t* w, std::size_t i) {
     c.a = w[p + 10]; c.b = w[p + 11];
     return c;
 }
-// The cell of a record of `n` bytes as a Cell holds it: a count past 255 saturates.
+// The revision-claim line (k2proto.js pdSpecClaimSum, pdspec_blob.py claim_sum): the rules of the claimed revision and the ones before it
+// the run missed (the fail bits of the word cells, kToolOrder's first kToolCaps), the first named; the PDP rules skipped (the fixed
+// set's skip) or judged. Not a check: not in the tally or the score. claim.code 0 = no claim, nothing to say.
+struct ClaimSum {
+    sc::Claim claim{};
+    std::uint8_t missed = 0;
+    std::uint8_t first = kToolCaps;   // the cell of the first missed rule (kToolOrder index), kToolCaps = none
+    std::int32_t first_bit = 0;
+    std::uint8_t caps_judged = 0;     // the caps cells judged (not skipped)
+    sc::Skip caps_skip = sc::Skip::None;   // the fixed set's skip: the PDP rules not judged
+    constexpr sc::Verdict verdict() const { return !claim.code ? sc::Verdict::Skip : missed ? sc::Verdict::Fail : sc::Verdict::Pass; }
+};
+constexpr ClaimSum claim_sum(const sc::Claim& claim, const Cell* cells) {
+    ClaimSum s;
+    s.claim = claim;
+    if (!claim.code) return s;
+    for (std::size_t i = 0; i < kToolCaps; ++i) {
+        const Cell& c = cells[i];
+        if (c.verdict() == sc::Verdict::Skip) {
+            if (kToolOrder[i] == C::PdpFixed) s.caps_skip = c.skip();
+            continue;
+        }
+        if (!c.measured() || !c.detailed()) continue;
+        if (kToolOrder[i] != C::PdoOrder) ++s.caps_judged;
+        const std::int32_t f = sc::word_fail_bits(kToolOrder[i], c.value, claim.code, claim.legacy);
+        for (std::int32_t b = 1; b <= f && b > 0; b <<= 1) {
+            if (!(f & b)) continue;
+            if (!s.missed++) { s.first = static_cast<std::uint8_t>(i); s.first_bit = b; }
+        }
+    }
+    return s;
+}
+// The revision a record's source claims (pdspec::claim_of): the order cell's b and lo, the trailer's revision (a version 1 record has none).
+// An EPR check measured raises it to R3.1 (sc::epr_check).
+constexpr sc::Claim claim_of(const std::uint8_t* w, std::size_t n) {
+    const Cell o = get_cell(w, 0);
+    const std::uint8_t meta = wire_version(w, n) >= 2 ? w[3 + kToolCellBytes * kToolCells + 6] : 0;
+    bool epr = false;
+    for (std::size_t i = 0; i < kToolCells; ++i) epr = epr || (sc::epr_check(kToolOrder[i]) && get_cell(w, i).measured());
+    return sc::claim_of(o.b, o.lo, meta, epr);
+}
+// The same over a result's cells (kToolOrder), the live run's included (meta: the trailer's revision byte, 0 = none kept).
+constexpr sc::Claim claim_of(const Cell* cells, std::uint8_t meta = 0) {
+    bool epr = false;
+    for (std::size_t i = 0; i < kToolCells; ++i) epr = epr || (sc::epr_check(kToolOrder[i]) && cells[i].measured());
+    return cells[0].measured() && cells[0].detailed() ? sc::claim_of(cells[0].b, cells[0].lo, meta, epr) : sc::Claim{};
+}
+// The cell of a record of `n` bytes as a Cell holds it: a count past 255 saturates; a caps cell judged again at the revision the PdoOrder
+// cell (the first) heard, so a stored run follows the rule tables (rejudge).
 constexpr Cell get_cell(const std::uint8_t* w, std::size_t n, std::size_t i) {
+    static_assert(kToolOrder[0] == C::PdoOrder, "the first cell's b is the revision heard");
     Cell c = get_cell(w, i);
     if (get_fails_hi(w, n, i)) c.fails = 255;
+    if (i < kToolCaps) {   // the order cell unmeasured: the revision is not known, the cells stay as kept
+        const Cell o = get_cell(w, 0);
+        if (o.measured() && o.detailed()) rejudge(kToolOrder[i], c, claim_of(w, n));
+    }
     return c;
 }
 // The cell's true fail count of a record of `n` bytes (a version 1 or 2 record has the byte only).

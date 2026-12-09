@@ -415,6 +415,7 @@ private:
     std::uint32_t request_origin(const Snapshot& s) const;
     void reattach_judge(std::uint32_t now);
     CapsRules caps_rules_now();
+    bool epr_heard() const;   // an EPR list heard whole: the claim is R3.1 at least (claim_rev)
     void judge_order();   // the PDO order and the caps power rules, on the revision known by now
     void revision_poll(std::uint32_t now);
     void sce_poll(std::uint32_t now);

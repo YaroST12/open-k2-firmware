@@ -17,6 +17,7 @@
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/ui/qrshare.hpp"
+#include "k2/ui/spec_row.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_pdspec_page.hpp"
@@ -181,7 +182,7 @@ void test_rows_cover_every_check() {
     run_to_results(ui);
     CHECK_EQ(int(p.stage()), int(Stage::Results));
     int sections = 0;
-    for (int i = 0; i < PdSpecPage::kRows; i++) {
+    for (int i = 0; i < PdSpecPage::kGridRows; i++) {
         kit::ResultRowSpec r;
         p.result_row(i, r);
         CHECK_EQ(r.n, 1);
@@ -192,7 +193,7 @@ void test_rows_cover_every_check() {
     }
     CHECK_EQ(sections, 6);                          // six groups (CAPS .. EPR), a heading on each
     kit::ResultRowSpec r;
-    p.result_row(PdSpecPage::kRows - 1, r);
+    p.result_row(PdSpecPage::kGridRows - 1, r);
     CHECK_STR(std::string(r.heading).c_str(), "EPR");
 }
 
@@ -214,8 +215,8 @@ void test_results_navigation_and_toast() {
     CHECK_EQ(ui.context().toast.view().empty(), false);
     press(ui, Button::Plus);
     CHECK_EQ(p.result_selected(), 3);
-    for (int i = 0; i < PdSpecPage::kRows + 3; i++) press(ui, Button::Plus);
-    CHECK_EQ(p.result_selected(), PdSpecPage::kRows - 1);
+    for (int i = 0; i < PdSpecPage::kGridRows + 3; i++) press(ui, Button::Plus);
+    CHECK_EQ(p.result_selected(), PdSpecPage::kGridRows - 1);
 }
 
 // Long OK on Results opens the Share view with the run as a PD Spec record (the header from the session, the cells walked to the last
@@ -540,6 +541,52 @@ void test_last_result_row() {
 
 }  // namespace
 
+// The revision claim: the line over the grid and the Claim row first in CAPS (OK: the first rule missed). K2_DUMP: each state in the
+// four rotations (claim_meets: an R3.2 answer; claim_missed: a list out of order; claim_header: no answer; claim_none: caps not run).
+void test_claim_line_and_row() {
+    struct Case { const char* name; bool answer; bool swap; uint32_t mask; const char* line; const char* toast; };
+    const Case cases[] = {
+        {"claim_meets", true, false, 1u << int(sc::Family::Pps), "Claims R3.2 (Revision): meets", nullptr},
+        {"claim_missed", true, true, 1u << int(sc::Family::Pps), "Claims R3.2 (Revision): 1 missed", nullptr},
+        {"claim_header", false, false, 1u << int(sc::Family::Pps), "Claims R3.0 (header): meets", nullptr},
+        {"claim_none", false, false, (1u << int(sc::Family::Pps)) | sc::kFamNew, "No claim: caps not judged", "Skipped: "},
+    };
+    for (const Case& k : cases)
+        for (uint8_t rot = 0; rot < 4; rot++) {
+            fixture(); g_now = 1000; stub_cards_reset();
+            if (k.answer) { g_stub.source_revision.valid = true; g_stub.source_revision.rev_major = 3; g_stub.source_revision.rev_minor = 2; }
+            if (k.swap) std::swap(g_stub.caps.pdos[1], g_stub.caps.pdos[2]);   // 15 V before 9 V: out of order at every revision
+            std::unique_ptr<Ui> h; Ui &ui = boot(h);
+            ui.set_rotation(rot, g_now);
+            PdSpecPage &p = open(ui);
+            CHECK_EQ(int(ui.pd_spec().start(k.mask, g_now)), int(sc::StartResult::Ok));
+            for (int i = 0; i < 400 && ui.pd_spec().running(); i++) run(ui, 200);
+            run(ui, 600);
+            settle(ui);
+            CHECK_EQ(int(p.stage()), int(Stage::Results));
+            StrBuf<40> t;
+            spectext::claim_line(t, p.claim());
+            CHECK_STR(std::string(t.view()).c_str(), k.line);
+            kit::ResultRowSpec r;
+            p.result_row(0, r);
+            CHECK_STR(std::string(r.label).c_str(), "Claim");
+            CHECK_EQ(r.section, true);
+            CHECK_STR(std::string(r.heading).c_str(), "CAPS");
+            p.result_row(1, r);
+            CHECK_EQ(r.section, false);   // the PDO order row stays under the Claim row's heading
+            CHECK_EQ(p.result_selected(), 0);
+            press(ui, Button::Ok);
+            CHECK_EQ(ui.context().toast.active(g_now), true);
+            const std::string toast(ui.context().toast.view());
+            if (k.toast) CHECK_EQ(toast.rfind(k.toast, 0), 0u);
+            if (k.swap) CHECK_EQ(toast.rfind("Order rule: ", 0), 0u);
+            if (rot == 0) std::printf("  %s: \"%s\" / toast \"%s\"\n", k.name, std::string(t.view()).c_str(), toast.c_str());
+            run(ui, 4000);   // the toast gone: the page as it rests
+            dump(k.name, rot);
+        }
+    stub_cards_reset();
+}
+
 // A Done run whose run file the store refuses for room: the section is on the card, the footer says the run was not kept (a Caution
 // line, never silent). K2_DUMP: the Results page with that footer in the four rotations.
 void test_run_file_refused_footer() {
@@ -729,6 +776,7 @@ int main() {
     test_long_ok_shares_the_result();
     test_close_result_once();
     test_run_from_elsewhere();
+    test_claim_line_and_row();
     test_run_file_refused_footer();
     test_run_kept_footers();
     test_refuses_while_busy();

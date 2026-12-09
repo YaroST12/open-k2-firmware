@@ -204,7 +204,8 @@ static void test_a_restored_cell_shows_what_the_live_one_does() {
         if (d.kind == sc::Kind::Range && i % 4 == 0) { a.lo = 4750; a.hi = sc::kOpenLimit; }
         a.a = static_cast<std::uint8_t>(0x10 + i); a.b = static_cast<std::uint8_t>(20 + i);
     }
-    const specsec::Result live = specsec::from_aggs(agg, specsec::End::Done, 0, false);
+    specsec::Result live = specsec::from_aggs(agg, specsec::End::Done, 0, false);
+    specsec::detail::rejudge_words(live);   // the word cells' made-up bits: a restored cell reads them at the rule tables (rejudge)
     std::array<std::uint8_t, specsec::kWireBytes> w{};
     std::array<std::uint8_t, specsec::kDetailBytes> dw{};
     specsec::to_wire(live, w);
@@ -397,7 +398,9 @@ static void test_caps_rule_words() {
         return std::string(s.view());
     };
     CHECK_COND(note(sc::Check::PdpPps, 4, 0) == "note, R3.3 rule");
-    CHECK_COND(note(sc::Check::PdpPps, 2 | 4, 60) == "note, R3.2 rule");
+    CHECK_COND(note(sc::Check::PdpPps, 2 | 4, 60) == "note, R3.0 rule");   // needs #: an R3.0 rule (Table 10-7)
+    CHECK_COND(note(sc::Check::PdpPps, 128, 100) == "note, R3.0-3.1");     // a rule R3.2 replaced names its span
+    CHECK_COND(note(sc::Check::PdoOrder, sc::kOrdEpr, 0x30) == "note, R3.1 rule");
     CHECK_COND(note(sc::Check::PdpPps, 8, 0) == "no AVS yet");
     CHECK_COND(note(sc::Check::PdpPps, 1 | sc::kCapsNoSce, 9) == "no SCE");
     CHECK_COND(note(sc::Check::PdpAvs, sc::kCapsNoSce, 0) == "no SCE");

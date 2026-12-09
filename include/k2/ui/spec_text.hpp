@@ -148,6 +148,7 @@ static_assert([] {
     return fits_px_p(kSmallAdvPx, sc::kCapsPass, 208 - kit::kKvValueX - 4);
 }(), "a caps rule finding is wider than the Detail value box");
 static_assert(fits_px_p(kSmallAdvPx, K2_P("Fail, R3.2 rule"), 208 - kit::kKvValueX - 4), "the caps fail text is wider than the Detail value box");
+static_assert(fits_px_p(kSmallAdvPx, K2_P("note, R3.0-3.1"), 208 - kit::kKvValueX - 4), "the caps note text is wider than the Detail value box");
 static_assert(fits_px_p(kSmallAdvPx, K2_P("PDP 100W, no SCE"), 208 - kit::kKvValueX - 4), "the caps limit text is wider than the Detail value box");
 // The finding in words: the PDO order's name, or a caps rule's words with b in place of '#' ("15-20V want 5A"), "fits PDP" when none.
 inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
@@ -172,13 +173,15 @@ inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
     const sc::Check c = static_cast<sc::Check>(check);
     if (is_caps(check) && (value & sc::kCapsNoSce)) { s.put(K2_P("no SCE")); return; }   // the PDOs' PDP is a bound: every finding a note
     const sc::CapsWord* w = is_caps(check) ? sc::caps_word(c, value) : nullptr;
-    const unsigned rev = w && w->rev ? w->rev : 0x32u;
+    const unsigned rev = w && w->rev ? w->rev : is_caps(check) ? 0x32u : sc::order_rev(value);
     if (is_caps(check) && !(value & ~sc::caps_soft(c))) {   // the soft bits alone: the finding; an out of spec offer names its revision
         put_word(s, check, value, b);
         if (w && w->note) s.put(K2_P(" (R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put_char(')');
         return;
     }
-    s.put(K2_P("note, R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put(K2_P(" rule"));
+    s.put(K2_P("note, R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u);
+    if (w && w->until) { s.put_char('-').put_u32(w->until >> 4).put_char('.').put_u32(w->until & 15u); return; }   // a rule a later revision replaced
+    s.put(K2_P(" rule"));
 }
 
 // Where the worst measurement happened (the aggregate's a / b, result.hpp "where"). false = no object ("the source").

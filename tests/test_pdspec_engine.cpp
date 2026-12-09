@@ -1738,7 +1738,7 @@ void caps_on_a_cable_that_stops_at_3a() {
         CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
         drive(m, e);
         CHECK_COND(verdict(e, Check::PdpPps) == (c5 ? Verdict::Fail : Verdict::Unverified));   // the 9 V Prog is a note
-        CHECK_EQ(e.agg(Check::PdpPps).worst, c5 ? 32 | 2 : 32);
+        CHECK_EQ(e.agg(Check::PdpPps).worst, c5 ? 32 | 2 | 128 : 32);   // with 5 A, R3.0 / R3.1 wanted the barred Prog at 5 A (a note on R3.2)
         CHECK_COND(verdict(e, Check::PdpEpr) == (c5 ? Verdict::Fail : Verdict::Pass));
         CHECK_EQ(e.agg(Check::PdpEpr).worst, c5 ? 2 | 8 : 0);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Pass);
@@ -1776,14 +1776,14 @@ void pdo_order_on_the_source_revision() {
         CHECK_EQ(int(e.agg(Check::PdpFixed).b), 12);
         CHECK_EQ(e.agg(Check::PdpFixed).lo, 60);
         CHECK_COND(verdict(e, Check::PdpAvs) == Verdict::Pass);
-        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Unverified);
-        CHECK_EQ(e.agg(Check::PdpPps).worst, 32);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Fail);   // no 20 V Prog at 60 W (Table 3.4)
+        CHECK_EQ(e.agg(Check::PdpPps).worst, 32 | 256);
         CHECK_EQ(int(e.agg(Check::PdpPps).a), 6);
         CHECK_COND(verdict(e, Check::PdpEpr) == Verdict::Skip);
         CHECK_COND(e.agg(Check::PdpEpr).skip == Skip::NoEpr);
-        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight));   // the notes cost nothing
+        CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight + def(Check::PdpPps).weight));   // the notes cost nothing
     }
-    for (const bool answers : {true, false}) {   // R3.1, or no answer: a note
+    for (const bool answers : {true, false}) {   // R3.1, or no answer: the header claims R3.0
         Sim m;
         sbs(m);
         if (answers) m.rev_answer = rev(3, 1);
@@ -1793,9 +1793,11 @@ void pdo_order_on_the_source_revision() {
         CHECK_EQ(m.rev_asks, 1);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Unverified);
         CHECK_EQ(int(e.agg(Check::PdoOrder).b), answers ? 0x31 : 0);
+        CHECK_EQ(e.agg(Check::PdoOrder).lo, 0x30);   // the header's claim
+        CHECK_EQ(int(e.heard_rev()), answers ? 0x31 : 0x30);
         CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);
-        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Unverified);
-        CHECK_EQ(int(e.score()), 0);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Fail);   // the missing 20 V Prog is an R3.0 rule
+        CHECK_EQ(int(e.score()), int(def(Check::PdpPps).weight));
     }
     {   // An RMDO already heard: no ask
         Sim m;

@@ -452,7 +452,7 @@ void caps_rules_sbs() {
     CHECK_COND(!r.pdp_ext);
     check_find(r.f[0], 8, 3, 12);     // 12 V: an optional fixed voltage above 9 V (3.2.5.1 item 1): out of spec, a note (user, 2026-11-29)
     check_find(r.f[1], 8, 7, 100);    // AVS 15-20 V 3 A, the 20 V fixed PDO says 5 A
-    check_find(r.f[2], 32, 6, 9);     // a 9 V Prog at 100 W (Table 3.4 "-"): out of spec, a note
+    check_find(r.f[2], 32 | 256, 6, 9);   // a 9 V Prog at 100 W (Table 3.4 "-"): out of spec, a note; and no 20 V Prog (R3.0 Table 10-7)
     CHECK_EQ(int(r.f[3].skip), int(Skip::NoEpr));
     CHECK_COND(r.any());
     CHECK_COND(txt(caps_word(Check::PdpFixed, r.f[0].bits)->text) == "# out of spec");
@@ -462,10 +462,12 @@ void caps_rules_sbs() {
     // Revision gating like the PDO order: a fail from a reported R3.2 on, else a note.
     CHECK_EQ(int(caps_verdict(r, 1, rev(3, 2))), int(Verdict::Fail));
     for (std::size_t i = 0; i < 3; ++i) {
-        if (i != 1) CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(Verdict::Unverified));   // the out of spec offers are notes at every revision
-        CHECK_EQ(int(caps_verdict(r, i, rev(3, 1))), int(Verdict::Unverified));
+        // the out of spec offers are notes at every revision; the missing 20 V Prog fails from R3.0 (to R3.2)
+        if (i != 1) CHECK_EQ(int(caps_verdict(r, i, rev(3, 2))), int(i == 2 ? Verdict::Fail : Verdict::Unverified));
+        CHECK_EQ(int(caps_verdict(r, i, rev(3, 1))), int(i == 2 ? Verdict::Fail : Verdict::Unverified));
         CHECK_EQ(int(caps_verdict(r, i, pd::Revision{})), int(Verdict::Unverified));
     }
+    CHECK_EQ(int(caps_verdict(r, 2, rev(3, 3))), int(Verdict::Fail));   // R3.3 still lists the 20 V Prog at 100 W
     const Meas m = caps_meas(r, 1, rev(3, 2));
     CHECK_EQ(m.lo, 100);
     CHECK_EQ(m.hi, 0);
@@ -474,13 +476,14 @@ void caps_rules_sbs() {
     CHECK_EQ(caps_meas(r, 0, rev(3, 1)).hi, kCapsNote);
     CHECK_EQ(caps_meas(r, 0, pd::Revision{}).hi, kCapsNote);
     CHECK_EQ(caps_soft(Check::PdpFixed), 8);
-    // Bits together: 2 | 8 and 4 fail on R3.2, both bits kept, a note below it.
+    // Bits together: 2 | 8 and 4 fail on R3.2, both bits kept; below it only the R2.0 rules (1, 2) fail.
     for (const std::int32_t bits : {2 | 8, 4, 1 | 8}) {
         CapsRules x = r;
         x.f[0].bits = bits;
         CHECK_EQ(caps_meas(x, 0, rev(3, 2)).hi, 0);
         CHECK_EQ(int(caps_verdict(x, 0, rev(3, 2))), int(Verdict::Fail));
-        CHECK_EQ(int(caps_verdict(x, 0, rev(3, 1))), int(Verdict::Unverified));
+        CHECK_EQ(int(caps_verdict(x, 0, rev(3, 1))), int((bits & 3) ? Verdict::Fail : Verdict::Unverified));
+        CHECK_EQ(int(caps_verdict(x, 0, pd::Revision{})), int(Verdict::Unverified));
         CHECK_EQ(caps_meas(x, 0, rev(3, 2)).value, bits);
     }
     CHECK_COND(txt(caps_word(Check::PdpFixed, 2 | 8)->text) == "needs #");
@@ -530,12 +533,65 @@ void caps_split_fixture() {
     if (f) { char buf[4096]; std::size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) have.append(buf, n); std::fclose(f); }
     CHECK_COND(have == out);   // a rule moved: rewrite the fixture (K2_WRITE_CAPS_FIXTURE=1) and the Python / JS twins follow
     // Spot checks by hand: the R3.2 findings of the PDO list fail from R3.2 and are a note below; the cable limit is an R2.0 fail anywhere.
-    CHECK_EQ(int(caps_split(Check::PdpFixed, 2, 0x32).fail), 8);
-    CHECK_EQ(int(caps_split(Check::PdpFixed, 2, 0x31).note), 8);
+    CHECK_EQ(int(caps_split(Check::PdpFixed, 2, 0x32).fail), 1);      // needs #: an R2.0 rule
+    CHECK_EQ(int(caps_split(Check::PdpFixed, 2, 0x31).fail), 1);
+    CHECK_EQ(int(caps_split(Check::PdpFixed, 2, 0).note), 1);         // none heard: a note
+    CHECK_EQ(int(caps_split(Check::PdpFixed, 4, 0x31).note), 8);      // # not allowed: R3.2
+    CHECK_EQ(int(caps_split(Check::PdpPps, 128, 0x31).fail), 2);      // Prog want: R3.0 to R3.1
+    CHECK_EQ(int(caps_split(Check::PdpPps, 128, 0x32).note), 2);
     CHECK_EQ(int(caps_split(Check::PdpFixed, 32, 0).fail), 1);
     CHECK_EQ(int(caps_split(Check::PdpPps, 4, 0x32).note), 16);       // no SPR AVS is an R3.3 rule: a note on an R3.2 source
     CHECK_EQ(int(caps_split(Check::PdpPps, 4, 0x33).fail), 16);
     CHECK_EQ(int(caps_split(Check::PdpFixed, 8, 0x33).note), 8);      // an out of spec offer is a note at every revision
+}
+
+// The fixed set and PPS rules over a spread of SPR lists, PDPs, cables and heard revisions, locked to tests/fixtures/pdspec/caps_lists.tsv:
+// the web (k2proto.js pdSpecCapsRules) judges a stored run's list again with it. K2_WRITE_CAPS_FIXTURE=1 rewrites it. Line: the raw words
+// (hex, comma), SCEDB PDP W (0 = none), 5 A cable, heard, fixed bits / a / b, PPS bits / a / b, PPS skipped (no PPS).
+void caps_lists_fixture() {
+    std::string path = __FILE__;
+    path = path.substr(0, path.rfind('/')) + "/fixtures/pdspec/caps_lists.tsv";
+    const std::vector<std::vector<std::uint32_t>> fixed = {
+        {wf(5000, 3000)}, {wf(5000, 3000), wf(9000, 3000)}, {wf(5000, 3000), wf(9000, 2220), wf(12000, 1670)},
+        {wf(5000, 3000), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000)}, {wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3000)},
+        {wf(5000, 3000, 1u << 23), wf(9000, 3000), wf(15000, 3000), wf(20000, 5000)}, {wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 2000)},
+        {wf(5000, 3000), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 3250)}, {wf(5000, 2000), wf(20000, 5000)}};
+    const std::vector<std::vector<std::uint32_t>> progs = {
+        {}, {wpps(3300, 11000, 3000)}, {wpps(3300, 11000, 5000)}, {wpps(3300, 16000, 3000)}, {wpps(3300, 21000, 3000)}, {wpps(5000, 21000, 5000)},
+        {wpps(3300, 11000, 3000), wpps(3300, 21000, 5000)}, {wpps(5000, 11000, 5000), wpps(5000, 21000, 5000)}, {wpps(3300, 11000, 2000)}};
+    const std::array<std::uint8_t, 7> pdps{0, 15, 27, 45, 60, 65, 100};
+    const std::array<std::uint8_t, 6> heards{0, 0x20, 0x30, 0x31, 0x32, 0x33};
+    std::string out;
+    char line[160];
+    for (const auto& fx : fixed)
+        for (const auto& pp : progs) {
+            std::vector<std::uint32_t> w = fx;
+            w.insert(w.end(), pp.begin(), pp.end());
+            if (w.size() > 7) continue;
+            std::array<std::uint8_t, 28> p{};
+            for (std::size_t n = 0; n < w.size(); ++n) for (int b = 0; b < 4; ++b) p[4 * n + b] = std::uint8_t(w[n] >> (8 * b));
+            pd::SourceCaps c;
+            pd::decode_source_caps(c, std::uint16_t(0x01A1 | w.size() << 12), std::span<const std::uint8_t>(p.data(), 4 * w.size()), 1);
+            std::string words;
+            for (std::size_t n = 0; n < w.size(); ++n) { std::snprintf(line, sizeof line, "%s%08X", n ? "," : "", unsigned(w[n])); words += line; }
+            for (const std::uint8_t pdp : pdps)
+                for (const bool c5 : {false, true})
+                    for (const std::uint8_t h : heards) {
+                        CapsIn in{&c, nullptr, pdp, 0, c5};
+                        if (h) in.rev = rev(h >> 4, h & 15);
+                        const CapsRules r = caps_rules(in);
+                        std::snprintf(line, sizeof line, "\t%u\t%d\t%u\t%d\t%u\t%u\t%d\t%u\t%u\t%d\n", unsigned(pdp), int(c5), unsigned(h),
+                                      int(r.f[0].bits), unsigned(r.f[0].a), unsigned(r.f[0].b), int(r.f[2].bits), unsigned(r.f[2].a),
+                                      unsigned(r.f[2].b), int(r.f[2].skip == Skip::NoPps));
+                        out += words + line;
+                    }
+        }
+    if (std::getenv("K2_WRITE_CAPS_FIXTURE")) { FILE* f = std::fopen(path.c_str(), "wb"); CHECK_COND(f); if (f) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); } return; }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    CHECK_COND(f);
+    std::string have;
+    if (f) { char buf[4096]; std::size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) have.append(buf, n); std::fclose(f); }
+    CHECK_COND(have == out);   // a rule moved: rewrite the fixture (K2_WRITE_CAPS_FIXTURE=1); k2proto.js pdSpecCapsRules follows
 }
 
 void caps_rules_bench() {
@@ -553,7 +609,7 @@ void caps_rules_bench() {
     CHECK_EQ(int(r.pdp_w), 60);
     check_find(r.f[0], 0, 0, 0);
     CHECK_EQ(int(r.f[1].skip), int(Skip::NoAvs));
-    check_find(r.f[2], 1, 5, 15);     // at 60 W only the 20 V Prog
+    check_find(r.f[2], 1 | 256, 5, 15);   // at 60 W only the 20 V Prog: the 15 V one is barred, the 20 V one missing
     // A PPS current: 20 V Prog at 65 W with a 5 A cable is RoundDown(65 / 20) = 3.25 A exactly.
     const auto p65 = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wpps(5000, 21000, 3000)});
     check_find(caps_rules({&p65, nullptr, 0, 0, true}).f[2], 2, 5, 65);
@@ -679,13 +735,13 @@ void caps_rules_r33() {
     CHECK_EQ(with(a65, rev(3, 3), true).f[2].bits, 0);
     // The 100 W charger's 9 V Prog: Table 3.4 bars it on R3.2; R3.3 Table 3.5 allows it on a port whose Guaranteed PDP is lower.
     const auto sbs = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000), wpps(5000, 11000, 5000), wsavs(3000, 3000)});
-    CHECK_EQ(with(sbs, rev(3, 2)).f[2].bits, 32);
-    CHECK_EQ(with(sbs, rev(3, 3)).f[2].bits, 0);
-    CHECK_EQ(with(sbs, pd::Revision{}).f[2].bits, 32);   // no Revision: the strict set (a note anyway)
+    CHECK_EQ(with(sbs, rev(3, 2)).f[2].bits, 32 | 256);   // and no 20 V Prog (Table 3.4)
+    CHECK_EQ(with(sbs, rev(3, 3)).f[2].bits, 256);   // the 9 V Prog allowed; the 20 V Prog both tables list is missing
+    CHECK_EQ(with(sbs, pd::Revision{}).f[2].bits, 32 | 256);   // no Revision: the strict set (a note anyway)
     // 45 W with a 9 V Prog: R3.3 moved the row to 27 < x <= 45 W.
     const auto p45 = spr({k5, wf(9000, 3000), wf(15000, 3000), wsavs(3000, 0), wpps(5000, 11000, 3000)});
-    CHECK_EQ(with(p45, rev(3, 2)).f[2].bits, 32);
-    CHECK_EQ(with(p45, rev(3, 3)).f[2].bits, 0);
+    CHECK_EQ(with(p45, rev(3, 2)).f[2].bits, 32 | 256);   // and no 15 V Prog (Table 3.4: 45 W)
+    CHECK_EQ(with(p45, rev(3, 3)).f[2].bits, 256);   // allowed; the 15 V Prog both R3.3 tables list at 27-45 W is missing
     // Table 3.2 note 4 (R3.3): at a Present PDP of 15-27 W the 15 V fixed PDO is required of an EPS only.
     const auto m45 = spr({k5, wf(9000, 2220)});
     CHECK_EQ(with(m45, rev(3, 2), false, 45).f[0].bits, 1);
@@ -704,8 +760,8 @@ void caps_rules_r33() {
     CHECK_EQ(with(r65, rev(3, 3), true, 67, true).f[2].bits, 0);
     // R3.3 Table 3.5's dividing rows: a managed 40 W port at a Present PDP of 20 W, 9 V Prog at Reported PDP / 9 (19 W: 2.1 A).
     const auto g45 = spr({k5, wf(9000, 2220), wsavs(0, 0), wpps(5000, 11000, 2200)});
-    CHECK_EQ(with(g45, rev(3, 2), false, 40).f[2].bits, 2);   // Table 3.4: at least 3 A at 27-45 W
-    CHECK_EQ(with(g45, rev(3, 3), false, 40).f[2].bits, 0);
+    CHECK_EQ(with(g45, rev(3, 2), false, 40).f[2].bits, 2 | 256);   // Table 3.4: at least 3 A at 27-45 W, and the 15 V Prog
+    CHECK_EQ(with(g45, rev(3, 3), false, 40).f[2].bits, 256);   // the current passes; no 15 V Prog (20 W / 15 V: 1.33 A, not barred)
     // An optional 12 V on an EPR-capable source (R3.1 10.2.3.1, R3.2 3.2.5.1 item 5): a note below R3.2, a fail from it.
     const auto e12 = spr({wf(5000, 3000, 1u << 23), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 5000)});
     r = with(e12, rev(3, 1));
@@ -741,7 +797,7 @@ void caps_rules_cable3a() {
         const CapsRules r = caps_rules(in);
         CHECK_EQ(int(r.pdp_w), 100);
         // 9 V Prog out of spec either way (the revision's rule); the 20 V Prog's 5 A only on a 5 A cable, and the lowest bit (the fail) names its APDO
-        if (c5) check_find(r.f[2], 32 | 2, 6, 100);
+        if (c5) check_find(r.f[2], 32 | 2 | 128, 6, 100);   // and the 9 V Prog at 3 A, which R3.0 / R3.1 wanted at the cable's 5 A
         else check_find(r.f[2], 32, 5, 9);
         if (c5) check_find(r.f[3], 2 | 8, 4, 100);                      // 20 V fixed wants 5 A; the AVS PDP over the 3 A top fixed (28 V 3 A = 84 W)
         else check_find(r.f[3], 0, 0, 0);
@@ -781,8 +837,196 @@ void caps_rules_masked_sel() {
     check_find(masked.f[2], 64, 7, 100);
 }
 
+// Each rule against the revision heard (docs/PD_SPEC_RULES.md): a fail from its first revision (to its last), a note below it, a note
+// with no Revision answer; a pass when the list keeps the rule.
+void caps_rules_by_revision() {
+    const auto v = [](const CapsRules& r, std::size_t i, std::uint8_t h) { return int(caps_verdict(r, i, h ? rev(h >> 4, h & 15) : pd::Revision{})); };
+    const int F = int(Verdict::Fail), N = int(Verdict::Unverified), P = int(Verdict::Pass);
+    // Fixed over the PDP (R2.0 10.2.3): 9 V 3 A at an SCEDB PDP of 20 W; RoundUp(20 / 9) to 10 mA = 2.23 A passes, 2.24 A does not.
+    const auto o20 = spr({wf(5000, 3000), wf(9000, 3000)});
+    CapsRules r = caps_rules({&o20, nullptr, 20, 0, false});
+    check_find(r.f[0], 64, 2, 45);
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 64)->text) == "# over PDP");
+    CHECK_EQ(v(r, 0, 0x30), F); CHECK_EQ(v(r, 0, 0x32), F); CHECK_EQ(v(r, 0, 0), N);
+    const auto e20 = spr({wf(5000, 3000), wf(9000, 2230)});
+    CHECK_EQ(caps_rules({&e20, nullptr, 20, 0, false}).f[0].bits, 0);
+    const auto x20 = spr({wf(5000, 3000), wf(9000, 2240)});
+    CHECK_EQ(caps_rules({&x20, nullptr, 20, 0, false}).f[0].bits, 64);
+    CHECK_EQ(caps_rules({&o20, nullptr, 0, 0, false}).f[0].bits, 0);   // no SCEDB: the PDOs' own PDP, never exceeded
+    // More power than a higher fixed PDO (R3.2 3.2.1 item 2): 9 V 3 A (27 W) under 12 V 2 A (24 W); 12 V is an optional voltage (a note).
+    const auto wn = spr({wf(5000, 3000), wf(9000, 3000), wf(12000, 2000), wf(15000, 3000), wf(20000, 3000)});
+    r = caps_rules({&wn, nullptr, 60, 0, false});
+    check_find(r.f[0], 8 | 128, 3, 12);
+    CHECK_EQ(v(r, 0, 0x32), F); CHECK_EQ(v(r, 0, 0x31), N); CHECK_EQ(v(r, 0, 0), N);
+    // A barred Prog before R3.2 (R3.0 / R3.1 10.2): RoundDown(PDP / V), at most the cable's. 65 W, 5 A cable: the 9 V Prog wants 5 A.
+    const auto pw = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wpps(5000, 11000, 3000), wpps(5000, 21000, 3250)});
+    r = caps_rules({&pw, nullptr, 65, 0, true});
+    check_find(r.f[2], 32 | 128, 5, 9);
+    CHECK_COND(txt(caps_word(Check::PdpPps, 128)->text) == "Prog want #");
+    CHECK_EQ(v(r, 2, 0x30), F); CHECK_EQ(v(r, 2, 0x31), F); CHECK_EQ(v(r, 2, 0x32), N); CHECK_EQ(v(r, 2, 0), N);
+    CHECK_EQ(caps_rules({&pw, nullptr, 65, 0, false}).f[2].bits, 32);   // no 5 A cable: 3 A is RoundDown capped at 3 A
+    // A Prog the PDP's row lists is missing (R3.0 Table 10-7 .. R3.2 Table 3.4): 65 W with the 9 V Prog only.
+    const auto np = spr({wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3250), wpps(5000, 11000, 3000)});
+    r = caps_rules({&np, nullptr, 65, 0, false});
+    check_find(r.f[2], 32 | 256, 5, 9);
+    CHECK_COND(txt(caps_word(Check::PdpPps, 256)->text) == "no # Prog");
+    CHECK_EQ(v(r, 2, 0x30), F); CHECK_EQ(v(r, 2, 0x32), F); CHECK_EQ(v(r, 2, 0x33), F); CHECK_EQ(v(r, 2, 0), N);
+    CapsIn in{&np, nullptr, 65, 0, false, rev(3, 3)};
+    CHECK_EQ(caps_rules(in).f[2].bits, 8 | 256);   // R3.3: the 20 V Prog both Table 3.4 and 3.5 list; the 9 V one Table 3.5 allows
+    CHECK_EQ(caps_rules({&pw, nullptr, 65, 0, false}).f[2].bits & 256, 0);   // with the 20 V Prog: none
+    // An EPR level the Max PDP has no place for (R3.1 Table 10-9 note 4): 36 V on a 140 W port; fine at 160 W.
+    const std::uint32_t k5 = wf(5000, 3000, 1u << 23);
+    const auto s = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000)});
+    const auto e36 = epr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), 0, 0, 0, wf(28000, 5000), wf(36000, 3890), weavs(15000, 36000, 140)});
+    r = caps_rules({&s, &e36, 100, 140, true});
+    check_find(r.f[3], 128, 9, 36);
+    CHECK_COND(txt(caps_word(Check::PdpEpr, 128)->text) == "# EPR barred");
+    CHECK_EQ(v(r, 3, 0x31), F); CHECK_EQ(v(r, 3, 0x30), N); CHECK_EQ(v(r, 3, 0), N);
+    CHECK_EQ(caps_rules({&s, &e36, 100, 160, true}).f[3].bits, 0);
+    CHECK_EQ(caps_rules({&s, &e36, 100, 0, true}).f[3].bits, 0);   // no SCEDB EPR PDP: not judged
+    // The re-tags: needs # (R2.0) fails on an R3.0 source, # not allowed (R3.2) does not; the EPR rows are R3.1.
+    r = CapsRules{};
+    r.f[0].bits = 2;
+    CHECK_EQ(v(r, 0, 0x30), F); CHECK_EQ(v(r, 0, 0), N);
+    r.f[0].bits = 4;
+    CHECK_EQ(v(r, 0, 0x31), N); CHECK_EQ(v(r, 0, 0x32), F);
+    r.f[3].bits = 2;
+    CHECK_EQ(v(r, 3, 0x30), N); CHECK_EQ(v(r, 3, 0x31), F);
+    r.f[3].bits = 4;
+    CHECK_EQ(v(r, 3, 0x31), N); CHECK_EQ(v(r, 3, 0x32), F);
+    r.f[0].bits = 32;   // the cable: hard, a fail with no Revision too
+    CHECK_EQ(v(r, 0, 0), F);
+    r.f[0].bits = 0;
+    CHECK_EQ(v(r, 0, 0x32), P);
+    // A throttled port (Max PDP 65 W, Present 20 W): R3.2 Table 3.2 keeps 15 / 20 V due; before R3.2 the present PDP's set (5, 9 V).
+    const auto th = spr({wf(5000, 3000), wf(9000, 2220)});
+    in = CapsIn{&th, nullptr, 65, 0, false, rev(3, 1)};
+    CHECK_EQ(caps_rules(in).f[0].bits, 0);
+    in.rev = rev(3, 2);
+    check_find(caps_rules(in).f[0], 1, 0, 15);
+}
+
+// The PDO order bits by revision (kOrdWords): R2.0 rules fail with no Revision answer too; the EPR layout is R3.1, AVS after PPS R3.2.
+void pdo_order_by_revision() {
+    const auto ov = [](std::int32_t bits, std::uint8_t h) { return int(word_verdict(Check::PdoOrder, bits, h)); };
+    const int F = int(Verdict::Fail), N = int(Verdict::Unverified);
+    const auto dup = spr({wf(5000, 3000), wf(9000, 3000), wf(9000, 2000)});
+    const Order o = pdo_order(dup);
+    CHECK_EQ(o.bits, kOrdDup);
+    CHECK_EQ(int(order_verdict(o, pd::Revision{})), F);   // R2.0 6.4.1: a Shall of every revision
+    CHECK_EQ(int(order_verdict(o, rev(3, 1))), F);
+    CHECK_EQ(ov(kOrdEpr, 0), F); CHECK_EQ(ov(kOrdEpr, 0x30), N); CHECK_EQ(ov(kOrdEpr, 0x31), F);
+    CHECK_EQ(ov(kOrdAvsPps, 0x31), N); CHECK_EQ(ov(kOrdAvsPps, 0x32), F);
+    CHECK_EQ(ov(kOrdFirst | kOrdAvsPps, 0), F);
+    CHECK_EQ(ov(0, 0x32), int(Verdict::Pass));
+    CHECK_EQ(int(order_rev(kOrdEpr)), 0x31);
+    CHECK_EQ(order_meas(Order{kOrdEpr | kOrdAvsPps, 9}, rev(3, 1)).hi, kOrdAvsPps);   // the bits that stay a note
+}
+
+// The fail mask of every word check at every revision heard, with and without kCapsNoSce, locked to
+// tests/fixtures/pdspec/word_verdicts.tsv: k2proto.js pdSpecWordFails and tools/pdspec_blob.py word_fail_bits read the same lines.
+// Line: check (0 = PdoOrder, 1 = PdpFixed .. 4 = PdpEpr), claimed revision code, no-SCE flag, legacy header claim, fail mask over every bit.
+void word_verdict_fixture() {
+    std::string path = __FILE__;
+    path = path.substr(0, path.rfind('/')) + "/fixtures/pdspec/word_verdicts.tsv";
+    std::string out;
+    const std::array<std::uint8_t, 7> heards{0, 0x20, 0x30, 0x31, 0x32, 0x33, 0x40};
+    for (std::size_t i = 0; i <= kCapsChecks; ++i) {
+        const Check c = i ? Check(std::size_t(Check::PdpFixed) + i - 1) : Check::PdoOrder;
+        std::int32_t all = 0;
+        if (i) { for (const CapsWord& w : kCapsWords) if (w.check == c) all |= w.bit; }
+        else { for (const OrdWord& w : kOrdWords) all |= w.bit; }
+        for (const std::uint8_t h : heards)
+            for (const int nosce : {0, 1})
+            for (const int legacy : {0, 1}) {
+                if (nosce && !i) continue;
+                const std::int32_t bits = nosce ? all : all & ~kCapsNoSce;
+                const std::int32_t m = word_fail_bits(c, bits, h, legacy);
+                out += std::to_string(i) + "\t" + std::to_string(h) + "\t" + std::to_string(nosce) + "\t" + std::to_string(legacy) + "\t" + std::to_string(m) + "\n";
+                if (legacy) { CHECK_EQ(m & ~word_fail_bits(c, bits, h), 0); continue; }   // a legacy claim only softens
+                // One bit at a time judges the same (no bit depends on another but the no-SCE flag).
+                for (std::int32_t b = 1; b <= all; b <<= 1)
+                    if ((bits & b) && b != kCapsNoSce) CHECK_EQ(word_fail_bits(c, b | (nosce ? kCapsNoSce : 0), h), m & b);
+                // The engine's own cell agrees (caps_meas / order_meas hi).
+                if (i && !nosce) {
+                    for (std::int32_t b = 1; b <= all; b <<= 1) {
+                        if (!(bits & b)) continue;
+                        CapsRules r;
+                        r.f[i - 1].bits = b;
+                        CHECK_EQ(int(caps_verdict(r, i - 1, h ? rev(h >> 4, h & 15) : pd::Revision{})), int(word_verdict(c, b, h)));
+                    }
+                }
+            }
+    }
+    if (std::getenv("K2_WRITE_CAPS_FIXTURE")) { FILE* f = std::fopen(path.c_str(), "wb"); CHECK_COND(f); if (f) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); } return; }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    CHECK_COND(f);
+    std::string have;
+    if (f) { char buf[4096]; std::size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) have.append(buf, n); std::fclose(f); }
+    CHECK_COND(have == out);   // a rule moved: rewrite the fixture (K2_WRITE_CAPS_FIXTURE=1) and the Python / JS twins follow
+}
+
+// The header is a claim too (2.0 claims R2.0, 3.x R3.0); the Revision answer raises it (docs/PD_SPEC_RULES.md "The claim").
+void claim_from_header() {
+    CHECK_EQ(int(header_claim(1)), 0x20); CHECK_EQ(int(header_claim(2)), 0x30); CHECK_EQ(int(header_claim(0)), 0);
+    Claim c = claim_of(0x32, 0x30, 0x32);
+    CHECK_EQ(int(c.code), 0x32); CHECK_COND(c.from == ClaimFrom::Revision); CHECK_COND(!c.legacy); CHECK_COND(!c.disagree());
+    CHECK_COND(claim_of(0x31, 0x20, 0x31).disagree());   // a 2.0 header with a Revision answer: the answer, said so
+    c = claim_of(0, 0x30, 0x30);
+    CHECK_EQ(int(c.code), 0x30); CHECK_COND(c.from == ClaimFrom::Header); CHECK_COND(!c.legacy);
+    c = claim_of(0, 0, 0x30);
+    CHECK_COND(c.from == ClaimFrom::Header); CHECK_COND(c.legacy);   // stored before the claim
+    c = claim_of(0, 0, 0);
+    CHECK_COND(c.from == ClaimFrom::None); CHECK_EQ(int(c.code), 0);
+    CHECK_EQ(int(claim_rev(rev(3, 2), 0x30).rev_minor), 2);
+    const pd::Revision h = claim_rev(pd::Revision{}, 0x30);
+    CHECK_COND(h.valid && h.rev_major == 3 && h.rev_minor == 0);
+    CHECK_COND(!claim_rev(pd::Revision{}, 0).valid);
+    // The order cell keeps the header's claim in lo and judges at it: the EPR layout (R3.1) is a note on a header-only claim.
+    Order o;
+    o.bits = kOrdEpr | kOrdVolt;
+    const Meas m = order_meas(o, pd::Revision{}, 0x30);
+    CHECK_EQ(m.lo, 0x30); CHECK_EQ(int(m.b), 0); CHECK_EQ(m.hi, kOrdEpr);
+    CHECK_EQ(order_meas(o, pd::Revision{}).hi, 0);   // nothing known: the old fallback (R3.1) stands
+    // An EPR list raises the claim to R3.1: lo keeps the header's claim | kClaimEpr, and the EPR layout fails there.
+    const Meas me = order_meas(o, pd::Revision{}, 0x30, true);
+    CHECK_EQ(me.lo, 0x130); CHECK_EQ(me.hi, 0);
+    c = claim_of(0, me.lo, 0);
+    CHECK_EQ(int(c.code), 0x31); CHECK_COND(c.from == ClaimFrom::Epr); CHECK_EQ(int(c.header), 0x30); CHECK_COND(!c.legacy);
+    c = claim_of(0x30, 0x30, 0x30, true);   // an R3.0 answer with an EPR check measured
+    CHECK_EQ(int(c.code), 0x31); CHECK_COND(c.from == ClaimFrom::Epr); CHECK_EQ(int(c.answer), 0x30);
+    CHECK_EQ(int(claim_of(0x32, 0x130, 0).code), 0x32);   // an answer above R3.1 stands
+    CHECK_EQ(int(claim_of(0, -50, 0x32).code), 0x30);       // a lo that is no claim: the byte decides (legacy)
+    const pd::Revision re = claim_rev(pd::Revision{}, 0x30, true);
+    CHECK_COND(re.valid && re.rev_major == 3 && re.rev_minor == 1);
+    CHECK_EQ(int(claim_rev(rev(3, 2), 0x30, true).rev_minor), 2);
+    // R3.0 V1.1: a Prog's current "3 A or PDP / V" passes a claim of R3.0; from R3.1 V2.0's RoundDown(PDP / V) alone.
+    const auto p20 = spr({wf(5000, 3000), wf(9000, 2220), wpps(3300, 11000, 3000)});
+    CapsIn in{&p20, nullptr, 20, 0, false, rev(3, 1)};
+    CHECK_EQ(caps_rules(in).f[2].bits, 2);
+    in.rev = rev(3, 0);
+    CHECK_EQ(caps_rules(in).f[2].bits, 0);
+    in.rev = claim_rev(pd::Revision{}, 0x30);
+    CHECK_EQ(caps_rules(in).f[2].bits, 0);
+    // A stored header-only run's strict bits (claim_loose) stay notes at the header claim; a new run's fail.
+    CHECK_EQ(word_fail_bits(Check::PdpPps, 2, 0x30, true), 0);
+    CHECK_EQ(word_fail_bits(Check::PdpPps, 2, 0x30), 2);
+    CHECK_EQ(word_fail_bits(Check::PdpFixed, 2 | 1, 0x30, true), 2);
+    // R3.3 Table 3.5 note 1: no Prog under 1 A at the Reported PDP is due (a 100 W port at 15 W: no 20 V Prog).
+    const auto t15 = spr({wf(5000, 3000), wf(9000, 1670), wsavs(0, 0), wpps(3300, 11000, 1650)});
+    in = CapsIn{&t15, nullptr, 100, 0, false, rev(3, 3)};
+    CHECK_EQ(caps_rules(in).f[2].bits & 256, 0);
+    in.rev = rev(3, 2);
+    CHECK_EQ(caps_rules(in).f[2].bits & 256, 256);
+}
+
 int main() {
+    claim_from_header();
     caps_split_fixture();
+    word_verdict_fixture();
+    caps_lists_fixture();
+    caps_rules_by_revision();
+    pdo_order_by_revision();
     caps_rules_cable3a();
     caps_rules_masked_sel();
     walk_covers_every_ordered_pair_once();

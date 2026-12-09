@@ -125,6 +125,15 @@ constexpr Cell cell_of(sc::Check c, const sc::Agg& a) {
     return cell;
 }
 
+// A word check's cell judged again from its finding bits and the revision claimed (pdspec::word_verdict, pdspec::claim_of): a stored run
+// follows a re-tag of the rule tables (docs/PD_SPEC_RULES.md) without a re-run. Cells without their detail stay as kept.
+constexpr void rejudge(sc::Check c, Cell& cell, const sc::Claim& claim) {
+    if (!sc::word_check(c) || !cell.measured() || !cell.detailed()) return;
+    const sc::Verdict v = sc::word_verdict(c, cell.value, claim.code, claim.legacy);
+    cell.code = static_cast<std::uint8_t>((cell.code & ~7u) | static_cast<unsigned>(v));
+    cell.fails = v == sc::Verdict::Fail ? 1 : 0;
+}
+
 // What the engine's aggregates say, one cell per kOrder entry. fill_from_aggs writes into a Result in place (the Runner's own, no
 // stack copy of its 328 bytes); from_aggs is the by-value form for tests and tools.
 constexpr void fill_from_aggs(Result& r, const std::array<sc::Agg, sc::kChecks>& agg, End e, std::uint8_t why, bool unconfirmed) {
@@ -206,14 +215,27 @@ constexpr void to_detail_tail_wire(const Result& r, std::array<std::uint8_t, kDe
     detail::detail_put(r, kCellsV2, kCells - kCellsV2, w.data());
 }
 // Folds the detail into a result that already holds its cells (from_wire first). False = not a record of this form: nothing changes.
+namespace detail {
+// The word checks (the PDO order and the caps rules, last in kOrder) judged again once their detail is in.
+constexpr void rejudge_words(Result& r) {
+    const Cell& o = r.cells[kCellsV2 - 1];   // the PdoOrder cell: unmeasured, the revision is not known and the cells stay as kept
+    if (!o.measured() || !o.detailed()) return;
+    bool epr = false;   // an EPR check measured: R3.1 at least
+    for (std::size_t i = 0; i < kCells; ++i) epr = epr || (sc::epr_check(kOrder[i]) && r.cells[i].measured());
+    const sc::Claim claim = sc::claim_of(o.b, o.lo, 0, epr);   // the Revision, else the header's claim in lo (runs since the claim)
+    for (std::size_t i = kCellsV1; i < kCells; ++i) rejudge(kOrder[i], r.cells[i], claim);
+}
+}  // namespace detail
 constexpr bool from_detail_wire(const std::uint8_t* w, std::size_t n, Result& r) {
     if (n != kDetailBytes && n != kDetailBytesV1) return false;
     detail::detail_get(w, 0, n / 8, r);
+    detail::rejudge_words(r);
     return true;
 }
 constexpr bool from_detail_tail_wire(const std::uint8_t* w, std::size_t n, Result& r) {
     if (n != kDetailTailBytes) return false;
     detail::detail_get(w, kCellsV2, kCells - kCellsV2, r);
+    detail::rejudge_words(r);
     return true;
 }
 
