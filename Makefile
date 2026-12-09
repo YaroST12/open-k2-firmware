@@ -266,8 +266,10 @@ CFLAGS += -Os -g3 -Wall -Wextra -ffunction-sections -fdata-sections -fno-math-er
 endif
 # Identical constant objects share one copy. Not ISO-conforming (two const objects may get one
 # address); nothing here compares the addresses of two const tables.
-# Measured -800 B text under LTO.
+# Measured -800 B text under LTO. GCC only: on the Clang build it costs +456 B (measured 2026-12-09).
+ifneq ($(CLANG),1)
 CFLAGS += -fmerge-all-constants
+endif
 CFLAGS += -I$(INC_DIR)
 CFLAGS += -DK2_NET=$(K2_NET) -DK2_WEBUSB=$(K2_WEBUSB) -DK2_PDSTRESS=$(K2_PDSTRESS) -DK2_PDSPEC=$(K2_PDSPEC) -DK2_LOOPPROBE=$(K2_LOOPPROBE) -DK2_TWIN=$(K2_TWIN) -DK2_OPPO_PROBE=$(K2_OPPO_PROBE) -DK2_EEPROM_READ=$(K2_EEPROM_READ) -DK2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) -DK2_EEPROM_WRITE=$(K2_EEPROM_WRITE) -DK2_SPECROWS=$(K2_SPECROWS) -DK2_SCREENSHOT=$(K2_SCREENSHOT) -DK2_STACKPROBE=$(K2_STACKPROBE) -DK2_SELFTEST=$(K2_SELFTEST) -DK2_LAB=$(K2_LAB)
 CFLAGS += -DK2_HOST_REPORT=$(K2_HOST_REPORT)
@@ -322,7 +324,7 @@ NOLTO_OBJS = $(LWIP_OBJS) $(BUILD_DIR)/net/net.o $(BUILD_DIR)/net/http_server.o 
 $(NOLTO_OBJS): LTO =
 endif
 ifeq ($(CLANG),1)
-LDFLAGS += -flto $(CLANG_OPT) -ffunction-sections -fdata-sections -fmerge-all-constants -fno-math-errno -Wl,--icf=all -Wl,--sort-section=alignment -Wl,--defsym=_fini=0
+LDFLAGS += -flto $(CLANG_OPT) -ffunction-sections -fdata-sections -fno-math-errno -Wl,--icf=all -Wl,--sort-section=alignment -Wl,--defsym=_fini=0
 else
 LDFLAGS += -flto=auto -Os -ffunction-sections -fdata-sections -fmerge-all-constants -fno-math-errno
 endif
