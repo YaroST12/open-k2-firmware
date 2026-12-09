@@ -103,9 +103,11 @@ test("Publish copies the card's charger file and opens the prefilled issue, no d
   assert.equal(u.searchParams.get("template"), "add-charger.yml");
   assert.match(u.searchParams.get("title"), /^Add charger: \S/);
   const CF = require("../tools/web/chargerfile.js"), S = await import("../tools/charger_submission.mjs");
-  const packed = CF.issueUrl(CF.REPO, e, { file: await CF.packText(m[1]) }).length <= CF.URL_MAX;
-  if (packed) assert.equal(S.pasted(u.searchParams.get("file")).toString(), m[1], "the file in the link");
-  else assert.equal(u.searchParams.get("file"), null);
+  // the link carries the K2's raw records; the bot's rebuild of them is the very file Publish copied
+  const packed = !!u.searchParams.get("file");
+  assert.equal(packed, true, "card 3's records fit the link");
+  assert.ok(pub.opened[0].length <= CF.URL_MAX);
+  assert.equal((await S.pastedFile(u.searchParams.get("file"))).toString(), m[1], "rebuilt == Publish's file");
   await page.until((packed ? "/opens with the charger file in it/" : "/Too long for the link: the file is copied/") + ".test(document.getElementById('k-foot').textContent)", 4000, "the footer");
   assert.match(await ev("document.getElementById('cd-issue').getAttribute('href')"), /issues\/new\?template=add-charger\.yml&title=/);
 });
@@ -193,15 +195,24 @@ test("the Charger test page publishes the run's card, or says why not", { skip, 
   assert.equal(await ev("document.querySelector('#cards .k-sel, #cards [aria-selected=true]') ? document.querySelector('#cards .k-sel, #cards [aria-selected=true]').getAttribute('data-id') : null"), "3");
 });
 
-test("the clipboard refuses: the .json is saved and the panel says so in one line", { skip, timeout: 60000 }, async () => {
+test("the clipboard refuses: with the records in the link nothing is saved; without them the .json is saved and said", { skip, timeout: 60000 }, async () => {
   await page.goto(srv.url + "?clip=1#cards");
   await page.until("!!window.__pub", 5000, "the page");
   await ev("__pub.clipFail = true");
   await pick(3);
   await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
+  await page.until("__pub.opened.length === 1", 8000, "the issue");
+  await page.until("/opens with the charger file in it/.test(document.getElementById('k-foot').textContent)", 4000, "said");
+  assert.equal(await ev("__pub.downloads.length"), 0, "the link holds the records: no download");
+  // no CompressionStream (no records in the link): the clipboard refuses, so the .json is saved and said
+  await page.goto(srv.url + "?clip=2#cards");
+  await page.until("!!window.__pub", 5000, "the page");
+  await ev("__pub.clipFail = true; window.CompressionStream = undefined");
+  await pick(3);
+  await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
   await page.until("__pub.downloads.length === 1 && __pub.opened.length === 1", 8000, "the download and the issue");
   assert.match(await ev("__pub.downloads[0].name"), /^[a-z0-9-]+-card3\.json$/);
-  JSON.parse(await ev("__pub.downloads[0].text"));
+  assert.equal(new URL(await ev("__pub.opened[0]")).searchParams.get("file"), null);
   await page.until("/Copy blocked by the browser: saved [a-z0-9-]+-card3\\.json, drop it on the form\\./.test(document.getElementById('cards').textContent + document.getElementById('k-foot').textContent)", 4000, "said");
 });
 
@@ -233,7 +244,7 @@ test("end to end: the copied file and the prefilled form pass the bot's checks, 
     const v = { file: q("file") || await ev("__pub.copied[0]"), brand: "Baseus", model: "FH22", ports: "1C", port: q("port") || "C1",
                 other_ports: q("other_ports") || "No", other_ports_what: q("other_ports_what"), cable_used: q("cable_used"), notes: q("notes") };
     const body = S.FORM.map(([id, label]) => "### " + label + "\n\n" + (v[id] || "_No response_")).join("\n\n");
-    const form = S.parseForm(body), buf = S.pasted(form.fields.file);
+    const form = S.parseForm(body), buf = await S.pastedFile(form.fields.file);
     const c = S.check(buf, root, S.formFacts(form));
     assert.equal(c.ok, true, (typed ? "typed: " : "nothing typed: ") + JSON.stringify(c.errors));
     assert.equal(c.sub.lists[0].meta.port, "C1");

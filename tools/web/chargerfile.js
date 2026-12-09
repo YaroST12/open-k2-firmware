@@ -522,7 +522,7 @@ var K2ChargerFile = (function () {
   // The dashboard's download name and the prefilled "Add charger" issue.
   function fileName(entry) { return slugOf(entry.card) + "-card" + entry.card.no + ".json"; }
   // The form's fields by id take query values (GitHub issue forms): the title, this list's setup as the user typed it on the dashboard
-  // (fields: {port, other_ports: true | false, other_ports_what, cable_used, notes}; never an example value) and fields.file (packText).
+  // (fields: {port, other_ports: true | false, other_ports_what, cable_used, notes}; never an example value) and fields.file (packRaw).
   var FORM_IDS = ["port", "other_ports_what", "cable_used", "notes"];
   function issueUrl(repo, entry, fields) {
     var f = fields || {}, q = "template=add-charger.yml&title=" + encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, ""));
@@ -532,10 +532,11 @@ var K2ChargerFile = (function () {
     return "https://github.com/" + repo + "/issues/new?" + q;
   }
   // The longest prefill link GitHub takes, cookies counted. Measured 2026-12-09 (GET, logged out): the URL and the request headers
-  // share one budget (curl: URL + Cookie ~6945 B; with Chrome's headers and no cookie: 6412 B; longer: 500, from 8 KB: 414). A logged-in
-  // session's Cookie header is allowed 1200 B (not verified logged in), plus 400 B margin.
-  var URL_MAX = 4800;
-  // {url, packed, cut}: the link with the packed file in it when it fits URL_MAX, else without it (the user pastes). Long notes stay
+  // share one budget (curl: URL + Cookie ~6945 B; with Chrome's headers and no cookie: 6412 B; longer: 500, from 8 KB: 414).
+  // 4500 leaves ~1.9 KB for a logged-in Cookie header (not measured logged in). The raw records fit it: a real Deep 140W card
+  // (69 steps, Deep block) 2.2 KB of link, the same with a PD Spec run, a sibling list and 400 B of notes 2.8 KB.
+  var URL_MAX = 4500;
+  // {url, packed, cut}: the link with the packed records (packRaw) in it when it fits URL_MAX, else without it (the user pastes). Long notes stay
   // out of the link (cut: true): a cut note would differ from the file's, and a blank field takes the file's.
   function issueLink(repo, entry, fields, pack) {
     var f = Object.assign({}, fields || {}), cut = false;
@@ -543,19 +544,85 @@ var K2ChargerFile = (function () {
     if (f.notes && issueUrl(repo, entry, f).length > URL_MAX) { delete f.notes; cut = true; }
     return { url: issueUrl(repo, entry, f), packed: false, cut: cut };
   }
-  // The file packed for the form's link: a "k2-charger-file v1 deflate" line, then the raw-deflated text in base64url
-  // (tools/charger_submission.mjs pasted() unpacks it). CompressionStream: Chrome 103+, Node 18+.
-  var PACK_HEAD = "k2-charger-file v1 deflate";
-  async function packText(text) {
+  // ---- the K2's raw answers instead of the file (user 2026-12-09): read() recorded, replayed by the bot through the same read() --------
+  // capture(k2, no, opts) -> {entry, note, records}: read() with every CARDS / PD_SPEC answer kept ({cmd, req, ans} or {cmd, req, err}).
+  async function capture(k2, no, opts) {
+    var records = [], link = k2.link, R = P().K2Remote;
+    var wrap = { call: async function (cmd, payload, o) {
+      var req = Array.prototype.slice.call(payload || []), keep = cmd === P().CMD.CARDS || cmd === P().CMD.PD_SPEC;
+      try { var r = await link.call(cmd, payload, o); if (keep) records.push({ cmd: cmd, req: req, ans: Array.prototype.slice.call(r.payload) }); return r; }
+      catch (e) { if (keep && e instanceof P().RemoteError) records.push({ cmd: cmd, req: req, err: e.status }); throw e; }
+    } };
+    var r = await read(new R(wrap), no, opts);
+    r.records = records;
+    return r;
+  }
+  // The records the entry needs, as bytes: v1, the records (a tag of a card not in the entry's lists and an unused PD Spec run left out:
+  // the replay answers those "none", which read() skips the same way), then {exported, no, meta} as JSON.
+  //   u8 1 | varint n | n x (u8 cmd, u8 reqLen, req, u8 err (0 = answer), varint ansLen | u8 status, ans) | varint jsonLen, json
+  function rawBytes(records, entry, no) {
+    var C0 = P().CMD, inList = {}, out = [1], keep = [];
+    (entry.lists || []).forEach(function (t) { inList[t.no] = true; });
+    inList[no] = true;
+    records.forEach(function (x) {
+      if (x.cmd === C0.PD_SPEC && !entry.pdspec) return;
+      if (x.cmd === C0.CARDS && x.req[0] === 6 && !inList[x.req[1] | (x.req[2] << 8)]) return;
+      keep.push(x);
+    });
+    var vi = function (n) { while (n >= 128) { out.push((n & 127) | 128); n = Math.floor(n / 128); } out.push(n); };
+    vi(keep.length);
+    keep.forEach(function (x) {
+      out.push(x.cmd, x.req.length); Array.prototype.push.apply(out, x.req);
+      if (x.err !== undefined) out.push(1, x.err); else { out.push(0); vi(x.ans.length); Array.prototype.push.apply(out, x.ans); }
+    });
+    var j = new TextEncoder().encode(JSON.stringify({ exported: entry.exported, no: no, meta: entry.meta }));
+    vi(j.length); Array.prototype.push.apply(out, Array.prototype.slice.call(j));
+    return new Uint8Array(out);
+  }
+  // The charger file Publish made, from rawBytes(): the same read() over a link that answers from the records. Throws on a bad record.
+  async function rebuild(b) {
+    var at = 0, bad = function () { throw new Error("raw records: cut or damaged"); };
+    var u8 = function () { if (at >= b.length) bad(); return b[at++]; };
+    var vi = function () { var n = 0, m = 1, c; do { c = u8(); n += (c & 127) * m; m *= 128; } while (c & 128 && m < 1 << 28); return n; };
+    var take = function (n) { if (at + n > b.length) bad(); var s = Array.prototype.slice.call(b, at, at + n); at += n; return s; };
+    if (u8() !== 1) bad();
+    var n = vi(), map = {}, key = function (cmd, req) { return cmd + ":" + req.join(","); };
+    for (var i = 0; i < n; i++) {
+      var cmd = u8(), req = take(u8()), k = key(cmd, req);
+      if (u8()) map[k] = { err: u8() }; else map[k] = { ans: take(vi()) };
+    }
+    var head;
+    try { head = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(take(vi())))); } catch (e) { bad(); }
+    if (at !== b.length || !head || typeof head.no !== "number" || typeof head.exported !== "string") bad();
+    var C0 = P().CMD, link = { call: async function (cmd, payload) {
+      var req = Array.prototype.slice.call(payload || []), x = map[key(cmd, req)];
+      if (!x) {
+        if (cmd === C0.CARDS && req[0] === 6) return { cmd: cmd, status: 0, payload: new Uint8Array([2]) };   // a card not in the lists: no tag
+        if (cmd === C0.PD_SPEC) return { cmd: cmd, status: 0, payload: new Uint8Array([0, 0, 0, 0, 0]) };   // no PD Spec run kept
+        bad();
+      }
+      if (x.err !== undefined) throw new (P().RemoteError)(x.err, cmd);
+      return { cmd: cmd, status: 0, payload: new Uint8Array(x.ans) };
+    } };
+    var r = await read(new (P().K2Remote)(link), head.no, { pdspec: "auto", today: head.exported });
+    if (head.meta !== undefined) r.entry.meta = head.meta;
+    return { format: FORMAT, lists: [r.entry] };
+  }
+  async function deflateB64(bytes) {
     var cs = new CompressionStream("deflate-raw"), w = cs.writable.getWriter();
-    w.write(new TextEncoder().encode(text)); w.close();
+    w.write(bytes); w.close();
     var b = new Uint8Array(await new Response(cs.readable).arrayBuffer()), s = "";
     for (var i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
-    return PACK_HEAD + "\n" + btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
+  // For the form's link: a "k2-charger-raw v1 deflate" line, then rawBytes() raw-deflated in base64url (tools/charger_submission.mjs
+  // pastedFile() inflates it and rebuild()s the file). CompressionStream: Chrome 103+, Node 18+.
+  var RAW_HEAD = "k2-charger-raw v1 deflate";
+  async function packRaw(records, entry, no) { return RAW_HEAD + "\n" + await deflateB64(rawBytes(records, entry, no)); }
+
 
   return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
-           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl, issueLink: issueLink, URL_MAX: URL_MAX, PACK_HEAD: PACK_HEAD, packText: packText,
+           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl, issueLink: issueLink, URL_MAX: URL_MAX, capture: capture, rawBytes: rawBytes, rebuild: rebuild, RAW_HEAD: RAW_HEAD, packRaw: packRaw,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORT_MAX: PORT_MAX, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
            metaErrors: metaErrors, levelError: levelError, publishError: publishError, publishErrors: publishErrors, DEEP_ONLY: DEEP_ONLY, PD_ONLY: PD_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,

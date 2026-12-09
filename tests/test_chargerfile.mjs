@@ -378,32 +378,54 @@ test("the prefilled issue carries every setup field the user typed, the dropdown
   for (const k of ["brand", "model", "model_no", "ports", "version", "link"]) assert.equal(u.searchParams.get(k), null, k + ": the dashboard has no such fact");
 });
 
-// User 2026-12-09: the form arrives with the file in it when the link fits; else the user pastes. Round trip JS pack -> the bot's unpack.
-test("packed file: both published chargers round-trip, the link takes it only under URL_MAX, a damaged pack is one error", async () => {
+// User 2026-12-09: the form's link carries the K2's raw records, not the file; the bot rebuilds the file Publish saves from them with
+// the same read(). Checked on the golden wire cases and a real Deep card (card 1, Baseus 140W, as the K2 answered).
+function cacheK2(answers) {
+  const link = { call: async (cmd, p) => {
+    const x = answers[cmd + ":" + Buffer.from(p || []).toString("hex")];
+    if (!x) { if (cmd === P.CMD.PD_SPEC) return { payload: new Uint8Array([0, 0, 0, 0, 0]) }; throw new Error("not recorded"); }
+    if (x.err !== undefined) throw new P.RemoteError(x.err, cmd);
+    return { payload: hex(x.ans) };
+  } };
+  return new P.K2Remote(link);
+}
+test("raw records: rebuild equals Publish's file (golden cases, a real Deep card), the link takes them under URL_MAX, damage is one error", async () => {
   const S = await import("../tools/charger_submission.mjs");
   const zlib = await import("node:zlib");
-  for (const slug of ["baseus-enerfill-fh22-1c-100w", "baseus-enerfill-fh22-2c1a-140w"]) {
-    const text = JSON.stringify(JSON.parse(readFileSync(new URL("../docs/charger-tests/" + slug + "/charger.json", import.meta.url), "utf8")));
-    const pack = await F.packText(text);
-    assert.ok(pack.startsWith(F.PACK_HEAD + "\n"));
-    assert.match(pack.slice(F.PACK_HEAD.length + 1), /^[A-Za-z0-9_-]+$/);
-    assert.equal(S.pasted(pack).toString("utf8"), text, slug);
-    assert.equal(S.pasted(pack.replace("\n", "\r\n  ")).toString("utf8"), text, "whitespace around the payload");
-    const e = JSON.parse(text).lists[0], l = F.issueLink("o/r", e, { port: "C1" }, pack);
-    assert.equal(l.packed, F.issueUrl("o/r", e, { port: "C1", file: pack }).length <= F.URL_MAX, slug);
+  const meta = { port: "C1", other_ports: false, cable_used: "Anker 240W USB-C (EPR 5A 50V)", notes: "UFCS 5.5-11V 4A on C1" };
+  const real = JSON.parse(readFileSync(new URL("./fixtures/k2raw_card1_140w.json", import.meta.url), "utf8"));
+  const cases = G.export.filter((c) => c.cards).map((c) => [c.name, fakeK2(Object.fromEntries(c.cards.map((n) => [n, G.wire.cards[n]])), c.spec || ""), c.no])
+    .concat([["real card 1", cacheK2(real.answers), real.no]]);
+  let sawSpec = false, sawSteps = false;
+  for (const [name, k2, no] of cases) {
+    const r = await F.capture(k2, no, { pdspec: "auto", today: "2026-12-09" });
+    r.entry.meta = meta;
+    const want = JSON.stringify({ format: F.FORMAT, lists: [r.entry] });
+    assert.equal(JSON.stringify(await F.rebuild(F.rawBytes(r.records, r.entry, no))), want, name);
+    const pack = await F.packRaw(r.records, r.entry, no);
+    assert.match(pack, new RegExp("^" + F.RAW_HEAD + "\\n[A-Za-z0-9_-]+$"));
+    assert.equal((await S.pastedFile(pack)).toString("utf8"), want, name + ": the bot's rebuild");
+    assert.equal((await S.pastedFile("```\n" + pack.replace("\n", "\r\n  ") + "\n```")).toString("utf8"), want, "fenced, whitespace");
+    const l = F.issueLink("o/r", r.entry, meta, pack);
+    assert.equal(l.packed, true, name + ": " + l.url.length + " chars");
     assert.ok(l.url.length <= F.URL_MAX);
-    if (!l.packed) assert.equal(new URL(l.url).searchParams.get("file"), null);
-    process.stdout.write("# " + slug + ": " + text.length + " B, pack " + pack.length + ", packed in link: " + l.packed + "\n");
+    sawSpec = sawSpec || !!r.entry.pdspec; sawSteps = sawSteps || !!(r.entry.steps && r.entry.deep);
+    if (name === "real card 1") process.stdout.write("# real card 1: file " + want.length + " B, records " + F.rawBytes(r.records, r.entry, no).length + " B, link " + l.url.length + "\n");
   }
-  // a small file goes in
-  const small = await F.packText('{"format":2,"lists":[]}'), sl = F.issueLink("o/r", G.export[0].entry, {}, small);
-  assert.equal(sl.packed, true);
-  assert.equal(S.pasted(new URL(sl.url).searchParams.get("file")).toString(), '{"format":2,"lists":[]}');
-  // cut, damaged, not deflate, not JSON
-  const big = await F.packText(JSON.stringify({ format: 2, lists: [], x: "y".repeat(5000) }));
-  const notJson = F.PACK_HEAD + "\n" + zlib.deflateRawSync(Buffer.from("hello")).toString("base64url");
-  for (const bad of [big.slice(0, big.length - 10), big.slice(0, -3) + "!!!", F.PACK_HEAD + "\n", F.PACK_HEAD + "\nAAAA", notJson])
-    assert.throws(() => S.pasted(bad), /packed charger file in the form is cut or damaged/, JSON.stringify(bad.slice(-20)));
+  assert.ok(sawSpec && sawSteps, "a case with a PD Spec run and one with steps + Deep");
+  // without meta: none in the rebuilt file either
+  const r0 = await F.capture(cacheK2(real.answers), 1, { pdspec: "auto", today: "2026-12-09" });
+  assert.equal(JSON.stringify(await F.rebuild(F.rawBytes(r0.records, r0.entry, 1))), JSON.stringify({ format: F.FORMAT, lists: [r0.entry] }));
+  // over URL_MAX: no records in the link (the user pastes)
+  const fat = F.RAW_HEAD + "\n" + "A".repeat(F.URL_MAX);
+  const lf = F.issueLink("o/r", r0.entry, {}, fat);
+  assert.equal(lf.packed, false);
+  assert.equal(new URL(lf.url).searchParams.get("file"), null);
+  // cut, damaged, not deflate, not records
+  const good = await F.packRaw(r0.records, r0.entry, 1);
+  const junk = F.RAW_HEAD + "\n" + zlib.deflateRawSync(Buffer.from("hello")).toString("base64url");
+  for (const bad of [good.slice(0, good.length - 10), good.slice(0, -3) + "!!!", F.RAW_HEAD + "\n", F.RAW_HEAD + "\nAAAA", junk])
+    await assert.rejects(S.pastedFile(bad), /charger records in the form are cut or damaged/, JSON.stringify(bad.slice(-20)));
   // long notes stay out of the link (the file holds them), said
   const n = F.issueLink("o/r", G.export[0].entry, { port: "C1", notes: "\u{e9}".repeat(2000) }, null);
   assert.equal(n.cut, true);
