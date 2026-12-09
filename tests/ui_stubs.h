@@ -219,6 +219,7 @@ struct StubState {
     k2::pd::Err request_err = k2::pd::Err::Ok;
     k2::pd::Choice last_choice{};
     bool last_confirmed = false, last_over_load = false;
+    bool accept_requests = false;   // sink_request bumps sink.accept_at (PD Spec fixed steps complete: whole runs finish)
     int requests = 0, releases = 0, hard_resets = 0, getcaps = 0, identifies = 0, sce_asks = 0;
     int lab_hard_resets = 0;              // of those, sent with the lab-inline override (sink_hard_reset(true))
     bool hard_reset_refuses = false;      // sink_hard_reset() refuses (no CC): nothing goes out

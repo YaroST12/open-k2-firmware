@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
 #include "k2/core/log.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
@@ -283,7 +284,17 @@ void PdSpecSession::on_caps(sc::CapsEv, pd::CapsFault why, std::uint8_t pos) {
     K2LOG("[PDSPEC] caps refused: %s pdo=%u\n", pd::caps_fault_name(why), unsigned(pos));
 }
 
-void PdSpecSession::on_settle(std::uint8_t lists, std::uint16_t ms) { K2LOG("[PDSPEC] caps settle: %u lists, %u ms\n", unsigned(lists), unsigned(ms)); }
+// The first window is the start's: the list it settled on is the one the run plans and judges, so the card is keyed on it, not on the list
+// on the wire at start_run (a charger that adds its AVS ~0.4 s after the attach sent a shorter list first: hardware 2026-12-09, UGREEN 65W,
+// the section went to a new card made from that list and the run file was refused there).
+void PdSpecSession::on_settle(std::uint8_t lists, std::uint16_t ms) {
+    K2LOG("[PDSPEC] caps settle: %u lists, %u ms\n", unsigned(lists), unsigned(ms));
+    if (keyed_) return;
+    keyed_ = true;
+    const std::uint32_t fp0 = id_.fp;
+    note_identity(true);
+    if (id_.fp != fp0) K2LOG("[PDSPEC] card key: settled list fp=%08x (start fp=%08x)\n", unsigned(id_.fp), unsigned(fp0));
+}
 
 void PdSpecSession::on_finish(sc::Stop why) {
     const sc::Engine& e = *engine_;
@@ -316,7 +327,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
 sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!running()) { chained_ = false; chain_pick_ = 0; }
+    if (!running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; }
     return run_now(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
@@ -332,7 +343,7 @@ sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now
 // zero-length Rd-off, the old blink, was never a detach to UGREEN, the Xiaomi bank and OnePlus). A K2 the charger powers cannot do that
 // (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!warn_hold_ && !waiting_ && !running()) { chained_ = false; chain_pick_ = 0; }
+    if (!warn_hold_ && !waiting_ && !running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; }
     return wait_start(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
@@ -724,7 +735,8 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     captured_ = false;
     rd_away_ = false;
     run_id_ = now_ms ? now_ms : 1;
-    note_identity(true);
+    keyed_ = false;
+    note_identity(true);   // until the start window settles (on_settle takes it again)
     const sc::StartResult r = engine_->start(now_ms, families, opts);
     if (r != sc::StartResult::Ok) {
         K2LOG("[PDSPEC] start refused: %s\n", sc::start_name(r));
@@ -840,9 +852,13 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     if (save_expired(save_t_, now_ms)) { K2LOG("[PDSPEC] card save gave up\n"); save_ = Save::Failed; return; }
     if (!report_card::hw::writable()) return;
     if (id_.fp == 0) { save_ = Save::Failed; return; }
-    // A re-run with the stored run's outcome writes nothing but its count.
+    // A chained run goes to the charger test's card (its section and run file), whatever list the wire carries now; a card that is gone
+    // falls back to the run's own key. A re-run with the stored run's outcome writes nothing but its count.
+    report_card::Card seed;   // out of line: the zeroed arrays
     std::uint16_t prev = 0;
-    if (!report_card::hw::card_of(id_, prev)) return;   // the arena: next pass
+    const bool target = chain_card_ != 0 && report_card::hw::get(chain_card_, seed) && seed.id.fp != 0;
+    if (target) prev = chain_card_;
+    else if (!report_card::hw::card_of(id_, prev)) return;   // the arena: next pass
     if (prev != 0 && same_as_saved(prev)) {
         report_card::RunSeen seen;
         const report_card::Err e = report_card::hw::bump_run(prev, seen);
@@ -855,13 +871,17 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
             return;
         }
     }
-    report_card::Card seed;   // out of line: the zeroed arrays
     list_.cls = cable_cls_;
-    seed.id = id_;
-    seed.num_pdos = num_pdos_;
-    const report_card::Context cx = report_card::hw::context();
-    seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
-    report_card::set_auto_name(seed, mfr_);
+    if (target) {   // the card's own identity finds it; the run's list and stable id still tag it
+        seed.id.fp_alt = 0; seed.id.sid = id_.sid; seed.id.list = id_.list;
+    } else {
+        if (chain_card_ != 0) std::construct_at(&seed);   // a failed get() may have left part of a card in it
+        seed.id = id_;
+        seed.num_pdos = num_pdos_;
+        const report_card::Context cx = report_card::hw::context();
+        seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
+        report_card::set_auto_name(seed, mfr_);
+    }
     std::array<std::uint8_t, provenance::kBytes> prov;
     prov_now(prov);
     const report_card::Err e = put_wire(seed, *engine_, meta(), prov);
@@ -940,10 +960,11 @@ std::uint16_t PdSpecSession::blob_len() const {
                      : 0;
 }
 
-sc::StartResult PdSpecSession::start_chained(std::uint32_t now_ms, std::uint8_t pick) {
+sc::StartResult PdSpecSession::start_chained(std::uint32_t now_ms, std::uint8_t pick, std::uint16_t card) {
     if (active()) return sc::StartResult::Running;
     chained_ = true;
     chain_pick_ = pick;
+    chain_card_ = card;
     const sc::StartResult r = wait_start(0, now_ms, 0);
     if (r != sc::StartResult::Ok) { chained_ = false; chain_out_ = kChainRefused; }
     else if (chain_out_ != kChainCancelled) chain_out_ = kChainStarted;

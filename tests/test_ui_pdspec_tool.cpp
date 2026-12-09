@@ -649,6 +649,80 @@ void set_known_charger() {
     g_stub.vdm.identity.valid = true; g_stub.vdm.identity.vid = 0x2717; g_stub.vdm.identity.pid = 0x1234;
     g_stub.ext.caps_ext.valid = true;
 }
+
+// A charger that adds a PDO ~0.4 s after the attach (UGREEN 65W, hardware 2026-12-09: 6 PDOs, then 7 with the AVS) sends the shorter list
+// first. The run plans and judges the settled list, so its section and run file go to that list's card: one card, the run saved in full.
+static void long_list() { g_stub.caps.num_pdos = 4; g_stub.caps.rx_count++; }    // the fixture's 5/9/15/20 V
+static void short_list() { g_stub.caps.num_pdos = 3; g_stub.caps.rx_count++; }   // 20 V not listed yet
+void test_save_keys_on_the_settled_list() {
+    fixture(); g_now = 1000; stub_cards_reset(); set_known_charger();
+    g_stub.accept_requests = true;   // the chained run takes every family: its fixed steps need the Accept
+    std::unique_ptr<Ui> h; Ui &u = boot(h);
+    u.pd_spec().set_cable(sc::kPickOff);
+    // the charger's card, with a charger test, made from the settled (long) list
+    long_list();
+    CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
+    run(u, 600);
+    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Summary));
+    const std::uint16_t card = u.pd_spec().card_no();
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::get(card, c), true);
+    c.group[0].verdict = report_card::GV::Pass;
+    CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    // a new attach: the short list first, the long one 400 ms later (inside the start's settle window)
+    short_list();
+    CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+    run(u, 400);
+    long_list();
+    for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
+    run(u, 600);
+    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));   // the run file too: the card has its charger test
+    CHECK_EQ(u.pd_spec().card_no(), card);
+    std::uint16_t nums[4] = {};
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);   // no card from the short list
+    // chained (the charger test's Then PD Spec): the section and the run file go to the charger test's card
+    short_list();
+    CHECK_EQ(int(u.pd_spec().start_chained(g_now, sc::kPickOff, card)), int(sc::StartResult::Ok));
+    run(u, 400);
+    long_list();
+    for (int i = 0; i < 3000 && u.pd_spec().active(); i++) run(u, 200);
+    run(u, 600);
+    CHECK_EQ(int(u.pd_spec().save()) == int(PdSpecSession::Save::Saved) || int(u.pd_spec().save()) == int(PdSpecSession::Save::Same), true);
+    CHECK_EQ(u.pd_spec().card_no(), card);
+    CHECK_EQ(report_card::hw::numbers(nums), 1u);
+    stub_cards_reset();
+}
+
+// The chained run's target is the charger test's card even when the list it settles on keys another card (here another fingerprint and
+// stable id, so no list warning stops the chain): never a new card.
+void test_chained_save_goes_to_the_charger_tests_card() {
+    fixture(); g_now = 1000; stub_cards_reset(); set_known_charger();
+    g_stub.accept_requests = true;
+    std::unique_ptr<Ui> h; Ui &u = boot(h);
+    u.pd_spec().set_cable(sc::kPickOff);
+    CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
+    run(u, 600);
+    const std::uint16_t card = u.pd_spec().card_no();
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::get(card, c), true);
+    c.group[0].verdict = report_card::GV::Pass;
+    CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    g_stub.caps.pdos[3] = pd::decode_pdo((400u << 10) | 250); g_stub.caps.rx_count++;   // 20 V at 2.5 A: another fingerprint
+    g_stub.vdm.identity.pid = 0x5678;   // ... and another stable id: no list of its own to warn against
+    CHECK_EQ(int(u.pd_spec().start_chained(g_now, sc::kPickOff, card)), int(sc::StartResult::Ok));
+    run(u, 400);
+    g_stub.caps.rx_count++;
+    for (int i = 0; i < 3000 && u.pd_spec().active(); i++) run(u, 200);
+    run(u, 600);
+    CHECK_EQ(u.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(u.pd_spec().card_no(), card);
+    std::uint16_t nums[4] = {};
+    CHECK_EQ(report_card::hw::all_numbers(nums), 1u);
+    stub_cards_reset();
+}
 // A PD Spec save records its own build and cable seen in the section (no spoof, no e-marker: not read).
 void test_save_records_provenance() {
     fixture(); g_now = 1000; stub_cards_reset(); set_known_charger();
@@ -763,6 +837,8 @@ void test_dump_list_warning() {
 int main() {
     test_dump_last_result();
     test_save_records_provenance();
+    test_save_keys_on_the_settled_list();
+    test_chained_save_goes_to_the_charger_tests_card();
     test_dump_renders();
     test_cells_paint_plain_words();
     test_tools_entry();
