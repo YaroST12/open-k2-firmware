@@ -258,11 +258,11 @@ CLANG_SYS_LIB := $(if $(wildcard $(NAV_DIR)/lib),-L$(NAV_DIR)/lib,-L/usr/lib/arm
 CLANG_OPT ?= -Oz
 CLANG_SIZE_FLAGS ?= -mllvm -inline-threshold=0 -fno-unroll-loops -fno-vectorize -fno-slp-vectorize -fwhole-program-vtables
 CFLAGS  = $(ARCH_FLAGS) -nostdinc -isystem $(CLANG_RES_DIR)/include $(CLANG_SYS_INC)
-CFLAGS += $(CLANG_OPT) $(CLANG_SIZE_FLAGS) -g3 -Wall -Wextra -Wdouble-promotion -ffunction-sections -fdata-sections -fno-math-errno
+CFLAGS += $(CLANG_OPT) $(CLANG_SIZE_FLAGS) -g3 -Wall -Wextra -Wdouble-promotion -Wundef -Wformat=2 -ffunction-sections -fdata-sections -fno-math-errno
 else
 ARCH_FLAGS = -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
 CFLAGS  =$(ARCH_FLAGS)
-CFLAGS += -Os -g3 -Wall -Wextra -Wdouble-promotion -ffunction-sections -fdata-sections -fno-math-errno
+CFLAGS += -Os -g3 -Wall -Wextra -Wdouble-promotion -Wundef -Wformat=2 -ffunction-sections -fdata-sections -fno-math-errno
 endif
 # Identical constant objects share one copy. Not ISO-conforming (two const objects may get one
 # address); nothing here compares the addresses of two const tables.
