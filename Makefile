@@ -264,7 +264,6 @@ ifeq ($(K2_NET),1)
 LDFLAGS += -Wl,--wrap=udp_sendto
 endif
 LDFLAGS += -T$(LINK_LD) -Wl,--gc-sections -nostartfiles
-LDLIBS   =
 LDFLAGS += -Wl,--wrap=sqrtf -Wl,--wrap=__aeabi_ldivmod -Wl,--wrap=__aeabi_uldivmod
 LDFLAGS += -Wl,-Map=$(BUILD_DIR)/$(TARGET).map
 # Zero-wait fill: link.ld INCLUDEs $(BUILD_DIR)/hotfill.ld (tools/hotfill.py) right after the hot block.
@@ -396,7 +395,7 @@ $(LOGDB_HDR): $(CXX_SRCS) $(wildcard $(INC_DIR)/*.hpp $(INC_DIR)/k2/*.hpp $(INC_
 # and linker setting (tools, CFLAGS, CXXFLAGS, LDFLAGS, -Werror, LTO); any flag edit or K2_WERROR /
 # EXTRA_*FLAGS change gives a new stamp, which deletes the old one and rebuilds and relinks everything.
 # Defined after the last global flag edit above; target-specific flags (version.o) are not part of it.
-CFG_FLAGS := $(CC) | $(CXX) | $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(LDLIBS) | $(OWN_WERROR) | $(LTO) | $(NOLTO_OBJS) | $(HOT_MATH_O2_OBJS) | $(HOT_MATH_O3_OBJS) | $(COLD_SIZE_FLAGS) | $(COLD_OBJS) | $(LFS_OBJS) | $(QR_OBJS)
+CFG_FLAGS := $(CC) | $(CXX) | $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(OWN_WERROR) | $(LTO) | $(NOLTO_OBJS) | $(HOT_MATH_O2_OBJS) | $(HOT_MATH_O3_OBJS) | $(COLD_SIZE_FLAGS) | $(COLD_OBJS) | $(LFS_OBJS) | $(QR_OBJS)
 CFG_STAMP := $(BUILD_DIR)/.cfg-$(word 1,$(shell printf '%s' '$(subst ','"'"',$(CFG_FLAGS))' | md5sum))
 # A missing stamp must rebuild (.SECONDARY would otherwise treat it as an intermediate and skip it).
 .NOTINTERMEDIATE: $(CFG_STAMP)
@@ -476,13 +475,13 @@ $(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/hotfill.py $(CFG_ST
 	@echo "  LD    $@"
 	@mkdir -p $(CG_DIR) && rm -f $(CG_DIR)/*.ci
 	@touch $(HOTFILL_LD)
-	@$(CXX) $(OBJS) $(LDFLAGS) $(LDLIBS) -o $@.tmp
+	@$(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp
 ifeq ($(HOTFILL),1)
 	@$(NM) -S -n $@.tmp > $(BUILD_DIR)/hotfill.nm
 	@$(PYTHON) tools/hotfill.py --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/hotfill.nm --cg $(CG_DIR) -o $(HOTFILL_LD).new
 	@if cmp -s $(HOTFILL_LD).new $(HOTFILL_LD); then rm -f $(HOTFILL_LD).new; else mv $(HOTFILL_LD).new $(HOTFILL_LD) \
 	  && echo "  LD    $@ (zero-wait fill list changed: second link)" && rm -f $(CG_DIR)/*.ci \
-	  && $(CXX) $(OBJS) $(LDFLAGS) $(LDLIBS) -o $@.tmp; fi
+	  && $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp; fi
 endif
 	@mv $@.tmp $@
 	@$(SIZE) $@
