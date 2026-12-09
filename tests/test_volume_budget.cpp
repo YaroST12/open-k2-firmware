@@ -132,7 +132,8 @@ bool fill_rc(fs::Fs& f) {
     return s.count() == rc::kMaxCards;
 }
 // PD Spec full runs: kMaxSpecCards cards with a section, the newest kMaxRuns keeping a run file of the longest blob (2766 B, two data
-// blocks), every run saved twice (a re-run writes the new file whole before the old one goes). The sections ride the packed /rc.
+// blocks), every run saved twice (a re-run writes the new file whole before the old one goes), then seen again (its .pss count).
+// The sections ride the packed /rc.
 bool fill_rc_runs(fs::Fs& f) {
     rc::Store s(f, card_work);
     constexpr std::size_t kRun = pdspec::kMaxBlob + pdspec::kChangeBytes + pdspec::kFpBytes + pdspec::kProvBytes;
@@ -150,9 +151,21 @@ bool fill_rc_runs(fs::Fs& f) {
             unsigned tag = i + k;
             if (s.put_run(seed.card_no, kRun, fill, &tag) != rc::Err::Ok) return false;
         }
-    unsigned runs = 0;
-    f.list(rc::kDir, [&](const fs::Info& i) { runs += !i.dir && std::strstr(i.name, ".psc") != nullptr; return true; });
-    return runs == rc::kMaxRuns;
+    // Every kept run seen again: its count record (8 B, inline) in /rc's pair beside the packed files.
+    unsigned bumped = 0;
+    for (unsigned i = 1; i <= rc::kMaxSpecCards; ++i) {
+        rc::RunSeen seen;
+        rc::Identity id; id.fp = i * 0x9E3779B1u | 1u;
+        const std::uint16_t no = s.card_of(id);
+        bumped += no != 0 && s.bump_run(no, 1, 2, seen) == rc::Err::Ok && s.bump_run(no, 1, 3, seen) == rc::Err::Ok;
+    }
+    unsigned runs = 0, counts = 0;
+    f.list(rc::kDir, [&](const fs::Info& i) {
+        runs += !i.dir && std::strstr(i.name, ".psc") != nullptr;
+        counts += !i.dir && std::strstr(i.name, ".pss") != nullptr;
+        return true;
+    });
+    return runs == rc::kMaxRuns && counts == rc::kMaxRuns && bumped == rc::kMaxRuns;
 }
 // The battery recorder's runs: a run's record (250 B, inline) per file in /bt, the newest store::kKeep (3) kept, written
 // through the store the way a device writes them (the oldest pruned before a new file): the directory's own pair, 2 blocks.

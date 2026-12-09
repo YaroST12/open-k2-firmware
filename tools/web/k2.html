@@ -5181,7 +5181,7 @@ var K2Kit = (function () {
     }
     if (st.state === "finished") {
       if (st.stop !== "done") return { tone: "caution", text: "Stopped early: " + st.stop + "." };
-      if (st.release_unconfirmed) return { tone: "caution", text: "Finished, but the 5 V release was not confirmed." };
+      if (st.release_unconfirmed) return specSaved(st, { tone: "caution", text: "Finished, but the 5 V release was not confirmed." });
       var r = st.fails > 0 ? { tone: "error", text: "Finished: " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished: all checks passed." };
       return specSaved(st, r);
     }

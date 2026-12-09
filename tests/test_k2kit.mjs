@@ -453,6 +453,7 @@ test("specProgress: the running line names the family, the item, the elapsed tim
   assert.equal(same.tone, "ok");
   assert.match(same.text, /Same as the saved run \(seen 3 times\)/);
   assert.equal(K.specProgress(Object.assign({}, fin, { save: "saved" })).text, "Finished: all checks passed.");
+  assert.match(K.specProgress(Object.assign({}, fin, { release_unconfirmed: true, save_failed: true })).text, /5 V release.*Not saved whole/);
 });
 
 // ---- cables page lists as RowLists -----------------------------------------------------------------------------------------

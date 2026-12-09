@@ -931,6 +931,18 @@ static void test_run_costs() {
         run = std::max(run, v.disk.cost_ms());
     }
     std::printf("  cost: PD Spec section save worst %.0f ms, run file (2766 B, at the run cap) worst %.0f ms\n", sec, run);
+    // The repeat check before a save: the header, then 8 checks per read (PdSpecSession::same_as_saved), and the count record.
+    const std::uint16_t no = v.s->last_run();
+    std::array<std::uint8_t, 8 * pdspec::kAggBytes> piece{};
+    v.disk.reset_counters();
+    CHECK_EQ(v.s->run_read(no, 0, std::span(piece).first(pdspec::kBlobHeader)), pdspec::kBlobHeader);
+    for (std::size_t k = 0; k < pdspec::kChecks; k += 8)
+        CHECK_EQ(v.s->run_read(no, pdspec::kBlobHeader + k * pdspec::kAggBytes, piece), piece.size());
+    const double cmp = v.disk.cost_ms();
+    rc::RunSeen seen;
+    v.disk.reset_counters();
+    CHECK_EQ(int(v.s->bump_run(no, 1, 2, seen)), int(rc::Err::Ok));
+    std::printf("  cost: repeat check (7 reads) %.0f ms, count record write %.0f ms\n", cmp, v.disk.cost_ms());
 }
 
 // Only the kMaxRuns newest cards keep their run; the section cap (kMaxSpecCards) takes a run with its section.

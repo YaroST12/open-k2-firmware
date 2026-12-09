@@ -293,6 +293,40 @@ void same_outcome_margins() {
     CHECK_COND(!sc::same_agg(Check::AcceptTime, a, b));
 }
 
+// The Baseus 140W run (tests/fixtures/pdspec/psc3_fh22_140w.hex): one outcome with itself; a worst moved past its margin or a verdict
+// flipped is another. No check takes its margin from an open or never limit (a margin that wide would match anything).
+static std::vector<std::uint8_t> fh22_blob() {
+    std::vector<std::uint8_t> b;
+    if (std::FILE* f = std::fopen("tests/fixtures/pdspec/psc3_fh22_140w.hex", "r")) {
+        char hx[3] = {};
+        while (std::fscanf(f, "%2s", hx) == 1) b.push_back(std::uint8_t(std::strtoul(hx, nullptr, 16)));
+        std::fclose(f);
+    }
+    return b;
+}
+void same_outcome_on_a_real_run() {
+    const auto b = fh22_blob();
+    CHECK_EQ(b.size(), std::size_t(1626));
+    CHECK_EQ(int(b[13]), int(sc::kChecks));
+    const auto agg = [&](const std::vector<std::uint8_t>& v, std::size_t k) { return std::span(v).subspan(sc::kBlobHeader + k * sc::kAggBytes, sc::kAggBytes); };
+    const auto i32 = [](std::span<const std::uint8_t> s, std::size_t at) { return std::int32_t(s[at] | s[at + 1] << 8 | s[at + 2] << 16 | std::uint32_t(s[at + 3]) << 24); };
+    for (std::size_t k = 0; k < sc::kChecks; ++k) {
+        const auto a = agg(b, k);
+        CHECK_COND(sc::same_agg(sc::Check(k), a, a));
+        const std::int32_t m = sc::same_margin(sc::Check(k), i32(a, 12), i32(a, 16));
+        if (std::getenv("K2_MARGINS"))
+            std::printf("  %-14s v%u n%u worst %d lo %d hi %d margin %d\n", sc::kDefs[k].label, a[0], unsigned(a[4] | a[5] << 8), i32(a, 8), i32(a, 12), i32(a, 16), m);
+        CHECK_COND(m < sc::kOpenLimit / 10);   // the largest real one: PS_RDY time 32.5 ms of 325 ms
+        auto moved = b;
+        const std::int32_t w = i32(a, 8) + m + 1;
+        for (std::size_t i = 0; i < 4; ++i) moved[sc::kBlobHeader + k * sc::kAggBytes + 8 + i] = std::uint8_t(std::uint32_t(w) >> (8 * i));
+        if (i32(a, 8) != sc::kNever) CHECK_COND(!sc::same_agg(sc::Check(k), agg(moved, k), a));
+        auto flipped = b;
+        flipped[sc::kBlobHeader + k * sc::kAggBytes] ^= 1;
+        CHECK_COND(!sc::same_agg(sc::Check(k), agg(flipped, k), a));
+    }
+}
+
 int main() {
     blob_fingerprint_tail();
     bracket_counts_in_the_measurements_favour();
@@ -304,5 +338,6 @@ int main() {
     blob_layout();
     blob_change_trailer();
     same_outcome_margins();
+    same_outcome_on_a_real_run();
     return test_report("test_pdspec_result");
 }

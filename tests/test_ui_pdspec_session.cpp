@@ -403,6 +403,21 @@ void test_the_full_run_goes_in_a_run_file() {
     CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);
     CHECK_EQ(report_card::hw::generation(), gen);
     CHECK_COND(file_blob(s.card_no()) == ram);
+    // A different stored outcome (one verdict flipped in the file): the next run replaces it and its count starts again.
+    auto other = ram;
+    other[sc::kBlobHeader] ^= 1;
+    const auto put = [](void* c, std::size_t off, std::span<std::uint8_t> out) {
+        const auto& v = *static_cast<const std::vector<std::uint8_t>*>(c);
+        std::memcpy(out.data(), v.data() + off, out.size());
+    };
+    CHECK_EQ(int(report_card::hw::put_run(s.card_no(), other.size(), put, &other)), int(report_card::Err::Ok));
+    CHECK_COND(file_blob(s.card_no()) == other);
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_COND(file_blob(s.card_no()) == ram);
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Same));
+    CHECK_EQ(int(s.seen()), 2);
 }
 
 // The card is the charger's, named as the charger test names it. The identity is taken when the run starts: by the time the result
