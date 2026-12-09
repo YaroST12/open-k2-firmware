@@ -345,7 +345,14 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     cable_why_ = 0;
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
     const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
-    if (!cold) {
+    // A chained START right after the charger test let go of the line (Rd off at Done): VBUS still decays from 5 V and a last legacy unit
+    // left no caps (hardware 2026-12-09, Baseus 140W after QC3+: refused NoCaps at once). Not a live PD line: the line settles over the
+    // Rd-off gap, then the wait below presents the Rd as for a cold charger (no cable shown: no Ra, no spoof, no re-attach).
+    const bool plain = this->pick() == sc::kPickOff || this->pick() == sc::kPick3A;   // a spoof pick keeps the warm re-attach below
+    const bool settle = chained_ && plain && free && !cold && !fusb302::caps().valid && !fusb302::rd_for_run_on();
+    if (settle) {
+        present_cable(true);   // Off / 3A: the real cable's id, nothing armed
+    } else if (!cold) {
         const std::uint8_t pick = this->pick();
         if (!free || pick == sc::kPickOff || pick == sc::kPick3A) {
             const auto& p = fusb302::physical_cable();   // the class the run's card will carry (cable_real's)
@@ -373,7 +380,8 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     const bool warm = !cold;   // the Ra mode just detached a live source
     if (warm) {
         fusb302::rd_for_run_pause();   // the Rd is off for real (the Ra mode and the run ownership stay), the gap below is its length
-        K2LOG("[PDSPEC] warm start: Ra + spoof armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
+        if (settle) K2LOG("[PDSPEC] chained start: line settles, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
+        else K2LOG("[PDSPEC] warm start: Ra + spoof armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
     } else if (!fusb302::rd_for_run(true)) {
         drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline;
     }
@@ -381,7 +389,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     if (warm) wait_.begin_gapped(now_ms, gap_); else wait_.begin(now_ms);   // (the first attach scan is due at once)
     wait_t0_ = now_ms;
     wait_woken_ = wait_hr_ = false;
-    wake_ = warm ? Wake::Warm : Wake::None;
+    wake_ = warm && !settle ? Wake::Warm : Wake::None;   // the settle presents no cable: no cable check after the gap
     wait_warm_ = warm;   // a source the K2 took off its Rd stays dark for some (power banks) until woken: the wake below
     wait_total_ = warm ? pd::kRdOffGapMs : pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
     wait_families_ = families;
@@ -584,7 +592,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             gap_.cancel();
             K2LOG("[PDSPEC] wake gap over: Rd on (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
             fusb302::unit_attach(false);
-            wake_ = Wake::Plain;
+            wake_ = spoofed() ? Wake::Plain : Wake::None;   // Plain re-arms the presented cable at 5 V; a chained Off settle presents none
             wait_restart(now);
             return;
         }
