@@ -62,7 +62,8 @@ public:
     // The charger test's "Then PD Spec": start_waiting() with every family and `pick` (the identity the charger test ran with, not the
     // page's pick), marked chained until the next START. A chained START that meets the list warning is cancelled (nobody may be there
     // to answer it): kChainCancelled. The outcome (kChain*) is the status's chained bits1-3, which the CT sets too (chain_note).
-    pdspec::StartResult start_chained(std::uint32_t now_ms, std::uint8_t pick);
+    // `card`: the charger test's card, the one the section and the run file go to (0 = keyed on the run's own settled list).
+    pdspec::StartResult start_chained(std::uint32_t now_ms, std::uint8_t pick, std::uint16_t card = 0);
     bool chained() const { return chained_; }
     static constexpr std::uint8_t kChainNone = 0, kChainPending = 1, kChainStarted = 2, kChainSkipped = 3, kChainRefused = 4,
                                   kChainCancelled = 5;
@@ -252,6 +253,8 @@ private:
     bool cable_own_ K2_BSS_ZERO;
     bool chained_ K2_BSS_ZERO;                       // the charger test's Then PD Spec started this run (status chained)
     std::uint8_t chain_pick_ K2_BSS_ZERO;            // the chained run's cable (the charger test's identity); 0 = the page's pick
+    std::uint16_t chain_card_ K2_BSS_ZERO;           // the chained run's card (the charger test's): the save's target; 0 = keyed on id_
+    bool keyed_ K2_BSS_ZERO;                         // id_ was taken again from the settled start list (the first settle window)
     std::uint8_t chain_out_ K2_BSS_ZERO;             // the last charger test's Then PD Spec: kChain*
     bool reattach_ K2_BSS_ZERO;                      // this START detached the charger itself to present the cable (status bit3)
     std::uint8_t cable_why_ K2_BSS_ZERO;             // why the cable was not presented: emkra::Refuse 1..6, kCableWhyNotShown (status bits4-6)

@@ -1196,7 +1196,7 @@ void ChargerTestSession::chain_spec(uint32_t now) {
     }
     // The identity this run presented (Off: the real cable, no re-attach): the charger's view and the card's lane stay the run's.
     const std::uint8_t pick = spec_chain::pick_of(run_cable_);
-    const auto r = pick ? spec.start_chained(now, pick) : pdspec::StartResult::Busy;
+    const auto r = pick ? spec.start_chained(now, pick, card_no_) : pdspec::StartResult::Busy;
     if (r != pdspec::StartResult::Ok) {
         K2LOG("[CT] then PD Spec refused: start %u\n", unsigned(r));
         spec.chain_note(PdSpecSession::kChainRefused);

@@ -947,6 +947,7 @@
   "950": "[PDSPEC] settle: no e-marker scan (VBUS %d mV, Rp %d)\n",
   "951": "[PDSPEC] settle: e-marker %s, cable %u mA %u V\n",
   "952": "[EMARK] reading dropped: %s\n",
-  "953": "[EMARK] kept across K2 re-attach: %u mV %u mA, %u ms\n"
+  "953": "[EMARK] kept across K2 re-attach: %u mV %u mA, %u ms\n",
+  "954": "[PDSPEC] card key: settled list fp=%08x (start fp=%08x)\n"
  }
 }
