@@ -475,6 +475,10 @@
 //                                    With no run in RAM, op 2 serves the newest saved run (the card's run file, same blob layout).
 //                                    op 4 saved, args no(2) off(2): rsp as op 2 from the run file of card no (0 = the newest
 //                                      saved run); total 0 when the card keeps none. BadArg for off > total.
+//                                    op 5 seen, args no(2): rsp no(2: the card, 0 = no saved run) times(2: how often the saved run's
+//                                      outcome was seen, 1 = the run itself, 0 = the card keeps no run) boots(2) uptime_s(4) (the
+//                                      last repeat's boot counter and uptime; 0 0 when never repeated) now_boots(2) now_uptime_s(4)
+//                                      (the K2's now, so a reader can age the stamp): 16 bytes. Older firmware answers BadArg.
 //                                    Status flags bit7: the finished run was not saved whole (its card section or its run file).
 //                                    Status bytes 17.. (older firmware sends 17): save(1: 0 none, 1 pending, 2 saved, 3 same
 //                                      as the card's saved run: counted, nothing written, 4 summary only: the card has no charger
@@ -1032,6 +1036,8 @@ static_assert(5 + kPdStressChunk <= kMaxRspPayload);
 // PD_SPEC op codes (first payload byte of Cmd::PdSpec); the read reply header is off(2) total(2) n(1).
 constexpr uint8_t kPdSpecStatus = 0, kPdSpecStart = 1, kPdSpecRead = 2, kPdSpecStop = 3;
 constexpr uint8_t kPdSpecSaved = 4;                      // read the saved run of a card: no(2: 0 = the newest) off(2)
+constexpr uint8_t kPdSpecSeen = 5;                       // the seen record of a card's saved run: no(2: 0 = the newest)
+constexpr size_t kPdSpecSeenBytes = 16;
 constexpr uint8_t kPdSpecFlagSaveFailed = 1 << 7;        // status flags bit7: the finished run's section or run file was not saved
 constexpr size_t kPdSpecChunk = 48, kPdSpecStatusBytes = 19, kPdSpecStartArgs = 3;   // start payload: op families flags
 constexpr size_t kPdSpecStartArgsX = 5;                  // the 1.4 form: op families flags families_hi cable
@@ -1410,6 +1416,12 @@ struct PdSpecInfo {
     uint16_t blob_len = 0;              // bytes the read op serves
     uint8_t save = 0;                   // the finished run on its card (PdSpecSession::kSave*)
     uint8_t seen = 0;                   // save 3 (same as saved): how often its outcome was seen
+};
+struct PdSpecSeen {                     // op 5: a saved run's repeat count and last repeat, and the K2's now
+    uint16_t no = 0, times = 0, boots = 0;
+    uint32_t uptime_s = 0;
+    uint16_t now_boots = 0;
+    uint32_t now_uptime_s = 0;
 };
 struct PdSpecStart {
     uint16_t families = 0;              // the family mask (pdspec kFam*; a plain unit mask when below 0x100), 0 = all
@@ -2036,6 +2048,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.pdspec_read(uint16_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;     // result blob bytes from off, returns how many
     { b.pdspec_saved_len(uint16_t{}) } -> std::same_as<uint16_t>;                   // the saved run file of card no (0 = the newest), 0 = none
     { b.pdspec_saved_read(uint16_t{}, uint16_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // its bytes from off
+    { b.pdspec_seen(uint16_t{}) } -> std::same_as<PdSpecSeen>;                       // the seen record of card no's run (0 = the newest)
     { b.qrtest_show(u8, u8, u8) } -> std::same_as<Status>;   // version, px, quiet: open the full-screen test QR page
     { b.qrtest_stop() } -> std::same_as<bool>;               // pop the test page when it is showing
     { b.blackbox(u8, std::uint32_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // op, arg, out; returns the payload size
@@ -2923,6 +2936,13 @@ template <Backend B>
             struct Ctx { B *b; uint16_t no; } c{&backend, rd16(&p[1])};
             return reply_chunk_read(f, 0, rd16(&p[3]), backend.pdspec_saved_len(c.no), kPdSpecChunk,
                 [](void *x, uint16_t o, std::span<uint8_t> d) { const Ctx &k = *static_cast<Ctx *>(x); return k.b->pdspec_saved_read(k.no, o, d); }, &c);
+        }
+        case kPdSpecSeen: {
+            if (p.size() != 3) return reply_bad_len(f);
+            const PdSpecSeen s = backend.pdspec_seen(rd16(&p[1]));
+            uint8_t *o = f.buf;
+            wr16(o, s.no); wr16(o + 2, s.times); wr16(o + 4, s.boots); wr32(o + 6, s.uptime_s); wr16(o + 10, s.now_boots); wr32(o + 12, s.now_uptime_s);
+            return reply_ok(f, kPdSpecSeenBytes);
         }
         default:
             return reply_bad_arg(f);

@@ -2013,6 +2013,16 @@ static void test_pd_spec() {
     CHECK_EQ(run(f, request(0x5A, 27, {2, 0, 0}), r), 1);
     check_header(r, 0x5A, 27, Status::Ok, 5);
     check_bytes(r, kRspHeader, {0, 0, 0, 0, 0});
+    // op 5 seen: the resolved card, its run's seen record, and the K2's boot counter and uptime now; times 0 = no run kept
+    f.pc_seen = {7, 3, 0x0102, 0x01020304, 0x0105, 0x0A0B0C0D};
+    CHECK_EQ(run(f, request(0x5A, 28, {5, 0, 0}), r), 1);
+    check_header(r, 0x5A, 28, Status::Ok, kPdSpecSeenBytes);
+    check_bytes(r, kRspHeader, {7, 0, 3, 0, 2, 1, 4, 3, 2, 1, 5, 1, 0x0D, 0x0C, 0x0B, 0x0A});
+    CHECK_EQ(f.pc_seen_asked, 0);
+    CHECK_EQ(run(f, request(0x5A, 29, {5, 9, 0}), r), 1);
+    CHECK_EQ(f.pc_seen_asked, 9);
+    CHECK_EQ(run(f, request(0x5A, 30, {5, 9}), r), 1);
+    check_header(r, 0x5A, 30, Status::BadLength, 0);
 }
 
 // STORE op 8 read-log: the saved log snapshot (/log.txt) in 48-byte chunks, read-only even while the ports are busy;

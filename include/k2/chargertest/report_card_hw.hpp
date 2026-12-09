@@ -62,6 +62,8 @@ std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint
 bool card_of(const Identity& id, std::uint16_t& card_no);
 // The newest card with a run file (Store::last_run; 0 = none). False: the arena is held, ask again later.
 bool last_run(std::uint16_t& card_no);
+// The seen record of `card_no`'s run (Store::run_seen; a plain read, no arena): false when it keeps none or the volume is not open.
+bool run_seen(std::uint16_t card_no, RunSeen& out);
 // The run of `card_no` seen again (Store::bump_run, stamped with context()), under put_run's rules; `out` the new count.
 Err bump_run(std::uint16_t card_no, RunSeen& out);
 // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, 0 when none.

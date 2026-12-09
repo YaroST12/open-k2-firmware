@@ -443,6 +443,10 @@ struct Fake {
         if (s) for (; n < out.size() && off + n < s->size(); n++) out[n] = (*s)[off + n];
         return n;
     }
+    // PD Spec op 5: the seen record served for any card (the asked number kept)
+    PdSpecSeen pc_seen{};
+    int pc_seen_asked = -1;
+    PdSpecSeen pdspec_seen(uint16_t no) { calls++; pc_seen_asked = no; return pc_seen; }
     // Store op 8: the saved log snapshot, empty = none.
     std::string saved_log;
     uint16_t saved_log_len() { calls++; return uint16_t(saved_log.size()); }

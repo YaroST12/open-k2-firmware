@@ -565,7 +565,24 @@ var K2Kit = (function () {
     if (st.save === "same") return { tone: r.tone, text: r.text + " Same as the saved run (seen " + st.seen + " times)." };
     return r;
   }
-  function specProgress(st) {
+  // A saved run's seen record (k2proto pdSpecSeen): "Saved run (card 7): seen 3 times, last 2 boots ago."; null for none (or old firmware).
+  // A repeat this boot also gets the host's clock time then (nowMs: Date.now(), passed for tests).
+  function specSeenText(s, nowMs) {
+    if (!s || !s.times) return null;
+    var head = "Saved run (card " + s.card + "): seen ";
+    if (s.times === 1) return head + "once.";
+    var last;
+    if (s.ago_s !== null) {
+      var a = s.ago_s, at = new Date((nowMs === undefined ? Date.now() : nowMs) - a * 1000);
+      last = (a >= 3600 ? Math.floor(a / 3600) + " h " + Math.floor(a % 3600 / 60) + " min" : a >= 60 ? Math.floor(a / 60) + " min" : "under a minute") +
+             " ago (" + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") + ")";
+    } else {
+      last = s.boots_ago + " boot" + (s.boots_ago === 1 ? "" : "s") + " ago";
+    }
+    return head + s.times + " times, last " + last + ".";
+  }
+  // seen (optional): the newest saved run's record, shown while the K2 holds no run (after a reboot or a flash).
+  function specProgress(st, seen) {
     if (st.start && st.start !== "ok") return { tone: "error", text: "The run did not start: " + st.start + "." };
     if (st.state === "listwarn") return { tone: "caution", text: "List changed: the charger lists other PDOs than its card's last run. Going on." };
     if (st.state === "waiting") return { tone: "info", text: "Waiting for the charger." };
@@ -578,6 +595,8 @@ var K2Kit = (function () {
       var r = st.fails > 0 ? { tone: "error", text: "Finished: " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished: all checks passed." };
       return specSaved(st, r);
     }
+    var saved = specSeenText(seen);
+    if (saved && !st.blob_len) return { tone: "info", text: "No run in RAM. " + saved + " READ RESULT shows it." };
     return { tone: "info", text: "No run yet. Pick the families and start." };
   }
   function savedRows(list) {
@@ -957,7 +976,7 @@ var K2Kit = (function () {
     return { cls: "k-bz k-bz-" + (place || "top") + (v && v.cls ? " " + v.cls : ""), style: v && v.p ? "--k-bz-p:" + v.p.toFixed(3) : "" };
   }
   return {
-    actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress,
+    actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress, specSeenText: specSeenText,
     savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
     pdStep: pdStep, pdSelection: pdSelection, contractView: contractView, errorText: errorText, messageTableHtml: messageTableHtml,
     kvTableHtml: kvTableHtml, VERDICTS: VERDICTS, esc: esc, verdictCellHtml: verdictCellHtml, bracketRuns: bracketRuns, resultGridHtml: resultGridHtml,

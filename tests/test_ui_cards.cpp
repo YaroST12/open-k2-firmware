@@ -330,6 +330,28 @@ static std::vector<uint8_t> spec_wire(unsigned p, unsigned f, unsigned s, unsign
     return {w.begin(), w.begin() + std::ptrdiff_t(n)};
 }
 
+// The PD SPEC section's seen line: the saved run's repeat count and the age of the last repeat (no clock: this boot's uptime, else boots).
+static void test_seen_text() {
+    StrBuf<32> s;
+    auto text = [&](const rc::RunSeen *r, uint16_t boots, uint32_t up) { s.clear(); cards_seen_text(r, boots, up, s); return s.view(); };
+    CHECK_STR(std::string(text(nullptr, 5, 100)).c_str(), "Full run not kept");
+    rc::RunSeen r;
+    CHECK_STR(std::string(text(&r, 5, 100)).c_str(), "Seen once");
+    r = {3, 5, 40};
+    CHECK_STR(std::string(text(&r, 5, 70)).c_str(), "Seen 3x, last <1m ago");
+    CHECK_STR(std::string(text(&r, 5, 40 + 5 * 60 + 59)).c_str(), "Seen 3x, last 5m ago");
+    CHECK_STR(std::string(text(&r, 5, 40 + 7200)).c_str(), "Seen 3x, last 2h ago");
+    CHECK_STR(std::string(text(&r, 5, 10)).c_str(), "Seen 3x, last <1m ago");   // a stamp ahead of now: no negative age
+    CHECK_STR(std::string(text(&r, 6, 10)).c_str(), "Seen 3x, last 1 boot ago");
+    CHECK_STR(std::string(text(&r, 104, 10)).c_str(), "Seen 3x, last 99 boots ago");
+    CHECK_STR(std::string(text(&r, 105, 10)).c_str(), "Seen 3x, last >99 boots ago");
+    CHECK_STR(std::string(text(&r, 4, 10)).c_str(), "Seen 3x, last >99 boots ago");   // the counter wrapped or was reset
+    r = {65535, 1, 0};
+    CHECK_STR(std::string(text(&r, 1, 0xFFFFFFFFu)).c_str(), "Seen 65535x, last 1193046h ago");
+    CHECK_EQ(fits_px(kLabelFont.adv, text(&r, 1, 0xFFFFFFFFu), 240 - 16 - 32), true);
+    CHECK_EQ(fits_px(kLabelFont.adv, text(&r, 0, 0), 240 - 16 - 32), true);
+}
+
 static void test_spec_text() {
     const auto w = spec_wire(30, 2, 5);
     unsigned n[3];
@@ -815,6 +837,48 @@ static void test_scp_sweep_card() {
 
 // K2_DUMP=dir writes each rotation's panel.
 extern bool k2_stub_rings_off;
+// The PD SPEC section's seen line: a spec-only card whose kept run was seen 3 times this boot, then one that keeps no run. The line is
+// drawn (pixels in its band) and the grid starts under it. K2_DUMP=dir: dir/k2_cards_spec_seen_<run|norun>_r<rot>.panel.
+static void test_spec_seen_line() {
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 120000;
+    for (int kept = 1; kept >= 0; --kept) {
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            g_stub = StubState();
+            stub_cards_reset();
+            rc::Card a = make_card(0x11111111, "Both");   // a run file is kept only for a card with a charger test
+            CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));
+            rc::Card seed = make_card(0x11111111, "Both");
+            CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(30, 2, 5))), int(rc::Err::Ok));
+            if (kept) {
+                CHECK_EQ(int(rc::hw::put_run(seed.card_no, 64, [](void *, std::size_t, std::span<std::uint8_t> o) { std::fill(o.begin(), o.end(), 7); },
+                                             nullptr)), int(rc::Err::Ok));
+                rc::RunSeen s;
+                CHECK_EQ(int(rc::hw::bump_run(seed.card_no, s)), int(rc::Err::Ok));
+                CHECK_EQ(int(rc::hw::bump_run(seed.card_no, s)), int(rc::Err::Ok));
+                CHECK_EQ(s.times, 3);
+            }
+            static Ui ui;   // opened as PD Spec > Last result does: on the card's section
+            ui.init(t += 1000); ui.tick(t);
+            ui.set_rotation(rot, t += 50);
+            ui.goto_page(uint8_t(Page::Lines), t += 50);
+            CHECK_EQ(ui.push_menu(Menu::PdSpec, t += 50), true);
+            ui.context().keep.pdspec.open_card = seed.card_no;
+            CHECK_EQ(ui.push_menu(Menu::Cards, t += 50), true);
+            for (int i = 0; i < 64 && (i < 4 || ui.painting()); ++i) ui.tick(t += 100);
+            CardsPage &p = *ui.cards_page();
+            CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+            if (dir) {
+                char path[256];
+                std::snprintf(path, sizeof path, "%s/k2_cards_spec_seen_%s_r%u.panel", dir, kept ? "run" : "norun", unsigned(rot));
+                if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+            }
+            while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+        }
+    }
+    stub_cards_reset();
+}
+
 static void test_storage_off() {
     g_stub = StubState();
     stub_cards_reset();
@@ -1561,6 +1625,7 @@ int main() {
     test_provenance_rows();
     test_lists_fact();
     test_text();
+    test_seen_text();
     test_spec_text();
     test_page();
     test_spec_true_count();
@@ -1579,6 +1644,7 @@ int main() {
     test_dump_tails("k2_tails");
     test_dump_lists("k2_lists");
     test_storage_off();
+    test_spec_seen_line();
     test_card_from_a_list_mid_paint();
     test_card_toasts_page();
     test_provenance_page();

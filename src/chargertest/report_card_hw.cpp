@@ -199,6 +199,7 @@ std::size_t run_size(std::uint16_t card_no) { return g_st.ready ? g_store.run_si
 std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) {
     return g_st.ready ? g_store.run_read(card_no, off, out) : 0;
 }
+bool run_seen(std::uint16_t card_no, RunSeen& out) { return g_st.ready && g_store.run_seen(card_no, out); }
 bool card_of(const Identity& id, std::uint16_t& card_no) {
     if (!g_st.ready) return false;
     K2_CARD_LEASE(K2_P("card.of"), false);

@@ -1607,6 +1607,13 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   top (+2804 B from af391c24), bss 0, main-loop stack 7448 B. Validate: PD Spec on a charger with no charger test -> footer and
   `[PDSPEC] full run not kept`; charger test, PD Spec -> `spec run ... -> 0`; PD Spec again -> `[PDSPEC] same as saved run no=N
   seen=2`, no `[CARD] spec run ... bytes` line; `pd-spec status` shows the line.
+  Seen count shown (2026-12-09, `k2/pdspec-seen` 30a7385c; host tests and ARM build, **not verified on hardware**): the card's PD SPEC
+  section has a fixed third head line (`Seen once`, `Seen 3x, last 5m ago` this boot from the uptimes, `last 2 boots ago`, `>99 boots`,
+  `Full run not kept`), grid 14 px lower. New PD_SPEC op 5 (no -> card, times, last boots/uptime, the K2's boots/uptime now; older
+  firmware BadArg). `pd-spec result` (saved run, `--card N`) adds `Saved run, card N: seen 3 times, last ...` (host clock time for a
+  repeat this boot); the web PD Spec page, with no run in RAM, names the newest saved run's count and enables READ RESULT for it.
+  text +516 B. Validate: after a repeat (`seen=2`), Tools > Cards > the card > PD SPEC reads `Seen 2x, last <1m ago`; reboot ->
+  `last 1 boot ago`; `pd-spec result --card N` and the web page show the same count.
 - **String packing pass** (2026-12-09, `k2/size-strings` from `k2/integ` 65a1a899; host tests, ARM `docker-build K2_WERROR=1`, 2045
   host dump panels byte-identical; not run on a K2). text 765504 -> 764152 (-1352 B), bss and main-loop stack (7448 B) unchanged: Device
   twins UI text packed (-908), Resume texts (-96), scratch owner tags (-112), pair table retrained (-236). Measured and dropped: diag

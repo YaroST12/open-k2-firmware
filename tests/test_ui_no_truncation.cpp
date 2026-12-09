@@ -800,6 +800,11 @@ void test_card_spec_screens() {
     CHECK_EQ(int(rc::hw::put(a)), int(rc::Err::Ok));
     rc::Card seed = a;
     CHECK_EQ(int(rc::hw::put_spec(seed, w)), int(rc::Err::Ok));
+    // its full run kept and repeated: the section's seen line ("Seen 2x, last ..."); the spec-only card keeps none
+    CHECK_EQ(int(rc::hw::put_run(seed.card_no, 64, [](void *, std::size_t, std::span<std::uint8_t> o) { std::fill(o.begin(), o.end(), 0x5A); }, nullptr)),
+             int(rc::Err::Ok));
+    rc::RunSeen seen;
+    CHECK_EQ(int(rc::hw::bump_run(seed.card_no, seen)), int(rc::Err::Ok));
     rc::Card s{};
     s.id = {0x44444444, 0x0B05, 0x1234};
     s.num_pdos = 4;
