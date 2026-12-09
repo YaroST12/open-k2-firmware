@@ -195,14 +195,23 @@ test("Then run PD Spec: follows spec_after, Deep only, START writes it, and a ch
   await page.eval(`(function () { var c = ${$("ctr-spec")}; c.checked = true; c.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   await page.eval(`${$("ctr-start")}.click()`);
   assert.match(await text("ctr-plan"), /Then PD Spec\s*on/);
-  await page.eval("__fake.runLevel = 'deep'; __fake.spec = Object.assign(__fake.spec, { state: 'running', chained: true, family: 'Fixed', item: 1, items: 5 })");
+  await page.eval("__fake.runLevel = 'deep'; __fake.spec = Object.assign(__fake.spec, { state: 'idle', chained: false, chain: 'pending' })");
   await page.eval(`${$("ctr-go")}.click()`);
   await page.until("__fake.run && __fake.run.state === 'baseline'", 6000, "the run started");
   assert.ok((await page.eval("__fake.setLog")).indexOf("spec_after=1") >= 0, "START wrote spec_after");
   await page.eval("__fake.end('done')");
+  await page.until(`${$("ctr-headline")}.textContent.indexOf("complete") >= 0`, 12000, "the run ends");
+  // the card is being stored, then the START waits for the charger: the page keeps following (no fixed give-up)
+  await new Promise(r => setTimeout(r, 2500));
+  assert.notEqual(await page.eval("location.hash"), "#spec", "pending: still on the charger test");
+  await page.eval("__fake.spec = Object.assign(__fake.spec, { state: 'waiting', chained: true, chain: 'started' })");
+  await new Promise(r => setTimeout(r, 2500));
+  assert.notEqual(await page.eval("location.hash"), "#spec", "waiting for the charger: still on the charger test");
+  assert.doesNotMatch(await text("ctr-summary"), /Then PD Spec:/, "no give-up line while it follows");
+  await page.eval("__fake.spec = Object.assign(__fake.spec, { state: 'running', family: 'Fixed', item: 1, items: 5 })");
   await page.until("location.hash === '#spec'", 15000, "the page follows the chained PD Spec");
   assert.match(await text("ctr-summary"), /PD Spec runs on the same charger/);
-  await page.eval("__fake.runLevel = ''; __fake.spec = Object.assign(__fake.spec, { state: 'idle', chained: false }); location.hash = '#test'");
+  await page.eval("__fake.runLevel = ''; __fake.spec = Object.assign(__fake.spec, { state: 'idle', chained: false, chain: 'none' }); location.hash = '#test'");
 });
 
 test("Depth and Presets: PD only selects PD units, Deep updates test_level, and Start confirms both", { skip }, async () => {

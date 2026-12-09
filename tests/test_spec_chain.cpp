@@ -53,7 +53,21 @@ static void test_skip_words_fit_the_binlog() {
     CHECK_STR(std::string(strpack::unpack_rt(spec_chain::skip_word(Skip::NotDeep), buf, sizeof buf)).c_str(), "not Deep");
 }
 
+// The chained run presents the charger test's identity: Off = the real cable, the built-ins by their PD Spec pick, a saved clone by its seq.
+static void test_pick_is_the_runs_identity() {
+    namespace sc = k2::pdspec;
+    using k2::ctcable::Choice; using k2::ctcable::Kind;
+    CHECK_EQ(spec_chain::pick_of(Choice{}), sc::kPickOff);
+    CHECK_EQ(spec_chain::pick_of(Choice{Kind::Builtin, 0}), sc::kPick5A);
+    CHECK_EQ(spec_chain::pick_of(Choice{Kind::Builtin, 1}), sc::kPickEpr);
+    CHECK_EQ(spec_chain::pick_of(Choice{Kind::Builtin, 4}), sc::kPickBuiltin + 4);
+    CHECK_EQ(spec_chain::pick_of(Choice{Kind::Saved, 3}), sc::kPickSaved + 3);
+    CHECK_EQ(spec_chain::pick_of(Choice{Kind::Saved, 191}), 255);
+    CHECK_EQ(spec_chain::pick_of(Choice{Kind::Saved, 192}), 0);   // past the pick range: refused, never another cable
+}
+
 int main() {
+    test_pick_is_the_runs_identity();
     test_complete_deep_run_chains();
     test_toggle_off_never_chains();
     test_only_deep_chains();

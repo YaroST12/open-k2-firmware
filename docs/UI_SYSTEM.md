@@ -1113,7 +1113,9 @@ the opener, so BACK returns to the row that opened it. By name (remote) it opens
 - `Then PD Spec` acts only while the shown Test level is Deep: under Light or Medium the row is dim with the tail `Deep only`, the
   help says to set Test level to Deep, and OK stores nothing and toasts `Deep only. Set Test level` (no silent ignore); the stored
   value stays and shows again with Deep. A complete Deep run with it On starts PD Spec on the same charger once the card is stored
-  and opens the PD Spec page over the Results (`ChargerTestSession::chain_spec`).
+  and opens the PD Spec page over the Results (`ChargerTestSession::chain_spec`), presenting the identity the test ran with. A
+  chained START that meets the list warning is cancelled: the K2 stays on (or comes back to) the Results with the toast
+  `PD Spec cancelled. New list` (`chain_watch`).
 - Under them the help window (5.19): `<Setting>: <value>` in `kFocus`, then 2-4 lines on what the shown value does; it follows
   the cursor and the open editor's value.
 - Strip: `Back` / `Up` / `Dn`, OK `Set` (value rows, as on the K2 page) or `Toggle`; editor `Done` / `-` / `+`, the dead key dim.

@@ -178,7 +178,7 @@ void PdSpecSession::cable_real(std::uint8_t id) {
 }
 void PdSpecSession::present_cable(bool may_detach) {
     if (cable_own_ && cable_id_) return;   // the cold START armed it before the Rd went on
-    const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
+    const std::uint8_t pick = this->pick();
     if (pick == sc::kPickOff || pick == sc::kPick3A) { cable_real(pick == sc::kPickOff ? sc::kCableOff : sc::kCable3A); return; }
     ctcable::Choice c{ctcable::Kind::Builtin, 0};
     if (pick == sc::kPick5A) c.seq = 0;
@@ -316,7 +316,10 @@ void PdSpecSession::on_finish(sc::Stop why) {
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
 sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!running()) chained_ = false;
+    if (!running()) { chained_ = false; chain_pick_ = 0; }
+    return run_now(families, now_ms, opts);
+}
+sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & sc::kOptFull20));
     last_start_ = static_cast<std::uint8_t>(r);
     return r;
@@ -329,23 +332,26 @@ sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_m
 // zero-length Rd-off, the old blink, was never a detach to UGREEN, the Xiaomi bank and OnePlus). A K2 the charger powers cannot do that
 // (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
+    if (!warn_hold_ && !waiting_ && !running()) { chained_ = false; chain_pick_ = 0; }
+    return wait_start(families, now_ms, opts);
+}
+sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (warn_hold_) {   // a START that finds the list warning up confirms past it, as the page's "Start anyway"
         list_continue(now_ms);
         return sc::StartResult::Ok;
     }
     if (waiting_) return sc::StartResult::Running;
-    if (!running()) chained_ = false;
     reattach_ = false;
     cable_why_ = 0;
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
     const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
     if (!cold) {
-        const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
+        const std::uint8_t pick = this->pick();
         if (!free || pick == sc::kPickOff || pick == sc::kPick3A) {
             const auto& p = fusb302::physical_cable();   // the class the run's card will carry (cable_real's)
             const bool five = (p.observed ? p.max_ma : 3000u) > report_card::kClampMa;
             return list_hold(five ? report_card::kClsFiveA : report_card::kClsPlain, families, opts, false) ? sc::StartResult::Ok
-                                                                                                                   : start(families, now_ms, opts);
+                                                                                                                   : run_now(families, now_ms, opts);
         }
         present_cable(true);
         // A contract the K2 does not hold itself (`pd attach`, a lab hold) or a re-read keeps the Ra off: the K2 detaches the charger
@@ -406,6 +412,15 @@ void PdSpecSession::wait_release() {
 bool PdSpecSession::list_hold(std::uint8_t cls, std::uint16_t families, std::uint8_t opts, bool after_wait) {
     if (!live_list_changed(cls, warn_)) return false;
     K2LOG("[PDSPEC] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
+    if (chained_) {   // nobody may be at the K2 to answer the warning: the chain ends here (the charger test's Results say so)
+        K2LOG("[CT] then PD Spec cancelled: list changed\n");
+        chained_ = false;
+        chain_out_ = kChainCancelled;
+        last_start_ = 0;
+        if (after_wait) wait_release();
+        else drop_cable();
+        return true;
+    }
     wait_families_ = families;
     wait_opts_ = opts;
     warn_hold_ = true;
@@ -417,7 +432,7 @@ bool PdSpecSession::list_hold(std::uint8_t cls, std::uint16_t families, std::uin
 void PdSpecSession::list_continue(std::uint32_t now_ms) {
     if (!warn_hold_) return;
     warn_hold_ = false;
-    const sc::StartResult r = start(wait_families_, now_ms, wait_opts_);
+    const sc::StartResult r = run_now(wait_families_, now_ms, wait_opts_);
     if (r != sc::StartResult::Ok && warn_wait_) wait_refused();
 }
 // Cancel: nothing started; what the START took goes back (the cold wait's Rd, owner and spoof; a warm direct START took nothing).
@@ -634,9 +649,12 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     const bool up = st == State::Ready;
     K2LOG("[PDSPEC] wait over: VBUS %d mV (%s)\n", int(ctx_.vbus_fast_mv), up ? "up" : st == State::Idle ? K2_P("inline") : K2_P("timeout"));
     if (up && list_hold(cable_cls_, wait_families_, wait_opts_, true)) return;   // the caps are in: say what changed before the run takes its slot
-    const sc::StartResult r = up ? start(wait_families_, now, wait_opts_) : st == State::Idle ? sc::StartResult::Inline : sc::StartResult::NoCaps;
+    const sc::StartResult r = up ? run_now(wait_families_, now, wait_opts_) : st == State::Idle ? sc::StartResult::Inline : sc::StartResult::NoCaps;
     last_start_ = static_cast<std::uint8_t>(r);
-    if (r != sc::StartResult::Ok) wait_refused();
+    if (r != sc::StartResult::Ok) {
+        if (chained_) chain_out_ = kChainRefused;
+        wait_refused();
+    }
 }
 void PdSpecSession::wait_refused() {
     if (wait_warm_ && !ctx_.inline_mode && ctx_.vbus_fast_mv >= pd::kStartVbusMv) {
@@ -736,7 +754,7 @@ void PdSpecSession::yield_record() {
 // (present_cable(): the built-in id + 1, else 0 and the saved clone) and the spoof's counters, which stay until the next arm.
 void PdSpecSession::prov_now(std::span<std::uint8_t, provenance::kBytes> out) const {
     static_assert(sc::kProvBytes == provenance::kBytes, "the blob's tail is one provenance record");
-    const std::uint8_t pick = cable_pick_ ? cable_pick_ : sc::kPickEpr;
+    const std::uint8_t pick = this->pick();
     const std::uint8_t spoof_id = pick == sc::kPick5A ? 1 : pick == sc::kPickEpr ? 2 : pick >= sc::kPickBuiltin && pick < sc::kPickSaved ? std::uint8_t(pick - sc::kPickBuiltin + 1) : 0;
     const std::uint16_t clone = pick >= sc::kPickSaved ? std::uint16_t(pick - sc::kPickSaved) : 0;
     provenance::capture(spoofed(), spoof_id, clone, out);
@@ -898,15 +916,19 @@ std::uint16_t PdSpecSession::blob_len() const {
                      : 0;
 }
 
-sc::StartResult PdSpecSession::start_chained(std::uint32_t now_ms) {
-    const sc::StartResult r = start_waiting(0, now_ms);
-    if (r == sc::StartResult::Ok) chained_ = true;
+sc::StartResult PdSpecSession::start_chained(std::uint32_t now_ms, std::uint8_t pick) {
+    if (active()) return sc::StartResult::Running;
+    chained_ = true;
+    chain_pick_ = pick;
+    const sc::StartResult r = wait_start(0, now_ms, 0);
+    if (r != sc::StartResult::Ok) { chained_ = false; chain_out_ = kChainRefused; }
+    else if (chain_out_ != kChainCancelled) chain_out_ = kChainStarted;
     return r;
 }
 
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
-    s.chained = chained_ ? 1 : 0;
+    s.chained = static_cast<std::uint8_t>((chained_ ? 1u : 0u) | chain_out_ << 1);
     s.start = last_start_;
     constexpr std::uint8_t kSaveWire[] = {kSaveNone, kSavePending, kSaveSaved, kSaveFailed, kSavePending, kSavePartial, kSaveSame, kSaveSummary};   // by Save
     s.save = kSaveWire[static_cast<std::size_t>(save_)];

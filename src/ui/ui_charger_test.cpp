@@ -1176,18 +1176,49 @@ void ChargerTestSession::chain_decide() {
 #if K2_PDSPEC
     if (!uiprefs::stored().spec_after) return;
     const auto skip = spec_chain::decide(true, runner_.level(), runner_.state(), runner_.reason(), runner_.handover().outcome);
-    if (skip == spec_chain::Skip::None) spec_chain_ = true;
-    else K2LOG("[CT] then PD Spec skipped: %s\n", spec_chain::skip_word(skip));
+    auto& spec = ctx_.ui->pd_spec();
+    if (skip == spec_chain::Skip::None) { spec_chain_ = true; spec.chain_note(PdSpecSession::kChainPending); return; }
+    K2LOG("[CT] then PD Spec skipped: %s\n", spec_chain::skip_word(skip));
+    spec.chain_note(PdSpecSession::kChainSkipped);
 #endif
 }
 void ChargerTestSession::chain_spec(uint32_t now) {
     spec_chain_ = false;
 #if K2_PDSPEC
-    if (card_no_ == 0) { K2LOG("[CT] then PD Spec skipped: %s\n", K2_P("no card")); return; }   // its run file needs this run's card
-    const auto r = ctx_.ui->pd_spec().start_chained(now);
-    if (r != pdspec::StartResult::Ok) { K2LOG("[CT] then PD Spec refused: start %u\n", unsigned(r)); return; }
+    auto& spec = ctx_.ui->pd_spec();
+    if (card_no_ == 0) {   // its run file needs this run's card
+        K2LOG("[CT] then PD Spec skipped: %s\n", K2_P("no card"));
+        spec.chain_note(PdSpecSession::kChainSkipped);
+        return;
+    }
+    // The identity this run presented (Off: the real cable, no re-attach): the charger's view and the card's lane stay the run's.
+    const std::uint8_t pick = spec_chain::pick_of(run_cable_);
+    const auto r = pick ? spec.start_chained(now, pick) : pdspec::StartResult::Busy;
+    if (r != pdspec::StartResult::Ok) {
+        K2LOG("[CT] then PD Spec refused: start %u\n", unsigned(r));
+        spec.chain_note(PdSpecSession::kChainRefused);
+        return;
+    }
+    chain_live_ = true;   // chain_watch: a list warning after the wait cancels it, said here
+    if (spec.chain_out() == PdSpecSession::kChainCancelled) return;
     K2LOG("[CT] then PD Spec started: card %u\n", unsigned(card_no_));
     ctx_.ui->push_menu(Menu::PdSpec, now);   // over the Results: its Back stops the run first, then comes back here
+#else
+    (void)now;
+#endif
+}
+constexpr const char* kChainCancelToast = K2_P("PD Spec cancelled. New list");
+static_assert(fits_px_p(kLabelAdv, kChainCancelToast, kToastTextPx), "the chain-cancel toast is wider than the pill");
+// The chained START until it runs: a list warning (the start's or the one after the wait) cancelled it, so the K2 comes back to the
+// Results and says why (the user may have walked away: never a silent drop).
+void ChargerTestSession::chain_watch(uint32_t now) {
+#if K2_PDSPEC
+    const auto& spec = ctx_.ui->pd_spec();
+    if (spec.chain_out() != PdSpecSession::kChainCancelled && spec.active() && !spec.running()) return;   // still waiting
+    chain_live_ = false;
+    if (spec.chain_out() != PdSpecSession::kChainCancelled) return;
+    if (ctx_.ui->menu() == Menu::PdSpec) ctx_.ui->pop_menu(now);
+    ctx_.toast.show(FooterTone::Caution, kChainCancelToast, now);
 #else
     (void)now;
 #endif
@@ -1195,6 +1226,7 @@ void ChargerTestSession::chain_spec(uint32_t now) {
 void ChargerTestSession::poll(uint32_t now) {
     if (card_retry_) save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(card_retry_blk_));
     if (spec_chain_ && !card_retry_) chain_spec(now);
+    if (chain_live_) chain_watch(now);
     // The run owns the line in every phase, the unit cycle's Rd-off / VBUS-dark gaps included: the idle wake (a sleeping-port
     // helper) must never read them as a sleeping port (bench 2026-11-10: every PD row "no PD after re-attach" with the setting on).
     // Derived each tick, so no path out of a run can leave it set; release_run() clears it at once.
@@ -1611,7 +1643,10 @@ void ChargerTestSession::open_confirmation() {
 // the lines first and a refusal opens the Refuse stage; then the identity is armed — whatever was armed is disarmed
 // first and the pick takes over (Off arms nothing) — and the start goes on with the Rd and the wait.
 void ChargerTestSession::confirmed_start() {
-    spec_chain_ = false;   // a new run: the last one's Then PD Spec is no longer due
+    spec_chain_ = chain_live_ = false;   // a new run: the last one's Then PD Spec is no longer due
+#if K2_PDSPEC
+    ctx_.ui->pd_spec().chain_note(PdSpecSession::kChainNone);   // the web follows this run's outcome, not the last one's
+#endif
     const bool skip_spoof = skip_spoof_run_;   // "Start, skip spoof" on the Refuse stage: this run without the identity
     skip_spoof_run_ = false;                  // the stored pick stays; only this run carries no identity
     const auto choice = skip_spoof ? ctcable::Choice{} : ctx_.cables.selected();

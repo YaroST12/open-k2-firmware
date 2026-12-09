@@ -162,6 +162,7 @@ PSC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by 
               "cable not presented"]
 # Status flags bits4-6: why the picked cable was not presented (emkra::Refuse, then PdSpecSession::kCableWhyNotShown).
 PSC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial"]   # status byte 17 (PdSpecSession::kSave*)
+PSC_CHAIN = ["none", "pending", "started", "skipped", "refused", "cancelled"]   # status byte 19 bits1-3 (PdSpecSession::kChain*)
 PSC_CABLE_WHY = ["", "inline", "contract", "busy", "pinned-rd", "vconn", "line", "not presented"]
 PSC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
              "no PD contract", "link inline", "run time cap", "source list changed"]
@@ -5202,7 +5203,8 @@ def decode_pdspec_status(p):
     bit7: the finished run was not saved whole to its card (the section or the run file: storage full). Bytes 17.. (newer firmware):
     save (PSC_SAVES: same = the card's saved run has this outcome, counted, nothing written; summary = the card has no charger test, so
     only the section is kept) and seen (same: how often that outcome was seen); None on older firmware. Byte 19 (newer still): bit0
-    chained = a finished charger test started this run (Then PD Spec); None on older firmware."""
+    chained = a finished charger test started this run (Then PD Spec); bits1-3 chain = what the last charger test's Then PD Spec did
+    (PSC_CHAIN: none, pending = the card is being stored, started, skipped, refused, cancelled = the list changed); None on older firmware."""
     _need(p, 17, "pd-spec status")
     u16 = lambda o: p[o] | p[o + 1] << 8
     fam = p[3]
@@ -5214,6 +5216,7 @@ def decode_pdspec_status(p):
             "save_failed": bool(p[10] & 0x80),
             "save": _name_of(PSC_SAVES, p[17]) if len(p) >= 19 else None, "seen": p[18] if len(p) >= 19 else None,
             "chained": bool(p[19] & 1) if len(p) >= 20 else None,
+            "chain": _name_of(PSC_CHAIN, p[19] >> 1 & 7) if len(p) >= 20 else None,
             "score": u16(11), "elapsed_s": u16(13), "blob_len": u16(15)}
 
 
@@ -5366,6 +5369,8 @@ def render_pdspec(r):
             head += f", last start refused: {s['start']}"
         if s.get("chained"):
             head += ", started by the charger test (Then PD Spec)"
+        elif s.get("chain") in ("skipped", "refused", "cancelled"):
+            head += f", Then PD Spec {s['chain']}"
         if s.get("reattach"):
             head += ", re-attached the charger to present the cable"
         if s.get("cable_refusal"):

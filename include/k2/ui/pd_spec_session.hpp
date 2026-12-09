@@ -59,9 +59,15 @@ public:
     // run ownership kept (list_held()), list_warning() says what changed, and list_continue() (Start anyway) / list_abort() (Cancel, cancel(),
     // the page's BACK) answer it. A START while the list warning holds goes past it.
     pdspec::StartResult start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts = 0);
-    // The charger test's "Then PD Spec": start_waiting() with every family, marked chained (status chained) until the next START.
-    pdspec::StartResult start_chained(std::uint32_t now_ms);
+    // The charger test's "Then PD Spec": start_waiting() with every family and `pick` (the identity the charger test ran with, not the
+    // page's pick), marked chained until the next START. A chained START that meets the list warning is cancelled (nobody may be there
+    // to answer it): kChainCancelled. The outcome (kChain*) is the status's chained bits1-3, which the CT sets too (chain_note).
+    pdspec::StartResult start_chained(std::uint32_t now_ms, std::uint8_t pick);
     bool chained() const { return chained_; }
+    static constexpr std::uint8_t kChainNone = 0, kChainPending = 1, kChainStarted = 2, kChainSkipped = 3, kChainRefused = 4,
+                                  kChainCancelled = 5;
+    void chain_note(std::uint8_t out) { chain_out_ = out; }
+    std::uint8_t chain_out() const { return chain_out_; }
     bool list_held() const { return warn_hold_; }
     const report_card::ListWarn& list_warning() const { return warn_; }
     void list_continue(std::uint32_t now_ms);
@@ -113,7 +119,7 @@ public:
         std::uint16_t score = 0, elapsed_s = 0, blob_len = 0;
         std::uint8_t save = 0;                 // kSave* below: what became of the finished run on its card
         std::uint8_t seen = 0;                 // Same: how often the stored run's outcome was seen (saturates at 255)
-        std::uint8_t chained = 0;              // bit0: a finished charger test started this run (Then PD Spec)
+        std::uint8_t chained = 0;              // bit0: a finished charger test started this run (Then PD Spec); bits1-3: the chain's kChain*
     };
     // The status's save byte (remote PD_SPEC status): none, pending, saved, same as the saved run (counted, not stored), summary only
     // (the card has no charger test: the section is in, the full run not kept), failed (nothing saved), partial (the section only: the
@@ -181,6 +187,9 @@ private:
     void on_finish(pdspec::Stop why) override;
 
     pdspec::StartResult start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);
+    pdspec::StartResult run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);      // start() without the chain reset
+    pdspec::StartResult wait_start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);   // start_waiting() without it
+    std::uint8_t pick() const { return chain_pick_ ? chain_pick_ : cable_pick_ ? cable_pick_ : pdspec::kPickEpr; }
     specsec::ToolMeta meta() const;   // what the run was set up with and heard (the card's trailer, the share record's header)
     // The picked cable as the source will see it (arms the spoof). A Ra mode that would detach an attached source only arms with
     // may_detach (start_waiting: it waits for the re-attach); a spoof that cannot be presented runs as Off does (cable_real), id kCableRefused.
@@ -240,6 +249,8 @@ private:
     std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(60), cable_v_ K2_BSS_INIT(20);
     bool cable_own_ K2_BSS_ZERO;
     bool chained_ K2_BSS_ZERO;                       // the charger test's Then PD Spec started this run (status chained)
+    std::uint8_t chain_pick_ K2_BSS_ZERO;            // the chained run's cable (the charger test's identity); 0 = the page's pick
+    std::uint8_t chain_out_ K2_BSS_ZERO;             // the last charger test's Then PD Spec: kChain*
     bool reattach_ K2_BSS_ZERO;                      // this START detached the charger itself to present the cable (status bit3)
     std::uint8_t cable_why_ K2_BSS_ZERO;             // why the cable was not presented: emkra::Refuse 1..6, kCableWhyNotShown (status bits4-6)
     std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);   // wait_pause_until_: the cable-read window
