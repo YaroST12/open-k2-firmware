@@ -51,11 +51,12 @@ export function pasted(field) {
 
 // ---- the issue form (.github/ISSUE_TEMPLATE/add-charger.yml): GitHub writes each field as "### <label>", a blank line, the value;
 // an empty optional field reads "_No response_" -----------------------------------------------------------------------------------
-export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Model name"], ["ports", "Ports on the charger"], ["model_no", "Model number"],
+export const FORM = [["file", "Charger file"], ["brand", "Brand"], ["model", "Model name"], ["model_no", "Model number"], ["ports", "Ports"],
   ["version", "Hardware / firmware version"], ["port", "Port tested"], ["other_ports", "Other ports loaded during the test"],
   ["other_ports_what", "Which other ports, and what was on them"], ["cable_used", "Cable used"], ["link", "Link"], ["photo", "Label photo"],
   ["notes", "Notes"]];
 const LABEL_OF = Object.fromEntries(FORM), ID_OF = new Map(FORM.map(([k, l]) => [l, k]));   // a Map: "### constructor" is no field
+ID_OF.set("Ports on the charger", "ports");   // the label before 2026-12-09: issues filed with it still parse
 // {fields: {id: value}, errors}. Only the form's own headings split; a heading twice is an error, never a silent pick.
 export function parseForm(body) {
   const fields = {}, errors = [];
@@ -126,13 +127,27 @@ export function checkPhoto(buf) {
   return type ? { buf, type, sha: hash(buf) } : "the label photo is not a PNG, JPEG or WebP image";
 }
 
+// Another file the dashboard saves, attached by mistake (issue #4: the charger test's run file): one line that says which and what to
+// attach instead, not an "unknown key" per field. null for anything shaped like a charger file (format or lists): validate() says the rest.
+const PUBLISH_HOW = "open the card in the Charger library (or the finished run on the Charger test page) and press Publish: it saves the charger file to paste here.";
+const NOT_JSON = "This is not a charger file (not JSON): " + PUBLISH_HOW;
+export function wrongFile(sub) {
+  if (!sub || typeof sub !== "object" || Array.isArray(sub)) return "This is not a charger file: " + PUBLISH_HOW;
+  if ("format" in sub || "lists" in sub) return null;
+  if ("run_id" in sub && "steps" in sub) return "This is the charger test's run file (Download JSON), not the charger file: " + PUBLISH_HOW;
+  if (sub.source === "open-k2 PD black box") return "This is a PD black box capture, not the charger file: " + PUBLISH_HOW;
+  return "This is not a charger file (it has no format and lists): " + PUBLISH_HOW;
+}
+
 // The submission, checked and merged against the file in root (no write): {ok, slug, sha (the submission's), fileSha, file,
 // actions, sub, photo} or {ok: false, errors}. facts: formFacts(...) or null (the file alone); photo: checkPhoto(...) or null.
 export function check(buf, root, facts = null, photo = null) {
   const fileSha = hash(buf), sha = submissionSha(fileSha, facts, photo);
   const pre = facts ? facts.errors : [];   // the form's errors and the file's, said together
   let sub;
-  try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, errors: pre.concat(["the charger file is not JSON"]) }; }
+  try { sub = JSON.parse(buf.toString("utf8")); } catch (e) { return { ok: false, sha, wrong: true, errors: [NOT_JSON].concat(pre) }; }
+  const wrong = wrongFile(sub);
+  if (wrong) return { ok: false, sha, wrong: true, errors: [wrong].concat(pre) };
   const errors = pre.concat(F.validate(sub), F.importedErrors(sub));   // an imported list is committed by hand only
   if (errors.length) return { ok: false, sha, errors };
   // the charger's facts from the form; the list facts fill only what a list lacks (the dashboard's Publish asks each list's setup)
@@ -194,7 +209,7 @@ function merged(sub, sha, root, facts, photo, fileSha) {
 // The form's charger facts against the published file's: {meta (the published, its empty fields filled), variant (or null), lines (every
 // difference in words), errors}. Brand and model spelling, ports and the label photo must match (or the published one be empty); a
 // differing version / model number / link becomes this submission's variant when its Version is one no published list has.
-const NAMES = { brand: "Brand", model: "Model name", ports: "Ports on the charger", model_no: "Model number", version: "Hardware / firmware version", link: "Link" };
+const NAMES = { brand: "Brand", model: "Model name", ports: "Ports", model_no: "Model number", version: "Hardware / firmware version", link: "Link" };
 function publishedDiff(old, form, photo, oldPhotoBuf) {
   const om = old.meta || {}, fm = Object.fromEntries(Object.entries(form || {}).filter(([, v]) => v !== undefined && v !== null && v !== ""));
   const meta = Object.assign({}, om), lines = [], errors = [], vary = {}, fills = [];
@@ -249,12 +264,12 @@ function setupText(m) {
 export function previewBody(c) {
   if (!c.ok) {
     return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 300)).join("\n") +
-      "\n\nAttach a file saved by the dashboard's Publish button (edit the issue to replace it).";
+      (c.wrong ? "\n\nEdit the issue to replace the file." : "\n\nAttach a file saved by the dashboard's Publish button (edit the issue to replace it).");
   }
   const row = c.row, e0 = c.sub.lists[0], m = (c.facts && c.facts.meta) || {};
   const opt = (v, n) => (v ? code(v, n) : "none");
   const facts = c.facts ? [
-    "Brand: " + code(m.brand), "Model: " + code(m.model), "Ports on the charger: " + code(m.ports), "Model number: " + opt(m.model_no), "Version: " + opt(m.version), "Link: " + opt(m.link, 200),
+    "Brand: " + code(m.brand), "Model: " + code(m.model), "Ports: " + code(m.ports), "Model number: " + opt(m.model_no), "Version: " + opt(m.version), "Link: " + opt(m.link, 200),
     "Label photo: " + (c.photo ? code(c.photo.type + ", " + Math.round(c.photo.buf.length / 1024) + " KB") + " as " + code("label." + c.photo.type) + ", sha256 " + code(c.photo.sha, 64) : "none"),
   ] : [];
   if (c.nothing) {

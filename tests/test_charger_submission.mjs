@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as S from "../tools/charger_submission.mjs";
+import { baseus } from "./support/ctfixture.mjs";
 
 const require = createRequire(import.meta.url);
 const F = require("../tools/web/chargerfile.js");
@@ -126,7 +127,7 @@ test("a pasted file: the field's json block (or bare text) is the file, no downl
   const w = world(r.dir, {});
   const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form("```json\n{not json\n```")), sender: { login: "a" } } }));
   assert.equal(out.preview, false);
-  assert.match(said(w)[0], /charger file is not JSON/);
+  assert.match(said(w)[0], /not a charger file \(not JSON\)/);
   assert.equal(S.pasted("[bench.json](" + URL1 + ")"), null);
   assert.equal(S.pasted(""), null);
 });
@@ -350,7 +351,7 @@ test("the form: sections by the form's own labels, _No response_ is empty, a hea
     assert.equal(p.fields.notes, "a\n### " + h + "\nb", h + " is no field");
   }
   const none = S.formFacts(S.parseForm("just a link " + URL1));
-  for (const l of ["Brand: required", "Model name: required", "Ports on the charger: required", "Port tested: required", "Other ports loaded during the test: required"]) assert.ok(none.errors.includes(l), l);
+  for (const l of ["Brand: required", "Model name: required", "Ports: required", "Port tested: required", "Other ports loaded during the test: required"]) assert.ok(none.errors.includes(l), l);
 });
 
 test("hostile input in every field: refused with the form's label, nothing written, every value inert in the comment", async () => {
@@ -403,7 +404,7 @@ test("a re-submission: empty fields keep the published values, a new Version mak
   assert.match(c, /Differs from the published charger \(Model number "B101", published "B100"\): another hardware needs a Version no published list has \(published: V1\)/);
   // the ports on the charger differ: refused
   [out, c] = await preview({ ports: "2C" });
-  assert.match(c, /Ports on the charger: "2C" differs from the published "1C"/);
+  assert.match(c, /Ports: "2C" differs from the published "1C"/);
   // a new Version with a new model number: the same list kept apart as a variant, the charger's facts unchanged
   [out, c] = await preview({ version: "V2", model_no: "B101" });
   assert.equal(out.preview, true, c);
@@ -521,4 +522,44 @@ test("the issue form and the parser agree: every label and id, the port as text,
   assert.ok(yml.split(/\n  - type: /).some((b) => /^input\n {4}id: port\n/.test(b)), "the port tested is free text");
   assert.deepEqual(opts("other_ports"), ['"No"', '"Yes"'], "quoted: YAML would read No / Yes as booleans");
   assert.ok(fields.some(([id]) => id === "cable_used"), "the Publish prefill's field");
+});
+
+// Issue #4 (2026-12-09): the charger test's run file (the dashboard's Download JSON, k2proto decodeChargerTest's 13 keys) was attached.
+// One line that names the file and says where the charger file comes from, never an "unknown key" per field.
+test("another file the dashboard saves: one line that names it, no unknown-key list", async () => {
+  const run = { schema: 2, run_id: 1, revision: 9, state: "done", reason: "none", total: 3, current: 3, start: 0, count: 3,
+                selection: { level: "deep" }, stage: "results", evidence: { origin: "run-start" }, steps: baseus().slice(0, 3) };
+  assert.equal(Object.keys(run).length, 13);
+  const bb = { source: "open-k2 PD black box", slot: 0, trigger: "hard reset", age_ms_at_read: 1, bytes: 2, identity: null, link: null, events: [] };
+  const cases = [[run, /^This is the charger test's run file \(Download JSON\), not the charger file: open the card in the Charger library/],
+                 [bb, /^This is a PD black box capture, not the charger file/], [{ hello: 1 }, /^This is not a charger file \(it has no format and lists\)/],
+                 [[1, 2], /^This is not a charger file: /], [null, /^This is not a charger file: /]];
+  const dir = repo("wrongfile").dir;
+  for (const [o, re] of cases) {
+    const c = S.check(Buffer.from(JSON.stringify(o)), dir);
+    assert.equal(c.ok, false);
+    assert.equal(c.errors.length, 1, JSON.stringify(c.errors));
+    assert.match(c.errors[0], re);
+    const body = S.previewBody(c);
+    assert.doesNotMatch(body, /unknown key/);
+    assert.doesNotMatch(body, /Attach a file saved by/);
+  }
+  // the form's own errors still follow the file's line
+  const facts = S.formFacts(S.parseForm(""));
+  const c = S.check(Buffer.from(JSON.stringify(run)), dir, facts);
+  assert.match(c.errors[0], /run file/);
+  assert.ok(c.errors.includes("Brand: required"));
+  // a charger file with a stray key still lists it
+  const stray = JSON.parse(String(fx("bench-100w"))); stray.extra = 1;
+  assert.ok(S.check(Buffer.from(JSON.stringify(stray)), dir).errors.some((e) => /unknown key "extra"/.test(e)));
+});
+
+test("the form's old Ports label (issue #4) still parses; both labels at once is an error", () => {
+  const old = form(URL1).replace("### Ports\n", "### Ports on the charger\n");
+  assert.ok(old.includes("### Ports on the charger\n"));
+  const p = S.parseForm(old);
+  assert.deepEqual(p.errors, []);
+  assert.equal(p.fields.ports, S.parseForm(form(URL1)).fields.ports);
+  assert.ok(p.fields.ports);
+  assert.match(S.parseForm(form(URL1) + "\n\n### Ports on the charger\n\n1C").errors[0], /two "Ports on the charger" sections/);
 });
