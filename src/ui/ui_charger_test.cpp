@@ -1218,7 +1218,7 @@ void ChargerTestSession::chain_watch(uint32_t now) {
     chain_live_ = false;
     if (spec.chain_out() != PdSpecSession::kChainCancelled) return;
     if (ctx_.ui->menu() == Menu::PdSpec) ctx_.ui->pop_menu(now);
-    ctx_.toast.show(FooterTone::Caution, kChainCancelToast, now);
+    message(kChainCancelToast);   // the Results' message: toasted, and kept in the view (remote) until a key moves on
 #else
     (void)now;
 #endif

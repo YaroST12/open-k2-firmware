@@ -652,7 +652,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     const sc::StartResult r = up ? run_now(wait_families_, now, wait_opts_) : st == State::Idle ? sc::StartResult::Inline : sc::StartResult::NoCaps;
     last_start_ = static_cast<std::uint8_t>(r);
     if (r != sc::StartResult::Ok) {
-        if (chained_) chain_out_ = kChainRefused;
+        if (chained_) { chained_ = false; chain_out_ = kChainRefused; }   // no run: status bit0 off, the chain says refused
         wait_refused();
     }
 }

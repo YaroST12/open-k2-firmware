@@ -8122,6 +8122,61 @@ static void test_start_warns_when_the_list_changed() {
     t = remote_go(ui, t + 100);
     CHECK_EQ(ui.charger_test_stage(), kListWarnStage);   // the card's last list is the 3 A one's successor: 2.25 A listed again warns after 3 A
 }
+// The chained PD Spec presents the identity the charger test ran with, whatever the PD Spec page's pick: a run with no spoof
+// starts on the real cable at once (no re-attach), a run with the EPR built-in presents it again (the warm re-attach) and runs.
+static void test_then_pd_spec_presents_the_runs_identity() {
+    { // Off run, the page's pick EPR: no re-attach, the run's real cable
+        fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; ui.pd_spec().set_cable(pdspec::kPickEpr); CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+        uint32_t t = vivo_run(ui, ct::Level::Deep);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        for (int i = 0; i < 100 && !ui.pd_spec().running(); i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().running(), true);
+        CHECK_EQ(ui.pd_spec().status(t).flags & 8u, 0u);   // no re-attach
+        CHECK_EQ(ui.pd_spec().cable_pick(), pdspec::kPickEpr);   // the page's own pick stays the user's
+    }
+    { // EPR built-in run, the page's pick Off: the run's identity is presented again through the warm re-attach
+        rd_fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; ui.pd_spec().set_cable(pdspec::kPickOff); CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+        open(ui); only_vivo_review(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
+        uint32_t t = g_wait_end + 100;
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        CHECK_EQ(ui.charger_test_view().card_no != 0, true);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        CHECK_EQ(ui.pd_spec().chained(), true);
+        CHECK_EQ(ui.pd_spec().status(t).flags & 8u, 8u);   // re-attached to present the run's identity
+        for (int i = 0; i < 300 && !ui.pd_spec().running(); i++, t += 100) { fusb302::service(); ui.tick(t); }
+        CHECK_EQ(ui.pd_spec().running(), true);
+        CHECK_EQ(ui.pd_spec().chained(), true);   // the wait kept the chain
+        CHECK_EQ(ui.pd_spec().status(t).chained & 1u, 1u);
+    }
+    { // EPR built-in run on a known charger whose list changes before the chained START: the warm wait ends at the list check,
+      // the chain is cancelled there, the PD Spec page closes and the Results say so
+        rd_fixture(); stub_cards_reset(); known_charger(); set_pdos(3000); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+        open(ui); only_vivo_review(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
+        uint32_t t = g_wait_end + 100;
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        set_pdos(2250);
+        for (int i = 0; i < 3; i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, true);   // the PD Spec page waits for the re-attached charger
+        for (int i = 0; i < 300 && ui.pd_spec().active(); i++, t += 100) { fusb302::service(); ui.tick(t); }
+        ui.tick(t); t += 100; ui.tick(t);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainCancelled);
+        CHECK_EQ(ui.pd_spec().active(), false); CHECK_EQ(ui.pd_spec().running(), false);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, false);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        CHECK_EQ(std::string_view(ui.charger_test_view().message) == "PD Spec cancelled. New list", true);
+    }
+}
 // Then PD Spec on a charger whose list changed between the card and the chained START: cancelled (nobody may be there to answer the
 // warning), back on the Results with a toast, the status says cancelled.
 static void test_then_pd_spec_cancelled_when_the_list_changed() {
@@ -8136,6 +8191,9 @@ static void test_then_pd_spec_cancelled_when_the_list_changed() {
     CHECK_EQ(ui.menu() == Menu::PdSpec, false);
     CHECK_EQ(ui.charger_test_view().stage, 6);
     CHECK_EQ(toast_says(ui) == "PD Spec cancelled. New list", true);
+    CHECK_EQ(std::string_view(ui.charger_test_view().message) == "PD Spec cancelled. New list", true);   // kept for the remote
+    { uint32_t d = t + 100; for (int i = 0; i < 30; i++, d += 20) ui.tick(d); }   // the Results repaint whole under the toast
+    dump_screen("ct_spec_chain_cancelled");   // K2_DUMP render: the Results with the cancel toast
 }
 // No identity at all, no stable id: nothing to compare against, so a changed list does not warn (the card is told apart by its list alone).
 static void test_start_does_not_warn_without_a_known_charger() {
@@ -8768,7 +8826,7 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 140);
         CHECK_STR(c.name, "XIAOMI 140W");
     }
-    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_then_pd_spec_cancelled_when_the_list_changed(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
+    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_then_pd_spec_cancelled_when_the_list_changed(); test_then_pd_spec_presents_the_runs_identity(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
     test_card_keeps_the_charger_identity();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();

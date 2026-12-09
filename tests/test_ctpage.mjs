@@ -214,6 +214,23 @@ test("Then run PD Spec: follows spec_after, Deep only, START writes it, and a ch
   await page.eval("__fake.runLevel = ''; __fake.spec = Object.assign(__fake.spec, { state: 'idle', chained: false, chain: 'none' }); location.hash = '#test'");
 });
 
+test("Then run PD Spec: a chain the K2 cancels (the list changed) is said in the summary, the page stays", { skip }, async () => {
+  await page.until(`!${$("ctr-again")}.hidden || !${$("ctr-setup")}.hidden`, 10000, "the charger test page");
+  if (await page.eval(`!${$("ctr-setup")}.hidden`) === false) await page.eval(`${$("ctr-again")}.click()`);
+  await page.eval(`document.querySelector('#ctr-depth [data-seg="ctdepth:2"]').click()`);
+  await page.eval(`(function () { var c = ${$("ctr-spec")}; c.checked = true; c.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await page.eval(`${$("ctr-start")}.click()`);
+  await page.eval("__fake.runLevel = 'deep'; __fake.spec = Object.assign(__fake.spec, { state: 'idle', chained: false, chain: 'pending' })");
+  await page.eval(`${$("ctr-go")}.click()`);
+  await page.until("__fake.run && __fake.run.state === 'baseline'", 6000, "the run started");
+  await page.eval("__fake.end('done')");
+  await page.until(`${$("ctr-headline")}.textContent.indexOf("complete") >= 0`, 12000, "the run ends");
+  await page.eval("__fake.spec = Object.assign(__fake.spec, { chain: 'cancelled' })");
+  await page.until(`/Then PD Spec: cancelled/.test(${$("ctr-summary")}.textContent)`, 8000, "the summary says the chain was cancelled");
+  assert.notEqual(await page.eval("location.hash"), "#spec");
+  await page.eval("__fake.runLevel = ''; __fake.spec = Object.assign(__fake.spec, { chain: 'none' })");
+});
+
 test("Depth and Presets: PD only selects PD units, Deep updates test_level, and Start confirms both", { skip }, async () => {
   await page.eval(`${$("ctr-again")}.click()`);
   assert.equal(await page.eval("document.getElementById('ctr-presets')"), null, "one control for the preset");
