@@ -15072,6 +15072,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         a2.href = "#spec"; line.appendChild(a2); box.appendChild(line);
         logAppend("[web] charger test: PD Spec chained, following it", true);
         if (S.route === "test") location.hash = "#spec";
+        ctSpecResult(k2, gen, box, line);   // not awaited: the summary takes the verdict when the run ends
         return;
       }
       if (ch === "started" && st.state === "idle") { why = "stopped on the K2 before its run began" + (st.start !== "ok" ? " (" + st.start + ")" : ""); break; }
@@ -15080,6 +15081,27 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }
     box.appendChild(el("div", "Then PD Spec: " + why + ".", "mono"));
     logAppend("[web] charger test: Then PD Spec " + why, true);
+  }
+  // The chained run's end on the charger test summary: its line becomes the PD Spec verdict (specProgress's words) with the link, so
+  // the Results show both. Polls every 2 s until the run is over (finished, or idle: stopped), at most 30 minutes; a reconnect or a
+  // new summary ends it.
+  async function ctSpecResult(k2, gen, box, line) {
+    var t0 = Date.now();
+    while (Date.now() - t0 < 1800000) {
+      await sleep(2000);
+      if (S.gen !== gen || !box.contains(line)) return;
+      var st = null;
+      try { st = await k2.pdSpecStatus(); }
+      catch (e) { if (!(e instanceof P.FrameError || e instanceof P.RemoteTimeout || e instanceof P.RemoteError)) throw e; }
+      if (!st || st.state === "running" || st.state === "waiting" || st.state === "listwarn") continue;
+      var words = st.state === "finished" ? K2Kit.specProgress(st).text : "Stopped before it finished.";
+      var a2 = el("a", "PD Spec page");
+      a2.href = "#spec";
+      line.textContent = "PD Spec: " + words + " ";
+      line.appendChild(a2);
+      logAppend("[web] charger test: chained PD Spec " + words, true);
+      return;
+    }
   }
   function ctReset() {
     CT.meta = CT.view = CT.plan = null; CT.noView = false; CT.busy = false; CT.quiet = 0;
