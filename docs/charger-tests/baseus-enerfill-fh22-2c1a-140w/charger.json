@@ -5,7 +5,8 @@
   "model": "EnerFill FH22 2C1A 140W",
   "model_no": "E01255",
   "photo": "label.jpg",
-  "ports": "2C1A"
+  "ports": "2C1A",
+  "link": "https://www.baseus-cn.com/baseus-140w-gan-usb-c-fast-charger-with-240w-cable-3-port-pd-quick-charge/"
  },
  "lists": [
   {
@@ -2663,7 +2664,7 @@
       "worst_err_mv": -11,
       "min_delta_mv": 18,
       "over_mv": -241,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2689,7 +2690,7 @@
       "worst_err_mv": -10,
       "min_delta_mv": 96,
       "over_mv": -241,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2715,7 +2716,7 @@
       "worst_err_mv": -8,
       "min_delta_mv": 495,
       "over_mv": -239,
-      "out_ms": 1.0,
+      "out_ms": 1,
       "fails": {
        "band": 0,
        "ps_rdy": 24,
@@ -2741,7 +2742,7 @@
       "worst_err_mv": -8,
       "min_delta_mv": 5992,
       "over_mv": -223,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2767,7 +2768,7 @@
       "worst_err_mv": -36,
       "min_delta_mv": 16,
       "over_mv": -239,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2793,7 +2794,7 @@
       "worst_err_mv": -36,
       "min_delta_mv": 95,
       "over_mv": -241,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2819,7 +2820,7 @@
       "worst_err_mv": -37,
       "min_delta_mv": 491,
       "over_mv": -241,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 60,
@@ -2845,7 +2846,7 @@
       "worst_err_mv": -36,
       "min_delta_mv": 15964,
       "over_mv": -241,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 1,
@@ -2871,7 +2872,7 @@
       "worst_err_mv": -220,
       "min_delta_mv": -78,
       "over_mv": -620,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2897,7 +2898,7 @@
       "worst_err_mv": -62,
       "min_delta_mv": 488,
       "over_mv": -683,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2923,7 +2924,7 @@
       "worst_err_mv": -65,
       "min_delta_mv": 987,
       "over_mv": -710,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2949,7 +2950,7 @@
       "worst_err_mv": -63,
       "min_delta_mv": 12957,
       "over_mv": -704,
-      "out_ms": 0.0,
+      "out_ms": 0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -3121,6 +3122,3425 @@
     "cable_used": "Anker 240W USB-C (EPR 5A 50V)",
     "notes": "UFCS 5.5-11V 4A (44W: the label's HyperCharge 11V 4A) on C1 and on the USB-A port (USB-A: card 2, no PD); the C port passes Xiaomi auth, so the K2 names it XIAOMI",
     "other_ports": false
+   }
+  },
+  {
+   "exported": "2026-12-09",
+   "card": {
+    "no": 1,
+    "name": "Baseus 140W",
+    "fp": "F9B73CB9",
+    "vid": 10007,
+    "pid": 0,
+    "brand": "XIAOMI",
+    "pdp_w": 140,
+    "runs": 9,
+    "boots": 48,
+    "uptime_s": 785,
+    "fw": "1.4.2-237-d167b794",
+    "state": "Complete",
+    "reason": "",
+    "pdos": 9,
+    "spec_rev": 2,
+    "handover": "fell back",
+    "handover_ms": 1000,
+    "groups": {
+     "PD": {
+      "verdict": "pass",
+      "max_ma": 5000,
+      "max_mv": 27900
+     },
+     "QC2": {
+      "verdict": "pass",
+      "max_mv": 12000
+     },
+     "QC3": {
+      "verdict": "pass",
+      "max_mv": 11800
+     },
+     "QC3+": {
+      "verdict": "skip",
+      "max_mv": 5000,
+      "reason": "no QC3+ response",
+      "detail": 7,
+      "why": "no QC3+"
+     },
+     "AFC": {
+      "verdict": "pass",
+      "max_mv": 12000
+     },
+     "FCP": {
+      "verdict": "pass",
+      "max_mv": 12000
+     },
+     "SCP": {
+      "verdict": "pass",
+      "max_mv": 12000
+     },
+     "VOOC": {
+      "verdict": "skip",
+      "reason": "VID not OPPO/OnePlus/vivo"
+     },
+     "SVOOC": {
+      "verdict": "skip",
+      "reason": "VID not OPPO/OnePlus/vivo"
+     },
+     "SVOOC65": {
+      "verdict": "skip",
+      "reason": "VID not OPPO/OnePlus/vivo"
+     },
+     "UFCS": {
+      "verdict": "pass",
+      "max_mv": 11000
+     },
+     "VIVO": {
+      "verdict": "skip",
+      "reason": "VID not OPPO/OnePlus/vivo"
+     }
+    },
+    "ranges": [
+     {
+      "alg": "PPS (PD3.x)",
+      "lo_mv": 5000,
+      "hi_mv": 11000,
+      "max_mv": 11000,
+      "fail_mv": 0,
+      "max_ma": 5000,
+      "err_mv": [
+       3,
+       -1,
+       1,
+       -4
+      ],
+      "sweep": {
+       "min_mv": -11,
+       "max_mv": 4,
+       "worst_mv": -11,
+       "worst_at_mv": 10800,
+       "peak_mv": 10900,
+       "peak_at_mv": 11000
+      }
+     },
+     {
+      "alg": "PPS (PD3.x)",
+      "lo_mv": 5000,
+      "hi_mv": 21000,
+      "max_mv": 21000,
+      "fail_mv": 0,
+      "max_ma": 5000,
+      "err_mv": [
+       1,
+       -5,
+       -7,
+       -32
+      ],
+      "sweep": {
+       "min_mv": -39,
+       "max_mv": 4,
+       "worst_mv": -39,
+       "worst_at_mv": 21000,
+       "peak_mv": 20900,
+       "peak_at_mv": 21000
+      }
+     },
+     {
+      "alg": "EPR AVS",
+      "lo_mv": 15000,
+      "hi_mv": 28000,
+      "max_mv": 27900,
+      "fail_mv": 0,
+      "max_ma": 5000,
+      "err_mv": [
+       -17,
+       -25,
+       -36,
+       -61
+      ],
+      "sweep": {
+       "min_mv": -58,
+       "max_mv": -10,
+       "worst_mv": -58,
+       "worst_at_mv": 27900,
+       "peak_mv": 27900,
+       "peak_at_mv": 28000
+      }
+     }
+    ],
+    "epr_levels": {
+     "28V": {
+      "verdict": "pass",
+      "max_mv": 27900
+     }
+    },
+    "cable": {
+     "vid": 12635,
+     "pid": 0,
+     "max_mv": 50000,
+     "max_ma": 5000,
+     "kind": 255,
+     "observed": 1,
+     "spoofed": 0
+    },
+    "scp_ma": 3000,
+    "ufcs": [
+     {
+      "lo_mv": 3400,
+      "hi_mv": 5500,
+      "max_ma": 3000
+     },
+     {
+      "lo_mv": 5500,
+      "hi_mv": 11000,
+      "max_ma": 4000
+     }
+    ],
+    "level": "deep",
+    "list": {
+     "cls": "5A",
+     "n": 9,
+     "fp": 4189535417,
+     "sid": 0,
+     "w": 140,
+     "pdos": [
+      176263468,
+      184620,
+      307500,
+      410100,
+      3369874020,
+      3382981220,
+      0,
+      573940,
+      3526399628
+     ]
+    },
+    "fw_hash": "D167B794",
+    "cable_seen": {
+     "kind": "emarker",
+     "vid": 12635,
+     "pid": 0,
+     "vdos": [
+      665152
+     ],
+     "max_current_a": 5,
+     "max_voltage_v": 50,
+     "max_power_w": 240,
+     "epr": true,
+     "active": false,
+     "speed": "USB 2.0 (480M)",
+     "name": null,
+     "spoof_id": null,
+     "clone": null
+    },
+    "pd_spec": {
+     "fw": "1.4.2-262-9f230576",
+     "cable_seen": {
+      "kind": "spoof",
+      "vid": 11009,
+      "pid": 16465,
+      "vdos": [
+       665152
+      ],
+      "max_current_a": 5,
+      "max_voltage_v": 50,
+      "max_power_w": 240,
+      "epr": true,
+      "active": false,
+      "speed": "USB 2.0 (480M)",
+      "name": "EPR 50V 5A",
+      "spoof_id": 1,
+      "clone": null
+     }
+    },
+    "identity": {
+     "outcome": "ack",
+     "vdos": [
+      96478999,
+      0,
+      0
+     ],
+     "vid": 10007,
+     "pid": 0,
+     "xid": 0,
+     "bcd": 0,
+     "ufp": null,
+     "dfp": "power brick",
+     "certified": false
+    }
+   },
+   "steps": [
+    {
+     "alg": 9,
+     "group": 5,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5004,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 9,
+     "group": 5,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8994,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 9,
+     "group": 5,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 11991,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5003,
+     "ma": 0,
+     "reason": 0,
+     "detail": 15,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 10000,
+     "measured_mv": 9995,
+     "ma": 2250,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 11991,
+     "ma": 2250,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 4500,
+     "measured_mv": 5003,
+     "ma": 3000,
+     "reason": 11,
+     "detail": 17,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 786436500,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 11993,
+     "ma": 3000,
+     "reason": 0,
+     "detail": 161,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5003,
+     "ma": 3000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 8,
+     "group": 4,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8998,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 8,
+     "group": 4,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 11990,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 11,
+     "group": 7,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 55,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 12,
+     "group": 8,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 55,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 13,
+     "group": 9,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 55,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 15,
+     "group": 11,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 55,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 4,
+     "flags": 0,
+     "pdo": 410100,
+     "verdict": 2,
+     "mv": 20000,
+     "measured_mv": 19963,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 3,
+     "flags": 0,
+     "pdo": 307500,
+     "verdict": 2,
+     "mv": 15000,
+     "measured_mv": 14979,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 2,
+     "flags": 0,
+     "pdo": 184620,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8993,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 1,
+     "flags": 0,
+     "pdo": 176263468,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5004,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 2,
+     "group": 0,
+     "pos": 8,
+     "flags": 0,
+     "pdo": 573940,
+     "verdict": 2,
+     "mv": 28000,
+     "measured_mv": 27942,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 3,
+     "group": 0,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 2,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 5,
+     "flags": 0,
+     "pdo": 3369874020,
+     "verdict": 2,
+     "mv": 8000,
+     "measured_mv": 7998,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 5,
+     "flags": 1,
+     "pdo": 3369874020,
+     "verdict": 2,
+     "mv": 11000,
+     "measured_mv": 10996,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 5,
+     "flags": 1,
+     "pdo": 3369874020,
+     "verdict": 2,
+     "mv": 8000,
+     "measured_mv": 8001,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 5,
+     "flags": 1,
+     "pdo": 3369874020,
+     "verdict": 2,
+     "mv": 6500,
+     "measured_mv": 6499,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 5,
+     "flags": 1,
+     "pdo": 3369874020,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5003,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 5,
+     "flags": 0,
+     "pdo": 3369874020,
+     "verdict": 2,
+     "mv": 11000,
+     "measured_mv": 10995,
+     "ma": 5000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 5,
+     "flags": 0,
+     "pdo": 3369874020,
+     "verdict": 2,
+     "mv": 8000,
+     "measured_mv": 8100,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 5,
+     "flags": 0,
+     "pdo": 3369874020,
+     "verdict": 2,
+     "mv": 11000,
+     "measured_mv": 10993,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 161,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3382981220,
+     "verdict": 2,
+     "mv": 13000,
+     "measured_mv": 12993,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3382981220,
+     "verdict": 2,
+     "mv": 21000,
+     "measured_mv": 20968,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3382981220,
+     "verdict": 2,
+     "mv": 13000,
+     "measured_mv": 12993,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3382981220,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8995,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3382981220,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5001,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3382981220,
+     "verdict": 2,
+     "mv": 21000,
+     "measured_mv": 20969,
+     "ma": 5000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3382981220,
+     "verdict": 2,
+     "mv": 13000,
+     "measured_mv": 13091,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3382981220,
+     "verdict": 2,
+     "mv": 21000,
+     "measured_mv": 20961,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 161,
+     "tries": 0
+    },
+    {
+     "alg": 19,
+     "group": 0,
+     "pos": 9,
+     "flags": 2,
+     "pdo": 3526399628,
+     "verdict": 2,
+     "mv": 21500,
+     "measured_mv": 21465,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 19,
+     "group": 0,
+     "pos": 9,
+     "flags": 3,
+     "pdo": 3526399628,
+     "verdict": 2,
+     "mv": 28000,
+     "measured_mv": 27939,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 19,
+     "group": 0,
+     "pos": 9,
+     "flags": 3,
+     "pdo": 3526399628,
+     "verdict": 2,
+     "mv": 21500,
+     "measured_mv": 21464,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 19,
+     "group": 0,
+     "pos": 9,
+     "flags": 3,
+     "pdo": 3526399628,
+     "verdict": 2,
+     "mv": 18200,
+     "measured_mv": 18175,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 19,
+     "group": 0,
+     "pos": 9,
+     "flags": 3,
+     "pdo": 3526399628,
+     "verdict": 2,
+     "mv": 15000,
+     "measured_mv": 14983,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 19,
+     "group": 0,
+     "pos": 9,
+     "flags": 2,
+     "pdo": 3526399628,
+     "verdict": 2,
+     "mv": 21500,
+     "measured_mv": 21968,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 19,
+     "group": 0,
+     "pos": 9,
+     "flags": 2,
+     "pdo": 3526399628,
+     "verdict": 2,
+     "mv": 28000,
+     "measured_mv": 27943,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 161,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 0,
+     "flags": 4,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 52,
+     "detail": 20,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 2018536994,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5001,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 2018536994,
+     "verdict": 2,
+     "mv": 3400,
+     "measured_mv": 3404,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 2018536994,
+     "verdict": 2,
+     "mv": 4400,
+     "measured_mv": 4401,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 2018536994,
+     "verdict": 2,
+     "mv": 5500,
+     "measured_mv": 5498,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 2689653815,
+     "verdict": 2,
+     "mv": 8200,
+     "measured_mv": 8196,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 2689653815,
+     "verdict": 2,
+     "mv": 11000,
+     "measured_mv": 10994,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 2018536994,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5001,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5001,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8996,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 11988,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 20,
+     "group": 1,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 20000,
+     "measured_mv": 11989,
+     "ma": 0,
+     "reason": 37,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5001,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8794,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 11789,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8995,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5003,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 21,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 20000,
+     "measured_mv": 11990,
+     "ma": 0,
+     "reason": 37,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 21,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 12000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 37,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 21,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 37,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5003,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 9000,
+     "measured_mv": 5003,
+     "ma": 0,
+     "reason": 33,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 12000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 33,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 9000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 33,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 33,
+     "detail": 7,
+     "tries": 0
+    }
+   ],
+   "deep": {
+    "graphs": [
+     {
+      "range": 0,
+      "lo_mv": 5000,
+      "n": 61,
+      "step_mv": 100,
+      "unit_mv": 1,
+      "buckets": [
+       {
+        "mean_mv": 3,
+        "min_mv": 3,
+        "max_mv": 3
+       },
+       {
+        "mean_mv": 3,
+        "min_mv": 2,
+        "max_mv": 4
+       },
+       {
+        "mean_mv": 0,
+        "min_mv": 0,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -2,
+        "min_mv": -4,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -2,
+        "min_mv": -3,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -5,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -2,
+        "min_mv": -4,
+        "max_mv": 1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -2,
+        "min_mv": -2,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": 0,
+        "min_mv": 0,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -2,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -5,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -5,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -5,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -5,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -4,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -7,
+        "min_mv": -9,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -7,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -5,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -5,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -6,
+        "max_mv": -6
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -4,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -6,
+        "max_mv": -6
+       },
+       {
+        "mean_mv": -9,
+        "min_mv": -11,
+        "max_mv": -7
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -7,
+        "max_mv": -5
+       }
+      ],
+      "alg": "PPS (PD3.x)"
+     },
+     {
+      "range": 1,
+      "lo_mv": 5000,
+      "n": 161,
+      "step_mv": 100,
+      "unit_mv": 1,
+      "buckets": [
+       {
+        "mean_mv": 1,
+        "min_mv": -2,
+        "max_mv": 4
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -4,
+        "max_mv": 3
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -6,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -3,
+        "max_mv": 1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -5,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -2,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -6,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -7,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -6,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -6,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -6,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -8,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -6,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -8,
+        "min_mv": -10,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -8,
+        "min_mv": -10,
+        "max_mv": -6
+       },
+       {
+        "mean_mv": -9,
+        "min_mv": -11,
+        "max_mv": -6
+       },
+       {
+        "mean_mv": -10,
+        "min_mv": -12,
+        "max_mv": -8
+       },
+       {
+        "mean_mv": -13,
+        "min_mv": -17,
+        "max_mv": -11
+       },
+       {
+        "mean_mv": -12,
+        "min_mv": -13,
+        "max_mv": -10
+       },
+       {
+        "mean_mv": -13,
+        "min_mv": -16,
+        "max_mv": -9
+       },
+       {
+        "mean_mv": -14,
+        "min_mv": -16,
+        "max_mv": -13
+       },
+       {
+        "mean_mv": -17,
+        "min_mv": -19,
+        "max_mv": -14
+       },
+       {
+        "mean_mv": -12,
+        "min_mv": -13,
+        "max_mv": -10
+       },
+       {
+        "mean_mv": -14,
+        "min_mv": -17,
+        "max_mv": -10
+       },
+       {
+        "mean_mv": -15,
+        "min_mv": -16,
+        "max_mv": -15
+       },
+       {
+        "mean_mv": -18,
+        "min_mv": -23,
+        "max_mv": -16
+       },
+       {
+        "mean_mv": -23,
+        "min_mv": -24,
+        "max_mv": -19
+       },
+       {
+        "mean_mv": -24,
+        "min_mv": -25,
+        "max_mv": -19
+       },
+       {
+        "mean_mv": -25,
+        "min_mv": -28,
+        "max_mv": -23
+       },
+       {
+        "mean_mv": -26,
+        "min_mv": -28,
+        "max_mv": -25
+       },
+       {
+        "mean_mv": -29,
+        "min_mv": -31,
+        "max_mv": -27
+       },
+       {
+        "mean_mv": -31,
+        "min_mv": -39,
+        "max_mv": -25
+       }
+      ],
+      "alg": "PPS (PD3.x)"
+     },
+     {
+      "range": 2,
+      "lo_mv": 15000,
+      "n": 131,
+      "step_mv": 100,
+      "unit_mv": 1,
+      "buckets": [
+       {
+        "mean_mv": -16,
+        "min_mv": -17,
+        "max_mv": -14
+       },
+       {
+        "mean_mv": -12,
+        "min_mv": -14,
+        "max_mv": -10
+       },
+       {
+        "mean_mv": -14,
+        "min_mv": -17,
+        "max_mv": -10
+       },
+       {
+        "mean_mv": -15,
+        "min_mv": -18,
+        "max_mv": -11
+       },
+       {
+        "mean_mv": -14,
+        "min_mv": -15,
+        "max_mv": -12
+       },
+       {
+        "mean_mv": -17,
+        "min_mv": -20,
+        "max_mv": -14
+       },
+       {
+        "mean_mv": -17,
+        "min_mv": -20,
+        "max_mv": -15
+       },
+       {
+        "mean_mv": -21,
+        "min_mv": -22,
+        "max_mv": -18
+       },
+       {
+        "mean_mv": -25,
+        "min_mv": -26,
+        "max_mv": -24
+       },
+       {
+        "mean_mv": -23,
+        "min_mv": -25,
+        "max_mv": -22
+       },
+       {
+        "mean_mv": -24,
+        "min_mv": -26,
+        "max_mv": -23
+       },
+       {
+        "mean_mv": -26,
+        "min_mv": -27,
+        "max_mv": -24
+       },
+       {
+        "mean_mv": -26,
+        "min_mv": -28,
+        "max_mv": -24
+       },
+       {
+        "mean_mv": -28,
+        "min_mv": -29,
+        "max_mv": -26
+       },
+       {
+        "mean_mv": -32,
+        "min_mv": -36,
+        "max_mv": -27
+       },
+       {
+        "mean_mv": -35,
+        "min_mv": -37,
+        "max_mv": -32
+       },
+       {
+        "mean_mv": -34,
+        "min_mv": -36,
+        "max_mv": -30
+       },
+       {
+        "mean_mv": -35,
+        "min_mv": -36,
+        "max_mv": -34
+       },
+       {
+        "mean_mv": -35,
+        "min_mv": -37,
+        "max_mv": -32
+       },
+       {
+        "mean_mv": -35,
+        "min_mv": -38,
+        "max_mv": -33
+       },
+       {
+        "mean_mv": -38,
+        "min_mv": -38,
+        "max_mv": -38
+       },
+       {
+        "mean_mv": -40,
+        "min_mv": -41,
+        "max_mv": -39
+       },
+       {
+        "mean_mv": -44,
+        "min_mv": -46,
+        "max_mv": -42
+       },
+       {
+        "mean_mv": -44,
+        "min_mv": -45,
+        "max_mv": -43
+       },
+       {
+        "mean_mv": -44,
+        "min_mv": -45,
+        "max_mv": -43
+       },
+       {
+        "mean_mv": -46,
+        "min_mv": -46,
+        "max_mv": -45
+       },
+       {
+        "mean_mv": -44,
+        "min_mv": -46,
+        "max_mv": -43
+       },
+       {
+        "mean_mv": -45,
+        "min_mv": -46,
+        "max_mv": -43
+       },
+       {
+        "mean_mv": -49,
+        "min_mv": -50,
+        "max_mv": -47
+       },
+       {
+        "mean_mv": -47,
+        "min_mv": -49,
+        "max_mv": -44
+       },
+       {
+        "mean_mv": -51,
+        "min_mv": -55,
+        "max_mv": -47
+       },
+       {
+        "mean_mv": -56,
+        "min_mv": -58,
+        "max_mv": -52
+       }
+      ],
+      "alg": "EPR AVS"
+     },
+     {
+      "range": 4,
+      "lo_mv": 4500,
+      "n": 76,
+      "step_mv": 100,
+      "unit_mv": 1,
+      "buckets": [
+       null,
+       null,
+       {
+        "mean_mv": 3,
+        "min_mv": 3,
+        "max_mv": 3
+       },
+       {
+        "mean_mv": 2,
+        "min_mv": 1,
+        "max_mv": 3
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -2,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -2,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -2,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -2,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": 2,
+        "min_mv": 1,
+        "max_mv": 2
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": 0,
+        "min_mv": -1,
+        "max_mv": 1
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -4,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -4,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -4,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -4,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -5,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -5,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -2,
+        "min_mv": -3,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -6,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -5,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -5,
+        "min_mv": -7,
+        "max_mv": -4
+       },
+       {
+        "mean_mv": -8,
+        "min_mv": -8,
+        "max_mv": -7
+       },
+       {
+        "mean_mv": -7,
+        "min_mv": -8,
+        "max_mv": -7
+       }
+      ],
+      "alg": "Scp",
+      "untaken": 5
+     }
+    ],
+    "xiaomi": {
+     "chain": 20,
+     "chain_text": "done, verified",
+     "done": true,
+     "modes": []
+    },
+    "sweep_depth": "Phone"
+   },
+   "lists": [
+    {
+     "cls": "5A",
+     "n": 9,
+     "fp": 4189535417,
+     "sid": 0,
+     "w": 140,
+     "pdos": [
+      176263468,
+      184620,
+      307500,
+      410100,
+      3369874020,
+      3382981220,
+      0,
+      573940,
+      3526399628
+     ],
+     "no": 1
+    }
+   ],
+   "pdspec": {
+    "version": 3,
+    "caps_change": null,
+    "fp": 4189535417,
+    "fw": "1.4.2-262-9f230576",
+    "cable_seen": {
+     "kind": "spoof",
+     "vid": 11009,
+     "pid": 16465,
+     "vdos": [
+      665152
+     ],
+     "max_current_a": 5,
+     "max_voltage_v": 50,
+     "max_power_w": 240,
+     "epr": true,
+     "active": false,
+     "speed": "USB 2.0 (480M)",
+     "name": "EPR 50V 5A",
+     "spoof_id": 1,
+     "clone": null
+    },
+    "state": "finished",
+    "stop_code": 1,
+    "stop": "done",
+    "score": 377,
+    "elapsed_s": 374,
+    "release_unconfirmed": false,
+    "caps_note": "PPS without AVS: allowed before PD R3.3",
+    "full20": false,
+    "tally": {
+     "pass": 32,
+     "fail": 5,
+     "skip": 9,
+     "unverified": 2
+    },
+    "checks": [
+     {
+      "key": "accept_time",
+      "label": "Accept",
+      "kind": "max",
+      "unit": "us",
+      "weight": 1,
+      "verdict": "fail",
+      "skip": null,
+      "n": 1004,
+      "fails": 211,
+      "penalty": 211,
+      "worst": 57545,
+      "lo": 0,
+      "hi": 17000,
+      "a": 150,
+      "b": 140
+     },
+     {
+      "key": "ps_rdy_time",
+      "label": "PS_RDY time",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 12,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 288004,
+      "lo": 0,
+      "hi": 325000,
+      "a": 1,
+      "b": 4
+     },
+     {
+      "key": "src_start",
+      "label": "VBUS start",
+      "kind": "min",
+      "unit": "us",
+      "weight": 1,
+      "verdict": "fail",
+      "skip": null,
+      "n": 12,
+      "fails": 2,
+      "penalty": 2,
+      "worst": 3462,
+      "lo": 25000,
+      "hi": 0,
+      "a": 4,
+      "b": 3
+     },
+     {
+      "key": "ps_rdy_early",
+      "label": "PS_RDY early",
+      "kind": "max",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 6,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 5006,
+      "lo": 0,
+      "hi": 5250,
+      "a": 3,
+      "b": 1
+     },
+     {
+      "key": "ps_rdy_low",
+      "label": "PS_RDY low",
+      "kind": "min",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 6,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 8995,
+      "lo": 8550,
+      "hi": 0,
+      "a": 1,
+      "b": 2
+     },
+     {
+      "key": "rise_time",
+      "label": "Rise time",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 6,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 122403,
+      "lo": 0,
+      "hi": 310000,
+      "a": 1,
+      "b": 4
+     },
+     {
+      "key": "fall_time",
+      "label": "Fall time",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 6,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 127423,
+      "lo": 0,
+      "hi": 310000,
+      "a": 4,
+      "b": 1
+     },
+     {
+      "key": "overshoot",
+      "label": "Overshoot",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 12,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 4989,
+      "lo": 4250,
+      "hi": 1000000,
+      "a": 4,
+      "b": 1
+     },
+     {
+      "key": "accuracy",
+      "label": "Accuracy",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 12,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 4999,
+      "lo": 4750,
+      "hi": 5250,
+      "a": 2,
+      "b": 1
+     },
+     {
+      "key": "pps_monotonic",
+      "label": "PPS monotonic",
+      "kind": "min",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 642,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 14,
+      "lo": -8,
+      "hi": 0,
+      "a": 5,
+      "b": 80
+     },
+     {
+      "key": "pps_accuracy",
+      "label": "PPS accuracy",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 652,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 5004,
+      "lo": 4750,
+      "hi": 5250,
+      "a": 134,
+      "b": 50
+     },
+     {
+      "key": "pps_settle",
+      "label": "PPS settle",
+      "kind": "max",
+      "unit": "us",
+      "weight": 1,
+      "verdict": "unverified",
+      "skip": null,
+      "n": 120,
+      "fails": 1,
+      "penalty": 0,
+      "worst": 32414,
+      "lo": 0,
+      "hi": 25000,
+      "a": 5,
+      "b": 50
+     },
+     {
+      "key": "pps_keepalive",
+      "label": "PPS timeout",
+      "kind": "range",
+      "unit": "ms",
+      "weight": 5,
+      "verdict": "fail",
+      "skip": null,
+      "n": 1,
+      "fails": 1,
+      "penalty": 5,
+      "worst": 99999999,
+      "lo": 12000,
+      "hi": 15000,
+      "a": 5,
+      "b": 0
+     },
+     {
+      "key": "epr_keepalive",
+      "label": "EPR timeout",
+      "kind": "range",
+      "unit": "ms",
+      "weight": 5,
+      "verdict": "skip",
+      "skip": "no EPR proof",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "hr_safe0v",
+      "label": "HR to 0 V",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 5,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 198,
+      "lo": 0,
+      "hi": 685,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "hr_recover",
+      "label": "HR off time",
+      "kind": "range",
+      "unit": "ms",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 1191,
+      "lo": 1085,
+      "hi": 1425,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "hr_turn_on",
+      "label": "HR turn-on",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 0,
+      "lo": 0,
+      "hi": 275,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "hr_caps",
+      "label": "HR caps",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 147,
+      "lo": 0,
+      "hi": 250,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "detach_safe0v",
+      "label": "Detach to 0 V",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 5,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 100,
+      "lo": 0,
+      "hi": 670,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "reattach",
+      "label": "Re-attach",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 10,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 180,
+      "lo": 0,
+      "hi": 750,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "source_reset",
+      "label": "Source reset",
+      "kind": "max",
+      "unit": "count",
+      "weight": 20,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 0,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_band",
+      "label": "PPS in band",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 532,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 25000,
+      "lo": 0,
+      "hi": 25000,
+      "a": 21,
+      "b": 71
+     },
+     {
+      "key": "pps_ps_rdy",
+      "label": "PPS PS_RDY",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "fail",
+      "skip": null,
+      "n": 652,
+      "fails": 78,
+      "penalty": 156,
+      "worst": 59954,
+      "lo": 0,
+      "hi": 27000,
+      "a": 22,
+      "b": 183
+     },
+     {
+      "key": "pps_overshoot",
+      "label": "PPS overshoot",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 652,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 4949,
+      "lo": 4650,
+      "hi": 1000000,
+      "a": 182,
+      "b": 50
+     },
+     {
+      "key": "pps_transient",
+      "label": "PPS transient",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 652,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 3025,
+      "lo": 0,
+      "hi": 150000,
+      "a": 165,
+      "b": 100
+     },
+     {
+      "key": "pps_status",
+      "label": "PPS_Status",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 16,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 0,
+      "lo": 0,
+      "hi": 0,
+      "a": 5,
+      "b": 110
+     },
+     {
+      "key": "pps_status_time",
+      "label": "PPS_Status t",
+      "kind": "max",
+      "unit": "us",
+      "weight": 1,
+      "verdict": "pass",
+      "skip": null,
+      "n": 14,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 9056,
+      "lo": 0,
+      "hi": 17000,
+      "a": 37,
+      "b": 110
+     },
+     {
+      "key": "avs_monotonic",
+      "label": "AVS monotonic",
+      "kind": "min",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_accuracy",
+      "label": "AVS accuracy",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_band",
+      "label": "AVS in band",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_ps_rdy",
+      "label": "AVS PS_RDY",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_overshoot",
+      "label": "AVS overshoot",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "avs_transient",
+      "label": "AVS transient",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "reattach_caps",
+      "label": "Reattach caps",
+      "kind": "max",
+      "unit": "ms",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 149,
+      "lo": 0,
+      "hi": 250,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pps_track",
+      "label": "PPS tracking",
+      "kind": "max",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 318,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 6,
+      "lo": 0,
+      "hi": 70,
+      "a": 5,
+      "b": 80
+     },
+     {
+      "key": "avs_track",
+      "label": "AVS tracking",
+      "kind": "max",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pdo_order",
+      "label": "PDO order",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 0,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 50
+     },
+     {
+      "key": "pdp_fixed",
+      "label": "Fixed per PDP",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 0,
+      "lo": 356,
+      "hi": 8,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pdp_avs",
+      "label": "AVS per PDP",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "skip",
+      "skip": "no AVS",
+      "n": 0,
+      "fails": 0,
+      "penalty": 0,
+      "worst": null,
+      "lo": 0,
+      "hi": 0,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "pdp_pps",
+      "label": "PPS per PDP",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "unverified",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 32,
+      "lo": 356,
+      "hi": 40,
+      "a": 5,
+      "b": 9
+     },
+     {
+      "key": "pdp_epr",
+      "label": "EPR per PDP",
+      "kind": "max",
+      "unit": "count",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 1,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 0,
+      "lo": 356,
+      "hi": 32,
+      "a": 0,
+      "b": 0
+     },
+     {
+      "key": "eavs_monotonic",
+      "label": "EAVS monotone",
+      "kind": "min",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "fail",
+      "skip": null,
+      "n": 339,
+      "fails": 1,
+      "penalty": 3,
+      "worst": -72,
+      "lo": -8,
+      "hi": 0,
+      "a": 137,
+      "b": 211
+     },
+     {
+      "key": "eavs_accuracy",
+      "label": "EAVS accuracy",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 340,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 14978,
+      "lo": 14250,
+      "hi": 15750,
+      "a": 185,
+      "b": 150
+     },
+     {
+      "key": "eavs_band",
+      "label": "EAVS in band",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 340,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 48404,
+      "lo": 0,
+      "hi": 50000,
+      "a": 153,
+      "b": 175
+     },
+     {
+      "key": "eavs_ps_rdy",
+      "label": "EAVS PS_RDY",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 340,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 46597,
+      "lo": 0,
+      "hi": 52000,
+      "a": 9,
+      "b": 188
+     },
+     {
+      "key": "eavs_overshoot",
+      "label": "EAVS overshot",
+      "kind": "range",
+      "unit": "mv",
+      "weight": 3,
+      "verdict": "pass",
+      "skip": null,
+      "n": 340,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 20763,
+      "lo": 19640,
+      "hi": 1000000,
+      "a": 137,
+      "b": 212
+     },
+     {
+      "key": "eavs_transient",
+      "label": "EAVS transit",
+      "kind": "max",
+      "unit": "us",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 340,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 0,
+      "lo": 0,
+      "hi": 5000,
+      "a": 9,
+      "b": 151
+     },
+     {
+      "key": "eavs_track",
+      "label": "EAVS tracking",
+      "kind": "max",
+      "unit": "mv",
+      "weight": 2,
+      "verdict": "pass",
+      "skip": null,
+      "n": 168,
+      "fails": 0,
+      "penalty": 0,
+      "worst": 13,
+      "lo": 0,
+      "hi": 150,
+      "a": 41,
+      "b": 24
+     }
+    ],
+    "timers": {
+     "pps_ka_ms": null,
+     "epr_ka_ms": null,
+     "hr_from_mv": 19973,
+     "hr_off_ms": 198,
+     "hr_dark_ms": 1191,
+     "hr_on_ms": 0,
+     "hr_caps_ms": 147,
+     "det_from_mv": 19973,
+     "det_off_ms": 100,
+     "det_back_ms": 389,
+     "poll_gap_ms": 63
+    },
+    "transitions": [
+     {
+      "from": 1,
+      "to": 2,
+      "flags": [],
+      "accept_ms": 11.1,
+      "psrdy_ms": 111,
+      "start_ms": 34,
+      "band_ms": 55,
+      "psrdy_mv": 8995,
+      "peak_mv": 9004,
+      "final_mv": 8994,
+      "gap_ms": 3
+     },
+     {
+      "from": 2,
+      "to": 1,
+      "flags": [],
+      "accept_ms": 11.2,
+      "psrdy_ms": 110,
+      "start_ms": 34,
+      "band_ms": 56,
+      "psrdy_mv": 5004,
+      "peak_mv": 4991,
+      "final_mv": 4999,
+      "gap_ms": 45
+     },
+     {
+      "from": 1,
+      "to": 3,
+      "flags": [],
+      "accept_ms": 52.2,
+      "psrdy_ms": 211,
+      "start_ms": 6,
+      "band_ms": 54,
+      "psrdy_mv": 14985,
+      "peak_mv": 14991,
+      "final_mv": 14986,
+      "gap_ms": 47
+     },
+     {
+      "from": 3,
+      "to": 1,
+      "flags": [],
+      "accept_ms": 35,
+      "psrdy_ms": 187,
+      "start_ms": 37,
+      "band_ms": 73,
+      "psrdy_mv": 5006,
+      "peak_mv": 4991,
+      "final_mv": 5001,
+      "gap_ms": 36
+     },
+     {
+      "from": 1,
+      "to": 4,
+      "flags": [],
+      "accept_ms": 11.1,
+      "psrdy_ms": 288,
+      "start_ms": 41,
+      "band_ms": 122,
+      "psrdy_mv": 19979,
+      "peak_mv": 20021,
+      "final_mv": 19973,
+      "gap_ms": 3
+     },
+     {
+      "from": 4,
+      "to": 2,
+      "flags": [],
+      "accept_ms": 11,
+      "psrdy_ms": 223,
+      "start_ms": 38,
+      "band_ms": 98,
+      "psrdy_mv": 8998,
+      "peak_mv": 8985,
+      "final_mv": 8993,
+      "gap_ms": 4
+     },
+     {
+      "from": 2,
+      "to": 3,
+      "flags": [],
+      "accept_ms": 11.4,
+      "psrdy_ms": 142,
+      "start_ms": 35,
+      "band_ms": 67,
+      "psrdy_mv": 14991,
+      "peak_mv": 15015,
+      "final_mv": 14983,
+      "gap_ms": 3
+     },
+     {
+      "from": 3,
+      "to": 2,
+      "flags": [],
+      "accept_ms": 11.7,
+      "psrdy_ms": 142,
+      "start_ms": 33,
+      "band_ms": 66,
+      "psrdy_mv": 8995,
+      "peak_mv": 8976,
+      "final_mv": 8993,
+      "gap_ms": 4
+     },
+     {
+      "from": 2,
+      "to": 4,
+      "flags": [],
+      "accept_ms": 11.4,
+      "psrdy_ms": 223,
+      "start_ms": 38,
+      "band_ms": 96,
+      "psrdy_mv": 19981,
+      "peak_mv": 20028,
+      "final_mv": 19977,
+      "gap_ms": 46
+     },
+     {
+      "from": 4,
+      "to": 3,
+      "flags": [],
+      "accept_ms": 46.3,
+      "psrdy_ms": 99,
+      "start_ms": 3,
+      "band_ms": 48,
+      "psrdy_mv": 14981,
+      "peak_mv": 14975,
+      "final_mv": 14981,
+      "gap_ms": 40
+     },
+     {
+      "from": 3,
+      "to": 4,
+      "flags": [],
+      "accept_ms": 33.1,
+      "psrdy_ms": 110,
+      "start_ms": 31,
+      "band_ms": 57,
+      "psrdy_mv": 19973,
+      "peak_mv": 19985,
+      "final_mv": 19973,
+      "gap_ms": 24
+     },
+     {
+      "from": 4,
+      "to": 1,
+      "flags": [],
+      "accept_ms": 10.9,
+      "psrdy_ms": 287,
+      "start_ms": 41,
+      "band_ms": 127,
+      "psrdy_mv": 5006,
+      "peak_mv": 4989,
+      "final_mv": 5001,
+      "gap_ms": 4
+     }
+    ],
+    "pps": [],
+    "passes": [
+     {
+      "pos": 5,
+      "kind": "pps",
+      "class": 0,
+      "step": "20 mV",
+      "lo_mv": 5000,
+      "hi_mv": 11000,
+      "steps": 60,
+      "band_ms": 32.4,
+      "psrdy_ms": 23.8,
+      "worst_err_mv": -9,
+      "min_delta_mv": 14,
+      "over_mv": -239,
+      "out_ms": 0,
+      "fails": {
+       "band": 1,
+       "ps_rdy": 0,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     },
+     {
+      "pos": 5,
+      "kind": "pps",
+      "class": 1,
+      "step": "100 mV",
+      "lo_mv": 5000,
+      "hi_mv": 11000,
+      "steps": 120,
+      "band_ms": 47.4,
+      "psrdy_ms": 25.5,
+      "worst_err_mv": -9,
+      "min_delta_mv": 95,
+      "over_mv": -244,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 0,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     },
+     {
+      "pos": 5,
+      "kind": "pps",
+      "class": 2,
+      "step": "500 mV",
+      "lo_mv": 5000,
+      "hi_mv": 11000,
+      "steps": 24,
+      "band_ms": 30.3,
+      "psrdy_ms": 31,
+      "worst_err_mv": -7,
+      "min_delta_mv": 495,
+      "over_mv": -241,
+      "out_ms": 3,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 18,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     },
+     {
+      "pos": 5,
+      "kind": "pps",
+      "class": 3,
+      "step": "slams",
+      "lo_mv": 5000,
+      "hi_mv": 11000,
+      "steps": 2,
+      "band_ms": 42.1,
+      "psrdy_ms": 117.9,
+      "worst_err_mv": -5,
+      "min_delta_mv": 5992,
+      "over_mv": -244,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 0,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     },
+     {
+      "pos": 6,
+      "kind": "pps",
+      "class": 0,
+      "step": "20 mV",
+      "lo_mv": 5000,
+      "hi_mv": 21000,
+      "steps": 60,
+      "band_ms": 48.3,
+      "psrdy_ms": 29.1,
+      "worst_err_mv": -38,
+      "min_delta_mv": 15,
+      "over_mv": -237,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 1,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     },
+     {
+      "pos": 6,
+      "kind": "pps",
+      "class": 1,
+      "step": "100 mV",
+      "lo_mv": 5000,
+      "hi_mv": 21000,
+      "steps": 320,
+      "band_ms": 48.4,
+      "psrdy_ms": 59.9,
+      "worst_err_mv": -36,
+      "min_delta_mv": 94,
+      "over_mv": -239,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 7,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     },
+     {
+      "pos": 6,
+      "kind": "pps",
+      "class": 2,
+      "step": "500 mV",
+      "lo_mv": 5000,
+      "hi_mv": 21000,
+      "steps": 64,
+      "band_ms": 47.4,
+      "psrdy_ms": 30.3,
+      "worst_err_mv": -33,
+      "min_delta_mv": 492,
+      "over_mv": -241,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 50,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     },
+     {
+      "pos": 6,
+      "kind": "pps",
+      "class": 3,
+      "step": "slams",
+      "lo_mv": 5000,
+      "hi_mv": 21000,
+      "steps": 2,
+      "band_ms": 107.4,
+      "psrdy_ms": 278.2,
+      "worst_err_mv": -36,
+      "min_delta_mv": 15964,
+      "over_mv": -199,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 2,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": "clean",
+      "track": false
+     },
+     {
+      "pos": 9,
+      "kind": "avs",
+      "class": 0,
+      "step": "100 mV",
+      "lo_mv": 15000,
+      "hi_mv": 28000,
+      "steps": 260,
+      "band_ms": 43.1,
+      "psrdy_ms": 46.5,
+      "worst_err_mv": -212,
+      "min_delta_mv": -72,
+      "over_mv": -623,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 0,
+       "monotonic": 1,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": null,
+      "track": false
+     },
+     {
+      "pos": 9,
+      "kind": "avs",
+      "class": 1,
+      "step": "500 mV",
+      "lo_mv": 15000,
+      "hi_mv": 28000,
+      "steps": 52,
+      "band_ms": 48.4,
+      "psrdy_ms": 32,
+      "worst_err_mv": -60,
+      "min_delta_mv": 488,
+      "over_mv": -710,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 0,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": null,
+      "track": false
+     },
+     {
+      "pos": 9,
+      "kind": "avs",
+      "class": 2,
+      "step": "1000 mV",
+      "lo_mv": 15000,
+      "hi_mv": 28000,
+      "steps": 26,
+      "band_ms": 7.8,
+      "psrdy_ms": 39.4,
+      "worst_err_mv": -60,
+      "min_delta_mv": 987,
+      "over_mv": -710,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 0,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": null,
+      "track": false
+     },
+     {
+      "pos": 9,
+      "kind": "avs",
+      "class": 3,
+      "step": "slams",
+      "lo_mv": 15000,
+      "hi_mv": 28000,
+      "steps": 2,
+      "band_ms": 79.5,
+      "psrdy_ms": 227.9,
+      "worst_err_mv": -61,
+      "min_delta_mv": 12958,
+      "over_mv": -723,
+      "out_ms": 0,
+      "fails": {
+       "band": 0,
+       "ps_rdy": 0,
+       "monotonic": 0,
+       "accuracy": 0,
+       "overshoot": 0,
+       "transient": 0
+      },
+      "status": 0,
+      "status_text": null,
+      "track": false
+     }
+    ],
+    "meta": {
+     "families": 40959,
+     "families_text": "all",
+     "cable": 4,
+     "cable_ma": 5000,
+     "cable_mv": 50000,
+     "cable_text": "EPR 50V 5A (5 A, 50 V)",
+     "revision": 50,
+     "revision_text": "3.2",
+     "notes": 1
+    },
+    "groups": [
+     {
+      "group": "Caps",
+      "pass": 3,
+      "fail": 0,
+      "skip": 1,
+      "unverified": 1,
+      "notes": 0,
+      "penalty": 0,
+      "fails_total": 0,
+      "worst": null
+     },
+     {
+      "group": "Fixed steps",
+      "pass": 7,
+      "fail": 2,
+      "skip": 0,
+      "unverified": 0,
+      "notes": 0,
+      "penalty": 213,
+      "fails_total": 213,
+      "worst": {
+       "key": "accept_time",
+       "label": "Accept",
+       "text": "57.5 ms"
+      }
+     },
+     {
+      "group": "PPS walk",
+      "pass": 8,
+      "fail": 1,
+      "skip": 0,
+      "unverified": 1,
+      "notes": 0,
+      "penalty": 156,
+      "fails_total": 78,
+      "worst": {
+       "key": "pps_ps_rdy",
+       "label": "PPS PS_RDY",
+       "text": "60.0 ms"
+      }
+     },
+     {
+      "group": "AVS walk",
+      "pass": 0,
+      "fail": 0,
+      "skip": 7,
+      "unverified": 0,
+      "notes": 0,
+      "penalty": 0,
+      "fails_total": 0,
+      "worst": null
+     },
+     {
+      "group": "Timeouts",
+      "pass": 0,
+      "fail": 1,
+      "skip": 1,
+      "unverified": 0,
+      "notes": 0,
+      "penalty": 5,
+      "fails_total": 1,
+      "worst": {
+       "key": "pps_keepalive",
+       "label": "PPS timeout",
+       "text": "not seen"
+      }
+     },
+     {
+      "group": "Hard Reset",
+      "pass": 8,
+      "fail": 0,
+      "skip": 0,
+      "unverified": 0,
+      "notes": 0,
+      "penalty": 0,
+      "fails_total": 0,
+      "worst": null
+     },
+     {
+      "group": "EPR AVS walk",
+      "pass": 6,
+      "fail": 1,
+      "skip": 0,
+      "unverified": 0,
+      "notes": 0,
+      "penalty": 3,
+      "fails_total": 1,
+      "worst": {
+       "key": "eavs_monotonic",
+       "label": "EAVS monotone",
+       "text": "-0.072 V"
+      }
+     }
+    ],
+    "caps_families": [
+     {
+      "key": "order",
+      "name": "Caps order",
+      "fail": 0,
+      "notes": 0,
+      "selected": true,
+      "worst": null
+     },
+     {
+      "key": "r20",
+      "name": "Caps R2.0",
+      "fail": 0,
+      "notes": 0,
+      "selected": true,
+      "worst": null
+     },
+     {
+      "key": "r30",
+      "name": "Caps R3.0",
+      "fail": 0,
+      "notes": 0,
+      "selected": true,
+      "worst": null
+     },
+     {
+      "key": "r31",
+      "name": "Caps R3.1",
+      "fail": 0,
+      "notes": 0,
+      "selected": true,
+      "worst": null
+     },
+     {
+      "key": "r32",
+      "name": "Caps R3.2",
+      "fail": 0,
+      "notes": 1,
+      "selected": true,
+      "worst": null
+     },
+     {
+      "key": "r33",
+      "name": "Caps R3.3",
+      "fail": 0,
+      "notes": 0,
+      "selected": true,
+      "worst": null
+     }
+    ]
+   },
+   "meta": {
+    "port": "C1",
+    "other_ports": false,
+    "cable_used": "Baseus 240W"
    }
   }
  ]
