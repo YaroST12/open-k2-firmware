@@ -453,11 +453,11 @@
 //                                    The no-load PD conformance check of the attached source: transitions between every pair of
 //                                    advertised levels, PPS steps, the keep-alive timers, a Hard Reset and a detach. Only advertised
 //                                    levels, never more current than advertised, nothing above the monitor ceiling; every check
-//                                    ends with the source back at 5 V. Status block (17 bytes): state(1: 0 idle, 1 running,
+//                                    ends with the source back at 5 V. Status block (19 bytes): state(1: 0 idle, 1 running,
 //                                    2 finished) stop(1: pdspec::Stop) start(1: the StartResult of the last start op, 0 = started)
 //                                    family(1: pdspec::Family running) item(1) items(1) families(1: the mask in force) fails(1)
 //                                    passes(1) skips(1) flags(1: bit0 the 5 V restore was not confirmed) score(2: penalty points,
-//                                    0 = ideal) elapsed_s(2) blob_len(2).
+//                                    0 = ideal) elapsed_s(2) blob_len(2) save(1) seen(1).
 //                                    op 0 status: rsp the status block.
 //                                    op 1 start, args families(1: a bit per pdspec::Family, 0 = all) flags(1: bit0 confirm,
 //                                      required) [families_hi(1) cable(1)]. The 5-byte form selects the 1.4 families (the u16 mask
@@ -476,6 +476,10 @@
 //                                    op 4 saved, args no(2) off(2): rsp as op 2 from the run file of card no (0 = the newest
 //                                      saved run); total 0 when the card keeps none. BadArg for off > total.
 //                                    Status flags bit7: the finished run was not saved whole (its card section or its run file).
+//                                    Status bytes 17.. (older firmware sends 17): save(1: 0 none, 1 pending, 2 saved, 3 same
+//                                      as the card's saved run: counted, nothing written, 4 summary only: the card has no charger
+//                                      test, so only the section is kept, 5 failed, 6 partial: the section only) seen(1: save 3,
+//                                      how often the saved run's outcome was seen, saturating at 255; else 0).
 // ---- Loop probe (k2/loopprobe, docs/LOOP_PROBE.md) -------------------------------------------------------------------------------
 //   0x57 LOOP_PROBE  req off(2) [sel(1)] rsp off(2) total(2) n(1) data(n), n <= kLoopProbeChunk (48)
 //                                    Read-only: the HID-cable loop probe's last result as its flash file holds it (/lp/last.rec: "LPR",
@@ -1029,7 +1033,7 @@ static_assert(5 + kPdStressChunk <= kMaxRspPayload);
 constexpr uint8_t kPdSpecStatus = 0, kPdSpecStart = 1, kPdSpecRead = 2, kPdSpecStop = 3;
 constexpr uint8_t kPdSpecSaved = 4;                      // read the saved run of a card: no(2: 0 = the newest) off(2)
 constexpr uint8_t kPdSpecFlagSaveFailed = 1 << 7;        // status flags bit7: the finished run's section or run file was not saved
-constexpr size_t kPdSpecChunk = 48, kPdSpecStatusBytes = 17, kPdSpecStartArgs = 3;   // start payload: op families flags
+constexpr size_t kPdSpecChunk = 48, kPdSpecStatusBytes = 19, kPdSpecStartArgs = 3;   // start payload: op families flags
 constexpr size_t kPdSpecStartArgsX = 5;                  // the 1.4 form: op families flags families_hi cable
 constexpr uint16_t kPdSpecFamilyMaskX = 0x9FFF;          // pdspec::kFamAll (checked where the engine is seen)
 constexpr uint8_t kPdSpecFlagFull20 = 1 << 1;         // PPS 20 mV over the whole APDO window (pdspec::kOptFull20), not three windows
@@ -1404,6 +1408,8 @@ struct PdSpecInfo {
     uint16_t score = 0;                 // penalty points, 0 = ideal
     uint16_t elapsed_s = 0;
     uint16_t blob_len = 0;              // bytes the read op serves
+    uint8_t save = 0;                   // the finished run on its card (PdSpecSession::kSave*)
+    uint8_t seen = 0;                   // save 3 (same as saved): how often its outcome was seen
 };
 struct PdSpecStart {
     uint16_t families = 0;              // the family mask (pdspec kFam*; a plain unit mask when below 0x100), 0 = all

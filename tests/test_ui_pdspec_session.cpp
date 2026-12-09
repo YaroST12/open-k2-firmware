@@ -245,7 +245,7 @@ void test_the_result_goes_on_the_card() {
     for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
     CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
     run(ui, 200);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
     CHECK_EQ(k2_stub_spec_busy, 0);
     const report_card::Identity id = live_card_identity();
     CHECK_EQ(id.fp != 0, true);
@@ -330,7 +330,7 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));
     for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
     run(ui, 200);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
     CHECK_EQ(c.card_no, s.card_no());
 }
 
@@ -356,27 +356,53 @@ void test_the_full_run_goes_in_a_run_file() {
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecSession &s = ui.pd_spec();
     const std::uint8_t one = 1u << int(sc::Family::Pps);   // the fixture has no PPS: Done at once, every check skipped
-    CHECK_EQ(int(s.start(one, g_now)), int(sc::StartResult::Ok));
-    for (int i = 0; i < 2000 && s.running(); i++) run(ui, 200);
-    CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
-    run(ui, 200);
+    const auto run_once = [&] {
+        CHECK_EQ(int(s.start(one, g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 2000 && s.running(); i++) run(ui, 200);
+        CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
+        run(ui, 200);
+    };
+    // A charger with no charger test: the tool's card keeps the section, not the run; the page and the remote say so.
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
+    CHECK_EQ(int(s.status(g_now).save), int(PdSpecSession::kSaveSummary));
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);
+    CHECK_EQ(report_card::hw::has_spec(s.card_no()), true);
+    CHECK_EQ(report_card::hw::run_size(s.card_no()), 0u);
+    // The charger test of that charger: its card now keeps the run.
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::get(s.card_no(), c), true);
+    c.group[0].verdict = report_card::GV::Pass;
+    CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    // Storage full: the section is in, the run is not; the page and the remote say so.
+    k2_stub_run_full = 1;
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Partial));
+    CHECK_EQ(k2_stub_run_full, 0);
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0x80);
+    CHECK_EQ(int(s.status(g_now).save), int(PdSpecSession::kSavePartial));
+    CHECK_EQ(s.run_full(), true);
+    CHECK_EQ(report_card::hw::run_size(s.card_no()), 0u);
+    // Room again: the run is the RAM blob, byte for byte.
+    run_once();
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
     const auto ram = ram_blob(s);
     CHECK_EQ(ram.size() > 1000, true);
     CHECK_EQ(ram[0] == 'P' && ram[1] == 'S' && ram[2] == 'C', true);
     CHECK_COND(file_blob(s.card_no()) == ram);
     CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);
-    // Storage full: the section is in, the run is not; the page and the remote say so.
-    k2_stub_run_full = 1;
-    CHECK_EQ(int(s.start(one, g_now)), int(sc::StartResult::Ok));
-    for (int i = 0; i < 2000 && s.running(); i++) run(ui, 200);
-    run(ui, 200);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Partial));
-    CHECK_EQ(k2_stub_run_full, 0);
-    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0x80);
-    CHECK_EQ(report_card::hw::has_spec(s.card_no()), true);
-    CHECK_EQ(s.run_full(), true);
-    CHECK_EQ(report_card::hw::run_size(s.card_no()), 0u);   // the new section took the older run along: no stale run under it
+    // The same outcome again: counted, nothing written (no section, no run file).
+    const auto gen = report_card::hw::generation();
+    run_once();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Same));
+    CHECK_EQ(int(s.seen()), 2);
+    run_once();
+    CHECK_EQ(int(s.seen()), 3);
+    CHECK_EQ(int(s.status(g_now).save), int(PdSpecSession::kSaveSame));
+    CHECK_EQ(int(s.status(g_now).seen), 3);
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);
+    CHECK_EQ(report_card::hw::generation(), gen);
+    CHECK_COND(file_blob(s.card_no()) == ram);
 }
 
 // The card is the charger's, named as the charger test names it. The identity is taken when the run starts: by the time the result
@@ -405,7 +431,7 @@ void test_the_card_is_the_chargers_and_named() {
     fixture(); stub_cards_reset(); set_known_charger();
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     hold_save_until_the_identity_is_gone(ui, ui.pd_spec(), pps);
-    CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Saved));   // the flags moved and the info is gone: the start's identity is kept
+    CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Summary));   // the flags moved and the info is gone: the start's identity is kept
     CHECK_EQ(ncards(), size_t(1));
     const report_card::Card c = cards[0];
     CHECK_EQ(int(c.id.vid), 0x2717);
@@ -420,7 +446,7 @@ void test_the_card_is_the_chargers_and_named() {
     fixture(); set_known_charger();
     Ui &ui2 = boot(h);
     hold_save_until_the_identity_is_gone(ui2, ui2.pd_spec(), std::uint16_t(1u << int(sc::Family::PpsKeepAlive)));
-    CHECK_EQ(int(ui2.pd_spec().save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(ui2.pd_spec().save()), int(PdSpecSession::Save::Summary));
     CHECK_EQ(ncards(), size_t(1));
     CHECK_EQ(int(ui2.pd_spec().card_no()), int(first_no));
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
@@ -1218,7 +1244,7 @@ void run_and_save(Ui &ui, PdSpecSession &s, bool go_on_past_warning) {
     }
     for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
     run(ui, 400);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
 }
 
 // The direct START (the charger is up, no spoof): the same list goes on, a changed list holds before anything is taken, Cancel starts
@@ -1313,7 +1339,7 @@ void test_wait_start_holds_after_the_caps() {
     run(ui, 4000);
     for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
     run(ui, 400);
-    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));          // the first run: nothing to compare with
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));          // the first run: nothing to compare with
     h.reset();
     warm_fixture(); set_known_charger(); g_now = 1000; set_20v(2250);
     Ui &ui2 = boot(h);

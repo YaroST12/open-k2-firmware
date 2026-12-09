@@ -58,6 +58,12 @@ Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* c
 // The run file of `card_no` (Store::run_size / run_read; plain file reads, no arena): 0 when none or the volume is not open.
 std::size_t run_size(std::uint16_t card_no);
 std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out);
+// The card a save of `id` goes to (Store::card_of; card_no 0 = none). False: the arena is held or the volume is not open, ask again.
+bool card_of(const Identity& id, std::uint16_t& card_no);
+// The newest card with a run file (Store::last_run; 0 = none). False: the arena is held, ask again later.
+bool last_run(std::uint16_t& card_no);
+// The run of `card_no` seen again (Store::bump_run, stamped with context()), under put_run's rules; `out` the new count.
+Err bump_run(std::uint16_t card_no, RunSeen& out);
 // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, 0 when none.
 std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf);
 Err rename(std::uint16_t card_no, std::string_view name);

@@ -544,7 +544,7 @@ void test_last_result_row() {
 // line, never silent). K2_DUMP: the Results page with that footer in the four rotations.
 void test_run_file_refused_footer() {
     for (uint8_t rot = 0; rot < 4; rot++) {
-        fixture(); g_now = 1000; stub_cards_reset();   // g_now: the save's give-up clock is systick (the stub's restarts with fixture())
+        fixture(); g_now = 50000000; stub_cards_reset();   // far from the stub's systick: the give-up clock runs on the poll's time only
         std::unique_ptr<Ui> h; Ui &ui = boot(h);
         ui.set_rotation(rot, g_now);
         PdSpecPage &p = open(ui);
@@ -564,6 +564,38 @@ void test_run_file_refused_footer() {
     stub_cards_reset();
 }
 
+// A charger with no charger test keeps the summary only (Caution); a re-run with the saved run's outcome is counted (Ok tone).
+void test_run_kept_footers() {
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        fixture(); g_now = 1000; stub_cards_reset();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(rot, g_now);
+        open(ui);
+        const auto run_once = [&] {
+            CHECK_EQ(int(ui.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+            for (int i = 0; i < 400 && ui.pd_spec().running(); i++) run(ui, 200);
+            run(ui, 600);
+            settle(ui);
+        };
+        run_once();
+        CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Summary));
+        CHECK_STR(foot(ui).c_str(), "Run a charger test first");
+        dump("run_needs_test", rot);
+        report_card::Card c;
+        CHECK_EQ(report_card::hw::get(ui.pd_spec().card_no(), c), true);
+        c.group[0].verdict = report_card::GV::Pass;
+        CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+        run_once();
+        CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Saved));
+        CHECK_STR(foot(ui).c_str(), "");
+        run_once();
+        CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Same));
+        CHECK_STR(foot(ui).c_str(), "Same as saved run x2");
+        dump("run_same", rot);
+    }
+    stub_cards_reset();
+}
+
 // ---- the list warning (START found the charger's list differing from its card's last run) ----------------------------------------------
 
 void set_known_charger() {
@@ -578,7 +610,7 @@ void test_save_records_provenance() {
     CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
     for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
     run(u, 600);
-    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Summary));
     std::uint16_t nums[4] = {};
     std::array<std::uint8_t, k2::provenance::kBytes> rec{};
     k2::provenance::Prov p;
@@ -604,7 +636,7 @@ Ui &warn_scene(std::unique_ptr<Ui> &h, uint8_t rot) {
         CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
         for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
         run(u, 600);
-        CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));
+        CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Summary));
     }
     fixture(); g_now = 1000; set_known_charger();
     g_stub.caps.pdos[3] = pd::decode_pdo((400u << 10) | 225);
@@ -698,6 +730,7 @@ int main() {
     test_close_result_once();
     test_run_from_elsewhere();
     test_run_file_refused_footer();
+    test_run_kept_footers();
     test_refuses_while_busy();
     test_last_result_row();
     test_list_warning_stage();

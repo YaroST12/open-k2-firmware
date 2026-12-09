@@ -603,6 +603,32 @@ constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg
            (prov ? kProvBytes : 0);
 }
 
+// ---- one outcome: a re-run of a charger against its stored run -------------------------------------------------------------------
+// Two runs' check is one outcome when it reads the same verdict and skip and the worst values lie within the check's margin: a tenth
+// of its limit (Max: hi, Min: lo, Range: the half width, or the closed side of an open one), at least the unit's floor (us 500,
+// ms 2, mV 50; a count is exact). An event that never came (kNever) matches only itself. The run's limits judge the margin.
+inline constexpr std::array<std::int32_t, 4> kSameFloor{500, 2, 50, 0};   // per Unit: Us, Ms, Mv, Count
+constexpr std::int32_t same_margin(Check c, std::int32_t lo, std::int32_t hi) {
+    const CheckDef& d = kDefs[static_cast<std::size_t>(c)];
+    const auto mag = [](std::int32_t v) { return v < 0 ? -v : v; };
+    std::int32_t ref = d.kind == Kind::Max ? hi : d.kind == Kind::Min ? lo
+                     : hi >= kOpenLimit ? lo : lo <= -kOpenLimit ? hi : (hi - lo) / 2;
+    ref = mag(ref) / 10;
+    const std::int32_t floor = kSameFloor[static_cast<std::size_t>(d.unit)];
+    return d.unit == Unit::Count ? 0 : ref > floor ? ref : floor;
+}
+// a and b: one check's aggregate as the blob carries it (kAggBytes: verdict, skip, a, b, n, fails, worst, lo, hi).
+constexpr bool same_agg(Check c, std::span<const std::uint8_t> a, std::span<const std::uint8_t> b) {
+    if (a.size() < kAggBytes || b.size() < kAggBytes || a[0] != b[0] || a[1] != b[1]) return false;
+    const auto i32 = [](std::span<const std::uint8_t> s, std::size_t at) {
+        return static_cast<std::int32_t>(std::uint32_t(s[at]) | std::uint32_t(s[at + 1]) << 8 | std::uint32_t(s[at + 2]) << 16 | std::uint32_t(s[at + 3]) << 24);
+    };
+    const std::int32_t wa = i32(a, 8), wb = i32(b, 8);
+    if (wa == kNever || wb == kNever) return wa == wb;
+    const std::int32_t d = wa > wb ? wa - wb : wb - wa;
+    return d <= same_margin(c, i32(b, 12), i32(b, 16));
+}
+
 // Writes the byte at blob offset `off` (a streaming reader: the K2 never holds the whole blob, the remote reads it in chunks).
 class BlobReader {
 public:

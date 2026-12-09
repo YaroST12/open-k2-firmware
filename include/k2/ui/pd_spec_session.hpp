@@ -108,7 +108,14 @@ public:
         std::uint8_t flags = 0;                // bit0: the end-of-run 5 V restore was not confirmed; bit1: waiting for the charger (state reads Idle);
                                                // bit3: START re-attached the charger to present the cable; bits4-6: why the cable was not presented (kCableWhy*)
         std::uint16_t score = 0, elapsed_s = 0, blob_len = 0;
+        std::uint8_t save = 0;                 // kSave* below: what became of the finished run on its card
+        std::uint8_t seen = 0;                 // Same: how often the stored run's outcome was seen (saturates at 255)
     };
+    // The status's save byte (remote PD_SPEC status): none, pending, saved, same as the saved run (counted, not stored), summary only
+    // (the card has no charger test: the section is in, the full run not kept), failed (nothing saved), partial (the section only: the
+    // run file was refused for room, or gave up / lost).
+    static constexpr std::uint8_t kSaveNone = 0, kSavePending = 1, kSaveSaved = 2, kSaveSame = 3, kSaveSummary = 4, kSaveFailed = 5,
+                                  kSavePartial = 6;
     Status status(std::uint32_t now_ms) const;
     static constexpr std::uint8_t kCableWhyNotShown = 7;   // status bits4-6 beyond emkra::Refuse: no such cable / source attached
 
@@ -116,10 +123,13 @@ public:
     // may write (the link quiet; tried for kSaveGiveUpMs), a stopped or faulted one is not (its cells are partial). Pending = waiting for
     // the store, Saved, Failed = refused or gave up. None = no run to save (or the result is gone). The full run (the result blob) follows
     // the section into the card's run file (report_card::hw::put_run): RunPending = the section is in, the file waits for the store;
-    // Partial = the section is in, the file was refused (storage full) or the result went first.
-    enum class Save : std::uint8_t { None, Pending, Saved, Failed, RunPending, Partial };
+    // Partial = the section is in, the file was refused (storage full) or the result went first. Only a card a charger test made keeps
+    // the full run: Summary = the section is in, the card has no charger test. A card whose stored run has this run's outcome
+    // (pdspec::same_agg on every check) is not written: Same, its seen count bumped (seen()).
+    enum class Save : std::uint8_t { None, Pending, Saved, Failed, RunPending, Partial, Same, Summary };
     Save save() const { return save_; }
     bool run_full() const { return run_full_; }   // Partial because the volume had no room (else: refused, gave up, result gone)
+    std::uint16_t seen() const { return seen_; }  // Same: how often the stored run's outcome was seen, this run included
     std::uint16_t card_no() const { return card_no_; }   // the card the section is on, once Saved
 
     // The line for the footer of the page that is up; nullptr when no run goes on. Info tone.
@@ -197,6 +207,8 @@ private:
     void wait_poll(std::uint32_t now_ms);
     [[gnu::noinline]] void try_save(std::uint32_t now_ms);
     void try_save_run(std::uint32_t now_ms);   // RunPending: the result blob into the card's run file
+    // The run file of card `no` holds this run's outcome (the same blob form, every check within pdspec::same_agg).
+    [[gnu::noinline]] bool same_as_saved(std::uint16_t no) const;
     // The charger's identity and manufacturer text as the run starts (and the vendor, once the run has heard it): what the card is made
     // from, as the charger test takes it at START. At the save the run's resets have cleared the info and moved the PDO0 flags.
     [[gnu::noinline]] void note_identity(bool first);
@@ -231,7 +243,8 @@ private:
     Save save_ K2_BSS_INIT(Save::None);
     bool run_full_ K2_BSS_INIT(false);
     std::uint16_t card_no_ K2_BSS_INIT(0);
-    std::uint32_t save_t_ K2_BSS_INIT(0);           // when the run ended (the give-up clock)
+    std::uint32_t save_t_ K2_BSS_INIT(0);           // the first save try's poll time (the give-up clock; 0 = not tried yet)
+    std::uint16_t seen_ K2_BSS_INIT(0);
     report_card::Identity id_ K2_BSS_ZERO;           // the charger of the run (note_identity)
     report_card::ListTag list_ K2_BSS_ZERO;          // the list it saw (id_.list points at it); cls filled from cable_cls_ at the save
     std::uint8_t cable_cls_ K2_BSS_INIT(0);          // the cable class of the run (report_card::kCls*)

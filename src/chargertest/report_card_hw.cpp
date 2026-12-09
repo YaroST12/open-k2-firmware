@@ -199,6 +199,25 @@ std::size_t run_size(std::uint16_t card_no) { return g_st.ready ? g_store.run_si
 std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) {
     return g_st.ready ? g_store.run_read(card_no, off, out) : 0;
 }
+bool card_of(const Identity& id, std::uint16_t& card_no) {
+    if (!g_st.ready) return false;
+    K2_CARD_LEASE(K2_P("card.of"), false);
+    card_no = g_store.card_of(id);
+    return true;
+}
+bool last_run(std::uint16_t& card_no) {
+    K2_CARD_LEASE(K2_P("card.lrun"), false);
+    card_no = g_store.last_run();
+    return true;
+}
+Err bump_run(std::uint16_t card_no, RunSeen& out) {
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE(K2_P("card.seen"), Err::Busy);
+    const Context cx = context();
+    const Err e = g_store.bump_run(card_no, std::uint16_t(cx.boots), cx.uptime_s, out);
+    K2LOG("[CARD] spec run no=%u seen=%u -> %d\n", unsigned(card_no), unsigned(out.times), int(e));
+    return written(e);
+}
 std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
     K2_CARD_LEASE(K2_P("card.sspec"), 0);
     return g_store.spec_blob(card_no, buf).size();

@@ -1671,6 +1671,7 @@ remote::PdSpecInfo Remote::pdspec_info() {
     i.family = s.family; i.item = s.item; i.items = s.items; i.families = s.families;
     i.fails = s.fails; i.passes = s.passes; i.skips = s.skips; i.flags = s.flags;
     i.score = s.score; i.elapsed_s = s.elapsed_s; i.blob_len = s.blob_len;
+    i.save = s.save; i.seen = s.seen;
     return i;
 }
 
@@ -1685,9 +1686,9 @@ remote::Status Remote::pdspec_start(const remote::PdSpecStart &s) {
 void Remote::pdspec_stop() { ui_.pd_spec().cancel(); }
 
 size_t Remote::pdspec_read(uint16_t off, std::span<uint8_t> out) { return ui_.pd_spec().result_read(off, out); }
-// no 0: the card of the newest section (a held arena reads as none for this request; the reader asks again).
+// no 0: the newest card with a run file (a held arena reads as none for this request; the reader asks again).
 static uint16_t saved_no(uint16_t no) {
-    if (no == 0 && !report_card::hw::last_spec(no)) return 0;
+    if (no == 0 && !report_card::hw::last_run(no)) return 0;
     return no;
 }
 uint16_t Remote::pdspec_saved_len(uint16_t no) {

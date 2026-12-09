@@ -992,6 +992,66 @@ static void test_orphan_run_file_is_dropped() {
     CHECK_EQ(run_is(*v.s, seed.card_no, a), true);
 }
 
+// Only a card a charger test made keeps the full run: the PD Spec tool's own card (made from the identity) keeps the section alone.
+static void test_run_needs_a_charger_test() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card seed;
+    seed.id.fp = 0x7801;
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(1))), int(rc::Err::Ok));
+    RunBytes a = run_of(1, 1500);
+    CHECK_EQ(int(put_run(s, seed.card_no, a)), int(rc::Err::NotFound));
+    CHECK_EQ(s.run_size(seed.card_no), 0u);
+    rc::Identity id; id.fp = 0x7801;
+    CHECK_EQ(s.card_of(id), seed.card_no);
+    rc::Card tested = card(0x7801);   // the charger test of the same charger lands on that card
+    CHECK_EQ(int(s.put(tested)), int(rc::Err::Ok));
+    CHECK_EQ(tested.card_no, seed.card_no);
+    v.reboot();
+    CHECK_EQ(int(put_run(*v.s, seed.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(run_is(*v.s, seed.card_no, a), true);
+}
+
+// A re-run with the same outcome is counted beside the run (inline, no data block); a new run or a new section starts it again.
+static void test_run_seen_again() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card c1 = card(0x7901), c2 = card(0x7902);
+    CHECK_EQ(int(s.put_spec(c1, spec_blob_of(1))), int(rc::Err::Ok));
+    CHECK_EQ(int(s.put_spec(c2, spec_blob_of(2))), int(rc::Err::Ok));
+    rc::RunSeen seen;
+    CHECK_EQ(s.run_seen(c1.card_no, seen), false);
+    CHECK_EQ(int(s.bump_run(c1.card_no, 3, 40, seen)), int(rc::Err::NotFound));
+    CHECK_EQ(s.last_run(), 0u);
+    RunBytes a = run_of(1, 1500), b = run_of(2, 1600);
+    CHECK_EQ(int(put_run(s, c1.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(s.last_run(), c1.card_no);
+    CHECK_EQ(int(put_run(s, c2.card_no, b)), int(rc::Err::Ok));
+    CHECK_EQ(s.last_run(), c2.card_no);
+    CHECK_EQ(s.run_seen(c1.card_no, seen), true);
+    CHECK_EQ(int(seen.times), 1);
+    const std::uint32_t used = v.f->used_blocks();
+    CHECK_EQ(int(s.bump_run(c1.card_no, 3, 40, seen)), int(rc::Err::Ok));
+    CHECK_EQ(int(s.bump_run(c1.card_no, 4, 50, seen)), int(rc::Err::Ok));
+    CHECK_EQ(v.f->used_blocks(), used);
+    v.reboot();
+    CHECK_EQ(v.s->run_seen(c1.card_no, seen), true);
+    CHECK_EQ(int(seen.times), 3); CHECK_EQ(int(seen.boots), 4); CHECK_EQ(seen.uptime_s, 50u);
+    CHECK_EQ(run_is(*v.s, c1.card_no, a), true);
+    // A different outcome replaces the run and its count.
+    CHECK_EQ(int(put_run(*v.s, c1.card_no, b)), int(rc::Err::Ok));
+    CHECK_EQ(v.s->run_seen(c1.card_no, seen), true);
+    CHECK_EQ(int(seen.times), 1);
+    CHECK_EQ(int(v.s->bump_run(c1.card_no, 5, 60, seen)), int(rc::Err::Ok));
+    CHECK_EQ(int(v.s->put_spec(c1, spec_blob_of(3))), int(rc::Err::Ok));   // a new section: run and count go
+    CHECK_EQ(v.f->exists("/rc/0001.pss"), false);
+    CHECK_EQ(v.f->exists("/rc/0001.psc"), false);
+    // A count of no run (a power cut between the two removals) goes at the next run save.
+    CHECK_EQ(int(v.f->write_file("/rc/0001.pss", std::vector<std::uint8_t>(rc::kRunSeenBytes, 1))), int(fs::Err::Ok));
+    CHECK_EQ(int(put_run(*v.s, c2.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(v.f->exists("/rc/0001.pss"), false);
+}
+
 // A volume short of the journal floor refuses the run (Full); the card's older run goes with it.
 static void test_run_refused_at_the_floor() {
     Vol v;
@@ -1931,6 +1991,8 @@ int main() {
     test_run_files_capped();
     test_orphan_run_file_is_dropped();
     test_run_refused_at_the_floor();
+    test_run_needs_a_charger_test();
+    test_run_seen_again();
     test_run_costs();
     test_spec_section_makes_a_card();
     test_spec_section_joins_the_alternate_fp();

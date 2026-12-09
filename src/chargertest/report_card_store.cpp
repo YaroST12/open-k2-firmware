@@ -13,15 +13,15 @@ Err err_of(packstore::Err e) {
 }
 // The card of a record (stamp, framed card): its payload starts after the stamp and the 4 byte record header.
 std::span<const std::uint8_t> payload(std::span<const std::uint8_t> rec) { return rec.subspan(8, kPayload); }
-// "/rc/xxxx.psc": the card number as four lower-case hex digits.
-std::array<char, kRunPathLen> run_path(std::uint16_t no) {
+// "/rc/xxxx.psc" (the run; seen: "/rc/xxxx.pss", its seen record): the card number as four lower-case hex digits.
+std::array<char, kRunPathLen> run_path(std::uint16_t no, bool seen = false) {
     constexpr char kHex[] = "0123456789abcdef";   // k2-plain: digits
-    std::array<char, kRunPathLen> p{'/', 'r', 'c', '/', 0, 0, 0, 0, '.', 'p', 's', 'c', 0};
+    std::array<char, kRunPathLen> p{'/', 'r', 'c', '/', 0, 0, 0, 0, '.', 'p', 's', seen ? 's' : 'c', 0};
     for (std::size_t i = 0; i < 4; ++i) p[4 + i] = kHex[(no >> (12 - 4 * i)) & 0xF];
     return p;
 }
-// "xxxx.psc" -> card number; false for any other name.
-bool run_name(const char* s, std::uint16_t& no) {
+// "xxxx.psc" / "xxxx.pss" (seen) -> card number; false for any other name.
+bool run_name(const char* s, std::uint16_t& no, bool& seen) {
     unsigned v = 0;
     for (std::size_t i = 0; i < 4; ++i) {
         const char c = s[i];
@@ -29,7 +29,8 @@ bool run_name(const char* s, std::uint16_t& no) {
         if (d > 15) return false;
         v = v << 4 | d;
     }
-    if (std::memcmp(s + 4, ".psc", 5) != 0) return false;
+    seen = std::memcmp(s + 4, ".pss", 5) == 0;
+    if (!seen && std::memcmp(s + 4, ".psc", 5) != 0) return false;
     no = std::uint16_t(v);
     return true;
 }
@@ -670,7 +671,8 @@ bool Store::load(const Ent& e, Card& c) const {
     Card c;
     if (rec.size() < kRecBytes || !decode_card(payload(rec), c) || c.id.fp == 0) return false;
     const bool deep = rec.size() > kRecBytes && deep::blob_valid(rec.subspan(kRecBytes));
-    const Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false, c.worth()};
+    Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false, c.worth()};
+    e.tested = c.tested();
     auto keep = [this](unsigned at, const Ent& old) {
         idx_[at].steps = old.steps; idx_[at].spec = old.spec;
         if (old.fp == idx_[at].fp) { idx_[at].sid = old.sid; idx_[at].lh = old.lh; idx_[at].w = old.w; idx_[at].cls = old.cls; idx_[at].listed = old.listed; }   // the sidecar names the card's fingerprint
@@ -847,9 +849,11 @@ Err Store::commit_spec(std::uint16_t card_no, std::size_t n) {
 }
 
 Err Store::drop_run(std::uint16_t card_no) const {
-    const auto p = run_path(card_no);
-    if (!fs_.exists(p.data())) return Err::Ok;
-    return fs_.remove(p.data()) == fs::Err::Ok ? Err::Ok : Err::Flash;
+    for (const bool seen : {true, false}) {   // the seen record first: a run never stands with another run's count
+        const auto p = run_path(card_no, seen);
+        if (fs_.exists(p.data()) && fs_.remove(p.data()) != fs::Err::Ok) return Err::Flash;
+    }
+    return Err::Ok;
 }
 
 void Store::trim_runs(std::uint16_t keep) const {
@@ -860,9 +864,11 @@ void Store::trim_runs(std::uint16_t keep) const {
         bool orphan = false;
         fs_.list(kDir, [&](const fs::Info& i) {
             std::uint16_t no = 0;
-            if (i.dir || !run_name(i.name, no)) return true;
+            bool seen = false;
+            if (i.dir || !run_name(i.name, no, seen)) return true;
             const int k = by_no(no);
-            if (k < 0 || !idx_[unsigned(k)].spec) { gone = no; orphan = true; return true; }
+            if (k < 0 || !idx_[unsigned(k)].spec || (seen && run_size(no) == 0)) { gone = no; orphan = true; return true; }
+            if (seen) return true;
             ++count;
             if (no != keep && (lo < 0 || idx_[unsigned(k)].stamp < idx_[unsigned(lo)].stamp)) lo = k;
             return true;
@@ -877,6 +883,7 @@ Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, 
     ensure();
     const int i = by_no(card_no);
     if (i < 0 || !idx_[unsigned(i)].spec) return Err::Invalid;
+    if (!idx_[unsigned(i)].tested) return Err::NotFound;
     // the new file is whole before the old one goes: its blocks on top of the journal floor
     // A refused run takes the card's older one along: the file is always the run of the card's section.
     if (!fs_.keeps_floor(packstore::kJournalFloor + std::uint32_t((total + fs::kBlockSize - 1) / fs::kBlockSize) - 1)) {
@@ -887,6 +894,8 @@ Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, 
     const fs::Err e = fs_.write_chunks(p.data(), total, fill, ctx);
     if (e == fs::Err::NoSpace) { drop_run(card_no); return Err::Full; }
     if (e != fs::Err::Ok) return Err::Flash;
+    const auto ps = run_path(card_no, true);   // a new outcome starts its count again
+    if (fs_.exists(ps.data())) fs_.remove(ps.data());
     trim_runs(card_no);
     return Err::Ok;
 }
@@ -895,6 +904,52 @@ std::size_t Store::run_size(std::uint16_t card_no) const {
     const auto p = run_path(card_no);
     std::size_t n = 0;
     return fs_.size_of(p.data(), n) == fs::Err::Ok && n <= kMaxRunBytes ? n : 0;
+}
+
+std::uint16_t Store::card_of(const Identity& id) const {
+    ensure();
+    const int i = find_card(id);
+    return i < 0 ? 0 : idx_[unsigned(i)].card_no;
+}
+
+std::uint16_t Store::last_run() const {
+    ensure();
+    int best = -1;
+    fs_.list(kDir, [&](const fs::Info& f) {
+        std::uint16_t no = 0;
+        bool seen = false;
+        if (f.dir || !run_name(f.name, no, seen) || seen) return true;
+        const int k = by_no(no);
+        if (k >= 0 && idx_[unsigned(k)].spec && (best < 0 || idx_[unsigned(k)].stamp > idx_[unsigned(best)].stamp)) best = k;
+        return true;
+    });
+    return best < 0 ? 0 : idx_[unsigned(best)].card_no;
+}
+
+bool Store::run_seen(std::uint16_t card_no, RunSeen& out) const {
+    out = {};
+    if (run_size(card_no) == 0) return false;
+    const auto p = run_path(card_no, true);
+    std::array<std::uint8_t, kRunSeenBytes> b{};
+    std::size_t n = 0;
+    if (fs_.read_file(p.data(), b, n) == fs::Err::Ok && n == b.size()) {
+        out.times = std::uint16_t(b[0] | b[1] << 8);
+        out.boots = std::uint16_t(b[2] | b[3] << 8);
+        out.uptime_s = detail::get32(&b[4]);
+    }
+    return true;
+}
+
+Err Store::bump_run(std::uint16_t card_no, std::uint16_t boots, std::uint32_t uptime_s, RunSeen& out) {
+    if (!run_seen(card_no, out)) return Err::NotFound;
+    if (out.times < 0xFFFF) ++out.times;
+    out.boots = boots;
+    out.uptime_s = uptime_s;
+    const std::array<std::uint8_t, kRunSeenBytes> b{std::uint8_t(out.times), std::uint8_t(out.times >> 8), std::uint8_t(boots), std::uint8_t(boots >> 8),
+                                                    std::uint8_t(uptime_s), std::uint8_t(uptime_s >> 8), std::uint8_t(uptime_s >> 16), std::uint8_t(uptime_s >> 24)};
+    static_assert(kRunSeenBytes <= fs::kInlineMax, "the seen record lives in the directory, no data block");
+    const auto p = run_path(card_no, true);
+    return fs_.write_file(p.data(), b) == fs::Err::Ok ? Err::Ok : Err::Flash;
 }
 
 std::size_t Store::run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) const {

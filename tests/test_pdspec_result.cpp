@@ -259,6 +259,40 @@ void blob_fingerprint_tail() {
     }
 }
 
+
+namespace sc = k2::pdspec;
+// A re-run is one outcome with the stored run when every check reads the same verdict and its worst lies within the margin.
+static std::array<std::uint8_t, sc::kAggBytes> wire_agg(std::uint8_t verdict, std::int32_t worst, std::int32_t lo, std::int32_t hi) {
+    std::array<std::uint8_t, sc::kAggBytes> w{};
+    w[0] = verdict;
+    const auto put = [&](std::size_t at, std::int32_t v) { for (std::size_t i = 0; i < 4; ++i) w[at + i] = std::uint8_t(std::uint32_t(v) >> (8 * i)); };
+    put(8, worst); put(12, lo); put(16, hi);
+    return w;
+}
+void same_outcome_margins() {
+    using sc::Check;
+    const auto pass = std::uint8_t(sc::Verdict::Pass), fail = std::uint8_t(sc::Verdict::Fail);
+    // Accept (Max, us): limit 15000 -> margin 1500
+    CHECK_COND(sc::same_agg(Check::AcceptTime, wire_agg(pass, 3000, 0, 15000), wire_agg(pass, 4400, 0, 15000)));
+    CHECK_COND(!sc::same_agg(Check::AcceptTime, wire_agg(pass, 3000, 0, 15000), wire_agg(pass, 4600, 0, 15000)));
+    CHECK_COND(!sc::same_agg(Check::AcceptTime, wire_agg(pass, 3000, 0, 15000), wire_agg(fail, 3000, 0, 15000)));
+    // a small limit keeps the unit's floor: Accuracy (Range, mV) +-100 mV -> 50 mV, not 10
+    CHECK_EQ(sc::same_margin(Check::Accuracy, 4900, 5100), 50);
+    CHECK_COND(sc::same_agg(Check::Accuracy, wire_agg(pass, 5040, 4900, 5100), wire_agg(pass, 5000, 4900, 5100)));
+    // an open side: the closed one sets the margin
+    CHECK_EQ(sc::same_margin(Check::Overshoot, -sc::kOpenLimit, 2000), 200);
+    CHECK_EQ(sc::same_margin(Check::Overshoot, 600, sc::kOpenLimit), 60);
+    CHECK_EQ(sc::same_margin(Check::Overshoot, 600, sc::kOpenLimit + 5), 60);
+    // a count is exact; an event that never came matches only itself
+    CHECK_COND(!sc::same_agg(Check::SourceReset, wire_agg(fail, 1, 0, 0), wire_agg(fail, 2, 0, 0)));
+    CHECK_COND(sc::same_agg(Check::Reattach, wire_agg(fail, sc::kNever, 0, 1000), wire_agg(fail, sc::kNever, 0, 1000)));
+    CHECK_COND(!sc::same_agg(Check::Reattach, wire_agg(fail, sc::kNever, 0, 1000), wire_agg(fail, 1500, 0, 1000)));
+    // the skip reason is part of the outcome
+    auto a = wire_agg(std::uint8_t(sc::Verdict::Skip), 0, 0, 0), b = a;
+    a[1] = 1; b[1] = 2;
+    CHECK_COND(!sc::same_agg(Check::AcceptTime, a, b));
+}
+
 int main() {
     blob_fingerprint_tail();
     bracket_counts_in_the_measurements_favour();
@@ -269,5 +303,6 @@ int main() {
     defs_are_complete();
     blob_layout();
     blob_change_trailer();
+    same_outcome_margins();
     return test_report("test_pdspec_result");
 }
