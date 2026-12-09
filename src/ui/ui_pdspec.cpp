@@ -302,6 +302,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
     }
     if (id_.vid == 0) note_identity(false);
     save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
+    run_full_ = false;
     save_t_ = systick::millis();
     capture_stop();
     rd_off(false);   // the engine already put the Rd back; this only closes a gap the session still thinks open
@@ -784,9 +785,7 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
 
     if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
     save_ = e == report_card::Err::Ok ? Save::RunPending : Save::Failed;
-    if (e != report_card::Err::Ok) return;
-    card_no_ = seed.card_no;
-    try_save_run(now_ms);
+    if (e == report_card::Err::Ok) card_no_ = seed.card_no;   // the run file goes in the next pass: one flash stall per pass
 }
 
 static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes <= report_card::kMaxRunBytes, "the longest blob fits a run file");
@@ -795,10 +794,12 @@ static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes <=
 void PdSpecSession::try_save_run(std::uint32_t now_ms) {
     if (!engine_) { save_ = Save::Partial; return; }
     if (now_ms - save_t_ > kSaveGiveUpMs) { K2LOG("[PDSPEC] run file save gave up\n"); save_ = Save::Partial; return; }
+    if (!report_card::hw::writable()) return;
     const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) { static_cast<const PdSpecSession*>(c)->result_read(off, out); };
     const report_card::Err e = report_card::hw::put_run(card_no_, blob_len(), fill, this);
     if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
     save_ = e == report_card::Err::Ok ? Save::Saved : Save::Partial;
+    run_full_ = e == report_card::Err::Full;
 }
 
 void PdSpecSession::poll(std::uint32_t now_ms) {

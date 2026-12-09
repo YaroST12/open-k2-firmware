@@ -5321,6 +5321,8 @@ def render_pdspec(r):
                f"score {s['score']} (0 = ideal), {s['elapsed_s']} s")
         if s["release_unconfirmed"]:
             out += "\nWARNING: the return to 5 V was not confirmed: unplug the charger"
+        if s.get("save_failed"):
+            out += "\nWARNING: the run was not saved whole to its card (storage full?): read it now with pd-spec result"
         return out
     import pdspec_blob
     return pdspec_blob.render_text(r["pdspec_result"])

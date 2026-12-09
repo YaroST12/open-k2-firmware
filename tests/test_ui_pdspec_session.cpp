@@ -375,7 +375,8 @@ void test_the_full_run_goes_in_a_run_file() {
     CHECK_EQ(k2_stub_run_full, 0);
     CHECK_EQ(int(s.status(g_now).flags & 0x80), 0x80);
     CHECK_EQ(report_card::hw::has_spec(s.card_no()), true);
-    CHECK_EQ(report_card::hw::run_size(s.card_no()), ram.size());   // the stub refuses before the store (which drops it: test_report_card_store)
+    CHECK_EQ(s.run_full(), true);
+    CHECK_EQ(report_card::hw::run_size(s.card_no()), 0u);   // the new section took the older run along: no stale run under it
 }
 
 // The card is the charger's, named as the charger test names it. The identity is taken when the run starts: by the time the result

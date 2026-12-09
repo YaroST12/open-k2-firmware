@@ -26,6 +26,7 @@
 #include "ui_stubs.h"
 
 using namespace k2;
+namespace k2::report_card::hw { extern int k2_stub_run_full; }
 namespace sc = pdspec;
 using Stage = PdSpecPage::Stage;
 
@@ -539,6 +540,30 @@ void test_last_result_row() {
 
 }  // namespace
 
+// A Done run whose run file the store refuses for room: the section is on the card, the footer says the run was not kept (a Caution
+// line, never silent). K2_DUMP: the Results page with that footer in the four rotations.
+void test_run_file_refused_footer() {
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        fixture(); g_now = 1000; stub_cards_reset();   // g_now: the save's give-up clock is systick (the stub's restarts with fixture())
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(rot, g_now);
+        PdSpecPage &p = open(ui);
+        report_card::hw::k2_stub_run_full = 1;
+        CHECK_EQ(int(ui.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 400 && ui.pd_spec().running(); i++) run(ui, 200);
+        run(ui, 600);
+        CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Partial));
+        CHECK_EQ(int(p.stage()), int(Stage::Results));
+        CHECK_STR(foot(ui).c_str(), "Storage full: run unsaved");
+        settle(ui);
+        CHECK_STR(foot(ui).c_str(), "Storage full: run unsaved");
+        CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Partial));
+        dump("run_unsaved", rot);
+    }
+    report_card::hw::k2_stub_run_full = 0;
+    stub_cards_reset();
+}
+
 // ---- the list warning (START found the charger's list differing from its card's last run) ----------------------------------------------
 
 void set_known_charger() {
@@ -672,6 +697,7 @@ int main() {
     test_long_ok_shares_the_result();
     test_close_result_once();
     test_run_from_elsewhere();
+    test_run_file_refused_footer();
     test_refuses_while_busy();
     test_last_result_row();
     test_list_warning_stage();

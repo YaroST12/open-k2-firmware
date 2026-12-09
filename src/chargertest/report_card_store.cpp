@@ -414,6 +414,7 @@ Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     if (numbered) specsec::put_seq(steps_buf().data(), blob.size(), seq);
     const Err e = commit_spec(no, blob.size());
     if (e == Err::Ok) {
+        drop_run(no);   // the older run is not this section's: put_run brings the new one
         if (numbered) { last_spec_no_ = no; last_spec_seq_ = seq; }
         else valid_ = false;   // an older form carries no number: the next read finds the newest again
     }

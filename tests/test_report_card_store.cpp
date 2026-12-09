@@ -894,7 +894,10 @@ static void test_run_file_lifecycle() {
     std::array<std::uint8_t, 8> x{};
     CHECK_EQ(s.run_read(c.card_no, a.b.size(), x), 0u);
     CHECK_EQ(s.run_read(c.card_no, a.b.size() - 3, x), 3u);
-    // A new run replaces it (a two-block one), and it survives a charger-test re-save, a rename and a reboot.
+    // A new section takes the older run along (it is not that section's); the new run, a two-block one, survives a charger-test
+    // re-save, a rename and a reboot.
+    CHECK_EQ(int(s.put_spec(seed, spec_blob_of(2))), int(rc::Err::Ok));
+    CHECK_EQ(s.run_size(c.card_no), 0u);
     CHECK_EQ(int(put_run(s, c.card_no, b)), int(rc::Err::Ok));
     rc::Card again = card(0x7301, 2, 1);
     CHECK_EQ(int(s.put(again)), int(rc::Err::Ok));
@@ -906,6 +909,28 @@ static void test_run_file_lifecycle() {
     v.reboot();
     CHECK_EQ(v.s->run_size(c.card_no), 0u);
     CHECK_EQ(v.f->exists("/rc/0001.psc"), false);
+}
+
+// The device cost of a PD Spec save on a full store: the section and the run file are separate loop passes, each its own stall.
+static void test_run_costs() {
+    Vol v;
+    for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+        rc::Card c = card(0x8000 + i, 1 + i % 4);
+        v.put(c);
+    }
+    // A PD Spec save at the run cap: the section (packed), then in a later pass the worst run file (2766 B) with the eviction.
+    double sec = 0, run = 0;
+    for (unsigned k = 0; k < rc::kMaxRuns + 3; ++k) {
+        rc::Card seed = card(0x8000 + 1 + k);
+        v.disk.reset_counters();
+        CHECK_EQ(int(v.s->put_spec(seed, spec_blob_of(k))), int(rc::Err::Ok));
+        sec = std::max(sec, v.disk.cost_ms());
+        RunBytes r = run_of(k, 2766);
+        v.disk.reset_counters();
+        CHECK_EQ(int(put_run(*v.s, seed.card_no, r)), int(rc::Err::Ok));
+        run = std::max(run, v.disk.cost_ms());
+    }
+    std::printf("  cost: PD Spec section save worst %.0f ms, run file (2766 B, at the run cap) worst %.0f ms\n", sec, run);
 }
 
 // Only the kMaxRuns newest cards keep their run; the section cap (kMaxSpecCards) takes a run with its section.
@@ -1906,6 +1931,7 @@ int main() {
     test_run_files_capped();
     test_orphan_run_file_is_dropped();
     test_run_refused_at_the_floor();
+    test_run_costs();
     test_spec_section_makes_a_card();
     test_spec_section_joins_the_alternate_fp();
     test_one_card_per_charger_by_either_fp();

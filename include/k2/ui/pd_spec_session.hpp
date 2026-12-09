@@ -119,6 +119,7 @@ public:
     // Partial = the section is in, the file was refused (storage full) or the result went first.
     enum class Save : std::uint8_t { None, Pending, Saved, Failed, RunPending, Partial };
     Save save() const { return save_; }
+    bool run_full() const { return run_full_; }   // Partial because the volume had no room (else: refused, gave up, result gone)
     std::uint16_t card_no() const { return card_no_; }   // the card the section is on, once Saved
 
     // The line for the footer of the page that is up; nullptr when no run goes on. Info tone.
@@ -228,6 +229,7 @@ private:
     pd::RdGap gap_;   // the Rd-off gap before a plain attach: the retry's, the plain wake's, and a dark give-up's (it outlives the wait)
     pd::StartWait wait_;   // the VBUS wait, the scan pace and the one retry (the plain wake stands in for it: mark_retried)
     Save save_ K2_BSS_INIT(Save::None);
+    bool run_full_ K2_BSS_INIT(false);
     std::uint16_t card_no_ K2_BSS_INIT(0);
     std::uint32_t save_t_ K2_BSS_INIT(0);           // when the run ended (the give-up clock)
     report_card::Identity id_ K2_BSS_ZERO;           // the charger of the run (note_identity)

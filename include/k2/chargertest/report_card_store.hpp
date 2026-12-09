@@ -23,7 +23,8 @@
 // keep it; a card's removal or eviction takes it along. Card numbers stay below kSpecKeyBit.
 // The PD Spec run itself (the result blob the remote's PD_SPEC read serves, ~1-2.7 KB, over a packed record) is a plain file
 // /rc/NNNN.psc beside the packed files (packstore lists only NN.pk), one per card that keeps a section, for the kMaxRuns newest:
-// it goes with its card's section (eviction, removal) and a save beyond the cap drops the oldest card's run.
+// it goes with its card's section (a new section, eviction, removal) and a save beyond the cap drops the run of the card with the oldest
+// save stamp (a card's charger-test or section save renews it).
 // The in-RAM index (fingerprint, stamp, number per card) is built on the first use and kept up to date by every write.
 // One charger, several lists (k2/chargertest/list_tag.hpp): a charger whose identity is known (Identity::sid) keeps one card record per
 // PDO list and cable class, up to kMaxLists, each with a sidecar record card_no | kSideKeyBit (the id, the list, the cable class). The

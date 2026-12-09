@@ -862,7 +862,7 @@ What each littlefs store costs at its cap, in 2 KB blocks, measured by `tests/te
 | `/jr` | the largest plan (`kMaxSteps` rows over all five sections, every small record written) | 7 |
 | **Sum** | 2 + 100 (quirk-block emk, PD Stress included; the rows are measured alone, so shared pairs count twice) | **102 of 89** |
 
-Measured by the test: every store at its cap at once, in device order, fits the 89-block volume with 25 free (the test asks for at least 8), 13 free with the PD Stress stores too (37 / 25 before the PD Spec run files, 2026-12-09). With every e-marker quirk block full as well, 5 are left: under the journal floor, so a save then says "Storage full" (`Storage full: run unsaved` on the PD Spec page, status flags bit7). The packed stores and twins keep `fs::kJournalFloor` (7) blocks free for the largest `/jr`.
+Measured by the test: every store at its cap at once, in device order, fits the 89-block volume with 25 free (the test asks for at least 8), 13 free with the PD Stress stores too (37 / 25 before the PD Spec run files, 2026-12-09). With every e-marker quirk block full as well, about 5 would be left (arithmetic from the rows, not measured): under the journal floor, so a save then says "Storage full" (`Storage full: run unsaved` on the PD Spec page, status flags bit7). The packed stores and twins keep `fs::kJournalFloor` (7) blocks free for the largest `/jr`.
 
 Ring budget (same test, on the RAM flash):
 

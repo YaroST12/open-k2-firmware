@@ -479,6 +479,7 @@ class Reboot(unittest.TestCase):
         self.assertFalse(kr.decode_pdspec_status(bytes(p))["save_failed"])
         p[10] = 0x80   # the finished run was not saved whole (storage full)
         self.assertTrue(kr.decode_pdspec_status(bytes(p))["save_failed"])
+        self.assertIn("not saved whole to its card", kr.render_pdspec({"pdspec": kr.decode_pdspec_status(bytes(p))}))
         blob = bytes(range(100))
         sent = []
 

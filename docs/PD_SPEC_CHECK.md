@@ -472,9 +472,12 @@ to fit the PD Spec image in flash. Every value they carried is in the blob, so `
 Command 0x5A (`Cmd::PdSpec`, `include/k2/core/remote_proto.hpp`): op 0 status, 1 start (args: families mask, flags; bit 0 of the flags
 is the confirm, required: NeedConfirm without it; bit 1 asks for the full 20 mV PPS sweep; a mask beyond 0x3F or an unknown flag is
 BadArg; Busy when another tool owns the
-ports, other refusals in the status block's `start` byte), 2 read (offset u16; reply offset, total, n, data, 48-byte chunks), 3 stop
-(never refused). The 17-byte status block: state (0 idle, 1 running, 2 finished), stop, start, family, item, items, families, fails,
-passes, skips (unverified checks are counted in none of the three; the blob has them), flags (bit 0: return to 5 V not confirmed; bit 1: START waiting for the charger, state reads idle),
+ports, other refusals in the status block's `start` byte), 2 read (offset u16; reply offset, total, n, data, 48-byte chunks; with no run
+in RAM, the newest saved run), 3 stop (never refused), 4 saved (card u16, offset u16: the run saved with that card, 0 = the newest; total 0
+when it keeps none). A Done run is saved with its card: the section, then the blob in `/rc/NNNN.psc` for the 4 newest cards
+(`report_card::kMaxRuns`), so a reboot or flash keeps it. The 17-byte status block: state (0 idle, 1 running, 2 finished), stop, start, family, item, items, families, fails,
+passes, skips (unverified checks are counted in none of the three; the blob has them), flags (bit 0: return to 5 V not confirmed; bit 1: START waiting for the charger, state reads idle; bit 7: the finished run was not saved
+whole to its card),
 score u16, elapsed s u16, blob length u16.
 
 The result blob (`result.hpp`, magic `PSC2`): a 16-byte header (state, stop, transition and pass record counts, score, elapsed,

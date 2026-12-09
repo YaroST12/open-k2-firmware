@@ -243,6 +243,18 @@ void blob_fingerprint_tail() {
         CHECK_EQ(int(b[e - 1]), 0xA1);
         CHECK_EQ(int(b[e]), 0x40);
         CHECK_EQ(int(b[b.size() - 1]), 0x40 + int(kProvBytes) - 1);
+        // The run file is written in fs write_chunks pieces (64 B) and read back in remote pieces (48 B): every piece size, every
+        // section boundary crossed, gives the whole blob's bytes.
+        for (const std::size_t piece : {std::size_t(64), std::size_t(48), std::size_t(7)}) {
+            std::vector<std::uint8_t> p(b.size());
+            for (std::size_t off = 0; off < p.size();) {
+                const std::size_t n = r.read(off, std::span<std::uint8_t>(p).subspan(off, std::min(piece, p.size() - off)));
+                CHECK_COND(n > 0);
+                if (n == 0) break;
+                off += n;
+            }
+            CHECK_COND(p == b);
+        }
         if (chg) CHECK_EQ(int(b[e - 4 - kChangeBytes]), int(ChgWhy::Added));
     }
 }
