@@ -1,0 +1,1336 @@
+{
+ "format": 2,
+ "lists": [
+  {
+   "exported": "2026-12-09",
+   "card": {
+    "no": 12,
+    "name": "",
+    "fp": "C0D60F53",
+    "vid": 0,
+    "pid": 0,
+    "pdp_w": 70,
+    "runs": 1,
+    "boots": 53,
+    "uptime_s": 2186,
+    "fw": "1.4.2-268-64a51acf",
+    "state": "Complete",
+    "reason": "",
+    "pdos": 6,
+    "spec_rev": 2,
+    "handover": "fell back",
+    "handover_ms": 1000,
+    "groups": {
+     "PD": {
+      "verdict": "pass",
+      "max_ma": 3500,
+      "max_mv": 19900
+     },
+     "QC2": {
+      "verdict": "pass",
+      "max_mv": 12100
+     },
+     "QC3": {
+      "verdict": "pass",
+      "max_mv": 11900
+     },
+     "QC3+": {
+      "verdict": "skip",
+      "max_mv": 5100,
+      "reason": "no QC3+ response",
+      "detail": 7,
+      "why": "no QC3+"
+     },
+     "AFC": {
+      "verdict": "pass",
+      "max_mv": 12100
+     },
+     "FCP": {
+      "verdict": "pass",
+      "max_mv": 12100
+     },
+     "SCP": {
+      "verdict": "pass",
+      "max_mv": 12100
+     },
+     "VOOC": {
+      "verdict": "skip",
+      "reason": "blocked by PD"
+     },
+     "SVOOC": {
+      "verdict": "skip",
+      "reason": "blocked by PD"
+     },
+     "SVOOC65": {
+      "verdict": "skip",
+      "reason": "blocked by PD"
+     },
+     "UFCS": {
+      "verdict": "skip",
+      "reason": "request failed",
+      "detail": 6,
+      "why": "no reply"
+     },
+     "VIVO": {
+      "verdict": "skip",
+      "reason": "request failed",
+      "detail": 7,
+      "why": "no reply"
+     }
+    },
+    "ranges": [
+     {
+      "alg": "PPS (PD3.x)",
+      "lo_mv": 3300,
+      "hi_mv": 11000,
+      "max_mv": 11100,
+      "fail_mv": 0,
+      "max_ma": 3300,
+      "err_mv": [
+       81,
+       90,
+       121
+      ],
+      "sweep": {
+       "min_mv": 67,
+       "max_mv": 127,
+       "worst_mv": 127,
+       "worst_at_mv": 10900,
+       "peak_mv": 11100,
+       "peak_at_mv": 11000
+      }
+     }
+    ],
+    "epr_levels": {},
+    "cable": {
+     "vid": 0,
+     "pid": 0,
+     "max_mv": 20000,
+     "max_ma": 3000,
+     "kind": 0,
+     "observed": 0,
+     "spoofed": 0
+    },
+    "scp_ma": 2000,
+    "level": "deep",
+    "fw_hash": "64A51ACF",
+    "cable_seen": {
+     "kind": "not-read",
+     "vid": null,
+     "pid": null,
+     "vdos": [],
+     "max_current_a": null,
+     "max_voltage_v": null,
+     "max_power_w": null,
+     "epr": false,
+     "active": false,
+     "speed": null,
+     "name": null,
+     "spoof_id": null,
+     "clone": null
+    },
+    "pd_spec": null,
+    "identity": {
+     "outcome": "not-supported",
+     "vdos": [],
+     "vid": null,
+     "pid": null,
+     "xid": null,
+     "bcd": null,
+     "ufp": null,
+     "dfp": null,
+     "certified": null
+    }
+   },
+   "steps": [
+    {
+     "alg": 9,
+     "group": 5,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5074,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 9,
+     "group": 5,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9106,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 9,
+     "group": 5,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 12106,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5078,
+     "ma": 0,
+     "reason": 0,
+     "detail": 15,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 10000,
+     "measured_mv": 10111,
+     "ma": 2000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 12105,
+     "ma": 2000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 4500,
+     "measured_mv": 4568,
+     "ma": 2000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 786435300,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 12105,
+     "ma": 2000,
+     "reason": 0,
+     "detail": 161,
+     "tries": 0
+    },
+    {
+     "alg": 10,
+     "group": 6,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5073,
+     "ma": 2000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 8,
+     "group": 4,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9108,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 8,
+     "group": 4,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 12105,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 11,
+     "group": 7,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 32,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 12,
+     "group": 8,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 32,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 13,
+     "group": 9,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 32,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 15,
+     "group": 11,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 5075,
+     "ma": 0,
+     "reason": 11,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 15,
+     "group": 11,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 9000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 11,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 15,
+     "group": 11,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 11000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 11,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 15,
+     "group": 11,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 11,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 5,
+     "flags": 0,
+     "pdo": 409950,
+     "verdict": 2,
+     "mv": 20000,
+     "measured_mv": 19913,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 4,
+     "flags": 0,
+     "pdo": 307500,
+     "verdict": 2,
+     "mv": 15000,
+     "measured_mv": 14900,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 3,
+     "flags": 0,
+     "pdo": 246060,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 12106,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 2,
+     "flags": 0,
+     "pdo": 184620,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9108,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 1,
+     "flags": 0,
+     "pdo": 134320428,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5075,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 2,
+     "group": 0,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 2,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 3,
+     "group": 0,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 2,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 7140,
+     "measured_mv": 7230,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 11000,
+     "measured_mv": 11121,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 7140,
+     "measured_mv": 7230,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 5220,
+     "measured_mv": 5301,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 11000,
+     "measured_mv": 11121,
+     "ma": 3000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 7140,
+     "measured_mv": 7331,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 11000,
+     "measured_mv": 11120,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 161,
+     "tries": 0
+    },
+    {
+     "alg": 19,
+     "group": 0,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 2,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 1,
+     "group": 0,
+     "pos": 0,
+     "flags": 4,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 0,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 52,
+     "detail": 1,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 5075,
+     "ma": 0,
+     "reason": 11,
+     "detail": 6,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 9000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 11,
+     "detail": 6,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 11000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 11,
+     "detail": 6,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 11,
+     "detail": 6,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 12000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 11,
+     "detail": 6,
+     "tries": 0
+    },
+    {
+     "alg": 14,
+     "group": 10,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 20000,
+     "measured_mv": 0,
+     "ma": 3000,
+     "reason": 11,
+     "detail": 6,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5076,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9108,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 5,
+     "group": 1,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 12103,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 20,
+     "group": 1,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 20000,
+     "measured_mv": 12109,
+     "ma": 0,
+     "reason": 37,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5075,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 8705,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 12000,
+     "measured_mv": 11903,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 9000,
+     "measured_mv": 9106,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 6,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5078,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 21,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 20000,
+     "measured_mv": 12109,
+     "ma": 0,
+     "reason": 37,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 21,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 12000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 37,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 21,
+     "group": 2,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 37,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 0,
+     "pdo": 0,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5076,
+     "ma": 0,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 9000,
+     "measured_mv": 5075,
+     "ma": 0,
+     "reason": 33,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 12000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 33,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 9000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 33,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 7,
+     "group": 3,
+     "pos": 0,
+     "flags": 1,
+     "pdo": 0,
+     "verdict": 4,
+     "mv": 5000,
+     "measured_mv": 0,
+     "ma": 0,
+     "reason": 33,
+     "detail": 7,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 3300,
+     "measured_mv": 3384,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3235651906,
+     "verdict": 2,
+     "mv": 4900,
+     "measured_mv": 4974,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 161,
+     "tries": 0
+    }
+   ],
+   "deep": {
+    "graphs": [
+     {
+      "range": 0,
+      "lo_mv": 3300,
+      "n": 78,
+      "step_mv": 100,
+      "unit_mv": 1,
+      "buckets": [
+       {
+        "mean_mv": 85,
+        "min_mv": 85,
+        "max_mv": 85
+       },
+       {
+        "mean_mv": 69,
+        "min_mv": 68,
+        "max_mv": 70
+       },
+       {
+        "mean_mv": 69,
+        "min_mv": 67,
+        "max_mv": 72
+       },
+       {
+        "mean_mv": 72,
+        "min_mv": 70,
+        "max_mv": 73
+       },
+       {
+        "mean_mv": 70,
+        "min_mv": 68,
+        "max_mv": 71
+       },
+       {
+        "mean_mv": 69,
+        "min_mv": 68,
+        "max_mv": 69
+       },
+       {
+        "mean_mv": 75,
+        "min_mv": 74,
+        "max_mv": 77
+       },
+       {
+        "mean_mv": 76,
+        "min_mv": 75,
+        "max_mv": 77
+       },
+       {
+        "mean_mv": 74,
+        "min_mv": 73,
+        "max_mv": 75
+       },
+       {
+        "mean_mv": 78,
+        "min_mv": 75,
+        "max_mv": 81
+       },
+       {
+        "mean_mv": 79,
+        "min_mv": 77,
+        "max_mv": 80
+       },
+       {
+        "mean_mv": 78,
+        "min_mv": 77,
+        "max_mv": 79
+       },
+       {
+        "mean_mv": 83,
+        "min_mv": 81,
+        "max_mv": 85
+       },
+       {
+        "mean_mv": 84,
+        "min_mv": 83,
+        "max_mv": 86
+       },
+       {
+        "mean_mv": 90,
+        "min_mv": 89,
+        "max_mv": 90
+       },
+       {
+        "mean_mv": 91,
+        "min_mv": 88,
+        "max_mv": 94
+       },
+       {
+        "mean_mv": 96,
+        "min_mv": 95,
+        "max_mv": 96
+       },
+       {
+        "mean_mv": 95,
+        "min_mv": 94,
+        "max_mv": 95
+       },
+       {
+        "mean_mv": 92,
+        "min_mv": 91,
+        "max_mv": 94
+       },
+       {
+        "mean_mv": 98,
+        "min_mv": 98,
+        "max_mv": 98
+       },
+       {
+        "mean_mv": 98,
+        "min_mv": 98,
+        "max_mv": 99
+       },
+       {
+        "mean_mv": 101,
+        "min_mv": 100,
+        "max_mv": 102
+       },
+       {
+        "mean_mv": 103,
+        "min_mv": 101,
+        "max_mv": 106
+       },
+       {
+        "mean_mv": 106,
+        "min_mv": 105,
+        "max_mv": 107
+       },
+       {
+        "mean_mv": 103,
+        "min_mv": 101,
+        "max_mv": 104
+       },
+       {
+        "mean_mv": 106,
+        "min_mv": 102,
+        "max_mv": 108
+       },
+       {
+        "mean_mv": 111,
+        "min_mv": 111,
+        "max_mv": 111
+       },
+       {
+        "mean_mv": 112,
+        "min_mv": 111,
+        "max_mv": 112
+       },
+       {
+        "mean_mv": 115,
+        "min_mv": 114,
+        "max_mv": 116
+       },
+       {
+        "mean_mv": 118,
+        "min_mv": 117,
+        "max_mv": 119
+       },
+       {
+        "mean_mv": 118,
+        "min_mv": 116,
+        "max_mv": 119
+       },
+       {
+        "mean_mv": 119,
+        "min_mv": 118,
+        "max_mv": 120
+       }
+      ],
+      "alg": "PPS (PD3.x)"
+     },
+     {
+      "range": 4,
+      "lo_mv": 3300,
+      "n": 88,
+      "step_mv": 100,
+      "unit_mv": 1,
+      "buckets": [
+       {
+        "mean_mv": 85,
+        "min_mv": 85,
+        "max_mv": 85
+       },
+       {
+        "mean_mv": 68,
+        "min_mv": 67,
+        "max_mv": 69
+       },
+       {
+        "mean_mv": 71,
+        "min_mv": 67,
+        "max_mv": 73
+       },
+       {
+        "mean_mv": 70,
+        "min_mv": 69,
+        "max_mv": 70
+       },
+       {
+        "mean_mv": 70,
+        "min_mv": 69,
+        "max_mv": 71
+       },
+       {
+        "mean_mv": 73,
+        "min_mv": 70,
+        "max_mv": 75
+       },
+       {
+        "mean_mv": 74,
+        "min_mv": 73,
+        "max_mv": 74
+       },
+       {
+        "mean_mv": 74,
+        "min_mv": 74,
+        "max_mv": 74
+       },
+       {
+        "mean_mv": 78,
+        "min_mv": 78,
+        "max_mv": 78
+       },
+       {
+        "mean_mv": 79,
+        "min_mv": 76,
+        "max_mv": 80
+       },
+       {
+        "mean_mv": 79,
+        "min_mv": 77,
+        "max_mv": 80
+       },
+       {
+        "mean_mv": 84,
+        "min_mv": 82,
+        "max_mv": 85
+       },
+       {
+        "mean_mv": 87,
+        "min_mv": 86,
+        "max_mv": 87
+       },
+       {
+        "mean_mv": 88,
+        "min_mv": 86,
+        "max_mv": 90
+       },
+       {
+        "mean_mv": 93,
+        "min_mv": 93,
+        "max_mv": 94
+       },
+       {
+        "mean_mv": 92,
+        "min_mv": 90,
+        "max_mv": 94
+       },
+       {
+        "mean_mv": 94,
+        "min_mv": 93,
+        "max_mv": 95
+       },
+       {
+        "mean_mv": 98,
+        "min_mv": 95,
+        "max_mv": 100
+       },
+       {
+        "mean_mv": 98,
+        "min_mv": 98,
+        "max_mv": 98
+       },
+       {
+        "mean_mv": 101,
+        "min_mv": 100,
+        "max_mv": 103
+       },
+       {
+        "mean_mv": 104,
+        "min_mv": 103,
+        "max_mv": 105
+       },
+       {
+        "mean_mv": 104,
+        "min_mv": 102,
+        "max_mv": 107
+       },
+       {
+        "mean_mv": 106,
+        "min_mv": 104,
+        "max_mv": 107
+       },
+       {
+        "mean_mv": 111,
+        "min_mv": 109,
+        "max_mv": 114
+       },
+       {
+        "mean_mv": 111,
+        "min_mv": 110,
+        "max_mv": 112
+       },
+       {
+        "mean_mv": 116,
+        "min_mv": 115,
+        "max_mv": 118
+       },
+       {
+        "mean_mv": 118,
+        "min_mv": 117,
+        "max_mv": 120
+       },
+       {
+        "mean_mv": 117,
+        "min_mv": 116,
+        "max_mv": 119
+       },
+       {
+        "mean_mv": 122,
+        "min_mv": 121,
+        "max_mv": 123
+       },
+       {
+        "mean_mv": 125,
+        "min_mv": 124,
+        "max_mv": 125
+       },
+       {
+        "mean_mv": 101,
+        "min_mv": 100,
+        "max_mv": 102
+       },
+       {
+        "mean_mv": 105,
+        "min_mv": 103,
+        "max_mv": 108
+       }
+      ],
+      "alg": "Scp",
+      "untaken": 0
+     }
+    ],
+    "sweep_depth": "Phone"
+   },
+   "lists": [],
+   "pdspec": null,
+   "meta": {
+    "port": "1C",
+    "other_ports": false,
+    "cable_used": "Built in pull out cable"
+   }
+  }
+ ],
+ "meta": {
+  "brand": "Baseus",
+  "model": "EnerCore CG11 70W",
+  "ports": "2C2A",
+  "model_no": "E0307E",
+  "link": "https://www.baseus.com/products/enercore-cg11-universal-travel-adapter-with-retractable-cable-2ac-2u-2c-70w",
+  "photo": "label.png"
+ }
+}
