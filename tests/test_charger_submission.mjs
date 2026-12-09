@@ -563,3 +563,19 @@ test("the form's old Ports label (issue #4) still parses; both labels at once is
   assert.ok(p.fields.ports);
   assert.match(S.parseForm(form(URL1) + "\n\n### Ports on the charger\n\n1C").errors[0], /two "Ports on the charger" sections/);
 });
+
+test("issue #4 replayed: the old form layout with the run file attached gets the one line, nothing else about the file", async () => {
+  const r = repo("issue4"), run = { schema: 2, run_id: 1, revision: 9, state: "done", reason: "none", total: 3, current: 3, start: 0, count: 3,
+                                     selection: { level: "deep" }, stage: "results", evidence: { origin: "run-start" }, steps: baseus().slice(0, 3) };
+  const old = [["Charger file", "[k2-charger-test-run1.json](" + URL1 + ")"], ["Brand", "Bench"], ["Model name", "100W"], ["Ports on the charger", "1C"],
+               ["Model number", "_No response_"], ["Hardware / firmware version", "_No response_"], ["Port tested", "C1"],
+               ["Other ports loaded during the test", "No"], ["Which other ports, and what was on them", "_No response_"], ["Cable used", "_No response_"],
+               ["Link", "_No response_"], ["Label photo", "_No response_"], ["Notes", "_No response_"]].map(([l, v]) => "### " + l + "\n\n" + v).join("\n\n");
+  const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(run, null, 2)) });
+  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(old), sender: { login: "a" } } }));
+  assert.equal(out.preview, false);
+  const c = said(w)[0];
+  assert.match(c, /charger test's run file \(Download JSON\)/);
+  assert.doesNotMatch(c, /unknown key|required|Attach a file saved by/);
+  assert.equal((c.match(/^- /gm) || []).length, 1, c);
+});
