@@ -58,7 +58,7 @@ static_assert(fits_px_p(kLabelAdv, K2_P("Claims R3.3 (Revision): 99 missed"), 20
     const kit::Verdict k = !c.claim.code ? kit::Verdict::None : c.missed ? kit::Verdict::Fail : kit::Verdict::Pass;
     out.cells[0] = {k, text.view(), {}};
 }
-// OK on the Claim row: the first rule missed ("Fixed: needs 3A, +1 more"; a value the cell does not keep reads "?"), else that it meets
+// OK on the Claim row: the first rule missed ("PD rule: needs 3A, +1 more"; a value the cell does not keep reads "?"), else that it meets
 // the claim, or why the PDP rules were not judged. cells: the Caps cells (kToolOrder's first kToolCaps).
 inline FooterTone claim_toast(const specsec::ClaimSum& c, const specsec::Cell* cells, StrBufBase& s) {
     s.clear();
@@ -72,7 +72,7 @@ inline FooterTone claim_toast(const specsec::ClaimSum& c, const specsec::Cell* c
     }
     const sc::Check k = specsec::kToolOrder[c.first];
     const specsec::Cell& cell = cells[c.first];
-    s.put(label(k)).put(": ");
+    s.put(kCheckGrid[static_cast<std::size_t>(k)]).put(K2_P(" rule: "));   // the grid's label (kCheckShort is not linked on the K2)
     const sc::CapsWord* w = sc::caps_check(k) ? sc::caps_word(k, c.first_bit) : nullptr;
     if (!w || c.first_bit == (cell.value & -cell.value)) put_word(s, static_cast<int>(k), c.first_bit, cell.b);   // b names the lowest bit
     else strpack::for_chars(w->text, [&](char ch) { if (ch == '#') s.put_char('?').put_char(w->unit); else s.put_char(ch); });

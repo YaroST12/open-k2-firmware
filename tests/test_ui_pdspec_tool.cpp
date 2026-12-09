@@ -579,7 +579,7 @@ void test_claim_line_and_row() {
             CHECK_EQ(ui.context().toast.active(g_now), true);
             const std::string toast(ui.context().toast.view());
             if (k.toast) CHECK_EQ(toast.rfind(k.toast, 0), 0u);
-            if (k.swap) CHECK_EQ(toast.rfind("PDO ord", 0), 0u);
+            if (k.swap) CHECK_EQ(toast.rfind("Order rule: ", 0), 0u);
             if (rot == 0) std::printf("  %s: \"%s\" / toast \"%s\"\n", k.name, std::string(t.view()).c_str(), toast.c_str());
             run(ui, 4000);   // the toast gone: the page as it rests
             dump(k.name, rot);

@@ -204,19 +204,17 @@ unsigned PdSpecPage::fails_at(int i) const {
 // The counters as PdSpecSession::status() counts them (a pending or unverified check is in none).
 void PdSpecPage::count() {
     tally_ = {};
+    // The claim from the Caps cells, raised to R3.1 by any EPR check measured (spec_tool claim_of without an array of every cell).
+    std::array<specsec::Cell, specsec::kToolCaps> caps{};
+    bool epr = false;
     for (int i = 0; i < kRows; i++) {
-        switch (cell_at(i).verdict()) {
+        const specsec::Cell c = cell_at(i);
+        switch (c.verdict()) {
         case sc::Verdict::Pass: tally_[0]++; break;
         case sc::Verdict::Fail: tally_[1]++; break;
         case sc::Verdict::Skip: tally_[2]++; break;
         default: break;
         }
-    }
-    // The claim: the Caps cells, raised to R3.1 by any EPR check measured (spec_tool claim_of without a cell array of every check).
-    std::array<specsec::Cell, specsec::kToolCaps> caps{};
-    bool epr = false;
-    for (int i = 0; i < kRows; i++) {
-        const specsec::Cell c = cell_at(i);
         if (i < static_cast<int>(specsec::kToolCaps)) caps[static_cast<std::size_t>(i)] = c;
         epr = epr || (sc::epr_check(specsec::kToolOrder[static_cast<std::size_t>(i)]) && c.measured());
     }
