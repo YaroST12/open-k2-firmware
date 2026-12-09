@@ -39,6 +39,7 @@ enum class Id : std::uint8_t {
     Brightness,     // percent, idle::kMinSavedPct..100
     DimAfter,       // seconds, one of uidisp::kDimAfter (0 = never)
     ScreenOff,      // seconds, one of uidisp::kOffAfter (0 = never)
+    SpecAfter,      // Charger test settings > Then PD Spec: 0 Off, 1 On (a K2_PDSPEC=0 build lacks the row: build byte bit 3)
     Count
 };
 inline constexpr std::size_t kCount = static_cast<std::size_t>(Id::Count);
@@ -64,19 +65,21 @@ inline constexpr std::array<Def, kCount> kDefs{{
     {Kind::Range, idle::kMinSavedPct, idle::kMaxPct},
     {Kind::List, 0, 300},
     {Kind::List, 0, 1800},
+    {Kind::Toggle, 0, 1},
 }};
 // Host-facing keys, the names k2_remote.py and k2proto.js use; never read by the firmware code, so never in the image.
 // k2-plain-begin: wire keys, test-only
 inline constexpr std::array<const char*, kCount> kKeys{
     "usb_link", "autorotate", "rotate_buttons", "screenshot", "smoothing", "wake_port", "test_level", "legacy_units",
-    "sweep_resolution", "long_back", "home_box_1", "home_box_2", "home_box_3", "brightness", "dim_after", "screen_off"};
+    "sweep_resolution", "long_back", "home_box_1", "home_box_2", "home_box_3", "brightness", "dim_after", "screen_off", "spec_after"};
 // k2-plain-end
 
 // The reply's build byte: which optional rows and USB functions this image has. kBuildScreenshot named the Screenshot row; the row
 // went 2026-12-05 (screenshots always allowed), so no image sets it and hosts hide the row.
-inline constexpr std::uint8_t kBuildScreenshot = 1 << 0, kBuildNet = 1 << 1, kBuildWebusb = 1 << 2;
+// kBuildPdSpec: PD Spec is built in, so the Then PD Spec row is there.
+inline constexpr std::uint8_t kBuildScreenshot = 1 << 0, kBuildNet = 1 << 1, kBuildWebusb = 1 << 2, kBuildPdSpec = 1 << 3;
 inline constexpr std::uint8_t kBuild = (usbcfg::kNetBuilt ? kBuildNet : 0) |
-                                       (usbcfg::kWebusbBuilt ? kBuildWebusb : 0);
+                                       (usbcfg::kWebusbBuilt ? kBuildWebusb : 0) | (K2_PDSPEC ? kBuildPdSpec : 0);
 
 constexpr std::uint8_t usb_flags(usbcfg::Setting s) {
     return usbcfg::encode(s)[4];
@@ -86,7 +89,7 @@ constexpr usbcfg::Setting usb_from(std::uint16_t v) {
 }
 
 constexpr bool present(Id id, std::uint8_t build = kBuild) {
-    return id < Id::Count && (id != Id::Screenshot || (build & kBuildScreenshot));
+    return id < Id::Count && (id != Id::Screenshot || (build & kBuildScreenshot)) && (id != Id::SpecAfter || (build & kBuildPdSpec));
 }
 
 // A value the row accepts in this build. USB Link takes only a mode usbcfg::normalize keeps as it is (the K2's USB Link

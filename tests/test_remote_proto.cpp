@@ -1906,13 +1906,13 @@ static void test_pd_stress() {
 // PD_SPEC (0x5A): the PD Spec Check's status block, start (families + confirm), the result blob in 48-byte chunks, stop.
 static void test_pd_spec() {
     Fake f; Frame r;
-    f.pc_info = {1, 0, 0, 2, 5, 9, 0x3F, 3, 40, 6, 1, 0x0102, 0x0304, 0, 3, 7};
+    f.pc_info = {1, 0, 0, 2, 5, 9, 0x3F, 3, 40, 6, 1, 0x0102, 0x0304, 0, 3, 7, 1};
     f.pc_blob.resize(70);
     for (size_t i = 0; i < f.pc_blob.size(); i++) f.pc_blob[i] = uint8_t(i + 1);
-    // status: state stop start family item items families fails passes skips flags score(2) elapsed_s(2) blob_len(2) save seen
+    // status: state stop start family item items families fails passes skips flags score(2) elapsed_s(2) blob_len(2) save seen chained
     CHECK_EQ(run(f, request(0x5A, 1, {0}), r), 1);
-    check_header(r, 0x5A, 1, Status::Ok, 19);
-    check_bytes(r, kRspHeader, {1, 0, 0, 2, 5, 9, 0x3F, 3, 40, 6, 1, 0x02, 0x01, 0x04, 0x03, 70, 0, 3, 7});
+    check_header(r, 0x5A, 1, Status::Ok, 20);
+    check_bytes(r, kRspHeader, {1, 0, 0, 2, 5, 9, 0x3F, 3, 40, 6, 1, 0x02, 0x01, 0x04, 0x03, 70, 0, 3, 7, 1});
     CHECK_EQ(run(f, request(0x5A, 2, {0, 0}), r), 1);
     check_header(r, 0x5A, 2, Status::BadLength, 0);
     // start without the confirm flag is refused before the backend sees it
@@ -1921,7 +1921,7 @@ static void test_pd_spec() {
     CHECK_EQ(f.pc_starts.size(), size_t(0));
     // with it: the family mask reaches the backend
     CHECK_EQ(run(f, request(0x5A, 4, {1, 0x30, kPdFlagConfirm}), r), 1);
-    check_header(r, 0x5A, 4, Status::Ok, 19);
+    check_header(r, 0x5A, 4, Status::Ok, 20);
     CHECK_EQ(f.pc_starts.size(), size_t(1));
     CHECK_EQ(f.pc_starts[0].families, 0x30); CHECK_EQ(f.pc_starts[0].flags, kPdFlagConfirm);
     // a busy port is Busy; any other refusal is Ok with the code in `start`
@@ -1931,11 +1931,11 @@ static void test_pd_spec() {
     f.pc_start_status = Status::Ok;
     f.pc_info.start = 3;
     CHECK_EQ(run(f, request(0x5A, 6, {1, 0, kPdFlagConfirm}), r), 1);
-    check_header(r, 0x5A, 6, Status::Ok, 19);
+    check_header(r, 0x5A, 6, Status::Ok, 20);
     CHECK_EQ(r[kRspHeader + 2], 3);
     // the full 20 mV sweep option rides in the flags
     CHECK_EQ(run(f, request(0x5A, 12, {1, 0x02, uint8_t(kPdFlagConfirm | kPdSpecFlagFull20)}), r), 1);
-    check_header(r, 0x5A, 12, Status::Ok, 19);
+    check_header(r, 0x5A, 12, Status::Ok, 20);
     CHECK_EQ(f.pc_starts.back().flags, kPdFlagConfirm | kPdSpecFlagFull20);
     // a family bit past the last family, an unknown flag, a wrong length
     CHECK_EQ(run(f, request(0x5A, 7, {1, 0x40, kPdFlagConfirm}), r), 1);
@@ -1947,12 +1947,12 @@ static void test_pd_spec() {
     CHECK_EQ(f.pc_starts.size(), size_t(4));
     // the 1.4 form: the u16 family mask (kFamNew in the high byte) and the cable pick; the old 3-byte form keeps the default cable
     CHECK_EQ(run(f, request(0x5A, 13, {1, 0xC3, kPdFlagConfirm, 0x9F, 4}), r), 1);
-    check_header(r, 0x5A, 13, Status::Ok, 19);
+    check_header(r, 0x5A, 13, Status::Ok, 20);
     CHECK_EQ(f.pc_starts.size(), size_t(5));
     CHECK_EQ(f.pc_starts.back().families, 0x9FC3); CHECK_EQ(f.pc_starts.back().cable, 4);
     CHECK_EQ(f.pc_starts[3].cable, 0);
     CHECK_EQ(run(f, request(0x5A, 14, {1, 0, kPdFlagConfirm, 0, 0}), r), 1);   // all families, the default cable
-    check_header(r, 0x5A, 14, Status::Ok, 19);
+    check_header(r, 0x5A, 14, Status::Ok, 20);
     CHECK_EQ(f.pc_starts.back().families, 0);
     CHECK_EQ(run(f, request(0x5A, 15, {1, 0, kPdFlagConfirm, 0x60, 0}), r), 1);   // a bit past the last family
     check_header(r, 0x5A, 15, Status::BadArg, 0);
@@ -1968,7 +1968,7 @@ static void test_pd_spec() {
     // stop reaches the backend even while the ports are busy
     f.ports_busy_value = true;
     CHECK_EQ(run(f, request(0x5A, 10, {3}), r), 1);
-    check_header(r, 0x5A, 10, Status::Ok, 19);
+    check_header(r, 0x5A, 10, Status::Ok, 20);
     CHECK_EQ(f.pc_stops, 1);
     f.ports_busy_value = false;
     // read: chunk 0 = 48 bytes, the tail 22, the end empty, past it BadArg

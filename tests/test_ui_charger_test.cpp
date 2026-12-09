@@ -6933,6 +6933,54 @@ static void test_view_carries_the_wait_and_the_run() {
     }
 }
 
+// Then PD Spec: a complete Deep run with the toggle on starts PD Spec (every family) on the same charger once the card is stored,
+// marked chained, and opens its page over the Results; Back there stops only PD Spec, a second Back comes back to the Results and
+// the card. Toggle off, or a Medium run: nothing starts.
+static uint32_t vivo_run(Ui& ui, ct::Level level) {
+    open(ui); only_vivo_review(ui);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(level)), true);   // after the pick: only_vivo_review counts the Medium draft's bits
+    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(level));
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+    return t;
+}
+static void test_then_pd_spec_chains_after_a_complete_deep_run() {
+    { // on, Deep: chained after the card, PD Spec page over the Results
+        fixture(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; uint32_t t = vivo_run(ui, ct::Level::Deep);
+        const auto v = ui.charger_test_view();
+        CHECK_EQ(v.card_no != 0, true);
+        CHECK_EQ(ui.pd_spec().chained(), true);
+        CHECK_EQ(ui.pd_spec().active(), true);
+        CHECK_EQ(ui.pd_spec().status(t).chained, 1);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, true);
+        CHECK_EQ(ui.page() == Page::ChargerTest, true);   // the Results stay under it
+        press(ui, Button::Back, t);   // Stop: PD Spec only
+        for (int i = 0; i < 50 && ui.pd_spec().active(); i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().active(), false);
+        if (ui.menu() == Menu::PdSpec) press(ui, Button::Back, t + 100);   // a second Back leaves the page
+        for (int i = 0; i < 5; i++, t += 100) ui.tick(t + 200);
+        CHECK_EQ(ui.menu() == Menu::Count, true);
+        CHECK_EQ(ui.page() == Page::ChargerTest, true);
+        CHECK_EQ(ui.charger_test_view().card_no, v.card_no);   // the charger test's card stays
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+    }
+    { // off: no chain
+        fixture(); g_stub.fc_answers = false; g_stub.prefs.spec_after = false;
+        Ui ui; const uint32_t t = vivo_run(ui, ct::Level::Deep);
+        CHECK_EQ(ui.pd_spec().active(), false); CHECK_EQ(ui.pd_spec().status(t).chained, 0);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, false);
+    }
+    { // on, Medium: skipped (not Deep)
+        fixture(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; vivo_run(ui, ct::Level::Medium);
+        CHECK_EQ(ui.pd_spec().active(), false);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, false);
+    }
+}
+
 // ---- remote START / CANCEL (Cmd::ChargerTest [4, flags] / [5]): the device's own START after its confirmation, and its own stop ----
 using RemoteStart = ChargerTestSession::RemoteStart;
 using Stopped = ChargerTestSession::Stopped;
@@ -7833,9 +7881,9 @@ static void test_settings_row_round_trip_repaints_the_tests_list() {
     top(ui); move(ui, kSettingsRow); settle(ui);
     press(ui, Button::Ok); settle(ui);
     CHECK_EQ(ui.menu() == Menu::CtSettings, true);
-    press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
+    press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
     CHECK_EQ(uiprefs::legacy_units_shown, false);
-    press(ui, Button::Minus); press(ui, Button::Minus);
+    press(ui, Button::Minus); press(ui, Button::Minus); press(ui, Button::Minus);
     press(ui, Button::Ok); press(ui, Button::Plus); press(ui, Button::Ok);    // Test level: Deep
     press(ui, Button::Back); settle(ui);
     CHECK_EQ(ui.menu() == Menu::Count, true);
@@ -8491,6 +8539,7 @@ int main() {
     test_hidden_legacy_default_run_has_no_legacy_rows();
     test_view_says_what_the_wizard_shows();
     test_view_carries_the_wait_and_the_run();
+    test_then_pd_spec_chains_after_a_complete_deep_run();
     test_waiting_plus_minus_do_nothing();
     test_waiting_footer_says_how_to_wake();
     test_waiting_names_the_line_being_tried();

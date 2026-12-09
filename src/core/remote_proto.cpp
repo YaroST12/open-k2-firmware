@@ -556,7 +556,7 @@ size_t encode_pdspec(std::span<uint8_t> out, const PdSpecInfo &i) {
         K2_F(T, state, 1), K2_F(T, stop, 1), K2_F(T, start, 1), K2_F(T, family, 1), K2_F(T, item, 1),
         K2_F(T, items, 1), K2_F(T, families, 1), K2_F(T, fails, 1), K2_F(T, passes, 1), K2_F(T, skips, 1),
         K2_F(T, flags, 1), K2_F(T, score, 2), K2_F(T, elapsed_s, 2), K2_F(T, blob_len, 2),
-        K2_F(T, save, 1), K2_F(T, seen, 1)>);
+        K2_F(T, save, 1), K2_F(T, seen, 1), K2_F(T, chained, 1)>);
     return w.size();
 }
 // ---- end PD Spec Check ----

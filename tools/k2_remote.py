@@ -232,8 +232,9 @@ SETTINGS = [
      "choices": [(0, "Never"), (30, "30 s"), (60, "60 s"), (120, "2 min"), (300, "5 min")]},
     {"key": "screen_off", "label": "Screen off", "kind": "list", "min": 0, "max": 1800,
      "choices": [(0, "Never"), (120, "2 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]},
+    {"key": "spec_after", "label": "Then PD Spec", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # Deep runs only
 ]
-SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB = 1, 2, 4
+SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB, SETTINGS_BUILD_PDSPEC = 1, 2, 4, 8
 # ACTION 9 (epr-read) answers Ui::PresentResult; the outcome is the K2's toast and the offers read after it.
 EPR_READ_RESULTS = ["started", "comeback (the K2 reboots through the gap)", "inline: nothing sent", "busy, retry", "refused"]
 # ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as the need-confirm status instead.
@@ -1417,14 +1418,15 @@ def decode_settings(p):
     _need(p, 3, "settings")
     n, build = p[0], p[1]
     _need(p, 3 + 2 * n, "settings")
-    present = lambda s: s["key"] != "screenshot" or bool(build & SETTINGS_BUILD_SCREENSHOT)
+    present = lambda s: ((s["key"] != "screenshot" or bool(build & SETTINGS_BUILD_SCREENSHOT)) and
+                         (s["key"] != "spec_after" or bool(build & SETTINGS_BUILD_PDSPEC)))
     rows = []
     for i, s in enumerate(SETTINGS[:n]):
         v = int.from_bytes(p[3 + 2 * i:5 + 2 * i], "little")
         rows.append({"key": s["key"], "label": s["label"], "value": v, "text": _setting_text(s, v), "present": present(s)})
     return {"settings": rows, "usb_now": _setting_text(SETTINGS[0], p[2]), "usb_now_flags": p[2],
             "build": {"screenshot": bool(build & SETTINGS_BUILD_SCREENSHOT), "net": bool(build & SETTINGS_BUILD_NET),
-                      "webusb": bool(build & SETTINGS_BUILD_WEBUSB)}}
+                      "webusb": bool(build & SETTINGS_BUILD_WEBUSB), "pdspec": bool(build & SETTINGS_BUILD_PDSPEC)}}
 
 
 def parse_setting_value(key, text):
@@ -5199,7 +5201,8 @@ def decode_pdspec_status(p):
     bit3: the START detached the attached charger itself to present the picked cable; bits4-6: why that cable was not presented;
     bit7: the finished run was not saved whole to its card (the section or the run file: storage full). Bytes 17.. (newer firmware):
     save (PSC_SAVES: same = the card's saved run has this outcome, counted, nothing written; summary = the card has no charger test, so
-    only the section is kept) and seen (same: how often that outcome was seen); None on older firmware."""
+    only the section is kept) and seen (same: how often that outcome was seen); None on older firmware. Byte 19 (newer still): bit0
+    chained = a finished charger test started this run (Then PD Spec); None on older firmware."""
     _need(p, 17, "pd-spec status")
     u16 = lambda o: p[o] | p[o + 1] << 8
     fam = p[3]
@@ -5210,6 +5213,7 @@ def decode_pdspec_status(p):
             "reattach": bool(p[10] & 8), "cable_refusal": _name_of(PSC_CABLE_WHY, p[10] >> 4 & 7) if p[10] & 0x70 else None,
             "save_failed": bool(p[10] & 0x80),
             "save": _name_of(PSC_SAVES, p[17]) if len(p) >= 19 else None, "seen": p[18] if len(p) >= 19 else None,
+            "chained": bool(p[19] & 1) if len(p) >= 20 else None,
             "score": u16(11), "elapsed_s": u16(13), "blob_len": u16(15)}
 
 
@@ -5360,6 +5364,8 @@ def render_pdspec(r):
             head += f", stop: {s['stop']}"
         if s["start"] != "ok":
             head += f", last start refused: {s['start']}"
+        if s.get("chained"):
+            head += ", started by the charger test (Then PD Spec)"
         if s.get("reattach"):
             head += ", re-attached the charger to present the cable"
         if s.get("cable_refusal"):

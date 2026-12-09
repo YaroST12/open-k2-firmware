@@ -47,6 +47,10 @@
 #include "k2/chargertest/oem_watts.hpp"
 #include "k2/core/storage.hpp"
 #include "k2/ui/uiprefs.hpp"
+#include "k2/chargertest/spec_chain.hpp"
+#if K2_PDSPEC
+#include "k2/ui/pd_spec_session.hpp"
+#endif
 #include "k2/drivers/usb.hpp"
 #include "k2/fastcharge/fastcharge.hpp"
 #include "k2/fastcharge/svooc_trig.hpp"
@@ -1165,8 +1169,32 @@ void ChargerTestSession::take_epr_list() {
         break;
     }
 }
+// Then PD Spec (Charger test settings, uiprefs spec_after): decided once as a run ends. Only a complete Deep run chains
+// (spec_chain::decide); the start waits for the card (chain_spec). With the toggle off nothing is logged.
+void ChargerTestSession::chain_decide() {
+    spec_chain_ = false;
+#if K2_PDSPEC
+    if (!uiprefs::stored().spec_after) return;
+    const auto skip = spec_chain::decide(true, runner_.level(), runner_.state(), runner_.reason(), runner_.handover().outcome);
+    if (skip == spec_chain::Skip::None) spec_chain_ = true;
+    else K2LOG("[CT] then PD Spec skipped: %s\n", spec_chain::skip_word(skip));
+#endif
+}
+void ChargerTestSession::chain_spec(uint32_t now) {
+    spec_chain_ = false;
+#if K2_PDSPEC
+    if (card_no_ == 0) { K2LOG("[CT] then PD Spec skipped: %s\n", K2_P("no card")); return; }   // its run file needs this run's card
+    const auto r = ctx_.ui->pd_spec().start_chained(now);
+    if (r != pdspec::StartResult::Ok) { K2LOG("[CT] then PD Spec refused: start %u\n", unsigned(r)); return; }
+    K2LOG("[CT] then PD Spec started: card %u\n", unsigned(card_no_));
+    ctx_.ui->push_menu(Menu::PdSpec, now);   // over the Results: its Back stops the run first, then comes back here
+#else
+    (void)now;
+#endif
+}
 void ChargerTestSession::poll(uint32_t now) {
     if (card_retry_) save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(card_retry_blk_));
+    if (spec_chain_ && !card_retry_) chain_spec(now);
     // The run owns the line in every phase, the unit cycle's Rd-off / VBUS-dark gaps included: the idle wake (a sleeping-port
     // helper) must never read them as a sleeping port (bench 2026-11-10: every PD row "no PD after re-attach" with the setting on).
     // Derived each tick, so no path out of a run can leave it set; release_run() clears it at once.
@@ -1290,6 +1318,7 @@ void ChargerTestSession::poll(uint32_t now) {
             transcap::disarm_if_armed();   // the last row's frozen capture stays readable (the web)
             freeze_facts();   // the Results grid is the run's, whatever the source does after this
             set_stage(Stage::Results);
+            chain_decide();
         }
     }
 }
@@ -1582,6 +1611,7 @@ void ChargerTestSession::open_confirmation() {
 // the lines first and a refusal opens the Refuse stage; then the identity is armed — whatever was armed is disarmed
 // first and the pick takes over (Off arms nothing) — and the start goes on with the Rd and the wait.
 void ChargerTestSession::confirmed_start() {
+    spec_chain_ = false;   // a new run: the last one's Then PD Spec is no longer due
     const bool skip_spoof = skip_spoof_run_;   // "Start, skip spoof" on the Refuse stage: this run without the identity
     skip_spoof_run_ = false;                  // the stored pick stays; only this run carries no identity
     const auto choice = skip_spoof ? ctcable::Choice{} : ctx_.cables.selected();

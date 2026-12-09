@@ -316,6 +316,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
 sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
+    if (!running()) chained_ = false;
     const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & sc::kOptFull20));
     last_start_ = static_cast<std::uint8_t>(r);
     return r;
@@ -333,6 +334,7 @@ sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32
         return sc::StartResult::Ok;
     }
     if (waiting_) return sc::StartResult::Running;
+    if (!running()) chained_ = false;
     reattach_ = false;
     cable_why_ = 0;
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
@@ -896,8 +898,15 @@ std::uint16_t PdSpecSession::blob_len() const {
                      : 0;
 }
 
+sc::StartResult PdSpecSession::start_chained(std::uint32_t now_ms) {
+    const sc::StartResult r = start_waiting(0, now_ms);
+    if (r == sc::StartResult::Ok) chained_ = true;
+    return r;
+}
+
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
+    s.chained = chained_ ? 1 : 0;
     s.start = last_start_;
     constexpr std::uint8_t kSaveWire[] = {kSaveNone, kSavePending, kSaveSaved, kSaveFailed, kSavePending, kSavePartial, kSaveSame, kSaveSummary};   // by Save
     s.save = kSaveWire[static_cast<std::size_t>(save_)];

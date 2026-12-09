@@ -1671,7 +1671,7 @@ remote::PdSpecInfo Remote::pdspec_info() {
     i.family = s.family; i.item = s.item; i.items = s.items; i.families = s.families;
     i.fails = s.fails; i.passes = s.passes; i.skips = s.skips; i.flags = s.flags;
     i.score = s.score; i.elapsed_s = s.elapsed_s; i.blob_len = s.blob_len;
-    i.save = s.save; i.seen = s.seen;
+    i.save = s.save; i.seen = s.seen; i.chained = s.chained;
     return i;
 }
 

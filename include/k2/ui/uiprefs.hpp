@@ -63,6 +63,7 @@ struct Prefs {
     bool legacy_units = false;         // Settings > Huawei/Samsung tests: FCP, SCP and AFC in the charger test (off = hidden)
     std::uint8_t sweep_depth = 1;      // Settings > Sweep step: ctsweep::Depth of the deep sweeps (1 = Step200, the default)
     std::array<std::uint8_t, 3> home_boxes = kDefaultHomeBoxes;   // Settings > Home boxes (home::BoxKind per slot)
+    bool spec_after = false;           // Charger test settings > Then PD Spec: a complete Deep run hands the charger to PD Spec (byte 10 bit 4)
     bool operator==(const Prefs&) const = default;
 };
 
@@ -79,7 +80,8 @@ constexpr std::array<std::uint8_t, 8> encode(Prefs p) {
     return {kMagic[0], kMagic[1], kMagic[2], kMagic[3], f, static_cast<std::uint8_t>(~f), s, o};
 }
 
-// The record with optional bytes 8 (long_back + sweep_depth) and 9..10 (home_boxes); record_len says how much is written.
+// The record with optional bytes 8 (long_back + sweep_depth) and 9..10 (home_boxes, byte 10 bit 4 spec_after: older firmware masks
+// byte 10 to its low nibble); record_len says how much is written.
 constexpr std::array<std::uint8_t, 11> encode_ext(Prefs p) {
     const auto r = encode(p);
     const std::uint8_t lb = p.long_back != 0 && p.long_back < ring::kCount ? static_cast<std::uint8_t>(kNineOf[p.long_back] | kRing9) : std::uint8_t{0};
@@ -88,10 +90,10 @@ constexpr std::array<std::uint8_t, 11> encode_ext(Prefs p) {
     const std::uint8_t b2 = p.home_boxes[2] < 10 ? p.home_boxes[2] : kDefaultHomeBoxes[2];
     return {r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7],
             static_cast<std::uint8_t>(lb | (((p.sweep_depth - 1u) & 3u) << 6)),
-            static_cast<std::uint8_t>(b0 | (b1 << 4)), b2};
+            static_cast<std::uint8_t>(b0 | (b1 << 4)), static_cast<std::uint8_t>(b2 | (p.spec_after ? 0x10u : 0u))};
 }
 constexpr std::size_t record_len(Prefs p) {
-    if (p.home_boxes != kDefaultHomeBoxes) return 11;
+    if (p.home_boxes != kDefaultHomeBoxes || p.spec_after) return 11;
     return encode_ext(p)[8] != 0 ? 9 : 8;
 }
 
@@ -119,7 +121,7 @@ constexpr Prefs decode(std::span<const std::uint8_t> r) {
             static_cast<std::uint8_t>(((r[7] >> 5) & 3) == 3 ? 0 : (r[7] >> 5) & 3),
             static_cast<std::uint8_t>((r[6] >> 6) == 3 ? 0 : r[6] >> 6),
             static_cast<std::uint8_t>(r.size() >= 9 ? long_back_of(r[8]) : 0), (r[7] & 128) != 0,
-            static_cast<std::uint8_t>(r.size() >= 9 ? ((r[8] >> 6) + 1u) & 3u : 1u), hb};
+            static_cast<std::uint8_t>(r.size() >= 9 ? ((r[8] >> 6) + 1u) & 3u : 1u), hb, r.size() == 11 && (r[10] & 0x10u) != 0};
 }
 
 inline Prefs load(fs::Fs& f) {
