@@ -975,6 +975,9 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
         <label for="ctr-sweep">Sweep step</label>
         <select id="ctr-sweep"><option value="0">100 mV (default)</option><option value="1">200 mV (fast)</option><option value="2">Phone (coarse)</option><option value="3">20 mV (fine)</option></select>
       </div>
+      <div class="row" id="ctr-spec-row" hidden>
+        <label class="k-chk"><input type="checkbox" id="ctr-spec"><i></i><span>Then run PD Spec<small id="ctr-spec-note">Deep only</small></span></label>
+      </div>
       <div class="row">
         <label for="ctr-tests">Preset</label>
         <select id="ctr-tests">
@@ -1943,9 +1946,10 @@ var K2Proto = (function () {
     { key: "dim_after", label: "Dim after", kind: "list", min: 0, max: 300,
       choices: [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]] },
     { key: "screen_off", label: "Screen off", kind: "list", min: 0, max: 1800,
-      choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] }
+      choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] },
+    { key: "spec_after", label: "Then PD Spec", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF }   // Deep runs only
   ];
-  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4 };
+  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4, pdspec: 8 };
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
   var LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                             "busy, retry", "no active link"];
@@ -1972,11 +1976,11 @@ var K2Proto = (function () {
     for (var i = 0; i < n && i < SETTINGS.length; i++) {
       var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
       rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
-                  present: s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot) });
+                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) });
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),
-                      webusb: !!(build & SETTINGS_BUILD.webusb) } };
+                      webusb: !!(build & SETTINGS_BUILD.webusb), pdspec: !!(build & SETTINGS_BUILD.pdspec) } };
   }
   function settingsSetBytes(key, value, confirm) {
     var i = -1;
@@ -3411,6 +3415,7 @@ var K2Proto = (function () {
   // Names in the order of include/k2/pdspec/engine.hpp and result.hpp (tests/test_k2tools.mjs reads both headers and compares).
   var PDSPEC_STATES = ["idle", "running", "finished"];
   var PDSPEC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial"];   // status byte 17 (PdSpecSession::kSave*)
+  var PDSPEC_CHAIN = ["none", "pending", "started", "skipped", "refused", "cancelled"];   // status byte 19 bits1-3 (PdSpecSession::kChain*)
   var PDSPEC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list", "cable not presented"];
   var PDSPEC_CABLE_WHY = ["", "inline", "contract", "busy", "pinned-rd", "vconn", "line", "not presented"];   // status flags bits4-6
   var PDSPEC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
@@ -3526,6 +3531,8 @@ var K2Proto = (function () {
              save_failed: !!(p[10] & 0x80),   // bit7: the finished run was not saved whole to its card
              // bytes 17.. (newer firmware): what became of the run on its card, and for "same" how often that outcome was seen
              save: p.length >= 19 ? pdSpecName(PDSPEC_SAVES, p[17]) : null, seen: p.length >= 19 ? p[18] : null,
+             chained: p.length >= 20 ? !!(p[19] & 1) : null,   // byte 19: the charger test's Then PD Spec started this run
+             chain: p.length >= 20 ? pdSpecName(PDSPEC_CHAIN, p[19] >> 1 & 7) : null,   // bits1-3: what the last charger test's Then PD Spec did
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };
   }
   function i32(b, i) { return rd32(b, i) | 0; }
@@ -14055,6 +14062,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { k: "test_level", label: "Test level", tail: setTail("test_level") },
       { k: "legacy_units", label: "Huawei/Samsung", tail: setTail("legacy_units") },
       { k: "sweep_resolution", label: "Sweep step", tail: setTail("sweep_resolution") },
+      { k: "spec_after", label: "Then PD Spec", tail: setSpecTail() },
       { k: "long_back", label: "Long Back", tail: setTail("long_back") },
       { k: "home_boxes", label: "Home boxes", tail: s ? String(boxes) : setTail("home_box_1") },
       { k: "display", label: "Display", tail: dimT },
@@ -14064,9 +14072,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { web: true, k: "poll", label: "Poll rate", tail: S.poll + " ms" },
       { web: true, k: "log", label: "Firmware log", tail: st ? st.log_on ? "On" : "Off" : "n/a" },
       { web: true, k: "lease", label: "Page lease", tail: S.lease ? S.lease.armed ? "on" : "off" : "n/a" }];
-    var shot = setRow("screenshot");
-    return rows.filter(function (r) { return r.k !== "screenshot" || !shot || shot.present; });
+    var shot = setRow("screenshot"), spa = setRow("spec_after");
+    return rows.filter(function (r) { return (r.k !== "screenshot" || !shot || shot.present) && (r.k !== "spec_after" || !s || (spa && spa.present)); });
   }
+  // Then PD Spec acts only with Test level Deep, as on the K2: "Deep only" under another level (the stored value stays).
+  function setSpecTail() { var tl = setRow("test_level"); return tl && tl.value !== 2 ? "Deep only" : setTail("spec_after"); }
   // One row's choices as a pick list; the armed USB mode (NEED_CONFIRM answered) reads CONFIRM until the second press.
   function setPickHtml(key, title, sub, tails) {
     var d = setDef(key), r = setRow(key), arm = setArmed(), b = K.settings && K.settings.build;
@@ -14088,6 +14098,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var SET_PICK_TAILS = {
     smoothing: ["raw readings", "light calming", "balanced", "steady, slower"],
     test_level: ["each advertised voltage", "what the charger offers", "sweeps, accuracy"],
+    spec_after: ["charger test only", "PD Spec after a complete Deep test"],
     sweep_resolution: ["every 100mV, PPS and AVS", "every 200mV, quickest", "100mV, 20mV in phone zones", "every 20mV on PPS, slowest"],
     autorotate: ["follows gravity", "fixed", "fixed", "fixed", "fixed"]
   };
@@ -14136,6 +14147,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
              : diff ? '<div class="k-hint">Replug to apply</div>' : "");
     }
     if (k === "autorotate") return setPickHtml("autorotate", "Autorotate", "OK picks", SET_PICK_TAILS.autorotate);
+    if (k === "spec_after" && setSpecTail() === "Deep only")
+      return KK.secHtml("Then PD Spec", "Deep only", '<div class="k-hint">Set Test level to Deep to use it. Stored: ' + KK.esc(setTail("spec_after")) + "</div>");
     return setPickHtml(k, cur.label, "OK picks", SET_PICK_TAILS[k]);
   }
   function paintSettings() {
@@ -14149,6 +14162,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var SET_NOTES = { usb_link: "Applies at the next replug", autorotate: "Follows gravity or stays fixed", rotate_buttons: "Keys follow the display",
                     screenshot: "Remote and web capture", smoothing: "How much the readings calm", wake_port: "Idle Rd on a sleeping port",
                     test_level: "What a charger test runs", legacy_units: "FCP, SCP, AFC in the test", sweep_resolution: "The deep sweeps' step",
+                    spec_after: "PD Spec after a Deep test",
                     long_back: "Where Long Back jumps", home_boxes: "Configure 3 Home info boxes", display: "Brightness, dim, screen off",
                     state: "meter, USB, FUSB302, MCU", boot: "This boot's record", poll: "How often this page asks",
                     log: "The firmware log in the Log page", lease: "The K2 goes back to 5 V when the page stops asking" };
@@ -14603,7 +14617,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var CT_ACTIVE = ["baseline", "requesting", "holding", "releasing", "detach charger", "initializing...", "svooc ceiling", "pd spec"];
   var CT = { phase: "setup", meta: null, view: null, noView: false, rows: [], rowsFor: "", fetchKey: "", queue: [], sig: "",
              cancelling: false, busy: false, quiet: 0, runId: 0, startedAt: 0, cancelled: false, savedLoaded: false, plan: null,
-             spec: null, depth: 0, depthDraft: false, sweepDraft: false, pickKey: "" };   // spec: the Deep run's PD spec section, read once the run is over (it joins the grid below the unit rows)
+             spec: null, depth: 0, depthDraft: false, sweepDraft: false, specDraft: false, pickKey: "" };   // spec: the Deep run's PD spec section, read once the run is over (it joins the grid below the unit rows)
   var CT_DEPTHS = {
     "1": { label: "Light", note: "Checks what charger offers (VBUS stays at 5 V)" },
     "0": { label: "Medium", note: "Tests each advertised voltage" },
@@ -14621,14 +14635,21 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var tl = setRow("test_level"), sr = setRow("sweep_resolution"), now = tl ? (CT_DEPTHS[String(tl.value)] || { label: String(tl.value) }).label : "";
     var so = sr ? $("ctr-sweep").querySelector('option[value="' + sr.value + '"]') : null;
     if (now && CT.depth === 2 && so) now += ", " + so.textContent;
-    put("ctr-depth-note", d.note + (now ? " · K2 now: " + now + (CT.depthDraft || CT.sweepDraft ? " (START writes yours)" : "") : ""));
+    put("ctr-depth-note", d.note + (now ? " · K2 now: " + now + (CT.depthDraft || CT.sweepDraft || CT.specDraft ? " (START writes yours)" : "") : ""));
     $("ctr-sweep-row").hidden = CT.depth !== 2;
+    // Then PD Spec (setting spec_after): shown when the K2 has the row; only a Deep run chains, so it is dim otherwise (the stored value stays)
+    var sa = setRow("spec_after"), deep = CT.depth === 2;
+    $("ctr-spec-row").hidden = !(sa && sa.present);
+    $("ctr-spec").disabled = !deep;
+    put("ctr-spec-note", deep ? "After a complete test, PD Spec runs on the same charger; both are kept on its card" : "Deep only");
   }
   // Depth and Sweep step are a draft of this form: they follow the K2's settings until the user picks, and START writes them.
   function ctSyncSettings() {
     var tl = setRow("test_level"), sr = setRow("sweep_resolution");
     if (tl && !CT.depthDraft) CT.depth = tl.value;
     if (sr && !CT.sweepDraft) $("ctr-sweep").value = String(sr.value);
+    var sa = setRow("spec_after");
+    if (sa && !CT.specDraft) $("ctr-spec").checked = !!sa.value;
     ctPaintDepth();
   }
   function ctApplyPreset(key) {
@@ -14660,6 +14681,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   });
   ctPaintDepth();
   $("ctr-sweep").onchange = function () { CT.sweepDraft = true; ctPaintDepth(); };   // a draft: START writes it
+  $("ctr-spec").onchange = function () { CT.specDraft = true; ctPaintDepth(); };    // a draft too
   $("ctr-tests").onchange = function () { ctApplyPreset($("ctr-tests").value); };
   $("ctr-all").onclick = function () { ctUnitBoxes().forEach(function (b) { b.disabled = false; b.checked = true; }); ctSyncPresetFromUnits(); };
   $("ctr-none").onclick = function () { ctUnitBoxes().forEach(function (b) { b.disabled = false; b.checked = false; }); ctSyncPresetFromUnits(); };
@@ -14704,6 +14726,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return { preset: preset, presetLabel: $("ctr-tests").selectedOptions[0].textContent,
              depth: CT.depth, depthLabel: d.label + " — " + d.note, sweep: Number($("ctr-sweep").value),
              sweepLabel: $("ctr-sweep").selectedOptions[0].textContent, keep: keep,
+             spec: !$("ctr-spec-row").hidden && $("ctr-spec").checked, specShown: !$("ctr-spec-row").hidden,
              units: units, all: units.length === P.TEST_DEFAULT_UNITS.length, allTests: !keep,
              cable: { kind: c[0], seq: c[1] ? Number(c[1]) : 0 }, cableText: $("ctr-cable").selectedOptions[0].textContent };
   }
@@ -14715,6 +14738,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       ["Depth", ch.depthLabel, false]
     ];
     if (ch.depth === 2) rows.push(["Sweep step", ch.sweepLabel, false]);
+    if (ch.depth === 2 && ch.specShown) rows.push(["Then PD Spec", ch.spec ? "on: runs after a complete test" : "off", false]);
     rows.push(["Preset", ch.presetLabel, false]);
     rows.push(["Units", ch.keep ? "kept on the K2" : ch.all ? "all, in the K2's default order" : ch.units.map(unitLabel).join(", "), false]);
     rows.push(["Cable identity", ch.cableText, false]);
@@ -14783,7 +14807,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         try { K.settings = await k2.settingsSet("sweep_resolution", ch.sweep); }
         catch (e) { if (!(e instanceof P.RemoteError) || e.status !== P.STATUS.UNKNOWN_CMD) throw e; }
       }
-      CT.depthDraft = CT.sweepDraft = false;   // written (or already the K2's): the form follows the K2 again
+      var sa = setRow("spec_after");   // Then PD Spec: written with a Deep run only (it acts only then; the stored value stays otherwise)
+      if (K.setOk !== false && sa && sa.present && ch.depth === 2 && !!sa.value !== ch.spec) {
+        try { K.settings = await k2.settingsSet("spec_after", ch.spec ? 1 : 0); }
+        catch (e) { if (!(e instanceof P.RemoteError) || e.status !== P.STATUS.UNKNOWN_CMD) throw e; }
+      }
+      CT.depthDraft = CT.sweepDraft = CT.specDraft = false;   // written (or already the K2's): the form follows the K2 again
       var r = await k2.chargerTestRun({ units: ch.keep ? undefined : ch.all ? [] : ch.units, cable: ch.cable, allTests: ch.allTests, confirm: true,
         onStep: function (s) { if (S.gen === gen && s.view) ctStartingView(s.view); },
         onListWarning: function (t) {   // the confirmed START goes past it: the page says so and logs it
@@ -15021,6 +15050,36 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     $("ctr-progress").max = r.total || 1; $("ctr-progress").value = r.state === "done" ? r.total : r.current;
     kv($("ctr-now"), []);
     logAppend("[web] charger test: run #" + r.run_id + " " + how + ", " + words.replace(/ · /g, " / "), true);
+    var sa = setRow("spec_after");
+    var sel = r.selection || (CT.meta && CT.meta.selection) || {};
+    if (r.state === "done" && sa && sa.present && sa.value && sel.run_level === "deep") await ctFollowSpec(k2, gen, box);
+  }
+  // Then PD Spec: the K2 starts PD Spec on the same charger once the card is stored. The PD Spec status carries the chain's outcome
+  // (chain: pending while the card is stored, then started / skipped / refused / cancelled); the page follows it, a started chain until
+  // its run is going (a START that re-attaches waits for the charger first), then the PD Spec page takes over. Bounded at 5 minutes.
+  var CT_CHAIN_SAYS = { skipped: "skipped (the K2 log says why)", refused: "the K2 refused to start it", cancelled: "cancelled: the charger's list changed since its card's last run" };
+  async function ctFollowSpec(k2, gen, box) {
+    var t0 = Date.now(), why = "no answer from the K2 in 5 minutes (the K2 log says why)";
+    while (Date.now() - t0 < 300000) {
+      var st = null;
+      try { st = await k2.pdSpecStatus(); }
+      catch (e) { if (!(e instanceof P.FrameError || e instanceof P.RemoteTimeout || e instanceof P.RemoteError)) throw e; }
+      if (S.gen !== gen) return;
+      var ch = st && st.chain;
+      if (ch === "started" && (st.state === "running" || st.state === "finished")) {
+        K.spStatus = st; K.spBlob = null; K.spTry = false; S.due.spec = 0;
+        var line = el("div", "PD Spec runs on the same charger: ", "mono"), a2 = el("a", "PD Spec page");
+        a2.href = "#spec"; line.appendChild(a2); box.appendChild(line);
+        logAppend("[web] charger test: PD Spec chained, following it", true);
+        if (S.route === "test") location.hash = "#spec";
+        return;
+      }
+      if (ch === "started" && st.state === "idle") { why = "stopped on the K2 before its run began" + (st.start !== "ok" ? " (" + st.start + ")" : ""); break; }
+      if (CT_CHAIN_SAYS[ch]) { why = CT_CHAIN_SAYS[ch] + (ch === "refused" && st.start !== "ok" ? " (" + st.start + ")" : ""); break; }
+      await sleep(1000);
+    }
+    box.appendChild(el("div", "Then PD Spec: " + why + ".", "mono"));
+    logAppend("[web] charger test: Then PD Spec " + why, true);
   }
   function ctReset() {
     CT.meta = CT.view = CT.plan = null; CT.noView = false; CT.busy = false; CT.quiet = 0;

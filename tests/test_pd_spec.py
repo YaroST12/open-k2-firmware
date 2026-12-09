@@ -474,6 +474,19 @@ class Reboot(unittest.TestCase):
         p[2] = 2
         self.assertEqual(kr.decode_pdspec_status(bytes(p))["state"], "idle")
 
+    def test_status_chain_byte(self):
+        st = kr.decode_pdspec_status(bytes(19))
+        self.assertEqual((st["chained"], st["chain"]), (None, None))   # older firmware: no byte 19
+        p = bytearray(20)
+        p[19] = 1 | 2 << 1
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual((st["chained"], st["chain"]), (True, "started"))
+        self.assertIn("started by the charger test", kr.render_pdspec({"pdspec": st}))
+        p[19] = 5 << 1
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual((st["chained"], st["chain"]), (False, "cancelled"))
+        self.assertIn("Then PD Spec cancelled", kr.render_pdspec({"pdspec": st}))
+
     def test_status_save_byte(self):
         p = bytearray(17)
         self.assertIsNone(kr.decode_pdspec_status(bytes(p))["save"])   # older firmware: 17 bytes

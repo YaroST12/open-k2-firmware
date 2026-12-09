@@ -138,6 +138,10 @@ inline constexpr std::size_t kPageArenaBytes = kLongestChain;
 #if K2_LOOPPROBE
 static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, ConnectionPage, LoopProbePage, SharePage>(), "charger test + loop probe card");
 #endif
+#if K2_PDSPEC
+// Then PD Spec pushes the PD Spec page over the charger test's Results (its "Last result" may open Cards on top).
+static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, PdSpecPage, CardsPage>(), "charger test + Then PD Spec");
+#endif
 #if K2_TWIN
 static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, ConnectionPage, TwinPage>(), "charger test + twins");
 static_assert(kPageArenaBytes >= arena_bytes<DetailPage, ConnectionPage, TwinPage>(), "detail + twins");

@@ -840,9 +840,10 @@ var K2Proto = (function () {
     { key: "dim_after", label: "Dim after", kind: "list", min: 0, max: 300,
       choices: [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]] },
     { key: "screen_off", label: "Screen off", kind: "list", min: 0, max: 1800,
-      choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] }
+      choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] },
+    { key: "spec_after", label: "Then PD Spec", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF }   // Deep runs only
   ];
-  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4 };
+  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4, pdspec: 8 };
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
   var LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                             "busy, retry", "no active link"];
@@ -869,11 +870,11 @@ var K2Proto = (function () {
     for (var i = 0; i < n && i < SETTINGS.length; i++) {
       var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
       rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
-                  present: s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot) });
+                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) });
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),
-                      webusb: !!(build & SETTINGS_BUILD.webusb) } };
+                      webusb: !!(build & SETTINGS_BUILD.webusb), pdspec: !!(build & SETTINGS_BUILD.pdspec) } };
   }
   function settingsSetBytes(key, value, confirm) {
     var i = -1;
@@ -2308,6 +2309,7 @@ var K2Proto = (function () {
   // Names in the order of include/k2/pdspec/engine.hpp and result.hpp (tests/test_k2tools.mjs reads both headers and compares).
   var PDSPEC_STATES = ["idle", "running", "finished"];
   var PDSPEC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial"];   // status byte 17 (PdSpecSession::kSave*)
+  var PDSPEC_CHAIN = ["none", "pending", "started", "skipped", "refused", "cancelled"];   // status byte 19 bits1-3 (PdSpecSession::kChain*)
   var PDSPEC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list", "cable not presented"];
   var PDSPEC_CABLE_WHY = ["", "inline", "contract", "busy", "pinned-rd", "vconn", "line", "not presented"];   // status flags bits4-6
   var PDSPEC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
@@ -2423,6 +2425,8 @@ var K2Proto = (function () {
              save_failed: !!(p[10] & 0x80),   // bit7: the finished run was not saved whole to its card
              // bytes 17.. (newer firmware): what became of the run on its card, and for "same" how often that outcome was seen
              save: p.length >= 19 ? pdSpecName(PDSPEC_SAVES, p[17]) : null, seen: p.length >= 19 ? p[18] : null,
+             chained: p.length >= 20 ? !!(p[19] & 1) : null,   // byte 19: the charger test's Then PD Spec started this run
+             chain: p.length >= 20 ? pdSpecName(PDSPEC_CHAIN, p[19] >> 1 & 7) : null,   // bits1-3: what the last charger test's Then PD Spec did
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };
   }
   function i32(b, i) { return rd32(b, i) | 0; }

@@ -938,6 +938,10 @@
   "941": "[PDSPEC] run file save gave up\n",
   "942": "[CARD] spec run no=%u seen=%u -> %d\n",
   "943": "[PDSPEC] same as saved run no=%u seen=%u\n",
-  "944": "[PDSPEC] full run not kept: card %u has no charger test\n"
+  "944": "[PDSPEC] full run not kept: card %u has no charger test\n",
+  "945": "[CT] then PD Spec skipped: %s\n",
+  "946": "[CT] then PD Spec refused: start %u\n",
+  "947": "[CT] then PD Spec started: card %u\n",
+  "948": "[CT] then PD Spec cancelled: list changed\n"
  }
 }

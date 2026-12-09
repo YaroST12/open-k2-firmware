@@ -38,6 +38,9 @@ bool write_pref(Ui& ui, Id id, std::uint16_t v) {
         uiprefs::legacy_units_shown = on;
         ui.charger_test_legacy_changed();
         break;
+    case Id::SpecAfter:   // stored whatever the level: it takes effect with a Deep run
+        p.spec_after = on;
+        break;
     default:   // Id::SweepRes
         p.sweep_depth = static_cast<std::uint8_t>(v);
         if (!ui.charger_test_busy()) ui.charger_test_set_sweep_depth(p.sweep_depth);
@@ -66,6 +69,7 @@ setwire::Values read(const Ui& ui) {
     s.v[at(Id::Brightness)] = c.brightness;
     s.v[at(Id::DimAfter)] = c.dim_after_s;
     s.v[at(Id::ScreenOff)] = c.off_after_s;
+    s.v[at(Id::SpecAfter)] = setwire::present(Id::SpecAfter) && p.spec_after ? 1 : 0;
     return s;
 }
 

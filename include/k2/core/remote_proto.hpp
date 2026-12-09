@@ -1416,6 +1416,7 @@ struct PdSpecInfo {
     uint16_t blob_len = 0;              // bytes the read op serves
     uint8_t save = 0;                   // the finished run on its card (PdSpecSession::kSave*)
     uint8_t seen = 0;                   // save 3 (same as saved): how often its outcome was seen
+    uint8_t chained = 0;                // bit0: the charger test's Then PD Spec started this run
 };
 struct PdSpecSeen {                     // op 5: a saved run's repeat count and last repeat, and the K2's now
     uint16_t no = 0, times = 0, boots = 0;

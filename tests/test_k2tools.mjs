@@ -168,6 +168,13 @@ test("pdspec: the 17-byte status block", () => {
   assert.equal(P.decodePdSpecStatus(Uint8Array.from([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0])).state, "running");
   // flags 6 (waiting + held) on an idle block: the START is held at the list warning
   assert.equal(P.decodePdSpecStatus(Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0])).state, "listwarn");
+  // byte 19 (newer firmware): bit0 chained, bits1-3 the charger test's Then PD Spec outcome; null on a 19-byte block
+  const old = P.decodePdSpecStatus(new Uint8Array(19));
+  assert.deepEqual([old.chained, old.chain], [null, null]);
+  const ch = new Uint8Array(20); ch[19] = 1 | 2 << 1;
+  assert.deepEqual([P.decodePdSpecStatus(ch).chained, P.decodePdSpecStatus(ch).chain], [true, "started"]);
+  ch[19] = 5 << 1;
+  assert.deepEqual([P.decodePdSpecStatus(ch).chained, P.decodePdSpecStatus(ch).chain], [false, "cancelled"]);
 });
 
 test("pdspec: start needs confirm, sends op families flags; stop and status are single ops", async () => {

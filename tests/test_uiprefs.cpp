@@ -339,6 +339,29 @@ void test_legacy_units_bit() {
 }
 }  // namespace
 
+// Charger test settings > Then PD Spec: byte 10 bit 4, so turning it on writes the 11-byte record; older firmware masks byte 10 to
+// its low nibble (the third Home box) and older records read Off.
+void test_spec_after_bit() {
+    using uiprefs::Prefs;
+    CHECK_EQ(Prefs{}.spec_after, false);
+    CHECK_EQ(uiprefs::record_len(Prefs{.spec_after = true}), 11u);
+    const auto r = uiprefs::encode_ext(Prefs{.spec_after = true});
+    CHECK_EQ(r[10], uiprefs::kDefaultHomeBoxes[2] | 0x10);
+    CHECK_EQ(uiprefs::decode(r).spec_after, true);
+    CHECK_EQ(uiprefs::decode(r).home_boxes == uiprefs::kDefaultHomeBoxes, 1);   // the bit is not a box
+    const Prefs both{.long_back = 3, .sweep_depth = 3, .home_boxes = {3, 4, 5}, .spec_after = true};
+    CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(both)) == both, 1);
+    CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(Prefs{.home_boxes = {3, 4, 5}})).spec_after, false);
+    const std::array<std::uint8_t, 8> old8{'K', '2', 'U', 'P', 0, 0xFF, 0, 0};
+    CHECK_EQ(uiprefs::decode(old8).spec_after, false);
+    const auto r9 = uiprefs::encode_ext(Prefs{.long_back = 2});
+    CHECK_EQ(uiprefs::decode(std::span<const std::uint8_t>(r9.data(), 9)).spec_after, false);
+    Vol v;
+    CHECK_EQ(uiprefs::save(v.f, Prefs{.spec_after = true}) == true, 1);
+    CHECK_EQ(uiprefs::load(v.f).spec_after, true);
+    CHECK_EQ(uiprefs::save(v.f, Prefs{}) == true, 1);
+    CHECK_EQ(uiprefs::load(v.f).spec_after, false);
+}
 int main() {
     test_blank_is_default();
     test_save_and_reload();
@@ -354,5 +377,6 @@ int main() {
     test_long_back_byte();
     test_sweep_depth_bits();
     test_legacy_units_bit();
+    test_spec_after_bit();
     return test_report("test_uiprefs");
 }

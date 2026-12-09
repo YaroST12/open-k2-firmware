@@ -527,6 +527,9 @@ private:
     void abandon_run();
     void capture_identity();   // charger fingerprint, VID/PID and rated power, taken while the source caps are live
     void save_card();          // report card of a Done run; delta against the charger's earlier card
+    void chain_decide();       // Then PD Spec: a finished run that chains arms spec_chain_, any other is logged as skipped
+    [[gnu::noinline]] void chain_spec(uint32_t now);   // the card is stored: PD Spec starts on the same charger, its page opens
+    void chain_watch(uint32_t now);    // the chained START until it runs: cancelled at a list warning = back to the Results + toast
     [[gnu::noinline]] void save_card_store(std::span<const uint8_t> blk, bool first = false);   // first: capture the provenance record (a retry reuses it)   // save_card's tail: the previous card, the write (with the Deep block) and the delta, on its own frame
     UiContext& ctx_;
     ChargerTestPage* view_ K2_BSS_INIT(nullptr);   // the painted half while it exists
@@ -608,6 +611,7 @@ private:
     // The save found the scratch arena held: poll() retries with card_ and the share buffer's first card_retry_blk_ bytes.
     bool card_retry_ K2_BSS_INIT(false);
     uint16_t card_retry_blk_ K2_BSS_INIT(0);
+    bool spec_chain_ K2_BSS_INIT(false), chain_live_ K2_BSS_INIT(false);   // Then PD Spec is due once the card save settles (card first: the run file needs it)
     char card_name_[24];       // saved card name of this run, the Results heading
     char mfr_[13];             // Manufacturer_Info name from the source probe, only used to name the card
     // The run's Discover Identity record (list_tag.hpp kSideIdent: outcome, the ACK's VDOs), saved with the card's list sidecar.
@@ -1385,7 +1389,12 @@ private:
 // window (kit::paint_help) that explains the focused row's shown value. Lab runs/ui-ct-settings (user 2026-12-05).
 class CtSettingsPage final : public PageBase {
 public:
+    // SpecAfter ("Then PD Spec") only with PD Spec built in; it acts only while Test level is Deep (else dim, "Deep only").
+#if K2_PDSPEC
+    enum class Row : uint8_t { Level, Sweep, SpecAfter, Units, Wake, Count };
+#else
     enum class Row : uint8_t { Level, Sweep, Units, Wake, Count };
+#endif
     static constexpr int kRows = static_cast<int>(Row::Count);
     explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup, Icon::Bolt) {}
     void enter() override;
@@ -1404,6 +1413,7 @@ public:
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     Row row() const { return static_cast<Row>(sel_); }
+    bool deep() const;                    // the shown Test level is Deep (Then PD Spec acts only then)
     int value_index() const;              // the shown value's place in the row's -/+ order
     int value_count() const;
     void step(int dir);                   // one -/+ step, applied at once (RAM only)

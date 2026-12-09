@@ -6933,6 +6933,64 @@ static void test_view_carries_the_wait_and_the_run() {
     }
 }
 
+// Then PD Spec: a complete Deep run with the toggle on starts PD Spec (every family) on the same charger once the card is stored,
+// marked chained, and opens its page over the Results; Back there stops only PD Spec, a second Back comes back to the Results and
+// the card. Toggle off, or a Medium run: nothing starts.
+static uint32_t vivo_run(Ui& ui, ct::Level level, void (*at_end)() = nullptr) {
+    open(ui); only_vivo_review(ui);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(level)), true);   // after the pick: only_vivo_review counts the Medium draft's bits
+    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(level));
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    if (at_end) at_end();   // between the run's end and the chained START (the next tick)
+    for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+    return t;
+}
+static void test_then_pd_spec_chains_after_a_complete_deep_run() {
+    { // on, Deep: chained after the card, PD Spec page over the Results
+        fixture(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; uint32_t t = vivo_run(ui, ct::Level::Deep);
+        const auto v = ui.charger_test_view();
+        CHECK_EQ(v.card_no != 0, true);
+        CHECK_EQ(ui.pd_spec().chained(), true);
+        CHECK_EQ(ui.pd_spec().active(), true);
+        CHECK_EQ(ui.pd_spec().status(t).chained, 1 | PdSpecSession::kChainStarted << 1);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, true);
+        CHECK_EQ(ui.page() == Page::ChargerTest, true);   // the Results stay under it
+        for (int i = 0; i < 100 && !ui.pd_spec().running(); i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().running(), true);   // a run, not a wait or a list hold
+        CHECK_EQ(ui.pd_spec_page() != nullptr && ui.pd_spec_page()->stage() == PdSpecPage::Stage::Running, true);
+        press(ui, Button::Back, t);   // Stop: PD Spec only
+        for (int i = 0; i < 50 && ui.pd_spec().active(); i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().active(), false);
+        // the page's own Back path: the stopped run's Results, Review, then the page closes
+        CHECK_EQ(ui.pd_spec_page() != nullptr && ui.pd_spec_page()->stage() == PdSpecPage::Stage::Results, true);
+        for (int i = 0; i < 2; i++) {
+            press(ui, Button::Back, t); t += 100;
+            for (int k = 0; k < 5; k++, t += 100) ui.tick(t);
+        }
+        CHECK_EQ(ui.menu() == Menu::Count, true);
+        CHECK_EQ(ui.page() == Page::ChargerTest, true);
+        CHECK_EQ(ui.charger_test_view().card_no, v.card_no);   // the charger test's card stays
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+    }
+    { // off: no chain
+        fixture(); g_stub.fc_answers = false; g_stub.prefs.spec_after = false;
+        Ui ui; const uint32_t t = vivo_run(ui, ct::Level::Deep);
+        CHECK_EQ(ui.pd_spec().active(), false); CHECK_EQ(ui.pd_spec().status(t).chained, 0);   // nothing due, nothing said
+        CHECK_EQ(ui.menu() == Menu::PdSpec, false);
+    }
+    { // on, Medium: skipped (not Deep)
+        fixture(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; const uint32_t t = vivo_run(ui, ct::Level::Medium);
+        CHECK_EQ(ui.pd_spec().active(), false);
+        CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainSkipped << 1);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, false);
+    }
+}
+
 // ---- remote START / CANCEL (Cmd::ChargerTest [4, flags] / [5]): the device's own START after its confirmation, and its own stop ----
 using RemoteStart = ChargerTestSession::RemoteStart;
 using Stopped = ChargerTestSession::Stopped;
@@ -7833,9 +7891,9 @@ static void test_settings_row_round_trip_repaints_the_tests_list() {
     top(ui); move(ui, kSettingsRow); settle(ui);
     press(ui, Button::Ok); settle(ui);
     CHECK_EQ(ui.menu() == Menu::CtSettings, true);
-    press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
+    press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
     CHECK_EQ(uiprefs::legacy_units_shown, false);
-    press(ui, Button::Minus); press(ui, Button::Minus);
+    press(ui, Button::Minus); press(ui, Button::Minus); press(ui, Button::Minus);
     press(ui, Button::Ok); press(ui, Button::Plus); press(ui, Button::Ok);    // Test level: Deep
     press(ui, Button::Back); settle(ui);
     CHECK_EQ(ui.menu() == Menu::Count, true);
@@ -8063,6 +8121,79 @@ static void test_start_warns_when_the_list_changed() {
     set_pdos(2250);
     t = remote_go(ui, t + 100);
     CHECK_EQ(ui.charger_test_stage(), kListWarnStage);   // the card's last list is the 3 A one's successor: 2.25 A listed again warns after 3 A
+}
+// The chained PD Spec presents the identity the charger test ran with, whatever the PD Spec page's pick: a run with no spoof
+// starts on the real cable at once (no re-attach), a run with the EPR built-in presents it again (the warm re-attach) and runs.
+static void test_then_pd_spec_presents_the_runs_identity() {
+    { // Off run, the page's pick EPR: no re-attach, the run's real cable
+        fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; ui.pd_spec().set_cable(pdspec::kPickEpr); CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+        uint32_t t = vivo_run(ui, ct::Level::Deep);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        for (int i = 0; i < 100 && !ui.pd_spec().running(); i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().running(), true);
+        CHECK_EQ(ui.pd_spec().status(t).flags & 8u, 0u);   // no re-attach
+        CHECK_EQ(ui.pd_spec().cable_pick(), pdspec::kPickEpr);   // the page's own pick stays the user's
+    }
+    { // EPR built-in run, the page's pick Off: the run's identity is presented again through the warm re-attach
+        rd_fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; ui.pd_spec().set_cable(pdspec::kPickOff); CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+        open(ui); only_vivo_review(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
+        uint32_t t = g_wait_end + 100;
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        CHECK_EQ(ui.charger_test_view().card_no != 0, true);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        CHECK_EQ(ui.pd_spec().chained(), true);
+        CHECK_EQ(ui.pd_spec().status(t).flags & 8u, 8u);   // re-attached to present the run's identity
+        for (int i = 0; i < 300 && !ui.pd_spec().running(); i++, t += 100) { fusb302::service(); ui.tick(t); }
+        CHECK_EQ(ui.pd_spec().running(), true);
+        CHECK_EQ(ui.pd_spec().chained(), true);   // the wait kept the chain
+        CHECK_EQ(ui.pd_spec().status(t).chained & 1u, 1u);
+    }
+    { // EPR built-in run on a known charger whose list changes before the chained START: the warm wait ends at the list check,
+      // the chain is cancelled there, the PD Spec page closes and the Results say so
+        rd_fixture(); stub_cards_reset(); known_charger(); set_pdos(3000); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+        open(ui); only_vivo_review(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
+        uint32_t t = g_wait_end + 100;
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        set_pdos(2250);
+        for (int i = 0; i < 3; i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, true);   // the PD Spec page waits for the re-attached charger
+        for (int i = 0; i < 300 && ui.pd_spec().active(); i++, t += 100) { fusb302::service(); ui.tick(t); }
+        ui.tick(t); t += 100; ui.tick(t);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainCancelled);
+        CHECK_EQ(ui.pd_spec().active(), false); CHECK_EQ(ui.pd_spec().running(), false);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, false);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        CHECK_EQ(std::string_view(ui.charger_test_view().message) == "PD Spec cancelled. New list", true);
+    }
+}
+// Then PD Spec on a charger whose list changed between the card and the chained START: cancelled (nobody may be there to answer the
+// warning), back on the Results with a toast, the status says cancelled.
+static void test_then_pd_spec_cancelled_when_the_list_changed() {
+    fixture(); stub_cards_reset(); known_charger(); set_pdos(3000);
+    g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+    Ui ui; CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+    const uint32_t t = vivo_run(ui, ct::Level::Deep, [] { set_pdos(2250); });
+    CHECK_EQ(ui.charger_test_view().card_no != 0, true);
+    CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainCancelled);
+    CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainCancelled << 1);
+    CHECK_EQ(ui.pd_spec().active(), false);
+    CHECK_EQ(ui.menu() == Menu::PdSpec, false);
+    CHECK_EQ(ui.charger_test_view().stage, 6);
+    CHECK_EQ(toast_says(ui) == "PD Spec cancelled. New list", true);
+    CHECK_EQ(std::string_view(ui.charger_test_view().message) == "PD Spec cancelled. New list", true);   // kept for the remote
+    { uint32_t d = t + 100; for (int i = 0; i < 30; i++, d += 20) ui.tick(d); }   // the Results repaint whole under the toast
+    dump_screen("ct_spec_chain_cancelled");   // K2_DUMP render: the Results with the cancel toast
 }
 // No identity at all, no stable id: nothing to compare against, so a changed list does not warn (the card is told apart by its list alone).
 static void test_start_does_not_warn_without_a_known_charger() {
@@ -8491,6 +8622,7 @@ int main() {
     test_hidden_legacy_default_run_has_no_legacy_rows();
     test_view_says_what_the_wizard_shows();
     test_view_carries_the_wait_and_the_run();
+    test_then_pd_spec_chains_after_a_complete_deep_run();
     test_waiting_plus_minus_do_nothing();
     test_waiting_footer_says_how_to_wake();
     test_waiting_names_the_line_being_tried();
@@ -8694,7 +8826,7 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 140);
         CHECK_STR(c.name, "XIAOMI 140W");
     }
-    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
+    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_then_pd_spec_cancelled_when_the_list_changed(); test_then_pd_spec_presents_the_runs_identity(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
     test_card_keeps_the_charger_identity();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();
