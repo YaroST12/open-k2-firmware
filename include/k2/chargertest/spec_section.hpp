@@ -220,7 +220,7 @@ namespace detail {
 constexpr void rejudge_words(Result& r) {
     const Cell& o = r.cells[kCellsV2 - 1];   // the PdoOrder cell: unmeasured, the revision is not known and the cells stay as kept
     if (!o.measured() || !o.detailed()) return;
-    const sc::Claim claim = sc::claim_of(o.b, o.lo, 0);   // no header kept: claimed by the Revision only
+    const sc::Claim claim = sc::claim_of(o.b, o.lo, 0);   // the Revision, else the header's claim in lo (runs since the claim)
     for (std::size_t i = kCellsV1; i < kCells; ++i) rejudge(kOrder[i], r.cells[i], claim);
 }
 }  // namespace detail

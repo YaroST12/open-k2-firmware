@@ -2740,7 +2740,7 @@ var K2Proto = (function () {
         var d = PDSPEC_CHECKS.filter(function (x) { return x.key === key; })[0], t;
         if (key === "pdo_order") t = pdSpecOrderText(b);
         else if (b === (v & -v)) t = pdSpecCapsText(key, b, c.b);
-        else { var w = PDSPEC_CAPS_WORDS.filter(function (x) { return x[0] === key && x[1] === b; })[0]; t = w ? w[3].replace(/# ?/, "").trim() : "?"; }
+        else { var w = PDSPEC_CAPS_WORDS.filter(function (x) { return x[0] === key && x[1] === b; })[0]; t = w ? w[3].replace("#", "?" + (w[2] || "")) : "?"; }   // its value is the lowest bit's: the unit only
         out.first = (d ? d.label : key) + ": " + t;
       }
     });
@@ -3165,7 +3165,7 @@ var K2Proto = (function () {
     var end = CT_SPEC_ENDS[b[0]], why = null;
     if (end === "cancelled" || end === "fault") why = name(PDSPEC_STOPS, b[1]);
     else if (end === "refused") why = name(PDSPEC_STARTS, b[1]);
-    var orderB = null;
+    var orderB = null, orderLo = 0;
     var cells = CT_SPEC_ORDER.map(function (key, i) {
       var d = PDSPEC_CHECKS.filter(function (c) { return c.key === key; })[0], o = 3 + 4 * i, code = b[o];
       var verdict = PDSPEC_VERDICTS[code & 7], skip = (code >> 3) & 15, raw = s16(b, o + 2);
@@ -3179,11 +3179,11 @@ var K2Proto = (function () {
         var x = ctSpecDetail(d, measured, detail, i);
         cell.count = x.count; cell.limit = x.limit; cell.limit_text = x.limit_text; cell.at_text = x.at_text;
         if (PDSPEC_CAPS_KEYS[key] && x.count) cell.value_text = pdSpecCellText(key, d.unit, value, x.b);   // the want rides in b
-        if (key === "pdo_order" && measured && x.count) orderB = x.b || 0;
+        if (key === "pdo_order" && measured && x.count) { orderB = x.b || 0; orderLo = x.limit[0]; }
       }
       return cell;
     });
-    if (detail && orderB !== null) pdSpecRejudge(cells, pdSpecClaimOf(orderB, 0, 0), "value", "count");   // no header kept   // the word cells at today's rule tables, as the K2 reads them
+    if (detail && orderB !== null) pdSpecRejudge(cells, pdSpecClaimOf(orderB, orderLo, 0), "value", "count");   // the header's claim in lo since the claim   // the word cells at today's rule tables, as the K2 reads them
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0, pending: 0 };
     cells.forEach(function (c) { tally[c.verdict]++; });
     return { end: end, why: why, unconfirmed: !!(b[2] & 1), tally: tally, cells: cells,

@@ -85,6 +85,9 @@ test("pdspec: the word verdicts are the engine's (word_verdicts.tsv, written by 
   assert.equal(cells[1].verdict, "fail");
   const s = P.pdSpecClaimSum(cells, P.pdSpecClaim(cells, 0x30));
   assert.equal(s.text, "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: no ?V fixed");
+  // a Revision answer that disagrees with the header: the answer is the claim, and the line says so
+  cells[0].b = 0x31; cells[0].lo = 0x20;
+  assert.equal(P.pdSpecClaimSum(cells, P.pdSpecClaim(cells, 0x20)).head, "Claims R3.1 (Revision; header says R2.0)");
 });
 
 test("pdspec: the claim line is the K2's (claim_sums.tsv, written by test_spec_tool from spec_tool.hpp claim_sum)", () => {

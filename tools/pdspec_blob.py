@@ -266,7 +266,7 @@ def decode_section(b, detail=None):
     end_name = s["ends"][end]
     why_text = (_name(t["stops"], why) if end_name in ("cancelled", "fault") else
                 _name(t["starts"], why) if end_name == "refused" else None)
-    cells, order_b = [], None
+    cells, order_b, order_lo = [], None, 0
     for i, d in enumerate(s["cells"]):
         # a cell past an older record's: not measured (the firmware loads it as Skip, no data)
         code, fails, raw = struct.unpack_from("<BBh", b, SEC_HEADER + SEC_CELL * i) if i < n_wire else (t["verdicts"].index("skip") | t["skips"].index("no data") << 3, 0, 0)
@@ -283,12 +283,12 @@ def decode_section(b, detail=None):
             cell.update(_detail_of(s, t, d, measured, detail, i))
             want = cell.pop("b")
             if d["key"] == "pdo_order" and measured and cell["count"]:
-                order_b = want or 0
+                order_b, order_lo = want or 0, cell["limit"][0]
             if d["key"] in t["caps_keys"] and cell["count"]:   # a caps rule's want rides in the detail's b
                 cell["value_text"] = cell_text(d["key"], d["unit"], value, want)
         cells.append(cell)
     if detail is not None and order_b is not None:
-        rejudge(cells, claim_of(order_b, 0, 0), value="value", count="count")   # no header kept
+        rejudge(cells, claim_of(order_b, order_lo, 0), value="value", count="count")   # the header's claim in lo since the claim
     tally = {v: sum(1 for c in cells if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     return {"end": end_name, "why": why_text, "unconfirmed": bool(flags & 1), "tally": tally, "cells": cells,
             "detailed": detail is not None and any(c["count"] for c in cells)}
@@ -582,7 +582,7 @@ def claim_sum(checks, cl, value="worst", count="n"):
                         txt = caps_text(key, b, c.get("b"))
                     else:
                         w = next((w for w in t["caps_words"] if w["key"] == key and w["bit"] == b), None)
-                        txt = re.sub(r"# ?", "", w["text"], count=1).strip() if w else "?"
+                        txt = w["text"].replace("#", "?" + w["unit"], 1) if w else "?"   # its value is the lowest bit's: the unit only
                     out["first"] = f"{c.get('label', key)}: {txt}"
             b <<= 1
     rv = _rev_name(cl["code"])

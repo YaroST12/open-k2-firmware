@@ -2120,12 +2120,12 @@
     }
    ],
    "claim": {
-    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs ?A",
     "caps_judged": 2,
     "caps_skip": null,
     "code": 48,
     "disagree": false,
-    "first": "Fixed per PDP: needs",
+    "first": "Fixed per PDP: needs ?A",
     "first_bit": 2,
     "first_key": "pdp_fixed",
     "from": "header",
@@ -2133,7 +2133,7 @@
     "header": 48,
     "legacy": true,
     "missed": 1,
-    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs ?A",
     "verdict": "fail"
    },
    "end": "done",
@@ -3280,12 +3280,12 @@
     }
    ],
    "claim": {
-    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs ?A",
     "caps_judged": 2,
     "caps_skip": null,
     "code": 48,
     "disagree": false,
-    "first": "Fixed per PDP: needs",
+    "first": "Fixed per PDP: needs ?A",
     "first_bit": 2,
     "first_key": "pdp_fixed",
     "from": "header",
@@ -3293,7 +3293,7 @@
     "header": 48,
     "legacy": true,
     "missed": 1,
-    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs ?A",
     "verdict": "fail"
    },
    "end": "done",
@@ -5576,12 +5576,12 @@
     }
    ],
    "claim": {
-    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs ?A",
     "caps_judged": 2,
     "caps_skip": null,
     "code": 48,
     "disagree": false,
-    "first": "Fixed per PDP: needs",
+    "first": "Fixed per PDP: needs ?A",
     "first_bit": 2,
     "first_key": "pdp_fixed",
     "from": "header",
@@ -5589,7 +5589,7 @@
     "header": 48,
     "legacy": true,
     "missed": 1,
-    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs ?A",
     "verdict": "fail"
    },
    "end": "done",

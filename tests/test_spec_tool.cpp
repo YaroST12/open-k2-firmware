@@ -262,7 +262,35 @@ void claim_sum_fixture() {
     CHECK_COND(claim_sum(sc::claim_of(0, 0, 0), c.data()).verdict() == sc::Verdict::Skip);
 }
 
+// A run since the claim with no Revision answer: the engine's order meas keeps the header's claim in lo, through the aggregate, the
+// cell and the wire, so the record reads it back as a header claim (not legacy) whatever its revision byte says.
+void a_header_only_run_keeps_its_claim() {
+    using namespace k2::specsec;
+    for (const std::uint8_t spec_rev : {std::uint8_t{1}, std::uint8_t{2}}) {
+        std::array<sc::Agg, sc::kChecks> agg{};
+        sc::Order o;
+        o.bits = sc::kOrdEpr;
+        const std::uint8_t header = sc::header_claim(spec_rev);
+        agg[static_cast<std::size_t>(C::PdoOrder)].add(sc::def(C::PdoOrder).kind, sc::order_meas(o, k2::pd::Revision{}, header));
+        ToolResult r;
+        fill_from_aggs(r, agg, End::Done, 0, false);
+        r.meta.rev = 0x32;   // the byte disagrees: the cell's lo wins
+        ToolWire w{};
+        const std::size_t n = to_wire(r, w);
+        const sc::Claim c = claim_of(w.data(), n);
+        CHECK_EQ(int(c.code), int(header));
+        CHECK_COND(c.from == sc::ClaimFrom::Header);
+        CHECK_COND(!c.legacy);
+        ToolResult back;
+        CHECK_COND(from_wire(w.data(), n, back));
+        CHECK_EQ(int(back.cells[0].lo), int(header));
+        CHECK_EQ(int(claim_sum(c, back.cells.data()).missed), 0);   // the EPR layout is R3.1's: a note at a header claim
+        CHECK_EQ(int(claim_sum(sc::claim_of(0x32, header, 0x32), back.cells.data()).missed), 1);   // a fail on an R3.2 answer
+    }
+}
+
 int main() {
+    a_header_only_run_keeps_its_claim();
     claim_sum_fixture();
     a_stored_record_is_judged_at_the_header_claim();
     a_stored_caps_cell_is_judged_again();
