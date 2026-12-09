@@ -269,7 +269,7 @@ static void test_settings_rotation_modes() {
         for (int i = 0; i < SettingsPage::kCtRow; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6250 + i);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6255);
         CHECK_EQ(ui.menu() == Menu::CtSettings, true);
-        for (int i = 0; i < 3; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6256 + i);
+        for (int i = 0; i < 4; ++i) ui.on_button(Button::Plus, ButtonEvent::Short, 6256 + i);   // Wake is the fifth row (Then PD Spec is third)
         CHECK_EQ(g_stub.idle_wake, false);
         ui.on_button(Button::Ok, ButtonEvent::Short, 6260);
         CHECK_EQ(g_stub.idle_wake, true);
