@@ -30,7 +30,8 @@ NOTED = (ADVERTISED, NOT_ASKED)
 PORT_CUTS = "port cuts without load"   # Reason::PortCuts: the step lost VBUS to the port's own cut twice, so it is no verdict
 FOLDED = "output folds back"   # Reason::Folded: a pass on the folded side of a voltage fold; a caution, neither pass nor fail
 STEP_RESOLUTION, PROG_CHECK = "step resolution", "transition check"   # Reason::StepResolution / ProgCheck: more cautions on a pass
-CAUTIONS = (FOLDED, STEP_RESOLUTION, PROG_CHECK)
+DIPS = "output dips"   # Reason::Dips: a sweep whose output dipped at one point and climbed back; a caution on its pass
+CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK)
 WALK_STEP_MV = {"pps": 20}   # charger_test::walk_step_mv: a PPS walk moves in 20 mV, an AVS walk in 100 mV
 # The VOOC family's units: one shared detection, so the summary reads them as one "VOOC" line and the family's levels in watts
 # (oem_watts.LEVELS), never as three protocol versions. The card names its groups VOOC / SVOOC / SVOOC65 (report_card.GROUPS).
@@ -74,7 +75,7 @@ def _class_a_ramp(rows):
 
 
 def _caution(s):
-    """True for a step the run marked a caution: a pass whose reason is a fold, a step walk off its quantum or a transition flag."""
+    """True for a step the run marked a caution: a pass whose reason is a fold, a dip, a step walk off its quantum or a transition flag."""
     return s["result"] == "pass" and s["reason"] in CAUTIONS
 
 
@@ -84,6 +85,8 @@ def _caution_words(s):
         mv = s["detail"]
         mv = (mv + 5) // 10 * 10 if mv >= 50 else mv
         return f"steps {mv}mV, not {WALK_STEP_MV.get(s['protocol'], 100)}mV" if mv else "steps ignored"
+    if s["reason"] == DIPS:
+        return "dips"   # charger_test detail_name
     return s["detail_reason"] if s["detail_reason"] != "none" else s["reason"]
 
 

@@ -351,6 +351,15 @@ def test_a_folded_row_is_a_caution_not_a_pass():
     assert "caution" not in charger_summary.summarize(_epr_rows(0))   # a clean run keeps the old header
 
 
+def test_a_dip_is_a_caution():
+    # Reason::Dips: a sweep row whose output dipped at one point and climbed back, worded as the device's detail_name ("dips")
+    run = _epr_rows(0)
+    run["steps"][1].update(reason="output dips", sweep=True)
+    text = charger_summary.summarize(run)
+    assert text.splitlines()[1].startswith("1 pass, 1 caution, 0 fail, 0 skip")
+    assert "⚠ dips" in text
+
+
 def test_a_step_walk_miss_and_a_transition_flag_are_cautions():
     # Reason::StepResolution (detail = the measured move) and Reason::ProgCheck (detail = flag bits, words in detail_reason): a pass the
     # run counts apart, worded as the device's caution_text does

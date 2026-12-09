@@ -124,7 +124,7 @@ def test_v9_spread_decodes_per_level():
     c = report_card.decode(bytes(rec))
     assert c["ranges"][0]["err_mv"] == [88, 30, -17, -24]
     assert report_card.group_why("VOOC", 0, "no VBUS with OPPO cable", True) == "no VBUS"
-    assert len(report_card.REASONS) == 57 and report_card.REASONS[45:] == ["floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable"]
+    assert len(report_card.REASONS) == 58 and report_card.REASONS[45:] == ["floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips"]
     rec[33] = 8                                   # the same bytes as a v8 payload (198): no spread is read
     c8 = report_card.decode(bytes(rec[:198]))
     assert "err_mv" not in c8["ranges"][0]

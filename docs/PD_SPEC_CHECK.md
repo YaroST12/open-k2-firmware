@@ -229,12 +229,15 @@ on a clean source. A fold between two in-window points (FH22, 19.98 V to 20.00 V
 Get_PPS_Status is asked twice per PPS pass, at the top (before the first move down) and at the end, never during the PPS timeout check.
 The sink queues it like any other message; the answer is timed from the Get_PPS_Status TX start to the PPS_Status RX edge.
 
-**Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the offset to the previous settled level is
-`behind = (request - previous request) - (settled - previous settled)`; the check measures `behind` against `min(step + 50, 150)` mV, once per pass (the
-first offender, so a plateau at a coarse step is not counted again). A *fold* is the case where the settled level itself fell by more than 50 mV on a move
+**Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the growth of the offset is
+`behind = (request - previous request) - (settled - base)`, the base being the previous settled level, or the previous request when the output sat above
+it (an overshoot is no level the output fell from: coming back to the request is tracking); the check measures `behind` against `min(step + 50, 150)` mV, once per pass (the
+first offender, so a plateau at a coarse step is not counted again). A *fold* is the case where the settled level itself fell by more than 50 mV below the base on a move
 up (the source dropped to another setpoint: Baseus FH22, every request of 20.0 V or more lands at 19.40-19.43 V); a *track break* is a jump of the offset
 by more than 150 mV with the level still rising (only visible at steps of 500 mV and up). Downward steps and the slams are not judged; the per-step
 checks (`*_accuracy`, `*_monotonic`) are unchanged, so a folding source fails `pps_monotonic` as well, and `pps_track` is the one that names the request.
+Each step is judged on its own here; the charger test's deep sweep (`pd::TrackScan`) also withdraws a finding the output recovers from, since its
+caution names a fold that stays down.
 The 20 mV and 100 mV classes fold at 20.0 V on the FH22 (hardware check pending), the 500 mV and 1000 mV classes break there. Fixture-tested on the FH22 PPS / AVS sweeps and the
 UGREEN AVS sweep (clean within 70 mV).
 

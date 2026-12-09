@@ -4892,11 +4892,13 @@ static void test_sweep_depth_phone_runs_the_windows_at_20mv() {
     CHECK_EQ(fine13, 8u);
 }
 
-// sweep_close() must keep Refiner's located fold even when sum.fold_mv == 0 on the 100 mV cell grid:
-// (a) an off-grid 20 mV fold that recovers by the next 100 mV cell, and
+// sweep_close() must keep Refiner's located fold even when sum.fold_mv == 0 on the 100 mV cell grid, and drop it when the output
+// recovers: (a) an off-grid 20 mV fall that recovers at the next point is withdrawn as a fold and reads the dip caution (user decision
+// 2026-12-10: "dips to 12.3V at 13.04V"; the point stays the record's worst and out of band); the same fall that stays down from
+// 13.04 V is a located fold;
 // (b) a 200 mV Break followed by a flat plateau where Refiner locates a real 20 mV Track::Fold.
 static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
-    // (a) Phone depth, off-grid fold at 13.02 -> 13.04 V (12870 -> 12300, below the 5 % band edge 12388) recovering at 13.10 V (12950).
+    // (a) Phone depth, off-grid fall at 13.02 -> 13.04 V (12870 -> 12300, below the 5 % band edge 12388), 13.06 V back at -150 mV.
     Fake f;
     f.pd_vbus_fn = [](unsigned mv) { return mv == 13040 ? 12300 : int(mv) - 150; };
     ct::Runner r(f);
@@ -4907,15 +4909,54 @@ static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
     const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
     CHECK_EQ(rw7 != nullptr, true);
     if (rw7) {
-        CHECK_EQ(rw7->sum.fold_located, true);
-        CHECK_EQ(rw7->sum.fold_ok_mv, 13020u);
-        CHECK_EQ(rw7->sum.fold_from_mv, 13040u);
-        CHECK_EQ(rw7->sum.fold_mv, 12300u);
+        CHECK_EQ(rw7->sum.fold_located, false);
+        CHECK_EQ(rw7->sum.fold_mv, 0u);
         CHECK_EQ(rw7->sum.worst_err, -740);
         CHECK_EQ(rw7->sum.worst_mv, 13040u);
         CHECK_EQ(rw7->sum.out_of_band, true);
+        CHECK_EQ(rw7->sum.track_err_mv, 740u);   // the chip grades the glitch as tracking error
+        CHECK_EQ(rw7->sum.dip_mv, 12300u); CHECK_EQ(rw7->sum.dip_at_mv, 13040u);
+        char nb[ctsweep::kFoldTextMax];
+        CHECK_STR(std::string(nb, ctsweep::format_dip(rw7->sum, nb)).c_str(), "dips to 12.3V at 13.04V");
     }
     for (const auto& s : r.steps())
+        if (ct::is_sweep(s) && s.pos == 7) { CHECK_EQ(s.reason, ct::Reason::Dips); CHECK_EQ(s.verdict, ct::Verdict::Pass); }
+    CHECK_EQ(count_reason_all(r, ct::Reason::Dips), 1u);   // the sweep row only: a dip marks no fixed row
+    CHECK_STR(ct::name(ct::Reason::Dips), "output dips");
+    // (a'') the withdrawn glitch, then the FH22 fold at 20.0 V: the later finding is located again (not the 13.04 V one)
+    Fake k;
+    k.pd_vbus_fn = [](unsigned mv) { return mv == 13040 ? 12300 : mv >= 20000 ? 19420 : int(mv) - 150; };
+    ct::Runner rk(k);
+    CHECK_EQ(rk.start(k.caps, o, k.in, true), ct::Reason::None);
+    k.tick(rk, 900000);
+    CHECK_EQ(rk.state(), ct::State::Done);
+    const auto* kw7 = rk.sweep_view().find(uint8_t(A::Pps), 7, false);
+    CHECK_EQ(kw7 != nullptr, true);
+    if (kw7) {
+        CHECK_EQ(kw7->sum.fold_located, true);
+        CHECK_EQ(kw7->sum.fold_ok_mv, 19980u);
+        CHECK_EQ(kw7->sum.fold_from_mv, 20000u);
+        CHECK_EQ(kw7->sum.fold_mv, 19420u);
+    }
+    for (const auto& s : rk.steps())
+        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);   // a fold that stands wins over the earlier dip
+    if (kw7) CHECK_EQ(kw7->sum.dip_mv, 12300u);   // the dip is still recorded
+    // (a') the same fall staying down (every request from 13.04 V reads 12300 mV): located to the 20 mV pair
+    Fake h;
+    h.pd_vbus_fn = [](unsigned mv) { return mv >= 13040 ? 12300 : int(mv) - 150; };
+    ct::Runner rh(h);
+    CHECK_EQ(rh.start(h.caps, o, h.in, true), ct::Reason::None);
+    h.tick(rh, 900000);
+    CHECK_EQ(rh.state(), ct::State::Done);
+    const auto* hw7 = rh.sweep_view().find(uint8_t(A::Pps), 7, false);
+    CHECK_EQ(hw7 != nullptr, true);
+    if (hw7) {
+        CHECK_EQ(hw7->sum.fold_located, true);
+        CHECK_EQ(hw7->sum.fold_ok_mv, 13020u);
+        CHECK_EQ(hw7->sum.fold_from_mv, 13040u);
+        CHECK_EQ(hw7->sum.fold_mv, 12300u);
+    }
+    for (const auto& s : rh.steps())
         if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
 
     // (b) Step200 depth: 19.8 V -> 19.65 V, 20.0 V -> 19.664 V (Break), 20.2..21.0 V -> 19.664 V (flat on grid -> sum.fold_mv == 0),
@@ -4941,6 +4982,38 @@ static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
         if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
 }
 
+// UGREEN Nexode Air 65W, 2026-12-09 (runs/2026-12-09-ugreen65-ct-chain/run2): both PPS rows ended Pass with "folds back" at a
+// 20 mV point after a short overshoot (10.02 V read >= 10.083 V, 10.04 V read 10.032 V; 16.04 V / 16.06 V -> 16.042 V), yet both
+// ranges track and reach their top. The overshoot level is assumed (+70 / +60 mV, the log only bounds it); the rest is measured.
+// No fold, no caution, no located fold; the overshoot still counts in the record's extrema.
+static void test_an_overshoot_at_a_20mv_point_is_not_a_fold() {
+    Fake f;   // APDOs 5-11 V (pos 6) and 5-21 V (pos 7): the Phone windows run 6.8-11 V and 14-19 V at 20 mV
+    f.pd_vbus_fn = [](unsigned mv) {
+        if (mv == 10020) return 10090;
+        if (mv == 10040) return 10032;
+        if (mv == 16040) return 16100;
+        if (mv == 16060) return 16042;
+        return int(mv) - 8;
+    };
+    ct::Runner r(f);
+    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Phone;
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    f.tick(r, 900000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    const auto req6 = sweep_requests(f, 6, 10000, 10060), req7 = sweep_requests(f, 7, 16020, 16080);
+    CHECK_EQ(std::count(req6.begin(), req6.end(), 10040u) >= 1, true);   // the window asked the 20 mV points
+    CHECK_EQ(std::count(req7.begin(), req7.end(), 16060u) >= 1, true);
+    for (unsigned pos : {6u, 7u}) {
+        const auto* rw = r.sweep_view().find(uint8_t(A::Pps), uint8_t(pos), false);
+        CHECK_EQ(rw != nullptr, true);
+        if (!rw) continue;
+        CHECK_EQ(rw->sum.fold_mv, 0u); CHECK_EQ(rw->sum.fold_from_mv, 0u);
+        CHECK_EQ(rw->sum.fold_located, false);
+        CHECK_EQ(rw->sum.max_err, pos == 6 ? 70 : 60);   // the overshoot point is recorded
+    }
+    CHECK_EQ(count_reason_all(r, ct::Reason::Folded), 0u);
+    CHECK_EQ(count_reason_all(r, ct::Reason::Dips), 0u);   // nor a dip: the overshoot is no finding at all
+}
 // Off-grid 20 mV points (plan_cell < 0) without a fold still contribute to summary worst_err, out_of_band, and peak_mv.
 static void test_off_grid_20mv_points_contribute_to_summary() {
     Fake f;
@@ -10148,7 +10221,7 @@ int main() {
     test_a_fold_the_sweep_finds_is_a_caution_on_the_apdos_rows(); test_a_fold_never_softens_a_capped_row(); test_an_avs_fold_marks_the_fixed_row_inside_the_band(); test_the_fh22_list_cautions_pdo6_and_pdo7(); test_pps_deep_sweep_records_every_point_and_the_fold_back(); test_pps_deep_sweep_stops_at_the_first_lost_source(); test_pps_deep_sweep_is_opt_in();
     test_sweep_live_follows_the_row_in_flight(); test_sweep_live_is_idle_without_a_sweep_row();
     test_sweep_depth_200_skips_cells_and_keeps_the_top(); test_sweep_depth_200_catches_the_fh22_fold_and_locates_it(); test_sweep_depth_phone_runs_the_windows_at_20mv(); test_sweep_point_time_is_short_when_vbus_is_steady();
-    test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none(); test_off_grid_20mv_points_contribute_to_summary();
+    test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none(); test_an_overshoot_at_a_20mv_point_is_not_a_fold(); test_off_grid_20mv_points_contribute_to_summary();
     test_the_identity_probe_window_is_an_interlude(); test_the_svooc_ceiling_stage_is_an_interlude();
     test_claim_sweep_record_lends_the_point_buffer();
     test_avs_deep_sweep_plans_and_runs_per_spr_avs_apdo(); test_avs_deep_sweep_epr_capped_at_the_monitor_ceiling();

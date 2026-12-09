@@ -3707,6 +3707,11 @@ bool ChargerTestPage::on_event(Event e) {
         char nb[ctsweep::kFoldTextMax];
         if (const size_t n = rw && rw->sum.points ? ctsweep::format_fold(rw->sum, nb) : 0) { t.put(std::string_view(nb, n)); return FooterTone::Caution; }
     }
+    if (s.reason == ct::Reason::Dips) {   // "dips to 12.3V at 13.04V"
+        const auto rw = view.apdo(uint8_t(s.algorithm), s.pos);
+        char nb[ctsweep::kFoldTextMax];
+        if (const size_t n = rw && rw->sum.points ? ctsweep::format_dip(rw->sum, nb) : 0) { t.put(std::string_view(nb, n)); return FooterTone::Caution; }
+    }
     if (const size_t n = ct::caution_text(s, wk)) { t.put(std::string_view(wk, n)); return tone; }
     if (result_layout::deviates(s, view)) { t.put(K2_P("Sweep ")); put_off(t, view, s); return FooterTone::Caution; }
     if (is_capped(s)) { t.put(K2_P("Reached ")).put(result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).view()); return tone; }

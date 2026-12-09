@@ -802,8 +802,9 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   (ready, not a sweep row, plateau held `kCappedPlateauMs` = 5 s, `capped()` true) ends `Capped` there instead of at the 12 s
   row timeout; the timeout path keeps the old rule.
 - **A voltage fold is a CAUTION, neither pass nor fail** (user decision 2026-11-16). A deep-sweep row whose track check
-  (`pd::TrackScan`, the same scan the PD Spec Check uses) finds a fold (a point where the output drops by more than 50 mV on
-  a move up) keeps `Verdict::Pass` and gets `Reason::Folded` ("output folds back"): the kit's partial verdict, the same
+  (`pd::TrackScan`, on the step rule the PD Spec Check's `pps_track` uses) finds a fold (a point where the output drops by more
+  than 50 mV below the previous level, or the previous request when that point overshot, on a move up, and stays behind: a
+  dip the sweep climbs back from is withdrawn) keeps `Verdict::Pass` and gets `Reason::Folded` ("output folds back"): the kit's partial verdict, the same
   tone as Capped, band word "CAUTION", never red. A real track break (offset jump) keeps its own verdict. The fold facts
   (`fold_mv` = lowest value measured from the fold on, `fold_from_mv` = the setpoint of the first folded point) read
   "folds to 19.4V above 19.9V" (the "above" is the last setpoint that still tracked, `ctsweep::format_fold`; a whole volt
@@ -819,6 +820,14 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   PPS 5-21 V range, whose 21 V rows end Capped) keeps its "caps" text: the card holds no per-step verdicts, so the Capped
   finding reads instead of the fold note, both amber; the device's chip for that APDO (range and sweep merged) still reads CAUTION. The `[SWEEP]`
   and `[TEST]` log lines print the engine words, so a folded sweep logs "pass" followed by the reason "output folds back".
+- **A dip is its own caution** (user decision 2026-12-10). A fold the output climbs back from is withdrawn (it is no fold); when
+  its level sat more than `pd::kTrackDipMv` (100 mV) below its base, the sweep row keeps `Verdict::Pass` and gets
+  `Reason::Dips` ("output dips", cell "dips"), the deepest dip of the row in `Summary::dip_mv` / `dip_at_mv` (the live scan
+  over every point, on- or off-grid). A fold that stands wins (`Folded`); a dip marks no fixed row. The footer note reads
+  "dips to 12.3V at 13.04V" (`ctsweep::format_dip`). Counted like Folded (a caution, never also a deviation); schema 1 maps it
+  to a plain pass. The card keeps no sweep reason: a dip point is always more than 100 mV under its request, so the card's
+  sweep worst error shows it as the deviation caution. An overshoot followed by a point back at its request (UGREEN 65W) is
+  no finding at all (`pd::track_base`).
   **A passing sweep is never red; a deviation is a caution too** (user decision 2026-11-16). The sweep of an APDO has no row of its
   own in the Results grid any more: its verdict folds into the APDO's one chip (the worst of the range steps and the sweep;
   `result_layout::range_row`), and the footer of that row reads the sweep (the fold text, or "peak X V@Y V"). The range chips of one

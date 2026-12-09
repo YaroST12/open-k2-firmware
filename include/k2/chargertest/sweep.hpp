@@ -10,7 +10,7 @@
 //   single gate, judged on Accept + PS_RDY + measured VBUS. A steady out-of-band point is RECORDED, not a stop - the
 //   sweep stops only on a lost source (the other PPS rows' pattern handling: needs-load, capped, floored, withdrawn).
 //   Summary: min / max / worst error (measured - setpoint) and where, the peak delivered level and the setpoint it came
-//   at, and the first fold (pd::track_step: VBUS falling by more than 50 mV while the request rises; the rule's track break
+//   at, and the fold (pd::TrackScan: VBUS falling by more than 50 mV while the request rises and staying behind; the rule's track break
 //   needs steps over 100 mV, so these 100 mV sweeps never show one) - the FH22 shape: tracks 60-150 mV low to 19.9 V, then
 //   every request >= 20.0 V folds back to 19.42 V. A per-point verdict stays as it was; the finding is an extra, like Capped.
 #pragma once
@@ -175,10 +175,13 @@ struct Summary {
     uint16_t points = 0;      // points recorded
     uint16_t peak_mv = 0;     // the highest delivered VBUS (0 = none)
     uint16_t peak_at_mv = 0;  // the setpoint it was delivered at
-    uint16_t fold_mv = 0;     // 0 = no fold (pd::track_step); else the lowest level from that point on
+    uint16_t fold_mv = 0;     // 0 = no fold (pd::TrackScan, a finding that stands); else the lowest level from that point on
     uint16_t fold_from_mv = 0;   // the setpoint of the first point the rule names ("folds back ... from")
     uint16_t fold_ok_mv = 0;     // the last setpoint that still tracked (0 = the one a cell before fold_from_mv); a located fold's is exact
     bool fold_located = false;   // fold_ok_mv / fold_from_mv were located by Refiner (View::apdo keeps them through the merge)
+    // The deepest dip (pd::TrackScan::dipped: a fall the output climbed back from) the live scan saw over every point, on- or
+    // off-grid: its level and request (0 = none). The Runner fills it at the row's close; View::apdo keeps it through the merge.
+    uint16_t dip_mv = 0, dip_at_mv = 0;
     // The worst |err| over the points BEFORE the first fold's onset (all points when there is no fold): how well the output
     // tracked until it folded. The points after the onset are the fold, not tracking, so the Results chip grades a caution
     // by this and a fold of any depth stays amber (user decision 2026-11-16). worst_err above stays the whole record's.
@@ -230,7 +233,7 @@ size_t format_point(unsigned set_mv, int measured_mv, std::span<char> out);
 // A finding between two points (a fold or a break at a coarse step) located to the PPS quantum: re-request the last point that
 // tracked, then step up at 100 mV and again at 20 mV (PPS; AVS stops at its 100 mV granularity) until the finding sits between
 // two neighbours. Pure and stepwise - the caller makes each Request next() names and feeds the settled level back; the Runner
-// does that once per APDO range (bounded: ~10 Requests). Done with found = false when the re-requested point no longer tracks
+// does that once per finding (bounded: ~10 Requests each; a finding the scan withdraws lets a later one be located). Done with found = false when the re-requested point no longer tracks
 // (the output latched: nothing to locate) or the first finding was not a fall.
 class Refiner {
 public:
@@ -328,5 +331,7 @@ size_t format_mv(unsigned mv, std::span<char> out);
 // kFoldTextMax - 1 = 31 chars: one row note, never truncated.
 inline constexpr size_t kFoldTextMax = 32;
 size_t format_fold(const Summary&, std::span<char> out);
+// The dip note, the level to 0.1 V and the request to 10 mV: "dips to 12.3V at 13.04V"; empty without a dip. Fits kFoldTextMax.
+size_t format_dip(const Summary&, std::span<char> out);
 
 }  // namespace k2::ctsweep

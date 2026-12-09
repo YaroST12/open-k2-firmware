@@ -109,6 +109,8 @@ test("a folded pass reads partial in the grid, a clean one stays pass", () => {
   const folded = lines(steps, { fold: true })[0];
   assert.match(folded, /20V\/3\.35A:partial/);
   assert.match(folded, /15V\/3A:pass/);   // its neighbours keep their verdict
+  row.reason = "output dips";   // Reason::Dips: the same caution
+  assert.match(lines(steps, { fold: true })[0], /20V\/3\.35A:partial/);
 });
 
 test("sections: a 2 px rule where the unit's section changes, never on the first line", () => {

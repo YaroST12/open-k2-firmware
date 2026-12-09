@@ -245,8 +245,14 @@ static void test_a_small_dip_is_not_a_fold() {
     CHECK_EQ(sw::summarize(err, 5000).fold_mv, 0u);
     std::vector<int16_t> flat{0, 0, -100, 0, 0}; // measured 5000 5100 5100 5300: equal, not falling
     CHECK_EQ(sw::summarize(flat, 5000).fold_mv, 0u);
-    std::vector<int16_t> dip{0, 0, -151, 0, 0};  // 5000 5100 5049 5300: 51 mV below the step before
+    std::vector<int16_t> dip{0, 0, -151, -151, -151};  // 5000 5100 5049 5149 5249: 51 mV below the step before, and it stays behind
     CHECK_EQ(sw::summarize(dip, 5000).fold_from_mv, 5200u);
+    std::vector<int16_t> back{0, 0, -151, 0, 0};       // the same fall, then tracking again: withdrawn, no fold
+    CHECK_EQ(sw::summarize(back, 5000).fold_mv, 0u);
+    // a withdrawn dip, then a fold that stays down: the onset is the later one, and the dip counts as tracking error
+    const auto later = sw::summarize(std::vector<int16_t>{0, 0, -200, 0, 0, 0, -400, -400}, 5000);
+    CHECK_EQ(later.fold_from_mv, 5600u); CHECK_EQ(later.fold_ok_mv, 5500u); CHECK_EQ(later.fold_mv, 5200u);
+    CHECK_EQ(later.track_err_mv, 200u);
 }
 // A jump ahead (VBUS above the request, the output catching up) names nothing: only a source that falls behind is a finding,
 // and at 100 mV steps that is always a fold.
@@ -341,10 +347,13 @@ static void test_summary_of_nothing_and_format_mv() {
     CHECK_STR(std::string(v, sw::format_mv(20000, v)).c_str(), "20.0");
     CHECK_STR(std::string(v, sw::format_mv(19419, v)).c_str(), "19.42");
     CHECK_STR(std::string(v, sw::format_mv(5000, v)).c_str(), "5.0");
-    // a rising track with a single dip reports the fold-back from that point
-    std::vector<int16_t> err{0, 0, -500, 0, 0};   // setpoints 5000..5400, measured dips at 5200
+    // a rising track that falls at 5.2 V and stays down reports the fold-back from that point
+    std::vector<int16_t> err{0, 0, -500, -550, -600};   // setpoints 5000..5400, measured 5000 5100 4700 4750 4800
     const auto d = sw::summarize(err, 5000);
-    CHECK_EQ(d.fold_from_mv, 5200u); CHECK_EQ(d.fold_mv, 4700u); CHECK_EQ(d.peak_mv, 5400u);
+    CHECK_EQ(d.fold_from_mv, 5200u); CHECK_EQ(d.fold_mv, 4700u); CHECK_EQ(d.peak_mv, 5100u);
+    // a single dip the track climbs back from is no fold (it is the record's worst point, out of band)
+    const auto b = sw::summarize(std::vector<int16_t>{0, 0, -500, 0, 0}, 5000);
+    CHECK_EQ(b.fold_mv, 0u); CHECK_EQ(b.worst_err, -500); CHECK_EQ(b.out_of_band, true); CHECK_EQ(b.peak_mv, 5400u);
 }
 
 // The band a point is judged against: below the setpoint by more than max(100 mV, 5 %). One-sided: above is never out.
@@ -446,6 +455,20 @@ static void test_apdo_view_merges_both_parts_like_one_track() {
 
 // User decision 2026-11-16: a fold is a caution the results show, so its note is a pure sentence of the summary: the level it
 // folds to (rounded to 0.1 V) and the last setpoint that still tracked (the setpoint before the first one the rule names).
+// The dip note (user decision 2026-12-10): the level to 0.1 V, the request to 10 mV, trailing zeros dropped.
+static void test_format_dip_names_the_level_and_the_request() {
+    char b[sw::kFoldTextMax];
+    sw::Summary s; s.points = 10;
+    CHECK_EQ(sw::format_dip(s, b), 0u);
+    s.dip_mv = 12300; s.dip_at_mv = 13040;
+    CHECK_STR(std::string(b, sw::format_dip(s, b)).c_str(), "dips to 12.3V at 13.04V");
+    s.dip_mv = 9049; s.dip_at_mv = 10100;
+    CHECK_STR(std::string(b, sw::format_dip(s, b)).c_str(), "dips to 9V at 10.1V");
+    s.dip_mv = 35940; s.dip_at_mv = 36000;   // the widest
+    CHECK_STR(std::string(b, sw::format_dip(s, b)).c_str(), "dips to 35.9V at 36V");
+    s.dip_mv = 19000; s.dip_at_mv = 20980;
+    CHECK_EQ(sw::format_dip(s, b) < sw::kFoldTextMax, true);
+}
 static void test_format_fold_names_the_level_and_the_last_good_setpoint() {
     char b[sw::kFoldTextMax];
     auto text = [&](const sw::Summary& s) { return std::string(b, sw::format_fold(s, b)); };
@@ -706,7 +729,7 @@ int main() {
     test_fh22_fold_is_caught_at_200mv();
     test_refiner_locates_the_fh22_fold_to_20mv();
     test_refiner_gives_up_when_the_good_point_no_longer_tracks_and_skips_a_20mv_gap();
-    test_format_fold_names_the_level_and_the_last_good_setpoint();
+    test_format_fold_names_the_level_and_the_last_good_setpoint(); test_format_dip_names_the_level_and_the_request();
     test_a_break_is_not_a_fold();
     test_part_range_splits_at_5v();
     test_apdo_view_merges_both_parts_like_one_track();
