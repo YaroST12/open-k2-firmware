@@ -121,7 +121,7 @@ test("place without a name: this charger's <slug> or <slug>-N folder, else the f
 
 // User 2026-12-08: the brand + model name decides the folder: the same name the same folder (its lists merged by fingerprint +
 // identity), another name with the same PDOs its own; a brand + model number already in another folder is warned about, not merged.
-test("place by name: the same name the same folder, a model number elsewhere warned", () => {
+test("place by name: the same name the same folder, the same brand + model number its folder, conflicts refused", () => {
   const b = fx("bench-100w"), mine = b.lists[1], other = plain(fx("desk-65w"));
   other.lists[0].card.fp = "0BADBEEF"; other.lists[0].lists = []; delete other.lists[0].card.list;
   const folders = { "baseus-fh22": Object.assign(plain(other), { meta: { brand: "Baseus", model: "FH22", model_no: "E01255" } }) };
@@ -133,10 +133,17 @@ test("place by name: the same name the same folder, a model number elsewhere war
   assert.equal(merged.action.kind, "add");
   assert.deepEqual(F.validate(merged.file), []);
   assert.throws(() => F.merge(plain(mine), r.old, false, false), (e) => e.refused, "without a name another charger is refused");
+  // issue #5: the same brand + model number under another name is that charger: its folder, its published name
   const n = F.place(mine, "baseus-enerfill-140w", read, all, { brand: " baseus ", model: "EnerFill 140W", model_no: "e01255" });
-  assert.deepEqual([n.slug, n.old, n.warn], ["baseus-enerfill-140w", null, "same model number as baseus-fh22; rename by hand"]);
-  assert.match(n.why, /a new folder/);
-  assert.equal(F.place(mine, "baseus-x", read, all, { brand: "Baseus", model: "X", model_no: "E9" }).warn, null);
+  assert.deepEqual([n.slug, n.old, n.warn, n.published], ["baseus-fh22", folders["baseus-fh22"], null, { brand: "Baseus", model: "FH22", model_no: "E01255" }]);
+  assert.equal(n.why, "this brand + model number's folder: published as Baseus FH22; given as baseus EnerFill 140W");
+  assert.equal(F.place(mine, "baseus-x", read, all, { brand: "Baseus", model: "X", model_no: "E9" }).slug, "baseus-x");
+  // the number under another brand, or in two folders (the name's own and another): refused, the folders named
+  assert.throws(() => F.place(mine, "anker-x", read, all, { brand: "Anker", model: "X", model_no: "E01255" }),
+    (e) => e.refused && e.message === "model number E01255 is published under another brand (baseus-fh22: Baseus): check it, or edit by hand");
+  folders["baseus-y"] = Object.assign(plain(other), { meta: { brand: "Baseus", model: "Y" } });
+  assert.throws(() => F.place(mine, "baseus-y", read, Object.keys(folders), { brand: "Baseus", model: "Y", model_no: "E01255" }),
+    (e) => e.refused && e.message === "model number E01255 is in two folders (baseus-y, baseus-fh22): edit by hand");
 });
 
 test("the list key: fingerprint + identity VID:PID; a list without identity is replaced by its identity", async () => {
@@ -341,7 +348,7 @@ test("two lists with one setup are refused when either is new, named as the Pyth
   assert.equal(G.clash.length, 3);
   for (const c of G.clash) assert.deepEqual(F.setupClashes(c.file, c.fps), c.errors, JSON.stringify(c.fps));
   assert.equal(G.clash[0].errors.length, 0, "an older published pair alone");
-  assert.match(G.clash[1].errors[0], /^list 1 \(card #3, [0-9A-F]{8}\) and list 2 \(card #9, [0-9A-F]{8}\) have the same test setup/);
+  assert.match(G.clash[1].errors[0], /^list 1 \(card 3, [0-9A-F]{8}\) and list 2 \(card 9, [0-9A-F]{8}\) have the same test setup/);
   const f = F.fillListMeta({ format: 2, lists: [{ card: { fp: "1" } , meta: { port: "C2", other_ports: true, other_ports_what: "A1 phone" } }, { card: { fp: "2" } }] },
     { port: "C1", other_ports: false, cable_used: "X" });
   assert.deepEqual(f.file.lists.map((e) => e.meta), [{ port: "C2", other_ports: true, other_ports_what: "A1 phone", cable_used: "X" }, { port: "C1", other_ports: false, cable_used: "X" }]);
@@ -366,13 +373,14 @@ test("the validator takes the facts and refuses a bad one; an old file without t
   assert.equal(F.baseOf({ meta: { brand: "../..", model: "<x>" }, lists: [{ card: { name: "Y", no: 1 } }] }), "x");
 });
 
-test("the prefilled issue carries every setup field the user typed, the dropdown as its option text, nothing else", () => {
+test("the prefilled issue carries every text setup field the user typed, not the dropdown, nothing else", () => {
   const e = G.export[0].entry;
   const all = { port: "C1", other_ports: true, other_ports_what: "A1 phone", cable_used: "Baseus 240W", notes: "warm & quiet" };
   const u = new URL(F.issueUrl("o/r", e, all));
   for (const k of ["port", "other_ports_what", "cable_used", "notes"]) assert.equal(u.searchParams.get(k), all[k], k);
-  assert.equal(u.searchParams.get("other_ports"), "Yes");
-  assert.equal(new URL(F.issueUrl("o/r", e, { other_ports: false })).searchParams.get("other_ports"), "No");
+  // GitHub prefills text fields only; the form preselects "No" (issue #5)
+  assert.equal(u.searchParams.get("other_ports"), null);
+  assert.equal(new URL(F.issueUrl("o/r", e, { other_ports: false })).searchParams.get("other_ports"), null);
   const none = new URL(F.issueUrl("o/r", e, {}));
   assert.deepEqual([...none.searchParams.keys()], ["template", "title"], "nothing typed: no field prefilled");
   for (const k of ["brand", "model", "model_no", "ports", "version", "link"]) assert.equal(u.searchParams.get(k), null, k + ": the dashboard has no such fact");

@@ -188,6 +188,8 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   const oldPhotoBuf = oldPhoto0 && existsSync(path.join(root, DATA, slug, oldPhoto0)) ? readFileSync(path.join(root, DATA, slug, oldPhoto0)) : null;
   // a re-submission against the published charger's facts (Q2 a): empty fields keep the old values, a published empty field is filled,
   // a differing version / model number / link goes on the lists as a variant when the version is new, anything else is refused
+  // placed by brand + model number (another name for a published charger): the published name wins, the preview says both
+  if (at.published && facts) facts = Object.assign({}, facts, { meta: Object.assign({}, facts.meta, at.published) });
   const pd = at.old && facts ? publishedDiff(at.old, facts.meta, photo, oldPhotoBuf) : null;
   if (pd && pd.errors.length) return { ok: false, sha, errors: pd.errors };
   if (pd && pd.variant) sub.lists.forEach((e) => { e.meta = Object.assign({}, e.meta || {}, { variant: pd.variant }); });
@@ -197,12 +199,12 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   if (facts) { const fl = F.fillListMeta(sub, facts.listMeta); sub = fl.file; unused = fl.unused; }
   sub.lists.forEach((e) => F.inheritSetup(e, at.old));
   // a form value that differs from the file's is the user's to settle (user 2026-12-09: no silent pick); a blank one took the file's
-  const setupErrs = unused.map((u) => LABEL_OF[u.field] + ": the form says " + JSON.stringify(formWord(u.field, u.form)) + ", the file's card #" +
+  const setupErrs = unused.map((u) => LABEL_OF[u.field] + ": the form says " + JSON.stringify(formWord(u.field, u.form)) + ", the file's card " +
     sub.lists[u.list].card.no + " says " + JSON.stringify(u.kept === null ? "nothing" : formWord(u.field, u.kept)) + ": make them the same, or leave the field blank");
   if (facts) sub.lists.forEach((e) => {
     const m = e.meta || {};
-    if (!m.port) setupErrs.push(LABEL_OF.port + ": required (the file's card #" + e.card.no + " has none)");
-    if (typeof m.other_ports !== "boolean") setupErrs.push(LABEL_OF.other_ports + ": required (the file's card #" + e.card.no + " has none)");
+    if (!m.port) setupErrs.push(LABEL_OF.port + ": required (the file's card " + e.card.no + " has none)");
+    if (typeof m.other_ports !== "boolean") setupErrs.push(LABEL_OF.other_ports + ": required (the file's card " + e.card.no + " has none)");
   });
   if (setupErrs.length) return { ok: false, sha, errors: setupErrs };
   unused = [];
@@ -308,7 +310,7 @@ export function previewBody(c) {
   return MARK + "sha256=" + c.sha + " -->\n**Charger file preview**\n\n" + [
     "Charger: " + code(row.name),
     ...facts,
-    ...c.sub.lists.map((e) => "Setup of card #" + e.card.no + " " + code(F.fpHex(e.card.fp)) + ": " + setupText(e.meta)),
+    ...c.sub.lists.map((e) => "Setup of card " + e.card.no + " " + code(F.fpHex(e.card.fp)) + ": " + setupText(e.meta)),
     "VID:PID: " + code(row.id || "unknown"),
     "Lists: " + c.sub.lists.length + " (" + c.sub.lists.map((e) => code((e.card.list ? e.card.list.cls + " " + e.card.list.w + "W " : "") + F.fpHex(e.card.fp))).join(", ") + ")",
     "PD revision: " + code(row.rev || "unknown"),
@@ -319,7 +321,7 @@ export function previewBody(c) {
     "Cable seen: " + code(cableText(e0.card.cable_seen)),
     "Exported: " + code(row.exported),
     "Charger identity: " + code(identText(e0.card.identity)),
-    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + " (" + c.why + ")",
+    "Writes: " + code(DATA + "/" + c.slug + "/" + F.FILE) + (c.photo ? " and " + code("label." + c.photo.type) : "") + ", " + act + " (" + c.why.replace("; given as ", "; the form said ") + ")",
     ...(c.warn ? ["Warning: " + code(c.warn)] : []),
     ...(c.diff || []).map((l) => "Published facts: " + l),
     "File sha256: " + code(c.fileSha || c.sha, 64),

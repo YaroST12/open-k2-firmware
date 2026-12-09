@@ -11008,7 +11008,7 @@ var K2ChargerFile = (function () {
   // Two lists of one folder with the same setup cannot be told apart: refused when either is a submitted one (fps: their
   // fingerprints; an older published pair alone never blocks a folder). One rule with Python (setup_clashes).
   function setupClashes(file, fps) {
-    var ls = file.lists || [], errs = [], name = function (i) { return "list " + (i + 1) + " (card #" + ls[i].card.no + ", " + fpHex(ls[i].card.fp) + ")"; };
+    var ls = file.lists || [], errs = [], name = function (i) { return "list " + (i + 1) + " (card " + ls[i].card.no + ", " + fpHex(ls[i].card.fp) + ")"; };
     for (var i = 0; i < ls.length; i++) for (var j = i + 1; j < ls.length; j++) {
       if (fps.indexOf(fpHex(ls[i].card.fp)) < 0 && fps.indexOf(fpHex(ls[j].card.fp)) < 0) continue;
       if (setupKey(ls[i]) === setupKey(ls[j])) errs.push(name(i) + " and " + name(j) + " have the same test setup: give one a different " + SETUP_WORDS);
@@ -11174,24 +11174,35 @@ var K2ChargerFile = (function () {
   // The folder for an entry (user 2026-12-08: the name decides, never the PDO list). named (the file's meta has brand + model): <base>
   // itself, the same name always the same folder, whatever lists are in it. Not named (an export without --brand / --model): the
   // card title's <base> or <base>-N that holds this charger, else the first free one. read(slug) -> the file there or null;
-  // all: every folder name there is, for the model-number warning. -> {slug, old, why, warn}
+  // all: every folder name there is, for the model-number rule. -> {slug, old, why, warn, published}
   var MAX_SUFFIX = 99;
   function norm(s) { return String(s || "").trim().toLowerCase().replace(/\s+/g, " "); }
-  // Another folder with this brand and model number: said by name, never merged (a rename is a manual git mv).
-  function modelNoWarn(meta, slug, read, all) {
+  // The same brand + model number is the same charger (user 2026-12-09, issue #5): the folder that has it, its published name wins.
+  // The model number under another brand, or in two folders (with the name's own): refused, every folder named. -> {slug, file, meta} | null
+  function modelNoFolder(meta, base, read, all) {
     if (!meta || !meta.brand || !meta.model_no) return null;
-    for (var a = 0; a < (all || []).length; a++) {
-      if (all[a] === slug || !SLUG.test(all[a])) continue;
-      var m = (read(all[a]) || {}).meta;
-      if (m && norm(m.brand) === norm(meta.brand) && norm(m.model_no) === norm(meta.model_no))
-        return "same model number as " + all[a] + "; rename by hand";
-    }
+    var same = [], other = [];
+    (all || []).forEach(function (s) {
+      if (!SLUG.test(s)) return;
+      var f = read(s), m = (f || {}).meta;
+      if (m && norm(m.model_no) === norm(meta.model_no)) (norm(m.brand) === norm(meta.brand) ? same : other).push({ slug: s, file: f, meta: m });
+    });
+    var named = read(base) ? [base] : [], dirs = named.concat(same.map(function (x) { return x.slug; }).filter(function (s) { return s !== base; }));
+    if (dirs.length > 1) throw Refused("model number " + meta.model_no + " is in two folders (" + dirs.join(", ") + "): edit by hand");
+    if (same.length) return same[0];
+    if (other.length) throw Refused("model number " + meta.model_no + " is published under another brand (" + other.map(function (x) { return x.slug + ": " + x.meta.brand; }).join(", ") +
+                                    "): check it, or edit by hand");
     return null;
   }
+  function nameOf(m) { return String(m.brand).trim() + " " + String(m.model).trim(); }
   function place(entry, base, read, all, meta) {
     if (meta && meta.brand && meta.model) {
+      var hit = modelNoFolder(meta, base, read, all);
+      if (hit && hit.slug !== base)
+        return { slug: hit.slug, old: hit.file, why: "this brand + model number's folder: published as " + nameOf(hit.meta) + "; given as " + nameOf(meta), warn: null,
+                 published: { brand: hit.meta.brand, model: hit.meta.model, model_no: hit.meta.model_no } };
       var old = read(base);
-      return { slug: base, old: old, why: old ? "this brand + model's folder" : "a new folder for this brand + model", warn: modelNoWarn(meta, base, read, all) };
+      return { slug: base, old: old, why: old ? "this brand + model's folder" : "a new folder for this brand + model", warn: null };
     }
     var free = null;
     for (var n = 1; n <= MAX_SUFFIX; n++) {
@@ -11324,12 +11335,12 @@ var K2ChargerFile = (function () {
   // The dashboard's download name and the prefilled "Add charger" issue.
   function fileName(entry) { return slugOf(entry.card) + "-card" + entry.card.no + ".json"; }
   // The form's fields by id take query values (GitHub issue forms): the title, this list's setup as the user typed it on the dashboard
-  // (fields: {port, other_ports: true | false, other_ports_what, cable_used, notes}; never an example value) and fields.file (packRaw).
+  // (fields: {port, other_ports_what, cable_used, notes}; never an example value; other_ports is ignored) and fields.file (packRaw).
   var FORM_IDS = ["port", "other_ports_what", "cable_used", "notes"];
   function issueUrl(repo, entry, fields) {
     var f = fields || {}, q = "template=add-charger.yml&title=" + encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, ""));
     FORM_IDS.forEach(function (k) { if (f[k]) q += "&" + k + "=" + encodeURIComponent(f[k]); });
-    if (typeof f.other_ports === "boolean") q += "&other_ports=" + (f.other_ports ? "Yes" : "No");   // the dropdown takes its option's text
+    // other_ports is a dropdown: GitHub prefills text fields only (docs: "fill custom text fields"); the form preselects "No"
     if (f.file) q += "&file=" + encodeURIComponent(f.file);
     return "https://github.com/" + repo + "/issues/new?" + q;
   }
@@ -12879,10 +12890,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         if (Object.keys(lm).length) r.entry.meta = lm;
         var f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f).concat(CF.importedErrors(f));   // imported lists: by hand only
         if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
-        var name = CF.fileName(r.entry), cs = r.entry.card.cable_seen, json = JSON.stringify(f);
-        // the form's fields from what the user typed (never an example); a cable not typed: the one the K2 read
+        var name = CF.fileName(r.entry), json = JSON.stringify(f);
+        // the form's fields from what the user typed (never an example); no cable typed: left blank (the file's e-marker read shows as Cable seen)
         var fields = Object.assign({}, lm);
-        if (!fields.cable_used && cs && cs.kind === "emarker") fields.cable_used = K2Report.cableSeenText(cs);
         K.pub = { no: K.selCard, name: name, url: CF.issueLink(CF.REPO, r.entry, fields, null).url, text: "```json\n" + json + "\n```", json: json, msg: "" };
         var clip = pubClip();   // started now, before any wait: the clipboard needs the press's activation and the page's focus
         var pack = null;

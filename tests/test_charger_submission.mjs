@@ -94,8 +94,8 @@ test("opened: a preview comment with the facts and the file's sha256, nothing wr
   assert.equal(out.preview, true);
   const [c] = said(w);
   for (const s of ["Bench 100W", "Lists: 2", "1.4.2-3-abcd1234", "File sha256: `" + sha(buf), "docs/charger-tests/bench-100w/charger.json", "new file", "Exported: `2026-12-08`",
-                   "Brand: `Bench`", "Setup of card #3 `1A2B3C4D`: port `C1`, other ports idle, cable not given, notes none",
-                   "Setup of card #9 `0BADF009`: port `C2`, other ports idle", "Label photo: none"])
+                   "Brand: `Bench`", "Setup of card 3 `1A2B3C4D`: port `C1`, other ports idle, cable not given, notes none",
+                   "Setup of card 9 `0BADF009`: port `C2`, other ports idle", "Label photo: none"])
     assert.ok(c.includes(s), s + " in\n" + c);
   assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")));
   assert.equal(w.calls.filter((c) => c[0] !== "POST").length, 0, "no other API call");
@@ -153,7 +153,7 @@ test("the same brand + model is one folder whatever its lists; another name its 
   // another list with the same setup as 0BADBEEF: refused, both named, the fields to fill said
   const wc = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(twin("0BADBEE2", 5))) });
   assert.equal((await S.run(Object.assign(wc, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Desk", model: "65W", port: "C1" })), sender: { login: "a" } } }))).preview, false);
-  assert.match(said(wc)[0], /list 2 \(card #4, 0BADBEEF\) and list 3 \(card #5, 0BADBEE2\) have the same test setup: give one a different Port tested, Other ports loaded, Which other ports, Cable used or Notes/);
+  assert.match(said(wc)[0], /list 2 \(card 4, 0BADBEEF\) and list 3 \(card 5, 0BADBEE2\) have the same test setup: give one a different Port tested, Other ports loaded, Which other ports, Cable used or Notes/);
   const p2 = await publish(twin("0BADBEE2", 5), { notes: "a phone on A1" });
   assert.match(p2, /desk-65w\/charger\.json`, adds list/);
   assert.deepEqual(show("desk-65w").lists.map((e) => e.card.fp), seedFps.concat(["0BADBEEF", "0BADBEE2"]));
@@ -486,7 +486,7 @@ test("the approval binds the fields and the photo: an edit after the preview is 
   }
 });
 
-test("the name picks the folder: a new name a new folder, a model number elsewhere warned, never merged", async () => {
+test("the name picks the folder: a new name a new folder; the same brand + model number its published folder (issue #5)", async () => {
   const r = repo("names"), base = JSON.parse(fx("baseus-140w"));
   delete base.meta;
   // published first as "Baseus 140W", then with the real name: its own folder (a published folder is renamed by hand, git mv)
@@ -503,9 +503,19 @@ test("the name picks the folder: a new name a new folder, a model number elsewhe
   const f = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-enerfill-fh22-2c1a-140w/charger.json"]));
   assert.deepEqual(f.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", ports: "1C", model_no: "E01255" });
   assert.deepEqual(JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-140w/charger.json"])).meta, { brand: "Baseus", model: "140W", ports: "1C" }, "the first folder stays");
-  const p2 = await pub(base, { brand: "BASEUS", model: "FH22", model_no: "e01255" });
-  assert.match(p2, /- Writes: `docs\/charger-tests\/baseus-fh22\/charger\.json`, new file/);
-  assert.match(p2, /- Warning: `same model number as baseus-enerfill-fh22-2c1a-140w; rename by hand`/);
+  // another name with the published brand + model number: that folder, the published name kept, both said; never "#<n>" (GitHub links it)
+  const onC2 = structuredClone(base); onC2.lists[0].meta = { port: "C2", other_ports: false };   // another setup: another list
+  const p2 = await pub(onC2, { brand: "BASEUS", model: "FH22", model_no: "e01255" });
+  assert.match(p2, /- Writes: `docs\/charger-tests\/baseus-enerfill-fh22-2c1a-140w\/charger\.json`, adds list `[0-9A-F]+` \(this brand \+ model number's folder: published as Baseus EnerFill FH22 2C1A 140W; the form said BASEUS FH22\)\n/);
+  assert.doesNotMatch(p2, /Warning|#\d/);
+  assert.ok(!gitIn(r.origin, ["ls-tree", "--name-only", "main", "docs/charger-tests/"]).includes("baseus-fh22\n"), "no new folder");
+  const f2 = JSON.parse(gitIn(r.origin, ["show", "main:docs/charger-tests/baseus-enerfill-fh22-2c1a-140w/charger.json"]));
+  assert.deepEqual(f2.meta, { brand: "Baseus", model: "EnerFill FH22 2C1A 140W", ports: "1C", model_no: "E01255" });
+  assert.equal(f2.lists.length, 2);
+  // the model number under another brand: refused, said
+  const wb = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(base)) });
+  assert.equal((await S.run(Object.assign(wb, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Acme", model: "Z", model_no: "E01255" })), sender: { login: "m" } } }))).preview, false);
+  assert.match(said(wb)[0], /model number E01255 is published under another brand \(baseus-enerfill-fh22-2c1a-140w: Baseus\): check it, or edit by hand/);
   // the same folder, other spelling (Q2 a): refused, the difference named
   const w3 = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(base)) });
   assert.equal((await S.run(Object.assign(w3, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "baseus", model: "EnerFill FH22 2C1A 140W" })), sender: { login: "m" } } }))).preview, false);
@@ -584,24 +594,24 @@ test("issue #4 replayed: the old form layout with the run file attached gets the
 
 // User 2026-12-09: the file's list setup is not typed twice. A blank field takes the file's value; a differing one is an error naming both.
 test("form setup fields: blank takes the file's, a different one is an error naming both, missing in both is required", async () => {
-  const r = repo("setupform"), b = JSON.parse(fx("bench-100w")), one = { format: 2, lists: [b.lists[0]] };   // card #3: C1, other ports idle
+  const r = repo("setupform"), b = JSON.parse(fx("bench-100w")), one = { format: 2, lists: [b.lists[0]] };   // card 3: C1, other ports idle
   const pv = async (o, f = one) => { const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) });
     const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, o)), sender: { login: "a" } } })); return [out, said(w)[0]]; };
   let [out, c] = await pv({ other_ports: "" });
   assert.equal(out.preview, true, c);
-  assert.match(c, /Setup of card #3 `[0-9A-F]+`: port `C1`, other ports idle/);
+  assert.match(c, /Setup of card 3 `[0-9A-F]+`: port `C1`, other ports idle/);
   [out, c] = await pv({ other_ports: "None" });
   assert.equal(out.preview, true, "an untouched optional dropdown is blank: " + c);
   [out, c] = await pv({ port: "C1", other_ports: "No" });
   assert.equal(out.preview, true, "the same values: fine");
   [out, c] = await pv({ port: "A1", other_ports: "Yes", other_ports_what: "phone" });
   assert.equal(out.preview, false);
-  assert.match(c, /Port tested: the form says "A1", the file's card #3 says "C1": make them the same, or leave the field blank/);
-  assert.match(c, /Other ports loaded during the test: the form says "Yes", the file's card #3 says "No"/);
+  assert.match(c, /Port tested: the form says "A1", the file's card 3 says "C1": make them the same, or leave the field blank/);
+  assert.match(c, /Other ports loaded during the test: the form says "Yes", the file's card 3 says "No"/);
   const bare = structuredClone(b.lists[0]); delete bare.meta;
   [out, c] = await pv({ other_ports: "" }, { format: 2, lists: [bare] });
-  assert.match(c, /Port tested: required \(the file's card #3 has none\)/);
-  assert.match(c, /Other ports loaded during the test: required \(the file's card #3 has none\)/);
+  assert.match(c, /Port tested: required \(the file's card 3 has none\)/);
+  assert.match(c, /Other ports loaded during the test: required \(the file's card 3 has none\)/);
 });
 
 test("the raw records in the form's field (Publish's link): previewed as the rebuilt file; damaged ones are one error", async () => {

@@ -60,7 +60,10 @@ export function main(argv, out = console) {
   const read = (s) => { const p = path.join(a.outDir, s, F.FILE); return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : null; };
   const all = existsSync(a.outDir) ? readdirSync(a.outDir).filter((s) => F.SLUG.test(s)).sort() : [];
   // no --slug: the brand + model's folder, else the title's <base> or <base>-N (the workflow's rule); --slug: that folder only
-  const at = a.slug ? { slug: a.slug, old: read(a.slug), why: "--slug", warn: null } : F.place(sub.lists[0], F.baseOf(sub), read, all, sub.meta);
+  let at;
+  try { at = a.slug ? { slug: a.slug, old: read(a.slug), why: "--slug", warn: null } : F.place(sub.lists[0], F.baseOf(sub), read, all, sub.meta); }
+  catch (e) { if (!e.refused) throw e; out.error("not written: " + e.message); return 1; }
+  if (at.published) { sub.meta = Object.assign({}, sub.meta, at.published); a.meta = Object.assign({}, a.meta, at.published); }   // another name for a published charger: its name
   const named = !a.slug && !!(sub.meta && sub.meta.brand && sub.meta.model);
   const slug = at.slug, dest = path.join(a.outDir, slug, F.FILE);
   let file = at.old;
