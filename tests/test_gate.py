@@ -394,6 +394,12 @@ class SanitizeStep(unittest.TestCase):
         self.assertIn("tools/check_strings.py", calls[0])
         self.assertIn("src/x.cpp:3", str(e.exception))
 
+    def test_ci_runs_only_the_image_steps(self):
+        names = [fn.__name__ for _, fn in g.STEPS if fn in g.CI_STEPS]
+        self.assertEqual(names, ["step_build", "step_invariants", "step_stack", "step_map", "step_hot", "step_size"])
+        for host_side in (g.step_tests, g.step_sanitize, g.step_perf, g.step_static):
+            self.assertNotIn(host_side, g.CI_STEPS)
+
     def test_gate_runs_clang_by_default(self):
         names = [fn.__name__ for _, fn in g.STEPS]
         self.assertIn("step_sanitize", names)

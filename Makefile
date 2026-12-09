@@ -366,7 +366,7 @@ $(LFS_OBJS) $(QR_OBJS): CFLAGS += $(COLD_SIZE_FLAGS)
 
 DOCKER_IMG = open-k2-builder:latest
 
-.PHONY: all clean flash probe reboot nav-headers docker-build docker-flash test web web-sync webhid gate gate-quick hard-gate smoke stack-report
+.PHONY: all clean flash probe reboot nav-headers docker-build docker-flash test web web-sync webhid gate gate-quick hard-gate smoke stack-report docker-test-xiaomi
 
 all: $(BUILD_DIR)/$(TARGET).k2
 	@$(COMPDB)
@@ -858,6 +858,12 @@ nav-headers:
 
 docker-build: | $(NAV_DIR)/dirs.txt
 	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
+
+# The Xiaomi auth host test in the builder image (its g++ 14), in its own host-build dir: release.yml runs it to prove the
+# key table in priv/ arrived intact (with priv/xiaomi_vectors_priv.h the digests must match) without a host compiler.
+# -B: a swapped or removed priv/ header did not always rebuild the incremental test object, so it always rebuilds.
+docker-test-xiaomi:
+	$(DOCKER_RUN) $(DOCKER_IMG) sh -c 'make -B HOST_DIR=host-build-docker host-build-docker/test_xiaomi_auth && ./host-build-docker/test_xiaomi_auth'
 
 docker-flash:
 	docker run --rm --init --privileged -v $(CURDIR):/workspace -v /dev:/dev $(DOCKER_IMG) make flash

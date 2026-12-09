@@ -45,6 +45,10 @@
   --static  (opt-in, appended as the last step) tools/static_check.sh all: clang-tidy, ARM g++ -fanalyzer and
             cppcheck, counts printed (report only, never a failure)
 
+  --ci      (the GitHub runner, .github/actions/build-firmware) only the image steps: build, invariants, stack, map,
+            hot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
+            coordinator runs the full gate before every push
+
 The printed `== gate i/N` lines count the steps that run (N = 10 on make gate), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
@@ -478,6 +482,7 @@ def step_strings():
 
 
 QUICK = "--quick" in sys.argv   # make gate-quick: no sanitizers, no perf (prototyping only)
+CI = "--ci" in sys.argv         # the GitHub runner: image steps only (no host tests, sanitizers or perf)
 HARD = "--hard" in sys.argv     # make hard-gate: pre-release full pass (gcc+clang sanitizers, specrows, variants, static)
 
 
@@ -531,6 +536,11 @@ def step_size():
     print(line)
     if fail:
         raise GateError(f"image free under {FREE_FAIL} B: the next feature cannot link; trim flash first")
+    if CI:   # the runner has no runs/size-track store: the release reference only, nothing recorded
+        print("\n".join(release_report(now, parse_baseline(BASELINE.read_text()))))
+        if low:
+            print(f"  WARNING: image free under {FREE_WARN} B")
+        return
     now["free"] = int(re.search(r"free (-?\d+) B", line).group(1))
     store = size_store()
     lp = last_gate_path(store, current_branch())
@@ -708,6 +718,8 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          [("K2_SELFTEST=1 variant (-Werror, layout, stack, map)", step_selftest_variant)] if HARD else []) + (
          [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else [])
 
+CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_size)
+
 
 def main():
     if "--perf-baseline" in sys.argv:       # make perf-baseline
@@ -720,6 +732,8 @@ def main():
     steps = [s for s in STEPS if s[1] is step_perf] if "--perf-only" in sys.argv else STEPS   # make perf-check
     if QUICK:
         steps = [s for s in steps if s[1] not in (step_sanitize, step_perf)]
+    if CI:
+        steps = [s for s in steps if s[1] in CI_STEPS]
     steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])
     for i, (name, fn) in enumerate(steps, 1):
         print(f"== gate {i}/{len(steps)}: {name}", flush=True)
@@ -731,7 +745,8 @@ def main():
             print(f"\nGATE FAILED at step {i} ({name}):\n{e}", file=sys.stderr)
             return 1
     print("\nPERF CHECK DONE" if "--perf-only" in sys.argv else
-          "\nQUICK GATE PASSED (not a gate: run make gate before a merge)" if QUICK else "\nGATE PASSED")
+          "\nQUICK GATE PASSED (not a gate: run make gate before a merge)" if QUICK else
+          "\nCI IMAGE CHECKS PASSED (image steps only)" if CI else "\nGATE PASSED")
     if "--perf-only" not in sys.argv:
         record_passing_gate()
     for name, reason in SKIPPED:
