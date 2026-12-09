@@ -79,7 +79,7 @@
       return { stage: live ? "running" : r ? "results" : "algorithms", cursor: 0, rows: r ? r.final.length : 0, on_screen: false,
                confirming: false, confirm_left_ms: 0, confirm_reattach: false,
                wait: { elapsed_ms: 0, total_ms: 0, retry: false, paused: false }, run_elapsed_s: r ? 20 + r.progress : 0,
-               card_no: 0, delta_n: 0, delta_runs: 0, preview: { runnable: 0, skipped: 0, refusal: "none", refusal_mv: 0 },
+               card_no: F.cardNo || 0, delta_n: 0, delta_runs: 0, preview: { runnable: 0, skipped: 0, refusal: "none", refusal_mv: 0 },
                sweep_points: { pps: 0, avs: 0 }, guard: { topology: "direct", run_guard: 0 },
                resume: { pending: false, auto: false, gate_ready: false, held: false, behind_cable: false, rd: false },
                self_supplied: false, armed_is_pick: false, cable_armed: false, legacy_units: false, rmdo: null, message: "" };

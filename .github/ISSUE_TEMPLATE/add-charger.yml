@@ -1,52 +1,44 @@
-# A charger tested on a K2, for the site's /chargers/ page. The dashboard's Publish button saves the file and opens this form;
+# A charger tested on a K2, for the site's /chargers/ page. The dashboard's Publish button copies the file and opens this form;
 # .github/workflows/charger-submission.yml checks it and comments a preview; a maintainer's "approved" label publishes it.
-# tools/charger_submission.mjs reads the fields by their labels (FORM there): rename a label in both places.
+# tools/charger_submission.mjs reads the fields by their labels (FORM there): rename a label in both places. Publish prefills the fields
+# by id from what the user typed (chargerfile.js issueUrl) and copies the file (or packs it into the link); a blank setup field there
+# takes the file's own.
 name: Add charger
 description: Publish a charger you tested on a K2 to the chargers page.
 title: "Add charger: "
 labels: ["charger-submission"]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        USB PD chargers, Deep runs only. On the dashboard, open the card in the Charger library and press **Publish**:
-        it saves the charger file, copies its text and opens this form. Paste the text below (or drop the .json file).
-        A bot checks it and comments a preview; a maintainer publishes it.
   - type: textarea
     id: file
     attributes:
       label: Charger file
-      placeholder: Paste the file's text, or drop the .json file here.
     validations:
       required: true
   - type: input
     id: brand
     attributes:
       label: Brand
-      placeholder: Baseus
     validations:
       required: true
   - type: input
     id: model
     attributes:
       label: Model name
-      placeholder: EnerFill FH22 2C1A 140W
-    validations:
-      required: true
-  - type: input
-    id: ports
-    attributes:
-      label: Ports on the charger
-      placeholder: 2C1A
     validations:
       required: true
   - type: input
     id: model_no
     attributes:
       label: Model number
-      placeholder: E01255
     validations:
       required: false
+  - type: input
+    id: ports
+    attributes:
+      label: Ports
+      placeholder: "2 USB-C + 1 USB-A = 2C1A"
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
@@ -57,7 +49,6 @@ body:
     id: port
     attributes:
       label: Port tested
-      placeholder: C1
     validations:
       required: true
   - type: dropdown
@@ -73,28 +64,24 @@ body:
     id: other_ports_what
     attributes:
       label: Which other ports, and what was on them
-      placeholder: A1 phone
     validations:
       required: false
   - type: input
     id: cable_used
     attributes:
       label: Cable used
-      placeholder: Anker 240W USB-C (EPR 5A 50V)
     validations:
       required: false
   - type: input
     id: link
     attributes:
       label: Link
-      placeholder: https://
     validations:
       required: false
   - type: textarea
     id: photo
     attributes:
       label: Label photo
-      placeholder: Drop one photo of the label (PNG, JPEG or WebP, at most 2 MB).
     validations:
       required: false
   - type: textarea

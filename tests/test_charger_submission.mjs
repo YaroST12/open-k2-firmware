@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as S from "../tools/charger_submission.mjs";
+import { baseus } from "./support/ctfixture.mjs";
 
 const require = createRequire(import.meta.url);
 const F = require("../tools/web/chargerfile.js");
@@ -21,7 +22,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fx = (s) => {
   const b = readFileSync(path.join(root, "tests/fixtures/chargers", s, "charger.json"));
   if (s !== "bench-100w") return b;
-  const f = JSON.parse(b); f.lists[1].meta = { port: "C2", other_ports: false };
+  const f = JSON.parse(b); f.lists[0].meta = { port: "C1", other_ports: false }; f.lists[1].meta = { port: "C2", other_ports: false };
   return Buffer.from(JSON.stringify(f));
 };
 const REPO = "owner/k2";
@@ -69,7 +70,7 @@ function world(dir, files, comments = [], perm = "write") {
 const issue = (body, extra = {}) => Object.assign({ number: 7, state: "open", body, labels: [{ name: S.LABEL }] }, extra);
 // The issue body GitHub writes for the form (FORM labels, "_No response_" for an empty field); o overrides a field by id.
 const form = (url, o = {}) => {
-  const v = Object.assign({ file: url, brand: "Bench", model: "100W", ports: "1c", port: "C1", other_ports: "No" }, o);
+  const v = Object.assign({ file: url, brand: "Bench", model: "100W", ports: "1c", other_ports: "No" }, o);   // Port tested blank: each list's own (user 2026-12-09)
   return S.FORM.map(([id, label]) => "### " + label + "\n\n" + (v[id] || "_No response_")).join("\n\n");
 };
 const FACTS = { meta: { brand: "Bench", model: "100W", ports: "1C" }, list: { port: "C1", other_ports: false } };
@@ -94,7 +95,7 @@ test("opened: a preview comment with the facts and the file's sha256, nothing wr
   const [c] = said(w);
   for (const s of ["Bench 100W", "Lists: 2", "1.4.2-3-abcd1234", "File sha256: `" + sha(buf), "docs/charger-tests/bench-100w/charger.json", "new file", "Exported: `2026-12-08`",
                    "Brand: `Bench`", "Setup of card #3 `1A2B3C4D`: port `C1`, other ports idle, cable not given, notes none",
-                   "Setup of card #9 `0BADF009`: port `C2`, other ports idle", "Form value not used: card #9 keeps Port tested `C2` from the file (the form says `C1`)", "Label photo: none"])
+                   "Setup of card #9 `0BADF009`: port `C2`, other ports idle", "Label photo: none"])
     assert.ok(c.includes(s), s + " in\n" + c);
   assert.ok(!existsSync(path.join(r.dir, "docs/charger-tests/bench-100w")));
   assert.equal(w.calls.filter((c) => c[0] !== "POST").length, 0, "no other API call");
@@ -126,7 +127,7 @@ test("a pasted file: the field's json block (or bare text) is the file, no downl
   const w = world(r.dir, {});
   const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form("```json\n{not json\n```")), sender: { login: "a" } } }));
   assert.equal(out.preview, false);
-  assert.match(said(w)[0], /charger file is not JSON/);
+  assert.match(said(w)[0], /not a charger file \(not JSON\)/);
   assert.equal(S.pasted("[bench.json](" + URL1 + ")"), null);
   assert.equal(S.pasted(""), null);
 });
@@ -135,11 +136,11 @@ test("the same brand + model is one folder whatever its lists; another name its 
   const r = repo("other"), b = JSON.parse(fx("bench-100w"));
   const twin = (fp, no) => {   // a charger titled like the published desk-65w (sid 99), one list
     const e = structuredClone(b.lists[0]);
-    e.card.name = "Desk 65W"; e.card.fp = fp; e.card.no = no; e.card.list.sid = 99; e.card.list.fp = parseInt(fp, 16); e.lists = [];
+    e.card.name = "Desk 65W"; e.card.fp = fp; e.card.no = no; e.card.list.sid = 99; e.card.list.fp = parseInt(fp, 16); e.lists = []; delete e.meta;
     return { format: 2, lists: [e] };
   };
   const publish = async (f, o = {}) => {
-    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(form(URL1, Object.assign({ brand: "Desk", model: "65W" }, o))), sender: { login: "maint" } };
+    const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) }), ev = { issue: issue(form(URL1, Object.assign({ brand: "Desk", model: "65W", port: "C1" }, o))), sender: { login: "maint" } };
     const pv = await S.run(Object.assign(w, { mode: "preview", event: Object.assign({ action: "opened" }, ev) }));
     assert.equal(pv.preview, true, said(w)[0]);
     assert.equal((await S.run(Object.assign(w, { mode: "commit", event: Object.assign({ action: "labeled", label: { name: S.APPROVED } }, ev) }))).committed, true);
@@ -151,7 +152,7 @@ test("the same brand + model is one folder whatever its lists; another name its 
   assert.match(p1, /- Writes: `docs\/charger-tests\/desk-65w\/charger\.json`, adds list `0BADBEEF` \(this brand \+ model's folder\)\n/);
   // another list with the same setup as 0BADBEEF: refused, both named, the fields to fill said
   const wc = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(twin("0BADBEE2", 5))) });
-  assert.equal((await S.run(Object.assign(wc, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Desk", model: "65W" })), sender: { login: "a" } } }))).preview, false);
+  assert.equal((await S.run(Object.assign(wc, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Desk", model: "65W", port: "C1" })), sender: { login: "a" } } }))).preview, false);
   assert.match(said(wc)[0], /list 2 \(card #4, 0BADBEEF\) and list 3 \(card #5, 0BADBEE2\) have the same test setup: give one a different Port tested, Other ports loaded, Which other ports, Cable used or Notes/);
   const p2 = await publish(twin("0BADBEE2", 5), { notes: "a phone on A1" });
   assert.match(p2, /desk-65w\/charger\.json`, adds list/);
@@ -164,7 +165,7 @@ test("the same brand + model is one folder whatever its lists; another name its 
   assert.deepEqual(show("desk-65w").lists.map((e) => [e.card.fp, (e.meta || {}).port || null]),
     [["0D35C065", null], ["0BADBEEF", "C1"], ["0BADBEE2", "C1"], ["0BADBEEF", "C2"]]);
   const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(twin("0BADBEEF", 4))) });
-  await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Desk", model: "65W Pro" })), sender: { login: "a" } } }));
+  await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, { brand: "Desk", model: "65W Pro", port: "C1" })), sender: { login: "a" } } }));
   assert.match(said(w)[0], /desk-65w-pro\/charger\.json`, new file \(a new folder for this brand \+ model\)/, "the same PDOs under another name");
 });
 
@@ -350,7 +351,8 @@ test("the form: sections by the form's own labels, _No response_ is empty, a hea
     assert.equal(p.fields.notes, "a\n### " + h + "\nb", h + " is no field");
   }
   const none = S.formFacts(S.parseForm("just a link " + URL1));
-  for (const l of ["Brand: required", "Model name: required", "Ports on the charger: required", "Port tested: required", "Other ports loaded during the test: required"]) assert.ok(none.errors.includes(l), l);
+  for (const l of ["Brand: required", "Model name: required", "Ports: required"]) assert.ok(none.errors.includes(l), l);
+  for (const l of ["Port tested: required", "Other ports loaded during the test: required"]) assert.ok(!none.errors.includes(l), l + ": the file's setup may hold it");
 });
 
 test("hostile input in every field: refused with the form's label, nothing written, every value inert in the comment", async () => {
@@ -403,7 +405,7 @@ test("a re-submission: empty fields keep the published values, a new Version mak
   assert.match(c, /Differs from the published charger \(Model number "B101", published "B100"\): another hardware needs a Version no published list has \(published: V1\)/);
   // the ports on the charger differ: refused
   [out, c] = await preview({ ports: "2C" });
-  assert.match(c, /Ports on the charger: "2C" differs from the published "1C"/);
+  assert.match(c, /Ports: "2C" differs from the published "1C"/);
   // a new Version with a new model number: the same list kept apart as a variant, the charger's facts unchanged
   [out, c] = await preview({ version: "V2", model_no: "B101" });
   assert.equal(out.preview, true, c);
@@ -420,7 +422,8 @@ test("a re-submission: empty fields keep the published values, a new Version mak
   // the same variant again: nothing new; on another port: another list of that variant
   [out, c] = await preview({ version: "V2", model_no: "B101" });
   assert.equal(out.duplicate, true, c);
-  assert.equal((await approve({ version: "V2", model_no: "B101", port: "C2" })).committed, true);
+  const bare = structuredClone(b.lists[0]); delete bare.meta;   // a file without its own setup: the form's port fills it
+  assert.equal((await approve({ version: "V2", model_no: "B101", port: "C2", other_ports: "No" }, Buffer.from(JSON.stringify({ format: 2, lists: [bare] })))).committed, true);
   assert.deepEqual(show().lists.map((e) => [e.meta.port, (e.meta.variant || {}).version || null]), [["C1", null], ["C1", "V2"], ["C2", "V2"]]);
 });
 
@@ -521,4 +524,96 @@ test("the issue form and the parser agree: every label and id, the port as text,
   assert.ok(yml.split(/\n  - type: /).some((b) => /^input\n {4}id: port\n/.test(b)), "the port tested is free text");
   assert.deepEqual(opts("other_ports"), ['"No"', '"Yes"'], "quoted: YAML would read No / Yes as booleans");
   assert.ok(fields.some(([id]) => id === "cable_used"), "the Publish prefill's field");
+});
+
+// Issue #4 (2026-12-09): the charger test's run file (the dashboard's Download JSON, k2proto decodeChargerTest's 13 keys) was attached.
+// One line that names the file and says where the charger file comes from, never an "unknown key" per field.
+test("another file the dashboard saves: one line that names it, no unknown-key list", async () => {
+  const run = { schema: 2, run_id: 1, revision: 9, state: "done", reason: "none", total: 3, current: 3, start: 0, count: 3,
+                selection: { level: "deep" }, stage: "results", evidence: { origin: "run-start" }, steps: baseus().slice(0, 3) };
+  assert.equal(Object.keys(run).length, 13);
+  const bb = { source: "open-k2 PD black box", slot: 0, trigger: "hard reset", age_ms_at_read: 1, bytes: 2, identity: null, link: null, events: [] };
+  const cases = [[run, /^This is the charger test's run log \(Save run log\), not the charger file: open the card in the Charger library/],
+                 [bb, /^This is a PD black box capture, not the charger file/], [{ hello: 1 }, /^This is not a charger file \(it has no format and lists\)/],
+                 [[1, 2], /^This is not a charger file: /], [null, /^This is not a charger file: /]];
+  const dir = repo("wrongfile").dir;
+  for (const [o, re] of cases) {
+    const c = S.check(Buffer.from(JSON.stringify(o)), dir);
+    assert.equal(c.ok, false);
+    assert.equal(c.errors.length, 1, JSON.stringify(c.errors));
+    assert.match(c.errors[0], re);
+    const body = S.previewBody(c);
+    assert.doesNotMatch(body, /unknown key/);
+    assert.doesNotMatch(body, /Publish on the dashboard copies/);
+  }
+  // the form's own errors still follow the file's line
+  const facts = S.formFacts(S.parseForm(""));
+  const c = S.check(Buffer.from(JSON.stringify(run)), dir, facts);
+  assert.match(c.errors[0], /run log/);
+  assert.ok(c.errors.includes("Brand: required"));
+  // a charger file with a stray key still lists it
+  const stray = JSON.parse(String(fx("bench-100w"))); stray.extra = 1;
+  assert.ok(S.check(Buffer.from(JSON.stringify(stray)), dir).errors.some((e) => /unknown key "extra"/.test(e)));
+});
+
+test("the form's old Ports label (issue #4) still parses; both labels at once is an error", () => {
+  const old = form(URL1).replace("### Ports\n", "### Ports on the charger\n");
+  assert.ok(old.includes("### Ports on the charger\n"));
+  const p = S.parseForm(old);
+  assert.deepEqual(p.errors, []);
+  assert.equal(p.fields.ports, S.parseForm(form(URL1)).fields.ports);
+  assert.ok(p.fields.ports);
+  assert.match(S.parseForm(form(URL1) + "\n\n### Ports on the charger\n\n1C").errors[0], /two "Ports on the charger" sections/);
+});
+
+test("issue #4 replayed: the old form layout with the run file attached gets the one line, nothing else about the file", async () => {
+  const r = repo("issue4"), run = { schema: 2, run_id: 1, revision: 9, state: "done", reason: "none", total: 3, current: 3, start: 0, count: 3,
+                                     selection: { level: "deep" }, stage: "results", evidence: { origin: "run-start" }, steps: baseus().slice(0, 3) };
+  const old = [["Charger file", "[k2-charger-test-run1.json](" + URL1 + ")"], ["Brand", "Bench"], ["Model name", "100W"], ["Ports on the charger", "1C"],
+               ["Model number", "_No response_"], ["Hardware / firmware version", "_No response_"], ["Port tested", "C1"],
+               ["Other ports loaded during the test", "No"], ["Which other ports, and what was on them", "_No response_"], ["Cable used", "_No response_"],
+               ["Link", "_No response_"], ["Label photo", "_No response_"], ["Notes", "_No response_"]].map(([l, v]) => "### " + l + "\n\n" + v).join("\n\n");
+  const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(run, null, 2)) });
+  const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(old), sender: { login: "a" } } }));
+  assert.equal(out.preview, false);
+  const c = said(w)[0];
+  assert.match(c, /charger test's run log \(Save run log\)/);
+  assert.doesNotMatch(c, /unknown key|required|Publish on the dashboard copies/);
+  assert.equal((c.match(/^- /gm) || []).length, 1, c);
+});
+
+// User 2026-12-09: the file's list setup is not typed twice. A blank field takes the file's value; a differing one is an error naming both.
+test("form setup fields: blank takes the file's, a different one is an error naming both, missing in both is required", async () => {
+  const r = repo("setupform"), b = JSON.parse(fx("bench-100w")), one = { format: 2, lists: [b.lists[0]] };   // card #3: C1, other ports idle
+  const pv = async (o, f = one) => { const w = world(r.dir, { [URL1]: Buffer.from(JSON.stringify(f)) });
+    const out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(URL1, o)), sender: { login: "a" } } })); return [out, said(w)[0]]; };
+  let [out, c] = await pv({ other_ports: "" });
+  assert.equal(out.preview, true, c);
+  assert.match(c, /Setup of card #3 `[0-9A-F]+`: port `C1`, other ports idle/);
+  [out, c] = await pv({ other_ports: "None" });
+  assert.equal(out.preview, true, "an untouched optional dropdown is blank: " + c);
+  [out, c] = await pv({ port: "C1", other_ports: "No" });
+  assert.equal(out.preview, true, "the same values: fine");
+  [out, c] = await pv({ port: "A1", other_ports: "Yes", other_ports_what: "phone" });
+  assert.equal(out.preview, false);
+  assert.match(c, /Port tested: the form says "A1", the file's card #3 says "C1": make them the same, or leave the field blank/);
+  assert.match(c, /Other ports loaded during the test: the form says "Yes", the file's card #3 says "No"/);
+  const bare = structuredClone(b.lists[0]); delete bare.meta;
+  [out, c] = await pv({ other_ports: "" }, { format: 2, lists: [bare] });
+  assert.match(c, /Port tested: required \(the file's card #3 has none\)/);
+  assert.match(c, /Other ports loaded during the test: required \(the file's card #3 has none\)/);
+});
+
+test("the packed file in the form's field (Publish's link): previewed as pasted; a damaged one is one error", async () => {
+  const F2 = require("../tools/web/chargerfile.js"), r = repo("packed"), text = String(fx("bench-100w"));
+  const pack = await F2.packText(text);
+  let w = world(r.dir, {});
+  let out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(pack)), sender: { login: "a" } } }));
+  assert.equal(out.preview, true, said(w)[0]);
+  assert.match(said(w)[0], /File sha256: `/ );
+  w = world(r.dir, {});
+  out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(pack.slice(0, -40))), sender: { login: "a" } } }));
+  assert.equal(out.preview, false);
+  assert.match(said(w)[0], /packed charger file in the form is cut or damaged/);
+  assert.doesNotMatch(said(w)[0], /Publish on the dashboard copies/);
 });

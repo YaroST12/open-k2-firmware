@@ -366,10 +366,50 @@ test("the validator takes the facts and refuses a bad one; an old file without t
   assert.equal(F.baseOf({ meta: { brand: "../..", model: "<x>" }, lists: [{ card: { name: "Y", no: 1 } }] }), "x");
 });
 
-test("the prefilled issue carries the cable the K2 read", () => {
-  const u = new URL(F.issueUrl("o/r", G.export[0].entry, "e-marker, 50V 5A, EPR"));
-  assert.equal(u.searchParams.get("cable_used"), "e-marker, 50V 5A, EPR");
-  assert.equal(new URL(F.issueUrl("o/r", G.export[0].entry, "")).searchParams.get("cable_used"), null);
+test("the prefilled issue carries every setup field the user typed, the dropdown as its option text, nothing else", () => {
+  const e = G.export[0].entry;
+  const all = { port: "C1", other_ports: true, other_ports_what: "A1 phone", cable_used: "Baseus 240W", notes: "warm & quiet" };
+  const u = new URL(F.issueUrl("o/r", e, all));
+  for (const k of ["port", "other_ports_what", "cable_used", "notes"]) assert.equal(u.searchParams.get(k), all[k], k);
+  assert.equal(u.searchParams.get("other_ports"), "Yes");
+  assert.equal(new URL(F.issueUrl("o/r", e, { other_ports: false })).searchParams.get("other_ports"), "No");
+  const none = new URL(F.issueUrl("o/r", e, {}));
+  assert.deepEqual([...none.searchParams.keys()], ["template", "title"], "nothing typed: no field prefilled");
+  for (const k of ["brand", "model", "model_no", "ports", "version", "link"]) assert.equal(u.searchParams.get(k), null, k + ": the dashboard has no such fact");
+});
+
+// User 2026-12-09: the form arrives with the file in it when the link fits; else the user pastes. Round trip JS pack -> the bot's unpack.
+test("packed file: both published chargers round-trip, the link takes it only under URL_MAX, a damaged pack is one error", async () => {
+  const S = await import("../tools/charger_submission.mjs");
+  const zlib = await import("node:zlib");
+  for (const slug of ["baseus-enerfill-fh22-1c-100w", "baseus-enerfill-fh22-2c1a-140w"]) {
+    const text = JSON.stringify(JSON.parse(readFileSync(new URL("../docs/charger-tests/" + slug + "/charger.json", import.meta.url), "utf8")));
+    const pack = await F.packText(text);
+    assert.ok(pack.startsWith(F.PACK_HEAD + "\n"));
+    assert.match(pack.slice(F.PACK_HEAD.length + 1), /^[A-Za-z0-9_-]+$/);
+    assert.equal(S.pasted(pack).toString("utf8"), text, slug);
+    assert.equal(S.pasted(pack.replace("\n", "\r\n  ")).toString("utf8"), text, "whitespace around the payload");
+    const e = JSON.parse(text).lists[0], l = F.issueLink("o/r", e, { port: "C1" }, pack);
+    assert.equal(l.packed, F.issueUrl("o/r", e, { port: "C1", file: pack }).length <= F.URL_MAX, slug);
+    assert.ok(l.url.length <= F.URL_MAX);
+    if (!l.packed) assert.equal(new URL(l.url).searchParams.get("file"), null);
+    process.stdout.write("# " + slug + ": " + text.length + " B, pack " + pack.length + ", packed in link: " + l.packed + "\n");
+  }
+  // a small file goes in
+  const small = await F.packText('{"format":2,"lists":[]}'), sl = F.issueLink("o/r", G.export[0].entry, {}, small);
+  assert.equal(sl.packed, true);
+  assert.equal(S.pasted(new URL(sl.url).searchParams.get("file")).toString(), '{"format":2,"lists":[]}');
+  // cut, damaged, not deflate, not JSON
+  const big = await F.packText(JSON.stringify({ format: 2, lists: [], x: "y".repeat(5000) }));
+  const notJson = F.PACK_HEAD + "\n" + zlib.deflateRawSync(Buffer.from("hello")).toString("base64url");
+  for (const bad of [big.slice(0, big.length - 10), big.slice(0, -3) + "!!!", F.PACK_HEAD + "\n", F.PACK_HEAD + "\nAAAA", notJson])
+    assert.throws(() => S.pasted(bad), /packed charger file in the form is cut or damaged/, JSON.stringify(bad.slice(-20)));
+  // long notes stay out of the link (the file holds them), said
+  const n = F.issueLink("o/r", G.export[0].entry, { port: "C1", notes: "\u{e9}".repeat(2000) }, null);
+  assert.equal(n.cut, true);
+  assert.ok(n.url.length <= F.URL_MAX);
+  assert.equal(new URL(n.url).searchParams.get("notes"), null);
+  assert.equal(new URL(n.url).searchParams.get("port"), "C1");
 });
 
 test("charger_export.mjs writes the flags as the page reads them, names the folder, refuses a bad flag", () => {
