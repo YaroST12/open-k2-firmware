@@ -492,7 +492,9 @@ def step_tests():
     for target in ("test", "test-specrows") if HARD else ("test",):
         r = run(["make", f"-j{os.environ.get('K2_J', '4')}", "-Otarget", target])
         if r.returncode:
-            raise GateError(f"make {target} failed:\n" + failed_tests(r.stdout + r.stderr))
+            (ROOT / "build").mkdir(exist_ok=True)
+            (ROOT / "build" / f"gate_{target}.log").write_text(r.stdout + r.stderr)   # the assertion text; CI keeps it as an artifact
+            raise GateError(f"make {target} failed (full log build/gate_{target}.log):\n" + failed_tests(r.stdout + r.stderr))
 
 
 def failed_tests(log):

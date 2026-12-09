@@ -52,5 +52,6 @@ jobs:
           name: gate-logs-${{ github.sha }}
           path: |
             build/gate_build.log
+            build/gate_test*.log
             build-net/gate_build.log
           if-no-files-found: ignore
