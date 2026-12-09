@@ -45,22 +45,25 @@ export function attachments(body, repo) {
 
 // The Charger file field's pasted text (Publish copies it inside a json code block; bare text works too), or null when it holds no pasted file
 // (a dropped .json attachment, or nothing).
-// The dashboard's Publish puts the file into the form's link packed (chargerfile.js packText: a "k2-charger-file v1 deflate" line, then
-// the raw-deflated file in base64url); a pack that does not unpack throws one error that says so.
 export function pasted(field) {
-  const s = String(field || "").trim().replace(/^```[\w-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```$/, "$1").trim();
-  if (s.startsWith(F.PACK_HEAD)) return unpack(s.slice(F.PACK_HEAD.length));
+  const s = unfence(field);
   return s.startsWith("{") ? Buffer.from(s, "utf8") : null;
 }
-const BAD_PACK = "the packed charger file in the form is cut or damaged: press Publish on the dashboard again, or paste the file's text";
-function unpack(body) {
-  const b64 = body.replace(/\s+/g, "");
+const unfence = (field) => String(field || "").trim().replace(/^```[\w-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```$/, "$1").trim();
+// The field's file: pasted text, or the K2's raw records Publish put into the form's link (chargerfile.js packRaw: a "k2-charger-raw
+// v1 deflate" line, then the deflated records in base64url), rebuilt by the dashboard's own read() (chargerfile.js rebuild) into the
+// file Publish saves. Records that do not rebuild throw one error that says so.
+export async function pastedFile(field) {
+  const s = unfence(field);
+  if (!s.startsWith(F.RAW_HEAD)) return pasted(field);
+  const b64 = s.slice(F.RAW_HEAD.length).replace(/\s+/g, "");
   if (!b64 || !/^[A-Za-z0-9_-]+$/.test(b64)) throw new Error(BAD_PACK);
-  let out;
-  try { out = inflateRawSync(Buffer.from(b64, "base64url"), { maxOutputLength: MAX_BYTES }); } catch (e) { throw new Error(BAD_PACK); }
-  if (out[0] !== 0x7b) throw new Error(BAD_PACK);   // a file is a JSON object
-  return out;
+  let file;
+  try { file = await F.rebuild(new Uint8Array(inflateRawSync(Buffer.from(b64, "base64url"), { maxOutputLength: MAX_BYTES }))); }
+  catch (e) { throw new Error(BAD_PACK); }
+  return Buffer.from(JSON.stringify(file), "utf8");
 }
+const BAD_PACK = "the charger records in the form are cut or damaged: press Publish on the dashboard again, or paste the file's text";
 
 // ---- the issue form (.github/ISSUE_TEMPLATE/add-charger.yml): GitHub writes each field as "### <label>", a blank line, the value;
 // an empty optional field reads "_No response_" -----------------------------------------------------------------------------------
@@ -392,7 +395,7 @@ export async function run(w) {
   const form = parseForm(issue.body), facts = formFacts(form);
   // the file pasted into its field, else exactly one .json attachment anywhere in the issue
   let paste = null, packErr = null;
-  try { paste = pasted(form.fields.file); } catch (e) { packErr = e.message; }
+  try { paste = await pastedFile(form.fields.file); } catch (e) { packErr = e.message; }
   const urls = paste || packErr ? [] : attachments(issue.body, w.repo).filter((u) => /\.json$/i.test(u));
   let c, buf = paste, photo = null;
   if (packErr) c = { ok: false, sha: null, wrong: true, errors: [packErr] };

@@ -604,16 +604,22 @@ test("form setup fields: blank takes the file's, a different one is an error nam
   assert.match(c, /Other ports loaded during the test: required \(the file's card #3 has none\)/);
 });
 
-test("the packed file in the form's field (Publish's link): previewed as pasted; a damaged one is one error", async () => {
-  const F2 = require("../tools/web/chargerfile.js"), r = repo("packed"), text = String(fx("bench-100w"));
-  const pack = await F2.packText(text);
+test("the raw records in the form's field (Publish's link): previewed as the rebuilt file; damaged ones are one error", async () => {
+  const F2 = require("../tools/web/chargerfile.js"), P2 = require("../tools/web/k2proto.js"), r = repo("packed");
+  const real = JSON.parse(readFileSync(path.join(root, "tests/fixtures/k2raw_card1_140w.json"), "utf8"));
+  const link = { call: async (cmd, p) => { const x = real.answers[cmd + ":" + Buffer.from(p || []).toString("hex")];
+    if (!x) { if (cmd === P2.CMD.PD_SPEC) return { payload: new Uint8Array([0, 0, 0, 0, 0]) }; throw new Error("not recorded"); }
+    if (x.err !== undefined) throw new P2.RemoteError(x.err, cmd); return { payload: Uint8Array.from(Buffer.from(x.ans, "hex")) }; } };
+  const c = await F2.capture(new P2.K2Remote(link), 1, { pdspec: "auto", today: "2026-12-09" });
+  c.entry.meta = { port: "C1", other_ports: false };
+  const pack = await F2.packRaw(c.records, c.entry, 1);
   let w = world(r.dir, {});
-  let out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(pack)), sender: { login: "a" } } }));
+  let out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(pack, { brand: "Baseus", model: "140W", ports: "2C1A" })), sender: { login: "a" } } }));
   assert.equal(out.preview, true, said(w)[0]);
-  assert.match(said(w)[0], /File sha256: `/ );
+  assert.match(said(w)[0], /File sha256: `/);
   w = world(r.dir, {});
   out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(pack.slice(0, -40))), sender: { login: "a" } } }));
   assert.equal(out.preview, false);
-  assert.match(said(w)[0], /packed charger file in the form is cut or damaged/);
+  assert.match(said(w)[0], /charger records in the form are cut or damaged/);
   assert.doesNotMatch(said(w)[0], /Publish on the dashboard copies/);
 });
