@@ -1594,7 +1594,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   PD_SPEC op 2 serves the newest saved run when RAM has none; new op 4 `no(2) off(2)` reads card N's (0 = newest); `k2_remote pd-spec
   result --card N`; charger_export / chargerfile (Publish) take the card's saved run under the auto fingerprint rule. A refused save:
   footer `Storage full: run unsaved`, status flags bit7 (`save_failed`). Volume: 16 blocks alone; all stores at cap 37 -> 25 free (PD
-  Stress too 25 -> 13). text +1256 B, bss 0. Validate: finish a PD Spec run (Baseus 140W), `[CARD] spec run no=N bytes=1626 -> 0`;
+  Stress too 25 -> 13). text +1300 B, bss 0. Saves: section then run file in the next loop pass (cost model 253 / 361 ms worst). Validate: finish a PD Spec run (Baseus 140W), `[CARD] spec run no=N bytes=1626 -> 0`;
   reboot; `k2_remote pd-spec result` and `--card N` show the run; Publish of the card carries PD Spec; `fs check` clean; `memory`
   stack_free after the save.
 - **String packing pass** (2026-12-09, `k2/size-strings` from `k2/integ` 65a1a899; host tests, ARM `docker-build K2_WERROR=1`, 2045
