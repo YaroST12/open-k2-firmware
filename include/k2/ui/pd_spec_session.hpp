@@ -204,9 +204,11 @@ private:
     // source has kStartCableReadMs to send its SOP' request (then one Hard Reset: Cable). For a source the K2 left dark (a power bank),
     // bounded to one plain wake and one Hard Reset: Gap = Ra and Rd off for kRdOffGapMs, Plain = the Rd as `pd attach` presents it
     // until the 5 V contract is back, Cable = the Ra armed on the attached source and a Hard Reset sent, its SOP' request awaited.
+    // Settle = a chained Off / 3A START's gap after the charger test let go: the e-marker is read on the dark line before the Rd.
     // None = the ordinary wait.
-    enum class Wake : std::uint8_t { None, Warm, Check, Gap, Plain, Cable };
+    enum class Wake : std::uint8_t { None, Warm, Check, Gap, Plain, Cable, Settle };
     void wake_plain(std::uint32_t now);
+    void settle_read();                       // the settle gap's end: the e-marker on the dark line, the run's cable from it
     bool cable_rearm(std::uint32_t now);      // false = refused (the cable ends refused), true = the Hard Reset is out
     bool list_hold(std::uint8_t cls, std::uint16_t families, std::uint8_t opts, bool after_wait);   // the list check before a start: true = held, nothing starts
     void wait_release();                      // the wait's (or the hold's) claims go: run owner, Rd, cable, a dark source re-attached

@@ -99,6 +99,12 @@ void pc13_write(bool high);   // PC13 (Ra / VCONN) with the detach gap's overrid
 // connector first, then the chip's switches; the Rd is the caller's write after it.
 bool cc_open_begin(std::uint32_t ms);
 void cc_open_close(bool expired);
+// The cable reading across the K2's own re-attaches (pd::EmarkKeep, g_st.emark_keep): a reading, the K2's own Rd-off, a session's end
+// and start. Each logs a keep or a drop once.
+void emark_keep_take(const pd::CableLimits& c, bool attached);
+void emark_keep_k2_off();
+void emark_keep_detach();
+void emark_keep_attach(bool seek_move);
 pd::Sop sop_from_token(std::uint8_t token);
 std::uint8_t ctl1();
 void write_sw1();
@@ -329,6 +335,7 @@ struct State {
     // physical_cable behind physical_valid, scanned_cable behind scanned_valid.
     pd::CableLimits physical_cable{0, 0, false};
     pd::CableLimits scanned_cable{0, 0, false};
+    pd::EmarkKeep emark_keep{};   // the last reading, kept across the K2's own re-attaches (physical_cable reads it in the gap)
     pd::CapsSession session{};
     emk_variant::Answered answered{};
     emk_attached::ReadInfo read_info{};

@@ -423,7 +423,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         return false;
     }
     log_found_cable();
-    if (!inline_now()) { g_st.scanned_cable = pd::cable_limits(g_st.engine.cable); g_st.scanned_valid = true; }
+    if (!inline_now()) { g_st.scanned_cable = pd::cable_limits(g_st.engine.cable); g_st.scanned_valid = true; emark_keep_take(g_st.scanned_cable, g_st.active_cc != 0); }
     return true;
 }
 
@@ -469,6 +469,33 @@ void ident_begin(std::uint32_t now) {
 }
 
 }  // namespace
+
+// ---- the cable reading across the K2's own re-attaches (pd::EmarkKeep) ----
+static void emark_keep_log(pd::EmarkKeep::Drop d) {
+    using D = pd::EmarkKeep::Drop;
+    if (d == D::None) return;
+    const char* why = d == D::Detach ? K2_P("detach the K2 did not make") : d == D::Bound ? K2_P("re-attach too late")
+                    : d == D::Inline ? K2_P("inline") : d == D::Differs ? K2_P("new read differs") : K2_P("new plug");
+    K2LOG("[EMARK] reading dropped: %s\n", why);
+}
+void detail::emark_keep_take(const pd::CableLimits& c, bool attached) {
+    if (!c.observed) return;
+    emark_keep_log(g_st.emark_keep.take(c.max_mv, c.max_ma, attached, systick::millis()));
+}
+void detail::emark_keep_k2_off() { g_st.emark_keep.k2_off(systick::millis()); }
+void detail::emark_keep_detach() { emark_keep_log(g_st.emark_keep.on_detach(systick::millis(), inline_now())); }
+void detail::emark_keep_attach(bool seek_move) {
+    const std::uint32_t now = systick::millis();
+    if (seek_move) g_st.emark_keep.k2_off(now);   // the K2 moved its own Rd to the other line: the same plug
+    const std::uint32_t age = g_st.emark_keep.age(now);
+    pd::EmarkKeep::Drop why = pd::EmarkKeep::Drop::None;
+    if (!g_st.emark_keep.on_attach(now, inline_now(), why)) { emark_keep_log(why); return; }
+    if (g_st.physical_session == g_st.session.id() && g_st.physical_valid) return;
+    g_st.physical_cable = {g_st.emark_keep.mv(), g_st.emark_keep.ma(), true};
+    g_st.physical_valid = true;
+    g_st.physical_session = g_st.session.id();
+    K2LOG("[EMARK] kept across K2 re-attach: %u mV %u mA, %u ms\n", unsigned(g_st.physical_cable.max_mv), unsigned(g_st.physical_cable.max_ma), unsigned(age));
+}
 
 void self_power_early(bootmode::Mode mode, bool warm) {
     bus_check();   // before the first chip access of this boot
@@ -595,6 +622,7 @@ bool init() {
     g_st.engine.reset();
     g_st.physical_valid = false;
     g_st.physical_session = 0;
+    g_st.emark_keep = {};
     g_st.read_info = {};
     g_st.pull_down = raclass::PullDown::NotProbed;
     sink().bind(&g_st.engine.caps);
@@ -934,6 +962,7 @@ bool cable_retry_finish() {
     log_found_cable();
     g_st.scanned_cable = pd::cable_limits(g_st.engine.cable);
     g_st.scanned_valid = true;
+    if (!inline_now()) emark_keep_take(g_st.scanned_cable, g_st.active_cc != 0);
     return true;
 }
 
@@ -1452,6 +1481,7 @@ bool cc_detach() {
     g_st.rd_gate.reset();
     ra_set(false);
     set_rd_for_run(false, false);
+    emark_keep_k2_off();   // the K2's own detach: the cable it read comes back with the re-attach
     detach_reset(0);
     g_st.rd_hold.start(systick::millis());
     cc_open_begin(pd::kRdHoldMs);   // the hold is a real detach: the Ra and the switches go too, and the scan stays out of it
@@ -1966,7 +1996,7 @@ bool rp_on_line() {
 void set_inline(bool on) {
     if (on == g_st.is_inline) return;
     g_st.is_inline = on;
-    if (on) ident_wait_refuse();
+    if (on) { ident_wait_refuse(); emark_keep_log(g_st.emark_keep.drop_inline()); }
     apply_rd();
     g_st.cc_sink_mv.set(-1);
     g_st.detach.inline_begin();
@@ -2165,6 +2195,11 @@ std::uint32_t session() { return g_st.session.id(); }
 const pd::CableLimits& physical_cable() {
     static constexpr pd::CableLimits unknown;
     if (g_st.physical_session == g_st.session.id()) return g_st.physical_valid ? g_st.physical_cable : unknown;
+    if (g_st.emark_keep.live(systick::millis(), inline_now())) {   // the K2's own gap: the reading it took before it stands
+        static pd::CableLimits kept{0, 0, false};
+        kept = {g_st.emark_keep.mv(), g_st.emark_keep.ma(), true};
+        return kept;
+    }
     return g_st.rd_start && g_st.scanned_valid ? g_st.scanned_cable : unknown;
 }
 const pd::Revision& source_revision() { return g_st.engine.ext.revision; }
@@ -2206,6 +2241,7 @@ bool sink_hard_reset(bool lab_inline) {
     }
     g_st.hr_tool_armed = true;
     sink().hard_reset(systick::millis());
+    emark_keep_k2_off();   // the source cycles VBUS for our Hard Reset: the same plug and cable
     return true;
 }
 void sink_set_cap(std::uint32_t mv) { sink().set_cap_mv(mv); }
@@ -2468,6 +2504,7 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     std::uint8_t status0 = 0;
     rd(kStatus0, status0);
     g_st.session.attach();
+    emark_keep_attach(seek_move);
     g_st.detach.reset();
     g_st.attach_ms = systick::millis();
     g_st.attach_at_ms = g_st.attach_ms;
@@ -2620,6 +2657,7 @@ bool set_rd_for_run(bool on, bool keep_scan) {
     if (!on && !keep_scan) self_power_restore();
     if (on || !keep_scan) cc_open_close(false);   // a gap is over (Ra and switches back before the Rd below)
     if (g_st.rd_start == on) return true;
+    if (!on) emark_keep_k2_off();   // the run's Rd off (a unit gap, a pause, the release before a chained tool): the K2's own detach
     g_st.rd_start = on;
     if (!on && !keep_scan) g_st.scanned_valid = false;
     if (on) g_st.start_requested = false;
@@ -2688,6 +2726,7 @@ void detach_reset(std::uint8_t status0) {
     g_st.new_source = true;
     g_st.caps_acked = false;
     g_st.drp_seen = false;   // the partner left: a later one proves its own toggle (Rd can outlive the unplug)
+    emark_keep_detach();
     g_st.session.detach();
     g_st.engine.sink = {};
 #if K2_HOST_REPORT

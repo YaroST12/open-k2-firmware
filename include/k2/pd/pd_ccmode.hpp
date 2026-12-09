@@ -239,4 +239,57 @@ constexpr bool attach_sniff_hold_crc(bool active, bool spoof_armed, bool done, b
     return static_cast<std::uint32_t>(now - attach_at) < kAttachSniffMs;
 }
 
+// The cable reading (an e-marker read or a wire ACK) across the K2's own re-attaches. fusb302::physical_cable() is bound to one attach
+// session, and every Rd-off / Rd-on the K2 makes itself (a charger-test unit cycle, the Rd-off gaps, the release at Done before a
+// chained PD Spec, its settle and wake, a Hard Reset it sends) starts a new one: the cable read at the charger test's START was gone by
+// the next unit and by the chain (hardware 2026-12-09, Baseus 140W + 5 A EPR cable: "cable: off (3 A, 20 V)", false cable-rule fails).
+// k2_off(now) = the K2 just took the line down itself; a reading taken on an open line (the START's scan before the Rd) is armed the
+// same way. on_attach() adopts an armed reading within kEmarkKeepMs; on_detach() keeps it only while armed. Any other detach, an inline
+// sink, a different answer or the bound passing drops it (one Drop reason, logged by the caller once). Never kept while inline.
+// The bound: the longest gap the K2 holds itself is a charger-test unit's dark wait (kDetachDarkMs) before unit_attach; the chain's
+// settle and plain wake (3 x kRdOffGapMs) and a Hard Reset's VBUS cycle are shorter. kDetachDarkMs + 5 s covers it with the attach
+// scan's pace and stays short enough that an unplug and a different charger later is not taken for the same plug.
+inline constexpr std::uint32_t kEmarkKeepMs = kDetachDarkMs + 5000;
+class EmarkKeep {
+public:
+    enum class Drop : std::uint8_t { None, Detach, Bound, Inline, Differs, NewPlug };
+    // A reading. attached: taken inside a session (it is that session's); on an open line it waits for the next attach (armed).
+    Drop take(std::uint16_t mv, std::uint16_t ma, bool attached, std::uint32_t now) {
+        const Drop d = valid_ && (mv != mv_ || ma != ma_) ? Drop::Differs : Drop::None;
+        mv_ = mv; ma_ = ma; valid_ = true; armed_ = !attached; t_ = now;
+        return d;
+    }
+    void k2_off(std::uint32_t now) { if (valid_) { armed_ = true; t_ = now; } }
+    // The session ended: kept only inside a K2 gap that is still within the bound.
+    Drop on_detach(std::uint32_t now, bool inline_sink) {
+        if (!valid_) return Drop::None;
+        if (inline_sink) return drop(Drop::Inline);
+        if (!armed_) return drop(Drop::Detach);
+        return expired(now) ? drop(Drop::Bound) : Drop::None;
+    }
+    // A new session: true = adopt the reading (mv / ma); why = the reason one was dropped instead.
+    bool on_attach(std::uint32_t now, bool inline_sink, Drop& why) {
+        why = Drop::None;
+        if (!valid_) return false;
+        why = inline_sink ? Drop::Inline : !armed_ ? Drop::NewPlug : expired(now) ? Drop::Bound : Drop::None;
+        if (why != Drop::None) { drop(why); return false; }
+        armed_ = false; t_ = now;
+        return true;
+    }
+    Drop drop_inline() { return valid_ ? drop(Drop::Inline) : Drop::None; }
+    // Between the K2's Rd-off and the attach it is waiting for: the reading stands in for the session's.
+    bool live(std::uint32_t now, bool inline_sink) const { return valid_ && armed_ && !inline_sink && !expired(now); }
+    std::uint32_t age(std::uint32_t now) const { return now - t_; }
+    std::uint16_t mv() const { return mv_; }
+    std::uint16_t ma() const { return ma_; }
+    bool valid() const { return valid_; }
+
+private:
+    bool expired(std::uint32_t now) const { return now - t_ > kEmarkKeepMs; }
+    Drop drop(Drop d) { valid_ = armed_ = false; return d; }
+    std::uint32_t t_ K2_BSS_INIT(0);
+    std::uint16_t mv_ K2_BSS_INIT(0), ma_ K2_BSS_INIT(0);
+    bool valid_ K2_BSS_INIT(false), armed_ K2_BSS_INIT(false);
+};
+
 }  // namespace k2::pd
