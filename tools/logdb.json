@@ -943,6 +943,8 @@
   "946": "[CT] then PD Spec refused: start %u\n",
   "947": "[CT] then PD Spec started: card %u\n",
   "948": "[CT] then PD Spec cancelled: list changed\n",
-  "949": "[PDSPEC] chained start: line settles, Rd off %u ms (VBUS %d mV)\n"
+  "949": "[PDSPEC] chained start: line settles, Rd off %u ms (VBUS %d mV)\n",
+  "950": "[PDSPEC] settle: no e-marker scan (VBUS %d mV, Rp %d)\n",
+  "951": "[PDSPEC] settle: e-marker %s, cable %u mA %u V\n"
  }
 }

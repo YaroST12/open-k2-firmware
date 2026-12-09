@@ -389,7 +389,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     if (warm) wait_.begin_gapped(now_ms, gap_); else wait_.begin(now_ms);   // (the first attach scan is due at once)
     wait_t0_ = now_ms;
     wait_woken_ = wait_hr_ = false;
-    wake_ = warm && !settle ? Wake::Warm : Wake::None;   // the settle presents no cable: no cable check after the gap
+    wake_ = settle ? Wake::Settle : warm ? Wake::Warm : Wake::None;   // the settle presents no cable: no cable check after the gap
     wait_warm_ = warm;   // a source the K2 took off its Rd stays dark for some (power banks) until woken: the wake below
     wait_total_ = warm ? pd::kRdOffGapMs : pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
     wait_families_ = families;
@@ -481,6 +481,20 @@ void PdSpecSession::dark_gap_poll(std::uint32_t now) {
     fusb302::unit_attach(false);
 }
 
+// The settle gap is over: the run's own attach (and the e-marker its START read) went with the charger test's Rd, so the cable is read
+// again on the dark line before the Rd, as a cold START does (hardware 2026-12-09: unread, the run judged a 5 A / 50 V cable as 3 A / 20 V).
+// A line still up or with an Rp on it is not scanned: the run keeps the cable it had.
+void PdSpecSession::settle_read() {
+    wake_ = Wake::None;
+    const bool rp = fusb302::rp_on_line();
+    if (!pd::start_scan_wanted(ctx_.vbus_fast_mv, rp)) {
+        K2LOG("[PDSPEC] settle: no e-marker scan (VBUS %d mV, Rp %d)\n", int(ctx_.vbus_fast_mv), int(rp));
+        return;
+    }
+    const bool found = fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
+    cable_real(cable_id_);   // Off / 3A keep their id; the limits are the cable's as read now
+    K2LOG("[PDSPEC] settle: e-marker %s, cable %u mA %u V\n", found ? K2_P("found") : K2_P("no answer"), unsigned(cable_ma50_) * 50u, unsigned(cable_v_));
+}
 // The Ra detach left the source dark and the CC cycle did not wake it (a power bank, hardware 2026-11-29): wake it as `pd attach` does, no Ra,
 // the Rd as a plain sink after a clean gap (the Ra stays off, the armed spoof stays armed). One plain wake per START.
 void PdSpecSession::wake_plain(std::uint32_t now) {
@@ -601,6 +615,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             if (gap_.mid(now)) K2LOG("[PDSPEC] gap mid: VBUS %d mV\n", int(ctx_.vbus_fast_mv));
             if (!wait_.gap_over(now, gap_)) return;
             const std::uint32_t asked0 = emk_spoof::requests();   // before the Rd: what the source asks from now on counts
+            if (wake_ == Wake::Settle) settle_read();
             if (fusb302::rd_for_run(true)) {
                 wait_restart(now);
                 if (wake_ == Wake::Warm) {   // the emulated plug is done: the source sees the Rd and has kStartCableReadMs to ask the cable
