@@ -211,6 +211,10 @@ test("Then run PD Spec: follows spec_after, Deep only, START writes it, and a ch
   await page.eval("__fake.spec = Object.assign(__fake.spec, { state: 'running', family: 'Fixed', item: 1, items: 5 })");
   await page.until("location.hash === '#spec'", 15000, "the page follows the chained PD Spec");
   assert.match(await text("ctr-summary"), /PD Spec runs on the same charger/);
+  // the chained run ends: the charger test summary takes its verdict, with the link
+  await page.eval("__fake.spec = Object.assign(__fake.spec, { state: 'finished', stop: 'done', fails: 2, passes: 20 })");
+  await page.until(`/PD Spec: Finished: 2 checks failed/.test(${$("ctr-summary")}.textContent)`, 10000, "the summary shows the PD Spec verdict");
+  assert.equal(await page.eval(`${$("ctr-summary")}.querySelector('a[href="#spec"]') !== null`), true);
   await page.eval("__fake.runLevel = ''; __fake.spec = Object.assign(__fake.spec, { state: 'idle', chained: false, chain: 'none' }); location.hash = '#test'");
 });
 
