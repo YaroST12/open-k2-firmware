@@ -8177,6 +8177,73 @@ static void test_then_pd_spec_presents_the_runs_identity() {
         CHECK_EQ(std::string_view(ui.charger_test_view().message) == "PD Spec cancelled. New list", true);
     }
 }
+// Then PD Spec after a run whose last unit was legacy (hardware 2026-12-09, Baseus 140W, last unit QC3+): at Done the run's Rd goes off
+// while VBUS still reads 5 V and no caps are valid. The chained START must not take that for a live PD line (it refused NoCaps at once):
+// the line settles over the Rd-off gap, then the normal wait presents the Rd. A line that never brings caps refuses on the Results.
+static k2::pd::SourceCaps g_chain_caps{};
+static void legacy_end() { g_chain_caps = g_stub.caps; g_stub.caps.valid = false; g_stub.pm.vbus_mv = 5000; }
+static void test_then_pd_spec_settles_after_a_legacy_last_unit() {
+    for (int how = 0; how < 3; how++) { // 0: VBUS falls in the gap, then the Rd brings it back; 1: VBUS stays up, the caps come with the Rd;
+                                        // 2: a bank that slept: dark through the Rd, back only for the plain wake (no Ra, no Hard Reset for Off)
+        fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; ui.pd_spec().set_cable(pdspec::kPickEpr); CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+        uint32_t t = vivo_run(ui, ct::Level::Deep, legacy_end);
+        CHECK_EQ(ui.charger_test_view().card_no != 0, true);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);   // not refused at once
+        CHECK_EQ(ui.menu() == Menu::PdSpec, true);
+        CHECK_EQ(ui.pd_spec().running(), false);
+        CHECK_EQ(g_stub.rd_run, false);   // the settle gap: no Rd yet
+        if (how != 1) g_stub.pm.vbus_mv = 0;
+        const uint32_t t_off = t;
+        bool rd_seen = false;
+        const int wakes0 = g_stub.unit_attaches, hr0 = g_stub.hard_resets;
+        for (int i = 0; i < 600 && !ui.pd_spec().running(); i++, t += 20) {
+            if (g_stub.rd_run && !rd_seen) {
+                rd_seen = true;
+                CHECK_EQ(t - t_off + 500 >= pd::kRdOffGapMs, true);   // the Rd stayed off for the gap (it began within vivo_run's last 5 ticks)
+                if (how != 2) { g_stub.caps = g_chain_caps; g_stub.pm.vbus_mv = 5000; }   // the charger answers the Rd
+            }
+            if (how == 2 && g_stub.unit_attaches != wakes0 && !g_stub.caps.valid) { g_stub.caps = g_chain_caps; g_stub.pm.vbus_mv = 5000; }   // the plain wake
+            fusb302::service(); ui.tick(t);
+        }
+        CHECK_EQ(rd_seen, true);
+        if (how == 2) CHECK_EQ(g_stub.unit_attaches != wakes0, true);
+        CHECK_EQ(g_stub.hard_resets, hr0);
+        CHECK_EQ(ui.pd_spec().running(), true);
+        CHECK_EQ(ui.pd_spec().chained(), true);
+        CHECK_EQ(ui.pd_spec().status(t).flags & 8u, 0u);   // no re-attach, no spoof: the run's Off
+        CHECK_EQ(g_stub.ra_on, false);
+    }
+    { // a spoof run (EPR built-in) ending on a legacy unit keeps the warm re-attach that presents its identity again
+        rd_fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; ui.pd_spec().set_cable(pdspec::kPickOff); CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+        open(ui); only_vivo_review(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
+        uint32_t t = g_wait_end + 100;
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        legacy_end();
+        for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        CHECK_EQ(ui.pd_spec().status(t).flags & 8u, 8u);   // re-attached to present the run's identity
+    }
+    { // the line never brings caps: refused after the wait, back on the Results with the message
+        fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; CHECK_EQ(ui.charger_test_set_cable(kOff), true);
+        uint32_t t = vivo_run(ui, ct::Level::Deep, legacy_end);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        for (int i = 0; i < 2000 && ui.pd_spec().active(); i++, t += 20) { fusb302::service(); ui.tick(t); }
+        for (int i = 0; i < 5; i++, t += 100) ui.tick(t);   // the Results come back and paint the message
+        CHECK_EQ(ui.pd_spec().active(), false);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainRefused);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, false);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        CHECK_EQ(toast_says(ui) == "PD Spec not started", true);
+        CHECK_EQ(std::string_view(ui.charger_test_view().message) == "PD Spec not started", true);
+        CHECK_EQ(g_stub.ra_on, false);
+    }
+}
 // Then PD Spec on a charger whose list changed between the card and the chained START: cancelled (nobody may be there to answer the
 // warning), back on the Results with a toast, the status says cancelled.
 static void test_then_pd_spec_cancelled_when_the_list_changed() {
@@ -8826,7 +8893,7 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 140);
         CHECK_STR(c.name, "XIAOMI 140W");
     }
-    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_then_pd_spec_cancelled_when_the_list_changed(); test_then_pd_spec_presents_the_runs_identity(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
+    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_then_pd_spec_cancelled_when_the_list_changed(); test_then_pd_spec_presents_the_runs_identity(); test_then_pd_spec_settles_after_a_legacy_last_unit(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
     test_card_keeps_the_charger_identity();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();

@@ -1182,6 +1182,8 @@ void ChargerTestSession::chain_decide() {
     spec.chain_note(PdSpecSession::kChainSkipped);
 #endif
 }
+constexpr const char* kChainNotStarted = K2_P("PD Spec not started");
+static_assert(fits_px_p(kLabelAdv, kChainNotStarted, kToastTextPx), "the chain-refused toast is wider than the pill");
 void ChargerTestSession::chain_spec(uint32_t now) {
     spec_chain_ = false;
 #if K2_PDSPEC
@@ -1189,6 +1191,7 @@ void ChargerTestSession::chain_spec(uint32_t now) {
     if (card_no_ == 0) {   // its run file needs this run's card
         K2LOG("[CT] then PD Spec skipped: %s\n", K2_P("no card"));
         spec.chain_note(PdSpecSession::kChainSkipped);
+        message(kChainNotStarted);   // never a silent drop: the user asked for it
         return;
     }
     // The identity this run presented (Off: the real cable, no re-attach): the charger's view and the card's lane stay the run's.
@@ -1197,6 +1200,7 @@ void ChargerTestSession::chain_spec(uint32_t now) {
     if (r != pdspec::StartResult::Ok) {
         K2LOG("[CT] then PD Spec refused: start %u\n", unsigned(r));
         spec.chain_note(PdSpecSession::kChainRefused);
+        message(kChainNotStarted);
         return;
     }
     chain_live_ = true;   // chain_watch: a list warning after the wait cancels it, said here
@@ -1209,16 +1213,17 @@ void ChargerTestSession::chain_spec(uint32_t now) {
 }
 constexpr const char* kChainCancelToast = K2_P("PD Spec cancelled. New list");
 static_assert(fits_px_p(kLabelAdv, kChainCancelToast, kToastTextPx), "the chain-cancel toast is wider than the pill");
-// The chained START until it runs: a list warning (the start's or the one after the wait) cancelled it, so the K2 comes back to the
-// Results and says why (the user may have walked away: never a silent drop).
+// The chained START until it runs: a list warning (the start's or the one after the wait) cancelled it, or the wait ended refused (the
+// line never brought caps), so the K2 comes back to the Results and says why (the user may have walked away: never a silent drop).
 void ChargerTestSession::chain_watch(uint32_t now) {
 #if K2_PDSPEC
     const auto& spec = ctx_.ui->pd_spec();
-    if (spec.chain_out() != PdSpecSession::kChainCancelled && spec.active() && !spec.running()) return;   // still waiting
+    const auto out = spec.chain_out();
+    if (out != PdSpecSession::kChainCancelled && spec.active() && !spec.running()) return;   // still waiting
     chain_live_ = false;
-    if (spec.chain_out() != PdSpecSession::kChainCancelled) return;
+    if (out != PdSpecSession::kChainCancelled && out != PdSpecSession::kChainRefused) return;
     if (ctx_.ui->menu() == Menu::PdSpec) ctx_.ui->pop_menu(now);
-    message(kChainCancelToast);   // the Results' message: toasted, and kept in the view (remote) until a key moves on
+    message(out == PdSpecSession::kChainCancelled ? kChainCancelToast : kChainNotStarted);   // the Results' message: toasted, and kept in the view (remote) until a key moves on
 #else
     (void)now;
 #endif

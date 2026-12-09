@@ -942,6 +942,7 @@
   "945": "[CT] then PD Spec skipped: %s\n",
   "946": "[CT] then PD Spec refused: start %u\n",
   "947": "[CT] then PD Spec started: card %u\n",
-  "948": "[CT] then PD Spec cancelled: list changed\n"
+  "948": "[CT] then PD Spec cancelled: list changed\n",
+  "949": "[PDSPEC] chained start: line settles, Rd off %u ms (VBUS %d mV)\n"
  }
 }
