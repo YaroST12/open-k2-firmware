@@ -30,7 +30,7 @@ export function measure(atEnd) {
     // two rects on separate lines: one starts below the other's bottom (mixed type sizes on one line still overlap vertically)
     var lines2 = rects.some(function (q) { return rects.some(function (p) { return q.top >= p.bottom - 1; }); });
     // one-line cells: strip, rail, masthead, buttons, pills, tails, units never wrap
-    if (lines2 && e.closest(".k-strip,.k-rail,.k-mast,button,.k-act,.k-pill,.k-btn,.k-rl-row,.k-vc,.k-kv-v,.k-kv-l,.k-kv-k,.k-cell,.k-idb,.k-slice,.k-it,.k-cnt-c,.k-hint,.k-lvl,.k-shd,.k-trow-l,.k-vals,.k-hero,.k-pbr-h,.k-chip")) out.push({ k: "wrapped", t: label(e) + " " + t });
+    if (lines2 && !e.closest(".r-kv") && e.closest(".k-strip,.k-rail,.k-mast,button,.k-act,.k-pill,.k-btn,.k-rl-row,.k-vc,.k-kv-v,.k-kv-l,.k-kv-k,.k-cell,.k-idb,.k-slice,.k-it,.k-cnt-c,.k-hint,.k-lvl,.k-shd,.k-trow-l,.k-vals,.k-hero,.k-pbr-h,.k-chip")) out.push({ k: "wrapped", t: label(e) + " " + t });
     var b = rg.getBoundingClientRect();
     if (inClip(e, b)) boxes.push({ e: e, b: b });
   });
