@@ -137,6 +137,7 @@ std::uint32_t k2_msp_free_bytes() {
 
     scb().VTOR = 0x08003800;                 // our table, not the bootloader's
     scb().CPACR |= Scb::CPACR_FPU_FULL;      // the FPU must be on before any float code runs
+    __asm volatile("dsb\n" "isb" ::: "memory");  // the CPACR write takes effect before the next instruction (ARMv7-M)
 
     // The bootloader may leave interrupts enabled or pending; start from a clean NVIC.
     for (int i = 0; i < 8; i++) {
