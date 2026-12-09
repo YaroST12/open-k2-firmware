@@ -142,6 +142,7 @@ CMD_CHARGER_LEVEL = 0x5B  # [level(1)] the level of the next charger run (0 medi
 CMD_CHARGER_SWEEP_DEPTH = 0x5D  # [] reads, [depth(1)] sets the deep-sweep step of the next charger run (0 100 mV, 1 200 mV, 2 phone, 3 20 mV)
 CMD_MI_CABLE_AUTH = 0x5C  # Xiaomi cable-side auth (emk_spoof::MiAuthCfg): [0] read, [1, on, key, trailing u32 LE, half, reply, payload] set; rsp [on, key, trailing(4), half, reply, payload]
 PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
+PSC_SAVED = 4             # read card N's saved run file (no 0 = the newest); op 2 serves the newest saved run when RAM has none
 PSC_CHUNK = 48
 PSC_FLAG_CONFIRM = 1 << 0
 PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of three 10-step windows (pdspec::kOptFull20)
@@ -5193,7 +5194,8 @@ def decode_pdspec_status(p):
     0 = ideal), elapsed_s u16, blob_len u16. flags bit0: the end-of-run return to 5 V was not confirmed; bit1: the START is waiting for the
     charger's caps (the state then reads "waiting"; a refusal after the wait shows as idle with the start byte); bit2: the START is held at
     the list warning (the charger lists other PDOs than its card's last run; the state reads "listwarn" until it is continued or cancelled);
-    bit3: the START detached the attached charger itself to present the picked cable; bits4-6: why that cable was not presented."""
+    bit3: the START detached the attached charger itself to present the picked cable; bits4-6: why that cable was not presented;
+    bit7: the finished run was not saved whole to its card (the section or the run file: storage full)."""
     _need(p, 17, "pd-spec status")
     u16 = lambda o: p[o] | p[o + 1] << 8
     fam = p[3]
@@ -5202,6 +5204,7 @@ def decode_pdspec_status(p):
             "families_text": ", ".join(f for i, f in enumerate(PSC_FAMILIES) if p[6] >> i & 1) or "none",
             "fails": p[7], "passes": p[8], "skips": p[9], "release_unconfirmed": bool(p[10] & 1),
             "reattach": bool(p[10] & 8), "cable_refusal": _name_of(PSC_CABLE_WHY, p[10] >> 4 & 7) if p[10] & 0x70 else None,
+            "save_failed": bool(p[10] & 0x80),
             "score": u16(11), "elapsed_s": u16(13), "blob_len": u16(15)}
 
 
@@ -5275,12 +5278,14 @@ def pdspec_stop(link):
     return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_STOP])).payload)
 
 
-def pdspec_read_blob(link):
-    """The result blob, read in PSC_CHUNK pieces (layout: include/k2/pdspec/result.hpp)."""
+def pdspec_read_blob(link, card=None):
+    """The result blob, read in PSC_CHUNK pieces (layout: include/k2/pdspec/result.hpp): the RAM run, else the newest saved one; with
+    `card`, the run saved with that card (b"" when it keeps none). A build before saved runs answers `card` with BadArg (RemoteError)."""
     out = bytearray()
     total = None
+    head = bytes([PSC_READ]) if card is None else bytes([PSC_SAVED]) + int(card).to_bytes(2, "little")
     while total is None or len(out) < total:
-        p = link.call(CMD_PD_SPEC, bytes([PSC_READ]) + len(out).to_bytes(2, "little")).payload
+        p = link.call(CMD_PD_SPEC, head + len(out).to_bytes(2, "little")).payload
         _need(p, 5, "pd-spec read")
         total = p[2] | p[3] << 8
         n = p[4]
@@ -5331,7 +5336,10 @@ def cmd_pd_spec(link, a):
         return {"pdspec": pdspec_stop(link)}
     if c == "result":
         import pdspec_blob
-        blob = pdspec_read_blob(link)
+        card = getattr(a, "card", None)
+        blob = pdspec_read_blob(link, card)
+        if not blob and card is not None:
+            return {"pdspec_result": None, "pdspec_last_start": "ok"}
         if not blob:   # no run yet, or the last start was refused: say so in one line (the status names the refusal)
             return {"pdspec_result": None, "pdspec_last_start": pdspec_status(link)["start"]}
         return {"pdspec_result": pdspec_blob.decode_blob(blob)}
@@ -7403,7 +7411,10 @@ def build_parser():
     spcst.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: three "
                        "10-step windows; the full sweep takes far longer)")
     spcs.add_parser("status", help="state, family and item, pass/fail/skip so far, score")
-    spcs.add_parser("result", help="the result: every check with its worst value and limit, the timers, transitions, PPS/AVS passes")
+    spcr = spcs.add_parser("result", help="the result: every check with its worst value and limit, the timers, transitions, PPS/AVS "
+                           "passes; the run in RAM, else the newest run saved on a card")
+    spcr.add_argument("--card", type=int, default=None, help="the run saved with card N instead (the 4 newest cards with a PD Spec "
+                      "run keep it)")
     spcs.add_parser("stop", help="stop the run; the charger goes back to 5 V (never refused)")
     # ---- end PD Spec Check parser ----
     slp = sub.add_parser("loop-probe", help="the last HID-cable loop probe result stored on the K2 (read only; the probe "

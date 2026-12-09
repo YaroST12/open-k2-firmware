@@ -36,8 +36,9 @@ def tag(sid, w, fp=FP3):   # op 6 reply: status, class, n, pad, fp u32, sid u32,
 class K2:
     """Answers by op, as the firmware does: chunked get / steps / deep, list sidecars, the PD Spec blob in pieces."""
 
-    def __init__(self, cards, spec=SPEC, deep=DEEP):
+    def __init__(self, cards, spec=SPEC, deep=DEEP, saved=None, old=False):
         self.cards, self.spec, self.deep = cards, spec, deep
+        self.saved, self.old = saved or {}, old   # saved: card no -> its saved run (op 4); old: a build before op 4 (BadArg)
 
     def call(self, cmd, p=b""):
         class R:
@@ -52,9 +53,14 @@ class K2:
 
     def answer(self, cmd, p):
         if cmd == kr.CMD_PD_SPEC:
-            at = p[1] | p[2] << 8
-            part = self.spec[at:at + 40]
-            return bytes([0, 0, len(self.spec) & 255, len(self.spec) >> 8, len(part)]) + part
+            if p[0] == kr.PSC_SAVED:
+                if self.old:
+                    raise kr.RemoteError(3, cmd)
+                blob, at = self.saved.get(p[1] | p[2] << 8, b""), p[3] | p[4] << 8
+            else:
+                blob, at = self.spec, p[1] | p[2] << 8
+            part = blob[at:at + 40]
+            return bytes([at & 255, at >> 8, len(blob) & 255, len(blob) >> 8, len(part)]) + part
         op, no = p[0], (p[1] | p[2] << 8) if len(p) > 2 else 0
         if op == 0:
             nos = sorted(self.cards)
@@ -200,6 +206,24 @@ class Export(unittest.TestCase):
         self.assertFalse(ce.same_list(card, {"fp": FP9}), "another list's run stays with that list")
         self.assertFalse(ce.same_list(card, {"fp": 0}))
         self.assertFalse(ce.same_list(card, {"fp": None}))
+
+    def test_auto_takes_the_run_saved_with_the_card(self):   # RAM has none (a reboot) or another's: the card's own saved run (op 4)
+        fh = bytes.fromhex(open(os.path.join(FIX, "pdspec", "psc3_fh22_140w.hex")).read().strip())
+        fp = pdspec_blob.decode_blob(fh)["fp"]
+        for ram in (b"", SPEC):
+            link = k2(spec=ram)
+            link.cards[21] = {"payload": payload_no(21, fp)}
+            link.saved = {21: fh}
+            d, note = ce.export(link, 21, "auto", DAY)
+            self.assertEqual(d["pdspec"], pdspec_blob.decode_blob(fh))
+            self.assertIsNone(note)
+            self.assertEqual(d["pdspec"]["tally"]["pass"], 31)
+        link.saved = {}
+        self.assertIsNone(ce.export(link, 21, "auto", DAY)[0]["pdspec"])   # the card keeps none: RAM's (another's) stays out
+        link.saved, link.old = {21: fh}, True   # a build before saved runs: op 4 is BadArg, read as none
+        d, note = ce.export(link, 21, "auto", DAY)
+        self.assertIsNone(d["pdspec"])
+        self.assertIn("names no charger", note)
 
     def test_no_run_on_the_k2(self):
         d, note = ce.export(k2(spec=b""), CARD_NO, "auto", DAY)

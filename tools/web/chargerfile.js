@@ -309,10 +309,11 @@ var K2ChargerFile = (function () {
     if (p[2] > 7 && (p[3] & 1)) t.listed = true;   // heard in SPR mode only (list_tag.hpp header byte 3); absent = entered; k2_remote _card_tag
     return t;
   }
-  async function pdSpecBlob(k2) {
-    var out = [], total = null;
+  // The K2's PD Spec run: RAM's, else the newest saved one; with `no`, the run saved with card no (op 4; empty when it keeps none).
+  async function pdSpecBlob(k2, no) {
+    var out = [], total = null, head = no === undefined ? [2] : [4, no & 255, no >> 8];
     for (var g = 0; g < 256 && (total === null || out.length < total); g++) {
-      var off = out.length, p = (await k2.link.call(P().CMD.PD_SPEC, [2, off & 255, off >> 8])).payload;
+      var off = out.length, p = (await k2.link.call(P().CMD.PD_SPEC, head.concat([off & 255, off >> 8]))).payload;
       if (p.length < 5 || p.length < 5 + p[4]) throw new Error("pd-spec read: short answer");
       total = u16(p, 2);
       if (!p[4]) break;
@@ -326,7 +327,8 @@ var K2ChargerFile = (function () {
   }
 
   // One list entry from the K2 and a note about the PD Spec part (null: nothing to say). opts: {pdspec: "auto"|"yes"|"no", today}.
-  // The K2 keeps only its last PD Spec run: auto takes it when its fingerprint is this list's, yes takes it anyway.
+  // The K2's last PD Spec run (RAM, else the newest saved) or the one saved with this card: auto takes one whose fingerprint is this
+  // list's, yes takes it anyway.
   async function read(k2, no, opts) {
     opts = opts || {};
     var mode = opts.pdspec || "auto";
@@ -351,6 +353,12 @@ var K2ChargerFile = (function () {
     var note = null;
     if (mode !== "no") {
       var blob = await pdSpecBlob(k2), spec = blob.length ? P().decodePdSpecBlob(blob) : null;
+      if (!spec || !sameList(card, spec)) {   // the run saved with this card, when RAM's (or the newest saved) is another's
+        var sb = null;
+        try { sb = await pdSpecBlob(k2, no); } catch (x) { if (!(x instanceof P().RemoteError)) throw x; }   // an older build: no op 4
+        var saved = sb && sb.length ? P().decodePdSpecBlob(sb) : null;
+        if (saved && (!spec || sameList(card, saved))) spec = saved;
+      }
       if (!spec) note = "no PD Spec run on the K2";
       else if (mode === "yes" || sameList(card, spec)) {
         e.pdspec = spec;

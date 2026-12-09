@@ -20,13 +20,15 @@ const hex = (h) => Uint8Array.from((h || "").match(/../g) || [], (x) => parseInt
 const deepHex = readFileSync(new URL("./fixtures/deep_form31.hex", import.meta.url), "utf8").trim();
 
 // The Python test's fake K2, op for op: chunked get / steps / deep, list sidecars, provenance, the PD Spec blob in 40-byte pieces.
-export function fakeK2(cards, specHex) {
+// saved: card no -> the hex of the run saved with it (PD_SPEC op 4; none = total 0).
+export function fakeK2(cards, specHex, saved) {
   const spec = hex(specHex), deep = hex(deepHex);
   const chunk = (b, k) => Uint8Array.from([0, k, ...b.slice(48 * k, 48 * (k + 1))]);
   const answer = (cmd, p) => {
     if (cmd === P.CMD.PD_SPEC) {
-      const at = p[1] | (p[2] << 8), part = spec.slice(at, at + 40);
-      return Uint8Array.from([0, 0, spec.length & 255, spec.length >> 8, part.length, ...part]);
+      const op4 = p[0] === 4, blob = op4 ? hex((saved || {})[p[1] | (p[2] << 8)] || "") : spec;
+      const at = op4 ? p[3] | (p[4] << 8) : p[1] | (p[2] << 8), part = blob.slice(at, at + 40);
+      return Uint8Array.from([at & 255, at >> 8, blob.length & 255, blob.length >> 8, part.length, ...part]);
     }
     const op = p[0], no = p.length > 2 ? p[1] | (p[2] << 8) : 0;
     if (op === 0) {
@@ -62,6 +64,39 @@ test("every export case equals the Python tool's entry and note", async () => {
     assert.deepEqual(plain(r.entry), c.entry, c.name);
     assert.equal(r.note, c.note, c.name);
   }
+});
+
+// The K2 keeps the run with its card (PD_SPEC op 4) since 2026-12-09: after a reboot, a flash or another charger's run, Publish still
+// takes the card's own run, and the raw records carry it to the bot's rebuild. Real data: card 1 (Baseus 140W) and its run.
+test("auto takes the run saved with the card; the raw records carry it", async () => {
+  const real = JSON.parse(readFileSync(new URL("./fixtures/k2raw_card1_140w.json", import.meta.url), "utf8"));
+  const fh = readFileSync(new URL("./fixtures/pdspec/psc3_fh22_140w.hex", import.meta.url), "utf8").trim();
+  const blob = hex(fh);
+  const link = { call: async (cmd, p) => {
+    p = Array.from(p || []);
+    if (cmd === P.CMD.PD_SPEC && p[0] === 4) {
+      const b = (p[1] | (p[2] << 8)) === real.no ? blob : new Uint8Array(0), at = p[3] | (p[4] << 8), part = b.slice(at, at + 48);
+      return { payload: Uint8Array.from([at & 255, at >> 8, b.length & 255, b.length >> 8, part.length, ...part]) };
+    }
+    const x = real.answers[cmd + ":" + Buffer.from(p).toString("hex")];
+    if (!x) throw new Error("not recorded " + cmd + ":" + Buffer.from(p).toString("hex"));
+    return { payload: hex(x.ans) };
+  } };
+  const r = await F.capture(new P.K2Remote(link), real.no, { pdspec: "auto", today: "2026-12-09" });
+  assert.equal(r.note, null);
+  assert.ok(r.entry.pdspec, "the saved run is in the entry");
+  assert.equal(r.entry.pdspec.fp, 0xF9B73CB9);
+  assert.deepEqual(plain(r.entry.pdspec), plain(P.decodePdSpecBlob(blob)));
+  assert.ok(r.records.some((x) => x.cmd === P.CMD.PD_SPEC && x.req[0] === 4), "op 4 answers are kept");
+  assert.equal(JSON.stringify(await F.rebuild(F.rawBytes(r.records, r.entry, real.no))), JSON.stringify({ format: F.FORMAT, lists: [r.entry] }));
+  // an older build answers op 4 BadArg: no run, the same note as before
+  const old = { call: async (cmd, p) => {
+    if (cmd === P.CMD.PD_SPEC && p[0] === 4) throw new P.RemoteError(3, cmd);
+    return link.call(cmd, p);
+  } };
+  const o = await F.read(new P.K2Remote(old), real.no, { pdspec: "auto", today: "2026-12-09" });
+  assert.equal(o.entry.pdspec, null);
+  assert.equal(o.note, "no PD Spec run on the K2");
 });
 
 test("a list with no charger id (sid 0) has no siblings and names no charger", async () => {

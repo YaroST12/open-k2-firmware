@@ -2419,6 +2419,7 @@ var K2Proto = (function () {
              family: pdSpecName(PDSPEC_FAMILIES, p[3]), item: p[4], items: p[5], families: p[6], families_text: fams.join(", ") || "none",
              fails: p[7], passes: p[8], skips: p[9], release_unconfirmed: !!(p[10] & 1),
              reattach: !!(p[10] & 8), cable_refusal: p[10] & 0x70 ? pdSpecName(PDSPEC_CABLE_WHY, p[10] >> 4 & 7) : null,
+             save_failed: !!(p[10] & 0x80),   // bit7: the finished run was not saved whole to its card
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };
   }
   function i32(b, i) { return rd32(b, i) | 0; }
