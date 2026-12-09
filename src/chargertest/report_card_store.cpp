@@ -13,6 +13,26 @@ Err err_of(packstore::Err e) {
 }
 // The card of a record (stamp, framed card): its payload starts after the stamp and the 4 byte record header.
 std::span<const std::uint8_t> payload(std::span<const std::uint8_t> rec) { return rec.subspan(8, kPayload); }
+// "/rc/xxxx.psc": the card number as four lower-case hex digits.
+std::array<char, kRunPathLen> run_path(std::uint16_t no) {
+    constexpr char kHex[] = "0123456789abcdef";
+    std::array<char, kRunPathLen> p{'/', 'r', 'c', '/', 0, 0, 0, 0, '.', 'p', 's', 'c', 0};
+    for (std::size_t i = 0; i < 4; ++i) p[4 + i] = kHex[(no >> (12 - 4 * i)) & 0xF];
+    return p;
+}
+// "xxxx.psc" -> card number; false for any other name.
+bool run_name(const char* s, std::uint16_t& no) {
+    unsigned v = 0;
+    for (std::size_t i = 0; i < 4; ++i) {
+        const char c = s[i];
+        const unsigned d = c >= '0' && c <= '9' ? unsigned(c - '0') : c >= 'a' && c <= 'f' ? unsigned(c - 'a' + 10) : 16u;
+        if (d > 15) return false;
+        v = v << 4 | d;
+    }
+    if (std::memcmp(s + 4, ".psc", 5) != 0) return false;
+    no = std::uint16_t(v);
+    return true;
+}
 }  // namespace
 
 std::size_t Store::list(std::span<Card> out) const {
@@ -356,6 +376,7 @@ Err Store::drop_entry(unsigned i) {
     if (es != packstore::Err::Ok && es != packstore::Err::NotFound) return err_of(es);
     const packstore::Err ep = db_.remove(std::uint16_t(e.card_no | kSpecKeyBit), pack_work());
     if (ep != packstore::Err::Ok && ep != packstore::Err::NotFound) return err_of(ep);
+    if (const Err er = drop_run(e.card_no); er != Err::Ok) return er;
     // every card may own a sidecar (an untagged one: its list or provenance, sid 0)
     if (const packstore::Err ec = db_.remove(std::uint16_t(e.card_no | kSideKeyBit), pack_work()); ec != packstore::Err::Ok && ec != packstore::Err::NotFound)
         return err_of(ec);
@@ -819,8 +840,64 @@ Err Store::commit_spec(std::uint16_t card_no, std::size_t n) {
         const packstore::Err e = db_.remove(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
         if (e != packstore::Err::Ok && e != packstore::Err::NotFound) break;
         idx_[lo].spec = false;
+        drop_run(idx_[lo].card_no);   // the run goes with its section
     }
     return Err::Ok;
+}
+
+Err Store::drop_run(std::uint16_t card_no) const {
+    const auto p = run_path(card_no);
+    if (!fs_.exists(p.data())) return Err::Ok;
+    return fs_.remove(p.data()) == fs::Err::Ok ? Err::Ok : Err::Flash;
+}
+
+void Store::trim_runs(std::uint16_t keep) const {
+    for (;;) {
+        unsigned count = 0;
+        int lo = -1;           // the index entry of the oldest run kept by a card
+        std::uint16_t gone = 0;   // a run of no card / no section: removed first
+        bool orphan = false;
+        fs_.list(kDir, [&](const fs::Info& i) {
+            std::uint16_t no = 0;
+            if (i.dir || !run_name(i.name, no)) return true;
+            const int k = by_no(no);
+            if (k < 0 || !idx_[unsigned(k)].spec) { gone = no; orphan = true; return true; }
+            ++count;
+            if (no != keep && (lo < 0 || idx_[unsigned(k)].stamp < idx_[unsigned(lo)].stamp)) lo = k;
+            return true;
+        });
+        if (orphan) { if (drop_run(gone) != Err::Ok) return; continue; }
+        if (count <= kMaxRuns || lo < 0 || drop_run(idx_[unsigned(lo)].card_no) != Err::Ok) return;
+    }
+}
+
+Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx) {
+    if (total == 0 || total > kMaxRunBytes) return Err::Invalid;
+    ensure();
+    const int i = by_no(card_no);
+    if (i < 0 || !idx_[unsigned(i)].spec) return Err::Invalid;
+    // the new file is whole before the old one goes: its blocks on top of the journal floor
+    if (!fs_.keeps_floor(packstore::kJournalFloor + std::uint32_t((total + fs::kBlockSize - 1) / fs::kBlockSize) - 1)) return Err::Full;
+    const auto p = run_path(card_no);
+    const fs::Err e = fs_.write_chunks(p.data(), total, fill, ctx);
+    if (e != fs::Err::Ok) return e == fs::Err::NoSpace ? Err::Full : Err::Flash;
+    trim_runs(card_no);
+    return Err::Ok;
+}
+
+std::size_t Store::run_size(std::uint16_t card_no) const {
+    const auto p = run_path(card_no);
+    std::size_t n = 0;
+    return fs_.size_of(p.data(), n) == fs::Err::Ok && n <= kMaxRunBytes ? n : 0;
+}
+
+std::size_t Store::run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) const {
+    const std::size_t size = run_size(card_no);
+    if (off >= size) return 0;
+    if (out.size() > size - off) out = out.first(size - off);
+    const auto p = run_path(card_no);
+    std::size_t n = 0;
+    return fs_.read_at(p.data(), std::uint32_t(off), out, n) == fs::Err::Ok ? n : 0;
 }
 
 Err Store::commit_steps(std::uint16_t card_no, std::size_t n) {

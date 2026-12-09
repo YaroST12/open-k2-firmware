@@ -21,6 +21,9 @@
 // kMaxSpecStore bytes) beside the card, replaced by every tool run of that charger and independent of the charger test's saves.
 // A tool run of a charger without a card makes one from the identity it brings (put_spec). Only the kMaxSpecCards newest cards
 // keep it; a card's removal or eviction takes it along. Card numbers stay below kSpecKeyBit.
+// The PD Spec run itself (the result blob the remote's PD_SPEC read serves, ~1-2.7 KB, over a packed record) is a plain file
+// /rc/NNNN.psc beside the packed files (packstore lists only NN.pk), one per card that keeps a section, for the kMaxRuns newest:
+// it goes with its card's section (eviction, removal) and a save beyond the cap drops the oldest card's run.
 // The in-RAM index (fingerprint, stamp, number per card) is built on the first use and kept up to date by every write.
 // One charger, several lists (k2/chargertest/list_tag.hpp): a charger whose identity is known (Identity::sid) keeps one card record per
 // PDO list and cable class, up to kMaxLists, each with a sidecar record card_no | kSideKeyBit (the id, the list, the cable class). The
@@ -58,6 +61,10 @@ inline constexpr unsigned kMaxSpecCards = 8;                                // c
 static_assert(kSideProv == specsec::kToolProv, "one provenance record for both parts of a card");
 inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;   // the longest section (587 B + the sequence and up to 16 long counts)
 static_assert(kMaxSpecStore <= kMaxStepsStore, "the spec section is staged in the steps buffer");
+inline constexpr unsigned kMaxRuns = 4;                                     // cards that keep their full PD Spec run file (the newest)
+static_assert(kMaxRuns <= kMaxSpecCards, "a run goes with its section");
+inline constexpr std::size_t kMaxRunBytes = 3072;                           // a run file's ceiling (pdspec's longest blob, checked where it is seen)
+inline constexpr std::size_t kRunPathLen = 13;                              // "/rc/xxxx.psc" + NUL
 inline constexpr const char* kDir = "/rc";                                  // k2-plain: fs path
 inline constexpr const char* kRunPath = "/rc.run";                          // k2-plain: fs path
 inline constexpr const char* kStepsRunPath = "/rc.stp";                     // k2-plain: fs path
@@ -143,6 +150,14 @@ public:
     std::uint16_t last_spec() const;
     // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, empty when none.
     std::span<const std::uint8_t> spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
+    // The full PD Spec run of card `card_no` (which must keep a section: put_spec first): `total` bytes from `fill` (fs::Fs::write_chunks)
+    // replace its run file; then only the kMaxRuns newest cards keep one. Invalid: no such card or section, total 0 or over kMaxRunBytes;
+    // Full: the write would leave less than the journal floor free; Flash: the write failed.
+    Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx);
+    // The run file of `card_no`: its length (0 = none), and bytes [off, off + out.size()) of it (the count read, 0 past its end).
+    // Plain file reads: no index, no work buffer.
+    std::size_t run_size(std::uint16_t card_no) const;
+    std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) const;
     Err rename(std::uint16_t card_no, std::string_view name);
     // Fills the charger VID/PID of a card saved without one (backfill from logs); Invalid when the card already has one
     // or vid is 0 / 0xFFFF. An auto or empty name is redone from the new vid.
@@ -228,6 +243,9 @@ private:
     Err commit_steps(std::uint16_t card_no, std::size_t n);
     // Commits the section in steps_buf()[0, n) under card_no | kSpecKeyBit and enforces kMaxSpecCards.
     Err commit_spec(std::uint16_t card_no, std::size_t n);
+    Err drop_run(std::uint16_t card_no) const;   // its run file gone (Ok when it had none)
+    // Run files beyond kMaxRuns (the lowest card stamps first, `keep` never) and those of no card or no section, removed.
+    void trim_runs(std::uint16_t keep) const;
 };
 
 }  // namespace k2::report_card
