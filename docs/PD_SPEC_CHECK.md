@@ -478,7 +478,10 @@ when it keeps none). A Done run is saved with its card: the section, then the bl
 (`report_card::kMaxRuns`), so a reboot or flash keeps it. Only a card a charger test made keeps the blob; a card the tool made from the
 identity keeps the section ("Run a charger test first"). A re-run with the stored run's outcome (every check: same verdict and skip,
 worst within a tenth of its limit, at least 0.5 ms / 2 ms / 50 mV, counts exact; `pdspec::same_agg`) writes nothing but its count in
-`/rc/NNNN.pss` ("Same as saved run xN"); a different outcome replaces the run. The 19-byte status block (17 on older firmware): state (0 idle, 1 running, 2 finished), stop, start, family, item, items, families, fails,
+`/rc/NNNN.pss` ("Same as saved run xN"); a different outcome replaces the run. Op 5 seen (card u16, 0 = the newest) answers 16
+bytes: card, times (0 = no run kept, 1 = never repeated), the last repeat's boot counter u16 and uptime s u32, the K2's boot counter
+u16 and uptime s u32 now (older firmware: BadArg). The card's PD SPEC section shows the count on a third head line ("Seen 3x, last
+2 boots ago"); `pd-spec result` and the web PD Spec page show it for a saved run. The 19-byte status block (17 on older firmware): state (0 idle, 1 running, 2 finished), stop, start, family, item, items, families, fails,
 passes, skips (unverified checks are counted in none of the three; the blob has them), flags (bit 0: return to 5 V not confirmed; bit 1: START waiting for the charger, state reads idle; bit 7: the finished run was not saved
 whole to its card),
 score u16, elapsed s u16, blob length u16, save (0 none, 1 pending, 2 saved, 3 same as saved, 4 summary only, 5 failed, 6 partial),

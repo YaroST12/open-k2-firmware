@@ -185,6 +185,7 @@ private:
     bool cur_has_spec_ = false;     // the open card (grid_no_) has a PD Spec section
     bool spec_run_ = false;         // spec_no_ keeps its run file; spec_seen_ its seen record (read with the section)
     report_card::RunSeen spec_seen_{};
+    report_card::Context spec_now_{};   // the K2's boots / uptime when the section was read: the seen line's age holds still across repaints
     StrBuf<24> spec_text_;          // a spec row's value text (valid until the next row callback)
     GridRowBuf grid_buf_{};
     kit::ResultGrid grid_;

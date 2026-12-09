@@ -33,7 +33,7 @@ inline void put_volts(StrBufBase &s, unsigned dv) { pg::put_dv(s, dv); }
 // Milliamps in 50 mA steps: "3A", "1.5A", "4.55A".
 inline void put_amps(StrBufBase &s, unsigned ma) { pg::put_exact_unit(s, (ma / 10u) * 10u, 'A'); }
 
-// The open card: a 36 px head, then the verdict grid from kDY (cards_grid) down to the footer.
+// The open card: a 36 px head, then the verdict grid from kDY (cards_grid) down to the footer; the PD SPEC section adds its seen line.
 constexpr int16_t kDY = 60;
 constexpr int16_t kSeenH = 14;   // the PD SPEC section's seen line (font 12) between the head and its grid
 
@@ -1318,6 +1318,7 @@ bool CardsPage::load_spec(uint16_t no) {
     spec_n_ = std::uint16_t(n);
     spec_no_ = no;
     spec_run_ = rc::hw::run_seen(no, spec_seen_);
+    spec_now_ = rc::hw::context();
     return true;
 }
 
@@ -1355,8 +1356,7 @@ void CardsPage::paint_spec() {
     if (n[2]) sub.put_char(' ').put_u32(n[2]).put_char('S');
     paint_head(to_kit(spec_tone(cur_, cards_has_test(cur_), n)), t.view(), sub.view(), true, false);
     StrBuf<32> seen;   // a fixed third head line on every card's section (static layout), the grid under it
-    const rc::Context now = rc::hw::context();
-    cards_seen_text(spec_no_ && spec_run_ ? &spec_seen_ : nullptr, std::uint16_t(now.boots), now.uptime_s, seen);
+    cards_seen_text(spec_no_ && spec_run_ ? &spec_seen_ : nullptr, std::uint16_t(spec_now_.boots), spec_now_.uptime_s, seen);
     put_line(c, kLabelFont, 8, kDY - 2, c.w - 16, seen.view(), kDim, kBg);
     grid_.init(c, kDY + kSeenH, kFooterY, &CardsPage::spec_row_fn, this);   // every row dirty: the body was cleared
     grid_.pin_heading(true);
