@@ -1372,6 +1372,85 @@ void test_run_rd_survives_the_passive_scan() {
     fusb302::rd_for_run(false);
 }
 
+// The cable read in one session comes back after the K2's own re-attach (a charger-test unit cycle) within pd::kEmarkKeepMs; a detach the
+// K2 did not make or a re-attach past the bound drops it (hardware 2026-12-09: the Baseus run's 5 A EPR cable read as 3 A / 20 V).
+static const std::vector<std::uint32_t> kKeepIdentity{0xff00a041, 0x180022d9, 0, 0x11960000, 0x60082a40};   // 20 V 5 A
+static void keep_attach_with_cable() {
+    attach_on_cc1();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    for (int i = 0; i < 5; i++) { g_ms += 20; fusb302::poll(); }
+    push_frame(0xC0, 0x518F, kKeepIdentity);
+    fusb302::service();
+    CHECK_EQ(fusb302::physical_cable().observed, true);
+    CHECK_EQ(fusb302::physical_cable().max_ma, 5000);
+}
+static void keep_reattach() {
+    g_usb.clear();
+    g_reg[0x40] = 0x20;
+    fusb302::unit_attach(false);
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected"), true);
+}
+void test_emarker_reading_kept_across_k2_reattach() {
+    { // a unit cycle: kept, adopted by the new session
+        keep_attach_with_cable();
+        const std::uint32_t s0 = fusb302::session();
+        fusb302::unit_detach();
+        g_reg[0x40] = 0x00;
+        for (int i = 0; i < 60; i++) { g_ms += 20; fusb302::poll(); }
+        CHECK_EQ(fusb302::physical_cable().observed, true);   // the K2's own gap: the reading stands in
+        CHECK_EQ(fusb302::physical_cable().max_ma, 5000);
+        keep_reattach();
+        CHECK_EQ(fusb302::session() != s0, true);
+        CHECK_EQ(usb_has("[EMARK] kept across K2 re-attach"), true);
+        CHECK_EQ(fusb302::physical_cable().observed, true);
+        CHECK_EQ(fusb302::physical_cable().max_ma, 5000);
+        CHECK_EQ(fusb302::physical_cable().max_mv, 20000);
+        fusb302::rd_for_run(false);
+    }
+    { // the charger test's release at Done, then the chained PD Spec's settle gap and its Rd: kept, adopted by the chain's session
+        keep_attach_with_cable();
+        fusb302::rd_for_run(false);                 // ChargerTestSession::release_run
+        g_reg[0x40] = 0x00;
+        for (int i = 0; i < 60; i++) { g_ms += 20; fusb302::poll(); }
+        fusb302::rd_for_run_pause();                // PdSpecSession::wait_start's settle
+        g_ms += pd::kRdOffGapMs;
+        CHECK_EQ(fusb302::physical_cable().observed, true);
+        g_usb.clear();
+        g_reg[0x40] = 0x20;
+        CHECK_EQ(fusb302::rd_for_run(true), true);  // the gap is over
+        for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+        CHECK_EQ(usb_has("[EMARK] kept across K2 re-attach"), true);
+        CHECK_EQ(fusb302::physical_cable().max_ma, 5000);
+        fusb302::rd_for_run(false);
+    }
+    { // a detach the K2 did not make (the charger unplugged under the Rd): dropped
+        keep_attach_with_cable();
+        g_usb.clear();
+        g_reg[0x40] = 0x00;
+        for (int i = 0; i < 60; i++) { g_ms += 20; fusb302::poll(); }
+        CHECK_EQ(usb_has("[EMARK] reading dropped: detach the K2 did not make"), true);
+        CHECK_EQ(fusb302::physical_cable().observed, false);
+        keep_reattach();
+        CHECK_EQ(usb_has("[EMARK] kept across K2 re-attach"), false);
+        CHECK_EQ(fusb302::physical_cable().observed, false);
+        fusb302::rd_for_run(false);
+    }
+    { // the K2's gap outlives the bound: dropped at the re-attach
+        keep_attach_with_cable();
+        fusb302::unit_detach();
+        g_reg[0x40] = 0x00;
+        for (int i = 0; i < 60; i++) { g_ms += 20; fusb302::poll(); }
+        g_ms += pd::kEmarkKeepMs;
+        CHECK_EQ(fusb302::physical_cable().observed, false);
+        keep_reattach();
+        CHECK_EQ(usb_has("[EMARK] reading dropped: re-attach too late"), true);
+        CHECK_EQ(usb_has("[EMARK] kept across K2 re-attach"), false);
+        CHECK_EQ(fusb302::physical_cable().observed, false);
+        fusb302::rd_for_run(false);
+    }
+}
+
 // The START path scans the cable (VCONN from us) before Rd goes on. A charger that stays silent gets Rd off for a
 // second and on again (the C135 after its hard reset): that pause must not forget the scan, the same cable is still
 // plugged in. Only a run ending (rd_for_run(false)) drops it. Hardware 2026-11-03: the result said "20 V/3 A
@@ -1388,7 +1467,12 @@ void test_run_start_rd_pause_keeps_the_scanned_cable() {
     CHECK_EQ(fusb302::rd_for_run(true), true);
     CHECK_EQ(fusb302::physical_cable().observed, true);
     CHECK_EQ(fusb302::physical_cable().max_ma, 5000);
-    fusb302::rd_for_run(false);                              // the run is over: the scan goes with it
+    fusb302::rd_for_run(false);                              // the run is over: the K2's own release (a chained tool follows)
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    CHECK_EQ(fusb302::physical_cable().observed, true);      // kept within pd::kEmarkKeepMs of the release
+    CHECK_EQ(fusb302::physical_cable().max_ma, 5000);
+    fusb302::rd_for_run(false);
+    g_ms += pd::kEmarkKeepMs + 1;                            // nothing re-attached in time: gone
     CHECK_EQ(fusb302::rd_for_run(true), true);
     CHECK_EQ(fusb302::physical_cable().observed, false);
     fusb302::rd_for_run(false);
@@ -7072,6 +7156,7 @@ int main() {
     test_service_reads_a_good_frame_after_the_wait();
     test_service_drops_a_frame_with_a_bad_crc();
     test_passive_30v_physical_identity();
+    test_emarker_reading_kept_across_k2_reattach();
     test_passive_physical_identity_and_source_revision_provenance();
     test_sink_request_goes_out_as_sop_not_sop_prime();
     test_run_start_presents_rd();

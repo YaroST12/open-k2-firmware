@@ -481,11 +481,12 @@ void PdSpecSession::dark_gap_poll(std::uint32_t now) {
     fusb302::unit_attach(false);
 }
 
-// The settle gap is over: the run's own attach (and the e-marker its START read) went with the charger test's Rd, so the cable is read
-// again on the dark line before the Rd, as a cold START does (hardware 2026-12-09: unread, the run judged a 5 A / 50 V cable as 3 A / 20 V).
-// A line still up or with an Rp on it is not scanned: the run keeps the cable it had.
+// The settle gap is over. The driver keeps the charger test's reading across the K2's own re-attaches (pd::EmarkKeep); when nothing carried
+// over (past the bound, a detach the K2 did not make), the cable is read again on the dark line before the Rd, as a cold START does
+// (hardware 2026-12-09: unread, the run judged a 5 A / 50 V cable as 3 A / 20 V). A line still up or with an Rp is not scanned.
 void PdSpecSession::settle_read() {
     wake_ = Wake::None;
+    if (fusb302::physical_cable().observed) { cable_real(cable_id_); return; }   // the driver kept the run's reading across its re-attach
     const bool rp = fusb302::rp_on_line();
     if (!pd::start_scan_wanted(ctx_.vbus_fast_mv, rp)) {
         K2LOG("[PDSPEC] settle: no e-marker scan (VBUS %d mV, Rp %d)\n", int(ctx_.vbus_fast_mv), int(rp));

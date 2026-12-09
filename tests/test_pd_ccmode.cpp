@@ -249,6 +249,42 @@ int main() {
         CHECK(!attach_sniff_hold_crc(true, false, false, true, false, 1000, 1000));
         CHECK(!attach_sniff_hold_crc(true, false, false, false, true, 1000, 1000));
     }
+    {   // the cable reading across the K2's own re-attaches
+        using D = EmarkKeep::Drop;
+        D why = D::None;
+        EmarkKeep k;
+        CHECK(!k.on_attach(1000, false, why) && why == D::None && !k.live(1000, false));   // nothing read: nothing to keep
+        // a wire ACK inside a session, then a charger-test unit cycle: the K2's Rd-off arms it, the dark detach keeps it, the attach adopts it
+        CHECK(k.take(50000, 5000, true, 1000) == D::None && !k.live(1000, false));
+        k.k2_off(2000);
+        CHECK(k.live(2000, false) && k.live(2000 + kEmarkKeepMs, false) && !k.live(2001 + kEmarkKeepMs, false) && !k.live(2000, true));
+        CHECK(k.on_detach(2300, false) == D::None);
+        CHECK(k.on_attach(2000 + kDetachDarkMs, false, why) && why == D::None && k.mv() == 50000 && k.ma() == 5000);
+        CHECK(!k.live(2000 + kDetachDarkMs, false));   // the session has it now
+        // an external detach (no K2 gap): dropped, and the next attach adopts nothing
+        CHECK(k.on_detach(20000, false) == D::Detach && !k.valid());
+        CHECK(!k.on_attach(20100, false, why) && why == D::None);
+        // the START's scan on an open line (before the Rd): the first attach adopts it
+        CHECK(k.take(50000, 5000, false, 30000) == D::None && k.live(30000, false));
+        CHECK(k.on_attach(30050, false, why));
+        // the bound: a K2 gap that never re-attached in time
+        k.k2_off(40000);
+        CHECK(k.on_detach(40000 + kEmarkKeepMs + 1, false) == D::Bound && !k.valid());
+        CHECK(k.take(50000, 5000, true, 50000) == D::None); k.k2_off(50000);
+        CHECK(!k.on_attach(50001 + kEmarkKeepMs, false, why) && why == D::Bound);
+        // an attach with no K2 gap and no detach seen: a new plug
+        CHECK(k.take(50000, 5000, true, 60000) == D::None);
+        CHECK(!k.on_attach(60100, false, why) && why == D::NewPlug && !k.valid());
+        // inline: never kept
+        CHECK(k.take(50000, 5000, true, 70000) == D::None); k.k2_off(70000);
+        CHECK(k.on_detach(70100, true) == D::Inline && !k.valid());
+        CHECK(k.take(50000, 5000, false, 71000) == D::None);
+        CHECK(!k.on_attach(71100, true, why) && why == D::Inline);
+        CHECK(k.take(50000, 5000, true, 72000) == D::None && k.drop_inline() == D::Inline && k.drop_inline() == D::None);
+        // a different answer replaces it (and says so); the same answer does not
+        CHECK(k.take(50000, 5000, true, 80000) == D::None && k.take(50000, 5000, true, 80100) == D::None);
+        CHECK(k.take(20000, 3000, true, 80200) == D::Differs && k.mv() == 20000 && k.ma() == 3000);
+    }
     std::printf("test_pd_ccmode: %d checks, %d failed\n", g_n, g_bad);
     return g_bad ? 1 : 0;
 }

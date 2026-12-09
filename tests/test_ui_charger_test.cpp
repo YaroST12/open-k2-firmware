@@ -8181,15 +8181,17 @@ static void test_then_pd_spec_presents_the_runs_identity() {
 // while VBUS still reads 5 V and no caps are valid. The chained START must not take that for a live PD line (it refused NoCaps at once):
 // the line settles over the Rd-off gap, then the normal wait presents the Rd. A line that never brings caps refuses on the Results.
 static k2::pd::SourceCaps g_chain_caps{};
-static void legacy_end() { g_chain_caps = g_stub.caps; g_stub.caps.valid = false; g_stub.pm.vbus_mv = 5000; g_stub.cable_limits = {}; }   // the attach (and its cable read) went with the run's Rd
+static void legacy_end() { g_chain_caps = g_stub.caps; g_stub.caps.valid = false; g_stub.pm.vbus_mv = 5000; g_stub.cable_limits = {}; }   // nothing carried over: the reading is gone
+static void legacy_end_kept() { legacy_end(); g_stub.cable_limits = {50000, 5000, true}; }   // the driver kept the run's reading (pd::EmarkKeep)
 static bool g_scan_rd = true;
 static void scan_5a_cable() { g_scan_rd = g_stub.rd_run; g_stub.cable_limits = {50000, 5000, true}; }   // a 5 A / 50 V e-marker answers
 static void test_then_pd_spec_settles_after_a_legacy_last_unit() {
-    for (int how = 0; how < 3; how++) { // 0: VBUS falls in the gap, then the Rd brings it back; 1: VBUS stays up, the caps come with the Rd;
-                                        // 2: a bank that slept: dark through the Rd, back only for the plain wake (no Ra, no Hard Reset for Off)
+    for (int how = 0; how < 4; how++) { // 0: VBUS falls in the gap, then the Rd brings it back; 1: VBUS stays up, the caps come with the Rd;
+                                        // 2: a bank that slept: dark through the Rd, back only for the plain wake (no Ra, no Hard Reset for Off);
+                                        // 3: as 0 with the reading kept across the re-attach: no fresh read, the run reports 5 A / 50 V
         fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
         Ui ui; ui.pd_spec().set_cable(pdspec::kPickEpr); CHECK_EQ(ui.charger_test_set_cable(kOff), true);
-        uint32_t t = vivo_run(ui, ct::Level::Deep, legacy_end);
+        uint32_t t = vivo_run(ui, ct::Level::Deep, how == 3 ? legacy_end_kept : legacy_end);
         CHECK_EQ(ui.charger_test_view().card_no != 0, true);
         CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);   // not refused at once
         CHECK_EQ(ui.menu() == Menu::PdSpec, true);
@@ -8214,8 +8216,8 @@ static void test_then_pd_spec_settles_after_a_legacy_last_unit() {
         CHECK_EQ(g_stub.hard_resets, hr0);
         // the e-marker is read again on the dark line after the gap, before the Rd: the run's cable is the 5 A / 50 V one read there;
         // a line still up is not scanned and the run keeps the unread 3 A / 20 V
-        CHECK_EQ(g_stub.scans - scans0, how == 1 ? 0 : 1);
-        if (how != 1) CHECK_EQ(g_scan_rd, false);
+        CHECK_EQ(g_stub.scans - scans0, how == 1 || how == 3 ? 0 : 1);
+        if (how == 0 || how == 2) CHECK_EQ(g_scan_rd, false);
         g_stub.on_scan = nullptr;
         CHECK_EQ(ui.pd_spec().running(), true);
         CHECK_EQ(ui.pd_spec().chained(), true);

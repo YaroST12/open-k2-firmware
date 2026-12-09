@@ -686,6 +686,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         g_st.physical_cable = pd::cable_limits(g_st.engine.cable);
         g_st.physical_valid = true;
         g_st.physical_session = g_st.session.id();
+        if (!inline_now()) emark_keep_take(g_st.physical_cable, true);
         end_attach_sniff(systick::millis());
     }
     {
