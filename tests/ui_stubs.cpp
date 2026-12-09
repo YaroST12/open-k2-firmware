@@ -350,7 +350,7 @@ pd::Err sink_request(const pd::Choice& c, bool confirmed, bool over_load) {
         g_stub.pm_fast_set = true;
         g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.result = pd::SinkResult::Ok;   // the contract is the one asked for
         g_stub.sink.pos = c.pos; g_stub.sink.mv = static_cast<std::uint16_t>(want); g_stub.sink.held = true;
-        g_stub.sink.accept_at++;   // the source's Accept: PD Spec's fixed steps read it as the answer to this Request
+        if (g_stub.accept_requests) g_stub.sink.accept_at++;   // the source's Accept: PD Spec's fixed steps read it as the answer (a run that finishes)
     }
     return g_stub.request_err;
 }

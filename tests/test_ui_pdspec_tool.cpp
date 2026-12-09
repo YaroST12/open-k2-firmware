@@ -656,6 +656,7 @@ static void long_list() { g_stub.caps.num_pdos = 4; g_stub.caps.rx_count++; }   
 static void short_list() { g_stub.caps.num_pdos = 3; g_stub.caps.rx_count++; }   // 20 V not listed yet
 void test_save_keys_on_the_settled_list() {
     fixture(); g_now = 1000; stub_cards_reset(); set_known_charger();
+    g_stub.accept_requests = true;   // the chained run takes every family: its fixed steps need the Accept
     std::unique_ptr<Ui> h; Ui &u = boot(h);
     u.pd_spec().set_cable(sc::kPickOff);
     // the charger's card, with a charger test, made from the settled (long) list
@@ -697,6 +698,7 @@ void test_save_keys_on_the_settled_list() {
 // stable id, so no list warning stops the chain): never a new card.
 void test_chained_save_goes_to_the_charger_tests_card() {
     fixture(); g_now = 1000; stub_cards_reset(); set_known_charger();
+    g_stub.accept_requests = true;
     std::unique_ptr<Ui> h; Ui &u = boot(h);
     u.pd_spec().set_cable(sc::kPickOff);
     CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
