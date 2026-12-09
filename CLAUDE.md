@@ -11,7 +11,7 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 
 ## Roles
 
-- The **coordinator** is the session talking to the user: it briefs workers, reviews, merges into `k2/integ` (worktree `.claude/worktrees/integ`), gates, flashes and pushes.
+- The **coordinator** is the session talking to the user: it briefs workers, reviews, merges worker branches into `main` in the main checkout, gates, flashes and pushes. `main` is the one integration branch: worktrees branch off it, and work merges back only after its gates pass.
 - **Workers** (k2-dev, k2-qa, k2-qa-hw) work on their own branch in `.claude/worktrees/<topic>` and do what their brief says.
 - Implementation in `src/ include/ tests/ tools/` goes to k2-dev (user decision).
 - k2-dev runs at medium effort. When its work comes back shallow, re-brief it at high effort (Agent `effort: "high"`) before adding more instructions to the brief.
@@ -30,7 +30,7 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 ## Gates and git
 
 - A worker is done when `make gate-quick K2_J=6` passes in its worktree on the commit it reports. The coordinator runs the full `make gate K2_J=6` per batch, before flashing or pushing.
-- Push: coordinator only, a gated `k2/integ` to `main`, after merging the bot's `charger: publish` commits:
-  `git fetch -q origin main && git merge-base --is-ancestor origin/main HEAD && git fetch -q . k2/integ:public && git push origin public:main`
+- Push: coordinator only, a gated `main`, after merging the bot's `charger: publish` commits:
+  `git fetch -q origin main && git merge --no-edit origin/main && git push origin main`
 - Tags and force-pushes are the user's. Stage with explicit `git add <paths>`; `.claude/` and `.agents/` stay local.
 - The tree is public: keep vendor docs, stock-firmware mentions, USB PD spec text, personal details and home paths out of it.
