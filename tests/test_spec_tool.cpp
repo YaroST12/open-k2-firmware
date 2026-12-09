@@ -185,7 +185,35 @@ void a_stored_caps_cell_is_judged_again() {
     }
 }
 
+// The header is the claim when no Revision answer came (docs/PD_SPEC_RULES.md "The claim"): the trailer's revision byte on a record
+// from before the claim (its strict bits, claim_loose, stay notes), the order cell's lo on one since.
+void a_stored_record_is_judged_at_the_header_claim() {
+    using namespace k2::specsec;
+    struct Case { std::int16_t lo; std::uint8_t meta; std::int16_t bits; sc::Verdict want; };
+    for (const Case k : {Case{0, 0x30, 2, sc::Verdict::Fail}, Case{0, 0x30, 1, sc::Verdict::Unverified}, Case{0x30, 0x30, 1, sc::Verdict::Fail},
+                         Case{0, 0x20, 2, sc::Verdict::Fail}, Case{0, 0, 2, sc::Verdict::Unverified}}) {
+        ToolResult r;
+        r.end = End::Done;
+        r.meta.rev = k.meta;
+        Cell& o = r.cells[tool_index(C::PdoOrder)];
+        o = make_cell(sc::Verdict::Pass, sc::Skip::None, 0, 0);
+        o.n = 1; o.lo = k.lo;
+        Cell& f = r.cells[tool_index(C::PdpFixed)];
+        f = make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, k.bits);
+        f.n = 1; f.lo = 0x100 | 65; f.hi = sc::kCapsNote;
+        ToolWire w{};
+        const std::size_t n = to_wire(r, w);
+        const sc::Claim c = claim_of(w.data(), n);
+        CHECK_EQ(int(c.code), int(k.meta >= 0x30 ? 0x30 : k.meta));
+        CHECK_COND(c.legacy == (k.meta && !k.lo));
+        ToolResult back;
+        CHECK_COND(from_wire(w.data(), n, back));
+        CHECK_EQ(int(back.cells[tool_index(C::PdpFixed)].verdict()), int(k.want));
+    }
+}
+
 int main() {
+    a_stored_record_is_judged_at_the_header_claim();
     a_stored_caps_cell_is_judged_again();
     order_covers_every_check_once();
     groups_follow_the_order();

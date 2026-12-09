@@ -1,28 +1,28 @@
-**PD Spec** · done · 24 pass, 6 FAIL, 15 skip, 2 unverified · score 361 (0 = ideal) · source rev 3.2 · cable EPR 50V 5A (5A, 50V) · families all · link 1s
+**PD Spec** · done · 24 pass, 7 FAIL, 15 skip, 1 unverified · score 364 (0 = ideal) · source rev 3.2 · cable EPR 50V 5A (5A, 50V) · families all · link 1s
 
-| Family       | Pass | Fail | Skip | Note | Penalty | Worst finding          |
-| ------------ | ---: | ---: | ---: | ---: | ------: | ---------------------- |
-| Caps         |    1 |    0 |    2 |    0 |       0 | -                      |
-| Fixed steps  |    6 |    1 |    1 |    0 |      24 | Rise time: 7.0ms       |
-| PPS walk     |    6 |    2 |    2 |    0 |      78 | PPS transient: -30.0ms |
-| AVS walk     |    5 |    1 |    1 |    0 |      64 | AVS tracking: 2.10V    |
-| Timeouts     |    1 |    0 |    1 |    0 |       0 | -                      |
-| Hard Reset   |    5 |    2 |    1 |    0 |     195 | HR off time: 245ms     |
-| EPR AVS walk |    0 |    0 |    7 |    0 |       0 | -                      |
+| Family       | Pass | Fail | Skip | Note | Penalty | Worst finding              |
+| ------------ | ---: | ---: | ---: | ---: | ------: | -------------------------- |
+| Caps         |    1 |    1 |    2 |    0 |       3 | Fixed per PDP: no 0V fixed |
+| Fixed steps  |    6 |    1 |    1 |    0 |      24 | Rise time: 7.0ms           |
+| PPS walk     |    6 |    2 |    2 |    0 |      78 | PPS transient: -30.0ms     |
+| AVS walk     |    5 |    1 |    1 |    0 |      64 | AVS tracking: 2.10V        |
+| Timeouts     |    1 |    0 |    1 |    0 |       0 | -                          |
+| Hard Reset   |    5 |    2 |    1 |    0 |     195 | HR off time: 245ms         |
+| EPR AVS walk |    0 |    0 |    7 |    0 |       0 | -                          |
 
-| Caps family | Fail | Note | Worst finding |
-| ----------- | ---: | ---: | ------------- |
-| Caps order  |    0 |    0 | -             |
-| Caps R2.0   |    0 |    1 | -             |
-| Caps R3.0   |    0 |    0 | -             |
-| Caps R3.1   |    0 |    0 | -             |
-| Caps R3.2   |    0 |    2 | -             |
-| Caps R3.3   |    0 |    0 | -             |
+| Caps family | Fail | Note | Worst finding              |
+| ----------- | ---: | ---: | -------------------------- |
+| Caps order  |    0 |    0 | -                          |
+| Caps R2.0   |    1 |    0 | Fixed per PDP: no 0V fixed |
+| Caps R3.0   |    0 |    0 | -                          |
+| Caps R3.1   |    0 |    0 | -                          |
+| Caps R3.2   |    0 |    2 | -                          |
+| Caps R3.3   |    0 |    0 | -                          |
 
 | Family      | Check         | Verdict    | Worst                         | Limit             |   n | Fails | Penalty | Note                       |
 | ----------- | ------------- | ---------- | ----------------------------- | ----------------- | --: | ----: | ------: | -------------------------- |
 | Caps        | PDO order     | pass       | in order                      | AVS: fail if R3.2 |   1 |     0 |         |                            |
-| Caps        | Fixed per PDP | unverified | no 0V fixed                   | PDP 205W, no SCE  |   4 |     0 |         |                            |
+| Caps        | Fixed per PDP | FAIL       | no 0V fixed                   | PDP 205W, no SCE  |   4 |     1 |       3 | at the source              |
 | Caps        | AVS per PDP   | unverified | max V want 0V                 | PDP 204W, no SCE  |   7 |     0 |         |                            |
 | Fixed steps | PS_RDY time   | pass       | 4.2ms                         | <= 8.6ms          |  19 |     0 |         |                            |
 | Fixed steps | VBUS start    | pass       | 4.9ms                         | >= -5.7ms         |  22 |     0 |         |                            |

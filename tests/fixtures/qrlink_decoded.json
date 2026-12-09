@@ -1113,12 +1113,16 @@
      "worst": null
     },
     {
-     "fail": 0,
+     "fail": 1,
      "key": "r20",
      "name": "Caps R2.0",
-     "notes": 1,
+     "notes": 0,
      "selected": true,
-     "worst": null
+     "worst": {
+      "key": "pdp_fixed",
+      "label": "Fixed per PDP",
+      "text": "no 0V fixed"
+     }
     },
     {
      "fail": 0,
@@ -1178,7 +1182,7 @@
      "a": 0,
      "at_text": "the source",
      "b": 0,
-     "fails": 0,
+     "fails": 1,
      "hi": 81,
      "key": "pdp_fixed",
      "kind": "max",
@@ -1186,11 +1190,11 @@
      "limit_text": "PDP 205W, no SCE",
      "lo": -51,
      "n": 4,
-     "penalty": 0,
+     "penalty": 3,
      "skip": null,
      "text": "no 0V fixed",
      "unit": "count",
-     "verdict": "unverified",
+     "verdict": "fail",
      "weight": 3,
      "worst": 7
     },
@@ -2115,18 +2119,37 @@
      "worst": null
     }
    ],
+   "claim": {
+    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "caps_judged": 2,
+    "caps_skip": null,
+    "code": 48,
+    "disagree": false,
+    "first": "Fixed per PDP: needs",
+    "from": "header",
+    "head": "Claims R3.0 (header only)",
+    "header": 48,
+    "legacy": true,
+    "missed": 1,
+    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "verdict": "fail"
+   },
    "end": "done",
    "groups": [
     {
-     "fail": 0,
-     "fails_total": 0,
+     "fail": 1,
+     "fails_total": 1,
      "group": "Caps",
      "notes": 0,
      "pass": 1,
-     "penalty": 0,
+     "penalty": 3,
      "skip": 2,
-     "unverified": 2,
-     "worst": null
+     "unverified": 1,
+     "worst": {
+      "key": "pdp_fixed",
+      "label": "Fixed per PDP",
+      "text": "no 0V fixed"
+     }
     },
     {
      "fail": 1,
@@ -2223,11 +2246,11 @@
     "revision_text": "3.2"
    },
    "tally": {
-    "fail": 6,
+    "fail": 7,
     "pass": 24,
     "pending": 1,
     "skip": 15,
-    "unverified": 2
+    "unverified": 1
    },
    "unconfirmed": false,
    "version": 2,
@@ -2248,12 +2271,16 @@
      "worst": null
     },
     {
-     "fail": 0,
+     "fail": 1,
      "key": "r20",
      "name": "Caps R2.0",
-     "notes": 1,
+     "notes": 0,
      "selected": true,
-     "worst": null
+     "worst": {
+      "key": "pdp_fixed",
+      "label": "Fixed per PDP",
+      "text": "no 0V fixed"
+     }
     },
     {
      "fail": 0,
@@ -2313,7 +2340,7 @@
      "a": 0,
      "at_text": "the source",
      "b": 0,
-     "fails": 0,
+     "fails": 1,
      "hi": 81,
      "key": "pdp_fixed",
      "kind": "max",
@@ -2321,11 +2348,11 @@
      "limit_text": "PDP 205W, no SCE",
      "lo": -51,
      "n": 4,
-     "penalty": 0,
+     "penalty": 3,
      "skip": null,
      "text": "no 0V fixed",
      "unit": "count",
-     "verdict": "unverified",
+     "verdict": "fail",
      "weight": 3,
      "worst": 7
     },
@@ -3250,18 +3277,37 @@
      "worst": null
     }
    ],
+   "claim": {
+    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "caps_judged": 2,
+    "caps_skip": null,
+    "code": 48,
+    "disagree": false,
+    "first": "Fixed per PDP: needs",
+    "from": "header",
+    "head": "Claims R3.0 (header only)",
+    "header": 48,
+    "legacy": true,
+    "missed": 1,
+    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "verdict": "fail"
+   },
    "end": "done",
    "groups": [
     {
-     "fail": 0,
-     "fails_total": 0,
+     "fail": 1,
+     "fails_total": 1,
      "group": "Caps",
      "notes": 0,
      "pass": 1,
-     "penalty": 0,
+     "penalty": 3,
      "skip": 2,
-     "unverified": 2,
-     "worst": null
+     "unverified": 1,
+     "worst": {
+      "key": "pdp_fixed",
+      "label": "Fixed per PDP",
+      "text": "no 0V fixed"
+     }
     },
     {
      "fail": 1,
@@ -3358,11 +3404,11 @@
     "revision_text": "3.2"
    },
    "tally": {
-    "fail": 6,
+    "fail": 7,
     "pass": 24,
     "pending": 1,
     "skip": 15,
-    "unverified": 2
+    "unverified": 1
    },
    "unconfirmed": false,
    "version": 2,
@@ -4385,6 +4431,7 @@
      "worst": null
     }
    ],
+   "claim": null,
    "end": "done",
    "groups": [
     {
@@ -4518,12 +4565,16 @@
      "worst": null
     },
     {
-     "fail": 0,
+     "fail": 1,
      "key": "r20",
      "name": "Caps R2.0",
-     "notes": 1,
+     "notes": 0,
      "selected": true,
-     "worst": null
+     "worst": {
+      "key": "pdp_fixed",
+      "label": "Fixed per PDP",
+      "text": "no 0V fixed"
+     }
     },
     {
      "fail": 0,
@@ -4583,7 +4634,7 @@
      "a": 0,
      "at_text": "the source",
      "b": 0,
-     "fails": 0,
+     "fails": 1,
      "hi": 81,
      "key": "pdp_fixed",
      "kind": "max",
@@ -4591,11 +4642,11 @@
      "limit_text": "PDP 205W, no SCE",
      "lo": -51,
      "n": 4,
-     "penalty": 0,
+     "penalty": 3,
      "skip": null,
      "text": "no 0V fixed",
      "unit": "count",
-     "verdict": "unverified",
+     "verdict": "fail",
      "weight": 3,
      "worst": 7
     },
@@ -5520,18 +5571,37 @@
      "worst": null
     }
    ],
+   "claim": {
+    "body": "1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "caps_judged": 2,
+    "caps_skip": null,
+    "code": 48,
+    "disagree": false,
+    "first": "Fixed per PDP: needs",
+    "from": "header",
+    "head": "Claims R3.0 (header only)",
+    "header": 48,
+    "legacy": true,
+    "missed": 1,
+    "text": "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs",
+    "verdict": "fail"
+   },
    "end": "done",
    "groups": [
     {
-     "fail": 0,
-     "fails_total": 0,
+     "fail": 1,
+     "fails_total": 1,
      "group": "Caps",
      "notes": 0,
      "pass": 1,
-     "penalty": 0,
+     "penalty": 3,
      "skip": 2,
-     "unverified": 2,
-     "worst": null
+     "unverified": 1,
+     "worst": {
+      "key": "pdp_fixed",
+      "label": "Fixed per PDP",
+      "text": "no 0V fixed"
+     }
     },
     {
      "fail": 1,
@@ -5628,11 +5698,11 @@
     "revision_text": "3.2"
    },
    "tally": {
-    "fail": 7,
+    "fail": 8,
     "pass": 24,
     "pending": 1,
     "skip": 14,
-    "unverified": 2
+    "unverified": 1
    },
    "unconfirmed": false,
    "version": 3,

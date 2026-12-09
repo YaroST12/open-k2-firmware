@@ -92,9 +92,12 @@ var K2PdSpec = (function () {
     var end = (END_WORD[d.end] || d.end) + (d.why ? ": " + d.why : "");
     var facts = [end, "Score " + penalty + " (0 = ideal)", t.pass + " pass, " + t.fail + " fail, " + t.skip + " skipped" +
       (t.unverified ? ", " + t.unverified + " not verified" : "")];
+    if (d.claim) facts.push(d.claim.text);   // the revision claim (k2proto pdSpecClaimSum)
     var cable = m.cable ? m.cable_text : "none presented";
     var run = [row("Run", end, d.end === "done" ? "" : "partial"), row("Families", m.families_text), row("Cable", cable),
-      row("Source revision", m.revision_text), row("Score", penalty + " (0 = ideal)", penalty ? "partial" : "pass")];
+      row("Source revision", m.revision_text)];
+    if (d.claim) run.push(row("Revision claim", d.claim.text, d.claim.verdict));
+    run.push(row("Score", penalty + " (0 = ideal)", penalty ? "partial" : "pass"));
     if (d.unconfirmed) run.push(row("Return to 5 V", "not confirmed: unplug the charger", "fail"));
     if (m.notes) run.push(row("Caps notes", m.notes));
     run.push(row("Record", "version " + d.version));
@@ -115,6 +118,7 @@ var K2PdSpec = (function () {
         groups: cells.map(function (c) { return {title: c.label, tone: checkTone(c, P), rows: checkRows(c, P)}; })});
     });
     var tiles = [];
+    if (d.claim) tiles.push(tile(d.claim.head, d.claim.body, d.claim.verdict, GLYPH[d.claim.verdict], WORD[d.claim.verdict]));
     d.groups.forEach(function (g, gi) {
       var tone = groupTone(g);
       if (gi === 0 && d.caps_families) {   // the caps cells by the revision their rule comes from, not one tile: which revision fits the charger

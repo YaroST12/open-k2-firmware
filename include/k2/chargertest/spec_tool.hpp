@@ -245,6 +245,12 @@ constexpr Cell get_cell(const std::uint8_t* w, std::size_t i) {
     c.a = w[p + 10]; c.b = w[p + 11];
     return c;
 }
+// The revision a record's source claims (pdspec::claim_of): the order cell's b and lo, the trailer's revision (a version 1 record has none).
+constexpr sc::Claim claim_of(const std::uint8_t* w, std::size_t n) {
+    const Cell o = get_cell(w, 0);
+    const std::uint8_t meta = wire_version(w, n) >= 2 ? w[3 + kToolCellBytes * kToolCells + 6] : 0;
+    return sc::claim_of(o.b, o.lo, meta);
+}
 // The cell of a record of `n` bytes as a Cell holds it: a count past 255 saturates; a caps cell judged again at the revision the PdoOrder
 // cell (the first) heard, so a stored run follows the rule tables (rejudge).
 constexpr Cell get_cell(const std::uint8_t* w, std::size_t n, std::size_t i) {
@@ -253,7 +259,7 @@ constexpr Cell get_cell(const std::uint8_t* w, std::size_t n, std::size_t i) {
     if (get_fails_hi(w, n, i)) c.fails = 255;
     if (i < kToolCaps) {   // the order cell unmeasured: the revision is not known, the cells stay as kept
         const Cell o = get_cell(w, 0);
-        if (o.measured() && o.detailed()) rejudge(kToolOrder[i], c, o.b);
+        if (o.measured() && o.detailed()) rejudge(kToolOrder[i], c, claim_of(w, n));
     }
     return c;
 }

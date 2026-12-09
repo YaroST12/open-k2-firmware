@@ -63,17 +63,28 @@ test("pdspec: the word verdicts are the engine's (word_verdicts.tsv, written by 
   const rows = readFileSync(path.join(here, "fixtures/pdspec/word_verdicts.tsv"), "utf8").split("\n").filter((l) => l).map((l) => l.split("\t").map(Number));
   const keys = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];
   assert.ok(rows.length > 50);
-  for (const [i, heard, ns, mask] of rows) {
+  for (const [i, heard, ns, legacy, mask] of rows) {
     const every = i === 0 ? P.PDSPEC_ORDER_REVS.reduce((m, x) => m | x[0], 0) : P.PDSPEC_CAPS_WORDS.filter((w) => w[0] === keys[i]).reduce((m, w) => m | w[1], 0);
-    assert.equal(P.pdSpecWordFailBits(keys[i], ns ? every : every & ~16, heard), mask, [i, heard, ns].join());
+    assert.equal(P.pdSpecWordFailBits(keys[i], ns ? every : every & ~16, heard, !!legacy), mask, [i, heard, ns, legacy].join());
   }
-  // a stored cell judged again: "needs #" (fixed current) is an R2.0 rule, a fail on an R3.1 source, a note with no answer
+  // a stored cell judged again: "needs #" (fixed current) is an R2.0 rule, a fail on an R3.1 source, a note with no claim known
   const cells = [{ key: "pdo_order", verdict: "pass", n: 1, worst: 0, b: 0x31, fails: 0 }, { key: "pdp_fixed", verdict: "unverified", n: 1, worst: 2, fails: 0, weight: 3, penalty: 0 }];
-  assert.equal(P.pdSpecRejudge(cells), 0x31);
+  assert.deepEqual(P.pdSpecRejudge(cells), { code: 0x31, from: "revision", header: 0, legacy: false });
   assert.deepEqual([cells[1].verdict, cells[1].fails, cells[1].penalty], ["fail", 1, 3]);
   cells[0].b = 0;
   P.pdSpecRejudge(cells);
   assert.equal(cells[1].verdict, "unverified");
+  // the header's claim: R3.0 (order lo since the claim, else the record's revision byte), an R2.0 rule fails there
+  assert.equal(P.pdSpecRejudge(cells, 0x30).from, "header");
+  assert.equal(cells[1].verdict, "fail");
+  cells[1].worst = 1;   // "no # fixed" on a run from before the claim: computed by R3.2's Max PDP basis, a note at a header claim
+  P.pdSpecRejudge(cells, 0x30);
+  assert.equal(cells[1].verdict, "unverified");
+  cells[0].lo = 0x30;   // the same bit on a run since the claim: computed at R3.0, a fail
+  P.pdSpecRejudge(cells, 0x30);
+  assert.equal(cells[1].verdict, "fail");
+  const s = P.pdSpecClaimSum(cells, P.pdSpecClaim(cells, 0x30));
+  assert.equal(s.text, "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: no ?V fixed");
 });
 
 test("cards: rename checks the name before it sends anything", async () => {

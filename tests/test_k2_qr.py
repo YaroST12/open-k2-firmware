@@ -686,8 +686,10 @@ class Fields(unittest.TestCase):
         m = r["meta"]
         self.assertEqual((m["cable"], m["cable_ma"], m["cable_mv"], m["revision_text"], m["notes"]), (4, 5000, 50000, "3.2", 2))
         self.assertEqual(len(r["checks"]), 48)
-        # the made-up word cells (order, caps) read at the rule tables with no revision answer (the order cell's b 0), as the K2 does
-        self.assertEqual(r["tally"], {"pass": 24, "fail": 6, "skip": 15, "unverified": 2, "pending": 1})
+        # the made-up word cells (order, caps) read at the rule tables with no revision answer (the order cell's b 0), as the K2 does: the
+        # header claims R3.0, so the fixed set's "needs #" (R2.0) fails; its "no # fixed" stays a note (a run from before the claim)
+        self.assertEqual(r["tally"], {"pass": 24, "fail": 7, "skip": 15, "unverified": 1, "pending": 1})
+        self.assertEqual(r["claim"]["text"], "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs")
         by = {c["key"]: c for c in r["checks"]}
         self.assertEqual((by["rise_time"]["verdict"], by["rise_time"]["fails"], by["rise_time"]["n"]), ("fail", 12, 31))
         for c in r["checks"]:   # the penalty is weight x fails, on what was measured
@@ -696,7 +698,7 @@ class Fields(unittest.TestCase):
         self.assertEqual(by["overshoot"]["text"], "not seen")   # an unseen value reads as such, not as a number
         g = {x["group"]: x for x in r["groups"]}
         self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"])
-        self.assertEqual((g["Caps"]["unverified"], g["Fixed steps"]["fail"], g["EPR AVS walk"]["skip"]), (2, 1, 7))
+        self.assertEqual((g["Caps"]["unverified"], g["Fixed steps"]["fail"], g["EPR AVS walk"]["skip"]), (1, 1, 7))
         self.assertEqual(g["Fixed steps"]["worst"]["label"], "Rise time")
         self.assertEqual(sum(x["penalty"] for x in g.values()), sum(c["penalty"] for c in r["checks"]))
         self.assertIn("cable: EPR 50V 5A", r["text"])
@@ -712,7 +714,7 @@ class Fields(unittest.TestCase):
             self.assertEqual(ch[i]["penalty"], ch[i]["weight"] * ch[i]["fails"], ch[i]["key"])
             self.assertEqual(ch[i]["verdict"], "fail")
         self.assertEqual(sum(g["penalty"] for g in r["groups"]), sum(c["penalty"] for c in ch))
-        self.assertEqual(r["tally"]["fail"], 7)   # the order cell's made-up fail (no finding bits) reads pass
+        self.assertEqual(r["tally"]["fail"], 8)   # the order cell's made-up fail (no finding bits) reads pass; the header claim fails "needs #"
         for bad in (FIX["pdspec_v3"]["record"][:-1], FIX["pdspec_v3"]["record"] + b"\0"):
             with self.assertRaises(q.QrError):
                 q.decode_pdspec(bad)
@@ -950,7 +952,7 @@ class Markdown(unittest.TestCase):
     def test_pdspec_link_golden(self):
         text = self.md(["decode-link", self.link("s", FIX["pdspec"]["record"])])
         self.golden("pdspec_link", text)
-        self.assertTrue(text.startswith("**PD Spec** · done · 24 pass, 6 FAIL, 15 skip"))
+        self.assertTrue(text.startswith("**PD Spec** · done · 24 pass, 7 FAIL, 15 skip"))
         self.assertNotIn("fail,", text.splitlines()[0])   # only FAIL is upper case
         self.assertNotIn("\x1b", text)
 

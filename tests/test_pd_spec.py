@@ -439,12 +439,12 @@ class CapsFamilies(unittest.TestCase):
         nosce = pb.load_tables()["caps_no_sce"]
         rows = [l.split("\t") for l in (FIXTURES / "word_verdicts.tsv").read_text().splitlines()]
         self.assertGreater(len(rows), 50)
-        for i, heard, ns, mask in rows:
+        for i, heard, ns, legacy, mask in rows:
             key = keys[int(i)]
             every = (sum(b for b, _ in pb.load_tables()["order_revs"]) if key == "pdo_order"
                      else sum(w["bit"] for w in words if w["key"] == key))
             bits = every if int(ns) else every & ~nosce
-            self.assertEqual(pb.word_fail_bits(key, bits, int(heard)), int(mask), (i, heard, ns))
+            self.assertEqual(pb.word_fail_bits(key, bits, int(heard), bool(int(legacy))), int(mask), (i, heard, ns, legacy))
 
     def test_a_real_run_reads_the_same_in_python_and_on_the_web(self):
         # the recorded Baseus 140W blob: both decoders judge its word cells again from one table (word_verdicts.tsv locks the engine)
@@ -466,7 +466,7 @@ class CapsFamilies(unittest.TestCase):
         # "needs #" (fixed current) is an R2.0 rule: an R3.1 source's note from before the re-tag reads a fail, as on the K2.
         checks = [{"key": "pdo_order", "verdict": "pass", "n": 1, "worst": 0, "b": 0x31, "fails": 0, "weight": 3, "penalty": 0},
                   {"key": "pdp_fixed", "verdict": "unverified", "n": 1, "worst": 2, "b": 60, "fails": 0, "weight": 3, "penalty": 0}]
-        self.assertEqual(pb.rejudge(checks), 0x31)
+        self.assertEqual(pb.rejudge(checks)["code"], 0x31)
         self.assertEqual((checks[1]["verdict"], checks[1]["fails"], checks[1]["penalty"]), ("fail", 1, 3))
         checks[0]["b"] = 0
         pb.rejudge(checks)

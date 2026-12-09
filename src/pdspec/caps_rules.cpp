@@ -109,7 +109,7 @@ Bounds pps_bounds(std::uint32_t v, bool div, std::uint32_t pdp, bool cable5) {
     return {3000, cable5 ? std::max<std::uint32_t>(rd, 3000) : 3000};
 }
 
-void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32_t present, bool cable5, bool r33, bool skedb,
+void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32_t present, bool cable5, bool r33, bool r30, bool skedb,
          std::uint16_t sel, CapsFind& f) {
     bool any = false, avs = false;
     for (std::size_t i = 0; i < k; ++i) avs = avs || (c.pdos[i].type == pd::PdoType::Avs && (c.pdos[i].raw >> 28) == 0xE);
@@ -140,6 +140,8 @@ void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32
             const Bounds r = pps_bounds(v, true, present / 1000 * 1000, cable5);
             b = {std::min(b.lo, r.lo), std::max(b.hi, r.hi)};
         }
+        // A claim of R3.0: V2.0's Table 10-7 above, or V1.1's "3 A or PDP / V" (either passes).
+        if (r30) b = {std::min(b.lo, std::min<std::uint32_t>(3000, pmax / v / 50 * 50)), std::max<std::uint32_t>(b.hi, 3000)};
         if (d.max_ma < b.lo) hit(f, 2, i + 1, amps50(b.lo), sel);
         else if (d.max_ma > b.hi) hit(f, 2, i + 1, amps50(b.hi), sel);
     }
@@ -149,9 +151,12 @@ void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32
     for (std::size_t i = 0; i < k; ++i)
         if (c.pdos[i].type == pd::PdoType::Pps && c.pdos[i].max_mv > 6000)
             have[c.pdos[i].max_mv <= 11000 ? 0 : c.pdos[i].max_mv <= 16000 ? 1 : 2] = true;
-    const bool need[3] = {pmax > 15000 && pmax < 45000, pmax > 27000 && pmax < 60000, pmax > 45000};
-    for (std::size_t j = 0; j < 3 && !r33; ++j)   // R3.3 moved the rows (no copy here): not judged there
-        if (need[j] && !have[j]) hit(f, 256, 0, j == 0 ? 9 : j == 1 ? 15 : 20, sel);
+    // R3.3: the Progs both Table 3.4 and Table 3.5 list (the Guaranteed PDP is not known here): 9 V up to 45 W, and none Table 3.5
+    // note 1 bars (Reported PDP / V under 1 A).
+    const bool need[3] = {pmax > 15000 && (r33 ? pmax <= 45000 : pmax < 45000), pmax > 27000 && pmax < 60000, pmax > 45000};
+    constexpr std::uint32_t kProgV[3] = {9, 15, 20};
+    for (std::size_t j = 0; j < 3; ++j)
+        if (need[j] && !have[j] && !(r33 && present < kProgV[j] * 1000u)) hit(f, 256, 0, kProgV[j], sel);
     // R3.3 3.2.5.2 item 2: PPS needs the SPR AVS APDO. Below a reported R3.3 (or none heard) allowed: the caps note says so. A fail once
     // the list came after the K2's Sink_Capabilities_Extended (AVS bit, 3.2.4 item 3c), else a note: the source may defer it (item 3a).
     if (!avs && r33) hit(f, skedb ? 4 : 8, 0, 0, sel);
@@ -246,12 +251,14 @@ CapsRules caps_rules(const CapsIn& in) {
         return r;
     }
     for (CapsFind& f : r.f) f.skip = Skip::None;
-    // The rules R3.3 relaxed apply only on a reported R3.3; with no Revision heard the stricter set stands (every finding a note then).
+    // The claim (claim_rev: the Revision answer, else the header's R2.0 / R3.0) picks each revision's form of a rule; with neither known
+    // the strictest set stands (every finding a note then). R3.3's relaxed rules need a reported R3.3.
     const bool r33 = rev_at_least(in.rev, 0x33);
     const bool pre32 = in.rev.valid && !rev_at_least(in.rev, 0x32);
+    const bool r30 = in.rev.valid && in.rev.rev_major == 3 && in.rev.rev_minor == 0;
     fixed_set(*c, k, pmax, present, epr_src, in.cable5, r33, pre32, r.pdp_ext ? std::min<std::uint32_t>(in.pdp_w, 100) : 0, in.sel[0], r.f[0]);
     spr_avs(*c, k, pmax, present, r33, in.sel[1], r.f[1]);
-    pps(*c, k, pmax, present, in.cable5, r33, in.skedb, in.sel[2], r.f[2]);
+    pps(*c, k, pmax, present, in.cable5, r33, r30, in.skedb, in.sel[2], r.f[2]);
     if (!e || !e->valid || e->epr_partial || !(e->epr || count_of(*e) > 7)) r.f[3].skip = Skip::NoEpr;
     else epr_caps(*e, r.f[2].skip == Skip::None, in.epr_pdp_w, !in.cable5 && pmax > 60000 && !above_3a(*c) && !above_3a(*e), in.sel[3], r.f[3]);
     if (in.cable_id) {

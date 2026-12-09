@@ -1783,7 +1783,7 @@ void pdo_order_on_the_source_revision() {
         CHECK_COND(e.agg(Check::PdpEpr).skip == Skip::NoEpr);
         CHECK_EQ(int(e.score()), int(def(Check::PdoOrder).weight + def(Check::PdpPps).weight));   // the notes cost nothing
     }
-    for (const bool answers : {true, false}) {   // R3.1, or no answer: a note
+    for (const bool answers : {true, false}) {   // R3.1, or no answer: the header claims R3.0
         Sim m;
         sbs(m);
         if (answers) m.rev_answer = rev(3, 1);
@@ -1793,9 +1793,11 @@ void pdo_order_on_the_source_revision() {
         CHECK_EQ(m.rev_asks, 1);
         CHECK_COND(verdict(e, Check::PdoOrder) == Verdict::Unverified);
         CHECK_EQ(int(e.agg(Check::PdoOrder).b), answers ? 0x31 : 0);
+        CHECK_EQ(e.agg(Check::PdoOrder).lo, 0x30);   // the header's claim
+        CHECK_EQ(int(e.heard_rev()), answers ? 0x31 : 0x30);
         CHECK_COND(verdict(e, Check::PdpFixed) == Verdict::Unverified);
-        CHECK_COND(verdict(e, Check::PdpPps) == (answers ? Verdict::Fail : Verdict::Unverified));   // the missing 20 V Prog is an R3.0 rule
-        CHECK_EQ(int(e.score()), answers ? int(def(Check::PdpPps).weight) : 0);
+        CHECK_COND(verdict(e, Check::PdpPps) == Verdict::Fail);   // the missing 20 V Prog is an R3.0 rule
+        CHECK_EQ(int(e.score()), int(def(Check::PdpPps).weight));
     }
     {   // An RMDO already heard: no ask
         Sim m;

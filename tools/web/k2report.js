@@ -243,6 +243,8 @@ var K2Report = (function () {
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
       : vband("pass", "PASS", (t.unverified ? t.unverified + " note, " : "") + "no check failed");
     var left = tally(t, true, "check") + band;
+    // the revision claim (k2proto pdSpecClaimSum): the rules of the revision the source claims, and the ones before it, it missed
+    if (d.claim) left += vband(d.claim.verdict, d.claim.verdict === "fail" ? "FAIL" : "PASS", "claims R" + (d.claim.code >> 4) + "." + (d.claim.code & 15)) + hintWrap(d.claim.text);
     if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score + " (0 is ideal)")]].concat(
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);

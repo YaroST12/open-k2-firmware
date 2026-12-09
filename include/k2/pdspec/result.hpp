@@ -143,7 +143,7 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {K2_P("reattach_caps"), K2_P("Reattach caps"), Kind::Max, Unit::Ms, 2},
     {K2_P("pps_track"), K2_P("PPS tracking"), Kind::Max, Unit::Mv, 2},   // value = how far the offset grew over the step, limit min(step + 50, 150) mV
     {K2_P("avs_track"), K2_P("AVS tracking"), Kind::Max, Unit::Mv, 2},
-    {K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note
+    {K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note, lo = header_claim, b = Revision
     // value = the finding bits (kCapsWords), hi = kCapsNote when every bit is a note (below its word's revision), lo = the PDP (caps_meas), a = the PDO,
     // b = the value wanted (kCapsWords unit)
     {K2_P("pdp_fixed"), K2_P("Fixed per PDP"), Kind::Max, Unit::Count, 3},
@@ -251,8 +251,8 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpPps, 64, 'A', K2_P("# over cable"), 0x20, false, true},
     // A Prog the table does not list carries RoundDown(PDP / V), at most the cable's (R3.0 10.2, R3.1 10.2); R3.2 bars it (bit 1).
     CapsWord{Check::PdpPps, 128, 'A', K2_P("Prog want #"), 0x30, false, false, 0x31},
-    // A Prog the PDP's row lists is missing (R3.0 / R3.1 10.2.3.2, R3.2 3.2.5.2); R3.3 moved the rows (no copy here): not judged there.
-    CapsWord{Check::PdpPps, 256, 'V', K2_P("no # Prog"), 0x30, false, false, 0x32},
+    // A Prog the PDP's row lists is missing (R3.0 / R3.1 10.2.3.2, R3.2 3.2.5.2, R3.3 3.2.5.2: the rows Tables 3.4 and 3.5 share).
+    CapsWord{Check::PdpPps, 256, 'V', K2_P("no # Prog"), 0x30},
     CapsWord{Check::PdpEpr, 1, 0, K2_P("no 20V fixed"), 0x31},            // the EPR caps drop the 20 V fixed PDO (R3.1 Table 10-9, R3.2 item 6)
     CapsWord{Check::PdpEpr, 2, 0, K2_P("20V fixed want 5A"), 0x31},     // EPR caps at a PDP of 100 W and up: 20 V 5 A (R3.1 Table 10-9, R3.2 item 4)
     CapsWord{Check::PdpEpr, 4, 0, K2_P("no 20V Prog"), 0x32},             // the EPR caps drop the 20 V Prog PPS APDO (item 6)
@@ -565,14 +565,42 @@ constexpr CapsSplit caps_split(Check c, std::int32_t bits, std::uint8_t heard) {
 // The finding bits of a word check that fail at the revision heard (0 = none: a pass, or a note when bits are set). The K2's cells, the
 // web (k2proto.js pdSpecWordFails) and tools/pdspec_blob.py judge stored runs with it, so a re-tag needs no re-run. kCapsNoSce (an old
 // card: the PDOs' PDP was a bound) leaves only the hard bits.
-constexpr std::int32_t word_fail_bits(Check c, std::int32_t bits, std::uint8_t heard) {
+// The caps words a run stored before the claim (no header claim in its order cell) computed by the strictest rules (R3.2's PDP basis and
+// PPS currents, the Prog rows): judged at a header claim they could fail a rule R3.0 V1.1 or R2.0 allows, so they stay notes there.
+constexpr std::int32_t claim_loose(Check c) { return c == Check::PdpFixed ? 1 : c == Check::PdpPps ? (2 | 128 | 256) : 0; }
+// heard = the claimed revision (Claim::code; 0 = not known: a caps finding is a note, the order rules up to R3.1 fail); legacy = a
+// header claim on a run stored before the claim (claim_loose).
+constexpr std::int32_t word_fail_bits(Check c, std::int32_t bits, std::uint8_t heard, bool legacy = false) {
     if (c == Check::PdoOrder) return bits & order_fail_bits(heard);
     if (!caps_check(c)) return 0;
     const CapsJudge j = caps_judge(c, heard);
-    return bits & (j.hard | ((bits & kCapsNoSce) ? 0 : ~(j.notes | kCapsNoSce)));
+    return bits & (j.hard | ((bits & kCapsNoSce) ? 0 : ~(j.notes | kCapsNoSce | (legacy ? claim_loose(c) : 0))));
 }
-constexpr Verdict word_verdict(Check c, std::int32_t bits, std::uint8_t heard) {
-    return word_fail_bits(c, bits, heard) ? Verdict::Fail : bits ? Verdict::Unverified : Verdict::Pass;
+constexpr Verdict word_verdict(Check c, std::int32_t bits, std::uint8_t heard, bool legacy = false) {
+    return word_fail_bits(c, bits, heard, legacy) ? Verdict::Fail : bits ? Verdict::Unverified : Verdict::Pass;
+}
+
+// The revision the source claims (docs/PD_SPEC_RULES.md "The claim"): its Revision answer, else its message header (2.0 claims R2.0, 3.x
+// R3.0 at least: the header cannot say 3.1 or later). Judged against every rule of that revision and the ones before it.
+enum class ClaimFrom : std::uint8_t { None, Header, Revision };
+struct Claim {
+    std::uint8_t code = 0;      // major << 4 | minor; 0 = none (no caps heard, or a record that kept no header)
+    ClaimFrom from = ClaimFrom::None;
+    std::uint8_t header = 0;    // the header's claim when known (0x20, 0x30; 0 = not kept)
+    bool legacy = false;        // a header claim on a run stored before the claim (word_fail_bits legacy)
+    constexpr bool disagree() const { return from == ClaimFrom::Revision && header && (header >> 4) != (code >> 4); }
+};
+constexpr std::uint8_t header_claim(std::uint8_t spec_rev) { return spec_rev >= 2 ? 0x30 : spec_rev == 1 ? 0x20 : 0; }
+// From the PdoOrder cell (b = the Revision answer, lo = the header's claim since the claim; both 0 before) and the record's revision
+// byte (the Revision answer, else the header's: ToolMeta rev, the blob's revision).
+constexpr Claim claim_of(std::uint8_t b, std::int32_t order_lo, std::uint8_t meta) {
+    const auto lo = static_cast<std::uint8_t>(order_lo == 0x20 || order_lo == 0x30 ? order_lo : 0);   // only a header's claim
+    if (b) return {b, ClaimFrom::Revision, lo, false};
+    if (lo) return {lo, ClaimFrom::Header, lo, false};
+    // no answer kept: the byte is the header's claim (a byte past R3.0 with no answer reads as a 3.x header)
+    const auto h = static_cast<std::uint8_t>(meta >= 0x30 ? 0x30 : meta >= 0x20 ? 0x20 : 0);
+    if (h) return {h, ClaimFrom::Header, h, true};
+    return {};
 }
 constexpr std::uint16_t fam_normal(std::uint16_t m) {
     if (!m) return kFamAll;

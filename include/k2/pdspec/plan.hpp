@@ -268,11 +268,18 @@ inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = n
     return r.valid && (r.rev_major > (code >> 4) || (r.rev_major == (code >> 4) && r.rev_minor >= (code & 15)));
 }
 constexpr bool rev_32(const pd::Revision& r) { return rev_at_least(r, 0x32); }
-// The check's measurement: the bits, hi = the bits that stay a note at the Revision heard (kOrdWords), a = the PDO, b = the Revision
-// the source reported (major << 4 | minor; 0 = no answer).
-inline Meas order_meas(const Order& o, const pd::Revision& r) {
+// The check's measurement: the bits, hi = the bits that stay a note at the revision claimed (kOrdWords), a = the PDO, b = the Revision
+// the source reported (major << 4 | minor; 0 = no answer), lo = the header's claim (header_claim; 0 = not known): the claim is b, else lo.
+inline Meas order_meas(const Order& o, const pd::Revision& r, std::uint8_t header = 0) {
     const auto code = static_cast<std::uint8_t>(r.valid ? (r.rev_major << 4 | (r.rev_minor & 15)) : 0);
-    return {o.bits, 0, 0, o.bits & ~order_fail_bits(code), o.pos, code};
+    return {o.bits, 0, header, o.bits & ~order_fail_bits(code ? code : header), o.pos, code};
+}
+// The claim as a Revision (caps_rules, caps_meas): the answer, else the header's claim (minor 0; not valid when neither is known).
+constexpr pd::Revision claim_rev(const pd::Revision& r, std::uint8_t header) {
+    if (r.valid || !header) return r;
+    pd::Revision c;
+    c.valid = true; c.rev_major = static_cast<std::uint8_t>(header >> 4); c.rev_minor = static_cast<std::uint8_t>(header & 15);
+    return c;
 }
 
 // ---- the caps power rules (Check::PdpFixed .. PdpEpr; out of line in caps_rules.cpp) --------------------------------------------
