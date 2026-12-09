@@ -42,11 +42,13 @@ function wireFake(cards, specHex) {
   var call = P.Link.prototype.call;
   P.Link.prototype.call = function (cmd, payload, opts) {
     if (cmd !== CMD.CARDS && cmd !== CMD.PD_SPEC) return call.apply(this, arguments);
+    if (F.cardsDelay) return new Promise(function (res) { setTimeout(function () { res({ cmd: cmd, status: 0, payload: Uint8Array.from(answer(cmd, Array.prototype.slice.call(payload || []))) }); }, F.cardsDelay); });
     return Promise.resolve({ cmd: cmd, status: 0, payload: Uint8Array.from(answer(cmd, Array.prototype.slice.call(payload || []))) });
   };
-  var F = window.__pub = { downloads: [], opened: [], copied: [], block: false, clipFail: false };
+  // needActivation: the write is refused unless it starts inside the press (inClick), as Chrome's ~5 s user activation runs out
+  var F = window.__pub = { downloads: [], opened: [], copied: [], block: false, clipFail: false, needActivation: false, inClick: false, cardsDelay: 0 };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: function (t) {
-    if (F.clipFail) return Promise.reject(new Error("denied"));
+    if (F.clipFail || (F.needActivation && !F.inClick)) return Promise.reject(new Error("denied"));
     F.copied.push(t); return Promise.resolve();
   } } });
   HTMLAnchorElement.prototype.click = function () {
@@ -250,4 +252,40 @@ test("end to end: the copied file and the prefilled form pass the bot's checks, 
     assert.equal(c.sub.lists[0].meta.port, "C1");
     if (typed) assert.equal(c.sub.lists[0].meta.cable_used, "Baseus 240W");
   }
+});
+
+// User 2026-12-09: Chrome's user activation lasts ~5 s; the card is read ahead when shown, so the press copies inside its own activation.
+const press = (sel) => ev("(function () { __pub.inClick = true; try { " + sel + ".click(); } finally { __pub.inClick = false; } })()");
+test("Library: the selected card is read ahead, the press copies inside its activation; a slow unread card falls back visibly", { skip, timeout: 60000 }, async () => {
+  await page.goto(srv.url + "?prep=1#cards");
+  await page.until("!!window.__pub", 5000, "the page");
+  await ev("__pub.needActivation = true");
+  await pick(3);
+  await new Promise((r) => setTimeout(r, 1500));   // the read ahead (the fake answers at once)
+  await press("document.querySelector('.k-act[data-act=cdpublish]')");
+  await page.until("__pub.opened.length === 1", 8000, "the issue");
+  assert.equal(await ev("__pub.copied.length"), 1, "copied inside the press");
+  // not read ahead and slow (every answer late): the copy misses the activation; the link still carries the records and says so
+  await page.goto(srv.url + "?prep=2#cards");
+  await page.until("!!window.__pub", 5000, "the page");
+  await ev("__pub.needActivation = true; __pub.cardsDelay = 60");   // the read ahead still running at the press
+  await pick(3);
+  await press("document.querySelector('.k-act[data-act=cdpublish]')");
+  await page.until("__pub.opened.length === 1", 20000, "the issue");
+  assert.equal(await ev("__pub.copied.length"), 0);
+  assert.match(await ev("document.getElementById('k-foot').textContent + document.getElementById('cards').textContent"), /opens with the charger file in it|COPY FILE|saved/);
+});
+
+test("Results: a finished run's card is read ahead; Publish copies inside the press", { skip, timeout: 60000 }, async () => {
+  await page.goto(srv.url + "?ctprep=1#test");
+  await page.until("!!window.__pub && !document.getElementById('c-chargertest').hidden", 10000, "the test page");
+  await ev("__pub.needActivation = true; __fake.cards = [{ no: 3, name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 2, state: 'done', level: 'deep' }]; __fake.cardNo = 3;" +
+           "__fake.run = { id: 50, rev: 3, state: 'done', reason: 'none', final: [], progress: 0 }");
+  await ev("document.getElementById('ct-refresh').click()");
+  await page.until("/done/.test(document.getElementById('ct-state').textContent)", 5000, "the finished run shown");
+  await new Promise((r) => setTimeout(r, 1500));   // the view read and the card read ahead
+  await press("document.getElementById('ct-publish')");
+  await page.until("__pub.opened.length === 1", 8000, "the issue");
+  assert.equal(await ev("__pub.copied.length"), 1, "copied inside the press");
+  assert.equal(await ev("location.hash"), "#cards");
 });
