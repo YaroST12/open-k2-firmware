@@ -1,0 +1,36 @@
+# CLAUDE.md
+
+Instructions for Claude Code sessions and their subagents. Claude Code loads this file instead of AGENTS.md, which is written for other agents (Gemini).
+
+## Orientation
+
+- Load the skills `k2-firmware-standards` and `k2-micro-gui` before code or UI work; the k2-dev, k2-qa and k2-qa-hw runbooks hold each role's steps.
+- Docs, read on demand: `docs/ROADMAP.md` (features, bugs, next work; 1,600+ lines, find sections with `rg -n`), `docs/agents/HANDOFF.md` (build, gate, debug, hardware), `docs/CODING_STANDARDS.md`, `docs/agents/COMMITS.md`, `docs/UI_DESIGN.md`, `docs/HW_TEST_PROCEDURES.md`.
+- Host tests: `make K2_WERROR=1 host-build/<test>`, then `./host-build/<test>`. Firmware: `make docker-build K2_WERROR=1` (no host ARM toolchain).
+- ROADMAP is the shared record: search it before starting work; after work, mark items with the commit hash and add new bugs under `## Current bugs`. Mark an item verified only after seeing it on a real K2, with date, setup and evidence; host tests alone leave it `not verified`.
+
+## Roles
+
+- The **coordinator** is the session talking to the user: it briefs workers, reviews, merges into `k2/integ` (worktree `.claude/worktrees/integ`), gates, flashes and pushes.
+- **Workers** (k2-dev, k2-qa, k2-qa-hw) work on their own branch in `.claude/worktrees/<topic>` and do what their brief says.
+- Implementation in `src/ include/ tests/ tools/` goes to k2-dev (user decision).
+- k2-dev runs at medium effort. When its work comes back shallow, re-brief it at high effort (Agent `effort: "high"`) before adding more instructions to the brief.
+- Up to 4 agents at once: a user limit, a backstop rather than a target. Split work by the context each part needs.
+- k2-qa / k2-qa-hw check finished work: once per batch, after the full gate and flash, before the push, against the batch's ROADMAP Validate steps. Send specific failures back to the worker.
+
+## The K2: one device, shared
+
+- **Check it is free before any command that touches it** (flash, k2_remote, ct_start, smoke): `flock -n /tmp/k2-device.lock true` succeeds (on failure, `cat` the file for the holder's pid and command); no K2 tool process runs (`ps -C python3 -o pid=,args= | grep -E 'k2_|ct_start|hw_smoke'`); no agent or other session is mid hardware task (ListAgents, your own agents). The lock covers one command only, so an agent's multi-command run leaves it free between steps. Busy: wait, or ask the user.
+- Once free: flash gated builds (`python3 tools/k2_flasher.py flash --auto-dfu build/open_k2.k2`) and run k2_remote without asking.
+- Ask the user first before a factory wipe, a store erase or an inline Hard Reset: the K2 may sit inline with someone's device, and saved cards are the user's data.
+- The flasher always keeps its backup (no `--no-backup`): it is the only way back to the stock firmware and the calibration.
+- Before any hardware run, start `python3 tools/k2_stream.py record --out <run dir>/stream --kinds log,run` (moves to the background). The RAM log keeps ~100 lines and the flash ring has no decoder, so an unrecorded run cannot be debugged later.
+- Run outputs go to the main checkout's `runs/` by absolute path: worktrees are removed after merge.
+
+## Gates and git
+
+- A worker is done when `make gate-quick K2_J=6` passes in its worktree on the commit it reports. The coordinator runs the full `make gate K2_J=6` per batch, before flashing or pushing.
+- Push: coordinator only, a gated `k2/integ` to `main`, after merging the bot's `charger: publish` commits:
+  `git fetch -q origin main && git merge-base --is-ancestor origin/main HEAD && git fetch -q . k2/integ:public && git push origin public:main`
+- Tags and force-pushes are the user's. Stage with explicit `git add <paths>`; `.claude/` and `.agents/` stay local.
+- The tree is public: keep vendor docs, stock-firmware mentions, USB PD spec text, personal details and home paths out of it.
