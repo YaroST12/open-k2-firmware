@@ -173,6 +173,38 @@ test("a deep sweep row reads as the K2's Running view: the row's range, Sweep n%
   assert.deepEqual(page.errors, [], "no page errors");
 });
 
+test("Then run PD Spec: follows spec_after, Deep only, START writes it, and a chained PD Spec takes the page to PD Spec", { skip }, async () => {
+  await page.eval(`(function () {
+    var P = K2Proto, R = P.K2Remote.prototype, F = __fake;
+    F.settings = [1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 2, 0, 100, 60, 300, 0];   // test_level Medium, spec_after Off
+    F.setLog = [];
+    var reply = function () { var b = [F.settings.length, 8, 1]; F.settings.forEach(function (v) { b.push(v & 255, v >> 8); }); return P.decodeSettings(Uint8Array.from(b)); };
+    R.settings = async function () { return reply(); };
+    R.settingsSet = async function (key, v) { var by = P.settingsSetBytes(key, v); F.setLog.push(key + "=" + v); F.settings[by[1]] = v; return reply(); };
+  })()`);
+  await page.eval("document.getElementById('connect').click(); document.getElementById('connect').click()");   // reconnect: the settings are read
+  await page.until(`!${$("ctr-spec-row")}.hidden`, 10000, "the Then run PD Spec row");
+  if (await page.eval(`!${$("ctr-setup")}.hidden`) === false) await page.eval(`${$("ctr-again")}.click()`);
+  await page.eval(`document.querySelector('#ctr-depth [data-seg="ctdepth:0"]').click()`);   // Medium: dim, Deep only
+  assert.equal(await page.eval(`${$("ctr-spec")}.disabled`), true);
+  assert.equal(await page.eval(`${$("ctr-spec")}.checked`), false, "follows the K2's spec_after (Off)");
+  assert.match(await text("ctr-spec-note"), /^Deep only$/);
+  await page.eval(`document.querySelector('#ctr-depth [data-seg="ctdepth:2"]').click()`);
+  assert.equal(await page.eval(`${$("ctr-spec")}.disabled`), false);
+  assert.match(await text("ctr-spec-note"), /PD Spec runs on the same charger/);
+  await page.eval(`(function () { var c = ${$("ctr-spec")}; c.checked = true; c.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await page.eval(`${$("ctr-start")}.click()`);
+  assert.match(await text("ctr-plan"), /Then PD Spec\s*on/);
+  await page.eval("__fake.runLevel = 'deep'; __fake.spec = Object.assign(__fake.spec, { state: 'running', chained: true, family: 'Fixed', item: 1, items: 5 })");
+  await page.eval(`${$("ctr-go")}.click()`);
+  await page.until("__fake.run && __fake.run.state === 'baseline'", 6000, "the run started");
+  assert.ok((await page.eval("__fake.setLog")).indexOf("spec_after=1") >= 0, "START wrote spec_after");
+  await page.eval("__fake.end('done')");
+  await page.until("location.hash === '#spec'", 15000, "the page follows the chained PD Spec");
+  assert.match(await text("ctr-summary"), /PD Spec runs on the same charger/);
+  await page.eval("__fake.runLevel = ''; __fake.spec = Object.assign(__fake.spec, { state: 'idle', chained: false }); location.hash = '#test'");
+});
+
 test("Depth and Presets: PD only selects PD units, Deep updates test_level, and Start confirms both", { skip }, async () => {
   await page.eval(`${$("ctr-again")}.click()`);
   assert.equal(await page.eval("document.getElementById('ctr-presets')"), null, "one control for the preset");
