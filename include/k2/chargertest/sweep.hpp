@@ -10,7 +10,7 @@
 //   single gate, judged on Accept + PS_RDY + measured VBUS. A steady out-of-band point is RECORDED, not a stop - the
 //   sweep stops only on a lost source (the other PPS rows' pattern handling: needs-load, capped, floored, withdrawn).
 //   Summary: min / max / worst error (measured - setpoint) and where, the peak delivered level and the setpoint it came
-//   at, and the first fold (pd::track_step: VBUS falling by more than 50 mV while the request rises; the rule's track break
+//   at, and the fold (pd::TrackScan: VBUS falling by more than 50 mV while the request rises and staying behind; the rule's track break
 //   needs steps over 100 mV, so these 100 mV sweeps never show one) - the FH22 shape: tracks 60-150 mV low to 19.9 V, then
 //   every request >= 20.0 V folds back to 19.42 V. A per-point verdict stays as it was; the finding is an extra, like Capped.
 #pragma once

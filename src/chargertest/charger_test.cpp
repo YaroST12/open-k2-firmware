@@ -2054,8 +2054,9 @@ bool Runner::sweep_settled(const Input& in) const {
 // only judged), then ask the next point of the depth's plan through the sink's single Request gate. A steady OUT-OF-BAND point is
 // recorded too, not a stop - the sweep stops only on a lost source (the row's failure paths in poll_impl: no PS_RDY, Reject, Hard
 // Reset, VBUS drop, withdrawn). The sink's own PPS keep-alive (kPpsKeepAliveMs, 5 s < 10 s) re-requests a held level between points.
-// The row's first finding (fold or break, the live pd::TrackScan) is stepped back from once: the Refiner asks 100 mV then 20 mV
-// points up from the last point that tracked, then the sweep goes on after the finding.
+// The row's finding (fold or break, the live pd::TrackScan) is stepped back from once: the Refiner asks 100 mV then 20 mV
+// points up from the last point that tracked, then the sweep goes on after the finding. A finding the output recovers from is
+// withdrawn by the scan (and its located result with it, sweep_refined_ drops); a later one is located again.
 void Runner::sweep_point(const Input& in, const Step&) {
     auto& s = steps_[index_];
     const unsigned mv = sweep_mv_;
@@ -2087,6 +2088,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
         ++sweep_off_.points;
     }
     sweep_scan_.feed(int(mv), level);
+    if (!sweep_scan_.found()) sweep_refined_ = false;   // a finding the output recovered from is withdrawn: a later one is located again
     if (!sweep_scan_.found() && ctsweep::plan_cell(sweep_plan_, mv) < 0) {
         const int err = std::clamp(level - int(mv), -32767, 32767);
         const uint16_t ae = uint16_t(err < 0 ? -err : err);

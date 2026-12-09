@@ -18,7 +18,16 @@
 //           ~100 mV between neighbours (FH22 tracks within 95 mV, the others within 70 mV), so 150 mV clears them. At steps of
 //           100 mV or less a fall-behind of that size is already a fold, so a break only shows at 500 mV and up. An offset that
 //           SHRINKS is the output catching up (a first point still settling, a low edge) - not a source that stopped following.
-//   Only the FIRST finding of a sweep is kept (after a fold every later point sits on the plateau). A request that did not
+//   Base  = a step is judged from the previous settled level, or from the previous REQUEST when the output sat above it: a point
+//           read above its request (an overshoot not yet settled, the UGREEN 65W at 10.02 V and 16.04 V, 2026-12-09) is no
+//           level the output fell from, and coming back to the request is tracking. A source tracking below its request (the
+//           FH22) is judged as before.
+//   Hold  = (TrackScan, the sweep-level finding) a finding stands only while the output stays behind: a later point whose
+//           offset is back within kTrackFoldMv of the offset before the finding (an overshoot counted as 0) withdraws it, and
+//           the scan goes on. A fold is the output staying down (the FH22 stays at 19.4 V for every request above 20 V); a
+//           one-point dip the sweep climbs back from is not one. A finding at the last point stands. PD Spec judges each
+//           step on its own (track_behind, a scored per-step check) and does not hold.
+//   Only the first finding that stands is kept (after a fold every later point sits on the plateau). A request that did not
 //   rise (a downward step, a repeat) is not judged: the rules are for the upward sweep.
 #pragma once
 #include <cstdint>
@@ -30,10 +39,12 @@ enum class Track : uint8_t { None = 0, Fold, Break };
 inline constexpr int kTrackFoldMv = 50;    // the settled level fell by more than this while the request rose
 inline constexpr int kTrackBreakMv = 150;  // the offset (request - settled) grew by more than this without a fold
 
-// How far the offset (request - settled) grew over one upward step: the request step minus what the output moved (negative:
-// the output caught up). A measurement for a scored check: it is a finding when it exceeds track_limit(step).
+// The level a step is judged from: the previous settled level, capped at its request (an overshoot is no baseline).
+constexpr int track_base(int prev_req, int prev_settled) { return prev_settled < prev_req ? prev_settled : prev_req; }
+// How far the offset (request - settled) grew over one upward step: the request step minus what the output moved from the base
+// (negative: the output caught up). A measurement for a scored check: it is a finding when it exceeds track_limit(step).
 constexpr int track_behind(int prev_req, int prev_settled, int req, int settled) {
-    return (req - prev_req) - (settled - prev_settled);
+    return (req - prev_req) - (settled - track_base(prev_req, prev_settled));
 }
 // The most the offset may grow over a request step of step_mv: a fold is a fall of kTrackFoldMv + the step (the settled level
 // fell by more than the margin), a break is kTrackBreakMv, whichever comes first (min(step + 50, 150)).
@@ -43,14 +54,15 @@ constexpr int track_limit(int step_mv) { return step_mv + kTrackFoldMv < kTrackB
 constexpr Track track_step(int prev_req, int prev_settled, int req, int settled) {
     if (req <= prev_req) return Track::None;
     if (track_behind(prev_req, prev_settled, req, settled) <= track_limit(req - prev_req)) return Track::None;
-    return settled - prev_settled < -kTrackFoldMv ? Track::Fold : Track::Break;
+    return settled - track_base(prev_req, prev_settled) < -kTrackFoldMv ? Track::Fold : Track::Break;
 }
 
-// A sweep in progress: feed() the points in order, read the first finding. The first point only primes the scan.
+// A sweep in progress: feed() the points in order, read the finding that stands (Hold above). The first point only primes the scan.
 class TrackScan {
 public:
     void clear() { *this = TrackScan{}; }
     void feed(int req_mv, int settled_mv) {
+        if (kind_ != Track::None && req_mv - settled_mv <= held_offset() + kTrackFoldMv) kind_ = Track::None;   // recovered: withdrawn
         if (primed_ && kind_ == Track::None) {
             const Track k = track_step(prev_req_, prev_settled_, req_mv, settled_mv);
             if (k != Track::None) { kind_ = k; req_ = req_mv; step_ = req_mv - prev_req_; from_ = prev_settled_; to_ = settled_mv; }
@@ -59,7 +71,7 @@ public:
         prev_settled_ = settled_mv;
         primed_ = true;
     }
-    bool found() const { return kind_ != Track::None; }
+    bool found() const { return kind_ != Track::None; }   // a finding that stands (so far)
     Track kind() const { return kind_; }
     int req_mv() const { return req_; }        // the request that folded / broke
     int from_mv() const { return from_; }      // the settled level of the step before
@@ -67,6 +79,8 @@ public:
     int step_mv() const { return step_; }      // the request step (this request minus the previous one)
 
 private:
+    // The offset before the finding (request - settled of the step before), an overshoot counted as 0.
+    int held_offset() const { const int o = req_ - step_ - from_; return o > 0 ? o : 0; }
     int prev_req_ = 0, prev_settled_ = 0;
     int req_ = 0, from_ = 0, to_ = 0, step_ = 0;
     Track kind_ = Track::None;

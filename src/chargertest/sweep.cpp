@@ -71,7 +71,7 @@ Summary summarize(std::span<const int16_t> err, unsigned lo_mv) { return summari
     unsigned worst_mv = 0, peak_at = 0;
     bool oob = false;
     pd::TrackScan track;   // the shared fold / track-break rule (k2/pd/prog_track.hpp), fed in setpoint order
-    // The first finding of either kind is the onset. A fold is a Fold, or a Break (what a 200 mV step shows of a fold: the output
+    // The finding of either kind that stands at the end is the onset. A fold is a Fold, or a Break (what a 200 mV step shows of a fold: the output
     // moves +14 mV for a 200 mV request) that a later point then falls away from; a Break that stays level is no fold.
     unsigned onset_seg = 0, onset_j = 0, onset_set = 0;
     bool onset = false;
@@ -92,7 +92,8 @@ Summary summarize(std::span<const int16_t> err, unsigned lo_mv) { return summari
             // The fold rule runs before this point's own worst-error update, so the worst |err| held at the onset is the one over
             // the points BEFORE it (track_err_mv).
             track.feed(int(set), measured);
-            if (!onset && track.found()) {
+            if (!track.found()) onset = false;   // withdrawn: the output recovered (pd::TrackScan holds a finding while it stays behind)
+            else if (!onset || onset_set != unsigned(track.req_mv())) {
                 onset = true; onset_seg = k; onset_j = j; onset_set = set; onset_ok = prev_set; onset_level = measured;
                 onset_err = unsigned(std::max(worst_abs, 0));   // the points before the onset: how it tracked
             }

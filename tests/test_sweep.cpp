@@ -245,8 +245,10 @@ static void test_a_small_dip_is_not_a_fold() {
     CHECK_EQ(sw::summarize(err, 5000).fold_mv, 0u);
     std::vector<int16_t> flat{0, 0, -100, 0, 0}; // measured 5000 5100 5100 5300: equal, not falling
     CHECK_EQ(sw::summarize(flat, 5000).fold_mv, 0u);
-    std::vector<int16_t> dip{0, 0, -151, 0, 0};  // 5000 5100 5049 5300: 51 mV below the step before
+    std::vector<int16_t> dip{0, 0, -151, -151, -151};  // 5000 5100 5049 5149 5249: 51 mV below the step before, and it stays behind
     CHECK_EQ(sw::summarize(dip, 5000).fold_from_mv, 5200u);
+    std::vector<int16_t> back{0, 0, -151, 0, 0};       // the same fall, then tracking again: withdrawn, no fold
+    CHECK_EQ(sw::summarize(back, 5000).fold_mv, 0u);
 }
 // A jump ahead (VBUS above the request, the output catching up) names nothing: only a source that falls behind is a finding,
 // and at 100 mV steps that is always a fold.
@@ -341,10 +343,13 @@ static void test_summary_of_nothing_and_format_mv() {
     CHECK_STR(std::string(v, sw::format_mv(20000, v)).c_str(), "20.0");
     CHECK_STR(std::string(v, sw::format_mv(19419, v)).c_str(), "19.42");
     CHECK_STR(std::string(v, sw::format_mv(5000, v)).c_str(), "5.0");
-    // a rising track with a single dip reports the fold-back from that point
-    std::vector<int16_t> err{0, 0, -500, 0, 0};   // setpoints 5000..5400, measured dips at 5200
+    // a rising track that falls at 5.2 V and stays down reports the fold-back from that point
+    std::vector<int16_t> err{0, 0, -500, -550, -600};   // setpoints 5000..5400, measured 5000 5100 4700 4750 4800
     const auto d = sw::summarize(err, 5000);
-    CHECK_EQ(d.fold_from_mv, 5200u); CHECK_EQ(d.fold_mv, 4700u); CHECK_EQ(d.peak_mv, 5400u);
+    CHECK_EQ(d.fold_from_mv, 5200u); CHECK_EQ(d.fold_mv, 4700u); CHECK_EQ(d.peak_mv, 5100u);
+    // a single dip the track climbs back from is no fold (it is the record's worst point, out of band)
+    const auto b = sw::summarize(std::vector<int16_t>{0, 0, -500, 0, 0}, 5000);
+    CHECK_EQ(b.fold_mv, 0u); CHECK_EQ(b.worst_err, -500); CHECK_EQ(b.out_of_band, true); CHECK_EQ(b.peak_mv, 5400u);
 }
 
 // The band a point is judged against: below the setpoint by more than max(100 mV, 5 %). One-sided: above is never out.
