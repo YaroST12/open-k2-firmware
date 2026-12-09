@@ -562,3 +562,22 @@ test("a folder with an imported list: another list stacks beside it, a real expo
   assert.equal(rep.lists.length, 1);
   assert.equal(rep.lists[0].imported, undefined, "the K2's own export replaces the imported list");
 });
+
+// A re-publish with part of a setup (issue #8: cable left blank to add PD Spec) fills the blanks from the one published list of the
+// same card whose given fields agree, so it replaces that list; two such lists, or a clashing field, leave it as given.
+test("inheritSetup: blank setup fields take the one matching published list's values", () => {
+  const card = { fp: 0xC0D60F53 };
+  const pub = (meta) => ({ card: { fp: 0xC0D60F53 }, meta });
+  const old = { lists: [pub({ port: "1C", other_ports: false, cable_used: "Built in pull out cable" })] };
+  const e = F.inheritSetup({ card, meta: { port: "1C", other_ports: false } }, old);
+  assert.deepEqual(e.meta, { port: "1C", other_ports: false, cable_used: "Built in pull out cable" });
+  assert.equal(F.setupKey(e), F.setupKey(old.lists[0]));
+  const clash = F.inheritSetup({ card, meta: { port: "2C", other_ports: false } }, old);
+  assert.equal(clash.meta.cable_used, undefined, "another port is another list");
+  const two = { lists: [old.lists[0], pub({ port: "1C", other_ports: false, cable_used: "USB-C 5A" })] };
+  assert.equal(F.inheritSetup({ card, meta: { port: "1C", other_ports: false } }, two).meta.cable_used, undefined, "ambiguous: left as given");
+  const what = { lists: [pub({ port: "1C", other_ports: true, other_ports_what: "A: phone" })] };
+  assert.deepEqual(F.inheritSetup({ card, meta: { port: "1C" } }, what).meta, { port: "1C", other_ports: true, other_ports_what: "A: phone" });
+  const other = F.inheritSetup({ card: { fp: 0x11111111 }, meta: { port: "1C", other_ports: false } }, old);
+  assert.equal(other.meta.cable_used, undefined, "another card");
+});

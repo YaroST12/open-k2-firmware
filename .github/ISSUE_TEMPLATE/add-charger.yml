@@ -84,6 +84,7 @@ body:
     id: photo
     attributes:
       label: Label photo
+      description: "JPEG, under 2 MB"
     validations:
       required: false
   - type: textarea

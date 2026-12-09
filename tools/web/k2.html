@@ -11036,10 +11036,31 @@ var K2ChargerFile = (function () {
   }
   function hasSetup(e) { return setupKey(e) !== setupKey(null); }
   // A list given without any setup (an older export, a host export without list flags) takes the setup of its list in the folder.
+  // A list with part of a setup fills its blank fields from the one published list of the same card whose given fields agree
+  // (user 2026-12-09: a re-publish that adds PD Spec needs no setup typed again); none or several such lists: left as given.
   function inheritSetup(entry, old) {
-    if (entry.meta !== undefined || !old) return entry;
-    var m = (old.lists || []).filter(function (e) { return e.meta && sameEntry(e, entry); })[0];
-    if (m) entry.meta = JSON.parse(JSON.stringify(m.meta));
+    if (!old) return entry;
+    if (entry.meta === undefined) {
+      var m0 = (old.lists || []).filter(function (e) { return e.meta && sameEntry(e, entry); })[0];
+      if (m0) entry.meta = JSON.parse(JSON.stringify(m0.meta));
+      return entry;
+    }
+    var m = entry.meta, blank = function (v) { return v === undefined || v === ""; };
+    var given = SETUP.filter(function (k) { return !blank(m[k]); });
+    if (given.length === SETUP.length) return entry;
+    var hits = (old.lists || []).filter(function (e) {
+      if (!e.meta || fpHex(e.card.fp) !== fpHex(entry.card.fp)) return false;
+      var x = identKey(e.card), y = identKey(entry.card);
+      if (x && y && x !== y) return false;
+      return given.every(function (k) { return blank(e.meta[k]) || e.meta[k] === m[k]; });
+    });
+    if (hits.length !== 1) return entry;
+    var h = hits[0].meta;
+    SETUP.forEach(function (k) {
+      if (!blank(m[k]) || blank(h[k])) return;
+      if (k === "other_ports_what" && m.other_ports === false) return;   // "no other ports" has no "which"
+      m[k] = h[k];
+    });
     return entry;
   }
   // The form's list facts fill only what a list lacks (other_ports and its "which" as one); a field the list already holds keeps its
