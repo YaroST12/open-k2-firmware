@@ -226,7 +226,13 @@ void cable_limit(const pd::SourceCaps& c, std::size_t k, const pd::SourceCaps* e
     if (epr_flag && lim <= 3000) hit(f[3], 32, 0, 0, in.sel[3]);
 }
 
+const pd::SourceCaps* epr_list(const CapsIn& in) { return in.epr ? in.epr : in.caps && in.caps->epr ? in.caps : nullptr; }
+
 }  // namespace
+bool epr_caps_seen(const CapsIn& in) {
+    const pd::SourceCaps* e = epr_list(in);
+    return e && e->valid && !e->epr_partial && (e->epr || count_of(*e) > 7);
+}
 
 CapsRules caps_rules(const CapsIn& in) {
     CapsRules r;
@@ -243,7 +249,7 @@ CapsRules caps_rules(const CapsIn& in) {
     r.sce_lost = in.sce_lost && !r.pdp_ext && !in.epr_pdp_w;
     const bool epr_src = k && c->pdos[0].type == pd::PdoType::Fixed && (c->pdos[0].raw >> 23 & 1u);   // PDO 1: EPR Capable
     // A PD 3 source that never answered Get_Source_Cap_Extended (or refused it): no PDP, so no PDP rule is judged.
-    const pd::SourceCaps* e = in.epr ? in.epr : c->epr ? c : nullptr;
+    const pd::SourceCaps* e = epr_list(in);
     // The cable rules need no PDP: with the SCEDB lost they still judge, and a rule with no finding reads "no SCE".
     if (r.sce_lost) {
         if (in.cable_id) cable_limit(*c, k, e, in, r.f);
@@ -259,7 +265,7 @@ CapsRules caps_rules(const CapsIn& in) {
     fixed_set(*c, k, pmax, present, epr_src, in.cable5, r33, pre32, r.pdp_ext ? std::min<std::uint32_t>(in.pdp_w, 100) : 0, in.sel[0], r.f[0]);
     spr_avs(*c, k, pmax, present, r33, in.sel[1], r.f[1]);
     pps(*c, k, pmax, present, in.cable5, r33, r30, in.skedb, in.sel[2], r.f[2]);
-    if (!e || !e->valid || e->epr_partial || !(e->epr || count_of(*e) > 7)) r.f[3].skip = Skip::NoEpr;
+    if (!epr_caps_seen(in)) r.f[3].skip = Skip::NoEpr;
     else epr_caps(*e, r.f[2].skip == Skip::None, in.epr_pdp_w, !in.cable5 && pmax > 60000 && !above_3a(*c) && !above_3a(*e), in.sel[3], r.f[3]);
     if (in.cable_id) {
         const bool skipped[kCapsChecks] = {false, r.f[1].skip != Skip::None, r.f[2].skip != Skip::None, r.f[3].skip != Skip::None};

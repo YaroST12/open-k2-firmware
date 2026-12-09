@@ -240,7 +240,8 @@ void claim_sum_fixture() {
                 std::snprintf(line, sizeof line, "\t%u\t%u\t%d", unsigned(cells[i].verdict()), unsigned(cells[i].skip()), int(cells[i].value));
                 out += line;
             }
-            const ClaimSum s = claim_sum(sc::claim_of(k.b, k.lo, k.meta), cells.data());
+            const bool epr = cells[tool_index(C::PdpEpr)].measured();   // an EPR list read: R3.1 at least
+            const ClaimSum s = claim_sum(sc::claim_of(k.b, k.lo, k.meta, epr), cells.data());
             std::snprintf(line, sizeof line, "\t%u\t%u\t%d\t%d\t%u\t%u\t%d\t%u\t%u\n", unsigned(s.claim.code), unsigned(s.claim.from), int(s.claim.legacy),
                           int(s.claim.disagree()), unsigned(s.missed), unsigned(s.first), int(s.first_bit), unsigned(s.caps_judged), unsigned(s.caps_skip));
             out += line;

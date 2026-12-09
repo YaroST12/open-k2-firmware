@@ -581,26 +581,36 @@ constexpr Verdict word_verdict(Check c, std::int32_t bits, std::uint8_t heard, b
 }
 
 // The revision the source claims (docs/PD_SPEC_RULES.md "The claim"): its Revision answer, else its message header (2.0 claims R2.0, 3.x
-// R3.0 at least: the header cannot say 3.1 or later). Judged against every rule of that revision and the ones before it.
-enum class ClaimFrom : std::uint8_t { None, Header, Revision };
+// R3.0 at least: the header cannot say 3.1 or later); an EPR list (or EPR mode) raises it to R3.1 at least. Judged against every rule of
+// that revision and the ones before it.
+enum class ClaimFrom : std::uint8_t { None, Header, Revision, Epr };
 struct Claim {
     std::uint8_t code = 0;      // major << 4 | minor; 0 = none (no caps heard, or a record that kept no header)
     ClaimFrom from = ClaimFrom::None;
     std::uint8_t header = 0;    // the header's claim when known (0x20, 0x30; 0 = not kept)
     bool legacy = false;        // a header claim on a run stored before the claim (word_fail_bits legacy)
+    std::uint8_t answer = 0;    // the Revision answer (0 = none): what an EPR raise overrode, with the header
     constexpr bool disagree() const { return from == ClaimFrom::Revision && header && (header >> 4) != (code >> 4); }
 };
 constexpr std::uint8_t header_claim(std::uint8_t spec_rev) { return spec_rev >= 2 ? 0x30 : spec_rev == 1 ? 0x20 : 0; }
-// From the PdoOrder cell (b = the Revision answer, lo = the header's claim since the claim; both 0 before) and the record's revision
-// byte (the Revision answer, else the header's: ToolMeta rev, the blob's revision).
-constexpr Claim claim_of(std::uint8_t b, std::int32_t order_lo, std::uint8_t meta) {
-    const auto lo = static_cast<std::uint8_t>(order_lo == 0x20 || order_lo == 0x30 ? order_lo : 0);   // only a header's claim
-    if (b) return {b, ClaimFrom::Revision, lo, false};
-    if (lo) return {lo, ClaimFrom::Header, lo, false};
-    // no answer kept: the byte is the header's claim (a byte past R3.0 with no answer reads as a 3.x header)
-    const auto h = static_cast<std::uint8_t>(meta >= 0x30 ? 0x30 : meta >= 0x20 ? 0x20 : 0);
-    if (h) return {h, ClaimFrom::Header, h, true};
-    return {};
+inline constexpr std::int32_t kClaimEpr = 0x100;   // the PdoOrder cell's lo: an EPR list was read (with the header's claim below)
+inline constexpr std::uint8_t kEprClaim = 0x31;    // EPR came with R3.1
+// A check that is measured only after an EPR list was read: the EPR caps rule, EPR keep-alive, the EPR AVS walk.
+constexpr bool epr_check(Check c) { return c == Check::PdpEpr || c == Check::EprKeepAlive || eavs_check(c); }
+// From the PdoOrder cell (b = the Revision answer, lo = the header's claim and kClaimEpr since the claim; both 0 before), the record's
+// revision byte (the Revision answer, else the header's: ToolMeta rev, the blob's revision) and whether an EPR check was measured.
+constexpr Claim claim_of(std::uint8_t b, std::int32_t order_lo, std::uint8_t meta, bool epr = false) {
+    const std::int32_t h0 = order_lo & ~kClaimEpr;
+    const bool ok = order_lo >= 0 && order_lo < 2 * kClaimEpr && (h0 == 0x20 || h0 == 0x30 || (h0 == 0 && order_lo));   // a claim's lo only
+    const auto lo = static_cast<std::uint8_t>(ok ? h0 : 0);
+    epr = epr || (ok && (order_lo & kClaimEpr));
+    Claim c;
+    if (b) c = {b, ClaimFrom::Revision, lo, false, b};
+    else if (lo) c = {lo, ClaimFrom::Header, lo, false, 0};
+    else if (ok) c = {};   // EPR read, no header kept (not written: a header comes with every list)
+    else if (const auto h = static_cast<std::uint8_t>(meta >= 0x30 ? 0x30 : meta >= 0x20 ? 0x20 : 0)) c = {h, ClaimFrom::Header, h, true, 0};   // the byte is the header's
+    if (epr && c.code < kEprClaim) { c.code = kEprClaim; c.from = ClaimFrom::Epr; }
+    return c;
 }
 constexpr std::uint16_t fam_normal(std::uint16_t m) {
     if (!m) return kFamAll;

@@ -11,18 +11,21 @@ The check asks whether a charger meets the revision it says it speaks.
 - **Claim** = the source's Revision answer (Get_Revision, R3.1 6.3.24), kept in the PDO order cell's b. With no answer, the message
   header claims it: 2.0 claims R2.0, 3.x claims R3.0 (the header cannot say 3.1 or later), kept in the order cell's lo
   (`header_claim`). Records from before the claim keep no lo: their revision byte (ToolMeta rev, the blob's revision) is the header's.
+- **EPR** raises the claim to R3.1 at least ("(EPR; header says R3.0)"): an EPR list heard whole (kept as 0x100 in the order cell's lo),
+  or on any record an EPR check measured (EPR caps rule, EPR keep-alive, the EPR AVS walk; `result.hpp epr_check`).
 - A finding **fails** when claim >= its first revision (and <= its last one, for a rule a later revision replaced). Above the claim it
-  is a **note**. Rules of R3.1 and later stay notes until a Revision answer raises the claim.
+  is a **note**. Rules of R3.1 and later stay notes until a Revision answer or EPR raises the claim.
 - **R3.0**: where V1.1 and V2.0 differ, whatever either allows passes (the PPS current: V2.0's table or V1.1's "3 A or PDP / V").
 - **Header and Revision disagree** (a 2.0 header with a Revision answer): the answer is the claim, and the claim line says so.
-- **No claim known**: no caps heard (nothing judged), or a Deep section (no header kept): a caps finding is a note, a PDO order finding
+- **No claim known**: no caps heard (nothing judged), or a Deep section of a run from before the claim (no header kept): a caps finding is a note, a PDO order finding
   up to R3.1 fails (as before the claim).
 - **Runs from before the claim** judged at a header claim: their caps bits came from the strictest rules (R3.2's Max PDP basis, its PPS
   currents and rows), so fixed bit 1 and PPS bits 2, 128 and 256 stay notes there (`claim_loose`). The web judges such a run again
   over its kept list when it can (then they count).
 - **Hard** (the cable limit) fails at every revision. **Note** words are notes at every revision.
-- **Claim line**: "Claims R3.2 (Revision): 2 of R3.2's rules missed, first: <rule>" or "Claims R3.0 (header only): meets R3.0"; a run
-  whose PDP rules were skipped says so ("PDP rules not judged (no SCE)"). It fails when a rule the claim requires is missed. It counts
+- **Claim line**: "Claims R3.2 (Revision): 2 of R3.2's rules missed, first: <rule>" or "Claims R3.0 (header): meets R3.0"; a run
+  whose PDP rules were skipped says so ("PDP rules not judged (no SCE)"). The K2 shows "Claims R3.2 (Revision): 2 missed" between the
+  Results counters and the grid, and a Claim row first in CAPS (OK: the first rule missed). It fails when a rule the claim requires is missed. It counts
   the failed finding bits of the word checks; it is not a check of its own and is not in the tally or the score.
 - The K2, the web (`tools/web/k2proto.js` pdSpecRejudge, pdSpecClaimSum) and `tools/pdspec_blob.py` (rejudge, claim_sum) judge from
   the bits and the claim with these tables at display, so stored runs and published files follow a re-tag without a re-run.

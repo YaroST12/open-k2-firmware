@@ -988,6 +988,18 @@ void claim_from_header() {
     const Meas m = order_meas(o, pd::Revision{}, 0x30);
     CHECK_EQ(m.lo, 0x30); CHECK_EQ(int(m.b), 0); CHECK_EQ(m.hi, kOrdEpr);
     CHECK_EQ(order_meas(o, pd::Revision{}).hi, 0);   // nothing known: the old fallback (R3.1) stands
+    // An EPR list raises the claim to R3.1: lo keeps the header's claim | kClaimEpr, and the EPR layout fails there.
+    const Meas me = order_meas(o, pd::Revision{}, 0x30, true);
+    CHECK_EQ(me.lo, 0x130); CHECK_EQ(me.hi, 0);
+    c = claim_of(0, me.lo, 0);
+    CHECK_EQ(int(c.code), 0x31); CHECK_COND(c.from == ClaimFrom::Epr); CHECK_EQ(int(c.header), 0x30); CHECK_COND(!c.legacy);
+    c = claim_of(0x30, 0x30, 0x30, true);   // an R3.0 answer with an EPR check measured
+    CHECK_EQ(int(c.code), 0x31); CHECK_COND(c.from == ClaimFrom::Epr); CHECK_EQ(int(c.answer), 0x30);
+    CHECK_EQ(int(claim_of(0x32, 0x130, 0).code), 0x32);   // an answer above R3.1 stands
+    CHECK_EQ(int(claim_of(0, -50, 0x32).code), 0x30);       // a lo that is no claim: the byte decides (legacy)
+    const pd::Revision re = claim_rev(pd::Revision{}, 0x30, true);
+    CHECK_COND(re.valid && re.rev_major == 3 && re.rev_minor == 1);
+    CHECK_EQ(int(claim_rev(rev(3, 2), 0x30, true).rev_minor), 2);
     // R3.0 V1.1: a Prog's current "3 A or PDP / V" passes a claim of R3.0; from R3.1 V2.0's RoundDown(PDP / V) alone.
     const auto p20 = spr({wf(5000, 3000), wf(9000, 2220), wpps(3300, 11000, 3000)});
     CapsIn in{&p20, nullptr, 20, 0, false, rev(3, 1)};

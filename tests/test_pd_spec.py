@@ -300,7 +300,7 @@ class Decode(unittest.TestCase):
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), o), "PDO 7, rev 3.1")
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0}), "the source")
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0x32}), "the source, rev 3.2")   # a pass names the revision too
-        self.assertEqual(pb.fmt_limit(o), "AVS: fail if R3.2")
+        self.assertEqual(pb.fmt_limit(o), "later rules: note")
         c = self.check("pdp_avs")   # an R3.2 caps power rule from an R3.1 source: a note naming the PDO and the current it wants
         self.assertEqual((c["verdict"], c["worst"], c["penalty"]), ("unverified", 8, 0))
         self.assertEqual((pb.fmt_at(k.index("pdp_avs"), c), pb.fmt_limit(c)), ("PDO 7", "PDP 100W, ext"))
@@ -456,13 +456,13 @@ class CapsFamilies(unittest.TestCase):
             cells = [{"key": k, "verdict": verdicts[r[3 + 3 * i]], "skip": "skipped" if r[3 + 3 * i] == 3 else None,
                       "n": 0 if r[3 + 3 * i] == 3 else 1, "worst": r[5 + 3 * i], "b": 0} for i, k in enumerate(keys)]
             code, frm, legacy, disagree, missed, first, first_bit, judged, skip = r[18:]
-            s = pb.claim_sum(cells, pb.claim_of(*r[:3]))
+            s = pb.claim_sum(cells, pb.claim_of(*r[:3], pb.epr_seen(cells)))
             if not code:
                 self.assertIsNone(s, r)
                 continue
             self.assertEqual([s["code"], s["from"], s["legacy"], s["disagree"], s["missed"], s["first_key"], s["first_bit"],
                               s["caps_judged"], bool(s["caps_skip"])],
-                             [code, ["none", "header", "revision"][frm], bool(legacy), bool(disagree), missed,
+                             [code, ["none", "header", "revision", "epr"][frm], bool(legacy), bool(disagree), missed,
                               keys[first] if first < len(keys) else None, first_bit, judged, bool(skip)], r)
 
     def test_a_real_run_reads_the_same_in_python_and_on_the_web(self):

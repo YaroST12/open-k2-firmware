@@ -69,7 +69,7 @@ test("pdspec: the word verdicts are the engine's (word_verdicts.tsv, written by 
   }
   // a stored cell judged again: "needs #" (fixed current) is an R2.0 rule, a fail on an R3.1 source, a note with no claim known
   const cells = [{ key: "pdo_order", verdict: "pass", n: 1, worst: 0, b: 0x31, fails: 0 }, { key: "pdp_fixed", verdict: "unverified", n: 1, worst: 2, fails: 0, weight: 3, penalty: 0 }];
-  assert.deepEqual(P.pdSpecRejudge(cells), { code: 0x31, from: "revision", header: 0, legacy: false });
+  assert.deepEqual(P.pdSpecRejudge(cells), { code: 0x31, from: "revision", header: 0, legacy: false, answer: 0x31 });
   assert.deepEqual([cells[1].verdict, cells[1].fails, cells[1].penalty], ["fail", 1, 3]);
   cells[0].b = 0;
   P.pdSpecRejudge(cells);
@@ -84,10 +84,16 @@ test("pdspec: the word verdicts are the engine's (word_verdicts.tsv, written by 
   P.pdSpecRejudge(cells, 0x30);
   assert.equal(cells[1].verdict, "fail");
   const s = P.pdSpecClaimSum(cells, P.pdSpecClaim(cells, 0x30));
-  assert.equal(s.text, "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: no ?V fixed");
+  assert.equal(s.text, "Claims R3.0 (header): 1 of R3.0's rules missed, first: Fixed per PDP: no ?V fixed");
   // a Revision answer that disagrees with the header: the answer is the claim, and the line says so
   cells[0].b = 0x31; cells[0].lo = 0x20;
   assert.equal(P.pdSpecClaimSum(cells, P.pdSpecClaim(cells, 0x20)).head, "Claims R3.1 (Revision; header says R2.0)");
+  // an EPR list read raises a header's (or an older answer's) claim to R3.1: kept in lo (0x100) on new runs, else an EPR check measured
+  cells[0].b = 0; cells[0].lo = 0x130;
+  assert.equal(P.pdSpecClaimSum(cells, P.pdSpecClaim(cells, 0)).head, "Claims R3.1 (EPR; header says R3.0)");
+  cells[0].lo = 0; cells[0].b = 0x30;
+  cells.push({ key: "epr_keepalive", verdict: "pass", n: 1, worst: 100, fails: 0 });
+  assert.equal(P.pdSpecClaimSum(cells, P.pdSpecClaim(cells, 0)).head, "Claims R3.1 (EPR; Revision says R3.0)");
 });
 
 test("pdspec: the claim line is the K2's (claim_sums.tsv, written by test_spec_tool from spec_tool.hpp claim_sum)", () => {
@@ -100,11 +106,11 @@ test("pdspec: the claim line is the K2's (claim_sums.tsv, written by test_spec_t
       return { key, verdict: V[v] || "?", skip: v === 3 ? "skipped" : null, n: v === 3 ? 0 : 1, worst: value, b: 0 };
     });
     const [code, from, legacy, disagree, missed, first, firstBit, judged, skip] = r.slice(18);
-    const s = P.pdSpecClaimSum(cells, P.pdSpecClaimOf(b, lo, meta));
+    const s = P.pdSpecClaimSum(cells, P.pdSpecClaimOf(b, lo, meta, P.pdSpecEprSeen(cells)));
     const why = r.slice(0, 3).join() + " " + r.slice(3, 18).join();
     if (!code) { assert.equal(s, null, why); continue; }
     assert.deepEqual([s.code, s.from, s.legacy, s.disagree, s.missed, s.first_key, s.first_bit, s.caps_judged, !!s.caps_skip],
-      [code, ["", "header", "revision"][from], !!legacy, !!disagree, missed, keys[first] || null, firstBit, judged, !!skip], why);
+      [code, ["", "header", "revision", "epr"][from], !!legacy, !!disagree, missed, keys[first] || null, firstBit, judged, !!skip], why);
   }
 });
 

@@ -978,6 +978,13 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
     }
 }
 
+bool Engine::epr_heard() const {
+    CapsIn in;
+    in.caps = &env_->caps();
+    in.epr = env_->epr_list();
+    return epr_caps_seen(in);
+}
+
 CapsRules Engine::caps_rules_now() {
     CapsIn in;
     in.caps = &env_->caps();
@@ -988,7 +995,7 @@ CapsRules Engine::caps_rules_now() {
     in.cable_id = cable_.id;
     in.cable_ma = cable_.max_ma;
     in.cable_epr = cable_.epr();
-    in.rev = claim_rev(env_->source_revision(), header_claim(env_->caps().spec_rev));
+    in.rev = claim_rev(env_->source_revision(), header_claim(env_->caps().spec_rev), epr_caps_seen(in));
     in.skedb = env_->caps_after_skedb();
     in.sce_lost = sce_tried_ && !env_->sce_heard();
     for (std::size_t i = 0; i < kCapsChecks; ++i)
@@ -1007,8 +1014,9 @@ void Engine::judge_order() {
         return;
     }
     const std::uint8_t header = header_claim(env_->caps().spec_rev);
-    meas(Check::PdoOrder, order_meas(order_, rev, header));
-    const pd::Revision claim = claim_rev(rev, header);
+    const bool epr = epr_heard();
+    meas(Check::PdoOrder, order_meas(order_, rev, header, epr));
+    const pd::Revision claim = claim_rev(rev, header, epr);
     CapsRules r = caps_rules_now();
     for (std::size_t i = 0; i < kCapsChecks; ++i) {
         const Check c = static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i);

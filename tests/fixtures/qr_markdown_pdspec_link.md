@@ -21,7 +21,7 @@
 
 | Family      | Check         | Verdict    | Worst                         | Limit             |   n | Fails | Penalty | Note                       |
 | ----------- | ------------- | ---------- | ----------------------------- | ----------------- | --: | ----: | ------: | -------------------------- |
-| Caps        | PDO order     | pass       | in order                      | AVS: fail if R3.2 |   1 |     0 |         |                            |
+| Caps        | PDO order     | pass       | in order                      | later rules: note |   1 |     0 |         |                            |
 | Caps        | Fixed per PDP | FAIL       | no 0V fixed                   | PDP 205W, no SCE  |   4 |     1 |       3 | at the source              |
 | Caps        | AVS per PDP   | unverified | max V want 0V                 | PDP 204W, no SCE  |   7 |     0 |         |                            |
 | Fixed steps | PS_RDY time   | pass       | 4.2ms                         | <= 8.6ms          |  19 |     0 |         |                            |

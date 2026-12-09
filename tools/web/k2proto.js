@@ -2535,18 +2535,30 @@ var K2Proto = (function () {
   }
   // result.hpp claim_of: the revision the source claims, its Revision answer (order cell b), else its header (order cell lo since the
   // claim, else the record's revision byte: a run from before it, legacy). {code, from: "revision" | "header" | "none", header, legacy}.
-  function pdSpecClaimOf(b, lo, meta) {
-    lo = lo === 0x20 || lo === 0x30 ? lo : 0;   // only a header's claim
-    if (b) return { code: b, from: "revision", header: lo || 0, legacy: false };
-    if (lo) return { code: lo, from: "header", header: lo, legacy: false };
-    var h = meta >= 0x30 ? 0x30 : meta >= 0x20 ? 0x20 : 0;   // no answer kept: the byte is the header's claim
-    if (h) return { code: h, from: "header", header: h, legacy: true };
-    return { code: 0, from: "none", header: 0, legacy: false };
+  // epr: an EPR check measured (pdSpecEprSeen); it raises the claim to R3.1 (result.hpp kClaimEpr in lo says the same on new runs).
+  function pdSpecClaimOf(b, lo, meta, epr) {
+    var h0 = lo & ~0x100, ok = lo >= 0 && lo < 0x200 && (h0 === 0x20 || h0 === 0x30 || (h0 === 0 && lo !== 0));   // a claim's lo only
+    var hl = ok ? h0 : 0, c;
+    epr = !!epr || (ok && (lo & 0x100) !== 0);
+    if (b) c = { code: b, from: "revision", header: hl, legacy: false, answer: b };
+    else if (hl) c = { code: hl, from: "header", header: hl, legacy: false, answer: 0 };
+    else {
+      var h = ok ? 0 : meta >= 0x30 ? 0x30 : meta >= 0x20 ? 0x20 : 0;   // no answer kept: the byte is the header's claim
+      c = h ? { code: h, from: "header", header: h, legacy: true, answer: 0 } : { code: 0, from: "none", header: 0, legacy: false, answer: 0 };
+    }
+    if (epr && c.code < 0x31) { c.code = 0x31; c.from = "epr"; }
+    return c;
   }
-  // A run's claim from its order cell and its revision byte (meta.revision); null = no order cell measured.
+  // An EPR check measured (result.hpp epr_check): the EPR caps rule, EPR keep-alive, the EPR AVS walk.
+  function pdSpecEprSeen(checks) {
+    return (checks || []).some(function (c) {
+      return (c.key === "pdp_epr" || c.key === "epr_keepalive" || /^eavs_/.test(c.key)) && c.verdict !== "skip" && c.verdict !== "pending";
+    });
+  }
+  // A run's claim from its order cell, its revision byte (meta.revision) and its EPR checks; null = no order cell measured.
   function pdSpecClaim(checks, revision) {
     var c = pdSpecOrderCell(checks);
-    return c ? pdSpecClaimOf(c.b || 0, c.lo || 0, revision || 0) : null;
+    return c ? pdSpecClaimOf(c.b || 0, c.lo || 0, revision || 0, pdSpecEprSeen(checks)) : null;
   }
   // The word checks judged again from their bits and the revision claimed (result.hpp word_verdict), as the K2 does when it reads a
   // stored run: a re-tag of the rule tables needs no re-run. claim: a pdSpecClaim, or the record's revision byte (a number, 0 = none
@@ -2746,7 +2758,9 @@ var K2Proto = (function () {
     });
     var rv = pdSpecRevName(claim.code);
     out.verdict = out.missed ? "fail" : "pass";
-    out.head = "Claims " + rv + (claim.from === "revision" ? out.disagree ? " (Revision; header says " + pdSpecRevName(claim.header) + ")" : " (Revision)" : " (header only)");
+    var said = claim.answer ? "Revision says " + pdSpecRevName(claim.answer) : claim.header ? "header says " + pdSpecRevName(claim.header) : "";
+    out.head = "Claims " + rv + (claim.from === "revision" ? out.disagree ? " (Revision; header says " + pdSpecRevName(claim.header) + ")" : " (Revision)"
+                                 : claim.from === "epr" ? " (EPR" + (said ? "; " + said : "") + ")" : " (header)");
     out.body = out.missed ? out.missed + " of " + rv + "'s rules missed, first: " + out.first
              : out.caps_judged || !out.caps_skip ? "meets " + rv : "meets " + rv + " on PDO order; PDP rules not judged (" + out.caps_skip + ")";
     out.text = out.head + ": " + out.body;
@@ -2951,7 +2965,7 @@ var K2Proto = (function () {
     return String(v);
   }
   function pdSpecLimit(c) {
-    if (c.key === "pdo_order") return c.hi ? "AVS: fail if R3.2" : "spec order";   // the rule set (spectext::detail_value)
+    if (c.key === "pdo_order") return c.hi ? "later rules: note" : "spec order";   // hi: findings above the claim, notes
     if (PDSPEC_CAPS_KEYS[c.key]) return "PDP " + (c.lo & 0xFF) + "W, " + (c.lo & 0x200 ? "no SCE" : c.lo & 0x100 ? "ext" : "PDOs");   // the PDP the rules used, its source
     if (c.kind === "max" || (c.kind === "range" && c.lo <= -PDSPEC_OPEN)) return "<= " + pdSpecValue(c.unit, c.hi);
     if (c.kind === "min" || (c.kind === "range" && c.hi >= PDSPEC_OPEN)) return ">= " + pdSpecValue(c.unit, c.lo);
@@ -3183,7 +3197,7 @@ var K2Proto = (function () {
       }
       return cell;
     });
-    if (detail && orderB !== null) pdSpecRejudge(cells, pdSpecClaimOf(orderB, orderLo, 0), "value", "count");   // the header's claim in lo since the claim   // the word cells at today's rule tables, as the K2 reads them
+    if (detail && orderB !== null) pdSpecRejudge(cells, pdSpecClaimOf(orderB, orderLo, 0, pdSpecEprSeen(cells)), "value", "count");   // the header's claim in lo since the claim   // the word cells at today's rule tables, as the K2 reads them
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0, pending: 0 };
     cells.forEach(function (c) { tally[c.verdict]++; });
     return { end: end, why: why, unconfirmed: !!(b[2] & 1), tally: tally, cells: cells,
@@ -3791,7 +3805,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines
   };

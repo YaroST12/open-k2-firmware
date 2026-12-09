@@ -689,7 +689,7 @@ class Fields(unittest.TestCase):
         # the made-up word cells (order, caps) read at the rule tables with no revision answer (the order cell's b 0), as the K2 does: the
         # header claims R3.0, so the fixed set's "needs #" (R2.0) fails; its "no # fixed" stays a note (a run from before the claim)
         self.assertEqual(r["tally"], {"pass": 24, "fail": 7, "skip": 15, "unverified": 1, "pending": 1})
-        self.assertEqual(r["claim"]["text"], "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs ?A")
+        self.assertEqual(r["claim"]["text"], "Claims R3.1 (EPR; header says R3.0): 1 of R3.1's rules missed, first: Fixed per PDP: needs ?A")
         by = {c["key"]: c for c in r["checks"]}
         self.assertEqual((by["rise_time"]["verdict"], by["rise_time"]["fails"], by["rise_time"]["n"]), ("fail", 12, 31))
         for c in r["checks"]:   # the penalty is weight x fails, on what was measured

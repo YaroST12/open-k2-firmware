@@ -288,7 +288,7 @@ def decode_section(b, detail=None):
                 cell["value_text"] = cell_text(d["key"], d["unit"], value, want)
         cells.append(cell)
     if detail is not None and order_b is not None:
-        rejudge(cells, claim_of(order_b, order_lo, 0), value="value", count="count")   # the header's claim in lo since the claim
+        rejudge(cells, claim_of(order_b, order_lo, 0, epr_seen(cells)), value="value", count="count")   # the header's claim in lo since the claim
     tally = {v: sum(1 for c in cells if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     return {"end": end_name, "why": why_text, "unconfirmed": bool(flags & 1), "tally": tally, "cells": cells,
             "detailed": detail is not None and any(c["count"] for c in cells)}
@@ -498,26 +498,39 @@ def heard_of(checks):
     return (c.get("b") or 0) if c else None
 
 
-def claim_of(b, lo, meta):
+def claim_of(b, lo, meta, epr=False):
     """result.hpp claim_of: the revision the source claims, its Revision answer (order cell b), else its header (order cell lo since the
-    claim, else the record's revision byte: a run from before it, legacy). {code, from: revision | header | none, header, legacy}."""
-    lo = lo if lo in (0x20, 0x30) else 0   # only a header's claim
+    claim, else the record's revision byte: a run from before it, legacy), raised to R3.1 by an EPR list (epr, or lo's 0x100).
+    {code, from: revision | header | epr | none, header, legacy, answer}."""
+    h0 = lo & ~0x100 if lo >= 0 else -1
+    ok = 0 <= lo < 0x200 and (h0 in (0x20, 0x30) or (h0 == 0 and lo != 0))   # a claim's lo only
+    hl = h0 if ok else 0
+    epr = bool(epr) or (ok and bool(lo & 0x100))
     if b:
-        return {"code": b, "from": "revision", "header": lo, "legacy": False}
-    if lo:
-        return {"code": lo, "from": "header", "header": lo, "legacy": False}
-    h = 0x30 if meta >= 0x30 else 0x20 if meta >= 0x20 else 0   # no answer kept: the byte is the header's claim
-    if h:
-        return {"code": h, "from": "header", "header": h, "legacy": True}
-    return {"code": 0, "from": "none", "header": 0, "legacy": False}
+        c = {"code": b, "from": "revision", "header": hl, "legacy": False, "answer": b}
+    elif hl:
+        c = {"code": hl, "from": "header", "header": hl, "legacy": False, "answer": 0}
+    else:
+        h = 0 if ok else 0x30 if meta >= 0x30 else 0x20 if meta >= 0x20 else 0   # no answer kept: the byte is the header's claim
+        c = ({"code": h, "from": "header", "header": h, "legacy": True, "answer": 0} if h
+             else {"code": 0, "from": "none", "header": 0, "legacy": False, "answer": 0})
+    if epr and c["code"] < 0x31:
+        c["code"], c["from"] = 0x31, "epr"
+    return c
+
+
+def epr_seen(checks):
+    """result.hpp epr_check: an EPR check measured (the EPR caps rule, EPR keep-alive, the EPR AVS walk)."""
+    return any((c["key"] in ("pdp_epr", "epr_keepalive") or c["key"].startswith("eavs_")) and c["verdict"] not in ("skip", "pending")
+               for c in checks)
 
 
 def claim(checks, revision=0):
-    """A run's claim from its order cell and its revision byte (meta revision); None = no order cell measured."""
+    """A run's claim from its order cell, its revision byte (meta revision) and its EPR checks; None = no order cell measured."""
     c = _order_cell(checks)
     if not c:
         return None
-    return claim_of(c.get("b") or 0, c.get("lo") or 0, revision or 0)
+    return claim_of(c.get("b") or 0, c.get("lo") or 0, revision or 0, epr_seen(checks))
 
 
 def rejudge(checks, cl=None, value="worst", count="n"):
@@ -587,7 +600,9 @@ def claim_sum(checks, cl, value="worst", count="n"):
             b <<= 1
     rv = _rev_name(cl["code"])
     out["verdict"] = "fail" if out["missed"] else "pass"
-    src = (f" (Revision; header says {_rev_name(cl['header'])})" if out["disagree"] else " (Revision)") if cl["from"] == "revision" else " (header only)"
+    said = (f"Revision says {_rev_name(cl['answer'])}" if cl.get("answer") else f"header says {_rev_name(cl['header'])}" if cl["header"] else "")
+    src = ((f" (Revision; header says {_rev_name(cl['header'])})" if out["disagree"] else " (Revision)") if cl["from"] == "revision"
+           else f" (EPR{'; ' + said if said else ''})" if cl["from"] == "epr" else " (header)")
     out["head"] = f"Claims {rv}{src}"
     if out["missed"]:
         out["body"] = f"{out['missed']} of {rv}'s rules missed, first: {out['first']}"
@@ -944,7 +959,7 @@ def cell_text(key, unit, v, b=None):
 
 def fmt_limit(c):
     if c.get("key") == "pdo_order":   # the limit is the rule set (spectext::detail_value): AVS after PPS fails from PD R3.2 on
-        return "AVS: fail if R3.2" if c["hi"] else "spec order"
+        return "later rules: note" if c["hi"] else "spec order"   # hi: findings above the claim, notes
     if c.get("key") in load_tables()["caps_keys"]:   # the PDP the rules used and its source (caps_meas lo: watts, 0x100 = the SCEDB, 0x200 = none heard)
         return f"PDP {int(c['lo']) & 0xFF}W, " + ("no SCE" if int(c["lo"]) & 0x200 else "ext" if int(c["lo"]) & 0x100 else "PDOs")
     u, lo, hi = c["unit"], c["lo"], c["hi"]

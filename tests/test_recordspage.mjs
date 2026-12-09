@@ -128,9 +128,9 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   assert.equal(r.version, "1");
   const v = r.view;
   // the revision claim first (no Revision answer: the header claims R3.0), then the caps group split by revision
-  assert.deepEqual(v.badges.map((b) => b.label), ["Claims R3.0 (header only)", "Caps order", "Caps R2.0", "Caps R3.0", "Caps R3.1", "Caps R3.2", "Caps R3.3"].concat(P.PDSPEC_TOOL_GROUPS.slice(1)));
+  assert.deepEqual(v.badges.map((b) => b.label), ["Claims R3.1 (EPR; header says R3.0)", "Caps order", "Caps R2.0", "Caps R3.0", "Caps R3.1", "Caps R3.2", "Caps R3.3"].concat(P.PDSPEC_TOOL_GROUPS.slice(1)));
   assert.deepEqual(v.badges.map((b) => b.tone), ["fail", "pass", "fail", "pass", "pass", "partial", "pass", "fail", "fail", "fail", "pass", "fail", "skip"]);
-  assert.equal(v.badges[0].status, "1 of R3.0's rules missed, first: Fixed per PDP: needs ?A");
+  assert.equal(v.badges[0].status, "1 of R3.1's rules missed, first: Fixed per PDP: needs ?A");
   assert.match(v.badges[7].status, /^6 pass, 1 fail, 1 skipped\. Worst: Rise time, 7\.0 ms$/);
   // the made-up order fail (no finding bits) reads pass at today's rule tables; "needs #" is an R2.0 rule, a fail at the header's R3.0
   // claim; "no # fixed" (a run from before the claim, computed on R3.2's basis) stays a note (k2proto pdSpecRejudge)
@@ -138,7 +138,7 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   assert.match(v.badges[2].status, /^1 fail/);
   assert.match(v.badges[5].status, /^2 notes$/);
   assert.match(v.header.ident, /families: all .* cable: EPR 50V 5A .* source revision: 3\.2/);
-  assert.match(v.header.facts.join(" "), /Finished.*Score 364 \(0 = ideal\).*24 pass, 7 fail, 15 skipped.*Claims R3\.0 \(header only\)/);
+  assert.match(v.header.facts.join(" "), /Finished.*Score 364 \(0 = ideal\).*24 pass, 7 fail, 15 skipped.*Claims R3\.1 \(EPR; header says R3\.0\)/);
   assert.equal(v.sections.length, 2 + P.PDSPEC_TOOL_SIZES.length);
   assert.equal(v.sections[1].title, "Caps by PD revision");
   assert.equal(v.sections[1].groups.length, 6);
@@ -149,7 +149,7 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
     Count: "46", Fails: "17", Penalty: "34 (weight 2)" });
   assert.equal(rows("PPS monotonic").Verdict, "skipped: no SCE");
   assert.equal(rows("Fixed per PDP").Verdict, "failed");
-  assert.equal(rows("What was checked")["Revision claim"], "Claims R3.0 (header only): 1 of R3.0's rules missed, first: Fixed per PDP: needs ?A");
+  assert.equal(rows("What was checked")["Revision claim"], "Claims R3.1 (EPR; header says R3.0): 1 of R3.1's rules missed, first: Fixed per PDP: needs ?A");
   // The run's score is the sum of the checks' penalties, the same sum the K2's Results page shows.
   assert.equal(r.data.checks.reduce((s, c) => s + c.penalty, 0), 364);
 });
