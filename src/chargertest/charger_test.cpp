@@ -64,9 +64,9 @@ const char* name(Reason r) {
         K2_P("withdrawn by source"), K2_P("wrong voltage on 5V contract"), K2_P("needs load"), K2_P("floored above target"), K2_P("step resolution"),
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
-        K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable")
+        K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips")
     };
-    static_assert(std::size(names) == unsigned(Reason::NoVbusOppo) + 1);
+    static_assert(std::size(names) == unsigned(Reason::Dips) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -234,6 +234,7 @@ const char* explanation(const Step& s) {
     if (s.reason == Reason::Capped) return K2_P("output capped");   // the Detail value column is 16 cells; name() is the long form
     if (s.reason == Reason::Floored) return K2_P("output floored");   // the reached floor is the row's measured_mv
     if (s.reason == Reason::Folded) return K2_P("folds back");   // the fold note itself ("folds to 19.4V above 19.9V") is the row's note line
+    if (s.reason == Reason::Dips) return K2_P("dips");           // the note: "dips to 12.3V at 13.04V"
     if (s.reason == Reason::StepResolution) return s.detail ? K2_P("step resolution") : K2_P("steps ignored");
     if (s.reason == Reason::ProgCheck && s.detail) return progcheck::flag_text(s.detail);   // the first finding; caution_text counts the rest
     if (s.reason == Reason::NoContract) return K2_P("EPR: no PD contract");
@@ -2089,6 +2090,11 @@ void Runner::sweep_point(const Input& in, const Step&) {
     }
     sweep_scan_.feed(int(mv), level);
     if (!sweep_scan_.found()) sweep_refined_ = false;   // a finding the output recovered from is withdrawn: a later one is located again
+    if (sweep_scan_.dipped()) {   // keep the deepest dip of the row (level - request), on- or off-grid
+        auto& d = sweep_off_;
+        const int lv = std::clamp(sweep_scan_.to_mv(), 0, 65535), at = sweep_scan_.req_mv();
+        if (!d.dip_mv || lv - at < int(d.dip_mv) - int(d.dip_at_mv)) { d.dip_mv = uint16_t(lv); d.dip_at_mv = uint16_t(at); }
+    }
     if (!sweep_scan_.found() && ctsweep::plan_cell(sweep_plan_, mv) < 0) {
         const int err = std::clamp(level - int(mv), -32767, 32767);
         const uint16_t ae = uint16_t(err < 0 ? -err : err);
@@ -2126,6 +2132,7 @@ void Runner::sweep_close(Step& s) {
     auto sum = ctsweep::summarize({sweep_err_.data() + first, n}, sweep_lo_);
     ctsweep::merge_extrema(sum, sweep_off_);
     sum.untaken = sweep_untaken_;
+    sum.dip_mv = sweep_off_.dip_mv; sum.dip_at_mv = sweep_off_.dip_at_mv;
     if (const auto& l = sweep_ref_.result(); sweep_refined_ && l.found && (sum.fold_mv || l.kind == pd::Track::Fold)) {
         sum.fold_located = true; sum.fold_ok_mv = l.ok_mv; sum.fold_from_mv = l.bad_mv;
         if (!sum.fold_mv) {
@@ -2159,6 +2166,7 @@ void Runner::sweep_close(Step& s) {
         r.first = sweep_first_; r.n = uint16_t(n); r.sum = sum;
     }
     if (sum.fold_mv && s.verdict == Verdict::Pass && s.reason == Reason::None) fold_caution(s, sum);
+    else if (sum.dip_mv && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::Dips;   // a fold that stands wins
 }
 // User decision 2026-11-16: a voltage fold is a CAUTION. The sweep row that found it reads Reason::Folded on its Pass; so do the
 // PASSED fixed/range rows of the same APDO (algorithm + slot) whose level is at or above the first folded setpoint and whose reading

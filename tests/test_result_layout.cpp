@@ -327,6 +327,14 @@ static void test_a_fold_only_sweep_is_amber_at_any_depth() {
     for (const auto& y : run) if (ct::is_sweep(y)) (rl::caution(y) ? ++t.capped : y.verdict == V::Fail ? ++t.fail : ++t.pass);
     CHECK_EQ(t.fail, 0u);
     CHECK_EQ(t.capped, 1u);
+    // A dip (Reason::Dips: one point 500 mV down, then tracking): amber, a caution of its own, never also a deviation.
+    std::vector<ct::Step> dip;
+    CHECK_EQ(fold_chip_tone({0, 0, -500, 0, 0}, ct::Reason::Dips, 0, &dip), amber);
+    for (const auto& y : dip)
+        if (ct::is_sweep(y) && y.pos == 7) {
+            CHECK_EQ(rl::caution(y), true);
+            CHECK_STR(rl::verdict_word(y), "CAUTION");
+        }
 }
 // User decision 2026-11-18: a step-walk miss (a Pass that carries Reason::StepResolution) is a caution on the APDO's range chip, never a
 // chip of its own and never red. A journal from before (the same reason on a Fail) keeps its verdict's colour.

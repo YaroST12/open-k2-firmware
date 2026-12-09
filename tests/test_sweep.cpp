@@ -455,6 +455,20 @@ static void test_apdo_view_merges_both_parts_like_one_track() {
 
 // User decision 2026-11-16: a fold is a caution the results show, so its note is a pure sentence of the summary: the level it
 // folds to (rounded to 0.1 V) and the last setpoint that still tracked (the setpoint before the first one the rule names).
+// The dip note (user decision 2026-12-10): the level to 0.1 V, the request to 10 mV, trailing zeros dropped.
+static void test_format_dip_names_the_level_and_the_request() {
+    char b[sw::kFoldTextMax];
+    sw::Summary s; s.points = 10;
+    CHECK_EQ(sw::format_dip(s, b), 0u);
+    s.dip_mv = 12300; s.dip_at_mv = 13040;
+    CHECK_STR(std::string(b, sw::format_dip(s, b)).c_str(), "dips to 12.3V at 13.04V");
+    s.dip_mv = 9049; s.dip_at_mv = 10100;
+    CHECK_STR(std::string(b, sw::format_dip(s, b)).c_str(), "dips to 9V at 10.1V");
+    s.dip_mv = 35940; s.dip_at_mv = 36000;   // the widest
+    CHECK_STR(std::string(b, sw::format_dip(s, b)).c_str(), "dips to 35.9V at 36V");
+    s.dip_mv = 19000; s.dip_at_mv = 20980;
+    CHECK_EQ(sw::format_dip(s, b) < sw::kFoldTextMax, true);
+}
 static void test_format_fold_names_the_level_and_the_last_good_setpoint() {
     char b[sw::kFoldTextMax];
     auto text = [&](const sw::Summary& s) { return std::string(b, sw::format_fold(s, b)); };
@@ -715,7 +729,7 @@ int main() {
     test_fh22_fold_is_caught_at_200mv();
     test_refiner_locates_the_fh22_fold_to_20mv();
     test_refiner_gives_up_when_the_good_point_no_longer_tracks_and_skips_a_20mv_gap();
-    test_format_fold_names_the_level_and_the_last_good_setpoint();
+    test_format_fold_names_the_level_and_the_last_good_setpoint(); test_format_dip_names_the_level_and_the_request();
     test_a_break_is_not_a_fold();
     test_part_range_splits_at_5v();
     test_apdo_view_merges_both_parts_like_one_track();

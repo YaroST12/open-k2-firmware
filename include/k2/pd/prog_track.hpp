@@ -27,6 +27,12 @@
 //           the scan goes on. A fold is the output staying down (the FH22 stays at 19.4 V for every request above 20 V); a
 //           one-point dip the sweep climbs back from is not one. A finding at the last point stands. PD Spec judges each
 //           step on its own (track_behind, a scored per-step check) and does not hold.
+//   Dip   = a withdrawn FOLD whose level sat MORE than kTrackDipMv below its base: the charger test's own caution ("dips to",
+//           user decision 2026-12-10), never "folds back"; a fold that stands wins over it. Deeper than the fold margin: a dip
+//           is one point with no later point to confirm it, so the 46 mV worst case of meter scatter plus DNL gets twice the
+//           room rather than 4 mV, and the dip point then always sits more than 100 mV under its own request (the base is at or
+//           under the previous request), outside the sweep's pass window (result_layout::kSweepPassMv): the saved card, which
+//           keeps no sweep reason, shows the same point as its deviation caution. The UGREEN overshoot is no finding at all.
 //   Only the first finding that stands is kept (after a fold every later point sits on the plateau). A request that did not
 //   rise (a downward step, a repeat) is not judged: the rules are for the upward sweep.
 #pragma once
@@ -38,6 +44,7 @@ enum class Track : uint8_t { None = 0, Fold, Break };
 
 inline constexpr int kTrackFoldMv = 50;    // the settled level fell by more than this while the request rose
 inline constexpr int kTrackBreakMv = 150;  // the offset (request - settled) grew by more than this without a fold
+inline constexpr int kTrackDipMv = 100;    // a withdrawn fold whose level fell more than this below its base is a dip
 
 // The level a step is judged from: the previous settled level, capped at its request (an overshoot is no baseline).
 constexpr int track_base(int prev_req, int prev_settled) { return prev_settled < prev_req ? prev_settled : prev_req; }
@@ -62,7 +69,11 @@ class TrackScan {
 public:
     void clear() { *this = TrackScan{}; }
     void feed(int req_mv, int settled_mv) {
-        if (kind_ != Track::None && req_mv - settled_mv <= held_offset() + kTrackFoldMv) kind_ = Track::None;   // recovered: withdrawn
+        dipped_ = false;
+        if (kind_ != Track::None && req_mv - settled_mv <= held_offset() + kTrackFoldMv) {   // recovered: withdrawn
+            dipped_ = kind_ == Track::Fold && to_ < track_base(req_ - step_, from_) - kTrackDipMv;
+            kind_ = Track::None;
+        }
         if (primed_ && kind_ == Track::None) {
             const Track k = track_step(prev_req_, prev_settled_, req_mv, settled_mv);
             if (k != Track::None) { kind_ = k; req_ = req_mv; step_ = req_mv - prev_req_; from_ = prev_settled_; to_ = settled_mv; }
@@ -72,6 +83,8 @@ public:
         primed_ = true;
     }
     bool found() const { return kind_ != Track::None; }   // a finding that stands (so far)
+    // The last feed() withdrew a dip (Dip above): req_mv() / to_mv() name it until the next finding.
+    bool dipped() const { return dipped_; }
     Track kind() const { return kind_; }
     int req_mv() const { return req_; }        // the request that folded / broke
     int from_mv() const { return from_; }      // the settled level of the step before
@@ -85,6 +98,7 @@ private:
     int req_ = 0, from_ = 0, to_ = 0, step_ = 0;
     Track kind_ = Track::None;
     bool primed_ = false;
+    bool dipped_ = false;
 };
 
 }  // namespace k2::pd

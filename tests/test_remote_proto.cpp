@@ -3694,12 +3694,14 @@ static void test_sweep_row_wire_carries_points() {
 
 // A fold is a pass with the reason "output folds back" (the caution of the Results grid): schema 2 carries the reason, schema 1 has no
 // such word and reads the row as the plain pass it is.
+// A dip ("output dips", the sweep's one-point caution) maps the same way.
 static void test_folded_pass_reason_over_both_schemas() {
     namespace ct = k2::charger_test;
+    for (const ct::Reason why : {ct::Reason::Folded, ct::Reason::Dips}) {
     Fake f; Frame r;
     std::array<ct::Step, 1> steps{};
     steps[0] = {.group = ct::Group::Pd, .algorithm = ct::Algorithm::Pps, .pos = 6, .mv = 20000,
-                .verdict = ct::Verdict::Pass, .reason = ct::Reason::Folded, .detail = 0, .pdo = 0xC0DC3240};
+                .verdict = ct::Verdict::Pass, .reason = why, .detail = 0, .pdo = 0xC0DC3240};
     f.test_results = {0x01020304, 0x05060708, 3, 0, 1, steps};
     CHECK_EQ(run(f, request(0x0B, 40, {0, 4, 3, 2, 1, 8, 7, 6, 5}), r), 1);
     check_header(r, 0x0B, 40, Status::Ok, 31);
@@ -3708,7 +3710,8 @@ static void test_folded_pass_reason_over_both_schemas() {
     CHECK_EQ(run(f, request(0x0B, 41, {2, 0, 4, 3, 2, 1, 8, 7, 6, 5}), r), 1);
     check_header(r, 0x0B, 41, Status::Ok, 58);           // the schema-2 header 42 + one 16-byte row
     CHECK_EQ(r[57], uint8_t(ct::Verdict::Pass));
-    CHECK_EQ(r[58], uint8_t(ct::Reason::Folded));        // schema 2: the reason itself
+    CHECK_EQ(r[58], uint8_t(why));                       // schema 2: the reason itself
+    }
 }
 
 // Review finding (red): a sweep row that never ran (skipped/withdrawn, no RowView) must not ship the in-RAM marker

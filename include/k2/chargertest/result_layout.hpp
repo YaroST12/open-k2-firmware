@@ -48,7 +48,8 @@ char mark(Tone);
 //   some passed, or the source capped    -> Partial   amber ("~")
 //   none passed                          -> Fail      red
 // A Capped step (ct::Reason::Capped: the source plateaued below the target) counts as `capped`, not as `fail`.
-// A caution step (a Pass that carries ct::Reason::Folded: the output folded back inside a sweep, ct::Reason::StepResolution: a step
+// A caution step (a Pass that carries ct::Reason::Folded: the output folded back inside a sweep, ct::Reason::Dips: it dipped at one
+// point and climbed back, ct::Reason::StepResolution: a step
 // walk the source did not follow at its quantum, or ct::Reason::ProgCheck: a transition that broke a spec limit) counts as `capped` too, never as
 // `pass` and never as `fail`: the source delivered every level, and one of them is worth a second look (amber, "CAUTION").
 // A Skip step whose reason is Advertised or LightLevel (a Light run's listing) counts as `noted`, not as `skip`; an advertised PD
@@ -74,7 +75,7 @@ bool caution(const charger_test::Step& s);
 inline constexpr unsigned kSweepPassMv = 100;
 // The worst recorded |error| over both parts of the APDO's sweep, mV (0 when no part closed): what the chip is graded by.
 unsigned sweep_worst_mv(const ctsweep::View&, uint8_t alg, uint8_t pos);
-// A passing sweep step (no fold caution of its own) whose APDO's worst error passes kSweepPassMv: a caution by deviation. The two
+// A passing sweep step (no fold or dip caution of its own) whose APDO's worst error passes kSweepPassMv: a caution by deviation. The two
 // parts of a split PPS sweep share one APDO summary, so both read the same.
 bool deviates(const charger_test::Step& s, const ctsweep::View&);
 // The APDO's non-fold caution row: the step-walk miss (Pass + StepResolution) first, else the first level row that carries a transition

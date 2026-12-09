@@ -820,6 +820,14 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   PPS 5-21 V range, whose 21 V rows end Capped) keeps its "caps" text: the card holds no per-step verdicts, so the Capped
   finding reads instead of the fold note, both amber; the device's chip for that APDO (range and sweep merged) still reads CAUTION. The `[SWEEP]`
   and `[TEST]` log lines print the engine words, so a folded sweep logs "pass" followed by the reason "output folds back".
+- **A dip is its own caution** (user decision 2026-12-10). A fold the output climbs back from is withdrawn (it is no fold); when
+  its level sat more than `pd::kTrackDipMv` (100 mV) below its base, the sweep row keeps `Verdict::Pass` and gets
+  `Reason::Dips` ("output dips", cell "dips"), the deepest dip of the row in `Summary::dip_mv` / `dip_at_mv` (the live scan
+  over every point, on- or off-grid). A fold that stands wins (`Folded`); a dip marks no fixed row. The footer note reads
+  "dips to 12.3V at 13.04V" (`ctsweep::format_dip`). Counted like Folded (a caution, never also a deviation); schema 1 maps it
+  to a plain pass. The card keeps no sweep reason: a dip point is always more than 100 mV under its request, so the card's
+  sweep worst error shows it as the deviation caution. An overshoot followed by a point back at its request (UGREEN 65W) is
+  no finding at all (`pd::track_base`).
   **A passing sweep is never red; a deviation is a caution too** (user decision 2026-11-16). The sweep of an APDO has no row of its
   own in the Results grid any more: its verdict folds into the APDO's one chip (the worst of the range steps and the sweep;
   `result_layout::range_row`), and the footer of that row reads the sweep (the fold text, or "peak X V@Y V"). The range chips of one

@@ -172,6 +172,9 @@ std::optional<RowView> View::apdo(uint8_t alg, uint8_t pos) const {
             m.sum.fold_located = true; m.sum.fold_ok_mv = r->sum.fold_ok_mv; m.sum.fold_from_mv = r->sum.fold_from_mv;
             m.sum.fold_mv = m.sum.fold_mv ? std::min(m.sum.fold_mv, r->sum.fold_mv) : r->sum.fold_mv;
         }
+        if (r->sum.dip_mv && (!m.sum.dip_mv || r->sum.dip_mv - r->sum.dip_at_mv < m.sum.dip_mv - m.sum.dip_at_mv)) {
+            m.sum.dip_mv = r->sum.dip_mv; m.sum.dip_at_mv = r->sum.dip_at_mv;   // the deeper part's dip
+        }
     }
     if (!m.sum.fold_mv) {
         const int wa = m.sum.worst_err < 0 ? -int(m.sum.worst_err) : int(m.sum.worst_err);
@@ -237,6 +240,18 @@ size_t format_fold(const Summary& s, std::span<char> out) {
     const auto tenths = [&](unsigned mv) { o.volts((mv + 50) / 100); };   // "19.4V", "20V" (the card's put_volts reads the same)
     o.str(K2_P("folds to ")); tenths(s.fold_mv);
     o.str(K2_P(" above ")); tenths(s.fold_ok_mv ? s.fold_ok_mv : s.fold_from_mv > kStepMv ? s.fold_from_mv - kStepMv : 0u);
+    return o.n;
+}
+
+size_t format_dip(const Summary& s, std::span<char> out) {
+    if (out.empty()) return 0;
+    if (!s.dip_mv) { out[0] = 0; return 0; }
+    report_card::detail::Out o{out.data(), out.size()};
+    o.str(K2_P("dips to ")); o.volts((s.dip_mv + 50u) / 100u);
+    const unsigned c = (s.dip_at_mv + 5u) / 10u;   // the request in 10 mV: "13.04", "13.1", "13"
+    o.str(" at "); o.u(c / 100u);
+    if (c % 100u) { o.ch('.'); o.ch(char('0' + c % 100u / 10u)); if (c % 10u) o.ch(char('0' + c % 10u)); }
+    o.ch('V');
     return o.n;
 }
 

@@ -120,6 +120,32 @@ static void test_a_finding_the_output_recovers_from_is_withdrawn() {
     b.feed(11000, 10990);
     CHECK_COND(!b.found());
 }
+// A dip (user decision 2026-12-10): a withdrawn FOLD whose level sat more than kTrackDipMv (100 mV) below its base. dipped() is
+// true for the one feed() that withdrew it; req_mv() / to_mv() name it. A shallower withdrawn fold and a withdrawn break are none.
+static void test_a_withdrawn_deep_fold_is_a_dip() {
+    auto dip_of = [](int lv) {   // tracking 10 mV low, one point at lv for the 10.3 V request, tracking again
+        pd::TrackScan s;
+        s.feed(10100, 10090); s.feed(10200, 10190); s.feed(10300, lv);
+        CHECK_COND(!s.dipped());
+        s.feed(10400, 10390);
+        const bool d = s.dipped();
+        s.feed(10500, 10490);
+        CHECK_COND(!s.dipped());   // one feed only
+        return d;
+    };
+    CHECK_COND(!dip_of(10090));   // 100 mV below the base (10190): the margin, not past it
+    CHECK_COND(dip_of(10089));    // 101
+    CHECK_COND(!dip_of(10130));   // a withdrawn fold of 60 mV: neither fold nor dip
+    pd::TrackScan s;
+    s.feed(10100, 10090); s.feed(10200, 10190); s.feed(10300, 9500); s.feed(10400, 10390);
+    CHECK_COND(s.dipped()); CHECK_EQ(s.req_mv(), 10300); CHECK_EQ(s.to_mv(), 9500);
+    pd::TrackScan b;   // a break caught up from: no fall, no dip
+    b.feed(10000, 9990); b.feed(10500, 9990); b.feed(11000, 10990);
+    CHECK_COND(!b.dipped());
+    pd::TrackScan f;   // a fold that stands: no dip
+    f.feed(10100, 10090); f.feed(10200, 9500); f.feed(10300, 9500);
+    CHECK_COND(f.found()); CHECK_COND(!f.dipped());
+}
 // UGREEN Nexode Air 65W, 2026-12-09 (runs/2026-12-09-ugreen65-ct-chain/run2): 20 mV sweeps that track within -12..+8 mV except
 // one overshoot point read before it settled. Measured: the requests, 10.032 V at 10.04 V and 16.042 V at 16.06 V (the logged
 // "fold" and its level), the 100 mV cells (card 13: -11..0 mV on 5-11 V, -32..+8 on 5-21 V), the tops (10.993 V at 11 V,
@@ -134,6 +160,8 @@ static void test_ugreen_overshoot_is_not_a_fold() {
     for (int over : {63, 70, 96, 150}) {
         CHECK_COND(!scan(ugreen_20mv(9500, 11000, 10020, over, 10040, 10032)).found());
         CHECK_COND(!scan(ugreen_20mv(12500, 19000, 16040, over, 16060, 16042)).found());
+        pd::TrackScan s;   // nor a dip at any point
+        for (const auto& p : ugreen_20mv(9500, 11000, 10020, over, 10040, 10032)) { s.feed(p.req, p.settled); CHECK_COND(!s.dipped()); }
     }
 }
 
@@ -235,6 +263,7 @@ int main() {
     test_a_fall_from_an_overshoot_is_judged_from_the_request();
     test_a_finding_the_output_recovers_from_is_withdrawn();
     test_ugreen_overshoot_is_not_a_fold();
+    test_a_withdrawn_deep_fold_is_a_dip();
     test_fh22_pps_100mv_folds_at_20v();
     test_fh22_pps_20mv_fold();
     test_fh22_pps_coarse_classes_break_at_20v();

@@ -613,7 +613,7 @@ test("charger-test sweep row: flags bit 5, the detail byte is the recorded point
 test("charger-test schema2 rejects malformed shapes, unknown masks and unselected rows", () => {
   const good = testPage(TEST_HEADER2, 0, [TEST_ROWS[0]]);
   for (const [at, value] of [[0, 3], [11, 107], [23, 0x42], [39, 12], [18, 0xC0], [22, 0x30], [22, 0x04],
-                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 57]]) {   // 57 = one past the last reason (56 = NoVbusOppo); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x04] = draft bit 26, below the SCP sweep's bit 27
+                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 58]]) {   // 58 = one past the last reason (57 = Dips); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x04] = draft bit 26, below the SCP sweep's bit 27
     const bad = new Uint8Array(good); bad[at] = value;
     assert.throws(() => P.decodeChargerTest(bad), P.FrameError, "offset " + at);
   }
@@ -647,6 +647,7 @@ test("charger-test reasons 45/46 (PPS coverage): floor and step resolution decod
   assert.equal(P.TEST_REASONS[45], "floored above target");
   assert.equal(P.TEST_REASONS[46], "step resolution");
   assert.equal(P.TEST_REASONS[51], "output folds back");   // Folded: a pass on the folded side of a voltage fold
+  assert.equal(P.TEST_REASONS[57], "output dips");         // Dips: a sweep's one-point dip it climbed back from
   const row = new Uint8Array(TEST_ROWS[1]);
   row[3] = 3300 & 0xFF; row[4] = 3300 >> 8;         // target 3.3 V
   row[7] = 5000 & 0xFF; row[8] = 5000 >> 8;          // measured 5.0 V (the floor)

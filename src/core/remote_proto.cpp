@@ -175,6 +175,7 @@ uint8_t legacy_reason(charger_test::Reason r, const charger_test::Step* step = n
     case R::Capped: return static_cast<uint8_t>(R::Timeout);                // schema 1 has no "capped": the level never came (what it was before)
     case R::Folded: return static_cast<uint8_t>(R::None);                     // schema 1 has no "output folds back": a plain pass (the step passed)
     case R::ProgCheck: return static_cast<uint8_t>(R::None);                  // schema 1 has no "transition check": a plain pass (the step passed)
+    case R::Dips: return static_cast<uint8_t>(R::None);                       // schema 1 has no "output dips": a plain pass (the step passed)
     case R::MiChain: return static_cast<uint8_t>(R::NoOffer);                 // schema 1 has no "Xiaomi chain": the chain row is "not advertised"
     case R::NotBbk: return static_cast<uint8_t>(R::NoOffer);                  // schema 1 has no "VID not OPPO/OnePlus/vivo": the row is "not advertised"
     case R::NoVbusOppo: return static_cast<uint8_t>(R::NoSource);             // schema 1 has no "no VBUS with OPPO cable": "no source"

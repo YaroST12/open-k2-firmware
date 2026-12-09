@@ -179,6 +179,9 @@ struct Summary {
     uint16_t fold_from_mv = 0;   // the setpoint of the first point the rule names ("folds back ... from")
     uint16_t fold_ok_mv = 0;     // the last setpoint that still tracked (0 = the one a cell before fold_from_mv); a located fold's is exact
     bool fold_located = false;   // fold_ok_mv / fold_from_mv were located by Refiner (View::apdo keeps them through the merge)
+    // The deepest dip (pd::TrackScan::dipped: a fall the output climbed back from) the live scan saw over every point, on- or
+    // off-grid: its level and request (0 = none). The Runner fills it at the row's close; View::apdo keeps it through the merge.
+    uint16_t dip_mv = 0, dip_at_mv = 0;
     // The worst |err| over the points BEFORE the first fold's onset (all points when there is no fold): how well the output
     // tracked until it folded. The points after the onset are the fold, not tracking, so the Results chip grades a caution
     // by this and a fold of any depth stays amber (user decision 2026-11-16). worst_err above stays the whole record's.
@@ -328,5 +331,7 @@ size_t format_mv(unsigned mv, std::span<char> out);
 // kFoldTextMax - 1 = 31 chars: one row note, never truncated.
 inline constexpr size_t kFoldTextMax = 32;
 size_t format_fold(const Summary&, std::span<char> out);
+// The dip note, the level to 0.1 V and the request to 10 mV: "dips to 12.3V at 13.04V"; empty without a dip. Fits kFoldTextMax.
+size_t format_dip(const Summary&, std::span<char> out);
 
 }  // namespace k2::ctsweep

@@ -4893,8 +4893,9 @@ static void test_sweep_depth_phone_runs_the_windows_at_20mv() {
 }
 
 // sweep_close() must keep Refiner's located fold even when sum.fold_mv == 0 on the 100 mV cell grid, and drop it when the output
-// recovers: (a) an off-grid 20 mV fall that recovers at the next point is withdrawn (no fold, no located fold, no caution; the
-// point stays the record's worst and out of band); the same fall that stays down from 13.04 V is a located fold;
+// recovers: (a) an off-grid 20 mV fall that recovers at the next point is withdrawn as a fold and reads the dip caution (user decision
+// 2026-12-10: "dips to 12.3V at 13.04V"; the point stays the record's worst and out of band); the same fall that stays down from
+// 13.04 V is a located fold;
 // (b) a 200 mV Break followed by a flat plateau where Refiner locates a real 20 mV Track::Fold.
 static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
     // (a) Phone depth, off-grid fall at 13.02 -> 13.04 V (12870 -> 12300, below the 5 % band edge 12388), 13.06 V back at -150 mV.
@@ -4914,9 +4915,14 @@ static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
         CHECK_EQ(rw7->sum.worst_mv, 13040u);
         CHECK_EQ(rw7->sum.out_of_band, true);
         CHECK_EQ(rw7->sum.track_err_mv, 740u);   // the chip grades the glitch as tracking error
+        CHECK_EQ(rw7->sum.dip_mv, 12300u); CHECK_EQ(rw7->sum.dip_at_mv, 13040u);
+        char nb[ctsweep::kFoldTextMax];
+        CHECK_STR(std::string(nb, ctsweep::format_dip(rw7->sum, nb)).c_str(), "dips to 12.3V at 13.04V");
     }
     for (const auto& s : r.steps())
-        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason == ct::Reason::Folded, false);
+        if (ct::is_sweep(s) && s.pos == 7) { CHECK_EQ(s.reason, ct::Reason::Dips); CHECK_EQ(s.verdict, ct::Verdict::Pass); }
+    CHECK_EQ(count_reason_all(r, ct::Reason::Dips), 1u);   // the sweep row only: a dip marks no fixed row
+    CHECK_STR(ct::name(ct::Reason::Dips), "output dips");
     // (a'') the withdrawn glitch, then the FH22 fold at 20.0 V: the later finding is located again (not the 13.04 V one)
     Fake k;
     k.pd_vbus_fn = [](unsigned mv) { return mv == 13040 ? 12300 : mv >= 20000 ? 19420 : int(mv) - 150; };
@@ -4933,7 +4939,8 @@ static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
         CHECK_EQ(kw7->sum.fold_mv, 19420u);
     }
     for (const auto& s : rk.steps())
-        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
+        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);   // a fold that stands wins over the earlier dip
+    if (kw7) CHECK_EQ(kw7->sum.dip_mv, 12300u);   // the dip is still recorded
     // (a') the same fall staying down (every request from 13.04 V reads 12300 mV): located to the 20 mV pair
     Fake h;
     h.pd_vbus_fn = [](unsigned mv) { return mv >= 13040 ? 12300 : int(mv) - 150; };
@@ -5005,6 +5012,7 @@ static void test_an_overshoot_at_a_20mv_point_is_not_a_fold() {
         CHECK_EQ(rw->sum.max_err, pos == 6 ? 70 : 60);   // the overshoot point is recorded
     }
     CHECK_EQ(count_reason_all(r, ct::Reason::Folded), 0u);
+    CHECK_EQ(count_reason_all(r, ct::Reason::Dips), 0u);   // nor a dip: the overshoot is no finding at all
 }
 // Off-grid 20 mV points (plan_cell < 0) without a fold still contribute to summary worst_err, out_of_band, and peak_mv.
 static void test_off_grid_20mv_points_contribute_to_summary() {

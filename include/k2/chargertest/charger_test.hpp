@@ -106,8 +106,10 @@ enum class Reason : uint8_t {
                          // attempt got no reply: one cause for the whole D+/D- family. detail = silent_code(group), the same word as its no-reply skip
     NotBbk,              // user 2026-11-29: a VOOC-family or VIVO row of a source whose VID is known and is none of bbk_vid() (and no OPPO SVID seen):
                          // only OPPO / OnePlus / vivo chargers speak those protocols. A skip, nothing asked
-    NoVbusOppo           // coordinator 2026-12-08: the VOOC family's attach wore the OPPO cable identity, Rp was on the line and VBUS stayed under
+    NoVbusOppo,          // coordinator 2026-12-08: the VOOC family's attach wore the OPPO cable identity, Rp was on the line and VBUS stayed under
                          // vSafe5V min for kOppoNoVbusMs: the source keeps its output off for that cable (a PD port). A skip, the family's rows with it
+    Dips                 // user decision 2026-12-10: the deep sweep's output fell more than pd::kTrackDipMv below its base at one point and climbed
+                         // back (pd::TrackScan::dipped, Summary::dip_mv). A CAUTION on the sweep row's Pass, never a fail; a fold that stands wins
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }

@@ -27,7 +27,8 @@ bool is_lines_open(const ct::Step& x) { return x.verdict == ct::Verdict::Skip &&
 bool advertised(const ct::Step& s) { return s.verdict == ct::Verdict::Skip && s.reason == ct::Reason::Advertised && s.group == ct::Group::Pd; }
 bool caution(const ct::Step& s) {
     return s.verdict == ct::Verdict::Pass &&
-           (s.reason == ct::Reason::Folded || s.reason == ct::Reason::StepResolution || s.reason == ct::Reason::ProgCheck);
+           (s.reason == ct::Reason::Folded || s.reason == ct::Reason::Dips || s.reason == ct::Reason::StepResolution ||
+            s.reason == ct::Reason::ProgCheck);
 }
 bool never_offered(const ct::Step& s) {
     if (s.verdict != ct::Verdict::Skip) return false;
@@ -51,7 +52,7 @@ unsigned sweep_worst_mv(const ctsweep::View& v, uint8_t alg, uint8_t pos) {
     return w;
 }
 bool deviates(const ct::Step& s, const ctsweep::View& v) {
-    return ct::is_sweep(s) && s.verdict == ct::Verdict::Pass && s.reason != ct::Reason::Folded &&
+    return ct::is_sweep(s) && s.verdict == ct::Verdict::Pass && s.reason != ct::Reason::Folded && s.reason != ct::Reason::Dips &&
            sweep_worst_mv(v, uint8_t(s.algorithm), s.pos) > kSweepPassMv;
 }
 bool caution(const ct::Step& s, const ctsweep::View& v) { return caution(s) || deviates(s, v); }
