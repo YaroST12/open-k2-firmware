@@ -23,8 +23,8 @@ the charger's meta (brand, model, ports, model_no, version, link, photo: label.<
 --brand / --model) and this list's meta (port,
 other_ports + other_ports_what, cable_used, notes). A given flag replaces its field; the rest stay. --no-k2 writes only the
 flags into the list of card <no> in an existing file. The folder is the name: --brand + --model (needed, as on the form; a refresh
-of a named folder keeps its name), the same name always the same folder (another folder with the same brand + model number is
-warned about, not merged).
+of a named folder keeps its name), the same name always the same folder; another name with a published brand + model number goes to
+that folder under its published name (the number under another brand, or in two folders: refused).
 """
 import argparse
 import datetime
@@ -186,7 +186,7 @@ def setup_clashes(data, fps):
     """chargerfile.js setupClashes: two lists with the same test setup, either of them in fps (the new ones)."""
     ls, errs = data.get("lists") or [], []
     key = setup_key
-    name = lambda i: f"list {i + 1} (card #{ls[i]['card']['no']}, {fp_hex(ls[i]['card'].get('fp'))})"
+    name = lambda i: f"list {i + 1} (card {ls[i]['card']['no']}, {fp_hex(ls[i]['card'].get('fp'))})"
     for i in range(len(ls)):
         for j in range(i + 1, len(ls)):
             if fp_hex(ls[i]["card"].get("fp")) not in fps and fp_hex(ls[j]["card"].get("fp")) not in fps:
@@ -400,17 +400,27 @@ def _norm(s):
     return " ".join(str(s or "").split()).lower()
 
 
-def model_no_warning(meta, slug, out_dir):
-    """Another folder with this brand and model number (chargerfile.js modelNoWarn): said by name, never merged."""
+def model_no_folder(meta, base, out_dir):
+    """The folder of this brand + model number (chargerfile.js modelNoFolder): the same charger, its published name wins.
+    The model number under another brand, or in two folders (with the name's own): Refused. -> (slug, meta) or None"""
     if not meta.get("brand") or not meta.get("model_no") or not os.path.isdir(out_dir):
         return None
+    same, other = [], []
     for s in sorted(os.listdir(out_dir)):
         p = os.path.join(out_dir, s, FILE)
-        if s == slug or not SLUG_RE.match(s) or not os.path.isfile(p):
+        if not SLUG_RE.match(s) or not os.path.isfile(p):
             continue
         m = old_meta(p)
-        if _norm(m.get("brand")) == _norm(meta["brand"]) and _norm(m.get("model_no")) == _norm(meta["model_no"]):
-            return f"same model number as {s}; rename by hand"
+        if m and _norm(m.get("model_no")) == _norm(meta["model_no"]):
+            (same if _norm(m.get("brand")) == _norm(meta["brand"]) else other).append((s, m))
+    named = [base] if os.path.isfile(os.path.join(out_dir, base, FILE)) else []
+    dirs = named + [s for s, _ in same if s != base]
+    if len(dirs) > 1:
+        raise Refused(f"model number {meta['model_no']} is in two folders ({', '.join(dirs)}): edit by hand")
+    if same:
+        return same[0]
+    if other:
+        raise Refused(f"model number {meta['model_no']} is published under another brand ({', '.join(s + ': ' + m.get('brand') for s, m in other)}): check it, or edit by hand")
     return None
 
 
@@ -443,7 +453,15 @@ def main(argv=None):
     named = not a.slug and bool(meta.get("brand") and meta.get("model"))
     slug = a.slug or base_of(named_file)
     why = "--slug" if a.slug else "this brand + model's folder" if named else "no brand + model: the card title's folder"
-    warn = model_no_warning(meta, slug, a.out_dir) if named else None
+    try:
+        hit = model_no_folder(meta, slug, a.out_dir) if named else None
+    except Refused as e:
+        print(f"not written: {e}", file=sys.stderr)
+        return 1
+    if hit and hit[0] != slug:   # another name for a published charger: its folder, its published name
+        why = f"this brand + model number's folder: published as {hit[1]['brand']} {hit[1]['model']}; given as {meta['brand'].strip()} {meta['model'].strip()}"
+        slug, meta = hit[0], {**meta, "brand": hit[1]["brand"], "model": hit[1]["model"], "model_no": hit[1]["model_no"]}
+    warn = None
     # the list's setup: its list's in the folder, the flags over it; another setup is another list (Q1 b)
     dest = os.path.join(a.out_dir, slug, FILE)
     if not a.force and os.path.isfile(dest):

@@ -396,13 +396,17 @@ class Facts(unittest.TestCase):
         self.assertEqual(self.run_main("--brand", "B", "--model", "M")[0], 0)   # no flags: the first match's setup, replaced in place
         self.assertEqual(len(self.load("b-m")["lists"]), 3)
 
-    def test_a_model_number_in_another_folder_is_warned_not_merged(self):
+    def test_the_same_brand_and_model_number_is_its_published_folder(self):
+        # issue #5: another name with a published brand + model number goes into that folder under the published name
         self.assertEqual(self.run_main("--brand", "Baseus", "--model", "FH22", "--model-no", "E01255", "--ports", "2C1A")[0], 0)
-        rc, err = self.run_main("--brand", "baseus", "--model", "EnerFill 140W", "--model-no", " e01255 ", "--ports", "2C1A")
+        rc, err = self.run_main("--brand", "baseus", "--model", "EnerFill 140W", "--model-no", " e01255 ", "--ports", "2C1A", "--notes", "on C2")
         self.assertEqual(rc, 0, err)
-        self.assertIn("warning: same model number as baseus-fh22; rename by hand", err)
-        self.assertEqual(sorted(os.listdir(self.out)), ["baseus-enerfill-140w", "baseus-fh22"])
-        self.assertEqual(len(self.load("baseus-fh22")["lists"]), 1)
+        self.assertIn("folder: baseus-fh22 (this brand + model number's folder: published as Baseus FH22; given as baseus EnerFill 140W)", err)
+        self.assertEqual(sorted(os.listdir(self.out)), ["baseus-fh22"])
+        self.assertEqual(self.load("baseus-fh22")["meta"], {"brand": "Baseus", "model": "FH22", "model_no": "E01255", "ports": "2C1A"})
+        rc, err = self.run_main("--brand", "Anker", "--model", "X", "--model-no", "E01255", "--ports", "1C")
+        self.assertEqual(rc, 1)
+        self.assertIn("not written: model number E01255 is published under another brand (baseus-fh22: Baseus): check it, or edit by hand", err)
 
     def test_a_published_list_without_identity_is_replaced_by_its_identity(self):
         # the published files carry no identity: the first re-export with one replaces the list of the same fingerprint
@@ -420,7 +424,7 @@ class Facts(unittest.TestCase):
         ce.write(d, "b-m", self.out)
         rc, err = self.run_main("--brand", "B", "--model", "M")   # a second list with the same (empty) setup: refused
         self.assertEqual(rc, 1)
-        self.assertIn("list 1 (card #3, ", err)
+        self.assertIn("list 1 (card 3, ", err)
         self.assertIn("have the same test setup: give one a different Port tested", err)
         self.assertEqual(self.run_main("--brand", "B", "--model", "M", "--port", "C2")[0], 0)
         self.assertEqual(len(self.load("b-m")["lists"]), 2)

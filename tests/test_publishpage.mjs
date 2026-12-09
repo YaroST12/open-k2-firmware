@@ -104,6 +104,7 @@ test("Publish copies the card's charger file and opens the prefilled issue, no d
   assert.equal(u.origin + u.pathname, "https://github.com/YaroST12/open-k2-firmware/issues/new");
   assert.equal(u.searchParams.get("template"), "add-charger.yml");
   assert.match(u.searchParams.get("title"), /^Add charger: \S/);
+  assert.equal(u.searchParams.get("cable_used"), null, "no cable typed: Cable used stays blank (issue #5)");
   const CF = require("../tools/web/chargerfile.js"), S = await import("../tools/charger_submission.mjs");
   // the link carries the K2's raw records; the bot's rebuild of them is the very file Publish copied
   const packed = !!u.searchParams.get("file");
@@ -134,7 +135,7 @@ test("Publish asks this list's setup and stores it as the list's meta; a repaint
   assert.deepEqual(f.lists[0].meta, { port: "C2", other_ports: true, other_ports_what: "A1 phone", cable_used: "Anker 240W", notes: "fan on" });
   // the same values prefill the form by field id, the dropdown as its option text (user 2026-12-09)
   const u = new URL(await ev("__pub.opened[0]"));
-  assert.deepEqual(["port", "other_ports", "other_ports_what", "cable_used", "notes"].map((k) => u.searchParams.get(k)), ["C2", "Yes", "A1 phone", "Anker 240W", "fan on"]);
+  assert.deepEqual(["port", "other_ports", "other_ports_what", "cable_used", "notes"].map((k) => u.searchParams.get(k)), ["C2", null, "A1 phone", "Anker 240W", "fan on"], "the dropdown is not prefilled (GitHub: text fields only)");
   for (const k of ["brand", "model", "model_no", "ports", "version", "link"]) assert.equal(u.searchParams.get(k), null, k);
 });
 

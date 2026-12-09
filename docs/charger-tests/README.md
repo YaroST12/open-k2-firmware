@@ -26,7 +26,9 @@ Add or refresh a list right after its Deep charger test (and PD Spec run) on the
   reads the card directly (`k2_remote.py cards list` gives the number). `tests/fixtures/charger_export_golden.json` pins the JS to this tool's
   output; `tests/test_charger_export.py` fails when the two drift (`python3 tests/charger_golden.py` rewrites it on purpose).
 
-The folder is the brand + model (needed by both tools, as on the form). A list is its PDOs + identity + test setup: the same
+The folder is the brand + model (needed by both tools, as on the form). The same brand + model number is the same charger:
+another name for it goes into its published folder under the published name (the preview says both); a model number published
+under another brand, or found in two folders, is refused. A list is its PDOs + identity + test setup: the same
 setup replaces it, another setup (port, cable, notes, a variant) adds a list; two lists with one setup are refused. Lists with
 equal results on two ports show once as "C1/C2". On the submission workflow (the CLI flags still replace charger facts), a
 re-submission never clears a published fact: a Version no list has yet goes, with its model number and link, on its lists as a
