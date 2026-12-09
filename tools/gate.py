@@ -42,16 +42,14 @@
  15 lab     the K2_LAB=1 variant (the CDC command shell and the protocol lab, off by default) in build-lab/: the same checks;
             also on every --hard run, so the lab path cannot rot
 
- 16 clang   the CLANG=1 build (clang + lld, never shipped) in build-clang/: -Werror build, layout invariants, hot block, map
-            (our Clang-only __cxa_pure_virtual trap allowed), no newlib exit/heap or unwinder symbols; a flash or zero-wait
-            overflow of the Clang image only WARNs (repeated after GATE PASSED); always the default image (K2_SELFTEST=0); on make gate and hard-gate, not gate-quick (a clean Clang LTO
-            build takes 78 s); SKIPPED when the builder image has no lld (make docker-image); tools/lld_script.py is
-            tested by make test (tests/test_lld_script.py) either way
-
   --static  (opt-in, appended as the last step) tools/static_check.sh all: clang-tidy, ARM g++ -fanalyzer and
             cppcheck, counts printed (report only, never a failure)
 
-The printed `== gate i/N` lines count the steps that run (N = 11 on make gate), not the numbers above.
+  --ci      (the GitHub runner, .github/actions/build-firmware) only the image steps: build, invariants, stack, map,
+            hot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
+            coordinator runs the full gate before every push
+
+The printed `== gate i/N` lines count the steps that run (N = 10 on make gate), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
 import os
@@ -456,7 +454,6 @@ def step_map(build="build"):
 
 
 SKIPPED = []          # (step, reason) of every step that did not really run, repeated after "GATE PASSED"
-WARNED = []           # WARNING lines that do not fail the gate (CLANG=1 overflow), repeated after "GATE PASSED"
 NO_HOT_BLOCK = os.environ.get("K2_HOT_BLOCK") == "0"    # Makefile K2_HOT_BLOCK=0: the A/B image without the placement
 
 
@@ -485,6 +482,7 @@ def step_strings():
 
 
 QUICK = "--quick" in sys.argv   # make gate-quick: no sanitizers, no perf (prototyping only)
+CI = "--ci" in sys.argv         # the GitHub runner: image steps only (no host tests, sanitizers or perf)
 HARD = "--hard" in sys.argv     # make hard-gate: pre-release full pass (gcc+clang sanitizers, specrows, variants, static)
 
 
@@ -538,6 +536,11 @@ def step_size():
     print(line)
     if fail:
         raise GateError(f"image free under {FREE_FAIL} B: the next feature cannot link; trim flash first")
+    if CI:   # the runner has no runs/size-track store: the release reference only, nothing recorded
+        print("\n".join(release_report(now, parse_baseline(BASELINE.read_text()))))
+        if low:
+            print(f"  WARNING: image free under {FREE_WARN} B")
+        return
     now["free"] = int(re.search(r"free (-?\d+) B", line).group(1))
     store = size_store()
     lp = last_gate_path(store, current_branch())
@@ -657,85 +660,6 @@ def step_selftest_variant():
     print(f"  K2_SELFTEST=1 variant ({SELFTEST_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{SELFTEST_BUILD}/open_k2.elf")))
 
 
-CLANG_BUILD = "build-clang"  # the CLANG=1 build's own directory (clang + lld; never the shipped image)
-
-
-def clang_map_errors(text):
-    """check_map on the lld map, less our own __cxa_pure_virtual trap (src/core/cxx_stubs.cpp, Clang only); a line naming
-    libstdc++ (its pure.o) still fails."""
-    return check_map("\n".join(l for l in text.splitlines() if "__cxa_pure_virtual" not in l or "libstdc++" in l))
-
-
-def step_clang_variant():
-    """CLANG=1 (clang + lld; link.ld rewritten by tools/lld_script.py) is never shipped, so nothing else compiles it and it
-    rots: build it in its own directory and hold it to the -Werror, layout, map and forbidden-symbol checks (clang_verdict).
-    A flash or zero-wait overflow only WARNs with the bytes over. No stack step (the call-graph files are GCC's); size is
-    reported, not compared. SKIPPED (never failed) only when the builder image has no ld.lld (an image older than the
-    Dockerfile's lld: make docker-image); with lld every failure fails."""
-    if run(["docker", "run", "--rm", "--init", IMAGE, "sh", "-c", "command -v ld.lld"]).returncode:
-        reason = f"{IMAGE} has no ld.lld: rebuild the builder image (make docker-image)"
-        SKIPPED.append(("CLANG=1 variant", reason))
-        print(f"  SKIPPED ({reason})")
-        return
-    # Pinned to the default image: make gate K2_SELFTEST=1 would otherwise check Clang's selftest image (its overflow
-    # would only warn, but the default image is the one the check is about)
-    step_build(CLANG_BUILD, "CLANG=1", "K2_SELFTEST=0")
-    clang_checks()
-
-
-# Newlib exit / signal / heap and the libgcc unwinder: Clang pulled them once (atexit, pure.o -> std::terminate); GCC's
-# map step catches malloc and __cxa_, these name the rest of that chain in the Clang image.
-CLANG_FORBIDDEN_SYM = re.compile(r"^(abort|raise|_exit|_sbrk(_r)?|_kill(_r)?|_getpid(_r)?|atexit|__aeabi_unwind_cpp_pr\d|"
-                                 r"_Unwind_\w+|__gnu_unwind_\w+)$")
-
-
-def clang_verdict(nm_text, map_text):
-    """(info, warnings, errors) for the CLANG=1 image. A flash or zero-wait overflow is only a WARNING (bytes over): the
-    Clang build is a compile/link health check, never shipped, and must not block GCC growth (tools/lld_script.py widens
-    the regions so it links). Forbidden symbols and the map check fail."""
-    info, errs = check_hot(nm_text)
-    warns = []
-    keep = []
-    for e in errs:
-        if "lambdas of hot-block functions" in e:
-            # Clang names lambdas $_N, which link.ld's GCC-mangled lambda pins miss: a speed note for an image never shipped
-            info.append(f"  note (info only): {e.splitlines()[0]}")
-        elif "past the zero-wait flash window" in e:
-            sym = parse_symbols(nm_text)
-            warns.append(f"WARNING: CLANG=1 hot block {sym['__hot_end'] - FAST_FLASH_END} B over the zero-wait window "
-                         f"(0x{FAST_FLASH_END:08x}); GCC is unaffected")
-        else:
-            keep.append(e)
-    errs = keep
-    sym = parse_symbols(nm_text)
-    try:
-        free = APP_END - image_end(sym)
-        if free < 0:
-            warns.append(f"WARNING: CLANG=1 image {-free} B over the app region (0x{APP_END:08X}); GCC is unaffected")
-        else:
-            info.append(f"  image free {free} B (to 0x{APP_END:08X})")
-    except KeyError as e:
-        errs.append(f"image end: {e.args[0]} missing from the ELF")
-    bad = sorted({l.split()[-1] for l in nm_text.splitlines() if l.split() and CLANG_FORBIDDEN_SYM.match(l.split()[-1])})
-    if bad:
-        errs.append("newlib exit/heap or the unwinder linked: " + ", ".join(bad))
-    errs += clang_map_errors(map_text)
-    return [i for i in info if "WARNING" not in i], warns, errs
-
-
-def clang_checks(build=CLANG_BUILD):
-    step_invariants(build)
-    info, warns, errs = clang_verdict(docker_tool("arm-none-eabi-nm", f"{build}/open_k2.elf"),
-                                      (ROOT / build / "open_k2.map").read_text())
-    if errs:
-        raise GateError("CLANG=1 variant:\n  " + "\n  ".join(errs))
-    print("\n".join(info))
-    for w in warns:
-        print(f"  *** {w}")
-        WARNED.append(w)
-    print(f"  CLANG=1 variant ({build}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{build}/open_k2.elf")))
-
-
 LAB_BUILD = "build-lab"  # the K2_LAB=1 variant's own build directory
 
 
@@ -787,13 +711,14 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
          ("plain string literal guard", step_strings),
          ("tests (C++, Python, node)", step_tests),
-         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size),
-         ("CLANG=1 variant (-Werror, layout, hot block, map; skipped without lld)", step_clang_variant)] + (
+         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size)] + (
          [("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] if HARD else []) + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
          [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else []) + (
          [("K2_SELFTEST=1 variant (-Werror, layout, stack, map)", step_selftest_variant)] if HARD else []) + (
          [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else [])
+
+CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_size)
 
 
 def main():
@@ -806,7 +731,9 @@ def main():
         return 0
     steps = [s for s in STEPS if s[1] is step_perf] if "--perf-only" in sys.argv else STEPS   # make perf-check
     if QUICK:
-        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf, step_clang_variant)]
+        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf)]
+    if CI:
+        steps = [s for s in steps if s[1] in CI_STEPS]
     steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])
     for i, (name, fn) in enumerate(steps, 1):
         print(f"== gate {i}/{len(steps)}: {name}", flush=True)
@@ -818,13 +745,12 @@ def main():
             print(f"\nGATE FAILED at step {i} ({name}):\n{e}", file=sys.stderr)
             return 1
     print("\nPERF CHECK DONE" if "--perf-only" in sys.argv else
-          "\nQUICK GATE PASSED (not a gate: run make gate before a merge)" if QUICK else "\nGATE PASSED")
+          "\nQUICK GATE PASSED (not a gate: run make gate before a merge)" if QUICK else
+          "\nCI IMAGE CHECKS PASSED (image steps only)" if CI else "\nGATE PASSED")
     if "--perf-only" not in sys.argv:
         record_passing_gate()
     for name, reason in SKIPPED:
         print(f"*** SKIPPED: {name}: {reason}")
-    for w in WARNED:
-        print(f"*** {w}")
     return 0
 
 

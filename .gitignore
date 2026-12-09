@@ -3,7 +3,6 @@ build-net/
 build-webusb/
 build-specrows/
 build-lab/
-build-clang/
 *.o
 *.elf
 *.bin
@@ -17,6 +16,7 @@ host-build/
 host-build-rows/
 host-build-oppo/
 host-build-rows-oppo/
+host-build-docker/
 host-asan/
 runs/
 

@@ -1,20 +1,20 @@
-# Build and check every push to main and every pull request with the same `make gate` a developer runs, and keep the
-# resulting images as a workflow artifact (a build artifact, not a release: releases come from release.yml on a tag).
+# Build every push to main and every pull request and keep the images as a workflow artifact (a build artifact, not a
+# release: releases come from release.yml on a tag). Pushes and pull requests that touch only docs/** or *.md skip it.
 #
-# What runs (see .github/actions/build-firmware): the toolchain image from ./Dockerfile, then `make gate` =
-#   -Werror build of our sources in the container, bootloader layout invariants, stack budget, map check (no
-#   malloc / operator new / __cxa_), hot block inside the zero-wait flash window, remote command id uniqueness,
-#   64-bit integer guard, all host tests (C++ and Python), the ASan/UBSan host tests (g++ and clang, always part of
-#   the gate), size against tools/size_baseline.txt, and the perf step.
-# Not run here: what needs the device (`make smoke`, and the gate's perf step, which reports SKIPPED without a K2),
-#   the web parts (node tests and the K2_NET=1 / K2_WEBUSB=1 variant builds, only with K2_WEB=1, which CI does not
-#   set) and `python3 tools/gate.py --static` (clang-tidy, -fanalyzer, cppcheck: a local report, opt-in).
+# What runs (see .github/actions/build-firmware): the toolchain image from ./Dockerfile, then `python3 tools/gate.py --ci`
+#   = `make docker-build K2_WERROR=1` and the checks that read the ELF and map: bootloader layout invariants, stack
+#   budget, map check (no malloc / operator new / __cxa_ / 64-bit divmod), hot block inside the zero-wait flash window,
+#   image free against the release reference.
+# Not run here: host tests, sanitizers, variant builds, perf and the static analysers. The coordinator runs the full
+#   `make gate` locally before every push of main; this job only proves the pushed tree builds the same image.
 name: ci
 
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
 
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
 
       - uses: ./.github/actions/build-firmware
         with:
-          gate: "true"
+          checks: "true"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -45,13 +45,10 @@ jobs:
             build/open_k2.elf
           if-no-files-found: error
 
-      - name: Keep the gate logs of a failed run
+      - name: Keep the build log of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: gate-logs-${{ github.sha }}
-          path: |
-            build/gate_build.log
-            build/gate_test*.log
-            build-net/gate_build.log
+          path: build/gate_build.log
           if-no-files-found: ignore

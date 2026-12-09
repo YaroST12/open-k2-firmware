@@ -1,7 +1,8 @@
 # Cut a release: push a tag `vMAJOR.MINOR` (e.g. `git tag v1.2 && git push origin v1.2`; a third `.PATCH` part is accepted).
-# The firmware is built through the full gate; its version string is derived from the tag (tools/fw_version.py: on the
-# tag `v1.2` it reads `1.2.0-0-<hash>`), and a GitHub Release is
-# created with open_k2.k2, open_k2.bin, open_k2.elf and SHA256SUMS attached (release notes generated from the commits).
+# The firmware is built with the image checks of `tools/gate.py --ci` (the full `make gate` ran locally before the push;
+# see .github/actions/build-firmware), then the Xiaomi key table is checked; the version string is derived from the tag
+# (tools/fw_version.py: on the tag `v1.2` it reads `1.2.0-0-<hash>`), and a GitHub Release is created with open_k2.k2,
+# open_k2.bin, open_k2.elf and SHA256SUMS attached (release notes generated from the commits).
 # The bootloader's version byte holds two nibbles, so major and minor must each be 0-15; any other tag fails
 # before the build. Pre-release tags (`v1.2-rc1`) are rejected for the same reason: the Pages flasher offers releases only.
 #
@@ -42,9 +43,9 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       # The release image carries the Xiaomi 0x2717 key table. It is never in the repository: the header comes from
-      # the XIAOMI_KEYS_PRIV secret (and the host-test digests from XIAOMI_VECTORS_PRIV, so test_xiaomi_auth proves
-      # the table arrived intact). Without the secret the release fails rather than ship the zero stubs.
-      # ci.yml has no secrets and builds the stubs (include/k2/pd/xiaomi_keys.hpp).
+      # the XIAOMI_KEYS_PRIV secret and the expected digests from XIAOMI_VECTORS_PRIV. Both are required: the
+      # "Key table check" step below runs test_xiaomi_auth against them, so a missing or damaged table fails the
+      # release rather than ship the zero stubs. ci.yml has no secrets and builds the stubs (include/k2/pd/xiaomi_keys.hpp).
       - name: Private key tables
         env:
           XIAOMI_KEYS_PRIV: ${{ secrets.XIAOMI_KEYS_PRIV }}
@@ -52,13 +53,20 @@ jobs:
         shell: bash
         run: |
           if [ -z "$XIAOMI_KEYS_PRIV" ]; then echo "::error::secret XIAOMI_KEYS_PRIV is not set"; exit 1; fi
+          if [ -z "$XIAOMI_VECTORS_PRIV" ]; then echo "::error::secret XIAOMI_VECTORS_PRIV is not set"; exit 1; fi
           mkdir -p priv
           printf '%s\n' "$XIAOMI_KEYS_PRIV" > priv/xiaomi_keys_priv.h
-          if [ -n "$XIAOMI_VECTORS_PRIV" ]; then printf '%s\n' "$XIAOMI_VECTORS_PRIV" > priv/xiaomi_vectors_priv.h; fi
+          printf '%s\n' "$XIAOMI_VECTORS_PRIV" > priv/xiaomi_vectors_priv.h
 
       - uses: ./.github/actions/build-firmware
         with:
-          gate: "true"                  # the version string is derived from the tag checked out (fetch-depth 0)
+          checks: "true"                # the version string is derived from the tag checked out (fetch-depth 0)
+
+      # The one host test a release needs: the key-table digests of priv/ against the recorded vectors (test_xiaomi_auth,
+      # built and run in the toolchain image the build step loaded, so the runner needs no C++23 host compiler).
+      - name: Key table check
+        shell: bash
+        run: make docker-test-xiaomi
 
       - name: Create the release
         env:
