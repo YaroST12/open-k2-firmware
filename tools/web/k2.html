@@ -12867,11 +12867,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     limoff: { arm: true, what: function () { return "turn the PD limit off (a held list resets the link)"; },
       run: async function () { K.lim = await S.k2.pdLimitOff(); K.limCfg = await S.k2.pdLimitConfig(); K.limDraft = null; return "PD limit off."; } },
     cdrename: { arm: false, what: function () { return "rename the charger result"; },
-      run: async function () { await S.k2.cardsRename(Number(K.selCard), renameText("card")); K.cards = await S.k2.cardsList(); K.ren.card = null; return "Renamed."; } },
+      run: async function () { PREP = null; await S.k2.cardsRename(Number(K.selCard), renameText("card")); K.cards = await S.k2.cardsList(); K.ren.card = null; return "Renamed."; } },
     // Publish: the card as a /chargers/ file (tools/web/chargerfile.js), saved, and the prefilled "Add charger" issue to attach it to
     cdpublish: { arm: false, what: function () { return "publish the charger result"; },
       run: async function () {
-        var CF = K2ChargerFile, r = await CF.capture(S.k2, Number(K.selCard), { pdspec: "auto" }), lm = pubListMeta(), why = CF.publishError(r.entry.card);
+        // the card read ahead when it was shown (pubPrep): the press then copies and opens at once, inside Chrome's ~5 s user activation
+        var CF = K2ChargerFile, no = Number(K.selCard), pr = pubPrepped(no), r = pr && pr.r ? pr.r : await (pr || pubPrep(no)).p;
+        r = { entry: JSON.parse(JSON.stringify(r.entry)), records: r.records };
+        var lm = pubListMeta(), why = CF.publishError(r.entry.card);
         if (why) throw new RangeError(upFirst(why));   // PD chargers, Deep runs only (user 2026-12-08), even when the button was forced on
         if (Object.keys(lm).length) r.entry.meta = lm;
         var f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f).concat(CF.importedErrors(f));   // imported lists: by hand only
@@ -12880,23 +12883,26 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         // the form's fields from what the user typed (never an example); a cable not typed: the one the K2 read
         var fields = Object.assign({}, lm);
         if (!fields.cable_used && cs && cs.kind === "emarker") fields.cable_used = K2Report.cableSeenText(cs);
+        K.pub = { no: K.selCard, name: name, url: CF.issueLink(CF.REPO, r.entry, fields, null).url, text: "```json\n" + json + "\n```", json: json, msg: "" };
+        var clip = pubClip();   // started now, before any wait: the clipboard needs the press's activation and the page's focus
         var pack = null;
         // the K2's raw records, not the file: small enough for the link; the bot rebuilds this very file from them (CF.rebuild)
-        try { pack = typeof CompressionStream !== "undefined" ? await CF.packRaw(r.records, r.entry, Number(K.selCard)) : null; } catch (e) { pack = null; }
-        var link = CF.issueLink(CF.REPO, r.entry, fields, pack);
-        K.pub = { no: K.selCard, name: name, url: CF.issueLink(CF.REPO, r.entry, fields, null).url, text: "```json\n" + json + "\n```", json: json, msg: "" };
-        // copied before the new tab takes the focus: a link GitHub refuses still leaves the text to paste (packed: no save fallback)
-        var copied = await pubCopy(true, link.packed), said = link.cut ? " The notes are in the file (too long for the link)." : "";
+        try { pack = typeof CompressionStream !== "undefined" ? await CF.packRaw(r.records, r.entry, no) : null; } catch (e) { pack = null; }
+        var link = CF.issueLink(CF.REPO, r.entry, fields, pack), said = link.cut ? " The notes are in the file (too long for the link)." : "";
+        var copied = await clip;   // before the new tab takes the focus
         var w = window.open(link.url, "_blank");   // null when the browser blocks it: the panel keeps the link (without the file)
         if (w) w.opener = null;
+        // the clipboard refused (an activation run out on a slow read, a blocked permission) and the link has no file: the .json is saved
+        if (!copied && !link.packed) pubSave(K.pub.text.length > PASTE_MAX ? "Too long to paste" : "Copy blocked by the browser");
         var how = link.packed && w ? "The form opens with the charger file in it." :
-          !w && copied === "copied" ? "Pop-up blocked: OPEN ISSUE, then paste the copied file into the Charger file box." :
-          copied === "copied" ? "Too long for the link: the file is copied, paste it into the Charger file box." :
-          K.pub.msg || "Copy blocked by the browser: COPY FILE, then paste it into the Charger file box.";
+          !w && copied ? "Pop-up blocked: OPEN ISSUE, then paste the copied file into the Charger file box." :
+          copied ? "Too long for the link: the file is copied, paste it into the Charger file box." :
+          link.packed ? "Pop-up blocked and the copy refused: OPEN ISSUE, then COPY FILE and paste it into the Charger file box." : K.pub.msg;
         K.pub.msg = how + said;
-        return how + said;      } },
+        return how + said;
+      } },
     cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?") + " (this list; the charger goes with its last)"; },
-      run: async function () { await S.k2.cardsDelete(Number(K.selCard)); K.cards = await S.k2.cardsList(); K.selCard = null; return "Deleted."; } },
+      run: async function () { PREP = null; await S.k2.cardsDelete(Number(K.selCard)); K.cards = await S.k2.cardsList(); K.selCard = null; return "Deleted."; } },
     learn: { arm: true, what: function () { return "learn the cable (the bottom port powers it and asks what a source asks)"; },
       run: async function () {
         K.learn = await S.k2.emLearn([], K.learnSweep, true);
@@ -13082,7 +13088,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (pan.id === "c-pdtrig") K.picked = id;
     else if (pan.id === "c-fc") K.fcPick = { proto: id, mv: null };
     else if (pan.id === "c-saved") K.selSaved = id;
-    else if (pan.id === "c-cards") K.selCard = id;
+    else if (pan.id === "c-cards") { K.selCard = id; var sc = selectedCard(); if (sc && !K2ChargerFile.publishError(sc)) pubPrep(id); }
     else if (pan.id === "b-twins" || pan.id === "tw-list") { K.selTwin = id; if (!K.twUsb[id]) S.due.twins = 0; }
     kitPaint();
   }
@@ -13328,22 +13334,45 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function upFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   // An issue body holds 65536 characters: the pasted file leaves room for the form's other fields.
   var PASTE_MAX = 60000;
-  // Publish's text on the clipboard (a fenced json block for the Charger file box); over PASTE_MAX or when the clipboard refuses, the
-  // .json is saved instead and the panel says so (user 2026-12-09: no download by default). quiet: Publish says the outcome itself.
-  async function pubCopy(quiet, noSave) {
-    var p = K.pub, say = function (m) { p.msg = m; if (!quiet) kitPaint(); };
-    if (!p) return "";
-    var save = function (why) {
-      if (noSave) return "";
-      var a = el("a");
-      a.href = URL.createObjectURL(new Blob([p.json + "\n"], { type: "application/json" })); a.download = p.name;
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-      say(why + ": saved " + p.name + ", drop it on the form."); return "saved";
-    };
-    if (p.text.length > PASTE_MAX) return save("Too long to paste");
-    if (typeof navigator === "undefined" || !navigator.clipboard || !window.isSecureContext) return save("Copy blocked by the browser");
-    try { await navigator.clipboard.writeText(p.text); } catch (e) { return save("Copy blocked by the browser"); }
-    say("Copied: paste it into the Charger file box of the issue."); return "copied";
+  // Publish's text on the clipboard (a fenced json block for the Charger file box). pubClip starts the write at once (it needs the press's
+  // user activation) and resolves true when it landed; over PASTE_MAX or refused, pubSave saves the .json and says so (user 2026-12-09:
+  // no download by default). COPY FILE (pubCopy) copies again, else saves.
+  function pubClip() {
+    var p = K.pub;
+    if (!p || p.text.length > PASTE_MAX || typeof navigator === "undefined" || !navigator.clipboard || !window.isSecureContext) return Promise.resolve(false);
+    try { return navigator.clipboard.writeText(p.text).then(function () { return true; }, function () { return false; }); } catch (e) { return Promise.resolve(false); }
+  }
+  function pubSave(why) {
+    var p = K.pub, a = el("a");
+    a.href = URL.createObjectURL(new Blob([p.json + "\n"], { type: "application/json" })); a.download = p.name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    p.msg = why + ": saved " + p.name + ", drop it on the form.";
+  }
+  async function pubCopy() {
+    var p = K.pub;
+    if (!p) return;
+    if (await pubClip()) p.msg = "Copied: paste it into the Charger file box of the issue.";
+    else pubSave(p.text.length > PASTE_MAX ? "Too long to paste" : "Copy blocked by the browser");
+    kitPaint();
+  }
+  // The card read ahead for Publish (user 2026-12-09: Chrome's user activation lasts ~5 s and a card read can take longer): started when
+  // a publishable card is shown (a Library selection, a finished run on the Charger test page). Kept for this card, this K2 and this
+  // charger-test revision, 2 minutes at most; a rename or delete drops it.
+  var PREP = null, PREP_MS = 120000;
+  function pubPrepKey(no) { var t = S.chargerTest; return no + "/" + (t ? t.run_id + "." + t.revision : "-"); }
+  function pubPrepped(no) {
+    var p = PREP;
+    return p && p.no === no && p.k2 === S.k2 && p.key === pubPrepKey(no) && !p.err && Date.now() - p.at < PREP_MS ? p : null;
+  }
+  function pubPrep(no) {
+    no = Number(no);
+    if (!S.k2 || !no) return { p: Promise.reject(new Error("not connected")) };
+    var have = pubPrepped(no);
+    if (have) return have;
+    var p = { no: no, k2: S.k2, key: pubPrepKey(no), at: Date.now(), r: null, err: null };
+    p.p = K2ChargerFile.capture(S.k2, no, { pdspec: "auto" }).then(function (r) { p.r = r; return r; }, function (e) { p.err = e; throw e; });
+    p.p.catch(function () {});   // a failed read ahead is read again on the press
+    PREP = p; return p;
   }
   function pubSet() {
     if (!K.pubSet || K.pubSet.id !== K.selCard) K.pubSet = { id: K.selCard, port: "", other: "", what: "", cable: "", notes: "" };
@@ -14330,6 +14359,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         JSON.stringify(old.selection && old.selection.run) === JSON.stringify(r.selection && r.selection.run))
       r.steps = old.steps;
     S.chargerTest = r;
+    ctPubPrep(r);
     put("ct-state", r.state + (r.reason !== "none" ? " / " + r.reason : ""));
     kv($("ct-kv"), [
       ["Run", r.run_id ? "#" + r.run_id + " / revision " + r.revision + " / step " + r.current + " of " + r.total : "Not started"],
@@ -14430,7 +14460,27 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   };
   // Publish the run's card (the view's card_no: the card this boot's last finished run saved) through the Charger library's own
   // Publish, so the run's page leads to the charger file rather than to its run file (issue #4 attached Download JSON's).
+  // A finished run's card is read ahead (pubPrep) so the press copies at once: once per run revision, when the K2 names the card.
+  function ctPubPrep(r) {
+    var tag = r && r.state === "done" ? r.run_id + "." + r.revision : "";
+    if (!S.k2 || !tag || CT.pubFor === tag) return;
+    CT.pubFor = tag; CT.pubNo = 0;
+    var gen = S.gen;
+    S.k2.chargerTest("view", { now: false }).then(function (v) {
+      if (S.gen !== gen || CT.pubFor !== tag) return;
+      CT.pubNo = v && v.card_no || 0;
+      if (CT.pubNo) pubPrep(CT.pubNo);
+    }, function () { if (CT.pubFor === tag) CT.pubFor = ""; });
+  }
   $("ct-publish").onclick = function () {
+    // read ahead and publishable: straight to the Library's Publish, inside this press's user activation
+    var pr = CT.pubNo && !K.busy ? pubPrepped(CT.pubNo) : null;
+    if (pr && pr.r && !K2ChargerFile.publishError(pr.r.entry.card)) {
+      msg("m-ct", ""); K.selCard = String(CT.pubNo); location.hash = "#cards";
+      kitRun("cdpublish");
+      S.k2.cardsList().then(function (c) { K.cards = c; kitPaint(); }, function () {});
+      return;
+    }
     btnBusy("ct-publish", function () { return guarded("charger test", async function () {
       var k2 = S.k2, gen = S.gen, say = function (m) { msg("m-ct", m, "warn"); };
       if (!k2) return say("Not connected: connect the K2 to publish this run's card.");
