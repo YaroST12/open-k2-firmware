@@ -423,6 +423,20 @@ test("specFamilyMask: one bit per family in the engine's order; none picked is r
   assert.equal(K.SPEC_FAMILY_NOTES.length, P.PDSPEC_FAMILIES.length, "one note per family");
 });
 
+test("specSeenText / specProgress: the newest saved run's repeat count while the K2 holds no run", () => {
+  const base = { card: 7, times: 3, boots: 2, uptime_s: 0, now_boots: 5, now_uptime_s: 0, ago_s: null, boots_ago: 3 };
+  assert.equal(K.specSeenText(base), "Saved run (card 7): seen 3 times, last 3 boots ago.");
+  assert.equal(K.specSeenText({ ...base, boots_ago: 1 }), "Saved run (card 7): seen 3 times, last 1 boot ago.");
+  const at = new Date(2026, 11, 9, 14, 5).getTime();
+  assert.equal(K.specSeenText({ ...base, boots_ago: null, ago_s: 200 }, at + 200000), "Saved run (card 7): seen 3 times, last 3 min ago (14:05).");
+  assert.equal(K.specSeenText({ ...base, times: 1 }), "Saved run (card 7): seen once.");
+  assert.equal(K.specSeenText({ ...base, times: 0 }), null);
+  assert.equal(K.specSeenText(null), null);
+  const idle = { state: "idle", start: "ok", blob_len: 0 };
+  assert.equal(K.specProgress(idle, base).text, "No run in RAM. Saved run (card 7): seen 3 times, last 3 boots ago. READ RESULT shows it.");
+  assert.equal(K.specProgress(idle, null).text, "No run yet. Pick the families and start.");
+});
+
 test("specProgress: the running line names the family, the item, the elapsed time and the fail count", () => {
   const st = { state: "running", stop: "running", family: "PPS steps", item: 2, items: 5, fails: 1, passes: 3, skips: 0, elapsed_s: 75, start: "ok", release_unconfirmed: false };
   const p = K.specProgress(st);

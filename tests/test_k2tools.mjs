@@ -367,6 +367,20 @@ test("pdspec: a blob with a wrong magic or a short body is refused", () => {
   assert.throws(() => P.decodePdSpecBlob(blob.slice(0, blob.length - 1)), /bytes/);
 });
 
+// op 5's reply as tests/test_remote_proto.cpp's dispatcher sends it (tests/test_pd_spec.py decodes the same bytes).
+test("pdspec: pdSpecSeen decodes the seen record; null on firmware before op 5", async () => {
+  const bytes = [7, 0, 3, 0, 2, 1, 4, 3, 2, 1, 5, 1, 0x0D, 0x0C, 0x0B, 0x0A];
+  let status = 0;
+  const { remote, sent } = rig((f) => [rsp(0x5A, f[3], status, status ? [] : bytes)]);
+  const s = await remote.pdSpecSeen(7);
+  assert.deepEqual(body(sent[0]), [5, 7, 0]);
+  assert.deepEqual([s.card, s.times, s.boots, s.uptime_s, s.now_boots, s.now_uptime_s, s.boots_ago, s.ago_s], [7, 3, 0x0102, 0x01020304, 0x0105, 0x0A0B0C0D, 3, null]);
+  const same = P.decodePdSpecSeen(Uint8Array.from([7, 0, 3, 0, 5, 0, 100, 0, 0, 0, 5, 0, 0x2C, 0x01, 0, 0]));
+  assert.deepEqual([same.ago_s, same.boots_ago], [200, null]);
+  status = 3;
+  assert.equal(await remote.pdSpecSeen(0), null);
+});
+
 test("pdspec: pdSpecRead gathers the chunks until the blob is whole", async () => {
   const { blob } = makeBlob(3);
   const { remote, sent } = rig((f) => {

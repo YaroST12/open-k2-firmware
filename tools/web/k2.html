@@ -3883,6 +3883,26 @@ var K2Proto = (function () {
     return decodePdSpecBlob(Uint8Array.from(out));
   };
 
+  // op 5 (newer firmware): how often card no's saved run (0 = the newest) was seen and when last, with the K2's boot counter and uptime
+  // now (16 bytes, remote_proto.hpp). times 0: the card keeps no run; 1: never repeated. A repeat this boot is aged from the uptimes
+  // (ago_s), an older one in boots (boots_ago).
+  function decodePdSpecSeen(p) {
+    need(p, 16, "pd spec seen");
+    var s = { card: u16(p, 0), times: u16(p, 2), boots: u16(p, 4), uptime_s: rd32(p, 6), now_boots: u16(p, 10), now_uptime_s: rd32(p, 12),
+              ago_s: null, boots_ago: null };
+    if (s.times >= 2) {
+      var d = (s.now_boots - s.boots) & 0xFFFF;
+      if (d === 0) s.ago_s = Math.max(0, s.now_uptime_s - s.uptime_s); else s.boots_ago = d;
+    }
+    return s;
+  }
+  // null on firmware before op 5 (BadArg / BadLength).
+  K2Remote.prototype.pdSpecSeen = async function (no) {
+    no = no || 0;
+    try { return decodePdSpecSeen((await this.link.call(CMD.PD_SPEC, [5, no & 255, no >> 8])).payload); }
+    catch (e) { if (e instanceof RemoteError && (e.status === STATUS.BAD_LENGTH || e.status === STATUS.BAD_ARG)) return null; throw e; }
+  };
+
   // ---- the PD spec section of a Deep charger test (0x0B [6, off], specsec::to_wire; tools/pdspec_blob.py decode_section) ---------
   // 111 bytes: end, why, flags, then per check of the grid's order a code (bits 0..2 verdict, 3..6 skip), the fails and an int16 worst
   // value (us in 0.1 ms steps, mV in 10 mV, ms and counts whole, 32767 = never seen). Read in 48-byte chunks behind a 7-byte header
@@ -4596,7 +4616,7 @@ var K2Proto = (function () {
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
-    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
+    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines
@@ -5172,7 +5192,24 @@ var K2Kit = (function () {
     if (st.save === "same") return { tone: r.tone, text: r.text + " Same as the saved run (seen " + st.seen + " times)." };
     return r;
   }
-  function specProgress(st) {
+  // A saved run's seen record (k2proto pdSpecSeen): "Saved run (card 7): seen 3 times, last 2 boots ago."; null for none (or old firmware).
+  // A repeat this boot also gets the host's clock time then (nowMs: Date.now(), passed for tests).
+  function specSeenText(s, nowMs) {
+    if (!s || !s.times) return null;
+    var head = "Saved run (card " + s.card + "): seen ";
+    if (s.times === 1) return head + "once.";
+    var last;
+    if (s.ago_s !== null) {
+      var a = s.ago_s, at = new Date((nowMs === undefined ? Date.now() : nowMs) - a * 1000);
+      last = (a >= 3600 ? Math.floor(a / 3600) + " h " + Math.floor(a % 3600 / 60) + " min" : a >= 60 ? Math.floor(a / 60) + " min" : "under a minute") +
+             " ago (" + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") + ")";
+    } else {
+      last = s.boots_ago + " boot" + (s.boots_ago === 1 ? "" : "s") + " ago";
+    }
+    return head + s.times + " times, last " + last + ".";
+  }
+  // seen (optional): the newest saved run's record, shown while the K2 holds no run (after a reboot or a flash).
+  function specProgress(st, seen) {
     if (st.start && st.start !== "ok") return { tone: "error", text: "The run did not start: " + st.start + "." };
     if (st.state === "listwarn") return { tone: "caution", text: "List changed: the charger lists other PDOs than its card's last run. Going on." };
     if (st.state === "waiting") return { tone: "info", text: "Waiting for the charger." };
@@ -5185,6 +5222,8 @@ var K2Kit = (function () {
       var r = st.fails > 0 ? { tone: "error", text: "Finished: " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished: all checks passed." };
       return specSaved(st, r);
     }
+    var saved = specSeenText(seen);
+    if (saved && !st.blob_len) return { tone: "info", text: "No run in RAM. " + saved + " READ RESULT shows it." };
     return { tone: "info", text: "No run yet. Pick the families and start." };
   }
   function savedRows(list) {
@@ -5564,7 +5603,7 @@ var K2Kit = (function () {
     return { cls: "k-bz k-bz-" + (place || "top") + (v && v.cls ? " " + v.cls : ""), style: v && v.p ? "--k-bz-p:" + v.p.toFixed(3) : "" };
   }
   return {
-    actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress,
+    actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress, specSeenText: specSeenText,
     savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
     pdStep: pdStep, pdSelection: pdSelection, contractView: contractView, errorText: errorText, messageTableHtml: messageTableHtml,
     kvTableHtml: kvTableHtml, VERDICTS: VERDICTS, esc: esc, verdictCellHtml: verdictCellHtml, bracketRuns: bracketRuns, resultGridHtml: resultGridHtml,
@@ -12601,7 +12640,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var kitCache = {};
   function kitNew() {
     return { arm: null, wasArmed: false, busy: "", error: "", info: "", picked: null, sp: null, contract: null, msgs: [], bbCursor: undefined,
-             ident: null, identify: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spStatus: null, spBlob: null,
+             ident: null, identify: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spStatus: null, spBlob: null, spSeen: null, spSeenTry: false,
              spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, ren: { saved: null, card: null, twin: null },
              twins: null, twPred: {}, twUsb: {}, selTwin: null, twOk: null, twDirty: false, twInline: null, lim: null, limCfg: null, limDraft: null, limOk: null,
              bat: null, batRec: undefined, batKey: "", batOk: null,
@@ -12840,7 +12879,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () { K.fc = await S.k2.fc("scan", { confirm: true }); fcOp(); return "Scan started."; } },
     specstart: { arm: true, what: function () { return "start a PD Spec (" + (K2Kit.specFamilyMask(K.spChecked) ? P.PDSPEC_FAMILIES.filter(function (f, i) { return K.spChecked[i]; }).join(", ") : "nothing picked") + ")"; },
       run: async function () {
-        K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20); K.spBlob = null; K.spTry = false; specOp(K.spStatus);
+        K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20); K.spBlob = null; K.spTry = false; K.spSeen = null; K.spSeenTry = false; specOp(K.spStatus);
         if (K.spStatus.state === "listwarn") return specListGoOn();
         return "Spec check started.";
       } },
@@ -13282,7 +13321,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
 
   function specPanel() {
     if (!S.k2) return noteHtml("Not connected.");
-    var st = K.spStatus, running = !!(st && (st.state === "running" || st.state === "waiting" || st.state === "listwarn")), mask = K2Kit.specFamilyMask(K.spChecked), prog = st ? K2Kit.specProgress(st) : { tone: "info", text: "No run yet. Pick the families and start." };
+    var st = K.spStatus, running = !!(st && (st.state === "running" || st.state === "waiting" || st.state === "listwarn")), mask = K2Kit.specFamilyMask(K.spChecked), prog = st ? K2Kit.specProgress(st, K.spSeen) : { tone: "info", text: "No run yet. Pick the families and start." };
     var h = noteHtml("A spec check steps the charger through its levels, Hard Resets it and detaches it. Remove any load first.") + subHtml("Families");
     K2Kit.SPEC_FAMILY_NOTES.forEach(function (n, i) {
       h += '<label class="k-chk"><input type="checkbox" data-fam="' + i + '"' + (K.spChecked[i] ? " checked" : "") + (running ? " disabled" : "") + "><i></i><span>" +
@@ -13291,7 +13330,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     h += subHtml("Option") + '<label class="k-chk"><input type="checkbox" data-full20' + (K.spFull20 ? " checked" : "") + (running ? " disabled" : "") +
       "><i></i><span>PPS 20 mV, whole window<small>Every 20 mV step of each PPS range (about 770 moves on 3.3-11 V) instead of three 10-step windows; may not fit the 20 min cap beside the other families</small></span></label>";
     h += actions(acell("specstart", "START", running ? "A run is in progress" : mask ? false : "Pick a family"), acell("specstop", "STOP", running ? false : "No run in progress"),
-                 acell("specread", "READ RESULT", st && st.blob_len ? false : "No result yet"));
+                 acell("specread", "READ RESULT", st && (st.blob_len || K.spSeen && K.spSeen.times) ? false : "No result yet"));
     return h + K2Kit.alertBandHtml(prog);
   }
   // The PD Spec result has its own container (#sp-result): the seam for its report view.
@@ -14217,6 +14256,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       if (st.state === "listwarn") logAppend("[web] pd spec: " + await specListGoOn(), true);   // a hold that came after the wait for the caps
       if (specOp(st)) K.spTry = false;
       else if (st.state === "finished" && !K.spTry && st.blob_len > 0) { K.spTry = true; K.spBlob = await S.k2.pdSpecRead(); }
+      else if (st.state === "idle" && !st.blob_len && !K.spSeenTry) { K.spSeenTry = true; K.spSeen = await S.k2.pdSpecSeen(0); }   // the newest saved run
       K2Dash.specTick(S.k2);   // the step curves (needs the capture's step tag; older firmware: none)
       kitPaint();
     }, true);

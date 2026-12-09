@@ -2784,6 +2784,26 @@ var K2Proto = (function () {
     return decodePdSpecBlob(Uint8Array.from(out));
   };
 
+  // op 5 (newer firmware): how often card no's saved run (0 = the newest) was seen and when last, with the K2's boot counter and uptime
+  // now (16 bytes, remote_proto.hpp). times 0: the card keeps no run; 1: never repeated. A repeat this boot is aged from the uptimes
+  // (ago_s), an older one in boots (boots_ago).
+  function decodePdSpecSeen(p) {
+    need(p, 16, "pd spec seen");
+    var s = { card: u16(p, 0), times: u16(p, 2), boots: u16(p, 4), uptime_s: rd32(p, 6), now_boots: u16(p, 10), now_uptime_s: rd32(p, 12),
+              ago_s: null, boots_ago: null };
+    if (s.times >= 2) {
+      var d = (s.now_boots - s.boots) & 0xFFFF;
+      if (d === 0) s.ago_s = Math.max(0, s.now_uptime_s - s.uptime_s); else s.boots_ago = d;
+    }
+    return s;
+  }
+  // null on firmware before op 5 (BadArg / BadLength).
+  K2Remote.prototype.pdSpecSeen = async function (no) {
+    no = no || 0;
+    try { return decodePdSpecSeen((await this.link.call(CMD.PD_SPEC, [5, no & 255, no >> 8])).payload); }
+    catch (e) { if (e instanceof RemoteError && (e.status === STATUS.BAD_LENGTH || e.status === STATUS.BAD_ARG)) return null; throw e; }
+  };
+
   // ---- the PD spec section of a Deep charger test (0x0B [6, off], specsec::to_wire; tools/pdspec_blob.py decode_section) ---------
   // 111 bytes: end, why, flags, then per check of the grid's order a code (bits 0..2 verdict, 3..6 skip), the fails and an int16 worst
   // value (us in 0.1 ms steps, mV in 10 mV, ms and counts whole, 32767 = never seen). Read in 48-byte chunks behind a 7-byte header
@@ -3497,7 +3517,7 @@ var K2Proto = (function () {
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
-    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
+    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines

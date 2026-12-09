@@ -511,6 +511,42 @@ class Reboot(unittest.TestCase):
         self.assertEqual(kr.pdspec_read_blob(Link()), blob)   # op 2: RAM, else the newest saved run
         self.assertEqual(sent[0], bytes([2, 0, 0]))
 
+    def test_saved_run_seen(self):
+        # op 5's reply as tests/test_remote_proto.cpp's dispatcher sends it: card 7, 3 times, last at boot 0x0102, now boot 0x0105
+        rsp = bytes([7, 0, 3, 0, 2, 1, 4, 3, 2, 1, 5, 1, 0x0D, 0x0C, 0x0B, 0x0A])
+        sent = []
+
+        class Link:
+            def __init__(self, payload=rsp, err=None):
+                self.payload, self.err = payload, err
+
+            def call(self, cmd, req):
+                sent.append(bytes(req))
+                if self.err is not None:
+                    raise kr.RemoteError(self.err, cmd)
+                outer = self
+
+                class R:
+                    payload = outer.payload
+                return R()
+        s = kr.pdspec_seen(Link(), 7)
+        self.assertEqual(sent[-1], bytes([5, 7, 0]))
+        self.assertEqual((s["card"], s["times"], s["boots"], s["uptime_s"], s["now_boots"], s["now_uptime_s"]),
+                         (7, 3, 0x0102, 0x01020304, 0x0105, 0x0A0B0C0D))
+        self.assertEqual((s["boots_ago"], s["ago_s"]), (3, None))
+        self.assertEqual(kr.pdspec_seen_text(s), "card 7: seen 3 times, last 3 boots ago")
+        same = bytes([7, 0, 3, 0, 5, 0, 100, 0, 0, 0, 5, 0, 0x2C, 0x01, 0, 0])   # boot 5, uptime 100 s; now boot 5, uptime 300 s
+        s = kr.pdspec_seen(Link(same))
+        self.assertEqual(sent[-1], bytes([5, 0, 0]))
+        self.assertEqual(s["ago_s"], 200)
+        self.assertIn("seen 3 times, last 3 min ago (", kr.pdspec_seen_text(s))
+        self.assertEqual(kr.pdspec_seen_text(kr.pdspec_seen(Link(bytes([7, 0, 1, 0]) + bytes(12)))), "card 7: seen once (never repeated)")
+        self.assertEqual(kr.pdspec_seen_text(kr.pdspec_seen(Link(bytes(16)))), "no saved run")
+        self.assertIsNone(kr.pdspec_seen(Link(err=kr.STATUS_BAD_ARG)))   # firmware before op 5
+        self.assertIn("not reported", kr.pdspec_seen_text(None))
+        with self.assertRaises(kr.RemoteError):
+            kr.pdspec_seen(Link(err=kr.STATUS_BUSY))
+
     def test_status_cable_reattach_and_refusal(self):
         p = bytearray(17)
         p[10] = 2 | 8   # waiting, re-attached to present the cable

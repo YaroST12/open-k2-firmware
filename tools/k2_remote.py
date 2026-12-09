@@ -143,6 +143,7 @@ CMD_CHARGER_SWEEP_DEPTH = 0x5D  # [] reads, [depth(1)] sets the deep-sweep step 
 CMD_MI_CABLE_AUTH = 0x5C  # Xiaomi cable-side auth (emk_spoof::MiAuthCfg): [0] read, [1, on, key, trailing u32 LE, half, reply, payload] set; rsp [on, key, trailing(4), half, reply, payload]
 PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
 PSC_SAVED = 4             # read card N's saved run file (no 0 = the newest); op 2 serves the newest saved run when RAM has none
+PSC_SEEN = 5              # the seen record of card N's saved run (no 0 = the newest) and the K2's boot counter / uptime now
 PSC_CHUNK = 48
 PSC_FLAG_CONFIRM = 1 << 0
 PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of three 10-step windows (pdspec::kOptFull20)
@@ -5300,6 +5301,48 @@ def pdspec_read_blob(link, card=None):
     return bytes(out)
 
 
+def pdspec_seen(link, card=0):
+    """How often card `card`'s saved run (0 = the newest) was seen and when last (PSC_SEEN, 16 bytes): None on firmware before it (BadArg).
+    times 0: the card keeps no run; 1: never repeated (no stamp). A repeat in this boot is aged from the uptimes (`ago_s`, and `at`, the
+    host's local time then), an older one in boots (`boots_ago`)."""
+    try:
+        p = link.call(CMD_PD_SPEC, bytes([PSC_SEEN]) + int(card).to_bytes(2, "little")).payload
+    except RemoteError as e:
+        if e.status not in (STATUS_BAD_ARG, STATUS_BAD_LENGTH):
+            raise
+        return None
+    _need(p, 16, "pd-spec seen")
+    u16 = lambda o: p[o] | p[o + 1] << 8
+    u32 = lambda o: u16(o) | u16(o + 2) << 16
+    s = {"card": u16(0), "times": u16(2), "boots": u16(4), "uptime_s": u32(6), "now_boots": u16(10), "now_uptime_s": u32(12),
+         "ago_s": None, "at": None, "boots_ago": None}
+    if s["times"] >= 2:
+        d = (s["now_boots"] - s["boots"]) & 0xFFFF
+        if d == 0:
+            import datetime
+            s["ago_s"] = max(0, s["now_uptime_s"] - s["uptime_s"])
+            s["at"] = (datetime.datetime.now() - datetime.timedelta(seconds=s["ago_s"])).strftime("%Y-%m-%d %H:%M")
+        else:
+            s["boots_ago"] = d
+    return s
+
+
+def pdspec_seen_text(s):
+    """One line for a saved run's seen record: "card 3: seen 3 times, last 5 min ago (2026-12-09 14:05)"."""
+    if s is None:
+        return "seen count: not reported by this firmware"
+    if s["times"] == 0:
+        return f"card {s['card']}: no saved run" if s["card"] else "no saved run"
+    head = f"card {s['card']}: seen "
+    if s["times"] == 1:
+        return head + "once (never repeated)"
+    if s["ago_s"] is not None:
+        a = s["ago_s"]
+        ago = f"{a // 3600} h {a % 3600 // 60} min" if a >= 3600 else f"{a // 60} min" if a >= 60 else "under a minute"
+        return head + f"{s['times']} times, last {ago} ago ({s['at']}, this boot)"
+    return head + f"{s['times']} times, last {s['boots_ago']} boot{'s' if s['boots_ago'] != 1 else ''} ago"
+
+
 def render_pdspec(r):
     if "pdspec_result" in r and r["pdspec_result"] is None:
         why = r["pdspec_last_start"]
@@ -5333,7 +5376,10 @@ def render_pdspec(r):
             out += f"\nSame outcome as the card's saved run (seen {s['seen']} times): nothing new written"
         return out
     import pdspec_blob
-    return pdspec_blob.render_text(r["pdspec_result"])
+    out = pdspec_blob.render_text(r["pdspec_result"])
+    if "pdspec_seen" in r:   # a saved run: how often its outcome was seen
+        out += "\nSaved run, " + pdspec_seen_text(r["pdspec_seen"])
+    return out
 
 
 def cmd_pd_spec(link, a):
@@ -5350,9 +5396,13 @@ def cmd_pd_spec(link, a):
         blob = pdspec_read_blob(link, card)
         if not blob and card is not None:
             return {"pdspec_result": None, "pdspec_last_start": "ok"}
-        if not blob:   # no run yet, or the last start was refused: say so in one line (the status names the refusal)
-            return {"pdspec_result": None, "pdspec_last_start": pdspec_status(link)["start"]}
-        return {"pdspec_result": pdspec_blob.decode_blob(blob)}
+        if card is None:
+            st = pdspec_status(link)
+            if not blob:   # no run yet, or the last start was refused: say so in one line (the status names the refusal)
+                return {"pdspec_result": None, "pdspec_last_start": st["start"]}
+            if st["blob_len"]:   # the run in RAM, not a saved one
+                return {"pdspec_result": pdspec_blob.decode_blob(blob)}
+        return {"pdspec_result": pdspec_blob.decode_blob(blob), "pdspec_seen": pdspec_seen(link, card or 0)}
     raise SystemExit("unknown pd-spec command")
 # ---- end PD Spec Check ----
 
