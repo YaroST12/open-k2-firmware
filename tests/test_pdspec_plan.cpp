@@ -545,6 +545,55 @@ void caps_split_fixture() {
     CHECK_EQ(int(caps_split(Check::PdpFixed, 8, 0x33).note), 8);      // an out of spec offer is a note at every revision
 }
 
+// The fixed set and PPS rules over a spread of SPR lists, PDPs, cables and heard revisions, locked to tests/fixtures/pdspec/caps_lists.tsv:
+// the web (k2proto.js pdSpecCapsRules) judges a stored run's list again with it. K2_WRITE_CAPS_FIXTURE=1 rewrites it. Line: the raw words
+// (hex, comma), SCEDB PDP W (0 = none), 5 A cable, heard, fixed bits / a / b, PPS bits / a / b, PPS skipped (no PPS).
+void caps_lists_fixture() {
+    std::string path = __FILE__;
+    path = path.substr(0, path.rfind('/')) + "/fixtures/pdspec/caps_lists.tsv";
+    const std::vector<std::vector<std::uint32_t>> fixed = {
+        {wf(5000, 3000)}, {wf(5000, 3000), wf(9000, 3000)}, {wf(5000, 3000), wf(9000, 2220), wf(12000, 1670)},
+        {wf(5000, 3000), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000)}, {wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 3000)},
+        {wf(5000, 3000, 1u << 23), wf(9000, 3000), wf(15000, 3000), wf(20000, 5000)}, {wf(5000, 3000), wf(9000, 3000), wf(15000, 3000), wf(20000, 2000)},
+        {wf(5000, 3000), wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 3250)}, {wf(5000, 2000), wf(20000, 5000)}};
+    const std::vector<std::vector<std::uint32_t>> progs = {
+        {}, {wpps(3300, 11000, 3000)}, {wpps(3300, 11000, 5000)}, {wpps(3300, 16000, 3000)}, {wpps(3300, 21000, 3000)}, {wpps(5000, 21000, 5000)},
+        {wpps(3300, 11000, 3000), wpps(3300, 21000, 5000)}, {wpps(5000, 11000, 5000), wpps(5000, 21000, 5000)}, {wpps(3300, 11000, 2000)}};
+    const std::array<std::uint8_t, 7> pdps{0, 15, 27, 45, 60, 65, 100};
+    const std::array<std::uint8_t, 5> heards{0, 0x30, 0x31, 0x32, 0x33};
+    std::string out;
+    char line[160];
+    for (const auto& fx : fixed)
+        for (const auto& pp : progs) {
+            std::vector<std::uint32_t> w = fx;
+            w.insert(w.end(), pp.begin(), pp.end());
+            if (w.size() > 7) continue;
+            std::array<std::uint8_t, 28> p{};
+            for (std::size_t n = 0; n < w.size(); ++n) for (int b = 0; b < 4; ++b) p[4 * n + b] = std::uint8_t(w[n] >> (8 * b));
+            pd::SourceCaps c;
+            pd::decode_source_caps(c, std::uint16_t(0x01A1 | w.size() << 12), std::span<const std::uint8_t>(p.data(), 4 * w.size()), 1);
+            std::string words;
+            for (std::size_t n = 0; n < w.size(); ++n) { std::snprintf(line, sizeof line, "%s%08X", n ? "," : "", unsigned(w[n])); words += line; }
+            for (const std::uint8_t pdp : pdps)
+                for (const bool c5 : {false, true})
+                    for (const std::uint8_t h : heards) {
+                        CapsIn in{&c, nullptr, pdp, 0, c5};
+                        if (h) in.rev = rev(h >> 4, h & 15);
+                        const CapsRules r = caps_rules(in);
+                        std::snprintf(line, sizeof line, "\t%u\t%d\t%u\t%d\t%u\t%u\t%d\t%u\t%u\t%d\n", unsigned(pdp), int(c5), unsigned(h),
+                                      int(r.f[0].bits), unsigned(r.f[0].a), unsigned(r.f[0].b), int(r.f[2].bits), unsigned(r.f[2].a),
+                                      unsigned(r.f[2].b), int(r.f[2].skip == Skip::NoPps));
+                        out += words + line;
+                    }
+        }
+    if (std::getenv("K2_WRITE_CAPS_FIXTURE")) { FILE* f = std::fopen(path.c_str(), "wb"); CHECK_COND(f); if (f) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); } return; }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    CHECK_COND(f);
+    std::string have;
+    if (f) { char buf[4096]; std::size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) have.append(buf, n); std::fclose(f); }
+    CHECK_COND(have == out);   // a rule moved: rewrite the fixture (K2_WRITE_CAPS_FIXTURE=1); k2proto.js pdSpecCapsRules follows
+}
+
 void caps_rules_bench() {
     // UGREEN X865 (2026-11-28 list, SCEDB PDP 65 W): fixed 5/9/15/20 V 3 A, PPS 5-11 V and 5-21 V 3 A, SPR AVS 0xE004B12C.
     const auto ug = spr({wf(5000, 3000, 1u << 26), wf(9000, 3000), wf(15000, 3000), wf(20000, 3000), wpps(5000, 11000, 3000),
@@ -866,7 +915,7 @@ void pdo_order_by_revision() {
     CHECK_EQ(o.bits, kOrdDup);
     CHECK_EQ(int(order_verdict(o, pd::Revision{})), F);   // R2.0 6.4.1: a Shall of every revision
     CHECK_EQ(int(order_verdict(o, rev(3, 1))), F);
-    CHECK_EQ(ov(kOrdEpr, 0), N); CHECK_EQ(ov(kOrdEpr, 0x30), N); CHECK_EQ(ov(kOrdEpr, 0x31), F);
+    CHECK_EQ(ov(kOrdEpr, 0), F); CHECK_EQ(ov(kOrdEpr, 0x30), N); CHECK_EQ(ov(kOrdEpr, 0x31), F);
     CHECK_EQ(ov(kOrdAvsPps, 0x31), N); CHECK_EQ(ov(kOrdAvsPps, 0x32), F);
     CHECK_EQ(ov(kOrdFirst | kOrdAvsPps, 0), F);
     CHECK_EQ(ov(0, 0x32), int(Verdict::Pass));
@@ -918,6 +967,7 @@ void word_verdict_fixture() {
 int main() {
     caps_split_fixture();
     word_verdict_fixture();
+    caps_lists_fixture();
     caps_rules_by_revision();
     pdo_order_by_revision();
     caps_rules_cable3a();

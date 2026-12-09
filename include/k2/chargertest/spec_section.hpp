@@ -218,8 +218,9 @@ constexpr void to_detail_tail_wire(const Result& r, std::array<std::uint8_t, kDe
 namespace detail {
 // The word checks (the PDO order and the caps rules, last in kOrder) judged again once their detail is in.
 constexpr void rejudge_words(Result& r) {
-    const std::uint8_t heard = r.cells[kCellsV2 - 1].b;   // the PdoOrder cell
-    for (std::size_t i = kCellsV1; i < kCells; ++i) rejudge(kOrder[i], r.cells[i], heard);
+    const Cell& o = r.cells[kCellsV2 - 1];   // the PdoOrder cell: unmeasured, the revision is not known and the cells stay as kept
+    if (!o.measured() || !o.detailed()) return;
+    for (std::size_t i = kCellsV1; i < kCells; ++i) rejudge(kOrder[i], r.cells[i], o.b);
 }
 }  // namespace detail
 constexpr bool from_detail_wire(const std::uint8_t* w, std::size_t n, Result& r) {

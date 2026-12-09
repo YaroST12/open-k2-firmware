@@ -180,12 +180,12 @@ inline constexpr std::int32_t kOrdEpr = 32;     // EPR list: the SPR part not ze
 struct OrdWord { std::uint8_t bit, rev; };
 inline constexpr std::array kOrdWords{OrdWord{kOrdFirst, 0x20}, OrdWord{kOrdType, 0x20}, OrdWord{kOrdVolt, 0x20}, OrdWord{kOrdDup, 0x20},
                                       OrdWord{kOrdEpr, 0x31}, OrdWord{kOrdAvsPps, 0x32}};
-// The order bits that fail at the revision heard (major << 4 | minor; 0 = no Revision answer: the R2.0 / R3.0 rules, which every PD
-// source owes, still fail).
+// The order bits that fail at the revision heard (major << 4 | minor; 0 = no Revision answer: the rules up to R3.1 still fail, as
+// before the tables: an EPR list's own layout is an R3.1 source's at least).
 constexpr std::int32_t order_fail_bits(std::uint8_t heard) {
     std::int32_t m = 0;
     for (const OrdWord& w : kOrdWords)
-        if (w.rev <= (heard ? heard : 0x30)) m |= w.bit;
+        if (w.rev <= (heard ? heard : 0x31)) m |= w.bit;
     return m;
 }
 constexpr std::uint8_t order_rev(std::int32_t bit) {
