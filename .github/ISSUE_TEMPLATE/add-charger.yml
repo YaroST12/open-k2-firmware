@@ -24,6 +24,7 @@ body:
     id: model
     attributes:
       label: Model name
+      description: "Include the wattage: EnerFill FH22 2C1A 140W"
     validations:
       required: true
   - type: input
@@ -36,7 +37,7 @@ body:
     id: ports
     attributes:
       label: Ports
-      placeholder: "2 USB-C + 1 USB-A = 2C1A"
+      description: "Port counts: 2 USB-C + 1 USB-A = 2C1A"
     validations:
       required: true
   - type: input
