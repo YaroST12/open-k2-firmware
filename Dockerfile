@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-FROM debian:trixie-slim
+# Base pinned by digest so CI and local builds start from the same image (debian:trixie-slim of 2026-10-27).
+# Bump it on purpose: docker pull debian:trixie-slim, then copy its RepoDigest here.
+FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4
 
 # Install minimal toolchain: ARM GCC 14 (C++23), Newlib, libstdc++, Make, Python3, HIDAPI and
 # zopfli (the dashboard's gzip stream, tools/embed_web.py).
