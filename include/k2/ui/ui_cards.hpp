@@ -33,6 +33,9 @@ unsigned cards_spec_unverified(const std::uint8_t *wire);   // checks left unver
 // `spec_wire` null = the card has no PD Spec section.
 void cards_tail_icons(const report_card::Card &c, const std::uint8_t *spec_wire, std::uint8_t (&icon)[2]);
 void cards_tally_note_text(const report_card::Card &c, const unsigned (*spec)[3], StrBuf<32> &out);   // spec: pass, fail, skip or null
+// The PD SPEC section's seen line (`seen` null: the card keeps no run file): "Seen once", "Seen 3x, last 5m ago" (a repeat this boot,
+// from the uptimes), "Seen 3x, last 2 boots ago" (">99 boots ago" past 99 or on a wrapped counter), "Full run not kept". At most 31 chars.
+void cards_seen_text(const report_card::RunSeen *seen, uint16_t now_boots, uint32_t now_uptime_s, StrBuf<32> &out);
 // One PPS/AVS range, without its algorithm label: "3.3-21V" (volts from 100 mV units).
 void cards_range_text(const report_card::Range &r, StrBuf<32> &out);
 // Advertised current, 50 mA steps: "3A", "1.5A"; empty when unknown (0).
@@ -180,6 +183,8 @@ private:
     uint16_t spec_n_ = 0;           // the bytes of its section (the long fail counts ride in the tail)
     bool steps_clobbered_ = false;  // load_spec overwrote steps_
     bool cur_has_spec_ = false;     // the open card (grid_no_) has a PD Spec section
+    bool spec_run_ = false;         // spec_no_ keeps its run file; spec_seen_ its seen record (read with the section)
+    report_card::RunSeen spec_seen_{};
     StrBuf<24> spec_text_;          // a spec row's value text (valid until the next row callback)
     GridRowBuf grid_buf_{};
     kit::ResultGrid grid_;

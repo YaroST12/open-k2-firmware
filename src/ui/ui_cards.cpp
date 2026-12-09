@@ -35,6 +35,7 @@ inline void put_amps(StrBufBase &s, unsigned ma) { pg::put_exact_unit(s, (ma / 1
 
 // The open card: a 36 px head, then the verdict grid from kDY (cards_grid) down to the footer.
 constexpr int16_t kDY = 60;
+constexpr int16_t kSeenH = 14;   // the PD SPEC section's seen line (font 12) between the head and its grid
 
 struct Sel { bool range; unsigned idx; };       // range: index into Card::range, else the ct::Group number
 
@@ -241,6 +242,24 @@ static void test_tally(const rc::Card &c, unsigned (&n)[2]) {
     const tone::Counts t = tone::counts(c);
     n[0] = unsigned(t.pass) + unsigned(t.partial);   // a caution passed its level
     n[1] = n[0] + unsigned(t.fail);
+}
+
+void cards_seen_text(const rc::RunSeen *seen, uint16_t now_boots, uint32_t now_uptime_s, StrBuf<32> &out) {
+    if (!seen) { out.put(K2_P("Full run not kept")); return; }
+    if (seen->times <= 1) { out.put(K2_P("Seen once")); return; }
+    out.put(K2_P("Seen ")).put_u32(seen->times).put(K2_P("x, last "));
+    const uint16_t boots = static_cast<uint16_t>(now_boots - seen->boots);
+    if (boots == 0) {   // this boot: the age from the uptimes (a stamp ahead of now reads as fresh)
+        const uint32_t s = now_uptime_s > seen->uptime_s ? now_uptime_s - seen->uptime_s : 0;
+        if (s < 60) out.put(K2_P("<1m"));
+        else if (s < 3600) out.put_u32(s / 60).put_char('m');
+        else out.put_u32(s / 3600).put_char('h');
+        out.put(K2_P(" ago"));
+    } else if (boots > 99) {
+        out.put(K2_P(">99 boots ago"));
+    } else {
+        out.put_u32(boots).put(boots == 1 ? K2_P(" boot ago") : K2_P(" boots ago"));
+    }
 }
 
 void cards_tally_note_text(const rc::Card &c, const unsigned (*spec)[3], StrBuf<32> &out) {
@@ -1298,6 +1317,7 @@ bool CardsPage::load_spec(uint16_t no) {
     if (!specsec::wire_valid(spec_w(), n)) return false;
     spec_n_ = std::uint16_t(n);
     spec_no_ = no;
+    spec_run_ = rc::hw::run_seen(no, spec_seen_);
     return true;
 }
 
@@ -1334,7 +1354,11 @@ void CardsPage::paint_spec() {
     if (n[1]) sub.put_char(' ').put_u32(n[1]).put_char('F');
     if (n[2]) sub.put_char(' ').put_u32(n[2]).put_char('S');
     paint_head(to_kit(spec_tone(cur_, cards_has_test(cur_), n)), t.view(), sub.view(), true, false);
-    grid_.init(c, kDY, kFooterY, &CardsPage::spec_row_fn, this);   // every row dirty: the body was cleared
+    StrBuf<32> seen;   // a fixed third head line on every card's section (static layout), the grid under it
+    const rc::Context now = rc::hw::context();
+    cards_seen_text(spec_no_ && spec_run_ ? &spec_seen_ : nullptr, std::uint16_t(now.boots), now.uptime_s, seen);
+    put_line(c, kLabelFont, 8, kDY - 2, c.w - 16, seen.view(), kDim, kBg);
+    grid_.init(c, kDY + kSeenH, kFooterY, &CardsPage::spec_row_fn, this);   // every row dirty: the body was cleared
     grid_.pin_heading(true);
     paint_grid();
 }

@@ -195,6 +195,7 @@ public:
     size_t pdspec_read(uint16_t off, std::span<uint8_t> out);
     uint16_t pdspec_saved_len(uint16_t no);                                   // the run file of card no (0 = the newest section's card)
     size_t pdspec_saved_read(uint16_t no, uint16_t off, std::span<uint8_t> out);
+    remote::PdSpecSeen pdspec_seen(uint16_t no);                             // op 5: the seen record of that run, the K2's now
     // ---- end PD Spec Check ----
     // Cmd::LoopProbe: the last loop probe result file (k2/loopprobe/loop_probe_hw.hpp); read only, the probe starts on the K2.
     uint16_t loopprobe_len();

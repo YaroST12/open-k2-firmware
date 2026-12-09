@@ -1699,6 +1699,14 @@ size_t Remote::pdspec_saved_read(uint16_t no, uint16_t off, std::span<uint8_t> o
     no = saved_no(no);
     return no ? report_card::hw::run_read(no, off, out) : 0;
 }
+remote::PdSpecSeen Remote::pdspec_seen(uint16_t no) {
+    const report_card::Context cx = report_card::hw::context();
+    remote::PdSpecSeen s{.now_boots = static_cast<uint16_t>(cx.boots), .now_uptime_s = cx.uptime_s};
+    report_card::RunSeen r;
+    s.no = saved_no(no);
+    if (s.no && report_card::hw::run_seen(s.no, r)) { s.times = r.times; s.boots = r.boots; s.uptime_s = r.uptime_s; }
+    return s;
+}
 #else
 // K2_PDSPEC=0: the dispatcher answers the command UnknownCmd and never calls these; they only satisfy the backend concept.
 remote::PdSpecInfo Remote::pdspec_info() { return {}; }
@@ -1707,6 +1715,7 @@ void Remote::pdspec_stop() {}
 size_t Remote::pdspec_read(uint16_t, std::span<uint8_t>) { return 0; }
 uint16_t Remote::pdspec_saved_len(uint16_t) { return 0; }
 size_t Remote::pdspec_saved_read(uint16_t, uint16_t, std::span<uint8_t>) { return 0; }
+remote::PdSpecSeen Remote::pdspec_seen(uint16_t) { return {}; }
 #endif
 // ---- end PD Spec Check ----
 
