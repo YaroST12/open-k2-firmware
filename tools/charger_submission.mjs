@@ -142,7 +142,7 @@ export function checkPhoto(buf) {
 
 // Another file the dashboard saves, attached by mistake (issue #4: the charger test's run file): one line that says which and what to
 // attach instead, not an "unknown key" per field. null for anything shaped like a charger file (format or lists): validate() says the rest.
-const PUBLISH_HOW = "open the card in the Charger library (or the finished run on the Charger test page) and press Publish: it saves the charger file to paste here.";
+const PUBLISH_HOW = "open the card in the Charger library (or the finished run on the Charger test page) and press Publish: it copies the charger file and opens this form.";
 const NOT_JSON = "This is not a charger file (not JSON): " + PUBLISH_HOW;
 export function wrongFile(sub) {
   if (!sub || typeof sub !== "object" || Array.isArray(sub)) return "This is not a charger file: " + PUBLISH_HOW;
@@ -288,7 +288,7 @@ function setupText(m) {
 export function previewBody(c) {
   if (!c.ok) {
     return MARK + "error -->\n**The charger file cannot be published.**\n\n" + c.errors.slice(0, 20).map((e) => "- " + code(e, 300)).join("\n") +
-      (c.wrong ? "\n\nEdit the issue to replace the file." : "\n\nAttach a file saved by the dashboard's Publish button (edit the issue to replace it).");
+      (c.wrong ? "\n\nEdit the issue to replace the file." : "\n\nPublish on the dashboard copies the charger file: paste it into the Charger file box (edit the issue to replace it).");
   }
   const row = c.row, e0 = c.sub.lists[0], m = (c.facts && c.facts.meta) || {};
   const opt = (v, n) => (v ? code(v, n) : "none");

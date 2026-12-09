@@ -544,7 +544,7 @@ test("another file the dashboard saves: one line that names it, no unknown-key l
     assert.match(c.errors[0], re);
     const body = S.previewBody(c);
     assert.doesNotMatch(body, /unknown key/);
-    assert.doesNotMatch(body, /Attach a file saved by/);
+    assert.doesNotMatch(body, /Publish on the dashboard copies/);
   }
   // the form's own errors still follow the file's line
   const facts = S.formFacts(S.parseForm(""));
@@ -578,7 +578,7 @@ test("issue #4 replayed: the old form layout with the run file attached gets the
   assert.equal(out.preview, false);
   const c = said(w)[0];
   assert.match(c, /charger test's run log \(Save run log\)/);
-  assert.doesNotMatch(c, /unknown key|required|Attach a file saved by/);
+  assert.doesNotMatch(c, /unknown key|required|Publish on the dashboard copies/);
   assert.equal((c.match(/^- /gm) || []).length, 1, c);
 });
 
@@ -615,5 +615,5 @@ test("the packed file in the form's field (Publish's link): previewed as pasted;
   out = await S.run(Object.assign(w, { mode: "preview", event: { action: "opened", issue: issue(form(pack.slice(0, -40))), sender: { login: "a" } } }));
   assert.equal(out.preview, false);
   assert.match(said(w)[0], /packed charger file in the form is cut or damaged/);
-  assert.doesNotMatch(said(w)[0], /Attach a file saved by/);
+  assert.doesNotMatch(said(w)[0], /Publish on the dashboard copies/);
 });

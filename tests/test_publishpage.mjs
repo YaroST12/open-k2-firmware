@@ -214,3 +214,29 @@ test("the Charger test page's Publish with the K2 disconnected says so", { skip,
   await ev("document.getElementById('ct-publish').click()");
   await page.until("/Not connected: connect the K2/.test(document.getElementById('m-ct').textContent)", 4000, "said");
 });
+
+// What Publish hands over is what the bot accepts: the copied file (or the packed link) and the prefilled fields, typed or not.
+test("end to end: the copied file and the prefilled form pass the bot's checks, with and without a typed setup", { skip, timeout: 60000 }, async () => {
+  const S = await import("../tools/charger_submission.mjs");
+  const { mkdtempSync } = await import("node:fs"), os = await import("node:os");
+  const root = mkdtempSync(path.join(os.tmpdir(), "k2pub-"));
+  for (const typed of [true, false]) {
+    await page.goto(srv.url + "?e2e=" + typed + "#cards");
+    await page.until("!!window.__pub", 5000, "the page");
+    await pick(3);
+    const put = (id, v) => ev("(function (e) { e.value = " + JSON.stringify(v) + "; e.dispatchEvent(new Event('input', { bubbles: true })); })(document.getElementById('" + id + "'))");
+    if (typed) { await put("cd-port", "C1"); await put("cd-other", "no"); await put("cd-cable", "Baseus 240W"); }
+    await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
+    await page.until("__pub.copied.length === 1 && __pub.opened.length === 1", 8000, "the copy and the issue");
+    const u = new URL(await ev("__pub.opened[0]")), q = (k) => u.searchParams.get(k) || "";
+    // the user fills what the form requires and the dashboard could not know; required setup fields when nothing was typed
+    const v = { file: q("file") || await ev("__pub.copied[0]"), brand: "Baseus", model: "FH22", ports: "1C", port: q("port") || "C1",
+                other_ports: q("other_ports") || "No", other_ports_what: q("other_ports_what"), cable_used: q("cable_used"), notes: q("notes") };
+    const body = S.FORM.map(([id, label]) => "### " + label + "\n\n" + (v[id] || "_No response_")).join("\n\n");
+    const form = S.parseForm(body), buf = S.pasted(form.fields.file);
+    const c = S.check(buf, root, S.formFacts(form));
+    assert.equal(c.ok, true, (typed ? "typed: " : "nothing typed: ") + JSON.stringify(c.errors));
+    assert.equal(c.sub.lists[0].meta.port, "C1");
+    if (typed) assert.equal(c.sub.lists[0].meta.cable_used, "Baseus 240W");
+  }
+});

@@ -404,10 +404,12 @@ test("packed file: both published chargers round-trip, the link takes it only un
   const notJson = F.PACK_HEAD + "\n" + zlib.deflateRawSync(Buffer.from("hello")).toString("base64url");
   for (const bad of [big.slice(0, big.length - 10), big.slice(0, -3) + "!!!", F.PACK_HEAD + "\n", F.PACK_HEAD + "\nAAAA", notJson])
     assert.throws(() => S.pasted(bad), /packed charger file in the form is cut or damaged/, JSON.stringify(bad.slice(-20)));
-  // notes cut to fit, said
-  const n = F.issueLink("o/r", G.export[0].entry, { notes: "\u{e9}".repeat(2000) }, null);
+  // long notes stay out of the link (the file holds them), said
+  const n = F.issueLink("o/r", G.export[0].entry, { port: "C1", notes: "\u{e9}".repeat(2000) }, null);
   assert.equal(n.cut, true);
   assert.ok(n.url.length <= F.URL_MAX);
+  assert.equal(new URL(n.url).searchParams.get("notes"), null);
+  assert.equal(new URL(n.url).searchParams.get("port"), "C1");
 });
 
 test("charger_export.mjs writes the flags as the page reads them, names the folder, refuses a bad flag", () => {

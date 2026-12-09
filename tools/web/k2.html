@@ -11337,11 +11337,12 @@ var K2ChargerFile = (function () {
   // share one budget (curl: URL + Cookie ~6945 B; with Chrome's headers and no cookie: 6412 B; longer: 500, from 8 KB: 414). A logged-in
   // session's Cookie header is allowed 1200 B (not verified logged in), plus 400 B margin.
   var URL_MAX = 4800;
-  // {url, packed, cut}: the link with the packed file in it when it fits URL_MAX, else without it (the user pastes); notes cut to fit.
+  // {url, packed, cut}: the link with the packed file in it when it fits URL_MAX, else without it (the user pastes). Long notes stay
+  // out of the link (cut: true): a cut note would differ from the file's, and a blank field takes the file's.
   function issueLink(repo, entry, fields, pack) {
     var f = Object.assign({}, fields || {}), cut = false;
     if (pack) { var u = issueUrl(repo, entry, Object.assign({}, f, { file: pack })); if (u.length <= URL_MAX) return { url: u, packed: true, cut: false }; }
-    while (f.notes && issueUrl(repo, entry, f).length > URL_MAX) { f.notes = f.notes.slice(0, Math.floor(f.notes.length * 0.8)); cut = true; }
+    if (f.notes && issueUrl(repo, entry, f).length > URL_MAX) { delete f.notes; cut = true; }
     return { url: issueUrl(repo, entry, f), packed: false, cut: cut };
   }
   // The file packed for the form's link: a "k2-charger-file v1 deflate" line, then the raw-deflated text in base64url
@@ -12816,12 +12817,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         try { pack = typeof CompressionStream !== "undefined" ? await CF.packText(json) : null; } catch (e) { pack = null; }
         var link = CF.issueLink(CF.REPO, r.entry, fields, pack);
         K.pub = { no: K.selCard, name: name, url: CF.issueLink(CF.REPO, r.entry, fields, null).url, text: "```json\n" + json + "\n```", json: json, msg: "" };
-        // copied in every case, before the new tab takes the focus: a link GitHub refuses still leaves the text to paste
-        var copied = await pubCopy(true), said = link.cut ? " Notes cut to fit the link: finish them on the form." : "";
-        var w = window.open(link.url, "_blank");   // null when the browser blocks it: the panel keeps the link
+        // copied before the new tab takes the focus: a link GitHub refuses still leaves the text to paste (packed: no save fallback)
+        var copied = await pubCopy(true, link.packed), said = link.cut ? " The notes are in the file (too long for the link)." : "";
+        var w = window.open(link.url, "_blank");   // null when the browser blocks it: the panel keeps the link (without the file)
         if (w) w.opener = null;
-        var how = link.packed ? "The form opens with the charger file in it." :
-          copied === "copied" ? "Too long for the link: the file is copied, paste it into the Charger file box." : K.pub.msg;
+        var how = link.packed && w ? "The form opens with the charger file in it." :
+          !w && copied === "copied" ? "Pop-up blocked: OPEN ISSUE, then paste the copied file into the Charger file box." :
+          copied === "copied" ? "Too long for the link: the file is copied, paste it into the Charger file box." :
+          K.pub.msg || "Copy blocked by the browser: COPY FILE, then paste it into the Charger file box.";
         K.pub.msg = how + said;
         return how + said;      } },
     cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?") + " (this list; the charger goes with its last)"; },
@@ -13259,10 +13262,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var PASTE_MAX = 60000;
   // Publish's text on the clipboard (a fenced json block for the Charger file box); over PASTE_MAX or when the clipboard refuses, the
   // .json is saved instead and the panel says so (user 2026-12-09: no download by default). quiet: Publish says the outcome itself.
-  async function pubCopy(quiet) {
+  async function pubCopy(quiet, noSave) {
     var p = K.pub, say = function (m) { p.msg = m; if (!quiet) kitPaint(); };
     if (!p) return "";
     var save = function (why) {
+      if (noSave) return "";
       var a = el("a");
       a.href = URL.createObjectURL(new Blob([p.json + "\n"], { type: "application/json" })); a.download = p.name;
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);

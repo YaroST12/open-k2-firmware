@@ -1,7 +1,8 @@
-# A charger tested on a K2, for the site's /chargers/ page. The dashboard's Publish button saves the file and opens this form;
+# A charger tested on a K2, for the site's /chargers/ page. The dashboard's Publish button copies the file and opens this form;
 # .github/workflows/charger-submission.yml checks it and comments a preview; a maintainer's "approved" label publishes it.
 # tools/charger_submission.mjs reads the fields by their labels (FORM there): rename a label in both places. Publish prefills the fields
-# by id from what the user typed (chargerfile.js issueUrl); Port tested and Other ports may stay blank when the file holds them.
+# by id from what the user typed (chargerfile.js issueUrl) and copies the file (or packs it into the link); a blank setup field there
+# takes the file's own.
 name: Add charger
 description: Publish a charger you tested on a K2 to the chargers page.
 title: "Add charger: "
@@ -49,7 +50,7 @@ body:
     attributes:
       label: Port tested
     validations:
-      required: false
+      required: true
   - type: dropdown
     id: other_ports
     attributes:
@@ -58,7 +59,7 @@ body:
         - "No"
         - "Yes"
     validations:
-      required: false
+      required: true
   - type: input
     id: other_ports_what
     attributes:

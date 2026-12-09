@@ -535,11 +535,12 @@ var K2ChargerFile = (function () {
   // share one budget (curl: URL + Cookie ~6945 B; with Chrome's headers and no cookie: 6412 B; longer: 500, from 8 KB: 414). A logged-in
   // session's Cookie header is allowed 1200 B (not verified logged in), plus 400 B margin.
   var URL_MAX = 4800;
-  // {url, packed, cut}: the link with the packed file in it when it fits URL_MAX, else without it (the user pastes); notes cut to fit.
+  // {url, packed, cut}: the link with the packed file in it when it fits URL_MAX, else without it (the user pastes). Long notes stay
+  // out of the link (cut: true): a cut note would differ from the file's, and a blank field takes the file's.
   function issueLink(repo, entry, fields, pack) {
     var f = Object.assign({}, fields || {}), cut = false;
     if (pack) { var u = issueUrl(repo, entry, Object.assign({}, f, { file: pack })); if (u.length <= URL_MAX) return { url: u, packed: true, cut: false }; }
-    while (f.notes && issueUrl(repo, entry, f).length > URL_MAX) { f.notes = f.notes.slice(0, Math.floor(f.notes.length * 0.8)); cut = true; }
+    if (f.notes && issueUrl(repo, entry, f).length > URL_MAX) { delete f.notes; cut = true; }
     return { url: issueUrl(repo, entry, f), packed: false, cut: cut };
   }
   // The file packed for the form's link: a "k2-charger-file v1 deflate" line, then the raw-deflated text in base64url
