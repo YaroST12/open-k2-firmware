@@ -6957,11 +6957,18 @@ static void test_then_pd_spec_chains_after_a_complete_deep_run() {
         CHECK_EQ(ui.pd_spec().status(t).chained, 1);
         CHECK_EQ(ui.menu() == Menu::PdSpec, true);
         CHECK_EQ(ui.page() == Page::ChargerTest, true);   // the Results stay under it
+        for (int i = 0; i < 100 && !ui.pd_spec().running(); i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().running(), true);   // a run, not a wait or a list hold
+        CHECK_EQ(ui.pd_spec_page() != nullptr && ui.pd_spec_page()->stage() == PdSpecPage::Stage::Running, true);
         press(ui, Button::Back, t);   // Stop: PD Spec only
         for (int i = 0; i < 50 && ui.pd_spec().active(); i++, t += 100) ui.tick(t);
         CHECK_EQ(ui.pd_spec().active(), false);
-        if (ui.menu() == Menu::PdSpec) press(ui, Button::Back, t + 100);   // a second Back leaves the page
-        for (int i = 0; i < 5; i++, t += 100) ui.tick(t + 200);
+        // the page's own Back path: the stopped run's Results, Review, then the page closes
+        CHECK_EQ(ui.pd_spec_page() != nullptr && ui.pd_spec_page()->stage() == PdSpecPage::Stage::Results, true);
+        for (int i = 0; i < 2; i++) {
+            press(ui, Button::Back, t); t += 100;
+            for (int k = 0; k < 5; k++, t += 100) ui.tick(t);
+        }
         CHECK_EQ(ui.menu() == Menu::Count, true);
         CHECK_EQ(ui.page() == Page::ChargerTest, true);
         CHECK_EQ(ui.charger_test_view().card_no, v.card_no);   // the charger test's card stays
