@@ -160,7 +160,33 @@ void long_counts_past_the_room_saturate() {
 
 }  // namespace
 
+// A stored run follows the rule tables (docs/PD_SPEC_RULES.md): its caps cells are judged again from their bits and the revision the
+// PdoOrder cell heard. "needs #" (fixed current) was an R3.2 rule when the run was kept, a note on an R3.1 source; it is an R2.0 rule now.
+void a_stored_caps_cell_is_judged_again() {
+    using namespace k2::specsec;
+    for (const std::uint8_t heard : {std::uint8_t{0x31}, std::uint8_t{0}}) {
+        ToolResult r;
+        r.end = End::Done;
+        Cell& o = r.cells[tool_index(C::PdoOrder)];
+        o = make_cell(sc::Verdict::Pass, sc::Skip::None, 0, 0);
+        o.n = 1; o.b = heard;
+        Cell& f = r.cells[tool_index(C::PdpFixed)];
+        f = make_cell(sc::Verdict::Unverified, sc::Skip::None, 0, 2);
+        f.n = 1; f.lo = 0x100 | 65; f.hi = sc::kCapsNote;
+        ToolWire w{};
+        const std::size_t n = to_wire(r, w);
+        ToolResult back;
+        CHECK_COND(from_wire(w.data(), n, back));
+        const Cell& g = back.cells[tool_index(C::PdpFixed)];
+        CHECK_EQ(int(g.verdict()), int(heard ? sc::Verdict::Fail : sc::Verdict::Unverified));
+        CHECK_EQ(int(g.fails), heard ? 1 : 0);
+        CHECK_EQ(int(back.tally().fail), heard ? 1 : 0);
+        CHECK_EQ(int(back.cells[tool_index(C::PdoOrder)].verdict()), int(sc::Verdict::Pass));
+    }
+}
+
 int main() {
+    a_stored_caps_cell_is_judged_again();
     order_covers_every_check_once();
     groups_follow_the_order();
     cells_come_from_the_aggregates();

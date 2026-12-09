@@ -992,7 +992,7 @@ CapsRules Engine::caps_rules_now() {
     in.skedb = env_->caps_after_skedb();
     in.sce_lost = sce_tried_ && !env_->sce_heard();
     for (std::size_t i = 0; i < kCapsChecks; ++i)
-        in.sel[i] = static_cast<std::uint8_t>(caps_sel_bits(static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i), mask_));
+        in.sel[i] = static_cast<std::uint16_t>(caps_sel_bits(static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i), mask_));
     return caps_rules(in);
 }
 

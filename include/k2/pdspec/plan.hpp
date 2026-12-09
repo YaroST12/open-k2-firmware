@@ -268,11 +268,11 @@ inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = n
     return r.valid && (r.rev_major > (code >> 4) || (r.rev_major == (code >> 4) && r.rev_minor >= (code & 15)));
 }
 constexpr bool rev_32(const pd::Revision& r) { return rev_at_least(r, 0x32); }
-// The check's measurement: the bits, hi = the bits that stay a note (kOrdAvsPps without a reported R3.2), a = the PDO, b = the
-// Revision the source reported (major << 4 | minor; 0 = no answer).
+// The check's measurement: the bits, hi = the bits that stay a note at the Revision heard (kOrdWords), a = the PDO, b = the Revision
+// the source reported (major << 4 | minor; 0 = no answer).
 inline Meas order_meas(const Order& o, const pd::Revision& r) {
     const auto code = static_cast<std::uint8_t>(r.valid ? (r.rev_major << 4 | (r.rev_minor & 15)) : 0);
-    return {o.bits, 0, 0, rev_32(r) ? 0 : kOrdAvsPps, o.pos, code};
+    return {o.bits, 0, 0, o.bits & ~order_fail_bits(code), o.pos, code};
 }
 
 // ---- the caps power rules (Check::PdpFixed .. PdpEpr; out of line in caps_rules.cpp) --------------------------------------------
@@ -295,7 +295,7 @@ struct CapsIn {
     bool cable_epr = false;
     // Per-check selected finding bits (default: all bits). Unselected bits are ignored inside caps_rules() so f.a/f.b never latch
     // from a masked-out lower bit.
-    std::array<std::uint8_t, kCapsChecks> sel = {0xFF, 0xFF, 0xFF, 0xFF};
+    std::array<std::uint16_t, kCapsChecks> sel = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
 };
 // One rule family's finding: the kCapsWords bits, the PDO the first one names (0 = none: a missing PDO) and the value it wants
 // (kCapsWords unit); skip != None = the family does not apply (no AVS, no PPS, no EPR list).

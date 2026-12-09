@@ -245,10 +245,13 @@ constexpr Cell get_cell(const std::uint8_t* w, std::size_t i) {
     c.a = w[p + 10]; c.b = w[p + 11];
     return c;
 }
-// The cell of a record of `n` bytes as a Cell holds it: a count past 255 saturates.
+// The cell of a record of `n` bytes as a Cell holds it: a count past 255 saturates; a caps cell judged again at the revision the PdoOrder
+// cell (the first) heard, so a stored run follows the rule tables (rejudge).
 constexpr Cell get_cell(const std::uint8_t* w, std::size_t n, std::size_t i) {
+    static_assert(kToolOrder[0] == C::PdoOrder, "the first cell's b is the revision heard");
     Cell c = get_cell(w, i);
     if (get_fails_hi(w, n, i)) c.fails = 255;
+    if (i < kToolCaps) rejudge(kToolOrder[i], c, w[3 + 11]);
     return c;
 }
 // The cell's true fail count of a record of `n` bytes (a version 1 or 2 record has the byte only).
