@@ -4913,9 +4913,27 @@ static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
         CHECK_EQ(rw7->sum.worst_err, -740);
         CHECK_EQ(rw7->sum.worst_mv, 13040u);
         CHECK_EQ(rw7->sum.out_of_band, true);
+        CHECK_EQ(rw7->sum.track_err_mv, 740u);   // the chip grades the glitch as tracking error
     }
     for (const auto& s : r.steps())
         if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason == ct::Reason::Folded, false);
+    // (a'') the withdrawn glitch, then the FH22 fold at 20.0 V: the later finding is located again (not the 13.04 V one)
+    Fake k;
+    k.pd_vbus_fn = [](unsigned mv) { return mv == 13040 ? 12300 : mv >= 20000 ? 19420 : int(mv) - 150; };
+    ct::Runner rk(k);
+    CHECK_EQ(rk.start(k.caps, o, k.in, true), ct::Reason::None);
+    k.tick(rk, 900000);
+    CHECK_EQ(rk.state(), ct::State::Done);
+    const auto* kw7 = rk.sweep_view().find(uint8_t(A::Pps), 7, false);
+    CHECK_EQ(kw7 != nullptr, true);
+    if (kw7) {
+        CHECK_EQ(kw7->sum.fold_located, true);
+        CHECK_EQ(kw7->sum.fold_ok_mv, 19980u);
+        CHECK_EQ(kw7->sum.fold_from_mv, 20000u);
+        CHECK_EQ(kw7->sum.fold_mv, 19420u);
+    }
+    for (const auto& s : rk.steps())
+        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
     // (a') the same fall staying down (every request from 13.04 V reads 12300 mV): located to the 20 mV pair
     Fake h;
     h.pd_vbus_fn = [](unsigned mv) { return mv >= 13040 ? 12300 : int(mv) - 150; };

@@ -175,7 +175,7 @@ struct Summary {
     uint16_t points = 0;      // points recorded
     uint16_t peak_mv = 0;     // the highest delivered VBUS (0 = none)
     uint16_t peak_at_mv = 0;  // the setpoint it was delivered at
-    uint16_t fold_mv = 0;     // 0 = no fold (pd::track_step); else the lowest level from that point on
+    uint16_t fold_mv = 0;     // 0 = no fold (pd::TrackScan, a finding that stands); else the lowest level from that point on
     uint16_t fold_from_mv = 0;   // the setpoint of the first point the rule names ("folds back ... from")
     uint16_t fold_ok_mv = 0;     // the last setpoint that still tracked (0 = the one a cell before fold_from_mv); a located fold's is exact
     bool fold_located = false;   // fold_ok_mv / fold_from_mv were located by Refiner (View::apdo keeps them through the merge)
@@ -230,7 +230,7 @@ size_t format_point(unsigned set_mv, int measured_mv, std::span<char> out);
 // A finding between two points (a fold or a break at a coarse step) located to the PPS quantum: re-request the last point that
 // tracked, then step up at 100 mV and again at 20 mV (PPS; AVS stops at its 100 mV granularity) until the finding sits between
 // two neighbours. Pure and stepwise - the caller makes each Request next() names and feeds the settled level back; the Runner
-// does that once per APDO range (bounded: ~10 Requests). Done with found = false when the re-requested point no longer tracks
+// does that once per finding (bounded: ~10 Requests each; a finding the scan withdraws lets a later one be located). Done with found = false when the re-requested point no longer tracks
 // (the output latched: nothing to locate) or the first finding was not a fall.
 class Refiner {
 public:

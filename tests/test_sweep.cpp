@@ -249,6 +249,10 @@ static void test_a_small_dip_is_not_a_fold() {
     CHECK_EQ(sw::summarize(dip, 5000).fold_from_mv, 5200u);
     std::vector<int16_t> back{0, 0, -151, 0, 0};       // the same fall, then tracking again: withdrawn, no fold
     CHECK_EQ(sw::summarize(back, 5000).fold_mv, 0u);
+    // a withdrawn dip, then a fold that stays down: the onset is the later one, and the dip counts as tracking error
+    const auto later = sw::summarize(std::vector<int16_t>{0, 0, -200, 0, 0, 0, -400, -400}, 5000);
+    CHECK_EQ(later.fold_from_mv, 5600u); CHECK_EQ(later.fold_ok_mv, 5500u); CHECK_EQ(later.fold_mv, 5200u);
+    CHECK_EQ(later.track_err_mv, 200u);
 }
 // A jump ahead (VBUS above the request, the output catching up) names nothing: only a source that falls behind is a finding,
 // and at 100 mV steps that is always a fold.

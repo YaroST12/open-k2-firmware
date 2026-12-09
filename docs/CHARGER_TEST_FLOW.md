@@ -802,8 +802,9 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   (ready, not a sweep row, plateau held `kCappedPlateauMs` = 5 s, `capped()` true) ends `Capped` there instead of at the 12 s
   row timeout; the timeout path keeps the old rule.
 - **A voltage fold is a CAUTION, neither pass nor fail** (user decision 2026-11-16). A deep-sweep row whose track check
-  (`pd::TrackScan`, the same scan the PD Spec Check uses) finds a fold (a point where the output drops by more than 50 mV on
-  a move up) keeps `Verdict::Pass` and gets `Reason::Folded` ("output folds back"): the kit's partial verdict, the same
+  (`pd::TrackScan`, on the step rule the PD Spec Check's `pps_track` uses) finds a fold (a point where the output drops by more
+  than 50 mV below the previous level, or the previous request when that point overshot, on a move up, and stays behind: a
+  dip the sweep climbs back from is withdrawn) keeps `Verdict::Pass` and gets `Reason::Folded` ("output folds back"): the kit's partial verdict, the same
   tone as Capped, band word "CAUTION", never red. A real track break (offset jump) keeps its own verdict. The fold facts
   (`fold_mv` = lowest value measured from the fold on, `fold_from_mv` = the setpoint of the first folded point) read
   "folds to 19.4V above 19.9V" (the "above" is the last setpoint that still tracked, `ctsweep::format_fold`; a whole volt

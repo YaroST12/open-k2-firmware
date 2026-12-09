@@ -229,7 +229,7 @@ on a clean source. A fold between two in-window points (FH22, 19.98 V to 20.00 V
 Get_PPS_Status is asked twice per PPS pass, at the top (before the first move down) and at the end, never during the PPS timeout check.
 The sink queues it like any other message; the answer is timed from the Get_PPS_Status TX start to the PPS_Status RX edge.
 
-**Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the offset to the previous settled level is
+**Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the growth of the offset is
 `behind = (request - previous request) - (settled - base)`, the base being the previous settled level, or the previous request when the output sat above
 it (an overshoot is no level the output fell from: coming back to the request is tracking); the check measures `behind` against `min(step + 50, 150)` mV, once per pass (the
 first offender, so a plateau at a coarse step is not counted again). A *fold* is the case where the settled level itself fell by more than 50 mV below the base on a move

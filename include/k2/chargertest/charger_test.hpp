@@ -96,7 +96,7 @@ enum class Reason : uint8_t {
     PortCuts,            // pattern usb-a-no-load-auto-off: the row met a cut of the port's output (VBUS under kCutMv for a moment, back within
                          // kCutWindowMs) and its one retry met another: a skip, never a failure (the port cuts without load)
     Folded,              // user decision 2026-11-16: the deep sweep of the row's PDO found a voltage fold (pd::TrackScan: the settled level fell
-                         // by more than 50 mV while the request rose). A CAUTION on a Pass verdict - the sweep row, and the fixed rows of the
+                         // by more than 50 mV while the request rose, and stayed behind). A CAUTION on a Pass verdict - the sweep row, and the fixed rows of the
                          // same APDO at or above the first folded setpoint that read below the peak - never a fail (Summary::fold_mv)
     MiChain,             // the Xiaomi unit's chain row (is_mi_chain): detail = mi_unlock::chain_code. Pass = the 0x2717 chain finished
                          // (with or without new modes), Skip = no SVID 0x2717, no answer or a stall; nothing is requested on this row
@@ -1151,7 +1151,8 @@ private:
     uint16_t sweep_first_ K2_BSS_INIT(0), sweep_n_ K2_BSS_INIT(0);   // the row in flight: first slot in sweep_err_, cells spanned so far
     uint16_t sweep_mv_ K2_BSS_INIT(0), sweep_lo_ K2_BSS_INIT(0), sweep_hi_ K2_BSS_INIT(0);   // the Request out (a point or a step-back one) / the row's cell range
     // The row's depth plan and the points it measured (the record holds the on-grid ones only). The fold rule runs live over every point
-    // (sweep_scan_); the first finding is stepped back from once per row (sweep_ref_), the located fold goes into the row's summary.
+    // (sweep_scan_); a finding is stepped back from once (sweep_ref_; again after the scan withdraws it), the located fold goes into
+    // the row's summary.
     ctsweep::Plan sweep_plan_ K2_BSS_ZERO;
     uint16_t sweep_pts_ K2_BSS_INIT(0), sweep_prev_mv_ K2_BSS_INIT(0), sweep_prev_lv_ K2_BSS_INIT(0), sweep_resume_mv_ K2_BSS_INIT(0);
     bool sweep_refining_ K2_BSS_INIT(false), sweep_refined_ K2_BSS_INIT(false);
