@@ -152,3 +152,24 @@ test("a blocked pop-up leaves the issue link in the panel", { skip, timeout: 600
   assert.match(a.href, /issues\/new\?template=add-charger\.yml/);
   if (process.env.K2_PUB_SHOT) await page.shot(process.env.K2_PUB_SHOT);
 });
+
+// Issue #4 (2026-12-09): the Charger test page offered only Download JSON (the run file) and that went into the form. Publish there
+// publishes the run's card (the view's card_no) through the library's own Publish; no card in hand says so instead.
+test("the Charger test page publishes the run's card, or says why not", { skip, timeout: 60000 }, async () => {
+  await page.goto(srv.url + "?ct=1#test");
+  await page.until("!!window.__pub && !document.getElementById('ct-publish').disabled && !document.getElementById('c-chargertest').hidden", 10000, "Publish on the test page");
+  if (process.env.K2_PUB_SHOT) await page.shot(process.env.K2_PUB_SHOT.replace(/\.png$/, "-ctpage.png"));
+  await ev("__fake.cardNo = 0; document.getElementById('ct-publish').click()");
+  await page.until("/saved no card/.test(document.getElementById('m-ct').textContent)", 5000, "no card: said");
+  await ev("__fake.cards = [{ no: 15, name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 1, state: 'done', level: 'light' }]; __fake.cardNo = 15");
+  await ev("document.getElementById('ct-publish').click()");
+  await page.until("/Deep runs only/.test(document.getElementById('m-ct').textContent)", 5000, "a Light run: refused with the reason");
+  assert.equal(await ev("location.hash"), "#test", "stays on the page");
+  await ev("__fake.cards = [{ no: 3, name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 2, state: 'done', level: 'deep' }]; __fake.cardNo = 3");
+  await ev("document.getElementById('ct-publish').click()");
+  await page.until("__pub.downloads.length === 1 && __pub.opened.length === 1", 8000, "the download and the issue");
+  assert.match(await ev("__pub.downloads[0].name"), /-card3\.json$/);
+  assert.equal(await ev("location.hash"), "#cards");
+  await page.until("!!document.getElementById('cd-issue')", 4000, "the library's OPEN ISSUE / COPY FILE panel");
+  assert.equal(await ev("document.querySelector('#cards .k-sel, #cards [aria-selected=true]') ? document.querySelector('#cards .k-sel, #cards [aria-selected=true]').getAttribute('data-id') : null"), "3");
+});

@@ -95,6 +95,8 @@ test("a finished run: one summary, the grid stays, the results card keeps the ev
   assert.match(d.details, /Every step with its evidence \(21\)/);
   assert.match(d.summary, /pass/);
   assert.doesNotMatch(d.summary, /Run #|complete/, "the summary does not repeat the headline");
+  assert.equal(await page.eval(`${$("ct-publish")}.disabled`), false, "the results card offers Publish beside Download JSON");
+  if (process.env.K2_CT_SHOT) { await page.eval(`${$("ct-publish")}.scrollIntoView({ block: "end" })`); await page.shot(process.env.K2_CT_SHOT); }
   // Opening "Every step with its evidence" must survive subsequent poll ticks
   await page.eval(`${$("ct-results")}.querySelector("details").open = true`);
   await sleep(1300);

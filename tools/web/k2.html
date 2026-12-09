@@ -1036,6 +1036,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     <div class="row">
       <button id="ct-refresh" class="needs-link" disabled>Refresh results</button>
       <button id="ct-json" class="needs-link" disabled>Download JSON</button>
+      <button id="ct-publish" class="needs-link" disabled>Publish</button>
     </div>
     <div class="msg" id="m-ct"></div>
   </section>
@@ -14281,7 +14282,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   async function readChargerTest(full) {
     if (!S.k2 || ctBusy) return null;
     var k2 = S.k2, gen = S.gen;
-    ctBusy = true; $("ct-refresh").disabled = $("ct-json").disabled = true;
+    ctBusy = true; $("ct-refresh").disabled = $("ct-json").disabled = $("ct-publish").disabled = true;
     try {
       var r = await k2.chargerTest(full ? "results" : "status");
       if (S.gen !== gen) return null;
@@ -14291,7 +14292,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       throw e;
     } finally {
       ctBusy = false;
-      if (S.gen === gen && S.k2) $("ct-refresh").disabled = $("ct-json").disabled = false;
+      if (S.gen === gen && S.k2) $("ct-refresh").disabled = $("ct-json").disabled = $("ct-publish").disabled = false;
     }
   }
   function refreshChargerTest() {
@@ -14306,6 +14307,24 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       var blob = new Blob([JSON.stringify(r, null, 2) + "\n"], { type: "application/json" }), a = el("a");
       a.href = URL.createObjectURL(blob); a.download = "k2-charger-test-run" + r.run_id + ".json";
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    }); });
+  };
+  // Publish the run's card (the view's card_no: the card this boot's last finished run saved) through the Charger library's own
+  // Publish, so the run's page leads to the charger file rather than to its run file (issue #4 attached Download JSON's).
+  $("ct-publish").onclick = function () {
+    btnBusy("ct-publish", function () { return guarded("charger test", async function () {
+      var k2 = S.k2, gen = S.gen, say = function (m) { msg("m-ct", m, "warn"); };
+      if (!k2) return;
+      if (K.busy) return say("Busy: try Publish again when the K2's last action ends.");
+      var v = await k2.chargerTest("view", { now: false }), no = v ? v.card_no : 0;
+      if (S.gen !== gen) return;
+      if (!no) return say("This run saved no card the K2 still knows (running, not saved, or the K2 restarted): open its card in the Charger library and press Publish.");
+      K.cards = await k2.cardsList();
+      if (S.gen !== gen) return;
+      var c = K.cards.filter(function (x) { return x.no === no; })[0], why = c ? K2ChargerFile.publishError(c) : "card " + no + " is not in the Charger library";
+      if (why) return say(upFirst(why) + ".");
+      msg("m-ct", ""); K.selCard = String(no); location.hash = "#cards";
+      await kitRun("cdpublish");
     }); });
   };
 
