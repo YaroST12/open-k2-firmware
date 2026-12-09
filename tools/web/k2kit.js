@@ -557,6 +557,14 @@ var K2Kit = (function () {
   }
   function clock(s) { return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
   // The status block (k2proto decodePdSpecStatus) as one footer line and its tone.
+  // What became of a finished run on its card (status save_failed, save, seen), after the verdict line; never silent.
+  function specSaved(st, r) {
+    var caution = function (t) { return { tone: r.tone === "error" ? "error" : "caution", text: r.text + " " + t }; };
+    if (st.save_failed) return caution("Not saved whole to its card: read the result now.");
+    if (st.save === "summary") return caution("Only the summary was saved: run a charger test first to keep the full run.");
+    if (st.save === "same") return { tone: r.tone, text: r.text + " Same as the saved run (seen " + st.seen + " times)." };
+    return r;
+  }
   function specProgress(st) {
     if (st.start && st.start !== "ok") return { tone: "error", text: "The run did not start: " + st.start + "." };
     if (st.state === "listwarn") return { tone: "caution", text: "List changed: the charger lists other PDOs than its card's last run. Going on." };
@@ -567,7 +575,8 @@ var K2Kit = (function () {
     if (st.state === "finished") {
       if (st.stop !== "done") return { tone: "caution", text: "Stopped early: " + st.stop + "." };
       if (st.release_unconfirmed) return { tone: "caution", text: "Finished, but the 5 V release was not confirmed." };
-      return st.fails > 0 ? { tone: "error", text: "Finished: " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished: all checks passed." };
+      var r = st.fails > 0 ? { tone: "error", text: "Finished: " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished: all checks passed." };
+      return specSaved(st, r);
     }
     return { tone: "info", text: "No run yet. Pick the families and start." };
   }

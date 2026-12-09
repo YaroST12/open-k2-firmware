@@ -474,6 +474,19 @@ class Reboot(unittest.TestCase):
         p[2] = 2
         self.assertEqual(kr.decode_pdspec_status(bytes(p))["state"], "idle")
 
+    def test_status_save_byte(self):
+        p = bytearray(17)
+        self.assertIsNone(kr.decode_pdspec_status(bytes(p))["save"])   # older firmware: 17 bytes
+        p = bytearray(19)
+        p[17] = 4   # summary only: the card has no charger test
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual(st["save"], "summary")
+        self.assertIn("run a charger test", kr.render_pdspec({"pdspec": st}))
+        p[17], p[18] = 3, 5   # same as the saved run, seen 5 times
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertEqual((st["save"], st["seen"]), ("same", 5))
+        self.assertIn("seen 5 times", kr.render_pdspec({"pdspec": st}))
+
     def test_status_save_failed_and_saved_run_read(self):
         p = bytearray(17)
         self.assertFalse(kr.decode_pdspec_status(bytes(p))["save_failed"])

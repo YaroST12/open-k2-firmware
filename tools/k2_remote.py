@@ -160,6 +160,7 @@ PSC_STATES = ["idle", "running", "finished"]
 PSC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list",
               "cable not presented"]
 # Status flags bits4-6: why the picked cable was not presented (emkra::Refuse, then PdSpecSession::kCableWhyNotShown).
+PSC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial"]   # status byte 17 (PdSpecSession::kSave*)
 PSC_CABLE_WHY = ["", "inline", "contract", "busy", "pinned-rd", "vconn", "line", "not presented"]
 PSC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
              "no PD contract", "link inline", "run time cap", "source list changed"]
@@ -5195,7 +5196,9 @@ def decode_pdspec_status(p):
     charger's caps (the state then reads "waiting"; a refusal after the wait shows as idle with the start byte); bit2: the START is held at
     the list warning (the charger lists other PDOs than its card's last run; the state reads "listwarn" until it is continued or cancelled);
     bit3: the START detached the attached charger itself to present the picked cable; bits4-6: why that cable was not presented;
-    bit7: the finished run was not saved whole to its card (the section or the run file: storage full)."""
+    bit7: the finished run was not saved whole to its card (the section or the run file: storage full). Bytes 17.. (newer firmware):
+    save (PSC_SAVES: same = the card's saved run has this outcome, counted, nothing written; summary = the card has no charger test, so
+    only the section is kept) and seen (same: how often that outcome was seen); None on older firmware."""
     _need(p, 17, "pd-spec status")
     u16 = lambda o: p[o] | p[o + 1] << 8
     fam = p[3]
@@ -5205,6 +5208,7 @@ def decode_pdspec_status(p):
             "fails": p[7], "passes": p[8], "skips": p[9], "release_unconfirmed": bool(p[10] & 1),
             "reattach": bool(p[10] & 8), "cable_refusal": _name_of(PSC_CABLE_WHY, p[10] >> 4 & 7) if p[10] & 0x70 else None,
             "save_failed": bool(p[10] & 0x80),
+            "save": _name_of(PSC_SAVES, p[17]) if len(p) >= 19 else None, "seen": p[18] if len(p) >= 19 else None,
             "score": u16(11), "elapsed_s": u16(13), "blob_len": u16(15)}
 
 
@@ -5323,6 +5327,10 @@ def render_pdspec(r):
             out += "\nWARNING: the return to 5 V was not confirmed: unplug the charger"
         if s.get("save_failed"):
             out += "\nWARNING: the run was not saved whole to its card (storage full?): read it now with pd-spec result"
+        if s.get("save") == "summary":
+            out += "\nNOTE: only the summary was saved: run a charger test of this charger first to keep the full run"
+        elif s.get("save") == "same":
+            out += f"\nSame outcome as the card's saved run (seen {s['seen']} times): nothing new written"
         return out
     import pdspec_blob
     return pdspec_blob.render_text(r["pdspec_result"])

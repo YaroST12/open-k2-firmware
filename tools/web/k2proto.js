@@ -2307,6 +2307,7 @@ var K2Proto = (function () {
   // ---- PD Spec Check (command 0x5A, docs/PD_SPEC_CHECK.md): status / start / stop / the result blob ----------------------
   // Names in the order of include/k2/pdspec/engine.hpp and result.hpp (tests/test_k2tools.mjs reads both headers and compares).
   var PDSPEC_STATES = ["idle", "running", "finished"];
+  var PDSPEC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial"];   // status byte 17 (PdSpecSession::kSave*)
   var PDSPEC_STARTS = ["ok", "ports busy", "no PD source", "link inline", "K2 powered by the charger", "no power monitor", "already running", "bad source list", "cable not presented"];
   var PDSPEC_CABLE_WHY = ["", "inline", "contract", "busy", "pinned-rd", "vconn", "line", "not presented"];   // status flags bits4-6
   var PDSPEC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the output", "source did not come back", "step stuck",
@@ -2420,6 +2421,8 @@ var K2Proto = (function () {
              fails: p[7], passes: p[8], skips: p[9], release_unconfirmed: !!(p[10] & 1),
              reattach: !!(p[10] & 8), cable_refusal: p[10] & 0x70 ? pdSpecName(PDSPEC_CABLE_WHY, p[10] >> 4 & 7) : null,
              save_failed: !!(p[10] & 0x80),   // bit7: the finished run was not saved whole to its card
+             // bytes 17.. (newer firmware): what became of the run on its card, and for "same" how often that outcome was seen
+             save: p.length >= 19 ? pdSpecName(PDSPEC_SAVES, p[17]) : null, seen: p.length >= 19 ? p[18] : null,
              score: u16(p, 11), elapsed_s: u16(p, 13), blob_len: u16(p, 15) };
   }
   function i32(b, i) { return rd32(b, i) | 0; }
