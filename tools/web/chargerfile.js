@@ -521,14 +521,40 @@ var K2ChargerFile = (function () {
 
   // The dashboard's download name and the prefilled "Add charger" issue.
   function fileName(entry) { return slugOf(entry.card) + "-card" + entry.card.no + ".json"; }
-  // The form's fields by id take query values (GitHub issue forms): the title and, when the K2 read the cable, the cable used.
-  function issueUrl(repo, entry, cable) {
-    return "https://github.com/" + repo + "/issues/new?template=add-charger.yml&title=" +
-      encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, "")) + (cable ? "&cable_used=" + encodeURIComponent(cable) : "");
+  // The form's fields by id take query values (GitHub issue forms): the title, this list's setup as the user typed it on the dashboard
+  // (fields: {port, other_ports: true | false, other_ports_what, cable_used, notes}; never an example value) and fields.file (packText).
+  var FORM_IDS = ["port", "other_ports_what", "cable_used", "notes"];
+  function issueUrl(repo, entry, fields) {
+    var f = fields || {}, q = "template=add-charger.yml&title=" + encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, ""));
+    FORM_IDS.forEach(function (k) { if (f[k]) q += "&" + k + "=" + encodeURIComponent(f[k]); });
+    if (typeof f.other_ports === "boolean") q += "&other_ports=" + (f.other_ports ? "Yes" : "No");   // the dropdown takes its option's text
+    if (f.file) q += "&file=" + encodeURIComponent(f.file);
+    return "https://github.com/" + repo + "/issues/new?" + q;
+  }
+  // The longest prefill link GitHub takes, cookies counted. Measured 2026-12-09 (GET, logged out): the URL and the request headers
+  // share one budget (curl: URL + Cookie ~6945 B; with Chrome's headers and no cookie: 6412 B; longer: 500, from 8 KB: 414). A logged-in
+  // session's Cookie header is allowed 1200 B (not verified logged in), plus 400 B margin.
+  var URL_MAX = 4800;
+  // {url, packed, cut}: the link with the packed file in it when it fits URL_MAX, else without it (the user pastes); notes cut to fit.
+  function issueLink(repo, entry, fields, pack) {
+    var f = Object.assign({}, fields || {}), cut = false;
+    if (pack) { var u = issueUrl(repo, entry, Object.assign({}, f, { file: pack })); if (u.length <= URL_MAX) return { url: u, packed: true, cut: false }; }
+    while (f.notes && issueUrl(repo, entry, f).length > URL_MAX) { f.notes = f.notes.slice(0, Math.floor(f.notes.length * 0.8)); cut = true; }
+    return { url: issueUrl(repo, entry, f), packed: false, cut: cut };
+  }
+  // The file packed for the form's link: a "k2-charger-file v1 deflate" line, then the raw-deflated text in base64url
+  // (tools/charger_submission.mjs pasted() unpacks it). CompressionStream: Chrome 103+, Node 18+.
+  var PACK_HEAD = "k2-charger-file v1 deflate";
+  async function packText(text) {
+    var cs = new CompressionStream("deflate-raw"), w = cs.writable.getWriter();
+    w.write(new TextEncoder().encode(text)); w.close();
+    var b = new Uint8Array(await new Response(cs.readable).arrayBuffer()), s = "";
+    for (var i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+    return PACK_HEAD + "\n" + btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
   return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
-           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
+           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl, issueLink: issueLink, URL_MAX: URL_MAX, PACK_HEAD: PACK_HEAD, packText: packText,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORT_MAX: PORT_MAX, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
            metaErrors: metaErrors, levelError: levelError, publishError: publishError, publishErrors: publishErrors, DEEP_ONLY: DEEP_ONLY, PD_ONLY: PD_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,

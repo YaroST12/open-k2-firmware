@@ -17,6 +17,7 @@
 // in a code span. Usage: node tools/charger_submission.mjs preview|commit
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
+import { inflateRawSync } from "node:zlib";
 import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -44,9 +45,21 @@ export function attachments(body, repo) {
 
 // The Charger file field's pasted text (Publish copies it inside a json code block; bare text works too), or null when it holds no pasted file
 // (a dropped .json attachment, or nothing).
+// The dashboard's Publish puts the file into the form's link packed (chargerfile.js packText: a "k2-charger-file v1 deflate" line, then
+// the raw-deflated file in base64url); a pack that does not unpack throws one error that says so.
 export function pasted(field) {
   const s = String(field || "").trim().replace(/^```[\w-]*[ \t]*\r?\n([\s\S]*?)\r?\n?```$/, "$1").trim();
+  if (s.startsWith(F.PACK_HEAD)) return unpack(s.slice(F.PACK_HEAD.length));
   return s.startsWith("{") ? Buffer.from(s, "utf8") : null;
+}
+const BAD_PACK = "the packed charger file in the form is cut or damaged: press Publish on the dashboard again, or paste the file's text";
+function unpack(body) {
+  const b64 = body.replace(/\s+/g, "");
+  if (!b64 || !/^[A-Za-z0-9_-]+$/.test(b64)) throw new Error(BAD_PACK);
+  let out;
+  try { out = inflateRawSync(Buffer.from(b64, "base64url"), { maxOutputLength: MAX_BYTES }); } catch (e) { throw new Error(BAD_PACK); }
+  if (out[0] !== 0x7b) throw new Error(BAD_PACK);   // a file is a JSON object
+  return out;
 }
 
 // ---- the issue form (.github/ISSUE_TEMPLATE/add-charger.yml): GitHub writes each field as "### <label>", a blank line, the value;
@@ -76,8 +89,8 @@ const IMAGE = /https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f]{8}-[0-9
 // The form's fields as the file's facts: {meta, listMeta, photo (the image URL or null), errors}; messages name the form's labels.
 export function formFacts(form) {
   const f = form.fields, errors = form.errors.slice();
-  for (const k of ["brand", "model", "ports", "port", "other_ports"]) if (!f[k]) errors.push(LABEL_OF[k] + ": required");
-  const other = f.other_ports;
+  for (const k of ["brand", "model", "ports"]) if (!f[k]) errors.push(LABEL_OF[k] + ": required");
+  const other = f.other_ports === "None" ? "" : f.other_ports;   // an optional dropdown left alone: the file's own setup says it
   if (other && other !== "No" && other !== "Yes") errors.push(LABEL_OF.other_ports + ": not No or Yes");
   const meta = { brand: f.brand, model: f.model, ports: F.portsNorm(f.ports), model_no: f.model_no, version: f.version, link: f.link };
   const listMeta = { port: f.port, other_ports: other === "Yes" ? true : other === "No" ? false : undefined, other_ports_what: f.other_ports_what,
@@ -134,7 +147,7 @@ const NOT_JSON = "This is not a charger file (not JSON): " + PUBLISH_HOW;
 export function wrongFile(sub) {
   if (!sub || typeof sub !== "object" || Array.isArray(sub)) return "This is not a charger file: " + PUBLISH_HOW;
   if ("format" in sub || "lists" in sub) return null;
-  if ("run_id" in sub && "steps" in sub) return "This is the charger test's run file (Download JSON), not the charger file: " + PUBLISH_HOW;
+  if ("run_id" in sub && "steps" in sub) return "This is the charger test's run log (Save run log), not the charger file: " + PUBLISH_HOW;
   if (sub.source === "open-k2 PD black box") return "This is a PD black box capture, not the charger file: " + PUBLISH_HOW;
   return "This is not a charger file (it has no format and lists): " + PUBLISH_HOW;
 }
@@ -180,6 +193,16 @@ function merged(sub, sha, root, facts, photo, fileSha) {
   let unused = [];
   if (facts) { const fl = F.fillListMeta(sub, facts.listMeta); sub = fl.file; unused = fl.unused; }
   sub.lists.forEach((e) => F.inheritSetup(e, at.old));
+  // a form value that differs from the file's is the user's to settle (user 2026-12-09: no silent pick); a blank one took the file's
+  const setupErrs = unused.map((u) => LABEL_OF[u.field] + ": the form says " + JSON.stringify(formWord(u.field, u.form)) + ", the file's card #" +
+    sub.lists[u.list].card.no + " says " + JSON.stringify(u.kept === null ? "nothing" : formWord(u.field, u.kept)) + ": make them the same, or leave the field blank");
+  if (facts) sub.lists.forEach((e) => {
+    const m = e.meta || {};
+    if (!m.port) setupErrs.push(LABEL_OF.port + ": required (the file's card #" + e.card.no + " has none)");
+    if (typeof m.other_ports !== "boolean") setupErrs.push(LABEL_OF.other_ports + ": required (the file's card #" + e.card.no + " has none)");
+  });
+  if (setupErrs.length) return { ok: false, sha, errors: setupErrs };
+  unused = [];
   let file = at.old;
   const actions = [];
   try {
@@ -255,6 +278,7 @@ function identText(i) {
           i.bcd !== null ? "bcd " + h(i.bcd) : "", i.dfp || i.ufp || ""].filter(Boolean).join(" ");
 }
 
+const formWord = (k, v) => (k === "other_ports" && typeof v === "boolean" ? (v ? "Yes" : "No") : v);
 const FIELD = { port: "Port tested", other_ports: "Other ports loaded", other_ports_what: "Which other ports", cable_used: "Cable used", notes: "Notes" };
 function setupText(m) {
   m = m || {};
@@ -282,8 +306,6 @@ export function previewBody(c) {
     "Charger: " + code(row.name),
     ...facts,
     ...c.sub.lists.map((e) => "Setup of card #" + e.card.no + " " + code(F.fpHex(e.card.fp)) + ": " + setupText(e.meta)),
-    ...(c.unused || []).map((u) => "Form value not used: card #" + c.sub.lists[u.list].card.no + " keeps " + (FIELD[u.field] || u.field) + " " + code(u.kept === null ? "not given" : u.kept) +
-                                    " from the file (the form says " + code(u.form) + ")"),
     "VID:PID: " + code(row.id || "unknown"),
     "Lists: " + c.sub.lists.length + " (" + c.sub.lists.map((e) => code((e.card.list ? e.card.list.cls + " " + e.card.list.w + "W " : "") + F.fpHex(e.card.fp))).join(", ") + ")",
     "PD revision: " + code(row.rev || "unknown"),
@@ -369,9 +391,12 @@ export async function run(w) {
 
   const form = parseForm(issue.body), facts = formFacts(form);
   // the file pasted into its field, else exactly one .json attachment anywhere in the issue
-  const paste = pasted(form.fields.file), urls = paste ? [] : attachments(issue.body, w.repo).filter((u) => /\.json$/i.test(u));
+  let paste = null, packErr = null;
+  try { paste = pasted(form.fields.file); } catch (e) { packErr = e.message; }
+  const urls = paste || packErr ? [] : attachments(issue.body, w.repo).filter((u) => /\.json$/i.test(u));
   let c, buf = paste, photo = null;
-  if (!paste && urls.length !== 1)
+  if (packErr) c = { ok: false, sha: null, wrong: true, errors: [packErr] };
+  else if (!paste && urls.length !== 1)
     c = { ok: false, sha: null, errors: [urls.length ? "attach one charger file, not " + urls.length : "no charger file: paste its text or attach the .json file"] };
   else {
     if (!paste) try { buf = await w.download(urls[0]); } catch (e) { c = { ok: false, sha: null, errors: [e.message] }; }

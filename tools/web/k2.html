@@ -684,6 +684,9 @@ button.primary:not(:disabled) {
   box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 1px 3px rgba(0,0,0,.45); font-weight: 600;
 }
 button.primary:hover:not(:disabled) { background: #6bf0ff; border-color: #a6f7ff; color: var(--accent-ink); }
+#ct-publish:not(:disabled) { background: var(--k-focus); color: var(--accent-ink); border-color: #7df2ff; font-weight: 600; }   /* the Results card's one main action */
+#ct-publish:hover:not(:disabled) { background: #6bf0ff; border-color: #a6f7ff; color: var(--accent-ink); }
+.ct-debug { margin-top: 8px; }
 button.danger:not(:disabled) { background: #2b1217; color: #ff858c; border-color: #8f2d35; }
 button.danger:hover:not(:disabled) { background: #401820; border-color: var(--k-error); color: #ffffff; }
 select, input[type=number], input[type=text] {
@@ -1034,10 +1037,13 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
     </details>
     <div id="ct-results" class="empty">No run read yet.</div>
     <div class="row">
+      <button id="ct-publish" class="primary">Publish</button>
       <button id="ct-refresh" class="needs-link" disabled>Refresh results</button>
-      <button id="ct-json" class="needs-link" disabled>Download JSON</button>
-      <button id="ct-publish" class="needs-link" disabled>Publish</button>
     </div>
+    <details class="ct-debug"><summary>Debug</summary>
+      <p class="note">The run as read (not the charger file: Publish makes that).</p>
+      <button id="ct-json" class="needs-link" disabled>Save run log (debug)</button>
+    </details>
     <div class="msg" id="m-ct"></div>
   </section>
 
@@ -11317,14 +11323,40 @@ var K2ChargerFile = (function () {
 
   // The dashboard's download name and the prefilled "Add charger" issue.
   function fileName(entry) { return slugOf(entry.card) + "-card" + entry.card.no + ".json"; }
-  // The form's fields by id take query values (GitHub issue forms): the title and, when the K2 read the cable, the cable used.
-  function issueUrl(repo, entry, cable) {
-    return "https://github.com/" + repo + "/issues/new?template=add-charger.yml&title=" +
-      encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, "")) + (cable ? "&cable_used=" + encodeURIComponent(cable) : "");
+  // The form's fields by id take query values (GitHub issue forms): the title, this list's setup as the user typed it on the dashboard
+  // (fields: {port, other_ports: true | false, other_ports_what, cable_used, notes}; never an example value) and fields.file (packText).
+  var FORM_IDS = ["port", "other_ports_what", "cable_used", "notes"];
+  function issueUrl(repo, entry, fields) {
+    var f = fields || {}, q = "template=add-charger.yml&title=" + encodeURIComponent("Add charger: " + C().title(entry.card).replace(/\s+N\d+$/, ""));
+    FORM_IDS.forEach(function (k) { if (f[k]) q += "&" + k + "=" + encodeURIComponent(f[k]); });
+    if (typeof f.other_ports === "boolean") q += "&other_ports=" + (f.other_ports ? "Yes" : "No");   // the dropdown takes its option's text
+    if (f.file) q += "&file=" + encodeURIComponent(f.file);
+    return "https://github.com/" + repo + "/issues/new?" + q;
+  }
+  // The longest prefill link GitHub takes, cookies counted. Measured 2026-12-09 (GET, logged out): the URL and the request headers
+  // share one budget (curl: URL + Cookie ~6945 B; with Chrome's headers and no cookie: 6412 B; longer: 500, from 8 KB: 414). A logged-in
+  // session's Cookie header is allowed 1200 B (not verified logged in), plus 400 B margin.
+  var URL_MAX = 4800;
+  // {url, packed, cut}: the link with the packed file in it when it fits URL_MAX, else without it (the user pastes); notes cut to fit.
+  function issueLink(repo, entry, fields, pack) {
+    var f = Object.assign({}, fields || {}), cut = false;
+    if (pack) { var u = issueUrl(repo, entry, Object.assign({}, f, { file: pack })); if (u.length <= URL_MAX) return { url: u, packed: true, cut: false }; }
+    while (f.notes && issueUrl(repo, entry, f).length > URL_MAX) { f.notes = f.notes.slice(0, Math.floor(f.notes.length * 0.8)); cut = true; }
+    return { url: issueUrl(repo, entry, f), packed: false, cut: cut };
+  }
+  // The file packed for the form's link: a "k2-charger-file v1 deflate" line, then the raw-deflated text in base64url
+  // (tools/charger_submission.mjs pasted() unpacks it). CompressionStream: Chrome 103+, Node 18+.
+  var PACK_HEAD = "k2-charger-file v1 deflate";
+  async function packText(text) {
+    var cs = new CompressionStream("deflate-raw"), w = cs.writable.getWriter();
+    w.write(new TextEncoder().encode(text)); w.close();
+    var b = new Uint8Array(await new Response(cs.readable).arrayBuffer()), s = "";
+    for (var i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+    return PACK_HEAD + "\n" + btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
   return { FORMAT: FORMAT, FILE: FILE, SLUG: SLUG, REPO: REPO, LIM: LIM, Refused: Refused, slugOf: slugOf, fpHex: fpHex, sameList: sameList,
-           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl,
+           chargerKeys: chargerKeys, read: read, merge: merge, holds: holds, place: place, identKey: identKey, sameEntry: sameEntry, identErrors: identErrors, validate: validate, fileName: fileName, issueUrl: issueUrl, issueLink: issueLink, URL_MAX: URL_MAX, PACK_HEAD: PACK_HEAD, packText: packText,
            cardNumbers: cardNumbers, cardTag: cardTag, pdSpecBlob: pdSpecBlob,
            PORT_MAX: PORT_MAX, META: META, LIST_META: LIST_META, PHOTO: PHOTO, PHOTO_MAX: PHOTO_MAX, baseOf: baseOf, linkError: linkError, photoType: photoType,
            metaErrors: metaErrors, levelError: levelError, publishError: publishError, publishErrors: publishErrors, DEEP_ONLY: DEEP_ONLY, PD_ONLY: PD_ONLY, applyMeta: applyMeta, PORTS_ON: PORTS_ON, portsNorm: portsNorm, submitErrors: submitErrors, VARIANT: VARIANT,
@@ -12776,15 +12808,22 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         if (Object.keys(lm).length) r.entry.meta = lm;
         var f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f).concat(CF.importedErrors(f));   // imported lists: by hand only
         if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
-        var name = CF.fileName(r.entry), cs = r.entry.card.cable_seen, url = CF.issueUrl(CF.REPO, r.entry, cs && cs.kind === "emarker" ? K2Report.cableSeenText(cs) : ""), a = el("a");
-        a.href = URL.createObjectURL(new Blob([JSON.stringify(f, null, 1) + "\n"], { type: "application/json" })); a.download = name;
-        document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-        K.pub = { no: K.selCard, name: name, url: url, text: "```json\n" + JSON.stringify(f) + "\n```", msg: "" };   // a code block on the issue page
-        pubCopy();   // may be refused without a fresh click: COPY FILE then
-        var w = window.open(url, "_blank");   // null when the browser blocks it: the panel keeps the link
+        var name = CF.fileName(r.entry), cs = r.entry.card.cable_seen, json = JSON.stringify(f);
+        // the form's fields from what the user typed (never an example); a cable not typed: the one the K2 read
+        var fields = Object.assign({}, lm);
+        if (!fields.cable_used && cs && cs.kind === "emarker") fields.cable_used = K2Report.cableSeenText(cs);
+        var pack = null;
+        try { pack = typeof CompressionStream !== "undefined" ? await CF.packText(json) : null; } catch (e) { pack = null; }
+        var link = CF.issueLink(CF.REPO, r.entry, fields, pack);
+        K.pub = { no: K.selCard, name: name, url: CF.issueLink(CF.REPO, r.entry, fields, null).url, text: "```json\n" + json + "\n```", json: json, msg: "" };
+        // copied in every case, before the new tab takes the focus: a link GitHub refuses still leaves the text to paste
+        var copied = await pubCopy(true), said = link.cut ? " Notes cut to fit the link: finish them on the form." : "";
+        var w = window.open(link.url, "_blank");   // null when the browser blocks it: the panel keeps the link
         if (w) w.opener = null;
-        return "Saved " + name + (r.entry.pdspec ? " with its PD Spec run" : "") + ". Paste it into the issue, or attach it.";
-      } },
+        var how = link.packed ? "The form opens with the charger file in it." :
+          copied === "copied" ? "Too long for the link: the file is copied, paste it into the Charger file box." : K.pub.msg;
+        K.pub.msg = how + said;
+        return how + said;      } },
     cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?") + " (this list; the charger goes with its last)"; },
       run: async function () { await S.k2.cardsDelete(Number(K.selCard)); K.cards = await S.k2.cardsList(); K.selCard = null; return "Deleted."; } },
     learn: { arm: true, what: function () { return "learn the cable (the bottom port powers it and asks what a source asks)"; },
@@ -13218,13 +13257,21 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function upFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   // An issue body holds 65536 characters: the pasted file leaves room for the form's other fields.
   var PASTE_MAX = 60000;
-  function pubCopy() {
-    var p = K.pub, say = function (m) { p.msg = m; kitPaint(); };
-    if (!p) return;
-    if (p.text.length > PASTE_MAX) return say("Too large to paste: attach " + p.name + " to the Add charger issue.");
-    if (typeof navigator === "undefined" || !navigator.clipboard || !window.isSecureContext) return say("Copy blocked by the browser: attach " + p.name + ".");
-    navigator.clipboard.writeText(p.text).then(function () { say("Copied: paste it into the Charger file box of the issue."); },
-                                                function () { say("Copy blocked by the browser: attach " + p.name + "."); });
+  // Publish's text on the clipboard (a fenced json block for the Charger file box); over PASTE_MAX or when the clipboard refuses, the
+  // .json is saved instead and the panel says so (user 2026-12-09: no download by default). quiet: Publish says the outcome itself.
+  async function pubCopy(quiet) {
+    var p = K.pub, say = function (m) { p.msg = m; if (!quiet) kitPaint(); };
+    if (!p) return "";
+    var save = function (why) {
+      var a = el("a");
+      a.href = URL.createObjectURL(new Blob([p.json + "\n"], { type: "application/json" })); a.download = p.name;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+      say(why + ": saved " + p.name + ", drop it on the form."); return "saved";
+    };
+    if (p.text.length > PASTE_MAX) return save("Too long to paste");
+    if (typeof navigator === "undefined" || !navigator.clipboard || !window.isSecureContext) return save("Copy blocked by the browser");
+    try { await navigator.clipboard.writeText(p.text); } catch (e) { return save("Copy blocked by the browser"); }
+    say("Copied: paste it into the Charger file box of the issue."); return "copied";
   }
   function pubSet() {
     if (!K.pubSet || K.pubSet.id !== K.selCard) K.pubSet = { id: K.selCard, port: "", other: "", what: "", cable: "", notes: "" };
@@ -14282,7 +14329,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   async function readChargerTest(full) {
     if (!S.k2 || ctBusy) return null;
     var k2 = S.k2, gen = S.gen;
-    ctBusy = true; $("ct-refresh").disabled = $("ct-json").disabled = $("ct-publish").disabled = true;
+    ctBusy = true; $("ct-refresh").disabled = $("ct-json").disabled = true;
     try {
       var r = await k2.chargerTest(full ? "results" : "status");
       if (S.gen !== gen) return null;
@@ -14292,7 +14339,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       throw e;
     } finally {
       ctBusy = false;
-      if (S.gen === gen && S.k2) $("ct-refresh").disabled = $("ct-json").disabled = $("ct-publish").disabled = false;
+      if (S.gen === gen && S.k2) $("ct-refresh").disabled = $("ct-json").disabled = false;
     }
   }
   function refreshChargerTest() {
@@ -14314,7 +14361,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   $("ct-publish").onclick = function () {
     btnBusy("ct-publish", function () { return guarded("charger test", async function () {
       var k2 = S.k2, gen = S.gen, say = function (m) { msg("m-ct", m, "warn"); };
-      if (!k2) return;
+      if (!k2) return say("Not connected: connect the K2 to publish this run's card.");
       if (K.busy) return say("Busy: try Publish again when the K2's last action ends.");
       var v = await k2.chargerTest("view", { now: false }), no = v ? v.card_no : 0;
       if (S.gen !== gen) return;

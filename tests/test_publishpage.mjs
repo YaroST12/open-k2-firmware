@@ -9,8 +9,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { findChrome, launch, startServer, fakePage } from "./support/chrome.mjs";
 
+const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const G = JSON.parse(readFileSync(path.join(here, "fixtures/charger_export_golden.json"), "utf8"));
 const deepHex = readFileSync(path.join(here, "fixtures/deep_form31.hex"), "utf8").trim();
@@ -42,7 +44,11 @@ function wireFake(cards, specHex) {
     if (cmd !== CMD.CARDS && cmd !== CMD.PD_SPEC) return call.apply(this, arguments);
     return Promise.resolve({ cmd: cmd, status: 0, payload: Uint8Array.from(answer(cmd, Array.prototype.slice.call(payload || []))) });
   };
-  var F = window.__pub = { downloads: [], opened: [], block: false };
+  var F = window.__pub = { downloads: [], opened: [], copied: [], block: false, clipFail: false };
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: function (t) {
+    if (F.clipFail) return Promise.reject(new Error("denied"));
+    F.copied.push(t); return Promise.resolve();
+  } } });
   HTMLAnchorElement.prototype.click = function () {
     var a = this;
     if (!a.download) return;
@@ -76,13 +82,16 @@ async function pick(no, level = "deep", enabled = true, pdos = 1) {
   else await page.until("!!document.querySelector('.k-act[data-act=cdpublish]')", 5000, "Publish");
 }
 
-test("Publish downloads the card's charger file and opens the prefilled issue", { skip, timeout: 60000 }, async () => {
+// User 2026-12-09: no download by default; the file's text is copied (or rides in the link when it fits) and the form opens.
+test("Publish copies the card's charger file and opens the prefilled issue, no download", { skip, timeout: 60000 }, async () => {
   await pick(3);
   await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
-  await page.until("__pub.downloads.length === 1 && __pub.opened.length === 1", 8000, "the download and the issue");
+  await page.until("__pub.copied.length === 1 && __pub.opened.length === 1", 8000, "the copy and the issue");
   const pub = await ev("JSON.parse(JSON.stringify(__pub))");
-  const d = pub.downloads[0], f = JSON.parse(d.text), e = f.lists[0];
-  assert.match(d.name, /^[a-z0-9-]+-card3\.json$/);
+  assert.equal(pub.downloads.length, 0, "no download");
+  const m = /^```json\n([\s\S]*)\n```$/.exec(pub.copied[0]);
+  assert.ok(m, "a fenced json block");
+  const f = JSON.parse(m[1]), e = f.lists[0];
   assert.equal(f.format, 2);
   assert.equal(f.lists.length, 1);
   const want = structuredClone(CASE.entry);
@@ -93,8 +102,12 @@ test("Publish downloads the card's charger file and opens the prefilled issue", 
   assert.equal(u.origin + u.pathname, "https://github.com/YaroST12/open-k2-firmware/issues/new");
   assert.equal(u.searchParams.get("template"), "add-charger.yml");
   assert.match(u.searchParams.get("title"), /^Add charger: \S/);
-  await page.until("/with its PD Spec run/.test(document.getElementById('k-foot').textContent)", 4000, "the footer");
-  assert.equal(await ev("document.getElementById('cd-issue').getAttribute('href')"), pub.opened[0]);
+  const CF = require("../tools/web/chargerfile.js"), S = await import("../tools/charger_submission.mjs");
+  const packed = CF.issueUrl(CF.REPO, e, { file: await CF.packText(m[1]) }).length <= CF.URL_MAX;
+  if (packed) assert.equal(S.pasted(u.searchParams.get("file")).toString(), m[1], "the file in the link");
+  else assert.equal(u.searchParams.get("file"), null);
+  await page.until((packed ? "/opens with the charger file in it/" : "/Too long for the link: the file is copied/") + ".test(document.getElementById('k-foot').textContent)", 4000, "the footer");
+  assert.match(await ev("document.getElementById('cd-issue').getAttribute('href')"), /issues\/new\?template=add-charger\.yml&title=/);
 });
 
 test("Publish asks this list's setup and stores it as the list's meta; a repaint keeps it", { skip, timeout: 60000 }, async () => {
@@ -110,10 +123,15 @@ test("Publish asks this list's setup and stores it as the list's meta; a repaint
   await ev("location.hash = '#home'"); await ev("location.hash = '#cards'");   // a repaint
   await page.until("!!document.getElementById('cd-what') && document.getElementById('cd-what').value === 'A1 phone'", 4000, "kept");
   assert.equal(await ev("document.getElementById('cd-port').value"), "C2");
+  await put("cd-notes", "fan on");
   await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
-  await page.until("__pub.downloads.length === 1", 8000, "the download");
-  const f = JSON.parse(await ev("__pub.downloads[0].text"));
-  assert.deepEqual(f.lists[0].meta, { port: "C2", other_ports: true, other_ports_what: "A1 phone", cable_used: "Anker 240W" });
+  await page.until("__pub.copied.length === 1 && __pub.opened.length === 1", 8000, "the copy and the issue");
+  const f = JSON.parse(/^```json\n([\s\S]*)\n```$/.exec(await ev("__pub.copied[0]"))[1]);
+  assert.deepEqual(f.lists[0].meta, { port: "C2", other_ports: true, other_ports_what: "A1 phone", cable_used: "Anker 240W", notes: "fan on" });
+  // the same values prefill the form by field id, the dropdown as its option text (user 2026-12-09)
+  const u = new URL(await ev("__pub.opened[0]"));
+  assert.deepEqual(["port", "other_ports", "other_ports_what", "cable_used", "notes"].map((k) => u.searchParams.get(k)), ["C2", "Yes", "A1 phone", "Anker 240W", "fan on"]);
+  for (const k of ["brand", "model", "model_no", "ports", "version", "link"]) assert.equal(u.searchParams.get(k), null, k);
 });
 
 // User 2026-12-08: the charger database takes Deep runs only. A Light or Medium card: Publish off with the reason in view; forced, it
@@ -144,7 +162,7 @@ test("a blocked pop-up leaves the issue link in the panel", { skip, timeout: 600
   await ev("__pub.block = true");
   await pick(3);
   await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
-  await page.until("__pub.downloads.length === 1", 8000, "the download");
+  await page.until("__pub.copied.length === 1", 8000, "the copy");
   await page.until("!!document.getElementById('cd-issue')", 4000, "the link");
   const a = await ev("(function (a) { return { href: a.href, target: a.target, rel: a.rel, text: a.textContent }; })(document.getElementById('cd-issue'))");
   assert.equal(a.target, "_blank");
@@ -157,7 +175,8 @@ test("a blocked pop-up leaves the issue link in the panel", { skip, timeout: 600
 // publishes the run's card (the view's card_no) through the library's own Publish; no card in hand says so instead.
 test("the Charger test page publishes the run's card, or says why not", { skip, timeout: 60000 }, async () => {
   await page.goto(srv.url + "?ct=1#test");
-  await page.until("!!window.__pub && !document.getElementById('ct-publish').disabled && !document.getElementById('c-chargertest').hidden", 10000, "Publish on the test page");
+  await page.until("!!window.__pub && !document.getElementById('c-chargertest').hidden", 10000, "Publish on the test page");
+  assert.equal(await ev("document.getElementById('ct-json').closest('details') !== null && document.getElementById('ct-json').textContent"), "Save run log (debug)", "the run log sits in Debug");
   if (process.env.K2_PUB_SHOT) await page.shot(process.env.K2_PUB_SHOT.replace(/\.png$/, "-ctpage.png"));
   await ev("__fake.cardNo = 0; document.getElementById('ct-publish').click()");
   await page.until("/saved no card/.test(document.getElementById('m-ct').textContent)", 5000, "no card: said");
@@ -167,9 +186,31 @@ test("the Charger test page publishes the run's card, or says why not", { skip, 
   assert.equal(await ev("location.hash"), "#test", "stays on the page");
   await ev("__fake.cards = [{ no: 3, name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 2, state: 'done', level: 'deep' }]; __fake.cardNo = 3");
   await ev("document.getElementById('ct-publish').click()");
-  await page.until("__pub.downloads.length === 1 && __pub.opened.length === 1", 8000, "the download and the issue");
-  assert.match(await ev("__pub.downloads[0].name"), /-card3\.json$/);
+  await page.until("__pub.copied.length === 1 && __pub.opened.length === 1", 8000, "the copy and the issue");
+  assert.equal(await ev("__pub.downloads.length"), 0);
   assert.equal(await ev("location.hash"), "#cards");
   await page.until("!!document.getElementById('cd-issue')", 4000, "the library's OPEN ISSUE / COPY FILE panel");
   assert.equal(await ev("document.querySelector('#cards .k-sel, #cards [aria-selected=true]') ? document.querySelector('#cards .k-sel, #cards [aria-selected=true]').getAttribute('data-id') : null"), "3");
+});
+
+test("the clipboard refuses: the .json is saved and the panel says so in one line", { skip, timeout: 60000 }, async () => {
+  await page.goto(srv.url + "?clip=1#cards");
+  await page.until("!!window.__pub", 5000, "the page");
+  await ev("__pub.clipFail = true");
+  await pick(3);
+  await ev("document.querySelector('.k-act[data-act=cdpublish]').click()");
+  await page.until("__pub.downloads.length === 1 && __pub.opened.length === 1", 8000, "the download and the issue");
+  assert.match(await ev("__pub.downloads[0].name"), /^[a-z0-9-]+-card3\.json$/);
+  JSON.parse(await ev("__pub.downloads[0].text"));
+  await page.until("/Copy blocked by the browser: saved [a-z0-9-]+-card3\\.json, drop it on the form\\./.test(document.getElementById('cards').textContent + document.getElementById('k-foot').textContent)", 4000, "said");
+});
+
+test("the Charger test page's Publish with the K2 disconnected says so", { skip, timeout: 60000 }, async () => {
+  await page.goto(srv.url + "?disc=1#test");
+  await page.until("!!window.__pub && !document.getElementById('c-chargertest').hidden", 10000, "the test page");
+  await ev("document.getElementById('connect').click()");
+  await page.until("/connect/i.test(document.getElementById('connect').textContent) && !/disconnect/i.test(document.getElementById('connect').textContent)", 5000, "disconnected");
+  await page.until("!document.getElementById('ct-publish').disabled && !document.getElementById('ct-publish').hidden", 4000, "Publish still there");
+  await ev("document.getElementById('ct-publish').click()");
+  await page.until("/Not connected: connect the K2/.test(document.getElementById('m-ct').textContent)", 4000, "said");
 });
