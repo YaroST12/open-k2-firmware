@@ -1,5 +1,7 @@
 # Open-K2 Firmware
 
+**[Charger library](https://yarost12.github.io/open-k2-firmware/chargers/)** · **[Dashboard](https://yarost12.github.io/open-k2-firmware/k2.html)** (Chrome or Edge) · **[Flasher](https://yarost12.github.io/open-k2-firmware/)** (Chrome or Edge) · [Add a charger](https://github.com/YaroST12/open-k2-firmware/issues/new?template=add-charger.yml) · [Releases](https://github.com/YaroST12/open-k2-firmware/releases)
+
 Open-source bare-metal C++23 firmware for the **WITRN K2 USB-PD Analyzer / Power Meter** (Artery AT32F403A). It is flashed through the K2's own bootloader, which it never touches.
 
 Not affiliated: WITRN is a trademark of its owner, and this project is independent of it. See

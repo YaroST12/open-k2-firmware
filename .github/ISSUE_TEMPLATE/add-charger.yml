@@ -72,6 +72,7 @@ body:
     id: cable_used
     attributes:
       label: Cable used
+      description: "e.g. K2 top port (no cable), Built-in cable, Anker 240W USB-C"
     validations:
       required: false
   - type: input
