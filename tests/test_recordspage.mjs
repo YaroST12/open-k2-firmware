@@ -128,12 +128,14 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   assert.equal(r.version, "1");
   const v = r.view;
   assert.deepEqual(v.badges.map((b) => b.label), ["Caps order", "Caps R2.0", "Caps R3.0", "Caps R3.1", "Caps R3.2", "Caps R3.3"].concat(P.PDSPEC_TOOL_GROUPS.slice(1)));   // the caps group is split by revision
-  assert.deepEqual(v.badges.map((b) => b.tone), ["fail", "pass", "pass", "pass", "partial", "pass", "fail", "fail", "fail", "pass", "fail", "skip"]);
+  assert.deepEqual(v.badges.map((b) => b.tone), ["pass", "partial", "pass", "pass", "partial", "pass", "fail", "fail", "fail", "pass", "fail", "skip"]);
   assert.match(v.badges[6].status, /^6 pass, 1 fail, 1 skipped\. Worst: Rise time, 7\.0 ms$/);
-  assert.match(v.badges[0].status, /^1 fail\. Worst: PDO order, in order$/);
+  // the made-up order fail (no finding bits) reads pass at today's rule tables; "no # fixed" is an R2.0 rule (k2proto pdSpecRejudge)
+  assert.equal(v.badges[0].status, "no finding");
+  assert.equal(v.badges[1].status, "1 note");
   assert.match(v.badges[4].status, /^2 notes$/);
   assert.match(v.header.ident, /families: all .* cable: EPR 50V 5A .* source revision: 3\.2/);
-  assert.match(v.header.facts.join(" "), /Finished.*Score 367 \(0 = ideal\).*25 pass, 7 fail, 15 skipped/);
+  assert.match(v.header.facts.join(" "), /Finished.*Score 361 \(0 = ideal\).*24 pass, 6 fail, 15 skipped/);
   assert.equal(v.sections.length, 2 + P.PDSPEC_TOOL_SIZES.length);
   assert.equal(v.sections[1].title, "Caps by PD revision");
   assert.equal(v.sections[1].groups.length, 6);
@@ -144,9 +146,9 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
     Count: "46", Fails: "17", Penalty: "34 (weight 2)" });
   assert.equal(rows("PPS monotonic").Verdict, "skipped: no SCE");
   assert.equal(rows("Fixed per PDP").Verdict, "passed with a note");
-  assert.match(rows("Fixed per PDP").Note, /PD R3\.2/);
+  assert.match(rows("Fixed per PDP").Note, /PD R2\.0/);
   // The run's score is the sum of the checks' penalties, the same sum the K2's Results page shows.
-  assert.equal(r.data.checks.reduce((s, c) => s + c.penalty, 0), 367);
+  assert.equal(r.data.checks.reduce((s, c) => s + c.penalty, 0), 361);
 });
 
 test("a v1 PD Spec record (41 cells) and the LZ4-packed link read to the same words as the plain one", () => {

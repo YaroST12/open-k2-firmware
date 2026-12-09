@@ -156,7 +156,8 @@ class Tables(unittest.TestCase):
                           pb.caps_text("pdp_pps", 1 | 2, 9), pb.caps_text("pdp_epr", 0, 0), pb.caps_text("pdp_epr", 8, 140)),
                          ("15-20V want 5A", "needs 3.25A", "needs 2.2A", "9V Prog barred", "fits PDP", "AVS PDP want 140W"))
         self.assertEqual((pb.note_text("pdp_fixed", 2), pb.note_text("pdp_fixed", 8), pb.note_text("pdp_pps", 8), pb.note_text("pdp_pps", 32)),
-                         ("a fail from PD R3.2 on", "a note at every revision", "a note at every revision", "a note at every revision"))
+                         ("a fail from PD R2.0 on", "a note at every revision", "a note at every revision", "a note at every revision"))
+        self.assertEqual((pb.note_text("pdp_pps", 128), pb.note_text("pdo_order", 32)), ("a fail on PD R3.0-3.1", "a fail from PD R3.1 on"))
         # no SCEDB heard (kCapsNoSce): the finding stays named, the note says why it is one; the limit names the basis
         self.assertEqual(pb.note_text("pdp_pps", 1 | 16), "no SCE answer: the PDP of the PDOs is a bound")
         self.assertEqual(pb.fmt_limit({"key": "pdp_fixed", "lo": 60 | 0x200, "hi": 0}), "PDP 60W, no SCE")
@@ -258,11 +259,12 @@ class Decode(unittest.TestCase):
     def test_header(self):
         r = self.r
         self.assertEqual((r["state"], r["stop"], r["elapsed_s"], r["release_unconfirmed"]), ("finished", "done", 321, True))
-        self.assertEqual(r["score"], self.fw_score)
-        # PS_RDY early 3 x 1 fail + HR off time 3 x 1 fail + AVS per PDP 3 x 1 fail
-        self.assertEqual(r["score"], 9)
+        # PS_RDY early 3 x 1 fail + HR off time 3 x 1 fail; the AVS per PDP fail the firmware scored (3) is judged again at the
+        # revision the source answered (R3.1, the PdoOrder cell's b): an R3.2 rule, a note
+        self.assertEqual(r["score"], self.fw_score - 3)
+        self.assertEqual(r["score"], 6)
         self.assertEqual(r["score"], sum(c["penalty"] for c in r["checks"]))
-        self.assertEqual(r["tally"], {"pass": 3, "fail": 3, "skip": 40, "unverified": 2})
+        self.assertEqual(r["tally"], {"pass": 3, "fail": 2, "skip": 40, "unverified": 3})
         self.assertEqual((r["version"], r["caps_note"], r["full20"]), (3, "PPS without AVS: allowed before PD R3.3", True))
         m = r["meta"]
         self.assertEqual((m["families_text"], m["cable"], m["cable_ma"], m["cable_mv"], m["revision_text"], m["notes"]),
@@ -299,8 +301,8 @@ class Decode(unittest.TestCase):
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0}), "the source")
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0x32}), "the source, rev 3.2")   # a pass names the revision too
         self.assertEqual(pb.fmt_limit(o), "AVS: fail if R3.2")
-        c = self.check("pdp_avs")   # a caps power rule from an R3.2 source: a fail naming the PDO and the current it wants
-        self.assertEqual((c["verdict"], c["worst"], c["penalty"]), ("fail", 8, 3))
+        c = self.check("pdp_avs")   # an R3.2 caps power rule from an R3.1 source: a note naming the PDO and the current it wants
+        self.assertEqual((c["verdict"], c["worst"], c["penalty"]), ("unverified", 8, 0))
         self.assertEqual((pb.fmt_at(k.index("pdp_avs"), c), pb.fmt_limit(c)), ("PDO 7", "PDP 100W, ext"))
         self.assertEqual(pb.cell_text("pdp_avs", "count", c["worst"], c["b"]), "15-20V want 5A")
 
@@ -326,7 +328,7 @@ class Decode(unittest.TestCase):
 
     def test_report_text(self):
         text = pb.render_text(self.r)
-        self.assertIn("score 9", text)
+        self.assertIn("score 6", text)
         self.assertIn("unplug", text)
         self.assertIn("ps_rdy_early    fail", text)
         self.assertIn("worst 9.800 V", text)
@@ -335,10 +337,10 @@ class Decode(unittest.TestCase):
         self.assertIn("worst 12.5 ms", text)
         self.assertIn("pps_keepalive   skip       no PPS", text)
         self.assertIn("pps_settle      unverified worst 40.0 ms", text)
-        self.assertIn("unverified 2", text)
+        self.assertIn("unverified 3", text)
         self.assertIn("pdo_order       unverified worst AVS after PPS", text)
         self.assertIn("at PDO 7, rev 3.1", text)
-        self.assertIn("pdp_avs         fail       worst 15-20V want 5A", text)
+        self.assertIn("pdp_avs         unverified worst 15-20V want 5A", text)
         self.assertIn("limit PDP 100W, ext", text)
         self.assertIn("caps note (advisory, no verdict): PPS without AVS: allowed before PD R3.3", text)
         self.assertIn("families: Fixed steps, PPS walk, AVS walk, Caps R2.0", text)
@@ -383,23 +385,22 @@ class Decode(unittest.TestCase):
     def test_group_summary_per_family(self):
         g = {x["group"]: x for x in self.r["groups"]}
         self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"])
-        self.assertEqual((g["Caps"]["fail"], g["Caps"]["notes"], g["Caps"]["penalty"]), (1, 0, 3))   # the AVS per PDP rule
-        self.assertEqual(g["Caps"]["worst"]["key"], "pdp_avs")
+        self.assertEqual((g["Caps"]["fail"], g["Caps"]["unverified"], g["Caps"]["penalty"]), (0, 2, 0))   # the AVS per PDP rule, R3.1 heard
         self.assertEqual(g["Fixed steps"]["worst"]["key"], "ps_rdy_early")
         self.assertEqual(g["Hard Reset"]["worst"]["key"], "hr_recover")
         self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
         self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 48)
-        self.assertIn("  Caps         pass 0  fail 1", pb.render_text(self.r))
+        self.assertIn("  Caps         pass 0  fail 0", pb.render_text(self.r))
 
     def test_caps_families_by_revision(self):
         # The AVS per PDP rule (15-20 V current) is a R3.2 word; the PDO order note (AVS after PPS) is the order's own row
         f = {x["key"]: x for x in self.r["caps_families"]}
         self.assertEqual(list(f), ["order", "r20", "r30", "r31", "r32", "r33"])
         self.assertEqual([f[k]["name"] for k in f], ["Caps order", "Caps R2.0", "Caps R3.0", "Caps R3.1", "Caps R3.2", "Caps R3.3"])
-        self.assertEqual([(f[k]["fail"], f[k]["notes"]) for k in f], [(0, 1), (0, 0), (0, 0), (0, 0), (1, 0), (0, 0)])
-        self.assertEqual(f["r32"]["worst"], {"key": "pdp_avs", "label": "AVS per PDP", "text": "15-20V want 5A"})
+        self.assertEqual([(f[k]["fail"], f[k]["notes"]) for k in f], [(0, 1), (0, 0), (0, 0), (0, 0), (0, 1), (0, 0)])
+        self.assertIsNone(f["r32"]["worst"])   # a note names no worst finding
         self.assertTrue(all(x["selected"] for x in f.values()))
-        self.assertIn("  Caps R3.2    fail 1  note 0  worst AVS per PDP: 15-20V want 5A", pb.render_text(self.r))
+        self.assertIn("  Caps R3.2    fail 0  note 1", pb.render_text(self.r))
 
     def test_truncated_or_foreign_blob_is_refused(self):
         with self.assertRaises(ValueError):
@@ -430,6 +431,30 @@ class CapsFamilies(unittest.TestCase):
         self.assertGreater(len(rows), 2000)
         for i, bits, heard, fail, note in rows:
             self.assertEqual(pb.caps_split(keys[int(i)], int(bits), int(heard)), (int(fail), int(note)), (i, bits, heard))
+
+    def test_word_verdicts_match_the_engine(self):
+        # word_verdicts.tsv (test_pdspec_plan, result.hpp word_fail_bits): the fail mask of every word check at every heard revision.
+        keys = ["pdo_order"] + pb.load_tables()["caps_keys"]
+        words = pb.load_tables()["caps_words"]
+        nosce = pb.load_tables()["caps_no_sce"]
+        rows = [l.split("\t") for l in (FIXTURES / "word_verdicts.tsv").read_text().splitlines()]
+        self.assertGreater(len(rows), 50)
+        for i, heard, ns, mask in rows:
+            key = keys[int(i)]
+            every = (sum(b for b, _ in pb.load_tables()["order_revs"]) if key == "pdo_order"
+                     else sum(w["bit"] for w in words if w["key"] == key))
+            bits = every if int(ns) else every & ~nosce
+            self.assertEqual(pb.word_fail_bits(key, bits, int(heard)), int(mask), (i, heard, ns))
+
+    def test_a_stored_cell_is_judged_again(self):
+        # "needs #" (fixed current) is an R2.0 rule: an R3.1 source's note from before the re-tag reads a fail, as on the K2.
+        checks = [{"key": "pdo_order", "verdict": "pass", "n": 1, "worst": 0, "b": 0x31, "fails": 0, "weight": 3, "penalty": 0},
+                  {"key": "pdp_fixed", "verdict": "unverified", "n": 1, "worst": 2, "b": 60, "fails": 0, "weight": 3, "penalty": 0}]
+        self.assertEqual(pb.rejudge(checks), 0x31)
+        self.assertEqual((checks[1]["verdict"], checks[1]["fails"], checks[1]["penalty"]), ("fail", 1, 3))
+        checks[0]["b"] = 0
+        pb.rejudge(checks)
+        self.assertEqual(checks[1]["verdict"], "unverified")
 
 
 class Fixtures(unittest.TestCase):

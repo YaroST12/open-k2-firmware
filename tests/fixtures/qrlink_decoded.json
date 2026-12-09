@@ -1105,22 +1105,18 @@
   "data": {
    "caps_families": [
     {
-     "fail": 1,
+     "fail": 0,
      "key": "order",
      "name": "Caps order",
      "notes": 0,
      "selected": true,
-     "worst": {
-      "key": "pdo_order",
-      "label": "PDO order",
-      "text": "in order"
-     }
+     "worst": null
     },
     {
      "fail": 0,
      "key": "r20",
      "name": "Caps R2.0",
-     "notes": 0,
+     "notes": 1,
      "selected": true,
      "worst": null
     },
@@ -1162,7 +1158,7 @@
      "a": 2,
      "at_text": "PDO 2",
      "b": 0,
-     "fails": 2,
+     "fails": 0,
      "hi": 80,
      "key": "pdo_order",
      "kind": "max",
@@ -1170,11 +1166,11 @@
      "limit_text": "AVS: fail if R3.2",
      "lo": -50,
      "n": 1,
-     "penalty": 6,
+     "penalty": 0,
      "skip": null,
      "text": "in order",
      "unit": "count",
-     "verdict": "fail",
+     "verdict": "pass",
      "weight": 3,
      "worst": 0
     },
@@ -1194,7 +1190,7 @@
      "skip": null,
      "text": "no 0V fixed",
      "unit": "count",
-     "verdict": "pass",
+     "verdict": "unverified",
      "weight": 3,
      "worst": 7
     },
@@ -1214,7 +1210,7 @@
      "skip": null,
      "text": "max V want 0V",
      "unit": "count",
-     "verdict": "pass",
+     "verdict": "unverified",
      "weight": 3,
      "worst": 14
     },
@@ -2122,19 +2118,15 @@
    "end": "done",
    "groups": [
     {
-     "fail": 1,
-     "fails_total": 2,
+     "fail": 0,
+     "fails_total": 0,
      "group": "Caps",
-     "notes": 2,
-     "pass": 2,
-     "penalty": 6,
+     "notes": 0,
+     "pass": 1,
+     "penalty": 0,
      "skip": 2,
-     "unverified": 0,
-     "worst": {
-      "key": "pdo_order",
-      "label": "PDO order",
-      "text": "in order"
-     }
+     "unverified": 2,
+     "worst": null
     },
     {
      "fail": 1,
@@ -2231,11 +2223,11 @@
     "revision_text": "3.2"
    },
    "tally": {
-    "fail": 7,
-    "pass": 25,
+    "fail": 6,
+    "pass": 24,
     "pending": 1,
     "skip": 15,
-    "unverified": 0
+    "unverified": 2
    },
    "unconfirmed": false,
    "version": 2,
@@ -2248,22 +2240,18 @@
   "data": {
    "caps_families": [
     {
-     "fail": 1,
+     "fail": 0,
      "key": "order",
      "name": "Caps order",
      "notes": 0,
      "selected": true,
-     "worst": {
-      "key": "pdo_order",
-      "label": "PDO order",
-      "text": "in order"
-     }
+     "worst": null
     },
     {
      "fail": 0,
      "key": "r20",
      "name": "Caps R2.0",
-     "notes": 0,
+     "notes": 1,
      "selected": true,
      "worst": null
     },
@@ -2305,7 +2293,7 @@
      "a": 2,
      "at_text": "PDO 2",
      "b": 0,
-     "fails": 2,
+     "fails": 0,
      "hi": 80,
      "key": "pdo_order",
      "kind": "max",
@@ -2313,11 +2301,11 @@
      "limit_text": "AVS: fail if R3.2",
      "lo": -50,
      "n": 1,
-     "penalty": 6,
+     "penalty": 0,
      "skip": null,
      "text": "in order",
      "unit": "count",
-     "verdict": "fail",
+     "verdict": "pass",
      "weight": 3,
      "worst": 0
     },
@@ -2337,7 +2325,7 @@
      "skip": null,
      "text": "no 0V fixed",
      "unit": "count",
-     "verdict": "pass",
+     "verdict": "unverified",
      "weight": 3,
      "worst": 7
     },
@@ -2357,7 +2345,7 @@
      "skip": null,
      "text": "max V want 0V",
      "unit": "count",
-     "verdict": "pass",
+     "verdict": "unverified",
      "weight": 3,
      "worst": 14
     },
@@ -3265,19 +3253,15 @@
    "end": "done",
    "groups": [
     {
-     "fail": 1,
-     "fails_total": 2,
+     "fail": 0,
+     "fails_total": 0,
      "group": "Caps",
-     "notes": 2,
-     "pass": 2,
-     "penalty": 6,
+     "notes": 0,
+     "pass": 1,
+     "penalty": 0,
      "skip": 2,
-     "unverified": 0,
-     "worst": {
-      "key": "pdo_order",
-      "label": "PDO order",
-      "text": "in order"
-     }
+     "unverified": 2,
+     "worst": null
     },
     {
      "fail": 1,
@@ -3374,11 +3358,11 @@
     "revision_text": "3.2"
    },
    "tally": {
-    "fail": 7,
-    "pass": 25,
+    "fail": 6,
+    "pass": 24,
     "pending": 1,
     "skip": 15,
-    "unverified": 0
+    "unverified": 2
    },
    "unconfirmed": false,
    "version": 2,
@@ -3431,16 +3415,12 @@
      "worst": null
     },
     {
-     "fail": 1,
+     "fail": 0,
      "key": "r33",
      "name": "Caps R3.3",
-     "notes": 0,
+     "notes": 1,
      "selected": true,
-     "worst": {
-      "key": "pdp_pps",
-      "label": "PPS per PDP",
-      "text": "no SPR AVS"
-     }
+     "worst": null
     }
    ],
    "checks": [
@@ -3508,7 +3488,7 @@
      "a": 0,
      "at_text": "the source",
      "b": 0,
-     "fails": 1,
+     "fails": 0,
      "hi": 0,
      "key": "pdp_pps",
      "kind": "max",
@@ -3516,11 +3496,11 @@
      "limit_text": "PDP 60W, ext",
      "lo": 316,
      "n": 1,
-     "penalty": 3,
+     "penalty": 0,
      "skip": null,
      "text": "no SPR AVS",
      "unit": "count",
-     "verdict": "fail",
+     "verdict": "unverified",
      "weight": 3,
      "worst": 4
     },
@@ -4408,19 +4388,15 @@
    "end": "done",
    "groups": [
     {
-     "fail": 1,
-     "fails_total": 1,
+     "fail": 0,
+     "fails_total": 0,
      "group": "Caps",
      "notes": 0,
      "pass": 0,
-     "penalty": 3,
+     "penalty": 0,
      "skip": 1,
-     "unverified": 3,
-     "worst": {
-      "key": "pdp_pps",
-      "label": "PPS per PDP",
-      "text": "no SPR AVS"
-     }
+     "unverified": 4,
+     "worst": null
     },
     {
      "fail": 2,
@@ -4517,11 +4493,11 @@
     "revision_text": "not heard"
    },
    "tally": {
-    "fail": 7,
+    "fail": 6,
     "pass": 15,
     "pending": 7,
     "skip": 15,
-    "unverified": 4
+    "unverified": 5
    },
    "unconfirmed": false,
    "version": 1,
@@ -4534,22 +4510,18 @@
   "data": {
    "caps_families": [
     {
-     "fail": 1,
+     "fail": 0,
      "key": "order",
      "name": "Caps order",
      "notes": 0,
      "selected": true,
-     "worst": {
-      "key": "pdo_order",
-      "label": "PDO order",
-      "text": "in order"
-     }
+     "worst": null
     },
     {
      "fail": 0,
      "key": "r20",
      "name": "Caps R2.0",
-     "notes": 0,
+     "notes": 1,
      "selected": true,
      "worst": null
     },
@@ -4591,7 +4563,7 @@
      "a": 2,
      "at_text": "PDO 2",
      "b": 0,
-     "fails": 2,
+     "fails": 0,
      "hi": 80,
      "key": "pdo_order",
      "kind": "max",
@@ -4599,11 +4571,11 @@
      "limit_text": "AVS: fail if R3.2",
      "lo": -50,
      "n": 1,
-     "penalty": 6,
+     "penalty": 0,
      "skip": null,
      "text": "in order",
      "unit": "count",
-     "verdict": "fail",
+     "verdict": "pass",
      "weight": 3,
      "worst": 0
     },
@@ -4623,7 +4595,7 @@
      "skip": null,
      "text": "no 0V fixed",
      "unit": "count",
-     "verdict": "pass",
+     "verdict": "unverified",
      "weight": 3,
      "worst": 7
     },
@@ -4643,7 +4615,7 @@
      "skip": null,
      "text": "max V want 0V",
      "unit": "count",
-     "verdict": "pass",
+     "verdict": "unverified",
      "weight": 3,
      "worst": 14
     },
@@ -5551,19 +5523,15 @@
    "end": "done",
    "groups": [
     {
-     "fail": 1,
-     "fails_total": 2,
+     "fail": 0,
+     "fails_total": 0,
      "group": "Caps",
-     "notes": 2,
-     "pass": 2,
-     "penalty": 6,
+     "notes": 0,
+     "pass": 1,
+     "penalty": 0,
      "skip": 2,
-     "unverified": 0,
-     "worst": {
-      "key": "pdo_order",
-      "label": "PDO order",
-      "text": "in order"
-     }
+     "unverified": 2,
+     "worst": null
     },
     {
      "fail": 1,
@@ -5660,11 +5628,11 @@
     "revision_text": "3.2"
    },
    "tally": {
-    "fail": 8,
-    "pass": 25,
+    "fail": 7,
+    "pass": 24,
     "pending": 1,
     "skip": 14,
-    "unverified": 0
+    "unverified": 2
    },
    "unconfirmed": false,
    "version": 3,

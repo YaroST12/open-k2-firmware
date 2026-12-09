@@ -25,7 +25,9 @@ const load = (s) => JSON.parse(readFileSync(path.join(fx, s, "charger.json"), "u
 const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ");
 
 test("an index row is read from the file alone, summed over the lists", () => {
-  const f = load("bench-100w"), r = R.chargerRow(f), st = R.stepTally(f.lists[0].steps, f.lists[0].card), sp = f.lists[0].pdspec.tally;
+  const P = require("../tools/web/k2proto.js");
+  // the run's tally as read at today's rule tables (pdSpecRejudgeRun: the made-up word cells judged again)
+  const f = load("bench-100w"), r = R.chargerRow(f), st = R.stepTally(f.lists[0].steps, f.lists[0].card), sp = P.pdSpecRejudgeRun(f.lists[0].pdspec).tally;
   assert.equal(r.name, "Bench 100W");
   assert.equal(r.lists, 2);
   assert.equal(r.fw, "1.4.2-3-abcd1234");

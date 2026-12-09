@@ -43,7 +43,7 @@ var K2PdSpec = (function () {
   function checkTone(c, P) {
     if (c.verdict === "fail") return "fail";
     if (c.verdict === "pass") return P.pdSpecWordCheck(c.key) && c.worst ? "partial" : "pass";   // a caps finding that passed is a note
-    if (c.verdict === "unverified") return "noted";
+    if (c.verdict === "unverified") return P.pdSpecWordCheck(c.key) && c.worst ? "partial" : "noted";   // a word check's note (pdSpecRejudge)
     return "skip";
   }
 

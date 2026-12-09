@@ -439,7 +439,7 @@ var K2Report = (function () {
     CAPS_RULES.forEach(function (r) {
       var c = by[r[0]];
       if (c && shown(c)) {
-        var sp = p.pdSpecCapsSplit ? p.pdSpecCapsSplit(c.key, c.worst, spec.meta && spec.meta.revision) : null;
+        var sp = p.pdSpecCapsSplit ? p.pdSpecCapsSplit(c.key, c.worst, p.pdSpecHeard ? p.pdSpecHeard(spec.checks) : 0) : null;
         var v32 = c.verdict, v33 = c.verdict;
         if (sp && sp.fail !== undefined) { v32 = sp.fail & 8 ? "fail" : sp.note & 8 ? "unverified" : "pass"; v33 = sp.fail & 16 ? "fail" : sp.note & 16 ? "unverified" : "pass"; }
         rows.push({ rule: r[1], needs: c.text + (c.limit_text ? ", " + c.limit_text : ""), r32: v32, r33: v33, from: "PD Spec run" });
@@ -1079,6 +1079,9 @@ var K2Report = (function () {
   }
   // One index row, all read from the file: the first list's K2 title and VID:PID (or brand), its PD revision (the PD Spec run's,
   // else the card's header field), the best offer over the lists, each part's tally summed over the lists, the newest export.
+  // A list's PD Spec run as kept in the file, read at today's rule tables (k2proto pdSpecRejudgeRun, as the K2 judges a stored run); the
+  // file itself is left as it is.
+  function specOf(e) { return e.pdspec && P().pdSpecRejudgeRun ? P().pdSpecRejudgeRun(e.pdspec) : e.pdspec || null; }
   function chargerRow(f) {
     var all = f.lists || [], ls = equalGroups(all).map(function (g) { return all[g[0]]; });   // equal-result lists count once
     var c = (ls[0] || {}).card || {}, newest = ls[0] || {}, r = { test: null, spec: null, w: 0, noSteps: 0 };
@@ -1086,7 +1089,7 @@ var K2Report = (function () {
       var st = stepTally(e.steps, e.card);
       r.test = addTally(r.test, st);
       if (!st) r.noSteps++;
-      r.spec = addTally(r.spec, e.pdspec ? e.pdspec.tally : null);
+      r.spec = addTally(r.spec, e.pdspec ? specOf(e).tally : null);
       r.w = Math.max(r.w, listWatts(e));
     });
     all.forEach(function (e) { if ((e.exported || "") > (newest.exported || "")) newest = e; });
@@ -1245,7 +1248,7 @@ var K2Report = (function () {
   }
   // One list of a charger: its offers, the charger-test report (the card, its steps and Deep block) and its PD Spec report.
   function chargerListHtml(e, i, name, n, same) {
-    var c = Object.assign({}, e.card || {}), sp = e.pdspec || null, words = (c.list && c.list.pdos) || [], sib = e.lists || [];
+    var c = Object.assign({}, e.card || {}), sp = specOf(e), words = (c.list && c.list.pdos) || [], sib = e.lists || [];
     if (e.deep) c.deep = e.deep;
     if (sp) withWords(sp);   // the caps rules read the checks' words
     var w = listWatts(e);
@@ -1266,7 +1269,7 @@ var K2Report = (function () {
   // and verdict; never the measured mV) and the same PD Spec verdict per check (or neither ran PD Spec). A list without steps is never
   // equal to one. -> [[list index, ...], ...] in file order; a group of one is a plain list.
   function equalKey(e) {
-    var c = e.card || {}, m = e.meta || {}, sp = e.pdspec, id = c.identity && c.identity.outcome === "ack" && c.identity.vid !== null ? hex4(c.identity.vid) + ":" + hex4(c.identity.pid || 0) : "";
+    var c = e.card || {}, m = e.meta || {}, sp = specOf(e), id = c.identity && c.identity.outcome === "ack" && c.identity.vid !== null ? hex4(c.identity.vid) + ":" + hex4(c.identity.pid || 0) : "";
     if (!e.steps || !e.steps.length || !m.port) return null;
     var setup = ["other_ports", "other_ports_what", "cable_used", "notes"].map(function (k) { return m[k] === undefined ? null : m[k]; });
     var v = m.variant || null;

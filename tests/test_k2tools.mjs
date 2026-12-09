@@ -38,6 +38,23 @@ test("cards: rename sends [2, no lo, no hi, name] and returns true", async () =>
   assert.deepEqual(body(sent[0]), [2, 3, 1, ...Array.from("Desk 65W", (c) => c.charCodeAt(0))]);
 });
 
+test("pdspec: the word verdicts are the engine's (word_verdicts.tsv, written by test_pdspec_plan from result.hpp word_fail_bits)", () => {
+  const rows = readFileSync(path.join(here, "fixtures/pdspec/word_verdicts.tsv"), "utf8").split("\n").filter((l) => l).map((l) => l.split("\t").map(Number));
+  const keys = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"];
+  assert.ok(rows.length > 50);
+  for (const [i, heard, ns, mask] of rows) {
+    const every = i === 0 ? P.PDSPEC_ORDER_REVS.reduce((m, x) => m | x[0], 0) : P.PDSPEC_CAPS_WORDS.filter((w) => w[0] === keys[i]).reduce((m, w) => m | w[1], 0);
+    assert.equal(P.pdSpecWordFailBits(keys[i], ns ? every : every & ~16, heard), mask, [i, heard, ns].join());
+  }
+  // a stored cell judged again: "needs #" (fixed current) is an R2.0 rule, a fail on an R3.1 source, a note with no answer
+  const cells = [{ key: "pdo_order", verdict: "pass", n: 1, worst: 0, b: 0x31, fails: 0 }, { key: "pdp_fixed", verdict: "unverified", n: 1, worst: 2, fails: 0, weight: 3, penalty: 0 }];
+  assert.equal(P.pdSpecRejudge(cells), 0x31);
+  assert.deepEqual([cells[1].verdict, cells[1].fails, cells[1].penalty], ["fail", 1, 3]);
+  cells[0].b = 0;
+  P.pdSpecRejudge(cells);
+  assert.equal(cells[1].verdict, "unverified");
+});
+
 test("cards: rename checks the name before it sends anything", async () => {
   const { remote, sent } = rig(() => []);
   for (const bad of ["", "x".repeat(21), "tab\there", "Zażółć"]) {
@@ -303,10 +320,11 @@ test("pdspec: the caps split by revision is the engine's (caps_families.tsv, wri
   const pps = (verdict) => ({ key: "pdp_pps", label: "PPS per PDP", unit: "count", verdict, worst: 4, b: 0 });
   const fixed = { key: "pdp_fixed", label: "Fixed per PDP", unit: "count", verdict: "pass", worst: 8 };
   // R3.2 source: no SPR AVS is an R3.3 rule (a note), an out of spec fixed offer a note at every revision (filed with R3.2)
-  const f = P.pdSpecCapsFamilies([pps("pass"), fixed], { revision: 0x32, families: 0x8000 | 0x400 });
+  const order = (rev) => ({ key: "pdo_order", label: "PDO order", unit: "count", verdict: "pass", worst: 0, b: rev });   // the Revision answer
+  const f = P.pdSpecCapsFamilies([order(0x32), pps("pass"), fixed], { revision: 0x32, families: 0x8000 | 0x400 });
   assert.deepEqual(f.map((x) => [x.fail, x.notes, x.selected]), [[0, 0, true], [0, 0, false], [0, 0, false], [0, 0, true], [0, 1, false], [0, 1, false]]);
   // a R3.3 source: the same finding is a fail; a mask without bit 15 selected every caps family
-  const g = P.pdSpecCapsFamilies([pps("fail")], { revision: 0x33, families: 0 });
+  const g = P.pdSpecCapsFamilies([order(0x33), pps("fail")], { revision: 0x33, families: 0 });
   assert.deepEqual(g.map((x) => x.fail), [0, 0, 0, 0, 0, 1]);
   assert.deepEqual([g[5].worst.text, g.every((x) => x.selected)], ["no SPR AVS", true]);
 });
@@ -551,13 +569,16 @@ test("charger spec section: the PDO order reads as words, and a record from befo
   // the caps words are the firmware's (result.hpp kCapsWords, kCapsPass)
   const words = /kCapsWords\{([\s\S]*?)\n\};/.exec(readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8"))[1];
   const camelKey = Object.fromEntries(P.PDSPEC_CHECKS.map((c) => [c.key.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(""), c.key]));
-  const fromHpp = [...words.matchAll(/CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*K2_P\("([^"]*)"\),\s*(0x[0-9A-Fa-f]+|0)(?:,\s*(true))?\}/g)]
-    .map((m) => [camelKey[m[1]], +m[2], m[3] === "0" ? "" : m[3][1], m[4], Number(m[5]), ...(m[6] ? [true] : [])]);
+  const fromHpp = [...words.matchAll(/CapsWord\{Check::(\w+),\s*(\d+),\s*('\w'|0),\s*K2_P\("([^"]*)"\),\s*(0x[0-9A-Fa-f]+|0)(?:,\s*(true|false))?(?:,\s*(true|false))?(?:,\s*(0x[0-9A-Fa-f]+))?\}/g)]
+    .map((m) => [camelKey[m[1]], +m[2], m[3] === "0" ? "" : m[3][1], m[4], Number(m[5]), ...(m[6] ? [m[6] === "true"] : []), ...(m[7] ? [m[7] === "true"] : []), ...(m[8] ? [Number(m[8])] : [])]);
+  assert.deepEqual(P.PDSPEC_ORDER_REVS, [...readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8").matchAll(/OrdWord\{kOrd(\w+),\s*(0x[0-9A-Fa-f]+)\}/g)]
+    .map((m) => [{ First: 2, Type: 4, Volt: 8, Dup: 16, Epr: 32, AvsPps: 1 }[m[1]], Number(m[2])]));
   assert.deepEqual(P.PDSPEC_CAPS_WORDS, fromHpp);
   // a note names the revision its finding fails from (spectext::put_note)
   assert.deepEqual([P.pdSpecNoteText("pdp_pps", 4), P.pdSpecNoteText("pdp_pps", 1 | 4), P.pdSpecNoteText("pdp_pps", 8), P.pdSpecNoteText("pdo_order", 1)],
                    ["a fail from PD R3.3 on", "a fail from PD R3.2 on", "a note at every revision", "a fail from PD R3.2 on"]);
-  assert.equal(P.pdSpecNoteText("pdp_fixed", 2), "a fail from PD R3.2 on");
+  assert.equal(P.pdSpecNoteText("pdp_fixed", 2), "a fail from PD R2.0 on");
+  assert.deepEqual([P.pdSpecNoteText("pdp_pps", 128), P.pdSpecNoteText("pdo_order", 32)], ["a fail on PD R3.0-3.1", "a fail from PD R3.1 on"]);
   assert.deepEqual([P.pdSpecNoteText("pdp_fixed", 8), P.pdSpecNoteText("pdp_pps", 32)], ["a note at every revision", "a note at every revision"]);   // out of spec: a note
   assert.equal(P.pdSpecNoteText("pdp_pps", 1 | 16), "no SCE answer: the PDP of the PDOs is a bound");
   assert.equal(P.pdSpecCapsText("pdp_avs", 16, 0), "no SCE");
@@ -606,7 +627,7 @@ test("charger spec section: summary lines", () => {
   assert.ok(lines.includes("  PDO order: FAIL, AVS after PPS"), lines.join("\n"));
   const full = P.specLines(P.decodeChargerSpecSection(specWire, specDetail));   // tools/charger_summary.py words them the same
   assert.ok(full.includes("  AVS per PDP: FAIL, 15-20V want 5A at PDO 7"), full.join("\n"));
-  assert.ok(full.includes("  PPS per PDP: note, 9V Prog barred at PDO 6 (a fail from PD R3.2 on)"), full.join("\n"));
+  assert.ok(full.includes("  PPS per PDP: note, 9V Prog barred at PDO 6 (no SCE answer: the PDP of the PDOs is a bound)"), full.join("\n"));
   assert.ok(lines.some((l) => /FAIL, worst 40\.0 ms, 3 over/.test(l)));
   assert.ok(lines.some((l) => /skipped, no PPS/.test(l)));
   assert.ok(lines.some((l) => /WARNING: the end-of-run return to 5 V was not confirmed/.test(l)));
