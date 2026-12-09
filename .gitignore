@@ -3,7 +3,6 @@ build-net/
 build-webusb/
 build-specrows/
 build-lab/
-build-clang/
 *.o
 *.elf
 *.bin

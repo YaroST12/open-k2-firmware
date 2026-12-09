@@ -276,42 +276,6 @@ class MapCheck(unittest.TestCase):
         self.assertTrue(any("__aeabi_ldivmod" in e for e in errs), errs)
         self.assertTrue(any("__aeabi_uldivmod" in e for e in errs), errs)
 
-    def test_clang_map_allows_only_our_pure_virtual_trap(self):
-        own = " 80a3786  80a3786  2  2  build-clang/open_k2.elf.tmp.lto.o:(.text.unlikely.__cxa_pure_virtual)\n __cxa_pure_virtual\n"
-        self.assertEqual(g.clang_map_errors(own), [])
-        self.assertEqual(len(g.clang_map_errors("libstdc++.a(pure.o):(.text.__cxa_pure_virtual)\n")), 1)
-        self.assertEqual(len(g.clang_map_errors(own + "libc.a(libc_a-mallocr.o)\n __cxa_atexit\n")), 2)
-
-    CLANG_NM = ("08004434 T __hot_start\n{hot} T __hot_end\n08040000 T __hot_fill_start\n08040000 T __hot_fill_end\n"
-                "{sidata} A _sidata\n20000000 D _sdata\n20000e7c D _edata\n08004405 T Reset_Handler\n")
-
-    def clang_nm(self, hot="0803f20c", sidata="080c8748", extra=""):
-        return self.CLANG_NM.format(hot=hot, sidata=sidata) + extra
-
-    def test_clang_fits_no_warning(self):
-        info, warns, errs = g.clang_verdict(self.clang_nm(), "")
-        self.assertEqual((warns, errs), ([], []))
-        self.assertTrue(any("image free" in i for i in info), info)
-
-    def test_clang_overflows_only_warn(self):
-        # hot block 0x120 B past 0x08040000, image 0x1000 + 0xe7c B past 0x080CB000: warnings with the bytes, no failure
-        info, warns, errs = g.clang_verdict(self.clang_nm(hot="08040120", sidata="080cc000"), "")
-        self.assertEqual(errs, [])
-        self.assertEqual(len(warns), 2, warns)
-        self.assertTrue(any("288 B over the zero-wait window" in w for w in warns), warns)
-        self.assertTrue(any(f"{0x1000 + 0xe7c} B over the app region" in w for w in warns), warns)
-
-    def test_clang_forbidden_symbols_fail(self):
-        nm = self.clang_nm(extra="080a0000 T abort\n080a0010 T _sbrk\n080a0020 T __aeabi_unwind_cpp_pr0\n080a0030 T aborted_run\n")
-        _, _, errs = g.clang_verdict(nm, "")
-        self.assertEqual(len(errs), 1, errs)
-        self.assertIn("__aeabi_unwind_cpp_pr0, _sbrk, abort", errs[0])
-        self.assertNotIn("aborted_run", errs[0])
-
-    def test_clang_map_errors_still_fail(self):
-        _, _, errs = g.clang_verdict(self.clang_nm(), "libc.a(libc_a-mallocr.o)\n")
-        self.assertEqual(len(errs), 1)
-
     def test_64bit_divmod_identifiers_do_not_false_positive(self):
         text = " .text.my_udivmoddi4_test\n .text.custom__aeabi_ldivmod_stub\n"
         self.assertEqual(g.check_map(text), [])
@@ -438,20 +402,6 @@ class SanitizeStep(unittest.TestCase):
         self.assertNotIn("step_static", names)          # --static / --hard is the slow report-only set
         self.assertEqual(g.SANITIZE_PASSES, ("clang",))
 
-    def test_clang_variant_runs_on_gate_after_size(self):
-        names = [fn.__name__ for _, fn in g.STEPS]
-        self.assertEqual(names.index("step_clang_variant"), names.index("step_size") + 1)
-
-    def test_clang_variant_skipped_without_lld(self):
-        import types
-        old_run, old_skipped = g.run, list(g.SKIPPED)
-        g.run = lambda cmd, **kw: types.SimpleNamespace(returncode=1, stdout="", stderr="")
-        try:
-            g.step_clang_variant()          # never reaches the build: no lld
-            self.assertTrue(any(n == "CLANG=1 variant" and "ld.lld" in r for n, r in g.SKIPPED))
-        finally:
-            g.run = old_run
-            g.SKIPPED[:] = old_skipped
 
     def _step(self, logs):
         """step_sanitize with static_check.sh faked: `logs` maps pass name -> log text (None: no log written)."""

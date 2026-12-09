@@ -1,21 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-CLANG   ?= 0
-ifeq ($(CLANG),1)
-CC      = clang
-CXX     = clang++
-OBJCOPY = llvm-objcopy
-OBJDUMP = llvm-objdump
-SIZE    = llvm-size
-NM      = llvm-nm
-else
 CC      = arm-none-eabi-gcc
 CXX     = arm-none-eabi-g++
 OBJCOPY = arm-none-eabi-objcopy
 OBJDUMP = arm-none-eabi-objdump
 SIZE    = arm-none-eabi-size
 NM      = arm-none-eabi-nm
-endif
 PYTHON  = python3
 
 TARGET  = open_k2
@@ -115,11 +105,6 @@ ifeq ($(K2_HOT_BLOCK),0)
 LINK_LD = $(BUILD_DIR)/link_nohot.ld
 else
 LINK_LD = link.ld
-endif
-# lld 19 (CLANG=1) cannot link link.ld's RAM OVERLAY as written: Clang links a rewritten copy (tools/lld_script.py).
-ifeq ($(CLANG),1)
-LINK_LD_GNU := $(LINK_LD)
-LINK_LD = $(BUILD_DIR)/link_lld.ld
 endif
 
 # K2_WERROR=1 (set by `make gate`): our own sources build with -Werror; third_party never does.
@@ -249,27 +234,13 @@ QR_OBJS = $(patsubst $(QR_DIR)/%.c, $(BUILD_DIR)/qrcodegen/%.o, $(QR_SRCS))
 OBJS += $(QR_OBJS)
 
 NAV_DIR = .cache/arm-none-eabi
-ifeq ($(CLANG),1)
-ARCH_FLAGS = --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
-CLANG_RES_DIR := $(shell $(CC) --print-resource-dir)
-CLANG_SYS_DIRS := /usr/include/newlib/c++/14.2.1 /usr/include/newlib/c++/14.2.1/arm-none-eabi/thumb/v7e-m+fp/hard /usr/include/newlib/c++/14.2.1/backward /usr/lib/gcc/arm-none-eabi/14.2.1/include /usr/lib/gcc/arm-none-eabi/14.2.1/include-fixed /usr/include/newlib
-CLANG_SYS_INC := $(if $(wildcard $(NAV_DIR)/dirs.txt),$(addprefix -isystem $(NAV_DIR)/root,$(shell cat $(NAV_DIR)/dirs.txt)),$(addprefix -isystem ,$(CLANG_SYS_DIRS)))
-CLANG_SYS_LIB := $(if $(wildcard $(NAV_DIR)/lib),-L$(NAV_DIR)/lib,-L/usr/lib/arm-none-eabi/lib/thumb/v7e-m+fp/hard -L/usr/lib/gcc/arm-none-eabi/14.2.1/thumb/v7e-m+fp/hard)
-CLANG_OPT ?= -Oz
-CLANG_SIZE_FLAGS ?= -mllvm -inline-threshold=0 -fno-unroll-loops -fno-vectorize -fno-slp-vectorize -fwhole-program-vtables
-CFLAGS  = $(ARCH_FLAGS) -nostdinc -isystem $(CLANG_RES_DIR)/include $(CLANG_SYS_INC)
-CFLAGS += $(CLANG_OPT) $(CLANG_SIZE_FLAGS) -g3 -Wall -Wextra -Wdouble-promotion -Wundef -Wformat=2 -ffunction-sections -fdata-sections -fno-math-errno
-else
 ARCH_FLAGS = -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16
 CFLAGS  =$(ARCH_FLAGS)
 CFLAGS += -Os -g3 -Wall -Wextra -Wdouble-promotion -Wundef -Wformat=2 -ffunction-sections -fdata-sections -fno-math-errno
-endif
 # Identical constant objects share one copy. Not ISO-conforming (two const objects may get one
 # address); nothing here compares the addresses of two const tables.
-# Measured -800 B text under LTO. GCC only: on the Clang build it costs +456 B (measured 2026-12-09).
-ifneq ($(CLANG),1)
+# Measured -800 B text under LTO.
 CFLAGS += -fmerge-all-constants
-endif
 CFLAGS += -I$(INC_DIR)
 CFLAGS += -DK2_NET=$(K2_NET) -DK2_WEBUSB=$(K2_WEBUSB) -DK2_PDSTRESS=$(K2_PDSTRESS) -DK2_PDSPEC=$(K2_PDSPEC) -DK2_LOOPPROBE=$(K2_LOOPPROBE) -DK2_TWIN=$(K2_TWIN) -DK2_OPPO_PROBE=$(K2_OPPO_PROBE) -DK2_EEPROM_READ=$(K2_EEPROM_READ) -DK2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) -DK2_EEPROM_WRITE=$(K2_EEPROM_WRITE) -DK2_SPECROWS=$(K2_SPECROWS) -DK2_SCREENSHOT=$(K2_SCREENSHOT) -DK2_STACKPROBE=$(K2_STACKPROBE) -DK2_SELFTEST=$(K2_SELFTEST) -DK2_LAB=$(K2_LAB)
 CFLAGS += -DK2_HOST_REPORT=$(K2_HOST_REPORT)
@@ -283,31 +254,17 @@ CFLAGS += -I$(LWIP_DIR)/include -I$(TUSB_NET_DIR) -I$(LFS_DIR) -I$(QR_DIR)
 
 # Bare-metal C++: no exceptions, RTTI, thread-safe statics or atexit registration; no heap.
 CXXFLAGS  = $(CFLAGS) -std=c++23 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
-ifeq ($(CLANG),1)
-# -fno-c++-static-destructors: the firmware never exits; without it Clang registers g_ui's destructor with atexit,
-# which pulls newlib's exit/stdio machinery (GCC drops the empty registration itself).
-CXXFLAGS += -nostdinc++ -Wno-deprecated-volatile -fno-c++-static-destructors
-else
 CXXFLAGS += -Wno-volatile
-endif
 ifneq ($(PRIV_DIR),)
 CXXFLAGS += -I$(PRIV_DIR)
 endif
 
 LDFLAGS = $(ARCH_FLAGS)
-ifeq ($(CLANG),1)
-LDFLAGS += -fuse-ld=lld
-endif
 ifeq ($(K2_NET),1)
 LDFLAGS += -Wl,--wrap=udp_sendto
 endif
-ifeq ($(CLANG),1)
-LDFLAGS += -T$(LINK_LD) -Wl,--gc-sections -nostdlib
-LDLIBS   = $(CLANG_SYS_LIB) -Wl,--start-group -lstdc++ -lm -lc -lgcc -Wl,--end-group
-else
 LDFLAGS += -T$(LINK_LD) -Wl,--gc-sections -nostartfiles
 LDLIBS   =
-endif
 LDFLAGS += -Wl,--wrap=sqrtf -Wl,--wrap=__aeabi_ldivmod -Wl,--wrap=__aeabi_uldivmod
 LDFLAGS += -Wl,-Map=$(BUILD_DIR)/$(TARGET).map
 # Zero-wait fill: link.ld INCLUDEs $(BUILD_DIR)/hotfill.ld (tools/hotfill.py) right after the hot block.
@@ -323,11 +280,7 @@ NOLTO_OBJS = $(LWIP_OBJS) $(BUILD_DIR)/net/net.o $(BUILD_DIR)/net/http_server.o 
              $(BUILD_DIR)/tusb/class/net/ncm_device.o $(BUILD_DIR)/tusb/net/dhserver.o
 $(NOLTO_OBJS): LTO =
 endif
-ifeq ($(CLANG),1)
-LDFLAGS += -flto $(CLANG_OPT) -ffunction-sections -fdata-sections -fno-math-errno -Wl,--icf=all -Wl,--sort-section=alignment -Wl,--defsym=_fini=0
-else
 LDFLAGS += -flto=auto -Os -ffunction-sections -fdata-sections -fmerge-all-constants -fno-math-errno
-endif
 
 # Extra flags for flag experiments and the stack report; empty in normal builds. Build such
 # variants in their own BUILD_DIR (link.ld matches the Net objects by name under any directory).
@@ -338,10 +291,6 @@ LDFLAGS += $(EXTRA_LDFLAGS)
 # writes them: the LTO ltrans partitions into $(CG_DIR), the non-LTO objects (lwIP, Net) next to their .o.
 # It only adds side files; the image is byte-identical.
 CG_DIR = $(BUILD_DIR)/cg
-ifeq ($(CLANG),1)
-CLANG_LLD_FLAGS ?= -Wl,-mllvm,-enable-machine-outliner=always -Wl,-mllvm,-machine-outliner-reruns=2 -Wl,-mllvm,-enable-merge-functions -Wl,-mllvm,-inline-threshold=-20 -Wl,--lto-whole-program-visibility
-LDFLAGS += $(CLANG_LLD_FLAGS)
-else
 CFLAGS += -fcallgraph-info=su,da
 LDFLAGS += -fcallgraph-info=su,da -dumpdir $(CG_DIR)/
 
@@ -379,7 +328,6 @@ CFLAGS += $(SIZE_FLAGS)
 # --sort-section=alignment compacts cold text/.bss; safe because hot-path callees (lz, ctsweep, fmt/StrBufBase, fonts, live UI)
 # are explicitly pinned inside the zero-wait hot block in link.ld.
 LDFLAGS += $(SIZE_FLAGS) -flto-partition=one -Wl,--sort-section=alignment
-endif
 
 # Hot acquisition / DSP / power-conversion objects compile at speed levels while UI pages stay at -Os
 # to preserve Flash budget: battery/dpsniff stay at -O2 (-O3 bloats dpsniff +9 KB), small integer hot
@@ -404,7 +352,6 @@ $(HOT_MATH_O3_OBJS): CFLAGS += -O3
 # -fno-jump-tables (+2.1 KB), -fno-tree-sra (overflow), -fno-inline-functions-called-once (+2.3 KB),
 # --param=min-crossjump-insns=1 (0 B), -fno-gcse-lm (+40 B), -fno-rerun-cse-after-loop (+2.1 KB),
 # -fno-tree-ter (+1.1 KB), -fno-split-wide-types (+624 B), -fbranch-target-load-optimize (0 B), -fweb (-16 B), -fno-tree-copy-prop (+16 B).
-ifneq ($(CLANG),1)
 # -foptimize-strlen (off at -Os/-Oz) folds strlen of known strings: -124 B.
 # -Oz on cold objects stops GCC LTO from inlining cold callees into -Os hot callers (-124 B .text, -14.8 KB hot block, -56 B stack).
 COLD_SIZE_FLAGS = -Oz -fno-reorder-blocks -fno-caller-saves -fno-if-conversion -fno-tree-dominator-opts -fno-tree-loop-im \
@@ -416,7 +363,6 @@ COLD_OBJS = $(patsubst $(SRC_DIR)/%.cpp,$(BUILD_DIR)/%.o,$(COLD_CXX_SRCS))
 $(COLD_OBJS): CFLAGS += $(COLD_SIZE_FLAGS)
 # The bundled filesystem and QR encoder are cold too (-224 B); the USB stack is left alone (-16 B more is not worth it).
 $(LFS_OBJS) $(QR_OBJS): CFLAGS += $(COLD_SIZE_FLAGS)
-endif
 
 DOCKER_IMG = open-k2-builder:latest
 
@@ -450,7 +396,7 @@ $(LOGDB_HDR): $(CXX_SRCS) $(wildcard $(INC_DIR)/*.hpp $(INC_DIR)/k2/*.hpp $(INC_
 # and linker setting (tools, CFLAGS, CXXFLAGS, LDFLAGS, -Werror, LTO); any flag edit or K2_WERROR /
 # EXTRA_*FLAGS change gives a new stamp, which deletes the old one and rebuilds and relinks everything.
 # Defined after the last global flag edit above; target-specific flags (version.o) are not part of it.
-CFG_FLAGS := $(CLANG) | $(CC) | $(CXX) | $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(LDLIBS) | $(OWN_WERROR) | $(LTO) | $(NOLTO_OBJS) | $(HOT_MATH_O2_OBJS) | $(HOT_MATH_O3_OBJS) | $(COLD_SIZE_FLAGS) | $(COLD_OBJS) | $(LFS_OBJS) | $(QR_OBJS)
+CFG_FLAGS := $(CC) | $(CXX) | $(CFLAGS) | $(CXXFLAGS) | $(LDFLAGS) | $(LDLIBS) | $(OWN_WERROR) | $(LTO) | $(NOLTO_OBJS) | $(HOT_MATH_O2_OBJS) | $(HOT_MATH_O3_OBJS) | $(COLD_SIZE_FLAGS) | $(COLD_OBJS) | $(LFS_OBJS) | $(QR_OBJS)
 CFG_STAMP := $(BUILD_DIR)/.cfg-$(word 1,$(shell printf '%s' '$(subst ','"'"',$(CFG_FLAGS))' | md5sum))
 # A missing stamp must rebuild (.SECONDARY would otherwise treat it as an intermediate and skip it).
 .NOTINTERMEDIATE: $(CFG_STAMP)
@@ -518,15 +464,12 @@ $(BUILD_DIR)/lwip/%.o: $(LWIP_DIR)/%.c $(CFG_STAMP) | $(BUILD_DIR)
 $(BUILD_DIR)/link_nohot.ld: link.ld | $(BUILD_DIR)
 	@sed -e '/K2_HOT_BLOCK_BEGIN/,/K2_HOT_BLOCK_END/d' -e '/K2_HOT_FILL_BEGIN/,/K2_HOT_FILL_END/d' $< > $@
 
-$(BUILD_DIR)/link_lld.ld: $(LINK_LD_GNU) tools/lld_script.py | $(BUILD_DIR)
-	@$(PYTHON) tools/lld_script.py $< $@
-
 # The zero-wait window past the hot block is filled with the cold code the hot block calls, ranked by
 # tools/hotfill.py from this link's call graph into $(HOTFILL_LD). The list depends on the code only, not on
 # placement, so the link is repeated only when the list changed (a clean tree links twice). Never gated: what does not
-# fit runs on past the window. GCC only (the ranking reads its -fcallgraph-info files); K2_HOT_BLOCK=0 has no fill.
+# fit runs on past the window. K2_HOT_BLOCK=0 has no fill.
 HOTFILL_LD = $(BUILD_DIR)/hotfill.ld
-HOTFILL = $(if $(filter 1,$(CLANG)),0,$(K2_HOT_BLOCK))
+HOTFILL = $(K2_HOT_BLOCK)
 
 $(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/hotfill.py $(CFG_STAMP)
 	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
@@ -914,7 +857,7 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make CLANG=$(CLANG) K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS CLANG_OPT CLANG_SIZE_FLAGS CLANG_LLD_FLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
+	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
 
 docker-flash:
 	docker run --rm --init --privileged -v $(CURDIR):/workspace -v /dev:/dev $(DOCKER_IMG) make flash
