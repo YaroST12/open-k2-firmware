@@ -725,6 +725,7 @@ void PdSpecSession::yield_record() {
         engine_.reset();
         pool_ = {};
         if (save_ == Save::Pending) save_ = Save::Failed;   // the result went before the store could take it
+        else if (save_ == Save::RunPending) { K2LOG("[PDSPEC] run file lost: result gone\n"); save_ = Save::Partial; }
     }
 }
 
@@ -782,12 +783,27 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     const report_card::Err e = put_wire(seed, *engine_, meta(), prov);
 
     if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
-    save_ = e == report_card::Err::Ok ? Save::Saved : Save::Failed;
-    if (e == report_card::Err::Ok) card_no_ = seed.card_no;
+    save_ = e == report_card::Err::Ok ? Save::RunPending : Save::Failed;
+    if (e != report_card::Err::Ok) return;
+    card_no_ = seed.card_no;
+    try_save_run(now_ms);
+}
+
+static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes <= report_card::kMaxRunBytes, "the longest blob fits a run file");
+
+// The blob as the remote's read serves it, in write_chunks pieces: nothing but the piece on the stack.
+void PdSpecSession::try_save_run(std::uint32_t now_ms) {
+    if (!engine_) { save_ = Save::Partial; return; }
+    if (now_ms - save_t_ > kSaveGiveUpMs) { K2LOG("[PDSPEC] run file save gave up\n"); save_ = Save::Partial; return; }
+    const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) { static_cast<const PdSpecSession*>(c)->result_read(off, out); };
+    const report_card::Err e = report_card::hw::put_run(card_no_, blob_len(), fill, this);
+    if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
+    save_ = e == report_card::Err::Ok ? Save::Saved : Save::Partial;
 }
 
 void PdSpecSession::poll(std::uint32_t now_ms) {
     if (save_ == Save::Pending && !running()) try_save(now_ms);
+    else if (save_ == Save::RunPending && !running()) try_save_run(now_ms);
     if (engine_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
     if (!waiting_ && gap_.active()) dark_gap_poll(now_ms);
     if (waiting_) wait_poll(now_ms);
@@ -838,7 +854,8 @@ std::uint16_t PdSpecSession::blob_len() const {
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
     s.start = last_start_;
-    const auto cf = static_cast<std::uint8_t>((reattach_ ? 8u : 0u) | (cable_why_ & 7u) << 4);   // bit3 re-attached, bits4-6 the cable's refusal
+    const bool unsaved = save_ == Save::Failed || save_ == Save::Partial;   // bit7: the finished run was not saved whole
+    const auto cf = static_cast<std::uint8_t>((reattach_ ? 8u : 0u) | (cable_why_ & 7u) << 4 | (unsaved ? 0x80u : 0u));   // bit3 re-attached, bits4-6 the cable's refusal
     if (warn_hold_) { s.flags = 6 | cf; return s; }   // a wait (bit1) held at the list warning (bit2)
     if (waiting_) { s.flags = 2 | cf; return s; }   // the wait is no run, and the result of an earlier one is not this START's
     s.flags = cf;

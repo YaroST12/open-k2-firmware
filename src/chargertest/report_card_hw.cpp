@@ -188,6 +188,17 @@ bool last_spec(std::uint16_t& card_no) {
     card_no = g_store.last_spec();
     return true;
 }
+Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx) {
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE(K2_P("card.run"), Err::Busy);
+    const Err e = g_store.put_run(card_no, total, fill, ctx);
+    K2LOG("[CARD] spec run no=%u bytes=%u -> %d\n", unsigned(card_no), unsigned(total), int(e));
+    return written(e);
+}
+std::size_t run_size(std::uint16_t card_no) { return g_st.ready ? g_store.run_size(card_no) : 0; }
+std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) {
+    return g_st.ready ? g_store.run_read(card_no, off, out) : 0;
+}
 std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
     K2_CARD_LEASE(K2_P("card.sspec"), 0);
     return g_store.spec_blob(card_no, buf).size();

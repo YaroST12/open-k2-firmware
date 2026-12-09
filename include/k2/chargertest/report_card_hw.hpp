@@ -53,6 +53,11 @@ bool each_row(RowVisit v, void* ctx);   // Store::each_row; false when the scrat
 // The card whose section was stored last (Store::last_spec; 0 = no card has one). False: the scratch arena is held, ask again later.
 bool last_spec(std::uint16_t& card_no);
 bool writable();   // put_spec would be tried now: the volume is open, the link quiet (poll's `may_write`), the arena free (no log line, no write)
+// The full PD Spec run of a card with a section (Store::put_run), under the same rules as put_spec (Flash: not now, retry; Busy: the arena).
+Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx);
+// The run file of `card_no` (Store::run_size / run_read; plain file reads, no arena): 0 when none or the volume is not open.
+std::size_t run_size(std::uint16_t card_no);
+std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out);
 // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, 0 when none.
 std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf);
 Err rename(std::uint16_t card_no, std::string_view name);

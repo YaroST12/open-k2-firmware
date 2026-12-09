@@ -1489,6 +1489,14 @@ bool ident_of(std::uint16_t no, std::span<std::uint8_t, kSideIdent> out) { retur
 bool prov_of(std::uint16_t no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     return !scratch::held() && (spec ? g_cf->store.spec_prov(no, out) : g_cf->store.prov_of(no, out));
 }
+int k2_stub_run_full = 0;   // a test sets it: put_run answers Full that many times
+Err put_run(std::uint16_t no, std::size_t total, fs::Fs::Fill fill, void* ctx) {
+    if (k2_stub_run_full > 0) { --k2_stub_run_full; return Err::Full; }
+    if (scratch::held()) return Err::Busy;
+    return g_cf->store.put_run(no, total, fill, ctx);
+}
+std::size_t run_size(std::uint16_t no) { return g_cf->store.run_size(no); }
+std::size_t run_read(std::uint16_t no, std::size_t off, std::span<std::uint8_t> out) { return g_cf->store.run_read(no, off, out); }
 bool has_spec(std::uint16_t no) { return !scratch::held() && g_cf->store.has_spec(no); }
 bool each_row(RowVisit v, void* ctx) { if (scratch::held()) return false; g_cf->store.each_row(v, ctx); return true; }
 bool last_spec(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_spec(); return true; }

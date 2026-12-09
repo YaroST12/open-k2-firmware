@@ -427,6 +427,22 @@ struct Fake {
         for (; n < out.size() && off + n < pc_blob.size(); n++) out[n] = pc_blob[off + n];
         return n;
     }
+    // PD Spec saved runs (op 4, and op 2 with no RAM run): card number -> run file; no 0 = pc_saved_newest's
+    std::vector<std::pair<uint16_t, std::vector<uint8_t>>> pc_saved;
+    uint16_t pc_saved_newest = 0;
+    const std::vector<uint8_t> *saved_of(uint16_t no) const {
+        if (no == 0) no = pc_saved_newest;
+        for (const auto &s : pc_saved) if (s.first == no) return &s.second;
+        return nullptr;
+    }
+    uint16_t pdspec_saved_len(uint16_t no) { calls++; const auto *s = saved_of(no); return s ? uint16_t(s->size()) : 0; }
+    size_t pdspec_saved_read(uint16_t no, uint16_t off, std::span<uint8_t> out) {
+        calls++;
+        const auto *s = saved_of(no);
+        size_t n = 0;
+        if (s) for (; n < out.size() && off + n < s->size(); n++) out[n] = (*s)[off + n];
+        return n;
+    }
     // Store op 8: the saved log snapshot, empty = none.
     std::string saved_log;
     uint16_t saved_log_len() { calls++; return uint16_t(saved_log.size()); }

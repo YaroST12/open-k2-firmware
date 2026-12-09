@@ -57,6 +57,8 @@ constexpr const char *kStopFoot[] = {K2_P("Not finished"),           "Done",    
 static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsChanged) + 1, "one footer per Stop");
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
 constexpr const char *kNotSaved = K2_P("Not saved to card");
+constexpr const char *kRunNotSaved = K2_P("Storage full: run unsaved");   // the card has the section, the full run's file was refused
+static_assert(fits_px_p(kSmallAdvPx, kRunNotSaved, kFooterTextPx), "the run footer is wider than the footer line");
 constexpr const char *kNoShare = K2_P("Too big to share");
 static_assert(fits_px_p(kSmallAdvPx, K2_P("Other port in use?"), 208 - 12), "the list-warning hint is wider than the body");
 static_assert(report_card::kWarnChars * kSmallAdvPx + 6 <= 208, "a warning line is wider than the body");
@@ -265,6 +267,9 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
     } else if (session().save() == PdSpecSession::Save::Failed) {
         foot_tone_ = FooterTone::Caution;
         foot_text_.put(kNotSaved);
+    } else if (session().save() == PdSpecSession::Save::Partial) {
+        foot_tone_ = FooterTone::Caution;
+        foot_text_.put(kRunNotSaved);
     }
 }
 

@@ -967,7 +967,7 @@ static void test_orphan_run_file_is_dropped() {
     CHECK_EQ(run_is(*v.s, seed.card_no, a), true);
 }
 
-// A volume short of the journal floor refuses the run (Full) and keeps the one it had.
+// A volume short of the journal floor refuses the run (Full); the card's older run goes with it.
 static void test_run_refused_at_the_floor() {
     Vol v;
     Store& s = *v.s;
@@ -982,7 +982,8 @@ static void test_run_refused_at_the_floor() {
         CHECK_EQ(int(v.f->write_file(p, fill)), int(fs::Err::Ok));
     }
     CHECK_EQ(int(put_run(s, seed.card_no, b)), int(rc::Err::Full));
-    CHECK_EQ(run_is(s, seed.card_no, a), true);
+    CHECK_EQ(s.run_size(seed.card_no), 0u);   // the older run is not the section's any more: it goes
+    CHECK_EQ(s.has_spec(seed.card_no), true);
 }
 
 static void test_spec_section_makes_a_card() {

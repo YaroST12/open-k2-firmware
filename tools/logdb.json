@@ -932,6 +932,9 @@
   "935": "[CT] Pd unit skipped: no PD heard on an always-on port\n",
   "936": "[CT] %s rides the QC3 session\n",
   "937": "[FC] join %s %dmV -> %s\n",
-  "938": "[TEST] scp deep sweep %s\n"
+  "938": "[TEST] scp deep sweep %s\n",
+  "939": "[CARD] spec run no=%u bytes=%u -> %d\n",
+  "940": "[PDSPEC] run file lost: result gone\n",
+  "941": "[PDSPEC] run file save gave up\n"
  }
 }

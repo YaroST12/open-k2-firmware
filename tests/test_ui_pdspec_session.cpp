@@ -20,6 +20,8 @@ namespace sc = pdspec;
 
 namespace k2::report_card::hw { extern int k2_stub_spec_busy; }
 using k2::report_card::hw::k2_stub_spec_busy;
+namespace k2::report_card::hw { extern int k2_stub_run_full; }
+using k2::report_card::hw::k2_stub_run_full;
 
 namespace {
 
@@ -330,6 +332,50 @@ void test_the_result_goes_on_the_card() {
     run(ui, 200);
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
     CHECK_EQ(c.card_no, s.card_no());
+}
+
+// The full run (the blob the remote's read serves) goes into the card's run file, byte for byte what RAM holds; it outlives the RAM
+// result. A store that refuses it (storage full) leaves the section, says Partial and sets status bit7.
+static std::vector<std::uint8_t> ram_blob(const PdSpecSession& s) {
+    std::vector<std::uint8_t> b(s.blob_len());
+    for (std::size_t off = 0; off < b.size();) off += s.result_read(off, std::span<std::uint8_t>(b).subspan(off, std::min<std::size_t>(48, b.size() - off)));
+    return b;
+}
+static std::vector<std::uint8_t> file_blob(std::uint16_t no) {
+    std::vector<std::uint8_t> b(report_card::hw::run_size(no));
+    for (std::size_t off = 0; off < b.size();) {
+        const std::size_t n = report_card::hw::run_read(no, off, std::span<std::uint8_t>(b).subspan(off, std::min<std::size_t>(48, b.size() - off)));
+        if (n == 0) break;
+        off += n;
+    }
+    return b;
+}
+void test_the_full_run_goes_in_a_run_file() {
+    fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    const std::uint8_t one = 1u << int(sc::Family::Pps);   // the fixture has no PPS: Done at once, every check skipped
+    CHECK_EQ(int(s.start(one, g_now)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 2000 && s.running(); i++) run(ui, 200);
+    CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
+    run(ui, 200);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    const auto ram = ram_blob(s);
+    CHECK_EQ(ram.size() > 1000, true);
+    CHECK_EQ(ram[0] == 'P' && ram[1] == 'S' && ram[2] == 'C', true);
+    CHECK_COND(file_blob(s.card_no()) == ram);
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0);
+    // Storage full: the section is in, the run is not; the page and the remote say so.
+    k2_stub_run_full = 1;
+    CHECK_EQ(int(s.start(one, g_now)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 2000 && s.running(); i++) run(ui, 200);
+    run(ui, 200);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Partial));
+    CHECK_EQ(k2_stub_run_full, 0);
+    CHECK_EQ(int(s.status(g_now).flags & 0x80), 0x80);
+    CHECK_EQ(report_card::hw::has_spec(s.card_no()), true);
+    CHECK_EQ(report_card::hw::run_size(s.card_no()), ram.size());   // the stub refuses before the store (which drops it: test_report_card_store)
 }
 
 // The card is the charger's, named as the charger test names it. The identity is taken when the run starts: by the time the result
@@ -1328,6 +1374,7 @@ int main() {
     test_warm_start_with_a_users_spoof();
     test_self_powered_runs();
     test_the_result_goes_on_the_card();
+    test_the_full_run_goes_in_a_run_file();
     test_the_card_is_the_chargers_and_named();
     test_start_alone();
     test_a_changed_list_stops_with_the_record();

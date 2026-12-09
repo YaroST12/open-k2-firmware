@@ -26,6 +26,7 @@
 #include "k2/loopprobe/loop_probe.hpp"
 #include "k2/pd/emlib.hpp"
 #include "k2/pdstress/journal.hpp"
+#include "k2/pdspec/result.hpp"
 #include "k2/pdstress/pdstress_store.hpp"
 #include "k2/twin/library.hpp"
 #include "ramdisk.hpp"
@@ -130,6 +131,29 @@ bool fill_rc(fs::Fs& f) {
         }
     return s.count() == rc::kMaxCards;
 }
+// PD Spec full runs: kMaxSpecCards cards with a section, the newest kMaxRuns keeping a run file of the longest blob (2766 B, two data
+// blocks), every run saved twice (a re-run writes the new file whole before the old one goes). The sections ride the packed /rc.
+bool fill_rc_runs(fs::Fs& f) {
+    rc::Store s(f, card_work);
+    constexpr std::size_t kRun = pdspec::kMaxBlob + pdspec::kChangeBytes + pdspec::kFpBytes + pdspec::kProvBytes;
+    static_assert(kRun <= rc::kMaxRunBytes && kRun > fs::kBlockSize, "the worst run takes two data blocks");
+    std::array<pdspec::Agg, pdspec::kChecks> agg{};
+    specsec::ToolResult r;
+    specsec::fill_from_aggs(r, agg, specsec::End::Done, 0, false);
+    specsec::ToolWire w{};
+    const std::size_t wn = specsec::to_wire(r, w);
+    const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) { std::memset(out.data(), std::uint8_t(off ^ *static_cast<unsigned*>(c)), out.size()); };
+    for (unsigned k = 0; k < 2; ++k)
+        for (unsigned i = 1; i <= rc::kMaxSpecCards; ++i) {
+            rc::Card seed = card(i * 0x9E3779B1u | 1u, 0);
+            if (s.put_spec(seed, std::span<const std::uint8_t>(w.data(), wn)) != rc::Err::Ok) return false;
+            unsigned tag = i + k;
+            if (s.put_run(seed.card_no, kRun, fill, &tag) != rc::Err::Ok) return false;
+        }
+    unsigned runs = 0;
+    f.list(rc::kDir, [&](const fs::Info& i) { runs += !i.dir && std::strstr(i.name, ".psc") != nullptr; return true; });
+    return runs == rc::kMaxRuns;
+}
 // The battery recorder's runs: a run's record (250 B, inline) per file in /bt, the newest store::kKeep (3) kept, written
 // through the store the way a device writes them (the oldest pruned before a new file): the directory's own pair, 2 blocks.
 // Their own pair keeps the progress saves (every 10 s while a phase measures) off the root, which is the superblock pair.
@@ -188,6 +212,7 @@ const Row kRows[] = {
     {"/twin (12 x 129 B)", fill_twin, 4},
     {"/emk (140 x 98 B, packed)", fill_emk, 14},
     {"/rc (64 cards, packed, each with its list sidecar)", fill_rc, 19},
+    {"/rc PD Spec runs (4 x 2766 B + 1 in flight, 8 sections)", fill_rc_runs, 16},
     {"/jr (largest plan)", fill_journal, 7},
 };
 constexpr Row kEmkQuirks{"/emk (64 x 517 B, every quirk block full)", fill_emk_quirks, 34};

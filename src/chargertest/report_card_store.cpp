@@ -15,7 +15,7 @@ Err err_of(packstore::Err e) {
 std::span<const std::uint8_t> payload(std::span<const std::uint8_t> rec) { return rec.subspan(8, kPayload); }
 // "/rc/xxxx.psc": the card number as four lower-case hex digits.
 std::array<char, kRunPathLen> run_path(std::uint16_t no) {
-    constexpr char kHex[] = "0123456789abcdef";
+    constexpr char kHex[] = "0123456789abcdef";   // k2-plain: digits
     std::array<char, kRunPathLen> p{'/', 'r', 'c', '/', 0, 0, 0, 0, '.', 'p', 's', 'c', 0};
     for (std::size_t i = 0; i < 4; ++i) p[4 + i] = kHex[(no >> (12 - 4 * i)) & 0xF];
     return p;
@@ -877,10 +877,15 @@ Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, 
     const int i = by_no(card_no);
     if (i < 0 || !idx_[unsigned(i)].spec) return Err::Invalid;
     // the new file is whole before the old one goes: its blocks on top of the journal floor
-    if (!fs_.keeps_floor(packstore::kJournalFloor + std::uint32_t((total + fs::kBlockSize - 1) / fs::kBlockSize) - 1)) return Err::Full;
+    // A refused run takes the card's older one along: the file is always the run of the card's section.
+    if (!fs_.keeps_floor(packstore::kJournalFloor + std::uint32_t((total + fs::kBlockSize - 1) / fs::kBlockSize) - 1)) {
+        drop_run(card_no);
+        return Err::Full;
+    }
     const auto p = run_path(card_no);
     const fs::Err e = fs_.write_chunks(p.data(), total, fill, ctx);
-    if (e != fs::Err::Ok) return e == fs::Err::NoSpace ? Err::Full : Err::Flash;
+    if (e == fs::Err::NoSpace) { drop_run(card_no); return Err::Full; }
+    if (e != fs::Err::Ok) return Err::Flash;
     trim_runs(card_no);
     return Err::Ok;
 }

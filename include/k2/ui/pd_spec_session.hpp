@@ -114,8 +114,10 @@ public:
 
     // The finished run's section on the charger's card (report_card::hw::put_spec): a Done run is saved from poll() once the card store
     // may write (the link quiet; tried for kSaveGiveUpMs), a stopped or faulted one is not (its cells are partial). Pending = waiting for
-    // the store, Saved, Failed = refused or gave up. None = no run to save (or the result is gone).
-    enum class Save : std::uint8_t { None, Pending, Saved, Failed };
+    // the store, Saved, Failed = refused or gave up. None = no run to save (or the result is gone). The full run (the result blob) follows
+    // the section into the card's run file (report_card::hw::put_run): RunPending = the section is in, the file waits for the store;
+    // Partial = the section is in, the file was refused (storage full) or the result went first.
+    enum class Save : std::uint8_t { None, Pending, Saved, Failed, RunPending, Partial };
     Save save() const { return save_; }
     std::uint16_t card_no() const { return card_no_; }   // the card the section is on, once Saved
 
@@ -193,6 +195,7 @@ private:
     void update_footer();
     void wait_poll(std::uint32_t now_ms);
     [[gnu::noinline]] void try_save(std::uint32_t now_ms);
+    void try_save_run(std::uint32_t now_ms);   // RunPending: the result blob into the card's run file
     // The charger's identity and manufacturer text as the run starts (and the vendor, once the run has heard it): what the card is made
     // from, as the charger test takes it at START. At the save the run's resets have cleared the info and moved the PDO0 flags.
     [[gnu::noinline]] void note_identity(bool first);

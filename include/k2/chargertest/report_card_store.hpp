@@ -152,7 +152,8 @@ public:
     std::span<const std::uint8_t> spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
     // The full PD Spec run of card `card_no` (which must keep a section: put_spec first): `total` bytes from `fill` (fs::Fs::write_chunks)
     // replace its run file; then only the kMaxRuns newest cards keep one. Invalid: no such card or section, total 0 or over kMaxRunBytes;
-    // Full: the write would leave less than the journal floor free; Flash: the write failed.
+    // Full: the write would leave less than the journal floor free (the card's older run goes too: the file is its section's run);
+    // Flash: the write failed.
     Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx);
     // The run file of `card_no`: its length (0 = none), and bytes [off, off + out.size()) of it (the count read, 0 past its end).
     // Plain file reads: no index, no work buffer.

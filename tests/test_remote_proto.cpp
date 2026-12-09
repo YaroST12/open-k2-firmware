@@ -1986,6 +1986,33 @@ static void test_pd_spec() {
     check_header(r, 0x5A, 15, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x5A, 16, {}), r), 1);
     check_header(r, 0x5A, 16, Status::BadLength, 0);
+    // saved runs: op 4 reads card no's run file (0 = the newest), total 0 when it keeps none
+    f.pc_saved = {{3, std::vector<uint8_t>(60, 0xA3)}, {7, std::vector<uint8_t>(20, 0xB7)}};
+    f.pc_saved_newest = 7;
+    CHECK_EQ(run(f, request(0x5A, 20, {4, 3, 0, 48, 0}), r), 1);
+    check_header(r, 0x5A, 20, Status::Ok, 5 + 12);
+    check_bytes(r, kRspHeader, {48, 0, 60, 0, 12, 0xA3});
+    CHECK_EQ(run(f, request(0x5A, 21, {4, 0, 0, 0, 0}), r), 1);
+    check_header(r, 0x5A, 21, Status::Ok, 5 + 20);
+    check_bytes(r, kRspHeader, {0, 0, 20, 0, 20, 0xB7});
+    CHECK_EQ(run(f, request(0x5A, 22, {4, 9, 0, 0, 0}), r), 1);
+    check_header(r, 0x5A, 22, Status::Ok, 5);
+    check_bytes(r, kRspHeader, {0, 0, 0, 0, 0});
+    CHECK_EQ(run(f, request(0x5A, 23, {4, 3, 0, 61, 0}), r), 1);
+    check_header(r, 0x5A, 23, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x5A, 24, {4, 3, 0, 0}), r), 1);
+    check_header(r, 0x5A, 24, Status::BadLength, 0);
+    // op 2: the RAM run wins while it lasts; without one, the newest saved run
+    CHECK_EQ(run(f, request(0x5A, 25, {2, 0, 0}), r), 1);
+    check_bytes(r, kRspHeader, {0, 0, 70, 0, 48, 1, 2});
+    f.pc_blob.clear();
+    CHECK_EQ(run(f, request(0x5A, 26, {2, 0, 0}), r), 1);
+    check_header(r, 0x5A, 26, Status::Ok, 5 + 20);
+    check_bytes(r, kRspHeader, {0, 0, 20, 0, 20, 0xB7});
+    f.pc_saved.clear();
+    CHECK_EQ(run(f, request(0x5A, 27, {2, 0, 0}), r), 1);
+    check_header(r, 0x5A, 27, Status::Ok, 5);
+    check_bytes(r, kRspHeader, {0, 0, 0, 0, 0});
 }
 
 // STORE op 8 read-log: the saved log snapshot (/log.txt) in 48-byte chunks, read-only even while the ports are busy;
