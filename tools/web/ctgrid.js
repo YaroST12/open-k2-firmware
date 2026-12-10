@@ -682,7 +682,7 @@ var CtGrid = (function () {
         label = c.value_text + (c.fails && !WORD_KEYS.test(c.key) ? ", " + c.fails + " fail" : "");
         verdict = c.fails ? "fail" : "pass";
       }
-      var word = c.verdict === "unverified" ? (WORD_KEYS.test(c.key) ? "note, not a fail at this PD revision" : "unverified") : verdict === "none" ? "" : verdict === "skip" ? "skipped" : verdict;
+      var word = c.verdict === "unverified" ? (WORD_KEYS.test(c.key) ? "only a note at this PD revision" : "unverified") : verdict === "none" ? "" : verdict === "skip" ? "skipped" : verdict;
       // The detail the device kept (limit, count, place; the second wire form): the same three the detail page shows, in the title.
       var kept = c.limit_text ? " · limit " + c.limit_text + " · " + c.count + " measured" + (c.at_text ? " · " + c.at_text : "") : "";
       return { label: c.short || c.label, section: !!c.section,

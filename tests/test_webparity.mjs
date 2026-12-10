@@ -128,7 +128,7 @@ test("PD Limit: the overview, the cut steppers, ARM needs two presses and sends 
   assert.match(await text("lim-cut"), /30W/);
   await clear();
   await press("limarm");
-  await page.until("/Armed to set the PD limit/.test(document.getElementById('k-foot').textContent)", 3000, "armed");
+  await page.until("/Armed. Press again within [0-9]+ s to arm the PD limit/.test(document.getElementById('k-foot').textContent)", 3000, "armed");
   assert.match(await foot(), /link resets/);
   assert.deepEqual(await sent(), []);
   await press("limarm");
@@ -186,7 +186,7 @@ test("Sink: RESET & RE-READ resets the link when the sink is inline, and asks a 
   await new Promise((r) => setTimeout(r, 1500));   // one state poll
   await clear();
   await pressSink();
-  await page.until("/Armed to reset the link/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a link reset");
+  await page.until("/Armed. Press again within [0-9]+ s to reset the link/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a link reset");
   await pressSink();
   await page.until("__fake.sent.length >= 1", 4000, "inline");
   assert.deepEqual((await sent())[0], { call: "linkReset", confirm: true });
@@ -196,7 +196,7 @@ test("Sink: RESET & RE-READ resets the link when the sink is inline, and asks a 
   await new Promise((r) => setTimeout(r, 1500));
   await clear();
   await pressSink();
-  await page.until("/Armed to re-interrogate the attached sink/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a re-read");
+  await page.until("/Armed. Press again within [0-9]+ s to re-interrogate the attached sink/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a re-read");
   await pressSink();
   await page.until("__fake.sent.length >= 1", 4000, "alone");
   assert.deepEqual((await sent())[0], { call: "identifyRun", confirm: false });

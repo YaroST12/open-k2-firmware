@@ -40,7 +40,7 @@ test("parse: empty, help, unknown, watch rules", () => {
   assert.throws(() => T.parse(table, "frob"), /unknown command frob/);
   const w = T.parse(table, "watch 0.5 state");
   assert.deepEqual([w.kind, w.watch.ms, w.watch.argv], ["watch", 500, ["state"]]);
-  assert.throws(() => T.parse(table, "watch 1 press ok"), /reads only/);
+  assert.throws(() => T.parse(table, "watch 1 press ok"), /read commands only/);
   assert.throws(() => T.parse(table, "watch 0 state"), /watch <secs/);
   assert.throws(() => T.parse(table, "watch 1 help"), /read command/);
   assert.equal(T.parse(table, "pdos").cmd.name, "pdos");

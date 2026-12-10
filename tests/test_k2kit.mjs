@@ -60,7 +60,7 @@ test("footer: not connected, error, armed and idle states in priority order", ()
   assert.deepEqual(K.footerState({ connected: true, error: "The firmware refused: busy", armed: "Request PDO 2" }),
     { tone: "error", text: "The firmware refused: busy" });
   assert.deepEqual(K.footerState({ connected: true, armed: "request PDO 2 at 9 V", leftMs: 3200 }),
-    { tone: "caution", text: "Armed to request PDO 2 at 9 V. Press again within 4 s to confirm." });
+    { tone: "caution", text: "Armed. Press again within 4 s to request PDO 2 at 9 V." });
   assert.deepEqual(K.footerState({ connected: true, info: "Contract 9 V 3 A" }), { tone: "info", text: "Contract 9 V 3 A" });
   assert.deepEqual(K.footerState({ connected: true }), { tone: "info", text: "Ready." });
   // a disconnect wins over a stale error

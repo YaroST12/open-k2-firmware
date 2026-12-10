@@ -126,7 +126,7 @@ var K2Kit = (function () {
     if (s.error) return { tone: "error", text: s.error };
     if (s.armed) {
       var sec = Math.max(1, Math.ceil((s.leftMs === undefined ? ARM_MS : s.leftMs) / 1000));
-      return { tone: "caution", text: "Armed to " + s.armed + ". Press again within " + sec + " s to confirm." };
+      return { tone: "caution", text: "Armed. Press again within " + sec + " s to " + s.armed + "." };
     }
     return { tone: "info", text: s.info || "Ready." };
   }

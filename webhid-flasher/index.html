@@ -126,8 +126,8 @@
     <code>flash.bin</code>, <code>app.bin</code>, <code>bootloader.bin</code>, <code>native_nvram.bin</code> and
     <code>manifest.json</code>. <b>Keep that file.</b> To restore later, pick the ZIP (or the
     <code>K2_RECOVERY_*.k2</code> in it) in the Flash firmware row above. The page flashes the recovery container like any
-    firmware. The K2's stored data (the sessions and settings volume, the native storage with e-marker records) is
-    <b>saved in flash.bin but not written back</b> by this page. Flashing the recovery container leaves the volume
+    firmware. This page <b>saves the K2's stored data in flash.bin but does not write it back</b>. That data is
+    the sessions and settings volume and the native storage with e-marker records. Flashing the recovery container leaves the volume
     where it is. This firmware's volume runs over the native storage. Before you go back to the original firmware,
     <code>tools/k2_flasher.py restore-native</code> writes the native storage back from a backup made before this firmware ran. If the
     bootloader refuses to serve the device storage, the backup says so and is marked partial.

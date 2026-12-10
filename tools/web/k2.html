@@ -1052,7 +1052,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
           <option value="keep">Keep K2 selection (use the K2's own draft)</option>
         </select>
       </div>
-      <div class="row"><strong>Units</strong><span class="note">Listed in the K2's run order. Picking all of them runs the K2's default test.</span>
+      <div class="row"><strong>Units</strong><span class="note">Listed in the K2's run order. Picking all of them gives the K2's default order.</span>
         <span class="spacer"></span><button id="ctr-all" type="button">All</button><button id="ctr-none" type="button">None</button></div>
       <div id="ctr-units" class="units" role="group" aria-label="Test units"></div>
       <div class="row">
@@ -1070,8 +1070,8 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
       <p id="ctr-confirm-p">The K2 becomes an active sink and asks the charger for <b>every level it offers</b> in the chosen units.
         These are each PD voltage, the PPS / AVS steps, EPR levels up to the K2's monitor ceiling, and the QC and vendor fast-charge modes.
         The K2's output follows every level. Disconnect any phone, laptop or other load from the output first.</p>
-      <p class="note">Before anything changes, the K2 runs its own START checks: a charger is present, no load is attached, and a
-        spoofed identity passes the cable guard. The K2 can still refuse, and the reason shows here. Cancel stops the run like BACK on the K2.</p>
+      <p class="note">The K2 runs its own START checks before anything changes. It checks that a charger is present, no load is
+        attached, and a spoofed identity passes the cable guard. The K2 can still refuse, and the reason shows here. Cancel stops the run like BACK on the K2.</p>
       <dl class="kv" id="ctr-plan"></dl>
       <div class="row"><button id="ctr-go" class="needs-link danger" disabled>Start the test</button>
         <button id="ctr-back" type="button">Back</button></div>
@@ -5207,7 +5207,7 @@ var K2Kit = (function () {
     if (s.error) return { tone: "error", text: s.error };
     if (s.armed) {
       var sec = Math.max(1, Math.ceil((s.leftMs === undefined ? ARM_MS : s.leftMs) / 1000));
-      return { tone: "caution", text: "Armed to " + s.armed + ". Press again within " + sec + " s to confirm." };
+      return { tone: "caution", text: "Armed. Press again within " + sec + " s to " + s.armed + "." };
     }
     return { tone: "info", text: s.info || "Ready." };
   }
@@ -6766,7 +6766,7 @@ var CtGrid = (function () {
         label = c.value_text + (c.fails && !WORD_KEYS.test(c.key) ? ", " + c.fails + " fail" : "");
         verdict = c.fails ? "fail" : "pass";
       }
-      var word = c.verdict === "unverified" ? (WORD_KEYS.test(c.key) ? "note, not a fail at this PD revision" : "unverified") : verdict === "none" ? "" : verdict === "skip" ? "skipped" : verdict;
+      var word = c.verdict === "unverified" ? (WORD_KEYS.test(c.key) ? "only a note at this PD revision" : "unverified") : verdict === "none" ? "" : verdict === "skip" ? "skipped" : verdict;
       // The detail the device kept (limit, count, place; the second wire form): the same three the detail page shows, in the title.
       var kept = c.limit_text ? " · limit " + c.limit_text + " · " + c.count + " measured" + (c.at_text ? " · " + c.at_text : "") : "";
       return { label: c.short || c.label, section: !!c.section,
@@ -6980,7 +6980,7 @@ var K2Term = (function () {
     if (!(s >= WATCH_MIN_S && s <= WATCH_MAX_S)) throw new RangeError("watch <secs " + WATCH_MIN_S + ".." + WATCH_MAX_S + "> <cmd>");
     var c = argv.length > 1 ? find(table, argv[1]) : null;
     if (!c || !c.run) throw new RangeError("watch needs a read command");
-    if (c.drives) throw new RangeError("watch repeats reads only, not " + c.name);
+    if (c.drives) throw new RangeError("watch repeats read commands only, and " + c.name + " changes the K2");
     return { ms: Math.round(s * 1000), argv: argv.slice(1) };
   }
 
@@ -13675,7 +13675,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () { await S.k2.twinRename(Number(K.selTwin), twinNameText()); K.ren.twin = null; await readTwins(); return "Renamed."; } },
     twdel: { arm: true, what: function () { var t = selectedTwin(); return "delete the twin " + (t ? t.name : ""); },
       run: async function () { await S.k2.twinDelete(Number(K.selTwin)); K.selTwin = null; await readTwins(); await readTwinPreds(); return "Twin deleted."; } },
-    limarm: { arm: true, what: function () { return "set the PD limit (a live link resets and charging stops briefly)"; },
+    limarm: { arm: true, what: function () { return "arm the PD limit (a live link resets and charging stops briefly)"; },
       run: async function () { K.lim = await S.k2.pdLimitArm(limDraft()); K.limCfg = await S.k2.pdLimitConfig(); return "PD limit armed."; } },
     limoff: { arm: true, what: function () { return "turn the PD limit off (a held list resets the link)"; },
       run: async function () { K.lim = await S.k2.pdLimitOff(); K.limCfg = await S.k2.pdLimitConfig(); K.limDraft = null; return "PD limit off."; } },
@@ -15163,7 +15163,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var rows = BBV.events.filter(function (e) { return e.kind === "msg" || e.kind === "reset" || e.kind === "cc" || e.kind === "tx_result"; });
     if (!rows.length) return;
     var lk = P.bbLink(BBV.events);
-    box.appendChild(el("p", "Link: " + lk.text + ". The K2 sees the CC wire only, not the data pairs.", "mono"));
+    box.appendChild(el("p", "Link: " + lk.text + ". The K2 sees only the CC wire and cannot see the data pairs.", "mono"));
     var t = el("table"), h = el("tr");
     ["t", "Δt", "", "Event", "Detail"].forEach(function (c) { h.appendChild(el("th", c)); });
     t.appendChild(h);
