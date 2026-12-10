@@ -366,6 +366,10 @@ class CapsRef:
         r = self.ref.get(label)
         return r[0] if r else None
 
+    def restart(self, label, caps):
+        """The state after a recovery: the next baseline is compared with it, not with what the recovery undid."""
+        self.last = (label, caps or (self.last[1] if self.last else None))
+
     def observe(self, i, kind, label, caps, reattach):
         """(ok, value, findings) for one baseline after test i of kind."""
         f = []
@@ -535,15 +539,32 @@ class Baseline:
         fixable = [k for k in res["failed"] if k not in ("caps", "inline", "no_reboot")]
         if fixable and recover and not reboot and "inline" not in res["failed"]:
             res["recovery"] = recover_idle(d)
-            again = self.judge(self.read())
+            raw2 = self.read()
+            again = self.judge(raw2)
             res["after_recovery"] = [k for k in fixable if k in again and not again[k][0]]
             res["recovered"] = not res["after_recovery"]
+            # `stop` disarms a spoof: the next test starts in the presentation after the recovery, not the one found
+            self.caps_list = caps_of(raw2["pdos"].data) if raw2["pdos"].ok else self.caps_list
+            res["after_recovery_pres"] = self.after_recovery(pres_label(presentation_of(raw2)),
+                                                             caps_text(self.caps_list) if self.caps_list else None)
+            res["after_recovery_caps"] = self.caps.last[1] if self.caps.last else None
         return res
+
+    def after_recovery(self, label, caps):
+        """The recovery's own presentation change is no finding: the next comparison starts from it."""
+        self.caps.restart(label, caps)
+        self.label = label
+        return label
 
 
 def clean_reattach(dev):
     """The start's clean re-attach, so the caps reference is the source's own look at the plain cable: end any run, take a
     spoof or Ra mode left by an earlier session off, release the K2's attach (the charger goes dark), attach again. What it did."""
+    st = dev.k2("state")
+    if st.lock:
+        raise DeviceAway(st.err)
+    if st.ok and st.get("inline"):   # a sink on the bottom port: send nothing (the baseline stops the session)
+        return {"inline": True, "confirmed": False}
     out = {}
     for args in (("pd-spec", "stop"), ("stop",)):
         dev.k2(*args)
@@ -558,6 +579,9 @@ def clean_reattach(dev):
     out["dark_mv"] = r.get("vbus_mv") if r.ok else None
     out["attach_rc"] = dev.k2("pd", "attach").rc
     poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
+    out["release_hold_rc"] = dev.k2("pd", "release").rc   # `pd attach` holds the contract for the user: hand it back
+    # the reference is only clean when the charger really went dark and came back
+    out["confirmed"] = out["dark_mv"] is not None and out["dark_mv"] < VBUS_LO and out["attach_rc"] == 0
     return out
 
 
@@ -972,6 +996,9 @@ def derive(records):
             for k in [k for k, v in checks.items() if not v["ok"] and k in SETTLE_S and k not in after]:
                 settled.append({"i": i, "kind": kind, "check": k, "value": checks[k]["value"], "ms": None})
                 checks[k] = {"ok": True, "value": checks[k]["value"]}
+        if b.get("after_recovery_pres"):
+            caps_ref.restart(b["after_recovery_pres"], b.get("after_recovery_caps"))
+            label = b["after_recovery_pres"]
         b["checks"] = checks
         b["failed"] = [k for k, v in checks.items() if not v["ok"]]
         b["ok"] = not b["failed"]
@@ -992,8 +1019,10 @@ def summary_md(head, records):
     out = [f"# Mixed soak {head.get('started', '')}", "",
            f"- firmware {head.get('fw')}, seed {head.get('seed')}, charger caps {head.get('caps')}",
            f"- tests run {len(tests)} of {head.get('planned')}; ended: {head.get('ended', 'unknown')}",
-           f"- start: " + (", ".join(f"{k} {v}" for k, v in head["start_clean"].items()) if head.get("start_clean")
-                           else "no clean re-attach recorded (a recording before it)"),
+           "- start: " + (("clean re-attach confirmed" if head["start_clean"].get("confirmed") else
+                            "re-attach not confirmed (no caps reference until a cold charger is woken)") + " ("
+                           + ", ".join(f"{k} {v}" for k, v in head["start_clean"].items() if k != "confirmed") + ")"
+                           if head.get("start_clean") else "no clean re-attach recorded (a recording before it)"),
            f"- command: `{head.get('command', '')}`", ""]
     reboots = [r for r in tests if (r.get("baseline") or {}).get("reboot")]
     out += ["## Reboots", ""] + ([f"- after test {r['i']} {r['kind']} ({params_text(r['params'])}): {r['baseline']['reboot']}"
@@ -1266,7 +1295,7 @@ def main(argv=None, dev=None):
         s.start_recorder()
     try:
         start_clean = {} if a.plan_only else clean_reattach(dev)
-        b0 = base.check(reattach=not a.plan_only)
+        b0 = base.check(reattach=bool(start_clean.get("confirmed")))
         caps = base.caps_list
         plan, skip = make_plan(seed, caps, a.count, a.hours, a.long, a.kinds.split(",") if a.kinds else None,
                                [x for x in a.exclude.split(",") if x])

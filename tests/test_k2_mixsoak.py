@@ -78,6 +78,11 @@ class FakeK2:
             mv = int(args[args.index("--mv") + 1]) if "--mv" in args else self.pdos["pdos"][pos - 1]["max_mv"]
             self.vbus, self.contract = mv + 40, {"mv": mv, "ma": 1000}
             return ms.Reply(0, {"pd_cmd": "request"})
+        if args[:2] == ("pd-reread", "--abort"):   # the K2's Rd off: the charger goes dark
+            self.vbus, self.contract = 0, None
+            return ms.Reply(0, {"state": "idle", "ra": self.ra})
+        if a0 == "stop":
+            self.spoof = False   # k2/core/stop: the spoof is one of the things it ends
         if args[:2] == ("pd", "release") or a0 == "stop":
             self.vbus, self.contract, self.fc_state, self.lease = 5050, {"mv": 5000, "ma": 3000}, "idle", False
             return ms.Reply(0, {"active": []})
@@ -289,27 +294,56 @@ class BaselineTest(unittest.TestCase):
     def test_caps_compare_within_one_presentation(self):
         k2 = FakeK2()
         base = ms.Baseline(k2)
-        self.assertTrue(base.check(reattach=True)["ok"])          # the start: the plain cable's caps are the reference
+        b0 = base.check(reattach=True)                             # the start: the plain cable's caps are the reference
+        self.assertTrue(b0["ok"], b0["failed"])
         k2.spoof = True                                            # a test leaves the spoof armed: the source sees 5 A
         k2.pdos["pdos"][4]["max_ma"] = 5000
         k2.pdos["pdos"][5]["max_ma"] = 5000
-        b = base.check(after=(3, "pdspec-subset"))
+        b = b3 = base.check(after=(3, "pdspec-subset"))
         self.assertEqual(b["pres"], "spoof")
         self.assertTrue(b["checks"]["caps"]["ok"], b["checks"]["caps"])     # another presentation: not compared
         self.assertIn("spoof_off", b["failed"])
         self.assertEqual(b["caps_findings"], ["test 3 pdspec-subset left the cable spoof armed (plain -> spoof)"])
-        k2.spoof = False                                           # back to plain, the source still holds the 5 A caps
-        b = base.check(after=(4, "read-memory"))
+        self.assertEqual(b["after_recovery_pres"], "plain")       # the recovery's stop disarmed it: no finding for test 4
+        b = base.check(after=(4, "read-memory"))                  # plain again, the source still holds the 5 A caps
+        self.assertEqual(b["caps_findings"], [])
         self.assertIn("caps", b["failed"])
         self.assertIn("reference", b["checks"]["caps"]["value"])
+        recs = [{"type": "baseline0", "i": 0, "kind": "start", "baseline": b0},
+                {"type": "test", "i": 3, "kind": "pdspec-subset", "params": {}, "baseline": b3},
+                {"type": "test", "i": 4, "kind": "read-memory", "params": {}, "baseline": b}]
+        _, found, _ = ms.derive(recs)                             # report replays the same findings
+        self.assertEqual([x["text"] for x in found], b3["caps_findings"])
 
     def test_start_takes_a_left_spoof_and_ra_off_and_reattaches(self):
         k2 = FakeK2()
         k2.spoof = k2.ra = True
         done = ms.clean_reattach(k2)
-        self.assertEqual((done["spoof_was_armed"], done["ra_was_on"]), (0, 0))
+        self.assertEqual(done["ra_was_on"], 0)             # the spoof went with the `stop`; the Ra mode needs its own off
         self.assertFalse(k2.spoof or k2.ra)
         self.assertLess(k2.calls.index(("pd-reread", "--abort")), k2.calls.index(("pd", "attach")))
+        self.assertTrue(done["confirmed"])
+
+    def test_start_reattach_not_confirmed_when_the_charger_stays_up(self):
+        k2 = FakeK2()
+        k2.script[("pd-reread", "--abort")] = ms.Reply(1, None, "error: command 70 failed: busy")
+        done = ms.clean_reattach(k2)
+        self.assertFalse(done["confirmed"])
+        base = ms.Baseline(k2)
+        b = base.check(reattach=done["confirmed"])
+        self.assertIn("not compared", b["checks"]["caps"]["value"])
+        self.assertIsNone(base.ref_caps())
+
+    def test_start_sends_nothing_inline(self):
+        k2 = FakeK2()
+        k2.script[("state",)] = ms.Reply(0, {"vbus_mv": 5000, "inline": True, "busy": "none"})
+        self.assertEqual(ms.clean_reattach(k2), {"inline": True, "confirmed": False})
+        self.assertEqual(k2.calls, [("state",)])
+
+    def test_recorded_debug_loop_reply_parses(self):
+        with open(os.path.join(FIXTURES, "mixsoak_debug_loop.json")) as f:
+            lf = ms.loop_figures(json.load(f))
+        self.assertEqual((lf["loop_max_ms"], lf["over_20ms"], lf["worst_stage"], lf["worst_stage_ms"]), (6, 0, "ui", 3.615))
 
     def test_other_caps_fail(self):
         k2 = FakeK2()

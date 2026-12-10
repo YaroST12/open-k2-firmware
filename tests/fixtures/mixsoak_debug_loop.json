@@ -1,0 +1,38 @@
+{
+ "loop": {
+  "elapsed_ms": 175,
+  "loop_max_ms": 6,
+  "loop_hist": {
+   "<=1": 149,
+   "<=2": 0,
+   "<=5": 7,
+   "<=10": 1,
+   "<=20": 0,
+   "<=50": 0,
+   "<=100": 0,
+   ">100": 0
+  },
+  "svc_max_ms": 3,
+  "svc_hist": {
+   "<=1": 151,
+   "<=2": 2,
+   "<=5": 7,
+   "<=10": 0,
+   "<=20": 0,
+   "<=50": 0,
+   "<=100": 0,
+   ">100": 0
+  },
+  "page": 0,
+  "page_ms": 5.96,
+  "page_px": 602,
+  "worst_page": 0,
+  "worst_ms": 5.96,
+  "worst_px": 602,
+  "over_20ms": 0,
+  "worst_stage": "ui",
+  "worst_stage_ms": 3.615,
+  "stalls_since_boot": 183,
+  "stage_over_20ms": {}
+ }
+}

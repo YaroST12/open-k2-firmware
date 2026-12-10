@@ -858,12 +858,20 @@ python3 tools/k2_mixsoak.py --out $PWD/runs/mixsoak-2 --count 60 --long
 python3 tools/k2_mixsoak.py report $PWD/runs/mixsoak-1          # rebuild summary.md
 ```
 
+- The start: a clean re-attach (runs ended, a left spoof or Ra mode taken off, the K2's Rd released so the charger goes dark,
+  `pd attach`); the summary says whether it was confirmed.
 - Before the first test and after every test, a baseline: no reboot (uptime against the host clock), not inline, no run
   active, no Busy answer, VBUS 4.5..5.5 V (a cold charger is woken with `pd attach`, recorded as `woke`), no contract above
-  5 V, no FC trigger, lease or spoof held, the caps equal the first-seen list; stack and `debug loop` figures recorded. A
-  failed baseline is a finding against the test before it; the tool recovers (pd-spec stop, stop, release) and checks again.
-- Independence: every item of a test (a charger-test row, a PD Spec check, a reached voltage) is compared with its first run;
-  `summary.md` groups the differences by the test before, and names items whose changes follow one predecessor only.
+  5 V, no FC trigger, lease or spoof held; stack and `debug loop` figures (with the worst stage) recorded. States that clear on
+  their own (session busy, VBUS, contract, FC) are polled for a few seconds each; the settle time is recorded, and only a
+  state that never settles fails. The caps are compared with the reference of the same cable presentation (Ra mode, spoof),
+  taken at a clean re-attach; a presentation change ("test X left the cable spoof armed") or caps change between two
+  baselines is a finding. A failed baseline is a finding against the test before it; the tool recovers (pd-spec stop, stop,
+  release) and checks again.
+- Independence: every item of a test (a charger-test row, a PD Spec check, a reached voltage) is compared with the first run
+  of the same kind and outcome parameters (charger test: level and units; PD Spec: families and cable), on the checks both
+  ran; a refusal is its own verdict, counted per predecessor. `summary.md` groups the differences by the test before, and
+  names items whose changes follow one predecessor only. `report` re-derives all of it from `mixsoak.jsonl`.
 - Output: `plan.txt` (seed, caps, the plan), `mixsoak.jsonl` (one line per test), `summary.md`, `tests/NNN-kind/`, `stream/`.
   Stops at the first reboot (`--keep-going` overrides); Ctrl-C leaves the K2 idle (pd-spec stop, stop, release).
 - Pass: no reboot, no baseline failure, no difference that follows a predecessor. Never part of `make gate`.
