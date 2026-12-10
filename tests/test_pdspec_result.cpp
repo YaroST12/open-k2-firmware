@@ -166,6 +166,7 @@ void blob_layout() {
     agg[1].add(Kind::Max, {400000, 0, 0, 325000, 4, 1});
     Timers t;
     t.pps_ka_ms = 13500;
+    t.stall_ms = 42; t.stall_stage = 5; t.suspect = 7;   // word 7: the K2's own stall and the timings left unjudged for it
     std::array<TransRec, 2> tr{};
     tr[1].from = 4; tr[1].to = 1; tr[1].band_ms = 900;
     std::array<PassRec, 1> pp{};
@@ -188,6 +189,9 @@ void blob_layout() {
     CHECK_EQ(int(b[a1 + 8] | b[a1 + 9] << 8 | b[a1 + 10] << 16), 400000);
     const std::size_t to = kBlobHeader + kChecks * kAggBytes;
     CHECK_EQ(int(b[to] | b[to + 1] << 8), 13500);
+    CHECK_EQ(int(b[to + 28] | b[to + 29] << 8), 42);
+    CHECK_EQ(int(b[to + 30]), 5);
+    CHECK_EQ(int(b[to + 31]), 7);
     const std::size_t r1 = to + kTimerBytes + kTransBytes;
     CHECK_EQ(int(b[r1]), 4);
     CHECK_EQ(int(b[r1 + 1]), 1);

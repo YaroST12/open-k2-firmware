@@ -159,6 +159,12 @@ constexpr const char* family_name(Family f) {
     return "?";
 }
 
+// The main loop's longest stage over a window (us, its k2::stage::Id).
+struct LoopStall {
+    std::uint32_t us = 0;
+    std::uint8_t stage = 0;
+};
+
 class Env {
 public:
     virtual Snapshot snapshot() = 0;
@@ -218,6 +224,10 @@ public:
     // One measurement of a programmable move (its APDO in m.a & 15), the Accept and Get_PPS_Status included: a caller that keeps
     // per-APDO results (the Deep charger test's range rows) folds it in; the merged aggregates are unchanged by it.
     virtual void on_apdo(Check, const Meas&) {}
+    // The main loop's longest stage since loop_stall_reset() (k2/core/stage_meter.hpp run window): START resets it, the end keeps it in
+    // the result, so a K2 that stalled (host traffic) says so beside the timings it made suspect.
+    virtual LoopStall loop_stall() { return {}; }
+    virtual void loop_stall_reset() {}
 
 protected:
     ~Env() = default;   // never deleted through the interface (a virtual destructor would pull operator delete into the link)
@@ -301,6 +311,7 @@ public:
     const std::array<Agg, kChecks>& agg() const { return agg_; }
     const Agg& agg(Check c) const { return agg_[static_cast<std::size_t>(c)]; }
     const Timers& timers() const { return tm_; }
+    std::uint8_t suspects() const { return suspect_; }
     std::span<const TransRec> trans() const {
         return n_tr_ ? std::span<const TransRec>{std::launder(reinterpret_cast<const TransRec*>(pool_.data())), n_tr_}
                      : std::span<const TransRec>{};
@@ -358,7 +369,15 @@ private:
         CapsWait   // between those and the first family, and after every re-attach: the source's list settles (kCapsSettleMs unchanged)
     };
     enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family };
-    struct Lat { bool acc = false, rdy = false, never = false, rdy_bad = false; std::uint32_t acc_us = 0, rdy_us = 0; };
+    // rdy_unjudged: the PS_RDY time was a suspect one over its limit (judge_time): no value for a pass record.
+    struct Lat {
+        bool acc = false, rdy = false, never = false, rdy_bad = false, rdy_unjudged = false, acc_exact = false;
+        std::uint32_t acc_us = 0, rdy_us = 0;
+    };
+    // A time from edge / TX_START stamps is exact and judged. A main-loop time (a capture marker of a frame with no edge, the sink's ms
+    // stamps) is late by the longest pass in between: flagged suspect; judged when it passes (it only overstates), else counted in
+    // suspect_ and left out (no penalty). True when judged.
+    bool judge_time(Check c, const Meas& m, bool exact);
 
     // ---- helpers ----
     static bool due(std::uint32_t now, std::uint32_t t) { return static_cast<std::int32_t>(now - t) >= 0; }
@@ -377,7 +396,8 @@ private:
     bool settled(const Snapshot& s) const;
     void measure_begin(std::uint32_t now);
     void measure_done(const Snapshot& s, std::uint32_t now);
-    void judge_transition(const TransitionOut& o, const Edges& e, std::uint32_t now);
+    // acc_exact: the Accept time the capture was analysed from is an edge stamp (else VBUS start is a suspect time, judge_time).
+    void judge_transition(const TransitionOut& o, const Edges& e, bool acc_exact, std::uint32_t now);
     void judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, const Snapshot& s, PassRec& r);
     void next_item(std::uint32_t now);
     void restore(std::uint32_t now);
@@ -502,6 +522,7 @@ private:
     // Results.
     std::array<Agg, kChecks> agg_{};
     Timers tm_{};
+    std::uint8_t suspect_ = 0;   // timings judge_time left out (saturating)
     // The record pool (borrowed via Env::record_pool(), up to kPoolBytes): n_tr_ TransRec from the front, then n_pass_ PassRec. Empty
     // when no pool was lent (the charger test's spec section reads agg() only).
     std::span<std::uint8_t> pool_{};

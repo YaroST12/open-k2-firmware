@@ -13,6 +13,7 @@
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/core/loop_guard.hpp"
+#include "k2/core/stage_meter.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/systick.hpp"
@@ -243,6 +244,12 @@ bool PdSpecSession::capture_start(std::uint32_t post_us) {
 
 bool PdSpecSession::capture_frozen() { return captured_ && transcap::frozen() != nullptr; }
 
+sc::LoopStall PdSpecSession::loop_stall() {
+    const stage::Peak p = stage::meter.run_worst();
+    return {p.us, static_cast<std::uint8_t>(p.id)};
+}
+void PdSpecSession::loop_stall_reset() { stage::meter.run_reset(); }
+
 sc::Edges PdSpecSession::capture_edges(std::uint32_t from_us) {
     const transcap::Rec* r = captured_ ? transcap::frozen() : nullptr;
     return r ? sc::find_edges(*r, from_us) : sc::Edges{};
@@ -311,6 +318,11 @@ void PdSpecSession::on_finish(sc::Stop why) {
         K2LOG("[PDSPEC] caps changed: %s pdo=%u fault=%s at_ms=%u\n", sc::chg_name(c->why), unsigned(c->pos),
               pd::caps_fault_name(static_cast<pd::CapsFault>(c->fault)), unsigned(c->at_ms));
     }
+    // A K2 whose main loop stalled (host traffic reading cards, a flash write) delays its own reads: the run says so, and how many
+    // timings it left unjudged for it (the result's timers word 7).
+    if (const sc::Timers& t = e.timers(); t.stall_ms * 1000u >= stage::kStallUs || t.suspect)
+        K2LOG("[PDSPEC] K2 loop stalled %u ms (%s): %u timings suspect, not judged\n", unsigned(t.stall_ms),
+              stage::name(static_cast<stage::Id>(t.stall_stage)), unsigned(t.suspect));
     if (id_.vid == 0) note_identity(false);
     save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
     run_full_ = false;

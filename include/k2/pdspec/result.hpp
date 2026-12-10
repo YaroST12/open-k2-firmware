@@ -501,6 +501,10 @@ struct Timers {
     std::uint16_t det_from_mv = 0;
     std::uint16_t det_off_ms = 0xFFFF, det_back_ms = 0xFFFF;
     std::uint16_t poll_gap_ms = 0;           // the largest poll spacing of the live timer measurements
+    // The K2's own state (word 7 on the wire, zero before): its main loop's longest stage of the run (ms, stage::Id), and the timings
+    // read off a main-loop time that missed their limit: suspect, not judged (Engine::judge_time).
+    std::uint16_t stall_ms = 0;
+    std::uint8_t stall_stage = 0, suspect = 0;
 };
 
 // ---- the blob ----------------------------------------------------------------------------------------------------------------------
@@ -770,7 +774,8 @@ private:
             const std::uint32_t w[8] = {t_.pps_ka_ms, t_.epr_ka_ms, std::uint32_t(t_.hr_from_mv) | std::uint32_t(t_.hr_off_ms) << 16,
                                         std::uint32_t(t_.hr_dark_ms) | std::uint32_t(t_.hr_on_ms) << 16,
                                         std::uint32_t(t_.hr_caps_ms) | std::uint32_t(t_.det_from_mv) << 16,
-                                        std::uint32_t(t_.det_off_ms) | std::uint32_t(t_.det_back_ms) << 16, t_.poll_gap_ms, 0};
+                                        std::uint32_t(t_.det_off_ms) | std::uint32_t(t_.det_back_ms) << 16, t_.poll_gap_ms,
+                                        std::uint32_t(t_.stall_ms) | std::uint32_t(t_.stall_stage) << 16 | std::uint32_t(t_.suspect) << 24};
             return le(w[o / 4], o % 4);
         }
         o -= kTimerBytes;

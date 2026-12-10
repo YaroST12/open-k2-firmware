@@ -223,7 +223,14 @@ var K2Report = (function () {
       ["HR back on", ms(t.hr_on_ms)], ["HR caps", ms(t.hr_caps_ms)], ["Detach from", t.det_from_mv ? esc(fv(t.det_from_mv)) : dim("n/a")],
       ["Detach to 0 V", ms(t.det_off_ms)], ["Back after", ms(t.det_back_ms)],
       ["PPS timeout", t.pps_ka_ms === null || t.pps_ka_ms === undefined ? dim("n/a") : esc((t.pps_ka_ms / 1000).toFixed(1) + " s")],
-      ["EPR timeout", ms(t.epr_ka_ms)], ["Poll gap max", ms(t.poll_gap_ms)]]);
+      ["EPR timeout", ms(t.epr_ka_ms)], ["Poll gap max", ms(t.poll_gap_ms)]].concat(stallRows(t)));
+  }
+  // The K2's own stall (a main loop held 10 ms or more, host traffic reading the store) and the timings it left unjudged: a caution.
+  function stallRows(t) {
+    if (!(t.k2_stall_ms >= 10) && !t.suspect) return [];
+    var warn = function (v) { return '<span class="k-u-err">' + esc(v) + "</span>"; };
+    return [["K2 loop stalled", warn(t.k2_stall_ms + " ms: host traffic during the run?")],
+      ["Read late, not judged", t.suspect ? warn(t.suspect + " timings") : esc("none")]];
   }
   // d: a decodePdSpecBlob (tier full) or a pdspec.js record decode (tier qr). o: {tier, narrow, focus, curve (html | null), thumbs
   // (per transition), passThumbs (per pass), curves ([{title, html}]: the step curves the web read), charger (name), when, actions}.

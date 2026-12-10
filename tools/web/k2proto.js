@@ -2848,7 +2848,9 @@ var K2Proto = (function () {
     var t01 = function (v) { return v === 0xFFFF ? null : v / 10; };
     var timers = { pps_ka_ms: t32(w[0]), epr_ka_ms: t32(w[1]), hr_from_mv: w[2] & 0xFFFF, hr_off_ms: t16(w[2] >>> 16), hr_dark_ms: t16(w[3] & 0xFFFF),
                    hr_on_ms: t16(w[3] >>> 16), hr_caps_ms: t16(w[4] & 0xFFFF), det_from_mv: w[4] >>> 16, det_off_ms: t16(w[5] & 0xFFFF),
-                   det_back_ms: t16(w[5] >>> 16), poll_gap_ms: w[6] };
+                   det_back_ms: t16(w[5] >>> 16), poll_gap_ms: w[6],
+                   // word 7 (0 before): the K2's own longest main-loop stage of the run (ms), and the timings read late, left unjudged
+                   k2_stall_ms: w[7] & 0xFFFF, k2_stall_stage: (w[7] >>> 16) & 0xFF, suspect: w[7] >>> 24 };
     o += 32;
     var transitions = [];
     for (i = 0; i < nTr; i++, o += 20) {

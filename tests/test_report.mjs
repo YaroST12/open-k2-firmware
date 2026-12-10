@@ -49,6 +49,21 @@ test("PD Spec blob (full tier): transitions, passes and timers", () => {
   assert.match(html, /No curve: the web was not attached/);
 });
 
+test("PD Spec blob: the K2's own stall is a caution (timers word 7), absent on a healthy run", () => {
+  const b = gold(), d0 = P.decodePdSpecBlob(b);
+  assert.equal(d0.timers.k2_stall_ms, 0);
+  assert.doesNotMatch(R.specReportHtml(d0, { tier: "full" }), /K2 loop stalled/);
+  const n = b[13], w7 = (b[3] === 0x33 ? 24 : 16) + n * 20 + 28;   // header (PSC3 24, PSC2 16), the checks, then timer word 7
+  b.set([42, 0, 5, 3], w7);
+  const d = P.decodePdSpecBlob(b);
+  assert.equal(d.timers.k2_stall_ms, 42);
+  assert.equal(d.timers.suspect, 3);
+  const html = clean(R.specReportHtml(d, { tier: "full" }));
+  assert.match(html, /K2 loop stalled/);
+  assert.match(html, /42 ms: host traffic during the run\?/);
+  assert.match(html, /3 timings/);
+});
+
 test("compare: changed above 5 % of the pass window, verdict flips and fail counts", () => {
   const A = P.decodePdSpecBlob(gold()), B = P.decodePdSpecBlob(gold());
   const c = B.checks.find((x) => x.key === "ps_rdy_time"), w = R.windowOf(c);
