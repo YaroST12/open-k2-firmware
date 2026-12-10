@@ -1110,8 +1110,8 @@ var K2Report = (function () {
 
   // ---- sharing --------------------------------------------------------------------------------------------------------------------
   // The text a K2 QR carries, from a pasted link, a #fragment or the bare text: "2c.AbC..." or the K2: frame lines. null when none.
-  // A part of a two-part link ("1s12.<...>", docs/QR_SHARE.md) is its fragment; several part links (one per line, pasted) are their
-  // fragments one per line. The page gathers the parts (docs/site/r/view.js) before anything reads them.
+  // A part of a two-part link ("1s12.<...>", docs/QR_SHARE.md) is its fragment. Several part links (one per line, pasted) that make
+  // one record are that record's one-code text; else their fragments one per line, which /r/ gathers (docs/site/r/view.js).
   var PART_TEXT = /^\d[a-zA-Z][1-9][2-9]\.[A-Za-z0-9_\-]*$/;
   function partText(line) {
     var l = String(line).trim(), at = l.indexOf("#");
@@ -1122,7 +1122,9 @@ var K2Report = (function () {
     var s = String(text === undefined || text === null ? "" : text).trim();
     if (!s) return null;
     var lines = s.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean), parts = lines.map(partText);
-    if (parts.every(Boolean)) return parts.join("\n");
+    if (parts.every(Boolean)) {
+      try { return C().joinParts(parts.map(C().splitPart)); } catch (e) { return parts.join("\n"); }   // a part missing, or two runs
+    }
     if (/^K2:/m.test(s) && !/#/.test(s.split("\n")[0])) return s.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).join("\n");
     var at = s.indexOf("#");
     if (at >= 0) s = s.slice(at + 1).trim();

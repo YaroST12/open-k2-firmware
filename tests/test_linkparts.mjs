@@ -59,10 +59,12 @@ test("parts of two runs, a part twice, a damaged part and a missing part are ref
   assert.throws(() => K2Card.splitPart("1s32.AAAAAAAA"), /part 3 of 2/);
 });
 
-test("the share text of a part is its fragment, of several parts one per line; one-code links read as before", () => {
-  const [p1, p2] = parts.pdspec_future.parts;
+test("the share text of a part is its fragment, of a whole set the record's text; one-code links read as before", () => {
+  const [p1, p2] = parts.pdspec_future.parts, w1 = parts.pdspec_wide.parts[0];
   assert.equal(K2Report.shareText(p1), frag(p1));
-  assert.equal(K2Report.shareText(p2 + "\r\n" + frag(p1) + "\n"), frag(p2) + "\n" + frag(p1));
+  assert.equal(K2Report.shareText(p2 + "\r\n" + frag(p1) + "\n"), K2Card.joinParts([p1, p2].map(K2Card.splitPart)));   // the dashboard's paste box too
+  assert.equal(K2Report.readEntry(K2Report.shareText(p2 + "\n" + p1)).kind, "pdspec");
+  assert.equal(K2Report.shareText(w1 + "\n" + p2), frag(w1) + "\n" + frag(p2));   // two runs: left for the page to refuse
   for (const l of ones) {
     assert.equal(K2Card.splitPart(l), null, l.slice(0, 60));
     assert.equal(K2Report.partText(frag(l)), null);

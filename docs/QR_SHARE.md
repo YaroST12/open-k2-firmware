@@ -363,7 +363,7 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
   all that is missing); Black Box rings and captures are several KB, far over the 1320 B record limit (use `tools/pd_trace.py`).
 - **Two-part links.** A record past one link code (659 B) and up to 1200 B opens as a two-part link (below, "Two-part link"):
   two codes, captioned `Scan 1 of 2: PD Spec results` and `Scan 2 of 2: PD Spec results`; [+] / [-] page them, they never
-  cycle (the phone leaves the camera to open each), OK still switches to the K2 data frames (which then cycle as before). The
+  cycle (the phone leaves the camera to open each), OK still switches to the K2 data frames (paged with [+] / [-] too). The
   text view (long OK) names the part and adds `+ or -: the other part`. The log (several KB) has no link form; the 8-row quirk
   cable fits one code as a version '2' link (189 B schema 2 record, 302 characters, QR version 11).
 - **A record that fits one link opens as a link, not as the K2 data frame.** The kinds with a link form are the report card,

@@ -111,7 +111,7 @@
       var g;
       try { g = gather(t); } catch (e) { problem(e && e.message ? e.message : "This code could not be read."); return false; }
       problem("");
-      if (g.wait) { S.wait = g.wait; drawWait(g.wait); return false; }
+      if (g.wait) { S.wait = g.wait; S.rd = null; drawWait(g.wait); return false; }   // no older report redrawn under it
       t = g.joined;
       if (source === "qr") setHash(t);   // the address holds the whole record now: a reload shows it
     }

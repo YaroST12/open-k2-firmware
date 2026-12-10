@@ -296,6 +296,9 @@ static void test_worst_card_fits_one_code() {
     {
         Bytes over(qs::records::kMaxCardDeepV2);
         CHECK_EQ(qs::records::pack_v2(qs::Type::Card, drec, over, worst_blob(rc::deep::kMaxBits)), 205u);   // the card alone
+        Bytes share(lk::kMaxPartsRecord);   // the share buffer holds a two-part link now: a card still stays one code
+        CHECK_EQ(qs::records::pack_v2(qs::Type::Card, drec, share, worst_blob(rc::deep::kMaxBits)), 205u);
+        CHECK_EQ(lk::link_parts(qs::Type::Card, qs::records::pack_v2(qs::Type::Card, drec, share, blob)), 1u);
     }
     dv2.resize(dn);
     char dout[lk::kMaxText + 1];

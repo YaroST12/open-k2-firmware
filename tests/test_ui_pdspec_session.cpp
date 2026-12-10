@@ -306,6 +306,47 @@ void test_the_result_goes_on_the_card() {
         CHECK_EQ(int(f), 624);
         agg.n = 0; agg.fails = 0;
     }
+    // The fallback chain (docs/QR_SHARE.md "PD Spec record"): the record with its matrix as long as the buffer holds it, then without
+    // the matrix, then version 3. The share buffer is a two-part link's 1200 B.
+    {
+        CHECK_EQ(ShareRecord::kBuffer, qrshare::link::kMaxPartsRecord);
+        std::array<std::uint8_t, 1400> big{};
+        specsec::rec::Index ix;
+        const std::size_t plain = s.share_record(big);   // this run measured no PDO columns: an empty matrix
+        CHECK_COND(specsec::rec::parse(big.data(), plain, ix));
+        const std::size_t v3 = s.share_record(std::span<std::uint8_t>(big).first(plain - 1));
+        CHECK_COND(v3 != 0 && v3 < plain && big[0] == 3);   // version 3 (cells in grid order): the last form
+        // Every check measured at its widest over an 11-PDO list: past one code (659 B), the share buffer still takes it with its
+        // matrix, and the view opens it as a two-part link; a buffer one byte short of that drops the matrix.
+        std::array<sc::Agg, sc::kChecks> saved{};
+        auto& mx = const_cast<sc::Matrix&>(s.engine()->matrix());
+        const sc::Matrix saved_mx = mx;
+        mx = {};
+        for (std::size_t c = 0; c < sc::kCols; ++c) mx.kinds |= std::uint32_t(c < 6 ? sc::kColKindFix : c < 8 ? sc::kColKindPps : sc::kColKindAvs) << (2 * c);
+        for (std::size_t id = 0; id < sc::kChecks; ++id) {
+            auto& agg = const_cast<sc::Agg&>(s.engine()->agg(sc::Check(id)));
+            saved[id] = agg;
+            for (std::size_t col = 0; col < sc::kCols; ++col) mx.add(sc::Check(id), std::uint8_t(col + 1), (id + col) % 4 == 0);
+            if (sc::kDefs[id].fam == 'C') continue;   // the caps words stay as the run found them
+            agg.n = std::uint16_t(30000 + id); agg.fails = std::uint16_t(20000 + id); agg.worst = 300000 + std::int32_t(id) * 977;
+            agg.lo = -310000 - std::int32_t(id); agg.hi = 320000 + std::int32_t(id) * 3; agg.a = std::uint8_t(200 + id); agg.b = 250;
+            agg.skip = sc::Skip::None; agg.worst_failed = true;
+        }
+        const std::size_t with = s.share_record(big);
+        CHECK_COND(specsec::rec::parse(big.data(), with, ix) && ix.matrix_at != 0 && ix.matrix_at < with);
+        const std::size_t without = s.share_record(std::span<std::uint8_t>(big).first(with - 1));
+        CHECK_COND(without != 0 && without < with && specsec::rec::parse(big.data(), without, ix) && ix.matrix_at == 0);
+        const std::size_t wide = s.share_record(ui.share_buffer());
+        CHECK_EQ(wide, with);
+        CHECK_COND(wide > qrshare::link::kMaxRecord && wide <= ShareRecord::kBuffer);
+        CHECK_COND(ui.open_share(qrshare::Type::PdSpec, qrshare::kSchemaPdSpec, "PD Spec", wide, g_now));
+        CHECK_EQ(int(ui.share().link_parts()), ui.share().record().size() <= qrshare::link::kMaxRecord ? 1 : 2);
+        std::printf("  wide run: %zu B with its matrix (%zu B without), %zu B as carried%s, %u link code(s)\n", with, without,
+                    ui.share().record().size(), ui.share().packed() ? " (LZ4)" : "", ui.share().link_parts());
+        ui.on_button(Button::Back, ButtonEvent::Short, g_now);
+        for (std::size_t id = 0; id < sc::kChecks; ++id) const_cast<sc::Agg&>(s.engine()->agg(sc::Check(id))) = saved[id];
+        mx = saved_mx;
+    }
     // A second run replaces the section on the same card.
     CHECK_EQ(int(s.start(pps, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));
