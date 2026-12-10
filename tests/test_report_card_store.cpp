@@ -759,16 +759,22 @@ static void test_stepped_merge_full_store() {
             v.reboot();
         }
         if (whole) {
+            v.disk.reset_counters();
             CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+            std::printf("whole merge, full store: %.0f ms (RAM disk cost model)\n", v.disk.cost_ms());
         } else {
             int passes = 0, most = 0;
+            double worst = 0;
             do {
                 g_db_writes = 0;
+                v.disk.reset_counters();
                 CHECK_EQ(int(v.s->merge_step()), int(rc::Err::Ok));
+                worst = std::max(worst, v.disk.cost_ms());
                 most = std::max(most, g_db_writes);
                 ++passes;
             } while (v.s->merging() && passes < 20);
-            std::printf("stepped merge, full store: %d passes, at most %d database write(s) a pass\n", passes, most);
+            std::printf("stepped merge, full store: %d passes, at most %d database write(s) a pass, worst pass %.0f ms\n", passes, most,
+                        worst);
             CHECK_EQ(most, 1);
             CHECK_EQ(passes, 5);
         }
