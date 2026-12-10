@@ -1052,7 +1052,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
           <option value="keep">Keep K2 selection (use the K2's own draft)</option>
         </select>
       </div>
-      <div class="row"><strong>Units</strong><span class="note">Listed in the K2's run order. All of them make the K2's default test.</span>
+      <div class="row"><strong>Units</strong><span class="note">Listed in the K2's run order. Picking all of them runs the K2's default test.</span>
         <span class="spacer"></span><button id="ctr-all" type="button">All</button><button id="ctr-none" type="button">None</button></div>
       <div id="ctr-units" class="units" role="group" aria-label="Test units"></div>
       <div class="row">
@@ -9356,7 +9356,7 @@ var K2Card = (function () {
   // base64url, no padding -> bytes. "=" padding and "+" "/" are not part of the format and are refused.
   function base64urlDecode(s) {
     var out = [], acc = 0, bits = 0;
-    if (s.length % 4 === 1) throw CardError("bad-base64", "The link is cut short: its last character is missing.");
+    if (s.length % 4 === 1) throw CardError("bad-base64", "The link is cut short. Its last character is missing.");
     for (var i = 0; i < s.length; i++) {
       var v = B64.indexOf(s.charAt(i));
       if (v < 0) throw CardError("bad-base64", "The link has a character that is not part of a K2 code.");
@@ -15394,7 +15394,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       if (K.busy) return say("The K2 is busy. Try Publish again when its last action ends.");
       var v = await k2.chargerTest("view", { now: false }), no = v ? v.card_no : 0;
       if (S.gen !== gen) return;
-      if (!no) return say("This run saved no card the K2 still knows. It may still run, may not be saved, or the K2 restarted. Open its card in the Charger library and press Publish.");
+      if (!no) return say("This run saved no card the K2 still knows. The run may still be going, it may not be saved, or the K2 restarted. Open its card in the Charger library and press Publish.");
       K.cards = await k2.cardsList();
       if (S.gen !== gen) return;
       var c = K.cards.filter(function (x) { return x.no === no; })[0], why = c ? K2ChargerFile.publishError(c) : "card " + no + " is not in the Charger library";

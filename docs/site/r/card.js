@@ -109,7 +109,7 @@ var K2Card = (function () {
   // base64url, no padding -> bytes. "=" padding and "+" "/" are not part of the format and are refused.
   function base64urlDecode(s) {
     var out = [], acc = 0, bits = 0;
-    if (s.length % 4 === 1) throw CardError("bad-base64", "The link is cut short: its last character is missing.");
+    if (s.length % 4 === 1) throw CardError("bad-base64", "The link is cut short. Its last character is missing.");
     for (var i = 0; i < s.length; i++) {
       var v = B64.indexOf(s.charAt(i));
       if (v < 0) throw CardError("bad-base64", "The link has a character that is not part of a K2 code.");
