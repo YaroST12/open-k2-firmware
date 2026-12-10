@@ -440,6 +440,36 @@ void test_scrub_repairs_without_merge() {
 
 }  // namespace
 
+// A get remembers the file its key was in while the volume is unchanged: the web reads one card in 48 B chunks, and each chunk
+// walked the directory and the files before it (15-42 ms of main loop on the K2, 2026-12-10). A repeat reads one file; any
+// write (prog or erase) forgets the files, so a moved or replaced record still reads right.
+void test_get_remembers_the_file() {
+    Vol v;
+    ps::Store s(v.f, "/m", "m");
+    for (std::uint16_t k = 1; k <= 24; ++k) CHECK_EQ(int(s.put(k, rec(k, 0, 600), v.work)), int(ps::Err::Ok));   // two per file
+    std::array<std::uint8_t, 700> out{};
+    std::size_t n = 0;
+    auto cost = [&](std::uint16_t key, unsigned ver) {
+        const std::uint64_t r0 = v.disk.read_bytes;
+        CHECK_EQ(int(s.get(key, out, n, v.work)), int(ps::Err::Ok));
+        CHECK_COND(n == 600 && std::equal(out.begin(), out.begin() + 600, rec(key, ver, 600).begin()));
+        return v.disk.read_bytes - r0;
+    };
+    const std::uint64_t first = cost(24, 0), again = cost(24, 0);
+    std::printf("get of the 24th key: first %llu B read, repeat %llu B\n", (unsigned long long)first, (unsigned long long)again);
+    CHECK_COND(again * 6 < first);                    // one file instead of the walk
+    cost(23, 0); CHECK_COND(cost(24, 0) == again);    // a few keys are kept
+    CHECK_EQ(int(s.put(24, rec(24, 1, 300), v.work)), int(ps::Err::Ok));   // replaced: the write forgets the memo
+    CHECK_EQ(int(s.get(24, out, n, v.work)), int(ps::Err::Ok));
+    CHECK_COND(n == 300 && std::equal(out.begin(), out.begin() + 300, rec(24, 1, 300).begin()));
+    CHECK_EQ(int(s.remove(24, v.work)), int(ps::Err::Ok));
+    CHECK_EQ(int(s.get(24, out, n, v.work)), int(ps::Err::NotFound));
+    CHECK_EQ(int(s.get(99, out, n, v.work)), int(ps::Err::NotFound));
+    std::array<std::uint8_t, 10> small{};
+    CHECK_EQ(int(s.get(23, small, n, v.work)), int(ps::Err::TooBig));    // memo path keeps TooBig and the length
+    CHECK_EQ(n, 600u);
+}
+
 int main() {
     test_one_block_holds_a_block_sized_file();
     test_round_trip_replace_remove();
@@ -455,5 +485,6 @@ int main() {
     test_rewrite_and_scrub_repair();
     test_scrub_repairs_without_merge();
     test_cost_model();
+    test_get_remembers_the_file();
     return test_report("test_packstore");
 }
