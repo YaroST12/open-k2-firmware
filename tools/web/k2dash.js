@@ -344,7 +344,7 @@ var K2Dash = (function () {
     if (d.claim && d.claim.verdict === "pass") return { tone: "pass", text: "Spec meets R" + (d.claim.code >> 4) + "." + (d.claim.code & 15) };
     return { tone: "pass", text: "Spec " + d.score + " · pass" };
   }
-  function chipHtml(ch) { return '<span class="lb-chip lb-' + ch.tone + '">' + esc(ch.text) + "</span>"; }
+  function chipHtml(ch) { return '<span class="lb-chip lb-c-' + ch.tone + '">' + esc(ch.text) + "</span>"; }
   // The search: name (with the brand an unnamed card shows), card number and watts ("65", "65W").
   function matches(c, m, q) {
     q = String(q || "").trim().toLowerCase();
@@ -427,17 +427,21 @@ var K2Dash = (function () {
   var WORST = ["fail", "caution", "skip", "pass", "none"];
   function sourceRows(tag, steps, card) {
     var rows = steps ? R.stepRows(steps) : [], ranges = (card && card.ranges) || [];
-    return ((tag && tag.pdos) || []).map(function (w, i) {
+    var words = tag && tag.pdos && tag.pdos.length ? tag.pdos : [];
+    if (!words.length) (steps || []).forEach(function (st) { if (st.group === 0 && st.pos > 0 && st.pdo) words[st.pos - 1] = st.pdo >>> 0; });   // no list kept: the words the steps asked
+    return words.map(function (w, i) {
       var p = R.pdoDecode(w, i), mine = rows.filter(function (r) { return r.pos === i + 1; }), top = 0, worst = null;
       mine.forEach(function (r) {
         if (r.meas_mv && r.verdict !== "skip" && r.verdict !== "none" && r.meas_mv > top) top = r.meas_mv;
         if (worst === null || WORST.indexOf(r.verdict) < WORST.indexOf(worst)) worst = r.verdict;
       });
-      var rg = ranges.filter(function (r) { return p.min_mv && r.lo_mv === p.min_mv && r.hi_mv === p.max_mv; })[0], err = "";
+      // a range is the tested span of its APDO: its top is the object's, its floor the K2's (5 V on a 3.3 V PPS)
+      var kind = p.type === "PPS" ? /PPS/ : /AVS$/.test(p.type) ? /AVS/ : null, err = "";
+      var rg = kind ? ranges.filter(function (r) { return kind.test(r.alg) && r.hi_mv === p.max_mv; })[0] : null;
       if (rg && rg.sweep) err = signed(rg.sweep.min_mv) + " .. " + signed(rg.sweep.max_mv) + " mV";
       else if (rg && rg.err_mv && rg.err_mv.length) err = signed(Math.min.apply(null, rg.err_mv)) + " .. " + signed(Math.max.apply(null, rg.err_mv)) + " mV";
       return { pos: i + 1, type: p.type, offered: p.type === "Empty" ? "-" : p.v + " " + p.a, reached: top ? (top / 1000).toFixed(2) + "V" : "", err: err, verdict: worst };
-    });
+    }).filter(Boolean);   // a hole: a position no step asked
   }
   function signed(n) { return (n > 0 ? "+" : "") + n; }
   function sourceHtml(rows, n) {
@@ -459,7 +463,7 @@ var K2Dash = (function () {
     else h += '<div class="k-dim lb-note">This browser has no earlier reading of this card.</div>';
     return h;
   }
-  function cardHtml(c, n) {
+  function cardHtml(c, n, srcN) {
     if (c.loading) return R.hint("Reading card #" + c.no + " from the K2.");
     if (c.error) return '<div class="lb-err">' + esc("Card #" + c.no + " could not be read: " + c.error) + "</div>" + retryHtml();
     var m = metaOf(c.no), k = c.card, lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" "), listed: !!c.tag.listed }] : [];
@@ -467,7 +471,7 @@ var K2Dash = (function () {
     var grid = steps ? R.cardGridHtml(steps, k.vid) : R.hint("No steps kept with this card: the groups are in the full report below.");
     var h = '<div class="lb-g2">' + R.sec("Charger test results", (k.level ? upFirst(k.level) + " · " : "") + runsText(k.runs), '<div class="lb-grid">' + grid + "</div>") +
       R.sec("PD Spec", m && m.spec ? "saved with this card" : "", '<div class="k-pad lb-spec">' + specSummaryHtml(m) + "</div>") + "</div>";
-    h += R.sec("Source list", "offered and reached", sourceHtml(sourceRows(c.tag, steps, k), n));
+    h += R.sec("Source list", "offered and reached", sourceHtml(sourceRows(c.tag, steps, k), srcN));
     h += R.sec("Runs on this card", "", '<div class="k-pad">' + runsHtml(c) + "</div>");
     h += '<details class="k-det lb-full"><summary>Full card report</summary>' + R.cardReportHtml(k, { tier: "full", narrow: n, cardSteps: c.steps, listW: c.listW, lists: lists }) +
       (k.deep ? "" : R.hint("Sweep graphs: in the card's QR")) + "</details>";
@@ -478,8 +482,10 @@ var K2Dash = (function () {
     var el = $("rd-card");
     if (!el) return;
     el.hidden = !S.card;
-    put("rd-card", S.card ? cardHtml(S.card, narrowOf(el)) : "");
+    put("rd-card", S.card ? cardHtml(S.card, narrowOf(el), srcNarrow(el)) : "");
   }
+  // the source table's six columns need ~560 px: below that the phone variant (the report's own tables switch at 700)
+  function srcNarrow(el) { var w = widthOf(el); return w > 0 && w < 560; }
 
   // ---- PD Spec ------------------------------------------------------------------------------------------------------------------
   // Live step curves: a capture tagged PD Spec (0x71 status flags bits 0-1 = 2) names a transition (step = TransRec index) or a
@@ -810,7 +816,7 @@ var K2Dash = (function () {
       var last = {};
       new ResizeObserver(function () {
         ["rd-card", "rd-hist", "rd-offers", "rd-curves"].forEach(function (id) {
-          var el = $(id), n = narrowOf(el);
+          var el = $(id), n = narrowOf(el) + (id === "rd-card" ? "/" + srcNarrow(el) : "");
           if (!el || last[id] === n) return;
           last[id] = n;
           if (id === "rd-card") paintCard(); else if (id === "rd-hist") paintHistory(); else if (id === "rd-offers") offers(); else paintCurves();

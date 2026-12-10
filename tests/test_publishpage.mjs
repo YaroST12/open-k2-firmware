@@ -116,6 +116,22 @@ test("Publish copies the card's charger file and opens the prefilled issue, no d
   assert.match(await ev("document.getElementById('cd-issue').getAttribute('href')"), /issues\/new\?template=add-charger\.yml&title=/);
 });
 
+test("Save file downloads the same charger file, no issue and no clipboard", { skip, timeout: 60000 }, async () => {
+  await page.goto(srv.url + "?save=1#cards");
+  await page.until("!!window.__pub", 5000, "the page");
+  await pick(3);
+  await ev("document.querySelector('.k-act[data-act=cdsave]').click()");
+  await page.until("__pub.downloads.length === 1", 8000, "the download");
+  const pub = await ev("JSON.parse(JSON.stringify(__pub))");
+  assert.deepEqual([pub.opened.length, pub.copied.length], [0, 0], "no issue, no clipboard");
+  const f = JSON.parse(pub.downloads[0].text), e = f.lists[0];
+  assert.equal(f.format, 2);
+  const want = structuredClone(CASE.entry);
+  want.exported = e.exported;
+  assert.deepEqual(e, want, "the entry Publish makes");
+  assert.match(pub.downloads[0].name, /-card3\.json$/);
+});
+
 test("Publish asks this list's setup and stores it as the list's meta; a repaint keeps it", { skip, timeout: 60000 }, async () => {
   await page.goto(srv.url + "?setup=1#cards");
   await page.until("!!window.__pub", 5000, "the page");

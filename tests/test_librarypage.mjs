@@ -24,6 +24,37 @@ function fixture() {
            steps: steps.cases[0].blob_hex, blob: readFileSync(path.join(here, "fixtures/pdspec/psc2_gold.hex"), "utf8").replace(/\s+/g, ""), stream: tc.streams[0].hex };
 }
 const skip = findChrome() ? false : "no chrome";
+const D = require("../tools/web/k2dash.js");
+
+// ---- node ------------------------------------------------------------------------------------------------------------------------
+test("the source list of a real Deep card (Baseus 140W export): offered, reached, the sweep error of each range", () => {
+  const e = JSON.parse(readFileSync(path.join(here, "fixtures/chargers/baseus-140w/charger.json"), "utf8")).lists[0];
+  const rows = D.sourceRows(null, e.steps, e.card);   // no list kept: the words the steps asked
+  assert.deepEqual(rows.map((r) => [r.pos, r.type, r.offered, r.reached, r.err, r.verdict]), [
+    [1, "Fixed", "5V 3A", "5.00V", "", "pass"], [2, "Fixed", "9V 3A", "8.99V", "", "pass"], [3, "Fixed", "15V 3A", "14.98V", "", "pass"],
+    [4, "Fixed", "20V 5A", "19.96V", "", "pass"], [5, "PPS", "5V-11V 5A", "10.99V", "-10 .. +2 mV", "pass"], [6, "PPS", "5V-21V 5A", "20.96V", "-36 .. +4 mV", "pass"],
+    [8, "EPR fixed", "28V 5A", "27.93V", "", "pass"], [9, "EPR AVS", "15V-28V 5A", "27.95V", "-57 .. -12 mV", "pass"]]);
+});
+
+test("wire: the change check reads the numbers, one chunk per card and the PD Spec save; op 4 refused by an older K2 is null, Busy throws", async () => {
+  function RemoteError(status) { this.name = "RemoteError"; this.status = status; this.message = "refused " + status; }
+  const sent = [];
+  function K2Remote(answer) { this.link = { call: async (cmd, req) => { sent.push([cmd, ...req]); return answer(cmd, req); } }; }
+  K2Remote.prototype.pdSpecStatus = async function () { return { state: "finished", save: "saved", seen: 1, score: 26, blob_len: 900 }; };
+  D.install({ K2Remote, CMD: { CARDS: 0x62, PD_SPEC: 0x0B, TRANS_CAP: 0x71 } });
+  const cards = new K2Remote((cmd, req) => ({ payload: req[0] === 0 ? Uint8Array.of(0, 2, 2, 7, 0, 3, 0) : Uint8Array.of(0, req[3], 0xAB, req[1]) }));
+  assert.deepEqual(await cards.cardsSig(), { cards: "0000ab07,0000ab03", spec: "saved.1.26.900" });
+  assert.deepEqual(sent.map((s) => s.slice(0, 5)), [[0x62, 0], [0x62, 1, 7, 0, 0], [0x62, 1, 3, 0, 0]], "one chunk per card");
+  K2Remote.prototype.pdSpecStatus = async function () { return { state: "running", save: "none", seen: 0, score: 0, blob_len: 0 }; };
+  assert.equal((await cards.cardsSig()).spec, null, "a run in progress is no news");
+  const blob = [1, 2, 3, 4, 5];
+  const spec = new K2Remote((cmd, req) => { const off = req[3] | (req[4] << 8), part = blob.slice(off, off + 2); return { payload: Uint8Array.of(0, 0, blob.length, 0, part.length, ...part) }; });
+  assert.deepEqual([...await spec.cardSpecBlob(7)], blob);
+  assert.deepEqual(sent.slice(-1)[0].slice(0, 4), [0x0B, 4, 7, 0], "PD_SPEC op 4 names the card");
+  for (const st of [1, 2, 3]) assert.equal(await new K2Remote(() => { throw new RemoteError(st); }).cardSpecBlob(7), null, "older firmware " + st);
+  await assert.rejects(() => new K2Remote(() => { throw new RemoteError(4); }).cardSpecBlob(7), (e) => e.status === 4, "Busy is an error to retry");
+});
+
 const shots = process.env.K2_SHOTS || "";
 
 let srv;
@@ -43,8 +74,14 @@ async function open(width, height) {
     F.listReads = 0; F.cardReads = 0; F.listDelay = 400;
     R.cardsList = function () { F.listReads++; return new Promise(function (r) { setTimeout(r, F.listDelay); }).then(function () { return list.call(this); }.bind(this)); };
     var pay = R.cardPayload;
-    var spec = R.cardSpecBlob;
-    R.cardSpecBlob = function (no) { return F.noOp4 ? Promise.resolve(null) : spec.call(this, no); };   // a firmware without PD_SPEC op 4
+    var spec = R.cardSpecBlob, sig = R.cardsSig;
+    F.specReads = 0;
+    R.cardSpecBlob = function (no) {   // a firmware without PD_SPEC op 4; F.blob2: a newer run saved with the card
+      F.specReads++;
+      if (F.noOp4) return Promise.resolve(null);
+      return F.blob2 && no === 7 ? Promise.resolve(Uint8Array.from(F.blob2.match(/../g).map(function (h) { return parseInt(h, 16); }))) : spec.call(this, no);
+    };
+    R.cardsSig = function () { return sig.call(this).then(function (s) { s.spec = F.specSig === undefined ? null : F.specSig; return s; }); };
     R.cardPayload = function (no) { F.cardReads++; if (F.cardFail) return Promise.reject(new K2Proto.RemoteError(K2Proto.STATUS.BUSY, K2Proto.CMD.CARDS)); return pay.call(this, no); };
   })()`);
   await page.eval("document.getElementById('connect').click(); document.getElementById('connect').click()");
@@ -156,5 +193,19 @@ test("a run saved on the K2: the list and that card are read once more; a K2 wit
     await page.until("/this firmware does not keep one/.test(document.getElementById('rd-card').textContent)", 5000, "the card says why");
     const after = await page.eval("({ list: __fake.listReads, card: __fake.cardReads })");
     assert.deepEqual(after, { list: before.list + 1, card: before.card + 1 }, "one list read, one card read");
+  } finally { await page.close(); }
+});
+
+test("a PD Spec run saved to a card without a new charger test: the chips read again, the card itself is not", { skip, timeout: 90000 }, async () => {
+  const page = await open(1280, 1400);
+  try {
+    await pickCard(page, 7);
+    await page.until("/Spec 26 · 6 fail/.test(document.getElementById('cards').textContent)", 10000, "the first run's chip");
+    await sleep(1500);
+    const reads = await page.eval("__fake.cardReads");
+    const blob2 = readFileSync(path.join(here, "fixtures/pdspec/psc3_fh22_140w.hex"), "utf8").replace(/\s+/g, "");
+    await page.eval("__fake.blob2 = " + JSON.stringify(blob2) + "; __fake.specSig = 'saved.1.40.1200'");   // no run finished at load: null, now one
+    await page.until("!/Spec 26 · 6 fail/.test(document.getElementById('cards').textContent) && /Spec /.test(document.getElementById('cards').textContent)", 15000, "the new run's chip");
+    assert.equal(await page.eval("__fake.cardReads"), reads, "the card payload is not read again");
   } finally { await page.close(); }
 });
