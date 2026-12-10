@@ -112,7 +112,7 @@ struct Sim {
     void service(bool journal_too) {
         if (running) bb->hold_run();
         const std::uint32_t before = bb->status().saves;
-        const Counts b = spend_bb([&] { bb->poll(); bb->maintain(!running); });
+        const Counts b = spend_bb([&] { if (!bb->poll()) bb->maintain(!running); });   // never a save and an erase in one pass
         (running ? bb_run : bb_after).add(b);
         const std::uint32_t made = bb->status().saves - before;
         if (made > max_per_poll) max_per_poll = made;

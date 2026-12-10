@@ -1224,7 +1224,7 @@ bool armed() { return false; }
 namespace boottrace { void flush_log() {} void poll() {} }   // poll: the self-power bring-up's (src/core/boot_pd.cpp)
 namespace bootscreen { void draw_live(std::uint32_t) {} }
 namespace bootinfo { bool boot_key_held() { return false; } }
-namespace bbpersist { void poll(bool) {} }
+namespace bbpersist { bool poll(bool) { return false; } }
 namespace transcap { void poll() {} void sample() {} }
 
 }  // namespace k2

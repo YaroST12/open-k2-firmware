@@ -1542,7 +1542,7 @@ std::size_t spec_blob(std::uint16_t no, std::span<std::uint8_t> buf) { return sc
 Err rename(std::uint16_t no, std::string_view n) { const Err e = g_cf->store.rename(no, n); if (e == Err::Ok) ++g_card_gen; return e; }
 Err remove(std::uint16_t no) { const Err e = g_cf->store.remove(no); if (e == Err::Ok) ++g_card_gen; return e; }
 Context context() { return {.fw = 0x0FF2C610, .boots = 4, .uptime_s = g_stub.ms / 1000}; }
-bool poll(bool) { return false; }
+bool poll(bool, bool) { return false; }
 bool ready() { return !k2_stub_rings_off; }
 bool full() { return false; }
 }  // namespace k2::report_card::hw

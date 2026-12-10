@@ -123,9 +123,9 @@ public:
     }
 
     // Main loop: saves finished, unsaved captures, oldest first, one flash write per call (the main loop gets a pass
-    // between two saves).
-    void poll() {
-        if (!st_.ready) return;
+    // between two saves). True = it tried a save this call (compressed and programmed): the pass's flash time is taken.
+    bool poll() {
+        if (!st_.ready) return false;
         const bool hold = holding();
         for (;;) {
             int pick = -1;
@@ -147,10 +147,10 @@ public:
                 if (in.seq < seq) { seq = in.seq; pick = int(i); }
             }
             st_.waiting = waiting;
-            if (pick < 0) return;
+            if (pick < 0) return false;
             const std::size_t i = std::size_t(pick);
             if (pdtrace::idle()) { settled(i, seq); st_.skipped++; continue; }
-            if (pdtrace::since_activity_ms() < kQuietMs) return;
+            if (pdtrace::since_activity_ms() < kQuietMs) return false;
             const auto in = pdtrace::capture_info(i);
             const auto data = pdtrace::capture_data(i);
             const std::uint32_t at_ms = systick::millis() - in.age_ms;
@@ -174,7 +174,7 @@ public:
                 st_.last_while_held = hold;
             }
             refresh();
-            return;
+            return true;
         }
     }
 
@@ -239,7 +239,9 @@ private:
 
 // The firmware instance over the real flash (src/core/bbpersist.cpp).
 void init();
-void poll(bool may_erase);   // saves, then one maintenance erase when allowed (Persister::maintain)
+// Saves, or else one maintenance erase when allowed (Persister::maintain): never both in one pass. True = it saved or
+// erased: the main loop's later flash writers wait a pass, so the stalls do not add up.
+bool poll(bool may_erase);
 void hold_run();
 void make_room();   // logs what it dropped
 void ring_changed();   // the transition captures erased ring sectors
