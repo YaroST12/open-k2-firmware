@@ -256,7 +256,7 @@ constexpr uint32_t kEraseQuietMs = 1000;
     // interrupts for every half-word), so the wire's tick cannot let D- go after a reply's hold. The trigger's own edge
     // recording (4096 edges) is a finished capture after ~72 pairs, where every hardware run of 2026-11-12 stopped.
     // Waiting captures go out once the run is over.
-    if (!k2::fctrig::svooc_running()) {
+    if (!k2::fctrig::svooc_running() && !k2::fctrig::ufcs_opening()) {   // nor while a UFCS handshake is stepped (its 4th signal)
         const bool may_erase = !c.ui.ports_busy() && k2::pdtrace::since_activity_ms() >= kEraseQuietMs;
         mark(Stage::Bbpersist);
         // A writer that touched the flash takes this pass's flash time: the writers after it wait a pass, so their stalls do not

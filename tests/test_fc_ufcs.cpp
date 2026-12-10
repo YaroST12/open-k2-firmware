@@ -328,6 +328,56 @@ static void no_handshake() {
     CHECK(c.resets >= 1);
 }
 
+// The handshake is stepped (k2/fastcharge/ufcs_hs.hpp): the engine asks for one step a poll, begin only on a session's first,
+// waits in place while it is pending, and a stop or a new session cancels one still running.
+struct SteppedUfcs final : FakeUfcs {
+    int pending_polls = 60, begins = 0, steps = 0, cancels = 0, left = 0;
+    k2::ufcs::HsStep ufcs_open_step(bool begin) override {
+        ++steps;
+        if (begin) { ++begins; left = pending_polls; }
+        if (left > 0) { --left; return k2::ufcs::HsStep::Pending; }
+        return ufcs_open() ? k2::ufcs::HsStep::Up : k2::ufcs::HsStep::Failed;
+    }
+    void ufcs_open_cancel() override { ++cancels; }
+};
+static void stepped_handshake() {
+    {
+        SteppedUfcs c;
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
+        c.run(e, 30);
+        CHECK(e.state() == State::Negotiating);
+        CHECK(c.begins == 1 && c.steps == 30);
+        CHECK(c.wire.empty());                                    // nothing on the UART before the handshake is up
+        c.run(e, 1500);
+        CHECK(c.begins == 1 && c.steps == 61);
+        CHECK(e.state() == State::Active);
+        CHECK(c.cancels == 0);
+    }
+    {   // a stop while the handshake runs cancels it once; the next session begins a fresh one
+        SteppedUfcs c;
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
+        c.run(e, 10);
+        e.stop();
+        CHECK(c.cancels == 1);
+        CHECK(e.state() == State::Idle);
+        c.run(e, 1000);
+        CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
+        c.run(e, 1500);
+        CHECK(c.begins == 2 && c.cancels == 1);
+        CHECK(e.state() == State::Active);
+    }
+    {   // every attempt failed: no handshake, as the blocking open
+        SteppedUfcs c; c.handshake_ok = false;
+        Engine e(c);
+        CHECK(e.start(Proto::Ufcs, 5000, false) == Fail::None);
+        c.run(e, 200);
+        CHECK(e.state() == State::Failed && e.fail() == Fail::NoHandshake);
+        CHECK(c.cancels == 0);
+    }
+}
+
 static void no_answer() {
     FakeUfcs c;
     c.answers = false;
@@ -991,6 +1041,7 @@ int main() {
     refusals();
     happy_path();
     no_handshake();
+    stepped_handshake();
     no_answer();
     loopback_is_no_handshake();
     echo_beside_a_real_source();

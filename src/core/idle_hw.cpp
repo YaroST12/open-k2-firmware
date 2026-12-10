@@ -57,7 +57,7 @@ std::uint8_t blocked_mask(std::uint32_t now) {
     if (uart2::claimed()) m |= kBlockUart2;
     if (dpsniff::armed()) m |= kBlockSniff;
     if (dpsniff::monitoring()) m |= kBlockMonitor;
-    if (fctrig::svooc_running() || fctrig::scan_running() || fctrig::ufcs_probe_running() || fctrig::ufcs_exiting() ||
+    if (fctrig::svooc_running() || fctrig::scan_running() || fctrig::ufcs_probe_running() || fctrig::ufcs_exiting() || fctrig::ufcs_opening() ||
         svooc_trig::running())
         m |= kBlockFc;
     if (g_st.hold && before(now, g_st.hold_until_ms)) m |= kBlockHold;
