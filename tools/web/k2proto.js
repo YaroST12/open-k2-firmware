@@ -1628,14 +1628,20 @@ var K2Proto = (function () {
   }
   function u32(p, i) { return (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0; }
   // The header and the verdict counts of one card payload (what the dashboard lists).
+  // The card's protocol groups in payload order (verdict byte at 56 + 4 * g; docs/site/r/card.js GROUPS).
+  var CARD_GROUPS = ["PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
   function decodeCardSummary(b) {
     if (b.length < 144 || b.length > 250 || b[29] >= CARD_STATES.length) throw new FrameError("card payload is not a valid report card: length=" + b.length);
     var n = 34; while (n < 54 && b[n]) n++;   // the name is 20 bytes; 54 and 55 are pdp_w and the name_auto flag (format 2 on)
-    var cnt = { pass: 0, fail: 0, skip: 0 };
-    for (var g = 0; g < 12; g++) { var v = b[56 + 4 * g] >> 6; if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++; }
+    var cnt = { pass: 0, fail: 0, skip: 0 }, groups = [];   // groups: the ones that ran (pass or fail)
+    for (var g = 0; g < 12; g++) {
+      var v = b[56 + 4 * g] >> 6;
+      if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++;
+      if (v === 1 || v === 2) groups.push(CARD_GROUPS[g]);
+    }
     var s = { no: u16(b, 8), name: String.fromCharCode.apply(null, Array.prototype.slice.call(b, 34, n)), fp: u32(b, 0),
              vid: u16(b, 4), pid: u16(b, 6), runs: u16(b, 10), pdos: b[27], state: CARD_STATES[b[29]],
-             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
+             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, groups: groups, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
     var lvl = b[33] >= 8 && b.length >= 198 ? CARD_LEVELS[b[197]] : undefined;   // the run level (report_card.py LEVELS; 0 Medium: no key)
     if (lvl) s.level = lvl;
     return s;
@@ -3875,7 +3881,7 @@ var K2Proto = (function () {
     TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,
     pdLimitConfigBytes: pdLimitConfigBytes, LIM_STATES: LIM_STATES, LIM_WHYS: LIM_WHYS, decodeBatteryStatus: decodeBatteryStatus, decodeBatteryRecord: decodeBatteryRecord,
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
-    packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse, isEvent: isEvent, parseEvent: parseEvent,
+    CARD_GROUPS: CARD_GROUPS, packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse, isEvent: isEvent, parseEvent: parseEvent,
     decodeEvents: decodeEvents, changeBits: changeBits, CHANGE_BITS: CHANGE_BITS,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
     directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,

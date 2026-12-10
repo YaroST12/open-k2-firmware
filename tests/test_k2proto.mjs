@@ -2010,6 +2010,7 @@ test("report cards: list reads each card in three chunks and counts the verdicts
   assert.deepEqual([l[0].no, l[0].name, l[0].vid, l[0].pid, l[0].runs, l[0].pdos, l[0].state],
                    [3, "Desk 65W", 0x5AC, 0x1234, 2, 5, "Complete"]);
   assert.deepEqual([l[0].pass, l[0].fail, l[0].skip], [1, 2, 1]);
+  assert.deepEqual(l[0].groups, ["PD", "AFC", "SCP"], "the groups that ran (pass or fail), payload order");
   assert.deepEqual(Array.from(sent[3].slice(5, 9)), [1, 3, 0, 2]);
   assert.equal(l[0].level, undefined, "a format 4 card has no run level");
 });

@@ -7433,7 +7433,8 @@ def build_parser():
     sfa.add_argument("--confirm", action="store_true", required=True, help="required: the K2 resets")
     sfa.add_argument("kind", choices=sorted(FAULT_KINDS))
     sev = sub.add_parser("events", help="change events: print what changed on the K2 (cards, run, pdspec, contract, settings, "
-                                        "cables, twins, resync) as JSON lines until Ctrl-C")
+                                        "cables, twins, resync) as JSON lines until Ctrl-C. Holds the device lock "
+                                        "(/tmp/k2-device.lock) for the whole run: other K2 tools wait or fail until it ends")
     sev.add_argument("--status", action="store_true", help="read whether the events are armed, and the last seq, only")
     sev.add_argument("--count", type=int, default=0, help="stop after this many events")
     sev.add_argument("--seconds", type=float, default=0, help="stop after this many seconds")
