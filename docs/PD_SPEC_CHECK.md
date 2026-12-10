@@ -76,7 +76,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | `overshoot` | the peak (up) or the dip (down) after the Accept | inside vSrcNew widened by vSrcValid (0.5 V) |
 | `accuracy` | the settled fixed level | inside vSrcNew (+-5 %) |
 | `pps_monotonic`, `avs_monotonic` | each measured move whose level held still: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
-| `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit (and the mean's first arrival at its final level) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
+| `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit and the ramp's end (the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
 | `pps_accuracy`, `avs_accuracy` | each settled level | inside vPpsNew (requested +-5 %) / vAvsNew (requested +-5 %) |
 | `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
 | `pps_band`, `avs_band` | 100 / 500 mV PPS steps, all AVS steps, the slams: Accept to VBUS inside vPpsNew / vAvsNew | tPpsSrcTransSmall 25 ms for a step up to vPpsSmallStep (500 mV), tPpsSrcTransLarge 275 ms above; tAvsSrcTransSmall 50 ms up to vAvsSmallStep (1000 mV), tAvsSrcTransLarge 325 ms (SPR) above |
@@ -249,7 +249,7 @@ pace (the monitor's last sample, about every 20 ms), without lengthening the oth
 
 The judged value is the level's worst spread (window and hold), with its place ("APDO 5 20 mV down to 8.0 V"). An unsteady level has no
 one value: its monotonic and track steps are not judged, nor is the next level compared with it, so the toggle fails `pps_stable` in
-every run and `pps_monotonic` stays a fixed verdict. Host model (`test_pdspec_engine`; the monitor's scatter, VBUS polled every 20 ms;
+every run where the output moves while the K2 is on a level (step window or hold), and `pps_monotonic` stays a fixed verdict. Host model (`test_pdspec_engine`; the monitor's scatter, VBUS polled every 20 ms;
 a clean PPS-only run takes 65.7 s there):
 - a free-running toggle of 300-1000 ms, 30-70 % high, every phase: all 120 runs fail `pps_stable` and pass `pps_monotonic` (the same
   model on 1.4.2: 10 pass, 110 fail), 0-1 holds, at most 0.4 s added;

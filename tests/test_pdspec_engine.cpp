@@ -2246,6 +2246,13 @@ void rows_follow_the_aggregates() {
         m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), avs(9000, 20000)});
         rows_follow_the_aggregates_one_run(m, bit(Family::Pps), false);
     }
+    {   // a level that toggles (the stable check, with its holds): the rows still follow
+        Sim m;
+        m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+        m.tog_lo_mv = 7920; m.tog_hi_mv = 8020; m.tog_period_ms = 600; m.tog_high_ms = 300; m.tog_phase_ms = 89;
+        m.noise_mv = 13; m.snap_ms = 20;
+        rows_follow_the_aggregates_one_run(m, bit(Family::Pps), true);
+    }
 }
 
 // What a row says: the transition in volts and the value and margin the check judged.
@@ -2573,6 +2580,107 @@ void slow_toggle_reach() {
     }
 }
 
+// AVS and EPR AVS: the same check under their own ids (limit 250 mV), a toggle over the limit fails the walk it is on, and a kind the
+// list lacks says why it is empty.
+void stable_on_avs_and_epr_avs() {
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    const auto avs_list = [](Sim& m) {
+        m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), avs(9000, 20000)});
+        m.noise_mv = 13; m.noise_seed = 11; m.snap_ms = 20;
+    };
+    {
+        Sim m;
+        avs_list(m);
+        Engine e(m);
+        CHECK_COND(e.start(0, fam) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.agg(Check::AvsStable).n > 0 && verdict(e, Check::AvsStable) == Verdict::Pass);
+        CHECK_COND(e.agg(Check::PpsStable).n > 0 && verdict(e, Check::PpsStable) == Verdict::Pass);
+        CHECK_COND(e.agg(Check::EAvsStable).n == 0);
+        CHECK_EQ(int(e.holds()), 0);
+    }
+    {   // 300 mV on the AVS levels of 12.0-12.5 V reached from above: AVS fails, PPS stays clean
+        Sim m;
+        avs_list(m);
+        m.tog_lo_mv = 12000; m.tog_hi_mv = 12500; m.tog_mv = 300; m.tog_period_ms = 500; m.tog_high_ms = 250;
+        Engine e(m);
+        CHECK_COND(e.start(0, fam) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(verdict(e, Check::AvsStable) == Verdict::Fail);
+        CHECK_COND(e.agg(Check::AvsStable).worst > stable_limit_mv(true));
+        CHECK_COND(verdict(e, Check::AvsMonotonic) == Verdict::Pass);
+        CHECK_COND(verdict(e, Check::PpsStable) == Verdict::Pass);
+    }
+    {   // no AVS in the list / no PPS in the list
+        Sim m;
+        m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+        Engine e(m);
+        CHECK_COND(e.start(0, fam) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.agg(Check::AvsStable).skip == Skip::NoAvs);
+        Sim m2;
+        m2.list({fixed(5000), fixed(9000), avs(9000, 15000)});
+        Engine e2(m2);
+        CHECK_COND(e2.start(0, fam) == StartResult::Ok);
+        drive(m2, e2);
+        CHECK_COND(e2.agg(Check::PpsStable).skip == Skip::NoPps);
+        CHECK_COND(verdict(e2, Check::AvsStable) == Verdict::Pass);
+    }
+    const auto epr_list = [](Sim& m) {
+        m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)});
+        m.c.pdos[7] = fixed(28000);
+        m.c.pdos[8] = avs(15000, 28000);
+        m.c.num_pdos = 9;
+        m.proof = true;
+        m.noise_mv = 13; m.noise_seed = 3; m.snap_ms = 20;
+    };
+    for (const bool toggle : {false, true}) {   // the EPR AVS walk files under EAvsStable, never AvsStable
+        Sim m;
+        epr_list(m);
+        if (toggle) { m.tog_lo_mv = 20000; m.tog_hi_mv = 20500; m.tog_mv = 300; m.tog_period_ms = 500; m.tog_high_ms = 250; }
+        Engine e(m);
+        CHECK_COND(e.start(0, fam, kOptEprAvs) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_COND(e.agg(Check::EAvsStable).n > 0);
+        CHECK_COND(verdict(e, Check::EAvsStable) == (toggle ? Verdict::Fail : Verdict::Pass));
+        CHECK_EQ(int(e.agg(Check::AvsStable).n), 0);
+        if (toggle) CHECK_EQ(int(e.agg(Check::EAvsStable).a & 15), 9);
+    }
+}
+
+// A run cancelled, or reset by the source, in the middle of a hold ends safe like any other (a fold: each pass holds its wrong-way
+// step for the whole 3 s).
+void hold_ends_safe() {
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    const auto fold = [](Sim& m) {
+        m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+        m.pps_fold_from_mv = 9000; m.pps_fold_to_mv = 8590;
+    };
+    for (const std::uint32_t d : {0u, 10u, 500u, 2500u})
+        for (const bool reset : {false, true}) {
+            Sim m;
+            fold(m);
+            Engine e(m);
+            CHECK_COND(e.start(0, fam) == StartResult::Ok);
+            std::uint32_t seen = 0;
+            drive(m, e, 3600000, [&](std::uint32_t t) {
+                if (!seen && e.holds() > 0) seen = t;
+                if (seen && t == seen + d) {
+                    if (reset) m.src_hr_at = int(t + 1);
+                    else e.cancel();
+                }
+            });
+            CHECK_COND(seen != 0);
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == (reset ? Stop::Done : Stop::Cancelled));
+            if (reset) CHECK_COND(verdict(e, Check::SourceReset) == Verdict::Fail);
+        }
+}
+
 void steady_sources_pass_stable() {
     // A clean source with the meter's scatter, and the quirks the walk already knows (landing high, tracking low, an overshoot, a slow
     // fall, a fold, an offset): each level holds still, so the stable check passes and nothing is looked at longer.
@@ -2606,6 +2714,8 @@ int main() {
     measured_toggle_fails_stable_every_phase();
     slow_toggle_reach();
     steady_sources_pass_stable();
+    stable_on_avs_and_epr_avs();
+    hold_ends_safe();
 #if K2_SPECROWS
     rows_follow_the_aggregates();
     rows_name_the_transition();
