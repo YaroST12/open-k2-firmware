@@ -9,6 +9,7 @@
   R.cardDeep = async function () { return null; };
   R.cardsSteps = async function () { return bytes(D.steps); };
   R.pdSpecBlob = async function () { return bytes(D.blob); };
+  R.cardSpecBlob = async function (no) { return no === 7 ? bytes(D.blob) : new Uint8Array(0); };   // the run saved with card 7 (PD_SPEC op 4)
   R.pdSpecRead = async function () { return K2Proto.decodePdSpecBlob(bytes(D.blob)); };
   F.spec = Object.assign(F.spec, { state: "finished", blob_len: D.blob.length / 2 });
   F.tc = { seq: 0 };

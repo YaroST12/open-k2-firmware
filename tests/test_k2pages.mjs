@@ -59,7 +59,7 @@ test("every route opens without a page error, and its panels fill", { skip }, as
     await page.until("document.getElementById('main').getAttribute('data-route') === " + JSON.stringify(r), 3000, "route " + r);
     await page.until("document.getElementById('k-foot').hidden === " + (["pdreq", "sink", "log", "fc", "spec", "cable", "cards", "charger", "k2", "numbers", "graph", "settings", "twins", "pdlimit", "battery"].includes(r) ? "false" : "true"), 3000, "footer on " + r);
   }
-  await go("cable"); await page.until('document.querySelectorAll("#saved .k-rl-row").length === 4 && document.querySelectorAll("#cards .k-rl-row").length === 1', 8000, "cables lists");
+  await go("cable"); await page.until('document.querySelectorAll("#saved .k-rl-row").length === 4 && document.querySelectorAll("#cards [data-id]").length === 1', 8000, "cables lists");
   await go("fc"); await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 8000, "the protocol list");
   await go("spec"); await page.until('!document.getElementById("c-spec").hidden', 8000, "the spec panel");
   assert.deepEqual([...await page.errors], []);
@@ -212,7 +212,7 @@ test("Cables: DELETE of a saved cable and of a report card each need two presses
   await press("svdel");
   await page.until("__fake.sent.length === 1", 3000, "delete");
   assert.deepEqual((await sent())[0], { call: "emDelete", seq: 1 });
-  await page.eval("document.querySelector('#cards .k-rl-row').click()");
+  await page.eval("document.querySelector('#cards [data-id]').click()");
   await clear();
   await press("cddel");
   await page.until(`/Armed/.test(${$("k-foot")}.textContent)`, 3000, "armed");

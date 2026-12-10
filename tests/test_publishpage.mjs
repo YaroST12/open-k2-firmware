@@ -151,7 +151,7 @@ test("a Light or Medium run, a charger with no USB PD: Publish disabled with the
     const btn = "document.querySelector('.k-act[data-act=cdpublish]')";
     assert.equal(await ev(btn + ".disabled"), true, "Publish disabled");
     assert.ok((await ev(btn + ".title")).includes(why), "the reason on the button");
-    assert.ok((await ev("document.getElementById('cards').textContent")).includes(why), "the reason in view");
+    assert.ok((await ev("document.getElementById('lb-head').textContent")).includes(why), "the reason in view");
     if (no === 3) continue;   // card 3 is a Deep run on the wire: forcing it would publish; card 15 is Light on the wire too
     if (process.env.K2_PUB_SHOT) await page.shot(process.env.K2_PUB_SHOT.replace(/\.png$/, "-card" + no + ".png"));
     await ev("(function (b) { b.disabled = false; b.click(); })(" + btn + ")");   // forced: the card on the wire is refused too
@@ -275,7 +275,7 @@ test("Library: the selected card is read ahead, the press copies inside its acti
   await press("document.querySelector('.k-act[data-act=cdpublish]')");
   await page.until("__pub.opened.length === 1", 20000, "the issue");
   assert.equal(await ev("__pub.copied.length"), 0);
-  assert.match(await ev("document.getElementById('k-foot').textContent + document.getElementById('cards').textContent"), /opens with the charger file in it|COPY FILE|saved/);
+  assert.match(await ev("document.getElementById('k-foot').textContent + document.getElementById('lb-head').textContent"), /opens with the charger file in it|COPY FILE|saved/);
 });
 
 test("Results: a finished run's card is read ahead; Publish copies inside the press", { skip, timeout: 60000 }, async () => {

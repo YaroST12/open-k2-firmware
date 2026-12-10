@@ -181,6 +181,7 @@
   R.emDelete = async function (seq) { F.sent.push({ call: "emDelete", seq: seq }); F.saved = F.saved.filter(function (c) { return c.seq !== seq; }); };
   R.emRename = async function (seq, name) { F.sent.push({ call: "emRename", seq: seq, name: name }); F.saved.forEach(function (c) { if (c.seq === seq) c.name = name; }); };
   R.cardsList = async function () { return clone(F.cards); };
+  R.cardsSig = async function () { return { cards: JSON.stringify(F.cards), spec: null }; };   // the library's change check (k2dash.js)
   R.cardsDelete = async function (no) { F.sent.push({ call: "cardsDelete", no: no }); F.cards = F.cards.filter(function (c) { return c.no !== no; }); };
   R.cardsRename = async function (no, name) { F.sent.push({ call: "cardsRename", no: no, name: name }); F.cards.forEach(function (c) { if (c.no === no) c.name = name; }); };
   R.emLearned = async function () {
