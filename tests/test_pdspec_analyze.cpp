@@ -193,6 +193,13 @@ void pps_step_recorded() {
     CHECK_COND(o.final_mv >= 7020 && o.final_mv <= 7032);
     CHECK_COND(o.settled);
     CHECK_COND(o.settle.us >= 4800 && o.settle.us <= 10000);
+    // Its steadiness after tPpsSrcTransSmall (25 ms): the mean of four moves by a few mV only (the monitor's scatter, sd ~3.5 mV per
+    // sample), far under the 50 mV the stable check allows; without a steady start the spread is not taken.
+    const StepOut st = analyze_step(t.view(), {us(kAcceptMs), 7000, 7020, 25000});
+    CHECK_COND(st.spread_known);
+    CHECK_COND(st.spread_mv <= 15);
+    std::printf("  IQ4 7020 mV: spread %d mV after 25 ms\n", int(st.spread_mv));
+    CHECK_COND(!o.spread_known);
     // The same clean 20 mV step is no fold and no break, and a lone noisy sample taken for the settled level (7039) is none either.
     CHECK_COND(pre_n > 0);
     const int before = int(pre_sum / pre_n);
@@ -233,6 +240,78 @@ void slow_slam_down() {
     u.fill(-20, 200, [](int ms) { return ms < 30 ? 11000 : 11000 - (ms - 30) * 20; });
     const StepOut p = analyze_step(u.view(), {kT0 + 10000, 11000, 3300});
     CHECK_COND(!p.band.seen);
+}
+
+// The level's steadiness after the step's transition limit (StepIn::steady_us): the spread (max - min) of the mean of four samples from
+// then to the window's end. A clean step has the monitor's scatter only; an output that toggles +100 mV inside that part shows it, and a
+// toggle before it (the transition) does not count.
+void step_spread() {
+    const auto run = [](auto f) {
+        Trace t;
+        t.fill(-20, 300, f);
+        return analyze_step(t.view(), {kT0 + 10000, 8020, 8000, 25000});
+    };
+    const auto noise = [](int ms) { return 2 * ((ms % 3) - 1); };   // -2, 0, +2
+    const StepOut clean = run([&](int ms) { return (ms < 15 ? 8020 : 8000) + noise(ms); });
+    CHECK_COND(clean.spread_known);
+    CHECK_COND(clean.spread_mv <= 2);
+    // +100 mV from 150 to 220 ms after the Request: inside the steady part.
+    const StepOut tog = run([&](int ms) { return (ms < 15 ? 8020 : ms >= 150 && ms < 220 ? 8100 : 8000) + noise(ms); });
+    CHECK_COND(tog.spread_known);
+    CHECK_COND(tog.spread_mv >= 98 && tog.spread_mv <= 102);
+    // The same excursion ending 30 ms after the Accept (before 35 ms + the four samples of the mean): only its last samples are in the
+    // part judged, and they are back at the level.
+    const StepOut early = run([&](int ms) { return (ms < 15 ? 8020 : ms < 34 ? 8100 : 8000) + noise(ms); });
+    CHECK_COND(early.spread_mv <= 2);
+    // One edge in the window, either way, on a step down or up: the level the tail ends on is not the one the step reached first.
+    const StepOut low_high = run([&](int ms) { return (ms < 15 ? 8020 : ms < 150 ? 8000 : 8100) + noise(ms); });
+    CHECK_COND(low_high.spread_mv >= 95);
+    const StepOut high_low = run([&](int ms) { return (ms < 15 ? 8020 : ms < 150 ? 8100 : 8000) + noise(ms); });
+    CHECK_COND(high_low.spread_mv >= 95);
+    const auto up = [](auto f) {
+        Trace t;
+        t.fill(-20, 300, f);
+        return analyze_step(t.view(), {kT0 + 10000, 7980, 8000, 25000});
+    };
+    const StepOut up_low_high = up([&](int ms) { return (ms < 15 ? 7980 : ms < 150 ? 8000 : 8100) + noise(ms); });
+    CHECK_COND(up_low_high.spread_mv >= 95);
+    const StepOut up_high_low = up([&](int ms) { return (ms < 15 ? 7980 : ms < 150 ? 8100 : 8000) + noise(ms); });
+    CHECK_COND(up_high_low.spread_mv >= 95);
+    // From the high phase: the level before it was high too, so the step lands on +100 mV and drops later.
+    const StepOut from_high = run([&](int ms) { return (ms < 15 ? 8120 : ms < 150 ? 8100 : 8000) + noise(ms); });
+    CHECK_COND(from_high.spread_mv >= 95);
+    // A fall at 6 mV/ms, inside the band early and still falling after the step's limit: no spread.
+    const StepOut fall6 = run([&](int ms) { return (ms < 15 ? 8500 : std::max(8000, 8500 - 6 * (ms - 15))) + noise(ms); });
+    CHECK_COND(fall6.spread_known && fall6.spread_mv <= 15);   // the last 10 mV of the ramp and the scatter
+    // A slow fall still on its way (1 mV/ms past the step's limit: the band check's finding) and one that lands 300 mV off the request:
+    // no spread beyond the last stretch of the ramp.
+    const StepOut slow = run([&](int ms) { return (ms < 15 ? 8500 : std::max(8000, 8500 - (ms - 15))) + noise(ms); });
+    CHECK_COND(slow.spread_known && slow.spread_mv < 50);
+    const StepOut off = run([&](int ms) { return (ms < 15 ? 8020 : ms < 20 ? 8310 : 8300) + noise(ms); });
+    CHECK_COND(off.spread_mv <= 2);
+    // A window that ends before the steady part has no spread.
+    Trace u;
+    u.fill(-20, 30, [](int) { return 8000; });
+    const StepOut none = analyze_step(u.view(), {kT0 + 10000, 8020, 8000, 25000});
+    CHECK_COND(!none.spread_known);
+}
+
+// The hold (the engine's extra look at an unsteady level, fed at poll pace): the spread of the mean of four readings.
+void hold_track() {
+    HoldTrack h;
+    h.start();
+    CHECK_COND(!h.known());
+    for (int i = 0; i < 3; ++i) h.feed(8000);
+    CHECK_COND(!h.known());
+    CHECK_EQ(int(h.spread()), 0);
+    for (int i = 0; i < 200; ++i) h.feed(8000 + ((i % 5) - 2) * 4);   // +-8 mV scatter
+    CHECK_COND(h.known());
+    CHECK_COND(h.spread() <= 8);
+    for (int i = 0; i < 4; ++i) h.feed(8100);                          // a toggle: four readings high
+    CHECK_COND(h.spread() >= 95);
+    h.start();
+    CHECK_COND(!h.known());
+    CHECK_EQ(int(h.spread()), 0);
 }
 
 // The Hard Reset path, fed live at poll resolution: VBUS 20 V falls under vSafe0V 400 ms after the reset, stays dark until 1200 ms, is
@@ -299,6 +378,8 @@ int main() {
     pps_step_recorded();
     slam_up_with_overshoot();
     slow_slam_down();
+    step_spread();
+    hold_track();
     reset_track();
     stream_round_trip();
     return test_report("test_pdspec_analyze");

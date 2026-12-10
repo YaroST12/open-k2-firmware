@@ -107,15 +107,15 @@ static void test_text() {
     // The list row's icons: T from the test (red any fail, amber any caution, green, grey = never run); no spec section = S grey.
     using V = kit::Verdict;
     std::uint8_t ic[2];
-    cards_tail_icons(fh, nullptr, ic);
+    cards_tail_icons(fh, nullptr, 0, ic);
     CHECK_EQ(int(ic[0]), int(V::Partial)); CHECK_EQ(int(ic[1]), int(V::None));   // never red: the unanswered protocols are not failures
-    cards_tail_icons(rc::Card{}, nullptr, ic);
+    cards_tail_icons(rc::Card{}, nullptr, 0, ic);
     CHECK_EQ(int(ic[0]), int(V::None)); CHECK_EQ(int(ic[1]), int(V::None));
-    cards_tail_icons(c, nullptr, ic);                           // make_card: PPS fails at 13 V (a capped, amber row), QC3 never answered
+    cards_tail_icons(c, nullptr, 0, ic);                           // make_card: PPS fails at 13 V (a capped, amber row), QC3 never answered
     CHECK_EQ(int(ic[0]), int(V::Partial));
     rc::Card bad = c;
     bad.group[0] = {rc::GV::Fail, 0, 0, uint8_t(ct::Reason::Timeout)};
-    cards_tail_icons(bad, nullptr, ic);
+    cards_tail_icons(bad, nullptr, 0, ic);
     CHECK_EQ(int(ic[0]), int(V::Fail));
     // The list note: what passed of what ran, the test then the spec section.
     StrBuf<32> tn;
@@ -140,7 +140,7 @@ static void test_text() {
     CHECK_STR(fn.view().data(), "folds to 19.4V above 19.9V");
     fn.clear(); cards_fold_text(fold, fold.range[1], fn);       // no fold stored on the PPS range
     CHECK_EQ(int(fn.view().size()), 0);
-    cards_tail_icons(fold, nullptr, ic);
+    cards_tail_icons(fold, nullptr, 0, ic);
     CHECK_EQ(int(ic[0]), int(V::Partial));
     StrBuf<48> ts;
     CHECK_EQ(int(cards_range_toast(fold, 0, ts)), int(FooterTone::Caution));
@@ -308,7 +308,7 @@ static std::vector<uint8_t> spec_wire(unsigned p, unsigned f, unsigned s, unsign
         r.cells[i] = specsec::make_cell(v, v == sc::Verdict::Skip ? sc::Skip::NoPps : sc::Skip::None, v == sc::Verdict::Fail ? 1 : 0);
     }
     specsec::ToolWire w{};
-    specsec::to_wire(r, w);
+    const std::size_t n0 = specsec::to_wire(r, w);
     if (fail_count > 1) {   // the first failed cell holds a long count: rebuild the record with it
         std::array<sc::Agg, sc::kChecks> agg{};
         for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
@@ -322,8 +322,7 @@ static std::vector<uint8_t> spec_wire(unsigned p, unsigned f, unsigned s, unsign
         const std::size_t n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false, m);
         return {w.begin(), w.begin() + std::ptrdiff_t(n)};
     }
-    const std::size_t n = specsec::wire_version(w.data(), specsec::kToolWireV3) == 3 ? specsec::kToolWireV3 : specsec::kToolWireV2;
-    return {w.begin(), w.begin() + std::ptrdiff_t(n)};
+    return {w.begin(), w.begin() + std::ptrdiff_t(n0)};
 }
 
 // The PD SPEC section's seen line: the saved run's repeat count and the age of the last repeat (no clock: this boot's uptime, else boots).
@@ -351,7 +350,7 @@ static void test_seen_text() {
 static void test_spec_text() {
     const auto w = spec_wire(30, 2, 5);
     unsigned n[3];
-    cards_spec_counts(w.data(), n);
+    cards_spec_counts(w.data(), w.size(), n);
     CHECK_EQ(n[0], 30u); CHECK_EQ(n[1], 2u); CHECK_EQ(n[2], 5u);
     rc::Card c = make_card(0x1A2B3C4D, "Anker 735");
     CHECK_EQ(cards_has_test(c), true);
@@ -372,25 +371,25 @@ static void test_spec_text() {
     // S icon: red any fail; amber any unverified (skips alone stay green); green.
     std::uint8_t ic[2];
     const auto w_fail = spec_wire(30, 2, 5), w_skip = spec_wire(30, 0, 5);
-    cards_tail_icons(c, w_fail.data(), ic);
+    cards_tail_icons(c, w_fail.data(), w_fail.size(), ic);
     CHECK_EQ(int(ic[1]), int(V::Fail)); CHECK_EQ(int(ic[0]), int(V::Partial));
-    cards_tail_icons(rc::Card{}, w_skip.data(), ic);
+    cards_tail_icons(rc::Card{}, w_skip.data(), w_skip.size(), ic);
     CHECK_EQ(int(ic[1]), int(V::Pass)); CHECK_EQ(int(ic[0]), int(V::None));
     specsec::ToolResult ur;
     ur.end = specsec::End::Done;
     for (std::size_t i = 0; i < specsec::kToolCells; ++i)
         ur.cells[i] = specsec::make_cell(i == 3 ? sc::Verdict::Unverified : sc::Verdict::Pass, sc::Skip::None, 0);
     specsec::ToolWire uw{};
-    specsec::to_wire(ur, uw);
-    CHECK_EQ(cards_spec_unverified(uw.data()), 1u);
-    cards_tail_icons(rc::Card{}, uw.data(), ic);
+    const std::size_t un = specsec::to_wire(ur, uw);
+    CHECK_EQ(cards_spec_unverified(uw.data(), un), 1u);
+    cards_tail_icons(rc::Card{}, uw.data(), un, ic);
     CHECK_EQ(int(ic[1]), int(V::Partial));
 }
 
 // A section from a check that failed over 255 times shows the true count; a v2 section shows the byte it has.
 static void test_spec_true_count() {
     const auto w = spec_wire(10, 1, 0, 1234);
-    CHECK_COND(w.size() > specsec::kToolWireV3);
+    CHECK_COND(w.size() > specsec::kToolWireV5);
     int fi = -1;
     for (std::size_t i = 0; i < specsec::kToolCells; ++i)
         if (specsec::get_cell(w.data(), w.size(), i).verdict() == sc::Verdict::Fail) { fi = int(i); break; }
@@ -403,7 +402,7 @@ static void test_spec_true_count() {
                        specsec::get_fails(w.data(), w.size(), std::size_t(fi)));
     CHECK_COND(out.cells[0].label.find("1234 fail") != std::string_view::npos);
     unsigned n[3];
-    cards_spec_counts(w.data(), n);
+    cards_spec_counts(w.data(), w.size(), n);
     CHECK_EQ(n[1], 1u);   // one failing check, however often it failed
 }
 

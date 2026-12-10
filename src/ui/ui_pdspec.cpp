@@ -46,8 +46,8 @@ constexpr bool spec_section_matches_engine() {
         bool owned = false;
         for (std::size_t f = 0; f < sc::kFamilies; ++f)
             owned = owned || ((specsec::kFamilyMask >> f & 1u) && sc::owns(static_cast<sc::Family>(f), static_cast<sc::Check>(k)));
-        // The EPR AVS walk is the PD Spec tool's alone (the Deep section's wire is frozen), the same as the caps rules.
-        if (sc::eavs_check(static_cast<sc::Check>(k))) continue;
+        // The EPR AVS walk and the stable checks are the PD Spec tool's alone (the Deep section's wire is frozen), the same as the caps rules.
+        if (sc::eavs_check(static_cast<sc::Check>(k)) || sc::stable_check(static_cast<sc::Check>(k))) continue;
         if (static_cast<sc::Check>(k) == sc::Check::SourceReset || sc::word_check(static_cast<sc::Check>(k))) owned = true;
         if (listed != owned) return false;
     }
@@ -304,6 +304,10 @@ void PdSpecSession::on_item(sc::Family f, std::uint8_t idx, std::uint8_t total) 
 }
 
 void PdSpecSession::on_note(const char* why) { K2LOG("[PDSPEC] note %s\n", why); }
+// A level watched longer (Engine::hold_poll): which, how far it spread, how long it took. The stable check's evidence in the log.
+void PdSpecSession::on_hold(std::uint8_t pos, std::uint16_t mv, std::int32_t spread_mv, std::uint32_t ms) {
+    K2LOG("[PDSPEC] hold APDO %u %u mV: spread %d mV in %u ms\n", unsigned(pos), unsigned(mv), int(spread_mv), unsigned(ms));
+}
 
 void PdSpecSession::on_caps(sc::CapsEv, pd::CapsFault why, std::uint8_t pos) {
     K2LOG("[PDSPEC] caps refused: %s pdo=%u\n", pd::caps_fault_name(why), unsigned(pos));

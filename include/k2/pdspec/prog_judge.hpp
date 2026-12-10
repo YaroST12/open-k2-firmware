@@ -38,6 +38,14 @@ constexpr bool large_step(bool avs, std::int32_t step_mv) {
 // An APDO at position 8 and up is in the EPR part of the list.
 constexpr bool epr_pos(std::uint8_t pos) { return pos >= 8; }
 
+// The stable check (inferred: the specification names no figure for a level that moves with no request): VBUS over a level's steady
+// part may spread by 2.5 programming steps, 50 mV for PPS (20 mV steps), 250 mV for AVS (100 mV steps). Judged on the mean of four
+// samples, whose spread on a clean source is ~10 mV (recorded IQ4 step: 9 mV; single INA226 samples at 1 kHz scatter by up to
+// +-13 mV), so the limit sits at ~5x the meter's own spread and half a toggle of the UGREEN 65W (pps-100mv-toggle-near-8v).
+constexpr std::int32_t stable_limit_mv(bool avs) { return avs ? 250 : 50; }
+// A step window that spread by more than half the limit, or a level that moved the wrong way, is looked at longer (Engine Ph::Hold).
+constexpr std::int32_t stable_doubt_mv(bool avs) { return stable_limit_mv(avs) / 2; }
+
 struct ProgMeas {
     bool up = false, large = false;
     std::uint8_t a = 0, b = 0;    // the place: position | class << 4 | 0x80 down; the target in 100 mV

@@ -196,7 +196,7 @@ static void test_spec_wire_v4() {
     std::array<specsec::sc::Agg, specsec::sc::kChecks> agg{};
     specsec::ToolWire w{};
     std::size_t n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false);
-    CHECK_EQ(n, specsec::kToolWireV3);
+    CHECK_EQ(n, specsec::kToolWireV5);
     specsec::ToolResult a;
     CHECK_EQ(specsec::from_wire(w.data(), n, a), 1);
     CHECK_EQ(specsec::wire_prov(w.data(), n).size(), 0u);
@@ -204,7 +204,7 @@ static void test_spec_wire_v4() {
     pv::Prov p; p.fw = parse_fw("1.4.2-3-abcd1234"); p.seen = pv::Seen::Spoof; p.builtin = 2;
     pv::encode(p, prov);
     const std::size_t n4 = specsec::put_prov(w, n, prov);
-    CHECK_EQ(n4, n + pv::kBytes); CHECK_EQ(specsec::wire_version(w.data(), n4), 4u);
+    CHECK_EQ(n4, n + pv::kBytes); CHECK_EQ(specsec::wire_version(w.data(), n4), 6u);
     CHECK_EQ(specsec::wire_valid(w.data(), n4), 1);
     specsec::ToolResult b;
     CHECK_EQ(specsec::from_wire(w.data(), n4, b), 1);
@@ -213,11 +213,11 @@ static void test_spec_wire_v4() {
     CHECK_EQ(specsec::get_seq(w.data(), n4), 77);
     pv::Prov q;
     CHECK_EQ(pv::decode(specsec::wire_prov(w.data(), n4), q), 1); CHECK_EQ(q == p, 1);
-    CHECK_EQ(specsec::put_prov(w, n4, prov), n4);   // already v4: unchanged
+    CHECK_EQ(specsec::put_prov(w, n4, prov), n4);   // already v6: unchanged
     // with long counts
     agg[0].fails = 300;
     n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false);
-    CHECK_EQ(n, specsec::kToolWireV3 + 2);
+    CHECK_EQ(n, specsec::kToolWireV5 + 2);
     const std::size_t m = specsec::put_prov(w, n, prov);
     CHECK_EQ(m, specsec::kToolWireBytes - 2 * (specsec::kToolExtMax - 1));
     CHECK_EQ(specsec::wire_valid(w.data(), m), 1);

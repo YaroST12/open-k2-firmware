@@ -33,7 +33,7 @@ inline constexpr char kCheckShort[][8] = {
     "PPS set", "PPS t/o", "EPR t/o", "HR 0V",   "HR off",  "HR on",   "HR caps", "Detach",  "Re-att",  "Src rst", "PPS bnd",
     "PPS rdy", "PPS ovs", "PPS tr",  "PPS st",  "Stat t",  "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy", "AVS ovs", "AVS tr",
     "Re-caps", "PPS trk", "AVS trk", "PDO ord", "Fix PDP", "AVS PDP", "PPS PDP", "EPR PDP", "EAV mon", "EAV lvl", "EAV bnd", "EAV rdy",
-    "EAV ovs", "EAV tr",  "EAV trk",
+    "EAV ovs", "EAV tr",  "EAV trk", "PPS stb", "AVS stb", "EAV stb",
 };
 // k2-plain-end
 static_assert(std::size(kCheckShort) == sc::kChecks, "one grid label per check");
@@ -44,7 +44,7 @@ inline constexpr const char* label(sc::Check c) { return kCheckShort[static_cast
 // ---- the K2's Results groups (display only: the record and the web keep specsec::kToolOrder and kCheckShort) ----------------------
 // A heading per group (kit overline), the label without the group's prefix (font 12, at most 7 characters).
 inline constexpr const char* kViewGroups[] = {"CAPS", "TIMING", "RESET", "PPS", "AVS", "EPR"};   // k2-plain: the overline draws them raw
-inline constexpr std::uint8_t kViewGroupSize[] = {5, 9, 8, 11, 7, 8};
+inline constexpr std::uint8_t kViewGroupSize[] = {5, 9, 8, 12, 8, 9};
 static_assert(std::size(kViewGroups) == std::size(kViewGroupSize), "one size per group");
 namespace view_detail {
 using C = sc::Check;
@@ -53,9 +53,10 @@ inline constexpr C kOrder[] = {
     C::AcceptTime, C::PsRdyTime, C::SrcStart, C::PsRdyEarly, C::PsRdyLow, C::RiseTime, C::FallTime, C::Overshoot, C::Accuracy,
     C::HrSafe0V, C::HrRecover, C::HrTurnOn, C::HrCaps, C::DetachSafe0V, C::Reattach, C::SourceReset, C::ReattachCaps,
     C::PpsMonotonic, C::PpsAccuracy, C::PpsSettle, C::PpsKeepAlive, C::PpsBand, C::PpsPsRdy, C::PpsOvershoot, C::PpsTransient,
-    C::PpsStatus, C::PpsStatusTime, C::PpsTrack,
-    C::AvsMonotonic, C::AvsAccuracy, C::AvsBand, C::AvsPsRdy, C::AvsOvershoot, C::AvsTransient, C::AvsTrack,
+    C::PpsStatus, C::PpsStatusTime, C::PpsTrack, C::PpsStable,
+    C::AvsMonotonic, C::AvsAccuracy, C::AvsBand, C::AvsPsRdy, C::AvsOvershoot, C::AvsTransient, C::AvsTrack, C::AvsStable,
     C::EprKeepAlive, C::EAvsMonotonic, C::EAvsAccuracy, C::EAvsBand, C::EAvsPsRdy, C::EAvsOvershoot, C::EAvsTransient, C::EAvsTrack,
+    C::EAvsStable,
 };
 }  // namespace view_detail
 inline constexpr std::size_t kViewRows = std::size(view_detail::kOrder);
@@ -66,7 +67,7 @@ inline constexpr char kCheckGrid[][8] = {
     "Settle",  "Timeout", "Timeout", "To 0V",   "Off",     "Turn-on", "Caps",    "Detach",  "Re-att",  "Src rst", "Band",
     "PS_RDY",  "Oversh",  "Trans",   "Status",  "Stat t",  "Mono",    "Level",   "Band",    "PS_RDY",  "Oversh",  "Trans",
     "Re-caps", "Track",   "Track",   "Order",   "PD",      "AVS",     "PPS",     "EPR",     "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy",
-    "AVS ovs", "AVS tr",  "AVS trk",
+    "AVS ovs", "AVS tr",  "AVS trk", "Stable",  "Stable",  "AVS stb",
 };
 // k2-plain-end
 static_assert(std::size(kCheckGrid) == sc::kChecks, "one grid label per check");

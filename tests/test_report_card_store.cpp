@@ -1514,7 +1514,7 @@ static void test_spec_true_fail_counts() {
     specsec::ToolWire w{};
     specsec::ToolMeta m{};
     const std::size_t n = specsec::wire_from_aggs(w, agg, specsec::End::Done, 0, false, m);
-    CHECK_COND(n > specsec::kToolWireV3);   // one long count: one pair more
+    CHECK_COND(n > specsec::kToolWireV5);   // one long count: one pair more
     rc::Card c = card(0x7801);
     CHECK_EQ(int(v.s->put_spec(c, std::span<const std::uint8_t>(w).first(n))), int(rc::Err::Ok));
     v.reboot();

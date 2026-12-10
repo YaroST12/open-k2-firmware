@@ -72,6 +72,11 @@ enum class Check : std::uint8_t {
     EAvsOvershoot,
     EAvsTransient,
     EAvsTrack,
+    // Appended in 1.4.3 (PSC3 readers take the count from the header; the tool record's version 5 carries them): every measured
+    // programmable level held still, VBUS spread over its steady part (and the hold, when the engine looked longer).
+    PpsStable,
+    AvsStable,
+    EAvsStable,
     Count
 };
 inline constexpr std::size_t kChecks = static_cast<std::size_t>(Check::Count);
@@ -86,6 +91,8 @@ inline constexpr std::size_t kChecksPsc1 = 21;
 
 // The checks of PSC2 and ToolResult v1 (every check before the EPR AVS ones).
 inline constexpr std::size_t kChecksV41 = 41;
+// The checks of the 1.4 records (PSC3 before the stable checks, ToolResult versions 2 to 4).
+inline constexpr std::size_t kChecksV48 = 48;
 
 // The key names a check in the host tools (pdspec_blob.py reads the keys from this table, host builds print them). The firmware shows
 // and logs the label only, so on the K2 the key is dropped at compile time (34 strings and a pointer per check of flash).
@@ -157,6 +164,10 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {K2_P("eavs_overshoot"), K2_P("EAVS overshot"), Kind::Range, Unit::Mv, 3},
     {K2_P("eavs_transient"), K2_P("EAVS transit"), Kind::Max, Unit::Us, 2},
     {K2_P("eavs_track"), K2_P("EAVS tracking"), Kind::Max, Unit::Mv, 2},
+    // value = max - min of the level's 4-sample mean over its steady part, limit stable_limit_mv (inferred, prog_judge.hpp)
+    {K2_P("pps_stable"), K2_P("PPS stable"), Kind::Max, Unit::Mv, 3},
+    {K2_P("avs_stable"), K2_P("AVS stable"), Kind::Max, Unit::Mv, 3},
+    {K2_P("eavs_stable"), K2_P("EAVS stable"), Kind::Max, Unit::Mv, 3},
 }};
 static_assert(kDefs.size() == kChecks);
 
@@ -305,8 +316,10 @@ constexpr const char* caps_note_name(CapsNote n) {
 }
 
 // The programmable checks that belong to the AVS APDO (the rest of the Pps family is PPS), and to the EPR AVS APDO.
-constexpr bool avs_check(Check c) { return (c >= Check::AvsMonotonic && c <= Check::AvsTransient) || c == Check::AvsTrack; }
-constexpr bool eavs_check(Check c) { return c >= Check::EAvsMonotonic && c <= Check::EAvsTrack; }
+constexpr bool avs_check(Check c) { return (c >= Check::AvsMonotonic && c <= Check::AvsTransient) || c == Check::AvsTrack || c == Check::AvsStable; }
+constexpr bool eavs_check(Check c) { return (c >= Check::EAvsMonotonic && c <= Check::EAvsTrack) || c == Check::EAvsStable; }
+// The stable checks: the PD Spec tool's alone (the Deep section's 32-check wire is frozen).
+constexpr bool stable_check(Check c) { return c >= Check::PpsStable && c <= Check::EAvsStable; }
 // The EPR counterpart of an AVS check (the engine files an EPR AVS window's measurement there).
 constexpr Check eavs_of(Check c) {
     switch (c) {
@@ -317,6 +330,7 @@ constexpr Check eavs_of(Check c) {
         case Check::AvsOvershoot: return Check::EAvsOvershoot;
         case Check::AvsTransient: return Check::EAvsTransient;
         case Check::AvsTrack: return Check::EAvsTrack;
+        case Check::AvsStable: return Check::EAvsStable;
         default: return c;
     }
 }

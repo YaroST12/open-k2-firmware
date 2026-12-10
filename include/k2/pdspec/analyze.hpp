@@ -52,6 +52,7 @@ struct TransitionOut {
 struct StepIn {
     std::uint32_t accept_us = 0;           // the Accept's RX edge on the capture's clock
     std::int32_t from_mv = 0, to_mv = 0;   // the previous and the requested set point (PPS or AVS)
+    std::uint32_t steady_us = 0;           // after the Accept: the level must hold from then (the step's transition limit); 0 = not asked
 };
 
 struct StepOut {
@@ -65,6 +66,13 @@ struct StepOut {
     std::uint32_t out_us = 0;              // after VBUS first entered that band: the longest stretch outside it (to the window's end
                                            // when it never came back)
     std::int32_t peak_mv = 0;              // after the Accept: the highest sample of an up-step, the lowest of a down-step
+    // From steady_us after the Accept, and from the ramp's end, to the window's end: max - min of the mean of kSettleMeanN samples (the
+    // stable check). The ramp has ended at the mean's first arrival within kSettleTolMv of final_mv or of the request, its first turn
+    // back against the step by more than kTurnMv, or a flat stretch near the request: a ramp still on its way is the band check's
+    // finding (a slow fall), not a spread, while a level that toggles once in the window (low then high, or high then low, from either
+    // phase) still shows its edge.
+    std::int32_t spread_mv = 0;
+    bool spread_known = false;
 };
 
 inline constexpr std::int32_t kDepartMinMv = 100;
@@ -75,6 +83,13 @@ inline constexpr std::int32_t kSettleTolMv = 10;     // a PPS step has settled w
 // to +-13 mV, so a raw sample against +-10 mV timed the last noise spike of the window, not the source (Anker IQ4, 2026-11-14:
 // 250-270 ms for a level that arrived 5 ms after the Accept). The mean of four cuts the scatter by half and lags by ~2 samples.
 inline constexpr std::size_t kSettleMeanN = 4;
+// A turn back against the step (the stable check's ramp end): 20 mV of the mean of four, about 7 sd of the monitor's scatter on it,
+// so noise on a level still waiting to move does not count as one.
+inline constexpr std::int32_t kTurnMv = 20;
+// ... or a flat stretch near the request: the mean within kSettleTolMv for kFlatN samples (slower than 0.5 mV/ms), at most kNearMv
+// from the request (a toggle's high phase, +100 mV, sits there; a ramp that slow so far off is no level yet).
+inline constexpr std::uint32_t kFlatN = 20;
+inline constexpr std::int32_t kNearMv = 150;
 
 constexpr std::int32_t band_lo(std::int32_t mv) { return mv - mv * std::int32_t(pd::spec::kVSrcNewPermille) / 1000; }
 constexpr std::int32_t band_hi(std::int32_t mv) { return mv + mv * std::int32_t(pd::spec::kVSrcNewPermille) / 1000; }
@@ -203,6 +218,12 @@ StepOut analyze_step(const Rec& r, StepIn in) {
     std::int32_t win[kSettleMeanN] = {};   // the last kSettleMeanN samples after the Accept (fewer at its start)
     std::size_t wn = 0;
     std::int32_t wsum = 0;
+    std::int32_t lo = 0, hi = 0;           // the mean's extremes over the steady part
+    bool arrived = false;                  // the ramp has ended (see spread_mv)
+    std::int32_t ext = 0;                  // the mean's furthest point along the step so far (lowest on a step down)
+    bool ext_set = false;
+    std::int32_t flat_at = 0;              // the mean where the current flat stretch began, and its length in samples
+    std::uint32_t flat_n = 0;
     for (std::size_t i = 0; i < n; ++i) {
         const transcap::Sample s = r.sample(i);
         const std::uint32_t gap = have_prev ? s.t_us - prev_t : 0;
@@ -215,6 +236,20 @@ StepOut analyze_step(const Rec& r, StepIn in) {
         wsum += slot;
         ++wn;
         const std::int32_t mean = wsum / std::int32_t(wn < kSettleMeanN ? wn : kSettleMeanN);
+        if (wn >= kSettleMeanN) {
+            if (!ext_set) flat_at = mean;
+            if (!ext_set || (up ? mean > ext : mean < ext)) { ext = mean; ext_set = true; }
+            if (std::abs(mean - flat_at) <= kSettleTolMv) ++flat_n;
+            else { flat_at = mean; flat_n = 0; }
+            if (std::abs(mean - o.final_mv) <= kSettleTolMv || std::abs(mean - in.to_mv) <= kSettleTolMv || (up ? ext - mean : mean - ext) > kTurnMv ||
+                (flat_n >= kFlatN && std::abs(mean - in.to_mv) <= kNearMv))
+                arrived = true;
+        }
+        if (in.steady_us && arrived && detail::after(s.t_us - (kSettleMeanN - 1) * 1000, accept_us + in.steady_us)) {
+            if (!o.spread_known || mean < lo) lo = mean;
+            if (!o.spread_known || mean > hi) hi = mean;
+            o.spread_known = true;
+        }
         if (std::abs(mean - o.final_mv) <= kSettleTolMv) {
             if (!have) { o.settle = {s.t_us - accept_us, gap, true}; have = true; }
         } else {
@@ -237,8 +272,33 @@ StepOut analyze_step(const Rec& r, StepIn in) {
     }
     o.settled = have;
     if (entered && !in_now && t_end - out_from > o.out_us) o.out_us = t_end - out_from;
+    o.spread_mv = hi - lo;
     return o;
 }
+
+// The hold: the engine's longer look at a level that looked unsteady in its step window, fed live at poll pace. The spread of the mean
+// of kSettleMeanN readings, as analyze_step's (one reading per poll; a repeated reading only lengthens the mean in time).
+class HoldTrack {
+public:
+    void start() { *this = HoldTrack{}; }
+    void feed(std::int32_t mv) {
+        std::int32_t& slot = win_[n_ % kSettleMeanN];
+        if (n_ >= kSettleMeanN) sum_ -= slot;
+        slot = mv;
+        sum_ += mv;
+        if (++n_ < kSettleMeanN) return;
+        const std::int32_t m = sum_ / std::int32_t(kSettleMeanN);
+        if (n_ == kSettleMeanN || m < lo_) lo_ = m;
+        if (n_ == kSettleMeanN || m > hi_) hi_ = m;
+    }
+    bool known() const { return n_ >= kSettleMeanN; }
+    std::int32_t spread() const { return known() ? hi_ - lo_ : 0; }
+
+private:
+    std::int32_t win_[kSettleMeanN] = {};
+    std::int32_t sum_ = 0, lo_ = 0, hi_ = 0;
+    std::uint32_t n_ = 0;
+};
 
 // The Hard Reset / detach path at poll resolution (a few ms): VBUS under vSafe0V, back above it, at vSafe5V, the first capabilities.
 struct ResetTimes {

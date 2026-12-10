@@ -2458,7 +2458,8 @@ var K2Proto = (function () {
     ["pdp_epr", "EPR per PDP", "max", "count", 3],
     ["eavs_monotonic", "EAVS monotone", "min", "mv", 3], ["eavs_accuracy", "EAVS accuracy", "range", "mv", 2], ["eavs_band", "EAVS in band", "max", "us", 2],
     ["eavs_ps_rdy", "EAVS PS_RDY", "max", "us", 2], ["eavs_overshoot", "EAVS overshot", "range", "mv", 3], ["eavs_transient", "EAVS transit", "max", "us", 2],
-    ["eavs_track", "EAVS tracking", "max", "mv", 2]
+    ["eavs_track", "EAVS tracking", "max", "mv", 2],
+    ["pps_stable", "PPS stable", "max", "mv", 3], ["avs_stable", "AVS stable", "max", "mv", 3], ["eavs_stable", "EAVS stable", "max", "mv", 3]
   ].map(function (r) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], inferred: !!r[5] }; });
   var PDSPEC_PSC1_CHECKS = 21, PDSPEC_PASS_AVS = 0x80, PDSPEC_HEADER = 16, PDSPEC_HEADER3 = 24;
   // pdspec kFam*: the family mask bits in order [bit, short name, label]; a mask without bit 15 is an old u8 unit mask (kFamPps carried AVS).
@@ -2468,14 +2469,15 @@ var K2Proto = (function () {
   var PDSPEC_FAM_NEW = 0x8000, PDSPEC_FAM_ALL = 0x9FFF;
   var PDSPEC_CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor", "refused"];   // pdspec kCable*
   // The PD Spec tool's cells (spec_tool.hpp kToolOrder / kToolGroupSize): the groups of the card, the QR share and the group summary.
-  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7];
+  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7, 3];
   var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr",
     "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
     "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track",
     "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "avs_track",
     "pps_keepalive", "epr_keepalive",
     "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps",
-    "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track"];
+    "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track",
+    "pps_stable", "avs_stable", "eavs_stable"];
   function pdSpecFamText(mask) {
     if (!(mask & PDSPEC_FAM_NEW)) mask |= 0x1F00 | PDSPEC_FAM_NEW | (mask & 2 ? 0xC0 : 0);
     if ((mask & PDSPEC_FAM_ALL) === PDSPEC_FAM_ALL) return "all";
@@ -3096,7 +3098,8 @@ var K2Proto = (function () {
     var walk = k < keys.indexOf("pps_monotonic"), sharedProg = version >= 2 && walk && c.b >= 16;
     if (walk && !sharedProg) return "PDO " + c.a + " to " + c.b;
     var prog = sharedProg || k < keys.indexOf("pps_keepalive") || (k >= keys.indexOf("pps_band") && k <= keys.indexOf("avs_transient")) ||
-      (k >= keys.indexOf("pps_track") && k <= keys.indexOf("avs_track")) || (k >= keys.indexOf("eavs_monotonic") && k <= keys.indexOf("eavs_track"));
+      (k >= keys.indexOf("pps_track") && k <= keys.indexOf("avs_track")) || (k >= keys.indexOf("eavs_monotonic") && k <= keys.indexOf("eavs_track")) ||
+      (k >= keys.indexOf("pps_stable") && k <= keys.indexOf("eavs_stable"));
     if (prog && version === 1) return "APDO " + c.a + ", point " + c.b;
     if (prog) {
       var kind = /^e?avs_/.test(c.key) ? "avs" : "pps";

@@ -224,6 +224,8 @@ public:
     // One measurement of a programmable move (its APDO in m.a & 15), the Accept and Get_PPS_Status included: a caller that keeps
     // per-APDO results (the Deep charger test's range rows) folds it in; the merged aggregates are unchanged by it.
     virtual void on_apdo(Check, const Meas&) {}
+    // A level looked at longer (Ph::Hold): its APDO, set point, the spread seen and how long it was held (ms).
+    virtual void on_hold(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::int32_t /*spread_mv*/, std::uint32_t /*ms*/) {}
     // The main loop's longest stage since loop_stall_reset() (k2/core/stage_meter.hpp run window): START resets it, the end keeps it in
     // the result, so a K2 that stalled (host traffic) says so beside the timings it made suspect.
     virtual LoopStall loop_stall() { return {}; }
@@ -275,6 +277,12 @@ inline constexpr std::uint8_t kOvPolls = 3;
 // The step guard: VBUS over a level + 10 % + 1 V for kOvPolls polls is an overvoltage stop (an overshoot spike stays a measurement).
 constexpr std::int32_t ov_limit_mv(std::int32_t level_mv) { return level_mv + level_mv / 10 + 1000; }
 inline constexpr std::int32_t kMonoAllowMv = 8;          // a 20 mV step may read this much the wrong way (monitor noise)
+// The hold (Ph::Hold): a level whose step window spread by more than stable_doubt_mv is watched kHoldMs more, one that moved the wrong
+// way kHoldLongMs (a level can sit on the wrong phase of a toggle for seconds: UGREEN 65W at 7.92 V held +100 mV over ~2 s of reads);
+// both end as soon as the spread passes the stable limit. At most kHoldsPerPass per pass, so a source that is unsteady everywhere
+// does not stretch the run by seconds per step.
+inline constexpr std::uint32_t kHoldMs = 1000, kHoldLongMs = 3000;
+inline constexpr std::uint8_t kHoldsPerPass = 8;
 inline constexpr std::int32_t kRestoreMaxMv = 5500;      // a 5 V restore is confirmed at or under this
 inline constexpr std::uint32_t kSuspectAcceptUs = 300;   // an edge-stamp Accept faster than this is not credible
 // The millisecond fallback (no usable edge stamp, no capture): the Accept's read lags the real edge by up to a service pass, the Request
@@ -312,6 +320,7 @@ public:
     const Agg& agg(Check c) const { return agg_[static_cast<std::size_t>(c)]; }
     const Timers& timers() const { return tm_; }
     std::uint8_t suspects() const { return suspect_; }
+    std::uint16_t holds() const { return holds_; }   // levels looked at longer (Ph::Hold) over the run
     std::span<const TransRec> trans() const {
         return n_tr_ ? std::span<const TransRec>{std::launder(reinterpret_cast<const TransRec*>(pool_.data())), n_tr_}
                      : std::span<const TransRec>{};
@@ -366,7 +375,8 @@ private:
         Epr,       // before that: the source's EPR list (EPR_Get_Source_Cap) for a source that flags EPR behind an EPR cable
         Revision,  // before the first family: the source's answer to the one Get_Revision the PDO order needs
         Sce,       // before that: the source's Source_Capabilities_Extended (the PDP of the caps power rules), asked until heard
-        CapsWait   // between those and the first family, and after every re-attach: the source's list settles (kCapsSettleMs unchanged)
+        CapsWait,  // between those and the first family, and after every re-attach: the source's list settles (kCapsSettleMs unchanged)
+        Hold       // a programmable level that looked unsteady: watched live before its level is judged (judge_level)
     };
     enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family };
     // rdy_unjudged: the PS_RDY time was a suspect one over its limit (judge_time): no value for a pass record.
@@ -399,6 +409,9 @@ private:
     // acc_exact: the Accept time the capture was analysed from is an edge stamp (else VBUS start is a suspect time, judge_time).
     void judge_transition(const TransitionOut& o, const Edges& e, bool acc_exact, std::uint32_t now);
     void judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, const Snapshot& s, PassRec& r);
+    // The level of the move judge_prog left in lv_: stable (spread over its steady part or the hold), then monotonic and track.
+    void judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known);
+    void hold_poll(const Snapshot& s, std::uint32_t now);
     void next_item(std::uint32_t now);
     void restore(std::uint32_t now);
     void finish(Stop why, std::uint32_t now);
@@ -428,7 +441,7 @@ private:
     void pass_begin(std::uint32_t now);
     void prog_next(std::uint32_t now);
     void pass_end(std::uint32_t now);
-    std::array<Check, 6> prog_checks_meter() const;
+    std::array<Check, 7> prog_checks_meter() const;
     void status_begin(std::uint32_t now);
     void status_poll(const Snapshot& s, std::uint32_t now);
     static std::int32_t pps_status_faults(const Snapshot& s, std::int32_t target_mv);
@@ -502,6 +515,21 @@ private:
     std::int32_t prev_mv_ = 0;          // the last settled level the next move's monotonic check compares with
     bool prev_valid_ = false;           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
     std::int32_t ema_mv_ = 0;
+    // The level of the last measured move, judged once steady (at once, or after the hold).
+    struct Level {
+        ProgMove mv{};
+        std::int32_t final_mv = 0;
+        std::int32_t spread_mv = 0;     // the step window's spread (StepOut::spread_mv); the hold's adds to it
+        bool spread_known = false;
+        bool up = false;
+        std::uint8_t a = 0, b = 0;
+    };
+    Level lv_{};
+    HoldTrack hold_{};
+    bool hold_want_ = false;
+    std::uint8_t holds_pass_ = 0;
+    std::uint16_t holds_ = 0;
+    std::uint32_t hold_ms_ = 0;
     bool st_sent_ = false;
     std::uint8_t st_seq0_ = 0;
     CapsNote note_ = CapsNote::None;
@@ -549,7 +577,7 @@ private:
 constexpr bool owns(Family f, Check c) {
     switch (f) {
         case Family::Transitions: return c <= Check::Accuracy;
-        case Family::Pps: return (c >= Check::PpsMonotonic && c <= Check::PpsSettle) || (c >= Check::PpsBand && c <= Check::AvsTransient) || c == Check::PpsTrack || c == Check::AvsTrack || eavs_check(c);
+        case Family::Pps: return (c >= Check::PpsMonotonic && c <= Check::PpsSettle) || (c >= Check::PpsBand && c <= Check::AvsTransient) || c == Check::PpsTrack || c == Check::AvsTrack || c == Check::PpsStable || c == Check::AvsStable || eavs_check(c);
         case Family::PpsKeepAlive: return c == Check::PpsKeepAlive;
         case Family::EprKeepAlive: return c == Check::EprKeepAlive;
         case Family::HardReset: return c >= Check::HrSafe0V && c <= Check::HrCaps;

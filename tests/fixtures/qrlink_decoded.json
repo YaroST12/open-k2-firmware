@@ -2117,6 +2117,66 @@
      "verdict": "skip",
      "weight": 2,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_stable",
+     "kind": "max",
+     "label": "PPS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "avs_stable",
+     "kind": "max",
+     "label": "AVS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "eavs_stable",
+     "kind": "max",
+     "label": "EAVS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
     }
    ],
    "claim": {
@@ -2234,6 +2294,17 @@
      "skip": 7,
      "unverified": 0,
      "worst": null
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "group": "Stable levels",
+     "notes": 0,
+     "pass": 0,
+     "penalty": 0,
+     "skip": 0,
+     "unverified": 0,
+     "worst": null
     }
    ],
    "meta": {
@@ -2250,7 +2321,7 @@
    "tally": {
     "fail": 7,
     "pass": 24,
-    "pending": 1,
+    "pending": 4,
     "skip": 15,
     "unverified": 1
    },
@@ -3277,6 +3348,66 @@
      "verdict": "skip",
      "weight": 2,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_stable",
+     "kind": "max",
+     "label": "PPS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "avs_stable",
+     "kind": "max",
+     "label": "AVS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "eavs_stable",
+     "kind": "max",
+     "label": "EAVS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
     }
    ],
    "claim": {
@@ -3394,6 +3525,17 @@
      "skip": 7,
      "unverified": 0,
      "worst": null
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "group": "Stable levels",
+     "notes": 0,
+     "pass": 0,
+     "penalty": 0,
+     "skip": 0,
+     "unverified": 0,
+     "worst": null
     }
    ],
    "meta": {
@@ -3410,7 +3552,7 @@
    "tally": {
     "fail": 7,
     "pass": 24,
-    "pending": 1,
+    "pending": 4,
     "skip": 15,
     "unverified": 1
    },
@@ -4433,6 +4575,66 @@
      "verdict": "pending",
      "weight": 2,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_stable",
+     "kind": "max",
+     "label": "PPS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "avs_stable",
+     "kind": "max",
+     "label": "AVS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "eavs_stable",
+     "kind": "max",
+     "label": "EAVS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
     }
    ],
    "claim": {
@@ -4546,6 +4748,17 @@
      "skip": 0,
      "unverified": 0,
      "worst": null
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "group": "Stable levels",
+     "notes": 0,
+     "pass": 0,
+     "penalty": 0,
+     "skip": 0,
+     "unverified": 0,
+     "worst": null
     }
    ],
    "meta": {
@@ -4562,7 +4775,7 @@
    "tally": {
     "fail": 6,
     "pass": 15,
-    "pending": 7,
+    "pending": 10,
     "skip": 15,
     "unverified": 5
    },
@@ -5589,6 +5802,66 @@
      "verdict": "skip",
      "weight": 2,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_stable",
+     "kind": "max",
+     "label": "PPS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "avs_stable",
+     "kind": "max",
+     "label": "AVS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "eavs_stable",
+     "kind": "max",
+     "label": "EAVS stable",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "mv",
+     "verdict": "pending",
+     "weight": 3,
+     "worst": null
     }
    ],
    "claim": {
@@ -5706,6 +5979,17 @@
      "skip": 7,
      "unverified": 0,
      "worst": null
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "group": "Stable levels",
+     "notes": 0,
+     "pass": 0,
+     "penalty": 0,
+     "skip": 0,
+     "unverified": 0,
+     "worst": null
     }
    ],
    "meta": {
@@ -5722,7 +6006,7 @@
    "tally": {
     "fail": 8,
     "pass": 24,
-    "pending": 1,
+    "pending": 4,
     "skip": 14,
     "unverified": 1
    },

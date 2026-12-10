@@ -29,10 +29,10 @@ test("every golden link renders at both widths without bad text", () => {
   }
 });
 
-test("PD Spec QR: 48 checks in 7 groups, each with its one-line why", () => {
+test("PD Spec QR: 51 checks in 8 groups, each with its one-line why", () => {
   const rd = Rec.read(link("pdspec_v3"));
   const html = R.specReportHtml(rd.data, { tier: "qr" });
-  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 48);
+  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 51);   // a 48-cell record: the stable cells pending
   for (const g of P.PDSPEC_TOOL_GROUPS) assert.ok(html.includes(g === "Fixed steps" ? ">PD steps<" : ">" + g + "<"), g);   // the Fixed group reads PD, as text (PD Spec has no badges)
   for (const k of P.PDSPEC_TOOL_ORDER) { assert.ok(R.WHY[k], k); assert.ok(R.WHY[k].length <= 52, k); }
   assert.match(html, /not in the QR/);

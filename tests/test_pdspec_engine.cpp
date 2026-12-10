@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <vector>
 
 #include "k2/chargertest/spec_rows.hpp"
@@ -72,6 +73,17 @@ struct Sim final : Env {
     int pps_small_offset_mv = 0;        // a smaller programmable move tracks this far off its request (the UGREEN lands 5-12 mV low)
     int pps_overshoot_mv = 0;           // a programmable step up overshoots its level by this much for pps_overshoot_ms
     int pps_overshoot_ms = 0;
+    // A level that will not hold still (UGREEN 65W, 2026-12-10): a programmable request in [tog_lo_mv, tog_hi_mv] (reached from above
+    // when tog_from_above) toggles between its level and tog_mv above it, tog_high_ms high in every tog_period_ms of a free-running clock
+    // tog_phase_ms ahead of the run's.
+    int tog_lo_mv = 0, tog_hi_mv = 0, tog_mv = 100, tog_period_ms = 0, tog_high_ms = 0, tog_phase_ms = 0;
+    bool tog_from_above = true;
+    const int* tog_track = nullptr;     // instead of the period: the offset of each tog_slot_ms slot of the same clock, looped
+    std::size_t tog_track_n = 0;
+    int tog_slot_ms = 500;
+    int noise_mv = 0;                   // > 0: every reading (VBUS and the capture) off by a triangular -noise_mv..+noise_mv, from noise_seed
+    int snap_ms = 1;                    // the snapshot's VBUS is the monitor's last poll sample: one new reading every snap_ms (device: ~20)
+    std::uint32_t noise_seed = 0;
     int pps_status_ms = 3;              // Get_PPS_Status -> PPS_Status
     int pps_status_mode = 0;            // 0 a clean answer, 1 Not_Supported, 2 silence, 3 OMF set, 4 voltage off by 10 %
     std::uint8_t no_psrdy_pos = 0;      // Accept, then no PS_RDY: the sink Hard Resets after tPSTransition
@@ -90,6 +102,9 @@ struct Sim final : Env {
     std::uint32_t t = 0;
     Snapshot s{};
     std::int32_t v = 5000, vt = 5000;
+    bool tog_on = false;
+    std::int32_t tog_last = 0;          // the toggle's offset at the last ms on a toggling level, and its edges seen there
+    int tog_edges = 0;
     int rate = 100;
     std::uint32_t ramp_at = 0;
     enum class Ev { None, Accept, Reject, Wait, PsRdy, Never, Stuck } ev = Ev::None;
@@ -120,6 +135,9 @@ struct Sim final : Env {
     std::span<std::uint8_t> record_pool() override { return pool_; }
     std::vector<std::pair<Check, Meas>> apdo;   // Env::on_apdo: the programmable moves' measurements, as reported
     void on_apdo(Check c, const Meas& x) override { apdo.push_back({c, x}); }
+    struct Hold { std::uint8_t pos; std::uint16_t mv; std::int32_t spread; std::uint32_t ms; };
+    std::vector<Hold> holds;                    // Env::on_hold: the levels the engine watched longer
+    void on_hold(std::uint8_t pos, std::uint16_t mv, std::int32_t spread, std::uint32_t ms) override { holds.push_back({pos, mv, spread, ms}); }
 
     Sim() {
         s.attached = true;
@@ -147,7 +165,14 @@ struct Sim final : Env {
     }
     transcap::View view() const { return {cs, cm}; }
 
+    int noise(std::uint32_t at) const {
+        if (!noise_mv) return 0;
+        std::uint32_t h = (at ^ noise_seed) * 2654435761u;
+        h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+        return int((h & 0xFFFF) % std::uint32_t(noise_mv + 1)) - int((h >> 16) % std::uint32_t(noise_mv + 1));
+    }
     void start_reset() {
+        tog_on = false;
         if (s.pos) old_pos = s.pos;
         s.attached = false;
         s.state = pd::SinkState::Idle;
@@ -192,6 +217,7 @@ struct Sim final : Env {
             vt = level(want) + (p ? pps_offset_mv : 0);
             if (p && pps_fold_from_mv && level(want) >= pps_fold_from_mv) vt = pps_fold_to_mv;
             if (p) vt += std::abs(level(want) - int(s.mv)) > pps_jump_min_mv ? pps_jump_high_mv : pps_small_offset_mv;
+            tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
             if (p && pps_overshoot_mv && vt > v) over_v = vt + pps_overshoot_mv;
@@ -295,9 +321,25 @@ struct Sim final : Env {
             if (s.pos != 1) { pd::Choice ch; ch.pos = 1; if (request(ch) == pd::Err::Ok) releasing = true; }
             else s.epr_mode = false;
         }
-        s.vbus_mv = v;
+        std::int32_t out = v;
+        if (tog_on && v == vt) {
+            const std::uint32_t at = t + std::uint32_t(tog_phase_ms);
+            std::int32_t off = 0;
+            if (tog_track) off = tog_track[(at / std::uint32_t(tog_slot_ms)) % tog_track_n];
+            else if (at % std::uint32_t(tog_period_ms) < std::uint32_t(tog_high_ms)) off = tog_mv;
+            if (std::abs(off - tog_last) >= 50 && reached_at + 30 < t) {   // the level was held, then moved: it toggled
+                ++tog_edges;
+                if (std::getenv("K2_EDGES")) std::printf("    edge %d -> %d at %u ms, level %d reached %u, accept %u\n", int(tog_last), int(off), unsigned(t), int(vt), unsigned(reached_at), unsigned(s.accept_at));
+            }
+            tog_last = off;
+            out += off;
+        } else {
+            tog_last = 0;
+        }
+        if (out > 0) out += noise(t);
+        if (snap_ms <= 1 || t % std::uint32_t(snap_ms) == 0) s.vbus_mv = out;
         s.now_us = t * 1000;
-        const transcap::Sample smp{t * 1000 + 500, std::uint16_t(v), 0, 0};
+        const transcap::Sample smp{t * 1000 + 500, std::uint16_t(std::max<std::int32_t>(out, 0)), 0, 0};
         ring[ring_n++ % ring.size()] = smp;
         if (cap_on && t * 1000 <= cap_end) cs.push_back(smp);
     }
@@ -2204,6 +2246,13 @@ void rows_follow_the_aggregates() {
         m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), avs(9000, 20000)});
         rows_follow_the_aggregates_one_run(m, bit(Family::Pps), false);
     }
+    {   // a level that toggles (the stable check, with its holds): the rows still follow
+        Sim m;
+        m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+        m.tog_lo_mv = 7920; m.tog_hi_mv = 8020; m.tog_period_ms = 600; m.tog_high_ms = 300; m.tog_phase_ms = 89;
+        m.noise_mv = 13; m.snap_ms = 20;
+        rows_follow_the_aggregates_one_run(m, bit(Family::Pps), true);
+    }
 }
 
 // What a row says: the transition in volts and the value and margin the check judged.
@@ -2423,7 +2472,250 @@ void stamps_lost_without_a_capture() {
 
 }  // namespace
 
+// ---- The stable check (pps_stable / avs_stable / eavs_stable) ----
+
+// The UGREEN 65W's APDO (5-11 V) at 7.92-8.02 V reached from above (2026-12-10): the output toggles between the request and +100 mV,
+// in-step edges seen in every recorded run; the readings carry the INA226's scatter (about +-13 mV a sample).
+void ugreen_toggle(Sim& m, int period, int high, int phase) {
+    m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+    m.tog_lo_mv = 7920; m.tog_hi_mv = 8020;
+    m.tog_period_ms = period; m.tog_high_ms = high; m.tog_phase_ms = phase;
+    m.noise_mv = 13; m.noise_seed = std::uint32_t(phase * 7919 + period);
+    m.snap_ms = 20;
+}
+
+struct StableRun { Verdict stable, mono; std::int32_t worst; std::uint8_t a, b; std::uint16_t holds, mono_n; std::uint32_t t; int edges; };
+template <class F>
+StableRun stable_run(F setup, std::uint16_t families) {
+    Sim m;
+    setup(m);
+    Engine e(m);
+    CHECK_COND(e.start(0, families) == StartResult::Ok);
+    const std::uint32_t t = drive(m, e);
+    check_safe_end(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_EQ(std::size_t(e.holds()), m.holds.size());
+    if (std::getenv("K2_HOLDS"))
+        for (const auto& h : m.holds) std::printf("    hold APDO %u %u mV: spread %d mV in %u ms\n", unsigned(h.pos), unsigned(h.mv), int(h.spread), unsigned(h.ms));
+    return {verdict(e, Check::PpsStable), verdict(e, Check::PpsMonotonic), e.agg(Check::PpsStable).worst, e.agg(Check::PpsStable).a,
+            e.agg(Check::PpsStable).b, e.holds(), e.agg(Check::PpsMonotonic).n, t, m.tog_edges};
+}
+
+void toggling_level_fails_stable_every_phase() {
+    // Every phase, period and duty: the stable check fails, on a level of the toggling window, with the toggle's size; the monotonic
+    // check never sees the toggle (an unsteady level is the stable check's), so it passes every time instead of 2 runs in 7.
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    int runs = 0;
+    for (const int period : {300, 450, 600, 800, 1000})
+        for (const int duty : {30, 50, 70})
+            for (const int phase : {0, 89, 173, 251, 337, 421, 503, 599, 677, 761, 853, 947}) {
+                if (phase >= period) continue;
+                const StableRun r = stable_run([&](Sim& m) { ugreen_toggle(m, period, period * duty / 100, phase); }, fam);
+                ++runs;
+                const bool ok = r.stable == Verdict::Fail && r.worst > stable_limit_mv(false) && r.worst <= 130 && r.b >= 79 && r.b <= 80 && (r.a & 15) == 3 &&
+                                r.mono == Verdict::Pass;
+                CHECK_COND(ok);
+                if (!ok || std::getenv("K2_STABLE"))
+                    std::printf("  toggle %4d ms %2d%% phase %3d: stable %s %d mV at APDO %u %u, monotonic %s n %u, %u holds, %u ms\n", period, duty,
+                                phase, verdict_name(r.stable), int(r.worst), unsigned(r.a & 15), unsigned(r.b), verdict_name(r.mono), unsigned(r.mono_n),
+                                unsigned(r.holds), unsigned(r.t));
+                CHECK_COND(r.holds <= 4 * kHoldsPerPass);
+            }
+    CHECK_COND(runs >= 100);
+}
+
+// The measured toggle (runs/2026-12-10-pps8v, UGREEN 65W, `pd request` 20 mV down through 8.02-7.92 V, APDO 5 and 6, two passes each):
+// the offset above the request of each of the 4 reads per level, about 0.5 s apart (negative readings as 0; the model adds its own
+// scatter). Replayed as a clock of 500 ms slots that runs whatever level is asked, from any phase.
+constexpr int kUgreenReads[] = {
+    0, 0, 99, 0,   0, 99, 100, 0,  0, 100, 99, 93, 100, 84, 100, 0,  0, 0, 15, 0,  98, 98, 98, 99,    // APDO 5, pass 1: 8020 ... 7920
+    15, 0, 96, 0,  39, 98, 0, 99,  70, 96, 0, 0,  29, 0, 33, 98,   0, 0, 0, 0,   0, 0, 0, 0,          // APDO 5, pass 2
+    0, 0, 99, 98,  99, 13, 0, 98,  0, 0, 96, 99,  0, 0, 0, 0,      0, 0, 0, 0,   0, 0, 0, 0,          // APDO 6, pass 1
+    0, 0, 66, 69,  8, 0, 89, 99,   100, 4, 0, 98, 99, 0, 60, 99,   99, 93, 0, 0, 99, 99, 98, 99,      // APDO 6, pass 2
+};
+
+void measured_toggle_fails_stable_every_phase() {
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    constexpr std::size_t n = std::size(kUgreenReads);
+    int runs = 0, quiet = 0;
+    for (const int slot : {250, 500})
+        for (int phase = 0; phase < int(n) * slot; phase += 977) {
+            const StableRun r = stable_run([&](Sim& m) {
+                ugreen_toggle(m, 1000, 0, phase);
+                m.tog_track = kUgreenReads; m.tog_track_n = n; m.tog_slot_ms = slot;
+            }, fam);
+            ++runs;
+            quiet += r.edges == 0;
+            // A run in which the replay never moved while the K2 sat on one of those levels saw a steady output: nothing to find.
+            const bool ok = (r.edges == 0 || r.stable == Verdict::Fail) && r.mono == Verdict::Pass;
+            CHECK_COND(ok);
+            if (!ok || std::getenv("K2_STABLE"))
+                std::printf("  replay slot %d phase %5d: stable %s %d mV at APDO %u %u, monotonic %s n %u, %u holds, %d edges, %u ms\n", slot,
+                            phase, verdict_name(r.stable), int(r.worst), unsigned(r.a & 15), unsigned(r.b), verdict_name(r.mono),
+                            unsigned(r.mono_n), unsigned(r.holds), r.edges, unsigned(r.t));
+        }
+    std::printf("  measured toggle replayed: %d runs, %d with no edge on a held level\n", runs, quiet);
+    CHECK_COND(runs >= 50 && quiet * 4 < runs);
+}
+
+// Slower toggles than the measured one (a phase held for seconds): the stable check's reach, reported, and the boundary pinned.
+void slow_toggle_reach() {
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    for (const int period : {1500, 2000, 3000, 4000, 6000}) {
+        int fails = 0, mono_pass = 0, runs = 0, missed = 0;
+        for (const int duty : {30, 50, 70})
+            for (int phase = 0; phase < period; phase += period / 12) {
+                const StableRun r = stable_run([&](Sim& m) { ugreen_toggle(m, period, period * duty / 100, phase); }, fam);
+                ++runs;
+                fails += r.stable == Verdict::Fail;
+                mono_pass += r.mono == Verdict::Pass;
+                missed += r.edges > 0 && r.stable != Verdict::Fail;
+                if (std::getenv("K2_STABLE"))
+                    std::printf("  slow %4d ms %2d%% phase %4d: stable %s %d mV, monotonic %s, %u holds, %d edges, %u ms\n", period, duty,
+                                phase, verdict_name(r.stable), int(r.worst), verdict_name(r.mono), unsigned(r.holds), r.edges, unsigned(r.t));
+            }
+        std::printf("  toggle period %4d ms: pps_stable fails %d of %d runs (%d with an edge on a held level missed), pps_monotonic passes %d\n",
+                    period, fails, runs, missed, mono_pass);
+        if (period <= 2000) CHECK_EQ(fails, runs);
+    }
+}
+
+// AVS and EPR AVS: the same check under their own ids (limit 250 mV), a toggle over the limit fails the walk it is on, and a kind the
+// list lacks says why it is empty.
+void stable_on_avs_and_epr_avs() {
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    const auto avs_list = [](Sim& m) {
+        m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), avs(9000, 20000)});
+        m.noise_mv = 13; m.noise_seed = 11; m.snap_ms = 20;
+    };
+    {
+        Sim m;
+        avs_list(m);
+        Engine e(m);
+        CHECK_COND(e.start(0, fam) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.agg(Check::AvsStable).n > 0 && verdict(e, Check::AvsStable) == Verdict::Pass);
+        CHECK_COND(e.agg(Check::PpsStable).n > 0 && verdict(e, Check::PpsStable) == Verdict::Pass);
+        CHECK_COND(e.agg(Check::EAvsStable).n == 0);
+        CHECK_EQ(int(e.holds()), 0);
+    }
+    {   // 300 mV on the AVS levels of 12.0-12.5 V reached from above: AVS fails, PPS stays clean
+        Sim m;
+        avs_list(m);
+        m.tog_lo_mv = 12000; m.tog_hi_mv = 12500; m.tog_mv = 300; m.tog_period_ms = 500; m.tog_high_ms = 250;
+        Engine e(m);
+        CHECK_COND(e.start(0, fam) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(verdict(e, Check::AvsStable) == Verdict::Fail);
+        CHECK_COND(e.agg(Check::AvsStable).worst > stable_limit_mv(true));
+        CHECK_COND(verdict(e, Check::AvsMonotonic) == Verdict::Pass);
+        CHECK_COND(verdict(e, Check::PpsStable) == Verdict::Pass);
+    }
+    {   // no AVS in the list / no PPS in the list
+        Sim m;
+        m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+        Engine e(m);
+        CHECK_COND(e.start(0, fam) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.agg(Check::AvsStable).skip == Skip::NoAvs);
+        Sim m2;
+        m2.list({fixed(5000), fixed(9000), avs(9000, 15000)});
+        Engine e2(m2);
+        CHECK_COND(e2.start(0, fam) == StartResult::Ok);
+        drive(m2, e2);
+        CHECK_COND(e2.agg(Check::PpsStable).skip == Skip::NoPps);
+        CHECK_COND(verdict(e2, Check::AvsStable) == Verdict::Pass);
+    }
+    const auto epr_list = [](Sim& m) {
+        m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)});
+        m.c.pdos[7] = fixed(28000);
+        m.c.pdos[8] = avs(15000, 28000);
+        m.c.num_pdos = 9;
+        m.proof = true;
+        m.noise_mv = 13; m.noise_seed = 3; m.snap_ms = 20;
+    };
+    for (const bool toggle : {false, true}) {   // the EPR AVS walk files under EAvsStable, never AvsStable
+        Sim m;
+        epr_list(m);
+        if (toggle) { m.tog_lo_mv = 20000; m.tog_hi_mv = 20500; m.tog_mv = 300; m.tog_period_ms = 500; m.tog_high_ms = 250; }
+        Engine e(m);
+        CHECK_COND(e.start(0, fam, kOptEprAvs) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_COND(e.agg(Check::EAvsStable).n > 0);
+        CHECK_COND(verdict(e, Check::EAvsStable) == (toggle ? Verdict::Fail : Verdict::Pass));
+        CHECK_EQ(int(e.agg(Check::AvsStable).n), 0);
+        if (toggle) CHECK_EQ(int(e.agg(Check::EAvsStable).a & 15), 9);
+    }
+}
+
+// A run cancelled, or reset by the source, in the middle of a hold ends safe like any other (a fold: each pass holds its wrong-way
+// step for the whole 3 s).
+void hold_ends_safe() {
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    const auto fold = [](Sim& m) {
+        m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+        m.pps_fold_from_mv = 9000; m.pps_fold_to_mv = 8590;
+    };
+    for (const std::uint32_t d : {0u, 10u, 500u, 2500u})
+        for (const bool reset : {false, true}) {
+            Sim m;
+            fold(m);
+            Engine e(m);
+            CHECK_COND(e.start(0, fam) == StartResult::Ok);
+            std::uint32_t seen = 0;
+            drive(m, e, 3600000, [&](std::uint32_t t) {
+                if (!seen && e.holds() > 0) seen = t;
+                if (seen && t == seen + d) {
+                    if (reset) m.src_hr_at = int(t + 1);
+                    else e.cancel();
+                }
+            });
+            CHECK_COND(seen != 0);
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == (reset ? Stop::Done : Stop::Cancelled));
+            if (reset) CHECK_COND(verdict(e, Check::SourceReset) == Verdict::Fail);
+        }
+}
+
+void steady_sources_pass_stable() {
+    // A clean source with the meter's scatter, and the quirks the walk already knows (landing high, tracking low, an overshoot, a slow
+    // fall, a fold, an offset): each level holds still, so the stable check passes and nothing is looked at longer.
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    const auto base = [](Sim& m) { m.list({fixed(5000), fixed(9000), pps(5000, 11000)}); m.noise_mv = 13; m.noise_seed = 5; m.snap_ms = 20; };
+    const StableRun clean = stable_run(base, fam);
+    CHECK_COND(clean.stable == Verdict::Pass && clean.mono == Verdict::Pass);
+    CHECK_EQ(int(clean.holds), 0);
+    CHECK_COND(clean.worst < stable_doubt_mv(false));
+    const std::function<void(Sim&)> quirks[] = {
+        [&](Sim& m) { base(m); m.pps_jump_high_mv = 95; m.pps_small_offset_mv = -10; },
+        [&](Sim& m) { base(m); m.pps_overshoot_mv = 300; m.pps_overshoot_ms = 10; },
+        [&](Sim& m) { base(m); m.fall = 20; },
+        [&](Sim& m) { base(m); m.pps_fold_from_mv = 9000; m.pps_fold_to_mv = 8590; },
+        [&](Sim& m) { base(m); m.pps_offset_mv = 300; m.pps_start_ms = 40; },
+        [&](Sim& m) { base(m); m.tog_lo_mv = 7920; m.tog_hi_mv = 8020; m.tog_period_ms = 600; m.tog_high_ms = 300; m.tog_mv = 20; },   // under the limit
+    };
+    int i = 0;
+    for (const auto& q : quirks) {
+        const StableRun r = stable_run(q, fam);
+        CHECK_COND(r.stable == Verdict::Pass);
+        if (r.stable != Verdict::Pass || std::getenv("K2_STABLE"))
+            std::printf("  quirk %d: stable %s %d mV at APDO %u %u, monotonic %s, %u holds\n", i, verdict_name(r.stable), int(r.worst),
+                        unsigned(r.a & 15), unsigned(r.b), verdict_name(r.mono), unsigned(r.holds));
+        ++i;
+    }
+}
+
 int main() {
+    toggling_level_fails_stable_every_phase();
+    measured_toggle_fails_stable_every_phase();
+    slow_toggle_reach();
+    steady_sources_pass_stable();
+    stable_on_avs_and_epr_avs();
+    hold_ends_safe();
 #if K2_SPECROWS
     rows_follow_the_aggregates();
     rows_name_the_transition();

@@ -124,7 +124,10 @@ var K2Report = (function () {
     eavs_ps_rdy: "PS_RDY within the band limit + 2 ms",
     eavs_overshoot: "Peak or dip inside +-5 % plus 500 mV",
     eavs_transient: "Once in band, out for 5 ms at most",
-    eavs_track: "Level keeps up: no fold, no track break"
+    eavs_track: "Level keeps up: no fold, no track break",
+    pps_stable: "Each PPS level holds still: spread 50 mV at most",
+    avs_stable: "Each AVS level holds still: spread 250 mV at most",
+    eavs_stable: "Each EPR AVS level holds still: 250 mV spread max"
   };
   function shown(c) { return c.verdict !== "skip" && c.verdict !== "pending" && c.n > 0; }
   // The checks' words for a blob decode (the QR decode, pdspec.js, already carries them): text, limit_text, at_text.
