@@ -1177,6 +1177,8 @@ Fail scan_start(bool confirmed, bool allow_inline) {
     return confirmed ? Fail::None : Fail::NeedConfirm;
 }
 bool scan_running() { return g_stub.reader_scanner ? g_stub.reader_scanner->running() : g_stub.fc_scanning; }
+link::Reason guard_reason() { return g_stub.fc_guard_none ? link::Reason::None : link::inline_now(); }
+bool pd_exit_active() { return g_stub.fc_pd_exit; }
 bool scan_done() { return g_stub.reader_scanner && g_stub.reader_scanner->done(); }
 std::size_t scan_step() { return g_stub.reader_scanner ? g_stub.reader_scanner->step() : static_cast<std::size_t>(g_stub.fc_scan_step); }
 Fail scan_fail() { return g_stub.reader_scanner ? g_stub.reader_scanner->fail() : Fail::None; }

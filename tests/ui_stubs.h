@@ -265,6 +265,8 @@ struct StubState {
     bool fc_answers = false;    // fctrig::start reaches Active (the charger answered); false stays Negotiating forever
     int fc_proto = 0, fc_target_mv = 0;   // the fctrig stub's status protocol and target
     bool fc_scanning = false;    // fctrig::scan_running
+    bool fc_pd_exit = false;     // fctrig::pd_exit_active: the FC request is leaving the K2's own PD session (the attach session changes)
+    bool fc_guard_none = false;  // fctrig::guard_reason: the PD exit's own PD-silent attach reads as no contract
     int fc_scan_step = 0;
     k2::ufcs::Tuner ufcs_tuner{};            // fctrig::ufcs_tuner(): the stub's RAM tuner
     bool ufcs_probe_run = false;             // fctrig::ufcs_probe_running(): a probe "runs" until the test clears it

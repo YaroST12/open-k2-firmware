@@ -22,7 +22,9 @@ using fc::Proto;
 using fc::State;
 
 // A PD contract or a load behind the K2 (k2::link) refuses with Fail::Inline; `allow_inline` is the
-// explicit override and never stands in for `confirmed` (needed above 5 V).
+// explicit override and never stands in for `confirmed` (needed above 5 V). When the contract is the K2's own PD session and nothing
+// else (fc::own_pd_only) the request is accepted and leaves that session first (k2/fastcharge/pd_exit.hpp: Rd off until VBUS is dark, a
+// PD-silent attach, the settle), then the handshake goes; status() reads Negotiating meanwhile, scan_running() true for a scan.
 Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline = false, int scp_ma = accp::kScpInitMa, int ufcs_ma = 0);
 // scp_ma >= 0 retargets an SCP session with that current limit (the rows of one charger-test unit share the session).
 Fail set_target(int target_mv, bool confirmed, int ufcs_ma = 0, int scp_ma = -1);
@@ -33,6 +35,11 @@ Fail join_scp(int target_mv, int scp_ma);
 // The charger test's QC3 <-> QC3+ hand-over: the other pulse size on the live (or held) continuous-mode session (fc::Engine::join_qc3).
 Fail join_qc3(Proto p, int target_mv);
 void stop();       // BACK / leaving the page / remote reset: discharge to 5 V, then passive idle
+// The link guard as the engine sees it: k2::link::inline_now(), except that the source's unanswered caps on the PD exit's own PD-silent
+// attach are no contract (link::silent_caps_only). A page that retargets a live session asks this, not link::inline_now().
+link::Reason guard_reason();
+// The PD exit runs (the Rd off, the PD-silent attach or the settle): the attach session changes under it, which is no source lost.
+bool pd_exit_active();
 
 // The guarded SuperVOOC trigger (k2/fastcharge/svooc_trig.hpp, remote only) holds D+/D- or still watches VBUS come
 // back to 5 V: start(), scan_start() and ufcs_probe_start() refuse with Busy, stop() ends it as well, poll() and

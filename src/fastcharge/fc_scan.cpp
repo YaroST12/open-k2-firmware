@@ -33,11 +33,16 @@ int scan_target_mv(Proto p) {
     }
 }
 
-Fail Scanner::start(bool confirmed, bool allow_inline) {
+Fail Scanner::precheck(bool confirmed) const {
     if (running()) return Fail::Busy;
     if (env_.ceiling_mv() <= 0) return Fail::NoMonitor;
     if (env_.hv_locked()) return Fail::OverLimit;   // the HID-cable loop 5 V lock: the scan reaches 9 V
     if (!confirmed) return Fail::NeedConfirm;
+    return Fail::None;
+}
+
+Fail Scanner::start(bool confirmed, bool allow_inline) {
+    if (const Fail f = precheck(confirmed); f != Fail::None) return f;
     if (!allow_inline && env_.inline_reason() != link::Reason::None) return Fail::Inline;
     if (eng_.state() == State::Negotiating || eng_.state() == State::Active) return Fail::Busy;
     if (env_.vbus_mv() < kScanMinSourceMv) return Fail::SourceLost;

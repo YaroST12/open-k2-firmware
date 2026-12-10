@@ -170,6 +170,9 @@ public:
     // `ufcs_ma` is the UFCS Request current (0 = ufcs::kNoCableMa, the no-cable-info default), held to the mode's range.
     Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline = false, int scp_ma = accp::kScpInitMa,
                int ufcs_ma = 0);
+    // The refusals start() gives before it looks at the line (a running session, the target, the confirm): the PD exit
+    // (k2/fastcharge/pd_exit.hpp) asks first, so a request refused anyway never detaches the charger.
+    Fail precheck(Proto p, int target_mv, bool confirmed) const;
     // Change the target of a running trigger (QC2 level, QC3 voltage, a new UFCS Request at `ufcs_ma`).
     // `scp_ma` >= 0 sets the SCP current limit of the new level (an SCP session the first row left detect-only gets its init then).
     Fail set_target(int target_mv, bool confirmed, int ufcs_ma = 0, int scp_ma = -1);
@@ -309,6 +312,7 @@ private:
     void go(Phase p, std::uint32_t wait_ms);
     void apply_target_levels();
     Fail validate(Proto p, int& target_mv, bool confirmed) const;
+    Fail admit(Proto p, int& target_mv, bool confirmed) const;   // start()'s first refusals: busy, then validate()
     int guard_mv() const;
 
     Env& env_;

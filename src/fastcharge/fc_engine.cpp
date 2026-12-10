@@ -833,10 +833,14 @@ bool Engine::vooc_inline_blocked() {
     return r != link::Reason::None && !(inline_ok_ && r == link::Reason::PdContract && env_.silent_caps_only());
 }
 
-Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, int scp_ma, int ufcs_ma) {
+Fail Engine::admit(Proto p, int& target_mv, bool confirmed) const {
     if (state_ == State::Negotiating || state_ == State::Active) return Fail::Busy;
-    const Fail f = validate(p, target_mv, confirmed);
-    if (f != Fail::None) return f;
+    return validate(p, target_mv, confirmed);
+}
+Fail Engine::precheck(Proto p, int target_mv, bool confirmed) const { return admit(p, target_mv, confirmed); }
+
+Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, int scp_ma, int ufcs_ma) {
+    if (const Fail f = admit(p, target_mv, confirmed); f != Fail::None) return f;
     if (allow_inline && !confirmed) return Fail::NeedConfirm;   // the override drives D+/D- with a sink possibly attached: both flags
     // VOOC detection never runs inline: the wake and the listen would sit on a phone's own VOOC lines. The override reaches it
     // only for the source's own unanswered caps (vooc_inline_blocked): no load, no Request.
