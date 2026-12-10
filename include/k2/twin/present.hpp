@@ -116,14 +116,14 @@ constexpr Grade rating(const Outcome& o) {
 
 // The Device twins page footer (at most 27 cells): the one fact about this charger and the stored devices.
 //   "No twin yet. Learn one"      the library is empty
-//   "No charger: no predictions"  no Source_Capabilities to predict from
+//   "No charger. No predictions"  no Source_Capabilities to predict from
 //   "3 of 5 full on charger"      `full` of `twins` devices would get all they need
 inline int footer(unsigned twins, unsigned full, bool have_caps, std::span<char> out) {
     detail::Out w(out);
     if (twins == 0) {
         w.str(K2_P("No twin yet. Learn one"));
     } else if (!have_caps) {
-        w.str(K2_P("No charger: no predictions"));
+        w.str(K2_P("No charger. No predictions"));
     } else {
         w.num(full);
         w.str(" of ");

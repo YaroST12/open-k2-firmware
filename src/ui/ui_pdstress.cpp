@@ -273,8 +273,8 @@ void PdStressSession::poll(std::uint32_t now_ms) {
 }
 
 const char* PdStressSession::busy_reason() const {
-    if (running()) return "PD Stress: stop it";
-    if (restoring()) return "PD Stress: resuming";
+    if (running()) return "PD Stress on. Stop it";
+    if (restoring()) return "PD Stress resuming";
     return nullptr;
 }
 

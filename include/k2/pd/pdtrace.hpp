@@ -493,6 +493,8 @@ void vbus_sample(std::int32_t mv, std::int32_t ma);   // gated by SampleGate
 // their timestamp instead of "now" (the FIFO is read up to a millisecond after the edge), until rx() / rx_bad() spends it. The ring's
 // time never goes backwards: a stamp older than the newest record is raised to it. See k2/pd/pd_rxstamp.hpp.
 void stamp_rx(std::uint32_t us);
+// The last received frame's time (systick::micros()): its INT_N edge when it had one, else when it was read. For the event sink's kEvRx.
+std::uint32_t rx_time_us();
 void poll_gap();                               // RX FIFO found non-empty: records the time since the previous service() entry
 void service_called();                         // call on entry of every service(): the gap reference
 void mark(std::uint8_t code, std::uint16_t a = 0, std::uint16_t b = 0);

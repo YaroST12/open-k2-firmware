@@ -39,7 +39,7 @@ constexpr uint8_t kHeroChars = 5;
 constexpr std::string_view kNoteNoPd = K2_PSV("Charger sent no PD offers");
 constexpr std::string_view kNoteNoLevel = K2_PSV("No level under the K2 limit");
 constexpr std::string_view kNoteOverCap = K2_PSV("Above the K2 limit");
-constexpr std::string_view kNoteAsleep = K2_PSV("Charger asleep: OK wakes it");
+constexpr std::string_view kNoteAsleep = K2_PSV("Charger asleep. OK wakes it");
 constexpr std::string_view kNotes[] = {kNoteNoPd, kNoteNoLevel, kNoteOverCap, kNoteAsleep};
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Trigger note is wider than its line");
 static_assert(fits_px_p(kLabelAdv, text::tools::kLoadAttached, kit::kNoteMaxPx), "the load note is wider than its line");
@@ -498,12 +498,12 @@ void TriggerPage::update(uint32_t now_ms) {
     StrBuf<40> t;
     if (!pd_ && releasing) {
         const bool unsafe = ctx_.ui->fc_release().state() == trig::Release::State::Unsafe;
-        toast = unsafe ? K2_P("Unsafe VBUS: unplug source") : K2_P("Releasing; measuring VBUS");
+        toast = unsafe ? K2_P("Unsafe VBUS. Unplug source") : K2_P("Releasing. Measuring VBUS");
         if (!unsafe) tone = FooterTone::Caution;
     } else if (!pd_ && refused_ != fc::Fail::None) {
         toast = trig::fail_long(refused_);
     } else if (view_ == View::Scan && !scanning_ && trig::scan_accepted(res_.data(), res_n_) <= 0) {
-        toast = K2_P("Scan done: none answered");
+        toast = K2_P("Scan done. None answered");
         tone = FooterTone::Caution;
     } else if (pd_ && wiz_.step == WizStep::Confirm && send_err_ != pd::Err::Ok) {
         t.put(kRefusedPrefix).put(err_short(send_err_));
@@ -722,7 +722,7 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
     } else {
         using namespace std::string_view_literals;
         const std::string_view hint = !pd_ && model_.scan_selected() ? K2_PSV("Scan requests HV") :
-                                      high ? K2_PSV("Above 5V: other port empty") : K2_PSV("Other port must be empty");
+                                      high ? K2_PSV("Above 5V. Empty other port") : K2_PSV("Other port must be empty");
         send_.draw_idle("SEND"sv, hint);
     }
 }

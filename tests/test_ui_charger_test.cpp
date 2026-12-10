@@ -728,7 +728,7 @@ static void test_full_help_text() {
     CHECK_EQ(ui.charger_test_stage(), kCustomStage);
     CHECK_EQ(view_says(ui, ""), true);   // no "6 of 6 families on" summary (the tails count)
     top(ui, 1240); move(ui, kFamXiaomi, 1240); ui.tick(1240); settle(ui, 1240);
-    check_row_note(kFamXiaomi, "Runs in PD, nothing to toggle");   // Xiaomi / Redmi rides the PD unit
+    check_row_note(kFamXiaomi, "Runs in PD. Nothing to toggle");   // Xiaomi / Redmi rides the PD unit
     move(ui, 1, 1250); long_ok(ui, 1250); ui.tick(1250); settle(ui, 1250);    // USB PD's entries
     CHECK_EQ(ui.charger_test_stage(), 1);
     check_row_note(0, "Fixed offers: SPR + EPR");
@@ -931,12 +931,12 @@ static std::string ok_toast(Ui& ui, uint32_t& t) {
 static void test_busy_refusal_names_the_cause_and_the_way_out() {
     struct Cause { const char* text; void (*set)(); };
     static const Cause causes[] = {
-        {"QC trigger: stop it", [] { g_stub.fc_state = static_cast<int>(fc::State::Active); }},
-        {"QC trigger: stop it", [] { g_stub.fc_scanning = true; }},
-        {"PD hold: release it", [] { g_stub.sink.held = true; }},
-        {"EPR contract: exit it", [] { g_stub.sink.epr_mode = true; }},
-        {"Identify: wait", [] { g_stub.ident.state = pd::IdState::Running; }},
-        {"PD request: wait", [] { g_stub.sink.state = pd::SinkState::Aborting; }},
+        {"QC trigger on. Stop it", [] { g_stub.fc_state = static_cast<int>(fc::State::Active); }},
+        {"QC trigger on. Stop it", [] { g_stub.fc_scanning = true; }},
+        {"Holding PD. Release it", [] { g_stub.sink.held = true; }},
+        {"EPR contract on. Exit it", [] { g_stub.sink.epr_mode = true; }},
+        {"Identifying. Wait", [] { g_stub.ident.state = pd::IdState::Running; }},
+        {"Requesting PD. Wait", [] { g_stub.sink.state = pd::SinkState::Aborting; }},
     };
     for (const auto& cause : causes) {
         fixture(); Ui ui; open(ui); review(ui);
@@ -1121,7 +1121,7 @@ static void test_pps_wire_headroom_note() {
     g_stub.caps.num_pdos = 2;
     g_stub.caps.pdos[1] = pd::decode_pdo(0xc0000000 | (210u << 17) | (50u << 8) | 60);
     Ui ui; open(ui); review(ui);
-    CHECK_EQ(footer_says("PPS: 21V on 20V wire", kText), true);   // the Review footer (Info tone)
+    CHECK_EQ(footer_says("PPS 21V on a 20V cable", kText), true);   // the Review footer (Info tone)
     no_operations();
 }
 static void test_review_start_is_only_row() {
@@ -1136,7 +1136,7 @@ static void test_self_powered_review_note() {
     for (unsigned self = 0; self < 2; ++self) {
         fixture(); g_stub.self_powered = self != 0;
         Ui ui; open(ui); review(ui);
-        if (self) CHECK_EQ(footer_says("Self-powered: VBUS stays up", kText), true);
+        if (self) CHECK_EQ(footer_says("Self-powered. VBUS stays up", kText), true);
         else CHECK_EQ(ui.charger_test_view().message_len, 0);   // the default Review footer is empty: no fixed warning toast
     }
 }
@@ -1208,7 +1208,7 @@ static void test_review_carries_the_other_port_warning() {
         CHECK_EQ(start_cell_says("other port must be empty"), true);   // START's hint is the one reminder
         CHECK_EQ(start_cell_says("something else"), false);
         CHECK_EQ(ui.charger_test_view().message_len == (mode ? 27 : 0), true);   // empty, or the self-powered note
-        if (mode == 1) CHECK_EQ(footer_says("Self-powered: VBUS stays up", kText), true);
+        if (mode == 1) CHECK_EQ(footer_says("Self-powered. VBUS stays up", kText), true);
         no_operations();
     }
     // One confirm per run: START arms (CONFIRM), the second OK starts; the warning asks for nothing more.
@@ -1834,7 +1834,7 @@ static void test_a_pass_or_a_skip_reads_as_placeholders() {
         open_steps();
         press(ui, Button::Back); ui.tick(t += 100); calm();   // the way back rebuilds the grid from the SCP rows
         open_steps();
-        CHECK_EQ(ok_toast(ui, t) == "Set not taken by charger", true);
+        CHECK_EQ(ok_toast(ui, t) == "Charger ignored the set", true);
         calm();
         press(ui, Button::Back); ui.tick(t += 100); calm();
         for (size_t i = 0; i < keep.size(); ++i) const_cast<ct::Step&>(r.steps()[i]) = keep[i];
@@ -6463,7 +6463,7 @@ static void test_self_supplied_start() {
         pick_builtin(ui);
         CHECK_EQ(ui.charger_test_stage(), 4);
         ui.tick(1700); settle(ui, 1700);
-        CHECK_EQ(footer_says("Ra refused: contract live", kCaution), true);
+        CHECK_EQ(footer_says("Ra refused. Contract live", kCaution), true);
     }
 }
 // ---- the planned re-attach (rdintent::plan_reattach, src/ui/ui_charger_test.cpp reattach_*) -------------------------------------
@@ -6503,7 +6503,7 @@ static void test_planned_reattach() {
         press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); ui.tick(1450);
         CHECK_EQ(ui.charger_test_confirm_reattach(), true);
-        CHECK_EQ(footer_says("Press again, K2 blinks once", kCaution), true);
+        CHECK_EQ(footer_says("Press again. K2 blinks once", kCaution), true);
         CHECK_EQ(g_stub.rdc_begins, 0); CHECK_EQ(g_stub.glitch_begins, 0);   // nothing yet: the second press starts it
         dump_screen("planned_reattach_confirm");
         confirm_press_nowait(ui, 1500);
@@ -7074,7 +7074,7 @@ static void test_remote_start_is_the_devices_start() {
         CHECK_EQ(r.reason == ct::Reason::Busy, true);
         CHECK_EQ(ui.charger_test_view().confirming, false);
         ui.tick(1300); settle(ui, 1300);
-        CHECK_EQ(footer_says("PD hold: release it", kCaution), true);
+        CHECK_EQ(footer_says("Holding PD. Release it", kCaution), true);
         ui.tick(2500);
         CHECK_EQ(ui.charger_test_busy(), false); nothing_armed_stub();
     }
@@ -7115,7 +7115,7 @@ static void test_remote_start_is_the_devices_start() {
     }
 }
 // A finished spoof run leaves its 5 V contract on the link (the driver's 30 s linger; hardware 2026-11-27, Baseus 140W, Done ->
-// Results, then START refused "Ra refused: contract live"). START from the device (Review, OK twice) and from the remote both take
+// Results, then START refused "Ra refused. Contract live"). START from the device (Review, OK twice) and from the remote both take
 // it over: the Ra goes on and the run starts. The stub judges the Ra with the driver's rule over the leftover contract.
 static uint32_t finished_spoof_run(Ui& ui) {
     fixture(); g_stub.model_ra = true; g_stub.vbus_ceiling_mv = 36000; boot_home(ui);
@@ -7517,7 +7517,7 @@ static void test_open_dpdm_lines_read_one_cause() {
         for (int n = 0; n < 12 && !open_toast; ++n) {
             top(ui, t); move(ui, unsigned(n), t); press(ui, Button::Ok, t); ui.tick(t += 100); settle(ui, t);
             if (ui.charger_test_stage() != 7) continue;
-            open_toast = ok_toast(ui, t) == "Open: flip or data cable";
+            open_toast = ok_toast(ui, t) == "Open. Flip or data cable";
             if (open_toast) { std::snprintf(name, sizeof name, "dpdm_open_rows_rot%u", unsigned(rot)); dump_panel(name); }
             press(ui, Button::Back, t); ui.tick(t += 100); settle(ui, t);
         }

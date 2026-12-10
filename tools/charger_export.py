@@ -260,8 +260,8 @@ def read_pdspec(link, card=None):
     """The K2's PD Spec run (RAM, else the newest saved), or with `card` the run saved with that card (None: none, or an older build)."""
     try:
         blob = kr.pdspec_read_blob(link, card)
-    except kr.RemoteError:
-        if card is None:
+    except kr.RemoteError as e:
+        if card is None or e.status == kr.STATUS_BUSY:   # Busy: a PD timing run holds the store, not "no run"
             raise
         return None   # a build before saved runs: no op 4
     return pdspec_blob.decode_blob(blob) if blob else None

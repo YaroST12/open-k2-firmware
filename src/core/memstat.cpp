@@ -104,8 +104,8 @@ std::size_t footer_text(const Snapshot& s, std::span<char> out) {
     if (!s.ok) return o.put(K2_P("Reading memory")).n;
     switch (storage_level(s)) {
     case Level::Ok:      break;
-    case Level::Caution: return o.put(K2_P("Storage low: delete cards")).n;
-    case Level::Error:   return o.put(K2_P("Storage full: delete cards")).n;
+    case Level::Caution: return o.put(K2_P("Storage low. Delete cards")).n;
+    case Level::Error:   return o.put(K2_P("Storage full. Delete cards")).n;
     }
     return o.put(K2_P("Stack never below ")).u32(s.psp_low).put(" B").n;
 }

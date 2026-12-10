@@ -283,7 +283,7 @@ Rules:
 | E-marker | (live scan) | the cable scan and its result (rating, speed, VID:PID) are rows of the Who's attached Cable tab (Actions: Read cable); progress and refusals show in the page footer; no Tools row and no separate page. Saved cables below |
 | Identify | (footer status) | Actions pop-up of the Who's attached Sink tab; its progress and result are footer text on that page and the ID rows fill in; no Tools row and no separate page |
 | FC trigger | `fc_setup/edit/edit_coarse/review/armed/requesting/run/live_edit/live_review/live_edit_down/releasing/release_after_exit/safe/scan/refused` | staged protocol list → numeric draft → exact review → apply; live edit separates DRAFT, HELD and MEASURED. Every above-5V apply, including downward retargets, needs two short OKs within 3 s. Live retains the 0–20V, 10 s trace; refusal stays beside the reviewed request, never grants an inline bypass. Cleanup is measured asynchronously, including after menu exit |
-| PD trigger | `wiz_offer*`, `wiz_voltage_pps*`, `wiz_current_*`, `wiz_confirm_*`, `wiz_live_*`, `pdtrigger_refused` | step wizard: dots plus `Step N/M: NAME`, one decision per screen. OFFER (list, [+]/[-] pick, OK next), VOLTAGE (PPS/AVS only: big value, ◀ ▶ markers, range bar; 20 mV / 100 mV steps, long [+]/[-] = 1 V), CURRENT (50 mA, long = 0.5 A, capped at the offer, default = offer max), CONFIRM (summary card `9.00V 3.00A = 27.0W`, offer power, above-5V caution band; OK twice above 5 V), LIVE (state banner Requesting / Accepted / PS_RDY / Rejected / Hard reset, REQUESTED vs MEASURED V and A). BACK goes one step back, exits from OFFER, releases to 5 V from LIVE. The footer states a fact about the step ("50mA steps", "Above 5V: send twice"), never the keys, at most 30 characters |
+| PD trigger | `wiz_offer*`, `wiz_voltage_pps*`, `wiz_current_*`, `wiz_confirm_*`, `wiz_live_*`, `pdtrigger_refused` | step wizard: dots plus `Step N/M: NAME`, one decision per screen. OFFER (list, [+]/[-] pick, OK next), VOLTAGE (PPS/AVS only: big value, ◀ ▶ markers, range bar; 20 mV / 100 mV steps, long [+]/[-] = 1 V), CURRENT (50 mA, long = 0.5 A, capped at the offer, default = offer max), CONFIRM (summary card `9.00V 3.00A = 27.0W`, offer power, above-5V caution band; OK twice above 5 V), LIVE (state banner Requesting / Accepted / PS_RDY / Rejected / Hard reset, REQUESTED vs MEASURED V and A). BACK goes one step back, exits from OFFER, releases to 5 V from LIVE. The footer states a fact about the step ("50mA steps", "Above 5V. Send twice"), never the keys, at most 30 characters |
 | USB link | `usblink_off`, `usblink_hid_pending` | RowList of up to three rows (HID, Network when built, WebUSB when built; the Drive row went in 1.4), ON/OFF as the value, the focused row opens to show its hint; OK toggles the selected row (Network turns HID on and WebUSB off, WebUSB on turns Network off, HID off turns Network off), [+]/[-] pick; footer "Replug to apply" until the next boot matches |
 | Saved cables | `em_saved*`, `emarker_none` | RowList of saved cable identities (marker, name as a data cell, rating tail); the detail is a KvTable (+/- step the cables, OK opens its Actions RowList: Compat, Delete cable), a delete confirmation and an empty state are AlertBand pages; the e-marker live scan is on the Who's attached Cable tab, not here |
 | Black Box | (no mockup yet) | state of the trace recorder: captures in RAM and in flash, the last trigger reason; OK freezes a capture by hand. Read on the host with `tools/pd_trace.py` |
@@ -537,8 +537,8 @@ User decisions 2026-11-12. Source: `include/k2/ui/ui_pdstress_page.hpp`, `src/ui
 | Stage | Content |
 |---|---|
 | 1/2 Sequences | Wizard title with the two-segment progress rule. A RowList of P1..P12 with checkboxes (default: all but P9 EPR); the focused row opens to 40 px and shows the sequence's note. Then `Cycles` (25 / 50 / 100 / 200 %), `Pace` (per sequence / all Settled / all Ready), `Done`, then the saved results (`Result #N`, newest first, the stored score). OK toggles a box or steps a value; `Done` goes to Review. Footer `N of 12 picked`. |
-| 2/2 Review | KvTable: Tests, Cycles, Pace, Charger (`PD 20V5A PPS 21V`: the highest fixed level and the PPS top), Output (the live current). Then the START ActionCell: first OK arms it (amber, 5 s draining bar), the second starts. Footer `Keep the output empty` (Caution); a refusal from the session (`No PD source`, inline, no power monitor, a busy port, nothing picked) replaces it for a moment, Caution tone. A load that appears during the run stops it (`Stopped: load on output` in the Results footer). |
-| Running | ProgressBar with `seq n/N` on the left and the elapsed time on the right; the sequence name on its own row; VBUS at 48 px (level 1, 4 Hz); a two-column KvTable of counts (Transitions, Hard resets, Soft resets / Rej / Wait, Out of band, Reboots, capped at 9999). Stop is a strip action (BACK, then the footer reads `Stopping: back to 5V`); the footer reads `Running: keep output empty`, or `Resuming after K2 reboot`. |
+| 2/2 Review | KvTable: Tests, Cycles, Pace, Charger (`PD 20V5A PPS 21V`: the highest fixed level and the PPS top), Output (the live current). Then the START ActionCell: first OK arms it (amber, 5 s draining bar), the second starts. Footer `Keep the output empty` (Caution); a refusal from the session (`No PD source`, inline, no power monitor, a busy port, nothing picked) replaces it for a moment, Caution tone. A load that appears during the run stops it (`Stopped. Load on output` in the Results footer). |
+| Running | ProgressBar with `seq n/N` on the left and the elapsed time on the right; the sequence name on its own row; VBUS at 48 px (level 1, 4 Hz); a two-column KvTable of counts (Transitions, Hard resets, Soft resets / Rej / Wait, Out of band, Reboots, capped at 9999). Stop is a strip action (BACK, then the footer reads `Stopping. Returning to 5V`); the footer reads `Running: keep output empty`, or `Resuming after K2 reboot`. |
 | Results | `Score NN provisional, 0 = ideal` (the digit size of a level-2 primary value), then the counters `N clean`, `N issues`, `N skip`, each a number beside a verdict cell (clean = Pass tint, issues = Partial bar, skip = struck), so no glyph next to a number reads as a sign. A ResultGrid with one row per picked sequence (labels of at most 8 characters: `P1 Fixed` .. `P12 Mism`): `clean` (Pass), `N issues` (Partial; `K2 reboots` when the run gave up after K2 reboots with no event counted), `not run` (Skip, struck: the run stopped before it), a not-applicable reason (`no AVS`, `no EPR 28V`: None, dim and not struck, since the charger never offered it). A live result adds the `Save result` / `Discard` rows; nothing is written to flash until Save, and the store keeps the newest 8. OK on a sequence opens Detail. |
 | Detail | The row label as the title; a KvTable of the sequence's event counters in two pages of seven rows; -/+ turn the page, BACK returns to Results. Footer: the verdict and `Page n of 2`. |
 
@@ -682,8 +682,8 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
   a PPS phone that re-requests every second or two repaints its Request and Pwr rows and nothing else (host:
   `test_live_request_repaints_only_its_rows`; the log line `[CONN] body full=<0|1> rows=<painted>` counts it).
 - **Actions pop-up** (OK; BACK closes it). Source: Refresh, Share (QR). Cable: Read cable, Save cable,
-  Spoof as... (greyed "Live sink: unplug load" while a sink is inline; arming while a charger is attached shows
-  "Armed, replug to apply"), Saved cables, Share (QR). Sink: Identify. A greyed row carries its reason. Long OK
+  Spoof as... (greyed "Live sink. Unplug load" while a sink is inline; arming while a charger is attached shows
+  "Armed. Replug to apply"), Saved cables, Share (QR). Sink: Identify. A greyed row carries its reason. Long OK
   stays Share. The Tools Spoof row opens this page on the Cable tab's Spoof list.
 - **Port-aware empty states.** An empty tab says why, using the topology the passive CC classifier already
   produces (`raguard::classify`): Rp (>= 2400 mV) on both CC lines = direct receptacle (a charger straight in the
@@ -700,7 +700,7 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
   above: `CC CROSSED` (hint "Flip one of the two cables (the CC wires meet no partner).") when a steady line (Rp, or
   Rp loaded by a cable's Ra) sits next to a toggling one, and `FLIP A CABLE?` (hint "A charger waits, nothing answers:
   try flipping a cable.") when only the loaded line is seen. The bottom bar reads `CC CROSSED - flip one cable` or
-  `Flip a cable?`, and the Home Idle/Stale info row 2 value reads `CROSSED: flip one` (error colour) or
+  `Flip a cable?`, and the Home Idle/Stale info row 2 value reads `CROSSED. Flip one` (error colour) or
   `Flip a cable?` (caution colour); the value field is 17 characters wide. A charger or an inline sink wins over
   the verdict.
 
@@ -763,7 +763,7 @@ Ra guard window is full; `charger-test cancel` is BACK.
    `Numbers`, the stop name: 7 characters fit either slot under Rotate buttons), one at a time, the other key blank.
 
    A second press that confirms reads `Confirm`; the footer says what is being confirmed
-   ("Above 5V! Send again"), not which key does it.
+   ("Above 5V. Send again"), not which key does it.
 9. **Footer tone (severity).** The footer has no icon: the band FILL states how the message should be
    read, never how the page feels. The text starts at x4 in font 16 (8 px advance), so the budget is
    **27 cells** (x4..219). `footer_style(FooterTone)` in `ui_widgets.hpp` is the table:
@@ -826,7 +826,7 @@ FC numeric units: QC3/QC3+ tap200mV, long1V once; SCP tap/long1V; QC2/AFC/FCP se
 levels (long also selects one level); fixed5V entries skip editing. Bounds and monitor ceiling
 clamp drafts to protocol units; a protocol with no level within the ceiling cannot apply.
 QC3 supports3.6–20V for Class-B sources; QC3+ stays3.6–12V. The Tools hub marks an inline FC
-load **blocked**, with `Load attached: unplug it`, not a confirmation/override suggestion.
+load **blocked**, with `Load attached. Unplug it`, not a confirmation/override suggestion.
 The list has seven visible rows and a thumb. Each step fits the logical224×240 body.
 
 Worked QC3 flow: pick QC3 → OK → draft9.00V → OK (Review) → OK (arm) → OK (send).
@@ -843,7 +843,7 @@ inline flags are unchanged, but remote requests obey the cleanup guard.
 
 Release is a command, not proof. `Ui` retains an asynchronous FC release monitor after exit:
 engine/scan idle, PD released, measured4.75–5.50V continuously500ms (sampling gaps>250ms reset
-the dwell). Eight seconds without verification shows **Unsafe VBUS: unplug source**. Missing
+the dwell). Eight seconds without verification shows **Unsafe VBUS. Unplug source**. Missing
 measurement, unplugged0V or elevated VBUS never counts as verified5V. Other active tools,
 PD/FC requests and charger-test starts remain blocked until verification; main-tab navigation
 and read-only state/captures remain usable. A later safe measurement can clear the unsafe guard.

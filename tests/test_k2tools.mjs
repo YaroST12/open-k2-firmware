@@ -117,7 +117,7 @@ test("pdspec: the claim line is the K2's (claim_sums.tsv, written by test_spec_t
 test("cards: rename checks the name before it sends anything", async () => {
   const { remote, sent } = rig(() => []);
   for (const bad of ["", "x".repeat(21), "tab\there", "Zażółć"]) {
-    await assert.rejects(() => remote.cardsRename(3, bad), /name is 1\.\.20 characters/);
+    await assert.rejects(() => remote.cardsRename(3, bad), /A name is 1 to 20 characters/);
   }
   assert.equal(sent.length, 0);
 });

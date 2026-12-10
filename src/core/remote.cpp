@@ -19,6 +19,7 @@
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/loop_stats.hpp"
+#include "k2/core/stage_meter.hpp"
 #include "k2/core/paint_meter.hpp"
 #include "k2/core/round.hpp"
 #include "k2/drivers/adc.hpp"
@@ -1387,6 +1388,20 @@ remote::LoopSnapshot Remote::debug_loop(uint8_t page, bool reset) {
     return s;
 }
 
+remote::StageSnapshot Remote::debug_stages(bool reset) {
+    static_assert(static_cast<size_t>(stage::Id::Count_) <= remote::kStageSlots);
+    stage::Meter& m = stage::meter;
+    remote::StageSnapshot s;
+    const stage::Peak p = m.peak();
+    s.peak_id = static_cast<uint8_t>(p.id);
+    s.peak_us = p.us;
+    s.stalls = m.stalls();
+    s.n = static_cast<uint8_t>(stage::Id::Count_);
+    for (size_t i = 0; i < s.n; i++) s.over20[i] = m.long_count(static_cast<stage::Id>(i));
+    if (reset) m.shell_reset();
+    return s;
+}
+
 remote::AdcRawSnapshot Remote::adc_raw() {
     remote::AdcRawSnapshot snap;
     adc::RawAll all{};
@@ -1555,8 +1570,10 @@ bool Remote::lines_locked() { return fctrig::svooc_running(); }
 
 #if K2_OPPO_PROBE
 bool Remote::ports_busy() { return ui_.ports_busy() || fusb302::listen_active() || fusb302::oppo_running(); }
+bool Remote::timing_busy() { return ui_.pd_timing_busy() || fusb302::listen_active() || fusb302::oppo_running(); }
 #else
 bool Remote::ports_busy() { return ui_.ports_busy() || fusb302::listen_active(); }
+bool Remote::timing_busy() { return ui_.pd_timing_busy() || fusb302::listen_active(); }
 #endif
 
 // Listen attach (k2::fusb302::listen_start): detach first, then Rd on, Auto-CRC off, nothing transmitted. flags bit 0 = no detach. The driver adds its own owners

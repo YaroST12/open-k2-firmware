@@ -308,6 +308,8 @@ class SvoocTrigger(unittest.TestCase):
         text = (ROOT / "include/k2/core/stage_meter.hpp").read_text()
         body = re.search(r"constexpr const char\* name\(Id id\) \{(.*?)\n\}", text, re.S).group(1)
         self.assertEqual(re.findall(r'return (?:K2_P\()?"([^"]*)"\)?;', body)[:-1], kr.STAGE_NAMES)
+        js = re.search(r"var STAGE_NAMES = \[(.*?)\];", (ROOT / "tools/web/k2proto.js").read_text(), re.S).group(1)
+        self.assertEqual(re.findall(r'"([^"]*)"', js), kr.STAGE_NAMES)   # the web's copy (PD Spec's stall caution)
 
     def test_status_and_stop_commands(self):
         link = Link([summary(stage=6)])

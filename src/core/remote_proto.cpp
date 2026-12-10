@@ -479,6 +479,14 @@ size_t encode_loop(std::span<uint8_t> out, const LoopSnapshot &s) {
     return w.size();
 }
 
+size_t encode_stages(std::span<uint8_t> out, const StageSnapshot &s) {
+    Writer w(out);
+    const size_t n = std::min<size_t>(s.n, s.over20.size());
+    w.u8(s.peak_id); w.u32(s.peak_us); w.u32(s.stalls); w.u8(static_cast<uint8_t>(n));
+    for (size_t i = 0; i < n; i++) w.u8(s.over20[i]);
+    return w.size();
+}
+
 size_t encode_cc_probe(std::span<uint8_t> out, const ccprobe::Result &r) {
     Writer w(out);
     const size_t n = std::min<size_t>(r.n, r.s.size());

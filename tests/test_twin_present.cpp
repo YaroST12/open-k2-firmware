@@ -171,7 +171,7 @@ void test_footer() {
     present::footer(0, 0, true, b);
     CHECK_STR(b.data(), "No twin yet. Learn one");
     present::footer(3, 0, false, b);
-    CHECK_STR(b.data(), "No charger: no predictions");
+    CHECK_STR(b.data(), "No charger. No predictions");
     present::footer(5, 3, true, b);
     CHECK_STR(b.data(), "3 of 5 full on charger");
     present::footer(1, 1, true, b);

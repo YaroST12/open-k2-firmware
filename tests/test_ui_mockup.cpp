@@ -486,7 +486,7 @@ int main() {
     CHECK_EQ(ui.link().inline_mode(), true);
     t += 3000; ui.tick(t);                                               // the refusal note times out
     key(Button::Plus);
-    render(ui, t, "twin_ask_again");                                     // the extra row after Learn, "No charger: no predictions"
+    render(ui, t, "twin_ask_again");                                     // the extra row after Learn, "No charger. No predictions"
     key(Button::Ok);
     render(ui, t, "twin_ask_again_confirm");                             // armed: "Resets the link. Confirm"
     key(Button::Ok);
@@ -562,7 +562,7 @@ int main() {
     CHECK_EQ(ui.loop_probe_busy(), true);
     for (int i = 0; i < 6; i++) { t += 150; ui.tick(t); }
     dump("loop_running");
-    for (int i = 0; i < 400 && ui.loop_probe_busy() && ui.loop_probe_page()->footer() != "CC step: VBUS may drop"; i++) { t += 25; ui.tick(t); }
+    for (int i = 0; i < 400 && ui.loop_probe_busy() && ui.loop_probe_page()->footer() != "CC step may drop VBUS"; i++) { t += 25; ui.tick(t); }
     ui.tick(t); t += 100; ui.tick(t);
     dump("loop_cc");
     for (int i = 0; i < 2000 && ui.loop_probe_busy(); i++) { t += 25; ui.tick(t); }

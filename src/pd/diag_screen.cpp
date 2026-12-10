@@ -135,7 +135,7 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
     case Code::Reattach: times(n, f); o.s(K2_P("CC bounce, VBUS kept")); break;
     case Code::NoAccept: times(n, f); o.s(K2_P("no Accept/Reject/Wait")); break;
     case Code::WaitLoop: times(n, f); o.s(K2_P("source busy, try later")); break;
-    case Code::ManyRequests: times(n, f); o.s(K2_P("by device, not PPS/AVS")); break;
+    case Code::ManyRequests: times(n, f); o.s(K2_P("by device, w/o PPS/AVS")); break;
     case Code::LateAccept: o.u(un(f.a)); o.s(K2_P("ms, limit ")); o.u(spec::kAcceptLimitMs); o.s("ms"); break;
     case Code::LatePsRdy:
         o.u(un(f.a)); o.s(K2_P("ms, limit ")); o.u(f.b ? spec::kPsTransitionEprMaxMs : spec::kPsTransitionMaxMs); o.s("ms");
@@ -183,7 +183,7 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
         break;
     }
     case Code::CableSilent: o.s(K2_P("SOP' Discover_Identity ")); o.u(un(f.b)); o.c('x'); break;   // b: the requests, a: frames
-    case Code::CaptureGap: times(n, f); o.s(K2_P("K2 missed, not the link")); break;
+    case Code::CaptureGap: times(n, f); o.s(K2_P("K2 missed. Link is fine")); break;
     }
 }
 

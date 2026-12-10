@@ -40,7 +40,7 @@ static void test_hid_powered_trigger_hold_blocks() {
     g_stub.self_powered = false; g_stub.bus_powered = false;
     g_stub.sink.held = true; g_stub.rd_run = false;
     CHECK_EQ(ui.busy_reason() != nullptr, true);
-    CHECK_STR(ui.busy_reason(), "PD hold: release it");
+    CHECK_STR(ui.busy_reason(), "Holding PD. Release it");
 }
 
 // The hold START's own PDO 1 request puts on the sink (Rd presented for a run) never blocked, self-supplied or not.
@@ -68,7 +68,7 @@ static void test_trigger_hold_after_a_reread_blocks() {
     g_stub.self_powered = false; g_stub.bus_powered = false;
     g_stub.sink.held = true; g_stub.rd_run = false;
     g_stub.reread_hold = false;
-    CHECK_STR(ui.busy_reason(), "PD hold: release it");
+    CHECK_STR(ui.busy_reason(), "Holding PD. Release it");
 }
 
 int main() {

@@ -141,7 +141,7 @@ static void test_vocabulary() {
     CHECK_EQ(label_violation(strip({"Back"}, {"Up"}, {}, {"Next"})) != nullptr, 1);
     CHECK_EQ(label_violation(strip({"Back"}, {"Hero-"}, {}, {"Next"})) != nullptr, 1);
     // A footer never repeats the strip.
-    for (const char *f : {"This boot only", "Replug to apply", "Back to 5V", "Above 5V: send twice", "Okay", "1/3 cables"})
+    for (const char *f : {"This boot only", "Replug to apply", "Back to 5V", "Above 5V. Send twice", "Okay", "1/3 cables"})
         CHECK_EQ(footer_is_clean(f), 1);
     for (const char *f : {"OK toggles; remembered", "+/- pick, OK next", "BACK = release", "Live sink. OK again forces",
                           "OK: ask the device", "OK or BACK cancels", "x (OK)"})

@@ -34,10 +34,10 @@ namespace k2::spectext {
 // ---- the revision claim (docs/PD_SPEC_RULES.md "The claim"): the Results line over the grid and the Claim row first in CAPS ----------
 inline constexpr const char* kClaimFrom[] = {"", K2_P(" (header)"), K2_P(" (Revision)"), K2_P(" (EPR)")};   // by sc::ClaimFrom
 inline void put_rev(StrBufBase& s, std::uint8_t code) { s.put_char('R').put_u32(code >> 4u).put_char('.').put_u32(code & 15u); }
-// "Claims R3.2 (Revision): meets", "Claims R3.0 (header): 2 missed", "No claim: caps not judged" (no caps heard, or the caps rules not
+// "Claims R3.2 (Revision): meets", "Claims R3.0 (header): 2 missed", "No claim. Caps not judged" (no caps heard, or the caps rules not
 // selected; font 12, x4 on the 208 px body).
 inline void claim_line(StrBufBase& s, const specsec::ClaimSum& c) {
-    if (!c.claim.code) { s.put(K2_P("No claim: caps not judged")); return; }
+    if (!c.claim.code) { s.put(K2_P("No claim. Caps not judged")); return; }
     s.put(K2_P("Claims "));
     put_rev(s, c.claim.code);
     s.put(kClaimFrom[static_cast<std::size_t>(c.claim.from)]).put(": ");

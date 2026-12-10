@@ -448,7 +448,7 @@ constexpr sl::Id act_slot(Act a, bool more, bool share) {
     return share ? sl::ShareLong : sl::None;
 }
 
-inline constexpr const char *kWhyLiveSink = K2_P("Live sink: unplug load");
+inline constexpr const char *kWhyLiveSink = K2_P("Live sink. Unplug load");
 // The no-PD gate's own refusal word (fits the 24-cell pop-up "why"): the same sentence the tab shows.
 inline constexpr const char *kWhyNoPd = K2_P("No PD from this device");
 

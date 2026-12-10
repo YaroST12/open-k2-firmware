@@ -98,7 +98,7 @@ void test_error_footer_latch() {
     footer_error_clear();
     CHECK_COND(!footer_error_shown());
     const Surface s{0, 0, 240, 224};
-    draw_footer(s, FooterTone::Error, "Unsafe VBUS: unplug source");
+    draw_footer(s, FooterTone::Error, "Unsafe VBUS. Unplug source");
     CHECK_COND(footer_error_shown());
     draw_footer(s, FooterTone::Info, "All subsystems up");   // the footer showing now is not an error
     CHECK_COND(!footer_error_shown());

@@ -45,7 +45,7 @@ test("an imported list shows its provenance note; a list without one shows none"
   f.lists[1].imported = { from: "K2 backup 2026-11-18 + run logs", fw: "1.0.2-128-14b7b3c7", date: "2026-11-16", note: "steps rebuilt from the stream" };
   const t = text(R.chargerHtml(f, {}));
   assert.equal((t.match(/IMPORTED/g) || []).length, 1, "one note, on that list only");
-  for (const s of ["Imported from older firmware logs; older test plan", "From K2 backup 2026-11-18 + run logs",
+  for (const s of ["Imported from older firmware logs with an older test plan", "From K2 backup 2026-11-18 + run logs",
                    "Charger test: firmware 1.0.2-128-14b7b3c7, tested 2026-11-16", "steps rebuilt from the stream"]) assert.ok(t.includes(s), s);
   assert.ok(!/PD Spec: firmware/.test(t), "no PD Spec run on that list: none named");
   const fh = JSON.parse(readFileSync(new URL("../docs/charger-tests/baseus-enerfill-fh22-1c-100w/charger.json", import.meta.url), "utf8"));
@@ -83,7 +83,7 @@ test("a charger page shows the charger's identity, or the outcome in words", () 
     assert.doesNotMatch(t, /undefined|NaN/, o);
     assert.doesNotMatch(text(R.identityHtml(Object.assign({ outcome: o }, none))), /VID:PID|XID/, o);
   }
-  assert.ok(text(R.chargerHtml(page(undefined), {})).includes("An older export: no Discover Identity kept"), "an older file");
+  assert.ok(text(R.chargerHtml(page(undefined), {})).includes("An older export without Discover Identity"), "an older file");
   const nox = Object.assign({ outcome: "ack", vdos: [0x01802B01, 0] }, P.identFields([0x01802B01, 0]));
   assert.ok(text(R.chargerHtml(page(nox), {})).includes("XID none (not certified)"));
 });
@@ -148,7 +148,7 @@ const offersOf = (t) => t.slice(t.indexOf("Offers source") >= 0 ? t.indexOf("Off
 test("an EPR charger's offers read 140W and 8 offers from a whole list, a 6-word list plus the steps, or the steps alone", () => {
   const six = eprFile(), nine = eprFile((l) => Object.assign({}, l, { n: 9, w: 140, pdos: BASEUS_EPR })), none = load("baseus-140w");
   assert.equal(six.lists[0].card.list.n, 6);
-  for (const [name, f, src] of [["6 words + steps", six, /Offers source the list and the steps PDOs 1-6 are the card's PDO list \(they match its fingerprint\); PDO 7 is the empty slot before EPR\. The list was kept without its EPR part: PDO 8-9 from the steps' raw words\./],
+  for (const [name, f, src] of [["6 words + steps", six, /Offers source the list and the steps PDOs 1-6 are the card's PDO list and match its fingerprint\. PDO 7 is the empty slot before EPR\. The list was kept without its EPR part, so PDO 8-9 comes from the steps' raw words\./],
                                  ["9 words", nine, null], ["no list", none, /Offers source the steps/]]) {
     for (const n of [false, true]) {
       const t = offersOf(text(R.chargerHtml(f, { narrow: n })));
@@ -204,7 +204,7 @@ test("the charger-test counts are the K2's Results header: steps, the never-offe
     assert.match(t, n ? /test steps spec checks/i : /charger test steps PD Spec checks/i, "the headers as before (user 2026-12-08)");
   }
   const h = text(R.chargerHtml(f, {}));
-  assert.match(h, /47 pass 0 fail 8 skip 47 steps pass, 0 fail, 8 skipped\. 5 steps not run: the charger does not offer that mode/);
+  assert.match(h, /47 pass 0 fail 8 skip 47 steps pass, 0 fail, 8 skipped\. 5 steps not run because the charger does not offer that mode/);
   assert.match(h, /34 pass 3 fail 9 skip 2 note 34 checks pass, 3 fail, 9 skipped, 2 notes/);
   assert.doesNotMatch(h, /as on the K2|Counted in steps/);
   assert.doesNotMatch(h, /\b4 pass 0 fail 5 skip/, "never the group count");
@@ -258,7 +258,7 @@ test("lists with truly equal results on different ports show once as C1/C2; any 
 test("a list's variant (a re-submission's own version / model number / link) shows in its setup", () => {
   const f = structuredClone(load("baseus-140w"));
   f.lists[0].meta.variant = { version: "V2", model_no: "E01256" };
-  assert.match(text(R.chargerHtml(f, {})), /Variant version V2, model number E01256 \(this list; the charger's own facts above\)/);
+  assert.match(text(R.chargerHtml(f, {})), /Variant version V2, model number E01256 \(this list only, the charger's own facts are above\)/);
 });
 
 test("the empty PDO slot before EPR keeps its row, all grey", () => {
@@ -285,13 +285,13 @@ test("a caution, a capped fail and a deviating sweep count as on the K2; a recor
   assert.match(text(R.cardReportHtml(e.card, {})), /4 groups pass, 0 fail, 5 skipped\. No steps recorded, so groups are counted/);
   const lt = structuredClone(load("baseus-140w").lists[0]);
   lt.steps.filter((s) => s.verdict === 4 && s.reason !== require("../tools/web/k2proto.js").TEST_REASONS.indexOf("not advertised")).slice(0, 2).forEach((s) => { s.reason = require("../tools/web/k2proto.js").TEST_REASONS.indexOf("light run: not asked"); });
-  assert.match(text(R.cardReportHtml(lt.card, { cardSteps: lt.steps })), /2 steps listed, not tested: a Light run only reads the offer/);
+  assert.match(text(R.cardReportHtml(lt.card, { cardSteps: lt.steps })), /2 steps listed but not tested\. A Light run only reads the offer/);
 });
 
 test("offers come from the steps when the list sidecar is gone, proven by the card's fingerprint, else say what is missing", () => {
   const f = load("baseus-140w");
   let t = text(R.chargerHtml(f, {}));
-  assert.match(t, /Offers source the steps The card's PDO list was not recorded; these are the raw words its steps carry\. PDOs 1-6 match the card's fingerprint; PDO 7 is the empty slot before EPR\. The PD Spec run stores no PDO words\./);
+  assert.match(t, /Offers source the steps The card's PDO list was not recorded\. These are the raw words its steps carry\. PDOs 1-6 match the card's fingerprint\. PDO 7 is the empty slot before EPR\. The PD Spec run stores no PDO words\./);
   assert.match(t, /Offers 8 PDOs/);
   assert.match(t, /Fingerprint F9B73CB9/);
   for (const w of ["0A81912C", "C9A43264", "0008C1F4", "D230968C"]) assert.ok(t.includes(w), w);
@@ -299,16 +299,16 @@ test("offers come from the steps when the list sidecar is gone, proven by the ca
   const g = structuredClone(f);
   g.lists[0].steps = g.lists[0].steps.filter((s) => s.pos !== 2);
   t = text(R.chargerHtml(g, {}));
-  assert.match(t, /PDO 2, 7: no step asked for them\./, "without the proof the padding slot is unknown too");
+  assert.match(t, /No step asked for PDO 2, 7\./, "without the proof the padding slot is unknown too");
   assert.match(t, /Offers 7 of 9 PDOs/);
-  assert.match(t, /Caps rules not judged Not judged: the list is incomplete/);
+  assert.match(t, /Caps rules not judged Not judged\. The list is incomplete/);
   const h = structuredClone(f);
   h.lists[0].card.fp = "00000000";
-  assert.match(text(R.chargerHtml(h, {})), /PDO 7: no step asked for it\./);
+  assert.match(text(R.chargerHtml(h, {})), /No step asked for PDO 7\./);
   const c = structuredClone(f), s5 = c.lists[0].steps.find((s) => s.pos === 5);
   c.lists[0].steps.push({ ...s5, pdo: s5.pdo ^ 1 });
   t = text(R.chargerHtml(c, {}));
-  assert.match(t, /PDO 5: the steps carry two words, so unknown\. PDO 7: no step asked\./, "two words for one place are never merged");
+  assert.match(t, /The steps carry two words for PDO 5, so it is unknown\. No step asked for PDO 7\./, "two words for one place are never merged");
   assert.match(t, /Caps rules not judged/);
   const k = structuredClone(f);
   k.lists[0].steps = k.lists[0].steps.filter((s) => !s.pos);
@@ -336,7 +336,7 @@ test("the user's facts: Brand Model, the model number, link and label photo in t
   assert.match(text(R.chargerHtml(f, {})), /Port C2, other ports loaded: A1 phone Cable used not given/);
   for (const n of [false, true]) assert.match(text(R.chargersHtml([{ slug: "baseus-140w", file: load("baseus-140w") }], { narrow: n })), /Baseus EnerFill FH22 2C1A 140W .*3 ports/);
   const old = text(R.chargerHtml(load("desk-65w"), {}));
-  assert.match(old, /Name from the K2: the tester gave no brand or model/);
+  assert.match(old, /Name from the K2\. The tester gave no brand or model/);
   assert.match(old, /Test setup not given No port, cable or notes were given for this list/);
 });
 

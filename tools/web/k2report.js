@@ -117,7 +117,7 @@ var K2Report = (function () {
     pdp_fixed: "Every fixed V the PDP needs, at its current",
     pdp_avs: "AVS beside 15 V fixed, currents match",
     pdp_pps: "PPS range and current the PDP allows",
-    pdp_epr: "EPR keeps 20 V 5 A; AVS PDP matches",
+    pdp_epr: "EPR keeps 20 V 5 A and AVS PDP matches",
     eavs_monotonic: "Each EPR AVS move goes the way asked",
     eavs_accuracy: "Each EPR AVS level within +-5 %",
     eavs_band: "EPR AVS in band within its limit",
@@ -177,7 +177,7 @@ var K2Report = (function () {
     if (n && shown(c)) rows.push(["Window", esc(c.limit_text)], ["Where", esc(c.at_text)], ["n / fails", ckN(c)]);
     var out = (rows.length ? kv(rows) : "") + (n ? hint(WHY[c.key] || "") : "");
     if (curve === undefined) return out;
-    return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve: the web was not attached to this step"));
+    return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve. The web was not attached to this step"));
   }
   function elapsed(s) { return Math.floor(s / 60) + " min " + (s % 60) + " s"; }
   function capsChange(cc, n) {
@@ -223,7 +223,15 @@ var K2Report = (function () {
       ["HR back on", ms(t.hr_on_ms)], ["HR caps", ms(t.hr_caps_ms)], ["Detach from", t.det_from_mv ? esc(fv(t.det_from_mv)) : dim("n/a")],
       ["Detach to 0 V", ms(t.det_off_ms)], ["Back after", ms(t.det_back_ms)],
       ["PPS timeout", t.pps_ka_ms === null || t.pps_ka_ms === undefined ? dim("n/a") : esc((t.pps_ka_ms / 1000).toFixed(1) + " s")],
-      ["EPR timeout", ms(t.epr_ka_ms)], ["Poll gap max", ms(t.poll_gap_ms)]]);
+      ["EPR timeout", ms(t.epr_ka_ms)], ["Poll gap max", ms(t.poll_gap_ms)]].concat(stallRows(t)));
+  }
+  // The K2's own stall (a main loop held 10 ms or more, host traffic reading the store) and the timings it left unjudged: a caution.
+  function stallRows(t) {
+    if (!(t.k2_stall_ms >= 10) && !t.suspect) return [];
+    var warn = function (v) { return '<span class="k-u-err">' + esc(v) + "</span>"; };
+    var names = P().STAGE_NAMES || [], stage = names[t.k2_stall_stage] || "stage " + t.k2_stall_stage;
+    return [["K2 loop stalled", warn(t.k2_stall_ms + " ms in " + stage + (stage === "remote" ? ": host traffic during the run?" : ""))],
+      ["Read late, not judged", t.suspect ? warn(t.suspect + " timings") : esc("none")]];
   }
   // d: a decodePdSpecBlob (tier full) or a pdspec.js record decode (tier qr). o: {tier, narrow, focus, curve (html | null), thumbs
   // (per transition), passThumbs (per pass), curves ([{title, html}]: the step curves the web read), charger (name), when, actions}.
@@ -254,7 +262,7 @@ var K2Report = (function () {
         return ckRow(c, n, c.key === focus ? ckOpen(c, n, qr ? undefined : o.curve) : undefined);
       }).join(""));
     });
-    if (qr) return out + hint("Curves and step tables: on the dashboard");
+    if (qr) return out + hint("The dashboard has curves and step tables");
     if (d.transitions && d.transitions.length) out += sec("Transitions", d.transitions.length + " fixed steps", trTable(d.transitions, n, o.thumbs));
     if (d.passes && d.passes.length) out += sec("Programmable passes", d.passes.length + " passes", passTable(d.passes, n, n ? null : o.passThumbs));
     if (o.curves && o.curves.length) out += curvesHtml(o.curves, n);
@@ -483,7 +491,7 @@ var K2Report = (function () {
     });
     var out = g2(n, left, right) + sec("Offers", (gaps ? pdos.length + " of " + all.length + " PDOs" : offered + " PDOs") + (o.listed ? ", " + LISTED : o.held ? ", EPR held" : ""), tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
     if (n && pdos.length) out += sec("Raw words", "PDO 1 to " + pdos.length, rowsHtml(pdos.map(function (p) { return { label: "PDO " + p.pos, value: hex8(p.raw) + (p.flags.length ? ", " + p.flags.join(", ") : "") }; })));
-    if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged: the list is incomplete"));
+    if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged. The list is incomplete"));
     var rules = capsRules(pdos, o.spec);
     out += sec("Caps rules", "R3.2 and R3.3, at " + pdp + "W", tbl(n ? "r-run" : "r-ruw", n ? ["rule", "R3.2", "R3.3"] : ["rule", "what it needs", "R3.2", "R3.3", "from"], rules.map(function (r) {
       return n ? [esc(r.rule), vcell(r.r32), vcell(r.r33)] : [esc(r.rule), esc(r.needs), vcell(r.r32), vcell(r.r33), esc(r.from)];
@@ -626,8 +634,8 @@ var K2Report = (function () {
     c = [{ tone: "pass", n: t.pass, word: "pass" }].concat(t.caution ? [{ tone: "partial", n: t.caution, word: "caution" }] : [],
       [{ tone: "fail", n: t.fail, word: "fail" }, { tone: "skip", n: t.skip, word: "skip" }]);
     // the steps outside the four counts, each said in words (ctgrid.js isNoted, neverOffered)
-    var more = [countsText(t, "step"), t.none ? units(t.none, "step") + " not run: the charger does not offer that mode" : "",
-                t.listed ? units(t.listed, "step") + " listed, not tested: a Light run only reads the offer" : ""].filter(Boolean);
+    var more = [countsText(t, "step"), t.none ? units(t.none, "step") + " not run because the charger does not offer that mode" : "",
+                t.listed ? units(t.listed, "step") + " listed but not tested. A Light run only reads the offer" : ""].filter(Boolean);
     return K.tallyHtml(c) + hintWrap(more.join(". "));
   }
   // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, cardSteps (K2CardSteps.decodeSteps: the ResultGrid and the steps
@@ -670,7 +678,7 @@ var K2Report = (function () {
     });
     if (all) out += '<details class="k-det r-all"><summary>Every recorded field</summary>' + all + "</details>";
     var rows = o.steps || (steps ? stepRows(steps, null, card.deep && card.deep.xiaomi) : []);
-    if (qr) return out + (rows.length ? sec("Steps", rows.length + " steps", stepsTable(rows, n)) : "") + hint(rows.length ? "Step curves: on the dashboard" : "Step volts and curves: on the dashboard");
+    if (qr) return out + (rows.length ? sec("Steps", rows.length + " steps", stepsTable(rows, n)) : "") + hint(rows.length ? "The dashboard has step curves" : "The dashboard has step volts and curves");
     if (o.lists && o.lists.length) out += sec("Source lists", "one card per list", tbl(n ? "r-lsn" : "r-lsw", n ? ["list", "cable", "power"] : ["list", "cable class", "power", "PDOs", "sid", "words"],
       o.lists.map(function (l) { return n ? [esc(l.n), esc(l.cls), esc(l.w + "W") + listedNote(l)] : [esc(l.n), esc(l.cls), esc(l.w + "W"), esc(l.pdos) + listedNote(l), esc(l.sid === undefined ? "-" : l.sid), esc(l.words || "")]; })));
     if (rows.length) out += sec("Steps", rows.length + " steps", stepsTable(rows, n));
@@ -754,7 +762,7 @@ var K2Report = (function () {
     if (wire.length) rows.push(["Wire", esc(wire.join(" / "))]);
     var tone = s.verdict === "fail" ? "fail" : s.verdict === "pass" ? "pass" : "none";
     return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict !== "pass" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
-      kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve: a run without the web keeps numbers only")));
+      kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve. A run without the web keeps numbers only")));
   }
 
 
@@ -924,9 +932,9 @@ var K2Report = (function () {
     });
     var nChanged = rows.filter(function (r) { return r.changed; }).length;
     var out = '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(A.tally || {}, true)) + sec("Run B", o.whenB || "", tally(B.tally || {}, true)) + "</div>";
-    out += hint(nChanged + " of " + rows.length + " checks changed; a value changes when it moves more than 5 % of its pass window");
+    out += hintWrap(nChanged + " of " + rows.length + " checks changed. A value counts as changed when it moves more than 5 % of its pass window");
     out += sec("Checks", "changes in white, same in grey", tbl(n ? "r-cmn" : "r-cmw", hd, body, rows.map(function (r) { return !r.changed; })));
-    if (o.curve !== undefined) out += sec("Curve", "A yellow, B dashed", o.curve ? '<div class="r-gfx">' + o.curve + "</div>" : hint("No curve: the web was not attached to both runs"));
+    if (o.curve !== undefined) out += sec("Curve", "A yellow, B dashed", o.curve ? '<div class="r-gfx">' + o.curve + "</div>" : hint("No curve. The web was not attached to both runs"));
     return out;
   }
   // Two charger cards of one charger: group and range maxima side by side; changed when the level moves more than 5 % of its window.
@@ -990,7 +998,7 @@ var K2Report = (function () {
     var canCmp = picks.length === 2;
     var right = sec("Runs", cur.name, tbl(n ? "r-hrn" : "r-hrw", n ? ["run", ""] : ["when", "kind", "name", "result", ""], rows)) +
       acts([{ id: "h-compare", label: "COMPARE A-B", state: canCmp ? "idle" : "disabled", reason: canCmp ? "" : "Pick two runs of this charger" },
-        { id: "h-clear", label: "CLEAR ALL", state: "idle" }]) + hint("History lives in this browser; nothing is uploaded");
+        { id: "h-clear", label: "CLEAR ALL", state: "idle" }]) + hint("History stays in this browser. Nothing is uploaded");
     return '<div class="' + (n ? "k-stk" : "r-g38") + '"><div class="k-stk">' + left + '</div><div class="k-stk">' + right + "</div></div>";
   }
 
@@ -1172,8 +1180,8 @@ var K2Report = (function () {
     var m = words.length ? eprFromSteps(c, words, steps) : null;
     if (m) {
       var epr = "PDO 8" + (c.pdos > 8 ? "-" + c.pdos : "");
-      var how = "PDOs 1-" + m.spr + " are the card's PDO list (they match its fingerprint)" + (m.spr < 7 ? "; " + (m.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (m.spr + 1) + "-7 are") + " the empty slot before EPR" : "") +
-        ". The list was kept without its EPR part: " + epr + (m.missing.length === c.pdos - 7 ? " no step asked for." : " from the steps' raw words" + (m.missing.length ? " (PDO " + m.missing.join(", ") + ": no step asked)." : "."));
+      var how = "PDOs 1-" + m.spr + " are the card's PDO list and match its fingerprint." + (m.spr < 7 ? " " + (m.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (m.spr + 1) + "-7 are") + " the empty slot before EPR." : "") +
+        " The list was kept without its EPR part" + (m.missing.length === c.pdos - 7 ? ", and no step asked for " + epr + "." : ", so " + epr + " comes from the steps' raw words." + (m.missing.length ? " No step asked for PDO " + m.missing.join(", ") + "." : ""));
       return sec("Offers source", "the list and the steps", '<div class="r-welcome">' + esc(how) + "</div>") +
         offersHtml({ words: m.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: cardPdp, lists: lists });
     }
@@ -1183,11 +1191,11 @@ var K2Report = (function () {
     var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
     if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
     var lost = d.missing.filter(function (p) { return d.clash.indexOf(p) < 0; });
-    var why = d.clash.length ? "PDO " + d.clash.join(", ") + ": the steps carry two words, so unknown." + (lost.length ? " PDO " + lost.join(", ") + ": no step asked." : "")
-      : d.missing.length ? "PDO " + d.missing.join(", ") + ": no step asked for " + (d.missing.length === 1 ? "it" : "them") + "."
-      : d.whole ? "PDOs 1-" + d.spr + " match the card's fingerprint" + (d.words.length > 7 && d.spr < 7 ? "; " + (d.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (d.spr + 1) + "-7 are") + " the empty slot before EPR." : ".")
-      : "Not checked: the card's fingerprint does not match.";
-    return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded; these are the raw words its steps carry. " + why + spec) + "</div>") +
+    var why = d.clash.length ? "The steps carry two words for PDO " + d.clash.join(", ") + ", so it is unknown." + (lost.length ? " No step asked for PDO " + lost.join(", ") + "." : "")
+      : d.missing.length ? "No step asked for PDO " + d.missing.join(", ") + "."
+      : d.whole ? "PDOs 1-" + d.spr + " match the card's fingerprint." + (d.words.length > 7 && d.spr < 7 ? " " + (d.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (d.spr + 1) + "-7 are") + " the empty slot before EPR." : "")
+      : "These words are unchecked because the card's fingerprint does not match.";
+    return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded. These are the raw words its steps carry. " + why + spec) + "</div>") +
       offersHtml({ words: d.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null });
   }
   // The charger's own Discover Identity (the charger test asks it, card.identity): VID:PID with the USB-IF registrant's name (vendors.js),
@@ -1197,7 +1205,7 @@ var K2Report = (function () {
                    reset: "the charger reset during the query", stopped: "cut short by the run", "not-asked": "not asked in this run",
                    resumed: "not asked (a resumed run)" };
   function identityHtml(i) {
-    if (!i) return sec("Charger identity", "not recorded", hint("An older export: no Discover Identity kept"));
+    if (!i) return sec("Charger identity", "not recorded", hint("An older export without Discover Identity"));
     if (i.outcome !== "ack") return sec("Charger identity", ID_WORDS[i.outcome] ? "not answered" : "", rowsHtml([{ label: "Discover Identity", value: ID_WORDS[i.outcome] || i.outcome }]));
     if (i.vid === null) return sec("Charger identity", "answered", rowsHtml([{ label: "Discover Identity", value: "ACK with no VDOs" }]));
     var brand = C().BRANDS[i.vid], rows = [{ label: "VID:PID", value: hex4(i.vid) + (i.pid !== null ? ":" + hex4(i.pid) : "") + (brand ? " (" + brand + ")" : "") }];
@@ -1217,12 +1225,12 @@ var K2Report = (function () {
     port += lm.other_ports === true ? ", other ports loaded: " + lm.other_ports_what : lm.other_ports === false ? ", other ports idle" : "";
     var v = lm.variant || {}, vt = [v.version ? "version " + v.version : "", v.model_no ? "model number " + v.model_no : "", v.link ? "link " + v.link : ""].filter(Boolean);
     return rowsHtml([{ label: "Port", value: port }, { label: "Cable used", value: lm.cable_used || "not given" }]
-      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : [], vt.length ? [{ label: "Variant", value: vt.join(", ") + " (this list; the charger's own facts above)" }] : []));
+      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : [], vt.length ? [{ label: "Variant", value: vt.join(", ") + " (this list only, the charger's own facts are above)" }] : []));
   }
   // The charger header: the user's model number, version, link and label photo, or that the name is the K2's own.
   function chargerHead(r, o) {
     var m = r.meta, rows = [];
-    if (r.fromK2) return hint("Name from the K2: the tester gave no brand or model");
+    if (r.fromK2) return hint("Name from the K2. The tester gave no brand or model");
     if (m.version) rows.push({ label: "Version", value: m.version });
     var out = rows.length ? rowsHtml(rows) : "";
     var link = m.link && /^https:\/\//.test(m.link) ? '<a class="r-lnk" href="' + esc(m.link) + '" rel="noopener noreferrer nofollow" target="_blank">' +
@@ -1235,7 +1243,7 @@ var K2Report = (function () {
   // An imported list (chargerfile.js importedShape, tools/charger_import.py): rebuilt by hand from an old K2 backup and run logs, older test plan.
   // spec: the list's PD Spec run when it has one: its firmware (card.pd_spec.fw) is named too, each part with the build that ran it.
   function importedHtml(m, spec) {
-    return alertb("caution", "IMPORTED", ["Imported from older firmware logs; older test plan",
+    return alertb("caution", "IMPORTED", ["Imported from older firmware logs with an older test plan",
       "From " + m.from, "Charger test: firmware " + m.fw + ", tested " + m.date].concat(spec ? ["PD Spec: firmware " + (spec.fw || "unknown")] : [],
       m.note ? [m.note] : []));
   }
@@ -1291,7 +1299,7 @@ var K2Report = (function () {
       var ls = g.map(function (j) { return f.lists[j]; }), ports = ls.map(function (x) { return x.meta.port; });
       out += chargerListHtml(Object.assign({}, e, { meta: Object.assign({}, e.meta, { port: ports.join("/") }) }), i, r.name, n,
         "Ports " + ports.slice(0, -1).join(", ") + " and " + ports[ports.length - 1] + " were tested separately with equal results (cards " +
-        ls.map(function (x) { return "#" + x.card.no; }).join(", ") + "): the same offers, identity, step verdicts and PD Spec verdicts. Shown once.");
+        ls.map(function (x) { return "#" + x.card.no; }).join(", ") + "). The offers, identity, step verdicts and PD Spec verdicts are the same, so the page shows them once.");
     });
     if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page.</p>';
     return out;

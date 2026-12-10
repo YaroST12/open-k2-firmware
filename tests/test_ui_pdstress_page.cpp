@@ -246,7 +246,7 @@ void test_running_shows_the_counts_and_back_stops() {
     CHECK_EQ(tr > 0, true);
     CHECK_EQ(p.count_value(0), tr);
     CHECK_EQ(p.count_value(5), 0u);                         // no reboots
-    CHECK_STR(foot(ui).c_str(), "Running: keep port empty");
+    CHECK_STR(foot(ui).c_str(), "Running. Keep port empty");
     press(ui, Button::Back);
     CHECK_EQ(int(ui.menu()), int(Menu::PdStress));          // BACK stops, it does not leave
     for (int i = 0; i < 40 && ui.pd_stress().active(); i++) run(ui, 500);
@@ -402,7 +402,7 @@ void test_a_failed_save_keeps_the_result() {
     press(ui, Button::Plus);
     press(ui, Button::Ok);
     CHECK_EQ(int(p.stage()), int(PdStressPage::Stage::Results));
-    CHECK_STR(foot(ui).c_str(), "Save failed: flash full");
+    CHECK_STR(foot(ui).c_str(), "Save failed. Flash full");
     CHECK_EQ(ui.context().keep.pdstress.closed_run == ui.pd_stress().run_no(), false);
 }
 

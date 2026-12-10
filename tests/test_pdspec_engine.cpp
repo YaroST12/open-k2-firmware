@@ -57,6 +57,11 @@ struct Sim final : Env {
     bool inferred_rdy = false;          // the PS_RDY was inferred (a down-step): no read time for it
     bool no_accept_stamp = false;       // the Accept came in behind another frame of the same service pass: no RX edge for it (hardware 2026-11-17)
     bool no_psrdy_stamp = false;        // ... and the same for the PS_RDY (33 of 340 EPR AVS moves, hardware 2026-11-19)
+    int late_read_ms = 0;               // a frame with no edge stamp is read this late (the main loop stalled: UGREEN 65W, 2026-12-10)
+    LoopStall stall{};                  // Env::loop_stall: the main loop's longest stage of the run
+    int stall_resets = 0;
+    LoopStall loop_stall() override { return stall; }
+    void loop_stall_reset() override { ++stall_resets; }
     int accept_ms = 5, start_ms = 30, pps_start_ms = 5, psrdy_after_ms = 10;
     int early_psrdy_ms = -1;            // >= 0: PS_RDY this long after the Accept, wherever VBUS is
     int pps_offset_mv = 0;              // a PPS output this far off its set point
@@ -134,7 +139,7 @@ struct Sim final : Env {
         return d.type == pd::PdoType::Fixed ? d.max_mv : ch.mv;
     }
     bool is_pps() const { return s.pos && c.pdos[s.pos - 1].type != pd::PdoType::Fixed; }
-    void mark(transcap::Mark m) { if (cap_on) cm.push_back({t * 1000 + 1, std::uint8_t(m), 0, 0}); }
+    void mark(transcap::Mark m, std::uint32_t late = 0) { if (cap_on) cm.push_back({(t + late) * 1000 + 1, std::uint8_t(m), 0, 0}); }
     // A message the sink sent, marked as the driver marks it (transcap.cpp on_pd_event): classify_pd on its header and first object.
     void mark_tx(std::uint16_t header, std::uint32_t obj0) {
         const transcap::PdMark m = transcap::classify_pd(false, header, obj0);
@@ -178,9 +183,10 @@ struct Sim final : Env {
             s.result = pd::SinkResult::WaitExhausted;
             ev = Ev::None;
         } else if (ev == Ev::Accept && t >= ev_at) {
-            s.accept_at = t;
+            const std::uint32_t late = no_accept_stamp ? std::uint32_t(late_read_ms) : 0;   // read late: the ms stamp and marker too
+            s.accept_at = t + late;
             s.accept_us = no_accept_stamp ? 0 : (t * 1000) | 1;
-            mark(transcap::Mark::Accept);
+            mark(transcap::Mark::Accept, late);
             s.state = pd::SinkState::Transition;
             const bool p = c.pdos[want.pos - 1].type != pd::PdoType::Fixed;
             vt = level(want) + (p ? pps_offset_mv : 0);
@@ -207,9 +213,10 @@ struct Sim final : Env {
         } else if (ev == Ev::PsRdy &&
                    ((early_psrdy_ms >= 0 && t >= ev_at + std::uint32_t(early_psrdy_ms)) ||
                     (early_psrdy_ms < 0 && reached && t >= reached_at + std::uint32_t(psrdy_after_ms)))) {
-            s.ps_rdy_at = inferred_rdy ? 0 : t;
+            const std::uint32_t late = no_psrdy_stamp ? std::uint32_t(late_read_ms) : 0;
+            s.ps_rdy_at = inferred_rdy ? 0 : t + late;
             s.ps_rdy_us = inferred_rdy || no_psrdy_stamp ? 0 : (t * 1000) | 1;
-            mark(transcap::Mark::PsRdy);
+            mark(transcap::Mark::PsRdy, late);
             s.state = pd::SinkState::Ready;
             s.result = pd::SinkResult::Ok;
             s.pos = want.pos;
@@ -799,6 +806,53 @@ void ms_fallback_without_a_ps_rdy_read_time_gives_no_rdy_value() {
     CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 248);
     CHECK_EQ(int(e.agg(Check::PsRdyTime).n), 0);
     CHECK_EQ(int(e.agg(Check::PsRdyTime).fails), 0);
+}
+
+// A main loop that stalled while an Accept with no edge stamp waited in the FIFO: its read time (the capture's marker, the ms stamp) is
+// 40 ms late. That is the K2's lag, not the charger's: flagged suspect, counted, never a fail (UGREEN 65W, 2026-12-10: accept_time
+// failed 117-281 of 952 at 44-71 ms). The same for a PS_RDY with no stamp of its own, the PPS steps' limit being the tight one.
+void late_reads_are_suspect_not_failed() {
+    for (int k = 0; k < 3; ++k) {
+        Sim m;
+        typical(m);
+        m.cap_busy = k == 1;                         // 0, 2: the capture's markers; 1: the sink's ms stamps
+        if (k < 2) m.no_accept_stamp = true;
+        else m.no_psrdy_stamp = true;
+        m.late_read_ms = 40;
+        m.stall = {41000, 5};
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        CHECK_EQ(m.stall_resets, 1);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(int(e.agg(Check::AcceptTime).fails), 0);
+        CHECK_EQ(int(e.agg(Check::PsRdyTime).fails), 0);
+        CHECK_EQ(int(e.agg(Check::PpsPsRdy).fails), 0);
+        CHECK_EQ(int(e.score()), 0);
+        CHECK_COND(e.suspects() > 0);
+        for (const TransRec& r : e.trans()) CHECK_COND(r.flags & kTrSuspectStamp);
+        for (const PassRec& r : e.passes()) CHECK_EQ(int(r.psrdy_fails), 0);
+        const Timers& tm = e.timers();
+        CHECK_EQ(int(tm.stall_ms), 41);
+        CHECK_EQ(int(tm.stall_stage), 5);
+        CHECK_EQ(int(tm.suspect), int(e.suspects()));
+    }
+}
+
+// The same late Accept with its edge stamp kept (the driver's RxStamp): exact, judged, and a slow charger still fails.
+void a_slow_accept_with_its_edge_still_fails() {
+    Sim m;
+    typical(m);
+    m.accept_ms = 30;
+    m.late_read_ms = 40;   // no effect: every frame has its edge
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    check_safe_end(m, e);
+    CHECK_COND(e.agg(Check::AcceptTime).fails > 0);
+    CHECK_EQ(int(e.suspects()), 0);
+    CHECK_EQ(int(e.timers().stall_ms), 0);
 }
 
 void wait_exhausted_is_a_refusal() {
@@ -2376,6 +2430,8 @@ int main() {
     rows_never_outnumber_the_measurements();
 #endif
     clean_source_scores_zero();
+    late_reads_are_suspect_not_failed();
+    a_slow_accept_with_its_edge_still_fails();
     unloaded_slow_fall_and_early_ps_rdy();
     pps_offset_and_slow_settle();
     pps_fold_is_a_finding();

@@ -632,7 +632,7 @@ Ports (operator, 2026-11-10): C1 and C2 are the 120 W ports (20 V 6 A with the X
   comeback boot keeps the Rd from instruction one and raises PC13; the FUSB302, the Ra and the spoof are initialised by about
   49 ms; the charger's cable look comes at about 136 ms of the new uptime; the caps become PPS 5 A, and after the 0x2717 auth
   chain PPS 6 A. In the charger test this is the first thing a qualifying START does (before any row), announced on the
-  confirmation footer ("Press again, K2 blinks once"); a K2 with a host on the other port survives the gap and the run
+  confirmation footer ("Press again. K2 blinks once"); a K2 with a host on the other port survives the gap and the run
   continues. The marker is written to the volume and read back before the Rd drops; if it cannot be, there is no blink.
   Stale marker: the K2 cannot tell a Hard Reset comeback from a fresh plug-in with a dead charger or a bare unplug. The
   comeback judges itself (500 ms with no Rp on any line, or 1500 ms with no capabilities: Rd, Ra, spoof and marker released),

@@ -17,6 +17,10 @@ var K2Proto = (function () {
               STORE: 0x60, CDC_STREAM: 0x2C, EVENTS: 0x10,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
   var STATUS = { OK: 0, UNKNOWN_CMD: 1, BAD_LENGTH: 2, BAD_ARG: 3, BUSY: 4, NEED_CONFIRM: 5 };
+  // The main-loop stages (k2/core/stage_meter.hpp stage::name, k2_remote.STAGE_NAMES): PD Spec's timers word 7 names one.
+  var STAGE_NAMES = ["none", "idle", "usb", "shell", "msc", "remote", "capture", "fctrig", "transcap", "service", "buttons", "fusb302",
+    "power", "psource", "dpsniff", "pdtrace", "diaglive", "adc", "loopguard", "accel", "fastcharge", "boottrace", "session", "rdcomeback",
+    "handback", "rescan", "survey", "bbpersist", "reportcard", "bootscreen", "ui", "stack", "heartbeat"];
   var STATUS_NAMES = ["ok", "unknown command", "bad length", "bad argument", "busy", "needs confirmation"];
   var SHOT_FLAG_LAST = 0x01, SHOT_FLAG_ABORT = 0x80, SHOT_FORMAT_RLE565 = 1;
   var BUTTONS = { back: 0, minus: 1, ok: 2, plus: 3 };
@@ -933,8 +937,8 @@ var K2Proto = (function () {
       { label: "Image free", value: m.ok ? kb1(m.image_free) + " KB" : "--" },
       { label: "Heap", value: "none" }
     ];
-    var foot = !m.ok ? "Reading memory" : m.level === "error" ? "Storage full: delete cards" :
-      m.level === "caution" ? "Storage low: delete cards" : "Stack never below " + m.psp_low + " B";
+    var foot = !m.ok ? "Reading memory" : m.level === "error" ? "Storage full. Delete cards" :
+      m.level === "caution" ? "Storage low. Delete cards" : "Stack never below " + m.psp_low + " B";
     return { rows: rows, footer: foot, tone: m.ok && m.level !== "unknown" && m.level !== "ok" ? m.level : "info" };
   }
 
@@ -1310,7 +1314,7 @@ var K2Proto = (function () {
   };
   // name: 1..24 characters of A-Z a-z 0-9 space - _ .
   K2Remote.prototype.emRename = async function (seq, name) {
-    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(name)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(name)) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     var b = [4, seq & 255, seq >> 8];
     for (var i = 0; i < name.length; i++) b.push(name.charCodeAt(i));
     emOk((await this.link.call(CMD.EM_LIB, b)).payload, "emarker rename");
@@ -1469,13 +1473,13 @@ var K2Proto = (function () {
   }
   function twinNameBytes(nm) {
     if (!nm) return [];
-    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     var b = [];
     for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));
     return b;
   }
   K2Remote.prototype.twinRename = async function (seq, nm) {
-    if (!nm) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!nm) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     twinOk((await this.link.call(CMD.TWIN, [4, seq].concat(twinNameBytes(nm)))).payload, 1, "rename");
   };
   K2Remote.prototype.twinDelete = async function (seq) { twinOk((await this.link.call(CMD.TWIN, [5, seq, 1])).payload, 1, "delete"); };
@@ -1668,7 +1672,7 @@ var K2Proto = (function () {
     for (;;) {
       var p;
       try { p = (await this.link.call(CMD.CARDS, [7, no & 255, (no >> 8) & 255, k])).payload; }
-      catch (e) { if (e instanceof RemoteError) return k === 0 ? null : new Uint8Array(raw); throw e; }
+      catch (e) { if (e instanceof RemoteError && e.status !== STATUS.BUSY) return k === 0 ? null : new Uint8Array(raw); throw e; }
       need(p, 1, "cards deep");
       if (p[0]) return k === 0 ? null : new Uint8Array(raw);
       need(p, 2, "cards deep");
@@ -1740,7 +1744,7 @@ var K2Proto = (function () {
   K2Remote.prototype.cardsIdent = async function (no) {
     var p;
     try { p = (await this.link.call(CMD.CARDS, [9, no & 255, (no >> 8) & 255])).payload; }
-    catch (e) { if (e instanceof RemoteError) return null; throw e; }
+    catch (e) { if (e instanceof RemoteError && e.status !== STATUS.BUSY) return null; throw e; }
     if (!p.length || p[0]) return null;
     return decodeIdent(p.subarray ? p.subarray(1) : p.slice(1));
   };
@@ -1748,7 +1752,7 @@ var K2Proto = (function () {
   K2Remote.prototype.cardsProv = async function (no, part) {
     var p;
     try { p = (await this.link.call(CMD.CARDS, [8, no & 255, (no >> 8) & 255, part ? 1 : 0])).payload; }
-    catch (e) { if (e instanceof RemoteError) return null; throw e; }
+    catch (e) { if (e instanceof RemoteError && e.status !== STATUS.BUSY) return null; throw e; }
     if (!p.length || p[0]) return null;
     return decodeProv(p.subarray ? p.subarray(1) : p.slice(1));
   };
@@ -1960,7 +1964,7 @@ var K2Proto = (function () {
     var payload = [FC_OP[op]];
     if (FC_OP[op] === undefined) throw new RangeError("unknown fc op " + op);
     if (op === "scan") {
-      if (!o.confirm) throw new RangeError("the scan raises the output to 9 V: confirm it");
+      if (!o.confirm) throw new RangeError("The scan raises the output to 9 V. Confirm it.");
       payload.push(FC_CONFIRM | (o.allowInline ? FC_ALLOW_INLINE : 0));
     } else if (op === "trigger") {
       var pi = FC_PROTOS.indexOf(o.proto);
@@ -2340,7 +2344,7 @@ var K2Proto = (function () {
   // ---- report cards: rename and delete (command 0x62 ops 2 and 3; the read side is above) ------------------
   var CARD_NAME_RE = /^[A-Za-z0-9 _.\-]{1,20}$/;
   K2Remote.prototype.cardsRename = async function (no, name) {
-    if (!CARD_NAME_RE.test(name)) throw new RangeError("name is 1..20 characters of A-Z a-z 0-9 space - _ .");
+    if (!CARD_NAME_RE.test(name)) throw new RangeError("A name is 1 to 20 characters of A-Z a-z 0-9 space - _ .");
     var b = [2, no & 255, (no >> 8) & 255];
     for (var i = 0; i < name.length; i++) b.push(name.charCodeAt(i));
     cardsOk((await this.link.call(CMD.CARDS, b)).payload, "cards rename");
@@ -2944,7 +2948,9 @@ var K2Proto = (function () {
     var t01 = function (v) { return v === 0xFFFF ? null : v / 10; };
     var timers = { pps_ka_ms: t32(w[0]), epr_ka_ms: t32(w[1]), hr_from_mv: w[2] & 0xFFFF, hr_off_ms: t16(w[2] >>> 16), hr_dark_ms: t16(w[3] & 0xFFFF),
                    hr_on_ms: t16(w[3] >>> 16), hr_caps_ms: t16(w[4] & 0xFFFF), det_from_mv: w[4] >>> 16, det_off_ms: t16(w[5] & 0xFFFF),
-                   det_back_ms: t16(w[5] >>> 16), poll_gap_ms: w[6] };
+                   det_back_ms: t16(w[5] >>> 16), poll_gap_ms: w[6],
+                   // word 7 (0 before): the K2's own longest main-loop stage of the run (ms), and the timings read late, left unjudged
+                   k2_stall_ms: w[7] & 0xFFFF, k2_stall_stage: (w[7] >>> 16) & 0xFF, suspect: w[7] >>> 24 };
     o += 32;
     var transitions = [];
     for (i = 0; i < nTr; i++, o += 20) {
@@ -3918,7 +3924,7 @@ var K2Proto = (function () {
 
   return {
     hidTransport: hidTransport, hidRole: hidRole, webusbTransport: webusbTransport, usbVendorInterface: usbVendorInterface,
-    FRAME_SIZE: FRAME_SIZE, CMD: CMD, DFU_MAGIC: DFU_MAGIC, FACTORY_WIPE_MAGIC: FACTORY_WIPE_MAGIC, STATUS: STATUS, BUTTONS: BUTTONS, ACTIONS: ACTIONS, PAGES: PAGES, MENUS: MENUS, pageName: pageName,
+    FRAME_SIZE: FRAME_SIZE, CMD: CMD, DFU_MAGIC: DFU_MAGIC, FACTORY_WIPE_MAGIC: FACTORY_WIPE_MAGIC, STATUS: STATUS, STAGE_NAMES: STAGE_NAMES, BUTTONS: BUTTONS, ACTIONS: ACTIONS, PAGES: PAGES, MENUS: MENUS, pageName: pageName,
     SHORT_PRESS_MS: SHORT_PRESS_MS, LONG_PRESS_MS: LONG_PRESS_MS,
     decodeProv: decodeProv, CABLE_SEEN: CABLE_SEEN, CABLE_SPEEDS: CABLE_SPEEDS,
     decodeIdent: decodeIdent, identFields: identFields, IDENT_OUTCOMES: IDENT_OUTCOMES,

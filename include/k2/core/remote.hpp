@@ -124,6 +124,7 @@ public:
     remote::EprInfoSnapshot debug_epr_info(uint8_t op);   // 0 status, 1 ask (gated on the EPR bit), 2 ask regardless
     remote::LcdSnapshot debug_lcd();
     remote::LoopSnapshot debug_loop(uint8_t page, bool reset);   // the main-loop stall counters (k2/core/loop_stats.hpp)
+    remote::StageSnapshot debug_stages(bool reset);              // which stage stalled (k2/core/stage_meter.hpp)
     remote::AdcRawSnapshot adc_raw();
     remote::Status ripple(uint8_t sample_code);   // captures now; poll() streams the samples
     remote::RippleInfo ripple_info() const { return ripple_info_; }
@@ -208,6 +209,7 @@ public:
     bool qrtest_stop();
     size_t blackbox(uint8_t op, uint32_t arg, std::span<uint8_t> out);   // PD black box ring (k2::pdtrace)
     [[gnu::noinline]] bool ports_busy();   // a charger test or an FC release owns the link
+    [[gnu::noinline]] bool timing_busy();  // a PD timing run or a listen window: store reads answer Busy (remote::store_read)
     size_t emlib(std::span<const uint8_t> req, std::span<uint8_t> out);   // saved-cable library and spoof (k2::storage, k2::emk_spoof)
     size_t mi_cable_auth(std::span<const uint8_t> req, std::span<uint8_t> out);   // Xiaomi cable-side auth config (k2::emk_spoof::MiAuthCfg); req [0] reads, [1,on,key,trailing(4),half,reply,payload] sets; out [on,key,trailing(4),half,reply,payload]
     size_t cards(std::span<const uint8_t> req, std::span<uint8_t> out);   // charger report cards (k2::report_card::hw)

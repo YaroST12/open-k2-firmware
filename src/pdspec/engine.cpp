@@ -24,6 +24,8 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     }
     running_ = true;
     t0_ = now_ms;
+    suspect_ = 0;
+    env_->loop_stall_reset();
     n_tr_ = 0;
     n_pass_ = 0;
     heard_rev_ = 0;
@@ -500,24 +502,23 @@ void Engine::measure_begin(std::uint32_t now) {
     ph_ = Ph::Measure;
 }
 
-// Request -> Accept and Accept -> PS_RDY: the sink's edge stamps when they are real and credible, else the capture's markers. The PS_RDY
-// goes to rdy (PsRdyTime for a fixed step, PpsPsRdy / AvsPsRdy for a programmable one) against rdy_lim_us; returned for the records.
+// Request -> Accept and Accept -> PS_RDY: the sink's edge stamps when they are real and credible, else the capture's markers, else the
+// sink's ms stamps. The PS_RDY goes to rdy (PsRdyTime for a fixed step, PpsPsRdy / AvsPsRdy for a programmable one) against rdy_lim_us;
+// returned for the records. Only the edge stamps are exact: the rest are main-loop read times (judge_time).
 Engine::Lat Engine::latencies(const Edges& e, const Snapshot& s, Check rdy_c, std::int32_t rdy_lim_us, std::uint8_t a, std::uint8_t b) {
     Lat l;
     std::uint32_t req = e.req_us, acc = e.accept_us, rdy = e.psrdy_us;
     bool have_acc = e.accept, have_rdy = e.psrdy;
+    bool acc_exact = false, rdy_exact = false;
     if ((s.req_us & 1) && (s.accept_us & 1) && s.accept_us - s.req_us >= kSuspectAcceptUs && s.accept_us - s.req_us < 1000000) {
-        req = s.req_us; acc = s.accept_us; have_acc = true;
-        if (s.ps_rdy_us & 1) { rdy = s.ps_rdy_us; have_rdy = static_cast<std::int32_t>(rdy - acc) > 0; }
-    } else if (e.accept && (s.req_us & 1) == 0) {
-        cur_.flags |= kTrSuspectStamp;
+        req = s.req_us; acc = s.accept_us; have_acc = true; acc_exact = l.acc_exact = true;
+        if (s.ps_rdy_us & 1) { rdy = s.ps_rdy_us; have_rdy = static_cast<std::int32_t>(rdy - acc) > 0; rdy_exact = true; }
     }
     std::int32_t acc_gap = 0, rdy_gap = 0;
     if (!have_acc && s.accept_at != accept0_ && s.accept_at - send_t0_ < 1000) {
         // No edge stamp and no capture marker for the Accept (inferred from the trace: it is read behind the GoodCRC of the same service
         // pass, which takes the only stamp). The sink's ms stamps still time it, to a service pass: Request = send(), PS_RDY = its own read.
         // Everything of the capture's own (microsecond) PS_RDY is dropped: it must not be mixed with a millisecond Accept.
-        cur_.flags |= kTrSuspectStamp;
         req = send_t0_; acc = s.accept_at;
         have_acc = true; have_rdy = false;
         acc_gap = kMsFallbackAcceptGapUs;
@@ -530,11 +531,12 @@ Engine::Lat Engine::latencies(const Edges& e, const Snapshot& s, Check rdy_c, st
     if (have_acc) {
         l.acc = true;
         if (!acc_gap) l.acc_us = acc - req;
-        meas(Check::AcceptTime, {std::int32_t(l.acc_us), acc_gap, 0, std::int32_t(pd::spec::kAcceptSpecLimitMs * 1000), a, b});
+        judge_time(Check::AcceptTime, {std::int32_t(l.acc_us), acc_gap, 0, std::int32_t(pd::spec::kAcceptSpecLimitMs * 1000), a, b}, acc_exact);
     }
     if (have_acc && !have_rdy && !acc_gap && s.accept_at != accept0_ && s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) {
         // The PS_RDY came but left no edge stamp (another frame's interrupt took it) and no capture marker: the sink's ms stamps time it.
         have_rdy = true;
+        rdy_exact = false;
         rdy_gap = kMsFallbackRdyGapUs;
         l.rdy_us = (s.ps_rdy_at - s.accept_at) * 1000;
     }
@@ -542,13 +544,25 @@ Engine::Lat Engine::latencies(const Edges& e, const Snapshot& s, Check rdy_c, st
         l.rdy = true;
         if (!rdy_gap) l.rdy_us = rdy - acc;
         const Meas m{std::int32_t(l.rdy_us), rdy_gap, 0, rdy_lim_us, a, b};
-        l.rdy_bad = !pdspec::passes(Kind::Max, m);
-        meas(rdy_c, m);
+        if (judge_time(rdy_c, m, rdy_exact)) l.rdy_bad = !pdspec::passes(Kind::Max, m);
+        else l.rdy_unjudged = true;
     } else if (have_acc && !acc_gap) {   // (the ms fallback cannot tell "never" from an inferred PS_RDY: no value, not a failure)
         l.never = l.rdy_bad = true;
         meas(rdy_c, {kNever, 0, 0, rdy_lim_us, a, b});   // the contract was taken without a PS_RDY
     }
     return l;
+}
+
+bool Engine::judge_time(Check c, const Meas& m, bool exact) {
+    if (!exact) {
+        cur_.flags |= kTrSuspectStamp;
+        if (!pdspec::passes(def(c).kind, m)) {
+            bump_sat(suspect_);
+            return false;
+        }
+    }
+    meas(c, m);
+    return true;
 }
 
 void Engine::measure_done(const Snapshot& s, std::uint32_t now) {
@@ -580,16 +594,18 @@ void Engine::measure_done(const Snapshot& s, std::uint32_t now) {
     TransitionOut o{};
     if (captured_ && e.accept) o = env_->capture_transition({e, from_mv_, pdo(cur_.to).max_mv});
     env_->capture_stop();
-    judge_transition(o, e, now);
+    judge_transition(o, e, l.acc_exact, now);
 }
 
-void Engine::judge_transition(const TransitionOut& o, const Edges& e, std::uint32_t now) {
+void Engine::judge_transition(const TransitionOut& o, const Edges& e, bool acc_exact, std::uint32_t now) {
     const std::int32_t to_mv = pdo(cur_.to).max_mv;
     const bool up = to_mv > from_mv_, epr = (cur_.flags & kTrEpr) != 0;
     const std::uint8_t a = cur_.from, b = cur_.to;
     cur_.gap_ms = static_cast<std::uint8_t>(o.max_gap_us / 1000 > 255 ? 255 : o.max_gap_us / 1000);
     if (o.start.seen) {
-        meas(Check::SrcStart, {std::int32_t(o.start.us), std::int32_t(o.start.gap_us), std::int32_t(pd::spec::kSrcTransitionMinMs * 1000), 0, a, b});
+        // From the capture's Accept marker: a late read (no edge) shortens it, so only a pass on it stands.
+        judge_time(Check::SrcStart, {std::int32_t(o.start.us), std::int32_t(o.start.gap_us), std::int32_t(pd::spec::kSrcTransitionMinMs * 1000), 0, a, b},
+                   acc_exact);
         cur_.start_ms = static_cast<std::uint16_t>(o.start.us / 1000);
     }
     if (o.psrdy_known) {
@@ -742,7 +758,7 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
     // PS_RDY is a received message: its limit carries the wire allowance (pd_spec_timing.hpp kPsRdyWireOverheadMs); the band does not.
     const std::int32_t rdy_ms = step_limit_ms(mv.avs, m.large, epr_pos(mv.pos)) + std::int32_t(pd::spec::kPsRdyWireOverheadMs);
     const Lat l = latencies(e, s, mv.avs ? Check::AvsPsRdy : Check::PpsPsRdy, rdy_ms * 1000, m.a, m.b);
-    if (l.rdy || l.never) {   // an Accept with no PS_RDY value at all (the ms fallback's inferred case) is neither
+    if ((l.rdy && !l.rdy_unjudged) || l.never) {   // an Accept with no PS_RDY value at all (the ms fallback's inferred case) is neither
         const std::uint32_t t = l.rdy ? l.rdy_us / 100 : 0xFFFF;
         if (t > r.psrdy_100us) r.psrdy_100us = static_cast<std::uint16_t>(t > 0xFFFF ? 0xFFFF : t);
         if (l.rdy_bad) bump_sat(r.psrdy_fails);
@@ -1123,6 +1139,10 @@ void Engine::finish(Stop why, std::uint32_t now) {
     }
     if (agg(Check::PdoOrder).n == 0) judge_order();   // stopped while the revision was asked
     meas(Check::SourceReset, {std::int32_t(src_resets_), 0, 0, 0, 0, 0});
+    const LoopStall ls = env_->loop_stall();
+    tm_.stall_ms = static_cast<std::uint16_t>(ls.us / 1000 > 0xFFFF ? 0xFFFF : ls.us / 1000);
+    tm_.stall_stage = ls.stage;
+    tm_.suspect = suspect_;
     env_->release();
     ph_ = Ph::Finishing;
     phase_t_ = now;

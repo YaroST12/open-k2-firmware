@@ -38,7 +38,7 @@ namespace k2 {
 // The footer a run puts on the page that is up, 8 px a character in 220 px: every form must fit (worst case with two-digit counts).
 inline constexpr const char* kPdStressFooters[] = {
     "PD Stress: seq 12 of 12",
-    "PD Stress: resuming",
+    "PD Stress resuming",
     "PD Stress: stopping",
 };
 static_assert(all_fit(kPdStressFooters, 8, 220), "a PD Stress footer is wider than the footer band");

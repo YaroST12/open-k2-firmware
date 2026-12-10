@@ -1097,6 +1097,29 @@ void test_service_drains_the_fifo_past_the_four_packet_pass() {
     CHECK_EQ(g_rx.empty(), true);   // 4 per pass, a second pass because the FIFO was not empty
 }
 
+// A late main loop keeps the frame's INT_N edge (UGREEN 65W, 2026-12-10: a 42 ms remote read in the loop turned 4 ms Accepts into
+// 46 ms ones once the 20 ms age limit dropped the stamp); an edge the FIFO was seen empty after stamps nothing.
+void test_late_service_keeps_the_edge_stamp() {
+    reset_world();
+    fusb302::service();                                   // the FIFO seen empty
+    const std::uint32_t edge_ms = g_ms;
+    push_frame(0xE0, 0x1041, {0x0001912C});
+    fusb302::on_int_n();
+    g_ms += 42;                                           // the loop is stalled
+    fusb302::service();
+    CHECK_EQ(g_rx.empty(), true);
+    CHECK_EQ(pdtrace::rx_time_us(), edge_ms * 1000u);    // the edge, not the read
+    // A stray edge (a GoodCRC the chip consumed), the FIFO seen empty, then a frame whose edge INT_N never made: no stamp.
+    g_ms += 10;
+    fusb302::on_int_n();
+    g_ms += 1;
+    fusb302::service();
+    g_ms += 5;
+    push_frame(0xE0, 0x1041, {0x0001912C});
+    fusb302::service();
+    CHECK_EQ(pdtrace::rx_time_us(), g_ms * 1000u);       // read time: no edge of its own
+}
+
 // A frame the poll finds still arriving (UGREEN Nexode Air, 2026-11-28: the 1 ms poll read a 6-object Source_Capabilities half way, 0 V
 // APDO, 40.9 V fixed object) stays in the FIFO until the chip says its CRC was good, or kRxWaitMs passed.
 void test_service_leaves_a_frame_still_arriving() {
@@ -2644,7 +2667,7 @@ void clean_up_rd_tests() {
 void spoof_hook_on() { fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {}); }
 
 // A finished charger-test run leaves its own 5 V contract on the link for the 30 s linger (hardware 2026-11-27, Baseus 140W: Done
-// -> Results, then START on the device refused "Ra refused: contract live"). The run's end marks it (run_left_mark) and the next
+// -> Results, then START on the device refused "Ra refused. Contract live"). The run's end marks it (run_left_mark) and the next
 // START's Ra takes it over, like a re-read's leftover. A user's `pd attach` / `pd release` after it, or another tool's end
 // (rd_for_run(false) with no mark: PD Stress, twin), still refuses.
 void ready_on_fresh_caps() {
@@ -7152,6 +7175,7 @@ int main() {
     test_vconn_level_line_is_not_an_active_cc_and_detach_never_soft_resets();
     test_rescan_is_only_the_cc_switch_cycle();
     test_service_drains_the_fifo_past_the_four_packet_pass();
+    test_late_service_keeps_the_edge_stamp();
     test_service_leaves_a_frame_still_arriving();
     test_service_reads_a_good_frame_after_the_wait();
     test_service_drops_a_frame_with_a_bad_crc();

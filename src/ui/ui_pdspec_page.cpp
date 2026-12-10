@@ -45,19 +45,19 @@ constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter"
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
 
 // sc::StartResult as the refusal toast (font 16, 25 characters).
-constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load inline: unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list: retry"), K2_P("Spoof not shown")};
+constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load inline. Unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list. Retry"), K2_P("Spoof not shown")};
 static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::NoCable) + 1, "one refusal per StartResult");
 static_assert(all_fit_p(kRefusal, kSmallAdvPx, kFooterTextPx), "a refusal is wider than the footer line");
 
 // sc::Stop as the Results footer (font 16).
 constexpr const char *kStopFoot[] = {K2_P("Not finished"),           "Done",                      K2_P("Stopped"),
-                                     K2_P("Stopped: VBUS too high"), K2_P("Stopped: load on output"),  K2_P("Stopped: needs a replug"),
-                                     K2_P("Stopped: step stuck"),    K2_P("Stopped: PD contract lost"), K2_P("Stopped: link inline"),
-                                     K2_P("Stopped: time cap"),      K2_P("Stopped: list changed")};
+                                     K2_P("Stopped. VBUS too high"), K2_P("Stopped. Load on output"),  K2_P("Stopped. Needs a replug"),
+                                     K2_P("Stopped. Step stuck"),    K2_P("Stopped. PD contract lost"), K2_P("Stopped. Link inline"),
+                                     K2_P("Stopped. Time cap"),      K2_P("Stopped. List changed")};
 static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsChanged) + 1, "one footer per Stop");
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
 constexpr const char *kNotSaved = K2_P("Not saved to card");
-constexpr const char *kRunFull = K2_P("Storage full: run unsaved");   // the card has the section, the volume had no room for the run
+constexpr const char *kRunFull = K2_P("Storage full. Run unsaved");   // the card has the section, the volume had no room for the run
 constexpr const char *kRunNotSaved = K2_P("Full run not saved");        // the same for any other cause (gave up, result gone)
 static_assert(fits_px_p(kSmallAdvPx, kRunFull, kFooterTextPx) && fits_px_p(kSmallAdvPx, kRunNotSaved, kFooterTextPx), "the run footer is wider than the footer line");
 constexpr const char *kRunNeedsTest = K2_P("Run a charger test first");   // the section is in; only a charger-test card keeps the full run

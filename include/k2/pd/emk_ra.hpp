@@ -73,12 +73,12 @@ constexpr const char* refuse_name(Refuse r) {
 constexpr const char* refuse_footer(Refuse r) {
     switch (r) {
         case Refuse::None: return "";
-        case Refuse::Inline: return K2_P("Live sink: unplug load");
-        case Refuse::Contract: return K2_P("Ra refused: contract live");
-        case Refuse::Busy: return K2_P("Ra refused: tool running");
-        case Refuse::PinnedRd: return K2_P("Ra refused: Rd on CC1");
-        case Refuse::Vconn: return K2_P("Ra refused: VCONN role");
-        case Refuse::Line: return K2_P("Ra refused: source on CC1");
+        case Refuse::Inline: return K2_P("Live sink. Unplug load");
+        case Refuse::Contract: return K2_P("Ra refused. Contract live");
+        case Refuse::Busy: return K2_P("Ra refused. Tool running");
+        case Refuse::PinnedRd: return K2_P("Ra refused. Rd on CC1");
+        case Refuse::Vconn: return K2_P("Ra refused. VCONN role");
+        case Refuse::Line: return K2_P("Ra refused. Source on CC1");
     }
     return "";
 }
@@ -87,12 +87,12 @@ constexpr const char* refuse_footer(Refuse r) {
 constexpr const char* spoof_not_shown(Refuse r) {
     switch (r) {
         case Refuse::None: return K2_P("Spoof not shown");
-        case Refuse::Inline: return K2_P("Spoof not shown: load on");
-        case Refuse::Contract: return K2_P("Spoof not shown: contract");
-        case Refuse::Busy: return K2_P("Spoof not shown: tool on");
-        case Refuse::PinnedRd: return K2_P("Spoof not shown: Rd pinned");
-        case Refuse::Vconn: return K2_P("Spoof not shown: VCONN");
-        case Refuse::Line: return K2_P("Spoof not shown: CC1 in use");
+        case Refuse::Inline: return K2_P("Spoof not shown. Load on");
+        case Refuse::Contract: return K2_P("Spoof not shown. Contract");
+        case Refuse::Busy: return K2_P("Spoof not shown. Tool on");
+        case Refuse::PinnedRd: return K2_P("Spoof not shown. Rd pinned");
+        case Refuse::Vconn: return K2_P("Spoof not shown. VCONN");
+        case Refuse::Line: return K2_P("Spoof not shown. CC1 in use");
     }
     return K2_P("Spoof not shown");
 }

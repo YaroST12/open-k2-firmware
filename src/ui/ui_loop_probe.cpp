@@ -47,7 +47,7 @@ static_assert(all_fit(kWhyShort, kSmallAdvPx, (LoopProbePage::kValueChars - 5) *
 // The fixed footers and notes (font 16, one line).
 constexpr const char *kFooters[] = {
     "Last result on flash",     "Last run rebooted in CC", "No power meter",
-    "VBUS above 5.5V: refused", "Aux above 5.8V: refused", "Running. 5V only",        "CC step: VBUS may drop",
+    "Refused. VBUS above 5.5V", "Refused. Aux above 5.8V", "Running. 5V only",        "CC step may drop VBUS",
     "Stopped. Result saved",    "Done. Result saved",      "No result to share",
 };
 enum Foot : uint8_t { kStored, kRebooted, kNoMeter, kVbusHigh, kAuxHigh, kRunning, kCcStep, kStopped, kDone, kNothing };
@@ -440,7 +440,7 @@ bool LoopProbePage::host_key(Button b) {
         } else if (host_confirm_until_ != 0 && static_cast<int32_t>(now - host_confirm_until_) < 0) {
             host_confirm_until_ = 0;
             const lph::Refuse r = lph::hw::arm();
-            if (r == lph::Refuse::None) say("Armed: replug the host", kOk);
+            if (r == lph::Refuse::None) say("Armed. Replug the host", kOk);
             else say(lph::refuse_name(r), kCaution);
         } else {
             host_confirm_until_ = now + Ui::kConfirmWindowMs;

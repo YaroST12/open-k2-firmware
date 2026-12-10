@@ -243,7 +243,7 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
 }
 
 // What OK on a check toasts (at most kToastCells): the worst value and its limit ("18.2ms, max 15.0ms", "20.85V, wants
-// 19.00-21.00V"), a word check's finding, "Skipped: <reason>", "Unverified: K2's own limit". Returns the toast's tone.
+// 19.00-21.00V"), a word check's finding, "Skipped: <reason>", "Unverified. K2's own limit". Returns the toast's tone.
 inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, unsigned fails = kCellFails) {
     const unsigned nf = fails == kCellFails ? c.fails : fails;
     const sc::CheckDef& d = sc::kDefs[static_cast<std::size_t>(check)];
@@ -256,7 +256,7 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
         else put_word(s, check, c.value, c.b);
         return v == sc::Verdict::Fail ? FooterTone::Error : v == sc::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
     }
-    if (v == sc::Verdict::Unverified) { s.put(K2_P("Unverified: K2's own limit")); return FooterTone::Info; }
+    if (v == sc::Verdict::Unverified) { s.put(K2_P("Unverified. K2's own limit")); return FooterTone::Info; }
     put_value(s, d.unit, specsec::dequantize(d.unit, c.value));
     const std::size_t bare = s.size();
     if (c.detailed()) {

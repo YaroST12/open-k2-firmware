@@ -63,6 +63,55 @@ void test_reset_opens_a_window() {
     CHECK_STR(stage::name(fresh.worst().id), "none");
 }
 
+// The shell's window (debug stages): the longest non-idle stage and, per stage, the passes over 20 ms; a reset of its own.
+void test_shell_window() {
+    stage::Meter m;
+    m.mark(Id::Remote, 0, 0);
+    m.mark(Id::Idle, 42 * kCyc, 42);          // remote: 42 ms
+    m.mark(Id::Remote, 100 * kCyc, 100);      // idle: 58 ms, never counted
+    m.mark(Id::Service, 121 * kCyc, 121);     // remote: 21 ms
+    m.mark(Id::UiTick, 122 * kCyc, 122);
+    m.mark(Id::Idle, 130 * kCyc, 130);        // ui: 8 ms, under 20
+    CHECK_EQ(int(m.peak().id), int(Id::Remote));
+    CHECK_EQ(m.peak().us, 42'000u);
+    CHECK_EQ(int(m.long_count(Id::Remote)), 2);
+    CHECK_EQ(int(m.long_count(Id::Idle)), 0);
+    CHECK_EQ(int(m.long_count(Id::UiTick)), 0);
+    m.reset(130 * kCyc, 130);                 // the SuperVOOC window's reset leaves it alone
+    CHECK_EQ(m.peak().us, 42'000u);
+    m.shell_reset();
+    CHECK_EQ(m.peak().us, 0u);
+    CHECK_EQ(int(m.long_count(Id::Remote)), 0);
+    for (int i = 0; i < 300; ++i) {           // the count saturates
+        m.mark(Id::Remote, (200 + i * 30) * kCyc, 200 + i * 30);
+        m.mark(Id::Idle, (225 + i * 30) * kCyc, 225 + i * 30);
+    }
+    CHECK_EQ(int(m.long_count(Id::Remote)), 255);
+}
+
+// A run's window (PD Spec, the charger test) and the count of stalls since boot: stages over kStallUs, idle left out.
+void test_run_window_and_stalls() {
+    stage::Meter m;
+    m.mark(Id::Remote, 0, 0);
+    m.mark(Id::Idle, 11 * kCyc, 11);          // 11 ms: a stall
+    m.mark(Id::Fusb302, 100 * kCyc, 100);
+    CHECK_EQ(m.stalls(), 1u);
+    m.run_reset();
+    CHECK_EQ(m.run_worst().us, 0u);
+    m.mark(Id::UiTick, 109 * kCyc, 109);      // fusb302 9 ms: no stall
+    m.mark(Id::Idle, 112 * kCyc, 112);
+    CHECK_EQ(m.stalls(), 1u);
+    CHECK_EQ(int(m.run_worst().id), int(Id::Fusb302));
+    CHECK_EQ(m.run_worst().us, 9'000u);
+    m.mark(Id::Remote, 120 * kCyc, 120);
+    m.mark(Id::Service, 150 * kCyc, 150);     // remote 30 ms
+    CHECK_EQ(m.stalls(), 2u);
+    CHECK_EQ(int(m.run_worst().id), int(Id::Remote));
+    CHECK_EQ(m.run_worst().us, 30'000u);
+    m.shell_reset();                          // the shell's reset leaves the run's window alone
+    CHECK_EQ(m.run_worst().us, 30'000u);
+}
+
 // Every id has its own short name.
 void test_names() {
     for (int i = 0; i < int(Id::Count_); ++i)
@@ -76,6 +125,8 @@ int main() {
     test_worst_stage_and_when();
     test_masked_stage_shows_in_ticked_ms();
     test_reset_opens_a_window();
+    test_shell_window();
+    test_run_window_and_stalls();
     test_names();
     return test_report("test_stage_meter");
 }

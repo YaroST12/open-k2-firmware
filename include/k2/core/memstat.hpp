@@ -80,8 +80,8 @@ Level row_level(Row r, const Snapshot& s);
 // The storage level: Ok until the volume has been walked (fs_valid) and the poll has run.
 Level storage_level(const Snapshot& s);
 
-// The footer: a fact and its tone level: "Stack never below 7500 B" (Ok), "Storage low: delete cards" (Caution),
-// "Storage full: delete cards" (Error).
+// The footer: a fact and its tone level: "Stack never below 7500 B" (Ok), "Storage low. Delete cards" (Caution),
+// "Storage full. Delete cards" (Error).
 std::size_t footer_text(const Snapshot& s, std::span<char> out);
 Level footer_level(const Snapshot& s);
 

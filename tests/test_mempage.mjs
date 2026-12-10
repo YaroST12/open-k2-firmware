@@ -60,13 +60,13 @@ test("the FS free row goes caution under 20 % free and error under 10 %, with a 
   r = await rows();
   assert.match(r.rows["FS free"].v, /^40 KB \(20 blk\)\s+LOW$/);
   assert.match(r.footCls, /k-foot-caution/);
-  assert.equal(r.foot, "Storage low: delete cards");
+  assert.equal(r.foot, "Storage low. Delete cards");
   await page.eval("__fake.mem.fs_used = 146 - 5");      // 3.4 %
   await page.until(`${$("mem")}.querySelector(".k-kv-row.k-error")`, 9000, "error row");
   r = await rows();
   assert.match(r.rows["FS free"].v, /^10 KB \(5 blk\)\s+FULL$/);
   assert.match(r.footCls, /k-foot-error/);
-  assert.equal(r.foot, "Storage full: delete cards");
+  assert.equal(r.foot, "Storage full. Delete cards");
   const only = await page.eval(`${$("mem")}.querySelectorAll(".k-caution, .k-error").length`);
   assert.equal(only, 1, "only the FS free row takes an exception colour");
   await page.eval("__fake.mem.fs_used = 40; __fake.mem.psp_low = 7400");

@@ -697,7 +697,7 @@ enum class Cmd : uint8_t {
     DebugCcMatrix = 0x26, // debug: set the CC switch matrix PC13/14/15 (bit0 PC13, bit1 PC14, bit2 PC15)
     DebugVconn = 0x27,    // debug: [op] 0 status, 1 send VCONN_Swap (K2 takes the VCONN role), 2 VCONN off -> VconnSnapshot
     DebugEprInfo = 0x28,  // debug: [op] 0 status, 1 ask EPR_Get_Source_Cap (gated on the EPR bit), 2 ask regardless -> EprInfoSnapshot
-    DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls)
+    DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls); [2, 0, flags] -> StageSnapshot
     DebugCcProbe = 0x2A,  // debug: [sw0, pc, ms u16 (, modes u16)] hold a SWITCHES0 value on a waiting charger, sample CC -> see encode_cc_probe
     Events = 0x10,        // change events: [op] 0 status, 1 arm / keepalive, 2 off -> [on, seq, was_on, bits]; pushes A8 4B change reports (k2/core/change_events.hpp)
     CdcStream = 0x2C,     // the CDC port's binary stream and text log tap, driven over HID: [0] status, [1, mask, hz u16, history] start, [2] stop (prints its stats lines on CDC), [3, on] log tap -> [err, mask, log_on, session] (k2/core/shell_hw.hpp)
@@ -1364,6 +1364,18 @@ struct LoopSnapshot {
 };
 inline constexpr size_t kLoopSnapshotBytes = 4 + 2 * (2 + 2 * kLoopBuckets) + 2 * 9;
 static_assert(kLoopSnapshotBytes <= kMaxRspPayload);
+// Which main-loop stage stalled (DebugLcd op 2, k2/core/stage_meter.hpp), since boot or the last reset of this window: the longest
+// non-idle stage (id u8, us u32), the stalls over kStallUs since boot (u32), then n u8 and, per stage id 0..n-1, its passes over
+// 20 ms (u8, saturating). Ids name k2::stage::Id (tools/k2_remote.py STAGE_NAMES).
+inline constexpr size_t kStageSlots = 48;
+struct StageSnapshot {
+    uint8_t peak_id = 0;
+    uint32_t peak_us = 0, stalls = 0;
+    uint8_t n = 0;
+    std::array<uint8_t, kStageSlots> over20{};
+};
+inline constexpr size_t kStageSnapshotHead = 10;
+static_assert(kStageSnapshotHead + kStageSlots <= kMaxRspPayload);
 struct RippleInfo {
     uint32_t period_ns = 0;
     uint16_t count = 0, min = 0, max = 0, mean = 0;
@@ -1877,6 +1889,7 @@ size_t encode_vconn(std::span<uint8_t> out, const VconnSnapshot &v);
 size_t encode_epr_info(std::span<uint8_t> out, const EprInfoSnapshot &s);
 size_t encode_lcd(std::span<uint8_t> out, const LcdSnapshot &s);
 size_t encode_loop(std::span<uint8_t> out, const LoopSnapshot &s);   // kLoopSnapshotBytes, the layout of LoopSnapshot
+size_t encode_stages(std::span<uint8_t> out, const StageSnapshot &s);   // kStageSnapshotHead + n, the layout of StageSnapshot
 // DebugCcProbe reply: flags(1) n(1) sw0(1) sw1(1) pc(1) modes(2) of the snapshot that was restored, then n samples of
 // t_us(4) cc1_raw(2) cc2_raw(2) vbus_mv(2) st0_cc1(1) st0_cc2(1). At most 7 + 4 * 12 = 55 bytes.
 size_t encode_cc_probe(std::span<uint8_t> out, const ccprobe::Result &r);
@@ -2078,6 +2091,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.qrtest_show(u8, u8, u8) } -> std::same_as<Status>;   // version, px, quiet: open the full-screen test QR page
     { b.qrtest_stop() } -> std::same_as<bool>;               // pop the test page when it is showing
     { b.blackbox(u8, std::uint32_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // op, arg, out; returns the payload size
+    { b.timing_busy() } -> std::same_as<bool>;   // a PD timing run owns the link: store_read commands answer Busy
     { b.ports_busy() } -> std::same_as<bool>;   // a charger test or an FC release owns the link (Ui::ports_busy)
     { b.emlib(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // whole request payload (checked), out; returns the payload size
     { b.cards(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape as emlib
@@ -2685,6 +2699,9 @@ template <Backend B>
         return reply_ok(f, encode_epr_info(f.span(), backend.debug_epr_info(p[0])));
     case Cmd::DebugLcd:
         if (p.empty()) return reply_ok(f, encode_lcd(f.span(), backend.debug_lcd()));
+        if constexpr (requires { backend.debug_stages(true); }) {
+            if (p[0] == 2 && p[1] == 0 && !(p[2] & ~1u)) return reply_ok(f, encode_stages(f.span(), backend.debug_stages((p[2] & 1) != 0)));
+        }
         if (p[0] != 1 || (p[2] & ~1u)) return reply_bad_arg(f);
         return reply_ok(f, encode_loop(f.span(), backend.debug_loop(p[1], (p[2] & 1) != 0)));
     case Cmd::CdcStream: {
@@ -3200,6 +3217,24 @@ constexpr bool cmd_len_ok(uint8_t c, size_t n) {
 
 }  // namespace detail
 
+// The commands that read the flash store (littlefs) or walk the capture ring. One card chunk held the K2's main loop 15-42 ms
+// (UGREEN 65W, 2026-12-10) and pushed PD Spec's message reads past their deadlines, so while a PD timing run owns the link
+// (Backend::timing_busy) these answer Busy and the host retries after it. RAM reads stay open; the writes keep their own
+// refusals (Ok + kCardsErrBusy, Busy + kEmErrBusy / kTwErrBusy, Store Busy). The Black Box is RAM.
+constexpr bool store_read(Cmd c, std::span<const uint8_t> p) {
+    const uint8_t op = p.empty() ? 0xFF : p[0];
+    switch (c) {
+    case Cmd::Store: case Cmd::LoopProbe: return true;   // list, check, read log; the loop probe and Host report files
+    case Cmd::Battery: return true;                       // every op's status block lists the saved records
+    case Cmd::Cards: return op == kCardsList || op == kCardsGet || (op >= kCardsSteps && op <= kCardsIdent);
+    case Cmd::EmLib: return op == kEmList || op == kEmGet;
+    case Cmd::Twin: return op == kTwList || op == kTwGet || op == kTwPredict || op == kTwUsb;
+    case Cmd::PdSpec: return op == kPdSpecSaved || op == kPdSpecSeen;
+    case Cmd::TransCap: return op == kTcSave || op == kTcList || op == kTcStored || op == kTcClear;   // the ring: walked per chunk
+    default: return false;
+    }
+}
+
 // Parses `raw`, runs the command on `backend` and writes the response into `out`.
 // Returns false when the report is not a request (no response is due); a valid header with a
 // bad body (truncated / oversize / wrong length / unknown command) still gets an error response.
@@ -3218,6 +3253,7 @@ bool handle_request(std::span<const uint8_t> raw, B &backend, std::span<uint8_t,
     if constexpr (requires { backend.request_seen(true); }) backend.request_seen(wakes_screen(cmd, p.size()));
     if constexpr (requires { backend.shell_control_seen(); }) { if (shell_control(cmd, p)) backend.shell_control_seen(); }
     if (!detail::cmd_len_ok(r.cmd, p.size())) return detail::reply_bad_len(f);
+    if (store_read(cmd, p) && backend.timing_busy()) return detail::reply_status(f, Status::Busy);
     switch (detail::lookup_cmd_group(r.cmd)) {
     case detail::CmdGroup::Control: return detail::handle_control(cmd, p, backend, f);
     case detail::CmdGroup::State:   return detail::handle_state(cmd, p, backend, f);

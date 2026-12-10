@@ -109,7 +109,7 @@ var K2Card = (function () {
   // base64url, no padding -> bytes. "=" padding and "+" "/" are not part of the format and are refused.
   function base64urlDecode(s) {
     var out = [], acc = 0, bits = 0;
-    if (s.length % 4 === 1) throw CardError("bad-base64", "The link is cut short: its last character is missing.");
+    if (s.length % 4 === 1) throw CardError("bad-base64", "The link is cut short. Its last character is missing.");
     for (var i = 0; i < s.length; i++) {
       var v = B64.indexOf(s.charAt(i));
       if (v < 0) throw CardError("bad-base64", "The link has a character that is not part of a K2 code.");
@@ -445,7 +445,7 @@ var K2Card = (function () {
     if (f[0] !== 0x4B || f[1] !== 0x32) throw frameError("This is not a K2 data code (bad frame mark).");
     var n = f.length;
     if (((f[n - 4] | (f[n - 3] << 8) | (f[n - 2] << 16) | (f[n - 1] << 24)) >>> 0) !== crc32(f.subarray(0, n - 4))) {
-      throw frameError("This K2 data code is damaged: its check value does not match (a bad scan or a changed character).");
+      throw frameError("This K2 data code is damaged. Its check value does not match, from a bad scan or a changed character.");
     }
     var type = f[2], packed = (type & FRAME_PACKED) !== 0, count = f[5], index = f[4];
     var recLen = f[6] | (f[7] << 8), recCrc = (f[8] | (f[9] << 8) | (f[10] << 16) | (f[11] << 24)) >>> 0;
@@ -749,7 +749,7 @@ var K2Card = (function () {
         ok = crc16(old, old.length) === crc;
       }
     }
-    if (!ok) throw CardError("bad-crc", "The card's check value does not match: the link was changed or cut.");
+    if (!ok) throw CardError("bad-crc", "The card's check value does not match. The link was changed or cut.");
     var card = decodePayload(rec.subarray(4, 4 + ln));
     if (rec.deep) {   // a Deep run's block rode beside the record (expandCardV2); one this page cannot read leaves the card as the record says
       try { card.deep = D.decode(rec.deep, card.ranges, REASONS); } catch (e) { card.deep_error = e.message; }
@@ -791,8 +791,8 @@ var K2Card = (function () {
     if (m[1] === LINK_VERSION_V2) {
       var expand = V2_EXPANDERS[KIND_LETTERS[m[2]]];
       if (!expand) {
-        throw CardError("bad-version", "A version " + LINK_VERSION_V2 + " link exists only for the card and the cable, not for the form (" +
-          m[2] + ") of this link.");
+        throw CardError("bad-version", "A version " + LINK_VERSION_V2 + " link exists only for the card and the cable. This link has another form (" +
+          m[2] + ").");
       }
       bytes = expand(bytes);
     } else if (PACKED_LETTERS.indexOf(m[2]) >= 0) bytes = lz4Inflate(bytes);

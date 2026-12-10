@@ -214,8 +214,9 @@ K2_HOT bool fifo_read(std::span<std::uint8_t> out) {
 // retransmitted: the engines recover by their own timeouts. A frame bad on the wire got no GoodCRC and is retransmitted.
 K2_HOT Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>& body) {
     std::uint8_t st1;
+    const std::uint32_t seq0 = g_st.rxstamp.seq();   // before the look: an edge racing it stays this frame's
     if (!rd_st1(st1)) return Rx::Fail;
-    if (st1 & kRxEmpty) { g_st.rx_wait_on = false; return Rx::Empty; }
+    if (st1 & kRxEmpty) { g_st.rx_wait_on = false; g_st.rxstamp.drained(seq0); return Rx::Empty; }   // its edges left no frame
     std::uint8_t st0 = kCrcChk;   // unreadable: read as before
     rd(kStatus0, st0);
     const std::uint32_t now = systick::millis();
@@ -432,6 +433,9 @@ K2_HOT bool transmit(const pd::TxMsg& m) {
         // past them a GoodCRC no longer comes, and each look costs a STATUS1 read.
         if (peek && t >= 1 && t < 8 && rx_ack_peek(sent_id, peek)) { ok = true; res = pdtrace::TxResult::RxGoodCrc; break; }
     }
+    const std::uint32_t seq_end = g_st.rxstamp.seq();
+    // The GoodCRC's edge (if it made one) is no frame's: the Accept that follows must not take it. A frame held by the peek keeps its own.
+    if (!g_st.rx_held.valid) g_st.rxstamp.drained(seq_end);
     g_st.tx_timed_out = res == pdtrace::TxResult::Timeout;
     if (g_st.tx_timed_out) g_st.err.tx_timeout();
     // A timeout (neither TXSENT nor RETRYFAIL seen) is ambiguous: the source may have GoodCRC'd it (the black box showed
@@ -470,7 +474,13 @@ void write_sw1() {
 #endif
     wr(kControl1, ctl1());   // SOP' receive follows Auto-CRC (except while the spoof is armed)
 }
-K2_HOT void flush_rx() { wr(kControl1, ctl1()); g_st.rx_held.valid = false; g_st.rx_wait_on = false; }
+K2_HOT void flush_rx() {
+    const std::uint32_t seq0 = g_st.rxstamp.seq();
+    wr(kControl1, ctl1());
+    g_st.rx_held.valid = false;
+    g_st.rx_wait_on = false;
+    g_st.rxstamp.drained(seq0);   // the frames those edges were for are gone
+}
 // After anything that may have moved the sink's data role (a DR_Swap answer, its timeout, a reset): SWITCHES1 follows at once.
 #if K2_OPPO_PROBE
 K2_HOT void sync_role() { if (g_st.active_cc != 0 && dfp_now() != g_st.sw1_dfp) write_sw1(); }
@@ -1334,7 +1344,7 @@ K2_HOT void service() {
             if (rx == Rx::Wait) { deferred = true; break; }
             std::uint32_t edge_us = 0;
             if (pkt == 0) {
-                if (g_st.rxstamp.take(systick::micros(), edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
+                if (g_st.rxstamp.take(edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
                 pdtrace::poll_gap();
             }
             if (rx != Rx::Ok) break;   // dropped with the FIFO (rx_take traced it)

@@ -1502,7 +1502,7 @@ int main() {
         CHECK_EQ(ui.link().inline_mode(), 1);
         g_stub.identifies = 0;
         g_stub.iq_starts = 0;
-        ui.on_button(Button::Ok, ButtonEvent::Short, 14355);   // Ask device inline: arms confirm ("OK again: resets link")
+        ui.on_button(Button::Ok, ButtonEvent::Short, 14355);   // Ask device inline: arms confirm ("OK again resets the link")
         CHECK_EQ(g_stub.identifies, 0);
         CHECK_EQ(g_stub.iq_starts, 0);
         test_screen(ui, "conn_sink_refused", 14360);

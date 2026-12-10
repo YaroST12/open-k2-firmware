@@ -124,6 +124,8 @@ private:
     bool load(unsigned i, std::span<std::uint8_t> work, std::size_t& n) const;
     // Leaves file h.file in work when found.
     Hit find(std::uint16_t key, const Dir& d, std::span<std::uint8_t> work) const;
+    Err get_in(unsigned i, std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work,
+               bool& recovered) const;
     // Writes bytes as file i (empty: removes it).
     Err commit(unsigned i, std::span<const std::uint8_t> bytes);
     bool floor_ok();
@@ -145,6 +147,11 @@ private:
     bool settled_ = true;
     Cost last_{};
     std::uint32_t t0_ = 0, e0_ = 0, b0_ = 0;
+    // The files the last gets found their keys in, valid while the volume's program and erase counts stand still.
+    struct Memo { std::uint16_t key = 0; std::uint8_t file = kNoSrc; };
+    mutable std::array<Memo, 4> memo_{};
+    mutable std::uint32_t memo_prog_ = 0, memo_erases_ = 0;
+    mutable std::uint8_t memo_next_ = 0;
 };
 
 // One record framed into out (>= kOverhead + data.size()); returns its size.

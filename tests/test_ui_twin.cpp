@@ -180,7 +180,7 @@ void test_no_charger_and_empty() {
     add_three();
     g_stub.caps.valid = false;
     Ui &ui = open_page();
-    CHECK_STR(footer_of(ui).c_str(), "No charger: no predictions");
+    CHECK_STR(footer_of(ui).c_str(), "No charger. No predictions");
     CHECK_EQ(int(plain_of(ui, 0).marker), int(kit::Marker::None));   // nothing to predict: no marker
     CHECK_STR(note_of(ui, 0).c_str(), "no charger to predict from");
     // the detail with no charger: dim words, never "--" (user decision 2.9/2.10)
@@ -408,7 +408,7 @@ void test_device_source_predicts_nothing() {
     phone_source();
     CHECK_EQ(twin_hw::predict(t, o) ? 1 : 0, 0);
     Ui &ui = open_page();
-    CHECK_STR(note_of(ui, 0).c_str(), "no charger: device is source");
+    CHECK_STR(note_of(ui, 0).c_str(), "no charger. Device is source");
     open_twin(ui, 0);
     CHECK_STR(std::string(ui.twin_page().info_left(0)).c_str(), "none");
     CHECK_EQ(int(plain_of(ui, 1).text_color), int(kDim));   // Prove live dim
@@ -540,7 +540,7 @@ void test_arm_expires_and_moves() {
 void test_refusals() {
     struct Case { twin::live::Refusal r; const char *footer; } cases[] = {
         {twin::live::Refusal::Busy, "Tool or test running"},
-        {twin::live::Refusal::Inline, "Device inline: unplug it"},
+        {twin::live::Refusal::Inline, "Device inline. Unplug it"},
         {twin::live::Refusal::NoMonitor, "Power monitor not ready"},
         {twin::live::Refusal::NoSource, "No charger to run against"},
     };
@@ -637,7 +637,7 @@ void test_learn_inline_hint() {
     g_stub.ident.dual_role = pd::kIdDrpToggle;
     press(ui, Button::Ok);
     CHECK_EQ(g_stub.twin_learns, 1);
-    CHECK_STR(footer_of(ui).c_str(), "Saved. Best: learn inline");
+    CHECK_STR(footer_of(ui).c_str(), "Saved. Best done inline");
     step(ui, 5);
     dump("toast");
     g_stub.ident.dual_role = 0;   // not dual-role: the plain toast
@@ -871,7 +871,7 @@ void test_learn_inline_results() {
     g_stub.twin_iq_status.phase = pd::IqPhase::Aborted;
     g_stub.twin_iq_status.why = pd::IqWhy::SourceRestarts;
     step(ui, 100);
-    CHECK_STR(footer_of(ui).c_str(), "Charger restarts on ask");
+    CHECK_STR(footer_of(ui).c_str(), "Charger restarts if asked");
     unplug_inline(ui);
 }
 
@@ -918,7 +918,7 @@ void test_learn_without_power() {
     press(ui, Button::Ok);
     CHECK_EQ(g_stub.twin_learns, 0);
     CHECK_EQ(g_stub.twin_iq_starts, 0);
-    CHECK_STR(footer_of(ui).c_str(), "No power: add a charger");
+    CHECK_STR(footer_of(ui).c_str(), "No power. Add a charger");
     CHECK_EQ(g_stub.reread_starts, 0);                      // no Rp: nothing to wake
 }
 
@@ -947,7 +947,7 @@ void test_ask_charger_again() {
     CHECK_EQ(ui.twin_page().list_state().count, 5);        // the new row sits after Learn
     CHECK_STR(text_of(ui, 3).c_str(), "Learn from device");
     CHECK_STR(text_of(ui, 4).c_str(), "Ask charger again");
-    CHECK_STR(footer_of(ui).c_str(), "No charger: no predictions");
+    CHECK_STR(footer_of(ui).c_str(), "No charger. No predictions");
     for (int i = 0; i < 4; i++) press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Ask");
     press(ui, Button::Ok);                                  // the first OK only arms: the reset drops VBUS
@@ -987,7 +987,7 @@ void test_ask_charger_again_unanswered_stop_and_refusals() {
     step(ui, 12000);                                        // nobody lists: said, the row is back to ask again
     CHECK_STR(footer_of(ui).c_str(), "Charger did not offer");
     step(ui, 3000);
-    CHECK_STR(footer_of(ui).c_str(), "No charger: no predictions");
+    CHECK_STR(footer_of(ui).c_str(), "No charger. No predictions");
     CHECK_EQ(ui.twin_page().list_state().count, 5);
 
     press(ui, Button::Ok);                                  // arm, then BACK disarms
@@ -1105,7 +1105,7 @@ void test_wake_refused_without_a_charger() {
     g_stub.caps.valid = false;                   // nothing on the plug: Unknown
     Ui &ui = open_page();
     open_twin(ui, 0);
-    CHECK_STR(footer_of(ui).c_str(), "No charger: no predict");
+    CHECK_STR(footer_of(ui).c_str(), "No charger. No prediction");
     CHECK_STR(note_of(ui, 1).c_str(), "no charger to predict from");
     press(ui, Button::Ok);
     CHECK_STR(footer_of(ui).c_str(), "No charger to run against");
@@ -1117,7 +1117,7 @@ void test_wake_refused_without_a_charger() {
     Ui &ui2 = open_page();
     make_alone(ui2);
     open_twin(ui2, 0);
-    CHECK_STR(footer_of(ui2).c_str(), "No charger: no predict");
+    CHECK_STR(footer_of(ui2).c_str(), "No charger. No prediction");
     press(ui2, Button::Ok);
     CHECK_STR(footer_of(ui2).c_str(), "No charger to run against");
     CHECK_EQ(g_stub.twin_starts, 0);

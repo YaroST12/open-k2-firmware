@@ -100,7 +100,7 @@ test("Twins: rename is one press, delete two, save as twin turns into a confirm 
   await press("twsave");
   await page.until("/Armed/.test(document.getElementById('k-foot').textContent)", 3000, "armed for fail test");
   await press("twsave");
-  await page.until('/Charger resets when asked/.test(document.getElementById("k-foot").textContent)', 5000, "reported inline learn failure");
+  await page.until('/The charger resets when asked/.test(document.getElementById("k-foot").textContent)', 5000, "reported inline learn failure");
 
   // one that never ends is aborted on the K2 at the time limit, and the hint goes
   await clear();
@@ -128,7 +128,7 @@ test("PD Limit: the overview, the cut steppers, ARM needs two presses and sends 
   assert.match(await text("lim-cut"), /30W/);
   await clear();
   await press("limarm");
-  await page.until("/Armed: arm the PD limit/.test(document.getElementById('k-foot').textContent)", 3000, "armed");
+  await page.until("/Armed. Press again within [0-9]+ s to arm the PD limit/.test(document.getElementById('k-foot').textContent)", 3000, "armed");
   assert.match(await foot(), /link resets/);
   assert.deepEqual(await sent(), []);
   await press("limarm");
@@ -186,7 +186,7 @@ test("Sink: RESET & RE-READ resets the link when the sink is inline, and asks a 
   await new Promise((r) => setTimeout(r, 1500));   // one state poll
   await clear();
   await pressSink();
-  await page.until("/Armed: reset the link/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a link reset");
+  await page.until("/Armed. Press again within [0-9]+ s to reset the link/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a link reset");
   await pressSink();
   await page.until("__fake.sent.length >= 1", 4000, "inline");
   assert.deepEqual((await sent())[0], { call: "linkReset", confirm: true });
@@ -196,7 +196,7 @@ test("Sink: RESET & RE-READ resets the link when the sink is inline, and asks a 
   await new Promise((r) => setTimeout(r, 1500));
   await clear();
   await pressSink();
-  await page.until("/Armed: re-interrogate the attached sink/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a re-read");
+  await page.until("/Armed. Press again within [0-9]+ s to re-interrogate the attached sink/.test(document.getElementById('k-foot').textContent)", 3000, "armed as a re-read");
   await pressSink();
   await page.until("__fake.sent.length >= 1", 4000, "alone");
   assert.deepEqual((await sent())[0], { call: "identifyRun", confirm: false });
@@ -216,7 +216,7 @@ test("K2: FS CHECK and FS SCRUB say what the K2 answered", { skip }, async () =>
   assert.deepEqual(await sent(), [{ call: "fsCheck" }]);
   await press("fsscrub");
   await page.until("/FS scrubbed/.test(document.getElementById('k-foot').textContent)", 4000, "scrub");
-  assert.match(await foot(), /4 blocks erased, 2 merged, 1 duplicates, 3 temp files; 127\/146 used/);
+  assert.match(await foot(), /4 blocks erased, 2 merged, 1 duplicates, 3 temp files\. 127\/146 blocks used/);
   await clear();
   await press("logget");
   await page.until("/No saved log/.test(document.getElementById('k-foot').textContent)", 4000, "empty saved log");

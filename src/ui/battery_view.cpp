@@ -272,7 +272,7 @@ void ident(const Shown &s, kit::Ident &out) {
 
 FooterTone footer(const Shown &s, bool monitor, bool write_failed, bool unwritten, bool discarded, StrBuf<28> &out, bool full) {
     if (!monitor) { out.put(K2_P("No power monitor")); return FooterTone::Error; }
-    if (write_failed && full) { out.put(K2_P("Storage full: not saved")); return FooterTone::Error; }
+    if (write_failed && full) { out.put(K2_P("Storage full. Not saved")); return FooterTone::Error; }
     if (write_failed) { out.put(K2_P("Run not saved to flash")); return FooterTone::Caution; }
     if (!s.any) { out.put(K2_P("Nothing measuring")); return FooterTone::Info; }
     switch (s.state) {

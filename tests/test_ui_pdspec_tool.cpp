@@ -549,7 +549,7 @@ void test_claim_line_and_row() {
         {"claim_meets", true, false, 1u << int(sc::Family::Pps), "Claims R3.2 (Revision): meets", nullptr},
         {"claim_missed", true, true, 1u << int(sc::Family::Pps), "Claims R3.2 (Revision): 1 missed", nullptr},
         {"claim_header", false, false, 1u << int(sc::Family::Pps), "Claims R3.0 (header): meets", nullptr},
-        {"claim_none", false, false, (1u << int(sc::Family::Pps)) | sc::kFamNew, "No claim: caps not judged", "Skipped: "},
+        {"claim_none", false, false, (1u << int(sc::Family::Pps)) | sc::kFamNew, "No claim. Caps not judged", "Skipped: "},
     };
     for (const Case& k : cases)
         for (uint8_t rot = 0; rot < 4; rot++) {
@@ -601,9 +601,9 @@ void test_run_file_refused_footer() {
         run(ui, 600);
         CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Partial));
         CHECK_EQ(int(p.stage()), int(Stage::Results));
-        CHECK_STR(foot(ui).c_str(), "Storage full: run unsaved");
+        CHECK_STR(foot(ui).c_str(), "Storage full. Run unsaved");
         settle(ui);
-        CHECK_STR(foot(ui).c_str(), "Storage full: run unsaved");
+        CHECK_STR(foot(ui).c_str(), "Storage full. Run unsaved");
         CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Partial));
         dump("run_unsaved", rot);
     }

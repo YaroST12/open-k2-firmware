@@ -7,7 +7,12 @@
 // SysTick waits), so a stage whose real time is far longer than its millisecond advance ran with interrupts masked (a flash
 // erase or write). Interrupt handlers count in the stage they interrupted. Instrumentation only: it changes no behaviour.
 // The guarded SuperVOOC trigger (k2/fastcharge/svooc_trig.hpp) resets it at each wake and reports the worst stage.
+// Two more windows, each with its own reset, idle left out: the shell's (`debug stages`: the longest stage and, per stage, the
+// passes over kLongUs) and a run's (PD Spec: the longest stage of the run, for its stall caution); stalls() counts the stages over
+// kStallUs since boot. The cycle counter runs at the core clock: under the idle low clock (60 MHz, never with a PD exchange in
+// flight) a stage reads 4x short.
 #pragma once
+#include <array>
 #include <cstdint>
 #include "k2/core/strpack.hpp"
 
@@ -62,12 +67,19 @@ constexpr const char* name(Id id) {
 }
 
 inline constexpr std::uint32_t kCyclesPerUs = 240;
+// A stage this long holds the PD service past a reply's margin (healthy passes stay under ~8 ms): a stall. kLongUs: counted per stage.
+inline constexpr std::uint32_t kStallUs = 10000, kLongUs = 20000;
 
 struct Worst {
     Id id = Id::None;
     std::uint32_t us = 0;          // its length (cycle counter)
     std::uint32_t at_ms = 0;       // its start, ms since reset() (0 if it began before)
     std::uint32_t ticked_ms = 0;   // how far millis() moved during it
+};
+
+struct Peak {
+    Id id = Id::None;
+    std::uint32_t us = 0;
 };
 
 class Meter {
@@ -81,6 +93,7 @@ public:
         if (cur_ != Id::None) {
             const std::uint32_t us = (cyc - start_cyc_) / kCyclesPerUs;
             if (us > worst_.us) worst_ = {cur_, us, start_ms_ - win_ms_ < 0x80000000u ? start_ms_ - win_ms_ : 0u, ms - start_ms_};
+            if (us > floor_us_ && cur_ != Id::Idle) note(us);
         }
         cur_ = next;
         start_cyc_ = cyc;
@@ -88,10 +101,39 @@ public:
     }
     Worst worst() const { return worst_; }
 
+    void shell_reset() {
+        peak_ = {};
+        long_ = {};
+        floor_us_ = 0;
+    }
+    Peak peak() const { return peak_; }
+    std::uint8_t long_count(Id id) const { return long_[static_cast<unsigned>(id)]; }
+    void run_reset() {
+        run_ = {};
+        floor_us_ = 0;
+    }
+    Peak run_worst() const { return run_; }
+    std::uint32_t stalls() const { return stalls_; }
+
 private:
+    // Rare: a stage longer than one window's longest so far, or a long one.
+    [[gnu::noinline]] void note(std::uint32_t us) {
+        if (us > peak_.us) peak_ = {cur_, us};
+        if (us > run_.us) run_ = {cur_, us};
+        if (us > kStallUs) ++stalls_;
+        auto& n = long_[static_cast<unsigned>(cur_)];
+        if (us > kLongUs && n < 0xFF) ++n;
+        floor_us_ = peak_.us < run_.us ? peak_.us : run_.us;
+        if (floor_us_ > kStallUs) floor_us_ = kStallUs;
+    }
+
     Id cur_ = Id::None;
     std::uint32_t start_cyc_ = 0, start_ms_ = 0, win_ms_ = 0;
+    std::uint32_t floor_us_ = 0;   // below this a stage changes none of the windows below
+    std::uint32_t stalls_ = 0;
     Worst worst_{};
+    Peak peak_{}, run_{};
+    std::array<std::uint8_t, static_cast<unsigned>(Id::Count_)> long_{};
 };
 
 inline Meter meter;
