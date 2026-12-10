@@ -58,6 +58,10 @@ function wireFake(cards, specHex) {
     fetch(a.href).then(function (r) { return r.text(); }).then(function (t) { F.downloads.push({ name: a.download, text: t }); });
   };
   window.open = function (u) { F.opened.push(u); return F.block ? null : {}; };
+  // the K2's change events (K2Remote.onChange): the HTTP fake has no push path, so they are stubbed; F.fire(bits) delivers one
+  var seq = 0;
+  P.K2Remote.prototype.onChange = function (fn) { F.onChange = fn; return Promise.resolve(true); };
+  F.fire = function (bits) { if (F.onChange) F.onChange({ bits: bits, mask: 0, seq: ++seq, lost: false }); };
 })();`;
 }
 
@@ -77,9 +81,7 @@ const ev = (s) => page.eval(s);
 async function pick(no, level = "deep", enabled = true, pdos = 1) {
   await ev("__fake.cards = [{ no: " + no + ", name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: " + pdos + ", runs: 2, state: 'done'" +
            (level ? ", level: '" + level + "'" : "") + " }]");
-  // the page reads the card list once per connection (then only on a cards event, which this HTTP fake has none of): reconnect
-  await ev("document.getElementById('connect').click(); document.getElementById('connect').click()");
-  await page.until("document.getElementById('status').textContent === 'connected'", 10000, "connected again");
+  await ev("__pub.fire({ cards: true })");   // the page reads its card list on connect and then only on a cards change event
   await ev("location.hash = '#home'");
   await ev("location.hash = '#cards'");
   await page.until("!!document.querySelector('#cards [data-id=\"" + no + "\"]')", 5000, "the card row");
@@ -207,10 +209,12 @@ test("the Charger test page publishes the run's card, or says why not", { skip, 
   await ev("__fake.cardNo = 0; document.getElementById('ct-publish').click()");
   await page.until("/saved no card/.test(document.getElementById('m-ct').textContent)", 5000, "no card: said");
   await ev("__fake.cards = [{ no: 15, name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 1, state: 'done', level: 'light' }]; __fake.cardNo = 15");
+  await ev("__pub.fire({ cards: true, run: true })");   // the K2 saved the run's card: it says so with a change event
   await ev("document.getElementById('ct-publish').click()");
   await page.until("/Deep runs only/.test(document.getElementById('m-ct').textContent)", 5000, "a Light run: refused with the reason");
   assert.equal(await ev("location.hash"), "#test", "stays on the page");
   await ev("__fake.cards = [{ no: 3, name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 2, state: 'done', level: 'deep' }]; __fake.cardNo = 3");
+  await ev("__pub.fire({ cards: true, run: true })");   // the K2 saved the run's card: it says so with a change event
   await ev("document.getElementById('ct-publish').click()");
   await page.until("__pub.copied.length === 1 && __pub.opened.length === 1", 8000, "the copy and the issue");
   assert.equal(await ev("__pub.downloads.length"), 0);
@@ -304,6 +308,7 @@ test("Results: a finished run's card is read ahead; Publish copies inside the pr
   await page.until("!!window.__pub && !document.getElementById('c-chargertest').hidden", 10000, "the test page");
   await ev("__pub.needActivation = true; __fake.cards = [{ no: 3, name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 1, runs: 2, state: 'done', level: 'deep' }]; __fake.cardNo = 3;" +
            "__fake.run = { id: 50, rev: 3, state: 'done', reason: 'none', final: [], progress: 0 }");
+  await ev("__pub.fire({ cards: true, run: true })");   // the K2 saved the run's card: it says so with a change event
   await ev("document.getElementById('ct-refresh').click()");
   await page.until("/done/.test(document.getElementById('ct-state').textContent)", 5000, "the finished run shown");
   await new Promise((r) => setTimeout(r, 1500));   // the view read and the card read ahead
