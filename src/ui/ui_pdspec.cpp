@@ -304,6 +304,10 @@ void PdSpecSession::on_item(sc::Family f, std::uint8_t idx, std::uint8_t total) 
 }
 
 void PdSpecSession::on_note(const char* why) { K2LOG("[PDSPEC] note %s\n", why); }
+// A level watched longer (Engine::hold_poll): which, how far it spread, how long it took. The stable check's evidence in the log.
+void PdSpecSession::on_hold(std::uint8_t pos, std::uint16_t mv, std::int32_t spread_mv, std::uint32_t ms) {
+    K2LOG("[PDSPEC] hold APDO %u %u mV: spread %d mV in %u ms\n", unsigned(pos), unsigned(mv), int(spread_mv), unsigned(ms));
+}
 
 void PdSpecSession::on_caps(sc::CapsEv, pd::CapsFault why, std::uint8_t pos) {
     K2LOG("[PDSPEC] caps refused: %s pdo=%u\n", pd::caps_fault_name(why), unsigned(pos));
