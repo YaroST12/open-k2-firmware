@@ -3071,6 +3071,68 @@ static void test_emarker_reboot_alert() {
 }
 
 
+// Read e-marker runs stepped (2026-12-10: the blocking read held the main loop 684 ms): the page says "Reading cable..." while the
+// main loop turns, the result lands on a later tick, and the attached miss's CC cycle keeps the read "scanning" until it is over.
+static void test_emarker_read_is_stepped() {
+    {   // host-powered miss: the scan steps, then the cycle steps, then the listen window
+        Ui &ui = fresh_ui();
+        uint32_t t = 90000;
+        g_stub.emk_cycle_ok = true;
+        g_stub.scan_steps = 5;
+        g_stub.gap_left = 4;
+        emk_miss_scene(ui, t, false);
+        CHECK_EQ(ui.context().em_scanning, true);               // the press returned with the read in flight
+        CHECK_EQ(g_stub.emk_cycles, 0);
+        CHECK_EQ((ui.session().flags & k2::kSessionEmScanning) != 0, true);   // what k2_remote and the web wait on
+        for (int i = 0; i < 4; i++) ui.tick(t += 20);
+        CHECK_EQ(ui.context().em_scanning, true);
+        ui.tick(t += 20);                                        // the scan is over: the miss, then the cycle starts
+        CHECK_EQ(g_stub.emk_cycles, 1);
+        CHECK_EQ(ui.context().em_scanning, true);               // held through the cycle
+        CHECK_EQ(ui.context().em_listen_until, 0u);
+        for (int i = 0; i < 6; i++) ui.tick(t += 20);
+        CHECK_EQ(ui.context().em_scanning, false);
+        CHECK(ui.context().em_listen_until != 0);
+        CHECK_STR(ui.context().toast.view().data(), "Listening...");
+        CHECK_EQ(cp(ui).reboot_ask(), false);
+        g_stub.emk_cycle_ok = false;
+        g_stub.scan_steps = 0;
+        settle(ui, t);
+    }
+    {   // a cable that answers: the details open when the stepped read lands
+        Ui &ui = fresh_ui();
+        uint32_t t = 100000;
+        g_stub.scan_steps = 3;
+        emk_miss_scene(ui, t, false);
+        g_stub.scan_result = true;
+        CHECK_EQ(ui.context().em_scanning, true);
+        CHECK_EQ(cp(ui).actions_mode(), true);
+        for (int i = 0; i < 5; i++) ui.tick(t += 20);
+        CHECK_EQ(ui.context().em_scanning, false);
+        CHECK_EQ(int(ui.context().em_found), 1);
+        CHECK_EQ(cp(ui).actions_mode(), false);
+        CHECK_EQ(g_stub.emk_cycles, 0);
+        g_stub.scan_steps = 0;
+        settle(ui, t);
+    }
+    {   // something else took the chip: no result, no scan mark, "Failed to read"
+        Ui &ui = fresh_ui();
+        uint32_t t = 110000;
+        g_stub.scan_steps = 50;
+        emk_miss_scene(ui, t, false);
+        const bool scanned = ui.context().em_scanned;
+        ui.tick(t += 20);
+        g_stub.scan_live = false;                                // the driver restored and dropped the read
+        ui.tick(t += 20);
+        CHECK_EQ(ui.context().em_scanning, false);
+        CHECK_EQ(ui.context().em_scanned, scanned);
+        CHECK_EQ(g_stub.emk_cycles, 0);
+        CHECK_STR(ui.context().toast.view().data(), "Failed to read");
+        g_stub.scan_steps = 0;
+        settle(ui, t);
+    }
+}
+
 // Read cable on a cable alone that misses: the retry starts, shows "Reading. Wiggle cable" with BACK as Stop, and ends on BACK,
 // on its answer, on a page change, on VBUS or inline, or by itself; a miss that did not run alone never retries.
 static Ui &retry_scene(uint32_t &t, emk_attached::Mode mode = emk_attached::Mode::Alone, int rot = 0) {
@@ -5277,6 +5339,7 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
 
 int main() {
     test_emarker_reboot_alert();
+    test_emarker_read_is_stepped();
     test_sink_twin_save_row();
     test_sink_twin_save_direct();
     test_sink_twin_save_asks_after_confirm();

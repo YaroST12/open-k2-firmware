@@ -1033,6 +1033,7 @@ private:
     void share_caps(uint32_t now_ms);
     void share_cable(uint32_t now_ms);
     void read_cable(uint32_t now_ms);      // the cable read of Read e-marker; a good read opens the chip details
+    void read_cable_done(bool ran, uint32_t done_ms);   // its result, at once or when the stepped read is over
     void retry_tick(uint32_t now_ms);      // the cable-alone retry: its stop conditions, its answer
     void retry_stop();                     // ends the retry (restore) without a word
     void read_failed(uint32_t now_ms, const char *why = K2_P("Failed to read"));
@@ -1090,6 +1091,7 @@ private:
     StrBuf<40> status_txt_;                // last status string (for tests / toast mirror)
     bool em_read_pending_ = false;         // Read e-marker started a passive listen window from Actions
     bool em_retry_ = false;                // a cable-alone miss keeps asking the cable (fusb302::cable_retry_*) until it reads or stops
+    bool em_wait_ = false;                 // Read e-marker started the stepped read: read_cable_done() when ctx.em_scanning drops
     bool reboot_ask_ = false;              // the REBOOT CHARGER alert covers the body (view_ stays what it was under it)
     Elem ask_;                             // the alert's one paint (invalidate() repaints it)
     bool id_asked_ = false;                // Identify started from this page: its progress shows in the status bar

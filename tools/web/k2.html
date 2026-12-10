@@ -3178,7 +3178,19 @@ var K2Proto = (function () {
   K2Remote.prototype.action = async function (nameOrIndex, confirm) {
     var a = typeof nameOrIndex === "number" ? nameOrIndex : ACTIONS[nameOrIndex];
     if (a === undefined) throw new RangeError("unknown action " + nameOrIndex);
-    await this.link.call(CMD.ACTION, confirm ? [a, 1] : [a], { timeoutMs: ACTION_TIMEOUT_MS });   // an e-marker scan blocks the firmware
+    await this.link.call(CMD.ACTION, confirm ? [a, 1] : [a], { timeoutMs: ACTION_TIMEOUT_MS });
+    if (a === ACTIONS.emarker) await this.emScanWait();
+  };
+  // Read cable runs stepped on the K2 (the action answers at once): wait until the session's em_scanning flag drops, so the
+  // action still ends with the read and its CC cycle over. An older firmware (no session part) blocked already.
+  K2Remote.prototype.emScanWait = async function (timeoutMs, pollMs) {
+    var deadline = Date.now() + (timeoutMs || ACTION_TIMEOUT_MS);
+    for (;;) {
+      var s = await this.stateSession();
+      if (!s || !s.flags.em_scanning) return;
+      if (Date.now() >= deadline) throw new Error("action emarker: the read still runs");
+      await new Promise(function (r) { setTimeout(r, pollMs || 50); });
+    }
   };
 
   // Every K2 Settings row (decodeSettings). settingsSet writes one row the way the K2's Settings page does and resolves

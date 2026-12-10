@@ -1317,6 +1317,21 @@ test("action: no confirm byte by default, [id, 1] when confirmed", async () => {
   assert.deepEqual([...sent[1].slice(0, 7)], [0xA5, 0x4B, 6, 2, 2, 1, 1]);
 });
 
+test("action emarker waits until the stepped read's session flag drops", async () => {
+  const scanning = [true, true, false];
+  const { link, sent } = rig((f) => {
+    if (f[2] !== 3) return [rsp(f[2], f[3], 0, [])];
+    const p = new Array(32).fill(0);
+    p[30] = scanning.shift() ? 4 : 0;   // bit 2: em_scanning
+    return [rsp(3, f[3], 0, p)];
+  });
+  const k = new P.K2Remote(link);
+  await k.action("emarker");
+  assert.deepEqual(sent.map((f) => f[2]), [6, 3, 3, 3]);
+  await k.action("pd-rescan");                    // other actions do not wait
+  assert.equal(sent.length, 5);
+});
+
 test("action surfaces the inline-guard refusal as RemoteError NEED_CONFIRM", async () => {
   const { link } = rig((f) => [rsp(6, f[3], 5)]);
   await assert.rejects(new P.K2Remote(link).action("pd-rescan"),

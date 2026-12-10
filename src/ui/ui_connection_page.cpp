@@ -576,8 +576,17 @@ void ConnectionPage::build_items() {
 void ConnectionPage::read_cable(uint32_t now_ms) {
     em_read_pending_ = false;
     const bool ran = ctx_.ui->run_action(Action::EmarkerScan, now_ms);
-    const uint32_t done_ms = ctx_.now;
-    if (ran && ctx_.ui->take_emk_ask()) {   // the miss is recorded; the CC cycle that would kill this K2 waits for the user's Go
+    if (ran && ctx_.em_scanning) {   // the stepped read goes on from the main loop: read_cable_done() when it is over
+        em_wait_ = true;
+        return;
+    }
+    read_cable_done(ran, ctx_.now);
+}
+
+void ConnectionPage::read_cable_done(bool ran, uint32_t done_ms) {
+    if (ran && ctx_.ui->em_cut()) {
+        read_failed(done_ms);
+    } else if (ran && ctx_.ui->take_emk_ask()) {   // the miss is recorded; the CC cycle that would kill this K2 waits for the user's Go
         open_reboot_ask();
     } else if (ran && ctx_.em_found) {
         held::mark_cable_probed();
@@ -2880,13 +2889,17 @@ void ConnectionPage::update(uint32_t now_ms) {
     PaintBudget *const bg = ctx_.budget;
     const pd::Link &link = ctx_.ui->link();
     if (em_retry_) retry_tick(now_ms);
+    if (em_wait_ && !ctx_.em_scanning) {
+        em_wait_ = false;
+        read_cable_done(true, ctx_.now);
+    }
     title_badge(ctx_.stale());
     if (bg && bg->more) return;
     if (reboot_ask_) {   // the alert owns the body; no pulses or wakes on the port while the user decides
         paint_reboot_ask();
         return;
     }
-    if (!em_retry_) {   // under the retry's VCONN the CC levels read as a source: no sensing, wakes or presence pulses
+    if (!em_retry_ && !ctx_.em_scanning) {   // under a read's VCONN the CC levels read as a source: no sensing, wakes or presence pulses
         sense(now_ms);
         auto_wake(now_ms);
         cable_presence(now_ms);
@@ -2906,7 +2919,7 @@ void ConnectionPage::update(uint32_t now_ms) {
     if (ts_wait_ && !twin_hw::inline_running()) twin_save_end(now_ms);
 #endif
     build_items();   // the action rows and the OK verb follow the live state
-    if (em_read_pending_ && ctx_.em_listen_until == 0) {
+    if (em_read_pending_ && ctx_.em_listen_until == 0 && !ctx_.em_scanning) {   // (the CC cycle before the window runs stepped)
         em_read_pending_ = false;
         if (ctx_.em_quiet) {   // a listen that heard nothing: only the charger's own attach query is left to catch
             read_failed(now_ms, text::conn::kReplugToRead);

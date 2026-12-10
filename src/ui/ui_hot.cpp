@@ -230,6 +230,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     ctx_.vbus_fast_mv = power::vbus_fast_mv().value_or(ctx_.pm.vbus_mv);
     if (hr_recover_.armed()) hr_recover_poll(now_ms);
     if (present_.active()) present_poll(now_ms);
+    if (em_step_ != EmStep::Off) [[unlikely]] em_poll(now_ms);   // Read cable in flight: its result before the page updates
     if (lim_comeback_scrub_ && static_cast<int32_t>(now_ms - lim_comeback_scrub_at_ms_) >= 0) {
         lim_comeback_scrub_ = false;
         limcomeback::consume();

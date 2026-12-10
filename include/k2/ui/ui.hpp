@@ -268,6 +268,9 @@ public:
     bool take_emk_ask() { const bool a = emk_ask_; emk_ask_ = false; return a; }
     // The user said Go on the REBOOT CHARGER alert: the cycle as run_action runs it (guards re-checked). False = refused.
     bool emk_reboot_go();
+    // Read cable runs stepped (fusb302::cable_scan_*, then the attached miss's CC cycle): ctx.em_scanning stays up until both are over.
+    // em_cut(): the last read ended with no result (something else took the chip).
+    bool em_cut() const { return em_cut_; }
     // The cable-alone read retry may go on: no run or other owner on the ports, not inline, no VBUS on the port.
     bool emk_retry_ok() const;
     // The retry read the cable: the bookkeeping of a VCONN read that found it (run_action's success path).
@@ -678,6 +681,12 @@ private:
     uint32_t last_update_ms_ K2_BSS_INIT(0);
     uint32_t cable_seq_seen_ K2_BSS_INIT(0);   // fusb302::cable_seq() last folded into the link state
     bool emk_ask_ K2_BSS_INIT(false);          // take_emk_ask(): the last VCONN miss wants the user's Go before the CC cycle
+    enum class EmStep : uint8_t { Off, Scan, Gap };
+    EmStep em_step_ K2_BSS_INIT(EmStep::Off);  // Read cable in flight: the stepped scan, then the CC cycle
+    bool em_cut_ K2_BSS_INIT(false);
+    [[gnu::noinline]] void em_poll(uint32_t now_ms);                                  // each tick while em_step_ is not Off
+    [[gnu::noinline]] void em_done(bool found, uint32_t start_ms, pd::EmarkerMode mode);   // the read's result into the link state
+    void em_cycle_over(uint32_t now_ms);                                                  // the CC cycle is over: the 3 s listen
     [[gnu::noinline]] bool emk_cycle_allowed_now() const;   // rescanbridge::emk_cycle_allowed on the facts of now
     [[gnu::noinline]] bool emk_ask_now() const;             // rescanbridge::emk_ask_first on the facts of now
     pd::Link link_;

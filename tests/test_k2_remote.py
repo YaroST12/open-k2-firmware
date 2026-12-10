@@ -2094,15 +2094,22 @@ class Scripts(unittest.TestCase):
             self.__dict__.update(kw)
 
     class Scripted:
-        """Replies to each request from a queue of (status) values; records timeouts asked of read()."""
-        def __init__(self, statuses):
+        """Replies to each request from a queue of (status) values; records timeouts asked of read(). A GET_STATE gets the next
+        session payload of `sessions` (em_scanning set: True), then an idle one."""
+        def __init__(self, statuses, sessions=()):
             self.statuses, self.sent, self.reads = list(statuses), [], []
             self.pending = []
+            self.sessions = list(sessions)
 
         def write(self, frame):
             self.sent.append(frame)
             st = self.statuses.pop(0) if self.statuses else 0
-            self.pending.append(rsp(frame[2], frame[3], st))
+            payload = b""
+            if frame[2] == kr.CMD_GET_STATE:
+                p = bytearray(kr.SESSION_PC_LEN)
+                p[30] = 4 if (self.sessions.pop(0) if self.sessions else False) else 0   # bit 2: em_scanning
+                payload = bytes(p)
+            self.pending.append(rsp(frame[2], frame[3], st, payload))
 
         def read(self, timeout_ms):
             self.reads.append(timeout_ms)
@@ -2132,6 +2139,23 @@ class Scripts(unittest.TestCase):
         kr.cmd_action(link, self.Args())
         self.assertEqual(link.timeout_s, 1.0)         # restored afterwards
         self.assertGreater(kr.ACTION_TIMEOUT_S, 5.0)
+
+    def test_action_emarker_waits_for_the_stepped_read(self):
+        """The K2 answers Read cable at once and runs it from its main loop: the action ends when em_scanning drops."""
+        t = self.Scripted([], sessions=[True, True, False])
+        link = kr.RemoteLink(t, timeout_s=1.0)
+        kr.cmd_action(link, self.Args(name="emarker"))
+        self.assertEqual([f[2] for f in t.sent], [kr.CMD_ACTION] + [kr.CMD_GET_STATE] * 3)
+        naps = []
+        t = self.Scripted([], sessions=[True] * 100)
+        link = kr.RemoteLink(t, timeout_s=1.0)
+        clock = iter(range(0, 1000, 1))
+        with self.assertRaises(kr.RemoteTimeout):
+            kr._wait_em_scan(link, timeout_s=5, sleep=naps.append, clock=lambda: next(clock))
+        t = self.Scripted([])
+        link = kr.RemoteLink(t, timeout_s=1.0)
+        kr.cmd_action(link, self.Args(name="pd-rescan"))   # other actions do not wait
+        self.assertEqual([f[2] for f in t.sent], [kr.CMD_ACTION])
 
     def test_action_confirm_is_live_for_fc_scan(self):
         """fc-scan raises VBUS and drives D+/D-: the firmware wants the confirm byte, so --confirm must reach the wire."""

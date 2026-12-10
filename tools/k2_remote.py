@@ -3013,7 +3013,7 @@ def _charger_test_export(link, a):
 
 BUSY_POLL_S = 0.02      # retry step while the firmware still plays the previous virtual press
 BUSY_MARGIN_S = 0.5     # grace on top of the press time the previous request may have asked for
-ACTION_TIMEOUT_S = 15.0  # an e-marker scan blocks the firmware well past the 1 s default
+ACTION_TIMEOUT_S = 15.0  # an action's answer (an old firmware blocked in its e-marker scan) and the stepped read's wait
 
 
 def cmd_press(link, a, sleep=time.sleep):
@@ -5951,12 +5951,27 @@ def diagnose_text(r):
     return "\n".join(rows)
 
 
+def _wait_em_scan(link, timeout_s=ACTION_TIMEOUT_S, poll_s=0.05, sleep=time.sleep, clock=time.monotonic):
+    """Read cable runs stepped on the K2 (the action answers at once): wait until the session's em_scanning flag drops, so
+    `action emarker` still ends with the read and its CC cycle over. An older firmware (no session part) blocked already."""
+    deadline = clock() + timeout_s
+    while True:
+        s = _state_part(link, 1, decode_session)
+        if s is None or not s["flags"]["em_scanning"]:
+            return
+        if clock() >= deadline:
+            raise RemoteTimeout(f"action emarker: the read still runs after {timeout_s:.0f} s")
+        sleep(poll_s)
+
+
 def cmd_action(link, a):
     saved, link.timeout_s = link.timeout_s, max(link.timeout_s, ACTION_TIMEOUT_S)
     try:
         p = link.call(CMD_ACTION, bytes([ACTIONS[a.name], 1 if getattr(a, "confirm", False) else 0])).payload
     finally:
         link.timeout_s = saved
+    if a.name == "emarker":
+        _wait_em_scan(link)
     if a.name == "link-reset" and p:
         return {"action": a.name, "result": _name_of(LINK_RESET_RESULTS, p[0])}
     if a.name == "epr-read" and p:

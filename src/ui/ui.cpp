@@ -1434,6 +1434,7 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         break;
     }
     case Action::EmarkerScan: {
+        if (em_step_ != EmStep::Off) return false;   // a read (or its CC cycle) in flight
         // The method follows the link: nothing supplies VBUS, or the K2 itself owns Rd without an inline sink
         // = inject VCONN on the idle CC and ask the cable (keeping Rd when attached); inline or passive observer
         // = listen only. The active Vconn method is refused inline by the driver.
@@ -1448,46 +1449,19 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
         ctx_.em_scanning = true;
         ctx_.em_listen_until = 0;
         emk_ask_ = false;
+        em_cut_ = false;
         ctx_.em_found = false;
         ctx_.em_quiet = false;
         refresh_action_views(now_ms);
-        // The VCONN scan also reads the cable's SVIDs and modes (and SOP'' on an active one); a sniff only reports.
-        bool found = mode == pd::EmarkerMode::Vconn ? fusb302::cable_scan_full(false) : fusb302::read_emarker(false, mode);
-        const std::uint32_t t_after = systick::millis();
-        const std::uint32_t done_ms = t_after > now_ms ? t_after : now_ms;
-        ctx_.now = done_ms;
-        // A sniff only reports what the engine still holds. After a cable swap that is the OLD cable's
-        // data: it is not a scan, so it must not clear the stale flag (a new cable_seq does, in tick()).
-        if (found && mode == pd::EmarkerMode::Sniff && link_.cable_stale() && fusb302::cable_seq() == cable_seq_seen_) {
-            K2LOG("[UI] e-marker sniff: held data belongs to the previous cable, waiting for the new one\n");
-            found = false;
+        // The VCONN scan also reads the cable's SVIDs and modes (and SOP'' on an active one); a sniff only reports. The VCONN scan
+        // steps from the driver's service tick (it held the main loop ~684 ms, 2026-12-10): em_poll() lands its result.
+        if (mode == pd::EmarkerMode::Vconn && fusb302::cable_scan_start(true)) {
+            em_step_ = EmStep::Scan;
+            em_poll(now_ms);
+            break;
         }
-        ctx_.em_scanning = false;
-        if (mode == pd::EmarkerMode::Vconn && (link_.inline_mode() || fusb302::ra_active())) {
-            // refused by the driver (an inline K2 never transmits; the Ra mode blocks VCONN): no scan ran, so no scan mark
-            // and no listen window either
-        } else if (found || mode == pd::EmarkerMode::Vconn) {   // a listen that heard nothing is not a scan
-            ctx_.em_found = found;
-            ctx_.em_scanned = true;
-            link_.emarker_scanned(done_ms, found);   // a miss leaves the older read shown, stale
-            cable_seq_seen_ = fusb302::cable_seq();
-            if (mode == pd::EmarkerMode::Vconn && found) {
-                held::poll(done_ms, link_.inline_mode());
-                held::mark_cable_probed();
-            } else if (mode == pd::EmarkerMode::Vconn) {
-                // The VCONN miss: cycle CC so the source re-queries SOP' on attach. A K2 on the charger's VBUS dies in the cycle,
-                // so it asks first (the Connection page's REBOOT CHARGER alert).
-                if (emk_ask_now()) {
-                    emk_ask_ = true;
-                } else if (emk_reboot_go()) {
-                    break;
-                }
-            }
-        } else {   // sniff, nothing decoded yet: keep listening for the source's own query
-            ctx_.em_listen_until = done_ms + kListenWindowMs;
-            K2LOG("[UI] e-marker sniff: nothing yet, listening 5 s\n");
-        }
-        refresh_action_views(done_ms);
+        // A refused VCONN read (inline, the Ra mode) or a sniff: no scan ran, the result is here now.
+        em_done(mode == pd::EmarkerMode::Sniff && fusb302::read_emarker(false, mode), now_ms, mode);
         break;
     }
     case Action::Identify:
@@ -1834,11 +1808,80 @@ bool Ui::emk_ask_now() const { return rescanbridge::emk_ask_first(emk_facts(link
 
 bool Ui::emk_reboot_go() {
     if (!emk_cycle_allowed_now() || !rescan::emarker_cycle()) return false;   // a self-powered K2 dies inside the cycle
-    ctx_.em_scanning = false;
-    ctx_.em_listen_until = systick::millis() + 3000;
-    ctx_.now = systick::millis();
-    refresh_action_views(ctx_.now);
+    if (fusb302::cable_gap_running()) {   // the cycle runs from the driver's tick: the read stays "scanning" through it
+        ctx_.em_scanning = true;
+        em_step_ = EmStep::Gap;
+        refresh_action_views(systick::millis());
+        return true;
+    }
+    em_cycle_over(systick::millis());   // the blocking cycle (a pinned Rd) is over already
     return true;
+}
+
+void Ui::em_cycle_over(uint32_t now_ms) {
+    ctx_.em_scanning = false;
+    ctx_.em_listen_until = now_ms + 3000;
+    ctx_.now = now_ms;
+    refresh_action_views(now_ms);
+}
+
+// Each tick while Read cable is in flight (and once right after its start).
+void Ui::em_poll(uint32_t now_ms) {
+    if (em_step_ == EmStep::Gap) {
+        if (fusb302::cable_gap_running()) return;
+        em_step_ = EmStep::Off;
+        em_cycle_over(now_ms);
+        return;
+    }
+    const emk_scan::State st = fusb302::cable_scan_poll();
+    if (st == emk_scan::State::Running) return;
+    em_step_ = EmStep::Off;
+    if (st == emk_scan::State::Off) {   // something else took the chip (the driver logged who): no result, no scan mark
+        K2LOG("[UI] e-marker read cut short: no result\n");
+        em_cut_ = true;
+        ctx_.em_scanning = false;
+        refresh_action_views(now_ms);
+        return;
+    }
+    em_done(fusb302::cable_scan_finish(), now_ms, pd::EmarkerMode::Vconn);
+}
+
+void Ui::em_done(bool found, uint32_t now_ms, pd::EmarkerMode mode) {
+    const std::uint32_t t_after = systick::millis();
+    const std::uint32_t done_ms = t_after > now_ms ? t_after : now_ms;
+    ctx_.now = done_ms;
+    // A sniff only reports what the engine still holds. After a cable swap that is the OLD cable's
+    // data: it is not a scan, so it must not clear the stale flag (a new cable_seq does, in tick()).
+    if (found && mode == pd::EmarkerMode::Sniff && link_.cable_stale() && fusb302::cable_seq() == cable_seq_seen_) {
+        K2LOG("[UI] e-marker sniff: held data belongs to the previous cable, waiting for the new one\n");
+        found = false;
+    }
+    ctx_.em_scanning = false;
+    if (mode == pd::EmarkerMode::Vconn && (link_.inline_mode() || fusb302::ra_active())) {
+        // refused by the driver (an inline K2 never transmits; the Ra mode blocks VCONN): no scan ran, so no scan mark
+        // and no listen window either
+    } else if (found || mode == pd::EmarkerMode::Vconn) {   // a listen that heard nothing is not a scan
+        ctx_.em_found = found;
+        ctx_.em_scanned = true;
+        link_.emarker_scanned(done_ms, found);   // a miss leaves the older read shown, stale
+        cable_seq_seen_ = fusb302::cable_seq();
+        if (mode == pd::EmarkerMode::Vconn && found) {
+            held::poll(done_ms, link_.inline_mode());
+            held::mark_cable_probed();
+        } else if (mode == pd::EmarkerMode::Vconn) {
+            // The VCONN miss: cycle CC so the source re-queries SOP' on attach. A K2 on the charger's VBUS dies in the cycle,
+            // so it asks first (the Connection page's REBOOT CHARGER alert).
+            if (emk_ask_now()) {
+                emk_ask_ = true;
+            } else if (emk_reboot_go()) {
+                return;
+            }
+        }
+    } else {   // sniff, nothing decoded yet: keep listening for the source's own query
+        ctx_.em_listen_until = done_ms + kListenWindowMs;
+        K2LOG("[UI] e-marker sniff: nothing yet, listening 5 s\n");
+    }
+    refresh_action_views(done_ms);
 }
 
 bool Ui::emk_retry_ok() const {

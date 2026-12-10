@@ -421,6 +421,32 @@ bool cable_scan_full(bool confirmed) {
     g_stub.full_scans++;
     return read_emarker(confirmed, pd::EmarkerMode::Vconn);
 }
+bool cable_scan_start(bool full) {
+    if (full) g_stub.full_scans++;
+    g_stub.scans++;
+    g_stub.scan_confirmed = false;
+    g_stub.last_scan_mode = pd::EmarkerMode::Vconn;
+    if (g_stub.on_scan) g_stub.on_scan();
+    g_stub.scan_live = true;
+    g_stub.scan_left = g_stub.scan_steps;
+    return true;
+}
+emk_scan::State cable_scan_poll() {
+    if (!g_stub.scan_live) return emk_scan::State::Off;
+    if (g_stub.scan_left > 0) { g_stub.scan_left--; return emk_scan::State::Running; }
+    return emk_scan::State::Done;
+}
+bool cable_scan_finish() {
+    if (!g_stub.scan_live) return false;
+    g_stub.scan_live = false;
+    return g_stub.scan_result;
+}
+bool cable_gap_start(std::uint32_t) { return false; }
+bool cable_gap_running() {
+    if (g_stub.gap_left <= 0) return false;
+    g_stub.gap_left--;
+    return true;
+}
 const cable_full::Full& cable_extra() { return g_stub.cable_full; }
 bool cable_retry_start() {
     g_stub.retry_starts++;

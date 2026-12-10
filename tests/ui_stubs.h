@@ -196,6 +196,11 @@ struct StubState {
     k2::pd::EmarkerMode last_scan_mode = k2::pd::EmarkerMode::Vconn;
     bool scan_result = true;           // what read_emarker() returns
     void (*on_scan)() = nullptr;   // called inside read_emarker: lets a test capture the scanning screen
+    // The stepped read (cable_scan_start/poll/finish): polls that read Running before Done (0: done at the first poll, the
+    // synchronous path), whether one is in flight, and cable_gap_running() answers left (true) for the CC cycle.
+    int scan_steps = 0, scan_left = 0;
+    bool scan_live = false;
+    int gap_left = 0;
     std::uint32_t session = 1;         // fusb302::session()
     std::uint32_t cable_seq = 0;       // fusb302::cable_seq()
     k2::power::Metrics pm{};
