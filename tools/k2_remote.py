@@ -1808,6 +1808,8 @@ def cmd_pd_reread(link, a, sleep=time.sleep, clock=time.monotonic):
     Without a contract the firmware presents Rd and requests PDO 1 first (the attach phase)."""
     if getattr(a, "abort", False):
         return decode_reread(link.call(CMD_PD_REREAD, bytes([2])).payload)
+    if getattr(a, "status", False):   # read only: the last run and the Ra mode (flags bit 3), nothing changed
+        return decode_reread(link.call(CMD_PD_REREAD, bytes([0])).payload)
     mask = getattr(a, "mask", None)
     mask = REREAD_DEFAULT_MASK if mask is None else mask
     mode = getattr(a, "sink_cap_ext", None)
@@ -7353,6 +7355,7 @@ def build_parser():
                          "Held until detach, --abort, --ra off or a reboot; refused inline with a sink, with a contract or "
                          "while another run is active. Stays on for a charger test START too")
     sr.add_argument("--no-run", action="store_true", help="with --ra on, --pin or --line: only set the mode, start no run")
+    sr.add_argument("--status", action="store_true", help="read only: the last run's outcome and whether the Ra mode is on (ra)")
     sr.add_argument("--pin", type=int, choices=(0, 1, 2), default=None,
                     help="lab: pin the Rd on CC1 or CC2 (0 = release) the way a key-mode boot does, mark included, so a HID-powered "
                          "K2 acts like a charger-powered one and a warm reset (reboot) inherits the pin; refused inline. Use with --no-run")
