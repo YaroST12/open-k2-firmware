@@ -4,8 +4,8 @@
 - Handover: fell back after 1.5 s
 
 - PD: ✓ up to 20 V
-- AFC: ✓ up to 9 V, ✗ 12 V (no response)
-- SCP: ✗ no power monitor
-- QC2: skipped, not advertised
 - PPS 3.3-11V: ✓ whole range
 - PPS 3.3-21V: ✗ at 15 V, reached 13 V
+- SCP: ✗ no power monitor
+- AFC: ✓ up to 9 V, ✗ 12 V (no response)
+- QC2: skipped, not advertised

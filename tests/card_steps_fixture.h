@@ -101,4 +101,27 @@ inline std::vector<ct::Step> worst() {
                        0x80000000u + i % 15, 10230, true, true, uint8_t(200 + i % 50), 7));
     return v;
 }
+
+// A full Deep run styled after the UGREEN Nexode 65 W (card 13, 2026-12-10; its card holds no steps, so the verdicts are synthetic):
+// every family in run order: FCP, SCP, AFC, VOOC and VIVO skipped (PD active), PD 5/9/15/20 V, EPR not offered, PPS 5-11 V 4.5 A and
+// 5-21 V 3 A, SPR AVS 9-20 V 3.25 A, the Xiaomi chain (finished, no new mode), QC2, QC2 Class B (Class A only), QC3, QC3 Class B,
+// QC3+ (no QC3+), UFCS. The finished grid reads it PD first (user, 2026-12-10).
+inline std::vector<ct::Step> ugreen_deep(uint8_t mi_code) {
+    constexpr uint32_t kF5 = fixed(5000, 3000), kF9 = fixed(9000, 3000), kF15 = fixed(15000, 3000), kF20 = fixed(20000, 3250);
+    constexpr uint32_t kPps11 = pps(5000, 11000, 4500), kPps21 = pps(5000, 21000, 3000), kAvs = 0xE0000000u | 325u;
+    auto ok = [](A a, unsigned mv, uint8_t pos = 0, uint32_t pdo = 0) { return st(a, ct::group(a), pos, mv, V::Pass, mv, R::None, pdo); };
+    auto skip = [](A a, unsigned mv, R why) { return st(a, ct::group(a), 0, mv, V::Skip, 0, why); };
+    ct::Step mi = st(A::Pd3Fixed, G::Pd, 0, 0, V::Pass, 0, R::MiChain, 0, 0, false, false, mi_code);
+    mi.hunt = true;
+    return {ok(A::Fcp, 5000), ok(A::Fcp, 9000), ok(A::Fcp, 12000), ok(A::Scp, 5000), ok(A::Scp, 10000), ok(A::Scp, 12000),
+            ok(A::Afc, 9000), ok(A::Afc, 12000), skip(A::Vooc, 5000, R::PdActive), skip(A::Vivo, 5000, R::PdActive),
+            ok(A::Pd3Fixed, 5000, 1, kF5), ok(A::Pd3Fixed, 9000, 2, kF9), ok(A::Pd3Fixed, 15000, 3, kF15), ok(A::Pd3Fixed, 20000, 4, kF20),
+            skip(A::Epr, 0, R::NoOffer),
+            ok(A::Pps, 5000, 5, kPps11), ok(A::Pps, 11000, 5, kPps11), ok(A::Pps, 5000, 6, kPps21), ok(A::Pps, 21000, 6, kPps21),
+            ok(A::SprAvs, 9000, 7, kAvs), ok(A::SprAvs, 20000, 7, kAvs), mi,
+            ok(A::Qc2, 5000), ok(A::Qc2, 9000), ok(A::Qc2, 12000), skip(A::Qc2ClassB, 20000, R::ClassAOnly),
+            ok(A::Qc3, 5000), ok(A::Qc3, 9000), ok(A::Qc3, 12000),
+            ok(A::Qc3ClassB, 5000), ok(A::Qc3ClassB, 12000), skip(A::Qc3ClassB, 20000, R::ClassAOnly),
+            ok(A::Qc3Plus, 5000), skip(A::Qc3Plus, 9000, R::NoQc3Plus), ok(A::Ufcs, 5000), ok(A::Ufcs, 8000), ok(A::Ufcs, 11000)};
+}
 }  // namespace stepsfx

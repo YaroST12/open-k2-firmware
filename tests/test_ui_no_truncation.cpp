@@ -994,17 +994,10 @@ void test_card_screens() {
                         const rc::QcLabel kind = rc::qc_label(d);
                         if (kind == rc::QcLabel::None) continue;
                         ++labelled;
-                        char why[48];
-                        rc::qc_label_justification(d, why, sizeof why, true);   // the Results row's words (build_grid)
-                        char scp[24] = {};
-                        rc::scp_note(d, scp, sizeof scp);
-                        rl::OemNotes oem;
+                        rl::OemNotes oem;   // the Results' facts at their widest (no QC / OEM / OPPO / SCP rows since 2026-12-10)
                         oem.headers = false;
-                        oem.qc_label = rc::qc_label_name(kind);
-                        oem.qc_why = why;
-                        oem.vendor = "Lenovo";
-                        oem.oppo_svid = true;
-                        oem.scp_cap = scp + 8;
+                        oem.rebalanced = 255;
+                        oem.svooc_cap = "<=36.0V 51.1A 1840W aborted";
                         rl::Layout l;
                         rl::build(l, {}, oem);
                         CHECK_EQ(int(l.cuts), 0);   // no label or word was shortened to fit its field

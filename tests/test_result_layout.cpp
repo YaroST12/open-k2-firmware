@@ -1426,7 +1426,7 @@ static void test_chips_carry_their_level() {
 }
 static void test_absent_protocols_fold_into_one_row() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);
-    CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "FCP UFCS");   // the words follow the plan's order (here: the fixture's)
+    CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "UFCS FCP");   // the words follow the display order (QC, UFCS, then the vendor modes)
     CHECK_EQ(int(find(l, "No reply")->label_tone), int(rl::Tone::Dim));
     CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");
     CHECK_EQ(int(find(l, "Skipped")->label_tone), int(rl::Tone::Caution));
@@ -1560,8 +1560,14 @@ static void test_note_row_is_appended_as_plain_words() {
     CHECK_EQ(full.row_count, rl::kMaxRows);
     CHECK_EQ(full.token_count, rl::kMaxTokens);
 }
-// The results tab is split into sections in the default run order: Huawei, Samsung, OPPO, Xiaomi, OEM / PD (label
-// facts), USB PD (CC protocols), QC/UFCS (standard D+/D-).
+// The finished results are split into sections in display order (user, 2026-12-10), not the run order: USB PD, QC/UFCS, then the
+// vendor modes Huawei, Samsung, Xiaomi, OPPO.
+// Row labels in layout order, "*" for a section header ("Xiaomi" -> "*Xiaomi"), to compare whole layouts at once.
+static std::string row_order(const rl::Layout& l) {
+    std::string out;
+    for (size_t i = 0; i < l.row_count; ++i) { if (i) out += ","; if (l.rows[i].header) out += "*"; out += l.rows[i].label; }
+    return out;
+}
 static std::vector<ct::Step> every_family() {
     std::vector<ct::Step> s;
     s.push_back(step(A::Fcp, 9000, V::Pass));
@@ -1569,39 +1575,33 @@ static std::vector<ct::Step> every_family() {
     s.push_back(step(A::Vooc, 5000, V::Pass));
     s.push_back(step(A::Pd3Fixed, 5000, V::Pass, 1, 167874860u));
     s.push_back(step(A::Qc2, 9000, V::Pass));
-    return s;   // the default run order: the layout keeps the plan's order and cuts a section wherever the family changes
+    return s;   // the default run order: the D+/D- vendor modes run before PD
 }
 static void test_results_split_into_sections() {
     rl::Layout l; rl::build(l, every_family());
-    CHECK_EQ(l.rows[0].header, true);
-    CHECK_STR(l.rows[0].label, "Huawei");
-    const size_t samsung = row_of(l, "Samsung"), oppo = row_of(l, "OPPO"), pd = row_of(l, "USB PD"), qc = row_of(l, "QC/UFCS");
-    CHECK_EQ(l.rows[samsung].header && l.rows[oppo].header && l.rows[pd].header && l.rows[qc].header, true);
-    CHECK_EQ(row_of(l, "FCP") < samsung, true);
-    CHECK_EQ(samsung < row_of(l, "AFC"), true);
-    CHECK_EQ(row_of(l, "AFC") < oppo, true);
-    CHECK_EQ(oppo < row_of(l, "VOOC"), true);
-    CHECK_EQ(row_of(l, "VOOC") < pd, true);
-    CHECK_EQ(pd < row_of(l, "PD"), true);
-    CHECK_EQ(row_of(l, "PD") < qc, true);
-    CHECK_EQ(qc < row_of(l, "QC2"), true);
+    CHECK_STR(row_order(l).c_str(), "*USB PD,PD,*QC/UFCS,QC2,*Huawei,FCP,*Samsung,AFC,*OPPO,VOOC");
+    // The Running grid (no fold) keeps the plan's order: its live row never jumps.
+    rl::OemNotes run; run.fold = false; run.headers = false;
+    rl::build(l, every_family(), run);
+    CHECK_STR(row_order(l).c_str(), "FCP,AFC,VOOC,PD,QC2");
     CHECK_EQ(find(l, "OEM / PD") == nullptr, true);       // no notes -> no OEM / PD section
     CHECK_EQ(find(l, "Xiaomi") == nullptr, true);         // no Mi auth and no Xiaomi row -> no Xiaomi section
 }
-static void test_oem_notes_get_their_own_section_between_xiaomi_and_usb_pd() {
-    rl::Layout l; rl::build(l, baseus(), {"QC5", "VID 05C6", "Lenovo", true});
-    const size_t xiaomi = row_of(l, "Xiaomi");
-    CHECK_EQ(l.rows[xiaomi].header, true);
-    CHECK_STR(l.rows[xiaomi + 1].label, "Mi Turbo");
-    CHECK_STR(chips(l, xiaomi + 1).c_str(), "auth ok");
+// The finished grid puts the facts after every unit row (display order, user 2026-12-10), before the folded rows. Only a result
+// or a caution about the run stays (user, 2026-12-10): SOURCE rebalanced and the SV cap.
+static void test_oem_notes_get_their_own_section_after_the_units() {
+    rl::OemNotes n;
+    n.rebalanced = 2; n.svooc_cap = "6.3A";
+    rl::Layout l; rl::build(l, baseus(), n);
     const size_t oem = row_of(l, "OEM / PD");
     CHECK_EQ(l.rows[oem].header, true);
-    CHECK_EQ(xiaomi < oem, true);
-    CHECK_EQ(oem < row_of(l, "USB PD"), true);
-    CHECK_STR(l.rows[oem + 1].label, "QC5");
-    CHECK_STR(chips(l, oem + 1).c_str(), "VID 05C6");
-    CHECK_STR(l.rows[oem + 2].label, "OEM");
-    CHECK_STR(chips(l, oem + 2).c_str(), "Lenovo");
+    CHECK_EQ(row_of(l, "PD") < oem, true);
+    CHECK_EQ(oem < row_of(l, "No reply"), true);
+    CHECK_STR(l.rows[oem + 1].label, "SOURCE");
+    CHECK_STR(chips(l, oem + 1).c_str(), "rebalanced 2x");
+    CHECK_STR(l.rows[oem + 2].label, "SV cap");
+    CHECK_STR(chips(l, oem + 2).c_str(), "6.3A");
+    CHECK_EQ(find(l, "Xiaomi") == nullptr, true);   // no Mi Turbo fact any more
 }
 static void test_empty_sections_are_omitted() {
     std::vector<ct::Step> legacy_only{step(A::Qc2, 5000, V::Pass)};
@@ -1641,59 +1641,6 @@ static void test_section_of_and_vendor_names() {
     CHECK_EQ(int(rl::section_of(A::Qc2)), int(rl::Section::Qc));
     CHECK_EQ(int(rl::section_of(A::Qc3ClassB)), int(rl::Section::Qc));
     CHECK_EQ(int(rl::section_of(A::Ufcs)), int(rl::Section::Qc));
-    CHECK_STR(rl::vendor_oem_name(0x17EF), "Lenovo");
-    CHECK_STR(rl::vendor_oem_name(0x03F0), "HP");
-    CHECK_STR(rl::vendor_oem_name(0x2717), "Xiaomi");
-    CHECK_STR(rl::vendor_oem_name(0x2B01), "Xiaomi");
-    CHECK_EQ(rl::vendor_oem_name(0x1234), nullptr);
-}
-// The OPPO SVID note is a passive fact row of the OEM section, on its own: it opens the section by itself and names no
-// protocol result.
-static void test_oppo_svid_note_row() {
-    rl::Layout none;
-    rl::build(none, baseus());
-    CHECK_EQ(find(none, "OPPO") == nullptr, true);
-    rl::OemNotes notes;
-    notes.oppo_svid = true;
-    rl::Layout l;
-    rl::build(l, baseus(), notes);
-    const rl::Row* r = find(l, "OPPO");
-    CHECK_EQ(r != nullptr, true);
-    CHECK_STR(chips(l, row_of(l, "OPPO")).c_str(), "SVID 0x22D9");
-    CHECK_EQ(int(r->algorithm), int(A::Count));
-    // Beside a QC label it shares the OEM section: one header, both rows.
-    notes.qc_label = "QC5";
-    rl::Layout both;
-    rl::build(both, baseus(), notes);
-    CHECK_EQ(find(both, "QC5") != nullptr && find(both, "OPPO") != nullptr, true);
-    // The no-header grid keeps the row.
-    notes.headers = false;
-    rl::Layout dense;
-    rl::build(dense, baseus(), notes);
-    CHECK_EQ(find(dense, "OPPO") != nullptr, true);
-}
-// The adapter's SCP readout is a passive fact row of the same section (the words of report_card::scp_note after its label); it
-// opens the section by itself.
-static void test_scp_capability_note_row() {
-    rl::Layout none;
-    rl::build(none, baseus());
-    CHECK_EQ(find(none, "SCP cap") == nullptr, true);
-    rl::OemNotes notes;
-    notes.scp_cap = "20V 6A";
-    rl::Layout l;
-    rl::build(l, baseus(), notes);
-    const rl::Row* r = find(l, "SCP cap");
-    CHECK_EQ(r != nullptr, true);
-    CHECK_STR(chips(l, row_of(l, "SCP cap")).c_str(), "20V 6A");
-    CHECK_EQ(int(r->algorithm), int(A::Count));
-    notes.oppo_svid = true;
-    rl::Layout both;
-    rl::build(both, baseus(), notes);
-    CHECK_EQ(find(both, "SCP cap") != nullptr && find(both, "OPPO") != nullptr, true);
-    notes.headers = false;
-    rl::Layout dense;
-    rl::build(dense, baseus(), notes);
-    CHECK_EQ(find(dense, "SCP cap") != nullptr, true);
 }
 // The SuperVOOC ceiling stage's result is a passive fact row of the same section: the highest 0x86 ask the session went on
 // under ("<=11.0V 10.9A 120W", the charger's accepted ceiling, never a drawn current), the words of svooc_ceiling::format_row.
@@ -1730,77 +1677,15 @@ static void test_svooc_ceiling_note_row() {
         CHECK_EQ(v.cuts, 0u);
     }
     CHECK_EQ(int(r->algorithm), int(A::Count));
-    notes.scp_cap = "20V 6A";
-    rl::Layout both;
-    rl::build(both, baseus(), notes);
-    CHECK_EQ(find(both, "SV cap") != nullptr && find(both, "SCP cap") != nullptr, true);
     notes.headers = false;
     rl::Layout dense;
     rl::build(dense, baseus(), notes);
     CHECK_EQ(find(dense, "SV cap") != nullptr, true);
     CHECK_EQ(dense.cuts, 0u);
 }
-// The OPPO test is a passive fact row of the same section: one word ("no auth"); the ceiling keeps its own "SV cap" row and the
-// SVID row ("OPPO SVID ...") may stand beside it. Nothing is cut.
-static void test_oppo_cable_note_row() {
-    rl::OemNotes n;
-    n.oppo_cable = "no auth";
-    n.svooc_cap = "<=11.0V 10.9A 120W";
-    rl::Layout l;
-    rl::build(l, baseus(), n);
-    CHECK_STR(chips(l, row_of(l, "OPPO")).c_str(), "no auth");
-    CHECK_EQ(find(l, "SV cap") != nullptr, true);
-    CHECK_EQ(l.cuts, 0u);
-    n.oppo_svid = true;
-    n.vooc_ident = "0xAC";
-    rl::Layout w;
-    rl::build(w, baseus(), n);
-    CHECK_EQ(find(w, "VOOC id") == nullptr, true);
-    CHECK_EQ(w.cuts, 0u);
-    n.headers = false;
-    rl::Layout dense;
-    rl::build(dense, baseus(), n);
-    CHECK_EQ(dense.cuts, 0u);
-    rl::OemNotes none;
-    rl::Layout nothing;
-    rl::build(nothing, baseus(), none);
-    CHECK_EQ(find(nothing, "OPPO") == nullptr, true);
-}
-// A passive label longer than the 8-character row label and the 15-character token is split into words, never cut
-// (2026-11-08: "Samsung" read "via PPS 5-2" on the K2). The first word is the row label; the rest wraps in the grid.
-static void test_long_passive_labels_split_into_words_and_never_cut() {
-    auto row_for = [&](const char* name, const char* why, rl::Layout& l, const char* label) {
-        rl::OemNotes notes;
-        notes.qc_label = name;
-        notes.qc_why = why;
-        rl::build(l, baseus(), notes);
-        CHECK_EQ(int(l.cuts), 0);
-        CHECK_EQ(find(l, label) != nullptr, true);
-        return chips(l, row_of(l, label));
-    };
-    rl::Layout a, b, c, d;
-    CHECK_STR(row_for("Samsung SFC 2.0", "via PPS 5-20V 5A", a, "Samsung").c_str(), "SFC 2.0 via PPS 5-20V 5A");
-    CHECK_STR(row_for("Samsung SFC 3.0", "via PPS 3.3-21V 6.25A", b, "Samsung").c_str(), "SFC 3.0 via PPS 3.3-21V 6.25A");
-    CHECK_STR(row_for("Moto TurboPower", "via PPS 5-20V 6.25A", c, "Moto").c_str(), "TurboPower via PPS 5-20V 6.25A");
-    CHECK_STR(row_for("QC4+", "Qualcomm VID, PPS 3.3-21V", d, "QC4+").c_str(), "Qualcomm VID, PPS 3.3-21V");
-    // Each token holds whole words (a range stays with its current: "5-20V 5A" is one token) and every token is within 15.
-    const rl::Row& r = a.rows[row_of(a, "Samsung")];
-    CHECK_EQ(int(r.count), 3);   // "SFC 2.0" | "via PPS" | "5-20V 5A"
-    CHECK_STR(a.tokens[r.first + 1].text, "via PPS");
-    CHECK_STR(a.tokens[r.first + 2].text, "5-20V 5A");
-    // A word that cannot fit a field is counted, not silently shortened.
-    rl::OemNotes bad;
-    bad.qc_label = "Overlong-label x";
-    rl::Layout e;
-    rl::build(e, baseus(), bad);
-    CHECK_EQ(int(e.cuts) > 0, true);
-    bad.qc_label = "QC5";
-    bad.qc_why = "via-a-word-of-twenty-chars";
-    rl::build(e, baseus(), bad);
-    CHECK_EQ(int(e.cuts) > 0, true);
-}
 static void test_wrap_emits_each_header_as_its_own_line() {
-    rl::Layout l; rl::build(l, baseus(), {"QC5", "VID 05C6", nullptr, false});
+    rl::OemNotes notes; notes.rebalanced = 1;
+    rl::Layout l; rl::build(l, baseus(), notes);
     std::array<rl::Line, rl::kMaxLines> lines;
     const size_t n = rl::wrap(l, {}, lines);
     unsigned headers = 0;
@@ -1835,12 +1720,6 @@ static ct::Step mi_mode(A a, unsigned mv, unsigned ma, V v, unsigned pos, uint32
     ct::Step h = step(a, mv, v, pos, pdo); h.hunt = true; h.ma = uint16_t(ma);
     return h;
 }
-// Row labels in layout order, "*" for a section header ("Xiaomi" -> "*Xiaomi"), to compare whole layouts at once.
-static std::string row_order(const rl::Layout& l) {
-    std::string out;
-    for (size_t i = 0; i < l.row_count; ++i) { if (i) out += ","; if (l.rows[i].header) out += "*"; out += l.rows[i].label; }
-    return out;
-}
 // The Xiaomi unit is one row ("Xiaomi", Row::probe) in the Xiaomi section: one chip per mode the chain unlocked by the watts of the level the row asked ("55W", never the advertised list of the PD rows), which stay out of the USB PD chips.
 static void test_the_xiaomi_unit_is_one_row_in_its_section() {
     auto s = baseus();
@@ -1862,22 +1741,20 @@ static void test_the_xiaomi_unit_is_one_row_in_its_section() {
     CHECK_STR(sweep_chips(l, 6).c_str(), "5-11V 5A");
     CHECK_STR(sweep_chips(l, 7).c_str(), "5-21V 3.2A");
 }
-// The rows follow the step list: the chain row closes the Pd unit, so the Xiaomi row stands after the PD rows and before the next
-// unit. With the row in hand the "Mi Turbo" auth fact is not repeated (the "auth" chip says it).
+// The Xiaomi row stands among the vendor modes (display order). The Mi auth is no fact row of its own (user, 2026-12-10).
 static void test_the_xiaomi_row_stands_where_the_plan_runs_it() {
     std::vector<ct::Step> t{step(A::Pd3Fixed, 5000, V::Pass, 1, 167874860u), step(A::Pps, 11000, V::Pass, 6, 3235656292u),
                             mi_chain(V::Pass, k2::mi_unlock::kCodeVerified), mi_mode(A::Pps, 11000, 5000, V::Pass, 6, 3235656292u),
                             step(A::Qc2, 9000, V::Pass)};
-    rl::OemNotes notes; notes.mi_auth = true;
+    rl::OemNotes notes;
     rl::Layout l; rl::build(l, t, notes);
-    CHECK_STR(row_order(l).c_str(), "*USB PD,PD,*Xiaomi,Xiaomi,*QC/UFCS,QC2");
-    rl::OemNotes dense; dense.headers = false; dense.mi_auth = true;
+    CHECK_STR(row_order(l).c_str(), "*USB PD,PD,*QC/UFCS,QC2,*Xiaomi,Xiaomi");   // display order: Xiaomi among the vendor modes
+    rl::OemNotes dense; dense.headers = false;
     rl::build(l, t, dense);
-    CHECK_STR(row_order(l).c_str(), "PD,Xiaomi,QC2");
-    // A run with no Xiaomi row (the Pd unit not selected) keeps the passive auth fact.
-    std::vector<ct::Step> u{step(A::Qc2, 9000, V::Pass)};
+    CHECK_STR(row_order(l).c_str(), "PD,QC2,Xiaomi");
+    std::vector<ct::Step> u{step(A::Qc2, 9000, V::Pass)};   // no Xiaomi row: no Xiaomi section
     rl::build(l, u, notes);
-    CHECK_STR(row_order(l).c_str(), "*QC/UFCS,QC2,*Xiaomi,Mi Turbo");
+    CHECK_STR(row_order(l).c_str(), "*QC/UFCS,QC2");
 }
 // The chain on the row: unlocked modes alone (no auth chip); a finished chain with nothing raised is one passed "auth" chip; a chain
 // that could not run is one skipped "auth" chip (its reason stays on the steps page); a mode the cable cannot carry is a neutral skip.
@@ -2311,7 +2188,7 @@ static void test_a_silent_vooc_family_folds_as_one_word() {
     n.vooc_watts = true;
     rl::Layout l;
     rl::build(l, s, n);
-    CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "VOOC FCP");
+    CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "FCP VOOC");
     {   // the row opens every unit it names: the whole VOOC family behind its one word, and FCP
         rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
         const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, s, n);
@@ -2327,7 +2204,7 @@ static void test_a_silent_vooc_family_folds_as_one_word() {
         std::vector<ct::Step> o = {s[2], s[3]};
         rl::Layout v;
         rl::build(v, o, n);
-        CHECK_STR(chips(v, row_of(v, "No reply")).c_str(), "VOOC FCP");
+        CHECK_STR(chips(v, row_of(v, "No reply")).c_str(), "FCP VOOC");
     }
     {   // the plain grid (no level notes) folds the family as one word too
         rl::Layout v;
@@ -2352,7 +2229,7 @@ static void test_a_silent_vooc_family_folds_as_one_word() {
         rl::RowTokens rt;
         rl::row_tokens(g, r, s, {}, rt);
         CHECK_EQ(int(rt.count), 2);
-        CHECK_STR(rt.toks[0].text, "VOOC");
+        CHECK_STR(rt.toks[1].text, "VOOC");
     }
 }
 // A protocol that never answered its first request (VIVO / UFCS no response, AFC / FCP / SCP unsupported) was not offered: its rows are
@@ -2484,13 +2361,11 @@ static void test_levels_footer_names_the_top_claim() {
 }
 
 // Fact rows (user, 2026-11-30): OK on a note lists only the steps of the protocol it is about. The oracle reads the row's label and
-// first word, never row_has: SV cap / the OPPO cable word the VOOC family, SCP cap the SCP unit, every note read from PD data
-// (SOURCE, the QC label, OEM, the OPPO SVID, Mi Turbo: the auth is PD) every PD step.
-static int fact_owns(const std::string& label, const std::string& word, const ct::Step& s) {
+// first word, never row_has: SV cap the VOOC family, SOURCE (read from PD data) every PD step.
+static int fact_owns(const std::string& label, const std::string&, const ct::Step& s) {
     if (s.hunt) return 0;
-    if (label == "SV cap" || (label == "OPPO" && word.rfind("SVID", 0) != 0)) return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
-    if (label == "SCP cap") return s.algorithm == A::Scp;
-    if (label == "SOURCE" || label == "QC5" || label == "OEM" || label == "OPPO" || label == "Mi Turbo") return ct::group(s.algorithm) == ct::Group::Pd;
+    if (label == "SV cap") return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
+    if (label == "SOURCE") return ct::group(s.algorithm) == ct::Group::Pd;
     return -1;
 }
 static std::vector<ct::Step> fact_steps(bool hunt) {
@@ -2504,12 +2379,11 @@ static std::vector<ct::Step> fact_steps(bool hunt) {
 static rl::OemNotes every_fact() {
     rl::OemNotes n;
     n.headers = false;
-    n.rebalanced = 2; n.qc_label = "QC5"; n.qc_why = "PPS 3.3-21V"; n.vendor = "Anker"; n.oppo_svid = true;
-    n.scp_cap = "20V 6A"; n.oppo_cable = "no auth"; n.svooc_cap = "6.3A"; n.mi_auth = true;
+    n.rebalanced = 2; n.svooc_cap = "6.3A";
     return n;
 }
 static void test_each_fact_row_lists_only_its_protocols_steps() {
-    for (bool hunt : {true, false}) {   // with hunt steps the Xiaomi row names the vendor; without, "Mi Turbo" is a fact of its own
+    for (bool hunt : {true, false}) {
         const auto s = fact_steps(hunt);
         const auto n = every_fact();
         rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
@@ -2520,7 +2394,7 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
             rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
             const std::string label = label_of(g, r), word = rt.count ? std::string(rt.toks[0].text) : "";
             seen.push_back(label + " " + word);
-            CHECK_EQ(int(rt.label_tone), int(label == "SOURCE" ? rl::Tone::Caution : label == "QC5" || label == "Mi Turbo" ? rl::Tone::Pass : rl::Tone::Dim));
+            CHECK_EQ(int(rt.label_tone), int(label == "SOURCE" ? rl::Tone::Caution : rl::Tone::Dim));
             for (const auto& x : s) {
                 const int want = fact_owns(label, word, x);
                 if (want < 0) std::fprintf(stderr, "[fact] unknown row %s\n", label.c_str());
@@ -2528,8 +2402,7 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
                 CHECK_EQ(rl::row_has(g.rows[r], x), want == 1);
             }
         }
-        CHECK_EQ(seen.size(), hunt ? 7u : 8u);   // SOURCE, QC5, OEM, OPPO SVID, SCP cap, OPPO cable, SV cap (+ Mi Turbo)
-        CHECK_EQ(std::find(seen.begin(), seen.end(), "Mi Turbo auth ok") != seen.end(), !hunt);
+        CHECK_EQ(seen.size(), 2u);   // SOURCE, SV cap
         // The Layout rows of the same notes own the same steps.
         rl::Layout l; rl::build(l, s, n);
         size_t facts = 0;
@@ -2542,21 +2415,6 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
             for (const auto& x : s) CHECK_EQ(rl::row_has(row, x), fact_owns(label, word, x) == 1);
         }
         CHECK_EQ(facts, seen.size());
-    }
-    // Mi Turbo shows only on a run without hunt steps (user, 2026-11-30): its Steps page lists every PD step, never empty on a PD run.
-    {
-        const auto s = fact_steps(false);
-        rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
-        rl::build_compact(g, rl::kGridMetrics, lines, s, every_fact());
-        bool mi = false;
-        for (size_t r = 0; r < g.row_count; ++r) {
-            if (label_of(g, r) != "Mi Turbo") continue;
-            mi = true;
-            size_t n = 0;
-            for (const auto& x : s) { CHECK_EQ(rl::row_has(g.rows[r], x), ct::group(x.algorithm) == ct::Group::Pd); n += rl::row_has(g.rows[r], x); }
-            CHECK_EQ(n > 0, true);
-        }
-        CHECK_EQ(mi, true);
     }
     // add_note (no firmware caller; the tests' QC labels): a note read from PD data, every PD step.
     rl::Layout l; const auto s = fact_steps(false); rl::build(l, s);
@@ -2576,51 +2434,6 @@ static rc::Card qc_card(uint16_t vid, unsigned pdp_w, unsigned lo_dv, unsigned h
     c.cable.max_ma = 5000;
     c.pd_ma = uint16_t(pd_ma); c.group[unsigned(ct::Group::Pd)].max_mv = uint16_t(pd_mv);
     return c;
-}
-// The grid lines of the QC label row with these words.
-static size_t qc_row_lines(const char* label, const char* why) {
-    rl::OemNotes n = every_fact();
-    n.qc_label = label; n.qc_why = why;
-    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
-    const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, fact_steps(false), n);
-    const std::string first = std::string(label).substr(0, std::string(label).find(' '));
-    for (size_t r = 0; r < g.row_count; ++r)
-        if (g.rows[r].kind == rl::CompactKind::Fact && label_of(g, r) == first) {
-            size_t k = 0;
-            for (size_t i = 0; i < ln; ++i) k += lines[i].row() == r;
-            return k;
-        }
-    return 0;
-}
-// The words ("via PPS", "via PD", "Qualcomm VID, PPS") stay on the K2 row per label kind, decided from the kind's worst case, never
-// from the run's values (user, 2026-11-30): report_card::qc_row_words. Proved both ways at the worst case: a kept kind fits two
-// lines with its words, a dropped kind would take three with them and fits two without.
-static void test_qc_row_words_per_kind() {
-    struct Kind { rc::Card c; rc::QcLabel l; };
-    const Kind kinds[] = {
-        {qc_card(0x05C6, 45, 33, 205, 6350, 0, 0), rc::QcLabel::Qc4Plus},          // via PPS
-        {qc_card(0x05C6, 140, 33, 205, 0, 48000, 4750), rc::QcLabel::Qc5},         // via PD
-        {qc_card(0x05C6, 140, 33, 205, 0, 0, 0), rc::QcLabel::Qc5},                // Qualcomm VID, PPS (span)
-        {qc_card(0x22B8, 0, 33, 205, 6350, 0, 0), rc::QcLabel::MotoTurbo},         // via PPS
-        {qc_card(0x04E8, 0, 33, 195, 6350, 0, 0), rc::QcLabel::Sfc2},              // via PPS
-        {qc_card(0x04E8, 0, 33, 205, 6350, 0, 0), rc::QcLabel::Sfc3},              // via PPS
-    };
-    bool seen[6] = {};
-    for (const auto& k : kinds) {
-        CHECK_EQ(int(rc::qc_label(k.c)), int(k.l));
-        seen[unsigned(k.l)] = true;
-        char full[48] = {}, row[48] = {};
-        rc::qc_label_justification(k.c, full, sizeof full);
-        rc::qc_label_justification(k.c, row, sizeof row, true);
-        const char* name = rc::qc_label_name(k.l);
-        const size_t with = qc_row_lines(name, full), shown = qc_row_lines(name, row);
-        if (rc::qc_row_words(k.l) != (with <= 2) || shown < 1 || shown > 2)
-            std::fprintf(stderr, "[qc-kind] %s | %s: %zu lines; row \"%s\": %zu\n", name, full, with, row, shown);
-        CHECK_EQ(rc::qc_row_words(k.l), with <= 2);
-        CHECK_EQ(shown >= 1 && shown <= 2, true);
-        CHECK_EQ(std::string(row) == full, rc::qc_row_words(k.l));
-    }
-    for (unsigned l = 1; l < 6; ++l) CHECK_EQ(seen[l], true);   // every label kind
 }
 static void test_every_fact_row_fits_two_grid_lines() {
     namespace sc = svooc_ceiling;
@@ -2648,19 +2461,17 @@ static void test_every_fact_row_fits_two_grid_lines() {
                     caps.emplace_back(b);
                 }
         }
-    int rows = 0;
-    for (const auto& q : qcs) {
+    for (const auto& q : qcs) {   // the summary's QC words (report_card::qc_label_justification), no K2 row any more
         char why[48] = {};
         rc::qc_label_justification(q.c, why, sizeof why, true);
         CHECK_STR(why, q.want);
-        for (const auto& cap : caps)
-            for (uint16_t vid : {uint16_t(0x17EF), uint16_t(0x03F0), uint16_t(0x2717)}) {
+    }
+    int rows = 0;
+    {
+        const char* why = "";
+        for (const auto& cap : caps) {
                 rl::OemNotes n = every_fact();
                 n.rebalanced = 255;
-                n.qc_label = rc::qc_label_name(rc::qc_label(q.c));
-                n.qc_why = why;
-                n.vendor = rl::vendor_oem_name(vid);
-                n.scp_cap = "21V 6.35A";   // report_card::scp_note's widest, after "SCP cap "
                 n.svooc_cap = cap.c_str();
                 rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
                 const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, s, n);
@@ -2693,19 +2504,9 @@ static void test_fact_words_read_short() {
     CHECK_STR(b, "10.9A");
     sc::format_row({0, sc::End::Refused, 0, 0, 0}, b);
     CHECK_STR(b, "refused");
-    rl::OemNotes n = every_fact();
-    const auto s = fact_steps(false);
-    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
-    rl::build_compact(g, rl::kGridMetrics, lines, s, n);
-    for (size_t r = 0; r < g.row_count; ++r)
-        if (g.rows[r].kind == rl::CompactKind::Fact && label_of(g, r) == "OPPO") {
-            rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
-            if (rt.count && std::string(rt.toks[0].text) != "no auth") CHECK_STR(rt.toks[0].text, "SVID 0x22D9");
-        }
 }
 
 int main() {
-    test_qc_row_words_per_kind();
     test_every_fact_row_fits_two_grid_lines();
     test_fact_words_read_short();
     test_run_progress_counts_executed_rows_only();
@@ -2723,17 +2524,13 @@ int main() {
     test_class_b_on_a_class_a_charger_reads_neutral();
     test_class_b_pass_reads_as_a_normal_pass();
     test_results_split_into_sections();
-    test_oem_notes_get_their_own_section_between_xiaomi_and_usb_pd();
+    test_oem_notes_get_their_own_section_after_the_units();
     test_the_xiaomi_unit_is_one_row_in_its_section(); test_the_xiaomi_row_stands_where_the_plan_runs_it();
     test_the_xiaomi_row_says_how_the_chain_ended();
     test_empty_sections_are_omitted();
     test_a_section_that_folds_away_loses_its_header();
     test_section_of_and_vendor_names();
-    test_oppo_svid_note_row();
-    test_scp_capability_note_row();
     test_svooc_ceiling_note_row();
-    test_oppo_cable_note_row();
-    test_long_passive_labels_split_into_words_and_never_cut();
     test_wrap_emits_each_header_as_its_own_line();
     test_note_row_is_appended_as_plain_words();
     test_headers_can_be_left_out();

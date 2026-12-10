@@ -361,8 +361,8 @@ UFCS badge names the top mode. Cards of format 1 to 5 carry no modes (`ufcs_mode
 that updates such a card rewrites it as format 7. A card update does not inherit modes from the old card.
 
 The charger test stays polite: no row asks a voltage or a current that the adapter did not advertise. The SCP current
-limit read this way is also kept as `Evidence::scp_ma` and shown as "SCP cap 20V 6A" in Results, on the open card (a
-fact line under the handover row) and in the card JSON (`scp_ma`, mA). The card holds it in bits 1..7 of the cable block's
+limit read this way is also kept as `Evidence::scp_ma` and in the card JSON (`scp_ma`, mA); since 2026-12-10 no screen shows it
+(the record and the shell keep it). The card holds it in bits 1..7 of the cable block's
 `src_flags` byte in 50 mA units (so it clamps at 6.35 A; bit 0 stays the OPPO SVID note). The voltage in the words is the
 highest SCP level that passed, which is the adapter's own top level whenever the planned top row passed; a card whose SCP
 group failed names the current alone. Cards written before the bits meant anything (format 4 and older) show no note. The
@@ -552,9 +552,14 @@ the pick that was made.
    probes run inside the PD unit, so the row is not toggleable), `USB PD`, `QC / UFCS` (QC2, QC3, QC3+, Class B, UFCS);
    the "select / clear all" row is gone); a short OK on a family toggles the whole family, a long OK
    opens its Group page (stage 1: `PD fixed`, `PPS`, or one row per algorithm; a short OK toggles a row there).
-   The result rows follow the same family order. The rows (Running grid, Results, Steps filter) come from the step list
-   alone (`result_layout::build`): the runner walks that list by index, so the list is the execution order, and a row
-   stands where the plan first runs one of its steps. No copy of the order exists: QC2 is followed by QC2 Class B, QC3
+   The Running grid follows the same family order; the finished Results (the K2's Results and saved cards, the web's card
+   and finished grid, `charger_summary.py`) read in **display order** (user, 2026-12-10): USB PD, then QC2, QC2B, QC3, QC3B,
+   QC3+, UFCS, then the vendor modes FCP, SCP, AFC, Xiaomi, the VOOC family, VIVO, then the source's facts, then the folded
+   `No reply` / `Skipped` rows (`result_layout` `display_rank`, a stable sort of the rows when `OemNotes::fold`; ctgrid.js
+   `DISPLAY_RANK` when not live). The run order is unchanged; only the drawing reorders, and the Running grid keeps the
+   plan's order so its live row never jumps. The rows (Running grid, Results, Steps filter) come from the step list
+   alone (`result_layout::build`): the runner walks that list by index, so the list is the execution order, and a Running
+   row stands where the plan first runs one of its steps. No copy of the order exists: QC2 is followed by QC2 Class B, QC3
    by QC3 Class B, a custom unit order (`charger-units`) moves the rows with it, and the Xiaomi unit is one row
    ("Xiaomi": the chain chip, then one chip per unlocked mode) at the place the planner runs it, the end of the PD unit
    (a re-plan that regrows the rows moves it with the plan). The text layouts (report card, `charger_summary.py`) separate them with
@@ -570,15 +575,13 @@ the pick that was made.
    sits on exactly one row. Each has its grid line as the header. A folded row (`No reply`, `Skipped`, `No D+/D-`,
    `No offer`) lists the units it names, without a header. A fact row, under its own grid lines (at most two: every fact's words
    fit two lines in all four rotations, user 2026-11-30; a second line carries no label, as on the grid), lists the steps of the protocol it
-   is about (`result_layout::FactOf`, user 2026-11-30): `SV cap` and the `OPPO` cable word the VOOC family (VOOC, SVOOC, SVOOC65),
-   `SCP cap` the SCP steps, a note read from PD data (`SOURCE rebalanced`, the QC label, `OEM <vendor>`, `OPPO SVID 0x22D9`,
-   `Mi Turbo auth ok`) every PD step. A protocol that ran no step opens an empty Steps page (no cursor: Up/Dn and OK blank).
-   The K2 fact words are short (units with no space, quantities one space apart): the QC label keeps its words where its kind's worst
-   case fits two lines (`QC4+ via PPS 3.3-21V 6.35A`, `QC5 via PD 20V 5A`, `QC5 Qualcomm VID, PPS 3.3-21V`, `Samsung SFC 3.0 via PPS
-   ...`) and Moto TurboPower its values alone (`Moto TurboPower 3.3-21V 6.35A`; `report_card::qc_row_words`, per kind, never per run,
-   user 2026-11-30), `OPPO SVID 0x22D9`, `SV cap <=11.0V 10.9A 120W` (an abort: `<=12.0V 10.9A edge storm`); "discovery only", the
-   stop time and "claimed" are the web's (k2report `qcWhy`, `OPPO_NOTE`;
-   the dashboard's `svoocLines`; a Deep card's `SVOOC ceiling` section).
+   is about (`result_layout::FactOf`, user 2026-11-30): `SV cap` the VOOC family (VOOC, SVOOC, SVOOC65), `SOURCE rebalanced Nx`
+   (read from PD data) every PD step. Only these two facts show, a result and a caution about the run (user, 2026-12-10); the
+   identity facts (QC label, OEM name, OPPO SVID, SCP cap, OPPO cable word, Mi auth) stay in the record and the shell. The K2 fact
+   words are short (units with no space, quantities one space apart): `SV cap <=11.0V 10.9A 120W` (an abort: `<=12.0V 10.9A edge
+   storm`); the stop time and "claimed" are the web's (the dashboard's `svoocLines`; a Deep card's `SVOOC ceiling` section).
+   A handover fault or a reboot in the handover replaces the best line with `Handover fault` / `Rebooted in the handover` in the
+   error colour (`charger_test::handover_warning`); every other handover outcome stays in the record and the shell.
 2. **Spoof cable** (stage 2). The shared cable-identity list (below); OK on a row picks it and goes to Review.
 3. **Review** (stage 4). The kv rows `Tests`, `Depth`, `Spoof` (the short identity name plus its
    rating, plain `Off` when the pick is Off — a START with Off disarms whatever is armed), `Peak` and `Power`, then the START ticket (the other-port reminder is its hint). The first OK on

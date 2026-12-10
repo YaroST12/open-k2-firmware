@@ -812,20 +812,6 @@ Section section_of(A a) {
     default: return ct::group(a) == ct::Group::Pd ? Section::UsbPd : Section::Qc;   // QC2 / QC3 / QC3+ / Class B / UFCS
     }
 }
-// PD-derived OEM protocols are named from the source VID only (a VID may drive a label, never
-// behaviour). 0x05C6 Qualcomm is covered by the QC4+/QC5 label itself; 0x17EF Lenovo (the C140/C135
-// slim-tip 7 A mode is not PD-visible over C-to-C), 0x03F0 HP, 0x2717/0x2B01 Xiaomi-ecosystem.
-// A separate list from the vendor table (pd::vendor_find, which names the card): this one maps a VID to the OEM protocol family,
-// the Xiaomi-ecosystem VID 0x2B01 (Zimi/CUKTECH) included.
-const char* vendor_oem_name(uint16_t vid) {
-    switch (vid) {
-    case 0x17EF: return K2_P("Lenovo");
-    case 0x03F0: return "HP";
-    case 0x2717: case 0x2B01: return K2_P("Xiaomi");
-    default: return nullptr;
-    }
-}
-
 const char* display_name(A a) {
     switch (a) {
     case A::Pd2Fixed: return K2_P("PD2.0");
@@ -853,15 +839,31 @@ const char* display_name(A a) {
 
 namespace {
 
-[[gnu::noinline]] void emit_facts(Sink& b, const OemNotes& oem, bool any_probe, bool& facts_done,
-                void (*header)(Sink&, const OemNotes&, Section), void (*mi_auth_row)(Sink&, const OemNotes&, bool&),
-                bool& mi_shown) {
-    if (facts_done) return;
-    facts_done = true;
-    if (oem.mi_auth && !any_probe) { header(b, oem, Section::Xiaomi); mi_auth_row(b, oem, mi_shown); }
-    // A Xiaomi row (the auth chain, or the "Mi Turbo" fact) already names the vendor: no second "OEM Xiaomi" row.
-    const char* vendor = oem.vendor && (any_probe || oem.mi_auth) && std::strcmp(oem.vendor, K2_P("Xiaomi")) == 0 ? nullptr : oem.vendor;
-    if (!(oem.qc_label || vendor || oem.oppo_svid || oem.scp_cap || oem.vooc_ident || oem.svooc_cap || oem.oppo_cable || oem.rebalanced)) return;
+// The finished grid's display order (user, 2026-12-10): USB PD, then QC (QC2, QC2B, QC3, QC3B, QC3+), UFCS, then the vendor modes
+// (FCP, SCP, AFC, Xiaomi, the VOOC family, vivo). The plan runs the D+/D- vendor modes before PD; only the drawing reorders.
+// The Xiaomi unit (the hunt steps) ranks kRankXiaomi.
+constexpr uint8_t kRankXiaomi = 10, kRanks = 13;
+uint8_t display_rank(A a) {
+    switch (a) {
+    case A::Qc2: return 1;
+    case A::Qc2ClassB: return 2;
+    case A::Qc3: return 3;
+    case A::Qc3ClassB: return 4;
+    case A::Qc3Plus: return 5;
+    case A::Ufcs: return 6;
+    case A::Fcp: return 7;
+    case A::Scp: return 8;
+    case A::Afc: return 9;
+    case A::Vooc: case A::SuperVooc: case A::SuperVooc65: return 11;
+    case A::Vivo: return 12;
+    default: return 0;   // every PD algorithm: the one PD block
+    }
+}
+
+// The run's facts after every unit row (user, 2026-12-10): the source re-split its budget mid-run (a caution), and the SuperVOOC
+// ceiling stage's result (the stage's only output). Identity facts stay in the record and the shell.
+[[gnu::noinline]] void emit_facts(Sink& b, const OemNotes& oem, void (*header)(Sink&, const OemNotes&, Section)) {
+    if (!(oem.svooc_cap || oem.rebalanced)) return;
     header(b, oem, Section::OemPd);
     if (oem.rebalanced) {
         b.begin(CompactKind::Fact, K2_P("SOURCE"), Tone::Caution, A::Count);
@@ -874,36 +876,25 @@ namespace {
         nx[n] = 'x';
         b.word(nx, Tone::Caution);
     }
-    if (oem.qc_label) {
-        const std::string_view name = oem.qc_label;
-        const size_t sp = std::min(name.find(' '), name.size());
-        b.begin(CompactKind::Fact, name.substr(0, sp), Tone::Pass, A::Count);
-        b.phrase(name.substr(sp), Tone::Dim, false);
-        b.phrase_cstr(oem.qc_why, Tone::Dim, true);
-    }
-    if (vendor) { b.begin(CompactKind::Fact, "OEM", Tone::Dim, A::Count); b.phrase_cstr(vendor, Tone::Dim, false); }
-    if (oem.oppo_svid) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.word(K2_P("SVID 0x22D9"), Tone::Dim); }   // "discovery only": the web's (k2report OPPO_NOTE)
-    if (oem.scp_cap) { b.begin(CompactKind::Fact, K2_PSV("SCP cap"), Tone::Dim, A::Count); b.fact(FactOf::Scp); b.phrase_cstr(oem.scp_cap, Tone::Dim, false); }
-    // the VOOC ident byte is the shell's (vooc_ident stays in the evidence); OPPO reads one word, the ceiling its own row
-    if (oem.oppo_cable) { b.begin(CompactKind::Fact, "OPPO", Tone::Dim, A::Count); b.fact(FactOf::Vooc); b.phrase_cstr(oem.oppo_cable, Tone::Dim, false); }
     if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.fact(FactOf::Vooc); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
 }
 
-// The words of a folded row: each unit of `mask` once (fold_word), in plan order, then with `rest` (the "Skipped" row of a block that
+// The words of a folded row: each unit of `mask` once (fold_word), in display order (display_rank), then with `rest` (the "Skipped" row of a block that
 // shows chips) the PD kinds whose steps no chip stands for, in the grid's short words ("EPR", "AVS"; a revision row reads "PD"). The build and
 // row_tokens() both call it, so the wrapped lines and the regenerated tokens agree.
 // rest: 0 none, 1 the skipped chipless PD steps, 2 the never-offered ones.
 [[gnu::noinline]] void collapsed_words(TokenBuf& b, std::span<const ct::Step> steps, uint32_t mask, uint8_t rest, Tone t) {
     bool said[unsigned(A::Count)] = {};
     bool vooc = false;   // the VOOC family folds as one word, its family's ("VOOC"), never three versions
-    for (const auto& s : steps) {
-        if (s.hunt || is_revision(s.algorithm)) continue;
-        const unsigned a = unsigned(s.algorithm);
-        if (a < 32 && (mask >> a & 1) && !said[a]) {
-            said[a] = true;
-            if (const char* w = fold_word(s.algorithm, vooc)) b.word(w, t);
+    for (uint8_t r = 0; r < kRanks; ++r)
+        for (const auto& s : steps) {
+            if (s.hunt || is_revision(s.algorithm) || display_rank(s.algorithm) != r) continue;
+            const unsigned a = unsigned(s.algorithm);
+            if (a < 32 && (mask >> a & 1) && !said[a]) {
+                said[a] = true;
+                if (const char* w = fold_word(s.algorithm, vooc)) b.word(w, t);
+            }
         }
-    }
     if (!rest) return;
     const uint16_t ranges = range_positions(steps);
     const char* words[8] = {};   // the grid's short words, each once: SPR and EPR AVS both read "AVS"
@@ -949,11 +940,11 @@ namespace {
 }
 
 void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, const ctsweep::View& sweep) {
+    // keys are filled in plan order below; the finished grid (oem.fold) then sorts them by display_rank (stable)
     struct Key { A a; bool probe, pd; };   // a: the protocol, or the PD block's lead (the first PD algorithm the plan runs)
     Key keys[unsigned(A::Count) + 2];
     size_t key_n = 0;
     bool absent[unsigned(A::Count)] = {}, skipped[unsigned(A::Count)] = {}, open[unsigned(A::Count)] = {};
-    bool any_probe = false;
     for (const auto& s : steps) {
         if (is_revision(s.algorithm)) continue;
         const bool pd = !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
@@ -963,7 +954,11 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
             seen = pd ? keys[i].pd : (!keys[i].pd && keys[i].a == k.a && keys[i].probe == k.probe);
         if (seen || key_n == std::size(keys)) continue;
         keys[key_n++] = k;
-        any_probe |= k.probe;
+    }
+    if (oem.fold) {   // the finished grid in display order; the Running grid keeps the plan's, so the live row never jumps
+        auto rank = [](const Key& x) { return x.probe ? kRankXiaomi : display_rank(x.a); };
+        for (size_t i = 1; i < key_n; ++i)
+            for (size_t j = i; j > 0 && rank(keys[j]) < rank(keys[j - 1]); --j) std::swap(keys[j], keys[j - 1]);
     }
     auto section_of_key = [](const Key& k) { return k.probe ? Section::Xiaomi : section_of(k.a); };
     auto header = [](Sink& s, const OemNotes& o, Section sec) {
@@ -971,20 +966,11 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         s.begin_cstr(CompactKind::Header, section_name(sec), Tone::Caution, A::Count, static_cast<uint16_t>(sec));
         s.flush();
     };
-    bool mi_shown = false;
-    auto mi_auth_row = [](Sink& s, const OemNotes& o, bool& shown) {
-        if (!o.mi_auth || shown) return;
-        shown = true;
-        s.begin(CompactKind::Fact, K2_P("Mi Turbo"), Tone::Pass, A::Count);   // FactOf::Pd
-        s.word(K2_P("auth ok"), Tone::Dim);
-    };
-    bool facts_done = false, vooc_done = false, pd_chips = false;
+    bool vooc_done = false, pd_chips = false;
     for (size_t at = 0; at < key_n;) {
         size_t end = at + 1;
         while (end < key_n && section_of_key(keys[end]) == section_of_key(keys[at])) ++end;
         const Section sec = section_of_key(keys[at]);
-        if (sec == Section::UsbPd || sec == Section::Xiaomi)
-            emit_facts(b, oem, any_probe, facts_done, header, mi_auth_row, mi_shown);
         const size_t before_row = b.row_count();
         const size_t before_line = b.line_count();
         header(b, oem, sec);
@@ -1037,7 +1023,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         if (after_header > before_row && b.row_count() == after_header) b.rewind(before_row, before_line);
         at = end;
     }
-    emit_facts(b, oem, any_probe, facts_done, header, mi_auth_row, mi_shown);
+    emit_facts(b, oem, header);
     // The PD steps no chip stands for (skipped EPR levels, placeholders of a kind not offered) join the "Skipped" row (slot 1).
     bool rest = false, none = false;   // the skipped ones on "Skipped", the never-offered ones on "No offer"
     if (oem.fold && pd_chips) {
@@ -1099,7 +1085,6 @@ namespace {
 static_assert(unsigned(Tone::Noted) < 8, "a fact row packs its label Tone in 3 bits");
 bool fact_has(FactOf f, const ct::Step& s) {
     switch (f) {
-    case FactOf::Scp: return !s.hunt && !ct::is_sweep(s) && s.algorithm == A::Scp;
     case FactOf::Vooc: return !s.hunt && oem_watts::in_family(oem_watts::Family::Vooc, s.algorithm);
     default: return !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
     }

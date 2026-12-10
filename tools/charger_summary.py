@@ -36,6 +36,11 @@ WALK_STEP_MV = {"pps": 20}   # charger_test::walk_step_mv: a PPS walk moves in 2
 # The VOOC family's units: one shared detection, so the summary reads them as one "VOOC" line and the family's levels in watts
 # (oem_watts.LEVELS), never as three protocol versions. The card names its groups VOOC / SVOOC / SVOOC65 (report_card.GROUPS).
 VOOC_FAMILY = ("vooc-5v-handshake", "svooc-5v-handshake", "svooc65-5v-handshake")
+# The finished results' display order (result_layout display_rank, user 2026-12-10): USB PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS, then the
+# vendor modes FCP, SCP, AFC, Xiaomi, the VOOC family, VIVO. The plan runs the D+/D- vendor modes before PD; only the listing reorders.
+DISPLAY_RANK = {"qc2": 1, "qc2b": 2, "qc3": 3, "qc3b": 4, "qc3+": 5, "ufcs": 6, "fcp": 7, "scp": 8, "afc": 9, "xiaomi": 10,
+                **{p: 11 for p in VOOC_FAMILY}, "vivo": 12}
+CARD_RANK = {"QC2": 1, "QC3": 3, "QC3+": 5, "UFCS": 6, "FCP": 7, "SCP": 8, "AFC": 9, "VOOC": 11, "SVOOC": 11, "SVOOC65": 11, "VIVO": 12}
 VOOC_CARD_GROUPS = ("VOOC", "SVOOC", "SVOOC65")
 
 
@@ -231,6 +236,7 @@ def summarize(r):
             order.append(k)
         groups[k].append(s)
 
+    order.sort(key=lambda k: DISPLAY_RANK.get(k[0], 0))   # stable: plan order within a rank (the PD kinds, the APDOs)
     not_adv, skipped = [], {}
     vooc_keys = [k for k in order if k[0] in VOOC_FAMILY]
     for k in order:
@@ -428,9 +434,25 @@ def summarize_card(c):
     if c["handover"] != "not tried":
         out.append(f"Handover: {c['handover']} after {c['handover_ms'] / 1000:g} s")
     out.append("")
+    ranges = []   # the PD ranges stand under the PD line (the display order: USB PD first)
+    for r in c["ranges"]:
+        rng = f"- {step_label.range_protocol(r['alg'])} {step_label.range_text(r['lo_mv'], r['hi_mv'], r.get('max_ma', 0))}: "
+        spread = _spread_text(r)   # v9 card: the setpoint error per passed level, e.g. ", err +10 / +20 / +8 / -12 mV"
+        # v10 card: the deep-sweep summary of the APDO, same words as the results page ("sweep peak 21.0 V at 21.0 V, ...").
+        note = report_card.fold_text(r.get("sweep")) if not r["fail_mv"] else ""   # a fold on a range that failed nothing: a caution
+        sweep = f", sweep {report_card.sweep_text(r['sweep'], with_fold=not note)}" if r.get("sweep") else ""
+        if note:
+            ranges.append(rng + f"⚠ {note}" + spread + sweep)
+        elif r["fail_mv"]:
+            ranges.append(rng + f"✗ at {_v(r['fail_mv'])} V" + (f", reached {_v(r['max_mv'])} V" if r["max_mv"] else "") + spread + sweep)
+        elif r["max_mv"] >= r["hi_mv"]:
+            ranges.append(rng + "✓ whole range" + spread + sweep)
+        else:
+            ranges.append(rng + (f"reached {_v(r['max_mv'])} V" if r["max_mv"] else "✓ advertised" if light else "no step measured")
+                       + spread + sweep)
     skipped = {}
     fam = [n for n in VOOC_CARD_GROUPS if n in g]
-    for name, e in g.items():
+    for name, e in sorted(g.items(), key=lambda it: CARD_RANK.get(it[0], 0)):   # the display order, as summarize()
         if name in VOOC_CARD_GROUPS:   # one line for the family (one shared detection), then its levels in watts
             if name != fam[0]:
                 continue
@@ -450,25 +472,14 @@ def summarize_card(c):
         else:
             no_answer = e.get("why", "").startswith(("no answer", "no reply"))   # a silent unit: the engine's words, not "request failed"
             skipped.setdefault(e["why"] if no_answer else e.get("reason", ""), []).append(name)
-    for why, names in skipped.items():
-        out.append(f"- {', '.join(names)}: skipped" + (f", {why}" if why else ""))
-    out += _xiaomi_card_lines((c.get("deep") or {}).get("xiaomi"))
+        if name == "PD":
+            out += ranges
+    if "PD" not in g:
+        out += ranges
     out += _scp_sweep_card_lines((c.get("deep") or {}).get("graphs"))
-    for r in c["ranges"]:
-        rng = f"- {step_label.range_protocol(r['alg'])} {step_label.range_text(r['lo_mv'], r['hi_mv'], r.get('max_ma', 0))}: "
-        spread = _spread_text(r)   # v9 card: the setpoint error per passed level, e.g. ", err +10 / +20 / +8 / -12 mV"
-        # v10 card: the deep-sweep summary of the APDO, same words as the results page ("sweep peak 21.0 V at 21.0 V, ...").
-        note = report_card.fold_text(r.get("sweep")) if not r["fail_mv"] else ""   # a fold on a range that failed nothing: a caution
-        sweep = f", sweep {report_card.sweep_text(r['sweep'], with_fold=not note)}" if r.get("sweep") else ""
-        if note:
-            out.append(rng + f"⚠ {note}" + spread + sweep)
-        elif r["fail_mv"]:
-            out.append(rng + f"✗ at {_v(r['fail_mv'])} V" + (f", reached {_v(r['max_mv'])} V" if r["max_mv"] else "") + spread + sweep)
-        elif r["max_mv"] >= r["hi_mv"]:
-            out.append(rng + "✓ whole range" + spread + sweep)
-        else:
-            out.append(rng + (f"reached {_v(r['max_mv'])} V" if r["max_mv"] else "✓ advertised" if light else "no step measured")
-                       + spread + sweep)
+    out += _xiaomi_card_lines((c.get("deep") or {}).get("xiaomi"))
+    for why, names in skipped.items():   # the folded units last, as the Results grid's "Skipped" row
+        out.append(f"- {', '.join(names)}: skipped" + (f", {why}" if why else ""))
     return "\n".join(out)
 
 

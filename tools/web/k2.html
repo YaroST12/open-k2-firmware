@@ -6211,6 +6211,7 @@ var CtGrid = (function () {
       default: return "";
     }
   }
+  var DISPLAY_RANK = { qc2: 1, qc2b: 2, qc3: 3, qc3b: 4, "qc3+": 5, ufcs: 6, fcp: 7, scp: 8, afc: 9, xiaomi: 10, vooc: 11, svooc: 11, svooc65: 11, vivo: 12 };
   function sectionOf(key) {
     if (key.probe) return SEC_XIAOMI;
     switch (key.alg) {
@@ -6270,6 +6271,13 @@ var CtGrid = (function () {
             : { alg: s.alg, probe: false, mv: 0, pd: false };
       if (!keys.some(function (o) { return pd ? o.pd : (!o.pd && o.alg === k.alg && o.probe === k.probe); })) keys.push(k);
     });
+    // A finished grid (not live) in display order (result_layout display_rank, user 2026-12-10): USB PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS,
+    // then the vendor modes FCP, SCP, AFC, Xiaomi, the VOOC family, vivo. The live grid keeps the plan's order: its running row never jumps.
+    if (!opts.live) {
+      var rank = function (k) { return k.probe ? DISPLAY_RANK.xiaomi : k.pd ? 0 : DISPLAY_RANK[k.alg] || 0; };
+      keys = keys.map(function (k, i) { return [k, i]; }).sort(function (p, q) { return rank(p[0]) - rank(q[0]) || p[1] - q[1]; })
+                 .map(function (x) { return x[0]; });
+    }
 
     var rows = [];
     function begin(text, key) {
@@ -6925,7 +6933,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Term;
 // and of template literals (tools/embed_web.py minify tracks backticks per line).
 //
 //   specReportHtml(d, o)   PD Spec: tally, verdict band, facts, 7 groups of checks with the one-line why, transitions, passes, timers
-//   cardReportHtml(card, o)  a charger card: tally, facts, groups, ranges, sweep error graphs, Deep spec, steps, lists, notes
+//   cardReportHtml(card, o)  a charger card: tally, facts, groups, ranges, sweep error graphs, Deep spec, steps, lists
 //   offersHtml(o)          every PDO decoded with its flags and raw word, the caps rules per revision, the PDP basis
 //   compareHtml(a, b, o) / compareChecks(a, b)   two PD Spec runs check by check (changed: > 5 % of the pass window)
 //   historyHtml(model, o) / chargersOf(entries)  the saved runs by charger fingerprint, two picks for compare
@@ -7555,22 +7563,23 @@ var K2Report = (function () {
     var sub = (qr ? "from a K2 QR, " : "") + [card.level ? card.level + " run" : "", h.facts.join(" "), card.pdos ? card.pdos + " PDOs" : ""].filter(Boolean).join(", ");
     var out = o.inList ? hint(sub) : idb(h.title, sub);   // in a charger's list the list header names the charger already
     var cab = card.cable || {};
-    var left = headTally(card, o.cardSteps) + '<div class="k-hint">' + K.kindTextHtml(bestLine(card, n ? 2 : 4), false, true) + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
-      ["Handover", esc(card.handover + (card.handover_ms ? ", " + card.handover_ms + " ms" : ""))],
+    // A handover fault or reboot takes the best line's place, in the error colour (user, 2026-12-10; the K2's Results and card head).
+    var warn = handoverWarning(card);
+    var best = warn ? '<span class="k-u-err">' + esc(warn) + "</span>" : K.kindTextHtml(bestLine(card, n ? 2 : 4), false, true);
+    var left = headTally(card, o.cardSteps) + '<div class="k-hint">' + best + "</div>" + kv([["Card", esc("#" + card.no + (card.state ? ", " + card.state : ""))],
       ["Cable", card.cable_seen ? esc(cableSeenText(card.cable_seen)) || dim("unknown")
         : cab.max_mv ? esc((cab.spoofed ? "spoof, " : cab.observed ? "e-marker, " : "") + fv(cab.max_mv) + " " + fa(cab.max_ma)) : dim("no e-marker")]].concat(
       cableIdText(card.cable_seen) ? [["Cable id", esc(cableIdText(card.cable_seen))]] : []));
     var right = kv([["Fingerprint", esc(card.fp)], ["VID:PID", esc(hex4(card.vid) + ":" + hex4(card.pid))], ["Runs, boots", esc(card.runs + " run" + (card.runs === 1 ? "" : "s") + ", " + card.boots + " boots")],
       ["K2 uptime", esc(dur(card.uptime_s))], ["Firmware", cardFw(card) ? esc(cardFw(card)) : dim("unknown")]]);
     out += g2(n, left, right);
-    // The K2's ResultGrid from the stored steps (any tier that carries them), the card's notes beside it.
-    var steps = o.cardSteps || null, notes = cardNotes(card, { lists: o.listW });
-    var notesHtml = sec("Notes", "facts beside the results", kv(notes.map(function (x) {
-      return [x.key, x.tone === "fail" ? '<span class="k-u-err">' + esc(x.text) + "</span>" : esc(x.text)];
-    }), "r-kvn"));   // the K2's note text is never shortened: on a phone each note sits under its key
-    if (steps && steps.length) out += '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + sec("Results", "as the K2 draws them", cardGridHtml(steps, card.vid)) +
-      '</div><div class="k-stk">' + notesHtml + (o.step || "") + "</div></div>";
-    else out += notesHtml;
+    // The K2's ResultGrid from the stored steps (any tier that carries them). No notes panel (user, 2026-12-10): the identity facts stay
+    // in the record ("Every recorded field" below) and the K2 shell.
+    var steps = o.cardSteps || null;
+    if (steps && steps.length) {
+      var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps));
+      out += o.step ? '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + grid + '</div><div class="k-stk">' + o.step + "</div></div>" : grid;   // the picked step beside the grid
+    }
     out += sec("Groups", "what this charger did", badgeTable(card, n));
     if ((card.ranges || []).length) out += sec("Ranges and sweeps", card.ranges.length + " ranges", rangesTable(card, n));
     out += sweepsHtml(card, n);
@@ -7685,10 +7694,10 @@ var K2Report = (function () {
     return Math.floor(ma / 1000) + (f ? "." + String(f + 1000).slice(1, 3) : "") + "A";
   }
   function dvText(mv) { return milli(Math.floor(mv / 100) * 100, 1); }
-  // The K2's words for each handover (ui_cards.cpp handover_words: what OK on the Handover row says); the give-up time follows.
-  var HANDOVER_WORDS = { "not tried": "Handover not tried", "fell back": "Back to 5V, link kept", "stayed PD": "Stayed in PD", fault: "Handover fault",
-                         reboot: "Rebooted in the handover", "in PD contract": "Kept the PD contract" };
-  // The K2's OPPO note (cards_note_toast), then what it dropped: the SVID number, and that nothing was sent.
+  // The header's warning for a handover that explains a bad run (charger_test::handover_warning); "" for every other outcome.
+  var HANDOVER_WARNING = { fault: "Handover fault", reboot: "Rebooted in the handover" };
+  function handoverWarning(card) { return HANDOVER_WARNING[card && card.handover] || ""; }
+  // The OPPO fact: the SVID, and that nothing was sent.
   var OPPO_NOTE = "OPPO SVID listed, no auth (0x22D9, discovery only)";
   var MARK = { pass: "✓", fail: "✗" };
   // report_card qc_label_justification: why the passive label applies ("via PPS 3.3-11V 3A", "via PD 20V 5A").
@@ -7713,13 +7722,12 @@ var K2Report = (function () {
     if (!x.modes.length) return "done, no new modes";
     return x.modes.map(function (m) { return m.watts + "W" + (MARK[m.verdict] || " skip"); }).join(" ");
   }
-  // card: card.js decodeRecord(). o.lists: the rated watts of every list the charger's cards hold (CARDS op 6 of each card with the
-  // same source id). Returns [{key, text, tone}] in the K2's order: Handover, QC, OPPO, SCP, Lists, Xiaomi; the web never shortens one.
+  // The record's identity facts, for debugging (no page shows them since 2026-12-10). card: card.js decodeRecord(). o.lists: the rated
+  // watts of every list the charger's cards hold (CARDS op 6 of each card with the same source id). Returns [{key, text, tone}]: QC,
+  // OPPO, SCP, Lists, Xiaomi.
   function cardNotes(card, o) {
     o = o || {};
-    var out = [], ho = card.handover || "not tried";
-    var hoText = (HANDOVER_WORDS[ho] || ho) + (card.handover_ms ? " " + (card.handover_ms / 1000).toFixed(1) + "s" : "");
-    out.push({ key: "Handover", text: hoText, tone: ho === "fault" || ho === "reboot" ? "fail" : "" });
+    var out = [];
     if (card.qc) { var why = qcWhy(card); out.push({ key: "QC", text: card.qc + (why ? " (" + why + ")" : ""), tone: "" }); }
     if (card.oppo_svid) out.push({ key: "OPPO", text: OPPO_NOTE, tone: "" });
     if (card.scp_ma) {
@@ -7772,21 +7780,9 @@ var K2Report = (function () {
   }
   // The card page's grid metrics (result_layout kGridMetrics: 153 px of cells, 5 at most), the finished-run fold.
   var CARD_AVAIL = 153;
-  // The OEM family a PD source's VID names (result_layout vendor_oem_name): a VID may drive a label, never behaviour.
-  var OEM_VID = { 0x17EF: "Lenovo", 0x03F0: "HP", 0x2717: "Xiaomi", 0x2B01: "Xiaomi" };
-  // vid: the card's charger. Its OEM name is a fact line ("OEM Lenovo") where the K2 puts it (result_layout emit_facts): before the
-  // first USB PD or Xiaomi line, else last; a Xiaomi unit row already names Xiaomi.
-  function cardGridLines(steps, vid) {
-    var lines = G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }), v = OEM_VID[vid];
-    if (v === "Xiaomi" && (steps || []).some(function (s) { return s.flags & 4; })) v = null;
-    if (!v) return lines;
-    var at = 0;
-    while (at < lines.length && ["PD", "Xiaomi"].indexOf(lines[at].label) < 0) at++;
-    if (at < lines.length) lines[at].section = true;
-    lines.splice(at, 0, { label: "OEM", section: at > 0, cells: [{ verdict: "none", label: v }] });
-    return lines;
-  }
-  function cardGridHtml(steps, vid) { return K.resultGridHtml(cardGridLines(steps, vid)); }
+  // The finished-run fold; no fact line (the K2's card page builds its grid with no facts).
+  function cardGridLines(steps) { return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }); }
+  function cardGridHtml(steps) { return K.resultGridHtml(cardGridLines(steps)); }
 
   // ---- any other QR record (records.js view model: header, badges, sections) ------------------------------------------------------
   function viewHtml(v, n) {
@@ -8180,7 +8176,7 @@ var K2Report = (function () {
     out += setupHtml(e.meta, same);
     out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);
-    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
+    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null });
     out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
       : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
     return out;
@@ -8267,7 +8263,7 @@ var K2Report = (function () {
     withWords: withWords, groupsOf: groupsOf, specReportHtml: specReportHtml, curvesHtml: curvesHtml,
     chartSvg: chartSvg, curveSvg: curveSvg, errBandSvg: errBandSvg,
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
-    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
+    cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, handoverWarning: handoverWarning, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
     chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
     fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, equalGroups: equalGroups, portsCount: portsCount, chargersHtml: chargersHtml, chargerHtml: chargerHtml, identityHtml: identityHtml
@@ -10380,6 +10376,9 @@ var K2Card = (function () {
 
     var run = [row("State", card.state), row("Handover", card.handover + (card.handover_ms ? " (" + card.handover_ms + " ms)" : ""))];
     if (card.reason) run.push(row("Reason", card.reason));
+    // The source's identity facts (no Notes panel since 2026-12-10): kept in the record view.
+    if (card.oppo_svid) run.push(row("OPPO SVID", "listed (0x22D9, discovery only)"));
+    if (card.scp_ma) run.push(row("SCP cap", (card.scp_ma / 1000) + " A"));
     run.push(row("Source PDOs", String(card.pdos)), row("Card number", "#" + card.no), row("Run", "#" + card.runs + ", boot " + card.boots),
       row("K2 uptime", duration(card.uptime_s)), row("Firmware", card.fw || card.fw_hash || "unknown"), row("Fingerprint", card.fp));
     // Identical re-runs are counted on this card, not stored again: say how many and when the newest one was.

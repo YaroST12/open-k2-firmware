@@ -1289,6 +1289,9 @@ var K2Card = (function () {
 
     var run = [row("State", card.state), row("Handover", card.handover + (card.handover_ms ? " (" + card.handover_ms + " ms)" : ""))];
     if (card.reason) run.push(row("Reason", card.reason));
+    // The source's identity facts (no Notes panel since 2026-12-10): kept in the record view.
+    if (card.oppo_svid) run.push(row("OPPO SVID", "listed (0x22D9, discovery only)"));
+    if (card.scp_ma) run.push(row("SCP cap", (card.scp_ma / 1000) + " A"));
     run.push(row("Source PDOs", String(card.pdos)), row("Card number", "#" + card.no), row("Run", "#" + card.runs + ", boot " + card.boots),
       row("K2 uptime", duration(card.uptime_s)), row("Firmware", card.fw || card.fw_hash || "unknown"), row("Fingerprint", card.fp));
     // Identical re-runs are counted on this card, not stored again: say how many and when the newest one was.

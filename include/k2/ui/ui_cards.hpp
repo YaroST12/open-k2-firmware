@@ -48,28 +48,25 @@ void cards_range_status_text(const report_card::Card &c, const report_card::Rang
 void cards_fold_text(const report_card::Card &c, const report_card::Range &r, StrBuf<32> &out);
 // The head line under the title: "100W  ZIMI" (the rated power, the vendor of the VID or "VVVV:PPPP"); "No PD identity" with neither.
 void cards_id_text(const report_card::Card &c, StrBuf<32> &out);
-// The "Lists" fact: the largest power of each list of the charger's card group, the most first ("65W 45W"). Empty for a group of one:
-// a charger that always lists the same PDOs has nothing to note. `w` holds the group's powers (unsorted), at most report_card::kMaxLists.
-void cards_lists_text(std::span<const uint16_t> w, StrBuf<32> &out);
 
 // ---- notes (host-tested) ------------------------------------------------------------------------------------------------
-// The facts that are not a protocol's result, one grid row each under a NOTES heading: the handover (when tried), the QC4+/QC5
-// label, OPPO's SVID ("no auth"), the SCP readout, the charger's lists, (a card without steps) the Xiaomi section, and the build and
-// cable the test was made with ("1.4.2-3", "5A 50V EPR") when the card stores them (provenance.hpp).
-enum class NoteKind : uint8_t { Handover, Qc, Oppo, Scp, Lists, Mi, Firmware, Cable };
+// The rows under a NOTES heading (user, 2026-12-10: only what is needed to read the result): (a card without steps) the Xiaomi
+// section, its only Mi result, and the build and cable the test was made with ("1.4.2-3", "5A 50V EPR") when the card stores them
+// (provenance.hpp). The handover, QC label, OPPO SVID, SCP readout and lists stay in the record and the shell; a handover fault or
+// reboot is the head's warning (charger_test::handover_warning).
+enum class NoteKind : uint8_t { Mi, Firmware, Cable };
 // `prov` keeps the record's shown bytes (flags .. commit hash, max A .. built-in id): 15 of its 30 in the page arena.
-struct CardNotes { NoteKind kind[8] = {}; uint8_t n = 0; std::array<std::uint8_t, 15> prov{}; };
+struct CardNotes { NoteKind kind[3] = {}; uint8_t n = 0; std::array<std::uint8_t, 15> prov{}; };
 bool cards_note_prov(const CardNotes &n, provenance::Prov &p);   // the Firmware / Cable rows' record (only those rows read it)
 // `prov`: the test part's record (report_card::hw::prov_of), empty when the card has none.
-void cards_notes(const report_card::Card &c, bool mi, bool lists, CardNotes &out, std::span<const std::uint8_t> prov = {});
+void cards_notes(bool mi, CardNotes &out, std::span<const std::uint8_t> prov = {});
 std::string_view cards_note_label(NoteKind k);
 // OK on a row: the toast (at most kToastCells; the tone is the row's). A range: "19.4V max of 5-21V 5A", "Folds to 19.4V above 19.9V",
 // "Caps at 19.4V of 3.3-21V"; a group: "Max 20V at 3A", "12V max, failed at 20V", the reason ("No reply: timeout"), the UFCS modes;
-// a note: "Back to 5V, link kept 3.2s", "QC5: via PD 20V 5A", "SCP cap 20V 6A", "Lists 65W 45W", "Xiaomi 55W pass".
+// a note: "Xiaomi 55W pass", "Made with 1.4.2-3-abcd1234", "Cable 5A 50V EPR".
 FooterTone cards_range_toast(const report_card::Card &c, unsigned i, StrBuf<48> &out);
 FooterTone cards_group_toast(const report_card::Card &c, unsigned g, StrBuf<48> &out);
-FooterTone cards_note_toast(const report_card::Card &c, NoteKind k, const report_card::deep::MiSection &mi, std::string_view lists, StrBuf<48> &out,
-                            const provenance::Prov *prov = nullptr);
+FooterTone cards_note_toast(NoteKind k, const report_card::deep::MiSection &mi, StrBuf<48> &out, const provenance::Prov *prov = nullptr);
 
 // ---- the open card's verdict grid (host-tested) --------------------------------------------------------------------------
 // The card's results as the charger test's Results grid draws them (kit::ResultGrid, the tone table of report_card::tone through
@@ -100,13 +97,12 @@ struct CardGrid {
     int first_line(int unit) const;
     int last_line(int unit) const;
 };
-// `notes` (cards_notes) and `mi` the card's Xiaomi section; `width`: the grid's surface width (the cells' room); `lists`: the list count.
-void cards_grid(const report_card::Card &c, const CardNotes &notes, const report_card::deep::MiSection &mi, int16_t width, CardGrid &out,
-                unsigned lists = 0);
+// `notes` (cards_notes) and `mi` the card's Xiaomi section; `width`: the grid's surface width (the cells' room).
+void cards_grid(const report_card::Card &c, const CardNotes &notes, const report_card::deep::MiSection &mi, int16_t width, CardGrid &out);
 // The cells of unit `u`; returns their count.
 int cards_unit_cells(const report_card::Card &c, const CardNotes &notes, const report_card::deep::MiSection &mi, int u, int16_t width,
-                     UnitCells &out, unsigned lists = 0);
-// The label strip word of unit `u` ("PD", "PPS", "QC2", "Handover").
+                     UnitCells &out);
+// The label strip word of unit `u` ("PD", "PPS", "QC2", "Firmware").
 std::string_view cards_unit_label(const report_card::Card &c, const CardNotes &notes, int u);
 
 class CardsPage final : public PageBase {
@@ -140,7 +136,8 @@ private:
     static void spec_row_fn(void *self, int index, kit::ResultRowSpec &out);
     [[gnu::noinline]] FooterTone row_toast(StrBuf<48> &s);   // OK on the focused row (empty: nothing to say)
     // title_data / sub_data: the text is a name the user typed (cut by design, counted by the gate); else it is ours and must fit.
-    [[gnu::noinline]] void paint_head(kit::Verdict v, std::string_view title, std::string_view sub, bool title_data, bool sub_data);
+    [[gnu::noinline]] void paint_head(kit::Verdict v, std::string_view title, std::string_view sub, bool title_data, bool sub_data,
+                                      uint16_t sub_ink = kDim);
     int rows() const;               // selectable rows of cur_
     void clear_body();
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the kit RowList: one saved charger
@@ -149,8 +146,6 @@ private:
     std::array<std::uint16_t, report_card::kMaxCards> nums_{};
     report_card::Card cur_{};       // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
     report_card::deep::MiSection mi_{};   // the open card's Xiaomi section (chain 0: none)
-    StrBuf<32> lists_;              // the open card's lists (cards_lists_text), empty for a charger with one list
-    uint8_t lists_n_ = 0;           // how many (0: one list, nothing to note)
     CardNotes notes_;               // the open card's NOTES rows
     void load_cur();
     void share_cur();

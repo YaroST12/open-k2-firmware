@@ -64,7 +64,7 @@ static const char* verdict_word(kit::Verdict v) {
 }
 
 // The card page's grid of a step list (ui_cards.cpp load_cur / row_fn): headers off, the default fold.
-// vid: the card's charger; a VID with an OEM protocol family adds the grid's "OEM" fact line (ui_cards.cpp load_cur).
+// vid: the card's charger. Its VID adds no line (user, 2026-12-10: no OEM fact; lenovo_oem / xiaomi_oem prove it).
 static std::string grid_json(const char* name, const std::vector<ct::Step>& steps, std::uint16_t vid = 0) {
     static std::array<std::uint8_t, rc::steps::kMaxBlob> blob{};
     const std::size_t bn = rc::steps::encode(std::span<const ct::Step>(steps.data(), steps.size()), blob);
@@ -74,7 +74,6 @@ static std::string grid_json(const char* name, const std::vector<ct::Step>& step
     static std::array<rl::CompactLine, rl::kMaxLines> lines{};
     rl::OemNotes oem;
     oem.headers = false;
-    oem.vendor = rl::vendor_oem_name(vid);
     const std::size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, std::span<const ct::Step>(steps.data(), steps.size()), oem);
     // The card the run would save, as its one-code link with the steps block (the K2's share of the card, qrshare_records pack_v2).
     ct::Evidence ev;
@@ -154,17 +153,8 @@ static std::string notes_json(const char* name, const rc::Card& c) {
     rc::qc_label_text(c, qc, sizeof qc);
     rc::scp_note(c, scp, sizeof scp);
     const char* oppo = rc::oppo_note(c);
-    // What OK on each NOTES row says on the K2 (ui_cards.cpp cards_note_toast), keyed by the row's label.
-    CardNotes kinds;
-    cards_notes(c, false, false, kinds);
-    std::string toasts;
-    for (unsigned i = 0; i < kinds.n; ++i) {
-        StrBuf<48> t;
-        cards_note_toast(c, kinds.kind[i], rc::deep::MiSection{}, {}, t);
-        toasts += std::string(i ? ", " : "") + js(cards_note_label(kinds.kind[i])) + ": " + js(t.view());
-    }
     return "    {\"name\": " + js(name) + ", \"record_hex\": \"" + hex(rec.data(), n) + "\", \"qc\": " + js(qc) + ", \"scp\": " + js(scp) +
-           ", \"oppo\": " + js(oppo ? oppo : "") + ", \"toasts\": {" + toasts + "}}";
+           ", \"oppo\": " + js(oppo ? oppo : "") + "}";
 }
 
 // The FH22 Deep run (user screenshots 2026-12-08): fixed 5-20V + EPR 28V, PPS 5-11V and 5-21V, EPR AVS 15-28V, every APDO swept (the
@@ -211,15 +201,12 @@ static std::string golden() {
     };
     for (std::size_t i = 0; i < std::size(cards); ++i) o += notes_json(cards[i].name, cards[i].c) + (i + 1 < std::size(cards) ? ",\n" : "\n");
     o += "  ],\n  \"handover\": [";
-    // Each handover outcome's toast with a 1.5 s give-up time (the card's handover word, then what the K2 says).
+    // Each handover outcome's header warning (charger_test::handover_warning; "" = none): the card's handover word, then the K2's words.
     static const char* kHo[] = {"not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract"};
     for (unsigned h = 0; h < std::size(kHo); ++h) {
-        rc::Card c = cards[0].c;
-        c.handover = static_cast<ct::HandoverOutcome>(h);
-        c.handover_ds = 15;
-        StrBuf<48> t;
-        cards_note_toast(c, NoteKind::Handover, rc::deep::MiSection{}, {}, t);
-        o += std::string(h ? ", " : "") + "[" + js(kHo[h]) + ", " + js(t.view()) + "]";
+        const char* w = ct::handover_warning(static_cast<ct::HandoverOutcome>(h));
+        char d[32];
+        o += std::string(h ? ", " : "") + "[" + js(kHo[h]) + ", " + js(w ? strpack::unpack(w, d) : std::string_view{}) + "]";
     }
     o += "],\n  \"mi_chain\": [";
     const std::uint8_t codes[] = {0, 1, 2, 4, 8, 13, 20, 21};

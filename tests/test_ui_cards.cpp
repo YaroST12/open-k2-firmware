@@ -176,22 +176,18 @@ static void test_text() {
     t.clear(); cards_id_text(c, t);
     CHECK_STR(t.view().data(), "No PD identity");
 
-    // The notes: the handover (tried), then the facts the card has.
-    c = make_card(0x1A2B3C4D, nullptr);
+    // The notes (user, 2026-12-10): only the Xiaomi section of a card without steps and the provenance; no handover, QC, OPPO, SCP
+    // or lists row. A handover fault or reboot is the head's warning instead.
     CardNotes notes;
-    cards_notes(c, false, false, notes);
-    CHECK_EQ(int(notes.n), 1);
-    CHECK_EQ(int(notes.kind[0]), int(NoteKind::Handover));
-    cards_note_toast(c, NoteKind::Handover, {}, {}, ts);
-    CHECK_STR(ts.view().data(), "Back to 5V, link kept 3.2s");
-    cards_notes(c, true, true, notes);
-    CHECK_EQ(int(notes.n), 3);
-    CHECK_STR(std::string(cards_note_label(notes.kind[2])).c_str(), "Xiaomi");
-    cards_note_toast(c, NoteKind::Lists, {}, "65W 45W", ts);
-    CHECK_STR(ts.view().data(), "Lists 65W 45W");
-    c.handover = ct::HandoverOutcome::NotTried;
-    cards_notes(c, false, false, notes);
+    cards_notes(false, notes);
     CHECK_EQ(int(notes.n), 0);
+    cards_notes(true, notes);
+    CHECK_EQ(int(notes.n), 1);
+    CHECK_STR(std::string(cards_note_label(notes.kind[0])).c_str(), "Xiaomi");
+    CHECK_STR(ct::handover_warning(ct::HandoverOutcome::Fault), "Handover fault");
+    CHECK_STR(ct::handover_warning(ct::HandoverOutcome::Reboot), "Rebooted in the handover");
+    for (const auto o : {ct::HandoverOutcome::NotTried, ct::HandoverOutcome::FellBack, ct::HandoverOutcome::StayedPd, ct::HandoverOutcome::InContract})
+        CHECK_EQ(ct::handover_warning(o) == nullptr, true);
 }
 
 static Ui &open_cards(uint32_t t) {
@@ -670,30 +666,19 @@ static void test_toasts_never_overflow() {
                     cards_range_toast(c, r, s);
                     fits("range", r);
                 }
-    for (unsigned o = 0; o <= unsigned(ct::HandoverOutcome::InContract); ++o)
-        for (const unsigned ds : {0u, 32u, 999u, 65535u}) {
-            rc::Card c = cardfx::fh22_full();
-            c.handover = ct::HandoverOutcome(o); c.handover_ds = uint16_t(ds);
-            cards_note_toast(c, NoteKind::Handover, {}, {}, s);
-            fits("handover", o);
-        }
     rc::deep::MiSection m;
     for (unsigned code = 1; code < 256; ++code) {
         m.chain = uint8_t(code); m.n = 0;
-        cards_note_toast(rc::Card{}, NoteKind::Mi, m, {}, s);
+        cards_note_toast(NoteKind::Mi, m, s);
         fits("mi chain", code);
     }
     m.chain = mi_unlock::kCodeVerified;
     for (unsigned n = 0; n <= unsigned(mi_unlock::kMaxModes); ++n) {
         m.n = uint8_t(n);
         for (unsigned i = 0; i < n; ++i) m.mode[i] = {0, 0xC9903278u, 200, 120, uint8_t(i % 2 ? ct::Verdict::Fail : ct::Verdict::Pass), 0};
-        cards_note_toast(rc::Card{}, NoteKind::Mi, m, {}, s);
+        cards_note_toast(NoteKind::Mi, m, s);
         fits("mi modes", n);
     }
-    cards_note_toast(rc::Card{}, NoteKind::Lists, {}, "240W 240W 240W 240W", s);
-    fits("lists", 4);
-    cards_note_toast(rc::Card{}, NoteKind::Oppo, {}, {}, s);
-    fits("oppo", 0);
 }
 
 // The UFCS toast lists the modes the charger advertises, as many as fit; a Light card's rows say "Advertised" / "Detected".
@@ -784,6 +769,98 @@ static void test_qc3b_class_a_card() {
             char path[256];
             std::snprintf(path, sizeof path, "%s/k2_cards_qc3b_class_a_r%u.panel", dir, unsigned(rot));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        }
+        while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+    }
+    stub_cards_reset();
+}
+
+// A full Deep card (stepsfx::ugreen_deep, styled after the UGREEN 65W card 13 of 2026-12-10: FCP, SCP, AFC, VOOC, VIVO, PD, PPS, AVS,
+// Xiaomi, QC2, QC2B, QC3, QC3B, QC3+, UFCS in run order) reads PD first (user, 2026-12-10): PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS, FCP, SCP, AFC, Xiaomi, the folded rows
+// last. K2_DUMP=dir: dir/k2_cards_full_deep_r<rot>_k<n>.panel (the grid scrolled n lines).
+// A card whose handover faulted or rebooted the K2 (user, 2026-12-10): the head's id line reads the warning in kError, as the charger
+// test's Results put it in place of the best line, also over a PD SPEC card's "CHARGER TEST" header; any other outcome keeps the line.
+static void test_card_head_warns_of_a_bad_handover() {
+    namespace ct = charger_test;
+    const std::vector<ct::Step> steps = stepsfx::ugreen_deep(mi_unlock::kCodeFinished);
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 195000;
+    unsigned red[4] = {};
+    const ct::HandoverOutcome outs[4] = {ct::HandoverOutcome::FellBack, ct::HandoverOutcome::Fault, ct::HandoverOutcome::Reboot,
+                                         ct::HandoverOutcome::Reboot};
+    for (unsigned k = 0; k < 4; ++k) {
+        g_stub = StubState();
+        stub_cards_reset();
+        rc::Card c = rc::build(steps, ct::Evidence{}, {}, {.fp = 0x5A3C9E01, .vid = 0x2B89, .pid = 0, .pdp_w = 65},
+                               {.fw = 0x0FCB3128, .boots = 16, .uptime_s = 341}, ct::State::Done, ct::Reason::None);
+        std::strcpy(c.name, "UGREEN 65W");
+        c.handover = outs[k];
+        rc::Card prev;
+        bool had = false;
+        CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+        if (k == 3) { rc::Card seed = c; CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(30, 2, 5))), int(rc::Err::Ok)); }   // a PD SPEC card
+        Ui &ui = open_cards(t += 1000);
+        ui.set_rotation(0, t += 50);
+        ui.tick(t += 200);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 200);
+        for (int i = 0; i < 64; ++i) ui.tick(t += 100);
+        CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+        for (int y = 40; y < 58; ++y)
+            for (int x = 0; x < LCD_WIDTH; ++x) red[k] += g_panel[y * LCD_WIDTH + x] == kError;
+        if (dir && k == 2) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_cards_handover_reboot.panel", dir);
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        }
+        while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+    }
+    CHECK_EQ(red[0], 0u);
+    CHECK_EQ(red[1] > 20u, true);
+    CHECK_EQ(red[2] > red[1], true);   // "Rebooted in the handover" is the longer line
+    CHECK_EQ(red[3], red[2]);          // the same line over the PD SPEC card's header
+    stub_cards_reset();
+}
+static void test_full_deep_card_reads_pd_first() {
+    g_stub = StubState();
+    stub_cards_reset();
+    namespace ct = charger_test;
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    const std::vector<ct::Step> steps = stepsfx::ugreen_deep(mi_unlock::kCodeFinished);
+    {   // the grid's row order, as the open card builds it
+        result_layout::CompactGrid g;
+        std::array<result_layout::CompactLine, result_layout::kMaxLines> lines;
+        const size_t n = result_layout::build_compact(g, result_layout::kGridMetrics, lines, steps, {.headers = false});
+        std::string order;
+        for (size_t i = 0; i < n; ++i) {
+            if (!lines[i].head()) continue;
+            char d[16];
+            if (!order.empty()) order += ',';
+            order += strpack::unpack(result_layout::row_label(g, lines[i].row()), d);
+        }
+        CHECK_STR(order.c_str(), "PD,QC2,QC2B,QC3,QC3B,QC3+,UFCS,FCP,SCP,AFC,Xiaomi,Skipped,No offer");
+    }
+    ct::Evidence ev;
+    rc::Card c = rc::build(steps, ev, {}, {.fp = 0x5A3C9E01, .vid = 0x2B89, .pid = 0, .pdp_w = 65},
+                           {.fw = 0x0FCB3128, .boots = 16, .uptime_s = 341}, ct::State::Done, ct::Reason::None);
+    std::strcpy(c.name, "UGREEN 65W");
+    rc::Card prev;
+    bool had = false;
+    CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 95000;
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        Ui &ui = open_cards(t += 1000);
+        ui.set_rotation(rot, t += 50);
+        ui.tick(t += 200);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 200);
+        for (int i = 0; i < 64; ++i) ui.tick(t += 100);
+        CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+        for (unsigned k = 0; dir && k < 15; k += 3) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_cards_full_deep_r%u_k%u.panel", dir, unsigned(rot), k);
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+            for (int j = 0; j < 3; ++j) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 200); for (int i = 0; i < 8; ++i) ui.tick(t += 50); }
         }
         while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
     }
@@ -1083,7 +1160,7 @@ static void test_card_toasts_page() {
             CHECK_EQ(after == before, true);
             ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); calm();
         }
-        CHECK_STR(last.c_str(), "Back to 5V, link kept 3.2s");       // the last row of the card: its NOTES row
+        CHECK_STR(last.c_str(), "5V: no response");                  // the last row of the card: its folded No reply row (no NOTES)
         CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Spec));        // then the PD SPEC section
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
         CHECK_EQ(ui.context().toast.len > 0, true);
@@ -1314,8 +1391,8 @@ static void test_grid_cells() {
     mix.handover = ct::HandoverOutcome::NotTried;
     CardNotes none;
     cards_grid(mix, none, {}, 208, g);
-    CHECK_EQ(int(g.units), 7);   // PD, PPS, QC2, QC3, AFC, FCP, SCP: no notes
-    const char *labels[7] = {"PD", "PPS", "QC2", "QC3", "AFC", "FCP", "SCP"};
+    CHECK_EQ(int(g.units), 7);   // PD, PPS, QC2, QC3, FCP, SCP, AFC (display order): no notes
+    const char *labels[7] = {"PD", "PPS", "QC2", "QC3", "FCP", "SCP", "AFC"};
     for (int u = 0; u < 7; ++u) {
         char d[16];
         CHECK_STR(std::string(strpack::unpack(cards_unit_label(mix, none, u), d)).c_str(), labels[u]);
@@ -1324,8 +1401,8 @@ static void test_grid_cells() {
     CHECK_STR(grid_unit(mix, g, 0).c_str(), "20V/F 28V/P 36V/S");
     CHECK_STR(grid_unit(mix, g, 1).c_str(), "3.3-11V/P/3A");
     CHECK_STR(grid_unit(mix, g, 2).c_str(), "12V/P");
-    CHECK_STR(grid_unit(mix, g, 4).c_str(), "no reply/-");                  // AFC never answered: grey, its reason
-    CHECK_STR(grid_unit(mix, g, 6).c_str(), "5V/P 9V/F");                   // SCP answered at 5 V, then failed 9 V
+    CHECK_STR(grid_unit(mix, g, 6).c_str(), "no reply/-");                  // AFC never answered: grey, its reason
+    CHECK_STR(grid_unit(mix, g, 5).c_str(), "5V/P 9V/F");                   // SCP answered at 5 V, then failed 9 V
     // Sections: PD opens, the legacy protocols open their own.
     CHECK_EQ(int(g.line[0].section), 1);
     CHECK_EQ(int(g.line[g.first_line(2)].section), 1);
@@ -1345,7 +1422,7 @@ static void test_grid_cells() {
         cards_grid(c, nn, {}, 208, g);
         for (int u = 0; u < g.units; ++u) {
             UnitCells uc;
-            const int n = cards_unit_cells(c, nn, {}, u, 208, uc, 0);
+            const int n = cards_unit_cells(c, nn, {}, u, 208, uc);
             for (int k = 0; k < n; ++k)
                 if (uc[k].sweep != kit::Verdict::None) s += std::to_string(int(uc[k].sweep)) + " ";
         }
@@ -1370,12 +1447,12 @@ static void test_grid_cells() {
     noted.src_flags = uint8_t(rc::kSrcOppoSvid | (127u << 1));
     for (const rc::Card *c : std::initializer_list<const rc::Card *>{&mix, &fh, &noted}) {
         CardNotes notes;
-        cards_notes(*c, true, true, notes);
-        cards_grid(*c, notes, mi, 208, g, 4);
+        cards_notes(true, notes);
+        cards_grid(*c, notes, mi, 208, g);
         for (int l = 0; l < g.lines; ++l) {
             const GridLine &ln = g.line[l];
             UnitCells cells;
-            const int n = cards_unit_cells(*c, notes, mi, ln.unit, 208, cells, 4);
+            const int n = cards_unit_cells(*c, notes, mi, ln.unit, 208, cells);
             CHECK_EQ(ln.n >= 1 && ln.first + ln.n <= n, true);
             for (int k = 0; k < ln.n; ++k) {
                 const Surface s{0, 0, 208, 200};
@@ -1390,34 +1467,26 @@ static void test_grid_cells() {
 }
 
 // Notes: one row each under the NOTES heading, a word per row (the Xiaomi modes a cell each); the first note's line carries the heading.
+// A card's handover, OPPO SVID, SCP readout and lists are no rows (user, 2026-12-10).
 static void test_notes_rows() {
     rc::Card c = cardfx::grid_mix();
-    c.src_flags = uint8_t(rc::kSrcOppoSvid | (45u << 1));   // OPPO SVID listed, SCP cap 2.25 A
+    c.src_flags = uint8_t(rc::kSrcOppoSvid | (45u << 1));   // OPPO SVID listed, SCP cap 2.25 A: no rows
     c.handover = ct::HandoverOutcome::FellBack; c.handover_ds = 32;
     rc::deep::MiSection mi;
     mi.chain = mi_unlock::kCodeVerified; mi.n = 2;
     mi.mode[0] = {0xC0DC323Cu, 0xC0DC3264u, 110, 100, uint8_t(ct::Verdict::Pass), 0};
     mi.mode[1] = {0, 0xC8DC3278u, 110, 120, uint8_t(ct::Verdict::Skip), uint8_t(ct::Reason::CableLimit)};
     CardNotes notes;
-    cards_notes(c, true, true, notes);
-    CHECK_EQ(int(notes.n), 5);   // Handover, OPPO, SCP, Lists, Xiaomi
+    cards_notes(true, notes);
+    CHECK_EQ(int(notes.n), 1);   // Xiaomi
     CardGrid g;
-    cards_grid(c, notes, mi, 208, g, 3);
+    cards_grid(c, notes, mi, 208, g);
     const int base = g.units - notes.n;
     CHECK_EQ(int(g.line[g.first_line(base)].heading), 1);
     CHECK_EQ(int(g.line[g.first_line(base)].section), 1);
-    CHECK_EQ(int(g.line[g.first_line(base + 1)].heading), 0);
-    CHECK_STR(grid_unit(c, g, base, notes, mi).c_str(), "clean/P");
-    CHECK_STR(grid_unit(c, g, base + 1, notes, mi).c_str(), "no auth/-");
-    CHECK_EQ(grid_unit(c, g, base + 2, notes, mi).find("2.25A") != std::string::npos, true);
-    CHECK_STR(grid_unit(c, g, base + 4, notes, mi).c_str(), "55W/P 66W/S");
-    UnitCells cells;
-    cards_unit_cells(c, notes, mi, base + 3, 208, cells, 3);
-    CHECK_STR(cells[0].label, "3 lists");
+    CHECK_STR(grid_unit(c, g, base, notes, mi).c_str(), "55W/P 66W/S");
     StrBuf<48> s;
-    cards_note_toast(c, NoteKind::Scp, mi, {}, s);
-    CHECK_EQ(s.view().starts_with("SCP cap "), true);
-    cards_note_toast(c, NoteKind::Mi, mi, {}, s);
+    cards_note_toast(NoteKind::Mi, mi, s);
     CHECK_STR(s.view().data(), "Xiaomi 55W pass, 66W skip");
 }
 
@@ -1432,9 +1501,9 @@ static void test_provenance_rows() {
     std::array<uint8_t, pv::kBytes> rec{};
     pv::encode(p, rec);
     CardNotes notes;
-    cards_notes(c, false, false, notes);
+    cards_notes(false, notes);
     const int plain = notes.n;
-    cards_notes(c, false, false, notes, rec);
+    cards_notes(false, notes, rec);
     CHECK_EQ(int(notes.n), plain + 2);
     CHECK_EQ(int(notes.kind[plain]), int(NoteKind::Firmware));
     CHECK_EQ(int(notes.kind[plain + 1]), int(NoteKind::Cable));
@@ -1442,59 +1511,45 @@ static void test_provenance_rows() {
     CHECK_STR(std::string(strpack::unpack(cards_note_label(notes.kind[plain]), d)).c_str(), "Firmware");
     CHECK_STR(std::string(strpack::unpack(cards_note_label(notes.kind[plain + 1]), d)).c_str(), "Cable");
     CardGrid g;
-    cards_grid(c, notes, {}, 208, g, 0);
+    cards_grid(c, notes, {}, 208, g);
     const int base = g.units - notes.n;
     CHECK_STR(grid_unit(c, g, base + plain, notes).c_str(), "1.4.2-3/-");
     CHECK_STR(grid_unit(c, g, base + plain + 1, notes).c_str(), "5A 50V EPR/-");
     StrBuf<48> s;
-    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(c, NoteKind::Firmware, {}, {}, s, &q); }
+    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(NoteKind::Firmware, {}, s, &q); }
     CHECK_STR(s.view().data(), "Made with 1.4.2-3-abcd1234");
-    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(c, NoteKind::Cable, {}, {}, s, &q); }
+    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(NoteKind::Cable, {}, s, &q); }
     CHECK_STR(s.view().data(), "Cable 5A 50V EPR");
     p.fw = k2::parse_fw("1.4.2-99999-abcd1234-dirty");   // too long with its words: the build alone
     pv::encode(p, rec);
-    cards_notes(c, false, false, notes, rec);
-    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(c, NoteKind::Firmware, {}, {}, s, &q); }
+    cards_notes(false, notes, rec);
+    { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(NoteKind::Firmware, {}, s, &q); }
     CHECK_STR(s.view().data(), "1.4.2-99999-abcd1234-dirty");
     // Every built-in spoof, "No e-marker" and "Not read" fit their cell (the truncation log fails the run on a cut).
     for (unsigned id = 0; id < 5; ++id) {
         p.seen = pv::Seen::Spoof; p.builtin = uint8_t(id + 1); p.max_a = 5; p.max_v = 20;
         pv::encode(p, rec);
-        cards_notes(c, false, false, notes, rec);
-        cards_grid(c, notes, {}, 208, g, 0);
+        cards_notes(false, notes, rec);
+        cards_grid(c, notes, {}, 208, g);
         const std::string cell = grid_unit(c, g, base + plain + 1, notes);
         CHECK_EQ(cell.starts_with("Spoof "), true);
         UnitCells uc;
-        cards_unit_cells(c, notes, {}, base + plain + 1, 208, uc, 0);
+        cards_unit_cells(c, notes, {}, base + plain + 1, 208, uc);
         CHECK_EQ(text_width(kSmall, uc[0].label) + 4 <= kit::result_cell_rect(Surface{0, 0, 208, 0}, 0, 24, 1, 0).w, true);
         if (id == 0) CHECK_STR(cell.c_str(), "Spoof 5A 20V/-");
-        { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(c, NoteKind::Cable, {}, {}, s, &q); }
+        { pv::Prov q; cards_note_prov(notes, q); cards_note_toast(NoteKind::Cable, {}, s, &q); }
         CHECK_EQ(s.size() <= std::size_t(kToastCells), true);
     }
     for (pv::Seen k : {pv::Seen::NoEmarker, pv::Seen::NotRead}) {
         p.seen = k; p.builtin = 0;
         pv::encode(p, rec);
-        cards_notes(c, false, false, notes, rec);
-        cards_grid(c, notes, {}, 208, g, 0);
+        cards_notes(false, notes, rec);
+        cards_grid(c, notes, {}, 208, g);
         CHECK_STR(grid_unit(c, g, base + plain + 1, notes).c_str(), k == pv::Seen::NotRead ? "Not read/-" : "No e-marker/-");
     }
     rec[0] = 9;   // an unknown layout: no rows
-    cards_notes(c, false, false, notes, rec);
+    cards_notes(false, notes, rec);
     CHECK_EQ(int(notes.n), plain);
-}
-
-// A charger with several lists: the Lists note names each list's power, the most first; one list has nothing to say.
-static void test_lists_fact() {
-    StrBuf<32> t;
-    const uint16_t one[] = {65};
-    cards_lists_text(one, t);
-    CHECK_EQ(t.view().empty(), true);
-    const uint16_t three[] = {45, 100, 65};
-    cards_lists_text(three, t);
-    CHECK_STR(std::string(t.view()).c_str(), "100W 65W 45W");
-    StrBuf<48> s;
-    cards_note_toast(cardfx::grid_mix(), NoteKind::Lists, {}, t.view(), s);
-    CHECK_STR(s.view().data(), "Lists 100W 65W 45W");
 }
 
 // Delete on the device takes the shown list (the lead) only; the charger stays with its other list, and goes with its last.
@@ -1623,7 +1678,6 @@ int main() {
     test_grid_cells();
     test_notes_rows();
     test_provenance_rows();
-    test_lists_fact();
     test_text();
     test_seen_text();
     test_spec_text();
@@ -1633,6 +1687,8 @@ int main() {
     test_no_compat_stop_at_full_depth();
     test_spec_with_steps();
     test_qc3b_class_a_card();
+    test_full_deep_card_reads_pd_first();
+    test_card_head_warns_of_a_bad_handover();
     test_scp_sweep_card();
     test_spec_header_first_paint();
     test_tools_hub_lists_cards();
