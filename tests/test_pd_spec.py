@@ -112,7 +112,12 @@ static const char* d(const char* s) {   // the names are K2_P-packed: print them
     return o;
 }
 int main() {
-    for (std::size_t i = 0; i < kChecks; i++) std::printf("check %s|%s|%u|%d\n", d(kDefs[i].key), d(kDefs[i].label), unsigned(kDefs[i].weight), int(kDefs[i].inferred));
+    for (std::size_t i = 0; i < kChecks; i++) {
+        char key[4];
+        key_text(Check(i), key);
+        std::printf("check %s|%s|%u|%d|%s\n", d(kDefs[i].key), d(kDefs[i].label), unsigned(kDefs[i].weight), int(kDefs[i].inferred), key);
+    }
+    for (const Check c : kByKey) std::printf("bykey %s\n", d(def(c).key));
     for (int i = 0; i <= int(Skip::NoSce); i++) std::printf("skip %s\n", d(skip_name(Skip(i))));
     for (int i = 0; i <= int(CapsNote::AvsOnly); i++) std::printf("note %s\n", d(caps_note_name(CapsNote(i))));
     for (int k = 0; k < 2; k++)
@@ -169,6 +174,19 @@ class Tables(unittest.TestCase):
         self.assertEqual([c["key"] for c in t["checks"] if c["inferred"]], ["pps_settle"])
         self.assertEqual(t["steps"], {"pps": [20, 100, 500], "avs": [100, 500, 1000]})
         self.assertEqual(t["caps_notes"][1], "PPS without AVS: allowed before PD R3.3")
+        # the keys (released names: a rename fails here) and the wire ids
+        refs = {c["key"]: c["ref"] for c in t["checks"]}
+        self.assertEqual((refs["accept_time"], refs["pdo_order"], refs["pps_stable"], refs["source_reset"], refs["pps_status"]),
+                         ("T10", "C10", "P20", "R05", "X10"))
+        self.assertEqual([c["id"] for c in t["checks"]], list(range(51)))
+        self.assertEqual(t["by_key"][:2] + t["by_key"][-2:], ["pdo_order", "pdp_fixed", "pps_status", "pps_status_time"])
+
+    def test_web_tables_are_generated(self):
+        # k2proto.js's check tables are written by tools/web/sync_proto.py from the C++ tables: `make web-sync` after a change there
+        sys.path.insert(0, str(ROOT / "tools" / "web"))
+        import sync_proto
+        src = (ROOT / "tools" / "web" / "k2proto.js").read_text()
+        self.assertEqual(sync_proto.with_generated(src), src, "k2proto.js generated blocks are stale: make web-sync")
 
     @unittest.skipUnless(HAVE_GXX, "needs a host g++")
     def test_tables_match_the_compiled_firmware(self):
@@ -178,7 +196,8 @@ class Tables(unittest.TestCase):
             k, v = l.split(" ", 1)
             by.setdefault(k, []).append(v)
         t = pb.load_tables()
-        self.assertEqual(by["check"], [f"{c['key']}|{c['label']}|{c['weight']}|{int(c['inferred'])}" for c in t["checks"]])
+        self.assertEqual(by["check"], [f"{c['key']}|{c['label']}|{c['weight']}|{int(c['inferred'])}|{c['ref']}" for c in t["checks"]])
+        self.assertEqual(by["bykey"], t["by_key"])   # the display order is the firmware's (kByKey)
         self.assertEqual(by["skip"], t["skips"])
         self.assertEqual(by["stop"], t["stops"])
         self.assertEqual(by["start"], t["starts"])

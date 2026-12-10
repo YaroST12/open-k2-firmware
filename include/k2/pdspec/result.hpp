@@ -94,8 +94,8 @@ inline constexpr std::size_t kChecksV41 = 41;
 // The checks of the 1.4 records (PSC3 before the stable checks, ToolResult versions 2 to 4).
 inline constexpr std::size_t kChecksV48 = 48;
 
-// The key names a check in the host tools (pdspec_blob.py reads the keys from this table, host builds print them). The firmware shows
-// and logs the label only, so on the K2 the key is dropped at compile time (34 strings and a pointer per check of flash).
+// The name (accept_time) names a check in the host tools' JSON (pdspec_blob.py reads the table, host builds print them). The firmware
+// shows and logs the label and the key only, so on the K2 the name is dropped at compile time (34 strings and a pointer per check of flash).
 #if defined(__arm__)
 struct CheckKey {
     consteval CheckKey(const char*) {}
@@ -104,8 +104,18 @@ struct CheckKey {
 using CheckKey = const char*;
 #endif
 
+// A check has two more names. The wire id is its Check value (the kDefs index): appended in order, never reused or
+// reordered, so every record carries cells by id. The key (docs/PD_SPEC_CHECK.md) is a family letter and a number spaced by 10 (T10, P35
+// slots in between later); a released key is never renamed or reused, and the display order follows it (kKeyFamilies, then the number).
+// Families: C offers and power, T fixed-level timing, F fixed levels, P PPS, A AVS, E EPR AVS, R resets / detach / timeouts, X protocol
+// answers. The P, A and E numbers name the same measurement (P10 / A10 / E10 the level's accuracy).
+inline constexpr char kKeyFamilies[] = "CTFPAERX";   // k2-plain: a char table indexed by family, never printed whole
+inline constexpr std::size_t kKeyFamilyCount = sizeof(kKeyFamilies) - 1;
+
 struct CheckDef {
-    [[no_unique_address]] CheckKey key;   // report / JSON name (host builds only)
+    char fam;                             // the key's family letter (kKeyFamilies)
+    std::uint8_t num;                     // the key's number (10, 20, ..., at most 99: three characters)
+    [[no_unique_address]] CheckKey key;   // report / JSON name, "accept_time" (host builds only)
     const char* label;      // on the K2 (<= 13 characters, the result grid's cell)
     Kind kind;
     Unit unit;
@@ -114,62 +124,93 @@ struct CheckDef {
 };
 
 inline constexpr std::array<CheckDef, kChecks> kDefs{{
-    {K2_P("accept_time"), K2_P("Accept"), Kind::Max, Unit::Us, 1},
-    {K2_P("ps_rdy_time"), K2_P("PS_RDY time"), Kind::Max, Unit::Us, 2},
-    {K2_P("src_start"), K2_P("VBUS start"), Kind::Min, Unit::Us, 1},
-    {K2_P("ps_rdy_early"), K2_P("PS_RDY early"), Kind::Max, Unit::Mv, 3},
-    {K2_P("ps_rdy_low"), K2_P("PS_RDY low"), Kind::Min, Unit::Mv, 3},
-    {K2_P("rise_time"), K2_P("Rise time"), Kind::Max, Unit::Us, 2},
-    {K2_P("fall_time"), K2_P("Fall time"), Kind::Max, Unit::Us, 2},
-    {K2_P("overshoot"), K2_P("Overshoot"), Kind::Range, Unit::Mv, 3},
-    {K2_P("accuracy"), K2_P("Accuracy"), Kind::Range, Unit::Mv, 3},
-    {K2_P("pps_monotonic"), K2_P("PPS monotonic"), Kind::Min, Unit::Mv, 3},
-    {K2_P("pps_accuracy"), K2_P("PPS accuracy"), Kind::Range, Unit::Mv, 2},
-    {K2_P("pps_settle"), K2_P("PPS settle"), Kind::Max, Unit::Us, 1, true},          // 20 mV steps: under the meter's resolution, unverified
-    {K2_P("pps_keepalive"), K2_P("PPS timeout"), Kind::Range, Unit::Ms, 5},
-    {K2_P("epr_keepalive"), K2_P("EPR timeout"), Kind::Range, Unit::Ms, 5},
-    {K2_P("hr_safe0v"), K2_P("HR to 0 V"), Kind::Max, Unit::Ms, 5},
-    {K2_P("hr_recover"), K2_P("HR off time"), Kind::Range, Unit::Ms, 3},
-    {K2_P("hr_turn_on"), K2_P("HR turn-on"), Kind::Max, Unit::Ms, 3},
-    {K2_P("hr_caps"), K2_P("HR caps"), Kind::Max, Unit::Ms, 2},
-    {K2_P("detach_safe0v"), K2_P("Detach to 0 V"), Kind::Max, Unit::Ms, 5},         // tSRCDisconnect + tVBUSOFF
-    {K2_P("reattach"), K2_P("Re-attach"), Kind::Max, Unit::Ms, 10},                 // Rd back -> vSafe5V: tCCDebounce + tBulkDischarge + tVBUSON
-    {K2_P("source_reset"), K2_P("Source reset"), Kind::Max, Unit::Count, 20},
-    {K2_P("pps_band"), K2_P("PPS in band"), Kind::Max, Unit::Us, 2},
-    {K2_P("pps_ps_rdy"), K2_P("PPS PS_RDY"), Kind::Max, Unit::Us, 2},
-    {K2_P("pps_overshoot"), K2_P("PPS overshoot"), Kind::Range, Unit::Mv, 3},
-    {K2_P("pps_transient"), K2_P("PPS transient"), Kind::Max, Unit::Us, 2},
-    {K2_P("pps_status"), K2_P("PPS_Status"), Kind::Max, Unit::Count, 3},
-    {K2_P("pps_status_time"), K2_P("PPS_Status t"), Kind::Max, Unit::Us, 1},
-    {K2_P("avs_monotonic"), K2_P("AVS monotonic"), Kind::Min, Unit::Mv, 3},
-    {K2_P("avs_accuracy"), K2_P("AVS accuracy"), Kind::Range, Unit::Mv, 2},
-    {K2_P("avs_band"), K2_P("AVS in band"), Kind::Max, Unit::Us, 2},
-    {K2_P("avs_ps_rdy"), K2_P("AVS PS_RDY"), Kind::Max, Unit::Us, 2},
-    {K2_P("avs_overshoot"), K2_P("AVS overshoot"), Kind::Range, Unit::Mv, 3},
-    {K2_P("avs_transient"), K2_P("AVS transient"), Kind::Max, Unit::Us, 2},
-    {K2_P("reattach_caps"), K2_P("Reattach caps"), Kind::Max, Unit::Ms, 2},
-    {K2_P("pps_track"), K2_P("PPS tracking"), Kind::Max, Unit::Mv, 2},   // value = how far the offset grew over the step, limit min(step + 50, 150) mV
-    {K2_P("avs_track"), K2_P("AVS tracking"), Kind::Max, Unit::Mv, 2},
-    {K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note, lo = header_claim, b = Revision
+    {'T', 10, K2_P("accept_time"), K2_P("Accept"), Kind::Max, Unit::Us, 1},
+    {'T', 20, K2_P("ps_rdy_time"), K2_P("PS_RDY time"), Kind::Max, Unit::Us, 2},
+    {'T', 30, K2_P("src_start"), K2_P("VBUS start"), Kind::Min, Unit::Us, 1},
+    {'F', 40, K2_P("ps_rdy_early"), K2_P("PS_RDY early"), Kind::Max, Unit::Mv, 3},
+    {'F', 30, K2_P("ps_rdy_low"), K2_P("PS_RDY low"), Kind::Min, Unit::Mv, 3},
+    {'T', 40, K2_P("rise_time"), K2_P("Rise time"), Kind::Max, Unit::Us, 2},
+    {'T', 50, K2_P("fall_time"), K2_P("Fall time"), Kind::Max, Unit::Us, 2},
+    {'F', 20, K2_P("overshoot"), K2_P("Overshoot"), Kind::Range, Unit::Mv, 3},
+    {'F', 10, K2_P("accuracy"), K2_P("Accuracy"), Kind::Range, Unit::Mv, 3},
+    {'P', 30, K2_P("pps_monotonic"), K2_P("PPS monotonic"), Kind::Min, Unit::Mv, 3},
+    {'P', 10, K2_P("pps_accuracy"), K2_P("PPS accuracy"), Kind::Range, Unit::Mv, 2},
+    {'P', 70, K2_P("pps_settle"), K2_P("PPS settle"), Kind::Max, Unit::Us, 1, true},          // 20 mV steps: under the meter's resolution, unverified
+    {'R', 80, K2_P("pps_keepalive"), K2_P("PPS timeout"), Kind::Range, Unit::Ms, 5},
+    {'R', 90, K2_P("epr_keepalive"), K2_P("EPR timeout"), Kind::Range, Unit::Ms, 5},
+    {'R', 10, K2_P("hr_safe0v"), K2_P("HR to 0 V"), Kind::Max, Unit::Ms, 5},
+    {'R', 20, K2_P("hr_recover"), K2_P("HR off time"), Kind::Range, Unit::Ms, 3},
+    {'R', 30, K2_P("hr_turn_on"), K2_P("HR turn-on"), Kind::Max, Unit::Ms, 3},
+    {'R', 40, K2_P("hr_caps"), K2_P("HR caps"), Kind::Max, Unit::Ms, 2},
+    {'R', 50, K2_P("detach_safe0v"), K2_P("Detach to 0 V"), Kind::Max, Unit::Ms, 5},         // tSRCDisconnect + tVBUSOFF
+    {'R', 60, K2_P("reattach"), K2_P("Re-attach"), Kind::Max, Unit::Ms, 10},                 // Rd back -> vSafe5V: tCCDebounce + tBulkDischarge + tVBUSON
+    {'R', 5, K2_P("source_reset"), K2_P("Source reset"), Kind::Max, Unit::Count, 20},
+    {'P', 50, K2_P("pps_band"), K2_P("PPS in band"), Kind::Max, Unit::Us, 2},
+    {'P', 60, K2_P("pps_ps_rdy"), K2_P("PPS PS_RDY"), Kind::Max, Unit::Us, 2},
+    {'P', 80, K2_P("pps_overshoot"), K2_P("PPS overshoot"), Kind::Range, Unit::Mv, 3},
+    {'P', 90, K2_P("pps_transient"), K2_P("PPS transient"), Kind::Max, Unit::Us, 2},
+    {'X', 10, K2_P("pps_status"), K2_P("PPS_Status"), Kind::Max, Unit::Count, 3},
+    {'X', 20, K2_P("pps_status_time"), K2_P("PPS_Status t"), Kind::Max, Unit::Us, 1},
+    {'A', 30, K2_P("avs_monotonic"), K2_P("AVS monotonic"), Kind::Min, Unit::Mv, 3},
+    {'A', 10, K2_P("avs_accuracy"), K2_P("AVS accuracy"), Kind::Range, Unit::Mv, 2},
+    {'A', 50, K2_P("avs_band"), K2_P("AVS in band"), Kind::Max, Unit::Us, 2},
+    {'A', 60, K2_P("avs_ps_rdy"), K2_P("AVS PS_RDY"), Kind::Max, Unit::Us, 2},
+    {'A', 80, K2_P("avs_overshoot"), K2_P("AVS overshoot"), Kind::Range, Unit::Mv, 3},
+    {'A', 90, K2_P("avs_transient"), K2_P("AVS transient"), Kind::Max, Unit::Us, 2},
+    {'R', 70, K2_P("reattach_caps"), K2_P("Reattach caps"), Kind::Max, Unit::Ms, 2},
+    {'P', 40, K2_P("pps_track"), K2_P("PPS tracking"), Kind::Max, Unit::Mv, 2},   // value = how far the offset grew over the step, limit min(step + 50, 150) mV
+    {'A', 40, K2_P("avs_track"), K2_P("AVS tracking"), Kind::Max, Unit::Mv, 2},
+    {'C', 10, K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note, lo = header_claim, b = Revision
     // value = the finding bits (kCapsWords), hi = kCapsNote when every bit is a note (below its word's revision), lo = the PDP (caps_meas), a = the PDO,
     // b = the value wanted (kCapsWords unit)
-    {K2_P("pdp_fixed"), K2_P("Fixed per PDP"), Kind::Max, Unit::Count, 3},
-    {K2_P("pdp_avs"), K2_P("AVS per PDP"), Kind::Max, Unit::Count, 3},
-    {K2_P("pdp_pps"), K2_P("PPS per PDP"), Kind::Max, Unit::Count, 3},
-    {K2_P("pdp_epr"), K2_P("EPR per PDP"), Kind::Max, Unit::Count, 3},
-    {K2_P("eavs_monotonic"), K2_P("EAVS monotone"), Kind::Min, Unit::Mv, 3},
-    {K2_P("eavs_accuracy"), K2_P("EAVS accuracy"), Kind::Range, Unit::Mv, 2},
-    {K2_P("eavs_band"), K2_P("EAVS in band"), Kind::Max, Unit::Us, 2},
-    {K2_P("eavs_ps_rdy"), K2_P("EAVS PS_RDY"), Kind::Max, Unit::Us, 2},
-    {K2_P("eavs_overshoot"), K2_P("EAVS overshot"), Kind::Range, Unit::Mv, 3},
-    {K2_P("eavs_transient"), K2_P("EAVS transit"), Kind::Max, Unit::Us, 2},
-    {K2_P("eavs_track"), K2_P("EAVS tracking"), Kind::Max, Unit::Mv, 2},
+    {'C', 20, K2_P("pdp_fixed"), K2_P("Fixed per PDP"), Kind::Max, Unit::Count, 3},
+    {'C', 30, K2_P("pdp_avs"), K2_P("AVS per PDP"), Kind::Max, Unit::Count, 3},
+    {'C', 40, K2_P("pdp_pps"), K2_P("PPS per PDP"), Kind::Max, Unit::Count, 3},
+    {'C', 50, K2_P("pdp_epr"), K2_P("EPR per PDP"), Kind::Max, Unit::Count, 3},
+    {'E', 30, K2_P("eavs_monotonic"), K2_P("EAVS monotone"), Kind::Min, Unit::Mv, 3},
+    {'E', 10, K2_P("eavs_accuracy"), K2_P("EAVS accuracy"), Kind::Range, Unit::Mv, 2},
+    {'E', 50, K2_P("eavs_band"), K2_P("EAVS in band"), Kind::Max, Unit::Us, 2},
+    {'E', 60, K2_P("eavs_ps_rdy"), K2_P("EAVS PS_RDY"), Kind::Max, Unit::Us, 2},
+    {'E', 80, K2_P("eavs_overshoot"), K2_P("EAVS overshot"), Kind::Range, Unit::Mv, 3},
+    {'E', 90, K2_P("eavs_transient"), K2_P("EAVS transit"), Kind::Max, Unit::Us, 2},
+    {'E', 40, K2_P("eavs_track"), K2_P("EAVS tracking"), Kind::Max, Unit::Mv, 2},
     // value = max - min of the level's 4-sample mean over its steady part, limit stable_limit_mv (inferred, prog_judge.hpp)
-    {K2_P("pps_stable"), K2_P("PPS stable"), Kind::Max, Unit::Mv, 3},
-    {K2_P("avs_stable"), K2_P("AVS stable"), Kind::Max, Unit::Mv, 3},
-    {K2_P("eavs_stable"), K2_P("EAVS stable"), Kind::Max, Unit::Mv, 3},
+    {'P', 20, K2_P("pps_stable"), K2_P("PPS stable"), Kind::Max, Unit::Mv, 3},
+    {'A', 20, K2_P("avs_stable"), K2_P("AVS stable"), Kind::Max, Unit::Mv, 3},
+    {'E', 20, K2_P("eavs_stable"), K2_P("EAVS stable"), Kind::Max, Unit::Mv, 3},
 }};
 static_assert(kDefs.size() == kChecks);
+
+constexpr const CheckDef& def(Check c) { return kDefs[static_cast<std::size_t>(c)]; }
+constexpr char family(Check c) { return def(c).fam; }
+// The family's place in the display order (kKeyFamilyCount = not a family).
+constexpr std::size_t family_rank(char f) {
+    for (std::size_t i = 0; i < kKeyFamilyCount; ++i)
+        if (kKeyFamilies[i] == f) return i;
+    return kKeyFamilyCount;
+}
+constexpr unsigned key_rank(Check c) { return static_cast<unsigned>(family_rank(family(c)) * 256 + def(c).num); }
+// The key as text ("T10"): three characters and a NUL.
+constexpr void key_text(Check c, char (&out)[4]) {
+    out[0] = family(c); out[1] = static_cast<char>('0' + def(c).num / 10); out[2] = static_cast<char>('0' + def(c).num % 10); out[3] = 0;
+}
+// The checks in display order (by key).
+inline constexpr std::array<Check, kChecks> kByKey = [] {
+    std::array<Check, kChecks> o{};
+    for (std::size_t i = 0; i < kChecks; ++i) o[i] = static_cast<Check>(i);
+    for (std::size_t i = 1; i < kChecks; ++i)
+        for (std::size_t j = i; j > 0 && key_rank(o[j]) < key_rank(o[j - 1]); --j) { const Check t = o[j]; o[j] = o[j - 1]; o[j - 1] = t; }
+    return o;
+}();
+constexpr bool keys_valid() {
+    for (std::size_t i = 0; i < kChecks; ++i) {
+        const CheckDef& d = kDefs[i];
+        if (family_rank(d.fam) == kKeyFamilyCount || d.num < 1 || d.num > 99) return false;
+        if (i && key_rank(kByKey[i]) == key_rank(kByKey[i - 1])) return false;
+    }
+    return true;
+}
+static_assert(keys_valid(), "every check has a key of a known family, two digits, no key twice");
 
 // PpsStatus fault bits (the check's value; 0 = a clean answer). No-load expectations of the PD CTS (SRC3.7#2).
 inline constexpr std::int32_t kPsNotSupported = 1;   // Not_Supported instead of PPS_Status (Get_PPS_Status is required of a PPS source)
@@ -293,7 +334,7 @@ constexpr std::int32_t caps_soft(Check c) {
     return m;
 }
 inline constexpr const char* kCapsPass = K2_P("fits PDP");
-constexpr bool caps_check(Check c) { return c >= Check::PdpFixed && c <= Check::PdpEpr; }
+constexpr bool caps_check(Check c) { return family(c) == 'C' && c != Check::PdoOrder; }
 // The checks that read in words (a finding, not a number) and turn a pass with a note bit set into a note.
 constexpr bool word_check(Check c) { return c == Check::PdoOrder || caps_check(c); }
 // The entry a value names (nullptr = no finding bit set).
@@ -316,10 +357,10 @@ constexpr const char* caps_note_name(CapsNote n) {
 }
 
 // The programmable checks that belong to the AVS APDO (the rest of the Pps family is PPS), and to the EPR AVS APDO.
-constexpr bool avs_check(Check c) { return (c >= Check::AvsMonotonic && c <= Check::AvsTransient) || c == Check::AvsTrack || c == Check::AvsStable; }
-constexpr bool eavs_check(Check c) { return (c >= Check::EAvsMonotonic && c <= Check::EAvsTrack) || c == Check::EAvsStable; }
+constexpr bool avs_check(Check c) { return family(c) == 'A'; }
+constexpr bool eavs_check(Check c) { return family(c) == 'E'; }
 // The stable checks: the PD Spec tool's alone (the Deep section's 32-check wire is frozen).
-constexpr bool stable_check(Check c) { return c >= Check::PpsStable && c <= Check::EAvsStable; }
+constexpr bool stable_check(Check c) { return c == Check::PpsStable || c == Check::AvsStable || c == Check::EAvsStable; }
 // The EPR counterpart of an AVS check (the engine files an EPR AVS window's measurement there).
 constexpr Check eavs_of(Check c) {
     switch (c) {
@@ -334,8 +375,6 @@ constexpr Check eavs_of(Check c) {
         default: return c;
     }
 }
-
-constexpr const CheckDef& def(Check c) { return kDefs[static_cast<std::size_t>(c)]; }
 
 // Why a check measured nothing.
 enum class Skip : std::uint8_t {

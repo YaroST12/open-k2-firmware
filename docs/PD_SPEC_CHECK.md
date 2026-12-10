@@ -49,6 +49,15 @@ out reads "not selected"; every family ends back at a 5 V contract.
 `source_reset` runs over the whole run: a Hard Reset sent by the source where none was due, that is outside a keep-alive wait
 (the K2's own Hard Reset is not counted). The family it hits ends there and the run goes on once the source is back at 5 V.
 
+### Keys and ids
+
+Each check has a key and a wire id (`kDefs` in `result.hpp`, the one table the web and the host tools are generated from:
+`make web-sync`, `tools/pdspec_blob.py`). The key is a family letter and a number spaced by 10, so a new check slots in between
+(`P35`): C offers and power, T fixed-level timing, F fixed levels, P PPS, A AVS, E EPR AVS, R resets, detach and timeouts, X protocol
+answers. P, A and E share their numbers (P10, A10 and E10 are the level's accuracy). A released key is never renamed or reused;
+the display order follows the key (families in the order above, then the number). The wire id is the check's place in `kDefs`
+(the `Check` enum): appended, never reused or reordered; a record carries its cells by id.
+
 ### Limits
 
 Every limit is a named figure of the USB PD R3.2 / R3.3 or USB Type-C specification, or a sum of named figures ("derived"), or a K2
@@ -65,42 +74,42 @@ The PPS and AVS transition times start, in the specification, at the last bit of
 them from the Accept's RX edge, which comes before that GoodCRC: its figure is longer than the specification's by under 1 ms, so a pass
 is sure and a fail can be over-reported by that much at most (conservative).
 
-| Check | Measured | Limit |
-|---|---|---|
-| `accept_time` | Request TX start to the Accept | tReceiverResponse (15 ms) + 2 ms on the wire, derived from the frame lengths at 300 kbit/s: Request 189 bits 0.63 ms, the K2's tTransmit under 0.2 ms, GoodCRC 149 bits 0.50 ms, the Accept 0.50 ms, 1.8 ms rounded up. Conservative (the Anker IQ4 reads 7.3-7.6 ms). The diagnostics' late-Accept flag and PD Stress keep tSenderResponse (50 ms + 2) |
-| `ps_rdy_time` | Accept to PS_RDY | tSrcTransReq: 325 ms SPR, 760 ms EPR |
-| `src_start` | Accept to VBUS starting to move | no earlier than tSrcTransition min (25 ms) |
-| `ps_rdy_early` | down-step: VBUS when PS_RDY arrives | at or under the new level's vSrcNew top (nominal + 5 %) |
-| `ps_rdy_low` | up-step: VBUS when PS_RDY arrives | at or over the new level's vSrcNew bottom (nominal - 5 %) |
-| `rise_time`, `fall_time` | Accept to VBUS inside vSrcNew | tSrcTransition max + tSrcSettle: 310 ms SPR, 735 ms EPR (derived); a fall that outlasts the capture window is followed live |
-| `overshoot` | the peak (up) or the dip (down) after the Accept | inside vSrcNew widened by vSrcValid (0.5 V) |
-| `accuracy` | the settled fixed level | inside vSrcNew (+-5 %) |
-| `pps_monotonic`, `avs_monotonic` | each measured move whose level held still: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
-| `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit and the ramp's end (the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
-| `pps_accuracy`, `avs_accuracy` | each settled level | inside vPpsNew (requested +-5 %) / vAvsNew (requested +-5 %) |
-| `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
-| `pps_band`, `avs_band` | 100 / 500 mV PPS steps, all AVS steps, the slams: Accept to VBUS inside vPpsNew / vAvsNew | tPpsSrcTransSmall 25 ms for a step up to vPpsSmallStep (500 mV), tPpsSrcTransLarge 275 ms above; tAvsSrcTransSmall 50 ms up to vAvsSmallStep (1000 mV), tAvsSrcTransLarge 325 ms (SPR) above |
-| `pps_ps_rdy`, `avs_ps_rdy` | Accept to PS_RDY on every measured move | the same small / large limit as the band (the source sends PS_RDY once the output is in vPpsNew / vAvsNew) + 2 ms on the wire: the K2 stamps PS_RDY once it is received, so the reading carries the PS_RDY frame (149 bits, 0.50 ms), the K2's turnaround (under 0.2 ms) and its GoodCRC (0.50 ms), 1.2 ms rounded up as for `accept_time` (derived, `kPsRdyWireOverheadMs`): 27 ms on a small PPS step, 277 ms on a large one. The band check keeps the bare limit (a meter sample, not a message) |
-| `pps_overshoot`, `avs_overshoot` | the peak (up) or the dip (down) after the Accept | inside vPpsNew widened by vPpsValid (100 mV) / vAvsNew widened by vAvsValid (500 mV), on the side the move goes to |
-| `pps_transient`, `avs_transient` | after VBUS first entered the band: the longest stretch it left it again | tPpsTransient 150 ms (load under 60 mA, which no load is) / tAvsTransient 5 ms |
-| `pps_status` | each Get_PPS_Status answer (PPS passes only, never during the PPS timeout check): fault bits | 0. Output Voltage within +-3 % of the requested level (rounded to 20 mV) or 0xFFFF; Output Current 0..3 (no load, 50 mA units) or 0xFF; Real Time Flags bit 0 = 0, OMF = 0, bits 7..4 = 0 (PTF may read 0 or 1). Not_Supported and no answer are faults (Get_PPS_Status is required of a PPS source) |
-| `pps_status_time` | Get_PPS_Status TX start to the PPS_Status | tReceiverResponse (15 ms) + 2 ms on the wire, as `accept_time` |
-| `pps_keepalive` | the last PPS Request's TX start (the Accept's time less the Request-to-Accept span; the specification starts at that Request's GoodCRC, under 1 ms later) to the source's Hard Reset | tPPSTimeout, 12 to 15 s; no Hard Reset by 20 s fails ("not seen") |
-| `epr_keepalive` | the last EPR_KeepAlive to the source's Hard Reset | tSourceEPRKeepAlive, 750 to 1000 ms; no Hard Reset by 3 s fails |
-| `hr_safe0v` | the K2's Hard Reset to VBUS under vSafe0V (0.8 V) | tPSHardReset + tSafe0V: 685 ms (derived) |
-| `hr_recover` | VBUS off time | tSrcRecover, 660 to 1000 ms (1085 to 1425 ms when the reset leaves EPR mode) |
-| `hr_turn_on` | VBUS back to vSafe5V (4.75 V) | tSrcTurnOn, 275 ms |
-| `hr_caps` | vSafe5V to the first Source_Capabilities | tFirstSourceCap, 250 ms |
-| `detach_safe0v` | Rd away to VBUS under vSafe0V | tSRCDisconnect (20 ms) + tVBUSOFF (650 ms) = 670 ms (Type-C, derived) |
-| `reattach` | Rd back to VBUS at vSafe5V | tCCDebounce max (200 ms) + tBulkDischarge (275 ms from a contract at or under 21 V, 700 ms above) + tVBUSON (275 ms) (Type-C, derived) |
-| `reattach_caps` | vSafe5V after the re-attach to the first Source_Capabilities | tFirstSourceCap, 250 ms |
-| `pps_track`, `avs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
-| `source_reset` | Hard Resets from the source that were not due | 0 |
-| `pdo_order` | the Source_Capabilities PDO order, once at the start (the SPR list and the EPR list when the sink holds one) | in the order of USB PD R3.2 6.4.1.1 / 6.5.18; the SPR AVS listed after a PPS is a fail only when the source reports Revision 3.2 or later, else a note (unverified, see "PDO order"); from a reported R3.3 an EPR list with no EPR object needs no padding and no EPR AVS (R3.3 6.5.18) |
-| `pdp_fixed` | the fixed PDOs against the Port PDP, once at the start | USB PD R3.2 Table 3.1 / 3.2 / 3.3 and 3.2.5.1: every required voltage offered at its minimum current, no fixed voltage the PDP has no place for (see "Caps power rules") |
-| `pdp_avs` | the SPR AVS APDO | Table 3.2 notes, 6.4.1.3.10: only beside a 15 V fixed PDO; maximum 15 V up to 45 W, else 20 V; its 9-15 V current = the 15 V fixed current, its 15-20 V current = the 20 V fixed current |
-| `pdp_pps` | each PPS APDO | Table 3.4 / 4.2: the Prog the PDP allows; its current RoundDown(PDP / V) to 50 mA, at least 3 A, above 3 A only with a 5 A cable; from a reported R3.3 also the SPR AVS APDO beside it (R3.3 3.2.5.2 item 2) and R3.3's Table 3.4 / 3.5 relaxations |
-| `pdp_epr` | the EPR caps (when the sink holds them) | 3.2.5.3 / Table 3.6: 20 V 5 A at 100 W and up; a PPS source keeps the 20 V fixed and the 20 V Prog; the EPR AVS PDP field matches the top EPR fixed PDO |
+| Key | Check | Measured | Limit |
+|---|---|---|---|
+| C10 | `pdo_order` | the Source_Capabilities PDO order, once at the start (the SPR list and the EPR list when the sink holds one) | in the order of USB PD R3.2 6.4.1.1 / 6.5.18; the SPR AVS listed after a PPS is a fail only when the source reports Revision 3.2 or later, else a note (unverified, see "PDO order"); from a reported R3.3 an EPR list with no EPR object needs no padding and no EPR AVS (R3.3 6.5.18) |
+| C20 | `pdp_fixed` | the fixed PDOs against the Port PDP, once at the start | USB PD R3.2 Table 3.1 / 3.2 / 3.3 and 3.2.5.1: every required voltage offered at its minimum current, no fixed voltage the PDP has no place for (see "Caps power rules") |
+| C30 | `pdp_avs` | the SPR AVS APDO | Table 3.2 notes, 6.4.1.3.10: only beside a 15 V fixed PDO; maximum 15 V up to 45 W, else 20 V; its 9-15 V current = the 15 V fixed current, its 15-20 V current = the 20 V fixed current |
+| C40 | `pdp_pps` | each PPS APDO | Table 3.4 / 4.2: the Prog the PDP allows; its current RoundDown(PDP / V) to 50 mA, at least 3 A, above 3 A only with a 5 A cable; from a reported R3.3 also the SPR AVS APDO beside it (R3.3 3.2.5.2 item 2) and R3.3's Table 3.4 / 3.5 relaxations |
+| C50 | `pdp_epr` | the EPR caps (when the sink holds them) | 3.2.5.3 / Table 3.6: 20 V 5 A at 100 W and up; a PPS source keeps the 20 V fixed and the 20 V Prog; the EPR AVS PDP field matches the top EPR fixed PDO |
+| T10 | `accept_time` | Request TX start to the Accept | tReceiverResponse (15 ms) + 2 ms on the wire, derived from the frame lengths at 300 kbit/s: Request 189 bits 0.63 ms, the K2's tTransmit under 0.2 ms, GoodCRC 149 bits 0.50 ms, the Accept 0.50 ms, 1.8 ms rounded up. Conservative (the Anker IQ4 reads 7.3-7.6 ms). The diagnostics' late-Accept flag and PD Stress keep tSenderResponse (50 ms + 2) |
+| T20 | `ps_rdy_time` | Accept to PS_RDY | tSrcTransReq: 325 ms SPR, 760 ms EPR |
+| T30 | `src_start` | Accept to VBUS starting to move | no earlier than tSrcTransition min (25 ms) |
+| T40, T50 | `rise_time`, `fall_time` | Accept to VBUS inside vSrcNew | tSrcTransition max + tSrcSettle: 310 ms SPR, 735 ms EPR (derived); a fall that outlasts the capture window is followed live |
+| F10 | `accuracy` | the settled fixed level | inside vSrcNew (+-5 %) |
+| F20 | `overshoot` | the peak (up) or the dip (down) after the Accept | inside vSrcNew widened by vSrcValid (0.5 V) |
+| F30 | `ps_rdy_low` | up-step: VBUS when PS_RDY arrives | at or over the new level's vSrcNew bottom (nominal - 5 %) |
+| F40 | `ps_rdy_early` | down-step: VBUS when PS_RDY arrives | at or under the new level's vSrcNew top (nominal + 5 %) |
+| P10, A10, E10 | `pps_accuracy`, `avs_accuracy`, `eavs_accuracy` | each settled level | inside vPpsNew (requested +-5 %) / vAvsNew (requested +-5 %) |
+| P20, A20, E20 | `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit and the ramp's end (the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
+| P30, A30, E30 | `pps_monotonic`, `avs_monotonic`, `eavs_monotonic` | each measured move whose level held still: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
+| P40, A40, E40 | `pps_track`, `avs_track`, `eavs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
+| P50, A50, E50 | `pps_band`, `avs_band`, `eavs_band` | 100 / 500 mV PPS steps, all AVS steps, the slams: Accept to VBUS inside vPpsNew / vAvsNew | tPpsSrcTransSmall 25 ms for a step up to vPpsSmallStep (500 mV), tPpsSrcTransLarge 275 ms above; tAvsSrcTransSmall 50 ms up to vAvsSmallStep (1000 mV), tAvsSrcTransLarge 325 ms (SPR) above |
+| P60, A60, E60 | `pps_ps_rdy`, `avs_ps_rdy`, `eavs_ps_rdy` | Accept to PS_RDY on every measured move | the same small / large limit as the band (the source sends PS_RDY once the output is in vPpsNew / vAvsNew) + 2 ms on the wire: the K2 stamps PS_RDY once it is received, so the reading carries the PS_RDY frame (149 bits, 0.50 ms), the K2's turnaround (under 0.2 ms) and its GoodCRC (0.50 ms), 1.2 ms rounded up as for `accept_time` (derived, `kPsRdyWireOverheadMs`): 27 ms on a small PPS step, 277 ms on a large one. The band check keeps the bare limit (a meter sample, not a message) |
+| P70 | `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
+| P80, A80, E80 | `pps_overshoot`, `avs_overshoot`, `eavs_overshoot` | the peak (up) or the dip (down) after the Accept | inside vPpsNew widened by vPpsValid (100 mV) / vAvsNew widened by vAvsValid (500 mV), on the side the move goes to |
+| P90, A90, E90 | `pps_transient`, `avs_transient`, `eavs_transient` | after VBUS first entered the band: the longest stretch it left it again | tPpsTransient 150 ms (load under 60 mA, which no load is) / tAvsTransient 5 ms |
+| R05 | `source_reset` | Hard Resets from the source that were not due | 0 |
+| R10 | `hr_safe0v` | the K2's Hard Reset to VBUS under vSafe0V (0.8 V) | tPSHardReset + tSafe0V: 685 ms (derived) |
+| R20 | `hr_recover` | VBUS off time | tSrcRecover, 660 to 1000 ms (1085 to 1425 ms when the reset leaves EPR mode) |
+| R30 | `hr_turn_on` | VBUS back to vSafe5V (4.75 V) | tSrcTurnOn, 275 ms |
+| R40 | `hr_caps` | vSafe5V to the first Source_Capabilities | tFirstSourceCap, 250 ms |
+| R50 | `detach_safe0v` | Rd away to VBUS under vSafe0V | tSRCDisconnect (20 ms) + tVBUSOFF (650 ms) = 670 ms (Type-C, derived) |
+| R60 | `reattach` | Rd back to VBUS at vSafe5V | tCCDebounce max (200 ms) + tBulkDischarge (275 ms from a contract at or under 21 V, 700 ms above) + tVBUSON (275 ms) (Type-C, derived) |
+| R70 | `reattach_caps` | vSafe5V after the re-attach to the first Source_Capabilities | tFirstSourceCap, 250 ms |
+| R80 | `pps_keepalive` | the last PPS Request's TX start (the Accept's time less the Request-to-Accept span; the specification starts at that Request's GoodCRC, under 1 ms later) to the source's Hard Reset | tPPSTimeout, 12 to 15 s; no Hard Reset by 20 s fails ("not seen") |
+| R90 | `epr_keepalive` | the last EPR_KeepAlive to the source's Hard Reset | tSourceEPRKeepAlive, 750 to 1000 ms; no Hard Reset by 3 s fails |
+| X10 | `pps_status` | each Get_PPS_Status answer (PPS passes only, never during the PPS timeout check): fault bits | 0. Output Voltage within +-3 % of the requested level (rounded to 20 mV) or 0xFFFF; Output Current 0..3 (no load, 50 mA units) or 0xFF; Real Time Flags bit 0 = 0, OMF = 0, bits 7..4 = 0 (PTF may read 0 or 1). Not_Supported and no answer are faults (Get_PPS_Status is required of a PPS source) |
+| X20 | `pps_status_time` | Get_PPS_Status TX start to the PPS_Status | tReceiverResponse (15 ms) + 2 ms on the wire, as `accept_time` |
 
 A check is judged per measurement and aggregated: count, fails, and the worst value with the limit it was judged against and where it
 came from (the PDO pair; for a programmable check the APDO, the step size, the direction and the level asked for, "APDO 5 500 mV down

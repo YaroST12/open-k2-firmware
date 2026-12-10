@@ -49,6 +49,9 @@ STATES = ["idle", "running", "finished"]          # PdSpecSession::State (the st
 # run families' names where there is one (FAM_BITS). The caps cells stay one group here; caps_families splits their findings by the
 # rule's first revision (one family per PD revision, the PDO order apart).
 CAPS_FAMS = [("r20", "Caps R2.0"), ("r30", "Caps R3.0"), ("r31", "Caps R3.1"), ("r32", "Caps R3.2"), ("r33", "Caps R3.3")]
+# The key families' names (result.hpp kKeyFamilies: the letter of a check's key), in display order.
+KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS",
+                    "R": "Resets and timeouts", "X": "Protocol answers"}
 HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}
@@ -88,13 +91,17 @@ def load_tables():
     res, eng = _read("result.hpp"), _read("engine.hpp")
     check_names = _enum_names(res, "Check")
     rows = re.search(r"kDefs\s*\{\{(.*?)\n\}\};", res, re.S).group(1)
-    defs = [{"key": k, "label": l, "kind": kd.lower(), "unit": u.lower(), "weight": int(w), "inferred": inf == "true"}
-            for k, l, kd, u, w, inf in
-            re.findall(r"\{" + _LIT + r",\s*" + _LIT + r",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}", rows)]
+    # key: the JSON name (accept_time); ref: the check's key (T10, docs/PD_SPEC_CHECK.md), fam its family letter; id: the wire id
+    defs = [{"key": k, "ref": f"{fam}{int(num):02d}", "fam": fam, "label": l, "kind": kd.lower(), "unit": u.lower(), "weight": int(w),
+             "inferred": inf == "true"}
+            for fam, num, k, l, kd, u, w, inf in
+            re.findall(r"\{'(\w)',\s*(\d+),\s*" + _LIT + r",\s*" + _LIT + r",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}", rows)]
     if len(defs) != len(check_names):
         raise ValueError(f"result.hpp: {len(defs)} kDefs rows for {len(check_names)} checks")
-    for d, n in zip(defs, check_names):
+    for i, (d, n) in enumerate(zip(defs, check_names)):
         d["enum"] = n
+        d["id"] = i
+    fam_order = re.search(r'kKeyFamilies\[\]\s*=\s*"(\w+)"', res).group(1)
     skip_txt = _case_strings(res, "skip_name", "Skip")
     stop_txt = _case_strings(eng, "stop_name", "Stop")
     start_txt = _case_strings(eng, "start_name", "StartResult")
@@ -128,6 +135,8 @@ def load_tables():
     steps = {k: [int(x) for x in re.search(k + r"\[3\]\s*=\s*\{([^}]*)\}", plan).group(1).split(",")] for k in ("pps", "avs")}
     t = {
         "checks": defs,
+        "key_families": fam_order,   # the display order of the key families (result.hpp kKeyFamilies)
+        "by_key": [d["key"] for d in sorted(defs, key=lambda d: (fam_order.index(d["fam"]), d["ref"]))],   # the display order
         "skips": [skip_txt[n] for n in _enum_names(res, "Skip")],
         "verdicts": [n.lower() for n in _enum_names(res, "Verdict")],
         "stops": [stop_txt[n] for n in _enum_names(eng, "Stop")],
@@ -992,17 +1001,16 @@ def fmt_at(k, c, version=2, passes=None):
     """Where the worst value came from: a PDO pair (transition checks), an APDO move (PSC2: position, step class, direction and the
     level asked for; PSC1: an APDO point), a PDO or the source (timers). accept_time is shared by both kinds of move: a programmable
     one carries the level in 100 mV in b (33 and up), a fixed one a PDO index (under 16); passes name the APDO's kind."""
-    keys = [d["key"] for d in load_tables()["checks"]]
+    fam = next(d["fam"] for d in load_tables()["checks"] if d["key"] == c["key"])   # the key's family (k: the wire index, unused)
     if c["key"] == "pdo_order":   # the object that broke the order, with the source's PD revision (major << 4 | minor, 0 = none)
         return (f"PDO {c['a']}" if c["a"] else "the source") + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
     if c["key"] in load_tables()["caps_keys"]:   # the PDO the finding names (b is the want, shown in the finding)
         return f"PDO {c['a']}" if c["a"] else "the source"
-    shared_prog = version >= 2 and k < keys.index("pps_monotonic") and c["b"] >= 16
-    if k < keys.index("pps_monotonic") and not shared_prog:
+    walk = fam in "TF"   # the fixed transitions' checks
+    shared_prog = version >= 2 and walk and c["b"] >= 16
+    if walk and not shared_prog:
         return f"PDO {c['a']} to {c['b']}"
-    prog = (shared_prog or k < keys.index("pps_keepalive") or keys.index("pps_band") <= k <= keys.index("avs_transient")
-            or keys.index("pps_track") <= k <= keys.index("avs_track") or keys.index("eavs_monotonic") <= k <= keys.index("eavs_track")
-            or keys.index("pps_stable") <= k <= keys.index("eavs_stable"))
+    prog = shared_prog or fam in "PAEX"
     if prog and version == 1:
         return f"APDO {c['a']}, point {c['b']}"
     if prog:

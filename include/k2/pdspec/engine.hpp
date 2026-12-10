@@ -576,11 +576,11 @@ private:
 // The checks a family owns (the skip reasons go to these).
 constexpr bool owns(Family f, Check c) {
     switch (f) {
-        case Family::Transitions: return c <= Check::Accuracy;
-        case Family::Pps: return (c >= Check::PpsMonotonic && c <= Check::PpsSettle) || (c >= Check::PpsBand && c <= Check::AvsTransient) || c == Check::PpsTrack || c == Check::AvsTrack || c == Check::PpsStable || c == Check::AvsStable || eavs_check(c);
+        case Family::Transitions: return family(c) == 'T' || family(c) == 'F';
+        case Family::Pps: return family(c) == 'P' || family(c) == 'A' || family(c) == 'E' || family(c) == 'X';
         case Family::PpsKeepAlive: return c == Check::PpsKeepAlive;
         case Family::EprKeepAlive: return c == Check::EprKeepAlive;
-        case Family::HardReset: return c >= Check::HrSafe0V && c <= Check::HrCaps;
+        case Family::HardReset: return c == Check::HrSafe0V || c == Check::HrRecover || c == Check::HrTurnOn || c == Check::HrCaps;
         case Family::Detach: return c == Check::DetachSafe0V || c == Check::Reattach || c == Check::ReattachCaps;
         case Family::Count: break;
     }
