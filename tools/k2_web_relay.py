@@ -17,7 +17,8 @@ Protocol (loopback only; every POST needs the header X-K2: 1, and a request with
                                 (answers, log text, A8 4B change events); 503 once the K2 is gone
     POST /relay/cmd             {"argv": ["cards", "rename", "1", "Desk"]}: one k2_remote.py command over the held link
                                 -> {"rc": 0, "result": {...}} or {"rc": 1, "error": "..."}; its frames are not counted
-    GET  /relay/stats           {"requests": {"62:01": n, ...}, "events": n, "injected": n, "device": ..., "unanswered": {...}}
+    GET  /relay/stats           {"requests": {"62:01": n, ...}, "list_reads": n, "events": n, "injected": n, "device": ...,
+                                "unanswered": {...}}: requests per command:op; list_reads counts card list reads (op 0 from offset 0)
 A command waits for the page's request in flight (2 s at most) and holds the page's frames until it is done; its answers
 (matched by command and sequence) go to the command, everything else to the page.
 """
@@ -63,7 +64,7 @@ class Relay:
         self.held = []                   # page frames held while a command runs
         self.cmd_lock = threading.Lock()
         self.stats = collections.Counter()
-        self.events = self.injected = 0
+        self.events = self.injected = self.list_reads = 0
         self.dead = None
         self.stop = False
 
@@ -115,6 +116,8 @@ class Relay:
             raise ValueError("not a 64-byte request frame")
         n = frame[4]
         self.stats[f"{frame[2]:02x}:{frame[5]:02x}" if n else f"{frame[2]:02x}:--"] += 1
+        if frame[2] == 0x62 and n and frame[5] == 0 and (n < 2 or frame[6] == 0):
+            self.list_reads += 1   # a card list read starts at offset 0 (it may take more frames: 27 cards per answer)
         self.wq.put((frame, True))
 
     def recv(self, after, wait_s=POLL_S):
@@ -177,7 +180,7 @@ class Relay:
                     self.wq.put((f, True))
 
     def snapshot(self):
-        r = {"requests": dict(self.stats), "events": self.events, "injected": self.injected, "device": self.device,
+        r = {"requests": dict(self.stats), "list_reads": self.list_reads, "events": self.events, "injected": self.injected, "device": self.device,
              "dead": self.dead}
         if hasattr(self.dev, "unanswered"):
             r["unanswered"] = dict(self.dev.unanswered)

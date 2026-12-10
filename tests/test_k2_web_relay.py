@@ -52,6 +52,9 @@ class RelayTest(unittest.TestCase):
         self.assertEqual((ping[2], ping[3], ping[4]), (0x01, 9, 0))
         self.assertEqual(lst[6:9], bytes([0, 1, 1]))
         self.assertEqual(self.relay.snapshot()["requests"], {"01:--": 1, "62:00": 1})
+        self.relay.send(req(0x62, 11, b"\x00\x1b\x01"))   # the second page of a long list: the same read
+        self.relay.send(req(0x62, 12, b"\x00\x00\x01"))   # a new read
+        self.assertEqual(self.relay.snapshot()["list_reads"], 2)
         self.assertIsNone(self.relay.page_out, "the page's request was answered")
         with self.assertRaises(ValueError):
             self.relay.send(b"\x00" * 64)

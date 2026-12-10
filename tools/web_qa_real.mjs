@@ -109,16 +109,15 @@ export async function run(o) {
       await page.until("/\\d+\\.\\d+\\s*V/.test(document.querySelector('#main').innerText)", 15000, "a volts reading on Home");
       d.volts = await page.eval("(document.querySelector('#main').innerText.match(/\\d+\\.\\d+\\s*V/) || [''])[0]");
     });
-    let card = null, listOneRead = 0;
+    let card = null;
     await check("library lists cards", async (d) => {
       const s0 = await stats();
       await page.eval("location.hash = '#cards'");
       await page.until("document.querySelectorAll('#cards [data-id]').length > 0", 30000, "a card in the list");
       await page.until("/Up to date/.test(document.getElementById('lb-status').textContent)", 60000, "the list read settles");
       const s1 = await stats();
-      listOneRead = count(s1, "62:00") - count(s0, "62:00");
+      d.list_reads = s1.list_reads - s0.list_reads;   // 0 when the page read the list before (Home counts the cards)
       d.cards = await page.eval("Array.prototype.map.call(document.querySelectorAll('#cards [data-id]'), function (e) { return e.getAttribute('data-id'); })");
-      d.list_frames_per_read = listOneRead;
       d.count = await text("#rc-count");
       card = d.cards[0];
     });
@@ -167,11 +166,11 @@ export async function run(o) {
         await settled(4000);   // a second re-read right after the first is what this check is for
         const s1 = await stats();
         d.events = s1.events - s0.events;
+        d.list_reads = s1.list_reads - s0.list_reads;
         d.list_frames = count(s1, "62:00") - count(s0, "62:00");
         d.card_frames = count(s1, "62:01") - count(s0, "62:01");
-        d.list_frames_per_read = listOneRead;
         must(d.events >= 1, "no change event reached the page");
-        must(d.list_frames === listOneRead, "list frames " + d.list_frames + ", one read is " + listOneRead);
+        must(d.list_reads === 1, d.list_reads + " card list reads, not one");
       } finally {
         // the user's card: its name goes back whatever happened above, and the K2 is asked what it holds now
         if (renamed && old) {

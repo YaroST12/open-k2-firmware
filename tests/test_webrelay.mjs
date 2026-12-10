@@ -103,6 +103,7 @@ test("web_qa_real.mjs through the relay and its fake K2: every check passes", { 
     const rn = by["library rename: exactly one re-read"].detail;
     assert.equal(rn.skipped, undefined, "the fake's card has a given name: renamed and named back");
     assert.equal(rn.events, 1);
+    assert.equal(rn.list_reads, 1);
     assert.equal(rn.list_frames, 1);
     assert.equal(rn.restored, "Baseus 140W");
     assert.equal(v.stats.device, "fake");

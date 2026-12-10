@@ -245,6 +245,7 @@ test("the Charger test page's Publish with the K2 disconnected says so", { skip,
   await page.until("!document.getElementById('ct-publish').disabled && !document.getElementById('ct-publish').hidden", 4000, "Publish still there");
   await ev("document.getElementById('ct-publish').click()");
   await page.until("/Not connected: connect the K2/.test(document.getElementById('m-ct').textContent)", 4000, "said");
+  await ev("localStorage.removeItem('k2.disconnected')");   // Disconnect sticks across reloads: the next tests start connected
 });
 
 // What Publish hands over is what the bot accepts: the copied file (or the packed link) and the prefilled fields, typed or not.
