@@ -692,6 +692,17 @@ def t_ct(dev, p, d, a):
     if rc in (2, 124):   # ct_start gave up waiting: the run may still go on
         dev.k2("stop")
         info["stopped_after_timeout"] = True
+    # The K2's "Then PD Spec" setting (Deep only by default) chains a PD Spec run after the charger test: that run is part of
+    # this test, so wait for it (bounded by the K2's 20 min run cap) before the baseline judges the line.
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < 1260:
+        sp = dev.k2("pd-spec", "status")
+        if not sp.ok or (sp.data or {}).get("state") not in SPEC_RUNNING:
+            break
+        info["chained_pdspec"] = True
+        time.sleep(5)
+    if info.get("chained_pdspec"):
+        info["chained_pdspec_s"] = round(time.monotonic() - t0)
     res = dev.k2("charger-test", "results", timeout=60)
     items, nums = {}, {}
     if not res.ok:
