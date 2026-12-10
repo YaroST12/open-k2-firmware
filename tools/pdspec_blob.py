@@ -1081,7 +1081,7 @@ def fmt_value(unit, v):
     if unit == "mv":
         return f"{v / 1000:.3f} V"
     if unit == "pct":   # hundredths of a percent (a gain error)
-        return f"{v / 100:+.2f} %"
+        return ("+" if v > 0 else "") + f"{v / 100:.2f} %"   # a plus sign only for a positive error, as the web reader
     return str(v)
 
 
@@ -1159,7 +1159,7 @@ def cell_text(key, unit, v, b=None):
             return caps_text(key, v, b)
         if key in GAIN_KEYS:   # the gain error and the line's offset; an AVS line near 0.80 / 1.25 is a units bug
             off = gain_offset_mv(b)
-            return f"{v / 100:+.2f} %, offset {off / 1000:+.2f} V" + (", units bug" if key != "pps_gain" and units_bug(v) else "")
+            return fmt_value("pct", v) + ", offset " + ("+" if off > 0 else "") + f"{off / 1000:.2f} V" + (", units bug" if key != "pps_gain" and units_bug(v) else "")
     return fmt_value(unit, v)
 
 
