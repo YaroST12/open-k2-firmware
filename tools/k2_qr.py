@@ -7,7 +7,8 @@
                                      (tools/qr_markdown.py: a header line, then tables), --json for the raw structure
                                      (a LOG record: --lines prints "t=+123ms [TAG] message", ids resolved with the
                                      tools/logdb.json of the record's git commit, the working tree's with a warning)
-  k2_qr.py decode-link LINK...       a results link (the '#...' fragment), Markdown or --json likewise
+  k2_qr.py decode-link LINK...       a results link (the '#...' fragment), Markdown or --json likewise; the two
+                                     parts of a two-part link in any order
   k2_qr.py decode-image PNG...       scan QR images (pyzbar, else the zbarimg program), then decode as above
   k2_qr.py encode --type emk --hex H [--schema N]    one K2:... text per line (a record as hex, text or a file)
 
@@ -704,6 +705,79 @@ LINK_DECODERS = {"card": decode_card, "emarker": decode_emarker, "pdcaps": decod
                  "boot": decode_boot, "pdspec": decode_pdspec}
 
 
+# A two-part link (a record past one code): <base>#<version><kind><i><n>.<base64url of: record CRC-32 u32 LE | slice>, i = 1..n.
+# The slices are equal (S = ceil(len / n)) and join in part order; the CRC-32 of the joined record (as carried: an LZ4 block for an
+# upper case letter) names the run, so parts of two runs never join.
+class QrIncomplete(QrError):
+    """A two-part link with a part missing; `missing` lists the part numbers (1 based)."""
+    def __init__(self, msg, missing):
+        super().__init__(msg)
+        self.missing = missing
+
+
+PART_RE = re.compile(r"(\d)([a-zA-Z])([1-9])([2-9])\.([A-Za-z0-9_-]*)")
+
+
+def split_part(text: str):
+    """A part link -> {"version", "kind", "index" (1 based), "count", "id", "slice"}; None for a one-code link."""
+    frag = text.split("#", 1)[1] if "#" in text else text
+    m = PART_RE.fullmatch(frag.strip())
+    if not m:
+        return None
+    version, letter, index, count, raw = m.group(1), m.group(2), int(m.group(3)), int(m.group(4)), m.group(5)
+    if index > count:
+        raise QrError(f"part {index} of {count} does not exist")
+    if letter not in LINK_KINDS:
+        raise QrError(f"unknown kind letter {letter!r}")
+    body = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
+    if len(body) <= 4:
+        raise QrError("a part link with no record bytes")
+    return {"version": version, "kind": letter, "index": index, "count": count, "id": struct.unpack("<I", body[:4])[0],
+            "slice": body[4:]}
+
+
+def join_parts(parts) -> str:
+    """The parts of one record (split_part() dicts, any order) -> the one-code link fragment of the whole record
+    ("<version><kind>.<base64url>"), which decode_link() reads. Refuses a set of two runs, a duplicate, a missing part and a join
+    whose CRC-32 is not the id."""
+    if not parts:
+        raise QrError("no parts")
+    first = parts[0]
+    for p in parts:
+        if (p["version"], p["kind"], p["count"], p["id"]) != (first["version"], first["kind"], first["count"], first["id"]):
+            raise QrError("these parts are of different records (runs); scan the two codes of one run")
+    have = sorted(p["index"] for p in parts)
+    if len(set(have)) != len(have):
+        raise QrError(f"part {have[0]} given twice" if have.count(have[0]) > 1 else "a part is given twice")
+    missing = [i for i in range(1, first["count"] + 1) if i not in have]
+    if missing:
+        raise QrIncomplete(f"part {', '.join(map(str, missing))} of {first['count']} missing", missing)
+    rec = b"".join(p["slice"] for p in sorted(parts, key=lambda p: p["index"]))
+    if zlib.crc32(rec) != first["id"]:
+        raise QrError("the joined parts fail their check (a damaged or mixed set)")
+    raw = base64.urlsafe_b64encode(rec).decode("ascii").rstrip("=")
+    return f"{first['version']}{first['kind']}.{raw}"
+
+
+def decode_links(texts) -> list:
+    """Link texts -> decoded links (decode_link), the parts of a two-part link joined first, in any order. Raises on a part set
+    that is incomplete or mixed."""
+    out, parts = [], {}
+    for t in texts:
+        p = split_part(t)
+        if p is None:
+            out.append(decode_link(t))
+        else:
+            parts.setdefault((p["version"], p["kind"], p["count"], p["id"]), []).append(p)
+    if len(parts) > 1:
+        raise QrError("these parts are of different records (runs); scan the two codes of one run")
+    for ps in parts.values():
+        d = decode_link(LINK_BASE + join_parts(ps))
+        d["parts"] = ps[0]["count"]
+        out.append(d)
+    return out
+
+
 def decode_link(text: str) -> dict:
     """One link text -> {"version", "kind" (letter), "record_kind", "record"}: version '1' links carry the record as the K2
     data frame does (upper case letters and 'z' are LZ4 blocks), version '2' links the bit-packed schema v2 record of the card
@@ -713,6 +787,8 @@ def decode_link(text: str) -> dict:
     frag = text.split("#", 1)[1]
     m = re.fullmatch(r"(\d)([a-zA-Z])\.([A-Za-z0-9_-]*)", frag)
     if not m:
+        if PART_RE.fullmatch(frag):
+            raise QrError("this is one part of a two-part link: give both parts (decode-link PART1 PART2)")
         raise QrError(f"bad link fragment {frag!r}")
     version, letter, raw = m.group(1), m.group(2), m.group(3)
     if letter not in LINK_KINDS:
@@ -821,7 +897,7 @@ def main(argv=None):
         if a.cmd == "decode":
             res, code = decode_texts(_read_texts(a.texts))
         elif a.cmd == "decode-link":
-            res = [decode_link(t.strip("\r\n")) for t in _read_texts(a.links)]
+            res = decode_links([t.strip("\r\n") for t in _read_texts(a.links)])
             code = 0
         elif a.cmd == "decode-image":
             texts = scan_images(a.images)
@@ -843,6 +919,9 @@ def main(argv=None):
                     rec = f.read()
             print("\n".join(encode(TAGS[a.type], a.schema, rec)))
             return 0
+    except QrIncomplete as ex:
+        print(json.dumps({"error": str(ex), "missing": ex.missing}))
+        return 1
     except (QrError, ValueError, OSError) as ex:
         print(json.dumps({"error": str(ex)}))
         return 2

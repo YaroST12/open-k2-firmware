@@ -108,71 +108,79 @@ async function attach(opts, prof, exited, alive, stop) {
     waiting.set(++id, { res, rej });
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
-  const { targetId } = await raw("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await raw("Target.attachToTarget", { targetId, flatten: true });
-  const send = (method, params) => raw(method, params, sessionId);
-  const page = {
-    send, console: [], errors: [],
-    async size(width, height) {
-      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: !!opts.mobile });
-    },
-    async eval(expr) {
-      const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
-      if (r.exceptionDetails) throw new Error("page eval: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
-      return r.result.value;
-    },
-    // Waits for the new document's load event (its scripts have run); a same-document (hash) navigation has no load to wait for.
-    async goto(url) {
-      let hear, timer;
-      const loaded = new Promise((res, rej) => {
-        hear = (d) => { if (d.method === "Page.loadEventFired" && d.sessionId === sessionId) res(); };
-        listeners.push(hear);
-        timer = setTimeout(() => rej(new Error("no load event for " + url)), 30000);
-      });
-      loaded.catch(() => {});
-      try {
-        const r = await send("Page.navigate", { url });
-        if (r.errorText) throw new Error("navigate " + url + ": " + r.errorText);
-        if (r.loaderId) await loaded;
-      } finally { clearTimeout(timer); listeners.splice(listeners.indexOf(hear), 1); }
-    },
-    // A condition that throws (a node not there yet, a page mid-navigation) is not met yet; the last error goes in the timeout.
-    // The time limit is a hang guard, never the check: at least 30 s, since a loaded gate (load 40-90 on 16 cores measured
-    // 2026-12-08) took over 8 s to show an IndexedDB history a quiet run shows at once.
-    async until(expr, ms = 8000, what = expr) {
-      ms = Math.max(ms, 30000);
-      const t0 = Date.now();
-      let err = null;
-      while (Date.now() - t0 < ms) {
-        try { if (await page.eval(expr)) return; err = null; } catch (e) { if (/^(devtools socket closed|chrome exited)/.test(e.message)) throw e; err = e; }
-        await sleep(50);
-      }
-      throw new Error("timed out waiting for " + what + (err ? " (" + err.message + ")" : ""));
-    },
-    // the whole page, not just the viewport
-    async shot(file, o = {}) {
-      const w = opts.width || 1200;
-      const h = o.full === false ? opts.height || 900 : Math.max(opts.height || 900, o.minHeight || 0, await page.eval("document.documentElement.scrollHeight"));   // minHeight: a page that scrolls inside a box
-      await page.size(w, h);
-      await sleep(80);
-      const clip = o.selector ? await page.eval(`(function(){var r=document.querySelector(${JSON.stringify(o.selector)}).getBoundingClientRect();return {x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:r.height,scale:1};})()`) : undefined;
-      const { data } = await send("Page.captureScreenshot", { format: "png", clip });
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, Buffer.from(data, "base64"));
-      await page.size(w, opts.height || 900);
-    },
-    async close() {
-      try { ws.close(); } catch (e) { /* closing anyway */ }
-      await stop();
-    },
+  // One tab (a CDP target with its own session); every tab of one launch shares the browser profile, so its storage too.
+  // The first is the page launch() returns; page.tab() opens another, as a phone camera opens each link in a new tab.
+  const openTab = async (first) => {
+    const { targetId } = await raw("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await raw("Target.attachToTarget", { targetId, flatten: true });
+    const send = (method, params) => raw(method, params, sessionId);
+    const page = {
+      send, console: [], errors: [],
+      async size(width, height) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: !!opts.mobile });
+      },
+      async eval(expr) {
+        const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+        if (r.exceptionDetails) throw new Error("page eval: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
+        return r.result.value;
+      },
+      // Waits for the new document's load event (its scripts have run); a same-document (hash) navigation has no load to wait for.
+      async goto(url) {
+        let hear, timer;
+        const loaded = new Promise((res, rej) => {
+          hear = (d) => { if (d.method === "Page.loadEventFired" && d.sessionId === sessionId) res(); };
+          listeners.push(hear);
+          timer = setTimeout(() => rej(new Error("no load event for " + url)), 30000);
+        });
+        loaded.catch(() => {});
+        try {
+          const r = await send("Page.navigate", { url });
+          if (r.errorText) throw new Error("navigate " + url + ": " + r.errorText);
+          if (r.loaderId) await loaded;
+        } finally { clearTimeout(timer); listeners.splice(listeners.indexOf(hear), 1); }
+      },
+      // A condition that throws (a node not there yet, a page mid-navigation) is not met yet; the last error goes in the timeout.
+      // The time limit is a hang guard, never the check: at least 30 s, since a loaded gate (load 40-90 on 16 cores measured
+      // 2026-12-08) took over 8 s to show an IndexedDB history a quiet run shows at once.
+      async until(expr, ms = 8000, what = expr) {
+        ms = Math.max(ms, 30000);
+        const t0 = Date.now();
+        let err = null;
+        while (Date.now() - t0 < ms) {
+          try { if (await page.eval(expr)) return; err = null; } catch (e) { if (/^(devtools socket closed|chrome exited)/.test(e.message)) throw e; err = e; }
+          await sleep(50);
+        }
+        throw new Error("timed out waiting for " + what + (err ? " (" + err.message + ")" : ""));
+      },
+      // the whole page, not just the viewport
+      async shot(file, o = {}) {
+        const w = opts.width || 1200;
+        const h = o.full === false ? opts.height || 900 : Math.max(opts.height || 900, o.minHeight || 0, await page.eval("document.documentElement.scrollHeight"));   // minHeight: a page that scrolls inside a box
+        await page.size(w, h);
+        await sleep(80);
+        const clip = o.selector ? await page.eval(`(function(){var r=document.querySelector(${JSON.stringify(o.selector)}).getBoundingClientRect();return {x:r.left+scrollX,y:r.top+scrollY,width:r.width,height:r.height,scale:1};})()`) : undefined;
+        const { data } = await send("Page.captureScreenshot", { format: "png", clip });
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, Buffer.from(data, "base64"));
+        await page.size(w, opts.height || 900);
+      },
+      async close() {
+        if (!first) { await raw("Target.closeTarget", { targetId }).catch(() => {}); return; }   // another tab: the browser stays
+        try { ws.close(); } catch (e) { /* closing anyway */ }
+        await stop();
+      },
+      tab: () => openTab(false),
+    };
+    listeners.push((d) => {
+      if (d.sessionId !== sessionId) return;
+      if (d.method === "Runtime.consoleAPICalled") page.console.push(d.params.args.map((a) => a.value ?? a.description).join(" "));
+      if (d.method === "Runtime.exceptionThrown") page.errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
+    });
+    await send("Runtime.enable");
+    await send("Page.enable");
+    await page.size(opts.width || 1200, opts.height || 900);
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: opts.dark ? "dark" : "light" }] });
+    return page;
   };
-  listeners.push((d) => {
-    if (d.method === "Runtime.consoleAPICalled") page.console.push(d.params.args.map((a) => a.value ?? a.description).join(" "));
-    if (d.method === "Runtime.exceptionThrown") page.errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text);
-  });
-  await send("Runtime.enable");
-  await send("Page.enable");
-  await page.size(opts.width || 1200, opts.height || 900);
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: opts.dark ? "dark" : "light" }] });
-  return page;
+  return await openTab(true);
 }

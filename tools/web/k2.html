@@ -8420,9 +8420,19 @@ var K2Report = (function () {
 
   // ---- sharing --------------------------------------------------------------------------------------------------------------------
   // The text a K2 QR carries, from a pasted link, a #fragment or the bare text: "2c.AbC..." or the K2: frame lines. null when none.
+  // A part of a two-part link ("1s12.<...>", docs/QR_SHARE.md) is its fragment; several part links (one per line, pasted) are their
+  // fragments one per line. The page gathers the parts (docs/site/r/view.js) before anything reads them.
+  var PART_TEXT = /^\d[a-zA-Z][1-9][2-9]\.[A-Za-z0-9_\-]*$/;
+  function partText(line) {
+    var l = String(line).trim(), at = l.indexOf("#");
+    if (at >= 0) l = l.slice(at + 1).trim();
+    return PART_TEXT.test(l) ? l : null;
+  }
   function shareText(text) {
     var s = String(text === undefined || text === null ? "" : text).trim();
     if (!s) return null;
+    var lines = s.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean), parts = lines.map(partText);
+    if (parts.every(Boolean)) return parts.join("\n");
     if (/^K2:/m.test(s) && !/#/.test(s.split("\n")[0])) return s.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).join("\n");
     var at = s.indexOf("#");
     if (at >= 0) s = s.slice(at + 1).trim();
@@ -8744,7 +8754,7 @@ var K2Report = (function () {
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
     cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, handoverWarning: handoverWarning, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
-    chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
+    chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, partText: partText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
     fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, equalGroups: equalGroups, portsCount: portsCount, chargersHtml: chargersHtml, chargerHtml: chargerHtml, identityHtml: identityHtml
   };
 })();
@@ -10346,6 +10356,10 @@ var K2Card = (function () {
     } else if (/^https?:\/\//i.test(s)) s = "";   // an address with no "#": the code part never arrived
     if (s === "") throw CardError("missing", "There is nothing to show in this address.");
     var m = /^(\d)([a-zA-Z])\.([^\s]*)$/.exec(s);
+    if (!m && PART_RE.test(s)) {
+      var p = splitPart(s);
+      throw CardError("part-missing", "This is part " + p.index + " of " + p.count + " of a K2 result. Scan the other code on the K2 too.");
+    }
     if (!m) throw CardError("bad-link", "This is not a K2 results link.");
     if (m[1] !== LINK_VERSION && m[1] !== LINK_VERSION_V2) {
       throw CardError("bad-version", "This link is version " + m[1] + "; this page reads versions " + LINK_VERSION + " and " +
@@ -10364,6 +10378,69 @@ var K2Card = (function () {
       bytes = expand(bytes);
     } else if (PACKED_LETTERS.indexOf(m[2]) >= 0) bytes = lz4Inflate(bytes);
     return {version: m[1], letter: m[2], kind: KIND_LETTERS[m[2]], record: bytes};
+  }
+
+  // ---- the two-part link ---------------------------------------------------------------------------------------------
+
+  // A record past one code goes out as parts (docs/QR_SHARE.md "Two-part link"): "<version><kind><i><n>.<base64url>", the bytes
+  // being the record's CRC-32 (u32, little endian: the run's id) and the part's slice; i = 1..n. The twin of tools/k2_qr.py
+  // split_part() / join_parts().
+  var PART_RE = /^(\d)([a-zA-Z])([1-9])([2-9])\.([A-Za-z0-9_\-]*)$/;
+
+  function base64urlEncode(b) {
+    var s = "";
+    for (var i = 0; i < b.length; i += 3) {
+      var left = b.length - i, v = b[i] << 16 | (left > 1 ? b[i + 1] << 8 : 0) | (left > 2 ? b[i + 2] : 0);
+      s += B64.charAt(v >> 18 & 63) + B64.charAt(v >> 12 & 63) + (left > 1 ? B64.charAt(v >> 6 & 63) : "") + (left > 2 ? B64.charAt(v & 63) : "");
+    }
+    return s;
+  }
+
+  // A part link (the address, the fragment or the bare text) -> {version, letter, kind, index (1 based), count, id (hex), key, slice};
+  // null when it is not a part link (a one-code link, a K2 data frame, anything else).
+  function splitPart(text) {
+    var s = String(text == null ? "" : text).trim(), at = s.indexOf("#");
+    if (at >= 0) s = s.slice(at + 1);
+    var m = PART_RE.exec(s);
+    if (!m) return null;
+    var index = Number(m[3]), count = Number(m[4]);
+    if (index > count) throw CardError("bad-link", "This code says it is part " + index + " of " + count + ".");
+    if (!Object.prototype.hasOwnProperty.call(KIND_LETTERS, m[2])) {
+      throw CardError("bad-link", "This link has a form (" + m[2] + ") this page does not know. Reload the page, or update it.");
+    }
+    var b = base64urlDecode(m[5]);
+    if (b.length <= 4) throw CardError("bad-record", "This part carries no record.");
+    var id = ((b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24) >>> 0).toString(16);
+    while (id.length < 8) id = "0" + id;
+    return {version: m[1], letter: m[2], kind: KIND_LETTERS[m[2]], index: index, count: count, id: id,
+            key: m[1] + m[2] + count + "-" + id, slice: b.subarray(4)};
+  }
+
+  // The parts of one record (splitPart() results, any order) -> the one-code text of the whole record ("1s.<base64url>"), which
+  // splitLink() and K2Records.read() take like any link. Refuses parts of two runs, a part twice, a missing part, and a join
+  // whose CRC-32 is not the id (a damaged set).
+  function joinParts(parts) {
+    if (!parts || !parts.length) throw CardError("part-missing", "There are no parts.");
+    var p0 = parts[0], seen = {}, n = 0, i;
+    for (i = 0; i < parts.length; i++) {
+      if (parts[i].key !== p0.key) throw CardError("part-mixed", "These codes are parts of two different runs. Scan both codes of one run.");
+      if (seen[parts[i].index]) throw CardError("part-twice", "Part " + parts[i].index + " is here twice.");
+      seen[parts[i].index] = parts[i];
+      n += parts[i].slice.length;
+    }
+    var missing = [];
+    for (i = 1; i <= p0.count; i++) if (!seen[i]) missing.push(i);
+    if (missing.length) {
+      var e = CardError("part-missing", "Part " + missing.join(" and ") + " of " + p0.count + " is missing. Scan the other code on the K2.");
+      e.missing = missing;
+      throw e;
+    }
+    var rec = new Uint8Array(n), at = 0;
+    for (i = 1; i <= p0.count; i++) { rec.set(seen[i].slice, at); at += seen[i].slice.length; }
+    var crc = (crc32(rec) >>> 0).toString(16);
+    while (crc.length < 8) crc = "0" + crc;
+    if (crc !== p0.id) throw CardError("part-mixed", "The parts do not add up to one record (its check value does not match). Scan both codes of one run again.");
+    return p0.version + p0.letter + "." + base64urlEncode(rec);
   }
 
   // A report card's link: {version, kind, card}. Another kind's link is refused here (the page reads it through records.js).
@@ -10877,6 +10954,7 @@ var K2Card = (function () {
     base64urlDecode: base64urlDecode, lz4Inflate: lz4Inflate, crc16: crc16,
     expandCardV2: expandCardV2, expandEmkV2: expandEmkV2, BitReader: BitReader,
     decodePayload: decodePayload, decodeRecord: decodeRecord, parseLink: parseLink, splitLink: splitLink,
+    splitPart: splitPart, joinParts: joinParts, base64urlEncode: base64urlEncode,
     badges: badges, sections: sections, header: header, title: title, view: view, OEM_LEVELS: OEM_LEVELS, oemLabel: oemLabel, oemClaim: oemClaim, voocLevels: voocLevels,
     rangeVerdict: rangeVerdict, volts: volts, BRANDS: BRANDS, REASONS: REASONS
   };

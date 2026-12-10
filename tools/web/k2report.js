@@ -1110,9 +1110,19 @@ var K2Report = (function () {
 
   // ---- sharing --------------------------------------------------------------------------------------------------------------------
   // The text a K2 QR carries, from a pasted link, a #fragment or the bare text: "2c.AbC..." or the K2: frame lines. null when none.
+  // A part of a two-part link ("1s12.<...>", docs/QR_SHARE.md) is its fragment; several part links (one per line, pasted) are their
+  // fragments one per line. The page gathers the parts (docs/site/r/view.js) before anything reads them.
+  var PART_TEXT = /^\d[a-zA-Z][1-9][2-9]\.[A-Za-z0-9_\-]*$/;
+  function partText(line) {
+    var l = String(line).trim(), at = l.indexOf("#");
+    if (at >= 0) l = l.slice(at + 1).trim();
+    return PART_TEXT.test(l) ? l : null;
+  }
   function shareText(text) {
     var s = String(text === undefined || text === null ? "" : text).trim();
     if (!s) return null;
+    var lines = s.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean), parts = lines.map(partText);
+    if (parts.every(Boolean)) return parts.join("\n");
     if (/^K2:/m.test(s) && !/#/.test(s.split("\n")[0])) return s.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).join("\n");
     var at = s.indexOf("#");
     if (at >= 0) s = s.slice(at + 1).trim();
@@ -1434,7 +1444,7 @@ var K2Report = (function () {
     pdoDecode: pdoDecode, fingerprint: fingerprint, rdoDerived: rdoDerived, pdpOf: pdpOf, capsRules: capsRules, offersHtml: offersHtml, capsRecordHtml: capsRecordHtml,
     cardReportHtml: cardReportHtml, cardWireRows: cardWireRows, cardNotes: cardNotes, handoverWarning: handoverWarning, stepRows: stepRows, stepTally: stepTally, stepsOf: stepsOf, stepBand: stepBand, stepExtras: stepExtras, readingText: readingText, ufcsModeText: ufcsModeText, ALG: ALG, miNote: miNote, cardGridLines: cardGridLines, cardGridHtml: cardGridHtml, stepsTable: stepsTable, stepBoxHtml: stepBoxHtml, sectionHtml: sectionHtml, viewHtml: viewHtml,
     windowOf: windowOf, compareChecks: compareChecks, compareHtml: compareHtml, compareCardsHtml: compareCardsHtml,
-    chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
+    chargersOf: chargersOf, historyHtml: historyHtml, KIND_WORD: KIND_WORD, shareText: shareText, partText: partText, entryOf: entryOf, groupTally: groupTally, linkFor: linkFor, cardText: cardText, blobText: blobText, readEntry: readEntry, b64url: b64url, unb64url: unb64url, hex8: hex8, fv: fv, fa: fa,
     fwOf: fwOf, cableSeenText: cableSeenText, cableIdText: cableIdText, provenanceRows: provenanceRows, chargerRow: chargerRow, equalGroups: equalGroups, portsCount: portsCount, chargersHtml: chargersHtml, chargerHtml: chargerHtml, identityHtml: identityHtml
   };
 })();

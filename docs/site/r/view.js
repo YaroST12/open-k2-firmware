@@ -19,7 +19,7 @@
     return;
   }
   var R = K2Report, H = new K2History.Store();
-  var S = { text: null, rd: null, sel: undefined, picks: [], editing: null, armed: null, entries: [], cmp: null, narrow: null, open: null };
+  var S = { text: null, rd: null, sel: undefined, picks: [], editing: null, armed: null, entries: [], cmp: null, narrow: null, open: null, wait: null };
 
   function narrow() { return $("r-page").clientWidth < 700; }
   function title(t) { $("r-name").textContent = t; document.title = t + " - Open-K2 results"; }
@@ -60,11 +60,62 @@
   function refresh() { return H.list().then(function (a) { S.entries = a; drawHistory(); }, function () { S.entries = []; drawHistory(); }); }
   function problem(msg) { var p = $("r-problem"); p.hidden = !msg; p.textContent = msg || ""; }
 
+  // ---- a two-part link: the parts meet here ---------------------------------------------------------------------------------
+  // A record past one code comes as two links (docs/QR_SHARE.md "Two-part link"). A phone camera opens each in a new tab, so the
+  // parts meet in localStorage (one per site, shared by its tabs; sessionStorage is per tab), keyed by the run's id and kept
+  // PART_TTL. The set complete, the joined record is an ordinary one-code text ("1s.<...>"): history, Copy, Share link, the
+  // address and Compare take it like any reading. Parts of two runs have two ids and never join.
+  var PART_KEY = "k2-parts:", PART_TTL = 30 * 60 * 1000;
+  var PART_WHAT = { pdspec: "PD Spec run", card: "charger test result", emarker: "cable", pdcaps: "charger offers list", identity: "firmware record", boot: "boot report" };
+  function partStore() { try { var st = window.localStorage; st.getItem(PART_KEY); return st; } catch (e) { return null; } }
+  function partSet(st, key) { try { var v = JSON.parse(st.getItem(PART_KEY + key)); return v && v.parts ? v : null; } catch (e) { return null; } }
+  function partPurge(st, now) {
+    for (var i = st.length - 1; i >= 0; i--) {
+      var k = st.key(i);
+      if (k && k.indexOf(PART_KEY) === 0) { var v = partSet(st, k.slice(PART_KEY.length)); if (!v || !(now - v.at < PART_TTL)) st.removeItem(k); }
+    }
+  }
+  // Part texts (one per line) -> {joined: the whole record's text} once this tab's and the stored parts make the set, else
+  // {wait: what is in}. Throws (K2Card errors) on a part that does not read, parts of two runs, or a set that does not add up.
+  function gather(t) {
+    var lines = t.split("\n"), ps = lines.map(K2Card.splitPart), p0 = ps[0], st = partStore(), now = Date.now(), held = { at: now, parts: {} };
+    ps.forEach(function (p) { if (p.key !== p0.key) throw K2Card.CardError("part-mixed", "These codes are parts of two different runs. Scan both codes of one run."); });
+    if (st) { partPurge(st, now); var h = partSet(st, p0.key); if (h) held.parts = h.parts; }
+    ps.forEach(function (p, i) { held.parts[p.index] = lines[i]; });
+    if (st) { try { st.setItem(PART_KEY + p0.key, JSON.stringify(held)); } catch (e) { st = null; } }
+    var have = Object.keys(held.parts).map(Number).sort();
+    if (have.length < p0.count) return { wait: { key: p0.key, kind: p0.kind, count: p0.count, have: have, text: t, kept: !!st } };
+    try { return { joined: K2Card.joinParts(have.map(function (i) { return K2Card.splitPart(held.parts[i]); })) }; }
+    catch (e) { if (st) st.removeItem(PART_KEY + p0.key); throw e; }   // a damaged set is not kept
+  }
+  // "Scan the other code", with what is in so far.
+  function drawWait(w) {
+    var what = PART_WHAT[w.kind] || "K2 result", miss = [];
+    for (var i = 1; i <= w.count; i++) if (w.have.indexOf(i) < 0) miss.push(i);
+    $("r-wait-t").textContent = "Part " + w.have.join(" and ") + " of " + w.count;
+    $("r-wait-n").textContent = w.have.length + " of " + w.count + " codes in";
+    $("r-wait-text").textContent = "This " + what + " takes " + w.count + " codes. Part " + w.have.join(" and ") + " is in. " +
+      "Press + on the K2 to show part " + miss.join(" and ") + ", then scan it. " +
+      (w.kept ? "This browser keeps part " + w.have.join(" and ") + " for 30 minutes, so part " + miss.join(" and ") + " can open in a new tab."
+              : "This browser keeps no data, so the parts cannot meet across tabs. Paste both links into the box below, one per line.");
+    $("r-wait").hidden = false; $("r-report").hidden = true; $("r-share").hidden = true; $("r-welcome").hidden = true;
+    title(TITLES[w.kind] ? TITLES[w.kind] + ", part " + w.have.join(" and ") + " of " + w.count : "Results");
+  }
+
   // Draws a share text; source: "qr" (the address), "paste", "history". Returns true when it could be read.
   function show(text, source) {
     S.cmp = null;
     var t = R.shareText(text);
     if (!t) { if (source !== "qr" || text) problem(source === "qr" ? "This link has no K2 result in it." : "That text is not a K2 result. Paste the text from COPY TEXT, or the whole link."); return false; }
+    if (R.partText(t.split("\n")[0])) {   // a part of a two-part link: gather first
+      var g;
+      try { g = gather(t); } catch (e) { problem(e && e.message ? e.message : "This code could not be read."); return false; }
+      problem("");
+      if (g.wait) { S.wait = g.wait; drawWait(g.wait); return false; }
+      t = g.joined;
+      if (source === "qr") setHash(t);   // the address holds the whole record now: a reload shows it
+    }
+    S.wait = null; $("r-wait").hidden = true;
     var rd;
     try { rd = R.readEntry(t); } catch (e) { problem(e && e.message ? e.message : "This result could not be read."); return false; }
     problem("");
@@ -151,9 +202,11 @@
     $("r-link").addEventListener("click", link);
     $("r-show").addEventListener("click", function () {
       var v = $("r-paste").value;
-      if (show(v, "paste")) { setHash(R.shareText(v)); $("r-paste").value = ""; window.scrollTo(0, 0); }
+      if (show(v, "paste")) { setHash(S.text); $("r-paste").value = ""; window.scrollTo(0, 0); }
     });
     window.addEventListener("hashchange", function () { show(location.hash, "qr"); });
+    // the other part came in, in another tab: this tab's part and the stored one now make the set
+    window.addEventListener("storage", function (ev) { if (S.wait && ev.key === PART_KEY + S.wait.key && ev.newValue) show(S.wait.text, "qr"); });
     if (typeof ResizeObserver !== "undefined") {
       new ResizeObserver(function () { var n = narrow(); if (n !== S.narrow) { S.narrow = n; drawReport(); drawHistory(); } }).observe($("r-page"));
     }

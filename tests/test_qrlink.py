@@ -279,5 +279,109 @@ class QrLink(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())[0]["text"], "QR scan test v11 3px")
 
 
+def load_parts():
+    """tests/fixtures/qrlink_parts.tsv: name -> {"packed", "record" (as carried), "parts" [link 1, link 2]}."""
+    out = {}
+    with open(os.path.join(HERE, "fixtures", "qrlink_parts.tsv")) as f:
+        for ln in f:
+            if ln.startswith("#") or not ln.strip():
+                continue
+            name, packed, rec, p1, p2 = ln.rstrip("\n").split("\t")
+            out[name] = {"packed": packed == "1", "record": bytes.fromhex(rec), "parts": [p1, p2]}
+    return out
+
+
+QR_V20_BYTES = 858   # version 20 (97 modules): a part link's cap, its "1 of 2" caption still fits under the code
+
+
+class TwoPartLink(unittest.TestCase):
+    """A record past one code (docs/QR_SHARE.md "Two-part link"): two links, joined in any order, never across runs."""
+
+    def test_both_orders_give_the_record(self):
+        for name, g in load_parts().items():
+            for order in (g["parts"], g["parts"][::-1]):
+                with self.subTest(name=name, first=order[0][len(BASE):len(BASE) + 4]):
+                    d = q.decode_links(order)
+                    self.assertEqual(len(d), 1)
+                    self.assertEqual(d[0]["parts"], 2)
+                    self.assertEqual(bytes.fromhex(d[0]["record_hex"]), g["record"])
+                    self.assertEqual(d[0]["kind"], "S" if g["packed"] else "s")
+                    self.assertEqual(d[0]["record"]["version"], 7)
+                    self.assertTrue(d[0]["record"]["checks"])
+
+    def test_parts_are_version_20_codes(self):
+        for name, g in load_parts().items():
+            for i, p in enumerate(g["parts"]):
+                with self.subTest(name=name, part=i + 1):
+                    self.assertLessEqual(len(p), QR_V20_BYTES)
+                    self.assertTrue(p.startswith(BASE + ("1S" if g["packed"] else "1s") + str(i + 1) + "2."))
+
+    def test_the_newer_writers_ids_are_skipped(self):
+        d = q.decode_links(load_parts()["pdspec_future"]["parts"])[0]
+        wide = q.decode_links(load_parts()["pdspec_wide"]["parts"])[0]
+        self.assertEqual(len(d["record"]["checks"]), len(wide["record"]["checks"]))   # this table's checks, no more
+
+    def test_mixed_runs_are_refused(self):
+        g = load_parts()
+        with self.assertRaises(q.QrError):
+            q.decode_links([g["pdspec_wide"]["parts"][0], g["pdspec_future"]["parts"][1]])
+        a, b = (q.split_part(p) for p in g["pdspec_future"]["parts"])
+        b["id"] = a["id"] ^ 1
+        with self.assertRaises(q.QrError):
+            q.join_parts([a, b])
+
+    def test_a_damaged_or_doubled_set_is_refused(self):
+        a, b = (q.split_part(p) for p in load_parts()["pdspec_future"]["parts"])
+        with self.assertRaises(q.QrError):
+            q.join_parts([a, a])
+        bad = dict(b, slice=bytes([b["slice"][0] ^ 1]) + b["slice"][1:])
+        with self.assertRaises(q.QrError):
+            q.join_parts([a, bad])
+
+    def test_a_missing_part_is_named(self):
+        p1 = load_parts()["pdspec_future"]["parts"][0]
+        with self.assertRaises(q.QrIncomplete) as cm:
+            q.decode_links([p1])
+        self.assertEqual(cm.exception.missing, [2])
+        with self.assertRaises(q.QrError):   # one part alone is not a one-code link
+            q.decode_link(p1)
+
+    def test_one_code_links_are_unchanged(self):
+        for name, g in load().items():
+            with self.subTest(name):
+                self.assertIsNone(q.split_part(g["link"]))
+                self.assertEqual(q.decode_links([g["link"]]), [q.decode_link(g["link"])])
+
+    def test_joined_records_are_pinned(self):
+        """tests/fixtures/qrlink_parts_decoded.json: what these decoders give for each joined two-part golden; the page's decoders
+        must give the same (tests/test_linkparts.mjs). K2_QRLINK_WRITE=1 rewrites it."""
+        out = {}
+        for name, g in load_parts().items():
+            d = q.decode_links(g["parts"])[0]
+            out[name] = {"kind": d["record_kind"], "version": d["version"], "data": d["record"]}
+        text = json.dumps(out, indent=1, sort_keys=True) + "\n"
+        path = os.path.join(HERE, "fixtures", "qrlink_parts_decoded.json")
+        if os.environ.get("K2_QRLINK_WRITE"):
+            with open(path, "w") as f:
+                f.write(text)
+        with open(path) as f:
+            self.assertEqual(json.loads(text), json.load(f))
+
+    def test_decode_link_cli_joins_the_parts(self):
+        import io
+        from contextlib import redirect_stdout
+        p1, p2 = load_parts()["pdspec_future"]["parts"]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = q.main(["decode-link", "--json", p2, p1])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out.getvalue())[0]["record_kind"], "pdspec")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = q.main(["decode-link", "--json", p1])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(out.getvalue())["missing"], [2])
+
+
 if __name__ == "__main__":
     unittest.main()

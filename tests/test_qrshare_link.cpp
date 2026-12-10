@@ -879,6 +879,9 @@ static sp::Cell wide_cell(psc::Verdict v, std::int16_t value, std::int16_t lo, s
     c.lo = lo; c.hi = hi; c.n = n; c.a = a; c.b = b;
     return c;
 }
+// A caps check's cell as a run makes it: its words (a finding bit), the PDO it names, the revision heard (rev 3.2). The readers
+// put these into words, so values no run makes would only test their guesses.
+static sp::Cell caps_cell(std::size_t id) { return wide_cell(psc::Verdict::Fail, std::int16_t(1 << (id % 3)), 0, 0, 1, std::uint8_t(2 + id % 5), 0x32); }
 struct SpecCells {
     std::array<sp::Cell, psc::kChecks> c{};
     std::array<std::uint16_t, psc::kChecks> fails{};
@@ -908,6 +911,7 @@ static Bytes spec_all_wide() {
     }
     for (std::size_t id = 0; id < psc::kChecks; ++id) {
         cs.c[id] = wide_cell(psc::Verdict::Fail, std::int16_t(-32766 + int(id) * 97), -32766, 32766, std::uint16_t(65535 - id * 31), 255, 255);
+        if (psc::kDefs[id].fam == 'C') cs.c[id] = caps_cell(id);
         cs.fails[id] = std::uint16_t(65535 - id * 7);
         for (std::size_t col = 0; col < psc::kCols; ++col)
             if (mx.has(psc::Check(id), col)) mx.add(psc::Check(id), std::uint8_t(col + 1), (id + col) % 3 == 0);
@@ -928,6 +932,7 @@ static Bytes spec_future(unsigned extra) {
         const sp::rec::CommonLimit* l = sp::rec::common_limit(c, 1);
         cs.c[id] = wide_cell(id % 5 ? psc::Verdict::Pass : psc::Verdict::Fail, std::int16_t(700 + id * 53), l ? l->lo : std::int16_t(-900 - id),
                              l ? l->hi : std::int16_t(900 + id * 3), std::uint16_t(150 + id * 41), std::uint8_t(id * 5), std::uint8_t(90 + id));
+        if (psc::kDefs[id].fam == 'C') cs.c[id] = caps_cell(id);
         cs.fails[id] = id % 5 ? 0 : std::uint16_t(130 + id);
         for (std::size_t col = 0; col < psc::kCols; ++col)
             if (mx.has(c, col)) mx.add(c, std::uint8_t(col + 1), (id * 3 + col) % 7 == 0);
