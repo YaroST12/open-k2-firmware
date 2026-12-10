@@ -4502,7 +4502,7 @@ SVOOC_MASKED_MS = 5             # a stage this much longer than the ms clock mov
 STAGE_NAMES = ["none", "idle", "usb", "shell", "msc", "remote", "capture", "fctrig", "transcap", "service", "buttons",
                "fusb302", "power", "psource", "dpsniff", "pdtrace", "diaglive", "adc", "loopguard", "accel", "fastcharge",
                "boottrace", "session", "rdcomeback", "handback", "rescan", "survey", "bbpersist", "reportcard",
-               "bootscreen", "ui", "stack", "heartbeat"]   # k2::stage::Id (include/k2/core/stage_meter.hpp)
+               "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep"]   # k2::stage::Id (include/k2/core/stage_meter.hpp)
 SVOOC_START_EXT = 10            # the start request with the responder parameters (op 5 / 1 / flags / cap / 6 bytes)
 SVOOC_I86_DEFAULT, SVOOC_I86_MIN, SVOOC_I86_MAX = 0x005, 1, 0x023   # the 0x86 answer, a count of about 100 mA
 SVOOC_R82_DEFAULT, SVOOC_R82_MAX = 0x051, 0x07E                    # the steady 0x82 answer (0x07F is the escape word)
