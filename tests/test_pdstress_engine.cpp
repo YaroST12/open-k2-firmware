@@ -38,6 +38,7 @@ struct Verdict {
     std::uint32_t rdy_ms = 60;       // Accept -> PS_RDY (the voltage ramps over it)
     std::int32_t overshoot = 0;      // mV above the target for 40 ms after PS_RDY
     std::uint32_t late_vbus_ms = 0;  // VBUS only reaches the target this long after PS_RDY
+    bool no_edge = false;            // the answers carry no RX edge stamp: the engine has only the main loop's ms stamps
 };
 
 // A source behind the Env seam: it follows the sink's state machine closely enough for the engine (state, result, counters, stamps).
@@ -201,7 +202,7 @@ struct Sim : Env {
                         p.accepted = true;
                         s.state = pd::SinkState::Transition;
                         s.accept_at = now;
-                        s.accept_us = now * 1000u + 1;
+                        s.accept_us = p.vd.no_edge ? 0 : now * 1000u + 1;
                         ramp_from = p.from; ramp_to = p.target; ramp_t0 = now; ramp_t1 = now + p.vd.rdy_ms + p.vd.late_vbus_ms;
                         break;
                 }
@@ -213,7 +214,7 @@ struct Sim : Env {
                 s.mv = p.target;
                 s.ma = p.ma;
                 s.ps_rdy_at = now;
-                s.ps_rdy_us = now * 1000u + 1;
+                s.ps_rdy_us = p.vd.no_edge ? 0 : now * 1000u + 1;
                 rdy_at.push_back(now);
                 if (p.vd.overshoot) { over_mv = p.vd.overshoot; over_until = now + 40; }
             }
@@ -486,6 +487,24 @@ void late_answers_are_counted() {
         CHECK_EQ(r.count(Event::AcceptLate), 0);
         const Summary p = summary(r.eng.record().rec(std::size_t(Seq::Ladder)), Metric::PsRdy);
         CHECK_COND(p.max >= 6900 && p.max <= 7100);
+    }
+    {   // the same late answers read off the main loop's ms stamps only (no RX edge): suspect, never late, not in the stats
+        Rig r;
+        r.o = only(Seq::Ladder, 10);
+        r.sim.policy = [](const Req& q, unsigned) {
+            Verdict v;
+            v.no_edge = true;
+            if (q.c.pos == 2) v.accept_ms = 120;
+            if (q.c.pos == 3) v.rdy_ms = 700;
+            return v;
+        };
+        CHECK_EQ(int(r.start()), int(StartResult::Ok));
+        r.run(600000);
+        CHECK_EQ(r.count(Event::AcceptLate), 0);
+        CHECK_EQ(r.count(Event::PsRdyLate), 0);
+        CHECK_COND(r.eng.stamp_suspect() >= 2);
+        const Summary a = summary(r.eng.record().rec(std::size_t(Seq::Ladder)), Metric::Accept);
+        CHECK_COND(a.max >= 40 && a.max <= 60);   // only the 5 ms answers, which pass on a ms stamp too
     }
 }
 
