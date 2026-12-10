@@ -3185,19 +3185,20 @@ constexpr bool cmd_len_ok(uint8_t c, size_t n) {
 
 }  // namespace detail
 
-// The commands that read the flash store (littlefs). One card chunk held the K2's main loop 15-42 ms (UGREEN 65W, 2026-12-10)
-// and pushed PD Spec's message reads past their deadlines, so while a PD timing run owns the link (Backend::timing_busy) these
-// answer Busy and the host retries after it. RAM reads stay open; the writes keep their own refusals (Ok + kCardsErrBusy,
-// Busy + kEmErrBusy / kTwErrBusy, Store Busy). The capture ring (TransCap) and the Black Box are memory-mapped or RAM.
+// The commands that read the flash store (littlefs) or walk the capture ring. One card chunk held the K2's main loop 15-42 ms
+// (UGREEN 65W, 2026-12-10) and pushed PD Spec's message reads past their deadlines, so while a PD timing run owns the link
+// (Backend::timing_busy) these answer Busy and the host retries after it. RAM reads stay open; the writes keep their own
+// refusals (Ok + kCardsErrBusy, Busy + kEmErrBusy / kTwErrBusy, Store Busy). The Black Box is RAM.
 constexpr bool store_read(Cmd c, std::span<const uint8_t> p) {
     const uint8_t op = p.empty() ? 0xFF : p[0];
     switch (c) {
     case Cmd::Store: case Cmd::LoopProbe: return true;   // list, check, read log; the loop probe and Host report files
+    case Cmd::Battery: return true;                       // every op's status block lists the saved records
     case Cmd::Cards: return op == kCardsList || op == kCardsGet || (op >= kCardsSteps && op <= kCardsIdent);
     case Cmd::EmLib: return op == kEmList || op == kEmGet;
     case Cmd::Twin: return op == kTwList || op == kTwGet || op == kTwPredict || op == kTwUsb;
     case Cmd::PdSpec: return op == kPdSpecSaved || op == kPdSpecSeen;
-    case Cmd::Battery: return op == k2::battery::wire::kList || op == k2::battery::wire::kRead;
+    case Cmd::TransCap: return op == kTcSave || op == kTcList || op == kTcStored || op == kTcClear;   // the ring: walked per chunk
     default: return false;
     }
 }

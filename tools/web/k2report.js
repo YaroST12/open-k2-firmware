@@ -229,7 +229,8 @@ var K2Report = (function () {
   function stallRows(t) {
     if (!(t.k2_stall_ms >= 10) && !t.suspect) return [];
     var warn = function (v) { return '<span class="k-u-err">' + esc(v) + "</span>"; };
-    return [["K2 loop stalled", warn(t.k2_stall_ms + " ms: host traffic during the run?")],
+    var names = P().STAGE_NAMES || [], stage = names[t.k2_stall_stage] || "stage " + t.k2_stall_stage;
+    return [["K2 loop stalled", warn(t.k2_stall_ms + " ms in " + stage + (stage === "remote" ? ": host traffic during the run?" : ""))],
       ["Read late, not judged", t.suspect ? warn(t.suspect + " timings") : esc("none")]];
   }
   // d: a decodePdSpecBlob (tier full) or a pdspec.js record decode (tier qr). o: {tier, narrow, focus, curve (html | null), thumbs

@@ -230,6 +230,13 @@ class Export(unittest.TestCase):
         self.assertIsNone(d["pdspec"])
         self.assertEqual(note, "no PD Spec run on the K2")
 
+    def test_busy_is_not_an_absent_run(self):   # a PD timing run holds the store: the saved-run read fails, never "no run"
+        class Busy:
+            def call(self, cmd, payload=b""):
+                raise kr.RemoteError(kr.STATUS_BUSY, cmd)
+        with self.assertRaises(kr.RemoteError):
+            ce.read_pdspec(Busy(), CARD_NO)
+
     def test_a_card_without_steps_or_deep(self):
         link = K2({5: {"payload": payload_no(5, 0x55)}})
         d, _ = ce.export(link, 5, "no", DAY)

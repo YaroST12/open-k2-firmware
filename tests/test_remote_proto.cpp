@@ -809,7 +809,8 @@ static void test_store_reads_wait_for_a_timing_run() {
     f.timing_busy_value = f.ports_busy_value = true;
     const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> reads = {
         {0x62, {0}}, {0x62, {1, 1, 0, 0}}, {0x62, {5, 1, 0, 0}}, {0x62, {7, 1, 0, 0}}, {0x62, {6, 1, 0}}, {0x62, {9, 1, 0}},
-        {0x61, {0}}, {0x61, {1, 1, 0}}, {0x60, {0}}, {0x5A, {4, 0, 0, 0, 0}}, {0x5A, {5, 0, 0}}, {0x58, {6}}};
+        {0x61, {0}}, {0x61, {1, 1, 0}}, {0x60, {0}}, {0x5A, {4, 0, 0, 0, 0}}, {0x5A, {5, 0, 0}}, {0x58, {6}}, {0x58, {0}},
+        {0x71, {6}}, {0x71, {7, 1, 0, 0, 0, 0, 0, 0, 0}}};
     uint8_t seq = 1;
     for (const auto& [cmd, p] : reads) {
         f.calls = 0; f.store_calls = 0;
@@ -822,6 +823,8 @@ static void test_store_reads_wait_for_a_timing_run() {
     check_header(r, 0x62, seq++, Status::Ok, 1);
     CHECK_EQ(int(r[kRspHeader]), int(k2::remote::kCardsErrBusy));
     CHECK_EQ(run(f, request(0x5A, seq, {0}), r), 1);               // PD Spec status (RAM) stays open
+    CHECK_EQ(r[4], uint8_t(Status::Ok)); seq++;
+    CHECK_EQ(run(f, request(0x71, seq, {5, 0, 0, 0, 0}), r), 1);   // the live capture (RAM) stays open
     CHECK_EQ(r[4], uint8_t(Status::Ok)); seq++;
     f.timing_busy_value = false;                                      // an FC release: ports busy, no timing run
     f.calls = 0;

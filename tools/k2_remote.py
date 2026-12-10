@@ -417,7 +417,7 @@ class RemoteError(RuntimeError):
             text += " (a charger test or an FC release owns the link: the flash store waits for it)"
         if cmd == CMD_TWIN and status == STATUS_BUSY:
             text += " (a twin run, a charger test or an FC release owns the link: the library waits for it; `twin status`, `twin cancel`)"
-        if cmd in (CMD_CARDS, CMD_PD_SPEC, CMD_BATTERY, CMD_LOOP_PROBE) and status == STATUS_BUSY:
+        if cmd in (CMD_CARDS, CMD_PD_SPEC, CMD_BATTERY, CMD_LOOP_PROBE, CMD_TRANS_CAP) and status == STATUS_BUSY:
             text += " (a PD timing run owns the link: the flash store waits for it, retry after the run)"
         if cmd == CMD_SETTINGS and status == STATUS_NEED_CONFIRM:
             text = (f"command {cmd} failed: refused: that USB mode drops the function this session talks over "

@@ -316,6 +316,8 @@ class Decode(unittest.TestCase):
         self.assertEqual(pb.stall_caution(t), "K2 loop stalled 42 ms (remote): host traffic during the run? 3 timings read late, not judged")
         self.assertIn("CAUTION: K2 loop stalled 42 ms", pb.render_text(self.r))
         self.assertIsNone(pb.stall_caution({"k2_stall_ms": 9, "suspect": 0}))   # a healthy loop: no caution
+        ui = pb.load_tables()["stages"].index("ui")
+        self.assertEqual(pb.stall_caution({"k2_stall_ms": 12, "k2_stall_stage": ui, "suspect": 0}), "K2 loop stalled 12 ms (ui).")
         x = self.r["transitions"][0]
         self.assertEqual((x["from"], x["to"], x["flags"], x["accept_ms"], x["psrdy_ms"], x["start_ms"], x["band_ms"]),
                          (1, 2, ["epr", "live band"], 12.3, 180, 30, 150))

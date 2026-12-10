@@ -60,8 +60,12 @@ test("PD Spec blob: the K2's own stall is a caution (timers word 7), absent on a
   assert.equal(d.timers.suspect, 3);
   const html = clean(R.specReportHtml(d, { tier: "full" }));
   assert.match(html, /K2 loop stalled/);
-  assert.match(html, /42 ms: host traffic during the run\?/);
+  assert.match(html, /42 ms in remote: host traffic during the run\?/);
   assert.match(html, /3 timings/);
+  b[w7 + 2] = P.STAGE_NAMES.indexOf("ui");   // a stall of the K2's own: named, not blamed on the host
+  const ui = clean(R.specReportHtml(P.decodePdSpecBlob(b), { tier: "full" }));
+  assert.match(ui, /42 ms in ui</);
+  assert.doesNotMatch(ui, /host traffic/);
 });
 
 test("compare: changed above 5 % of the pass window, verdict flips and fail counts", () => {

@@ -714,7 +714,8 @@ def stall_caution(tm):
     stall, n = tm.get("k2_stall_ms", 0), tm.get("suspect", 0)
     if stall < load_tables()["stall_ms"] and not n:
         return None
-    text = f"K2 loop stalled {stall} ms ({_name(load_tables()['stages'], tm.get('k2_stall_stage', 0))}): host traffic during the run?"
+    stage = _name(load_tables()["stages"], tm.get("k2_stall_stage", 0))
+    text = f"K2 loop stalled {stall} ms ({stage})" + (": host traffic during the run?" if stage == "remote" else ".")
     return text + (f" {n} timing{'s' if n != 1 else ''} read late, not judged" if n else "")
 
 
