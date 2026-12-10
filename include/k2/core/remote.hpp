@@ -215,6 +215,9 @@ public:
     size_t transcap(std::span<const uint8_t> req, std::span<uint8_t> out);   // transition capture (k2::transcap)
     size_t diagnose(std::span<const uint8_t> req, std::span<uint8_t> out);   // Black Box diagnosis (k2::pd::diag::live)
     size_t trace_hid(std::span<const uint8_t> req, std::span<uint8_t> out);   // Black Box push over HID (k2::trace_hid_hw)
+    size_t events(uint8_t op, std::span<uint8_t> out);   // EVENTS (0x10): arm / keepalive / off on the request's route (k2::events)
+    // One main-loop pass, after poll(): the change events' tick (run and contract signatures) and the report, while armed.
+    void push_events();
     size_t cdc_stream(std::span<const uint8_t> req, std::span<uint8_t> out);  // CDC stream and log tap (src/core/shell_hw.cpp)
     size_t battery(std::span<const uint8_t> req, std::span<uint8_t> out);    // battery recorder (k2::battery::wire over battery::hw)
     uint8_t screenshot_seq() const { return shot_seq_; }

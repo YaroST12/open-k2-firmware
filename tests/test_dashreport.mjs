@@ -244,8 +244,8 @@ for (const width of [1280, 420]) {
     const page = await open(width, 3200);   // tall: the layout check must see the steps table, not only the first screen
     try {
       await page.eval("location.hash = '#cards'");
-      await page.until('document.querySelector(".k-rl-row[data-id=\'7\']")', 6000, "the card list");
-      await page.eval('document.querySelector(".k-rl-row[data-id=\'7\']").click()');
+      await page.until('document.querySelector("#cards [data-id=\'7\']")', 6000, "the card list");
+      await page.eval('document.querySelector("#cards [data-id=\'7\']").click()');
       await view(page, "cards", 'document.getElementById("rd-card").textContent.indexOf("Steps") >= 0', "card", width);
       const html = await page.eval('document.getElementById("rd-card").innerHTML');
       assert.match(html, /Source lists/); assert.match(html, /PD fixed/);

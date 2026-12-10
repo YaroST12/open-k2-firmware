@@ -103,6 +103,10 @@ TC_STATUS, TC_ARM, TC_TRIGGER, TC_DISARM, TC_SAVE, TC_LIVE, TC_LIST, TC_STORED, 
 CMD_DIAGNOSE = 0x72       # Black Box diagnosis (read-only): status / line / finding (also tools/pd_trace.py diagnose)
 DG_STATUS, DG_LINE, DG_FINDING = range(3)
 CMD_CDC_STREAM = 0x2C     # the CDC port's binary stream and text log tap, driven over HID: [0] status, [1, mask, hz u16, history] start, [2] stop, [3, on] log -> [err, mask, log_on, session]
+CMD_EVENTS = 0x10         # change events: [op] 0 status, 1 arm / keepalive, 2 off -> [on, seq, was_on, bits]; A8 4B reports
+EV_STATUS, EV_ARM, EV_OFF = 0, 1, 2
+CHANGE_BITS = ("cards", "run", "pdspec", "contract", "settings", "cables", "twins", "resync")   # bit 0 first
+EVENTS_KEEPALIVE_S = 5.0
 CMD_TRACE_HID = 0x73      # Black Box ring pushed over HID: stop / start / keepalive / status (tools/pd_trace.py hid-stream)
 TH_STOP, TH_START, TH_KEEPALIVE, TH_STATUS = range(4)
 TH_FLAG_ALL = 0x01        # start: from the oldest ring record instead of now
@@ -479,6 +483,62 @@ def is_response(raw):
 
 def is_bootloader_frame(raw):
     return len(raw) >= 2 and raw[:2] == b"\xFF\x55"
+
+
+def is_event(raw):
+    """A change event the K2 pushes while EVENTS is armed: A8 4B kind seq 00 len payload (k2/core/change_events.hpp)."""
+    return len(raw) == FRAME_SIZE and raw[:2] == b"\xA8\x4B"
+
+
+def change_bits(mask):
+    return {n: bool(mask >> i & 1) for i, n in enumerate(CHANGE_BITS)}
+
+
+def decode_event(raw):
+    if not is_event(raw):
+        raise FrameError("not a change event")
+    n = raw[5]
+    if n > FRAME_SIZE - RSP_HEADER:
+        raise FrameError(f"event length {n} exceeds frame")
+    mask = raw[RSP_HEADER] if n else 0
+    return {"kind": raw[2], "seq": raw[3], "mask": mask, "bits": change_bits(mask)}
+
+
+def decode_events_reply(p):
+    _need(p, 4, "events")
+    return {"on": bool(p[0]), "seq": p[1], "was_on": bool(p[2]), "supported": [n for n, v in change_bits(p[3]).items() if v]}
+
+
+class ChangeTracker:
+    """Sequence bookkeeping of the change events (mirrors K2Remote.onChange in tools/web/k2proto.js): an event whose seq is
+    not the next one, or a keepalive that finds the events ended (timeout, K2 reboot) or a newer seq, comes out lost
+    (every bit set: re-read everything)."""
+
+    def __init__(self):
+        self.seq = None
+
+    def _out(self, mask, seq, lost):
+        if not lost and self.seq is not None and seq != (self.seq + 1) & 255:
+            lost = True
+        if self.seq is None or not lost or (seq - self.seq) & 255 < 128:
+            self.seq = seq
+        mask = 0xFF if lost else mask
+        return {"seq": seq, "lost": lost, "mask": mask, "bits": change_bits(mask)}
+
+    def event(self, ev):
+        return self._out(ev["mask"], ev["seq"], False)
+
+    def armed(self, r):
+        """The EVENTS arm reply; the lost event it implies, or None."""
+        if self.seq is None:
+            self.seq = r["seq"]
+            return None
+        if not r["was_on"]:
+            self.seq = r["seq"]
+            return self._out(0xFF, r["seq"], True)
+        if 0 < (r["seq"] - self.seq) & 255 < 128:
+            return self._out(0xFF, r["seq"], True)
+        return None
 
 
 def parse_response(raw):
@@ -6408,6 +6468,63 @@ def cmd_log(link, a):
     return {"log_on": bool(link.call(CMD_LOG, payload).payload[0])}
 
 
+def cmd_events(link, a, out=print, clock=time.monotonic):
+    """`events`: arms the change events and prints each one as a JSON line until Ctrl-C (or --count events, --seconds);
+    keeps them armed every 5 s, turns them off at the end. --status reads the state only."""
+    if a.status:
+        return decode_events_reply(link.call(CMD_EVENTS, bytes([EV_STATUS])).payload)
+    tr, t0, n = ChangeTracker(), clock(), 0
+    pending = []
+    prev_tap = link.tap
+
+    def tap(raw):                      # events read while a keepalive waits for its answer
+        if prev_tap:
+            prev_tap(raw)
+        if is_event(raw):
+            pending.append(decode_event(raw))
+    link.tap = tap
+
+    def emit(e):
+        nonlocal n
+        e = {"t": round(clock() - t0, 3), **e}
+        out(json.dumps(e))
+        n += 1
+
+    def arm():
+        r = decode_events_reply(link.call(CMD_EVENTS, bytes([EV_ARM])).payload)
+        if not r["on"]:
+            raise FrameError("the K2 did not arm the change events")
+        lost = tr.armed(r)
+        return lost
+
+    def done():
+        return (a.count and n >= a.count) or (a.seconds and clock() - t0 >= a.seconds)
+    try:
+        arm()
+        next_ka = clock() + EVENTS_KEEPALIVE_S
+        while not done():
+            while pending and not done():
+                ev = pending.pop(0)
+                if ev["kind"] == 1:
+                    emit(tr.event(ev))
+            if done():
+                break
+            if clock() >= next_ka:
+                lost = arm()
+                if lost:
+                    emit(lost)
+                next_ka = clock() + EVENTS_KEEPALIVE_S
+                continue
+            link._read(200)            # the tap queues any event
+    finally:
+        link.tap = prev_tap
+        try:
+            link.call(CMD_EVENTS, bytes([EV_OFF]))
+        except (RemoteTimeout, RemoteError, FrameError):
+            pass
+    return None
+
+
 def fmt_readout(s):
     # Magnitudes only; the direction is a separate word (JSON keeps the signed current_ma).
     return (f"{s['vbus_mv'] / 1000:7.3f} V  {abs(s['current_ma']) / 1000:7.3f} A  "
@@ -6903,7 +7020,7 @@ def _render(name, r):
 COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd_state, "pdos": cmd_pdos,
             "emarker": cmd_emarker, "identity": cmd_identity, "match": cmd_match, "usblink": cmd_usblink, "memory": cmd_memory, "power": cmd_power, "settings": cmd_settings,
             "sink": cmd_sink, "action": cmd_action, "page": cmd_page,
-            "reboot": cmd_reboot, "dfu": cmd_dfu, "factory-wipe": cmd_factory_wipe, "flash-dump": cmd_flash_dump, "bootinfo": cmd_bootinfo, "fault": cmd_fault, "log": cmd_log, "watch": cmd_watch,
+            "reboot": cmd_reboot, "dfu": cmd_dfu, "factory-wipe": cmd_factory_wipe, "flash-dump": cmd_flash_dump, "bootinfo": cmd_bootinfo, "fault": cmd_fault, "log": cmd_log, "watch": cmd_watch, "events": cmd_events,
             "screenshot": cmd_screenshot, "debug": cmd_debug,
             "adc-raw": cmd_adc_raw, "ripple": cmd_ripple, "fc": cmd_fc,
             "pd": cmd_pd, "identify-device": cmd_identify_device, "pd-reread": cmd_pd_reread, "apple-read": cmd_apple_read,
@@ -7315,6 +7432,12 @@ def build_parser():
     sfa = sub.add_parser("fault", help="debug: provoke a CPU fault; the K2 logs [FAULT] and resets")
     sfa.add_argument("--confirm", action="store_true", required=True, help="required: the K2 resets")
     sfa.add_argument("kind", choices=sorted(FAULT_KINDS))
+    sev = sub.add_parser("events", help="change events: print what changed on the K2 (cards, run, pdspec, contract, settings, "
+                                        "cables, twins, resync) as JSON lines until Ctrl-C. Holds the device lock "
+                                        "(/tmp/k2-device.lock) for the whole run: other K2 tools wait or fail until it ends")
+    sev.add_argument("--status", action="store_true", help="read whether the events are armed, and the last seq, only")
+    sev.add_argument("--count", type=int, default=0, help="stop after this many events")
+    sev.add_argument("--seconds", type=float, default=0, help="stop after this many seconds")
     sl = sub.add_parser("log", help="USB text log on/off (no argument: query)")
     sl.add_argument("state", nargs="?", choices=["on", "off"])
     ss = sub.add_parser("screenshot", help="save the LCD content as a PNG")

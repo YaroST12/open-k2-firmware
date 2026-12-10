@@ -2010,6 +2010,7 @@ test("report cards: list reads each card in three chunks and counts the verdicts
   assert.deepEqual([l[0].no, l[0].name, l[0].vid, l[0].pid, l[0].runs, l[0].pdos, l[0].state],
                    [3, "Desk 65W", 0x5AC, 0x1234, 2, 5, "Complete"]);
   assert.deepEqual([l[0].pass, l[0].fail, l[0].skip], [1, 2, 1]);
+  assert.deepEqual(l[0].groups, ["PD", "AFC", "SCP"], "the groups that ran (pass or fail), payload order");
   assert.deepEqual(Array.from(sent[3].slice(5, 9)), [1, 3, 0, 2]);
   assert.equal(l[0].level, undefined, "a format 4 card has no run level");
 });
@@ -2790,4 +2791,107 @@ test("decodeEprInfo decodes EPR fixed 28V 5A and EPR AVS 15-28V 140W at position
   assert.equal(r.pdos.length, 2);
   assert.equal(r.pdos[0].pos, 8); assert.equal(r.pdos[0].type, "fixed"); assert.equal(r.pdos[0].max_mv, 28000); assert.equal(r.pdos[0].max_mw, 140000);
   assert.equal(r.pdos[1].pos, 9); assert.equal(r.pdos[1].type, "avs"); assert.equal(r.pdos[1].min_mv, 15000); assert.equal(r.pdos[1].max_mv, 28000); assert.equal(r.pdos[1].max_mw, 140000);
+});
+
+// ---- change events (EVENTS 0x10, A8 reports) ---------------------------------------------------
+const evt = (seq, mask) => pad64([0xA8, 0x4B, 1, seq, 0, 1, mask]);
+
+// A fake K2 with change events: EVENTS arms / answers its state, PING answers; `push` queues events to send with the next reply
+// (before it, so they land while the request is pending, or after it, between two responses).
+function eventsK2(o = {}) {
+  const dev = { on: false, seq: o.seq ?? 40, before: [], after: [], sent: [], unknown: !!o.unknown, dropOn: false };
+  const link = new P.Link({
+    kind: o.kind === undefined ? "hid" : o.kind,
+    send: async (f) => {
+      dev.sent.push(f);
+      const cmd = f[2], seq = f[3], out = [...dev.before];
+      dev.before = [];
+      if (cmd === P.CMD.EVENTS) {
+        if (dev.unknown) out.push(rsp(cmd, seq, P.STATUS.UNKNOWN_CMD));
+        else {
+          if (dev.dropOn) { dev.on = false; dev.dropOn = false; }
+          const was = dev.on;
+          if (f[5] === 1) dev.on = true; else if (f[5] === 2) dev.on = false;
+          out.push(rsp(cmd, seq, 0, [dev.on ? 1 : 0, dev.seq, was ? 1 : 0, 0xFF]));
+        }
+      } else out.push(rsp(cmd, seq, 0, [1]));
+      out.push(...dev.after);
+      dev.after = [];
+      for (const r of out) setImmediate(() => link.feed(r));
+    },
+  }, { timeoutMs: 0, streamTimeoutMs: 0 });
+  const k = new P.K2Remote(link);
+  k.eventsKeepaliveMs = 3600000;   // the test drives the keepalive itself (k._arm)
+  return { dev, link, k };
+}
+
+test("event reports parse to named bits; old links skip them", async () => {
+  assert.equal(P.classify(evt(1, 1)), "event");
+  const e = P.parseEvent(evt(7, 0x05));
+  assert.deepEqual([e.kind, e.seq, e.mask], [1, 7, 5]);
+  assert.deepEqual(e.bits, { cards: true, run: false, pdspec: true, contract: false, settings: false, cables: false, twins: false, resync: false });
+  const { link } = rig((f) => [evt(3, 1), rsp(1, f[3], 0, [1])]);   // no onEvent: the call still gets its answer
+  assert.equal((await link.call(P.CMD.PING)).seq, 1);
+});
+
+test("onChange arms the events and gets a change pushed between and during responses", async () => {
+  const { dev, k } = eventsK2();
+  const got = [];
+  assert.equal(await k.onChange((e) => got.push(e)), true);
+  assert.deepEqual([...dev.sent[0].slice(0, 6)], [0xA5, 0x4B, 0x10, 1, 1, 1]);
+  dev.before = [evt(41, 0x01)];          // arrives while PING is pending
+  dev.after = [evt(42, 0x02 | 0x10)];    // arrives after the PING answer
+  await k.link.call(P.CMD.PING);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(got.length, 2);
+  assert.deepEqual([got[0].seq, got[0].lost, got[0].bits.cards, got[0].bits.run], [41, false, true, false]);
+  assert.deepEqual([got[1].seq, got[1].lost, got[1].bits.run, got[1].bits.settings, got[1].bits.cards], [42, false, true, true, false]);
+  await k.offChange(got.push);           // not a listener: nothing changes
+  assert.equal(dev.on, true);
+});
+
+test("onChange reports a missed event (seq gap) as lost with every bit set", async () => {
+  const { dev, k } = eventsK2({ seq: 255 });
+  const got = [];
+  await k.onChange((e) => got.push(e));
+  dev.after = [evt(0, 1), evt(2, 4)];    // 255 -> 0 wraps, 1 never came
+  await k.link.call(P.CMD.PING);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(got.map((e) => [e.seq, e.lost, e.mask]), [[0, false, 1], [2, true, 0xFF]]);
+  assert.equal(got[1].bits.resync, true);
+});
+
+test("a keepalive that finds the events off (K2 reboot, timeout) or a newer seq reports lost", async () => {
+  const { dev, k } = eventsK2();
+  const got = [];
+  await k.onChange((e) => got.push(e));
+  await k._arm();                        // still on, same seq: nothing
+  assert.equal(got.length, 0);
+  dev.dropOn = true; dev.seq = 3;        // the K2 rebooted: off, counting from 3
+  await k._arm();
+  assert.deepEqual(got.map((e) => [e.seq, e.lost]), [[3, true]]);
+  dev.seq = 5;                           // a report (4 or 5) went out and never arrived
+  await k._arm();
+  assert.deepEqual(got.map((e) => [e.seq, e.lost]), [[3, true], [5, true]]);
+  dev.after = [evt(6, 8)];
+  await k.link.call(P.CMD.PING);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([got[2].seq, got[2].lost, got[2].bits.contract], [6, false, true]);
+});
+
+test("onChange resolves false on firmware without events and on the HTTP bridge; the last offChange turns them off", async () => {
+  const old = eventsK2({ unknown: true });
+  assert.equal(await old.k.onChange(() => {}), false);
+  const http = eventsK2({ kind: null });
+  assert.equal(await http.k.onChange(() => {}), false);
+  assert.equal(http.dev.sent.length, 0);
+  const { dev, k } = eventsK2();
+  const a = () => {}, b = () => {};
+  await k.onChange(a); await k.onChange(b);
+  assert.equal(dev.sent.length, 1);      // armed once
+  await k.offChange(a);
+  assert.equal(dev.on, true);
+  await k.offChange(b);
+  assert.equal(dev.on, false);
+  assert.equal(dev.sent.at(-1)[5], 2);
 });

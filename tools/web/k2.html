@@ -829,6 +829,60 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 #ctr-gridbox { display: flex; flex-direction: column; gap: 8px; --k-rg-max: 720px; }
 #ctr-summary { display: flex; flex-direction: column; gap: 6px; }
 #ctr-summary h3 { margin: 0; font-size: 15px; }
+/* the Charger library (approved mockup runs/2026-12-10-library-mockup): list left, the selected card right; one column when narrow */
+.lb-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--k-rule); }
+.lb-h { margin: 0; font: 700 20px var(--k-font); }
+.lb-h .k-dim { font-size: 13px; font-weight: 400; margin-left: 8px; }
+.lb-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--k-dim); background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 999px; padding: 5px 12px; }
+.lb-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--k-faint); }
+.lb-status.lb-ok::before { background: var(--k-ok); } .lb-status.lb-cau::before { background: var(--k-caution); } .lb-status.lb-rd::before { background: var(--k-focus); }
+.lb-cols { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.lb-nav { flex: 1 1 300px; min-width: 0; background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 6px; overflow: hidden; }
+.lb-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.lb-find { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-bottom: 1px solid var(--k-rule); font-size: 12px; color: var(--k-dim); }
+.lb-find .k-seg { margin: 0; }
+.lb-grp { padding: 8px 12px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--k-dim); }
+.lb-row { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-top: 1px solid var(--k-dim-t); cursor: pointer; font-size: 12px; color: var(--k-stale); }
+.lb-row:hover { background: var(--k-dim-t); }
+.lb-row:focus-visible, .lb-row.k-focus { outline: 0; background: var(--k-focus-t); box-shadow: inset 3px 0 0 var(--k-focus); }
+.lb-r1 { display: flex; justify-content: space-between; gap: 8px; }
+.lb-nm { font-size: 14px; font-weight: 700; color: var(--k-ink); overflow-wrap: anywhere; }
+.lb-nm.lb-auto { color: var(--k-stale); }
+.lb-r3 { display: flex; flex-wrap: wrap; gap: 6px; }
+.lb-chip { border-radius: 4px; padding: 2px 6px; font-size: 11px; white-space: nowrap; background: var(--k-dim-t); color: var(--k-stale); }
+.lb-chip.lb-c-pass { background: var(--k-ok-t); color: var(--k-ok); } .lb-chip.lb-c-fail { background: var(--k-error-t); color: var(--k-error); }
+.lb-chip.lb-c-caution { background: var(--k-caution-t); color: var(--k-caution); }
+.lb-legacy { border-top: 1px solid var(--k-rule); }
+details.lb-legacy[open] { padding-bottom: 0; }
+.lb-legacy > summary { padding: 12px; font-size: 12px; color: var(--k-stale); cursor: pointer; }
+.lb-row.lb-leg { flex-direction: row; justify-content: space-between; gap: 8px; padding: 7px 12px; }
+.lb-none { padding: 12px; }
+.lb-head { padding: 14px 16px; gap: 10px; }
+.lb-idl { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px 16px; }
+.lb-title { margin: 0; font: 700 22px var(--k-font); overflow-wrap: anywhere; }
+.lb-facts { margin: 4px 0 0; font-size: 12px; color: var(--k-dim); }
+.lb-head .k-actions { margin: 0; }
+.lb-head .k-in { width: 100%; max-width: 420px; }
+.lb-g2 { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.lb-g2 > .k-sec:first-child { flex: 3 1 480px; } .lb-g2 > .k-sec:last-child { flex: 1 1 260px; }
+.lb-grid { padding: 10px 12px; overflow-x: auto; --k-rg-max: 720px; }
+.lb-spec { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.lb-score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; color: var(--k-stale); }
+.lb-big { font-size: 30px; font-weight: 700; }
+.k-u-ok { color: var(--k-ok); } .k-u-cau { color: var(--k-caution); }
+.lb-fails { margin: 0; padding-left: 18px; line-height: 1.6; }
+.lb-lnk { color: var(--k-focus); }
+.lb-err { padding: 10px 12px; border: 1px solid var(--k-caution); background: var(--k-caution-t); color: var(--k-caution); border-radius: 6px; font-size: 13px; }
+details.lb-full { background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 6px; padding-bottom: 0; }
+details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
+.lb-srcw { grid-template-columns: 34px minmax(9ch, .7fr) minmax(14ch, 1fr) 10ch minmax(15ch, 1fr) 96px; }
+.lb-srcn { grid-template-columns: 28px minmax(0, 1fr) 9ch 76px; }
+.lb-srcn > .r-td:nth-child(4n+2) { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }
+.lb-runs { grid-template-columns: 12ch minmax(0, 1fr) minmax(0, 1.2fr); margin-top: 8px; }
+.lb-runs > .r-td { white-space: normal; padding-top: 4px; padding-bottom: 4px; }
+.lb-note { font-size: 13px; line-height: 1.5; }
+.lb-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; color: var(--k-dim); }
+.lb-foot .k-actions { margin: 0; }
 </style>
 </head>
 <body>
@@ -900,9 +954,18 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
   </div>
 
     <section class="card k-pan k-wide" id="c-cards" data-page="cards" aria-label="Charger library">
-    <h2 class="k-h">Charger library <span class="k-sub" id="rc-count"></span></h2>
-    <div id="cards"></div>
-  <div id="cd-report"><div id="rd-card" class="k-stk" hidden></div></div>
+    <div class="lb-top"><h2 class="lb-h">Charger library <span class="k-dim" id="rc-count"></span></h2><span class="lb-status" id="lb-status"></span></div>
+    <div class="lb-cols">
+      <nav class="lb-nav" aria-label="Saved chargers">
+        <div class="lb-find"><label for="lb-q">Find a charger</label><input type="text" class="k-in" id="lb-q" placeholder="Name, brand or watts" autocomplete="off"><div id="lb-flt"></div></div>
+        <div id="cards"></div>
+      </nav>
+      <div class="lb-main">
+        <div class="k-sec lb-head" id="lb-head"></div>
+        <div id="cd-report"><div id="rd-card" class="k-stk" hidden></div></div>
+        <div class="lb-foot" id="lb-foot"></div>
+      </div>
+    </div>
   </section>
 
   <div class="k-body k-g1" data-page="lines" aria-label="Lines">
@@ -1120,7 +1183,7 @@ var K2Proto = (function () {
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
               GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, CHARGER_SCP_SWEEP: 0x5E, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
               IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E,
-              STORE: 0x60, CDC_STREAM: 0x2C,
+              STORE: 0x60, CDC_STREAM: 0x2C, EVENTS: 0x10,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
   var STATUS = { OK: 0, UNKNOWN_CMD: 1, BAD_LENGTH: 2, BAD_ARG: 3, BUSY: 4, NEED_CONFIRM: 5 };
   var STATUS_NAMES = ["ok", "unknown command", "bad length", "bad argument", "busy", "needs confirmation"];
@@ -1280,15 +1343,40 @@ var K2Proto = (function () {
   }
 
   function isResponse(raw) { return raw.length === FRAME_SIZE && raw[0] === 0xA6 && raw[1] === 0x4B; }
+  // A change event (k2/core/change_events.hpp): A8 4B kind seq 00 len payload, pushed by the K2 while events are armed.
+  function isEvent(raw) { return raw.length === FRAME_SIZE && raw[0] === 0xA8 && raw[1] === 0x4B; }
   function isBootloaderFrame(raw) { return raw.length >= 2 && raw[0] === 0xFF && raw[1] === 0x55; }
 
   // What an IN report is: a remote response, a bootloader frame, log text (first byte is
   // ASCII, never 0x80+) or an all-zero/empty idle report. Same split as k2_flasher.is_log_report.
   function classify(raw) {
     if (isResponse(raw)) return "response";
+    if (isEvent(raw)) return "event";
     if (isBootloaderFrame(raw)) return "bootloader";
     if (raw.length && raw[0] < 0x80) { for (var i = 0; i < raw.length; i++) if (raw[i]) return "log"; }
     return "idle";
+  }
+
+  // EVENTS change bits, bit 0 first (remote_proto.hpp 0x10).
+  var CHANGE_BITS = ["cards", "run", "pdspec", "contract", "settings", "cables", "twins", "resync"];
+  var EVENT_KIND_CHANGE = 1, EVENTS_KEEPALIVE_MS = 10000;
+  function changeBits(mask) {
+    var b = {};
+    CHANGE_BITS.forEach(function (n, i) { b[n] = !!(mask & (1 << i)); });
+    return b;
+  }
+  // {kind, seq, mask, bits} of an event report; FrameError when it is not one.
+  function parseEvent(raw) {
+    if (!isEvent(raw)) throw new FrameError("not a change event");
+    var n = raw[5];
+    if (n > FRAME_SIZE - RSP_HEADER) throw new FrameError("event length " + n + " exceeds frame");
+    var mask = n ? raw[RSP_HEADER] : 0;
+    return { kind: raw[2], seq: raw[3], mask: mask, bits: changeBits(mask) };
+  }
+  // EVENTS reply: on, seq (the last report sent), was_on, bits (what this build reports).
+  function decodeEvents(p) {
+    need(p, 4, "events");
+    return { on: !!p[0], seq: p[1], was_on: !!p[2], supported: changeBits(p[3]) };
   }
 
   function logText(raw) {
@@ -2200,6 +2288,7 @@ var K2Proto = (function () {
     this.screenshotBusyMs = opts.screenshotBusyMs === undefined ? 1500 : opts.screenshotBusyMs;   // retry Busy/abort this long
     this.seq = 0;
     this.onLog = null;
+    this.onEvent = null;      // change events (A8 frames): onEvent(parseEvent(raw)), between and during responses alike
     this.onBootloader = null;
     this.pending = null;
     this.queue = Promise.resolve();
@@ -2211,6 +2300,11 @@ var K2Proto = (function () {
   Link.prototype.feed = function (raw) {
     var kind = classify(raw);
     if (kind === "log") { if (this.onLog) this.onLog(logText(raw)); return; }
+    if (kind === "event") {
+      var ev; try { ev = parseEvent(raw); } catch (e) { return; }
+      if (this.onEvent) this.onEvent(ev);
+      return;
+    }
     if (kind === "bootloader") {
       if (this.onBootloader) this.onBootloader();
       this._finish(null, new BootloaderDetected());
@@ -2703,14 +2797,20 @@ var K2Proto = (function () {
   }
   function u32(p, i) { return (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0; }
   // The header and the verdict counts of one card payload (what the dashboard lists).
+  // The card's protocol groups in payload order (verdict byte at 56 + 4 * g; docs/site/r/card.js GROUPS).
+  var CARD_GROUPS = ["PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
   function decodeCardSummary(b) {
     if (b.length < 144 || b.length > 250 || b[29] >= CARD_STATES.length) throw new FrameError("card payload is not a valid report card: length=" + b.length);
     var n = 34; while (n < 54 && b[n]) n++;   // the name is 20 bytes; 54 and 55 are pdp_w and the name_auto flag (format 2 on)
-    var cnt = { pass: 0, fail: 0, skip: 0 };
-    for (var g = 0; g < 12; g++) { var v = b[56 + 4 * g] >> 6; if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++; }
+    var cnt = { pass: 0, fail: 0, skip: 0 }, groups = [];   // groups: the ones that ran (pass or fail)
+    for (var g = 0; g < 12; g++) {
+      var v = b[56 + 4 * g] >> 6;
+      if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++;
+      if (v === 1 || v === 2) groups.push(CARD_GROUPS[g]);
+    }
     var s = { no: u16(b, 8), name: String.fromCharCode.apply(null, Array.prototype.slice.call(b, 34, n)), fp: u32(b, 0),
              vid: u16(b, 4), pid: u16(b, 6), runs: u16(b, 10), pdos: b[27], state: CARD_STATES[b[29]],
-             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
+             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, groups: groups, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
     var lvl = b[33] >= 8 && b.length >= 198 ? CARD_LEVELS[b[197]] : undefined;   // the run level (report_card.py LEVELS; 0 Medium: no key)
     if (lvl) s.level = lvl;
     return s;
@@ -3131,6 +3231,65 @@ var K2Proto = (function () {
     if (r.err) throw new Error("factory wipe: " + r.failed + " sectors do not read blank (first " + hex8(r.first_fail) +
       "); the K2 is NOT in DFU");
     return r;
+  };
+
+  // ---- change events (EVENTS 0x10): the K2 says what changed instead of the page polling for it -------------------
+  // events(op): 0 status, 1 arm / keepalive, 2 off -> {on, seq, was_on, supported}. Older firmware: RemoteError UNKNOWN_CMD.
+  K2Remote.prototype.events = async function (op) {
+    return decodeEvents((await this.link.call(CMD.EVENTS, [op === undefined ? 0 : op])).payload);
+  };
+  // onChange(fn): fn({bits: {cards, run, pdspec, contract, settings, cables, twins, resync}, mask, seq, lost}) for every
+  // change the K2 reports. lost = a report was missed (seq gap) or the events had ended (timeout, K2 reboot): the caller
+  // re-reads everything, as if every bit were set. Arms the events on the first listener and keeps them armed every 10 s;
+  // resolves true when they are on, false when this link cannot have them (older firmware, the HTTP bridge): keep polling.
+  K2Remote.prototype.onChange = async function (fn) {
+    var ch = this._chg || (this._chg = { fns: [], seq: null, timer: 0, on: false });
+    if (ch.fns.indexOf(fn) < 0) ch.fns.push(fn);
+    if (!this.link.transport.kind) return false;   // HTTP: one answer per request, no push path
+    if (ch.on) return true;
+    var self = this;
+    this.link.onEvent = function (ev) { if (ev.kind === EVENT_KIND_CHANGE) self._changed(ev.mask, ev.seq, false); };
+    try { await this._arm(); }
+    catch (e) { if (e instanceof RemoteError) { this.link.onEvent = null; return false; } throw e; }
+    if (!ch.timer && ch.fns.length) {
+      ch.timer = setInterval(function () { self._arm().catch(function () { /* the poll loop reports a dead link */ }); }, this.eventsKeepaliveMs || EVENTS_KEEPALIVE_MS);
+      if (ch.timer && ch.timer.unref) ch.timer.unref();
+    }
+    return true;
+  };
+  // Removes fn; the last one gone stops the keepalive and turns the events off.
+  K2Remote.prototype.offChange = function (fn) {
+    var ch = this._chg;
+    if (!ch) return Promise.resolve();
+    ch.fns = ch.fns.filter(function (f) { return f !== fn; });
+    if (ch.fns.length) return Promise.resolve();
+    return this.stopEvents(true);
+  };
+  // Stops the keepalive (a closed link: a page's disconnect); off = also tell the K2 (a live link).
+  K2Remote.prototype.stopEvents = function (off) {
+    var ch = this._chg;
+    if (!ch) return Promise.resolve();
+    clearInterval(ch.timer); ch.timer = 0;
+    var was = ch.on; ch.on = false; this.link.onEvent = null;
+    return off && was ? this.events(2).then(function () {}, function () {}) : Promise.resolve();
+  };
+  K2Remote.prototype._arm = async function () {
+    var ch = this._chg, r = await this.events(1);
+    if (!r.on) return r;
+    var first = !ch.on;
+    ch.on = true;
+    if (first) ch.seq = r.seq;
+    else if (!r.was_on) { ch.seq = r.seq; this._changed(0xFF, r.seq, true); }   // the K2 had dropped them (timeout, reboot: a new count)
+    else if (((r.seq - ch.seq) & 255) > 0 && ((r.seq - ch.seq) & 255) < 128) this._changed(0xFF, r.seq, true);   // a report sent, never seen
+    return r;
+  };
+  K2Remote.prototype._changed = function (mask, seq, lost) {
+    var ch = this._chg;
+    if (!ch) return;
+    if (!lost && ch.seq !== null && seq !== ((ch.seq + 1) & 255)) lost = true;
+    if (!lost || ((seq - ch.seq) & 255) < 128) ch.seq = seq;
+    var e = { bits: changeBits(lost ? 0xFF : mask), mask: lost ? 0xFF : mask, seq: seq, lost: lost };
+    ch.fns.slice().forEach(function (f) { try { f(e); } catch (err) { if (typeof console !== "undefined") console.error(err); } });
   };
 
   // log(true|false) switches the text log, log() queries it; returns the log_on state.
@@ -4891,7 +5050,8 @@ var K2Proto = (function () {
     TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,
     pdLimitConfigBytes: pdLimitConfigBytes, LIM_STATES: LIM_STATES, LIM_WHYS: LIM_WHYS, decodeBatteryStatus: decodeBatteryStatus, decodeBatteryRecord: decodeBatteryRecord,
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
-    packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
+    CARD_GROUPS: CARD_GROUPS, packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse, isEvent: isEvent, parseEvent: parseEvent,
+    decodeEvents: decodeEvents, changeBits: changeBits, CHANGE_BITS: CHANGE_BITS,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
     directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
@@ -11841,7 +12001,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerF
 // history (K2History, shared with /r/). The page calls in at a few seams and this file owns the rest:
 //   K2Dash.install(K2Proto)          adds the wire reads the views need to K2Remote (a method already there, a test fake's, wins)
 //   K2Dash.bind(env)                 env: {k2() -> the connected K2Remote or null, pdos() -> live PDO list, specRev() -> 1 | 2}
-//   K2Dash.card(no)                  the Charger library page selected card #no: reads payload, PDO list, steps, Deep block, saves it
+//   K2Dash.card(no, stamp)           the Charger library page selected card #no: reads payload, PDO list, steps, Deep block, saves it
+//   K2Dash.libSync(list, epoch)      the library's list facts (PDO list, saved PD Spec run), once per card stamp; libraryHtml the list
 //   K2Dash.spec(blob)                the PD Spec page's result (K2Proto.decodePdSpecBlob) as the full report; saved once per blob
 //   K2Dash.offers()                  the Charger page's offers table (flags, caps rules, PDP, fingerprint) from the live PDO words
 //   K2Dash.history()                 the Saved results page: history by charger, open, rename, delete, compare, Paste box
@@ -11881,6 +12042,8 @@ var K2Dash = (function () {
   }
   // the K2 refused a card read (older firmware, no such card): absent. A timeout or the bootloader is not: it throws on.
   function refused(e) { return !!e && (e.cards !== undefined || e.name === "RemoteError"); }
+  // a firmware without the op (UNKNOWN_CMD, BAD_LENGTH, BAD_ARG): absent. Busy is not: it is an error the user can retry.
+  function older(e) { return !!e && e.name === "RemoteError" && [1, 2, 3].indexOf(e.status) >= 0; }
   function install(P) {
     var RP = P.K2Remote.prototype, CMD = P.CMD;
     function cards(k2, req) {
@@ -11926,6 +12089,20 @@ var K2Dash = (function () {
         if (p.length - 2 < CHUNK) break;
       }
       return raw.length ? new Uint8Array(raw) : null;
+    });
+    // PD_SPEC op 4: the PD Spec run saved with card no (empty: it keeps none). An older firmware refuses the op: null.
+    add("cardSpecBlob", async function (no) {
+      var out = [], total = null;
+      for (var g = 0; g < 256 && (total === null || out.length < total); g++) {
+        var off = out.length, p;
+        try { p = (await this.link.call(CMD.PD_SPEC, [4, no & 255, no >> 8, off & 255, off >> 8])).payload; }
+        catch (e) { if (older(e)) return null; throw e; }
+        if (p.length < 5 || p.length < 5 + p[4]) throw new Error("pd-spec read: short answer");
+        total = u16(p, 2);
+        if (!p[4]) break;
+        for (var i = 0; i < p[4]; i++) out.push(p[5 + i]);
+      }
+      return new Uint8Array(out);
     });
     add("tcStatus", async function () { return tcStatusOf((await this.link.call(CMD.TRANS_CAP, [0])).payload); });
     add("tcList", async function () {
@@ -12011,36 +12188,104 @@ var K2Dash = (function () {
   var ALG = R.ALG;
   var stepRows = R.stepRows;   // the card's steps block as stepsTable rows (k2report.js)
 
-  // ---- Charger library: the selected card -------------------------------------------------------------------------------------
-  // stamp: what changes when the card is rewritten (its run count); a failed read (Busy during a run) is retried after 5 s.
+  // ---- Charger library ------------------------------------------------------------------------------------------------------------
+  // Nothing here reads on a timer. Each card is read once per stamp (stampOf: its run count, name, state and level, and the epoch of
+  // the K2's PD Spec saves); the K2's change events (k2.html libraryChanged) hand in new stamps, and only a changed card is read
+  // again. A failed read keeps its error and a Retry button until the user presses it or the card changes.
+  function stampOf(c, epoch) { return [c.runs, c.name, c.state, c.level || "", epoch || 0].join("|"); }
+  // The list's per-card facts the rows need: the PDO list (op 6) and the PD Spec run saved with the card (PD_SPEC op 4), read one
+  // card at a time. meta[no] = {stamp, st: "wait" | "read" | "ok" | "err", tag, spec (decoded, null: none kept), older, seen (the
+  // times the K2 saw that run, PD_SPEC op 5), err}.
+  S.lib = { k2: null, meta: {}, queue: [], pumping: false };
+  function libSync(list, epoch) {
+    var k2 = env.k2(), L = S.lib, keep = {};
+    if (L.k2 !== k2) { L.k2 = k2; L.meta = {}; L.queue = []; }
+    if (!k2) return;
+    (list || []).forEach(function (c) {
+      var st = stampOf(c, epoch), m = L.meta[c.no];
+      keep[c.no] = 1;
+      if (m && m.stamp === st) return;
+      L.meta[c.no] = { stamp: st, st: c.pdos > 0 ? "wait" : "ok", tag: null, spec: null, older: false, seen: 0, err: "" };
+      if (c.pdos > 0) L.queue.push(c.no);
+    });
+    Object.keys(L.meta).forEach(function (no) { if (!keep[no]) delete L.meta[no]; });
+    pump();
+  }
+  function libFirst(no) {   // the selected card's facts first
+    var q = S.lib.queue, i = q.indexOf(no);
+    if (i > 0) { q.splice(i, 1); q.unshift(no); }
+  }
+  async function pump() {
+    var L = S.lib;
+    if (L.pumping) return;
+    L.pumping = true;
+    try {
+      while (L.queue.length) {
+        var no = L.queue.shift(), m = L.meta[no], k2 = L.k2;
+        if (!m || m.st !== "wait" || !k2) continue;
+        m.st = "read";
+        try {
+          var tag = null, blob = null;
+          try { tag = await k2.cardTag(no); } catch (e) { if (!refused(e)) throw e; }
+          blob = k2.cardSpecBlob ? await k2.cardSpecBlob(no) : null;
+          m.tag = tag; m.older = blob === null;
+          m.spec = blob && blob.length ? P().decodePdSpecBlob(blob) : null;
+          if (m.spec) {
+            R.withWords(m.spec);
+            var seen = null;
+            try { seen = k2.pdSpecSeen ? await k2.pdSpecSeen(no) : null; } catch (e) { if (!older(e)) throw e; }
+            m.seen = seen && seen.card === no ? seen.times : 0;
+          }
+          m.st = "ok";
+        } catch (err) { m.st = "err"; m.err = err && err.message ? err.message : String(err); }
+        if (L.meta[no] !== m || L.k2 !== k2) continue;   // the list changed under the read: its new stamp is queued
+        env.paint();
+        if (S.card && S.card.no === no) paintCard();
+      }
+    } finally { L.pumping = false; }
+  }
+  function P() { return typeof K2Proto !== "undefined" ? K2Proto : require("./k2proto.js"); }
+  function metaOf(no) { return S.lib.meta[no] || null; }
+
+  // The selected card: payload, Deep block, steps and provenance, read once per (no, stamp).
   async function card(no, stamp) {
     var k2 = env.k2();
     if (!k2 || no === null || no === undefined) { S.card = null; paintCard(); return; }
     var old = S.card;
-    if (old && old.no === no && old.stamp === stamp && (old.loading || !old.error || Date.now() - old.at < 5000)) { paintCard(); return; }
-    var c = S.card = { no: no, stamp: stamp, at: Date.now(), loading: true };
+    libFirst(no);
+    if (old && old.no === no && old.stamp === stamp && old.k2 === k2) { paintCard(); return; }
+    var c = S.card = { no: no, stamp: stamp, k2: k2, at: Date.now(), loading: true };
     paintCard();
     try {
       var payload = await k2.cardPayload(no), text = R.cardText(payload), rec = C().splitLink(text).record;
-      var deep = null, tag = null, blob = null;
+      var deep = null, tag = null, blob = null, prov = null;
       try { deep = await k2.cardDeep(no); } catch (e) { if (!refused(e)) throw e; }
       if (deep) rec.deep = deep;
       c.card = C().decodeRecord(rec);
       c.text = text;
       try { tag = await k2.cardTag(no); } catch (e) { if (!refused(e)) throw e; }
       try { blob = await k2.cardsSteps(no); } catch (e) { if (!refused(e)) throw e; }
-      c.tag = tag; c.steps = blob ? CS().decodeSteps(blob) : null;
+      try { prov = k2.cardsProv ? await k2.cardsProv(no, 0) : null; } catch (e) { if (!refused(e)) throw e; }
+      c.tag = tag; c.steps = blob ? CS().decodeSteps(blob) : null; c.prov = prov;
       c.listW = tag && tag.sid ? await groupWatts(k2, tag.sid) : [];
       c.loading = false;
       if (S.card !== c) return;
       var e = R.entryOf({ kind: "card", data: c.card }, text, "k2");
       if (tag && tag.fp) e.fp = tag.fp;
       e.extra = { steps: c.steps, tag: tag, deep: !!deep, listW: c.listW };
-      save(e);
+      save(e).then(function () { if (S.card === c) { paintCard(); env.paint(); } });   // the runs table and the facts line see this reading
     } catch (err) {
       c.loading = false; c.error = err && err.message ? err.message : String(err);
     }
-    if (S.card === c) paintCard();
+    if (S.card === c) { paintCard(); env.paint(); }
+  }
+  // Retry: the selected card and its list facts read again (the button a failed read shows).
+  function retry() {
+    var c = S.card, m = c && metaOf(c.no);
+    if (!c) return;
+    if (m && m.st === "err") { m.st = "wait"; S.lib.queue.unshift(c.no); pump(); }
+    S.card = null;
+    card(c.no, c.stamp);
   }
   // The rated watts of every list the charger's cards hold (the K2's Lists note): the tags (op 6) that share the card's source id.
   async function groupWatts(k2, sid) {
@@ -12053,19 +12298,180 @@ var K2Dash = (function () {
     }
     return out;
   }
-  function cardHtml(c, n) {
+
+  // ---- the library's views (pure over values) ------------------------------------------------------------------------------------
+  var KIND_ORDER = ["PPS", "AVS", "EPR"];
+  // The offer kinds a PDO list holds beyond fixed PD ("PPS, AVS"): plain text (badge scope 2026-12-04: coloured badges only in the
+  // visual areas).
+  function kindsOf(pdos) {
+    var on = {};
+    (pdos || []).forEach(function (w, i) {
+      var t = R.pdoDecode(w, i).type;
+      if (t === "PPS") on.PPS = 1; else if (/AVS$/.test(t)) on.AVS = 1;
+      if (/^EPR/.test(t)) on.EPR = 1;
+    });
+    return KIND_ORDER.filter(function (k) { return on[k]; });
+  }
+  function nameOf(c) { return C().title(c).replace(/ N\d+$/, ""); }
+  function wattsOf(c, m) { return c.pdp_w || (m && m.tag && m.tag.w) || 0; }
+  function runsText(n) { return n + (n === 1 ? " run" : " runs"); }
+  // The charger test chip from the list's group counts.
+  function testChip(c) {
+    return c.fail ? { tone: "fail", text: "Test " + c.fail + " fail" } : c.pass ? { tone: "pass", text: "Test pass" } : { tone: "none", text: "No test result" };
+  }
+  // The PD Spec chip: the score and the fails, or the revision it meets; "No PD Spec run" for a card without one (or a firmware
+  // that cannot say).
+  function specChip(m) {
+    if (!m || m.st === "wait" || m.st === "read") return { tone: "none", text: "Reading PD Spec" };
+    if (m.st === "err") return { tone: "caution", text: "PD Spec not read" };
+    var d = m.spec, t = d && d.tally || {};
+    if (!d) return { tone: "none", text: "No PD Spec run" };
+    if (t.fail) return { tone: "caution", text: "Spec " + d.score + " · " + t.fail + " fail" };
+    if (d.claim && d.claim.verdict === "pass") return { tone: "pass", text: "Spec meets R" + (d.claim.code >> 4) + "." + (d.claim.code & 15) };
+    return { tone: "pass", text: "Spec " + d.score + " · pass" };
+  }
+  function chipHtml(ch) { return '<span class="lb-chip lb-c-' + ch.tone + '">' + esc(ch.text) + "</span>"; }
+  // The search: name (with the brand an unnamed card shows), card number and watts ("65", "65W").
+  function matches(c, m, q) {
+    q = String(q || "").trim().toLowerCase();
+    if (!q) return true;
+    var w = wattsOf(c, m), hay = (C().title(c) + " #" + c.no + (w ? " " + w + "w " + w + " w" : "")).toLowerCase();
+    return q.split(/\s+/).every(function (t) { return hay.indexOf(t) >= 0; });
+  }
+  // The list: PD chargers first (newest card first), legacy-only cards (no PD list) folded into one group.
+  // o: {sel (card no as a string), q, filter: "all" | "spec", legacyOpen}
+  function libraryHtml(list, o) {
+    o = o || {};
+    var pd = [], legacy = [], shown = 0;
+    list.slice().sort(function (a, b) { return b.no - a.no; }).forEach(function (c) {
+      var m = metaOf(c.no);
+      if (!matches(c, m, o.q)) return;
+      if (o.filter === "spec" && !(m && m.spec)) return;
+      (c.pdos > 0 ? pd : legacy).push(c);
+    });
+    function row(c, legacyRow) {
+      var m = metaOf(c.no), sel = String(c.no) === o.sel, named = c.name && !c.name_auto, w = wattsOf(c, m);
+      var attrs = ' data-id="' + c.no + '" role="option" tabindex="0" aria-selected="' + sel + '"';
+      shown++;
+      if (legacyRow) {
+        // c.groups: the protocol groups the charger answered (card summary; absent from an older page build)
+        var g = (c.groups || []).filter(function (x) { return x !== "PD"; });
+        return '<div class="lb-row lb-leg' + (sel ? " k-focus" : "") + '"' + attrs + '><span>#' + c.no + " " + esc(g.length ? g.join(", ") : c.groups ? "No protocol" : "Fast charge only") +
+          '</span><span class="k-dim">' + esc(runsText(c.runs)) + "</span></div>";
+      }
+      var kinds = m && m.tag ? kindsOf(m.tag.pdos) : [];
+      var facts = [w ? w + "W" : "", c.pdos + (c.pdos === 1 ? " PDO" : " PDOs"), kinds.join(", "), runsText(c.runs)].filter(Boolean).join(" · ");
+      return '<div class="lb-row' + (sel ? " k-focus" : "") + '"' + attrs + '><div class="lb-r1"><span class="lb-nm' + (named ? "" : " lb-auto") + '">' + esc(nameOf(c)) +
+        '</span><span class="k-dim">#' + c.no + '</span></div><div class="lb-r2">' + esc(facts) + '</div><div class="lb-r3">' + chipHtml(testChip(c)) + chipHtml(specChip(m)) + "</div></div>";
+    }
+    var h = "";
+    if (pd.length) h += '<div class="lb-grp">PD chargers</div><div class="lb-rows" role="listbox" aria-label="PD chargers">' + pd.map(function (c) { return row(c); }).join("") + "</div>";
+    if (legacy.length) {
+      var open = o.legacyOpen || legacy.some(function (c) { return String(c.no) === o.sel; });
+      h += '<details class="lb-legacy"' + (open ? " open" : "") + '><summary>Legacy only, no PD list (' + legacy.length + ')</summary><div class="lb-rows" role="listbox" aria-label="Legacy only">' +
+        legacy.map(function (c) { return row(c, true); }).join("") + "</div></details>";
+    }
+    if (!shown) h = '<div class="k-hint lb-none">' + esc(list.length ? "No card matches." : "No cards yet. A charger test saves one.") + "</div>";
+    return h;
+  }
+  // The head's facts line of the selected card: what the list and its read know.
+  function factsText(c) {
+    var r = S.card && S.card.no === c.no && !S.card.loading && !S.card.error ? S.card : null, m = metaOf(c.no), tag = (r && r.tag) || (m && m.tag);
+    var fw = r && r.prov && r.prov.fw ? r.prov.fw : r && r.card ? R.fwOf(r.card) || "" : "";
+    var hex = function (v) { return "0x" + (v >>> 0).toString(16).toUpperCase().padStart(4, "0"); };
+    return ["Card " + c.no, c.vid ? "VID " + hex(c.vid) : "", c.pdp_w ? "PDP " + c.pdp_w + "W" : "", tag && tag.fp ? "list " + tag.fp : "",
+            c.level ? upFirst(c.level) + " run" : "", fw ? "firmware " + fw : ""].filter(Boolean).join(" · ");
+  }
+  function upFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  // PD Spec summary beside the grid: score, tally, the revision claim, the failed checks, a link to the full report.
+  // The revision claim in sentences (k2proto pdSpecClaimSum's head/body are the terse report form)
+  function claimText(c) {
+    var rv = "R" + (c.code >> 4) + "." + (c.code & 15);
+    var why = c.from === "revision" ? " in its Revision answer" : c.from === "epr" ? " because the run measured its EPR" : " in its capabilities header";
+    var t = "The charger claims " + rv + why + ". ";
+    if (c.missed) return t + "It misses " + c.missed + " of " + rv + "'s rules. The first is " + String(c.first || "").replace(/: /, " (") + (c.first ? ")." : "");
+    if (c.caps_judged || !c.caps_skip) return t + "It meets " + rv + ".";
+    return t + "It meets " + rv + " on PDO order. The PDP rules were not judged (" + c.caps_skip + ").";
+  }
+  function specSummaryHtml(m) {
+    if (!m || m.st === "wait" || m.st === "read") return R.hint("Reading the PD Spec run saved with this card.");
+    if (m.st === "err") return '<div class="lb-err">' + esc("The PD Spec run could not be read (" + m.err + ").") + "</div>" + retryHtml();
+    var d = m.spec;
+    if (!d) return R.hint(m.older ? "No PD Spec run. This firmware does not save one with its cards." : "No PD Spec run saved with this card.");
+    var t = d.tally || {}, tone = t.fail ? "k-u-cau" : "k-u-ok";
+    var counts = [(t.pass || 0) + " pass", (t.fail || 0) + " fail", (t.skip || 0) + " skip"].concat(t.unverified ? [t.unverified + " note"] : []).join(" · ");
+    var h = '<div class="lb-score"><span class="lb-big ' + tone + '">' + esc(d.score) + '</span><span>' + esc("penalty (0 is ideal) · " + counts) + "</span></div>";
+    if (m.seen > 1) h += '<div class="k-dim">' + esc("The K2 saw this run " + m.seen + " times.") + "</div>";
+    if (d.claim) h += '<div class="lb-claim ' + (d.claim.verdict === "fail" ? "k-u-cau" : "k-u-ok") + '">' + esc(claimText(d.claim)) + "</div>";
+    var fails = (d.checks || []).filter(function (c) { return c.verdict === "fail"; });
+    if (fails.length) h += '<ul class="lb-fails">' + fails.map(function (c) {
+      return "<li>" + esc((R.WLABEL && R.WLABEL[c.key]) || c.label) + ": " + esc(c.text) + (c.limit_text ? '<span class="k-dim"> (pass ' + esc(c.limit_text) + ")</span>" : "") + "</li>";
+    }).join("") + "</ul>";
+    return h + '<a href="#" class="lb-lnk" data-lb-open="spec">Open the PD Spec report</a>';
+  }
+  function retryHtml() { return '<div class="k-actions"><button type="button" class="k-act" data-act="lb-retry"><span class="k-act-t">RETRY</span></button></div>'; }
+  // The source list: each object offered, the highest level a step reached on it, a programmable range's setpoint error, the worst
+  // step verdict.
+  var WORST = ["fail", "caution", "skip", "pass", "none"];
+  function sourceRows(tag, steps, card) {
+    var rows = steps ? R.stepRows(steps) : [], ranges = (card && card.ranges) || [];
+    var words = tag && tag.pdos && tag.pdos.length ? tag.pdos : [];
+    if (!words.length) (steps || []).forEach(function (st) { if (st.group === 0 && st.pos > 0 && st.pdo) words[st.pos - 1] = st.pdo >>> 0; });   // no list kept: the words the steps asked
+    return words.map(function (w, i) {
+      var p = R.pdoDecode(w, i), mine = rows.filter(function (r) { return r.pos === i + 1; }), top = 0, worst = null;
+      mine.forEach(function (r) {
+        if (r.meas_mv && r.verdict !== "skip" && r.verdict !== "none" && r.meas_mv > top) top = r.meas_mv;
+        if (worst === null || WORST.indexOf(r.verdict) < WORST.indexOf(worst)) worst = r.verdict;
+      });
+      // a range is the tested span of its APDO: its top is the object's, its floor the K2's (5 V on a 3.3 V PPS)
+      var kind = p.type === "PPS" ? /PPS/ : /AVS$/.test(p.type) ? /AVS/ : null, err = "";
+      var rg = kind ? ranges.filter(function (r) { return kind.test(r.alg) && r.hi_mv === p.max_mv; })[0] : null;
+      if (rg && rg.sweep) err = signed(rg.sweep.min_mv) + " .. " + signed(rg.sweep.max_mv) + " mV";
+      else if (rg && rg.err_mv && rg.err_mv.length) err = signed(Math.min.apply(null, rg.err_mv)) + " .. " + signed(Math.max.apply(null, rg.err_mv)) + " mV";
+      return { pos: i + 1, type: p.type, offered: p.type === "Empty" ? "-" : p.v + " " + p.a, reached: top ? (top / 1000).toFixed(2) + "V" : "", err: err, verdict: worst };
+    }).filter(Boolean);   // a hole: a position no step asked
+  }
+  function signed(n) { return (n > 0 ? "+" : "") + n; }
+  function sourceHtml(rows, n) {
+    if (!rows.length) return R.hint("This card keeps no PDO list.");
+    var reached = function (r) { return r.reached ? esc(r.reached) : dimw("not asked"); }, res = function (r) { return r.verdict ? R.vcell(r.verdict) : dimw("not tested"); };
+    if (n) return R.tbl("lb-srcn", ["#", "offered", "reached", "result"], rows.map(function (r) {   // a phone: the object and its sweep error under the offer
+      return [esc(r.pos), "<div>" + esc(r.type + " " + r.offered) + "</div>" + (r.err ? '<div class="k-dim">sweep ' + esc(r.err) + "</div>" : ""), reached(r), res(r)];
+    }));
+    return R.tbl("lb-srcw", ["#", "object", "offered", "reached", "sweep error", "result"], rows.map(function (r) {
+      return [esc(r.pos), esc(r.type), esc(r.offered), reached(r), r.err ? esc(r.err) : dimw("none"), res(r)];
+    }));
+  }
+  function dimw(t) { return '<span class="k-dim">' + esc(t) + "</span>"; }
+  // The K2 keeps the latest result of each list: its run count and how many runs gave that result are all it knows of the others.
+  function runsHtml(c) {
+    var k = c.card, line = "The K2 counts " + runsText(k.runs) + " on this card and keeps the latest result.";
+    if (k.times > 1) line += " " + k.times + " runs gave this same result.";
+    return '<div class="lb-note">' + esc(line) + "</div>";
+  }
+  function cardHtml(c, n, srcN) {
     if (c.loading) return R.hint("Reading card #" + c.no + " from the K2.");
-    if (c.error) return R.hint("Card #" + c.no + " could not be read: " + c.error);
-    var lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" "), listed: !!c.tag.listed }] : [];
-    return R.cardReportHtml(c.card, { tier: "full", narrow: n, cardSteps: c.steps, listW: c.listW, lists: lists }) +
-      (c.card.deep ? "" : R.hint("Sweep graphs: in the card's QR"));
+    if (c.error) return '<div class="lb-err">' + esc("Card #" + c.no + " could not be read (" + c.error + ").") + "</div>" + retryHtml();
+    var m = metaOf(c.no), k = c.card, lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" "), listed: !!c.tag.listed }] : [];
+    var steps = c.steps && c.steps.length ? c.steps : null;
+    var grid = steps ? R.cardGridHtml(steps, k.vid) : R.hint("This card keeps no steps. The full report below lists its groups.");
+    var h = '<div class="lb-g2">' + R.sec("Charger test results", (k.level ? upFirst(k.level) + " · " : "") + runsText(k.runs), '<div class="lb-grid">' + grid + "</div>") +
+      R.sec("PD Spec", m && m.spec ? "saved with this card" : "", '<div class="k-pad lb-spec">' + specSummaryHtml(m) + "</div>") + "</div>";
+    h += R.sec("Source list", "offered and reached", sourceHtml(sourceRows(c.tag, steps, k), srcN));
+    h += R.sec("Runs on this card", "", '<div class="k-pad">' + runsHtml(c) + "</div>");
+    h += '<details class="k-det lb-full"><summary>Full card report</summary>' + R.cardReportHtml(k, { tier: "full", narrow: n, cardSteps: c.steps, listW: c.listW, lists: lists }) +
+      (k.deep ? "" : R.hint("The card's QR holds the sweep graphs.")) + "</details>";
+    if (m && m.spec) h += '<details class="k-det lb-full" id="lb-specfull"><summary>Full PD Spec report</summary>' + R.specReportHtml(m.spec, { tier: "full", narrow: n, inList: true, focus: S.specFocus }) + "</details>";
+    return h;
   }
   function paintCard() {
     var el = $("rd-card");
     if (!el) return;
     el.hidden = !S.card;
-    put("rd-card", S.card ? cardHtml(S.card, narrowOf(el)) : "");
+    put("rd-card", S.card ? cardHtml(S.card, narrowOf(el), srcNarrow(el)) : "");
   }
+  // the source table's six columns need ~560 px: below that the phone variant (the report's own tables switch at 700)
+  function srcNarrow(el) { var w = widthOf(el); return w > 0 && w < 560; }
 
   // ---- PD Spec ------------------------------------------------------------------------------------------------------------------
   // Live step curves: a capture tagged PD Spec (0x71 status flags bits 0-1 = 2) names a transition (step = TransRec index) or a
@@ -12377,7 +12783,14 @@ var K2Dash = (function () {
     ["rd-card", "sp-result"].forEach(function (id) {
       var el = $(id);
       if (el) el.addEventListener("click", function (ev) {
-        var t = ev.target.closest("[data-ck]");
+        var t = ev.target.closest("[data-ck]"), lb = ev.target.closest('[data-act="lb-retry"], [data-lb-open]');
+        if (lb && id === "rd-card") {
+          ev.stopPropagation(); ev.preventDefault();
+          if (lb.hasAttribute("data-act")) { retry(); return; }
+          var d = $("lb-specfull");
+          if (d) { d.open = true; d.scrollIntoView({ block: "start" }); }
+          return;
+        }
         if (!t || !t.closest(".r-ck")) return;
         ev.stopPropagation();
         S.specFocus = t.getAttribute("data-ck"); env.paint();
@@ -12389,7 +12802,7 @@ var K2Dash = (function () {
       var last = {};
       new ResizeObserver(function () {
         ["rd-card", "rd-hist", "rd-offers", "rd-curves"].forEach(function (id) {
-          var el = $(id), n = narrowOf(el);
+          var el = $(id), n = narrowOf(el) + (id === "rd-card" ? "/" + srcNarrow(el) : "");
           if (!el || last[id] === n) return;
           last[id] = n;
           if (id === "rd-card") paintCard(); else if (id === "rd-hist") paintHistory(); else if (id === "rd-offers") offers(); else paintCurves();
@@ -12398,7 +12811,8 @@ var K2Dash = (function () {
     }
   }
 
-  return { install: install, bind: bind, card: card, spec: spec, offers: offers, offerList: offerList, history: history, ctTick: ctTick, ctPick: ctPick, specTick: specTick, specLive: specLive, specCurves: specCurves,
+  return { install: install, bind: bind, card: card, retry: retry, libSync: libSync, libraryHtml: libraryHtml, factsText: factsText, stampOf: stampOf,
+           sourceRows: sourceRows, kindsOf: kindsOf, specChip: specChip, metaOf: metaOf, spec: spec, offers: offers, offerList: offerList, history: history, ctTick: ctTick, ctPick: ctPick, specTick: specTick, specLive: specLive, specCurves: specCurves,
            curveOf: curveOf, tcStatusOf: tcStatusOf, walkStep: walkStep, tagOf: tagOf, stepRows: stepRows, state: S };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Dash;
@@ -12969,7 +13383,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function kitNew() {
     return { arm: null, wasArmed: false, busy: "", error: "", info: "", picked: null, sp: null, contract: null, msgs: [], bbCursor: undefined,
              ident: null, identify: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spStatus: null, spBlob: null, spSeen: null, spSeenTry: false,
-             spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, ren: { saved: null, card: null, twin: null },
+             spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, libRead: false, specEpoch: 0, libDirty: false, libBusy: false, libErr: "", lbQ: "", lbFilter: "all", lbLegacy: false, ren: { saved: null, card: null, twin: null },
              twins: null, twPred: {}, twUsb: {}, selTwin: null, twOk: null, twDirty: false, twInline: null, lim: null, limCfg: null, limDraft: null, limOk: null,
              bat: null, batRec: undefined, batKey: "", batOk: null,
              learn: null, learnSweep: false, unmatched: null, cr: null,
@@ -13000,13 +13414,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var BZ_STILL = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   var BZ = { g: K2Kit.busyNew(), act: K2Kit.busyNew(), actId: "", sec: {}, btn: {}, btnSec: {}, seen: {}, empty: {}, timer: 0 };
   // feed (a refresh, an op the page follows) -> the sections it fills
-  var BZ_SECS = { pdos: ["c-pd", "hm-offers", "c-pd-fake"], cables: ["c-cable", "c-saved", "c-cards"], spoof: ["c-saved"], match: ["sink-info"],
+  var BZ_SECS = { pdos: ["c-pd", "hm-offers", "c-pd-fake"], cables: ["c-cable", "c-saved"], library: ["c-cards"], spoof: ["c-saved"], match: ["sink-info"],
     ident: ["chg-info", "c-ident"], twins: ["tw-list"], lim: ["lim-over"], bat: ["bat-run"], settings: ["set-list", "k2-info"], set: ["set-det"],
     sess: ["nb-live"], mem: ["c-memory"], spec: ["c-spec"], bb: ["c-bb"], msg: ["c-pdmsg"], trig: ["c-pdtrig"], fc: ["c-fc", "c-fcdet"],
     ct: ["c-chargertest"], adc: ["adc-details"], "op:term": ["c-term"],
     "op:spec": ["c-spec"], "op:fcscan": ["c-fc"], "op:ct": ["c-ctrun"], "op:ctstart": ["c-ctrun"], "op:survey": ["chg-info", "lk-chg"] };
   // guarded() labels -> feed; one that is not here (ping, lease, log) shows only on the masthead line
-  var BZ_WHAT = { "PDOs": "pdos", "debug pdos": "pdos", "cables": "cables", "spoof": "spoof", "match": "match", "identity": "ident", "twins": "twins",
+  var BZ_WHAT = { "PDOs": "pdos", "debug pdos": "pdos", "cables": "cables", "library": "library", "spoof": "spoof", "match": "match", "identity": "ident", "twins": "twins",
     "PD limit": "lim", "battery": "bat", "settings": "settings", "display": "set", "session": "sess", "memory": "mem", "PD Spec": "spec",
     "black box": "bb", "PD messages": "msg", "PD status": "trig", "fast charge": "fc", "charger test": "ct", "adc raw": "adc" };
   // a feed's static empty box, which says "Reading..." while its first read is out
@@ -13116,7 +13530,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function bzActInfo() { return BZ.actId && BZ.act.n && Date.now() - BZ.act.t0 > K2Kit.BUSY_LONG_MS ? bzView(BZ.act).text : ""; }
 
   var ACT_TONES = { request: "primary", specstart: "primary", fctrigger: "primary", learn: "primary", twsave: "primary",
-                    hardreset: "danger", resetlink: "danger", svdel: "danger", cddel: "danger", twdel: "danger", reboot: "danger", dfu: "danger" };
+                    cdpublish: "primary", hardreset: "danger", resetlink: "danger", svdel: "danger", cddel: "danger", twdel: "danger", reboot: "danger", dfu: "danger" };
   function acell(id, label, extra) {
     var ob = BZ_ACT_OPS[id] && BZ.sec[BZ_ACT_OPS[id]], opOn = !!(S.k2 && ob && ob.n);
     var off = !S.k2 ? "Not connected" : K.busy ? (K.busy === id ? "busy" : "Another action is running") : opOn ? "busy" : extra || false;
@@ -13266,7 +13680,22 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     limoff: { arm: true, what: function () { return "turn the PD limit off (a held list resets the link)"; },
       run: async function () { K.lim = await S.k2.pdLimitOff(); K.limCfg = await S.k2.pdLimitConfig(); K.limDraft = null; return "PD limit off."; } },
     cdrename: { arm: false, what: function () { return "rename the charger result"; },
-      run: async function () { PREP = null; await S.k2.cardsRename(Number(K.selCard), renameText("card")); K.cards = await S.k2.cardsList(); K.ren.card = null; return "Renamed."; } },
+      run: async function () { PREP = null; await S.k2.cardsRename(Number(K.selCard), renameText("card")); K.ren.card = null; await libraryChanged(); return "Renamed."; } },
+    lbretry: { arm: false, what: function () { return "read the K2's cards again"; },
+      run: async function () { await libraryChanged(); if (K.libErr) throw new Error("The cards could not be read (" + K.libErr + ")."); return "The card list is up to date."; } },
+    // Save file: the same /chargers/ file Publish makes, downloaded; no issue, no clipboard
+    cdsave: { arm: false, what: function () { return "save the charger file"; },
+      run: async function () {
+        var CF = K2ChargerFile, no = Number(K.selCard), pr = pubPrepped(no), r = pr && pr.r ? pr.r : await (pr || pubPrep(no)).p;
+        var e = JSON.parse(JSON.stringify(r.entry)), lm = pubListMeta(), why = CF.publishError(e.card);
+        if (why) throw new RangeError(upFirst(why));
+        if (Object.keys(lm).length) e.meta = lm;
+        var f = { format: CF.FORMAT, lists: [e] }, errs = CF.validate(f).concat(CF.importedErrors(f));
+        if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
+        var name = CF.fileName(e);
+        fileSave(name, JSON.stringify(f) + "\n");
+        return "The file " + name + " is saved.";
+      } },
     // Publish: the card as a /chargers/ file (tools/web/chargerfile.js), saved, and the prefilled "Add charger" issue to attach it to
     cdpublish: { arm: false, what: function () { return "publish the charger result"; },
       run: async function () {
@@ -13300,7 +13729,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         return how + said;
       } },
     cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?") + " (this list; the charger goes with its last)"; },
-      run: async function () { PREP = null; await S.k2.cardsDelete(Number(K.selCard)); K.cards = await S.k2.cardsList(); K.selCard = null; return "Deleted."; } },
+      run: async function () { PREP = null; await S.k2.cardsDelete(Number(K.selCard)); K.selCard = null; await libraryChanged(); return "Deleted."; } },
     learn: { arm: true, what: function () { return "learn the cable (the bottom port powers it and asks what a source asks)"; },
       run: async function () {
         K.learn = await S.k2.emLearn([], K.learnSweep, true);
@@ -13509,17 +13938,17 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if ((b = t.closest("[data-seg]"))) { bodySeg(b.getAttribute("data-seg")); return; }
     if ((b = t.closest("[data-item]")) && !b.href) { bodyItem(b.getAttribute("data-item")); return; }
     if ((b = t.closest(".k-btn[data-step]"))) { kitStep(b.getAttribute("data-step")); return; }
-    if ((b = t.closest(".k-rl-row[data-id]"))) kitPick(b);
+    if ((b = t.closest(".k-rl-row[data-id], .lb-row[data-id]"))) kitPick(b);
   });
   $("main").addEventListener("keydown", function (ev) {
     var it = ev.target.closest && ev.target.closest("div[data-item]");
     if (it && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); bodyItem(it.getAttribute("data-item")); return; }
-    var row = ev.target.closest && ev.target.closest(".k-rl-row[data-id]");
+    var row = ev.target.closest && ev.target.closest(".k-rl-row[data-id], .lb-row[data-id]");
     if (!row) return;
     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); kitPick(row); return; }
     if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
     ev.preventDefault();
-    var all = Array.prototype.filter.call(row.parentNode.querySelectorAll(".k-rl-row[data-id]"), function (r) { return r.getAttribute("aria-disabled") !== "true"; });
+    var all = Array.prototype.filter.call(row.parentNode.querySelectorAll(".k-rl-row[data-id], .lb-row[data-id]"), function (r) { return r.getAttribute("aria-disabled") !== "true"; });
     var n = all[all.indexOf(row) + (ev.key === "ArrowDown" ? 1 : -1)];
     if (n) kitPick(n);
   });
@@ -13543,10 +13972,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (t.hasAttribute && t.hasAttribute("data-full20")) { K.spFull20 = t.checked; K.arm = null; kitPaint(); }
     else if (t.hasAttribute && t.hasAttribute("data-sweep")) { K.learnSweep = t.checked; K.arm = null; kitPaint(); }
   });
+  // the legacy group's fold is kept across repaints
+  $("cards").addEventListener("toggle", function (ev) { if (ev.target.classList && ev.target.classList.contains("lb-legacy") && K.lbLegacy !== ev.target.open) { K.lbLegacy = ev.target.open; kitPaint(); } }, true);
   $("main").addEventListener("input", function (ev) {
     var t = ev.target;
     if (t.id === "sv-name") K.ren.saved = { id: K.selSaved, text: t.value };
     else if (t.id === "cd-name") K.ren.card = { id: K.selCard, text: t.value };
+    else if (t.id === "lb-q") { K.lbQ = t.value; kitPaint(); }
     else if (t.id === "tw-name") K.ren.twin = { id: K.selTwin, text: t.value };
     else if (/^cd-(port|other|what|cable|notes)$/.test(t.id)) {
       pubSet()[t.id.slice(3)] = t.value;
@@ -13713,19 +14145,47 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return h + actions(acell("svrename", "RENAME", none), acell("spoof", "SPOOF", noSpoof), acell("spoofoff", "SPOOF OFF", K.spoof && K.spoof.active ? false : "No spoof active"),
                        acell("svdel", "DELETE", none));
   }
+  // ---- Charger library (approved mockup runs/2026-12-10-library-mockup): the list (#cards), the selected card's head (#lb-head:
+  // name, facts, actions, rename, this list's Publish setup) and its foot (Delete set apart); K2Dash paints the card itself (#rd-card).
+  var LB_FILTERS = [{ id: "all", label: "All" }, { id: "spec", label: "With PD Spec" }];
   function cardsPanel() {
     if (!S.k2) return noteHtml("Not connected.");
-    var sel = selectedCard(), none = sel ? false : "Select a card", why = sel ? K2ChargerFile.publishError(sel) : null;   // PD chargers, Deep runs only
-    var h = K.cards.length ? listHtml(K2Kit.cardRows(K.cards, K2Card.title), { selected: K.selCard === null ? undefined : K.selCard, focus: K.selCard === null ? undefined : K.selCard, name: "Charger library" })
-                           : noteHtml(bzReading("cables") ? "Reading..." : "No charger results yet. A charger test writes one.");
-    if (sel) h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">' + (why ? noteHtml(upFirst(why)) : pubSetupHtml());
-    h += actions(acell("cdrename", "RENAME", none), acell("cdpublish", "PUBLISH", why ? upFirst(why) : none), acell("cddel", "DELETE", none));
-    if (sel && K.pub && K.pub.no === K.selCard)
+    if (K.libErr) return noteHtml("The cards could not be read (" + K.libErr + ").") + actions(acell("lbretry", "RETRY"));
+    if (!K.libRead && !K.cards.length) return noteHtml("Reading the cards from the K2.");
+    return K2Dash.libraryHtml(K.cards, { sel: K.selCard === null ? undefined : K.selCard, q: K.lbQ, filter: K.lbFilter, legacyOpen: K.lbLegacy });
+  }
+  // Why Publish is off, in sentences (the button's title keeps publishError's one-line form, shared with charger_export.py)
+  function pubWhyText(c) {
+    if (!(c.pdos > 0)) return "This charger has no USB PD. The charger database takes PD chargers only for now.";
+    var l = String(c.level || "medium");
+    return "This is " + (/^[aeiou]/i.test(l) ? "an " : "a ") + upFirst(l) + " run. The charger database takes Deep runs only, so run a Deep test to publish. " +
+      "The K2 keeps only the latest run of each list, so an earlier Deep run is gone.";
+  }
+  function cardHeadHtml(sel) {
+    if (!S.k2) return noteHtml("Not connected.");
+    if (!sel) return noteHtml(K.cards.length ? "Select a card in the list." : "No card to show.");
+    var why = K2ChargerFile.publishError(sel), off = why ? upFirst(why) : false;   // PD chargers, Deep runs only
+    var h = '<div class="lb-idl"><div><h2 class="lb-title">' + K2Kit.esc(K2Card.title(sel).replace(/ N\d+$/, "")) + '</h2><p class="lb-facts">' + K2Kit.esc(K2Dash.factsText(sel)) + "</p></div>" +
+      actions(acell("cdrename", "RENAME"), acell("cdsave", "SAVE FILE", off), acell("cdpublish", "PUBLISH", off)) + "</div>";
+    h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">' + (why ? noteHtml(pubWhyText(sel)) : pubSetupHtml());
+    if (K.pub && K.pub.no === K.selCard)
       h += actions('<a class="k-act" id="cd-issue" style="text-decoration: none" target="_blank" rel="noopener" href="' + K2Kit.esc(K.pub.url) + '">OPEN ISSUE</a>',
                    '<button type="button" class="k-act" id="cd-copy">COPY FILE</button>') +
-        noteHtml(K.pub.msg || (K.pub.text.length > PASTE_MAX ? "Too large to paste: attach " + K.pub.name + " to the Add charger issue."
-                                                             : "Paste the file into the Add charger issue (COPY FILE), or attach " + K.pub.name + "."));
+        noteHtml(K.pub.msg || (K.pub.text.length > PASTE_MAX ? "The file is too large to paste. Attach " + K.pub.name + " to the Add charger issue."
+                                                             : "Paste the file into the Add charger issue with COPY FILE, or attach " + K.pub.name + "."));
     return h;
+  }
+  function cardFootHtml(sel) {
+    if (!S.k2 || !sel) return "";
+    return "<span>Publish copies the charger file and opens the Add charger issue. Save file only downloads it.</span>" + actions(acell("cddel", "DELETE CARD"));
+  }
+  // The header's counts and the status line (no refresh loop: the list changes when the K2 saves a run).
+  function libStatus() {
+    if (!S.k2) return { cls: "", text: "Not connected." };
+    if (K.libErr) return { cls: "lb-cau", text: "The cards could not be read." };
+    if (!K.libRead) return { cls: "lb-rd", text: "Reading the cards from the K2." };
+    if (S.events !== true) return { cls: "", text: "Reconnect to refresh." };   // no change events (older firmware, the HTTP link)
+    return { cls: "lb-ok", text: "Up to date. The list updates when the K2 saves a run." };
   }
   // Publish: this list's test setup, stored in the file's list meta (user 2026-12-08: each list of a charger told apart; the issue
   // form's facts fill only what a list lacks). Kept per selected card in K.pubSet so a repaint keeps what was typed.
@@ -13740,10 +14200,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (!p || p.text.length > PASTE_MAX || typeof navigator === "undefined" || !navigator.clipboard || !window.isSecureContext) return Promise.resolve(false);
     try { return navigator.clipboard.writeText(p.text).then(function () { return true; }, function () { return false; }); } catch (e) { return Promise.resolve(false); }
   }
-  function pubSave(why) {
-    var p = K.pub, a = el("a");
-    a.href = URL.createObjectURL(new Blob([p.json + "\n"], { type: "application/json" })); a.download = p.name;
+  function fileSave(name, text) {
+    var a = el("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  function pubSave(why) {
+    var p = K.pub;
+    fileSave(p.name, p.json + "\n");
     p.msg = why + ": saved " + p.name + ", drop it on the form.";
   }
   async function pubCopy() {
@@ -13805,10 +14269,24 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (K.unmatched) { var u = K2Kit.unmatchedView(K.unmatched); h += subHtml("Unmatched") + K2Kit.kvTableHtml(u.rows, { footer: u.footer, tone: "info" }); }
     return h;
   }
+  function paintLibrary() {
+    var sel = selectedCard(), q = $("lb-q");
+    if (q && q.value !== K.lbQ && document.activeElement !== q) q.value = K.lbQ;
+    K2Dash.libSync(S.k2 ? K.cards : [], K.specEpoch);
+    setHtml("cards", cardsPanel());
+    setHtml("lb-flt", K2Kit.segHtml("lbf", LB_FILTERS, K.lbFilter));
+    setHtml("lb-head", cardHeadHtml(sel)); setHtml("lb-foot", cardFootHtml(sel));
+    K2Dash.card(S.k2 && sel ? sel.no : null, sel ? K2Dash.stampOf(sel, 0) : "");
+    var pd = K.cards.filter(function (c) { return c.pdos > 0; }).length, st = libStatus();
+    put("rc-count", S.k2 ? K.cards.length + (K.cards.length === 1 ? " card" : " cards") + " · " + pd + " PD · " + (K.cards.length - pd) + " legacy only" : "");
+    put("lb-status", st.text);
+    var se = $("lb-status"), cls = "lb-status" + (st.cls ? " " + st.cls : "");
+    if (se.className !== cls) se.className = cls;
+  }
   function paintCables() {
-    setHtml("emarker", emPanel()); setHtml("saved", savedPanel()); setHtml("cards", cardsPanel()); K2Dash.card(S.k2 && K.selCard !== null ? Number(K.selCard) : null, selectedCard() ? selectedCard().runs : 0); setHtml("learn", learnPanel());
+    setHtml("emarker", emPanel()); setHtml("saved", savedPanel()); setHtml("learn", learnPanel());
+    paintLibrary();
     put("sv-spoof", S.k2 && K.spoof && K.spoof.active ? "spoof armed" : "");
-    put("rc-count", S.k2 ? K.cards.length + " cards" : "");
     var lk = S.st && S.st.link, t = "";
     if (S.k2) {
       if (lk && lk.cable_scanned) t = "scanned " + P.formatAgo(lk.cable_age_s);
@@ -14486,6 +14964,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function bodySeg(v) {
     var i = v.indexOf(":"), name = v.slice(0, i), val = v.slice(i + 1);
     if (name === "win") { S.win = Number(val); kitPaint(); }
+    else if (name === "lbf") { K.lbFilter = val; kitPaint(); }
     else if (name === "bright") { if (K.settings) setWrite("brightness", Number(val)); else setPower({ brightness: Number(val) }, "Brightness " + val + "%."); }
     else if (name === "ctdepth") {
       CT.depth = Number(val); CT.depthDraft = true; ctPaintDepth();   // a draft: START writes it
@@ -14620,9 +15099,31 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       var em = await safe(S.k2.emarker()); if (em) K.em = em;
       var sv = await safe(S.k2.emList()); if (sv) K.saved = sv;
       var sp = await safe(S.k2.emSpoof("status")); if (sp) K.spoof = sp;
-      var cd = await safe(S.k2.cardsList()); if (cd) K.cards = cd;
       kitPaint();
     }, true);
+  }
+  // ---- the K2's cards: read when the K2 connects, then only when the K2 says they changed ----------------------------------------
+  // libraryChanged(bits, e) is the one re-read entry point. The K2's change events call it (pageChanged; a lost event has every bit
+  // set), and so do a rename or a delete after its write (no bits). No timer: without change events the list is read once.
+  function libraryChanged(bits, e) {
+    if (!K) return;
+    var all = !bits, list = all || bits.cards || bits.run || bits.resync, spec = bits && (bits.pdspec || bits.resync);
+    if (spec) K.specEpoch++;   // a PD Spec run saved to a card leaves the card's header as it was: its PD Spec part is read again
+    if (list) { K.libDirty = true; return refreshLibrary(); }
+    if (spec) kitPaint();
+  }
+  async function refreshLibrary() {
+    var k2 = S.k2, gen = S.gen;
+    if (!k2 || K.libBusy) return;   // a change during a read leaves libDirty set: the next tick reads again
+    K.libBusy = true; K.libDirty = false;
+    var ok = false;
+    try {
+      await guarded("library", async function () { var list = await k2.cardsList(); if (S.gen === gen) { K.cards = list; ok = true; } }, true);
+    } finally { if (S.gen === gen) K.libBusy = false; }
+    if (S.gen !== gen) return;
+    K.libRead = true;
+    K.libErr = ok ? "" : "the K2 did not answer the card list";   // said with its Retry (lbretry), never read again on its own
+    kitPaint();
   }
 
   // ---- PD black box: capture list, zoomable V/I/message timeline, JSON download -------------------------------------------------
@@ -15472,6 +15973,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     drawRipple();
   }
   function stopSession() {
+    if (S.k2) S.k2.stopEvents(false);   // the link is going: stop the keepalive (the K2 drops the events on its own)
+    S.events = false;
     S.gen++; S.k2 = null; S.fwText = ""; kitReset(); bzReset(); kitPaint(); paintShell(); routeNote();
     if (S.link) S.link.abort(new P.RemoteTimeout("disconnected"));
     S.link = null; setEnabled(false); $("fw").hidden = true;
@@ -15481,10 +15984,33 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
 
   function isDue(k, ms) { return !S.due[k] || Date.now() - S.due[k] >= ms; }
+
+  // ---- change events: the K2 says what changed (K2Remote.onChange); the refreshes below run at once on their bit -----------
+  // With events on, the e-marker / saved-cable read (refreshCables) runs only on its bits (cards, cables, resync) and on the state's
+  // own cable-scan and PDO change (showState); with them off it keeps its 10 s timer. The other loops keep their timers (they also
+  // follow live state the bits do not cover: run progress, power, twin predictions, PDOs during a run) and are only brought forward. A page section of its own hooks in by
+  // defining libraryChanged(bits, e) in this script: bits the named booleans, e the whole onChange event ({bits, mask, seq,
+  // lost}; a lost event comes with every bit set).
+  async function armEvents(gen) {
+    S.events = false;
+    try { var on = await S.k2.onChange(pageChanged); if (S.gen === gen) S.events = on; }
+    catch (e) { if (!(e instanceof P.RemoteTimeout || e instanceof P.FrameError)) throw e; }
+    if (S.gen === gen) logAppend("[web] change events " + (S.events ? "on" : "off (this firmware or link has none): polling"), true);
+  }
+  function pageChanged(e) {
+    var b = e.bits;
+    if (b.cards || b.cables || b.resync) S.emDirty = true;   // a contract or cable change sets it from the state already (showState)
+    if (b.contract || b.resync) { S.pdoDirty = true; ["trig", "match", "ident", "fc"].forEach(function (k) { S.due[k] = 0; }); }
+    if (b.twins || b.resync) S.due.twins = 0;
+    if (b.settings || b.resync) S.due.power = 0;
+    if (b.run || b.pdspec || b.resync) { S.due.ct = 0; S.due.spec = 0; }
+    if (typeof libraryChanged === "function") libraryChanged(e.bits, e);
+  }
   async function slowTasks(gen) {
     var steps = [
       [S.pdoDirty || isDue("pdos", EVERY.pdos), function () { S.due.pdos = Date.now(); return refreshPdos(); }],
-      [CABLE_ROUTES.indexOf(S.route) >= 0 && (S.emDirty || isDue("kcab", EVERY.kcab)), refreshCables],
+      [CABLE_ROUTES.indexOf(S.route) >= 0 && (S.emDirty || (!S.events && isDue("kcab", EVERY.kcab))), refreshCables],   // events on: only on its bits
+      [CABLE_ROUTES.indexOf(S.route) >= 0 && (K.libDirty || !K.libRead), refreshLibrary],
       [["home", "link", "sink"].indexOf(S.route) >= 0 && K.matchOk !== false && isDue("match", EVERY.match), refreshMatch],
       [S.route === "cable" && K.spoof && K.spoof.active && isDue("spoof", EVERY.spoof), refreshSpoof],
       [S.route === "numbers" && K.sessOk !== false && isDue("sess", EVERY.sess), refreshSess],
@@ -15599,6 +16125,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       setEnabled(true); paintShell(); routeNote(); setStatus("connected", "ok");
       logAppend("[web] connected: proto " + info.proto + ", uptime " + (info.uptime_ms / 1000).toFixed(1) + " s", true);
       await runProbes(gen);
+      if (S.gen === gen) await armEvents(gen);
       if (S.gen === gen) pollLoop(gen);
     } catch (e) {
       if (S.gen !== gen) return;
