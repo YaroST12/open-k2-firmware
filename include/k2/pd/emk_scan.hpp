@@ -65,7 +65,8 @@ constexpr Next after(Cursor &c, Try t, std::uint8_t steps, bool fault) {
 }
 
 // The stepped scan's driver phases, and what the owner polls.
-enum class Phase : std::uint8_t { Wake, WakeSettle, PowerUp, Flush, Wait, Done, Gap };
+// SessFlush / SessWait: the found cable's session (cable_full.hpp), one request at a time: its FIFO flush, then its answer window.
+enum class Phase : std::uint8_t { Wake, WakeSettle, PowerUp, Flush, Wait, Done, Gap, SessFlush, SessWait };
 enum class State : std::uint8_t { Off, Running, Done };
 // A read another chip user took (a PD transmit such as a PPS keep-alive) restarts from the start once the link is quiet and the
 // sink idle: up to kMaxRestarts times, waiting at most kRestartWaitMs each, then it ends with a reason.

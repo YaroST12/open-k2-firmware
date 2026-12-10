@@ -202,6 +202,10 @@ struct EmkRetry {
     std::uint8_t restarts = 0;
     emk_scan::Cut cut{};
     std::uint32_t wait_t = 0, taker = 0;   // when it was taken, and by whom (return address)
+    // The found cable's session in steps (phases SessFlush / SessWait): the full read's cursor and the request in flight.
+    cable_full::Cursor fcur{};
+    std::uint16_t xhdr = 0;
+    bool xsent = false, xfailed = false, sess_done = false;
     // The stepped pull-down probe (owner Probe, k2/pd/ra_probe.hpp): its result, the phase and sample in progress, the phase's
     // start and the last VBUS monitor look (micros), and whether the alone miss's verdict lands at its end.
     // Raw storage: Result's non-zero defaults would move the whole constinit State to .data (placement-constructed at the start).

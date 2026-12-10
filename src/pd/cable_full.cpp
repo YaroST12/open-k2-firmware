@@ -12,31 +12,18 @@ using emk_learn::Request;
 
 enum class Got : std::uint8_t { Lost, Silent, Ack, Refused };
 
-// One structured request to `sop` in the answered variant; the reply is classified against its header.
-Got ask(emk_learn::ExchangeFn fn, void* ctx, emk_variant::Variant var, std::uint8_t sop, std::uint16_t svid, std::uint8_t cmd,
-        Reply& rep) {
-    Request req;
-    req.sop = sop;
-    req.spec_rev = var.spec_rev;
-    req.n = 1;
-    req.w[0] = emk_learn::vdm_request(svid, cmd, var);
-    rep = {};
-    if (!fn(ctx, req, rep)) return Got::Lost;
-    switch (emk_learn::classify(req.w[0], rep)) {
+Got got(bool sent, std::uint32_t req0, const Reply& rep) {
+    if (!sent) return Got::Lost;
+    switch (emk_learn::classify(req0, rep)) {
         case Cls::None: return Got::Silent;
         case Cls::Ack: return Got::Ack;
         default: return Got::Refused;
     }
 }
 
-// Discover SVIDs, then Discover Modes of each SVID listed. False when the plug stopped being acknowledged.
-bool explore(emk_learn::ExchangeFn fn, void* ctx, emk_variant::Variant var, std::uint8_t sop, Plug& p) {
-    Reply rep;
-    const Got g = ask(fn, ctx, var, sop, 0xFF00, 2, rep);
-    if (g == Got::Lost) return false;
-    if (g != Got::Ack) return true;
+// Two SVIDs per data object, upper half first; a zero half ends the list.
+void take_svids(const Reply& rep, Plug& p) {
     p.svids_ack = true;
-    // Two SVIDs per data object, upper half first; a zero half ends the list.
     bool more = true;
     for (unsigned i = 1; i < rep.n && more; i++) {
         for (const std::uint32_t half : {rep.w[i] >> 16, rep.w[i] & 0xFFFFu}) {
@@ -45,31 +32,84 @@ bool explore(emk_learn::ExchangeFn fn, void* ctx, emk_variant::Variant var, std:
             p.svid[p.nsvid++] = static_cast<std::uint16_t>(half);
         }
     }
-    for (unsigned i = 0; i < p.nsvid; i++) {
-        const Got m = ask(fn, ctx, var, sop, p.svid[i], 3, rep);
-        if (m == Got::Lost) return false;
-        if (m != Got::Ack || rep.n < 2) continue;
-        p.mode[i] = rep.w[1];
-        p.mode_ack = static_cast<std::uint8_t>(p.mode_ack | (1u << i));
-    }
-    return true;
 }
 
 }  // namespace
 
-bool read(emk_learn::ExchangeFn fn, void* ctx, emk_variant::Variant var, bool active, Full& out) {
+void begin(Cursor& c, Full& out) {
+    c = {};
     out = {};
     out.valid = true;
-    if (!explore(fn, ctx, var, kSopPrime, out.p1)) return false;
-    if (!active) return true;
-    // The spec has no Discover Identity on SOP'': a refusal or silence is the normal answer, and nothing here is fatal.
-    Reply rep;
-    if (ask(fn, ctx, var, kSopDouble, 0xFF00, 1, rep) != Got::Ack) return true;
-    out.id2_ack = true;
-    out.id2_n = static_cast<std::uint8_t>(rep.n - 1u > out.id2.size() ? out.id2.size() : rep.n - 1u);
-    for (unsigned i = 0; i < out.id2_n; i++) out.id2[i] = rep.w[1 + i];
-    explore(fn, ctx, var, kSopDouble, out.p2);
+}
+
+bool request(const Cursor& c, const Full& out, emk_variant::Variant var, Request& req) {
+    if (c.at == Ask::Done) return false;
+    const bool p2 = c.at >= Ask::Id2;
+    const Plug& p = p2 ? out.p2 : out.p1;
+    std::uint16_t svid = 0xFF00;
+    std::uint8_t cmd = 2;   // Discover SVIDs
+    if (c.at == Ask::Id2) cmd = 1;
+    else if (c.at == Ask::P1Modes || c.at == Ask::P2Modes) { svid = p.svid[c.i]; cmd = 3; }
+    req = {};
+    req.sop = p2 ? kSopDouble : kSopPrime;
+    req.spec_rev = var.spec_rev;
+    req.n = 1;
+    req.w[0] = emk_learn::vdm_request(svid, cmd, var);
     return true;
+}
+
+// Discover SVIDs, then Discover Modes of each SVID listed, on SOP'; on an active cable Discover Identity on SOP'' and the same
+// there. SOP' no longer acknowledged ends the read lost; on SOP'' nothing is fatal (the spec has no Discover Identity there: a
+// refusal or silence is the normal answer).
+void answer(Cursor& c, bool sent, std::uint32_t req0, const Reply& rep, bool active, Full& out) {
+    const Got g = got(sent, req0, rep);
+    const Ask after_p1 = active ? Ask::Id2 : Ask::Done;
+    switch (c.at) {
+    case Ask::P1Svids:
+    case Ask::P2Svids: {
+        const bool p2 = c.at == Ask::P2Svids;
+        if (g == Got::Lost && !p2) c.lost = true;
+        if (g != Got::Ack) { c.at = g == Got::Lost || p2 ? Ask::Done : after_p1; return; }
+        Plug& p = p2 ? out.p2 : out.p1;
+        take_svids(rep, p);
+        c.i = 0;
+        c.at = p.nsvid != 0 ? (p2 ? Ask::P2Modes : Ask::P1Modes) : (p2 ? Ask::Done : after_p1);
+        return;
+    }
+    case Ask::P1Modes:
+    case Ask::P2Modes: {
+        const bool p2 = c.at == Ask::P2Modes;
+        if (g == Got::Lost) { c.lost = !p2; c.at = Ask::Done; return; }
+        Plug& p = p2 ? out.p2 : out.p1;
+        if (g == Got::Ack && rep.n >= 2) {
+            p.mode[c.i] = rep.w[1];
+            p.mode_ack = static_cast<std::uint8_t>(p.mode_ack | (1u << c.i));
+        }
+        if (++c.i < p.nsvid) return;
+        c.at = p2 ? Ask::Done : after_p1;
+        return;
+    }
+    case Ask::Id2:
+        if (g != Got::Ack) { c.at = Ask::Done; return; }
+        out.id2_ack = true;
+        out.id2_n = static_cast<std::uint8_t>(rep.n - 1u > out.id2.size() ? out.id2.size() : rep.n - 1u);
+        for (unsigned i = 0; i < out.id2_n; i++) out.id2[i] = rep.w[1 + i];
+        c.at = Ask::P2Svids;
+        return;
+    case Ask::Done: return;
+    }
+}
+
+bool read(emk_learn::ExchangeFn fn, void* ctx, emk_variant::Variant var, bool active, Full& out) {
+    Cursor c;
+    begin(c, out);
+    Request req;
+    while (request(c, out, var, req)) {
+        Reply rep;
+        const bool sent = fn(ctx, req, rep);
+        answer(c, sent, req.w[0], rep, active, out);
+    }
+    return !c.lost;
 }
 
 const char* u3_power_text(std::uint8_t code) {

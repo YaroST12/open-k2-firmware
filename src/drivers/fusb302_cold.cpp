@@ -160,13 +160,13 @@ bool sniff_emarker() {
 
 constexpr std::uint32_t kFullReplyMs = 32;
 
-bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, std::uint32_t timeout_ms) {
-    rep = {};
-    if (!g_st.cable_open) return false;
+// One SOP'/SOP'' request of a cable session, cut at its waits so the blocking exchange and the stepped session share it: xch_send
+// after the 5 ms FIFO flush, xch_look every 2 ms while it waits, xch_end once it is over.
+std::uint16_t xch_send(const emk_learn::Request& req) {
     const unsigned n = req.n > emk_learn::kMaxObjs ? emk_learn::kMaxObjs : req.n;
     constexpr unsigned kMsgVdm = 0x0F;
     const bool pp = req.sop == cable_full::kSopDouble;
-    std::uint8_t& msg_id = pp ? g_st.cable_id2 : g_st.cable_id;
+    const std::uint8_t msg_id = pp ? g_st.cable_id2 : g_st.cable_id;
     const std::uint16_t header = std::uint16_t(kMsgVdm | (unsigned(req.spec_rev & 3u) << 6) | (unsigned(msg_id & 7u) << 9) |
                                                (n << 12));
     std::array<std::uint8_t, 4 + 1 + 2 + 4 * emk_learn::kMaxObjs + 3> buf;
@@ -182,45 +182,64 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     buf[len++] = 0xFF;   // JAM_CRC
     buf[len++] = 0x14;   // EOP
     buf[len++] = 0xFE;   // TXOFF
-    flush_fifos();
-    delay_ms(5);   // real ms; 2 nominal was ~5.6 real
     clear_irqs();
     fifo_write_tx(header, {buf.data() + objs_at, 4 * n}, {buf.data(), len});
     wr(kControl0, kTxStart);
-    bool sent = false, failed = false;
-    const std::uint32_t t0 = systick::millis();
-    while (systick::millis() - t0 < timeout_ms && !failed && !rep.got && g_st.vconn_fault == pd::VconnFault::None) {
-        delay_ms(2);
-        std::uint8_t ia = 0;
-        if (rd_ia(ia)) {
-            if (ia & kIntHardRst) g_st.hr_latched = true;
-            if (ia & kIntTxSent) sent = true;
-            if (ia & kIntRetryFail) failed = true;
-        }
-        while (!failed && !rep.got) {
-            std::array<std::uint8_t, 3> pre;
-            std::array<std::uint8_t, 36> body;
-            const Rx rx = rx_take(pre, body);
-            if (rx == Rx::Bad) continue;   // dropped with the FIFO: look again
-            if (rx != Rx::Ok) break;       // nothing, still arriving (the next 2 ms pass looks again), or unreadable
-            const std::uint16_t h = std::uint16_t(pre[1] | (pre[2] << 8));
-            const unsigned num_do = (h >> 12) & 7;
-            pdtrace::rx(pre[0], h, {body.data(), num_do * 4 + 4});
-            if (sop_from_token(pre[0]) != (pp ? pd::Sop::SopPP : pd::Sop::SopP)) continue;   // the plug answers on the SOP it was asked on
-            if (num_do == 0 && (h & 0x1F) == pd::kCtlGoodCrc) { sent = true; continue; }
-            rep.got = true;
-            rep.header = h;
-            rep.n = std::uint8_t(num_do);
-            for (unsigned i = 0; i < num_do && i < rep.w.size(); i++)
-                rep.w[i] = std::uint32_t(body[4 * i]) | (std::uint32_t(body[4 * i + 1]) << 8) |
-                           (std::uint32_t(body[4 * i + 2]) << 16) | (std::uint32_t(body[4 * i + 3]) << 24);
-        }
+    return header;
+}
+
+// One look at the request in flight; true = it is over (answered, RETRYFAIL or a VCONN trip).
+bool xch_look(bool pp, bool& sent, bool& failed, emk_learn::Reply& rep) {
+    std::uint8_t ia = 0;
+    if (rd_ia(ia)) {
+        if (ia & kIntHardRst) g_st.hr_latched = true;
+        if (ia & kIntTxSent) sent = true;
+        if (ia & kIntRetryFail) failed = true;
     }
+    while (!failed && !rep.got) {
+        std::array<std::uint8_t, 3> pre;
+        std::array<std::uint8_t, 36> body;
+        const Rx rx = rx_take(pre, body);
+        if (rx == Rx::Bad) continue;   // dropped with the FIFO: look again
+        if (rx != Rx::Ok) break;       // nothing, still arriving (the next 2 ms pass looks again), or unreadable
+        const std::uint16_t h = std::uint16_t(pre[1] | (pre[2] << 8));
+        const unsigned num_do = (h >> 12) & 7;
+        pdtrace::rx(pre[0], h, {body.data(), num_do * 4 + 4});
+        if (sop_from_token(pre[0]) != (pp ? pd::Sop::SopPP : pd::Sop::SopP)) continue;   // the plug answers on the SOP it was asked on
+        if (num_do == 0 && (h & 0x1F) == pd::kCtlGoodCrc) { sent = true; continue; }
+        rep.got = true;
+        rep.header = h;
+        rep.n = std::uint8_t(num_do);
+        for (unsigned i = 0; i < num_do && i < rep.w.size(); i++)
+            rep.w[i] = std::uint32_t(body[4 * i]) | (std::uint32_t(body[4 * i + 1]) << 8) |
+                       (std::uint32_t(body[4 * i + 2]) << 16) | (std::uint32_t(body[4 * i + 3]) << 24);
+    }
+    return failed || rep.got || g_st.vconn_fault != pd::VconnFault::None;
+}
+
+bool xch_end(bool pp, std::uint16_t header, bool sent, bool failed, const emk_learn::Reply& rep) {
+    std::uint8_t& msg_id = pp ? g_st.cable_id2 : g_st.cable_id;
     if (!failed) msg_id = (msg_id + 1) & 7;
     K2LOG("[EMK] cable tx sop%d hdr 0x%04X id %d: %s%s\n", pp ? 2 : 1, header, int((header >> 9) & 7),
                 failed ? K2_P("RETRYFAIL (no GoodCRC)") : sent || rep.got ? K2_P("GoodCRC") : K2_P("no GoodCRC seen"),
                 rep.got ? K2_P(", answered") : "");
     return !failed && g_st.vconn_fault == pd::VconnFault::None && (sent || rep.got);
+}
+
+bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, std::uint32_t timeout_ms) {
+    rep = {};
+    if (!g_st.cable_open) return false;
+    const bool pp = req.sop == cable_full::kSopDouble;
+    flush_fifos();
+    delay_ms(5);   // real ms; 2 nominal was ~5.6 real
+    const std::uint16_t header = xch_send(req);
+    bool sent = false, failed = false;
+    const std::uint32_t t0 = systick::millis();
+    while (systick::millis() - t0 < timeout_ms && g_st.vconn_fault == pd::VconnFault::None) {
+        delay_ms(2);
+        if (xch_look(pp, sent, failed, rep)) break;
+    }
+    return xch_end(pp, header, sent, failed, rep);
 }
 
 // The wake-sniff's setup: Rd on the Rp line, passive (no Auto-CRC), FIFOs and IRQs clear. Returns the cable answer count to
@@ -964,12 +983,15 @@ namespace {
 bool full_exchange(void*, const emk_learn::Request& req, emk_learn::Reply& rep) { return cable_exchange_impl(req, rep, kFullReplyMs); }
 
 // The cable session body of cable_scan_full: Discover SVIDs/Modes (and SOP'' on an active cable) in the variant the scan got answered in.
-void full_body(void*) {
-    const emk_variant::Variant var{g_st.answered.spec_rev, g_st.answered.svdm};
-    const bool ok = cable_full::read(&full_exchange, nullptr, var, g_st.engine.cable.is_active, g_st.cable_full);
+void full_log(bool ok) {
     K2LOG("[EMK] full read: %s svids=%d modes=0x%02X active=%d id2=%d svids2=%d\n", ok ? "done" : K2_P("link lost"),
           int(g_st.cable_full.p1.nsvid), unsigned(g_st.cable_full.p1.mode_ack), int(g_st.engine.cable.is_active),
           int(g_st.cable_full.id2_ack), int(g_st.cable_full.p2.nsvid));
+}
+
+void full_body(void*) {
+    const emk_variant::Variant var{g_st.answered.spec_rev, g_st.answered.svdm};
+    full_log(cable_full::read(&full_exchange, nullptr, var, g_st.engine.cable.is_active, g_st.cable_full));
 }
 }  // namespace
 
@@ -1089,10 +1111,57 @@ void sscan_flush(std::uint32_t now) {
     r.t = now;
 }
 
+// The found cable's session in steps (it blocked 10-150 ms in cable_scan_finish): the same requests, waits and logs as full_body
+// over cable_exchange, one phase a pass. The lock stays held, so poll() and service() stand aside as they did in the blocking one.
+void sess_next(std::uint32_t now) {
+    auto& r = g_st.retry;
+    emk_learn::Request req;
+    if (!cable_full::request(r.fcur, g_st.cable_full, {g_st.answered.spec_rev, g_st.answered.svdm}, req)) {
+        full_log(!r.fcur.lost);
+        g_st.cable_open = false;
+        K2LOG("[EMK] cable session closed\n");
+        r.sess_done = true;
+        r.sphase = es::Phase::Done;
+        return;
+    }
+    flush_fifos();
+    r.sphase = es::Phase::SessFlush;
+    r.t = now;
+}
+
+void sess_send(std::uint32_t now) {
+    auto& r = g_st.retry;
+    emk_learn::Request req;
+    cable_full::request(r.fcur, g_st.cable_full, {g_st.answered.spec_rev, g_st.answered.svdm}, req);
+    r.xhdr = xch_send(req);
+    r.xsent = r.xfailed = false;
+    r.sphase = es::Phase::SessWait;
+    r.t = r.poll_t = now;
+}
+
+void sess_look(std::uint32_t now) {
+    auto& r = g_st.retry;
+    emk_learn::Request req;
+    cable_full::request(r.fcur, g_st.cable_full, {g_st.answered.spec_rev, g_st.answered.svdm}, req);
+    const bool pp = req.sop == cable_full::kSopDouble;
+    emk_learn::Reply rep;
+    if (!xch_look(pp, r.xsent, r.xfailed, rep) && now - r.t < kFullReplyMs) return;
+    const bool ok = xch_end(pp, r.xhdr, r.xsent, r.xfailed, rep);
+    cable_full::answer(r.fcur, ok, req.w[0], rep, g_st.engine.cable.is_active, g_st.cable_full);
+    sess_next(now);
+}
+
 void sscan_done(bool found) {
     auto& r = g_st.retry;
     r.found = found;
     r.sphase = es::Phase::Done;
+    if (!found || !r.full || r.sniffed) return;
+    g_st.cable_open = true;
+    g_st.cable_id = g_st.scan_id;
+    g_st.cable_id2 = 0;
+    K2LOG("[EMK] cable session open\n");
+    cable_full::begin(r.fcur, g_st.cable_full);
+    sess_next(systick::millis());
 }
 
 void sscan_next(std::uint32_t now, Try t) {
@@ -1231,6 +1300,14 @@ void sscan_service(std::uint32_t now) {
     case es::Phase::Gap:
         if (now - r.t >= r.gap_ms) gap_end();
         break;
+    case es::Phase::SessFlush:
+        if (now - r.t >= es::kFlushMs) sess_send(now);
+        break;
+    case es::Phase::SessWait:
+        if (now - r.poll_t < es::kPollMs) break;
+        r.poll_t = now;
+        sess_look(now);
+        break;
     case es::Phase::Done: break;
     }
 }
@@ -1303,6 +1380,7 @@ void retry_preempt(const void* by) {
         return;
     }
     if (r.owner == Owner::Scan) {   // restored; cable_scan_poll() restarts it once the taker is done
+        g_st.cable_open = false;     // a session in steps ends here; the restart reads the cable again
         r.taker = std::uint32_t(reinterpret_cast<std::uintptr_t>(by));
         K2LOG("[EMK] scan: interrupted by 0x%08X, %u restarts so far\n", unsigned(r.taker), unsigned(r.restarts));
         g_st.retry_lock = er::Lock::Off;
@@ -1462,7 +1540,7 @@ bool cable_scan_finish() {
     auto& r = g_st.retry;
     if (g_st.retry_lock != er::Lock::Owned || r.owner != Owner::Scan || r.sphase != es::Phase::Done) return false;   // no restart here
     g_st.retry_lock = er::Lock::Off;   // the session's exchanges and the restore are the read's own
-    return scan_end(r.pre, r.pb15, r.tx_was_allowed, r.found, r.sniffed, r.plan.attached, r.full ? &full_body : nullptr, nullptr, true);
+    return scan_end(r.pre, r.pb15, r.tx_was_allowed, r.found, r.sniffed, r.plan.attached, nullptr, nullptr, true);   // the session ran in steps
 }
 
 bool cable_gap_start(std::uint32_t ms) {
