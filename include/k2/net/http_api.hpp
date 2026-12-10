@@ -591,6 +591,8 @@ Reply route(const RequestLine& rl, B& b, std::span<char> out) {
                 if (!pr.payload.empty() && pr.payload[0] == remote::kChargerTestStartReq && !confirmed(rl))
                     return error(out, 403, "confirm required: add confirm=1");
                 break;
+            case Cmd::Events:   // change events are pushed on a USB pipe; an HTTP host would arm someone else's
+                return error(out, 400, "change events need the USB link");
             case Cmd::Action:   // the actions that raise the output (FcScan) need the deliberate-call parameter too
                 if (!pr.payload.empty() && remote::action_needs_confirm(pr.payload[0]) && !confirmed(rl))
                     return error(out, 403, "confirm required: add confirm=1");

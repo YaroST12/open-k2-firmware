@@ -15,15 +15,20 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/core/change_events.hpp"
 
 namespace k2::storage {
 namespace {
 store::RealHw g_hw;
 std::uint32_t g_gen = 0;
+void bump(std::uint8_t what) {   // a write the library pages show: the generation and the host's change event
+    g_gen++;
+    events::mark(what);
+}
 
 Result finish(const char* what, store::Err e, unsigned slot = 0) {
     K2LOG("[STORE] %s -> %s slot=%u bank=%u\n", what, store::err_name(e), slot, static_cast<unsigned>(flash::store_bank()));
-    if (e == store::Err::Ok) g_gen++;
+    if (e == store::Err::Ok) bump(events::kCables);
     return {e, slot};
 }
 
@@ -101,7 +106,7 @@ Result save_log() {
 emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks) {
     const emlib::Result r = emlib::Library(fs::instance()).save(rec, quirks);
     K2LOG("[STORE] lib-save -> %s #%u%s\n", emlib::err_name(r.err), static_cast<unsigned>(r.seq), r.existed ? K2_P(" (already saved)") : "");
-    if (r.err == emlib::Err::Ok && !r.existed) g_gen++;
+    if (r.err == emlib::Err::Ok && !r.existed) bump(events::kCables);
     return r;
 }
 
@@ -143,14 +148,14 @@ bool lib_get(std::uint16_t seq, emlib::Entry& out, emk_quirk::Quirks& quirks) {
 emlib::Err lib_remove(std::uint16_t seq) {
     const emlib::Err e = emlib::Library(fs::instance()).remove(seq);
     K2LOG("[STORE] lib-remove #%u -> %s\n", static_cast<unsigned>(seq), emlib::err_name(e));
-    if (e == emlib::Err::Ok) g_gen++;
+    if (e == emlib::Err::Ok) bump(events::kCables);
     return e;
 }
 
 emlib::Err lib_rename(std::uint16_t seq, std::string_view name) {
     const emlib::Err e = emlib::Library(fs::instance()).rename(seq, name);
     K2LOG("[STORE] lib-rename #%u -> %s\n", static_cast<unsigned>(seq), emlib::err_name(e));
-    if (e == emlib::Err::Ok) g_gen++;
+    if (e == emlib::Err::Ok) bump(events::kCables);
     return e;
 }
 
@@ -168,21 +173,21 @@ twin::Result twin_save(const twin::Twin& in) {
     const twin::Result r = twin::Library(fs::instance()).save(in);
     K2LOG("[STORE] twin-save -> %s #%u%s\n", twin::err_name(r.err), static_cast<unsigned>(r.seq),
           r.unchanged ? K2_P(" (unchanged)") : r.existed ? K2_P(" (updated)") : "");
-    if (r.err == twin::Err::Ok && !r.unchanged) g_gen++;
+    if (r.err == twin::Err::Ok && !r.unchanged) bump(events::kTwins);
     return r;
 }
 
 twin::Err twin_remove(std::uint8_t seq) {
     const twin::Err e = twin::Library(fs::instance()).remove(seq);
     K2LOG("[STORE] twin-remove #%u -> %s\n", static_cast<unsigned>(seq), twin::err_name(e));
-    if (e == twin::Err::Ok) g_gen++;
+    if (e == twin::Err::Ok) bump(events::kTwins);
     return e;
 }
 
 twin::Err twin_rename(std::uint8_t seq, std::string_view name) {
     const twin::Err e = twin::Library(fs::instance()).rename(seq, name);
     K2LOG("[STORE] twin-rename #%u -> %s\n", static_cast<unsigned>(seq), twin::err_name(e));
-    if (e == twin::Err::Ok) g_gen++;
+    if (e == twin::Err::Ok) bump(events::kTwins);
     return e;
 }
 #endif

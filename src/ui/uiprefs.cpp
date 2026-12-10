@@ -4,6 +4,7 @@
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/uiprefs.hpp"
+#include "k2/core/change_events.hpp"
 
 #include <cstring>
 
@@ -16,6 +17,7 @@ Prefs stored() { return load(fs::instance()); }
 
 bool set(Prefs p) {
     const bool ok = save(fs::instance(), p);
+    events::mark(events::kSettings);
     K2LOG("[PREFS] qc_after_pd=%d screenshot=%d smoothing=%s rotation=%s%u buttons=%d wake=%d hero=%u level=%u back=%u (%s)\n",
           p.qc_after_pd ? 1 : 0, p.screenshot ? 1 : 0, smoothing::name(p.smoothing), p.rotation_manual ? K2_P("manual") : "auto",
           unsigned(p.rotation) * 90, p.rotate_buttons ? 1 : 0, p.idle_wake ? 1 : 0, unsigned(p.home_hero),

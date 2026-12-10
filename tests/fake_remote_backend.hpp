@@ -533,6 +533,12 @@ struct Fake {
         out[0] = 0x7D; out[1] = req[0];
         return 2;
     }
+    uint8_t events_op = 0xFF;   // EVENTS (0x10): the op the dispatcher passed on
+    size_t events(uint8_t op, std::span<uint8_t> out) {
+        calls++; events_op = op;
+        out[0] = op == 1; out[1] = 0x22; out[2] = 0; out[3] = 0xFF;
+        return 4;
+    }
     std::vector<uint8_t> cards_req;
     size_t cards(std::span<const uint8_t> req, std::span<uint8_t> out) {
         calls++; cards_req.assign(req.begin(), req.end());

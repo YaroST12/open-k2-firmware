@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Remembered USB link setting on the littlefs volume. See include/k2/drivers/usbcfg.hpp.
 #include "k2/core/log.hpp"
+#include "k2/core/change_events.hpp"
 #include "k2/drivers/usbcfg.hpp"
 
 #include <cstring>
@@ -78,6 +79,7 @@ Setting stored() { return g_stored; }
 bool set(Setting s) {
     const bool ok = save(fs::instance(), s);
     if (ok) g_stored = s;
+    events::mark(events::kSettings);
     eekeep::usb_want(encode(s)[4]);
     K2LOG("[USBCFG] next boot: %s (%s)\n", describe(s), ok ? K2_P("saved") : K2_P("FLASH ERROR"));
     return ok;
