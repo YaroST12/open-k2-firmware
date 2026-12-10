@@ -22,121 +22,21 @@ static pd::SourceCaps caps() {
     return c;
 }
 
-// Setup hints: every line fits the 22-column content area, uses printable ASCII, and the text says
-// the live reason (which port, what must be absent) for the state the link reports.
-static std::string hint_text(const SetupHint &h) {
-    std::string s;
-    char b[64];
-    for (int i = 0; i < h.lines; i++) { s += strpack::unpack(h.line[i], b); s += '|'; }
-    return s;
-}
-
-static void test_setup_hints() {
-    const Tool tools[] = {Tool::Identify, Tool::Emarker, Tool::PdTrigger};
-    for (Tool t : tools)
-        for (int att = 0; att < 2; att++)
-            for (int inl = 0; inl < 2; inl++)
-                for (int caps_ok = 0; caps_ok < 2; caps_ok++)
-                    for (int vb : {0, 5000}) {
-                        SetupState st;
-                        st.attached = att; st.inline_mode = att && inl; st.caps_valid = caps_ok;
-                        st.vbus_known = true; st.vbus_mv = vb;
-                        const SetupHint h = setup_hint(t, st);
-                        CHECK_TRUE(h.lines >= 2 && h.lines <= 4);
-                        for (int i = 0; i < h.lines; i++) {
-                            char b[64];
-                            const std::string l(strpack::unpack(h.line[i], b));
-                            CHECK_TRUE(l.size() <= 22);
-                            for (char ch : l) CHECK_TRUE(ch >= 0x20 && ch < 0x7F);
-                        }
-                    }
+// The Tools hub's PD readiness (PD Stress): a live list or held offers, nothing on the other port.
+static void test_pd_source_ready() {
     SetupState none;   // nothing on INPUT
     SetupState src;    // a source on INPUT with caps, OUTPUT empty
     src.attached = true; src.caps_valid = true; src.vbus_known = true; src.vbus_mv = 5000;
     SetupState inl = src; inl.inline_mode = true;
-    auto has = [](const SetupHint &h, const char *w) { return hint_text(h).find(w) != std::string::npos; };
-    CHECK_TRUE(has(setup_hint(Tool::Identify, none), "Nothing connected"));
-    CHECK_TRUE(!setup_hint(Tool::Identify, none).ready);
-    CHECK_TRUE(has(setup_hint(Tool::Identify, none), "wake it"));
-    CHECK_TRUE(setup_hint(Tool::Identify, src).ready);
-    CHECK_TRUE(has(setup_hint(Tool::Identify, src), "other is empty"));
-    CHECK_TRUE(!setup_hint(Tool::Identify, inl).ready);
-    CHECK_TRUE(has(setup_hint(Tool::Identify, inl), "other end"));
-    CHECK_TRUE(has(setup_hint(Tool::PdTrigger, inl), "other end"));
-    CHECK_TRUE(!setup_hint(Tool::PdTrigger, inl).ready);
-    CHECK_TRUE(has(setup_hint(Tool::PdTrigger, none), "either port"));
     SetupState nocaps = src; nocaps.caps_valid = false;
-    CHECK_TRUE(!setup_hint(Tool::PdTrigger, nocaps).ready);
-    CHECK_TRUE(setup_hint(Tool::PdTrigger, src).ready);
+    CHECK_TRUE(!pd_source_ready(none));
+    CHECK_TRUE(pd_source_ready(src));
+    CHECK_TRUE(!pd_source_ready(inl));
+    CHECK_TRUE(!pd_source_ready(nocaps));
     SetupState held = none; held.held_pd = true;   // after a charger test: idle hold at 5 V, no contract, the offers held
-    CHECK_TRUE(setup_hint(Tool::PdTrigger, held).ready);
+    CHECK_TRUE(pd_source_ready(held));
     held.inline_mode = true;
-    CHECK_TRUE(!setup_hint(Tool::PdTrigger, held).ready);
-    // e-marker: no source = VCONN scan; source = listen only; inline = listen only, say why
-    CHECK_TRUE(has(setup_hint(Tool::Emarker, none), "Scan"));
-    CHECK_TRUE(setup_hint(Tool::Emarker, none).ready);
-    CHECK_TRUE(has(setup_hint(Tool::Emarker, src), "Listen"));
-    CHECK_TRUE(has(setup_hint(Tool::Emarker, inl), "Inline"));
-    CHECK_TRUE(has(setup_hint(Tool::Emarker, inl), "listening only"));
-}
-
-// Tool template content: checklist rows, roles and footer reason per tool and live state.
-static void test_setup_view() {
-    SetupState none, src, inl, caps;
-    src.attached = true;
-    inl.attached = true; inl.inline_mode = true;
-    caps.attached = true; caps.caps_valid = true;
-    const SetupState vconn_none = none;   // no VBUS: the cable scan (VCONN)
-    SetupState sniff = src; sniff.vbus_known = true; sniff.vbus_mv = 5000;
-
-    // Identify: device on INPUT, OUTPUT empty -> both met, ready.
-    SetupView v = setup_view(Tool::Identify, src);
-    CHECK_EQ(v.n, 2); CHECK_TRUE(v.met[0]); CHECK_TRUE(v.met[1]); CHECK_TRUE(v.ready);
-    CHECK_STR(v.top_role, "K2"); CHECK_STR(v.bottom_role, "DEV");
-    CHECK_STR(v.footer, "Ready");
-    v = setup_view(Tool::Identify, none);
-    CHECK_TRUE(!v.met[0]); CHECK_TRUE(v.met[1]); CHECK_TRUE(!v.ready);
-    CHECK_STR(v.footer, "Plug the device in");
-    v = setup_view(Tool::Identify, inl);
-    CHECK_TRUE(v.met[0]); CHECK_TRUE(!v.met[1]); CHECK_TRUE(!v.ready);
-    CHECK_STR(v.footer, "Live sink: press twice");
-
-    // E-marker: VCONN scan vs listen-only (a source on the cable) vs inline.
-    v = setup_view(Tool::Emarker, vconn_none);
-    CHECK_TRUE(v.ready); CHECK_STR(v.bottom_role, "CBL"); CHECK_TRUE(v.met[0]);
-    v = setup_view(Tool::Emarker, sniff);
-    CHECK_TRUE(v.ready); CHECK_STR(v.top_role, "CHG"); CHECK_STR(v.bottom_role, "CBL");
-    CHECK_TRUE(!v.met[1]);   // the charger end still has to be replugged
-    v = setup_view(Tool::Emarker, inl);
-    CHECK_TRUE(!v.ready); CHECK_STR(v.footer, "Inline: listen only");
-
-    // PD trigger: charger seen, caps read, OUTPUT empty.
-    v = setup_view(Tool::PdTrigger, caps);
-    CHECK_EQ(v.n, 3); CHECK_TRUE(v.met[0] && v.met[1] && v.met[2]); CHECK_TRUE(v.ready);
-    v = setup_view(Tool::PdTrigger, src);
-    CHECK_TRUE(v.met[0]); CHECK_TRUE(!v.met[1]); CHECK_STR(v.footer, "Charger gave no PD");
-    v = setup_view(Tool::PdTrigger, none);
-    CHECK_TRUE(!v.met[0]); CHECK_STR(v.footer, "Plug PD charger in");
-    v = setup_view(Tool::PdTrigger, inl);
-    CHECK_TRUE(!v.met[2]); CHECK_STR(v.footer, "Unplug the other device");
-
-    // The ports are unmarked and symmetric: no text may name an INPUT or an OUTPUT.
-    for (Tool t : {Tool::Identify, Tool::Emarker, Tool::PdTrigger}) for (const SetupState &st : {none, src, inl, caps, sniff}) {
-        const SetupView w = setup_view(t, st);
-        for (int i = 0; i < w.n; i++) CHECK_TRUE(std::string(w.check[i]).find("PUT") == std::string::npos);
-        CHECK_TRUE(std::string(w.footer).find("PUT") == std::string::npos);
-        CHECK_TRUE(hint_text(setup_hint(t, st)).find("PUT") == std::string::npos);
-    }
-
-    // Texts fit the card: rows <= 12 characters, footer <= 26 (182 px at 7 px).
-    const Tool tools[] = {Tool::Identify, Tool::Emarker, Tool::PdTrigger};
-    const SetupState states[] = {none, src, inl, caps, sniff};
-    for (Tool t : tools) for (const SetupState &st : states) {
-        const SetupView w = setup_view(t, st);
-        for (int i = 0; i < w.n; i++) CHECK_EQ(int(std::strlen(w.check[i])) <= 12, 1);
-        CHECK_EQ(int(std::strlen(w.footer)) <= 26, 1);
-        CHECK_EQ(int(std::strlen(w.top_role)) <= 3 && std::strlen(w.bottom_role) <= 3, 1);
-    }
+    CHECK_TRUE(!pd_source_ready(held));
 }
 
 // PD trigger list rows on the kit RowList: "TYPE volts amps" as the row text, the power as its tail. The row never
@@ -205,7 +105,7 @@ static void test_footers_do_not_repeat_the_strip() {
 }
 
 int main() {
-    test_setup_hints();
+    test_pd_source_ready();
     test_footers_do_not_repeat_the_strip();
     const pd::SourceCaps c = caps();
     {   // confirm rule
@@ -357,7 +257,6 @@ int main() {
             CHECK_EQ(int(val.view().size()) <= 11, 1);
         }
     }
-    test_setup_view();
     test_pdo_line();
     return test_report("test_ui_pdtrig");
 }
