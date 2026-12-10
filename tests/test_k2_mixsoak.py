@@ -1,0 +1,401 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Yaraslau Furman
+"""tools/k2_mixsoak.py: the planner, the baseline checker and the verdict comparison, on a fake K2."""
+import contextlib
+import io
+import json
+import os
+import random
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+import k2_mixsoak as ms  # noqa: E402
+
+# The caps a UGREEN 65 W-like charger lists (k2_remote --json pdos, trimmed to the keys the tool reads).
+PDOS = {"valid": True, "num_pdos": 6, "pdos": [
+    {"type": "fixed", "min_mv": 5000, "max_mv": 5000, "max_ma": 3000},
+    {"type": "fixed", "min_mv": 9000, "max_mv": 9000, "max_ma": 3000},
+    {"type": "fixed", "min_mv": 15000, "max_mv": 15000, "max_ma": 3000},
+    {"type": "fixed", "min_mv": 20000, "max_mv": 20000, "max_ma": 3250},
+    {"type": "pps", "min_mv": 3300, "max_mv": 11000, "max_ma": 5000},
+    {"type": "pps", "min_mv": 3300, "max_mv": 21000, "max_ma": 3000}], "stale": False, "inline": False}
+CAPS = ms.caps_of(PDOS)
+
+
+class FakeK2:
+    """Answers the k2_remote --json calls the tool makes from a small state; `script` overrides one command's reply."""
+
+    def __init__(self):
+        self.t = 1000.0
+        self.up = 600000
+        self.vbus = 5050
+        self.contract = {"mv": 5000, "ma": 3000}
+        self.calls = []
+        self.busy_seen = []
+        self.script = {}
+        self.pdos = json.loads(json.dumps(PDOS))
+        self.fc_state = "idle"
+        self.lease = False
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+        self.up += int(s * 1000)
+
+    def k2(self, *args, timeout=30):
+        args = tuple(map(str, args))
+        self.calls.append(args)
+        self.sleep(0.3)
+        for n in range(len(args), 0, -1):
+            if args[:n] in self.script:
+                r = self.script[args[:n]]
+                r = r(self) if callable(r) else r
+                if r.busy:
+                    self.busy_seen.append((" ".join(args), r.err))
+                return r
+        a0 = args[0]
+        if a0 == "ping":
+            return ms.Reply(0, {"uptime_ms": self.up, "version": "1.4.2-1-abcdef01"})
+        if a0 == "state":
+            return ms.Reply(0, {"vbus_mv": self.vbus, "inline": False, "busy": "none", "survey": {"running": False},
+                                "reset_cause": "power-on"})
+        if args[:2] == ("pd", "status"):
+            return ms.Reply(0, {"state": "ready" if self.contract else "idle", "result": "ok", "contract": self.contract})
+        if args[:2] == ("pd", "attach"):
+            self.vbus, self.contract = 5050, {"mv": 5000, "ma": 3000}
+            return ms.Reply(0, {"state": "ready", "result": "ok"})
+        if args[:2] == ("pd", "request"):
+            pos = int(args[2])
+            mv = int(args[args.index("--mv") + 1]) if "--mv" in args else self.pdos["pdos"][pos - 1]["max_mv"]
+            self.vbus, self.contract = mv + 40, {"mv": mv, "ma": 1000}
+            return ms.Reply(0, {"pd_cmd": "request"})
+        if args[:2] == ("pd", "release") or a0 == "stop":
+            self.vbus, self.contract, self.fc_state, self.lease = 5050, {"mv": 5000, "ma": 3000}, "idle", False
+            return ms.Reply(0, {"active": []})
+        if a0 == "pdos":
+            return ms.Reply(0, self.pdos)
+        if args[:2] == ("charger-test", "status"):
+            return ms.Reply(0, {"state": "done", "run_id": 3})
+        if args[:2] == ("pd-spec", "status"):
+            return ms.Reply(0, {"state": "finished", "stop": "done"})
+        if args[:2] == ("fc", "status"):
+            return ms.Reply(0, {"state": self.fc_state, "vbus_mv": self.vbus, "fail": "none", "scan": {"running": False}})
+        if args[:2] == ("fc", "trigger"):
+            v = float(args[args.index("--volts") + 1])
+            self.fc_state, self.vbus = "active", int(v * 1000) + 30
+            return ms.Reply(0, {"state": "negotiating"})
+        if args[:2] == ("fc", "reset"):
+            self.fc_state, self.vbus = "idle", 5050
+            return ms.Reply(0, {"state": "idle"})
+        if a0 == "lease":
+            return ms.Reply(0, {"armed": self.lease, "left_s": 0, "length_s": 30, "ended": "none"})
+        if args[:3] == ("emarker", "spoof", "status"):
+            return ms.Reply(0, {"emlib": "spoof", "active": False})
+        if args[:2] == ("transcap", "status"):
+            return ms.Reply(0, {"state": "off"})
+        if args[:2] == ("blackbox", "status"):
+            return ms.Reply(0, {"frozen": False, "used": 100})
+        if a0 == "memory":
+            return ms.Reply(0, {"psp_now": 7000, "psp_low": 5800, "msp_low": 900, "fs_free": 40, "level": "ok"})
+        if args[:2] == ("debug", "loop"):
+            return ms.Reply(0, {"loop_max_ms": 12, "svc_max_ms": 3, "over_20ms": 0})
+        return ms.Reply(0, {"ok": True})
+
+    def tool(self, script, args, timeout, log_path):
+        with open(log_path, "w") as f:
+            f.write("fake\n")
+        return 0
+
+
+def bstate(k2, over=None):
+    """A baseline with the K2 as given; over = script entries."""
+    k2.script.update(over or {})
+    return ms.Baseline(k2, CAPS).check()
+
+
+def quiet(fn, *args, **kw):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return fn(*args, **kw)
+
+
+class PlanTest(unittest.TestCase):
+    def test_same_seed_same_plan(self):
+        p1, _ = ms.make_plan(7, CAPS, count=60)
+        p2, _ = ms.make_plan(7, CAPS, count=60)
+        self.assertEqual(p1, p2)
+        self.assertNotEqual(p1, ms.make_plan(8, CAPS, count=60)[0])
+
+    def test_two_coverage_passes_then_weighted(self):
+        plan, skip = ms.make_plan(3, CAPS, count=80)
+        use, _ = ms.kinds_for(CAPS)
+        n = len(use)
+        self.assertEqual(sorted(t["kind"] for t in plan[:n]), sorted(use))
+        self.assertEqual(sorted(t["kind"] for t in plan[n:2 * n]), sorted(use))
+        self.assertEqual(len(plan), 80)
+        self.assertEqual(set(skip), {"ct-deep", "pdspec-full"})   # long kinds only with --long
+        self.assertEqual([t["i"] for t in plan], list(range(1, 81)))
+
+    def test_long_adds_deep_and_full_spec(self):
+        use, skip = ms.kinds_for(CAPS, long=True)
+        self.assertIn("ct-deep", use)
+        self.assertIn("pdspec-full", use)
+        self.assertEqual(skip, {})
+
+    def test_only_and_exclude(self):
+        use, skip = ms.kinds_for(CAPS, only=["pd-fixed", "fc-trigger"], exclude=["fc-trigger"])
+        self.assertEqual(use, ["pd-fixed"])
+        self.assertEqual(skip, {"fc-trigger": "excluded (--exclude)"})
+
+    def test_no_caps_drops_the_pd_kinds(self):
+        use, skip = ms.kinds_for([])
+        for k in ("pd-fixed", "pd-apdo", "pd-attach", "pdspec-subset"):
+            self.assertNotIn(k, use)
+            self.assertIn(k, skip)
+        self.assertIn("fc-trigger", use)
+
+    def test_params_stay_inside_what_is_offered(self):
+        rng = random.Random(1)
+        for _ in range(500):
+            p = ms.draw_params("pd-apdo", rng, CAPS)
+            t, lo, hi, ma = CAPS[p["pos"] - 1]
+            self.assertEqual(t, "pps")
+            self.assertTrue(lo <= p["mv"] <= hi, p)
+            self.assertEqual(p["mv"] % 20, 0)
+            self.assertLessEqual(p["ma"], ma)
+            f = ms.draw_params("pd-fixed", rng, CAPS)
+            self.assertEqual(CAPS[f["pos"] - 1][0], "fixed")
+            self.assertEqual(f["mv"], CAPS[f["pos"] - 1][2])
+            q = ms.draw_params("fc-trigger", rng, CAPS)
+            self.assertLessEqual(q["volts"], ms.QC_MAX_V)
+            c = ms.draw_params("ct-medium", rng, CAPS)
+            self.assertEqual(c["level"], "medium")
+            self.assertEqual(len(set(c["units"])), len(c["units"]))
+            s = ms.draw_params("pdspec-subset", rng, CAPS)
+            self.assertTrue(1 <= len(s["families"]) <= 3)
+            self.assertEqual(s["cable"], "off")
+
+    def test_avs_voltage_and_step(self):
+        caps = [("fixed", 5000, 5000, 3000), ("avs", 15000, 28000, 5000)]
+        rng = random.Random(2)
+        for _ in range(200):
+            p = ms.draw_params("pd-apdo", rng, caps)
+            self.assertTrue(15000 <= p["mv"] <= 28000)
+            self.assertEqual(p["mv"] % 100, 0)
+
+    def test_ceiling_keeps_high_fixed_pdos_out(self):
+        caps = [("fixed", 5000, 5000, 3000), ("fixed", 48000, 48000, 5000)]
+        rng = random.Random(4)
+        self.assertTrue(all(ms.draw_params("pd-fixed", rng, caps)["pos"] == 1 for _ in range(50)))
+
+    def test_hours_budget(self):
+        plan, _ = ms.make_plan(5, CAPS, hours=0.5)
+        est = sum(ms.KINDS[t["kind"]]["est"] + ms.BASELINE_EST_S for t in plan)
+        self.assertLessEqual(est, 0.5 * 3600 + 60)
+        self.assertGreater(est, 0.5 * 3600 * 0.8)
+        self.assertNotIn("pdspec-full", {t["kind"] for t in plan})
+
+    def test_plan_text_lists_seed_caps_and_skips(self):
+        plan, skip = ms.make_plan(9, CAPS, count=3)
+        text = ms.plan_text(plan, 9, CAPS, skip)
+        self.assertIn("seed 9", text)
+        self.assertIn("2:fixed 9V 3A", text)
+        self.assertIn("5:pps 3.3-11V 5A", text)
+        self.assertIn("not in the pool: ct-deep (long (needs --long))", text)
+
+
+class BaselineTest(unittest.TestCase):
+    def test_idle_k2_passes(self):
+        b = bstate(FakeK2())
+        self.assertTrue(b["ok"], b["failed"])
+        self.assertFalse(b["woke"])
+        self.assertEqual(b["numbers"]["psp_low"], 5800)
+
+    def test_cold_charger_is_woken_first(self):
+        k2 = FakeK2()
+        k2.vbus, k2.contract = 0, None
+        b = bstate(k2)
+        self.assertTrue(b["woke"])
+        self.assertEqual(b["raw_vbus_mv"], 0)
+        self.assertTrue(b["ok"], b["failed"])
+        self.assertIn(("pd", "attach"), k2.calls)
+
+    def test_held_contract_fails_then_recovers(self):
+        k2 = FakeK2()
+        k2.vbus, k2.contract, k2.lease = 9040, {"mv": 9000, "ma": 3000}, True
+        b = bstate(k2)
+        self.assertFalse(b["ok"])
+        self.assertIn("contract_5v", b["failed"])
+        self.assertIn("vbus", b["failed"])
+        self.assertIn("lease_off", b["failed"])
+        self.assertTrue(b["recovered"])
+        self.assertIn(("stop",), k2.calls)
+
+    def test_busy_answer_fails(self):
+        k2 = FakeK2()
+        b = bstate(k2, {("fc", "status"): ms.Reply(1, None, "error: command 40 failed: busy")})
+        self.assertIn("no_busy", b["failed"])
+        self.assertIn("fc status", b["checks"]["no_busy"]["value"])
+
+    def test_running_tools_fail(self):
+        k2 = FakeK2()
+        b = bstate(k2, {("charger-test", "status"): ms.Reply(0, {"state": "holding"}),
+                          ("pd-spec", "status"): ms.Reply(0, {"state": "running"}),
+                          ("transcap", "status"): ms.Reply(0, {"state": "armed"})})
+        self.assertTrue({"ct_idle", "spec_idle", "transcap_idle"} <= set(b["failed"]))
+
+    def test_other_caps_fail(self):
+        k2 = FakeK2()
+        k2.pdos["pdos"] = k2.pdos["pdos"][:4]
+        self.assertIn("caps", bstate(k2)["failed"])
+
+    def test_inline_fails_and_is_not_touched(self):
+        k2 = FakeK2()
+        b = bstate(k2, {("state",): ms.Reply(0, {"vbus_mv": 5000, "inline": True, "busy": "none"})})
+        self.assertIn("inline", b["failed"])
+        self.assertNotIn("recovery", b)
+        self.assertNotIn(("pd", "attach"), k2.calls)
+
+    def test_reboot_by_uptime(self):
+        k2 = FakeK2()
+        base = ms.Baseline(k2, CAPS)
+        self.assertIsNone(base.check()["reboot"])
+        k2.up = 3000
+        b = base.check()
+        self.assertIn("went back", b["reboot"])
+        self.assertIn("no_reboot", b["failed"])
+
+    def test_reboot_hidden_behind_a_long_test(self):
+        k2 = FakeK2()
+        base = ms.Baseline(k2, CAPS)
+        base.check()
+        k2.t += 600          # the host waited 10 min, the K2's uptime moved 1 min: it restarted during the test
+        k2.up += 60000
+        self.assertIn("behind the host clock", base.check()["reboot"])
+
+    def test_lock_held_elsewhere_ends_the_session(self):
+        k2 = FakeK2()
+        k2.script[("memory",)] = ms.Reply(2, None, "K2 busy: /tmp/k2-device.lock held by pid 1")
+        with self.assertRaises(ms.DeviceAway):
+            ms.Baseline(k2, CAPS).check()
+
+
+class ReplyTest(unittest.TestCase):
+    def test_classes(self):
+        self.assertTrue(ms.Reply(1, None, "error: command 9 failed: busy").busy)
+        self.assertTrue(ms.Reply(5, None, "refused: busy").busy)
+        lock = ms.Reply(2, None, "K2 busy: held")
+        self.assertTrue(lock.lock)
+        self.assertFalse(lock.busy)
+        self.assertTrue(ms.Reply(2, None, "cannot open K2: no device").lock)
+        self.assertFalse(ms.Reply(0, None).ok)
+
+
+def rec(i, kind, pred, items, nums=None):
+    return {"type": "test", "i": i, "kind": kind, "params": {}, "predecessor": pred, "items": items, "nums": nums or {}}
+
+
+class CompareTest(unittest.TestCase):
+    def test_first_run_is_the_reference(self):
+        c = ms.compare([rec(1, "pd-fixed", "start", {"pd:2": "reached"}), rec(2, "pd-fixed", "fc-trigger", {"pd:2": "reached"})])
+        self.assertEqual(c["diffs"], [])
+        self.assertEqual(c["per_kind"]["pd-fixed"]["compared"], 1)
+
+    def test_difference_is_grouped_by_predecessor(self):
+        rs = [rec(1, "ct-light", "start", {"ct:light:qc2:1:qc2:9000": "pass"}),
+              rec(2, "ct-light", "fc-scan", {"ct:light:qc2:1:qc2:9000": "fail"}),
+              rec(3, "ct-light", "pd-attach", {"ct:light:qc2:1:qc2:9000": "pass"}),
+              rec(4, "ct-light", "fc-scan", {"ct:light:qc2:1:qc2:9000": "fail"})]
+        c = ms.compare(rs)
+        self.assertEqual([(d["i"], d["predecessor"]) for d in c["diffs"]], [(2, "fc-scan"), (4, "fc-scan")])
+        self.assertEqual(c["suspects"], [{"item": "ct:light:qc2:1:qc2:9000", "predecessors": ["fc-scan"],
+                                          "matching_after": ["pd-attach"]}])
+        self.assertEqual(c["per_kind"]["ct-light"]["by_pred"]["fc-scan"], {"runs": 2, "differ": 2})
+
+    def test_scattered_difference_is_no_suspect(self):
+        rs = [rec(1, "k", "start", {"x": 1}), rec(2, "k", "a", {"x": 2}), rec(3, "k", "a", {"x": 1})]
+        c = ms.compare(rs)
+        self.assertEqual(len(c["diffs"]), 1)
+        self.assertEqual(c["suspects"], [])
+
+    def test_numbers_within_tolerance(self):
+        rs = [rec(1, "pd-apdo", "start", {}, {"apdo:5:err": (40, 150)}),
+              rec(2, "pd-apdo", "a", {}, {"apdo:5:err": (150, 150)}),
+              rec(3, "pd-apdo", "b", {}, {"apdo:5:err": (300, 150)})]
+        c = ms.compare(rs)
+        self.assertEqual([d["i"] for d in c["diffs"]], [3])
+        self.assertEqual(c["diffs"][0]["tol"], 150)
+
+    def test_new_items_are_references_not_differences(self):
+        c = ms.compare([rec(1, "pd-fixed", "start", {"pd:2": "reached"}), rec(2, "pd-fixed", "x", {"pd:3": "reached"})])
+        self.assertEqual(c["diffs"], [])
+        self.assertEqual(c["per_kind"]["pd-fixed"]["compared"], 0)
+
+    def test_score_band(self):
+        self.assertEqual([ms.score_band(s) for s in (None, 0, 1, 9, 10, 49, 50, 199, 200)],
+                         ["none", "0", "1-9", "1-9", "10-49", "10-49", "50-199", "50-199", "200+"])
+
+
+class SessionTest(unittest.TestCase):
+    def test_short_session_writes_records_summary_and_leaves_idle(self):
+        k2 = FakeK2()
+        with tempfile.TemporaryDirectory() as out:
+            rc = quiet(ms.main, ["--out", out, "--count", "12", "--seed", "4", "--no-record",
+                          "--kinds", "pd-fixed,pd-apdo,fc-trigger,read-memory,pd-attach"], dev=k2)
+            self.assertEqual(rc, 0)
+            recs = ms.read_records(os.path.join(out, "mixsoak.jsonl"))
+            tests = [r for r in recs if r["type"] == "test"]
+            self.assertEqual(len(tests), 12)
+            self.assertEqual(tests[0]["predecessor"], "start")
+            self.assertEqual(tests[1]["predecessor"], tests[0]["kind"])
+            self.assertTrue(all(r["baseline"]["ok"] for r in tests), [r["baseline"]["failed"] for r in tests])
+            fixed = [r for r in tests if r["kind"] == "pd-fixed"]
+            self.assertTrue(fixed and all(v == "reached" for r in fixed for k, v in r["items"].items() if ":" not in k[3:]))
+            self.assertEqual(recs[-1]["type"], "end")
+            self.assertEqual(recs[-1]["reason"], "plan done")
+            self.assertEqual(k2.calls[-3:-1], [("stop",), ("pd", "release")])
+            with open(os.path.join(out, "summary.md")) as f:
+                md = f.read()
+            self.assertIn("## Independence", md)
+            self.assertIn("seed 4", md)
+            with open(os.path.join(out, "plan.txt")) as f:
+                self.assertIn("seed 4", f.read())
+
+    def test_stops_at_a_reboot(self):
+        k2 = FakeK2()
+        orig = k2.k2
+
+        def k2_call(*args, timeout=30):
+            if args[:2] == ("pd", "request"):
+                k2.up = 1000   # the K2 restarted under the request
+            return orig(*args, timeout=timeout)
+        k2.k2 = k2_call
+        with tempfile.TemporaryDirectory() as out:
+            rc = quiet(ms.main, ["--out", out, "--count", "6", "--seed", "1", "--no-record", "--kinds", "pd-fixed"], dev=k2)
+            self.assertEqual(rc, 1)
+            recs = ms.read_records(os.path.join(out, "mixsoak.jsonl"))
+            self.assertEqual(len([r for r in recs if r["type"] == "test"]), 1)
+            self.assertIn("reboot after test 1", recs[-1]["reason"])
+
+    def test_report_rebuilds_the_summary(self):
+        with tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(out, "mixsoak.jsonl"), "w") as f:
+                f.write(json.dumps({"type": "head", "seed": 3, "fw": "x", "planned": 1}) + "\n")
+                f.write(json.dumps(rec(1, "read-memory", "start", {"read:memory": "ok"})) + "\n")
+                f.write(json.dumps({"type": "end", "reason": "interrupted"}) + "\n")
+            self.assertEqual(quiet(ms.main, ["report", out]), 0)
+            with open(os.path.join(out, "summary.md")) as f:
+                md = f.read()
+            self.assertIn("ended: interrupted", md)
+            self.assertIn("Ran once or nothing to compare (not proven independent): read-memory", md)
+
+    def test_relative_out_is_refused(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            ms.parse_args(["--out", "runs/x", "--count", "1"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,977 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Yaraslau Furman
+"""Mixed soak: different K2 tests in a seeded random order on the charger on the top plug, each followed by a baseline check.
+
+Proves the tests are independent: every test must leave the K2 idle (the baseline after it), and a test's verdict must not
+depend on what ran before it (compared item by item with the first run of the same item, the reference).
+
+    python3 tools/k2_mixsoak.py --out /abs/runs/mixsoak-1 --hours 0.5 --seed 7
+    python3 tools/k2_mixsoak.py --out /abs/runs/mixsoak-2 --count 40 --long        # Deep charger test and full PD Spec too
+    python3 tools/k2_mixsoak.py --out /abs/runs/mixsoak-1 --plan-only               # print the plan, run nothing
+    python3 tools/k2_mixsoak.py report /abs/runs/mixsoak-1                          # rebuild summary.md from mixsoak.jsonl
+
+The pool: the charger test (Light / Medium with a random unit subset; Deep with --long), PD Spec (family subsets; the full
+run with --long), PD attach + caps, PD rescan, pd-reread with a random step mask, a fixed request to each offered SPR PDO,
+PPS/AVS requests at random in-range voltages (each then released), FC triggers (QC2/QC3 up to 12 V, AFC, FCP, SCP) and the
+FC scan, the cable read, and the readouts (diagnose, memory, debug loop, Black Box, transition capture, identity).
+Never in the pool: anything that needs a sink on the bottom port, wipes, store erase, reboot, DFU, PD Stress, and any
+request the charger does not advertise.
+
+The baseline (before the first test and after every test): no reboot (uptime against the host clock), not inline, no run
+active, no Busy answer, VBUS 4.5..5.5 V (a cold charger is woken with `pd attach` first, and the wake is recorded), no
+contract above 5 V, no fast-charge trigger or lease or spoof held, the caps equal the first-seen list. stack and main-loop
+stall figures are recorded (`debug loop --reset` per test). A failed baseline is a finding against the test before it; the
+tool then recovers (pd-spec stop, stop, release) and checks once more.
+
+Stops at the first reboot (--keep-going overrides). Ctrl-C / SIGTERM: pd-spec stop, stop, pd release, then exit.
+Output under --out (an absolute path): plan.txt, mixsoak.jsonl (one line per test), summary.md, tests/NNN-kind/ (tool
+logs, PD Spec result, Black Box dump), stream/ (the session's k2_stream record unless --no-record).
+Needs a charger on the K2's top plug and nothing on the bottom port; never part of make gate.
+"""
+import argparse
+import json
+import os
+import random
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import ct_soak  # noqa: E402
+import k2_remote as kr  # noqa: E402
+
+PY = sys.executable
+VBUS_LO, VBUS_HI = 4500, 5500
+QC_MAX_V = 12          # QC2/QC3 top out at 12 V: never ask more
+CEILING_MV = 36000     # the K2's monitor ceiling: never request above it
+CT_RUNNING = {"baseline", "requesting", "holding", "releasing", "detach charger", "initializing...", "svooc ceiling", "pd spec"}
+SPEC_RUNNING = {"running", "waiting", "listwarn"}
+BAD_WORDS = ct_soak.BAD_WORDS + ("[BOOT]",)
+
+# ---- the device seam: every K2 exchange goes through Device (the tests swap in a fake) ----
+
+
+class Reply:
+    """One k2_remote --json call: exit code, decoded JSON (None when absent) and stderr."""
+
+    def __init__(self, rc, data=None, err=""):
+        self.rc, self.data, self.err = rc, data, err or ""
+
+    @property
+    def ok(self):
+        return self.rc == 0 and self.data is not None
+
+    @property
+    def lock(self):
+        """The host could not reach the K2: the device lock is held by another tool, or the port did not open."""
+        return self.rc == 2 and ("K2 busy:" in self.err or "cannot open K2" in self.err)
+
+    @property
+    def busy(self):
+        """A firmware Busy answer (a finding in a baseline), not the host lock."""
+        return not self.lock and "busy" in self.err.lower()
+
+    def get(self, key, default=None):
+        return self.data.get(key, default) if isinstance(self.data, dict) else default
+
+    def __repr__(self):
+        return f"Reply(rc={self.rc}, err={self.err[:60]!r})"
+
+
+class DeviceAway(Exception):
+    """The K2 stopped answering the host (lock held elsewhere, or unplugged): the session ends, it is not a finding."""
+
+
+class Device:
+    """k2_remote --json calls and the host tools (ct_start, pd_spec, pd_trace) as subprocesses, from the main checkout."""
+
+    def __init__(self, root=ROOT):
+        self.root = root
+        self.busy_seen = []   # (args, err) of every firmware Busy answer, read and cleared by the baseline
+
+    def k2(self, *args, timeout=30):
+        cmd = [PY, os.path.join(self.root, "tools", "k2_remote.py"), "--json", *map(str, args)]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=self.root)
+        except subprocess.TimeoutExpired:
+            return Reply(124, None, "host timeout")
+        data = None
+        if r.stdout.strip():
+            try:
+                data = json.loads(r.stdout)
+            except json.JSONDecodeError:
+                data = None
+        rep = Reply(r.returncode, data, r.stderr.strip())
+        if rep.busy:
+            self.busy_seen.append((" ".join(map(str, args)), rep.err[:160]))
+        return rep
+
+    def tool(self, script, args, timeout, log_path):
+        """Runs tools/<script> with args, its output into log_path; the exit code (124 on a host timeout)."""
+        cmd = [PY, os.path.join(self.root, "tools", script), *map(str, args)]
+        with open(log_path, "w") as f:
+            try:
+                return subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=self.root).returncode
+            except subprocess.TimeoutExpired:
+                return 124
+
+    sleep = staticmethod(time.sleep)
+    clock = staticmethod(time.monotonic)
+
+
+def poll(dev, args, done, timeout_s, step_s=0.5):
+    """Calls k2(args) until done(reply) or timeout; the last reply."""
+    end = dev.clock() + timeout_s
+    while True:
+        r = dev.k2(*args)
+        if r.lock:
+            raise DeviceAway(r.err)
+        if (r.ok and done(r)) or dev.clock() >= end:
+            return r
+        dev.sleep(step_s)
+
+
+# ---- the charger, as first seen ----
+
+def caps_of(pdos_reply):
+    """The comparable caps: one (type, min_mv, max_mv, max_ma) tuple per PDO, in order."""
+    return [(p.get("type"), p.get("min_mv"), p.get("max_mv"), p.get("max_ma")) for p in (pdos_reply or {}).get("pdos", [])]
+
+
+def caps_text(caps):
+    out = []
+    for i, (t, lo, hi, ma) in enumerate(caps, 1):
+        out.append(f"{i}:{t} {hi / 1000:g}V {ma / 1000:g}A" if t == "fixed" else f"{i}:{t} {lo / 1000:g}-{hi / 1000:g}V {ma / 1000:g}A")
+    return ", ".join(out) or "none"
+
+
+# ---- the pool ----
+# Each kind: est (s, for the budget), weight (the random draws after the coverage passes), long (only with --long).
+KINDS = {
+    "ct-light": dict(est=70, weight=3),
+    "ct-medium": dict(est=95, weight=3),
+    "ct-deep": dict(est=480, weight=0.5, long=True),
+    "pdspec-subset": dict(est=200, weight=2),
+    "pdspec-full": dict(est=1000, weight=0.4, long=True),
+    "pd-attach": dict(est=8, weight=2),
+    "pd-rescan": dict(est=10, weight=1),
+    "pd-reread": dict(est=20, weight=2),
+    "pd-fixed": dict(est=15, weight=3),
+    "pd-apdo": dict(est=15, weight=3),
+    "fc-trigger": dict(est=25, weight=3),
+    "fc-scan": dict(est=60, weight=1),
+    "cable-read": dict(est=8, weight=1),
+    "read-diagnose": dict(est=4, weight=1),
+    "read-memory": dict(est=3, weight=1),
+    "read-loop": dict(est=3, weight=1),
+    "read-blackbox": dict(est=12, weight=1),
+    "transcap": dict(est=8, weight=1),
+    "read-identity": dict(est=4, weight=1),
+}
+BASELINE_EST_S = 10
+CT_UNITS = [u for u in kr.TEST_UNITS]
+SPEC_FAMILIES = ["fixed", "pps", "avs", "pps-timeout", "reset", "detach", "caps"]
+REREAD_MASKS = [15, 1, 2, 4, 8, 9, 6, 31]
+FC_CHOICES = {"qc2": [9, 12], "qc3": None, "afc": [9, 12], "fcp": [9, 12], "scp": [5, 9]}   # qc3: a random 0.2 V step
+
+
+def kinds_for(caps, long=False, only=None, exclude=()):
+    """The kinds that apply to this charger, and {kind: reason} for those that do not."""
+    use, skip = [], {}
+    fixed = [i for i, c in enumerate(caps, 1) if c[0] == "fixed" and (c[2] or 0) <= CEILING_MV]
+    apdo = [i for i, c in enumerate(caps, 1) if c[0] in ("pps", "avs")]
+    for k, d in KINDS.items():
+        if only and k not in only:
+            continue
+        if k in exclude:
+            skip[k] = "excluded (--exclude)"
+        elif d.get("long") and not long:
+            skip[k] = "long (needs --long)"
+        elif k in ("pd-fixed", "pd-attach", "pd-rescan", "pd-reread", "pdspec-subset", "pdspec-full") and not caps:
+            skip[k] = "no PD caps"
+        elif k == "pd-fixed" and not fixed:
+            skip[k] = "no fixed PDO"
+        elif k == "pd-apdo" and not apdo:
+            skip[k] = "no PPS or AVS PDO"
+        else:
+            use.append(k)
+    return use, skip
+
+
+def draw_params(kind, rng, caps):
+    """Every random choice of one test, drawn at plan time."""
+    if kind in ("ct-light", "ct-medium", "ct-deep"):
+        n = len(CT_UNITS)
+        return {"level": kind[3:], "units": ct_soak.pick_units(rng, CT_UNITS, min(2, n), n)}
+    if kind == "pdspec-subset":
+        return {"families": sorted(rng.sample(SPEC_FAMILIES, rng.randint(1, 3)), key=SPEC_FAMILIES.index), "cable": "off"}
+    if kind == "pdspec-full":
+        return {"families": ["all"], "cable": "off"}
+    if kind == "pd-reread":
+        return {"mask": rng.choice(REREAD_MASKS)}
+    if kind == "pd-fixed":
+        pos = rng.choice([i for i, c in enumerate(caps, 1) if c[0] == "fixed" and (c[2] or 0) <= CEILING_MV])
+        return {"pos": pos, "mv": caps[pos - 1][2]}
+    if kind == "pd-apdo":
+        pos = rng.choice([i for i, c in enumerate(caps, 1) if c[0] in ("pps", "avs")])
+        t, lo, hi, ma = caps[pos - 1]
+        step = 20 if t == "pps" else 100
+        hi = min(hi, CEILING_MV)
+        lo = max(lo, 3300 if t == "pps" else 15000 if hi > 20000 and lo >= 15000 else lo)
+        mv = lo + step * rng.randint(0, max(0, (hi - lo) // step))
+        return {"pos": pos, "type": t, "mv": mv, "ma": min(ma, 1000)}
+    if kind == "fc-trigger":
+        proto = rng.choice(sorted(FC_CHOICES))
+        volts = FC_CHOICES[proto]
+        v = rng.choice(volts) if volts else round(5.0 + 0.2 * rng.randint(0, int((QC_MAX_V - 5.0) / 0.2)), 1)
+        return {"proto": proto, "volts": v}
+    return {}
+
+
+def make_plan(seed, caps, count=None, hours=None, long=False, only=None, exclude=()):
+    """The seeded plan: two coverage passes (every kind once, shuffled, so each kind meets two predecessors), then weighted
+    draws, until count tests or the estimated hours are reached. Returns (plan, skipped kinds)."""
+    rng = random.Random(seed)
+    use, skip = kinds_for(caps, long, only, exclude)
+    if not use:
+        return [], skip
+    budget = hours * 3600 if hours else None
+    plan, spent = [], 0.0
+
+    def full():
+        return (count is not None and len(plan) >= count) or (budget is not None and spent >= budget)
+
+    def add(kind):
+        nonlocal spent
+        cost = KINDS[kind]["est"] + BASELINE_EST_S
+        if budget is not None and spent + cost > budget and KINDS[kind]["est"] > 60:
+            return False   # a long test that would overrun the budget is left out; short ones fill the rest
+        plan.append({"i": len(plan) + 1, "kind": kind, "params": draw_params(kind, rng, caps)})
+        spent += cost
+        return True
+
+    for _ in range(2):
+        order = use[:]
+        rng.shuffle(order)
+        for k in order:
+            if full():
+                break
+            add(k)
+    weights = [KINDS[k]["weight"] for k in use]
+    tries = 0
+    while not full() and tries < 10000:
+        tries += 1
+        if not add(rng.choices(use, weights)[0]) and budget is not None:
+            if all(KINDS[k]["est"] > 60 or spent + KINDS[k]["est"] + BASELINE_EST_S > budget for k in use):
+                break
+    return plan, skip
+
+
+def params_text(p):
+    out = []
+    for k, v in p.items():
+        out.append(f"{k}={','.join(map(str, v)) if isinstance(v, list) else v}")
+    return " ".join(out)
+
+
+def plan_text(plan, seed, caps, skip):
+    lines = [f"seed {seed}", f"caps {caps_text(caps)}", f"tests {len(plan)}, estimated "
+             f"{sum(KINDS[t['kind']]['est'] + BASELINE_EST_S for t in plan) / 60:.0f} min"]
+    lines += [f"not in the pool: {k} ({why})" for k, why in sorted(skip.items())]
+    lines += [f"{t['i']:4d} {t['kind']:<14} {params_text(t['params'])}" for t in plan]
+    return "\n".join(lines)
+
+
+# ---- the baseline ----
+
+class Baseline:
+    """Reads what a test can leave behind and judges it. ref_caps: the first-seen caps; up/host: the last uptime and host time."""
+
+    def __init__(self, dev, ref_caps=None):
+        self.dev, self.ref_caps = dev, ref_caps
+        self.up = self.host = None
+
+    def uptime_check(self, up_ms):
+        """None, or why the uptime says the K2 rebooted since the last check (back, or behind the host clock)."""
+        now = self.dev.clock()
+        why = None
+        if self.up is not None and up_ms is not None:
+            if up_ms < self.up:
+                why = f"uptime went back: {self.up} -> {up_ms} ms"
+            elif up_ms < self.up + (now - self.host) * 1000 * 0.8 - 5000:
+                why = f"uptime {up_ms} ms is behind the host clock (last {self.up} ms, {now - self.host:.0f} s ago)"
+        if up_ms is not None:
+            self.up, self.host = up_ms, now
+        return why
+
+    def read(self):
+        """One raw read of every state field; no change made."""
+        d = self.dev
+        raw = {}
+        for name, args in (("ping", ("ping",)), ("state", ("state",)), ("pd", ("pd", "status")), ("pdos", ("pdos",)),
+                           ("ct", ("charger-test", "status")), ("spec", ("pd-spec", "status")), ("fc", ("fc", "status")),
+                           ("lease", ("lease",)), ("spoof", ("emarker", "spoof", "status")), ("transcap", ("transcap", "status")),
+                           ("blackbox", ("blackbox", "status")), ("memory", ("memory",)), ("loop", ("debug", "loop", "--reset"))):
+            r = d.k2(*args)
+            if r.lock:
+                raise DeviceAway(r.err)
+            raw[name] = r
+        return raw
+
+    def judge(self, raw):
+        """{check: (ok, value)} from one read."""
+        c = {}
+        ok = lambda n: raw[n].ok
+        st = raw["state"].data if ok("state") else {}
+        c["answers"] = (all(r.ok for r in raw.values()), ", ".join(f"{n}: {r.err[:80] or r.rc}" for n, r in raw.items() if not r.ok)
+                        or "all")
+        c["inline"] = (not st.get("inline", False), st.get("inline"))
+        vbus = st.get("vbus_mv")
+        c["vbus"] = (vbus is not None and VBUS_LO <= vbus <= VBUS_HI, vbus)
+        busy = st.get("busy")
+        c["session_idle"] = (busy in (None, "none"), busy)
+        survey = (st.get("survey") or {}).get("running", False)
+        c["survey_idle"] = (not survey, survey)
+        pd = raw["pd"].data if ok("pd") else {}
+        contract = pd.get("contract")
+        c["contract_5v"] = (contract is None or contract.get("mv", 0) <= VBUS_HI, contract and contract.get("mv"))
+        c["sink_idle"] = (pd.get("state") in ("idle", "ready", None), pd.get("state"))
+        ct = raw["ct"].data if ok("ct") else {}
+        c["ct_idle"] = (ct.get("state") not in CT_RUNNING, ct.get("state"))
+        sp = raw["spec"].data if ok("spec") else {}
+        c["spec_idle"] = (sp.get("state") not in SPEC_RUNNING, sp.get("state"))
+        fc = raw["fc"].data if ok("fc") else {}
+        fc_live = fc.get("state") in ("negotiating", "active") or (fc.get("scan") or {}).get("running", False)
+        c["fc_idle"] = (not fc_live, fc.get("state"))
+        ls = raw["lease"].data if ok("lease") else {}
+        c["lease_off"] = (not ls.get("armed", False), ls.get("armed"))
+        sf = raw["spoof"].data if ok("spoof") else {}
+        c["spoof_off"] = (not sf.get("active", False), sf.get("active"))
+        tc = raw["transcap"].data if ok("transcap") else {}
+        c["transcap_idle"] = (tc.get("state") in ("off", "frozen", None), tc.get("state"))
+        bb = raw["blackbox"].data if ok("blackbox") else {}
+        c["blackbox_live"] = (not bb.get("frozen", False), bb.get("frozen"))
+        caps = caps_of(raw["pdos"].data) if ok("pdos") else None
+        c["caps"] = (self.ref_caps is None or caps == self.ref_caps, caps_text(caps or []))
+        return c
+
+    def check(self, recover=True):
+        """The whole baseline: raw read, reboot check, wake a cold charger, judge, recover once if it failed."""
+        d = self.dev
+        d.busy_seen.clear()
+        raw = self.read()
+        up = raw["ping"].get("uptime_ms")
+        reboot = self.uptime_check(up)
+        st = raw["state"].data if raw["state"].ok else {}
+        res = {"reboot": reboot, "woke": False, "reset_cause": st.get("reset_cause"), "raw_vbus_mv": st.get("vbus_mv"),
+               "uptime_ms": up}
+        cold = not st.get("inline", False) and (st.get("vbus_mv") or 0) < VBUS_LO
+        if cold:   # a charger stays dark until the K2 asserts Rd: wake it, then read again
+            d.k2("pd", "attach")
+            poll(d, ("state",), lambda r: (r.get("vbus_mv") or 0) >= VBUS_LO, 6)
+            res["woke"] = True
+            raw.update(self.read())
+        checks = self.judge(raw)
+        checks["no_busy"] = (not d.busy_seen, "; ".join(f"{a}: {e}" for a, e in d.busy_seen) or "none")
+        checks["no_reboot"] = (reboot is None, reboot or "none")
+        res["checks"] = {k: {"ok": bool(v[0]), "value": v[1]} for k, v in checks.items()}
+        res["failed"] = [k for k, v in checks.items() if not v[0]]
+        res["ok"] = not res["failed"]
+        mem = raw["memory"].data if raw["memory"].ok else {}
+        loop = raw["loop"].data if raw["loop"].ok else {}
+        res["numbers"] = {"psp_now": mem.get("psp_now"), "psp_low": mem.get("psp_low"), "msp_low": mem.get("msp_low"),
+                          "fs_free": mem.get("fs_free"), "mem_level": mem.get("level"),
+                          "loop_max_ms": loop.get("loop_max_ms"), "svc_max_ms": loop.get("svc_max_ms"),
+                          "loop_over_20ms": loop.get("over_20ms")}
+        if raw["pdos"].ok and self.ref_caps is None and caps_of(raw["pdos"].data):
+            self.ref_caps = caps_of(raw["pdos"].data)
+        if not res["ok"] and recover and not reboot and "inline" not in res["failed"]:
+            res["recovery"] = recover_idle(d)
+            again = self.check(recover=False)
+            res["recovered"] = again["ok"]
+            res["after_recovery"] = again["failed"]
+        return res
+
+
+def recover_idle(dev):
+    """Back to idle: end a PD Spec run, `stop` (test, fc, contract, spoof), fc reset, transcap disarm, release. The replies."""
+    out = {}
+    for name, args in (("pd-spec stop", ("pd-spec", "stop")), ("stop", ("stop",)), ("fc reset", ("fc", "reset")),
+                       ("transcap disarm", ("transcap", "disarm")), ("pd release", ("pd", "release"))):
+        r = dev.k2(*args)
+        out[name] = r.rc
+    dev.sleep(1.5)
+    return out
+
+
+# ---- the tests: each returns {"verdict", "items" (compared with the reference run), "nums", "info"} ----
+
+def _vbus(dev):
+    r = dev.k2("state")
+    return r.get("vbus_mv") if r.ok else None
+
+
+def _release_5v(dev, how=("pd", "release")):
+    dev.k2(*how)
+    r = poll(dev, ("state",), lambda r: (r.get("vbus_mv") or 99999) <= VBUS_HI, 8)
+    return r.get("vbus_mv") if r.ok else None
+
+
+def tol_mv(target):
+    return max(250, target * 5 // 100)
+
+
+def t_ct(dev, p, d, a):
+    wait = {"light": 300, "medium": 600, "deep": 1800}[p["level"]]
+    rc = dev.tool("ct_start.py", ["--units", ",".join(p["units"]), "--level", p["level"], "--cable", "off", "--wait", wait],
+                  wait + 120, os.path.join(d, "ct.log"))
+    info = {"ct_start_exit": rc}
+    if rc in (2, 124):   # ct_start gave up waiting: the run may still go on
+        dev.k2("stop")
+        info["stopped_after_timeout"] = True
+    res = dev.k2("charger-test", "results", timeout=60)
+    items, nums = {}, {}
+    if not res.ok:
+        return {"verdict": f"ct_start exit {rc}, no results", "items": {f"ct:{p['level']}:run": f"exit {rc}"}, "nums": nums, "info": info}
+    r = res.data
+    with open(os.path.join(d, "results.json"), "w") as f:
+        json.dump(r, f, indent=1)
+    seen = {}
+    counts = {"pass": 0, "fail": 0, "skip": 0}
+    for s in r.get("steps", []):
+        g = s.get("group", "?")
+        seen[g] = seen.get(g, 0) + 1
+        key = f"ct:{p['level']}:{g}:{seen[g]}:{s.get('protocol')}:{s.get('target_mv')}"
+        word = s.get("result", "?")
+        counts[word] = counts.get(word, 0) + 1
+        items[key] = word if word != "skip" else f"skip ({s.get('reason')})"
+        if word == "pass" and s.get("measured_mv"):
+            nums[key + ":mv"] = (s["measured_mv"], tol_mv(s.get("target_mv") or 5000))
+    items[f"ct:{p['level']}:end"] = f"{r.get('state')} ({r.get('reason')})"
+    info.update({"run_id": r.get("run_id"), "counts": counts})
+    verdict = f"{counts['pass']} pass, {counts['fail']} fail, {counts['skip']} skip · {r.get('state')}"
+    return {"verdict": verdict, "items": items, "nums": nums, "info": info}
+
+
+def score_band(score):
+    """The PD Spec penalty score as a band (0 is ideal), so a run is compared by band, not by point."""
+    if score is None:
+        return "none"
+    for hi, name in ((1, "0"), (10, "1-9"), (50, "10-49"), (200, "50-199")):
+        if score < hi:
+            return name
+    return "200+"
+
+
+def t_spec(dev, p, d, a):
+    fams = ",".join(p["families"])
+    out = os.path.join(d, "pdspec")
+    rc = dev.tool("pd_spec.py", ["run", "--charger", "mixsoak", "--confirm", "--families", fams, "--cable", p["cable"],
+                                 "--wait", 1500, "--out", out], 1700, os.path.join(d, "pd_spec.log"))
+    info = {"pd_spec_exit": rc}
+    if rc in (4, 124):
+        dev.k2("pd-spec", "stop")
+    try:
+        with open(os.path.join(out, "result.json")) as f:
+            r = json.load(f)["result"]
+    except (OSError, ValueError, KeyError):
+        return {"verdict": f"pd_spec exit {rc}, no result", "items": {f"spec:{fams}:run": f"exit {rc}"}, "nums": {}, "info": info}
+    items = {f"spec:{c['key']}": c["verdict"] + (f" ({c['skip']})" if c.get("skip") else "") for c in r.get("checks", [])}
+    items[f"spec:{fams}:stop"] = r.get("stop")
+    items[f"spec:{fams}:band"] = score_band(r.get("score"))
+    fails = sum(c.get("verdict") == "fail" for c in r.get("checks", []))
+    info.update({"score": r.get("score"), "fails": fails})
+    return {"verdict": f"stop {r.get('stop')}, score {r.get('score')}, {fails} fail", "items": items, "nums": {}, "info": info}
+
+
+def t_attach(dev, p, d, a):
+    r = dev.k2("pd", "attach")
+    pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
+    caps = caps_of(pdos.data) if pdos.ok else []
+    same = a.get("ref_caps") is None or caps == a["ref_caps"]
+    word = "same caps" if same else "other caps"
+    return {"verdict": f"attach rc {r.rc}, {len(caps)} PDOs, {word}", "items": {"attach:result": r.get("result", f"rc {r.rc}"),
+            "attach:caps": word}, "nums": {}, "info": {"caps": caps_text(caps)}}
+
+
+def t_rescan(dev, p, d, a):
+    r = dev.k2("action", "pd-rescan")
+    dev.sleep(3)
+    pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
+    caps = caps_of(pdos.data) if pdos.ok else []
+    word = "same caps" if a.get("ref_caps") is None or caps == a["ref_caps"] else "other caps"
+    return {"verdict": f"rescan rc {r.rc}, {word}", "items": {"rescan:rc": r.rc, "rescan:caps": word}, "nums": {},
+            "info": {"caps": caps_text(caps)}}
+
+
+def t_reread(dev, p, d, a):
+    r = dev.k2("pd-reread", "--mask", p["mask"], timeout=40)
+    k = f"reread:{p['mask']}"
+    if not r.ok:
+        return {"verdict": f"refused: {r.err[:100]}", "items": {k + ":state": f"rc {r.rc}"}, "nums": {}, "info": {}}
+    pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 6)
+    caps = caps_of(pdos.data) if pdos.ok else []
+    items = {k + ":state": r.get("state"), k + ":answered": ",".join(r.get("answered") or []) or "none",
+             k + ":skipped": ",".join(r.get("skipped") or []) or "none",
+             k + ":caps": "same caps" if a.get("ref_caps") is None or caps == a["ref_caps"] else "other caps"}
+    return {"verdict": f"{r.get('state')}, answered {items[k + ':answered']}", "items": items, "nums": {},
+            "info": {"attach_failed": r.get("attach_failed"), "pdos_last": r.get("pdos_last")}}
+
+
+def _pd_request(dev, args, target, key):
+    r = dev.k2("pd", "request", *args)
+    if not r.ok and r.rc != 0:
+        return {"verdict": f"refused: {r.err[:100]}", "items": {key: f"refused rc {r.rc}"}, "nums": {}, "info": {}}
+    st = poll(dev, ("pd", "status"), lambda r: r.get("state") in ("ready", "failed", "idle") and r.get("result") != "none", 6)
+    dev.sleep(1.0)
+    mv = _vbus(dev)
+    back = _release_5v(dev)
+    reached = mv is not None and abs(mv - target) <= tol_mv(target)
+    word = "reached" if reached else f"{st.get('state')}/{st.get('result')} at {mv} mV"
+    items = {key: word, key + ":release": "5V" if back is not None and back <= VBUS_HI else f"{back} mV"}
+    nums = {key + ":err": (mv - target, 150)} if mv is not None else {}
+    return {"verdict": f"{word}, release {items[key + ':release']}", "items": items, "nums": nums,
+            "info": {"vbus_mv": mv, "after_mv": back, "pd": st.data}}
+
+
+def t_fixed(dev, p, d, a):
+    args = [p["pos"]] + (["--confirm"] if p["mv"] > 5000 else [])
+    return _pd_request(dev, args, p["mv"], f"pd:{p['pos']}")
+
+
+def t_apdo(dev, p, d, a):
+    args = [p["pos"], "--mv", p["mv"], "--ma", p["ma"]] + (["--confirm"] if p["mv"] > 5000 else [])
+    return _pd_request(dev, args, p["mv"], f"apdo:{p['pos']}")
+
+
+def t_fc(dev, p, d, a):
+    v = p["volts"]
+    if p["proto"] in ("qc2", "qc3") and v > QC_MAX_V:
+        return {"verdict": "skip: above the QC limit", "items": {}, "nums": {}, "info": {}}
+    key = f"fc:{p['proto']}" + (f":{v:g}" if p["proto"] != "qc3" else "")
+    r = dev.k2("fc", "trigger", p["proto"], "--volts", v, *(["--confirm"] if v > 5 else []))
+    if r.rc == 5:   # a refusal names its reason (PD contract, unsupported...): the reference decides whether it changed
+        word = "refused: " + r.err.replace("refused: ", "")[:60]
+        dev.k2("fc", "reset")
+        return {"verdict": word, "items": {key: word}, "nums": {}, "info": {}}
+    st = poll(dev, ("fc", "status"), lambda r: r.get("state") in ("active", "failed", "idle"), 12)
+    dev.sleep(1.0)
+    st2 = dev.k2("fc", "status")
+    mv = st2.get("vbus_mv") if st2.ok else None
+    target = round(v * 1000)
+    if st2.get("state") == "active":
+        word = "reached" if mv is not None and abs(mv - target) <= tol_mv(target) else f"active at {mv} mV"
+    else:
+        word = f"{st.get('state')}: {st.get('fail')}"
+    back = _release_5v(dev, ("fc", "reset"))
+    items = {key: word, key + ":release": "5V" if back is not None and back <= VBUS_HI else f"{back} mV"}
+    nums = {key + ":err": (mv - target, 300)} if word == "reached" else {}
+    return {"verdict": f"{word}, release {items[key + ':release']}", "items": items, "nums": nums,
+            "info": {"vbus_mv": mv, "after_mv": back}}
+
+
+def t_fc_scan(dev, p, d, a):
+    r = dev.k2("fc", "scan", "--confirm")
+    if not r.ok:
+        word = f"refused: {r.err[:60]}"
+        return {"verdict": word, "items": {"fcscan:start": word}, "nums": {}, "info": {}}
+    st = poll(dev, ("fc", "status"), lambda r: (r.get("scan") or {}).get("done") and not r["scan"].get("running"), 90, 1.0)
+    res = (st.get("scan") or {}).get("results", [])
+    items = {f"fcscan:{x['proto']}": x["outcome"] for x in res}
+    back = _release_5v(dev, ("fc", "reset"))
+    items["fcscan:release"] = "5V" if back is not None and back <= VBUS_HI else f"{back} mV"
+    acc = [x["proto"] for x in res if x["outcome"] == "accepted"]
+    return {"verdict": f"accepted {','.join(acc) or 'none'}", "items": items, "nums": {}, "info": {"results": res}}
+
+
+def t_cable(dev, p, d, a):
+    r = dev.k2("action", "emarker", timeout=30)
+    em = dev.k2("emarker")
+    found = bool(em.get("valid")) if em.ok else None
+    word = f"rc {r.rc}, " + ("e-marker read" if found else "no e-marker" if found is False else "no reply")
+    return {"verdict": word, "items": {"cable:action": r.rc, "cable:found": found}, "nums": {},
+            "info": {"vid": em.get("vid"), "stale": em.get("stale")}}
+
+
+def _readout(name, args, timeout=30):
+    def run(dev, p, d, a):
+        r = dev.k2(*args, timeout=timeout)
+        info = {}
+        if r.ok:
+            with open(os.path.join(d, f"{name}.json"), "w") as f:
+                json.dump(r.data, f, indent=1)
+            if name == "diagnose":
+                info = {"state": r.get("state"), "worst": r.get("worst"), "findings": len(r.get("findings") or [])}
+            elif name == "loop":
+                info = {k: r.get(k) for k in ("loop_max_ms", "svc_max_ms", "over_20ms", "worst_ms")}
+            elif name == "memory":
+                info = {k: r.get(k) for k in ("psp_now", "psp_low", "msp_low", "fs_free", "level")}
+        word = "ok" if r.ok else f"rc {r.rc}: {r.err[:60]}"
+        return {"verdict": word, "items": {f"read:{name}": "ok" if r.ok else f"rc {r.rc}"}, "nums": {}, "info": info}
+    return run
+
+
+def t_blackbox(dev, p, d, a):
+    st = dev.k2("blackbox", "status")
+    caps = dev.k2("blackbox", "captures")
+    rc = dev.tool("pd_trace.py", ["dump", "--jsonl", os.path.join(d, "blackbox.jsonl")], 120, os.path.join(d, "pd_trace.log"))
+    try:
+        with open(os.path.join(d, "blackbox.jsonl")) as f:
+            events = sum(1 for _ in f)
+    except OSError:
+        events = None
+    items = {"read:blackbox-status": "ok" if st.ok else f"rc {st.rc}", "read:blackbox-captures": "ok" if caps.ok else f"rc {caps.rc}",
+             "read:blackbox-dump": "ok" if rc == 0 else f"rc {rc}"}
+    return {"verdict": f"dump rc {rc}, {events} events", "items": items, "nums": {},
+            "info": {"used": st.get("used"), "events": events}}
+
+
+def t_transcap(dev, p, d, a):
+    arm = dev.k2("transcap", "arm")
+    dev.sleep(0.5)
+    trig = dev.k2("transcap", "trigger")
+    st = poll(dev, ("transcap", "status"), lambda r: r.get("state") in ("frozen", "off"), 4)
+    dis = dev.k2("transcap", "disarm")
+    end = dev.k2("transcap", "status")
+    word = f"{arm.get('result', f'rc {arm.rc}')} -> {st.get('state')} -> {end.get('state')}"
+    items = {"transcap:arm": arm.get("result", f"rc {arm.rc}"), "transcap:frozen": st.get("state"),
+             "transcap:disarm": "ok" if dis.rc == 0 else f"rc {dis.rc}", "transcap:end": end.get("state")}
+    return {"verdict": word, "items": items, "nums": {}, "info": {"samples": st.get("samples"), "trigger_rc": trig.rc}}
+
+
+RUNNERS = {
+    "ct-light": t_ct, "ct-medium": t_ct, "ct-deep": t_ct, "pdspec-subset": t_spec, "pdspec-full": t_spec,
+    "pd-attach": t_attach, "pd-rescan": t_rescan, "pd-reread": t_reread, "pd-fixed": t_fixed, "pd-apdo": t_apdo,
+    "fc-trigger": t_fc, "fc-scan": t_fc_scan, "cable-read": t_cable, "read-diagnose": _readout("diagnose", ("diagnose",)),
+    "read-memory": _readout("memory", ("memory",)), "read-loop": _readout("loop", ("debug", "loop")),
+    "read-blackbox": t_blackbox, "transcap": t_transcap, "read-identity": _readout("identity", ("identity",)),
+}
+
+
+# ---- the independence verdict ----
+
+def compare(records):
+    """Each item of each test against its first run (the reference). Returns {"diffs": [...], "per_kind": {...},
+    "suspects": [...]} where a suspect is an item whose differing runs all followed a predecessor kind that none of its
+    matching runs followed."""
+    ref, diffs, per_item = {}, [], {}
+    per_kind = {}
+    for r in records:
+        k = r["kind"]
+        pk = per_kind.setdefault(k, {"runs": 0, "compared": 0, "differ": 0, "by_pred": {}})
+        pk["runs"] += 1
+        bp = pk["by_pred"].setdefault(r.get("predecessor") or "start", {"runs": 0, "differ": 0})
+        bp["runs"] += 1
+        changed, compared = [], False
+        for key, val in (r.get("items") or {}).items():
+            if key not in ref:
+                ref[key] = (val, r["i"], None)
+                per_item.setdefault(key, {"same": set(), "differ": set()})
+                continue
+            compared = True
+            if val != ref[key][0]:
+                changed.append({"item": key, "ref": ref[key][0], "ref_test": ref[key][1], "now": val})
+                per_item[key]["differ"].add(r.get("predecessor") or "start")
+            else:
+                per_item[key]["same"].add(r.get("predecessor") or "start")
+        for key, (val, tol) in (r.get("nums") or {}).items():
+            if key not in ref:
+                ref[key] = (val, r["i"], tol)
+                per_item.setdefault(key, {"same": set(), "differ": set()})
+                continue
+            compared = True
+            if abs(val - ref[key][0]) > tol:
+                changed.append({"item": key, "ref": ref[key][0], "ref_test": ref[key][1], "now": val, "tol": tol})
+                per_item[key]["differ"].add(r.get("predecessor") or "start")
+            else:
+                per_item[key]["same"].add(r.get("predecessor") or "start")
+        if compared:
+            pk["compared"] += 1
+        if changed:
+            pk["differ"] += 1
+            bp["differ"] += 1
+            for c in changed:
+                diffs.append({"i": r["i"], "kind": k, "predecessor": r.get("predecessor") or "start", **c})
+    suspects = []
+    for key, s in per_item.items():
+        only = s["differ"] - s["same"]
+        if s["differ"] and only == s["differ"]:
+            suspects.append({"item": key, "predecessors": sorted(only), "matching_after": sorted(s["same"])})
+    return {"diffs": diffs, "per_kind": per_kind, "suspects": sorted(suspects, key=lambda x: x["item"])}
+
+
+def summary_md(head, records):
+    """summary.md from the header facts and the JSONL records."""
+    tests = [r for r in records if r.get("type") == "test"]
+    bases = [r for r in records if r.get("type") == "baseline0"]
+    cmp_ = compare(tests)
+    out = [f"# Mixed soak {head.get('started', '')}", "",
+           f"- firmware {head.get('fw')}, seed {head.get('seed')}, charger caps {head.get('caps')}",
+           f"- tests run {len(tests)} of {head.get('planned')}; ended: {head.get('ended', 'unknown')}",
+           f"- command: `{head.get('command', '')}`", ""]
+    reboots = [r for r in tests if (r.get("baseline") or {}).get("reboot")]
+    out += ["## Reboots", ""] + ([f"- after test {r['i']} {r['kind']} ({params_text(r['params'])}): {r['baseline']['reboot']}"
+                                  for r in reboots] or ["none"]) + [""]
+    out += ["## Baseline failures (state a test left behind)", ""]
+    bad = [r for r in bases + tests if (r.get("baseline") or {}).get("failed")]
+    if bad:
+        out += ["| after test | kind | params | failed checks | values | recovered |", "|---|---|---|---|---|---|"]
+        for r in bad:
+            b = r["baseline"]
+            vals = "; ".join(f"{k}={b['checks'][k]['value']}" for k in b["failed"])
+            out.append(f"| {r.get('i', 0)} | {r.get('kind', 'start')} | {params_text(r.get('params', {}))} | {', '.join(b['failed'])} "
+                       f"| {vals} | {b.get('recovered', '-')} |")
+    else:
+        out.append("none")
+    woke = [r for r in tests if (r.get("baseline") or {}).get("woke")]
+    out += ["", f"Cold charger woken by the baseline after: " + (", ".join(sorted({r['kind'] for r in woke})) or "none")
+            + " (observed, not a failure: the K2 idles without Rd)", ""]
+    out += ["## Independence", "", "| kind | runs | compared | differ | runs (differ) by predecessor |", "|---|---|---|---|---|"]
+    for k, s in sorted(cmp_["per_kind"].items()):
+        bp = ", ".join(f"{p} {v['runs']}({v['differ']})" for p, v in sorted(s["by_pred"].items()))
+        out.append(f"| {k} | {s['runs']} | {s['compared']} | {s['differ']} | {bp} |")
+    once = sorted(k for k, s in cmp_["per_kind"].items() if not s["compared"])
+    out += ["", "Ran once or nothing to compare (not proven independent): " + (", ".join(once) or "none"), ""]
+    out += ["### Differences from the reference run, by predecessor", ""]
+    if cmp_["diffs"]:
+        byp = {}
+        for x in cmp_["diffs"]:
+            byp.setdefault(x["predecessor"], []).append(x)
+        for p in sorted(byp):
+            out.append(f"- after **{p}**:")
+            for x in byp[p]:
+                out.append(f"  - test {x['i']} {x['kind']}: `{x['item']}` {x['ref']} (test {x['ref_test']}) -> {x['now']}")
+    else:
+        out.append("none")
+    out += ["", "### Items whose changes follow one predecessor kind only", ""]
+    out += [f"- `{s['item']}`: differs after {', '.join(s['predecessors'])}; matches after {', '.join(s['matching_after']) or 'nothing'}"
+            for s in cmp_["suspects"]] or ["none"]
+    out += ["", "## Resources", ""]
+    lows = [(r["i"], r["kind"], (r.get("baseline") or {}).get("numbers", {}).get("psp_low")) for r in tests]
+    lows = [x for x in lows if x[2] is not None]
+    if lows:
+        drops, prev = [], None
+        for i, k, v in lows:
+            if prev is not None and v < prev:
+                drops.append(f"{prev} -> {v} B after test {i} {k}")
+            prev = v
+        out.append(f"- stack low-water: {lows[0][2]} B at the first baseline, {min(x[2] for x in lows)} B lowest; drops: "
+                   + ("; ".join(drops) or "none"))
+    loops = sorted(((r.get("baseline") or {}).get("numbers", {}).get("loop_max_ms") or 0, r["i"], r["kind"]) for r in tests)[-5:]
+    out.append("- longest main-loop gap per test (debug loop, reset per baseline), top 5: "
+               + (", ".join(f"{ms} ms in test {i} {k}" for ms, i, k in reversed(loops)) or "none"))
+    badlog = [r for r in tests if r.get("bad_log")]
+    out += ["", "## Log lines with fault words", ""] + ([f"- test {r['i']} {r['kind']}: {r['bad_log'][0]}" for r in badlog] or ["none"])
+    out += ["", "## Tests", "", "| # | kind | params | predecessor | s | verdict | baseline |", "|---|---|---|---|---|---|---|"]
+    for r in tests:
+        b = r.get("baseline") or {}
+        out.append(f"| {r['i']} | {r['kind']} | {params_text(r['params'])} | {r.get('predecessor')} | {r.get('duration_s')} "
+                   f"| {r.get('verdict')} | {'ok' if b.get('ok') else ','.join(b.get('failed', [])) or '-'} |")
+    return "\n".join(out) + "\n"
+
+
+# ---- the session ----
+
+class Session:
+    def __init__(self, dev, a, out):
+        self.dev, self.a, self.out = dev, a, out
+        self.jsonl = os.path.join(out, "mixsoak.jsonl")
+        self.rec = None
+        self.stop_reason = None
+
+    def log_lines(self):
+        try:
+            with open(os.path.join(self.out, "stream", "log.jsonl")) as f:
+                return f.readlines()
+        except OSError:
+            return []
+
+    def write(self, obj):
+        with open(self.jsonl, "a") as f:
+            f.write(json.dumps(obj, default=str) + "\n")
+
+    def start_recorder(self):
+        if self.a.no_record:
+            return
+        self.rec = subprocess.Popen([PY, os.path.join(ROOT, "tools", "k2_stream.py"), "record", "--out",
+                                     os.path.join(self.out, "stream"), "--kinds", "log,run", "--quiet"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, cwd=ROOT)
+        time.sleep(2.5)
+
+    def stop_recorder(self):
+        if self.rec:
+            self.rec.send_signal(signal.SIGTERM)
+            try:
+                self.rec.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.rec.kill()
+
+    def cleanup(self):
+        """Leave the K2 idle: end a PD Spec run, stop, then release; the VBUS after."""
+        d = self.dev
+        for args in (("pd-spec", "stop"), ("stop",), ("pd", "release")):
+            d.k2(*args)
+        d.sleep(1.5)
+        return _vbus(d)
+
+    def run(self, plan, base, head):
+        a, dev = self.a, self.dev
+        t_end = dev.clock() + a.hours * 3600 if a.hours else None
+        pred = "start"
+        for t in plan:
+            if t_end is not None and dev.clock() >= t_end:
+                self.stop_reason = "time budget reached"
+                break
+            d = os.path.join(self.out, "tests", f"{t['i']:03d}-{t['kind']}")
+            os.makedirs(d, exist_ok=True)
+            n0 = len(self.log_lines())
+            t0 = dev.clock()
+            try:
+                res = RUNNERS[t["kind"]](dev, t["params"], d, {"ref_caps": base.ref_caps})
+            except DeviceAway:
+                raise
+            except Exception as e:   # a tool bug must not end a long soak: record it as the verdict
+                res = {"verdict": f"tool error: {type(e).__name__}: {e}", "items": {f"{t['kind']}:tool": "error"}, "nums": {},
+                       "info": {}}
+            dur = round(dev.clock() - t0, 1)
+            b = base.check()
+            lines = self.log_lines()[n0:]
+            bad = [json.loads(x).get("text", "")[:160] for x in lines if any(w in x for w in BAD_WORDS)]
+            rec = {"type": "test", "i": t["i"], "kind": t["kind"], "params": t["params"], "predecessor": pred,
+                   "duration_s": dur, "verdict": res["verdict"], "items": res["items"],
+                   "nums": {k: list(v) for k, v in res["nums"].items()}, "info": res["info"], "baseline": b,
+                   "log_lines": [n0, n0 + len(lines)], "bad_log": bad}
+            self.write(rec)
+            flag = "ok" if b["ok"] else "BASELINE " + ",".join(b["failed"]) + (" (recovered)" if b.get("recovered") else "")
+            print(f"{t['i']:4d} {t['kind']:<14} {dur:6.1f}s  {res['verdict'][:70]}  | {flag}", flush=True)
+            pred = t["kind"]
+            if b.get("reboot") and not a.keep_going:
+                self.stop_reason = f"reboot after test {t['i']} {t['kind']}: {b['reboot']}"
+                print("REBOOT: stopping; investigate " + d, flush=True)
+                break
+            if (b["checks"].get("inline") or {}).get("ok") is False:
+                self.stop_reason = f"inline after test {t['i']}: something is on the bottom port"
+                break
+        else:
+            self.stop_reason = "plan done"
+
+
+def read_records(path):
+    out = []
+    try:
+        with open(path) as f:
+            for line in f:
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def write_summary(out):
+    recs = read_records(os.path.join(out, "mixsoak.jsonl"))
+    head = next((r for r in recs if r.get("type") == "head"), {})
+    end = next((r for r in reversed(recs) if r.get("type") == "end"), {})
+    head = {**head, "ended": end.get("reason", "unknown (no end record)")}
+    with open(os.path.join(out, "summary.md"), "w") as f:
+        f.write(summary_md(head, recs))
+    return os.path.join(out, "summary.md")
+
+
+def parse_args(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=__doc__.split("\n", 2)[2])
+    if argv and argv[0] == "report":
+        rp = argparse.ArgumentParser(prog="k2_mixsoak.py report")
+        rp.add_argument("dir")
+        a = rp.parse_args(argv[1:])
+        a.report = True
+        return a
+    ap.add_argument("--out", required=True, help="output directory (absolute path, e.g. <main checkout>/runs/mixsoak-1)")
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--hours", type=float, help="run for this long (the plan is sized from per-kind estimates)")
+    g.add_argument("--count", type=int, help="run this many tests")
+    ap.add_argument("--seed", type=int, default=None, help="random seed (printed; the same seed and charger replay the plan)")
+    ap.add_argument("--long", action="store_true", help="add the Deep charger test and the full PD Spec run")
+    ap.add_argument("--kinds", help="only these kinds (comma list): " + ",".join(KINDS))
+    ap.add_argument("--exclude", default="", help="leave these kinds out (comma list)")
+    ap.add_argument("--keep-going", action="store_true", help="do not stop at a reboot")
+    ap.add_argument("--no-record", action="store_true", help="do not start the session's k2_stream recorder")
+    ap.add_argument("--plan-only", action="store_true", help="read the caps, print the plan, run nothing")
+    a = ap.parse_args(argv)
+    a.report = False
+    if not os.path.isabs(a.out):
+        ap.error("--out must be an absolute path (worktrees are removed after merge; use the main checkout's runs/)")
+    bad = [k for k in (a.kinds.split(",") if a.kinds else []) + [x for x in a.exclude.split(",") if x] if k not in KINDS]
+    if bad:
+        ap.error("unknown kind(s): " + ",".join(bad))
+    return a
+
+
+def main(argv=None, dev=None):
+    argv = sys.argv[1:] if argv is None else argv
+    a = parse_args(argv)
+    if a.report:
+        print(write_summary(a.dir))
+        return 0
+    dev = dev or Device()
+    os.makedirs(a.out, exist_ok=True)
+    ping = dev.k2("ping")
+    if not ping.ok:
+        print(f"no K2 answering ping: {ping.err}", file=sys.stderr)
+        return 2
+    s = Session(dev, a, a.out)
+    seed = a.seed if a.seed is not None else random.randrange(1 << 30)
+    base = Baseline(dev)
+
+    def on_term(signum, frame):
+        raise KeyboardInterrupt
+    old = signal.signal(signal.SIGTERM, on_term)
+    if not a.plan_only:
+        s.start_recorder()
+    try:
+        b0 = base.check()
+        caps = base.ref_caps or []
+        plan, skip = make_plan(seed, caps, a.count, a.hours, a.long, a.kinds.split(",") if a.kinds else None,
+                               [x for x in a.exclude.split(",") if x])
+        text = plan_text(plan, seed, caps, skip)
+        print(f"# mixsoak fw {ping.get('version')}\n{text}", flush=True)
+        with open(os.path.join(a.out, "plan.txt"), "w") as f:
+            f.write(f"fw {ping.get('version')}\n{text}\n")
+        if a.plan_only:
+            return 0
+        s.write({"type": "head", "started": time.strftime("%Y-%m-%d %H:%M"), "fw": ping.get("version"), "seed": seed,
+                 "caps": caps_text(caps), "planned": len(plan), "skipped_kinds": skip, "command": " ".join(["k2_mixsoak.py"] + argv)})
+        s.write({"type": "baseline0", "i": 0, "kind": "start", "params": {}, "baseline": b0})
+        print(f"   0 baseline        {'ok' if b0['ok'] else 'FAILED ' + ','.join(b0['failed'])}", flush=True)
+        if (b0["checks"].get("inline") or {}).get("ok") is False:
+            s.stop_reason = "inline at the start: something is on the bottom port"
+        elif not caps:
+            s.stop_reason = "no caps read from the charger"
+        else:
+            s.run(plan, base, {})
+    except KeyboardInterrupt:
+        s.stop_reason = "interrupted"
+        print("\ninterrupted: stopping the K2", flush=True)
+    except DeviceAway as e:
+        s.stop_reason = f"K2 not reachable from the host: {e}"
+    finally:
+        signal.signal(signal.SIGTERM, old)
+        if not a.plan_only:
+            try:
+                vbus = s.cleanup()
+            except DeviceAway:
+                vbus = None
+            s.stop_recorder()
+            s.write({"type": "end", "reason": s.stop_reason, "vbus_after_mv": vbus})
+            print(f"end: {s.stop_reason}; VBUS {vbus} mV; summary {write_summary(a.out)}", flush=True)
+    return 0 if s.stop_reason in ("plan done", "time budget reached") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
