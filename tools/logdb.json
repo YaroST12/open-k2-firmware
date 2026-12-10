@@ -964,6 +964,7 @@
   "967": "[FC] start %s %dmV confirmed=%d -> %s (own PD session kept)\n",
   "968": "[FC] scan start confirmed=%d -> %s (own PD session kept)\n",
   "969": "[FC] PD exit stopped\n",
-  "970": "[FC] PD exit: the held request refused -> %s\n"
+  "970": "[FC] PD exit: the held request refused -> %s\n",
+  "971": "[FC] PD exit over: Rd off, line passive\n"
  }
 }

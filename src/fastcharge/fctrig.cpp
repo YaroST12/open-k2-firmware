@@ -227,13 +227,13 @@ bool ufcs_session_open(ufcs::Handshake& hs) {
 }
 
 // The module's state (the engine, the scanner and the prober are placement-free objects of their own below). The PD exit
-// (k2/fastcharge/pd_exit.hpp) holds the request until the handshake may go; `silent` = its PD-silent Rd is on the line for the session
-// it started, until exit_release().
+// (k2/fastcharge/pd_exit.hpp) holds the request until the handshake may go. `owned` = the exit took the line from the K2's own PD
+// session (from its detach until exit_release()); `silent` = its PD-silent Rd is on the line.
 struct Glue {
     fc::PdExit exit;
     Fail refused = Fail::None;   // why the last start / scan was refused (shown by status() while Idle)
     State last_state = State::Idle;
-    bool silent = false, probe_was_running = false;
+    bool owned = false, silent = false, probe_was_running = false;
     bool exit_scan = false, exit_confirmed = false;
     Proto exit_proto = Proto::Qc2;
     int exit_mv = 0, exit_scp_ma = 0, exit_ufcs_ma = 0;
@@ -413,33 +413,20 @@ void exit_begin(bool scan, Proto p, int mv, bool confirmed, int scp_ma, int ufcs
     g_st.exit_scan = scan; g_st.exit_proto = p; g_st.exit_mv = mv; g_st.exit_confirmed = confirmed;
     g_st.exit_scp_ma = scp_ma; g_st.exit_ufcs_ma = ufcs_ma;
     g_st.refused = Fail::None;
+    g_st.owned = true;
     fusb302::unit_detach();
     g_st.exit.begin(systick::millis());
     K2LOG("[FC] PD exit: the K2's own PD session, Rd off until VBUS is dark (VBUS %d mV)\n", g_env.vbus_mv());
 }
 
-// Nothing was triggered (stopped inside the exit, VBUS never went dark): the K2's own PD session comes back as `pd attach` presents it.
-// After the PD-silent attach the charger test's Legacy end does it: the PD policy back and a CC cycle, so the source announces again.
-void exit_restore() {
-    if (link::inline_now() == link::Reason::DataDevice) { g_st.silent = false; return; }   // an inline K2 never presents Rd on its own
-    if (g_st.silent) {
-        g_st.silent = false;
-        fusb302::legacy_only(false);
-        fusb302::rescan();
-    } else {
-        fusb302::unit_attach(false);
-    }
-    K2LOG("[FC] PD exit: the K2's own PD session back\n");
-}
-
-// The session the exit started is over (or never started): its PD-silent Rd goes and the line is passive, as the charger test leaves
-// it (the source goes dark; the next tool wakes it).
+// Every end of a session the exit started (stop or reset inside the exit, a refusal, the trigger or scan over): the line goes
+// passive, as the charger test ends it. Rd off and the charger dark; the next tool wakes it.
 void exit_release() {
-    if (!g_st.silent) return;
-    g_st.silent = false;
+    if (!g_st.owned) return;
+    g_st.owned = g_st.silent = false;
     fusb302::legacy_only(false);
     fusb302::rd_for_run(false);
-    K2LOG("[FC] PD exit over: PD-silent Rd off, line passive\n");
+    K2LOG("[FC] PD exit over: Rd off, line passive\n");
 }
 
 void exit_poll() {
@@ -466,7 +453,7 @@ void exit_poll() {
     case fc::PdExit::Step::NotDark:
         K2LOG("[FC] PD exit refused: VBUS stayed up after the K2's detach (%d mV): another source or sink feeds it\n", vbus);
         g_st.refused = Fail::Inline;
-        exit_restore();
+        exit_release();
         return;
     case fc::PdExit::Step::NoVbus:
         K2LOG("[FC] PD exit: no vSafe5V after the PD-silent attach (%d mV)\n", vbus);
@@ -524,7 +511,7 @@ bool pd_exit_active() { return g_st.exit.active(); }
 Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline, int scp_ma, int ufcs_ma) {
     if (g_scanner.running() || g_st.exit.active() || dpsniff::armed() || g_prober.running() || svooc_trig::running())
         return Fail::Busy;   // the edge sniffer is passive and keeps the lines; the SuperVOOC trigger drives D-
-    if (!allow_inline && !g_st.silent && own_pd_session()) {   // the K2's own PD session: leave it first, then the handshake
+    if (!allow_inline && !g_st.owned && own_pd_session()) {   // the K2's own PD session: leave it first, then the handshake
         const Fail pre = g_engine.precheck(p, target_mv, confirmed);
         if (pre == Fail::None) { exit_begin(false, p, target_mv, confirmed, scp_ma, ufcs_ma); return Fail::None; }
         K2LOG("[FC] start %s %dmV confirmed=%d -> %s (own PD session kept)\n", fc::name(p), target_mv, confirmed ? 1 : 0, fc::name(pre));
@@ -563,7 +550,7 @@ Fail set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) {
 
 Fail scan_start(bool confirmed, bool allow_inline) {
     if (g_st.exit.active() || dpsniff::armed() || g_prober.running() || svooc_trig::running()) return Fail::Busy;
-    if (!allow_inline && !g_st.silent && own_pd_session()) {   // the K2's own PD session: leave it first, then the scan
+    if (!allow_inline && !g_st.owned && own_pd_session()) {   // the K2's own PD session: leave it first, then the scan
         Fail pre = g_scanner.precheck(confirmed);
         if (pre == Fail::None && (g_engine.state() == State::Negotiating || g_engine.state() == State::Active)) pre = Fail::Busy;
         if (pre == Fail::None) { exit_begin(true, Proto::Qc2, 0, confirmed, 0, 0); return Fail::None; }
@@ -624,10 +611,10 @@ bool ufcs_exiting() { return g_engine.exiting(); }
 void stop() {
     svooc_trig::stop();   // first: stop answering and let D- go
     g_st.refused = Fail::None;
-    if (g_st.exit.active()) {   // stopped inside the PD exit: nothing was triggered, the line goes back now
+    if (g_st.exit.active()) {   // stopped inside the PD exit: nothing was triggered, the line goes passive now
         g_st.exit.end();
         K2LOG("[FC] PD exit stopped\n");
-        exit_restore();
+        exit_release();
     }
     g_prober.stop();
     g_scanner.abort();
@@ -655,7 +642,7 @@ void poll() {
                      fc::name(res[g_st.logged_results].outcome), res[g_st.logged_results].mv);
     }
     // The session the PD exit started is over (the scan done, the trigger stopped or failed, the lines released): its Rd goes.
-    if (g_st.silent && !g_st.exit.active() && !g_scanner.running() && g_engine.state() != State::Negotiating &&
+    if (g_st.owned && !g_st.exit.active() && !g_scanner.running() && g_engine.state() != State::Negotiating &&
         g_engine.state() != State::Active && !g_engine.held() && !g_engine.exiting() && !dpdm::reset_busy())
         exit_release();
     if (g_engine.state() != g_st.last_state) {
