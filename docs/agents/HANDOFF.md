@@ -83,6 +83,32 @@ Reads up to 0x08100000 are proven by complete full backups; whether the bootload
    session on the FH22 left its UFCS 11 V cap at 1820 mA instead of 4000 mA until a power cycle (2026-12-08).
 8. **Commits**: `<type>(<scope>): <summary>`, sections Summary / Rationale / Key Changes, explicit `git add`.
 
+## Headless dashboard QA on a real K2
+
+Two ways to run `tools/web/k2.html` in headless Chrome against the K2.
+
+**Relay (the QA path).** `tools/k2_web_relay.py` holds the K2 (the device lock, for the whole session) and passes the page's
+frames over HTTP; `?relay` in the page URL selects it. `tools/web_qa_real.mjs` starts the relay, runs the checks (connect, Home,
+Charger library list / card / idle / rename, results page, Settings) and writes a screenshot per check and `verdict.json`:
+
+    python3 tools/k2_stream.py record --out runs/<run>/stream --kinds log,run   # first: it needs the lock for a moment to start
+    node tools/web_qa_real.mjs --runs runs/<run>/web --idle 60
+
+The rename check renames the open card through the relay's `/relay/cmd` (k2_remote cannot run while the relay holds the
+lock) and names it back; a card without a given name is skipped unless `--rename-any`. Card reads are counted from the
+relay's per-command frame counts (`/relay/stats`). `--fake` puts `tools/k2_fake_wire.py` behind the relay (no K2; the node
+test does this). For manual use: `python3 tools/k2_web_relay.py`, then open `http://127.0.0.1:8766/?relay`.
+
+**WebHID with a saved grant.** Headless Chrome has no device chooser (`requestDevice` never answers, and CDP
+`DeviceAccess` does not see the HID chooser; Chrome 158), but it returns a grant saved in the profile through
+`navigator.hid.getDevices()`, and the page opens such a device by itself. Checked 2026-12-10 on Chrome 158 with a
+non-K2 HID device (listed, never opened); not yet run with the K2. Steps:
+1. `make web`, then `google-chrome --user-data-dir=$HOME/.cache/k2-webhid http://localhost:8765/k2.html`, press Connect,
+   pick the K2, close Chrome. The grant belongs to that exact origin (host and port).
+2. `google-chrome --headless=new --user-data-dir=$HOME/.cache/k2-webhid --remote-debugging-port=0 http://localhost:8765/k2.html`.
+The grant persists because the K2 reports a serial number. Pressing Disconnect in that profile forgets the K2 (repeat step 1).
+No frame counts on this path; use the relay for the library checks.
+
 ## Verified on hardware vs not
 
 Verified: PD trigger (fixed) and PPS on a lone charger; Identify on a Pixel; e-marker read and save; Black Box
