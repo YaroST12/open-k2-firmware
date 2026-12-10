@@ -180,6 +180,25 @@ static void test_retests_keep_run_counts() {
     CHECK_EQ(runs, 200u);
 }
 
+// The remote reads a card in 48 B chunks, one get per chunk: a repeat get of the same card reads only the pack file it is in
+// (packstore's memo; the card store keeps its packstore across calls), the first walks the files before it.
+static void test_repeat_card_get_reads_one_file() {
+    Vol vol;
+    for (unsigned i = 1; i <= 40; ++i) { rc::Card c = card(0x1000 + i); CHECK_EQ(int(vol.put(c)), int(rc::Err::Ok)); vol.idle(); }
+    vol.reboot();
+    Store& s = *vol.s;
+    CHECK_EQ(s.count(), 40u);   // the index is built
+    rc::Card first, again;
+    const uint64_t r0 = vol.disk.read_bytes;
+    CHECK_EQ(s.get(40, first), 1);
+    const uint64_t r1 = vol.disk.read_bytes;
+    CHECK_EQ(s.get(40, again), 1);
+    const uint64_t r2 = vol.disk.read_bytes;
+    CHECK_EQ(first == again, 1);
+    std::printf("card 40 of 40: first get %llu B read, repeat %llu B\n", (unsigned long long)(r1 - r0), (unsigned long long)(r2 - r1));
+    CHECK_COND((r2 - r1) * 4 < r1 - r0);
+}
+
 // 40 cards (the target), then up to the capacity and beyond: the oldest makes room.
 static void test_forty_cards_and_capacity() {
     Vol vol;
@@ -1990,6 +2009,7 @@ static void test_listed_epr_list_saved(std::uint32_t sid) {
 }
 
 int main() {
+    test_repeat_card_get_reads_one_file();
     test_listed_epr_list_saved(7);
     test_listed_epr_list_saved(0);
     test_epr_list_saved_whole(7);
