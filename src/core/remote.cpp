@@ -1559,8 +1559,10 @@ bool Remote::lines_locked() { return fctrig::svooc_running(); }
 
 #if K2_OPPO_PROBE
 bool Remote::ports_busy() { return ui_.ports_busy() || fusb302::listen_active() || fusb302::oppo_running(); }
+bool Remote::timing_busy() { return ui_.pd_timing_busy() || fusb302::listen_active() || fusb302::oppo_running(); }
 #else
 bool Remote::ports_busy() { return ui_.ports_busy() || fusb302::listen_active(); }
+bool Remote::timing_busy() { return ui_.pd_timing_busy() || fusb302::listen_active(); }
 #endif
 
 // Listen attach (k2::fusb302::listen_start): detach first, then Rd on, Auto-CRC off, nothing transmitted. flags bit 0 = no detach. The driver adds its own owners

@@ -792,6 +792,44 @@ static void test_store_cards_writes_refused_while_busy() {
     check_header(r, 0x62, 71, Status::Ok, 2);
 }
 
+// While a PD timing run owns the link the flash store's reads answer Busy before the backend sees them (one card chunk held the
+// K2's loop 15-42 ms and spoiled PD Spec's Accept times); RAM reads stay open, the writes keep their own shapes, and an FC
+// release alone (ports busy, no timing run) refuses nothing new.
+static void test_store_reads_wait_for_a_timing_run() {
+    static_assert(store_read(Cmd::Cards, std::array<uint8_t, 1>{kCardsSteps}) && !store_read(Cmd::Cards, std::array<uint8_t, 1>{kCardsRename}));
+    static_assert(store_read(Cmd::PdSpec, std::array<uint8_t, 1>{kPdSpecSaved}) && !store_read(Cmd::PdSpec, std::array<uint8_t, 1>{kPdSpecRead}));
+    static_assert(!store_read(Cmd::BlackBox, std::array<uint8_t, 1>{0}) && !store_read(Cmd::Cards, std::span<const uint8_t>{}));
+    auto request = [](uint8_t cmd, uint8_t seq, const std::vector<uint8_t>& payload) {
+        std::vector<uint8_t> v = {kReqMagic0, kReqMagic1, cmd, seq, static_cast<uint8_t>(payload.size())};
+        v.insert(v.end(), payload.begin(), payload.end());
+        v.resize(kFrameSize, 0);
+        return v;
+    };
+    Fake f; Frame r;
+    f.timing_busy_value = f.ports_busy_value = true;
+    const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> reads = {
+        {0x62, {0}}, {0x62, {1, 1, 0, 0}}, {0x62, {5, 1, 0, 0}}, {0x62, {7, 1, 0, 0}}, {0x62, {6, 1, 0}}, {0x62, {9, 1, 0}},
+        {0x61, {0}}, {0x61, {1, 1, 0}}, {0x60, {0}}, {0x5A, {4, 0, 0, 0, 0}}, {0x5A, {5, 0, 0}}, {0x58, {6}}};
+    uint8_t seq = 1;
+    for (const auto& [cmd, p] : reads) {
+        f.calls = 0; f.store_calls = 0;
+        CHECK_EQ(run(f, request(cmd, seq, p), r), 1);
+        check_header(r, cmd, seq, Status::Busy, 0);
+        CHECK_EQ(f.calls + f.store_calls, 0);
+        seq++;
+    }
+    CHECK_EQ(run(f, request(0x62, seq, {2, 1, 0, 'A'}), r), 1);   // a rename keeps Ok + [kCardsErrBusy]
+    check_header(r, 0x62, seq++, Status::Ok, 1);
+    CHECK_EQ(int(r[kRspHeader]), int(k2::remote::kCardsErrBusy));
+    CHECK_EQ(run(f, request(0x5A, seq, {0}), r), 1);               // PD Spec status (RAM) stays open
+    CHECK_EQ(r[4], uint8_t(Status::Ok)); seq++;
+    f.timing_busy_value = false;                                      // an FC release: ports busy, no timing run
+    f.calls = 0;
+    CHECK_EQ(run(f, request(0x62, seq, {1, 1, 0, 0}), r), 1);
+    check_header(r, 0x62, seq, Status::Ok, 2);
+    CHECK_EQ(f.calls, 1);
+}
+
 static void test_emlib() {
     Fake f; Frame r;
     // Each op reaches the backend with its whole payload; the response is the backend's bytes.
@@ -4409,6 +4447,7 @@ int main() {
     test_emlib();
     test_emlib_writes_refused_while_busy();
     test_store_cards_writes_refused_while_busy();
+    test_store_reads_wait_for_a_timing_run();
     test_store_read_log();
     test_cards();
     test_twin_dispatch();

@@ -1631,7 +1631,7 @@ var K2Proto = (function () {
     for (;;) {
       var p;
       try { p = (await this.link.call(CMD.CARDS, [7, no & 255, (no >> 8) & 255, k])).payload; }
-      catch (e) { if (e instanceof RemoteError) return k === 0 ? null : new Uint8Array(raw); throw e; }
+      catch (e) { if (e instanceof RemoteError && e.status !== STATUS.BUSY) return k === 0 ? null : new Uint8Array(raw); throw e; }
       need(p, 1, "cards deep");
       if (p[0]) return k === 0 ? null : new Uint8Array(raw);
       need(p, 2, "cards deep");
@@ -1703,7 +1703,7 @@ var K2Proto = (function () {
   K2Remote.prototype.cardsIdent = async function (no) {
     var p;
     try { p = (await this.link.call(CMD.CARDS, [9, no & 255, (no >> 8) & 255])).payload; }
-    catch (e) { if (e instanceof RemoteError) return null; throw e; }
+    catch (e) { if (e instanceof RemoteError && e.status !== STATUS.BUSY) return null; throw e; }
     if (!p.length || p[0]) return null;
     return decodeIdent(p.subarray ? p.subarray(1) : p.slice(1));
   };
@@ -1711,7 +1711,7 @@ var K2Proto = (function () {
   K2Remote.prototype.cardsProv = async function (no, part) {
     var p;
     try { p = (await this.link.call(CMD.CARDS, [8, no & 255, (no >> 8) & 255, part ? 1 : 0])).payload; }
-    catch (e) { if (e instanceof RemoteError) return null; throw e; }
+    catch (e) { if (e instanceof RemoteError && e.status !== STATUS.BUSY) return null; throw e; }
     if (!p.length || p[0]) return null;
     return decodeProv(p.subarray ? p.subarray(1) : p.slice(1));
   };

@@ -412,11 +412,13 @@ class RemoteError(RuntimeError):
             elif cmd == CMD_PD_REQUEST and len(payload) > 1 and 0 < payload[1] < len(BUSY_WHYS):
                 text += f" ({BUSY_WHYS[payload[1]]})"
         if cmd == CMD_EM_LIB and status == STATUS_BUSY:
-            text += " (a charger test or an FC release owns the link: the library write waits for it)"
+            text += " (a charger test or an FC release owns the link: the library waits for it)"
         if cmd == CMD_STORE and status == STATUS_BUSY:
-            text += " (a charger test or an FC release owns the link: the flash save waits for it)"
+            text += " (a charger test or an FC release owns the link: the flash store waits for it)"
         if cmd == CMD_TWIN and status == STATUS_BUSY:
-            text += " (a twin run, a charger test or an FC release owns the link: the write waits for it; `twin status`, `twin cancel`)"
+            text += " (a twin run, a charger test or an FC release owns the link: the library waits for it; `twin status`, `twin cancel`)"
+        if cmd in (CMD_CARDS, CMD_PD_SPEC, CMD_BATTERY, CMD_LOOP_PROBE) and status == STATUS_BUSY:
+            text += " (a PD timing run owns the link: the flash store waits for it, retry after the run)"
         if cmd == CMD_SETTINGS and status == STATUS_NEED_CONFIRM:
             text = (f"command {cmd} failed: refused: that USB mode drops the function this session talks over "
                     "(after the replug this host cannot reach the K2): add --confirm")
@@ -3439,7 +3441,9 @@ def _card_deep_raw(link, no):
     while True:
         try:
             p = _cards(link, [7, no & 255, no >> 8, k], "deep")
-        except (CardsFailed, RemoteError):
+        except (CardsFailed, RemoteError) as e:
+            if isinstance(e, RemoteError) and e.status == STATUS_BUSY:
+                raise   # a run holds the store: not "no Deep block"
             return bytes(raw) if k else None
         _need(p, 2, "cards deep")
         raw.extend(p[2:])

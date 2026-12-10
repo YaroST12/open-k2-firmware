@@ -468,6 +468,10 @@ public:
     bool ports_busy() const {
         return charger_test_busy() || fc_release_.busy() || twin_live_busy() || pdstress_active() || pdspec_active() || loop_probe_busy();
     }
+    // ports_busy() less an FC release: a run whose PD message timing a long main-loop pass would spoil (the remote's store reads wait).
+    bool pd_timing_busy() const {
+        return charger_test_busy() || twin_live_busy() || pdstress_active() || pdspec_active() || loop_probe_busy();
+    }
     bool twin_live_busy() const;
     // ports_busy() plus the wire's other owners (a listen window, an FC session or sniff): the gate for a feature that forges traffic.
     bool port_owner_busy() const;

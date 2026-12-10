@@ -2066,6 +2066,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.qrtest_show(u8, u8, u8) } -> std::same_as<Status>;   // version, px, quiet: open the full-screen test QR page
     { b.qrtest_stop() } -> std::same_as<bool>;               // pop the test page when it is showing
     { b.blackbox(u8, std::uint32_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // op, arg, out; returns the payload size
+    { b.timing_busy() } -> std::same_as<bool>;   // a PD timing run owns the link: store_read commands answer Busy
     { b.ports_busy() } -> std::same_as<bool>;   // a charger test or an FC release owns the link (Ui::ports_busy)
     { b.emlib(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // whole request payload (checked), out; returns the payload size
     { b.cards(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape as emlib
@@ -3184,6 +3185,23 @@ constexpr bool cmd_len_ok(uint8_t c, size_t n) {
 
 }  // namespace detail
 
+// The commands that read the flash store (littlefs). One card chunk held the K2's main loop 15-42 ms (UGREEN 65W, 2026-12-10)
+// and pushed PD Spec's message reads past their deadlines, so while a PD timing run owns the link (Backend::timing_busy) these
+// answer Busy and the host retries after it. RAM reads stay open; the writes keep their own refusals (Ok + kCardsErrBusy,
+// Busy + kEmErrBusy / kTwErrBusy, Store Busy). The capture ring (TransCap) and the Black Box are memory-mapped or RAM.
+constexpr bool store_read(Cmd c, std::span<const uint8_t> p) {
+    const uint8_t op = p.empty() ? 0xFF : p[0];
+    switch (c) {
+    case Cmd::Store: case Cmd::LoopProbe: return true;   // list, check, read log; the loop probe and Host report files
+    case Cmd::Cards: return op == kCardsList || op == kCardsGet || (op >= kCardsSteps && op <= kCardsIdent);
+    case Cmd::EmLib: return op == kEmList || op == kEmGet;
+    case Cmd::Twin: return op == kTwList || op == kTwGet || op == kTwPredict || op == kTwUsb;
+    case Cmd::PdSpec: return op == kPdSpecSaved || op == kPdSpecSeen;
+    case Cmd::Battery: return op == k2::battery::wire::kList || op == k2::battery::wire::kRead;
+    default: return false;
+    }
+}
+
 // Parses `raw`, runs the command on `backend` and writes the response into `out`.
 // Returns false when the report is not a request (no response is due); a valid header with a
 // bad body (truncated / oversize / wrong length / unknown command) still gets an error response.
@@ -3202,6 +3220,7 @@ bool handle_request(std::span<const uint8_t> raw, B &backend, std::span<uint8_t,
     if constexpr (requires { backend.request_seen(true); }) backend.request_seen(wakes_screen(cmd, p.size()));
     if constexpr (requires { backend.shell_control_seen(); }) { if (shell_control(cmd, p)) backend.shell_control_seen(); }
     if (!detail::cmd_len_ok(r.cmd, p.size())) return detail::reply_bad_len(f);
+    if (store_read(cmd, p) && backend.timing_busy()) return detail::reply_status(f, Status::Busy);
     switch (detail::lookup_cmd_group(r.cmd)) {
     case detail::CmdGroup::Control: return detail::handle_control(cmd, p, backend, f);
     case detail::CmdGroup::State:   return detail::handle_state(cmd, p, backend, f);
