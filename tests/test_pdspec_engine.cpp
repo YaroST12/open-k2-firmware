@@ -78,7 +78,11 @@ struct Sim final : Env {
     // tog_phase_ms ahead of the run's.
     int tog_lo_mv = 0, tog_hi_mv = 0, tog_mv = 100, tog_period_ms = 0, tog_high_ms = 0, tog_phase_ms = 0;
     bool tog_from_above = true;
+    const int* tog_track = nullptr;     // instead of the period: the offset of each tog_slot_ms slot of the same clock, looped
+    std::size_t tog_track_n = 0;
+    int tog_slot_ms = 500;
     int noise_mv = 0;                   // > 0: every reading (VBUS and the capture) off by a triangular -noise_mv..+noise_mv, from noise_seed
+    int snap_ms = 1;                    // the snapshot's VBUS is the monitor's last poll sample: one new reading every snap_ms (device: ~20)
     std::uint32_t noise_seed = 0;
     int pps_status_ms = 3;              // Get_PPS_Status -> PPS_Status
     int pps_status_mode = 0;            // 0 a clean answer, 1 Not_Supported, 2 silence, 3 OMF set, 4 voltage off by 10 %
@@ -99,6 +103,8 @@ struct Sim final : Env {
     Snapshot s{};
     std::int32_t v = 5000, vt = 5000;
     bool tog_on = false;
+    std::int32_t tog_last = 0;          // the toggle's offset at the last ms on a toggling level, and its edges seen there
+    int tog_edges = 0;
     int rate = 100;
     std::uint32_t ramp_at = 0;
     enum class Ev { None, Accept, Reject, Wait, PsRdy, Never, Stuck } ev = Ev::None;
@@ -316,9 +322,22 @@ struct Sim final : Env {
             else s.epr_mode = false;
         }
         std::int32_t out = v;
-        if (tog_on && v == vt && (t + std::uint32_t(tog_phase_ms)) % std::uint32_t(tog_period_ms) < std::uint32_t(tog_high_ms)) out += tog_mv;
+        if (tog_on && v == vt) {
+            const std::uint32_t at = t + std::uint32_t(tog_phase_ms);
+            std::int32_t off = 0;
+            if (tog_track) off = tog_track[(at / std::uint32_t(tog_slot_ms)) % tog_track_n];
+            else if (at % std::uint32_t(tog_period_ms) < std::uint32_t(tog_high_ms)) off = tog_mv;
+            if (std::abs(off - tog_last) >= 50 && reached_at + 30 < t) {   // the level was held, then moved: it toggled
+                ++tog_edges;
+                if (std::getenv("K2_EDGES")) std::printf("    edge %d -> %d at %u ms, level %d reached %u, accept %u\n", int(tog_last), int(off), unsigned(t), int(vt), unsigned(reached_at), unsigned(s.accept_at));
+            }
+            tog_last = off;
+            out += off;
+        } else {
+            tog_last = 0;
+        }
         if (out > 0) out += noise(t);
-        s.vbus_mv = out;
+        if (snap_ms <= 1 || t % std::uint32_t(snap_ms) == 0) s.vbus_mv = out;
         s.now_us = t * 1000;
         const transcap::Sample smp{t * 1000 + 500, std::uint16_t(std::max<std::int32_t>(out, 0)), 0, 0};
         ring[ring_n++ % ring.size()] = smp;
@@ -2455,9 +2474,10 @@ void ugreen_toggle(Sim& m, int period, int high, int phase) {
     m.tog_lo_mv = 7920; m.tog_hi_mv = 8020;
     m.tog_period_ms = period; m.tog_high_ms = high; m.tog_phase_ms = phase;
     m.noise_mv = 13; m.noise_seed = std::uint32_t(phase * 7919 + period);
+    m.snap_ms = 20;
 }
 
-struct StableRun { Verdict stable, mono; std::int32_t worst; std::uint8_t a, b; std::uint16_t holds, mono_n; std::uint32_t t; };
+struct StableRun { Verdict stable, mono; std::int32_t worst; std::uint8_t a, b; std::uint16_t holds, mono_n; std::uint32_t t; int edges; };
 template <class F>
 StableRun stable_run(F setup, std::uint16_t families) {
     Sim m;
@@ -2468,8 +2488,10 @@ StableRun stable_run(F setup, std::uint16_t families) {
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
     CHECK_EQ(std::size_t(e.holds()), m.holds.size());
+    if (std::getenv("K2_HOLDS"))
+        for (const auto& h : m.holds) std::printf("    hold APDO %u %u mV: spread %d mV in %u ms\n", unsigned(h.pos), unsigned(h.mv), int(h.spread), unsigned(h.ms));
     return {verdict(e, Check::PpsStable), verdict(e, Check::PpsMonotonic), e.agg(Check::PpsStable).worst, e.agg(Check::PpsStable).a,
-            e.agg(Check::PpsStable).b, e.holds(), e.agg(Check::PpsMonotonic).n, t};
+            e.agg(Check::PpsStable).b, e.holds(), e.agg(Check::PpsMonotonic).n, t, m.tog_edges};
 }
 
 void toggling_level_fails_stable_every_phase() {
@@ -2495,11 +2517,67 @@ void toggling_level_fails_stable_every_phase() {
     CHECK_COND(runs >= 100);
 }
 
+// The measured toggle (runs/2026-12-10-pps8v, UGREEN 65W, `pd request` 20 mV down through 8.02-7.92 V, APDO 5 and 6, two passes each):
+// the offset above the request of each of the 4 reads per level, about 0.5 s apart (negative readings as 0; the model adds its own
+// scatter). Replayed as a clock of 500 ms slots that runs whatever level is asked, from any phase.
+constexpr int kUgreenReads[] = {
+    0, 0, 99, 0,   0, 99, 100, 0,  0, 100, 99, 93, 100, 84, 100, 0,  0, 0, 15, 0,  98, 98, 98, 99,    // APDO 5, pass 1: 8020 ... 7920
+    15, 0, 96, 0,  39, 98, 0, 99,  70, 96, 0, 0,  29, 0, 33, 98,   0, 0, 0, 0,   0, 0, 0, 0,          // APDO 5, pass 2
+    0, 0, 99, 98,  99, 13, 0, 98,  0, 0, 96, 99,  0, 0, 0, 0,      0, 0, 0, 0,   0, 0, 0, 0,          // APDO 6, pass 1
+    0, 0, 66, 69,  8, 0, 89, 99,   100, 4, 0, 98, 99, 0, 60, 99,   99, 93, 0, 0, 99, 99, 98, 99,      // APDO 6, pass 2
+};
+
+void measured_toggle_fails_stable_every_phase() {
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    constexpr std::size_t n = std::size(kUgreenReads);
+    int runs = 0, quiet = 0;
+    for (const int slot : {250, 500})
+        for (int phase = 0; phase < int(n) * slot; phase += 977) {
+            const StableRun r = stable_run([&](Sim& m) {
+                ugreen_toggle(m, 1000, 0, phase);
+                m.tog_track = kUgreenReads; m.tog_track_n = n; m.tog_slot_ms = slot;
+            }, fam);
+            ++runs;
+            quiet += r.edges == 0;
+            // A run in which the replay never moved while the K2 sat on one of those levels saw a steady output: nothing to find.
+            const bool ok = (r.edges == 0 || r.stable == Verdict::Fail) && r.mono == Verdict::Pass;
+            CHECK_COND(ok);
+            if (!ok || std::getenv("K2_STABLE"))
+                std::printf("  replay slot %d phase %5d: stable %s %d mV at APDO %u %u, monotonic %s n %u, %u holds, %d edges, %u ms\n", slot,
+                            phase, verdict_name(r.stable), int(r.worst), unsigned(r.a & 15), unsigned(r.b), verdict_name(r.mono),
+                            unsigned(r.mono_n), unsigned(r.holds), r.edges, unsigned(r.t));
+        }
+    std::printf("  measured toggle replayed: %d runs, %d with no edge on a held level\n", runs, quiet);
+    CHECK_COND(runs >= 50 && quiet * 4 < runs);
+}
+
+// Slower toggles than the measured one (a phase held for seconds): the stable check's reach, reported, and the boundary pinned.
+void slow_toggle_reach() {
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    for (const int period : {1500, 2000, 3000, 4000, 6000}) {
+        int fails = 0, mono_pass = 0, runs = 0, missed = 0;
+        for (const int duty : {30, 50, 70})
+            for (int phase = 0; phase < period; phase += period / 12) {
+                const StableRun r = stable_run([&](Sim& m) { ugreen_toggle(m, period, period * duty / 100, phase); }, fam);
+                ++runs;
+                fails += r.stable == Verdict::Fail;
+                mono_pass += r.mono == Verdict::Pass;
+                missed += r.edges > 0 && r.stable != Verdict::Fail;
+                if (std::getenv("K2_STABLE"))
+                    std::printf("  slow %4d ms %2d%% phase %4d: stable %s %d mV, monotonic %s, %u holds, %d edges, %u ms\n", period, duty,
+                                phase, verdict_name(r.stable), int(r.worst), verdict_name(r.mono), unsigned(r.holds), r.edges, unsigned(r.t));
+            }
+        std::printf("  toggle period %4d ms: pps_stable fails %d of %d runs (%d with an edge on a held level missed), pps_monotonic passes %d\n",
+                    period, fails, runs, missed, mono_pass);
+        if (period <= 2000) CHECK_EQ(fails, runs);
+    }
+}
+
 void steady_sources_pass_stable() {
     // A clean source with the meter's scatter, and the quirks the walk already knows (landing high, tracking low, an overshoot, a slow
     // fall, a fold, an offset): each level holds still, so the stable check passes and nothing is looked at longer.
     const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
-    const auto base = [](Sim& m) { m.list({fixed(5000), fixed(9000), pps(5000, 11000)}); m.noise_mv = 13; m.noise_seed = 5; };
+    const auto base = [](Sim& m) { m.list({fixed(5000), fixed(9000), pps(5000, 11000)}); m.noise_mv = 13; m.noise_seed = 5; m.snap_ms = 20; };
     const StableRun clean = stable_run(base, fam);
     CHECK_COND(clean.stable == Verdict::Pass && clean.mono == Verdict::Pass);
     CHECK_EQ(int(clean.holds), 0);
@@ -2525,6 +2603,8 @@ void steady_sources_pass_stable() {
 
 int main() {
     toggling_level_fails_stable_every_phase();
+    measured_toggle_fails_stable_every_phase();
+    slow_toggle_reach();
     steady_sources_pass_stable();
 #if K2_SPECROWS
     rows_follow_the_aggregates();

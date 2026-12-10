@@ -263,6 +263,32 @@ void step_spread() {
     // part judged, and they are back at the level.
     const StepOut early = run([&](int ms) { return (ms < 15 ? 8020 : ms < 34 ? 8100 : 8000) + noise(ms); });
     CHECK_COND(early.spread_mv <= 2);
+    // One edge in the window, either way, on a step down or up: the level the tail ends on is not the one the step reached first.
+    const StepOut low_high = run([&](int ms) { return (ms < 15 ? 8020 : ms < 150 ? 8000 : 8100) + noise(ms); });
+    CHECK_COND(low_high.spread_mv >= 95);
+    const StepOut high_low = run([&](int ms) { return (ms < 15 ? 8020 : ms < 150 ? 8100 : 8000) + noise(ms); });
+    CHECK_COND(high_low.spread_mv >= 95);
+    const auto up = [](auto f) {
+        Trace t;
+        t.fill(-20, 300, f);
+        return analyze_step(t.view(), {kT0 + 10000, 7980, 8000, 25000});
+    };
+    const StepOut up_low_high = up([&](int ms) { return (ms < 15 ? 7980 : ms < 150 ? 8000 : 8100) + noise(ms); });
+    CHECK_COND(up_low_high.spread_mv >= 95);
+    const StepOut up_high_low = up([&](int ms) { return (ms < 15 ? 7980 : ms < 150 ? 8100 : 8000) + noise(ms); });
+    CHECK_COND(up_high_low.spread_mv >= 95);
+    // From the high phase: the level before it was high too, so the step lands on +100 mV and drops later.
+    const StepOut from_high = run([&](int ms) { return (ms < 15 ? 8120 : ms < 150 ? 8100 : 8000) + noise(ms); });
+    CHECK_COND(from_high.spread_mv >= 95);
+    // A fall at 6 mV/ms, inside the band early and still falling after the step's limit: no spread.
+    const StepOut fall6 = run([&](int ms) { return (ms < 15 ? 8500 : std::max(8000, 8500 - 6 * (ms - 15))) + noise(ms); });
+    CHECK_COND(fall6.spread_known && fall6.spread_mv <= 15);   // the last 10 mV of the ramp and the scatter
+    // A slow fall still on its way (1 mV/ms past the step's limit: the band check's finding) and one that lands 300 mV off the request:
+    // no spread beyond the last stretch of the ramp.
+    const StepOut slow = run([&](int ms) { return (ms < 15 ? 8500 : std::max(8000, 8500 - (ms - 15))) + noise(ms); });
+    CHECK_COND(slow.spread_known && slow.spread_mv < 50);
+    const StepOut off = run([&](int ms) { return (ms < 15 ? 8020 : ms < 20 ? 8310 : 8300) + noise(ms); });
+    CHECK_COND(off.spread_mv <= 2);
     // A window that ends before the steady part has no spread.
     Trace u;
     u.fill(-20, 30, [](int) { return 8000; });
