@@ -768,14 +768,19 @@ def t_spec(dev, p, d, a):
 def t_attach(dev, p, d, a):
     r = dev.k2("pd", "attach")
     pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
-    caps = caps_text(caps_of(pdos.data) if pdos.ok else [])
+    first = caps_text(caps_of(pdos.data) if pdos.ok else [])
+    # A source may announce a short list first and the full one a moment later (the UGREEN after a QC session: 6 PDOs, then 7
+    # within 400 ms): judge the list it settles on, and keep the first one in info when it differed.
+    dev.sleep(1.5)
+    pdos = dev.k2("pdos")
+    caps = caps_text(caps_of(pdos.data) if pdos.ok else []) or first
     word = "same caps" if a.get("ref_caps") is None or caps == a["ref_caps"] else "other caps"
     # `pd attach` is the wake command and holds the contract for the user by design: the test hands it back as its last step
     rel = dev.k2("pd", "release")
     held = "hold released by the test" if rel.rc == 0 else f"hold release rc {rel.rc}"
     return {"verdict": f"attach rc {r.rc}, {caps.count(':')} PDOs, {word}; {held}",
             "items": {"attach:result": r.get("result", f"rc {r.rc}"), "attach:caps": caps, "attach:release": held}, "nums": {},
-            "info": {"caps": caps, "hold_released": rel.rc == 0}}
+            "info": {"caps": caps, "hold_released": rel.rc == 0, **({"first_caps": first} if first != caps else {})}}
 
 
 def t_rescan(dev, p, d, a):
