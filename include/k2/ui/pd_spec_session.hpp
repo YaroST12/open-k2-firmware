@@ -184,6 +184,8 @@ private:
     void on_item(pdspec::Family f, std::uint8_t idx, std::uint8_t total) override;
     void on_note(const char* why) override;
     void on_hold(std::uint8_t pos, std::uint16_t mv, std::int32_t spread_mv, std::uint32_t ms) override;
+    void on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t res_mv, std::uint16_t flat, std::int32_t jump_mv, std::int32_t gain_e4,
+                  std::int32_t offset_mv) override;
     void on_caps(pdspec::CapsEv ev, pd::CapsFault why, std::uint8_t pos) override;
     void on_settle(std::uint8_t lists, std::uint16_t ms) override;
     void on_finish(pdspec::Stop why) override;

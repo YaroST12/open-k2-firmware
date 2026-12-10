@@ -6,6 +6,8 @@
 
 namespace k2::pdspec {
 
+static_assert(kStepWrongMv == kMonoAllowMv && kFoldMv == pd::kTrackFoldMv, "prog_shape.hpp keeps the engine's margins");
+
 StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uint8_t opts) {
     if (running_) return StartResult::Running;
     const Snapshot s = env_->snapshot();
@@ -208,9 +210,9 @@ void Engine::begin_order(std::uint32_t now) {
 // A fixed transition's measurement also marks the record in flight (cur_, K2_SPECROWS): measured, and failed (the aggregate's own
 // judgement, the bracket counted), so the per-transition rows (chargertest/spec_rows.hpp) agree with the check's cell. A programmable
 // move's goes to Env::on_apdo as well.
-void Engine::meas(Check c, const Meas& m) {
+void Engine::meas(Check c, const Meas& m, bool also_bad) {
     if (fam_ == Family::Pps && w_ < L_.n_prog && win_epr(prog())) c = eavs_of(c);   // an EPR AVS window files under its own checks
-    const bool bad = agg_[static_cast<std::size_t>(c)].add(def(c).kind, m);
+    const bool bad = agg_[static_cast<std::size_t>(c)].add(def(c).kind, m, also_bad);
     // The matrix files a step's measurements under the level asked for (a fixed step: its target PDO; a programmable move: its APDO; a
     // keep-alive wait: the level it waits at).
     if (fam_ == Family::Transitions || fam_ == Family::Pps || fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive) mx_.add(c, tgt_pos_, bad);
@@ -591,7 +593,7 @@ void Engine::measure_done(const Snapshot& s, std::uint32_t now) {
         // The level must hold from the step's own transition limit on (the stable check's steady part).
         const bool avs = prog().kind == ProgKind::Avs;
         const auto steady = std::uint32_t(step_limit_ms(avs, pdspec::large_step(avs, std::abs(tgt_mv_ - from_mv_)), epr_pos(tgt_pos_))) * 1000;
-        const StepOut o = captured_ && e.accept ? env_->capture_step({e.accept_us, from_mv_, tgt_mv_, steady}) : StepOut{};
+        const StepOut o = captured_ && e.accept ? env_->capture_step({e.accept_us, from_mv_, tgt_mv_, steady, e.psrdy_us, e.psrdy}) : StepOut{};
         env_->capture_stop();
         PassRec scratch;
         PassRec* slot = pass_slot();
@@ -719,6 +721,9 @@ void Engine::pass_begin(std::uint32_t now) {
     holds_pass_ = 0;
     dir_ = 0;
     asked_top_ = false;
+    fit_.start(p.lo);
+    steps_.start(step_mv(p.kind, cls_), p.kind == ProgKind::Avs);
+    range_.start(p.lo);
     PassRec r;
     r.pos = p.pos;
     r.cls = static_cast<std::uint8_t>(cls_ | (p.kind == ProgKind::Avs ? kPassAvs : 0));
@@ -769,6 +774,7 @@ void Engine::prog_next(std::uint32_t now) {
 }
 
 void Engine::pass_end(std::uint32_t now) {
+    if (cls_ < kSlam) judge_pass();
     if (pass_raw()) ++n_pass_;
     ++item_;
     if (item_ < items_) env_->on_item(fam_, item_, items_);   // the next pass's number; none after the last
@@ -779,13 +785,15 @@ void Engine::pass_end(std::uint32_t now) {
 }
 
 // The checks the meter feeds (a busy capture skips them).
-std::array<Check, 7> Engine::prog_checks_meter() const {
+std::array<Check, 11> Engine::prog_checks_meter() const {
     if (win_epr(prog()))
-        return {Check::EAvsMonotonic, Check::EAvsAccuracy, Check::EAvsBand, Check::EAvsOvershoot, Check::EAvsTransient, Check::EAvsTrack, Check::EAvsStable};
+        return {Check::EAvsMonotonic, Check::EAvsAccuracy, Check::EAvsBand, Check::EAvsOvershoot, Check::EAvsTransient, Check::EAvsTrack, Check::EAvsStable,
+                Check::EAvsGain, Check::EAvsStep, Check::EAvsRange, Check::EAvsRdyEarly};
     if (prog().kind == ProgKind::Avs)
-        return {Check::AvsMonotonic, Check::AvsAccuracy, Check::AvsBand, Check::AvsOvershoot, Check::AvsTransient, Check::AvsTrack, Check::AvsStable};
+        return {Check::AvsMonotonic, Check::AvsAccuracy, Check::AvsBand, Check::AvsOvershoot, Check::AvsTransient, Check::AvsTrack, Check::AvsStable,
+                Check::AvsGain, Check::AvsStep, Check::AvsRange, Check::AvsRdyEarly};
     return {Check::PpsMonotonic, Check::PpsAccuracy, cls_ == 0 ? Check::PpsSettle : Check::PpsBand, Check::PpsOvershoot, Check::PpsTransient,
-            Check::PpsTrack, Check::PpsStable};
+            Check::PpsTrack, Check::PpsStable, Check::PpsGain, Check::PpsStep, Check::PpsRange, Check::PpsRdyEarly};
 }
 
 void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, const Snapshot& s, PassRec& r) {
@@ -822,6 +830,7 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
     // the window's end (an unloaded fall) has none to judge.
     if (!m.level_known) return;
     meas(m.acc_c, m.acc);
+    if (m.rdy_known) meas(m.rdy_c, m.rdy);
     const std::int32_t err = o.final_mv - mv.to_mv;
     if (!pdspec::passes(Kind::Range, m.acc)) bump_sat(r.acc_fails);
     if (std::abs(err) > std::abs(r.worst_err_mv)) r.worst_err_mv = static_cast<std::int16_t>(err);
@@ -851,11 +860,22 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
         prev_valid_ = false;
         return;
     }
+    if (v.mv.cls < kSlam) fit_.add(v.mv.to_mv, v.final_mv);   // a steady level of a pass: the gain line
     if (prev_valid_) {
         const std::int32_t delta = v.up ? v.final_mv - prev_mv_ : prev_mv_ - v.final_mv;
         meas(v.mv.avs ? Check::AvsMonotonic : Check::PpsMonotonic, {delta, 0, -kMonoAllowMv, 0, v.a, v.b});
         if (delta < -kMonoAllowMv) bump_sat(r.mono_fails);
         if (delta < r.min_delta_mv) r.min_delta_mv = static_cast<std::int16_t>(delta);
+        // The fine pass's steps (20 mV PPS, 100 mV AVS): each move against its request, and the resolution behind them; every pass's
+        // upward moves: the effective range.
+        const std::int32_t req = std::abs(v.mv.to_mv - v.mv.from_mv);
+        if (v.mv.cls == 0) {
+            const StepLimits sl = step_limits(v.mv.avs, req);
+            meas(v.mv.avs ? Check::AvsStep : Check::PpsStep, {delta, 0, sl.lo, sl.hi, v.a, v.b});
+            steps_.add(delta, req, v.up);
+        }
+        // The range wants one upward pass: the 20 mV windows (unmeasured jumps between them) are not one.
+        if (v.up && v.mv.cls < kSlam && !sw_.windowed()) range_.add(v.mv.from_mv, v.mv.to_mv, delta);
         // The finding of pd/prog_track.hpp on an upward step (the slams judge the two ends of a window, not a sweep): the first one of
         // a pass only - after a fold every later step sits on the plateau. The value is how far the output fell behind the request.
         if (v.up && v.mv.cls < kSlam && !r.track) {
@@ -864,9 +884,36 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
             meas(v.mv.avs ? Check::AvsTrack : Check::PpsTrack, {behind, 0, 0, limit, v.a, v.b});
             if (behind > limit) r.track = 1;
         }
+    } else {
+        steps_.gap();
     }
     prev_mv_ = v.final_mv;
     prev_valid_ = true;
+}
+
+// The pass's shape, at its end (classes 0-2; a slam has two levels): the gain line, the effective range, the fine pass's resolution.
+void Engine::judge_pass() {
+    const Prog& p = prog();
+    const bool avs = p.kind == ProgKind::Avs;
+    const auto a = static_cast<std::uint8_t>(p.pos | cls_ << 4);
+    prog_meas_ = true;
+    std::int32_t gain = 0, off = 0;
+    if (fit_.ready()) {
+        gain = fit_.gain_e4();
+        off = fit_.offset_mv();
+        const std::uint8_t ob = offset_byte(off);
+        meas(avs ? Check::AvsGain : Check::PpsGain, {gain, 0, -kGainLimitE4, kGainLimitE4, a, ob}, offset_bad(ob));
+        if (avs && units_bug(gain)) env_->on_note(K2_P("AVS gain: units bug"));
+    }
+    // The effective top against the advertised one less one step; hi keeps the advertised bottom, b the effective one (100 mV).
+    if (range_.seen()) {
+        const std::int32_t eff_lo = range_.eff_lo() / 100;
+        meas(avs ? Check::AvsRange : Check::PpsRange,
+             {range_.eff_hi(), 0, p.hi - step_mv(p.kind, cls_), p.lo, static_cast<std::uint8_t>(a | (range_.fold() ? 0x80 : 0)),
+              static_cast<std::uint8_t>(eff_lo > 255 ? 255 : eff_lo)});
+    }
+    prog_meas_ = false;
+    env_->on_shape(p.pos, cls_, cls_ == 0 ? steps_.resolution_mv() : 0, cls_ == 0 ? steps_.flat_run() : 0, cls_ == 0 ? steps_.jump_mv() : 0, gain, off);
 }
 
 // The hold: VBUS at poll pace until the spread passes the limit (unsteady: done) or the hold's time is over, then the level is judged.

@@ -304,8 +304,8 @@ static void test_pdspec() {
     CHECK(!wr.empty() && wr.size() <= qs::kMaxRecord);
     specsec::ToolResult wb;
     CHECK(pdspec_unpack(wr, wb) && wb.same(worst));
-    // What one link code holds (659 B; a two-part link holds 1200): a run of every cell measured at the
-    // widths the grid really has (values, limits and counts of two bytes) fits it; the all-wide synthetic worst above (827 B) does not.
+    // What one link code holds (659 B; a two-part link holds 1200): a run of every cell measured at the widths the grid really has
+    // (values, limits and counts of two bytes) fitted one code at 51 cells; the all-wide synthetic worst above does not.
     // A limit the check's kind does not judge stays 0 (a Max check has no low limit, a Min check no high one), as cell_of() leaves it.
     specsec::ToolResult dense = worst;
     for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
@@ -315,8 +315,9 @@ static void test_pdspec() {
         c.lo = kind == k2::pdspec::Kind::Max ? 0 : -8000;
         c.hi = kind == k2::pdspec::Kind::Min ? 0 : 8000;
     }
+    // Since the pass-shape checks (63 cells) a dense run needs two links (the two-part link, ROADMAP): within twice the buffer.
     const Bytes dr = qsfx::pdspec_record(dense, specsec::kToolCells);
-    CHECK(!dr.empty() && dr.size() <= qs::records::kMaxCardDeepV2);
+    CHECK(!dr.empty() && dr.size() <= 2 * qs::records::kMaxCardDeepV2);
     CHECK(wr.size() > qs::records::kMaxCardDeepV2);
     Bytes share(qs::records::kMaxCardDeepV2);
     CHECK_EQ(qs::records::pdspec(worst.meta, worst.end, worst.why, worst.unconfirmed, specsec::kToolCells, qsfx::pdspec_cell_at, &worst, share), 0u);

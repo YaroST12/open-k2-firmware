@@ -13,6 +13,7 @@
 #include "k2/pd/pd_spec_timing.hpp"
 #include "k2/pdspec/analyze.hpp"
 #include "k2/pdspec/plan.hpp"
+#include "k2/pdspec/prog_shape.hpp"
 #include "k2/pdspec/result.hpp"
 
 namespace k2::pdspec {
@@ -59,6 +60,9 @@ struct ProgMeas {
     Check acc_c{};
     Meas acc{};                   // the final level against vPpsNew / vAvsNew
     bool level_known = false;     // in the band or settled: the level is the source's, not a ramp still moving
+    Check rdy_c{};
+    Meas rdy{};                   // how far VBUS still was from the level when PS_RDY came, against vPpsNew / vAvsNew (prog_shape.hpp)
+    bool rdy_known = false;       // a level, and a capture sample at or before the PS_RDY edge
 };
 
 inline ProgMeas measure_prog(const ProgMove& mv, const StepOut& o) {
@@ -88,6 +92,9 @@ inline ProgMeas measure_prog(const ProgMove& mv, const StepOut& o) {
     m.level_known = o.band.seen || o.settled;
     const std::int32_t tol = target * std::int32_t(mv.avs ? pd::spec::kAvsNewPermille : pd::spec::kPpsNewPermille) / 1000;
     m.acc = {o.final_mv, 0, target - tol, target + tol, m.a, m.b};
+    m.rdy_c = mv.avs ? Check::AvsRdyEarly : Check::PpsRdyEarly;
+    m.rdy_known = m.level_known && o.psrdy_known;
+    m.rdy = {rdy_early_mv(m.up, o.vbus_at_psrdy_mv, o.final_mv), 0, 0, rdy_early_limit_mv(mv.avs, target), m.a, m.b};
     return m;
 }
 

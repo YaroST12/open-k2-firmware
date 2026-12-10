@@ -978,6 +978,7 @@
   "981": "[PDSPEC] hold APDO %u %u mV: spread %d mV in %u ms\n",
   "982": "[CT] port restart: VBUS back %dmV, next handshake after the attach settle\n",
   "983": "[UFCS] hs t=%u pre=%d rise=%d,%d fall=%d,%d fin=%d us rel=%d class=%s ok=%d\n",
-  "984": "[CT] cut retry row=%u no reply after %u: skip\n"
+  "984": "[CT] cut retry row=%u no reply after %u: skip\n",
+  "985": "[PDSPEC] shape APDO %u c%u: res %d mV, flat %u then %d mV, gain %d e-4, offset %d mV\n"
  }
 }

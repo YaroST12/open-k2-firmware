@@ -103,6 +103,12 @@ inline constexpr std::array kCommonLimits{
     lim(C::PpsStable, 0, sc::stable_limit_mv(false)),
     lim(C::AvsStable, 0, sc::stable_limit_mv(true)),
     lim(C::EAvsStable, 0, sc::stable_limit_mv(true)),
+    lim(C::PpsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
+    lim(C::AvsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
+    lim(C::EAvsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
+    lim(C::PpsStep, sc::step_limits(false, 20).lo, sc::step_limits(false, 20).hi),
+    lim(C::AvsStep, sc::step_limits(true, 100).lo, sc::step_limits(true, 100).hi),
+    lim(C::EAvsStep, sc::step_limits(true, 100).lo, sc::step_limits(true, 100).hi),
 };
 // The k-th (1-based) entry of check c, nullptr when it has none.
 constexpr const CommonLimit* common_limit(sc::Check c, unsigned k) {

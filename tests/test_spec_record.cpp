@@ -187,7 +187,7 @@ void refusals() {
     static_assert(rec::kVer > kEndMax);
 }
 
-// The sizes: a dense run (every check measured, two-byte values, a full list) fits the one-code link; the worst a writer could make.
+// The sizes: a dense run (every check measured, two-byte values, a full list) fits a two-part link; the worst a writer could make.
 void sizes() {
     Cells dense;
     sc::Matrix mx;
@@ -205,7 +205,8 @@ void sizes() {
     }
     const auto d = write_v({}, dense, &mx);
     std::printf("  v7 dense: %zu B (head %zu, matrix %zu)\n", d.size(), rec::kCellsAt, d.size() - [&] { rec::Index x; rec::parse(d.data(), d.size(), x); return x.matrix_at; }());
-    CHECK_COND(d.size() <= k2::qrshare::link::kMaxRecord);   // one link code
+    // One link code up to the analysis checks (P15..E65); since them a dense run takes two (the two-part link, ROADMAP brief 3).
+    CHECK_COND(d.size() <= 2 * k2::qrshare::link::kMaxRecord);
 
     Cells worst;
     sc::Matrix wm;
@@ -266,12 +267,12 @@ void real_run_size() {
 
 // The common limits as the host decoders read them (tools/pdspec_limits.tsv): key, name, index, lo and hi in the cell's
 // units (open = 32767). K2_WRITE_LIMITS=1 rewrites it.
-// A newer writer's checks (ids 51 and 70, past this table and past 64): its 10 presence bytes, their cells before the matrix and their
+// A newer writer's checks (ids 200 and 230, past this table and past 64): its 29 presence bytes, their cells before the matrix and their
 // matrix rows at the end. This
 // reader keeps every known cell and matrix cell and reads past the rest. tests/fixtures/pdspec/tool_v7_unknown.hex holds both
 // records (this one, then the plain one) for the Python and JS readers (K2_WRITE_V7_UNKNOWN=1 rewrites it).
 void unknown_ids() {
-    static_assert(sc::kChecks <= 51, "id 51 is known now: pick higher ones");
+    static_assert(sc::kChecks <= 200, "id 200 is known now: pick higher ones");
     Cells cs;
     sc::Matrix mx = list_matrix();
     cs.c[std::size_t(Check::AcceptTime)] = judged(sc::Verdict::Pass, 52, 0, 170, 14);
@@ -285,13 +286,13 @@ void unknown_ids() {
     const auto w = write_v(h, cs, &mx);
     rec::Index x;
     CHECK_COND(rec::parse(w.data(), w.size(), x) && x.matrix_at);
-    // a writer with 80 ids: 10 presence bytes, ids 51 and 70 present (each a pass, 0 fails, value 2, limit 1), a matrix row each
-    constexpr std::size_t kNid = 10;
+    // a writer with 232 ids: 29 presence bytes, ids 200 and 230 present (each a pass, 0 fails, value 2, limit 1), a matrix row each
+    constexpr std::size_t kNid = 29;
     std::vector<std::uint8_t> u(w.begin(), w.begin() + std::ptrdiff_t(rec::kHead));
     u.push_back(std::uint8_t(kNid));
     std::vector<std::uint8_t> ids(kNid, 0);
     std::copy(w.begin() + std::ptrdiff_t(rec::kHead + 1), w.begin() + std::ptrdiff_t(rec::kHead + 1 + rec::kIdBytes), ids.begin());
-    for (const std::size_t id : {51u, 70u}) ids[id / 8] |= std::uint8_t(1u << (id % 8));
+    for (const std::size_t id : {200u, 230u}) ids[id / 8] |= std::uint8_t(1u << (id % 8));
     u.insert(u.end(), ids.begin(), ids.end());
     u.insert(u.end(), w.begin() + std::ptrdiff_t(rec::kHead + 1 + rec::kIdBytes), w.begin() + std::ptrdiff_t(x.matrix_at));   // kinds, cells
     for (int k = 0; k < 2; ++k)
@@ -301,9 +302,9 @@ void unknown_ids() {
     rec::Index y;
     CHECK_COND(rec::parse(u.data(), u.size(), y));
     CHECK_EQ(y.nid, kNid);
-    CHECK_COND(y.has(51) && y.has(70) && !y.has(64) && !y.has(80));
-    const Cell c70 = rec::cell(u.data(), u.size(), 70);   // the walk reaches an id past 64 (no limit: this table has no such check)
-    CHECK_EQ(c70.code, 1); CHECK_EQ(c70.value, 2); CHECK_EQ(c70.hi, 0);
+    CHECK_COND(y.has(200) && y.has(230) && !y.has(64) && !y.has(231));
+    const Cell c230 = rec::cell(u.data(), u.size(), 230);   // the walk reaches an id past 64 (no limit: this table has no such check)
+    CHECK_EQ(c230.code, 1); CHECK_EQ(c230.value, 2); CHECK_EQ(c230.hi, 0);
     std::vector<std::uint8_t> big = u;
     big[rec::kHead] = std::uint8_t(rec::kMaxIdBytes + 1);   // more presence bytes than any u8 id needs
     CHECK_COND(!rec::parse(big.data(), big.size(), y));

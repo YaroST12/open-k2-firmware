@@ -19,7 +19,7 @@ namespace k2::specsec {
 // The groups of the Results page, in the order they are listed (the Results labels of the lab: Caps / Fixed / PPS / AVS / Timeout / Reset,
 // then the EPR AVS walk, which came with the 1.4 record: the first 41 cells keep the old record's order, the new ones follow; then the
 // stable checks of the version 5 record, after the 48 cells of the 1.4 one).
-enum class ToolGroup : std::uint8_t { Caps, Fixed, Pps, Avs, Timeout, Reset, EprAvs, Stable, Count };
+enum class ToolGroup : std::uint8_t { Caps, Fixed, Pps, Avs, Timeout, Reset, EprAvs, Stable, Analysis, Count };
 inline constexpr std::size_t kToolGroups = static_cast<std::size_t>(ToolGroup::Count);
 
 inline constexpr std::array kToolOrder{
@@ -39,10 +39,13 @@ inline constexpr std::array kToolOrder{
     C::EAvsMonotonic, C::EAvsAccuracy, C::EAvsBand, C::EAvsPsRdy, C::EAvsOvershoot, C::EAvsTransient, C::EAvsTrack,
     // Stable: every programmable level held still (the version 5 record).
     C::PpsStable, C::AvsStable, C::EAvsStable,
+    // Analysis: gain, step, range and PS_RDY early over the levels a pass measured (version 7 only).
+    C::PpsGain, C::AvsGain, C::EAvsGain, C::PpsStep, C::AvsStep, C::EAvsStep, C::PpsRange, C::AvsRange, C::EAvsRange,
+    C::PpsRdyEarly, C::AvsRdyEarly, C::EAvsRdyEarly,
 };
 inline constexpr std::size_t kToolCells = kToolOrder.size();
 static_assert(kToolCells == sc::kChecks, "the tool judges every check");
-inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3};
+inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3, 12};
 // The cells of the old record (before the EPR AVS walk): the first ones of kToolOrder.
 inline constexpr std::size_t kToolCellsV1 = pdspec::kChecksV41;
 static_assert(kToolOrder[kToolCellsV1 - 1] == C::ReattachCaps && kToolOrder[kToolCellsV1] == C::EAvsMonotonic, "the old cells come first");
@@ -77,6 +80,7 @@ inline constexpr const char* tool_group_name(ToolGroup g) {
         case ToolGroup::Reset: return K2_P("Reset");
         case ToolGroup::EprAvs: return K2_P("EPR AVS");
         case ToolGroup::Stable: return K2_P("Stable");
+        case ToolGroup::Analysis: return K2_P("Analysis");
         case ToolGroup::Count: break;
     }
     return "?";
