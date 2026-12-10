@@ -930,6 +930,21 @@ void shape_avs_units_bug() {
     CHECK_EQ(int(g.agg(Check::AvsGain).n), 0);
 }
 
+// A window clipped to the monitor ceiling (PPS 3.3-21 V on a 15 V cap): P45 judges the swept window, so a clean source passes at its
+// clipped top (no false fail); the cell's ends are the window's, not the APDO's.
+void shape_range_clipped_window() {
+    Sim m;
+    m.list({fixed(5000), fixed(9000), fixed(15000), pps(3300, 21000)});
+    m.cap = 15000;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsRange) == Verdict::Pass);
+    CHECK_EQ(e.agg(Check::PpsRange).worst, 15000);
+    CHECK_COND(verdict(e, Check::PpsGain) == Verdict::Pass);
+}
+
 void epr_and_pps_on_one_charger() {
     // EPR stays on at 5 V after the walk (the restore is a Request, not a release): the PPS timeout is timed with the EPR_KeepAlive
     // still running, and the EPR timeout from the sink's own keep-alive stamp.
@@ -3031,6 +3046,7 @@ int main() {
     shape_plateau_at_top();
     shape_early_ps_rdy_down();
     shape_avs_units_bug();
+    shape_range_clipped_window();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
     slow_toggle_reach();

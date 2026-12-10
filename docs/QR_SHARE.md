@@ -287,7 +287,7 @@ cell of an id it does not know (its bytes are self-delimiting) but stops reading
 of the matrix (checks not tied to a PDO) is the cell's own verdict.
 
 Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
-474 B (28 of 46 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 778 B (630 B
+462 B (32 of 46 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 778 B (630 B
 before the pass-shape checks P15..E65); the all-wide worst 1269 B (1299 B with the provenance). A dense check costs about 11 B: since
 the pass-shape checks a dense run is past one code's 659 B; a typical run (360-480 B) fits one. One link code holds 659 B, a two-part
 link 1200 B (lent by the page arena; "Two-part link" below) and the card's section 688 B: a run past either is written without its
