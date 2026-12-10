@@ -261,13 +261,14 @@ constexpr uint32_t kEraseQuietMs = 1000;
         mark(Stage::Bbpersist);
         k2::bbpersist::poll(may_erase);     // saves finished captures once the link is quiet
         mark(Stage::ReportCard);
-        k2::report_card::hw::poll(may_erase);
+        // A card pass that wrote takes this pass's flash time: the writers after it wait a pass, so their stalls do not add up.
+        const bool may_rest = !k2::report_card::hw::poll(may_erase) && may_erase;
         mark(Stage::Battery);                    // each flash writer its own stage: a stall names the one that wrote
-        k2::battery::hw::poll(now, may_erase);   // battery recorder: every sample; its record only at a phase boundary
+        k2::battery::hw::poll(now, may_rest);    // battery recorder: every sample; its record only at a phase boundary
         mark(Stage::Memstat);
-        k2::memstat::poll(now, may_erase);       // memory readout cache: stacks at most 1 Hz, the littlefs walk only when quiet
+        k2::memstat::poll(now, may_rest);        // memory readout cache: stacks at most 1 Hz, the littlefs walk only when quiet
         mark(Stage::Eekeep);
-        k2::eekeep::poll(now, may_erase);        // settings EEPROM slots (USB link copy, the user's spoof): a ~5 ms page write when quiet
+        k2::eekeep::poll(now, may_rest);         // settings EEPROM slots (USB link copy, the user's spoof): a ~5 ms page write when quiet
     }
     mark(Stage::BootScreen);
     if (c.bootscreen.active()) detail::boot_screen_step(now);   // waits for the key's 3 s, then owns the panel

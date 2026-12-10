@@ -55,23 +55,24 @@ void open(bool ready) {
     if (g_store.staged()) K2LOG("[CARD] boot merge of a staged card -> %d\n", int(g_store.merge()));
 }
 
-void poll(bool may_write) {
+bool poll(bool may_write) {
     g_quiet = may_write;
-    if (!may_write || !g_st.ready) return;
-    if (g_st.full && !fs::instance().keeps_floor()) return;
-    K2_CARD_LEASE(K2_P("card.merge"), );
+    if (!may_write || !g_st.ready) return false;
+    if (g_st.full && !fs::instance().keeps_floor()) return false;
+    K2_CARD_LEASE(K2_P("card.merge"), false);
     if (g_store.tag_pending()) {   // the last save's list tag: its own pass, one flash write
         const Err t = g_store.flush_tag();
         K2LOG("[CARD] tagged the run's list -> %d\n", int(t));
         if (t == Err::Ok) bumped();
-        return;
+        return true;
     }
-    if (!g_store.staged()) { g_st.full = false; return; }
+    if (!g_store.staged()) { g_st.full = false; return false; }
     const Err e = g_store.merge_step();   // one flash write a pass: the card, its steps, the run file
     g_st.full = e == Err::Full;
-    if (e == Err::Ok && g_store.merging()) return;
+    if (e == Err::Ok && g_store.merging()) return true;
     K2LOG("[CARD] merged the run's card -> %d\n", int(e));
     if (e == Err::Ok) bumped();
+    return true;
 }
 
 std::size_t list(std::span<Card> out) {

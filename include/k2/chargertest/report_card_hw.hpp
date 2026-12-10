@@ -73,8 +73,8 @@ Err remove(std::uint16_t card_no);
 Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);   // Store::set_id
 Context context();                               // firmware hash, boot counter and uptime for a new card
 // Main loop: merges a staged card when `may_write` (no charger test, no PD Stress run, a quiet PD link) and the scratch
-// arena is free.
-void poll(bool may_write);
+// arena is free. True when it wrote (one flash write a pass): the main loop keeps the other quiet-time writers for the next pass.
+bool poll(bool may_write);
 // Boot (k2::fs::open_stores): saves allowed from now on (`ready`), a leftover run file merged.
 void open(bool ready);
 bool ready();
