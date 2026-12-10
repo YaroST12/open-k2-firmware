@@ -223,6 +223,40 @@ void sizes() {
     CHECK_EQ(rec::write({}, cell_at, fails_at, &worst, &wm, {}, small), x.size() - rec::kProv <= small.size() ? x.size() - rec::kProv : 0u);
 }
 
+// A real run (tests/fixtures/pdspec/psc3_fh22_140w.hex: a 140 W charger, 48 checks, 1.4.2) as a version 7 record without its matrix
+// (the blob keeps none): the typical size, and how many of its limits the common table names.
+void real_run_size() {
+    std::vector<std::uint8_t> b;
+    if (std::FILE* f = std::fopen("tests/fixtures/pdspec/psc3_fh22_140w.hex", "r")) {
+        char hx[3] = {};
+        while (std::fscanf(f, "%2s", hx) == 1) b.push_back(std::uint8_t(std::strtoul(hx, nullptr, 16)));
+        std::fclose(f);
+    }
+    CHECK_EQ(b.size(), std::size_t(1626));
+    if (b.size() < sc::kBlobHeader + sc::kChecksV48 * sc::kAggBytes) return;
+    Cells cs;
+    unsigned indexed = 0, own = 0;
+    const auto i32 = [&](std::size_t at) { return std::int32_t(b[at] | b[at + 1] << 8 | b[at + 2] << 16 | std::uint32_t(b[at + 3]) << 24); };
+    for (std::size_t k = 0; k < sc::kChecksV48; ++k) {
+        const std::size_t o = sc::kBlobHeader + k * sc::kAggBytes;
+        const sc::Unit u = sc::kDefs[k].unit;
+        const std::uint16_t n = std::uint16_t(b[o + 4] | b[o + 5] << 8), fails = std::uint16_t(b[o + 6] | b[o + 7] << 8);
+        Cell c = make_cell(sc::Verdict(b[o]), sc::Skip(b[o + 1]), fails, n ? quantize(u, i32(o + 8)) : std::int16_t{0});
+        if (n) { c.lo = quantize_limit(u, i32(o + 12)); c.hi = quantize_limit(u, i32(o + 16)); c.n = n; c.a = b[o + 2]; c.b = b[o + 3]; }
+        cs.c[k] = c;
+        cs.fails[k] = fails;
+        if (c.measured() && (c.lo || c.hi)) {
+            bool common = false;
+            for (unsigned j = 1; const rec::CommonLimit* l = rec::common_limit(sc::Check(k), j); ++j) common = common || (l->lo == c.lo && l->hi == c.hi);
+            ++(common ? indexed : own);
+        }
+    }
+    const auto w = write_v({}, cs, nullptr);
+    std::printf("  v7 real run (FH22 140W, 48 checks, no matrix): %zu B, %u limits indexed, %u own\n", w.size(), indexed, own);
+    for (std::size_t id = 0; id < sc::kChecks; ++id) CHECK_COND(rec::cell(w.data(), w.size(), id) == cs.c[id]);
+    CHECK_COND(w.size() < 387);   // the same cells in the version 3 link record
+}
+
 // The common limits as the host decoders read them (tools/pdspec_limits.tsv): key, name, index, lo and hi in the cell's
 // units (open = 32767). K2_WRITE_LIMITS=1 rewrites it.
 void limit_table_fixture() {
@@ -256,6 +290,7 @@ int main() {
     common_limits_ride_as_an_index();
     refusals();
     sizes();
+    real_run_size();
     limit_table_fixture();
     return test_report("test_spec_record");
 }
