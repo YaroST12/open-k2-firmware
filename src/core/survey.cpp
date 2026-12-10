@@ -217,5 +217,6 @@ bool user_asked() { return g_st.auto_.asked(); }
 bool sop_quiet() { return !emk_spoof::active() || g_st.sopp.quiet(systick::millis()); }
 const pd::Survey& state() { return g_st.s; }
 bool running() { return g_st.s.running(); }
+bool auto_wire_running() { return g_st.s.running() && g_st.auto_run && g_st.wire_started; }
 
 }  // namespace k2::survey

@@ -20,6 +20,7 @@
 #include "k2/drivers/i2c.hpp"
 #include "k2/drivers/i2c_retry.hpp"
 #include "k2/drivers/adc.hpp"
+#include "k2/fastcharge/pd_exit.hpp"
 #include "k2/pd/cable_fact.hpp"
 #include "k2/pd/pd_crc.hpp"
 #include "k2/pd/pdtrace.hpp"
@@ -2683,6 +2684,62 @@ void ready_on_fresh_caps() {
     for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
 }
+// The FC tools' PD exit on the desk (hardware 2026-12-10, UGREEN 65W, a USB-powered K2): every `fc trigger` after `pd attach` refused
+// "PD or load active". The driver facts fctrig's own_pd_session() reads, off the real driver: the K2 never hears its own Request, so
+// contract() (the probe's sink_request_seen) stays false under the K2's own contract; only the sink's own state proves it. The probe
+// is built the way link::probe_now() builds it (a host: no self-supply allowance), VBUS at 5.1 V and no current.
+fc::OwnSession desk_session() {
+    fc::OwnSession o;
+    const auto& c = fusb302::caps();
+    o.probe.pd_active = (c.valid && c.active_cc != 0) || fusb302::contract().valid;
+    o.probe.cc_active = c.active_cc != 0;
+    o.probe.sink_request_seen = fusb302::contract().valid;
+    o.probe.vbus_known = o.probe.current_known = true;
+    o.probe.vbus_mv = 5101;
+    o.vbus_mv = 5101;
+    o.own_rd = fusb302::own_rd();
+    o.own_contract = fusb302::sink_status().state == pd::SinkState::Ready && !fusb302::legacy_only_active();
+    o.pinned = fusb302::self_powered();
+    o.ra = fusb302::ra_active();
+    o.run = fusb302::run_owner();
+    return o;
+}
+void test_pd_attach_desk_state_facts() {
+    reread_style_boot();
+    fusb302::unit_attach(false);                         // `pd attach` with no caps yet: "presented Rd, waiting for caps"
+    g_reg[0x40] = 0x20;
+    ready_on_fresh_caps();                               // caps, the K2's own Request for PDO 1, Accept, PS_RDY
+    CHECK_EQ(fusb302::contract().valid, false);          // our own Request is TX: the engine never decodes it
+    CHECK_EQ(fusb302::own_rd(), true);
+    CHECK_EQ(fusb302::self_powered(), false);            // plain boot: no pinned Rd
+    fc::OwnSession o = desk_session();
+    CHECK_EQ(int(link::inline_reason(o.probe)), int(link::Reason::PdContract));
+    CHECK_EQ(link::silent_caps_only(o.probe), true);     // the old glue's extra term: true here, so the exit never ran
+    CHECK_EQ(int(fc::own_pd_refusal(o)), 0);
+    release_to_5v();                                     // `pd release`: still the K2's own 5 V contract
+    CHECK_EQ(int(fc::own_pd_refusal(desk_session())), 0);
+    // `pd attach` on caps already held: a held Request for PDO 1 (remote.cpp pd_attach, the hardware's attempts 2-4).
+    CHECK_EQ(int(fusb302::sink_request({1, 5000, 3000}, false)), int(pd::Err::Ok));
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    push_frame(0xE0, ctl_msg(3, 7), {});
+    push_frame(0xE0, ctl_msg(6, 0), {});
+    for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::sink_status().held, true);
+    CHECK_EQ(fusb302::contract().valid, false);
+    CHECK_EQ(int(fc::own_pd_refusal(desk_session())), 0);
+    // A PD-silent attach of ours (the charger test's Legacy steps): Rd ours, caps unanswered, no contract to leave.
+    fusb302::unit_attach(true);
+    settle_ms(200);
+    send_caps_5v_9v(0);
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(fusb302::caps().valid, true);
+    o = desk_session();
+    CHECK_EQ(int(link::inline_reason(o.probe)), int(link::Reason::PdContract));
+    CHECK_EQ(int(fc::own_pd_refusal(o)), int(fc::kWhyNoContract));
+    clean_up_rd_tests();
+}
+
 // A PD Spec warm START wakes a dark source plainly, then arms the Ra on the attached source without a detach (ra_set_attached): on
 // CC2 with the run's own 5 V contract it is taken (PC13 high, still Ready, no detach); on CC1 (the Ra mode's Rd would sit on the
 // source's line) or with a user's contract it is refused.
@@ -7130,6 +7187,7 @@ void test_any_other_chip_access_ends_the_retry_first() {
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
+    test_pd_attach_desk_state_facts();
     test_cable_on_cc1_orientation_a();
     test_retry_starts_only_after_an_alone_miss();
     test_retry_reads_a_cable_that_makes_contact_without_blocking();

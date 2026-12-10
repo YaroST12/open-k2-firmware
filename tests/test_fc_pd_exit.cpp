@@ -5,64 +5,109 @@
 #include "k2/fastcharge/pd_exit.hpp"
 #include "test_util.h"
 
+#include <cstring>
+
 using namespace k2;
 using fc::PdExit;
 using Step = PdExit::Step;
 
 namespace {
 
-// The K2's own 5 V contract after `pd attach`: caps decoded, the K2's own Request, its Rd, nothing drawing.
+// The desk state of hardware 2026-12-10 after `pd attach`: a USB-powered K2 (a host, so no self-supply allowance), its own Rd,
+// the source's caps decoded, the K2's own sink Ready at 5 V, nothing drawing. The K2 never hears its own Request, so the probe's
+// sink_request_seen stays false (test_fusb302_scan: test_pd_attach_desk_state_facts reads these off the driver). The old fixture
+// set it true, and the glue's extra "not silent caps only" term then refused every real own contract.
 fc::OwnSession own() {
     fc::OwnSession s;
     s.probe.vbus_known = s.probe.current_known = true;
-    s.probe.vbus_mv = 5100; s.probe.current_ma = 3;
-    s.probe.pd_active = s.probe.cc_active = s.probe.sink_request_seen = true;
-    s.own_rd = true;
+    s.probe.vbus_mv = 5101; s.probe.current_ma = 0;
+    s.probe.pd_active = s.probe.cc_active = true;
+    s.probe.sink_request_seen = false;
+    s.probe.self_supply_ma = 0;
+    s.vbus_mv = 5101;
+    s.own_rd = s.own_contract = true;
     return s;
 }
 
+std::uint16_t why(const fc::OwnSession& s) { return fc::own_pd_refusal(s); }
+
 void test_own_session_only() {
+    CHECK_EQ(int(why(own())), 0);
     CHECK_EQ(fc::own_pd_only(own()), true);
     {   // no PD at all: the guard does not refuse, nothing to leave
         auto s = own(); s.probe.pd_active = false;
-        CHECK_EQ(fc::own_pd_only(s), false);
+        CHECK_EQ(int(why(s)), int(fc::kWhyNoPd));
     }
     {   // a load behind the K2 (current over the inline threshold): it keeps refusing
         auto s = own(); s.probe.current_ma = 400;
+        CHECK_EQ(int(why(s)), int(fc::kWhyLoad));
+    }
+    {   // the link latched a sink: an inline K2 never drops its Rd on its own
+        auto s = own(); s.probe.sticky_inline = true;
+        CHECK_EQ(int(why(s) & fc::kWhyInline), int(fc::kWhyInline));
         CHECK_EQ(fc::own_pd_only(s), false);
     }
-    {   // the link latched a sink (a foreign Request, a sink Rd): an inline K2 never drops its Rd on its own
-        auto s = own(); s.probe.sticky_inline = true;
-        CHECK_EQ(fc::own_pd_only(s), false);
+    {   // a foreign sink's Request decoded before the latch is published: somebody else's contract
+        auto s = own(); s.probe.sink_request_seen = true;
+        CHECK_EQ(int(why(s)), int(fc::kWhyForeign));
     }
     {   // caps with no Rd of ours: somebody else's sink is on the line
         auto s = own(); s.own_rd = false;
-        CHECK_EQ(fc::own_pd_only(s), false);
+        CHECK_EQ(int(why(s)), int(fc::kWhyNoRd));
     }
-    {   // a pinned Rd / a charger-powered K2: the detach would cut its own supply
+    {   // a PD-silent attach (Rd ours, caps unanswered, sink Idle): no contract of ours to leave
+        auto s = own(); s.own_contract = false;
+        CHECK_EQ(int(why(s)), int(fc::kWhyNoContract));
+    }
+    {   // a pinned Rd / a charger-powered K2 (fed by this VBUS): the detach would cut its own supply
         auto s = own(); s.pinned = true;
-        CHECK_EQ(fc::own_pd_only(s), false);
+        CHECK_EQ(int(why(s)), int(fc::kWhyPinned));
     }
     {   // a presented cable (the Ra mode) is the user's
         auto s = own(); s.ra = true;
-        CHECK_EQ(fc::own_pd_only(s), false);
+        CHECK_EQ(int(why(s)), int(fc::kWhyRa));
     }
-    {   // a run or a re-read owns the line
-        auto s = own(); s.line_owned = true;
-        CHECK_EQ(fc::own_pd_only(s), false);
+    {   // a run owns the line; a user's re-read too
+        auto s = own(); s.run = true;
+        CHECK_EQ(int(why(s)), int(fc::kWhyRun));
+        s = own(); s.reread = true;
+        CHECK_EQ(int(why(s)), int(fc::kWhyReread));
+        s.auto_read = true;   // the attach's auto read (hardware 2026-12-10: it ran 2 s after `pd attach`) yields to the tool
+        CHECK_EQ(int(why(s)), 0);
     }
     {   // a held raise (9 V) is the user's contract; no reading is no proof
-        auto s = own(); s.probe.vbus_mv = 9000;
-        CHECK_EQ(fc::own_pd_only(s), false);
-        s.probe.vbus_mv = 4000;
-        CHECK_EQ(fc::own_pd_only(s), false);
-        s = own(); s.probe.vbus_known = false;
-        CHECK_EQ(fc::own_pd_only(s), false);
+        auto s = own(); s.vbus_mv = 9000;
+        CHECK_EQ(int(why(s)), int(fc::kWhyVbus));
+        s.vbus_mv = 4000;
+        CHECK_EQ(int(why(s)), int(fc::kWhyVbus));
+        s.vbus_mv = -1;
+        CHECK_EQ(int(why(s)), int(fc::kWhyVbus));
+    }
+    {   // the window reads the fast VBUS: 1.3 s after the attach the 2.5 s average still holds part of the dark line
+        auto s = own(); s.probe.vbus_mv = 2650;
+        CHECK_EQ(int(why(s)), 0);
     }
     {   // the K2's own draw while it runs on this VBUS is allowed for (no USB host)
         auto s = own(); s.probe.current_ma = 150; s.probe.self_supply_ma = 120;
-        CHECK_EQ(fc::own_pd_only(s), true);
+        CHECK_EQ(int(why(s)), 0);
+        s.probe.self_supply_ma = 0;   // a host feeds the K2: 150 mA is a load
+        CHECK_EQ(int(why(s)), int(fc::kWhyLoad));
     }
+}
+
+// The refusal line names every failing input.
+void test_why_text() {
+    char b[96];
+    fc::why_text(0, b);
+    CHECK_EQ(std::strcmp(b, ""), 0);
+    fc::why_text(fc::kWhyNoContract, b);
+    CHECK_EQ(std::strcmp(b, "no own contract"), 0);
+    fc::why_text(fc::kWhyPinned | fc::kWhyReread | fc::kWhyVbus, b);
+    CHECK_EQ(std::strcmp(b, "own supply on VBUS, re-read, VBUS not vSafe5V"), 0);
+    char small[8];
+    fc::why_text(fc::kWhyNoContract, small);
+    CHECK_EQ(std::strcmp(small, "no own "), 0);
+    for (unsigned i = 0; i < fc::kWhyCount; i++) CHECK_EQ(std::strcmp(fc::why_name(i), "?") != 0, true);
 }
 
 // Steps the exit at 5 ms ticks over a VBUS that follows `vbus(t)` (t = ms since begin); returns the first non-Wait step and its time.
@@ -142,6 +187,7 @@ void test_early_ends() {
 
 int main() {
     test_own_session_only();
+    test_why_text();
     test_detach_attach_settle_start();
     test_early_ends();
     return test_report("test_fc_pd_exit");

@@ -13,7 +13,9 @@
 #include "k2/fastcharge/dpsniff.hpp"
 #include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/fusb302.hpp"
+#include "k2/core/survey.hpp"
 #include "k2/fastcharge/pd_exit.hpp"
+#include "k2/pd/power_source.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pdtrace.hpp"
 #include "k2/drivers/power_monitor.hpp"
@@ -395,16 +397,28 @@ struct ProbeHw final : ufcs::ProbeEnv {
 ProbeHw g_probe_env;
 ufcs::Prober g_prober{g_probe_env};
 
-// The K2's own PD session and nothing else behind the guard (fc::own_pd_only): the request leaves it before the handshake.
+// The K2's own PD session and nothing else behind the guard (fc::own_pd_only): the request leaves it before the handshake. When the
+// guard refuses for a PD contract and the exit is not taken, one line names the failing inputs.
 bool own_pd_session() {
     fc::OwnSession o;
     o.probe = link::probe_now();
+    o.vbus_mv = g_env.vbus_mv();
     o.own_rd = fusb302::own_rd();
-    o.pinned = fusb302::pin_rd() != 0 || fusb302::self_powered();
+    // A PD-silent attach (the charger test's Legacy steps, a listen, `pd silent`) holds no contract to leave: its caller owns that line.
+    o.own_contract = fusb302::sink_status().state == pd::SinkState::Ready && !fusb302::legacy_only_active();
+    // The charger test's own rule (self_supplied): a pinned Rd, a K2 fed by this VBUS, or a supply not decided yet.
+    o.pinned = fusb302::self_powered() || power_source::bus_powered() || !power_source::decided();
     o.ra = fusb302::ra_active();
-    o.line_owned = fusb302::run_owner() || fusb302::reread_status().state == pd::RereadState::Running;
-    // A PD-silent attach (the charger test's Legacy steps) is no PD session to leave: its caller owns that line.
-    return fc::own_pd_only(o) && !link::silent_caps_only_now();
+    o.run = fusb302::run_owner();
+    o.reread = fusb302::reread_status().state == pd::RereadState::Running;
+    o.auto_read = survey::auto_wire_running();
+    const std::uint16_t why = fc::own_pd_refusal(o);
+    if (why != 0 && link::inline_reason(o.probe) == link::Reason::PdContract) {
+        char names[96];
+        fc::why_text(why, names);
+        K2LOG("[FC] PD exit not taken: %s (VBUS %d mV, why=0x%x)\n", names, int(o.vbus_mv), unsigned(why));
+    }
+    return why == 0;
 }
 
 // The PD exit begins: the request is held, the K2's Rd goes (the charger test's unit detach: Rd off, the CC path open, the sink

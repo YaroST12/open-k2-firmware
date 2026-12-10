@@ -35,5 +35,8 @@ bool sop_quiet();
 
 const pd::Survey& state();
 bool running();
+// The re-read on the wire is the attach's auto read (its wire run; no Refresh asked for it): a tool on the link may end it, as
+// auto_read_block does. A user's re-read cannot start beside it (fusb302::reread_start refuses while one runs).
+bool auto_wire_running();
 
 }  // namespace k2::survey

@@ -3,10 +3,14 @@
 // The FC tools' way out of the K2's own PD session (pure, host-tested). After `pd attach`, a PD request or a PD Spec run the K2 keeps its
 // own 5 V contract, and the link guard read it as "PD or load active": `fc trigger` / `fc scan` depended on the test before them (mixed
 // soak 2026-12-10). When that session is the only thing behind the guard, the trigger leaves it the charger test's way: Rd off until VBUS
-// is dark, a PD-silent Rd attach, kExitSettleMs at vSafe5V, then the D+/D- handshake. A load, a latched sink, a pinned Rd, a presented
-// cable, a held raise or a run that owns the line keep the refusal.
+// is dark, a PD-silent Rd attach, kExitSettleMs at vSafe5V, then the D+/D- handshake. A load, a latched sink, a foreign Request, a
+// pinned Rd or a K2 fed by this VBUS, a presented cable, a held raise, a run or a user's re-read keep the refusal, logged by name.
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include <span>
+
+#include "k2/core/strpack.hpp"
 
 #include "k2/pd/link_guard.hpp"
 #include "k2/pd/pd_ccmode.hpp"
@@ -14,20 +18,74 @@
 
 namespace k2::fc {
 
-// What decides it, besides the guard's probe: own_rd = the K2 presents an Rd of its own (fusb302::own_rd: the source feeds our sink);
-// pinned = a boot-pinned Rd or a charger-powered K2 (the detach would cut the K2's own supply); ra = the Ra mode is on (a presented
-// cable, the user's); line_owned = a run or a re-read owns the line.
+// What decides it. The probe gives the guard's facts (pd_active, a load, the inline latch, a foreign Request); its VBUS is the
+// ~2.5 s average, so the vSafe5V window reads vbus_mv, the fast reading (-1 = unknown): just after an attach the average still
+// holds the dark line. own_rd = the K2 presents an Rd of its own (fusb302::own_rd); own_contract = the K2's own sink holds the
+// contract (Ready, not a PD-silent attach): the K2 never hears its own Request, so the probe's sink_request_seen is a foreign
+// sink's and never the proof of ours (hardware 2026-12-10). pinned = a boot-pinned Rd or a K2 fed by this VBUS (no host): the
+// detach would cut its own supply. ra = the Ra mode (a presented cable, the user's). run = a run owns the line (charger test, PD
+// Spec, PD Stress, twin). reread = a re-read runs; auto_read = it is the attach's own auto read (survey::auto_wire_running), which
+// yields to any tool (the detach aborts it), so only a re-read the user asked for keeps the line.
 struct OwnSession {
     link::Probe probe{};
-    bool own_rd = false, pinned = false, ra = false, line_owned = false;
+    std::int32_t vbus_mv = -1;
+    bool own_rd = false, own_contract = false, pinned = false, ra = false, run = false, reread = false, auto_read = false;
 };
 
-// The K2's own PD session and nothing else: the guard's reason is the contract, no sink is latched or draws current, the Rd is ours and
-// free to drop, and VBUS is at vSafe5V.
-constexpr bool own_pd_only(const OwnSession& s) {
+// Why the exit is not taken: one bit per failing input, 0 = take it.
+inline constexpr std::uint16_t kWhyNoPd = 1u << 0, kWhyInline = 1u << 1, kWhyLoad = 1u << 2, kWhyForeign = 1u << 3,
+                               kWhyNoRd = 1u << 4, kWhyNoContract = 1u << 5, kWhyPinned = 1u << 6, kWhyRa = 1u << 7,
+                               kWhyRun = 1u << 8, kWhyReread = 1u << 9, kWhyVbus = 1u << 10;
+inline constexpr unsigned kWhyCount = 11;
+
+// The K2's own PD session and nothing else: the guard's reason is the contract, no sink is latched, draws current or sent a
+// Request, the Rd and the contract are ours and free to drop, and VBUS is at vSafe5V.
+constexpr std::uint16_t own_pd_refusal(const OwnSession& s) {
     const link::Probe& p = s.probe;
-    return link::inline_reason(p) == link::Reason::PdContract && !p.sticky_inline && !link::far_sink_draws(p) && s.own_rd && !s.pinned &&
-           !s.ra && !s.line_owned && p.vbus_known && p.vbus_mv >= pd::kVSafe5MinMv && p.vbus_mv <= pd::kVSafe5MaxMv;
+    std::uint16_t m = 0;
+    if (link::inline_reason(p) != link::Reason::PdContract) m |= kWhyNoPd;
+    if (p.sticky_inline) m |= kWhyInline;
+    if (link::far_sink_draws(p)) m |= kWhyLoad;
+    if (p.sink_request_seen) m |= kWhyForeign;
+    if (!s.own_rd) m |= kWhyNoRd;
+    if (!s.own_contract) m |= kWhyNoContract;
+    if (s.pinned) m |= kWhyPinned;
+    if (s.ra) m |= kWhyRa;
+    if (s.run) m |= kWhyRun;
+    if (s.reread && !s.auto_read) m |= kWhyReread;
+    if (s.vbus_mv < pd::kVSafe5MinMv || s.vbus_mv > pd::kVSafe5MaxMv) m |= kWhyVbus;
+    return m;
+}
+constexpr bool own_pd_only(const OwnSession& s) { return own_pd_refusal(s) == 0; }
+
+inline const char* why_name(unsigned bit) {
+    switch (bit) {
+    case 0: return K2_P("no PD");
+    case 1: return K2_P("inline latch");
+    case 2: return "load";
+    case 3: return K2_P("foreign Request");
+    case 4: return K2_P("no Rd of ours");
+    case 5: return K2_P("no own contract");
+    case 6: return K2_P("own supply on VBUS");
+    case 7: return K2_P("Ra mode");
+    case 8: return K2_P("run owns line");
+    case 9: return K2_P("re-read");
+    case 10: return K2_P("VBUS not vSafe5V");
+    }
+    return "?";
+}
+
+// The failing inputs of `mask` by name, comma-separated, into `out` (always terminated; cut at its end).
+inline void why_text(std::uint16_t mask, std::span<char> out) {
+    if (out.empty()) return;
+    std::size_t n = 0;
+    for (unsigned b = 0; b < kWhyCount; b++) {
+        if (!(mask & (1u << b))) continue;
+        const auto put = [&](char c) { if (n + 1 < out.size()) out[n++] = c; };
+        if (n) { put(','); put(' '); }
+        strpack::for_cstr(why_name(b), put);   // the names are packed (K2_P)
+    }
+    out[n] = 0;
 }
 
 // The PD-silent attach to vSafe5V (the charger test's kLegacyNoVbusMs plus a margin), the D+/D- settle after it (ct::kLegacyFirstWaitMs),
