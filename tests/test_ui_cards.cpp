@@ -779,15 +779,16 @@ static void test_qc3b_class_a_card() {
 // Xiaomi, QC2, QC2B, QC3, QC3B, QC3+, UFCS in run order) reads PD first (user, 2026-12-10): PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS, FCP, SCP, AFC, Xiaomi, the folded rows
 // last. K2_DUMP=dir: dir/k2_cards_full_deep_r<rot>_k<n>.panel (the grid scrolled n lines).
 // A card whose handover faulted or rebooted the K2 (user, 2026-12-10): the head's id line reads the warning in kError, as the charger
-// test's Results put it in place of the best line; any other outcome keeps the id line.
+// test's Results put it in place of the best line, also over a PD SPEC card's "CHARGER TEST" header; any other outcome keeps the line.
 static void test_card_head_warns_of_a_bad_handover() {
     namespace ct = charger_test;
     const std::vector<ct::Step> steps = stepsfx::ugreen_deep(mi_unlock::kCodeFinished);
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 195000;
-    unsigned red[3] = {};
-    const ct::HandoverOutcome outs[3] = {ct::HandoverOutcome::FellBack, ct::HandoverOutcome::Fault, ct::HandoverOutcome::Reboot};
-    for (unsigned k = 0; k < 3; ++k) {
+    unsigned red[4] = {};
+    const ct::HandoverOutcome outs[4] = {ct::HandoverOutcome::FellBack, ct::HandoverOutcome::Fault, ct::HandoverOutcome::Reboot,
+                                         ct::HandoverOutcome::Reboot};
+    for (unsigned k = 0; k < 4; ++k) {
         g_stub = StubState();
         stub_cards_reset();
         rc::Card c = rc::build(steps, ct::Evidence{}, {}, {.fp = 0x5A3C9E01, .vid = 0x2B89, .pid = 0, .pdp_w = 65},
@@ -797,6 +798,7 @@ static void test_card_head_warns_of_a_bad_handover() {
         rc::Card prev;
         bool had = false;
         CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+        if (k == 3) { rc::Card seed = c; CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(30, 2, 5))), int(rc::Err::Ok)); }   // a PD SPEC card
         Ui &ui = open_cards(t += 1000);
         ui.set_rotation(0, t += 50);
         ui.tick(t += 200);
@@ -815,6 +817,7 @@ static void test_card_head_warns_of_a_bad_handover() {
     CHECK_EQ(red[0], 0u);
     CHECK_EQ(red[1] > 20u, true);
     CHECK_EQ(red[2] > red[1], true);   // "Rebooted in the handover" is the longer line
+    CHECK_EQ(red[3], red[2]);          // the same line over the PD SPEC card's header
     stub_cards_reset();
 }
 static void test_full_deep_card_reads_pd_first() {

@@ -1213,10 +1213,11 @@ void CardsPage::paint_detail() {
     StrBuf<32> t;
     cards_title_text(cd, t);
     StrBuf<32> id;
-    // A handover fault or reboot takes the id line (user, 2026-12-10: the Results' warning, kError at the same place)
-    const char *warn = cur_has_spec_ ? nullptr : charger_test::handover_warning(cd.handover);
-    if (cur_has_spec_) id.put(K2_P("CHARGER TEST"));   // the section header (a card with a PD SPEC section too)
-    else if (warn) id.put(warn);
+    // A handover fault or reboot takes the line (user, 2026-12-10: the Results' warning, kError at the same place), over the PD SPEC
+    // card's section header too: no other K2 screen says it.
+    const char *warn = charger_test::handover_warning(cd.handover);
+    if (warn) id.put(warn);
+    else if (cur_has_spec_) id.put(K2_P("CHARGER TEST"));   // the section header (a card with a PD SPEC section too)
     else cards_id_text(cd, id);
     paint_head(to_kit(tone::card(cd)), t.view(), id.view(), true, !cur_has_spec_ && !warn, warn ? kError : kDim);   // a vendor name is data
     grid_.init(c, kDY, kFooterY, &CardsPage::grid_row_fn, this);   // every row dirty: the body was cleared
@@ -1357,8 +1358,10 @@ void CardsPage::paint_card_head() {
     StrBuf<32> t;
     cards_title_text(cur_, t);
     StrBuf<32> id;
-    cards_id_text(cur_, id);
-    paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, true);
+    const char *warn = charger_test::handover_warning(cur_.handover);   // as paint_detail: the warning stays on every stop of the card
+    if (warn) id.put(warn);
+    else cards_id_text(cur_, id);
+    paint_head(to_kit(tone::card(cur_)), t.view(), id.view(), true, !warn, warn ? kError : kDim);
 }
 
 bool CardsPage::compat_stop() const { return K2_TWIN && ctx_.ui->menu_room(); }
