@@ -126,7 +126,7 @@ step whose precondition fails is skipped with the reason and the run goes on; a 
   port's Rd whatever the K2's own Rd does, with the K2's Rd in parallel halving it (2.55 kΩ); with the wire broken, the
   only Rd is the K2's own, so dropping it leaves the line open (Rp pulled to its open level) and the charger may start to
   drop VBUS, which the 3 ms hold keeps below a source's CC debounce.
-- **Warning and reboot record**: the step is announced for 1.5 s first (`CC step: VBUS may drop`, row `running`) and
+- **Warning and reboot record**: the step is announced for 1.5 s first (`CC step may drop VBUS`, row `running`) and
   only then holds the lines; a cancel in that window touches nothing. Right before the hold the record is saved with
   "in progress" set. If the K2 loses power in the hold, the next boot closes that record as CC `interrupted` /
   `rebooted` (`[LPRB] boot: closed the run interrupted in CC`); the page shows `rebooted` on the CC row and the footer
@@ -175,7 +175,7 @@ the record with `k2_remote` afterwards. Flash the committed build first.
 2. **Loop on a 5 V-only charger** (or a PD charger with the K2 passive): a full run, every step done or e-marker
    `skip none seen`. Check the heartbeat's `stack_free` after the run, the uptime against the wall clock (no reboot), and
    that VBUS stayed at 5 V in the record (`dpdm.rows[*].vbus_max_mv`, `cc.rows[*].vbus_mv` in the JSON).
-3. **Refusals**: on a contract above 5 V (without the loop), START says `VBUS above 5.5V: refused`.
+3. **Refusals**: on a contract above 5 V (without the loop), START says `Refused. VBUS above 5.5V`.
 4. **Stop**: BACK in the Drop step: backlight back on, `Stopped. Result saved`, the record shows Drop `aborted` /
    `cancelled`. BACK during the CC warning: no CC hold in the record (`cc.rows` empty, CC `aborted` / `cancelled`).
 5. **Known-bad conductor**: the same run through a cable with added series resistance in VBUS or GND (or a damaged

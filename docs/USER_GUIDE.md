@@ -396,7 +396,7 @@ Stages: **Pick**, **Edit**, **Review**, **Live**.
 | SCP | 3 to 11 V in 1 V steps |
 | VOOC, SVOOC, SVOOC65 | fixed modes |
 
-Buttons: on Pick, Up/Dn choose and OK goes Next. On Edit, +/- change the voltage (long press for a big step) and OK goes to Review. On Review/Live, OK = Send, Confirm or Stop; the SEND cell says what the next press does ("Above 5V: other port empty", then "Send again: 12.00V").
+Buttons: on Pick, Up/Dn choose and OK goes Next. On Edit, +/- change the voltage (long press for a big step) and OK goes to Review. On Review/Live, OK = Send, Confirm or Stop; the SEND cell says what the next press does ("Above 5V. Empty other port", then "Send again: 12.00V").
 
 Safety: anything above 5 V needs **two OK presses within 3 s**. Targets are clamped to the monitor ceiling. While running, BACK shows "Stop"; leaving releases the charger to 5 V. Run with no load. 20 V results on QC are expected to fail.
 
@@ -445,7 +445,7 @@ The [Link](#link) page holds the three records: **Charger** (the source), **Cabl
 - Vendor PD protocols are named from the partner's SVIDs: Xiaomi PD, OPPO PD, Huawei PD, Vivo PD, Injoinic PD, UFCS; SVIDs without a name count as `+N`. The K2 shows no raw ids: the PDO position of the contract, the SVID numbers, the cable VDOs and undecoded modes are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
 - **Inline** (charger -> K2 -> device) the K2 never transmits on its own: offers, the contract and the device's request are read from the wire. **Read e-marker** then only listens (no VCONN). **Ask device** is refused; the Sink record shows what the device already told the charger, marked "sniff". **Save as twin** asks for a two-press confirm and resets the link to ask the device itself.
 - **Read e-marker** and **Ask device** are active on their own: they drive CC and VCONN. Run **Read e-marker** with the cable alone in the bottom port or on a charger, never with a phone or laptop attached. Status: both **verified** (cable read and save; Ask device on a Pixel).
-- A blocked action says why when chosen: "No caps yet", "No cable read", "Live sink: unplug load", "No device seen".
+- A blocked action says why when chosen: "No caps yet", "No cable read", "Live sink. Unplug load", "No device seen".
 
 ### Saved cables
 
@@ -503,7 +503,7 @@ Opens from **Tools > Other > Sink library** or **Link > Sink > Library**.
 
 - **Learn from device** (last row): learns a twin from the last **Ask device** (Identify) of a device that sat alone on the K2. From the shell or host: `twin learn identify` (device alone) or `twin learn sniff` (a device and its charger, K2 between them).
 - **Learn with the device inline** (the device charging from its charger through the K2): OK shows "Resets the link. Confirm"; a second OK lets the K2 reset the link, ask the device itself (identity, what it can take, its PD revision) and reset the link again, so the device's charging stops for a moment twice. A toast follows it ("Resetting the link", "Asking the device"); BACK stops it. It is refused while a test or tool runs, while the K2 holds its own contract, or when the K2 is powered from that line. From the shell or host: `twin learn inline confirm` / `twin learn inline --confirm`.
-- **Ask charger again** (a device inline, but the K2 never saw the charger's list, so the page says "No charger: no predictions"): the last row of the list. OK shows "Resets the link. Confirm"; a second OK sends one Hard Reset, the charger restarts and lists again ("Asking the charger again", then "Charger offered again"), and the predictions fill in. The device's charging stops for a moment. It is refused while a test or tool runs.
+- **Ask charger again** (a device inline, but the K2 never saw the charger's list, so the page says "No charger. No predictions"): the last row of the list. OK shows "Resets the link. Confirm"; a second OK sends one Hard Reset, the charger restarts and lists again ("Asking the charger again", then "Charger offered again"), and the predictions fill in. The device's charging stops for a moment. It is refused while a test or tool runs.
 - **Prove live** (OK on a twin opens it: its predicted contract, the charger's and the device's levels, then Details, Prove live, Re-learn from device and Delete twin; OK on Prove live, OK again within 5 s): the K2 answers the charger as that device, sends the Request it predicted and checks that the charger accepts it and VBUS settles. It needs a PD charger attached and the K2 as an active sink (not inline with a live device), asks for a confirmation (the contract changes), and returns to 5 V when done. BACK stops it.
 - A twin cannot predict vendor fast-charge modes or what a battery will pull; see [`DEVICE_TWIN.md`](DEVICE_TWIN.md) for the rules, the record format, the USB data a twin keeps and the limits.
 

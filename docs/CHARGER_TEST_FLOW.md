@@ -689,7 +689,7 @@ probe or re-read, so the START preview promises the blink only when it is alread
 for it (`probe_start`, the Runner is held, at most `kClaimWaitMs` = 1 s, retried while the sink is busy) and decides then, with
 the shape fallback when none arrives. A 30 W charger whose PPS offers 33 W is not cable-limited: no blink.
 The confirmation footer then reads
-"Press again, K2 blinks once"; no other message, no extra stage. After the journal's header and meta record (arm step 3) the
+"Press again. K2 blinks once"; no other message, no extra stage. After the journal's header and meta record (arm step 3) the
 page writes the intent marker (`rdcomeback::begin_reattach`, written and read back; if that fails the blink is skipped and the
 run goes on), drops the Rd for 30 ms with the Ra kept (`fusb302::rd_glitch_begin/end`) and holds the Runner in its Baseline
 (nothing is judged). The K2 normally dies in the VBUS dark and the comeback boot resumes the journaled run with the same
@@ -1028,7 +1028,7 @@ still armed beside the self-hold contract (`emkra::Ctx::self_hold`, best effort:
 later) and the footer of a refused arming states the real reason (`emkra::refuse_footer`). Without the pattern (an
 Apple-like charger) there is no blink; a HID-powered K2 still presents the Ra before the Rd.
 
-The Review note reads "Self-powered: VBUS stays up"; the card records it (cable flags bit 2), the Cards page shows
+The Review note reads "Self-powered. VBUS stays up"; the card records it (cable flags bit 2), the Cards page shows
 "self-powered" in its stats line, the JSON cable object gains `"self_powered":1`, and the card summary header ends in
 " · self-powered".
 

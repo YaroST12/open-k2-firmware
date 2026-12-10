@@ -835,7 +835,7 @@ its band of the ground around the text (`paint_texts`); the page resets the sign
 | armed | `Press again to start` |
 | alert | `Direct plug is the sure way` |
 | running | none on screen; the remote view's message keeps `FCP: step 1 of 3` |
-| results | none (the counts are the page's); `Card not saved: storage off` / `Card waits: storage full` |
+| results | none (the counts are the page's); `Card not saved. Storage off` / `Card waits. Storage full` |
 | steps | as results; OK on a row raises the step's toast (`7.14V in 6.78-7.50V`, `Not run: no VCONN from source`) |
 
 ### 6.2 Strip vocabulary (`label_violation`, `kOkVerbs`)
@@ -857,7 +857,7 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 
 - **Row text.** A name. Sentence case. No verb unless the row is an action (`Start anyway`).
 - **Note.** Sentence case (capital first; the RowList painter capitalises a composed note), no full stop, at most 31 characters. A row has
-  one only for a blocked reason (`Load attached: unplug it`), a needed action (`Charger in, bank on output`, `Replug to apply`) or a
+  one only for a blocked reason (`Load attached. Unplug it`), a needed action (`Charger in, bank on output`, `Replug to apply`) or a
   data value (`Fail: timeout`, a twin's `PPS up to 33W`); an option note stays compact (`PD, QC, UFCS, vendor modes`). A note that
   restates the row's name goes (user, 2026-11-29); a row without one does not open.
 - **Raw ids** (PDO positions, SVID numbers, VDO words, XID, counters) stay off the K2 screen; the shell and the web have them. Vendor
@@ -906,7 +906,32 @@ drawn on Home and the Graphs info row, `PD` / `PPS` / `AVS` / `EPR` are the kind
 | Type-C only | `CC 5V3A` |
 | BC1.2 | `DCP 5V1.5A` |
 
-### 6.5 No truncation
+### 6.5 Plain prose on the K2 (user, 2026-12-10)
+
+K2 text follows the LPS-100 plain prose specification as far as the 240 px screen allows. Compact wins over full
+sentences. The web and the docs follow LPS-100 in full.
+
+- **Labels stay terse.** Row names, row keys, tails, pills, strip words, reason codes and one-line statuses keep the
+  label exception (LPS-100 Rules 1.3 and 2.4): `no PD`, `not offered`, `Stopped`.
+- **A colon separates a key from its value only**: `Basis: its sink caps`, `Send again: 9V 3A`, `PD Spec: stopping`,
+  `Refused: <short form>` (Trigger, 2026-12-05).
+- **Notices, toasts and help read as sentences.** A state followed by an action or a verdict is two clauses, never a
+  colon reveal: `Load attached. Unplug it`, `Stopped. VBUS too high`, `Charger asleep. OK wakes it`. Pattern:
+  `[state]. [cause or action]`.
+- **No splices.** No `;`, `·` or dash between clauses: `Every 100mV at 1A. Opt-in`. A `·` stays only between metadata
+  items (`Standalone PD read · no PD seen`).
+- **State the positive** (`Refresh or a test wakes a sleeping charger`). Keep a negation for a failure, an absence or a
+  limit (`Card not saved. Storage off`, `Resumes at 5V. Never raises`), and keep its strength.
+- **Shortenings allowed**: `w/`, `w/o`, `max`, `min`, `approx`, the units, the protocol names.
+- **Line breaks.** A help window (`kit::paint_help`, 4 lines of 29 cells) wraps one sentence over its lines. A notice
+  has at most one line break, in place of a second sentence.
+- **Fit before cut.** Where a sentence does not fit its box, shorten with the list above, then break the line, then drop
+  a word. Never drop a fact, a limit or a warning.
+- **Left as they are**: reason codes mirrored in the report card and the web (`name(Reason)`, PD Spec check names,
+  `UNSAFE: unplug source`), the Waiting hints (section 7 of the k2-micro-gui skill), `Powah metah startin`, and log,
+  shell and wire text.
+
+### 6.6 No truncation
 
 - Text cut to `...` is a build failure.
 - Constant strings: `static_assert(all_fit(table, advance, box_px))` beside the table (`trunc.hpp`).
@@ -1001,7 +1026,7 @@ distinct power level of the charger's real offer list below its maximum (fixed P
 7 rows), the second column the PDO (`5V3A`). A 65 W charger offering 5V3A, 9V3A, 15V3A, 20V3.25A gives Off, 15W 5V3A, 27W 9V3A, 45W 15V3A.
 OK picks and applies at once through `Ui::pd_limit_arm`, the path of the remote command (`Cmd::PdLimit`), and returns to the
 list; Back returns to the list without a change. A refusal or an empty list is a toast (`No charger offers yet`,
-`Port in use: stop it first`, ...). When the limiter gives up (rate, charger or sink resets, sink ignores it, EPR) the
+`Port in use. Stop it first`, ...). When the limiter gives up (rate, charger or sink resets, sink ignores it, EPR) the
 Tools page shows "Limit off: <why>" once, if visible. Renders: `runs/pd-limit-ui/png0/mock_pdlimit_tools_armed.png`,
 `mock_pdlimit_picker_100w.png`, `mock_pdlimit_picker_65w.png`.
 
@@ -1260,12 +1285,12 @@ Footer, Info tone:
 | state | footer |
 |---|---|
 | charger on the port | `<top offer>: <full> of <n> full`, for example `PD 20V3A: 2 of 5 full` |
-| no charger | `No charger: no predictions` |
+| no charger | `No charger. No predictions` |
 | no charger list, a device inline | the list gets a last row `Ask charger again` (rotate icon, no note, OK label `Ask`). Armed: `Resets the link. Confirm` (Caution); sent: `Asking the charger again`; then for 2.5 s `Charger offered again` (Ok) or `Charger did not offer` / `Reset not sent` / `Tool or test running` (Caution) |
 | empty library | `No twin yet. Learn one` |
 | learning | `Reading the device`, then for 2.5 s `Twin learned`, `Twin updated`, `Already known`, `Plug a device in alone`, `Device did not answer`, `Library full` |
 | learning inline (a device behind its charger) | armed: `Resets the link. Confirm` (Caution, OK label `Confirm`); running: `Resetting the link` / `Asking the device` (Back label `Stop`); then for 2.5 s `Twin learned`, `Learned. Contract changed` (Caution), `Device did not answer`, `Stopped. Link reset`; refusals `Tool or test running`, `K2 holds the contract`, `K2 runs on this VBUS` |
-| nothing to ask (VBUS dark, no charger listing, no device alone) | `No power: add a charger` (Caution, 2.5 s) |
+| nothing to ask (VBUS dark, no charger listing, no device alone) | `No power. Add a charger` (Caution, 2.5 s) |
 
 - The top offer uses the protocol row format of section 6.4.
 - It is the charger's highest-power fixed or EPR level **(system default: a range row such as
@@ -1351,7 +1376,7 @@ Gets and wants block:
   not inline; `pd::source_is_device`): its 5 V is no charger's offer, so nothing is predicted (`twin_hw::predict`
   returns false, the list and shell `twin predict` too). `gets none` dim, `wants` neutral, an empty bar, no grade,
   contract a dim `no charger`, no limit text; the left fixed cell a dim `none`; Prove live dim with the note
-  `no charger: device is source`. A power bank (DRP without USB data) stays a charger.
+  `no charger. Device is source`. A power bank (DRP without USB data) stays a charger.
 
 Facts rows (20 px, from y100): one or two rows. USB is not shown on the K2 (the detection is unreliable, user
 2026-11-26); the shell keeps it (`twin show`, `twin usb`).
@@ -1384,7 +1409,7 @@ Action rows: a kit RowList right under the last facts row.
 
 Footer, Info tone **(system default)**: the basis of the prediction. `Basis: its sink caps`, or
 `Basis: its sniffed Request` when the prediction comes from a Request seen on the wire. With no charger:
-`No charger: no predictions`.
+`No charger. No predictions`.
 
 Strip: `Back`, `Up`, the row's verb, `Dn`.
 
@@ -1394,7 +1419,7 @@ fitted with `fit_data` **(system default)**.
 ### 9.3 Prove live: armed
 
 First OK on `Prove live` asks the runner without the confirm. A refusal shows in the footer for 2.5 s
-(`Tool or test running`, `Device inline: unplug it`, `Power monitor not ready`, `No charger to run against`).
+(`Tool or test running`, `Device inline. Unplug it`, `Power monitor not ready`, `No charger to run against`).
 Otherwise the row arms, as the charger test's START does.
 
 ```
@@ -1481,7 +1506,7 @@ Re-learn from device **(system default: no confirm; it reads and never asks for 
 |---|---|
 | OK | footer `Reading the device`; BACK reads `Stop` |
 | read done, same device | footer for 2.5 s, Ok: `Twin updated`, or Info: `Already known` |
-| a dual-role device learned alone (a power bank) | Caution: `Saved. Best: learn inline` (here and on Sink `Save as twin`; the Learn rows' note says the same) |
+| a dual-role device learned alone (a power bank) | Caution: `Saved. Best done inline` (here and on Sink `Save as twin`; the Learn rows' note says the same) |
 | another device answered | the twin is kept. Caution: `Other device: twin kept` |
 | nothing alone on the K2 | Caution: `Plug a device in alone` |
 | no answer | Caution: `Device did not answer` |
