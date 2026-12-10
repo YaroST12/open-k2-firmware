@@ -15,6 +15,7 @@
 #include "k2/pd/ra_class.hpp"
 #include "k2/pd/emk_attached.hpp"
 #include "k2/pd/emk_retry.hpp"
+#include "k2/pd/emk_scan.hpp"
 #include "k2/pd/emk_learn.hpp"
 #include "k2/pd/emk_ra.hpp"
 #include "k2/pd/pd.hpp"
@@ -280,9 +281,22 @@ bool read_emarker(bool confirmed = false, pd::EmarkerMode mode = pd::EmarkerMode
 bool cable_retry_start();
 emk_retry::State cable_retry_poll();
 std::uint16_t cable_retry_tries();
-bool cable_retry_running();   // the retry holds the chip (readers that are not its owner: no poll, no watchdog kick)
+bool cable_retry_running();   // the retry (or a stepped read, the CC cycle) holds the chip (readers that are not its owner: no poll, no watchdog kick)
 bool cable_retry_finish();
 void cable_retry_stop();
+// Read cable without blocking the main loop (Ui::run_action, Action::EmarkerScan): the VCONN read of cable_scan_full (`full`)
+// or read_emarker as a state machine stepped from service(): same refusals (false, logged), register sequence and waits.
+// cable_scan_poll() until Done, then cable_scan_finish() gives the result: the cable session when it answered, the restore and
+// the alone miss's pull-down probe run there, still blocking (~10-150 ms / ~330 ms). Any other chip access ends it first (Off:
+// restored, no result).
+bool cable_scan_start(bool full);
+emk_scan::State cable_scan_poll();
+bool cable_scan_finish();
+// The attached miss's CC cycle (rescan::emarker_cycle) without the busy wait of cc_open(): both CC switches open for `ms` while
+// the chip is held (poll() and service() stand aside, as in the wait), then the path back, the detach tracker reset and the
+// attach sniff armed. false: refused (a sink downstream, the chip held). cable_gap_running() until it is over.
+bool cable_gap_start(std::uint32_t ms);
+bool cable_gap_running();
 
 // A powered-cable session for `emarker learn`: the same VCONN scan as read_emarker (Vconn mode only, same refusals),
 // and when a cable answers its Discover Identity, `body(ctx)` runs with VCONN and the BMC routing still set so it

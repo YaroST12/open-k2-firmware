@@ -11,7 +11,9 @@
 #include "k2/drivers/i2c_retry.hpp"
 #include "k2/pd/caps_log_gate.hpp"
 #include "k2/pd/emk_ra.hpp"
+#include "k2/pd/emk_attached.hpp"
 #include "k2/pd/emk_retry.hpp"
+#include "k2/pd/emk_scan.hpp"
 #include "k2/pd/fusb_err.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/pd_ccscan.hpp"
@@ -183,6 +185,18 @@ struct EmkRetry {
     std::uint32_t visit_t = 0;      // the orientation's VCONN went up
     std::uint32_t owner_t = 0;      // the owner's last cable_retry_poll()
     std::uint32_t acks0 = 0;
+    // The stepped one-shot scan (k2/pd/emk_scan.hpp) and the attached miss's CC cycle hold the same lock: `owner` says whose.
+    enum class Owner : std::uint8_t { Retry, Scan, Gap } owner{};
+    emk_scan::Phase sphase{};
+    emk_scan::Cursor scur{};
+    emk_attached::Plan plan{};
+    bool full = false;              // the cable session (SVIDs, modes) follows an answer
+    bool found = false;
+    bool sniffed = false;           // a wake-sniff heard the source's own SOP' exchange: no session
+    std::uint8_t rp_cc = 0;         // the wake-sniff's line
+    bool rp_seen = false;
+    std::uint8_t fallback = 0;      // the fallback row a re-ask may supersede (log)
+    std::uint16_t gap_ms = 0;       // the CC cycle's length
 };
 
 // The file-scope state of fusb302.cpp / fusb302_cold.cpp in one object: each function reaches every member from one

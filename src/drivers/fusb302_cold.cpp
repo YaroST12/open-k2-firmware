@@ -55,7 +55,7 @@ constexpr std::array<std::array<std::uint8_t, 14>, emk_variant::kAttempts> make_
 constexpr auto kDiFrames = make_di_frames();
 constexpr std::size_t kNoAnswer = emk_variant::kAttempts;
 
-enum class Try : std::uint8_t { Silent, Acked, Answered, Abort };
+using Try = emk_scan::Try;   // one query's end: the blocking scan and the stepped one (k2/pd/emk_scan.hpp) share it
 
 // One Discover Identity in table row `attempt` with MessageID `id`; `count` adds a GoodCRC to the acknowledged variants.
 Try send_identity(std::uint8_t sw0, std::size_t attempt, std::uint8_t id, bool attached, bool count) {
@@ -223,7 +223,9 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     return !failed && g_st.vconn_fault == pd::VconnFault::None && (sent || rep.got);
 }
 
-bool wake_sniff_emarker(std::uint8_t rp_cc) {
+// The wake-sniff's setup: Rd on the Rp line, passive (no Auto-CRC), FIFOs and IRQs clear. Returns the cable answer count to
+// compare against.
+std::uint32_t wake_setup(std::uint8_t rp_cc) {
     cc_switches(false);
     wr(kPower, kPwrAll);
     wr(kSwitches0, rp_cc == 1 ? std::uint8_t(kPdwn1 | kMeasCc1) : std::uint8_t(kPdwn2 | kMeasCc2));
@@ -231,42 +233,51 @@ bool wake_sniff_emarker(std::uint8_t rp_cc) {
     wr(kControl1, kControl1Passive);
     flush_fifos();
     clear_irqs();
-    const std::uint32_t acks0 = g_st.engine.cable_acks;
+    return g_st.engine.cable_acks;
+}
+
+// One look of the wake-sniff at `now` (t0: its start): 1 = the cable answered the source, -1 = no Rp under the Rd in time
+// (give up), 0 = nothing yet.
+int wake_look(std::uint8_t rp_cc, std::uint32_t acks0, std::uint32_t t0, std::uint32_t now, bool& rp_seen) {
+    if (!rp_seen) {
+        std::uint8_t st0 = 0;
+        if (rd(kStatus0, st0) && (st0 & 0x03) != 0) rp_seen = true;
+        else if (now - t0 >= emk_attached::kWakeRpConfirmMs) {
+            K2LOG("[EMK] wake-sniff: no Rp under Rd on CC%u, falling back\n", unsigned(rp_cc));
+            return -1;
+        }
+    }
+    std::array<std::uint8_t, 3> pre;
+    std::array<std::uint8_t, 36> body;
+    const Rx rx = rx_take(pre, body);
+    if (rx != Rx::Ok) return 0;
+    const pd::Sop sop = sop_from_token(pre[0]);
+    const std::uint16_t header = std::uint16_t(pre[1] | (pre[2] << 8));
+    const unsigned num_do = (header >> 12) & 7;
+    pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
+    if (sop == pd::Sop::Sop || num_do == 0) return 0;
+    g_st.engine.on_message(sop, header, {body.data(), num_do * 4}, rp_cc);
+    if (!g_st.engine.cable.valid || g_st.engine.cable_acks == acks0) return 0;
+    K2LOG("[EMK] wake-sniff: cable answered on CC%u after %u ms\n", unsigned(rp_cc), unsigned(systick::millis() - t0));
+    return 1;
+}
+
+bool wake_sniff_emarker(std::uint8_t rp_cc) {
+    const std::uint32_t acks0 = wake_setup(rp_cc);
     const std::uint32_t t0 = systick::millis();
     std::uint32_t usb_t = t0;
     bool rp_seen = false;
     while (systick::millis() - t0 < emk_attached::kWakeSniffMs) {
         delay_ms(2);
         const std::uint32_t now = systick::millis();
-        if (!rp_seen) {
-            std::uint8_t st0 = 0;
-            if (rd(kStatus0, st0) && (st0 & 0x03) != 0) rp_seen = true;
-            else if (now - t0 >= emk_attached::kWakeRpConfirmMs) {
-                K2LOG("[EMK] wake-sniff: no Rp under Rd on CC%u, falling back\n", unsigned(rp_cc));
-                break;
-            }
-        }
         if (now - usb_t >= 10) {
 #ifndef K2_HOST_PINS
             usb::service();
 #endif
             usb_t = now;
         }
-        std::array<std::uint8_t, 3> pre;
-        std::array<std::uint8_t, 36> body;
-        const Rx rx = rx_take(pre, body);
-        if (rx != Rx::Ok) continue;
-        const pd::Sop sop = sop_from_token(pre[0]);
-        const std::uint16_t header = std::uint16_t(pre[1] | (pre[2] << 8));
-        const unsigned num_do = (header >> 12) & 7;
-        pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
-        if (sop == pd::Sop::Sop || num_do == 0) continue;
-        g_st.engine.on_message(sop, header, {body.data(), num_do * 4}, rp_cc);
-        if (g_st.engine.cable.valid && g_st.engine.cable_acks != acks0) {
-            K2LOG("[EMK] wake-sniff: cable answered on CC%u after %u ms\n", unsigned(rp_cc),
-                  unsigned(systick::millis() - t0));
-            return true;
-        }
+        const int w = wake_look(rp_cc, acks0, t0, now, rp_seen);
+        if (w != 0) return w > 0;
     }
     return false;
 }
@@ -318,8 +329,9 @@ void scan_restore(const ScanPre& pre, bool pb15_on, bool tx_was_allowed, bool fo
                 int(found));
 }
 
-bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, void* ctx) {
-    if (mode == pd::EmarkerMode::Sniff) return sniff_emarker();
+// The VCONN read's preamble: the refusals (false, logged), the snapshot, the plan, the CC path. The blocking read and the stepped
+// one (cable_scan_start) both start here.
+bool scan_begin(ScanPre& pre, emk_attached::Plan& plan, bool& tx_was_allowed) {
     g_st.read_info = {};
     if (!emkra::vconn_switch_allowed(g_st.ra)) {
         K2LOG("[EMARK] Refused: the Ra mode is on (the chip's VCONN switch would fight the Ra on CC1)\n");
@@ -329,17 +341,16 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         K2LOG("[EMARK] Refused: inline with a live sink; the VCONN/SOP' scan never runs inline\n");
         return false;
     }
-    (void)confirmed;
     cc_open_close(false);   // a cable read owns the line: a detach gap in progress ends here (cc_switches would keep the path shut)
     g_st.vconn_fault = pd::VconnFault::None;   // this read's own trips only
-    const bool tx_was_allowed = g_st.tx_allowed;
+    tx_was_allowed = g_st.tx_allowed;
     g_st.tx_allowed = true;
     g_st.engine.reset_cable();
     g_st.answered = {};
     g_st.cable_full = {};
     g_st.pull_down = raclass::PullDown::NotProbed;
     g_st.scanned_valid = false;
-    const ScanPre pre = scan_snapshot();
+    pre = scan_snapshot();
     K2LOG("[EMARK] Scanning for E-Marker (Dual-orientation SOP')...\n");
     K2LOG("[EMK] snapshot POWER=0x%02X SW0=0x%02X SW1=0x%02X inline=%d active_cc=%d cable_acks=%u\n",
                 pre.power, pre.sw0, pre.sw1, int(inline_now()), int(g_st.active_cc), unsigned(g_st.engine.cable_acks));
@@ -353,7 +364,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     facts.vbus_mv = g_st.vbus_mv.get();
     facts.caps_valid = g_st.engine.caps.valid;
     facts.sink_busy = sink().status().state != pd::SinkState::Idle;
-    const emk_attached::Plan plan = emk_attached::plan(emk_attached::attached(facts), g_st.active_cc);
+    plan = emk_attached::plan(emk_attached::attached(facts), g_st.active_cc);
     g_st.read_info = {plan.attached ? emk_attached::Mode::Attached : emk_attached::Mode::Alone, 0};
     if (rd_up)
         K2LOG("[EMK] scan mode %s: active_cc=%d vbus_mv=%d caps=%d sink=%d (diag vbus_ok=%d contract=%d)\n",
@@ -361,6 +372,58 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
               int(sink().status().state), int((st0 & ccprobe::kStatus0VbusOk) != 0), int(g_st.engine.contract.valid));
     cc_switches(plan.pc13);
     g_st.cable_read = true;
+    return true;
+}
+
+// The VCONN rows are over: `row` of the orientation `orient` answered (kNoAnswer: none did). True = a cable answered.
+bool scan_answer(std::uint8_t orient, std::size_t row) {
+    g_st.read_info.fault = g_st.vconn_fault;
+    g_st.answered = emk_variant::answered_from(orient, row);
+    if (!g_st.answered.valid()) return false;
+    K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_st.answered).c_str(),
+          emk_variant::combo_text(g_st.answered).c_str());
+    return true;
+}
+
+// The read's end: the cable session when the cable answered a scan, the restore, then the result (the alone miss's pull-down
+// probe, the found cable's logs and keep).
+bool scan_end(const ScanPre& pre, bool pb15_on, bool tx_was_allowed, bool found, bool sniffed, bool attached, CableBody body, void* ctx) {
+    if (found && !sniffed && body != nullptr) {
+        g_st.cable_open = true;
+        g_st.cable_id = g_st.scan_id;
+        g_st.cable_id2 = 0;
+        K2LOG("[EMK] cable session open\n");
+        body(ctx);
+        g_st.cable_open = false;
+        K2LOG("[EMK] cable session closed\n");
+    }
+    scan_restore(pre, pb15_on, tx_was_allowed, found);
+
+    if (!found) {
+        K2LOG("[EMARK] No E-Marker detected / Standard 3A cable\n");
+        if (!attached) {
+            raprobe::Result res;
+            const raprobe::Refusal why = ra_probe(raprobe::Args{}, g_st.vbus_source, res);
+            g_st.pull_down = raclass::classify(res);
+            if (why != raprobe::Refusal::None)
+                K2LOG("[EMK] pull-down probe: refused reason=%u verdict=%s\n", unsigned(why), raclass::name(g_st.pull_down));
+            else
+                K2LOG("[EMK] pull-down probe: verdict=%s n=%u flags=%u\n", raclass::name(g_st.pull_down), unsigned(res.n), unsigned(res.flags));
+        }
+        return false;
+    }
+    log_found_cable();
+    if (!inline_now()) { g_st.scanned_cable = pd::cable_limits(g_st.engine.cable); g_st.scanned_valid = true; emark_keep_take(g_st.scanned_cable, g_st.active_cc != 0); }
+    return true;
+}
+
+bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, void* ctx) {
+    if (mode == pd::EmarkerMode::Sniff) return sniff_emarker();
+    (void)confirmed;
+    ScanPre pre;
+    emk_attached::Plan plan;
+    bool tx_was_allowed = false;
+    if (!scan_begin(pre, plan, tx_was_allowed)) return false;
 
     bool found = false;
     bool sniffed = false;
@@ -380,7 +443,6 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
     }
     if (!found) {
         if (!plan.attached) pb15_on = scan_boost(true);   // standalone only: on an attached read the boost changed nothing (board.hpp, 2026-12-07)
-        found = true;
         std::size_t row = kNoAnswer;
         g_st.scan_id = 1;   // every scan request goes out as MessageID 0
         std::uint8_t orient = 0;
@@ -388,43 +450,9 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
             row = scan_orientation(plan.steps[i].sw0, plan.steps[i].sw1, plan.pc13, plan.attached);
             orient = plan.steps[i].orientation;
         }
-        g_st.read_info.fault = g_st.vconn_fault;
-        g_st.answered = emk_variant::answered_from(orient, row);
-        if (g_st.answered.valid()) {
-            K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_st.answered).c_str(),
-                  emk_variant::combo_text(g_st.answered).c_str());
-        } else {
-            found = false;
-        }
+        found = scan_answer(orient, row);
     }
-
-    if (found && !sniffed && body != nullptr) {
-        g_st.cable_open = true;
-        g_st.cable_id = g_st.scan_id;
-        g_st.cable_id2 = 0;
-        K2LOG("[EMK] cable session open\n");
-        body(ctx);
-        g_st.cable_open = false;
-        K2LOG("[EMK] cable session closed\n");
-    }
-    scan_restore(pre, pb15_on, tx_was_allowed, found);
-
-    if (!found) {
-        K2LOG("[EMARK] No E-Marker detected / Standard 3A cable\n");
-        if (!plan.attached) {
-            raprobe::Result res;
-            const raprobe::Refusal why = ra_probe(raprobe::Args{}, g_st.vbus_source, res);
-            g_st.pull_down = raclass::classify(res);
-            if (why != raprobe::Refusal::None)
-                K2LOG("[EMK] pull-down probe: refused reason=%u verdict=%s\n", unsigned(why), raclass::name(g_st.pull_down));
-            else
-                K2LOG("[EMK] pull-down probe: verdict=%s n=%u flags=%u\n", raclass::name(g_st.pull_down), unsigned(res.n), unsigned(res.flags));
-        }
-        return false;
-    }
-    log_found_cable();
-    if (!inline_now()) { g_st.scanned_cable = pd::cable_limits(g_st.engine.cable); g_st.scanned_valid = true; emark_keep_take(g_st.scanned_cable, g_st.active_cc != 0); }
-    return true;
+    return scan_end(pre, pb15_on, tx_was_allowed, found, sniffed, plan.attached, body, ctx);
 }
 
 bool probe_pin_level(const pins::Pin &p) {
@@ -853,6 +881,184 @@ void retry_end(bool found) {
     rdseek().invalidate_open();   // the open CC levels read under VCONN are not the port's
     r.phase = er::Phase::PowerUp;
 }
+
+// ---- the stepped one-shot scan and the attached miss's CC cycle (k2/pd/emk_scan.hpp) ----
+// The blocking read_emarker_impl / scan_orientation / send_identity / wake_sniff_emarker cut at their waits: the same registers
+// in the same order, each wait a phase that service() checks once a pass. They hold the retry's lock (owner Scan / Gap), so
+// poll() and service() stand aside as they did in the waits, and any other chip access ends them first (retry_preempt).
+namespace es = emk_scan;
+using Owner = EmkRetry::Owner;
+
+void sscan_visit(std::uint32_t now) {
+    auto& r = g_st.retry;
+    const emk_attached::Step& s = r.plan.steps[r.scur.step];
+    cc_switches(r.plan.pc13);
+    wr(kPower, kPwrAll);
+    wr(kSwitches0, s.sw0);
+    wr(kSwitches1, s.sw1);
+    r.sphase = es::Phase::PowerUp;
+    r.t = now;
+}
+
+void sscan_rows(std::uint32_t now) {
+    auto& r = g_st.retry;
+    if (!r.plan.attached) r.pb15 = scan_boost(true);   // standalone only, as the blocking read
+    g_st.scan_id = 1;
+    sscan_visit(now);
+}
+
+void sscan_flush(std::uint32_t now) {
+    auto& r = g_st.retry;
+    flush_fifos();
+    r.sphase = es::Phase::Flush;
+    r.t = now;
+}
+
+void sscan_done(bool found) {
+    auto& r = g_st.retry;
+    r.found = found;
+    r.sphase = es::Phase::Done;
+}
+
+void sscan_next(std::uint32_t now, Try t) {
+    auto& r = g_st.retry;
+    const bool reask = r.scur.reask != 0;
+    const unsigned k = reask ? unsigned(emk_variant::kFirstRetries - r.scur.reask + 1u) : 0u;
+    if (reask) g_st.scan_id = std::uint8_t((g_st.scan_id + 1) & 7u);
+    else r.fallback = r.scur.attempt;
+    const std::uint8_t orient = r.plan.steps[r.scur.step].orientation;
+    switch (es::after(r.scur, t, r.plan.count, g_st.vconn_fault != pd::VconnFault::None)) {
+    case es::Next::Query: sscan_flush(now); break;
+    case es::Next::Visit: sscan_visit(now); break;
+    case es::Next::Found:
+        if (reask && t == Try::Answered)
+            K2LOG("[EMK] sw0=0x%02X attempt %d superseded: first variant answered on re-ask %d\n", r.plan.steps[r.scur.step].sw0,
+                  int(r.fallback), int(k));
+        sscan_done(scan_answer(orient, r.scur.row));
+        break;
+    case es::Next::Miss: sscan_done(scan_answer(orient, kNoAnswer)); break;
+    }
+}
+
+// send_identity after its flush wait: the IRQs cleared, the abort checks, the Discover Identity out.
+void sscan_send(std::uint32_t now) {
+    auto& r = g_st.retry;
+    clear_irqs();
+    if ((r.plan.attached && g_st.hr_latched) || g_st.vconn_fault != pd::VconnFault::None) {
+        sscan_next(now, Try::Abort);
+        return;
+    }
+    const bool reask = r.scur.reask != 0;
+    std::array<std::uint8_t, 14> di = kDiFrames[reask ? 0u : r.scur.attempt];
+    di[6] = std::uint8_t(di[6] | (((reask ? g_st.scan_id : 0u) & 7u) << 1));
+    r.acks0 = g_st.engine.cable_acks;
+    fifo_write_tx(std::uint16_t(di[5] | (di[6] << 8)), {di.data() + 7, 4}, di);
+    wr(kControl0, kTxStart);
+    r.tx_seen = r.acked = false;
+    r.sphase = es::Phase::Wait;
+    r.t = r.poll_t = now;
+}
+
+// One pass of send_identity's answer loop; true = the query ended with `t`.
+bool sscan_look(std::uint32_t now, Try& t) {
+    auto& r = g_st.retry;
+    const bool reask = r.scur.reask != 0;
+    const std::size_t row = reask ? 0u : r.scur.attempt;
+    const std::uint8_t sw0 = r.plan.steps[r.scur.step].sw0;
+    const emk_variant::Variant var = emk_variant::kTable[row];
+    std::uint8_t ia = 0;
+    if ((!r.tx_seen || r.plan.attached) && rd_ia(ia)) {
+        if (ia & kIntHardRst) {
+            g_st.hr_latched = true;
+            if (r.plan.attached) { t = Try::Abort; return true; }
+        }
+        if (!r.tx_seen && (ia & (kIntTxSent | kIntRetryFail))) {
+            r.tx_seen = true;
+            r.acked = (ia & kIntTxSent) != 0;
+            if (r.acked && !reask && g_st.read_info.acks < 255) g_st.read_info.acks++;
+            K2LOG("[EMK] sw0=0x%02X attempt %d (PD %d.0, SVDM %d.0): SOP' %s after %d ms\n", sw0, int(row),
+                        var.spec_rev == 1 ? 2 : 3, int(var.svdm), r.acked ? K2_P("GoodCRC") : K2_P("RETRYFAIL (no GoodCRC)"), int(now - r.t));
+        }
+    }
+    std::array<std::uint8_t, 3> pre;
+    std::array<std::uint8_t, 36> body;
+    const Rx rx = rx_take(pre, body);
+    if (g_st.vconn_fault != pd::VconnFault::None) { t = Try::Abort; return true; }
+    if (rx == Rx::Ok) {
+        const pd::Sop sop = sop_from_token(pre[0]);
+        const std::uint16_t header = std::uint16_t(pre[1] | (pre[2] << 8));
+        const unsigned num_do = (header >> 12) & 7;
+        pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
+        K2LOG("[EMK] rx sop=%d type=%d num_do=%d\n", int(sop), int(header & 0x1F), int(num_do));
+        if (sop != pd::Sop::Sop && num_do != 0) {
+            g_st.engine.on_message(sop, header, {body.data(), num_do * 4}, g_st.active_cc);
+            if (g_st.engine.cable.valid && g_st.engine.cable_acks != r.acks0) { t = Try::Answered; return true; }
+        }
+    }
+    if (now - r.t < es::kAnswerMs) return false;
+    if (r.acked)
+        K2LOG("[EMK] sw0=0x%02X attempt %d (PD %d.0, SVDM %d.0): acked, no answer\n", sw0, int(row),
+              var.spec_rev == 1 ? 2 : 3, int(var.svdm));
+    t = r.acked ? Try::Acked : Try::Silent;
+    return true;
+}
+
+void sscan_wake_miss(std::uint32_t now) {
+    auto& r = g_st.retry;
+    wr(kSwitches0, 0);
+    r.sphase = es::Phase::WakeSettle;
+    r.t = now;
+}
+
+// The attached miss's CC cycle is over (or something else wants the chip): the path back as cc_open() leaves it, then the attach
+// sniff as rescan::emarker_cycle arms it.
+void gap_end() {
+    g_st.retry_lock = er::Lock::Off;
+    cc_switches(false, cc_mask());
+    g_st.detach.reset();
+    g_st.new_source = true;
+    arm_attach_sniff();
+}
+
+void sscan_service(std::uint32_t now) {
+    auto& r = g_st.retry;
+    switch (r.sphase) {
+    case es::Phase::Wake: {
+        if (now - r.poll_t < es::kPollMs) break;
+        r.poll_t = now;
+        if (now - r.t >= emk_attached::kWakeSniffMs) { sscan_wake_miss(now); break; }
+        const int w = wake_look(r.rp_cc, r.acks0, r.t, now, r.rp_seen);
+        if (w > 0) {
+            r.sniffed = true;
+            g_st.read_info = {emk_attached::Mode::Attached, 0};
+            sscan_done(true);
+        } else if (w < 0) {
+            sscan_wake_miss(now);
+        }
+        break;
+    }
+    case es::Phase::WakeSettle:
+        if (now - r.t >= es::kWakeSettleMs) sscan_rows(now);
+        break;
+    case es::Phase::PowerUp:
+        if (now - r.t >= es::kPowerUpMs) sscan_flush(now);
+        break;
+    case es::Phase::Flush:
+        if (now - r.t >= es::kFlushMs) sscan_send(now);
+        break;
+    case es::Phase::Wait: {
+        if (now - r.poll_t < es::kPollMs) break;
+        r.poll_t = now;
+        Try t = Try::Silent;
+        if (sscan_look(now, t)) sscan_next(now, t);
+        break;
+    }
+    case es::Phase::Gap:
+        if (now - r.t >= r.gap_ms) gap_end();
+        break;
+    case es::Phase::Done: break;
+    }
+}
 }  // namespace
 
 namespace detail {
@@ -862,6 +1068,11 @@ void retry_service() {
     if (g_st.retry_lock != er::Lock::Owned) return;
     g_st.retry_lock = er::Lock::InPass;
     const std::uint32_t now = systick::millis();
+    if (r.owner != Owner::Retry) {   // the stepped scan or the CC cycle
+        sscan_service(now);
+        if (g_st.retry_lock == er::Lock::InPass) g_st.retry_lock = er::Lock::Owned;
+        return;
+    }
     const bool orphan = now - r.owner_t >= er::kOwnerMs;   // the page that started it stopped polling (left without a stop)
     if (g_st.vconn_fault != pd::VconnFault::None || g_st.vbus_mv.get() >= pd::kVSafe5MinMv || inline_now() || orphan) {
         K2LOG("[EMK] retry: ended after %u tries (fault=%d vbus=%dmV inline=%d orphan=%d)\n", unsigned(r.tries), int(g_st.vconn_fault),
@@ -899,6 +1110,18 @@ void retry_service() {
 }
 
 void retry_preempt(const void* by) {
+    auto& r = g_st.retry;
+    if (r.owner == Owner::Gap) {   // the cycle ends early: the caller gets the chip with the path back
+        K2LOG("[EMK] CC cycle: ended early, chip taken by 0x%08X\n", unsigned(reinterpret_cast<std::uintptr_t>(by)));
+        gap_end();
+        return;
+    }
+    if (r.owner == Owner::Scan) {   // restored, no result: cable_scan_poll() reads Off
+        K2LOG("[EMK] scan: ended, chip taken by 0x%08X\n", unsigned(reinterpret_cast<std::uintptr_t>(by)));
+        g_st.retry_lock = er::Lock::Off;
+        scan_restore(r.pre, r.pb15, r.tx_was_allowed, false);
+        return;
+    }
     K2LOG("[EMK] retry: ended after %u tries, chip taken by 0x%08X\n", unsigned(g_st.retry.tries), unsigned(reinterpret_cast<std::uintptr_t>(by)));
     retry_end(false);
 }
@@ -930,17 +1153,17 @@ bool cable_retry_start() {
 }
 
 er::State cable_retry_poll() {
-    if (g_st.retry_lock == er::Lock::Off) return er::State::Off;
+    if (g_st.retry_lock == er::Lock::Off || g_st.retry.owner != Owner::Retry) return er::State::Off;
     g_st.retry.owner_t = systick::millis();
     return g_st.retry.phase == er::Phase::Found ? er::State::Found : er::State::Running;
 }
 
 std::uint16_t cable_retry_tries() { return g_st.retry.tries; }
 
-bool cable_retry_running() { return g_st.retry_lock != er::Lock::Off; }
+bool cable_retry_running() { return g_st.retry_lock != er::Lock::Off; }   // any holder: the retry, a stepped read, the CC cycle
 
 void cable_retry_stop() {
-    if (g_st.retry_lock == er::Lock::Off) return;
+    if (g_st.retry_lock == er::Lock::Off || g_st.retry.owner != Owner::Retry) return;
     K2LOG("[EMK] retry: stopped after %u tries\n", unsigned(g_st.retry.tries));
     retry_end(false);
 }
@@ -948,7 +1171,7 @@ void cable_retry_stop() {
 // The answer is in: the cable session (SVIDs, modes) in the variant that answered, then the restore. One blocking slice, once.
 bool cable_retry_finish() {
     auto& r = g_st.retry;
-    if (g_st.retry_lock != er::Lock::Owned || r.phase != er::Phase::Found) return false;
+    if (g_st.retry_lock != er::Lock::Owned || r.owner != Owner::Retry || r.phase != er::Phase::Found) return false;
     g_st.retry_lock = er::Lock::InPass;
     K2LOG("[EMARK] Response on Orientation %s, %s\n", emk_variant::orientation_text(g_st.answered).c_str(),
           emk_variant::combo_text(g_st.answered).c_str());
@@ -965,6 +1188,65 @@ bool cable_retry_finish() {
     if (!inline_now()) emark_keep_take(g_st.scanned_cable, g_st.active_cc != 0);
     return true;
 }
+
+bool cable_scan_start(bool full) {
+    if (g_st.retry_lock != er::Lock::Off) {
+        if (g_st.retry.owner != Owner::Retry) return false;   // a scan or a CC cycle runs
+        cable_retry_stop();   // Read cable ends the Link page's retry (the blocking read did, at its first chip access)
+    }
+    ScanPre pre;
+    emk_attached::Plan plan;
+    bool tx_was_allowed = false;
+    if (!scan_begin(pre, plan, tx_was_allowed)) return false;
+    auto& r = g_st.retry;
+    r = {};
+    r.owner = Owner::Scan;
+    r.pre = pre;
+    r.plan = plan;
+    r.tx_was_allowed = tx_was_allowed;
+    r.full = full;
+    const std::uint32_t now = systick::millis();
+    r.poll_t = now;
+    if (!plan.attached) r.rp_cc = emk_attached::wake_rp_line(g_st.cc1_mv.get(), g_st.cc2_mv.get(), g_st.active_cc);
+    if (r.rp_cc != 0) {
+        r.acks0 = wake_setup(r.rp_cc);
+        r.sphase = es::Phase::Wake;
+        r.t = now;
+    } else {
+        sscan_rows(now);
+    }
+    g_st.retry_lock = er::Lock::Owned;
+    return true;
+}
+
+es::State cable_scan_poll() {
+    if (g_st.retry_lock == er::Lock::Off || g_st.retry.owner != Owner::Scan) return es::State::Off;
+    return g_st.retry.sphase == es::Phase::Done ? es::State::Done : es::State::Running;
+}
+
+bool cable_scan_finish() {
+    auto& r = g_st.retry;
+    if (cable_scan_poll() != es::State::Done) return false;
+    g_st.retry_lock = er::Lock::Off;   // the session's exchanges and the restore are the read's own
+    return scan_end(r.pre, r.pb15, r.tx_was_allowed, r.found, r.sniffed, r.plan.attached, r.full ? &full_body : nullptr, nullptr);
+}
+
+bool cable_gap_start(std::uint32_t ms) {
+    if (downstream_now() || g_st.retry_lock != er::Lock::Off || ms < 1 || ms > 1000) return false;
+    K2LOG("[PD] CC open %u ms\n", static_cast<unsigned>(ms));
+    pins::cc1_switch.clear();
+    pins::cc2_switch.clear();
+    auto& r = g_st.retry;
+    r = {};
+    r.owner = Owner::Gap;
+    r.sphase = es::Phase::Gap;
+    r.t = systick::millis();
+    r.gap_ms = std::uint16_t(ms);
+    g_st.retry_lock = er::Lock::Owned;
+    return true;
+}
+
+bool cable_gap_running() { return g_st.retry_lock != er::Lock::Off && g_st.retry.owner == Owner::Gap; }
 
 const cable_full::Full& cable_extra() {
     static const cable_full::Full none;

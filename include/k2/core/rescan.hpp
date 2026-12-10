@@ -29,8 +29,9 @@ bool active();
 // Rescan marker, so the comeback boot presents it (Ra and spoof from its first moments) and the charger's fresh attach reads it.
 // False = nothing happened: no Rd pinned on CC2 (the Ra needs CC1), a sink inline, or the marker did not write.
 bool present(ctcable::Choice cable);
-// Attached e-marker re-read: cycle CC 600 ms so the source detaches and re-queries SOP' on attach.
-// Writes EmarkerRead comeback marker first when Rd is boot-pinned.
+// Attached e-marker re-read: cycle CC 300 ms so the source detaches and re-queries SOP' on attach.
+// Writes EmarkerRead comeback marker first when Rd is boot-pinned; that cycle blocks (a self-powered K2 dies in it). Unpinned,
+// the cycle runs from the driver's service tick (fusb302::cable_gap_running() until it is over) and this returns at once.
 bool emarker_cycle();
 
 }  // namespace k2::rescan

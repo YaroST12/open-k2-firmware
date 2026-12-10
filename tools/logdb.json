@@ -966,6 +966,9 @@
   "969": "[FC] PD exit stopped\n",
   "970": "[FC] PD exit: the held request refused -> %s\n",
   "971": "[FC] PD exit over: Rd off, line passive\n",
-  "972": "[FC] PD exit not taken: %s (VBUS %d mV, why=0x%x)\n"
+  "972": "[FC] PD exit not taken: %s (VBUS %d mV, why=0x%x)\n",
+  "973": "[EMK] CC cycle: ended early, chip taken by 0x%08X\n",
+  "974": "[EMK] scan: ended, chip taken by 0x%08X\n",
+  "975": "[UI] e-marker read cut short: no result\n"
  }
 }

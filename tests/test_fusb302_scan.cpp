@@ -7184,6 +7184,227 @@ void test_any_other_chip_access_ends_the_retry_first() {
     check_restored();
 }
 
+// ---- the stepped one-shot read (k2/pd/emk_scan.hpp): the blocking read's wire sequence, without the blocking ----
+
+// What the cable and the source see from `from`: register and FIFO writes, CC pin edges.
+std::vector<std::string> wire_from(std::size_t from) {
+    std::vector<std::string> v;
+    for (std::size_t i = from; i < g_log.size(); i++) {
+        const std::string& e = g_log[i];
+        if (e.rfind("W ", 0) == 0 || e.rfind("FIFO", 0) == 0 || e.rfind("PC1", 0) == 0 || e.rfind("PIN", 0) == 0) v.push_back(e);
+    }
+    return v;
+}
+
+// The read's log lines from `from`, the times masked ("after 8 ms" -> "after # ms").
+std::vector<std::string> emk_lines_from(std::size_t from) {
+    std::vector<std::string> v;
+    for (std::size_t i = from; i < g_usb.size(); i++) {
+        std::string e = g_usb[i];
+        if (e.rfind("[EM", 0) != 0) continue;
+        if (const std::size_t c = e.find("cable_acks="); c != std::string::npos) e.erase(c + 11);   // a counter since boot
+        const std::size_t a = e.find("after ");
+        if (a != std::string::npos) {
+            std::size_t b = a + 6;
+            while (b < e.size() && e[b] >= '0' && e[b] <= '9') b++;
+            e.replace(a + 6, b - (a + 6), "#");
+        }
+        v.push_back(e);
+    }
+    return v;
+}
+
+struct ScanRun {
+    bool found = false;
+    std::vector<std::string> wire, lines;
+    std::uint32_t ms = 0;
+    unsigned delays = 0;   // delay_ms calls while stepping (the stepped run only)
+    unsigned worst = 0;    // the most chip operations in one service() pass (the stepped run only)
+    std::uint8_t acks = 0;
+    int mode = 0;
+    bool answered = false;
+    unsigned orient = 0, attempt = 0;
+    bool em_valid = false;
+};
+
+void scan_result(ScanRun& r, std::size_t from, std::size_t ufrom, std::uint32_t t0) {
+    r.wire = wire_from(from);
+    r.lines = emk_lines_from(ufrom);
+    r.ms = g_ms - t0;
+    r.acks = fusb302::last_cable_read().acks;
+    r.mode = int(fusb302::last_cable_read().mode);
+    r.answered = fusb302::cable_answered().valid();
+    r.orient = fusb302::cable_answered().orientation;
+    r.attempt = fusb302::cable_answered().attempt;
+    r.em_valid = fusb302::emarker().valid;
+}
+
+ScanRun blocking_scan(void (*setup)(), bool full) {
+    setup();
+    ScanRun r;
+    const std::size_t from = g_log.size(), ufrom = g_usb.size();
+    const std::uint32_t t0 = g_ms;
+    r.found = full ? fusb302::cable_scan_full(false) : fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
+    scan_result(r, from, ufrom, t0);
+    return r;
+}
+
+// The main loop around the stepped read: service() each ms, poll() and the paint-time scan_service() as they run.
+ScanRun stepped_scan(void (*setup)(), bool full) {
+    setup();
+    ScanRun r;
+    const std::size_t from = g_log.size(), ufrom = g_usb.size();
+    const std::uint32_t t0 = g_ms;
+    CHECK_EQ(fusb302::cable_scan_start(full), true);
+    const unsigned delays = g_delay_ms_calls;
+    for (int i = 0; i < 5000 && fusb302::cable_scan_poll() == emk_scan::State::Running; i++) {
+        g_ms++;
+        const unsigned before = chip_ops();
+        fusb302::service();
+        if (chip_ops() - before > r.worst) r.worst = chip_ops() - before;
+        if (g_ms % 20 == 0) fusb302::poll();
+        if (g_ms % 10 == 0) fusb302::scan_service(-1);
+    }
+    r.delays = g_delay_ms_calls - delays;
+    CHECK_EQ(int(fusb302::cable_scan_poll()), int(emk_scan::State::Done));
+    r.found = fusb302::cable_scan_finish();
+    CHECK_EQ(int(fusb302::cable_scan_poll()), int(emk_scan::State::Off));
+    scan_result(r, from, ufrom, t0);
+    return r;
+}
+
+void check_same_scan(const char* name, void (*setup)(), bool full, void (*cleanup)() = nullptr) {
+    const ScanRun b = blocking_scan(setup, full);
+    if (cleanup) cleanup();
+    const ScanRun s = stepped_scan(setup, full);
+    if (cleanup) cleanup();
+    if (s.wire != b.wire || s.lines != b.lines) {
+        std::printf("  %s: stepped differs from blocking\n", name);
+        const std::size_t n = std::max(s.wire.size(), b.wire.size());
+        for (std::size_t i = 0; i < n; i++) {
+            const std::string x = i < b.wire.size() ? b.wire[i] : "-", y = i < s.wire.size() ? s.wire[i] : "-";
+            if (x != y) { std::printf("    wire %zu: blocking '%s' stepped '%s'\n", i, x.c_str(), y.c_str()); break; }
+        }
+        const std::size_t m = std::max(s.lines.size(), b.lines.size());
+        for (std::size_t i = 0; i < m; i++) {
+            const std::string x = i < b.lines.size() ? b.lines[i] : "-", y = i < s.lines.size() ? s.lines[i] : "-";
+            if (x != y) { std::printf("    log %zu: blocking '%s' stepped '%s'\n", i, x.c_str(), y.c_str()); break; }
+        }
+    }
+    CHECK_EQ(s.wire == b.wire, true);
+    CHECK_EQ(s.lines == b.lines, true);
+    CHECK_EQ(s.found, b.found);
+    CHECK_EQ(unsigned(s.acks), unsigned(b.acks));
+    CHECK_EQ(s.mode, b.mode);
+    CHECK_EQ(s.answered, b.answered);
+    CHECK_EQ(s.orient, b.orient);
+    CHECK_EQ(s.attempt, b.attempt);
+    CHECK_EQ(s.em_valid, b.em_valid);
+    CHECK_EQ(s.delays, 0u);                                     // no blocking wait while stepping
+    CHECK_EQ(s.worst <= 12u, true);                              // one short slice a pass
+    CHECK_EQ(s.ms + 20u >= b.ms && s.ms <= b.ms + 20u, true);    // the same waits
+    std::printf("  %s: found=%d blocking %u ms, stepped %u ms, worst pass %u chip ops\n", name, int(s.found), unsigned(b.ms),
+                unsigned(s.ms), s.worst);
+}
+
+void setup_alone_cc1() { reset_world(); g_cable.cc = 1; }
+void setup_alone_cc2() { reset_world(); g_cable.cc = 2; }
+void setup_alone_silent() { reset_world(); g_cable.answers_pd3 = g_cable.answers_pd2 = false; }
+void setup_alone_silent_retryfail() { setup_alone_silent(); g_retryfail = true; }
+void setup_alone_fallback() { reset_world(); g_cable.cc = 1; g_cable.only_pd3_svdm1 = true; }
+void setup_alone_tbt() { reset_world(); tbt_cable(); }
+void setup_wake_rp() { reset_world(); fusb302::init(); fusb302::sink_cc(6, 2728); g_reg[0x40] = 0x02; g_cable.cc = 1; }
+void setup_wake_floating() { reset_world(); fusb302::init(); fusb302::sink_cc(6, 1680); g_reg[0x40] = 0x00; g_cable.cc = 1; }
+void setup_attached_cable() { attached_source_on_cc1(); }
+void setup_attached_none() { attached_source_on_cc1(); g_cable.cc = 2; g_retryfail = true; }   // the hardware case: no cable answers on the live line
+void setup_attached_ack_only() { attached_source_on_cc1(); g_cable.only_pd3_svdm1 = false; g_cable.ack_only = true; }
+void setup_attached_hard_reset() { attached_source_on_cc1(); g_cable.only_pd3_svdm1 = false; g_reg[0x3E] = 0x01; }
+void cleanup_attached() { g_reg[0x3E] = 0; g_retryfail = false; clean_up_rd_tests(); }
+
+void test_stepped_scan_matches_the_blocking_scan() {
+    check_same_scan("alone cc1", setup_alone_cc1, false);
+    check_same_scan("alone cc2", setup_alone_cc2, false);
+    check_same_scan("alone silent", setup_alone_silent, false);
+    check_same_scan("alone silent retryfail", setup_alone_silent_retryfail, false, [] { g_retryfail = false; });
+    check_same_scan("alone fallback re-ask", setup_alone_fallback, false);
+    check_same_scan("alone tbt full", setup_alone_tbt, true);
+    check_same_scan("wake-sniff rp", setup_wake_rp, false);
+    check_same_scan("wake-sniff floating", setup_wake_floating, false);
+    check_same_scan("attached cable", setup_attached_cable, true, cleanup_attached);
+    check_same_scan("attached no cable", setup_attached_none, true, cleanup_attached);
+    check_same_scan("attached ack only", setup_attached_ack_only, true, cleanup_attached);
+    check_same_scan("attached hard reset", setup_attached_hard_reset, true, cleanup_attached);
+}
+
+void test_stepped_scan_refusals_and_the_retry() {
+    reset_world();
+    fusb302::set_inline(true);
+    CHECK_EQ(fusb302::cable_scan_start(true), false);            // inline: refused as the blocking read
+    CHECK_EQ(usb_has("Refused: inline"), true);
+    fusb302::set_inline(false);
+    CHECK_EQ(int(fusb302::cable_scan_poll()), int(emk_scan::State::Off));
+    // The Link page's retry holds VCONN: Read cable ends it first, then reads.
+    silent_alone_miss();
+    CHECK_EQ(fusb302::cable_retry_start(), true);
+    retry_loop(150);
+    g_cable.answers_pd3 = g_cable.answers_pd2 = true;
+    CHECK_EQ(fusb302::cable_scan_start(false), true);
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Off));
+    CHECK_EQ(fusb302::cable_scan_start(false), false);           // one at a time
+    CHECK_EQ(fusb302::cable_retry_start(), false);
+    for (int i = 0; i < 2000 && fusb302::cable_scan_poll() == emk_scan::State::Running; i++) { g_ms++; fusb302::service(); }
+    CHECK_EQ(fusb302::cable_scan_finish(), true);
+    CHECK_EQ(fusb302::emarker().valid, true);
+    check_restored();
+}
+
+void test_any_other_chip_access_ends_the_stepped_scan() {
+    reset_world();
+    g_cable.answers_pd3 = g_cable.answers_pd2 = false;
+    CHECK_EQ(fusb302::cable_scan_start(true), true);
+    for (int i = 0; i < 150; i++) { g_ms++; fusb302::service(); }
+    CHECK_EQ((g_reg[0x02] & 0x30) != 0, true);                   // VCONN up between passes
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), false);   // a foreign access (a blocking read): the scan restores first
+    CHECK_EQ(usb_has("[EMK] scan: ended, chip taken by"), true);
+    CHECK_EQ(int(fusb302::cable_scan_poll()), int(emk_scan::State::Off));
+    CHECK_EQ(fusb302::cable_scan_finish(), false);
+    check_restored();
+}
+
+// The attached miss's CC cycle: both switches open for the gap while the main loop turns, then the path back and the attach
+// sniff armed, as cc_open() + arm_attach_sniff() left it.
+void test_cc_cycle_gap_does_not_block() {
+    attached_source_on_cc1();
+    const std::size_t from = g_log.size();
+    CHECK_EQ(fusb302::cable_gap_start(300), true);
+    CHECK_EQ(g_pin[1], false);
+    CHECK_EQ(g_pin[2], false);
+    CHECK_EQ(fusb302::cable_gap_running(), true);
+    CHECK_EQ(fusb302::cable_gap_start(300), false);
+    CHECK_EQ(fusb302::cable_scan_start(true), false);
+    const unsigned delays = g_delay_ms_calls;
+    const std::uint32_t t0 = g_ms;
+    while (fusb302::cable_gap_running() && g_ms - t0 < 1000) {
+        g_ms++;
+        fusb302::service();
+        if (g_ms % 20 == 0) fusb302::poll();
+    }
+    CHECK_EQ(g_ms - t0, 300u);
+    CHECK_EQ(g_delay_ms_calls, delays);
+    CHECK_EQ(g_pin[1], true);
+    CHECK_EQ(g_pin[2], true);
+    const std::vector<std::string> w = wire_from(from);
+    CHECK_EQ(w.size() >= 4u, true);
+    if (w.size() >= 4u) {   // the switches open, nothing else until the gap's end
+        CHECK_EQ(w[0] == "PC14=0", true);
+        CHECK_EQ(w[1] == "PC15=0", true);
+        CHECK_EQ(w[2] == "PC14=1", true);
+        CHECK_EQ(w[3] == "PC15=1", true);
+    }
+    CHECK_EQ(usb_has("[PD] CC open 300 ms"), true);
+    cleanup_attached();
+}
+
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
@@ -7475,6 +7696,10 @@ int main() {
 #if K2_OPPO_PROBE
     test_oppo_dr_swap_mirrors_the_data_role_into_switches1();          // ends with a detach
 #endif
+    test_stepped_scan_matches_the_blocking_scan();
+    test_stepped_scan_refusals_and_the_retry();
+    test_any_other_chip_access_ends_the_stepped_scan();
+    test_cc_cycle_gap_does_not_block();
     return test_report("test_fusb302_scan");
 }
 

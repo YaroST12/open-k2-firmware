@@ -91,6 +91,7 @@ bool emarker_cycle() {
         return false;
     }
     K2LOG("[EMK] attached read: cycling CC 300 ms (pinned=%d host=%d)\n", int(pinned), int(usb::configured()));
+    if (!pinned) return fusb302::cable_gap_start(emk_scan::kGapMs);   // the main loop turns through the gap; the driver arms the sniff
     if (!fusb302::cc_open(300)) {
         if (pinned) rdcomeback::end_reattach();
         return false;
