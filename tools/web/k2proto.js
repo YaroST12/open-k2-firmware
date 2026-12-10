@@ -3743,6 +3743,52 @@ var K2Proto = (function () {
     return t;
   }
 
+  // ---- relay transport: tools/k2_web_relay.py holds the K2 and passes frames over HTTP (headless QA) ----------------
+  // POST /relay/send?hex= writes one frame; GET /relay/recv?after=N long-polls every frame the K2 sent since index N
+  // (answers, log text, change events), so it is a push link like HID (kind set: onChange arms the events).
+  // open() reads /relay/hello for the first index; onClose(err) fires once when the poll fails (relay gone).
+  function relayTransport(base, opts) {
+    opts = opts || {};
+    base = base || "";
+    var f = opts.fetch || (typeof fetch !== "undefined" ? fetch.bind(globalThis) : null);
+    var t = { kind: "relay", link: null, closed: false, next: 0, info: null, onClose: null, pumping: false };
+    var ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+    function check(res) { if (!res.ok) throw new Error("relay HTTP " + res.status); return res; }
+    t.open = async function () {
+      if (!f) throw new Error("fetch is not available");
+      t.info = await check(await f(base + "/relay/hello")).json();
+      t.next = t.info.next;
+      return t;
+    };
+    t.send = async function (frame) {
+      if (t.closed) throw new Error("relay link is closed");
+      check(await f(base + "/relay/send?hex=" + hex(frame), { method: "POST", headers: { "X-K2": "1" } }));
+    };
+    async function pump() {
+      while (!t.closed) {
+        var j;
+        try { j = await check(await f(base + "/relay/recv?after=" + t.next, ac ? { signal: ac.signal } : undefined)).json(); }
+        catch (e) {
+          if (!t.closed) {
+            t.closed = true;
+            if (t.link) t.link.abort(e);
+            if (t.onClose) t.onClose(e);
+          }
+          return;
+        }
+        if (t.closed) return;
+        t.next = j.next;
+        for (var i = 0; i < j.frames.length; i++) if (t.link) t.link.feed(unhex(j.frames[i]));
+      }
+    }
+    t.attach = function (link) {
+      t.link = link;
+      if (!t.pumping) { t.pumping = true; pump(); }
+    };
+    t.close = function () { t.closed = true; if (ac) ac.abort(); return Promise.resolve(); };
+    return t;
+  }
+
   // ---- which K2 USB function a WebHID device is ----------------------------------------------------------
   // The bootloader enumerates with the app's VID:PID but its own product string. It re-arms its OUT endpoint
   // only after answering a frame it understands, so one app frame (a PING) leaves it refusing every later write
@@ -3904,7 +3950,8 @@ var K2Proto = (function () {
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
-    CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines
+    CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,
+    relayTransport: relayTransport
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;

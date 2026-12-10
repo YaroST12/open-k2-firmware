@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Yaraslau Furman
+"""tools/k2_web_relay.py over tools/k2_fake_wire.py: frames both ways, a k2_remote command over the held link (its answers
+routed to it, the page's frames held meanwhile, a change event to the page), and the POST guards. No K2, no hid."""
+import json
+import sys
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import k2_fake_wire  # noqa: E402
+import k2_web_relay  # noqa: E402
+
+
+def req(cmd, seq, payload=b""):
+    return (bytes([0xA5, 0x4B, cmd, seq, len(payload)]) + bytes(payload)).ljust(64, b"\0")
+
+
+class RelayTest(unittest.TestCase):
+    def setUp(self):
+        self.dev = k2_fake_wire.FakeK2()
+        self.relay = k2_web_relay.Relay(self.dev, "fake")
+        self.pump = threading.Thread(target=self.relay.pump, daemon=True)
+        self.pump.start()
+
+    def tearDown(self):
+        self.relay.stop = True
+        self.pump.join(2)
+
+    def frames(self, after, want):
+        out, nxt = [], after
+        while len(out) < want:
+            r = self.relay.recv(nxt, wait_s=2.0)
+            self.assertTrue(r["frames"], f"only {len(out)} of {want} frames")
+            out += [bytes.fromhex(h) for h in r["frames"]]
+            nxt = r["next"]
+        return out, nxt
+
+    def test_page_frames_and_counts(self):
+        self.relay.send(req(0x01, 9))
+        self.relay.send(req(0x62, 10, b"\x00"))
+        (ping, lst), nxt = self.frames(0, 2)
+        self.assertEqual((ping[2], ping[3], ping[4]), (0x01, 9, 0))
+        self.assertEqual(lst[6:9], bytes([0, 1, 1]))
+        self.assertEqual(self.relay.snapshot()["requests"], {"01:--": 1, "62:00": 1})
+        self.assertIsNone(self.relay.page_out, "the page's request was answered")
+        with self.assertRaises(ValueError):
+            self.relay.send(b"\x00" * 64)
+
+    def test_command_answers_go_to_it_and_the_event_to_the_page(self):
+        self.relay.send(req(0x10, 3, b"\x01"))    # the page arms the events
+        self.frames(0, 1)
+        r = self.relay.command(["cards", "rename", "1", "Desk A"])
+        self.assertEqual(r["rc"], 0, r)
+        self.assertEqual(r["result"]["card"]["name"], "Desk A")
+        self.assertEqual(self.dev.name(), "Desk A")
+        out, _ = self.frames(1, 1)
+        self.assertEqual(out[0][:4], bytes([0xA8, 0x4B, 1, 1]), "only the change event reaches the page")
+        self.assertEqual(out[0][6], 1, "the cards bit")
+        s = self.relay.snapshot()
+        self.assertEqual(s["requests"], {"10:01": 1}, "the command's frames are not the page's")
+        self.assertEqual(s["events"], 1)
+        self.assertGreater(s["injected"], 1)
+
+    def test_page_frames_wait_for_a_command(self):
+        self.relay.inj = {"cmd": None, "seq": None, "q": None}
+        self.relay.send(req(0x01, 4))
+        for _ in range(50):
+            if self.relay.held:
+                break
+            threading.Event().wait(0.01)
+        self.assertEqual(len(self.relay.held), 1, "held while the command runs")
+        self.relay.inj = None
+        held, self.relay.held = self.relay.held, []
+        for f in held:
+            self.relay.wq.put((f, True))
+        (ping,), _ = self.frames(0, 1)
+        self.assertEqual(ping[3], 4)
+
+    def test_commands_refused(self):
+        self.assertEqual(self.relay.command(["reboot"])["rc"], 2)
+        self.assertEqual(self.relay.command(["no-such-command"])["rc"], 2)
+
+    def test_http_guards(self):
+        port = [0]
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), k2_web_relay.make_handler(self.relay, k2_web_relay.ROOT / "tools/web/k2.html", port))
+        port[0] = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{port[0]}"
+        try:
+            def post(path, headers, body=b""):
+                rq = urllib.request.Request(base + path, data=body, headers=headers, method="POST")
+                try:
+                    with urllib.request.urlopen(rq) as r:
+                        return r.status, json.loads(r.read())
+                except urllib.error.HTTPError as e:
+                    return e.code, None
+            hexf = req(0x01, 1).hex()
+            self.assertEqual(post("/relay/send?hex=" + hexf, {})[0], 403, "no X-K2 header")
+            self.assertEqual(post("/relay/send?hex=" + hexf, {"X-K2": "1", "Origin": "http://evil.example"})[0], 403)
+            self.assertEqual(post("/relay/send?hex=" + hexf, {"X-K2": "1", "Origin": base})[0], 200)
+            code, body = post("/relay/cmd", {"X-K2": "1"}, json.dumps({"argv": ["cards", "show", "1"]}).encode())
+            self.assertEqual((code, body["rc"]), (200, 0))
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(base + "/api/ping")
+            self.assertEqual(e.exception.code, 404, "the page must not take the K2-served HTTP path")
+            with urllib.request.urlopen(base + "/") as r:
+                self.assertIn(b'<script id="k2proto">', r.read())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

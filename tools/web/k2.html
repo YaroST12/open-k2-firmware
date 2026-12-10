@@ -4912,6 +4912,52 @@ var K2Proto = (function () {
     return t;
   }
 
+  // ---- relay transport: tools/k2_web_relay.py holds the K2 and passes frames over HTTP (headless QA) ----------------
+  // POST /relay/send?hex= writes one frame; GET /relay/recv?after=N long-polls every frame the K2 sent since index N
+  // (answers, log text, change events), so it is a push link like HID (kind set: onChange arms the events).
+  // open() reads /relay/hello for the first index; onClose(err) fires once when the poll fails (relay gone).
+  function relayTransport(base, opts) {
+    opts = opts || {};
+    base = base || "";
+    var f = opts.fetch || (typeof fetch !== "undefined" ? fetch.bind(globalThis) : null);
+    var t = { kind: "relay", link: null, closed: false, next: 0, info: null, onClose: null, pumping: false };
+    var ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+    function check(res) { if (!res.ok) throw new Error("relay HTTP " + res.status); return res; }
+    t.open = async function () {
+      if (!f) throw new Error("fetch is not available");
+      t.info = await check(await f(base + "/relay/hello")).json();
+      t.next = t.info.next;
+      return t;
+    };
+    t.send = async function (frame) {
+      if (t.closed) throw new Error("relay link is closed");
+      check(await f(base + "/relay/send?hex=" + hex(frame), { method: "POST", headers: { "X-K2": "1" } }));
+    };
+    async function pump() {
+      while (!t.closed) {
+        var j;
+        try { j = await check(await f(base + "/relay/recv?after=" + t.next, ac ? { signal: ac.signal } : undefined)).json(); }
+        catch (e) {
+          if (!t.closed) {
+            t.closed = true;
+            if (t.link) t.link.abort(e);
+            if (t.onClose) t.onClose(e);
+          }
+          return;
+        }
+        if (t.closed) return;
+        t.next = j.next;
+        for (var i = 0; i < j.frames.length; i++) if (t.link) t.link.feed(unhex(j.frames[i]));
+      }
+    }
+    t.attach = function (link) {
+      t.link = link;
+      if (!t.pumping) { t.pumping = true; pump(); }
+    };
+    t.close = function () { t.closed = true; if (ac) ac.abort(); return Promise.resolve(); };
+    return t;
+  }
+
   // ---- which K2 USB function a WebHID device is ----------------------------------------------------------
   // The bootloader enumerates with the app's VID:PID but its own product string. It re-arms its OUT endpoint
   // only after answering a frame it understands, so one app frame (a PING) leaves it refusing every later write
@@ -5073,7 +5119,8 @@ var K2Proto = (function () {
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
-    CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines
+    CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,
+    relayTransport: relayTransport
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
@@ -16082,7 +16129,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function isK2Usb(d) { return d.vendorId === VID && d.productId === PID && !!P.usbVendorInterface(d); }
 
   async function connectUsb() {
-    if (S.dev) { stopSession(); setStatus("not connected", ""); return; }
+    if (S.dev) { await disconnect(); return; }
     if (!("usb" in navigator)) { banner("WebUSB is not available. Use Chrome or Edge (desktop or Android), and open this page from http://localhost or https (a secure context)."); return; }
     try {
       var d = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
@@ -16114,6 +16161,49 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     await handshake(gen);
   }
 
+  // Through tools/k2_web_relay.py (?relay or ?relay=http://127.0.0.1:PORT): the relay holds the K2 over hidraw and passes the
+  // same frames over HTTP, so headless Chrome can drive a real K2. Loopback only: the relay is a local test tool.
+  function relayBase() {
+    var q = new URLSearchParams(location.search);
+    if (!q.has("relay")) return null;
+    var v = q.get("relay");
+    if (!v) return location.origin;
+    try { var u = new URL(v); if (/^(127\.0\.0\.1|localhost|\[::1\])$/.test(u.hostname)) return u.origin; } catch (e) { /* not a URL */ }
+    banner("?relay= takes a loopback address (http://127.0.0.1:PORT); the relay stays off.");
+    return null;
+  }
+  var RELAY = relayBase();
+  async function openRelay() {
+    stopSession(); resetView();
+    banner("");
+    var t = P.relayTransport(RELAY === location.origin ? "" : RELAY);
+    try { await t.open(); }
+    catch (e) { setStatus("relay failed", "bad"); banner("No answer from the relay at " + RELAY + ": " + e.message + ". Start tools/k2_web_relay.py."); return; }
+    var gen = ++S.gen;
+    S.dev = t; S.via = "relay (" + t.info.device + ")";
+    t.onClose = function () { if (S.gen === gen) { stopSession(); setStatus("relay gone", "bad"); logAppend("[web] relay link closed", true); } };
+    attachLink(new P.Link(t, { timeoutMs: 3000 }), gen);
+    await handshake(gen);
+  }
+
+  // Disconnect sticks (2026-12-10: Chrome re-took the K2 on every plug-in after Disconnect and stalled its PD timing): the device
+  // is forgotten where the browser can (its permission goes), and no connect event, reload or K2-served page opens a link again
+  // until the user presses Connect. Saved per origin in localStorage; an unplug alone does not set it.
+  var HELD_KEY = "k2.disconnected", HELD_TEXT = "Disconnected. Press Connect to use the K2.";
+  function held() { try { return localStorage.getItem(HELD_KEY) === "1"; } catch (e) { return false; } }
+  function hold(on) { try { if (on) localStorage.setItem(HELD_KEY, "1"); else localStorage.removeItem(HELD_KEY); } catch (e) { /* no storage: this page only */ } }
+  function showHeld() { setStatus("disconnected", ""); banner(HELD_TEXT); }
+  async function disconnect() {
+    var dev = S.dev && S.dev.device;
+    stopSession();
+    hold(true);
+    showHeld();
+    if (dev && typeof dev.forget === "function") {
+      try { await dev.forget(); logAppend("[web] disconnected; the browser forgot this K2", true); }
+      catch (e) { logAppend("[web] disconnected; forget failed: " + (e.message || e), true); }
+    } else logAppend("[web] disconnected", true);
+  }
+
   async function handshake(gen) {
     $("connect").textContent = "Disconnect";
     setStatus("connecting...", "warn");
@@ -16122,6 +16212,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       if (S.gen !== gen) return;
       S.ping = info; S.pingAt = Date.now(); S.timerStart = Date.now();
       var fw = $("fw"); fw.hidden = false; fw.textContent = "fw " + info.version; S.fwText = info.version;
+      hold(false);
       setEnabled(true); paintShell(); routeNote(); setStatus("connected", "ok");
       logAppend("[web] connected: proto " + info.proto + ", uptime " + (info.uptime_ms / 1000).toFixed(1) + " s", true);
       await runProbes(gen);
@@ -16138,7 +16229,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
 
   $("connect").onclick = async function () {
-    if (S.dev) { stopSession(); setStatus("not connected", ""); return; }
+    if (S.dev) { await disconnect(); return; }
+    banner("");
+    if (RELAY) { await openRelay(); return; }
     if (S.net) { await openNet(); return; }
     if (!("hid" in navigator)) { await connectUsb(); return; }      // Android Chrome: no WebHID, WebUSB instead
     try {
@@ -16152,9 +16245,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
 
   // Opened from the K2's own web server (http://192.168.7.1/): talk HTTP, WebHID stays available elsewhere.
   S.net = false;
-  if (location.protocol === "http:" && "fetch" in window) {
+  if (held()) showHeld();
+  if (RELAY) { if (!held()) openRelay(); }
+  else if (location.protocol === "http:" && "fetch" in window) {
     fetch("/api/ping").then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-      if (j) { S.net = true; logAppend("[web] served by the K2: using the HTTP link", true); openNet(); }
+      if (j) { S.net = true; logAppend("[web] served by the K2: using the HTTP link", true); if (!held()) openNet(); }
       else logAppend("[web] /api/ping: no K2 answer, the HTTP link stays off", true);
     }).catch(function (e) { logAppend("[web] /api/ping failed: " + (e.message || e) + "; the HTTP link stays off", true); });
   }
@@ -16165,22 +16260,22 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     navigator.usb.addEventListener("disconnect", function (ev) {
       if (S.dev && ev.device === S.dev.device) { stopSession(); setStatus("unplugged", "bad"); logAppend("[web] device disconnected", true); }
     });
-    navigator.usb.addEventListener("connect", function (ev) { if (!S.dev && isK2Usb(ev.device)) openUsb(ev.device); });
+    navigator.usb.addEventListener("connect", function (ev) { if (!S.dev && !held() && isK2Usb(ev.device)) openUsb(ev.device); });
     navigator.usb.getDevices().then(function (devs) {
       var d = devs.filter(isK2Usb)[0];
-      if (d && !S.dev) openUsb(d);
+      if (d && !S.dev && !held()) openUsb(d);
     });
   }
   if ("hid" in navigator) {
     navigator.hid.addEventListener("disconnect", function (ev) {
       if (S.dev && ev.device === S.dev.device) { stopSession(); setStatus("unplugged", "bad"); logAppend("[web] device disconnected", true); }
     });
-    navigator.hid.addEventListener("connect", function (ev) { if (!S.dev && ev.device.vendorId === VID && ev.device.productId === PID) open(ev.device); });
-    navigator.hid.getDevices().then(function (devs) {
+    navigator.hid.addEventListener("connect", function (ev) { if (!S.dev && !held() && !RELAY && ev.device.vendorId === VID && ev.device.productId === PID) open(ev.device); });
+    if (!RELAY) navigator.hid.getDevices().then(function (devs) {
       var d = devs.filter(function (x) { return x.vendorId === VID && x.productId === PID; })[0];
-      if (d) open(d); else autoUsb();
+      if (d && !held()) open(d); else if (!d) autoUsb();
     });
-  } else if ("usb" in navigator) {
+  } else if ("usb" in navigator && !RELAY) {
     autoUsb();
   } else {
     banner("Neither WebHID nor WebUSB is available. Use Chrome or Edge (desktop or Android), and open this page from http://localhost or https (a secure context).");
