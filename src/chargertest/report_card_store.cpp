@@ -254,7 +254,7 @@ Err Store::merge_step() {
         const std::uint16_t cno = idx_[unsigned(s)].card_no;
         const std::size_t n = raw(idx_[unsigned(s)]);
         if (n == 0) return Err::Flash;
-        if (const Err e = commit(cno, n); e != Err::Ok) return e;
+        if (const Err e = put_rec(cno, n); e != Err::Ok) return e;
         apply_tag(cno);
         merge_no_ = cno;
         merge_ph_ = 1;
@@ -262,17 +262,19 @@ Err Store::merge_step() {
     }
     const std::uint16_t cno = merge_no_;
     if (merge_ph_ == 1) {
-        const int i = by_no(cno);   // gone (the cap or a delete in between): its steps stay out
+        if (cap_step()) return Err::Ok;   // the card caps first, one write a pass; the new card has the top stamp and stays
+        const int i = by_no(cno);   // gone (a delete in between): its steps stay out
         std::size_t sn = 0;
         if (i >= 0 && fs_.read_file(kStepsRunPath, steps_buf(), sn) == fs::Err::Ok && sn <= kMaxStepsStore
             && steps::blob_valid(steps_buf().first(sn))) {
-            if (const Err e = commit_steps(cno, sn); e != Err::Ok) return e;
+            if (const Err e = put_steps(cno, sn); e != Err::Ok) return e;
         } else if (i < 0 || !idx_[unsigned(i)].steps) {
             db_.remove(std::uint16_t(cno | kStepKeyBit), pack_work());
         }
         merge_ph_ = 2;
         return Err::Ok;
     }
+    if (steps_cap_step()) return Err::Ok;
     fs_.remove(kStepsRunPath);
     const fs::Err r = fs_.remove(kRunPath);
     if (r != fs::Err::Ok && r != fs::Err::NotFound) return Err::Flash;
@@ -830,26 +832,45 @@ void Store::ensure() const {
     return n;
 }
 
-Err Store::commit(std::uint16_t key, std::size_t n) {
+Err Store::put_rec(std::uint16_t key, std::size_t n) {
     const auto rec = rec_buf().first(n);
     if (const packstore::Err e = db_.put(key, rec, pack_work()); e != packstore::Err::Ok) return err_of(e);
     index(rec, false, key);
-    // The cap: the card with the lowest stamp goes (a cut before this leaves 65, which the next save trims).
-    while (n_ > kMaxCards) {
+    return Err::Ok;
+}
+
+Err Store::commit(std::uint16_t key, std::size_t n) {
+    if (const Err e = put_rec(key, n); e != Err::Ok) return e;
+    while (cap_step()) {}
+    return Err::Ok;
+}
+
+bool Store::cap_step() {
+    // The cap: the card with the lowest stamp goes (a cut before this leaves 65, which the next save trims). Its other records go
+    // first, one a call, the card last: a cut in between leaves the card without them, never them without a card.
+    if (n_ > kMaxCards) {
         const unsigned lo = lowest(false);
-        if (lo >= n_ || drop_entry(lo) != Err::Ok) break;
+        if (lo >= n_) return false;
+        const std::uint16_t no = idx_[lo].card_no;
+        for (const std::uint16_t bit : {kStepKeyBit, kSpecKeyBit, kSideKeyBit}) {
+            const packstore::Err e = db_.remove(std::uint16_t(no | bit), pack_work());
+            if (e == packstore::Err::NotFound) continue;
+            if (e != packstore::Err::Ok) return false;
+            if (bit == kStepKeyBit) idx_[lo].steps = false;
+            if (bit == kSpecKeyBit) { idx_[lo].spec = false; if (no == last_spec_no_) valid_ = false; }
+            return true;
+        }
+        return drop_entry(lo) == Err::Ok;
     }
     // Only the kMaxDeep newest Deep cards keep their block.
-    for (;;) {
-        unsigned deep = 0;
-        for (unsigned k = 0; k < n_; ++k) deep += idx_[k].deep && !idx_[k].staged;
-        if (deep <= kMaxDeep) break;
-        const unsigned lo = lowest(true);
-        if (lo >= n_ || raw(idx_[lo]) == 0) break;
-        if (db_.put(idx_[lo].card_no, rec_buf().first(kRecBytes), pack_work()) != packstore::Err::Ok) break;
-        idx_[lo].deep = false;
-    }
-    return Err::Ok;
+    unsigned deep = 0;
+    for (unsigned k = 0; k < n_; ++k) deep += idx_[k].deep && !idx_[k].staged;
+    if (deep <= kMaxDeep) return false;
+    const unsigned lo = lowest(true);
+    if (lo >= n_ || raw(idx_[lo]) == 0) return false;
+    if (db_.put(idx_[lo].card_no, rec_buf().first(kRecBytes), pack_work()) != packstore::Err::Ok) return false;
+    idx_[lo].deep = false;
+    return true;
 }
 
 Err Store::commit_spec(std::uint16_t card_no, std::size_t n) {
@@ -984,22 +1005,32 @@ std::size_t Store::run_read(std::uint16_t card_no, std::size_t off, std::span<st
     return fs_.read_at(p.data(), std::uint32_t(off), out, n) == fs::Err::Ok ? n : 0;
 }
 
-Err Store::commit_steps(std::uint16_t card_no, std::size_t n) {
+Err Store::put_steps(std::uint16_t card_no, std::size_t n) {
     const auto srec = steps_buf().first(n);
     if (const packstore::Err e = db_.put(std::uint16_t(card_no | kStepKeyBit), srec, pack_work()); e != packstore::Err::Ok) return err_of(e);
     if (const int i = by_no(card_no); i >= 0) idx_[unsigned(i)].steps = true;
+    return Err::Ok;
+}
+
+Err Store::commit_steps(std::uint16_t card_no, std::size_t n) {
+    if (const Err e = put_steps(card_no, n); e != Err::Ok) return e;
+    while (steps_cap_step()) {}
+    return Err::Ok;
+}
+
+bool Store::steps_cap_step() {
     // Only the kMaxStepCards newest cards keep their per-step record.
     for (;;) {
         unsigned sc = 0;
         for (unsigned k = 0; k < n_; ++k) sc += idx_[k].steps && !idx_[k].staged;
-        if (sc <= kMaxStepCards) break;
+        if (sc <= kMaxStepCards) return false;
         const unsigned lo = lowest(false, true);
-        if (lo >= n_) break;
+        if (lo >= n_) return false;
         const packstore::Err e = db_.remove(std::uint16_t(idx_[lo].card_no | kStepKeyBit), pack_work());
-        if (e != packstore::Err::Ok && e != packstore::Err::NotFound) break;
+        if (e != packstore::Err::Ok && e != packstore::Err::NotFound) return false;
         idx_[lo].steps = false;
+        if (e == packstore::Err::Ok) return true;   // one write a call; a record already gone costs no write: on to the next
     }
-    return Err::Ok;
 }
 
 }  // namespace k2::report_card
