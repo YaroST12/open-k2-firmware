@@ -675,7 +675,7 @@ enum class Cmd : uint8_t {
     DebugCcMatrix = 0x26, // debug: set the CC switch matrix PC13/14/15 (bit0 PC13, bit1 PC14, bit2 PC15)
     DebugVconn = 0x27,    // debug: [op] 0 status, 1 send VCONN_Swap (K2 takes the VCONN role), 2 VCONN off -> VconnSnapshot
     DebugEprInfo = 0x28,  // debug: [op] 0 status, 1 ask EPR_Get_Source_Cap (gated on the EPR bit), 2 ask regardless -> EprInfoSnapshot
-    DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls)
+    DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls); [2, 0, flags] -> StageSnapshot
     DebugCcProbe = 0x2A,  // debug: [sw0, pc, ms u16 (, modes u16)] hold a SWITCHES0 value on a waiting charger, sample CC -> see encode_cc_probe
     CdcStream = 0x2C,     // the CDC port's binary stream and text log tap, driven over HID: [0] status, [1, mask, hz u16, history] start, [2] stop (prints its stats lines on CDC), [3, on] log tap -> [err, mask, log_on, session] (k2/core/shell_hw.hpp)
     DebugEeprom = 0x2B,   // lab-only 24Cxx dump (K2_EEPROM_READ): [0, bus] probe -> [bus, ack_mask, dev7, 4 x 4 sample bytes]; [1, bus, abytes, sel, off u16, len <= 32] read -> [err, off u16, n, n bytes]; (K2_EEPROM_CAL_CLEAR) [2, 12 expected bytes] compare-and-swap clear of the calibration trims -> [err, flags, before[12], after[12]]; (K2_EEPROM_WRITE) [3, off u16, expected[16], next[16]] compare-and-swap of one aligned page -> [err, flags, before[16], after[16]] (k2/drivers/eeprom_calc.hpp)
@@ -1341,6 +1341,18 @@ struct LoopSnapshot {
 };
 inline constexpr size_t kLoopSnapshotBytes = 4 + 2 * (2 + 2 * kLoopBuckets) + 2 * 9;
 static_assert(kLoopSnapshotBytes <= kMaxRspPayload);
+// Which main-loop stage stalled (DebugLcd op 2, k2/core/stage_meter.hpp), since boot or the last reset of this window: the longest
+// non-idle stage (id u8, us u32), the stalls over kStallUs since boot (u32), then n u8 and, per stage id 0..n-1, its passes over
+// 20 ms (u8, saturating). Ids name k2::stage::Id (tools/k2_remote.py STAGE_NAMES).
+inline constexpr size_t kStageSlots = 48;
+struct StageSnapshot {
+    uint8_t peak_id = 0;
+    uint32_t peak_us = 0, stalls = 0;
+    uint8_t n = 0;
+    std::array<uint8_t, kStageSlots> over20{};
+};
+inline constexpr size_t kStageSnapshotHead = 10;
+static_assert(kStageSnapshotHead + kStageSlots <= kMaxRspPayload);
 struct RippleInfo {
     uint32_t period_ns = 0;
     uint16_t count = 0, min = 0, max = 0, mean = 0;
@@ -1852,6 +1864,7 @@ size_t encode_vconn(std::span<uint8_t> out, const VconnSnapshot &v);
 size_t encode_epr_info(std::span<uint8_t> out, const EprInfoSnapshot &s);
 size_t encode_lcd(std::span<uint8_t> out, const LcdSnapshot &s);
 size_t encode_loop(std::span<uint8_t> out, const LoopSnapshot &s);   // kLoopSnapshotBytes, the layout of LoopSnapshot
+size_t encode_stages(std::span<uint8_t> out, const StageSnapshot &s);   // kStageSnapshotHead + n, the layout of StageSnapshot
 // DebugCcProbe reply: flags(1) n(1) sw0(1) sw1(1) pc(1) modes(2) of the snapshot that was restored, then n samples of
 // t_us(4) cc1_raw(2) cc2_raw(2) vbus_mv(2) st0_cc1(1) st0_cc2(1). At most 7 + 4 * 12 = 55 bytes.
 size_t encode_cc_probe(std::span<uint8_t> out, const ccprobe::Result &r);
@@ -2654,6 +2667,9 @@ template <Backend B>
         return reply_ok(f, encode_epr_info(f.span(), backend.debug_epr_info(p[0])));
     case Cmd::DebugLcd:
         if (p.empty()) return reply_ok(f, encode_lcd(f.span(), backend.debug_lcd()));
+        if constexpr (requires { backend.debug_stages(true); }) {
+            if (p[0] == 2 && p[1] == 0 && !(p[2] & ~1u)) return reply_ok(f, encode_stages(f.span(), backend.debug_stages((p[2] & 1) != 0)));
+        }
         if (p[0] != 1 || (p[2] & ~1u)) return reply_bad_arg(f);
         return reply_ok(f, encode_loop(f.span(), backend.debug_loop(p[1], (p[2] & 1) != 0)));
     case Cmd::CdcStream: {

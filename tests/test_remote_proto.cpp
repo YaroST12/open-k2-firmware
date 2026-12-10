@@ -2569,13 +2569,32 @@ static void test_debug_loop() {
     CHECK_EQ(f.loop_page, 20u);
     CHECK_EQ(f.loop_reset, true);
     const unsigned calls = f.calls;
-    CHECK_EQ(run(f, request(0x29, 7, {2, 0, 0}), r), 1);   // no other op
+    CHECK_EQ(run(f, request(0x29, 7, {3, 0, 0}), r), 1);   // no other op
+    check_header(r, 0x29, 7, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x29, 7, {2, 1, 0}), r), 1);   // the stage read has no page
+    check_header(r, 0x29, 7, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x29, 7, {2, 0, 2}), r), 1);
     check_header(r, 0x29, 7, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x29, 8, {1, 0, 2}), r), 1);   // no other flag
     check_header(r, 0x29, 8, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x29, 9, {1, 0}), r), 1);
     check_header(r, 0x29, 9, Status::BadLength, 0);
     CHECK_EQ(f.calls, calls);   // nothing refused reached the backend
+}
+
+// Op 2: the stage that stalled. Remote (id 5) ran 42 ms, 216 passes over 20 ms; 3 stalls since boot; then one byte per stage.
+static void test_debug_stages() {
+    Fake f; Frame r;
+    f.stage_snap.peak_id = 5; f.stage_snap.peak_us = 42000; f.stage_snap.stalls = 3; f.stage_snap.n = 33;
+    f.stage_snap.over20[5] = 216; f.stage_snap.over20[30] = 1;
+    CHECK_EQ(run(f, request(0x29, 1, {2, 0, 0}), r), 1);
+    check_header(r, 0x29, 1, Status::Ok, 10 + 33);
+    CHECK_EQ(f.stage_reset, false);
+    check_bytes(r, kRspHeader, {5, 0x10, 0xA4, 0, 0, 3, 0, 0, 0, 33, 0, 0, 0, 0, 0, 216});
+    check_bytes(r, kRspHeader + 10 + 30, {1, 0, 0});
+    CHECK_EQ(run(f, request(0x29, 2, {2, 0, 1}), r), 1);   // the read that resets the window
+    check_header(r, 0x29, 2, Status::Ok, 10 + 33);
+    CHECK_EQ(f.stage_reset, true);
 }
 
 static void test_debug_cc_probe() {
@@ -4404,6 +4423,7 @@ int main() {
     test_debug_epr_info();
     test_debug_lcd();
     test_debug_loop();
+    test_debug_stages();
     test_debug_cc_probe();
     test_debug_eeprom();
     test_debug_eeprom_cal_clear();

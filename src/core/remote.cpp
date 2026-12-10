@@ -19,6 +19,7 @@
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/loop_stats.hpp"
+#include "k2/core/stage_meter.hpp"
 #include "k2/core/paint_meter.hpp"
 #include "k2/core/round.hpp"
 #include "k2/drivers/adc.hpp"
@@ -1379,6 +1380,20 @@ remote::LoopSnapshot Remote::debug_loop(uint8_t page, bool reset) {
     s.worst_us = st.pages.worst.us;
     s.worst_px = st.pages.worst.px;
     if (reset) st.reset(now);
+    return s;
+}
+
+remote::StageSnapshot Remote::debug_stages(bool reset) {
+    static_assert(static_cast<size_t>(stage::Id::Count_) <= remote::kStageSlots);
+    stage::Meter& m = stage::meter;
+    remote::StageSnapshot s;
+    const stage::Peak p = m.peak();
+    s.peak_id = static_cast<uint8_t>(p.id);
+    s.peak_us = p.us;
+    s.stalls = m.stalls();
+    s.n = static_cast<uint8_t>(stage::Id::Count_);
+    for (size_t i = 0; i < s.n; i++) s.over20[i] = m.long_count(static_cast<stage::Id>(i));
+    if (reset) m.shell_reset();
     return s;
 }
 

@@ -6053,7 +6053,13 @@ def cmd_debug(link, a):
         return {"lcd": decode_lcd(link.call(CMD_DEBUG_LCD).payload)}
     if a.debug_cmd == "loop":
         payload = bytes([1, a.page, 1 if a.reset else 0])
-        return {"loop": decode_loop(link.call(CMD_DEBUG_LCD, payload).payload)}
+        out = decode_loop(link.call(CMD_DEBUG_LCD, payload).payload)
+        try:   # which stage stalled (op 2); older firmware answers BadArg
+            out.update(decode_stages(link.call(CMD_DEBUG_LCD, bytes([2, 0, 1 if a.reset else 0])).payload))
+        except RemoteError as e:
+            if e.status != STATUS_BAD_ARG:
+                raise
+        return {"loop": out}
     if a.debug_cmd == "cc-probe":
         payload = bytes([a.sw0, a.pc]) + a.ms.to_bytes(2, "little") + (a.modes.to_bytes(2, "little") if a.modes is not None else b"")
         saved, link.timeout_s = link.timeout_s, max(link.timeout_s, a.ms / 1000.0 + 2.0)   # the K2 blocks for the hold
@@ -6179,6 +6185,20 @@ def decode_loop(p):
             "page": p[40], "page_ms": u32(41) / 1000.0, "page_px": u32(45),
             "worst_page": p[49], "worst_ms": u32(50) / 1000.0, "worst_px": u32(54),
             "over_20ms": sum(loop[5:])}
+
+
+def decode_stages(p):
+    """DebugLcd op 2 reply: the longest non-idle main-loop stage since the last reset (id u8, us u32), the stalls over 10 ms
+    since boot (u32), n u8, then per stage id its passes over 20 ms (u8, saturating at 255). k2::stage (stage_meter.hpp)."""
+    _need(p, 10, "stages")
+    n = p[9]
+    _need(p, 10 + n, "stages")
+
+    def name(i):
+        return STAGE_NAMES[i] if i < len(STAGE_NAMES) else str(i)
+    return {"worst_stage": name(p[0]), "worst_stage_ms": int.from_bytes(p[1:5], "little") / 1000.0,
+            "stalls_since_boot": int.from_bytes(p[5:9], "little"),
+            "stage_over_20ms": {name(i): p[10 + i] for i in range(n) if p[10 + i]}}
 
 
 def cmd_reboot(link, a):
@@ -6891,7 +6911,12 @@ def _render(name, r):
         if "lcd" in r:
             return "lcd dma " + " ".join(f"{k}={v}" for k, v in r["lcd"].items())
         if "loop" in r:
-            return "loop " + " ".join(f"{k}={v}" for k, v in r["loop"].items())
+            d = dict(r["loop"])
+            over = d.pop("stage_over_20ms", None)
+            text = "loop " + " ".join(f"{k}={v}" for k, v in d.items())
+            if over is not None:
+                text += " stage_over_20ms=" + (",".join(f"{k}:{v}" for k, v in over.items()) or "none")
+            return text
         n = r["fake_pdos"]
         return f"fake PDOs: {n}" if n else "fake PDOs: off (live source caps)"
     if name == "screenshot":
@@ -7385,7 +7410,8 @@ def build_parser():
     sde.add_argument("op", choices=["status", "ask", "force"])
     sds.add_parser("lcd", help="debug: LCD DMA state (ok / stalled / disabled) and transfer count")
     sdl = sds.add_parser("loop", help="debug: main-loop stall counters (pass gap and PD service gap histograms, the longest "
-                                      "pass per page); read-only apart from --reset, which zeroes them after the read")
+                                      "pass per page, the longest stage and each stage's passes over 20 ms); read-only "
+                                      "apart from --reset, which zeroes them after the read")
     sdl.add_argument("--page", type=int, default=0, choices=range(256), metavar="N",
                      help="page index whose longest pass to report (Ui::page_index: 0 Home .. 5 Settings, 6+ menus)")
     sdl.add_argument("--reset", action="store_true", help="zero the counters after this read")
