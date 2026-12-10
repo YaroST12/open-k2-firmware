@@ -52,7 +52,7 @@ CAPS_FAMS = [("r20", "Caps R2.0"), ("r30", "Caps R3.0"), ("r31", "Caps R3.1"), (
 # The key families' names (result.hpp kKeyFamilies: the letter of a check's key), in display order.
 KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS",
                     "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"}
-HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]
+HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels", "Pass analysis"]
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}
 
@@ -1080,7 +1080,34 @@ def fmt_value(unit, v):
         return f"{v} ms"
     if unit == "mv":
         return f"{v / 1000:.3f} V"
+    if unit == "pct":   # hundredths of a percent (a gain error)
+        return f"{v / 100:+.2f} %"
     return str(v)
+
+
+GAIN_KEYS = ("pps_gain", "avs_gain", "eavs_gain")
+RANGE_KEYS = ("pps_range", "avs_range", "eavs_range")
+
+
+def gain_offset_mv(b):
+    """A gain cell's b: the line's offset at 0 V in 10 mV, signed (prog_shape.hpp offset_byte)."""
+    return ((b or 0) - 256 if (b or 0) > 127 else (b or 0)) * 10
+
+
+def units_bug(e4):
+    """prog_shape.hpp units_bug: an AVS line near 0.80 or 1.25 (20 mV and 25 mV units mixed up)."""
+    return abs(e4 + 2000) <= 300 or abs(e4 - 2500) <= 300
+
+
+def range_text(c):
+    """A range cell as the K2 words it: adv 5.0-21.0 V, eff 5.0-20.9 V; a fold or a plateau named when the top fell short. The advertised
+    top is the limit (lo) plus the pass's step, its bottom in hi, the effective bottom in b (100 mV), a bit 7 = a fold."""
+    kind = "pps" if c["key"] == "pps_range" else "avs"
+    top = c["lo"] + load_tables()["steps"][kind][(c["a"] >> 4) & 7]
+    t = f"adv {c['hi'] / 1000:.1f}-{top / 1000:.1f} V, eff {c['b'] / 10:.1f}-{c['worst'] / 1000:.1f} V"
+    if c["worst"] < c["lo"]:
+        t += " (fold)" if c["a"] & 0x80 else " (plateau)"
+    return t
 
 
 def order_text(bits):
@@ -1130,6 +1157,9 @@ def cell_text(key, unit, v, b=None):
             return order_text(v)
         if key in load_tables()["caps_keys"]:
             return caps_text(key, v, b)
+        if key in GAIN_KEYS:   # the gain error and the line's offset; an AVS line near 0.80 / 1.25 is a units bug
+            off = gain_offset_mv(b)
+            return f"{v / 100:+.2f} %, offset {off / 1000:+.2f} V" + (", units bug" if key != "pps_gain" and units_bug(v) else "")
     return fmt_value(unit, v)
 
 
@@ -1155,6 +1185,10 @@ def fmt_at(k, c, version=2, passes=None):
         return (f"PDO {c['a']}" if c["a"] else "the source") + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
     if c["key"] in load_tables()["caps_keys"]:   # the PDO the finding names (b is the want, shown in the finding)
         return f"PDO {c['a']}" if c["a"] else "the source"
+    if c["key"] in GAIN_KEYS or c["key"] in RANGE_KEYS:   # a whole pass: its APDO and step (b is the offset / the effective bottom)
+        kind = "pps" if c["key"].startswith("pps_") else "avs"
+        at = f"APDO {c['a'] & 15} {step_text(kind, (c['a'] >> 4) & 7)} pass"
+        return at + (": " + range_text(c) if c["key"] in RANGE_KEYS and c.get("worst") is not None else "")
     walk = fam in "TF"   # the fixed transitions' checks
     shared_prog = version >= 2 and walk and c["b"] >= 16
     if walk and not shared_prog:
