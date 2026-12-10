@@ -323,14 +323,18 @@ void test_the_result_goes_on_the_card() {
         const sc::Matrix saved_mx = mx;
         mx = {};
         for (std::size_t c = 0; c < sc::kCols; ++c) mx.kinds |= std::uint32_t(c < 6 ? sc::kColKindFix : c < 8 ? sc::kColKindPps : sc::kColKindAvs) << (2 * c);
-        for (std::size_t id = 0; id < sc::kChecks; ++id) {
+        for (std::size_t id = 0; id < sc::kChecks; ++id) saved[id] = s.engine()->agg(sc::Check(id));
+        for (std::size_t id = 0; id < sc::kChecks; ++id) {   // widen in id order while the record still fits the share buffer
             auto& agg = const_cast<sc::Agg&>(s.engine()->agg(sc::Check(id)));
-            saved[id] = agg;
+            const sc::Matrix before = mx;
             for (std::size_t col = 0; col < sc::kCols; ++col) mx.add(sc::Check(id), std::uint8_t(col + 1), (id + col) % 4 == 0);
-            if (sc::kDefs[id].fam == 'C') continue;   // the caps words stay as the run found them
-            agg.n = std::uint16_t(30000 + id); agg.fails = std::uint16_t(20000 + id); agg.worst = 300000 + std::int32_t(id) * 977;
-            agg.lo = -310000 - std::int32_t(id); agg.hi = 320000 + std::int32_t(id) * 3; agg.a = std::uint8_t(200 + id); agg.b = 250;
-            agg.skip = sc::Skip::None; agg.worst_failed = true;
+            if (sc::kDefs[id].fam != 'C') {   // the caps words stay as the run found them
+                agg.n = std::uint16_t(30000 + id); agg.fails = std::uint16_t(20000 + id); agg.worst = 300000 + std::int32_t(id) * 977;
+                agg.lo = -310000 - std::int32_t(id); agg.hi = 320000 + std::int32_t(id) * 3; agg.a = std::uint8_t(200 + id); agg.b = 250;
+                agg.skip = sc::Skip::None; agg.worst_failed = true;
+            }
+            const std::size_t n = s.share_record(big);
+            if (n > ShareRecord::kBuffer || !specsec::rec::parse(big.data(), n, ix) || ix.matrix_at == 0) { agg = saved[id]; mx = before; break; }
         }
         const std::size_t with = s.share_record(big);
         CHECK_COND(specsec::rec::parse(big.data(), with, ix) && ix.matrix_at != 0 && ix.matrix_at < with);

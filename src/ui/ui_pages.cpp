@@ -1042,7 +1042,8 @@ bool SettingsPage::share_boot_info() {
 
 // The newest log entries as QR codes (k2/core/binlog.hpp): long OK on a System row.
 bool SettingsPage::share_log() {
-    std::span<std::uint8_t> buf = ctx_.ui->share_buffer();
+    // one link code's worth (659 B, two K2 data frames), as before the buffer grew for the two-part PD Spec link
+    std::span<std::uint8_t> buf = ctx_.ui->share_buffer().first(qrshare::link::kMaxRecord);
     if (buf.size() <= qrshare::records::kLogHeadMax) return false;
     std::uint32_t base = 0;
     bool older = false;

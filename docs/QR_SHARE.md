@@ -201,7 +201,7 @@ so the map of a firmware version is that file at its git commit. `usb::log_packe
   reads from the format string of that id): signed = zigzag varint, unsigned (`%u`, `%x`) = varint, string = length byte plus up
   to 28 bytes. An argument takes the room it needs; when the next one does not fit the 63 bytes, the entry stops before it.
 
-The ring drops whole oldest entries; the record carries the newest ones that fit 510 bytes, oldest first, and `older` says
+The ring drops whole oldest entries; the record carries the newest ones that fit 659 bytes (one link code's worth: two K2 data frames), oldest first, and `older` says
 whether anything before them was left out. A typical entry is 6 to 12 bytes, against about 60 for the text line.
 
 Plain text lines written through `usb::log` / `log_fmt` (a few in `fusb302`, `fault`, `dfu`) have no id and are not in the ring;
@@ -445,8 +445,9 @@ A record past one link code goes out as two links, each a whole address a phone 
   `shareText`, `tools/k2_qr.py` `split_part` / `join_parts` / `decode_links` (`decode-link P1 P2`, any order; exit 1 names a
   missing part).
 - **Tests.** `tests/test_qrshare_link.cpp` (the rule, the encoder, every part a version 20 code the independent reader returns,
-  the goldens `tests/fixtures/qrlink_parts.tsv`: the all-wide worst version 7 record, 979 B, LZ4 724 B; a dense run with 20 check ids
-  past this firmware's table, 801 B), `tests/test_ui_share.cpp` (the share view in four rotations), `tests/test_qrlink.py`,
+  the goldens `tests/fixtures/qrlink_parts.tsv`, frozen bytes: the all-wide worst version 7 record, 979 B, LZ4 724 B; a dense run
+  with 20 check ids from 200 up, past any table for a while, 820 B; a longer check table moves neither, and the builders leave out
+  their highest ids to stay two parts), `tests/test_ui_share.cpp` (the share view in four rotations), `tests/test_qrlink.py`,
   `tests/test_linkparts.mjs` (the page's readers against `tests/fixtures/qrlink_parts_decoded.json`, and headless Chrome with the two
   parts in two tabs, both orders).
 
@@ -455,7 +456,7 @@ Measured (byte mode, level L; box = (modules + 8) x 2 px):
 | Record | As carried | Part links (characters) | QR version | Box | Caption |
 |---|---|---|---|---|---|
 | all-wide worst run, 979 B | 724 B LZ4 | 540 + 540 | 16 + 16 | 178 px | fits |
-| dense run + 20 new ids, 801 B | 801 B | 592 + 591 | 17 + 17 | 186 px | fits |
+| dense run + 20 new ids, 820 B | 820 B | 604 + 604 | 17 + 17 | 186 px | fits |
 | the cap, 1200 B (incompressible) | 1200 B | 858 + 858 | 20 + 20 | 210 px | fits (15 px margin) |
 
 ## Link form (one code, one record)

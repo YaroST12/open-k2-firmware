@@ -1225,6 +1225,7 @@ static void test_two_part_link(uint8_t rotation) {
             raw.resize(n == lz::kError ? 0 : n);
         }
         CHECK(raw.size() <= ShareRecord::kBuffer);
+        if (raw.size() > ShareRecord::kBuffer) return;
         std::copy(raw.begin(), raw.end(), ui.share_buffer().begin());
         const bool dump = !packed;
         char nm[4][40];   // the screens of each rotation, for the renders of the change
