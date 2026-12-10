@@ -59,8 +59,8 @@ test("footer: not connected, error, armed and idle states in priority order", ()
   assert.deepEqual(K.footerState({ connected: false }), { tone: "caution", text: "Not connected. Connect the K2 first." });
   assert.deepEqual(K.footerState({ connected: true, error: "The firmware refused: busy", armed: "Request PDO 2" }),
     { tone: "error", text: "The firmware refused: busy" });
-  assert.deepEqual(K.footerState({ connected: true, armed: "Request PDO 2 at 9 V", leftMs: 3200 }),
-    { tone: "caution", text: "Armed: Request PDO 2 at 9 V. Press again within 4 s to confirm." });
+  assert.deepEqual(K.footerState({ connected: true, armed: "request PDO 2 at 9 V", leftMs: 3200 }),
+    { tone: "caution", text: "Armed to request PDO 2 at 9 V. Press again within 4 s to confirm." });
   assert.deepEqual(K.footerState({ connected: true, info: "Contract 9 V 3 A" }), { tone: "info", text: "Contract 9 V 3 A" });
   assert.deepEqual(K.footerState({ connected: true }), { tone: "info", text: "Ready." });
   // a disconnect wins over a stale error
@@ -285,7 +285,7 @@ test("fcDetected: the D+/D- readout, VOOC family is detect only", () => {
   assert.deepEqual(K.fcDetected("NO QUICK"), { label: "NO QUICK", note: "", detectOnly: false });
   const v = K.fcDetected("VOOC WARP");
   assert.equal(v.detectOnly, true);
-  assert.match(v.note, /detect only/i);
+  assert.match(v.note, /detects VOOC and SuperVOOC only/);
   assert.equal(K.fcDetected("SVOOC").detectOnly, true);
   assert.equal(K.fcDetected("QC3.0").detectOnly, false);
   assert.equal(K.fcDetected(undefined).label, "reading");
@@ -326,15 +326,15 @@ test("pdSelection: the row the contract holds, else the first selectable row, el
 // ---- errors in plain words ---------------------------------------------------------------------------------------------------
 test("errorText: every failure the page can meet reads as a sentence, never a status code", () => {
   const re = (st) => new P.RemoteError(st, 0x20, new Uint8Array(0));
-  assert.match(K.errorText(new P.RemoteTimeout("x"), "PD request"), /did not answer/i);
-  assert.match(K.errorText(new P.BootloaderDetected(), "PD request"), /DFU|bootloader/i);
-  assert.match(K.errorText(re(P.STATUS.UNKNOWN_CMD), "PD request"), /does not have|no such/i);
-  assert.match(K.errorText(re(P.STATUS.BUSY), "PD request"), /busy/i);
-  assert.match(K.errorText(re(P.STATUS.BAD_ARG), "PD request"), /refused/i);
-  assert.match(K.errorText(re(P.STATUS.BAD_LENGTH), "PD request"), /does not understand/i);
-  assert.match(K.errorText(re(P.STATUS.NEED_CONFIRM), "PD request"), /confirm/i);
+  assert.match(K.errorText(new P.RemoteTimeout("x"), "request PDO 2"), /did not answer/i);
+  assert.match(K.errorText(new P.BootloaderDetected(), "request PDO 2"), /DFU|bootloader/i);
+  assert.match(K.errorText(re(P.STATUS.UNKNOWN_CMD), "request PDO 2"), /does not have|no such/i);
+  assert.match(K.errorText(re(P.STATUS.BUSY), "request PDO 2"), /busy/i);
+  assert.match(K.errorText(re(P.STATUS.BAD_ARG), "request PDO 2"), /refused/i);
+  assert.match(K.errorText(re(P.STATUS.BAD_LENGTH), "request PDO 2"), /does not understand/i);
+  assert.match(K.errorText(re(P.STATUS.NEED_CONFIRM), "request PDO 2"), /confirm/i);
   assert.equal(K.errorText(new RangeError("name is 1..24 characters"), "rename"), "name is 1..24 characters");
-  assert.match(K.errorText(new Error("boom"), "rename"), /rename.*boom/i);
+  assert.match(K.errorText(new Error("boom"), "rename"), /Could not rename: boom/);
   for (const e of [new P.RemoteTimeout("x"), re(P.STATUS.BAD_ARG), re(P.STATUS.BUSY), new Error("boom")])
     assert.doesNotMatch(K.errorText(e, "x"), /status|0x|undefined/i);
 });
@@ -462,11 +462,11 @@ test("specProgress: the running line names the family, the item, the elapsed tim
   assert.equal(K.specProgress(Object.assign({}, fin, { fails: 1, save_failed: true })).tone, "error");
   const summary = K.specProgress(Object.assign({}, fin, { save: "summary" }));
   assert.equal(summary.tone, "caution");
-  assert.match(summary.text, /run a charger test first/);
+  assert.match(summary.text, /Run a charger test first/);
   const same = K.specProgress(Object.assign({}, fin, { save: "same", seen: 3 }));
   assert.equal(same.tone, "ok");
   assert.match(same.text, /Same as the saved run \(seen 3 times\)/);
-  assert.equal(K.specProgress(Object.assign({}, fin, { save: "saved" })).text, "Finished: all checks passed.");
+  assert.equal(K.specProgress(Object.assign({}, fin, { save: "saved" })).text, "Finished. All checks passed.");
   assert.match(K.specProgress(Object.assign({}, fin, { release_unconfirmed: true, save_failed: true })).text, /5 V release.*Not saved whole/);
 });
 

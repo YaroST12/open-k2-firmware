@@ -895,10 +895,10 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
   <div class="k-sp"></div>
   <span id="status" class="k-mi k-ph-hide">not connected</span>
   <span id="fw" class="k-mi k-ph-hide" hidden></span>
-  <span id="lease" class="k-pill k-ph-hide" hidden title="The K2 stops (back to 5 V) when this page goes quiet for the lease length or the USB link drops. While this page is open and polling it keeps the lease alive."></span>
+  <span id="lease" class="k-pill k-ph-hide" hidden title="The K2 stops and goes back to 5 V when this page is silent for the lease length or the USB link drops. An open page keeps the lease alive by polling."></span>
   <a id="to-flasher" class="k-mi k-ph-hide" href="./" title="Firmware flasher">Flasher</a>
   <span class="k-mb k-conn"><button id="connect" class="primary">Connect</button></span>
-  <span class="k-mb k-conn k-ph-hide"><button id="connect-usb" hidden title="Use the WebUSB vendor interface instead of WebHID (firmware built with WebUSB; the only way on Android).">Connect via WebUSB</button></span>
+  <span class="k-mb k-conn k-ph-hide"><button id="connect-usb" hidden title="Connect over the WebUSB vendor interface instead of WebHID. It needs a firmware built with WebUSB and is the only way on Android.">Connect via WebUSB</button></span>
   <div id="gbar" class="k-gbar" aria-hidden="true"></div>
 </header>
 <div id="strip" class="k-strip k-off" role="status" aria-label="Live readings"></div>
@@ -938,7 +938,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
             <label for="fake">Fake source caps</label>
             <select id="fake"></select>
             <button id="fake-go" class="needs-link" disabled>Load</button>
-            <span class="note">0 clears them; a rescan restores the real ones.</span>
+            <span class="note">0 clears them. A rescan restores the real ones.</span>
           </div>
         </div>
       </details>
@@ -992,7 +992,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <section class="k-sec k-span" id="c-memory" aria-label="Memory" hidden><div class="k-shd"><span>Memory</span><span class="k-shd-r" id="mem-age"></span></div>
       <div id="k2-bars"></div>
       <div class="k-pad"><div id="mem" class="empty">No answer yet.</div>
-        <div class="note">Stack figures are free bytes. Stack low is the deepest point since boot. FS free turns amber under 20 % of the file storage left and red under 10 %: delete cards or logs to free it.</div></div>
+        <div class="note">Stack figures are free bytes. Stack low is the deepest point since boot. FS free turns amber under 20 % of the file storage left and red under 10 %. Delete cards or logs to free space.</div></div>
       <div id="k2-fs-acts"></div>
     </section>
     <section class="k-sec k-span" aria-label="USB statistics"><div id="k2-usb"></div></section>
@@ -1052,7 +1052,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
           <option value="keep">Keep K2 selection (use the K2's own draft)</option>
         </select>
       </div>
-      <div class="row"><strong>Units</strong><span class="note">in the K2's run order; all of them = the K2's default order</span>
+      <div class="row"><strong>Units</strong><span class="note">Listed in the K2's run order. All of them make the K2's default test.</span>
         <span class="spacer"></span><button id="ctr-all" type="button">All</button><button id="ctr-none" type="button">None</button></div>
       <div id="ctr-units" class="units" role="group" aria-label="Test units"></div>
       <div class="row">
@@ -1067,11 +1067,11 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <div id="ctr-confirm" class="confirm" role="alertdialog" aria-labelledby="ctr-confirm-h" aria-describedby="ctr-confirm-p" hidden>
       <h3 id="ctr-confirm-h">Start the charger test?</h3>
       <p id="ctr-warn" class="stern" role="alert">The other port must be empty.</p>
-      <p id="ctr-confirm-p">The K2 becomes an active sink and asks the charger for <b>every level it offers</b> in the chosen units:
-        each PD voltage, the PPS / AVS steps, EPR levels up to the K2's monitor ceiling, and the QC and vendor fast-charge modes.
+      <p id="ctr-confirm-p">The K2 becomes an active sink and asks the charger for <b>every level it offers</b> in the chosen units.
+        These are each PD voltage, the PPS / AVS steps, EPR levels up to the K2's monitor ceiling, and the QC and vendor fast-charge modes.
         The K2's output follows every level. Disconnect any phone, laptop or other load from the output first.</p>
-      <p class="note">The K2 runs its own START checks before anything changes (charger present, no load, the cable guard for a
-        spoofed identity) and can still refuse; the reason shows here. Cancel stops the run like BACK on the K2.</p>
+      <p class="note">Before anything changes, the K2 runs its own START checks: a charger is present, no load is attached, and a
+        spoofed identity passes the cable guard. The K2 can still refuse, and the reason shows here. Cancel stops the run like BACK on the K2.</p>
       <dl class="kv" id="ctr-plan"></dl>
       <div class="row"><button id="ctr-go" class="needs-link danger" disabled>Start the test</button>
         <button id="ctr-back" type="button">Back</button></div>
@@ -1093,17 +1093,17 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <div class="msg" id="m-ctr" role="status"></div>
   </section>
 
-  <section class="card s12" id="c-chargertest" data-page="test" aria-label="Charger Test results" hidden>
-    <h2>Charger Test <span class="sub"><span class="pill mono" id="ct-state">-</span></span></h2>
-    <p class="note">PASS means negotiation / measured voltage hold, not rated current, power or PD revision conformance.
-      Start a run above or with the K2's own wizard; this card reads the results.</p>
+  <section class="card s12" id="c-chargertest" data-page="test" aria-label="Charger test results" hidden>
+    <h2>Charger test <span class="sub"><span class="pill mono" id="ct-state">-</span></span></h2>
+    <p class="note">PASS means the charger negotiated the level and held the measured voltage. It does not test rated current,
+      power or PD revision conformance. Start a run above or with the K2's own wizard. This card reads the results.</p>
     <dl class="kv" id="ct-kv"></dl>
     <details>
       <summary>Source evidence and safety at run start</summary>
       <dl class="kv" id="ct-evidence"></dl>
-      <p class="note">The header identifies PD2.0 or PD3.x, not an exact PD3 minor revision.
-        RMDO is the source's self-report; capabilities indicate features, not independent revision tests.
-        Spoof identity never raises physical-cable limits.</p>
+      <p class="note">The header tells PD2.0 from PD3.x. It does not give the exact PD3 minor revision.
+        RMDO is the source's self-report. Capabilities show features and are not independent revision tests.
+        A spoofed identity never raises physical cable limits.</p>
     </details>
     <div id="ct-results" class="empty">No run read yet.</div>
     <div class="row">
@@ -1111,7 +1111,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
       <button id="ct-refresh" class="needs-link" disabled>Refresh results</button>
     </div>
     <details class="ct-debug"><summary>Debug</summary>
-      <p class="note">The run as read (not the charger file: Publish makes that).</p>
+      <p class="note">The run as the page read it. Publish makes the charger file.</p>
       <button id="ct-json" class="needs-link" disabled>Save run log (debug)</button>
     </details>
     <div class="msg" id="m-ct"></div>
@@ -1121,7 +1121,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <section class="k-sec" id="log-find" aria-label="Findings"></section>
     <section class="k-sec" id="c-bb" aria-label="PD black box" hidden><div class="k-shd"><span>Black Box captures</span><span class="k-shd-r" id="bb-count">-</span></div>
       <div class="k-pad">
-        <div class="note">Captures frozen on a contract change, hard reset, VBUS dip or detach: the seconds before and 0.5 s after. Wheel zooms, drag pans, double-click resets.</div>
+        <div class="note">A contract change, Hard Reset, VBUS dip or detach freezes a capture. It holds the seconds before the event and 0.5 s after it. The wheel zooms, a drag pans and a double-click resets the view.</div>
         <div id="bb-list" class="empty">No captures.</div>
         <canvas id="bb-plot" class="plot" style="height:220px" role="img" aria-label="VBUS, current and PD messages of one capture" hidden></canvas>
         <div id="bb-events"></div>
@@ -1150,7 +1150,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
       <pre id="term-out" class="k-tx" role="log" aria-live="polite"></pre>
       <form id="term-form" class="row k-pad" autocomplete="off">
         <label for="term-in" class="mono">k2&gt;</label>
-        <input id="term-in" class="mono" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Command" placeholder="Type command (e.g. help, status)...">
+        <input id="term-in" class="mono" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Command" placeholder="Type a command, e.g. help or status">
         <button type="submit">Run</button>
       </form>
       <div class="row k-pad">
@@ -2479,7 +2479,7 @@ var K2Proto = (function () {
   };
   // name: 1..24 characters of A-Z a-z 0-9 space - _ .
   K2Remote.prototype.emRename = async function (seq, name) {
-    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(name)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(name)) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     var b = [4, seq & 255, seq >> 8];
     for (var i = 0; i < name.length; i++) b.push(name.charCodeAt(i));
     emOk((await this.link.call(CMD.EM_LIB, b)).payload, "emarker rename");
@@ -2638,13 +2638,13 @@ var K2Proto = (function () {
   }
   function twinNameBytes(nm) {
     if (!nm) return [];
-    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     var b = [];
     for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));
     return b;
   }
   K2Remote.prototype.twinRename = async function (seq, nm) {
-    if (!nm) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!nm) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     twinOk((await this.link.call(CMD.TWIN, [4, seq].concat(twinNameBytes(nm)))).payload, 1, "rename");
   };
   K2Remote.prototype.twinDelete = async function (seq) { twinOk((await this.link.call(CMD.TWIN, [5, seq, 1])).payload, 1, "delete"); };
@@ -3129,7 +3129,7 @@ var K2Proto = (function () {
     var payload = [FC_OP[op]];
     if (FC_OP[op] === undefined) throw new RangeError("unknown fc op " + op);
     if (op === "scan") {
-      if (!o.confirm) throw new RangeError("the scan raises the output to 9 V: confirm it");
+      if (!o.confirm) throw new RangeError("The scan raises the output to 9 V. Confirm it.");
       payload.push(FC_CONFIRM | (o.allowInline ? FC_ALLOW_INLINE : 0));
     } else if (op === "trigger") {
       var pi = FC_PROTOS.indexOf(o.proto);
@@ -3509,7 +3509,7 @@ var K2Proto = (function () {
   // ---- report cards: rename and delete (command 0x62 ops 2 and 3; the read side is above) ------------------
   var CARD_NAME_RE = /^[A-Za-z0-9 _.\-]{1,20}$/;
   K2Remote.prototype.cardsRename = async function (no, name) {
-    if (!CARD_NAME_RE.test(name)) throw new RangeError("name is 1..20 characters of A-Z a-z 0-9 space - _ .");
+    if (!CARD_NAME_RE.test(name)) throw new RangeError("A name is 1 to 20 characters of A-Z a-z 0-9 space - _ .");
     var b = [2, no & 255, (no >> 8) & 255];
     for (var i = 0; i < name.length; i++) b.push(name.charCodeAt(i));
     cardsOk((await this.link.call(CMD.CARDS, b)).payload, "cards rename");
@@ -5207,7 +5207,7 @@ var K2Kit = (function () {
     if (s.error) return { tone: "error", text: s.error };
     if (s.armed) {
       var sec = Math.max(1, Math.ceil((s.leftMs === undefined ? ARM_MS : s.leftMs) / 1000));
-      return { tone: "caution", text: "Armed: " + s.armed + ". Press again within " + sec + " s to confirm." };
+      return { tone: "caution", text: "Armed to " + s.armed + ". Press again within " + sec + " s to confirm." };
     }
     return { tone: "info", text: s.info || "Ready." };
   }
@@ -5304,20 +5304,20 @@ var K2Kit = (function () {
   // A failure the page met, in plain words for the footer band. what names the thing that was being done.
   function errorText(e, what) {
     var n = e && e.name;
-    if (n === "RemoteTimeout") return "The K2 did not answer (" + what + "). Check the cable and try again.";
+    if (n === "RemoteTimeout") return "The K2 did not answer the request to " + what + ". Check the cable and try again.";
     if (n === "BootloaderDetected") return "The K2 is in its bootloader (DFU). Flash the firmware or replug it.";
     if (n === "RangeError") return e.message;
     if (n === "RemoteError") {
       var reason = /\(([^)]+)\)\s*$/.exec(e.message || "");
       switch (e.status) {
-        case 1: return "This firmware does not have that command (" + what + "). Update the K2.";
-        case 2: return "The K2 does not understand this request (" + what + "). The firmware and the page differ in version.";
-        case 3: return "The K2 refused the " + what + (reason ? ": " + reason[1] : "") + ".";
-        case 4: return "The K2 is busy (" + what + "). Wait for the running job to finish.";
-        case 5: return "The K2 wants a confirm for the " + what + ". Press again to confirm.";
+        case 1: return "This firmware does not have the command to " + what + ". Update the K2.";
+        case 2: return "The K2 does not understand the request to " + what + ". The firmware and the page are different versions.";
+        case 3: return "The K2 refused to " + what + (reason ? " (" + reason[1] + ")" : "") + ".";
+        case 4: return "The K2 is busy and cannot " + what + " now. Wait for the running job to finish.";
+        case 5: return "The K2 asks for a confirm to " + what + ". Press again to confirm.";
       }
     }
-    return what + ": " + (e && e.message ? e.message : String(e));
+    return "Could not " + what + ": " + (e && e.message ? e.message : String(e));
   }
 
   // ---- device twins: the K2's Twins page words (src/ui/ui_twin.cpp entry_note) and Details rows (src/ui/twin_rows.cpp) ---------
@@ -5485,7 +5485,7 @@ var K2Kit = (function () {
   function fcDetected(name) {
     if (!name || name === "...") return { label: "reading", note: "", detectOnly: false };
     var vooc = /VOOC/i.test(name);
-    return { label: name, note: vooc ? "Detect only: the K2 does not trigger VOOC or SuperVOOC." : "", detectOnly: vooc };
+    return { label: name, note: vooc ? "The K2 detects VOOC and SuperVOOC only. It does not trigger them." : "", detectOnly: vooc };
   }
 
   // ---- renderers ----------------------------------------------------------------------------------------------------------
@@ -5641,8 +5641,8 @@ var K2Kit = (function () {
   // What became of a finished run on its card (status save_failed, save, seen), after the verdict line; never silent.
   function specSaved(st, r) {
     var caution = function (t) { return { tone: r.tone === "error" ? "error" : "caution", text: r.text + " " + t }; };
-    if (st.save_failed) return caution("Not saved whole to its card: read the result now.");
-    if (st.save === "summary") return caution("Only the summary was saved: run a charger test first to keep the full run.");
+    if (st.save_failed) return caution("Not saved whole to its card. Read the result now.");
+    if (st.save === "summary") return caution("Only the summary was saved. Run a charger test first to keep the full run.");
     if (st.save === "same") return { tone: r.tone, text: r.text + " Same as the saved run (seen " + st.seen + " times)." };
     return r;
   }
@@ -5665,7 +5665,7 @@ var K2Kit = (function () {
   // seen (optional): the newest saved run's record, shown while the K2 holds no run (after a reboot or a flash).
   function specProgress(st, seen) {
     if (st.start && st.start !== "ok") return { tone: "error", text: "The run did not start: " + st.start + "." };
-    if (st.state === "listwarn") return { tone: "caution", text: "List changed: the charger lists other PDOs than its card's last run. Going on." };
+    if (st.state === "listwarn") return { tone: "caution", text: "List changed. The charger lists other PDOs than its card's last run. The run goes on." };
     if (st.state === "waiting") return { tone: "info", text: "Waiting for the charger." };
     if (st.state === "running") {
       return { tone: "info", text: "Running: " + st.family + ", " + st.item + " of " + st.items + ", " + clock(st.elapsed_s) + ", " + st.fails + " failed." };
@@ -5673,7 +5673,7 @@ var K2Kit = (function () {
     if (st.state === "finished") {
       if (st.stop !== "done") return { tone: "caution", text: "Stopped early: " + st.stop + "." };
       if (st.release_unconfirmed) return specSaved(st, { tone: "caution", text: "Finished, but the 5 V release was not confirmed." });
-      var r = st.fails > 0 ? { tone: "error", text: "Finished: " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished: all checks passed." };
+      var r = st.fails > 0 ? { tone: "error", text: "Finished. " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished. All checks passed." };
       return specSaved(st, r);
     }
     var saved = specSeenText(seen);
@@ -7201,7 +7201,7 @@ var K2Report = (function () {
     pdp_fixed: "Every fixed V the PDP needs, at its current",
     pdp_avs: "AVS beside 15 V fixed, currents match",
     pdp_pps: "PPS range and current the PDP allows",
-    pdp_epr: "EPR keeps 20 V 5 A; AVS PDP matches",
+    pdp_epr: "EPR keeps 20 V 5 A and AVS PDP matches",
     eavs_monotonic: "Each EPR AVS move goes the way asked",
     eavs_accuracy: "Each EPR AVS level within +-5 %",
     eavs_band: "EPR AVS in band within its limit",
@@ -7261,7 +7261,7 @@ var K2Report = (function () {
     if (n && shown(c)) rows.push(["Window", esc(c.limit_text)], ["Where", esc(c.at_text)], ["n / fails", ckN(c)]);
     var out = (rows.length ? kv(rows) : "") + (n ? hint(WHY[c.key] || "") : "");
     if (curve === undefined) return out;
-    return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve: the web was not attached to this step"));
+    return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve. The web was not attached to this step"));
   }
   function elapsed(s) { return Math.floor(s / 60) + " min " + (s % 60) + " s"; }
   function capsChange(cc, n) {
@@ -7338,7 +7338,7 @@ var K2Report = (function () {
         return ckRow(c, n, c.key === focus ? ckOpen(c, n, qr ? undefined : o.curve) : undefined);
       }).join(""));
     });
-    if (qr) return out + hint("Curves and step tables: on the dashboard");
+    if (qr) return out + hint("The dashboard has curves and step tables");
     if (d.transitions && d.transitions.length) out += sec("Transitions", d.transitions.length + " fixed steps", trTable(d.transitions, n, o.thumbs));
     if (d.passes && d.passes.length) out += sec("Programmable passes", d.passes.length + " passes", passTable(d.passes, n, n ? null : o.passThumbs));
     if (o.curves && o.curves.length) out += curvesHtml(o.curves, n);
@@ -7567,7 +7567,7 @@ var K2Report = (function () {
     });
     var out = g2(n, left, right) + sec("Offers", (gaps ? pdos.length + " of " + all.length + " PDOs" : offered + " PDOs") + (o.listed ? ", " + LISTED : o.held ? ", EPR held" : ""), tbl(n ? "r-ofn" : "r-ofw", n ? ["#", "type", "offer"] : ["#", "type", "voltage", "current", "power", "flags", "raw"], rows));
     if (n && pdos.length) out += sec("Raw words", "PDO 1 to " + pdos.length, rowsHtml(pdos.map(function (p) { return { label: "PDO " + p.pos, value: hex8(p.raw) + (p.flags.length ? ", " + p.flags.join(", ") : "") }; })));
-    if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged: the list is incomplete"));
+    if (gaps) return out + sec("Caps rules", "not judged", hint("Not judged. The list is incomplete"));
     var rules = capsRules(pdos, o.spec);
     out += sec("Caps rules", "R3.2 and R3.3, at " + pdp + "W", tbl(n ? "r-run" : "r-ruw", n ? ["rule", "R3.2", "R3.3"] : ["rule", "what it needs", "R3.2", "R3.3", "from"], rules.map(function (r) {
       return n ? [esc(r.rule), vcell(r.r32), vcell(r.r33)] : [esc(r.rule), esc(r.needs), vcell(r.r32), vcell(r.r33), esc(r.from)];
@@ -7710,8 +7710,8 @@ var K2Report = (function () {
     c = [{ tone: "pass", n: t.pass, word: "pass" }].concat(t.caution ? [{ tone: "partial", n: t.caution, word: "caution" }] : [],
       [{ tone: "fail", n: t.fail, word: "fail" }, { tone: "skip", n: t.skip, word: "skip" }]);
     // the steps outside the four counts, each said in words (ctgrid.js isNoted, neverOffered)
-    var more = [countsText(t, "step"), t.none ? units(t.none, "step") + " not run: the charger does not offer that mode" : "",
-                t.listed ? units(t.listed, "step") + " listed, not tested: a Light run only reads the offer" : ""].filter(Boolean);
+    var more = [countsText(t, "step"), t.none ? units(t.none, "step") + " not run because the charger does not offer that mode" : "",
+                t.listed ? units(t.listed, "step") + " listed but not tested. A Light run only reads the offer" : ""].filter(Boolean);
     return K.tallyHtml(c) + hintWrap(more.join(". "));
   }
   // card: card.js decodeRecord().  o: {tier: "qr" | "full", narrow, cardSteps (K2CardSteps.decodeSteps: the ResultGrid and the steps
@@ -7754,7 +7754,7 @@ var K2Report = (function () {
     });
     if (all) out += '<details class="k-det r-all"><summary>Every recorded field</summary>' + all + "</details>";
     var rows = o.steps || (steps ? stepRows(steps, null, card.deep && card.deep.xiaomi) : []);
-    if (qr) return out + (rows.length ? sec("Steps", rows.length + " steps", stepsTable(rows, n)) : "") + hint(rows.length ? "Step curves: on the dashboard" : "Step volts and curves: on the dashboard");
+    if (qr) return out + (rows.length ? sec("Steps", rows.length + " steps", stepsTable(rows, n)) : "") + hint(rows.length ? "The dashboard has step curves" : "The dashboard has step volts and curves");
     if (o.lists && o.lists.length) out += sec("Source lists", "one card per list", tbl(n ? "r-lsn" : "r-lsw", n ? ["list", "cable", "power"] : ["list", "cable class", "power", "PDOs", "sid", "words"],
       o.lists.map(function (l) { return n ? [esc(l.n), esc(l.cls), esc(l.w + "W") + listedNote(l)] : [esc(l.n), esc(l.cls), esc(l.w + "W"), esc(l.pdos) + listedNote(l), esc(l.sid === undefined ? "-" : l.sid), esc(l.words || "")]; })));
     if (rows.length) out += sec("Steps", rows.length + " steps", stepsTable(rows, n));
@@ -7838,7 +7838,7 @@ var K2Report = (function () {
     if (wire.length) rows.push(["Wire", esc(wire.join(" / "))]);
     var tone = s.verdict === "fail" ? "fail" : s.verdict === "pass" ? "pass" : "none";
     return sec("Step", s.title || s.label, vband(tone, (VWORD[s.verdict] || "n/a"), s.label) + (s.verdict !== "pass" && s.reason ? '<div class="r-rsn">' + esc(s.reason) + "</div>" : "") +
-      kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve: a run without the web keeps numbers only")));
+      kv(rows) + (o.curve ? '<div class="r-gfx">' + o.curve + "</div>" + (o.curveNote ? hint(o.curveNote) : "") : hint(o.noCurve || "No curve. A run without the web keeps numbers only")));
   }
 
 
@@ -8008,9 +8008,9 @@ var K2Report = (function () {
     });
     var nChanged = rows.filter(function (r) { return r.changed; }).length;
     var out = '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(A.tally || {}, true)) + sec("Run B", o.whenB || "", tally(B.tally || {}, true)) + "</div>";
-    out += hint(nChanged + " of " + rows.length + " checks changed; a value changes when it moves more than 5 % of its pass window");
+    out += hintWrap(nChanged + " of " + rows.length + " checks changed. A value counts as changed when it moves more than 5 % of its pass window");
     out += sec("Checks", "changes in white, same in grey", tbl(n ? "r-cmn" : "r-cmw", hd, body, rows.map(function (r) { return !r.changed; })));
-    if (o.curve !== undefined) out += sec("Curve", "A yellow, B dashed", o.curve ? '<div class="r-gfx">' + o.curve + "</div>" : hint("No curve: the web was not attached to both runs"));
+    if (o.curve !== undefined) out += sec("Curve", "A yellow, B dashed", o.curve ? '<div class="r-gfx">' + o.curve + "</div>" : hint("No curve. The web was not attached to both runs"));
     return out;
   }
   // Two charger cards of one charger: group and range maxima side by side; changed when the level moves more than 5 % of its window.
@@ -8074,7 +8074,7 @@ var K2Report = (function () {
     var canCmp = picks.length === 2;
     var right = sec("Runs", cur.name, tbl(n ? "r-hrn" : "r-hrw", n ? ["run", ""] : ["when", "kind", "name", "result", ""], rows)) +
       acts([{ id: "h-compare", label: "COMPARE A-B", state: canCmp ? "idle" : "disabled", reason: canCmp ? "" : "Pick two runs of this charger" },
-        { id: "h-clear", label: "CLEAR ALL", state: "idle" }]) + hint("History lives in this browser; nothing is uploaded");
+        { id: "h-clear", label: "CLEAR ALL", state: "idle" }]) + hint("History stays in this browser. Nothing is uploaded");
     return '<div class="' + (n ? "k-stk" : "r-g38") + '"><div class="k-stk">' + left + '</div><div class="k-stk">' + right + "</div></div>";
   }
 
@@ -8256,8 +8256,8 @@ var K2Report = (function () {
     var m = words.length ? eprFromSteps(c, words, steps) : null;
     if (m) {
       var epr = "PDO 8" + (c.pdos > 8 ? "-" + c.pdos : "");
-      var how = "PDOs 1-" + m.spr + " are the card's PDO list (they match its fingerprint)" + (m.spr < 7 ? "; " + (m.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (m.spr + 1) + "-7 are") + " the empty slot before EPR" : "") +
-        ". The list was kept without its EPR part: " + epr + (m.missing.length === c.pdos - 7 ? " no step asked for." : " from the steps' raw words" + (m.missing.length ? " (PDO " + m.missing.join(", ") + ": no step asked)." : "."));
+      var how = "PDOs 1-" + m.spr + " are the card's PDO list and match its fingerprint." + (m.spr < 7 ? " " + (m.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (m.spr + 1) + "-7 are") + " the empty slot before EPR." : "") +
+        " The list was kept without its EPR part" + (m.missing.length === c.pdos - 7 ? ", and no step asked for " + epr + "." : ", so " + epr + " comes from the steps' raw words." + (m.missing.length ? " No step asked for PDO " + m.missing.join(", ") + "." : ""));
       return sec("Offers source", "the list and the steps", '<div class="r-welcome">' + esc(how) + "</div>") +
         offersHtml({ words: m.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: cardPdp, lists: lists });
     }
@@ -8267,11 +8267,11 @@ var K2Report = (function () {
     var d = capsFromSteps(c, steps), spec = sp ? " The PD Spec run stores no PDO words." : "";
     if (!d) return sec("Offers", "not recorded", hint("The card holds no PDO list and no step carries a PDO word." + spec));
     var lost = d.missing.filter(function (p) { return d.clash.indexOf(p) < 0; });
-    var why = d.clash.length ? "PDO " + d.clash.join(", ") + ": the steps carry two words, so unknown." + (lost.length ? " PDO " + lost.join(", ") + ": no step asked." : "")
-      : d.missing.length ? "PDO " + d.missing.join(", ") + ": no step asked for " + (d.missing.length === 1 ? "it" : "them") + "."
-      : d.whole ? "PDOs 1-" + d.spr + " match the card's fingerprint" + (d.words.length > 7 && d.spr < 7 ? "; " + (d.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (d.spr + 1) + "-7 are") + " the empty slot before EPR." : ".")
-      : "Not checked: the card's fingerprint does not match.";
-    return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded; these are the raw words its steps carry. " + why + spec) + "</div>") +
+    var why = d.clash.length ? "The steps carry two words for PDO " + d.clash.join(", ") + ", so it is unknown." + (lost.length ? " No step asked for PDO " + lost.join(", ") + "." : "")
+      : d.missing.length ? "No step asked for PDO " + d.missing.join(", ") + "."
+      : d.whole ? "PDOs 1-" + d.spr + " match the card's fingerprint." + (d.words.length > 7 && d.spr < 7 ? " " + (d.spr + 1 === 7 ? "PDO 7 is" : "PDOs " + (d.spr + 1) + "-7 are") + " the empty slot before EPR." : "")
+      : "These words are unchecked because the card's fingerprint does not match.";
+    return sec("Offers source", "the steps", '<div class="r-welcome">' + esc("The card's PDO list was not recorded. These are the raw words its steps carry. " + why + spec) + "</div>") +
       offersHtml({ words: d.words, rev: c.spec_rev || 0, header: null, narrow: n, spec: sp, fp: c.fp, pdp: c.pdp_w ? { w: c.pdp_w, src: "from the card" } : null });
   }
   // The charger's own Discover Identity (the charger test asks it, card.identity): VID:PID with the USB-IF registrant's name (vendors.js),
@@ -8281,7 +8281,7 @@ var K2Report = (function () {
                    reset: "the charger reset during the query", stopped: "cut short by the run", "not-asked": "not asked in this run",
                    resumed: "not asked (a resumed run)" };
   function identityHtml(i) {
-    if (!i) return sec("Charger identity", "not recorded", hint("An older export: no Discover Identity kept"));
+    if (!i) return sec("Charger identity", "not recorded", hint("An older export without Discover Identity"));
     if (i.outcome !== "ack") return sec("Charger identity", ID_WORDS[i.outcome] ? "not answered" : "", rowsHtml([{ label: "Discover Identity", value: ID_WORDS[i.outcome] || i.outcome }]));
     if (i.vid === null) return sec("Charger identity", "answered", rowsHtml([{ label: "Discover Identity", value: "ACK with no VDOs" }]));
     var brand = C().BRANDS[i.vid], rows = [{ label: "VID:PID", value: hex4(i.vid) + (i.pid !== null ? ":" + hex4(i.pid) : "") + (brand ? " (" + brand + ")" : "") }];
@@ -8301,12 +8301,12 @@ var K2Report = (function () {
     port += lm.other_ports === true ? ", other ports loaded: " + lm.other_ports_what : lm.other_ports === false ? ", other ports idle" : "";
     var v = lm.variant || {}, vt = [v.version ? "version " + v.version : "", v.model_no ? "model number " + v.model_no : "", v.link ? "link " + v.link : ""].filter(Boolean);
     return rowsHtml([{ label: "Port", value: port }, { label: "Cable used", value: lm.cable_used || "not given" }]
-      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : [], vt.length ? [{ label: "Variant", value: vt.join(", ") + " (this list; the charger's own facts above)" }] : []));
+      .concat(lm.notes ? [{ label: "Notes", value: lm.notes }] : [], vt.length ? [{ label: "Variant", value: vt.join(", ") + " (this list only, the charger's own facts are above)" }] : []));
   }
   // The charger header: the user's model number, version, link and label photo, or that the name is the K2's own.
   function chargerHead(r, o) {
     var m = r.meta, rows = [];
-    if (r.fromK2) return hint("Name from the K2: the tester gave no brand or model");
+    if (r.fromK2) return hint("Name from the K2. The tester gave no brand or model");
     if (m.version) rows.push({ label: "Version", value: m.version });
     var out = rows.length ? rowsHtml(rows) : "";
     var link = m.link && /^https:\/\//.test(m.link) ? '<a class="r-lnk" href="' + esc(m.link) + '" rel="noopener noreferrer nofollow" target="_blank">' +
@@ -8319,7 +8319,7 @@ var K2Report = (function () {
   // An imported list (chargerfile.js importedShape, tools/charger_import.py): rebuilt by hand from an old K2 backup and run logs, older test plan.
   // spec: the list's PD Spec run when it has one: its firmware (card.pd_spec.fw) is named too, each part with the build that ran it.
   function importedHtml(m, spec) {
-    return alertb("caution", "IMPORTED", ["Imported from older firmware logs; older test plan",
+    return alertb("caution", "IMPORTED", ["Imported from older firmware logs with an older test plan",
       "From " + m.from, "Charger test: firmware " + m.fw + ", tested " + m.date].concat(spec ? ["PD Spec: firmware " + (spec.fw || "unknown")] : [],
       m.note ? [m.note] : []));
   }
@@ -8375,7 +8375,7 @@ var K2Report = (function () {
       var ls = g.map(function (j) { return f.lists[j]; }), ports = ls.map(function (x) { return x.meta.port; });
       out += chargerListHtml(Object.assign({}, e, { meta: Object.assign({}, e.meta, { port: ports.join("/") }) }), i, r.name, n,
         "Ports " + ports.slice(0, -1).join(", ") + " and " + ports[ports.length - 1] + " were tested separately with equal results (cards " +
-        ls.map(function (x) { return "#" + x.card.no; }).join(", ") + "): the same offers, identity, step verdicts and PD Spec verdicts. Shown once.");
+        ls.map(function (x) { return "#" + x.card.no; }).join(", ") + "). The offers, identity, step verdicts and PD Spec verdicts are the same, so the page shows them once.");
     });
     if (o.raw) out += '<p class="r-foot"><a href="' + esc(o.raw) + '">The raw JSON</a> of this page.</p>';
     return out;
@@ -9692,7 +9692,7 @@ var K2Card = (function () {
     if (f[0] !== 0x4B || f[1] !== 0x32) throw frameError("This is not a K2 data code (bad frame mark).");
     var n = f.length;
     if (((f[n - 4] | (f[n - 3] << 8) | (f[n - 2] << 16) | (f[n - 1] << 24)) >>> 0) !== crc32(f.subarray(0, n - 4))) {
-      throw frameError("This K2 data code is damaged: its check value does not match (a bad scan or a changed character).");
+      throw frameError("This K2 data code is damaged. Its check value does not match, from a bad scan or a changed character.");
     }
     var type = f[2], packed = (type & FRAME_PACKED) !== 0, count = f[5], index = f[4];
     var recLen = f[6] | (f[7] << 8), recCrc = (f[8] | (f[9] << 8) | (f[10] << 16) | (f[11] << 24)) >>> 0;
@@ -9996,7 +9996,7 @@ var K2Card = (function () {
         ok = crc16(old, old.length) === crc;
       }
     }
-    if (!ok) throw CardError("bad-crc", "The card's check value does not match: the link was changed or cut.");
+    if (!ok) throw CardError("bad-crc", "The card's check value does not match. The link was changed or cut.");
     var card = decodePayload(rec.subarray(4, 4 + ln));
     if (rec.deep) {   // a Deep run's block rode beside the record (expandCardV2); one this page cannot read leaves the card as the record says
       try { card.deep = D.decode(rec.deep, card.ranges, REASONS); } catch (e) { card.deep_error = e.message; }
@@ -10038,8 +10038,8 @@ var K2Card = (function () {
     if (m[1] === LINK_VERSION_V2) {
       var expand = V2_EXPANDERS[KIND_LETTERS[m[2]]];
       if (!expand) {
-        throw CardError("bad-version", "A version " + LINK_VERSION_V2 + " link exists only for the card and the cable, not for the form (" +
-          m[2] + ") of this link.");
+        throw CardError("bad-version", "A version " + LINK_VERSION_V2 + " link exists only for the card and the cable. This link has another form (" +
+          m[2] + ").");
       }
       bytes = expand(bytes);
     } else if (PACKED_LETTERS.indexOf(m[2]) >= 0) bytes = lz4Inflate(bytes);
@@ -11005,7 +11005,7 @@ var K2Records = (function () {
     var labels = ["Response header", "ID header", "Cert stat", "Product", "Cable"];
     sections.push({title: "Identity words (VDOs)", empty: "", groups: [{title: "As the cable answers", tone: "", rows:
       r.vdos.map(function (v, i) { return row(labels[i], v); })}]});
-    var qs = {title: "Response quirks", groups: [], empty: "This record has no response quirks: a K2 playing it back answers from the five words above only."};
+    var qs = {title: "Response quirks", groups: [], empty: "This record has no response quirks. A K2 that plays it back answers from the five words above only."};
     if (d.quirks) {
       var q = d.quirks;
       qs.groups.push({title: "Policy", tone: "", rows: [row("Answers on SOP''", q.sop_pp ? "yes" : "no"),
@@ -12637,7 +12637,7 @@ var K2Dash = (function () {
   }
   function paste() {
     var h = S.hist, v = $("rd-paste") ? $("rd-paste").value : "", t = R.shareText(v), rd;
-    if (!t) { h.msg = "That text is not a K2 result: paste the text from COPY TEXT, or the whole link."; paintHistory(); return; }
+    if (!t) { h.msg = "That text is not a K2 result. Paste the text from COPY TEXT, or the whole link."; paintHistory(); return; }
     try { rd = R.readEntry(t); } catch (e) { h.msg = e.message; paintHistory(); return; }
     h.msg = ""; h.cmp = null;
     if ($("rd-paste")) $("rd-paste").value = "";
@@ -12663,7 +12663,7 @@ var K2Dash = (function () {
       if (f) { f.value = text; f.focus(); f.select(); }
       var ok = false;
       try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-      h.msg = ok ? what + " copied." : "Selected: use Copy."; paintHistory();
+      h.msg = ok ? what + " copied." : "The text is selected. Use Copy."; paintHistory();
     }
   }
   function onHist(ev) {
@@ -12758,7 +12758,7 @@ var K2Dash = (function () {
     (S.stored || []).forEach(function (c) { if (!match && steps.indexOf(c.step) >= 0) { match = c; kept = true; } });
     (S.curves || []).forEach(function (c) { if (!match && steps.indexOf(c.step) >= 0) { match = c; kept = false; } });
     var body = match ? curveBox(match, n, kept)
-      : S.tcTag === false ? R.hint("Step curves need newer K2 firmware; the grid above has every number")
+      : S.tcTag === false ? R.hint("Step curves need newer K2 firmware. The grid above has every number")
       : R.hint("No waveform capture recorded for this step.");
     var head = '<div class="k-shd"><span>Step curve</span><span class="k-shd-r">' +
       '<button type="button" class="k-btn" data-curve-close style="min-height:22px;padding:0 8px;font-size:11px">Close</button></span></div>';
@@ -13344,7 +13344,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   // The dead-man lease: armed by a host command that can leave VBUS above 5 V; every request (this page's own poll, at most
   // 2 s apart) refreshes it. The pill shows the time left while armed and says so when the K2 stopped by itself.
-  var LEASE_END_TEXT = { expired: "lease expired: the K2 stopped", "host gone": "link lost: the K2 stopped" };
+  var LEASE_END_TEXT = { expired: "the K2 stopped (lease expired)", "host gone": "the K2 stopped (link lost)" };
   var leaseSeenArmed = false;
   function showLease(l) {
     S.lease = l;
@@ -13613,7 +13613,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () {
         var on = !(K.vooc && K.vooc.enabled);
         K.vooc = await S.k2.voocMonitor(on);
-        return "VOOC monitor " + (K.vooc.enabled ? "on: it only listens." : "off.");
+        return "VOOC monitor " + (K.vooc.enabled ? "on. It only listens." : "off.");
       } },
     fcstop: { arm: false, what: function () { return "release the fast-charge request"; },
       run: async function () { K.fc = await S.k2.fc("reset"); return "Fast-charge request released."; } },
@@ -13653,17 +13653,17 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         try { await S.k2.action("twin-save", !!confirm); }
         catch (e) {
           if (!(e instanceof P.RemoteError) || e.status !== P.STATUS.BUSY) throw e;   // NEED_CONFIRM arms the second press (escalate)
-          throw new RangeError("Nothing saved: " + await twinSaveWhy() + ".");
+          throw new RangeError("Nothing saved. " + upFirst(await twinSaveWhy()) + ".");
         }
         var st = confirm ? await waitTwinInline(S.gen) : null;
         K.twDirty = true; await readTwins(); await readTwinPreds();
         if (!st) return "Saved as a twin.";   // the K2 saved what it held: no interrogation ran
-        if (st.running || st.pending) throw new RangeError("Inline learn stopped: no result after " + Math.round(TW_INLINE_MS / 1000) + " s (" + st.phase + ").");
+        if (st.running || st.pending) throw new RangeError("Inline learn stopped with no result after " + Math.round(TW_INLINE_MS / 1000) + " s (" + st.phase + ").");
         if (st.learn.how === "nothing sniffed") {
-          var whyMap = { "charger resets when asked": "Charger resets when asked.", "charger restarts when asked": "Charger restarts on ask.",
-                         "detached": "Device detached.", "inline link lost": "Inline link lost.", "no renegotiation": "No renegotiation seen.",
-                         "too many resets": "Too many resets.", "time limit": "Device did not answer in time.", "stopped": "Stopped." };
-          throw new RangeError(whyMap[st.why] || "Device did not answer.");
+          var whyMap = { "charger resets when asked": "The charger resets when asked.", "charger restarts when asked": "The charger restarts when asked.",
+                         "detached": "The device detached.", "inline link lost": "The inline link was lost.", "no renegotiation": "The K2 saw no renegotiation.",
+                         "too many resets": "The link reset too many times.", "time limit": "The device did not answer in time.", "stopped": "The learn stopped." };
+          throw new RangeError(whyMap[st.why] || "The device did not answer.");
         }
         if (st.learn.how !== "ok") {
           throw new RangeError("Twin learn failed: " + st.learn.how + (st.learn.how === "not stored" ? " (" + st.learn.store_err + ")" : "") + ".");
@@ -13675,14 +13675,14 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       run: async function () { await S.k2.twinRename(Number(K.selTwin), twinNameText()); K.ren.twin = null; await readTwins(); return "Renamed."; } },
     twdel: { arm: true, what: function () { var t = selectedTwin(); return "delete the twin " + (t ? t.name : ""); },
       run: async function () { await S.k2.twinDelete(Number(K.selTwin)); K.selTwin = null; await readTwins(); await readTwinPreds(); return "Twin deleted."; } },
-    limarm: { arm: true, what: function () { return "arm the PD limit (a live link resets: charging stops briefly)"; },
+    limarm: { arm: true, what: function () { return "set the PD limit (a live link resets and charging stops briefly)"; },
       run: async function () { K.lim = await S.k2.pdLimitArm(limDraft()); K.limCfg = await S.k2.pdLimitConfig(); return "PD limit armed."; } },
     limoff: { arm: true, what: function () { return "turn the PD limit off (a held list resets the link)"; },
       run: async function () { K.lim = await S.k2.pdLimitOff(); K.limCfg = await S.k2.pdLimitConfig(); K.limDraft = null; return "PD limit off."; } },
     cdrename: { arm: false, what: function () { return "rename the charger result"; },
       run: async function () { PREP = null; await S.k2.cardsRename(Number(K.selCard), renameText("card")); K.ren.card = null; await libraryChanged(); return "Renamed."; } },
     lbretry: { arm: false, what: function () { return "read the K2's cards again"; },
-      run: async function () { await libraryChanged(); if (K.libErr) throw new Error("The cards could not be read (" + K.libErr + ")."); return "The card list is up to date."; } },
+      run: async function () { await libraryChanged(); if (K.libErr) throw new RangeError("The cards could not be read (" + K.libErr + ")."); return "The card list is up to date."; } },
     // Save file: the same /chargers/ file Publish makes, downloaded; no issue, no clipboard
     cdsave: { arm: false, what: function () { return "save the charger file"; },
       run: async function () {
@@ -13691,7 +13691,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         if (why) throw new RangeError(upFirst(why));
         if (Object.keys(lm).length) e.meta = lm;
         var f = { format: CF.FORMAT, lists: [e] }, errs = CF.validate(f).concat(CF.importedErrors(f));
-        if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
+        if (errs.length) throw new RangeError("This card cannot make a charger file (" + errs[0] + ").");
         var name = CF.fileName(e);
         fileSave(name, JSON.stringify(f) + "\n");
         return "The file " + name + " is saved.";
@@ -13706,7 +13706,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         if (why) throw new RangeError(upFirst(why));   // PD chargers, Deep runs only (user 2026-12-08), even when the button was forced on
         if (Object.keys(lm).length) r.entry.meta = lm;
         var f = { format: CF.FORMAT, lists: [r.entry] }, errs = CF.validate(f).concat(CF.importedErrors(f));   // imported lists: by hand only
-        if (errs.length) throw new RangeError("This card does not make a charger file: " + errs[0]);
+        if (errs.length) throw new RangeError("This card cannot make a charger file (" + errs[0] + ").");
         var name = CF.fileName(r.entry), json = JSON.stringify(f);
         // the form's fields from what the user typed (never an example); no cable typed: left blank (the file's e-marker read shows as Cable seen)
         var fields = Object.assign({}, lm);
@@ -13715,20 +13715,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         var pack = null;
         // the K2's raw records, not the file: small enough for the link; the bot rebuilds this very file from them (CF.rebuild)
         try { pack = typeof CompressionStream !== "undefined" ? await CF.packRaw(r.records, r.entry, no) : null; } catch (e) { pack = null; }
-        var link = CF.issueLink(CF.REPO, r.entry, fields, pack), said = link.cut ? " The notes are in the file (too long for the link)." : "";
+        var link = CF.issueLink(CF.REPO, r.entry, fields, pack), said = link.cut ? " The notes are too long for the link, so they are in the file." : "";
         var copied = await clip;   // before the new tab takes the focus
         var w = window.open(link.url, "_blank");   // null when the browser blocks it: the panel keeps the link (without the file)
         if (w) w.opener = null;
         // the clipboard refused (an activation run out on a slow read, a blocked permission) and the link has no file: the .json is saved
         if (!copied && !link.packed) pubSave(K.pub.text.length > PASTE_MAX ? "Too long to paste" : "Copy blocked by the browser");
         var how = link.packed && w ? "The form opens with the charger file in it." :
-          !w && copied ? "Pop-up blocked: OPEN ISSUE, then paste the copied file into the Charger file box." :
-          copied ? "Too long for the link: the file is copied, paste it into the Charger file box." :
-          link.packed ? "Pop-up blocked and the copy refused: OPEN ISSUE, then COPY FILE and paste it into the Charger file box." : K.pub.msg;
+          !w && copied ? "The browser blocked the pop-up. Press OPEN ISSUE, then paste the copied file into the Charger file box." :
+          copied ? "The file is too long for the link and is copied. Paste it into the Charger file box." :
+          link.packed ? "The browser blocked the pop-up and the copy. Press OPEN ISSUE, then COPY FILE, and paste it into the Charger file box." : K.pub.msg;
         K.pub.msg = how + said;
         return how + said;
       } },
-    cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?") + " (this list; the charger goes with its last)"; },
+    cddel: { arm: true, what: function () { var c = selectedCard(); return "delete charger result #" + (c ? c.no : "?") + " (this list, and the charger with its last list)"; },
       run: async function () { PREP = null; await S.k2.cardsDelete(Number(K.selCard)); K.selCard = null; await libraryChanged(); return "Deleted."; } },
     learn: { arm: true, what: function () { return "learn the cable (the bottom port powers it and asks what a source asks)"; },
       run: async function () {
@@ -13743,7 +13743,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       } },
     rescan: { arm: false, escalate: true, what: function () { return "rescan the source (an inline link can drop charging)"; },
       run: async function (confirm) { await S.k2.action("pd-rescan", !!confirm); await refreshPdos(); return "Rescan requested."; } },
-    resetlink: { arm: true, what: function () { return S.route === "sink" && !linkInline() ? "re-interrogate the attached sink" : "reset the link and re-read (Hard Reset: charging stops briefly)"; },
+    resetlink: { arm: true, what: function () { return S.route === "sink" && !linkInline() ? "re-interrogate the attached sink" : "reset the link and re-read (a Hard Reset stops charging briefly)"; },
       run: async function () {
         var gen = S.gen;
         if (S.route === "sink" && !linkInline() && typeof S.k2.identifyRun === "function") {
@@ -13753,12 +13753,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
           await refreshMatch();
           kitPaint();
           var sp = res.identify && Array.isArray(res.identify.sink_pdos) ? res.identify.sink_pdos : [];
-          return sp.length ? "Re-read sink: " + sp.length + " PDOs." : "Re-read sink: " + (res.identify ? res.identify.state : "done") + ".";
+          return sp.length ? "Sink re-read with " + sp.length + " PDOs." : "Sink re-read (" + (res.identify ? res.identify.state : "done") + ").";
         }
         var r = await S.k2.linkReset(true);
-        if (r === "busy, retry") throw new RangeError("Busy. Try again.");
+        if (r === "busy, retry") throw new RangeError("The K2 is busy. Try again.");
         if (r === "no active link") throw new RangeError("No active link to reset.");
-        if (r === "power the K2 via its USB port") throw new RangeError("Self-powered: power the K2 via its USB port first.");
+        if (r === "power the K2 via its USB port") throw new RangeError("The K2 is self-powered. Power it via its USB port first.");
         S.due.match = S.due.ident = S.due.kcab = 0; S.pdoDirty = true; S.emDirty = true;
         if (r !== "rescanning") await sleep(1500);
         if (S.gen !== gen || !S.k2) return "Link reset.";
@@ -13767,22 +13767,22 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         await refreshIdent();
         kitPaint();
         return K.match && K.match.request_seen
-          ? "Resetting the link: sink requests " + KK.lvl(K.match.want_mv) + "V " + KK.lvl(K.match.want_ma) + "A."
-          : "Resetting the link. Re-read complete.";
+          ? "Resetting the link. The sink requests " + KK.lvl(K.match.want_mv) + "V " + KK.lvl(K.match.want_ma) + "A."
+          : "Resetting the link. The re-read is complete.";
       } },
-    eprread: { arm: true, what: function () { return "read the charger as an EPR 50V 5A cable (a re-attach: charging stops briefly)"; },
+    eprread: { arm: true, what: function () { return "read the charger as an EPR 50V 5A cable (a re-attach stops charging briefly)"; },
       run: async function () {
         var gen = S.gen, r = await S.k2.eprRead();
-        if (r === "busy") throw new RangeError("Busy. Try again.");
-        if (r === "inline") throw new RangeError("Live sink: unplug the load first.");
-        if (r === "refused") throw new RangeError("Refused: the Ra mode is not free.");
-        if (r === "comeback") return "The K2 reboots through the gap; reconnect.";
+        if (r === "busy") throw new RangeError("The K2 is busy. Try again.");
+        if (r === "inline") throw new RangeError("A live sink is attached. Unplug the load first.");
+        if (r === "refused") throw new RangeError("Refused. The Ra mode is in use.");
+        if (r === "comeback") return "The K2 reboots through the gap. Reconnect it.";
         S.pdoDirty = true;
         await sleep(9000);   // gap, attach, settle, survey (EPR list)
-        if (S.gen !== gen || !S.k2) return "Read as EPR cable.";
+        if (S.gen !== gen || !S.k2) return "Read as an EPR cable.";
         await refreshPdos();
         kitPaint();
-        return KK.cableLimited(S.pdos, S.pdoMeta) ? "Charger kept 3A." : "Read as EPR cable.";
+        return KK.cableLimited(S.pdos, S.pdoMeta) ? "The charger kept 3A." : "Read as an EPR cable.";
       } },
     readoffers: { arm: false, what: function () { return "read the offers again"; },
       run: async function () { S.pdoDirty = false; await secLoad("pdos", readPdos); return "Offers read."; } },
@@ -13814,7 +13814,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         var r = await S.k2.fsScrub();
         if (S.k2) try { S.mem = await S.k2.memory(); } catch (e) { logAppend("[web] memory after the scrub: " + (e.message || e), true); }
         if (!r.ok) throw new RangeError("FS scrub failed: " + r.used + "/" + r.total + " blocks used.");
-        return "FS scrubbed: " + r.erased + " blocks erased, " + r.merged + " merged, " + r.dups + " duplicates, " + r.tmps + " temp files; " + r.used + "/" + r.total + " used.";
+        return "FS scrubbed: " + r.erased + " blocks erased, " + r.merged + " merged, " + r.dups + " duplicates, " + r.tmps + " temp files. " + r.used + "/" + r.total + " blocks used.";
       } },
     batstartc: { arm: false, what: function () { return "start a battery charge run"; },
       run: async function () {
@@ -13848,7 +13848,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         if (s.result !== "ok") throw new RangeError("Finish refused: " + s.result);
         return "Battery run finished.";
       } },
-    dfu: { arm: true, what: function () { return "enter the bootloader (DFU); the K2 stays there until flashed"; },
+    dfu: { arm: true, what: function () { return "enter the bootloader (DFU), where the K2 stays until flashed"; },
       run: async function () {
         await S.k2.dfuEnter();
         logAppend("[web] DFU_ENTER accepted, the K2 resets into the bootloader", true);
@@ -13863,7 +13863,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     } catch (e) {
       if (e instanceof P.RemoteError && e.status === P.STATUS.BAD_ARG) {
         try { K.fc = await S.k2.fc("status"); } catch (e2) { /* keep the generic reason */ }
-        throw new RangeError("The K2 refused: " + (fcFailText() || "guard") + ".");
+        throw new RangeError("The K2 refused (" + (fcFailText() || "guard") + ").");
       }
       throw e;
     }
@@ -14031,7 +14031,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return h + actions(acell("identify", "IDENTIFY"));
   }
   function labPanel() {
-    return noteHtml("Hand back returns the contract to the far sink on an inline link. Apple read re-requests the current contract and asks an Apple charger for its fields; it is off in most firmware builds.") +
+    return noteHtml("Hand back returns the contract to the far sink on an inline link. Apple read re-requests the current contract and asks an Apple charger for its fields. Apple read is off in most firmware builds.") +
       actions(acell("handback", "HAND BACK"), acell("apple", "APPLE READ"));
   }
   function paintPd() {
@@ -14061,7 +14061,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         if (v.paused) rows.push({ label: "Paused", value: "data traffic on D+/D-, retry in " + (v.retry_ms / 1000).toFixed(1) + " s", level: "caution", word: "PAUSED" });
       }
     }
-    return K2Kit.kvTableHtml(rows, { footer: det.note || "VOOC and SuperVOOC are read only: the K2 never triggers them.", tone: det.detectOnly ? "caution" : "info" }) +
+    return K2Kit.kvTableHtml(rows, { footer: det.note || "The K2 reads VOOC and SuperVOOC and never triggers them.", tone: det.detectOnly ? "caution" : "info" }) +
       (v ? actions(acell("voocmon", v.enabled ? "MONITOR: OFF" : "MONITOR: ON")) : "");
   }
   function fcPanel() {
@@ -14088,7 +14088,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         K2Kit.esc(P.PDSPEC_FAMILIES[i]) + "<small>" + K2Kit.esc(n) + "</small></span></label>";
     });
     h += subHtml("Option") + '<label class="k-chk"><input type="checkbox" data-full20' + (K.spFull20 ? " checked" : "") + (running ? " disabled" : "") +
-      "><i></i><span>PPS 20 mV, whole window<small>Every 20 mV step of each PPS range (about 770 moves on 3.3-11 V) instead of three 10-step windows; may not fit the 20 min cap beside the other families</small></span></label>";
+      "><i></i><span>PPS 20 mV, whole window<small>Every 20 mV step of each PPS range (about 770 moves on 3.3-11 V) instead of three 10-step windows. With the other families it may not fit the 20 min cap.</small></span></label>";
     h += actions(acell("specstart", "START", running ? "A run is in progress" : mask ? false : "Pick a family"), acell("specstop", "STOP", running ? false : "No run in progress"),
                  acell("specread", "READ RESULT", st && (st.blob_len || K.spSeen && K.spSeen.times) ? false : "No result yet"));
     return h + K2Kit.alertBandHtml(prog);
@@ -14102,7 +14102,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   async function specListGoOn() {
     K.spStatus = await S.k2.pdSpecStart(K2Kit.specFamilyMask(K.spChecked), true, K.spFull20);
     K.spBlob = null;
-    return "List changed: the charger lists other PDOs than its card's last run. Going on; the result joins the card as another list.";
+    return "List changed. The charger lists other PDOs than its card's last run. The run goes on, and the result joins the card as another list.";
   }
   function emPanel() {
     if (!S.k2) return noteHtml("Not connected.");
@@ -14208,12 +14208,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function pubSave(why) {
     var p = K.pub;
     fileSave(p.name, p.json + "\n");
-    p.msg = why + ": saved " + p.name + ", drop it on the form.";
+    p.msg = why + ". The page saved " + p.name + ". Drop it on the form.";
   }
   async function pubCopy() {
     var p = K.pub;
     if (!p) return;
-    if (await pubClip()) p.msg = "Copied: paste it into the Charger file box of the issue.";
+    if (await pubClip()) p.msg = "Copied. Paste it into the Charger file box of the issue.";
     else pubSave(p.text.length > PASTE_MAX ? "Too long to paste" : "Copy blocked by the browser");
     kitPaint();
   }
@@ -14244,7 +14244,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var s = pubSet(), E = K2Kit.esc;
     var opt = function (v, label) { return '<option value="' + E(v) + '"' + (v === (label ? s.other : s.port) ? " selected" : "") + ">" + E(label || v) + "</option>"; };
     var inp = function (id, n, ph, v) { return '<input type="text" class="k-in" id="' + id + '" maxlength="' + n + '" placeholder="' + ph + '" aria-label="' + ph + '" value="' + E(v) + '">'; };
-    return noteHtml("Publish: this list's test setup (each list of a charger needs its own).") +
+    return noteHtml("Publish sends the test setup of this list. Each list of a charger needs its own.") +
       inp("cd-port", K2ChargerFile.PORT_MAX, "Port tested (C1, A1...)", s.port) +
       '<select class="k-in" id="cd-other" aria-label="Other ports"><option value="">Other ports...</option>' + opt("no", "Other ports idle") + opt("yes", "Other ports loaded") + "</select>" +
       (s.other === "yes" ? inp("cd-what", 160, "Which ports, what was on them", s.what) : "") + inp("cd-cable", 160, "Cable used", s.cable) + inp("cd-notes", 400, "Notes", s.notes);
@@ -14435,7 +14435,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("gr-acts", actsHtml([acell("clearchart", "CLEAR CHART"), acell("energyreset", "RESET ENERGY")]));
   }
   function paintLines() {
-    var st = S.st, note = st && !("dp_mv" in st) ? "This firmware does not report the analog lines" : st && st.temp_valid && !st.temp_calibrated ? "Board NTC not calibrated: approximate" : "";
+    var st = S.st, note = st && !("dp_mv" in st) ? "This firmware does not report the analog lines" : st && st.temp_valid && !st.temp_calibrated ? "NTC not calibrated. Temps are approximate" : "";
     setHtml("b-lines", KK.secHtml("Data and CC", fcHead(st), lineCells(st)) +
       KK.secHtml("Analog", "", KK.cellsHtml([{ tag: "Aux PA0", value: st && st.adc_valid ? volts(st.aux_mv, 2) + "V" : "n/a" },
         { tag: "NTC", value: st && st.temp_valid ? st.temp_c.toFixed(1) + "C" : "n/a" }, { tag: "MCU temp", value: st && st.mcu_valid ? st.mcu_temp_c.toFixed(1) + "C" : "n/a" },
@@ -14489,7 +14489,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "EPR", html: or(epr) }, { label: "Unconstrained", html: unc === null ? dimHtml("n/a") : unc ? "yes" : "no" }]));
     setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.filter(function (x) { return !(x.raw === 0 && !x.max_mv); }).length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : readHint("pdos", "No source capabilities yet")));
     K2Dash.offers();
-    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (lim ? actsHtml([acell("eprread", "READ AS EPR CABLE")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
+    setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (lim ? actsHtml([acell("eprread", "READ AS EPR CABLE")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">A Hard Reset stops charging briefly</div>' + KK.itemRowsHtml([
       { label: "Test charger", href: "#test", chev: true }, { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true },
       { label: "PD Spec", href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
   }
@@ -14498,7 +14498,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("cab-info", KK.sectionHeadHtml("Info", "e-marker") + (e && e.valid ? KK.idBlockHtml((e.active ? "Active " : "Passive ") + e.max_current_a + "A cable", [e.speed, e.max_voltage_v + "V"].filter(Boolean).join("  "),
       cableEpr(e) ? [e.speed ? KK.esc(e.speed) : "", KK.kindBadgeHtml("epr") + " " + KK.esc(e.max_voltage_v + "V")].filter(Boolean).join("  ") : undefined)
       : KK.idBlockHtml(e ? "No e-marker" : "Cable not read", "Scan cable runs a discovery")));
-    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">Hard Reset: charging stops briefly</div>' + KK.itemRowsHtml([
+    setHtml("cab-acts", KK.sectionHeadHtml("Actions", "") + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">A Hard Reset stops charging briefly</div>' + KK.itemRowsHtml([
       { label: "Library", href: "#cable:saved", tail: K.saved.length + " cables", chev: true }, { label: "Loop probe", href: "#nw:Loop%20probe", nw: true }], { name: "Cable actions" }));
   }
   function paintSink() {
@@ -14516,7 +14516,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       acell("twsave", "SAVE AS TWIN", K.twins && K.twins.length >= 12 ? "Library full" : false)]) +
       '<div class="k-hint">' + (K.twInline
         ? KK.esc("Asking device inline: " + K.twInline.phase + (K.twInline.step && K.twInline.step !== "done" ? " (" + K.twInline.step + ")" : "") + "...")
-        : "Hard Reset: charging stops briefly") + '</div>' + KK.itemRowsHtml([{ label: "PD Trigger", href: "#pdreq", chev: true }, { label: "FC Trigger", href: "#fc", chev: true },
+        : "A Hard Reset stops charging briefly") + '</div>' + KK.itemRowsHtml([{ label: "PD Trigger", href: "#pdreq", chev: true }, { label: "FC Trigger", href: "#fc", chev: true },
       { label: "Sink library", href: "#twins", tail: K.twins ? K.twins.length + " twins" : "", chev: true }], { name: "Sink actions" }));
   }
   function newestCard() { var n = null; K.cards.forEach(function (c) { if (!n || c.no > n.no) n = c; }); return n; }
@@ -14568,7 +14568,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     else if (K.twOk === false) h = noteHtml("This firmware has no device twins (built with K2_TWIN=0).");
     else if (!list) h = noteHtml("Reading the twins.");
     else h = list.length ? listHtml(KK.twinListRows(list, K.twPred), { selected: K.selTwin === null ? undefined : K.selTwin, focus: K.selTwin === null ? undefined : K.selTwin, name: "Twins" })
-                         : noteHtml("No twin yet. Best inline (K2 on a charger): Save as twin. Or plug a device in alone and press Save as twin.");
+                         : noteHtml("No twin yet. Press Save as twin with the K2 inline on a charger, which works best. You can also plug a device in alone and press Save as twin.");
     if (K.twOk !== false) {
       h += actsHtml([acell("twsave", "SAVE AS TWIN", list && list.length >= 12 ? "Library full" : false), acell("identify", "ASK DEVICE")]);
       h += '<div class="k-hint">' + (K.twInline
@@ -14595,7 +14595,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var r = null;
     try { if (typeof S.k2.twinInlineStart === "function") r = await S.k2.twinInlineStart({ confirm: false }); }
     catch (e) { if (!(e instanceof P.RemoteError || e instanceof P.FrameError)) throw e; }
-    if (!r) return "no device record held, or a tool owns the port";
+    if (!r) return "the K2 holds no device record, or a tool owns the port";
     if (r.refusal === "no device inline" || r.refusal === "no CC line attached") return "the K2 holds no record of this device (" + r.refusal + "). ASK DEVICE reads it";
     if (r.refusal === "needs the confirm" || r.started) return "the K2 could not learn a twin from what it holds";
     return r.refusal;
@@ -14717,7 +14717,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { name: "SPR AVS", value: d.avs.enabled ? (d.avs.max_mv || d.avs.max_ma ? limKindText(d.avs) : "Max") : "Off", dec: [{ dir: "limavs-", text: "-", off: !d.avs.enabled }], inc: [{ dir: "limavs+", text: "+", off: d.avs.enabled }] }]);
     setHtml("lim-cut", KK.sectionHeadHtml("Cut", "draft") + (S.k2 && K.limOk !== false ? cut + KK.kvTableHtml([{ label: "Draft", value: [limKindText(d.fixed), d.pps.enabled ? "PPS" : "", d.avs.enabled ? "AVS" : "", d.limit_mw ? Math.round(d.limit_mw / 1000) + "W" : ""].filter(Boolean).join(", ") },
       { label: "Cut", value: d.keep_cut ? "keep the cut range" : "drop past the cut" }]) +
-      actsHtml([acell("limarm", "ARM", why), acell("limoff", "OFF", s && (s.armed || s.forged.length) ? false : "Limit is off")]) + '<div class="k-hint">Arming resets a live link: charging stops briefly</div>' : ""));
+      actsHtml([acell("limarm", "ARM", why), acell("limoff", "OFF", s && (s.armed || s.forged.length) ? false : "Limit is off")]) + '<div class="k-hint">Arming resets a live link and stops charging briefly</div>' : ""));
   }
   function refreshLimit() {
     S.due.lim = Date.now();
@@ -14780,7 +14780,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function paintLog() {
     var b = K.spBlob, h;
-    if (!b) h = KK.sectionHeadHtml("Findings", "PD Spec") + '<div class="k-hint">No PD Spec result read. Tools, PD Spec runs one</div>';
+    if (!b) h = KK.sectionHeadHtml("Findings", "PD Spec") + '<div class="k-hint">No PD Spec result. Tools, PD Spec runs one</div>';
     else {
       var t = b.tally, fails = b.checks.filter(function (c) { return c.verdict === "fail"; }).map(function (c) { return { label: c.label, tail: "fail", mark: "none" }; });
       if (b.caps_change) fails.push({ label: "List changed", tail: b.caps_change.why, mark: "none" });
@@ -14878,7 +14878,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   };
   function settingDetail(cur) {
     var k = cur.k, w = K.power, st = S.st, s = K.settings;
-    var noFw = '<div class="k-hint">Old firmware: set it on the K2</div>';
+    var noFw = '<div class="k-hint">This firmware lacks it. Set it on the K2</div>';
     if (k === "display") {
       var br = setRow("brightness"), bv = br ? br.value : w ? w.brightness : null;
       if (bv === null) return KK.secHtml("Display", "", '<div class="k-hint">This firmware has no display read</div>');
@@ -14955,7 +14955,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       } catch (e) {
         if (!(e instanceof P.RemoteError)) throw e;
         if (e.status === P.STATUS.NEED_CONFIRM) { K.setArm = { key: key, v: v, at: Date.now() }; K.info = ""; }
-        else if (e.status === P.STATUS.BUSY) { K.setArm = null; K.error = "Busy. A test or tool owns the port; try after it."; }
+        else if (e.status === P.STATUS.BUSY) { K.setArm = null; K.error = "The K2 is busy. A test or tool owns the port, so try again after it ends."; }
         else { K.setArm = null; K.error = "The K2 refused: " + e.message + "."; }
       }
       kitPaint();
@@ -14978,8 +14978,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     else if (a[0] === "pick") {
       var n = Number(a[2]);
       if (a[1] === "poll") { S.poll = n; K.info = "Polling every " + n + " ms."; kitPaint(); }
-      else if (a[1] === "dim") setPower({ dim_after: n }, "Dim after set.");
-      else if (a[1] === "off") setPower({ off_after: n }, "Off after set.");
+      else if (a[1] === "dim") setPower({ dim_after: n }, "Dim after is set.");
+      else if (a[1] === "off") setPower({ off_after: n }, "Off after is set.");
       else if (a[1] === "log" && S.k2) guarded("log", async function () { var on = await S.k2.log(!!n); if (S.st) S.st.log_on = on; K.info = "Firmware log " + (on ? "on." : "off."); kitPaint(); });
     }
   }
@@ -15154,7 +15154,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       var r = await S.k2.blackboxCapture(c.slot);
       BBV.meta = c; BBV.events = r.events; BBV.t0 = 0; BBV.t1 = bbSpan();
       $("bb-plot").hidden = false; $("bb-json").disabled = false;
-      msg("m-bb", r.filling ? "Still recording the post-trigger part; Refresh later." : "");
+      msg("m-bb", r.filling ? "The K2 is still recording the part after the trigger. Refresh later." : "");
       renderBbList({ captures: BBV.caps }); drawBb(); renderBbEvents();
     });
   }
@@ -15271,11 +15271,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     kv($("ct-kv"), [
       ["Run", r.run_id ? "#" + r.run_id + " / revision " + r.revision + " / step " + r.current + " of " + r.total : "Not started"],
       ["Wizard now", r.stage || "Unavailable in legacy firmware"],
-      ["Run selection", r.selection ? chips(r.selection.run) : "Unavailable; legacy schema omits some entries"],
+      ["Run selection", r.selection ? chips(r.selection.run) : "Unavailable. The legacy schema omits some entries"],
       ["Next-run selection", r.selection ? chips(r.selection.configured) : "Unavailable"]
     ]);
     var e = r.evidence, evidence = [];
-    if (!e || e.origin === "no-run") evidence.push(["Evidence", e ? "No run-start snapshot yet" : "Legacy schema: unavailable"]);
+    if (!e || e.origin === "no-run") evidence.push(["Evidence", e ? "No run-start snapshot yet" : "Unavailable in the legacy schema"]);
     else {
       var features = [];
       if (e.advertised.pps) features.push("PPS");
@@ -15290,7 +15290,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         ["Monitor ceiling", volts(e.monitor_mv, 1) + " V"],
         ["Physical cable guard", (e.physical_cable.observed ? "Real-wire observation: " : "Unknown, conservative: ") +
           volts(e.physical_cable.max_mv, 1) + " V / " + num(e.physical_cable.max_ma / 1000) + " A (not a rating certification)"],
-        ["Spoof at start", e.spoof_on ? "Armed; physical limits unchanged" : "Off"],
+        ["Spoof at start", e.spoof_on ? "Armed. Physical limits stay unchanged" : "Off"],
         ["Revision / power", "No independent minor-revision or rated-current/power test"]];
     }
     kv($("ct-evidence"), evidence);
@@ -15390,11 +15390,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }
     btnBusy("ct-publish", function () { return guarded("charger test", async function () {
       var k2 = S.k2, gen = S.gen, say = function (m) { msg("m-ct", m, "warn"); };
-      if (!k2) return say("Not connected: connect the K2 to publish this run's card.");
-      if (K.busy) return say("Busy: try Publish again when the K2's last action ends.");
+      if (!k2) return say("Not connected. Connect the K2 to publish this run's card.");
+      if (K.busy) return say("The K2 is busy. Try Publish again when its last action ends.");
       var v = await k2.chargerTest("view", { now: false }), no = v ? v.card_no : 0;
       if (S.gen !== gen) return;
-      if (!no) return say("This run saved no card the K2 still knows (running, not saved, or the K2 restarted): open its card in the Charger library and press Publish.");
+      if (!no) return say("This run saved no card the K2 still knows. It may still run, may not be saved, or the K2 restarted. Open its card in the Charger library and press Publish.");
       K.cards = await k2.cardsList();
       if (S.gen !== gen) return;
       var c = K.cards.filter(function (x) { return x.no === no; })[0], why = c ? K2ChargerFile.publishError(c) : "card " + no + " is not in the Charger library";
@@ -15438,7 +15438,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var sa = setRow("spec_after"), deep = CT.depth === 2;
     $("ctr-spec-row").hidden = !(sa && sa.present);
     $("ctr-spec").disabled = !deep;
-    put("ctr-spec-note", deep ? "After a complete test, PD Spec runs on the same charger; both are kept on its card" : "Deep only");
+    put("ctr-spec-note", deep ? "After a complete test, PD Spec runs on the same charger. Its card keeps both results" : "Deep only");
   }
   // Depth and Sweep step are a draft of this form: they follow the K2's settings until the user picks, and START writes them.
   function ctSyncSettings() {
@@ -15535,7 +15535,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       ["Depth", ch.depthLabel, false]
     ];
     if (ch.depth === 2) rows.push(["Sweep step", ch.sweepLabel, false]);
-    if (ch.depth === 2 && ch.specShown) rows.push(["Then PD Spec", ch.spec ? "on: runs after a complete test" : "off", false]);
+    if (ch.depth === 2 && ch.specShown) rows.push(["Then PD Spec", ch.spec ? "on, after a complete test" : "off", false]);
     rows.push(["Preset", ch.presetLabel, false]);
     rows.push(["Units", ch.keep ? "kept on the K2" : ch.all ? "all, in the K2's default order" : ch.units.map(unitLabel).join(", "), false]);
     rows.push(["Cable identity", ch.cableText, false]);
@@ -15593,7 +15593,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     CT.cancelled = false; CT.runId = 0; ctGridClear();
     ctPhase("starting");
     $("ctr-progress").value = 0; kv($("ctr-now"), []);
-    put("ctr-headline", "Starting: the K2 runs its own START checks"); msg("m-ctr", "");
+    put("ctr-headline", "Starting. The K2 runs its own START checks"); msg("m-ctr", "");
     try {
       var tl = setRow("test_level"), sr = setRow("sweep_resolution");
       if (K.setOk !== false && (!tl || tl.value !== ch.depth)) {
@@ -15614,7 +15614,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         onStep: function (s) { if (S.gen === gen && s.view) ctStartingView(s.view); },
         onListWarning: function (t) {   // the confirmed START goes past it: the page says so and logs it
           if (S.gen !== gen) return;
-          msg("m-ctr", "List changed: " + t + ". Going on; the result joins the card as another list.", "warn");
+          msg("m-ctr", "List changed (" + t + "). The run goes on, and the result joins the card as another list.", "warn");
           logAppend("[web] charger test: list changed (" + t + "); going on", true);
         } });
       if (S.gen !== gen) return;
@@ -15816,7 +15816,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     }
     ctPhase("done");
     var box = $("ctr-summary"); box.textContent = "";
-    if (!r) { box.appendChild(el("p", "The run ended; its results did not read cleanly. Use Refresh results below.", "note")); return; }
+    if (!r) { box.appendChild(el("p", "The run ended, but its results did not read cleanly. Use Refresh results below.", "note")); return; }
     CT.rows = r.steps.slice(); CT.rowsFor = r.run_id + "/" + r.total; CT.fetchKey = ctKey(r); CT.queue = []; CT.sig = ""; CT.spec = r.spec || null;
     renderChargerTest(r); ctDrawGrid(r, false);
     K2Dash.ctTick(k2, r, CT.rows);
@@ -15840,7 +15840,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     // the VOOC family by its levels' watts (oem_watts): claimed / not reached / not tested, never a pass (the K2 draws no current)
     if (r.steps.some(function (s) { return /^s?vooc(65)?-5v-handshake$/.test(s.protocol) && s.result === "pass"; }))
       box.appendChild(el("div", "VOOC levels: " + CtGrid.voocLevels(sv).map(function (l) { return l.label + " " + l.state; }).join(", ") +
-        " (claimed = the protocol's ask, no load)", "mono"));
+        " (claimed is the protocol's ask with no load)", "mono"));
     CT.svooc = sv; CT.sig = ""; ctDrawGrid(r, false);   // the grid's level cells follow the ceiling readout
     P.specLines(r.spec).forEach(function (line) { box.appendChild(el("div", line, "mono")); });   // a Deep run's PD spec section
     put("ctr-headline", "Run #" + r.run_id + " " + how);
@@ -15854,7 +15854,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // Then PD Spec: the K2 starts PD Spec on the same charger once the card is stored. The PD Spec status carries the chain's outcome
   // (chain: pending while the card is stored, then started / skipped / refused / cancelled); the page follows it, a started chain until
   // its run is going (a START that re-attaches waits for the charger first), then the PD Spec page takes over. Bounded at 5 minutes.
-  var CT_CHAIN_SAYS = { skipped: "skipped (the K2 log says why)", refused: "the K2 refused to start it", cancelled: "cancelled: the charger's list changed since its card's last run" };
+  var CT_CHAIN_SAYS = { skipped: "skipped (the K2 log says why)", refused: "the K2 refused to start it", cancelled: "cancelled because the charger's list changed since its card's last run" };
   async function ctFollowSpec(k2, gen, box) {
     var t0 = Date.now(), why = "no answer from the K2 in 5 minutes (the K2 log says why)";
     while (Date.now() - t0 < 300000) {
@@ -15932,7 +15932,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
 
   // ---- errors and connection --------------------------------------------------------------------------------------------------------
-  var DFU_TEXT = "The K2 answered with a bootloader frame: it is in DFU mode, not running the application. " +
+  var DFU_TEXT = "The K2 answered with a bootloader frame. It is in DFU mode and does not run the application. " +
     "Flash it with tools/k2_flasher.py, or unplug it and plug it in again without a button held.";
   var errWhat = "";   // the work whose failure the banner shows; its next success clears it
   function reportError(what, e) {
@@ -16051,7 +16051,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     // the bootloader (same VID:PID) is never opened: an app frame would leave it deaf to the flasher
     if (P.hidRole(dev) === "bootloader") { showDfu(); return; }
     try { if (!dev.opened) await dev.open(); }
-    catch (e) { setStatus("open failed", "bad"); banner("Cannot open the device: " + e.message + ". On Linux the hidraw node needs permission (udev rule with MODE=\"0666\" for VID 0716), and close other programs using it (k2_remote.py, k2_flasher.py)."); return; }
+    catch (e) { setStatus("open failed", "bad"); banner("Cannot open the device: " + e.message + ". On Linux the hidraw node needs permission (a udev rule with MODE=\"0666\" for VID 0716). Close other programs that use it (k2_remote.py, k2_flasher.py)."); return; }
     var gen = ++S.gen;
     var t = P.hidTransport(dev);
     S.dev = t; S.via = "WebHID";
@@ -16069,7 +16069,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     catch (e) {
       try { await t.close(); } catch (e2) { /* never opened */ }
       setStatus("open failed", "bad");
-      banner("Cannot open the device over WebUSB: " + e.message + ". On Linux the USB node needs permission (udev rule: SUBSYSTEM==\"usb\", ATTR{idVendor}==\"0716\", ATTR{idProduct}==\"5060\", TAG+=\"uaccess\"); close other programs using it (k2_remote.py, k2_flasher.py); on Android use a USB-C OTG adapter or cable.");
+      banner("Cannot open the device over WebUSB: " + e.message + ". On Linux the USB node needs permission (a udev rule with SUBSYSTEM==\"usb\", ATTR{idVendor}==\"0716\", ATTR{idProduct}==\"5060\", TAG+=\"uaccess\"). Close other programs that use it (k2_remote.py, k2_flasher.py). On Android, use a USB-C OTG adapter or cable.");
       return;
     }
     var gen = ++S.gen;
@@ -16132,7 +16132,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       if (e instanceof P.BootloaderDetected) { showDfu(); return; }
       setStatus("no response", "bad");
       banner(e instanceof P.RemoteTimeout
-        ? "No response: the K2 may be in DFU, or runs firmware without remote support."
+        ? "No response. The K2 may be in DFU, or its firmware has no remote support."
         : "Handshake failed: " + e.message);
     }
   }

@@ -294,7 +294,7 @@ var K2Records = (function () {
     var labels = ["Response header", "ID header", "Cert stat", "Product", "Cable"];
     sections.push({title: "Identity words (VDOs)", empty: "", groups: [{title: "As the cable answers", tone: "", rows:
       r.vdos.map(function (v, i) { return row(labels[i], v); })}]});
-    var qs = {title: "Response quirks", groups: [], empty: "This record has no response quirks: a K2 playing it back answers from the five words above only."};
+    var qs = {title: "Response quirks", groups: [], empty: "This record has no response quirks. A K2 that plays it back answers from the five words above only."};
     if (d.quirks) {
       var q = d.quirks;
       qs.groups.push({title: "Policy", tone: "", rows: [row("Answers on SOP''", q.sop_pp ? "yes" : "no"),

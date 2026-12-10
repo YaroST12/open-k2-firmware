@@ -46,7 +46,7 @@ test("PD Spec blob (full tier): transitions, passes and timers", () => {
   assert.match(html, /Programmable passes/);
   assert.match(html, /Hard Reset and detach/);
   assert.match(html, /Bench &lt;b&gt;/);
-  assert.match(html, /No curve: the web was not attached/);
+  assert.match(html, /No curve\. The web was not attached/);
 });
 
 test("compare: changed above 5 % of the pass window, verdict flips and fail counts", () => {

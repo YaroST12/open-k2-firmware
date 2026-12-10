@@ -112,7 +112,7 @@ test("Publish copies the card's charger file and opens the prefilled issue, no d
   assert.equal(packed, true, "card 3's records fit the link");
   assert.ok(pub.opened[0].length <= CF.URL_MAX);
   assert.equal((await S.pastedFile(u.searchParams.get("file"))).toString(), m[1], "rebuilt == Publish's file");
-  await page.until((packed ? "/opens with the charger file in it/" : "/Too long for the link: the file is copied/") + ".test(document.getElementById('k-foot').textContent)", 4000, "the footer");
+  await page.until((packed ? "/opens with the charger file in it/" : "/too long for the link and is copied/") + ".test(document.getElementById('k-foot').textContent)", 4000, "the footer");
   assert.match(await ev("document.getElementById('cd-issue').getAttribute('href')"), /issues\/new\?template=add-charger\.yml&title=/);
 });
 
@@ -234,7 +234,7 @@ test("the clipboard refuses: with the records in the link nothing is saved; with
   await page.until("__pub.downloads.length === 1 && __pub.opened.length === 1", 8000, "the download and the issue");
   assert.match(await ev("__pub.downloads[0].name"), /^[a-z0-9-]+-card3\.json$/);
   assert.equal(new URL(await ev("__pub.opened[0]")).searchParams.get("file"), null);
-  await page.until("/Copy blocked by the browser: saved [a-z0-9-]+-card3\\.json, drop it on the form\\./.test(document.getElementById('cards').textContent + document.getElementById('k-foot').textContent)", 4000, "said");
+  await page.until("/Copy blocked by the browser. The page saved [a-z0-9-]+-card3\\.json. Drop it on the form\\./.test(document.getElementById('cards').textContent + document.getElementById('k-foot').textContent)", 4000, "said");
 });
 
 test("the Charger test page's Publish with the K2 disconnected says so", { skip, timeout: 60000 }, async () => {
@@ -244,7 +244,7 @@ test("the Charger test page's Publish with the K2 disconnected says so", { skip,
   await page.until("/connect/i.test(document.getElementById('connect').textContent) && !/disconnect/i.test(document.getElementById('connect').textContent)", 5000, "disconnected");
   await page.until("!document.getElementById('ct-publish').disabled && !document.getElementById('ct-publish').hidden", 4000, "Publish still there");
   await ev("document.getElementById('ct-publish').click()");
-  await page.until("/Not connected: connect the K2/.test(document.getElementById('m-ct').textContent)", 4000, "said");
+  await page.until("/Not connected. Connect the K2/.test(document.getElementById('m-ct').textContent)", 4000, "said");
 });
 
 // What Publish hands over is what the bot accepts: the copied file (or the packed link) and the prefilled fields, typed or not.

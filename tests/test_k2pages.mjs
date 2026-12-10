@@ -338,7 +338,7 @@ test("Settings: a firmware without SETTINGS says so per row and sends nothing", 
   await go("settings");
   await page.until("/not on fw/.test(" + $("set-list") + ".textContent)", 8000, "old-firmware tails");
   await page.eval("document.querySelector('[data-item=\"set:test_level\"]').click()");
-  await page.until("/Old firmware: set it on the K2/.test(" + $("set-det") + ".textContent)", 4000, "the old-firmware hint");
+  await page.until("/This firmware lacks it. Set it on the K2/.test(" + $("set-det") + ".textContent)", 4000, "the old-firmware hint");
   assert.equal((await sent()).filter((s) => s.call === "settingsSet").length, 0);
 });
 
@@ -350,7 +350,7 @@ test("Settings: a busy K2 refuses a write in plain words; a build without screen
   await page.eval("document.querySelector('[data-item=\"set:smoothing\"]').click()");
   await page.until("!!document.querySelector('[data-item=\"pick:sw:smoothing:3\"]')", 4000, "the Smoothing picker");
   await page.eval("__fake.setBusyOnce = true; document.querySelector('[data-item=\"pick:sw:smoothing:3\"]').click()");
-  await page.until("/Busy. A test or tool owns the port/.test(" + $("k-foot") + ".textContent)", 4000, "the Busy text");
+  await page.until("/busy. A test or tool owns the port/.test(" + $("k-foot") + ".textContent)", 4000, "the Busy text");
   assert.equal(await page.eval("__fake.settings[4]"), 2, "nothing stored");
   await page.eval("document.querySelector('[data-item=\"pick:sw:smoothing:3\"]').click()");
   await page.until("__fake.settings[4] === 3 && /Smoothing High saved/.test(" + $("k-foot") + ".textContent)", 4000, "the retried write");
