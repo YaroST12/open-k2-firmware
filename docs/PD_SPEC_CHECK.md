@@ -40,7 +40,7 @@ out reads "not selected"; every family ends back at a 5 V contract.
 | Family | What the K2 does | Checks |
 |---|---|---|
 | Transitions | one walk over every ordered pair of fixed levels, starting and ending at 5 V (an Euler circuit: 4 levels give 12 steps, 7 give 42, at most 8 levels and 56 steps); EPR fixed levels at or below the monitor ceiling join with the cable proof | `accept_time` `ps_rdy_time` `src_start` `ps_rdy_early` `ps_rdy_low` `rise_time` `fall_time` `overshoot` `accuracy` |
-| PPS/AVS | per SPR PPS and SPR AVS APDO (at most 4 windows) one pass per step size and one of slams, each from the window's minimum up to its maximum and back down (see "Programmable sweep" below); a PPS pass asks Get_PPS_Status at its top and at its end | `pps_monotonic` `pps_accuracy` `pps_settle` `pps_band` `pps_ps_rdy` `pps_overshoot` `pps_transient` `pps_track` `pps_status` `pps_status_time` `pps_stable`; the `avs_*` set (no status) |
+| PPS/AVS | per SPR PPS and SPR AVS APDO (at most 4 windows) one pass per step size and one of slams, each from the window's minimum up to its maximum and back down (see "Programmable sweep" below); a PPS pass asks Get_PPS_Status at its top and at its end | `pps_monotonic` `pps_accuracy` `pps_settle` `pps_band` `pps_ps_rdy` `pps_overshoot` `pps_transient` `pps_track` `pps_status` `pps_status_time` `pps_stable` `pps_gain` `pps_step` `pps_range` `pps_rdy_early`; the `avs_*` set (no status) |
 | PPS timeout | a PPS contract with the sink's re-Request held back: when does the source Hard Reset | `pps_keepalive` |
 | EPR timeout | EPR mode with the sink's EPR_KeepAlive held back (needs EPR, a level at or below the ceiling and the cable proof) | `epr_keepalive` |
 | Hard Reset | the K2 sends a Hard Reset from the top fixed level and follows VBUS down, dark, back up and the first capabilities | `hr_safe0v` `hr_recover` `hr_turn_on` `hr_caps` |
@@ -60,10 +60,11 @@ the display order follows the key (families in the order above, then the number)
 
 ### Result matrix
 
-Besides one verdict per check, the engine keeps a verdict per (check, level): `pdspec::Matrix` in `result.hpp`, 160 B of RAM. Its
-rows are the per-level checks (`cols` in `kDefs`: the T, F, P, A, E, K and X families, 38 today); its columns are PDO / APDO 1..11, each
+Besides one verdict per check, the engine keeps a verdict per (check, level): `pdspec::Matrix` in `result.hpp`, 208 B of RAM. Its
+rows are the per-level checks (`cols` in `kDefs`: the T, F, P, A, E, K and X families, 50 today); its columns are PDO / APDO 1..11, each
 of the kind the list offered there (fixed, PPS, AVS; an AVS APDO from position 8 on is EPR AVS). A fixed step is filed under its target
-PDO, a programmable move under its APDO, a keep-alive wait under the level it waits at (K10 the PPS APDO, K20 the EPR fixed PDO);
+PDO, a programmable move under its APDO, a keep-alive wait under the level it waits at (K10 the PPS APDO, K20 the EPR fixed PDO); the pass-shape checks under their APDO,
+P35 and P65 once per move, P15 and P45 once per pass (see "Pass shape");
 `accept_time` takes both fixed and programmable. A cell reads pass, fail, skip (a refused level, a family cut or not selected) or n/a
 (nothing measured there). The run checks (C and R) are not tied to a PDO: their column is the check's own verdict. Decided by the user
 on 2026-12-10: the target PDO for a fixed step, keep-alives at their level, the K family, and record version 7 for both the QR and the
@@ -79,8 +80,8 @@ figure where the specification names none ("inferred"). Only rows tagged verifie
 `docs/PD_PPS_AVS_SPEC_REFERENCE.md` (PPS and AVS) and `docs/PD_TYPEC_BC12_SPEC_REFERENCE.md` (Type-C attach and detach). A check
 whose whole limit is inferred (now only `pps_settle`; `inferred` in `kDefs`) is measured and reported but never judged: its verdict
 reads **unverified**, with the value and the count over the inferred limit, and it adds nothing to the score. The exceptions are
-noise margins around a finding far larger than them, which are judged: the track margins and the stable limits (`*_track`,
-`*_stable`). The numbers live in
+noise margins around a finding far larger than them, which are judged: the track margins, the stable limits and the pass shape
+(`*_track`, `*_stable`, `*_gain`, `*_step`, `*_range`, `*_rdy_early`; their limits are marked inferred below). The numbers live in
 `pd_spec_timing.hpp`; the reference point is always one of the K2's own edges: the Request's TX start, the Accept's or the PS_RDY's RX
 edge, or the VBUS sample.
 
@@ -106,9 +107,13 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | P10, A10, E10 | `pps_accuracy`, `avs_accuracy`, `eavs_accuracy` | each settled level | inside vPpsNew (requested +-5 %) / vAvsNew (requested +-5 %) |
 | P20, A20, E20 | `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit and the ramp's end (the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
 | P30, A30, E30 | `pps_monotonic`, `avs_monotonic`, `eavs_monotonic` | each measured move whose level held still: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
+| P15, A15, E15 | `pps_gain`, `avs_gain`, `eavs_gain` | per pass of classes 0-2: a least-squares line of the settled level on the request over the pass's steady levels (at least 4 over 1 V); the gain error (0.01 %) and the line's offset at 0 V | gain within +-2 % and offset within +-150 mV, inferred (an INA226 gain error is about 0.1 %, its slow drift over a window about 20 mV). An AVS line at -20 % or +25 % (+-3 %) is named "units bug" (20 mV and 25 mV units mixed up) |
+| P35, A35, E35 | `pps_step`, `avs_step`, `eavs_step` | each compared move of the fine pass (20 mV PPS, 100 mV AVS): the settled level's change in the step's direction | PPS -8..40 mV (-8: monitor noise as `*_monotonic`; 40: one LSB of programming error past the step), AVS 50..150 mV, inferred; a step cut at the window's end scales its limits. The pass's effective resolution and flat runs are logged (see "Pass shape") |
 | P40, A40, E40 | `pps_track`, `avs_track`, `eavs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
+| P45, A45, E45 | `pps_range`, `avs_range`, `eavs_range` | per upward pass of classes 0-2 that is one sweep (not the three 20 mV windows): the effective top, the last request the output followed (moved by a quarter of the request or more) | at most one step (the pass's step) under the advertised maximum, inferred. Read as `adv 5.0-21.0 V, eff 5.0-20.9 V`; a short top is named a plateau (two or more moves under a quarter of the request after it) or a fold (the output fell by more than 50 mV after it; `*_track` fails that too) |
 | P50, A50, E50 | `pps_band`, `avs_band`, `eavs_band` | 100 / 500 mV PPS steps, all AVS steps, the slams: Accept to VBUS inside vPpsNew / vAvsNew | tPpsSrcTransSmall 25 ms for a step up to vPpsSmallStep (500 mV), tPpsSrcTransLarge 275 ms above; tAvsSrcTransSmall 50 ms up to vAvsSmallStep (1000 mV), tAvsSrcTransLarge 325 ms (SPR) above |
 | P60, A60, E60 | `pps_ps_rdy`, `avs_ps_rdy`, `eavs_ps_rdy` | Accept to PS_RDY on every measured move | the same small / large limit as the band (the source sends PS_RDY once the output is in vPpsNew / vAvsNew) + 2 ms on the wire: the K2 stamps PS_RDY once it is received, so the reading carries the PS_RDY frame (149 bits, 0.50 ms), the K2's turnaround (under 0.2 ms) and its GoodCRC (0.50 ms), 1.2 ms rounded up as for `accept_time` (derived, `kPsRdyWireOverheadMs`): 27 ms on a small PPS step, 277 ms on a large one. The band check keeps the bare limit (a meter sample, not a message) |
+| P65, A65, E65 | `pps_rdy_early`, `avs_rdy_early`, `eavs_rdy_early` | every measured move with a level: VBUS when PS_RDY arrives (the last capture sample at or before its edge) against the settled level, how far it still had to go in the move's direction | the request's vPpsNew / vAvsNew half width (5 %): the source sends PS_RDY once the output is in range. The programmable counterpart of F40, judged both ways and against the level the output took (its offset is `*_accuracy`'s finding), inferred |
 | P70 | `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
 | P80, A80, E80 | `pps_overshoot`, `avs_overshoot`, `eavs_overshoot` | the peak (up) or the dip (down) after the Accept | inside vPpsNew widened by vPpsValid (100 mV) / vAvsNew widened by vAvsValid (500 mV), on the side the move goes to |
 | P90, A90, E90 | `pps_transient`, `avs_transient`, `eavs_transient` | after VBUS first entered the band: the longest stretch it left it again | tPpsTransient 150 ms (load under 60 mA, which no load is) / tAvsTransient 5 ms |
@@ -140,9 +145,9 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 
 | Weight | Checks |
 |---|---|
-| 1 | `accept_time` `src_start` `pps_status_time` `pps_settle` (unverified for now: 0) |
-| 2 | `ps_rdy_time` `rise_time` `fall_time` `pps_accuracy` `pps_band` `pps_ps_rdy` `pps_transient` `avs_accuracy` `avs_band` `avs_ps_rdy` `avs_transient` `hr_caps` `reattach_caps` `pps_track` `avs_track` |
-| 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` `pdo_order` `pdp_fixed` `pdp_avs` `pdp_pps` `pdp_epr` `pps_stable` `avs_stable` `eavs_stable` |
+| 1 | `accept_time` `src_start` `pps_status_time` `pps_settle` (unverified for now: 0) `pps_step` `avs_step` `eavs_step` (counted per step) |
+| 2 | `ps_rdy_time` `rise_time` `fall_time` `pps_accuracy` `pps_band` `pps_ps_rdy` `pps_transient` `avs_accuracy` `avs_band` `avs_ps_rdy` `avs_transient` `hr_caps` `reattach_caps` `pps_track` `avs_track` `pps_gain` `avs_gain` `eavs_gain` |
+| 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` `pdo_order` `pdp_fixed` `pdp_avs` `pdp_pps` `pdp_epr` `pps_stable` `avs_stable` `eavs_stable` `pps_range` `avs_range` `eavs_range` `pps_rdy_early` `avs_rdy_early` `eavs_rdy_early` |
 | 5 | `pps_keepalive` `epr_keepalive` `hr_safe0v` `detach_safe0v` |
 | 10 | `reattach` |
 | 20 | `source_reset` |
@@ -286,6 +291,28 @@ a clean PPS-only run takes 65.7 s there):
 What it cannot catch: a level whose output never moves while the K2 is on it (the toggle changed between two windows) and that moved
 the right way; and a phase held longer than the 3 s hold, after a change between windows, still fails `pps_monotonic` (the 2 runs at
 6 s). Fixed levels have no stable check: an unloaded fall inside the band would read as a spread.
+
+**Pass shape** (`pps_gain`, `pps_step`, `pps_range`, `pps_rdy_early` and their `avs_` / `eavs_` counterparts; `include/k2/pdspec/prog_shape.hpp`,
+`Engine::judge_level` / `judge_pass`, host-tested in `tests/test_pdspec_shape.cpp` and `tests/test_pdspec_engine.cpp` `shape_*`). Judged from
+the levels a pass already measured: no extra request, no extra time. The engine keeps running sums per pass, not the levels (about 90 B):
+- Gain: the steady levels of a pass (a level that failed `*_stable` is left out) feed a least-squares fit of the residual (settled -
+  request) on the request (10 mV units from the window's minimum), so the slope is the gain error itself. 64-bit sums; the numerator and
+  the divisor are shifted down together until the divisor fits 31 bits, then one 64-by-32 division (`math::div_i64_to_i32`): a whole
+  20 mV sweep (about 1800 levels) keeps 0.01 %. The offset is the line at 0 V. One measurement per pass of classes 0-2; a slam makes no
+  line. The cell keeps the gain error as its value and the offset in `b` (10 mV, signed, +-1.27 V), and fails on either.
+- Step: every compared move of the fine pass (20 mV PPS, 100 mV AVS) against its limits. Its effective resolution is the median of the
+  moves of at least half a step, from a 16-bin histogram a quarter step wide over 0..4 steps: a DAC moves by a few fixed sizes, so the
+  median is exact to the bin (5 mV PPS, 25 mV AVS) in 32 B whatever the pass's length. A move under half a step is flat; the longest run
+  of flat moves that a jump (over the step's upper limit) ended is the coarse DAC's signature, two flat steps then 60 mV. A run does not
+  span an unmeasured jump or the pass's turn. The resolution, the run and its jump are in the log per pass (`[PDSPEC] shape APDO 5 c0:
+  res 22 mV, flat 0 then 0 mV, gain 0 e-4, offset 0 mV`); the record keeps the worst step.
+- Range: the upward moves of a pass that is one sweep (the 100 / 500 mV passes, the 20 mV pass with `--pps-full`, every AVS pass). The
+  effective range runs from the first request the output followed to the last; a floor shows as the moves under it that did not follow.
+  The cell's value is the effective top, `lo` the advertised top less one step (the limit), `hi` the advertised bottom, `b` the effective
+  bottom (100 mV), `a` bit 7 a fold.
+- PS_RDY early: the capture's last sample at or before the PS_RDY edge (as F30 / F40), on every move with a level, slams included.
+- An AVS source that reads 25 mV units as 20 mV runs at 1.25 x its request: the step guard (the level + 10 % + 1 V) stops the run on its
+  first AVS move (11.25 V for 9 V), so only the 0.80 case reaches the gain check (`shape_avs_units_bug`). The guard stays as it is.
 
 **Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the growth of the offset is
 `behind = (request - previous request) - (settled - base)`, the base being the previous settled level, or the previous request when the output sat above
