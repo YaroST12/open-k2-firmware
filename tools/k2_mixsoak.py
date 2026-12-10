@@ -92,7 +92,16 @@ class Device:
         self.root = root
         self.busy_seen = []   # (args, err) of every firmware Busy answer, read and cleared by the baseline
 
-    def k2(self, *args, timeout=30):
+    def k2(self, *args, timeout=30, retry_s=30):
+        """One call; a host-side failure (lock held, port not open: a K2 re-enumerating after a reboot) is retried for retry_s."""
+        end = time.monotonic() + retry_s
+        while True:
+            rep = self._k2(args, timeout)
+            if not rep.lock or time.monotonic() >= end:
+                return rep
+            time.sleep(2)
+
+    def _k2(self, args, timeout):
         cmd = [PY, os.path.join(self.root, "tools", "k2_remote.py"), "--json", *map(str, args)]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=self.root)
@@ -373,7 +382,9 @@ class Baseline:
             d.k2("pd", "attach")
             poll(d, ("state",), lambda r: (r.get("vbus_mv") or 0) >= VBUS_LO, 6)
             res["woke"] = True
-            raw.update(self.read())
+            first = raw
+            raw = self.read()
+            raw["loop"], raw["memory"] = first["loop"], first["memory"]   # the test's figures, not the few seconds since
         checks = self.judge(raw)
         checks["no_busy"] = (not d.busy_seen, "; ".join(f"{a}: {e}" for a, e in d.busy_seen) or "none")
         checks["no_reboot"] = (reboot is None, reboot or "none")
@@ -426,6 +437,7 @@ def tol_mv(target):
 
 def t_ct(dev, p, d, a):
     wait = {"light": 300, "medium": 600, "deep": 1800}[p["level"]]
+    before = dev.k2("charger-test", "status").get("run_id")
     rc = dev.tool("ct_start.py", ["--units", ",".join(p["units"]), "--level", p["level"], "--cable", "off", "--wait", wait],
                   wait + 120, os.path.join(d, "ct.log"))
     info = {"ct_start_exit": rc}
@@ -437,6 +449,9 @@ def t_ct(dev, p, d, a):
     if not res.ok:
         return {"verdict": f"ct_start exit {rc}, no results", "items": {f"ct:{p['level']}:run": f"exit {rc}"}, "nums": nums, "info": info}
     r = res.data
+    if before is not None and r.get("run_id") == before:
+        word = f"not started (ct_start exit {rc})"
+        return {"verdict": word, "items": {f"ct:{p['level']}:run": word}, "nums": nums, "info": info}
     with open(os.path.join(d, "results.json"), "w") as f:
         json.dump(r, f, indent=1)
     seen = {}
@@ -525,9 +540,10 @@ def _pd_request(dev, args, target, key):
     r = dev.k2("pd", "request", *args)
     if not r.ok and r.rc != 0:
         return {"verdict": f"refused: {r.err[:100]}", "items": {key: f"refused rc {r.rc}"}, "nums": {}, "info": {}}
-    st = poll(dev, ("pd", "status"), lambda r: r.get("state") in ("ready", "failed", "idle") and r.get("result") != "none", 6)
-    dev.sleep(1.0)
+    poll(dev, ("state",), lambda r: abs((r.get("vbus_mv") or 0) - target) <= tol_mv(target), 6)
+    dev.sleep(0.5)
     mv = _vbus(dev)
+    st = dev.k2("pd", "status")
     back = _release_5v(dev)
     reached = mv is not None and abs(mv - target) <= tol_mv(target)
     word = "reached" if reached else f"{st.get('state')}/{st.get('result')} at {mv} mV"

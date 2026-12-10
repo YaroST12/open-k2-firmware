@@ -339,6 +339,51 @@ class CompareTest(unittest.TestCase):
                          ["none", "0", "1-9", "1-9", "10-49", "10-49", "50-199", "50-199", "200+"])
 
 
+STEPS = [{"group": "pd", "protocol": "pd3x-fixed", "target_mv": 5000, "measured_mv": 5080, "result": "pass", "reason": "none"},
+         {"group": "qc3", "protocol": "qc3", "target_mv": 5000, "measured_mv": 5060, "result": "pass", "reason": "none"},
+         {"group": "qc3", "protocol": "qc3", "target_mv": 9000, "measured_mv": 0, "result": "skip", "reason": "not advertised"},
+         {"group": "qc3", "protocol": "qc3", "target_mv": 5000, "measured_mv": 5050, "result": "pass", "reason": "none"}]
+
+
+class TestKindsTest(unittest.TestCase):
+    def test_charger_test_rows_become_items(self):
+        k2 = FakeK2()
+        k2.script[("charger-test", "results")] = ms.Reply(0, {"run_id": 4, "state": "done", "reason": "none", "steps": STEPS})
+        with tempfile.TemporaryDirectory() as d:
+            r = ms.t_ct(k2, {"level": "light", "units": ["pd", "qc3"]}, d, {})
+        self.assertEqual(r["items"]["ct:light:qc3:1:qc3:5000"], "pass")
+        self.assertEqual(r["items"]["ct:light:qc3:3:qc3:5000"], "pass")       # the same level twice: told apart by order
+        self.assertEqual(r["items"]["ct:light:qc3:2:qc3:9000"], "skip (not advertised)")
+        self.assertEqual(r["nums"]["ct:light:pd:1:pd3x-fixed:5000:mv"], (5080, 250))
+        self.assertEqual(r["verdict"], "3 pass, 0 fail, 1 skip · done")
+
+    def test_charger_test_that_did_not_start(self):
+        k2 = FakeK2()   # the status says run 3, and the results still hold run 3: no new run
+        k2.script[("charger-test", "results")] = ms.Reply(0, {"run_id": 3, "state": "done", "steps": STEPS})
+        with tempfile.TemporaryDirectory() as d:
+            r = ms.t_ct(k2, {"level": "medium", "units": ["pd"]}, d, {})
+        self.assertEqual(r["items"], {"ct:medium:run": "not started (ct_start exit 0)"})
+
+    def test_fixed_request_reaches_and_releases(self):
+        k2 = FakeK2()
+        r = ms.t_fixed(k2, {"pos": 2, "mv": 9000}, None, {})
+        self.assertEqual(r["items"], {"pd:2": "reached", "pd:2:release": "5V"})
+        self.assertIn(("pd", "request", "2", "--confirm"), k2.calls)
+        self.assertEqual(r["nums"]["pd:2:err"], (40, 150))
+
+    def test_refused_fc_trigger_is_a_verdict(self):
+        k2 = FakeK2()
+        k2.script[("fc", "trigger")] = ms.Reply(5, None, "refused: PD or load active")
+        r = ms.t_fc(k2, {"proto": "afc", "volts": 9}, None, {})
+        self.assertEqual(r["items"], {"fc:afc:9": "refused: PD or load active"})
+        self.assertIn(("fc", "reset"), k2.calls)
+
+    def test_qc3_key_ignores_the_random_voltage(self):
+        k2 = FakeK2()
+        r = ms.t_fc(k2, {"proto": "qc3", "volts": 7.4}, None, {})
+        self.assertEqual(r["items"]["fc:qc3"], "reached")
+
+
 class SessionTest(unittest.TestCase):
     def test_short_session_writes_records_summary_and_leaves_idle(self):
         k2 = FakeK2()
