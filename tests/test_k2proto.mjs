@@ -2911,3 +2911,9 @@ test("onChange resolves false on firmware without events and on the HTTP bridge;
   assert.equal(dev.on, false);
   assert.equal(dev.sent.at(-1)[5], 2);
 });
+
+test("pdspec matrix: an inferred-limit check's cell reads unverified, never fail", () => {
+  const settle = P.PDSPEC_CHECKS.find((c) => c.key === "pps_settle"), acc = P.PDSPEC_CHECKS.find((c) => c.key === "pps_accuracy");
+  assert.deepEqual([0, 1, 2, 3].map((k) => P.pdSpecMatrixCell(settle, k)), ["na", "unverified", "unverified", "skip"]);
+  assert.deepEqual([0, 1, 2, 3].map((k) => P.pdSpecMatrixCell(acc, k)), ["na", "pass", "fail", "skip"]);
+});

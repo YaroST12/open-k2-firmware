@@ -517,7 +517,7 @@ test("pdspec: the version 7 record decodes like the C++ reader and the host", { 
   let cells = 0;
   for (const line of readFileSync(path.join(here, "fixtures/pdspec/tool_v7_gold.tsv"), "utf8").split("\n")) {
     const f = line.split(" ");
-    if (f[0] === "M") { assert.equal(got.matrix.rows[byRef[f[1]]][+f[2]], ["na", "pass", "fail", "skip"][+f[3]], line); cells++; }
+    if (f[0] === "M") { assert.equal(got.matrix.rows[byRef[f[1]]][+f[2]], P.pdSpecMatrixCell(P.PDSPEC_CHECKS.find((d) => d.ref === f[1]), +f[3]), line); cells++; }
     if (f[0] === "C") assert.equal(got.checks.find((c) => c.key === byRef[f[1]]).fails, +f[3], line);
   }
   assert.ok(cells > 40);

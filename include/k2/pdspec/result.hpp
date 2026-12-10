@@ -288,12 +288,13 @@ struct Matrix {
     constexpr std::uint8_t kind(std::size_t col) const { return static_cast<std::uint8_t>(kinds >> (2 * col) & 3u); }
     // Whether check c has a cell in column col (its row takes the column's kind).
     constexpr bool has(Check c, std::size_t col) const { return col < kCols && (def(c).cols & col_bit(kind(col), col)) != 0; }
-    // One measurement of c at position pos (1-based); a run check or a column its row does not take is not kept.
+    // One measurement of c at position pos (1-based); a run check or a column its row does not take is not kept. A check with an
+    // inferred limit (Unverified, never a fail) marks its cells measured only: they read pass here, unverified in the readers.
     constexpr void add(Check c, std::uint8_t pos, bool bad) {
         const std::size_t r = matrix_row(c), col = static_cast<std::size_t>(pos) - 1;
         if (r == kMatrixRows || !pos || !has(c, col)) return;
         rows[r].seen = static_cast<std::uint16_t>(rows[r].seen | 1u << col);
-        if (bad) rows[r].fail = static_cast<std::uint16_t>(rows[r].fail | 1u << col);
+        if (bad && !def(c).inferred) rows[r].fail = static_cast<std::uint16_t>(rows[r].fail | 1u << col);
     }
     constexpr Mx at(Check c, std::size_t col) const {
         const std::size_t r = matrix_row(c);

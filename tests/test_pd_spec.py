@@ -145,6 +145,15 @@ def build_and_run(src, tag):
 
 
 class Tables(unittest.TestCase):
+    def test_matrix_cell_of_an_inferred_check(self):
+        # pps_settle (inferred, Unverified) never reads fail in the matrix, a stored fail bit from older firmware included
+        t = pb.load_tables()
+        settle = next(c for c in t["checks"] if c["key"] == "pps_settle")
+        acc = next(c for c in t["checks"] if c["key"] == "pps_accuracy")
+        self.assertEqual([pb.matrix_cell(settle, k) for k in range(4)], ["na", "unverified", "unverified", "skip"])
+        self.assertEqual([pb.matrix_cell(acc, k) for k in range(4)], ["na", "pass", "fail", "skip"])
+        self.assertEqual(pb.MATRIX_MARK["unverified"], "U")
+
     def test_parsed_tables(self):
         t = pb.load_tables()
         self.assertEqual(len(t["checks"]), 63)
@@ -579,7 +588,7 @@ class RecordV7(unittest.TestCase):
                         self.assertEqual((c["lo"], c["hi"]), (unseen(lo, False), unseen(hi, True)))
             elif f[0] == "M":
                 key, col, mx = by_ref[f[1]]["key"], int(f[2]), int(f[3])
-                self.assertEqual(d["matrix"]["rows"][key][col], pb.MATRIX_CELLS[mx])
+                self.assertEqual(d["matrix"]["rows"][key][col], pb.matrix_cell(by_ref[f[1]], mx))   # an inferred check: unverified
         for key, c in checks.items():   # a cell the record does not hold reads pending
             if key not in seen:
                 self.assertEqual(c["verdict"], "pending")

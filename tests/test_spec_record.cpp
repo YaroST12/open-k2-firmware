@@ -51,6 +51,29 @@ std::vector<std::uint8_t> write_v(const rec::Head& h, const Cells& cs, const sc:
 
 }  // namespace
 
+// An inferred-limit check (P70 pps_settle: Unverified, never a fail) never marks a matrix cell fail: the engine's add keeps it measured,
+// and a fail bit an older firmware stored reads measured too (2026-12-11, a hardware share showed P70 fail on APDO 5).
+void inferred_check_never_fails_a_cell() {
+    static_assert(sc::kDefs[static_cast<std::size_t>(Check::PpsSettle)].inferred);
+    sc::Matrix mx = list_matrix();
+    mx.add(Check::PpsSettle, 5, true);
+    CHECK_COND(mx.at(Check::PpsSettle, 4) == Mx::Pass);
+    mx.add(Check::PpsAccuracy, 5, true);
+    CHECK_COND(mx.at(Check::PpsAccuracy, 4) == Mx::Fail);   // a judged check still fails its cell
+    sc::Matrix old = mx;                                   // what firmware before the rule wrote
+    old.rows[sc::matrix_row(Check::PpsSettle)].fail = 1u << 4;
+    Cells cs;
+    cs.c[static_cast<std::size_t>(Check::PpsSettle)] = judged(sc::Verdict::Unverified, 9000, 0, 4000, 6, 0x05, 110);
+    cs.c[static_cast<std::size_t>(Check::PpsAccuracy)] = judged(sc::Verdict::Fail, 9, -1, 1, 6, 0x05, 110);
+    rec::Head h;
+    h.end = End::Done; h.families = sc::kFamAll;
+    for (const sc::Matrix* m : {&mx, &old}) {
+        const auto w = write_v(h, cs, m);
+        CHECK_COND(rec::matrix_at(w.data(), w.size(), static_cast<std::size_t>(Check::PpsSettle), 4) == Mx::Pass);
+        CHECK_COND(rec::matrix_at(w.data(), w.size(), static_cast<std::size_t>(Check::PpsAccuracy), 4) == Mx::Fail);
+    }
+}
+
 // Every present cell reads back as written (the true fail count too), a pending one stays out, the matrix cells come back by (id, col).
 void round_trip() {
     Cells cs;
@@ -375,6 +398,7 @@ void limit_table_fixture() {
 }
 
 int main() {
+    inferred_check_never_fails_a_cell();
     round_trip();
     common_limits_ride_as_an_index();
     refusals();

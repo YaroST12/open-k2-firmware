@@ -890,6 +890,13 @@ MATRIX_KINDS = ("none", "fixed", "pps", "avs")
 MATRIX_CELLS = ("na", "pass", "fail", "skip")
 
 
+def matrix_cell(d, code):
+    """A matrix cell's word: a measured cell of an inferred-limit check (pps_settle) reads unverified, never fail (its verdict is
+    Unverified; firmware before 2026-12-11 stored its out-of-limit cells as fail)."""
+    w = MATRIX_CELLS[code]
+    return "unverified" if d.get("inferred") and w in ("pass", "fail") else w
+
+
 def matrix_takes(d, kind, col):
     """True when check d (load_tables entry) has a matrix cell in a column of that kind (result.hpp col_bit)."""
     bit = {1: 1, 2: 2, 3: 8 if col >= 7 else 4}.get(kind, 0)
@@ -995,7 +1002,7 @@ def _raw_cells_v7(b, t):
                 at = o + bit // 8
                 if at >= len(b):
                     raise ValueError("PD Spec record matrix is cut short")
-                row.append(MATRIX_CELLS[b[at] >> (bit % 8) & 3])
+                row.append(matrix_cell(d, b[at] >> (bit % 8) & 3))
                 bit += 2
             mrows[d["key"]] = row
         o += (bit + 7) // 8
@@ -1238,7 +1245,7 @@ def render_record_text(d):
     return "\n".join(lines)
 
 
-MATRIX_MARK = {"na": ".", "pass": "P", "fail": "F", "skip": "S", None: " "}
+MATRIX_MARK = {"na": ".", "pass": "P", "fail": "F", "skip": "S", "unverified": "U", None: " "}
 
 
 def matrix_lines(mx):
@@ -1247,7 +1254,7 @@ def matrix_lines(mx):
         return []
     cols = [i for i, k in enumerate(mx["kinds"]) if k != "none"]
     abbr = {"fixed": "F", "pps": "P", "avs": "A"}
-    head = "  matrix " + " ".join(f"{i + 1}{abbr[mx['kinds'][i]]}".rjust(3) for i in cols) + "   (P pass, F fail, S skip, . n/a)"
+    head = "  matrix " + " ".join(f"{i + 1}{abbr[mx['kinds'][i]]}".rjust(3) for i in cols) + "   (P pass, F fail, S skip, U unverified, . n/a)"
     rank = {k: i for i, k in enumerate(load_tables()["by_key"])}
     out = [head]
     for key in sorted(mx["rows"], key=lambda k: rank.get(k, len(rank))):
