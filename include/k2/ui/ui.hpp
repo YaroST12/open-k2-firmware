@@ -681,8 +681,8 @@ private:
     uint32_t last_update_ms_ K2_BSS_INIT(0);
     uint32_t cable_seq_seen_ K2_BSS_INIT(0);   // fusb302::cable_seq() last folded into the link state
     bool emk_ask_ K2_BSS_INIT(false);          // take_emk_ask(): the last VCONN miss wants the user's Go before the CC cycle
-    enum class EmStep : uint8_t { Off, Scan, Gap };
-    EmStep em_step_ K2_BSS_INIT(EmStep::Off);  // Read cable in flight: the stepped scan, then the CC cycle
+    enum class EmStep : uint8_t { Off, Scan, Gap, Probe };
+    EmStep em_step_ K2_BSS_INIT(EmStep::Off);  // Read cable in flight: the stepped scan, then the CC cycle or the alone miss's probe
     bool em_cut_ K2_BSS_INIT(false);
     [[gnu::noinline]] void em_poll(uint32_t now_ms);                                  // each tick while em_step_ is not Off
     [[gnu::noinline]] void em_done(bool found, uint32_t start_ms, pd::EmarkerMode mode);   // the read's result into the link state

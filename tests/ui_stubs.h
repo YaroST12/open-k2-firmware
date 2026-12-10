@@ -203,6 +203,7 @@ struct StubState {
     bool scan_live = false;
     k2::emk_scan::Cut scan_cut{};   // cable_scan_cut() after a read that ended with no result
     int gap_left = 0;
+    int probe_steps = 0, probe_left = 0;   // a missed stepped read's pull-down probe: ra_probe_running() answers probe_left (true)
     std::uint32_t session = 1;         // fusb302::session()
     std::uint32_t cable_seq = 0;       // fusb302::cable_seq()
     k2::power::Metrics pm{};

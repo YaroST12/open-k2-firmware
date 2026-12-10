@@ -1833,6 +1833,12 @@ void Ui::em_poll(uint32_t now_ms) {
         em_cycle_over(now_ms);
         return;
     }
+    if (em_step_ == EmStep::Probe) {   // the alone miss's pull-down probe steps from the driver's tick; its verdict, then the result
+        if (fusb302::ra_probe_running()) return;
+        em_step_ = EmStep::Off;
+        em_done(false, now_ms, pd::EmarkerMode::Vconn);
+        return;
+    }
     const emk_scan::State st = fusb302::cable_scan_poll();
     if (st == emk_scan::State::Running) return;
     em_step_ = EmStep::Off;
@@ -1843,7 +1849,9 @@ void Ui::em_poll(uint32_t now_ms) {
         refresh_action_views(now_ms);
         return;
     }
-    em_done(fusb302::cable_scan_finish(), now_ms, pd::EmarkerMode::Vconn);
+    const bool found = fusb302::cable_scan_finish();
+    if (!found && fusb302::ra_probe_running()) { em_step_ = EmStep::Probe; return; }
+    em_done(found, now_ms, pd::EmarkerMode::Vconn);
 }
 
 void Ui::em_done(bool found, uint32_t now_ms, pd::EmarkerMode mode) {

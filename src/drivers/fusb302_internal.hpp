@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <new>
 #include <span>
 
 #include "k2/drivers/fusb302.hpp"
@@ -186,7 +187,7 @@ struct EmkRetry {
     std::uint32_t owner_t = 0;      // the owner's last cable_retry_poll()
     std::uint32_t acks0 = 0;
     // The stepped one-shot scan (k2/pd/emk_scan.hpp) and the attached miss's CC cycle hold the same lock: `owner` says whose.
-    enum class Owner : std::uint8_t { Retry, Scan, Gap } owner{};
+    enum class Owner : std::uint8_t { Retry, Scan, Gap, Probe } owner{};
     emk_scan::Phase sphase{};
     emk_scan::Cursor scur{};
     emk_attached::Plan plan{};
@@ -201,6 +202,15 @@ struct EmkRetry {
     std::uint8_t restarts = 0;
     emk_scan::Cut cut{};
     std::uint32_t wait_t = 0, taker = 0;   // when it was taken, and by whom (return address)
+    // The stepped pull-down probe (owner Probe, k2/pd/ra_probe.hpp): its result, the phase and sample in progress, the phase's
+    // start and the last VBUS monitor look (micros), and whether the alone miss's verdict lands at its end.
+    // Raw storage: Result's non-zero defaults would move the whole constinit State to .data (placement-constructed at the start).
+    alignas(raprobe::Result) std::uint8_t res_raw[sizeof(raprobe::Result)]{};
+    raprobe::Result& res() { return *std::launder(reinterpret_cast<raprobe::Result*>(res_raw)); }
+    VbusFn vbus = nullptr;
+    std::uint8_t pphase = 0, psample = 0;
+    bool settling = false, verdict = false;
+    std::uint32_t p_t0 = 0, p_checked = 0;
 };
 
 // The file-scope state of fusb302.cpp / fusb302_cold.cpp in one object: each function reaches every member from one

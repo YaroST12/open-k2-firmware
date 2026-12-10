@@ -440,7 +440,13 @@ emk_scan::Cut cable_scan_cut() { return g_stub.scan_cut; }
 bool cable_scan_finish() {
     if (!g_stub.scan_live) return false;
     g_stub.scan_live = false;
+    if (!g_stub.scan_result) g_stub.probe_left = g_stub.probe_steps;
     return g_stub.scan_result;
+}
+bool ra_probe_running() {
+    if (g_stub.probe_left <= 0) return false;
+    g_stub.probe_left--;
+    return true;
 }
 bool cable_gap_start(std::uint32_t) { return false; }
 bool cable_gap_running() {
