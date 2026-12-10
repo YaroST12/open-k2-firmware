@@ -1847,21 +1847,28 @@ static void test_summary_class_b_folds_into_the_qc_family() {
     CHECK_EQ(v.size(), 1u);
     CHECK_STR(v[0].text, "QC3B 20V");
 }
-// A Class A charger never reached 20 V: the QC2B / QC3B row stays, with a neutral "Class A" chip, never a red fail and
-// never folded into the caution "Skipped" row.
+// A Class A charger never reached 20 V: the QC2B / QC3B row stays as one neutral "Class A" word (as the web grid), never a struck
+// "20V" (a level never offered is no skip), a red fail or the caution "Skipped" row. Folded or not, Results and the card alike.
 static void test_class_b_on_a_class_a_charger_reads_neutral() {
     std::vector<ct::Step> s{step(A::Qc2, 12000, V::Pass), step(A::Qc2ClassB, 20000, V::Skip, 0, 0, ct::Reason::ClassAOnly),
                             step(A::Qc3, 12000, V::Pass), step(A::Qc3ClassB, 20000, V::Skip, 0, 0, ct::Reason::ClassAOnly)};
-    rl::Layout l; rl::build(l, s);
-    CHECK_EQ(find(l, "Skipped") == nullptr, true);
-    const rl::Row* r = find(l, "QC2B");
-    CHECK_EQ(r != nullptr, true);
-    CHECK_STR(chips(l, row_of(l, "QC2B")).c_str(), "20V Class A");
-    for (unsigned i = r->first; i < unsigned(r->first) + r->count; ++i) {
-        CHECK_EQ(int(l.tokens[i].tone) != int(rl::Tone::Fail), true);
-        CHECK_EQ(l.tokens[i].tone == rl::Tone::Dim || l.tokens[i].tone == rl::Tone::Skip, true);   // both draw dim
+    for (const bool fold : {true, false}) {
+        rl::OemNotes o; o.fold = fold;
+        rl::Layout l; rl::build(l, s, o);
+        CHECK_EQ(find(l, "Skipped") == nullptr, true);
+        for (const char* unit : {"QC2B", "QC3B"}) {
+            const rl::Row* r = find(l, unit);
+            CHECK_EQ(r != nullptr, true);
+            if (!r) continue;
+            CHECK_STR(chips(l, row_of(l, unit)).c_str(), "Class A");
+            for (unsigned i = r->first; i < unsigned(r->first) + r->count; ++i) CHECK_EQ(int(l.tokens[i].tone), int(rl::Tone::Dim));
+        }
     }
-    CHECK_EQ(find(l, "QC3B") != nullptr, true);
+    // a QC2B 20 V level that failed keeps its chip: only a row of Class A skips reads the word
+    std::vector<ct::Step> f = s;
+    f.push_back(step(A::Qc2ClassB, 20000, V::Fail));
+    rl::Layout l; rl::build(l, f);
+    CHECK_EQ(chips(l, row_of(l, "QC2B")) != "Class A", true);
 }
 // Baseus FH22 (2026-12-08, cards 1 and 2): the real QC3 Class B shape of a Class A charger: 5 V and 12 V pass, 20 V and the down
 // leg skip "Class A only". The row reads one neutral "Class A" word, never amber partial chips (a mode never offered is never caution).

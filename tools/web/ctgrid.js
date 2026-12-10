@@ -249,8 +249,9 @@ var CtGrid = (function () {
   // A Class A charger offers no 20 V: its QC Class B "Class A only" skips are never offered too (never a skip, never a caution).
   var CLASS_A = "Class A only (12 V max)";
   function neverOffered(s) { return s.result === "skip" && (s.reason === CLASS_A || (s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s))); }
-  // A finished QC3 Class B ramp of a Class A charger (result_layout.cpp is_class_a_ramp): 20 V and its down leg "Class A only", no level
-  // failed or pending. Its 5 / 12 V passes are plain QC3: the row is one "Class A" word and the best line never names QC3B.
+  // A finished QC Class B row of a Class A charger (result_layout.cpp is_class_a_ramp): 20 V (and QC3B's down leg) "Class A only", no
+  // level failed or pending. Its 5 / 12 V passes are plain QC2 / QC3: the row is one "Class A" word and the best line never names it.
+  var CLASS_B = { qc2b: true, qc3b: true };
   function classARamp(xs) {
     return xs.length > 0 && xs.some(function (s) { return s.result === "skip" && s.reason === CLASS_A; }) &&
            xs.every(function (s) { return s.result === "pass" || s.result === "skip"; });
@@ -479,7 +480,7 @@ var CtGrid = (function () {
       });
     }
 
-    var absent = {}, skipped = {}, open = {};
+    var absent = {}, skipped = {}, open = {}, pdChips = false;
     keys.forEach(function (key) {
       var row, a = key.alg;
       if (opts.oemWatts && has(VOOC_ALGS, a)) {   // the family's rows stand where the plan first runs one of its units
@@ -503,6 +504,7 @@ var CtGrid = (function () {
         row = begin("PD", key);
         pdRow(row);
         if (!row.chips.length) { rows.pop(); (pdAbsent() ? absent : skipped)[a] = true; }
+        else pdChips = true;
         return;
       }
       var legacy = true;
@@ -512,24 +514,50 @@ var CtGrid = (function () {
         if (opts.absentCell) { row = begin(NAMES[a] || a, key); word(row, "no reply", "dim"); row.chips[0].steps = of(a); return; }
       }
       if (noQc3Plus(a)) { word(begin(NAMES[a] || a, key), "no QC3+", "dim"); return; }
-      if (a === "qc3b" && classARamp(of(a))) { word(begin(NAMES[a] || a, key), "Class A", "dim"); return; }
+      if (CLASS_B[a] && classARamp(of(a))) { word(begin(NAMES[a] || a, key), "Class A", "dim"); return; }
       if (opts.fold && legacy && skippedOnly(a) && !classAOnly(a)) { skipped[a] = true; return; }
       row = begin(NAMES[a] || a, key);
       legacyRow(row, a);
       if (!row.chips.length && skippedOnly(a)) { rows.pop(); skipped[a] = true; }
     });
-    function collapsed(set, text, tone) {
+    // The PD steps no chip of the folded block stands for (result_layout.cpp chipless): a skipped EPR level, a kind never offered.
+    var rangePos = {};   // range_positions: the APDO slots with a range chip (a folded EPR AVS needs a step that was not skipped)
+    steps.forEach(function (x) {
+      if (!has(RANGE_ALGS, x.alg) || !x.pdo || x.hunt || !x.pos || x.pos > 15 || (x.alg === "epr-avs" && x.result === "skip")) return;
+      rangePos[x.pos] = true;
+    });
+    function chipless(x) {
+      if (x.hunt || !isPd(x.alg)) return false;
+      if (has(RANGE_ALGS, x.alg) && x.pdo && rangePos[x.pos]) return false;
+      return !(has(PD_FIXED, x.alg) && x.mv && !(x.alg === "epr" && x.result === "skip" && !isNoted(x)));
+    }
+    // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "No offer" (never offered), each kind's
+    // short word once ("EPR", "AVS"; a revision row reads "PD"), at most 8 (result_layout.cpp collapsed_words).
+    function restWords(none) {
+      var out = [];
+      if (!opts.fold || !pdChips) return out;
+      steps.forEach(function (x) {
+        if (!chipless(x) || neverOffered(x) !== none) return;
+        var w = KIND_WORD[x.alg] || (REVISIONS[x.alg] ? "PD" : NAMES[x.alg] || x.alg);
+        if (out.indexOf(w) < 0 && out.length < 8) out.push(w);
+      });
+      return out;
+    }
+    function collapsed(set, text, tone, rest) {
       var any = keys.some(function (k) { return !k.probe && set[k.alg]; });
-      if (!any) return;
+      rest = rest || [];
+      if (!any && !rest.length) return;
       var row = begin(text, null), said = {};
       keys.forEach(function (k) {
         if (k.probe || !set[k.alg]) return;
         var name = k.pd ? "PD" : has(VOOC_ALGS, k.alg) ? "VOOC" : NAMES[k.alg] || k.alg;   // the VOOC family folds as one word, PD as one
         if (!said[name]) { said[name] = true; word(row, name, tone); }
       });
+      rest.forEach(function (w) { word(row, w, tone); });
     }
     collapsed(absent, "No reply", "dim");
-    collapsed(skipped, "Skipped", "caution");
+    collapsed(skipped, "Skipped", "caution", restWords(false));
+    collapsed({}, "No offer", "dim", restWords(true));
     collapsed(open, "No D+/D-", "caution");
 
     // A lone cell that never ran says why in words (never a bare strike through "5V"); a unit that never answered is dim, not red.
@@ -729,7 +757,7 @@ var CtGrid = (function () {
       var alg = algOf(s), f = famOf(s, alg);
       if (!f || s.result !== "pass" || REVISIONS[alg] || isSweep(s)) return;
       if (alg === "qc3+" && rows.some(function (x) { return algOf(x) === "qc3+" && x.result === "skip" && x.reason === "no QC3+ response"; })) return;
-      if (alg === "qc3b" && classARamp(rows.filter(function (x) { return algOf(x) === "qc3b"; }))) return;   // plain QC3 levels
+      if (CLASS_B[alg] && classARamp(rows.filter(function (x) { return algOf(x) === alg; }))) return;   // plain QC2 / QC3 levels
       var pd = f === "pd", ma = pd || isHunt(s) ? rankMa(s) : 0;
       var unproven = !pd && !isHunt(s) && (s.detail === FAIL_NO_VOLTAGE || s.detail === FAIL_DETECTED), mv = unproven ? 0 : s.target_mv || 0;
       if (!unproven && !mv) return;

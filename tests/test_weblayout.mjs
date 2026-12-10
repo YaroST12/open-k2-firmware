@@ -76,7 +76,11 @@ async function sweep(width, connected, seeded) {
     await page.until('window.__fake && document.querySelectorAll("#rail a").length > 8', 10000, "the rail");
     await page.until('document.getElementById("status").textContent !== "not connected"', 10000, "the fake link");
     await sleep(500);
-    if (seeded) { await page.eval("__fake.seed(); document.getElementById('connect').click(); document.getElementById('connect').click()"); await sleep(2500); }
+    if (seeded) {   // the seeded replies are read on the new connection: wait for them, a fixed sleep let a loaded run sweep the old values
+      await page.eval("__fake.seed(); document.getElementById('connect').click(); document.getElementById('connect').click()");
+      // 216.0: the seeded state poll; the source name: the card list and match reads of the new connection
+      await page.until('document.getElementById("b-home").textContent.indexOf("216.0") >= 0 && /Anker 737 Prime 300W/.test(document.getElementById("hm-right").textContent)', 8000, "the seeded values");
+    }
     if (!connected) {
       await page.eval('document.getElementById("connect").click()');
       await page.until('document.getElementById("connect").textContent === "Connect"', 4000, "disconnected");

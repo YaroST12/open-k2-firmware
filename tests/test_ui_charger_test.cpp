@@ -2680,9 +2680,8 @@ static void test_steps_rows_show_whole_labels() {
 static void dump_panel(const char* name) {
     const char* dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[128];
-    std::snprintf(path, sizeof path, "%s/k2_%s.panel", dir, name);
-    if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, size_t(LCD_WIDTH) * LCD_HEIGHT, f); std::fclose(f); }
+    const std::string path = std::string(dir) + "/k2_" + name + ".panel";   // any K2_DUMP length: a cut name would overwrite another panel
+    if (FILE* f = std::fopen(path.c_str(), "wb")) { std::fwrite(g_panel, 2, size_t(LCD_WIDTH) * LCD_HEIGHT, f); std::fclose(f); }
 }
 static void test_step_label_gallery() {
     constexpr uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164, 0xE004B000, 0x0008C1F4};
@@ -6202,9 +6201,8 @@ static void dump_screen(const char* name) {   // $K2_DUMP/k2_<name>.panel (240x2
     k2::trunc::settled();   // every dumped screen is a settled frame: overlapping text fails the run
     const char* dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[256];
-    std::snprintf(path, sizeof path, "%s/k2_%s.panel", dir, name);
-    if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+    const std::string path = std::string(dir) + "/k2_" + name + ".panel";
+    if (FILE* f = std::fopen(path.c_str(), "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
 }
 static void set_cc(int cc1, int cc2) { k2::adc::Reading r{}; r.cc1_mv = cc1; r.cc2_mv = cc2; g_stub.adc = r; }
 // From Review: back to the Cable list, pick `row` (which advances to Review), START's two OKs (the lines read cc1 / cc2 all

@@ -9,7 +9,6 @@
 #include <cstdint>
 
 #include "k2/pd/pd.hpp"
-#include "k2/pd/pd_emarker_plan.hpp"
 #include "k2/pd/pd_identify.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/pd/pd_vdm.hpp"
@@ -40,37 +39,18 @@ void identify_kv(const pd::IdStatus &st, const pd::VdmInfo &vdm, int i, StrBuf<1
 void identify_result_text(const pd::IdStatus &st, StrBuf<64> &out);
 void identify_status_text(const pd::IdStatus &st, StrBuf<24> &out);
 
-// Setup hint: which port gets what, before a tool runs and when the live state makes it refuse.
-// (The ports are unmarked and symmetric; the screen never says INPUT/OUTPUT.) INPUT is the charger side (the FUSB302 CC and the Rd sink face it); OUTPUT is the load side,
-// passed through. Pure (host-tested): the pages fill SetupState from the link and the power monitor.
-enum class Tool : uint8_t { Identify, Emarker, PdTrigger };
+// The live setup a tool's readiness is judged on. INPUT is the charger side (the FUSB302 CC and the Rd sink face it); OUTPUT
+// is the load side, passed through. Pure (host-tested): the pages fill it from the link and the power monitor.
 struct SetupState {
     bool attached = false;      // a source on INPUT (pd::Link)
     bool inline_mode = false;   // a live sink on OUTPUT (pd::Link::inline_mode)
     bool caps_valid = false;    // Source_Capabilities received
     bool vbus_known = false;
     int32_t vbus_mv = 0;
-    bool held_pd = false;       // held offers: PD Trigger's own wake reads them live (dark charger too)
+    bool held_pd = false;       // held offers: the Trigger's own wake reads them live (dark charger too)
 };
-struct SetupHint {
-    const char *line[4] = {"", "", "", ""};   // each line at most 22 characters
-    int lines = 0;
-    bool ready = false;                       // the setup allows the tool to do its full job
-};
-SetupHint setup_hint(Tool tool, const SetupState &st);
-
-// Tool template content (flow diagram, checklist, footer) for the setup and refused states. Roles
-// name the thing (K2, CBL, DEV, CHG), never a port position. `ready` equals setup_hint().ready.
-struct SetupView {
-    const char *top_role = "K2", *bottom_role = "";
-    const char *check[3] = {"", "", ""};   // each at most 12 characters
-    bool met[3] = {false, false, false};
-    int n = 0;
-    bool ready = false;
-    const char *caption = "";              // S12 beside the diagram column
-    const char *footer = "";               // at most 26 characters: the state or the reason
-};
-SetupView setup_view(Tool tool, const SetupState &st);
+// A PD source list to work on, with nothing on the other port: a live list, or held offers.
+inline bool pd_source_ready(const SetupState &st) { return !st.inline_mode && (st.held_pd || (st.attached && st.caps_valid)); }
 
 // ---- PD trigger list rows ---------------------------------------------------------------------------
 // One PDO as a kit RowList row: the text "PD 9V 3A" / "PPS 3.3-11V 5A" / "AVS 25.5-51.1V 5A" / "EPR 28V 5A" (the page shows

@@ -21,7 +21,8 @@ const ALG_GROUP = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0,
 const KW = { pps: "PPS", avs: "AVS" };
 const lineKind = (l) => (l.cells.length && l.cells.every((c) => c.kind && c.kind === l.cells[0].kind) ? KW[l.cells[0].kind] || "" : "");
 // mark: a deep sweep's "+S" on the line's label ("SCP+S", "PPS+S", "AVS+S") in the worst sweep's tone (user 2026-12-08)
-const shape = (lines) => lines.map((l) => ({ label: l.label || lineKind(l), section: !!l.section, mark: l.mark || "",
+// fc: the Xiaomi row draws its blue FC badge word ("MI") in place of the label, the word the K2 draws there.
+const shape = (lines) => lines.map((l) => ({ label: l.fc || l.label || lineKind(l), section: !!l.section, mark: l.mark || "",
   cells: l.cells.map((c) => [c.verdict, c.label, c.current || ""]) }));
 
 test("the card grid from stored steps is the K2's, line for line", () => {

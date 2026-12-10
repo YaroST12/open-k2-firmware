@@ -349,7 +349,7 @@ void contract_text(const pd::Contract &c, StrBuf<24> &out) {
 // E-marker
 // ---------------------------------------------------------------------------------------
 
-// Live setup for the hints (see setup_hint): the link and the power monitor, nothing else.
+// Live setup for the tool readiness (ui_tools): the link and the power monitor, nothing else.
 SetupState setup_state(const UiContext &c) {
     const pd::Link &link = c.ui->link();
     const pd::SourceCaps &caps = pd::active_caps();

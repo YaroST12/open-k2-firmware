@@ -414,24 +414,4 @@ inline int scan_max_mv(const fc::ScanResult *r, std::size_t n) {
     return m;
 }
 
-// Refused start: the requirement checklist and the footer reason (UI design v2, fc_refused). A row
-// text is the requirement; met rows get a check, open rows a cross.
-struct RefusalView {
-    const char *row[2];
-    bool met[2];
-    int n;
-    const char *hint;     // S12 line under the rows
-    const char *footer;
-};
-inline RefusalView refusal_view(fc::Fail f, bool vbus_ok) {
-    switch (f) {
-    case fc::Fail::Inline:    return {{K2_P("Other port empty"), K2_P("D+/D- free")}, {false, true}, 2, K2_P("Disconnect the load"), K2_P("Refused: load or PD active")};
-    case fc::Fail::NoMonitor: return {{K2_P("Power monitor"), K2_P("D+/D- free")}, {false, true}, 2, K2_P("needed to watch VBUS"), K2_P("No power monitor found")};
-    case fc::Fail::Busy:      return {{K2_P("VBUS present"), K2_P("D+/D- free")}, {vbus_ok, false}, 2, K2_P("another trigger runs"), K2_P("D+/D- busy. Stop it first")};
-    default:
-        if (!vbus_ok) return {{K2_P("VBUS present"), K2_P("D+/D- free")}, {false, true}, 2, K2_P("top or bottom port"), K2_P("No VBUS on either port")};
-        return {{K2_P("VBUS present"), K2_P("D+/D- free")}, {true, true}, 2, K2_P("see the footer"), fail_long(f)};
-    }
-}
-
 }  // namespace k2::trig

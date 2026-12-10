@@ -640,6 +640,15 @@ def test_qc3b_on_a_class_a_charger_reads_class_a_not_partial():
     assert "QC3B: Class A" not in fell and "- QC3B: 5V" in fell and "20V ✗" in fell, fell
 
 
+def test_qc2b_on_a_class_a_charger_reads_class_a():
+    """QC2B's lone 20 V level skipped "Class A only": one Class A word, as the K2 and web grids, never a skipped 20V."""
+    run = _qc3b_class_a_run()
+    run["steps"] = [dict(run["steps"][2], protocol="qc2b", continuous=False, group="qc2")]
+    text = charger_summary.summarize(run)
+    assert "- QC2B: Class A" in text, text
+    assert "0 pass, 0 fail, 0 skip" in text, text
+
+
 def test_vooc_family_no_vbus_with_oppo_cable_names_the_cause():
     """Reason 56 (coordinator 2026-12-08): the VOOC family skipped because VBUS stayed off for the OPPO identity."""
     steps = [{"protocol": p, "pos": 0, "result": "skip", "reason": "no VBUS with OPPO cable", "detail_reason": "none", "target_mv": 5000,

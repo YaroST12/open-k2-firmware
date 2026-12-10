@@ -42,6 +42,38 @@
       {"label": "EPR", "section": false, "cells": [["pass", "28V", "5A"]]},
       {"label": "PPS", "section": false, "mark": "partial", "cells": [["pass", "5-11V", "5A"], ["partial", "5-21V", "5A"]]},
       {"label": "AVS", "section": false, "mark": "fail", "cells": [["fail", "15-28V", "5A"]]}
+    ]},
+    {"name": "ugreen_deep", "vid": 0, "blob_hex": "b9052a1d4b6400004bb400004b2c014051900180960c37308f0c6970510000b8041000514b00443c01400150460044320110f1040004a82500229e00b04065c009001e089c002008040240201004806030080001811000040014001400802814650440741300088351460044690160381cb5044044160002201000a42ba000ca0880a82500229e00404191c112000ca08c00885a0220e2090015504600443c015091c112000ea08c00a85a6008000e80320220420980e8260000", "link": "2c.Av7KrQsAAAAAAAAJeCgxyw8AGwqAACATDAAiEwDEIwCIxyFQhgAgHgFAPAKAeDwBAAAAAAQA3XgCYAEAAAAAACAAAABzi0rHEhkAwBItAMASSwBQFGQAoCXDDcwjQxpcFAAALgEEQNQSABFPAFAAlBEAkUwARDwBAAFqCYCIJwAsUBlwAoAHAicACAKBABAIBAEgGAwCQEAgBAABAAUABQAgCkUZARDdBADCYJQRAFFaABgORy0BEJEFgAAIBADpCiiAMgIgagmAiCcAUFBksAQAAygjAKKWAIh4AkAFlBEAEU8AVGSwBIADKCMAqhYYAoADoIwAiFACILoJAB4o", "bands": [[4750, 5500], [8550, 9450], [11400, 12600], [4750, 5500], [9500, 10500], [11400, 12600], [8550, 9450], [11400, 12600], [4250, 12100], [4750, 5500], [4750, 5500], [8550, 9450], [14250, 15750], [19000, 21000], [-100, 100], [4750, 5600], [10450, 12100], [4750, 5600], [19950, 23100], [8550, 9900], [19000, 22000], [-100, 100], [4750, 5500], [8820, 9270], [11760, 12360], [19600, 20600], [4750, 5500], [8700, 9150], [11700, 12150], [4750, 5500], [11700, 12150], [19700, 20150], [4750, 5500], [8700, 9150], [4750, 5500], [7600, 8400], [10450, 11550]], "lines": [
+      {"label": "PD", "section": false, "cells": [["pass", "5V", "3A"], ["pass", "9V", "3A"], ["pass", "15V", "3A"], ["pass", "20V", "3.25A"]]},
+      {"label": "PPS", "section": false, "cells": [["pass", "5-11V", "4.5A"], ["pass", "5-21V", "3A"]]},
+      {"label": "AVS", "section": false, "cells": [["pass", "9-20V", "3.25A"]]},
+      {"label": "QC2", "section": true, "cells": [["pass", "5V", ""], ["pass", "9V", ""], ["pass", "12V", ""]]},
+      {"label": "QC2B", "section": false, "cells": [["none", "Class A", ""]]},
+      {"label": "QC3", "section": false, "cells": [["pass", "5V", ""], ["pass", "9V", ""], ["pass", "12V", ""]]},
+      {"label": "QC3B", "section": false, "cells": [["none", "Class A", ""]]},
+      {"label": "QC3+", "section": false, "cells": [["none", "no QC3+", ""]]},
+      {"label": "UFCS", "section": false, "cells": [["pass", "5V", ""], ["pass", "8V", ""], ["pass", "11V", ""]]},
+      {"label": "FCP", "section": true, "cells": [["pass", "5V", ""], ["pass", "9V", ""], ["pass", "12V", ""]]},
+      {"label": "SCP", "section": false, "cells": [["pass", "5V", ""], ["pass", "10V", ""], ["pass", "12V", ""]]},
+      {"label": "AFC", "section": true, "cells": [["pass", "9V", ""], ["pass", "12V", ""]]},
+      {"label": "MI", "section": true, "cells": [["pass", "auth", ""]]},
+      {"label": "Skipped", "section": false, "cells": [["none", "VOOC", ""], ["none", "VIVO", ""]]},
+      {"label": "No offer", "section": false, "cells": [["none", "EPR", ""]]}
+    ]},
+    {"name": "class_a", "vid": 0, "blob_hex": "55015280021005514b14443c518082228325001840195110b54441c41305aa28325802a0e2812500aa0c580200", "link": "2c.Av7KrQsAAAAAAAAJeCgxyw8AGwqAACADAAAIAOIRAMQDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAKwKUoACEAVRSxREPFGAgiKDJQAYQBlRELVEQcQTBaooMlgCoOKBJQCqDFgCwAcM", "bands": [[4750, 5500], [8820, 9270], [11760, 12360], [19600, 20600], [4750, 5500], [8700, 9150], [11700, 12150], [19700, 20150], [11700, 12150], [4750, 5500]], "lines": [
+      {"label": "QC2", "section": false, "cells": [["pass", "5V", ""], ["pass", "9V", ""], ["pass", "12V", ""]]},
+      {"label": "QC2B", "section": false, "cells": [["none", "Class A", ""]]},
+      {"label": "QC3", "section": false, "cells": [["pass", "5V", ""], ["pass", "9V", ""], ["pass", "12V", ""]]},
+      {"label": "QC3B", "section": false, "cells": [["none", "Class A", ""]]}
+    ]},
+    {"name": "pd_no_offer", "vid": 0, "blob_hex": "5501328c2564008025b4008025f000002010a4004020a4006030a4000180028002000c00040a00300110280000", "link": "2c.Av7KrQsAAAAAAAAJeCgxyw8AGwqAACDjCQDiAQAAAAAAAAAAAAAAAAAAAAAAAAAAAMACAAAAAABAAAAAVgUZxhIyAMASWgDAEngAABAIUgAgEFIAMBhSgABAAUABAAYAAgUAmAAIFACA1wk", "bands": [[4750, 5500], [8550, 9450], [11400, 12600], [-100, 100], [-100, 600], [-100, 600]], "lines": [
+      {"label": "PD", "section": false, "cells": [["pass", "5V", "1.5A"], ["pass", "9V", "1.5A"], ["pass", "12V", "1.5A"]]},
+      {"label": "No offer", "section": false, "cells": [["none", "EPR", ""], ["none", "AVS", ""]]}
+    ]},
+    {"name": "pd_epr_skipped", "vid": 0, "blob_hex": "7a012a144b6400004b9001007d3002007dd0020099258cb4201048014141901d04c3203608070a1c2061c2552d3119370000", "link": "2c.Av7KrQsAAAAAAAAJeCgxyw8AGwqIACBDDgBiBAAAAAAAAAAAAAAAAAAAAAAAAAAAADARLGEEAOBYABAjH2AAAIAAAADUCyoUS2QAAEuQAQB9MAIAfdACAJkljLQgEEgBQUGQHQTDIDYIBwocIGHCVS0xGTcASIkD", "bands": [[4750, 5500], [19000, 21000], [26600, 29400], [34200, 37800], [14250, 16500]], "lines": [
+      {"label": "PD", "section": false, "cells": [["pass", "5V", "3A"], ["pass", "20V", "3A"]]},
+      {"label": "EPR", "section": false, "cells": [["pass", "28V", "5A"]]},
+      {"label": "Skipped", "section": false, "cells": [["none", "EPR", ""], ["none", "AVS", ""]]}
     ]}
   ],
   "notes": [

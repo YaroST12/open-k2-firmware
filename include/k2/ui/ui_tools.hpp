@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Tools hub v2, pure logic: which of the tools can do its full job right now, the tag and the
-// footer reason for it. Every verdict is derived from the same setup_hint() the tool's own page uses,
-// so the hub never disagrees with the refusal inside the tool.
+// reason for it, from the same live SetupState the tool's own page reads.
 #pragma once
 #include <cstdint>
 #include "k2/core/build_config.h"

@@ -392,16 +392,17 @@ bool is_no_qc3plus(std::span<const ct::Step> s, A a) {
     for (const auto& x : s) if (x.algorithm == a && x.verdict == ct::Verdict::Skip && x.reason == ct::Reason::NoQc3Plus) return true;
     return false;
 }
-// A finished QC3 Class B ramp of a Class A charger (20 V and its down leg "Class A only", no level failed): the 5 / 12 V passes are
-// plain QC3, so the row is one neutral "Class A" word, not partial chips (Baseus FH22, 2026-12-08).
+// A finished QC Class B row of a Class A charger (20 V, and QC3B's down leg, "Class A only", no level failed): any 5 / 12 V passes
+// are plain QC2 / QC3, so the row is one neutral "Class A" word, not partial chips or a struck 20 V (Baseus FH22, 2026-12-08; the
+// web grid reads a lone QC2B skip the same, 2026-12-10).
 bool is_class_a_ramp(std::span<const ct::Step> s, A a) {
-    if (a != A::Qc3ClassB || !is_class_a_only(s, a)) return false;
+    if ((a != A::Qc3ClassB && a != A::Qc2ClassB) || !is_class_a_only(s, a)) return false;
     for (const auto& x : s)
         if (x.algorithm == a && (x.verdict == ct::Verdict::Fail || x.verdict == ct::Verdict::Pending || x.verdict == ct::Verdict::Running)) return false;
     return true;
 }
 // The word of a CompactKind::Word row.
-const char* row_word(A a) { return a == A::Qc3ClassB ? K2_P("Class A") : K2_P("no QC3+"); }
+const char* row_word(A a) { return a == A::Qc3Plus ? K2_P("no QC3+") : K2_P("Class A"); }
 // Why a skipped PD level did not run, in a word that sits next to its chip (the chip's colour alone does not say). Mirrors
 // ct::explanation(): the monitor ceiling for an over-cap level (kDetailMonitor*), the source's refusal, the cable limit.
 const char* skip_tag(const ct::Step& x) {
@@ -1324,7 +1325,7 @@ size_t summarize(std::span<const ct::Step> steps, std::span<SummaryLine> out) {
         const Fam f = family_of(x);
         if (f == Fam::Count || x.verdict != ct::Verdict::Pass || is_revision(x.algorithm) || ct::is_sweep(x)) continue;
         if (x.algorithm == A::Qc3Plus && is_no_qc3plus(steps, A::Qc3Plus)) continue;   // the 5 V baseline of a charger without QC3+
-        if (is_class_a_ramp(steps, x.algorithm)) continue;   // plain QC3 levels: never "QC3B 12V"
+        if (is_class_a_ramp(steps, x.algorithm)) continue;   // plain QC2 / QC3 levels: never "QC3B 12V"
         const bool pd = f == Fam::Pd;
         const unsigned ma = pd || x.hunt ? rank_ma(x) : 0;
         // A D+/D- handshake that proved no voltage (VOOC 5 V handshake, SVOOC frames seen) has no voltage to rank by.

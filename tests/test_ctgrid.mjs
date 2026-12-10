@@ -95,6 +95,7 @@ test("the finished grid folds the silent and the skipped units into word rows", 
     ": PPS 5-11V/5A:partial PPS 5-21V/3.2A:pass",                          // one line per kind word (the continuation lines carry no label)
     "No reply: UFCS:none FCP:none",                                        // display order (UFCS before the vendor modes); no "None" row
     "Skipped: QC2:none QC3:none",
+    "No offer: EPR:none AVS:none",                                         // the PD kinds never offered (result_layout collapsed_words)
   ]);
 });
 
@@ -334,18 +335,18 @@ test("a row's tooltip says why: the skip reason or the measured voltage", () => 
 });
 
 // ---- the PD block: one label, fixed levels first, then a chip per PPS / AVS range ----------------------------------------------
-test("an EPR source: EPR levels are a line of their own under the EPR badge, a skipped EPR level or AVS range is dropped, AVS is a range chip", () => {
+test("an EPR source: EPR levels are a line of their own under the EPR badge, a skipped EPR level or AVS range moves to Skipped, AVS is a range chip", () => {
   const apdo = 0xd230968c;
   const s = [S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x1912c }), S("pd3x-fixed", 20000, "pass", { pos: 5, pdo: 0x6412c }),
              S("epr", 28000, "pass", { pos: 6, pdo: 573940 }), S("epr", 36000, "skip", { pos: 7, pdo: 573940, reason: "over voltage cap", detail: 144 }),
              S("epr-avs", 15000, "pass", { pos: 8, pdo: apdo }), S("epr-avs", 28000, "pass", { pos: 8, pdo: apdo })];
   // one family, one line (user 2026-12-08): the EPR levels never share the PD line, as the Offers grid (PD 5-20V, EPR 28V 36V)
-  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", ": AVS 15-28V/5A:pass"]);
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", ": AVS 15-28V/5A:pass", "Skipped: EPR:none"]);
   // the running grid keeps the skipped level (its reason is a tag, the steps page says it)
   assert.deepEqual(lines(s, { fold: false }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass 36V/5A:skip", ": AVS 15-28V/5A:pass"]);
-  // an EPR AVS range that was only skipped has no chip at all
+  // an EPR AVS range that was only skipped has no chip at all: its kind word joins "Skipped"
   const refused = s.slice(0, 4).concat([S("epr-avs", 15000, "skip", { pos: 8, pdo: apdo, reason: "EPR entry refused" })]);
-  assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass"]);
+  assert.deepEqual(lines(refused, { fold: true }), ["PD: 5V/3A:pass 20V/3A:pass", "EPR: 28V/5A:pass", "Skipped: EPR:none AVS:none"]);
   // the tooltip names the kind
   assert.match(CtGrid.layout(s, { fold: true })[2].cells[0].title, /^AVS 15-28V 5A: pass/);
   // the offer-kind badges: PD, EPR, and the range chip's kind word (an EPR AVS reads AVS)
@@ -367,7 +368,7 @@ test("a source with no PD says it once: No reply (offered nothing) or Skipped (n
 
 test("a PD2.0 fixed-only source is one row of volt chips", () => {
   const s = [5, 9, 12].map((v, i) => S("pd2-fixed", v * 1000, "pass", { pos: i + 1, pdo: (v * 20 << 10) | 150 })).concat([S("epr", 0, "skip", { reason: NOOFFER })]);
-  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/1.5A:pass 9V/1.5A:pass 12V/1.5A:pass"]);
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/1.5A:pass 9V/1.5A:pass 12V/1.5A:pass", "No offer: EPR:none"]);
 });
 
 test("the running dot lands on the range chip of the step under test", () => {

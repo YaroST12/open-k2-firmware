@@ -178,12 +178,49 @@ static std::vector<ct::Step> fh22_deep() {
     return s;
 }
 
+// Web parity cases (ROADMAP "Web grid vs K2", 2026-12-10). A Class A charger: QC2B's lone 20 V and QC3B's ramp skip "Class A only",
+// each row one dim "Class A" word.
+static std::vector<ct::Step> class_a() {
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    std::vector<ct::Step> s;
+    for (unsigned mv : {5000u, 9000u, 12000u}) s.push_back(stepsfx::st(A::Qc2, ct::group(A::Qc2), 0, mv, V::Pass, mv + 20));
+    s.push_back(stepsfx::st(A::Qc2ClassB, ct::group(A::Qc2ClassB), 0, 20000, V::Skip, 0, ct::Reason::ClassAOnly));
+    for (unsigned mv : {5000u, 9000u, 12000u}) s.push_back(stepsfx::st(A::Qc3, ct::group(A::Qc3), 0, mv, V::Pass, mv + 20));
+    for (unsigned mv : {20000u, 12000u, 5000u}) s.push_back(stepsfx::st(A::Qc3ClassB, ct::group(A::Qc3ClassB), 0, mv, V::Skip, 0, ct::Reason::ClassAOnly, 0, 0, true));
+    return s;
+}
+// PD kinds no chip stands for: EPR and both AVS never offered (placeholders, "No offer"), next to a source whose EPR 36 V level
+// was over the monitor cap and whose EPR AVS was refused ("Skipped").
+static std::vector<ct::Step> pd_no_offer() {
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    using G = ct::Group;
+    std::vector<ct::Step> s;
+    const unsigned mv[] = {5000, 9000, 12000};
+    for (unsigned i = 0; i < 3; ++i) s.push_back(stepsfx::st(A::Pd2Fixed, G::Pd, std::uint8_t(i + 1), mv[i], V::Pass, mv[i] + 10, ct::Reason::None, fixed(mv[i], 1500)));
+    for (A a : {A::Epr, A::SprAvs, A::EprAvs}) s.push_back(stepsfx::st(a, G::Pd, 0, 0, V::Skip, 0, ct::Reason::NoOffer));
+    return s;
+}
+static std::vector<ct::Step> pd_epr_skipped() {
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    using G = ct::Group;
+    const std::uint32_t av = 3u << 30 | 1u << 28 | 280u << 17 | 150u << 8 | 100u;
+    return {stepsfx::st(A::Pd3Fixed, G::Pd, 1, 5000, V::Pass, 5010, ct::Reason::None, fixed(5000, 3000)),
+            stepsfx::st(A::Pd3Fixed, G::Pd, 5, 20000, V::Pass, 19990, ct::Reason::None, fixed(20000, 3000)),
+            stepsfx::st(A::Epr, G::Pd, 6, 28000, V::Pass, 27980, ct::Reason::None, fixed(28000, 5000)),
+            stepsfx::st(A::Epr, G::Pd, 7, 36000, V::Skip, 0, ct::Reason::OverCap, fixed(36000, 5000), 0, false, false, ct::kDetailMonitor36),
+            stepsfx::st(A::EprAvs, G::Pd, 8, 15000, V::Skip, 0, ct::Reason::EprRefused, av, 1000, true, true)};
+}
+
 static std::string golden() {
     std::string o = "{\n  \"grids\": [\n";
     const struct { const char* name; std::vector<ct::Step> steps; std::uint16_t vid = 0; } grids[] = {
         {"example_100w", stepsfx::example_100w()}, {"pd_only_65w", stepsfx::pd_only_65w()}, {"realistic_112", stepsfx::realistic_112()},
         {"worst", stepsfx::worst()}, {"lenovo_oem", stepsfx::pd_only_65w(), 0x17EF}, {"xiaomi_oem", stepsfx::pd_only_65w(), 0x2717},
-        {"fh22_deep", fh22_deep()}};
+        {"fh22_deep", fh22_deep()}, {"ugreen_deep", stepsfx::ugreen_deep(mi_unlock::kCodeFinished)},
+        {"class_a", class_a()}, {"pd_no_offer", pd_no_offer()}, {"pd_epr_skipped", pd_epr_skipped()}};
     for (std::size_t i = 0; i < std::size(grids); ++i) o += grid_json(grids[i].name, grids[i].steps, grids[i].vid) + (i + 1 < std::size(grids) ? ",\n" : "\n");
     o += "  ],\n  \"notes\": [\n";
     const struct { const char* name; rc::Card c; } cards[] = {

@@ -46,7 +46,7 @@ Readiness pd_stress(const SetupState &st, bool pm_online) {
     if (!pm_online) return {ToolLevel::Blocked, kTagNoPm, kNoPm};
     SetupState live = st;
     live.held_pd = false;   // the run reads the live list only: held offers do not open it (PD Trigger wakes, Stress does not)
-    if (!setup_hint(Tool::PdTrigger, live).ready) return {ToolLevel::Blocked, kTagNoPd, kNoPd};
+    if (!pd_source_ready(live)) return {ToolLevel::Blocked, kTagNoPd, kNoPd};
     return {};
 }
 
