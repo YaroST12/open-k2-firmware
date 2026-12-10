@@ -226,8 +226,12 @@ async function open(width, height) {
   await page.until('window.__fake && document.querySelectorAll("#rail a").length > 8', 10000, "the rail");
   await page.until('document.getElementById("status").textContent !== "not connected"', 10000, "the fake link");
   await page.eval("window.__dashFixture = " + JSON.stringify(fixture()) + ";" + readFileSync(path.join(here, "support/fakedash.js"), "utf8"));
+  // the new connection's card list read has landed: a pick made before it is wiped by the reconnect (a 30 s wait under load)
+  await page.eval("(function () { var R = K2Proto.K2Remote.prototype, list = R.cardsList; __fake.listDone = 0;" +
+                  " R.cardsList = function () { return list.apply(this, arguments).then(function (v) { __fake.listDone++; return v; }); }; })()");
   await page.eval("document.getElementById('connect').click(); document.getElementById('connect').click()");
-  await sleep(1500);
+  await page.until("__fake.listDone >= 1", 8000, "the list read on connect");
+  await sleep(300);
   return page;
 }
 async function view(page, route, ready, name, width) {

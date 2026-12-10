@@ -67,8 +67,11 @@ async function open(width, height, noEvents) {
     var R = K2Proto.K2Remote.prototype, F = window.__fake, list = R.cardsList;
     F.noEvents = ${noEvents ? "true" : "false"};
     F.cards.push({ no: 3, name: "", pass: 2, fail: 0, skip: 0, vid: 0, pid: 0, pdos: 0, runs: 11, state: "done", groups: ["QC2", "QC3", "AFC"] });
-    F.listReads = 0; F.cardReads = 0; F.listDelay = 400;
-    R.cardsList = function () { F.listReads++; return new Promise(function (r) { setTimeout(r, F.listDelay); }).then(function () { return list.call(this); }.bind(this)); };
+    F.listReads = 0; F.listDone = 0; F.cardReads = 0; F.listDelay = 400;
+    R.cardsList = function () {
+      F.listReads++;
+      return new Promise(function (r) { setTimeout(r, F.listDelay); }).then(function () { F.listDone++; return list.call(this); }.bind(this));
+    };
     var pay = R.cardPayload;
     var spec = R.cardSpecBlob;
     F.seq = 0;
@@ -84,7 +87,9 @@ async function open(width, height, noEvents) {
     R.cardPayload = function (no) { F.cardReads++; if (F.cardFail) return Promise.reject(new K2Proto.RemoteError(K2Proto.STATUS.BUSY, K2Proto.CMD.CARDS)); return pay.call(this, no); };
   })()`);
   await page.eval("document.getElementById('connect').click(); document.getElementById('connect').click()");
-  await sleep(1500);
+  // the new connection's list read has landed: a read still in flight would count against a test's before / after reads
+  await page.until('document.getElementById("status").textContent === "connected" && __fake.listDone >= 1', 8000, "the list read on connect");
+  await sleep(300);
   return page;
 }
 // Every change under the library section from now on (nodes, text, attributes: a busy bar or a dimmed list is a change too).
