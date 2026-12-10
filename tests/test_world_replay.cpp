@@ -51,6 +51,7 @@
 namespace k2 {
 Remote::Remote(Ui& ui) : ui_(ui) {}
 RemoteEvent Remote::poll() { return RemoteEvent::None; }
+void Remote::push_events() {}
 bool Remote::button_down(Button, uint32_t) { return false; }
 }  // namespace k2
 
