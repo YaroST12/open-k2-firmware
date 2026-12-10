@@ -596,7 +596,24 @@ void test_link_cable_retry(const world::Scenario& sc) {
         for (int i = 0; i < 200; i++) { k2::mainloop::pass(); world::spend_us(timing().pass_us); }
         ui->on_button(k2::Button::Ok, k2::ButtonEvent::Short, now());     // Actions
         ui->on_button(k2::Button::Plus, k2::ButtonEvent::Short, now());   // Read cable
-        ui->on_button(k2::Button::Ok, k2::ButtonEvent::Short, now());     // the one-shot read, then the retry
+        ui->on_button(k2::Button::Ok, k2::ButtonEvent::Short, now());     // the one-shot read (stepped), then the retry
+        // The one-shot read runs in steps from the main loop (2026-12-10: it held the loop ~700 ms): the press returns at once, and
+        // no pass of the read holds the loop past 20 ms.
+        const bool stepping = ui->context().em_scanning;
+        double read_longest = 0;
+        k2::stage::Worst read_worst{};
+        for (const double t0 = world::fw_ms(); ui->context().em_scanning && world::fw_ms() - t0 < 3000;) {
+            const double a = world::fw_ms();
+            k2::stage::meter.reset(k2::dpdm::cycles(), now());
+            k2::mainloop::pass();
+            world::spend_us(timing().pass_us);
+            if (world::fw_ms() - a > read_longest) { read_longest = world::fw_ms() - a; read_worst = k2::stage::meter.worst(); }
+        }
+        char rw_name[24];
+        k2::strpack::decode(k2::stage::name(read_worst.id), rw_name, sizeof rw_name);
+        std::printf("link cable read: stepped=%d, longest pass %.2f ms (its longest stage %s %.2f ms)\n", int(stepping), read_longest,
+                    rw_name, read_worst.us / 1000.0);
+        const bool read_short = stepping && !ui->context().em_scanning && read_longest <= 20.0;
         const bool alone = k2::fusb302::last_cable_read().mode == k2::emk_attached::Mode::Alone;
         const bool started = k2::fusb302::cable_retry_poll() == k2::emk_retry::State::Running;
         // The longest Service stage (the retry's slices run there; idle, nothing else does) and the longest pass, with and without.
@@ -632,7 +649,7 @@ void test_link_cable_retry(const world::Scenario& sc) {
         ui->on_button(k2::Button::Back, k2::ButtonEvent::Short, now());   // a no-op after the read
         const bool stopped = k2::fusb302::cable_retry_poll() == k2::emk_retry::State::Off;
         window(longest_off, svc_off);
-        const bool ok = alone && started && read && !taken && stopped && svc.us <= 20000 && tries > 1;
+        const bool ok = read_short && alone && started && read && !taken && stopped && svc.us <= 20000 && tries > 1;
         std::printf("link cable retry: alone=%d started=%d read=%d (try %u) taken=%d stopped=%d; retrying: longest Service stage %.2f ms, "
                     "longest pass %.2f ms (its longest stage %s %.2f ms); after: longest Service %.2f ms, longest pass %.2f ms\n",
                     int(alone), int(started), int(read), tries, int(taken), int(stopped), svc.us / 1000.0, longest,
