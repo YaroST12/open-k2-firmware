@@ -9,7 +9,7 @@
 // and of template literals (tools/embed_web.py minify tracks backticks per line).
 //
 //   specReportHtml(d, o)   PD Spec: tally, verdict band, facts, 7 groups of checks with the one-line why, transitions, passes, timers
-//   cardReportHtml(card, o)  a charger card: tally, facts, groups, ranges, sweep error graphs, Deep spec, steps, lists, notes
+//   cardReportHtml(card, o)  a charger card: tally, facts, groups, ranges, sweep error graphs, Deep spec, steps, lists
 //   offersHtml(o)          every PDO decoded with its flags and raw word, the caps rules per revision, the PDP basis
 //   compareHtml(a, b, o) / compareChecks(a, b)   two PD Spec runs check by check (changed: > 5 % of the pass window)
 //   historyHtml(model, o) / chargersOf(entries)  the saved runs by charger fingerprint, two picks for compare
@@ -652,8 +652,10 @@ var K2Report = (function () {
     // The K2's ResultGrid from the stored steps (any tier that carries them). No notes panel (user, 2026-12-10): the identity facts stay
     // in the record ("Every recorded field" below) and the K2 shell.
     var steps = o.cardSteps || null;
-    if (steps && steps.length) out += '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + sec("Results", "as the K2 draws them", cardGridHtml(steps)) +
-      '</div><div class="k-stk">' + (o.step || "") + "</div></div>";
+    if (steps && steps.length) {
+      var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps));
+      out += o.step ? '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + grid + '</div><div class="k-stk">' + o.step + "</div></div>" : grid;   // the picked step beside the grid
+    }
     out += sec("Groups", "what this charger did", badgeTable(card, n));
     if ((card.ranges || []).length) out += sec("Ranges and sweeps", card.ranges.length + " ranges", rangesTable(card, n));
     out += sweepsHtml(card, n);
@@ -1250,7 +1252,7 @@ var K2Report = (function () {
     out += setupHtml(e.meta, same);
     out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);
-    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null, listW: sib.map(function (t) { return t.w; }) });
+    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null });
     out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
       : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
     return out;
