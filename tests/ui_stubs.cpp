@@ -436,6 +436,7 @@ emk_scan::State cable_scan_poll() {
     if (g_stub.scan_left > 0) { g_stub.scan_left--; return emk_scan::State::Running; }
     return emk_scan::State::Done;
 }
+emk_scan::Cut cable_scan_cut() { return g_stub.scan_cut; }
 bool cable_scan_finish() {
     if (!g_stub.scan_live) return false;
     g_stub.scan_live = false;

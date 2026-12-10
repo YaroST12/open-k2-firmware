@@ -3,6 +3,7 @@
 #pragma once
 #include "k2/drivers/usbcfg.hpp"
 #include "k2/pd/pd_reread.hpp"
+#include "k2/pd/emk_scan.hpp"
 #include "k2/ui/uiprefs.hpp"
 #include "k2/chargertest/cablepref.hpp"
 #include "k2/core/memstat.hpp"
@@ -200,6 +201,7 @@ struct StubState {
     // synchronous path), whether one is in flight, and cable_gap_running() answers left (true) for the CC cycle.
     int scan_steps = 0, scan_left = 0;
     bool scan_live = false;
+    k2::emk_scan::Cut scan_cut{};   // cable_scan_cut() after a read that ended with no result
     int gap_left = 0;
     std::uint32_t session = 1;         // fusb302::session()
     std::uint32_t cable_seq = 0;       // fusb302::cable_seq()

@@ -584,8 +584,10 @@ void ConnectionPage::read_cable(uint32_t now_ms) {
 }
 
 void ConnectionPage::read_cable_done(bool ran, uint32_t done_ms) {
-    if (ran && ctx_.ui->em_cut()) {
-        read_failed(done_ms);
+    if (ran && ctx_.ui->em_cut()) {   // PD traffic kept taking the chip (the driver restarted the read and gave up), or another end
+        const emk_scan::Cut why = fusb302::cable_scan_cut();
+        if (why == emk_scan::Cut::Interrupted || why == emk_scan::Cut::Busy) read_failed(done_ms, K2_P("PD link busy. Read again"));
+        else read_failed(done_ms);
     } else if (ran && ctx_.ui->take_emk_ask()) {   // the miss is recorded; the CC cycle that would kill this K2 waits for the user's Go
         open_reboot_ask();
     } else if (ran && ctx_.em_found) {

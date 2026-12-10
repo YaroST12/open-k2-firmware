@@ -7365,10 +7365,54 @@ void test_any_other_chip_access_ends_the_stepped_scan() {
     for (int i = 0; i < 150; i++) { g_ms++; fusb302::service(); }
     CHECK_EQ((g_reg[0x02] & 0x30) != 0, true);                   // VCONN up between passes
     CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), false);   // a foreign access (a blocking read): the scan restores first
-    CHECK_EQ(usb_has("[EMK] scan: ended, chip taken by"), true);
-    CHECK_EQ(int(fusb302::cable_scan_poll()), int(emk_scan::State::Off));
+    CHECK_EQ(usb_has("[EMK] scan: interrupted by"), true);
+    CHECK_EQ(fusb302::cable_retry_running(), false);              // the taker has the chip
     CHECK_EQ(fusb302::cable_scan_finish(), false);
     check_restored();
+}
+
+// A PD transmit (a PPS keep-alive, here a raw SOP' frame) lands mid-read: the read restores, waits until the link is quiet, then
+// starts over and still reads the cable. A fourth take ends it with the reason (3 restarts) and the chip restored.
+static emk_scan::State run_scan_ms(std::uint32_t ms, int take_at = -1) {
+    emk_scan::State st = emk_scan::State::Running;
+    const std::array<std::uint8_t, 10> tokens = {0x12, 0x12, 0x1B, 0x1B, 0x82, 0x43, 0x01, 0xFF, 0x14, 0xFE};
+    for (std::uint32_t i = 0; i < ms && st == emk_scan::State::Running; i++) {
+        g_ms++;
+        fusb302::service();
+        if (int(i) == take_at) fusb302::send_sop_prime_frame(tokens);
+        if (g_ms % 20 == 0) { fusb302::poll(); st = fusb302::cable_scan_poll(); }
+    }
+    return st;
+}
+void test_a_transmit_mid_read_restarts_it() {
+    setup_attached_cable();
+    CHECK_EQ(fusb302::cable_scan_start(true), true);
+    CHECK_EQ(int(run_scan_ms(3000, 50)), int(emk_scan::State::Done));   // the take at 50 ms, then the restart reads the cable
+    CHECK_EQ(usb_has("[EMK] scan: interrupted by"), true);
+    CHECK_EQ(usb_has("[EMK] scan: restart 1 of 3 after"), true);
+    CHECK_EQ(fusb302::cable_scan_finish(), true);
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(int(fusb302::cable_scan_cut()), int(emk_scan::Cut::None));
+    CHECK_EQ(fusb302::detail::g_st.cable_read, false);
+    cleanup_attached();
+
+    setup_attached_cable();
+    CHECK_EQ(fusb302::cable_scan_start(true), true);
+    emk_scan::State st = emk_scan::State::Running;
+    for (int k = 0; k < 5 && st == emk_scan::State::Running; k++) {   // taken 40 ms into every start
+        while (!fusb302::cable_retry_running() && st == emk_scan::State::Running) st = run_scan_ms(1);
+        if (st == emk_scan::State::Running) st = run_scan_ms(60, 40);
+        while (fusb302::cable_retry_running() && st == emk_scan::State::Running) st = run_scan_ms(1);
+    }
+    while (st == emk_scan::State::Running) st = run_scan_ms(20);
+    CHECK_EQ(int(st), int(emk_scan::State::Off));
+    CHECK_EQ(usb_has("[EMK] scan: restart 3 of 3 after"), true);
+    CHECK_EQ(usb_has("[EMK] scan: gave up after 3 restarts, interrupted by"), true);
+    CHECK_EQ(int(fusb302::cable_scan_cut()), int(emk_scan::Cut::Interrupted));
+    CHECK_EQ(fusb302::cable_scan_finish(), false);
+    CHECK_EQ(fusb302::cable_retry_running(), false);
+    CHECK_EQ(fusb302::detail::g_st.cable_read, false);
+    cleanup_attached();
 }
 
 // The attached miss's CC cycle: both switches open for the gap while the main loop turns, then the path back and the attach
@@ -7699,6 +7743,7 @@ int main() {
     test_stepped_scan_matches_the_blocking_scan();
     test_stepped_scan_refusals_and_the_retry();
     test_any_other_chip_access_ends_the_stepped_scan();
+    test_a_transmit_mid_read_restarts_it();
     test_cc_cycle_gap_does_not_block();
     return test_report("test_fusb302_scan");
 }

@@ -287,10 +287,12 @@ void cable_retry_stop();
 // Read cable without blocking the main loop (Ui::run_action, Action::EmarkerScan): the VCONN read of cable_scan_full (`full`)
 // or read_emarker as a state machine stepped from service(): same refusals (false, logged), register sequence and waits.
 // cable_scan_poll() until Done, then cable_scan_finish() gives the result: the cable session when it answered, the restore and
-// the alone miss's pull-down probe run there, still blocking (~10-150 ms / ~330 ms). Any other chip access ends it first (Off:
-// restored, no result).
+// the alone miss's pull-down probe run there, still blocking (~10-150 ms / ~330 ms). Any other chip access ends it first
+// (restored); cable_scan_poll() restarts it once the link is quiet, up to emk_scan::kMaxRestarts times, then reads Off with
+// cable_scan_cut() saying why.
 bool cable_scan_start(bool full);
 emk_scan::State cable_scan_poll();
+emk_scan::Cut cable_scan_cut();
 bool cable_scan_finish();
 // The attached miss's CC cycle (rescan::emarker_cycle) without the busy wait of cc_open(): both CC switches open for `ms` while
 // the chip is held (poll() and service() stand aside, as in the wait), then the path back, the detach tracker reset and the

@@ -67,5 +67,11 @@ constexpr Next after(Cursor &c, Try t, std::uint8_t steps, bool fault) {
 // The stepped scan's driver phases, and what the owner polls.
 enum class Phase : std::uint8_t { Wake, WakeSettle, PowerUp, Flush, Wait, Done, Gap };
 enum class State : std::uint8_t { Off, Running, Done };
+// A read another chip user took (a PD transmit such as a PPS keep-alive) restarts from the start once the link is quiet and the
+// sink idle: up to kMaxRestarts times, waiting at most kRestartWaitMs each, then it ends with a reason.
+inline constexpr std::uint8_t kMaxRestarts = 3;
+inline constexpr std::uint32_t kRestartQuietMs = 100;
+inline constexpr std::uint32_t kRestartWaitMs = 2000;
+enum class Cut : std::uint8_t { None, Interrupted, Busy, Refused };   // why a read ended with no result
 
 }  // namespace k2::emk_scan

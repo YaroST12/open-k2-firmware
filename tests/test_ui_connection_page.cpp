@@ -3131,6 +3131,21 @@ static void test_emarker_read_is_stepped() {
         g_stub.scan_steps = 0;
         settle(ui, t);
     }
+    {   // PD traffic took the chip past the driver's restarts: the reason, not a bare failure
+        Ui &ui = fresh_ui();
+        uint32_t t = 120000;
+        g_stub.scan_steps = 50;
+        emk_miss_scene(ui, t, false);
+        ui.tick(t += 20);
+        g_stub.scan_live = false;
+        g_stub.scan_cut = k2::emk_scan::Cut::Interrupted;
+        ui.tick(t += 20);
+        CHECK_EQ(ui.context().em_scanning, false);
+        CHECK_STR(ui.context().toast.view().data(), "PD link busy. Read again");
+        g_stub.scan_cut = k2::emk_scan::Cut::None;
+        g_stub.scan_steps = 0;
+        settle(ui, t);
+    }
 }
 
 // Read cable on a cable alone that misses: the retry starts, shows "Reading. Wiggle cable" with BACK as Stop, and ends on BACK,

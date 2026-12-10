@@ -197,6 +197,10 @@ struct EmkRetry {
     bool rp_seen = false;
     std::uint8_t fallback = 0;      // the fallback row a re-ask may supersede (log)
     std::uint16_t gap_ms = 0;       // the CC cycle's length
+    bool wait = false;              // a stepped read another chip user took: restarts once the link is quiet (lock Off meanwhile)
+    std::uint8_t restarts = 0;
+    emk_scan::Cut cut{};
+    std::uint32_t wait_t = 0, taker = 0;   // when it was taken, and by whom (return address)
 };
 
 // The file-scope state of fusb302.cpp / fusb302_cold.cpp in one object: each function reaches every member from one

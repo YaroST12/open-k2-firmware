@@ -1116,10 +1116,13 @@ void retry_preempt(const void* by) {
         gap_end();
         return;
     }
-    if (r.owner == Owner::Scan) {   // restored, no result: cable_scan_poll() reads Off
-        K2LOG("[EMK] scan: ended, chip taken by 0x%08X\n", unsigned(reinterpret_cast<std::uintptr_t>(by)));
+    if (r.owner == Owner::Scan) {   // restored; cable_scan_poll() restarts it once the taker is done
+        r.taker = std::uint32_t(reinterpret_cast<std::uintptr_t>(by));
+        K2LOG("[EMK] scan: interrupted by 0x%08X, %u restarts so far\n", unsigned(r.taker), unsigned(r.restarts));
         g_st.retry_lock = er::Lock::Off;
         scan_restore(r.pre, r.pb15, r.tx_was_allowed, false);
+        r.wait = true;
+        r.wait_t = systick::millis();
         return;
     }
     K2LOG("[EMK] retry: ended after %u tries, chip taken by 0x%08X\n", unsigned(g_st.retry.tries), unsigned(reinterpret_cast<std::uintptr_t>(by)));
@@ -1189,17 +1192,16 @@ bool cable_retry_finish() {
     return true;
 }
 
-bool cable_scan_start(bool full) {
-    if (g_st.retry_lock != er::Lock::Off) {
-        if (g_st.retry.owner != Owner::Retry) return false;   // a scan or a CC cycle runs
-        cable_retry_stop();   // Read cable ends the Link page's retry (the blocking read did, at its first chip access)
-    }
+namespace {
+// The read from its start (a first start, or a restart after another chip user took it: `restarts` carries over).
+bool scan_launch(bool full, std::uint8_t restarts) {
     ScanPre pre;
     emk_attached::Plan plan;
     bool tx_was_allowed = false;
     if (!scan_begin(pre, plan, tx_was_allowed)) return false;
     auto& r = g_st.retry;
     r = {};
+    r.restarts = restarts;
     r.owner = Owner::Scan;
     r.pre = pre;
     r.plan = plan;
@@ -1218,15 +1220,57 @@ bool cable_scan_start(bool full) {
     g_st.retry_lock = er::Lock::Owned;
     return true;
 }
+}  // namespace
+
+bool cable_scan_start(bool full) {
+    if (g_st.retry_lock != er::Lock::Off) {
+        if (g_st.retry.owner != Owner::Retry) return false;   // a scan or a CC cycle runs
+        cable_retry_stop();   // Read cable ends the Link page's retry (the blocking read did, at its first chip access)
+    }
+    g_st.retry.wait = false;
+    g_st.retry.cut = es::Cut::None;
+    return scan_launch(full, 0);
+}
 
 es::State cable_scan_poll() {
-    if (g_st.retry_lock == er::Lock::Off || g_st.retry.owner != Owner::Scan) return es::State::Off;
-    return g_st.retry.sphase == es::Phase::Done ? es::State::Done : es::State::Running;
+    auto& r = g_st.retry;
+    if (r.owner == Owner::Scan && r.wait && g_st.retry_lock == er::Lock::Off) {   // taken: restart once the taker is done
+        const std::uint32_t now = systick::millis();
+        const pd::SinkState ss = sink().status().state;
+        const bool sink_idle = ss == pd::SinkState::Idle || ss == pd::SinkState::Ready || ss == pd::SinkState::Failed;
+        if (r.restarts >= es::kMaxRestarts) {
+            r.wait = false;
+            r.cut = es::Cut::Interrupted;
+            K2LOG("[EMK] scan: gave up after %u restarts, interrupted by 0x%08X %u times\n", unsigned(r.restarts), unsigned(r.taker),
+                  unsigned(r.restarts + 1));
+            return es::State::Off;
+        }
+        if (now - r.wait_t < es::kRestartQuietMs || pd_quiet_ms() < es::kRestartQuietMs || !sink_idle) {
+            if (now - r.wait_t < es::kRestartWaitMs) return es::State::Running;
+            r.wait = false;
+            r.cut = es::Cut::Busy;
+            K2LOG("[EMK] scan: gave up, the chip stayed busy %u ms after 0x%08X took it\n", unsigned(now - r.wait_t), unsigned(r.taker));
+            return es::State::Off;
+        }
+        const std::uint8_t n = std::uint8_t(r.restarts + 1);
+        const bool full = r.full;
+        K2LOG("[EMK] scan: restart %u of %u after 0x%08X\n", unsigned(n), unsigned(es::kMaxRestarts), unsigned(r.taker));
+        if (!scan_launch(full, n)) {
+            r.wait = false;
+            r.cut = es::Cut::Refused;
+            return es::State::Off;
+        }
+        return es::State::Running;
+    }
+    if (g_st.retry_lock == er::Lock::Off || r.owner != Owner::Scan) return es::State::Off;
+    return r.sphase == es::Phase::Done ? es::State::Done : es::State::Running;
 }
+
+es::Cut cable_scan_cut() { return g_st.retry.cut; }
 
 bool cable_scan_finish() {
     auto& r = g_st.retry;
-    if (cable_scan_poll() != es::State::Done) return false;
+    if (g_st.retry_lock != er::Lock::Owned || r.owner != Owner::Scan || r.sphase != es::Phase::Done) return false;   // no restart here
     g_st.retry_lock = er::Lock::Off;   // the session's exchanges and the restore are the read's own
     return scan_end(r.pre, r.pb15, r.tx_was_allowed, r.found, r.sniffed, r.plan.attached, r.full ? &full_body : nullptr, nullptr);
 }
