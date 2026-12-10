@@ -216,9 +216,11 @@ void TriggerPage::poll() {
     const auto status = fctrig::status();
     const auto state = status.state;
     const bool running = fctrig::scan_running() || state == fc::State::Active || state == fc::State::Negotiating;
-    if (dirty_ && (id != session_ || state == fc::State::Failed || (was_running_ && !running))) {
-        if (id != session_) refused_ = fc::Fail::SourceLost;
-        else if (state == fc::State::Failed) refused_ = status.fail;
+    // The FC request leaving the K2's own PD session detaches and re-attaches the charger itself: that new session is no source lost.
+    const bool lost = id != session_ && !fctrig::pd_exit_active();
+    if (dirty_ && (lost || state == fc::State::Failed || (was_running_ && !running))) {
+        if (lost) refused_ = fc::Fail::SourceLost;
+        else if (state == fc::State::Failed || status.fail != fc::Fail::None) refused_ = status.fail;   // also a refused PD exit (Idle)
         ctx_.ui->stop_fc(ctx_.now);
         model_.cancel();
         dirty_ = false;
@@ -343,7 +345,7 @@ void TriggerPage::fc_request(const trig::Model::Req &r) {
         show_scan_ = refused_ == fc::Fail::None;
         break;
     case trig::Model::Req::Retarget:
-        refused_ = link::inline_now() != link::Reason::None ? fc::Fail::Inline : fctrig::set_target(r.mv, r.confirmed);
+        refused_ = fctrig::guard_reason() != link::Reason::None ? fc::Fail::Inline : fctrig::set_target(r.mv, r.confirmed);
         if (refused_ == fc::Fail::None) model_.applied();
         else { ctx_.ui->stop_fc(ctx_.now); model_.cancel(); dirty_ = false; }
         break;

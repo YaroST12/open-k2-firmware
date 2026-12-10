@@ -1489,6 +1489,52 @@ static void test_fc_session_change_stops_running() {
     CHECK_EQ(ui.ports_busy(), false);
 }
 
+// The FC request leaving the K2's own PD session (fctrig::pd_exit_active) detaches and re-attaches the charger itself: the new attach
+// session is no source lost, the request goes on. Once the exit is over a session change stops it as before.
+static void test_fc_pd_exit_session_change_goes_on() {
+    Ui ui; g_stub = {};
+    g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
+    ui.init(0); ui.tick(6000);
+    ui.goto_page(uint8_t(Page::Lines), 6000);
+    ui.push_menu(Menu::Trigger, 6000);
+    to_fc(ui, 1, 6050);
+    for (uint32_t t = 6100; t <= 6400; t += 100) ui.on_button(Button::Ok, ButtonEvent::Short, t);
+    CHECK_EQ(g_stub.fc_starts, 1);
+    g_stub.fc_pd_exit = true;
+    ui.tick(6500);
+    ++g_stub.session;                                      // the exit's detach
+    ui.tick(6600);
+    ++g_stub.session;                                      // and its PD-silent attach
+    ui.on_button(Button::Plus, ButtonEvent::Short, 6700);
+    CHECK_EQ(g_stub.fc_stops, 0);
+    g_stub.fc_pd_exit = false;                             // the handshake runs
+    ui.tick(6800);
+    CHECK_EQ(g_stub.fc_stops, 0);
+    ++g_stub.session;                                      // a real replug now
+    ui.tick(6900);
+    CHECK_EQ(g_stub.fc_stops, 1);
+}
+
+// A PD exit that refuses (VBUS stayed up, a load showed up) ends Idle with its reason: the page says so, never a silent drop.
+static void test_fc_pd_exit_refusal_shown() {
+    Ui ui; g_stub = {};
+    g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
+    ui.init(0); ui.tick(6000);
+    ui.goto_page(uint8_t(Page::Lines), 6000);
+    ui.push_menu(Menu::Trigger, 6000);
+    to_fc(ui, 1, 6050);
+    for (uint32_t t = 6100; t <= 6400; t += 100) ui.on_button(Button::Ok, ButtonEvent::Short, t);
+    CHECK_EQ(g_stub.fc_starts, 1);
+    ui.tick(6500);
+    g_stub.fc_state = int(fc::State::Idle);
+    g_stub.fc_status_fail = int(fc::Fail::Inline);
+    ui.tick(6600);
+    CHECK_EQ(g_stub.fc_stops, 1);
+    g_stub.fc_status_fail = 0;                             // fctrig::stop() clears it; the page keeps its own copy
+    for (uint32_t t = 6700; t <= 9000; t += 100) ui.tick(t);   // the release measures 5 V and ends
+    CHECK_STR(std::string(ui.context().toast.view()).c_str(), trig::fail_long(fc::Fail::Inline));
+}
+
 static void test_fc_retarget_refuses_new_load() {
     Ui ui; g_stub = {};
     g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
@@ -4177,6 +4223,8 @@ int main() {
     test_trigger_inline_override();
     test_trigger_scan();
     test_fc_session_change_stops_running();
+    test_fc_pd_exit_session_change_goes_on();
+    test_fc_pd_exit_refusal_shown();
     test_fc_retarget_refuses_new_load();
     test_diag_model_row();
     test_fake_pdos_on_the_page();

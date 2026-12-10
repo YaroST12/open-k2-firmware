@@ -49,6 +49,12 @@ static void inline_guard() {
     Engine e(c);
     Scanner s(e, c);
     c.inline_now = Reason::PdContract;
+    // The PD exit's precheck ignores the line (the K2's own session is left first), keeps the other refusals.
+    CHECK(s.precheck(true) == Fail::None);
+    CHECK(s.precheck(false) == Fail::NeedConfirm);
+    CHECK(e.precheck(Proto::Qc2, 9000, true) == Fail::None);
+    CHECK(e.precheck(Proto::Qc2, 9000, false) == Fail::NeedConfirm);
+    CHECK(e.precheck(Proto::Qc2, 7000, true) == Fail::Unsupported);   // no QC2 level
     CHECK(s.start(true) == Fail::Inline);          // confirmed for the voltage, still refused
     CHECK(c.set_calls == 0 && c.resets == 0 && !s.running());
     c.inline_now = Reason::DataDevice;

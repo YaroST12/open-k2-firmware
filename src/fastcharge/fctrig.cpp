@@ -12,6 +12,8 @@
 #include "k2/drivers/adc.hpp"
 #include "k2/fastcharge/dpsniff.hpp"
 #include "k2/drivers/dpdm.hpp"
+#include "k2/drivers/fusb302.hpp"
+#include "k2/fastcharge/pd_exit.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pdtrace.hpp"
 #include "k2/drivers/power_monitor.hpp"
@@ -224,6 +226,21 @@ bool ufcs_session_open(ufcs::Handshake& hs) {
     return true;
 }
 
+// The module's state (the engine, the scanner and the prober are placement-free objects of their own below). The PD exit
+// (k2/fastcharge/pd_exit.hpp) holds the request until the handshake may go; `silent` = its PD-silent Rd is on the line for the session
+// it started, until exit_release().
+struct Glue {
+    fc::PdExit exit;
+    Fail refused = Fail::None;   // why the last start / scan was refused (shown by status() while Idle)
+    State last_state = State::Idle;
+    bool silent = false, probe_was_running = false;
+    bool exit_scan = false, exit_confirmed = false;
+    Proto exit_proto = Proto::Qc2;
+    int exit_mv = 0, exit_scp_ma = 0, exit_ufcs_ma = 0;
+    std::size_t logged_results = 0;
+};
+constinit Glue g_st;
+
 struct HwEnv final : fc::Env {
     const ufcs::Tuner& ufcs_tuner() override { return g_tuner; }
     std::uint32_t now_ms() override { return systick::millis(); }
@@ -240,7 +257,7 @@ struct HwEnv final : fc::Env {
         return r ? r->dm_mv : -1;
     }
     int ceiling_mv() override { return power::max_vbus_mv(); }
-    link::Reason inline_reason() override { return link::inline_now(); }
+    link::Reason inline_reason() override { return guard_reason(); }
     bool silent_caps_only() override { return link::silent_caps_only_now(); }
     bool hv_locked() override { return loopguard::locked(); }   // the HID-cable loop 5 V lock: no legacy raise, a raised session aborts
     void set_dp(fc::Drive d) override { dpdm::set_dp(d); }
@@ -377,11 +394,92 @@ struct ProbeHw final : ufcs::ProbeEnv {
 };
 ProbeHw g_probe_env;
 ufcs::Prober g_prober{g_probe_env};
-bool g_probe_was_running;
 
-std::size_t g_logged_results = 0;
-State g_last_state = State::Idle;
-Fail g_refused = Fail::None;   // why the last start / scan was refused (shown by status() while Idle)
+// The K2's own PD session and nothing else behind the guard (fc::own_pd_only): the request leaves it before the handshake.
+bool own_pd_session() {
+    fc::OwnSession o;
+    o.probe = link::probe_now();
+    o.own_rd = fusb302::own_rd();
+    o.pinned = fusb302::pin_rd() != 0 || fusb302::self_powered();
+    o.ra = fusb302::ra_active();
+    o.line_owned = fusb302::run_owner() || fusb302::reread_status().state == pd::RereadState::Running;
+    // A PD-silent attach (the charger test's Legacy steps) is no PD session to leave: its caller owns that line.
+    return fc::own_pd_only(o) && !link::silent_caps_only_now();
+}
+
+// The PD exit begins: the request is held, the K2's Rd goes (the charger test's unit detach: Rd off, the CC path open, the sink
+// forgotten), and poll() runs the rest (exit_poll).
+void exit_begin(bool scan, Proto p, int mv, bool confirmed, int scp_ma, int ufcs_ma) {
+    g_st.exit_scan = scan; g_st.exit_proto = p; g_st.exit_mv = mv; g_st.exit_confirmed = confirmed;
+    g_st.exit_scp_ma = scp_ma; g_st.exit_ufcs_ma = ufcs_ma;
+    g_st.refused = Fail::None;
+    fusb302::unit_detach();
+    g_st.exit.begin(systick::millis());
+    K2LOG("[FC] PD exit: the K2's own PD session, Rd off until VBUS is dark (VBUS %d mV)\n", g_env.vbus_mv());
+}
+
+// Nothing was triggered (stopped inside the exit, VBUS never went dark): the K2's own PD session comes back as `pd attach` presents it.
+// After the PD-silent attach the charger test's Legacy end does it: the PD policy back and a CC cycle, so the source announces again.
+void exit_restore() {
+    if (link::inline_now() == link::Reason::DataDevice) { g_st.silent = false; return; }   // an inline K2 never presents Rd on its own
+    if (g_st.silent) {
+        g_st.silent = false;
+        fusb302::legacy_only(false);
+        fusb302::rescan();
+    } else {
+        fusb302::unit_attach(false);
+    }
+    K2LOG("[FC] PD exit: the K2's own PD session back\n");
+}
+
+// The session the exit started is over (or never started): its PD-silent Rd goes and the line is passive, as the charger test leaves
+// it (the source goes dark; the next tool wakes it).
+void exit_release() {
+    if (!g_st.silent) return;
+    g_st.silent = false;
+    fusb302::legacy_only(false);
+    fusb302::rd_for_run(false);
+    K2LOG("[FC] PD exit over: PD-silent Rd off, line passive\n");
+}
+
+void exit_poll() {
+    const link::Probe pr = link::probe_now();
+    const int vbus = g_env.vbus_mv();
+    switch (g_st.exit.poll(systick::millis(), vbus, pr.sticky_inline || link::far_sink_draws(pr))) {
+    case fc::PdExit::Step::Wait: return;
+    case fc::PdExit::Step::Attach:
+        fusb302::unit_attach(true);   // PD-silent: the source's caps go unanswered, its D+/D- are the handshake's
+        g_st.silent = true;
+        K2LOG("[FC] PD exit: VBUS dark, PD-silent Rd attach\n");
+        return;
+    case fc::PdExit::Step::Start: {
+        K2LOG("[FC] PD exit: vSafe5V (%d mV), the handshake goes\n", vbus);
+        const Fail f = g_st.exit_scan ? scan_start(g_st.exit_confirmed, false)
+                                      : start(g_st.exit_proto, g_st.exit_mv, g_st.exit_confirmed, false, g_st.exit_scp_ma,
+                                              g_st.exit_ufcs_ma);
+        if (f != Fail::None) {   // a tool took the lines meanwhile (the early Busy logs nothing): say so; poll() releases the Rd
+            K2LOG("[FC] PD exit: the held request refused -> %s\n", fc::name(f));
+            g_st.refused = f;
+        }
+        return;
+    }
+    case fc::PdExit::Step::NotDark:
+        K2LOG("[FC] PD exit refused: VBUS stayed up after the K2's detach (%d mV): another source or sink feeds it\n", vbus);
+        g_st.refused = Fail::Inline;
+        exit_restore();
+        return;
+    case fc::PdExit::Step::NoVbus:
+        K2LOG("[FC] PD exit: no vSafe5V after the PD-silent attach (%d mV)\n", vbus);
+        g_st.refused = Fail::SourceLost;
+        exit_release();
+        return;
+    case fc::PdExit::Step::Load:
+        K2LOG("[FC] PD exit refused: a load or sink behind the K2\n");
+        g_st.refused = Fail::Inline;
+        exit_release();
+        return;
+    }
+}
 
 }  // namespace
 
@@ -415,16 +513,31 @@ LabXfer lab_xfer(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx, i
     return r;
 }
 
+link::Reason guard_reason() {
+    const link::Reason r = link::inline_now();
+    // Our own PD-silent attach: the source's unanswered announcements are no contract (the charger test's Legacy override,
+    // link::silent_caps_only); a load, a latched sink or a decoded Request still refuse.
+    return r == link::Reason::PdContract && g_st.silent && link::silent_caps_only_now() ? link::Reason::None : r;
+}
+bool pd_exit_active() { return g_st.exit.active(); }
+
 Fail start(Proto p, int target_mv, bool confirmed, bool allow_inline, int scp_ma, int ufcs_ma) {
-    if (g_scanner.running() || dpsniff::armed() || g_prober.running() || svooc_trig::running())
+    if (g_scanner.running() || g_st.exit.active() || dpsniff::armed() || g_prober.running() || svooc_trig::running())
         return Fail::Busy;   // the edge sniffer is passive and keeps the lines; the SuperVOOC trigger drives D-
+    if (!allow_inline && !g_st.silent && own_pd_session()) {   // the K2's own PD session: leave it first, then the handshake
+        const Fail pre = g_engine.precheck(p, target_mv, confirmed);
+        if (pre == Fail::None) { exit_begin(false, p, target_mv, confirmed, scp_ma, ufcs_ma); return Fail::None; }
+        K2LOG("[FC] start %s %dmV confirmed=%d -> %s (own PD session kept)\n", fc::name(p), target_mv, confirmed ? 1 : 0, fc::name(pre));
+        g_st.refused = pre;
+        return pre;
+    }
     const Fail f = g_engine.start(p, target_mv, confirmed, allow_inline, scp_ma, ufcs_ma);
     // The session drives the lines now: cancel a reset still holding them (also the one start() ran itself to end an
     // Exit_UFCS_Mode wait).
     if (f == Fail::None && dpdm::reset_busy()) dpdm::cancel_reset();
     K2LOG("[FC] start %s %dmV confirmed=%d inline_ok=%d -> %s (link: %s)\n", fc::name(p), target_mv,
-                 confirmed ? 1 : 0, allow_inline ? 1 : 0, fc::name(f), link::name(link::inline_now()));
-    g_refused = f;
+                 confirmed ? 1 : 0, allow_inline ? 1 : 0, fc::name(f), link::name(guard_reason()));
+    g_st.refused = f;
     return f;
 }
 
@@ -449,19 +562,28 @@ Fail set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) {
 }
 
 Fail scan_start(bool confirmed, bool allow_inline) {
-    if (dpsniff::armed() || g_prober.running() || svooc_trig::running()) return Fail::Busy;
+    if (g_st.exit.active() || dpsniff::armed() || g_prober.running() || svooc_trig::running()) return Fail::Busy;
+    if (!allow_inline && !g_st.silent && own_pd_session()) {   // the K2's own PD session: leave it first, then the scan
+        Fail pre = g_scanner.precheck(confirmed);
+        if (pre == Fail::None && (g_engine.state() == State::Negotiating || g_engine.state() == State::Active)) pre = Fail::Busy;
+        if (pre == Fail::None) { exit_begin(true, Proto::Qc2, 0, confirmed, 0, 0); return Fail::None; }
+        K2LOG("[FC] scan start confirmed=%d -> %s (own PD session kept)\n", confirmed ? 1 : 0, fc::name(pre));
+        g_st.refused = pre;
+        return pre;
+    }
     const Fail f = g_scanner.start(confirmed, allow_inline);
-    g_logged_results = 0;
+    g_st.logged_results = 0;
     K2LOG("[FC] scan start confirmed=%d inline_ok=%d -> %s (link: %s)\n", confirmed ? 1 : 0,
-                 allow_inline ? 1 : 0, fc::name(f), link::name(link::inline_now()));
-    g_refused = f;
+                 allow_inline ? 1 : 0, fc::name(f), link::name(guard_reason()));
+    g_st.refused = f;
     return f;
 }
-bool scan_running() { return g_scanner.running(); }
-bool scan_done() { return g_scanner.done(); }
-std::size_t scan_step() { return g_scanner.step(); }
-Fail scan_fail() { return g_scanner.fail(); }
-std::span<const fc::ScanResult> scan_results() { return g_scanner.results(); }
+bool scan_running() { return g_scanner.running() || (g_st.exit.active() && g_st.exit_scan); }
+// While the PD exit holds a scan the last scan's results are not this one's.
+bool scan_done() { return !g_st.exit.active() && g_scanner.done(); }
+std::size_t scan_step() { return g_st.exit.active() ? 0 : g_scanner.step(); }
+Fail scan_fail() { return g_st.exit.active() ? Fail::None : g_scanner.fail(); }
+std::span<const fc::ScanResult> scan_results() { return g_st.exit.active() ? std::span<const fc::ScanResult>{} : g_scanner.results(); }
 
 const ufcs::Tuner& ufcs_tuner() { return g_tuner; }
 
@@ -485,7 +607,7 @@ ufcs::ProbeStart ufcs_probe_start() {
     if (dpdm::reset_busy() || g_engine.exiting()) return ufcs::ProbeStart::Resetting;   // let the source see the lines released first
     g_prober.set_tuner(g_tuner);
     const ufcs::ProbeStart s = g_prober.start();
-    g_probe_was_running = s == ufcs::ProbeStart::Ok;
+    g_st.probe_was_running = s == ufcs::ProbeStart::Ok;
     K2LOG("[UFCS] probe start -> %s vbus=%d (link: %s)\n", ufcs::name(s), g_prober.result().vbus_start,
           link::name(link::inline_now()));
     return s;
@@ -501,7 +623,12 @@ bool ufcs_exiting() { return g_engine.exiting(); }
 
 void stop() {
     svooc_trig::stop();   // first: stop answering and let D- go
-    g_refused = Fail::None;
+    g_st.refused = Fail::None;
+    if (g_st.exit.active()) {   // stopped inside the PD exit: nothing was triggered, the line goes back now
+        g_st.exit.end();
+        K2LOG("[FC] PD exit stopped\n");
+        exit_restore();
+    }
     g_prober.stop();
     g_scanner.abort();
     g_engine.stop();
@@ -512,25 +639,30 @@ void poll() {
     dpdm::poll();
     svooc_trig::poll();
     g_prober.poll();
-    if (g_probe_was_running && !g_prober.running()) {   // the probe just ended: one summary line
-        g_probe_was_running = false;
+    if (g_st.probe_was_running && !g_prober.running()) {   // the probe just ended: one summary line
+        g_st.probe_was_running = false;
         const ufcs::ProbeResult& r = g_prober.result();
         K2LOG("[UFCS] probe done t=%u %s hs=%s tx=%d rx=%d bytes=%d err=%u,%u,%u,%u vbus=%d..%d ms=%d\n", u(systick::millis()),
               ufcs::name(r.verdict), ufcs::name(r.hs_class), r.tx_frames, r.rx_frames, r.rx_bytes, u(r.err.framing),
               u(r.err.noise), u(r.err.overrun), u(r.err.parity), r.vbus_min, r.vbus_max, r.total_ms);
     }
+    if (g_st.exit.active()) exit_poll();
     g_engine.poll();
     g_scanner.poll();
     const auto res = g_scanner.results();
-    for (; g_logged_results < res.size(); g_logged_results++) {
-        K2LOG("[FC] scan %s %s %dmV\n", fc::name(res[g_logged_results].proto),
-                     fc::name(res[g_logged_results].outcome), res[g_logged_results].mv);
+    for (; g_st.logged_results < res.size(); g_st.logged_results++) {
+        K2LOG("[FC] scan %s %s %dmV\n", fc::name(res[g_st.logged_results].proto),
+                     fc::name(res[g_st.logged_results].outcome), res[g_st.logged_results].mv);
     }
-    if (g_engine.state() != g_last_state) {
-        g_last_state = g_engine.state();
-        const bool failure = fc::log_is_failure(g_last_state, g_engine.fail());
+    // The session the PD exit started is over (the scan done, the trigger stopped or failed, the lines released): its Rd goes.
+    if (g_st.silent && !g_st.exit.active() && !g_scanner.running() && g_engine.state() != State::Negotiating &&
+        g_engine.state() != State::Active && !g_engine.held() && !g_engine.exiting() && !dpdm::reset_busy())
+        exit_release();
+    if (g_engine.state() != g_st.last_state) {
+        g_st.last_state = g_engine.state();
+        const bool failure = fc::log_is_failure(g_st.last_state, g_engine.fail());
         K2LOG("[FC] %s %s vbus=%dmV target=%dmV tries=%d%s%s\n", fc::name(g_engine.proto()),
-                     fc::log_name(g_last_state, g_engine.fail()), g_engine.reached_mv(), g_engine.target_mv(),
+                     fc::log_name(g_st.last_state, g_engine.fail()), g_engine.reached_mv(), g_engine.target_mv(),
                      g_engine.vooc_tries(), failure ? K2_P(" reason=") : "", failure ? fc::name(g_engine.fail()) : "");
     }
 }
@@ -543,7 +675,11 @@ void service_hs() { g_engine.service_hs(); }
 bool paint_critical() { return g_engine.paint_critical(); }
 
 Status status() {
-    const Fail f = g_engine.fail() != Fail::None || g_engine.state() != State::Idle ? g_engine.fail() : g_refused;
+    if (g_st.exit.active() && !g_st.exit_scan) {   // the PD exit holds the trigger: it reads as negotiating
+        const auto m = power::read();
+        return {State::Negotiating, g_st.exit_proto, Fail::None, g_st.exit_mv, 0, m ? m->vbus_mv : 0};
+    }
+    const Fail f = g_engine.fail() != Fail::None || g_engine.state() != State::Idle ? g_engine.fail() : g_st.refused;
     // Always the live INA reading: the engine only tracks VBUS while it runs, so an idle status would
     // otherwise show 0 mV next to a charging phone.
     const auto m = power::read();

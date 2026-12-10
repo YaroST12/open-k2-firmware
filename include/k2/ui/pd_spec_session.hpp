@@ -200,7 +200,8 @@ private:
     void cable_real(std::uint8_t id);   // the physical cable's e-marker when one was read, else a 3 A / 20 V one, under this id
     pdspec::StartResult refuse_cable(bool detached);   // a warm START whose cable cannot be presented: refused, with a toast and the reason
     bool spoofed() const { return cable_id_ >= pdspec::kCable5A && cable_id_ <= pdspec::kCableVendor; }   // an identity this tool presented
-    void drop_cable();      // the spoof this tool armed goes off again
+    void drop_cable();      // the spoof this tool armed goes off again (a charger that read it is detached: forget_cable)
+    void forget_cable();    // the charger read the presented cable: the K2 detaches it, the gap's plain attach makes it read the K2's own
     void reattach_if_dark();   // a warm wait ended and the source it re-attached is still dark: the plain Rd attach brings it back (after the Rd-off gap)
     void dark_gap_poll(std::uint32_t now);
     // The warm START emulates a fresh plug: Warm = the Ra and the spoof armed and the Rd off for kRdOffGapMs, Check = the Rd back, the
@@ -253,6 +254,9 @@ private:
     // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.
     std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(60), cable_v_ K2_BSS_INIT(20);
     bool cable_own_ K2_BSS_ZERO;
+    bool cable_shown_ K2_BSS_ZERO;                   // present_cable armed an identity this START (Ra and spoof on)
+    bool forget_ K2_BSS_ZERO;                        // the gap_ is forget_cable's: its attach goes out on a live source too
+    std::uint32_t cable_req0_ K2_BSS_INIT(0);        // emk_spoof::requests() when the identity went on: more = the charger read it
     bool chained_ K2_BSS_ZERO;                       // the charger test's Then PD Spec started this run (status chained)
     std::uint8_t chain_pick_ K2_BSS_ZERO;            // the chained run's cable (the charger test's identity); 0 = the page's pick
     std::uint16_t chain_card_ K2_BSS_ZERO;           // the chained run's card (the charger test's): the save's target; 0 = keyed on id_

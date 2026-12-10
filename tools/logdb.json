@@ -949,6 +949,21 @@
   "952": "[EMARK] reading dropped: %s\n",
   "953": "[EMARK] kept across K2 re-attach: %u mV %u mA, %u ms\n",
   "954": "[PDSPEC] card key: settled list fp=%08x (start fp=%08x)\n",
-  "955": "[PDSPEC] K2 loop stalled %u ms (%s): %u timings suspect, not judged\n"
+  "955": "[PDSPEC] K2 loop stalled %u ms (%s): %u timings suspect, not judged\n",
+  "956": "[PDSPEC] end: no detach (inline or charger-powered), the charger keeps the presented cable until a replug\n",
+  "957": "[PDSPEC] end: charger read the presented cable, K2 detaches it for a plain re-attach\n",
+  "958": "[PDSPEC] end gap over: plain Rd attach, no Ra (VBUS %d mV)\n",
+  "959": "[FC] PD exit: the K2's own PD session, Rd off until VBUS is dark (VBUS %d mV)\n",
+  "960": "[FC] PD exit: the K2's own PD session back\n",
+  "961": "[FC] PD exit over: PD-silent Rd off, line passive\n",
+  "962": "[FC] PD exit: VBUS dark, PD-silent Rd attach\n",
+  "963": "[FC] PD exit: vSafe5V (%d mV), the handshake goes\n",
+  "964": "[FC] PD exit refused: VBUS stayed up after the K2's detach (%d mV): another source or sink feeds it\n",
+  "965": "[FC] PD exit: no vSafe5V after the PD-silent attach (%d mV)\n",
+  "966": "[FC] PD exit refused: a load or sink behind the K2\n",
+  "967": "[FC] start %s %dmV confirmed=%d -> %s (own PD session kept)\n",
+  "968": "[FC] scan start confirmed=%d -> %s (own PD session kept)\n",
+  "969": "[FC] PD exit stopped\n",
+  "970": "[FC] PD exit: the held request refused -> %s\n"
  }
 }

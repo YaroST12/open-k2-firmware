@@ -40,6 +40,8 @@ public:
     // Needs `confirmed` (the steps reach 9 V), a VBUS ceiling and >= 4 V on VBUS.
     // `allow_inline` overrides the PD-contract / load guard once for the whole scan.
     Fail start(bool confirmed, bool allow_inline = false);
+    // start()'s refusals that do not look at the line (running, no monitor, the 5 V lock, the confirm): the PD exit asks first.
+    Fail precheck(bool confirmed) const;
     void abort();      // stop now: reset to 5 V
     void poll();       // after Engine::poll()
 
