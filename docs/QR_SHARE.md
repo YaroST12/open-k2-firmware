@@ -289,7 +289,7 @@ of the matrix (checks not tied to a PDO) is the cell's own verdict.
 Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
 389 B (28 of 38 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 630 B; the
 all-wide worst 1029 B (1059 B with the provenance). A dense check costs about 11 B, so some 20 more checks take a dense run past the
-link's 659 B. One link code holds 659 B, a two-part link 1200 B (the share buffer; "Two-part link" below) and the card's section
+link's 659 B. One link code holds 659 B, a two-part link 1200 B (lent by the page arena; "Two-part link" below) and the card's section
 688 B: a run past either is written without its matrix, and past that keeps the older form there (link: version 3 below; card:
 version 6). So the Share view tries, in order: the record with its matrix in one code; in two parts; without the matrix in one code or
 two parts; version 3. An LZ4 block that saves a quarter goes first in each (`ShareRecord::begin`), so a record that packs under 659 B
@@ -346,8 +346,13 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
   left out and **long OK** shows a text view instead (what the code is, its QR version and module size, the wide-camera hint
   for a code that needs it, the keys); long OK or BACK returns to the code, any other key acts on it. The parts of a multi
   part record cycle every 1.5 s; [+] / [-] page and stop the cycling, OK holds or resumes it, BACK returns. The screen repaints
-  only when the part changes. The record lives in a static 1200 byte buffer (the most a two-part link carries; 659 B before
-  2026-12-11, +541 B .bss); each paint encodes its part in the shared scratch
+  only when the part changes. The record lives in a static 659 byte buffer (`ShareRecord::kBuffer`). A record past one code (a dense
+  PD Spec run, up to 1200 B, `ShareRecord::kLend`) is built in the last 1200 B of the page arena instead (`Ui::share_lend()`), which
+  are idle while the Share view is the top page: the PD Spec chain under it uses at most about 3 KB of the 7 KB arena (a static_assert
+  in `ui.hpp` keeps it so). A page pushed over the Share view that would reach into them is refused (the arena's limit stops short
+  of the lent bytes); the bytes, and the record with them, go back when the Share view is destroyed or its open fails, so a
+  two-part record is not kept for a later view. No .bss for the two-part link. The scratch arena could not lend them: a lease
+  ends with its call, and every paint of the view leases it. Each paint encodes its part in the shared scratch
   arena and gives it back: no heap, no page member for the encoder. The arena holds, per paint, either a link (code and temp,
   2 x 1280 B, the link text built at the front of temp and the pixel line over temp after the encode) or a K2 data frame (its
   text, code and temp, about 1.6 KB); a union of the two, 2560 B of the 2816 B arena, so bss is unchanged.
@@ -425,7 +430,7 @@ A record past one link code goes out as two links, each a whole address a phone 
 - **Size.** Each part stays QR version 20 or less, where the 14 px caption still fits under the box (version 20: 210 px box,
   15 px margin; version 21: 218 px, 11 px, `qrview::caption_fits`). Version 20 holds 858 characters; the head is 52 (the base, 2
   characters of version and kind, 2 part digits, the dot), which leaves 806 characters of base64url: 604 bytes, the 4 byte id and
-  600 bytes of slice. Two parts carry at most **1200 B** (`qrshare::link::kMaxPartsRecord`), the share buffer. Allowing version 21
+  600 bytes of slice. Two parts carry at most **1200 B** (`qrshare::link::kMaxPartsRecord`), the page arena's lent bytes. Allowing version 21
   parts would carry 1306 B but leave the parts unlabelled.
 - **Which records.** Every kind with a link form takes the rule (`link::link_parts()`: 1 when the record fits one code, 2 up to
   1200 B, else none). In practice only a PD Spec run is that large: the card (v2, at most 659 B with its Deep block), the cable (v2,
@@ -487,8 +492,8 @@ Measured (byte mode, level L; box = (modules + 8) x 2 px):
 - Which records get a link form is one rule (`qrshare::link::fits()`): the record that goes into the link (packed or not, or
   already a v2 record) must make a link of at most 929 characters, the byte-mode capacity of QR version 21 at level L (101
   modules, 2 px each on the panel, read by the main camera in the owner's scans). The base (with the `#`) is 47 characters and `<version><kind>.` 3,
-  which leaves 879 characters of base64url: at most 659 record bytes. A larger record (a dense PD Spec run, up to the 1200 byte
-  share buffer) goes out as a two-part link (above); the largest one-code link of the other kinds is the 510 byte cable record as
+  which leaves 879 characters of base64url: at most 659 record bytes. A larger record (a dense PD Spec run, up to the 1200 bytes
+  the page arena lends) goes out as a two-part link (above); the largest one-code link of the other kinds is the 510 byte cable record as
   held, 730 characters, QR version 19. (Before the
   look policy the limit was one version 11 code, 321 characters and 203 bytes: a cable with many quirk rows, a 510 byte
   record, had no link until now.) That holds for the card (as a version '2' link: 68 to 109 B for the golden and captured cards,

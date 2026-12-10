@@ -307,9 +307,9 @@ void test_the_result_goes_on_the_card() {
         agg.n = 0; agg.fails = 0;
     }
     // The fallback chain (docs/QR_SHARE.md "PD Spec record"): the record with its matrix as long as the buffer holds it, then without
-    // the matrix, then version 3. The share buffer is a two-part link's 1200 B.
+    // the matrix, then version 3. The PD Spec page builds it in the page arena's lent tail, a two-part link's 1200 B.
     {
-        CHECK_EQ(ShareRecord::kBuffer, qrshare::link::kMaxPartsRecord);
+        CHECK_EQ(ShareRecord::kLend, qrshare::link::kMaxPartsRecord);
         std::array<std::uint8_t, 1400> big{};
         specsec::rec::Index ix;
         const std::size_t plain = s.share_record(big);   // this run measured no PDO columns: an empty matrix
@@ -334,15 +334,16 @@ void test_the_result_goes_on_the_card() {
                 agg.skip = sc::Skip::None; agg.worst_failed = true;
             }
             const std::size_t n = s.share_record(big);
-            if (n > ShareRecord::kBuffer || !specsec::rec::parse(big.data(), n, ix) || ix.matrix_at == 0) { agg = saved[id]; mx = before; break; }
+            if (n > ShareRecord::kLend || !specsec::rec::parse(big.data(), n, ix) || ix.matrix_at == 0) { agg = saved[id]; mx = before; break; }
         }
         const std::size_t with = s.share_record(big);
         CHECK_COND(specsec::rec::parse(big.data(), with, ix) && ix.matrix_at != 0 && ix.matrix_at < with);
         const std::size_t without = s.share_record(std::span<std::uint8_t>(big).first(with - 1));
         CHECK_COND(without != 0 && without < with && specsec::rec::parse(big.data(), without, ix) && ix.matrix_at == 0);
-        const std::size_t wide = s.share_record(ui.share_buffer());
+        const std::size_t wide = s.share_record(ui.share_lend());
         CHECK_EQ(wide, with);
-        CHECK_COND(wide > qrshare::link::kMaxRecord && wide <= ShareRecord::kBuffer);
+        CHECK_COND(wide > qrshare::link::kMaxRecord && wide <= ShareRecord::kLend);
+        CHECK_COND(s.share_record(ui.share_buffer()) <= ShareRecord::kBuffer);   // the one-code buffer: the chain drops the matrix
         CHECK_COND(ui.open_share(qrshare::Type::PdSpec, qrshare::kSchemaPdSpec, "PD Spec", wide, g_now));
         CHECK_EQ(int(ui.share().link_parts()), ui.share().record().size() <= qrshare::link::kMaxRecord ? 1 : 2);
         std::printf("  wide run: %zu B with its matrix (%zu B without), %zu B as carried%s, %u link code(s)\n", with, without,

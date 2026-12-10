@@ -18,6 +18,7 @@
 // encodes the part, draws it and gives the arena back, so the view costs only the record buffer in RAM.
 //
 // A record past one link code (a dense PD Spec run, up to qrshare::link::kMaxPartsRecord) opens as a two-part link: two codes,
+// built in the page arena's free tail (Ui::share_lend(), ShareRecord::kLend bytes, lent until the view closes: no .bss),
 // each a whole link with its part number, captioned "Scan 1 of 2: ..." / "Scan 2 of 2: ..."; [+] / [-] page them (no cycling:
 // the phone leaves the camera to open each), OK still switches to the K2 data frames. The results page gathers the two.
 //
@@ -49,14 +50,22 @@ namespace k2 {
 // so it lives in Ui, not in the page: the one resident piece of the share feature.
 class ShareRecord {
 public:
-    // The record buffer: the largest record any opener builds (a saved cable with its quirk rows, two parts), packs (a Deep card
-    // with its block, schema v2: one code) or shows as a two-part link (a dense PD Spec run, qrshare_link kMaxPartsRecord).
-    static constexpr std::size_t kBuffer =
-        std::max({qrshare::records::kMaxEmarker, qrshare::records::kMaxCardDeepV2, qrshare::link::kMaxPartsRecord});
-    static_assert(kBuffer <= qrshare::kMaxRecord, "every record the buffer holds has its K2 data frames");
+    // The record buffer: the largest record any opener builds (a saved cable with its quirk rows, two parts) or packs (a Deep card
+    // with its block, schema v2: one code).
+    static constexpr std::size_t kBuffer = std::max(qrshare::records::kMaxEmarker, qrshare::records::kMaxCardDeepV2);
+    // A record past one code (a dense PD Spec run: a two-part link) is built in bytes lent by the page arena instead (Ui::share_lend):
+    // idle while the Share view is the top page, so the two-part link costs no .bss. The one constant of that size.
+    static constexpr std::size_t kLend = qrshare::link::kMaxPartsRecord;
+    static constexpr std::size_t kMaxBytes = std::max(kBuffer, kLend);   // the most begin() takes
+    static_assert(kMaxBytes <= qrshare::kMaxRecord, "every record the share view takes has its K2 data frames");
     static constexpr std::size_t kTitleMax = 24;
 
     std::span<std::uint8_t> buffer() { return rec_; }
+    // The record lives in `lent` (kLend bytes) until drop(): the opener builds into it, begin() packs it there.
+    void use_lent(std::span<std::uint8_t> lent) { lent_ = lent.size() == kLend ? lent.data() : nullptr; }
+    bool lent() const { return lent_ != nullptr; }
+    // Forgets a lent record (the bytes go back to the page arena): nothing to show until an opener builds one again.
+    void drop() { lent_ = nullptr; len_ = 0; parts_ = 0; }
     // The record in buffer() (`len` bytes) becomes the one shown; false when it has no part (empty or over kMaxRecord).
     // A card or cable record is re-packed to schema v2 in place (the bit-packed link form, always at most the v1 record);
     // any other record is LZ4-packed in place when that saves a quarter, as before.
@@ -68,15 +77,20 @@ public:
     std::uint8_t schema() const { return schema_; }
     bool packed() const { return packed_; }            // record() is the LZ4 block of what the opener built
     bool v2() const { return v2_; }                    // record() is the schema v2 (bit-packed) form, not the v1 record
-    std::span<const std::uint8_t> record() const { return {rec_.data(), len_}; }
+    std::span<const std::uint8_t> record() const { return {data(), len_}; }
     std::string_view title() const { return {title_buf_.data(), title_len_}; }
     unsigned parts() const { return parts_; }   // its K2 data frames
     // Its link codes: 1 (one code), 2 (a two-part link) or 0 (no link form: the K2 data frames only).
     unsigned link_parts() const { return parts_ != 0 ? qrshare::link::link_parts(type_, len_) : 0; }
 
 private:
+    std::uint8_t* data() { return lent_ ? lent_ : rec_.data(); }
+    const std::uint8_t* data() const { return lent_ ? lent_ : rec_.data(); }
+    std::size_t cap() const { return lent_ ? kLend : kBuffer; }
+
     std::size_t len_ K2_BSS_INIT(0);
     std::size_t title_len_ K2_BSS_INIT(0);
+    std::uint8_t* lent_ K2_BSS_INIT(nullptr);   // the page arena's tail while a two-part record lives there, else null (rec_)
     unsigned parts_ K2_BSS_INIT(0);
     std::array<std::uint8_t, kBuffer> rec_;
     std::array<char, kTitleMax + 1> title_buf_;
@@ -89,6 +103,11 @@ private:
 class SharePage final : public PageBase {
 public:
     SharePage(UiContext &c, ShareRecord &r) : PageBase(c, Page::Count, rail::kShare), r_(r) {}
+    // Gives a lent record's bytes back to the page arena (Ui::share_release): destroyed, not left, because both pop paths
+    // leave() the page and then replay it while it is still alive.
+    ~SharePage();
+    SharePage(const SharePage &) = delete;
+    SharePage &operator=(const SharePage &) = delete;
 
     static constexpr std::size_t kBuffer = ShareRecord::kBuffer;
     static constexpr std::size_t kTitleMax = ShareRecord::kTitleMax;

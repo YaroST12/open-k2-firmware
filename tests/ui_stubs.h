@@ -357,6 +357,7 @@ struct StubState {
     k2::pd::IqStatus twin_iq_status{};
     k2::twin_hw::Learned twin_iq_learned{};
     int twin_iq_starts = 0, twin_iq_cancels = 0;
+    bool twin_iq_busy = false;   // inline_running() reads true: the ports are busy (Ui::ports_busy)
     bool twin_iq_confirmed = false, twin_iq_save = false;
     // twin_hw::save_held: true = the K2 holds a record of the device (saved via twin_learned at once); false = asked inline.
     bool twin_held = false;

@@ -832,7 +832,7 @@ void inline_cancel() {
     g_iq_running = false;
     g_stub.twin_iq_status.phase = pd::IqPhase::Aborted;
 }
-bool inline_running() { return g_iq_learn.pending || g_iq_running; }
+bool inline_running() { return g_iq_learn.pending || g_iq_running || g_stub.twin_iq_busy; }
 const InlineLearn& inline_learn() { return g_iq_learn; }
 const pd::IqStatus& inline_status() { return g_stub.twin_iq_status; }
 void mark_interrogated() {}

@@ -11,6 +11,7 @@
 #include "k2/drivers/lcd.hpp"
 #include "k2/core/lz.hpp"
 #include "k2/core/scratch.hpp"
+#include "k2/ui/ui.hpp"
 #include "k2/ui/ui_viewport.hpp"
 
 namespace k2 {
@@ -50,7 +51,7 @@ static_assert(sizeof(PaintWork) <= scratch::kSize, "one paint fits the scratch a
 
 // begin(): the packed block of the record (lz::bound of the buffer).
 struct PackWork {
-    std::uint8_t out[lz::bound(SharePage::kBuffer)];
+    std::uint8_t out[lz::bound(ShareRecord::kMaxBytes)];
 };
 
 }  // namespace
@@ -64,13 +65,14 @@ bool ShareRecord::begin(qrshare::Type type, std::uint8_t schema, std::string_vie
     title_len_ = std::min(title.size(), kTitleMax);
     std::memcpy(title_buf_.data(), title.data(), title_len_);
     title_buf_[title_len_] = '\0';
-    len_ = len <= rec_.size() ? len : 0;
+    std::uint8_t* const rec = data();
+    len_ = len <= cap() ? len : 0;
     packed_ = false;
     v2_ = false;
     if (len_ != 0 && qrshare::records::has_v2(type)) {
         // the card and the cable re-pack to schema v2 in place, in the one share record buffer (never longer than the v1
         // record, and smaller than any LZ4 block of it): the link form comes out as the smaller code
-        const std::size_t n = qrshare::records::pack_v2(type, {rec_.data(), len_}, rec_, ext, steps_blk);
+        const std::size_t n = qrshare::records::pack_v2(type, {rec, len_}, {rec, cap()}, ext, steps_blk);
         if (n != 0) {
             len_ = n;
             schema_ = qrshare::records::kSchemaV2;
@@ -80,9 +82,9 @@ bool ShareRecord::begin(qrshare::Type type, std::uint8_t schema, std::string_vie
     if (!v2_ && len_ != 0) {   // LZ4 the record in place when that saves a quarter (the block is built in the scratch arena)
         scratch::Lease lease(K2_P("share"));
         auto &z = scratch::as<PackWork>();
-        const std::size_t n = qrshare::pack({rec_.data(), len_}, z.out);
+        const std::size_t n = qrshare::pack({rec, len_}, z.out);
         if (n != 0) {
-            std::memcpy(rec_.data(), z.out, n);
+            std::memcpy(rec, z.out, n);
             len_ = n;
             packed_ = true;
         }
@@ -91,6 +93,8 @@ bool ShareRecord::begin(qrshare::Type type, std::uint8_t schema, std::string_vie
     if (parts_ == 0) len_ = 0;
     return parts_ != 0;
 }
+
+SharePage::~SharePage() { ctx_.ui->share_release(); }
 
 void SharePage::show(unsigned index, uint32_t now_ms) {
     index_ = codes() ? index % codes() : 0;

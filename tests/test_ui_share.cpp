@@ -81,8 +81,8 @@ static std::string read_panel(const Ui& ui) {
     return r.ok ? r.text : "";
 }
 
-static void fill_record(Ui& ui, std::size_t len) {
-    auto b = ui.share_buffer();
+static void fill_record(Ui& ui, std::size_t len, std::span<std::uint8_t> b = {}) {
+    if (b.empty()) b = ui.share_buffer();
     unsigned x = 11;   // random-looking bytes: they do not pack, so the page keeps the record as built
     for (std::size_t i = 0; i < len; i++) { x = x * 1103515245u + 12345u; b[i] = static_cast<std::uint8_t>(x >> 16); }
 }
@@ -1224,9 +1224,11 @@ static void test_two_part_link(uint8_t rotation) {
             CHECK(n != lz::kError);
             raw.resize(n == lz::kError ? 0 : n);
         }
-        CHECK(raw.size() <= ShareRecord::kBuffer);
-        if (raw.size() > ShareRecord::kBuffer) return;
-        std::copy(raw.begin(), raw.end(), ui.share_buffer().begin());
+        const std::span<std::uint8_t> lent = ui.share_lend();   // as the PD Spec page builds it: in the page arena's tail
+        CHECK_EQ(lent.size(), ShareRecord::kLend);
+        CHECK(raw.size() > ShareRecord::kBuffer && raw.size() <= lent.size());
+        if (raw.size() > lent.size()) return;
+        std::copy(raw.begin(), raw.end(), lent.begin());
         const bool dump = !packed;
         char nm[4][40];   // the screens of each rotation, for the renders of the change
         for (int k = 0; k < 4; k++)
@@ -1302,12 +1304,17 @@ static void test_two_part_link(uint8_t rotation) {
         qs::Type type = qs::Type::Log;
         CHECK_EQ(int(read_record(ui, got, type)), int(raw.size()));
         CHECK(type == qs::Type::PdSpec && std::equal(raw.begin(), raw.end(), got.begin()));
+        CHECK(ui.share_rec().lent());
         ui.on_button(Button::Back, ButtonEvent::Short, 30000);
         CHECK_EQ(int(ui.menu_depth()), 0);
+        // closed: the bytes went back to the page arena, and the record with them (nothing points at them any more)
+        CHECK(!ui.share_rec().lent());
+        CHECK_EQ(int(ui.share_rec().parts()), 0);
+        CHECK(ui.share_rec().record().empty());
     }
     // The most two parts carry (incompressible, 1200 B): two version 20 codes, each with its caption. One byte more is past the
-    // share buffer, so no opener can build it.
-    fill_record(ui, lk::kMaxPartsRecord);
+    // lent bytes, so no opener can build it.
+    fill_record(ui, lk::kMaxPartsRecord, ui.share_lend());
     CHECK(ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", lk::kMaxPartsRecord, 40000));
     CHECK_EQ(int(ui.share().link_parts()), 2);
     for (unsigned i = 0; i < 2; i++) {
@@ -1318,7 +1325,19 @@ static void test_two_part_link(uint8_t rotation) {
         if (rotation == 0) std::printf("  1200 B part %u: QR version %d, box %d\n", i + 1, ui.share().version(), ui.share().plan().box);
     }
     ui.on_button(Button::Back, ButtonEvent::Short, 40100);
-    CHECK(!ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", lk::kMaxPartsRecord + 1, 40200));   // past the buffer
+    CHECK(!ui.share_lend().empty());
+    CHECK(!ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", lk::kMaxPartsRecord + 1, 40200));   // past the lent bytes
+    CHECK(!ui.share_rec().lent());   // a refused open gives them back
+    CHECK(ui.share_lend().size() == ShareRecord::kLend);
+    ui.share_release();
+    CHECK(ui.share_lend().size() == ShareRecord::kLend);   // a lend the opener did not use (it built nothing) is given back too
+    ui.share_release();
+    // a one-code record lent and shown: as before, the page shows it; the bytes go back on Back
+    fill_record(ui, 300, ui.share_lend());
+    CHECK(ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", 300, 40300));
+    CHECK_EQ(int(ui.share().link_parts()), 1);
+    ui.on_button(Button::Back, ButtonEvent::Short, 40400);
+    CHECK(!ui.share_rec().lent());
 }
 
 int main() {

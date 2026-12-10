@@ -156,6 +156,13 @@ static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, BlackBoxPage>(), "
 static_assert(kPageArenaBytes >= arena_bytes<LinesPage, QrTestPage>(), "the qrtest page fits over Lines");
 static_assert(kPageArenaBytes >= arena_bytes<SettingsPage, SharePage>(), "K2 page > share (log, boot info) fits");
 static_assert(kMaxMenuDepth == 3, "the chain lists above are at most three menus deep");
+#if K2_PDSPEC
+// The PD Spec page lends the arena's tail to its share record (Ui::share_lend): the deepest page chain under that Share view
+// stays clear of it. Pages above Share are refused while it is lent.
+static_assert(kLargestBase + arena_bytes<ConnectionPage, PdSpecPage, SharePage>() + ShareRecord::kLend <= kPageArenaBytes,
+              "the PD Spec share record fits the page arena's tail");
+static_assert(arena_bytes<ChargerTestPage, PdSpecPage, SharePage>() + ShareRecord::kLend <= kPageArenaBytes, "Then PD Spec > Share");
+#endif
 
 class Ui {
 public:
@@ -293,6 +300,13 @@ public:
     // record into share_buffer() (k2/ui/qrshare_records.hpp), then open_share() names it and pushes the share view. False
     // (nothing pushed) when the record has no part or push_menu refuses.
     std::span<std::uint8_t> share_buffer() { return share_rec_.buffer(); }
+    // A record past share_buffer() (a dense PD Spec run, up to ShareRecord::kLend: a two-part link): the page arena's last kLend
+    // bytes, lent to the share record until the Share view closes or the open fails (open_share releases then; an opener that
+    // builds nothing calls share_release()). Empty when the arena cannot lend them (the static_assert below keeps that unreachable
+    // from the PD Spec page): the opener falls back to share_buffer().
+    std::span<std::uint8_t> share_lend();
+    void share_release();
+    const ShareRecord &share_rec() const { return share_rec_; }   // host tests: the record kept between views
     // `ext`: a Deep card's block (report_card::deep, outside share_buffer()), packed into its link.
     bool open_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, uint32_t now_ms,
                     std::span<const std::uint8_t> ext = {}, std::span<const std::uint8_t> steps_blk = {});
