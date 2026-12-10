@@ -552,9 +552,14 @@ the pick that was made.
    probes run inside the PD unit, so the row is not toggleable), `USB PD`, `QC / UFCS` (QC2, QC3, QC3+, Class B, UFCS);
    the "select / clear all" row is gone); a short OK on a family toggles the whole family, a long OK
    opens its Group page (stage 1: `PD fixed`, `PPS`, or one row per algorithm; a short OK toggles a row there).
-   The result rows follow the same family order. The rows (Running grid, Results, Steps filter) come from the step list
-   alone (`result_layout::build`): the runner walks that list by index, so the list is the execution order, and a row
-   stands where the plan first runs one of its steps. No copy of the order exists: QC2 is followed by QC2 Class B, QC3
+   The Running grid follows the same family order; the finished Results (the K2's Results and saved cards, the web's card
+   and finished grid, `charger_summary.py`) read in **display order** (user, 2026-12-10): USB PD, then QC2, QC2B, QC3, QC3B,
+   QC3+, UFCS, then the vendor modes FCP, SCP, AFC, Xiaomi, the VOOC family, VIVO, then the source's facts, then the folded
+   `No reply` / `Skipped` rows (`result_layout` `display_rank`, a stable sort of the rows when `OemNotes::fold`; ctgrid.js
+   `DISPLAY_RANK` when not live). The run order is unchanged; only the drawing reorders, and the Running grid keeps the
+   plan's order so its live row never jumps. The rows (Running grid, Results, Steps filter) come from the step list
+   alone (`result_layout::build`): the runner walks that list by index, so the list is the execution order, and a Running
+   row stands where the plan first runs one of its steps. No copy of the order exists: QC2 is followed by QC2 Class B, QC3
    by QC3 Class B, a custom unit order (`charger-units`) moves the rows with it, and the Xiaomi unit is one row
    ("Xiaomi": the chain chip, then one chip per unlocked mode) at the place the planner runs it, the end of the PD unit
    (a re-plan that regrows the rows moves it with the plan). The text layouts (report card, `charger_summary.py`) separate them with

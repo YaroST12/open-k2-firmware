@@ -790,6 +790,83 @@ static void test_qc3b_class_a_card() {
     stub_cards_reset();
 }
 
+// A full Deep card (the UGREEN 65W of 2026-12-10, card 13: FCP, SCP, AFC, VOOC, VIVO, PD, PPS, AVS, Xiaomi, QC2, QC2B, QC3, QC3B, QC3+,
+// UFCS in run order) reads PD first (user, 2026-12-10): PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS, FCP, SCP, AFC, Xiaomi, the folded rows
+// last. K2_DUMP=dir: dir/k2_cards_full_deep_r<rot>_k<n>.panel (the grid scrolled n lines).
+static void test_full_deep_card_reads_pd_first() {
+    g_stub = StubState();
+    stub_cards_reset();
+    namespace ct = charger_test;
+    using A = ct::Algorithm;
+    using V = ct::Verdict;
+    const auto st = [](A a, unsigned mv, V v, ct::Reason r = ct::Reason::None, uint8_t pos = 0, uint32_t pdo = 0) {
+        ct::Step s; s.algorithm = a; s.group = ct::group(a); s.mv = uint16_t(mv); s.verdict = v; s.reason = r; s.pos = pos; s.pdo = pdo;
+        s.measured_mv = v == V::Pass ? uint16_t(mv) : 0;
+        return s;
+    };
+    constexpr uint32_t kF5 = (100u << 10) | 300u, kF9 = (180u << 10) | 300u, kF15 = (300u << 10) | 300u, kF20 = (400u << 10) | 325u;
+    constexpr uint32_t kPps11 = 0xC0000000u | (110u << 17) | (50u << 8) | 90u, kPps21 = 0xC0000000u | (210u << 17) | (50u << 8) | 60u;
+    constexpr uint32_t kAvs = 0xE0000000u | 325u;
+    const ct::Reason na = ct::Reason::NoOffer, ca = ct::Reason::ClassAOnly;
+    ct::Step mi = st(A::Pd3Fixed, 0, V::Pass);
+    mi.hunt = true; mi.reason = ct::Reason::MiChain; mi.detail = mi_unlock::kCodeFinished;
+    const std::vector<ct::Step> steps{
+        st(A::Fcp, 5000, V::Pass), st(A::Fcp, 9000, V::Pass), st(A::Fcp, 12000, V::Pass),
+        st(A::Scp, 5000, V::Pass), st(A::Scp, 10000, V::Pass), st(A::Scp, 12000, V::Pass),
+        st(A::Afc, 9000, V::Pass), st(A::Afc, 12000, V::Pass),
+        st(A::Vooc, 5000, V::Skip, ct::Reason::PdActive), st(A::Vivo, 5000, V::Skip, ct::Reason::PdActive),
+        st(A::Pd3Fixed, 5000, V::Pass, {}, 1, kF5), st(A::Pd3Fixed, 9000, V::Pass, {}, 2, kF9),
+        st(A::Pd3Fixed, 15000, V::Pass, {}, 3, kF15), st(A::Pd3Fixed, 20000, V::Pass, {}, 4, kF20),
+        st(A::Epr, 0, V::Skip, na),
+        st(A::Pps, 5000, V::Pass, {}, 5, kPps11), st(A::Pps, 11000, V::Pass, {}, 5, kPps11),
+        st(A::Pps, 5000, V::Pass, {}, 6, kPps21), st(A::Pps, 21000, V::Pass, {}, 6, kPps21),
+        st(A::SprAvs, 9000, V::Pass, {}, 7, kAvs), st(A::SprAvs, 20000, V::Pass, {}, 7, kAvs),
+        mi,
+        st(A::Qc2, 5000, V::Pass), st(A::Qc2, 9000, V::Pass), st(A::Qc2, 12000, V::Pass), st(A::Qc2ClassB, 20000, V::Skip, ca),
+        st(A::Qc3, 5000, V::Pass), st(A::Qc3, 9000, V::Pass), st(A::Qc3, 12000, V::Pass),
+        st(A::Qc3ClassB, 5000, V::Pass), st(A::Qc3ClassB, 12000, V::Pass), st(A::Qc3ClassB, 20000, V::Skip, ca),
+        st(A::Qc3Plus, 5000, V::Pass), st(A::Qc3Plus, 9000, V::Skip, ct::Reason::NoQc3Plus),
+        st(A::Ufcs, 5000, V::Pass), st(A::Ufcs, 8000, V::Pass), st(A::Ufcs, 11000, V::Pass)};
+    {   // the grid's row order, as the open card builds it
+        result_layout::CompactGrid g;
+        std::array<result_layout::CompactLine, result_layout::kMaxLines> lines;
+        const size_t n = result_layout::build_compact(g, result_layout::kGridMetrics, lines, steps, {.headers = false});
+        std::string order;
+        for (size_t i = 0; i < n; ++i) {
+            if (!lines[i].head()) continue;
+            char d[16];
+            if (!order.empty()) order += ',';
+            order += strpack::unpack(result_layout::row_label(g, lines[i].row()), d);
+        }
+        CHECK_STR(order.c_str(), "PD,QC2,QC2B,QC3,QC3B,QC3+,UFCS,FCP,SCP,AFC,Xiaomi,Skipped,No offer");
+    }
+    ct::Evidence ev;
+    rc::Card c = rc::build(steps, ev, {}, {.fp = 0x5A3C9E01, .vid = 0x2B89, .pid = 0, .pdp_w = 65},
+                           {.fw = 0x0FCB3128, .boots = 16, .uptime_s = 341}, ct::State::Done, ct::Reason::None);
+    std::strcpy(c.name, "UGREEN 65W");
+    rc::Card prev;
+    bool had = false;
+    CHECK_EQ(int(rc::hw::put(c, prev, had, {}, steps)), int(rc::Err::Ok));
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 95000;
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        Ui &ui = open_cards(t += 1000);
+        ui.set_rotation(rot, t += 50);
+        ui.tick(t += 200);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 200);
+        for (int i = 0; i < 64; ++i) ui.tick(t += 100);
+        CHECK_EQ(int(ui.cards_page()->mode()), int(CardsPage::Mode::Detail));
+        for (unsigned k = 0; dir && k < 15; k += 3) {
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_cards_full_deep_r%u_k%u.panel", dir, unsigned(rot), k);
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+            for (int j = 0; j < 3; ++j) { ui.on_button(Button::Plus, ButtonEvent::Short, t += 200); for (int i = 0; i < 8; ++i) ui.tick(t += 50); }
+        }
+        while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+    }
+    stub_cards_reset();
+}
+
 // The SCP deep sweep on a card (user 2026-12-08, Q5' b): the stored steps keep the sweep row (step format 2), so the open card's SCP
 // label wears the "S" in the sweep's tone, the level chips stay the fixed rows. K2_DUMP=dir: dir/k2_cards_scp_sweep_r<rot>.panel.
 static void test_scp_sweep_card() {
@@ -1633,6 +1710,7 @@ int main() {
     test_no_compat_stop_at_full_depth();
     test_spec_with_steps();
     test_qc3b_class_a_card();
+    test_full_deep_card_reads_pd_first();
     test_scp_sweep_card();
     test_spec_header_first_paint();
     test_tools_hub_lists_cards();
