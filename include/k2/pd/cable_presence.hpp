@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Cable presence: a bare cable whose read is shown live is checked every kPeriodMs while the Link overview or the Cable
 // place is on screen, so an unplug turns the read LAST. Pure part: the guards, the schedule and the miss debounce. The
-// glue is ConnectionPage::cable_presence(); the pulse is fusb302::presence_probe() (the pull-down probe, k2/pd/ra_probe.hpp).
+// glue is ConnectionPage::cable_presence(); the pulse is fusb302::presence_start() (the pull-down probe, k2/pd/ra_probe.hpp, stepped).
 // Orientation A (the chip's Ra on CC2) needs no pulse: the idle CC2 level alone tells. Host-tested in tests/test_cable_presence.cpp.
 #pragma once
 #include <cstdint>

@@ -494,6 +494,7 @@ void probe_set_modes(std::uint16_t m) {
 }
 
 // ---- the pull-down probe (k2/pd/ra_probe.hpp) in steps: owner Probe of the retry's lock ----
+constexpr std::uint32_t kPresenceTailMs = 80;   // the averaged CC levels (15 ms ring, refreshed ~20 ms) hold no VCONN phase after it
 // Each step is a few register reads and at most one phase change, from service() (a stepped read) or ra_probe()'s loop. The
 // lock keeps poll()/service() aside and any other chip access ends it first (put back, unclear), as the stepped scan.
 using PrOwner = EmkRetry::Owner;
@@ -528,12 +529,10 @@ void rap_phase(std::uint8_t phase, std::uint32_t now_us) {
     r.p_t0 = r.p_checked = now_us;
 }
 
-// The end: the put-back read back (twice at most) unless nothing was driven, the lock free, the alone miss's verdict.
-void rap_end(bool verify) {
-    EmkRetry& r = g_st.retry;
-    raprobe::Result& res = r.res();
-    g_st.retry_lock = emk_retry::Lock::Off;
-    for (int attempt = 0; verify && attempt < 2; attempt++) {
+// The put-back, read back (twice at most).
+void rap_verify() {
+    raprobe::Result& res = g_st.retry.res();
+    for (int attempt = 0; attempt < 2; attempt++) {
         rap_release();
         std::uint8_t b0 = 0xFF, b1 = 0xFF;
         if (rd(kSwitches0, b0) && rd(kSwitches1, b1) && b0 == res.sw0 && b1 == res.sw1 && probe_levels() == res.pc) {
@@ -541,7 +540,14 @@ void rap_end(bool verify) {
             break;
         }
     }
-    if (r.verdict) rap_verdict(raprobe::Refusal(res.refusal), res);
+}
+
+// The end: the put-back checked unless nothing was driven, the lock free, the alone miss's verdict.
+void rap_end(bool verify) {
+    EmkRetry& r = g_st.retry;
+    g_st.retry_lock = emk_retry::Lock::Off;
+    if (verify) rap_verify();
+    if (r.verdict) rap_verdict(raprobe::Refusal(r.res().refusal), r.res());
 }
 
 void rap_abort() {
@@ -562,6 +568,10 @@ void rap_service() {
     EmkRetry& r = g_st.retry;
     raprobe::Result& res = r.res();
     const std::uint32_t now = systick::micros();
+    if (r.pphase == raprobe::kPhases) {   // the presence pulse's tail: the averaged CC levels lose the VCONN phases
+        if (now - r.p_t0 >= kPresenceTailMs * 1000u) rap_end(false);
+        return;
+    }
     std::uint8_t st = 0, ia = 0;
     if (vconn_switch_on()) rd_ia(ia);   // service() reads INTERRUPTA only while attached: catch a latched VCONN trip here
     bool up = (rd(kStatus0, st) && raprobe::vbus_abort(-1, st)) || g_st.vconn_fault != pd::VconnFault::None;
@@ -603,7 +613,10 @@ void rap_service() {
         r.p_t0 = now;
     } else {
         rap_release();
-        rap_end(true);
+        if (!r.tail) { rap_end(true); return; }
+        rap_verify();
+        r.pphase = raprobe::kPhases;
+        r.p_t0 = now;
     }
 }
 
@@ -1396,8 +1409,12 @@ bool scan_launch(bool full, std::uint8_t restarts) {
 }  // namespace
 
 bool cable_scan_start(bool full) {
+    if (ra_probe_running() && !g_st.retry.verdict) {   // a presence pulse yields to Read cable (put back, its check unclear)
+        g_st.retry_lock = er::Lock::Off;
+        rap_abort();
+    }
     if (g_st.retry_lock != er::Lock::Off) {
-        if (g_st.retry.owner != Owner::Retry) return false;   // a scan or a CC cycle runs
+        if (g_st.retry.owner != Owner::Retry) return false;   // a scan, a CC cycle or a read's own probe runs
         cable_retry_stop();   // Read cable ends the Link page's retry (the blocking read did, at its first chip access)
     }
     g_st.retry.wait = false;
@@ -1632,15 +1649,16 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
 
 bool ra_probe_running() { return g_st.retry_lock != er::Lock::Off && g_st.retry.owner == Owner::Probe; }
 
-raclass::PullDown presence_probe() {
+bool presence_start() {
 #ifndef K2_HOST_PINS
-    if (crm::hclk_div() != 1) return raclass::PullDown::NotProbed;   // the low clock slows the ADC sweep the sample times assume
+    if (crm::hclk_div() != 1) return false;   // the low clock slows the ADC sweep the sample times assume
 #endif
-    raprobe::Result res;
-    if (ra_probe(raprobe::Args{}, g_st.vbus_source, res) != raprobe::Refusal::None) return raclass::PullDown::NotProbed;
-    delay_ms(80);   // the averaged CC levels (15 ms ring, refreshed ~20 ms) hold no VCONN phase; kSettleMs was ~80 real ms
-    return raclass::classify(res);
+    if (rap_begin(raprobe::Args{}, g_st.vbus_source, false) != raprobe::Refusal::None) return false;
+    g_st.retry.tail = true;
+    return true;
 }
+
+raclass::PullDown presence_verdict() { return ra_probe_running() ? raclass::PullDown::NotProbed : raclass::classify(g_st.retry.res()); }
 
 pd::Err refresh_source_caps() {
     if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only) return pd::Err::Busy;

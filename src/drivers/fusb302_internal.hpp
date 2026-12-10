@@ -208,8 +208,8 @@ struct EmkRetry {
     alignas(raprobe::Result) std::uint8_t res_raw[sizeof(raprobe::Result)]{};
     raprobe::Result& res() { return *std::launder(reinterpret_cast<raprobe::Result*>(res_raw)); }
     VbusFn vbus = nullptr;
-    std::uint8_t pphase = 0, psample = 0;
-    bool settling = false, verdict = false;
+    std::uint8_t pphase = 0, psample = 0;   // pphase raprobe::kPhases: the presence pulse's tail (nothing driven)
+    bool settling = false, verdict = false, tail = false;
     std::uint32_t p_t0 = 0, p_checked = 0;
 };
 

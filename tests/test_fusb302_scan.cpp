@@ -7408,6 +7408,51 @@ void test_stepped_read_steps_the_alone_miss_probe() {
     rp_scan_cleanup();
 }
 
+// The Link page's presence pulse steps too (it blocked ~410 ms every 3 s): the probe plus an 80 ms tail with nothing driven, the
+// verdict only at the end, no delay_ms. Read cable takes the chip from a pulse in flight (put back, the check unclear).
+void test_presence_pulse_steps() {
+    silent_cable_world(2);
+    const unsigned sw0 = g_reg[0x02], sw1 = g_reg[0x03];
+    const bool p0 = g_pin[0], p1 = g_pin[1], p2 = g_pin[2];
+    const unsigned delays = g_delay_ms_calls;
+    const std::uint32_t t0 = g_ms;
+    unsigned worst = 0;
+    CHECK_EQ(fusb302::presence_start(), true);
+    CHECK_EQ(int(fusb302::presence_verdict()), int(raclass::PullDown::NotProbed));   // nothing yet
+    for (int i = 0; i < 2000 && fusb302::ra_probe_running(); i++) {
+        g_ms++;
+        const unsigned before = chip_ops();
+        fusb302::service();
+        if (chip_ops() - before > worst) worst = chip_ops() - before;
+    }
+    CHECK_EQ(fusb302::ra_probe_running(), false);
+    CHECK_EQ(int(fusb302::presence_verdict()), int(raclass::PullDown::Cc2));
+    CHECK_EQ(g_delay_ms_calls - delays, 0u);
+    CHECK_EQ(worst <= 12u, true);
+    CHECK_EQ(g_ms - t0 >= raprobe::total_ms() + 80u && g_ms - t0 <= raprobe::total_ms() + 100u, true);
+    CHECK_EQ(int(fusb302::pull_down()), int(raclass::PullDown::NotProbed));   // quiet: the read's own fact is left alone
+    CHECK_EQ(unsigned(g_reg[0x02]), sw0);
+    CHECK_EQ(unsigned(g_reg[0x03]), sw1);
+    CHECK_EQ(g_pin[0], p0);
+    CHECK_EQ(g_pin[1], p1);
+    CHECK_EQ(g_pin[2], p2);
+    rp_scan_cleanup();
+
+    silent_cable_world(2);
+    CHECK_EQ(fusb302::presence_start(), true);
+    for (int i = 0; i < 150; i++) { g_ms++; fusb302::service(); }
+    CHECK_EQ((g_reg[0x02] & 0x30) != 0, true);                   // VCONN of the pulse
+    CHECK_EQ(fusb302::cable_scan_start(false), true);            // Read cable wins
+    CHECK_EQ(int(fusb302::presence_verdict()), int(raclass::PullDown::Unclear));
+    for (int i = 0; i < 5000 && fusb302::cable_scan_poll() == emk_scan::State::Running; i++) { g_ms++; fusb302::service(); }
+    CHECK_EQ(fusb302::cable_scan_finish(), false);
+    for (int i = 0; i < 2000 && fusb302::ra_probe_running(); i++) { g_ms++; fusb302::service(); }
+    CHECK_EQ(int(fusb302::pull_down()), int(raclass::PullDown::Cc2));
+    CHECK_EQ(unsigned(g_reg[0x02]), sw0);
+    CHECK_EQ(unsigned(g_reg[0x03]), sw1);
+    rp_scan_cleanup();
+}
+
 void test_stepped_scan_refusals_and_the_retry() {
     reset_world();
     fusb302::set_inline(true);
@@ -7814,6 +7859,7 @@ int main() {
 #endif
     test_stepped_scan_matches_the_blocking_scan();
     test_stepped_read_steps_the_alone_miss_probe();
+    test_presence_pulse_steps();
     test_stepped_scan_refusals_and_the_retry();
     test_any_other_chip_access_ends_the_stepped_scan();
     test_a_transmit_mid_read_restarts_it();

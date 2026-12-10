@@ -91,7 +91,7 @@ struct StubState {
     bool cable_tb = false;
     k2::emk_variant::Answered cable_ans{};   // what fusb302::cable_answered() returns (the Cable tab's Answered row)
     k2::raclass::PullDown pull_down = k2::raclass::PullDown::NotProbed;   // what fusb302::pull_down() returns (a silent cable's chip)
-    k2::raclass::PullDown presence = k2::raclass::PullDown::Cc1;          // what fusb302::presence_probe() returns (the cable is there)
+    k2::raclass::PullDown presence = k2::raclass::PullDown::Cc1;          // what fusb302::presence_verdict() returns (the cable is there)
     int presence_probes = 0;
     k2::emk_attached::ReadInfo cable_read{};                              // what fusb302::last_cable_read() returns
     bool retry_start_ok = true;                                           // fusb302::cable_retry_start() takes it

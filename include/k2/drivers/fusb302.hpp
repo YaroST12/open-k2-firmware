@@ -219,9 +219,12 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
 // The stepped read's alone miss runs the same probe in steps from service() (the main loop keeps turning, ~360 ms): true until its
 // verdict is in pull_down(). Any other chip access ends it first (put back, verdict unclear).
 bool ra_probe_running();
-// The cable presence pulse (k2/pd/cable_presence.hpp): ra_probe with the driver's VBUS reader, the verdict only (NotProbed on a
-// refusal, or while the idle low clock runs). Quiet, and pull_down() keeps the last read's fact. Blocks raprobe::total_ms() plus 80 ms for a clean ADC sweep.
-raclass::PullDown presence_probe();
+// The cable presence pulse (k2/pd/cable_presence.hpp): the pull-down probe with the driver's VBUS reader, stepped from service()
+// (it blocked the loop ~410 ms every 3 s), plus an 80 ms tail for a clean ADC sweep. false: refused (or the idle low clock runs),
+// nothing driven. Then ra_probe_running() until presence_verdict() holds the verdict (NotProbed while running). Quiet, and
+// pull_down() keeps the last read's fact. Read cable ends a pulse in flight (verdict unclear).
+bool presence_start();
+raclass::PullDown presence_verdict();
 bool rd_for_run_on();
 // The Wake sleeping port's idle Rd hold: the line (1 CC1, 2 CC2) the K2 presents an Rd on while it waits for a source that sleeps,
 // 0 = none. The CC levels on that line are then loaded by our Rd, not the far port's own (the crossed-CC detector stands down).
