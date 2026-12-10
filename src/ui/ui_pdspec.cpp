@@ -206,6 +206,8 @@ void PdSpecSession::present_cable(bool may_detach) {
     }
     cable_own_ = !already;
     cable_why_ = 0;
+    cable_shown_ = true;
+    cable_req0_ = emk_spoof::requests();
     fusb302::ra_run_own();   // the Ra mode survives the run's Hard Reset and re-attach (the twin does the same)
     cable_id_ = pick == sc::kPick5A ? sc::kCable5A : pick == sc::kPickEpr ? sc::kCableEpr : sc::kCableVendor;
     cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(f.max_ma / 50, 255));
@@ -218,6 +220,8 @@ void PdSpecSession::present_cable(bool may_detach) {
 // forced attach line the Ra mode set (ra_set(false) leaves it, as the charger test's end frees it too): left on CC2 a charger
 // replugged the other way round, or on another port, never attached until a reboot (hardware 2026-11-29).
 void PdSpecSession::drop_cable() {
+    const bool read = cable_shown_ && emk_spoof::requests() != cable_req0_;   // the charger asked the presented cable
+    cable_shown_ = false;
     if (spoofed()) fusb302::ra_run_release();
     if (cable_own_) {
         fusb302::ra_set(false);
@@ -225,6 +229,20 @@ void PdSpecSession::drop_cable() {
     }
     if (spoofed() && !fusb302::ra_active()) fusb302::set_force_line(0);
     cable_own_ = false;
+    if (read && !waiting_) forget_cable();
+}
+// A charger keeps the cable it read until it reads one again: after an EPR run every attach and re-read got 20 V 3.25 A and PPS 4.5 A,
+// until a detach (mixed soak 2026-12-10, UGREEN 65W). So the run's end detaches it (Ra off, path open) and the shared gap's plain attach
+// (dark_gap_poll) is its next look: the K2's own state. An inline or charger-powered K2 cannot detach (cc_detach refuses): it says so.
+void PdSpecSession::forget_cable() {
+    if (!fusb302::cc_detach()) {
+        K2LOG("[PDSPEC] end: no detach (inline or charger-powered), the charger keeps the presented cable until a replug\n");
+        return;
+    }
+    fusb302::rd_for_run_pause();
+    gap_.arm();
+    forget_ = true;
+    K2LOG("[PDSPEC] end: charger read the presented cable, K2 detaches it for a plain re-attach\n");
 }
 
 // The capture: a fresh recording, triggered at once with the step's own post window, so it freezes on its own once the window is
@@ -409,6 +427,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
         drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline;
     }
     gap_.cancel();   // a give-up's pending re-attach is over: this START owns the line
+    forget_ = false;
     if (warm) wait_.begin_gapped(now_ms, gap_); else wait_.begin(now_ms);   // (the first attach scan is due at once)
     wait_t0_ = now_ms;
     wait_woken_ = wait_hr_ = false;
@@ -483,6 +502,7 @@ void PdSpecSession::list_abort() {
 void PdSpecSession::reattach_if_dark() {
     const bool dark = wait_warm_ && !ctx_.inline_mode && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv;
     wait_warm_ = false;
+    if (forget_) return;   // drop_cable's detach owns the gap: its attach follows
     gap_.cancel();   // a retry's or a wake's gap ended with the wait
     if (dark) {
         fusb302::rd_for_run_pause();   // the Rd is off for real: the CC path opens for the gap, so the source sees the detach (not only a lost Rd)
@@ -497,10 +517,14 @@ void PdSpecSession::dark_gap_poll(std::uint32_t now) {
     if (gap_.mid(now)) K2LOG("[PDSPEC] dark gap mid: VBUS %d mV\n", int(ctx_.vbus_fast_mv));
     if (!gap_.over(now)) return;
     gap_.cancel();
-    const bool free = !ctx_.inline_mode && !fusb302::rd_for_run_on() && !fusb302::caps().valid && ctx_.vbus_fast_mv < pd::kStartVbusMv &&
+    const bool forget = forget_;
+    forget_ = false;
+    // The forget gap's attach goes out on a source still up too: it is what makes the charger read the cable again.
+    const bool free = !ctx_.inline_mode && !fusb302::rd_for_run_on() && !fusb302::caps().valid && (forget || ctx_.vbus_fast_mv < pd::kStartVbusMv) &&
                       !ctx_.ui->charger_test_busy() && !ctx_.ui->pdstress_active();
     if (!free) return;
-    K2LOG("[PDSPEC] source left dark: plain Rd attach (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
+    if (forget) K2LOG("[PDSPEC] end gap over: plain Rd attach, no Ra (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
+    else K2LOG("[PDSPEC] source left dark: plain Rd attach (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
     fusb302::unit_attach(false);
 }
 
@@ -719,6 +743,7 @@ void PdSpecSession::wait_give_up_up() {
     fusb302::set_run_owner(false);
     fusb302::ra_set(false);
     drop_cable();
+    if (forget_) return;   // the charger read the cable: drop_cable's detach and plain re-attach stand in for the kept Rd
     if (!fusb302::rd_for_run_on()) fusb302::rd_for_run(true);
     const bool asked = !fusb302::caps().valid && fusb302::get_source_caps();
     K2LOG("[PDSPEC] give up: source up, Rd kept%s\n", asked ? K2_P(", Get_Source_Cap") : "");
@@ -740,6 +765,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
     pool_ = pool;
     gap_.cancel();
+    forget_ = false;
     present_cable(false);
     engine_.emplace(static_cast<sc::Env&>(*this));
     save_ = Save::None;

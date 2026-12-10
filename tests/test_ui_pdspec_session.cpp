@@ -640,6 +640,74 @@ void test_warm_start_gap_fallback_hard_reset() {
     }
 }
 
+// A charger that read the presented cable keeps it until it reads the cable again (mixed soak 2026-12-10: UGREEN 65W kept 20 V 3.25 A and
+// PPS 4.5 A after an EPR run, through every later attach and re-read). Every end of a run whose cable was read detaches the charger, and
+// the plain attach after the shared gap is its next look: no Ra, no spoof. A source that never asked the cable is left as it is.
+void test_end_forgets_the_presented_cable() {
+    for (const int end : {0, 1}) {   // the run cancelled, the run done (a wait that ends after the read: test_wait_start_holds_after_the_caps)
+        warm_fixture();
+        g_stub.needs_gap = true; g_stub.clock = &g_now;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        const std::uint32_t asked0 = g_stub.spoof_requests;
+        run(ui, k2::pd::kRdOffGapMs + 40);
+        CHECK_EQ(g_stub.spoof_requests, asked0 + 1);   // the charger read the EPR identity
+        run(ui, 4000);
+        CHECK_EQ(s.running(), true);
+        if (end == 0) s.cancel();
+        finish(ui);
+        CHECK_EQ(s.running(), false);
+        CHECK_EQ(g_stub.cc_detaches, 1);   // the K2's own detach: the charger loses the presented cable
+        CHECK_EQ(g_stub.ra_on, false);
+        CHECK_EQ(emk_spoof::active(), false);
+        CHECK_EQ(g_stub.rd_run, false);
+        const int attaches = g_stub.unit_attaches;
+        run(ui, k2::pd::kRdOffGapMs + 100);
+        CHECK_EQ(g_stub.unit_attaches, attaches + 1);   // then a plain attach (no Ra): the charger reads the K2's own state
+        CHECK_EQ(g_stub.legacy_attach, false);
+        CHECK_EQ(g_stub.rd_run, true);
+        CHECK_EQ(g_stub.ra_on, false);
+        CHECK_EQ(g_stub.spoof_requests, asked0 + 1);   // nothing presented it again
+        CHECK_EQ(ui.pdspec_active(), false);
+        run(ui, 3000);
+        CHECK_EQ(g_stub.unit_attaches, attaches + 1);   // once
+    }
+    {   // the cable was never read (no ask, no Hard Reset ask): nothing to forget, no detach at the end
+        warm_fixture();
+        g_stub.needs_gap = true; g_stub.clock = &g_now;
+        g_stub.no_ask = true;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, k2::pd::kRdOffGapMs + 12000);
+        s.cancel();
+        finish(ui);
+        CHECK_EQ(blob_cable(s), sc::kCableRefused);
+        CHECK_EQ(g_stub.cc_detaches, 0);
+    }
+    {   // an inline K2 never detaches on its own: the run ends without the re-attach
+        warm_fixture();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, 4000);
+        CHECK_EQ(s.running(), true);
+        g_stub.inl = true; g_stub.link_inline = true; g_stub.pm.current_ma = 500;   // a live sink: the link latches it, the run ends
+        run(ui, 2000);
+        CHECK_EQ(ui.link().inline_mode(), true);
+        s.cancel();
+        finish(ui);
+        CHECK_EQ(s.running(), false);
+        CHECK_EQ(g_stub.cc_detaches, 0);
+        run(ui, k2::pd::kRdOffGapMs + 100);
+        CHECK_EQ(g_stub.unit_attaches, 0);
+    }
+}
+
 // BACK inside the gap: the Ra and the spoof go, the Rd stays off until the shared gap has run again and then a plain Rd (what `pd attach`
 // presents) is the source's way back: it is never left dark.
 void test_warm_start_back_inside_the_gap() {
@@ -1377,6 +1445,7 @@ void test_wait_start_holds_after_the_caps() {
     CHECK_EQ(g_stub.run_owner, false);
     CHECK_EQ(g_stub.ra_on, false);
     CHECK_EQ(emk_spoof::active(), false);
+    CHECK_EQ(g_stub.cc_detaches, 1);   // the charger read the EPR cable in the wait: it is detached to forget it
     run(ui2, 500);
     CHECK_EQ(s2.running(), false);
     // again, and Start anyway: the run goes on from the held caps
@@ -1406,6 +1475,7 @@ int main() {
     test_warm_start_real_rd_off_gap();
     test_warm_start_gap_fallback_hard_reset();
     test_warm_start_back_inside_the_gap();
+    test_end_forgets_the_presented_cable();
     test_warm_start_presents_the_cable();
     test_warm_wait_abort_gives_back();
     test_warm_start_without_a_spoof_is_unchanged();

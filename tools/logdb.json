@@ -949,6 +949,9 @@
   "952": "[EMARK] reading dropped: %s\n",
   "953": "[EMARK] kept across K2 re-attach: %u mV %u mA, %u ms\n",
   "954": "[PDSPEC] card key: settled list fp=%08x (start fp=%08x)\n",
-  "955": "[PDSPEC] K2 loop stalled %u ms (%s): %u timings suspect, not judged\n"
+  "955": "[PDSPEC] K2 loop stalled %u ms (%s): %u timings suspect, not judged\n",
+  "956": "[PDSPEC] end: no detach (inline or charger-powered), the charger keeps the presented cable until a replug\n",
+  "957": "[PDSPEC] end: charger read the presented cable, K2 detaches it for a plain re-attach\n",
+  "958": "[PDSPEC] end gap over: plain Rd attach, no Ra (VBUS %d mV)\n"
  }
 }
