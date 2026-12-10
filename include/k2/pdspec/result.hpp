@@ -107,9 +107,9 @@ using CheckKey = const char*;
 // A check has two more names. The wire id is its Check value (the kDefs index): appended in order, never reused or
 // reordered, so every record carries cells by id. The key (docs/PD_SPEC_CHECK.md) is a family letter and a number spaced by 10 (T10, P35
 // slots in between later); a released key is never renamed or reused, and the display order follows it (kKeyFamilies, then the number).
-// Families: C offers and power, T fixed-level timing, F fixed levels, P PPS, A AVS, E EPR AVS, R resets / detach / timeouts, X protocol
-// answers. The P, A and E numbers name the same measurement (P10 / A10 / E10 the level's accuracy).
-inline constexpr char kKeyFamilies[] = "CTFPAERX";   // k2-plain: a char table indexed by family, never printed whole
+// Families: C offers and power, T fixed-level timing, F fixed levels, P PPS, A AVS, E EPR AVS, R resets and detach, K keep-alive
+// timeouts, X protocol answers. The P, A and E numbers name the same measurement (P10 / A10 / E10 the level's accuracy).
+inline constexpr char kKeyFamilies[] = "CTFPAERKX";   // k2-plain: a char table indexed by family, never printed whole
 inline constexpr std::size_t kKeyFamilyCount = sizeof(kKeyFamilies) - 1;
 
 // The result matrix (record.hpp): a check measured per level has a row with a cell per PDO / APDO column 1..11 of the kinds it takes; the
@@ -142,15 +142,15 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'P', 30, kColPps, K2_P("pps_monotonic"), K2_P("PPS monotonic"), Kind::Min, Unit::Mv, 3},
     {'P', 10, kColPps, K2_P("pps_accuracy"), K2_P("PPS accuracy"), Kind::Range, Unit::Mv, 2},
     {'P', 70, kColPps, K2_P("pps_settle"), K2_P("PPS settle"), Kind::Max, Unit::Us, 1, true},          // 20 mV steps: under the meter's resolution, unverified
-    {'R', 80, kColRun, K2_P("pps_keepalive"), K2_P("PPS timeout"), Kind::Range, Unit::Ms, 5},
-    {'R', 90, kColRun, K2_P("epr_keepalive"), K2_P("EPR timeout"), Kind::Range, Unit::Ms, 5},
-    {'R', 10, kColRun, K2_P("hr_safe0v"), K2_P("HR to 0 V"), Kind::Max, Unit::Ms, 5},
-    {'R', 20, kColRun, K2_P("hr_recover"), K2_P("HR off time"), Kind::Range, Unit::Ms, 3},
-    {'R', 30, kColRun, K2_P("hr_turn_on"), K2_P("HR turn-on"), Kind::Max, Unit::Ms, 3},
-    {'R', 40, kColRun, K2_P("hr_caps"), K2_P("HR caps"), Kind::Max, Unit::Ms, 2},
-    {'R', 50, kColRun, K2_P("detach_safe0v"), K2_P("Detach to 0 V"), Kind::Max, Unit::Ms, 5},         // tSRCDisconnect + tVBUSOFF
-    {'R', 60, kColRun, K2_P("reattach"), K2_P("Re-attach"), Kind::Max, Unit::Ms, 10},                 // Rd back -> vSafe5V: tCCDebounce + tBulkDischarge + tVBUSON
-    {'R', 5, kColRun, K2_P("source_reset"), K2_P("Source reset"), Kind::Max, Unit::Count, 20},
+    {'K', 10, kColPps, K2_P("pps_keepalive"), K2_P("PPS timeout"), Kind::Range, Unit::Ms, 5},
+    {'K', 20, kColFix, K2_P("epr_keepalive"), K2_P("EPR timeout"), Kind::Range, Unit::Ms, 5},
+    {'R', 20, kColRun, K2_P("hr_safe0v"), K2_P("HR to 0 V"), Kind::Max, Unit::Ms, 5},
+    {'R', 30, kColRun, K2_P("hr_recover"), K2_P("HR off time"), Kind::Range, Unit::Ms, 3},
+    {'R', 40, kColRun, K2_P("hr_turn_on"), K2_P("HR turn-on"), Kind::Max, Unit::Ms, 3},
+    {'R', 50, kColRun, K2_P("hr_caps"), K2_P("HR caps"), Kind::Max, Unit::Ms, 2},
+    {'R', 60, kColRun, K2_P("detach_safe0v"), K2_P("Detach to 0 V"), Kind::Max, Unit::Ms, 5},         // tSRCDisconnect + tVBUSOFF
+    {'R', 70, kColRun, K2_P("reattach"), K2_P("Re-attach"), Kind::Max, Unit::Ms, 10},                 // Rd back -> vSafe5V: tCCDebounce + tBulkDischarge + tVBUSON
+    {'R', 10, kColRun, K2_P("source_reset"), K2_P("Source reset"), Kind::Max, Unit::Count, 20},
     {'P', 50, kColPps, K2_P("pps_band"), K2_P("PPS in band"), Kind::Max, Unit::Us, 2},
     {'P', 60, kColPps, K2_P("pps_ps_rdy"), K2_P("PPS PS_RDY"), Kind::Max, Unit::Us, 2},
     {'P', 80, kColPps, K2_P("pps_overshoot"), K2_P("PPS overshoot"), Kind::Range, Unit::Mv, 3},
@@ -163,7 +163,7 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'A', 60, kColAvs, K2_P("avs_ps_rdy"), K2_P("AVS PS_RDY"), Kind::Max, Unit::Us, 2},
     {'A', 80, kColAvs, K2_P("avs_overshoot"), K2_P("AVS overshoot"), Kind::Range, Unit::Mv, 3},
     {'A', 90, kColAvs, K2_P("avs_transient"), K2_P("AVS transient"), Kind::Max, Unit::Us, 2},
-    {'R', 70, kColRun, K2_P("reattach_caps"), K2_P("Reattach caps"), Kind::Max, Unit::Ms, 2},
+    {'R', 80, kColRun, K2_P("reattach_caps"), K2_P("Reattach caps"), Kind::Max, Unit::Ms, 2},
     {'P', 40, kColPps, K2_P("pps_track"), K2_P("PPS tracking"), Kind::Max, Unit::Mv, 2},   // value = how far the offset grew over the step, limit min(step + 50, 150) mV
     {'A', 40, kColAvs, K2_P("avs_track"), K2_P("AVS tracking"), Kind::Max, Unit::Mv, 2},
     {'C', 10, kColRun, K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note, lo = header_claim, b = Revision

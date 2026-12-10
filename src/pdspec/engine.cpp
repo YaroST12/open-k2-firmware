@@ -211,8 +211,9 @@ void Engine::begin_order(std::uint32_t now) {
 void Engine::meas(Check c, const Meas& m) {
     if (fam_ == Family::Pps && w_ < L_.n_prog && win_epr(prog())) c = eavs_of(c);   // an EPR AVS window files under its own checks
     const bool bad = agg_[static_cast<std::size_t>(c)].add(def(c).kind, m);
-    // The matrix files a step's measurements under the level asked for (a fixed step: its target PDO; a programmable move: its APDO).
-    if (fam_ == Family::Transitions || fam_ == Family::Pps) mx_.add(c, tgt_pos_, bad);
+    // The matrix files a step's measurements under the level asked for (a fixed step: its target PDO; a programmable move: its APDO; a
+    // keep-alive wait: the level it waits at).
+    if (fam_ == Family::Transitions || fam_ == Family::Pps || fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive) mx_.add(c, tgt_pos_, bad);
 #if K2_SPECROWS
     if (const std::uint8_t b = tr_bit(c)) {
         cur_.seen = static_cast<std::uint8_t>(cur_.seen | b);

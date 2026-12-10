@@ -2454,15 +2454,15 @@ var K2Proto = (function () {
     ["pps_monotonic", "PPS monotonic", "min", "mv", 3, "P30", 2],
     ["pps_accuracy", "PPS accuracy", "range", "mv", 2, "P10", 2],
     ["pps_settle", "PPS settle", "max", "us", 1, "P70", 2, true],
-    ["pps_keepalive", "PPS timeout", "range", "ms", 5, "R80", 0],
-    ["epr_keepalive", "EPR timeout", "range", "ms", 5, "R90", 0],
-    ["hr_safe0v", "HR to 0 V", "max", "ms", 5, "R10", 0],
-    ["hr_recover", "HR off time", "range", "ms", 3, "R20", 0],
-    ["hr_turn_on", "HR turn-on", "max", "ms", 3, "R30", 0],
-    ["hr_caps", "HR caps", "max", "ms", 2, "R40", 0],
-    ["detach_safe0v", "Detach to 0 V", "max", "ms", 5, "R50", 0],
-    ["reattach", "Re-attach", "max", "ms", 10, "R60", 0],
-    ["source_reset", "Source reset", "max", "count", 20, "R05", 0],
+    ["pps_keepalive", "PPS timeout", "range", "ms", 5, "K10", 2],
+    ["epr_keepalive", "EPR timeout", "range", "ms", 5, "K20", 1],
+    ["hr_safe0v", "HR to 0 V", "max", "ms", 5, "R20", 0],
+    ["hr_recover", "HR off time", "range", "ms", 3, "R30", 0],
+    ["hr_turn_on", "HR turn-on", "max", "ms", 3, "R40", 0],
+    ["hr_caps", "HR caps", "max", "ms", 2, "R50", 0],
+    ["detach_safe0v", "Detach to 0 V", "max", "ms", 5, "R60", 0],
+    ["reattach", "Re-attach", "max", "ms", 10, "R70", 0],
+    ["source_reset", "Source reset", "max", "count", 20, "R10", 0],
     ["pps_band", "PPS in band", "max", "us", 2, "P50", 2],
     ["pps_ps_rdy", "PPS PS_RDY", "max", "us", 2, "P60", 2],
     ["pps_overshoot", "PPS overshoot", "range", "mv", 3, "P80", 2],
@@ -2475,7 +2475,7 @@ var K2Proto = (function () {
     ["avs_ps_rdy", "AVS PS_RDY", "max", "us", 2, "A60", 4],
     ["avs_overshoot", "AVS overshoot", "range", "mv", 3, "A80", 4],
     ["avs_transient", "AVS transient", "max", "us", 2, "A90", 4],
-    ["reattach_caps", "Reattach caps", "max", "ms", 2, "R70", 0],
+    ["reattach_caps", "Reattach caps", "max", "ms", 2, "R80", 0],
     ["pps_track", "PPS tracking", "max", "mv", 2, "P40", 2],
     ["avs_track", "AVS tracking", "max", "mv", 2, "A40", 4],
     ["pdo_order", "PDO order", "max", "count", 3, "C10", 0],
@@ -2494,8 +2494,8 @@ var K2Proto = (function () {
     ["avs_stable", "AVS stable", "max", "mv", 3, "A20", 4],
     ["eavs_stable", "EAVS stable", "max", "mv", 3, "E20", 8]
   ].map(function (r, i) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], ref: r[5], fam: r[5][0], cols: r[6], id: i, inferred: !!r[7] }; });
-  var PDSPEC_KEY_FAMILIES = "CTFPAERX";   // result.hpp kKeyFamilies: the display order of the families
-  var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and timeouts", "X": "Protocol answers"};
+  var PDSPEC_KEY_FAMILIES = "CTFPAERKX";   // result.hpp kKeyFamilies: the display order of the families
+  var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"};
   var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_stable", "pps_monotonic", "pps_track", "pps_band", "pps_ps_rdy", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_stable", "avs_monotonic", "avs_track", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_stable", "eavs_monotonic", "eavs_track", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
   // From tools/pdspec_limits.tsv (spec_record.hpp kCommonLimits): the limits a version 7 record names by index (k = 1..3),
   // [lo, hi] in the cell's units.

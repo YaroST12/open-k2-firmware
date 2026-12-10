@@ -351,8 +351,8 @@ test("pdspec: a PSC3 blob carries the families, cable, revision, notes and one s
   assert.deepEqual(r.meta, { families: 0x9FFF, families_text: "all", cable: 4, cable_ma: 5000, cable_mv: 50000, cable_text: "EPR 50V 5A (5 A, 50 V)",
                              revision: 0x32, revision_text: "3.2", notes: 2 });
   assert.deepEqual(r.checks[47].key, "eavs_track");
-  assert.equal(r.groups.length, 8);   // one per key family
-  assert.deepEqual(r.groups.map((g) => g.group), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and timeouts", "Protocol answers"]);
+  assert.equal(r.groups.length, 9);   // one per key family
+  assert.deepEqual(r.groups.map((g) => g.group), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and detach", "Timeouts", "Protocol answers"]);
   // the fixture marks accept_time (T) a pass, ps_rdy_time (T) a fail, pps_settle (P) unverified; the rest skip
   const [caps, fixed, , pps] = r.groups;
   assert.deepEqual([caps.pass, caps.fail, caps.skip, caps.notes, caps.worst], [0, 0, 5, 0, null]);

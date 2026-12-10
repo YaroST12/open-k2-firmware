@@ -51,7 +51,7 @@ STATES = ["idle", "running", "finished"]          # PdSpecSession::State (the st
 CAPS_FAMS = [("r20", "Caps R2.0"), ("r30", "Caps R3.0"), ("r31", "Caps R3.1"), ("r32", "Caps R3.2"), ("r33", "Caps R3.3")]
 # The key families' names (result.hpp kKeyFamilies: the letter of a check's key), in display order.
 KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS",
-                    "R": "Resets and timeouts", "X": "Protocol answers"}
+                    "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"}
 HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}

@@ -130,8 +130,8 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   // the revision claim first (no Revision answer: the header claims R3.0), then the caps family (C) split by revision, then the other
   // key families in key order
   assert.deepEqual(v.badges.map((b) => b.label), ["Claims R3.1 (EPR; header says R3.0)", "Caps order", "Caps R2.0", "Caps R3.0", "Caps R3.1", "Caps R3.2", "Caps R3.3",
-    "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and timeouts", "Protocol answers"]);
-  assert.deepEqual(v.badges.map((b) => b.tone), ["fail", "pass", "fail", "pass", "pass", "partial", "pass", "fail", "pass", "fail", "fail", "skip", "fail", "pass"]);
+    "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and detach", "Timeouts", "Protocol answers"]);
+  assert.deepEqual(v.badges.map((b) => b.tone), ["fail", "pass", "fail", "pass", "pass", "partial", "pass", "fail", "pass", "fail", "fail", "skip", "fail", "pass", "pass"]);
   assert.equal(v.badges[0].status, "1 of R3.1's rules missed, first: Fixed per PDP: needs ?A");
   assert.match(v.badges[7].status, /^3 pass, 1 fail, 1 skipped\. Worst: Rise time, 7\.0 ms$/);
   // the made-up order fail (no finding bits) reads pass at today's rule tables; "needs #" is an R2.0 rule, a fail at the header's R3.0
@@ -145,7 +145,7 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   assert.equal(v.sections[1].title, "Caps by PD revision");
   assert.equal(v.sections[1].groups.length, 6);
   // one section per key family, its checks in key order and titled by key (a 48-cell record: the stable cells pending, still listed)
-  assert.deepEqual(v.sections.slice(2).map((s) => s.groups.length), [5, 5, 4, 9, 8, 8, 10, 2]);
+  assert.deepEqual(v.sections.slice(2).map((s) => s.groups.length), [5, 5, 4, 9, 8, 8, 8, 2, 2]);
   assert.deepEqual(v.sections[3].groups.map((g) => g.title), ["T10 Accept", "T20 PS_RDY time", "T30 VBUS start", "T40 Rise time", "T50 Fall time"]);
   const rows = (title) => Object.fromEntries(v.sections.flatMap((s) => s.groups).find((g) => g.title === title || g.title.slice(4) === title).rows.map((x) => [x.label, x.value]));
   const acc = rows("PPS accuracy");

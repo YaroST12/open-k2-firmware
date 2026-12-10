@@ -165,7 +165,11 @@ void keys_are_released() {
     CHECK_COND(key(Check::AcceptTime) == "T10");
     CHECK_COND(key(Check::PdoOrder) == "C10");
     CHECK_COND(key(Check::PpsStable) == "P20" && key(Check::AvsStable) == "A20" && key(Check::EAvsStable) == "E20");
-    CHECK_COND(key(Check::SourceReset) == "R05" && key(Check::EprKeepAlive) == "R90");
+    CHECK_COND(key(Check::SourceReset) == "R10" && key(Check::ReattachCaps) == "R80");
+    CHECK_COND(key(Check::PpsKeepAlive) == "K10" && key(Check::EprKeepAlive) == "K20");
+    // the keep-alive waits file under the level they wait at: the PPS APDO, the EPR fixed PDO
+    CHECK_EQ(def(Check::PpsKeepAlive).cols, kColPps);
+    CHECK_EQ(def(Check::EprKeepAlive).cols, kColFix);
     CHECK_COND(key(Check::PpsStatus) == "X10" && key(Check::PpsStatusTime) == "X20");
     CHECK_COND(kByKey[0] == Check::PdoOrder && kByKey[kChecks - 1] == Check::PpsStatusTime);
     // P / A / E share their numbers: the same measurement of each kind

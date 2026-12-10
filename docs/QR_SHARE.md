@@ -287,8 +287,8 @@ cell of an id it does not know (its bytes are self-delimiting) but stops reading
 of the matrix (checks not tied to a PDO) is the cell's own verdict.
 
 Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
-389 B (28 of 38 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 629 B; the
-all-wide worst 1027 B (1057 B with the provenance). The link holds 659 B and the card's section 688 B: a run past either is written
+390 B (28 of 38 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 631 B; the
+all-wide worst 1030 B (1060 B with the provenance). The link holds 659 B and the card's section 688 B: a run past either is written
 without its matrix, and past that keeps the older form there (link: version 3 below; card: version 6).
 
 The common-limit table (`kCommonLimits`, `tools/pdspec_limits.tsv`) is append-only per check, and each check's matrix columns (`cols`

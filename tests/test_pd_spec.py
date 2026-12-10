@@ -177,7 +177,7 @@ class Tables(unittest.TestCase):
         # the keys (released names: a rename fails here) and the wire ids
         refs = {c["key"]: c["ref"] for c in t["checks"]}
         self.assertEqual((refs["accept_time"], refs["pdo_order"], refs["pps_stable"], refs["source_reset"], refs["pps_status"]),
-                         ("T10", "C10", "P20", "R05", "X10"))
+                         ("T10", "C10", "P20", "R10", "X10"))
         self.assertEqual([c["id"] for c in t["checks"]], list(range(51)))
         self.assertEqual(t["by_key"][:2] + t["by_key"][-2:], ["pdo_order", "pdp_fixed", "pps_status", "pps_status_time"])
 
@@ -410,11 +410,11 @@ class Decode(unittest.TestCase):
 
     def test_group_summary_per_family(self):
         g = {x["group"]: x for x in self.r["groups"]}
-        self.assertEqual(list(g), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and timeouts", "Protocol answers"])
-        self.assertEqual([x["fam"] for x in self.r["groups"]], list("CTFPAERX"))   # one per key family, in key order
+        self.assertEqual(list(g), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and detach", "Timeouts", "Protocol answers"])
+        self.assertEqual([x["fam"] for x in self.r["groups"]], list("CTFPAERKX"))   # one per key family, in key order
         self.assertEqual((g["Offers and power"]["fail"], g["Offers and power"]["unverified"], g["Offers and power"]["penalty"]), (0, 2, 0))   # the AVS per PDP rule, R3.1 heard
         self.assertEqual(g["Fixed levels"]["worst"]["key"], "ps_rdy_early")
-        self.assertEqual(g["Resets and timeouts"]["worst"]["key"], "hr_recover")
+        self.assertEqual(g["Resets and detach"]["worst"]["key"], "hr_recover")
         self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
         self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 51)
         self.assertIn("  Offers and power pass 0  fail 0", pb.render_text(self.r))

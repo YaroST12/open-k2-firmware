@@ -2290,17 +2290,29 @@
      "fail": 2,
      "fails_total": 79,
      "fam": "R",
-     "group": "Resets and timeouts",
+     "group": "Resets and detach",
      "notes": 0,
-     "pass": 6,
+     "pass": 5,
      "penalty": 195,
-     "skip": 2,
+     "skip": 1,
      "unverified": 0,
      "worst": {
       "key": "hr_recover",
       "label": "HR off time",
       "text": "245 ms"
      }
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "fam": "K",
+     "group": "Timeouts",
+     "notes": 0,
+     "pass": 1,
+     "penalty": 0,
+     "skip": 1,
+     "unverified": 0,
+     "worst": null
     },
     {
      "fail": 0,
@@ -3529,17 +3541,29 @@
      "fail": 2,
      "fails_total": 79,
      "fam": "R",
-     "group": "Resets and timeouts",
+     "group": "Resets and detach",
      "notes": 0,
-     "pass": 6,
+     "pass": 5,
      "penalty": 195,
-     "skip": 2,
+     "skip": 1,
      "unverified": 0,
      "worst": {
       "key": "hr_recover",
       "label": "HR off time",
       "text": "245 ms"
      }
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "fam": "K",
+     "group": "Timeouts",
+     "notes": 0,
+     "pass": 1,
+     "penalty": 0,
+     "skip": 1,
+     "unverified": 0,
+     "worst": null
     },
     {
      "fail": 0,
@@ -4760,17 +4784,29 @@
      "fail": 1,
      "fails_total": 2,
      "fam": "R",
-     "group": "Resets and timeouts",
+     "group": "Resets and detach",
      "notes": 0,
-     "pass": 5,
+     "pass": 4,
      "penalty": 6,
-     "skip": 4,
+     "skip": 3,
      "unverified": 0,
      "worst": {
       "key": "hr_turn_on",
       "label": "HR turn-on",
       "text": "2016 ms"
      }
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "fam": "K",
+     "group": "Timeouts",
+     "notes": 0,
+     "pass": 1,
+     "penalty": 0,
+     "skip": 1,
+     "unverified": 0,
+     "worst": null
     },
     {
      "fail": 1,
@@ -6003,17 +6039,29 @@
      "fail": 2,
      "fails_total": 79,
      "fam": "R",
-     "group": "Resets and timeouts",
+     "group": "Resets and detach",
      "notes": 0,
-     "pass": 6,
+     "pass": 5,
      "penalty": 195,
-     "skip": 2,
+     "skip": 1,
      "unverified": 0,
      "worst": {
       "key": "hr_recover",
       "label": "HR off time",
       "text": "245 ms"
      }
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "fam": "K",
+     "group": "Timeouts",
+     "notes": 0,
+     "pass": 1,
+     "penalty": 0,
+     "skip": 1,
+     "unverified": 0,
+     "worst": null
     },
     {
      "fail": 0,
@@ -7234,9 +7282,21 @@
      "fail": 0,
      "fails_total": 0,
      "fam": "R",
-     "group": "Resets and timeouts",
+     "group": "Resets and detach",
      "notes": 0,
-     "pass": 10,
+     "pass": 8,
+     "penalty": 0,
+     "skip": 0,
+     "unverified": 0,
+     "worst": null
+    },
+    {
+     "fail": 0,
+     "fails_total": 0,
+     "fam": "K",
+     "group": "Timeouts",
+     "notes": 0,
+     "pass": 2,
      "penalty": 0,
      "skip": 0,
      "unverified": 0,
@@ -7400,6 +7460,19 @@
       null,
       null
      ],
+     "epr_keepalive": [
+      "na",
+      "na",
+      "na",
+      "na",
+      null,
+      null,
+      null,
+      "pass",
+      null,
+      null,
+      null
+     ],
      "fall_time": [
       "fail",
       "fail",
@@ -7445,6 +7518,19 @@
       null,
       null,
       "fail",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+     ],
+     "pps_keepalive": [
+      null,
+      null,
+      null,
+      null,
+      "pass",
       null,
       null,
       null,

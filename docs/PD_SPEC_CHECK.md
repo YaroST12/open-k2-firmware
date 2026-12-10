@@ -53,18 +53,21 @@ out reads "not selected"; every family ends back at a 5 V contract.
 
 Each check has a key and a wire id (`kDefs` in `result.hpp`, the one table the web and the host tools are generated from:
 `make web-sync`, `tools/pdspec_blob.py`). The key is a family letter and a number spaced by 10, so a new check slots in between
-(`P35`): C offers and power, T fixed-level timing, F fixed levels, P PPS, A AVS, E EPR AVS, R resets, detach and timeouts, X protocol
+(`P35`): C offers and power, T fixed-level timing, F fixed levels, P PPS, A AVS, E EPR AVS, R resets and detach, K keep-alive timeouts, X protocol
 answers. P, A and E share their numbers (P10, A10 and E10 are the level's accuracy). A released key is never renamed or reused;
 the display order follows the key (families in the order above, then the number). The wire id is the check's place in `kDefs`
 (the `Check` enum): appended, never reused or reordered; a record carries its cells by id.
 
 ### Result matrix
 
-Besides one verdict per check, the engine keeps a verdict per (check, level): `pdspec::Matrix` in `result.hpp`, 152 B of RAM. Its
-rows are the per-level checks (`cols` in `kDefs`: the T, F, P, A, E and X families, 36 today); its columns are PDO / APDO 1..11, each of
-the kind the list offered there (fixed, PPS, AVS; an AVS APDO from position 8 on is EPR AVS). A fixed step is filed under its target
-PDO, a programmable move under its APDO; `accept_time` takes both. A cell reads pass, fail, skip (a refused level, a family cut or not
-selected) or n/a (nothing measured there). The run checks (C and R) are not tied to a PDO: their column is the check's own verdict.
+Besides one verdict per check, the engine keeps a verdict per (check, level): `pdspec::Matrix` in `result.hpp`, 160 B of RAM. Its
+rows are the per-level checks (`cols` in `kDefs`: the T, F, P, A, E, K and X families, 38 today); its columns are PDO / APDO 1..11, each
+of the kind the list offered there (fixed, PPS, AVS; an AVS APDO from position 8 on is EPR AVS). A fixed step is filed under its target
+PDO, a programmable move under its APDO, a keep-alive wait under the level it waits at (K10 the PPS APDO, K20 the EPR fixed PDO);
+`accept_time` takes both fixed and programmable. A cell reads pass, fail, skip (a refused level, a family cut or not selected) or n/a
+(nothing measured there). The run checks (C and R) are not tied to a PDO: their column is the check's own verdict. Decided by the user
+on 2026-12-10: the target PDO for a fixed step, keep-alives at their level, the K family, and record version 7 for both the QR and the
+stored form (the QR numbering skips 4-6; readers keep QR 1-3 and stored 1-6).
 The version 7 record (`docs/QR_SHARE.md` "PD Spec record") carries the matrix, 2 bits per cell. The results page (`/r/`) and the
 dashboard draw it at the top of a run, rows in key order; a cell opens its check with the run's worst value, limit and fails, and a
 compare of two runs marks the cells that differ.
@@ -109,16 +112,16 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | P70 | `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
 | P80, A80, E80 | `pps_overshoot`, `avs_overshoot`, `eavs_overshoot` | the peak (up) or the dip (down) after the Accept | inside vPpsNew widened by vPpsValid (100 mV) / vAvsNew widened by vAvsValid (500 mV), on the side the move goes to |
 | P90, A90, E90 | `pps_transient`, `avs_transient`, `eavs_transient` | after VBUS first entered the band: the longest stretch it left it again | tPpsTransient 150 ms (load under 60 mA, which no load is) / tAvsTransient 5 ms |
-| R05 | `source_reset` | Hard Resets from the source that were not due | 0 |
-| R10 | `hr_safe0v` | the K2's Hard Reset to VBUS under vSafe0V (0.8 V) | tPSHardReset + tSafe0V: 685 ms (derived) |
-| R20 | `hr_recover` | VBUS off time | tSrcRecover, 660 to 1000 ms (1085 to 1425 ms when the reset leaves EPR mode) |
-| R30 | `hr_turn_on` | VBUS back to vSafe5V (4.75 V) | tSrcTurnOn, 275 ms |
-| R40 | `hr_caps` | vSafe5V to the first Source_Capabilities | tFirstSourceCap, 250 ms |
-| R50 | `detach_safe0v` | Rd away to VBUS under vSafe0V | tSRCDisconnect (20 ms) + tVBUSOFF (650 ms) = 670 ms (Type-C, derived) |
-| R60 | `reattach` | Rd back to VBUS at vSafe5V | tCCDebounce max (200 ms) + tBulkDischarge (275 ms from a contract at or under 21 V, 700 ms above) + tVBUSON (275 ms) (Type-C, derived) |
-| R70 | `reattach_caps` | vSafe5V after the re-attach to the first Source_Capabilities | tFirstSourceCap, 250 ms |
-| R80 | `pps_keepalive` | the last PPS Request's TX start (the Accept's time less the Request-to-Accept span; the specification starts at that Request's GoodCRC, under 1 ms later) to the source's Hard Reset | tPPSTimeout, 12 to 15 s; no Hard Reset by 20 s fails ("not seen") |
-| R90 | `epr_keepalive` | the last EPR_KeepAlive to the source's Hard Reset | tSourceEPRKeepAlive, 750 to 1000 ms; no Hard Reset by 3 s fails |
+| R10 | `source_reset` | Hard Resets from the source that were not due | 0 |
+| R20 | `hr_safe0v` | the K2's Hard Reset to VBUS under vSafe0V (0.8 V) | tPSHardReset + tSafe0V: 685 ms (derived) |
+| R30 | `hr_recover` | VBUS off time | tSrcRecover, 660 to 1000 ms (1085 to 1425 ms when the reset leaves EPR mode) |
+| R40 | `hr_turn_on` | VBUS back to vSafe5V (4.75 V) | tSrcTurnOn, 275 ms |
+| R50 | `hr_caps` | vSafe5V to the first Source_Capabilities | tFirstSourceCap, 250 ms |
+| R60 | `detach_safe0v` | Rd away to VBUS under vSafe0V | tSRCDisconnect (20 ms) + tVBUSOFF (650 ms) = 670 ms (Type-C, derived) |
+| R70 | `reattach` | Rd back to VBUS at vSafe5V | tCCDebounce max (200 ms) + tBulkDischarge (275 ms from a contract at or under 21 V, 700 ms above) + tVBUSON (275 ms) (Type-C, derived) |
+| R80 | `reattach_caps` | vSafe5V after the re-attach to the first Source_Capabilities | tFirstSourceCap, 250 ms |
+| K10 | `pps_keepalive` | the last PPS Request's TX start (the Accept's time less the Request-to-Accept span; the specification starts at that Request's GoodCRC, under 1 ms later) to the source's Hard Reset | tPPSTimeout, 12 to 15 s; no Hard Reset by 20 s fails ("not seen") |
+| K20 | `epr_keepalive` | the last EPR_KeepAlive to the source's Hard Reset | tSourceEPRKeepAlive, 750 to 1000 ms; no Hard Reset by 3 s fails |
 | X10 | `pps_status` | each Get_PPS_Status answer (PPS passes only, never during the PPS timeout check): fault bits | 0. Output Voltage within +-3 % of the requested level (rounded to 20 mV) or 0xFFFF; Output Current 0..3 (no load, 50 mA units) or 0xFF; Real Time Flags bit 0 = 0, OMF = 0, bits 7..4 = 0 (PTF may read 0 or 1). Not_Supported and no answer are faults (Get_PPS_Status is required of a PPS source) |
 | X20 | `pps_status_time` | Get_PPS_Status TX start to the PPS_Status | tReceiverResponse (15 ms) + 2 ms on the wire, as `accept_time` |
 
