@@ -574,6 +574,15 @@ class RecordV7(unittest.TestCase):
         m = sum(1 for line in (FIXTURES / "tool_v7_gold.tsv").read_text().splitlines() if line.startswith("M "))
         self.assertEqual(m, sum(1 for row in d["matrix"]["rows"].values() for x in row if x not in (None, "na")))
 
+    def test_v7_reads_past_a_newer_check(self):
+        # tool_v7_unknown.hex (tests/test_spec_record.cpp): a record with a check id this table lacks (its cell and matrix row), then
+        # the same record without it. Both decode alike.
+        newer, plain = [bytes.fromhex(x) for x in (FIXTURES / "tool_v7_unknown.hex").read_text().split()]
+        a, b = pb.decode_tool_record(newer), pb.decode_tool_record(plain)
+        self.assertEqual(a["checks"], b["checks"])
+        self.assertEqual(a["matrix"], b["matrix"])
+        self.assertEqual(a["matrix"]["rows"]["accuracy"][1], "fail")
+
     def test_v7_refuses_a_cut_record(self):
         rec = bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip())
         for n in (12, 30, len(rec) // 2, len(rec) - 1):

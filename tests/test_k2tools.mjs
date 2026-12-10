@@ -525,6 +525,15 @@ test("pdspec: the version 7 record decodes like the C++ reader and the host", { 
   assert.throws(() => P.decodePdSpecRecord(rec.slice(0, rec.length - 1)), /cut short|past/);
   assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([...rec, 0])), /past its cells/);
 });
+// tests/fixtures/pdspec/tool_v7_unknown.hex (tests/test_spec_record.cpp): a record with a check id this table lacks, then the same
+// record without it. The reader keeps the known cells and matrix and reads past the rest.
+test("pdspec: a version 7 record with a newer check decodes like one without it", () => {
+  const [newer, plain] = readFileSync(path.join(here, "fixtures/pdspec/tool_v7_unknown.hex"), "utf8").trim().split("\n")
+    .map((h) => P.decodePdSpecRecord(Uint8Array.from(Buffer.from(h, "hex"))));
+  assert.deepEqual(newer.checks, plain.checks);
+  assert.deepEqual(newer.matrix, plain.matrix);
+  assert.equal(newer.matrix.rows.accuracy[1], "fail");
+});
 test("pdspec: a ver 3 QR record carries the true fail counts (a check at 624 fails, not 255)", () => {
   const got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(qrFix.pdspec_v3, "hex")));
   assert.equal(got.version, 3);

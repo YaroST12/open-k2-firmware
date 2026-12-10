@@ -42,6 +42,9 @@ static_assert(sc::kCols * 2 <= 8 * kKindBytes);
 // The limits a check is usually judged against: a cell whose (lo, hi) equal one of its check's entries
 // carries the entry's index (1..3) instead of the two numbers. The writer picks an index only on an exact match, so a limit outside the
 // table still rides whole. tools/pdspec_limits.tsv is this table for the host decoders (tests/test_spec_record.cpp writes and checks it).
+// Append-only per check, like the ids: stored cards and shared links hold the index, so a released entry never changes. When a figure
+// moves, keep its old entry as literal numbers and append the new one (the test fails on a changed line). kDefs cols is frozen alike:
+// the matrix row widths follow it.
 struct CommonLimit {
     sc::Check check;
     std::int16_t lo, hi;   // quantize_limit of the engine's figures: the cell's own units

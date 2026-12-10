@@ -120,7 +120,7 @@ inline constexpr std::uint8_t kColRun = 0, kColFix = 1, kColPps = 2, kColAvs = 4
 struct CheckDef {
     char fam;                             // the key's family letter (kKeyFamilies)
     std::uint8_t num;                     // the key's number (10, 20, ..., at most 99: three characters)
-    std::uint8_t cols;                    // the matrix columns it takes (kCol*; kColRun = none: a run check)
+    std::uint8_t cols;                    // the matrix columns it takes (kCol*; kColRun = none: a run check); frozen once released: v7 row widths
     [[no_unique_address]] CheckKey key;   // report / JSON name, "accept_time" (host builds only)
     const char* label;      // on the K2 (<= 13 characters, the result grid's cell)
     Kind kind;

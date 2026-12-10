@@ -11,6 +11,7 @@
 
 #include "k2/chargertest/spec_record.hpp"
 #include "k2/chargertest/spec_tool.hpp"
+#include "k2/ui/qrshare_link.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -192,13 +193,14 @@ void sizes() {
         const Check c = Check(id);
         const unsigned k = rec::common_limit(c, 1) ? 1 : 0;
         const rec::CommonLimit* l = k ? rec::common_limit(c, 1) : nullptr;
-        dense.c[id] = judged(sc::Verdict::Pass, 1000, l ? l->lo : -1000, l ? l->hi : 1000, 40, 0x15, 90);
+        dense.c[id] = judged(sc::Verdict::Fail, 1000, l ? l->lo : -1000, l ? l->hi : 1000, 2000, 0x15, 90);   // n and fails 2 B each
+        dense.fails[id] = 200;
         for (std::size_t col = 0; col < sc::kCols; ++col)
             if (mx.has(c, col)) mx.add(c, std::uint8_t(col + 1), false);
     }
     const auto d = write_v({}, dense, &mx);
     std::printf("  v7 dense: %zu B (head %zu, matrix %zu)\n", d.size(), rec::kCellsAt, d.size() - [&] { rec::Index x; rec::parse(d.data(), d.size(), x); return x.matrix_at; }());
-    CHECK_COND(d.size() <= 659);   // qrshare_link kMaxRecord
+    CHECK_COND(d.size() <= k2::qrshare::link::kMaxRecord);   // one link code
 
     Cells worst;
     sc::Matrix wm;
@@ -259,6 +261,58 @@ void real_run_size() {
 
 // The common limits as the host decoders read them (tools/pdspec_limits.tsv): key, name, index, lo and hi in the cell's
 // units (open = 32767). K2_WRITE_LIMITS=1 rewrites it.
+// A newer writer's check (id 51, past this table): its present bit, its cell before the matrix and its matrix row at the end. This
+// reader keeps every known cell and matrix cell and reads past the rest. tests/fixtures/pdspec/tool_v7_unknown.hex holds both
+// records (this one, then the plain one) for the Python and JS readers (K2_WRITE_V7_UNKNOWN=1 rewrites it).
+void unknown_ids() {
+    static_assert(sc::kChecks <= 51, "id 51 is known now: pick a higher one");
+    Cells cs;
+    sc::Matrix mx = list_matrix();
+    cs.c[std::size_t(Check::AcceptTime)] = judged(sc::Verdict::Pass, 52, 0, 170, 14);
+    cs.c[std::size_t(Check::Accuracy)] = judged(sc::Verdict::Fail, -40, -25, 25, 4, 1, 2);
+    cs.fails[std::size_t(Check::Accuracy)] = 1;
+    cs.c[std::size_t(Check::HrRecover)] = judged(sc::Verdict::Pass, 700, 660, 1000, 1);
+    for (std::size_t c = 0; c < 4; ++c) mx.add(Check::Accuracy, std::uint8_t(c + 1), c == 1);
+    mx.add(Check::AcceptTime, 1, false); mx.add(Check::AcceptTime, 5, false);
+    rec::Head h;
+    h.end = End::Done; h.families = sc::kFamAll; h.rev = 0x32;
+    const auto w = write_v(h, cs, &mx);
+    rec::Index x;
+    CHECK_COND(rec::parse(w.data(), w.size(), x) && x.matrix_at);
+    std::vector<std::uint8_t> u(w.begin(), w.begin() + std::ptrdiff_t(x.matrix_at));
+    u[rec::kHead + 1 + 51 / 8] |= std::uint8_t(1u << (51 % 8));
+    for (const std::uint8_t b : {std::uint8_t(0x01), std::uint8_t(0x00), std::uint8_t(0x41), std::uint8_t(0x04)}) u.push_back(b);   // pass, 0 fails, value 2, limit 1
+    u.insert(u.end(), w.begin() + std::ptrdiff_t(x.matrix_at), w.end());
+    u.push_back(0x05);   // its matrix row
+    rec::Index y;
+    CHECK_COND(rec::parse(u.data(), u.size(), y));
+    for (std::size_t id = 0; id < sc::kChecks; ++id) {
+        std::uint16_t fa = 0, fb = 0;
+        const Cell a = rec::cell(w.data(), w.size(), id, &fa), b = rec::cell(u.data(), u.size(), id, &fb);
+        CHECK_EQ(a.code, b.code); CHECK_EQ(a.value, b.value); CHECK_EQ(a.lo, b.lo); CHECK_EQ(a.hi, b.hi); CHECK_EQ(a.n, b.n); CHECK_EQ(fa, fb);
+        for (std::size_t col = 0; col < sc::kCols; ++col)
+            CHECK_EQ(int(rec::matrix_at(w.data(), w.size(), id, col)), int(rec::matrix_at(u.data(), u.size(), id, col)));
+    }
+    CHECK_EQ(int(rec::matrix_at(u.data(), u.size(), std::size_t(Check::Accuracy), 1)), int(sc::Mx::Fail));
+    std::string out;
+    for (const std::vector<std::uint8_t>* v : {static_cast<const std::vector<std::uint8_t>*>(&u), &w}) {
+        for (const std::uint8_t b : *v) { char t[3]; std::snprintf(t, sizeof t, "%02x", b); out += t; }
+        out += '\n';
+    }
+    const char* path = "tests/fixtures/pdspec/tool_v7_unknown.hex";
+    if (std::getenv("K2_WRITE_V7_UNKNOWN")) {
+        if (FILE* f = std::fopen(path, "wb")) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); }
+        return;
+    }
+    std::string have;
+    if (FILE* f = std::fopen(path, "rb")) {
+        char buf[512];
+        for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) have.append(buf, n);
+        std::fclose(f);
+    }
+    CHECK_COND(have == out);
+}
+
 void limit_table_fixture() {
     std::string out = "# key\tname\tk\tlo\thi (cell units; written by tests/test_spec_record.cpp)\n";
     for (std::size_t id = 0; id < sc::kChecks; ++id) {
@@ -272,17 +326,30 @@ void limit_table_fixture() {
         }
     }
     const char* path = "tools/pdspec_limits.tsv";
-    if (std::getenv("K2_WRITE_LIMITS")) {
-        if (FILE* f = std::fopen(path, "wb")) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); }
-        return;
-    }
     std::string have;
     if (FILE* f = std::fopen(path, "rb")) {
         char buf[512];
         for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) have.append(buf, n);
         std::fclose(f);
     }
-    CHECK_COND(have == out);   // a limit moved: rewrite the fixture (K2_WRITE_LIMITS=1); the Python and JS decoders read it
+    // Append-only: every released (key, k) line is still in the table, unchanged. A moved figure keeps its old entry as literal numbers
+    // and appends the new one; only then K2_WRITE_LIMITS=1 rewrites the fixture (the Python and JS decoders read it).
+    std::size_t kept = 0, released = 0;
+    for (std::size_t a = have.find('\n'); a != std::string::npos && a + 1 < have.size();) {
+        const std::size_t b = have.find('\n', a + 1);
+        const std::string line = have.substr(a + 1, b == std::string::npos ? std::string::npos : b - a);
+        ++released;
+        if (out.find(line) != std::string::npos) ++kept;
+        else std::printf("  released limit changed: %s", line.c_str());
+        a = b;
+    }
+    CHECK_EQ(kept, released);
+    if (std::getenv("K2_WRITE_LIMITS")) {
+        if (kept == released)
+            if (FILE* f = std::fopen(path, "wb")) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); }
+        return;
+    }
+    CHECK_COND(have == out);   // a new entry: rewrite the fixture (K2_WRITE_LIMITS=1)
 }
 
 int main() {
@@ -291,6 +358,7 @@ int main() {
     refusals();
     sizes();
     real_run_size();
+    unknown_ids();
     limit_table_fixture();
     return test_report("test_spec_record");
 }

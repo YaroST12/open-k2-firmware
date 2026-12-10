@@ -2799,6 +2799,16 @@ void v7_record_of_a_run() {
     CHECK_COND(n > 0);
     specsec::rec::Index ix;
     CHECK_COND(specsec::rec::parse(w.data(), n, ix));
+    {   // one byte short for the matrix: the same record without it, not a fallback to an older version
+        std::array<std::uint8_t, specsec::kToolWireBytes> s{};
+        const std::size_t m = specsec::rec_from_engine(e, specsec::End::Done, 0, false, meta, {}, std::span<std::uint8_t>(s.data(), n - 1));
+        specsec::rec::Index sx;
+        CHECK_COND(m == ix.matrix_at && specsec::rec::parse(s.data(), m, sx));
+        CHECK_EQ(sx.flags & specsec::rec::kFlagMatrix, 0);
+        CHECK_EQ(sx.matrix_at, 0u);
+        CHECK_COND(std::equal(s.begin() + std::ptrdiff_t(sx.cells_at), s.begin() + std::ptrdiff_t(m), w.begin() + std::ptrdiff_t(ix.cells_at)));
+        CHECK_EQ(specsec::rec_from_engine(e, specsec::End::Done, 0, false, meta, {}, std::span<std::uint8_t>(s.data(), m - 1)), 0u);
+    }
     std::string hex, tsv = "# written by tests/test_pdspec_engine.cpp v7_record_of_a_run\n";
     char line[128];
     for (std::size_t i = 0; i < n; ++i) { std::snprintf(line, sizeof line, "%02x", w[i]); hex += line; }

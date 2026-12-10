@@ -287,9 +287,12 @@ cell of an id it does not know (its bytes are self-delimiting) but stops reading
 of the matrix (checks not tied to a PDO) is the cell's own verdict.
 
 Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
-389 B (28 of 38 limits by index); a dense run with every check measured, two-byte values and an 11-PDO matrix 527 B; the all-wide worst
-1027 B (1057 B with the provenance). The link holds 659 B and the card's section 688 B: a run past either keeps the older form there
-(link: version 3 below; card: version 6, no matrix).
+389 B (28 of 38 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 629 B; the
+all-wide worst 1027 B (1057 B with the provenance). The link holds 659 B and the card's section 688 B: a run past either is written
+without its matrix, and past that keeps the older form there (link: version 3 below; card: version 6).
+
+The common-limit table (`kCommonLimits`, `tools/pdspec_limits.tsv`) is append-only per check, and each check's matrix columns (`cols`
+in `kDefs`) are frozen once released: stored and shared records hold the index and the row widths.
 
 **Versions 1-3**
 
@@ -305,7 +308,8 @@ a link form (kind `s` / `S`, below): the Share view opens it as one code, a phon
 switches to this data frame (what `tools/k2_qr.py` imports). `tools/k2_qr.py decode` prints the verdicts, the worst values, the
 per-family summary and the cable and revision (`tools/pdspec_blob.py decode_tool_record`, which also returns the version 7 matrix; the web twin is
 `decodePdSpecRecord` in `tools/web/k2proto.js`, held against the same golden bytes: `tests/fixtures/qrshare.tsv` rows `pdspec`,
-`pdspec_v1`, `pdspec_v3`, and `tests/fixtures/pdspec/tool_v7_gold.hex` with the cells the C++ reader got back, `tool_v7_gold.tsv`).
+`pdspec_v1`, `pdspec_v3`, `pdspec_v7`, and `tests/fixtures/pdspec/tool_v7_gold.hex` with the cells the C++ reader got back, `tool_v7_gold.tsv`;
+`tool_v7_unknown.hex`: a record with a check id the readers do not know).
 
 ## Measured capacity per part
 

@@ -325,6 +325,27 @@ static std::vector<uint8_t> spec_wire(unsigned p, unsigned f, unsigned s, unsign
     return {w.begin(), w.begin() + std::ptrdiff_t(n0)};
 }
 
+// The same run as a version 7 section (what the K2 stores now): cells by id, no matrix.
+static std::vector<uint8_t> spec_wire_v7(unsigned p, unsigned f, unsigned s, unsigned fail_count = 1) {
+    const std::vector<uint8_t> v6 = spec_wire(p, f, s, fail_count);
+    struct Ctx { const std::vector<uint8_t> *w; } ctx{&v6};
+    const auto cell = [](const void *c, std::size_t id) {
+        const std::vector<uint8_t> &w = *static_cast<const Ctx *>(c)->w;
+        const std::size_t i = specsec::tool_index(sc::Check(id));
+        return i < specsec::kToolCells ? specsec::get_cell(w.data(), w.size(), i) : specsec::Cell{};
+    };
+    const auto fails = [](const void *c, std::size_t id) {
+        const std::vector<uint8_t> &w = *static_cast<const Ctx *>(c)->w;
+        const std::size_t i = specsec::tool_index(sc::Check(id));
+        return i < specsec::kToolCells ? std::uint16_t(specsec::get_fails(w.data(), w.size(), i)) : std::uint16_t(0);
+    };
+    specsec::rec::Head h;
+    h.end = specsec::End::Done; h.families = sc::kFamAll;
+    specsec::ToolWire w{};
+    const std::size_t n = specsec::rec::write(h, cell, fails, &ctx, nullptr, {}, w);
+    return {w.begin(), w.begin() + std::ptrdiff_t(n)};
+}
+
 // The PD SPEC section's seen line: the saved run's repeat count and the age of the last repeat (no clock: this boot's uptime, else boots).
 static void test_seen_text() {
     StrBuf<32> s;
@@ -384,6 +405,61 @@ static void test_spec_text() {
     CHECK_EQ(cards_spec_unverified(uw.data(), un), 1u);
     cards_tail_icons(rc::Card{}, uw.data(), un, ic);
     CHECK_EQ(int(ic[1]), int(V::Partial));
+}
+
+// A version 7 section reads on the Cards page as the same run stored as version 6: counts, icons, claim, every Results row's text and
+// the walk through the section.
+static void test_spec_v7_section() {
+    for (const auto &pfs : {std::array<unsigned, 4>{30, 2, 5, 1}, {41, 0, 0, 1}, {10, 1, 0, 1234}, {0, 0, 0, 1}}) {
+        const auto a = spec_wire(pfs[0], pfs[1], pfs[2], pfs[3]), b = spec_wire_v7(pfs[0], pfs[1], pfs[2], pfs[3]);
+        CHECK_EQ(specsec::wire_version(b.data(), b.size()), unsigned(specsec::rec::kVer));
+        CHECK_COND(specsec::wire_valid(b.data(), b.size()));
+        unsigned na[3], nb[3];
+        cards_spec_counts(a.data(), a.size(), na);
+        cards_spec_counts(b.data(), b.size(), nb);
+        for (int k = 0; k < 3; ++k) CHECK_EQ(na[k], nb[k]);
+        CHECK_EQ(cards_spec_unverified(a.data(), a.size()), cards_spec_unverified(b.data(), b.size()));
+        std::uint8_t ia[2], ib[2];
+        cards_tail_icons(rc::Card{}, a.data(), a.size(), ia);
+        cards_tail_icons(rc::Card{}, b.data(), b.size(), ib);
+        CHECK_EQ(int(ia[1]), int(ib[1]));
+        const sc::Claim ca = specsec::claim_of(a.data(), a.size()), cb = specsec::claim_of(b.data(), b.size());
+        CHECK_EQ(int(ca.code), int(cb.code));
+        CHECK_EQ(int(ca.from), int(cb.from));
+        specsec::ToolResult ra, rb;
+        CHECK_COND(specsec::from_wire(a.data(), a.size(), ra) && specsec::from_wire(b.data(), b.size(), rb));
+        CHECK_EQ(int(ra.end), int(rb.end));
+        for (int row = 0; row < int(specsec::kToolCells); ++row) {
+            const int t = k2::spectext::view_tool(row);
+            StrBuf<32> ta, tb;
+            kit::ResultRowSpec oa, ob;
+            k2::spectext::tool_row(row, specsec::get_cell(a.data(), a.size(), std::size_t(t)), false, ta, oa, specsec::get_fails(a.data(), a.size(), std::size_t(t)));
+            k2::spectext::tool_row(row, specsec::get_cell(b.data(), b.size(), std::size_t(t)), false, tb, ob, specsec::get_fails(b.data(), b.size(), std::size_t(t)));
+            for (std::size_t k = 0; k < std::size(oa.cells); ++k) CHECK_STR(std::string(oa.cells[k].label).c_str(), std::string(ob.cells[k].label).c_str());
+        }
+    }
+    // the page: a card whose only section is a version 7 one opens on it and walks every row to Compat
+    g_stub = StubState();
+    stub_cards_reset();
+    rc::Card seed{};
+    seed.id = {0x44444444, 0x0B05, 0x9ABC};
+    seed.num_pdos = 3;
+    CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire_v7(30, 2, 5))), int(rc::Err::Ok));
+    Ui &ui = open_cards(60000);
+    CardsPage &p = *ui.cards_page();
+    CHECK_EQ(p.count(), 1);
+    ui.tick(60200);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 60400);
+    ui.tick(60450);
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+    for (int i = 0; i < int(specsec::kToolCells) + 5; i++) {
+        ui.on_button(Button::Plus, ButtonEvent::Short, 60600 + i * 10);
+        ui.tick(60605 + i * 10);
+        if (p.mode() != CardsPage::Mode::Spec) break;
+        CHECK_EQ(p.row(), i + 1 < int(specsec::kToolCells) ? i + 1 : int(specsec::kToolCells) - 1);
+    }
+    CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Compat));
+    stub_cards_reset();
 }
 
 // A section from a check that failed over 255 times shows the true count; a v2 section shows the byte it has.
@@ -1682,6 +1758,7 @@ int main() {
     test_spec_text();
     test_page();
     test_spec_true_count();
+    test_spec_v7_section();
     test_spec_section_page();
     test_no_compat_stop_at_full_depth();
     test_spec_with_steps();
