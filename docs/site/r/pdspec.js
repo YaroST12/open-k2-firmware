@@ -102,8 +102,9 @@ var K2PdSpec = (function () {
     if (m.notes) run.push(row("Caps notes", m.notes));
     run.push(row("Record", "version " + d.version));
     var sections = [{title: "The run", groups: [{title: "What was checked", tone: "", rows: run}], empty: ""}];
-    var by = {}, at = 0;
+    var by = {}, fam = {};
     d.checks.forEach(function (c) { by[c.key] = c; });
+    P.PDSPEC_CHECKS.forEach(function (x) { fam[x.key] = x.fam; });
     if (d.caps_families) {
       sections.push({title: "Caps by PD revision", empty: "", groups: d.caps_families.map(function (f) {
         var rows = [row("Result", famCounts(f), famTone(f))];
@@ -111,17 +112,16 @@ var K2PdSpec = (function () {
         return {title: f.name, tone: famTone(f), rows: rows};
       })});
     }
-    P.PDSPEC_TOOL_SIZES.forEach(function (size, gi) {
-      var g = d.groups[gi], cells = P.PDSPEC_TOOL_ORDER.slice(at, at + size).map(function (k) { return by[k]; });
-      at += size;
+    d.groups.forEach(function (g) {   // by key family, each in key order
+      var cells = P.PDSPEC_BY_KEY.filter(function (k) { return fam[k] === g.fam && by[k]; }).map(function (k) { return by[k]; });
       sections.push({title: g.group + " (" + counts(g) + ")", empty: "",
-        groups: cells.map(function (c) { return {title: c.label, tone: checkTone(c, P), rows: checkRows(c, P)}; })});
+        groups: cells.map(function (c) { return {title: P.pdSpecRef(c.key) + " " + c.label, tone: checkTone(c, P), rows: checkRows(c, P)}; })});
     });
     var tiles = [];
     if (d.claim) tiles.push(tile(d.claim.head, d.claim.body, d.claim.verdict, GLYPH[d.claim.verdict], WORD[d.claim.verdict]));
     d.groups.forEach(function (g, gi) {
       var tone = groupTone(g);
-      if (gi === 0 && d.caps_families) {   // the caps cells by the revision their rule comes from, not one tile: which revision fits the charger
+      if (g.fam === "C" && d.caps_families) {   // the caps cells by the revision their rule comes from, not one tile: which revision fits the charger
         d.caps_families.forEach(function (f) {
           var ft = famTone(f);
           tiles.push(tile(f.name, famCounts(f) + (f.worst ? ". Worst: " + f.worst.label + ", " + f.worst.text : ""), ft, GLYPH[ft], WORD[ft]));

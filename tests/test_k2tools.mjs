@@ -351,10 +351,10 @@ test("pdspec: a PSC3 blob carries the families, cable, revision, notes and one s
   assert.deepEqual(r.meta, { families: 0x9FFF, families_text: "all", cable: 4, cable_ma: 5000, cable_mv: 50000, cable_text: "EPR 50V 5A (5 A, 50 V)",
                              revision: 0x32, revision_text: "3.2", notes: 2 });
   assert.deepEqual(r.checks[47].key, "eavs_track");
-  assert.equal(r.groups.length, 8);
-  assert.deepEqual(r.groups.map((g) => g.group), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]);
-  // the fixture marks accept_time (Fixed) a pass, ps_rdy_time (Fixed) a fail, pps_settle (PPS) unverified; the rest skip
-  const [caps, fixed, pps] = r.groups;
+  assert.equal(r.groups.length, 9);   // one per key family
+  assert.deepEqual(r.groups.map((g) => g.group), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and detach", "Timeouts", "Protocol answers"]);
+  // the fixture marks accept_time (T) a pass, ps_rdy_time (T) a fail, pps_settle (P) unverified; the rest skip
+  const [caps, fixed, , pps] = r.groups;
   assert.deepEqual([caps.pass, caps.fail, caps.skip, caps.notes, caps.worst], [0, 0, 5, 0, null]);
   assert.deepEqual([fixed.pass, fixed.fail, fixed.penalty, fixed.fails_total, fixed.worst.key], [1, 1, 2, 1, "ps_rdy_time"]);
   assert.equal(pps.unverified, 1);
@@ -497,6 +497,43 @@ for (const name of ["pdspec", "pdspec_v1", "pdspec_v3"]) {
     assert.equal(got.checks.length, 51);
   });
 }
+// The version 7 record of an engine run (tests/fixtures/pdspec/tool_v7_gold.hex and .tsv, written by tests/test_pdspec_engine.cpp):
+// the cells and matrix cells the C++ reader got back, here and in the host decoder.
+test("pdspec: the version 7 record decodes like the C++ reader and the host", { skip: !havePy }, () => {
+  const hex = readFileSync(path.join(here, "fixtures/pdspec/tool_v7_gold.hex"), "utf8").trim();
+  const got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(hex, "hex")));
+  const py = spawnSync("python3", ["-I", "-c",
+    "import sys, json; sys.path.insert(0, sys.argv[1]); import pdspec_blob as p; print(json.dumps(p.decode_tool_record(bytes.fromhex(sys.argv[2]))))",
+    path.join(here, "../tools"), hex], { encoding: "utf8" });
+  assert.equal(py.status, 0, py.stderr);
+  const want = JSON.parse(py.stdout);
+  assert.deepEqual([got.version, got.seq, got.end, got.unconfirmed], [7, 7, want.end, want.unconfirmed]);
+  assert.deepEqual(got.meta, want.meta);
+  assert.deepEqual(got.tally, want.tally);
+  const pick = (c) => ({ key: c.key, verdict: c.verdict, skip: c.skip, n: c.n, fails: c.fails, worst: c.worst, lo: c.lo, hi: c.hi, a: c.a, b: c.b });
+  assert.deepEqual(got.checks.map(pick), want.checks.map(pick));
+  assert.deepEqual(got.matrix, want.matrix);
+  const byRef = Object.fromEntries(P.PDSPEC_CHECKS.map((d) => [d.ref, d.key]));
+  let cells = 0;
+  for (const line of readFileSync(path.join(here, "fixtures/pdspec/tool_v7_gold.tsv"), "utf8").split("\n")) {
+    const f = line.split(" ");
+    if (f[0] === "M") { assert.equal(got.matrix.rows[byRef[f[1]]][+f[2]], ["na", "pass", "fail", "skip"][+f[3]], line); cells++; }
+    if (f[0] === "C") assert.equal(got.checks.find((c) => c.key === byRef[f[1]]).fails, +f[3], line);
+  }
+  assert.ok(cells > 40);
+  const rec = Uint8Array.from(Buffer.from(hex, "hex"));
+  for (let n = 0; n < rec.length; n++) assert.throws(() => P.decodePdSpecRecord(rec.slice(0, n)), /cut short|past|bytes/, "cut at " + n);
+  assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([...rec, 0])), /past its cells/);
+});
+// tests/fixtures/pdspec/tool_v7_unknown.hex (tests/test_spec_record.cpp): a record with a check id this table lacks, then the same
+// record without it. The reader keeps the known cells and matrix and reads past the rest.
+test("pdspec: a version 7 record with a newer check decodes like one without it", () => {
+  const [newer, plain] = readFileSync(path.join(here, "fixtures/pdspec/tool_v7_unknown.hex"), "utf8").trim().split("\n")
+    .map((h) => P.decodePdSpecRecord(Uint8Array.from(Buffer.from(h, "hex"))));
+  assert.deepEqual(newer.checks, plain.checks);
+  assert.deepEqual(newer.matrix, plain.matrix);
+  assert.equal(newer.matrix.rows.accuracy[1], "fail");
+});
 test("pdspec: a ver 3 QR record carries the true fail counts (a check at 624 fails, not 255)", () => {
   const got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(qrFix.pdspec_v3, "hex")));
   assert.equal(got.version, 3);
@@ -508,7 +545,7 @@ test("pdspec: a ver 3 QR record carries the true fail counts (a check at 624 fai
 test("pdspec: a cut or padded QR record is refused", () => {
   const rec = Uint8Array.from(Buffer.from(qrFix.pdspec, "hex"));
   assert.throws(() => P.decodePdSpecRecord(rec.slice(0, 10)), /bytes/);
-  assert.throws(() => P.decodePdSpecRecord(rec.slice(0, rec.length - 1)), /cut short|past/);
+  for (let n = 0; n < rec.length; n++) assert.throws(() => P.decodePdSpecRecord(rec.slice(0, n)), /cut short|past|bytes/, "cut at " + n);
   assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([...rec, 0])), /past its cells/);
   assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([9, ...rec.slice(1)])), /not a PD Spec record/);
 });
@@ -539,8 +576,10 @@ test("pdspec: formatting of a check's value, limit and origin", () => {
 test("pdspec: the check table is the firmware's own (result.hpp kDefs and engine.hpp names)", () => {
   const res = readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8");
   const rows = /kDefs\{\{([\s\S]*?)\n\}\};/.exec(res)[1];
-  const defs = [...rows.matchAll(/\{(?:K2_P\()?"(\w+)"\)?,\s*(?:K2_P\()?"([^"]*)"\)?,\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}/g)]
-    .map((m) => ({ key: m[1], label: m[2], kind: m[3].toLowerCase(), unit: m[4].toLowerCase(), weight: +m[5], inferred: m[6] === "true" }));
+  const colBits = Object.fromEntries([...res.matchAll(/\b(kCol\w+) = (\d+)/g)].map((m) => [m[1], +m[2]]));
+  const defs = [...rows.matchAll(/\{'(\w)',\s*(\d+),\s*(kCol\w+),\s*(?:K2_P\()?"(\w+)"\)?,\s*(?:K2_P\()?"([^"]*)"\)?,\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}/g)]
+    .map((m, i) => ({ key: m[4], label: m[5], kind: m[6].toLowerCase(), unit: m[7].toLowerCase(), weight: +m[8],
+                      ref: m[1] + String(m[2]).padStart(2, "0"), fam: m[1], cols: colBits[m[3]], id: i, inferred: m[9] === "true" }));
   assert.ok(defs.length > 10);
   assert.deepEqual(P.PDSPEC_CHECKS.map((c) => ({ ...c })), defs);
   const eng = readFileSync(path.join(here, "../include/k2/pdspec/engine.hpp"), "utf8");
@@ -578,7 +617,7 @@ test("charger spec section: the tables are the firmware's own (spec_section.hpp 
   const sec = readFileSync(path.join(here, "../include/k2/chargertest/spec_section.hpp"), "utf8");
   const keys = P.PDSPEC_CHECKS.map((c) => c.key);
   const enumNames = [...readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8").matchAll(/kDefs\{\{([\s\S]*?)\n\}\};/g)][0][1]
-    .match(/\{(?:K2_P\()?"(\w+)"/g).map((s) => s.replace(/^\{(K2_P\()?"|"$/g, ""));
+    .match(/\{'\w',\s*\d+,\s*kCol\w+,\s*(?:K2_P\()?"(\w+)"/g).map((s) => /"(\w+)"$/.exec(s)[1]);
   assert.deepEqual(enumNames, keys);
   const order = /kOrder\{\s*([\s\S]*?)\};/.exec(sec)[1].match(/C::(\w+)/g).map((s) => s.slice(3));
   // Check::PpsMonotonic is "pps_monotonic": the enumerators are the CamelCase of the keys

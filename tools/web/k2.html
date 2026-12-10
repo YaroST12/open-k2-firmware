@@ -532,7 +532,7 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-t-pass { color: var(--k-ok); } .r-t-fail { color: var(--k-error); } .r-t-partial { color: var(--k-caution); } .r-t-skip { color: var(--k-dim); }
 .k-u-err { color: var(--k-error); } .k-u-cau { color: var(--k-caution); }
 /* check rows: verdict, name, measured, window, place, n / fails; the why under them */
-.r-ck { display: grid; grid-template-columns: 64px 160px 170px 170px minmax(0, 1fr) 112px;   /* n / fails: "1986 / 434" */ border-top: 1px solid var(--k-rule); align-items: center; }
+.r-ck { display: grid; grid-template-columns: 64px 200px 170px 170px minmax(0, 1fr) 112px;   /* n / fails: "1986 / 434" */ border-top: 1px solid var(--k-rule); align-items: center; }
 .r-ck > .r-bx { min-height: 32px; display: flex; align-items: center; padding: 0 8px; }
 .r-ck > .r-ms, .r-ck > .r-at, .r-ck > .r-wn { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
 .r-ck .r-lead { display: flex; align-items: center; justify-content: center; min-height: 32px; }
@@ -603,8 +603,10 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-lnk:hover { text-decoration: underline; }
 .r-ruw { grid-template-columns: 180px minmax(0, 1fr) 80px 80px 130px; }
 .r-run { grid-template-columns: minmax(0, 1fr) 72px 72px; }
-.r-cmw { grid-template-columns: 72px 150px 196px 196px 120px 110px minmax(0, 1fr); }
+.r-cmw { grid-template-columns: 72px 200px 180px 180px 120px 110px minmax(0, 1fr); }   /* "X20 PPS_Status time" */
+.r-cmw > .r-td:nth-child(7n+2), .r-cmw > .r-td:nth-child(7n+3), .r-cmw > .r-td:nth-child(7n+4) { white-space: normal; padding-top: 4px; padding-bottom: 4px; }   /* wrap, never clipped */
 .r-cmn { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.r-cmn > .r-td { white-space: normal; overflow-wrap: anywhere; padding-top: 4px; padding-bottom: 4px; }   /* a long answer wraps, never clipped */
 .r-cmn > .r-td:has(.r-sp2) { grid-column: 1 / -1; min-height: 24px; font-size: 12px; color: var(--k-dim); }
 .r-c2w { grid-template-columns: minmax(0, 1fr) 140px 140px 140px; }
 .r-c2n { grid-template-columns: minmax(0, 1fr) 110px 110px; }
@@ -625,11 +627,29 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-in::placeholder { color: #5b6d87; font-style: italic; }
 .r-in:focus, .r-in:focus-visible { outline: none; border-color: var(--k-focus); box-shadow: inset 0 2px 4px rgba(0,0,0,.65), 0 0 0 2px rgba(56,232,255,.26); }
 .r-lnk:focus-visible, .r-ib:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 1px; }
+.r-key { color: var(--k-dim); font-size: 12px; letter-spacing: .04em; margin-right: 6px; flex: none; }
+/* the result matrix: a check per row (key and name), a cell per PDO the list offered, then the run column */
+.r-mx { display: grid; grid-template-columns: 190px repeat(var(--r-mx-n), minmax(0, 44px)); gap: 2px; align-items: stretch; padding: 4px 0; }
+.r-mx.r-mxn { grid-template-columns: 44px repeat(var(--r-mx-n), minmax(0, 1fr)); }
+.r-mxn .r-mxt { display: none; }
+.r-mxh { min-height: 30px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; font-size: 12px; color: var(--k-faint); line-height: 1.1; }
+.r-mxk { font-size: 9px; letter-spacing: 0; white-space: nowrap; }
+.r-mxl { display: flex; align-items: center; min-height: 24px; white-space: nowrap; overflow: hidden; font-size: 13px; }
+.r-mxc { display: flex; align-items: center; justify-content: center; min-height: 24px; font-size: 13px; }
+.r-mxc[data-mx] { cursor: pointer; }
+.r-mx-pass { background: var(--k-ok-t); color: var(--k-ok); }
+.r-mx-fail { background: var(--k-error); color: var(--k-ink-on-error); font-weight: 700; }
+.r-mx-skip { color: var(--k-dim); border: 1px solid var(--k-rule); }
+.r-mx-unverified { background: var(--k-caution-t); color: var(--k-caution); }
+.r-mx-na { border: 1px dotted var(--k-rule); }
+.r-mx-foc, .r-mxc[data-mx]:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
+.r-mx-chg { box-shadow: inset 0 0 0 2px var(--k-caution); }
 @container (max-width: 699px) {
   .r-row { grid-template-columns: minmax(0, 1fr); align-items: start; padding: 4px 0; }
   .r-rk, .r-rv { padding: 0 10px; }
   .r-g2, .r-g3, .r-g38 { grid-template-columns: minmax(0, 1fr); }
   .r-ck { grid-template-columns: 56px minmax(0, 1fr) minmax(0, 150px); }
+  .r-ck > .r-nm { white-space: normal; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }   /* "X20 PPS_Status time" wraps after its key */
   .r-open .k-kv2 { margin-left: 0; }
   .r-kvn .k-kv-row { grid-template-columns: minmax(0, 1fr); align-items: start; padding: 4px 0; }   /* card notes: key above its value */
   .r-open .k-kv-row { font-size: 13px; }   /* a walk's place ("APDO 6 500 mV down to 18.0 V") on one line */
@@ -3607,29 +3627,69 @@ var K2Proto = (function () {
   var PDSPEC_STEPS = { pps: [20, 100, 500], avs: [100, 500, 1000] };
   var PDSPEC_PS_BITS = [[1, "Not_Supported"], [2, "no answer"], [4, "voltage"], [8, "current"], [16, "OMF"], [32, "flags"]];   // pdspec::kPs*
   var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20 (bit 2 is retired, never reused)
-  // key, label, kind, unit, weight, inferred: kDefs of result.hpp (wire order; PSC1 blobs carry the first 21)
+  // @generated pdspec-checks begin
+  // From include/k2/pdspec/result.hpp kDefs (make web-sync): name, label, kind, unit, weight, key, matrix columns, inferred; the
+  // index is the wire id (PSC1 blobs carry the first 21). fam = the key's family letter; cols = kCol* bits (0 = a run check).
   var PDSPEC_CHECKS = [
-    ["accept_time", "Accept", "max", "us", 1], ["ps_rdy_time", "PS_RDY time", "max", "us", 2], ["src_start", "VBUS start", "min", "us", 1],
-    ["ps_rdy_early", "PS_RDY early", "max", "mv", 3], ["ps_rdy_low", "PS_RDY low", "min", "mv", 3], ["rise_time", "Rise time", "max", "us", 2],
-    ["fall_time", "Fall time", "max", "us", 2], ["overshoot", "Overshoot", "range", "mv", 3], ["accuracy", "Accuracy", "range", "mv", 3],
-    ["pps_monotonic", "PPS monotonic", "min", "mv", 3], ["pps_accuracy", "PPS accuracy", "range", "mv", 2],
-    ["pps_settle", "PPS settle", "max", "us", 1, true], ["pps_keepalive", "PPS timeout", "range", "ms", 5],
-    ["epr_keepalive", "EPR timeout", "range", "ms", 5], ["hr_safe0v", "HR to 0 V", "max", "ms", 5], ["hr_recover", "HR off time", "range", "ms", 3],
-    ["hr_turn_on", "HR turn-on", "max", "ms", 3], ["hr_caps", "HR caps", "max", "ms", 2], ["detach_safe0v", "Detach to 0 V", "max", "ms", 5],
-    ["reattach", "Re-attach", "max", "ms", 10], ["source_reset", "Source reset", "max", "count", 20],
-    ["pps_band", "PPS in band", "max", "us", 2], ["pps_ps_rdy", "PPS PS_RDY", "max", "us", 2], ["pps_overshoot", "PPS overshoot", "range", "mv", 3],
-    ["pps_transient", "PPS transient", "max", "us", 2], ["pps_status", "PPS_Status", "max", "count", 3], ["pps_status_time", "PPS_Status t", "max", "us", 1],
-    ["avs_monotonic", "AVS monotonic", "min", "mv", 3], ["avs_accuracy", "AVS accuracy", "range", "mv", 2], ["avs_band", "AVS in band", "max", "us", 2],
-    ["avs_ps_rdy", "AVS PS_RDY", "max", "us", 2], ["avs_overshoot", "AVS overshoot", "range", "mv", 3], ["avs_transient", "AVS transient", "max", "us", 2],
-    ["reattach_caps", "Reattach caps", "max", "ms", 2], ["pps_track", "PPS tracking", "max", "mv", 2], ["avs_track", "AVS tracking", "max", "mv", 2],
-    ["pdo_order", "PDO order", "max", "count", 3],
-    ["pdp_fixed", "Fixed per PDP", "max", "count", 3], ["pdp_avs", "AVS per PDP", "max", "count", 3], ["pdp_pps", "PPS per PDP", "max", "count", 3],
-    ["pdp_epr", "EPR per PDP", "max", "count", 3],
-    ["eavs_monotonic", "EAVS monotone", "min", "mv", 3], ["eavs_accuracy", "EAVS accuracy", "range", "mv", 2], ["eavs_band", "EAVS in band", "max", "us", 2],
-    ["eavs_ps_rdy", "EAVS PS_RDY", "max", "us", 2], ["eavs_overshoot", "EAVS overshot", "range", "mv", 3], ["eavs_transient", "EAVS transit", "max", "us", 2],
-    ["eavs_track", "EAVS tracking", "max", "mv", 2],
-    ["pps_stable", "PPS stable", "max", "mv", 3], ["avs_stable", "AVS stable", "max", "mv", 3], ["eavs_stable", "EAVS stable", "max", "mv", 3]
-  ].map(function (r) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], inferred: !!r[5] }; });
+    ["accept_time", "Accept", "max", "us", 1, "T10", 15],
+    ["ps_rdy_time", "PS_RDY time", "max", "us", 2, "T20", 1],
+    ["src_start", "VBUS start", "min", "us", 1, "T30", 1],
+    ["ps_rdy_early", "PS_RDY early", "max", "mv", 3, "F40", 1],
+    ["ps_rdy_low", "PS_RDY low", "min", "mv", 3, "F30", 1],
+    ["rise_time", "Rise time", "max", "us", 2, "T40", 1],
+    ["fall_time", "Fall time", "max", "us", 2, "T50", 1],
+    ["overshoot", "Overshoot", "range", "mv", 3, "F20", 1],
+    ["accuracy", "Accuracy", "range", "mv", 3, "F10", 1],
+    ["pps_monotonic", "PPS monotonic", "min", "mv", 3, "P30", 2],
+    ["pps_accuracy", "PPS accuracy", "range", "mv", 2, "P10", 2],
+    ["pps_settle", "PPS settle", "max", "us", 1, "P70", 2, true],
+    ["pps_keepalive", "PPS timeout", "range", "ms", 5, "K10", 2],
+    ["epr_keepalive", "EPR timeout", "range", "ms", 5, "K20", 1],
+    ["hr_safe0v", "HR to 0 V", "max", "ms", 5, "R20", 0],
+    ["hr_recover", "HR off time", "range", "ms", 3, "R30", 0],
+    ["hr_turn_on", "HR turn-on", "max", "ms", 3, "R40", 0],
+    ["hr_caps", "HR caps", "max", "ms", 2, "R50", 0],
+    ["detach_safe0v", "Detach to 0 V", "max", "ms", 5, "R60", 0],
+    ["reattach", "Re-attach", "max", "ms", 10, "R70", 0],
+    ["source_reset", "Source reset", "max", "count", 20, "R10", 0],
+    ["pps_band", "PPS in band", "max", "us", 2, "P50", 2],
+    ["pps_ps_rdy", "PPS PS_RDY", "max", "us", 2, "P60", 2],
+    ["pps_overshoot", "PPS overshoot", "range", "mv", 3, "P80", 2],
+    ["pps_transient", "PPS transient", "max", "us", 2, "P90", 2],
+    ["pps_status", "PPS_Status", "max", "count", 3, "X10", 2],
+    ["pps_status_time", "PPS_Status t", "max", "us", 1, "X20", 2],
+    ["avs_monotonic", "AVS monotonic", "min", "mv", 3, "A30", 4],
+    ["avs_accuracy", "AVS accuracy", "range", "mv", 2, "A10", 4],
+    ["avs_band", "AVS in band", "max", "us", 2, "A50", 4],
+    ["avs_ps_rdy", "AVS PS_RDY", "max", "us", 2, "A60", 4],
+    ["avs_overshoot", "AVS overshoot", "range", "mv", 3, "A80", 4],
+    ["avs_transient", "AVS transient", "max", "us", 2, "A90", 4],
+    ["reattach_caps", "Reattach caps", "max", "ms", 2, "R80", 0],
+    ["pps_track", "PPS tracking", "max", "mv", 2, "P40", 2],
+    ["avs_track", "AVS tracking", "max", "mv", 2, "A40", 4],
+    ["pdo_order", "PDO order", "max", "count", 3, "C10", 0],
+    ["pdp_fixed", "Fixed per PDP", "max", "count", 3, "C20", 0],
+    ["pdp_avs", "AVS per PDP", "max", "count", 3, "C30", 0],
+    ["pdp_pps", "PPS per PDP", "max", "count", 3, "C40", 0],
+    ["pdp_epr", "EPR per PDP", "max", "count", 3, "C50", 0],
+    ["eavs_monotonic", "EAVS monotone", "min", "mv", 3, "E30", 8],
+    ["eavs_accuracy", "EAVS accuracy", "range", "mv", 2, "E10", 8],
+    ["eavs_band", "EAVS in band", "max", "us", 2, "E50", 8],
+    ["eavs_ps_rdy", "EAVS PS_RDY", "max", "us", 2, "E60", 8],
+    ["eavs_overshoot", "EAVS overshot", "range", "mv", 3, "E80", 8],
+    ["eavs_transient", "EAVS transit", "max", "us", 2, "E90", 8],
+    ["eavs_track", "EAVS tracking", "max", "mv", 2, "E40", 8],
+    ["pps_stable", "PPS stable", "max", "mv", 3, "P20", 2],
+    ["avs_stable", "AVS stable", "max", "mv", 3, "A20", 4],
+    ["eavs_stable", "EAVS stable", "max", "mv", 3, "E20", 8]
+  ].map(function (r, i) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], ref: r[5], fam: r[5][0], cols: r[6], id: i, inferred: !!r[7] }; });
+  var PDSPEC_KEY_FAMILIES = "CTFPAERKX";   // result.hpp kKeyFamilies: the display order of the families
+  var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"};
+  var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_stable", "pps_monotonic", "pps_track", "pps_band", "pps_ps_rdy", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_stable", "avs_monotonic", "avs_track", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_stable", "eavs_monotonic", "eavs_track", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
+  // From tools/pdspec_limits.tsv (spec_record.hpp kCommonLimits): the limits a version 7 record names by index (k = 1..3),
+  // [lo, hi] in the cell's units.
+  var PDSPEC_LIMITS = {"accept_time": [[0, 170]], "avs_band": [[0, 500], [0, 3250]], "avs_monotonic": [[-1, 0]], "avs_ps_rdy": [[0, 520], [0, 3270]], "avs_stable": [[0, 25]], "avs_track": [[0, 15]], "avs_transient": [[0, 50]], "detach_safe0v": [[0, 670]], "eavs_band": [[0, 500], [0, 7600]], "eavs_monotonic": [[-1, 0]], "eavs_ps_rdy": [[0, 520], [0, 7620]], "eavs_stable": [[0, 25]], "eavs_track": [[0, 15]], "eavs_transient": [[0, 50]], "epr_keepalive": [[750, 1000]], "fall_time": [[0, 3100], [0, 7350]], "hr_caps": [[0, 250]], "hr_recover": [[660, 1000], [1085, 1425]], "hr_safe0v": [[0, 685]], "hr_turn_on": [[0, 275]], "pps_band": [[0, 250], [0, 2750]], "pps_keepalive": [[12000, 15000]], "pps_monotonic": [[-1, 0]], "pps_ps_rdy": [[0, 270], [0, 2770]], "pps_settle": [[0, 250]], "pps_stable": [[0, 5]], "pps_status_time": [[0, 170]], "pps_track": [[0, 7], [0, 15]], "pps_transient": [[0, 1500]], "ps_rdy_time": [[0, 3250], [0, 7600]], "reattach": [[0, 750], [0, 1175]], "reattach_caps": [[0, 250]], "rise_time": [[0, 3100], [0, 7350]], "src_start": [[250, 0]]};
+  // @generated pdspec-checks end
   var PDSPEC_PSC1_CHECKS = 21, PDSPEC_PASS_AVS = 0x80, PDSPEC_HEADER = 16, PDSPEC_HEADER3 = 24;
   // pdspec kFam*: the family mask bits in order [bit, short name, label]; a mask without bit 15 is an old u8 unit mask (kFamPps carried AVS).
   var PDSPEC_FAM_BITS = [[0x1, "fixed", "Fixed steps"], [0x2, "pps", "PPS walk"], [0x4, "pps-timeout", "PPS timeout"], [0x8, "epr-timeout", "EPR timeout"],
@@ -3637,16 +3697,12 @@ var K2Proto = (function () {
     [0x100, "r20", "Caps R2.0"], [0x200, "r30", "Caps R3.0"], [0x400, "r31", "Caps R3.1"], [0x800, "r32", "Caps R3.2"], [0x1000, "r33", "Caps R3.3"]];
   var PDSPEC_FAM_NEW = 0x8000, PDSPEC_FAM_ALL = 0x9FFF;
   var PDSPEC_CABLES = ["unset", "off", "3 A", "5 A", "EPR 50V 5A", "vendor", "refused"];   // pdspec kCable*
-  // The PD Spec tool's cells (spec_tool.hpp kToolOrder / kToolGroupSize): the groups of the card, the QR share and the group summary.
+  // @generated pdspec-tool begin
+  // From include/k2/chargertest/spec_tool.hpp (make web-sync): the PD Spec tool's cells (kToolOrder / kToolGroupSize), the order of
+  // the v1-v6 tool record and the QR records 1-3; the group names are tools/pdspec_blob.py HOST_GROUPS.
   var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7, 3];
-  var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr",
-    "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy",
-    "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track",
-    "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "avs_track",
-    "pps_keepalive", "epr_keepalive",
-    "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps",
-    "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track",
-    "pps_stable", "avs_stable", "eavs_stable"];
+  var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy", "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "avs_track", "pps_keepalive", "epr_keepalive", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track", "pps_stable", "avs_stable", "eavs_stable"];
+  // @generated pdspec-tool end
   function pdSpecFamText(mask) {
     if (!(mask & PDSPEC_FAM_NEW)) mask |= 0x1F00 | PDSPEC_FAM_NEW | (mask & 2 ? 0xC0 : 0);
     if ((mask & PDSPEC_FAM_ALL) === PDSPEC_FAM_ALL) return "all";
@@ -3659,22 +3715,30 @@ var K2Proto = (function () {
   }
   // One line per tool group of decoded checks: the counts, the penalty, the worst finding (the failing check with the largest penalty).
   // A caps check that passed with a finding is a note, counted apart.
+  // One entry per key family (PDSPEC_KEY_FAMILIES) with checks, in key order: counts, penalty, the worst finding (tools/pdspec_blob.py
+  // group_summary is the twin). A caps rule (family C) that passed with a finding is a note.
   function pdSpecGroups(checks) {
-    var by = {}, out = [], at = 0;
+    var by = {}, fam = {}, out = [];
     checks.forEach(function (c) { by[c.key] = c; });
-    PDSPEC_TOOL_SIZES.forEach(function (size, g) {
-      var cells = PDSPEC_TOOL_ORDER.slice(at, at + size).filter(function (k) { return by[k]; }).map(function (k) { return by[k]; });
-      var caps = g === 0 ? cells : [];
+    PDSPEC_CHECKS.forEach(function (d) { fam[d.key] = d.fam; });
+    PDSPEC_KEY_FAMILIES.split("").forEach(function (f) {
+      var cells = PDSPEC_BY_KEY.filter(function (k) { return fam[k] === f && by[k]; }).map(function (k) { return by[k]; });
+      if (!cells.length) return;
+      var caps = f === "C" ? cells : [];
       var fails = cells.filter(function (c) { return c.verdict === "fail"; }), worst = null;
       fails.forEach(function (c) { if (!worst || c.penalty > worst.penalty || (c.penalty === worst.penalty && c.fails > worst.fails)) worst = c; });
       var cnt = function (v) { return cells.filter(function (c) { return c.verdict === v; }).length; };
-      out.push({ group: PDSPEC_TOOL_GROUPS[g], pass: cnt("pass"), fail: fails.length, skip: cnt("skip"), unverified: cnt("unverified"),
+      out.push({ group: PDSPEC_KEY_FAMILY_NAMES[f], fam: f, pass: cnt("pass"), fail: fails.length, skip: cnt("skip"), unverified: cnt("unverified"),
                  notes: caps.filter(function (c) { return c.verdict === "pass" && c.worst; }).length,
                  penalty: cells.reduce(function (s, c) { return s + c.penalty; }, 0), fails_total: fails.reduce(function (s, c) { return s + c.fails; }, 0),
                  worst: worst && { key: worst.key, label: worst.label, text: pdSpecCellText(worst.key, worst.unit, worst.worst, worst.b) } });
-      at += size;
     });
     return out;
+  }
+  // The check's key as people read it ("T10") from its JSON name ("" for a name the table has not).
+  function pdSpecRef(key) {
+    for (var i = 0; i < PDSPEC_CHECKS.length; i++) if (PDSPEC_CHECKS[i].key === key) return PDSPEC_CHECKS[i].ref;
+    return "";
   }
   var PDSPEC_NEVER = 99999999, PDSPEC_OPEN = 1000000;
   var PDSPEC_TR_FLAGS = [[1, "epr"], [2, "live band"], [4, "refused"], [8, "no capture"], [16, "suspect stamp"]];
@@ -4188,15 +4252,26 @@ var K2Proto = (function () {
   // (verdict | skip << 3), and for a measured one fails (u8; ver 3: LEB128 of the engine's count), a presence byte (value, lo, hi zigzag LEB128; count LEB128; a, b) and the fields.
   // The result has the checks / meta / tally / groups of a PSC3 decode, in the order of the tool's grid; cells the record lacks read pending.
   var PDSPEC_REC_STEPS = { us: 100, mv: 10, ms: 1 }, PDSPEC_REC_UNSEEN = 32767;
+  var PDSPEC_MATRIX_COLS = 11, PDSPEC_MATRIX_KINDS = ["none", "fixed", "pps", "avs"], PDSPEC_MATRIX_CELLS = ["na", "pass", "fail", "skip"];
+  // True when check d takes a matrix cell in a column of that kind (result.hpp col_bit: an AVS APDO from PDO 8 on is EPR AVS).
+  function pdSpecMatrixTakes(d, kind, col) {
+    var bit = kind === 1 ? 1 : kind === 2 ? 2 : kind === 3 ? (col >= 7 ? 8 : 4) : 0;
+    return !!(d.cols & bit);
+  }
+  // The PD Spec QR record (type PDS): version 1-3 (qrshare_records.hpp pdspec(), cells in PDSPEC_TOOL_ORDER) or version 7
+  // (spec_record.hpp: cells by id behind a presence bitmap, common limits by index, the result matrix). tools/pdspec_blob.py
+  // decode_tool_record is the twin.
   function decodePdSpecRecord(b) {
     if (b.length < 11) throw new FrameError("PD Spec record is " + b.length + " bytes");
     var ver = b[0], endb = b[1], end = endb & 0x7F, n = b[10], at = 11;
-    if ((ver !== 1 && ver !== 2 && ver !== 3) || end >= CT_SPEC_ENDS.length || n > PDSPEC_TOOL_ORDER.length) throw new FrameError("not a PD Spec record");
+    if ((ver !== 1 && ver !== 2 && ver !== 3 && ver !== 7) || end >= CT_SPEC_ENDS.length || (ver !== 7 && n > PDSPEC_TOOL_ORDER.length))
+      throw new FrameError("not a PD Spec record");
     var fams = u16(b, 3), why = b[2], endName = CT_SPEC_ENDS[end];
+    var cut = function () { throw new FrameError("PD Spec record is cut short"); };
     var leb = function () {
       var v = 0, s = 0;
       for (;;) {
-        if (at >= b.length || s > 28) throw new FrameError("PD Spec record is cut short");
+        if (at >= b.length || s > 28) cut();
         var x = b[at++];
         v += (x & 0x7F) * Math.pow(2, s);
         if (!(x & 0x80)) return v;
@@ -4206,25 +4281,79 @@ var K2Proto = (function () {
     var zig = function () { var v = leb(); return v % 2 ? -(v + 1) / 2 : v / 2; };
     var byKey = {};
     PDSPEC_CHECKS.forEach(function (d) { byKey[d.key] = d; });
-    var checks = PDSPEC_TOOL_ORDER.map(function (key, i) {
-      var d = byKey[key], code = 0, fails = 0, v = 0, lo = 0, hi = 0, cn = 0, ca = 0, cb = 0;
-      if (i < n) {
-        if (at >= b.length) throw new FrameError("PD Spec record is cut short");
-        code = b[at++];
-        if ((code & 7) !== 0 && (code & 7) !== 3) {
-          if (at + 2 > b.length) throw new FrameError("PD Spec record is cut short");
-          if (ver >= 3) { fails = leb(); if (at >= b.length) throw new FrameError("PD Spec record is cut short"); } else { fails = b[at++]; }   // ver 3: LEB128, the true count
-          var f = b[at++];
-          if (f & 1) v = zig();
-          if (f & 2) lo = zig();
-          if (f & 4) hi = zig();
-          if (f & 8) cn = leb();
-          if (f & 16) ca = b[at++];
-          if (f & 32) cb = b[at++];
-        }
+    // one cell's numbers after its code (ver 1 / 2: a u8 fail count; later: LEB128, the true count; 7: a common limit by index)
+    var cellAt = function (code, d) {
+      var c = [code, 0, 0, 0, 0, 0, 0, 0];
+      if ((code & 7) === 0 || (code & 7) === 3) return c;
+      if (at + 2 > b.length) cut();
+      if (ver >= 3) { c[1] = leb(); if (at >= b.length) cut(); } else { c[1] = b[at++]; }
+      var f = b[at++];
+      if (f & 1) c[2] = zig();
+      if (f & 2) c[3] = zig();
+      if (f & 4) c[4] = zig();
+      if (f & 8) c[5] = leb();
+      if (f & 16) c[6] = b[at++];
+      if (f & 32) c[7] = b[at++];
+      if (at > b.length) cut();
+      if (f >> 6 && d) {
+        var lh = (PDSPEC_LIMITS[d.key] || [])[(f >> 6) - 1];
+        if (!lh) throw new FrameError("PD Spec record names a limit this reader does not have");
+        c[3] = lh[0]; c[4] = lh[1];
       }
+      return c;
+    };
+    var raw = {}, matrix = null, seq = 0;
+    if (ver === 7) {
+      if (b.length < 14) cut();
+      var flags = b[10], nid = b[13];
+      seq = u16(b, 11);
+      if (flags & ~3) throw new FrameError("PD Spec record has unknown flags");
+      at = 14;
+      if (at + nid + 3 > b.length) cut();
+      var present = [];
+      for (var i = 0; i < 8 * nid; i++) if (b[at + (i >> 3)] >> (i & 7) & 1) present.push(i);
+      at += nid;
+      var kinds = [];
+      for (var col = 0; col < PDSPEC_MATRIX_COLS; col++) kinds.push(b[at + (col >> 2)] >> (2 * (col & 3)) & 3);
+      at += 3;
+      if (flags & 1) at += 30;   // the run's provenance (the card's section; a link record has none)
+      var rows = [], unknown = false;
+      present.forEach(function (id) {
+        if (at >= b.length) cut();
+        var d = PDSPEC_CHECKS[id], c = cellAt(b[at++], d);
+        if (!d) { unknown = true; return; }
+        raw[d.key] = c;
+        var v = c[0] & 7;
+        if ((v === 1 || v === 2 || v === 4) && d.cols) rows.push(d);
+      });
+      if (flags & 2) {
+        var bit = 0, mrows = {};
+        rows.forEach(function (d) {
+          var row = [];
+          for (var col2 = 0; col2 < PDSPEC_MATRIX_COLS; col2++) {
+            if (!pdSpecMatrixTakes(d, kinds[col2], col2)) { row.push(null); continue; }
+            var p = at + (bit >> 3);
+            if (p >= b.length) throw new FrameError("PD Spec record matrix is cut short");
+            row.push(PDSPEC_MATRIX_CELLS[b[p] >> (bit & 7) & 3]);
+            bit += 2;
+          }
+          mrows[d.key] = row;
+        });
+        at += (bit + 7) >> 3;
+        matrix = { kinds: kinds.map(function (k) { return PDSPEC_MATRIX_KINDS[k]; }), rows: mrows };
+        if (unknown) at = b.length;   // a newer writer's rows follow: not read
+      }
+    } else {
+      PDSPEC_TOOL_ORDER.slice(0, n).forEach(function (key) {
+        if (at >= b.length) cut();
+        raw[key] = cellAt(b[at++], null);
+      });
+    }
+    var checks = PDSPEC_TOOL_ORDER.map(function (key) {
+      var d = byKey[key], r = raw[key] || [0, 0, 0, 0, 0, 0, 0, 0];
+      var code = r[0], fails = r[1], v = r[2], lo = r[3], hi = r[4], cn = r[5], ca = r[6], cb = r[7];
       var verdict = pdSpecName(PDSPEC_VERDICTS, code & 7), measured = verdict !== "pending" && verdict !== "skip", step = PDSPEC_REC_STEPS[d.unit] || 1;
-      var side = function (r, high) { return r === PDSPEC_REC_UNSEEN ? (high ? PDSPEC_OPEN : -PDSPEC_OPEN) : r * step; };
+      var side = function (x, high) { return x === PDSPEC_REC_UNSEEN ? (high ? PDSPEC_OPEN : -PDSPEC_OPEN) : x * step; };
       return { key: key, label: d.label, kind: d.kind, unit: d.unit, weight: d.weight, verdict: verdict,
                skip: verdict === "skip" ? pdSpecName(PDSPEC_SKIPS, (code >> 3) & 15) : null, n: cn, fails: fails,
                penalty: d.inferred || !measured ? 0 : d.weight * fails,
@@ -4236,9 +4365,12 @@ var K2Proto = (function () {
     checks.forEach(function (c) { tally[c.verdict]++; });
     var meta = { families: fams, families_text: pdSpecFamText(fams), cable: b[5], cable_ma: b[6] * 50, cable_mv: b[7] * 1000,
                  cable_text: pdSpecCableText(b[5], b[6], b[7]), revision: b[8], revision_text: pdSpecRevText(b[8]), notes: b[9] };
-    return { version: ver, end: endName, why: endName === "cancelled" || endName === "fault" ? pdSpecName(PDSPEC_STOPS, why) :
-             endName === "refused" ? pdSpecName(PDSPEC_STARTS, why) : null, unconfirmed: !!(endb & 0x80), tally: tally, checks: checks,
-             meta: meta, groups: pdSpecGroups(checks), caps_families: pdSpecCapsFamilies(checks, meta, claim), claim: pdSpecClaimSum(checks, claim) };
+    var out = { version: ver, end: endName, why: endName === "cancelled" || endName === "fault" ? pdSpecName(PDSPEC_STOPS, why) :
+                endName === "refused" ? pdSpecName(PDSPEC_STARTS, why) : null, unconfirmed: !!(endb & 0x80), tally: tally, checks: checks,
+                meta: meta, groups: pdSpecGroups(checks), caps_families: pdSpecCapsFamilies(checks, meta, claim), claim: pdSpecClaimSum(checks, claim) };
+    if (matrix) out.matrix = matrix;
+    if (ver === 7) out.seq = seq;
+    return out;
   }
   // A check's value in the K2's own words: us as ms with one decimal, ms, mV as V, a count.
   function pdSpecValue(unit, v) {
@@ -4261,14 +4393,12 @@ var K2Proto = (function () {
   // move: a programmable one carries the level in 100 mV in b (33 and up), a fixed one a PDO index (under 16); passes name the APDO's kind.
   function pdSpecAt(c, k, version, passes) {
     version = version || 2;
-    var keys = PDSPEC_CHECKS.map(function (d) { return d.key; });
+    var d = PDSPEC_CHECKS.filter(function (x) { return x.key === c.key; })[0], fam = d ? d.fam : "";   // the key's family (k: unused)
     if (c.key === "pdo_order") return (c.a ? "PDO " + c.a : "the source") + (c.b ? ", rev " + (c.b >> 4) + "." + (c.b & 15) : "");   // the PD revision, heard or asked
     if (PDSPEC_CAPS_KEYS[c.key]) return c.a ? "PDO " + c.a : "the source";   // b is the want, shown in the finding
-    var walk = k < keys.indexOf("pps_monotonic"), sharedProg = version >= 2 && walk && c.b >= 16;
+    var walk = fam === "T" || fam === "F", sharedProg = version >= 2 && walk && c.b >= 16;   // the fixed transitions' checks
     if (walk && !sharedProg) return "PDO " + c.a + " to " + c.b;
-    var prog = sharedProg || k < keys.indexOf("pps_keepalive") || (k >= keys.indexOf("pps_band") && k <= keys.indexOf("avs_transient")) ||
-      (k >= keys.indexOf("pps_track") && k <= keys.indexOf("avs_track")) || (k >= keys.indexOf("eavs_monotonic") && k <= keys.indexOf("eavs_track")) ||
-      (k >= keys.indexOf("pps_stable") && k <= keys.indexOf("eavs_stable"));
+    var prog = sharedProg || "PAEX".indexOf(fam || "-") >= 0;   // the programmable walk's checks
     if (prog && version === 1) return "APDO " + c.a + ", point " + c.b;
     if (prog) {
       var kind = /^e?avs_/.test(c.key) ? "avs" : "pps";
@@ -5138,7 +5268,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,
     relayTransport: relayTransport
@@ -7255,61 +7385,64 @@ var K2Report = (function () {
   function g2(n, a, b, cls) { return '<div class="' + (n ? "k-stk" : cls || "r-g2") + '"><div class="k-stk">' + a + '</div><div class="k-stk">' + b + "</div></div>"; }
 
   // ---- PD Spec ---------------------------------------------------------------------------------------------------------------------
-  // The one-line why of each check, from the limits table of docs/PD_SPEC_CHECK.md; at most 52 characters so a 420 px row holds it.
+  // The one-line why of each check by its key (docs/PD_SPEC_CHECK.md "Keys and ids"), from the limits table there; at most 52
+  // characters so a 420 px row holds it.
   var WHY = {
-    accept_time: "Accept within 15 ms + 2 ms on the wire",
-    ps_rdy_time: "PS_RDY within 325 ms (SPR), 760 ms (EPR)",
-    src_start: "VBUS still for 25 ms after the Accept",
-    ps_rdy_early: "Going down: PS_RDY under the new level + 5 %",
-    ps_rdy_low: "Going up: PS_RDY over the new level - 5 %",
-    rise_time: "Up-step inside +-5 % within 310 ms (SPR)",
-    fall_time: "Down-step inside +-5 % within 310 / 735 ms",
-    overshoot: "Peak or dip inside +-5 % plus 0.5 V",
-    accuracy: "Settled fixed level inside nominal +-5 %",
-    pps_monotonic: "Each PPS move goes the way asked (8 mV slack)",
-    pps_accuracy: "Each PPS level within the request +-5 %",
-    pps_settle: "20 mV steps settle in 25 ms (below meter LSB)",
-    pps_keepalive: "No PPS Request: Hard Reset after 12-15 s",
-    epr_keepalive: "No EPR_KeepAlive: Hard Reset after 0.75-1 s",
-    hr_safe0v: "After Hard Reset VBUS under 0.8 V in 685 ms",
-    hr_recover: "VBUS stays off 660-1000 ms",
-    hr_turn_on: "VBUS back at 5 V within 275 ms",
-    hr_caps: "First caps within 250 ms of 5 V",
-    detach_safe0v: "Rd gone: VBUS under 0.8 V within 670 ms",
-    reattach: "Rd back: VBUS at 5 V in debounce + discharge",
-    source_reset: "No Hard Reset from the source unless due",
-    pps_band: "In band 25 ms (small step), 275 ms (large)",
-    pps_ps_rdy: "PS_RDY within the band limit + 2 ms",
-    pps_overshoot: "Peak or dip inside +-5 % plus 100 mV",
-    pps_transient: "Once in band, out for 150 ms at most",
-    pps_status: "PPS_Status: no fault bits, V within +-3 %",
-    pps_status_time: "PPS_Status within 15 ms + 2 ms on the wire",
-    avs_monotonic: "Each AVS move goes the way asked (8 mV slack)",
-    avs_accuracy: "Each AVS level within the request +-5 %",
-    avs_band: "In band 50 ms (small step), 325 ms (large)",
-    avs_ps_rdy: "PS_RDY within the band limit + 2 ms",
-    avs_overshoot: "Peak or dip inside +-5 % plus 500 mV",
-    avs_transient: "Once in band, out for 5 ms at most",
-    reattach_caps: "First caps within 250 ms of the re-attach",
-    pps_track: "Level keeps up: no fold, no track break",
-    avs_track: "Level keeps up: no fold, no track break",
-    pdo_order: "PDOs in the order R3.2 6.4.1.1 sets",
-    pdp_fixed: "Every fixed V the PDP needs, at its current",
-    pdp_avs: "AVS beside 15 V fixed, currents match",
-    pdp_pps: "PPS range and current the PDP allows",
-    pdp_epr: "EPR keeps 20 V 5 A and AVS PDP matches",
-    eavs_monotonic: "Each EPR AVS move goes the way asked",
-    eavs_accuracy: "Each EPR AVS level within +-5 %",
-    eavs_band: "EPR AVS in band within its limit",
-    eavs_ps_rdy: "PS_RDY within the band limit + 2 ms",
-    eavs_overshoot: "Peak or dip inside +-5 % plus 500 mV",
-    eavs_transient: "Once in band, out for 5 ms at most",
-    eavs_track: "Level keeps up: no fold, no track break",
-    pps_stable: "Each PPS level holds still: spread 50 mV at most",
-    avs_stable: "Each AVS level holds still: spread 250 mV at most",
-    eavs_stable: "Each EPR AVS level holds still: 250 mV spread max"
+    C10: "PDOs in the order R3.2 6.4.1.1 sets",
+    C20: "Every fixed V the PDP needs, at its current",
+    C30: "AVS beside 15 V fixed, currents match",
+    C40: "PPS range and current the PDP allows",
+    C50: "EPR keeps 20 V 5 A and AVS PDP matches",
+    T10: "Accept within 15 ms + 2 ms on the wire",
+    T20: "PS_RDY within 325 ms (SPR), 760 ms (EPR)",
+    T30: "VBUS still for 25 ms after the Accept",
+    T40: "Up-step inside +-5 % within 310 ms (SPR)",
+    T50: "Down-step inside +-5 % within 310 / 735 ms",
+    F10: "Settled fixed level inside nominal +-5 %",
+    F20: "Peak or dip inside +-5 % plus 0.5 V",
+    F30: "Going up: PS_RDY over the new level - 5 %",
+    F40: "Going down: PS_RDY under the new level + 5 %",
+    P10: "Each PPS level within the request +-5 %",
+    P20: "Each PPS level holds still: spread 50 mV at most",
+    P30: "Each PPS move goes the way asked (8 mV slack)",
+    P40: "Level keeps up: no fold, no track break",
+    P50: "In band 25 ms (small step), 275 ms (large)",
+    P60: "PS_RDY within the band limit + 2 ms",
+    P70: "20 mV steps settle in 25 ms (below meter LSB)",
+    P80: "Peak or dip inside +-5 % plus 100 mV",
+    P90: "Once in band, out for 150 ms at most",
+    A10: "Each AVS level within the request +-5 %",
+    A20: "Each AVS level holds still: spread 250 mV at most",
+    A30: "Each AVS move goes the way asked (8 mV slack)",
+    A40: "Level keeps up: no fold, no track break",
+    A50: "In band 50 ms (small step), 325 ms (large)",
+    A60: "PS_RDY within the band limit + 2 ms",
+    A80: "Peak or dip inside +-5 % plus 500 mV",
+    A90: "Once in band, out for 5 ms at most",
+    E10: "Each EPR AVS level within +-5 %",
+    E20: "Each EPR AVS level holds still: 250 mV spread max",
+    E30: "Each EPR AVS move goes the way asked",
+    E40: "Level keeps up: no fold, no track break",
+    E50: "EPR AVS in band within its limit",
+    E60: "PS_RDY within the band limit + 2 ms",
+    E80: "Peak or dip inside +-5 % plus 500 mV",
+    E90: "Once in band, out for 5 ms at most",
+    R10: "No Hard Reset from the source unless due",
+    R20: "After Hard Reset VBUS under 0.8 V in 685 ms",
+    R30: "VBUS stays off 660-1000 ms",
+    R40: "VBUS back at 5 V within 275 ms",
+    R50: "First caps within 250 ms of 5 V",
+    R60: "Rd gone: VBUS under 0.8 V within 670 ms",
+    R70: "Rd back: VBUS at 5 V in debounce + discharge",
+    R80: "First caps within 250 ms of the re-attach",
+    K10: "No PPS Request: Hard Reset after 12-15 s",
+    K20: "No EPR_KeepAlive: Hard Reset after 0.75-1 s",
+    X10: "PPS_Status: no fault bits, V within +-3 %",
+    X20: "PPS_Status within 15 ms + 2 ms on the wire"
   };
   function shown(c) { return c.verdict !== "skip" && c.verdict !== "pending" && c.n > 0; }
+  // Web names where the K2's short label was cut to fit its row.
+  var WLABEL = { pps_status_time: "PPS_Status time" };
   // The checks' words for a blob decode (the QR decode, pdspec.js, already carries them): text, limit_text, at_text.
   function withWords(d) {
     var p = P(), keys = p.PDSPEC_CHECKS.map(function (c) { return c.key; });
@@ -7322,14 +7455,89 @@ var K2Report = (function () {
     });
     return d;
   }
+  // The checks by key family (k2proto PDSPEC_KEY_FAMILIES), each family in key order: the display order.
   function groupsOf(d) {
-    var p = P(), by = {}, at = 0;
+    var p = P(), by = {}, fam = {};
     (d.checks || []).forEach(function (c) { by[c.key] = c; });
-    return p.PDSPEC_TOOL_GROUPS.map(function (g, i) {
-      var cs = p.PDSPEC_TOOL_ORDER.slice(at, at + p.PDSPEC_TOOL_SIZES[i]).map(function (k) { return by[k]; }).filter(Boolean);
-      at += p.PDSPEC_TOOL_SIZES[i];
-      return { g: g, cs: cs };
+    p.PDSPEC_CHECKS.forEach(function (x) { fam[x.key] = x.fam; });
+    return p.PDSPEC_KEY_FAMILIES.split("").map(function (f) {
+      return { g: p.PDSPEC_KEY_FAMILY_NAMES[f], fam: f, cs: p.PDSPEC_BY_KEY.filter(function (k) { return fam[k] === f && by[k]; }).map(function (k) { return by[k]; }) };
     }).filter(function (x) { return x.cs.length; });
+  }
+  // A check's name with its key in front ("T10 Accept").
+  function ckName(c) { return '<span class="r-key">' + esc(P().pdSpecRef(c.key)) + "</span> " + esc(WLABEL[c.key] || c.label); }
+
+  // ---- the result matrix (a version 7 record: d.matrix {kinds, rows}) -------------------------------------------------------------
+  var MX_KIND = { fixed: "Fixed", pps: "PPS", avs: "AVS" }, MX_MARK = { pass: "\u2713", fail: "\u2715", skip: "\u2013", na: "", unverified: "i" };
+  // The columns a matrix shows: the PDOs with a kind, then the run column (the checks not tied to a PDO).
+  function mxCols(mx) {
+    var cols = [];
+    mx.kinds.forEach(function (k, i) { if (k !== "none") cols.push(i); });
+    return cols;
+  }
+  function mxKindHead(mx, col) { return mx.kinds[col] === "avs" && col >= 7 ? "EPR AVS" : MX_KIND[mx.kinds[col]]; }
+  // The cell of check c at column col (-1 = the run column): from the record's row; a check measured nowhere (skip, pending) reads
+  // its own verdict in the columns it takes; null = the check takes no cell there.
+  function mxCell(d, c, col) {
+    var p = P(), def = p.PDSPEC_CHECKS.filter(function (x) { return x.key === c.key; })[0], mx = d.matrix;
+    if (!def) return null;
+    if (col < 0) return def.cols ? null : c.verdict === "pending" ? "na" : c.verdict;
+    if (!def.cols || !p.pdSpecMatrixTakes(def, ["none", "fixed", "pps", "avs"].indexOf(mx.kinds[col]), col)) return null;
+    var row = mx.rows[c.key];
+    if (row) return row[col] || "na";
+    return c.verdict === "skip" ? "skip" : "na";
+  }
+  // The column the run's worst value came from (the transition's target PDO, the programmable move's APDO), -1 when not known.
+  function worstCol(c) {
+    var def = P().PDSPEC_CHECKS.filter(function (x) { return x.key === c.key; })[0];
+    if (!def || !def.cols || !shown(c)) return -1;
+    if ((def.fam === "T" || def.fam === "F") && c.b > 0 && c.b < 16) return c.b - 1;   // "PDO a to b"
+    return (c.a & 15) ? (c.a & 15) - 1 : -1;
+  }
+  function mxTd(cell, key, col, foc, extra) {
+    if (cell === null) return '<div class="r-mxc r-mx-none"></div>';
+    var cls = "r-mxc r-mx-" + cell + (foc ? " r-mx-foc" : "") + (extra ? " " + extra.cls : "");
+    return '<div class="' + cls + '" data-mx="' + esc(key + ":" + col) + '" tabindex="0" title="' + esc(P().pdSpecRef(key) + " " + (col < 0 ? "run" : "PDO " + (col + 1)) + ": " + (cell === "na" ? "n/a" : cell) + (extra ? extra.title : "")) +
+      '">' + esc(MX_MARK[cell] || "") + "</div>";
+  }
+  // The matrix at the top of a run: rows by key, a column per PDO the list offered plus the run column; a cell opens its check.
+  // cmp: the other run's decode (compare): a cell that differs is marked, its title says what it was.
+  function matrixHtml(d, n, focus, focusCol, cmp) {
+    var mx = d.matrix, cols = mxCols(mx), all = cols.concat([-1]);
+    var head = '<div class="r-mxh"></div>' + all.map(function (col) {
+      return '<div class="r-mxh">' + (col < 0 ? "Run" : esc(String(col + 1)) + '<span class="r-mxk">' + esc(mxKindHead(mx, col)) + "</span>") + "</div>";
+    }).join("");
+    var byB = {};
+    if (cmp) (cmp.checks || []).forEach(function (c) { byB[c.key] = c; });
+    var changed = 0, rows = groupsOf(d).map(function (gr) {
+      return gr.cs.filter(function (c) {   // a check no column of this list takes (AVS on a list without an SPR AVS APDO): no row
+        return all.some(function (col) { return mxCell(d, c, col) !== null; });
+      }).map(function (c) {
+        return '<div class="r-mxl"><span class="r-key">' + esc(P().pdSpecRef(c.key)) + '</span><span class="r-mxt">' + esc(WLABEL[c.key] || c.label) + "</span></div>" + all.map(function (col) {
+          var cell = mxCell(d, c, col), extra = null;
+          if (cmp && cell !== null) {
+            var b = byB[c.key], other = !b ? "na" : col < 0 ? mxCell(cmp, b, -1) : cmp.matrix ? mxCell(cmp, b, col) : null;   // B without a matrix: its run column only
+            if (other !== null && other !== cell) { extra = { cls: "r-mx-chg", title: "; B: " + (other === "na" ? "n/a" : other) }; changed++; }
+          }
+          return mxTd(cell, c.key, col, c.key === focus && col === focusCol, extra);
+        }).join("");
+      }).join("");
+    }).join("");
+    var sub = cols.length + " PDOs" + (cmp ? ", " + changed + (changed === 1 ? " cell" : " cells") + " changed" : "");
+    return { html: sec("Result matrix", sub, '<div class="r-mx' + (n ? " r-mxn" : "") + '" style="--r-mx-n:' + all.length + '">' + head + rows + "</div>" +
+      hintWrap(cmp ? "A against B: a marked cell differs in run B" : "Click a cell for the check's worst value, limit and fails")), changed: changed };
+  }
+  // The focused cell's words: its column's verdict, then the run's worst (here or at another PDO), limit and fails.
+  function mxOpen(d, c, col) {
+    var cell = mxCell(d, c, col), rows = [];
+    if (cell === null) return "";
+    rows.push([col < 0 ? "Run" : "PDO " + (col + 1) + " " + mxKindHead(d.matrix, col), esc(cell === "na" ? "not applicable" : VWORD[cell] || cell)]);
+    if (shown(c)) {
+      var wc = worstCol(c);
+      rows.push(["Worst" + (col >= 0 ? (wc === col ? " (here)" : wc >= 0 ? " (PDO " + (wc + 1) + ")" : " (the run)") : ""), esc(c.text)],
+                ["Limit", esc(c.limit_text || "")], ["Fails", ckN(c) + (col >= 0 ? dim("  all levels") : "")]);
+    }
+    return kv(rows);
   }
   function gSum(cs) {
     var n = function (v) { return cs.filter(function (c) { return c.verdict === v; }).length; };
@@ -7340,15 +7548,14 @@ var K2Report = (function () {
     if (n("unverified")) t.push(n("unverified") + " note");
     return t.join(", ");
   }
-  // Web names where the K2's short label was cut to fit its row.
-  var WLABEL = { pps_status_time: "PPS_Status time" };
+
   function ckMeas(c) { return shown(c) ? esc(c.text) : dim(c.verdict === "skip" ? c.skip || "skipped" : "not run"); }
   function ckN(c) { return shown(c) ? (c.fails ? esc(c.n) + ' / <span class="k-u-err">' + esc(c.fails) + "</span>" : esc(c.n)) : ""; }
   function ckRow(c, n, open) {
     var foc = open !== undefined;
     return '<div class="r-ck' + (foc ? " r-foc" : "") + '" data-ck="' + esc(c.key) + '" tabindex="0">' + '<div class="r-lead">' + vcell(c.verdict) + "</div>" +
-      bx("r-nm", esc(WLABEL[c.key] || c.label)) + bx("r-ms", ckMeas(c)) + (n ? "" : bx("r-wn", shown(c) ? esc(c.limit_text) : "") + bx("r-at", shown(c) ? esc(c.at_text) : "") +
-      bx("r-nn", ckN(c)) + bx("r-why", esc(WHY[c.key] || ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
+      bx("r-nm", ckName(c)) + bx("r-ms", ckMeas(c)) + (n ? "" : bx("r-wn", shown(c) ? esc(c.limit_text) : "") + bx("r-at", shown(c) ? esc(c.at_text) : "") +
+      bx("r-nn", ckN(c)) + bx("r-why", esc(WHY[P().pdSpecRef(c.key)] || ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
   }
   function ckHead(n) {
     return n ? "" : '<div class="r-ck r-hd">' + bx("r-lead", "") + bx("r-nm", "check") + bx("r-ms", "measured, worst") + bx("r-wn", "pass window") +
@@ -7358,7 +7565,7 @@ var K2Report = (function () {
   function ckOpen(c, n, curve) {
     var rows = [];
     if (n && shown(c)) rows.push(["Window", esc(c.limit_text)], ["Where", esc(c.at_text)], ["n / fails", ckN(c)]);
-    var out = (rows.length ? kv(rows) : "") + (n ? hint(WHY[c.key] || "") : "");
+    var out = (rows.length ? kv(rows) : "") + (n ? hint(WHY[P().pdSpecRef(c.key)] || "") : "");
     if (curve === undefined) return out;
     return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve. The web was not attached to this step"));
   }
@@ -7440,9 +7647,11 @@ var K2Report = (function () {
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);
     if (d.caps_change) out += capsChange(d.caps_change, n);
+    if (d.matrix) out += matrixHtml(d, n, focus, o.focusCol).html;
     groups.forEach(function (gr) {
-      out += sec(gr.g === "Fixed steps" ? "PD steps" : gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
-        return ckRow(c, n, c.key === focus ? ckOpen(c, n, qr ? undefined : o.curve) : undefined);
+      out += sec(gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
+        var open = c.key === focus ? (d.matrix && o.focusCol !== undefined ? mxOpen(d, c, o.focusCol) : "") + ckOpen(c, n, qr ? undefined : o.curve) : undefined;
+        return ckRow(c, n, open);
       }).join(""));
     });
     if (qr) return out + hint("The dashboard has curves and step tables");
@@ -8081,9 +8290,10 @@ var K2Report = (function () {
   var WORDY = /^(pdo_order|pdp_(fixed|avs|pps|epr)|pps_status)$/;
   function compareChecks(A, B) {
     withWords(A); withWords(B);
-    var by = {}, rows = [];
+    var by = {}, rows = [], rank = {};
     (B.checks || []).forEach(function (c) { by[c.key] = c; });
-    (A.checks || []).forEach(function (a) {
+    P().PDSPEC_BY_KEY.forEach(function (k, i) { rank[k] = i; });
+    (A.checks || []).slice().sort(function (x, y) { return (rank[x.key] === undefined ? 999 : rank[x.key]) - (rank[y.key] === undefined ? 999 : rank[y.key]); }).forEach(function (a) {
       var b = by[a.key];
       if (!b || (!shown(a) && !shown(b))) return;
       var both = shown(a) && shown(b), wordy = WORDY.test(a.key), dv = null, moved = false;
@@ -8109,13 +8319,15 @@ var K2Report = (function () {
     var n = !!o.narrow, rows = compareChecks(A, B);
     var hd = n ? [] : ["", "check", "A", "B", "A - B", "fails A / B", "verdict"];
     var body = rows.map(function (r) {
-      if (n) return ['<b class="r-sp2"></b>' + esc(r.label), "A  " + ckMeas(r.a), "B  " + ckMeas(r.b)];
-      return [vcell(r.a.verdict), esc(r.label), ckMeas(r.a), ckMeas(r.b), esc(deltaText(r)), esc(r.a.fails === r.b.fails ? (r.a.fails || 0) : (r.a.fails || 0) + " / " + (r.b.fails || 0)),
+      if (n) return ['<b class="r-sp2"></b>' + ckName(r.a), "A  " + ckMeas(r.a), "B  " + ckMeas(r.b)];
+      return [vcell(r.a.verdict), ckName(r.a), ckMeas(r.a), ckMeas(r.b), esc(deltaText(r)), esc(r.a.fails === r.b.fails ? (r.a.fails || 0) : (r.a.fails || 0) + " / " + (r.b.fails || 0)),
         r.flip ? '<span class="r-pill">' + esc(VWORD[r.b.verdict] + " > " + VWORD[r.a.verdict]) + "</span>" : r.changed ? '<span class="r-pill">CHANGED</span>' : ""];
     });
     var nChanged = rows.filter(function (r) { return r.changed; }).length;
     var out = '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(A.tally || {}, true)) + sec("Run B", o.whenB || "", tally(B.tally || {}, true)) + "</div>";
     out += hintWrap(nChanged + " of " + rows.length + " checks changed. A value counts as changed when it moves more than 5 % of its pass window");
+    if (A.matrix) out += matrixHtml(A, n, null, undefined, B).html + (B.matrix ? "" : hintWrap("Run B has no matrix (an older record): only its run column compares"));
+    else if (B.matrix) out += hintWrap("Run A has no matrix (an older record): the matrix compare needs it");
     out += sec("Checks", "changes in white, same in grey", tbl(n ? "r-cmn" : "r-cmw", hd, body, rows.map(function (r) { return !r.changed; })));
     if (o.curve !== undefined) out += sec("Curve", "A yellow, B dashed", o.curve ? '<div class="r-gfx">' + o.curve + "</div>" : hint("No curve. The web was not attached to both runs"));
     return out;
@@ -10777,8 +10989,9 @@ var K2PdSpec = (function () {
     if (m.notes) run.push(row("Caps notes", m.notes));
     run.push(row("Record", "version " + d.version));
     var sections = [{title: "The run", groups: [{title: "What was checked", tone: "", rows: run}], empty: ""}];
-    var by = {}, at = 0;
+    var by = {}, fam = {};
     d.checks.forEach(function (c) { by[c.key] = c; });
+    P.PDSPEC_CHECKS.forEach(function (x) { fam[x.key] = x.fam; });
     if (d.caps_families) {
       sections.push({title: "Caps by PD revision", empty: "", groups: d.caps_families.map(function (f) {
         var rows = [row("Result", famCounts(f), famTone(f))];
@@ -10786,17 +10999,16 @@ var K2PdSpec = (function () {
         return {title: f.name, tone: famTone(f), rows: rows};
       })});
     }
-    P.PDSPEC_TOOL_SIZES.forEach(function (size, gi) {
-      var g = d.groups[gi], cells = P.PDSPEC_TOOL_ORDER.slice(at, at + size).map(function (k) { return by[k]; });
-      at += size;
+    d.groups.forEach(function (g) {   // by key family, each in key order
+      var cells = P.PDSPEC_BY_KEY.filter(function (k) { return fam[k] === g.fam && by[k]; }).map(function (k) { return by[k]; });
       sections.push({title: g.group + " (" + counts(g) + ")", empty: "",
-        groups: cells.map(function (c) { return {title: c.label, tone: checkTone(c, P), rows: checkRows(c, P)}; })});
+        groups: cells.map(function (c) { return {title: P.pdSpecRef(c.key) + " " + c.label, tone: checkTone(c, P), rows: checkRows(c, P)}; })});
     });
     var tiles = [];
     if (d.claim) tiles.push(tile(d.claim.head, d.claim.body, d.claim.verdict, GLYPH[d.claim.verdict], WORD[d.claim.verdict]));
     d.groups.forEach(function (g, gi) {
       var tone = groupTone(g);
-      if (gi === 0 && d.caps_families) {   // the caps cells by the revision their rule comes from, not one tile: which revision fits the charger
+      if (g.fam === "C" && d.caps_families) {   // the caps cells by the revision their rule comes from, not one tile: which revision fits the charger
         d.caps_families.forEach(function (f) {
           var ft = famTone(f);
           tiles.push(tile(f.name, famCounts(f) + (f.worst ? ". Worst: " + f.worst.label + ", " + f.worst.text : ""), ft, GLYPH[ft], WORD[ft]));
@@ -12697,7 +12909,7 @@ var K2Dash = (function () {
       var lists = x.tag ? [{ n: x.tag.n, cls: x.tag.cls, w: x.tag.w, pdos: x.tag.n, sid: x.tag.sid, words: (x.tag.pdos || []).map(R.hex8).join(" "), listed: !!x.tag.listed }] : [];
       return R.cardReportHtml(rd.data, { tier: "full", narrow: n, cardSteps: x.steps || R.stepsOf(rd), listW: x.listW, lists: lists });
     }
-    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n, focus: S.hist.focus }) +
+    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n, focus: S.hist.focus, focusCol: S.hist.focusCol }) +
       (x.pdos ? R.offersHtml({ words: x.pdos, rev: x.rev, header: null, narrow: n }) : "");
     if (rd.kind === "pdcaps") return R.capsRecordHtml(rd.data, n);
     return R.viewHtml(rd.view, n);
@@ -12776,7 +12988,7 @@ var K2Dash = (function () {
     }
   }
   function onHist(ev) {
-    var t = ev.target.closest("[data-open],[data-pick],[data-edit],[data-del],[data-item],[data-act],[data-ck]");
+    var t = ev.target.closest("[data-open],[data-pick],[data-edit],[data-del],[data-item],[data-act],[data-mx],[data-ck]");
     if (!t) return;
     ev.stopPropagation();
     var d = t.dataset, h = S.hist, e;
@@ -12791,7 +13003,8 @@ var K2Dash = (function () {
     else if (d.act === "rd-close") { h.open = null; h.cmp = null; h.msg = ""; paintHistory(); }
     else if (d.act === "rd-copy" && (e = entryById(h.open))) copy(R.shareText(e.payload) || e.payload, "Text");
     else if (d.act === "rd-link" && (e = entryById(h.open))) copy(R.linkFor(R.shareText(e.payload) || e.payload), "Link");
-    else if (d.ck) { h.focus = d.ck; paintHistory(); }
+    else if (d.mx) { var at = d.mx.lastIndexOf(":"); h.focus = d.mx.slice(0, at); h.focusCol = Number(d.mx.slice(at + 1)); paintHistory(); }   // a matrix cell
+    else if (d.ck) { h.focus = d.ck; h.focusCol = undefined; paintHistory(); }
   }
   function commitRename(inp) {
     var h = S.hist;
@@ -12885,7 +13098,7 @@ var K2Dash = (function () {
           ev.stopPropagation();
           if (ev.key === "Enter") commitRename(ev.target);
           if (ev.key === "Escape") { S.hist.editing = null; paintHistory(); }
-        } else if (ev.key === "Enter" && ev.target.dataset && (ev.target.dataset.ck || ev.target.dataset.item)) { ev.preventDefault(); onHist(ev); }
+        } else if (ev.key === "Enter" && ev.target.dataset && (ev.target.dataset.ck || ev.target.dataset.mx || ev.target.dataset.item)) { ev.preventDefault(); onHist(ev); }
       });
       h.addEventListener("focusout", function (ev) { if (ev.target.dataset && ev.target.dataset.rename !== undefined) commitRename(ev.target); });
     }

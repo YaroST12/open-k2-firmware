@@ -240,25 +240,20 @@ void test_long_ok_shares_the_result() {
     const std::span<const std::uint8_t> rec{raw.data(), n};
     CHECK_EQ(sp->packed() ? sp->record().size() < n : std::equal(rec.begin(), rec.end(), sp->record().begin(), sp->record().end()), true);
     CHECK_EQ(rec.size() > 11, true);
-    CHECK_EQ(int(rec[0]), 3);                                         // the record version (fails as LEB128)
+    CHECK_EQ(int(rec[0]), int(specsec::rec::kVer));                 // the record version (cells by id, the matrix)
     CHECK_EQ(int(rec[1] & 0x7F), int(specsec::End::Cancelled));       // BACK stopped the run
     CHECK_EQ(int(rec[2]), int(ui.pd_spec().engine()->stop()));        // why: the stop code of a cut run
     CHECK_EQ(int(rec[3] | rec[4] << 8), int(ui.pd_spec().engine()->fam_mask()));
     CHECK_EQ(int(rec[8]), int(ui.pd_spec().engine()->heard_rev()));
-    CHECK_EQ(int(rec[10]), int(specsec::kToolCells));
-    // Walk the cells: every measured one carries fails, a presence byte and the values it names.
-    std::size_t o = 11;
-    const auto leb = [&] { while (o < rec.size() && (rec[o] & 0x80)) ++o; ++o; };
-    for (std::size_t i = 0; i < specsec::kToolCells && o < rec.size(); i++) {
-        const specsec::Cell c{.code = rec[o++]};
-        if (!c.measured()) continue;
-        ++o;                                                            // fails
-        const std::uint8_t pres = rec[o++];
-        for (int b = 0; b < 3; b++) if (pres >> b & 1) leb();           // value, lo, hi
-        if (pres >> 3 & 1) leb();                                       // count
-        o += (pres >> 4 & 1) + (pres >> 5 & 1);                         // a, b
+    CHECK_EQ(int(rec[10]), int(specsec::rec::kFlagMatrix));          // a link record: no provenance
+    // Every cell the engine judged, and only those, as the engine has it.
+    specsec::rec::Index ix;
+    CHECK_COND(specsec::rec::parse(rec.data(), rec.size(), ix));
+    for (std::size_t id = 0; id < pdspec::kChecks; ++id) {
+        const specsec::Cell want = specsec::cell_of(pdspec::Check(id), ui.pd_spec().engine()->agg(pdspec::Check(id)));
+        CHECK_EQ(ix.has(id) != 0, want.verdict() != pdspec::Verdict::Pending);
+        CHECK_COND(specsec::rec::cell(rec.data(), rec.size(), id) == want);
     }
-    CHECK_EQ(o, rec.size());
     // A short OK on the result toasts the check; the page stays.
     ui.pop_menu(g_now);
     run(ui, 100);

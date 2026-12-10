@@ -98,27 +98,26 @@ def verdict_word(v):
 def spec_tables(d):
     """The per-family summary table, then one table of every measured check grouped by family (skipped and pending cells are
     counted in the summary only)."""
-    tt = pdspec_blob.tool_tables()
     by_key = {c["key"]: c for c in d["checks"]}
     summary = []
     for g in d["groups"]:
         w = g["worst"]
         summary.append([g["group"], g["pass"], g["fail"], g["skip"], g["notes"], g["penalty"],
                         f"{w['label']}: {spec_worst(by_key[w['key']])}" if w else "-"])
-    detail, at = [], 0
-    for gi, size in enumerate(tt["sizes"]):
-        for key in tt["order"][at:at + size]:
-            c = by_key.get(key)
-            if c is None or c["verdict"] in ("pending", "skip"):
-                continue
-            note = f"at {tight(c['at_text'])}" if c["fails"] and c.get("at_text") else ""
-            if c["verdict"] == "pass" and key in pdspec_blob.load_tables()["caps_keys"] and c["worst"]:
-                note = "note"
-            detail.append([tt["groups"][gi], c["label"], verdict_word(c["verdict"]), spec_worst(c), spec_limit(c) if c["n"] else "-",
-                           c["n"], c["fails"], c["penalty"] or "", note])
-        at += size
+    t = pdspec_blob.load_tables()
+    defs = {x["key"]: x for x in t["checks"]}
+    detail = []
+    for key in t["by_key"]:   # the display order: by key
+        c = by_key.get(key)
+        if c is None or c["verdict"] in ("pending", "skip"):
+            continue
+        note = f"at {tight(c['at_text'])}" if c["fails"] and c.get("at_text") else ""
+        if c["verdict"] == "pass" and key in t["caps_keys"] and c["worst"]:
+            note = "note"
+        detail.append([pdspec_blob.KEY_FAMILY_NAMES[defs[key]["fam"]], defs[key]["ref"], c["label"], verdict_word(c["verdict"]), spec_worst(c),
+                       spec_limit(c) if c["n"] else "-", c["n"], c["fails"], c["penalty"] or "", note])
     return (table(["Family", "Pass", "Fail", "Skip", "Note", "Penalty", "Worst finding"], summary, right=("Pass", "Fail", "Skip", "Note", "Penalty")),
-            table(["Family", "Check", "Verdict", "Worst", "Limit", "n", "Fails", "Penalty", "Note"], detail, right=("n", "Fails", "Penalty")))
+            table(["Family", "Key", "Check", "Verdict", "Worst", "Limit", "n", "Fails", "Penalty", "Note"], detail, right=("n", "Fails", "Penalty")))
 
 
 def caps_table(d):

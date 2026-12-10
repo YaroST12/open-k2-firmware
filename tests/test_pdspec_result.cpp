@@ -156,6 +156,42 @@ void defs_are_complete() {
     CHECK_COND(def(Check::PpsSettle).inferred);
     CHECK_COND(avs_check(Check::AvsTrack) && !avs_check(Check::PpsTrack));
     for (std::size_t k = 0; k < kChecks; ++k) CHECK_COND(avs_check(Check(k)) == (txt(kDefs[k].key).substr(0, 4) == "avs_"));
+    for (std::size_t k = 0; k < kChecks; ++k) CHECK_COND(eavs_check(Check(k)) == (txt(kDefs[k].key).substr(0, 5) == "eavs_"));
+}
+
+// The keys are released names: these pins fail when one is renamed. The display order follows the key, the wire id the enum.
+void keys_are_released() {
+    const auto key = [](Check c) { char t[4]; key_text(c, t); return std::string(t); };
+    CHECK_COND(key(Check::AcceptTime) == "T10");
+    CHECK_COND(key(Check::PdoOrder) == "C10");
+    CHECK_COND(key(Check::PpsStable) == "P20" && key(Check::AvsStable) == "A20" && key(Check::EAvsStable) == "E20");
+    CHECK_COND(key(Check::SourceReset) == "R10" && key(Check::ReattachCaps) == "R80");
+    CHECK_COND(key(Check::PpsKeepAlive) == "K10" && key(Check::EprKeepAlive) == "K20");
+    // the keep-alive waits file under the level they wait at: the PPS APDO, the EPR fixed PDO
+    CHECK_EQ(def(Check::PpsKeepAlive).cols, kColPps);
+    CHECK_EQ(def(Check::EprKeepAlive).cols, kColFix);
+    CHECK_COND(key(Check::PpsStatus) == "X10" && key(Check::PpsStatusTime) == "X20");
+    CHECK_COND(kByKey[0] == Check::PdoOrder && kByKey[kChecks - 1] == Check::PpsStatusTime);
+    // P / A / E share their numbers: the same measurement of each kind
+    for (std::size_t k = 0; k < kChecks; ++k) {
+        const Check c = Check(k);
+        if (family(c) == 'A') CHECK_COND(key(eavs_of(c)).substr(1) == key(c).substr(1));
+        if (family(c) == 'P' && c != Check::PpsSettle) {
+            bool twin = false;
+            for (std::size_t j = 0; j < kChecks; ++j) twin = twin || (family(Check(j)) == 'A' && def(Check(j)).num == def(c).num);
+            CHECK_COND(twin);
+        }
+    }
+    // the family predicates are the key's family
+    CHECK_COND(caps_check(Check::PdpEpr) && !caps_check(Check::PdoOrder) && !caps_check(Check::AcceptTime));
+    CHECK_COND(stable_check(Check::AvsStable) && !stable_check(Check::AvsTrack));
+    for (std::size_t i = 1; i < kChecks; ++i) CHECK_COND(key_rank(kByKey[i - 1]) < key_rank(kByKey[i]));
+    // the next checks' 5-offsets (P15 .. P65, T60, T70) read and sort between their neighbours
+    const auto text = [](char f, unsigned n) { char t[4]; key_text(f, n, t); return std::string(t); };
+    CHECK_STR(text('P', 15).c_str(), "P15");
+    CHECK_STR(text('T', 70).c_str(), "T70");
+    CHECK_COND(key_rank('P', 10) < key_rank('P', 15) && key_rank('P', 15) < key_rank('P', 20) && key_rank('P', 65) < key_rank('P', 70));
+    CHECK_COND(key_rank(Check::FallTime) < key_rank('T', 60) && key_rank('T', 70) < key_rank(Check::Accuracy));   // T50 < T60 < T70 < F10
 }
 
 void blob_layout() {
@@ -339,6 +375,7 @@ int main() {
     score_is_weight_times_fails();
     inferred_limits_are_unverified();
     defs_are_complete();
+    keys_are_released();
     blob_layout();
     blob_change_trailer();
     same_outcome_margins();

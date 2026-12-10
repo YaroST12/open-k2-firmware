@@ -62,7 +62,7 @@ inline constexpr std::size_t kMaxStepsStore = steps::kMaxBlob < packstore::kMaxD
 inline constexpr std::uint16_t kSpecKeyBit = 0x4000u;                       // packstore key for a card's PD Spec section: card_no | 0x4000
 inline constexpr unsigned kMaxSpecCards = 8;                                // cards that keep the PD Spec section (the newest)
 static_assert(kSideProv == specsec::kToolProv, "one provenance record for both parts of a card");
-inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;   // the longest section (587 B + the sequence and up to 16 long counts)
+inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;   // the longest section: a frozen version 6 (688 B); version 7 fits within
 static_assert(kMaxSpecStore <= kMaxStepsStore, "the spec section is staged in the steps buffer");
 inline constexpr unsigned kMaxRuns = 4;                                     // cards that keep their full PD Spec run file (the newest)
 static_assert(kMaxRuns <= kMaxSpecCards, "a run goes with its section");

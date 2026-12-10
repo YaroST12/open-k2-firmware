@@ -49,6 +49,9 @@ STATES = ["idle", "running", "finished"]          # PdSpecSession::State (the st
 # run families' names where there is one (FAM_BITS). The caps cells stay one group here; caps_families splits their findings by the
 # rule's first revision (one family per PD revision, the PDO order apart).
 CAPS_FAMS = [("r20", "Caps R2.0"), ("r30", "Caps R3.0"), ("r31", "Caps R3.1"), ("r32", "Caps R3.2"), ("r33", "Caps R3.3")]
+# The key families' names (result.hpp kKeyFamilies: the letter of a check's key), in display order.
+KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS",
+                    "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"}
 HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}
@@ -88,13 +91,16 @@ def load_tables():
     res, eng = _read("result.hpp"), _read("engine.hpp")
     check_names = _enum_names(res, "Check")
     rows = re.search(r"kDefs\s*\{\{(.*?)\n\}\};", res, re.S).group(1)
-    defs = [{"key": k, "label": l, "kind": kd.lower(), "unit": u.lower(), "weight": int(w), "inferred": inf == "true"}
-            for k, l, kd, u, w, inf in
-            re.findall(r"\{" + _LIT + r",\s*" + _LIT + r",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}", rows)]
+    # key: the JSON name (accept_time); ref: the check's key (T10, docs/PD_SPEC_CHECK.md), fam its family letter; id: the wire id
+    # cols: the matrix columns it takes (kCol* bits: 1 fixed, 2 PPS, 4 AVS, 8 EPR AVS; 0 = a run check)
+    col_bits = {n: int(v) for n, v in re.findall(r"\b(kCol\w+) = (\d+)", res)}
+    defs = parse_defs(rows, col_bits)
     if len(defs) != len(check_names):
         raise ValueError(f"result.hpp: {len(defs)} kDefs rows for {len(check_names)} checks")
-    for d, n in zip(defs, check_names):
+    for i, (d, n) in enumerate(zip(defs, check_names)):
         d["enum"] = n
+        d["id"] = i
+    fam_order = re.search(r'kKeyFamilies\[\]\s*=\s*"(\w+)"', res).group(1)
     skip_txt = _case_strings(res, "skip_name", "Skip")
     stop_txt = _case_strings(eng, "stop_name", "Stop")
     start_txt = _case_strings(eng, "start_name", "StartResult")
@@ -128,6 +134,8 @@ def load_tables():
     steps = {k: [int(x) for x in re.search(k + r"\[3\]\s*=\s*\{([^}]*)\}", plan).group(1).split(",")] for k in ("pps", "avs")}
     t = {
         "checks": defs,
+        "key_families": fam_order,   # the display order of the key families (result.hpp kKeyFamilies)
+        "by_key": by_key_of(defs, fam_order),   # the display order
         "skips": [skip_txt[n] for n in _enum_names(res, "Skip")],
         "verdicts": [n.lower() for n in _enum_names(res, "Verdict")],
         "stops": [stop_txt[n] for n in _enum_names(eng, "Stop")],
@@ -424,24 +432,51 @@ def tool_tables():
 
 
 def group_summary(checks):
-    """One line per tool group (family) of a decoded blob's checks: the counts, the penalty and the worst finding (the failing check
-    with the largest penalty, then the first one). A caps check that passed with a finding is a note, counted apart."""
-    tt = tool_tables()
+    """One line per key family (result.hpp kKeyFamilies, KEY_FAMILY_NAMES) of a decoded run's checks, in key order: the counts, the
+    penalty and the worst finding (the failing check with the largest penalty, then the first one). A caps rule (family C) that passed
+    with a finding is a note, counted apart."""
+    t = load_tables()
     by_key = {c["key"]: c for c in checks}
-    out, at = [], 0
-    for g, size in enumerate(tt["sizes"]):
-        cells = [by_key[k] for k in tt["order"][at:at + size] if k in by_key]
-        notes = [c for c in cells[:tt["caps"] - at if at < tt["caps"] else 0] if c["verdict"] == "pass" and c["worst"]]
+    fam = {d["key"]: d["fam"] for d in t["checks"]}
+    out = []
+    for f in t["key_families"]:
+        cells = [by_key[k] for k in t["by_key"] if fam[k] == f and k in by_key]
+        if not cells:
+            continue
+        notes = [c for c in cells if f == "C" and c["verdict"] == "pass" and c["worst"]]
         fails = [c for c in cells if c["verdict"] == "fail"]
         worst = max(fails, key=lambda c: (c["penalty"], c["fails"]), default=None)
-        out.append({"group": tt["groups"][g], "pass": sum(c["verdict"] == "pass" for c in cells),
+        out.append({"group": KEY_FAMILY_NAMES[f], "fam": f, "pass": sum(c["verdict"] == "pass" for c in cells),
                     "fail": len(fails), "skip": sum(c["verdict"] == "skip" for c in cells),
                     "unverified": sum(c["verdict"] == "unverified" for c in cells), "notes": len(notes),
                     "penalty": sum(c["penalty"] for c in cells), "fails_total": sum(c["fails"] for c in fails),
                     "worst": None if worst is None else {"key": worst["key"], "label": worst["label"],
                                                          "text": cell_text(worst["key"], worst["unit"], worst["worst"], worst.get("b"))}})
-        at += size
     return out
+
+
+def parse_defs(rows, col_bits):
+    """result.hpp kDefs rows as dicts. A key's number is 1..99, any step (P15 slots between P10 and P20); ref is it as people read it."""
+    return [{"key": k, "ref": f"{fam}{int(num):02d}", "fam": fam, "num": int(num), "cols": col_bits[cols], "label": l, "kind": kd.lower(),
+             "unit": u.lower(), "weight": int(w), "inferred": inf == "true"}
+            for fam, num, cols, k, l, kd, u, w, inf in
+            re.findall(r"\{'(\w)',\s*(\d+),\s*(kCol\w+),\s*" + _LIT + r",\s*" + _LIT + r",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}", rows)]
+
+
+def by_key_of(defs, fam_order):
+    """The keys of defs in display order: family (result.hpp kKeyFamilies), then the number (result.hpp key_rank)."""
+    return [d["key"] for d in sorted(defs, key=lambda d: (fam_order.index(d["fam"]), d["num"]))]
+
+
+def key_ref(key):
+    """The check's key as people read it ("T10") from its JSON name."""
+    return next(d["ref"] for d in load_tables()["checks"] if d["key"] == key)
+
+
+def by_key_order(checks):
+    """The checks in key order (the display order: family, then number)."""
+    rank = {k: i for i, k in enumerate(load_tables()["by_key"])}
+    return sorted(checks, key=lambda c: rank.get(c["key"], len(rank)))
 
 
 def caps_rev_index(rev):
@@ -835,53 +870,172 @@ def _leb(b, o):
         s += 7
 
 
+def limit_tables():
+    """The common limits a version 7 record names by index (tools/pdspec_limits.tsv, written and checked by tests/test_spec_record.cpp
+    from spec_record.hpp kCommonLimits): {(check key, k): (lo, hi)} in the cell's units."""
+    if "lim" in _cache:
+        return _cache["lim"]
+    lim = {}
+    for line in (ROOT / "tools" / "pdspec_limits.tsv").read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        _ref, key, k, lo, hi = line.split("\t")
+        lim[(key, int(k))] = (int(lo), int(hi))
+    _cache["lim"] = lim
+    return lim
+
+
+MATRIX_COLS = 11
+MATRIX_KINDS = ("none", "fixed", "pps", "avs")
+MATRIX_CELLS = ("na", "pass", "fail", "skip")
+
+
+def matrix_takes(d, kind, col):
+    """True when check d (load_tables entry) has a matrix cell in a column of that kind (result.hpp col_bit)."""
+    bit = {1: 1, 2: 2, 3: 8 if col >= 7 else 4}.get(kind, 0)
+    return bool(d["cols"] & bit)
+
+
+def _zig(b, o):
+    v, o = _leb(b, o)
+    return (v >> 1) ^ -(v & 1), o
+
+
+def _raw_cells_v13(b, ver, n, tt):
+    """The raw cells of a version 1-3 record by check key (kToolOrder, n of them) and the end offset."""
+    o, cells = 11, {}
+    for i, key in enumerate(tt["order"][:n]):
+        if o >= len(b):
+            raise ValueError("PD Spec record is cut short")
+        code, fails, value, lo, hi, cn, a, bb = b[o], 0, 0, 0, 0, 0, 0, 0
+        o += 1
+        if code & 7 not in (0, 3):   # not pending, not skip: the cell has its numbers
+            if o + 2 > len(b):
+                raise ValueError("PD Spec record is cut short")
+            if ver >= 3:   # ver 3: the true count as LEB128 (ver 1 / 2: a u8 that saturates at 255)
+                fails, o = _leb(b, o)
+                if o >= len(b):
+                    raise ValueError("PD Spec record is cut short")
+                f, o = b[o], o + 1
+            else:
+                fails, f = b[o], b[o + 1]
+                o += 2
+            if f & 1: value, o = _zig(b, o)
+            if f & 2: lo, o = _zig(b, o)
+            if f & 4: hi, o = _zig(b, o)
+            if f & 8: cn, o = _leb(b, o)
+            if f & 16: a, o = b[o], o + 1
+            if f & 32: bb, o = b[o], o + 1
+        cells[key] = (code, fails, value, lo, hi, cn, a, bb)
+    return cells, o
+
+
+def _raw_cells_v7(b, t):
+    """A version 7 record (spec_record.hpp): (seq, flags, the raw cells by check key, the matrix or None, the end offset). A cell or id
+    this reader does not know is read past; a matrix row past them is not."""
+    lim = limit_tables()
+    if len(b) < 14:
+        raise ValueError("PD Spec record is cut short")
+    flags, seq, nid = b[10], b[11] | b[12] << 8, b[13]
+    if flags & ~3:
+        raise ValueError("PD Spec record has unknown flags")
+    o = 14
+    if o + nid + 3 > len(b):
+        raise ValueError("PD Spec record is cut short")
+    present = int.from_bytes(b[o:o + nid], "little")
+    o += nid
+    kinds = int.from_bytes(b[o:o + 3], "little")
+    o += 3
+    if flags & 1:
+        o += 30   # the run's provenance (the card's section; a link record has none)
+    checks = t["checks"]
+    cells, rows, unknown = {}, [], False
+    for i in range(8 * nid):
+        if not present >> i & 1:
+            continue
+        if o >= len(b):
+            raise ValueError("PD Spec record is cut short")
+        code, fails, value, lo, hi, cn, a, bb = b[o], 0, 0, 0, 0, 0, 0, 0
+        o += 1
+        if code & 7 not in (0, 3):
+            fails, o = _leb(b, o)
+            if o >= len(b):
+                raise ValueError("PD Spec record is cut short")
+            f, o = b[o], o + 1
+            if f & 1: value, o = _zig(b, o)
+            if f & 2: lo, o = _zig(b, o)
+            if f & 4: hi, o = _zig(b, o)
+            if f & 8: cn, o = _leb(b, o)
+            if f & 16: a, o = b[o], o + 1
+            if f & 32: bb, o = b[o], o + 1
+            if f >> 6 and i < len(checks):
+                lh = lim.get((checks[i]["key"], f >> 6))
+                if lh is None:
+                    raise ValueError(f"PD Spec record cell {i} names a limit this reader does not have")
+                lo, hi = lh
+        if o > len(b):
+            raise ValueError("PD Spec record is cut short")
+        if i >= len(checks):
+            unknown = True
+            continue
+        key = checks[i]["key"]
+        cells[key] = (code, fails, value, lo, hi, cn, a, bb)
+        if code & 7 in (1, 2, 4) and checks[i]["cols"]:
+            rows.append(checks[i])
+    matrix = None
+    if flags & 2:
+        col_kinds = [kinds >> (2 * c) & 3 for c in range(MATRIX_COLS)]
+        bit, mrows = 0, {}
+        for d in rows:
+            row = []
+            for c in range(MATRIX_COLS):
+                if not matrix_takes(d, col_kinds[c], c):
+                    row.append(None)
+                    continue
+                at = o + bit // 8
+                if at >= len(b):
+                    raise ValueError("PD Spec record matrix is cut short")
+                row.append(MATRIX_CELLS[b[at] >> (bit % 8) & 3])
+                bit += 2
+            mrows[d["key"]] = row
+        o += (bit + 7) // 8
+        matrix = {"kinds": [MATRIX_KINDS[k] for k in col_kinds], "rows": mrows}
+        if unknown:
+            o = len(b)   # a newer writer's rows follow: not read
+    return seq, flags, cells, matrix, o
+
+
 def decode_tool_record(rec):
-    """The PD Spec QR record (type PDS, qrshare_records.hpp pdspec(): the compact form of specsec::ToolResult) as a dict of the shape
-    decode_blob gives for a PSC3 blob (meta, checks, tally, groups, the per-family summary), plus end / why / unconfirmed. A cell the
-    record has no entry for (the old 41-cell record has no EPR AVS cells) reads pending. The penalty is weight x fails, as the engine's.
-    Raises ValueError on a record that is not whole."""
+    """The PD Spec QR record (type PDS: version 1-3, qrshare_records.hpp pdspec(), the compact form of specsec::ToolResult; version 7,
+    spec_record.hpp, cells by id and the result matrix) as a dict of the shape decode_blob gives for a PSC3 blob (meta, checks, tally,
+    groups, the per-family summary), plus end / why / unconfirmed and, from version 7, matrix (kinds: the column kinds of PDO 1..11; rows:
+    per check key a cell per column, na / pass / fail / skip, None where the check takes no cell). A cell the record has no entry for reads
+    pending. The penalty is weight x fails, as the engine's. Raises ValueError on a record that is not whole."""
     b = bytes(rec)
     if len(b) < 11:
         raise ValueError(f"PD Spec record is {len(b)} bytes")
     ver, endb, why, fams, cid, ma50, mv1000, rev, notes, n = struct.unpack_from("<BBBHBBBBBB", b, 0)
     s, t, tt = section_tables(), load_tables(), tool_tables()
     end = endb & 0x7F
-    if ver not in (1, 2, 3) or end >= len(s["ends"]) or n > len(tt["order"]):
+    if ver not in (1, 2, 3, 7) or end >= len(s["ends"]) or (ver != 7 and n > len(tt["order"])):
         raise ValueError("not a PD Spec record (version, end or cell count out of range)")
     end_name = s["ends"][end]
     why_text = (_name(t["stops"], why) if end_name in ("cancelled", "fault") else
                 _name(t["starts"], why) if end_name == "refused" else None)
     by_key = {d["key"]: d for d in t["checks"]}
     kidx = {d["key"]: j for j, d in enumerate(t["checks"])}
-    o, checks = 11, []
+    seq, matrix = 0, None
+    if ver == 7:
+        try:
+            seq, _flags, raw, matrix, o = _raw_cells_v7(b, t)
+        except IndexError:   # cut inside a cell's fields
+            raise ValueError("PD Spec record is cut short") from None
+    else:
+        raw, o = _raw_cells_v13(b, ver, n, tt)
+    checks = []
     for i, key in enumerate(tt["order"]):
         d = by_key[key]
-        code = fails = value = lo = hi = cn = a = bb = 0
-        if i < n:
-            if o >= len(b):
-                raise ValueError("PD Spec record is cut short")
-            code = b[o]
-            o += 1
-            if code & 7 not in (0, 3):   # not pending, not skip: the cell has its numbers
-                if o + 2 > len(b):
-                    raise ValueError("PD Spec record is cut short")
-                if ver >= 3:   # ver 3: the true count as LEB128 (ver 1 / 2: a u8 that saturates at 255)
-                    fails, o = _leb(b, o)
-                    if o >= len(b):
-                        raise ValueError("PD Spec record is cut short")
-                    f, o = b[o], o + 1
-                else:
-                    fails, f = b[o], b[o + 1]
-                    o += 2
-                def zig(o):
-                    v, o = _leb(b, o)
-                    return (v >> 1) ^ -(v & 1), o
-                if f & 1: value, o = zig(o)
-                if f & 2: lo, o = zig(o)
-                if f & 4: hi, o = zig(o)
-                if f & 8: cn, o = _leb(b, o)
-                if f & 16: a, o = b[o], o + 1
-                if f & 32: bb, o = b[o], o + 1
+        code, fails, value, lo, hi, cn, a, bb = raw.get(key, (0, 0, 0, 0, 0, 0, 0, 0))
         verdict, skip = code & 7, (code >> 3) & 15
         if verdict >= len(t["verdicts"]) or skip >= len(t["skips"]):
             raise ValueError(f"PD Spec record cell {i} has an unknown verdict or skip reason")
@@ -906,6 +1060,10 @@ def decode_tool_record(rec):
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     d = {"version": ver, "end": end_name, "why": why_text, "unconfirmed": bool(endb & 0x80), "tally": tally, "checks": checks,
          "meta": meta, "groups": group_summary(checks), "caps_families": caps_families(checks, meta, cl), "claim": claim_sum(checks, cl)}
+    if matrix is not None:
+        d["matrix"] = matrix
+    if ver == 7:
+        d["seq"] = seq
     d["text"] = render_record_text(d)
     return d
 
@@ -992,17 +1150,16 @@ def fmt_at(k, c, version=2, passes=None):
     """Where the worst value came from: a PDO pair (transition checks), an APDO move (PSC2: position, step class, direction and the
     level asked for; PSC1: an APDO point), a PDO or the source (timers). accept_time is shared by both kinds of move: a programmable
     one carries the level in 100 mV in b (33 and up), a fixed one a PDO index (under 16); passes name the APDO's kind."""
-    keys = [d["key"] for d in load_tables()["checks"]]
+    fam = next(d["fam"] for d in load_tables()["checks"] if d["key"] == c["key"])   # the key's family (k: the wire index, unused)
     if c["key"] == "pdo_order":   # the object that broke the order, with the source's PD revision (major << 4 | minor, 0 = none)
         return (f"PDO {c['a']}" if c["a"] else "the source") + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
     if c["key"] in load_tables()["caps_keys"]:   # the PDO the finding names (b is the want, shown in the finding)
         return f"PDO {c['a']}" if c["a"] else "the source"
-    shared_prog = version >= 2 and k < keys.index("pps_monotonic") and c["b"] >= 16
-    if k < keys.index("pps_monotonic") and not shared_prog:
+    walk = fam in "TF"   # the fixed transitions' checks
+    shared_prog = version >= 2 and walk and c["b"] >= 16
+    if walk and not shared_prog:
         return f"PDO {c['a']} to {c['b']}"
-    prog = (shared_prog or k < keys.index("pps_keepalive") or keys.index("pps_band") <= k <= keys.index("avs_transient")
-            or keys.index("pps_track") <= k <= keys.index("avs_track") or keys.index("eavs_monotonic") <= k <= keys.index("eavs_track")
-            or keys.index("pps_stable") <= k <= keys.index("eavs_stable"))
+    prog = shared_prog or fam in "PAEX"
     if prog and version == 1:
         return f"APDO {c['a']}, point {c['b']}"
     if prog:
@@ -1038,12 +1195,31 @@ def render_record_text(d):
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
     lines += caps_family_lines(d.get("caps_families"))
-    for c in d["checks"]:
+    for c in by_key_order(d["checks"]):
         if c["verdict"] in ("pending", "skip"):
             continue
-        lines.append(f"  {c['key']:<15} {c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
+        lines.append(f"  {key_ref(c['key'])} {c['key']:<15} {c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
                      f"fails {c['fails']:<3}" + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
+    lines += matrix_lines(d.get("matrix"))
     return "\n".join(lines)
+
+
+MATRIX_MARK = {"na": ".", "pass": "P", "fail": "F", "skip": "S", None: " "}
+
+
+def matrix_lines(mx):
+    """The result matrix of a version 7 record as text: the columns with a PDO kind, one row per check (key order)."""
+    if not mx:
+        return []
+    cols = [i for i, k in enumerate(mx["kinds"]) if k != "none"]
+    abbr = {"fixed": "F", "pps": "P", "avs": "A"}
+    head = "  matrix " + " ".join(f"{i + 1}{abbr[mx['kinds'][i]]}".rjust(3) for i in cols) + "   (P pass, F fail, S skip, . n/a)"
+    rank = {k: i for i, k in enumerate(load_tables()["by_key"])}
+    out = [head]
+    for key in sorted(mx["rows"], key=lambda k: rank.get(k, len(rank))):
+        row = mx["rows"][key]
+        out.append(f"  {key_ref(key):<6}" + " ".join(MATRIX_MARK[row[i]].rjust(3) for i in cols))
+    return out
 
 
 def _list_text(words, epr):

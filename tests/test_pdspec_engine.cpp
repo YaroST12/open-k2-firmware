@@ -9,9 +9,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <cstdlib>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "k2/chargertest/spec_rows.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/pd/transcap_calc.hpp"
 #include "k2/pdspec/engine.hpp"
 #include "test_util.h"
@@ -2709,6 +2713,153 @@ void steady_sources_pass_stable() {
     }
 }
 
+// The matrix files each measurement under the level asked for: fixed steps under their target PDO, programmable moves under their APDO,
+// with the column kinds of the list; an unmeasured cell is "not applicable" unless the run cut its family or refused its level (skip).
+void matrix_per_level() {
+    {
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        const Matrix& x = e.matrix();
+        for (std::size_t c = 0; c < 4; ++c) CHECK_EQ(int(x.kind(c)), int(kColKindFix));
+        CHECK_EQ(int(x.kind(4)), int(kColKindPps));
+        CHECK_EQ(int(x.kind(5)), int(kColKindNone));
+        CHECK_EQ(int(x.skip_cols), 0);
+        for (std::size_t c = 0; c < 4; ++c) CHECK_COND(x.at(Check::Accuracy, c) == Mx::Pass);
+        CHECK_COND(x.at(Check::PsRdyLow, 0) == Mx::Na);     // no step goes up to 5 V
+        CHECK_COND(x.at(Check::PsRdyEarly, 3) == Mx::Na);   // nor down to 20 V
+        CHECK_COND(x.at(Check::PsRdyLow, 3) == Mx::Pass && x.at(Check::PsRdyEarly, 0) == Mx::Pass);
+        CHECK_COND(x.at(Check::Accuracy, 4) == Mx::Na);     // a fixed check has no PPS cell
+        CHECK_COND(x.at(Check::PpsAccuracy, 4) == Mx::Pass && x.at(Check::PpsAccuracy, 0) == Mx::Na);
+        CHECK_COND(x.at(Check::AcceptTime, 4) == Mx::Pass && x.at(Check::AcceptTime, 1) == Mx::Pass);   // fixed and programmable moves
+        CHECK_COND(x.at(Check::AvsAccuracy, 4) == Mx::Na);
+        CHECK_COND(x.at(Check::HrSafe0V, 0) == Mx::Na);     // a run check has no row
+        CHECK_EQ(int(matrix_row(Check::HrSafe0V)), int(kMatrixRows));
+    }
+    {
+        // the slow fall fails each down-step's target, never the top level
+        Sim m;
+        typical(m);
+        m.fall = 10;
+        m.early_psrdy_ms = 100;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        const Matrix& x = e.matrix();
+        CHECK_COND(x.at(Check::FallTime, 0) == Mx::Fail);
+        CHECK_COND(x.at(Check::FallTime, 3) == Mx::Na);
+        CHECK_COND(x.at(Check::RiseTime, 3) == Mx::Pass);
+    }
+    {
+        // a refused level: its cells read skip, the others as measured
+        Sim m;
+        typical(m);
+        m.reject_pos = 3;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        const Matrix& x = e.matrix();
+        CHECK_COND(x.at(Check::Accuracy, 2) == Mx::Skip);
+        CHECK_COND(x.at(Check::Accuracy, 3) == Mx::Pass);
+    }
+    {
+        // a family left out: its levels' cells read skip
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamNew | kFamFixed | kFamCaps) == StartResult::Ok);
+        drive(m, e);
+        const Matrix& x = e.matrix();
+        CHECK_COND(x.at(Check::Accuracy, 1) == Mx::Pass);
+        CHECK_COND(x.at(Check::AcceptTime, 4) == Mx::Skip);
+    }
+}
+
+// The version 7 record of a whole run (fixed, PPS, an EPR level and its AVS APDO; a slow fall fails the down-steps): the golden the host
+// decoders read (tests/fixtures/pdspec/tool_v7_gold.hex), and its cells and matrix as they must decode them (tool_v7_gold.tsv: per present
+// cell "C key code fails value lo hi n a b", per matrix cell "M key col mx"). K2_WRITE_V7_GOLD=1 rewrites both.
+void v7_record_of_a_run() {
+    Sim m;
+    m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)});
+    m.c.pdos[7] = fixed(28000);
+    m.c.pdos[8] = avs(15000, 28000);
+    m.c.num_pdos = 9;
+    m.proof = true;
+    m.fall = 20;
+    Engine e(m);
+    CHECK_COND(e.start(0, kFamAll, kOptEprAvs) == StartResult::Ok);
+    drive(m, e);
+    check_safe_end(m, e);
+    specsec::ToolMeta meta;
+    meta.ver = 3; meta.cable_id = 2; meta.cable_ma50 = 100; meta.cable_mv1000 = 50; meta.rev = 0x32; meta.seq = 7;
+    std::array<std::uint8_t, specsec::kToolWireBytes> w{};
+    const std::size_t n = specsec::rec_from_engine(e, specsec::End::Done, 0, false, meta, {}, w);
+    CHECK_COND(n > 0);
+    specsec::rec::Index ix;
+    CHECK_COND(specsec::rec::parse(w.data(), n, ix));
+    {   // one byte short for the matrix: the same record without it, not a fallback to an older version
+        std::array<std::uint8_t, specsec::kToolWireBytes> s{};
+        const std::size_t m = specsec::rec_from_engine(e, specsec::End::Done, 0, false, meta, {}, std::span<std::uint8_t>(s.data(), n - 1));
+        specsec::rec::Index sx;
+        CHECK_COND(m == ix.matrix_at && specsec::rec::parse(s.data(), m, sx));
+        CHECK_EQ(sx.flags & specsec::rec::kFlagMatrix, 0);
+        CHECK_EQ(sx.matrix_at, 0u);
+        CHECK_COND(std::equal(s.begin() + std::ptrdiff_t(sx.cells_at), s.begin() + std::ptrdiff_t(m), w.begin() + std::ptrdiff_t(ix.cells_at)));
+        CHECK_EQ(specsec::rec_from_engine(e, specsec::End::Done, 0, false, meta, {}, std::span<std::uint8_t>(s.data(), m - 1)), 0u);
+    }
+    std::string hex, tsv = "# written by tests/test_pdspec_engine.cpp v7_record_of_a_run\n";
+    char line[128];
+    for (std::size_t i = 0; i < n; ++i) { std::snprintf(line, sizeof line, "%02x", w[i]); hex += line; }
+    hex += "\n";
+    unsigned indexed = 0, own = 0;
+    for (std::size_t id = 0; id < kChecks; ++id) {
+        if (!ix.has(id)) continue;
+        std::uint16_t f = 0;
+        const specsec::Cell c = specsec::rec::cell(w.data(), n, id, &f);
+        CHECK_COND(c == specsec::cell_of(Check(id), e.agg(Check(id))));
+        CHECK_EQ(f, e.agg(Check(id)).fails);
+        char ref[4];
+        key_text(Check(id), ref);
+        std::snprintf(line, sizeof line, "C %s %u %u %d %d %d %u %u %u\n", ref, c.code, f, c.value, c.lo, c.hi, c.n, c.a, c.b);
+        tsv += line;
+        if (c.measured() && (c.lo || c.hi)) {
+            bool common = false;
+            for (unsigned k = 1; const specsec::rec::CommonLimit* l = specsec::rec::common_limit(Check(id), k); ++k)
+                common = common || (l->lo == c.lo && l->hi == c.hi);
+            ++(common ? indexed : own);
+            if (!common && std::getenv("K2_V7_LIMITS")) std::printf("  own limit %s %d %d\n", ref, c.lo, c.hi);
+        }
+        for (std::size_t col = 0; col < kCols; ++col) {
+            const Mx x = specsec::rec::matrix_at(w.data(), n, id, col);
+            CHECK_COND(x == (c.measured() ? e.matrix().at(Check(id), col) : Mx::Na));
+            if (x == Mx::Na) continue;
+            std::snprintf(line, sizeof line, "M %s %zu %u\n", ref, col, unsigned(x));
+            tsv += line;
+        }
+    }
+    std::printf("  v7 record of a run: %zu B, %u limits indexed, %u own\n", n, indexed, own);
+    CHECK_COND(indexed > own);
+    CHECK_COND(e.matrix().at(Check::FallTime, 0) == Mx::Fail);
+    const auto file = [](const char* path) {
+        std::string have;
+        if (FILE* f = std::fopen(path, "rb")) {
+            char buf[512];
+            for (std::size_t k; (k = std::fread(buf, 1, sizeof buf, f)) > 0;) have.append(buf, k);
+            std::fclose(f);
+        }
+        return have;
+    };
+    if (std::getenv("K2_WRITE_V7_GOLD")) {
+        for (const auto& [path, body] : {std::pair{"tests/fixtures/pdspec/tool_v7_gold.hex", &hex}, std::pair{"tests/fixtures/pdspec/tool_v7_gold.tsv", &tsv}})
+            if (FILE* f = std::fopen(path, "wb")) { std::fwrite(body->data(), 1, body->size(), f); std::fclose(f); }
+        return;
+    }
+    CHECK_COND(file("tests/fixtures/pdspec/tool_v7_gold.hex") == hex);   // the engine or the layout moved: K2_WRITE_V7_GOLD=1
+    CHECK_COND(file("tests/fixtures/pdspec/tool_v7_gold.tsv") == tsv);
+}
+
 int main() {
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
@@ -2722,6 +2873,8 @@ int main() {
     rows_never_outnumber_the_measurements();
 #endif
     clean_source_scores_zero();
+    matrix_per_level();
+    v7_record_of_a_run();
     late_reads_are_suspect_not_failed();
     a_slow_accept_with_its_edge_still_fails();
     unloaded_slow_fall_and_early_ps_rdy();

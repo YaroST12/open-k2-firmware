@@ -266,18 +266,51 @@ field with its unit in the key name (`tools/loop_probe_rec.py`, the same decoder
 
 ### PD Spec record
 
-One Tools > PD Spec run (`docs/PD_SPEC_CHECK.md`), schema 1, built by `qrshare::records::pdspec()` from the engine's result. Long OK on the Results
-page opens the share view. Bytes, little endian:
+One Tools > PD Spec run (`docs/PD_SPEC_CHECK.md`), schema 1. Long OK on the Results page opens the share view. Since version 7 the
+record is the same bytes the card keeps as its PD Spec section (`include/k2/chargertest/spec_record.hpp`, `rec::write` from the engine:
+`specsec::rec_from_engine`), less the provenance. Little endian.
+
+**Version 7**
 
 | Field | Layout |
 |---|---|
-| head (11 B) | `ver` u8 (3; 2 = the same record with `fails` as a u8 that saturates at 255, so a check with 624 fails read 255 and its penalty and the score came out short; 1 = a run of the 41-cell tool), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `n_cells` u8 (41 or 48) |
-| cell, per `n_cells`, in the tool's grid order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A pending or skipped cell ends here. Else `fails` (ver 3: LEB128 of the engine's own u16 count, one byte up to 127; ver 1 and 2: a u8), `present` u8 (bit0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b), then each present field: value, lo, hi as zigzag LEB128 of the i16 (the worst value and the limit, quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
+| head (13 B) | `ver` u8 (7), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `flags` u8 (bit 0 provenance follows, bit 1 matrix follows), `seq` u16 (the card store's order; 0 in a link record) |
+| ids | `nid` u8 (the writer's id count / 8, rounded up: 7 for 51 checks; a reader takes up to 32, every u8 id), then `nid` bytes of presence bits: bit i = the record holds check id i (the wire id, `docs/PD_SPEC_CHECK.md` "Keys and ids"). A pending check is left out. |
+| column kinds (3 B) | the kind of PDO 1..11, 2 bits each from bit 0: 0 none, 1 fixed, 2 PPS, 3 AVS (from PDO 8 on: EPR AVS) |
+| provenance (30 B) | when `flags` bit 0: the run's build and cable (the card's section only) |
+| cell, per present id, in id order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A skipped cell ends here. Else `fails` (LEB128 of the engine's u16 count), `fields` u8 (bit 0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b; bits 7:6 = k > 0: lo and hi are the check's k-th common limit, bits 1 and 2 clear), then each present field: value, lo, hi as zigzag LEB128 of the i16 (quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
+| matrix | when `flags` bit 1: rows = the present checks that take columns and were measured (pass, fail, unverified), in id order; per row 2 bits (0 n/a, 1 pass, 2 fail, 3 skip) for each column whose kind the row takes, from bit 0; the last byte padded |
 
-A cell the record has no entry for (a 41-cell record has none for the EPR AVS family) reads pending. The penalty is not carried: it is the
-check's weight times `fails`. A dense run is two parts, a typical one fits in one. The share buffer holds 659 B: a run with every cell measured at the grid's real widths fits (at most 635 B, one more byte per check at 128 fails or more), only an all-wide synthetic worst (827 B) is refused ("Too big to share"). The run also has a link form (kind `s` / `S`, below): the Share view opens it as one code, a phone opens the results page, and OK in the Share view switches to this data frame (what `tools/k2_qr.py` imports). `tools/k2_qr.py decode` prints the verdicts, the worst values,
-the per-family summary and the cable and revision (`tools/pdspec_blob.py decode_tool_record`; the web twin is `decodePdSpecRecord` in
-`tools/web/k2proto.js`, held against the same golden bytes, `tests/fixtures/qrshare.tsv` rows `pdspec`, `pdspec_v1`, `pdspec_v3`; the older versions stay as rows and decode as before).
+The common limits (`spec_record.hpp` `kCommonLimits`: the limit a check is judged against on most sources, up to three per check) are
+listed for the host decoders in `tools/pdspec_limits.tsv` (written and checked by `tests/test_spec_record.cpp`). A reader skips a
+cell of an id it does not know (its bytes are self-delimiting) but stops reading the matrix there: its rows come after. The run column
+of the matrix (checks not tied to a PDO) is the cell's own verdict.
+
+Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
+389 B (28 of 38 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 630 B; the
+all-wide worst 1029 B (1059 B with the provenance). A dense check costs about 11 B, so some 20 more checks take a dense run past the
+link's 659 B. The link holds 659 B and the card's section 688 B: a run past either is written
+without its matrix, and past that keeps the older form there (link: version 3 below; card: version 6).
+
+The common-limit table (`kCommonLimits`, `tools/pdspec_limits.tsv`) is append-only per check, and each check's matrix columns (`cols`
+in `kDefs`) are frozen once released: stored and shared records hold the index and the row widths.
+
+**Versions 1-3**
+
+Built by `qrshare::records::pdspec()`, now only for a run too dense for version 7.
+
+| Field | Layout |
+|---|---|
+| head (11 B) | `ver` u8 (3; 2 = the same record with `fails` as a u8 that saturates at 255, so a check with 624 fails read 255 and its penalty and the score came out short; 1 = a run of the 41-cell tool), `end`, `why`, `families`, `cable`, `cable_ma50`, `cable_mv1000`, `rev`, `notes` as version 7, `n_cells` u8 (41, 48 or 51) |
+| cell, per `n_cells`, in the tool's grid order | as version 7 without the common-limit bits; a pending cell is one `code` byte. `fails`: ver 3 LEB128, ver 1 and 2 a u8 |
+
+A cell the record has no entry for reads pending. The penalty is not carried: it is the check's weight times `fails`. The run also has
+a link form (kind `s` / `S`, below): the Share view opens it as one code, a phone opens the results page, and OK in the Share view
+switches to this data frame (what `tools/k2_qr.py` imports). `tools/k2_qr.py decode` prints the verdicts, the worst values, the
+per-family summary and the cable and revision (`tools/pdspec_blob.py decode_tool_record`, which also returns the version 7 matrix; the web twin is
+`decodePdSpecRecord` in `tools/web/k2proto.js`, held against the same golden bytes: `tests/fixtures/qrshare.tsv` rows `pdspec`,
+`pdspec_v1`, `pdspec_v3`, `pdspec_v7`, and `tests/fixtures/pdspec/tool_v7_gold.hex` with the cells the C++ reader got back, `tool_v7_gold.tsv`;
+`tool_v7_unknown.hex`: a record with a check id the readers do not know).
 
 ## Measured capacity per part
 

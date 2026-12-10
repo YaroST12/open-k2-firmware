@@ -112,7 +112,12 @@ static const char* d(const char* s) {   // the names are K2_P-packed: print them
     return o;
 }
 int main() {
-    for (std::size_t i = 0; i < kChecks; i++) std::printf("check %s|%s|%u|%d\n", d(kDefs[i].key), d(kDefs[i].label), unsigned(kDefs[i].weight), int(kDefs[i].inferred));
+    for (std::size_t i = 0; i < kChecks; i++) {
+        char key[4];
+        key_text(Check(i), key);
+        std::printf("check %s|%s|%u|%d|%s\n", d(kDefs[i].key), d(kDefs[i].label), unsigned(kDefs[i].weight), int(kDefs[i].inferred), key);
+    }
+    for (const Check c : kByKey) std::printf("bykey %s\n", d(def(c).key));
     for (int i = 0; i <= int(Skip::NoSce); i++) std::printf("skip %s\n", d(skip_name(Skip(i))));
     for (int i = 0; i <= int(CapsNote::AvsOnly); i++) std::printf("note %s\n", d(caps_note_name(CapsNote(i))));
     for (int k = 0; k < 2; k++)
@@ -169,6 +174,28 @@ class Tables(unittest.TestCase):
         self.assertEqual([c["key"] for c in t["checks"] if c["inferred"]], ["pps_settle"])
         self.assertEqual(t["steps"], {"pps": [20, 100, 500], "avs": [100, 500, 1000]})
         self.assertEqual(t["caps_notes"][1], "PPS without AVS: allowed before PD R3.3")
+        # the keys (released names: a rename fails here) and the wire ids
+        refs = {c["key"]: c["ref"] for c in t["checks"]}
+        self.assertEqual((refs["accept_time"], refs["pdo_order"], refs["pps_stable"], refs["source_reset"], refs["pps_status"]),
+                         ("T10", "C10", "P20", "R10", "X10"))
+        self.assertEqual([c["id"] for c in t["checks"]], list(range(51)))
+        self.assertEqual(t["by_key"][:2] + t["by_key"][-2:], ["pdo_order", "pdp_fixed", "pps_status", "pps_status_time"])
+
+    def test_five_offset_keys_parse_and_sort(self):
+        # The next checks slot in between (P15 .. P65, T60, T70): the kDefs parser reads them and the display order puts them by number.
+        rows = "\n".join(f"    {{'{f}', {n}, kColPps, K2_P(\"{k}\"), K2_P(\"{k}\"), Kind::Max, Unit::Us, 2}},"
+                         for f, n, k in [("P", 20, "p20"), ("T", 70, "t70"), ("P", 15, "p15"), ("P", 10, "p10"), ("T", 60, "t60"),
+                                         ("P", 65, "p65"), ("T", 10, "t10"), ("R", 5, "r05"), ("P", 25, "p25")])
+        defs = pb.parse_defs(rows, {"kColPps": 2})
+        self.assertEqual([d["ref"] for d in defs], ["P20", "T70", "P15", "P10", "T60", "P65", "T10", "R05", "P25"])
+        self.assertEqual(pb.by_key_of(defs, list("CTFPAERKX")), ["t10", "t60", "t70", "p10", "p15", "p20", "p25", "p65", "r05"])
+
+    def test_web_tables_are_generated(self):
+        # k2proto.js's check tables are written by tools/web/sync_proto.py from the C++ tables: `make web-sync` after a change there
+        sys.path.insert(0, str(ROOT / "tools" / "web"))
+        import sync_proto
+        src = (ROOT / "tools" / "web" / "k2proto.js").read_text()
+        self.assertEqual(sync_proto.with_generated(src), src, "k2proto.js generated blocks are stale: make web-sync")
 
     @unittest.skipUnless(HAVE_GXX, "needs a host g++")
     def test_tables_match_the_compiled_firmware(self):
@@ -178,7 +205,8 @@ class Tables(unittest.TestCase):
             k, v = l.split(" ", 1)
             by.setdefault(k, []).append(v)
         t = pb.load_tables()
-        self.assertEqual(by["check"], [f"{c['key']}|{c['label']}|{c['weight']}|{int(c['inferred'])}" for c in t["checks"]])
+        self.assertEqual(by["check"], [f"{c['key']}|{c['label']}|{c['weight']}|{int(c['inferred'])}|{c['ref']}" for c in t["checks"]])
+        self.assertEqual(by["bykey"], t["by_key"])   # the display order is the firmware's (kByKey)
         self.assertEqual(by["skip"], t["skips"])
         self.assertEqual(by["stop"], t["stops"])
         self.assertEqual(by["start"], t["starts"])
@@ -391,13 +419,14 @@ class Decode(unittest.TestCase):
 
     def test_group_summary_per_family(self):
         g = {x["group"]: x for x in self.r["groups"]}
-        self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"])
-        self.assertEqual((g["Caps"]["fail"], g["Caps"]["unverified"], g["Caps"]["penalty"]), (0, 2, 0))   # the AVS per PDP rule, R3.1 heard
-        self.assertEqual(g["Fixed steps"]["worst"]["key"], "ps_rdy_early")
-        self.assertEqual(g["Hard Reset"]["worst"]["key"], "hr_recover")
+        self.assertEqual(list(g), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and detach", "Timeouts", "Protocol answers"])
+        self.assertEqual([x["fam"] for x in self.r["groups"]], list("CTFPAERKX"))   # one per key family, in key order
+        self.assertEqual((g["Offers and power"]["fail"], g["Offers and power"]["unverified"], g["Offers and power"]["penalty"]), (0, 2, 0))   # the AVS per PDP rule, R3.1 heard
+        self.assertEqual(g["Fixed levels"]["worst"]["key"], "ps_rdy_early")
+        self.assertEqual(g["Resets and detach"]["worst"]["key"], "hr_recover")
         self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
         self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 51)
-        self.assertIn("  Caps         pass 0  fail 0", pb.render_text(self.r))
+        self.assertIn("  Offers and power pass 0  fail 0", pb.render_text(self.r))
 
     def test_caps_families_by_revision(self):
         # The AVS per PDP rule (15-20 V current) is a R3.2 word; the PDO order note (AVS after PPS) is the order's own row
@@ -513,6 +542,63 @@ class Fixtures(unittest.TestCase):
                 self.assertEqual(r["score"], min(0xFFFF, sum(c["penalty"] for c in r["checks"])))
                 self.assertEqual(sum(r["tally"].values()), len(r["checks"]))
                 self.assertIn("PD Spec Check", pb.render_text(r))
+
+
+class RecordV7(unittest.TestCase):
+    """The version 7 record of an engine run (tests/fixtures/pdspec/tool_v7_gold.hex, written by tests/test_pdspec_engine.cpp with
+    tool_v7_gold.tsv: the cells and matrix cells the C++ reader got back) decodes to the same cells and matrix here."""
+
+    def test_v7_golden_matches_the_cpp_reader(self):
+        rec = bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip())
+        d = pb.decode_tool_record(rec)
+        t, s = pb.load_tables(), pb.section_tables()
+        by_ref = {c["ref"]: c for c in t["checks"]}
+        checks = {c["key"]: c for c in d["checks"]}
+        self.assertEqual(d["version"], 7)
+        self.assertEqual(d["seq"], 7)
+        self.assertEqual(d["meta"]["revision"], 0x32)
+        seen = set()
+        for line in (FIXTURES / "tool_v7_gold.tsv").read_text().splitlines():
+            f = line.split()
+            if f[0] == "C":
+                key = by_ref[f[1]]["key"]
+                code, fails, value, lo, hi, n, a, b = map(int, f[2:])
+                c = checks[key]
+                seen.add(key)
+                with self.subTest(cell=f[1]):
+                    self.assertEqual(t["verdicts"].index(c["verdict"]), code & 7)
+                    self.assertEqual(c["fails"], fails)
+                    measured = code & 7 not in (0, 3)
+                    if measured:
+                        self.assertEqual((c["n"], c["a"], c["b"]), (n, a, b))
+                        step = s["steps"].get(by_ref[f[1]]["unit"]) or 1
+                        unseen = lambda r, high: (pb.OPEN if high else -pb.OPEN) if r == s["unseen"] else r * step
+                        self.assertEqual((c["lo"], c["hi"]), (unseen(lo, False), unseen(hi, True)))
+            elif f[0] == "M":
+                key, col, mx = by_ref[f[1]]["key"], int(f[2]), int(f[3])
+                self.assertEqual(d["matrix"]["rows"][key][col], pb.MATRIX_CELLS[mx])
+        for key, c in checks.items():   # a cell the record does not hold reads pending
+            if key not in seen:
+                self.assertEqual(c["verdict"], "pending")
+        m = sum(1 for line in (FIXTURES / "tool_v7_gold.tsv").read_text().splitlines() if line.startswith("M "))
+        self.assertEqual(m, sum(1 for row in d["matrix"]["rows"].values() for x in row if x not in (None, "na")))
+
+    def test_v7_reads_past_a_newer_check(self):
+        # tool_v7_unknown.hex (tests/test_spec_record.cpp): a record with a check id this table lacks (its cell and matrix row), then
+        # the same record without it. Both decode alike.
+        newer, plain = [bytes.fromhex(x) for x in (FIXTURES / "tool_v7_unknown.hex").read_text().split()]
+        a, b = pb.decode_tool_record(newer), pb.decode_tool_record(plain)
+        self.assertEqual(a["checks"], b["checks"])
+        self.assertEqual(a["matrix"], b["matrix"])
+        self.assertEqual(a["matrix"]["rows"]["accuracy"][1], "fail")
+
+    def test_v7_refuses_a_cut_record(self):
+        rec = bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip())
+        for n in range(len(rec)):   # every cut, inside a cell's fields too
+            with self.assertRaises(ValueError):
+                pb.decode_tool_record(rec[:n])
+        with self.assertRaises(ValueError):
+            pb.decode_tool_record(rec + b"\0")
 
 
 class Reboot(unittest.TestCase):

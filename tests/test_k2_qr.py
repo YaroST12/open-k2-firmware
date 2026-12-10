@@ -51,7 +51,7 @@ class Golden(unittest.TestCase):
     def test_every_fixture_present(self):
         self.assertEqual(set(FIX), {"boot", "identity", "emk_plain", "emk_rows", "pdcaps_spr", "pdcaps_epr", "card",
                                     "log", "loop", "battery", "emk_rows_lz", "card_lz", "emk_rows_v2", "card_v2",
-                                    "card_deep_v2", "card_mi_v2", "pdspec", "pdspec_v1", "pdspec_v3"})
+                                    "card_deep_v2", "card_mi_v2", "pdspec", "pdspec_v1", "pdspec_v3", "pdspec_v7"})
 
     def test_decode_joins_the_golden_record(self):
         for name, fx in FIX.items():
@@ -697,9 +697,9 @@ class Fields(unittest.TestCase):
         self.assertGreater(by["rise_time"]["penalty"], 0)
         self.assertEqual(by["overshoot"]["text"], "not seen")   # an unseen value reads as such, not as a number
         g = {x["group"]: x for x in r["groups"]}
-        self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"])
-        self.assertEqual((g["Caps"]["unverified"], g["Fixed steps"]["fail"], g["EPR AVS walk"]["skip"]), (1, 1, 7))
-        self.assertEqual(g["Fixed steps"]["worst"]["label"], "Rise time")
+        self.assertEqual(list(g), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and detach", "Timeouts", "Protocol answers"])
+        self.assertEqual((g["Offers and power"]["unverified"], g["Fixed timing"]["fail"], g["EPR AVS"]["skip"]), (1, 1, 7))
+        self.assertEqual(g["Fixed timing"]["worst"]["label"], "Rise time")
         self.assertEqual(sum(x["penalty"] for x in g.values()), sum(c["penalty"] for c in r["checks"]))
         self.assertIn("cable: EPR 50V 5A", r["text"])
         self.assertEqual(self.rec("pdspec"), q.decode_pdspec(FIX["pdspec"]["record"]))
@@ -964,7 +964,7 @@ class Markdown(unittest.TestCase):
         heads = [r for r in rows if r.startswith("| Family") and "Check" in r]
         self.assertEqual(len(heads), 1)
         self.assertEqual([c.strip() for c in heads[0].strip("|").split("|")],
-                         ["Family", "Check", "Verdict", "Worst", "Limit", "n", "Fails", "Penalty", "Note"])
+                         ["Family", "Key", "Check", "Verdict", "Worst", "Limit", "n", "Fails", "Penalty", "Note"])
         self.assertIn("7.0ms", text)
         self.assertNotRegex(text, r"(?<!to )\d (ms|V|A)\b")   # 22.5ms, 20.01V: no space before a unit (labels like "HR to 0 V" are the K2's)
 
