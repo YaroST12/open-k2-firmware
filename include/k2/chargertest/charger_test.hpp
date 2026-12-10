@@ -313,6 +313,9 @@ constexpr bool dip_reading(int mv) { return mv >= kDipMinMv && mv < pd::kVSafe5M
 // InContract is no longer produced (stored cards of the old flow still carry it).
 enum class HandoverOutcome : uint8_t { NotTried, FellBack, StayedPd, Fault, Reboot, InContract };
 struct HandoverInfo { HandoverOutcome outcome = HandoverOutcome::NotTried; uint32_t ms = 0; };
+// The Results header's warning for a handover that explains a bad run (user, 2026-12-10): "Handover fault", "Rebooted in the handover";
+// nullptr for every other outcome (the outcome stays in the record and the shell).
+const char* handover_warning(HandoverOutcome);
 struct Options {
     uint32_t selected = kDefaultAlgorithms;
     UnitList units{};   // explicit unit list (remote command / ct_start.py --units); empty = the default order

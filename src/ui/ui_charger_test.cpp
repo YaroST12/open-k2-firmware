@@ -886,7 +886,6 @@ void ChargerTestSession::abandon_run() {
     resume_pending_ = false; journal_active_ = false; auto_resume_ = false;
     arm_ = 0;
     if (fusb302::rd_inherited()) fusb302::self_power_release();
-    freeze_facts();
     set_stage(Stage::Results);
 }
 std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid) {
@@ -932,7 +931,6 @@ report_card::Identity live_card_identity(std::span<char> mfr) {
 }
 void ChargerTestSession::capture_identity() {
     card_no_ = 0; delta_n_ = 0; mfr_[0] = 0; card_name_[0] = 0;
-    facts_ = {};   // a new run: its facts freeze when it ends
     set_ident(pd::IdOut::NotAsked);   // until the probe says otherwise (a run with no Pd unit never asks)
     card_id_ = live_card_identity();
     list_ = live_list(0);   // SPR at the start; take_epr_list() widens it once the run is in EPR
@@ -1353,7 +1351,6 @@ void ChargerTestSession::poll(uint32_t now) {
             release_run();   // the run is over: passive again (Ra mode and the dialog's spoof end with it)
             fusb302::run_left_mark();   // its 5 V contract lingers: the next START may take it over
             transcap::disarm_if_armed();   // the last row's frozen capture stays readable (the web)
-            freeze_facts();   // the Results grid is the run's, whatever the source does after this
             set_stage(Stage::Results);
             chain_decide();
         }
@@ -1860,12 +1857,6 @@ void ChargerTestSession::set_stage(Stage s, int selection) {
 }
 // A stage owns the whole body: wipe the old one (a (re)draw of the page needs no wipe: the screen is clean or being erased),
 // then every element of the new stage paints once. ctx_.rows is shared with the other pages, so it starts afresh too.
-void ChargerTestSession::freeze_facts() {
-    facts_.cap_mv = ctx_.cap_mv;
-    facts_.xiaomi_seen = fusb302::vdm().xiaomi;
-    facts_.mi_auth = fusb302::sink_status().xiaomi_authed;
-    facts_.frozen = true;
-}
 
 ChargerTestPage::ChargerTestPage(UiContext& c, ChargerTestSession& s) : PageBase(c, Page::ChargerTest, rail::kTest), s_(s) {
     s_.bind_view(this);
@@ -1892,24 +1883,10 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
         line_n_ = result_layout::build_compact(layout_, kRunMetrics, lines_, s_.runner_.steps(), oem, s_.runner_.sweep_view());
         return;
     }
-    // The live inputs come from the snapshot taken when the run ended; a page entered with none (a run this boot never saw end)
-    // freezes them now.
-    if (!s_.facts_.frozen) s_.freeze_facts();
-    const auto& facts = s_.facts_;
-    // Passive labels from the identity and the advertised APDOs (the same facts as the card), shown in
-    // the OEM-over-PD section: the QC4+/QC5 label, a VID-driven vendor name, the Mi Turbo auth state.
-    const auto card = report_card::build(s_.runner_.steps(), s_.runner_.evidence(), s_.runner_.handover(), s_.card_id_, {}, s_.runner_.state(),
-                                         s_.runner_.reason(), {}, 0, s_.runner_.sweep_view());
+    // The run's facts that are a result or a caution (user, 2026-12-10): the source re-split its budget mid-run, the SuperVOOC ceiling.
+    // Identity facts (QC label, OEM name, OPPO SVID, SCP cap, Mi auth) stay in the record and the shell.
     oem.headers = false;   // the grid is units only: no separator rows between the sections
-    oem.vendor = result_layout::vendor_oem_name(s_.card_id_.vid);
-    if (!oem.vendor && facts.xiaomi_seen) oem.vendor = K2_P("Xiaomi");   // SVID 0x2717 seen on the wire even without a VID
-    oem.mi_auth = facts.mi_auth;
-    oem.oppo_svid = report_card::oppo_note(card) != nullptr;
-    oem.rebalanced = s_.runner_.evidence().rebalanced;   // the source re-split its budget mid-run this many times
-    char scp_note[24] = {};   // "SCP cap 20V 6A": the row's label is the first two words
-    if (report_card::scp_note(card, scp_note, sizeof scp_note)) oem.scp_cap = scp_note + 8;
-    // "<=11.1V 10.9A 121W" / "<=12.0V 10.9A edge storm": the SuperVOOC ceiling stage's result in two grid lines (format_row; the stop
-    // time and "claimed" are the web's). Medium and Deep; nothing when it did not run.
+    oem.rebalanced = s_.runner_.evidence().rebalanced;
     char svooc_note[svooc_ceiling::kRowChars] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
@@ -1918,18 +1895,9 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
         svooc_ceiling::format_row(sr, svooc_note);
         oem.svooc_cap = svooc_note;
     }
-    // The OPPO test: the OnePlus cable was presented to the VOOC family and something came of it (an ident, a challenge, or the
-    // stage ran); a charger that never spoke VOOC reads as its skipped row alone. Facts, no verdict.
-    if (ev.oppo_cable && (ev.vooc_ident || ev.oppo_auth || ev.svooc_end != 0)) oem.oppo_cable = K2_P("no auth");   // one word; the count is the shell's
     // The VOOC family by its levels' watts: what the ceiling stage claimed of each (every level not tested without one)
     oem.vooc_watts = true;
     oem.vooc_claims = oem_watts::claims(oem_watts::Family::Vooc, sr);
-    char justification[48] = {};
-    if (const auto label = report_card::qc_label(card); label != report_card::QcLabel::None) {
-        report_card::qc_label_justification(card, justification, sizeof justification, true);   // the K2 row: Moto TurboPower's values alone
-        oem.qc_label = report_card::qc_label_name(label);
-        oem.qc_why = justification;   // build() copies the words into tokens inside this scope
-    }
     line_n_ = result_layout::build_compact(layout_, kGridMetrics, lines_, s_.runner_.steps(), oem, s_.runner_.sweep_view());
     // build_compact() counts a row label or word it had to shorten: the gate fails on it like on any other cut.
     if (note_cuts && layout_.cuts) K2_TRUNC_NOTE_HERE(trunc::Kind::Cut, "results grid label or word", layout_.cuts);   // k2-plain: host truncation note
@@ -1952,6 +1920,15 @@ void ChargerTestPage::build_results() {
 // when it is full, never the version (pd_version::headline).
 __attribute__((noinline)) void ChargerTestPage::compose_best() {
     best_.clear();
+    // A handover that explains a bad run takes the line (user, 2026-12-10), in kError, at the same place.
+    if (const char* w = ct::handover_warning(s_.runner_.handover().outcome)) {
+        best_warn_ = true;
+        best_none_ = false;
+        char d[32];
+        best_.put(strpack::unpack(w, d));
+        return;
+    }
+    best_warn_ = false;
     std::array<result_layout::SummaryLine, 3> best{};
     const size_t n = result_layout::summarize(s_.runner_.steps(), best);
     best_none_ = n == 0;
@@ -3470,7 +3447,7 @@ void ChargerTestPage::paint_results() {
     }
     // The best line ([0..3] are the header's cells, four with a caution). A kind or fast-charge word is the kit badge on the word's
     // own cells; a 2-letter word ("PD", "Mi") takes a third cell when the line has one to spare.
-    if (const uint32_t h = mix_u32(pg::mix_str(best_.view()), best_none_ ? 2u : 3u) | 1u;
+    if (const uint32_t h = mix_u32(pg::mix_str(best_.view()), best_warn_ ? 4u : best_none_ ? 2u : 3u) | 1u;
         h != cell_sig_[4] && bg.admit(kBestChars * kSmall.adv * kSmall.height)) {
         cell_sig_[4] = h;
         StrBuf<40> shown;
@@ -3483,8 +3460,9 @@ void ChargerTestPage::paint_results() {
         for (size_t at = 0; at <= t.size();) {
             const size_t e = std::min(t.find(' ', at), t.size());
             const std::string_view w = t.substr(at, e - at);
-            kit::OfferKind k = best_none_ ? kit::OfferKind::None : kit::kind_of_word(w);
-            const std::string_view fw = best_none_ || k != kit::OfferKind::None ? std::string_view{} : kit::fc_badge_word(w);
+            const bool plain = best_none_ || best_warn_;   // "No passing mode" and the warning wear no badges
+            kit::OfferKind k = plain ? kit::OfferKind::None : kit::kind_of_word(w);
+            const std::string_view fw = plain || k != kit::OfferKind::None ? std::string_view{} : kit::fc_badge_word(w);
             if (!fw.empty()) k = kit::OfferKind::Fc;   // QC3, UFCS, MI...: the blue badge on the word's cells (3+ cells: never wider)
             if (k != kit::OfferKind::None && nb < 3) {
                 bx[nb] = static_cast<int16_t>(int(shown.view().size()) * kSmall.adv);
@@ -3501,7 +3479,7 @@ void ChargerTestPage::paint_results() {
         }
         while (shown.view().size() < size_t(kBestChars)) shown.put_char(' ');
         char fb[kFitBuf];
-        gfx_text(c, kSmall, 6, runlay::kResBestY, fit_data(kSmall, shown.view(), kBestChars * kSmall.adv, fb), best_none_ ? kDim : kText, kBg);
+        gfx_text(c, kSmall, 6, runlay::kResBestY, fit_data(kSmall, shown.view(), kBestChars * kSmall.adv, fb), best_warn_ ? kError : best_none_ ? kDim : kText, kBg);
         for (int i = 0; i < nb; i++) kit::draw_kind_at(c, kSmall, 6, runlay::kResBestY, bx[i], bk[i], false, kBg, bw[i]);
     }
     if (pbg && pbg->more) return;
@@ -3851,7 +3829,7 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         }
         break;
     case Stage::Detail: break;   // retired
-    case Stage::Running: s_.freeze_facts(); set_stage(Stage::Results); break;
+    case Stage::Running: set_stage(Stage::Results); break;
     case Stage::Resume: break;
     }
     update(ctx_.now);

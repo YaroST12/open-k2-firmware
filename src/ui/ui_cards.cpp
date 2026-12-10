@@ -118,21 +118,6 @@ FooterTone verdict_tone(kit::Verdict v) {
 
 // ---- text ---------------------------------------------------------------------------------------
 
-void cards_lists_text(std::span<const uint16_t> w, StrBuf<32> &out) {
-    out.clear();
-    if (w.size() < 2) return;
-    uint16_t s[rc::kMaxLists];
-    unsigned n = 0;
-    for (uint16_t v : w)
-        if (n < std::size(s)) s[n++] = v;
-    for (unsigned i = 1; i < n; ++i)   // most power first
-        for (unsigned j = i; j && s[j] > s[j - 1]; --j) std::swap(s[j], s[j - 1]);
-    for (unsigned i = 0; i < n; ++i) {
-        if (i) out.put_char(' ');
-        out.put_u32(s[i]).put_char('W');
-    }
-}
-
 void cards_title_text(const rc::Card &c, StrBuf<32> &out) {
     if (c.name[0] && !c.name_auto) { out.put(c.name); return; }
     const std::size_t at = out.size();
@@ -296,14 +281,8 @@ void cards_id_text(const rc::Card &c, StrBuf<32> &out) {
 
 // ---- notes: the facts that are not a protocol's result -----------------------------------------------------------------
 
-void cards_notes(const rc::Card &c, bool mi, bool lists, CardNotes &out, std::span<const std::uint8_t> prov) {
+void cards_notes(bool mi, CardNotes &out, std::span<const std::uint8_t> prov) {
     out.n = 0;
-    char t[48];
-    if (c.handover != charger_test::HandoverOutcome::NotTried) out.kind[out.n++] = NoteKind::Handover;
-    if (rc::qc_label(c) != rc::QcLabel::None) out.kind[out.n++] = NoteKind::Qc;
-    if (rc::oppo_note(c)) out.kind[out.n++] = NoteKind::Oppo;
-    if (rc::scp_note(c, t, sizeof t)) out.kind[out.n++] = NoteKind::Scp;
-    if (lists) out.kind[out.n++] = NoteKind::Lists;
     if (mi) out.kind[out.n++] = NoteKind::Mi;
     provenance::Prov p;
     if (!prov.empty() && provenance::decode(prov, p)) {
@@ -324,11 +303,6 @@ bool cards_note_prov(const CardNotes &n, provenance::Prov &p) {
 
 std::string_view cards_note_label(NoteKind k) {
     switch (k) {
-    case NoteKind::Handover: return K2_PSV("Handover");
-    case NoteKind::Qc: return "QC";
-    case NoteKind::Oppo: return "OPPO";
-    case NoteKind::Scp: return "SCP";
-    case NoteKind::Lists: return K2_PSV("Lists");
     case NoteKind::Mi: return K2_PSV("Xiaomi");
     case NoteKind::Firmware: return K2_PSV("Firmware");
     case NoteKind::Cable: return K2_PSV("Cable");
@@ -337,20 +311,6 @@ std::string_view cards_note_label(NoteKind k) {
 }
 
 namespace {
-struct HandoverWords { const char *cell; const char *toast; kit::Verdict v; };
-// cell: the grid's word; toast: what OK says (the PD give-up time follows it when it fits).
-HandoverWords handover_words(charger_test::HandoverOutcome o) {
-    using HO = charger_test::HandoverOutcome;
-    switch (o) {
-    case HO::FellBack:   return {K2_P("clean"), K2_P("Back to 5V, link kept"), kit::Verdict::Pass};
-    case HO::StayedPd:   return {K2_P("stayed PD"), K2_P("Stayed in PD"), kit::Verdict::None};
-    case HO::Fault:      return {K2_P("fault"), K2_P("Handover fault"), kit::Verdict::Fail};
-    case HO::Reboot:     return {K2_P("reboot"), K2_P("Rebooted in the handover"), kit::Verdict::Fail};
-    case HO::InContract: return {K2_P("in PD"), K2_P("Kept the PD contract"), kit::Verdict::None};
-    case HO::NotTried:   break;
-    }
-    return {K2_P("not tried"), K2_P("Handover not tried"), kit::Verdict::None};
-}
 bool mi_done(const rc::deep::MiSection &m) { return m.chain == mi_unlock::kCodeVerified || m.chain == mi_unlock::kCodeFinished; }
 kit::Verdict mi_mode_verdict(const rc::deep::MiMode &m) {
     const auto v = static_cast<charger_test::Verdict>(m.verdict);
@@ -442,8 +402,7 @@ FooterTone cards_group_toast(const rc::Card &c, unsigned g, StrBuf<48> &out) {
     return tn;
 }
 
-FooterTone cards_note_toast(const rc::Card &c, NoteKind k, const rc::deep::MiSection &mi, std::string_view lists, StrBuf<48> &out,
-                            const provenance::Prov *prov) {
+FooterTone cards_note_toast(NoteKind k, const rc::deep::MiSection &mi, StrBuf<48> &out, const provenance::Prov *prov) {
     out.clear();
     char t[48];
     switch (k) {
@@ -462,27 +421,6 @@ FooterTone cards_note_toast(const rc::Card &c, NoteKind k, const rc::deep::MiSec
             out.put(std::string_view(t, n));
         }
         return FooterTone::Info;
-    case NoteKind::Handover: {
-        const HandoverWords w = handover_words(c.handover);
-        out.put(w.toast);
-        if (c.handover_ds) {
-            StrBuf<12> s;
-            s.put_char(' ').put_u32(c.handover_ds / 10).put_char('.').put_u32(c.handover_ds % 10).put_char('s');
-            if (toast_fits(out.size() + s.size())) out.put(s.view());
-        }
-        return verdict_tone(w.v);
-    }
-    case NoteKind::Qc: {   // "QC5: via PD 20V 5A", the why alone when both do not fit
-        out.put(rc::qc_label_name(rc::qc_label(c)));
-        if (rc::qc_label_justification(c, t, sizeof t)) {
-            if (toast_fits(out.size() + 2u + std::strlen(t))) out.put(": ").put(t);
-            else if (toast_fits(std::strlen(t))) { out.clear(); out.put(t); }
-        }
-        return FooterTone::Ok;
-    }
-    case NoteKind::Oppo: out.put(K2_P("OPPO SVID listed, no auth")); return FooterTone::Info;
-    case NoteKind::Scp: if (rc::scp_note(c, t, sizeof t)) out.put(t); return FooterTone::Info;
-    case NoteKind::Lists: out.put(K2_P("Lists ")).put(lists); return FooterTone::Info;
     case NoteKind::Mi: {
         out.put(K2_P("Xiaomi "));
         if (!mi_done(mi)) { out.put(mi_unlock::chain_text(mi.chain).view()); return FooterTone::Caution; }
@@ -662,16 +600,8 @@ void legacy_cells(GridBuild &b, const rc::Card &c, unsigned g) {
 }
 
 // A note's cells: one word, or a Xiaomi mode each ("55W" passed, failed or skipped).
-int note_cells(GridBuild &b, const rc::Card &c, NoteKind k, const rc::deep::MiSection &mi) {
-    char t[48];
+int note_cells(GridBuild &b, NoteKind k, const rc::deep::MiSection &mi) {
     switch (k) {
-    case NoteKind::Handover: { const HandoverWords w = handover_words(c.handover); b.add(w.v, w.cell); break; }
-    case NoteKind::Qc: b.add(kit::Verdict::Pass, rc::qc_label_name(rc::qc_label(c))); break;
-    case NoteKind::Oppo: b.add(kit::Verdict::None, K2_PSV("no auth")); break;
-    case NoteKind::Scp:   // "20V 6A": the readout after "SCP cap "
-        if (rc::scp_note(c, t, sizeof t)) b.add(kit::Verdict::None, std::string_view(t).substr(std::min<std::size_t>(8, std::strlen(t))));
-        break;
-    case NoteKind::Lists: break;   // the caller knows the count
     case NoteKind::Firmware: case NoteKind::Cable: break;   // the caller holds the record
     case NoteKind::Mi:
         if (mi_done(mi) && mi.n) {
@@ -709,7 +639,7 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
 }
 
 [[gnu::noinline]] int cards_unit_cells(const rc::Card &c, const CardNotes &notes, const rc::deep::MiSection &mi, int u, int16_t width,
-                                       UnitCells &out, unsigned lists) {
+                                       UnitCells &out) {
     GridBuild b{out, width};
     const int base = base_units(c);
     if (u == 0) {
@@ -717,11 +647,7 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
     } else if (u >= base) {
         if (u - base >= notes.n) return 0;
         const NoteKind k = notes.kind[u - base];
-        if (k == NoteKind::Lists) {
-            StrBuf<12> t;
-            t.put_u32(lists).put(K2_P(" lists"));
-            b.add(kit::Verdict::None, t.view());
-        } else if (k == NoteKind::Firmware || k == NoteKind::Cable) {   // "1.4.2-3", "5A 50V EPR"
+        if (k == NoteKind::Firmware || k == NoteKind::Cable) {   // "1.4.2-3", "5A 50V EPR"
             provenance::Prov p;
             if (!cards_note_prov(notes, p)) return 0;
             char t[24];
@@ -735,7 +661,7 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
             }
             b.add(kit::Verdict::None, std::string_view(t, n));
         } else {
-            note_cells(b, c, k, mi);
+            note_cells(b, k, mi);
         }
     } else {
         const Sel s = sel_at(c, u);
@@ -745,8 +671,7 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
     return b.n;
 }
 
-[[gnu::noinline]] void cards_grid(const rc::Card &c, const CardNotes &notes, const rc::deep::MiSection &mi, int16_t width, CardGrid &out,
-                                  unsigned lists) {
+[[gnu::noinline]] void cards_grid(const rc::Card &c, const CardNotes &notes, const rc::deep::MiSection &mi, int16_t width, CardGrid &out) {
     out.lines = 0;
     const int base = base_units(c);
     out.units = uint8_t(base + notes.n);
@@ -760,7 +685,7 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
             prev = sec;
         }
         const int first = out.lines;
-        lay_unit(out, cells, cards_unit_cells(c, notes, mi, u, width, cells, lists), u, section, width);
+        lay_unit(out, cells, cards_unit_cells(c, notes, mi, u, width, cells), u, section, width);
         if (u == base && out.lines > first) out.line[first].heading = true;
     }
 }
@@ -803,37 +728,22 @@ void CardsPage::load_cur() {
     grid_no_ = cur_no_;
     cur_has_spec_ = rc::hw::has_spec(cur_.card_no);
     mi_ = rc::deep::read_mi(rc::hw::ext(cur_.card_no));
-    lists_.clear();
-    lists_n_ = 0;
-    {
-        std::uint16_t g[rc::kMaxLists + 1], w[rc::kMaxLists];
-        const std::size_t gn = rc::hw::group(cur_.card_no, std::span<std::uint16_t>(g, std::size(g)));
-        unsigned wn = 0;
-        for (std::size_t i = 0; i < gn && wn < std::size(w); ++i) {
-            std::uint32_t sid;
-            rc::ListTag t;
-            if (rc::hw::list_of(g[i], sid, t)) w[wn++] = t.w;
-        }
-        cards_lists_text(std::span<const std::uint16_t>(w, wn), lists_);
-        if (!lists_.view().empty()) lists_n_ = uint8_t(wn);
-    }
     steps_clobbered_ = false;
     spec_no_ = 0;
     rows_ok_ = false;   // steps_ holds the list's row records until now
     steps_n_ = rc::hw::steps(cur_.card_no, steps_);
     compact_line_n_ = 0;
     if (steps_n_ > 0) {
-        result_layout::OemNotes oem;   // the QC label is a NOTES row, as on a card without steps
+        result_layout::OemNotes oem;
         oem.headers = false;
-        oem.vendor = result_layout::vendor_oem_name(cur_.id.vid);
         compact_line_n_ = result_layout::build_compact(compact_, result_layout::kGridMetrics, compact_lines_,
                                                        std::span<const charger_test::Step>(steps_.data(), steps_n_), oem);
     }
     // The Xiaomi row of a card with steps is the steps' own unit; else the stored section is a note.
     std::array<std::uint8_t, rc::kSideProv> prov;
     const bool has_prov = rc::hw::prov_of(cur_.card_no, prov);
-    cards_notes(cur_, steps_n_ == 0 && mi_.chain != 0, lists_n_ != 0, notes_, has_prov ? std::span<const std::uint8_t>(prov) : std::span<const std::uint8_t>{});
-    if (steps_n_ == 0) cards_grid(cur_, notes_, mi_, ctx_.content.w, grid_data_, lists_n_);
+    cards_notes(steps_n_ == 0 && mi_.chain != 0, notes_, has_prov ? std::span<const std::uint8_t>(prov) : std::span<const std::uint8_t>{});
+    if (steps_n_ == 0) cards_grid(cur_, notes_, mi_, ctx_.content.w, grid_data_);
 }
 
 // The shown card as a share record, then the share view.
@@ -1214,15 +1124,15 @@ void CardsPage::paint_list(bool rebuild) {
 // The head of the open card and of its sub-screen: a verdict cell and the title (S16), a dim line under them.
 // A line that is a name the user typed (title_data / sub_data) is cut by design (fit_text_mid / fit_data: counted by the gate, not
 // failed); every other line is ours and put_line fails the host gate when it does not fit.
-void CardsPage::paint_head(kit::Verdict v, std::string_view title, std::string_view sub, bool title_data, bool sub_data) {
+void CardsPage::paint_head(kit::Verdict v, std::string_view title, std::string_view sub, bool title_data, bool sub_data, uint16_t sub_ink) {
     const Surface &c = ctx_.content;
     char fitted[kFitBuf];
     kit::draw_verdict(c, 8, 28, 12, 12, v, "", kBg);
     const int tbox = c.w - kit::kTextX - 8;
     if (title_data) gfx_text(c, kSmall, kit::kTextX, 26, fit_text_mid(kSmall, title, tbox, fitted), kText, kBg);
     else put_line(c, kSmall, kit::kTextX, 26, tbox, title, kText, kBg);
-    if (sub_data) gfx_text(c, kLabelFont, 8, 44, fit_data(kLabelFont, sub, c.w - 16, fitted), kDim, kBg);
-    else put_line(c, kLabelFont, 8, 44, c.w - 16, sub, kDim, kBg);
+    if (sub_data) gfx_text(c, kLabelFont, 8, 44, fit_data(kLabelFont, sub, c.w - 16, fitted), sub_ink, kBg);
+    else put_line(c, kLabelFont, 8, 44, c.w - 16, sub, sub_ink, kBg);
 }
 
 // One line of the open card's grid; when steps are stored, delegates to the shared Results grid painter.
@@ -1234,7 +1144,7 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
         if (k >= p.notes_.n) return;
         const int u = base_units(p.cur_) + k;
         out.label = cards_unit_label(p.cur_, p.notes_, u);
-        const int n = std::min<int>(cards_unit_cells(p.cur_, p.notes_, p.mi_, u, p.ctx_.content.w, p.cells_, p.lists_n_), kit::kResultMaxCells);
+        const int n = std::min<int>(cards_unit_cells(p.cur_, p.notes_, p.mi_, u, p.ctx_.content.w, p.cells_), kit::kResultMaxCells);
         for (int i = 0; i < n; ++i) out.cells[i] = {p.cells_[i].verdict, p.cells_[i].label, p.cells_[i].cur};
         out.n = uint8_t(n);
         out.section = k == 0;
@@ -1261,7 +1171,7 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
         out.label = cards_unit_label(p.cur_, p.notes_, ln.unit);
         out.label_kind = static_cast<uint8_t>(kit::kind_of_word(out.label));
     }
-    const int n = cards_unit_cells(p.cur_, p.notes_, p.mi_, ln.unit, p.ctx_.content.w, p.cells_, p.lists_n_);
+    const int n = cards_unit_cells(p.cur_, p.notes_, p.mi_, ln.unit, p.ctx_.content.w, p.cells_);
     for (int k = 0; k < ln.n && ln.first + k < n; ++k) {
         const GridCell &g = p.cells_[ln.first + k];
         out.cells[k] = {g.verdict, g.label, g.cur};
@@ -1303,9 +1213,12 @@ void CardsPage::paint_detail() {
     StrBuf<32> t;
     cards_title_text(cd, t);
     StrBuf<32> id;
+    // A handover fault or reboot takes the id line (user, 2026-12-10: the Results' warning, kError at the same place)
+    const char *warn = cur_has_spec_ ? nullptr : charger_test::handover_warning(cd.handover);
     if (cur_has_spec_) id.put(K2_P("CHARGER TEST"));   // the section header (a card with a PD SPEC section too)
+    else if (warn) id.put(warn);
     else cards_id_text(cd, id);
-    paint_head(to_kit(tone::card(cd)), t.view(), id.view(), true, !cur_has_spec_);   // a vendor name is data
+    paint_head(to_kit(tone::card(cd)), t.view(), id.view(), true, !cur_has_spec_ && !warn, warn ? kError : kDim);   // a vendor name is data
     grid_.init(c, kDY, kFooterY, &CardsPage::grid_row_fn, this);   // every row dirty: the body was cleared
     grid_.pin_heading(false);
     paint_grid();
@@ -1413,12 +1326,12 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
     }
     s.clear();
     provenance::Prov pv;
-    if (note >= 0) return note < notes_.n ? cards_note_toast(cd, notes_.kind[note], mi_, lists_.view(), s, cards_note_prov(notes_, pv) ? &pv : nullptr)
+    if (note >= 0) return note < notes_.n ? cards_note_toast(notes_.kind[note], mi_, s, cards_note_prov(notes_, pv) ? &pv : nullptr)
                                           : FooterTone::Info;
     if (!any && words >= 0) {
         const auto ln = compact_lines_[static_cast<size_t>(words)];
         if (compact_.rows[ln.row()].kind == result_layout::CompactKind::Probe && mi_.chain)
-            return cards_note_toast(cd, NoteKind::Mi, mi_, lists_.view(), s);
+            return cards_note_toast(NoteKind::Mi, mi_, s);
         result_layout::RowTokens rt;
         result_layout::row_tokens(compact_, ln.row(), std::span<const charger_test::Step>(steps_.data(), steps_n_), {}, rt);
         s.put(result_layout::row_label(compact_, ln.row()));

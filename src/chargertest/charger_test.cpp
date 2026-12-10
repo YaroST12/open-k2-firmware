@@ -213,6 +213,9 @@ const char* short_name(Reason r) {
     }
 }
 }  // namespace
+const char* handover_warning(HandoverOutcome o) {
+    return o == HandoverOutcome::Fault ? K2_P("Handover fault") : o == HandoverOutcome::Reboot ? K2_P("Rebooted in the handover") : nullptr;
+}
 const char* explanation(const Step& s) {
     if (s.reason == Reason::RevisionUntestable) {
         if (s.algorithm == Algorithm::Pd30Revision) return K2_P("no own PD3.0 test");

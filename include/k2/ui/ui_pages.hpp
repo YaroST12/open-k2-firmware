@@ -539,14 +539,6 @@ private:
     report_card::ListTag list_ K2_BSS_ZERO;   // the list this run saw (card_id_.list points at it for the save); cls filled from the cable at the save
     bool epr_differs_ K2_BSS_INIT(false);      // this run's EPR list did not match its start list (logged once, list_ kept SPR)
     bool epr_info_done_ K2_BSS_INIT(false);    // this run's SPR-mode EPR list (EPR_Get_Source_Cap answer) was judged (once)
-    // The live inputs of the Results grid that are not part of the runner's stored result: the Xiaomi SVID seen on the wire, the
-    // Mi auth state and the monitor ceiling. Frozen when the run ends (freeze_facts), so the grid built on every later entry of
-    // Results is the one of the run, whatever the charger does afterwards (an unplugged source must not change its rows).
-    struct ResultFacts {
-        unsigned cap_mv K2_BSS_INIT(0);
-        bool xiaomi_seen K2_BSS_INIT(false), mi_auth K2_BSS_INIT(false), frozen K2_BSS_INIT(false);
-    } facts_;   // the one instance (`facts_ = {}` value-initialises, so a new run still clears it)
-    void freeze_facts();       // snapshot the live inputs; a run's start clears it (capture_identity)
     report_card::Card card_ K2_BSS_ZERO;   // the run's card while save_card builds and stores it; a member, not a stack copy (the save path is stack-gated, tools/stack_depth.py)
     std::array<report_card::DeltaLine, 8> delta_ K2_BSS_ZERO;
     size_t delta_n_ K2_BSS_INIT(0);
@@ -788,6 +780,7 @@ private:
     std::array<result_layout::CompactLine, result_layout::kMaxLines> lines_{};
     StrBuf<32> best_;
     bool best_none_ = false;   // no mode passed: best_ is the PD version and "No passing mode", drawn dim
+    bool best_warn_ = false;   // a handover fault or reboot: best_ is the warning (charger_test::handover_warning), drawn kError
     size_t line_n_ = 0;
     int results_row_ = 0;      // selected line to restore when BACK leaves the step list
     uint8_t hdr_first_ = 0, hdr_n_ = 0;   // Steps: the picked row's lines shown as the header (its first line, at most two)

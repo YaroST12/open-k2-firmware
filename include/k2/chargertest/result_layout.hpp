@@ -164,30 +164,21 @@ inline constexpr Metrics kGridMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = 153
 enum class Section : uint8_t { Huawei = 0, Samsung, Oppo, Xiaomi, OemPd, UsbPd, Qc, Count };
 const char* section_name(Section);
 Section section_of(charger_test::Algorithm);
-// Optional facts about the source (labels from the source identity, never behaviour):
-// qc_label/qc_why = the passive QC4+/QC5 label, vendor = VID-driven OEM name (Lenovo/HP/...), mi_auth =
-// the SVID 0x2717 auth completed this session (a "Mi Turbo auth ok" fact when the run has no Xiaomi row).
+// The grid's options and the run's facts. The Results show only facts that are a result or a caution about the run (user,
+// 2026-12-10): the SV cap and "SOURCE rebalanced". Identity facts (QC label, OEM name, OPPO SVID, SCP cap, Mi auth) stay in the
+// record and the shell.
 struct OemNotes {
-    const char* qc_label = nullptr;
-    const char* qc_why = nullptr;
-    const char* vendor = nullptr;
-    bool mi_auth = false;
     bool headers = true;   // section separator rows; the dense Results grid leaves them out (a line is a unit there)
     // A legacy unit that never answered at 5 V, or was only skipped, folds into the trailing "No reply" / "Skipped" words row, and
     // the rows stand in display order (PD first). The Running grid keeps such a unit's row where the plan put it (fold = false): a row that jumps to the end when its unit
     // fails would take the finished rows from above the running one and shuffle the window mid-run.
     bool fold = true;
-    bool oppo_svid = false;   // the source listed OPPO's SVID: a passive "OPPO SVID 0x22D9" row, nothing sent
-    const char* scp_cap = nullptr;   // what the adapter's SCP readout reported, the words after "SCP cap " of report_card::scp_note ("20V 6A")
     // The SuperVOOC ceiling stage's result, the words of svooc_ceiling::format_row ("<=11.1V 10.9A 121W", "refused"): the highest
     // current limit the K2 asked for under which the charger kept the session going. Never a drawn current. nullptr = no stage ran.
     const char* svooc_cap = nullptr;
     // The VOOC family's ident command the detection row heard (svooc_ceiling::format_ident: "0xAC"): a passive "VOOC id" row at
     // every level. One ident proves the family, not the variant. nullptr = none heard.
     const char* vooc_ident = nullptr;
-    // The OPPO test's line (svooc_ceiling::format_oppo, which carries the ceiling words: the "SV cap" row is left out then): the VOOC
-    // family's units wore the OnePlus cable, "cable presented, auth unanswered (N), <=11.1V, 10.9A 121W claimed". nullptr = none.
-    const char* oppo_cable = nullptr;
     unsigned rebalanced = 0;   // how often the source re-announced its list mid-run (budget-reannounce-mid-run): a passive "SOURCE rebalanced Nx" row
     // OEM levels by their watts (oem_watts.hpp): the VOOC family's units (VOOC, SVOOC, SVOOC65; one shared detection) read as
     // level rows, "VOOC" [detection, 20W] and "SVOOC" [50W 65W 100W 120W], each level chip claimed (Noted), not reached (Dim) or
@@ -196,8 +187,6 @@ struct OemNotes {
     bool vooc_watts = false;
     uint16_t vooc_claims = 0;
 };
-// Vendor-VID label for the OEM section; nullptr when the VID has no PD-derived OEM protocol to name.
-const char* vendor_oem_name(uint16_t vid);
 
 // The rows come from the steps alone. With OemNotes::fold (the finished grid) they stand in display order (the Section comment above);
 // without it (the Running grid) in the order the runner executes them, so a row stands where the plan first runs one of its steps. A row is a protocol's steps (the PD block: every PD algorithm, Row::pd), or (the Xiaomi row, Row::probe)
@@ -310,10 +299,9 @@ struct RowTokens {
 size_t build_compact(CompactGrid&, const Metrics&, std::span<CompactLine> out_lines,
                      std::span<const charger_test::Step>, const OemNotes& = {}, const ctsweep::View& sweep = {});
 bool row_has(const CompactRow&, const charger_test::Step&);   // as row_has(Row): what a Results row's Steps page lists
-// The protocol a fact row is about (user, 2026-11-30): its Steps page lists that protocol's steps. Pd: a note read from PD data
-// (SOURCE, the QC label, OEM, the OPPO SVID, Mi Turbo: the auth is PD, and the row shows only when no hunt step ran), every PD
-// step; Scp: SCP cap; Vooc: SV cap and the OPPO cable word, the VOOC family's units.
-enum class FactOf : uint8_t { Pd, Scp, Vooc };
+// The protocol a fact row is about (user, 2026-11-30): its Steps page lists that protocol's steps. Pd: SOURCE (read from PD data),
+// every PD step; Vooc: SV cap, the VOOC family's units.
+enum class FactOf : uint8_t { Pd, Vooc };
 inline FactOf fact_of(const CompactRow& r) { return static_cast<FactOf>(r.algo >> 3 & 3u); }
 int row_section(const CompactGrid&, size_t row);
 const char* row_label(const CompactGrid&, size_t row);
