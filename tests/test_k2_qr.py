@@ -51,7 +51,7 @@ class Golden(unittest.TestCase):
     def test_every_fixture_present(self):
         self.assertEqual(set(FIX), {"boot", "identity", "emk_plain", "emk_rows", "pdcaps_spr", "pdcaps_epr", "card",
                                     "log", "loop", "battery", "emk_rows_lz", "card_lz", "emk_rows_v2", "card_v2",
-                                    "card_deep_v2", "card_mi_v2", "pdspec", "pdspec_v1", "pdspec_v3"})
+                                    "card_deep_v2", "card_mi_v2", "pdspec", "pdspec_v1", "pdspec_v3", "pdspec_v7"})
 
     def test_decode_joins_the_golden_record(self):
         for name, fx in FIX.items():

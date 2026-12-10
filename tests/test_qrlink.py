@@ -186,7 +186,7 @@ class QrLink(unittest.TestCase):
     def test_pdspec_links_fit_one_code(self):
         golden = load()
         rows = {n: g for n, g in golden.items() if n.startswith("pdspec")}
-        self.assertEqual(set(rows), {"pdspec", "pdspec_lz", "pdspec_v1", "pdspec_v3"})
+        self.assertEqual(set(rows), {"pdspec", "pdspec_lz", "pdspec_v1", "pdspec_v3", "pdspec_v7"})
         for n, g in rows.items():
             with self.subTest(n):
                 d = q.decode_link(g["link"])

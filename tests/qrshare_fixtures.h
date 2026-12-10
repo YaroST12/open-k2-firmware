@@ -189,6 +189,16 @@ inline Bytes pdspec_record_v3(const PdSpecV3& s) {
     return b;
 }
 
+// The version 7 record (spec_record.hpp) of a fake-Env engine run: tests/fixtures/pdspec/tool_v7_gold.hex (tests/test_pdspec_engine.cpp
+// writes it), as the K2's share sends it.
+inline Bytes pdspec_record_v7() {
+    std::string h;
+    std::ifstream("tests/fixtures/pdspec/tool_v7_gold.hex") >> h;
+    Bytes w;
+    for (std::size_t i = 0; i + 1 < h.size(); i += 2) w.push_back(std::uint8_t(std::stoi(h.substr(i, 2), nullptr, 16)));
+    return w;
+}
+
 inline specsec::ToolResult pdspec_result_v1() {
     std::string h;
     std::ifstream("tests/fixtures/pdspec/tool_v1_gold.hex") >> h;

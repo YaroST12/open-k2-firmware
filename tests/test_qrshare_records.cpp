@@ -343,6 +343,7 @@ static std::vector<Fixture> fixtures() {
     f.push_back({"pdspec", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v2())});
     f.push_back({"pdspec_v1", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record(qsfx::pdspec_result_v1())});
     f.push_back({"pdspec_v3", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record_v3(qsfx::PdSpecV3{})});
+    f.push_back({"pdspec_v7", T::PdSpec, qs::kSchemaPdSpec, qsfx::pdspec_record_v7()});
     // The records that gain from the LZ4 flag (a quarter or more): the same bytes as above, packed.
     // (The loop probe result does not: its readings barely repeat, so pack() declines it and it goes out in two parts.)
     for (const char* base : {"emk_rows", "card"}) {
@@ -739,7 +740,7 @@ static void test_golden() {
 static void test_part_counts() {
     for (const Fixture& x : fixtures()) {
         // the eight-row clone is two parts plain (its packed and v2 forms are one); the 399-byte loop probe result is two; so is a dense PD Spec run
-        const unsigned want = x.name == "emk_rows" || x.name == "loop" || x.name == "pdspec" || x.name == "pdspec_v3" ? 2u : 1u;
+        const unsigned want = x.name == "emk_rows" || x.name == "loop" || x.name == "pdspec" || x.name == "pdspec_v3" || x.name == "pdspec_v7" ? 2u : 1u;
         CHECK_EQ(qs::part_count(x.rec.size()), want);
         if (x.packed) CHECK(x.rec.size() * 4 <= (x.name == "emk_rows_lz" ? 510u : 184u) * 3);
         if (x.name == "loop") {   // pack() declines it: the share view cycles the two parts
