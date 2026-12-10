@@ -3774,6 +3774,24 @@ static void test_folded_pass_reason_over_both_schemas() {
     }
 }
 
+// A cut row whose retry got no reply ("VBUS lost, no handshake"): schema 1 reads the "no reply" skip it replaces, the engine word kept.
+static void test_cut_no_reply_over_both_schemas() {
+    namespace ct = k2::charger_test;
+    Fake f; Frame r;
+    std::array<ct::Step, 1> steps{};
+    steps[0] = {.group = ct::Group::Qc2, .algorithm = ct::Algorithm::Qc2, .pos = 0, .mv = 5000,
+                .verdict = ct::Verdict::Skip, .reason = ct::Reason::CutNoReply, .detail = uint8_t(k2::fc::Fail::NoHandshake)};
+    f.test_results = {0x01020304, 0x05060708, 3, 0, 1, steps};
+    CHECK_EQ(run(f, request(0x0B, 42, {0, 4, 3, 2, 1, 8, 7, 6, 5}), r), 1);
+    check_header(r, 0x0B, 42, Status::Ok, 31);
+    CHECK_EQ(r[30], uint8_t(ct::Verdict::Skip));
+    CHECK_EQ(r[31], uint8_t(ct::Reason::Request));       // schema 1: the no-reply skip
+    CHECK_EQ(r[32], uint8_t(k2::fc::Fail::NoHandshake));
+    CHECK_EQ(run(f, request(0x0B, 43, {2, 0, 4, 3, 2, 1, 8, 7, 6, 5}), r), 1);
+    check_header(r, 0x0B, 43, Status::Ok, 58);
+    CHECK_EQ(r[58], uint8_t(ct::Reason::CutNoReply));    // schema 2: the reason itself
+}
+
 // Review finding (red): a sweep row that never ran (skipped/withdrawn, no RowView) must not ship the in-RAM marker
 // 161 in its detail byte - the wire would read "161 points" for a zero-point sweep. Detail must be 0.
 static void test_sweep_row_that_never_ran_carries_zero_points() {
@@ -4440,7 +4458,7 @@ int main() {
     test_charger_sweep_depth();
     test_charger_svooc_cap();
     test_charger_test_wire(); test_charger_test_now_wire(); test_charger_test_view_wire(); test_charger_test_spec_forms_retired();
-     test_sweep_row_wire_carries_points(); test_sweep_row_that_never_ran_carries_zero_points(); test_folded_pass_reason_over_both_schemas();
+     test_sweep_row_wire_carries_points(); test_sweep_row_that_never_ran_carries_zero_points(); test_folded_pass_reason_over_both_schemas(); test_cut_no_reply_over_both_schemas();
     test_identify_refusal_wire_mapping();
     test_pd_attach_wire();
     test_active_pd_commands();

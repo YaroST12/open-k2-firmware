@@ -64,9 +64,10 @@ const char* name(Reason r) {
         K2_P("withdrawn by source"), K2_P("wrong voltage on 5V contract"), K2_P("needs load"), K2_P("floored above target"), K2_P("step resolution"),
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
-        K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips")
+        K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips"),
+        K2_P("VBUS lost, no handshake")
     };
-    static_assert(std::size(names) == unsigned(Reason::Dips) + 1);
+    static_assert(std::size(names) == unsigned(Reason::CutNoReply) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -209,6 +210,7 @@ const char* short_name(Reason r) {
     case Reason::WrongVoltage: return K2_P("wrong V, 5V contract");
     case Reason::Loop: return K2_P("HID loop: 5V lock");
     case Reason::PortCuts: return K2_P("port cuts at no load");
+    case Reason::CutNoReply: return K2_P("VBUS lost, no reply");
     default: return name(r);
     }
 }
@@ -1675,7 +1677,7 @@ int Runner::scp_rows_ruled_out(const Step& s, Verdict v, uint8_t detail) {
     if (v == Verdict::Skip && s.mv > accp::kScpMaxMv8 && detail == uint8_t(fc::Fail::SetIgnored)) return accp::kScpMaxMv8;
     return -1;
 }
-void Runner::skip_group_rows(Group g, int above_mv, uint8_t detail) {
+void Runner::skip_group_rows(Group g, int above_mv, uint8_t detail, Reason r) {
     for (size_t n = 0; n < count_; ++n) {
         auto& o = steps_[n];
         if (o.verdict != Verdict::Pending || o.group != g) continue;
@@ -1684,7 +1686,7 @@ void Runner::skip_group_rows(Group g, int above_mv, uint8_t detail) {
             if (hi >= lo) { o.pdo = scp_sweep_word(lo, hi); env_.amend(o); continue; }
         }
         if (o.mv <= above_mv && !is_scp_sweep(o)) continue;
-        record_skip(o, Reason::Request, detail);
+        record_skip(o, r, detail);
     }
 }
 // pattern usb-a-dpdm-open: the DCP check read D+/D- open and the source never spoke PD, so a D+/D- unit that got no reply says nothing about
@@ -1845,6 +1847,14 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     // The first D+/D- unit's "no reply" under open lines is the confirming attempt: it and every other D+/D- row take the one cause.
     const bool open_cause = v == Verdict::Skip && r == Reason::Request && s.group != Group::Pd && no_reply(s.group, fc::Fail(detail)) && lines_open_cause(in);
     if (open_cause) { r = Reason::LinesOpen; detail = uint8_t(silent_code(s.group)); }
+    // A row whose output was cut (cut_resolve asked it again) and whose retry got no reply: the silence may be the cut's, not the
+    // charger's answer. The skip says both (the soak's UFCS start: VBUS gone 50 ms after the handshake, the retry found D+ held high).
+    // A silent VOOC family keeps its own "no answer": its detection fits one clean window (test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer).
+    else if (v == Verdict::Skip && r == Reason::Request && s.group != Group::Pd && cut_retry_idx_ == index_ && cut_tries_ &&
+             never_answered(s.group, fc::Fail(detail))) {
+        r = Reason::CutNoReply;
+        K2LOG("[CT] cut retry row=%u no reply after %u: skip\n", unsigned(index_), unsigned(cut_tries_));
+    }
     const bool sweep_row = is_sweep(s);   // read before detail is overwritten: the marker survives on sweep rows
     s.verdict = v; s.reason = r; s.detail = detail;
     if (sweep_row) { s.detail = kDetailSweep; sweep_close(s); }
@@ -3240,11 +3250,13 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         // An SCP set the adapter's readback never showed is no proven request: a skip, not the charger's fail.
         const bool set_ignored = group == Group::Scp && in.fc_fail == fc::Fail::SetIgnored;
         const Verdict v = no_answer || set_ignored ? Verdict::Skip : Verdict::Fail;
+        const size_t row = index_;
         finish(in, v, Reason::Request, group == Group::Pd ? static_cast<uint8_t>(in.pd.result) : static_cast<uint8_t>(in.fc_fail));
         if (cut_wait_ || race_wait_) return;
+        const Reason why = steps_[row].reason == Reason::CutNoReply ? Reason::CutNoReply : Reason::Request;   // the unit's rows take the row's cause
         const bool dead_unit = unanswered && !(heard && in.fc_fail == fc::Fail::NoHandshake);
         const int scp_above = group == Group::Scp ? scp_rows_ruled_out(s, v, static_cast<uint8_t>(in.fc_fail)) : -1;
-        if (dead_unit) skip_group_rows(group, -1, static_cast<uint8_t>(in.fc_fail));
+        if (dead_unit) skip_group_rows(group, -1, static_cast<uint8_t>(in.fc_fail), why);
         else if (scp_above >= 0) skip_group_rows(group, scp_above, static_cast<uint8_t>(in.fc_fail));
         return;
     }

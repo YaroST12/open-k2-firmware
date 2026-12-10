@@ -6318,6 +6318,29 @@ static void test_ufcs_after_a_port_restart_waits_like_a_fresh_attach() {
         CHECK_EQ(first_after < f.port_back_at + ct::kLegacySteadyMs + ct::kLegacyFirstWaitMs + 1000, true);
     }
 }
+// The soak's UFCS start (test 30) on a charger that stays silent after its comeback: the retry gets no handshake, and the row and the
+// unit's other rows say what happened, "VBUS lost, no handshake", not "request failed" or a plain "no reply".
+static void test_a_silent_ufcs_retry_after_a_cut_names_the_cut() {
+    const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 3000)});
+    Fake f; f.caps = {}; f.serve_caps = &caps; f.cut_dark_mv = 100; f.cut_len_ms = 1000; f.no_handshake_after_cut = true;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Ufcs), {ct::Unit::Ufcs}), f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return !f.protocols.empty() && f.protocols.back() == fc::Proto::Ufcs; }, 120000), true);
+    f.cut_start_at = f.in.now + 50;   // the output goes 50 ms into the handshake
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 200000), true);
+    CHECK_EQ(f.cuts_seen, 1);
+    CHECK_EQ(int(r.evidence().cut_retries), 1);   // one retry, from a steady 5 V
+    const unsigned rows = count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Skip);
+    CHECK_EQ(rows > 1, true);
+    CHECK_EQ(count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Skip, ct::Reason::CutNoReply, false), rows);   // every row: the one cause
+    CHECK_EQ(count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Pass) + count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Fail), 0u);
+    for (const auto& s : r.steps())
+        if (ct::unit_of(s) == ct::Unit::Ufcs) {
+            CHECK_EQ(s.detail, uint8_t(fc::Fail::NoHandshake));
+            CHECK_EQ(result_layout::is_no_answer(s), false);
+        }
+    CHECK_STR(ct::name(ct::Reason::CutNoReply), "VBUS lost, no handshake");
+}
 // A row lost to a cut is asked again up to kCutRetries times, each from a clean comeback; it passes on whichever retry the port lets through.
 static void test_several_cuts_in_a_row_then_a_clean_retry_passes() {
     static_assert(ct::kCutRetries == 3);
@@ -6389,14 +6412,16 @@ static void test_a_dip_shorter_than_the_minimum_is_no_cut() {
     CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Fail);
     CHECK_EQ(r.evidence().cut_retries, 0);
 }
-// (the port is clean and the charger silent: the unit's first step is "no reply", a skip, but never "port cuts")
+// (the port is clean and the charger silent: the unit's first step is a skip that names the cut, "VBUS lost, no handshake", never "port cuts")
 static void test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut() {
     Fake f; f.caps = {}; f.cut_on_requests = {1}; f.no_handshake_after_cut = true; ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kQc2, f.in, true), ct::Reason::None);
     f.tick(r, 120000);
     CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Skip);          // the retry saw a clean port and a silent charger: that is the verdict (no reply)
-    CHECK_EQ(result_layout::is_no_answer(r.steps()[0]), true);
+    CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Skip);          // the retry saw a clean port and a silent charger: a skip, the cut named
+    CHECK_EQ(r.steps()[0].reason, ct::Reason::CutNoReply);
+    CHECK_EQ(r.steps()[0].detail, uint8_t(fc::Fail::NoHandshake));   // the retry's own word stays as detail
+    CHECK_EQ(result_layout::is_no_answer(r.steps()[0]), false);   // not the charger's plain silence
     CHECK_EQ(r.steps()[0].reason == ct::Reason::PortCuts, false);
     CHECK_EQ(r.evidence().cut_retries, 1);
     CHECK_EQ(f.cuts_seen, 1);
@@ -6406,7 +6431,7 @@ static void test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut() {
         g.tick(q, 120000);
         CHECK_EQ(q.state(), ct::State::Done);
         CHECK_EQ(q.steps()[0].verdict, ct::Verdict::Skip);
-        CHECK_EQ(q.steps()[0].reason == ct::Reason::PortCuts, false);
+        CHECK_EQ(q.steps()[0].reason, ct::Reason::CutNoReply);
         CHECK_EQ(q.evidence().cut_retries, 2);   // both cuts were retried; the third attempt was silent, not cut: the verdict stands at once
     }
 }
@@ -10228,7 +10253,7 @@ int main() {
     test_avs_current_and_bad_offers(); test_pd_plan_follows_a_list_that_grows_during_the_attach(); test_reannounced_identical_caps_are_not_a_change();
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
-    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
+    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();

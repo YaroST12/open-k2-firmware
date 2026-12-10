@@ -108,8 +108,10 @@ enum class Reason : uint8_t {
                          // only OPPO / OnePlus / vivo chargers speak those protocols. A skip, nothing asked
     NoVbusOppo,          // coordinator 2026-12-08: the VOOC family's attach wore the OPPO cable identity, Rp was on the line and VBUS stayed under
                          // vSafe5V min for kOppoNoVbusMs: the source keeps its output off for that cable (a PD port). A skip, the family's rows with it
-    Dips                 // user decision 2026-12-10: the deep sweep's output fell more than pd::kTrackDipMv below its base at one point and climbed
+    Dips,                // user decision 2026-12-10: the deep sweep's output fell more than pd::kTrackDipMv below its base at one point and climbed
                          // back (pd::TrackScan::dipped, Summary::dip_mv). A CAUTION on the sweep row's Pass, never a fail; a fold that stands wins
+    CutNoReply           // coordinator 2026-12-10: a legacy row lost VBUS (a cut, cut_resolve) and its retry got no reply (never_answered; a silent VOOC
+                         // family keeps "no answer"): a skip, the unit's rows with it. detail = the retry's engine word (as LinesOpen)
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
@@ -1037,7 +1039,7 @@ private:
     size_t qc3_mode_switch(const Input&, bool passed) const;
     void ride_session(size_t i, Unit u, const Input& in);
     void join_scp_unit(size_t i, const Input&);
-    void skip_group_rows(Group g, int above_mv, uint8_t detail);
+    void skip_group_rows(Group g, int above_mv, uint8_t detail, Reason r = Reason::Request);
     static int scp_rows_ruled_out(const Step& s, Verdict v, uint8_t detail);   // the group's pending rows above above_mv (-1: all)
     bool lines_open_cause(const Input&) const;   // the DCP check found D+/D- open on a source that never spoke PD, and no D+/D- row has answered
     void lines_open_sweep();                      // every D+/D- row still Pending, or ended "no reply", reads LinesOpen
