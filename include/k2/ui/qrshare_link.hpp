@@ -17,14 +17,14 @@
 //              p / P  source capabilities (PDOs)
 //              i / I  firmware identity   (text "fw=.. g=.. p=..")
 //              b / B  boot info           (the K2B1 text)
-//              s / S  PD Spec run         (the run's cells; a run that packs over kMaxRecord has no link, the data frame stays)
+//              s / S  PD Spec run         (the run's cells; a run past kMaxRecord is a two-part link, below)
 //              t      a plain ASCII text record (NUL padded), version '1' only, never packed
 // base45 cannot be used here (its space and "%" and "$" are not URL safe); base64url costs 1.33 characters per byte.
 // The text is byte-mode QR (the lower case letters of the address rule out alphanumeric mode) and must stay ONE code within the
 // share view's look policy (k2/ui/qrview.hpp look_for): version 21 at level L (101 modules, 2 px each on the panel, read by a
-// phone's main camera), kMaxRecord bytes at most, whatever the type. Every record the share view can hold fits (the largest is
-// the 510 byte cable record); a type without a link form (the log, several KB), or a PD Spec run too wide for one code, has
-// none, and the Share view then offers only the K2 data frames.
+// phone's main camera), kMaxRecord bytes at most, whatever the type. A record past that, up to kMaxPartsRecord (a dense PD Spec
+// run), is a two-part link; a type without a link form (the log, several KB) has none, and the Share view then offers only the K2
+// data frames.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -58,7 +58,7 @@ inline constexpr std::size_t kMaxRecord = max_record_for(kQrBytes);             
 inline constexpr std::size_t kMaxText = kHead + b64_len(kMaxRecord);               // its link: at most kQrBytes characters
 // Every (version, kind) a link can carry stays ONE code within the look policy (version 21 or less): the record behind each form
 // is capped at kMaxRecord (version '1', every kind, and version '2' for the cable, checked before a '2' link is emitted), and
-// every record the share view can hold is under that cap, the largest being the 510 byte cable record.
+// every record but a PD Spec run is under that cap (the largest the 510 byte cable record as held); a larger run is two parts.
 static_assert(kMaxText <= kQrBytes, "the worst-case link must stay a version 21 code (101 modules, 2 px each on the panel)");
 static_assert(qr::buf_len_for(kMaxVersion) >= kQrBytes, "the version 21 buffer holds a link of kQrBytes characters");
 static_assert(kHead + b64_len(records::kMaxCardV2) <= kQrBytes, "a version '2' card link stays one code");

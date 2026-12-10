@@ -1203,7 +1203,7 @@ static int read_part(const Ui& ui, std::uint32_t& id, std::vector<std::uint8_t>&
 
 // A PD Spec run past one code opens as a two-part link: part 1 first, "Scan 1 of 2: PD Spec results" under it, +/- page the two
 // parts (no cycling), both read back to the record, each code version 20 or less with its caption; OK still gives the K2 data
-// frames. Every rotation; the screens of rotation 0 are dumped (K2_DUMP) for the renders.
+// frames. Every rotation; the screens are dumped (K2_DUMP) for the renders.
 static void test_two_part_link(uint8_t rotation) {
     g_stub = {};
     static Ui ui;
@@ -1226,7 +1226,11 @@ static void test_two_part_link(uint8_t rotation) {
         }
         CHECK(raw.size() <= ShareRecord::kBuffer);
         std::copy(raw.begin(), raw.end(), ui.share_buffer().begin());
-        const bool dump = rotation == 0 && !packed;
+        const bool dump = !packed;
+        char nm[4][40];   // the screens of each rotation, for the renders of the change
+        for (int k = 0; k < 4; k++)
+            std::snprintf(nm[k], sizeof nm[k], "k2_share_pdspec_%s_r%u", k == 0 ? "part1" : k == 1 ? "part2" : k == 2 ? "part_info" : "part_data",
+                          unsigned(rotation));
         CHECK(ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", raw.size(), 2000));
         settle(ui, 2000);
         CHECK_EQ(int(ui.share().packed()), int(packed));
@@ -1249,7 +1253,7 @@ static void test_two_part_link(uint8_t rotation) {
         CHECK(ui.share().version() >= 1 && ui.share().version() <= lk::kPartMaxVersion);
         CHECK(ui.share().caption_shown());
         check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan 1 of 2: PD Spec results");
-        if (dump) dump_panel("k2_share_pdspec_part1");
+        if (dump) dump_panel(nm[0]);
         std::printf("  %s r%u: part 1 QR version %d, %d px, box %d\n", name, unsigned(rotation), ui.share().version(), ui.share().plan().px,
                     ui.share().plan().box);
 
@@ -1265,7 +1269,7 @@ static void test_two_part_link(uint8_t rotation) {
         CHECK(ui.share().version() >= 1 && ui.share().version() <= lk::kPartMaxVersion);
         CHECK(ui.share().caption_shown());
         check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan 2 of 2: PD Spec results");
-        if (dump) dump_panel("k2_share_pdspec_part2");
+        if (dump) dump_panel(nm[1]);
         std::printf("  %s r%u: part 2 QR version %d, %d px, box %d\n", name, unsigned(rotation), ui.share().version(), ui.share().plan().px,
                     ui.share().plan().box);
         CHECK_EQ(id0, id1);
@@ -1277,7 +1281,7 @@ static void test_two_part_link(uint8_t rotation) {
         check_panel_line(16, "PD Spec");
         check_panel_line(16 + qrview::kLineH + 4, "Scan 2 of 2: PD Spec results");
         check_panel_line(240 - 3 * (qrview::kLineH + 4), "+ or -: the other part");
-        if (dump) dump_panel("k2_share_pdspec_part_info");
+        if (dump) dump_panel(nm[2]);
         ui.on_button(Button::Ok, ButtonEvent::Long, 8300);
         CHECK(!ui.share().info());
         ui.on_button(Button::Minus, ButtonEvent::Short, 8400);
@@ -1292,7 +1296,7 @@ static void test_two_part_link(uint8_t rotation) {
         CHECK(!ui.share().link());
         CHECK_EQ(int(ui.share().index()), 0);
         CHECK_EQ(int(ui.share().codes()), int(ui.share().parts()));
-        if (dump) dump_panel("k2_share_pdspec_part_data");
+        if (dump) dump_panel(nm[3]);
         std::array<std::uint8_t, qs::kMaxRecord> got{};
         qs::Type type = qs::Type::Log;
         CHECK_EQ(int(read_record(ui, got, type)), int(raw.size()));
