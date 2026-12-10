@@ -132,7 +132,7 @@ struct Sim final : Env {
     enum class Rs { None, Falling, Dark, Rising, Caps, Gone } rs = Rs::None;
     std::uint32_t rs_t = 0, rs_until = 0;
     bool cap_on = false;
-    std::uint32_t cap_end = 0;
+    std::uint32_t cap_end = 0, last_end = 0;   // the capture's end, and the last one's (a new one opens before its Request goes out)
     std::array<transcap::Sample, 64> ring{};
     std::size_t ring_n = 0;
     std::vector<transcap::Sample> cs;
@@ -351,9 +351,12 @@ struct Sim final : Env {
             std::int32_t off = 0;
             if (tog_track) off = tog_track[(at / std::uint32_t(tog_slot_ms)) % tog_track_n];
             else if (at % std::uint32_t(tog_period_ms) < std::uint32_t(tog_high_ms)) off = tog_mv;
-            if (std::abs(off - tog_last) >= 50 && reached_at + 30 < t) {   // the level was held, then moved: it toggled
+            // The level was held, then moved: it toggled. An edge in the step window's last 4 samples or in the few ms between the window's
+            // end and the next Request is outside what the K2 can see (a 4-sample mean), so it is not counted.
+            const bool blind = (cap_on && t * 1000 + 4000 > cap_end) || (last_end && t * 1000 < last_end + 10000);
+            if (std::abs(off - tog_last) >= 50 && reached_at + 30 < t && !blind) {
                 ++tog_edges;
-                if (std::getenv("K2_EDGES")) std::printf("    edge %d -> %d at %u ms, level %d reached %u, accept %u\n", int(tog_last), int(off), unsigned(t), int(vt), unsigned(reached_at), unsigned(s.accept_at));
+                if (std::getenv("K2_EDGES")) std::printf("    edge %d -> %d at %u ms, level %d reached %u, accept %u, capture %d to %u, requests %d\n", int(tog_last), int(off), unsigned(t), int(vt), unsigned(reached_at), unsigned(s.accept_at), int(cap_on), unsigned(cap_end / 1000), requests);
             }
             tog_last = off;
             out += off;
@@ -498,7 +501,10 @@ struct Sim final : Env {
     Edges capture_edges(std::uint32_t from_us) override { return find_edges(view(), from_us); }
     TransitionOut capture_transition(const TransitionIn& in) override { return analyze_transition(view(), in); }
     StepOut capture_step(const StepIn& in) override { return analyze_step(view(), in); }
-    void capture_stop() override { cap_on = false; }
+    void capture_stop() override {
+        if (cap_on) last_end = std::min(cap_end, t * 1000);
+        cap_on = false;
+    }
     void on_note(const char*) override { ++notes; }
     std::vector<std::pair<CapsEv, pd::CapsFault>> cev;   // Env::on_caps: the list refused at START
     std::vector<std::pair<int, int>> settles;            // Env::on_settle: (lists heard, ms to the last change) of every window
@@ -581,15 +587,15 @@ void clean_source_scores_zero() {
     }
     CHECK_COND(verdict(e, Check::AcceptTime) == Verdict::Pass);
     CHECK_EQ(e.agg(Check::AcceptTime).worst, 5000);
-    // PPS 3.3-11 V: four passes over the window (plan.hpp): 20 mV in three 10-step windows up and three down (60 moves), 100 mV (154),
-    // 500 mV (32) and the two slams; every move measured and judged.
+    // PPS 3.3-11 V (plan.hpp): 5-11 V first, then 3.3-5 V, then the slams: 20 mV in zones (260 + 60 moves), 100 mV (120 + 34), 500 mV
+    // (24 + 8) and the two slams; every move measured and judged, the part under 5 V in the record of its class.
     CHECK_EQ(int(e.passes().size()), 4);
-    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 248);
-    // The monotonic check skips the first point of every entry into a window that is not reached by a step of the pass (the pass's start
-    // and the four setup moves between the 20 mV windows: that point is the first reference, not a comparison): 248 - 5.
-    CHECK_EQ(int(e.agg(Check::PpsMonotonic).n), 243);
-    CHECK_EQ(int(e.agg(Check::PpsPsRdy).n), 248);
-    CHECK_EQ(int(e.agg(Check::PpsSettle).n), 60);
+    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 508);
+    // The monotonic check skips the first point of every entry into a zone that is not reached by a step of the pass (a pass's start, a
+    // setup move between zones: that point is the first reference, not a comparison).
+    CHECK_EQ(int(e.agg(Check::PpsMonotonic).n), 498);
+    CHECK_EQ(int(e.agg(Check::PpsPsRdy).n), 508);
+    CHECK_EQ(int(e.agg(Check::PpsSettle).n), 320);
     CHECK_EQ(int(e.agg(Check::PpsBand).n), 188);
     CHECK_COND(verdict(e, Check::PpsMonotonic) == Verdict::Pass);
     CHECK_COND(verdict(e, Check::PpsBand) == Verdict::Pass);
@@ -598,18 +604,18 @@ void clean_source_scores_zero() {
     CHECK_COND(verdict(e, Check::PpsTransient) == Verdict::Pass);
     CHECK_COND(verdict(e, Check::PpsSettle) == Verdict::Unverified);   // under the meter's resolution: reported, never judged
     CHECK_EQ(int(e.agg(Check::PpsSettle).fails), 0);
-    // Get_PPS_Status at the top and the end of every pass, clean, answered in 3 ms; never inside the keep-alive silence.
-    CHECK_EQ(int(e.agg(Check::PpsStatus).n), 8);
+    // Get_PPS_Status at the top and the end of every pass (7), clean, answered in 3 ms; never inside the keep-alive silence.
+    CHECK_EQ(int(e.agg(Check::PpsStatus).n), 14);
     CHECK_COND(verdict(e, Check::PpsStatus) == Verdict::Pass);
     CHECK_EQ(e.agg(Check::PpsStatusTime).worst, 3000);
-    CHECK_EQ(m.pps_asks, 8);
+    CHECK_EQ(m.pps_asks, 14);
     CHECK_EQ(m.pps_asks_in_ka, 0);
     const PassRec& p0 = e.passes()[0];
     CHECK_EQ(int(p0.pos), 5);
     CHECK_EQ(int(p0.cls), 0);
     CHECK_EQ(int(p0.lo_mv), 3300);
     CHECK_EQ(int(p0.hi_mv), 11000);
-    CHECK_EQ(int(p0.steps), 60);
+    CHECK_EQ(int(p0.steps), 320);
     CHECK_EQ(int(e.passes()[3].cls), 3);
     CHECK_EQ(int(e.passes()[3].steps), 2);
     // A 3.3 -> 11 V slam: the ramp's first 100 mV 5 ms after the Accept, 11 V on its 77th, PS_RDY 10 ms after: 91 ms, inside
@@ -1099,7 +1105,7 @@ void capture_busy_falls_back_to_stamps_and_polling() {
     CHECK_EQ(int(e.score()), 0);
     for (const Check c : {Check::SrcStart, Check::PsRdyEarly, Check::PsRdyLow, Check::Overshoot, Check::PpsAccuracy})
         CHECK_COND(e.agg(c).skip == Skip::NoCapture);
-    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 248);
+    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 508);
     CHECK_EQ(int(e.agg(Check::RiseTime).n), 6);
     CHECK_EQ(int(e.agg(Check::FallTime).n), 6);
     for (const TransRec& r : e.trans()) CHECK_COND((r.flags & kTrNoCapture) && (r.flags & kTrLiveBand));
@@ -1118,7 +1124,7 @@ void missing_accept_stamp_falls_back_to_ms_stamps() {
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
     CHECK_EQ(int(e.score()), 0);
-    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 248);
+    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 508);
     CHECK_COND(e.agg(Check::PsRdyTime).n > 0);
     CHECK_COND(e.agg(Check::AcceptTime).skip == Skip::None);
     for (const TransRec& r : e.trans()) CHECK_COND(r.flags & kTrSuspectStamp);
@@ -1136,7 +1142,7 @@ void ms_fallback_without_a_ps_rdy_read_time_gives_no_rdy_value() {
     drive(m, e);
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
-    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 248);
+    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 508);
     CHECK_EQ(int(e.agg(Check::PsRdyTime).n), 0);
     CHECK_EQ(int(e.agg(Check::PsRdyTime).fails), 0);
 }
@@ -1285,8 +1291,8 @@ void item_counter_never_passes_its_total() {
         CHECK_EQ(m.items_over, 0);
         CHECK_EQ(m.item_total[std::size_t(Family::Transitions)], 12);
         CHECK_EQ(m.item_last[std::size_t(Family::Transitions)], 12);
-        CHECK_EQ(m.item_total[std::size_t(Family::Pps)], 4);   // one APDO window, four passes
-        CHECK_EQ(m.item_last[std::size_t(Family::Pps)], 4);
+        CHECK_EQ(m.item_total[std::size_t(Family::Pps)], 7);   // one APDO window from 3.3 V: three passes over 5 V, three under, the slams
+        CHECK_EQ(m.item_last[std::size_t(Family::Pps)], 7);
     }
 }
 
@@ -1909,11 +1915,11 @@ void pps_status_answers() {
         CHECK_COND(e.stop() == Stop::Done);
         CHECK_COND(verdict(e, Check::PpsStatus) == Verdict::Fail);
         CHECK_EQ(e.agg(Check::PpsStatus).worst, k.bits);
-        CHECK_EQ(int(e.agg(Check::PpsStatus).n), 8);
-        CHECK_EQ(int(e.agg(Check::PpsStatus).fails), 8);
+        CHECK_EQ(int(e.agg(Check::PpsStatus).n), 14);   // 3.3-5.9 V: seven passes (split at 5 V)
+        CHECK_EQ(int(e.agg(Check::PpsStatus).fails), 14);
         CHECK_EQ(int(e.passes()[0].status), int(k.bits));
-        CHECK_EQ(int(e.agg(Check::PpsStatusTime).n), k.mode == 2 ? 0 : 8);
-        CHECK_EQ(int(e.score()), 8 * int(def(Check::PpsStatus).weight));
+        CHECK_EQ(int(e.agg(Check::PpsStatusTime).n), k.mode == 2 ? 0 : 14);
+        CHECK_EQ(int(e.score()), 14 * int(def(Check::PpsStatus).weight));
     }
     // The pure judgement: 0xFFFF / 0xFF are "not supported" fields, PTF 1 is normal, +-3 % rounded to 20 mV.
     CHECK_EQ(pps_status_faults(pd::PpsAsk::Got, 0xFFFF, 0xFF, 0x02, 5000), 0);
@@ -2406,8 +2412,8 @@ void avs_sweep_and_caps_note() {
     CHECK_EQ(int(e.agg(Check::AvsBand).n), 220 + 44 + 22 + 2);
     for (const Check c : {Check::AvsMonotonic, Check::AvsAccuracy, Check::AvsBand, Check::AvsPsRdy, Check::AvsOvershoot, Check::AvsTransient})
         CHECK_COND(verdict(e, c) == Verdict::Pass);
-    CHECK_EQ(int(e.agg(Check::PpsStatus).n), 8);         // the PPS passes only
-    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 248);
+    CHECK_EQ(int(e.agg(Check::PpsStatus).n), 14);        // the PPS passes only
+    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 508);
     // An AVS-only list: the PPS checks say why they are empty.
     Sim m2;
     m2.list({fixed(5000), fixed(9000), avs(9000, 15000)});

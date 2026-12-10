@@ -682,6 +682,7 @@ inline constexpr std::size_t kMaxPass = 16;    // kMaxProg windows x kClasses
 inline constexpr std::size_t kMaxBlob = kBlobHeader + kChecks * kAggBytes + kTimerBytes + kMaxTrans * kTransBytes + kMaxPass * kPassBytes;
 inline constexpr std::uint8_t kOptFull20 = 1;  // opts: the 20 mV class swept the whole window (else three 10-step windows)
 inline constexpr std::uint8_t kOptEprAvs = 2;  // opts: the EPR AVS APDO the run met (Env::epr_avs) is a window too; not kept in opts()
+inline constexpr std::uint8_t kOptPhone = 4;   // opts: the 20 mV class at 6.6-11 V and 13.6-21 V only (plan.hpp Fine::Phone; kOptFull20 wins)
 
 // The family mask: what a run judged (an engine input, kept in the result). Bits 0..5 are the run units of the first masks (a fixed
 // transition walk, the programmable sweep, the PPS and EPR timeouts, the K2 Hard Reset, the detach gap); the sweep's AVS and EPR AVS

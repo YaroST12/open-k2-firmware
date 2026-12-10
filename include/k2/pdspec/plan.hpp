@@ -365,19 +365,61 @@ inline Walk make_walk(std::uint8_t n) {
     return w;
 }
 
-// One move of a sweep: the level to ask for and whether it is a measured step (false: a move between two 20 mV windows).
+// One move of a sweep: the level to ask for and whether it is a measured step (false: a move between two 20 mV zones).
 struct Move {
     std::int32_t mv = 0;
     bool measured = false;
 };
 
-// One pass over a window (pure, no buffer): next() hands out the moves in order, starting from the window's minimum (the caller is
-// there before the pass) and ending back at it.
+// The 20 mV PPS pass: Zones (the default: the part's start, middle and top 10-step windows, the APDO's top 2 V and +-200 mV around 9,
+// 12, 15 and 20 V, where phones sit and chargers switch ranges), Full (the whole range, --pps-full) or Phone (6.6-11 V and 13.6-21 V,
+// the bands phones ask for). The 100 / 500 mV passes and the slams cover the whole window in every preset.
+enum class Fine : std::uint8_t { Zones, Full, Phone };
+inline constexpr std::size_t kMaxZones = 8;
+inline constexpr std::int32_t kTopFineMv = 2000;                  // the APDO's top this wide runs at 20 mV (Zones)
+inline constexpr std::int32_t kAroundMv = 200;                    // ... and this far either side of each kFineAt level
+inline constexpr std::array<std::int32_t, 4> kFineAt{9000, 12000, 15000, 20000};
+inline constexpr std::array<std::int32_t, 4> kPhoneBands{6600, 11000, 13600, 21000};   // lo, hi pairs
+
+// The 20 mV stretches of a pass, ascending and apart: a stretch that touches or overlaps another (within one step) joins it.
+struct Zones {
+    std::array<std::uint16_t, kMaxZones> a{}, b{};
+    std::uint8_t n = 0;
+    // [lo, hi] clipped to [w_lo, w_hi] on the step grid; under two steps after the clip it adds nothing.
+    constexpr void add(std::int32_t lo, std::int32_t hi, std::int32_t w_lo, std::int32_t w_hi, std::int32_t step) {
+        lo = lo < w_lo ? w_lo : lo / step * step;
+        hi = hi > w_hi ? w_hi : (hi + step - 1) / step * step;
+        if (hi - lo < 2 * step) return;
+        std::size_t k = 0;
+        while (k < n && b[k] + step < lo) ++k;               // the first zone that does not end before this one starts
+        std::size_t j = k;
+        while (j < n && a[j] <= hi + step) {                 // every zone it touches joins it
+            if (a[j] < lo) lo = a[j];
+            if (b[j] > hi) hi = b[j];
+            ++j;
+        }
+        const std::size_t gone = j - k;
+        if (gone == 0 && n == kMaxZones) return;             // never with the presets (7 stretches at most)
+        if (gone == 0) {
+            for (std::size_t i = n; i > k; --i) { a[i] = a[i - 1]; b[i] = b[i - 1]; }
+            ++n;
+        } else {
+            for (std::size_t i = j; i < n; ++i) { a[i - gone + 1] = a[i]; b[i - gone + 1] = b[i]; }
+            n = static_cast<std::uint8_t>(n - gone + 1);
+        }
+        a[k] = static_cast<std::uint16_t>(lo);
+        b[k] = static_cast<std::uint16_t>(hi);
+    }
+};
+
+// One pass over a range (pure, no buffer): next() hands out the moves in order, starting from the range's minimum (the caller is
+// there before the pass) and ending back at it. With zones the pass goes up through them in order and down through them in reverse,
+// a setup move (not measured) into each; the last one ends with a setup move back to the minimum.
 class Sweep {
 public:
     Sweep() = default;
-    Sweep(std::int32_t lo, std::int32_t hi, std::int32_t step, bool windows)
-        : lo_(lo), hi_(hi), step_(step), cur_(lo), windows_(windows), half_(0) {}
+    Sweep(std::int32_t lo, std::int32_t hi, std::int32_t step, const Zones& z = {})
+        : lo_(lo), hi_(hi), step_(step), cur_(lo), half_(0), z_(z) {}
     // half(): 0 while the moves go up, 1 once they come down, 2 when the pass is over.
     std::uint8_t half() const { return half_; }
     bool next(Move& m) {
@@ -387,7 +429,7 @@ public:
             ++half_;
             return true;
         }
-        if (!windows_) {
+        if (!z_.n) {
             if (half_ == 0) {
                 if (cur_ < hi_) { cur_ = cur_ + step_ <= hi_ ? cur_ + step_ : hi_; m = {cur_, true}; return true; }
                 half_ = 1;
@@ -397,15 +439,26 @@ public:
             return false;
         }
         while (half_ < 2) {
-            if (win_ >= 3) { half_ = static_cast<std::uint8_t>(half_ + 1); win_ = 0; k_ = 0; continue; }
-            const std::int32_t span = kWindowSteps * step_;
-            const std::int32_t mid = ((lo_ + hi_) / 2 - span / 2) / step_ * step_;
-            const std::int32_t start = half_ == 0 ? (win_ == 0 ? lo_ : win_ == 1 ? mid : hi_ - span)
-                                                  : (win_ == 0 ? hi_ : win_ == 1 ? mid + span : lo_ + span);
-            if (k_ == 0 && cur_ != start) { cur_ = start; m = {cur_, false}; return true; }
-            if (k_ < kWindowSteps) { ++k_; cur_ += half_ == 0 ? step_ : -step_; m = {cur_, true}; return true; }
+            if (win_ >= z_.n) {
+                win_ = 0;
+                in_ = false;
+                if (++half_ < 2) continue;
+                if (cur_ != lo_) { cur_ = lo_; m = {cur_, false}; return true; }
+                return false;
+            }
+            const std::size_t zi = half_ == 0 ? win_ : z_.n - 1u - win_;
+            const std::int32_t start = half_ == 0 ? z_.a[zi] : z_.b[zi], end = half_ == 0 ? z_.b[zi] : z_.a[zi];
+            if (!in_) {
+                in_ = true;
+                if (cur_ != start) { cur_ = start; m = {cur_, false}; return true; }
+            }
+            if (cur_ != end) {
+                cur_ = half_ == 0 ? (cur_ + step_ < end ? cur_ + step_ : end) : (cur_ - step_ > end ? cur_ - step_ : end);
+                m = {cur_, true};
+                return true;
+            }
             ++win_;
-            k_ = 0;
+            in_ = false;
         }
         return false;
     }
@@ -414,16 +467,54 @@ public:
 
 private:
     std::int32_t lo_ = 0, hi_ = 0, step_ = 0, cur_ = 0;
-    bool windows_ = false;
-    std::uint8_t half_ = 2, win_ = 0, k_ = 0;
+    std::uint8_t half_ = 2, win_ = 0;
+    bool in_ = false;
+    Zones z_{};
 };
 
-// The pass of class cls over window p. The 20 mV PPS pass runs in three windows unless full20 asks for the whole range (or the window
-// is too narrow for three).
-inline Sweep make_sweep(const Prog& p, std::uint8_t cls, bool full20) {
+// The part of a window a pass covers: the whole of it, or for an APDO that starts under 5 V its part from 5 V up (Main) and, after
+// every pass of that, its part under 5 V (Sub); the slams always span the whole window, last.
+inline constexpr std::int32_t kSubFiveMv = 5000;
+enum class Part : std::uint8_t { Whole, Main, Sub };
+constexpr bool split5(const Prog& p) { return p.lo < kSubFiveMv && p.hi > kSubFiveMv; }
+constexpr std::int32_t part_lo(const Prog& p, Part t) { return t == Part::Main ? kSubFiveMv : p.lo; }
+constexpr std::int32_t part_hi(const Prog& p, Part t) { return t == Part::Sub ? kSubFiveMv : p.hi; }
+// The passes of a window in order: (class, part). A whole window: classes 0..3. A split one: 0..2 Main, 0..2 Sub, then the slams.
+inline constexpr std::uint8_t kMaxWindowPasses = 7;
+constexpr std::uint8_t window_passes(const Prog& p) { return split5(p) ? 7 : kClasses; }
+struct PassStep { std::uint8_t cls; Part part; };
+constexpr PassStep pass_step(const Prog& p, std::uint8_t i) {
+    if (!split5(p)) return {i, Part::Whole};
+    if (i >= 6) return {kSlam, Part::Whole};
+    return {static_cast<std::uint8_t>(i % 3), i < 3 ? Part::Main : Part::Sub};
+}
+
+// The 20 mV zones of a part [lo, hi] of window p (Fine::Zones / Phone); none (the whole part) when the part is too narrow for three
+// 10-step windows or the preset is Full.
+inline Zones fine_zones(const Prog& p, std::int32_t lo, std::int32_t hi, Fine fine, std::int32_t step) {
+    Zones z;
+    const std::int32_t span = kWindowSteps * step;
+    if (fine == Fine::Full || hi - lo < 3 * span) return z;
+    if (fine == Fine::Phone) {
+        for (std::size_t i = 0; i < kPhoneBands.size(); i += 2) z.add(kPhoneBands[i], kPhoneBands[i + 1], lo, hi, step);
+        return z;
+    }
+    const std::int32_t mid = ((lo + hi) / 2 - span / 2) / step * step;
+    z.add(lo, lo + span, lo, hi, step);
+    z.add(mid, mid + span, lo, hi, step);
+    z.add(hi - span, hi, lo, hi, step);
+    z.add(p.hi - kTopFineMv, p.hi, lo, hi, step);
+    for (const std::int32_t at : kFineAt) z.add(at - kAroundMv, at + kAroundMv, lo, hi, step);
+    return z;
+}
+
+// The pass of class cls over part t of window p. The 20 mV PPS pass runs in zones unless the preset asks for the whole range (or the
+// part is too narrow for three windows).
+inline Sweep make_sweep(const Prog& p, std::uint8_t cls, Fine fine, Part t = Part::Whole) {
     const std::int32_t step = step_mv(p.kind, cls);
-    const bool windows = p.kind == ProgKind::Pps && cls == 0 && !full20 && p.hi - p.lo >= 3 * kWindowSteps * step;
-    return Sweep(p.lo, p.hi, step, windows);
+    const std::int32_t lo = part_lo(p, t), hi = part_hi(p, t);
+    if (p.kind != ProgKind::Pps || cls != 0) return Sweep(lo, hi, step);
+    return Sweep(lo, hi, step, fine_zones(p, lo, hi, fine, step));
 }
 
 // How many measured moves a pass / the whole family makes: a run's time budget is about this many capture windows.
@@ -433,10 +524,17 @@ inline std::uint32_t measured_moves(Sweep s) {
     while (s.next(m)) n += m.measured;
     return n;
 }
-inline std::uint32_t family_moves(const Levels& L, bool full20) {
+inline std::uint32_t window_moves(const Prog& p, Fine fine) {
     std::uint32_t n = 0;
-    for (std::size_t w = 0; w < L.n_prog; ++w)
-        for (std::uint8_t c = 0; c < kClasses; ++c) n += measured_moves(make_sweep(L.prog[w], c, full20));
+    for (std::uint8_t i = 0; i < window_passes(p); ++i) {
+        const PassStep s = pass_step(p, i);
+        n += measured_moves(make_sweep(p, s.cls, fine, s.part));
+    }
+    return n;
+}
+inline std::uint32_t family_moves(const Levels& L, Fine fine) {
+    std::uint32_t n = 0;
+    for (std::size_t w = 0; w < L.n_prog; ++w) n += window_moves(L.prog[w], fine);
     return n;
 }
 

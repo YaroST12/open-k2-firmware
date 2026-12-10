@@ -35,7 +35,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     mask_ = fam_normal(families);
     if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
     cable_ = env_->cable();
-    full20_ = (opts & kOptFull20) != 0;
+    fine_ = (opts & kOptFull20) ? Fine::Full : (opts & kOptPhone) ? Fine::Phone : Fine::Zones;
     plan();   // preliminary (the guards and a stop stand on it): the window makes it again from the settled list
     seen_rx_ = s.caps_rx;
     chg_ = {};
@@ -392,12 +392,13 @@ void Engine::begin_family(std::uint32_t now) {
             }
             if (!pps && !avs && !eavs) { next_family(); return; }
             items_ = 0;
-            for (w_ = 0; w_ < L_.n_prog; ++w_) if (win_sel(L_.prog[w_])) items_ = static_cast<std::uint8_t>(items_ + kClasses);
+            for (w_ = 0; w_ < L_.n_prog; ++w_) if (win_sel(L_.prog[w_])) items_ = static_cast<std::uint8_t>(items_ + window_passes(L_.prog[w_]));
             w_ = 0;
             if (!win_sel(prog()) && !win_next()) { next_family(); return; }
-            cls_ = 0;
+            wp_ = 0;
+            base_ = n_pass_;
             env_->on_item(fam_, 0, items_);
-            go(prog().pos, static_cast<std::uint16_t>(prog().lo), After::PpsSteps, now);
+            pass_go(now);
             return;
         }
         case Family::PpsKeepAlive: {
@@ -714,9 +715,20 @@ void Engine::live_band(const Snapshot& s, std::uint32_t now) {
 
 const Prog& Engine::prog() const { return L_.prog[w_]; }
 
+void Engine::pass_go(std::uint32_t now) {
+    const PassStep st = pass_step(prog(), wp_);
+    const std::int32_t start = part_lo(prog(), st.part);
+    if (cur_mv_ != start || tgt_pos_ != prog().pos) { go(prog().pos, static_cast<std::uint16_t>(start), After::PpsSteps, now); return; }
+    pass_begin(now);
+}
+
 void Engine::pass_begin(std::uint32_t now) {
     const Prog& p = prog();
-    sw_ = make_sweep(p, cls_, full20_);
+    const PassStep st = pass_step(p, wp_);
+    cls_ = st.cls;
+    part_ = st.part;
+    rec_ = base_ + cls_;
+    sw_ = make_sweep(p, cls_, fine_, part_);
     have_pend_ = false;
     holds_pass_ = 0;
     dir_ = 0;
@@ -725,14 +737,16 @@ void Engine::pass_begin(std::uint32_t now) {
     steps_.start(step_mv(p.kind, cls_), p.kind == ProgKind::Avs);
     if (cls_ == 0) step_base_.start();   // a window's first pass; a later class starts from the last one's final level, as prev_mv_
     range_.start(p.lo);
-    PassRec r;
-    r.pos = p.pos;
-    r.cls = static_cast<std::uint8_t>(cls_ | (p.kind == ProgKind::Avs ? kPassAvs : 0));
-    r.lo_mv = static_cast<std::uint16_t>(p.lo);
-    r.hi_mv = static_cast<std::uint16_t>(p.hi);
-    r.min_delta_mv = 0x7FFF;
-    r.over_mv = -0x7FFF;
-    if (std::uint8_t* m = pass_raw()) ::new (m) PassRec(r);
+    if (part_ != Part::Sub) {   // the part under 5 V adds to the record its class made above it
+        PassRec r;
+        r.pos = p.pos;
+        r.cls = static_cast<std::uint8_t>(cls_ | (p.kind == ProgKind::Avs ? kPassAvs : 0));
+        r.lo_mv = static_cast<std::uint16_t>(p.lo);
+        r.hi_mv = static_cast<std::uint16_t>(p.hi);
+        r.min_delta_mv = 0x7FFF;
+        r.over_mv = -0x7FFF;
+        if (std::uint8_t* m = pass_raw()) ::new (m) PassRec(r);
+    }
     prog_next(now);
 }
 
@@ -766,7 +780,7 @@ void Engine::prog_next(std::uint32_t now) {
     cur_mv_ = m.mv;
     const std::int32_t step = std::abs(tgt_mv_ - from_mv_);
     captured_ = env_->capture_start(!pdspec::large_step(prog().kind == ProgKind::Avs, step) ? kPostStepUs : epr_pos(tgt_pos_) ? kPostLargeEprUs : kPostLargeUs);
-    if (captured_) env_->capture_label(tgt_pos_, tgt_mv_, n_pass_, true);
+    if (captured_) env_->capture_label(tgt_pos_, tgt_mv_, rec_, true);
     if (!captured_) for (const Check c : prog_checks_meter()) skip(c, Skip::NoCapture);
     allowed_mv_ = from_mv_ > tgt_mv_ ? from_mv_ : tgt_mv_;
     phase_t_ = now;
@@ -775,13 +789,15 @@ void Engine::prog_next(std::uint32_t now) {
 }
 
 void Engine::pass_end(std::uint32_t now) {
-    if (cls_ < kSlam) judge_pass();
-    if (pass_raw()) ++n_pass_;
+    // The part under 5 V (run last) is not analysed on its own: its top is 5 V by design, and the main part has judged the pass.
+    if (cls_ < kSlam && part_ != Part::Sub) judge_pass();
+    if (part_ != Part::Sub && pass_raw()) n_pass_ = rec_ + 1;
     ++item_;
     if (item_ < items_) env_->on_item(fam_, item_, items_);   // the next pass's number; none after the last
-    if (++cls_ < kClasses) { pass_begin(now); return; }    // the pass ended at the window's minimum: the next class starts there
-    cls_ = 0;
-    if (win_next()) { go(prog().pos, static_cast<std::uint16_t>(prog().lo), After::PpsSteps, now); return; }
+    if (++wp_ < window_passes(prog())) { pass_go(now); return; }   // a pass ends at its part's minimum: the next one of the part starts there
+    wp_ = 0;
+    base_ = n_pass_;
+    if (win_next()) { pass_go(now); return; }
     restore(now);
 }
 

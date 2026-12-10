@@ -337,7 +337,7 @@ public:
                    : std::span<const PassRec>{};
     }
     CapsNote caps_note() const { return note_; }
-    std::uint8_t opts() const { return full20_ ? kOptFull20 : 0; }
+    std::uint8_t opts() const { return fine_ == Fine::Full ? kOptFull20 : fine_ == Fine::Phone ? kOptPhone : 0; }
     std::uint16_t score() const { return pdspec::score(agg_); }
     const Levels& levels() const { return L_; }
 #if K2_SPECROWS
@@ -444,6 +444,7 @@ private:
     bool win_sel(const Prog& p) const { return (mask_ & (p.kind == ProgKind::Pps ? kFamPps : win_epr(p) ? kFamEprAvs : kFamAvs)) != 0; }
     bool win_next() { while (++w_ < L_.n_prog) if (win_sel(L_.prog[w_])) return true; return false; }
     void pass_begin(std::uint32_t now);
+    void pass_go(std::uint32_t now);   // to the start of pass wp_ of the window (a setup move when not there), then pass_begin
     void prog_next(std::uint32_t now);
     void pass_end(std::uint32_t now);
     std::array<Check, 11> prog_checks_meter() const;
@@ -513,9 +514,13 @@ private:
     bool live_first_ = false, live_unseen_ = false;
     // The programmable sweep.
     std::uint8_t w_ = 0, cls_ = 0;      // the window (L_.prog) and the step class of the pass in flight
+    std::uint8_t wp_ = 0;               // the pass in flight within its window (pass_step)
+    Part part_ = Part::Whole;
+    Fine fine_ = Fine::Zones;           // the 20 mV pass's preset (opts: kOptFull20, kOptPhone)
+    std::size_t base_ = 0, rec_ = 0;    // the window's first pass record, and the pass in flight's
     Sweep sw_{};
     Move pend_{};                       // a move held back while Get_PPS_Status is asked
-    bool have_pend_ = false, asked_top_ = false, asked_end_ = false, full20_ = false;
+    bool have_pend_ = false, asked_top_ = false, asked_end_ = false;
     std::int8_t dir_ = 0;               // the direction of the last measured move
     std::int32_t cur_mv_ = 0;           // the level last requested
     std::int32_t prev_mv_ = 0;          // the last settled level the next move's monotonic check compares with
@@ -571,9 +576,10 @@ private:
     void push_tr(const TransRec& r) {
         if (n_pass_ == 0 && (n_tr_ + 1) * sizeof(TransRec) <= pool_.size()) ::new (pool_.data() + n_tr_++ * sizeof(TransRec)) TransRec(r);
     }
-    // The storage of the pass in flight (index n_pass_), or nullptr when the pool is full; pass_slot() is the record pass_begin made there.
+    // The storage of the pass in flight (rec_: a new class's record at n_pass_, or for the part under 5 V the one its class made over the
+    // part above), or nullptr when the pool is full; pass_slot() is the record pass_begin made there.
     std::uint8_t* pass_raw() {
-        const std::size_t off = n_tr_ * sizeof(TransRec) + n_pass_ * sizeof(PassRec);
+        const std::size_t off = n_tr_ * sizeof(TransRec) + rec_ * sizeof(PassRec);
         return off + sizeof(PassRec) <= pool_.size() ? pool_.data() + off : nullptr;
     }
     PassRec* pass_slot() {
