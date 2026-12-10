@@ -144,9 +144,10 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   assert.equal(v.sections.length, 2 + P.PDSPEC_KEY_FAMILIES.length);
   assert.equal(v.sections[1].title, "Caps by PD revision");
   assert.equal(v.sections[1].groups.length, 6);
-  // one section per key family, its checks in key order and titled by key (a 48-cell record: the stable and pass-shape cells pending, still listed)
-  assert.deepEqual(v.sections.slice(2).map((s) => s.groups.length), [5, 5, 4, 13, 12, 12, 8, 2, 2]);
-  assert.deepEqual(v.sections[3].groups.map((g) => g.title), ["T10 Accept", "T20 PS_RDY time", "T30 VBUS start", "T40 Rise time", "T50 Fall time"]);
+  // one section per key family, its checks in key order and titled by key (a 48-cell record: the stable, pass-shape and probe cells pending, still listed)
+  assert.deepEqual(v.sections.slice(2).map((s) => s.groups.length), [5, 7, 4, 15, 14, 14, 8, 2, 2]);
+  assert.deepEqual(v.sections[3].groups.map((g) => g.title), ["T10 Accept", "T20 PS_RDY time", "T30 VBUS start", "T40 Rise time", "T50 Fall time",
+    "T60 APDO entry", "T70 APDO handoff"]);
   const rows = (title) => Object.fromEntries(v.sections.flatMap((s) => s.groups).find((g) => g.title === title || g.title.slice(4) === title).rows.map((x) => [x.label, x.value]));
   const acc = rows("PPS accuracy");
   assert.deepEqual(acc, { Verdict: "failed", Worst: "1.050 V", Limit: "-0.650 V .. 0.950 V", "Seen at": "APDO 2 20 mV up to 1.5 V",

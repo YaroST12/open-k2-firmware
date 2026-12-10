@@ -978,7 +978,8 @@ void shape_step_crossing_lands_high() {
     for (const auto& [c, x] : m.apdo) {
         if (c != Check::PpsStep) continue;
         const int to = x.b * 100, step = step_mv(ProgKind::Pps, std::uint8_t(x.a >> 4 & 7));
-        const bool crossing = (x.a & 0x80) && to < 8000 && to + step >= 8000;
+        // b keeps the request's 100 mV: a 20 mV zone level is up to 80 mV over it (the zones put the 20 mV pass across 8.0 V)
+        const bool crossing = (x.a & 0x80) && to < 8000 && to + 99 + step >= 8000;
         if (excess(Kind::Range, x) > 0) {
             ++fails;
             CHECK_COND(crossing);

@@ -15,6 +15,7 @@
 #include "k2/pdspec/plan.hpp"
 #include "k2/pdspec/prog_shape.hpp"
 #include "k2/pdspec/result.hpp"
+#include "k2/pdspec/toggle.hpp"
 
 namespace k2::pdspec {
 
@@ -46,6 +47,9 @@ constexpr bool epr_pos(std::uint8_t pos) { return pos >= 8; }
 constexpr std::int32_t stable_limit_mv(bool avs) { return avs ? 250 : 50; }
 // A step window that spread by more than half the limit, or a level that moved the wrong way, is looked at longer (Engine Ph::Hold).
 constexpr std::int32_t stable_doubt_mv(bool avs) { return stable_limit_mv(avs) / 2; }
+// The backlash check (inferred: no specification figure): one request, reached from a programming step above and one below five times
+// each, may give levels this far apart: two programming steps, 40 mV PPS, 200 mV AVS.
+constexpr std::int32_t backlash_limit_mv(bool avs) { return avs ? 200 : 40; }
 
 struct ProgMeas {
     bool up = false, large = false;

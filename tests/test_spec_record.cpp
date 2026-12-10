@@ -228,7 +228,7 @@ void sizes() {
     }
     const auto d = write_v({}, dense, &mx);
     std::printf("  v7 dense: %zu B (head %zu, matrix %zu)\n", d.size(), rec::kCellsAt, d.size() - [&] { rec::Index x; rec::parse(d.data(), d.size(), x); return x.matrix_at; }());
-    // One link code up to the analysis checks (P15..E65); since them a dense run takes two (the two-part link, ROADMAP brief 3).
+    // One link code up to the analysis checks (P15..E65); since them (and the probes) a dense run takes two (the two-part link, ROADMAP brief 3).
     CHECK_COND(d.size() <= k2::qrshare::link::kMaxPartsRecord);
     CHECK_COND(d.size() <= kToolRecBytes);   // the card keeps it whole (report_card::kMaxSpecStore)
 

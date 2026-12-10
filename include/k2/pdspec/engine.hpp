@@ -58,6 +58,16 @@ constexpr bool pool_fits_every_list() {
     return true;
 }
 static_assert(pool_fits_every_list(), "the record pool holds the transitions and passes of every SPR list");
+constexpr bool pool_wire_fits_blob() {
+    for (std::size_t s = 1; s <= kMaxNodes - 1; ++s)
+        for (std::size_t p = 0; s + p <= kMaxNodes - 1 && p <= kMaxProg; ++p)
+            for (const bool e : {false, true}) {
+                const std::size_t n = s + (e ? 1 : 0);
+                if ((n > 1 ? n * (n - 1) : 0) * kTransBytes + p * kClasses * kPassBytes > kMaxRecBytes) return false;
+            }
+    return true;
+}
+static_assert(pool_wire_fits_blob(), "the blob's record bytes (kMaxRecBytes) hold every pool on the wire");
 
 struct Snapshot {
     bool attached = false;        // a PD source with valid Source_Capabilities is on the line
@@ -594,8 +604,8 @@ private:
 // The checks a family owns (the skip reasons go to these).
 constexpr bool owns(Family f, Check c) {
     switch (f) {
-        case Family::Transitions: return family(c) == 'T' || family(c) == 'F';
-        case Family::Pps: return family(c) == 'P' || family(c) == 'A' || family(c) == 'E' || family(c) == 'X';
+        case Family::Transitions: return (family(c) == 'T' || family(c) == 'F') && !probe_move_check(c);
+        case Family::Pps: return family(c) == 'P' || family(c) == 'A' || family(c) == 'E' || family(c) == 'X' || probe_move_check(c);
         case Family::PpsKeepAlive: return c == Check::PpsKeepAlive;
         case Family::EprKeepAlive: return c == Check::EprKeepAlive;
         case Family::HardReset: return c == Check::HrSafe0V || c == Check::HrRecover || c == Check::HrTurnOn || c == Check::HrCaps;

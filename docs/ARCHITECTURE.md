@@ -858,7 +858,7 @@ What each littlefs store costs at its cap, in 2 KB blocks, measured by `tests/te
 | `/emk` | 140 cables of 98 B, packed | 14 |
 | `/emk`, quirk blocks | 64 cables of 517 B (every quirk block full): 32 files of 2 cables, the store is Full after that | 34 |
 | `/rc` | 64 cards, packed, written twice over (re-tests), each with a worst-case list sidecar (11 PDOs) | 19 |
-| `/rc/NNNN.psc` | PD Spec full runs: the result blob of the `report_card::kMaxRuns` (4) newest cards with a section, 2826 B worst (2 data blocks) + 1 in flight; measured alone with its 8 packed sections, each the densest version 7 (973 B of `kMaxSpecStore` 1024; a 688 B version 6 took 18, 2026-12-11) | 19 |
+| `/rc/NNNN.psc` | PD Spec full runs: the result blob of the `report_card::kMaxRuns` (4) newest cards with a section, 2778 B worst (2 data blocks) + 1 in flight; measured alone with its 8 packed sections, each the densest version 7 (about 1.1 KB of `kMaxSpecStore` 1200 with the probes; 973 B of 1024 took 19, a 688 B version 6 took 18, 2026-12-11) | 20 |
 | `/jr` | the largest plan (`kMaxSteps` rows over all five sections, every small record written) | 7 |
 | **Sum** | 2 + 103 (quirk-block emk, PD Stress included; the rows are measured alone, so shared pairs count twice) | **105 of 89** |
 

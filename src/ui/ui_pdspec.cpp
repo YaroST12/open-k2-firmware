@@ -845,7 +845,7 @@ void PdSpecSession::prov_now(std::span<std::uint8_t, provenance::kBytes> out) co
     provenance::capture(spoofed(), spoof_id, clone, out);
 }
 
-// The record (up to kMaxSpecStore, 1 KB), written by the store straight into its staging buffer: no record-sized frame here.
+// The record (up to kMaxSpecStore, 1.2 KB), written by the store straight into its staging buffer: no record-sized frame here.
 // Version 7 (cells by id, the matrix, the provenance: this build and the cable the charger saw; spoof_id: the built-in id + 1, else 0 and
 // the clone; without the matrix when that alone overflows); a run too dense for that keeps the frozen version 6 (no matrix, 51 cells).
 struct WireCtx {
@@ -1014,8 +1014,8 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     // version 7 (cells by id and the matrix, no provenance) up to the share buffer (a two-part link's 1200 B; the Share view shows one
     // code when it fits one); without the matrix when that alone overflows; else version 3
     if (const std::size_t n = specsec::rec_from_engine(*engine_, end, why, engine_->release_unconfirmed(), m, {}, out)) return n;
-    m.ver = 3;   // the record form with the true fail counts (the card's wire has them too)
-    return qrshare::records::pdspec(m, end, why, engine_->release_unconfirmed(), specsec::kToolCells, engine_cell, &*engine_, out, engine_fails);
+    m.ver = 3;   // the record form with the true fail counts (the card's wire has them too); the probes ride in version 7 only
+    return qrshare::records::pdspec(m, end, why, engine_->release_unconfirmed(), specsec::kToolCellsV5, engine_cell, &*engine_, out, engine_fails);
 }
 
 std::uint16_t PdSpecSession::blob_len() const {

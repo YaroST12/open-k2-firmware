@@ -215,10 +215,10 @@ static void test_view_groups() {
     }
     CHECK_EQ(int(spectext::view_group(0)), 0);
     CHECK_COND(spectext::view_first(5) && spectext::view_group(5) == 1);    // TIMING
-    CHECK_COND(spectext::view_first(14) && spectext::view_group(14) == 2);  // RESET
-    CHECK_COND(spectext::view_first(22) && spectext::view_group(22) == 3);  // PPS
-    CHECK_COND(spectext::view_first(38) && spectext::view_group(38) == 4);  // AVS
-    CHECK_COND(spectext::view_first(50) && spectext::view_group(50) == 5);  // EPR
+    CHECK_COND(spectext::view_first(16) && spectext::view_group(16) == 2);  // RESET
+    CHECK_COND(spectext::view_first(24) && spectext::view_group(24) == 3);  // PPS
+    CHECK_COND(spectext::view_first(42) && spectext::view_group(42) == 4);  // AVS
+    CHECK_COND(spectext::view_first(56) && spectext::view_group(56) == 5);  // EPR
     CHECK_COND(std::string_view(spectext::kCheckGrid[static_cast<std::size_t>(sc::Check::PpsBand)]) == "Band");
     CHECK_COND(std::string_view(spectext::kCheckGrid[static_cast<std::size_t>(sc::Check::PdoOrder)]) == "Order");
 }

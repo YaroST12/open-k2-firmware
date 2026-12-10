@@ -316,7 +316,7 @@ static void test_pdspec() {
         c.lo = kind == k2::pdspec::Kind::Max ? 0 : -8000;
         c.hi = kind == k2::pdspec::Kind::Min ? 0 : 8000;
     }
-    // Since the pass-shape checks (63 cells) a dense run needs two links: within the two-part link's record.
+    // Since the pass-shape checks and the probes (71 cells) a dense run needs two links: within the two-part link's record.
     const Bytes dr = qsfx::pdspec_record(dense, specsec::kToolCells);
     CHECK(!dr.empty() && dr.size() <= qs::link::kMaxPartsRecord);
     CHECK(wr.size() > qs::records::kMaxCardDeepV2);

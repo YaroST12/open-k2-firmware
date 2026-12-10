@@ -131,14 +131,14 @@ bool fill_rc(fs::Fs& f) {
         }
     return s.count() == rc::kMaxCards;
 }
-// PD Spec full runs: kMaxSpecCards cards with a section, the newest kMaxRuns keeping a run file of the longest blob (2826 B, two data
+// PD Spec full runs: kMaxSpecCards cards with a section, the newest kMaxRuns keeping a run file of the longest blob (2538 B, two data
 // blocks), every run saved twice (a re-run writes the new file whole before the old one goes), then seen again (its .pss count).
 // The sections ride the packed /rc.
 bool fill_rc_runs(fs::Fs& f) {
     rc::Store s(f, card_work);
     constexpr std::size_t kRun = pdspec::kMaxBlob + pdspec::kChangeBytes + pdspec::kFpBytes + pdspec::kProvBytes;
     static_assert(kRun <= rc::kMaxRunBytes && kRun > fs::kBlockSize, "the worst run takes two data blocks");
-    // The densest section a run writes: version 7, every check measured at two-byte widths, an 11-PDO matrix (973 B with its provenance, of the 1 KB bound;
+    // The densest section a run writes: version 7, every check measured at two-byte widths, an 11-PDO matrix (about 1.1 KB with its provenance, of the 1.2 KB bound;
     // past 632 B a section takes a packed file of its own either way).
     pdspec::Matrix mx;
     for (std::size_t k = 0; k < pdspec::kCols; ++k) mx.kinds |= std::uint32_t(k < 4 ? pdspec::kColKindFix : k < 7 ? pdspec::kColKindPps : pdspec::kColKindAvs) << (2 * k);
@@ -237,7 +237,7 @@ const Row kRows[] = {
     {"/twin (12 x 129 B)", fill_twin, 4},
     {"/emk (140 x 98 B, packed)", fill_emk, 14},
     {"/rc (64 cards, packed, each with its list sidecar)", fill_rc, 19},
-    {"/rc PD Spec runs (4 x 2826 B + 1 in flight, 8 dense sections)", fill_rc_runs, 19},
+    {"/rc PD Spec runs (4 x 2778 B + 1 in flight, 8 dense sections)", fill_rc_runs, 20},
     {"/jr (largest plan)", fill_journal, 7},
 };
 constexpr Row kEmkQuirks{"/emk (64 x 517 B, every quirk block full)", fill_emk_quirks, 34};

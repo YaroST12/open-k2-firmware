@@ -463,7 +463,7 @@ public:
         return false;
     }
 
-    bool windowed() const { return windows_; }   // three windows with unmeasured moves between them: no one upward pass
+    bool windowed() const { return z_.n != 0; }   // 20 mV zones with unmeasured moves between them: no one upward pass
 
 private:
     std::int32_t lo_ = 0, hi_ = 0, step_ = 0, cur_ = 0;

@@ -91,6 +91,16 @@ enum class Check : std::uint8_t {
     PpsRdyEarly,
     AvsRdyEarly,
     EAvsRdyEarly,
+    // Appended for the version 7 record (cells by id; the Deep section and the records before 7 never carry them): the probes of the
+    // programmable family (engine.hpp "Probes").
+    PpsToggle,      // a level that does not hold where its neighbours do (toggle.hpp): |residual - neighbours| or its spread
+    AvsToggle,
+    EAvsToggle,
+    PpsBacklash,    // one request reached from a step above and a step below, five times: the spread of the levels it gave
+    AvsBacklash,
+    EAvsBacklash,
+    ApdoEntry,      // fixed 5 V straight to an APDO's middle and top: kEn* fault bits
+    ApdoHandoff,    // APDO to APDO (PPS to AVS) with no 5 V between: kEn* fault bits
     Count
 };
 inline constexpr std::size_t kChecks = static_cast<std::size_t>(Check::Count);
@@ -107,6 +117,8 @@ inline constexpr std::size_t kChecksPsc1 = 21;
 inline constexpr std::size_t kChecksV41 = 41;
 // The checks of the 1.4 records (PSC3 before the stable checks, ToolResult versions 2 to 4).
 inline constexpr std::size_t kChecksV48 = 48;
+// The checks of the version 5 / 6 records: every one after these is in the version 7 record only (the PD Spec tool's alone).
+inline constexpr std::size_t kChecksV51 = 51;
 
 // The name (accept_time) names a check in the host tools' JSON (pdspec_blob.py reads the table, host builds print them). The firmware
 // shows and logs the label and the key only, so on the K2 the name is dropped at compile time (34 strings and a pointer per check of flash).
@@ -129,7 +141,7 @@ inline constexpr std::size_t kKeyFamilyCount = sizeof(kKeyFamilies) - 1;
 // The result matrix (record.hpp): a check measured per level has a row with a cell per PDO / APDO column 1..11 of the kinds it takes; the
 // rest (kColRun) are judged once per run, in the run column. A column's kind is its PDO's: fixed (SPR or EPR), PPS, AVS (positions 1..7)
 // or EPR AVS (8..11). A released check's kinds never change (a reader sizes the rows by them).
-inline constexpr std::uint8_t kColRun = 0, kColFix = 1, kColPps = 2, kColAvs = 4, kColEavs = 8, kColAny = 15;
+inline constexpr std::uint8_t kColRun = 0, kColFix = 1, kColPps = 2, kColAvs = 4, kColEavs = 8, kColAny = 15, kColProg = 14;
 
 struct CheckDef {
     char fam;                             // the key's family letter (kKeyFamilies)
@@ -216,6 +228,17 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'P', 65, kColPps, K2_P("pps_rdy_early"), K2_P("PPS rdy early"), Kind::Max, Unit::Mv, 3},
     {'A', 65, kColAvs, K2_P("avs_rdy_early"), K2_P("AVS rdy early"), Kind::Max, Unit::Mv, 3},
     {'E', 65, kColEavs, K2_P("eavs_rdy_early"), K2_P("EAVS early"), Kind::Max, Unit::Mv, 3},
+    // value = the larger of |residual - the neighbours' median| and the level's spread, limit kToggleMv (inferred, toggle.hpp)
+    {'P', 25, kColPps, K2_P("pps_toggle"), K2_P("PPS toggle"), Kind::Max, Unit::Mv, 3, true},
+    {'A', 25, kColAvs, K2_P("avs_toggle"), K2_P("AVS toggle"), Kind::Max, Unit::Mv, 3, true},
+    {'E', 25, kColEavs, K2_P("eavs_toggle"), K2_P("EAVS toggle"), Kind::Max, Unit::Mv, 3, true},
+    // value = max - min of the levels one request gave, limit backlash_limit_mv (inferred, prog_judge.hpp)
+    {'P', 55, kColPps, K2_P("pps_backlash"), K2_P("PPS backlash"), Kind::Max, Unit::Mv, 2, true},
+    {'A', 55, kColAvs, K2_P("avs_backlash"), K2_P("AVS backlash"), Kind::Max, Unit::Mv, 2, true},
+    {'E', 55, kColEavs, K2_P("eavs_backlash"), K2_P("EAVS backlash"), Kind::Max, Unit::Mv, 2, true},
+    // value = the kEn* bits (0 = clean), filed under the APDO asked for
+    {'T', 60, kColProg, K2_P("apdo_entry"), K2_P("APDO entry"), Kind::Max, Unit::Count, 3},
+    {'T', 70, kColProg, K2_P("apdo_handoff"), K2_P("APDO handoff"), Kind::Max, Unit::Count, 3},
 }};
 static_assert(kDefs.size() == kChecks);
 
@@ -456,6 +479,15 @@ constexpr const char* caps_note_name(CapsNote n) {
     return "?";
 }
 
+// The entry / handoff probes (T family, run by the programmable family): kEn* fault bits, a clean move is 0.
+inline constexpr std::int32_t kEnReject = 1;   // Reject or Wait instead of Accept
+inline constexpr std::int32_t kEnRdy = 2;      // PS_RDY later than tSrcTransReq (325 ms SPR), or none
+inline constexpr std::int32_t kEnLevel = 4;    // VBUS not inside +-5 % of the request after PS_RDY and the settle allowance
+inline constexpr std::int32_t kEnReset = 8;    // the contract went (a Hard Reset either way, a detach)
+constexpr bool probe_move_check(Check c) { return c == Check::ApdoEntry || c == Check::ApdoHandoff; }
+// The checks only the version 7 record carries: the EPR AVS walk and the stable checks are the PD Spec tool's alone too.
+constexpr bool v7_only(Check c) { return static_cast<std::size_t>(c) >= kChecksV51; }
+
 // The programmable checks that belong to the AVS APDO (the rest of the Pps family is PPS), and to the EPR AVS APDO.
 constexpr bool avs_check(Check c) { return family(c) == 'A'; }
 constexpr bool eavs_check(Check c) { return family(c) == 'E'; }
@@ -478,6 +510,8 @@ constexpr Check eavs_of(Check c) {
         case Check::AvsStep: return Check::EAvsStep;
         case Check::AvsRange: return Check::EAvsRange;
         case Check::AvsRdyEarly: return Check::EAvsRdyEarly;
+        case Check::AvsToggle: return Check::EAvsToggle;
+        case Check::AvsBacklash: return Check::EAvsBacklash;
         default: return c;
     }
 }
@@ -679,7 +713,10 @@ struct Timers {
 inline constexpr std::size_t kBlobHeader = 24, kAggBytes = 20, kTimerBytes = 32;
 inline constexpr std::size_t kMaxTrans = 60;   // the walk of 8 nodes (56) plus room
 inline constexpr std::size_t kMaxPass = 16;    // kMaxProg windows x kClasses
-inline constexpr std::size_t kMaxBlob = kBlobHeader + kChecks * kAggBytes + kTimerBytes + kMaxTrans * kTransBytes + kMaxPass * kPassBytes;
+// The transitions and the passes share one pool (engine.hpp kPoolBytes): its wire form is at most kMaxTrans transitions' bytes, passes
+// or not (engine.hpp asserts it), so the records add kMaxTrans x kTransBytes, not both maxima.
+inline constexpr std::size_t kMaxRecBytes = kMaxTrans * kTransBytes;
+inline constexpr std::size_t kMaxBlob = kBlobHeader + kChecks * kAggBytes + kTimerBytes + kMaxRecBytes;
 inline constexpr std::uint8_t kOptFull20 = 1;  // opts: the 20 mV class swept the whole window (else three 10-step windows)
 inline constexpr std::uint8_t kOptEprAvs = 2;  // opts: the EPR AVS APDO the run met (Env::epr_avs) is a window too; not kept in opts()
 inline constexpr std::uint8_t kOptPhone = 4;   // opts: the 20 mV class at 6.6-11 V and 13.6-21 V only (plan.hpp Fine::Phone; kOptFull20 wins)
