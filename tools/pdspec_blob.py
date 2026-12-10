@@ -846,53 +846,169 @@ def _leb(b, o):
         s += 7
 
 
+def limit_tables():
+    """The common limits a version 7 record names by index (tools/pdspec_limits.tsv, written and checked by tests/test_spec_record.cpp
+    from spec_record.hpp kCommonLimits): {(check key, k): (lo, hi)} in the cell's units."""
+    if "lim" in _cache:
+        return _cache["lim"]
+    lim = {}
+    for line in (ROOT / "tools" / "pdspec_limits.tsv").read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        _ref, key, k, lo, hi = line.split("\t")
+        lim[(key, int(k))] = (int(lo), int(hi))
+    _cache["lim"] = lim
+    return lim
+
+
+MATRIX_COLS = 11
+MATRIX_KINDS = ("none", "fixed", "pps", "avs")
+MATRIX_CELLS = ("na", "pass", "fail", "skip")
+
+
+def matrix_takes(d, kind, col):
+    """True when check d (load_tables entry) has a matrix cell in a column of that kind (result.hpp col_bit)."""
+    bit = {1: 1, 2: 2, 3: 8 if col >= 7 else 4}.get(kind, 0)
+    return bool(d["cols"] & bit)
+
+
+def _zig(b, o):
+    v, o = _leb(b, o)
+    return (v >> 1) ^ -(v & 1), o
+
+
+def _raw_cells_v13(b, ver, n, tt):
+    """The raw cells of a version 1-3 record by check key (kToolOrder, n of them) and the end offset."""
+    o, cells = 11, {}
+    for i, key in enumerate(tt["order"][:n]):
+        if o >= len(b):
+            raise ValueError("PD Spec record is cut short")
+        code, fails, value, lo, hi, cn, a, bb = b[o], 0, 0, 0, 0, 0, 0, 0
+        o += 1
+        if code & 7 not in (0, 3):   # not pending, not skip: the cell has its numbers
+            if o + 2 > len(b):
+                raise ValueError("PD Spec record is cut short")
+            if ver >= 3:   # ver 3: the true count as LEB128 (ver 1 / 2: a u8 that saturates at 255)
+                fails, o = _leb(b, o)
+                if o >= len(b):
+                    raise ValueError("PD Spec record is cut short")
+                f, o = b[o], o + 1
+            else:
+                fails, f = b[o], b[o + 1]
+                o += 2
+            if f & 1: value, o = _zig(b, o)
+            if f & 2: lo, o = _zig(b, o)
+            if f & 4: hi, o = _zig(b, o)
+            if f & 8: cn, o = _leb(b, o)
+            if f & 16: a, o = b[o], o + 1
+            if f & 32: bb, o = b[o], o + 1
+        cells[key] = (code, fails, value, lo, hi, cn, a, bb)
+    return cells, o
+
+
+def _raw_cells_v7(b, t):
+    """A version 7 record (spec_record.hpp): (seq, flags, the raw cells by check key, the matrix or None, the end offset). A cell or id
+    this reader does not know is read past; a matrix row past them is not."""
+    lim = limit_tables()
+    if len(b) < 14:
+        raise ValueError("PD Spec record is cut short")
+    flags, seq, nid = b[10], b[11] | b[12] << 8, b[13]
+    if flags & ~3:
+        raise ValueError("PD Spec record has unknown flags")
+    o = 14
+    if o + nid + 3 > len(b):
+        raise ValueError("PD Spec record is cut short")
+    present = int.from_bytes(b[o:o + nid], "little")
+    o += nid
+    kinds = int.from_bytes(b[o:o + 3], "little")
+    o += 3
+    if flags & 1:
+        o += 30   # the run's provenance (the card's section; a link record has none)
+    checks = t["checks"]
+    cells, rows, unknown = {}, [], False
+    for i in range(8 * nid):
+        if not present >> i & 1:
+            continue
+        if o >= len(b):
+            raise ValueError("PD Spec record is cut short")
+        code, fails, value, lo, hi, cn, a, bb = b[o], 0, 0, 0, 0, 0, 0, 0
+        o += 1
+        if code & 7 not in (0, 3):
+            fails, o = _leb(b, o)
+            if o >= len(b):
+                raise ValueError("PD Spec record is cut short")
+            f, o = b[o], o + 1
+            if f & 1: value, o = _zig(b, o)
+            if f & 2: lo, o = _zig(b, o)
+            if f & 4: hi, o = _zig(b, o)
+            if f & 8: cn, o = _leb(b, o)
+            if f & 16: a, o = b[o], o + 1
+            if f & 32: bb, o = b[o], o + 1
+            if f >> 6 and i < len(checks):
+                lh = lim.get((checks[i]["key"], f >> 6))
+                if lh is None:
+                    raise ValueError(f"PD Spec record cell {i} names a limit this reader does not have")
+                lo, hi = lh
+        if o > len(b):
+            raise ValueError("PD Spec record is cut short")
+        if i >= len(checks):
+            unknown = True
+            continue
+        key = checks[i]["key"]
+        cells[key] = (code, fails, value, lo, hi, cn, a, bb)
+        if code & 7 in (1, 2, 4) and checks[i]["cols"]:
+            rows.append(checks[i])
+    matrix = None
+    if flags & 2:
+        col_kinds = [kinds >> (2 * c) & 3 for c in range(MATRIX_COLS)]
+        bit, mrows = 0, {}
+        for d in rows:
+            row = []
+            for c in range(MATRIX_COLS):
+                if not matrix_takes(d, col_kinds[c], c):
+                    row.append(None)
+                    continue
+                at = o + bit // 8
+                if at >= len(b):
+                    raise ValueError("PD Spec record matrix is cut short")
+                row.append(MATRIX_CELLS[b[at] >> (bit % 8) & 3])
+                bit += 2
+            mrows[d["key"]] = row
+        o += (bit + 7) // 8
+        matrix = {"kinds": [MATRIX_KINDS[k] for k in col_kinds], "rows": mrows}
+        if unknown:
+            o = len(b)   # a newer writer's rows follow: not read
+    return seq, flags, cells, matrix, o
+
+
 def decode_tool_record(rec):
-    """The PD Spec QR record (type PDS, qrshare_records.hpp pdspec(): the compact form of specsec::ToolResult) as a dict of the shape
-    decode_blob gives for a PSC3 blob (meta, checks, tally, groups, the per-family summary), plus end / why / unconfirmed. A cell the
-    record has no entry for (the old 41-cell record has no EPR AVS cells) reads pending. The penalty is weight x fails, as the engine's.
-    Raises ValueError on a record that is not whole."""
+    """The PD Spec QR record (type PDS: version 1-3, qrshare_records.hpp pdspec(), the compact form of specsec::ToolResult; version 7,
+    spec_record.hpp, cells by id and the result matrix) as a dict of the shape decode_blob gives for a PSC3 blob (meta, checks, tally,
+    groups, the per-family summary), plus end / why / unconfirmed and, from version 7, matrix (kinds: the column kinds of PDO 1..11; rows:
+    per check key a cell per column, na / pass / fail / skip, None where the check takes no cell). A cell the record has no entry for reads
+    pending. The penalty is weight x fails, as the engine's. Raises ValueError on a record that is not whole."""
     b = bytes(rec)
     if len(b) < 11:
         raise ValueError(f"PD Spec record is {len(b)} bytes")
     ver, endb, why, fams, cid, ma50, mv1000, rev, notes, n = struct.unpack_from("<BBBHBBBBBB", b, 0)
     s, t, tt = section_tables(), load_tables(), tool_tables()
     end = endb & 0x7F
-    if ver not in (1, 2, 3) or end >= len(s["ends"]) or n > len(tt["order"]):
+    if ver not in (1, 2, 3, 7) or end >= len(s["ends"]) or (ver != 7 and n > len(tt["order"])):
         raise ValueError("not a PD Spec record (version, end or cell count out of range)")
     end_name = s["ends"][end]
     why_text = (_name(t["stops"], why) if end_name in ("cancelled", "fault") else
                 _name(t["starts"], why) if end_name == "refused" else None)
     by_key = {d["key"]: d for d in t["checks"]}
     kidx = {d["key"]: j for j, d in enumerate(t["checks"])}
-    o, checks = 11, []
+    seq, matrix = 0, None
+    if ver == 7:
+        seq, _flags, raw, matrix, o = _raw_cells_v7(b, t)
+    else:
+        raw, o = _raw_cells_v13(b, ver, n, tt)
+    checks = []
     for i, key in enumerate(tt["order"]):
         d = by_key[key]
-        code = fails = value = lo = hi = cn = a = bb = 0
-        if i < n:
-            if o >= len(b):
-                raise ValueError("PD Spec record is cut short")
-            code = b[o]
-            o += 1
-            if code & 7 not in (0, 3):   # not pending, not skip: the cell has its numbers
-                if o + 2 > len(b):
-                    raise ValueError("PD Spec record is cut short")
-                if ver >= 3:   # ver 3: the true count as LEB128 (ver 1 / 2: a u8 that saturates at 255)
-                    fails, o = _leb(b, o)
-                    if o >= len(b):
-                        raise ValueError("PD Spec record is cut short")
-                    f, o = b[o], o + 1
-                else:
-                    fails, f = b[o], b[o + 1]
-                    o += 2
-                def zig(o):
-                    v, o = _leb(b, o)
-                    return (v >> 1) ^ -(v & 1), o
-                if f & 1: value, o = zig(o)
-                if f & 2: lo, o = zig(o)
-                if f & 4: hi, o = zig(o)
-                if f & 8: cn, o = _leb(b, o)
-                if f & 16: a, o = b[o], o + 1
-                if f & 32: bb, o = b[o], o + 1
+        code, fails, value, lo, hi, cn, a, bb = raw.get(key, (0, 0, 0, 0, 0, 0, 0, 0))
         verdict, skip = code & 7, (code >> 3) & 15
         if verdict >= len(t["verdicts"]) or skip >= len(t["skips"]):
             raise ValueError(f"PD Spec record cell {i} has an unknown verdict or skip reason")
@@ -917,6 +1033,10 @@ def decode_tool_record(rec):
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified", "pending")}
     d = {"version": ver, "end": end_name, "why": why_text, "unconfirmed": bool(endb & 0x80), "tally": tally, "checks": checks,
          "meta": meta, "groups": group_summary(checks), "caps_families": caps_families(checks, meta, cl), "claim": claim_sum(checks, cl)}
+    if matrix is not None:
+        d["matrix"] = matrix
+    if ver == 7:
+        d["seq"] = seq
     d["text"] = render_record_text(d)
     return d
 

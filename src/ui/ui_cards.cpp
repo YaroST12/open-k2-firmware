@@ -187,7 +187,7 @@ bool cards_has_test(const rc::Card &c) {
 void cards_spec_counts(const std::uint8_t *w, std::size_t len, unsigned (&n)[3]) {
     n[0] = n[1] = n[2] = 0;
     for (std::size_t i = 0, e = specsec::wire_cells(w, len); i < e; ++i) {
-        switch (specsec::get_cell(w, i).verdict()) {
+        switch (specsec::cell_raw(w, len, i).verdict()) {
         case pdspec::Verdict::Pass: ++n[0]; break;
         case pdspec::Verdict::Fail: ++n[1]; break;
         case pdspec::Verdict::Skip: ++n[2]; break;
@@ -198,7 +198,7 @@ void cards_spec_counts(const std::uint8_t *w, std::size_t len, unsigned (&n)[3])
 
 unsigned cards_spec_unverified(const std::uint8_t *w, std::size_t len) {
     unsigned n = 0;
-    for (std::size_t i = 0, e = specsec::wire_cells(w, len); i < e; ++i) n += specsec::get_cell(w, i).verdict() == pdspec::Verdict::Unverified;
+    for (std::size_t i = 0, e = specsec::wire_cells(w, len); i < e; ++i) n += specsec::cell_raw(w, len, i).verdict() == pdspec::Verdict::Unverified;
     return n;
 }
 
@@ -1095,7 +1095,7 @@ void CardsPage::row_visit(void *self, std::uint16_t no, const rc::Card *card, st
     const std::size_t cells = specsec::wire_cells(spec.data(), spec.size());
     unsigned n[3] = {}, unverified = 0;
     for (std::size_t k = 0; k < cells; ++k) {
-        switch (specsec::get_cell(spec.data(), k).verdict()) {
+        switch (specsec::cell_raw(spec.data(), spec.size(), k).verdict()) {
         case pdspec::Verdict::Pass: ++n[0]; break;
         case pdspec::Verdict::Fail: ++n[1]; break;
         case pdspec::Verdict::Unverified: ++unverified; break;

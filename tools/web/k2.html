@@ -3666,6 +3666,9 @@ var K2Proto = (function () {
   var PDSPEC_KEY_FAMILIES = "CTFPAERX";   // result.hpp kKeyFamilies: the display order of the families
   var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and timeouts", "X": "Protocol answers"};
   var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_stable", "pps_monotonic", "pps_track", "pps_band", "pps_ps_rdy", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_stable", "avs_monotonic", "avs_track", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_stable", "eavs_monotonic", "eavs_track", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
+  // From tools/pdspec_limits.tsv (spec_record.hpp kCommonLimits): the limits a version 7 record names by index (k = 1..3),
+  // [lo, hi] in the cell's units.
+  var PDSPEC_LIMITS = {"accept_time": [[0, 170]], "avs_band": [[0, 500], [0, 3250]], "avs_monotonic": [[-1, 0]], "avs_ps_rdy": [[0, 520], [0, 3270]], "avs_stable": [[0, 25]], "avs_track": [[0, 15]], "avs_transient": [[0, 50]], "detach_safe0v": [[0, 670]], "eavs_band": [[0, 500], [0, 7600]], "eavs_monotonic": [[-1, 0]], "eavs_ps_rdy": [[0, 520], [0, 7620]], "eavs_stable": [[0, 25]], "eavs_track": [[0, 15]], "eavs_transient": [[0, 50]], "epr_keepalive": [[750, 1000]], "fall_time": [[0, 3100], [0, 7350]], "hr_caps": [[0, 250]], "hr_recover": [[660, 1000], [1085, 1425]], "hr_safe0v": [[0, 685]], "hr_turn_on": [[0, 275]], "pps_band": [[0, 250], [0, 2750]], "pps_keepalive": [[12000, 15000]], "pps_monotonic": [[-1, 0]], "pps_ps_rdy": [[0, 270], [0, 2770]], "pps_settle": [[0, 250]], "pps_stable": [[0, 5]], "pps_status_time": [[0, 170]], "pps_track": [[0, 7], [0, 15]], "pps_transient": [[0, 1500]], "ps_rdy_time": [[0, 3250], [0, 7600]], "reattach": [[0, 750], [0, 1175]], "reattach_caps": [[0, 250]], "rise_time": [[0, 3100], [0, 7350]], "src_start": [[250, 0]]};
   // @generated pdspec-checks end
   var PDSPEC_PSC1_CHECKS = 21, PDSPEC_PASS_AVS = 0x80, PDSPEC_HEADER = 16, PDSPEC_HEADER3 = 24;
   // pdspec kFam*: the family mask bits in order [bit, short name, label]; a mask without bit 15 is an old u8 unit mask (kFamPps carried AVS).
@@ -4221,15 +4224,26 @@ var K2Proto = (function () {
   // (verdict | skip << 3), and for a measured one fails (u8; ver 3: LEB128 of the engine's count), a presence byte (value, lo, hi zigzag LEB128; count LEB128; a, b) and the fields.
   // The result has the checks / meta / tally / groups of a PSC3 decode, in the order of the tool's grid; cells the record lacks read pending.
   var PDSPEC_REC_STEPS = { us: 100, mv: 10, ms: 1 }, PDSPEC_REC_UNSEEN = 32767;
+  var PDSPEC_MATRIX_COLS = 11, PDSPEC_MATRIX_KINDS = ["none", "fixed", "pps", "avs"], PDSPEC_MATRIX_CELLS = ["na", "pass", "fail", "skip"];
+  // True when check d takes a matrix cell in a column of that kind (result.hpp col_bit: an AVS APDO from PDO 8 on is EPR AVS).
+  function pdSpecMatrixTakes(d, kind, col) {
+    var bit = kind === 1 ? 1 : kind === 2 ? 2 : kind === 3 ? (col >= 7 ? 8 : 4) : 0;
+    return !!(d.cols & bit);
+  }
+  // The PD Spec QR record (type PDS): version 1-3 (qrshare_records.hpp pdspec(), cells in PDSPEC_TOOL_ORDER) or version 7
+  // (spec_record.hpp: cells by id behind a presence bitmap, common limits by index, the result matrix). tools/pdspec_blob.py
+  // decode_tool_record is the twin.
   function decodePdSpecRecord(b) {
     if (b.length < 11) throw new FrameError("PD Spec record is " + b.length + " bytes");
     var ver = b[0], endb = b[1], end = endb & 0x7F, n = b[10], at = 11;
-    if ((ver !== 1 && ver !== 2 && ver !== 3) || end >= CT_SPEC_ENDS.length || n > PDSPEC_TOOL_ORDER.length) throw new FrameError("not a PD Spec record");
+    if ((ver !== 1 && ver !== 2 && ver !== 3 && ver !== 7) || end >= CT_SPEC_ENDS.length || (ver !== 7 && n > PDSPEC_TOOL_ORDER.length))
+      throw new FrameError("not a PD Spec record");
     var fams = u16(b, 3), why = b[2], endName = CT_SPEC_ENDS[end];
+    var cut = function () { throw new FrameError("PD Spec record is cut short"); };
     var leb = function () {
       var v = 0, s = 0;
       for (;;) {
-        if (at >= b.length || s > 28) throw new FrameError("PD Spec record is cut short");
+        if (at >= b.length || s > 28) cut();
         var x = b[at++];
         v += (x & 0x7F) * Math.pow(2, s);
         if (!(x & 0x80)) return v;
@@ -4239,25 +4253,79 @@ var K2Proto = (function () {
     var zig = function () { var v = leb(); return v % 2 ? -(v + 1) / 2 : v / 2; };
     var byKey = {};
     PDSPEC_CHECKS.forEach(function (d) { byKey[d.key] = d; });
-    var checks = PDSPEC_TOOL_ORDER.map(function (key, i) {
-      var d = byKey[key], code = 0, fails = 0, v = 0, lo = 0, hi = 0, cn = 0, ca = 0, cb = 0;
-      if (i < n) {
-        if (at >= b.length) throw new FrameError("PD Spec record is cut short");
-        code = b[at++];
-        if ((code & 7) !== 0 && (code & 7) !== 3) {
-          if (at + 2 > b.length) throw new FrameError("PD Spec record is cut short");
-          if (ver >= 3) { fails = leb(); if (at >= b.length) throw new FrameError("PD Spec record is cut short"); } else { fails = b[at++]; }   // ver 3: LEB128, the true count
-          var f = b[at++];
-          if (f & 1) v = zig();
-          if (f & 2) lo = zig();
-          if (f & 4) hi = zig();
-          if (f & 8) cn = leb();
-          if (f & 16) ca = b[at++];
-          if (f & 32) cb = b[at++];
-        }
+    // one cell's numbers after its code (ver 1 / 2: a u8 fail count; later: LEB128, the true count; 7: a common limit by index)
+    var cellAt = function (code, d) {
+      var c = [code, 0, 0, 0, 0, 0, 0, 0];
+      if ((code & 7) === 0 || (code & 7) === 3) return c;
+      if (at + 2 > b.length) cut();
+      if (ver >= 3) { c[1] = leb(); if (at >= b.length) cut(); } else { c[1] = b[at++]; }
+      var f = b[at++];
+      if (f & 1) c[2] = zig();
+      if (f & 2) c[3] = zig();
+      if (f & 4) c[4] = zig();
+      if (f & 8) c[5] = leb();
+      if (f & 16) c[6] = b[at++];
+      if (f & 32) c[7] = b[at++];
+      if (at > b.length) cut();
+      if (f >> 6 && d) {
+        var lh = (PDSPEC_LIMITS[d.key] || [])[(f >> 6) - 1];
+        if (!lh) throw new FrameError("PD Spec record names a limit this reader does not have");
+        c[3] = lh[0]; c[4] = lh[1];
       }
+      return c;
+    };
+    var raw = {}, matrix = null, seq = 0;
+    if (ver === 7) {
+      if (b.length < 14) cut();
+      var flags = b[10], nid = b[13];
+      seq = u16(b, 11);
+      if (flags & ~3) throw new FrameError("PD Spec record has unknown flags");
+      at = 14;
+      if (at + nid + 3 > b.length) cut();
+      var present = [];
+      for (var i = 0; i < 8 * nid; i++) if (b[at + (i >> 3)] >> (i & 7) & 1) present.push(i);
+      at += nid;
+      var kinds = [];
+      for (var col = 0; col < PDSPEC_MATRIX_COLS; col++) kinds.push(b[at + (col >> 2)] >> (2 * (col & 3)) & 3);
+      at += 3;
+      if (flags & 1) at += 30;   // the run's provenance (the card's section; a link record has none)
+      var rows = [], unknown = false;
+      present.forEach(function (id) {
+        if (at >= b.length) cut();
+        var d = PDSPEC_CHECKS[id], c = cellAt(b[at++], d);
+        if (!d) { unknown = true; return; }
+        raw[d.key] = c;
+        var v = c[0] & 7;
+        if ((v === 1 || v === 2 || v === 4) && d.cols) rows.push(d);
+      });
+      if (flags & 2) {
+        var bit = 0, mrows = {};
+        rows.forEach(function (d) {
+          var row = [];
+          for (var col2 = 0; col2 < PDSPEC_MATRIX_COLS; col2++) {
+            if (!pdSpecMatrixTakes(d, kinds[col2], col2)) { row.push(null); continue; }
+            var p = at + (bit >> 3);
+            if (p >= b.length) throw new FrameError("PD Spec record matrix is cut short");
+            row.push(PDSPEC_MATRIX_CELLS[b[p] >> (bit & 7) & 3]);
+            bit += 2;
+          }
+          mrows[d.key] = row;
+        });
+        at += (bit + 7) >> 3;
+        matrix = { kinds: kinds.map(function (k) { return PDSPEC_MATRIX_KINDS[k]; }), rows: mrows };
+        if (unknown) at = b.length;   // a newer writer's rows follow: not read
+      }
+    } else {
+      PDSPEC_TOOL_ORDER.slice(0, n).forEach(function (key) {
+        if (at >= b.length) cut();
+        raw[key] = cellAt(b[at++], null);
+      });
+    }
+    var checks = PDSPEC_TOOL_ORDER.map(function (key) {
+      var d = byKey[key], r = raw[key] || [0, 0, 0, 0, 0, 0, 0, 0];
+      var code = r[0], fails = r[1], v = r[2], lo = r[3], hi = r[4], cn = r[5], ca = r[6], cb = r[7];
       var verdict = pdSpecName(PDSPEC_VERDICTS, code & 7), measured = verdict !== "pending" && verdict !== "skip", step = PDSPEC_REC_STEPS[d.unit] || 1;
-      var side = function (r, high) { return r === PDSPEC_REC_UNSEEN ? (high ? PDSPEC_OPEN : -PDSPEC_OPEN) : r * step; };
+      var side = function (x, high) { return x === PDSPEC_REC_UNSEEN ? (high ? PDSPEC_OPEN : -PDSPEC_OPEN) : x * step; };
       return { key: key, label: d.label, kind: d.kind, unit: d.unit, weight: d.weight, verdict: verdict,
                skip: verdict === "skip" ? pdSpecName(PDSPEC_SKIPS, (code >> 3) & 15) : null, n: cn, fails: fails,
                penalty: d.inferred || !measured ? 0 : d.weight * fails,
@@ -4269,9 +4337,12 @@ var K2Proto = (function () {
     checks.forEach(function (c) { tally[c.verdict]++; });
     var meta = { families: fams, families_text: pdSpecFamText(fams), cable: b[5], cable_ma: b[6] * 50, cable_mv: b[7] * 1000,
                  cable_text: pdSpecCableText(b[5], b[6], b[7]), revision: b[8], revision_text: pdSpecRevText(b[8]), notes: b[9] };
-    return { version: ver, end: endName, why: endName === "cancelled" || endName === "fault" ? pdSpecName(PDSPEC_STOPS, why) :
-             endName === "refused" ? pdSpecName(PDSPEC_STARTS, why) : null, unconfirmed: !!(endb & 0x80), tally: tally, checks: checks,
-             meta: meta, groups: pdSpecGroups(checks), caps_families: pdSpecCapsFamilies(checks, meta, claim), claim: pdSpecClaimSum(checks, claim) };
+    var out = { version: ver, end: endName, why: endName === "cancelled" || endName === "fault" ? pdSpecName(PDSPEC_STOPS, why) :
+                endName === "refused" ? pdSpecName(PDSPEC_STARTS, why) : null, unconfirmed: !!(endb & 0x80), tally: tally, checks: checks,
+                meta: meta, groups: pdSpecGroups(checks), caps_families: pdSpecCapsFamilies(checks, meta, claim), claim: pdSpecClaimSum(checks, claim) };
+    if (matrix) out.matrix = matrix;
+    if (ver === 7) out.seq = seq;
+    return out;
   }
   // A check's value in the K2's own words: us as ms with one decimal, ms, mV as V, a count.
   function pdSpecValue(unit, v) {

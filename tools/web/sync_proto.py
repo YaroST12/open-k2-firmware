@@ -52,6 +52,12 @@ def generated_blocks():
               "  var PDSPEC_KEY_FAMILIES = " + _js(t["key_families"]) + ";   // result.hpp kKeyFamilies: the display order of the families",
               "  var PDSPEC_KEY_FAMILY_NAMES = " + _js(pdspec_blob.KEY_FAMILY_NAMES) + ";",
               "  var PDSPEC_BY_KEY = " + _js(t["by_key"]) + ";   // the display order"]
+    lim = {}
+    for (key, k), lh in sorted(pdspec_blob.limit_tables().items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        lim.setdefault(key, []).append(list(lh))
+    checks += ["  // From tools/pdspec_limits.tsv (spec_record.hpp kCommonLimits): the limits a version 7 record names by index (k = 1..3),",
+               "  // [lo, hi] in the cell's units.",
+               "  var PDSPEC_LIMITS = " + _js(lim) + ";"]
     tt = pdspec_blob.tool_tables()
     tool = ["  // From include/k2/chargertest/spec_tool.hpp (make web-sync): the PD Spec tool's cells (kToolOrder / kToolGroupSize), the order of",
             "  // the v1-v6 tool record and the QR records 1-3; the group names are tools/pdspec_blob.py HOST_GROUPS.",

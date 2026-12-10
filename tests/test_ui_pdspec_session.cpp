@@ -3,6 +3,7 @@
 // The PD spec session (src/ui/ui_pdspec.cpp) through the real Ui and the real engine over the stub converter (tests/ui_stubs.cpp),
 // started by the tool page and the remote (start: refusals, its own Rd, the status block, the result blob, the card section). The
 // engine's own judging is tested in tests/test_pdspec_engine.cpp.
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -254,52 +255,45 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(report_card::hw::has_spec(c.card_no), true);
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
     const std::size_t blen = report_card::hw::spec_blob(c.card_no, buf);
-    CHECK_EQ(blen, specsec::kToolWireV5 + specsec::kToolProv);   // no long counts; the provenance record (version 6) ends it
+    CHECK_EQ(int(specsec::wire_version(buf.data(), blen)), int(specsec::rec::kVer));   // cells by id, the matrix and the provenance
+    CHECK_EQ(specsec::wire_prov(buf.data(), blen).size(), specsec::kToolProv);
     // The stored section reads back through the decoder the card page, remote and QR use: the run's end, and every check's verdict.
     specsec::ToolResult back{};
     CHECK_COND(specsec::from_wire(buf.data(), blen, back));
     CHECK_EQ(int(back.end), int(specsec::End::Done));
-    CHECK_EQ(int(back.meta.ver), 3);   // the QR record's form: the record stays on the card
     CHECK_EQ(int(back.meta.seq), 1);   // the store numbered it
-    CHECK_EQ(int(back.meta.families), int(s.engine()->fam_mask()));   // the run's family mask and heard revision ride in the trailer
+    CHECK_EQ(int(back.meta.families), int(s.engine()->fam_mask()));   // the run's family mask and heard revision ride in the head
     CHECK_EQ(int(back.meta.rev), int(s.engine()->heard_rev()));
     std::array<std::uint8_t, specsec::kToolWireBytes> want{};
-    // The cells and counts are the v5 wire; the record follows (the decoded result carries no record: to_wire rebuilds the v5 part).
-    const std::size_t v3 = specsec::kToolWireV5;
-    CHECK_EQ(specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed(), back.meta), v3);
-    auto v4 = buf;
-    v4[specsec::kToolTrailerAt] = 5;   // the trailer's version byte: 6 on the card
-    CHECK_COND(std::equal(want.begin(), want.begin() + std::ptrdiff_t(v3), v4.begin()));
-    CHECK_EQ(int(specsec::wire_version(buf.data(), blen)), 6);
-    CHECK_EQ(specsec::wire_prov(buf.data(), blen).size(), specsec::kToolProv);
-    std::array<std::uint8_t, specsec::kToolWireBytes> again{};
-    CHECK_EQ(specsec::to_wire(back, again), v3);
-    CHECK_COND(again == want);
-    // The share record of the same run: end Done, no stop reason, the same meta, and one cell code per stored cell in the tool's order.
+    specsec::ToolMeta m = back.meta;
+    m.seq = 0;
+    const std::size_t wn = specsec::rec_from_engine(*s.engine(), specsec::End::Done, 0, s.engine()->release_unconfirmed(), m,
+                                                    specsec::wire_prov(buf.data(), blen), want);
+    CHECK_EQ(wn, blen);
+    auto numbered = want;
+    specsec::put_seq(numbered.data(), wn, 1);
+    CHECK_COND(std::equal(numbered.begin(), numbered.begin() + std::ptrdiff_t(wn), buf.begin()));   // as the engine wrote it, numbered by the store
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+        CHECK_EQ(specsec::get_fails(buf.data(), blen, i), s.engine()->agg(specsec::kToolOrder[i]).fails);
+        CHECK_EQ(int(back.cells[i].verdict()), int(specsec::cell_of(specsec::kToolOrder[i], s.engine()->agg(specsec::kToolOrder[i])).verdict()));
+    }
+    // The share record of the same run: end Done, no stop reason, the same head, the same cells; no provenance.
     std::array<std::uint8_t, 700> share{};
     const std::size_t sn = s.share_record(share);
-    CHECK_EQ(sn > 11, true);
-    CHECK_EQ(int(share[0]), 3);   // the record form with the true fail counts (the card's wire stays ver 2)
+    CHECK_EQ(int(share[0]), int(specsec::rec::kVer));
     CHECK_EQ(int(share[1] & 0x7F), int(specsec::End::Done));
     CHECK_EQ(int(share[2]), 0);
     CHECK_EQ(int(share[3] | share[4] << 8), int(back.meta.families));
-    CHECK_EQ(int(share[10]), int(specsec::kToolCells));
+    CHECK_EQ(sn, blen - specsec::kToolProv);
     {
-        std::size_t o = 11;
-        const auto leb = [&] { while (o < sn && (share[o] & 0x80)) ++o; ++o; };
-        const auto leb_value = [&] { unsigned v = 0, sh = 0; while (o < sn) { const unsigned x = share[o++]; v |= (x & 0x7Fu) << sh; sh += 7; if (!(x & 0x80)) break; } return v; };
-        for (std::size_t i = 0; i < specsec::kToolCells && o < sn; i++) {
-            const specsec::Cell c = back.cells[i];
-            CHECK_EQ(int(share[o]), int(c.code));
-            ++o;
-            if (!c.measured()) continue;
-            CHECK_EQ(int(leb_value()), int(s.engine()->agg(specsec::kToolOrder[i]).fails));   // the engine's count, as it ran
-            const std::uint8_t pres = share[o++];
-            for (int b = 0; b < 3; b++) if (pres >> b & 1) leb();
-            if (pres >> 3 & 1) leb();
-            o += (pres >> 4 & 1) + (pres >> 5 & 1);
+        specsec::rec::Index ix;
+        CHECK_COND(specsec::rec::parse(share.data(), sn, ix));
+        CHECK_EQ(ix.prov_at, 0u);
+        for (std::size_t id = 0; id < sc::kChecks; ++id) {
+            std::uint16_t f = 0;
+            CHECK_COND(specsec::rec::cell(share.data(), sn, id, &f) == specsec::cell_of(sc::Check(id), s.engine()->agg(sc::Check(id))));
+            CHECK_EQ(f, s.engine()->agg(sc::Check(id)).fails);   // the engine's count, as it ran
         }
-        CHECK_EQ(o, sn);
     }
     // A check past 255 fails (a PPS step failing every poll of a long run): the record keeps the count and the score the device shows.
     {
@@ -307,22 +301,9 @@ void test_the_result_goes_on_the_card() {
         agg.n = 700; agg.fails = 624;
         CHECK_EQ(int(s.engine()->agg(sc::Check::PpsPsRdy).fails), 624);
         const std::size_t big = s.share_record(share);
-        CHECK_EQ(big > 11, true);
-        std::size_t o = 11, at = 0;
-        for (; at < specsec::kToolCells && specsec::kToolOrder[at] != sc::Check::PpsPsRdy; ++at) {}
-        for (std::size_t i = 0; i < at; i++) {   // walk to the cell
-            const unsigned code = share[o++];
-            if ((code & 7) == 0 || (code & 7) == 3) continue;
-            while (share[o++] & 0x80) {}
-            const unsigned pres = share[o++];
-            for (int b = 0; b < 4; b++) if (pres >> b & 1) while (share[o++] & 0x80) {}
-            o += (pres >> 4 & 1) + (pres >> 5 & 1);
-        }
-        const unsigned code = share[o++];
-        CHECK_EQ(int(code & 7) != 0 && (code & 7) != 3, true);
-        unsigned v = 0, sh = 0;
-        for (;;) { const unsigned x = share[o++]; v |= (x & 0x7Fu) << sh; sh += 7; if (!(x & 0x80)) break; }
-        CHECK_EQ(int(v), 624);
+        std::uint16_t f = 0;
+        specsec::rec::cell(share.data(), big, std::size_t(sc::Check::PpsPsRdy), &f);
+        CHECK_EQ(int(f), 624);
         agg.n = 0; agg.fails = 0;
     }
     // A second run replaces the section on the same card.
@@ -466,7 +447,8 @@ void test_the_card_is_the_chargers_and_named() {
     CHECK_EQ(int(ui2.pd_spec().card_no()), int(first_no));
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
     std::size_t blen2 = report_card::hw::spec_blob(first_no, buf);
-    CHECK_EQ(blen2, specsec::kToolWireV5 + specsec::kToolProv);
+    CHECK_EQ(int(specsec::wire_version(buf.data(), blen2)), int(specsec::rec::kVer));
+    const std::size_t kept = blen2;
     specsec::ToolResult back{};
     CHECK_COND(specsec::from_wire(buf.data(), blen2, back));
     CHECK_EQ(int(back.meta.families), int(ui2.pd_spec().engine()->fam_mask()));
@@ -478,7 +460,7 @@ void test_the_card_is_the_chargers_and_named() {
     CHECK_EQ(ui3.pd_spec().engine() == nullptr, true);
     CHECK_EQ(report_card::hw::has_spec(first_no), true);
     blen2 = report_card::hw::spec_blob(first_no, buf);
-    CHECK_EQ(blen2, specsec::kToolWireV5 + specsec::kToolProv);
+    CHECK_EQ(blen2, kept);
     CHECK_COND(specsec::from_wire(buf.data(), blen2, back));
     CHECK_EQ(int(back.end), int(specsec::End::Done));
 

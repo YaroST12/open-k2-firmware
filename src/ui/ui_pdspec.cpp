@@ -838,13 +838,14 @@ void PdSpecSession::prov_now(std::span<std::uint8_t, provenance::kBytes> out) co
     provenance::capture(spoofed(), spoof_id, clone, out);
 }
 
-// The wire (up to 622 B) in a frame of its own, below the seed card's: one frame stays under the stack gate's limit.
-// The section carries its provenance (version 4): this build and the cable the charger saw (spoof_id: the built-in id + 1, else 0 and the clone).
+// The record (up to 688 B) in a frame of its own, below the seed card's: one frame stays under the stack gate's limit.
+// Version 7 (cells by id, the matrix, the provenance: this build and the cable the charger saw; spoof_id: the built-in id + 1, else 0 and
+// the clone); a run too dense for the store's bound keeps the frozen version 6 (no matrix).
 [[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta,
                                                    std::span<const std::uint8_t, provenance::kBytes> prov) {
     std::array<std::uint8_t, specsec::kToolWireBytes> w;
-    std::size_t n = specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta);
-    n = specsec::put_prov(w, n, prov);
+    std::size_t n = specsec::rec_from_engine(eng, specsec::End::Done, 0, eng.release_unconfirmed(), meta, prov, w);
+    if (n == 0) n = specsec::put_prov(w, specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta), prov);
     return report_card::hw::put_spec(seed, std::span<const std::uint8_t>(w.data(), n));
 }
 
@@ -992,9 +993,11 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     const bool cut = stop != pdspec::Stop::Done && stop != pdspec::Stop::None;
     const specsec::End end = !cut ? specsec::End::Done : stop == pdspec::Stop::Cancelled ? specsec::End::Cancelled : specsec::End::Fault;
     specsec::ToolMeta m = meta();
+    const std::uint8_t why = cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0};
+    // version 7 (cells by id and the matrix, no provenance); a run too dense for the link keeps version 3 (no matrix)
+    if (const std::size_t n = specsec::rec_from_engine(*engine_, end, why, engine_->release_unconfirmed(), m, {}, out)) return n;
     m.ver = 3;   // the record form with the true fail counts (the card's wire has them too)
-    return qrshare::records::pdspec(m, end, cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0}, engine_->release_unconfirmed(),
-                                    specsec::kToolCells, engine_cell, &*engine_, out, engine_fails);
+    return qrshare::records::pdspec(m, end, why, engine_->release_unconfirmed(), specsec::kToolCells, engine_cell, &*engine_, out, engine_fails);
 }
 
 std::uint16_t PdSpecSession::blob_len() const {

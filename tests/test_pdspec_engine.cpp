@@ -9,9 +9,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <cstdlib>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "k2/chargertest/spec_rows.hpp"
+#include "k2/chargertest/spec_tool.hpp"
 #include "k2/pd/transcap_calc.hpp"
 #include "k2/pdspec/engine.hpp"
 #include "test_util.h"
@@ -2773,6 +2777,79 @@ void matrix_per_level() {
     }
 }
 
+// The version 7 record of a whole run (fixed, PPS, an EPR level and its AVS APDO; a slow fall fails the down-steps): the golden the host
+// decoders read (tests/fixtures/pdspec/tool_v7_gold.hex), and its cells and matrix as they must decode them (tool_v7_gold.tsv: per present
+// cell "C key code fails value lo hi n a b", per matrix cell "M key col mx"). K2_WRITE_V7_GOLD=1 rewrites both.
+void v7_record_of_a_run() {
+    Sim m;
+    m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000)});
+    m.c.pdos[7] = fixed(28000);
+    m.c.pdos[8] = avs(15000, 28000);
+    m.c.num_pdos = 9;
+    m.proof = true;
+    m.fall = 20;
+    Engine e(m);
+    CHECK_COND(e.start(0, kFamAll, kOptEprAvs) == StartResult::Ok);
+    drive(m, e);
+    check_safe_end(m, e);
+    specsec::ToolMeta meta;
+    meta.ver = 3; meta.cable_id = 2; meta.cable_ma50 = 100; meta.cable_mv1000 = 50; meta.rev = 0x32; meta.seq = 7;
+    std::array<std::uint8_t, specsec::kToolWireBytes> w{};
+    const std::size_t n = specsec::rec_from_engine(e, specsec::End::Done, 0, false, meta, {}, w);
+    CHECK_COND(n > 0);
+    specsec::rec::Index ix;
+    CHECK_COND(specsec::rec::parse(w.data(), n, ix));
+    std::string hex, tsv = "# written by tests/test_pdspec_engine.cpp v7_record_of_a_run\n";
+    char line[128];
+    for (std::size_t i = 0; i < n; ++i) { std::snprintf(line, sizeof line, "%02x", w[i]); hex += line; }
+    hex += "\n";
+    unsigned indexed = 0, own = 0;
+    for (std::size_t id = 0; id < kChecks; ++id) {
+        if (!(ix.present >> id & 1u)) continue;
+        std::uint16_t f = 0;
+        const specsec::Cell c = specsec::rec::cell(w.data(), n, id, &f);
+        CHECK_COND(c == specsec::cell_of(Check(id), e.agg(Check(id))));
+        CHECK_EQ(f, e.agg(Check(id)).fails);
+        char ref[4];
+        key_text(Check(id), ref);
+        std::snprintf(line, sizeof line, "C %s %u %u %d %d %d %u %u %u\n", ref, c.code, f, c.value, c.lo, c.hi, c.n, c.a, c.b);
+        tsv += line;
+        if (c.measured() && (c.lo || c.hi)) {
+            bool common = false;
+            for (unsigned k = 1; const specsec::rec::CommonLimit* l = specsec::rec::common_limit(Check(id), k); ++k)
+                common = common || (l->lo == c.lo && l->hi == c.hi);
+            ++(common ? indexed : own);
+            if (!common && std::getenv("K2_V7_LIMITS")) std::printf("  own limit %s %d %d\n", ref, c.lo, c.hi);
+        }
+        for (std::size_t col = 0; col < kCols; ++col) {
+            const Mx x = specsec::rec::matrix_at(w.data(), n, id, col);
+            CHECK_COND(x == (c.measured() ? e.matrix().at(Check(id), col) : Mx::Na));
+            if (x == Mx::Na) continue;
+            std::snprintf(line, sizeof line, "M %s %zu %u\n", ref, col, unsigned(x));
+            tsv += line;
+        }
+    }
+    std::printf("  v7 record of a run: %zu B, %u limits indexed, %u own\n", n, indexed, own);
+    CHECK_COND(indexed > own);
+    CHECK_COND(e.matrix().at(Check::FallTime, 0) == Mx::Fail);
+    const auto file = [](const char* path) {
+        std::string have;
+        if (FILE* f = std::fopen(path, "rb")) {
+            char buf[512];
+            for (std::size_t k; (k = std::fread(buf, 1, sizeof buf, f)) > 0;) have.append(buf, k);
+            std::fclose(f);
+        }
+        return have;
+    };
+    if (std::getenv("K2_WRITE_V7_GOLD")) {
+        for (const auto& [path, body] : {std::pair{"tests/fixtures/pdspec/tool_v7_gold.hex", &hex}, std::pair{"tests/fixtures/pdspec/tool_v7_gold.tsv", &tsv}})
+            if (FILE* f = std::fopen(path, "wb")) { std::fwrite(body->data(), 1, body->size(), f); std::fclose(f); }
+        return;
+    }
+    CHECK_COND(file("tests/fixtures/pdspec/tool_v7_gold.hex") == hex);   // the engine or the layout moved: K2_WRITE_V7_GOLD=1
+    CHECK_COND(file("tests/fixtures/pdspec/tool_v7_gold.tsv") == tsv);
+}
+
 int main() {
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
@@ -2787,6 +2864,7 @@ int main() {
 #endif
     clean_source_scores_zero();
     matrix_per_level();
+    v7_record_of_a_run();
     late_reads_are_suspect_not_failed();
     a_slow_accept_with_its_edge_still_fails();
     unloaded_slow_fall_and_early_ps_rdy();

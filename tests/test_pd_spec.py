@@ -534,6 +534,54 @@ class Fixtures(unittest.TestCase):
                 self.assertIn("PD Spec Check", pb.render_text(r))
 
 
+class RecordV7(unittest.TestCase):
+    """The version 7 record of an engine run (tests/fixtures/pdspec/tool_v7_gold.hex, written by tests/test_pdspec_engine.cpp with
+    tool_v7_gold.tsv: the cells and matrix cells the C++ reader got back) decodes to the same cells and matrix here."""
+
+    def test_v7_golden_matches_the_cpp_reader(self):
+        rec = bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip())
+        d = pb.decode_tool_record(rec)
+        t, s = pb.load_tables(), pb.section_tables()
+        by_ref = {c["ref"]: c for c in t["checks"]}
+        checks = {c["key"]: c for c in d["checks"]}
+        self.assertEqual(d["version"], 7)
+        self.assertEqual(d["seq"], 7)
+        self.assertEqual(d["meta"]["revision"], 0x32)
+        seen = set()
+        for line in (FIXTURES / "tool_v7_gold.tsv").read_text().splitlines():
+            f = line.split()
+            if f[0] == "C":
+                key = by_ref[f[1]]["key"]
+                code, fails, value, lo, hi, n, a, b = map(int, f[2:])
+                c = checks[key]
+                seen.add(key)
+                with self.subTest(cell=f[1]):
+                    self.assertEqual(t["verdicts"].index(c["verdict"]), code & 7)
+                    self.assertEqual(c["fails"], fails)
+                    measured = code & 7 not in (0, 3)
+                    if measured:
+                        self.assertEqual((c["n"], c["a"], c["b"]), (n, a, b))
+                        step = s["steps"].get(by_ref[f[1]]["unit"]) or 1
+                        unseen = lambda r, high: (pb.OPEN if high else -pb.OPEN) if r == s["unseen"] else r * step
+                        self.assertEqual((c["lo"], c["hi"]), (unseen(lo, False), unseen(hi, True)))
+            elif f[0] == "M":
+                key, col, mx = by_ref[f[1]]["key"], int(f[2]), int(f[3])
+                self.assertEqual(d["matrix"]["rows"][key][col], pb.MATRIX_CELLS[mx])
+        for key, c in checks.items():   # a cell the record does not hold reads pending
+            if key not in seen:
+                self.assertEqual(c["verdict"], "pending")
+        m = sum(1 for line in (FIXTURES / "tool_v7_gold.tsv").read_text().splitlines() if line.startswith("M "))
+        self.assertEqual(m, sum(1 for row in d["matrix"]["rows"].values() for x in row if x not in (None, "na")))
+
+    def test_v7_refuses_a_cut_record(self):
+        rec = bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip())
+        for n in (12, 30, len(rec) // 2, len(rec) - 1):
+            with self.assertRaises(ValueError):
+                pb.decode_tool_record(rec[:n])
+        with self.assertRaises(ValueError):
+            pb.decode_tool_record(rec + b"\0")
+
+
 class Reboot(unittest.TestCase):
     def test_poll_state(self):
         run = {"state": "running"}

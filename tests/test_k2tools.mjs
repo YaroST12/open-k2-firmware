@@ -497,6 +497,34 @@ for (const name of ["pdspec", "pdspec_v1", "pdspec_v3"]) {
     assert.equal(got.checks.length, 51);
   });
 }
+// The version 7 record of an engine run (tests/fixtures/pdspec/tool_v7_gold.hex and .tsv, written by tests/test_pdspec_engine.cpp):
+// the cells and matrix cells the C++ reader got back, here and in the host decoder.
+test("pdspec: the version 7 record decodes like the C++ reader and the host", { skip: !havePy }, () => {
+  const hex = readFileSync(path.join(here, "fixtures/pdspec/tool_v7_gold.hex"), "utf8").trim();
+  const got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(hex, "hex")));
+  const py = spawnSync("python3", ["-I", "-c",
+    "import sys, json; sys.path.insert(0, sys.argv[1]); import pdspec_blob as p; print(json.dumps(p.decode_tool_record(bytes.fromhex(sys.argv[2]))))",
+    path.join(here, "../tools"), hex], { encoding: "utf8" });
+  assert.equal(py.status, 0, py.stderr);
+  const want = JSON.parse(py.stdout);
+  assert.deepEqual([got.version, got.seq, got.end, got.unconfirmed], [7, 7, want.end, want.unconfirmed]);
+  assert.deepEqual(got.meta, want.meta);
+  assert.deepEqual(got.tally, want.tally);
+  const pick = (c) => ({ key: c.key, verdict: c.verdict, skip: c.skip, n: c.n, fails: c.fails, worst: c.worst, lo: c.lo, hi: c.hi, a: c.a, b: c.b });
+  assert.deepEqual(got.checks.map(pick), want.checks.map(pick));
+  assert.deepEqual(got.matrix, want.matrix);
+  const byRef = Object.fromEntries(P.PDSPEC_CHECKS.map((d) => [d.ref, d.key]));
+  let cells = 0;
+  for (const line of readFileSync(path.join(here, "fixtures/pdspec/tool_v7_gold.tsv"), "utf8").split("\n")) {
+    const f = line.split(" ");
+    if (f[0] === "M") { assert.equal(got.matrix.rows[byRef[f[1]]][+f[2]], ["na", "pass", "fail", "skip"][+f[3]], line); cells++; }
+    if (f[0] === "C") assert.equal(got.checks.find((c) => c.key === byRef[f[1]]).fails, +f[3], line);
+  }
+  assert.ok(cells > 40);
+  const rec = Uint8Array.from(Buffer.from(hex, "hex"));
+  assert.throws(() => P.decodePdSpecRecord(rec.slice(0, rec.length - 1)), /cut short|past/);
+  assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([...rec, 0])), /past its cells/);
+});
 test("pdspec: a ver 3 QR record carries the true fail counts (a check at 624 fails, not 255)", () => {
   const got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(qrFix.pdspec_v3, "hex")));
   assert.equal(got.version, 3);
