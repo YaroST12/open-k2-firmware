@@ -796,10 +796,19 @@ class Session:
     def start_recorder(self):
         if self.a.no_record:
             return
+        other = subprocess.run(["pgrep", "-af", "k2_stream.py record"], capture_output=True, text=True).stdout.strip()
+        if other:   # a second recorder would stop the first one's stream (k2_stream sends stream off before its start)
+            print(f"warning: a k2_stream recorder already runs ({other.splitlines()[0][:120]}): not starting another; "
+                  "no per-test log lines this session", file=sys.stderr, flush=True)
+            return
         self.rec = subprocess.Popen([PY, os.path.join(ROOT, "tools", "k2_stream.py"), "record", "--out",
                                      os.path.join(self.out, "stream"), "--kinds", "log,run", "--quiet"],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, cwd=ROOT)
         time.sleep(2.5)
+        if self.rec.poll() is not None:   # the CDC stream takes one recorder: another session's is running
+            print(f"warning: k2_stream record ended at once (exit {self.rec.returncode}): another recorder holds the stream? "
+                  "No per-test log lines this session", file=sys.stderr, flush=True)
+            self.rec = None
 
     def stop_recorder(self):
         if self.rec:
