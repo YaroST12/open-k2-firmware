@@ -23,6 +23,7 @@
 #include "k2/pd/link_guard.hpp"
 #include "k2/fastcharge/qc.hpp"
 #include "k2/fastcharge/ufcs.hpp"
+#include "k2/fastcharge/ufcs_hs.hpp"
 #include "k2/fastcharge/vivo.hpp"
 #include "k2/fastcharge/vooc.hpp"
 
@@ -125,6 +126,11 @@ struct Env {
     // handshake got no answer); ufcs_send() writes one frame; ufcs_recv() moves the bytes received so
     // far into the buffer without blocking; ufcs_close() releases the UART. reset_bus() also closes it.
     virtual bool ufcs_open() { return false; }
+    // The same open as steps (k2/fastcharge/ufcs_hs.hpp), one per poll while the engine sits in UfcsOpen: `begin` on the first
+    // call of a session, Pending until the handshake is up and the UART claimed (Up) or every attempt failed (Failed).
+    // ufcs_open_cancel() drops a handshake still running (the session ended under it). The default runs ufcs_open() at once.
+    virtual ufcs::HsStep ufcs_open_step(bool /*begin*/) { return ufcs_open() ? ufcs::HsStep::Up : ufcs::HsStep::Failed; }
+    virtual void ufcs_open_cancel() {}
     virtual bool ufcs_send(std::span<const std::uint8_t>) { return false; }
     virtual std::size_t ufcs_recv(std::span<std::uint8_t>) { return 0; }
     virtual void ufcs_close() {}
@@ -376,6 +382,7 @@ private:
     int utries_ K2_BSS_INIT(0);
     bool ubusy_retried_ K2_BSS_INIT(false);                 // this Request was already refused as busy once and sent again
     bool uart_up_ K2_BSS_INIT(false);
+    bool uopen_ K2_BSS_INIT(false);   // a stepped UFCS handshake is running (ufcs_open_step): an end of the session cancels it
     bool uecho_ K2_BSS_INIT(false), uheard_ K2_BSS_INIT(false);        // UFCS: our own last frame came back verbatim / a frame addressed to the sink arrived
     std::uint32_t ulast_rx_ K2_BSS_INIT(0);
     void rx_shift(std::size_t n);

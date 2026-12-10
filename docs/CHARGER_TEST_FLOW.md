@@ -288,8 +288,12 @@ legacy row that was in flight at a cut reads "source lost" (SCP 5 V, VOOC, SVOOC
   times per row (decided 2026-11-15: the port cuts every ~7 s and a long row can meet several). A retry that passes is a plain pass.
 - **The last retry cut too** is a skip, never a fail: `Reason::PortCuts`, "port cuts without load" (a plain Skip in the
   grid, the card and the summaries; `[CT] cut retry row=<i> cut again after <n>: skip`).
-- **A real failure keeps failing**: VBUS not back within the window (a long dip, a gone output), or the protocol silent or wrong
-  after a clean comeback (the retry's own verdict stands), or a dip shorter than 200 ms (no cut).
+- **A real failure keeps failing**: VBUS not back within the window (a long dip, a gone output), or the protocol wrong after a
+  clean comeback (the retry's own verdict stands), or a dip shorter than 200 ms (no cut).
+- **A retry that gets no reply** (the unit never answered: `never_answered`) is a skip that names both facts: `Reason::CutNoReply`,
+  "VBUS lost, no handshake", for the row and the unit's other rows (detail = the retry's engine word; card cell "VBUS lost";
+  `[CT] cut retry row=<i> no reply after <n>: skip`). A silent VOOC family keeps its "no answer": its detection fits one clean window.
+  An output that went dark (under 1 V, a restart) is asked again only a fresh attach's settle (1.5 s) after it came back.
 - **The period** (`Evidence::cut_period_ds`, the median gap between the last eight cut onsets, `[CT] cut period=<ms>ms n=<n>`) is
   recorded once two cuts were seen. The run does not start a row at a scheduled moment after a cut: the 5 V-held steps of the
   protocols the port answers, or does not answer (apart from the raised-target rows described below), are kept inside one clean window instead (`kCutStepBudgetMs` = 5500 ms: a retry starts ~0.15 s after the comeback and the next fall comes

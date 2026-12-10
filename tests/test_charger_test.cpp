@@ -341,6 +341,9 @@ struct Fake final : ct::Env {
         if (std::find(cut_on_requests.begin(), cut_on_requests.end(), fc_requests) != cut_on_requests.end()) cut_start_at = in.now + cut_delay_ms;
         if (cut_on) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoHandshake; return fc::Fail::None; }   // the output is dark: nobody answers
         if (no_handshake_after_cut && cuts_seen) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoHandshake; in.vbus_mv = 5000; return fc::Fail::None; }
+        if (port_boot_ms && port_back_at && !retarget && in.now - port_back_at < port_boot_ms) {   // the port's D+/D- block is still starting
+            ++boot_refused; in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoHandshake; return fc::Fail::None;
+        }
         if (ra_dead_legacy && ra_on) { ++ra_dead_fc; return fc::Fail::NoHandshake; }
         if (serve_caps && fc_requests >= serve_caps_from && (p == fc::Proto::Scp || p == fc::Proto::Ufcs)) in.fc_caps = serve_caps;
         if (glitch_at == fc_requests) ++in.session;   // CC blip: new session, VBUS unchanged
@@ -516,6 +519,10 @@ struct Fake final : ct::Env {
     // PD-silent sink for restart_chatter_ms (r1a: ~300 ms after VBUS; the same charger's PD-silent attach announced for ~6.1 s).
     int restart_on_release = 0; uint32_t restart_delay_ms = 30, restart_dark_ms = 1000, restart_caps_ms = 100, restart_chatter_ms = 0;
     uint32_t restart_at = 0, restart_back_at = 0;
+    // The same charger's restart as a whole (runs/2026-12-10-loopstalls-hw/soak test 30): after a cut or a restart its D+/D- block is
+    // back only port_boot_ms after VBUS (a handshake before that gets no answer: D+ still high, pre=1), and a cut's comeback announces the
+    // list to the PD-silent sink for cut_chatter_ms (from restart_caps_ms after VBUS). port_back_at = the last comeback of either.
+    uint32_t port_boot_ms = 0, cut_chatter_ms = 0, port_back_at = 0; int boot_refused = 0;
     // pattern reannounce-after-own-release (Anker IQ4, runs/qc2b-2026-11-21): the source reads every D+/D- release (the fc engine's reset to
     // 5 V) as a re-plug and announces its list to the PD-silent sink reannounce_after_ms later, for reannounce_ms, VBUS never below 5 V.
     // attach_flood_ms: the same announcement after every PD-silent attach (the IQ4's first attach: ~7.4 s of caps).
@@ -686,7 +693,7 @@ struct Fake final : ct::Env {
             if (restart_at && in.now >= restart_at) {   // the source's own output cut, then its announcement to the PD-silent sink
                 if (in.now < restart_at + restart_dark_ms) in.vbus_mv = 100;
                 else {
-                    restart_at = 0; restart_back_at = in.now; in.vbus_mv = 5000;
+                    restart_at = 0; restart_back_at = port_back_at = in.now; in.vbus_mv = 5000;
                     chatter_from = in.now + restart_caps_ms; chatter_until = chatter_from + restart_chatter_ms;
                 }
             }
@@ -723,7 +730,8 @@ struct Fake final : ct::Env {
                 if (cut_fall_mv && !cut_onsets.empty() && in.now == cut_onsets.back() + step_ms) ++in.session;
                 if (in.now < cut_end_at) in.vbus_mv = fall ? cut_fall_mv : cut_dark_mv;
                 else {
-                    cut_on = false; in.vbus_mv = 5100; cut_tail_at = in.now + cut_tail_ms;
+                    cut_on = false; in.vbus_mv = 5100; cut_tail_at = in.now + cut_tail_ms; port_back_at = in.now;
+                    if (cut_chatter_ms) { chatter_from = in.now + restart_caps_ms; chatter_until = chatter_from + cut_chatter_ms; }
                     if (cut_fail != fc::Fail::NoHandshake && in.fc_state != fc::State::Idle) { in.fc_state = fc::State::Failed; in.fc_fail = cut_fail; }   // its own timeout, after the comeback
                 }
             }
@@ -6276,6 +6284,63 @@ static void test_a_retried_first_ufcs_row_replans_like_an_unretried_one() {
     CHECK_EQ(rr.evidence().cut_retries, 1);
     expect_same_plan(all_rows(rc), all_rows(rr));
 }
+// pattern output-reset-after-huawei-release (UGREEN X865, runs/2026-12-10-loopstalls-hw/soak test 30): in a PD-silent Legacy attach the source
+// cuts its output for ~1 s (VBUS 0.18 V) after an FCP/SCP session, restarts and announces its list again. Its D+/D- block comes back later
+// than VBUS: the cut retry that went ~0.2 s after the comeback found D+ high and got no handshake, and the UFCS rows were skipped. A
+// retry (or the next row) after such a restart waits like a fresh PD-silent attach (SteadyMs + FirstWaitMs from the comeback) and passes.
+// at_release: the restart follows the FCP unit's release, before the UFCS start; else it lands in the first UFCS handshake (test 30).
+static void test_ufcs_after_a_port_restart_waits_like_a_fresh_attach() {
+    const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 3000)});
+    for (const bool at_release : {false, true}) {
+        Fake f; f.caps = {}; f.serve_caps = &caps; f.port_boot_ms = 1200;
+        f.cut_dark_mv = 100; f.cut_len_ms = 1000; f.cut_chatter_ms = 6000; f.restart_chatter_ms = 6000;
+        ct::Runner r(f);
+        const auto o = with_units(ct::bit(A::Fcp) | ct::bit(A::Ufcs), {ct::Unit::Fcp, ct::Unit::Ufcs});
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        if (at_release) {   // the FCP unit's last release: the source's output goes ~30 ms later
+            CHECK_EQ(run_until(f, r, [&] { return count_unit_verdict(r, ct::Unit::Fcp, ct::Verdict::Pending) == 0 && f.fc_releases > 0 &&
+                                                   f.protocols.back() == fc::Proto::Fcp; }, 120000), true);
+            f.restart_at = f.in.now + 30;
+        } else {            // the first UFCS request: the output goes 50 ms into its handshake
+            CHECK_EQ(run_until(f, r, [&] { return !f.protocols.empty() && f.protocols.back() == fc::Proto::Ufcs; }, 120000), true);
+            f.cut_start_at = f.in.now + 50;
+        }
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 200000), true);
+        CHECK_EQ(f.port_back_at != 0, true);
+        CHECK_EQ(f.boot_refused, 0);   // nothing was asked before the restarted port could answer
+        CHECK_EQ(count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Pass) > 0, true);
+        CHECK_EQ(count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Skip), 0u);
+        CHECK_EQ(count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Fail), 0u);
+        CHECK_EQ(int(r.evidence().cut_retries), at_release ? 0 : 1);
+        uint32_t first_after = 0;   // the first fc request after the comeback waited a fresh attach's settle
+        for (const uint32_t t : f.fc_times) if (t > f.port_back_at) { first_after = t; break; }
+        CHECK_EQ(first_after >= f.port_back_at + ct::kLegacySteadyMs + ct::kLegacyFirstWaitMs, true);
+        CHECK_EQ(first_after < f.port_back_at + ct::kLegacySteadyMs + ct::kLegacyFirstWaitMs + 1000, true);
+    }
+}
+// The soak's UFCS start (test 30) on a charger that stays silent after its comeback: the retry gets no handshake, and the row and the
+// unit's other rows say what happened, "VBUS lost, no handshake", not "request failed" or a plain "no reply".
+static void test_a_silent_ufcs_retry_after_a_cut_names_the_cut() {
+    const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 3000)});
+    Fake f; f.caps = {}; f.serve_caps = &caps; f.cut_dark_mv = 100; f.cut_len_ms = 1000; f.no_handshake_after_cut = true;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Ufcs), {ct::Unit::Ufcs}), f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return !f.protocols.empty() && f.protocols.back() == fc::Proto::Ufcs; }, 120000), true);
+    f.cut_start_at = f.in.now + 50;   // the output goes 50 ms into the handshake
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 200000), true);
+    CHECK_EQ(f.cuts_seen, 1);
+    CHECK_EQ(int(r.evidence().cut_retries), 1);   // one retry, from a steady 5 V
+    const unsigned rows = count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Skip);
+    CHECK_EQ(rows > 1, true);
+    CHECK_EQ(count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Skip, ct::Reason::CutNoReply, false), rows);   // every row: the one cause
+    CHECK_EQ(count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Pass) + count_unit_verdict(r, ct::Unit::Ufcs, ct::Verdict::Fail), 0u);
+    for (const auto& s : r.steps())
+        if (ct::unit_of(s) == ct::Unit::Ufcs) {
+            CHECK_EQ(s.detail, uint8_t(fc::Fail::NoHandshake));
+            CHECK_EQ(result_layout::is_no_answer(s), false);
+        }
+    CHECK_STR(ct::name(ct::Reason::CutNoReply), "VBUS lost, no handshake");
+}
 // A row lost to a cut is asked again up to kCutRetries times, each from a clean comeback; it passes on whichever retry the port lets through.
 static void test_several_cuts_in_a_row_then_a_clean_retry_passes() {
     static_assert(ct::kCutRetries == 3);
@@ -6347,14 +6412,16 @@ static void test_a_dip_shorter_than_the_minimum_is_no_cut() {
     CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Fail);
     CHECK_EQ(r.evidence().cut_retries, 0);
 }
-// (the port is clean and the charger silent: the unit's first step is "no reply", a skip, but never "port cuts")
+// (the port is clean and the charger silent: the unit's first step is a skip that names the cut, "VBUS lost, no handshake", never "port cuts")
 static void test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut() {
     Fake f; f.caps = {}; f.cut_on_requests = {1}; f.no_handshake_after_cut = true; ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kQc2, f.in, true), ct::Reason::None);
     f.tick(r, 120000);
     CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Skip);          // the retry saw a clean port and a silent charger: that is the verdict (no reply)
-    CHECK_EQ(result_layout::is_no_answer(r.steps()[0]), true);
+    CHECK_EQ(r.steps()[0].verdict, ct::Verdict::Skip);          // the retry saw a clean port and a silent charger: a skip, the cut named
+    CHECK_EQ(r.steps()[0].reason, ct::Reason::CutNoReply);
+    CHECK_EQ(r.steps()[0].detail, uint8_t(fc::Fail::NoHandshake));   // the retry's own word stays as detail
+    CHECK_EQ(result_layout::is_no_answer(r.steps()[0]), false);   // not the charger's plain silence
     CHECK_EQ(r.steps()[0].reason == ct::Reason::PortCuts, false);
     CHECK_EQ(r.evidence().cut_retries, 1);
     CHECK_EQ(f.cuts_seen, 1);
@@ -6364,7 +6431,7 @@ static void test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut() {
         g.tick(q, 120000);
         CHECK_EQ(q.state(), ct::State::Done);
         CHECK_EQ(q.steps()[0].verdict, ct::Verdict::Skip);
-        CHECK_EQ(q.steps()[0].reason == ct::Reason::PortCuts, false);
+        CHECK_EQ(q.steps()[0].reason, ct::Reason::CutNoReply);
         CHECK_EQ(q.evidence().cut_retries, 2);   // both cuts were retried; the third attempt was silent, not cut: the verdict stands at once
     }
 }
@@ -10186,7 +10253,7 @@ int main() {
     test_avs_current_and_bad_offers(); test_pd_plan_follows_a_list_that_grows_during_the_attach(); test_reannounced_identical_caps_are_not_a_change();
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
-    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
+    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();

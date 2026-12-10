@@ -59,6 +59,7 @@ const char* group_why(unsigned group, const GroupResult& r) {
     if (r.reason == uint8_t(ct::Reason::LinesOpen)) return ct::kLinesOpenCell;
     if (r.reason == uint8_t(ct::Reason::NotBbk)) return K2_P("other vendor");   // the cell word; the full cause is the reason's name
     if (r.reason == uint8_t(ct::Reason::NoVbusOppo)) return K2_P("no VBUS");
+    if (r.reason == uint8_t(ct::Reason::CutNoReply)) return K2_P("VBUS lost");   // the retry's engine word stays as detail
     if (r.detail) {
         if (group == unsigned(ct::Group::Pd)) {
             if (const char* epr = ct::epr_detail_name(r.detail)) return epr;

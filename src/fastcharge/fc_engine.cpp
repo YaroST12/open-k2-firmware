@@ -538,8 +538,11 @@ void Engine::ufcs_send_queued(std::uint32_t now) {
 
 void Engine::ufcs_poll(std::uint32_t now) {
     const ufcs::Tuner& tn = env_.ufcs_tuner();
-    if (phase_ == Phase::UfcsOpen) {
-        if (!env_.ufcs_open()) return abort(Fail::NoHandshake);
+    if (phase_ == Phase::UfcsOpen) {   // one handshake step a pass (no pass over ufcs::kBurstMaxUs), then the UART
+        const ufcs::HsStep s = env_.ufcs_open_step(!uopen_);
+        uopen_ = s == ufcs::HsStep::Pending;
+        if (uopen_) return;
+        if (s == ufcs::HsStep::Failed) return abort(Fail::NoHandshake);
         uart_up_ = true;
         ux_n_ = ux_drop_ = 0;
         ulast_rx_ = now;
@@ -810,7 +813,8 @@ void Engine::begin_protocol() {
         dm0_mv_ = 0;
         afc_short_seen_ = false;
         go(Phase::AfcSettle, 0);
-    } else if (p == Proto::Ufcs) {  // the handshake and the UART claim happen in ufcs_open()
+    } else if (p == Proto::Ufcs) {  // the handshake and the UART claim happen in ufcs_open_step()
+        if (uopen_) { uopen_ = false; env_.ufcs_open_cancel(); }
         caps_.ufcs_n = ux_n_ = 0;
         ufcs_clear();
         utries_ = 0;
@@ -1060,6 +1064,7 @@ void Engine::stop_now() {
 // The UART (if it holds the lines) let go, both lines to 0 V, the release stamped for the next session's re-detection hold.
 void Engine::release_bus() {
     held_ = false;
+    if (uopen_) { uopen_ = false; env_.ufcs_open_cancel(); }
     if (uart_up_) { uart_up_ = false; env_.ufcs_close(); }
     env_.reset_bus();
     reset_ms_ = env_.now_ms(); reset_seen_ = true;

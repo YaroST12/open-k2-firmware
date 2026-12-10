@@ -24,6 +24,7 @@
 #include "k2/fastcharge/svooc_trig.hpp"
 #include "k2/fastcharge/ufcs.hpp"
 #include "k2/fastcharge/ufcs_diag.hpp"
+#include "k2/fastcharge/ufcs_hs.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/fastcharge/wire.hpp"
 #include "k2/core/strpack.hpp"
@@ -140,57 +141,23 @@ void log_errors(bool force) {
           u(e.parity));
 }
 
-// UFCS physical handshake: both lines to 0 V for 50 ms, then D-
-// is toggled 3.3 V 2 ms / 0 V 8 ms twice while D+ (PA7, digital) must follow it, then D- is released
-// and D+ must go high within 15 ms. Hardware-verified on UFCS sources (Baseus FH22, CUKTECH 10).
-//
-// Pass/fail is the level test only. Each D+ edge is also timed from the D- edge that should
-// cause it and logged with its class: a BC1.2 DCP shorts D+ to D-, so it "answers" every edge within
-// microseconds and passes this test without speaking UFCS (ufcs::classify, "mirror"). The reference
-// gives no latency for a real source, so the class is a label, not a verdict.
-bool ufcs_handshake(ufcs::Handshake& t) {
-    t = {{-1, -1}, {-1, -1}, -1};   // the timings go back to the caller (the probe records them)
-    dpdm::set_dp(fc::Drive::V0);
-    dpdm::set_dm(fc::Drive::V0);
-    dpdm::delay_us(50'000);
-    dpdm::set_dp(fc::Drive::Listen);
-    const bool pre = dpdm::read().pa7;   // D+ before we touch D-: high here means something else drives it
-    bool ok = true;
-    for (int i = 0; i < 2; i++) {
-        dpdm::set_dm(fc::Drive::V3p3);
-        t.rise_us[i] = dpdm::wait_dp(true, 2'000);
-        dpdm::delay_us(ufcs::remaining_us(2'000, t.rise_us[i]));   // keep the 2 ms high time
-        if (!dpdm::read().pa7) ok = false;
-        dpdm::set_dm(fc::Drive::V0);
-        t.fall_us[i] = dpdm::wait_dp(false, 8'000);
-        if (i == 1) break;   // the 4th signal: D+ high detection starts here (below)
-        dpdm::delay_us(ufcs::remaining_us(8'000, t.fall_us[i]));   // and its 8 ms low time
-        if (dpdm::read().pa7) ok = false;
-    }
-    // Handshake timing (reverse-engineered, confirmed on real sources): the sink starts watching D+ for high at the START
-    // of the 4th signal (D- low, 6..10 ms) and keeps watching for 11..15 ms. A source may end the
-    // D+/D- short and pull D+ high while D- is still low: the CUKTECH 10 charger (C1) answered inside
-    // the 8 ms and the old "D+ must still be low at the end" check failed it (fin=0, ok=0). D- held
-    // low keeps a plain DCP short low, so this cannot pass a mirror.
-    t.final_us = -1;
-    if (t.fall_us[1] >= 0) {
-        const int up = dpdm::wait_dp(true, ufcs::remaining_us(8'000, t.fall_us[1]));
-        if (up >= 0) t.final_us = t.fall_us[1] + up;   // from the 4th signal's D- edge
-    }
-    // No answer inside tDet4: release D- (D+ must go high within
-    // 15 ms). Driving D- high here instead made a DCP's D+/D- short pass at once (fin=0 us, class
-    // mirror on the Baseus FH22 charger): only a source that drives D+ itself can answer a released
-    // D-. The FH22 answers here, about 1 ms after the release.
-    if (t.final_us < 0) {
-        dpdm::set_dm(fc::Drive::HiZ);
-        const int w = dpdm::wait_dp(true, 15'000);
-        if (w >= 0) t.final_us = 8'000 + w;
-    }
-    dpdm::set_dm(fc::Drive::HiZ);
-    ok = ok && t.final_us >= 0;
-    K2LOG("[UFCS] hs t=%u pre=%d rise=%d,%d fall=%d,%d fin=%d us class=%s ok=%d\n", u(systick::millis()), pre ? 1 : 0,
-          t.rise_us[0], t.rise_us[1], t.fall_us[0], t.fall_us[1], t.final_us, ufcs::name(ufcs::classify(t)), ok ? 1 : 0);
-    return ok;
+// UFCS physical handshake (k2/fastcharge/ufcs_hs.hpp): the steps run on these pins, one per main-loop pass.
+struct HsHw final : ufcs::HsPins {
+    void set_dp(fc::Drive d) override { dpdm::set_dp(d); }
+    void set_dm(fc::Drive d) override { dpdm::set_dm(d); }
+    bool dp() override { return dpdm::read().pa7; }
+    int wait_dp(bool level, std::uint32_t timeout_us) override { return dpdm::wait_dp(level, timeout_us); }
+    void delay_us(std::uint32_t us) override { dpdm::delay_us(us); }
+    std::uint32_t now_us() override { return systick::micros(); }
+};
+constinit HsHw g_hs_pins;
+constinit ufcs::HsRun g_hs{g_hs_pins};
+
+void log_hs(const ufcs::HsAttempt& a) {
+    const ufcs::Handshake& t = a.t;
+    K2LOG("[UFCS] hs t=%u pre=%d rise=%d,%d fall=%d,%d fin=%d us rel=%d class=%s ok=%d\n", u(systick::millis()), a.pre ? 1 : 0,
+          t.rise_us[0], t.rise_us[1], t.fall_us[0], t.fall_us[1], t.final_us, a.release_late_us, ufcs::name(ufcs::classify(t)),
+          a.ok ? 1 : 0);
 }
 
 std::uint32_t g_vooc_miss;   // consecutive vooc_rx calls without a frame
@@ -199,21 +166,8 @@ std::uint32_t g_vooc_miss;   // consecutive vooc_rx calls without a frame
 // the probe read it; ufcs_set() refuses changes while a probe runs, so a probe sees one fixed tuner.
 ufcs::Tuner g_tuner;
 
-// Handshake, then hand D+/D- to USART2 with the tuner's line settings. Shared by the engine's UFCS
-// open and the probe. `hs` receives the handshake timings.
-bool ufcs_session_open(ufcs::Handshake& hs) {
-    // Up to 3 tries (retry within 0..10 ms, at most 3 attempts, then D+/D- HiZ).
-    bool up = false;
-    for (int attempt = 0; attempt < 3 && !up; attempt++) {
-        if (attempt) dpdm::delay_us(5'000);
-        up = ufcs_handshake(hs);
-    }
-    if (!up) {
-        dpdm::set_dp(fc::Drive::HiZ);
-        dpdm::set_dm(fc::Drive::HiZ);
-        K2LOG("[FC] ufcs handshake: no answer\n");
-        return false;
-    }
+// Hand D+/D- to USART2 with the tuner's line settings once the handshake is up. Shared by the engine's UFCS open and the probe.
+bool ufcs_claim() {
     dpdm::set_dp(fc::Drive::HiZ);   // hand D+/D- to PA3/PA2 (USART2)
     dpdm::set_dm(fc::Drive::HiZ);
     if (!uart2::claim({g_tuner.baud, g_tuner.stop_bits})) return false;
@@ -226,6 +180,24 @@ bool ufcs_session_open(ufcs::Handshake& hs) {
     K2LOG("[UFCS] open t=%u uart up, %u 8N%u, TX=D- RX=D+, dm=%u dp=%u, first frame next\n", u(systick::millis()),
           u(g_tuner.baud), u(g_tuner.stop_bits), u(g_tuner.dm), u(g_tuner.dp));
     return true;
+}
+
+// One handshake step (begin: a new handshake), its attempt logged when one ended; Up only once the UART is claimed.
+ufcs::HsStep ufcs_open_step(bool begin) {
+    if (begin) g_hs.begin();
+    const ufcs::HsStep s = g_hs.step();
+    if (g_hs.take_attempt()) log_hs(g_hs.last());
+    if (s == ufcs::HsStep::Failed) K2LOG("[FC] ufcs handshake: no answer\n");
+    if (s != ufcs::HsStep::Up) return s;
+    return ufcs_claim() ? ufcs::HsStep::Up : ufcs::HsStep::Failed;
+}
+
+// The probe's open (a lab tool, run from the shell): the same steps back to back. `hs` receives the last attempt's timings.
+bool ufcs_session_open(ufcs::Handshake& hs) {
+    ufcs::HsStep s = ufcs_open_step(true);
+    while (s == ufcs::HsStep::Pending) s = ufcs_open_step(false);
+    hs = g_hs.last().t;
+    return s == ufcs::HsStep::Up;
 }
 
 // The module's state (the engine, the scanner and the prober are placement-free objects of their own below). The PD exit
@@ -315,12 +287,10 @@ struct HwEnv final : fc::Env {
         }
         return f;
     }
-    bool ufcs_open() override {
-        ufcs::Handshake hs;
-        return ufcs_session_open(hs);
-    }
+    ufcs::HsStep ufcs_open_step(bool begin) override { return fctrig::ufcs_open_step(begin); }
+    void ufcs_open_cancel() override { g_hs.cancel(); }
     // VIVO: release PB1/PB2, set PA7/PB0 to analog input and
-    // init USART2; no D+/D- handshake. Same hand-over as ufcs_open() without the handshake.
+    // init USART2; no D+/D- handshake. The hand-over of ufcs_claim() without the tuner.
     bool vivo_open() override {
         dpdm::set_dp(fc::Drive::HiZ);
         dpdm::set_dm(fc::Drive::HiZ);
@@ -635,6 +605,8 @@ void stop() {
     g_engine.stop();
     K2LOG("[FC] stop: reset to 5V\n");
 }
+
+bool ufcs_opening() { return g_hs.running(); }
 
 void poll() {
     dpdm::poll();

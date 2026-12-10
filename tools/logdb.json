@@ -975,6 +975,9 @@
   "978": "[EMK] scan: gave up, the chip stayed busy %u ms after 0x%08X took it\n",
   "979": "[EMK] scan: restart %u of %u after 0x%08X\n",
   "980": "[EMK] pull-down probe: ended early, chip taken by 0x%08X\n",
-  "981": "[PDSPEC] hold APDO %u %u mV: spread %d mV in %u ms\n"
+  "981": "[PDSPEC] hold APDO %u %u mV: spread %d mV in %u ms\n",
+  "982": "[CT] port restart: VBUS back %dmV, next handshake after the attach settle\n",
+  "983": "[UFCS] hs t=%u pre=%d rise=%d,%d fall=%d,%d fin=%d us rel=%d class=%s ok=%d\n",
+  "984": "[CT] cut retry row=%u no reply after %u: skip\n"
  }
 }

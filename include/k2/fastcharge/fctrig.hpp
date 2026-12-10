@@ -48,6 +48,9 @@ bool svooc_running();
 // A UFCS session is leaving (Exit_UFCS_Mode sent, its ACK awaited, 200 ms at most): the state is Idle already, but the UART
 // still holds D+/D-. Line users that wait for dpdm::reset_busy() wait for this too.
 bool ufcs_exiting();
+// A UFCS handshake is running (k2/fastcharge/ufcs_hs.hpp: the engine's open, stepped across main-loop passes): the flash writers and
+// the low clock wait for it, so the 4th signal's D- release stays on time.
+bool ufcs_opening();
 
 // Call every main-loop iteration: runs the engine and the dpdm reset hold; logs state changes
 // as "[FC] ...".
