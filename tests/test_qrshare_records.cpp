@@ -304,7 +304,7 @@ static void test_pdspec() {
     CHECK(!wr.empty() && wr.size() <= qs::kMaxRecord);
     specsec::ToolResult wb;
     CHECK(pdspec_unpack(wr, wb) && wb.same(worst));
-    // What the Share view can hold is the share buffer (one code's 659 B, ShareRecord::kBuffer): a run of every cell measured at the
+    // What one link code holds (659 B; a two-part link holds 1200): a run of every cell measured at the
     // widths the grid really has (values, limits and counts of two bytes) fits it; the all-wide synthetic worst above (827 B) does not.
     // A limit the check's kind does not judge stays 0 (a Max check has no low limit, a Min check no high one), as cell_of() leaves it.
     specsec::ToolResult dense = worst;

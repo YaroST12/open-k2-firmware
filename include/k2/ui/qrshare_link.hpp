@@ -72,6 +72,29 @@ static_assert(records::kMaxCard <= kMaxRecord && records::kMaxPdCaps <= kMaxReco
                   records::kMaxEmarker <= kMaxRecord,
               "a card, the cable (as held, v1 with every quirk row), the source caps and the identity always have a link form");
 
+// A record past one code goes out as a two-part link (docs/QR_SHARE.md "Two-part link"): each part is a link of its own,
+//   <kBase><version><kind><i><n>.<base64url of: id u32 LE | the part's slice>
+// i = 1..n, n = 2; id = CRC-32 (qrshare::crc32) of the whole record as carried, which names the run and checks the join. Slices
+// are equal, as in the K2 data frame: S = ceil(len / n), part i carries [(i-1)*S, min(i*S, len)). The digits after the kind break
+// the one-code form's "<version><kind>." on purpose, so a reader that does not know parts refuses one instead of reading half a
+// record. Each part stays QR version 20 or less: its "1 of 2" caption fits under the code there (not at 21, qrview caption_fits).
+inline constexpr unsigned kMaxLinkParts = 2;
+inline constexpr std::size_t kPartHead = kHead + 2;                                // the one-code head + "<i><n>"
+inline constexpr std::size_t kPartId = 4;                                          // the record's CRC-32
+inline constexpr int kPartMaxVersion = 20;                                         // the caption still fits under the code
+inline constexpr std::size_t kPartQrBytes = 858;                                   // version 20, level L, byte mode (ui_qrtest kByteL)
+constexpr std::size_t max_part_slice_for(std::size_t qr_bytes) {                   // the most slice bytes whose part link fits
+    std::size_t n = 0;
+    while (kPartHead + b64_len(kPartId + n + 1) <= qr_bytes) n++;
+    return n;
+}
+inline constexpr std::size_t kMaxPartSlice = max_part_slice_for(kPartQrBytes);    // 600
+inline constexpr std::size_t kMaxPartsRecord = kMaxPartSlice * kMaxLinkParts;      // 1200: the largest record a two-part link carries
+inline constexpr std::size_t kMaxPartText = kPartHead + b64_len(kPartId + kMaxPartSlice);
+static_assert(kMaxPartText <= kPartQrBytes, "a part link stays a version 20 code");
+static_assert(kMaxPartText <= kMaxText, "a part link fits every buffer a one-code link fits");
+static_assert(kMaxPartsRecord > kMaxRecord, "two parts carry more than one code");
+
 // True for the record types that have a link form: the card, the cable, the source caps, the identity, the boot info, the PD Spec run.
 bool supported(Type type);
 // True for every kind letter a link can carry, 't' included.
@@ -100,6 +123,14 @@ std::size_t base64url_encode(std::span<const std::uint8_t> in, std::span<char> o
 std::size_t encode(Type type, std::span<const std::uint8_t> record, bool packed, std::span<char> out, bool allow_v2 = true);
 // The link of an already v2-packed record (records::pack_v2): version '2', the plain kind letter, the record as it is.
 std::size_t encode_v2(Type type, std::span<const std::uint8_t> v2record, std::span<char> out);
+// The link codes a record of `len` bytes (as the Share view holds it) takes: 1 when it fits one code (fits()), 2 when it fits a
+// two-part link (kMaxPartsRecord), 0 for none.
+unsigned link_parts(Type type, std::size_t len);
+// Part `index` (0 based) of the two-part link of `record` into `out`, NUL terminated: version '2' when `v2` (the record is already a
+// schema v2 record), else '1' with the kind letter of `packed`. Returns the length, or 0 when the record has no two-part form, the
+// index is out of range or `out` is too small (kMaxPartText + 1 characters always suffice).
+std::size_t encode_part(Type type, std::span<const std::uint8_t> record, bool packed, bool v2, unsigned index, std::span<char> out);
+
 // The link of a kind letter directly: 't' is the plain ASCII text record at version '1' (never packed); the other letters name a
 // frame type (upper case = its LZ4 block) and go through encode().
 std::size_t encode_kind(char kind, std::span<const std::uint8_t> record, std::span<char> out);

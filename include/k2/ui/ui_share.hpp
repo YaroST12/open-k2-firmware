@@ -17,6 +17,10 @@
 // link text is built at paint time in the scratch arena. The encoder workspace is not kept: each paint takes the scratch arena,
 // encodes the part, draws it and gives the arena back, so the view costs only the record buffer in RAM.
 //
+// A record past one link code (a dense PD Spec run, up to qrshare::link::kMaxPartsRecord) opens as a two-part link: two codes,
+// each a whole link with its part number, captioned "Scan 1 of 2: ..." / "Scan 2 of 2: ..."; [+] / [-] page them (no cycling:
+// the phone leaves the camera to open each), OK still switches to the K2 data frames. The results page gathers the two.
+//
 // The code is shown FULL SCREEN and centred, the smallest QR version that holds the text, at the module size and quiet zone
 // the look policy gives that version (qrview.hpp look_for: 3 px up to version 13, 2 px from 14 to 21, versions 22 to 24 only
 // for the wide camera). The page owns the whole panel, button strip included (hides_strip). The caption goes in the margin
@@ -45,9 +49,11 @@ namespace k2 {
 // so it lives in Ui, not in the page: the one resident piece of the share feature.
 class ShareRecord {
 public:
-    // The record buffer: the largest record any opener builds (a saved cable with its quirk rows, two parts) or packs (a Deep card
-    // with its block, schema v2: one code).
-    static constexpr std::size_t kBuffer = std::max(qrshare::records::kMaxEmarker, qrshare::records::kMaxCardDeepV2);
+    // The record buffer: the largest record any opener builds (a saved cable with its quirk rows, two parts), packs (a Deep card
+    // with its block, schema v2: one code) or shows as a two-part link (a dense PD Spec run, qrshare_link kMaxPartsRecord).
+    static constexpr std::size_t kBuffer =
+        std::max({qrshare::records::kMaxEmarker, qrshare::records::kMaxCardDeepV2, qrshare::link::kMaxPartsRecord});
+    static_assert(kBuffer <= qrshare::kMaxRecord, "every record the buffer holds has its K2 data frames");
     static constexpr std::size_t kTitleMax = 24;
 
     std::span<std::uint8_t> buffer() { return rec_; }
@@ -64,7 +70,9 @@ public:
     bool v2() const { return v2_; }                    // record() is the schema v2 (bit-packed) form, not the v1 record
     std::span<const std::uint8_t> record() const { return {rec_.data(), len_}; }
     std::string_view title() const { return {title_buf_.data(), title_len_}; }
-    unsigned parts() const { return parts_; }
+    unsigned parts() const { return parts_; }   // its K2 data frames
+    // Its link codes: 1 (one code), 2 (a two-part link) or 0 (no link form: the K2 data frames only).
+    unsigned link_parts() const { return parts_ != 0 ? qrshare::link::link_parts(type_, len_) : 0; }
 
 private:
     std::size_t len_ K2_BSS_INIT(0);
@@ -94,6 +102,7 @@ public:
     static constexpr std::string_view kBusyText = "Preparing code...";   // k2-plain: tests read its size
     static constexpr std::string_view kWideHint = "Use the wide camera";   // k2-plain: string_view hint   // a code the main camera does not read (version 22 and up)
     static constexpr std::string_view hint_for(const qrview::Look& l) { return l.wide ? kWideHint : std::string_view{}; }
+    static constexpr std::string_view kScanPrefix = "Scan: ";   // k2-plain: every link caption starts with it
     // Under the link form's code: what the phone will show. At most 37 characters (a 224 px line of 6 px cells).
     static constexpr std::string_view link_caption(qrshare::Type t) {
         switch (t) {
@@ -123,6 +132,8 @@ public:
     std::span<const std::uint8_t> record() const { return r_.record(); }
     std::string_view title() const { return r_.title(); }
     unsigned parts() const { return r_.parts(); }
+    unsigned link_parts() const { return r_.link_parts(); }
+    unsigned codes() const { return link_ ? link_parts() : parts(); }   // the codes of the form on show; index() picks one
     unsigned index() const { return index_; }
     bool cycling() const { return cycling_; }
     bool link() const { return link_; }                // the code on show is the web link (a card's default), not the K2 data frame
@@ -143,11 +154,12 @@ public:
     // The record has a link form (a supported type whose record, v2-packed or packed or as built, fits one code): OK switches
     // link and data frame. The card and the cable always have one now (schema v2 shrinks them under the limit, the 8-row
     // quirk cable included); only the log never does.
-    bool has_link_form() const { return parts() != 0 && qrshare::link::fits(type(), record().size()); }
+    bool has_link_form() const { return link_parts() != 0; }
 private:
     void show(unsigned index, uint32_t now_ms);        // pick a part; the next update encodes and draws it
     void paint(bool clear);
     void paint_info();                                 // the text view: what the code is, the camera hint, the keys
+    const char *caption(char (&text)[qrview::kCells + 1], std::string_view shown) const;   // the code's name line, part included
     void wipe();                                       // the whole panel white (in an erase pass: the background)
 
     ShareRecord &r_;
@@ -169,5 +181,10 @@ private:
     std::uint16_t code_key_ = 0;
     std::uint8_t code_n_ = 0;
 };
+
+// A two-part link's codes are at most version 20, where the "Scan 1 of 2: ..." caption still fits under the box.
+static_assert(qrview::caption_fits(qrview::box_of(qrshare::link::kPartMaxVersion, qrview::look_for(qrshare::link::kPartMaxVersion)),
+                                   SharePage::kTextH),
+              "a part link's caption fits under its code");
 
 }  // namespace k2

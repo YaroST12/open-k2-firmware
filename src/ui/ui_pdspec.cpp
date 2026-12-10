@@ -994,7 +994,8 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     const specsec::End end = !cut ? specsec::End::Done : stop == pdspec::Stop::Cancelled ? specsec::End::Cancelled : specsec::End::Fault;
     specsec::ToolMeta m = meta();
     const std::uint8_t why = cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0};
-    // version 7 (cells by id and the matrix, no provenance; without the matrix when that alone overflows); else version 3
+    // version 7 (cells by id and the matrix, no provenance) up to the share buffer (a two-part link's 1200 B; the Share view shows one
+    // code when it fits one); without the matrix when that alone overflows; else version 3
     if (const std::size_t n = specsec::rec_from_engine(*engine_, end, why, engine_->release_unconfirmed(), m, {}, out)) return n;
     m.ver = 3;   // the record form with the true fail counts (the card's wire has them too)
     return qrshare::records::pdspec(m, end, why, engine_->release_unconfirmed(), specsec::kToolCells, engine_cell, &*engine_, out, engine_fails);

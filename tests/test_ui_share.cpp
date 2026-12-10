@@ -1153,6 +1153,169 @@ static void test_multipart_link_vs_data_caption(uint8_t rotation) {
     g_stub = old;
 }
 
+// ---- the two-part link --------------------------------------------------------------------------------------------------------
+
+// The record of a row of tests/fixtures/qrlink_parts.tsv (test_qrshare_link writes it from the firmware's encoder): a real version
+// 7 PD Spec record past one code. Empty when the file is missing.
+static std::vector<std::uint8_t> parts_fixture(const char* name, bool& packed) {
+    std::vector<std::uint8_t> out;
+    FILE* f = std::fopen("tests/fixtures/qrlink_parts.tsv", "r");
+    if (!f) return out;
+    static char line[8192];
+    while (std::fgets(line, sizeof line, f)) {
+        const std::size_t nl = std::strlen(name);
+        if (std::strncmp(line, name, nl) != 0 || line[nl] != '\t') continue;
+        packed = line[nl + 1] == '1';
+        for (const char* h = line + nl + 3; h[0] && h[1] && h[0] != '\t'; h += 2) {
+            char b[3] = {h[0], h[1], 0};
+            out.push_back(std::uint8_t(std::strtoul(b, nullptr, 16)));
+        }
+    }
+    std::fclose(f);
+    return out;
+}
+
+// A part link on the panel -> its index, the record id and its slice appended to `joined`; -1 when it is not a part link.
+static int read_part(const Ui& ui, std::uint32_t& id, std::vector<std::uint8_t>& joined, char& kind) {
+    const std::string t = read_panel(ui);
+    std::string_view s = t;
+    if (s.substr(0, lk::kBase.size()) != lk::kBase) return -1;
+    s.remove_prefix(lk::kBase.size());
+    if (s.size() < 5 || s[0] != lk::kVersion || s[3] != '2' || s[4] != '.') return -1;
+    kind = s[1];
+    const int index = s[2] - '1';
+    s.remove_prefix(5);
+    std::vector<std::uint8_t> raw;
+    unsigned acc = 0, bits = 0;
+    for (const char c : s) {
+        const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        const char* p = std::strchr(a, c);
+        if (c == 0 || !p) return -1;
+        acc = acc << 6 | unsigned(p - a);
+        bits += 6;
+        if (bits >= 8) { bits -= 8; raw.push_back(std::uint8_t(acc >> bits)); acc &= (1u << bits) - 1; }
+    }
+    if (raw.size() <= 4) return -1;
+    id = raw[0] | raw[1] << 8 | raw[2] << 16 | std::uint32_t(raw[3]) << 24;
+    joined.insert(joined.end(), raw.begin() + 4, raw.end());
+    return index;
+}
+
+// A PD Spec run past one code opens as a two-part link: part 1 first, "Scan 1 of 2: PD Spec results" under it, +/- page the two
+// parts (no cycling), both read back to the record, each code version 20 or less with its caption; OK still gives the K2 data
+// frames. Every rotation; the screens of rotation 0 are dumped (K2_DUMP) for the renders.
+static void test_two_part_link(uint8_t rotation) {
+    g_stub = {};
+    static Ui ui;
+    ui.init(1000);
+    ui.set_rotation(rotation, 1000);
+    ui.tick(1100);
+    auto settle = [](Ui& u, uint32_t t) { while (u.painting()) u.tick(t += 2); };
+    for (const char* name : {"pdspec_future", "pdspec_wide"}) {
+        bool packed = false;
+        const std::vector<std::uint8_t> rec = parts_fixture(name, packed);
+        CHECK(rec.size() > lk::kMaxRecord && rec.size() <= lk::kMaxPartsRecord);
+        if (rec.empty()) return;
+        // the packed fixture is what the Share view makes of the raw record: hand it the raw one
+        std::vector<std::uint8_t> raw = rec;
+        if (packed) {
+            raw.assign(2048, 0);
+            const std::size_t n = lz::decompress(rec, raw);
+            CHECK(n != lz::kError);
+            raw.resize(n == lz::kError ? 0 : n);
+        }
+        CHECK(raw.size() <= ShareRecord::kBuffer);
+        std::copy(raw.begin(), raw.end(), ui.share_buffer().begin());
+        const bool dump = rotation == 0 && !packed;
+        CHECK(ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", raw.size(), 2000));
+        settle(ui, 2000);
+        CHECK_EQ(int(ui.share().packed()), int(packed));
+        CHECK(ui.share().record().size() == rec.size() && std::equal(rec.begin(), rec.end(), ui.share().record().begin()));
+        CHECK(ui.share().has_link_form());
+        CHECK(ui.share().link());
+        CHECK_EQ(int(ui.share().link_parts()), 2);
+        CHECK_EQ(int(ui.share().codes()), 2);
+        CHECK_EQ(int(ui.share().parts()), int((rec.size() + qs::kPartPayload - 1) / qs::kPartPayload));
+        CHECK(!ui.share().cycling());
+        CHECK_STR(label(ui, Button::Ok).c_str(), "K2 data");
+        CHECK_STR(label(ui, Button::Minus).c_str(), "Prev");
+        CHECK_STR(label(ui, Button::Plus).c_str(), "Next");
+
+        std::uint32_t id0 = 0, id1 = 0;
+        std::vector<std::uint8_t> joined;
+        char kind = 0;
+        CHECK_EQ(read_part(ui, id0, joined, kind), 0);
+        CHECK_EQ(int(kind), int(packed ? 'S' : 's'));
+        CHECK(ui.share().version() >= 1 && ui.share().version() <= lk::kPartMaxVersion);
+        CHECK(ui.share().caption_shown());
+        check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan 1 of 2: PD Spec results");
+        if (dump) dump_panel("k2_share_pdspec_part1");
+        std::printf("  %s r%u: part 1 QR version %d, %d px, box %d\n", name, unsigned(rotation), ui.share().version(), ui.share().plan().px,
+                    ui.share().plan().box);
+
+        const unsigned paints = ui.share().paints();
+        for (uint32_t t = 2100; t < 8000; t += 100) ui.tick(t);   // a link part never cycles: the phone leaves the camera to open it
+        CHECK_EQ(int(ui.share().index()), 0);
+        CHECK_EQ(int(ui.share().paints()), int(paints));
+
+        ui.on_button(Button::Plus, ButtonEvent::Short, 8100);
+        settle(ui, 8100);
+        CHECK_EQ(int(ui.share().index()), 1);
+        CHECK_EQ(read_part(ui, id1, joined, kind), 1);
+        CHECK(ui.share().version() >= 1 && ui.share().version() <= lk::kPartMaxVersion);
+        CHECK(ui.share().caption_shown());
+        check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan 2 of 2: PD Spec results");
+        if (dump) dump_panel("k2_share_pdspec_part2");
+        std::printf("  %s r%u: part 2 QR version %d, %d px, box %d\n", name, unsigned(rotation), ui.share().version(), ui.share().plan().px,
+                    ui.share().plan().box);
+        CHECK_EQ(id0, id1);
+        CHECK_EQ(id0, qs::crc32(rec));
+        CHECK(joined == rec);
+
+        ui.on_button(Button::Ok, ButtonEvent::Long, 8200);   // the text view names the part and the keys
+        CHECK(ui.share().info());
+        check_panel_line(16, "PD Spec");
+        check_panel_line(16 + qrview::kLineH + 4, "Scan 2 of 2: PD Spec results");
+        check_panel_line(240 - 3 * (qrview::kLineH + 4), "+ or -: the other part");
+        if (dump) dump_panel("k2_share_pdspec_part_info");
+        ui.on_button(Button::Ok, ButtonEvent::Long, 8300);
+        CHECK(!ui.share().info());
+        ui.on_button(Button::Minus, ButtonEvent::Short, 8400);
+        settle(ui, 8400);
+        CHECK_EQ(int(ui.share().index()), 0);
+        ui.on_button(Button::Minus, ButtonEvent::Short, 8500);   // wraps, as the frames do
+        settle(ui, 8500);
+        CHECK_EQ(int(ui.share().index()), 1);
+
+        ui.on_button(Button::Ok, ButtonEvent::Short, 8600);   // the K2 data frames: the same record
+        settle(ui, 8600);
+        CHECK(!ui.share().link());
+        CHECK_EQ(int(ui.share().index()), 0);
+        CHECK_EQ(int(ui.share().codes()), int(ui.share().parts()));
+        if (dump) dump_panel("k2_share_pdspec_part_data");
+        std::array<std::uint8_t, qs::kMaxRecord> got{};
+        qs::Type type = qs::Type::Log;
+        CHECK_EQ(int(read_record(ui, got, type)), int(raw.size()));
+        CHECK(type == qs::Type::PdSpec && std::equal(raw.begin(), raw.end(), got.begin()));
+        ui.on_button(Button::Back, ButtonEvent::Short, 30000);
+        CHECK_EQ(int(ui.menu_depth()), 0);
+    }
+    // The most two parts carry (incompressible, 1200 B): two version 20 codes, each with its caption. One byte more is past the
+    // share buffer, so no opener can build it.
+    fill_record(ui, lk::kMaxPartsRecord);
+    CHECK(ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", lk::kMaxPartsRecord, 40000));
+    CHECK_EQ(int(ui.share().link_parts()), 2);
+    for (unsigned i = 0; i < 2; i++) {
+        if (i) ui.on_button(Button::Plus, ButtonEvent::Short, 40050);
+        settle(ui, 40000 + 100 * i);
+        CHECK_EQ(ui.share().version(), lk::kPartMaxVersion);
+        CHECK(ui.share().caption_shown());
+        if (rotation == 0) std::printf("  1200 B part %u: QR version %d, box %d\n", i + 1, ui.share().version(), ui.share().plan().box);
+    }
+    ui.on_button(Button::Back, ButtonEvent::Short, 40100);
+    CHECK(!ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", lk::kMaxPartsRecord + 1, 40200));   // past the buffer
+}
+
 int main() {
     for (uint8_t r = 0; r < 4; r++) test_full_screen_centred(r);
     test_look_constants();
@@ -1170,5 +1333,6 @@ int main() {
     test_charger_results_opener();
     test_log_opener();
     for (uint8_t r = 0; r < 4; r++) test_multipart_link_vs_data_caption(r);
+    for (uint8_t r = 0; r < 4; r++) test_two_part_link(r);
     return test_report("test_ui_share");
 }
