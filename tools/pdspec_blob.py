@@ -49,7 +49,7 @@ STATES = ["idle", "running", "finished"]          # PdSpecSession::State (the st
 # run families' names where there is one (FAM_BITS). The caps cells stay one group here; caps_families splits their findings by the
 # rule's first revision (one family per PD revision, the PDO order apart).
 CAPS_FAMS = [("r20", "Caps R2.0"), ("r30", "Caps R3.0"), ("r31", "Caps R3.1"), ("r32", "Caps R3.2"), ("r33", "Caps R3.3")]
-HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"]
+HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}
 
@@ -1001,7 +1001,8 @@ def fmt_at(k, c, version=2, passes=None):
     if k < keys.index("pps_monotonic") and not shared_prog:
         return f"PDO {c['a']} to {c['b']}"
     prog = (shared_prog or k < keys.index("pps_keepalive") or keys.index("pps_band") <= k <= keys.index("avs_transient")
-            or keys.index("pps_track") <= k <= keys.index("avs_track") or keys.index("eavs_monotonic") <= k <= keys.index("eavs_track"))
+            or keys.index("pps_track") <= k <= keys.index("avs_track") or keys.index("eavs_monotonic") <= k <= keys.index("eavs_track")
+            or keys.index("pps_stable") <= k <= keys.index("eavs_stable"))
     if prog and version == 1:
         return f"APDO {c['a']}, point {c['b']}"
     if prog:

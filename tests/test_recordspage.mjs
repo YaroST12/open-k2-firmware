@@ -129,7 +129,7 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   const v = r.view;
   // the revision claim first (no Revision answer: the header claims R3.0), then the caps group split by revision
   assert.deepEqual(v.badges.map((b) => b.label), ["Claims R3.1 (EPR; header says R3.0)", "Caps order", "Caps R2.0", "Caps R3.0", "Caps R3.1", "Caps R3.2", "Caps R3.3"].concat(P.PDSPEC_TOOL_GROUPS.slice(1)));
-  assert.deepEqual(v.badges.map((b) => b.tone), ["fail", "pass", "fail", "pass", "pass", "partial", "pass", "fail", "fail", "fail", "pass", "fail", "skip"]);
+  assert.deepEqual(v.badges.map((b) => b.tone), ["fail", "pass", "fail", "pass", "pass", "partial", "pass", "fail", "fail", "fail", "pass", "fail", "skip", "skip"]);
   assert.equal(v.badges[0].status, "1 of R3.1's rules missed, first: Fixed per PDP: needs ?A");
   assert.match(v.badges[7].status, /^6 pass, 1 fail, 1 skipped\. Worst: Rise time, 7\.0 ms$/);
   // the made-up order fail (no finding bits) reads pass at today's rule tables; "needs #" is an R2.0 rule, a fail at the header's R3.0

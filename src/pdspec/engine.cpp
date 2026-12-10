@@ -568,11 +568,23 @@ bool Engine::judge_time(Check c, const Meas& m, bool exact) {
 void Engine::measure_done(const Snapshot& s, std::uint32_t now) {
     Edges e = captured_ ? env_->capture_edges(from_us_) : Edges{};
     if (fam_ == Family::Pps) {
-        const StepOut o = captured_ && e.accept ? env_->capture_step({e.accept_us, from_mv_, tgt_mv_}) : StepOut{};
+        // The level must hold from the step's own transition limit on (the stable check's steady part).
+        const bool avs = prog().kind == ProgKind::Avs;
+        const auto steady = std::uint32_t(step_limit_ms(avs, pdspec::large_step(avs, std::abs(tgt_mv_ - from_mv_)), epr_pos(tgt_pos_))) * 1000;
+        const StepOut o = captured_ && e.accept ? env_->capture_step({e.accept_us, from_mv_, tgt_mv_, steady}) : StepOut{};
         env_->capture_stop();
         PassRec scratch;
         PassRec* slot = pass_slot();
-        judge_move({tgt_pos_, prog().kind == ProgKind::Avs, cls_, from_mv_, tgt_mv_}, o, e, s, slot ? *slot : scratch);
+        judge_move({tgt_pos_, avs, cls_, from_mv_, tgt_mv_}, o, e, s, slot ? *slot : scratch);
+        if (hold_want_) {
+            hold_want_ = false;
+            if (holds_pass_ < 0xFF) ++holds_pass_;
+            if (holds_ < 0xFFFF) ++holds_;
+            hold_.start();
+            ph_ = Ph::Hold;
+            phase_t_ = now;
+            return;
+        }
         // Not inside the new band by the end of the window (an unloaded fall can be slow): the next move starts once VBUS is there, and
         // its monotonic check has no level to compare with.
         // The contract is already the new level while VBUS still falls from the old one: the guard keeps the old level until Settle
@@ -684,6 +696,7 @@ void Engine::pass_begin(std::uint32_t now) {
     const Prog& p = prog();
     sw_ = make_sweep(p, cls_, full20_);
     have_pend_ = false;
+    holds_pass_ = 0;
     dir_ = 0;
     asked_top_ = false;
     PassRec r;
@@ -746,10 +759,13 @@ void Engine::pass_end(std::uint32_t now) {
 }
 
 // The checks the meter feeds (a busy capture skips them).
-std::array<Check, 6> Engine::prog_checks_meter() const {
-    if (win_epr(prog())) return {Check::EAvsMonotonic, Check::EAvsAccuracy, Check::EAvsBand, Check::EAvsOvershoot, Check::EAvsTransient, Check::EAvsTrack};
-    if (prog().kind == ProgKind::Avs) return {Check::AvsMonotonic, Check::AvsAccuracy, Check::AvsBand, Check::AvsOvershoot, Check::AvsTransient, Check::AvsTrack};
-    return {Check::PpsMonotonic, Check::PpsAccuracy, cls_ == 0 ? Check::PpsSettle : Check::PpsBand, Check::PpsOvershoot, Check::PpsTransient, Check::PpsTrack};
+std::array<Check, 7> Engine::prog_checks_meter() const {
+    if (win_epr(prog()))
+        return {Check::EAvsMonotonic, Check::EAvsAccuracy, Check::EAvsBand, Check::EAvsOvershoot, Check::EAvsTransient, Check::EAvsTrack, Check::EAvsStable};
+    if (prog().kind == ProgKind::Avs)
+        return {Check::AvsMonotonic, Check::AvsAccuracy, Check::AvsBand, Check::AvsOvershoot, Check::AvsTransient, Check::AvsTrack, Check::AvsStable};
+    return {Check::PpsMonotonic, Check::PpsAccuracy, cls_ == 0 ? Check::PpsSettle : Check::PpsBand, Check::PpsOvershoot, Check::PpsTransient,
+            Check::PpsTrack, Check::PpsStable};
 }
 
 void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, const Snapshot& s, PassRec& r) {
@@ -789,22 +805,62 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
     const std::int32_t err = o.final_mv - mv.to_mv;
     if (!pdspec::passes(Kind::Range, m.acc)) bump_sat(r.acc_fails);
     if (std::abs(err) > std::abs(r.worst_err_mv)) r.worst_err_mv = static_cast<std::int16_t>(err);
+    lv_ = {mv, o.final_mv, o.spread_mv, o.spread_known, m.up, m.a, m.b};
+    // A window that spread by more than half the stable limit (but not past it: that is a finding already), or a level that moved the
+    // wrong way: one tail cannot tell a toggling output from a held one (the UGREEN's toggle period is 0.3-1 s, the tail 50 ms), so
+    // watch it longer first.
+    const std::int32_t lim = stable_limit_mv(mv.avs);
+    const bool shaky = o.spread_known && o.spread_mv > lim;
+    const bool wrong = !shaky && prev_valid_ && (m.up ? o.final_mv - prev_mv_ : prev_mv_ - o.final_mv) < -kMonoAllowMv;
+    const bool doubt = !shaky && o.spread_known && o.spread_mv > stable_doubt_mv(mv.avs);
+    if ((wrong || doubt) && holds_pass_ < kHoldsPerPass) {
+        hold_ms_ = wrong ? kHoldLongMs : kHoldMs;
+        hold_want_ = true;
+        return;
+    }
+    judge_level(r, o.spread_mv, o.spread_known);
+}
+
+void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) {
+    const Level& v = lv_;
+    const std::int32_t lim = stable_limit_mv(v.mv.avs);
+    if (spread_known) meas(v.mv.avs ? Check::AvsStable : Check::PpsStable, {spread_mv, 0, 0, lim, v.a, v.b});
+    // An unsteady level has no one value: its own monotonic / track step and the next one's are not judged (the stable check owns the
+    // finding), else the verdict would depend on the phase the tail caught.
+    if (spread_known && spread_mv > lim) {
+        prev_valid_ = false;
+        return;
+    }
     if (prev_valid_) {
-        const std::int32_t delta = m.up ? o.final_mv - prev_mv_ : prev_mv_ - o.final_mv;
-        meas(mv.avs ? Check::AvsMonotonic : Check::PpsMonotonic, {delta, 0, -kMonoAllowMv, 0, m.a, m.b});
+        const std::int32_t delta = v.up ? v.final_mv - prev_mv_ : prev_mv_ - v.final_mv;
+        meas(v.mv.avs ? Check::AvsMonotonic : Check::PpsMonotonic, {delta, 0, -kMonoAllowMv, 0, v.a, v.b});
         if (delta < -kMonoAllowMv) bump_sat(r.mono_fails);
         if (delta < r.min_delta_mv) r.min_delta_mv = static_cast<std::int16_t>(delta);
         // The finding of pd/prog_track.hpp on an upward step (the slams judge the two ends of a window, not a sweep): the first one of
         // a pass only - after a fold every later step sits on the plateau. The value is how far the output fell behind the request.
-        if (m.up && mv.cls < kSlam && !r.track) {
-            const std::int32_t step = std::abs(mv.to_mv - mv.from_mv);
-            const std::int32_t behind = pd::track_behind(mv.from_mv, prev_mv_, mv.to_mv, o.final_mv), limit = pd::track_limit(step);
-            meas(mv.avs ? Check::AvsTrack : Check::PpsTrack, {behind, 0, 0, limit, m.a, m.b});
+        if (v.up && v.mv.cls < kSlam && !r.track) {
+            const std::int32_t step = std::abs(v.mv.to_mv - v.mv.from_mv);
+            const std::int32_t behind = pd::track_behind(v.mv.from_mv, prev_mv_, v.mv.to_mv, v.final_mv), limit = pd::track_limit(step);
+            meas(v.mv.avs ? Check::AvsTrack : Check::PpsTrack, {behind, 0, 0, limit, v.a, v.b});
             if (behind > limit) r.track = 1;
         }
     }
-    prev_mv_ = o.final_mv;
+    prev_mv_ = v.final_mv;
     prev_valid_ = true;
+}
+
+// The hold: VBUS at poll pace until the spread passes the limit (unsteady: done) or the hold's time is over, then the level is judged.
+void Engine::hold_poll(const Snapshot& s, std::uint32_t now) {
+    if (s.vbus_mv >= 0) hold_.feed(s.vbus_mv);
+    const bool shaky = hold_.spread() > stable_limit_mv(lv_.mv.avs);
+    if (!shaky && now - phase_t_ < hold_ms_) return;
+    env_->on_hold(lv_.mv.pos, static_cast<std::uint16_t>(lv_.mv.to_mv), hold_.spread(), now - phase_t_);
+    PassRec scratch;
+    PassRec* slot = pass_slot();
+    prog_meas_ = true;
+    judge_level(slot ? *slot : scratch, std::max(lv_.spread_mv, hold_.spread()), lv_.spread_known || hold_.known());   // the level's worst
+    prog_meas_ = false;
+    prog_next(now);
 }
 
 // Get_PPS_Status (PPS only, never in the keep-alive family): asked through the sink, the answer judged against the no-load
@@ -1168,7 +1224,8 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
         finish(Stop::Overvoltage, now);
         return false;
     }
-    const std::int32_t allowed = (ph_ == Ph::Settle || ph_ == Ph::Goto || ph_ == Ph::Measure || ph_ == Ph::Frozen || ph_ == Ph::LiveBand)
+    const std::int32_t allowed = (ph_ == Ph::Settle || ph_ == Ph::Goto || ph_ == Ph::Measure || ph_ == Ph::Frozen || ph_ == Ph::LiveBand ||
+                                  ph_ == Ph::Hold)
                                      ? allowed_mv_ : top_mv_;
     if (s.vbus_mv > ov_limit_mv(allowed)) {
         if (++ov_polls_ >= kOvPolls) { note_ov(2, s.vbus_mv, ov_limit_mv(allowed)); finish(Stop::Overvoltage, now); return false; }
@@ -1268,6 +1325,7 @@ void Engine::poll(std::uint32_t now) {
             if (env_->capture_frozen() || now - phase_t_ > kFrozenMaxMs) measure_done(s, now);
             return;
         case Ph::LiveBand: live_band(s, now); return;
+        case Ph::Hold: hold_poll(s, now); return;
         case Ph::Status: status_poll(s, now); return;
         case Ph::KaWait: ka_wait(s, now); return;
         case Ph::ResetWatch: reset_watch(s, now); return;

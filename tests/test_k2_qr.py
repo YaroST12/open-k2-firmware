@@ -685,7 +685,7 @@ class Fields(unittest.TestCase):
         self.assertEqual((r["version"], r["end"], r["unconfirmed"]), (2, "done", False))
         m = r["meta"]
         self.assertEqual((m["cable"], m["cable_ma"], m["cable_mv"], m["revision_text"], m["notes"]), (4, 5000, 50000, "3.2", 2))
-        self.assertEqual(len(r["checks"]), 48)
+        self.assertEqual(len(r["checks"]), 51)   # a 48-cell record: the stable cells read pending
         # the made-up word cells (order, caps) read at the rule tables with no revision answer (the order cell's b 0), as the K2 does: the
         # header claims R3.0, so the fixed set's "needs #" (R2.0) fails; its "no # fixed" stays a note (a run from before the claim)
         self.assertEqual(r["tally"], {"pass": 24, "fail": 7, "skip": 15, "unverified": 1, "pending": 1})
@@ -697,7 +697,7 @@ class Fields(unittest.TestCase):
         self.assertGreater(by["rise_time"]["penalty"], 0)
         self.assertEqual(by["overshoot"]["text"], "not seen")   # an unseen value reads as such, not as a number
         g = {x["group"]: x for x in r["groups"]}
-        self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"])
+        self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"])
         self.assertEqual((g["Caps"]["unverified"], g["Fixed steps"]["fail"], g["EPR AVS walk"]["skip"]), (1, 1, 7))
         self.assertEqual(g["Fixed steps"]["worst"]["label"], "Rise time")
         self.assertEqual(sum(x["penalty"] for x in g.values()), sum(c["penalty"] for c in r["checks"]))
@@ -725,8 +725,8 @@ class Fields(unittest.TestCase):
         self.assertEqual((r["version"], r["end"]), (1, "done"))
         self.assertEqual(r["meta"]["cable_text"], "unset")
         self.assertEqual(r["meta"]["revision_text"], "not heard")
-        self.assertEqual(len(r["checks"]), 48)
-        self.assertEqual([c["verdict"] for c in r["checks"][41:]], ["pending"] * 7)
+        self.assertEqual(len(r["checks"]), 51)
+        self.assertEqual([c["verdict"] for c in r["checks"][41:]], ["pending"] * 10)
         self.assertEqual(r["tally"]["fail"], 6)   # PPS per PDP "needs #" (R3.0) with no revision answer: a note
 
     def test_pdspec_bad_records_are_refused(self):

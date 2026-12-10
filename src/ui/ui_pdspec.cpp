@@ -46,8 +46,8 @@ constexpr bool spec_section_matches_engine() {
         bool owned = false;
         for (std::size_t f = 0; f < sc::kFamilies; ++f)
             owned = owned || ((specsec::kFamilyMask >> f & 1u) && sc::owns(static_cast<sc::Family>(f), static_cast<sc::Check>(k)));
-        // The EPR AVS walk is the PD Spec tool's alone (the Deep section's wire is frozen), the same as the caps rules.
-        if (sc::eavs_check(static_cast<sc::Check>(k))) continue;
+        // The EPR AVS walk and the stable checks are the PD Spec tool's alone (the Deep section's wire is frozen), the same as the caps rules.
+        if (sc::eavs_check(static_cast<sc::Check>(k)) || sc::stable_check(static_cast<sc::Check>(k))) continue;
         if (static_cast<sc::Check>(k) == sc::Check::SourceReset || sc::word_check(static_cast<sc::Check>(k))) owned = true;
         if (listed != owned) return false;
     }

@@ -184,9 +184,9 @@ bool cards_has_test(const rc::Card &c) {
     return n.pass || n.partial || n.fail;
 }
 
-void cards_spec_counts(const std::uint8_t *w, unsigned (&n)[3]) {
+void cards_spec_counts(const std::uint8_t *w, std::size_t len, unsigned (&n)[3]) {
     n[0] = n[1] = n[2] = 0;
-    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+    for (std::size_t i = 0, e = specsec::wire_cells(w, len); i < e; ++i) {
         switch (specsec::get_cell(w, i).verdict()) {
         case pdspec::Verdict::Pass: ++n[0]; break;
         case pdspec::Verdict::Fail: ++n[1]; break;
@@ -196,15 +196,15 @@ void cards_spec_counts(const std::uint8_t *w, unsigned (&n)[3]) {
     }
 }
 
-unsigned cards_spec_unverified(const std::uint8_t *w) {
+unsigned cards_spec_unverified(const std::uint8_t *w, std::size_t len) {
     unsigned n = 0;
-    for (std::size_t i = 0; i < specsec::kToolCells; ++i) n += specsec::get_cell(w, i).verdict() == pdspec::Verdict::Unverified;
+    for (std::size_t i = 0, e = specsec::wire_cells(w, len); i < e; ++i) n += specsec::get_cell(w, i).verdict() == pdspec::Verdict::Unverified;
     return n;
 }
 
 // The two list-row icons, T (charger test) then S (PD Spec): grey = that kind never ran on the card, red any fail, amber any
 // caution (a capped test row; a spec check left unverified), else green. Skips alone never make one amber.
-void cards_tail_icons(const rc::Card &c, const std::uint8_t *spec_wire, std::uint8_t (&icon)[2]) {
+void cards_tail_icons(const rc::Card &c, const std::uint8_t *spec_wire, std::size_t spec_len, std::uint8_t (&icon)[2]) {
     icon[0] = icon[1] = std::uint8_t(kit::Verdict::None);
     if (cards_has_test(c)) {
         const tone::Counts n = tone::counts(c);
@@ -212,8 +212,8 @@ void cards_tail_icons(const rc::Card &c, const std::uint8_t *spec_wire, std::uin
     }
     if (spec_wire) {
         unsigned n[3];
-        cards_spec_counts(spec_wire, n);
-        icon[1] = std::uint8_t(n[1] ? kit::Verdict::Fail : cards_spec_unverified(spec_wire) ? kit::Verdict::Partial : kit::Verdict::Pass);
+        cards_spec_counts(spec_wire, spec_len, n);
+        icon[1] = std::uint8_t(n[1] ? kit::Verdict::Fail : cards_spec_unverified(spec_wire, spec_len) ? kit::Verdict::Partial : kit::Verdict::Pass);
     }
 }
 
@@ -1074,7 +1074,7 @@ void CardsPage::row_visit(void *self, std::uint16_t no, const rc::Card *card, st
     if (card) {
         if (r[2] & kRowCard) return;   // a stale copy after the first: get() reads the first one too
         std::uint8_t icon[2];
-        cards_tail_icons(*card, nullptr, icon);
+        cards_tail_icons(*card, nullptr, 0, icon);
         r[0] = icon[0];
         r[2] |= kRowCard;
         if (cards_has_test(*card)) {
@@ -1091,8 +1091,8 @@ void CardsPage::row_visit(void *self, std::uint16_t no, const rc::Card *card, st
         return;
     }
     if (r[2] & kRowSpec) return;
-    // As cards_spec_counts / cards_tail_icons over the record in place: a version 1 record's missing cells read pending.
-    const std::size_t cells = spec.size() >= specsec::kToolWireV2 ? specsec::kToolCells : specsec::kToolCellsV1;
+    // As cards_spec_counts / cards_tail_icons over the record in place: an older record's missing cells read pending.
+    const std::size_t cells = specsec::wire_cells(spec.data(), spec.size());
     unsigned n[3] = {}, unverified = 0;
     for (std::size_t k = 0; k < cells; ++k) {
         switch (specsec::get_cell(spec.data(), k).verdict()) {
@@ -1266,7 +1266,7 @@ void CardsPage::paint_spec() {
     if (!spec_no_ && scratch::held()) { content_sig_ ^= 1u; return; }
     row_ = std::clamp(row_, 0, int(specsec::kToolCells) - 1);
     unsigned n[3] = {};
-    if (spec_no_) cards_spec_counts(spec_w(), n);
+    if (spec_no_) cards_spec_counts(spec_w(), spec_n_, n);
     StrBuf<32> t;
     cards_title_text(cur_, t);
     StrBuf<32> sub;

@@ -131,7 +131,7 @@ bool fill_rc(fs::Fs& f) {
         }
     return s.count() == rc::kMaxCards;
 }
-// PD Spec full runs: kMaxSpecCards cards with a section, the newest kMaxRuns keeping a run file of the longest blob (2766 B, two data
+// PD Spec full runs: kMaxSpecCards cards with a section, the newest kMaxRuns keeping a run file of the longest blob (2826 B, two data
 // blocks), every run saved twice (a re-run writes the new file whole before the old one goes), then seen again (its .pss count).
 // The sections ride the packed /rc.
 bool fill_rc_runs(fs::Fs& f) {
@@ -225,7 +225,7 @@ const Row kRows[] = {
     {"/twin (12 x 129 B)", fill_twin, 4},
     {"/emk (140 x 98 B, packed)", fill_emk, 14},
     {"/rc (64 cards, packed, each with its list sidecar)", fill_rc, 19},
-    {"/rc PD Spec runs (4 x 2766 B + 1 in flight, 8 sections)", fill_rc_runs, 16},
+    {"/rc PD Spec runs (4 x 2826 B + 1 in flight, 8 sections)", fill_rc_runs, 17},
     {"/jr (largest plan)", fill_journal, 7},
 };
 constexpr Row kEmkQuirks{"/emk (64 x 517 B, every quirk block full)", fill_emk_quirks, 34};

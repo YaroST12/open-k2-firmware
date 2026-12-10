@@ -136,7 +136,8 @@ using Bytes = std::vector<std::uint8_t>;
 inline specsec::Cell pdspec_cell_at(const void* ctx, std::size_t i) { return static_cast<const specsec::ToolResult*>(ctx)->cells[i]; }
 
 // Every verdict and shape: skips with reasons, passes (a caps pass with a value is a note), fails with limits and a place, an unseen
-// value, open limit sides, a pending cell; a source with no EPR (its EPR check and the EPR AVS cells skip).
+// value, open limit sides, a pending cell; a source with no EPR (its EPR check and the EPR AVS cells skip). The 1.4 form: 48 cells (the
+// stable cells came after it and read pending).
 inline specsec::ToolResult pdspec_result_v2() {
     namespace sc = k2::pdspec;
     specsec::ToolResult r;
@@ -144,7 +145,8 @@ inline specsec::ToolResult pdspec_result_v2() {
     r.meta = {pdspec::kFamAll, pdspec::kCableEpr, 100, 50, 0x32, 0, 2};
     for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
         specsec::Cell c = specsec::make_cell(sc::Verdict::Pass, sc::Skip::None, 0, std::int16_t(i * 7));
-        if (i >= specsec::kToolCellsV1 || i == 4) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoEpr, 0);   // a source with no EPR
+        if (i >= specsec::kToolCellsV4) c = specsec::Cell{};
+        else if (i >= specsec::kToolCellsV1 || i == 4) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoEpr, 0);   // a source with no EPR
         else if (i % 11 == 3) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::NoSce, 0);
         else if (i % 13 == 5) c = specsec::make_cell(sc::Verdict::Skip, sc::Skip::SelfPowered, 0);
         else if (i == 8) c = specsec::make_cell(sc::Verdict::Pending, sc::Skip::None, 0);
@@ -183,7 +185,7 @@ inline specsec::Cell pdspec_v3_cell_at(const void* ctx, std::size_t i) { return 
 inline std::uint16_t pdspec_v3_fails_at(const void* ctx, std::size_t i) { return static_cast<const PdSpecV3*>(ctx)->fails[i]; }
 inline Bytes pdspec_record_v3(const PdSpecV3& s) {
     Bytes b(qs::records::kMaxPdSpec);
-    b.resize(qs::records::pdspec(s.r.meta, s.r.end, s.r.why, s.r.unconfirmed, specsec::kToolCells, pdspec_v3_cell_at, &s, b, pdspec_v3_fails_at));
+    b.resize(qs::records::pdspec(s.r.meta, s.r.end, s.r.why, s.r.unconfirmed, specsec::kToolCellsV4, pdspec_v3_cell_at, &s, b, pdspec_v3_fails_at));
     return b;
 }
 
@@ -197,10 +199,11 @@ inline specsec::ToolResult pdspec_result_v1() {
     return r;
 }
 
-inline Bytes pdspec_record(const specsec::ToolResult& r) {
+// cells 0: the form of the record's version as it was written (41 cells in ver 1, 48 in the 1.4 records).
+inline Bytes pdspec_record(const specsec::ToolResult& r, std::size_t cells = 0) {
     Bytes b(qs::records::kMaxPdSpec);
-    const std::size_t n = qs::records::pdspec(r.meta, r.end, r.why, r.unconfirmed, r.meta.ver == 1 ? specsec::kToolCellsV1 : specsec::kToolCells,
-                                              pdspec_cell_at, &r, b);
+    if (!cells) cells = r.meta.ver == 1 ? specsec::kToolCellsV1 : specsec::kToolCellsV4;
+    const std::size_t n = qs::records::pdspec(r.meta, r.end, r.why, r.unconfirmed, cells, pdspec_cell_at, &r, b);
     b.resize(n);
     return b;
 }

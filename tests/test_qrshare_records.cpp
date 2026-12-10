@@ -280,21 +280,42 @@ static void test_pdspec() {
     const specsec::ToolResult v1 = qsfx::pdspec_result_v1();
     CHECK_EQ(v1.meta.ver, 1);                                                     // the old record keeps its form: ver 1, 41 cells
     CHECK_EQ(qsfx::pdspec_record(v1)[10], specsec::kToolCellsV1);
-    CHECK_EQ(qsfx::pdspec_record(qsfx::pdspec_result_v2())[10], specsec::kToolCells);
+    CHECK_EQ(qsfx::pdspec_record(qsfx::pdspec_result_v2())[10], specsec::kToolCellsV4);
+    // today's record: every cell, the stable ones measured
+    {
+        specsec::ToolResult now = qsfx::pdspec_result_v2();
+        now.meta.ver = 3;
+        now.cells[specsec::tool_index(k2::pdspec::Check::PpsStable)] = specsec::make_cell(k2::pdspec::Verdict::Fail, k2::pdspec::Skip::None, 3, 10);
+        now.cells[specsec::tool_index(k2::pdspec::Check::PpsStable)].hi = 5;
+        now.cells[specsec::tool_index(k2::pdspec::Check::PpsStable)].n = 40;
+        now.cells[specsec::tool_index(k2::pdspec::Check::AvsStable)] = specsec::make_cell(k2::pdspec::Verdict::Pass, k2::pdspec::Skip::None, 0, 2);
+        now.cells[specsec::tool_index(k2::pdspec::Check::EAvsStable)] = specsec::make_cell(k2::pdspec::Verdict::Skip, k2::pdspec::Skip::NoEpr, 0);
+        const Bytes rn = qsfx::pdspec_record(now, specsec::kToolCells);
+        CHECK_EQ(rn[10], specsec::kToolCells);
+        specsec::ToolResult bn;
+        CHECK(pdspec_unpack(rn, bn) && bn.same(now));
+    }
     // the worst case (every cell measured, every field wide) still fits the parts a share can carry
     specsec::ToolResult worst;
     worst.end = specsec::End::Done;
     worst.meta = {pdspec::kFamAll, pdspec::kCableVendor, 255, 255, 0x33, 255, 2};
     for (auto& c : worst.cells) { c = specsec::make_cell(k2::pdspec::Verdict::Fail, k2::pdspec::Skip::None, 255, std::int16_t(-32768)); c.lo = -32768; c.hi = 32766; c.n = 65535; c.a = c.b = 255; }
-    const Bytes wr = qsfx::pdspec_record(worst);
+    const Bytes wr = qsfx::pdspec_record(worst, specsec::kToolCells);
     CHECK(!wr.empty() && wr.size() <= qs::kMaxRecord);
     specsec::ToolResult wb;
     CHECK(pdspec_unpack(wr, wb) && wb.same(worst));
     // What the Share view can hold is the share buffer (one code's 659 B, ShareRecord::kBuffer): a run of every cell measured at the
     // widths the grid really has (values, limits and counts of two bytes) fits it; the all-wide synthetic worst above (827 B) does not.
+    // A limit the check's kind does not judge stays 0 (a Max check has no low limit, a Min check no high one), as cell_of() leaves it.
     specsec::ToolResult dense = worst;
-    for (auto& c : dense.cells) { c.value = 8000; c.lo = -8000; c.hi = 8000; c.n = 8000; }
-    const Bytes dr = qsfx::pdspec_record(dense);
+    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+        auto& c = dense.cells[i];
+        const auto kind = k2::pdspec::kDefs[static_cast<std::size_t>(specsec::kToolOrder[i])].kind;
+        c.value = 8000; c.n = 8000;
+        c.lo = kind == k2::pdspec::Kind::Max ? 0 : -8000;
+        c.hi = kind == k2::pdspec::Kind::Min ? 0 : 8000;
+    }
+    const Bytes dr = qsfx::pdspec_record(dense, specsec::kToolCells);
     CHECK(!dr.empty() && dr.size() <= qs::records::kMaxCardDeepV2);
     CHECK(wr.size() > qs::records::kMaxCardDeepV2);
     Bytes share(qs::records::kMaxCardDeepV2);

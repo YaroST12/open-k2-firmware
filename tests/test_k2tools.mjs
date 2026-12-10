@@ -345,20 +345,20 @@ test("pdspec: a PSC2 blob decodes to the header, checks, timers, transitions and
 
 test("pdspec: a PSC3 blob carries the families, cable, revision, notes and one summary per group", () => {
   const { blob, n } = makeBlob(3);
-  assert.equal(n, 48);
+  assert.equal(n, 51);
   const r = P.decodePdSpecBlob(blob);
-  assert.deepEqual([r.version, r.checks.length, r.passes.length, r.caps_note, r.full20], [3, 48, 3, "PPS without AVS: allowed before PD R3.3", true]);
+  assert.deepEqual([r.version, r.checks.length, r.passes.length, r.caps_note, r.full20], [3, 51, 3, "PPS without AVS: allowed before PD R3.3", true]);
   assert.deepEqual(r.meta, { families: 0x9FFF, families_text: "all", cable: 4, cable_ma: 5000, cable_mv: 50000, cable_text: "EPR 50V 5A (5 A, 50 V)",
                              revision: 0x32, revision_text: "3.2", notes: 2 });
   assert.deepEqual(r.checks[47].key, "eavs_track");
-  assert.equal(r.groups.length, 7);
-  assert.deepEqual(r.groups.map((g) => g.group), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"]);
+  assert.equal(r.groups.length, 8);
+  assert.deepEqual(r.groups.map((g) => g.group), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]);
   // the fixture marks accept_time (Fixed) a pass, ps_rdy_time (Fixed) a fail, pps_settle (PPS) unverified; the rest skip
   const [caps, fixed, pps] = r.groups;
   assert.deepEqual([caps.pass, caps.fail, caps.skip, caps.notes, caps.worst], [0, 0, 5, 0, null]);
   assert.deepEqual([fixed.pass, fixed.fail, fixed.penalty, fixed.fails_total, fixed.worst.key], [1, 1, 2, 1, "ps_rdy_time"]);
   assert.equal(pps.unverified, 1);
-  assert.equal(r.groups.reduce((s, g) => s + g.pass + g.fail + g.skip + g.unverified, 0), 48);
+  assert.equal(r.groups.reduce((s, g) => s + g.pass + g.fail + g.skip + g.unverified, 0), 51);
   // an EPR AVS check names its APDO move like an AVS one
   assert.equal(P.pdSpecAt({ key: "eavs_band", a: 0x96, b: 106 }, 41, 3, r.passes), "APDO 6 500 mV down to 10.6 V");
   // a mask without bit 15 is an old unit mask: PPS carried AVS, every caps family ran
@@ -404,7 +404,7 @@ test("pdspec: the family, cable and tool tables are the firmware's own", () => {
   assert.deepEqual(P.PDSPEC_TOOL_SIZES, /kToolGroupSize\{([^}]*)\}/.exec(tool)[1].split(",").map(Number));
   // the host's names (the run families' own: FAM_BITS), not the K2's shorter Results labels; one per ToolGroup
   assert.equal(P.PDSPEC_TOOL_GROUPS.length, [...tool.matchAll(/case ToolGroup::\w+:\s*return\s*(?:K2_P\()?"([^"]*)"\)?;/g)].length);
-  assert.deepEqual(P.PDSPEC_TOOL_GROUPS, ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk"]);
+  assert.deepEqual(P.PDSPEC_TOOL_GROUPS, ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]);
 });
 
 test("pdspec: a PSC2 blob saved before the families (the gold fixture) still decodes", () => {
@@ -494,7 +494,7 @@ for (const name of ["pdspec", "pdspec_v1", "pdspec_v3"]) {
     const pick = (c) => ({ key: c.key, verdict: c.verdict, skip: c.skip, n: c.n, fails: c.fails, penalty: c.penalty, worst: c.worst, lo: c.lo, hi: c.hi, a: c.a, b: c.b });
     assert.deepEqual(got.checks.map(pick), want.checks.map(pick));
     assert.deepEqual(got.groups.map((g) => [g.group, g.pass, g.fail, g.skip, g.notes, g.penalty]), want.groups.map((g) => [g.group, g.pass, g.fail, g.skip, g.notes, g.penalty]));
-    assert.equal(got.checks.length, 48);
+    assert.equal(got.checks.length, 51);
   });
 }
 test("pdspec: a ver 3 QR record carries the true fail counts (a check at 624 fails, not 255)", () => {

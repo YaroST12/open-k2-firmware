@@ -28,10 +28,10 @@ void cards_title_text(const report_card::Card &c, StrBuf<32> &out);
 // A card with a PD Spec section (report_card::hw::has_spec): the test part is there when the card holds test results (cards_has_test).
 // List row: two icons (kit::Verdict values, T then S; None = that kind never ran) and the focused row's note "Test 3/6 pass, spec 30/37".
 bool cards_has_test(const report_card::Card &c);
-void cards_spec_counts(const std::uint8_t *wire, unsigned (&n)[3]);   // pass, fail, skip of a section's wire
-unsigned cards_spec_unverified(const std::uint8_t *wire);   // checks left unverified (the amber of the S icon)
+void cards_spec_counts(const std::uint8_t *wire, std::size_t len, unsigned (&n)[3]);   // pass, fail, skip of a section's wire
+unsigned cards_spec_unverified(const std::uint8_t *wire, std::size_t len);   // checks left unverified (the amber of the S icon)
 // `spec_wire` null = the card has no PD Spec section.
-void cards_tail_icons(const report_card::Card &c, const std::uint8_t *spec_wire, std::uint8_t (&icon)[2]);
+void cards_tail_icons(const report_card::Card &c, const std::uint8_t *spec_wire, std::size_t spec_len, std::uint8_t (&icon)[2]);
 void cards_tally_note_text(const report_card::Card &c, const unsigned (*spec)[3], StrBuf<32> &out);   // spec: pass, fail, skip or null
 // The PD SPEC section's seen line (`seen` null: the card keeps no run file): "Seen once", "Seen 3x, last 5m ago" (a repeat this boot,
 // from the uptimes), "Seen 3x, last 2 boots ago" (">99 boots ago" past 99 or on a wrapped counter), "Full run not kept". At most 31 chars.

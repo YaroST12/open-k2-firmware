@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <vector>
 
 #include "k2/chargertest/spec_rows.hpp"
@@ -72,6 +73,13 @@ struct Sim final : Env {
     int pps_small_offset_mv = 0;        // a smaller programmable move tracks this far off its request (the UGREEN lands 5-12 mV low)
     int pps_overshoot_mv = 0;           // a programmable step up overshoots its level by this much for pps_overshoot_ms
     int pps_overshoot_ms = 0;
+    // A level that will not hold still (UGREEN 65W, 2026-12-10): a programmable request in [tog_lo_mv, tog_hi_mv] (reached from above
+    // when tog_from_above) toggles between its level and tog_mv above it, tog_high_ms high in every tog_period_ms of a free-running clock
+    // tog_phase_ms ahead of the run's.
+    int tog_lo_mv = 0, tog_hi_mv = 0, tog_mv = 100, tog_period_ms = 0, tog_high_ms = 0, tog_phase_ms = 0;
+    bool tog_from_above = true;
+    int noise_mv = 0;                   // > 0: every reading (VBUS and the capture) off by a triangular -noise_mv..+noise_mv, from noise_seed
+    std::uint32_t noise_seed = 0;
     int pps_status_ms = 3;              // Get_PPS_Status -> PPS_Status
     int pps_status_mode = 0;            // 0 a clean answer, 1 Not_Supported, 2 silence, 3 OMF set, 4 voltage off by 10 %
     std::uint8_t no_psrdy_pos = 0;      // Accept, then no PS_RDY: the sink Hard Resets after tPSTransition
@@ -90,6 +98,7 @@ struct Sim final : Env {
     std::uint32_t t = 0;
     Snapshot s{};
     std::int32_t v = 5000, vt = 5000;
+    bool tog_on = false;
     int rate = 100;
     std::uint32_t ramp_at = 0;
     enum class Ev { None, Accept, Reject, Wait, PsRdy, Never, Stuck } ev = Ev::None;
@@ -120,6 +129,9 @@ struct Sim final : Env {
     std::span<std::uint8_t> record_pool() override { return pool_; }
     std::vector<std::pair<Check, Meas>> apdo;   // Env::on_apdo: the programmable moves' measurements, as reported
     void on_apdo(Check c, const Meas& x) override { apdo.push_back({c, x}); }
+    struct Hold { std::uint8_t pos; std::uint16_t mv; std::int32_t spread; std::uint32_t ms; };
+    std::vector<Hold> holds;                    // Env::on_hold: the levels the engine watched longer
+    void on_hold(std::uint8_t pos, std::uint16_t mv, std::int32_t spread, std::uint32_t ms) override { holds.push_back({pos, mv, spread, ms}); }
 
     Sim() {
         s.attached = true;
@@ -147,7 +159,14 @@ struct Sim final : Env {
     }
     transcap::View view() const { return {cs, cm}; }
 
+    int noise(std::uint32_t at) const {
+        if (!noise_mv) return 0;
+        std::uint32_t h = (at ^ noise_seed) * 2654435761u;
+        h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+        return int((h & 0xFFFF) % std::uint32_t(noise_mv + 1)) - int((h >> 16) % std::uint32_t(noise_mv + 1));
+    }
     void start_reset() {
+        tog_on = false;
         if (s.pos) old_pos = s.pos;
         s.attached = false;
         s.state = pd::SinkState::Idle;
@@ -192,6 +211,7 @@ struct Sim final : Env {
             vt = level(want) + (p ? pps_offset_mv : 0);
             if (p && pps_fold_from_mv && level(want) >= pps_fold_from_mv) vt = pps_fold_to_mv;
             if (p) vt += std::abs(level(want) - int(s.mv)) > pps_jump_min_mv ? pps_jump_high_mv : pps_small_offset_mv;
+            tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
             if (p && pps_overshoot_mv && vt > v) over_v = vt + pps_overshoot_mv;
@@ -295,9 +315,12 @@ struct Sim final : Env {
             if (s.pos != 1) { pd::Choice ch; ch.pos = 1; if (request(ch) == pd::Err::Ok) releasing = true; }
             else s.epr_mode = false;
         }
-        s.vbus_mv = v;
+        std::int32_t out = v;
+        if (tog_on && v == vt && (t + std::uint32_t(tog_phase_ms)) % std::uint32_t(tog_period_ms) < std::uint32_t(tog_high_ms)) out += tog_mv;
+        if (out > 0) out += noise(t);
+        s.vbus_mv = out;
         s.now_us = t * 1000;
-        const transcap::Sample smp{t * 1000 + 500, std::uint16_t(v), 0, 0};
+        const transcap::Sample smp{t * 1000 + 500, std::uint16_t(std::max<std::int32_t>(out, 0)), 0, 0};
         ring[ring_n++ % ring.size()] = smp;
         if (cap_on && t * 1000 <= cap_end) cs.push_back(smp);
     }
@@ -2423,7 +2446,86 @@ void stamps_lost_without_a_capture() {
 
 }  // namespace
 
+// ---- The stable check (pps_stable / avs_stable / eavs_stable) ----
+
+// The UGREEN 65W's APDO (5-11 V) at 7.92-8.02 V reached from above (2026-12-10): the output toggles between the request and +100 mV,
+// in-step edges seen in every recorded run; the readings carry the INA226's scatter (about +-13 mV a sample).
+void ugreen_toggle(Sim& m, int period, int high, int phase) {
+    m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+    m.tog_lo_mv = 7920; m.tog_hi_mv = 8020;
+    m.tog_period_ms = period; m.tog_high_ms = high; m.tog_phase_ms = phase;
+    m.noise_mv = 13; m.noise_seed = std::uint32_t(phase * 7919 + period);
+}
+
+struct StableRun { Verdict stable, mono; std::int32_t worst; std::uint8_t a, b; std::uint16_t holds, mono_n; std::uint32_t t; };
+template <class F>
+StableRun stable_run(F setup, std::uint16_t families) {
+    Sim m;
+    setup(m);
+    Engine e(m);
+    CHECK_COND(e.start(0, families) == StartResult::Ok);
+    const std::uint32_t t = drive(m, e);
+    check_safe_end(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_EQ(std::size_t(e.holds()), m.holds.size());
+    return {verdict(e, Check::PpsStable), verdict(e, Check::PpsMonotonic), e.agg(Check::PpsStable).worst, e.agg(Check::PpsStable).a,
+            e.agg(Check::PpsStable).b, e.holds(), e.agg(Check::PpsMonotonic).n, t};
+}
+
+void toggling_level_fails_stable_every_phase() {
+    // Every phase, period and duty: the stable check fails, on a level of the toggling window, with the toggle's size; the monotonic
+    // check never sees the toggle (an unsteady level is the stable check's), so it passes every time instead of 2 runs in 7.
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    int runs = 0;
+    for (const int period : {300, 450, 600, 800, 1000})
+        for (const int duty : {30, 50, 70})
+            for (const int phase : {0, 89, 173, 251, 337, 421, 503, 599, 677, 761, 853, 947}) {
+                if (phase >= period) continue;
+                const StableRun r = stable_run([&](Sim& m) { ugreen_toggle(m, period, period * duty / 100, phase); }, fam);
+                ++runs;
+                const bool ok = r.stable == Verdict::Fail && r.worst > stable_limit_mv(false) && r.worst <= 130 && r.b >= 79 && r.b <= 80 && (r.a & 15) == 3 &&
+                                r.mono == Verdict::Pass;
+                CHECK_COND(ok);
+                if (!ok || std::getenv("K2_STABLE"))
+                    std::printf("  toggle %4d ms %2d%% phase %3d: stable %s %d mV at APDO %u %u, monotonic %s n %u, %u holds, %u ms\n", period, duty,
+                                phase, verdict_name(r.stable), int(r.worst), unsigned(r.a & 15), unsigned(r.b), verdict_name(r.mono), unsigned(r.mono_n),
+                                unsigned(r.holds), unsigned(r.t));
+                CHECK_COND(r.holds <= 4 * kHoldsPerPass);
+            }
+    CHECK_COND(runs >= 100);
+}
+
+void steady_sources_pass_stable() {
+    // A clean source with the meter's scatter, and the quirks the walk already knows (landing high, tracking low, an overshoot, a slow
+    // fall, a fold, an offset): each level holds still, so the stable check passes and nothing is looked at longer.
+    const std::uint16_t fam = std::uint16_t(1u << unsigned(Family::Pps));
+    const auto base = [](Sim& m) { m.list({fixed(5000), fixed(9000), pps(5000, 11000)}); m.noise_mv = 13; m.noise_seed = 5; };
+    const StableRun clean = stable_run(base, fam);
+    CHECK_COND(clean.stable == Verdict::Pass && clean.mono == Verdict::Pass);
+    CHECK_EQ(int(clean.holds), 0);
+    CHECK_COND(clean.worst < stable_doubt_mv(false));
+    const std::function<void(Sim&)> quirks[] = {
+        [&](Sim& m) { base(m); m.pps_jump_high_mv = 95; m.pps_small_offset_mv = -10; },
+        [&](Sim& m) { base(m); m.pps_overshoot_mv = 300; m.pps_overshoot_ms = 10; },
+        [&](Sim& m) { base(m); m.fall = 20; },
+        [&](Sim& m) { base(m); m.pps_fold_from_mv = 9000; m.pps_fold_to_mv = 8590; },
+        [&](Sim& m) { base(m); m.pps_offset_mv = 300; m.pps_start_ms = 40; },
+        [&](Sim& m) { base(m); m.tog_lo_mv = 7920; m.tog_hi_mv = 8020; m.tog_period_ms = 600; m.tog_high_ms = 300; m.tog_mv = 20; },   // under the limit
+    };
+    int i = 0;
+    for (const auto& q : quirks) {
+        const StableRun r = stable_run(q, fam);
+        CHECK_COND(r.stable == Verdict::Pass);
+        if (r.stable != Verdict::Pass || std::getenv("K2_STABLE"))
+            std::printf("  quirk %d: stable %s %d mV at APDO %u %u, monotonic %s, %u holds\n", i, verdict_name(r.stable), int(r.worst),
+                        unsigned(r.a & 15), unsigned(r.b), verdict_name(r.mono), unsigned(r.holds));
+        ++i;
+    }
+}
+
 int main() {
+    toggling_level_fails_stable_every_phase();
+    steady_sources_pass_stable();
 #if K2_SPECROWS
     rows_follow_the_aggregates();
     rows_name_the_transition();

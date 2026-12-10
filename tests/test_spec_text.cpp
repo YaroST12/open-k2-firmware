@@ -181,8 +181,8 @@ static void test_view_groups() {
     CHECK_COND(spectext::view_first(5) && spectext::view_group(5) == 1);    // TIMING
     CHECK_COND(spectext::view_first(14) && spectext::view_group(14) == 2);  // RESET
     CHECK_COND(spectext::view_first(22) && spectext::view_group(22) == 3);  // PPS
-    CHECK_COND(spectext::view_first(33) && spectext::view_group(33) == 4);  // AVS
-    CHECK_COND(spectext::view_first(40) && spectext::view_group(40) == 5);  // EPR
+    CHECK_COND(spectext::view_first(34) && spectext::view_group(34) == 4);  // AVS
+    CHECK_COND(spectext::view_first(42) && spectext::view_group(42) == 5);  // EPR
     CHECK_COND(std::string_view(spectext::kCheckGrid[static_cast<std::size_t>(sc::Check::PpsBand)]) == "Band");
     CHECK_COND(std::string_view(spectext::kCheckGrid[static_cast<std::size_t>(sc::Check::PdoOrder)]) == "Order");
 }

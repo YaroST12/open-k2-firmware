@@ -311,10 +311,10 @@ static std::vector<std::uint8_t> fh22_blob() {
 void same_outcome_on_a_real_run() {
     const auto b = fh22_blob();
     CHECK_EQ(b.size(), std::size_t(1626));
-    CHECK_EQ(int(b[13]), int(sc::kChecks));
+    CHECK_EQ(int(b[13]), int(sc::kChecksV48));   // a 1.4.2 run: the stable checks came after it
     const auto agg = [&](const std::vector<std::uint8_t>& v, std::size_t k) { return std::span(v).subspan(sc::kBlobHeader + k * sc::kAggBytes, sc::kAggBytes); };
     const auto i32 = [](std::span<const std::uint8_t> s, std::size_t at) { return std::int32_t(s[at] | s[at + 1] << 8 | s[at + 2] << 16 | std::uint32_t(s[at + 3]) << 24); };
-    for (std::size_t k = 0; k < sc::kChecks; ++k) {
+    for (std::size_t k = 0; k < sc::kChecksV48; ++k) {
         const auto a = agg(b, k);
         CHECK_COND(sc::same_agg(sc::Check(k), a, a));
         const std::int32_t m = sc::same_margin(sc::Check(k), i32(a, 12), i32(a, 16));

@@ -254,7 +254,7 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(report_card::hw::has_spec(c.card_no), true);
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
     const std::size_t blen = report_card::hw::spec_blob(c.card_no, buf);
-    CHECK_EQ(blen, specsec::kToolWireV3 + specsec::kToolProv);   // no long counts; the provenance record (version 4) ends it
+    CHECK_EQ(blen, specsec::kToolWireV5 + specsec::kToolProv);   // no long counts; the provenance record (version 6) ends it
     // The stored section reads back through the decoder the card page, remote and QR use: the run's end, and every check's verdict.
     specsec::ToolResult back{};
     CHECK_COND(specsec::from_wire(buf.data(), blen, back));
@@ -264,13 +264,13 @@ void test_the_result_goes_on_the_card() {
     CHECK_EQ(int(back.meta.families), int(s.engine()->fam_mask()));   // the run's family mask and heard revision ride in the trailer
     CHECK_EQ(int(back.meta.rev), int(s.engine()->heard_rev()));
     std::array<std::uint8_t, specsec::kToolWireBytes> want{};
-    // The cells and counts are the v3 wire; the record follows (the decoded result carries no record: to_wire rebuilds the v3 part).
-    const std::size_t v3 = specsec::kToolWireV3;
+    // The cells and counts are the v5 wire; the record follows (the decoded result carries no record: to_wire rebuilds the v5 part).
+    const std::size_t v3 = specsec::kToolWireV5;
     CHECK_EQ(specsec::wire_from_aggs(want, s.engine()->agg(), specsec::End::Done, 0, s.engine()->release_unconfirmed(), back.meta), v3);
     auto v4 = buf;
-    v4[3 + specsec::kToolCellBytes * specsec::kToolCells] = 3;   // the trailer's version byte: 4 on the card
+    v4[specsec::kToolTrailerAt] = 5;   // the trailer's version byte: 6 on the card
     CHECK_COND(std::equal(want.begin(), want.begin() + std::ptrdiff_t(v3), v4.begin()));
-    CHECK_EQ(int(specsec::wire_version(buf.data(), blen)), 4);
+    CHECK_EQ(int(specsec::wire_version(buf.data(), blen)), 6);
     CHECK_EQ(specsec::wire_prov(buf.data(), blen).size(), specsec::kToolProv);
     std::array<std::uint8_t, specsec::kToolWireBytes> again{};
     CHECK_EQ(specsec::to_wire(back, again), v3);
@@ -466,7 +466,7 @@ void test_the_card_is_the_chargers_and_named() {
     CHECK_EQ(int(ui2.pd_spec().card_no()), int(first_no));
     std::array<std::uint8_t, report_card::kMaxSpecStore> buf{};
     std::size_t blen2 = report_card::hw::spec_blob(first_no, buf);
-    CHECK_EQ(blen2, specsec::kToolWireV3 + specsec::kToolProv);
+    CHECK_EQ(blen2, specsec::kToolWireV5 + specsec::kToolProv);
     specsec::ToolResult back{};
     CHECK_COND(specsec::from_wire(buf.data(), blen2, back));
     CHECK_EQ(int(back.meta.families), int(ui2.pd_spec().engine()->fam_mask()));
@@ -478,7 +478,7 @@ void test_the_card_is_the_chargers_and_named() {
     CHECK_EQ(ui3.pd_spec().engine() == nullptr, true);
     CHECK_EQ(report_card::hw::has_spec(first_no), true);
     blen2 = report_card::hw::spec_blob(first_no, buf);
-    CHECK_EQ(blen2, specsec::kToolWireV3 + specsec::kToolProv);
+    CHECK_EQ(blen2, specsec::kToolWireV5 + specsec::kToolProv);
     CHECK_COND(specsec::from_wire(buf.data(), blen2, back));
     CHECK_EQ(int(back.end), int(specsec::End::Done));
 

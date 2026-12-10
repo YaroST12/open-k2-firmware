@@ -16,8 +16,9 @@
 namespace k2::specsec {
 
 // The groups of the Results page, in the order they are listed (the Results labels of the lab: Caps / Fixed / PPS / AVS / Timeout / Reset,
-// then the EPR AVS walk, which came with the 1.4 record: the first 41 cells keep the old record's order, the new ones follow).
-enum class ToolGroup : std::uint8_t { Caps, Fixed, Pps, Avs, Timeout, Reset, EprAvs, Count };
+// then the EPR AVS walk, which came with the 1.4 record: the first 41 cells keep the old record's order, the new ones follow; then the
+// stable checks of the version 5 record, after the 48 cells of the 1.4 one).
+enum class ToolGroup : std::uint8_t { Caps, Fixed, Pps, Avs, Timeout, Reset, EprAvs, Stable, Count };
 inline constexpr std::size_t kToolGroups = static_cast<std::size_t>(ToolGroup::Count);
 
 inline constexpr std::array kToolOrder{
@@ -35,13 +36,18 @@ inline constexpr std::array kToolOrder{
     C::SourceReset, C::HrSafe0V, C::HrRecover, C::HrTurnOn, C::HrCaps, C::DetachSafe0V, C::Reattach, C::ReattachCaps,
     // EPR AVS: the walk of the EPR AVS window (the 1.4 record).
     C::EAvsMonotonic, C::EAvsAccuracy, C::EAvsBand, C::EAvsPsRdy, C::EAvsOvershoot, C::EAvsTransient, C::EAvsTrack,
+    // Stable: every programmable level held still (the version 5 record).
+    C::PpsStable, C::AvsStable, C::EAvsStable,
 };
 inline constexpr std::size_t kToolCells = kToolOrder.size();
 static_assert(kToolCells == sc::kChecks, "the tool judges every check");
-inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7};
+inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3};
 // The cells of the old record (before the EPR AVS walk): the first ones of kToolOrder.
 inline constexpr std::size_t kToolCellsV1 = pdspec::kChecksV41;
 static_assert(kToolOrder[kToolCellsV1 - 1] == C::ReattachCaps && kToolOrder[kToolCellsV1] == C::EAvsMonotonic, "the old cells come first");
+// The cells of the 1.4 record (versions 2 to 4): the first ones of kToolOrder; version 5 adds the rest behind its trailer.
+inline constexpr std::size_t kToolCellsV4 = pdspec::kChecksV48;
+static_assert(kToolOrder[kToolCellsV4 - 1] == C::EAvsTrack && kToolOrder[kToolCellsV4] == C::PpsStable, "the 1.4 cells come first");
 
 constexpr ToolGroup tool_group(std::size_t i) {
     std::size_t end = 0;
@@ -66,6 +72,7 @@ inline constexpr const char* tool_group_name(ToolGroup g) {
         case ToolGroup::Timeout: return K2_P("Timeout");
         case ToolGroup::Reset: return K2_P("Reset");
         case ToolGroup::EprAvs: return K2_P("EPR AVS");
+        case ToolGroup::Stable: return K2_P("Stable");
         case ToolGroup::Count: break;
     }
     return "?";
@@ -138,47 +145,57 @@ constexpr void fill_from_aggs(ToolResult& r, const std::array<sc::Agg, sc::kChec
     r.meta = m; r.meta.ver = 3; r.meta.notes = notes_of(r.cells);
 }
 
-// The wire form (the card's spec record): end, why, flags, then per cell code, fails (low byte), value, lo, hi, n (little endian), a, b;
-// then the trailer: version (3), families (u16), cable id, cable current (50 mA), cable voltage (V), revision, notes; then the true fail
-// counts: a sequence number (u16, the order sections were stored in: the store sets it), the count of long counts (at most kToolExtMax)
-// and per long count its cell index and the high byte of its fails (the cell's byte is the low one; a count past the room saturates at 255).
-// The old forms read on: version 2 (587 bytes, no long counts, no sequence) and kToolWireV1 (stops after the first kToolCellsV1 cells;
-// its missing cells read pending).
+// The wire form (the card's spec record): end, why, flags, then per cell code, fails (low byte), value, lo, hi, n (little endian), a, b
+// for the first kToolCellsV4 cells; then the trailer: version, families (u16), cable id, cable current (50 mA), cable voltage (V),
+// revision, notes, a sequence number (u16, the order sections were stored in: the store sets it), the count of long counts (at most
+// kToolExtMax); version 5 on: the cells past kToolCellsV4 (the stable checks), same form; then per long count its cell index and the high
+// byte of its fails (the cell's byte is the low one; a count past the room saturates at 255); version 4 / 6: the run's provenance last.
+// The trailer stays where the 1.4 record had it, so its version byte names every form. The old forms read on: version 2 (587 bytes, no
+// long counts, no sequence), 3 and 4 (48 cells; the stable cells read pending) and kToolWireV1 (stops after the first kToolCellsV1 cells).
 inline constexpr std::size_t kToolCellBytes = 12, kToolTrailer = 8, kToolExtMax = 16;
+inline constexpr std::size_t kToolTrailerAt = 3 + kToolCellBytes * kToolCellsV4;   // the version byte, in every form from 2 on
+inline constexpr std::size_t kToolMoreAt = kToolTrailerAt + 11;                     // version 5: the cells past kToolCellsV4
 inline constexpr std::size_t kToolWireV1 = 3 + kToolCellBytes * kToolCellsV1;
-inline constexpr std::size_t kToolWireV2 = 3 + kToolCellBytes * kToolCells + kToolTrailer;
-inline constexpr std::size_t kToolWireV3 = kToolWireV2 + 3;                    // the shortest version 3 record (no long counts)
-// Version 4 = version 3 with the trailer byte 4 and the run's provenance record (provenance.hpp, kToolProv bytes) after the long counts.
+inline constexpr std::size_t kToolWireV2 = kToolTrailerAt + kToolTrailer;
+inline constexpr std::size_t kToolWireV3 = kToolWireV2 + 3;                         // the shortest version 3 record (no long counts)
+inline constexpr std::size_t kToolWireV5 = kToolMoreAt + kToolCellBytes * (kToolCells - kToolCellsV4);   // the shortest version 5 one
+// Version 4 = version 3 with the trailer byte 4 and the run's provenance record (provenance.hpp, kToolProv bytes) after the long counts;
+// version 6 is the same over version 5. A writer makes version 5 (to_wire, wire_from_aggs), put_prov 6.
 inline constexpr std::size_t kToolProv = 30;
-inline constexpr std::size_t kToolWireBytes = kToolWireV3 + 2 * kToolExtMax + kToolProv;   // the longest of any version: a buffer holds this
+inline constexpr std::size_t kToolWireBytes = kToolWireV5 + 2 * kToolExtMax + kToolProv;   // the longest of any version: a buffer holds this
+inline constexpr std::uint8_t kToolVer = 5;
 using ToolWire = std::array<std::uint8_t, kToolWireBytes>;
+// Where cell i sits (version 5 and 6 for the cells past kToolCellsV4).
+constexpr std::size_t cell_at(std::size_t i) { return i < kToolCellsV4 ? 3 + kToolCellBytes * i : kToolMoreAt + kToolCellBytes * (i - kToolCellsV4); }
+// The long counts start after the cells: behind the trailer, or behind the stable cells.
+constexpr std::size_t ext_at(unsigned ver) { return ver >= 5 ? kToolWireV5 : kToolWireV3; }
 constexpr void put_head(ToolWire& w, End e, std::uint8_t why, bool unconfirmed) {
     w[0] = static_cast<std::uint8_t>(e); w[1] = why; w[2] = unconfirmed ? 1 : 0;
 }
 // The cell's bytes (fails: the low byte; the long count goes to the tail).
 constexpr void put_cell(ToolWire& w, std::size_t i, const Cell& c, unsigned fails) {
     const auto put16 = [&](std::size_t at, std::uint16_t v) { w[at] = static_cast<std::uint8_t>(v & 0xFF); w[at + 1] = static_cast<std::uint8_t>(v >> 8); };
-    const std::size_t o = 3 + kToolCellBytes * i;
+    const std::size_t o = cell_at(i);
     w[o] = c.code; w[o + 1] = static_cast<std::uint8_t>(fails & 0xFF);
     put16(o + 2, static_cast<std::uint16_t>(c.value)); put16(o + 4, static_cast<std::uint16_t>(c.lo));
     put16(o + 6, static_cast<std::uint16_t>(c.hi)); put16(o + 8, c.n);
     w[o + 10] = c.a; w[o + 11] = c.b;
 }
-// The trailer and the tail once every cell is in (the tail from the cells' fails): returns the record's length.
+// The trailer and the tail once every cell is in (the tail from the cells' fails): returns the record's length (version 5).
 constexpr std::size_t put_trailer(ToolWire& w, const ToolMeta& m, std::uint8_t notes, const std::array<std::uint16_t, kToolCells>& fails) {
-    const std::size_t o = 3 + kToolCellBytes * kToolCells;
-    w[o] = 3; w[o + 1] = static_cast<std::uint8_t>(m.families & 0xFF); w[o + 2] = static_cast<std::uint8_t>(m.families >> 8);
+    const std::size_t o = kToolTrailerAt, x = ext_at(kToolVer);
+    w[o] = kToolVer; w[o + 1] = static_cast<std::uint8_t>(m.families & 0xFF); w[o + 2] = static_cast<std::uint8_t>(m.families >> 8);
     w[o + 3] = m.cable_id; w[o + 4] = m.cable_ma50; w[o + 5] = m.cable_mv1000; w[o + 6] = m.rev; w[o + 7] = notes;
     w[o + 8] = static_cast<std::uint8_t>(m.seq & 0xFF); w[o + 9] = static_cast<std::uint8_t>(m.seq >> 8);
     std::size_t n = 0;
     for (std::size_t i = 0; i < kToolCells; ++i) {
         if (fails[i] < 256) continue;
-        if (n == kToolExtMax) { w[3 + kToolCellBytes * i + 1] = 255; continue; }   // no room: the cell saturates
-        w[o + 11 + 2 * n] = static_cast<std::uint8_t>(i); w[o + 12 + 2 * n] = static_cast<std::uint8_t>(fails[i] >> 8);
+        if (n == kToolExtMax) { w[cell_at(i) + 1] = 255; continue; }   // no room: the cell saturates
+        w[x + 2 * n] = static_cast<std::uint8_t>(i); w[x + 1 + 2 * n] = static_cast<std::uint8_t>(fails[i] >> 8);
         ++n;
     }
     w[o + 10] = static_cast<std::uint8_t>(n);
-    return kToolWireV3 + 2 * n;
+    return x + 2 * n;
 }
 constexpr std::size_t to_wire(const ToolResult& r, ToolWire& w) {
     put_head(w, r.end, r.why, r.unconfirmed);
@@ -201,42 +218,48 @@ constexpr std::size_t wire_from_aggs(ToolWire& w, const std::array<sc::Agg, sc::
     }
     return put_trailer(w, m, static_cast<std::uint8_t>(notes > 255 ? 255 : notes), fails);
 }
-// The version of a record (1 to 4; 0 = not a record) from its length and trailer byte, before it is validated.
+// The version of a record (1 to 6; 0 = not a record) from its length and trailer byte, before it is validated.
 constexpr unsigned wire_version(const std::uint8_t* w, std::size_t n) {
     if (n == kToolWireV1) return 1;
-    if (n == kToolWireV2) return w[3 + kToolCellBytes * kToolCells] == 2 ? 2 : 0;
+    if (n == kToolWireV2) return w[kToolTrailerAt] == 2 ? 2 : 0;
     if (n < kToolWireV3 || n > kToolWireBytes) return 0;
-    const std::uint8_t ver = w[3 + kToolCellBytes * kToolCells];
-    const std::size_t tail = n - kToolWireV3 - (ver == 4 ? kToolProv : 0);
-    if ((ver == 3 || (ver == 4 && n >= kToolWireV3 + kToolProv)) && tail % 2 == 0 && tail / 2 <= kToolExtMax &&
-        w[3 + kToolCellBytes * kToolCells + 10] == tail / 2)
-        return ver;
-    return 0;
+    const std::uint8_t ver = w[kToolTrailerAt];
+    if (ver < 3 || ver > 6) return 0;
+    const std::size_t head = ext_at(ver) + (ver == 4 || ver == 6 ? kToolProv : 0);
+    if (n < head) return 0;
+    const std::size_t tail = n - head;
+    return tail % 2 == 0 && tail / 2 <= kToolExtMax && w[kToolTrailerAt + 10] == tail / 2 ? ver : 0;
 }
-// The long counts of a version 3 or 4 record.
-constexpr std::size_t ext_count(const std::uint8_t* w, std::size_t n) { return wire_version(w, n) >= 3 ? w[3 + kToolCellBytes * kToolCells + 10] : 0; }
-// Makes the record in w[0, n) (version 3, from to_wire / wire_from_aggs) version 4 with `prov` behind it; the new length (n when it is not v3).
+// The cells a record of that version holds (0 = not a record); the rest read pending.
+constexpr std::size_t wire_cells(unsigned ver) { return ver == 0 ? 0 : ver == 1 ? kToolCellsV1 : ver <= 4 ? kToolCellsV4 : kToolCells; }
+constexpr std::size_t wire_cells(const std::uint8_t* w, std::size_t n) { return wire_cells(wire_version(w, n)); }
+// The long counts of a version 3 to 6 record.
+constexpr std::size_t ext_count(const std::uint8_t* w, std::size_t n) { return wire_version(w, n) >= 3 ? w[kToolTrailerAt + 10] : 0; }
+// Makes the record in w[0, n) (version 3 or 5, from to_wire / wire_from_aggs) version 4 / 6 with `prov` behind it; the new length (n when
+// it is neither).
 constexpr std::size_t put_prov(ToolWire& w, std::size_t n, std::span<const std::uint8_t> prov) {
-    if (wire_version(w.data(), n) != 3 || prov.size() != kToolProv || n + kToolProv > w.size()) return n;
-    w[3 + kToolCellBytes * kToolCells] = 4;
+    const unsigned ver = wire_version(w.data(), n);
+    if ((ver != 3 && ver != 5) || prov.size() != kToolProv || n + kToolProv > w.size()) return n;
+    w[kToolTrailerAt] = static_cast<std::uint8_t>(ver + 1);
     for (std::size_t i = 0; i < kToolProv; ++i) w[n + i] = prov[i];
     return n + kToolProv;
 }
-// The provenance record of a version 4 record (empty for an older one).
+// The provenance record of a version 4 or 6 record (empty for any other).
 constexpr std::span<const std::uint8_t> wire_prov(const std::uint8_t* w, std::size_t n) {
-    if (wire_version(w, n) != 4) return {};
+    const unsigned ver = wire_version(w, n);
+    if (ver != 4 && ver != 6) return {};
     return {w + n - kToolProv, kToolProv};
 }
-// The cell's long count: fails above 255, from the tail of a version 3 record (0 when it has none).
+// The cell's long count: fails above 255, from the tail of a version 3 to 6 record (0 when it has none).
 constexpr std::uint16_t get_fails_hi(const std::uint8_t* w, std::size_t n, std::size_t i) {
-    const std::size_t o = 3 + kToolCellBytes * kToolCells + 11;
+    const std::size_t o = ext_at(wire_version(w, n));
     for (std::size_t k = 0, e = ext_count(w, n); k < e; ++k)
         if (w[o + 2 * k] == i) return static_cast<std::uint16_t>(w[o + 2 * k + 1] << 8);
     return 0;
 }
-// The cell as the bytes hold it (fails: the low byte only).
+// The cell as the bytes hold it (fails: the low byte only). A cell past wire_cells() of the record is not in it.
 constexpr Cell get_cell(const std::uint8_t* w, std::size_t i) {
-    const std::size_t p = 3 + kToolCellBytes * i;
+    const std::size_t p = cell_at(i);
     const auto get16 = [&](std::size_t at) { return static_cast<std::uint16_t>(w[at] | (w[at + 1] << 8)); };
     Cell c;
     c.code = w[p]; c.fails = w[p + 1];
@@ -281,9 +304,9 @@ constexpr ClaimSum claim_sum(const sc::Claim& claim, const Cell* cells) {
 // An EPR check measured raises it to R3.1 (sc::epr_check).
 constexpr sc::Claim claim_of(const std::uint8_t* w, std::size_t n) {
     const Cell o = get_cell(w, 0);
-    const std::uint8_t meta = wire_version(w, n) >= 2 ? w[3 + kToolCellBytes * kToolCells + 6] : 0;
+    const std::uint8_t meta = wire_version(w, n) >= 2 ? w[kToolTrailerAt + 6] : 0;
     bool epr = false;
-    for (std::size_t i = 0; i < kToolCells; ++i) epr = epr || (sc::epr_check(kToolOrder[i]) && get_cell(w, i).measured());
+    for (std::size_t i = 0, e = wire_cells(w, n); i < e; ++i) epr = epr || (sc::epr_check(kToolOrder[i]) && get_cell(w, i).measured());
     return sc::claim_of(o.b, o.lo, meta, epr);
 }
 // The same over a result's cells (kToolOrder), the live run's included (meta: the trailer's revision byte, 0 = none kept).
@@ -296,6 +319,7 @@ constexpr sc::Claim claim_of(const Cell* cells, std::uint8_t meta = 0) {
 // cell (the first) heard, so a stored run follows the rule tables (rejudge).
 constexpr Cell get_cell(const std::uint8_t* w, std::size_t n, std::size_t i) {
     static_assert(kToolOrder[0] == C::PdoOrder, "the first cell's b is the revision heard");
+    if (i >= wire_cells(w, n)) return Cell{};   // a cell the record's version does not hold: pending
     Cell c = get_cell(w, i);
     if (get_fails_hi(w, n, i)) c.fails = 255;
     if (i < kToolCaps) {   // the order cell unmeasured: the revision is not known, the cells stay as kept
@@ -304,20 +328,20 @@ constexpr Cell get_cell(const std::uint8_t* w, std::size_t n, std::size_t i) {
     }
     return c;
 }
-// The cell's true fail count of a record of `n` bytes (a version 1 or 2 record has the byte only).
+// The cell's true fail count of a record of `n` bytes (a version 1 or 2 record has the byte only; 0 for a cell it does not hold).
 constexpr unsigned get_fails(const std::uint8_t* w, std::size_t n, std::size_t i) {
-    return w[3 + kToolCellBytes * i + 1] | get_fails_hi(w, n, i);
+    return i < wire_cells(w, n) ? w[cell_at(i) + 1] | get_fails_hi(w, n, i) : 0u;
 }
-// The sequence number of a version 3 record (0 for an older one).
+// The sequence number of a version 3 to 6 record (0 for an older one).
 constexpr std::uint16_t get_seq(const std::uint8_t* w, std::size_t n) {
     if (wire_version(w, n) < 3) return 0;
-    const std::size_t o = 3 + kToolCellBytes * kToolCells + 8;
+    const std::size_t o = kToolTrailerAt + 8;
     return static_cast<std::uint16_t>(w[o] | (w[o + 1] << 8));
 }
-// Sets the sequence number of a version 3 record in place (the store numbers the sections it keeps).
+// Sets the sequence number of a version 3 to 6 record in place (the store numbers the sections it keeps).
 constexpr void put_seq(std::uint8_t* w, std::size_t n, std::uint16_t seq) {
     if (wire_version(w, n) < 3) return;
-    const std::size_t o = 3 + kToolCellBytes * kToolCells + 8;
+    const std::size_t o = kToolTrailerAt + 8;
     w[o] = static_cast<std::uint8_t>(seq & 0xFF); w[o + 1] = static_cast<std::uint8_t>(seq >> 8);
 }
 // Whether the bytes are a record of this form (the length, the end, the flags, every cell's verdict and skip), without decoding it.
@@ -325,15 +349,15 @@ constexpr bool wire_valid(const std::uint8_t* w, std::size_t n) {
     if (n < kToolWireV1 || w[0] > kEndMax || (w[2] & ~1u)) return false;
     const unsigned ver = wire_version(w, n);
     if (ver == 0) return false;
-    const std::size_t cells = ver == 1 ? kToolCellsV1 : kToolCells;
+    const std::size_t cells = wire_cells(ver);
     if (ver >= 2) {
-        const std::size_t o = 3 + kToolCellBytes * kToolCells;
+        const std::size_t o = kToolTrailerAt;
         if ((static_cast<std::uint16_t>(w[o + 1] | (w[o + 2] << 8)) & ~pdspec::kFamAll) || w[o + 3] > pdspec::kCableRefused) return false;
     }
     if (ver >= 3) {
-        const std::size_t o = 3 + kToolCellBytes * kToolCells + 11;
+        const std::size_t o = ext_at(ver);
         for (std::size_t k = 0, e = ext_count(w, n); k < e; ++k)
-            if (w[o + 2 * k] >= kToolCells || w[o + 2 * k + 1] == 0) return false;
+            if (w[o + 2 * k] >= cells || w[o + 2 * k + 1] == 0) return false;
     }
     for (std::size_t i = 0; i < cells; ++i) {
         const Cell c = get_cell(w, i);
@@ -348,12 +372,13 @@ constexpr bool from_wire(const std::uint8_t* w, std::size_t n, ToolResult& r) {
     if (!wire_valid(w, n)) return false;
     const unsigned ver = wire_version(w, n);
     r.end = static_cast<End>(w[0]); r.why = w[1]; r.unconfirmed = (w[2] & 1u) != 0;
-    const std::size_t cells = ver == 1 ? kToolCellsV1 : kToolCells;
+    const std::size_t cells = wire_cells(ver);
     for (std::size_t i = 0; i < kToolCells; ++i) r.cells[i] = i < cells ? get_cell(w, n, i) : Cell{};
     r.meta = {};
     if (ver >= 2) {
-        const std::size_t o = 3 + kToolCellBytes * kToolCells;
-        // v4 adds the provenance only: the cells read as v3 (the QR record keeps its form)
+        const std::size_t o = kToolTrailerAt;
+        // v4 adds the provenance only, v5 / v6 the stable cells: the cells read as v3 (the QR record keeps its form; its cell count says
+        // how many it carries)
         r.meta.ver = static_cast<std::uint8_t>(ver > 3 ? 3 : ver); r.meta.families = static_cast<std::uint16_t>(w[o + 1] | (w[o + 2] << 8)); r.meta.cable_id = w[o + 3];
         r.meta.cable_ma50 = w[o + 4]; r.meta.cable_mv1000 = w[o + 5]; r.meta.rev = w[o + 6]; r.meta.notes = w[o + 7];
         r.meta.seq = get_seq(w, n);

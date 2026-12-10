@@ -52,6 +52,7 @@ struct TransitionOut {
 struct StepIn {
     std::uint32_t accept_us = 0;           // the Accept's RX edge on the capture's clock
     std::int32_t from_mv = 0, to_mv = 0;   // the previous and the requested set point (PPS or AVS)
+    std::uint32_t steady_us = 0;           // after the Accept: the level must hold from then (the step's transition limit); 0 = not asked
 };
 
 struct StepOut {
@@ -65,6 +66,11 @@ struct StepOut {
     std::uint32_t out_us = 0;              // after VBUS first entered that band: the longest stretch outside it (to the window's end
                                            // when it never came back)
     std::int32_t peak_mv = 0;              // after the Accept: the highest sample of an up-step, the lowest of a down-step
+    // From steady_us after the Accept, and from the mean's first arrival within kSettleTolMv of final_mv, to the window's end: max - min
+    // of the mean of kSettleMeanN samples (the stable check). The arrival keeps a ramp still on its way out (a slow fall: the band
+    // check's finding) and needs no stay: a toggling output arrives, leaves and comes back, where the settled part never begins.
+    std::int32_t spread_mv = 0;
+    bool spread_known = false;
 };
 
 inline constexpr std::int32_t kDepartMinMv = 100;
@@ -203,6 +209,8 @@ StepOut analyze_step(const Rec& r, StepIn in) {
     std::int32_t win[kSettleMeanN] = {};   // the last kSettleMeanN samples after the Accept (fewer at its start)
     std::size_t wn = 0;
     std::int32_t wsum = 0;
+    std::int32_t lo = 0, hi = 0;           // the mean's extremes over the steady part
+    bool arrived = false;                  // the mean has been within kSettleTolMv of final_mv once
     for (std::size_t i = 0; i < n; ++i) {
         const transcap::Sample s = r.sample(i);
         const std::uint32_t gap = have_prev ? s.t_us - prev_t : 0;
@@ -215,6 +223,12 @@ StepOut analyze_step(const Rec& r, StepIn in) {
         wsum += slot;
         ++wn;
         const std::int32_t mean = wsum / std::int32_t(wn < kSettleMeanN ? wn : kSettleMeanN);
+        if (wn >= kSettleMeanN && std::abs(mean - o.final_mv) <= kSettleTolMv) arrived = true;
+        if (in.steady_us && arrived && detail::after(s.t_us - (kSettleMeanN - 1) * 1000, accept_us + in.steady_us)) {
+            if (!o.spread_known || mean < lo) lo = mean;
+            if (!o.spread_known || mean > hi) hi = mean;
+            o.spread_known = true;
+        }
         if (std::abs(mean - o.final_mv) <= kSettleTolMv) {
             if (!have) { o.settle = {s.t_us - accept_us, gap, true}; have = true; }
         } else {
@@ -237,8 +251,33 @@ StepOut analyze_step(const Rec& r, StepIn in) {
     }
     o.settled = have;
     if (entered && !in_now && t_end - out_from > o.out_us) o.out_us = t_end - out_from;
+    o.spread_mv = hi - lo;
     return o;
 }
+
+// The hold: the engine's longer look at a level that looked unsteady in its step window, fed live at poll pace. The spread of the mean
+// of kSettleMeanN readings, as analyze_step's (one reading per poll; a repeated reading only lengthens the mean in time).
+class HoldTrack {
+public:
+    void start() { *this = HoldTrack{}; }
+    void feed(std::int32_t mv) {
+        std::int32_t& slot = win_[n_ % kSettleMeanN];
+        if (n_ >= kSettleMeanN) sum_ -= slot;
+        slot = mv;
+        sum_ += mv;
+        if (++n_ < kSettleMeanN) return;
+        const std::int32_t m = sum_ / std::int32_t(kSettleMeanN);
+        if (n_ == kSettleMeanN || m < lo_) lo_ = m;
+        if (n_ == kSettleMeanN || m > hi_) hi_ = m;
+    }
+    bool known() const { return n_ >= kSettleMeanN; }
+    std::int32_t spread() const { return known() ? hi_ - lo_ : 0; }
+
+private:
+    std::int32_t win_[kSettleMeanN] = {};
+    std::int32_t sum_ = 0, lo_ = 0, hi_ = 0;
+    std::uint32_t n_ = 0;
+};
 
 // The Hard Reset / detach path at poll resolution (a few ms): VBUS under vSafe0V, back above it, at vSafe5V, the first capabilities.
 struct ResetTimes {

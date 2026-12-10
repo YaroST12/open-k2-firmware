@@ -1,14 +1,15 @@
 **PD Spec** · done · 24 pass, 7 FAIL, 15 skip, 1 unverified · score 364 (0 = ideal) · source rev 3.2 · cable EPR 50V 5A (5A, 50V) · families all · link 1s
 
-| Family       | Pass | Fail | Skip | Note | Penalty | Worst finding              |
-| ------------ | ---: | ---: | ---: | ---: | ------: | -------------------------- |
-| Caps         |    1 |    1 |    2 |    0 |       3 | Fixed per PDP: no 0V fixed |
-| Fixed steps  |    6 |    1 |    1 |    0 |      24 | Rise time: 7.0ms           |
-| PPS walk     |    6 |    2 |    2 |    0 |      78 | PPS transient: -30.0ms     |
-| AVS walk     |    5 |    1 |    1 |    0 |      64 | AVS tracking: 2.10V        |
-| Timeouts     |    1 |    0 |    1 |    0 |       0 | -                          |
-| Hard Reset   |    5 |    2 |    1 |    0 |     195 | HR off time: 245ms         |
-| EPR AVS walk |    0 |    0 |    7 |    0 |       0 | -                          |
+| Family        | Pass | Fail | Skip | Note | Penalty | Worst finding              |
+| ------------- | ---: | ---: | ---: | ---: | ------: | -------------------------- |
+| Caps          |    1 |    1 |    2 |    0 |       3 | Fixed per PDP: no 0V fixed |
+| Fixed steps   |    6 |    1 |    1 |    0 |      24 | Rise time: 7.0ms           |
+| PPS walk      |    6 |    2 |    2 |    0 |      78 | PPS transient: -30.0ms     |
+| AVS walk      |    5 |    1 |    1 |    0 |      64 | AVS tracking: 2.10V        |
+| Timeouts      |    1 |    0 |    1 |    0 |       0 | -                          |
+| Hard Reset    |    5 |    2 |    1 |    0 |     195 | HR off time: 245ms         |
+| EPR AVS walk  |    0 |    0 |    7 |    0 |       0 | -                          |
+| Stable levels |    0 |    0 |    0 |    0 |       0 | -                          |
 
 | Caps family | Fail | Note | Worst finding              |
 | ----------- | ---: | ---: | -------------------------- |
