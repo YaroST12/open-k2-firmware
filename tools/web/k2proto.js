@@ -1310,7 +1310,7 @@ var K2Proto = (function () {
   };
   // name: 1..24 characters of A-Z a-z 0-9 space - _ .
   K2Remote.prototype.emRename = async function (seq, name) {
-    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(name)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(name)) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     var b = [4, seq & 255, seq >> 8];
     for (var i = 0; i < name.length; i++) b.push(name.charCodeAt(i));
     emOk((await this.link.call(CMD.EM_LIB, b)).payload, "emarker rename");
@@ -1469,13 +1469,13 @@ var K2Proto = (function () {
   }
   function twinNameBytes(nm) {
     if (!nm) return [];
-    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!/^[A-Za-z0-9 _.\-]{1,24}$/.test(nm)) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     var b = [];
     for (var i = 0; i < nm.length; i++) b.push(nm.charCodeAt(i));
     return b;
   }
   K2Remote.prototype.twinRename = async function (seq, nm) {
-    if (!nm) throw new RangeError("name is 1..24 characters of A-Z a-z 0-9 space - _ .");
+    if (!nm) throw new RangeError("A name is 1 to 24 characters of A-Z a-z 0-9 space - _ .");
     twinOk((await this.link.call(CMD.TWIN, [4, seq].concat(twinNameBytes(nm)))).payload, 1, "rename");
   };
   K2Remote.prototype.twinDelete = async function (seq) { twinOk((await this.link.call(CMD.TWIN, [5, seq, 1])).payload, 1, "delete"); };
@@ -1960,7 +1960,7 @@ var K2Proto = (function () {
     var payload = [FC_OP[op]];
     if (FC_OP[op] === undefined) throw new RangeError("unknown fc op " + op);
     if (op === "scan") {
-      if (!o.confirm) throw new RangeError("the scan raises the output to 9 V: confirm it");
+      if (!o.confirm) throw new RangeError("The scan raises the output to 9 V. Confirm it.");
       payload.push(FC_CONFIRM | (o.allowInline ? FC_ALLOW_INLINE : 0));
     } else if (op === "trigger") {
       var pi = FC_PROTOS.indexOf(o.proto);
@@ -2340,7 +2340,7 @@ var K2Proto = (function () {
   // ---- report cards: rename and delete (command 0x62 ops 2 and 3; the read side is above) ------------------
   var CARD_NAME_RE = /^[A-Za-z0-9 _.\-]{1,20}$/;
   K2Remote.prototype.cardsRename = async function (no, name) {
-    if (!CARD_NAME_RE.test(name)) throw new RangeError("name is 1..20 characters of A-Z a-z 0-9 space - _ .");
+    if (!CARD_NAME_RE.test(name)) throw new RangeError("A name is 1 to 20 characters of A-Z a-z 0-9 space - _ .");
     var b = [2, no & 255, (no >> 8) & 255];
     for (var i = 0; i < name.length; i++) b.push(name.charCodeAt(i));
     cardsOk((await this.link.call(CMD.CARDS, b)).payload, "cards rename");

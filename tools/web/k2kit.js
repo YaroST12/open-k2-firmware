@@ -126,7 +126,7 @@ var K2Kit = (function () {
     if (s.error) return { tone: "error", text: s.error };
     if (s.armed) {
       var sec = Math.max(1, Math.ceil((s.leftMs === undefined ? ARM_MS : s.leftMs) / 1000));
-      return { tone: "caution", text: "Armed: " + s.armed + ". Press again within " + sec + " s to confirm." };
+      return { tone: "caution", text: "Armed. Press again within " + sec + " s to " + s.armed + "." };
     }
     return { tone: "info", text: s.info || "Ready." };
   }
@@ -223,20 +223,20 @@ var K2Kit = (function () {
   // A failure the page met, in plain words for the footer band. what names the thing that was being done.
   function errorText(e, what) {
     var n = e && e.name;
-    if (n === "RemoteTimeout") return "The K2 did not answer (" + what + "). Check the cable and try again.";
+    if (n === "RemoteTimeout") return "The K2 did not answer the request to " + what + ". Check the cable and try again.";
     if (n === "BootloaderDetected") return "The K2 is in its bootloader (DFU). Flash the firmware or replug it.";
     if (n === "RangeError") return e.message;
     if (n === "RemoteError") {
       var reason = /\(([^)]+)\)\s*$/.exec(e.message || "");
       switch (e.status) {
-        case 1: return "This firmware does not have that command (" + what + "). Update the K2.";
-        case 2: return "The K2 does not understand this request (" + what + "). The firmware and the page differ in version.";
-        case 3: return "The K2 refused the " + what + (reason ? ": " + reason[1] : "") + ".";
-        case 4: return "The K2 is busy (" + what + "). Wait for the running job to finish.";
-        case 5: return "The K2 wants a confirm for the " + what + ". Press again to confirm.";
+        case 1: return "This firmware does not have the command to " + what + ". Update the K2.";
+        case 2: return "The K2 does not understand the request to " + what + ". The firmware and the page are different versions.";
+        case 3: return "The K2 refused to " + what + (reason ? " (" + reason[1] + ")" : "") + ".";
+        case 4: return "The K2 is busy and cannot " + what + " now. Wait for the running job to finish.";
+        case 5: return "The K2 asks for a confirm to " + what + ". Press again to confirm.";
       }
     }
-    return what + ": " + (e && e.message ? e.message : String(e));
+    return "Could not " + what + ": " + (e && e.message ? e.message : String(e));
   }
 
   // ---- device twins: the K2's Twins page words (src/ui/ui_twin.cpp entry_note) and Details rows (src/ui/twin_rows.cpp) ---------
@@ -404,7 +404,7 @@ var K2Kit = (function () {
   function fcDetected(name) {
     if (!name || name === "...") return { label: "reading", note: "", detectOnly: false };
     var vooc = /VOOC/i.test(name);
-    return { label: name, note: vooc ? "Detect only: the K2 does not trigger VOOC or SuperVOOC." : "", detectOnly: vooc };
+    return { label: name, note: vooc ? "The K2 detects VOOC and SuperVOOC only. It does not trigger them." : "", detectOnly: vooc };
   }
 
   // ---- renderers ----------------------------------------------------------------------------------------------------------
@@ -560,8 +560,8 @@ var K2Kit = (function () {
   // What became of a finished run on its card (status save_failed, save, seen), after the verdict line; never silent.
   function specSaved(st, r) {
     var caution = function (t) { return { tone: r.tone === "error" ? "error" : "caution", text: r.text + " " + t }; };
-    if (st.save_failed) return caution("Not saved whole to its card: read the result now.");
-    if (st.save === "summary") return caution("Only the summary was saved: run a charger test first to keep the full run.");
+    if (st.save_failed) return caution("Not saved whole to its card. Read the result now.");
+    if (st.save === "summary") return caution("Only the summary was saved. Run a charger test first to keep the full run.");
     if (st.save === "same") return { tone: r.tone, text: r.text + " Same as the saved run (seen " + st.seen + " times)." };
     return r;
   }
@@ -584,7 +584,7 @@ var K2Kit = (function () {
   // seen (optional): the newest saved run's record, shown while the K2 holds no run (after a reboot or a flash).
   function specProgress(st, seen) {
     if (st.start && st.start !== "ok") return { tone: "error", text: "The run did not start: " + st.start + "." };
-    if (st.state === "listwarn") return { tone: "caution", text: "List changed: the charger lists other PDOs than its card's last run. Going on." };
+    if (st.state === "listwarn") return { tone: "caution", text: "List changed. The charger lists other PDOs than its card's last run. The run goes on." };
     if (st.state === "waiting") return { tone: "info", text: "Waiting for the charger." };
     if (st.state === "running") {
       return { tone: "info", text: "Running: " + st.family + ", " + st.item + " of " + st.items + ", " + clock(st.elapsed_s) + ", " + st.fails + " failed." };
@@ -592,7 +592,7 @@ var K2Kit = (function () {
     if (st.state === "finished") {
       if (st.stop !== "done") return { tone: "caution", text: "Stopped early: " + st.stop + "." };
       if (st.release_unconfirmed) return specSaved(st, { tone: "caution", text: "Finished, but the 5 V release was not confirmed." });
-      var r = st.fails > 0 ? { tone: "error", text: "Finished: " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished: all checks passed." };
+      var r = st.fails > 0 ? { tone: "error", text: "Finished. " + st.fails + " check" + (st.fails > 1 ? "s" : "") + " failed." } : { tone: "ok", text: "Finished. All checks passed." };
       return specSaved(st, r);
     }
     var saved = specSeenText(seen);

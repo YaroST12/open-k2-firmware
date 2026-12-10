@@ -641,7 +641,7 @@ var K2Dash = (function () {
   }
   function paste() {
     var h = S.hist, v = $("rd-paste") ? $("rd-paste").value : "", t = R.shareText(v), rd;
-    if (!t) { h.msg = "That text is not a K2 result: paste the text from COPY TEXT, or the whole link."; paintHistory(); return; }
+    if (!t) { h.msg = "That text is not a K2 result. Paste the text from COPY TEXT, or the whole link."; paintHistory(); return; }
     try { rd = R.readEntry(t); } catch (e) { h.msg = e.message; paintHistory(); return; }
     h.msg = ""; h.cmp = null;
     if ($("rd-paste")) $("rd-paste").value = "";
@@ -667,7 +667,7 @@ var K2Dash = (function () {
       if (f) { f.value = text; f.focus(); f.select(); }
       var ok = false;
       try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-      h.msg = ok ? what + " copied." : "Selected: use Copy."; paintHistory();
+      h.msg = ok ? what + " copied." : "The text is selected. Use Copy."; paintHistory();
     }
   }
   function onHist(ev) {
@@ -762,7 +762,7 @@ var K2Dash = (function () {
     (S.stored || []).forEach(function (c) { if (!match && steps.indexOf(c.step) >= 0) { match = c; kept = true; } });
     (S.curves || []).forEach(function (c) { if (!match && steps.indexOf(c.step) >= 0) { match = c; kept = false; } });
     var body = match ? curveBox(match, n, kept)
-      : S.tcTag === false ? R.hint("Step curves need newer K2 firmware; the grid above has every number")
+      : S.tcTag === false ? R.hint("Step curves need newer K2 firmware. The grid above has every number")
       : R.hint("No waveform capture recorded for this step.");
     var head = '<div class="k-shd"><span>Step curve</span><span class="k-shd-r">' +
       '<button type="button" class="k-btn" data-curve-close style="min-height:22px;padding:0 8px;font-size:11px">Close</button></span></div>';

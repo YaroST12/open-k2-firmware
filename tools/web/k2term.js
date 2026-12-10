@@ -128,7 +128,7 @@ var K2Term = (function () {
     if (!(s >= WATCH_MIN_S && s <= WATCH_MAX_S)) throw new RangeError("watch <secs " + WATCH_MIN_S + ".." + WATCH_MAX_S + "> <cmd>");
     var c = argv.length > 1 ? find(table, argv[1]) : null;
     if (!c || !c.run) throw new RangeError("watch needs a read command");
-    if (c.drives) throw new RangeError("watch repeats reads only, not " + c.name);
+    if (c.drives) throw new RangeError("watch repeats read commands only, and " + c.name + " changes the K2");
     return { ms: Math.round(s * 1000), argv: argv.slice(1) };
   }
 

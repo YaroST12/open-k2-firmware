@@ -64,7 +64,7 @@
   function show(text, source) {
     S.cmp = null;
     var t = R.shareText(text);
-    if (!t) { if (source !== "qr" || text) problem(source === "qr" ? "This link has no K2 result in it." : "That text is not a K2 result: paste the text from COPY TEXT, or the whole link."); return false; }
+    if (!t) { if (source !== "qr" || text) problem(source === "qr" ? "This link has no K2 result in it." : "That text is not a K2 result. Paste the text from COPY TEXT, or the whole link."); return false; }
     var rd;
     try { rd = R.readEntry(t); } catch (e) { problem(e && e.message ? e.message : "This result could not be read."); return false; }
     problem("");
@@ -86,7 +86,7 @@
     f.value = t; f.focus(); f.select();
     var ok = false;
     try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
-    msg(ok ? what + " copied." : "Selected: use your device's Copy.", ok);
+    msg(ok ? what + " copied." : "The text is selected. Use your device's Copy.", ok);
   }
   function link() {
     var url = R.linkFor(S.text, location.href);

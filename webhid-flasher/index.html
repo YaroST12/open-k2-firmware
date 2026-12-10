@@ -5,7 +5,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Open-K2 WebHID Flasher</title>
+<title>Open-K2 WebHID flasher</title>
 <!--
   Open-K2 firmware flasher over WebHID, hosted on GitHub Pages (see .github/workflows/pages.yml).
   Pure static page: no build step, no backend. Chrome/Edge (Chromium) only, over https.
@@ -47,8 +47,8 @@
 </style>
 </head>
 <body>
-<h1><span class="k2">Open-K2</span> WebHID Flasher</h1>
-<div class="sub">Flash firmware to a WITRN K2 straight from the browser. Chromium only (Chrome/Edge), served over https. <a href="k2.html">Open the dashboard</a> to measure and control a running K2.</div>
+<h1><span class="k2">Open-K2</span> WebHID flasher</h1>
+<div class="sub">Flash firmware to a WITRN K2 straight from the browser. It needs Chrome or Edge and a page served over https. <a href="k2.html">Open the dashboard</a> to measure and control a running K2.</div>
 
 <div class="card">
   <div class="row">
@@ -94,17 +94,17 @@
   <div class="hint">
     Accepts a <code>.k2</code> container, a raw app <code>.bin</code> (auto-wrapped, like
     <code>tools/k2_flasher.py</code>) or a <code>K2_BACKUP_*.zip</code> (its <code>K2_RECOVERY_*.k2</code> is flashed).
-    If the K2 runs the app, it is sent into the
-    bootloader first (DFU_ENTER); if it is already in DFU (hold MINUS while plugging in), it is flashed directly.
-    With <b>Back up this K2 first</b> ticked the full backup runs before the erase.
-    Full erase + write + read-back verify + commit marker, then reboot.
+    If the K2 runs the app, the page sends it into the
+    bootloader first (DFU_ENTER). If it is already in DFU (hold MINUS while plugging in), the page flashes it directly.
+    With <b>Back up this K2 first</b> ticked, the full backup runs before the erase.
+    The flash runs a full erase, write, read-back verify and commit marker, then reboots the K2.
   </div>
 </div>
 
 <div class="card" id="backupCard">
   <div class="row">
     <button id="backup" class="secondary" disabled>Back up the K2</button>
-    <span class="hint" style="margin:0">Backup only, nothing is flashed.</span>
+    <span class="hint" style="margin:0">This makes a backup and flashes nothing.</span>
   </div>
   <div id="backupOut" hidden>
     <div class="row" style="margin-top:10px">
@@ -125,11 +125,11 @@
     ZIP, <code>K2_BACKUP_&lt;version&gt;_&lt;UTC time&gt;.zip</code>, holding <code>K2_RECOVERY_*.k2</code>,
     <code>flash.bin</code>, <code>app.bin</code>, <code>bootloader.bin</code>, <code>native_nvram.bin</code> and
     <code>manifest.json</code>. <b>Keep that file.</b> To restore later, pick the ZIP (or the
-    <code>K2_RECOVERY_*.k2</code> in it) in the Flash firmware row above: the recovery container is flashed like any
-    firmware. The K2's stored data (the sessions and settings volume, the native storage with e-marker records) is
-    <b>saved in flash.bin but not written back</b> by this page: flashing the recovery container leaves the volume
-    where it is. This firmware's volume runs over the native storage; before going back to the original firmware,
-    <code>tools/k2_flasher.py restore-native</code> writes it back from a backup made before this firmware ran. If the
+    <code>K2_RECOVERY_*.k2</code> in it) in the Flash firmware row above. The page flashes the recovery container like any
+    firmware. This page <b>saves the K2's stored data in flash.bin but does not write it back</b>. That data is
+    the sessions and settings volume and the native storage with e-marker records. Flashing the recovery container leaves the volume
+    where it is. This firmware's volume runs over the native storage. Before you go back to the original firmware,
+    <code>tools/k2_flasher.py restore-native</code> writes the native storage back from a backup made before this firmware ran. If the
     bootloader refuses to serve the device storage, the backup says so and is marked partial.
   </div>
 </div>
@@ -189,7 +189,7 @@
         if (S.gen !== gen) return;
         $("fw").textContent = info.version; $("git").textContent = info.git;
         log("firmware " + info.version + " (" + info.git + "), proto " + info.proto, "ok");
-        $("hint").textContent = "To flash: pick a file, then Flash firmware — the K2 will be reset into the bootloader automatically.";
+        $("hint").textContent = "To flash, pick a file and press Flash firmware. The page resets the K2 into the bootloader.";
       });
     });
   }
@@ -204,7 +204,7 @@
       setMode("bootloader");
       setStatus("connected (bootloader)", "ok");
       log("connected: " + dev.productName + " (bootloader)");
-      $("hint").textContent = "In DFU mode: pick a firmware file and press Flash firmware.";
+      $("hint").textContent = "The K2 is in DFU mode. Pick a firmware file and press Flash firmware.";
     });
   }
 
@@ -223,8 +223,8 @@
   function deafHint(e) {
     var m = (e && e.message) || String(e);
     if (S.mode !== "bootloader" || !/Failed to write|Timed out/.test(m)) return;
-    log("the bootloader does not take frames: close any other page or program that has the K2 open (the K2 dashboard), " +
-        "then unplug the K2 and plug it in again (it stays in DFU) and Connect again", "warn");
+    log("the bootloader does not take frames. Close any other page or program that has the K2 open (the K2 dashboard). " +
+        "Then unplug the K2 and plug it in again (it stays in DFU), and press Connect again", "warn");
   }
 
   function fail(e) {
@@ -242,7 +242,7 @@
       return;
     }
     if (!("hid" in navigator)) {
-      log("WebHID is not available: use Chrome or Edge, on https (github.io counts) or http://localhost.", "err");
+      log("WebHID is not available. Use Chrome or Edge, on https (github.io counts) or http://localhost.", "err");
       return;
     }
     try {
@@ -260,7 +260,7 @@
           S.fw.eraseAddresses().length + " sectors to erase", "ok");
       if (K2Boot.APP_START + S.fw.source.length > K2Boot.FS_START)
         log("note: the image reaches the littlefs volume at 0x" + K2Boot.FS_START.toString(16) +
-            "; stored sessions and settings are lost and the K2 formats a new volume at the next boot");
+            ". Stored sessions and settings are lost, and the K2 formats a new volume at the next boot");
       $("flash").disabled = !(S.mode === "app" || S.mode === "bootloader");
       return true;
     } catch (e) {
@@ -309,7 +309,7 @@
       (j.size ? ", " + j.size + " B" : "");
     $("flashLatest").textContent = local ? "Flash local build" : "Flash release " + j.version;
     $("latestHint").textContent = "Downloaded from this site and checked against SHA-256 " + j.sha256.slice(0, 12) +
-      "… before it is flashed. Connect the K2 first; flashing follows the same steps as a picked file.";
+      "… before it is flashed. Connect the K2 first. The flash follows the same steps as a picked file.";
     $("latestCard").hidden = false;
     refreshButtons();
   }
@@ -348,7 +348,7 @@
   async function enterDfu() {
     log("asking the app to enter the bootloader (DFU_ENTER)...");
     await S.appLink.call(K2Proto.CMD.DFU_ENTER, Uint8Array.from(K2Proto.DFU_MAGIC));
-    log("DFU_ENTER accepted; the K2 is resetting.", "ok");
+    log("DFU_ENTER accepted. The K2 is resetting.", "ok");
   }
 
   $("flash").onclick = function () { return runFlash(); };
@@ -361,9 +361,9 @@
     try {
       if (S.mode === "app") {
         await enterDfu();
-        setStatus("rebooting into bootloader — connect again", "warn");
+        setStatus("rebooting into bootloader, connect again", "warn");
         log("click Connect and pick the WITRN.K2 device to continue" +
-            ($("backupFirst").checked ? ": the full backup runs first, then the flash" : " flashing"), "warn");
+            ($("backupFirst").checked ? ". The full backup runs first, then the flash" : " flashing"), "warn");
         try { await S.dev.close(); } catch (e) {}
         S.dev = null; S.appLink = null; setMode(null);
         return;   // the user clicks Connect on the re-enumerated bootloader, then Flash again
@@ -372,13 +372,13 @@
       if (opts && opts.skipBackup) {
         // flashing the backup from this page: nothing to back up first
       } else if (!$("backupFirst").checked) {
-        log("flashing without a backup: the firmware that is on this K2 now cannot be brought back", "warn");
+        log("flashing without a backup. The firmware that is on this K2 now cannot be brought back", "warn");
       } else if (S.backupFresh) {
         log("using the backup made a moment ago (" + S.backup.zipName + ")", "dim");
       } else {
         var r = await doBackup(true);
         if (!r.manifest.complete)
-          log("the backup is PARTIAL (" + r.manifest.backup_kind + "): the device-storage part is missing. Flashing goes on; it never writes there.", "warn");
+          log("the backup is PARTIAL (" + r.manifest.backup_kind + "). The device-storage part is missing. Flashing goes on, because it never writes there.", "warn");
       }
       S.backupFresh = false;   // from here the K2 changes: the backup describes the old firmware
       setStatus("flashing...", "warn");
@@ -393,7 +393,7 @@
       setBar(1, 1);
       log("flashed " + fw.source.length + " B container (" + fw.app.length + " B app, v" + fw.version + "). " +
           "was: v" + ident.currentVersion + " marker " + ident.currentMarker, "ok");
-      log("done — the K2 reboots into the new firmware. Reconnect to verify.", "ok");
+      log("done. The K2 reboots into the new firmware. Reconnect to verify.", "ok");
     } catch (e) {
       setStatus("flash failed", "bad");
       log("flash failed: " + (e && e.message ? e.message : e), "err");
@@ -425,8 +425,8 @@
     });
     var m = r.manifest, what;
     if (m.backup_kind === "full") what = "Full backup (bootloader, application and device storage), ";
-    else if (m.backup_kind === "app-only") what = "APPLICATION AREA ONLY: the device storage is not in this backup. ";
-    else what = "PARTIAL: the bootloader refused the read at " + m.refused_at + ", so the part of the device storage above it is missing. ";
+    else if (m.backup_kind === "app-only") what = "APPLICATION AREA ONLY. The device storage is not in this backup. ";
+    else what = "PARTIAL. The bootloader refused the read at " + m.refused_at + ", so the part of the device storage above it is missing. ";
     $("backupInfo").textContent = what + m.flash_size + " B read twice and compared. App v" + m.identity.current_version +
       ", app SHA-256 " + m.app_sha256.slice(0, 12) + "…. The recovery container holds the application code only (" +
       m.recovery_range + ")." +
@@ -462,8 +462,8 @@
     setBar(1, 1);
     log("backup done (" + r.manifest.backup_kind + "): " + r.manifest.flash_size + " B, app v" +
         r.manifest.identity.current_version + ", SHA-256 " + r.manifest.app_sha256, r.manifest.complete ? "ok" : "warn");
-    log("keep " + r.zipName + " somewhere safe; nothing was written to the K2", "ok");
-    if (autoSave) { try { zipLink.click(); } catch (e) { log("the ZIP did not start downloading; use the Download backup ZIP link", "warn"); } }
+    log("keep " + r.zipName + " somewhere safe. The backup wrote nothing to the K2", "ok");
+    if (autoSave) { try { zipLink.click(); } catch (e) { log("the ZIP did not start downloading. Use the Download backup ZIP link", "warn"); } }
     return r;
   }
 
@@ -473,7 +473,7 @@
     try {
       if (S.mode === "app") {
         await enterDfu();
-        setStatus("rebooting into bootloader — connect again", "warn");
+        setStatus("rebooting into bootloader, connect again", "warn");
         log("click Connect and pick the WITRN.K2 device, then press Back up the K2 again", "warn");
         try { await S.dev.close(); } catch (e) {}
         S.dev = null; S.appLink = null; setMode(null);
@@ -517,7 +517,7 @@
     });
   } else {
     setStatus("WebHID unavailable", "bad");
-    log("WebHID is not available: use Chrome or Edge, on https (github.io counts) or http://localhost.", "err");
+    log("WebHID is not available. Use Chrome or Edge, on https (github.io counts) or http://localhost.", "err");
   }
 })();
 </script>
