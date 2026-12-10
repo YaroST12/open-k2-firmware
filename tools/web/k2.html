@@ -15986,7 +15986,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (e instanceof P.BootloaderDetected) { showDfu(); return; }
     var m = e instanceof P.RemoteTimeout ? "timed out, no answer from the K2" : e.message || String(e);
     logAppend("[web] " + what + ": " + m, true);
-    if (!S.k2 && e instanceof P.RemoteTimeout) return;   // a request the link's own close cut short: the status line already says why
+    // work still in flight when the link closed (cut short, or reading a session that is gone): the status line already says why
+    if (!S.k2 && (e instanceof P.RemoteTimeout || held())) return;
     errWhat = what; banner(what + " failed: " + m);
   }
   // key: the busy feed whose sections show this work (default BZ_WHAT[what]; false: the masthead line only).
