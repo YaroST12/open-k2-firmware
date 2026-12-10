@@ -57,17 +57,35 @@ function startRelay(fake) {
 export async function run(o) {
   mkdirSync(o.runs, { recursive: true });
   const relay = o.relay ? { url: o.relay, stop: async () => {}, log: () => "" } : await startRelay(o.fake);
+  // Ctrl-C or a supervisor's SIGTERM: stop the relay (it holds the K2 and its lock) and Chrome before exiting
+  const bail = (sig) => { console.log("stopped by " + sig); Promise.allSettled([page ? page.close() : null, relay.stop()]).then(() => process.exit(130)); };
+  const onSig = ["SIGINT", "SIGTERM"].map((sig) => { const f = () => bail(sig); process.once(sig, f); return [sig, f]; });
   const checks = [];
   let page = null;
   const stats = async () => (await fetch(relay.url + "/relay/stats")).json();
   const cmd = async (argv) => (await fetch(relay.url + "/relay/cmd", { method: "POST", headers: { "X-K2": "1", "content-type": "application/json" }, body: JSON.stringify({ argv }) })).json();
+  const delta = (a, b) => Object.fromEntries(Object.keys(b.requests).map((k) => [k, b.requests[k] - (a.requests[k] || 0)]).filter(([, v]) => v));
+  // what the library reads a card with: CARDS (every op) and PD_SPEC op 4 (the run saved with a card)
+  const cardReads = (s) => count(s, "62:") + count(s, "5a:04");
+  // until the card reads stop for quiet ms (a re-read in several requests, a second one right after it)
+  async function settled(quiet = 2000, ms = 60000) {
+    let last = cardReads(await stats()), at = Date.now();
+    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(250)) {
+      const n = cardReads(await stats());
+      if (n !== last) { last = n; at = Date.now(); } else if (Date.now() - at >= quiet) return;
+    }
+    throw new Error("card reads did not stop in " + ms / 1000 + " s");
+  }
   const count = (s, pre) => Object.entries(s.requests).filter(([k]) => k.startsWith(pre)).reduce((n, [, v]) => n + v, 0);
   const text = (sel) => page.eval(`(document.querySelector(${JSON.stringify(sel)}) || {}).textContent || ""`);
   async function check(name, fn) {
     const c = { name, pass: false, detail: {} };
     checks.push(c);
     const errs = page ? page.errors.length : 0;
+    let s0 = null;
+    try { s0 = await stats(); } catch (e) { /* the relay is gone: the check says why */ }
     try { await fn(c.detail); c.pass = true; } catch (e) { c.error = e.message; }
+    try { if (s0) c.requests = delta(s0, await stats()); } catch (e) { /* as above */ }
     if (page) {
       if (page.errors.length > errs) { c.page_errors = page.errors.slice(errs); c.pass = false; }
       c.shot = path.join(o.runs, checks.length + "-" + name.replace(/[^a-z0-9]+/gi, "-").toLowerCase() + ".png");
@@ -116,7 +134,7 @@ export async function run(o) {
       must(d.grid, "no result grid in the card");
     });
     await check("library idle " + o.idle + " s: no DOM change, no card read", async (d) => {
-      await sleep(2500);   // the card's own reads settle
+      await settled();   // the card's own reads
       await page.eval(`(function () { window.__mut = []; new MutationObserver(function (ms) { ms.forEach(function (m) { window.__mut.push(m.type + " " + (m.target.id || m.target.className || m.target.nodeName) + (m.attributeName ? " @" + m.attributeName : "")); }); })
         .observe(document.getElementById("c-cards"), { subtree: true, childList: true, characterData: true, attributes: true }); })()`);
       const s0 = await stats();
@@ -125,10 +143,9 @@ export async function run(o) {
       d.mutations = await page.eval("__mut.length");
       d.first_mutations = await page.eval("__mut.slice(0, 8)");
       d.card_frames = count(s1, "62:") - count(s0, "62:");
-      d.pdspec_frames = count(s1, "5a:") - count(s0, "5a:");
-      d.requests = Object.fromEntries(Object.keys(s1.requests).map((k) => [k, s1.requests[k] - (s0.requests[k] || 0)]).filter(([, v]) => v));
+      d.pdspec_frames = count(s1, "5a:04") - count(s0, "5a:04");
       must(d.mutations === 0, d.mutations + " library DOM changes");
-      must(d.card_frames === 0 && d.pdspec_frames === 0, "card reads while idle: " + d.card_frames + " CARDS, " + d.pdspec_frames + " PD_SPEC frames");
+      must(d.card_frames === 0 && d.pdspec_frames === 0, "card reads while idle: " + d.card_frames + " CARDS, " + d.pdspec_frames + " PD_SPEC op 4 frames");
     });
     await check("library rename: exactly one re-read", async (d) => {
       const shown = await cmd(["cards", "show", String(card)]);
@@ -138,24 +155,33 @@ export async function run(o) {
       if (!o.renameAny && (!old || c.name_auto)) { d.skipped = "the card has no name someone gave it (pass --rename-any to rename it anyway)"; return; }
       const tmp = old.endsWith(" Q") ? old.slice(0, -2) || "QA" : (old.slice(0, 18) + " Q").trimStart();
       d.tmp = tmp;
-      await sleep(1000);
+      await settled();
       const s0 = await stats();
-      const r = await cmd(["cards", "rename", String(card), tmp]);
-      must(r.rc === 0, "cards rename: " + (r.error || r.rc));
-      await page.until(`document.getElementById('cards').textContent.indexOf(${JSON.stringify(tmp)}) >= 0`, 30000, "the new name in the list");
-      await page.until("/Up to date/.test(document.getElementById('lb-status').textContent)", 60000, "the re-read settles");
-      await sleep(3000);
-      const s1 = await stats();
-      d.events = s1.events - s0.events;
-      d.list_frames = count(s1, "62:00") - count(s0, "62:00");
-      d.card_frames = count(s1, "62:01") - count(s0, "62:01");
-      d.list_frames_per_read = listOneRead;
-      const back = old ? await cmd(["cards", "rename", String(card), old]) : { rc: 0 };
-      d.restored = back.rc === 0 ? old || "(left as " + tmp + ": the card had no name)" : "FAILED: " + back.error;
-      if (old) await page.until(`document.getElementById('cards').textContent.indexOf(${JSON.stringify(old)}) >= 0`, 30000, "the old name back");
-      must(d.events >= 1, "no change event reached the page");
-      must(d.list_frames === listOneRead, "list frames " + d.list_frames + ", one read is " + listOneRead);
-      must(back.rc === 0, "restoring the name failed");
+      let renamed = false;
+      try {
+        const r = await cmd(["cards", "rename", String(card), tmp]);
+        must(r.rc === 0, "cards rename: " + (r.error || r.rc));
+        renamed = true;
+        await page.until(`document.getElementById('cards').textContent.indexOf(${JSON.stringify(tmp)}) >= 0`, 30000, "the new name in the list");
+        await page.until("/Up to date/.test(document.getElementById('lb-status').textContent)", 60000, "the re-read settles");
+        await settled(4000);   // a second re-read right after the first is what this check is for
+        const s1 = await stats();
+        d.events = s1.events - s0.events;
+        d.list_frames = count(s1, "62:00") - count(s0, "62:00");
+        d.card_frames = count(s1, "62:01") - count(s0, "62:01");
+        d.list_frames_per_read = listOneRead;
+        must(d.events >= 1, "no change event reached the page");
+        must(d.list_frames === listOneRead, "list frames " + d.list_frames + ", one read is " + listOneRead);
+      } finally {
+        // the user's card: its name goes back whatever happened above, and the K2 is asked what it holds now
+        if (renamed && old) {
+          const back = await cmd(["cards", "rename", String(card), old]);
+          const now = await cmd(["cards", "show", String(card)]);
+          d.restored = back.rc === 0 && now.rc === 0 && now.result.card.name === old ? old : "FAILED: " + (back.error || now.error || JSON.stringify(now.result && now.result.card.name));
+        } else if (renamed) d.restored = "(left as " + tmp + ": the card had no name)";
+      }
+      must(!d.restored || !d.restored.startsWith("FAILED"), "restoring the name: " + d.restored);
+      await page.until(`document.getElementById('cards').textContent.indexOf(${JSON.stringify(old || d.tmp)}) >= 0`, 30000, "the old name back in the list");
     });
     await check("results page", async (d) => {
       await page.eval("location.hash = '#test'");
@@ -167,13 +193,17 @@ export async function run(o) {
       await page.eval("location.hash = '#settings'");
       await page.until("document.getElementById('main').getAttribute('data-route') === 'settings' && Array.prototype.some.call(document.querySelectorAll('#main [data-page].on'), function (p) { return p.innerText.trim().length > 20; })", 30000, "the Settings page");
       await sleep(1500);
-      d.text = (await page.eval("Array.prototype.map.call(document.querySelectorAll('#main [data-page].on'), function (p) { return p.innerText; }).join(' ')")).replace(/\s+/g, " ").slice(0, 240);
+      const all = (await page.eval("Array.prototype.map.call(document.querySelectorAll('#main [data-page].on'), function (p) { return p.innerText; }).join(' ')")).replace(/\s+/g, " ");
+      d.text = all.slice(0, 240);
+      d.not_on_fw = (all.match(/not on fw/g) || []).length;
+      if (!o.fake) must(d.not_on_fw === 0, d.not_on_fw + " settings read \"not on fw\" (the K2 did not answer SETTINGS)");
     });
   } finally {
     const end = { at: new Date().toISOString(), relay: relay.url, pass: checks.length > 0 && checks.every((c) => c.pass), checks };
     try { end.stats = await stats(); } catch (e) { end.stats_error = e.message; }
     if (page) { end.console_tail = page.console.slice(-20); await page.close(); }
     await relay.stop();
+    onSig.forEach(([sig, f]) => process.removeListener(sig, f));
     end.relay_log = relay.log().slice(-2000);
     writeFileSync(path.join(o.runs, "verdict.json"), JSON.stringify(end, null, 1) + "\n");
     console.log((end.pass ? "PASS" : "FAIL") + ": " + checks.filter((c) => c.pass).length + "/" + checks.length + " checks; " + path.join(o.runs, "verdict.json"));

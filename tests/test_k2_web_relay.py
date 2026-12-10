@@ -2,8 +2,13 @@
 # Copyright (C) 2026 Yaraslau Furman
 """tools/k2_web_relay.py over tools/k2_fake_wire.py: frames both ways, a k2_remote command over the held link (its answers
 routed to it, the page's frames held meanwhile, a change event to the page), and the POST guards. No K2, no hid."""
+import fcntl
 import json
+import os
+import signal
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -113,6 +118,53 @@ class RelayTest(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+# The real-device branch with the device swapped for the fake (k2_remote.open_transport patched): the lock is held while the relay
+# runs and free once it ends on SIGTERM.
+RUN_PATCHED = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import k2_fake_wire, k2_remote, k2_web_relay
+k2_remote.open_transport = lambda path=None, wait_sec=0.0: k2_fake_wire.FakeK2()
+sys.exit(k2_web_relay.main(["--port", "0"]))
+"""
+
+
+class RelayLockTest(unittest.TestCase):
+    def lock_free(self, path):
+        fd = os.open(path, os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            return True
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+
+    def test_lock_held_for_the_session_and_freed_on_sigterm(self):
+        tools = str(Path(__file__).resolve().parent.parent / "tools")
+        with tempfile.TemporaryDirectory() as d:
+            lock = os.path.join(d, "k2.lock")
+            env = dict(os.environ, K2_LOCK_FILE=lock, K2_LOCK_WAIT="2")
+            env.pop("K2_LOCK_OWNER_PID", None)
+            p = subprocess.Popen([sys.executable, "-c", RUN_PATCHED, tools], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                line = p.stdout.readline()
+                self.assertIn("http://127.0.0.1:", line, p.stderr.read() if p.poll() is not None else line)
+                self.assertFalse(self.lock_free(lock), "the relay holds the K2 lock")
+                with open(lock) as f:
+                    self.assertEqual(f.readline().strip(), str(p.pid), "the lock file names the relay")
+                p.send_signal(signal.SIGTERM)
+                self.assertEqual(p.wait(10), 0)
+                self.assertTrue(self.lock_free(lock), "released on exit")
+            finally:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait()
+                p.stdout.close()
+                p.stderr.close()
 
 
 if __name__ == "__main__":

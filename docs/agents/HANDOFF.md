@@ -99,15 +99,22 @@ lock) and names it back; a card without a given name is skipped unless `--rename
 relay's per-command frame counts (`/relay/stats`). `--fake` puts `tools/k2_fake_wire.py` behind the relay (no K2; the node
 test does this). For manual use: `python3 tools/k2_web_relay.py`, then open `http://127.0.0.1:8766/?relay`.
 
-**WebHID with a saved grant.** Headless Chrome has no device chooser (`requestDevice` never answers, and CDP
-`DeviceAccess` does not see the HID chooser; Chrome 158), but it returns a grant saved in the profile through
-`navigator.hid.getDevices()`, and the page opens such a device by itself. Checked 2026-12-10 on Chrome 158 with a
-non-K2 HID device (listed, never opened); not yet run with the K2. Steps:
-1. `make web`, then `google-chrome --user-data-dir=$HOME/.cache/k2-webhid http://localhost:8765/k2.html`, press Connect,
-   pick the K2, close Chrome. The grant belongs to that exact origin (host and port).
+**WebHID with a saved grant (not yet run with the K2).** Headless Chrome has no device chooser: `requestDevice` never
+answers, and CDP `DeviceAccess` does not see the HID chooser (Chrome 158). What was checked (2026-12-10, Chrome 158, a
+non-K2 HID device, listed only, never opened): headless Chrome returns a grant found in the profile's `Default/Preferences`
+through `navigator.hid.getDevices()`, and the page opens a granted K2 by itself. The entry was written by hand:
+
+    "profile": {"content_settings": {"exceptions": {"hid_chooser_data": {"http://localhost:8765,*": {
+      "setting": {"chosen-objects": [{"name": "Open-K2 Logger", "vendor-id": 1814, "product-id": 20576, "serial-number": "0001"}]}}}}}}
+
+Not checked: that a headed Connect writes this same entry and that it survives a restart (Chrome keeps a grant across
+restarts only for a device with a serial number; the K2 reports "0001"). Steps:
+1. `make web`, then `google-chrome --user-data-dir=$HOME/.cache/k2-webhid http://localhost:8765/k2.html`, press Connect, pick
+   the K2, close Chrome. The grant belongs to that exact origin (host and port). Or write the entry above, Chrome closed.
 2. `google-chrome --headless=new --user-data-dir=$HOME/.cache/k2-webhid --remote-debugging-port=0 http://localhost:8765/k2.html`.
-The grant persists because the K2 reports a serial number. Pressing Disconnect in that profile forgets the K2 (repeat step 1).
-No frame counts on this path; use the relay for the library checks.
+Delete the profile's `DevToolsActivePort` before each start: a stale one from the last run names a dead port, and a CDP
+client that reads it hangs. Pressing Disconnect in that profile forgets the K2 (repeat step 1). No frame counts on this
+path; use the relay for the library checks.
 
 ## Verified on hardware vs not
 
