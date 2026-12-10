@@ -3099,6 +3099,23 @@ static void test_emarker_read_is_stepped() {
         g_stub.scan_steps = 0;
         settle(ui, t);
     }
+    {   // the alone miss's pull-down probe steps too: the read stays "scanning" until its verdict is in, then the miss lands
+        Ui &ui = fresh_ui();
+        uint32_t t = 95000;
+        g_stub.scan_steps = 2;
+        g_stub.probe_steps = 6;
+        emk_miss_scene(ui, t, false);
+        for (int i = 0; i < 3; i++) ui.tick(t += 20);            // the scan is over: the probe starts
+        CHECK_EQ(ui.context().em_scanning, true);
+        CHECK_EQ(ui.context().em_scanned, false);
+        CHECK_EQ((ui.session().flags & k2::kSessionEmScanning) != 0, true);
+        for (int i = 0; i < 6; i++) ui.tick(t += 20);
+        CHECK_EQ(ui.context().em_scanning, false);              // the verdict is in: the miss is the result
+        CHECK_EQ(ui.context().em_scanned, true);
+        CHECK_EQ(int(ui.context().em_found), 0);
+        g_stub.scan_steps = g_stub.probe_steps = 0;
+        settle(ui, t);
+    }
     {   // a cable that answers: the details open when the stepped read lands
         Ui &ui = fresh_ui();
         uint32_t t = 100000;
@@ -4613,6 +4630,29 @@ static void test_presence_marks_an_unplugged_cable_last() {
     g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
 }
 
+// The pulse steps in the driver (it held the main loop ~410 ms every 3 s): its verdict lands ticks later, no second pulse starts
+// while one runs, and two misses still make the read LAST.
+static void test_presence_pulse_lands_on_a_later_tick() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 90000;
+    bare_cable_read(ui, t);
+    g_stub.probe_steps = 5;                             // five ticks in flight
+    g_stub.presence = raclass::PullDown::None;          // pulled out
+    int ticks = 0;
+    while (g_stub.presence_probes == 0 && ticks++ < 100) ui.tick(t += 100);
+    CHECK_EQ(g_stub.presence_probes, 1);
+    for (int i = 0; i < 4; i++) ui.tick(t += 100);
+    CHECK_EQ(g_stub.presence_probes, 1);                // in flight: no second pulse
+    CHECK_EQ(int(ui.link().cable_stale()), 0);
+    run_s(ui, t, 3);
+    CHECK_EQ(g_stub.presence_probes, 2);
+    run_s(ui, t, 1);
+    CHECK_EQ(int(ui.link().cable_stale()), 1);          // the second miss landed
+    g_stub.probe_steps = 0;
+    g_stub.presence = raclass::PullDown::Cc1;
+    g_stub.em = {}; g_stub.caps = {}; g_stub.contract = {};
+}
+
 // The Cable place runs the check too; the other places and pages do not.
 static void test_presence_runs_on_the_cable_place_only() {
     Ui &ui = fresh_ui();
@@ -5466,6 +5506,7 @@ int main() {
     test_failed_cable_reread_marks_the_read_last();
     test_cable_empty_hints_render();
     test_presence_marks_an_unplugged_cable_last();
+    test_presence_pulse_lands_on_a_later_tick();
     test_presence_runs_on_the_cable_place_only();
     test_presence_guards_stop_the_pulse();
     test_presence_orientation_a_reads_cc2_only();

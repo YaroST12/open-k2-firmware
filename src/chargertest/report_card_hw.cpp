@@ -55,9 +55,9 @@ void open(bool ready) {
     if (g_store.staged()) K2LOG("[CARD] boot merge of a staged card -> %d\n", int(g_store.merge()));
 }
 
-bool poll(bool may_write) {
+bool poll(bool may_write, bool pass_taken) {
     g_quiet = may_write;
-    if (!may_write || !g_st.ready) return false;
+    if (!may_write || pass_taken || !g_st.ready) return false;
     if (g_st.full && !fs::instance().keeps_floor()) return false;
     K2_CARD_LEASE(K2_P("card.merge"), false);
     if (g_store.tag_pending()) {   // the last save's list tag: its own pass, one flash write

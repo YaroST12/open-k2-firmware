@@ -39,6 +39,18 @@ struct Full {
 // active-cable type. False when SOP' stopped being acknowledged (the cable is gone); what was read stays in `out`.
 bool read(emk_learn::ExchangeFn fn, void* ctx, emk_variant::Variant var, bool active, Full& out);
 
+// The same read one request at a time (the driver's stepped session): begin(), then request() gives the next request (false: the
+// read is over) and answer() takes its outcome (`sent` false: no GoodCRC). read() is this loop.
+enum class Ask : std::uint8_t { P1Svids, P1Modes, Id2, P2Svids, P2Modes, Done };
+struct Cursor {
+    Ask at = Ask::P1Svids;
+    std::uint8_t i = 0;     // the SVID whose modes are asked
+    bool lost = false;      // SOP' stopped being acknowledged
+};
+void begin(Cursor& c, Full& out);
+bool request(const Cursor& c, const Full& out, emk_variant::Variant var, emk_learn::Request& req);
+void answer(Cursor& c, bool sent, std::uint32_t req0, const emk_learn::Reply& rep, bool active, Full& out);
+
 // The text of a U3/CLd power code (active VDO 2 bits 14:12), "?" for the invalid 7.
 const char* u3_power_text(std::uint8_t code);
 

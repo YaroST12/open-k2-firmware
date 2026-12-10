@@ -88,15 +88,15 @@ int main() {
         CHECK_EQ(p.status().ready, 1);
         capture(100000, 0x05AC);
         g_stub.ms = 100000 + 600 + 5;
-        p.poll();                                         // traffic 5 ms ago: wait
+        CHECK_EQ(p.poll(), 0);                            // traffic 5 ms ago: wait (no flash: the pass is free)
         CHECK_EQ(p.status().entries, 0);
         CHECK_EQ(f.programs(), w0);
         g_stub.ms = 100000 + 600 + kQuiet + 10;
-        p.poll();
+        CHECK_EQ(p.poll(), 1);                            // saved: the pass's flash time is taken (no erase, no card write after it)
         CHECK_EQ(p.status().entries, 1);
         CHECK_EQ(p.status().used_bytes > 0, 1);
         const auto w = f.programs();
-        p.poll();
+        CHECK_EQ(p.poll(), 0);
         CHECK_EQ(f.programs(), w);                          // not written twice
     }
     {   // a capture that is still filling is left alone

@@ -128,7 +128,8 @@ usblink::Link usb_link(std::int32_t, std::int32_t) { return g_stub.ul; }
 bool cable_thunderbolt() { return g_stub.cable_tb; }
 emk_variant::Answered cable_answered() { return g_stub.cable_ans; }
 raclass::PullDown pull_down() { return g_stub.pull_down; }
-raclass::PullDown presence_probe() { g_stub.presence_probes++; return g_stub.presence; }
+bool presence_start() { g_stub.presence_probes++; g_stub.probe_left = g_stub.probe_steps; return true; }
+raclass::PullDown presence_verdict() { return g_stub.presence; }
 emk_attached::ReadInfo last_cable_read() { return g_stub.cable_read; }
 void rescan() { g_stub.rescans++; }
 void set_inline(bool on) { g_stub.inl = on; }
@@ -440,7 +441,13 @@ emk_scan::Cut cable_scan_cut() { return g_stub.scan_cut; }
 bool cable_scan_finish() {
     if (!g_stub.scan_live) return false;
     g_stub.scan_live = false;
+    if (!g_stub.scan_result) g_stub.probe_left = g_stub.probe_steps;
     return g_stub.scan_result;
+}
+bool ra_probe_running() {
+    if (g_stub.probe_left <= 0) return false;
+    g_stub.probe_left--;
+    return true;
 }
 bool cable_gap_start(std::uint32_t) { return false; }
 bool cable_gap_running() {
@@ -1542,7 +1549,7 @@ std::size_t spec_blob(std::uint16_t no, std::span<std::uint8_t> buf) { return sc
 Err rename(std::uint16_t no, std::string_view n) { const Err e = g_cf->store.rename(no, n); if (e == Err::Ok) ++g_card_gen; return e; }
 Err remove(std::uint16_t no) { const Err e = g_cf->store.remove(no); if (e == Err::Ok) ++g_card_gen; return e; }
 Context context() { return {.fw = 0x0FF2C610, .boots = 4, .uptime_s = g_stub.ms / 1000}; }
-bool poll(bool) { return false; }
+bool poll(bool, bool) { return false; }
 bool ready() { return !k2_stub_rings_off; }
 bool full() { return false; }
 }  // namespace k2::report_card::hw

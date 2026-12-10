@@ -259,10 +259,11 @@ constexpr uint32_t kEraseQuietMs = 1000;
     if (!k2::fctrig::svooc_running()) {
         const bool may_erase = !c.ui.ports_busy() && k2::pdtrace::since_activity_ms() >= kEraseQuietMs;
         mark(Stage::Bbpersist);
-        k2::bbpersist::poll(may_erase);     // saves finished captures once the link is quiet
+        // A writer that touched the flash takes this pass's flash time: the writers after it wait a pass, so their stalls do not
+        // add up (a Black Box save or ring erase, then a card merge step, was one long pass).
+        const bool bb_wrote = k2::bbpersist::poll(may_erase);   // saves finished captures once the link is quiet
         mark(Stage::ReportCard);
-        // A card pass that wrote takes this pass's flash time: the writers after it wait a pass, so their stalls do not add up.
-        const bool may_rest = !k2::report_card::hw::poll(may_erase) && may_erase;
+        const bool may_rest = !k2::report_card::hw::poll(may_erase, bb_wrote) && may_erase && !bb_wrote;
         mark(Stage::Battery);                    // each flash writer its own stage: a stall names the one that wrote
         k2::battery::hw::poll(now, may_rest);    // battery recorder: every sample; its record only at a phase boundary
         mark(Stage::Memstat);

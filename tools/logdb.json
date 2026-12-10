@@ -973,6 +973,7 @@
   "976": "[EMK] scan: interrupted by 0x%08X, %u restarts so far\n",
   "977": "[EMK] scan: gave up after %u restarts, interrupted by 0x%08X %u times\n",
   "978": "[EMK] scan: gave up, the chip stayed busy %u ms after 0x%08X took it\n",
-  "979": "[EMK] scan: restart %u of %u after 0x%08X\n"
+  "979": "[EMK] scan: restart %u of %u after 0x%08X\n",
+  "980": "[EMK] pull-down probe: ended early, chip taken by 0x%08X\n"
  }
 }

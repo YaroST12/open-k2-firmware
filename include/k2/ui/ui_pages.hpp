@@ -1023,6 +1023,7 @@ private:
     void sense(uint32_t now_ms);           // topology window + facts, once per update
     void auto_wake(uint32_t now_ms);       // Refresh's wake + read, by itself, for a source asleep on the Charger overview
     void cable_presence(uint32_t now_ms);  // the bare-cable unplug check (k2/pd/cable_presence.hpp)
+    void presence_seen(cablepres::Seen s, bool look);   // one check's outcome: LAST after the misses
     void build_items();
     void enter_overview(conn::Tab t);
     void enter_actions();
@@ -1084,6 +1085,7 @@ private:
     bool trial_was_live_ = false;          // the direct-plug line trial held our Rd on the last tick
     conn::AutoWake wake_;                  // the once-per-episode wake of a sleeping source on the Charger overview
     cablepres::Watch presence_;            // the bare-cable unplug check's schedule and misses
+    bool pulse_live_ = false;              // its pull-down pulse steps in the driver: the verdict lands on a later tick
     bool port_quiet_ = false;              // this tick's live port sense (no held offers) is empty: no charger, sink or hold of ours
     bool wake_asleep_ = false;             // wake_candidate held 600 ms on the facts of this tick
     bool asleep_run_ = false;              // the wake_candidate run is going since asleep_since_

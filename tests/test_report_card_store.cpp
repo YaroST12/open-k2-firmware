@@ -703,6 +703,95 @@ static void test_merge_power_cut_everywhere() {
 // The stepped merge (one flash write a pass, so the main loop's reportcard stage holds ~one pack write): the card, its steps, then
 // the run file; staged() holds until the last pass, the card and its steps read the same in between, and a cut anywhere in any
 // pass leaves the card staged or merged, never lost; a merge cut part way starts over from the card after the reboot.
+// A full store (kMaxCards cards, the step records at their cap): the stepped merge of a new charger's card makes one database
+// write a pass (the card, the evicted card's steps, the evicted card, the new steps), where the card's commit used to take the
+// card cap and the steps cap into the same pass (mixsoak 2026-12-10: reportcard 297 ms). Same end state as the whole merge.
+static int g_db_writes = 0;
+static void test_stepped_merge_full_store() {
+    const auto fx = stepsfx::example_100w();
+    std::array<rc::ct::Step, rc::ct::kMaxSteps> out{};
+    packstore::set_hooks(nullptr, [](const char*, const packstore::Cost&) { ++g_db_writes; });
+    for (int whole = 0; whole < 2; ++whole) {
+        Vol v;
+        for (unsigned i = 0; i < rc::kMaxCards; ++i) {
+            rc::Card c = card(0x5000 + i), prev;
+            bool had = false;
+            CHECK_EQ(int(v.s->put(c, prev, had, {}, fx)), int(rc::Err::Ok));
+        }
+        // Every card saved again but 0x5030: the lowest stamp is a card that still has its steps record.
+        const unsigned keep = rc::kMaxCards - rc::kMaxStepCards;
+        for (unsigned i = 0; i < rc::kMaxCards; ++i) {
+            if (i == keep) continue;
+            rc::Card c = card(0x5000 + i);
+            CHECK_EQ(int(v.put(c)), int(rc::Err::Ok));
+        }
+        rc::Card low;
+        CHECK_EQ(v.s->find(0x5000 + keep, low), 1);
+        CHECK_EQ(v.s->steps(low.card_no, out), fx.size());
+        rc::Card a = card(0x6000, 2), prev;
+        bool had = false;
+        CHECK_EQ(int(v.s->stage(a, prev, had, {}, fx)), int(rc::Err::Ok));
+        if (!whole) {   // a power cut at every program and erase of each pass: the merge ends the same after the reboot
+            const std::vector<std::uint8_t> staged_img = v.disk.image();
+            for (int pass = 0; pass < 5; ++pass)
+                for (int cut = 0;; ++cut) {
+                    v.disk.image() = staged_img;
+                    v.reboot();
+                    for (int k = 0; k < pass; ++k) v.s->merge_step();
+                    v.disk.cut_after(cut);
+                    v.s->merge_step();
+                    const bool lost = v.disk.dead();
+                    v.disk.revive();
+                    v.reboot();
+                    CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+                    v.reboot();
+                    rc::Card g;
+                    CHECK_EQ(all(*v.s).size(), size_t(rc::kMaxCards));
+                    CHECK_EQ(v.s->find(0x5000 + keep, g), 0);
+                    CHECK_EQ(v.s->find(0x6000, g), 1);
+                    CHECK_EQ(v.s->steps(g.card_no, out), fx.size());
+                    unsigned n = 0;
+                    for (const rc::Card& c : all(*v.s)) n += v.s->steps(c.card_no, out) != 0;
+                    CHECK_EQ(n, rc::kMaxStepCards);
+                    if (!lost) break;
+                }
+            v.disk.image() = staged_img;
+            v.reboot();
+        }
+        if (whole) {
+            v.disk.reset_counters();
+            CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+            std::printf("whole merge, full store: %.0f ms (RAM disk cost model)\n", v.disk.cost_ms());
+        } else {
+            int passes = 0, most = 0;
+            double worst = 0;
+            do {
+                g_db_writes = 0;
+                v.disk.reset_counters();
+                CHECK_EQ(int(v.s->merge_step()), int(rc::Err::Ok));
+                worst = std::max(worst, v.disk.cost_ms());
+                most = std::max(most, g_db_writes);
+                ++passes;
+            } while (v.s->merging() && passes < 20);
+            std::printf("stepped merge, full store: %d passes, at most %d database write(s) a pass, worst pass %.0f ms\n", passes, most,
+                        worst);
+            CHECK_EQ(most, 1);
+            CHECK_EQ(passes, 5);
+        }
+        CHECK_EQ(v.s->staged(), 0);
+        v.reboot();
+        CHECK_EQ(all(*v.s).size(), size_t(rc::kMaxCards));
+        rc::Card g;
+        CHECK_EQ(v.s->find(0x5000 + keep, g), 0);   // the lowest stamp went, with its steps
+        CHECK_EQ(v.s->find(0x6000, g), 1);
+        CHECK_EQ(v.s->steps(g.card_no, out), fx.size());
+        unsigned with_steps = 0;
+        for (const rc::Card& c : all(*v.s)) with_steps += v.s->steps(c.card_no, out) != 0;
+        CHECK_EQ(with_steps, rc::kMaxStepCards);
+    }
+    packstore::set_hooks(nullptr, nullptr);
+}
+
 static void test_stepped_merge() {
     const auto fx = stepsfx::example_100w();
     std::array<rc::ct::Step, rc::ct::kMaxSteps> out{};
@@ -2131,6 +2220,7 @@ int main() {
     test_costs();
     test_stage_then_merge();
     test_stepped_merge();
+    test_stepped_merge_full_store();
     test_merge_power_cut_everywhere();
     test_second_stage_merges_the_first();
     test_grow_out_of_its_file_power_cut();

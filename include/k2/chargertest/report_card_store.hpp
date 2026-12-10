@@ -212,7 +212,7 @@ private:
     mutable unsigned n_ = 0;
     mutable bool valid_ = false;
     mutable std::uint16_t merge_no_ = 0;   // the card a stepped merge has committed (0: none); its steps and run file are next
-    mutable std::uint8_t merge_ph_ = 0;    // 1: the steps next, 2: the run file's removal next
+    mutable std::uint8_t merge_ph_ = 0;    // 1: the card caps, then the steps; 2: the steps cap, then the run file's removal
     mutable std::uint16_t last_spec_no_ = 0, last_spec_seq_ = 0;   // the newest section's card and its sequence number (ensure() finds them)
     std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
     // The list of the run being saved (prepare()/put_spec() take it from Identity::list), written as the entry's sidecar once its record is.
@@ -266,8 +266,13 @@ private:
     [[gnu::noinline]] std::size_t prepare(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const std::uint8_t> prov);
     // The record in rec_buf()[0, n) into the database, then the cap and the Deep-block cap.
     Err commit(std::uint16_t key, std::size_t n);
+    Err put_rec(std::uint16_t key, std::size_t n);   // commit without the caps
+    // One step of the card cap or the Deep-block cap (one database write); false: nothing over, or a write failed.
+    bool cap_step();
     // Commits the steps blob in rec_buf()[0, n) under key | kStepKeyBit and enforces kMaxStepCards.
     Err commit_steps(std::uint16_t card_no, std::size_t n);
+    Err put_steps(std::uint16_t card_no, std::size_t n);   // commit_steps without the cap
+    bool steps_cap_step();   // one step of the kMaxStepCards cap, as cap_step()
     // Commits the section in steps_buf()[0, n) under card_no | kSpecKeyBit and enforces kMaxSpecCards.
     Err commit_spec(std::uint16_t card_no, std::size_t n);
     Err drop_run(std::uint16_t card_no) const;   // its run file and seen record gone (Ok when it had none)

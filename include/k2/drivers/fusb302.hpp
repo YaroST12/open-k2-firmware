@@ -213,12 +213,18 @@ std::uint8_t loop_host_rp();         // the active line's BC_LVL now (0..3), 0 w
 // back. Raw ADC counts only (k2/pd/ra_probe.hpp); the verdict is k2/pd/ra_class.hpp. Any other state returns its Refusal
 // (also in out.refusal) and drives nothing; a Rp-like level on either line at idle refuses before VCONN is ever applied. A
 // VBUS rise (monitor above 1 V or the chip's flag) while VCONN is on switches it off at once and ends the run (kFlagAborted).
-// Never transmits. Blocks the caller for raprobe::total_ms(), calling service() every millisecond. a.vconn_pc passes
-// raprobe::check_args (PC13 is masked off regardless).
+// Never transmits. Blocks the caller for raprobe::total_ms(), calling service() every millisecond (the probe's own steps). a.vconn_pc
+// passes raprobe::check_args (PC13 is masked off regardless).
 raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Result &out);
-// The cable presence pulse (k2/pd/cable_presence.hpp): ra_probe with the driver's VBUS reader, the verdict only (NotProbed on a
-// refusal, or while the idle low clock runs). Quiet, and pull_down() keeps the last read's fact. Blocks raprobe::total_ms() plus 80 ms for a clean ADC sweep.
-raclass::PullDown presence_probe();
+// The stepped read's alone miss runs the same probe in steps from service() (the main loop keeps turning, ~360 ms): true until its
+// verdict is in pull_down(). Any other chip access ends it first (put back, verdict unclear).
+bool ra_probe_running();
+// The cable presence pulse (k2/pd/cable_presence.hpp): the pull-down probe with the driver's VBUS reader, stepped from service()
+// (it blocked the loop ~410 ms every 3 s), plus an 80 ms tail for a clean ADC sweep. false: refused (or the idle low clock runs),
+// nothing driven. Then ra_probe_running() until presence_verdict() holds the verdict (NotProbed while running). Quiet, and
+// pull_down() keeps the last read's fact. Read cable ends a pulse in flight (verdict unclear).
+bool presence_start();
+raclass::PullDown presence_verdict();
 bool rd_for_run_on();
 // The Wake sleeping port's idle Rd hold: the line (1 CC1, 2 CC2) the K2 presents an Rd on while it waits for a source that sleeps,
 // 0 = none. The CC levels on that line are then loaded by our Rd, not the far port's own (the crossed-CC detector stands down).
@@ -286,8 +292,9 @@ bool cable_retry_finish();
 void cable_retry_stop();
 // Read cable without blocking the main loop (Ui::run_action, Action::EmarkerScan): the VCONN read of cable_scan_full (`full`)
 // or read_emarker as a state machine stepped from service(): same refusals (false, logged), register sequence and waits.
-// cable_scan_poll() until Done, then cable_scan_finish() gives the result: the cable session when it answered, the restore and
-// the alone miss's pull-down probe run there, still blocking (~10-150 ms / ~330 ms). Any other chip access ends it first
+// cable_scan_poll() until Done, then cable_scan_finish() gives the result: the cable session when it answered and the restore run
+// there, still blocking (~10-150 ms); an alone miss starts the pull-down probe in steps (ra_probe_running() until its verdict is
+// in). Any other chip access ends it first
 // (restored); cable_scan_poll() restarts it once the link is quiet, up to emk_scan::kMaxRestarts times, then reads Off with
 // cable_scan_cut() saying why.
 bool cable_scan_start(bool full);

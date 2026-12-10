@@ -160,13 +160,13 @@ bool sniff_emarker() {
 
 constexpr std::uint32_t kFullReplyMs = 32;
 
-bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, std::uint32_t timeout_ms) {
-    rep = {};
-    if (!g_st.cable_open) return false;
+// One SOP'/SOP'' request of a cable session, cut at its waits so the blocking exchange and the stepped session share it: xch_send
+// after the 5 ms FIFO flush, xch_look every 2 ms while it waits, xch_end once it is over.
+std::uint16_t xch_send(const emk_learn::Request& req) {
     const unsigned n = req.n > emk_learn::kMaxObjs ? emk_learn::kMaxObjs : req.n;
     constexpr unsigned kMsgVdm = 0x0F;
     const bool pp = req.sop == cable_full::kSopDouble;
-    std::uint8_t& msg_id = pp ? g_st.cable_id2 : g_st.cable_id;
+    const std::uint8_t msg_id = pp ? g_st.cable_id2 : g_st.cable_id;
     const std::uint16_t header = std::uint16_t(kMsgVdm | (unsigned(req.spec_rev & 3u) << 6) | (unsigned(msg_id & 7u) << 9) |
                                                (n << 12));
     std::array<std::uint8_t, 4 + 1 + 2 + 4 * emk_learn::kMaxObjs + 3> buf;
@@ -182,45 +182,64 @@ bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, s
     buf[len++] = 0xFF;   // JAM_CRC
     buf[len++] = 0x14;   // EOP
     buf[len++] = 0xFE;   // TXOFF
-    flush_fifos();
-    delay_ms(5);   // real ms; 2 nominal was ~5.6 real
     clear_irqs();
     fifo_write_tx(header, {buf.data() + objs_at, 4 * n}, {buf.data(), len});
     wr(kControl0, kTxStart);
-    bool sent = false, failed = false;
-    const std::uint32_t t0 = systick::millis();
-    while (systick::millis() - t0 < timeout_ms && !failed && !rep.got && g_st.vconn_fault == pd::VconnFault::None) {
-        delay_ms(2);
-        std::uint8_t ia = 0;
-        if (rd_ia(ia)) {
-            if (ia & kIntHardRst) g_st.hr_latched = true;
-            if (ia & kIntTxSent) sent = true;
-            if (ia & kIntRetryFail) failed = true;
-        }
-        while (!failed && !rep.got) {
-            std::array<std::uint8_t, 3> pre;
-            std::array<std::uint8_t, 36> body;
-            const Rx rx = rx_take(pre, body);
-            if (rx == Rx::Bad) continue;   // dropped with the FIFO: look again
-            if (rx != Rx::Ok) break;       // nothing, still arriving (the next 2 ms pass looks again), or unreadable
-            const std::uint16_t h = std::uint16_t(pre[1] | (pre[2] << 8));
-            const unsigned num_do = (h >> 12) & 7;
-            pdtrace::rx(pre[0], h, {body.data(), num_do * 4 + 4});
-            if (sop_from_token(pre[0]) != (pp ? pd::Sop::SopPP : pd::Sop::SopP)) continue;   // the plug answers on the SOP it was asked on
-            if (num_do == 0 && (h & 0x1F) == pd::kCtlGoodCrc) { sent = true; continue; }
-            rep.got = true;
-            rep.header = h;
-            rep.n = std::uint8_t(num_do);
-            for (unsigned i = 0; i < num_do && i < rep.w.size(); i++)
-                rep.w[i] = std::uint32_t(body[4 * i]) | (std::uint32_t(body[4 * i + 1]) << 8) |
-                           (std::uint32_t(body[4 * i + 2]) << 16) | (std::uint32_t(body[4 * i + 3]) << 24);
-        }
+    return header;
+}
+
+// One look at the request in flight; true = it is over (answered, RETRYFAIL or a VCONN trip).
+bool xch_look(bool pp, bool& sent, bool& failed, emk_learn::Reply& rep) {
+    std::uint8_t ia = 0;
+    if (rd_ia(ia)) {
+        if (ia & kIntHardRst) g_st.hr_latched = true;
+        if (ia & kIntTxSent) sent = true;
+        if (ia & kIntRetryFail) failed = true;
     }
+    while (!failed && !rep.got) {
+        std::array<std::uint8_t, 3> pre;
+        std::array<std::uint8_t, 36> body;
+        const Rx rx = rx_take(pre, body);
+        if (rx == Rx::Bad) continue;   // dropped with the FIFO: look again
+        if (rx != Rx::Ok) break;       // nothing, still arriving (the next 2 ms pass looks again), or unreadable
+        const std::uint16_t h = std::uint16_t(pre[1] | (pre[2] << 8));
+        const unsigned num_do = (h >> 12) & 7;
+        pdtrace::rx(pre[0], h, {body.data(), num_do * 4 + 4});
+        if (sop_from_token(pre[0]) != (pp ? pd::Sop::SopPP : pd::Sop::SopP)) continue;   // the plug answers on the SOP it was asked on
+        if (num_do == 0 && (h & 0x1F) == pd::kCtlGoodCrc) { sent = true; continue; }
+        rep.got = true;
+        rep.header = h;
+        rep.n = std::uint8_t(num_do);
+        for (unsigned i = 0; i < num_do && i < rep.w.size(); i++)
+            rep.w[i] = std::uint32_t(body[4 * i]) | (std::uint32_t(body[4 * i + 1]) << 8) |
+                       (std::uint32_t(body[4 * i + 2]) << 16) | (std::uint32_t(body[4 * i + 3]) << 24);
+    }
+    return failed || rep.got || g_st.vconn_fault != pd::VconnFault::None;
+}
+
+bool xch_end(bool pp, std::uint16_t header, bool sent, bool failed, const emk_learn::Reply& rep) {
+    std::uint8_t& msg_id = pp ? g_st.cable_id2 : g_st.cable_id;
     if (!failed) msg_id = (msg_id + 1) & 7;
     K2LOG("[EMK] cable tx sop%d hdr 0x%04X id %d: %s%s\n", pp ? 2 : 1, header, int((header >> 9) & 7),
                 failed ? K2_P("RETRYFAIL (no GoodCRC)") : sent || rep.got ? K2_P("GoodCRC") : K2_P("no GoodCRC seen"),
                 rep.got ? K2_P(", answered") : "");
     return !failed && g_st.vconn_fault == pd::VconnFault::None && (sent || rep.got);
+}
+
+bool cable_exchange_impl(const emk_learn::Request& req, emk_learn::Reply& rep, std::uint32_t timeout_ms) {
+    rep = {};
+    if (!g_st.cable_open) return false;
+    const bool pp = req.sop == cable_full::kSopDouble;
+    flush_fifos();
+    delay_ms(5);   // real ms; 2 nominal was ~5.6 real
+    const std::uint16_t header = xch_send(req);
+    bool sent = false, failed = false;
+    const std::uint32_t t0 = systick::millis();
+    while (systick::millis() - t0 < timeout_ms && g_st.vconn_fault == pd::VconnFault::None) {
+        delay_ms(2);
+        if (xch_look(pp, sent, failed, rep)) break;
+    }
+    return xch_end(pp, header, sent, failed, rep);
 }
 
 // The wake-sniff's setup: Rd on the Rp line, passive (no Auto-CRC), FIFOs and IRQs clear. Returns the cable answer count to
@@ -281,6 +300,9 @@ bool wake_sniff_emarker(std::uint8_t rp_cc) {
     }
     return false;
 }
+
+raprobe::Refusal rap_begin(const raprobe::Args& a, VbusFn vbus_mv, bool verdict);
+void rap_verdict(raprobe::Refusal why, const raprobe::Result& res);
 
 ScanPre scan_snapshot() {
     ScanPre pre{kPwrAll, 0, 0};
@@ -387,7 +409,8 @@ bool scan_answer(std::uint8_t orient, std::size_t row) {
 
 // The read's end: the cable session when the cable answered a scan, the restore, then the result (the alone miss's pull-down
 // probe, the found cable's logs and keep).
-bool scan_end(const ScanPre& pre, bool pb15_on, bool tx_was_allowed, bool found, bool sniffed, bool attached, CableBody body, void* ctx) {
+bool scan_end(const ScanPre& pre, bool pb15_on, bool tx_was_allowed, bool found, bool sniffed, bool attached, CableBody body, void* ctx,
+              bool step_probe) {
     if (found && !sniffed && body != nullptr) {
         g_st.cable_open = true;
         g_st.cable_id = g_st.scan_id;
@@ -401,15 +424,14 @@ bool scan_end(const ScanPre& pre, bool pb15_on, bool tx_was_allowed, bool found,
 
     if (!found) {
         K2LOG("[EMARK] No E-Marker detected / Standard 3A cable\n");
-        if (!attached) {
-            raprobe::Result res;
-            const raprobe::Refusal why = ra_probe(raprobe::Args{}, g_st.vbus_source, res);
-            g_st.pull_down = raclass::classify(res);
-            if (why != raprobe::Refusal::None)
-                K2LOG("[EMK] pull-down probe: refused reason=%u verdict=%s\n", unsigned(why), raclass::name(g_st.pull_down));
-            else
-                K2LOG("[EMK] pull-down probe: verdict=%s n=%u flags=%u\n", raclass::name(g_st.pull_down), unsigned(res.n), unsigned(res.flags));
+        if (attached) return false;
+        if (step_probe) {   // the stepped read: the probe steps from service(), its verdict lands at its end (ra_probe_running)
+            if (const raprobe::Refusal why = rap_begin(raprobe::Args{}, g_st.vbus_source, true); why != raprobe::Refusal::None)
+                rap_verdict(why, g_st.retry.res());
+            return false;
         }
+        raprobe::Result res;
+        rap_verdict(ra_probe(raprobe::Args{}, g_st.vbus_source, res), res);
         return false;
     }
     log_found_cable();
@@ -452,7 +474,7 @@ bool read_emarker_impl(bool confirmed, pd::EmarkerMode mode, CableBody body, voi
         }
         found = scan_answer(orient, row);
     }
-    return scan_end(pre, pb15_on, tx_was_allowed, found, sniffed, plan.attached, body, ctx);
+    return scan_end(pre, pb15_on, tx_was_allowed, found, sniffed, plan.attached, body, ctx, false);
 }
 
 bool probe_pin_level(const pins::Pin &p) {
@@ -488,6 +510,178 @@ void probe_set_modes(std::uint16_t m) {
     pins::cc_vconn_gnd.mode(reg::Mode((m >> 0) & 0xF));
     pins::cc1_switch.mode(reg::Mode((m >> 4) & 0xF));
     pins::cc2_switch.mode(reg::Mode((m >> 8) & 0xF));
+}
+
+// ---- the pull-down probe (k2/pd/ra_probe.hpp) in steps: owner Probe of the retry's lock ----
+constexpr std::uint32_t kPresenceTailMs = 80;   // the averaged CC levels (15 ms ring, refreshed ~20 ms) hold no VCONN phase after it
+// Each step is a few register reads and at most one phase change, from service() (a stepped read) or ra_probe()'s loop. The
+// lock keeps poll()/service() aside and any other chip access ends it first (put back, unclear), as the stepped scan.
+using PrOwner = EmkRetry::Owner;
+
+void rap_note_vbus(std::int32_t v) {
+    if (v < 0) return;
+    raprobe::Result& res = g_st.retry.res();
+    const std::uint16_t u = std::uint16_t(v > 0xFFFE ? 0xFFFE : v);
+    if (res.vbus_max_mv == raprobe::kNoRaw || u > res.vbus_max_mv) res.vbus_max_mv = u;
+}
+
+bool rap_source_on_line(std::uint16_t r1, std::uint16_t r2) {
+    return r1 == raprobe::kNoRaw || r2 == raprobe::kNoRaw || raprobe::source_level(raprobe::raw_to_mv(r1), raprobe::raw_to_mv(r2));
+}
+
+void rap_release() {
+    const raprobe::Result& res = g_st.retry.res();
+    wr(kSwitches0, res.sw0);
+    probe_set_levels(res.pc);
+}
+
+void rap_phase(std::uint8_t phase, std::uint32_t now_us) {
+    EmkRetry& r = g_st.retry;
+    const raprobe::Result& res = r.res();
+    if (phase != raprobe::kPhaseIdle) {
+        probe_set_levels(raprobe::phase_pc(phase, res.pc, res.vconn_pc));
+        wr(kSwitches0, raprobe::phase_sw0(phase, res.sw0));
+    }
+    r.pphase = phase;
+    r.psample = 0;
+    r.settling = false;
+    r.p_t0 = r.p_checked = now_us;
+}
+
+// The put-back, read back (twice at most).
+void rap_verify() {
+    raprobe::Result& res = g_st.retry.res();
+    for (int attempt = 0; attempt < 2; attempt++) {
+        rap_release();
+        std::uint8_t b0 = 0xFF, b1 = 0xFF;
+        if (rd(kSwitches0, b0) && rd(kSwitches1, b1) && b0 == res.sw0 && b1 == res.sw1 && probe_levels() == res.pc) {
+            res.flags |= raprobe::kFlagRestored;
+            break;
+        }
+    }
+}
+
+// The end: the put-back checked unless nothing was driven, the lock free, the alone miss's verdict.
+void rap_end(bool verify) {
+    EmkRetry& r = g_st.retry;
+    g_st.retry_lock = emk_retry::Lock::Off;
+    if (verify) rap_verify();
+    if (r.verdict) rap_verdict(raprobe::Refusal(r.res().refusal), r.res());
+}
+
+void rap_abort() {
+    EmkRetry& r = g_st.retry;
+    raprobe::Result& res = r.res();
+    rap_release();
+    res.flags |= raprobe::kFlagAborted;
+    if (r.pphase == raprobe::kPhaseIdle && !r.settling) {   // VBUS rose before any VCONN: a refusal, as the blocking probe gave
+        res.refusal = std::uint8_t(raprobe::Refusal::VbusHigh);
+        rap_end(false);
+        return;
+    }
+    rap_end(true);
+}
+
+// One step: the abort checks of every wait (VBUS, a VCONN trip), then the sample or the phase change that is due.
+void rap_service() {
+    EmkRetry& r = g_st.retry;
+    raprobe::Result& res = r.res();
+    const std::uint32_t now = systick::micros();
+    if (r.pphase == raprobe::kPhases) {   // the presence pulse's tail: the averaged CC levels lose the VCONN phases
+        if (now - r.p_t0 >= kPresenceTailMs * 1000u) rap_end(false);
+        return;
+    }
+    std::uint8_t st = 0, ia = 0;
+    if (vconn_switch_on()) rd_ia(ia);   // service() reads INTERRUPTA only while attached: catch a latched VCONN trip here
+    bool up = (rd(kStatus0, st) && raprobe::vbus_abort(-1, st)) || g_st.vconn_fault != pd::VconnFault::None;
+    if (!up && r.vbus && now - r.p_checked >= 5000) {
+        r.p_checked = now;
+        const std::int32_t v = r.vbus();
+        rap_note_vbus(v);
+        up = raprobe::vbus_abort(v, 0);
+    }
+    if (up) { rap_abort(); return; }
+    const std::uint32_t el = now - r.p_t0;
+    if (r.settling) {
+        if (el < raprobe::kSettleMs * 1000u) return;
+        std::uint16_t r1 = 0, r2 = 0;
+        if (!adc::latest_cc(r1, r2) || rap_source_on_line(r1, r2)) {
+            res.flags |= raprobe::kFlagAborted;
+            rap_end(true);
+            return;
+        }
+        rap_phase(raprobe::kPhaseVconn2, now);
+        return;
+    }
+    if (el < raprobe::kSampleMs[r.psample] * 1000u) return;
+    raprobe::Sample& smp = res.s[raprobe::sample_index(r.pphase, r.psample)];
+    std::uint16_t r1 = 0, r2 = 0;
+    if (adc::latest_cc(r1, r2)) { smp.cc1_raw = r1; smp.cc2_raw = r2; }
+    res.n++;
+    if (++r.psample < raprobe::kSamplesPerPhase) return;
+    if (r.pphase == raprobe::kPhaseIdle) {
+        if (rap_source_on_line(smp.cc1_raw, smp.cc2_raw)) {   // an Rp-like level: no VCONN on it
+            res.refusal = std::uint8_t(raprobe::Refusal::SourceLevel);
+            rap_end(false);
+            return;
+        }
+        rap_phase(raprobe::kPhaseVconn1, now);
+    } else if (r.pphase == raprobe::kPhaseVconn1) {
+        rap_release();
+        r.settling = true;
+        r.p_t0 = now;
+    } else {
+        rap_release();
+        if (!r.tail) { rap_end(true); return; }
+        rap_verify();
+        r.pphase = raprobe::kPhases;
+        r.p_t0 = now;
+    }
+}
+
+raprobe::Refusal rap_begin(const raprobe::Args& a, VbusFn vbus_mv, bool verdict) {
+    std::uint8_t sw0 = 0, sw1 = 0, st0 = 0;
+    const bool bus = rd(kSwitches0, sw0) && rd(kSwitches1, sw1) && rd(kStatus0, st0);   // ends any other lock holder first
+    EmkRetry& r = g_st.retry;
+    r = {};
+    raprobe::Result& out = *::new (static_cast<void*>(r.res_raw)) raprobe::Result{};
+    const auto refuse = [&](raprobe::Refusal why) {
+        out.refusal = std::uint8_t(why);
+        return why;
+    };
+    if (!bus) return refuse(raprobe::Refusal::Bus);
+    raprobe::Ctx c;
+    c.inline_sink = g_st.is_inline;
+    const pd::SinkState ss = sink().status().state;
+    c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
+    c.rd = g_st.rd_op || g_st.rd_start || g_st.pin_rd != 0 || (sw0 & (kPdwn1 | kPdwn2)) != 0;
+    c.ra_mode = g_st.ra;
+    c.engine_running = ident_running() || probe_running() || reread_running() || g_st.prep.active();
+    c.vconn_on = g_st.vconn_applied || g_st.vconn.state() != pd::VconnState::Off;
+    c.vbus_flag = (st0 & raprobe::kStatus0VbusOk) != 0;
+    c.vbus_mv = vbus_mv ? vbus_mv() : -1;
+    if (const raprobe::Refusal why = raprobe::refusal(c); why != raprobe::Refusal::None) return refuse(why);
+
+    out.sw0 = sw0;
+    out.sw1 = sw1;
+    out.pc = probe_levels();
+    g_st.vconn_fault = pd::VconnFault::None;
+    out.vconn_pc = std::uint8_t(a.vconn_pc & 6u);
+    rap_note_vbus(c.vbus_mv);
+    r.owner = PrOwner::Probe;
+    r.vbus = vbus_mv;
+    r.verdict = verdict;
+    rap_phase(raprobe::kPhaseIdle, systick::micros());
+    g_st.retry_lock = emk_retry::Lock::Owned;
+    return raprobe::Refusal::None;
+}
+
+void rap_verdict(raprobe::Refusal why, const raprobe::Result& res) {
+    g_st.pull_down = raclass::classify(res);
+    if (why != raprobe::Refusal::None)
+        K2LOG("[EMK] pull-down probe: refused reason=%u verdict=%s\n", unsigned(why), raclass::name(g_st.pull_down));
+    else
+        K2LOG("[EMK] pull-down probe: verdict=%s n=%u flags=%u\n", raclass::name(g_st.pull_down), unsigned(res.n), unsigned(res.flags));
 }
 
 // Starts Identify on the partner the K2 sinks from, with what marks it dual-role before it is asked anything.
@@ -789,12 +983,15 @@ namespace {
 bool full_exchange(void*, const emk_learn::Request& req, emk_learn::Reply& rep) { return cable_exchange_impl(req, rep, kFullReplyMs); }
 
 // The cable session body of cable_scan_full: Discover SVIDs/Modes (and SOP'' on an active cable) in the variant the scan got answered in.
-void full_body(void*) {
-    const emk_variant::Variant var{g_st.answered.spec_rev, g_st.answered.svdm};
-    const bool ok = cable_full::read(&full_exchange, nullptr, var, g_st.engine.cable.is_active, g_st.cable_full);
+void full_log(bool ok) {
     K2LOG("[EMK] full read: %s svids=%d modes=0x%02X active=%d id2=%d svids2=%d\n", ok ? "done" : K2_P("link lost"),
           int(g_st.cable_full.p1.nsvid), unsigned(g_st.cable_full.p1.mode_ack), int(g_st.engine.cable.is_active),
           int(g_st.cable_full.id2_ack), int(g_st.cable_full.p2.nsvid));
+}
+
+void full_body(void*) {
+    const emk_variant::Variant var{g_st.answered.spec_rev, g_st.answered.svdm};
+    full_log(cable_full::read(&full_exchange, nullptr, var, g_st.engine.cable.is_active, g_st.cable_full));
 }
 }  // namespace
 
@@ -914,10 +1111,57 @@ void sscan_flush(std::uint32_t now) {
     r.t = now;
 }
 
+// The found cable's session in steps (it blocked 10-150 ms in cable_scan_finish): the same requests, waits and logs as full_body
+// over cable_exchange, one phase a pass. The lock stays held, so poll() and service() stand aside as they did in the blocking one.
+void sess_next(std::uint32_t now) {
+    auto& r = g_st.retry;
+    emk_learn::Request req;
+    if (!cable_full::request(r.fcur, g_st.cable_full, {g_st.answered.spec_rev, g_st.answered.svdm}, req)) {
+        full_log(!r.fcur.lost);
+        g_st.cable_open = false;
+        K2LOG("[EMK] cable session closed\n");
+        r.sess_done = true;
+        r.sphase = es::Phase::Done;
+        return;
+    }
+    flush_fifos();
+    r.sphase = es::Phase::SessFlush;
+    r.t = now;
+}
+
+void sess_send(std::uint32_t now) {
+    auto& r = g_st.retry;
+    emk_learn::Request req;
+    cable_full::request(r.fcur, g_st.cable_full, {g_st.answered.spec_rev, g_st.answered.svdm}, req);
+    r.xhdr = xch_send(req);
+    r.xsent = r.xfailed = false;
+    r.sphase = es::Phase::SessWait;
+    r.t = r.poll_t = now;
+}
+
+void sess_look(std::uint32_t now) {
+    auto& r = g_st.retry;
+    emk_learn::Request req;
+    cable_full::request(r.fcur, g_st.cable_full, {g_st.answered.spec_rev, g_st.answered.svdm}, req);
+    const bool pp = req.sop == cable_full::kSopDouble;
+    emk_learn::Reply rep;
+    if (!xch_look(pp, r.xsent, r.xfailed, rep) && now - r.t < kFullReplyMs) return;
+    const bool ok = xch_end(pp, r.xhdr, r.xsent, r.xfailed, rep);
+    cable_full::answer(r.fcur, ok, req.w[0], rep, g_st.engine.cable.is_active, g_st.cable_full);
+    sess_next(now);
+}
+
 void sscan_done(bool found) {
     auto& r = g_st.retry;
     r.found = found;
     r.sphase = es::Phase::Done;
+    if (!found || !r.full || r.sniffed) return;
+    g_st.cable_open = true;
+    g_st.cable_id = g_st.scan_id;
+    g_st.cable_id2 = 0;
+    K2LOG("[EMK] cable session open\n");
+    cable_full::begin(r.fcur, g_st.cable_full);
+    sess_next(systick::millis());
 }
 
 void sscan_next(std::uint32_t now, Try t) {
@@ -1056,6 +1300,14 @@ void sscan_service(std::uint32_t now) {
     case es::Phase::Gap:
         if (now - r.t >= r.gap_ms) gap_end();
         break;
+    case es::Phase::SessFlush:
+        if (now - r.t >= es::kFlushMs) sess_send(now);
+        break;
+    case es::Phase::SessWait:
+        if (now - r.poll_t < es::kPollMs) break;
+        r.poll_t = now;
+        sess_look(now);
+        break;
     case es::Phase::Done: break;
     }
 }
@@ -1068,6 +1320,11 @@ void retry_service() {
     if (g_st.retry_lock != er::Lock::Owned) return;
     g_st.retry_lock = er::Lock::InPass;
     const std::uint32_t now = systick::millis();
+    if (r.owner == Owner::Probe) {
+        rap_service();
+        if (g_st.retry_lock == er::Lock::InPass) g_st.retry_lock = er::Lock::Owned;
+        return;
+    }
     if (r.owner != Owner::Retry) {   // the stepped scan or the CC cycle
         sscan_service(now);
         if (g_st.retry_lock == er::Lock::InPass) g_st.retry_lock = er::Lock::Owned;
@@ -1116,7 +1373,14 @@ void retry_preempt(const void* by) {
         gap_end();
         return;
     }
+    if (r.owner == Owner::Probe) {   // the probe ends unclear, everything put back, before the caller gets the chip
+        K2LOG("[EMK] pull-down probe: ended early, chip taken by 0x%08X\n", unsigned(reinterpret_cast<std::uintptr_t>(by)));
+        g_st.retry_lock = er::Lock::Off;
+        rap_abort();
+        return;
+    }
     if (r.owner == Owner::Scan) {   // restored; cable_scan_poll() restarts it once the taker is done
+        g_st.cable_open = false;     // a session in steps ends here; the restart reads the cable again
         r.taker = std::uint32_t(reinterpret_cast<std::uintptr_t>(by));
         K2LOG("[EMK] scan: interrupted by 0x%08X, %u restarts so far\n", unsigned(r.taker), unsigned(r.restarts));
         g_st.retry_lock = er::Lock::Off;
@@ -1223,8 +1487,12 @@ bool scan_launch(bool full, std::uint8_t restarts) {
 }  // namespace
 
 bool cable_scan_start(bool full) {
+    if (ra_probe_running() && !g_st.retry.verdict) {   // a presence pulse yields to Read cable (put back, its check unclear)
+        g_st.retry_lock = er::Lock::Off;
+        rap_abort();
+    }
     if (g_st.retry_lock != er::Lock::Off) {
-        if (g_st.retry.owner != Owner::Retry) return false;   // a scan or a CC cycle runs
+        if (g_st.retry.owner != Owner::Retry) return false;   // a scan, a CC cycle or a read's own probe runs
         cable_retry_stop();   // Read cable ends the Link page's retry (the blocking read did, at its first chip access)
     }
     g_st.retry.wait = false;
@@ -1272,7 +1540,7 @@ bool cable_scan_finish() {
     auto& r = g_st.retry;
     if (g_st.retry_lock != er::Lock::Owned || r.owner != Owner::Scan || r.sphase != es::Phase::Done) return false;   // no restart here
     g_st.retry_lock = er::Lock::Off;   // the session's exchanges and the restore are the read's own
-    return scan_end(r.pre, r.pb15, r.tx_was_allowed, r.found, r.sniffed, r.plan.attached, r.full ? &full_body : nullptr, nullptr);
+    return scan_end(r.pre, r.pb15, r.tx_was_allowed, r.found, r.sniffed, r.plan.attached, nullptr, nullptr, true);   // the session ran in steps
 }
 
 bool cable_gap_start(std::uint32_t ms) {
@@ -1447,122 +1715,28 @@ loopprobe::CcRefusal loop_cc_hold(std::span<const std::uint8_t> plan, std::uint1
 }
 
 raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Result &out) {
-    out = {};
-    const auto refuse = [&](raprobe::Refusal why) {
-        out.refusal = std::uint8_t(why);
-        return why;
-    };
-    std::uint8_t sw0 = 0, sw1 = 0, st0 = 0;
-    if (!rd(kSwitches0, sw0) || !rd(kSwitches1, sw1) || !rd(kStatus0, st0)) return refuse(raprobe::Refusal::Bus);
-
-    raprobe::Ctx c;
-    c.inline_sink = g_st.is_inline;
-    const pd::SinkState ss = sink().status().state;
-    c.contract = ss != pd::SinkState::Idle && ss != pd::SinkState::Failed;
-    c.rd = g_st.rd_op || g_st.rd_start || g_st.pin_rd != 0 || (sw0 & (kPdwn1 | kPdwn2)) != 0;
-    c.ra_mode = g_st.ra;
-    c.engine_running = ident_running() || probe_running() || reread_running() || g_st.prep.active();
-    c.vconn_on = g_st.vconn_applied || g_st.vconn.state() != pd::VconnState::Off;
-    c.vbus_flag = (st0 & raprobe::kStatus0VbusOk) != 0;
-    c.vbus_mv = vbus_mv ? vbus_mv() : -1;
-    if (const raprobe::Refusal why = raprobe::refusal(c); why != raprobe::Refusal::None) return refuse(why);
-
-    out.sw0 = sw0;
-    out.sw1 = sw1;
-    out.pc = probe_levels();
-    g_st.vconn_fault = pd::VconnFault::None;
-    out.vconn_pc = std::uint8_t(a.vconn_pc & 6u);
-    const auto note_vbus = [&](std::int32_t v) {
-        if (v < 0) return;
-        const std::uint16_t u = std::uint16_t(v > 0xFFFE ? 0xFFFE : v);
-        if (out.vbus_max_mv == raprobe::kNoRaw || u > out.vbus_max_mv) out.vbus_max_mv = u;
-    };
-    note_vbus(c.vbus_mv);
-
-    const auto release = [&] {
-        wr(kSwitches0, sw0);
-        probe_set_levels(out.pc);
-    };
-    const auto wait = [&](std::uint32_t t0, std::uint32_t ms) {
-        const std::uint32_t due = ms * 1000u;
-        std::uint32_t checked = 0;
-        for (;;) {
-            const std::uint32_t el = systick::micros() - t0;
-            if (el >= due) return true;
-            service();
-            std::uint8_t s = 0, ia = 0;
-            if (vconn_switch_on()) rd_ia(ia);   // service() reads INTERRUPTA only while attached: catch a latched VCONN trip here
-            bool up = (rd(kStatus0, s) && raprobe::vbus_abort(-1, s)) || g_st.vconn_fault != pd::VconnFault::None;
-            if (!up && vbus_mv && el - checked >= 5000) {
-                checked = el;
-                const std::int32_t v = vbus_mv();
-                note_vbus(v);
-                up = raprobe::vbus_abort(v, 0);
-            }
-            if (up) {
-                release();
-                out.flags |= raprobe::kFlagAborted;
-                return false;
-            }
-            if (due - el > 1500) delay_ms(1); else systick::delay_us(50);
-        }
-    };
-    const auto source_on_line = [](std::uint16_t r1, std::uint16_t r2) {
-        return r1 == raprobe::kNoRaw || r2 == raprobe::kNoRaw || raprobe::source_level(raprobe::raw_to_mv(r1), raprobe::raw_to_mv(r2));
-    };
-    const auto run_phase = [&](std::uint8_t phase) {
-        if (phase != raprobe::kPhaseIdle) {
-            probe_set_levels(raprobe::phase_pc(phase, out.pc, out.vconn_pc));
-            wr(kSwitches0, raprobe::phase_sw0(phase, sw0));
-        }
-        const std::uint32_t t0 = systick::micros();
-        for (std::uint8_t i = 0; i < raprobe::kSamplesPerPhase; i++) {
-            if (!wait(t0, raprobe::kSampleMs[i])) return false;
-            raprobe::Sample &s = out.s[raprobe::sample_index(phase, i)];
-            std::uint16_t r1 = 0, r2 = 0;
-            if (adc::latest_cc(r1, r2)) { s.cc1_raw = r1; s.cc2_raw = r2; }
-            out.n++;
-        }
-        return true;
-    };
-
-    if (!run_phase(raprobe::kPhaseIdle)) return refuse(raprobe::Refusal::VbusHigh);
-    const raprobe::Sample &idle = out.s[raprobe::sample_index(raprobe::kPhaseIdle, raprobe::kSamplesPerPhase - 1)];
-    if (source_on_line(idle.cc1_raw, idle.cc2_raw)) return refuse(raprobe::Refusal::SourceLevel);
-
-    bool ok = run_phase(raprobe::kPhaseVconn1);
-    if (ok) {
-        release();
-        ok = wait(systick::micros(), raprobe::kSettleMs);
-        std::uint16_t r1 = 0, r2 = 0;
-        if (ok && (!adc::latest_cc(r1, r2) || source_on_line(r1, r2))) {
-            out.flags |= raprobe::kFlagAborted;
-            ok = false;
-        }
+    raprobe::Refusal why = rap_begin(a, vbus_mv, false);
+    while (ra_probe_running()) {   // the same steps service() runs for a stepped read, here back to back
+        service();
+        delay_ms(1);
     }
-    if (ok) ok = run_phase(raprobe::kPhaseVconn2);
-    if (ok) release();
-
-    for (int attempt = 0; attempt < 2; attempt++) {
-        release();
-        std::uint8_t b0 = 0xFF, b1 = 0xFF;
-        if (rd(kSwitches0, b0) && rd(kSwitches1, b1) && b0 == sw0 && b1 == sw1 && probe_levels() == out.pc) {
-            out.flags |= raprobe::kFlagRestored;
-            break;
-        }
-    }
-    return raprobe::Refusal::None;
+    out = g_st.retry.res();
+    if (why == raprobe::Refusal::None) why = raprobe::Refusal(out.refusal);
+    return why;
 }
 
-raclass::PullDown presence_probe() {
+bool ra_probe_running() { return g_st.retry_lock != er::Lock::Off && g_st.retry.owner == Owner::Probe; }
+
+bool presence_start() {
 #ifndef K2_HOST_PINS
-    if (crm::hclk_div() != 1) return raclass::PullDown::NotProbed;   // the low clock slows the ADC sweep the sample times assume
+    if (crm::hclk_div() != 1) return false;   // the low clock slows the ADC sweep the sample times assume
 #endif
-    raprobe::Result res;
-    if (ra_probe(raprobe::Args{}, g_st.vbus_source, res) != raprobe::Refusal::None) return raclass::PullDown::NotProbed;
-    delay_ms(80);   // the averaged CC levels (15 ms ring, refreshed ~20 ms) hold no VCONN phase; kSettleMs was ~80 real ms
-    return raclass::classify(res);
+    if (rap_begin(raprobe::Args{}, g_st.vbus_source, false) != raprobe::Refusal::None) return false;
+    g_st.retry.tail = true;
+    return true;
 }
+
+raclass::PullDown presence_verdict() { return ra_probe_running() ? raclass::PullDown::NotProbed : raclass::classify(g_st.retry.res()); }
 
 pd::Err refresh_source_caps() {
     if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only) return pd::Err::Busy;

@@ -140,6 +140,7 @@ void ConnectionPage::enter() {
     wake_sense_.reset();
     wake_.reset();
     presence_.reset();
+    pulse_live_ = false;
     wake_asleep_ = asleep_run_ = false;
     op_.clear();
     op_until_ = 0;
@@ -278,6 +279,7 @@ void ConnectionPage::exit_actions() {
 void ConnectionPage::leave() {
     ctx_.keep.link_tab = static_cast<uint8_t>(tab_);
     presence_.reset();   // leaving the page stops the pulses
+    pulse_live_ = false;
     if (view_ == View::Actions) ctx_.rows.detach();
     op_.clear();
     op_until_ = 0;
@@ -987,6 +989,12 @@ void ConnectionPage::sense(uint32_t now_ms) {
 // The bare-cable unplug check (k2/pd/cable_presence.hpp) on the Link overview (the ring view included: it is on screen) and the
 // Cable place. Every guard of the inline do-not-disturb rule first; the driver's own ra_probe refusals are the last gate.
 void ConnectionPage::cable_presence(uint32_t now_ms) {
+    if (pulse_live_) {   // the pulse steps from the driver's tick (it held the main loop ~410 ms every 3 s): its verdict lands here
+        if (fusb302::ra_probe_running()) return;
+        pulse_live_ = false;
+        presence_seen(cablepres::seen(fusb302::presence_verdict()), false);
+        return;
+    }
     const pd::Link &link = ctx_.ui->link();
     cablepres::Gate g;
     g.shown = (view_ == View::Overview || (view_ == View::Spec && tab_ == conn::Tab::Cable)) && ctx_.ui->paint_enabled();
@@ -1002,9 +1010,15 @@ void ConnectionPage::cable_presence(uint32_t now_ms) {
                  !em_read_pending_ && !id_asked_ && !iq_asked_ && !ts_busy() && !survey::running();
     const cablepres::Act act = presence_.step(g, fusb302::cable_answered().orientation == 1, now_ms);
     if (act == cablepres::Act::None) return;
-    const bool look = act == cablepres::Act::Look;
-    const cablepres::Seen s = look ? cablepres::seen_cc2(ctx_.analog ? ctx_.analog->cc2_mv : -1)
-                                   : cablepres::seen(fusb302::presence_probe());
+    if (act == cablepres::Act::Look) {
+        presence_seen(cablepres::seen_cc2(ctx_.analog ? ctx_.analog->cc2_mv : -1), true);
+        return;
+    }
+    pulse_live_ = fusb302::presence_start();
+    if (!pulse_live_) presence_seen(cablepres::Seen::Unknown, false);   // refused: says nothing
+}
+
+void ConnectionPage::presence_seen(cablepres::Seen s, bool look) {
     if (!presence_.take(s)) return;
     K2LOG("[CABLE] presence: cable gone, the read is LAST (idle cc2=%u)\n", unsigned(look));   // 0 = the pull-down probe
     ctx_.ui->cable_gone();
