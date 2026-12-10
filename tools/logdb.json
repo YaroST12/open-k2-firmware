@@ -975,6 +975,7 @@
   "978": "[EMK] scan: gave up, the chip stayed busy %u ms after 0x%08X took it\n",
   "979": "[EMK] scan: restart %u of %u after 0x%08X\n",
   "980": "[EMK] pull-down probe: ended early, chip taken by 0x%08X\n",
-  "981": "[PDSPEC] hold APDO %u %u mV: spread %d mV in %u ms\n"
+  "981": "[PDSPEC] hold APDO %u %u mV: spread %d mV in %u ms\n",
+  "982": "[CT] port restart: VBUS back %dmV, next handshake after the attach settle\n"
  }
 }

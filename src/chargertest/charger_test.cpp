@@ -3063,11 +3063,18 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     // announcement that may follow (kRestartCapsMs, kLegacyQuietMs after a frame, kRestartSettleMs at most) before its next row.
     if (!recover_ || pd_owned_ || mode_ != Mode::Legacy || !silent_ || !attached_) restart_dark_ = restart_wait_ = false;
     else if (in.vbus_mv >= 0 && in.vbus_mv < 1000) { restart_dark_ = true; restart_wait_ = false; }
-    else if (restart_dark_ && safe5(in.vbus_mv)) { restart_dark_ = false; restart_wait_ = true; restart_ms_ = in.now; }
+    else if (restart_dark_ && safe5(in.vbus_mv)) {
+        restart_dark_ = false; restart_wait_ = true; restart_ms_ = in.now;
+        K2LOG("[CT] port restart: VBUS back %dmV, next handshake after the attach settle\n", int(in.vbus_mv));
+    }
+    // The restarted port's D+/D- block comes back after VBUS (X865, soak test 30: a handshake ~0.2 s after the comeback found D+ high):
+    // never less than a fresh PD-silent attach's settle (SteadyMs + FirstWaitMs), whatever the announcement does.
     if (restart_wait_) {
         const uint32_t back = in.now - restart_ms_;
         const bool heard = in.pd_quiet_ms < back;   // a frame since VBUS came back
-        restart_wait_ = back < kRestartSettleMs && (heard ? in.pd_quiet_ms < quiet_ms() : back < (reann_ == 2 ? quiet_ms() : kRestartCapsMs));
+        const uint32_t fresh = legacy_tune(LegacyKnob::SteadyMs) + legacy_tune(LegacyKnob::FirstWaitMs);
+        restart_wait_ = back < kRestartSettleMs &&
+            (back < fresh || (heard ? in.pd_quiet_ms < quiet_ms() : back < (reann_ == 2 ? quiet_ms() : kRestartCapsMs)));
     }
     // pattern reannounce-after-own-release: same wait, counted from our own release (no VBUS dip to count from).
     if (own_rel_) {
