@@ -51,7 +51,8 @@ Store& store() {
 std::uint8_t cc8(std::uint16_t raw12) { return std::uint8_t(raw12 >> 4); }
 
 void on_pd_event(std::uint8_t kind, std::uint16_t a, std::uint32_t b) {
-    const std::uint32_t t = systick::micros();
+    // A received message is marked at its INT_N edge when it had one (a late main loop must not move the Accept / PS_RDY markers).
+    const std::uint32_t t = kind == pdtrace::kEvRx ? pdtrace::rx_time_us() : systick::micros();
     switch (kind) {
     case pdtrace::kEvRx:
     case pdtrace::kEvTx: {

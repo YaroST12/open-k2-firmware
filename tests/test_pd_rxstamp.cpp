@@ -54,37 +54,75 @@ void stamp_cases() {
     {   // no edge: nothing to take
         RxStamp s;
         std::uint32_t us = 7;
-        CHECK_COND(!s.take(1000, us));
+        CHECK_COND(!s.take(us));
     }
     {   // an edge is taken once
         RxStamp s;
         s.edge(5000);
         std::uint32_t us = 0;
-        CHECK_COND(s.take(5400, us));
+        CHECK_COND(s.take(us));
         CHECK_EQ(int(us), 5000);
-        CHECK_COND(!s.take(5400, us));
+        CHECK_COND(!s.take(us));
     }
-    {   // the latest edge wins: the TXSENT edge of our Request is overwritten by the Accept's
+    {   // the latest edge wins: an earlier edge that left no frame is overwritten by the frame's own
         RxStamp s;
         s.edge(5000);
         s.edge(31000);
         std::uint32_t us = 0;
-        CHECK_COND(s.take(31500, us));
+        CHECK_COND(s.take(us));
         CHECK_EQ(int(us), 31000);
     }
-    {   // an edge older than kMaxAgeUs belongs to something else
+    {   // a late main loop keeps the edge: its age says nothing about whose it is (UGREEN 65W, 2026-12-10: a 42 ms remote read
+        // turned a 4 ms Accept into a 46 ms one)
         RxStamp s;
-        s.edge(5000);
+        const std::uint32_t snap = s.seq();
+        s.drained(snap);           // the FIFO was empty before the stall
+        s.edge(5000);              // the Accept arrives during it
         std::uint32_t us = 0;
-        CHECK_COND(!s.take(5000 + RxStamp::kMaxAgeUs + 1, us));
-        s.edge(5000);
-        CHECK_COND(s.take(5000 + RxStamp::kMaxAgeUs, us));
+        CHECK_COND(s.take(us));    // read 42 ms later
+        CHECK_EQ(int(us), 5000);
     }
-    {   // the 32-bit microsecond counter wraps: age is a difference
+    {   // a stray edge (a GoodCRC the chip consumed), then the FIFO seen empty: the next frame, with no edge of its own, gets none
         RxStamp s;
-        s.edge(0xFFFFFF00u);
+        s.edge(5000);
+        s.drained(s.seq());
         std::uint32_t us = 0;
-        CHECK_COND(s.take(0x100u, us));
+        CHECK_COND(!s.take(us));
+    }
+    {   // an edge after the empty look's snapshot (it raced the look) is kept
+        RxStamp s;
+        const std::uint32_t snap = s.seq();
+        s.edge(5000);
+        s.drained(snap);
+        std::uint32_t us = 0;
+        CHECK_COND(s.take(us));
+        CHECK_EQ(int(us), 5000);
+    }
+    {   // two frames on one edge (INT_N stayed low for the second): the first takes it, the second gets none
+        RxStamp s;
+        s.edge(5000);
+        std::uint32_t us = 0;
+        CHECK_COND(s.take(us));
+        CHECK_COND(!s.take(us));
+    }
+    {   // the end of a transmit is a drain point: its GoodCRC edge never stamps the Accept that follows without an edge
+        RxStamp s;
+        const std::uint32_t snap = s.seq();
+        s.edge(1000);              // GoodCRC of our Request
+        s.drained(s.seq());        // transmit() ends, nothing held
+        std::uint32_t us = 0;
+        CHECK_COND(!s.take(us));
+        s.edge(4000);              // the Accept's own edge
+        CHECK_COND(s.take(us));
+        CHECK_EQ(int(us), 4000);
+        s.drained(snap);           // an older snapshot never brings a spent edge back
+        CHECK_COND(!s.take(us));
+    }
+    {   // the counters wrap: only equality matters
+        RxStamp s;
+        for (int i = 0; i < 3; i++) s.edge(0xFFFFFF00u);
+        std::uint32_t us = 0;
+        CHECK_COND(s.take(us));
         CHECK_EQ(int(us), int(0xFFFFFF00u));
     }
     {   // clear forgets the edge
@@ -92,13 +130,13 @@ void stamp_cases() {
         s.edge(100);
         s.clear();
         std::uint32_t us = 0;
-        CHECK_COND(!s.take(200, us));
+        CHECK_COND(!s.take(us));
     }
-    {   // an edge at micros 0 still counts (the flag, not the value, says there is one)
+    {   // an edge at micros 0 still counts (the sequence, not the value, says there is one)
         RxStamp s;
         s.edge(0);
         std::uint32_t us = 9;
-        CHECK_COND(s.take(10, us));
+        CHECK_COND(s.take(us));
         CHECK_EQ(int(us), 0);
     }
 }
