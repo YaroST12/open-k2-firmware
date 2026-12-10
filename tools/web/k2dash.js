@@ -48,9 +48,6 @@ var K2Dash = (function () {
   function refused(e) { return !!e && (e.cards !== undefined || e.name === "RemoteError"); }
   // a firmware without the op (UNKNOWN_CMD, BAD_LENGTH, BAD_ARG): absent. Busy is not: it is an error the user can retry.
   function older(e) { return !!e && e.name === "RemoteError" && [1, 2, 3].indexOf(e.status) >= 0; }
-  // What a finished PD Spec run did to its card (status bytes 17-18, the score, the blob): null while none is finished, so a
-  // start or a run in progress reads as no news.
-  function specSaveSig(st) { return st && st.state === "finished" ? [st.save, st.seen, st.score, st.blob_len].join(".") : null; }
   function install(P) {
     var RP = P.K2Remote.prototype, CMD = P.CMD;
     function cards(k2, req) {
@@ -110,19 +107,6 @@ var K2Dash = (function () {
         for (var i = 0; i < p[4]; i++) out.push(p[5 + i]);
       }
       return new Uint8Array(out);
-    });
-    // The library's change check: the card numbers, each card's first chunk (fingerprint, number, run count, state, the name's start)
-    // and the PD Spec save fields. One call per card and two more, against six per card for cardsList: the page re-reads the list
-    // only when this differs.
-    add("cardsSig", async function () {
-      var p = await cards(this, [0]), out = [];
-      for (var i = 0; i < p[2] && 3 + 2 * i + 1 < p.length; i++) {
-        var no = u16(p, 3 + 2 * i), c = await cards(this, [1, no & 255, (no >> 8) & 255, 0]);
-        out.push(Array.prototype.map.call(c, function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join(""));
-      }
-      var st = null;
-      try { st = this.pdSpecStatus ? await this.pdSpecStatus() : null; } catch (e) { if (!older(e)) throw e; }
-      return { cards: out.join(","), spec: specSaveSig(st) };
     });
     add("tcStatus", async function () { return tcStatusOf((await this.link.call(CMD.TRANS_CAP, [0])).payload); });
     add("tcList", async function () {
@@ -210,11 +194,12 @@ var K2Dash = (function () {
 
   // ---- Charger library ------------------------------------------------------------------------------------------------------------
   // Nothing here reads on a timer. Each card is read once per stamp (stampOf: its run count, name, state and level, and the epoch of
-  // the K2's PD Spec saves); the page's change check (k2.html libraryChanged) hands in new stamps, and only a changed card is read
+  // the K2's PD Spec saves); the K2's change events (k2.html libraryChanged) hand in new stamps, and only a changed card is read
   // again. A failed read keeps its error and a Retry button until the user presses it or the card changes.
   function stampOf(c, epoch) { return [c.runs, c.name, c.state, c.level || "", epoch || 0].join("|"); }
   // The list's per-card facts the rows need: the PDO list (op 6) and the PD Spec run saved with the card (PD_SPEC op 4), read one
-  // card at a time. meta[no] = {stamp, st: "wait" | "read" | "ok" | "err", tag, spec (decoded, null: none kept), older, err}.
+  // card at a time. meta[no] = {stamp, st: "wait" | "read" | "ok" | "err", tag, spec (decoded, null: none kept), older, seen (the
+  // times the K2 saw that run, PD_SPEC op 5), err}.
   S.lib = { k2: null, meta: {}, queue: [], pumping: false };
   function libSync(list, epoch) {
     var k2 = env.k2(), L = S.lib, keep = {};
@@ -224,7 +209,7 @@ var K2Dash = (function () {
       var st = stampOf(c, epoch), m = L.meta[c.no];
       keep[c.no] = 1;
       if (m && m.stamp === st) return;
-      L.meta[c.no] = { stamp: st, st: c.pdos > 0 ? "wait" : "ok", tag: null, spec: null, older: false, err: "" };
+      L.meta[c.no] = { stamp: st, st: c.pdos > 0 ? "wait" : "ok", tag: null, spec: null, older: false, seen: 0, err: "" };
       if (c.pdos > 0) L.queue.push(c.no);
     });
     Object.keys(L.meta).forEach(function (no) { if (!keep[no]) delete L.meta[no]; });
@@ -249,7 +234,12 @@ var K2Dash = (function () {
           blob = k2.cardSpecBlob ? await k2.cardSpecBlob(no) : null;
           m.tag = tag; m.older = blob === null;
           m.spec = blob && blob.length ? P().decodePdSpecBlob(blob) : null;
-          if (m.spec) R.withWords(m.spec);
+          if (m.spec) {
+            R.withWords(m.spec);
+            var seen = null;
+            try { seen = k2.pdSpecSeen ? await k2.pdSpecSeen(no) : null; } catch (e) { if (!older(e)) throw e; }
+            m.seen = seen && seen.card === no ? seen.times : 0;
+          }
           m.st = "ok";
         } catch (err) { m.st = "err"; m.err = err && err.message ? err.message : String(err); }
         if (L.meta[no] !== m || L.k2 !== k2) continue;   // the list changed under the read: its new stamp is queued
@@ -353,7 +343,7 @@ var K2Dash = (function () {
     return q.split(/\s+/).every(function (t) { return hay.indexOf(t) >= 0; });
   }
   // The list: PD chargers first (newest card first), legacy-only cards (no PD list) folded into one group.
-  // o: {sel (card no as a string), q, filter: "all" | "spec" | "unpub", published(c) -> bool, legacyOpen}
+  // o: {sel (card no as a string), q, filter: "all" | "spec", legacyOpen}
   function libraryHtml(list, o) {
     o = o || {};
     var pd = [], legacy = [], shown = 0;
@@ -361,7 +351,6 @@ var K2Dash = (function () {
       var m = metaOf(c.no);
       if (!matches(c, m, o.q)) return;
       if (o.filter === "spec" && !(m && m.spec)) return;
-      if (o.filter === "unpub" && o.published && o.published(c)) return;
       (c.pdos > 0 ? pd : legacy).push(c);
     });
     function row(c, legacyRow) {
@@ -369,8 +358,9 @@ var K2Dash = (function () {
       var attrs = ' data-id="' + c.no + '" role="option" tabindex="0" aria-selected="' + sel + '"';
       shown++;
       if (legacyRow) {
+        // c.groups (the protocol groups a charger answered) comes with the card summary once k2proto.js carries it (k2/push-events)
         var g = (c.groups || []).filter(function (x) { return x !== "PD"; });
-        return '<div class="lb-row lb-leg' + (sel ? " k-focus" : "") + '"' + attrs + '><span>#' + c.no + " " + esc(g.length ? g.join(", ") : "no protocol") +
+        return '<div class="lb-row lb-leg' + (sel ? " k-focus" : "") + '"' + attrs + '><span>#' + c.no + " " + esc(g.length ? g.join(", ") : c.groups ? "No protocol" : "Fast charge only") +
           '</span><span class="k-dim">' + esc(runsText(c.runs)) + "</span></div>";
       }
       var kinds = m && m.tag ? kindsOf(m.tag.pdos) : [];
@@ -385,35 +375,28 @@ var K2Dash = (function () {
       h += '<details class="lb-legacy"' + (open ? " open" : "") + '><summary>Legacy only, no PD list (' + legacy.length + ')</summary><div class="lb-rows" role="listbox" aria-label="Legacy only">' +
         legacy.map(function (c) { return row(c, true); }).join("") + "</div></details>";
     }
-    if (!shown) h = '<div class="k-hint lb-none">' + esc(list.length ? "No card matches." : "No charger results yet. A charger test writes one.") + "</div>";
+    if (!shown) h = '<div class="k-hint lb-none">' + esc(list.length ? "No card matches." : "No cards yet. A charger test saves one.") + "</div>";
     return h;
   }
   // The head's facts line of the selected card: what the list and its read know.
   function factsText(c) {
     var r = S.card && S.card.no === c.no && !S.card.loading && !S.card.error ? S.card : null, m = metaOf(c.no), tag = (r && r.tag) || (m && m.tag);
     var fw = r && r.prov && r.prov.fw ? r.prov.fw : r && r.card ? R.fwOf(r.card) || "" : "";
-    var seen = r && r.card ? seenOf(fpsOf(r)) : [];
     var hex = function (v) { return "0x" + (v >>> 0).toString(16).toUpperCase().padStart(4, "0"); };
     return ["Card " + c.no, c.vid ? "VID " + hex(c.vid) : "", c.pdp_w ? "PDP " + c.pdp_w + "W" : "", tag && tag.fp ? "list " + tag.fp : "",
-            c.level ? upFirst(c.level) + " run" : "", fw ? "firmware " + fw : "", seen.length ? "read " + day(seen[0].saved) : ""].filter(Boolean).join(" · ");
+            c.level ? upFirst(c.level) + " run" : "", fw ? "firmware " + fw : ""].filter(Boolean).join(" · ");
   }
-  function fpsOf(r) { return [r.card.fp, r.tag && r.tag.fp].filter(Boolean); }   // a reading files under its list's fingerprint
   function upFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
-  function day(iso) { return String(iso || "").slice(0, 10); }
-  // This browser's readings of a card (K2History, newest first): the K2 keeps one card per list, so the runs before it are only here.
-  function seenOf(fps) {
-    return S.hist.entries.filter(function (e) { return e.kind === "card" && e.source === "k2" && !!e.fp && fps.indexOf(e.fp) >= 0; })
-      .sort(function (a, b) { return String(b.saved).localeCompare(String(a.saved)); });
-  }
   // PD Spec summary beside the grid: score, tally, the revision claim, the failed checks, a link to the full report.
   function specSummaryHtml(m) {
     if (!m || m.st === "wait" || m.st === "read") return R.hint("Reading the PD Spec run saved with this card.");
-    if (m.st === "err") return R.hint("The PD Spec run could not be read: " + m.err) + retryHtml();
+    if (m.st === "err") return '<div class="lb-err">' + esc("The PD Spec run could not be read (" + m.err + ").") + "</div>" + retryHtml();
     var d = m.spec;
-    if (!d) return R.hint(m.older ? "No PD Spec run: this firmware does not keep one with its cards." : "No PD Spec run saved with this card.");
+    if (!d) return R.hint(m.older ? "No PD Spec run. This firmware does not save one with its cards." : "No PD Spec run saved with this card.");
     var t = d.tally || {}, tone = t.fail ? "k-u-cau" : "k-u-ok";
     var counts = [(t.pass || 0) + " pass", (t.fail || 0) + " fail", (t.skip || 0) + " skip"].concat(t.unverified ? [t.unverified + " note"] : []).join(" · ");
-    var h = '<div class="lb-score"><span class="lb-big ' + tone + '">' + esc(d.score) + '</span><span>' + esc("penalty, 0 is ideal · " + counts) + "</span></div>";
+    var h = '<div class="lb-score"><span class="lb-big ' + tone + '">' + esc(d.score) + '</span><span>' + esc("penalty (0 is ideal) · " + counts) + "</span></div>";
+    if (m.seen > 1) h += '<div class="k-dim">' + esc("The K2 saw this run " + m.seen + " times.") + "</div>";
     if (d.claim) h += '<div class="lb-claim ' + (d.claim.verdict === "fail" ? "k-u-cau" : "k-u-ok") + '">' + esc(d.claim.text || d.claim.head || "") + "</div>";
     var fails = (d.checks || []).filter(function (c) { return c.verdict === "fail"; });
     if (fails.length) h += '<ul class="lb-fails">' + fails.map(function (c) {
@@ -445,7 +428,7 @@ var K2Dash = (function () {
   }
   function signed(n) { return (n > 0 ? "+" : "") + n; }
   function sourceHtml(rows, n) {
-    if (!rows.length) return R.hint("No PDO list kept with this card.");
+    if (!rows.length) return R.hint("This card keeps no PDO list.");
     var reached = function (r) { return r.reached ? esc(r.reached) : dimw("not asked"); }, res = function (r) { return r.verdict ? R.vcell(r.verdict) : dimw("not tested"); };
     if (n) return R.tbl("lb-srcn", ["#", "offered", "reached", "result"], rows.map(function (r) {   // a phone: the object and its sweep error under the offer
       return [esc(r.pos), "<div>" + esc(r.type + " " + r.offered) + "</div>" + (r.err ? '<div class="k-dim">sweep ' + esc(r.err) + "</div>" : ""), reached(r), res(r)];
@@ -455,26 +438,24 @@ var K2Dash = (function () {
     }));
   }
   function dimw(t) { return '<span class="k-dim">' + esc(t) + "</span>"; }
+  // The K2 keeps the latest result of each list: its run count and how many runs gave that result are all it knows of the others.
   function runsHtml(c) {
-    var k = c.card, seen = seenOf(fpsOf(c));
-    var line = runsText(k.runs) + " on the K2" + (k.times > 1 ? ", the same result " + k.times + " times" : "") + "; the K2 keeps the latest result of each list.";
-    var h = '<div class="k-dim lb-note">' + esc(line) + "</div>";
-    if (seen.length) h += R.tbl("lb-runs", ["read", "run", "result"], seen.slice(0, 8).map(function (e) { return [esc(day(e.saved)), esc(e.title), esc(e.summary)]; }));
-    else h += '<div class="k-dim lb-note">This browser has no earlier reading of this card.</div>';
-    return h;
+    var k = c.card, line = "The K2 counts " + runsText(k.runs) + " on this card and keeps the latest result.";
+    if (k.times > 1) line += " " + k.times + " runs gave this same result.";
+    return '<div class="lb-note">' + esc(line) + "</div>";
   }
   function cardHtml(c, n, srcN) {
     if (c.loading) return R.hint("Reading card #" + c.no + " from the K2.");
-    if (c.error) return '<div class="lb-err">' + esc("Card #" + c.no + " could not be read: " + c.error) + "</div>" + retryHtml();
+    if (c.error) return '<div class="lb-err">' + esc("Card #" + c.no + " could not be read (" + c.error + ").") + "</div>" + retryHtml();
     var m = metaOf(c.no), k = c.card, lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" "), listed: !!c.tag.listed }] : [];
     var steps = c.steps && c.steps.length ? c.steps : null;
-    var grid = steps ? R.cardGridHtml(steps, k.vid) : R.hint("No steps kept with this card: the groups are in the full report below.");
+    var grid = steps ? R.cardGridHtml(steps, k.vid) : R.hint("This card keeps no steps. The full report below lists its groups.");
     var h = '<div class="lb-g2">' + R.sec("Charger test results", (k.level ? upFirst(k.level) + " · " : "") + runsText(k.runs), '<div class="lb-grid">' + grid + "</div>") +
       R.sec("PD Spec", m && m.spec ? "saved with this card" : "", '<div class="k-pad lb-spec">' + specSummaryHtml(m) + "</div>") + "</div>";
     h += R.sec("Source list", "offered and reached", sourceHtml(sourceRows(c.tag, steps, k), srcN));
     h += R.sec("Runs on this card", "", '<div class="k-pad">' + runsHtml(c) + "</div>");
     h += '<details class="k-det lb-full"><summary>Full card report</summary>' + R.cardReportHtml(k, { tier: "full", narrow: n, cardSteps: c.steps, listW: c.listW, lists: lists }) +
-      (k.deep ? "" : R.hint("Sweep graphs: in the card's QR")) + "</details>";
+      (k.deep ? "" : R.hint("The card's QR holds the sweep graphs.")) + "</details>";
     if (m && m.spec) h += '<details class="k-det lb-full" id="lb-specfull"><summary>Full PD Spec report</summary>' + R.specReportHtml(m.spec, { tier: "full", narrow: n, inList: true, focus: S.specFocus }) + "</details>";
     return h;
   }
@@ -825,7 +806,7 @@ var K2Dash = (function () {
     }
   }
 
-  return { install: install, bind: bind, card: card, retry: retry, libSync: libSync, libraryHtml: libraryHtml, factsText: factsText, stampOf: stampOf, specSaveSig: specSaveSig,
+  return { install: install, bind: bind, card: card, retry: retry, libSync: libSync, libraryHtml: libraryHtml, factsText: factsText, stampOf: stampOf,
            sourceRows: sourceRows, kindsOf: kindsOf, specChip: specChip, metaOf: metaOf, spec: spec, offers: offers, offerList: offerList, history: history, ctTick: ctTick, ctPick: ctPick, specTick: specTick, specLive: specLive, specCurves: specCurves,
            curveOf: curveOf, tcStatusOf: tcStatusOf, walkStep: walkStep, tagOf: tagOf, stepRows: stepRows, state: S };
 })();

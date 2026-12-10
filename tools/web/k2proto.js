@@ -1583,8 +1583,6 @@ var K2Proto = (function () {
   // payload grew with the formats (162 bytes in v4, 214 in v9, 250 in v10) and is read as 48 byte chunks
   // (include/k2/chargertest/report_card.hpp; tools/report_card.py and docs/site/r/card.js decode all of it).
   var CARD_LEVELS = [undefined, "light", "deep", "old"];   // charger_test::Level 1..3 (0 = Medium has no key, as k2_remote)
-  // the card's protocol groups in payload order (docs/site/r/card.js GROUPS): the list names the ones a charger answered
-  var CARD_GROUPS = ["PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
   var CARD_STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped", "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"];
   var CARD_ERRS = ["ok", "invalid", "not found", "flash error", "full", "a charger test is running"];
   var CARD_CHUNKS = 6;   // v10: 250 bytes / 48 = 5.2 -> 6 chunks (the summary below only reads the header, older firmwares send fewer)
@@ -1602,15 +1600,11 @@ var K2Proto = (function () {
   function decodeCardSummary(b) {
     if (b.length < 144 || b.length > 250 || b[29] >= CARD_STATES.length) throw new FrameError("card payload is not a valid report card: length=" + b.length);
     var n = 34; while (n < 54 && b[n]) n++;   // the name is 20 bytes; 54 and 55 are pdp_w and the name_auto flag (format 2 on)
-    var cnt = { pass: 0, fail: 0, skip: 0 }, groups = [];
-    for (var g = 0; g < 12; g++) {
-      var v = b[56 + 4 * g] >> 6;
-      if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++;
-      if (v === 1 || v === 2) groups.push(CARD_GROUPS[g]);
-    }
+    var cnt = { pass: 0, fail: 0, skip: 0 };
+    for (var g = 0; g < 12; g++) { var v = b[56 + 4 * g] >> 6; if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++; }
     var s = { no: u16(b, 8), name: String.fromCharCode.apply(null, Array.prototype.slice.call(b, 34, n)), fp: u32(b, 0),
              vid: u16(b, 4), pid: u16(b, 6), runs: u16(b, 10), pdos: b[27], state: CARD_STATES[b[29]],
-             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, groups: groups, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
+             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
     var lvl = b[33] >= 8 && b.length >= 198 ? CARD_LEVELS[b[197]] : undefined;   // the run level (report_card.py LEVELS; 0 Medium: no key)
     if (lvl) s.level = lvl;
     return s;
