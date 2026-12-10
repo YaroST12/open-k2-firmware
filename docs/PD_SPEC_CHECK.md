@@ -40,7 +40,7 @@ out reads "not selected"; every family ends back at a 5 V contract.
 | Family | What the K2 does | Checks |
 |---|---|---|
 | Transitions | one walk over every ordered pair of fixed levels, starting and ending at 5 V (an Euler circuit: 4 levels give 12 steps, 7 give 42, at most 8 levels and 56 steps); EPR fixed levels at or below the monitor ceiling join with the cable proof | `accept_time` `ps_rdy_time` `src_start` `ps_rdy_early` `ps_rdy_low` `rise_time` `fall_time` `overshoot` `accuracy` |
-| PPS/AVS | per SPR PPS and SPR AVS APDO (at most 4 windows) one pass per step size and one of slams, each from the window's minimum up to its maximum and back down (see "Programmable sweep" below); a PPS pass asks Get_PPS_Status at its top and at its end | `pps_monotonic` `pps_accuracy` `pps_settle` `pps_band` `pps_ps_rdy` `pps_overshoot` `pps_transient` `pps_track` `pps_status` `pps_status_time`; the `avs_*` set (no status) |
+| PPS/AVS | per SPR PPS and SPR AVS APDO (at most 4 windows) one pass per step size and one of slams, each from the window's minimum up to its maximum and back down (see "Programmable sweep" below); a PPS pass asks Get_PPS_Status at its top and at its end | `pps_monotonic` `pps_accuracy` `pps_settle` `pps_band` `pps_ps_rdy` `pps_overshoot` `pps_transient` `pps_track` `pps_status` `pps_status_time` `pps_stable`; the `avs_*` set (no status) |
 | PPS timeout | a PPS contract with the sink's re-Request held back: when does the source Hard Reset | `pps_keepalive` |
 | EPR timeout | EPR mode with the sink's EPR_KeepAlive held back (needs EPR, a level at or below the ceiling and the cable proof) | `epr_keepalive` |
 | Hard Reset | the K2 sends a Hard Reset from the top fixed level and follows VBUS down, dark, back up and the first capabilities | `hr_safe0v` `hr_recover` `hr_turn_on` `hr_caps` |
@@ -55,7 +55,9 @@ Every limit is a named figure of the USB PD R3.2 / R3.3 or USB Type-C specificat
 figure where the specification names none ("inferred"). Only rows tagged verified in the two spec references are used:
 `docs/PD_PPS_AVS_SPEC_REFERENCE.md` (PPS and AVS) and `docs/PD_TYPEC_BC12_SPEC_REFERENCE.md` (Type-C attach and detach). A check
 whose whole limit is inferred (now only `pps_settle`; `inferred` in `kDefs`) is measured and reported but never judged: its verdict
-reads **unverified**, with the value and the count over the inferred limit, and it adds nothing to the score. The numbers live in
+reads **unverified**, with the value and the count over the inferred limit, and it adds nothing to the score. The exceptions are
+noise margins around a finding far larger than them, which are judged: the track margins and the stable limits (`*_track`,
+`*_stable`). The numbers live in
 `pd_spec_timing.hpp`; the reference point is always one of the K2's own edges: the Request's TX start, the Accept's or the PS_RDY's RX
 edge, or the VBUS sample.
 
@@ -73,7 +75,8 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | `rise_time`, `fall_time` | Accept to VBUS inside vSrcNew | tSrcTransition max + tSrcSettle: 310 ms SPR, 735 ms EPR (derived); a fall that outlasts the capture window is followed live |
 | `overshoot` | the peak (up) or the dip (down) after the Accept | inside vSrcNew widened by vSrcValid (0.5 V) |
 | `accuracy` | the settled fixed level | inside vSrcNew (+-5 %) |
-| `pps_monotonic`, `avs_monotonic` | each measured move: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred) |
+| `pps_monotonic`, `avs_monotonic` | each measured move whose level held still: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
+| `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit (and the mean's first arrival at its final level) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
 | `pps_accuracy`, `avs_accuracy` | each settled level | inside vPpsNew (requested +-5 %) / vAvsNew (requested +-5 %) |
 | `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
 | `pps_band`, `avs_band` | 100 / 500 mV PPS steps, all AVS steps, the slams: Accept to VBUS inside vPpsNew / vAvsNew | tPpsSrcTransSmall 25 ms for a step up to vPpsSmallStep (500 mV), tPpsSrcTransLarge 275 ms above; tAvsSrcTransSmall 50 ms up to vAvsSmallStep (1000 mV), tAvsSrcTransLarge 325 ms (SPR) above |
@@ -116,7 +119,7 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 |---|---|
 | 1 | `accept_time` `src_start` `pps_status_time` `pps_settle` (unverified for now: 0) |
 | 2 | `ps_rdy_time` `rise_time` `fall_time` `pps_accuracy` `pps_band` `pps_ps_rdy` `pps_transient` `avs_accuracy` `avs_band` `avs_ps_rdy` `avs_transient` `hr_caps` `reattach_caps` `pps_track` `avs_track` |
-| 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` `pdo_order` `pdp_fixed` `pdp_avs` `pdp_pps` `pdp_epr` |
+| 3 | `ps_rdy_early` `ps_rdy_low` `overshoot` `accuracy` `pps_monotonic` `pps_overshoot` `pps_status` `avs_monotonic` `avs_overshoot` `hr_recover` `hr_turn_on` `pdo_order` `pdp_fixed` `pdp_avs` `pdp_pps` `pdp_epr` `pps_stable` `avs_stable` `eavs_stable` |
 | 5 | `pps_keepalive` `epr_keepalive` `hr_safe0v` `detach_safe0v` |
 | 10 | `reattach` |
 | 20 | `source_reset` |
@@ -172,9 +175,11 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
 - **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS walk"): it runs when the source offers EPR AVS and an EPR cable is presented.
 - **Self-powered K2**: the Hard Reset, Detach and keep-alive checks that cut VBUS read SKIP "self-powered" (the run goes on with the rest).
   Surviving the reset and resuming them is specified work (ROADMAP).
-- **Results.** The tool's grid has 48 checks in 7 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7; the K2's Results page uses those short labels, the host summaries, `k2_remote pd-spec`, `pd_spec.py` and the web page the family names: Caps, Fixed steps, PPS walk, AVS walk, Timeouts, Hard Reset, EPR AVS walk). The blob is `PSC3`
+- **Results.** The tool's grid has 51 checks in 8 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7, Stable 3; the K2's Results page uses those short labels, the host summaries, `k2_remote pd-spec`, `pd_spec.py` and the web page the family names: Caps, Fixed steps, PPS walk, AVS walk, Timeouts, Hard Reset, EPR AVS walk, Stable levels; the K2's own Results view lists each stable check after its kind's tracking check). The blob is `PSC3`
   (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v3 (590 B, plus 2 B for each fail count past 255 and
-  a store sequence number; v2 = 587 B and v1 = 495 B still read; the card keeps the true fail counts, `k2/pdspec-caps`), old cards show unchanged. The remote result blob ends with the charger fingerprint (FNV-1a u32, the cards' one; length-gated, decoders accept blobs without it); the QR record is unchanged. Per group the decoders give the counts, penalty
+  a store sequence number; v2 = 587 B and v1 = 495 B still read; 1.4.3 writes v5: the 48 cells and the trailer where v3 had them, the
+three stable cells after the trailer (626 B), v6 with the provenance; a v3 / v4 record reads with its stable cells pending, and its QR
+record keeps 48 cells (the record carries its cell count); the card keeps the true fail counts, `k2/pdspec-caps`), old cards show unchanged. The remote result blob ends with the charger fingerprint (FNV-1a u32, the cards' one; length-gated, decoders accept blobs without it); the QR record is unchanged. Per group the decoders give the counts, penalty
   (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/`. The results page and the dashboard draw it with one renderer (`tools/web/k2report.js`): a row per check with the verdict, what was measured, the pass window, where, the fail count and a one-line why, grouped by family, plus the caps change when the source changed its list; two runs of one charger compare check by check.
 - **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`;
   `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
@@ -228,6 +233,26 @@ on a clean source. A fold between two in-window points (FH22, 19.98 V to 20.00 V
 
 Get_PPS_Status is asked twice per PPS pass, at the top (before the first move down) and at the end, never during the PPS timeout check.
 The sink queues it like any other message; the answer is timed from the Get_PPS_Status TX start to the PPS_Status RX edge.
+
+**Stable levels** (`pps_stable`, `avs_stable`, `eavs_stable`; `analyze_step` and `HoldTrack` in `include/k2/pdspec/analyze.hpp`, the
+hold in `Engine::judge_prog` / `hold_poll`). One tail mean per step cannot tell a held level from one that toggles: the UGREEN 65W's
+PPS output at 7.92-8.02 V, reached from above, toggles between the request and +100 mV with a period of about 0.3-1 s, and
+`pps_monotonic`, judging the 50 ms tail, passed 2 runs in 7 on the same charger. Each measured level now has a spread: the max - min
+of the four-sample mean over its settled part (from the step's transition limit, 25 / 275 ms PPS, 50 / 325 ms AVS, and from the
+mean's first arrival within 10 mV of the final level, so a slow ramp is the band check's finding, not this one). A level the window
+leaves in doubt is watched longer at poll pace, without lengthening the other steps:
+- a spread over half the limit (25 mV PPS): 1 s more;
+- a level that moved the wrong way (the monotonic check would fail on it): 3 s more (the toggle can sit on one phase for about 2 s);
+- either hold ends as soon as the spread passes the limit; at most 8 holds per pass (a source unsteady everywhere fails anyway).
+
+The judged value is the level's worst spread (window and hold), with its place ("APDO 5 20 mV down to 8.0 V"). An unsteady level has no
+one value: its monotonic and track steps are not judged, nor is the next level compared with it, so the toggle fails `pps_stable` in
+every run and `pps_monotonic` stays a fixed verdict. In the host model (a free-running toggle of 300-1000 ms, 30-70 % high, every
+phase, the monitor's scatter) all 120 runs fail `pps_stable` and pass `pps_monotonic` (before: 10 pass, 110 fail), with 0-3 holds and
+at most 1.3 s added to a 66 s PPS run; a clean source and the known quirks (landing high, an overshoot, a slow fall, a fold, an offset)
+pass with no hold. What it cannot catch: a level that toggles slower than its window and its hold, and moved the right way
+(its spread is the window's, under the limit). Fixed levels have no stable check: an unloaded fall inside the band would read as a
+spread.
 
 **Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the growth of the offset is
 `behind = (request - previous request) - (settled - base)`, the base being the previous settled level, or the previous request when the output sat above
