@@ -499,6 +499,11 @@ class Session:
         (self.out / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
 
     def close(self):
+        if self.back:
+            port, gap_s, _ = self.back
+            self.back = None
+            self._host(f"LINK BACK on {port} after {gap_s:.1f} s: the stream restarted, but no frame arrived before the end",
+                       {"marker": "link_back", "port": port, "gap_s": round(gap_s, 3), "boot_index": None})
         if self.boot:
             self._row("boot", {"t_ms": self.last_ms, "text": bytes(self.boot).decode("utf-8", "replace").rstrip("\r\n")})
             self.boot = bytearray()
@@ -670,7 +675,7 @@ def record(a, clock=time.monotonic, sleep=time.sleep):
             raise OSError(f"stream start refused: {r['err']}")
 
     port, fd = a.port, open_fd(a.port)   # the first open and start stay fatal: callers rely on the early exit
-    streaming, gave_up, told = False, None, None
+    streaming, gave_up, told, interrupted = False, None, None, False
     # SIGTERM (a supervisor stopping the recorder) ends the session like Ctrl-C: "stream off" is
     # sent and meta.json written. Without this the device kept streaming and the next recorder
     # never got a fresh hello, so it had no logdb and printed "msg#N ?".
@@ -747,10 +752,10 @@ def record(a, clock=time.monotonic, sleep=time.sleep):
                     if clock() - end_seen > a.settle:
                         break
         except KeyboardInterrupt:
-            pass
+            interrupted = True
         if streaming:   # gone (or never back): nothing to stop, no HID call, so a SIGTERM in the gap ends at once
-            try:
-                ctl(k2_remote.CDC_STOP)
+            try:   # a normal end waits for the lock like any tool (ct_start may still hold it); a stop request 3 s at most
+                ctl(k2_remote.CDC_STOP, LOCK_WAIT_S if interrupted else None)
             except Exception as e:   # another tool holds the HID lock (a ct_start.py run): closing the port ends the stream
                 print(f"stream stop over HID failed ({type(e).__name__}: {e}); closing the CDC port ends it, without the stats line",
                       file=sys.stderr)

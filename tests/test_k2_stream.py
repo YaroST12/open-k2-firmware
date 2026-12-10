@@ -525,6 +525,17 @@ class TestLinkLoss(unittest.TestCase):
         s.feed(hello(ms=100) + run(300, 1, 1, 1))
         self.assertTrue(any("LINK BACK" in x and "boot 2" in x and "unknown" in x for x in out), out)
 
+    def test_a_reconnect_with_no_frame_before_the_end_still_gets_its_marker(self):
+        out = []
+        t, wall = self._wall()
+        s = self._session(wall)
+        s.echo = lambda k, line: out.append(line)
+        s.feed(hello(ms=1000) + bootf(4, POR))
+        s.link_lost("gone")
+        s.reconnected("/dev/ttyACM1", 2.0)
+        s.close()
+        self.assertTrue(any("LINK BACK on /dev/ttyACM1" in x and "no frame arrived" in x for x in out), out)
+
 
 class TestRecordFollowsTheK2(unittest.TestCase):
     """`record` against ptys: the K2's CDC port vanishes, the recorder waits without the device lock and goes on
@@ -563,7 +574,7 @@ class TestRecordFollowsTheK2(unittest.TestCase):
         import k2_lock
         import k2_remote
         m1, s1 = pty.openpty()
-        state = {"cur": m1, "gone": False, "back": False, "calls": [], "gap_calls": 0, "gap_free": [], "scans": 0}
+        state = {"port_a": os.ttyname(s1), "cur": m1, "gone": False, "back": False, "calls": [], "gap_calls": 0, "gap_free": [], "scans": 0}
         m2 = s2 = None
 
         def control(op, **kw):       # like the real one: one HID link, under the device lock
@@ -593,7 +604,7 @@ class TestRecordFollowsTheK2(unittest.TestCase):
                 return []
             if m2 is None:
                 m2, s2 = pty.openpty()
-                state["cur"], state["back"] = m2, True
+                state["cur"], state["back"], state["port_b"] = m2, True, os.ttyname(s2)
             return [os.ttyname(s2)]
 
         ks.CONTROL, ks.PORT_SCAN = control, scan
@@ -621,7 +632,8 @@ class TestRecordFollowsTheK2(unittest.TestCase):
         self.assertEqual((back[0]["marker"]["boot_index"], back[0]["marker"]["boot_id"], back[0]["marker"]["restarted"]),
                          (2, 6, True))
         self.assertIn("reset=PIN SW", back[0]["text"])
-        self.assertNotEqual(back[0]["marker"]["port"], d)
+        self.assertEqual(back[0]["marker"]["port"], state["port_b"])            # the new path, not the old one
+        self.assertNotEqual(state["port_b"], state["port_a"])
         self.assertEqual([r["boot_index"] for r in rows(d, "run")], [1, 2, 2])  # the same files go on
         self.assertIn("LINK BACK", (d / "timeline.txt").read_text())
         self.assertIn("COMPLETE", out)
@@ -641,7 +653,10 @@ class TestRecordFollowsTheK2(unittest.TestCase):
         real_read = os.read
 
         def fake_read(fd, n):
-            return b"" if fd in hung else real_read(fd, n)
+            if fd in hung:
+                hung.clear()         # one end of file: the recorder closes that fd, and the number may come back
+                return b""
+            return real_read(fd, n)
 
         def hang_up(m):              # a hung-up tty: select says readable, read gives end of file
             hung.update(ks_fds)
