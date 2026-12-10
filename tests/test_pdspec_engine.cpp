@@ -2709,6 +2709,70 @@ void steady_sources_pass_stable() {
     }
 }
 
+// The matrix files each measurement under the level asked for: fixed steps under their target PDO, programmable moves under their APDO,
+// with the column kinds of the list; an unmeasured cell is "not applicable" unless the run cut its family or refused its level (skip).
+void matrix_per_level() {
+    {
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        const Matrix& x = e.matrix();
+        for (std::size_t c = 0; c < 4; ++c) CHECK_EQ(int(x.kind(c)), int(kColKindFix));
+        CHECK_EQ(int(x.kind(4)), int(kColKindPps));
+        CHECK_EQ(int(x.kind(5)), int(kColKindNone));
+        CHECK_EQ(int(x.skip_cols), 0);
+        for (std::size_t c = 0; c < 4; ++c) CHECK_COND(x.at(Check::Accuracy, c) == Mx::Pass);
+        CHECK_COND(x.at(Check::PsRdyLow, 0) == Mx::Na);     // no step goes up to 5 V
+        CHECK_COND(x.at(Check::PsRdyEarly, 3) == Mx::Na);   // nor down to 20 V
+        CHECK_COND(x.at(Check::PsRdyLow, 3) == Mx::Pass && x.at(Check::PsRdyEarly, 0) == Mx::Pass);
+        CHECK_COND(x.at(Check::Accuracy, 4) == Mx::Na);     // a fixed check has no PPS cell
+        CHECK_COND(x.at(Check::PpsAccuracy, 4) == Mx::Pass && x.at(Check::PpsAccuracy, 0) == Mx::Na);
+        CHECK_COND(x.at(Check::AcceptTime, 4) == Mx::Pass && x.at(Check::AcceptTime, 1) == Mx::Pass);   // fixed and programmable moves
+        CHECK_COND(x.at(Check::AvsAccuracy, 4) == Mx::Na);
+        CHECK_COND(x.at(Check::HrSafe0V, 0) == Mx::Na);     // a run check has no row
+        CHECK_EQ(int(matrix_row(Check::HrSafe0V)), int(kMatrixRows));
+    }
+    {
+        // the slow fall fails each down-step's target, never the top level
+        Sim m;
+        typical(m);
+        m.fall = 10;
+        m.early_psrdy_ms = 100;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        const Matrix& x = e.matrix();
+        CHECK_COND(x.at(Check::FallTime, 0) == Mx::Fail);
+        CHECK_COND(x.at(Check::FallTime, 3) == Mx::Na);
+        CHECK_COND(x.at(Check::RiseTime, 3) == Mx::Pass);
+    }
+    {
+        // a refused level: its cells read skip, the others as measured
+        Sim m;
+        typical(m);
+        m.reject_pos = 3;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        const Matrix& x = e.matrix();
+        CHECK_COND(x.at(Check::Accuracy, 2) == Mx::Skip);
+        CHECK_COND(x.at(Check::Accuracy, 3) == Mx::Pass);
+    }
+    {
+        // a family left out: its levels' cells read skip
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamNew | kFamFixed | kFamCaps) == StartResult::Ok);
+        drive(m, e);
+        const Matrix& x = e.matrix();
+        CHECK_COND(x.at(Check::Accuracy, 1) == Mx::Pass);
+        CHECK_COND(x.at(Check::AcceptTime, 4) == Mx::Skip);
+    }
+}
+
 int main() {
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
@@ -2722,6 +2786,7 @@ int main() {
     rows_never_outnumber_the_measurements();
 #endif
     clean_source_scores_zero();
+    matrix_per_level();
     late_reads_are_suspect_not_failed();
     a_slow_accept_with_its_edge_still_fails();
     unloaded_slow_fall_and_early_ps_rdy();

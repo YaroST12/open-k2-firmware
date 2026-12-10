@@ -92,10 +92,12 @@ def load_tables():
     check_names = _enum_names(res, "Check")
     rows = re.search(r"kDefs\s*\{\{(.*?)\n\}\};", res, re.S).group(1)
     # key: the JSON name (accept_time); ref: the check's key (T10, docs/PD_SPEC_CHECK.md), fam its family letter; id: the wire id
-    defs = [{"key": k, "ref": f"{fam}{int(num):02d}", "fam": fam, "label": l, "kind": kd.lower(), "unit": u.lower(), "weight": int(w),
-             "inferred": inf == "true"}
-            for fam, num, k, l, kd, u, w, inf in
-            re.findall(r"\{'(\w)',\s*(\d+),\s*" + _LIT + r",\s*" + _LIT + r",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}", rows)]
+    # cols: the matrix columns it takes (kCol* bits: 1 fixed, 2 PPS, 4 AVS, 8 EPR AVS; 0 = a run check)
+    col_bits = {n: int(v) for n, v in re.findall(r"\b(kCol\w+) = (\d+)", res)}
+    defs = [{"key": k, "ref": f"{fam}{int(num):02d}", "fam": fam, "cols": col_bits[cols], "label": l, "kind": kd.lower(), "unit": u.lower(),
+             "weight": int(w), "inferred": inf == "true"}
+            for fam, num, cols, k, l, kd, u, w, inf in
+            re.findall(r"\{'(\w)',\s*(\d+),\s*(kCol\w+),\s*" + _LIT + r",\s*" + _LIT + r",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}", rows)]
     if len(defs) != len(check_names):
         raise ValueError(f"result.hpp: {len(defs)} kDefs rows for {len(check_names)} checks")
     for i, (d, n) in enumerate(zip(defs, check_names)):

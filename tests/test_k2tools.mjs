@@ -539,9 +539,10 @@ test("pdspec: formatting of a check's value, limit and origin", () => {
 test("pdspec: the check table is the firmware's own (result.hpp kDefs and engine.hpp names)", () => {
   const res = readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8");
   const rows = /kDefs\{\{([\s\S]*?)\n\}\};/.exec(res)[1];
-  const defs = [...rows.matchAll(/\{'(\w)',\s*(\d+),\s*(?:K2_P\()?"(\w+)"\)?,\s*(?:K2_P\()?"([^"]*)"\)?,\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}/g)]
-    .map((m, i) => ({ key: m[3], label: m[4], kind: m[5].toLowerCase(), unit: m[6].toLowerCase(), weight: +m[7],
-                      ref: m[1] + String(m[2]).padStart(2, "0"), fam: m[1], id: i, inferred: m[8] === "true" }));
+  const colBits = Object.fromEntries([...res.matchAll(/\b(kCol\w+) = (\d+)/g)].map((m) => [m[1], +m[2]]));
+  const defs = [...rows.matchAll(/\{'(\w)',\s*(\d+),\s*(kCol\w+),\s*(?:K2_P\()?"(\w+)"\)?,\s*(?:K2_P\()?"([^"]*)"\)?,\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}/g)]
+    .map((m, i) => ({ key: m[4], label: m[5], kind: m[6].toLowerCase(), unit: m[7].toLowerCase(), weight: +m[8],
+                      ref: m[1] + String(m[2]).padStart(2, "0"), fam: m[1], cols: colBits[m[3]], id: i, inferred: m[9] === "true" }));
   assert.ok(defs.length > 10);
   assert.deepEqual(P.PDSPEC_CHECKS.map((c) => ({ ...c })), defs);
   const eng = readFileSync(path.join(here, "../include/k2/pdspec/engine.hpp"), "utf8");
@@ -579,7 +580,7 @@ test("charger spec section: the tables are the firmware's own (spec_section.hpp 
   const sec = readFileSync(path.join(here, "../include/k2/chargertest/spec_section.hpp"), "utf8");
   const keys = P.PDSPEC_CHECKS.map((c) => c.key);
   const enumNames = [...readFileSync(path.join(here, "../include/k2/pdspec/result.hpp"), "utf8").matchAll(/kDefs\{\{([\s\S]*?)\n\}\};/g)][0][1]
-    .match(/\{'\w',\s*\d+,\s*(?:K2_P\()?"(\w+)"/g).map((s) => /"(\w+)"$/.exec(s)[1]);
+    .match(/\{'\w',\s*\d+,\s*kCol\w+,\s*(?:K2_P\()?"(\w+)"/g).map((s) => /"(\w+)"$/.exec(s)[1]);
   assert.deepEqual(enumNames, keys);
   const order = /kOrder\{\s*([\s\S]*?)\};/.exec(sec)[1].match(/C::(\w+)/g).map((s) => s.slice(3));
   // Check::PpsMonotonic is "pps_monotonic": the enumerators are the CamelCase of the keys

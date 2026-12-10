@@ -318,6 +318,7 @@ public:
     std::uint32_t elapsed_ms(std::uint32_t now_ms) const { return running_ ? now_ms - t0_ : end_ms_ - t0_; }
     const std::array<Agg, kChecks>& agg() const { return agg_; }
     const Agg& agg(Check c) const { return agg_[static_cast<std::size_t>(c)]; }
+    const Matrix& matrix() const { return mx_; }   // the verdict per (check, level): the record's matrix
     const Timers& timers() const { return tm_; }
     std::uint8_t suspects() const { return suspect_; }
     std::uint16_t holds() const { return holds_; }   // levels looked at longer (Ph::Hold) over the run
@@ -549,6 +550,7 @@ private:
     std::uint8_t load_polls_ = 0;
     // Results.
     std::array<Agg, kChecks> agg_{};
+    Matrix mx_{};
     Timers tm_{};
     std::uint8_t suspect_ = 0;   // timings judge_time left out (saturating)
     // The record pool (borrowed via Env::record_pool(), up to kPoolBytes): n_tr_ TransRec from the front, then n_pass_ PassRec. Empty

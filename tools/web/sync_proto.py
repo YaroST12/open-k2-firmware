@@ -43,12 +43,12 @@ def generated_blocks():
     t = pdspec_blob.load_tables()
     rows = []
     for d in t["checks"]:
-        r = [d["key"], d["label"], d["kind"], d["unit"], d["weight"], d["ref"]] + ([True] if d["inferred"] else [])
+        r = [d["key"], d["label"], d["kind"], d["unit"], d["weight"], d["ref"], d["cols"]] + ([True] if d["inferred"] else [])
         rows.append("    [" + ", ".join(_js(x) for x in r) + "]")
-    checks = ["  // From include/k2/pdspec/result.hpp kDefs (make web-sync): name, label, kind, unit, weight, key, inferred; the index is the",
-              "  // wire id (PSC1 blobs carry the first 21). fam = the key's family letter.",
+    checks = ["  // From include/k2/pdspec/result.hpp kDefs (make web-sync): name, label, kind, unit, weight, key, matrix columns, inferred; the",
+              "  // index is the wire id (PSC1 blobs carry the first 21). fam = the key's family letter; cols = kCol* bits (0 = a run check).",
               "  var PDSPEC_CHECKS = [", ",\n".join(rows), "  ].map(function (r, i) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], "
-              "ref: r[5], fam: r[5][0], id: i, inferred: !!r[6] }; });",
+              "ref: r[5], fam: r[5][0], cols: r[6], id: i, inferred: !!r[7] }; });",
               "  var PDSPEC_KEY_FAMILIES = " + _js(t["key_families"]) + ";   // result.hpp kKeyFamilies: the display order of the families",
               "  var PDSPEC_KEY_FAMILY_NAMES = " + _js(pdspec_blob.KEY_FAMILY_NAMES) + ";",
               "  var PDSPEC_BY_KEY = " + _js(t["by_key"]) + ";   // the display order"]

@@ -75,6 +75,18 @@ void Engine::plan() {
     }
     for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].hi > top_mv_) top_mv_ = L_.prog[k].hi;
     for (std::size_t i = 0; i < 7; ++i) run_[i] = i < c.num_pdos ? c.pdos[i].raw : 0;
+    // The matrix columns: the list's kinds, then the levels the plan walks (the EPR AVS window comes from the EPR list).
+    std::uint32_t kinds = 0;
+    const auto put = [&kinds](std::size_t pos, std::uint8_t k) {
+        if (pos >= 1 && pos <= kCols) kinds = (kinds & ~(3u << 2 * (pos - 1))) | std::uint32_t(k) << 2 * (pos - 1);
+    };
+    for (std::size_t i = 0; i < c.num_pdos && i < kCols; ++i) {
+        const pd::PdoType t = c.pdos[i].type;
+        put(i + 1, t == pd::PdoType::Fixed ? kColKindFix : t == pd::PdoType::Pps ? kColKindPps : t == pd::PdoType::Avs ? kColKindAvs : kColKindNone);
+    }
+    for (std::uint8_t k = 0; k < L_.n_fixed; ++k) put(L_.fixed[k], kColKindFix);
+    for (std::uint8_t k = 0; k < L_.n_prog; ++k) put(L_.prog[k].pos, L_.prog[k].kind == ProgKind::Avs ? kColKindAvs : kColKindPps);
+    mx_.kinds = kinds;
 }
 
 // The live list against the run's, object by object. Same voltages with more current (or other bits of the object) is no change (the
@@ -198,7 +210,9 @@ void Engine::begin_order(std::uint32_t now) {
 // move's goes to Env::on_apdo as well.
 void Engine::meas(Check c, const Meas& m) {
     if (fam_ == Family::Pps && w_ < L_.n_prog && win_epr(prog())) c = eavs_of(c);   // an EPR AVS window files under its own checks
-    [[maybe_unused]] const bool bad = agg_[static_cast<std::size_t>(c)].add(def(c).kind, m);
+    const bool bad = agg_[static_cast<std::size_t>(c)].add(def(c).kind, m);
+    // The matrix files a step's measurements under the level asked for (a fixed step: its target PDO; a programmable move: its APDO).
+    if (fam_ == Family::Transitions || fam_ == Family::Pps) mx_.add(c, tgt_pos_, bad);
 #if K2_SPECROWS
     if (const std::uint8_t b = tr_bit(c)) {
         cur_.seen = static_cast<std::uint8_t>(cur_.seen | b);
@@ -216,6 +230,10 @@ void Engine::judge_move(const ProgMove& mv, const StepOut& o, const Edges& e, co
 
 void Engine::skip_family(Family f, Skip why) {
     for (std::size_t k = 0; k < kChecks; ++k) if (owns(f, Check(k))) skip(Check(k), why);
+    // A family cut short (or left out): its levels' unmeasured cells read skip, not "not applicable".
+    const bool cut = why == Skip::Refused || why == Skip::Stopped || why == Skip::NotReached || why == Skip::NotSelected || why == Skip::SelfPowered;
+    if (cut && f == Family::Transitions) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | mx_.cols_of(kColFix));
+    if (cut && f == Family::Pps) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | mx_.cols_of(kColPps | kColAvs | kColEavs));
 }
 
 void Engine::next_family() {
@@ -288,6 +306,7 @@ void Engine::refused(std::uint32_t now) {
     if (after_ == After::Family && ph_ == Ph::Goto) { finish(Stop::Stuck, now); return; }   // even 5 V refused: nothing to restore to
     if (fam_ == Family::Transitions) {   // that level is left out, the walk goes on with the pairs that do not touch it
         for (std::uint8_t k = 0; k < L_.n_fixed; ++k) if (L_.fixed[k] == tgt_pos_) bad_ = static_cast<std::uint8_t>(bad_ | 1u << k);
+        if (tgt_pos_) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | 1u << (tgt_pos_ - 1));   // its cells read skip
         if (ph_ == Ph::Measure) {
             cur_.flags |= kTrRefused;
             push_tr(cur_);

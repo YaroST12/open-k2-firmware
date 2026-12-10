@@ -112,9 +112,15 @@ using CheckKey = const char*;
 inline constexpr char kKeyFamilies[] = "CTFPAERX";   // k2-plain: a char table indexed by family, never printed whole
 inline constexpr std::size_t kKeyFamilyCount = sizeof(kKeyFamilies) - 1;
 
+// The result matrix (record.hpp): a check measured per level has a row with a cell per PDO / APDO column 1..11 of the kinds it takes; the
+// rest (kColRun) are judged once per run, in the run column. A column's kind is its PDO's: fixed (SPR or EPR), PPS, AVS (positions 1..7)
+// or EPR AVS (8..11). A released check's kinds never change (a reader sizes the rows by them).
+inline constexpr std::uint8_t kColRun = 0, kColFix = 1, kColPps = 2, kColAvs = 4, kColEavs = 8, kColAny = 15;
+
 struct CheckDef {
     char fam;                             // the key's family letter (kKeyFamilies)
     std::uint8_t num;                     // the key's number (10, 20, ..., at most 99: three characters)
+    std::uint8_t cols;                    // the matrix columns it takes (kCol*; kColRun = none: a run check)
     [[no_unique_address]] CheckKey key;   // report / JSON name, "accept_time" (host builds only)
     const char* label;      // on the K2 (<= 13 characters, the result grid's cell)
     Kind kind;
@@ -124,60 +130,60 @@ struct CheckDef {
 };
 
 inline constexpr std::array<CheckDef, kChecks> kDefs{{
-    {'T', 10, K2_P("accept_time"), K2_P("Accept"), Kind::Max, Unit::Us, 1},
-    {'T', 20, K2_P("ps_rdy_time"), K2_P("PS_RDY time"), Kind::Max, Unit::Us, 2},
-    {'T', 30, K2_P("src_start"), K2_P("VBUS start"), Kind::Min, Unit::Us, 1},
-    {'F', 40, K2_P("ps_rdy_early"), K2_P("PS_RDY early"), Kind::Max, Unit::Mv, 3},
-    {'F', 30, K2_P("ps_rdy_low"), K2_P("PS_RDY low"), Kind::Min, Unit::Mv, 3},
-    {'T', 40, K2_P("rise_time"), K2_P("Rise time"), Kind::Max, Unit::Us, 2},
-    {'T', 50, K2_P("fall_time"), K2_P("Fall time"), Kind::Max, Unit::Us, 2},
-    {'F', 20, K2_P("overshoot"), K2_P("Overshoot"), Kind::Range, Unit::Mv, 3},
-    {'F', 10, K2_P("accuracy"), K2_P("Accuracy"), Kind::Range, Unit::Mv, 3},
-    {'P', 30, K2_P("pps_monotonic"), K2_P("PPS monotonic"), Kind::Min, Unit::Mv, 3},
-    {'P', 10, K2_P("pps_accuracy"), K2_P("PPS accuracy"), Kind::Range, Unit::Mv, 2},
-    {'P', 70, K2_P("pps_settle"), K2_P("PPS settle"), Kind::Max, Unit::Us, 1, true},          // 20 mV steps: under the meter's resolution, unverified
-    {'R', 80, K2_P("pps_keepalive"), K2_P("PPS timeout"), Kind::Range, Unit::Ms, 5},
-    {'R', 90, K2_P("epr_keepalive"), K2_P("EPR timeout"), Kind::Range, Unit::Ms, 5},
-    {'R', 10, K2_P("hr_safe0v"), K2_P("HR to 0 V"), Kind::Max, Unit::Ms, 5},
-    {'R', 20, K2_P("hr_recover"), K2_P("HR off time"), Kind::Range, Unit::Ms, 3},
-    {'R', 30, K2_P("hr_turn_on"), K2_P("HR turn-on"), Kind::Max, Unit::Ms, 3},
-    {'R', 40, K2_P("hr_caps"), K2_P("HR caps"), Kind::Max, Unit::Ms, 2},
-    {'R', 50, K2_P("detach_safe0v"), K2_P("Detach to 0 V"), Kind::Max, Unit::Ms, 5},         // tSRCDisconnect + tVBUSOFF
-    {'R', 60, K2_P("reattach"), K2_P("Re-attach"), Kind::Max, Unit::Ms, 10},                 // Rd back -> vSafe5V: tCCDebounce + tBulkDischarge + tVBUSON
-    {'R', 5, K2_P("source_reset"), K2_P("Source reset"), Kind::Max, Unit::Count, 20},
-    {'P', 50, K2_P("pps_band"), K2_P("PPS in band"), Kind::Max, Unit::Us, 2},
-    {'P', 60, K2_P("pps_ps_rdy"), K2_P("PPS PS_RDY"), Kind::Max, Unit::Us, 2},
-    {'P', 80, K2_P("pps_overshoot"), K2_P("PPS overshoot"), Kind::Range, Unit::Mv, 3},
-    {'P', 90, K2_P("pps_transient"), K2_P("PPS transient"), Kind::Max, Unit::Us, 2},
-    {'X', 10, K2_P("pps_status"), K2_P("PPS_Status"), Kind::Max, Unit::Count, 3},
-    {'X', 20, K2_P("pps_status_time"), K2_P("PPS_Status t"), Kind::Max, Unit::Us, 1},
-    {'A', 30, K2_P("avs_monotonic"), K2_P("AVS monotonic"), Kind::Min, Unit::Mv, 3},
-    {'A', 10, K2_P("avs_accuracy"), K2_P("AVS accuracy"), Kind::Range, Unit::Mv, 2},
-    {'A', 50, K2_P("avs_band"), K2_P("AVS in band"), Kind::Max, Unit::Us, 2},
-    {'A', 60, K2_P("avs_ps_rdy"), K2_P("AVS PS_RDY"), Kind::Max, Unit::Us, 2},
-    {'A', 80, K2_P("avs_overshoot"), K2_P("AVS overshoot"), Kind::Range, Unit::Mv, 3},
-    {'A', 90, K2_P("avs_transient"), K2_P("AVS transient"), Kind::Max, Unit::Us, 2},
-    {'R', 70, K2_P("reattach_caps"), K2_P("Reattach caps"), Kind::Max, Unit::Ms, 2},
-    {'P', 40, K2_P("pps_track"), K2_P("PPS tracking"), Kind::Max, Unit::Mv, 2},   // value = how far the offset grew over the step, limit min(step + 50, 150) mV
-    {'A', 40, K2_P("avs_track"), K2_P("AVS tracking"), Kind::Max, Unit::Mv, 2},
-    {'C', 10, K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note, lo = header_claim, b = Revision
+    {'T', 10, kColAny, K2_P("accept_time"), K2_P("Accept"), Kind::Max, Unit::Us, 1},
+    {'T', 20, kColFix, K2_P("ps_rdy_time"), K2_P("PS_RDY time"), Kind::Max, Unit::Us, 2},
+    {'T', 30, kColFix, K2_P("src_start"), K2_P("VBUS start"), Kind::Min, Unit::Us, 1},
+    {'F', 40, kColFix, K2_P("ps_rdy_early"), K2_P("PS_RDY early"), Kind::Max, Unit::Mv, 3},
+    {'F', 30, kColFix, K2_P("ps_rdy_low"), K2_P("PS_RDY low"), Kind::Min, Unit::Mv, 3},
+    {'T', 40, kColFix, K2_P("rise_time"), K2_P("Rise time"), Kind::Max, Unit::Us, 2},
+    {'T', 50, kColFix, K2_P("fall_time"), K2_P("Fall time"), Kind::Max, Unit::Us, 2},
+    {'F', 20, kColFix, K2_P("overshoot"), K2_P("Overshoot"), Kind::Range, Unit::Mv, 3},
+    {'F', 10, kColFix, K2_P("accuracy"), K2_P("Accuracy"), Kind::Range, Unit::Mv, 3},
+    {'P', 30, kColPps, K2_P("pps_monotonic"), K2_P("PPS monotonic"), Kind::Min, Unit::Mv, 3},
+    {'P', 10, kColPps, K2_P("pps_accuracy"), K2_P("PPS accuracy"), Kind::Range, Unit::Mv, 2},
+    {'P', 70, kColPps, K2_P("pps_settle"), K2_P("PPS settle"), Kind::Max, Unit::Us, 1, true},          // 20 mV steps: under the meter's resolution, unverified
+    {'R', 80, kColRun, K2_P("pps_keepalive"), K2_P("PPS timeout"), Kind::Range, Unit::Ms, 5},
+    {'R', 90, kColRun, K2_P("epr_keepalive"), K2_P("EPR timeout"), Kind::Range, Unit::Ms, 5},
+    {'R', 10, kColRun, K2_P("hr_safe0v"), K2_P("HR to 0 V"), Kind::Max, Unit::Ms, 5},
+    {'R', 20, kColRun, K2_P("hr_recover"), K2_P("HR off time"), Kind::Range, Unit::Ms, 3},
+    {'R', 30, kColRun, K2_P("hr_turn_on"), K2_P("HR turn-on"), Kind::Max, Unit::Ms, 3},
+    {'R', 40, kColRun, K2_P("hr_caps"), K2_P("HR caps"), Kind::Max, Unit::Ms, 2},
+    {'R', 50, kColRun, K2_P("detach_safe0v"), K2_P("Detach to 0 V"), Kind::Max, Unit::Ms, 5},         // tSRCDisconnect + tVBUSOFF
+    {'R', 60, kColRun, K2_P("reattach"), K2_P("Re-attach"), Kind::Max, Unit::Ms, 10},                 // Rd back -> vSafe5V: tCCDebounce + tBulkDischarge + tVBUSON
+    {'R', 5, kColRun, K2_P("source_reset"), K2_P("Source reset"), Kind::Max, Unit::Count, 20},
+    {'P', 50, kColPps, K2_P("pps_band"), K2_P("PPS in band"), Kind::Max, Unit::Us, 2},
+    {'P', 60, kColPps, K2_P("pps_ps_rdy"), K2_P("PPS PS_RDY"), Kind::Max, Unit::Us, 2},
+    {'P', 80, kColPps, K2_P("pps_overshoot"), K2_P("PPS overshoot"), Kind::Range, Unit::Mv, 3},
+    {'P', 90, kColPps, K2_P("pps_transient"), K2_P("PPS transient"), Kind::Max, Unit::Us, 2},
+    {'X', 10, kColPps, K2_P("pps_status"), K2_P("PPS_Status"), Kind::Max, Unit::Count, 3},
+    {'X', 20, kColPps, K2_P("pps_status_time"), K2_P("PPS_Status t"), Kind::Max, Unit::Us, 1},
+    {'A', 30, kColAvs, K2_P("avs_monotonic"), K2_P("AVS monotonic"), Kind::Min, Unit::Mv, 3},
+    {'A', 10, kColAvs, K2_P("avs_accuracy"), K2_P("AVS accuracy"), Kind::Range, Unit::Mv, 2},
+    {'A', 50, kColAvs, K2_P("avs_band"), K2_P("AVS in band"), Kind::Max, Unit::Us, 2},
+    {'A', 60, kColAvs, K2_P("avs_ps_rdy"), K2_P("AVS PS_RDY"), Kind::Max, Unit::Us, 2},
+    {'A', 80, kColAvs, K2_P("avs_overshoot"), K2_P("AVS overshoot"), Kind::Range, Unit::Mv, 3},
+    {'A', 90, kColAvs, K2_P("avs_transient"), K2_P("AVS transient"), Kind::Max, Unit::Us, 2},
+    {'R', 70, kColRun, K2_P("reattach_caps"), K2_P("Reattach caps"), Kind::Max, Unit::Ms, 2},
+    {'P', 40, kColPps, K2_P("pps_track"), K2_P("PPS tracking"), Kind::Max, Unit::Mv, 2},   // value = how far the offset grew over the step, limit min(step + 50, 150) mV
+    {'A', 40, kColAvs, K2_P("avs_track"), K2_P("AVS tracking"), Kind::Max, Unit::Mv, 2},
+    {'C', 10, kColRun, K2_P("pdo_order"), K2_P("PDO order"), Kind::Max, Unit::Count, 3},   // value = the kOrd* bits, hi = the bits that stay a note, lo = header_claim, b = Revision
     // value = the finding bits (kCapsWords), hi = kCapsNote when every bit is a note (below its word's revision), lo = the PDP (caps_meas), a = the PDO,
     // b = the value wanted (kCapsWords unit)
-    {'C', 20, K2_P("pdp_fixed"), K2_P("Fixed per PDP"), Kind::Max, Unit::Count, 3},
-    {'C', 30, K2_P("pdp_avs"), K2_P("AVS per PDP"), Kind::Max, Unit::Count, 3},
-    {'C', 40, K2_P("pdp_pps"), K2_P("PPS per PDP"), Kind::Max, Unit::Count, 3},
-    {'C', 50, K2_P("pdp_epr"), K2_P("EPR per PDP"), Kind::Max, Unit::Count, 3},
-    {'E', 30, K2_P("eavs_monotonic"), K2_P("EAVS monotone"), Kind::Min, Unit::Mv, 3},
-    {'E', 10, K2_P("eavs_accuracy"), K2_P("EAVS accuracy"), Kind::Range, Unit::Mv, 2},
-    {'E', 50, K2_P("eavs_band"), K2_P("EAVS in band"), Kind::Max, Unit::Us, 2},
-    {'E', 60, K2_P("eavs_ps_rdy"), K2_P("EAVS PS_RDY"), Kind::Max, Unit::Us, 2},
-    {'E', 80, K2_P("eavs_overshoot"), K2_P("EAVS overshot"), Kind::Range, Unit::Mv, 3},
-    {'E', 90, K2_P("eavs_transient"), K2_P("EAVS transit"), Kind::Max, Unit::Us, 2},
-    {'E', 40, K2_P("eavs_track"), K2_P("EAVS tracking"), Kind::Max, Unit::Mv, 2},
+    {'C', 20, kColRun, K2_P("pdp_fixed"), K2_P("Fixed per PDP"), Kind::Max, Unit::Count, 3},
+    {'C', 30, kColRun, K2_P("pdp_avs"), K2_P("AVS per PDP"), Kind::Max, Unit::Count, 3},
+    {'C', 40, kColRun, K2_P("pdp_pps"), K2_P("PPS per PDP"), Kind::Max, Unit::Count, 3},
+    {'C', 50, kColRun, K2_P("pdp_epr"), K2_P("EPR per PDP"), Kind::Max, Unit::Count, 3},
+    {'E', 30, kColEavs, K2_P("eavs_monotonic"), K2_P("EAVS monotone"), Kind::Min, Unit::Mv, 3},
+    {'E', 10, kColEavs, K2_P("eavs_accuracy"), K2_P("EAVS accuracy"), Kind::Range, Unit::Mv, 2},
+    {'E', 50, kColEavs, K2_P("eavs_band"), K2_P("EAVS in band"), Kind::Max, Unit::Us, 2},
+    {'E', 60, kColEavs, K2_P("eavs_ps_rdy"), K2_P("EAVS PS_RDY"), Kind::Max, Unit::Us, 2},
+    {'E', 80, kColEavs, K2_P("eavs_overshoot"), K2_P("EAVS overshot"), Kind::Range, Unit::Mv, 3},
+    {'E', 90, kColEavs, K2_P("eavs_transient"), K2_P("EAVS transit"), Kind::Max, Unit::Us, 2},
+    {'E', 40, kColEavs, K2_P("eavs_track"), K2_P("EAVS tracking"), Kind::Max, Unit::Mv, 2},
     // value = max - min of the level's 4-sample mean over its steady part, limit stable_limit_mv (inferred, prog_judge.hpp)
-    {'P', 20, K2_P("pps_stable"), K2_P("PPS stable"), Kind::Max, Unit::Mv, 3},
-    {'A', 20, K2_P("avs_stable"), K2_P("AVS stable"), Kind::Max, Unit::Mv, 3},
-    {'E', 20, K2_P("eavs_stable"), K2_P("EAVS stable"), Kind::Max, Unit::Mv, 3},
+    {'P', 20, kColPps, K2_P("pps_stable"), K2_P("PPS stable"), Kind::Max, Unit::Mv, 3},
+    {'A', 20, kColAvs, K2_P("avs_stable"), K2_P("AVS stable"), Kind::Max, Unit::Mv, 3},
+    {'E', 20, kColEavs, K2_P("eavs_stable"), K2_P("EAVS stable"), Kind::Max, Unit::Mv, 3},
 }};
 static_assert(kDefs.size() == kChecks);
 
@@ -211,6 +217,64 @@ constexpr bool keys_valid() {
     return true;
 }
 static_assert(keys_valid(), "every check has a key of a known family, two digits, no key twice");
+
+// ---- the result matrix: a verdict per (check, level) ----------------------------------------------------------------------------
+// The columns are the PDO / APDO positions 1..kCols; a column's kind is 2 bits (kColKind*: an empty slot, fixed, PPS, AVS; an AVS column
+// past position 7 is EPR AVS). A cell reads pass / fail / skip / not applicable: measured there (pass, or fail when any measurement
+// there failed), else skip when the run planned the level and did not get to judge it (a refused level, a stopped or unselected
+// family), else not applicable (no such measurement at that level: an up-step check at the lowest level, say).
+inline constexpr std::size_t kCols = 11;
+inline constexpr std::uint8_t kColKindNone = 0, kColKindFix = 1, kColKindPps = 2, kColKindAvs = 3;
+enum class Mx : std::uint8_t { Na, Pass, Fail, Skip };
+// The kCol* bit a column of that kind (2-bit code) at position col (0-based) takes.
+constexpr std::uint8_t col_bit(std::uint8_t kind, std::size_t col) {
+    return kind == kColKindFix ? kColFix : kind == kColKindPps ? kColPps : kind == kColKindAvs ? (col >= 7 ? kColEavs : kColAvs) : 0;
+}
+constexpr std::size_t count_rows() {
+    std::size_t n = 0;
+    for (const CheckDef& d : kDefs) n += d.cols != kColRun;
+    return n;
+}
+inline constexpr std::size_t kMatrixRows = count_rows();
+// The check's row (kMatrixRows for a run check): the per-level checks in id order.
+inline constexpr std::array<std::uint8_t, kChecks> kRowOf = [] {
+    std::array<std::uint8_t, kChecks> o{};
+    std::size_t r = 0;
+    for (std::size_t i = 0; i < kChecks; ++i) o[i] = static_cast<std::uint8_t>(kDefs[i].cols == kColRun ? kMatrixRows : r++);
+    return o;
+}();
+constexpr std::size_t matrix_row(Check c) { return kRowOf[static_cast<std::size_t>(c)]; }
+struct Matrix {
+    struct Row { std::uint16_t seen = 0, fail = 0; };   // bit col: measured there, and failed there
+    std::array<Row, kMatrixRows> rows{};
+    std::uint32_t kinds = 0;        // 2 bits per column (kColKind*), column 0 in bits 0..1
+    std::uint16_t skip_cols = 0;    // columns where an unmeasured cell reads skip (the rest: not applicable)
+
+    constexpr std::uint8_t kind(std::size_t col) const { return static_cast<std::uint8_t>(kinds >> (2 * col) & 3u); }
+    // Whether check c has a cell in column col (its row takes the column's kind).
+    constexpr bool has(Check c, std::size_t col) const { return col < kCols && (def(c).cols & col_bit(kind(col), col)) != 0; }
+    // One measurement of c at position pos (1-based); a run check or a column its row does not take is not kept.
+    constexpr void add(Check c, std::uint8_t pos, bool bad) {
+        const std::size_t r = matrix_row(c), col = static_cast<std::size_t>(pos) - 1;
+        if (r == kMatrixRows || !pos || !has(c, col)) return;
+        rows[r].seen = static_cast<std::uint16_t>(rows[r].seen | 1u << col);
+        if (bad) rows[r].fail = static_cast<std::uint16_t>(rows[r].fail | 1u << col);
+    }
+    constexpr Mx at(Check c, std::size_t col) const {
+        const std::size_t r = matrix_row(c);
+        if (r == kMatrixRows || !has(c, col)) return Mx::Na;
+        if (rows[r].fail >> col & 1u) return Mx::Fail;
+        if (rows[r].seen >> col & 1u) return Mx::Pass;
+        return skip_cols >> col & 1u ? Mx::Skip : Mx::Na;
+    }
+    // The columns of a kind (kCol* bits) as a mask.
+    constexpr std::uint16_t cols_of(std::uint8_t col_bits) const {
+        std::uint16_t m = 0;
+        for (std::size_t i = 0; i < kCols; ++i)
+            if (col_bits & col_bit(kind(i), i)) m = static_cast<std::uint16_t>(m | 1u << i);
+        return m;
+    }
+};
 
 // PpsStatus fault bits (the check's value; 0 = a clean answer). No-load expectations of the PD CTS (SRC3.7#2).
 inline constexpr std::int32_t kPsNotSupported = 1;   // Not_Supported instead of PPS_Status (Get_PPS_Status is required of a PPS source)
