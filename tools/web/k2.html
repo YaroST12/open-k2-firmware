@@ -15579,7 +15579,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // ---- change events: the K2 says what changed (K2Remote.onChange); the refreshes below run at once on their bit -----------
   // With events on, the cable/card list read (refreshCables) falls back to EVENTS_FALLBACK_MS; the other loops keep their timers
   // (they also follow live state the bits do not cover) and are only brought forward. A page section of its own hooks in by
-  // defining libraryChanged(e) in this script; e is the onChange event ({bits, mask, seq, lost}).
+  // defining libraryChanged(bits, e) in this script: bits the named booleans, e the whole onChange event ({bits, mask, seq,
+  // lost}; a lost event comes with every bit set).
   var EVENTS_FALLBACK_MS = 60000;
   async function armEvents(gen) {
     S.events = false;
@@ -15589,12 +15590,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function pageChanged(e) {
     var b = e.bits;
-    if (b.cards || b.cables || b.contract || b.resync) S.emDirty = true;
+    if (b.cards || b.cables || b.resync) S.emDirty = true;   // a contract or cable change sets it from the state already (showState)
     if (b.contract || b.resync) { S.pdoDirty = true; ["trig", "match", "ident", "fc"].forEach(function (k) { S.due[k] = 0; }); }
-    if (b.twins || b.contract || b.resync) S.due.twins = 0;
+    if (b.twins || b.resync) S.due.twins = 0;
     if (b.settings || b.resync) S.due.power = 0;
     if (b.run || b.pdspec || b.resync) { S.due.ct = 0; S.due.spec = 0; }
-    if (typeof libraryChanged === "function") libraryChanged(e);
+    if (typeof libraryChanged === "function") libraryChanged(e.bits, e);
   }
   async function slowTasks(gen) {
     var steps = [

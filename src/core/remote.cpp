@@ -1923,17 +1923,19 @@ void Remote::push_events() {
     // A run starts (busy, a new run id) and ends or stops (busy drops); step-by-step progress is not a change.
     const bool ct = ui_.charger_test_busy(), spec = ui_.pdspec_active();
     h.observe(0, ui_.charger_test_results().run_id() * 4u + (ct ? 1u : 0u) + (spec ? 2u : 0u), events::kRun);
-    // The contract and attach: what the Link page and the strip show, without the counters that move on their own.
-    const pd::SourceCaps &caps = pd::active_caps();
-    const pd::Contract &c = fusb302::contract();
-    const pd::Link &link = ui_.link();
-    uint32_t sig = mix(2166136261u, uint32_t(fusb302::active_cc()) | uint32_t(caps.valid) << 2 | uint32_t(caps.num_pdos) << 3 |
-                                        uint32_t(caps.spec_rev) << 8 | uint32_t(caps.epr) << 10 | uint32_t(link.attached()) << 11 |
-                                        uint32_t(link.inline_mode()) << 12 | uint32_t(c.valid) << 13 | uint32_t(c.ready) << 14 |
-                                        uint32_t(c.pos) << 16);
-    sig = mix(mix(sig, c.rdo), uint32_t(c.mv) << 16 | c.op_ma);
-    for (size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) sig = mix(sig, caps.pdos[i].raw);
-    h.observe(1, sig, events::kContract);
+    // The contract and attach, as the Link page and the strip show them. Not while a run or tool owns the ports: its steps
+    // request level after level (the run bit brackets it), so the one change of the whole run is marked when it ends.
+    if (!ui_.ports_busy()) {
+        const pd::SourceCaps &caps = pd::active_caps();
+        const pd::Contract &c = fusb302::contract();
+        const pd::Link &link = ui_.link();
+        uint32_t sig = mix(2166136261u, uint32_t(fusb302::active_cc()) | uint32_t(caps.valid) << 2 | uint32_t(caps.num_pdos) << 3 |
+                                            uint32_t(caps.spec_rev) << 8 | uint32_t(caps.epr) << 10 | uint32_t(link.attached()) << 11 |
+                                            uint32_t(link.inline_mode()) << 12 | uint32_t(c.valid) << 13 | uint32_t(c.pos) << 16);
+        sig = mix(sig, uint32_t(c.mv) << 16 | c.op_ma);   // no RDO flags, no PS_RDY: a PPS keep-alive re-Request is no change
+        for (size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) sig = mix(sig, caps.pdos[i].raw);
+        h.observe(1, sig, events::kContract);
+    }
     std::array<uint8_t, events::kReportBytes> f;
     const bool can = static_cast<uint8_t>(usb::reply_route()) == h.route() && usb::tx_free() > kEventsKeepFree && !trace_hid_hw::active();
     if (h.take(can, f)) usb::send_report(f.data());

@@ -18,6 +18,8 @@
 // Session rule: arming records the route of the arming request (HID or WebUSB) and reports only go out while the reply
 // route is that one (a request from another host moves it for a moment; the bits wait). Every request from any host keeps
 // the session alive; kTimeoutMs without one ends it, so a closed page leaves the port as it found it.
+// One subscriber: a second host's arm takes the route over, and an off from any host ends the session for all.
+// The contract signature is not taken while a run or tool owns the ports (its steps are not changes; the run bit covers it).
 #pragma once
 #include <atomic>
 #include <cstddef>
@@ -30,7 +32,7 @@ namespace k2::events {
 inline constexpr std::uint8_t kCards = 1u << 0;      // a card saved or merged, renamed, deleted, its VID/PID set; the store scrubbed
 inline constexpr std::uint8_t kRun = 1u << 1;        // a charger-test or PD Spec run started, ended or was stopped
 inline constexpr std::uint8_t kPdSpec = 1u << 2;     // a PD Spec section or run file saved to a card (or its run seen again)
-inline constexpr std::uint8_t kContract = 1u << 3;   // the PD contract, the source caps or the attach state changed
+inline constexpr std::uint8_t kContract = 1u << 3;   // the PD contract, the source caps or the attach state changed (not during a run or tool)
 inline constexpr std::uint8_t kSettings = 1u << 4;   // a Settings row or a saved preference changed (on the K2 or remotely)
 inline constexpr std::uint8_t kCables = 1u << 5;     // the saved-cable (e-marker) library changed
 inline constexpr std::uint8_t kTwins = 1u << 6;      // a device twin saved, renamed or deleted

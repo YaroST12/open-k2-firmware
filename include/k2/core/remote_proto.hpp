@@ -196,7 +196,7 @@
 //                                    zero padded): kind 1 = change, payload bits(1): bit0 cards (saved / merged / renamed /
 //                                    deleted / VID-PID set, the store scrubbed), bit1 run (a charger-test or PD Spec run
 //                                    started, ended or stopped), bit2 pdspec (a PD Spec section or run saved to a card),
-//                                    bit3 contract (PD contract, source caps or attach state), bit4 settings (any Settings
+//                                    bit3 contract (PD contract, source caps or attach state; held while a run or tool owns the ports, one change when it ends), bit4 settings (any Settings
 //                                    row or saved preference, on the K2 or remotely), bit5 cables (the saved-cable library),
 //                                    bit6 twins, bit7 resync (re-read everything). Bits that change between two reports
 //                                    coalesce into one. seq counts the reports from boot (wraps at 256); the reply's seq is
@@ -205,7 +205,9 @@
 //                                    go out only on the route (HID or WebUSB) of the arming request, and only while armed:
 //                                    any request from a host keeps it armed, 30 s without one ends it, so a host that never
 //                                    armed it (k2_remote, the flasher, an old page) never sees one; those drop the frame by
-//                                    its first byte anyway. Not over the HTTP bridge (no push path). bits = the change bits
+//                                    its first byte anyway. One subscriber: the latest arm takes the route, and an off from
+//                                    any host ends it for all (a page re-arms at its next keepalive and sees was_on 0, so it
+//                                    re-reads). Not over the HTTP bridge (no push path). bits = the change bits
 //                                    this build reports (0xFF). Read-only for the shell's PC-link icon; never wakes the screen.
 //   0x0D CHARGER_CABLE req - (read) or kind(1) seq(2) (set).  rsp kind(1) seq(2) run_kind(1) run_seq(2) name(24)
 //                                    The cable identity of the "Cable identity" dialog (k2/chargertest/ct_cable.hpp): kind 0 = Off,
