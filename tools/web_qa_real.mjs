@@ -8,7 +8,8 @@
 //
 // Checks: connect; Home live values; Charger library (lists cards, a card renders its grid and PD Spec part, no library DOM change
 // and no card read while idle, a rename through the relay's command endpoint gives exactly one list re-read, then the old name is
-// put back); the charger-test results page; Settings. The card read counts come from the relay's per-command frame counts
+// put back); results: the charger-test page (a grid or the "Start a run" state) and the card's results with its PD Spec report;
+// Settings. The card read counts come from the relay's per-command frame counts
 // (/relay/stats), the DOM changes from a MutationObserver on the library section. Exit 0 when every check passes.
 // A rename touches the user's saved card: only a card with a name someone gave it is renamed (and named back), unless --rename-any.
 import { spawn } from "node:child_process";
@@ -182,11 +183,32 @@ export async function run(o) {
       must(!d.restored || !d.restored.startsWith("FAILED"), "restoring the name: " + d.restored);
       await page.until(`document.getElementById('cards').textContent.indexOf(${JSON.stringify(old || d.tmp)}) >= 0`, 30000, "the old name back in the list");
     });
-    await check("results page", async (d) => {
+    await check("results page: charger test", async (d) => {
       await page.eval("location.hash = '#test'");
       await page.until("document.getElementById('main').getAttribute('data-route') === 'test' && document.getElementById('c-chargertest').innerText.trim().length > 20", 30000, "the charger-test page");
       await sleep(1500);
-      d.text = (await page.eval("document.getElementById('c-chargertest').innerText")).replace(/\s+/g, " ").slice(0, 240);
+      const t = (await page.eval("document.getElementById('c-chargertest').innerText")).replace(/\s+/g, " ");
+      d.state = await page.eval("document.querySelector('#c-chargertest .k-rg, #c-chargertest [class*=k-rg]') ? 'grid' : /Start a run/.test(document.getElementById('c-chargertest').innerText) ? 'no run' : 'neither'");
+      d.text = t.slice(0, 240);
+      must(d.state !== "neither", "no result grid and no \"Start a run\" state");
+    });
+    await check("results page: card report", async (d) => {
+      must(card !== null, "no card to open");
+      await page.eval("location.hash = '#cards'");
+      await page.until(`!!document.querySelector('#cards [data-id="${card}"]')`, 30000, "the card in the list");
+      await page.eval(`document.querySelector('#cards [data-id="${card}"]').click()`);
+      await page.until("/Charger test results/.test(document.getElementById('rd-card').textContent) && !!document.querySelector('#rd-card .k-rg, #rd-card [class*=k-rg]')", 30000, "the card's results section with its grid");
+      await page.until("!!document.querySelector('#rd-card [data-lb-open=spec]') || /No PD Spec run/.test(document.getElementById('c-cards').textContent)", 30000, "the PD Spec part");
+      d.card = card;
+      if (await page.eval("!!document.querySelector('#rd-card [data-lb-open=spec]')")) {
+        await page.eval("document.querySelector('#rd-card [data-lb-open=spec]').click()");
+        await page.until("document.getElementById('lb-specfull') && document.getElementById('lb-specfull').open && document.getElementById('lb-specfull').innerText.trim().length > 100", 30000, "the PD Spec report open");
+        d.pdspec = "report";
+        d.text = (await page.eval("document.getElementById('lb-specfull').innerText")).replace(/\s+/g, " ").slice(0, 240);
+        await page.eval("document.getElementById('lb-specfull').scrollIntoView()");
+      } else {
+        d.pdspec = "no PD Spec run";
+      }
     });
     await check("settings", async (d) => {
       await page.eval("location.hash = '#settings'");

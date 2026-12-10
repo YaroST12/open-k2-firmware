@@ -89,7 +89,8 @@ Two ways to run `tools/web/k2.html` in headless Chrome against the K2.
 
 **Relay (the QA path).** `tools/k2_web_relay.py` holds the K2 (the device lock, for the whole session) and passes the page's
 frames over HTTP; `?relay` in the page URL selects it. `tools/web_qa_real.mjs` starts the relay, runs the checks (connect, Home,
-Charger library list / card / idle / rename, results page, Settings) and writes a screenshot per check and `verdict.json`:
+Charger library list / card / idle / rename, results: the charger-test page and the card's results with its PD Spec
+report, Settings) and writes a screenshot per check and `verdict.json`:
 
     python3 tools/k2_stream.py record --out runs/<run>/stream --kinds log,run   # first: it needs the lock for a moment to start
     node tools/web_qa_real.mjs --runs runs/<run>/web --idle 60
