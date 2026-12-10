@@ -6211,6 +6211,7 @@ var CtGrid = (function () {
       default: return "";
     }
   }
+  var DISPLAY_RANK = { qc2: 1, qc2b: 2, qc3: 3, qc3b: 4, "qc3+": 5, ufcs: 6, fcp: 7, scp: 8, afc: 9, xiaomi: 10, vooc: 11, svooc: 11, svooc65: 11, vivo: 12 };
   function sectionOf(key) {
     if (key.probe) return SEC_XIAOMI;
     switch (key.alg) {
@@ -6270,6 +6271,13 @@ var CtGrid = (function () {
             : { alg: s.alg, probe: false, mv: 0, pd: false };
       if (!keys.some(function (o) { return pd ? o.pd : (!o.pd && o.alg === k.alg && o.probe === k.probe); })) keys.push(k);
     });
+    // A finished grid (not live) in display order (result_layout display_rank, user 2026-12-10): USB PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS,
+    // then the vendor modes FCP, SCP, AFC, Xiaomi, the VOOC family, vivo. The live grid keeps the plan's order: its running row never jumps.
+    if (!opts.live) {
+      var rank = function (k) { return k.probe ? DISPLAY_RANK.xiaomi : k.pd ? 0 : DISPLAY_RANK[k.alg] || 0; };
+      keys = keys.map(function (k, i) { return [k, i]; }).sort(function (p, q) { return rank(p[0]) - rank(q[0]) || p[1] - q[1]; })
+                 .map(function (x) { return x[0]; });
+    }
 
     var rows = [];
     function begin(text, key) {
@@ -7774,16 +7782,16 @@ var K2Report = (function () {
   var CARD_AVAIL = 153;
   // The OEM family a PD source's VID names (result_layout vendor_oem_name): a VID may drive a label, never behaviour.
   var OEM_VID = { 0x17EF: "Lenovo", 0x03F0: "HP", 0x2717: "Xiaomi", 0x2B01: "Xiaomi" };
-  // vid: the card's charger. Its OEM name is a fact line ("OEM Lenovo") where the K2 puts it (result_layout emit_facts): before the
-  // first USB PD or Xiaomi line, else last; a Xiaomi unit row already names Xiaomi.
+  // vid: the card's charger. Its OEM name is a fact line ("OEM Lenovo") where the K2 puts it (result_layout emit_facts): after every
+  // unit line, before the folded rows; a Xiaomi unit row already names Xiaomi.
+  var FOLDED = ["No reply", "Skipped", "No offer", "No D+/D-"];
   function cardGridLines(steps, vid) {
     var lines = G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }), v = OEM_VID[vid];
     if (v === "Xiaomi" && (steps || []).some(function (s) { return s.flags & 4; })) v = null;
     if (!v) return lines;
     var at = 0;
-    while (at < lines.length && ["PD", "Xiaomi"].indexOf(lines[at].label) < 0) at++;
-    if (at < lines.length) lines[at].section = true;
-    lines.splice(at, 0, { label: "OEM", section: at > 0, cells: [{ verdict: "none", label: v }] });
+    while (at < lines.length && FOLDED.indexOf(lines[at].label) < 0) at++;
+    lines.splice(at, 0, { label: "OEM", section: false, cells: [{ verdict: "none", label: v }] });   // a fact keeps its unit's section: no rule
     return lines;
   }
   function cardGridHtml(steps, vid) { return K.resultGridHtml(cardGridLines(steps, vid)); }

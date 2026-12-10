@@ -36,7 +36,7 @@ def _skip_run(protocols, reason="PD active: use QC port"):
 def test_vendor_protocols_have_friendly_names():
     protos = ["vooc-5v-handshake", "svooc-5v-handshake", "svooc65-5v-handshake", "ufcs", "vivo"]
     text = charger_summary.summarize(_skip_run(protos))
-    assert "- VOOC, UFCS, VIVO: skipped, PD active: use QC port" in text   # the VOOC family is one word, never three versions
+    assert "- UFCS, VOOC, VIVO: skipped, PD active: use QC port" in text   # the VOOC family is one word, never three versions; display order
     for raw in protos:
         assert raw not in text
 

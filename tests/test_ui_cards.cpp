@@ -1314,8 +1314,8 @@ static void test_grid_cells() {
     mix.handover = ct::HandoverOutcome::NotTried;
     CardNotes none;
     cards_grid(mix, none, {}, 208, g);
-    CHECK_EQ(int(g.units), 7);   // PD, PPS, QC2, QC3, AFC, FCP, SCP: no notes
-    const char *labels[7] = {"PD", "PPS", "QC2", "QC3", "AFC", "FCP", "SCP"};
+    CHECK_EQ(int(g.units), 7);   // PD, PPS, QC2, QC3, FCP, SCP, AFC (display order): no notes
+    const char *labels[7] = {"PD", "PPS", "QC2", "QC3", "FCP", "SCP", "AFC"};
     for (int u = 0; u < 7; ++u) {
         char d[16];
         CHECK_STR(std::string(strpack::unpack(cards_unit_label(mix, none, u), d)).c_str(), labels[u]);
@@ -1324,8 +1324,8 @@ static void test_grid_cells() {
     CHECK_STR(grid_unit(mix, g, 0).c_str(), "20V/F 28V/P 36V/S");
     CHECK_STR(grid_unit(mix, g, 1).c_str(), "3.3-11V/P/3A");
     CHECK_STR(grid_unit(mix, g, 2).c_str(), "12V/P");
-    CHECK_STR(grid_unit(mix, g, 4).c_str(), "no reply/-");                  // AFC never answered: grey, its reason
-    CHECK_STR(grid_unit(mix, g, 6).c_str(), "5V/P 9V/F");                   // SCP answered at 5 V, then failed 9 V
+    CHECK_STR(grid_unit(mix, g, 6).c_str(), "no reply/-");                  // AFC never answered: grey, its reason
+    CHECK_STR(grid_unit(mix, g, 5).c_str(), "5V/P 9V/F");                   // SCP answered at 5 V, then failed 9 V
     // Sections: PD opens, the legacy protocols open their own.
     CHECK_EQ(int(g.line[0].section), 1);
     CHECK_EQ(int(g.line[g.first_line(2)].section), 1);

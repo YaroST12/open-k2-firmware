@@ -1750,16 +1750,21 @@ static void test_a_capped_range_reads_amber_and_says_how_far_it_got() {
     }
     CHECK_EQ(tint > 50, true);
     CHECK_EQ(bar > 20, true);
-    // Steps of the row, then OK on the capped step: its toast says how far the range reached, in the caution tone.
-    press(ui, Button::Ok); ui.tick(t += 100); settle(ui, t);
-    CHECK_EQ(ui.charger_test_stage(), 7);   // Steps
+    // Steps of the PPS line (PD leads the grid: its fixed line, then the range line), then OK on the capped step: its toast says how
+    // far the range reached, in the caution tone.
     bool capped_toast = false;
-    for (int n = 0; n < 40 && !capped_toast; ++n) {   // the PD block's Steps page lists every PD step
-        const std::string said = ok_toast(ui, t);
-        CHECK_EQ(ui.charger_test_stage(), 7);   // OK keeps the list (no Detail page)
-        capped_toast = said == "Reached 3.3-19.4V of 21V";
-        settle(ui, t);
-        if (!capped_toast) { press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t); }
+    for (unsigned line = 0; line < 4 && !capped_toast; ++line) {
+        top(ui, t); move(ui, line, t); settle(ui, t);
+        press(ui, Button::Ok); ui.tick(t += 100); settle(ui, t);
+        CHECK_EQ(ui.charger_test_stage(), 7);   // Steps
+        for (int n = 0; n < 40 && !capped_toast; ++n) {
+            const std::string said = ok_toast(ui, t);
+            CHECK_EQ(ui.charger_test_stage(), 7);   // OK keeps the list (no Detail page)
+            capped_toast = said == "Reached 3.3-19.4V of 21V";
+            settle(ui, t);
+            if (!capped_toast) { press(ui, Button::Plus); ui.tick(t += 100); settle(ui, t); }
+        }
+        if (!capped_toast) { press(ui, Button::Back); ui.tick(t += 100); settle(ui, t); }
     }
     CHECK_EQ(capped_toast, true);
 }
@@ -7553,10 +7558,18 @@ static void test_vooc_family_results_read_watts_levels() {
                 CHECK_EQ(found, true);
                 top(ui, t); settle(ui, t);
             }
-            press(ui, Button::Plus, t); settle(ui, t); t += 200;   // the second row: SVOOC, its footer
-            std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_row2", lv, unsigned(rot)); dump_panel(name);
+            // the SVOOC level row (PD leads the grid, then the vendor rows: VOOC, SVOOC), its footer; it opens its own units' steps
+            bool svooc = false;
+            for (unsigned k = 0; k < 12 && !svooc; ++k) {
+                top(ui, t); move(ui, k, t); settle(ui, t); t += 200;
+                if (ui.charger_test_cursor() != k) break;
+                std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_row2", lv, unsigned(rot)); dump_panel(name);
+                press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;
+                svooc = ui.charger_test_stage() == 7 && std::string(ui.charger_test_steps_label()) == "SVOOC";
+                if (!svooc) { press(ui, Button::Back, t); settle(ui, t); }
+            }
+            CHECK_EQ(svooc, true);
             if (rot != 0 && rot != 3) continue;
-            press(ui, Button::Ok, t); ui.tick(t); settle(ui, t); t += 200;   // the SVOOC level row opens its own units' steps
             CHECK_EQ(ui.charger_test_stage(), 7);
             CHECK_EQ(ui.list_state().count, 2);   // the SVOOC and SVOOC65 detections, not VOOC's (user, 2026-11-30)
             std::snprintf(name, sizeof name, "oem_watts_%s_rot%u_steps", lv, unsigned(rot)); dump_panel(name);

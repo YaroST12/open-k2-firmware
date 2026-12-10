@@ -853,6 +853,27 @@ const char* display_name(A a) {
 
 namespace {
 
+// The finished grid's display order (user, 2026-12-10): USB PD, then QC (QC2, QC2B, QC3, QC3B, QC3+), UFCS, then the vendor modes
+// (FCP, SCP, AFC, Xiaomi, the VOOC family, vivo). The plan runs the D+/D- vendor modes before PD; only the drawing reorders.
+// The Xiaomi unit (the hunt steps) ranks kRankXiaomi.
+constexpr uint8_t kRankXiaomi = 10, kRanks = 13;
+uint8_t display_rank(A a) {
+    switch (a) {
+    case A::Qc2: return 1;
+    case A::Qc2ClassB: return 2;
+    case A::Qc3: return 3;
+    case A::Qc3ClassB: return 4;
+    case A::Qc3Plus: return 5;
+    case A::Ufcs: return 6;
+    case A::Fcp: return 7;
+    case A::Scp: return 8;
+    case A::Afc: return 9;
+    case A::Vooc: case A::SuperVooc: case A::SuperVooc65: return 11;
+    case A::Vivo: return 12;
+    default: return 0;   // every PD algorithm: the one PD block
+    }
+}
+
 [[gnu::noinline]] void emit_facts(Sink& b, const OemNotes& oem, bool any_probe, bool& facts_done,
                 void (*header)(Sink&, const OemNotes&, Section), void (*mi_auth_row)(Sink&, const OemNotes&, bool&),
                 bool& mi_shown) {
@@ -889,21 +910,22 @@ namespace {
     if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.fact(FactOf::Vooc); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
 }
 
-// The words of a folded row: each unit of `mask` once (fold_word), in plan order, then with `rest` (the "Skipped" row of a block that
+// The words of a folded row: each unit of `mask` once (fold_word), in display order (display_rank), then with `rest` (the "Skipped" row of a block that
 // shows chips) the PD kinds whose steps no chip stands for, in the grid's short words ("EPR", "AVS"; a revision row reads "PD"). The build and
 // row_tokens() both call it, so the wrapped lines and the regenerated tokens agree.
 // rest: 0 none, 1 the skipped chipless PD steps, 2 the never-offered ones.
 [[gnu::noinline]] void collapsed_words(TokenBuf& b, std::span<const ct::Step> steps, uint32_t mask, uint8_t rest, Tone t) {
     bool said[unsigned(A::Count)] = {};
     bool vooc = false;   // the VOOC family folds as one word, its family's ("VOOC"), never three versions
-    for (const auto& s : steps) {
-        if (s.hunt || is_revision(s.algorithm)) continue;
-        const unsigned a = unsigned(s.algorithm);
-        if (a < 32 && (mask >> a & 1) && !said[a]) {
-            said[a] = true;
-            if (const char* w = fold_word(s.algorithm, vooc)) b.word(w, t);
+    for (uint8_t r = 0; r < kRanks; ++r)
+        for (const auto& s : steps) {
+            if (s.hunt || is_revision(s.algorithm) || display_rank(s.algorithm) != r) continue;
+            const unsigned a = unsigned(s.algorithm);
+            if (a < 32 && (mask >> a & 1) && !said[a]) {
+                said[a] = true;
+                if (const char* w = fold_word(s.algorithm, vooc)) b.word(w, t);
+            }
         }
-    }
     if (!rest) return;
     const uint16_t ranges = range_positions(steps);
     const char* words[8] = {};   // the grid's short words, each once: SPR and EPR AVS both read "AVS"
@@ -949,6 +971,7 @@ namespace {
 }
 
 void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, const ctsweep::View& sweep) {
+    // keys are filled in plan order below; the finished grid (oem.fold) then sorts them by display_rank (stable)
     struct Key { A a; bool probe, pd; };   // a: the protocol, or the PD block's lead (the first PD algorithm the plan runs)
     Key keys[unsigned(A::Count) + 2];
     size_t key_n = 0;
@@ -964,6 +987,11 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         if (seen || key_n == std::size(keys)) continue;
         keys[key_n++] = k;
         any_probe |= k.probe;
+    }
+    if (oem.fold) {   // the finished grid in display order; the Running grid keeps the plan's, so the live row never jumps
+        auto rank = [](const Key& x) { return x.probe ? kRankXiaomi : display_rank(x.a); };
+        for (size_t i = 1; i < key_n; ++i)
+            for (size_t j = i; j > 0 && rank(keys[j]) < rank(keys[j - 1]); --j) std::swap(keys[j], keys[j - 1]);
     }
     auto section_of_key = [](const Key& k) { return k.probe ? Section::Xiaomi : section_of(k.a); };
     auto header = [](Sink& s, const OemNotes& o, Section sec) {
@@ -983,7 +1011,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         size_t end = at + 1;
         while (end < key_n && section_of_key(keys[end]) == section_of_key(keys[at])) ++end;
         const Section sec = section_of_key(keys[at]);
-        if (sec == Section::UsbPd || sec == Section::Xiaomi)
+        if (!oem.fold && (sec == Section::UsbPd || sec == Section::Xiaomi))   // the finished grid: the facts after every unit
             emit_facts(b, oem, any_probe, facts_done, header, mi_auth_row, mi_shown);
         const size_t before_row = b.row_count();
         const size_t before_line = b.line_count();

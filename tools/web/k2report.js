@@ -858,16 +858,16 @@ var K2Report = (function () {
   var CARD_AVAIL = 153;
   // The OEM family a PD source's VID names (result_layout vendor_oem_name): a VID may drive a label, never behaviour.
   var OEM_VID = { 0x17EF: "Lenovo", 0x03F0: "HP", 0x2717: "Xiaomi", 0x2B01: "Xiaomi" };
-  // vid: the card's charger. Its OEM name is a fact line ("OEM Lenovo") where the K2 puts it (result_layout emit_facts): before the
-  // first USB PD or Xiaomi line, else last; a Xiaomi unit row already names Xiaomi.
+  // vid: the card's charger. Its OEM name is a fact line ("OEM Lenovo") where the K2 puts it (result_layout emit_facts): after every
+  // unit line, before the folded rows; a Xiaomi unit row already names Xiaomi.
+  var FOLDED = ["No reply", "Skipped", "No offer", "No D+/D-"];
   function cardGridLines(steps, vid) {
     var lines = G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }), v = OEM_VID[vid];
     if (v === "Xiaomi" && (steps || []).some(function (s) { return s.flags & 4; })) v = null;
     if (!v) return lines;
     var at = 0;
-    while (at < lines.length && ["PD", "Xiaomi"].indexOf(lines[at].label) < 0) at++;
-    if (at < lines.length) lines[at].section = true;
-    lines.splice(at, 0, { label: "OEM", section: at > 0, cells: [{ verdict: "none", label: v }] });
+    while (at < lines.length && FOLDED.indexOf(lines[at].label) < 0) at++;
+    lines.splice(at, 0, { label: "OEM", section: false, cells: [{ verdict: "none", label: v }] });   // a fact keeps its unit's section: no rule
     return lines;
   }
   function cardGridHtml(steps, vid) { return K.resultGridHtml(cardGridLines(steps, vid)); }

@@ -93,7 +93,7 @@ test("the finished grid folds the silent and the skipped units into word rows", 
   assert.deepEqual(lines(baseus(), { fold: true }), [
     "PD: 5V/3A:pass 9V/3A:pass 12V/3A:pass 15V/3A:pass 20V/3.35A:pass",   // one PD block: the fixed levels, then the range chips,
     ": PPS 5-11V/5A:partial PPS 5-21V/3.2A:pass",                          // one line per kind word (the continuation lines carry no label)
-    "No reply: FCP:none UFCS:none",                                        // the kinds the source never offered are dropped, no "None" row
+    "No reply: UFCS:none FCP:none",                                        // display order (UFCS before the vendor modes); no "None" row
     "Skipped: QC2:none QC3:none",
   ]);
 });
@@ -114,7 +114,7 @@ test("a folded pass reads partial in the grid, a clean one stays pass", () => {
 });
 
 test("sections: a 2 px rule where the unit's section changes, never on the first line", () => {
-  const got = lines(baseus(), { fold: false });
+  const got = lines(baseus(), { fold: false, live: true });   // the live grid: the plan's order
   assert.ok(!got[0].startsWith("-- "));
   // PD -> QC (QC2) -> Huawei (FCP) -> QC (UFCS): three rules
   assert.equal(got.filter((l) => l.startsWith("-- ")).length, 3);
@@ -122,6 +122,9 @@ test("sections: a 2 px rule where the unit's section changes, never on the first
   assert.ok(got.find((l) => l.startsWith("-- FCP:")));
   assert.ok(got.find((l) => l.startsWith("-- UFCS:")));
   assert.ok(!got.find((l) => l.startsWith("-- QC3:")));   // QC2 and QC3 share a section
+  // A finished grid (not live) in display order: PD, QC2, QC3, UFCS, then FCP (user 2026-12-10)
+  const done = lines(baseus(), { fold: false }).filter((l) => /^(-- )?[A-Z]/.test(l)).map((l) => l.replace("-- ", "").split(":")[0]);
+  assert.deepEqual(done, ["PD", "QC2", "QC3", "UFCS", "FCP"]);
 });
 
 test("running grid keeps every unit in its place; an unoffered mode never shows red", () => {
@@ -141,7 +144,7 @@ test("a lone cell that never ran spells its reason", () => {
              S("pps", 21000, "skip", { pos: 6, pdo: 3248763456, reason: "needs load" }),
              S("qc3+", 5000, "pass"), S("qc3+", 9000, "skip", { reason: "no QC3+ response" }),
              S("qc2", 5000, "skip", { reason: "not implemented" })];
-  assert.deepEqual(lines(s, { fold: false }), ["PD: PPS needs load:none", "-- QC3+: no QC3+:none", "QC2: n/a:none"]);
+  assert.deepEqual(lines(s, { fold: false }), ["PD: PPS needs load:none", "-- QC2: n/a:none", "QC3+: no QC3+:none"]);   // display order
 });
 
 test("an older firmware's 6 A probes are chips of the one Xiaomi row, by their watts", () => {
@@ -553,7 +556,7 @@ test("the finished grid reads the VOOC family as watts levels", () => {
 test("a VOOC family that was skipped as 'no answer' folds as No reply, not Skipped", () => {
   const row = (alg) => ({ ...S(alg, 5000, "skip", { reason: "request failed", detail: 13 }), detail_reason: "no answer" });
   const got = lines([row("vooc"), row("svooc"), row("svooc65"), S("fcp", 5000, "fail")], { fold: true, oemWatts: true });
-  assert.ok(got.some((l) => l === "No reply: VOOC:none FCP:none"), got.join(" | "));
+  assert.ok(got.some((l) => l === "No reply: FCP:none VOOC:none"), got.join(" | "));
   assert.ok(!got.some((l) => /^Skipped/.test(l)), got.join(" | "));
 });
 
@@ -591,7 +594,7 @@ test("a VOOC family that never answered folds as one word", () => {
   const fam = [S("vooc", 5000, "fail", { detail: 13 }), S("svooc", 5000, "skip", { reason: "request failed" }),
                S("svooc65", 5000, "skip", { reason: "request failed" }), S("fcp", 5000, "fail")];
   const got = lines(fam, { fold: true, oemWatts: true });
-  assert.ok(got.some((l) => l === "No reply: VOOC:none FCP:none"), got.join(" | "));
+  assert.ok(got.some((l) => l === "No reply: FCP:none VOOC:none"), got.join(" | "));
   assert.ok(!got.some((l) => l.includes("SVOOC")), got.join(" | "));
 });
 

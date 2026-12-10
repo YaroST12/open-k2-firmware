@@ -1426,7 +1426,7 @@ static void test_chips_carry_their_level() {
 }
 static void test_absent_protocols_fold_into_one_row() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);
-    CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "FCP UFCS");   // the words follow the plan's order (here: the fixture's)
+    CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "UFCS FCP");   // the words follow the display order (QC, UFCS, then the vendor modes)
     CHECK_EQ(int(find(l, "No reply")->label_tone), int(rl::Tone::Dim));
     CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");
     CHECK_EQ(int(find(l, "Skipped")->label_tone), int(rl::Tone::Caution));
@@ -1560,8 +1560,14 @@ static void test_note_row_is_appended_as_plain_words() {
     CHECK_EQ(full.row_count, rl::kMaxRows);
     CHECK_EQ(full.token_count, rl::kMaxTokens);
 }
-// The results tab is split into sections in the default run order: Huawei, Samsung, OPPO, Xiaomi, OEM / PD (label
-// facts), USB PD (CC protocols), QC/UFCS (standard D+/D-).
+// The finished results are split into sections in display order (user, 2026-12-10), not the run order: USB PD, QC/UFCS, then the
+// vendor modes Huawei, Samsung, Xiaomi, OPPO.
+// Row labels in layout order, "*" for a section header ("Xiaomi" -> "*Xiaomi"), to compare whole layouts at once.
+static std::string row_order(const rl::Layout& l) {
+    std::string out;
+    for (size_t i = 0; i < l.row_count; ++i) { if (i) out += ","; if (l.rows[i].header) out += "*"; out += l.rows[i].label; }
+    return out;
+}
 static std::vector<ct::Step> every_family() {
     std::vector<ct::Step> s;
     s.push_back(step(A::Fcp, 9000, V::Pass));
@@ -1569,26 +1575,20 @@ static std::vector<ct::Step> every_family() {
     s.push_back(step(A::Vooc, 5000, V::Pass));
     s.push_back(step(A::Pd3Fixed, 5000, V::Pass, 1, 167874860u));
     s.push_back(step(A::Qc2, 9000, V::Pass));
-    return s;   // the default run order: the layout keeps the plan's order and cuts a section wherever the family changes
+    return s;   // the default run order: the D+/D- vendor modes run before PD
 }
 static void test_results_split_into_sections() {
     rl::Layout l; rl::build(l, every_family());
-    CHECK_EQ(l.rows[0].header, true);
-    CHECK_STR(l.rows[0].label, "Huawei");
-    const size_t samsung = row_of(l, "Samsung"), oppo = row_of(l, "OPPO"), pd = row_of(l, "USB PD"), qc = row_of(l, "QC/UFCS");
-    CHECK_EQ(l.rows[samsung].header && l.rows[oppo].header && l.rows[pd].header && l.rows[qc].header, true);
-    CHECK_EQ(row_of(l, "FCP") < samsung, true);
-    CHECK_EQ(samsung < row_of(l, "AFC"), true);
-    CHECK_EQ(row_of(l, "AFC") < oppo, true);
-    CHECK_EQ(oppo < row_of(l, "VOOC"), true);
-    CHECK_EQ(row_of(l, "VOOC") < pd, true);
-    CHECK_EQ(pd < row_of(l, "PD"), true);
-    CHECK_EQ(row_of(l, "PD") < qc, true);
-    CHECK_EQ(qc < row_of(l, "QC2"), true);
+    CHECK_STR(row_order(l).c_str(), "*USB PD,PD,*QC/UFCS,QC2,*Huawei,FCP,*Samsung,AFC,*OPPO,VOOC");
+    // The Running grid (no fold) keeps the plan's order: its live row never jumps.
+    rl::OemNotes run; run.fold = false; run.headers = false;
+    rl::build(l, every_family(), run);
+    CHECK_STR(row_order(l).c_str(), "FCP,AFC,VOOC,PD,QC2");
     CHECK_EQ(find(l, "OEM / PD") == nullptr, true);       // no notes -> no OEM / PD section
     CHECK_EQ(find(l, "Xiaomi") == nullptr, true);         // no Mi auth and no Xiaomi row -> no Xiaomi section
 }
-static void test_oem_notes_get_their_own_section_between_xiaomi_and_usb_pd() {
+// The finished grid puts the facts after every unit row (display order, user 2026-12-10), before the folded rows.
+static void test_oem_notes_get_their_own_section_after_the_units() {
     rl::Layout l; rl::build(l, baseus(), {"QC5", "VID 05C6", "Lenovo", true});
     const size_t xiaomi = row_of(l, "Xiaomi");
     CHECK_EQ(l.rows[xiaomi].header, true);
@@ -1597,7 +1597,8 @@ static void test_oem_notes_get_their_own_section_between_xiaomi_and_usb_pd() {
     const size_t oem = row_of(l, "OEM / PD");
     CHECK_EQ(l.rows[oem].header, true);
     CHECK_EQ(xiaomi < oem, true);
-    CHECK_EQ(oem < row_of(l, "USB PD"), true);
+    CHECK_EQ(row_of(l, "PD") < xiaomi, true);
+    CHECK_EQ(oem < row_of(l, "No reply"), true);
     CHECK_STR(l.rows[oem + 1].label, "QC5");
     CHECK_STR(chips(l, oem + 1).c_str(), "VID 05C6");
     CHECK_STR(l.rows[oem + 2].label, "OEM");
@@ -1835,12 +1836,6 @@ static ct::Step mi_mode(A a, unsigned mv, unsigned ma, V v, unsigned pos, uint32
     ct::Step h = step(a, mv, v, pos, pdo); h.hunt = true; h.ma = uint16_t(ma);
     return h;
 }
-// Row labels in layout order, "*" for a section header ("Xiaomi" -> "*Xiaomi"), to compare whole layouts at once.
-static std::string row_order(const rl::Layout& l) {
-    std::string out;
-    for (size_t i = 0; i < l.row_count; ++i) { if (i) out += ","; if (l.rows[i].header) out += "*"; out += l.rows[i].label; }
-    return out;
-}
 // The Xiaomi unit is one row ("Xiaomi", Row::probe) in the Xiaomi section: one chip per mode the chain unlocked by the watts of the level the row asked ("55W", never the advertised list of the PD rows), which stay out of the USB PD chips.
 static void test_the_xiaomi_unit_is_one_row_in_its_section() {
     auto s = baseus();
@@ -1870,10 +1865,10 @@ static void test_the_xiaomi_row_stands_where_the_plan_runs_it() {
                             step(A::Qc2, 9000, V::Pass)};
     rl::OemNotes notes; notes.mi_auth = true;
     rl::Layout l; rl::build(l, t, notes);
-    CHECK_STR(row_order(l).c_str(), "*USB PD,PD,*Xiaomi,Xiaomi,*QC/UFCS,QC2");
+    CHECK_STR(row_order(l).c_str(), "*USB PD,PD,*QC/UFCS,QC2,*Xiaomi,Xiaomi");   // display order: Xiaomi among the vendor modes
     rl::OemNotes dense; dense.headers = false; dense.mi_auth = true;
     rl::build(l, t, dense);
-    CHECK_STR(row_order(l).c_str(), "PD,Xiaomi,QC2");
+    CHECK_STR(row_order(l).c_str(), "PD,QC2,Xiaomi");
     // A run with no Xiaomi row (the Pd unit not selected) keeps the passive auth fact.
     std::vector<ct::Step> u{step(A::Qc2, 9000, V::Pass)};
     rl::build(l, u, notes);
@@ -2311,7 +2306,7 @@ static void test_a_silent_vooc_family_folds_as_one_word() {
     n.vooc_watts = true;
     rl::Layout l;
     rl::build(l, s, n);
-    CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "VOOC FCP");
+    CHECK_STR(chips(l, row_of(l, "No reply")).c_str(), "FCP VOOC");
     {   // the row opens every unit it names: the whole VOOC family behind its one word, and FCP
         rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
         const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, s, n);
@@ -2327,7 +2322,7 @@ static void test_a_silent_vooc_family_folds_as_one_word() {
         std::vector<ct::Step> o = {s[2], s[3]};
         rl::Layout v;
         rl::build(v, o, n);
-        CHECK_STR(chips(v, row_of(v, "No reply")).c_str(), "VOOC FCP");
+        CHECK_STR(chips(v, row_of(v, "No reply")).c_str(), "FCP VOOC");
     }
     {   // the plain grid (no level notes) folds the family as one word too
         rl::Layout v;
@@ -2352,7 +2347,7 @@ static void test_a_silent_vooc_family_folds_as_one_word() {
         rl::RowTokens rt;
         rl::row_tokens(g, r, s, {}, rt);
         CHECK_EQ(int(rt.count), 2);
-        CHECK_STR(rt.toks[0].text, "VOOC");
+        CHECK_STR(rt.toks[1].text, "VOOC");
     }
 }
 // A protocol that never answered its first request (VIVO / UFCS no response, AFC / FCP / SCP unsupported) was not offered: its rows are
@@ -2723,7 +2718,7 @@ int main() {
     test_class_b_on_a_class_a_charger_reads_neutral();
     test_class_b_pass_reads_as_a_normal_pass();
     test_results_split_into_sections();
-    test_oem_notes_get_their_own_section_between_xiaomi_and_usb_pd();
+    test_oem_notes_get_their_own_section_after_the_units();
     test_the_xiaomi_unit_is_one_row_in_its_section(); test_the_xiaomi_row_stands_where_the_plan_runs_it();
     test_the_xiaomi_row_says_how_the_chain_ended();
     test_empty_sections_are_omitted();

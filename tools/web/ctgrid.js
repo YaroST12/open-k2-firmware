@@ -287,6 +287,7 @@ var CtGrid = (function () {
       default: return "";
     }
   }
+  var DISPLAY_RANK = { qc2: 1, qc2b: 2, qc3: 3, qc3b: 4, "qc3+": 5, ufcs: 6, fcp: 7, scp: 8, afc: 9, xiaomi: 10, vooc: 11, svooc: 11, svooc65: 11, vivo: 12 };
   function sectionOf(key) {
     if (key.probe) return SEC_XIAOMI;
     switch (key.alg) {
@@ -346,6 +347,13 @@ var CtGrid = (function () {
             : { alg: s.alg, probe: false, mv: 0, pd: false };
       if (!keys.some(function (o) { return pd ? o.pd : (!o.pd && o.alg === k.alg && o.probe === k.probe); })) keys.push(k);
     });
+    // A finished grid (not live) in display order (result_layout display_rank, user 2026-12-10): USB PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS,
+    // then the vendor modes FCP, SCP, AFC, Xiaomi, the VOOC family, vivo. The live grid keeps the plan's order: its running row never jumps.
+    if (!opts.live) {
+      var rank = function (k) { return k.probe ? DISPLAY_RANK.xiaomi : k.pd ? 0 : DISPLAY_RANK[k.alg] || 0; };
+      keys = keys.map(function (k, i) { return [k, i]; }).sort(function (p, q) { return rank(p[0]) - rank(q[0]) || p[1] - q[1]; })
+                 .map(function (x) { return x[0]; });
+    }
 
     var rows = [];
     function begin(text, key) {

@@ -39,11 +39,16 @@ constexpr int16_t kSeenH = 14;   // the PD SPEC section's seen line (font 12) be
 
 struct Sel { bool range; unsigned idx; };       // range: index into Card::range, else the ct::Group number
 
+// A step-less card's legacy groups in the Results' display order (result_layout display_rank, user 2026-12-10): QC, UFCS, then the
+// vendor modes FCP, SCP, AFC, the VOOC family, VIVO.
+constexpr uint8_t kGroupOrder[] = {1, 2, 3, 10, 5, 6, 4, 7, 8, 9, 11};
+static_assert(std::size(kGroupOrder) == rc::kGroups - 1, "every legacy group once");
+
 Sel sel_at(const rc::Card &c, int row) {
     if (row <= 0) return {false, 0};
     if (row <= int(c.n_ranges)) return {true, unsigned(row - 1)};
     int k = row - 1 - int(c.n_ranges);
-    for (unsigned g = 1; g < rc::kGroups; g++) {
+    for (const unsigned g : kGroupOrder) {
         if (c.group[g].verdict == rc::GV::None || rc::folded(c, g)) continue;
         if (k-- == 0) return {false, g};
     }

@@ -156,10 +156,11 @@ struct Metrics { int adv = 6, pad = 2, gap = 2, avail = 158, mark = 11, max_grou
 // strip, 1 px gaps). Shared with the gate's sweep of every passive label (tests/test_ui_no_truncation.cpp).
 inline constexpr Metrics kGridMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = 153, .max_groups = 5, .cells = true, .kind_cells = false};
 
-// Results-tab sections, in the default run order (docs/CHARGER_TEST_FLOW.md): the OEM vendor modes by company
-// (Huawei / Honor, Samsung, OPPO / OnePlus / vivo), the identity facts of a PD source (QC4+/QC5, Lenovo, HP), USB PD (CC) with
-// Xiaomi (the SVID 0x2717 unit, PD-based) where the planner runs it, then QC / UFCS. Row labels hold 8 characters, so the
-// headers are the short forms of the wizard's family names.
+// Results-tab sections. The finished grid (OemNotes::fold) draws them in display order (user, 2026-12-10): USB PD, QC / UFCS (QC2,
+// QC2B, QC3, QC3B, QC3+, UFCS), then the vendor modes Huawei (FCP, SCP), Samsung (AFC), Xiaomi, OPPO (the VOOC family, vivo), then the
+// identity facts of a PD source, then the folded rows. The Running grid keeps the run order (docs/CHARGER_TEST_FLOW.md: the D+/D-
+// vendor modes run before PD) so its live row never jumps. Row labels hold 8 characters, so the headers are the short forms of the
+// wizard's family names.
 enum class Section : uint8_t { Huawei = 0, Samsung, Oppo, Xiaomi, OemPd, UsbPd, Qc, Count };
 const char* section_name(Section);
 Section section_of(charger_test::Algorithm);
@@ -172,8 +173,8 @@ struct OemNotes {
     const char* vendor = nullptr;
     bool mi_auth = false;
     bool headers = true;   // section separator rows; the dense Results grid leaves them out (a line is a unit there)
-    // A legacy unit that never answered at 5 V, or was only skipped, folds into the trailing "No reply" / "Skipped" words row.
-    // The Running grid keeps such a unit's row where the plan put it (fold = false): a row that jumps to the end when its unit
+    // A legacy unit that never answered at 5 V, or was only skipped, folds into the trailing "No reply" / "Skipped" words row, and
+    // the rows stand in display order (PD first). The Running grid keeps such a unit's row where the plan put it (fold = false): a row that jumps to the end when its unit
     // fails would take the finished rows from above the running one and shuffle the window mid-run.
     bool fold = true;
     bool oppo_svid = false;   // the source listed OPPO's SVID: a passive "OPPO SVID 0x22D9" row, nothing sent
@@ -198,8 +199,8 @@ struct OemNotes {
 // Vendor-VID label for the OEM section; nullptr when the VID has no PD-derived OEM protocol to name.
 const char* vendor_oem_name(uint16_t vid);
 
-// The rows come from the steps alone: they are the plan, in the order the runner executes them, so a row stands where the plan first
-// runs one of its steps. A row is a protocol's steps (the PD block: every PD algorithm, Row::pd), or (the Xiaomi row, Row::probe)
+// The rows come from the steps alone. With OemNotes::fold (the finished grid) they stand in display order (the Section comment above);
+// without it (the Running grid) in the order the runner executes them, so a row stands where the plan first runs one of its steps. A row is a protocol's steps (the PD block: every PD algorithm, Row::pd), or (the Xiaomi row, Row::probe)
 // the hunt steps, wherever the planner put them. A PPS / AVS APDO's deep sweep steps belong to its range chip: the chip is the
 // worst of the range steps and the sweep (the sweep's tracking error and fold come from `sweep`, the runner's record) and wears the
 // "S" mark. The Running grid, the Results page and the Steps page read the same step list, so none keeps an order of its own.
