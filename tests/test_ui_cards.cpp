@@ -790,8 +790,8 @@ static void test_qc3b_class_a_card() {
     stub_cards_reset();
 }
 
-// A full Deep card (the UGREEN 65W of 2026-12-10, card 13: FCP, SCP, AFC, VOOC, VIVO, PD, PPS, AVS, Xiaomi, QC2, QC2B, QC3, QC3B, QC3+,
-// UFCS in run order) reads PD first (user, 2026-12-10): PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS, FCP, SCP, AFC, Xiaomi, the folded rows
+// A full Deep card (stepsfx::ugreen_deep, styled after the UGREEN 65W card 13 of 2026-12-10: FCP, SCP, AFC, VOOC, VIVO, PD, PPS, AVS,
+// Xiaomi, QC2, QC2B, QC3, QC3B, QC3+, UFCS in run order) reads PD first (user, 2026-12-10): PD, QC2, QC2B, QC3, QC3B, QC3+, UFCS, FCP, SCP, AFC, Xiaomi, the folded rows
 // last. K2_DUMP=dir: dir/k2_cards_full_deep_r<rot>_k<n>.panel (the grid scrolled n lines).
 static void test_full_deep_card_reads_pd_first() {
     g_stub = StubState();
@@ -799,34 +799,7 @@ static void test_full_deep_card_reads_pd_first() {
     namespace ct = charger_test;
     using A = ct::Algorithm;
     using V = ct::Verdict;
-    const auto st = [](A a, unsigned mv, V v, ct::Reason r = ct::Reason::None, uint8_t pos = 0, uint32_t pdo = 0) {
-        ct::Step s; s.algorithm = a; s.group = ct::group(a); s.mv = uint16_t(mv); s.verdict = v; s.reason = r; s.pos = pos; s.pdo = pdo;
-        s.measured_mv = v == V::Pass ? uint16_t(mv) : 0;
-        return s;
-    };
-    constexpr uint32_t kF5 = (100u << 10) | 300u, kF9 = (180u << 10) | 300u, kF15 = (300u << 10) | 300u, kF20 = (400u << 10) | 325u;
-    constexpr uint32_t kPps11 = 0xC0000000u | (110u << 17) | (50u << 8) | 90u, kPps21 = 0xC0000000u | (210u << 17) | (50u << 8) | 60u;
-    constexpr uint32_t kAvs = 0xE0000000u | 325u;
-    const ct::Reason na = ct::Reason::NoOffer, ca = ct::Reason::ClassAOnly;
-    ct::Step mi = st(A::Pd3Fixed, 0, V::Pass);
-    mi.hunt = true; mi.reason = ct::Reason::MiChain; mi.detail = mi_unlock::kCodeFinished;
-    const std::vector<ct::Step> steps{
-        st(A::Fcp, 5000, V::Pass), st(A::Fcp, 9000, V::Pass), st(A::Fcp, 12000, V::Pass),
-        st(A::Scp, 5000, V::Pass), st(A::Scp, 10000, V::Pass), st(A::Scp, 12000, V::Pass),
-        st(A::Afc, 9000, V::Pass), st(A::Afc, 12000, V::Pass),
-        st(A::Vooc, 5000, V::Skip, ct::Reason::PdActive), st(A::Vivo, 5000, V::Skip, ct::Reason::PdActive),
-        st(A::Pd3Fixed, 5000, V::Pass, {}, 1, kF5), st(A::Pd3Fixed, 9000, V::Pass, {}, 2, kF9),
-        st(A::Pd3Fixed, 15000, V::Pass, {}, 3, kF15), st(A::Pd3Fixed, 20000, V::Pass, {}, 4, kF20),
-        st(A::Epr, 0, V::Skip, na),
-        st(A::Pps, 5000, V::Pass, {}, 5, kPps11), st(A::Pps, 11000, V::Pass, {}, 5, kPps11),
-        st(A::Pps, 5000, V::Pass, {}, 6, kPps21), st(A::Pps, 21000, V::Pass, {}, 6, kPps21),
-        st(A::SprAvs, 9000, V::Pass, {}, 7, kAvs), st(A::SprAvs, 20000, V::Pass, {}, 7, kAvs),
-        mi,
-        st(A::Qc2, 5000, V::Pass), st(A::Qc2, 9000, V::Pass), st(A::Qc2, 12000, V::Pass), st(A::Qc2ClassB, 20000, V::Skip, ca),
-        st(A::Qc3, 5000, V::Pass), st(A::Qc3, 9000, V::Pass), st(A::Qc3, 12000, V::Pass),
-        st(A::Qc3ClassB, 5000, V::Pass), st(A::Qc3ClassB, 12000, V::Pass), st(A::Qc3ClassB, 20000, V::Skip, ca),
-        st(A::Qc3Plus, 5000, V::Pass), st(A::Qc3Plus, 9000, V::Skip, ct::Reason::NoQc3Plus),
-        st(A::Ufcs, 5000, V::Pass), st(A::Ufcs, 8000, V::Pass), st(A::Ufcs, 11000, V::Pass)};
+    const std::vector<ct::Step> steps = stepsfx::ugreen_deep(mi_unlock::kCodeFinished);
     {   // the grid's row order, as the open card builds it
         result_layout::CompactGrid g;
         std::array<result_layout::CompactLine, result_layout::kMaxLines> lines;
