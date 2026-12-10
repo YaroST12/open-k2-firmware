@@ -315,6 +315,14 @@ void PdSpecSession::on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t re
     K2LOG("[PDSPEC] shape APDO %u c%u: res %d mV, flat %u then %d mV, gain %d e-4, offset %d mV\n", unsigned(pos), unsigned(cls), int(res_mv),
           unsigned(flat), int(jump_mv), int(gain_e4), int(offset_mv));
 }
+// The toggle map (Engine::toggles): one line per window at its APDO's end. The carrier of the map today (ROADMAP "Toggle map").
+void PdSpecSession::on_toggle(const sc::Toggle& t) {
+    K2LOG("[PDSPEC] toggle APDO %u %u-%u mV at %u: %d mV, trend %d, %s, %u of %u looks\n", unsigned(t.pos), unsigned(t.lo_mv), unsigned(t.hi_mv),
+          unsigned(t.at_mv), int(t.size_mv), int(t.trend_mv), sc::toggle_phase_name(t.phase), unsigned(t.seen), unsigned(t.looks));
+}
+void PdSpecSession::on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) {
+    K2LOG("[PDSPEC] reset at PDO %u %u mV: resume %u\n", unsigned(pos), unsigned(mv), unsigned(n));
+}
 
 void PdSpecSession::on_caps(sc::CapsEv, pd::CapsFault why, std::uint8_t pos) {
     K2LOG("[PDSPEC] caps refused: %s pdo=%u\n", pd::caps_fault_name(why), unsigned(pos));
@@ -372,7 +380,7 @@ sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_m
     return run_now(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & sc::kOptFull20));
+    const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & (sc::kOptFull20 | sc::kOptPhone)));
     last_start_ = static_cast<std::uint8_t>(r);
     return r;
 }
@@ -801,8 +809,9 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
         }
         const sc::Levels& L = engine_->levels();
         // (The move count is the host's to work out from the caps: sc::family_moves; not computed here, for the flash budget.)
-        K2LOG("[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u cap_mv=%u\n", unsigned(engine_->families()),
-              unsigned(L.n_fixed), unsigned(L.n_pps), unsigned(L.n_prog), unsigned(opts & sc::kOptFull20), unsigned(ctx_.cap_mv));
+        K2LOG("[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u phone=%u cap_mv=%u\n", unsigned(engine_->families()),
+              unsigned(L.n_fixed), unsigned(L.n_pps), unsigned(L.n_prog), unsigned(opts & sc::kOptFull20), unsigned((opts & sc::kOptPhone) != 0),
+              unsigned(ctx_.cap_mv));
         // The run owns the link from here: a pd-reread attach it starts on is the run's, and the re-read's release must not fire
         // inside a step.
         fusb302::reread_take_over();

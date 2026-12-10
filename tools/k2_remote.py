@@ -150,7 +150,8 @@ PSC_SAVED = 4             # read card N's saved run file (no 0 = the newest); op
 PSC_SEEN = 5              # the seen record of card N's saved run (no 0 = the newest) and the K2's boot counter / uptime now
 PSC_CHUNK = 48
 PSC_FLAG_CONFIRM = 1 << 0
-PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of three 10-step windows (pdspec::kOptFull20)
+PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of the fine zones (pdspec::kOptFull20)
+PSC_FLAG_PHONE = 1 << 3   # PPS 20 mV at 6.6-11 V and 13.6-21 V only, where phones sit (pdspec::kOptPhone); full20 wins
 # start flag bit2 is retired (was any-list; never reused, BadArg); status flags bit2 = held at the list warning, a second START goes past it
 PSC_FAMILY_MASK = 0x9FFF  # pdspec::kFamAll: the run units, the AVS and EPR AVS walks, one caps family per PD revision, bit 15 = new form; 0 = all
 PSC_UNIT_MASK = 0x3F     # the status block's u8 bits: one per k2::pdspec::Family (run unit)
@@ -5338,15 +5339,16 @@ def pdspec_status(link):
     return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_STATUS])).payload)
 
 
-def pdspec_start(link, families=0, confirm=False, full20=False, cable=0):
+def pdspec_start(link, families=0, confirm=False, full20=False, cable=0, phone=False):
     """Start a run over the families in the mask (0 = all). The charger is stepped through its levels, Hard Reset and detached
-    (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window. A charger whose
+    (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window; `phone`: only
+    6.6-11 V and 13.6-21 V (else the fine zones). A charger whose
     list differs from its card's last run holds the START (the state reads "listwarn"): a second START goes past it."""
     if not confirm:
         raise SystemExit("pd-spec start steps the charger through its levels, Hard Resets it and detaches (no load): add --confirm")
     if families & ~PSC_FAMILY_MASK:
         raise SystemExit(f"pd-spec start: family mask 0x{families:x} out of range")
-    flags = PSC_FLAG_CONFIRM | (PSC_FLAG_FULL20 if full20 else 0)
+    flags = PSC_FLAG_CONFIRM | (PSC_FLAG_FULL20 if full20 else 0) | (PSC_FLAG_PHONE if phone else 0)
     if families < 0x100 and not cable:   # the first form: op, u8 unit mask, flags (a unit mask runs every caps family)
         return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families, flags])).payload)
     return decode_pdspec_status(link.call(CMD_PD_SPEC, bytes([PSC_START, families & 0xFF, flags, families >> 8, cable])).payload)
@@ -5464,7 +5466,7 @@ def cmd_pd_spec(link, a):
     if c == "status":
         return {"pdspec": pdspec_status(link)}
     if c == "start":
-        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_pdspec_cable(a.cable))}
+        return {"pdspec": pdspec_start(link, parse_families(a.families), a.confirm, a.pps_full, parse_pdspec_cable(a.cable), a.phone)}
     if c == "stop":
         return {"pdspec": pdspec_stop(link)}
     if c == "result":
@@ -7650,8 +7652,9 @@ def build_parser():
                        "timeouts, hard-reset, sweeps")
     spcst.add_argument("--cable", default="epr", help="the cable presented to the source: off, 3a, 5a, epr (default), vendor:N, "
                        "saved:N (the Cable list's spoofs); a cable under 5 A makes an offer above its limit a fail")
-    spcst.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: three "
-                       "10-step windows; the full sweep takes far longer)")
+    spcst.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: the fine "
+                       "zones; the full sweep takes far longer)")
+    spcst.add_argument("--phone", action="store_true", help="PPS 20 mV steps at 6.6-11 V and 13.6-21 V only, where phones sit")
     spcs.add_parser("status", help="state, family and item, pass/fail/skip so far, score")
     spcr = spcs.add_parser("result", help="the result: every check with its worst value and limit, the timers, transitions, PPS/AVS "
                            "passes; the run in RAM, else the newest run saved on a card")

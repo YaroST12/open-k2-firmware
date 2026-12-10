@@ -103,12 +103,40 @@ void streaming_and_cuts() {
     CHECK_EQ(hits, 1);
 }
 
+// The map: hits join into windows per APDO, the largest one names the level; a full map counts what it drops; the revisit's phase.
+void map_joins_and_phases() {
+    ToggleMap m;
+    CHECK_COND(m.add(6, false, 8000, 40, 5, false, 100) != nullptr);   // a 100 mV pass hit
+    m.add(6, false, 7980, 120, -10, true, 100);                        // zoom hits beside it
+    m.add(6, false, 8020, 90, 0, true, 100);
+    m.add(6, false, 16040, 95, -30, true, 100);
+    m.add(5, false, 8000, 50, 0, true, 100);                           // another APDO: its own entry
+    CHECK_EQ(m.size(), 3u);
+    const Toggle& t = m.list()[0];
+    CHECK_EQ(int(t.lo_mv), 7980);
+    CHECK_EQ(int(t.hi_mv), 8020);
+    CHECK_EQ(int(t.at_mv), 7980);
+    CHECK_EQ(int(t.size_mv), 120);
+    CHECK_EQ(int(t.trend_mv), -10);
+    CHECK_EQ(int(t.looks), 3);
+    CHECK_COND(t.flags & kTgFine);
+    CHECK_EQ(int(m.list()[1].at_mv), 16040);
+    for (int i = 0; i < 8; ++i) m.add(7, false, 5000 + 1000 * i, 50, 0, true, 100);
+    CHECK_EQ(m.size(), kMaxToggles);
+    CHECK_EQ(int(m.dropped()), 3);
+    CHECK_EQ(int(ToggleMap::judge(8000, 8050, 110, -20)), int(TogglePhase::Toggling));
+    CHECK_EQ(int(ToggleMap::judge(16040, 16100, 8, -30)), int(TogglePhase::StuckHigh));
+    CHECK_EQ(int(ToggleMap::judge(9000, 8940, 8, -20)), int(TogglePhase::StuckLow));
+    CHECK_EQ(int(ToggleMap::judge(9000, 8985, 8, -20)), int(TogglePhase::Quiet));
+}
+
 }  // namespace
 
 int main() {
     real_map_four_hits();
     drift_and_scatter_are_quiet();
     streaming_and_cuts();
+    map_joins_and_phases();
     std::printf("test_pdspec_toggle: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

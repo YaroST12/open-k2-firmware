@@ -38,6 +38,7 @@
 #include "k2/pdspec/plan.hpp"
 #include "k2/pdspec/prog_judge.hpp"
 #include "k2/pdspec/result.hpp"
+#include "k2/pdspec/toggle.hpp"
 
 namespace k2::pdspec {
 
@@ -240,6 +241,10 @@ public:
                           std::int32_t /*gain_e4*/, std::int32_t /*offset_mv*/) {}
     // A level looked at longer (Ph::Hold): its APDO, set point, the spread seen and how long it was held (ms).
     virtual void on_hold(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::int32_t /*spread_mv*/, std::uint32_t /*ms*/) {}
+    // A toggle window of the APDO the probes just finished (Engine::toggles() keeps them all), and a resume after a reset (the level
+    // the run was asking for, the resumes of this pass).
+    virtual void on_toggle(const Toggle&) {}
+    virtual void on_resume(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::uint8_t /*n*/) {}
     // The main loop's longest stage since loop_stall_reset() (k2/core/stage_meter.hpp run window): START resets it, the end keeps it in
     // the result, so a K2 that stalled (host traffic) says so beside the timings it made suspect.
     virtual LoopStall loop_stall() { return {}; }
@@ -297,6 +302,13 @@ inline constexpr std::int32_t kMonoAllowMv = 8;          // a 20 mV step may rea
 // does not stretch the run by seconds per step.
 inline constexpr std::uint32_t kHoldMs = 1000, kHoldLongMs = 3000;
 inline constexpr std::uint8_t kHoldsPerPass = 8;
+// The probes (Engine "Probes"). A probe level is read at poll pace: from settle ms after its PS_RDY to dwell ms (mean and HoldTrack).
+inline constexpr std::uint8_t kMaxResumes = 2;            // resumes after a reset per pass (and per window's probes), then the family stops
+inline constexpr std::uint32_t kRevisitHoldMs = 3000;     // a toggle level looked at again from above
+inline constexpr std::uint8_t kRevisitsPerWin = 4, kZoomsPerWin = 2;
+inline constexpr std::int32_t kZoomSpanMv = 100, kZoomStepMv = 20;   // a coarse hit: 20 mV levels from 100 mV over it to 100 mV under
+inline constexpr std::uint8_t kBacklashCycles = 5;        // per centre: 5 reads from a step above, 5 from a step below
+inline constexpr std::uint32_t kEntrySettleMs = 350, kEntryReadMs = 150;   // entry / handoff: after tPpsSrcTransLarge / tAvs.. + room
 inline constexpr std::int32_t kRestoreMaxMv = 5500;      // a 5 V restore is confirmed at or under this
 inline constexpr std::uint32_t kSuspectAcceptUs = 300;   // an edge-stamp Accept faster than this is not credible
 // The millisecond fallback (no usable edge stamp, no capture): the Accept's read lags the real edge by up to a service pass, the Request
@@ -391,9 +403,14 @@ private:
         Revision,  // before the first family: the source's answer to the one Get_Revision the PDO order needs
         Sce,       // before that: the source's Source_Capabilities_Extended (the PDP of the caps power rules), asked until heard
         CapsWait,  // between those and the first family, and after every re-attach: the source's list settles (kCapsSettleMs unchanged)
-        Hold       // a programmable level that looked unsteady: watched live before its level is judged (judge_level)
+        Hold,      // a programmable level that looked unsteady: watched live before its level is judged (judge_level)
+        Probe      // a probe level (entry, handoff, zoom, revisit, backlash): asked, then read at poll pace (probe_poll)
     };
-    enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family };
+    enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family, Probe };
+    // The probes of the programmable family: entry and handoff before the passes, per window after its passes the zooms, revisits and
+    // backlash. Pr = the stage; pr_i_ the step within its item.
+    enum class Pr : std::uint8_t { None, Entry, Handoff, Zoom, Revisit, Backlash };
+    enum class Rs : std::uint8_t { Pass, PassStart, Probe };   // where a resume picks up
     // rdy_unjudged: the PS_RDY time was a suspect one over its limit (judge_time): no value for a pass record.
     struct Lat {
         bool acc = false, rdy = false, never = false, rdy_bad = false, rdy_unjudged = false, acc_exact = false;
@@ -475,6 +492,37 @@ private:
     void begin_order(std::uint32_t now);   // after the SCEDB: the one Get_Revision when the order or the caps rules want it, else judged now
     void track_gap(std::uint32_t now);
     std::uint8_t node(std::size_t i) const { return L_.fixed[walk_.node[i]]; }
+    // ---- probes (engine.cpp "probes") ----
+    void passes_begin(std::uint32_t now);           // the first window's first pass (after entry and handoff)
+    void probe_stage(Pr p, std::uint32_t now);      // start a stage at its first item
+    void probe_next(std::uint32_t now);             // the next step of the stage in flight (or the next stage)
+    void probe_go(std::uint8_t pos, std::int32_t mv, std::uint32_t settle_ms, std::uint32_t dwell_ms, std::uint32_t now);
+    void probe_setup(std::uint8_t pos, std::int32_t mv, std::uint32_t now) { go(pos, static_cast<std::uint16_t>(mv), After::Probe, now); }
+    void probe_poll(const Snapshot& s, std::uint32_t now);
+    void probe_done(std::uint32_t now);
+    void probe_refused(std::uint32_t now);
+    void probe_item_end();                          // the item in flight is over (done, refused or reset): the next one
+    void probes_end(std::uint32_t now);             // the window's probes are over: its toggles reported, the next window or 5 V
+    void move_meas(std::int32_t bits);              // T60 / T70 of the move in flight
+    std::int32_t spr_mid(const Prog& p) const;      // the middle of the window's part from 5 V up (entry, handoff)
+    std::int32_t grid(const Prog& p) const { return p.kind == ProgKind::Avs ? 100 : 20; }
+    std::int32_t snap(const Prog& p, std::int32_t mv) const;
+    bool spr_win(std::uint8_t k) const { return k < L_.n_prog && win_sel(L_.prog[k]) && !win_epr(L_.prog[k]); }
+    std::uint8_t spr_from(std::uint8_t k) const { while (k < L_.n_prog && !spr_win(k)) ++k; return k; }
+    void toggle_push(std::int32_t req_mv, std::int32_t out_mv, std::int32_t spread_mv, std::uint8_t a);
+    void toggle_drain(bool cut, bool landing = false);   // judge what the detector holds (all of it at a cut)
+    Toggle* probe_toggle(std::uint8_t skip_flags);   // the window's first toggle with none of skip_flags
+    void resume_go(std::uint32_t now);
+
+public:
+    // The toggle windows found so far (the APDO, window, size, phase and looks of each): the carrier of the map (log lines today).
+    std::span<const Toggle> toggles() const { return tmap_.list(); }
+    std::uint8_t toggles_dropped() const { return tmap_.dropped(); }
+    std::uint8_t resumes() const { return resumes_run_; }
+    bool probing() const { return running_ && pr_ != Pr::None; }   // a probe stage is in flight (not a pass)
+    std::uint8_t probe_stage() const { return static_cast<std::uint8_t>(pr_); }   // 0 none, 1 entry, 2 handoff, 3 zoom, 4 revisit, 5 backlash
+
+private:
 
     Env* env_;
     bool running_ = false, finishing_ = false, cancel_ = false, release_unconfirmed_ = false;
@@ -556,6 +604,23 @@ private:
     RangeTrack range_{};
     std::uint16_t holds_ = 0;
     std::uint32_t hold_ms_ = 0;
+    // The probes and the toggle map.
+    ToggleDetector det_{};
+    ToggleMap tmap_{};
+    Pr pr_ = Pr::None;
+    Rs rs_ = Rs::Pass;
+    bool resume_ = false;               // a reset is being recovered from: resume_go, not the next family
+    bool pr_acc_ = false;               // the probe level in flight got its Accept
+    bool pr_judge_ = false;             // ... and is an entry / handoff move (T60 / T70)
+    std::uint8_t resumes_ = 0, resumes_run_ = 0;
+    std::uint8_t pr_k_ = 0, pr_k2_ = 0;  // entry: the window; handoff: the pair; window probes: w_
+    std::uint8_t pr_i_ = 0, pr_n_ = 0;   // the step within the item, and the items done in the stage (per-window caps)
+    std::int32_t pr_bits_ = 0;           // the move's kEn* bits so far
+    std::int32_t pr_c_ = 0;              // zoom: the level it centres on; revisit: the level; backlash: the centre
+    std::int32_t pr_lo_ = 0, pr_hi_ = 0; // backlash: the lowest and highest level read at the centre
+    Toggle* pr_t_ = nullptr;             // the toggle the zoom / revisit is about
+    std::uint32_t pr_t1_ = 0, pr_settle_ = 0, pr_dwell_ = 0;
+    std::int32_t pr_sum_ = 0, pr_ns_ = 0;
     bool st_sent_ = false;
     std::uint8_t st_seq0_ = 0;
     CapsNote note_ = CapsNote::None;

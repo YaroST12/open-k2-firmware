@@ -2000,12 +2000,17 @@ static void test_pd_spec() {
     CHECK_EQ(run(f, request(0x5A, 16, {1, 0, kPdFlagConfirm, 0}), r), 1);
     check_header(r, 0x5A, 16, Status::BadLength, 0);
     CHECK_EQ(f.pc_starts.size(), size_t(6));
-    // flag bit 2 (the retired any-list override) is unknown now, as is the next bit: BadArg, no START reaches the backend
+    // flag bit 2 (the retired any-list override) is unknown now, as is bit 4: BadArg, no START reaches the backend
     CHECK_EQ(run(f, request(0x5A, 17, {1, 0x02, uint8_t(kPdFlagConfirm | 0x04)}), r), 1);
     check_header(r, 0x5A, 17, Status::BadArg, 0);
-    CHECK_EQ(run(f, request(0x5A, 18, {1, 0, uint8_t(kPdFlagConfirm | 0x08)}), r), 1);
+    CHECK_EQ(run(f, request(0x5A, 18, {1, 0, uint8_t(kPdFlagConfirm | 0x10)}), r), 1);
     check_header(r, 0x5A, 18, Status::BadArg, 0);
     CHECK_EQ(f.pc_starts.size(), size_t(6));
+    // bit 3: the phone preset rides in the flags
+    CHECK_EQ(run(f, request(0x5A, 19, {1, 0x02, uint8_t(kPdFlagConfirm | kPdSpecFlagPhone)}), r), 1);
+    check_header(r, 0x5A, 19, Status::Ok, 20);
+    CHECK_EQ(f.pc_starts.back().flags, kPdFlagConfirm | kPdSpecFlagPhone);
+    f.pc_starts.pop_back();
     // stop reaches the backend even while the ports are busy
     f.ports_busy_value = true;
     CHECK_EQ(run(f, request(0x5A, 10, {3}), r), 1);

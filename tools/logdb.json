@@ -979,6 +979,9 @@
   "982": "[CT] port restart: VBUS back %dmV, next handshake after the attach settle\n",
   "983": "[UFCS] hs t=%u pre=%d rise=%d,%d fall=%d,%d fin=%d us rel=%d class=%s ok=%d\n",
   "984": "[CT] cut retry row=%u no reply after %u: skip\n",
-  "985": "[PDSPEC] shape APDO %u c%u: res %d mV, flat %u then %d mV, gain %d e-4, offset %d mV\n"
+  "985": "[PDSPEC] shape APDO %u c%u: res %d mV, flat %u then %d mV, gain %d e-4, offset %d mV\n",
+  "986": "[PDSPEC] toggle APDO %u %u-%u mV at %u: %d mV, trend %d, %s, %u of %u looks\n",
+  "987": "[PDSPEC] reset at PDO %u %u mV: resume %u\n",
+  "988": "[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u phone=%u cap_mv=%u\n"
  }
 }

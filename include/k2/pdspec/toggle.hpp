@@ -12,7 +12,11 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
+
+#include "k2/core/strpack.hpp"
 
 namespace k2::pdspec {
 
@@ -88,6 +92,84 @@ private:
     std::array<Lvl, kRing> ring_{};
     std::uint32_t n_ = 0, next_ = 0, base_ = 0;
     bool closed_ = false, skip_ = false;
+};
+
+// The toggle map: the hit levels of a run joined into windows per APDO, each looked at again from above (Engine probes) for its phase.
+enum class TogglePhase : std::uint8_t {
+    Unknown,     // not looked at again
+    Toggling,    // the 3 s hold spread past kToggleMv
+    StuckHigh,   // held still, kToggleMv or more over its neighbours' trend
+    StuckLow,
+    Quiet        // held still on the trend: not seen again
+};
+constexpr const char* toggle_phase_name(TogglePhase p) {
+    switch (p) {
+        case TogglePhase::Toggling: return K2_P("toggling");
+        case TogglePhase::StuckHigh: return K2_P("stuck high");
+        case TogglePhase::StuckLow: return K2_P("stuck low");
+        case TogglePhase::Quiet: return K2_P("quiet");
+        case TogglePhase::Unknown: break;
+    }
+    return K2_P("not revisited");
+}
+inline constexpr std::uint8_t kTgFine = 1;        // a 20 mV level is in it (a pass or a zoom): no zoom needed
+inline constexpr std::uint8_t kTgZoomed = 2;
+inline constexpr std::uint8_t kTgRevisited = 4;
+inline constexpr std::uint8_t kTgAvs = 8;
+inline constexpr std::size_t kMaxToggles = 8;
+struct Toggle {
+    std::uint8_t pos = 0, flags = 0;
+    std::uint8_t looks = 0, seen = 0;            // times looked at (hits and the revisit), and how many of those read off
+    TogglePhase phase = TogglePhase::Unknown;
+    std::uint16_t lo_mv = 0, hi_mv = 0, at_mv = 0;   // the hit levels' window and its largest one
+    std::int16_t size_mv = 0, trend_mv = 0;          // the largest size (ToggleOut::size) and that level's neighbours' trend
+};
+
+class ToggleMap {
+public:
+    // A hit: joins its APDO's entry whose window it lies within join_mv of (the window grows), else a new entry; past kMaxToggles it is
+    // counted in dropped(). Returns the entry, or nullptr.
+    Toggle* add(std::uint8_t pos, bool avs, std::int32_t req_mv, std::int32_t size_mv, std::int32_t trend_mv, bool fine, std::int32_t join_mv) {
+        Toggle* t = nullptr;
+        for (std::size_t i = 0; i < n_ && !t; ++i)
+            if (e_[i].pos == pos && req_mv >= e_[i].lo_mv - join_mv && req_mv <= e_[i].hi_mv + join_mv) t = &e_[i];
+        if (!t) {
+            if (n_ == kMaxToggles) {
+                if (dropped_ < 0xFF) ++dropped_;
+                return nullptr;
+            }
+            t = &e_[n_++];
+            *t = Toggle{};
+            t->pos = pos;
+            t->flags = avs ? kTgAvs : 0;
+            t->lo_mv = t->hi_mv = t->at_mv = u16(req_mv);
+        }
+        if (req_mv < t->lo_mv) t->lo_mv = u16(req_mv);
+        if (req_mv > t->hi_mv) t->hi_mv = u16(req_mv);
+        if (size_mv > t->size_mv) { t->size_mv = i16(size_mv); t->trend_mv = i16(trend_mv); t->at_mv = u16(req_mv); }
+        if (fine) t->flags = static_cast<std::uint8_t>(t->flags | kTgFine);
+        if (t->looks < 0xFF) ++t->looks;
+        if (t->seen < 0xFF) ++t->seen;
+        return t;
+    }
+    std::span<const Toggle> list() const { return {e_.data(), n_}; }
+    Toggle& operator[](std::size_t i) { return e_[i]; }
+    std::size_t size() const { return n_; }
+    std::uint8_t dropped() const { return dropped_; }
+
+    // The phase of a level held still for a while from above: its spread and mean against the trend its neighbours gave.
+    static constexpr TogglePhase judge(std::int32_t req_mv, std::int32_t mean_mv, std::int32_t spread_mv, std::int32_t trend_mv) {
+        if (spread_mv > kToggleMv) return TogglePhase::Toggling;
+        const std::int32_t dev = mean_mv - req_mv - trend_mv;
+        return dev > kToggleMv ? TogglePhase::StuckHigh : dev < -kToggleMv ? TogglePhase::StuckLow : TogglePhase::Quiet;
+    }
+
+private:
+    static constexpr std::uint16_t u16(std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
+    static constexpr std::int16_t i16(std::int32_t v) { return static_cast<std::int16_t>(v < -0x7FFF ? -0x7FFF : v > 0x7FFF ? 0x7FFF : v); }
+    std::array<Toggle, kMaxToggles> e_{};
+    std::size_t n_ = 0;
+    std::uint8_t dropped_ = 0;
 };
 
 }  // namespace k2::pdspec

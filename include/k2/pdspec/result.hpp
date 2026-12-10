@@ -141,7 +141,7 @@ inline constexpr std::size_t kKeyFamilyCount = sizeof(kKeyFamilies) - 1;
 // The result matrix (record.hpp): a check measured per level has a row with a cell per PDO / APDO column 1..11 of the kinds it takes; the
 // rest (kColRun) are judged once per run, in the run column. A column's kind is its PDO's: fixed (SPR or EPR), PPS, AVS (positions 1..7)
 // or EPR AVS (8..11). A released check's kinds never change (a reader sizes the rows by them).
-inline constexpr std::uint8_t kColRun = 0, kColFix = 1, kColPps = 2, kColAvs = 4, kColEavs = 8, kColAny = 15, kColProg = 14;
+inline constexpr std::uint8_t kColRun = 0, kColFix = 1, kColPps = 2, kColAvs = 4, kColEavs = 8, kColAny = 15, kColProg = 6;
 
 struct CheckDef {
     char fam;                             // the key's family letter (kKeyFamilies)
