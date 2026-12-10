@@ -536,6 +536,66 @@ class TestLinkLoss(unittest.TestCase):
         s.close()
         self.assertTrue(any("LINK BACK on /dev/ttyACM1" in x and "no frame arrived" in x for x in out), out)
 
+    def test_rows_after_the_last_beat_of_a_cut_segment_are_not_extra(self):
+        t, wall = self._wall()
+        s = self._session(wall)
+        s.feed(hello(ms=1000) + bootf(4, POR) + run(2000, 1, 1, 1) + beat(2500, ctr=(0, 0, 0, 0, 1, 0, 0, 0, 0))
+               + run(2900, 7, 1))                                 # sent after the Beat, then the K2 reboots
+        s.link_lost("/dev/ttyACM0: the port hung up")
+        s.reconnected("/dev/ttyACM1", 9.0)
+        s.feed(hello(ms=500) + bootf(5, SW | PIN) + run(600, 1, 1, 1))
+        s.feed(b"stream stats frames=3 trace=0/0 log=0/0 run=1/0 power=0 folded=0 same=0 stalls=0\r\n")
+        ok, lines = s.summary()
+        self.assertTrue(ok, lines)
+        self.assertTrue(any("run   received 2, device sent 1 by its last heartbeat (+1 after it)" in x for x in lines), lines)
+        gap = [x for x in lines if x.startswith("link gap 1:")]
+        self.assertEqual(len(gap), 1, lines)
+        self.assertIn("hung up", gap[0])
+        self.assertIn("boot 2 of this recording", gap[0])
+
+    def test_a_loss_inside_a_cut_segment_is_still_incomplete(self):
+        t, wall = self._wall()
+        s = self._session(wall)
+        s.feed(hello(ms=1000) + bootf(4, POR) + run(2000, 1, 1, 1) + beat(2500, ctr=(0, 0, 0, 0, 2, 0, 0, 0, 0)))
+        s.link_lost("gone")                                       # the device sent 2 before its Beat, 1 arrived
+        ok, lines = s.summary()
+        self.assertFalse(ok, lines)
+
+    def test_same_boot_history_replay_records_only_what_is_new(self):
+        with tempfile.TemporaryDirectory() as d:
+            t, wall = self._wall()
+            s = ks.Session(d, db_for=lambda fw: (dict(DB), f"test:{fw}", None), names=ks.Names(), wall=wall)
+            s.feed(hello(ms=1000) + bootf(4, POR) + log(1000, 0, entry(10, 9), entry(10, 9)) + run(1020, 1, 1, 2)
+                   + run(1030, 3, 1, 0, 0, 0) + beat(1040, ctr=(0, 0, 2, 0, 2, 0, 0, 0, 0)))
+            s.link_lost("gone")
+            t["now"] += 3
+            s.reconnected("/dev/ttyACM0", 3.0)
+            # the history from the oldest: entries 0..1 and both run events again, then what happened in the gap
+            s.feed(hello(ms=4100, history=True) + bootf(4, POR) + log(1000, 0, entry(10, 9), entry(10, 9), entry(2000, 9))
+                   + run(1020, 1, 1, 2) + run(1030, 3, 1, 0, 0, 0) + run(3000, 4, 1, 1, 0, 5000))
+            s.feed(b"stream stats frames=5 trace=0/0 log=3/0 run=3/0 power=0 folded=0 same=0 stalls=0\r\n")
+            ok, lines = s.close()
+            self.assertEqual(s.boot_index, 1)
+            self.assertEqual([r["seq"] for r in rows(d, "log")], [0, 1, 2])
+            self.assertEqual([r["code"] for r in rows(d, "run")], [1, 3, 4])
+            self.assertEqual(s.dups, {"log": 2, "run": 2, "trace": 0})
+            self.assertTrue(ok, lines)                            # replayed entries count as received against the device
+
+    def test_a_new_boot_history_is_recorded_whole(self):
+        with tempfile.TemporaryDirectory() as d:
+            t, wall = self._wall()
+            s = ks.Session(d, db_for=lambda fw: (dict(DB), f"test:{fw}", None), names=ks.Names(), wall=wall)
+            s.feed(hello(ms=50000) + bootf(4, POR) + log(49000, 5, entry(10, 9)) + run(50020, 1, 1, 2))
+            s.link_lost("gone")
+            t["now"] += 20
+            s.reconnected("/dev/ttyACM1", 20.0)
+            s.feed(hello(ms=2500, history=True) + bootf(5, SW | PIN) + log(0, 0, entry(5, 9), entry(100, 9))
+                   + run(40, 1, 1, 1))
+            s.close()
+            self.assertEqual([(r["boot_index"], r["seq"]) for r in rows(d, "log")], [(1, 5), (2, 0), (2, 1)])
+            self.assertEqual([r["boot_index"] for r in rows(d, "run")], [1, 2])
+            self.assertEqual(sum(s.dups.values()), 0)
+
 
 class TestRecordFollowsTheK2(unittest.TestCase):
     """`record` against ptys: the K2's CDC port vanishes, the recorder waits without the device lock and goes on
@@ -580,6 +640,8 @@ class TestRecordFollowsTheK2(unittest.TestCase):
         def control(op, **kw):       # like the real one: one HID link, under the device lock
             with k2_lock.hold():
                 state["calls"].append(op)
+                if op == k2_remote.CDC_START:
+                    state.setdefault("starts", []).append(kw)
                 if state["gone"] and not state["back"]:
                     state["gap_calls"] += 1
                 if op == k2_remote.CDC_START:
@@ -634,11 +696,13 @@ class TestRecordFollowsTheK2(unittest.TestCase):
         self.assertIn("reset=PIN SW", back[0]["text"])
         self.assertEqual(back[0]["marker"]["port"], state["port_b"])            # the new path, not the old one
         self.assertNotEqual(state["port_b"], state["port_a"])
-        self.assertEqual([r["boot_index"] for r in rows(d, "run")], [1, 2, 2])  # the same files go on
+        self.assertEqual([r["boot_index"] for r in rows(d, "run")], [1, 1, 2, 2])  # the same files go on
+        self.assertEqual([k["history"] for k in state["starts"]], [False, True])   # the new boot's first seconds
         self.assertIn("LINK BACK", (d / "timeline.txt").read_text())
         self.assertIn("COMPLETE", out)
 
-    DEV_A = hello(ms=40000) + bootf(5, POR) + run(40100, 1, 1, 2) + beat(40200, ctr=(0, 0, 0, 0, 1, 0, 0, 0, 0))
+    DEV_A = (hello(ms=40000) + bootf(5, POR) + run(40100, 1, 1, 2) + beat(40200, ctr=(0, 0, 0, 0, 1, 0, 0, 0, 0))
+             + run(40300, 7, 1))                                  # after the last Beat: not "extra"
     DEV_B = hello(ms=800) + bootf(6, SW | PIN) + run(900, 1, 1, 1) + run(1000, 12, 4, 1)
 
     def test_a_port_that_errors_is_reopened_under_its_new_path(self):

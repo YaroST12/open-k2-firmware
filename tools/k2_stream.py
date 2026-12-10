@@ -167,6 +167,8 @@ class _TraceSink:
         self.s = session
 
     def event(self, ev):
+        if self.s._replayed("trace", ev["t_ms"], ev["raw"]):
+            return
         self.s._row("trace", {"t_ms": ev["t_ms"], "text": ev["text"], "detail": ev["detail"], "dt_ms": ev["dt_ms"],
                               "type": ev["type"], "raw": ev["raw"]})
 
@@ -204,6 +206,10 @@ class Session:
         self.prior = []                          # (label, ok, summary lines) of the accounting segments already closed
         self.seg_frames = 0                      # frames of the current segment (the device's counters restart with each stream start)
         self.lost = None                         # (K2 ms, wall time) when the link went down, until the next Hello
+        self.links = []                          # one entry per link loss, for the summary
+        self.seen = self._fresh_seen()           # what this boot already recorded: a history replay after a reconnect skips it
+        self.dups = dict(log=0, run=0, trace=0)
+        self.at_beat = None                      # what had arrived when the last Beat came (its counters cover exactly that)
         self.back = None                         # (port, gap s, boot index) of a reconnect whose boot is not known yet
         self.counts = self._fresh_counts()
         self.log_expect = None
@@ -216,6 +222,21 @@ class Session:
     @staticmethod
     def _fresh_counts():
         return dict(log=0, run=0, power=0, beat=0, gap_log=0, gap_run=0, wire_log=0, bad_frames=0, run_end=0)
+
+    @staticmethod
+    def _fresh_seen():
+        return {"log": None, "run": (-1, set()), "trace": (-1.0, set())}
+
+    def _replayed(self, kind, ms, key):
+        """True when a run event or trace record (device ms, identity) was already recorded on this boot: the history a
+        reconnect asks for replays the rings from the oldest. Rows are recorded in time order, so older is seen."""
+        last, keys = self.seen[kind]
+        if ms < last or (ms == last and key in keys):
+            self.dups[kind] += 1
+            return True
+        self.seen[kind] = (ms, keys if ms == last else set())
+        self.seen[kind][1].add(key)
+        return False
 
     @staticmethod
     def _fresh_unwrap():
@@ -297,7 +318,7 @@ class Session:
         self.seg_frames = 0
         self.counts = self._fresh_counts()
         self.unwrap = self._fresh_unwrap()
-        self.log_expect = self.last_beat = None
+        self.log_expect = self.last_beat = self.at_beat = None
         self.tail, self.bad = b"", 0
         self.trace = pd_trace.TraceStream(_TraceSink(self))
 
@@ -307,6 +328,7 @@ class Session:
         self.t_off = self.last_ms + 1.0
         self.boot_index += 1
         self.boot_id = self.reset_flags = None
+        self.seen = self._fresh_seen()
         self._row("boot", {"t_ms": 0.0, "marker": "boot_boundary",
                            "text": f"BOOT BOUNDARY: the K2 restarted ({why}); its clock restarts here, rows below belong to boot {self.boot_index} of this recording"})
 
@@ -327,6 +349,7 @@ class Session:
         self._host(f"LINK LOST: {why}; waiting for the K2 to come back",
                    {"marker": "link_lost", "boot_index": self.boot_index, "boot_id": self.boot_id})
         self._close_segment(self._label() + " until the link loss")
+        self.links.append({"why": why, "back": None})
         self.pend = b""
         if self.lost is None:
             self.lost = (self.last_ms - self.t_off, self.wall())
@@ -343,6 +366,8 @@ class Session:
         what = (f"same boot {self.boot_index} of this recording, the K2 did not restart" if same else
                 f"boot {self.boot_index} of this recording" + (f", boot #{self.boot_id}" if self.boot_id is not None else "")
                 + f", reset={reset}")
+        if self.links:
+            self.links[-1]["back"] = f"back on {port} after {gap_s:.1f} s: {what}"
         self._host(f"LINK BACK on {port} after {gap_s:.1f} s: {what}",
                    {"marker": "link_back", "port": port, "gap_s": round(gap_s, 3), "boot_index": self.boot_index,
                     "boot_id": self.boot_id, "reset_flags": self.reset_flags, "restarted": not same})
@@ -387,9 +412,18 @@ class Session:
                        {"marker": "log_wire_gap", "entries": missing})
         self.log_expect = (seq + len(rows)) & 0xFFFFFFFF
         u = self.unwrap["log"]
+        floor = self.seen["log"]
         for i, (t, mid, text) in enumerate(rows):
             self.counts["log"] += 1
-            self._row("log", {"t_ms": float(u(t)), "seq": seq + i, "id": mid, "text": text})
+            t = float(u(t))
+            if floor is not None and (floor - (seq + i)) & 0xFFFFFFFF < 1 << 31 and floor != (seq + i) & 0xFFFFFFFF:
+                self.dups["log"] += 1          # replayed by the history a reconnect asked for: recorded already
+                continue
+            self._row("log", {"t_ms": t, "seq": seq + i, "id": mid, "text": text})
+        if rows:
+            end = (seq + len(rows)) & 0xFFFFFFFF
+            if floor is None or (end - floor) & 0xFFFFFFFF < 1 << 31:
+                self.seen["log"] = end
 
     def _power(self, pl):
         ms, n, valid, vbus, ibus, cc1, cc2, dp, dm = struct.unpack_from("<IHBHhHHHH", pl)
@@ -409,6 +443,8 @@ class Session:
     def _run(self, pl):
         ms, code, a, b, c, d = struct.unpack_from("<IBBHHH", pl)
         self.counts["run"] += 1
+        if self._replayed("run", ms, (code, a, b, c, d)):
+            return
         if code == 12:
             self.counts["run_end"] += 1
         self._row("run", {"t_ms": float(self.unwrap["run"](ms)), "code": code, "a": a, "b": b, "c": c, "d": d,
@@ -433,6 +469,8 @@ class Session:
                  "power_folded", "stalls")
         ctr = dict(zip(names, struct.unpack_from("<9I", pl, 14)))
         self.last_beat = ctr
+        self.at_beat = {"trace": self.trace.records, "log": self.counts["log"], "run": self.counts["run"],
+                        "power": self.counts["power"]}
         self.counts["beat"] += 1
         self._row("beat", {"t_ms": float(self.unwrap["beat"](ms)), "stack_free": stack, "msp_free": msp, "page": page,
                            "flags": flags, "usb_dropped": usbd, "counters": ctr,
@@ -451,6 +489,11 @@ class Session:
                 head += ["  " + x for x in plines]
                 ok = ok and pok
             lines = head + [f"{self._label()} (last):"] + ["  " + x for x in lines]
+        for i, ln in enumerate(self.links, 1):   # a flash or reboot is a gap in time, not a loss inside a segment
+            lines.append(f"link gap {i}: {ln['why']}; " + (ln["back"] or "not back"))
+        if any(self.dups.values()):
+            lines.append("replayed history skipped (recorded before the link gap): "
+                         + ", ".join(f"{k} {n}" for k, n in self.dups.items() if n))
         return ok, lines
 
     def _segment_summary(self):
@@ -464,17 +507,22 @@ class Session:
             src = "last heartbeat (no `stream stats` line arrived)"
         c = self.counts
         got = {"trace": self.trace.records, "log": c["log"], "run": c["run"], "power": c["power"]}
+        by_beat = src != "stream stats line" and self.at_beat is not None
         lines, ok = [], True
         for k in ("trace", "log", "run", "power"):
             dev = None if st is None else st.get(k)
             lost = (st or {}).get(k + "_lost")
             gap = {"trace": self.trace.lost_records, "log": c["gap_log"], "run": c["gap_run"]}.get(k)
             s = f"{k:<5} received {got[k]}"
+            # a Beat's counters cover what was sent before it: judge what had arrived by then, the rest came after
+            cmp = self.at_beat[k] if by_beat else got[k]
             if dev is not None:
-                s += f", device sent {dev}"
-                if got[k] != dev:
+                s += f", device sent {dev}" + (" by its last heartbeat" if by_beat else "")
+                if by_beat and got[k] > cmp:
+                    s += f" (+{got[k] - cmp} after it)"
+                if cmp != dev:
                     ok = False
-                    s += f"  <-- {abs(dev - got[k])} {'missing' if dev > got[k] else 'extra'} (lost on the wire or frames cut at the end)"
+                    s += f"  <-- {abs(dev - cmp)} {'missing' if dev > cmp else 'extra'} (lost on the wire or frames cut at the end)"
             if gap is not None:
                 s += f", device reported {gap} lost"
                 if lost is not None and lost != gap:
@@ -502,6 +550,8 @@ class Session:
         if self.back:
             port, gap_s, _ = self.back
             self.back = None
+            if self.links:
+                self.links[-1]["back"] = f"back on {port} after {gap_s:.1f} s, no frame before the end"
             self._host(f"LINK BACK on {port} after {gap_s:.1f} s: the stream restarted, but no frame arrived before the end",
                        {"marker": "link_back", "port": port, "gap_s": round(gap_s, 3), "boot_index": None})
         if self.boot:
@@ -665,12 +715,12 @@ def record(a, clock=time.monotonic, sleep=time.sleep):
                 n += len(data)
         return n, None
 
-    def start(fd, wait):
+    def start(fd, wait, hist):
         ctl(k2_remote.CDC_STOP, wait)   # a stream left on (a recorder that died, the same boot): restart it for a new hello
         n, why = read(fd, 0.5, lambda d: None)   # drain the old stream's tail without recording it
         if n is None:
             raise OSError(why)
-        r = ctl(k2_remote.CDC_START, wait, mask=mask, hz=hz, history=history)
+        r = ctl(k2_remote.CDC_START, wait, mask=mask, hz=hz, history=hist)
         if r["err"]:
             raise OSError(f"stream start refused: {r['err']}")
 
@@ -681,7 +731,7 @@ def record(a, clock=time.monotonic, sleep=time.sleep):
     # never got a fresh hello, so it had no logdb and printed "msg#N ?".
     prev_term = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
-        start(fd, None)
+        start(fd, None, history)
         streaming = True
         t0 = last_rx = clock()
         end_seen = gone_at = None
@@ -713,7 +763,9 @@ def record(a, clock=time.monotonic, sleep=time.sleep):
                         sleep(POLL_S)
                         continue
                     try:   # the port is back; the K2 may still be booting, or another tool may hold the lock
-                        start(fd, LOCK_WAIT_S)
+                        # always the history: a new boot's first seconds (boot, reset cause, early faults) are in the
+                        # rings only; on the same boot the Session skips what it recorded already
+                        start(fd, LOCK_WAIT_S, True)
                     except Exception as e:
                         if told != str(e):
                             print(f"stream restart on {port} not yet: {type(e).__name__}: {e}", file=sys.stderr, flush=True)

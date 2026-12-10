@@ -81,6 +81,12 @@ port is back it restarts the stream and writes `LINK BACK on PORT after N s` wit
 boot #13, reset=PIN SW`, or `same boot 1` when the K2 did not restart. A Hello whose clock is behind the old boot's
 clock plus the gap's wall time is a new boot even when the boot id repeats. `--reconnect-wait S` bounds the wait (default:
 the whole recording; giving up writes `GAVE UP` and exits 1).
+A reconnect always asks for the history, so a new boot's first seconds (boot lines, reset cause, early faults) are
+recorded; on the same boot the reader skips what it already has (log by sequence, run events and trace records by K2
+time), counts them as received, and the summary says how many it skipped (`trace.raw` keeps the raw replay). A segment
+cut by a link loss is judged against its last heartbeat's counters with what had arrived by then; rows after that Beat
+are expected. Each gap is its own `link gap N:` summary line and does not make the recording incomplete; a real loss
+inside a segment or `GAVE UP` does.
 
 How each kind is made:
 
