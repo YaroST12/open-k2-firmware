@@ -866,6 +866,8 @@ static std::size_t fill_wire(void* ctx, std::span<std::uint8_t> out) {
     const WireCtx& c = *static_cast<const WireCtx*>(ctx);
     if (const std::size_t n = specsec::rec_from_engine(c.eng, specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta, c.prov, out)) return n;
     static_assert(report_card::kMaxSpecStore >= specsec::kToolWireBytes, "the staging buffer holds a version 6 record");
+    // the matrix and the checks past the version 6 cells are not kept: said, not silent
+    K2LOG("[PDSPEC] record past the store's %u B: saved as version 6, no matrix or newer checks\n", unsigned(report_card::kMaxSpecStore));
     auto& w = *reinterpret_cast<specsec::ToolWire*>(out.data());
     return specsec::put_prov(w, specsec::wire_from_aggs(w, c.eng.agg(), specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta), c.prov);
 }

@@ -3232,6 +3232,14 @@ void probes_clean_source() {
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
         print_run(opts ? "65W every family, --pps-full" : "65W every family, default", r);
+        // The stored record with the provenance (the card's section): a full run of this charger keeps its matrix and probe checks.
+        specsec::ToolMeta meta;
+        std::array<std::uint8_t, specsec::kToolRecBytes> w{};
+        const std::array<std::uint8_t, specsec::rec::kProv> prov{};
+        const std::size_t n = specsec::rec_from_engine(e, specsec::End::Done, 0, false, meta, prov, w);
+        specsec::rec::Index x;
+        CHECK_COND(n > 0 && specsec::rec::parse(w.data(), n, x) && x.matrix_at != 0);
+        std::printf("    stored record: %zu B of %zu\n", n, specsec::kToolRecBytes);
     }
 }
 
@@ -3254,8 +3262,7 @@ void probes_find_the_ugreen_toggles() {
         const Toggle* eight = nullptr;
         const Toggle* stuck = nullptr;
         for (const Toggle& t : e.toggles()) {
-            if (std::getenv("K2_TOGGLES") || true)
-                std::printf("    toggle APDO %u %u-%u mV at %u: size %d, trend %d, phase %d, looks %u/%u, flags %x\n", unsigned(t.pos), unsigned(t.lo_mv),
+            std::printf("    toggle APDO %u %u-%u mV at %u: size %d, trend %d, phase %d, looks %u/%u, flags %x\n", unsigned(t.pos), unsigned(t.lo_mv),
                             unsigned(t.hi_mv), unsigned(t.at_mv), int(t.size_mv), int(t.trend_mv), int(t.phase), unsigned(t.seen), unsigned(t.looks),
                             unsigned(t.flags));
             if (t.lo_mv <= 8000 && t.hi_mv >= 8000 && t.pos == 6) eight = &t;
