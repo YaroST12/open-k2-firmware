@@ -181,6 +181,15 @@ class Tables(unittest.TestCase):
         self.assertEqual([c["id"] for c in t["checks"]], list(range(51)))
         self.assertEqual(t["by_key"][:2] + t["by_key"][-2:], ["pdo_order", "pdp_fixed", "pps_status", "pps_status_time"])
 
+    def test_five_offset_keys_parse_and_sort(self):
+        # The next checks slot in between (P15 .. P65, T60, T70): the kDefs parser reads them and the display order puts them by number.
+        rows = "\n".join(f"    {{'{f}', {n}, kColPps, K2_P(\"{k}\"), K2_P(\"{k}\"), Kind::Max, Unit::Us, 2}},"
+                         for f, n, k in [("P", 20, "p20"), ("T", 70, "t70"), ("P", 15, "p15"), ("P", 10, "p10"), ("T", 60, "t60"),
+                                         ("P", 65, "p65"), ("T", 10, "t10"), ("R", 5, "r05"), ("P", 25, "p25")])
+        defs = pb.parse_defs(rows, {"kColPps": 2})
+        self.assertEqual([d["ref"] for d in defs], ["P20", "T70", "P15", "P10", "T60", "P65", "T10", "R05", "P25"])
+        self.assertEqual(pb.by_key_of(defs, list("CTFPAERKX")), ["t10", "t60", "t70", "p10", "p15", "p20", "p25", "p65", "r05"])
+
     def test_web_tables_are_generated(self):
         # k2proto.js's check tables are written by tools/web/sync_proto.py from the C++ tables: `make web-sync` after a change there
         sys.path.insert(0, str(ROOT / "tools" / "web"))
@@ -585,7 +594,7 @@ class RecordV7(unittest.TestCase):
 
     def test_v7_refuses_a_cut_record(self):
         rec = bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip())
-        for n in (12, 30, len(rec) // 2, len(rec) - 1):
+        for n in range(len(rec)):   # every cut, inside a cell's fields too
             with self.assertRaises(ValueError):
                 pb.decode_tool_record(rec[:n])
         with self.assertRaises(ValueError):

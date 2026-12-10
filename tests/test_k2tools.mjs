@@ -522,7 +522,7 @@ test("pdspec: the version 7 record decodes like the C++ reader and the host", { 
   }
   assert.ok(cells > 40);
   const rec = Uint8Array.from(Buffer.from(hex, "hex"));
-  assert.throws(() => P.decodePdSpecRecord(rec.slice(0, rec.length - 1)), /cut short|past/);
+  for (let n = 0; n < rec.length; n++) assert.throws(() => P.decodePdSpecRecord(rec.slice(0, n)), /cut short|past|bytes/, "cut at " + n);
   assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([...rec, 0])), /past its cells/);
 });
 // tests/fixtures/pdspec/tool_v7_unknown.hex (tests/test_spec_record.cpp): a record with a check id this table lacks, then the same
@@ -545,7 +545,7 @@ test("pdspec: a ver 3 QR record carries the true fail counts (a check at 624 fai
 test("pdspec: a cut or padded QR record is refused", () => {
   const rec = Uint8Array.from(Buffer.from(qrFix.pdspec, "hex"));
   assert.throws(() => P.decodePdSpecRecord(rec.slice(0, 10)), /bytes/);
-  assert.throws(() => P.decodePdSpecRecord(rec.slice(0, rec.length - 1)), /cut short|past/);
+  for (let n = 0; n < rec.length; n++) assert.throws(() => P.decodePdSpecRecord(rec.slice(0, n)), /cut short|past|bytes/, "cut at " + n);
   assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([...rec, 0])), /past its cells/);
   assert.throws(() => P.decodePdSpecRecord(Uint8Array.from([9, ...rec.slice(1)])), /not a PD Spec record/);
 });

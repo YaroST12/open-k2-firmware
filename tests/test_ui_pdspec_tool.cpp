@@ -251,7 +251,7 @@ void test_long_ok_shares_the_result() {
     CHECK_COND(specsec::rec::parse(rec.data(), rec.size(), ix));
     for (std::size_t id = 0; id < pdspec::kChecks; ++id) {
         const specsec::Cell want = specsec::cell_of(pdspec::Check(id), ui.pd_spec().engine()->agg(pdspec::Check(id)));
-        CHECK_EQ((ix.present >> id & 1u) != 0, want.verdict() != pdspec::Verdict::Pending);
+        CHECK_EQ(ix.has(id) != 0, want.verdict() != pdspec::Verdict::Pending);
         CHECK_COND(specsec::rec::cell(rec.data(), rec.size(), id) == want);
     }
     // A short OK on the result toasts the check; the page stays.

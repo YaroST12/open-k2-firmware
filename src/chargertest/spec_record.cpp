@@ -104,19 +104,21 @@ std::size_t write(const Head& h, CellOf cell, FailsOf fails, const void* ctx, co
     put(static_cast<std::uint8_t>(h.seq & 0xFF)); put(static_cast<std::uint8_t>(h.seq >> 8));
     put(static_cast<std::uint8_t>(kIdBytes));
     // presence: every id with a judged or skipped cell (pending ones are left out)
-    std::uint64_t present = 0, rows = 0;   // rows: the measured ones (a matrix row when the check takes columns)
+    std::array<std::uint8_t, kIdBytes> present{}, rows{};   // rows: the measured ones (a matrix row when the check takes columns)
+    const auto bit = [](const std::array<std::uint8_t, kIdBytes>& m, std::size_t id) { return (m[id / 8] >> (id % 8) & 1u) != 0; };
     for (std::size_t id = 0; id < sc::kChecks; ++id) {
         const std::uint8_t code = cell(ctx, id).code;
-        if ((code & 7u) != static_cast<unsigned>(sc::Verdict::Pending)) present |= std::uint64_t(1) << id;
-        if (row_measured(code)) rows |= std::uint64_t(1) << id;
+        const auto b = static_cast<std::uint8_t>(1u << (id % 8));
+        if ((code & 7u) != static_cast<unsigned>(sc::Verdict::Pending)) present[id / 8] |= b;
+        if (row_measured(code)) rows[id / 8] |= b;
     }
-    for (std::size_t i = 0; i < kIdBytes; ++i) put(static_cast<std::uint8_t>(present >> (8 * i)));
+    for (const std::uint8_t b : present) put(b);
     const std::uint32_t kinds = mx ? mx->kinds : 0;
     for (std::size_t i = 0; i < kKindBytes; ++i) put(static_cast<std::uint8_t>(kinds >> (8 * i)));
     if (with_prov)
         for (const std::uint8_t b : prov) put(b);
     for (std::size_t id = 0; ok && id < sc::kChecks; ++id) {
-        if (!(present >> id & 1u)) continue;
+        if (!bit(present, id)) continue;
         const Cell c = cell(ctx, id);
         put(c.code);
         if (cell_ends(c.code)) continue;
@@ -135,7 +137,7 @@ std::size_t write(const Head& h, CellOf cell, FailsOf fails, const void* ctx, co
         std::uint32_t acc = 0;
         unsigned bits = 0;
         for (std::size_t id = 0; id < sc::kChecks; ++id) {
-            if (!(rows >> id & 1u)) continue;
+            if (!bit(rows, id)) continue;
             const std::uint16_t cols = row_cols(id, kinds);
             for (std::size_t c = 0; c < sc::kCols; ++c) {
                 if (!(cols >> c & 1u)) continue;
@@ -164,14 +166,12 @@ bool parse(const std::uint8_t* w, std::size_t n, Index& ix) {
         ix.head.cable_id > sc::kCableRefused)
         return false;
     const std::size_t nid = r.u8();
-    ix.present = 0;
+    if (nid > kMaxIdBytes || r.o + nid > n) return false;
+    ix.nid = static_cast<std::uint8_t>(nid);
+    ix.ids = w + r.o;
+    r.o += nid;
     bool unknown = false;   // a newer writer's ids: their cells are skipped, the matrix is not checked to its end
-    for (std::size_t i = 0; i < nid; ++i) {
-        const std::uint8_t b = r.u8();
-        if (i < 8) ix.present |= std::uint64_t(b) << (8 * i);
-        else unknown = unknown || b;
-    }
-    if (sc::kChecks < 64 && (ix.present >> sc::kChecks)) unknown = true;
+    for (std::size_t id = sc::kChecks; id < 8 * nid; ++id) unknown = unknown || ix.has(id);
     ix.kinds = 0;
     for (std::size_t i = 0; i < kKindBytes; ++i) ix.kinds |= std::uint32_t(r.u8()) << (8 * i);
     ix.prov_at = 0;
@@ -180,9 +180,7 @@ bool parse(const std::uint8_t* w, std::size_t n, Index& ix) {
     ix.cells_at = r.o;
     std::size_t rows_bits = 0;
     for (std::size_t id = 0; id < 8 * nid && r.ok; ++id) {
-        const bool here = id < 64 ? (ix.present >> id & 1u) : true;
-        if (id >= 64) break;   // ids past 63: none written today
-        if (!here) continue;
+        if (!ix.has(id)) continue;
         const std::size_t at = r.o;
         const Cell c = read_cell(r, id, nullptr);
         if (static_cast<unsigned>(c.verdict()) > static_cast<unsigned>(sc::Verdict::Unverified) ||
@@ -210,9 +208,9 @@ bool quick(const std::uint8_t* w, std::size_t n, Index& ix) {
     if (n < kHead + 1 || w[0] != kVer) return false;
     const std::size_t nid = w[kHead];
     std::size_t o = kHead + 1;
-    if (o + nid + kKindBytes > n) return false;
-    ix.present = 0;
-    for (std::size_t i = 0; i < nid && i < 8; ++i) ix.present |= std::uint64_t(w[o + i]) << (8 * i);
+    if (nid > kMaxIdBytes || o + nid + kKindBytes > n) return false;
+    ix.nid = static_cast<std::uint8_t>(nid);
+    ix.ids = w + o;
     o += nid;
     ix.kinds = std::uint32_t(w[o]) | std::uint32_t(w[o + 1]) << 8 | std::uint32_t(w[o + 2]) << 16;
     o += kKindBytes;
@@ -226,21 +224,21 @@ bool quick(const std::uint8_t* w, std::size_t n, Index& ix) {
 Cell cell(const std::uint8_t* w, std::size_t n, std::size_t id, std::uint16_t* fails) {
     if (fails) *fails = 0;
     Index ix;
-    if (!quick(w, n, ix) || id >= 64 || !(ix.present >> id & 1u)) return Cell{};
+    if (!quick(w, n, ix) || !ix.has(id)) return Cell{};
     Rd r{w, n, ix.cells_at};
     for (std::size_t k = 0; k < id; ++k)
-        if (ix.present >> k & 1u) read_cell(r, k, nullptr);
+        if (ix.has(k)) read_cell(r, k, nullptr);
     return read_cell(r, id, fails);
 }
 
 sc::Mx matrix_at(const std::uint8_t* w, std::size_t n, std::size_t id, std::size_t col) {
     Index ix;
-    if (!parse(w, n, ix) || !ix.matrix_at || id >= sc::kChecks || col >= sc::kCols || !(ix.present >> id & 1u)) return sc::Mx::Na;
+    if (!parse(w, n, ix) || !ix.matrix_at || id >= sc::kChecks || col >= sc::kCols || !ix.has(id)) return sc::Mx::Na;
     std::size_t bit = 0;
     {
         Rd r{w, n, ix.cells_at};
         for (std::size_t k = 0; k < sc::kChecks; ++k) {
-            if (!(ix.present >> k & 1u)) continue;
+            if (!ix.has(k)) continue;
             const std::uint8_t code = w[r.o];
             read_cell(r, k, nullptr);
             if (!row_measured(code)) {

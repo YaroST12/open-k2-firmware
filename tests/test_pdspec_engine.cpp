@@ -2815,7 +2815,7 @@ void v7_record_of_a_run() {
     hex += "\n";
     unsigned indexed = 0, own = 0;
     for (std::size_t id = 0; id < kChecks; ++id) {
-        if (!(ix.present >> id & 1u)) continue;
+        if (!ix.has(id)) continue;
         std::uint16_t f = 0;
         const specsec::Cell c = specsec::rec::cell(w.data(), n, id, &f);
         CHECK_COND(c == specsec::cell_of(Check(id), e.agg(Check(id))));

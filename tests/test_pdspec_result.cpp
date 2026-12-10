@@ -186,6 +186,12 @@ void keys_are_released() {
     CHECK_COND(caps_check(Check::PdpEpr) && !caps_check(Check::PdoOrder) && !caps_check(Check::AcceptTime));
     CHECK_COND(stable_check(Check::AvsStable) && !stable_check(Check::AvsTrack));
     for (std::size_t i = 1; i < kChecks; ++i) CHECK_COND(key_rank(kByKey[i - 1]) < key_rank(kByKey[i]));
+    // the next checks' 5-offsets (P15 .. P65, T60, T70) read and sort between their neighbours
+    const auto text = [](char f, unsigned n) { char t[4]; key_text(f, n, t); return std::string(t); };
+    CHECK_STR(text('P', 15).c_str(), "P15");
+    CHECK_STR(text('T', 70).c_str(), "T70");
+    CHECK_COND(key_rank('P', 10) < key_rank('P', 15) && key_rank('P', 15) < key_rank('P', 20) && key_rank('P', 65) < key_rank('P', 70));
+    CHECK_COND(key_rank(Check::FallTime) < key_rank('T', 60) && key_rank('T', 70) < key_rank(Check::Accuracy));   // T50 < T60 < T70 < F10
 }
 
 void blob_layout() {

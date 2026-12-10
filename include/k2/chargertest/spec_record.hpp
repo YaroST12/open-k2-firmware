@@ -7,7 +7,7 @@
 //
 // Little endian. Head: ver u8 (7) | end u8 (bits 0..6 specsec::End, bit 7 the return to 5 V unconfirmed) | why u8 | families u16 |
 // cable id u8 | cable_ma50 u8 | cable_mv1000 u8 | rev u8 | notes u8 | flags u8 (kFlag*) | seq u16 (the card store's order; 0 = none) |
-// nid u8 | nid bytes of presence bits (bit i = the record holds check id i; 8 today) | the column kinds, 3 bytes (column c at bits
+// nid u8 | nid bytes of presence bits (bit i = the record holds check id i; ceil(ids / 8), up to 32 for every u8 id) | the column kinds, 3 bytes (column c at bits
 // 2c..2c+1: pdspec kColKind*) | [the run's provenance, kProv bytes, when kFlagProv].
 // Cells, one per present id in id order: code u8 (verdict | skip << 3). A pending, skipped or Skip-coded cell ends there. Else fails
 // (LEB128, the engine's own count), fields u8 (bit 0 value, 1 lo, 2 hi, 3 n, 4 a, 5 b; bits 6..7 = k > 0: lo and hi are the check's
@@ -32,11 +32,12 @@ namespace k2::specsec::rec {
 inline constexpr std::uint8_t kVer = 7;
 inline constexpr std::uint8_t kFlagProv = 1, kFlagMatrix = 2;
 inline constexpr std::size_t kHead = 13;           // ver .. seq
-inline constexpr std::size_t kIdBytes = 8;         // presence bits written: ids 0..63
+inline constexpr std::size_t kIdBytes = (sc::kChecks + 7) / 8;   // presence bytes written: one bit per id this table has
+inline constexpr std::size_t kMaxIdBytes = 32;     // presence bytes read: every u8 id (a newer writer's table may be longer)
 inline constexpr std::size_t kKindBytes = 3;       // 11 columns x 2 bits
 inline constexpr std::size_t kProv = 30;           // provenance::kBytes
-inline constexpr std::size_t kCellsAt = kHead + 1 + kIdBytes + kKindBytes;   // the first cell without provenance (25)
-static_assert(sc::kChecks <= 8 * kIdBytes, "the presence bits cover every id");
+inline constexpr std::size_t kCellsAt = kHead + 1 + kIdBytes + kKindBytes;   // the first cell this writer puts, without provenance
+static_assert(kIdBytes <= kMaxIdBytes, "the wire id is a u8");
 static_assert(sc::kCols * 2 <= 8 * kKindBytes);
 
 // The limits a check is usually judged against: a cell whose (lo, hi) equal one of its check's entries
@@ -138,7 +139,9 @@ std::size_t write(const Head& h, CellOf cell, FailsOf fails, const void* ctx, co
 struct Index {
     Head head{};
     std::uint8_t flags = 0;
-    std::uint64_t present = 0;      // the ids it holds (ids past 63: none today)
+    const std::uint8_t* ids = nullptr;   // the presence bytes, in the record parsed (valid while it is)
+    std::uint8_t nid = 0;                // their count
+    constexpr bool has(std::size_t id) const { return id < 8u * nid && (ids[id / 8] >> (id % 8) & 1u); }   // the record holds id
     std::uint32_t kinds = 0;        // the column kinds
     std::size_t prov_at = 0;        // 0 = no provenance
     std::size_t cells_at = 0;
@@ -154,6 +157,6 @@ sc::Mx matrix_at(const std::uint8_t* w, std::size_t n, std::size_t id, std::size
 // The record's sequence number, and setting it in place (the card store numbers the sections it keeps).
 constexpr std::uint16_t get_seq(const std::uint8_t* w) { return static_cast<std::uint16_t>(w[11] | (w[12] << 8)); }
 constexpr void put_seq(std::uint8_t* w, std::uint16_t seq) { w[11] = static_cast<std::uint8_t>(seq & 0xFF); w[12] = static_cast<std::uint8_t>(seq >> 8); }
-constexpr bool is_v7(const std::uint8_t* w, std::size_t n) { return n >= kCellsAt && w[0] == kVer; }
+constexpr bool is_v7(const std::uint8_t* w, std::size_t n) { return n >= kHead + 1 + kKindBytes && w[0] == kVer; }
 
 }  // namespace k2::specsec::rec

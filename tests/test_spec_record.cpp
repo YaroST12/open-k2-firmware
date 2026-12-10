@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // The PD Spec record, version 7 (k2/chargertest/spec_record.hpp): every cell and matrix cell back as written, the common limits as an
 // index, the bounds of a dense and a worst record, the refusals, the older readers' view, and the limit table the host decoders read.
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -159,6 +160,10 @@ void refusals() {
     sc::Matrix mx = list_matrix();
     mx.add(Check::AcceptTime, 1, false);
     const auto w = write_v({}, cs, &mx);
+    {   // every cut is refused, inside a cell's fields too
+        rec::Index x;
+        for (std::size_t n = 0; n < w.size(); ++n) CHECK_COND(!rec::parse(w.data(), n, x));
+    }
     rec::Index x;
     CHECK_COND(rec::parse(w.data(), w.size(), x));
     for (std::size_t n = 0; n < w.size(); ++n) CHECK_COND(!rec::parse(w.data(), n, x));
@@ -261,11 +266,12 @@ void real_run_size() {
 
 // The common limits as the host decoders read them (tools/pdspec_limits.tsv): key, name, index, lo and hi in the cell's
 // units (open = 32767). K2_WRITE_LIMITS=1 rewrites it.
-// A newer writer's check (id 51, past this table): its present bit, its cell before the matrix and its matrix row at the end. This
+// A newer writer's checks (ids 51 and 70, past this table and past 64): its 10 presence bytes, their cells before the matrix and their
+// matrix rows at the end. This
 // reader keeps every known cell and matrix cell and reads past the rest. tests/fixtures/pdspec/tool_v7_unknown.hex holds both
 // records (this one, then the plain one) for the Python and JS readers (K2_WRITE_V7_UNKNOWN=1 rewrites it).
 void unknown_ids() {
-    static_assert(sc::kChecks <= 51, "id 51 is known now: pick a higher one");
+    static_assert(sc::kChecks <= 51, "id 51 is known now: pick higher ones");
     Cells cs;
     sc::Matrix mx = list_matrix();
     cs.c[std::size_t(Check::AcceptTime)] = judged(sc::Verdict::Pass, 52, 0, 170, 14);
@@ -279,13 +285,28 @@ void unknown_ids() {
     const auto w = write_v(h, cs, &mx);
     rec::Index x;
     CHECK_COND(rec::parse(w.data(), w.size(), x) && x.matrix_at);
-    std::vector<std::uint8_t> u(w.begin(), w.begin() + std::ptrdiff_t(x.matrix_at));
-    u[rec::kHead + 1 + 51 / 8] |= std::uint8_t(1u << (51 % 8));
-    for (const std::uint8_t b : {std::uint8_t(0x01), std::uint8_t(0x00), std::uint8_t(0x41), std::uint8_t(0x04)}) u.push_back(b);   // pass, 0 fails, value 2, limit 1
+    // a writer with 80 ids: 10 presence bytes, ids 51 and 70 present (each a pass, 0 fails, value 2, limit 1), a matrix row each
+    constexpr std::size_t kNid = 10;
+    std::vector<std::uint8_t> u(w.begin(), w.begin() + std::ptrdiff_t(rec::kHead));
+    u.push_back(std::uint8_t(kNid));
+    std::vector<std::uint8_t> ids(kNid, 0);
+    std::copy(w.begin() + std::ptrdiff_t(rec::kHead + 1), w.begin() + std::ptrdiff_t(rec::kHead + 1 + rec::kIdBytes), ids.begin());
+    for (const std::size_t id : {51u, 70u}) ids[id / 8] |= std::uint8_t(1u << (id % 8));
+    u.insert(u.end(), ids.begin(), ids.end());
+    u.insert(u.end(), w.begin() + std::ptrdiff_t(rec::kHead + 1 + rec::kIdBytes), w.begin() + std::ptrdiff_t(x.matrix_at));   // kinds, cells
+    for (int k = 0; k < 2; ++k)
+        for (const std::uint8_t b : {std::uint8_t(0x01), std::uint8_t(0x00), std::uint8_t(0x41), std::uint8_t(0x04)}) u.push_back(b);
     u.insert(u.end(), w.begin() + std::ptrdiff_t(x.matrix_at), w.end());
-    u.push_back(0x05);   // its matrix row
+    u.push_back(0x05); u.push_back(0x09);   // their matrix rows
     rec::Index y;
     CHECK_COND(rec::parse(u.data(), u.size(), y));
+    CHECK_EQ(y.nid, kNid);
+    CHECK_COND(y.has(51) && y.has(70) && !y.has(64) && !y.has(80));
+    const Cell c70 = rec::cell(u.data(), u.size(), 70);   // the walk reaches an id past 64 (no limit: this table has no such check)
+    CHECK_EQ(c70.code, 1); CHECK_EQ(c70.value, 2); CHECK_EQ(c70.hi, 0);
+    std::vector<std::uint8_t> big = u;
+    big[rec::kHead] = std::uint8_t(rec::kMaxIdBytes + 1);   // more presence bytes than any u8 id needs
+    CHECK_COND(!rec::parse(big.data(), big.size(), y));
     for (std::size_t id = 0; id < sc::kChecks; ++id) {
         std::uint16_t fa = 0, fb = 0;
         const Cell a = rec::cell(w.data(), w.size(), id, &fa), b = rec::cell(u.data(), u.size(), id, &fb);

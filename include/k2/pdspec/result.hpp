@@ -195,11 +195,14 @@ constexpr std::size_t family_rank(char f) {
         if (kKeyFamilies[i] == f) return i;
     return kKeyFamilyCount;
 }
-constexpr unsigned key_rank(Check c) { return static_cast<unsigned>(family_rank(family(c)) * 256 + def(c).num); }
-// The key as text ("T10"): three characters and a NUL.
-constexpr void key_text(Check c, char (&out)[4]) {
-    out[0] = family(c); out[1] = static_cast<char>('0' + def(c).num / 10); out[2] = static_cast<char>('0' + def(c).num % 10); out[3] = 0;
+// The display rank of a key: family, then the number (any step 1..99: P15 sorts between P10 and P20).
+constexpr unsigned key_rank(char fam, unsigned num) { return static_cast<unsigned>(family_rank(fam) * 256 + num); }
+constexpr unsigned key_rank(Check c) { return key_rank(family(c), def(c).num); }
+// The key as text ("T10", "P15"): three characters and a NUL.
+constexpr void key_text(char fam, unsigned num, char (&out)[4]) {
+    out[0] = fam; out[1] = static_cast<char>('0' + num / 10); out[2] = static_cast<char>('0' + num % 10); out[3] = 0;
 }
+constexpr void key_text(Check c, char (&out)[4]) { key_text(family(c), def(c).num, out); }
 // The checks in display order (by key).
 inline constexpr std::array<Check, kChecks> kByKey = [] {
     std::array<Check, kChecks> o{};

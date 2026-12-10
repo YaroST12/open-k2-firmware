@@ -94,10 +94,7 @@ def load_tables():
     # key: the JSON name (accept_time); ref: the check's key (T10, docs/PD_SPEC_CHECK.md), fam its family letter; id: the wire id
     # cols: the matrix columns it takes (kCol* bits: 1 fixed, 2 PPS, 4 AVS, 8 EPR AVS; 0 = a run check)
     col_bits = {n: int(v) for n, v in re.findall(r"\b(kCol\w+) = (\d+)", res)}
-    defs = [{"key": k, "ref": f"{fam}{int(num):02d}", "fam": fam, "cols": col_bits[cols], "label": l, "kind": kd.lower(), "unit": u.lower(),
-             "weight": int(w), "inferred": inf == "true"}
-            for fam, num, cols, k, l, kd, u, w, inf in
-            re.findall(r"\{'(\w)',\s*(\d+),\s*(kCol\w+),\s*" + _LIT + r",\s*" + _LIT + r",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}", rows)]
+    defs = parse_defs(rows, col_bits)
     if len(defs) != len(check_names):
         raise ValueError(f"result.hpp: {len(defs)} kDefs rows for {len(check_names)} checks")
     for i, (d, n) in enumerate(zip(defs, check_names)):
@@ -138,7 +135,7 @@ def load_tables():
     t = {
         "checks": defs,
         "key_families": fam_order,   # the display order of the key families (result.hpp kKeyFamilies)
-        "by_key": [d["key"] for d in sorted(defs, key=lambda d: (fam_order.index(d["fam"]), d["ref"]))],   # the display order
+        "by_key": by_key_of(defs, fam_order),   # the display order
         "skips": [skip_txt[n] for n in _enum_names(res, "Skip")],
         "verdicts": [n.lower() for n in _enum_names(res, "Verdict")],
         "stops": [stop_txt[n] for n in _enum_names(eng, "Stop")],
@@ -456,6 +453,19 @@ def group_summary(checks):
                     "worst": None if worst is None else {"key": worst["key"], "label": worst["label"],
                                                          "text": cell_text(worst["key"], worst["unit"], worst["worst"], worst.get("b"))}})
     return out
+
+
+def parse_defs(rows, col_bits):
+    """result.hpp kDefs rows as dicts. A key's number is 1..99, any step (P15 slots between P10 and P20); ref is it as people read it."""
+    return [{"key": k, "ref": f"{fam}{int(num):02d}", "fam": fam, "num": int(num), "cols": col_bits[cols], "label": l, "kind": kd.lower(),
+             "unit": u.lower(), "weight": int(w), "inferred": inf == "true"}
+            for fam, num, cols, k, l, kd, u, w, inf in
+            re.findall(r"\{'(\w)',\s*(\d+),\s*(kCol\w+),\s*" + _LIT + r",\s*" + _LIT + r",\s*Kind::(\w+),\s*Unit::(\w+),\s*(\d+)(?:,\s*(true|false))?\}", rows)]
+
+
+def by_key_of(defs, fam_order):
+    """The keys of defs in display order: family (result.hpp kKeyFamilies), then the number (result.hpp key_rank)."""
+    return [d["key"] for d in sorted(defs, key=lambda d: (fam_order.index(d["fam"]), d["num"]))]
 
 
 def key_ref(key):
@@ -1016,7 +1026,10 @@ def decode_tool_record(rec):
     kidx = {d["key"]: j for j, d in enumerate(t["checks"])}
     seq, matrix = 0, None
     if ver == 7:
-        seq, _flags, raw, matrix, o = _raw_cells_v7(b, t)
+        try:
+            seq, _flags, raw, matrix, o = _raw_cells_v7(b, t)
+        except IndexError:   # cut inside a cell's fields
+            raise ValueError("PD Spec record is cut short") from None
     else:
         raw, o = _raw_cells_v13(b, ver, n, tt)
     checks = []

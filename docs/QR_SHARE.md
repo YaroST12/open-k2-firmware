@@ -275,7 +275,7 @@ record is the same bytes the card keeps as its PD Spec section (`include/k2/char
 | Field | Layout |
 |---|---|
 | head (13 B) | `ver` u8 (7), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `flags` u8 (bit 0 provenance follows, bit 1 matrix follows), `seq` u16 (the card store's order; 0 in a link record) |
-| ids | `nid` u8 (8), then `nid` bytes of presence bits: bit i = the record holds check id i (the wire id, `docs/PD_SPEC_CHECK.md` "Keys and ids"). A pending check is left out. |
+| ids | `nid` u8 (the writer's id count / 8, rounded up: 7 for 51 checks; a reader takes up to 32, every u8 id), then `nid` bytes of presence bits: bit i = the record holds check id i (the wire id, `docs/PD_SPEC_CHECK.md` "Keys and ids"). A pending check is left out. |
 | column kinds (3 B) | the kind of PDO 1..11, 2 bits each from bit 0: 0 none, 1 fixed, 2 PPS, 3 AVS (from PDO 8 on: EPR AVS) |
 | provenance (30 B) | when `flags` bit 0: the run's build and cable (the card's section only) |
 | cell, per present id, in id order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A skipped cell ends here. Else `fails` (LEB128 of the engine's u16 count), `fields` u8 (bit 0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b; bits 7:6 = k > 0: lo and hi are the check's k-th common limit, bits 1 and 2 clear), then each present field: value, lo, hi as zigzag LEB128 of the i16 (quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
@@ -287,8 +287,9 @@ cell of an id it does not know (its bytes are self-delimiting) but stops reading
 of the matrix (checks not tied to a PDO) is the cell's own verdict.
 
 Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
-390 B (28 of 38 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 631 B; the
-all-wide worst 1030 B (1060 B with the provenance). The link holds 659 B and the card's section 688 B: a run past either is written
+389 B (28 of 38 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 630 B; the
+all-wide worst 1029 B (1059 B with the provenance). A dense check costs about 11 B, so some 20 more checks take a dense run past the
+link's 659 B. The link holds 659 B and the card's section 688 B: a run past either is written
 without its matrix, and past that keeps the older form there (link: version 3 below; card: version 6).
 
 The common-limit table (`kCommonLimits`, `tools/pdspec_limits.tsv`) is append-only per check, and each check's matrix columns (`cols`
