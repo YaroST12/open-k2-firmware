@@ -238,21 +238,31 @@ The sink queues it like any other message; the answer is timed from the Get_PPS_
 hold in `Engine::judge_prog` / `hold_poll`). One tail mean per step cannot tell a held level from one that toggles: the UGREEN 65W's
 PPS output at 7.92-8.02 V, reached from above, toggles between the request and +100 mV with a period of about 0.3-1 s, and
 `pps_monotonic`, judging the 50 ms tail, passed 2 runs in 7 on the same charger. Each measured level now has a spread: the max - min
-of the four-sample mean over its settled part (from the step's transition limit, 25 / 275 ms PPS, 50 / 325 ms AVS, and from the
-mean's first arrival within 10 mV of the final level, so a slow ramp is the band check's finding, not this one). A level the window
-leaves in doubt is watched longer at poll pace, without lengthening the other steps:
+of the four-sample mean over its settled part, from the step's transition limit (25 / 275 ms PPS, 50 / 325 ms AVS) and from the
+ramp's end: the mean's first arrival within 10 mV of the final level or of the request, its first turn back against the step by
+20 mV, or 20 ms flat within 150 mV of the request. A ramp still on its way is the band check's finding, not this one; a level that
+toggles once in its window, from either phase, still shows the edge. A level the window leaves in doubt is watched longer at poll
+pace (the monitor's last sample, about every 20 ms), without lengthening the other steps:
 - a spread over half the limit (25 mV PPS): 1 s more;
 - a level that moved the wrong way (the monotonic check would fail on it): 3 s more (the toggle can sit on one phase for about 2 s);
 - either hold ends as soon as the spread passes the limit; at most 8 holds per pass (a source unsteady everywhere fails anyway).
 
 The judged value is the level's worst spread (window and hold), with its place ("APDO 5 20 mV down to 8.0 V"). An unsteady level has no
 one value: its monotonic and track steps are not judged, nor is the next level compared with it, so the toggle fails `pps_stable` in
-every run and `pps_monotonic` stays a fixed verdict. In the host model (a free-running toggle of 300-1000 ms, 30-70 % high, every
-phase, the monitor's scatter) all 120 runs fail `pps_stable` and pass `pps_monotonic` (before: 10 pass, 110 fail), with 0-3 holds and
-at most 1.3 s added to a 66 s PPS run; a clean source and the known quirks (landing high, an overshoot, a slow fall, a fold, an offset)
-pass with no hold. What it cannot catch: a level that toggles slower than its window and its hold, and moved the right way
-(its spread is the window's, under the limit). Fixed levels have no stable check: an unloaded fall inside the band would read as a
-spread.
+every run and `pps_monotonic` stays a fixed verdict. Host model (`test_pdspec_engine`; the monitor's scatter, VBUS polled every 20 ms;
+a clean PPS-only run takes 65.7 s there):
+- a free-running toggle of 300-1000 ms, 30-70 % high, every phase: all 120 runs fail `pps_stable` and pass `pps_monotonic` (the same
+  model on 1.4.2: 10 pass, 110 fail), 0-1 holds, at most 0.4 s added;
+- the measured reads replayed (4 per level, 2 passes on each APDO, as 250 / 500 ms slots, 75 phases): every run in which the output
+  moved while the K2 held a level fails `pps_stable`; the 6 that met only steady stretches pass; `pps_monotonic` passes all 75; 0-3
+  holds, at most 1.9 s added;
+- slower toggles (1.5-6 s): the same, every run with an edge on a held level fails; `pps_monotonic` fails 2 of 36 runs at 6 s;
+- a clean source and the known quirks (landing high, an overshoot, a slow fall, a fold, an offset) pass `pps_stable` with no hold
+  (a fold holds its wrong-way step and fails `pps_monotonic`, as before).
+
+What it cannot catch: a level whose output never moves while the K2 is on it (the toggle changed between two windows) and that moved
+the right way; and a phase held longer than the 3 s hold, after a change between windows, still fails `pps_monotonic` (the 2 runs at
+6 s). Fixed levels have no stable check: an unloaded fall inside the band would read as a spread.
 
 **Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the growth of the offset is
 `behind = (request - previous request) - (settled - base)`, the base being the previous settled level, or the previous request when the output sat above
