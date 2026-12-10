@@ -18,11 +18,19 @@ FC scan, the cable read, and the readouts (diagnose, memory, debug loop, Black B
 Never in the pool: anything that needs a sink on the bottom port, wipes, store erase, reboot, DFU, PD Stress, and any
 request the charger does not advertise.
 
+The start: a clean re-attach (run ended, a spoof or Ra mode left by an earlier session taken off, the K2's attach released,
+`pd attach`), so the caps reference is the source's own look at the plain cable.
 The baseline (before the first test and after every test): no reboot (uptime against the host clock), not inline, no run
 active, no Busy answer, VBUS 4.5..5.5 V (a cold charger is woken with `pd attach` first, and the wake is recorded), no
-contract above 5 V, no fast-charge trigger or lease or spoof held, the caps equal the first-seen list. stack and main-loop
-stall figures are recorded (`debug loop --reset` per test). A failed baseline is a finding against the test before it; the
-tool then recovers (pd-spec stop, stop, release) and checks once more.
+contract above 5 V, no fast-charge trigger or lease or spoof held. States that clear on their own (the hold after an attach,
+the FC release, a request ending, VBUS back to 5 V) are polled every 0.5 s for up to a few seconds each (SETTLE_S); the
+settle time is recorded and only a state that never settles fails. The caps are compared with the reference of the same
+cable presentation (Ra mode, e-marker spoof: recorded per baseline), taken at a clean re-attach; a presentation change
+("test X left the cable spoof armed") or a caps change between two baselines is a finding against the test between them.
+Stack and main-loop stall figures (with the worst stage) are recorded (`debug loop --reset` per test). A failed baseline is
+a finding against the test before it; the tool then recovers (pd-spec stop, stop, release) and checks once more.
+Independence: each run is compared with the first run of the same kind and outcome parameters (charger test: level and
+units; PD Spec: families and cable), on the checks both ran; a refusal is its own verdict ("refused: <reason>").
 
 Stops at the first reboot (--keep-going overrides). Ctrl-C / SIGTERM: pd-spec stop, stop, pd release, then exit.
 Output under --out (an absolute path): plan.txt, mixsoak.jsonl (one line per test), summary.md, tests/NNN-kind/ (tool
@@ -33,6 +41,7 @@ import argparse
 import json
 import os
 import random
+import re
 import signal
 import subprocess
 import sys
@@ -296,12 +305,110 @@ def plan_text(plan, seed, caps, skip):
 
 # ---- the baseline ----
 
+# k2_remote reads of one baseline, by name. "cable" is the PD re-read status: its ra flag says the Ra mode presents a cable.
+READS = {"ping": ("ping",), "state": ("state",), "pd": ("pd", "status"), "pdos": ("pdos",), "ct": ("charger-test", "status"),
+         "spec": ("pd-spec", "status"), "fc": ("fc", "status"), "lease": ("lease",), "spoof": ("emarker", "spoof", "status"),
+         "cable": ("pd-reread", "--status"), "transcap": ("transcap", "status"), "blackbox": ("blackbox", "status"),
+         "memory": ("memory",), "loop": ("debug", "loop", "--reset")}
+# States a test's end leaves for a moment and that clear on their own (the hold after an attach, the FC release, a request
+# ending, VBUS falling back to 5 V): seconds each may take before it is a finding, and the read that shows it.
+SETTLE_S = {"session_idle": 5, "vbus": 8, "contract_5v": 8, "sink_idle": 5, "fc_idle": 5, "survey_idle": 15, "ct_idle": 5,
+            "spec_idle": 5, "transcap_idle": 3}
+SETTLE_SRC = {"session_idle": "state", "vbus": "state", "survey_idle": "state", "contract_5v": "pd", "sink_idle": "pd",
+              "fc_idle": "fc", "ct_idle": "ct", "spec_idle": "spec", "transcap_idle": "transcap"}
+SETTLE_STEP_S = 0.5
+
+
+def loop_figures(data):
+    """`debug loop` puts its figures under "loop"; older readers took the top level (all None)."""
+    data = data or {}
+    return data.get("loop", data) if isinstance(data.get("loop"), dict) else data
+
+
+def presentation_of(raw):
+    """The cable the K2 presents to the source: the Ra mode (an Ra on CC1, a powered cable) and the e-marker spoof. None: not read."""
+    rr, sp = raw.get("cable"), raw.get("spoof")
+    return {"ra": rr.get("ra") if rr is not None and rr.ok else None, "spoof": sp.get("active") if sp is not None and sp.ok else None}
+
+
+def pres_label(p):
+    """plain, ra, spoof, ra+spoof; unknown when the reads failed; not recorded for a recording made before the field."""
+    if p is None:
+        return "not recorded"
+    if p.get("ra") is None and p.get("spoof") is None:
+        return "unknown"
+    return "+".join(n for n in ("ra", "spoof") if p.get(n)) or "plain"
+
+
+def pres_change_text(i, kind, old, new):
+    on_old, on_new = set(old.split("+")), set(new.split("+"))
+    if "spoof" in on_new - on_old:
+        return f"test {i} {kind} left the cable spoof armed ({old} -> {new})"
+    if "ra" in on_new - on_old:
+        return f"test {i} {kind} left the Ra mode on: a cable presented ({old} -> {new})"
+    return f"test {i} {kind} changed the cable presentation: {old} -> {new}"
+
+
+def caps_over_3a(caps):
+    """True when a PDO in the caps text offers more than 3 A: the source saw a 5 A cable."""
+    return any(float(m) > 3 for m in re.findall(r"([0-9.]+)A", caps or ""))
+
+
+class CapsRef:
+    """The caps reference, one per cable presentation: the caps seen at the first clean re-attach (the start's, or a cold
+    charger woken by the baseline) in that presentation. Caps are compared only within one presentation; a presentation
+    change between two baselines, or a caps change within one, is a finding against the test between them."""
+
+    def __init__(self):
+        self.ref, self.last = {}, None
+
+    def ref_for(self, label):
+        r = self.ref.get(label)
+        return r[0] if r else None
+
+    def observe(self, i, kind, label, caps, reattach):
+        """(ok, value, findings) for one baseline after test i of kind."""
+        f = []
+        if not caps or caps == "none":
+            return True, "not read", f
+        if self.last is not None:
+            pl, pc = self.last
+            known = {"unknown", "not recorded"}
+            if pl != label and pl not in known and label not in known:
+                f.append({"what": "presentation", "i": i, "kind": kind, "from": pl, "to": label,
+                          "text": pres_change_text(i, kind, pl, label)})
+            elif pl == label and pc != caps:
+                hint = "; a PDO above 3 A means the source saw a 5 A cable" if caps_over_3a(pc) != caps_over_3a(caps) else ""
+                f.append({"what": "caps", "i": i, "kind": kind, "from": pc, "to": caps,
+                          "text": f"caps changed after test {i} {kind} (presentation {label}"
+                                  f"{', at a re-attach' if reattach else ''}{hint}): {pc} -> {caps}"})
+        self.last = (label, caps)
+        r = self.ref.get(label)
+        if r is None:
+            if reattach:
+                self.ref[label] = (caps, i)
+                return True, f"{caps} (reference, presentation {label})", f
+            return True, f"{caps} (not compared: no clean re-attach yet in presentation {label})", f
+        if caps == r[0]:
+            return True, caps, f
+        return False, f"{caps}; reference {r[0]} (after test {r[1]}, presentation {label})", f
+
+
 class Baseline:
-    """Reads what a test can leave behind and judges it. ref_caps: the first-seen caps; up/host: the last uptime and host time."""
+    """Reads what a test can leave behind and judges it. caps: the caps references; up/host: the last uptime and host time."""
 
     def __init__(self, dev, ref_caps=None):
-        self.dev, self.ref_caps = dev, ref_caps
+        self.dev = dev
+        self.caps = CapsRef()
+        if ref_caps is not None:   # a known reference (tests): taken as seen at a clean re-attach with the plain cable
+            self.caps.ref["plain"] = (caps_text(ref_caps), 0)
+        self.label = None   # the presentation at the last baseline
+        self.caps_list = []   # the caps the last baseline read, as caps_of() tuples (the plan draws from them)
         self.up = self.host = None
+
+    def ref_caps(self):
+        """The caps reference (text) of the presentation the last baseline saw, or None."""
+        return self.caps.ref_for(self.label) if self.label else None
 
     def uptime_check(self, up_ms):
         """None, or why the uptime says the K2 rebooted since the last check (back, or behind the host clock)."""
@@ -316,22 +423,18 @@ class Baseline:
             self.up, self.host = up_ms, now
         return why
 
+    def read_one(self, name):
+        r = self.dev.k2(*READS[name])
+        if r.lock:
+            raise DeviceAway(r.err)
+        return r
+
     def read(self):
         """One raw read of every state field; no change made."""
-        d = self.dev
-        raw = {}
-        for name, args in (("ping", ("ping",)), ("state", ("state",)), ("pd", ("pd", "status")), ("pdos", ("pdos",)),
-                           ("ct", ("charger-test", "status")), ("spec", ("pd-spec", "status")), ("fc", ("fc", "status")),
-                           ("lease", ("lease",)), ("spoof", ("emarker", "spoof", "status")), ("transcap", ("transcap", "status")),
-                           ("blackbox", ("blackbox", "status")), ("memory", ("memory",)), ("loop", ("debug", "loop", "--reset"))):
-            r = d.k2(*args)
-            if r.lock:
-                raise DeviceAway(r.err)
-            raw[name] = r
-        return raw
+        return {name: self.read_one(name) for name in READS}
 
     def judge(self, raw):
-        """{check: (ok, value)} from one read."""
+        """{check: (ok, value)} from one read; the caps are judged by CapsRef."""
         c = {}
         ok = lambda n: raw[n].ok
         st = raw["state"].data if ok("state") else {}
@@ -363,12 +466,33 @@ class Baseline:
         c["transcap_idle"] = (tc.get("state") in ("off", "frozen", None), tc.get("state"))
         bb = raw["blackbox"].data if ok("blackbox") else {}
         c["blackbox_live"] = (not bb.get("frozen", False), bb.get("frozen"))
-        caps = caps_of(raw["pdos"].data) if ok("pdos") else None
-        c["caps"] = (self.ref_caps is None or caps == self.ref_caps, caps_text(caps or []))
         return c
 
-    def check(self, recover=True):
-        """The whole baseline: raw read, reboot check, wake a cold charger, judge, recover once if it failed."""
+    def settle(self, raw, checks):
+        """Re-reads the sources of the failed settling checks every SETTLE_STEP_S until each passes or its SETTLE_S runs out.
+        Updates raw and checks in place; {check: {"ms", "value"}} for the ones that settled (value: what it was)."""
+        d, t0, out = self.dev, self.dev.clock(), {}
+        pending = [k for k, v in checks.items() if not v[0] and k in SETTLE_S]
+        while pending:
+            live = [k for k in pending if d.clock() - t0 < SETTLE_S[k]]
+            if not live:
+                break
+            d.sleep(SETTLE_STEP_S)
+            for src in sorted({SETTLE_SRC[k] for k in live}):
+                raw[src] = self.read_one(src)
+            new = self.judge(raw)
+            ms_ = round((d.clock() - t0) * 1000)
+            for k in live:
+                if new[k][0]:
+                    out[k] = {"ms": ms_, "value": checks[k][1]}
+                    checks[k] = new[k]
+            pending = [k for k in live if not checks[k][0]]
+        return out
+
+    def check(self, after=(0, "start"), reattach=False, recover=True):
+        """The whole baseline after test `after` (i, kind): raw read, reboot check, wake a cold charger, judge, let the
+        settling states settle, judge the caps in their presentation, recover once if something stayed wrong.
+        reattach: the caller has just re-attached the charger cleanly (the start)."""
         d = self.dev
         d.busy_seen.clear()
         raw = self.read()
@@ -386,25 +510,55 @@ class Baseline:
             raw = self.read()
             raw["loop"], raw["memory"] = first["loop"], first["memory"]   # the test's figures, not the few seconds since
         checks = self.judge(raw)
+        res["settled"] = self.settle(raw, checks)
+        pres = presentation_of(raw)
+        label = pres_label(pres)
+        self.caps_list = caps_of(raw["pdos"].data) if raw["pdos"].ok else []
+        caps = caps_text(self.caps_list) if self.caps_list else None
+        res.update({"presentation": pres, "pres": label, "caps": caps, "reattach": bool(reattach or res["woke"])})
+        cok, cval, found = self.caps.observe(after[0], after[1], label, caps, res["reattach"])
+        checks["caps"] = (cok, cval)
+        res["caps_findings"] = [x["text"] for x in found]
+        self.label = label
         checks["no_busy"] = (not d.busy_seen, "; ".join(f"{a}: {e}" for a, e in d.busy_seen) or "none")
         checks["no_reboot"] = (reboot is None, reboot or "none")
         res["checks"] = {k: {"ok": bool(v[0]), "value": v[1]} for k, v in checks.items()}
         res["failed"] = [k for k, v in checks.items() if not v[0]]
         res["ok"] = not res["failed"]
         mem = raw["memory"].data if raw["memory"].ok else {}
-        loop = raw["loop"].data if raw["loop"].ok else {}
+        loop = loop_figures(raw["loop"].data) if raw["loop"].ok else {}
         res["numbers"] = {"psp_now": mem.get("psp_now"), "psp_low": mem.get("psp_low"), "msp_low": mem.get("msp_low"),
                           "fs_free": mem.get("fs_free"), "mem_level": mem.get("level"),
                           "loop_max_ms": loop.get("loop_max_ms"), "svc_max_ms": loop.get("svc_max_ms"),
-                          "loop_over_20ms": loop.get("over_20ms")}
-        if raw["pdos"].ok and self.ref_caps is None and caps_of(raw["pdos"].data):
-            self.ref_caps = caps_of(raw["pdos"].data)
-        if not res["ok"] and recover and not reboot and "inline" not in res["failed"]:
+                          "loop_over_20ms": loop.get("over_20ms"), "worst_stage": loop.get("worst_stage"),
+                          "worst_stage_ms": loop.get("worst_stage_ms")}
+        fixable = [k for k in res["failed"] if k not in ("caps", "inline", "no_reboot")]
+        if fixable and recover and not reboot and "inline" not in res["failed"]:
             res["recovery"] = recover_idle(d)
-            again = self.check(recover=False)
-            res["recovered"] = again["ok"]
-            res["after_recovery"] = again["failed"]
+            again = self.judge(self.read())
+            res["after_recovery"] = [k for k in fixable if k in again and not again[k][0]]
+            res["recovered"] = not res["after_recovery"]
         return res
+
+
+def clean_reattach(dev):
+    """The start's clean re-attach, so the caps reference is the source's own look at the plain cable: end any run, take a
+    spoof or Ra mode left by an earlier session off, release the K2's attach (the charger goes dark), attach again. What it did."""
+    out = {}
+    for args in (("pd-spec", "stop"), ("stop",)):
+        dev.k2(*args)
+    sp = dev.k2("emarker", "spoof", "status")
+    if sp.ok and sp.get("active"):
+        out["spoof_was_armed"] = dev.k2("emarker", "spoof", "off").rc
+    rr = dev.k2("pd-reread", "--status")
+    if rr.ok and rr.get("ra"):
+        out["ra_was_on"] = dev.k2("pd-reread", "--ra", "off", "--no-run").rc
+    out["release_rc"] = dev.k2("pd-reread", "--abort").rc
+    r = poll(dev, ("state",), lambda r: (r.get("vbus_mv") or 0) < VBUS_LO, 3)
+    out["dark_mv"] = r.get("vbus_mv") if r.ok else None
+    out["attach_rc"] = dev.k2("pd", "attach").rc
+    poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
+    return out
 
 
 def recover_idle(dev):
@@ -429,6 +583,23 @@ def _release_5v(dev, how=("pd", "release")):
     dev.k2(*how)
     r = poll(dev, ("state",), lambda r: (r.get("vbus_mv") or 99999) <= VBUS_HI, 8)
     return r.get("vbus_mv") if r.ok else None
+
+
+def refusal_reason(text):
+    """The reason of a refusal, without the "refused: " prefixes and the explanation in brackets: "PD or load active"."""
+    t = (text or "").strip()
+    while t.lower().startswith("refused:"):
+        t = t[len("refused:"):].strip()
+    return t.split(" (")[0].strip() or "no reason given"
+
+
+def refused(text):
+    return "refused: " + refusal_reason(text)
+
+
+def verdict_text(v):
+    """A verdict for the tables: a refusal as "refused: <reason>" (older recordings doubled the prefix and cut the text)."""
+    return refused(v) if str(v or "").startswith("refused") else v
 
 
 def tol_mv(target):
@@ -505,41 +676,40 @@ def t_spec(dev, p, d, a):
 def t_attach(dev, p, d, a):
     r = dev.k2("pd", "attach")
     pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
-    caps = caps_of(pdos.data) if pdos.ok else []
-    same = a.get("ref_caps") is None or caps == a["ref_caps"]
-    word = "same caps" if same else "other caps"
-    return {"verdict": f"attach rc {r.rc}, {len(caps)} PDOs, {word}", "items": {"attach:result": r.get("result", f"rc {r.rc}"),
-            "attach:caps": word}, "nums": {}, "info": {"caps": caps_text(caps)}}
+    caps = caps_text(caps_of(pdos.data) if pdos.ok else [])
+    word = "same caps" if a.get("ref_caps") is None or caps == a["ref_caps"] else "other caps"
+    return {"verdict": f"attach rc {r.rc}, {caps.count(':')} PDOs, {word}", "items": {"attach:result": r.get("result", f"rc {r.rc}"),
+            "attach:caps": caps}, "nums": {}, "info": {"caps": caps}}
 
 
 def t_rescan(dev, p, d, a):
     r = dev.k2("action", "pd-rescan")
     dev.sleep(3)
     pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
-    caps = caps_of(pdos.data) if pdos.ok else []
+    caps = caps_text(caps_of(pdos.data) if pdos.ok else [])
     word = "same caps" if a.get("ref_caps") is None or caps == a["ref_caps"] else "other caps"
-    return {"verdict": f"rescan rc {r.rc}, {word}", "items": {"rescan:rc": r.rc, "rescan:caps": word}, "nums": {},
-            "info": {"caps": caps_text(caps)}}
+    return {"verdict": f"rescan rc {r.rc}, {word}", "items": {"rescan:rc": r.rc, "rescan:caps": caps}, "nums": {},
+            "info": {"caps": caps}}
 
 
 def t_reread(dev, p, d, a):
     r = dev.k2("pd-reread", "--mask", p["mask"], timeout=40)
     k = f"reread:{p['mask']}"
     if not r.ok:
-        return {"verdict": f"refused: {r.err[:100]}", "items": {k + ":state": f"rc {r.rc}"}, "nums": {}, "info": {}}
+        return {"verdict": refused(r.err), "items": {k + ":state": f"rc {r.rc}"}, "nums": {}, "info": {"refusal": r.err[:200]}}
     pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 6)
-    caps = caps_of(pdos.data) if pdos.ok else []
+    caps = caps_text(caps_of(pdos.data) if pdos.ok else [])
     items = {k + ":state": r.get("state"), k + ":answered": ",".join(r.get("answered") or []) or "none",
              k + ":skipped": ",".join(r.get("skipped") or []) or "none",
-             k + ":caps": "same caps" if a.get("ref_caps") is None or caps == a["ref_caps"] else "other caps"}
+             k + ":caps": caps}
     return {"verdict": f"{r.get('state')}, answered {items[k + ':answered']}", "items": items, "nums": {},
-            "info": {"attach_failed": r.get("attach_failed"), "pdos_last": r.get("pdos_last")}}
+            "info": {"attach_failed": r.get("attach_failed"), "pdos_last": r.get("pdos_last"), "caps": caps}}
 
 
 def _pd_request(dev, args, target, key):
     r = dev.k2("pd", "request", *args)
     if not r.ok and r.rc != 0:
-        return {"verdict": f"refused: {r.err[:100]}", "items": {key: f"refused rc {r.rc}"}, "nums": {}, "info": {}}
+        return {"verdict": refused(r.err), "items": {key: f"refused rc {r.rc}"}, "nums": {}, "info": {"refusal": r.err[:200]}}
     poll(dev, ("state",), lambda r: abs((r.get("vbus_mv") or 0) - target) <= tol_mv(target), 6)
     dev.sleep(0.5)
     mv = _vbus(dev)
@@ -569,10 +739,10 @@ def t_fc(dev, p, d, a):
         return {"verdict": "skip: above the QC limit", "items": {}, "nums": {}, "info": {}}
     key = f"fc:{p['proto']}" + (f":{v:g}" if p["proto"] != "qc3" else "")
     r = dev.k2("fc", "trigger", p["proto"], "--volts", v, *(["--confirm"] if v > 5 else []))
-    if r.rc == 5:   # a refusal names its reason (PD contract, unsupported...): the reference decides whether it changed
-        word = "refused: " + r.err.replace("refused: ", "")[:60]
+    if r.rc == 5:   # a refusal names its reason (PD contract, unsupported...): its own verdict, compared per kind (compare())
+        word = refused(r.err)
         dev.k2("fc", "reset")
-        return {"verdict": word, "items": {key: word}, "nums": {}, "info": {}}
+        return {"verdict": word, "items": {key: word}, "nums": {}, "info": {"refusal": r.err[:200]}}
     st = poll(dev, ("fc", "status"), lambda r: r.get("state") in ("active", "failed", "idle"), 12)
     dev.sleep(1.0)
     st2 = dev.k2("fc", "status")
@@ -592,8 +762,8 @@ def t_fc(dev, p, d, a):
 def t_fc_scan(dev, p, d, a):
     r = dev.k2("fc", "scan", "--confirm")
     if not r.ok:
-        word = f"refused: {r.err[:60]}"
-        return {"verdict": word, "items": {"fcscan:start": word}, "nums": {}, "info": {}}
+        word = refused(r.err)
+        return {"verdict": word, "items": {"fcscan:start": word}, "nums": {}, "info": {"refusal": r.err[:200]}}
     st = poll(dev, ("fc", "status"), lambda r: (r.get("scan") or {}).get("done") and not r["scan"].get("running"), 90, 1.0)
     res = (st.get("scan") or {}).get("results", [])
     items = {f"fcscan:{x['proto']}": x["outcome"] for x in res}
@@ -622,7 +792,8 @@ def _readout(name, args, timeout=30):
             if name == "diagnose":
                 info = {"state": r.get("state"), "worst": r.get("worst"), "findings": len(r.get("findings") or [])}
             elif name == "loop":
-                info = {k: r.get(k) for k in ("loop_max_ms", "svc_max_ms", "over_20ms", "worst_ms")}
+                lf = loop_figures(r.data)
+                info = {k: lf.get(k) for k in ("loop_max_ms", "svc_max_ms", "over_20ms", "worst_ms", "worst_stage", "worst_stage_ms")}
             elif name == "memory":
                 info = {k: r.get(k) for k in ("psp_now", "psp_low", "msp_low", "fs_free", "level")}
         word = "ok" if r.ok else f"rc {r.rc}: {r.err[:60]}"
@@ -669,31 +840,81 @@ RUNNERS = {
 
 # ---- the independence verdict ----
 
+# The parameters that change a test's outcome: runs are compared only with a reference run of the same values.
+REF_PARAMS = {"ct-light": ("level", "units"), "ct-medium": ("level", "units"), "ct-deep": ("level", "units"),
+              "pdspec-subset": ("families", "cable"), "pdspec-full": ("families", "cable")}
+CAPS_KINDS = ("pd-attach", "pd-rescan", "pd-reread")   # items ending in ":caps": compared within one cable presentation
+
+
+def ref_tag(kind, params):
+    """The reference key's parameter part: "families=avs,reset cable=off"; "" for kinds whose parameters are in the items."""
+    out = []
+    for k in REF_PARAMS.get(kind, ()):
+        v = (params or {}).get(k)
+        if v is None:
+            continue
+        out.append(f"{k}={','.join(sorted(map(str, v))) if isinstance(v, list) else v}")
+    return " ".join(out)
+
+
+def compare_items(r):
+    """(items, nums, refused) of one test as compare() reads them. A refusal is one item, "<kind>:start" = "refused: <reason>",
+    and nothing else (a refused run is no reference for the rest); a run that started has "<kind>:start" = "ran". PD Spec
+    checks not selected are left out (not executed). Caps items carry the presentation the test started in, and are left out
+    while that presentation had no reference yet. With a reference key (REF_PARAMS) every item is suffixed [key]."""
+    kind, verdict = r["kind"], str(r.get("verdict") or "")
+    if verdict.startswith("refused"):
+        return {f"{kind}:start": refused(verdict)}, {}, True
+    tag = ref_tag(kind, r.get("params"))
+    sfx = f" [{tag}]" if tag else ""
+    info = r.get("info") or {}
+    items = {}
+    for k, v in (r.get("items") or {}).items():
+        if kind.startswith("pdspec") and v == "skip (not selected)":
+            continue
+        if kind in CAPS_KINDS and k.endswith(":caps"):
+            if not r.get("_ref_before", True):
+                continue
+            if kind != "pd-reread" and info.get("caps"):
+                v = info["caps"]   # the caps themselves: older recordings hold "same/other caps" against a bad reference
+            k = f"{k}@{r.get('_pres_before')}"
+        items[k + sfx] = v
+    nums = {k + sfx: v for k, v in (r.get("nums") or {}).items()}
+    items[f"{kind}:start"] = "ran"
+    return items, nums, False
+
+
 def compare(records):
     """Each item of each test against its first run (the reference). Returns {"diffs": [...], "per_kind": {...},
     "suspects": [...]} where a suspect is an item whose differing runs all followed a predecessor kind that none of its
-    matching runs followed."""
+    matching runs followed. A "<kind>:start" item counts as compared only when a refusal is on either side."""
     ref, diffs, per_item = {}, [], {}
     per_kind = {}
     for r in records:
         k = r["kind"]
-        pk = per_kind.setdefault(k, {"runs": 0, "compared": 0, "differ": 0, "by_pred": {}})
+        pred = r.get("predecessor") or "start"
+        pk = per_kind.setdefault(k, {"runs": 0, "compared": 0, "differ": 0, "refused": 0, "by_pred": {}})
         pk["runs"] += 1
-        bp = pk["by_pred"].setdefault(r.get("predecessor") or "start", {"runs": 0, "differ": 0})
+        bp = pk["by_pred"].setdefault(pred, {"runs": 0, "differ": 0, "refused": 0})
         bp["runs"] += 1
+        items, nums, was_refused = compare_items(r)
+        if was_refused:
+            pk["refused"] += 1
+            bp["refused"] += 1
         changed, compared = [], False
-        for key, val in (r.get("items") or {}).items():
+        for key, val in items.items():
             if key not in ref:
                 ref[key] = (val, r["i"], None)
                 per_item.setdefault(key, {"same": set(), "differ": set()})
                 continue
-            compared = True
+            if not key.endswith(":start") or "refused" in str(val) + str(ref[key][0]):
+                compared = True
             if val != ref[key][0]:
                 changed.append({"item": key, "ref": ref[key][0], "ref_test": ref[key][1], "now": val})
-                per_item[key]["differ"].add(r.get("predecessor") or "start")
+                per_item[key]["differ"].add(pred)
             else:
-                per_item[key]["same"].add(r.get("predecessor") or "start")
-        for key, (val, tol) in (r.get("nums") or {}).items():
+                per_item[key]["same"].add(pred)
+        for key, (val, tol) in nums.items():
             if key not in ref:
                 ref[key] = (val, r["i"], tol)
                 per_item.setdefault(key, {"same": set(), "differ": set()})
@@ -701,16 +922,16 @@ def compare(records):
             compared = True
             if abs(val - ref[key][0]) > tol:
                 changed.append({"item": key, "ref": ref[key][0], "ref_test": ref[key][1], "now": val, "tol": tol})
-                per_item[key]["differ"].add(r.get("predecessor") or "start")
+                per_item[key]["differ"].add(pred)
             else:
-                per_item[key]["same"].add(r.get("predecessor") or "start")
+                per_item[key]["same"].add(pred)
         if compared:
             pk["compared"] += 1
         if changed:
             pk["differ"] += 1
             bp["differ"] += 1
             for c in changed:
-                diffs.append({"i": r["i"], "kind": k, "predecessor": r.get("predecessor") or "start", **c})
+                diffs.append({"i": r["i"], "kind": k, "predecessor": pred, **c})
     suspects = []
     for key, s in per_item.items():
         only = s["differ"] - s["same"]
@@ -719,19 +940,68 @@ def compare(records):
     return {"diffs": diffs, "per_kind": per_kind, "suspects": sorted(suspects, key=lambda x: x["item"])}
 
 
+def derive(records):
+    """Re-judges every baseline from its recorded values, so `report` gives the same verdicts for an old recording:
+    the caps through CapsRef (per presentation; "not recorded" before the field existed, the woken charger standing for the
+    clean re-attach), and the settling states. Returns (records with the baselines re-judged and _pres_before /
+    _ref_before set on each test, caps and presentation findings, settled states)."""
+    caps_ref, out, findings, settled = CapsRef(), [], [], []
+    label, has_ref = None, False
+    for r in records:
+        if r.get("type") not in ("baseline0", "test"):
+            out.append(r)
+            continue
+        r = dict(r, _pres_before=label, _ref_before=has_ref)
+        b = dict(r.get("baseline") or {})
+        if not b:
+            out.append(r)
+            continue
+        i, kind = r.get("i", 0), r.get("kind", "start")
+        checks = {k: dict(v) for k, v in (b.get("checks") or {}).items()}
+        label = b.get("pres") or pres_label(b.get("presentation"))
+        caps = b["caps"] if "caps" in b else (checks.get("caps") or {}).get("value")
+        reattach = b.get("reattach", b.get("woke", False))
+        ok, val, found = caps_ref.observe(i, kind, label, caps, reattach)
+        checks["caps"] = {"ok": ok, "value": val}
+        findings += found
+        old = "settled" not in b   # recorded before the settle poll: the recovery (stop, release) came first
+        after = set(b.get("after_recovery") or [])
+        for k, v in (b.get("settled") or {}).items():
+            settled.append({"i": i, "kind": kind, "check": k, "value": v.get("value"), "ms": v.get("ms")})
+        if old and "recovery" in b:
+            for k in [k for k, v in checks.items() if not v["ok"] and k in SETTLE_S and k not in after]:
+                settled.append({"i": i, "kind": kind, "check": k, "value": checks[k]["value"], "ms": None})
+                checks[k] = {"ok": True, "value": checks[k]["value"]}
+        b["checks"] = checks
+        b["failed"] = [k for k, v in checks.items() if not v["ok"]]
+        b["ok"] = not b["failed"]
+        if "recovery" in b:
+            b["recovered"] = not [k for k in b["failed"] if k in after]
+        r["baseline"] = b
+        has_ref = caps_ref.ref_for(label) is not None
+        out.append(r)
+    return out, findings, settled
+
+
 def summary_md(head, records):
-    """summary.md from the header facts and the JSONL records."""
+    """summary.md from the header facts and the JSONL records (re-judged by derive())."""
+    records, cfind, settled = derive(records)
     tests = [r for r in records if r.get("type") == "test"]
     bases = [r for r in records if r.get("type") == "baseline0"]
     cmp_ = compare(tests)
     out = [f"# Mixed soak {head.get('started', '')}", "",
            f"- firmware {head.get('fw')}, seed {head.get('seed')}, charger caps {head.get('caps')}",
            f"- tests run {len(tests)} of {head.get('planned')}; ended: {head.get('ended', 'unknown')}",
+           f"- start: " + (", ".join(f"{k} {v}" for k, v in head["start_clean"].items()) if head.get("start_clean")
+                           else "no clean re-attach recorded (a recording before it)"),
            f"- command: `{head.get('command', '')}`", ""]
     reboots = [r for r in tests if (r.get("baseline") or {}).get("reboot")]
     out += ["## Reboots", ""] + ([f"- after test {r['i']} {r['kind']} ({params_text(r['params'])}): {r['baseline']['reboot']}"
                                   for r in reboots] or ["none"]) + [""]
-    out += ["## Baseline failures (state a test left behind)", ""]
+    out += ["## Baseline failures (state a test left behind)", "",
+            f"A settling state (session busy, VBUS, contract, sink, FC, survey, tool states) is polled every {SETTLE_STEP_S:g} s "
+            f"for up to its settle time ({', '.join(f'{k} {v} s' for k, v in SETTLE_S.items())}); it fails only when it "
+            "never settles.", ""]
     bad = [r for r in bases + tests if (r.get("baseline") or {}).get("failed")]
     if bad:
         out += ["| after test | kind | params | failed checks | values | recovered |", "|---|---|---|---|---|---|"]
@@ -742,15 +1012,41 @@ def summary_md(head, records):
                        f"| {vals} | {b.get('recovered', '-')} |")
     else:
         out.append("none")
+    out += ["", "### States that settled", ""]
+    if settled:
+        out += ["| after test | kind | check | value | settled after |", "|---|---|---|---|---|"]
+        for s in settled:
+            when = f"{s['ms']} ms" if s["ms"] is not None else "not recorded (old recording: cleared after the recovery)"
+            out.append(f"| {s['i']} | {s['kind']} | {s['check']} | {s['value']} | {when} |")
+    else:
+        out.append("none")
     woke = [r for r in tests if (r.get("baseline") or {}).get("woke")]
     out += ["", f"Cold charger woken by the baseline after: " + (", ".join(sorted({r['kind'] for r in woke})) or "none")
             + " (observed, not a failure: the K2 idles without Rd)", ""]
-    out += ["## Independence", "", "| kind | runs | compared | differ | runs (differ) by predecessor |", "|---|---|---|---|---|"]
+    out += ["## Cable presentation and caps", "",
+            "The caps are compared only with the reference of the same presentation (the Ra mode and the e-marker spoof), taken "
+            "at a clean re-attach.", ""]
+    labels = []
+    for r in bases + tests:
+        lb = (r.get("baseline") or {}).get("pres") or pres_label((r.get("baseline") or {}).get("presentation"))
+        if not labels or labels[-1][0] != lb:
+            labels.append((lb, r.get("i", 0)))
+    out.append("- presentations: " + (", ".join(f"{lb} from test {i}" for lb, i in labels) or "none"))
+    out += [f"- {x['text']}" for x in cfind] or ["- no caps or presentation change"]
+    out += ["", "## Independence", "",
+            "Runs are compared item by item with the first run of the same kind and outcome parameters (charger test: level and "
+            "units; PD Spec: families and cable), only on the checks both ran. A refusal is its own verdict.", "",
+            "| kind | runs | compared | differ | refused | by predecessor: runs/differ/refused |", "|---|---|---|---|---|---|"]
     for k, s in sorted(cmp_["per_kind"].items()):
-        bp = ", ".join(f"{p} {v['runs']}({v['differ']})" for p, v in sorted(s["by_pred"].items()))
-        out.append(f"| {k} | {s['runs']} | {s['compared']} | {s['differ']} | {bp} |")
-    once = sorted(k for k, s in cmp_["per_kind"].items() if not s["compared"])
-    out += ["", "Ran once or nothing to compare (not proven independent): " + (", ".join(once) or "none"), ""]
+        bp = ", ".join(f"{p} {v['runs']}/{v['differ']}/{v['refused']}" for p, v in sorted(s["by_pred"].items()))
+        out.append(f"| {k} | {s['runs']} | {s['compared']} | {s['differ']} | {s['refused']} | {bp} |")
+    allref = sorted(k for k, s in cmp_["per_kind"].items() if s["refused"] and s["refused"] == s["runs"])
+    once = sorted(k for k, s in cmp_["per_kind"].items() if not s["compared"] and k not in allref)
+    out += ["", "Ran once or nothing to compare (not proven independent): " + (", ".join(once) or "none"),
+            "Refused in every run (predecessor-dependent: never ran): " + (", ".join(allref) or "none"), ""]
+    refs = [r for r in tests if str(r.get("verdict") or "").startswith("refused")]
+    out += ["### Refusals", ""] + ([f"- test {r['i']} {r['kind']} after {r.get('predecessor')}: {refused(r['verdict'])}"
+                                    for r in refs] or ["none"]) + [""]
     out += ["### Differences from the reference run, by predecessor", ""]
     if cmp_["diffs"]:
         byp = {}
@@ -776,16 +1072,23 @@ def summary_md(head, records):
             prev = v
         out.append(f"- stack low-water: {lows[0][2]} B at the first baseline, {min(x[2] for x in lows)} B lowest; drops: "
                    + ("; ".join(drops) or "none"))
-    loops = sorted(((r.get("baseline") or {}).get("numbers", {}).get("loop_max_ms") or 0, r["i"], r["kind"]) for r in tests)[-5:]
+    loops = []
+    for r in tests:
+        n = (r.get("baseline") or {}).get("numbers", {})
+        if n.get("loop_max_ms") is not None:
+            stage = f", worst stage {n['worst_stage']} {n.get('worst_stage_ms')} ms" if n.get("worst_stage") else ""
+            loops.append((n["loop_max_ms"], r["i"], r["kind"], n.get("loop_over_20ms"), stage))
+    loops = sorted(loops, key=lambda x: (x[0], x[1]))[-5:]
     out.append("- longest main-loop gap per test (debug loop, reset per baseline), top 5: "
-               + (", ".join(f"{ms} ms in test {i} {k}" for ms, i, k in reversed(loops)) or "none"))
+               + (", ".join(f"{ms} ms in test {i} {k} ({o} over 20 ms{st})" for ms, i, k, o, st in reversed(loops))
+                  or "not recorded (no baseline holds loop figures)"))
     badlog = [r for r in tests if r.get("bad_log")]
     out += ["", "## Log lines with fault words", ""] + ([f"- test {r['i']} {r['kind']}: {r['bad_log'][0]}" for r in badlog] or ["none"])
     out += ["", "## Tests", "", "| # | kind | params | predecessor | s | verdict | baseline |", "|---|---|---|---|---|---|---|"]
     for r in tests:
         b = r.get("baseline") or {}
         out.append(f"| {r['i']} | {r['kind']} | {params_text(r['params'])} | {r.get('predecessor')} | {r.get('duration_s')} "
-                   f"| {r.get('verdict')} | {'ok' if b.get('ok') else ','.join(b.get('failed', [])) or '-'} |")
+                   f"| {verdict_text(r.get('verdict'))} | {'ok' if b.get('ok') else ','.join(b.get('failed', [])) or '-'} |")
     return "\n".join(out) + "\n"
 
 
@@ -855,14 +1158,14 @@ class Session:
             n0 = len(self.log_lines())
             t0 = dev.clock()
             try:
-                res = RUNNERS[t["kind"]](dev, t["params"], d, {"ref_caps": base.ref_caps})
+                res = RUNNERS[t["kind"]](dev, t["params"], d, {"ref_caps": base.ref_caps()})
             except DeviceAway:
                 raise
             except Exception as e:   # a tool bug must not end a long soak: record it as the verdict
                 res = {"verdict": f"tool error: {type(e).__name__}: {e}", "items": {f"{t['kind']}:tool": "error"}, "nums": {},
                        "info": {}}
             dur = round(dev.clock() - t0, 1)
-            b = base.check()
+            b = base.check(after=(t["i"], t["kind"]))
             lines = self.log_lines()[n0:]
             bad = [json.loads(x).get("text", "")[:160] for x in lines if any(w in x for w in BAD_WORDS)]
             rec = {"type": "test", "i": t["i"], "kind": t["kind"], "params": t["params"], "predecessor": pred,
@@ -871,6 +1174,8 @@ class Session:
                    "log_lines": [n0, n0 + len(lines)], "bad_log": bad}
             self.write(rec)
             flag = "ok" if b["ok"] else "BASELINE " + ",".join(b["failed"]) + (" (recovered)" if b.get("recovered") else "")
+            flag += "".join(f" | settled {k} {v['ms']} ms" for k, v in b["settled"].items())
+            flag += "".join(f" | {x}" for x in b["caps_findings"])
             print(f"{t['i']:4d} {t['kind']:<14} {dur:6.1f}s  {res['verdict'][:70]}  | {flag}", flush=True)
             pred = t["kind"]
             if b.get("reboot") and not a.keep_going:
@@ -960,8 +1265,9 @@ def main(argv=None, dev=None):
     if not a.plan_only:
         s.start_recorder()
     try:
-        b0 = base.check()
-        caps = base.ref_caps or []
+        start_clean = {} if a.plan_only else clean_reattach(dev)
+        b0 = base.check(reattach=not a.plan_only)
+        caps = base.caps_list
         plan, skip = make_plan(seed, caps, a.count, a.hours, a.long, a.kinds.split(",") if a.kinds else None,
                                [x for x in a.exclude.split(",") if x])
         text = plan_text(plan, seed, caps, skip)
@@ -971,7 +1277,7 @@ def main(argv=None, dev=None):
         if a.plan_only:
             return 0
         s.write({"type": "head", "started": time.strftime("%Y-%m-%d %H:%M"), "fw": ping.get("version"), "seed": seed,
-                 "caps": caps_text(caps), "planned": len(plan), "skipped_kinds": skip, "command": " ".join(["k2_mixsoak.py"] + argv)})
+                 "caps": caps_text(caps), "presentation": b0["pres"], "start_clean": start_clean, "planned": len(plan), "skipped_kinds": skip, "command": " ".join(["k2_mixsoak.py"] + argv)})
         s.write({"type": "baseline0", "i": 0, "kind": "start", "params": {}, "baseline": b0})
         print(f"   0 baseline        {'ok' if b0['ok'] else 'FAILED ' + ','.join(b0['failed'])}", flush=True)
         if (b0["checks"].get("inline") or {}).get("ok") is False:

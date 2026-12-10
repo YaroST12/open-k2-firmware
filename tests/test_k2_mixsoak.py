@@ -13,6 +13,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
 import k2_mixsoak as ms  # noqa: E402
 
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+
 # The caps a UGREEN 65 W-like charger lists (k2_remote --json pdos, trimmed to the keys the tool reads).
 PDOS = {"valid": True, "num_pdos": 6, "pdos": [
     {"type": "fixed", "min_mv": 5000, "max_mv": 5000, "max_ma": 3000},
@@ -38,6 +40,9 @@ class FakeK2:
         self.pdos = json.loads(json.dumps(PDOS))
         self.fc_state = "idle"
         self.lease = False
+        self.ra = False
+        self.spoof = False
+        self.busy = []   # session busy words the next state reads answer, one per read, then "none"
 
     def clock(self):
         return self.t
@@ -61,8 +66,8 @@ class FakeK2:
         if a0 == "ping":
             return ms.Reply(0, {"uptime_ms": self.up, "version": "1.4.2-1-abcdef01"})
         if a0 == "state":
-            return ms.Reply(0, {"vbus_mv": self.vbus, "inline": False, "busy": "none", "survey": {"running": False},
-                                "reset_cause": "power-on"})
+            return ms.Reply(0, {"vbus_mv": self.vbus, "inline": False, "busy": self.busy.pop(0) if self.busy else "none",
+                                "survey": {"running": False}, "reset_cause": "power-on"})
         if args[:2] == ("pd", "status"):
             return ms.Reply(0, {"state": "ready" if self.contract else "idle", "result": "ok", "contract": self.contract})
         if args[:2] == ("pd", "attach"):
@@ -94,15 +99,24 @@ class FakeK2:
         if a0 == "lease":
             return ms.Reply(0, {"armed": self.lease, "left_s": 0, "length_s": 30, "ended": "none"})
         if args[:3] == ("emarker", "spoof", "status"):
+            return ms.Reply(0, {"emlib": "spoof", "active": self.spoof})
+        if args[:3] == ("emarker", "spoof", "off"):
+            self.spoof = False
             return ms.Reply(0, {"emlib": "spoof", "active": False})
+        if args[:2] == ("pd-reread", "--status"):
+            return ms.Reply(0, {"state": "idle", "ra": self.ra})
+        if args[:3] == ("pd-reread", "--ra", "off"):
+            self.ra = False
+            return ms.Reply(0, {"state": "idle", "ra": False})
         if args[:2] == ("transcap", "status"):
             return ms.Reply(0, {"state": "off"})
         if args[:2] == ("blackbox", "status"):
             return ms.Reply(0, {"frozen": False, "used": 100})
         if a0 == "memory":
             return ms.Reply(0, {"psp_now": 7000, "psp_low": 5800, "msp_low": 900, "fs_free": 40, "level": "ok"})
-        if args[:2] == ("debug", "loop"):
-            return ms.Reply(0, {"loop_max_ms": 12, "svc_max_ms": 3, "over_20ms": 0})
+        if args[:2] == ("debug", "loop"):   # the shape k2_remote prints: the figures under "loop"
+            return ms.Reply(0, {"loop": {"loop_max_ms": 12, "svc_max_ms": 3, "over_20ms": 0, "worst_stage": "ui",
+                                         "worst_stage_ms": 3.6}})
         return ms.Reply(0, {"ok": True})
 
     def tool(self, script, args, timeout, log_path):
@@ -247,6 +261,56 @@ class BaselineTest(unittest.TestCase):
                           ("transcap", "status"): ms.Reply(0, {"state": "armed"})})
         self.assertTrue({"ct_idle", "spec_idle", "transcap_idle"} <= set(b["failed"]))
 
+    def test_loop_figures_are_read_under_loop(self):
+        n = bstate(FakeK2())["numbers"]
+        self.assertEqual((n["loop_max_ms"], n["loop_over_20ms"], n["worst_stage"], n["worst_stage_ms"]), (12, 0, "ui", 3.6))
+
+    def test_a_settling_state_is_polled_not_failed(self):
+        k2 = FakeK2()
+        k2.busy = ["pd-hold", "pd-hold", "pd-hold"]   # the hold after an attach clears on its own
+        b = bstate(k2)
+        self.assertTrue(b["ok"], b["failed"])
+        self.assertEqual(b["settled"]["session_idle"]["value"], "pd-hold")
+        self.assertGreater(b["settled"]["session_idle"]["ms"], 0)
+        self.assertNotIn("recovery", b)
+        self.assertNotIn(("stop",), k2.calls)
+        self.assertEqual(len([c for c in k2.calls if c == ("debug", "loop", "--reset")]), 1)   # the test's figures kept
+
+    def test_a_state_that_never_settles_fails_after_its_time(self):
+        k2 = FakeK2()
+        k2.busy = ["fc-release"] * 100
+        t0 = k2.t
+        b = bstate(k2)
+        self.assertIn("session_idle", b["failed"])
+        self.assertNotIn("session_idle", b["settled"])
+        self.assertIn("recovery", b)
+        self.assertLess(k2.t - t0, ms.SETTLE_S["session_idle"] + 30)
+
+    def test_caps_compare_within_one_presentation(self):
+        k2 = FakeK2()
+        base = ms.Baseline(k2)
+        self.assertTrue(base.check(reattach=True)["ok"])          # the start: the plain cable's caps are the reference
+        k2.spoof = True                                            # a test leaves the spoof armed: the source sees 5 A
+        k2.pdos["pdos"][4]["max_ma"] = 5000
+        k2.pdos["pdos"][5]["max_ma"] = 5000
+        b = base.check(after=(3, "pdspec-subset"))
+        self.assertEqual(b["pres"], "spoof")
+        self.assertTrue(b["checks"]["caps"]["ok"], b["checks"]["caps"])     # another presentation: not compared
+        self.assertIn("spoof_off", b["failed"])
+        self.assertEqual(b["caps_findings"], ["test 3 pdspec-subset left the cable spoof armed (plain -> spoof)"])
+        k2.spoof = False                                           # back to plain, the source still holds the 5 A caps
+        b = base.check(after=(4, "read-memory"))
+        self.assertIn("caps", b["failed"])
+        self.assertIn("reference", b["checks"]["caps"]["value"])
+
+    def test_start_takes_a_left_spoof_and_ra_off_and_reattaches(self):
+        k2 = FakeK2()
+        k2.spoof = k2.ra = True
+        done = ms.clean_reattach(k2)
+        self.assertEqual((done["spoof_was_armed"], done["ra_was_on"]), (0, 0))
+        self.assertFalse(k2.spoof or k2.ra)
+        self.assertLess(k2.calls.index(("pd-reread", "--abort")), k2.calls.index(("pd", "attach")))
+
     def test_other_caps_fail(self):
         k2 = FakeK2()
         k2.pdos["pdos"] = k2.pdos["pdos"][:4]
@@ -313,7 +377,7 @@ class CompareTest(unittest.TestCase):
         self.assertEqual([(d["i"], d["predecessor"]) for d in c["diffs"]], [(2, "fc-scan"), (4, "fc-scan")])
         self.assertEqual(c["suspects"], [{"item": "ct:light:qc2:1:qc2:9000", "predecessors": ["fc-scan"],
                                           "matching_after": ["pd-attach"]}])
-        self.assertEqual(c["per_kind"]["ct-light"]["by_pred"]["fc-scan"], {"runs": 2, "differ": 2})
+        self.assertEqual(c["per_kind"]["ct-light"]["by_pred"]["fc-scan"], {"runs": 2, "differ": 2, "refused": 0})
 
     def test_scattered_difference_is_no_suspect(self):
         rs = [rec(1, "k", "start", {"x": 1}), rec(2, "k", "a", {"x": 2}), rec(3, "k", "a", {"x": 1})]
@@ -333,6 +397,41 @@ class CompareTest(unittest.TestCase):
         c = ms.compare([rec(1, "pd-fixed", "start", {"pd:2": "reached"}), rec(2, "pd-fixed", "x", {"pd:3": "reached"})])
         self.assertEqual(c["diffs"], [])
         self.assertEqual(c["per_kind"]["pd-fixed"]["compared"], 0)
+
+    def test_pd_spec_runs_compare_only_with_the_same_families(self):
+        def spec(i, fams, checks):
+            r = rec(i, "pdspec-subset", "x", checks)
+            r["params"] = {"families": fams, "cable": "off"}
+            return r
+        rs = [spec(1, ["pps"], {"spec:pps_band": "pass", "spec:avs_band": "skip (not selected)"}),
+              spec(2, ["avs", "reset"], {"spec:pps_band": "skip (not selected)", "spec:avs_band": "pass"}),
+              spec(3, ["pps"], {"spec:pps_band": "fail", "spec:avs_band": "skip (not selected)"})]
+        c = ms.compare(rs)
+        self.assertEqual([(d["i"], d["item"]) for d in c["diffs"]], [(3, "spec:pps_band [families=pps cable=off]")])
+        self.assertEqual(c["per_kind"]["pdspec-subset"]["compared"], 1)
+
+    def test_charger_test_keyed_by_level_and_units(self):
+        def ct(i, units, word):
+            r = rec(i, "ct-light", "x", {"ct:light:pd:1:pd3x-fixed:5000": word})
+            r["params"] = {"level": "light", "units": units}
+            return r
+        c = ms.compare([ct(1, ["pd", "qc3"], "pass"), ct(2, ["pd"], "fail"), ct(3, ["qc3", "pd"], "pass")])
+        self.assertEqual(c["diffs"], [])
+        self.assertEqual(c["per_kind"]["ct-light"]["compared"], 1)
+
+    def test_refusal_is_its_own_verdict(self):
+        rs = [dict(rec(1, "fc-trigger", "pd-apdo", {"fc:afc:9": "refused: PD or load active"}),
+                   verdict="refused: refused: PD or load active (a PD contract or load is behind"),
+              dict(rec(2, "fc-trigger", "read-memory", {"fc:qc2:9": "reached"}), verdict="reached, release 5V"),
+              dict(rec(3, "fc-trigger", "read-memory", {"fc:qc2:9": "reached"}), verdict="reached, release 5V")]
+        c = ms.compare(rs)
+        k = c["per_kind"]["fc-trigger"]
+        self.assertEqual((k["refused"], k["by_pred"]["pd-apdo"]["refused"]), (1, 1))
+        self.assertEqual([(d["i"], d["item"], d["ref"], d["now"]) for d in c["diffs"]],
+                         [(2, "fc-trigger:start", "refused: PD or load active", "ran"),
+                          (3, "fc-trigger:start", "refused: PD or load active", "ran")])
+        self.assertEqual(c["diffs"][0]["predecessor"], "read-memory")
+        self.assertEqual(ms.refusal_reason("refused: refused: PD or load active (a PD contract"), "PD or load active")
 
     def test_score_band(self):
         self.assertEqual([ms.score_band(s) for s in (None, 0, 1, 9, 10, 49, 50, 199, 200)],
@@ -436,6 +535,37 @@ class SessionTest(unittest.TestCase):
                 md = f.read()
             self.assertIn("ended: interrupted", md)
             self.assertIn("Ran once or nothing to compare (not proven independent): read-memory", md)
+
+    def test_report_rederives_the_dry_run(self):
+        """The first hardware dry run (seed 7, UGREEN 65 W, 43 tests), recorded before these fixes: report must re-derive it."""
+        with tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(FIXTURES, "mixsoak_dry_ugreen65.jsonl")) as src, \
+                    open(os.path.join(out, "mixsoak.jsonl"), "w") as dst:
+                dst.write(src.read())
+            self.assertEqual(quiet(ms.main, ["report", out]), 0)
+            with open(os.path.join(out, "summary.md")) as f:
+                md = f.read()
+        sec = lambda name: md.split(name, 1)[1].split("\n#", 1)[0]
+        # 1: the pd-hold / fc-release / pd-request states are settled states, not failures
+        self.assertIn("none", sec("## Baseline failures"))
+        settled = [x for x in sec("### States that settled").splitlines() if x.startswith("| ") and x[2].isdigit()]
+        self.assertEqual([x.split(" | ")[0][2:] for x in settled], ["1", "11", "17", "19", "20", "24", "31", "39"])
+        # 2: one caps change at the re-attach after test 12, not 32 caps failures
+        caps = sec("## Cable presentation and caps")
+        self.assertEqual(caps.count("caps changed after"), 1)
+        self.assertIn("caps changed after test 12 ct-medium", caps)
+        self.assertIn("5:pps 5-11V 4.5A", caps)
+        # 3: PD Spec subsets with other families are not compared: no "not selected" differences
+        self.assertNotIn("not selected", md)
+        self.assertIn("| pdspec-subset | 2 | 0 | 0 | 0 |", md)
+        self.assertIn("none", sec("### Differences from the reference run"))
+        # 4: no loop figure in this recording: said so, not 0 ms
+        self.assertIn("top 5: not recorded", md)
+        self.assertNotIn("0 ms in test", md)
+        # 5: FC refusals are their own verdict, every FC run refused
+        self.assertIn("Refused in every run (predecessor-dependent: never ran): fc-scan, fc-trigger", md)
+        self.assertIn("| fc-trigger | 3 | 2 | 0 | 3 |", md)
+        self.assertNotIn("refused: refused", md)
 
     def test_relative_out_is_refused(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
