@@ -694,15 +694,19 @@ def t_ct(dev, p, d, a):
         info["stopped_after_timeout"] = True
     # The K2's "Then PD Spec" setting (Deep only by default) chains a PD Spec run after the charger test: that run is part of
     # this test, so wait for it (bounded by the K2's 20 min run cap) before the baseline judges the line.
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < 1260:
+    # The chained run starts a moment after the charger test ends: give it up to 15 s to show up before deciding there is none.
+    t0 = dev.clock()
+    while dev.clock() - t0 < 1260:
         sp = dev.k2("pd-spec", "status")
         if not sp.ok or (sp.data or {}).get("state") not in SPEC_RUNNING:
-            break
+            if info.get("chained_pdspec") or dev.clock() - t0 >= 15:
+                break
+            dev.sleep(1)
+            continue
         info["chained_pdspec"] = True
-        time.sleep(5)
+        dev.sleep(5)
     if info.get("chained_pdspec"):
-        info["chained_pdspec_s"] = round(time.monotonic() - t0)
+        info["chained_pdspec_s"] = round(dev.clock() - t0)
     res = dev.k2("charger-test", "results", timeout=60)
     items, nums = {}, {}
     if not res.ok:
@@ -836,12 +840,19 @@ def t_fc(dev, p, d, a):
         dev.k2("fc", "reset")
         return {"verdict": word, "items": {key: word}, "nums": {}, "info": {"refusal": r.err[:200]}}
     st = poll(dev, ("fc", "status"), lambda r: r.get("state") in ("active", "failed", "idle"), 12)
-    dev.sleep(1.0)
-    st2 = dev.k2("fc", "status")
-    mv = st2.get("vbus_mv") if st2.ok else None
     target = round(v * 1000)
+    # VBUS still rises for a while after the trigger goes active (the source ramps): poll up to 6 s for the target band, and name a
+    # short output without its number, so a run's verdict does not depend on when the status was read (the number stays in info).
+    st2 = dev.k2("fc", "status")
+    for _ in range(12):
+        dev.sleep(0.5)
+        st2 = dev.k2("fc", "status")
+        mv = st2.get("vbus_mv") if st2.ok else None
+        if st2.get("state") != "active" or (mv is not None and abs(mv - target) <= tol_mv(target)):
+            break
+    mv = st2.get("vbus_mv") if st2.ok else None
     if st2.get("state") == "active":
-        word = "reached" if mv is not None and abs(mv - target) <= tol_mv(target) else f"active at {mv} mV"
+        word = "reached" if mv is not None and abs(mv - target) <= tol_mv(target) else "active, below the target"
     else:
         word = f"{st.get('state')}: {st.get('fail')}"
     back = _release_5v(dev, ("fc", "reset"))
