@@ -229,36 +229,56 @@ Err Store::stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> b
 
 bool Store::staged() const {
     ensure();
+    if (merge_no_ != 0) return true;
     for (unsigned i = 0; i < n_; ++i)
         if (idx_[i].staged) return true;
     return false;
 }
 
 Err Store::merge() {
+    for (;;)
+        if (const Err e = merge_step(); e != Err::Ok || merge_no_ == 0) return e;
+}
+
+Err Store::merge_step() {
     ensure();
-    int s = -1;
-    for (unsigned i = 0; i < n_; ++i)
-        if (idx_[i].staged) s = int(i);
-    if (s < 0) {
-        fs_.remove(kRunPath);   // a run file that does not read as a card
-        fs_.remove(kStepsRunPath);
+    if (merge_no_ == 0) {
+        int s = -1;
+        for (unsigned i = 0; i < n_; ++i)
+            if (idx_[i].staged) s = int(i);
+        if (s < 0) {
+            fs_.remove(kRunPath);   // a run file that does not read as a card
+            fs_.remove(kStepsRunPath);
+            return Err::Ok;
+        }
+        const std::uint16_t cno = idx_[unsigned(s)].card_no;
+        const std::size_t n = raw(idx_[unsigned(s)]);
+        if (n == 0) return Err::Flash;
+        if (const Err e = commit(cno, n); e != Err::Ok) return e;
+        apply_tag(cno);
+        merge_no_ = cno;
+        merge_ph_ = 1;
         return Err::Ok;
     }
-    const std::uint16_t cno = idx_[unsigned(s)].card_no;
-    const bool had_steps = idx_[unsigned(s)].steps;
-    const std::size_t n = raw(idx_[unsigned(s)]);
-    if (n == 0) return Err::Flash;
-    if (const Err e = commit(cno, n); e != Err::Ok) return e;
-    apply_tag(cno);
-    std::size_t sn = 0;
-    if (fs_.read_file(kStepsRunPath, steps_buf(), sn) == fs::Err::Ok && sn <= kMaxStepsStore && steps::blob_valid(steps_buf().first(sn))) {
-        if (const Err e = commit_steps(cno, sn); e != Err::Ok) return e;
-    } else if (!had_steps) {
-        db_.remove(std::uint16_t(cno | kStepKeyBit), pack_work());
+    const std::uint16_t cno = merge_no_;
+    if (merge_ph_ == 1) {
+        const int i = by_no(cno);   // gone (the cap or a delete in between): its steps stay out
+        std::size_t sn = 0;
+        if (i >= 0 && fs_.read_file(kStepsRunPath, steps_buf(), sn) == fs::Err::Ok && sn <= kMaxStepsStore
+            && steps::blob_valid(steps_buf().first(sn))) {
+            if (const Err e = commit_steps(cno, sn); e != Err::Ok) return e;
+        } else if (i < 0 || !idx_[unsigned(i)].steps) {
+            db_.remove(std::uint16_t(cno | kStepKeyBit), pack_work());
+        }
+        merge_ph_ = 2;
+        return Err::Ok;
     }
     fs_.remove(kStepsRunPath);
     const fs::Err r = fs_.remove(kRunPath);
-    return r == fs::Err::Ok || r == fs::Err::NotFound ? Err::Ok : Err::Flash;
+    if (r != fs::Err::Ok && r != fs::Err::NotFound) return Err::Flash;
+    merge_no_ = 0;
+    merge_ph_ = 0;
+    return Err::Ok;
 }
 
 std::span<const std::uint8_t> Store::ext(std::uint16_t card_no, std::span<std::uint8_t> buf) const {
@@ -276,7 +296,8 @@ std::span<const std::uint8_t> Store::steps_blob(std::uint16_t card_no, std::span
     const int i = by_no(card_no);
     if (i < 0 || !idx_[unsigned(i)].steps) return {};
     std::size_t n = 0;
-    if (idx_[unsigned(i)].staged && fs_.read_file(kStepsRunPath, buf, n) == fs::Err::Ok && steps::blob_valid(buf.first(n)))
+    if ((idx_[unsigned(i)].staged || card_no == merge_no_) && fs_.read_file(kStepsRunPath, buf, n) == fs::Err::Ok
+        && steps::blob_valid(buf.first(n)))
         return buf.first(n);
     if (db_.get(std::uint16_t(card_no | kStepKeyBit), buf, n, pack_work()) == packstore::Err::Ok && steps::blob_valid(buf.first(n)))
         return buf.first(n);
@@ -696,6 +717,8 @@ bool Store::load(const Ent& e, Card& c) const {
 void Store::ensure() const {
     if (valid_) return;
     n_ = 0;
+    merge_no_ = 0;   // a run file still there indexes as staged again: its merge starts over from the card
+    merge_ph_ = 0;
     std::array<std::uint16_t, kMaxCards + 1> step_nos{}, spec_nos{}, spec_seqs{};
     unsigned n_steps = 0, n_specs = 0;
     bool any_side = false;

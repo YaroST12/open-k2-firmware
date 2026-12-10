@@ -67,8 +67,9 @@ void poll(bool may_write) {
         return;
     }
     if (!g_store.staged()) { g_st.full = false; return; }
-    const Err e = g_store.merge();
+    const Err e = g_store.merge_step();   // one flash write a pass: the card, its steps, the run file
     g_st.full = e == Err::Full;
+    if (e == Err::Ok && g_store.merging()) return;
     K2LOG("[CARD] merged the run's card -> %d\n", int(e));
     if (e == Err::Ok) bumped();
 }

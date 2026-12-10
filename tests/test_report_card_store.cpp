@@ -700,6 +700,98 @@ static void test_merge_power_cut_everywhere() {
     }
 }
 
+// The stepped merge (one flash write a pass, so the main loop's reportcard stage holds ~one pack write): the card, its steps, then
+// the run file; staged() holds until the last pass, the card and its steps read the same in between, and a cut anywhere in any
+// pass leaves the card staged or merged, never lost; a merge cut part way starts over from the card after the reboot.
+static void test_stepped_merge() {
+    const auto fx = stepsfx::example_100w();
+    std::array<rc::ct::Step, rc::ct::kMaxSteps> out{};
+    {
+        Vol v;
+        rc::Card a = card(0x3131, 2), prev;
+        bool had = false;
+        CHECK_EQ(int(v.s->stage(a, prev, had, {}, fx)), int(rc::Err::Ok));
+        int passes = 0;
+        double worst = 0, sum = 0;
+        do {
+            v.disk.reset_counters();
+            CHECK_EQ(int(v.s->merge_step()), int(rc::Err::Ok));
+            worst = std::max(worst, v.disk.cost_ms());
+            sum += v.disk.cost_ms();
+            ++passes;
+            rc::Card g;
+            CHECK_EQ(v.s->find(0x3131, g), 1);
+            CHECK_EQ(v.s->steps(a.card_no, out), fx.size());
+            CHECK_EQ(all(*v.s).size(), 1u);
+            CHECK_EQ(v.s->staged(), v.s->merging());
+        } while (v.s->merging() && passes < 10);
+        CHECK_EQ(passes, 3);
+        std::printf("stepped merge: %d passes, worst %.0f ms of %.0f ms (RAM disk cost model)\n", passes, worst, sum);
+        CHECK_COND(worst < sum * 0.8);
+        CHECK_EQ(v.s->staged(), 0);
+        CHECK_EQ(v.f->exists(rc::kRunPath), 0);
+        CHECK_EQ(v.f->exists(rc::kStepsRunPath), 0);
+        v.reboot();
+        CHECK_EQ(v.s->steps(a.card_no, out), fx.size());
+        CHECK_EQ(int(v.s->merge_step()), int(rc::Err::Ok));   // nothing staged: nothing to do
+        CHECK_EQ(v.s->merging(), 0);
+    }
+    for (int stop = 1; stop <= 2; ++stop) {   // a reboot after one or two passes: staged again, the merge starts over
+        Vol v;
+        rc::Card a = card(0x3232, 2), prev;
+        bool had = false;
+        v.s->stage(a, prev, had, {}, fx);
+        for (int k = 0; k < stop; ++k) v.s->merge_step();
+        CHECK_EQ(v.s->merging(), 1);
+        v.reboot();
+        CHECK_EQ(v.s->staged(), 1);
+        CHECK_EQ(v.s->merging(), 0);
+        CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+        CHECK_EQ(v.s->staged(), 0);
+        v.reboot();
+        rc::Card g;
+        CHECK_EQ(v.s->find(0x3232, g), 1);
+        CHECK_EQ(all(*v.s).size(), 1u);
+        CHECK_EQ(v.s->steps(a.card_no, out), fx.size());
+    }
+    for (int pass = 0; pass < 3; ++pass)   // a power cut at every program and erase of each pass
+        for (int cut = 0;; ++cut) {
+            Vol v;
+            for (unsigned i = 0; i < 8; ++i) { rc::Card c = card(0x400 + i); v.put(c); }
+            rc::Card r = card(0x403, 4), prev;
+            bool had = false;
+            v.s->stage(r, prev, had, {}, fx);
+            for (int k = 0; k < pass; ++k) v.s->merge_step();
+            v.disk.cut_after(cut);
+            v.s->merge_step();
+            const bool lost = v.disk.dead();
+            v.disk.revive();
+            v.reboot();
+            CHECK_EQ(all(*v.s).size(), 8u);
+            rc::Card g;
+            CHECK_EQ(v.s->find(0x403, g), 1);
+            CHECK_EQ(g.runs, 2);
+            CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+            CHECK_EQ(v.s->staged(), 0);
+            CHECK_EQ(v.s->steps(g.card_no, out), fx.size());
+            if (!lost) break;
+        }
+    {   // a new run's stage finishes a merge part way
+        Vol v;
+        rc::Card a = card(0x3333, 2), b = card(0x3434, 2), prev;
+        bool had = false;
+        v.s->stage(a, prev, had, {}, fx);
+        v.s->merge_step();
+        CHECK_EQ(v.s->merging(), 1);
+        CHECK_EQ(int(v.s->stage(b, prev, had)), int(rc::Err::Ok));
+        CHECK_EQ(v.s->steps(a.card_no, out), fx.size());
+        CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+        v.reboot();
+        CHECK_EQ(all(*v.s).size(), 2u);
+        CHECK_EQ(v.s->steps(a.card_no, out), fx.size());
+    }
+}
+
 // Two runs end without a quiet link between them: the second stage merges the first card before it takes the run file.
 static void test_second_stage_merges_the_first() {
     Vol v;
@@ -2038,6 +2130,7 @@ int main() {
     test_set_id_fills_only_a_missing_identity();
     test_costs();
     test_stage_then_merge();
+    test_stepped_merge();
     test_merge_power_cut_everywhere();
     test_second_stage_merges_the_first();
     test_grow_out_of_its_file_power_cut();

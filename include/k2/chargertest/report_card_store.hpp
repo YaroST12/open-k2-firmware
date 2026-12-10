@@ -134,9 +134,13 @@ public:
     bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out) const;
     // The same of its PD Spec section (a version 4 section's); false for none or an older section.
     bool spec_prov(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const;
-    bool staged() const;
+    bool staged() const;   // also true while a stepped merge is under way
     // The staged card into the database, then the run file goes. Ok when there was none.
     Err merge();
+    // One flash write of merge(): the card, then its steps, then the run file's removal (each pass ~70-150 ms instead of one
+    // pass of all three). Crash-safe like merge(): the run file goes last, so a cut restarts the merge from the card.
+    Err merge_step();
+    bool merging() const { return merge_no_ != 0; }
     // The Deep block stored with card `card_no` copied into `buf` (>= deep::kMaxBlob bytes): the bytes it holds, empty when
     // the card has none.
     std::span<const std::uint8_t> ext(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
@@ -207,6 +211,8 @@ private:
     mutable std::array<Ent, kMaxCards + 1> idx_;   // + 1: the staged card of a new charger before its merge
     mutable unsigned n_ = 0;
     mutable bool valid_ = false;
+    mutable std::uint16_t merge_no_ = 0;   // the card a stepped merge has committed (0: none); its steps and run file are next
+    mutable std::uint8_t merge_ph_ = 0;    // 1: the steps next, 2: the run file's removal next
     mutable std::uint16_t last_spec_no_ = 0, last_spec_seq_ = 0;   // the newest section's card and its sequence number (ensure() finds them)
     std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
     // The list of the run being saved (prepare()/put_spec() take it from Identity::list), written as the entry's sidecar once its record is.
