@@ -66,6 +66,11 @@ def read_log(path):
     return out
 
 
+def pick_units(rng, names, lo, hi):
+    """A random subset of lo..hi unit names in random order (one soak run's --units)."""
+    return rng.sample(names, rng.randint(lo, hi))
+
+
 def summary_line(ct_text):
     for line in ct_text.splitlines():
         if " pass, " in line and " fail" in line:
@@ -155,7 +160,7 @@ def main(argv=None):
         tsv.write("\t".join(cols) + "\n")
         try:
             for i in range(1, a.runs + 1):
-                units = rng.sample(names, rng.randint(lo, hi))
+                units = pick_units(rng, names, lo, hi)
                 knobs = {k: rng.choice(v) for k, v in KNOB_CHOICES.items()} if a.knobs else {}
                 if knobs:
                     set_knobs(knobs)
