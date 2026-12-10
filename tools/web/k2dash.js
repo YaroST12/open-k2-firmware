@@ -593,7 +593,7 @@ var K2Dash = (function () {
       var lists = x.tag ? [{ n: x.tag.n, cls: x.tag.cls, w: x.tag.w, pdos: x.tag.n, sid: x.tag.sid, words: (x.tag.pdos || []).map(R.hex8).join(" "), listed: !!x.tag.listed }] : [];
       return R.cardReportHtml(rd.data, { tier: "full", narrow: n, cardSteps: x.steps || R.stepsOf(rd), listW: x.listW, lists: lists });
     }
-    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n, focus: S.hist.focus }) +
+    if (rd.kind === "pdspec") return R.specReportHtml(rd.data, { tier: rd.version === "b" ? "full" : "qr", narrow: n, focus: S.hist.focus, focusCol: S.hist.focusCol }) +
       (x.pdos ? R.offersHtml({ words: x.pdos, rev: x.rev, header: null, narrow: n }) : "");
     if (rd.kind === "pdcaps") return R.capsRecordHtml(rd.data, n);
     return R.viewHtml(rd.view, n);
@@ -672,7 +672,7 @@ var K2Dash = (function () {
     }
   }
   function onHist(ev) {
-    var t = ev.target.closest("[data-open],[data-pick],[data-edit],[data-del],[data-item],[data-act],[data-ck]");
+    var t = ev.target.closest("[data-open],[data-pick],[data-edit],[data-del],[data-item],[data-act],[data-mx],[data-ck]");
     if (!t) return;
     ev.stopPropagation();
     var d = t.dataset, h = S.hist, e;
@@ -687,7 +687,8 @@ var K2Dash = (function () {
     else if (d.act === "rd-close") { h.open = null; h.cmp = null; h.msg = ""; paintHistory(); }
     else if (d.act === "rd-copy" && (e = entryById(h.open))) copy(R.shareText(e.payload) || e.payload, "Text");
     else if (d.act === "rd-link" && (e = entryById(h.open))) copy(R.linkFor(R.shareText(e.payload) || e.payload), "Link");
-    else if (d.ck) { h.focus = d.ck; paintHistory(); }
+    else if (d.mx) { var at = d.mx.lastIndexOf(":"); h.focus = d.mx.slice(0, at); h.focusCol = Number(d.mx.slice(at + 1)); paintHistory(); }   // a matrix cell
+    else if (d.ck) { h.focus = d.ck; h.focusCol = undefined; paintHistory(); }
   }
   function commitRename(inp) {
     var h = S.hist;
@@ -781,7 +782,7 @@ var K2Dash = (function () {
           ev.stopPropagation();
           if (ev.key === "Enter") commitRename(ev.target);
           if (ev.key === "Escape") { S.hist.editing = null; paintHistory(); }
-        } else if (ev.key === "Enter" && ev.target.dataset && (ev.target.dataset.ck || ev.target.dataset.item)) { ev.preventDefault(); onHist(ev); }
+        } else if (ev.key === "Enter" && ev.target.dataset && (ev.target.dataset.ck || ev.target.dataset.mx || ev.target.dataset.item)) { ev.preventDefault(); onHist(ev); }
       });
       h.addEventListener("focusout", function (ev) { if (ev.target.dataset && ev.target.dataset.rename !== undefined) commitRename(ev.target); });
     }

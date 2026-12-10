@@ -60,7 +60,7 @@ test("/r/ draws golden links without layout faults and shares one history with t
       const page = await launch({ width: w, height: 900 });
       try {
         await page.size(w, 900);
-        for (const key of ["fh22_full", "pdspec_v3", "emk_rows4", "pdcaps_epr"]) {
+        for (const key of ["fh22_full", "pdspec_v3", "pdspec_v7", "emk_rows4", "pdcaps_epr"]) {
           await page.goto(srv.url + "/r/" + L[key].slice(L[key].indexOf("#")));   // after the first: a hash change, the old report still drawn
           const text = L[key].slice(L[key].indexOf("#") + 1);
           await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&e.innerHTML.length>0&&document.getElementById("r-text").value===' + JSON.stringify(text) + '})()', 6000, key);
@@ -94,6 +94,33 @@ test("/r/ keeps a K2B text in full when a check is focused", { skip, timeout: 60
     await sleep(200);
     assert.match(await page.eval('document.getElementById("r-report").textContent'), /Transitions/, "still full after the click");
   } finally { await page.close(); await srv.close(); }
+});
+
+// A version 7 PD Spec link: the matrix at the top; a click on a cell (and Enter on a focused one) opens its check at that column, at
+// 1280 and 420 px with no layout fault.
+test("/r/ draws the PD Spec matrix and opens a cell", { skip, timeout: 90000 }, async () => {
+  const srv = await serve(path.join(site, "out")), L = goldenLinks();
+  try {
+    for (const w of [1280, 420]) {
+      const page = await launch({ width: w, height: 900 });
+      try {
+        await page.size(w, 900);
+        await page.goto(srv.url + "/r/" + L.pdspec_v7.slice(L.pdspec_v7.indexOf("#")));
+        await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&/Result matrix/.test(e.textContent)})()', 6000, "the matrix");
+        assert.ok(await page.eval('document.querySelectorAll("#r-report [data-mx]").length') > 60);
+        await page.eval('document.querySelector(\'#r-report [data-mx="fall_time:0"]\').click()');
+        await page.until('!!document.querySelector("#r-report .r-mx-foc")', 3000, "the focused cell");
+        const open = await page.eval('document.querySelector("#r-report .r-foc").textContent');
+        assert.match(open, /PDO 1 Fixed/);
+        assert.match(open, /Worst/);
+        assert.match(open, /Limit/);
+        assert.deepEqual(await page.eval(MEASURE), [], "matrix opened at " + w);
+        await page.eval('(function(){var c=document.querySelector(\'#r-report [data-mx="accept_time:4"]\');c.focus();c.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));})()');
+        await page.until('!!document.querySelector(\'#r-report .r-mx-foc[data-mx="accept_time:4"]\')', 3000, "Enter opens a cell");
+        assert.match(await page.eval('document.querySelector("#r-report .r-foc").textContent'), /PDO 5 PPS/);
+      } finally { await page.close(); }
+    }
+  } finally { await srv.close(); }
 });
 
 // A shared file that fails to load leaves the page saying so, never a blank page: k2proto.js removed from the staged site.

@@ -2526,22 +2526,30 @@ var K2Proto = (function () {
   }
   // One line per tool group of decoded checks: the counts, the penalty, the worst finding (the failing check with the largest penalty).
   // A caps check that passed with a finding is a note, counted apart.
+  // One entry per key family (PDSPEC_KEY_FAMILIES) with checks, in key order: counts, penalty, the worst finding (tools/pdspec_blob.py
+  // group_summary is the twin). A caps rule (family C) that passed with a finding is a note.
   function pdSpecGroups(checks) {
-    var by = {}, out = [], at = 0;
+    var by = {}, fam = {}, out = [];
     checks.forEach(function (c) { by[c.key] = c; });
-    PDSPEC_TOOL_SIZES.forEach(function (size, g) {
-      var cells = PDSPEC_TOOL_ORDER.slice(at, at + size).filter(function (k) { return by[k]; }).map(function (k) { return by[k]; });
-      var caps = g === 0 ? cells : [];
+    PDSPEC_CHECKS.forEach(function (d) { fam[d.key] = d.fam; });
+    PDSPEC_KEY_FAMILIES.split("").forEach(function (f) {
+      var cells = PDSPEC_BY_KEY.filter(function (k) { return fam[k] === f && by[k]; }).map(function (k) { return by[k]; });
+      if (!cells.length) return;
+      var caps = f === "C" ? cells : [];
       var fails = cells.filter(function (c) { return c.verdict === "fail"; }), worst = null;
       fails.forEach(function (c) { if (!worst || c.penalty > worst.penalty || (c.penalty === worst.penalty && c.fails > worst.fails)) worst = c; });
       var cnt = function (v) { return cells.filter(function (c) { return c.verdict === v; }).length; };
-      out.push({ group: PDSPEC_TOOL_GROUPS[g], pass: cnt("pass"), fail: fails.length, skip: cnt("skip"), unverified: cnt("unverified"),
+      out.push({ group: PDSPEC_KEY_FAMILY_NAMES[f], fam: f, pass: cnt("pass"), fail: fails.length, skip: cnt("skip"), unverified: cnt("unverified"),
                  notes: caps.filter(function (c) { return c.verdict === "pass" && c.worst; }).length,
                  penalty: cells.reduce(function (s, c) { return s + c.penalty; }, 0), fails_total: fails.reduce(function (s, c) { return s + c.fails; }, 0),
                  worst: worst && { key: worst.key, label: worst.label, text: pdSpecCellText(worst.key, worst.unit, worst.worst, worst.b) } });
-      at += size;
     });
     return out;
+  }
+  // The check's key as people read it ("T10") from its JSON name ("" for a name the table has not).
+  function pdSpecRef(key) {
+    for (var i = 0; i < PDSPEC_CHECKS.length; i++) if (PDSPEC_CHECKS[i].key === key) return PDSPEC_CHECKS[i].ref;
+    return "";
   }
   var PDSPEC_NEVER = 99999999, PDSPEC_OPEN = 1000000;
   var PDSPEC_TR_FLAGS = [[1, "epr"], [2, "live band"], [4, "refused"], [8, "no capture"], [16, "suspect stamp"]];
@@ -4071,7 +4079,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,
     relayTransport: relayTransport

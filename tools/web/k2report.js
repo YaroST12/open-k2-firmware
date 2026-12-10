@@ -75,61 +75,64 @@ var K2Report = (function () {
   function g2(n, a, b, cls) { return '<div class="' + (n ? "k-stk" : cls || "r-g2") + '"><div class="k-stk">' + a + '</div><div class="k-stk">' + b + "</div></div>"; }
 
   // ---- PD Spec ---------------------------------------------------------------------------------------------------------------------
-  // The one-line why of each check, from the limits table of docs/PD_SPEC_CHECK.md; at most 52 characters so a 420 px row holds it.
+  // The one-line why of each check by its key (docs/PD_SPEC_CHECK.md "Keys and ids"), from the limits table there; at most 52
+  // characters so a 420 px row holds it.
   var WHY = {
-    accept_time: "Accept within 15 ms + 2 ms on the wire",
-    ps_rdy_time: "PS_RDY within 325 ms (SPR), 760 ms (EPR)",
-    src_start: "VBUS still for 25 ms after the Accept",
-    ps_rdy_early: "Going down: PS_RDY under the new level + 5 %",
-    ps_rdy_low: "Going up: PS_RDY over the new level - 5 %",
-    rise_time: "Up-step inside +-5 % within 310 ms (SPR)",
-    fall_time: "Down-step inside +-5 % within 310 / 735 ms",
-    overshoot: "Peak or dip inside +-5 % plus 0.5 V",
-    accuracy: "Settled fixed level inside nominal +-5 %",
-    pps_monotonic: "Each PPS move goes the way asked (8 mV slack)",
-    pps_accuracy: "Each PPS level within the request +-5 %",
-    pps_settle: "20 mV steps settle in 25 ms (below meter LSB)",
-    pps_keepalive: "No PPS Request: Hard Reset after 12-15 s",
-    epr_keepalive: "No EPR_KeepAlive: Hard Reset after 0.75-1 s",
-    hr_safe0v: "After Hard Reset VBUS under 0.8 V in 685 ms",
-    hr_recover: "VBUS stays off 660-1000 ms",
-    hr_turn_on: "VBUS back at 5 V within 275 ms",
-    hr_caps: "First caps within 250 ms of 5 V",
-    detach_safe0v: "Rd gone: VBUS under 0.8 V within 670 ms",
-    reattach: "Rd back: VBUS at 5 V in debounce + discharge",
-    source_reset: "No Hard Reset from the source unless due",
-    pps_band: "In band 25 ms (small step), 275 ms (large)",
-    pps_ps_rdy: "PS_RDY within the band limit + 2 ms",
-    pps_overshoot: "Peak or dip inside +-5 % plus 100 mV",
-    pps_transient: "Once in band, out for 150 ms at most",
-    pps_status: "PPS_Status: no fault bits, V within +-3 %",
-    pps_status_time: "PPS_Status within 15 ms + 2 ms on the wire",
-    avs_monotonic: "Each AVS move goes the way asked (8 mV slack)",
-    avs_accuracy: "Each AVS level within the request +-5 %",
-    avs_band: "In band 50 ms (small step), 325 ms (large)",
-    avs_ps_rdy: "PS_RDY within the band limit + 2 ms",
-    avs_overshoot: "Peak or dip inside +-5 % plus 500 mV",
-    avs_transient: "Once in band, out for 5 ms at most",
-    reattach_caps: "First caps within 250 ms of the re-attach",
-    pps_track: "Level keeps up: no fold, no track break",
-    avs_track: "Level keeps up: no fold, no track break",
-    pdo_order: "PDOs in the order R3.2 6.4.1.1 sets",
-    pdp_fixed: "Every fixed V the PDP needs, at its current",
-    pdp_avs: "AVS beside 15 V fixed, currents match",
-    pdp_pps: "PPS range and current the PDP allows",
-    pdp_epr: "EPR keeps 20 V 5 A and AVS PDP matches",
-    eavs_monotonic: "Each EPR AVS move goes the way asked",
-    eavs_accuracy: "Each EPR AVS level within +-5 %",
-    eavs_band: "EPR AVS in band within its limit",
-    eavs_ps_rdy: "PS_RDY within the band limit + 2 ms",
-    eavs_overshoot: "Peak or dip inside +-5 % plus 500 mV",
-    eavs_transient: "Once in band, out for 5 ms at most",
-    eavs_track: "Level keeps up: no fold, no track break",
-    pps_stable: "Each PPS level holds still: spread 50 mV at most",
-    avs_stable: "Each AVS level holds still: spread 250 mV at most",
-    eavs_stable: "Each EPR AVS level holds still: 250 mV spread max"
+    C10: "PDOs in the order R3.2 6.4.1.1 sets",
+    C20: "Every fixed V the PDP needs, at its current",
+    C30: "AVS beside 15 V fixed, currents match",
+    C40: "PPS range and current the PDP allows",
+    C50: "EPR keeps 20 V 5 A and AVS PDP matches",
+    T10: "Accept within 15 ms + 2 ms on the wire",
+    T20: "PS_RDY within 325 ms (SPR), 760 ms (EPR)",
+    T30: "VBUS still for 25 ms after the Accept",
+    T40: "Up-step inside +-5 % within 310 ms (SPR)",
+    T50: "Down-step inside +-5 % within 310 / 735 ms",
+    F10: "Settled fixed level inside nominal +-5 %",
+    F20: "Peak or dip inside +-5 % plus 0.5 V",
+    F30: "Going up: PS_RDY over the new level - 5 %",
+    F40: "Going down: PS_RDY under the new level + 5 %",
+    P10: "Each PPS level within the request +-5 %",
+    P20: "Each PPS level holds still: spread 50 mV at most",
+    P30: "Each PPS move goes the way asked (8 mV slack)",
+    P40: "Level keeps up: no fold, no track break",
+    P50: "In band 25 ms (small step), 275 ms (large)",
+    P60: "PS_RDY within the band limit + 2 ms",
+    P70: "20 mV steps settle in 25 ms (below meter LSB)",
+    P80: "Peak or dip inside +-5 % plus 100 mV",
+    P90: "Once in band, out for 150 ms at most",
+    A10: "Each AVS level within the request +-5 %",
+    A20: "Each AVS level holds still: spread 250 mV at most",
+    A30: "Each AVS move goes the way asked (8 mV slack)",
+    A40: "Level keeps up: no fold, no track break",
+    A50: "In band 50 ms (small step), 325 ms (large)",
+    A60: "PS_RDY within the band limit + 2 ms",
+    A80: "Peak or dip inside +-5 % plus 500 mV",
+    A90: "Once in band, out for 5 ms at most",
+    E10: "Each EPR AVS level within +-5 %",
+    E20: "Each EPR AVS level holds still: 250 mV spread max",
+    E30: "Each EPR AVS move goes the way asked",
+    E40: "Level keeps up: no fold, no track break",
+    E50: "EPR AVS in band within its limit",
+    E60: "PS_RDY within the band limit + 2 ms",
+    E80: "Peak or dip inside +-5 % plus 500 mV",
+    E90: "Once in band, out for 5 ms at most",
+    R05: "No Hard Reset from the source unless due",
+    R10: "After Hard Reset VBUS under 0.8 V in 685 ms",
+    R20: "VBUS stays off 660-1000 ms",
+    R30: "VBUS back at 5 V within 275 ms",
+    R40: "First caps within 250 ms of 5 V",
+    R50: "Rd gone: VBUS under 0.8 V within 670 ms",
+    R60: "Rd back: VBUS at 5 V in debounce + discharge",
+    R70: "First caps within 250 ms of the re-attach",
+    R80: "No PPS Request: Hard Reset after 12-15 s",
+    R90: "No EPR_KeepAlive: Hard Reset after 0.75-1 s",
+    X10: "PPS_Status: no fault bits, V within +-3 %",
+    X20: "PPS_Status within 15 ms + 2 ms on the wire"
   };
   function shown(c) { return c.verdict !== "skip" && c.verdict !== "pending" && c.n > 0; }
+  // Web names where the K2's short label was cut to fit its row.
+  var WLABEL = { pps_status_time: "PPS_Status time" };
   // The checks' words for a blob decode (the QR decode, pdspec.js, already carries them): text, limit_text, at_text.
   function withWords(d) {
     var p = P(), keys = p.PDSPEC_CHECKS.map(function (c) { return c.key; });
@@ -142,14 +145,89 @@ var K2Report = (function () {
     });
     return d;
   }
+  // The checks by key family (k2proto PDSPEC_KEY_FAMILIES), each family in key order: the display order.
   function groupsOf(d) {
-    var p = P(), by = {}, at = 0;
+    var p = P(), by = {}, fam = {};
     (d.checks || []).forEach(function (c) { by[c.key] = c; });
-    return p.PDSPEC_TOOL_GROUPS.map(function (g, i) {
-      var cs = p.PDSPEC_TOOL_ORDER.slice(at, at + p.PDSPEC_TOOL_SIZES[i]).map(function (k) { return by[k]; }).filter(Boolean);
-      at += p.PDSPEC_TOOL_SIZES[i];
-      return { g: g, cs: cs };
+    p.PDSPEC_CHECKS.forEach(function (x) { fam[x.key] = x.fam; });
+    return p.PDSPEC_KEY_FAMILIES.split("").map(function (f) {
+      return { g: p.PDSPEC_KEY_FAMILY_NAMES[f], fam: f, cs: p.PDSPEC_BY_KEY.filter(function (k) { return fam[k] === f && by[k]; }).map(function (k) { return by[k]; }) };
     }).filter(function (x) { return x.cs.length; });
+  }
+  // A check's name with its key in front ("T10 Accept").
+  function ckName(c) { return '<span class="r-key">' + esc(P().pdSpecRef(c.key)) + "</span> " + esc(WLABEL[c.key] || c.label); }
+
+  // ---- the result matrix (a version 7 record: d.matrix {kinds, rows}) -------------------------------------------------------------
+  var MX_KIND = { fixed: "Fixed", pps: "PPS", avs: "AVS" }, MX_MARK = { pass: "\u2713", fail: "\u2715", skip: "\u2013", na: "", unverified: "i" };
+  // The columns a matrix shows: the PDOs with a kind, then the run column (the checks not tied to a PDO).
+  function mxCols(mx) {
+    var cols = [];
+    mx.kinds.forEach(function (k, i) { if (k !== "none") cols.push(i); });
+    return cols;
+  }
+  function mxKindHead(mx, col) { return mx.kinds[col] === "avs" && col >= 7 ? "EPR AVS" : MX_KIND[mx.kinds[col]]; }
+  // The cell of check c at column col (-1 = the run column): from the record's row; a check measured nowhere (skip, pending) reads
+  // its own verdict in the columns it takes; null = the check takes no cell there.
+  function mxCell(d, c, col) {
+    var p = P(), def = p.PDSPEC_CHECKS.filter(function (x) { return x.key === c.key; })[0], mx = d.matrix;
+    if (!def) return null;
+    if (col < 0) return def.cols ? null : c.verdict === "pending" ? "na" : c.verdict;
+    if (!def.cols || !p.pdSpecMatrixTakes(def, ["none", "fixed", "pps", "avs"].indexOf(mx.kinds[col]), col)) return null;
+    var row = mx.rows[c.key];
+    if (row) return row[col] || "na";
+    return c.verdict === "skip" ? "skip" : "na";
+  }
+  // The column the run's worst value came from (the transition's target PDO, the programmable move's APDO), -1 when not known.
+  function worstCol(c) {
+    var def = P().PDSPEC_CHECKS.filter(function (x) { return x.key === c.key; })[0];
+    if (!def || !def.cols || !shown(c)) return -1;
+    if ((def.fam === "T" || def.fam === "F") && c.b > 0 && c.b < 16) return c.b - 1;   // "PDO a to b"
+    return (c.a & 15) ? (c.a & 15) - 1 : -1;
+  }
+  function mxTd(cell, key, col, foc, extra) {
+    if (cell === null) return '<div class="r-mxc r-mx-none"></div>';
+    var cls = "r-mxc r-mx-" + cell + (foc ? " r-mx-foc" : "") + (extra ? " " + extra.cls : "");
+    return '<div class="' + cls + '" data-mx="' + esc(key + ":" + col) + '" tabindex="0" title="' + esc(P().pdSpecRef(key) + " " + (col < 0 ? "run" : "PDO " + (col + 1)) + ": " + (cell === "na" ? "n/a" : cell) + (extra ? extra.title : "")) +
+      '">' + esc(MX_MARK[cell] || "") + "</div>";
+  }
+  // The matrix at the top of a run: rows by key, a column per PDO the list offered plus the run column; a cell opens its check.
+  // cmp: the other run's decode (compare): a cell that differs is marked, its title says what it was.
+  function matrixHtml(d, n, focus, focusCol, cmp) {
+    var mx = d.matrix, cols = mxCols(mx), all = cols.concat([-1]);
+    var head = '<div class="r-mxh"></div>' + all.map(function (col) {
+      return '<div class="r-mxh">' + (col < 0 ? "Run" : esc(String(col + 1)) + '<span class="r-mxk">' + esc(mxKindHead(mx, col)) + "</span>") + "</div>";
+    }).join("");
+    var byB = {};
+    if (cmp) (cmp.checks || []).forEach(function (c) { byB[c.key] = c; });
+    var changed = 0, rows = groupsOf(d).map(function (gr) {
+      return gr.cs.filter(function (c) {   // a check no column of this list takes (AVS on a list without an SPR AVS APDO): no row
+        return all.some(function (col) { return mxCell(d, c, col) !== null; });
+      }).map(function (c) {
+        return '<div class="r-mxl"><span class="r-key">' + esc(P().pdSpecRef(c.key)) + '</span><span class="r-mxt">' + esc(WLABEL[c.key] || c.label) + "</span></div>" + all.map(function (col) {
+          var cell = mxCell(d, c, col), extra = null;
+          if (cmp && cell !== null) {
+            var b = byB[c.key], other = !b ? "na" : col < 0 ? mxCell(cmp, b, -1) : cmp.matrix ? mxCell(cmp, b, col) : null;   // B without a matrix: its run column only
+            if (other !== null && other !== cell) { extra = { cls: "r-mx-chg", title: "; B: " + (other === "na" ? "n/a" : other) }; changed++; }
+          }
+          return mxTd(cell, c.key, col, c.key === focus && col === focusCol, extra);
+        }).join("");
+      }).join("");
+    }).join("");
+    var sub = cols.length + " PDOs" + (cmp ? ", " + changed + (changed === 1 ? " cell" : " cells") + " changed" : "");
+    return { html: sec("Result matrix", sub, '<div class="r-mx' + (n ? " r-mxn" : "") + '" style="--r-mx-n:' + all.length + '">' + head + rows + "</div>" +
+      hintWrap(cmp ? "A against B: a marked cell differs in run B" : "Click a cell for the check's worst value, limit and fails")), changed: changed };
+  }
+  // The focused cell's words: its column's verdict, then the run's worst (here or at another PDO), limit and fails.
+  function mxOpen(d, c, col) {
+    var cell = mxCell(d, c, col), rows = [];
+    if (cell === null) return "";
+    rows.push([col < 0 ? "Run" : "PDO " + (col + 1) + " " + mxKindHead(d.matrix, col), esc(cell === "na" ? "not applicable" : VWORD[cell] || cell)]);
+    if (shown(c)) {
+      var wc = worstCol(c);
+      rows.push(["Worst" + (col >= 0 ? (wc === col ? " (here)" : wc >= 0 ? " (PDO " + (wc + 1) + ")" : " (the run)") : ""), esc(c.text)],
+                ["Limit", esc(c.limit_text || "")], ["Fails", ckN(c) + (col >= 0 ? dim("  all levels") : "")]);
+    }
+    return kv(rows);
   }
   function gSum(cs) {
     var n = function (v) { return cs.filter(function (c) { return c.verdict === v; }).length; };
@@ -160,15 +238,14 @@ var K2Report = (function () {
     if (n("unverified")) t.push(n("unverified") + " note");
     return t.join(", ");
   }
-  // Web names where the K2's short label was cut to fit its row.
-  var WLABEL = { pps_status_time: "PPS_Status time" };
+
   function ckMeas(c) { return shown(c) ? esc(c.text) : dim(c.verdict === "skip" ? c.skip || "skipped" : "not run"); }
   function ckN(c) { return shown(c) ? (c.fails ? esc(c.n) + ' / <span class="k-u-err">' + esc(c.fails) + "</span>" : esc(c.n)) : ""; }
   function ckRow(c, n, open) {
     var foc = open !== undefined;
     return '<div class="r-ck' + (foc ? " r-foc" : "") + '" data-ck="' + esc(c.key) + '" tabindex="0">' + '<div class="r-lead">' + vcell(c.verdict) + "</div>" +
-      bx("r-nm", esc(WLABEL[c.key] || c.label)) + bx("r-ms", ckMeas(c)) + (n ? "" : bx("r-wn", shown(c) ? esc(c.limit_text) : "") + bx("r-at", shown(c) ? esc(c.at_text) : "") +
-      bx("r-nn", ckN(c)) + bx("r-why", esc(WHY[c.key] || ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
+      bx("r-nm", ckName(c)) + bx("r-ms", ckMeas(c)) + (n ? "" : bx("r-wn", shown(c) ? esc(c.limit_text) : "") + bx("r-at", shown(c) ? esc(c.at_text) : "") +
+      bx("r-nn", ckN(c)) + bx("r-why", esc(WHY[P().pdSpecRef(c.key)] || ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
   }
   function ckHead(n) {
     return n ? "" : '<div class="r-ck r-hd">' + bx("r-lead", "") + bx("r-nm", "check") + bx("r-ms", "measured, worst") + bx("r-wn", "pass window") +
@@ -178,7 +255,7 @@ var K2Report = (function () {
   function ckOpen(c, n, curve) {
     var rows = [];
     if (n && shown(c)) rows.push(["Window", esc(c.limit_text)], ["Where", esc(c.at_text)], ["n / fails", ckN(c)]);
-    var out = (rows.length ? kv(rows) : "") + (n ? hint(WHY[c.key] || "") : "");
+    var out = (rows.length ? kv(rows) : "") + (n ? hint(WHY[P().pdSpecRef(c.key)] || "") : "");
     if (curve === undefined) return out;
     return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve. The web was not attached to this step"));
   }
@@ -260,9 +337,11 @@ var K2Report = (function () {
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);
     if (d.caps_change) out += capsChange(d.caps_change, n);
+    if (d.matrix) out += matrixHtml(d, n, focus, o.focusCol).html;
     groups.forEach(function (gr) {
-      out += sec(gr.g === "Fixed steps" ? "PD steps" : gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
-        return ckRow(c, n, c.key === focus ? ckOpen(c, n, qr ? undefined : o.curve) : undefined);
+      out += sec(gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
+        var open = c.key === focus ? (d.matrix && o.focusCol !== undefined ? mxOpen(d, c, o.focusCol) : "") + ckOpen(c, n, qr ? undefined : o.curve) : undefined;
+        return ckRow(c, n, open);
       }).join(""));
     });
     if (qr) return out + hint("The dashboard has curves and step tables");
@@ -901,9 +980,10 @@ var K2Report = (function () {
   var WORDY = /^(pdo_order|pdp_(fixed|avs|pps|epr)|pps_status)$/;
   function compareChecks(A, B) {
     withWords(A); withWords(B);
-    var by = {}, rows = [];
+    var by = {}, rows = [], rank = {};
     (B.checks || []).forEach(function (c) { by[c.key] = c; });
-    (A.checks || []).forEach(function (a) {
+    P().PDSPEC_BY_KEY.forEach(function (k, i) { rank[k] = i; });
+    (A.checks || []).slice().sort(function (x, y) { return (rank[x.key] === undefined ? 999 : rank[x.key]) - (rank[y.key] === undefined ? 999 : rank[y.key]); }).forEach(function (a) {
       var b = by[a.key];
       if (!b || (!shown(a) && !shown(b))) return;
       var both = shown(a) && shown(b), wordy = WORDY.test(a.key), dv = null, moved = false;
@@ -929,13 +1009,15 @@ var K2Report = (function () {
     var n = !!o.narrow, rows = compareChecks(A, B);
     var hd = n ? [] : ["", "check", "A", "B", "A - B", "fails A / B", "verdict"];
     var body = rows.map(function (r) {
-      if (n) return ['<b class="r-sp2"></b>' + esc(r.label), "A  " + ckMeas(r.a), "B  " + ckMeas(r.b)];
-      return [vcell(r.a.verdict), esc(r.label), ckMeas(r.a), ckMeas(r.b), esc(deltaText(r)), esc(r.a.fails === r.b.fails ? (r.a.fails || 0) : (r.a.fails || 0) + " / " + (r.b.fails || 0)),
+      if (n) return ['<b class="r-sp2"></b>' + ckName(r.a), "A  " + ckMeas(r.a), "B  " + ckMeas(r.b)];
+      return [vcell(r.a.verdict), ckName(r.a), ckMeas(r.a), ckMeas(r.b), esc(deltaText(r)), esc(r.a.fails === r.b.fails ? (r.a.fails || 0) : (r.a.fails || 0) + " / " + (r.b.fails || 0)),
         r.flip ? '<span class="r-pill">' + esc(VWORD[r.b.verdict] + " > " + VWORD[r.a.verdict]) + "</span>" : r.changed ? '<span class="r-pill">CHANGED</span>' : ""];
     });
     var nChanged = rows.filter(function (r) { return r.changed; }).length;
     var out = '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(A.tally || {}, true)) + sec("Run B", o.whenB || "", tally(B.tally || {}, true)) + "</div>";
     out += hintWrap(nChanged + " of " + rows.length + " checks changed. A value counts as changed when it moves more than 5 % of its pass window");
+    if (A.matrix) out += matrixHtml(A, n, null, undefined, B).html + (B.matrix ? "" : hintWrap("Run B has no matrix (an older record): only its run column compares"));
+    else if (B.matrix) out += hintWrap("Run A has no matrix (an older record): the matrix compare needs it");
     out += sec("Checks", "changes in white, same in grey", tbl(n ? "r-cmn" : "r-cmw", hd, body, rows.map(function (r) { return !r.changed; })));
     if (o.curve !== undefined) out += sec("Curve", "A yellow, B dashed", o.curve ? '<div class="r-gfx">' + o.curve + "</div>" : hint("No curve. The web was not attached to both runs"));
     return out;

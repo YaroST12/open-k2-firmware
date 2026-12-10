@@ -58,6 +58,17 @@ answers. P, A and E share their numbers (P10, A10 and E10 are the level's accura
 the display order follows the key (families in the order above, then the number). The wire id is the check's place in `kDefs`
 (the `Check` enum): appended, never reused or reordered; a record carries its cells by id.
 
+### Result matrix
+
+Besides one verdict per check, the engine keeps a verdict per (check, level): `pdspec::Matrix` in `result.hpp`, 152 B of RAM. Its
+rows are the per-level checks (`cols` in `kDefs`: the T, F, P, A, E and X families, 36 today); its columns are PDO / APDO 1..11, each of
+the kind the list offered there (fixed, PPS, AVS; an AVS APDO from position 8 on is EPR AVS). A fixed step is filed under its target
+PDO, a programmable move under its APDO; `accept_time` takes both. A cell reads pass, fail, skip (a refused level, a family cut or not
+selected) or n/a (nothing measured there). The run checks (C and R) are not tied to a PDO: their column is the check's own verdict.
+The version 7 record (`docs/QR_SHARE.md` "PD Spec record") carries the matrix, 2 bits per cell. The results page (`/r/`) and the
+dashboard draw it at the top of a run, rows in key order; a cell opens its check with the run's worst value, limit and fails, and a
+compare of two runs marks the cells that differ.
+
 ### Limits
 
 Every limit is a named figure of the USB PD R3.2 / R3.3 or USB Type-C specification, or a sum of named figures ("derived"), or a K2

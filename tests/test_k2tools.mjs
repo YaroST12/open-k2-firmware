@@ -351,10 +351,10 @@ test("pdspec: a PSC3 blob carries the families, cable, revision, notes and one s
   assert.deepEqual(r.meta, { families: 0x9FFF, families_text: "all", cable: 4, cable_ma: 5000, cable_mv: 50000, cable_text: "EPR 50V 5A (5 A, 50 V)",
                              revision: 0x32, revision_text: "3.2", notes: 2 });
   assert.deepEqual(r.checks[47].key, "eavs_track");
-  assert.equal(r.groups.length, 8);
-  assert.deepEqual(r.groups.map((g) => g.group), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]);
-  // the fixture marks accept_time (Fixed) a pass, ps_rdy_time (Fixed) a fail, pps_settle (PPS) unverified; the rest skip
-  const [caps, fixed, pps] = r.groups;
+  assert.equal(r.groups.length, 8);   // one per key family
+  assert.deepEqual(r.groups.map((g) => g.group), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and timeouts", "Protocol answers"]);
+  // the fixture marks accept_time (T) a pass, ps_rdy_time (T) a fail, pps_settle (P) unverified; the rest skip
+  const [caps, fixed, , pps] = r.groups;
   assert.deepEqual([caps.pass, caps.fail, caps.skip, caps.notes, caps.worst], [0, 0, 5, 0, null]);
   assert.deepEqual([fixed.pass, fixed.fail, fixed.penalty, fixed.fails_total, fixed.worst.key], [1, 1, 2, 1, "ps_rdy_time"]);
   assert.equal(pps.unverified, 1);

@@ -410,13 +410,14 @@ class Decode(unittest.TestCase):
 
     def test_group_summary_per_family(self):
         g = {x["group"]: x for x in self.r["groups"]}
-        self.assertEqual(list(g), ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"])
-        self.assertEqual((g["Caps"]["fail"], g["Caps"]["unverified"], g["Caps"]["penalty"]), (0, 2, 0))   # the AVS per PDP rule, R3.1 heard
-        self.assertEqual(g["Fixed steps"]["worst"]["key"], "ps_rdy_early")
-        self.assertEqual(g["Hard Reset"]["worst"]["key"], "hr_recover")
+        self.assertEqual(list(g), ["Offers and power", "Fixed timing", "Fixed levels", "PPS", "AVS", "EPR AVS", "Resets and timeouts", "Protocol answers"])
+        self.assertEqual([x["fam"] for x in self.r["groups"]], list("CTFPAERX"))   # one per key family, in key order
+        self.assertEqual((g["Offers and power"]["fail"], g["Offers and power"]["unverified"], g["Offers and power"]["penalty"]), (0, 2, 0))   # the AVS per PDP rule, R3.1 heard
+        self.assertEqual(g["Fixed levels"]["worst"]["key"], "ps_rdy_early")
+        self.assertEqual(g["Resets and timeouts"]["worst"]["key"], "hr_recover")
         self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
         self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 51)
-        self.assertIn("  Caps         pass 0  fail 0", pb.render_text(self.r))
+        self.assertIn("  Offers and power pass 0  fail 0", pb.render_text(self.r))
 
     def test_caps_families_by_revision(self):
         # The AVS per PDP rule (15-20 V current) is a R3.2 word; the PDO order note (AVS after PPS) is the order's own row

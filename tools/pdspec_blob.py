@@ -435,24 +435,38 @@ def tool_tables():
 
 
 def group_summary(checks):
-    """One line per tool group (family) of a decoded blob's checks: the counts, the penalty and the worst finding (the failing check
-    with the largest penalty, then the first one). A caps check that passed with a finding is a note, counted apart."""
-    tt = tool_tables()
+    """One line per key family (result.hpp kKeyFamilies, KEY_FAMILY_NAMES) of a decoded run's checks, in key order: the counts, the
+    penalty and the worst finding (the failing check with the largest penalty, then the first one). A caps rule (family C) that passed
+    with a finding is a note, counted apart."""
+    t = load_tables()
     by_key = {c["key"]: c for c in checks}
-    out, at = [], 0
-    for g, size in enumerate(tt["sizes"]):
-        cells = [by_key[k] for k in tt["order"][at:at + size] if k in by_key]
-        notes = [c for c in cells[:tt["caps"] - at if at < tt["caps"] else 0] if c["verdict"] == "pass" and c["worst"]]
+    fam = {d["key"]: d["fam"] for d in t["checks"]}
+    out = []
+    for f in t["key_families"]:
+        cells = [by_key[k] for k in t["by_key"] if fam[k] == f and k in by_key]
+        if not cells:
+            continue
+        notes = [c for c in cells if f == "C" and c["verdict"] == "pass" and c["worst"]]
         fails = [c for c in cells if c["verdict"] == "fail"]
         worst = max(fails, key=lambda c: (c["penalty"], c["fails"]), default=None)
-        out.append({"group": tt["groups"][g], "pass": sum(c["verdict"] == "pass" for c in cells),
+        out.append({"group": KEY_FAMILY_NAMES[f], "fam": f, "pass": sum(c["verdict"] == "pass" for c in cells),
                     "fail": len(fails), "skip": sum(c["verdict"] == "skip" for c in cells),
                     "unverified": sum(c["verdict"] == "unverified" for c in cells), "notes": len(notes),
                     "penalty": sum(c["penalty"] for c in cells), "fails_total": sum(c["fails"] for c in fails),
                     "worst": None if worst is None else {"key": worst["key"], "label": worst["label"],
                                                          "text": cell_text(worst["key"], worst["unit"], worst["worst"], worst.get("b"))}})
-        at += size
     return out
+
+
+def key_ref(key):
+    """The check's key as people read it ("T10") from its JSON name."""
+    return next(d["ref"] for d in load_tables()["checks"] if d["key"] == key)
+
+
+def by_key_order(checks):
+    """The checks in key order (the display order: family, then number)."""
+    rank = {k: i for i, k in enumerate(load_tables()["by_key"])}
+    return sorted(checks, key=lambda c: rank.get(c["key"], len(rank)))
 
 
 def caps_rev_index(rev):
@@ -1168,12 +1182,31 @@ def render_record_text(d):
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
     lines += caps_family_lines(d.get("caps_families"))
-    for c in d["checks"]:
+    for c in by_key_order(d["checks"]):
         if c["verdict"] in ("pending", "skip"):
             continue
-        lines.append(f"  {c['key']:<15} {c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
+        lines.append(f"  {key_ref(c['key'])} {c['key']:<15} {c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
                      f"fails {c['fails']:<3}" + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
+    lines += matrix_lines(d.get("matrix"))
     return "\n".join(lines)
+
+
+MATRIX_MARK = {"na": ".", "pass": "P", "fail": "F", "skip": "S", None: " "}
+
+
+def matrix_lines(mx):
+    """The result matrix of a version 7 record as text: the columns with a PDO kind, one row per check (key order)."""
+    if not mx:
+        return []
+    cols = [i for i, k in enumerate(mx["kinds"]) if k != "none"]
+    abbr = {"fixed": "F", "pps": "P", "avs": "A"}
+    head = "  matrix " + " ".join(f"{i + 1}{abbr[mx['kinds'][i]]}".rjust(3) for i in cols) + "   (P pass, F fail, S skip, . n/a)"
+    rank = {k: i for i, k in enumerate(load_tables()["by_key"])}
+    out = [head]
+    for key in sorted(mx["rows"], key=lambda k: rank.get(k, len(rank))):
+        row = mx["rows"][key]
+        out.append(f"  {key_ref(key):<6}" + " ".join(MATRIX_MARK[row[i]].rjust(3) for i in cols))
+    return out
 
 
 def _list_text(words, epr):

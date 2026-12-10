@@ -29,14 +29,59 @@ test("every golden link renders at both widths without bad text", () => {
   }
 });
 
-test("PD Spec QR: 51 checks in 8 groups, each with its one-line why", () => {
+test("PD Spec QR: 51 checks by key family, each with its key and one-line why", () => {
   const rd = Rec.read(link("pdspec_v3"));
   const html = R.specReportHtml(rd.data, { tier: "qr" });
   assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 51);   // a 48-cell record: the stable cells pending
-  for (const g of P.PDSPEC_TOOL_GROUPS) assert.ok(html.includes(g === "Fixed steps" ? ">PD steps<" : ">" + g + "<"), g);   // the Fixed group reads PD, as text (PD Spec has no badges)
-  for (const k of P.PDSPEC_TOOL_ORDER) { assert.ok(R.WHY[k], k); assert.ok(R.WHY[k].length <= 52, k); }
+  for (const f of P.PDSPEC_KEY_FAMILIES) assert.ok(html.includes(">" + P.PDSPEC_KEY_FAMILY_NAMES[f] + "<"), f);
+  for (const d of P.PDSPEC_CHECKS) { assert.ok(R.WHY[d.ref], d.ref); assert.ok(R.WHY[d.ref].length <= 52, d.ref); }
+  // rows in key order, each led by its key
+  const keys = [...html.matchAll(/data-ck="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(keys, P.PDSPEC_BY_KEY);
+  assert.match(html, /<span class="r-key">T10<\/span> Accept/);
+  assert.doesNotMatch(html, /Result matrix/);   // a version 3 record has none
   assert.match(html, /not in the QR/);
   assert.doesNotMatch(html, /Transitions/);   // tier qr: what the record carries only
+});
+
+// A version 7 record (the engine-run golden): the matrix at the top, rows by key, a cell per PDO the list offered plus the run column;
+// a cell opens its check at that column; a compare marks the cells that differ.
+test("PD Spec v7: the result matrix, a cell's detail and a compare", () => {
+  const rd = Rec.read(link("pdspec_v7"));
+  assert.equal(rd.data.version, 7);
+  const html = clean(R.specReportHtml(rd.data, { tier: "qr" }));
+  assert.match(html, /Result matrix/);
+  assert.ok(html.indexOf("Result matrix") < html.indexOf('data-ck="'), "the matrix comes before the check rows");
+  const cols = rd.data.matrix.kinds.filter((k) => k !== "none").length;
+  assert.equal(cols, 7);   // 5 fixed + PPS, the EPR fixed 28 V and the EPR AVS APDO: 4 fixed + PPS + fixed + AVS
+  const cells = [...html.matchAll(/data-mx="(\w+):(-?\d+)"/g)].map((m) => [m[1], +m[2]]);
+  // every row of the record's matrix and every run check is there; per-level rows only in the columns of their kind
+  for (const [key, row] of Object.entries(rd.data.matrix.rows))
+    row.forEach((x, col) => { if (x !== null) assert.ok(cells.some((c) => c[0] === key && c[1] === col), key + " " + col); });
+  for (const d of P.PDSPEC_CHECKS.filter((d) => !d.cols)) assert.ok(cells.some((c) => c[0] === d.key && c[1] === -1), d.ref + " run column");
+  assert.ok(!cells.some((c) => c[0] === "accuracy" && c[1] === 4), "a fixed check has no cell under the PPS APDO");
+  assert.ok(!cells.some((c) => c[0] === "avs_accuracy"), "no SPR AVS APDO: the AVS rows are left out");
+  assert.match(html, /class="r-mxc r-mx-fail" data-mx="fall_time:0"/);   // the slow fall fails the step down to 5 V
+  // the cell opened: its column, the worst (here or at another PDO), the limit and the fails
+  const open = clean(R.specReportHtml(rd.data, { tier: "qr", focus: "fall_time", focusCol: 0 }));
+  assert.match(open, /r-mx-foc/);
+  assert.match(open, /PDO 1 Fixed/);
+  assert.match(open, /Worst \((here|PDO \d+)\)/);
+  assert.match(open, /Limit/);
+  // narrow: the same cells, keys only
+  const narrow = clean(R.specReportHtml(rd.data, { tier: "qr", narrow: true }));
+  assert.equal((narrow.match(/data-mx=/g) || []).length, cells.length);
+  // compare: the run against itself changes nothing; a flipped cell is marked and named
+  const A = Rec.read(link("pdspec_v7")).data, B = Rec.read(link("pdspec_v7")).data;
+  assert.match(R.compareHtml(A, B), /0 cells changed/);
+  B.matrix.rows.fall_time[0] = "pass";
+  const cmp = clean(R.compareHtml(A, B));
+  assert.match(cmp, /1 cell changed/);
+  assert.match(cmp, /r-mx-chg" data-mx="fall_time:0"[^>]*B: pass/);
+  // against an older record (no matrix): only the run column compares, and the page says why
+  const old = Rec.read(link("pdspec_v3")).data;
+  assert.match(clean(R.compareHtml(A, old)), /Run B has no matrix/);
+  assert.match(clean(R.compareHtml(old, A)), /Run A has no matrix/);
 });
 
 test("PD Spec blob (full tier): transitions, passes and timers", () => {

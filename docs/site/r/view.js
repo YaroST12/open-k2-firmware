@@ -112,7 +112,7 @@
     } catch (e) { problem(e.message); }
   }
   function onClick(ev) {
-    var t = ev.target.closest("[data-open],[data-pick],[data-edit],[data-del],[data-item],[data-act],[data-ck]");
+    var t = ev.target.closest("[data-open],[data-pick],[data-edit],[data-del],[data-item],[data-act],[data-mx],[data-ck]");
     if (!t) return;
     var d = t.dataset;
     if (d.open) { var e = S.entries.filter(function (x) { return x.id === d.open; })[0]; if (e) { show(e.payload, "history"); setHash(e.payload); window.scrollTo(0, 0); } }
@@ -122,6 +122,10 @@
     else if (d.item && d.item.indexOf("fp:") === 0) { S.sel = d.item.slice(3); S.picks = []; drawHistory(); }
     else if (d.act === "h-compare") compare();
     else if (d.act === "h-clear") arm("act", "h-clear", function () { H.clear().then(refresh); S.picks = []; });
+    else if (d.mx && S.rd && S.rd.kind === "pdspec") {   // a matrix cell: its check opened at that column (key:col, -1 = the run column)
+      var at = d.mx.lastIndexOf(":");
+      $("r-report").innerHTML = R.specReportHtml(S.rd.data, { tier: specTier(S.rd), narrow: narrow(), focus: d.mx.slice(0, at), focusCol: Number(d.mx.slice(at + 1)) });
+    }
     else if (d.ck && S.rd && S.rd.kind === "pdspec") { $("r-report").innerHTML = R.specReportHtml(S.rd.data, { tier: specTier(S.rd), narrow: narrow(), focus: d.ck }); }
   }
   function commitRename(inp) {
@@ -140,7 +144,7 @@
       if (ev.target.dataset && ev.target.dataset.rename !== undefined) {
         if (ev.key === "Enter") commitRename(ev.target);
         if (ev.key === "Escape") { S.editing = null; drawHistory(); }
-      } else if (ev.key === "Enter" && ev.target.dataset && (ev.target.dataset.ck || ev.target.dataset.item)) onClick(ev);
+      } else if (ev.key === "Enter" && ev.target.dataset && (ev.target.dataset.ck || ev.target.dataset.mx || ev.target.dataset.item)) onClick(ev);
     });
     document.addEventListener("focusout", function (ev) { if (ev.target.dataset && ev.target.dataset.rename !== undefined) commitRename(ev.target); });
     $("r-copy").addEventListener("click", function () { copyText(S.text, "Text"); });
