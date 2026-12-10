@@ -9,6 +9,11 @@
 // version '2' rows), link text, the card as CARDS.JSON (the firmware's render_json). `K2_QRLINK_WRITE=<path>
 // host-build/test_qrshare_link` rewrites it (review the diff before committing). `K2_QRCORPUS_DUMP=<path>` writes the corpus
 // rows (name, type, v1 record hex, v2 hex, v2 link) that tools/qr_corpus.py --v2-check compares against its Python prototype.
+//
+// The two-part links (a record past one code, docs/QR_SHARE.md "Two-part link") have their own golden file,
+// tests/fixtures/qrlink_parts.tsv: name, packed (0/1), the record hex as carried, part 1's link, part 2's link. The records are
+// real version 7 PD Spec records past one code: the all-wide worst this writer makes, and a dense run with 20 check ids from 200 up
+// (a newer writer's, which the readers skip). The stored records are frozen; `K2_QRLINK_PARTS_WRITE=1` rewrites them.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,6 +24,7 @@
 
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_json.hpp"
+#include "k2/chargertest/spec_record.hpp"
 #include "k2/core/lz.hpp"
 #include "k2/ui/qr.hpp"
 #include "k2/ui/qrshare.hpp"
@@ -799,6 +805,239 @@ static void test_v16_links_still_decode() {
     }
 }
 
+
+// ---- two-part links -------------------------------------------------------------------------------------------------------------
+
+namespace sp = k2::specsec;
+namespace psc = k2::pdspec;
+
+static std::string part_of(qs::Type t, const Bytes& rec, bool packed, unsigned i) {
+    char out[lk::kMaxPartText + 1];
+    const std::size_t n = lk::encode_part(t, rec, packed, false, i, out);
+    return std::string(out, n);
+}
+
+// The rule: one code up to kMaxRecord, two parts up to kMaxPartsRecord (each a version 20 link), none past it or for the log.
+static void test_two_part_rule() {
+    CHECK_EQ(lk::kMaxPartSlice, 600u);
+    CHECK_EQ(lk::kMaxPartsRecord, 1200u);
+    CHECK_EQ(lk::kMaxPartText, 858u);                              // version 20's byte capacity, to the character
+    CHECK_EQ(lk::link_parts(qs::Type::PdSpec, 0), 0u);
+    CHECK_EQ(lk::link_parts(qs::Type::PdSpec, 300), 1u);
+    CHECK_EQ(lk::link_parts(qs::Type::PdSpec, lk::kMaxRecord), 1u);
+    CHECK_EQ(lk::link_parts(qs::Type::PdSpec, lk::kMaxRecord + 1), 2u);
+    CHECK_EQ(lk::link_parts(qs::Type::PdSpec, lk::kMaxPartsRecord), 2u);
+    CHECK_EQ(lk::link_parts(qs::Type::PdSpec, lk::kMaxPartsRecord + 1), 0u);
+    CHECK_EQ(lk::link_parts(qs::Type::Log, 900), 0u);
+    char out[lk::kMaxPartText + 1];
+    CHECK_EQ(lk::encode_part(qs::Type::PdSpec, pattern(500), false, false, 0, out), 0u);   // one code: no part form
+    CHECK_EQ(lk::encode_part(qs::Type::PdSpec, pattern(900), false, false, 2, out), 0u);   // there is no third part
+    CHECK_EQ(lk::encode_part(qs::Type::PdSpec, pattern(1201), false, false, 0, out), 0u);
+    CHECK_EQ(lk::encode_part(qs::Type::Log, pattern(900), false, false, 0, out), 0u);
+    char small[lk::kMaxPartText];
+    CHECK_EQ(lk::encode_part(qs::Type::PdSpec, pattern(900), false, false, 0, small), 0u);
+}
+
+// Each part: "<base><version><kind><i>2.", then the record's CRC-32 and the part's slice; the slices join to the record. Both parts
+// are QR symbols of version 20 or less that the independent reader returns unchanged, up to the worst 1200 B record.
+static void test_two_part_encode() {
+    for (const std::size_t len : {std::size_t(lk::kMaxRecord + 1), std::size_t(901), std::size_t(lk::kMaxPartsRecord)}) {
+        for (const bool packed : {false, true}) {
+            const Bytes rec = pattern(len, unsigned(len));
+            const std::uint32_t crc = qs::crc32(rec);
+            Bytes joined;
+            for (unsigned i = 0; i < 2; i++) {
+                const std::string t = part_of(qs::Type::PdSpec, rec, packed, i);
+                CHECK(t.size() <= lk::kMaxPartText);
+                CHECK(t.compare(0, lk::kBase.size(), lk::kBase) == 0);
+                const std::string head = t.substr(lk::kBase.size(), 5);
+                CHECK(head == std::string("1") + (packed ? 'S' : 's') + char('1' + i) + "2.");
+                Bytes body;
+                CHECK(b64_decode(t.substr(lk::kPartHead), body));
+                CHECK(body.size() > 4);
+                if (body.size() <= 4) continue;
+                CHECK_EQ(std::uint32_t(body[0] | body[1] << 8 | body[2] << 16 | std::uint32_t(body[3]) << 24), crc);
+                CHECK_EQ(body.size() - 4, i == 0 ? (len + 1) / 2 : len / 2);
+                joined.insert(joined.end(), body.begin() + 4, body.end());
+                static std::vector<std::uint8_t> code(qr::buf_len_for(lk::kMaxVersion)), temp(qr::buf_len_for(lk::kMaxVersion));
+                const int n = qr::encode_version(t, code.data(), temp.data(), qr::buf_len_for(lk::kMaxVersion), lk::kMaxVersion);
+                CHECK(n >= 21 && n <= lk::kPartMaxVersion * 4 + 17);
+                const qrdec::Result q = qrdec::decode(n, [&](int x, int y) { return qr::dark_code(code.data(), x, y); });
+                CHECK(q.ok && q.text == t);
+            }
+            CHECK(joined == rec);
+        }
+    }
+    // a v2 record (none needs two parts today, the rule holds anyway): version '2', the plain letter
+    char out[lk::kMaxPartText + 1];
+    CHECK(lk::encode_part(qs::Type::Card, pattern(900), true, true, 1, out) != 0);
+    CHECK(std::string(out).substr(lk::kBase.size(), 5) == "2c22.");
+}
+
+static sp::Cell wide_cell(psc::Verdict v, std::int16_t value, std::int16_t lo, std::int16_t hi, std::uint16_t n, std::uint8_t a, std::uint8_t b) {
+    sp::Cell c = sp::make_cell(v, psc::Skip::None, v == psc::Verdict::Fail ? 1 : 0, value);
+    c.lo = lo; c.hi = hi; c.n = n; c.a = a; c.b = b;
+    return c;
+}
+// A caps check's cell as a run makes it: its words (a finding bit), the PDO it names, the revision heard (rev 3.2). The readers
+// put these into words, so values no run makes would only test their guesses.
+static sp::Cell caps_cell(std::size_t id) { return wide_cell(psc::Verdict::Fail, std::int16_t(1 << (id % 3)), 0, 0, 1, std::uint8_t(2 + id % 5), 0x32); }
+struct SpecCells {
+    std::array<sp::Cell, psc::kChecks> c{};
+    std::array<std::uint16_t, psc::kChecks> fails{};
+};
+static sp::Cell spec_cell_at(const void* ctx, std::size_t id) { return static_cast<const SpecCells*>(ctx)->c[id]; }
+static std::uint16_t spec_fails_at(const void* ctx, std::size_t id) { return static_cast<const SpecCells*>(ctx)->fails[id]; }
+static Bytes spec_write(const SpecCells& cs, const psc::Matrix& mx) {
+    Bytes out(2048);
+    sp::rec::Head h;
+    h.end = sp::End::Done; h.families = psc::kFamAll; h.rev = 0x32; h.cable_id = 3; h.cable_ma50 = 100; h.cable_mv1000 = 20;
+    out.resize(sp::rec::write(h, spec_cell_at, spec_fails_at, &cs, &mx, {}, out));
+    return out;
+}
+
+// The all-wide worst record this writer makes (every check failing with every field at its widest, the widest matrix): two parts.
+// Bounded by size, not by the check count: a longer check table leaves out its highest ids until the record fits two parts.
+static Bytes spec_all_wide() {
+    psc::Matrix kinds;
+    for (std::size_t col = 0; col < psc::kCols; ++col) {   // each column the kind most rows take
+        std::size_t best = 0, most = 0;
+        for (std::uint8_t k = 1; k <= 3; ++k) {
+            std::size_t rows = 0;
+            for (const psc::CheckDef& def : psc::kDefs) rows += (def.cols & psc::col_bit(k, col)) != 0;
+            if (rows > most) { most = rows; best = k; }
+        }
+        kinds.kinds |= std::uint32_t(best) << (2 * col);
+    }
+    for (std::size_t ids = psc::kChecks; ids > 0; --ids) {
+        SpecCells cs;
+        psc::Matrix mx = kinds;
+        for (std::size_t id = 0; id < ids; ++id) {
+            cs.c[id] = wide_cell(psc::Verdict::Fail, std::int16_t(-32766 + int(id) * 97), -32766, 32766, std::uint16_t(65535 - id * 31), 255, 255);
+            if (psc::kDefs[id].fam == 'C') cs.c[id] = caps_cell(id);
+            cs.fails[id] = std::uint16_t(65535 - id * 7);
+            for (std::size_t col = 0; col < psc::kCols; ++col)
+                if (mx.has(psc::Check(id), col)) mx.add(psc::Check(id), std::uint8_t(col + 1), (id + col) % 3 == 0);
+        }
+        const Bytes w = spec_write(cs, mx);
+        if (w.size() <= lk::kMaxPartsRecord) return w;
+    }
+    return {};
+}
+
+// Ids a newer writer may use: far past this table and the checks being added next to it, so the readers skip them for a while.
+inline constexpr std::size_t kFutureId = 200;
+static_assert(psc::kChecks < kFutureId, "the future ids are known now: pick higher ones (and rewrite the parts goldens)");
+
+// A dense run of this firmware's checks (two-byte values, limits and counts, a full 11-PDO list) plus `extra` checks with ids from
+// kFutureId (a newer writer's, as the ~20 checks being added): each a failing cell with two-byte fields, no matrix row. Bounded by
+// size like spec_all_wide().
+static Bytes spec_future(unsigned extra) {
+    for (std::size_t known = psc::kChecks; known > 0; --known) {
+        SpecCells cs;
+        psc::Matrix mx;
+        for (std::size_t c = 0; c < 7; ++c) mx.kinds |= std::uint32_t(c < 6 ? psc::kColKindFix : psc::kColKindPps) << (2 * c);
+        mx.kinds |= std::uint32_t(psc::kColKindFix) << 14 | std::uint32_t(psc::kColKindFix) << 16 | std::uint32_t(psc::kColKindAvs) << 18 |
+                    std::uint32_t(psc::kColKindAvs) << 20;
+        for (std::size_t id = 0; id < known; ++id) {
+            const psc::Check c = psc::Check(id);
+            const sp::rec::CommonLimit* l = sp::rec::common_limit(c, 1);
+            cs.c[id] = wide_cell(id % 5 ? psc::Verdict::Pass : psc::Verdict::Fail, std::int16_t(700 + id * 53), l ? l->lo : std::int16_t(-900 - id),
+                                 l ? l->hi : std::int16_t(900 + id * 3), std::uint16_t(150 + id * 41), std::uint8_t(id * 5), std::uint8_t(90 + id));
+            if (psc::kDefs[id].fam == 'C') cs.c[id] = caps_cell(id);
+            cs.fails[id] = id % 5 ? 0 : std::uint16_t(130 + id);
+            for (std::size_t col = 0; col < psc::kCols; ++col)
+                if (mx.has(c, col)) mx.add(c, std::uint8_t(col + 1), (id * 3 + col) % 7 == 0);
+        }
+        const Bytes w = spec_write(cs, mx);
+        sp::rec::Index x;
+        if (!sp::rec::parse(w.data(), w.size(), x) || !x.matrix_at) return {};
+        const std::size_t last = kFutureId + extra - 1, nid = last / 8 + 1;
+        Bytes u(w.begin(), w.begin() + std::ptrdiff_t(sp::rec::kHead));
+        u.push_back(std::uint8_t(nid));
+        Bytes ids(nid, 0);
+        std::copy(w.begin() + std::ptrdiff_t(sp::rec::kHead + 1), w.begin() + std::ptrdiff_t(sp::rec::kHead + 1 + sp::rec::kIdBytes), ids.begin());
+        for (std::size_t id = kFutureId; id <= last; ++id) ids[id / 8] |= std::uint8_t(1u << (id % 8));
+        u.insert(u.end(), ids.begin(), ids.end());
+        u.insert(u.end(), w.begin() + std::ptrdiff_t(sp::rec::kHead + 1 + sp::rec::kIdBytes), w.begin() + std::ptrdiff_t(x.matrix_at));
+        const auto leb = [&](unsigned v) { do { u.push_back(std::uint8_t((v & 0x7F) | (v > 0x7F ? 0x80 : 0))); v >>= 7; } while (v); };
+        const auto zz = [](int v) { return unsigned(v < 0 ? -2 * v - 1 : 2 * v); };
+        for (std::size_t id = kFutureId; id <= last; ++id) {   // code fail, fails, fields value|lo|hi|n, then the four
+            u.push_back(2);
+            leb(unsigned(200 + id));
+            u.push_back(0x0F);
+            leb(zz(int(1100 + id * 17))); leb(zz(-int(1000 + id))); leb(zz(int(1000 + id * 2))); leb(unsigned(1500 + id * 11));
+        }
+        u.insert(u.end(), w.begin() + std::ptrdiff_t(x.matrix_at), w.end());
+        if (u.size() <= lk::kMaxPartsRecord) return u;
+    }
+    return {};
+}
+
+struct PartGolden { std::string name; Bytes rec; bool packed; };
+// What the Share view carries for each: LZ4-packed when that saves a quarter (ShareRecord::begin), and still two parts either way.
+static std::vector<PartGolden> part_goldens() {
+    std::vector<PartGolden> g;
+    for (auto [name, raw] : {std::pair<const char*, Bytes>{"pdspec_wide", spec_all_wide()}, {"pdspec_future", spec_future(20)}}) {
+        Bytes z(lz::bound(raw.size()));
+        const std::size_t n = qs::pack(raw, z);
+        if (n != 0) { z.resize(n); g.push_back({name, z, true}); }
+        else g.push_back({name, raw, false});
+    }
+    return g;
+}
+
+static Bytes unhex(const std::string& h) {
+    Bytes b;
+    for (std::size_t i = 0; i + 1 < h.size(); i += 2) b.push_back(std::uint8_t(std::stoul(h.substr(i, 2), nullptr, 16)));
+    return b;
+}
+
+// The goldens are frozen bytes (the Python and JS readers pin what they decode from them), so a longer check table does not move
+// them: each stored record still encodes to its stored part links. The builders only have to stay two parts.
+// K2_QRLINK_PARTS_WRITE=1 rewrites the file from the builders (then K2_QRLINK_WRITE=1 tests/test_qrlink.py for the decoded pins).
+static void test_two_part_goldens() {
+    const Bytes wide = spec_all_wide(), fut = spec_future(20);
+    std::printf("  two-part: all-wide %zu B, dense + 20 ids %zu B\n", wide.size(), fut.size());
+    sp::rec::Index x;
+    CHECK(sp::rec::parse(fut.data(), fut.size(), x));   // a newer writer's record this reader still takes
+    CHECK(x.has(kFutureId + 19) && x.matrix_at != 0);
+    CHECK(wide.size() > lk::kMaxRecord && wide.size() <= lk::kMaxPartsRecord);
+    CHECK(fut.size() > lk::kMaxRecord && fut.size() <= lk::kMaxPartsRecord);
+    const char* path = "tests/fixtures/qrlink_parts.tsv";
+    if (std::getenv("K2_QRLINK_PARTS_WRITE")) {
+        std::ofstream o(path);
+        o << "# name\tpacked\trecord hex (as the link carries it)\tpart 1 link\tpart 2 link\n";
+        for (const PartGolden& g : part_goldens()) {
+            std::printf("  %s: %zu B as carried%s\n", g.name.c_str(), g.rec.size(), g.packed ? " (LZ4)" : "");
+            o << g.name << "\t" << (g.packed ? 1 : 0) << "\t" << hex(g.rec) << "\t" << part_of(qs::Type::PdSpec, g.rec, g.packed, 0) << "\t"
+              << part_of(qs::Type::PdSpec, g.rec, g.packed, 1) << "\n";
+        }
+        std::printf("wrote %s\n", path);
+    }
+    const auto rows = read_golden(path);
+    CHECK_EQ(rows.size(), 2u);
+    for (const auto& r : rows) {
+        CHECK_EQ(r.size(), 5u);
+        if (r.size() != 5) continue;
+        const Bytes rec = unhex(r[2]);
+        const bool packed = r[1] == "1";
+        CHECK_EQ(lk::link_parts(qs::Type::PdSpec, rec.size()), 2u);
+        CHECK(r[3] == part_of(qs::Type::PdSpec, rec, packed, 0));
+        CHECK(r[4] == part_of(qs::Type::PdSpec, rec, packed, 1));
+        Bytes raw = rec;
+        if (packed) {
+            raw.assign(2048, 0);
+            const std::size_t n = lz::decompress(rec, raw);
+            CHECK(n != lz::kError);
+            raw.resize(n == lz::kError ? 0 : n);
+            Bytes z(lz::bound(raw.size()));
+            CHECK_EQ(qs::pack(raw, z), rec.size());   // what the Share view makes of the raw record
+        }
+        CHECK(raw.size() > lk::kMaxRecord && raw.size() <= lk::kMaxPartsRecord);
+    }
+}
+
 int main() {
     test_base64url();
     test_text_and_refusals();
@@ -812,5 +1051,8 @@ int main() {
     test_golden();
     test_v5_links_still_decode();
     test_v16_links_still_decode();
+    test_two_part_rule();
+    test_two_part_encode();
+    test_two_part_goldens();
     return test_report("qrshare_link");
 }

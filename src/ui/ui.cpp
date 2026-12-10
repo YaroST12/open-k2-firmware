@@ -876,10 +876,14 @@ bool Ui::open_share(qrshare::Type type, std::uint8_t schema, std::string_view ti
                     std::span<const std::uint8_t> ext, std::span<const std::uint8_t> steps_blk) {
     if (!share_rec_.begin(type, schema, title, len, ext, steps_blk)) {
         K2LOG("[SHARE] nothing to share (%u bytes)\n", unsigned(len));
+        share_release();
         return false;
     }
     ctx_.now = now_ms;   // enter() times the first part from it
-    if (!push_menu(Menu::Share, now_ms)) return false;
+    if (!push_menu(Menu::Share, now_ms)) {
+        share_release();   // push_menu logged why
+        return false;
+    }
     K2LOG("[SHARE] type=%u %uB in %u part(s)\n", unsigned(type), unsigned(len), share_rec_.parts());
     return true;
 }
@@ -895,6 +899,19 @@ bool Ui::open_compat(CompatSeed seed, uint32_t now_ms) {
     return true;
 }
 #endif
+
+std::span<std::uint8_t> Ui::share_lend() {
+    share_release();
+    const std::span<std::uint8_t> b = pages_.lend(ShareRecord::kLend);
+    share_rec_.use_lent(b);
+    return b;
+}
+
+void Ui::share_release() {
+    if (!share_rec_.lent()) return;
+    share_rec_.drop();
+    pages_.unlend();
+}
 
 bool Ui::pop_menu(uint32_t now_ms) { return depth_ > 0 && pop_to(depth_ - 1, now_ms); }
 

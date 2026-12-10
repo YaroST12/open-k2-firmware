@@ -48,6 +48,7 @@ public:
 
     // What the page shows now (host tests and the remote's view of it).
     Stage stage() const { return stage_; }
+    std::string_view note() const { return note_.view(); }   // host tests: the refusal on show
     std::string_view footer() const { return foot_text_.view(); }
     bool armed() const { return confirm_until_ != 0; }
     int result_selected() const { return res_sel_; }

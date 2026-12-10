@@ -65,9 +65,11 @@ constexpr const char *kRunSame = K2_P("Same as saved run x");            // + th
 static_assert(fits_px_p(kSmallAdvPx, kRunNeedsTest, kFooterTextPx) && fits_px_p(kSmallAdvPx, K2_P("Same as saved run x65535"), kFooterTextPx),
               "a run footer is wider than the footer line");
 constexpr const char *kNoShare = K2_P("Too big to share");
+constexpr const char *kShareBusy = K2_P("Busy. Share again soon");
 static_assert(fits_px_p(kSmallAdvPx, K2_P("Other port in use?"), 208 - 12), "the list-warning hint is wider than the body");
 static_assert(report_card::kWarnChars * kSmallAdvPx + 6 <= 208, "a warning line is wider than the body");
 static_assert(fits_px_p(kSmallAdvPx, kNoShare, kFooterTextPx), "the share footer is wider than the footer line");
+static_assert(fits_px_p(kSmallAdvPx, kShareBusy, kFooterTextPx), "the share footer is wider than the footer line");
 static_assert(fits_px_p(kSmallAdvPx, kNotSaved, kFooterTextPx), "the save footer is wider than the footer line");
 
 // Waiting: the checklist (as the charger test's) and the title.
@@ -741,9 +743,16 @@ bool PdSpecPage::on_warning(Event e) {
 
 // Long OK on Results: the run as a PD Spec QR record (the Share view opens on top).
 bool PdSpecPage::share() {
-    const std::size_t len = session().share_record(ctx_.ui->share_buffer());
-    if (len == 0) { say(kNoShare, kCaution); return true; }
-    ctx_.ui->open_share(qrshare::Type::PdSpec, qrshare::kSchemaPdSpec, "PD Spec", len, ctx_.now);   // k2-plain: share title is memcpy'd
+    std::span<std::uint8_t> buf = ctx_.ui->share_lend();   // the page arena's tail: a dense run opens as a two-part link
+    if (buf.empty()) buf = ctx_.ui->share_buffer();         // never (ui.hpp static_assert): one code, or no matrix
+    const std::size_t len = session().share_record(buf);
+    if (len == 0) {
+        ctx_.ui->share_release();
+        say(kNoShare, kCaution);
+        return true;
+    }
+    if (!ctx_.ui->open_share(qrshare::Type::PdSpec, qrshare::kSchemaPdSpec, "PD Spec", len, ctx_.now))   // k2-plain: share title is memcpy'd
+        say(kShareBusy, kCaution);   // a release still running (push_menu refuses every menu then)
     return true;
 }
 

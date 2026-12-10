@@ -128,6 +128,53 @@ static void settle(Ui &ui, std::uint32_t &t) {
     while (ui.painting()) ui.tick(t += 20);
 }
 
+// The arena lends its last bytes (the Share view's two-part record): a push that would reach into them is refused until they
+// come back; a lend the pages already reach into is refused.
+static void test_the_arena_lends_its_tail() {
+    struct B { int x; };
+    struct Big : B { std::uint8_t pad[200]; };
+    StackArena<B, 512, 4> a;
+    CHECK(a.push<Big>() != nullptr);
+    const auto lent = a.lend(256);
+    CHECK_EQ(lent.size(), 256u);
+    CHECK(a.lend(8).empty());                 // one borrower at a time
+    CHECK(a.push<Big>() == nullptr);          // 208 + 208 > 512 - 256
+    CHECK_EQ(a.depth(), 1u);
+    a.unlend();
+    CHECK(a.push<Big>() != nullptr);
+    CHECK(a.lend(256).empty());               // the pages reach into the tail now
+    CHECK(a.lend(96).size() == 96u);
+    a.unlend();
+}
+
+// While the PD Spec share record is lent, the deepest chain under it opens its Share view, and a page over the Share view that
+// would reach into the record is refused (Cards over charger test + PD Spec + Share) instead of overwriting it. Back gives the
+// bytes back.
+static void test_a_page_over_a_lent_share_is_refused() {
+    std::uint32_t t = 5000;
+    for (const Page base : {Page::Home, Page::ChargerTest, Page::Lines}) {
+        Ui &ui = fresh();
+        ui.goto_page(static_cast<uint8_t>(base), t += 100);
+        if (base != Page::ChargerTest) CHECK(ui.push_menu(Menu::Connection, t += 100));
+        CHECK(ui.push_menu(Menu::PdSpec, t += 100));
+        const auto lent = ui.share_lend();
+        CHECK_EQ(lent.size(), ShareRecord::kLend);
+        for (std::size_t i = 0; i < lent.size(); i++) lent[i] = static_cast<std::uint8_t>(i * 13 + 5);
+        CHECK(ui.open_share(qs::Type::PdSpec, qs::kSchemaPdSpec, "PD Spec", 900, t += 100));
+        CHECK(ui.menu() == Menu::Share);
+        if (base == Page::ChargerTest) {
+            CHECK(ui.menu_room());
+            CHECK(!ui.push_menu(Menu::Cards, t += 100));   // it would reach into the lent bytes: refused, said on the notice strip
+            CHECK(ui.menu() == Menu::Share);
+        }
+        CHECK(ui.share_rec().lent());
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 100);
+        CHECK(ui.menu() == Menu::PdSpec);
+        CHECK(!ui.share_rec().lent());
+        if (base == Page::ChargerTest) CHECK(ui.push_menu(Menu::Cards, t += 100));   // the bytes are back
+    }
+}
+
 // Leave and enter again builds the page afresh (its counters restart), and the record it shows is not in the page.
 static void test_a_page_is_built_fresh_and_the_share_record_survives() {
     Ui &ui = fresh();
@@ -211,6 +258,8 @@ int main() {
     test_the_deepest_chain_fits();
     test_every_base_fits_every_reachable_chain();
     test_a_refused_menu_is_not_silent();
+    test_the_arena_lends_its_tail();
+    test_a_page_over_a_lent_share_is_refused();
     test_a_page_is_built_fresh_and_the_share_record_survives();
     test_remembered_state_survives_leaving_the_page();
     test_a_menu_reenters_on_its_default();

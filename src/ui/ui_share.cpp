@@ -11,6 +11,7 @@
 #include "k2/drivers/lcd.hpp"
 #include "k2/core/lz.hpp"
 #include "k2/core/scratch.hpp"
+#include "k2/ui/ui.hpp"
 #include "k2/ui/ui_viewport.hpp"
 
 namespace k2 {
@@ -50,7 +51,7 @@ static_assert(sizeof(PaintWork) <= scratch::kSize, "one paint fits the scratch a
 
 // begin(): the packed block of the record (lz::bound of the buffer).
 struct PackWork {
-    std::uint8_t out[lz::bound(SharePage::kBuffer)];
+    std::uint8_t out[lz::bound(ShareRecord::kMaxBytes)];
 };
 
 }  // namespace
@@ -64,13 +65,14 @@ bool ShareRecord::begin(qrshare::Type type, std::uint8_t schema, std::string_vie
     title_len_ = std::min(title.size(), kTitleMax);
     std::memcpy(title_buf_.data(), title.data(), title_len_);
     title_buf_[title_len_] = '\0';
-    len_ = len <= rec_.size() ? len : 0;
+    std::uint8_t* const rec = data();
+    len_ = len <= cap() ? len : 0;
     packed_ = false;
     v2_ = false;
     if (len_ != 0 && qrshare::records::has_v2(type)) {
         // the card and the cable re-pack to schema v2 in place, in the one share record buffer (never longer than the v1
         // record, and smaller than any LZ4 block of it): the link form comes out as the smaller code
-        const std::size_t n = qrshare::records::pack_v2(type, {rec_.data(), len_}, rec_, ext, steps_blk);
+        const std::size_t n = qrshare::records::pack_v2(type, {rec, len_}, {rec, cap()}, ext, steps_blk);
         if (n != 0) {
             len_ = n;
             schema_ = qrshare::records::kSchemaV2;
@@ -80,9 +82,9 @@ bool ShareRecord::begin(qrshare::Type type, std::uint8_t schema, std::string_vie
     if (!v2_ && len_ != 0) {   // LZ4 the record in place when that saves a quarter (the block is built in the scratch arena)
         scratch::Lease lease(K2_P("share"));
         auto &z = scratch::as<PackWork>();
-        const std::size_t n = qrshare::pack({rec_.data(), len_}, z.out);
+        const std::size_t n = qrshare::pack({rec, len_}, z.out);
         if (n != 0) {
-            std::memcpy(rec_.data(), z.out, n);
+            std::memcpy(rec, z.out, n);
             len_ = n;
             packed_ = true;
         }
@@ -92,8 +94,10 @@ bool ShareRecord::begin(qrshare::Type type, std::uint8_t schema, std::string_vie
     return parts_ != 0;
 }
 
+SharePage::~SharePage() { ctx_.ui->share_release(); }
+
 void SharePage::show(unsigned index, uint32_t now_ms) {
-    index_ = parts() ? index % parts() : 0;
+    index_ = codes() ? index % codes() : 0;
     shown_ms_ = now_ms;
     painted_ = false;
 }
@@ -150,7 +154,10 @@ void SharePage::paint(bool clear) {
         temp = k.link.temp;
         line = k.link.line;
         const std::span<char> text(reinterpret_cast<char *>(temp), kLinkBuf);
-        if (!kept) tn = v2() ? lk::encode_v2(type(), record(), text) : lk::encode(type(), record(), packed(), text);
+        if (!kept)
+            tn = link_parts() > 1 ? lk::encode_part(type(), record(), packed(), v2(), index_, text)
+                 : v2()           ? lk::encode_v2(type(), record(), text)
+                                  : lk::encode(type(), record(), packed(), text);
     } else {
         code = k.frame.code;
         temp = k.frame.temp;
@@ -187,16 +194,29 @@ void SharePage::paint(bool clear) {
     caption_shown_ = qrview::caption_fits(plan_.box, kTextH);
     if (!caption_shown_) return;
 
-    char tail[12];
-    const std::size_t tl = parts() > 1 && !link_ ? fmt::format(tail, K2_P(" %u/%u"), index_ + 1, parts()) : 0;
     char text[qrview::kCells + 1];
-    const std::size_t cells = std::min<std::size_t>(qrview::kCells, static_cast<std::size_t>(a.w / 6));
-    const std::string_view shown = link_ ? link_caption(type()) : title();
-    const std::size_t sn = std::min(shown.size(), cells > tl ? cells - tl : 0);
-    std::memcpy(text, shown.data(), sn);
-    std::memcpy(text + sn, tail, tl);
-    text[sn + tl] = '\0';
-    qrview::draw_line_in(a, y, text);
+    qrview::draw_line_in(a, y, caption(text, link_ ? link_caption(type()) : title()));
+}
+
+// The line that names the code on show: `shown` with " i/n" for a part of the K2 data frames, "Scan i of n: <what>" for a part of
+// a two-part link (`shown` is then its "Scan: <what>" caption), `shown` alone for one code. Cut at the panel's text cells.
+const char *SharePage::caption(char (&text)[qrview::kCells + 1], std::string_view shown) const {
+    char head[16];
+    std::size_t hl = 0, tl = 0;
+    char tail[12];
+    if (link_ && link_parts() > 1) {
+        hl = fmt::format(head, K2_P("Scan %u of %u: "), index_ + 1, link_parts());
+        shown.remove_prefix(std::min(shown.size(), kScanPrefix.size()));
+    } else if (!link_ && parts() > 1) {
+        tl = fmt::format(tail, K2_P(" %u/%u"), index_ + 1, parts());
+    }
+    const std::size_t cells = std::min<std::size_t>(qrview::kCells, static_cast<std::size_t>(area().w / 6));
+    const std::size_t sn = std::min(shown.size(), cells > hl + tl ? cells - hl - tl : 0);
+    std::memcpy(text, head, hl);
+    std::memcpy(text + hl, shown.data(), sn);
+    std::memcpy(text + hl + sn, tail, tl);
+    text[hl + sn + tl] = '\0';
+    return text;
 }
 
 // The text view (Long OK): what the code is and how it reads, the camera hint a wide code needs, and the keys. Text only, so
@@ -207,19 +227,12 @@ void SharePage::paint_info() {
     painted_ = true;
     drawn_n_ = 0;   // the panel holds no code now: the next code paint wipes the text off first
     wipe();
-    char tail[12];
-    const std::size_t tl = parts() > 1 && !link_ ? fmt::format(tail, K2_P(" %u/%u"), index_ + 1, parts()) : 0;
     char text[qrview::kCells + 1];
-    const std::size_t cells = std::min<std::size_t>(qrview::kCells, static_cast<std::size_t>(a.w / 6));
-    const std::size_t tn = std::min(title().size(), cells > tl ? cells - tl : 0);
-    std::memcpy(text, title().data(), tn);
-    std::memcpy(text + tn, tail, tl);
-    text[tn + tl] = '\0';
     constexpr int kPitch = qrview::kLineH + 4;
     int y = 16;
-    qrview::draw_line_in(a, y, text);
+    qrview::draw_line_in(a, y, link_ ? title().data() : caption(text, title()));   // title() is NUL terminated (ShareRecord::begin)
     y += kPitch;
-    qrview::draw_line_in(a, y, link_ ? link_caption(type()).data() : K2_P("K2 data code"));   // link_caption() is NUL terminated text
+    qrview::draw_line_in(a, y, link_ ? caption(text, link_caption(type())) : K2_P("K2 data code"));
     y += kPitch;
     if (n_ > 0) {
         fmt::format(text, K2_P("QR version %d, %d px modules"), version(), look_.px);
@@ -229,6 +242,7 @@ void SharePage::paint_info() {
         if (!hint.empty()) qrview::draw_line_in(a, y, hint.data());
     }
     y = a.y + a.h - 2 * kPitch;
+    if (codes() > 1) qrview::draw_line_in(a, y - kPitch, K2_P("+ or -: the other part"));
     if (has_link_form()) qrview::draw_line_in(a, y, link_ ? K2_P("OK: K2 data code") : K2_P("OK: link code"));
     qrview::draw_line_in(a, y + kPitch, K2_P("BACK or long OK: the code"));
 }
@@ -277,9 +291,9 @@ bool SharePage::on_event(Event e) {
             shown_ms_ = ctx_.now;
         }
     } else if (e.button == Button::Plus || e.button == Button::Minus) {
-        if (parts() > 1 && !link_) {
+        if (codes() > 1) {
             cycling_ = false;   // a hand on the buttons: stay on the part chosen
-            show(e.button == Button::Plus ? index_ + 1 : index_ + parts() - 1, ctx_.now);
+            show(e.button == Button::Plus ? index_ + 1 : index_ + codes() - 1, ctx_.now);
         }
     } else {
         return false;   // BACK pops the page
@@ -291,10 +305,9 @@ bool SharePage::on_event(Event e) {
 Strip SharePage::labels() const {
     Strip l = base_labels();
     l[Button::Ok] = l[Button::Minus] = l[Button::Plus] = sl::None;
-    if (has_link_form()) {   // names the code the press switches TO
-        l[Button::Ok] = link_ ? sl::K2Data : sl::Link;
-    } else if (parts() > 1) {
-        l[Button::Ok] = cycling_ ? sl::Hold : sl::Auto;
+    if (has_link_form()) l[Button::Ok] = link_ ? sl::K2Data : sl::Link;   // names the code the press switches TO
+    else if (parts() > 1) l[Button::Ok] = cycling_ ? sl::Hold : sl::Auto;
+    if (codes() > 1) {
         l[Button::Minus] = sl::Prev;
         l[Button::Plus] = sl::Next;
     }

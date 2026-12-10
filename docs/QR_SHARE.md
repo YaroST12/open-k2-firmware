@@ -201,7 +201,7 @@ so the map of a firmware version is that file at its git commit. `usb::log_packe
   reads from the format string of that id): signed = zigzag varint, unsigned (`%u`, `%x`) = varint, string = length byte plus up
   to 28 bytes. An argument takes the room it needs; when the next one does not fit the 63 bytes, the entry stops before it.
 
-The ring drops whole oldest entries; the record carries the newest ones that fit 510 bytes, oldest first, and `older` says
+The ring drops whole oldest entries; the record carries the newest ones that fit 659 bytes (one link code's worth: two K2 data frames), oldest first, and `older` says
 whether anything before them was left out. A typical entry is 6 to 12 bytes, against about 60 for the text line.
 
 Plain text lines written through `usb::log` / `log_fmt` (a few in `fusb302`, `fault`, `dfu`) have no id and are not in the ring;
@@ -289,8 +289,11 @@ of the matrix (checks not tied to a PDO) is the cell's own verdict.
 Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
 389 B (28 of 38 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 630 B; the
 all-wide worst 1029 B (1059 B with the provenance). A dense check costs about 11 B, so some 20 more checks take a dense run past the
-link's 659 B. The link holds 659 B and the card's section 688 B: a run past either is written
-without its matrix, and past that keeps the older form there (link: version 3 below; card: version 6).
+link's 659 B. One link code holds 659 B, a two-part link 1200 B (lent by the page arena; "Two-part link" below) and the card's section
+688 B: a run past either is written without its matrix, and past that keeps the older form there (link: version 3 below; card:
+version 6). So the Share view tries, in order: the record with its matrix in one code; in two parts; without the matrix in one code or
+two parts; version 3. An LZ4 block that saves a quarter goes first in each (`ShareRecord::begin`), so a record that packs under 659 B
+stays one code.
 
 The common-limit table (`kCommonLimits`, `tools/pdspec_limits.tsv`) is append-only per check, and each check's matrix columns (`cols`
 in `kDefs`) are frozen once released: stored and shared records hold the index and the row widths.
@@ -343,7 +346,13 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
   left out and **long OK** shows a text view instead (what the code is, its QR version and module size, the wide-camera hint
   for a code that needs it, the keys); long OK or BACK returns to the code, any other key acts on it. The parts of a multi
   part record cycle every 1.5 s; [+] / [-] page and stop the cycling, OK holds or resumes it, BACK returns. The screen repaints
-  only when the part changes. The record lives in a static 510 byte buffer; each paint encodes its part in the shared scratch
+  only when the part changes. The record lives in a static 659 byte buffer (`ShareRecord::kBuffer`). A record past one code (a dense
+  PD Spec run, up to 1200 B, `ShareRecord::kLend`) is built in the last 1200 B of the page arena instead (`Ui::share_lend()`), which
+  are idle while the Share view is the top page: the PD Spec chain under it uses at most about 3 KB of the 7 KB arena (a static_assert
+  in `ui.hpp` keeps it so). A page pushed over the Share view that would reach into them is refused (the arena's limit stops short
+  of the lent bytes); the bytes, and the record with them, go back when the Share view is destroyed or its open fails, so a
+  two-part record is not kept for a later view. No .bss for the two-part link. The scratch arena could not lend them: a lease
+  ends with its call, and every paint of the view leases it. Each paint encodes its part in the shared scratch
   arena and gives it back: no heap, no page member for the encoder. The arena holds, per paint, either a link (code and temp,
   2 x 1280 B, the link text built at the front of temp and the pixel line over temp after the encode) or a K2 data frame (its
   text, code and temp, about 1.6 KB); a union of the two, 2560 B of the 2816 B arena, so bss is unchanged.
@@ -357,11 +366,11 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
 - Left out: built-in chips and the identity record have no opener (the LOG head carries the git string and uptime; no text
   headroom left for a second chooser; the identity and boot-info links and page views exist and are tested, so an opener is
   all that is missing); Black Box rings and captures are several KB, far over the 1320 B record limit (use `tools/pd_trace.py`).
-- **Multi-part links are deferred.** A record that needs more than one code (the log; a record whose link passes the one-code
-  cap of 929 characters, QR version 21) has no link form: the page would have to gather the parts of one record (links with a part number, kept in the
-  browser until the set is complete). The 8-row quirk cable now fits one code as a version '2' link (189 B schema 2 record,
-  302 characters, QR version 11), so every cable with up to 8 quirk rows has a link; until the rest fit, they are the K2 data
-  frames and `tools/k2_qr.py`.
+- **Two-part links.** A record past one link code (659 B) and up to 1200 B opens as a two-part link (below, "Two-part link"):
+  two codes, captioned `Scan 1 of 2: PD Spec results` and `Scan 2 of 2: PD Spec results`; [+] / [-] page them, they never
+  cycle (the phone leaves the camera to open each), OK still switches to the K2 data frames (paged with [+] / [-] too). The
+  text view (long OK) names the part and adds `+ or -: the other part`. The log (several KB) has no link form; the 8-row quirk
+  cable fits one code as a version '2' link (189 B schema 2 record, 302 characters, QR version 11).
 - **A record that fits one link opens as a link, not as the K2 data frame.** The kinds with a link form are the report card,
   a cable (e-marker record), the source's PDOs, the firmware identity, the boot info and a PD Spec run (table under "Link form"). Long OK on the
   charger test Results page, the Cards detail, a saved cable, a live e-marker read or the Who's attached Source tab opens the Share view
@@ -406,6 +415,55 @@ A phone scanner shows the same `K2:...` text; paste it into `decode`.
 `python3 tools/k2_remote.py bootinfo [--json]` reads the boot info over USB (remote command 0x35); it carries the same text as
 the BI record.
 
+## Two-part link
+
+A record past one link code goes out as two links, each a whole address a phone camera opens:
+
+    https://yarost12.github.io/open-k2-firmware/r/#<version><kind><i><n>.<base64url of: id u32 LE | slice>
+
+- `<version>` and `<kind>` as in the one-code form (below); `<i>` is the part, 1 or 2, and `<n>` the count, 2. The digits after the
+  kind break the one-code form's `<version><kind>.` on purpose: a page or tool that does not know parts refuses a part instead of
+  reading half a record.
+- `id` is the CRC-32 (zlib) of the whole record as carried (the LZ4 block for an upper case letter). It names the run, so parts of
+  two runs never join, and it checks the join. Slices are equal, as in the K2 data frame: `S = ceil(len / n)`, part `i` carries
+  bytes `[(i-1)*S, min(i*S, len))`.
+- **Size.** Each part stays QR version 20 or less, where the 14 px caption still fits under the box (version 20: 210 px box,
+  15 px margin; version 21: 218 px, 11 px, `qrview::caption_fits`). Version 20 holds 858 characters; the head is 52 (the base, 2
+  characters of version and kind, 2 part digits, the dot), which leaves 806 characters of base64url: 604 bytes, the 4 byte id and
+  600 bytes of slice. Two parts carry at most **1200 B** (`qrshare::link::kMaxPartsRecord`), the page arena's lent bytes. Allowing version 21
+  parts would carry 1306 B but leave the parts unlabelled.
+- **Which records.** Every kind with a link form takes the rule (`link::link_parts()`: 1 when the record fits one code, 2 up to
+  1200 B, else none). In practice only a PD Spec run is that large: the card (v2, at most 659 B with its Deep block), the cable (v2,
+  at most 189 B), the PDOs, the identity and the boot info all fit one code; the log has no link form. The Deep card still drops its
+  Xiaomi block past one code (converting it is not free: the card's v2 packer caps at one code).
+- **K2.** `link::encode_part()`; the share view's `codes()` is the count of the form on show (link parts or K2 data frames), and
+  `index()` picks one (`src/ui/ui_share.cpp`).
+- **The page** (`docs/site/r/view.js`). A phone camera opens each code in a new tab, so the parts meet in `localStorage` (one per
+  site, shared by its tabs; `sessionStorage` is per tab), under `k2-parts:<version><kind><n>-<id hex>`, kept 30 minutes (expired
+  sets are dropped on every visit). A lone part shows "Part 1 of 2" with the text "This PD Spec run takes 2 codes. Part 1 is in.
+  Press + on the K2 to show part 2, then scan it." and nothing goes into the history. When the other part comes in (either
+  order, either tab), the tab that has the set joins it, checks the CRC-32, and draws the record; the first tab hears the
+  `storage` event and draws it too. The joined record becomes an ordinary one-code text (`1s.<base64url>` or `1S.`) of any
+  length: the address, the history, Copy text, Share link and Compare take it unchanged. A set that does not add up is refused
+  and dropped; parts of two runs wait apart. With no storage (a private window that refuses it) the page says so: paste both
+  links into the Paste box, one per line. Readers: `docs/site/r/card.js` `splitPart` / `joinParts`, `tools/web/k2report.js`
+  `shareText`, `tools/k2_qr.py` `split_part` / `join_parts` / `decode_links` (`decode-link P1 P2`, any order; exit 1 names a
+  missing part).
+- **Tests.** `tests/test_qrshare_link.cpp` (the rule, the encoder, every part a version 20 code the independent reader returns,
+  the goldens `tests/fixtures/qrlink_parts.tsv`, frozen bytes: the all-wide worst version 7 record, 979 B, LZ4 724 B; a dense run
+  with 20 check ids from 200 up, past any table for a while, 820 B; a longer check table moves neither, and the builders leave out
+  their highest ids to stay two parts), `tests/test_ui_share.cpp` (the share view in four rotations), `tests/test_qrlink.py`,
+  `tests/test_linkparts.mjs` (the page's readers against `tests/fixtures/qrlink_parts_decoded.json`, and headless Chrome with the two
+  parts in two tabs, both orders).
+
+Measured (byte mode, level L; box = (modules + 8) x 2 px):
+
+| Record | As carried | Part links (characters) | QR version | Box | Caption |
+|---|---|---|---|---|---|
+| all-wide worst run, 979 B | 724 B LZ4 | 540 + 540 | 16 + 16 | 178 px | fits |
+| dense run + 20 new ids, 820 B | 820 B | 604 + 604 | 17 + 17 | 186 px | fits |
+| the cap, 1200 B (incompressible) | 1200 B | 858 + 858 | 20 + 20 | 210 px | fits (15 px margin) |
+
 ## Link form (one code, one record)
 
     https://yarost12.github.io/open-k2-firmware/r/#<version><kind>.<base64url>
@@ -434,15 +492,16 @@ the BI record.
 - Which records get a link form is one rule (`qrshare::link::fits()`): the record that goes into the link (packed or not, or
   already a v2 record) must make a link of at most 929 characters, the byte-mode capacity of QR version 21 at level L (101
   modules, 2 px each on the panel, read by the main camera in the owner's scans). The base (with the `#`) is 47 characters and `<version><kind>.` 3,
-  which leaves 879 characters of base64url: at most 659 record bytes. Every record an opener builds is at most the 510 byte
-  share buffer, so the largest link in practice is 730 characters, QR version 19; versions 20 and 21 are headroom. (Before the
+  which leaves 879 characters of base64url: at most 659 record bytes. A larger record (a dense PD Spec run, up to the 1200 bytes
+  the page arena lends) goes out as a two-part link (above); the largest one-code link of the other kinds is the 510 byte cable record as
+  held, 730 characters, QR version 19. (Before the
   look policy the limit was one version 11 code, 321 characters and 203 bytes: a cable with many quirk rows, a 510 byte
   record, had no link until now.) That holds for the card (as a version '2' link: 68 to 109 B for the golden and captured cards,
   141 to 196 characters, and 187 B, 300 characters, in the synthetic all-limits worst case, so the v2 card always fits with
   room; as a version '1' link the format-8 card is 204 B and makes a 322 character link, one character to spare, and formats
   3 to 6 were at most 196 B, 312 characters, and still decode), the identity (at most 64 B), the PDOs (at most 50 B), the boot info (about 180 B, 290 characters) and a
   cable with up to 8 quirk rows (189 B as a version '2' record, a 302 character link; as a version '1' link a cable with up to
-  4 quirk rows is 261 characters packed) and a PD Spec run (the golden 48-cell run is 344 B, a 509 character link; the share buffer's 653 B is a 921 character link, QR version 21, so a run that fits the buffer always has the link form). The log has no link form. The text is built at paint time in the share view's
+  4 quirk rows is 261 characters packed) and a PD Spec run (the golden 48-cell run is 344 B, a 509 character link; a run up to 659 B is one code of at most 929 characters, QR version 21; a run past it, up to 1200 B, is a two-part link). The log has no link form. The text is built at paint time in the share view's
   scratch text buffer: no new resident buffer.
 - The page (`docs/site/r/`) reads the fragment and shows, for every kind, a header, a row of tiles and a full view in sections:
   - PD Spec run (`s` / `S`): one tile per family (Caps order and Caps R2.0 to R3.3, then Fixed, PPS, AVS, Timeout, Reset, EPR AVS) with its counts and worst finding, then "The run" (how it ended, families, the cable presented, the source revision heard, the score, the record version) a "Caps by PD revision" section, and one section per family with every check (verdict, worst, limit, where seen, count, fails, penalty, a caps note). The page reads the check table from the site's `k2proto.js` (`docs/site/r/pdspec.js` on `decodePdSpecRecord`, `pdSpecLimit`, `pdSpecAt`), loaded only for this kind; `tests/test_recordspage.mjs` holds it against the Python decoder's golden (`tests/fixtures/qrlink_decoded.json`)

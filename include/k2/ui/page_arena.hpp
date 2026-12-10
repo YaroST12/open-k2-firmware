@@ -8,11 +8,15 @@
 // nullptr and builds nothing, when the object does not fit or the depth is full; the caller static_asserts the real
 // page chains so the refusal is a safety net that is never reached.
 //
+// lend() hands out the buffer's last bytes to one borrower (the Share view's two-part record): pushes stop short of them
+// until unlend(), so a page built while they are lent refuses as if the arena were full.
+//
 // The element base class has no virtual destructor (that would pull operator delete into the image), so every entry
 // stores a plain destroy function pointer made for the concrete type at push time.
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include "k2/core/bss_zero.hpp"
 #include <new>
 #include <type_traits>
@@ -66,6 +70,15 @@ public:
     }
     void clear() { pop_to(0); }
 
+    // The last `n` bytes of the buffer, lent until unlend(): empty when the pages already reach into them or bytes are lent.
+    std::span<std::uint8_t> lend(std::size_t n) {
+        if (lent_ != 0 || n == 0 || used_ + n > Capacity) return {};
+        lent_ = n;
+        return {buf_ + (Capacity - n), n};
+    }
+    void unlend() { lent_ = 0; }
+    std::size_t lent() const { return lent_; }
+
     std::size_t depth() const { return depth_; }
     std::size_t used() const { return used_; }
     [[gnu::noinline]] Base *at(std::size_t i) const { return i < depth_ ? e_[i].obj : nullptr; }
@@ -85,7 +98,7 @@ private:
     [[gnu::noinline]] void *alloc_slot(std::size_t size, std::size_t align) {
         if (depth_ >= Depth) return nullptr;
         const std::size_t at = align_up(used_, align);
-        if (at + size > Capacity) return nullptr;
+        if (at + size > Capacity - lent_) return nullptr;
         e_[depth_].prev_used = used_;
         used_ = at + size;
         return buf_ + at;
@@ -101,6 +114,7 @@ private:
     Entry e_[Depth];
     std::size_t used_ K2_BSS_INIT(0);
     std::size_t depth_ K2_BSS_INIT(0);
+    std::size_t lent_ K2_BSS_INIT(0);   // the buffer's last bytes lent out (lend())
 };
 
 }  // namespace k2

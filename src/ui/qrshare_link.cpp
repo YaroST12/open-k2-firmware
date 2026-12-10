@@ -75,13 +75,16 @@ bool fits(Type type, std::span<const std::uint8_t> record, bool packed) {
 
 bool fits(char kind, std::size_t len) { return supported(kind) && len != 0 && len <= kMaxRecord; }
 
-std::size_t base64url_encode(std::span<const std::uint8_t> in, std::span<char> out) {
+// base64url of the bytes of `a` followed by `b` (a part link's id and slice, no copy of the two together).
+static std::size_t b64_cat(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b, std::span<char> out) {
     static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";   // k2-plain: lookup table
-    if (out.size() < b64_len(in.size())) return 0;
+    const std::size_t total = a.size() + b.size();
+    if (out.size() < b64_len(total)) return 0;
+    const auto at = [&](std::size_t i) { return unsigned(i < a.size() ? a[i] : b[i - a.size()]); };
     std::size_t o = 0;
-    for (std::size_t i = 0; i < in.size(); i += 3) {
-        const std::size_t left = in.size() - i;
-        const unsigned v = unsigned(in[i]) << 16 | (left > 1 ? unsigned(in[i + 1]) << 8 : 0u) | (left > 2 ? unsigned(in[i + 2]) : 0u);
+    for (std::size_t i = 0; i < total; i += 3) {
+        const std::size_t left = total - i;
+        const unsigned v = at(i) << 16 | (left > 1 ? at(i + 1) << 8 : 0u) | (left > 2 ? at(i + 2) : 0u);
         out[o++] = kAlphabet[v >> 18];
         out[o++] = kAlphabet[v >> 12 & 63];
         if (left > 1) out[o++] = kAlphabet[v >> 6 & 63];
@@ -89,6 +92,8 @@ std::size_t base64url_encode(std::span<const std::uint8_t> in, std::span<char> o
     }
     return o;
 }
+
+std::size_t base64url_encode(std::span<const std::uint8_t> in, std::span<char> out) { return b64_cat(in, {}, out); }
 
 // kBase + version + kind + '.' + base64url(record), NUL terminated.
 static std::size_t emit(char version, char kind, std::span<const std::uint8_t> record, std::span<char> out) {
@@ -118,6 +123,30 @@ std::size_t encode_v2(Type type, std::span<const std::uint8_t> v2record, std::sp
     if (!records::has_v2(type) || v2record.empty() || v2record[0] != records::kSchemaV2) return 0;
     if (!fits(type, v2record.size())) return 0;
     return emit(kVersionV2, kind_letter(type, false), v2record, out);
+}
+
+unsigned link_parts(Type type, std::size_t len) {
+    if (fits(type, len)) return 1;
+    return supported(type) && len != 0 && len <= kMaxPartsRecord ? kMaxLinkParts : 0;
+}
+
+std::size_t encode_part(Type type, std::span<const std::uint8_t> record, bool packed, bool v2, unsigned index, std::span<char> out) {
+    constexpr unsigned n = kMaxLinkParts;
+    if (link_parts(type, record.size()) != n || index >= n || out.size() < kMaxPartText + 1) return 0;
+    const std::size_t s = (record.size() + n - 1) / n;   // equal slices, as the K2 data frame cuts them
+    const std::size_t at = index * s, len = std::min(s, record.size() - at);
+    std::array<std::uint8_t, kPartId> id;
+    const std::uint32_t crc = crc32(record);
+    for (std::size_t i = 0; i < kPartId; i++) id[i] = static_cast<std::uint8_t>(crc >> (8 * i));
+    std::memcpy(out.data(), kBase.data(), kBase.size());
+    out[kBase.size()] = v2 ? kVersionV2 : kVersion;
+    out[kBase.size() + 1] = kind_letter(type, packed && !v2);
+    out[kBase.size() + 2] = static_cast<char>('1' + index);
+    out[kBase.size() + 3] = static_cast<char>('0' + n);
+    out[kBase.size() + 4] = '.';
+    const std::size_t b = b64_cat(id, record.subspan(at, len), out.subspan(kPartHead));
+    out[kPartHead + b] = '\0';
+    return kPartHead + b;
 }
 
 std::size_t encode_kind(char kind, std::span<const std::uint8_t> record, std::span<char> out) {

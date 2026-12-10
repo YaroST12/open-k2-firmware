@@ -254,8 +254,19 @@ void test_long_ok_shares_the_result() {
         CHECK_EQ(ix.has(id) != 0, want.verdict() != pdspec::Verdict::Pending);
         CHECK_COND(specsec::rec::cell(rec.data(), rec.size(), id) == want);
     }
+    CHECK_COND(ui.share_rec().lent());   // built in the page arena's tail, given back when the view closes
     // A short OK on the result toasts the check; the page stays.
     ui.pop_menu(g_now);
+    CHECK_COND(!ui.share_rec().lent());
+    // The ports busy (here an inline interrogation): every menu is refused, so is the Share view, and the page says so.
+    g_stub.twin_iq_busy = true;
+    press(ui, Button::Ok, ButtonEvent::Long);
+    run(ui, 100);
+    CHECK_COND(ui.menu() == Menu::PdSpec);
+    CHECK_COND(!ui.share_rec().lent());
+    CHECK_COND(ui.pd_spec_page()->note() == "Busy. Share again soon");
+    g_stub.twin_iq_busy = false;
+    run(ui, 3000);
     run(ui, 100);
     press(ui, Button::Ok);
     CHECK_EQ(int(ui.pd_spec_page()->stage()), int(Stage::Results));
