@@ -77,6 +77,9 @@ const ev = (s) => page.eval(s);
 async function pick(no, level = "deep", enabled = true, pdos = 1) {
   await ev("__fake.cards = [{ no: " + no + ", name: '', pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: " + pdos + ", runs: 2, state: 'done'" +
            (level ? ", level: '" + level + "'" : "") + " }]");
+  // the page reads the card list once per connection (then only on a cards event, which this HTTP fake has none of): reconnect
+  await ev("document.getElementById('connect').click(); document.getElementById('connect').click()");
+  await page.until("document.getElementById('status').textContent === 'connected'", 10000, "connected again");
   await ev("location.hash = '#home'");
   await ev("location.hash = '#cards'");
   await page.until("!!document.querySelector('#cards [data-id=\"" + no + "\"]')", 5000, "the card row");
