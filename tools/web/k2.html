@@ -2102,8 +2102,8 @@ var K2Proto = (function () {
       { label: "Image free", value: m.ok ? kb1(m.image_free) + " KB" : "--" },
       { label: "Heap", value: "none" }
     ];
-    var foot = !m.ok ? "Reading memory" : m.level === "error" ? "Storage full: delete cards" :
-      m.level === "caution" ? "Storage low: delete cards" : "Stack never below " + m.psp_low + " B";
+    var foot = !m.ok ? "Reading memory" : m.level === "error" ? "Storage full. Delete cards" :
+      m.level === "caution" ? "Storage low. Delete cards" : "Stack never below " + m.psp_low + " B";
     return { rows: rows, footer: foot, tone: m.ok && m.level !== "unknown" && m.level !== "ok" ? m.level : "info" };
   }
 

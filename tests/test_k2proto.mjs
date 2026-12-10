@@ -2605,12 +2605,12 @@ test("memory: the view has the device's rows, units and footer", () => {
   assert.equal(c.rows[5].level, "caution");
   assert.equal(c.rows[5].word, "LOW");
   assert.equal(c.tone, "caution");
-  assert.equal(c.footer, "Storage low: delete cards");
+  assert.equal(c.footer, "Storage low. Delete cards");
   const e = P.memoryView(P.decodeMemory(memWith(7400, 3, { 32: 146 - 5 })));
   assert.equal(e.rows[5].level, "error");
   assert.equal(e.rows[5].word, "FULL");
   assert.equal(e.tone, "error");
-  assert.equal(e.footer, "Storage full: delete cards");
+  assert.equal(e.footer, "Storage full. Delete cards");
   const s = P.memoryView(P.decodeMemory(memWith(5312, 3, { 32: 40 })));
   assert.equal(s.rows[1].level, undefined, "the stack row never carries a level");
   assert.equal(s.tone, "info");
