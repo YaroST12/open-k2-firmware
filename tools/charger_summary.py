@@ -74,8 +74,8 @@ def _never_offered(s):
 
 
 def _class_a_ramp(rows):
-    """A finished QC3 Class B ramp of a Class A charger (result_layout is_class_a_ramp): its 5 / 12 V passes are plain QC3."""
-    return (rows[0]["protocol"] == "qc3b" and any(s["result"] == "skip" and s["reason"] == CLASS_A for s in rows)
+    """A finished QC Class B row of a Class A charger (result_layout is_class_a_ramp): any 5 / 12 V passes are plain QC2 / QC3."""
+    return (rows[0]["protocol"] in ("qc2b", "qc3b") and any(s["result"] == "skip" and s["reason"] == CLASS_A for s in rows)
             and all(s["result"] in ("pass", "skip") for s in rows))
 
 
