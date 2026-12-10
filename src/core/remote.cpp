@@ -78,6 +78,7 @@
 #include "k2/pd/diag_live.hpp"
 #include "k2/pd/diag_wire.hpp"
 #include "k2/core/trace_hid_hw.hpp"
+#include "k2/core/change_events.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -834,7 +835,11 @@ remote::PdOpResult Remote::pd_release() {
 // The host dead-man lease (k2/core/lease.hpp). The dispatcher arms it for the host commands that can hold the output above
 // 5 V and refreshes it on every request; poll() ticks it once per main-loop pass and runs the same stop path on expiry or
 // an unplug. A charger test is never stopped by it: the lease ends when a test takes the ports.
-void Remote::lease_touch() { lease_.touch(systick::millis()); }
+void Remote::lease_touch() {
+    const uint32_t now = systick::millis();
+    lease_.touch(now);
+    events::hub().touch(now);   // any request keeps the change events armed
+}
 
 void Remote::lease_arm() {
     const uint32_t now = systick::millis();
@@ -1436,7 +1441,11 @@ remote::Status Remote::fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t fl
 }
 
 bool Remote::fs_busy() const { return scratch::held(); }
-remote::FsScrubInfo Remote::fs_scrub() { return fs::scrub(); }
+remote::FsScrubInfo Remote::fs_scrub() {
+    const remote::FsScrubInfo r = fs::scrub();
+    if (r.ok) events::mark(events::kResync);   // both stores repacked: a host re-reads its lists
+    return r;
+}
 remote::FsCheckInfo Remote::fs_check() { return fs::check(); }
 // p = [7, sub, ...]: lengths checked by the dispatcher.
 uint8_t Remote::fs_put(std::span<const uint8_t> p) {
@@ -1446,7 +1455,9 @@ uint8_t Remote::fs_put(std::span<const uint8_t> p) {
     const uint32_t n = remote::detail::rd32(p.data() + 2);
     const auto rest = p.subspan(6);
     if (p[1] == remote::kPutChunk) return uint8_t(fsput::chunk(v, n, rest));
-    return uint8_t(fsput::commit(v, n, {reinterpret_cast<const char*>(rest.data()), rest.size()}));
+    const fsput::Err e = fsput::commit(v, n, {reinterpret_cast<const char*>(rest.data()), rest.size()});
+    if (e == fsput::Err::Ok) events::mark(events::kResync);   // a file replaced under the stores
+    return uint8_t(e);
 }
 
 uint16_t Remote::saved_log_len() { return static_cast<uint16_t>(storage::saved_log_len()); }
@@ -1892,6 +1903,42 @@ size_t Remote::diagnose(std::span<const uint8_t> p, std::span<uint8_t> out) {
 // The Black Box push mode over HID: the session and the report pump live in k2::trace_hid_hw (service() in the main loop).
 size_t Remote::trace_hid(std::span<const uint8_t> p, std::span<uint8_t> out) {
     return k2::trace_hid_hw::command(p, out);
+}
+
+size_t Remote::events(uint8_t op, std::span<uint8_t> out) {
+    events::command(op, static_cast<uint8_t>(usb::reply_route()), systick::millis(), out.first<events::kReplyBytes>());
+    return events::kReplyBytes;
+}
+
+namespace {
+constexpr uint32_t mix(uint32_t h, uint32_t v) { return (h ^ v) * 16777619u; }   // FNV-1a step over words
+constexpr uint8_t kEventsKeepFree = 3;   // IN queue slots a change report leaves for responses (as trace_hid_hw)
+}  // namespace
+
+// Runs once per events tick (~100 ms) while a host has them armed; nothing while off.
+void Remote::push_events() {
+    events::Hub &h = events::hub();
+    if (h.on() && !usb::configured()) h.off();   // unplugged or reset: the next host has not armed them
+    if (!h.tick(systick::millis())) return;
+    // A run starts (busy, a new run id) and ends or stops (busy drops); step-by-step progress is not a change.
+    const bool ct = ui_.charger_test_busy(), spec = ui_.pdspec_active();
+    h.observe(0, ui_.charger_test_results().run_id() * 4u + (ct ? 1u : 0u) + (spec ? 2u : 0u), events::kRun);
+    // The contract and attach, as the Link page and the strip show them. Not while a run or tool owns the ports: its steps
+    // request level after level (the run bit brackets it), so the one change of the whole run is marked when it ends.
+    if (!ui_.ports_busy()) {
+        const pd::SourceCaps &caps = pd::active_caps();
+        const pd::Contract &c = fusb302::contract();
+        const pd::Link &link = ui_.link();
+        uint32_t sig = mix(2166136261u, uint32_t(fusb302::active_cc()) | uint32_t(caps.valid) << 2 | uint32_t(caps.num_pdos) << 3 |
+                                            uint32_t(caps.spec_rev) << 8 | uint32_t(caps.epr) << 10 | uint32_t(link.attached()) << 11 |
+                                            uint32_t(link.inline_mode()) << 12 | uint32_t(c.valid) << 13 | uint32_t(c.pos) << 16);
+        sig = mix(sig, uint32_t(c.mv) << 16 | c.op_ma);   // no RDO flags, no PS_RDY: a PPS keep-alive re-Request is no change
+        for (size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); i++) sig = mix(sig, caps.pdos[i].raw);
+        h.observe(1, sig, events::kContract);
+    }
+    std::array<uint8_t, events::kReportBytes> f;
+    const bool can = static_cast<uint8_t>(usb::reply_route()) == h.route() && usb::tx_free() > kEventsKeepFree && !trace_hid_hw::active();
+    if (h.take(can, f)) usb::send_report(f.data());
 }
 
 // The battery recorder: the same Service the Battery place drives.

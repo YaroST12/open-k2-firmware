@@ -12,6 +12,7 @@
 #include "k2/drivers/systick.hpp"
 #include "k2/core/version.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/core/change_events.hpp"
 
 namespace k2::report_card::hw {
 namespace {
@@ -26,8 +27,12 @@ struct ModuleState {
 };
 constinit ModuleState g_st;
 bool g_quiet = true;   // the main loop's last may_write: a rename or delete waits for it (no database write mid-run)
-Err written(Err e) {
-    if (e == Err::Ok) ++g_st.gen;
+void bumped(std::uint8_t what = events::kCards) {   // a card write: the generation the pages cache on, the host's change event
+    ++g_st.gen;
+    events::mark(what);
+}
+Err written(Err e, std::uint8_t what = events::kCards) {
+    if (e == Err::Ok) bumped(what);
     else K2LOG("[CARD] write refused: %d\n", int(e));
     return e;
 }
@@ -58,14 +63,14 @@ void poll(bool may_write) {
     if (g_store.tag_pending()) {   // the last save's list tag: its own pass, one flash write
         const Err t = g_store.flush_tag();
         K2LOG("[CARD] tagged the run's list -> %d\n", int(t));
-        if (t == Err::Ok) ++g_st.gen;
+        if (t == Err::Ok) bumped();
         return;
     }
     if (!g_store.staged()) { g_st.full = false; return; }
     const Err e = g_store.merge();
     g_st.full = e == Err::Full;
     K2LOG("[CARD] merged the run's card -> %d\n", int(e));
-    if (e == Err::Ok) ++g_st.gen;
+    if (e == Err::Ok) bumped();
 }
 
 std::size_t list(std::span<Card> out) {
@@ -163,7 +168,7 @@ Err put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     K2_CARD_LEASE(K2_P("card.spec"), Err::Busy);
     const Err e = g_store.put_spec(seed, blob);
     K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
-    return written(e);
+    return written(e, events::kCards | events::kPdSpec);
 }
 bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     K2_CARD_LEASE(K2_P("card.prov"), false);
@@ -193,7 +198,7 @@ Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* c
     K2_CARD_LEASE(K2_P("card.run"), Err::Busy);
     const Err e = g_store.put_run(card_no, total, fill, ctx);
     K2LOG("[CARD] spec run no=%u bytes=%u -> %d\n", unsigned(card_no), unsigned(total), int(e));
-    return written(e);
+    return written(e, events::kCards | events::kPdSpec);
 }
 std::size_t run_size(std::uint16_t card_no) { return g_st.ready ? g_store.run_size(card_no) : 0; }
 std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) {
@@ -217,7 +222,7 @@ Err bump_run(std::uint16_t card_no, RunSeen& out) {
     const Context cx = context();
     const Err e = g_store.bump_run(card_no, std::uint16_t(cx.boots), cx.uptime_s, out);
     K2LOG("[CARD] spec run no=%u seen=%u -> %d\n", unsigned(card_no), unsigned(out.times), int(e));
-    return written(e);
+    return written(e, events::kCards | events::kPdSpec);
 }
 std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
     K2_CARD_LEASE(K2_P("card.sspec"), 0);

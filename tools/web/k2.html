@@ -1183,7 +1183,7 @@ var K2Proto = (function () {
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
               GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, CHARGER_SCP_SWEEP: 0x5E, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
               IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E,
-              STORE: 0x60, CDC_STREAM: 0x2C,
+              STORE: 0x60, CDC_STREAM: 0x2C, EVENTS: 0x10,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
   var STATUS = { OK: 0, UNKNOWN_CMD: 1, BAD_LENGTH: 2, BAD_ARG: 3, BUSY: 4, NEED_CONFIRM: 5 };
   var STATUS_NAMES = ["ok", "unknown command", "bad length", "bad argument", "busy", "needs confirmation"];
@@ -1343,15 +1343,40 @@ var K2Proto = (function () {
   }
 
   function isResponse(raw) { return raw.length === FRAME_SIZE && raw[0] === 0xA6 && raw[1] === 0x4B; }
+  // A change event (k2/core/change_events.hpp): A8 4B kind seq 00 len payload, pushed by the K2 while events are armed.
+  function isEvent(raw) { return raw.length === FRAME_SIZE && raw[0] === 0xA8 && raw[1] === 0x4B; }
   function isBootloaderFrame(raw) { return raw.length >= 2 && raw[0] === 0xFF && raw[1] === 0x55; }
 
   // What an IN report is: a remote response, a bootloader frame, log text (first byte is
   // ASCII, never 0x80+) or an all-zero/empty idle report. Same split as k2_flasher.is_log_report.
   function classify(raw) {
     if (isResponse(raw)) return "response";
+    if (isEvent(raw)) return "event";
     if (isBootloaderFrame(raw)) return "bootloader";
     if (raw.length && raw[0] < 0x80) { for (var i = 0; i < raw.length; i++) if (raw[i]) return "log"; }
     return "idle";
+  }
+
+  // EVENTS change bits, bit 0 first (remote_proto.hpp 0x10).
+  var CHANGE_BITS = ["cards", "run", "pdspec", "contract", "settings", "cables", "twins", "resync"];
+  var EVENT_KIND_CHANGE = 1, EVENTS_KEEPALIVE_MS = 10000;
+  function changeBits(mask) {
+    var b = {};
+    CHANGE_BITS.forEach(function (n, i) { b[n] = !!(mask & (1 << i)); });
+    return b;
+  }
+  // {kind, seq, mask, bits} of an event report; FrameError when it is not one.
+  function parseEvent(raw) {
+    if (!isEvent(raw)) throw new FrameError("not a change event");
+    var n = raw[5];
+    if (n > FRAME_SIZE - RSP_HEADER) throw new FrameError("event length " + n + " exceeds frame");
+    var mask = n ? raw[RSP_HEADER] : 0;
+    return { kind: raw[2], seq: raw[3], mask: mask, bits: changeBits(mask) };
+  }
+  // EVENTS reply: on, seq (the last report sent), was_on, bits (what this build reports).
+  function decodeEvents(p) {
+    need(p, 4, "events");
+    return { on: !!p[0], seq: p[1], was_on: !!p[2], supported: changeBits(p[3]) };
   }
 
   function logText(raw) {
@@ -2263,6 +2288,7 @@ var K2Proto = (function () {
     this.screenshotBusyMs = opts.screenshotBusyMs === undefined ? 1500 : opts.screenshotBusyMs;   // retry Busy/abort this long
     this.seq = 0;
     this.onLog = null;
+    this.onEvent = null;      // change events (A8 frames): onEvent(parseEvent(raw)), between and during responses alike
     this.onBootloader = null;
     this.pending = null;
     this.queue = Promise.resolve();
@@ -2274,6 +2300,11 @@ var K2Proto = (function () {
   Link.prototype.feed = function (raw) {
     var kind = classify(raw);
     if (kind === "log") { if (this.onLog) this.onLog(logText(raw)); return; }
+    if (kind === "event") {
+      var ev; try { ev = parseEvent(raw); } catch (e) { return; }
+      if (this.onEvent) this.onEvent(ev);
+      return;
+    }
     if (kind === "bootloader") {
       if (this.onBootloader) this.onBootloader();
       this._finish(null, new BootloaderDetected());
@@ -2766,14 +2797,20 @@ var K2Proto = (function () {
   }
   function u32(p, i) { return (p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24)) >>> 0; }
   // The header and the verdict counts of one card payload (what the dashboard lists).
+  // The card's protocol groups in payload order (verdict byte at 56 + 4 * g; docs/site/r/card.js GROUPS).
+  var CARD_GROUPS = ["PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
   function decodeCardSummary(b) {
     if (b.length < 144 || b.length > 250 || b[29] >= CARD_STATES.length) throw new FrameError("card payload is not a valid report card: length=" + b.length);
     var n = 34; while (n < 54 && b[n]) n++;   // the name is 20 bytes; 54 and 55 are pdp_w and the name_auto flag (format 2 on)
-    var cnt = { pass: 0, fail: 0, skip: 0 };
-    for (var g = 0; g < 12; g++) { var v = b[56 + 4 * g] >> 6; if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++; }
+    var cnt = { pass: 0, fail: 0, skip: 0 }, groups = [];   // groups: the ones that ran (pass or fail)
+    for (var g = 0; g < 12; g++) {
+      var v = b[56 + 4 * g] >> 6;
+      if (v === 1) cnt.pass++; else if (v === 2) cnt.fail++; else if (v === 3) cnt.skip++;
+      if (v === 1 || v === 2) groups.push(CARD_GROUPS[g]);
+    }
     var s = { no: u16(b, 8), name: String.fromCharCode.apply(null, Array.prototype.slice.call(b, 34, n)), fp: u32(b, 0),
              vid: u16(b, 4), pid: u16(b, 6), runs: u16(b, 10), pdos: b[27], state: CARD_STATES[b[29]],
-             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
+             pass: cnt.pass, fail: cnt.fail, skip: cnt.skip, groups: groups, pdp_w: b[33] >= 2 ? b[54] : 0, name_auto: b[33] >= 2 && !!(b[55] & 1) && n > 34 };
     var lvl = b[33] >= 8 && b.length >= 198 ? CARD_LEVELS[b[197]] : undefined;   // the run level (report_card.py LEVELS; 0 Medium: no key)
     if (lvl) s.level = lvl;
     return s;
@@ -3194,6 +3231,65 @@ var K2Proto = (function () {
     if (r.err) throw new Error("factory wipe: " + r.failed + " sectors do not read blank (first " + hex8(r.first_fail) +
       "); the K2 is NOT in DFU");
     return r;
+  };
+
+  // ---- change events (EVENTS 0x10): the K2 says what changed instead of the page polling for it -------------------
+  // events(op): 0 status, 1 arm / keepalive, 2 off -> {on, seq, was_on, supported}. Older firmware: RemoteError UNKNOWN_CMD.
+  K2Remote.prototype.events = async function (op) {
+    return decodeEvents((await this.link.call(CMD.EVENTS, [op === undefined ? 0 : op])).payload);
+  };
+  // onChange(fn): fn({bits: {cards, run, pdspec, contract, settings, cables, twins, resync}, mask, seq, lost}) for every
+  // change the K2 reports. lost = a report was missed (seq gap) or the events had ended (timeout, K2 reboot): the caller
+  // re-reads everything, as if every bit were set. Arms the events on the first listener and keeps them armed every 10 s;
+  // resolves true when they are on, false when this link cannot have them (older firmware, the HTTP bridge): keep polling.
+  K2Remote.prototype.onChange = async function (fn) {
+    var ch = this._chg || (this._chg = { fns: [], seq: null, timer: 0, on: false });
+    if (ch.fns.indexOf(fn) < 0) ch.fns.push(fn);
+    if (!this.link.transport.kind) return false;   // HTTP: one answer per request, no push path
+    if (ch.on) return true;
+    var self = this;
+    this.link.onEvent = function (ev) { if (ev.kind === EVENT_KIND_CHANGE) self._changed(ev.mask, ev.seq, false); };
+    try { await this._arm(); }
+    catch (e) { if (e instanceof RemoteError) { this.link.onEvent = null; return false; } throw e; }
+    if (!ch.timer && ch.fns.length) {
+      ch.timer = setInterval(function () { self._arm().catch(function () { /* the poll loop reports a dead link */ }); }, this.eventsKeepaliveMs || EVENTS_KEEPALIVE_MS);
+      if (ch.timer && ch.timer.unref) ch.timer.unref();
+    }
+    return true;
+  };
+  // Removes fn; the last one gone stops the keepalive and turns the events off.
+  K2Remote.prototype.offChange = function (fn) {
+    var ch = this._chg;
+    if (!ch) return Promise.resolve();
+    ch.fns = ch.fns.filter(function (f) { return f !== fn; });
+    if (ch.fns.length) return Promise.resolve();
+    return this.stopEvents(true);
+  };
+  // Stops the keepalive (a closed link: a page's disconnect); off = also tell the K2 (a live link).
+  K2Remote.prototype.stopEvents = function (off) {
+    var ch = this._chg;
+    if (!ch) return Promise.resolve();
+    clearInterval(ch.timer); ch.timer = 0;
+    var was = ch.on; ch.on = false; this.link.onEvent = null;
+    return off && was ? this.events(2).then(function () {}, function () {}) : Promise.resolve();
+  };
+  K2Remote.prototype._arm = async function () {
+    var ch = this._chg, r = await this.events(1);
+    if (!r.on) return r;
+    var first = !ch.on;
+    ch.on = true;
+    if (first) ch.seq = r.seq;
+    else if (!r.was_on) { ch.seq = r.seq; this._changed(0xFF, r.seq, true); }   // the K2 had dropped them (timeout, reboot: a new count)
+    else if (((r.seq - ch.seq) & 255) > 0 && ((r.seq - ch.seq) & 255) < 128) this._changed(0xFF, r.seq, true);   // a report sent, never seen
+    return r;
+  };
+  K2Remote.prototype._changed = function (mask, seq, lost) {
+    var ch = this._chg;
+    if (!ch) return;
+    if (!lost && ch.seq !== null && seq !== ((ch.seq + 1) & 255)) lost = true;
+    if (!lost || ((seq - ch.seq) & 255) < 128) ch.seq = seq;
+    var e = { bits: changeBits(lost ? 0xFF : mask), mask: lost ? 0xFF : mask, seq: seq, lost: lost };
+    ch.fns.slice().forEach(function (f) { try { f(e); } catch (err) { if (typeof console !== "undefined") console.error(err); } });
   };
 
   // log(true|false) switches the text log, log() queries it; returns the log_on state.
@@ -4954,7 +5050,8 @@ var K2Proto = (function () {
     TWIN_ERRS: TWIN_ERRS, decodePdLimit: decodePdLimit, decodePdLimitConfig: decodePdLimitConfig,
     pdLimitConfigBytes: pdLimitConfigBytes, LIM_STATES: LIM_STATES, LIM_WHYS: LIM_WHYS, decodeBatteryStatus: decodeBatteryStatus, decodeBatteryRecord: decodeBatteryRecord,
     FrameError: FrameError, RemoteError: RemoteError, RemoteTimeout: RemoteTimeout, BootloaderDetected: BootloaderDetected,
-    packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse,
+    CARD_GROUPS: CARD_GROUPS, packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse, isEvent: isEvent, parseEvent: parseEvent,
+    decodeEvents: decodeEvents, changeBits: changeBits, CHANGE_BITS: CHANGE_BITS,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
     directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
@@ -15872,6 +15969,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     drawRipple();
   }
   function stopSession() {
+    if (S.k2) S.k2.stopEvents(false);   // the link is going: stop the keepalive (the K2 drops the events on its own)
+    S.events = false;
     S.gen++; S.k2 = null; S.fwText = ""; kitReset(); bzReset(); kitPaint(); paintShell(); routeNote();
     if (S.link) S.link.abort(new P.RemoteTimeout("disconnected"));
     S.link = null; setEnabled(false); $("fw").hidden = true;
@@ -15881,10 +15980,32 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
 
   function isDue(k, ms) { return !S.due[k] || Date.now() - S.due[k] >= ms; }
+
+  // ---- change events: the K2 says what changed (K2Remote.onChange); the refreshes below run at once on their bit -----------
+  // With events on, the e-marker / saved-cable read (refreshCables) runs only on its bits (cards, cables, resync) and on the state's
+  // own cable-scan and PDO change (showState); with them off it keeps its 10 s timer. The other loops keep their timers (they also
+  // follow live state the bits do not cover: run progress, power, twin predictions, PDOs during a run) and are only brought forward. A page section of its own hooks in by
+  // defining libraryChanged(bits, e) in this script: bits the named booleans, e the whole onChange event ({bits, mask, seq,
+  // lost}; a lost event comes with every bit set).
+  async function armEvents(gen) {
+    S.events = false;
+    try { var on = await S.k2.onChange(pageChanged); if (S.gen === gen) S.events = on; }
+    catch (e) { if (!(e instanceof P.RemoteTimeout || e instanceof P.FrameError)) throw e; }
+    if (S.gen === gen) logAppend("[web] change events " + (S.events ? "on" : "off (this firmware or link has none): polling"), true);
+  }
+  function pageChanged(e) {
+    var b = e.bits;
+    if (b.cards || b.cables || b.resync) S.emDirty = true;   // a contract or cable change sets it from the state already (showState)
+    if (b.contract || b.resync) { S.pdoDirty = true; ["trig", "match", "ident", "fc"].forEach(function (k) { S.due[k] = 0; }); }
+    if (b.twins || b.resync) S.due.twins = 0;
+    if (b.settings || b.resync) S.due.power = 0;
+    if (b.run || b.pdspec || b.resync) { S.due.ct = 0; S.due.spec = 0; }
+    if (typeof libraryChanged === "function") libraryChanged(e.bits, e);
+  }
   async function slowTasks(gen) {
     var steps = [
       [S.pdoDirty || isDue("pdos", EVERY.pdos), function () { S.due.pdos = Date.now(); return refreshPdos(); }],
-      [CABLE_ROUTES.indexOf(S.route) >= 0 && (S.emDirty || isDue("kcab", EVERY.kcab)), refreshCables],
+      [CABLE_ROUTES.indexOf(S.route) >= 0 && (S.emDirty || (!S.events && isDue("kcab", EVERY.kcab))), refreshCables],   // events on: only on its bits
       [CABLE_ROUTES.indexOf(S.route) >= 0 && (K.libDirty || !K.libRead), refreshLibrary],
       [["home", "link", "sink"].indexOf(S.route) >= 0 && K.matchOk !== false && isDue("match", EVERY.match), refreshMatch],
       [S.route === "cable" && K.spoof && K.spoof.active && isDue("spoof", EVERY.spoof), refreshSpoof],
@@ -16000,6 +16121,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       setEnabled(true); paintShell(); routeNote(); setStatus("connected", "ok");
       logAppend("[web] connected: proto " + info.proto + ", uptime " + (info.uptime_ms / 1000).toFixed(1) + " s", true);
       await runProbes(gen);
+      if (S.gen === gen) await armEvents(gen);
       if (S.gen === gen) pollLoop(gen);
     } catch (e) {
       if (S.gen !== gen) return;

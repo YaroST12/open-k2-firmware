@@ -188,6 +188,27 @@
 //                                    CANCEL, req 5 (one byte): the device's own stop (BACK) - a run stops, the wait is
 //                                    cancelled (Rd released), the confirm window (and a pending remote START) closes, the
 //                                    Refuse stage returns to Review, a pending resume is abandoned. rsp what(1): kCtStop*.
+//   0x10 EVENTS      req op(1)       rsp on(1) seq(1) was_on(1) bits(1)
+//                                    Change events (k2/core/change_events.hpp): the K2 pushes WHAT changed instead of the host
+//                                    polling for it. op 0 status, 1 arm (and keepalive), 2 off; BadArg above 2, BadLength for
+//                                    any other length. While armed the K2 sends, at most every 100 ms and never inside a
+//                                    response or a stream, an unsolicited report A8 4B kind seq 00 len payload (64 bytes,
+//                                    zero padded): kind 1 = change, payload bits(1): bit0 cards (saved / merged / renamed /
+//                                    deleted / VID-PID set, the store scrubbed), bit1 run (a charger-test or PD Spec run
+//                                    started, ended or stopped), bit2 pdspec (a PD Spec section or run saved to a card),
+//                                    bit3 contract (PD contract, source caps or attach state; held while a run or tool owns the ports, one change when it ends), bit4 settings (any Settings
+//                                    row or saved preference, on the K2 or remotely), bit5 cables (the saved-cable library),
+//                                    bit6 twins, bit7 resync (re-read everything). Bits that change between two reports
+//                                    coalesce into one. seq counts the reports from boot (wraps at 256); the reply's seq is
+//                                    the last one sent, so a host that sees a gap missed a report, and a re-arm answering
+//                                    was_on 0 means the events had ended (timeout, K2 reboot): re-read everything. Reports
+//                                    go out only on the route (HID or WebUSB) of the arming request, and only while armed:
+//                                    any request from a host keeps it armed, 30 s without one ends it, so a host that never
+//                                    armed it (k2_remote, the flasher, an old page) never sees one; those drop the frame by
+//                                    its first byte anyway. One subscriber: the latest arm takes the route, and an off from
+//                                    any host ends it for all (a page re-arms at its next keepalive and sees was_on 0, so it
+//                                    re-reads). Not over the HTTP bridge (no push path). bits = the change bits
+//                                    this build reports (0xFF). Read-only for the shell's PC-link icon; never wakes the screen.
 //   0x0D CHARGER_CABLE req - (read) or kind(1) seq(2) (set).  rsp kind(1) seq(2) run_kind(1) run_seq(2) name(24)
 //                                    The cable identity of the "Cable identity" dialog (k2/chargertest/ct_cable.hpp): kind 0 = Off,
 //                                    1 = built-in cable (seq = its id 1, 2 or 4: EPR 50V 5A, Xiaomi 6A,
@@ -619,6 +640,7 @@
 #include <string_view>
 #include "k2/battery/battery_wire.hpp"
 #include "k2/core/bootinfo.hpp"
+#include "k2/core/change_events.hpp"
 #include "k2/core/fs_maint.hpp"
 #include "k2/core/build_config.h"
 #include "k2/core/lease.hpp"
@@ -677,6 +699,7 @@ enum class Cmd : uint8_t {
     DebugEprInfo = 0x28,  // debug: [op] 0 status, 1 ask EPR_Get_Source_Cap (gated on the EPR bit), 2 ask regardless -> EprInfoSnapshot
     DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls)
     DebugCcProbe = 0x2A,  // debug: [sw0, pc, ms u16 (, modes u16)] hold a SWITCHES0 value on a waiting charger, sample CC -> see encode_cc_probe
+    Events = 0x10,        // change events: [op] 0 status, 1 arm / keepalive, 2 off -> [on, seq, was_on, bits]; pushes A8 4B change reports (k2/core/change_events.hpp)
     CdcStream = 0x2C,     // the CDC port's binary stream and text log tap, driven over HID: [0] status, [1, mask, hz u16, history] start, [2] stop (prints its stats lines on CDC), [3, on] log tap -> [err, mask, log_on, session] (k2/core/shell_hw.hpp)
     DebugEeprom = 0x2B,   // lab-only 24Cxx dump (K2_EEPROM_READ): [0, bus] probe -> [bus, ack_mask, dev7, 4 x 4 sample bytes]; [1, bus, abytes, sel, off u16, len <= 32] read -> [err, off u16, n, n bytes]; (K2_EEPROM_CAL_CLEAR) [2, 12 expected bytes] compare-and-swap clear of the calibration trims -> [err, flags, before[12], after[12]]; (K2_EEPROM_WRITE) [3, off u16, expected[16], next[16]] compare-and-swap of one aligned page -> [err, flags, before[16], after[16]] (k2/drivers/eeprom_calc.hpp)
     GetIdentity = 0x24, // source identity: VID/PID/bcd, SVIDs, vendor and Apple model
@@ -769,7 +792,7 @@ inline constexpr Cmd kCmdIds[] = {
     Cmd::ChargerUnits, Cmd::ChargerCable, Cmd::ChargerHunt, Cmd::ChargerSweep, Cmd::ChargerAvsSweep, Cmd::BootInfo, Cmd::Memory, Cmd::Power,
     Cmd::PdStress, Cmd::EmarkerProbe, Cmd::LoopProbe, Cmd::Diagnose, Cmd::TraceHid, Cmd::Battery, Cmd::ChargerSvoocCap,
     Cmd::PdSpec, Cmd::ChargerLevel, Cmd::MiCableAuth, Cmd::PdLimit, Cmd::ChargerSweepDepth,
-    Cmd::Settings, Cmd::CdcStream, Cmd::ChargerScpSweep,
+    Cmd::Settings, Cmd::CdcStream, Cmd::ChargerScpSweep, Cmd::Events,
 };
 
 constexpr bool cmd_ids_unique() {
@@ -1597,6 +1620,7 @@ constexpr bool wakes_screen(Cmd cmd, size_t payload_len) {
     switch (cmd) {
     case Cmd::Ping: case Cmd::GetState: case Cmd::GetPdos: case Cmd::GetEmarker: case Cmd::GetIdentity:
     case Cmd::FlashDump: case Cmd::BootInfo: case Cmd::Memory: case Cmd::UsbLink: case Cmd::PdMatch: case Cmd::Log:
+    case Cmd::Events:
         return false;
     case Cmd::Power:
         return payload_len != 0;
@@ -1658,6 +1682,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::PdSpec, ShellKind::Ops, shell_ops(kPdSpecStart, kPdSpecStop)},
     {Cmd::Battery, ShellKind::Ops, shell_ops(1, 2, 3, 4, 5, 8)},   // wire ops: start, end phase, next, finish, config, continue
     {Cmd::CdcStream, ShellKind::Read},   // the CDC streams and the log tap only read the K2 out
+    {Cmd::Events, ShellKind::Read},      // change events: a page's keepalive, never a control
 };
 constexpr bool shell_rules_cover_all() {
     for (const Cmd c : kCmdIds) {
@@ -2216,6 +2241,12 @@ template <Backend B>
     case Cmd::Log:
         if (p.size() == 1) backend.set_log(p[0] != 0);
         return reply_ok_byte(f, backend.log_enabled() ? 1 : 0);
+    case Cmd::Events:
+        if constexpr (requires { backend.events(uint8_t{}, std::span<uint8_t>{}); }) {
+            if (p[0] > events::kOpOff) return reply_bad_arg(f);
+            return reply_ok(f, backend.events(p[0], f.span()));
+        }
+        return reply_status(f, Status::UnknownCmd);
     default:
         return reply_status(f, Status::UnknownCmd);
     }
@@ -3046,6 +3077,7 @@ enum class CmdGroup : uint8_t { Unknown = 0, Control, State, Charger, Pd, Fc, De
 constexpr CmdGroup cmd_group_of(Cmd cmd) {
     switch (cmd) {
     case Cmd::Button: case Cmd::Action: case Cmd::SetPage: case Cmd::Reboot: case Cmd::DfuEnter: case Cmd::Log:
+    case Cmd::Events:
         return CmdGroup::Control;
     case Cmd::Ping: case Cmd::GetState: case Cmd::GetPdos: case Cmd::GetEmarker: case Cmd::GetIdentity:
     case Cmd::FactoryWipe: case Cmd::FlashDump: case Cmd::BootInfo: case Cmd::Screenshot:
@@ -3114,7 +3146,7 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
         return 0x01;   // none
     case Cmd::SetPage: case Cmd::ChargerHunt: case Cmd::ChargerSweep: case Cmd::ChargerAvsSweep: case Cmd::ChargerScpSweep:
     case Cmd::ChargerLevel: case Cmd::IdentifyDevice: case Cmd::DebugPdos: case Cmd::DebugLink: case Cmd::DebugVconn:
-    case Cmd::DebugEprInfo:
+    case Cmd::DebugEprInfo: case Cmd::Events:
         return 0x02;   // 1
     case Cmd::Log: case Cmd::Ping: case Cmd::GetState: case Cmd::GetPdos: case Cmd::GetEmarker: case Cmd::Screenshot:
     case Cmd::ChargerSvoocCap: case Cmd::ChargerSweepDepth: case Cmd::PdReset: case Cmd::PdHandback: case Cmd::EmarkerProbe:

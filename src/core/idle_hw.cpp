@@ -4,6 +4,7 @@
 // the panel, the UI paint gate and the AHB divider.
 #include "k2/core/idle_hw.hpp"
 
+#include "k2/core/change_events.hpp"
 #include "k2/core/idle_cfg.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/stage_meter.hpp"
@@ -102,6 +103,7 @@ const idle::Config& config() { return g_m.config(); }
 
 void set_config(const idle::Config& c) {
     g_m.set_config(c);
+    events::mark(events::kSettings);   // the Display rows (brightness, dim, off)
     g_st.dirty = !idle_cfg::same(idle_cfg::persisted(g_m.config(), g_st.saved), g_st.saved);
     if (g_st.dirty) g_st.dirty_ms = systick::millis();
 }
