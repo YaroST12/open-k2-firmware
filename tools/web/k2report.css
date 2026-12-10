@@ -106,8 +106,10 @@
 .r-lnk:hover { text-decoration: underline; }
 .r-ruw { grid-template-columns: 180px minmax(0, 1fr) 80px 80px 130px; }
 .r-run { grid-template-columns: minmax(0, 1fr) 72px 72px; }
-.r-cmw { grid-template-columns: 72px 150px 196px 196px 120px 110px minmax(0, 1fr); }
+.r-cmw { grid-template-columns: 72px 200px 180px 180px 120px 110px minmax(0, 1fr); }   /* "X20 PPS_Status time" */
+.r-cmw > .r-td:nth-child(7n+2), .r-cmw > .r-td:nth-child(7n+3), .r-cmw > .r-td:nth-child(7n+4) { white-space: normal; padding-top: 4px; padding-bottom: 4px; }   /* wrap, never clipped */
 .r-cmn { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.r-cmn > .r-td { white-space: normal; overflow-wrap: anywhere; padding-top: 4px; padding-bottom: 4px; }   /* a long answer wraps, never clipped */
 .r-cmn > .r-td:has(.r-sp2) { grid-column: 1 / -1; min-height: 24px; font-size: 12px; color: var(--k-dim); }
 .r-c2w { grid-template-columns: minmax(0, 1fr) 140px 140px 140px; }
 .r-c2n { grid-template-columns: minmax(0, 1fr) 110px 110px; }

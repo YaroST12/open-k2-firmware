@@ -118,6 +118,16 @@ test("/r/ draws the PD Spec matrix and opens a cell", { skip, timeout: 90000 }, 
         await page.eval('(function(){var c=document.querySelector(\'#r-report [data-mx="accept_time:4"]\');c.focus();c.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));})()');
         await page.until('!!document.querySelector(\'#r-report .r-mx-foc[data-mx="accept_time:4"]\')', 3000, "Enter opens a cell");
         assert.match(await page.eval('document.querySelector("#r-report .r-foc").textContent'), /PDO 5 PPS/);
+        // the compare of the v7 run and a v3 one (no matrix) from the history
+        await page.goto(srv.url + "/r/" + L.pdspec_v3.slice(L.pdspec_v3.indexOf("#")));
+        await page.until('document.querySelectorAll("#r-history [data-pick]").length >= 2', 6000, "two saved runs");
+        for (const i of [0, 1]) await page.eval('document.querySelectorAll("#r-history [data-pick]")[' + i + '].click()');   // each click redraws the list
+        await page.until('!!document.querySelector(\'#r-history [data-act="h-compare"]\')', 3000, "compare button");
+        await page.eval('document.querySelector(\'#r-history [data-act="h-compare"]\').click()');
+        await page.until('/Run A/i.test(document.getElementById("r-report").textContent)', 3000, "the compare");
+        const cmp = await page.eval('document.getElementById("r-report").textContent');
+        assert.match(cmp, /Result matrix|has no matrix/);
+        assert.deepEqual(await page.eval(MEASURE), [], "compare at " + w);
       } finally { await page.close(); }
     }
   } finally { await srv.close(); }
