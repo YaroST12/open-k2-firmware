@@ -478,7 +478,7 @@ static void test_status_text() {
     in.op = "Reading cable...";
     status_text(in, s); CHECK_STR(s.c_str(), "Reading cable...");
     in.op = ""; in.spoof_armed = true; in.tab = Tab::Cable; in.f = facts(false, true, true);
-    status_text(in, s); CHECK_STR(s.c_str(), "Armed, replug to apply");
+    status_text(in, s); CHECK_STR(s.c_str(), "Armed. Replug to apply");
     in.f = facts(false, false, true);
     status_text(in, s); CHECK_STR(s.c_str(), "Cable read");               // nothing attached: the identity applies at the next attach
     // Fits the footer (the longest state + topology word).
@@ -516,7 +516,7 @@ static void test_status_survey() {
     in.tab = Tab::Source; in.f = facts(false, true, true);
     pd::Survey sv;
     in.sv = &sv;
-    status_text(in, s); CHECK_STR(s.c_str(), "Not asked: Reset & re-read");   // nothing asked yet (no auto read ran): the hint, per tab
+    status_text(in, s); CHECK_STR(s.c_str(), "Not asked. Reset & re-read");   // nothing asked yet (no auto read ran): the hint, per tab
     in.tab = Tab::Cable;
     status_text(in, s); CHECK_STR(s.c_str(), "Cable not fully read yet");
     in.tab = Tab::Sink; in.f = facts(true, true, true);
@@ -625,7 +625,7 @@ static void test_actions() {
     a.inline_sink = true;                                                    // a live sink: Spoof is greyed with the reason
     actions(Tab::Cable, a, it);
     CHECK_EQ(it[2].enabled, false);
-    CHECK_STR(it[2].why, "Live sink: unplug load");
+    CHECK_STR(it[2].why, "Live sink. Unplug load");
     CHECK_EQ(it[0].enabled, true);                                           // Read cable stays (inline the driver refuses it, no confirm)
     CHECK_EQ(it[5].enabled, true);                                           // Refresh stays: the survey blocks its own fields
     a.cable_valid = false;

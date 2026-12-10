@@ -158,7 +158,7 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     if (i >= p.nrows_) {
         if (i == 0) {   // no captures: a heading says why, the live row under it
             out.section_before = true;
-            out.text = fs::rings_ready() ? K2_PSV("No captures yet") : K2_PSV("Storage off: not kept");
+            out.text = fs::rings_ready() ? K2_PSV("No captures yet") : K2_PSV("Storage off. Not kept");
             return;
         }
         out.text = K2_PSV("Live link");

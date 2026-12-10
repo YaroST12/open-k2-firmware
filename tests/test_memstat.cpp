@@ -95,12 +95,12 @@ static void test_row_level_and_footer() {
     CHECK_EQ(static_cast<int>(row_level(Row::FsFree, s)), static_cast<int>(Level::Caution));
     CHECK_EQ(static_cast<int>(footer_level(s)), static_cast<int>(Level::Caution));
     n = footer_text(s, std::span<char>(buf, sizeof buf));
-    CHECK(std::string(buf, n) == "Storage low: delete cards");
+    CHECK(std::string(buf, n) == "Storage low. Delete cards");
     s.fs_used = 131;         // 14 free: 9.7 %
     CHECK_EQ(static_cast<int>(row_level(Row::FsFree, s)), static_cast<int>(Level::Error));
     CHECK_EQ(static_cast<int>(footer_level(s)), static_cast<int>(Level::Error));
     n = footer_text(s, std::span<char>(buf, sizeof buf));
-    CHECK(std::string(buf, n) == "Storage full: delete cards");
+    CHECK(std::string(buf, n) == "Storage full. Delete cards");
     // only the free-space row carries it; a volume not walked yet is no alarm
     for (Row r : {Row::StackNow, Row::StackLow, Row::IrqLow, Row::FsUsed, Row::Image, Row::ImageFree})
         CHECK_EQ(static_cast<int>(row_level(r, s)), static_cast<int>(Level::Ok));

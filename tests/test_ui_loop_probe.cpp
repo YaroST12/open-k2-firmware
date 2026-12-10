@@ -120,14 +120,14 @@ void test_full_run_ends_in_the_share_view() {
     CHECK_EQ(ui.loop_probe_busy(), true);
     CHECK_EQ(ui.ports_busy(), true);                           // other tools and menus are kept out
     CHECK_EQ(int(ui.busy_why()), int(BusyWhy::LoopProbe));
-    CHECK_STR(ui.busy_reason(), "Loop probe: stop it");
+    CHECK_STR(ui.busy_reason(), "Loop probe on. Stop it");
     CHECK_STR(back(ui).c_str(), "Stop");
     CHECK_STR(ok_short(ui).c_str(), "");
     CHECK_STR(footer(ui).c_str(), "Running. 5V only");
     CHECK_STR(cell(ui, 0).c_str(), "running");
     // The CC step is on screen (caution footer, its row running) before its hold, with nothing held yet.
-    for (uint32_t t = 0; t < 30000 && ui.loop_probe_busy() && footer(ui) != "CC step: VBUS may drop"; t += 20) step(ui, 20);
-    CHECK_STR(footer(ui).c_str(), "CC step: VBUS may drop");
+    for (uint32_t t = 0; t < 30000 && ui.loop_probe_busy() && footer(ui) != "CC step may drop VBUS"; t += 20) step(ui, 20);
+    CHECK_STR(footer(ui).c_str(), "CC step may drop VBUS");
     CHECK_STR(cell(ui, 4).c_str(), "running");
     CHECK_EQ(g_stub.lp_cc_holds, 1);                            // only the baseline's as-found look so far
     run_out(ui);
@@ -215,7 +215,7 @@ void test_refusals() {
     press(ui, Button::Ok);
     press(ui, Button::Ok);
     CHECK_EQ(ui.loop_probe_busy(), false);
-    CHECK_STR(footer(ui).c_str(), "VBUS above 5.5V: refused");
+    CHECK_STR(footer(ui).c_str(), "Refused. VBUS above 5.5V");
     CHECK_EQ(g_stub.lp_writes, 0);                             // a refused start writes nothing
 
     reset();
@@ -224,7 +224,7 @@ void test_refusals() {
     press(u2, Button::Ok);
     press(u2, Button::Ok);
     CHECK_EQ(u2.loop_probe_busy(), false);
-    CHECK_STR(footer(u2).c_str(), "Aux above 5.8V: refused");
+    CHECK_STR(footer(u2).c_str(), "Refused. Aux above 5.8V");
 
     reset();
     g_stub.pm_online = false;                                  // no power monitor: OK does not even arm

@@ -508,7 +508,7 @@ int main() {
     }
 
     // ---- release of a held 5 V (PDO 1) contract: no new Request (hardware 2026-11-29: `pd attach` then a charger-test START was
-    // refused "PD request: wait" while the release's PDO 1 Request was in flight) ----
+    // refused "Requesting PD. Wait" while the release's PDO 1 Request was in flight) ----
     {
         Rig r;
         r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();

@@ -49,7 +49,7 @@ int main() {
     in.held = true;
     CHECK(d(row(in)) == "Press OK to try again");
     in.gate_ready = true;
-    CHECK(d(row(in)) == "VBUS 5V stable: ready");
+    CHECK(d(row(in)) == "VBUS 5V stable. Ready");
     std::printf("%d checks, %d failed\n", g_n, g_bad);
     return g_bad != 0;
 }

@@ -39,8 +39,8 @@ inline constexpr const char *kTags[] = {kTagReady, kTagLoad, kTagNoPd, kTagNoPm}
 static_assert(all_fit_p(kTags, kSmallAdvPx, 48), "a Tools tail is wider than 6 characters");
 
 // Footers (at most 27 characters): the blocker of the focused tool, or the hub's fact.
-inline constexpr const char *kLoadAttached = K2_P("Load attached: unplug it");
-inline constexpr const char *kLiveSink = K2_P("Live sink: unplug load");
+inline constexpr const char *kLoadAttached = K2_P("Load attached. Unplug it");
+inline constexpr const char *kLiveSink = K2_P("Live sink. Unplug load");
 inline constexpr const char *kNoPd = K2_P("No PD source on either port");
 inline constexpr const char *kNoPm = K2_P("Power meter not found");
 inline constexpr const char *kAllReady = K2_P("All tools ready");
@@ -67,22 +67,22 @@ inline constexpr std::string_view kLimToastNoOffers = K2_PSV("No charger offers 
 inline constexpr std::string_view kLimToastNoLimit = K2_PSV("Set a limit first");
 inline constexpr std::string_view kLimToastKeepOne = K2_PSV("Keep one PD mode On");
 inline constexpr std::string_view kLimToastBadLimit = K2_PSV("Limit out of range");
-inline constexpr std::string_view kLimToastBusy = K2_PSV("Port in use: stop it first");
-inline constexpr std::string_view kLimToastRate = K2_PSV("Limit off: too many retries");
-inline constexpr std::string_view kLimToastChargerResets = K2_PSV("Limit off: charger resets");
-inline constexpr std::string_view kLimToastSinkResets = K2_PSV("Limit off: sink resets");
-inline constexpr std::string_view kLimToastSinkIgnores = K2_PSV("Limit off: sink ignores it");
-inline constexpr std::string_view kLimToastEpr = K2_PSV("Limit off: EPR contract");
+inline constexpr std::string_view kLimToastBusy = K2_PSV("Port in use. Stop it first");
+inline constexpr std::string_view kLimToastRate = K2_PSV("Limit off. Too many retries");
+inline constexpr std::string_view kLimToastChargerResets = K2_PSV("Limit off. Charger resets");
+inline constexpr std::string_view kLimToastSinkResets = K2_PSV("Limit off. Sink resets");
+inline constexpr std::string_view kLimToastSinkIgnores = K2_PSV("Limit off. Sink ignores it");
+inline constexpr std::string_view kLimToastEpr = K2_PSV("Limit off. EPR contract");
 // A live contract is reset before a new limit (or Off): the same two-press window as Reset & re-read on LINK.
-inline constexpr std::string_view kLimToastConfirm = "OK again: resets link";   // k2-plain: compared with the decoded toast
+inline constexpr std::string_view kLimToastConfirm = "OK again resets the link";   // k2-plain: compared with the decoded toast
 inline constexpr std::string_view kLimToastResetting = K2_PSV("Resetting link...");
 inline constexpr std::string_view kLimToastRescan = K2_PSV("Rescanning...");
-inline constexpr std::string_view kLimToastNoReset = K2_PSV("No reset: replug to apply");
+inline constexpr std::string_view kLimToastNoReset = K2_PSV("No reset. Replug to apply");
 inline constexpr std::string_view kLimToastSelfPowered = K2_PSV("Power K2 via USB port");
 inline constexpr std::string_view kLimToastRetry = K2_PSV("Busy, retry");
 inline constexpr std::string_view kLimToastNoLink = K2_PSV("No active link");
-inline constexpr std::string_view kLimToastNoFit = K2_PSV("Fixed Off: not on charger");   // a fixed object before the APDOs
-inline constexpr std::string_view kLimToastChargerRefuses = K2_PSV("Limit off: charger refuses");   // it will not take a re-offered Request
+inline constexpr std::string_view kLimToastNoFit = K2_PSV("Fixed Off. Not on charger");   // a fixed object before the APDOs
+inline constexpr std::string_view kLimToastChargerRefuses = K2_PSV("Limit off. Charger refuses");   // it will not take a re-offered Request
 inline constexpr std::string_view kLimRowReset = K2_PSV("Reset link");                       // the picker's row when no offers are known
 inline constexpr std::string_view kLimNoteReset = K2_PSV("reads the charger's offers");
 inline constexpr std::string_view kLimToasts[] = {kLimToastNoOffers, kLimToastNoLimit, kLimToastKeepOne, kLimToastBadLimit, kLimToastBusy, kLimToastRate,
@@ -95,7 +95,7 @@ static_assert(fits_px_p(kLabelAdv, kLimNoteReset, kit::kNoteMaxPx), "the reset r
 inline constexpr std::string_view kLimRowApply = K2_PSV("Apply"), kLimRowLink = K2_PSV("Link"), kLimRowCut = "Cut";
 inline constexpr std::string_view kLimGridLabels[] = {kLimFixed, kLimPps, kLimAvs, kLimRowApply, kLimRowLink, kLimRowCut};
 static_assert(all_fit_p(kLimGridLabels, kLabelAdv, kit::kResultLabelW - 6), "a PD limit row label is wider than the label strip");
-inline constexpr std::string_view kLimHintVolts = K2_PSV("top volts kept, OK: amps");
+inline constexpr std::string_view kLimHintVolts = K2_PSV("Top volts kept. OK sets amps");
 inline constexpr std::string_view kLimHintOff = K2_PSV("left out of the offer");
 inline constexpr std::string_view kLimHintAmps = K2_PSV("amps for the kept offers");
 inline constexpr std::string_view kLimHintCut = K2_PSV("an earlier cut ends the list");

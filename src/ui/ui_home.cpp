@@ -1036,7 +1036,7 @@ void HomePage::paint_info(const Frame &f) {
     uint16_t diag_fill = kBg;
     if (cross != raguard::CrossKind::None) {
         row1_tag = {};
-        row1_val = cross == raguard::CrossKind::Crossed ? "CROSSED: flip one" : "Flip a cable?";   // k2-plain: string_view measured
+        row1_val = cross == raguard::CrossKind::Crossed ? "CROSSED. Flip one" : "Flip a cable?";   // k2-plain: string_view measured
         diag_fill = cross == raguard::CrossKind::Crossed ? kError : kCaution;
     } else if (row1_val_col == kError || row1_val_col == kCaution) {
         diag_fill = row1_val_col;

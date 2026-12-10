@@ -602,22 +602,22 @@ BusyWhy Ui::busy_why(bool hold_ok) const {
 
 const char *Ui::busy_reason() const {
     switch (busy_why()) {
-    case BusyWhy::TestRunning: return K2_P("Test running: stop it");
-    case BusyWhy::FcRelease: return K2_P("5V release: wait");
-    case BusyWhy::QcTrigger: return K2_P("QC trigger: stop it");
-    case BusyWhy::PdHold: return K2_P("PD hold: release it");
-    case BusyWhy::Epr: return K2_P("EPR contract: exit it");
-    case BusyWhy::PdRequest: return K2_P("PD request: wait");
-    case BusyWhy::EmScan: return K2_P("E-marker scan: wait");
-    case BusyWhy::Identify: return K2_P("Identify: wait");
-    case BusyWhy::TwinRun: return K2_P("Twin proof: stop it");
+    case BusyWhy::TestRunning: return K2_P("Test running. Stop it");
+    case BusyWhy::FcRelease: return K2_P("Releasing to 5V. Wait");
+    case BusyWhy::QcTrigger: return K2_P("QC trigger on. Stop it");
+    case BusyWhy::PdHold: return K2_P("Holding PD. Release it");
+    case BusyWhy::Epr: return K2_P("EPR contract on. Exit it");
+    case BusyWhy::PdRequest: return K2_P("Requesting PD. Wait");
+    case BusyWhy::EmScan: return K2_P("Scanning e-marker. Wait");
+    case BusyWhy::Identify: return K2_P("Identifying. Wait");
+    case BusyWhy::TwinRun: return K2_P("Twin proof on. Stop it");
 #if K2_PDSTRESS
-    case BusyWhy::PdStress: return pdstress_.busy_reason();   // "PD Stress: stop it" / "PD Stress: resuming"
+    case BusyWhy::PdStress: return pdstress_.busy_reason();   // "PD Stress on. Stop it" / "PD Stress resuming"
 #else
-    case BusyWhy::PdStress: return K2_P("PD Stress: stop it");   // unreachable: pdstress_active() is false
+    case BusyWhy::PdStress: return K2_P("PD Stress on. Stop it");   // unreachable: pdstress_active() is false
 #endif
-    case BusyWhy::LoopProbe: return K2_P("Loop probe: stop it");
-    case BusyWhy::PdSpec: return K2_P("PD Spec: stop it");
+    case BusyWhy::LoopProbe: return K2_P("Loop probe on. Stop it");
+    case BusyWhy::PdSpec: return K2_P("PD Spec on. Stop it");
     case BusyWhy::None: break;
     }
     return nullptr;
@@ -687,15 +687,15 @@ static_assert(fits_px_p(8, loopguard::kLockText, 220), "the loop lock line is wi
 const char *Ui::foreign_busy() const {
     const auto fs = fctrig::status();
     if (loopguard::locked()) return loopguard::kLockText;   // a run starts nothing above 5 V, a restore waits (k2/core/loop_guard.hpp)
-    if (charger_test_busy()) return K2_P("Test running: stop it");
-    if (pdspec_active()) return K2_P("PD Spec: stop it");   // PD Stress and the charger test ask this; a remote-started spec run asks nothing while it goes on
-    if (loop_probe_busy()) return K2_P("Loop probe: stop it");
-    if (fc_release_.busy()) return K2_P("5V release: wait");
+    if (charger_test_busy()) return K2_P("Test running. Stop it");
+    if (pdspec_active()) return K2_P("PD Spec on. Stop it");   // PD Stress and the charger test ask this; a remote-started spec run asks nothing while it goes on
+    if (loop_probe_busy()) return K2_P("Loop probe on. Stop it");
+    if (fc_release_.busy()) return K2_P("Releasing to 5V. Wait");
     if (fctrig::scan_running() || fs.state == fc::State::Negotiating || fs.state == fc::State::Active ||
         fctrig::svooc_running())
-        return K2_P("QC trigger: stop it");
-    if (ctx_.em_scanning) return K2_P("E-marker scan: wait");
-    if (fusb302::identify_status().state == pd::IdState::Running) return K2_P("Identify: wait");
+        return K2_P("QC trigger on. Stop it");
+    if (ctx_.em_scanning) return K2_P("Scanning e-marker. Wait");
+    if (fusb302::identify_status().state == pd::IdState::Running) return K2_P("Identifying. Wait");
     return nullptr;
 }
 
@@ -2091,7 +2091,7 @@ void Ui::draw_release_notice() {
     if (fc_release_.busy() && menu() != Menu::Trigger) {
         const bool unsafe = fc_release_.state() == trig::Release::State::Unsafe;
         draw_toast(ctx_.content, unsafe ? FooterTone::Error : FooterTone::Caution,
-                   unsafe ? K2_PSV("Unsafe VBUS: unplug source") : K2_PSV("FC releasing; verify 5V"));
+                   unsafe ? K2_PSV("Unsafe VBUS. Unplug source") : K2_PSV("FC releasing. Verify 5V"));
     } else if (loopguard::locked() && menu() != Menu::Trigger) {
         draw_toast(ctx_.content, FooterTone::Caution, loopguard::kLockText);   // on whatever page is up, while the lock holds
     }

@@ -28,7 +28,7 @@ struct In {
 constexpr std::string_view status(const In& in) { return in.self_now ? K2_PSV("Self-powered, paused") : K2_PSV("Rebooted mid-run"); }
 
 constexpr std::string_view row(const In& in) {
-    if (in.gate_ready) return K2_PSV("VBUS 5V stable: ready");
+    if (in.gate_ready) return K2_PSV("VBUS 5V stable. Ready");
     if (in.held) return K2_PSV("Press OK to try again");
     if (in.behind_cable) return K2_PSV("Needs a direct plug");
     if (in.rd_on && !in.wait_over) return K2_PSV("Rd on, charger pending");
@@ -36,12 +36,12 @@ constexpr std::string_view row(const In& in) {
 }
 
 constexpr std::string_view note(const In& in) {
-    if (in.gate_ready) return K2_PSV("Resumes at 5V, never raises");
-    return in.rd_on ? K2_PSV("Rd on; 5V steady for 0.5s") : K2_PSV("Waiting for 5V, steady 0.5s");
+    if (in.gate_ready) return K2_PSV("Resumes at 5V. Never raises");
+    return in.rd_on ? K2_PSV("Rd on. Needs 0.5s steady 5V") : K2_PSV("Waiting for 0.5s of steady 5V");
 }
 
 constexpr std::string_view footer(const In& in) {
-    return in.held ? K2_PSV("Held. Results are kept") : K2_PSV("Auto-resumes; results kept");   // a fact, no key names; 27-cell footer
+    return in.held ? K2_PSV("Held. Results are kept") : K2_PSV("Auto-resumes. Results kept");   // a fact, no key names; 27-cell footer
 }
 
 }  // namespace k2::resumetext

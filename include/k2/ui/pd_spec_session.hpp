@@ -145,7 +145,7 @@ public:
 
     // The line for the footer of the page that is up; nullptr when no run goes on. Info tone.
     const char* footer() const { return foot_.c_str()[0] ? foot_.c_str() : nullptr; }
-    const char* busy_reason() const { return active() ? K2_P("PD Spec: stop it") : nullptr; }
+    const char* busy_reason() const { return active() ? K2_P("PD Spec on. Stop it") : nullptr; }
     // Another tool on the ports, which start() refuses (nullptr = free). The holds and the contract a run makes itself do not count.
     const char* foreign_busy() const;
 

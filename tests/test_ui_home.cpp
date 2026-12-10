@@ -593,7 +593,7 @@ static void test_idle_home_says_crossed() {
     unplug();
     feed_cc(ui, 25, cc_pixel, cc_loaded);
     dump("2c", "idle-crossed");
-    CHECK_TRUE(ink_logical(ui, 52, 223, 170, 16, kError) > 8);          // "CROSSED: flip one"
+    CHECK_TRUE(ink_logical(ui, 52, 223, 170, 16, kError) > 8);          // "CROSSED. Flip one"
     CHECK_EQ(ink_logical(ui, 52, 223, 120, 16, kDim), 0);               // not "No source"
     Ui &hint = home_ui();
     unplug();

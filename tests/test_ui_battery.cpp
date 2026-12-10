@@ -137,7 +137,7 @@ static void test_ident_and_footer() {
     CHECK_EQ(int(view::footer(s, true, true, false, false, f)), int(FooterTone::Caution));   // the last write failed
     f.clear();
     CHECK_EQ(int(view::footer(s, true, true, false, false, f, true)), int(FooterTone::Error));   // at the journal floor
-    CHECK(eq(f.view(), "Storage full: not saved"));
+    CHECK(eq(f.view(), "Storage full. Not saved"));
     StrBuf<29> b;
     view::bench_status(s, b);
     CHECK(eq(b.view(), "Charging 1h05m, 5.431Wh"));

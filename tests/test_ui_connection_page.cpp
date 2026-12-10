@@ -1704,7 +1704,7 @@ static void test_refresh_refused_present_says_why() {
     ui.run_action(Action::PdRescan, t);
     CHECK_EQ(g_stub.gap_begins, gaps);                   // nothing presented
     CHECK_EQ(g_stub.rescan_requests, req + 1);           // the plain Refresh
-    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Spoof not shown: contract");
+    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Spoof not shown. Contract");
     g_stub.ra_refuse = false;
     g_stub.eekeep_user = {};
     emk_spoof::disarm();
@@ -1775,7 +1775,7 @@ static void test_survey_status_line() {
     attach_charger(ui, t);
     show(ui, 0, t);
     settle(ui, t);
-    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Not asked: Reset & re-read");
+    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Not asked. Reset & re-read");
     show(ui, 1, t);
     show(ui, 0, t);
     g_stub.survey.start(kSurveyCtx, t);
@@ -2420,10 +2420,10 @@ static void test_device_place_inline_interrogate_and_readout() {
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);   // Spec -> Actions (row 0 = Reset & re-read)
     ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); // row 1 = Sink details
     ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); // row 2 = Ask device
-    // First press arms confirmation ("OK again: resets link")
+    // First press arms confirmation ("OK again resets the link")
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
     CHECK_EQ(g_stub.iq_starts, 0);
-    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "OK again: resets link");
+    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "OK again resets the link");
     // Second press starts inline interrogation
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
     CHECK_EQ(g_stub.iq_starts, 1);
@@ -2779,7 +2779,7 @@ static void test_place_two_page_info_and_actions() {
         CHECK_EQ(pl.b[static_cast<int>(Button::Plus)].dim, true);
         CHECK_EQ(pl.b[static_cast<int>(Button::Minus)].dim, false);
     }
-    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Live sink: unplug load");
+    CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Live sink. Unplug load");
     // Short Back on Actions switches back to Overview.
     ui.on_button(Button::Back, ButtonEvent::Short, t += 100);
     settle(ui, t);
@@ -3489,7 +3489,7 @@ static void test_device_scroll_toast_stays_on_top() {
     const int total = cp(ui).result_rows();
     CHECK(total > ConnectionPage::kPlaceRows);
 
-    constexpr std::string_view kText = "OK again: resets link";
+    constexpr std::string_view kText = "OK again resets the link";
     ui.context().toast.show(FooterTone::Info, kText, t, kToastDefaultMs);
     ui.tick(t += 100);
     while (ui.painting()) ui.paint_more(t += 2);
@@ -3661,7 +3661,7 @@ static void test_reset_link_actions_standalone_inline_selfpowered() {
         CHECK_EQ(cp(ui).actions_mode(), true);
         CHECK_STR(ok_label(ui), "Confirm");
         CHECK_EQ(label_violation(ui.labels()) == nullptr, true);
-        CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
+        CHECK_STR(ui.context().toast.view().data(), "OK again resets the link");
         // Moving focus off Row 0 disarms it.
         ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
         CHECK_EQ(cp(ui).action_row(), 1);
@@ -5142,7 +5142,7 @@ static void test_sink_twin_save_direct() {
     g_stub.twin_learned.twin.method = twin::Method::Alone;
     g_stub.ident.dual_role = pd::kIdDrpToggle;
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
-    CHECK_STR(ui.context().toast.view().data(), "Saved. Best: learn inline");
+    CHECK_STR(ui.context().toast.view().data(), "Saved. Best done inline");
     CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
     g_stub.ident.dual_role = 0;
     g_stub.twin_learned.how = twin_hw::Learn::Store;

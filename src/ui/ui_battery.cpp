@@ -59,7 +59,7 @@ bool live_any() { return bt::hw::service().rec().state() != bt::State::Idle; }
 const char *armed_text(Act a, const view::Shown &s) {
     if (a == Act::Finish) return K2_P("Press again to end run");
     if (a == Act::Continue) return K2_P("Press again to continue");
-    return s.kind == bt::Kind::Charge ? K2_P("Press again: end charge") : K2_P("Press again: end dischg");
+    return s.kind == bt::Kind::Charge ? K2_P("Press again to end charge") : K2_P("Press again to end dischg");
 }
 }  // namespace
 

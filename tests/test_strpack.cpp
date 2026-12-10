@@ -17,7 +17,7 @@ int main() {
     // 1. Packed strings live inside k2_strpack and decode identically.
     const char *p1 = K2_P("Source_Capabilities not answered by the charger");
     const char *p2 = K2_P("No PD source on either port");
-    const char *p3 = K2_P("Limit off: charger refuses");
+    const char *p3 = K2_P("Limit off. Charger refuses");
     const char *plain = "Plain ASCII string";
     const char *utf8 = "20.0V \xC2\xB1" "5%";
 
@@ -37,8 +37,8 @@ int main() {
     CHECK(std::strcmp(buf, "Source_Capabilities not answered by the charger") == 0);
     CHECK(strpack::decode(p2, buf, sizeof(buf)) == std::strlen("No PD source on either port"));
     CHECK(std::strcmp(buf, "No PD source on either port") == 0);
-    CHECK(strpack::decode(p3, buf, sizeof(buf)) == std::strlen("Limit off: charger refuses"));
-    CHECK(std::strcmp(buf, "Limit off: charger refuses") == 0);
+    CHECK(strpack::decode(p3, buf, sizeof(buf)) == std::strlen("Limit off. Charger refuses"));
+    CHECK(std::strcmp(buf, "Limit off. Charger refuses") == 0);
 
     // 2. Truncated decode buffer stays NUL-terminated and returns full length.
     char small[8];
@@ -48,7 +48,7 @@ int main() {
     // 3. StrBuf::put handles both packed and plain transparently.
     StrBuf<64> sb;
     sb.put(p2).put(" / ").put(p3);
-    CHECK(sb.view() == "No PD source on either port / Limit off: charger refuses");
+    CHECK(sb.view() == "No PD source on either port / Limit off. Charger refuses");
 
     StrBuf<64> sb2;
     sb2.put(std::string_view(p1));

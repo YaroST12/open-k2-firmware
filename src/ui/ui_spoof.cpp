@@ -69,7 +69,7 @@ void SpoofPage::activate() {
     switch (cl.arm(c, facts, name)) {
     case CableIdentityList::ArmErr::Ok: eekeep::spoof_user_armed(c); say(K2_P("Spoof on"), kOk); break;
     case CableIdentityList::ArmErr::Gone: say(K2_P("Saved cable gone"), kCaution); break;
-    case CableIdentityList::ArmErr::Inline: say(K2_P("Live sink: unplug load"), kCaution); break;
+    case CableIdentityList::ArmErr::Inline: say(K2_P("Live sink. Unplug load"), kCaution); break;
     case CableIdentityList::ArmErr::Invalid: say(K2_P("Bad saved record"), kCaution); break;
     }
 }
@@ -141,7 +141,7 @@ void SpoofPage::update(uint32_t now_ms) {
     StrBuf<27> st;
     FooterTone tone = FooterTone::Info;   // only a note or a blocked reason shows; armed is the State row's ARMED word
     if (note_.view().size()) { tone = footer_tone_of(note_color_); st.put(note_.view()); }
-    else if (sink) { tone = FooterTone::Caution; st.put(K2_P("Live sink: unplug load")); }
+    else if (sink) { tone = FooterTone::Caution; st.put(K2_P("Live sink. Unplug load")); }
     if (tone != FooterTone::Info) draw_footer_cached(c, tone, st.view(), foot_);
 }
 

@@ -67,9 +67,9 @@ static_assert(all_fit(kNaShort, kSmallAdvPx, 150), "a reason is wider than its r
 
 // ps::Stop as the Results footer (font 16) and, short, in a saved result's note (font 12).
 constexpr const char *kStopFoot[] = {
-    "Not finished",          "Done",                  "Stopped",                 "Stopped: 15 min cap",       "Stopped: transition cap",
-    "Stopped: 2 source resets", "Stopped: 2 K2 resets", "Stopped: VBUS too high", "Stopped: load on output",  "Stopped: needs a replug",
-    "Stopped: step stuck",   "Stopped: PD contract lost", "Stopped: link inline", "Stopped: K2 reboots",
+    "Not finished",          "Done",                  "Stopped",                 "Stopped. 15 min cap",       "Stopped. Transition cap",
+    "Stopped. 2 source resets", "Stopped. 2 K2 resets", "Stopped. VBUS too high", "Stopped. Load on output",  "Stopped. Needs a replug",
+    "Stopped. Step stuck",   "Stopped. PD contract lost", "Stopped. Link inline", "Stopped. K2 reboots",
 };
 constexpr const char *kStopShort[] = {"not finished", "done",       "stopped",    "time cap",    "transition cap", "source resets", "K2 resets",
                                       "VBUS high",    "load",       "needs replug", "step stuck", "contract lost", "inline",        "K2 reboots"};
@@ -81,10 +81,10 @@ static_assert(all_fit(kStopShort, kLabelAdv, kit::kNoteMaxPx - 14 * static_cast<
 
 // The fixed footers and notes (font 16).
 constexpr const char *kFooters[] = {
-    "Keep the output empty",  "Running: keep port empty",   "Resuming after K2 reboot", "Stopping: back to 5V",
-    "Pick at least one test", "Result saved",               "Result discarded",         "Save failed: flash full",
+    "Keep the output empty",  "Running. Keep port empty",   "Resuming after K2 reboot", "Stopping. Returning to 5V",
+    "Pick at least one test", "Result saved",               "Result discarded",         "Save failed. Flash full",
     "Save failed",            "Result unreadable",          "Another run holds port",   "No PD source",
-    "Load inline: unplug it", "No picked test applies",     "Busy: charger test on",    "Already running",
+    "Load inline. Unplug it", "No picked test applies",     "Busy. Charger test runs",    "Already running",
     "No power meter",
 };
 enum Foot : uint8_t {

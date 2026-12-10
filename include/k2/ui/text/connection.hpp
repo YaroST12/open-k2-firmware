@@ -25,7 +25,7 @@ inline constexpr const char *kCrossed = K2_P("CC CROSSED"),          *kCrossedL 
 inline constexpr const char *kFlip = K2_P("FLIP A CABLE?"),          *kFlipL = K2_P("Charger waits, no answer");
 inline constexpr const char *kAsleep = K2_P("Source asleep"),        *kAsleepL = K2_P("Refresh or a test wakes it");
 inline constexpr const char *kWaiting = K2_P("Charger waiting"),     *kWaitingL = kOffersNoneL;
-inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL = K2_P("Toggles Rp: a phone alone?");
+inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL = K2_P("Toggles Rp. A phone alone?");
 inline constexpr const char *kNoCharger = K2_P("No charger"),        *kNoChargerL = K2_P("Use either port");
 // Sink tab
 inline constexpr const char *kDevInUse = K2_P("Device in use"),      *kDevInUseL = K2_P("Ask to identify device");
@@ -63,10 +63,10 @@ inline constexpr const char *kNoPdLines[] = {kNoPdNeverL, kNoPdUnansweredL};
 static_assert(all_fit_p(kNoPdLines, 8, kLinePx), "a no-PD line is wider than 26 cells");
 
 // ---- footers (at most 27 characters, facts, no key names; the Source hint names an action, not a key) -----------------------------------------------------------
-inline constexpr const char *kSourceUnread = K2_P("Not asked: Reset & re-read");   // the attach's auto read did not run (a tool, inline or passive link)
+inline constexpr const char *kSourceUnread = K2_P("Not asked. Reset & re-read");   // the attach's auto read did not run (a tool, inline or passive link)
 inline constexpr const char *kCableUnread = K2_P("Cable not fully read yet");
 inline constexpr const char *kSinkUnread = K2_P("Sink caps not read yet");
-inline constexpr const char *kArmedBar = K2_P("Armed, replug to apply");
+inline constexpr const char *kArmedBar = K2_P("Armed. Replug to apply");
 inline constexpr const char *kHoldActions = K2_P("Hold Back for Actions");
 inline constexpr const char *kHoldInfo = K2_P("Hold Back for Info");
 inline constexpr const char *kReadingCharger = K2_P("Reading charger ");   // + "n/m" while a survey runs (the survey only asks the charger)

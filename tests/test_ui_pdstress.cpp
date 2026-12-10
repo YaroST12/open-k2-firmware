@@ -78,7 +78,7 @@ static void test_refuses_while_another_tool_owns_the_ports() {
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
     ui.context().em_scanning = true;
     CHECK_EQ(int(ui.pd_stress().start(ladder_once(), g_now)), int(ps::StartResult::Busy));
-    CHECK_STR(ui.foreign_busy(), "E-marker scan: wait");
+    CHECK_STR(ui.foreign_busy(), "Scanning e-marker. Wait");
     ui.context().em_scanning = false;
     CHECK_EQ(ui.foreign_busy() == nullptr, true);
     // A contract the K2 itself holds (what a run leaves behind) is not a foreign owner.
@@ -101,7 +101,7 @@ static void test_a_run_owns_the_ports_and_says_so_in_the_footer() {
     CHECK_EQ(ui.ports_busy(), false);
     CHECK_EQ(int(ui.pd_stress().start(ladder_once(), g_now)), int(ps::StartResult::Ok));
     CHECK_EQ(ui.ports_busy(), true);
-    CHECK_STR(ui.busy_reason(), "PD Stress: stop it");
+    CHECK_STR(ui.busy_reason(), "PD Stress on. Stop it");
     CHECK_STR(ui.pd_stress().footer(), "PD Stress: seq 1 of 1");
     CHECK_EQ(g_stub.run_owner, false);   // set by the first poll
     run(ui, 50);
@@ -182,7 +182,7 @@ static void test_stop_ends_a_run_like_a_charger_test() {
     CHECK_EQ(int(ui.busy_why()), int(BusyWhy::PdStress));
     CHECK_EQ(int(BusyWhy::TwinRun), 9);   // appended, never renumbered
     CHECK_EQ(int(ui.session().busy), 10);
-    CHECK_STR(ui.busy_reason(), "PD Stress: stop it");
+    CHECK_STR(ui.busy_reason(), "PD Stress on. Stop it");
     ui.cancel_runs();
     run(ui, 6000);
     CHECK_EQ(ui.pd_stress().running(), false);
@@ -272,7 +272,7 @@ static void test_a_reboot_resumes_the_run_once_vbus_is_steady() {
     Ui& ui = *h;
     CHECK_EQ(ui.pd_stress().restoring(), true);
     CHECK_EQ(ui.ports_busy(), true);
-    CHECK_STR(ui.pd_stress().footer(), "PD Stress: resuming");
+    CHECK_STR(ui.pd_stress().footer(), "PD Stress resuming");
     run(ui, 2000);
     CHECK_EQ(ui.pd_stress().running(), false);   // no VBUS yet: still waiting
     set_vbus(5000);

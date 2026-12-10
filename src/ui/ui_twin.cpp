@@ -36,29 +36,29 @@ constexpr const char *kLearnText = K2_P("Learn from device");
 constexpr const char *kAskAgainText = K2_P("Ask charger again");
 constexpr const char *kActionText[] = {K2_P("Details"), K2_P("Prove live"), K2_P("Compat"), K2_P("Re-learn from device"), K2_P("Delete twin")};
 constexpr const char *kFooters[] = {
-    K2_P("Asks the charger. Confirm"), K2_P("Stopped. 5 V back"), K2_P("Tool or test running"), K2_P("Device inline: unplug it"),
+    K2_P("Asks the charger. Confirm"), K2_P("Stopped. 5 V back"), K2_P("Tool or test running"), K2_P("Device inline. Unplug it"),
     K2_P("Power monitor not ready"), K2_P("No charger to run against"), K2_P("No twin yet. Learn one"), K2_P("Twin learned"), K2_P("Twin updated"),
     K2_P("Already known"), K2_P("Plug a device in alone"), K2_P("Nothing to learn from"), K2_P("Library full"), K2_P("Twin not stored"),
     K2_P("Reading the device"), K2_P("Device did not answer"), K2_P("Deletes this twin"), K2_P("Twin deleted"), K2_P("Saved as another twin"),
-    K2_P("Basis: its sink caps"), K2_P("Basis: sniffed Request"), K2_P("No charger: no predict"), K2_P("Twin not deleted"),
+    K2_P("Basis: its sink caps"), K2_P("Basis: sniffed Request"), K2_P("No charger. No prediction"), K2_P("Twin not deleted"),
     K2_P("Live proof running"),
     // A charger that has not offered: the wake (docs/UI_SYSTEM.md 9.9). The K2 presents Rd only after the confirm.
     K2_P("Wakes charger. Confirm"), K2_P("Waking charger"), K2_P("Charger has not offered"), K2_P("Charger did not offer"),
     K2_P("Stopped. Charger released"),
     // Learning a device inline: the K2 resets the link and asks the device itself (docs/DEVICE_TWIN.md section 9).
     K2_P("Resets the link. Confirm"), K2_P("Resetting the link"), K2_P("Asking the device"), K2_P("Stopped. Link reset"), K2_P("Learned. Contract changed"),
-    K2_P("K2 runs on this VBUS"), K2_P("K2 holds the contract"), K2_P("No power: add a charger"),
+    K2_P("K2 runs on this VBUS"), K2_P("K2 holds the contract"), K2_P("No power. Add a charger"),
     // The source Hard Resets on the first question: asking through this charger is not possible (docs/DEVICE_TWIN.md 9.1).
     K2_P("Charger resets when asked"),
     // The same through a source that re-negotiates after the first question (a laptop port).
-    K2_P("Charger restarts on ask"),
+    K2_P("Charger restarts if asked"),
     // A device inline, no charger list: the Hard Reset makes the charger list again (docs/DEVICE_TWIN.md section 5).
     K2_P("Asking the charger again"), K2_P("Charger offered again"), K2_P("Reset not sent"),
     K2_P("Storage full"),
     // A charger on the plug that is asleep (Rp, VBUS dark): Learn wakes it with the K2's own Rd, never inline.
     K2_P("Charger asleep. Waking"),
     // A dual-role device learned alone (a power bank): inline it lists what it really draws.
-    K2_P("Saved. Best: learn inline"),
+    K2_P("Saved. Best done inline"),
 };
 constexpr int kFootWakeArm = 24, kFootWaking = 25, kFootSilent = 26, kFootNoOffer = 27, kFootWakeStop = 28;
 constexpr int kFootIqArm = 29, kFootIqReset = 30, kFootIqAsk = 31, kFootIqStop = 32, kFootIqDiffers = 33, kFootIqSelf = 34,
@@ -71,7 +71,7 @@ constexpr const char *kNotes[] = {
     K2_P("charger refused 20V"), K2_P("no PS_RDY at 20V"), K2_P("charger reset at 20V"), K2_P("out of band 20.0V"), K2_P("asks the charger for 20V5A"),
     K2_P("asks for PPS 20.5V5A"),
     K2_P("wakes the charger first"), K2_P("waking the charger"), K2_P("charger has not offered"),
-    K2_P("no charger: device is source"),
+    K2_P("no charger. Device is source"),
     K2_P("Best inline: K2 on a charger"),   // Learn / Re-learn: charger on the top plug, device on the bottom port
 };
 constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18, kNoteInline = 19;

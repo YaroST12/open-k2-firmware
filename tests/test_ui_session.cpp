@@ -79,29 +79,29 @@ static void test_busy_code_is_the_reason() {
     {   Ui &ui = fresh_ui(); idle_fixture();
         g_stub.sink.held = true; g_stub.rd_run = false;
         CHECK_EQ(int(ui.busy_why()), int(BusyWhy::PdHold));
-        CHECK_STR(ui.busy_reason(), "PD hold: release it");
+        CHECK_STR(ui.busy_reason(), "Holding PD. Release it");
         CHECK_EQ(int(ui.session().busy), int(BusyWhy::PdHold));
     }
     {   Ui &ui = fresh_ui(); idle_fixture();
         g_stub.sink.epr_mode = true;
         CHECK_EQ(int(ui.busy_why()), int(BusyWhy::Epr));
-        CHECK_STR(ui.busy_reason(), "EPR contract: exit it");
+        CHECK_STR(ui.busy_reason(), "EPR contract on. Exit it");
     }
     {   Ui &ui = fresh_ui(); idle_fixture();
         g_stub.sink.state = pd::SinkState::Requesting;
         CHECK_EQ(int(ui.busy_why()), int(BusyWhy::PdRequest));
-        CHECK_STR(ui.busy_reason(), "PD request: wait");
+        CHECK_STR(ui.busy_reason(), "Requesting PD. Wait");
     }
     {   Ui &ui = fresh_ui(); idle_fixture();
         ui.context().em_scanning = true;
         CHECK_EQ(int(ui.busy_why()), int(BusyWhy::EmScan));
-        CHECK_STR(ui.busy_reason(), "E-marker scan: wait");
+        CHECK_STR(ui.busy_reason(), "Scanning e-marker. Wait");
         CHECK_EQ(int(ui.session().flags & kSessionEmScanning), int(kSessionEmScanning));
     }
     {   Ui &ui = fresh_ui(); idle_fixture();
         g_stub.fc_scanning = true;
         CHECK_EQ(int(ui.busy_why()), int(BusyWhy::QcTrigger));
-        CHECK_STR(ui.busy_reason(), "QC trigger: stop it");
+        CHECK_STR(ui.busy_reason(), "QC trigger on. Stop it");
     }
 }
 

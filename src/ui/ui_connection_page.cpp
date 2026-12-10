@@ -519,7 +519,7 @@ void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
     if (view_ != View::Actions && sv == "Device read") return;
     const FooterTone tone = (sv == "Cable saved" || sv == "Device read" || sv == "Rescanned (rebooted)") ? FooterTone::Ok
                           : (sv == "Flash error" || sv == "Library full" || sv == "Storage full" || sv == "Failed to read") ? FooterTone::Error
-                          : (sv == "Power K2 via USB port" || sv == "OK again: resets link" || sv == "Reboot refused. Read again" ||
+                          : (sv == "Power K2 via USB port" || sv == "OK again resets the link" || sv == "Reboot refused. Read again" ||
                              sv == "Replug charger to read") ? FooterTone::Caution
                           : FooterTone::Info;
     ctx_.toast.show(tone, sv, now_ms, ms);
@@ -686,7 +686,7 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         switch (ctx_.ui->link_reset(confirmed, now_ms)) {
         case Ui::LinkResetResult::NeedConfirm:
             reset_armed_until_ = now_ms + Ui::kConfirmWindowMs;
-            set_op(K2_P("OK again: resets link"), now_ms, Ui::kConfirmWindowMs);
+            set_op(K2_P("OK again resets the link"), now_ms, Ui::kConfirmWindowMs);
             ctx_.rows.invalidate();
             break;
         case Ui::LinkResetResult::SelfPowered:
@@ -776,7 +776,7 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
                 break;
             case pd::IqRefusal::NeedConfirm:
                 iq_armed_until_ = now_ms + Ui::kConfirmWindowMs;
-                set_op(K2_P("OK again: resets link"), now_ms, Ui::kConfirmWindowMs);
+                set_op(K2_P("OK again resets the link"), now_ms, Ui::kConfirmWindowMs);
                 break;
             case pd::IqRefusal::SelfPowered: set_op(K2_P("Powered from VBUS"), now_ms); break;
             case pd::IqRefusal::OwnContract: set_op(K2_P("K2 holds contract"), now_ms); break;
@@ -804,12 +804,12 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
 namespace {
 // The longest toasts below fill the 25-cell pill exactly: a longer one would be cut.
 static_assert(sizeof("Learned. Contract changed") - 1 <= kFooterCells && sizeof("Charger resets when asked") - 1 <= kFooterCells &&
-              sizeof("Saved. Best: learn inline") - 1 <= kFooterCells);
+              sizeof("Saved. Best done inline") - 1 <= kFooterCells);
 // The learn copy of docs/UI_SYSTEM.md section 9 for what a save stored, or why it stored nothing.
 void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contract_changed, uint32_t now_ms, bool drp_alone = false) {
     if (how == twin_hw::Learn::Ok) {
         if (contract_changed) t.show(FooterTone::Caution, K2_PSV("Learned. Contract changed"), now_ms);
-        else if (drp_alone && !r.unchanged) t.show(FooterTone::Caution, K2_PSV("Saved. Best: learn inline"), now_ms);
+        else if (drp_alone && !r.unchanged) t.show(FooterTone::Caution, K2_PSV("Saved. Best done inline"), now_ms);
         else if (r.unchanged) t.show(FooterTone::Info, K2_PSV("Already known"), now_ms);
         else t.show(FooterTone::Ok, r.existed ? K2_PSV("Twin updated") : K2_PSV("Twin learned"), now_ms);
     } else if (how == twin_hw::Learn::Store) {
@@ -861,7 +861,7 @@ void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contr
     if (!l.done || l.result.how == twin_hw::Learn::NoContract) {
         ctx_.toast.show(FooterTone::Caution,
                         st.why == pd::IqWhy::SourceResets     ? K2_PSV("Charger resets when asked")
-                        : st.why == pd::IqWhy::SourceRestarts ? K2_PSV("Charger restarts on ask")
+                        : st.why == pd::IqWhy::SourceRestarts ? K2_PSV("Charger restarts if asked")
                                                               : K2_PSV("Device did not answer"),
                         now_ms);
         return;

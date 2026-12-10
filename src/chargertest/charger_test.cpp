@@ -72,7 +72,7 @@ const char* name(Reason r) {
 const char* refusal_words(Reason r) {
     switch (r) {
     case Reason::Release: return K2_P("VBUS not safe 5V");
-    case Reason::ShutOff: return K2_P("Source shut off: replug");
+    case Reason::ShutOff: return K2_P("Source shut off. Replug");
     case Reason::WrongVoltage: return K2_P("wrong V on 5V contract");
     default: return name(r);
     }
@@ -97,7 +97,7 @@ void Runner::note_preflight_refusal(Reason r, int vbus_mv, const char* detail) {
         K2LOG("[TEST] preflight refused: VBUS %d.%d V on a 5 V contract (shared bus)\n", tenths / 10, tenths % 10);
     } else if (r == Reason::Busy && detail && detail[0]) {
         // "tool busy" alone does not say which tool holds the line: the UI's busy_reason text does ("PD hold:
-        // release it", "Test running: stop it", ...), so the refusal line names it for ct_start.py.
+        // release it", "Test running. Stop it", ...), so the refusal line names it for ct_start.py.
         K2LOG("[TEST] preflight refused: tool busy: %s (%d mV)\n", detail, vbus_mv);
     } else if (r == Reason::Inline && detail && detail[0]) {
         // "load attached" at 0 mA says nothing: the latch's cause does (pd::inline_cause_name: load or sink request).

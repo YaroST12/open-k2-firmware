@@ -893,7 +893,7 @@ public:
     // reason, and the reason + measured VBUS recorded here, so the remote summary (charger-test status) and the
     // card's final-reason path read them. A WrongVoltage under a live PDO 1 contract names the level in the log:
     // "VBUS 8.5 V on a 5 V contract (shared bus)". A Busy refusal names the holding tool via `detail` (the UI's
-    // busy_reason footer text, e.g. "PD hold: release it"), so the log line says which tool holds the line; an Inline
+    // busy_reason footer text, e.g. "Holding PD. Release it"), so the log line says which tool holds the line; an Inline
     // refusal names what latched the inline state (pd::inline_cause_name: load or sink request). Only outside a run.
     void note_preflight_refusal(Reason r, int vbus_mv, const char* detail = nullptr);
     uint16_t refusal_mv() const { return refusal_mv_; }   // the measured VBUS of the recorded preflight refusal

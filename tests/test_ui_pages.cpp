@@ -2197,7 +2197,7 @@ static void test_ct_settings_test_level() {
     CHECK_EQ(p.editing(), true);
     CHECK_STR(label(ui, Button::Ok), "Done");
     const struct { Button b; uint8_t level; const char *word, *line0; int lines; } steps[] = {
-        {Button::Plus, 2, "Deep", "Medium, plus PPS/AVS sweeps", 3}, {Button::Plus, 2, "Deep", "Medium, plus PPS/AVS sweeps", 3},
+        {Button::Plus, 2, "Deep", "Runs Medium, then sweeps", 4}, {Button::Plus, 2, "Deep", "Runs Medium, then sweeps", 4},
         {Button::Minus, 0, "Medium", "Asks for each advertised", 2}, {Button::Minus, 1, "Light", "Reads what the charger", 2},
         {Button::Minus, 1, "Light", "Reads what the charger", 2}};
     for (int i = 0; i < 5; i++) {   // Deep (and it stops there), Medium, Light (and it stops there)
@@ -2262,7 +2262,7 @@ static void test_ct_settings_units() {
     CHECK_EQ(p.selected(), 3);
     CHECK_STR(label(ui, Button::Ok), "Toggle");
     CHECK_STR(unpacked(p.help().value).c_str(), "Off");
-    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "AFC, FCP and SCP are left");
+    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "The test leaves out AFC,");
     const uint32_t hidden = ui.charger_test_selection();
     const int sets = g_stub.prefs_sets;
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
@@ -2290,7 +2290,7 @@ static void test_ct_settings_wake() {
     CHECK_EQ(p.selected(), 4);
     CHECK_EQ(ui.labels().b[int(Button::Plus)].dim, true);
     CHECK_STR(unpacked(p.help().name).c_str(), "Wake port");
-    CHECK_STR(unpacked(p.help().lines[1]).c_str(), "asleep until Refresh or a");
+    CHECK_STR(unpacked(p.help().lines[1]).c_str(), "sleeping charger.");
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
     CHECK_EQ(g_stub.idle_wake, true);
     CHECK_EQ(g_stub.prefs.idle_wake, true);
@@ -3275,7 +3275,7 @@ static void test_pd_limit_refusals_toast() {
     g_stub.lim_refusal = pd::LimRefusal::Busy;
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     pick_9v_apply(ui, t);
-    CHECK_STR(ui.context().toast.view().data(), "Port in use: stop it first");
+    CHECK_STR(ui.context().toast.view().data(), "Port in use. Stop it first");
     CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
     CHECK_EQ(ui.context().toast.active(ui.context().now + 1000), true);   // the default dwell, not a zero one
     CHECK_EQ(int(g_stub.lim.state), int(pd::LimState::Off));
@@ -3315,13 +3315,13 @@ static void test_pd_limit_give_up_toast_once() {
     g_stub.lim.state = pd::LimState::Off; g_stub.lim.why = pd::LimWhy::ChargerResets;
     ui.tick(t += 200);
     t = settle(ui, t);
-    CHECK_STR(ui.context().toast.view().data(), "Limit off: charger resets");
+    CHECK_STR(ui.context().toast.view().data(), "Limit off. Charger resets");
     g_stub.lim.state = pd::LimState::Armed; g_stub.lim.why = pd::LimWhy::None;
     ui.tick(t += 200);
     g_stub.lim.state = pd::LimState::Off; g_stub.lim.why = pd::LimWhy::ChargerRefuses;
     ui.tick(t += 200);
     t = settle(ui, t);
-    CHECK_STR(ui.context().toast.view().data(), "Limit off: charger refuses");
+    CHECK_STR(ui.context().toast.view().data(), "Limit off. Charger refuses");
     CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Caution));
     ui.context().toast.clear();
     ui.tick(t += 200);
@@ -3352,7 +3352,7 @@ static void test_pd_limit_live_contract_resets_then_arms() {
     live_contract();
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     pick_9v_apply(ui, t);
-    CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
+    CHECK_STR(ui.context().toast.view().data(), "OK again resets the link");
     CHECK_EQ(g_stub.lim_arms, 0);                           // nothing yet: no limit, no reset
     CHECK_EQ(g_stub.hard_resets, 0);
     CHECK_STR(label(ui, Button::Ok), "Confirm");            // Confirm stays open, armed
@@ -3372,7 +3372,7 @@ static void test_pd_limit_live_contract_resets_then_arms() {
     press(ui, Button::Plus, ButtonEvent::Short, t += 10);   // OFF
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.lim_offs, 0);
-    CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
+    CHECK_STR(ui.context().toast.view().data(), "OK again resets the link");
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.hard_resets, 2);
     CHECK_EQ(g_stub.lim_offs, 1);
@@ -3386,14 +3386,14 @@ static void test_pd_limit_confirm_window() {
     live_contract();
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     pick_9v_apply(ui, t);                                   // asks confirm on CONFIRM
-    CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
+    CHECK_STR(ui.context().toast.view().data(), "OK again resets the link");
     CHECK_EQ(ui.context().toast.active(t + int(Ui::kConfirmWindowMs) - 10), true);   // the toast lasts the window
     press(ui, Button::Back, ButtonEvent::Short, t += 10);   // BACK drops the question, Confirm stays
     CHECK_EQ(ui.context().toast.view().empty(), true);
     CHECK_STR(label(ui, Button::Ok), "Apply");
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.hard_resets, 0);
-    CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
+    CHECK_STR(ui.context().toast.view().data(), "OK again resets the link");
     press(ui, Button::Ok, ButtonEvent::Short, t += int(Ui::kConfirmWindowMs) + 50);   // too late
     CHECK_EQ(g_stub.hard_resets, 0);
     CHECK_EQ(g_stub.lim_arms, 0);
@@ -3416,7 +3416,7 @@ static void test_pd_limit_confirm_survives_ticks() {
     g_drawn.clear();
     trunc::set_text_hook(on_drawn);
     pick_9v_apply(ui, t);
-    CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
+    CHECK_STR(ui.context().toast.view().data(), "OK again resets the link");
     for (int i = 0; i < 150; i++) ui.tick(t += 20);   // 3 s of main loop
     ui.capture_state_begin();
     ui.render_for_capture(t += 5);
@@ -3562,7 +3562,7 @@ static void test_pd_limit_joined_contract_resets_then_arms() {
         if (scene == 1) g_stub.inl = true;
         press(ui, Button::Ok, ButtonEvent::Short, t += 10);
         pick_9v_apply(ui, t);
-        CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
+        CHECK_STR(ui.context().toast.view().data(), "OK again resets the link");
         CHECK_EQ(g_stub.lim_arms, 0);
         press(ui, Button::Ok, ButtonEvent::Short, t += 100);
         CHECK_EQ(g_stub.lab_hard_resets, 1);                // the inline Hard Reset
@@ -3678,7 +3678,7 @@ static void test_pd_limit_no_fit_stop_says_so() {
     g_stub.lim.state = pd::LimState::Off;
     g_stub.lim.why = pd::LimWhy::NoFit;
     ui.tick(t += 1000);
-    CHECK_STR(ui.context().toast.view().data(), "Fixed Off: not on charger");
+    CHECK_STR(ui.context().toast.view().data(), "Fixed Off. Not on charger");
     g_stub.lim = {};
 }
 
@@ -3692,12 +3692,12 @@ static void test_pd_limit_reset_refusals() {
     g_stub.lim_comeback_save_fail = true;
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     pick_9v_apply(ui, t);                                   // confirm first
-    CHECK_STR(ui.context().toast.view().data(), "OK again: resets link");
+    CHECK_STR(ui.context().toast.view().data(), "OK again resets the link");
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);     // save fails -> refuse reset
     CHECK_EQ(g_stub.hard_resets, 0);
     CHECK_EQ(g_stub.lim_arms, 1);
     CHECK_EQ(g_stub.lim_arm_seeded, true);
-    CHECK_STR(ui.context().toast.view().data(), "No reset: replug to apply");
+    CHECK_STR(ui.context().toast.view().data(), "No reset. Replug to apply");
 
     g_stub.lim_comeback_save_fail = false;
     g_stub.lim_comeback_consumes = 0;
@@ -3728,7 +3728,7 @@ static void test_pd_limit_reset_refusals() {
     g_stub.lim.state = pd::LimState::Off;
     press(ui, Button::Ok, ButtonEvent::Short, t += 10);
     pick_9v_apply(ui, t);
-    CHECK_STR(ui.context().toast.view().data(), "Port in use: stop it first");
+    CHECK_STR(ui.context().toast.view().data(), "Port in use. Stop it first");
     CHECK_EQ(g_stub.hard_resets, 1);
     CHECK_EQ(g_stub.lim_arms, 1);
 
@@ -3780,7 +3780,7 @@ static void test_pd_limit_picker_offers_held_and_reset_row() {
     CHECK_STR(u2.context().toast.view().data(), "No charger offers yet");
     for (int i = 0; i < 4; i++) press(u2, Button::Plus, ButtonEvent::Short, t += 10);   // Reset link (row 4)
     press(u2, Button::Ok, ButtonEvent::Short, t += 10);
-    CHECK_STR(u2.context().toast.view().data(), "OK again: resets link");
+    CHECK_STR(u2.context().toast.view().data(), "OK again resets the link");
     CHECK_EQ(g_stub.hard_resets, 0);
     press(u2, Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.hard_resets, 1);

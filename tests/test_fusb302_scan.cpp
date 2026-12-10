@@ -2644,7 +2644,7 @@ void clean_up_rd_tests() {
 void spoof_hook_on() { fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {}); }
 
 // A finished charger-test run leaves its own 5 V contract on the link for the 30 s linger (hardware 2026-11-27, Baseus 140W: Done
-// -> Results, then START on the device refused "Ra refused: contract live"). The run's end marks it (run_left_mark) and the next
+// -> Results, then START on the device refused "Ra refused. Contract live"). The run's end marks it (run_left_mark) and the next
 // START's Ra takes it over, like a re-read's leftover. A user's `pd attach` / `pd release` after it, or another tool's end
 // (rd_for_run(false) with no mark: PD Stress, twin), still refuses.
 void ready_on_fresh_caps() {

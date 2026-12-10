@@ -60,8 +60,8 @@ bool PdSpecSession::self_supplied() const { return fusb302::self_powered() || po
 // Another tool on the ports (a PD Stress run and a twin proof included: foreign_busy() leaves those to their own callers).
 const char* PdSpecSession::foreign_busy() const {
     if (const char* b = ctx_.ui->foreign_busy()) return b;
-    if (ctx_.ui->twin_live_busy()) return K2_P("Twin proof: stop it");
-    if (ctx_.ui->pdstress_active()) return K2_P("PD Stress: stop it");
+    if (ctx_.ui->twin_live_busy()) return K2_P("Twin proof on. Stop it");
+    if (ctx_.ui->pdstress_active()) return K2_P("PD Stress on. Stop it");
     return nullptr;
 }
 

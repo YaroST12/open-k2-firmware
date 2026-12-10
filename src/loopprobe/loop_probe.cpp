@@ -363,7 +363,7 @@ void Runner::start_emarker(std::uint32_t now) {
     next_after(Step::Emarker, now);
 }
 
-// The CC step is announced first: it is the step under way for kCcWarnMs (the page shows "CC step: VBUS may drop") and only
+// The CC step is announced first: it is the step under way for kCcWarnMs (the page shows "CC step may drop VBUS") and only
 // then holds the lines, so the warning is on screen before anything can cut VBUS. A cancel in that window touches nothing.
 void Runner::start_cc(std::uint32_t now) {
     begin(Step::Cc, now);

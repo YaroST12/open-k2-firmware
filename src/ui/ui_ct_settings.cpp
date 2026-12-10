@@ -50,21 +50,21 @@ struct Text { const char *l[kit::kHelpLines]; uint8_t n; };
 constexpr Text kLevelHelp[ct::kLevelCount] = {   // kLevelOrder
     {{K2_P("Reads what the charger"), K2_P("offers. VBUS stays at 5V.")}, 2},
     {{K2_P("Asks for each advertised"), K2_P("voltage once and checks it.")}, 2},
-    {{K2_P("Medium, plus PPS/AVS sweeps"), K2_P("over every APDO."), K2_P("Longest. No load on the port.")}, 3},
+    {{K2_P("Runs Medium, then sweeps"), K2_P("PPS/AVS over every APDO."), K2_P("Takes longest. Keep the port"), K2_P("free of any load.")}, 4},
 };
 constexpr Text kDepthHelp[ctsweep::kDepthCount] = {   // kDepthOrder
-    {{K2_P("Deep sweeps step 200mV."), K2_P("Fastest sweep.")}, 2},
-    {{K2_P("Deep sweeps step 100mV"), K2_P("on PPS and AVS.")}, 2},
-    {{K2_P("100mV steps, 20mV on PPS"), K2_P("in 6.8-11V and 12.5-19V,"), K2_P("where phones fast-charge."),
-      K2_P("Each window once, best APDO.")}, 4},
-    {{K2_P("Every 20mV on PPS, 100mV"), K2_P("on AVS. Slowest; finds"), K2_P("small tracking breaks.")}, 3},
+    {{K2_P("Deep sweeps step 200mV."), K2_P("This is the fastest sweep.")}, 2},
+    {{K2_P("Deep sweeps step 100mV on"), K2_P("PPS and AVS.")}, 2},
+    {{K2_P("Steps 100mV, 20mV on PPS in"), K2_P("6.8-11V and 12.5-19V, where"), K2_P("phones fast-charge. One run"),
+      K2_P("per window, on the best APDO.")}, 4},
+    {{K2_P("Steps 20mV on PPS, 100mV on"), K2_P("AVS. It is the slowest and"), K2_P("finds small tracking breaks.")}, 3},
 };
 constexpr Text kUnitsHelp[2] = {
-    {{K2_P("AFC, FCP and SCP are left"), K2_P("out of the test.")}, 2},
+    {{K2_P("The test leaves out AFC,"), K2_P("FCP and SCP.")}, 2},
     {{K2_P("Adds AFC (Samsung), FCP and"), K2_P("SCP (Huawei) to the test.")}, 2},
 };
 constexpr Text kWakeHelp[2] = {
-    {{K2_P("A sleeping charger stays"), K2_P("asleep until Refresh or a"), K2_P("test wakes it.")}, 3},
+    {{K2_P("Refresh or a test wakes a"), K2_P("sleeping charger.")}, 2},
     {{K2_P("At idle the top port holds"), K2_P("Rd on a line that reads a"), K2_P("sleeping charger, so it"), K2_P("wakes on its own.")}, 4},
 };
 #if K2_PDSPEC

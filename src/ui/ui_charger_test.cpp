@@ -208,7 +208,7 @@ unsigned entries(uint32_t mask) {
     return selected(mask & ~kFamilies[kFamPd]) + bool(mask & ct::kPdFixedAlgorithms) + bool(mask & ct::kPpsAlgorithms);
 }
 // The footer's words for a D+/D- row skipped because the lines read open: both causes (a one-sided plug, a charge-only cable) in the footer's cells.
-constexpr std::string_view kLinesOpenFooter = "Open: flip or data cable";   // k2-plain: size() checked below
+constexpr std::string_view kLinesOpenFooter = "Open. Flip or data cable";   // k2-plain: size() checked below
 static_assert(kLinesOpenFooter.size() <= static_cast<size_t>(kFooterCells), "the lines-open footer is wider than the footer line");
 constexpr std::string_view kNotOfferedFooter = "Not offered by charger";   // k2-plain: size() checked below; the "No offer" row, never a skip
 static_assert(kNotOfferedFooter.size() <= static_cast<size_t>(kFooterCells), "the not-offered footer is wider than the footer line");
@@ -857,7 +857,7 @@ void ChargerTestSession::resume_rd_step(uint32_t now) {
         if (resume_refused_) return;   // behind a cable (or nothing plugged in): the identity cannot answer, wait for a direct plug
         if (!ctcable::valid(resume_cable_) || !arm_cable(resume_cable_)) { resume_hold_ = true; auto_resume_ = false; return; }   // reason on the footer
     }
-    if (!present_rd(now)) { release_run(); resume_hold_ = true; auto_resume_ = false; message(K2_P("Rd refused: sink inline")); return; }
+    if (!present_rd(now)) { release_run(); resume_hold_ = true; auto_resume_ = false; message(K2_P("Rd refused. Sink inline")); return; }
     resume_rd_ = true;
     K2LOG("[TEST] resume: Rd presented, waiting for the charger\n");
 }
@@ -1588,7 +1588,7 @@ __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, 
     const auto r = ctx_.cables.present(c, facts, name, already, ra_ok);   // the one arming path (Tools -> Spoof and the PD Spec use it too)
     if (r != CableIdentityList::ArmErr::Ok) {
         message(r == CableIdentityList::ArmErr::Gone ? K2_P("Saved clone gone")
-                : r == CableIdentityList::ArmErr::Inline ? K2_P("Live sink: unplug load") : K2_P("Bad saved record"));
+                : r == CableIdentityList::ArmErr::Inline ? K2_P("Live sink. Unplug load") : K2_P("Bad saved record"));
         return false;
     }
     if (!ra_ok) {
@@ -2151,12 +2151,12 @@ ChargerTestSession::Proposal ChargerTestSession::proposal(ct::Input in) const {
 namespace {
 // ---- copy that is not a preset (every 12 px note fits the kit's 190 px note box; the assert below pins it)
 // (a note stays only for a blocked reason, a needed action or a data value: no explainers on Custom..., Last results, a family)
-constexpr const char *kNoteXiaomi = K2_P("Runs in PD, nothing to toggle"),
+constexpr const char *kNoteXiaomi = K2_P("Runs in PD. Nothing to toggle"),
                      *kNotePdFixed = K2_P("Fixed offers: SPR + EPR"), *kNotePps = K2_P("PPS + SPR/EPR AVS offers"),
-                     *kNoteClassB = K2_P("20 V; Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V; needs UFCS"),
-                     *kNoteVivo = K2_P("UART 5/9/11V, unproven"), *kNoteHs = K2_P("5V handshake, not power"),
-                     *kNoteSweep = K2_P("Every 100mV, 1A; opt-in"),
-                     *kNoteSweep200 = K2_P("Every 200mV, 1A; opt-in"), *kNoteSweepPhone = K2_P("100mV, 20mV in phone zones"), *kNoteSweep20 = K2_P("Every 20mV, 1A; opt-in"),
+                     *kNoteClassB = K2_P("20 V. Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V. Needs UFCS"),
+                     *kNoteVivo = K2_P("UART 5/9/11V, unproven"), *kNoteHs = K2_P("Handshake at 5V only"),
+                     *kNoteSweep = K2_P("Every 100mV at 1A. Opt-in"),
+                     *kNoteSweep200 = K2_P("Every 200mV at 1A. Opt-in"), *kNoteSweepPhone = K2_P("100mV, 20mV in phone zones"), *kNoteSweep20 = K2_P("Every 20mV at 1A. Opt-in"),
                      *kNoteScp = K2_P("Every 100mV, no load"), *kNoteScp200 = K2_P("Every 200mV, no load"), *kNoteScp20 = K2_P("Every 20mV, no load");
 constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,
                                   kNoteUfcs, kNoteVivo, kNoteHs, kNoteSweep,
@@ -2320,10 +2320,10 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
                            s_.summary_.refusal_mv ? int(s_.summary_.refusal_mv) : in.vbus_mv, f);
             return FooterTone::Caution;
         }
-        if (!s_.summary_.runnable) { msg = K2_P("Nothing to run: all skip"); tone = FooterTone::Caution; }
+        if (!s_.summary_.runnable) { msg = K2_P("Nothing to run. All skip"); tone = FooterTone::Caution; }
         else if (s_.confirming_) { msg = s_.confirm_reattach_ ? kReattachConfirm : K2_P("Press again to start"); tone = FooterTone::Caution; }
-        else if (in.cable_mv == 20000 && s_.summary_.max_mv == 21000) msg = K2_P("PPS: 21V on 20V wire");
-        else if (self_supplied()) msg = K2_P("Self-powered: VBUS stays up");
+        else if (in.cable_mv == 20000 && s_.summary_.max_mv == 21000) msg = K2_P("PPS 21V on a 20V cable");
+        else if (self_supplied()) msg = K2_P("Self-powered. VBUS stays up");
         break;
     }
     case Stage::Refuse: msg = K2_P("Direct plug is the sure way"); tone = FooterTone::Caution; break;
@@ -2338,7 +2338,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
     }
     case Stage::Running: {
         const auto &steps = s_.runner_.steps();
-        if (s_.runner_.state() == ct::State::Unsafe) { msg = K2_P("Unplug; verify measured 5V"); tone = FooterTone::Error; }
+        if (s_.runner_.state() == ct::State::Unsafe) { msg = K2_P("Unplug. Verify 5V measured"); tone = FooterTone::Error; }
         else if (s_.runner_.reason() != ct::Reason::None) { msg = ct::refusal_words(s_.runner_.reason()); tone = FooterTone::Caution; }
         else if (steps.empty()) msg = K2_P("Starting");
         else if (s_.fc_words_ && fctrig::paint_critical()) msg = s_.fc_words_;
@@ -2352,8 +2352,8 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
     }
     case Stage::Results:
     case Stage::Steps:   // the storage state only (no cursor summaries: the counts are the page's)
-        if (s_.card_off_) { f.put(K2_P("Card not saved: storage off")); return FooterTone::Caution; }
-        if (report_card::hw::full()) { f.put(K2_P("Card waits: storage full")); return FooterTone::Error; }
+        if (s_.card_off_) { f.put(K2_P("Card not saved. Storage off")); return FooterTone::Caution; }
+        if (report_card::hw::full()) { f.put(K2_P("Card waits. Storage full")); return FooterTone::Error; }
         return tone;
     case Stage::Changes: f.put_u32(s_.delta_n_).put(K2_P(" changed, was run ")).put_u32(s_.delta_runs_); return tone;
     case Stage::Resume: {

@@ -54,7 +54,7 @@ static void test_pd_trigger_matches_refusal() {
 static void test_fc() {
     CHECK_EQ(tool_readiness(0, st(false, false, false), true).level == ToolLevel::Ready, 1);
     CHECK_EQ(tool_readiness(0, st(true, true, true), true).level == ToolLevel::Blocked, 1);
-    CHECK_STR(tool_readiness(0, st(true, true, true), true).reason, "Load attached: unplug it");
+    CHECK_STR(tool_readiness(0, st(true, true, true), true).reason, "Load attached. Unplug it");
     CHECK_STR(tool_readiness(0, st(true, true, true), true).tag, "load");
 }
 

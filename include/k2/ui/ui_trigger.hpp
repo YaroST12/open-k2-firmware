@@ -366,21 +366,21 @@ inline void scan_row_text(const fc::ScanResult &r, StrBuf<24> &s) {
 
 inline const char *fail_long(fc::Fail f) {
     switch (f) {
-    case fc::Fail::Inline: return K2_P("Load/PD active: refused");
+    case fc::Fail::Inline: return K2_P("Refused: load or PD active");
     case fc::Fail::NeedConfirm: return K2_P("Press again to confirm");
     case fc::Fail::OverLimit: return K2_P("Above the 20 V limit");
     case fc::Fail::Unsupported: return K2_P("Not supported here");
     case fc::Fail::NoHandshake: return K2_P("Charger did not answer");
     case fc::Fail::NoResponse: return K2_P("No response to request");
     case fc::Fail::NoBand: return K2_P("Voltage not offered");
-    case fc::Fail::Overvoltage: return K2_P("VBUS too high: aborted");
+    case fc::Fail::Overvoltage: return K2_P("Aborted. VBUS too high");
     case fc::Fail::SourceLost: return K2_P("Charger lost");
     case fc::Fail::Aborted: return K2_P("Aborted");
     case fc::Fail::NoAnswer: return K2_P("No answer to either wake");
     case fc::Fail::NoVoltage: return K2_P("Handshake ok (no voltage)");
     case fc::Fail::Detected: return K2_P("Adapter detected (no load)");
     case fc::Fail::NoChange: return K2_P("Acked, voltage did not move");
-    case fc::Fail::SetIgnored: return K2_P("Set not taken by charger");
+    case fc::Fail::SetIgnored: return K2_P("Charger ignored the set");
     default: return K2_P("Refused");
     }
 }
@@ -425,9 +425,9 @@ struct RefusalView {
 };
 inline RefusalView refusal_view(fc::Fail f, bool vbus_ok) {
     switch (f) {
-    case fc::Fail::Inline:    return {{K2_P("Other port empty"), K2_P("D+/D- free")}, {false, true}, 2, K2_P("Disconnect the load"), K2_P("Load/PD active: refused")};
+    case fc::Fail::Inline:    return {{K2_P("Other port empty"), K2_P("D+/D- free")}, {false, true}, 2, K2_P("Disconnect the load"), K2_P("Refused: load or PD active")};
     case fc::Fail::NoMonitor: return {{K2_P("Power monitor"), K2_P("D+/D- free")}, {false, true}, 2, K2_P("needed to watch VBUS"), K2_P("No power monitor found")};
-    case fc::Fail::Busy:      return {{K2_P("VBUS present"), K2_P("D+/D- free")}, {vbus_ok, false}, 2, K2_P("another trigger runs"), K2_P("D+/D- busy: stop it first")};
+    case fc::Fail::Busy:      return {{K2_P("VBUS present"), K2_P("D+/D- free")}, {vbus_ok, false}, 2, K2_P("another trigger runs"), K2_P("D+/D- busy. Stop it first")};
     default:
         if (!vbus_ok) return {{K2_P("VBUS present"), K2_P("D+/D- free")}, {false, true}, 2, K2_P("top or bottom port"), K2_P("No VBUS on either port")};
         return {{K2_P("VBUS present"), K2_P("D+/D- free")}, {true, true}, 2, K2_P("see the footer"), fail_long(f)};

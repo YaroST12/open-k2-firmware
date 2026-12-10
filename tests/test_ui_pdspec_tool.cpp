@@ -601,9 +601,9 @@ void test_run_file_refused_footer() {
         run(ui, 600);
         CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Partial));
         CHECK_EQ(int(p.stage()), int(Stage::Results));
-        CHECK_STR(foot(ui).c_str(), "Storage full: run unsaved");
+        CHECK_STR(foot(ui).c_str(), "Storage full. Run unsaved");
         settle(ui);
-        CHECK_STR(foot(ui).c_str(), "Storage full: run unsaved");
+        CHECK_STR(foot(ui).c_str(), "Storage full. Run unsaved");
         CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Partial));
         dump("run_unsaved", rot);
     }
