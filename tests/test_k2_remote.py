@@ -332,18 +332,27 @@ class Decoders(unittest.TestCase):
             + bytes([1]) + (47000).to_bytes(4, "little") + (87024).to_bytes(4, "little") \
             + bytes([0]) + (214500).to_bytes(4, "little") + (115200).to_bytes(4, "little")
         self.assertEqual(len(reply), 58)
+        over = [0] * 33
+        over[5], over[30] = 216, 1
+        stages = bytes([5]) + (42000).to_bytes(4, "little") + (3).to_bytes(4, "little") + bytes([33] + over)
         sent = []
 
         class Link:
             timeout_s = 1.0
+            old = False
 
             def call(self, cmd, payload=b""):
                 sent.append((cmd, payload))
+                if payload[:1] == b"\x02":
+                    if self.old:
+                        raise kr.RemoteError(kr.STATUS_BAD_ARG, cmd)
+                    return kr.parse_response(rsp(cmd, 1, 0, stages))
                 return kr.parse_response(rsp(cmd, 1, 0, reply))
 
         a = kr.build_parser().parse_args(["debug", "loop", "--page", "1", "--reset"])
         r = kr.COMMANDS["debug"](Link(), a)
-        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([1, 1, 1])))
+        self.assertEqual(sent[-2], (kr.CMD_DEBUG_LCD, bytes([1, 1, 1])))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([2, 0, 1])))
         d = r["loop"]
         self.assertEqual(d["elapsed_ms"], 60000)
         self.assertEqual(d["loop_max_ms"], 151)
@@ -353,10 +362,20 @@ class Decoders(unittest.TestCase):
         self.assertEqual((d["page"], d["page_ms"], d["page_px"]), (1, 47.0, 87024))
         self.assertEqual((d["worst_page"], d["worst_ms"], d["worst_px"]), (0, 214.5, 115200))
         self.assertEqual(d["over_20ms"], 45)   # passes longer than one slow-task period
+        self.assertEqual((d["worst_stage"], d["worst_stage_ms"], d["stalls_since_boot"]), ("remote", 42.0, 3))
+        self.assertEqual(d["stage_over_20ms"], {"remote": 216, "ui": 1})
         a = kr.build_parser().parse_args(["debug", "loop"])
         kr.COMMANDS["debug"](Link(), a)
-        self.assertEqual(sent[-1][1], bytes([1, 0, 0]))   # page 0 (Home), no reset
+        self.assertEqual(sent[-2][1], bytes([1, 0, 0]))   # page 0 (Home), no reset
         self.assertIn("loop_max_ms=151", kr.render("debug", r))
+        self.assertIn("worst_stage=remote", kr.render("debug", r))
+        self.assertIn("stage_over_20ms=remote:216,ui:1", kr.render("debug", r))
+        old = Link()
+        old.old = True
+        r = kr.COMMANDS["debug"](old, a)   # firmware without op 2: the loop counters alone
+        self.assertNotIn("worst_stage", r["loop"])
+        with self.assertRaises(Exception):
+            kr.decode_stages(stages[:9])
         with self.assertRaises(Exception):
             kr.decode_loop(reply[:57])
 

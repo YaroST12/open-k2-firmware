@@ -45,7 +45,8 @@ var K2Dash = (function () {
     return t;
   }
   // the K2 refused a card read (older firmware, no such card): absent. A timeout or the bootloader is not: it throws on.
-  function refused(e) { return !!e && (e.cards !== undefined || e.name === "RemoteError"); }
+  // Busy is not a refusal: a PD timing run holds the store and the read is retried after it.
+  function refused(e) { return !!e && (e.cards !== undefined || (e.name === "RemoteError" && e.status !== 4 /* STATUS.BUSY */)); }
   // a firmware without the op (UNKNOWN_CMD, BAD_LENGTH, BAD_ARG): absent. Busy is not: it is an error the user can retry.
   function older(e) { return !!e && e.name === "RemoteError" && [1, 2, 3].indexOf(e.status) >= 0; }
   function install(P) {

@@ -64,7 +64,7 @@ int main() {
     h.score = score(agg); h.elapsed_s = 321; h.flags = 1; h.caps_note = CapsNote::PpsNoAvs; h.opts = kOptFull20;
     Timers t;
     t.pps_ka_ms = 14100; t.hr_from_mv = 9000; t.hr_off_ms = 420; t.hr_dark_ms = 500; t.hr_on_ms = 290; t.det_from_mv = 5000;
-    t.det_off_ms = 120; t.poll_gap_ms = 3;
+    t.det_off_ms = 120; t.poll_gap_ms = 3; t.stall_ms = 42; t.stall_stage = 5; t.suspect = 3;
     std::array<TransRec, 1> tr{};
     tr[0].from = 1; tr[0].to = 2; tr[0].flags = kTrEpr | kTrLiveBand; tr[0].accept_100us = 123; tr[0].psrdy_ms = 180;
     tr[0].start_ms = 30; tr[0].band_ms = 150; tr[0].psrdy_mv = 8950; tr[0].peak_mv = 9100; tr[0].final_mv = 9010; tr[0].gap_ms = 2;
@@ -312,6 +312,12 @@ class Decode(unittest.TestCase):
                          (14100, None, 9000, 420, 500, 290))
         self.assertEqual((t["hr_caps_ms"], t["det_from_mv"], t["det_off_ms"], t["det_back_ms"], t["poll_gap_ms"]),
                          (None, 5000, 120, None, 3))
+        self.assertEqual((t["k2_stall_ms"], t["k2_stall_stage"], t["suspect"]), (42, 5, 3))
+        self.assertEqual(pb.stall_caution(t), "K2 loop stalled 42 ms (remote): host traffic during the run? 3 timings read late, not judged")
+        self.assertIn("CAUTION: K2 loop stalled 42 ms", pb.render_text(self.r))
+        self.assertIsNone(pb.stall_caution({"k2_stall_ms": 9, "suspect": 0}))   # a healthy loop: no caution
+        ui = pb.load_tables()["stages"].index("ui")
+        self.assertEqual(pb.stall_caution({"k2_stall_ms": 12, "k2_stall_stage": ui, "suspect": 0}), "K2 loop stalled 12 ms (ui).")
         x = self.r["transitions"][0]
         self.assertEqual((x["from"], x["to"], x["flags"], x["accept_ms"], x["psrdy_ms"], x["start_ms"], x["band_ms"]),
                          (1, 2, ["epr", "live band"], 12.3, 180, 30, 150))

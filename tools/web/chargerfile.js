@@ -376,7 +376,7 @@ var K2ChargerFile = (function () {
       var blob = await pdSpecBlob(k2), spec = blob.length ? P().decodePdSpecBlob(blob) : null;
       if (!spec || !sameList(card, spec)) {   // the run saved with this card, when RAM's (or the newest saved) is another's
         var sb = null;
-        try { sb = await pdSpecBlob(k2, no); } catch (x) { if (!(x instanceof P().RemoteError)) throw x; }   // an older build: no op 4
+        try { sb = await pdSpecBlob(k2, no); } catch (x) { if (!(x instanceof P().RemoteError) || x.status === P().STATUS.BUSY) throw x; }   // an older build: no op 4; Busy: a run holds the store
         var saved = sb && sb.length ? P().decodePdSpecBlob(sb) : null;
         if (saved && (!spec || sameList(card, saved))) spec = saved;
       }

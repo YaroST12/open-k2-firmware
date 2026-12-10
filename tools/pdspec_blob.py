@@ -103,6 +103,10 @@ def load_tables():
     chg_txt = _case_strings(res, "chg_name", "ChgWhy")
     sane = (ROOT / "include" / "k2" / "pd" / "caps_sane.hpp").read_text()
     fault_txt = _case_strings(sane, "caps_fault_name", "CapsFault")
+    # The main-loop stage names (k2::stage::Id, stage_meter.hpp name(): one return per id in order, then the "?" fallback)
+    stg = (ROOT / "include" / "k2" / "core" / "stage_meter.hpp").read_text()
+    stage_names = re.findall(r'return (?:K2_P\()?"([^"]*)"\)?;', re.search(r"constexpr const char\* name\(Id id\) \{(.*?)\n\}", stg, re.S).group(1))[:-1]
+    stall_us = int(re.search(r"kStallUs = (\d+)", stg).group(1))
     plan = _read("plan.hpp")
     # The PDO order finding (result.hpp kOrd* bits, order_name: the first word whose bit is set, else the last one)
     ord_bits = {n: int(v) for n, v in re.findall(r"kOrd(\w+) = (\d+)", res)}
@@ -132,6 +136,7 @@ def load_tables():
         "caps_notes": [note_txt[n] for n in _enum_names(res, "CapsNote")],
         "chg_whys": [chg_txt[n] for n in _enum_names(res, "ChgWhy")],
         "caps_faults": [fault_txt[n] for n in _enum_names(sane, "CapsFault")],
+        "stages": stage_names, "stall_ms": stall_us // 1000,
         "order_words": order_words, "order_ok": order_ok, "order_avs_pps": ord_bits["AvsPps"], "order_revs": ord_revs,
         "caps_words": caps_words, "caps_pass": caps_pass, "caps_note": int(re.search(r"kCapsNote\s*=\s*0x([0-9A-Fa-f]+)", res).group(1), 16),
         "caps_no_sce": int(re.search(r"kCapsNoSce\s*=\s*(\d+)", res).group(1)),   # the flag bit: no SCEDB heard, every finding a note
@@ -703,6 +708,17 @@ def step_text(kind, cls):
     return "slams" if cls >= 3 else f"{t['steps'][kind][cls]} mV"
 
 
+def stall_caution(tm):
+    """The run's caution when the K2 itself was slow (timers word 7): its main loop stalled past kStallUs (host traffic reading the
+    store, a flash write), or timings read late were left unjudged. None when neither."""
+    stall, n = tm.get("k2_stall_ms", 0), tm.get("suspect", 0)
+    if stall < load_tables()["stall_ms"] and not n:
+        return None
+    stage = _name(load_tables()["stages"], tm.get("k2_stall_stage", 0))
+    text = f"K2 loop stalled {stall} ms ({stage})" + (": host traffic during the run?" if stage == "remote" else ".")
+    return text + (f" {n} timing{'s' if n != 1 else ''} read late, not judged" if n else "")
+
+
 def decode_blob(b):
     """The whole blob as a dict: header, per-check verdicts with the worst value and its limits, the timer numbers, the transitions
     and the PPS points (PSC1) or sweep passes (PSC2). Raises ValueError on a wrong magic or a blob shorter than its own header says."""
@@ -744,7 +760,9 @@ def decode_blob(b):
     timers = {"pps_ka_ms": _t32(w[0]), "epr_ka_ms": _t32(w[1]),
               "hr_from_mv": w[2] & 0xFFFF, "hr_off_ms": _t16(w[2] >> 16), "hr_dark_ms": _t16(w[3] & 0xFFFF),
               "hr_on_ms": _t16(w[3] >> 16), "hr_caps_ms": _t16(w[4] & 0xFFFF), "det_from_mv": w[4] >> 16,
-              "det_off_ms": _t16(w[5] & 0xFFFF), "det_back_ms": _t16(w[5] >> 16), "poll_gap_ms": w[6]}
+              "det_off_ms": _t16(w[5] & 0xFFFF), "det_back_ms": _t16(w[5] >> 16), "poll_gap_ms": w[6],
+              # word 7 (0 before): the K2's own longest main-loop stage of the run, and the timings left unjudged for a late read
+              "k2_stall_ms": w[7] & 0xFFFF, "k2_stall_stage": (w[7] >> 16) & 0xFF, "suspect": w[7] >> 24}
     o += TIMERS
     trans = []
     for i in range(n_trans):
@@ -1081,6 +1099,8 @@ def render_text(r):
                  f"{tm['hr_from_mv']} mV: off {ms(tm['hr_off_ms'])}, dark {ms(tm['hr_dark_ms'])}, on {ms(tm['hr_on_ms'])}, "
                  f"caps {ms(tm['hr_caps_ms'])}; detach from {tm['det_from_mv']} mV: off {ms(tm['det_off_ms'])}, "
                  f"back {ms(tm['det_back_ms'])}; poll gap {tm['poll_gap_ms']} ms")
+    if stall_caution(tm):
+        lines.append(f"CAUTION: {stall_caution(tm)}")
     if r["transitions"]:
         lines.append("transitions (ms from Accept; mV):")
         lines.append("  from to  accept psrdy start  band  psrdy_mv peak_mv final_mv gap  flags")

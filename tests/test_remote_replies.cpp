@@ -51,7 +51,7 @@ constexpr size_t kGrid = 45 * sizeof kP1;
 // Two backends: idle, and every busy / locked knob of the fake set, so a check that moves past a Busy answer shows.
 std::unique_ptr<Fake> backend(bool busy) {
     auto b = std::make_unique<Fake>();
-    if (busy) { b->locked = true; b->fs_busy_value = true; b->ports_busy_value = true; }
+    if (busy) { b->locked = true; b->fs_busy_value = true; b->ports_busy_value = true; b->timing_busy_value = true; }
     return b;
 }
 

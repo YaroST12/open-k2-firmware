@@ -17,6 +17,10 @@ namespace k2::pdtrace {
 
 namespace {
 
+// An edge stamp may be as old as the longest main-loop stall it waited through (pd_rxstamp.hpp); a step further back is a quiet ring
+// over 2^31 us, not a stamp.
+constexpr std::uint32_t kStampBackMaxUs = 1000000;
+
 Ring<kRingBytes> g_ring;
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
@@ -27,6 +31,7 @@ struct ModuleState {
     std::uint32_t contract_ms{};
     std::uint32_t prev_entry_us{}, entry_us{};   // entry times of the previous and the current service() call
     std::uint32_t stamp_us{}, last_ts_us{};   // the frame's INT_N edge (stamp_rx), the newest record's timestamp
+    std::uint32_t rx_us{};                    // the last received frame's time: its edge, else when it was read (rx_time_us)
     SampleGate gate{};
     DipDetector dip{};
     bbstore::IdleGate idle{};
@@ -53,7 +58,7 @@ K2_HOT void push(Type t, std::span<const std::uint8_t> p) {
     std::uint32_t ts = g_st.have_stamp && (t == Type::Rx || t == Type::RxBad || t == Type::Poll) ? g_st.stamp_us : systick::micros();
     // The ring's time stays monotone (the host unwraps by comparing) over the small steps back an RX edge stamp makes. A quiet
     // ring over 2^31 us also reads as "back": clamping that froze every stamp for up to 35.8 min (trace 2026-11-24).
-    if (std::int32_t(ts - g_st.last_ts_us) < 0 && g_st.last_ts_us - ts <= pd::RxStamp::kMaxAgeUs) ts = g_st.last_ts_us;
+    if (std::int32_t(ts - g_st.last_ts_us) < 0 && g_st.last_ts_us - ts <= kStampBackMaxUs) ts = g_st.last_ts_us;
     g_st.last_ts_us = ts;
     g_collapse.record(g_ring, t, ts, p, emit);
 }
@@ -154,12 +159,14 @@ K2_HOT void rx(std::uint8_t token, std::uint16_t header, std::span<const std::ui
     b[n++] = token; b[n++] = lo(header); b[n++] = hi(header);
     for (std::uint8_t v : objs_and_crc) if (n < b.size()) b[n++] = v;
     g_st.link.feed_message(true, {b.data(), n});
+    g_st.rx_us = g_st.have_stamp ? g_st.stamp_us : systick::micros();
     rec_buf(Type::Rx, b.data(), n);
     g_st.have_stamp = false;
     if (g_st.sink) g_st.sink(kEvRx, header, n >= 3 + 4 + 4 ? first_object({b.data() + 3, n - 3}) : 0);
 }
 K2_HOT void rx_bad(std::uint8_t token, std::uint8_t b1, std::uint8_t b2) { rec(Type::RxBad, {token, b1, b2}); g_st.have_stamp = false; }
 K2_HOT void stamp_rx(std::uint32_t us) { g_st.stamp_us = us; g_st.have_stamp = true; }
+std::uint32_t rx_time_us() { return g_st.rx_us; }
 K2_HOT void tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::uint8_t sop_token) {
     std::array<std::uint8_t, 3 + 7 * 4> b;   // header, up to 7 objects, trailing SOP token
     std::size_t n = 0;

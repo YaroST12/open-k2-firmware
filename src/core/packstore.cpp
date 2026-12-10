@@ -223,9 +223,56 @@ bool Store::shadowed(std::uint16_t key, unsigned file, std::size_t off, std::spa
     return lost;
 }
 
-Err Store::get(std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work) const {
+// The first plain (not recovered) copy of key in file i: copied into out (NotFound when the file has none).
+Err Store::get_in(unsigned i, std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work,
+                  bool& recovered) const {
     Err e = Err::NotFound;
+    std::size_t len;
+    if (!load(i, work, len)) return e;
+    walk(work.first(len), [&](const Rec& r) {
+        if (!r.ok) return true;
+        if (r.recovered) { recovered = true; return true; }
+        if (r.key != key) return true;
+        n = r.data.size();
+        if (n > out.size()) {
+            e = Err::TooBig;
+        } else {
+            std::memcpy(out.data(), r.data.data(), n);
+            e = Err::Ok;
+        }
+        return false;
+    });
+    return e;
+}
+
+// each()'s order: the lowest file with a plain copy wins, so while the volume is unchanged (no program, no erase) the file a
+// get found the key in stays the answer and a repeat reads that one file (a chunked card read, 2026-12-10).
+Err Store::get(std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work) const {
     n = 0;
+    const std::uint32_t prog = fs_.prog_bytes(), erases = fs_.erase_count();
+    if (prog != memo_prog_ || erases != memo_erases_) {
+        memo_.fill(Memo{});
+        memo_prog_ = prog;
+        memo_erases_ = erases;
+    }
+    bool recovered = false;
+    for (Memo& m : memo_) {
+        if (m.file == kNoSrc || m.key != key) continue;
+        if (const Err e = get_in(m.file, key, out, n, work, recovered); e != Err::NotFound) return e;
+        m = Memo{};   // the file did not read: the walk below decides
+        break;
+    }
+    const Dir d = scan();
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (!(d.mask >> i & 1)) continue;
+        const Err e = get_in(i, key, out, n, work, recovered);
+        if (e == Err::NotFound) continue;
+        memo_[memo_next_] = Memo{key, std::uint8_t(i)};
+        memo_next_ = std::uint8_t((memo_next_ + 1) % memo_.size());
+        return e;
+    }
+    if (!recovered) return Err::NotFound;
+    Err e = Err::NotFound;   // a damaged file: the recovered copies, each()'s rules
     each(work, [&](std::uint16_t k, std::span<const std::uint8_t> d) {
         if (k != key) return true;
         n = d.size();
