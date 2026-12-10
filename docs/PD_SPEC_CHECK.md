@@ -60,12 +60,13 @@ the display order follows the key (families in the order above, then the number)
 
 ### Result matrix
 
-Besides one verdict per check, the engine keeps a verdict per (check, level): `pdspec::Matrix` in `result.hpp`, 208 B of RAM. Its
-rows are the per-level checks (`cols` in `kDefs`: the T, F, P, A, E, K and X families, 50 today); its columns are PDO / APDO 1..11, each
+Besides one verdict per check, the engine keeps a verdict per (check, level): `pdspec::Matrix` in `result.hpp`, 240 B of RAM. Its
+rows are the per-level checks (`cols` in `kDefs`: the T, F, P, A, E, K and X families, 58 today); its columns are PDO / APDO 1..11, each
 of the kind the list offered there (fixed, PPS, AVS; an AVS APDO from position 8 on is EPR AVS). A fixed step is filed under its target
 PDO, a programmable move under its APDO, a keep-alive wait under the level it waits at (K10 the PPS APDO, K20 the EPR fixed PDO); the pass-shape checks under their APDO,
 P35 and P65 once per move, P15 and P45 once per pass (see "Pass shape");
-`accept_time` takes both fixed and programmable. A cell reads pass, fail, skip (a refused level, a family cut or not selected) or n/a
+`accept_time` takes both fixed and programmable; `apdo_entry` and `apdo_handoff` take the SPR PPS and AVS APDOs (`kColProg`), filed under
+the APDO asked for, and the toggle and backlash checks their own kind's APDOs. A cell reads pass, fail, skip (a refused level, a family cut or not selected) or n/a
 (nothing measured there). The run checks (C and R) are not tied to a PDO: their column is the check's own verdict. Decided by the user
 on 2026-12-10: the target PDO for a fixed step, keep-alives at their level, the K family, and record version 7 for both the QR and the
 stored form (the QR numbering skips 4-6; readers keep QR 1-3 and stored 1-6).
@@ -338,6 +339,37 @@ the levels a pass already measured: no extra request, no extra time. The engine 
 - An AVS source that reads 25 mV units as 20 mV runs at 1.25 x its request: the step guard (the level + 10 % + 1 V) stops the run on its
   first AVS move (11.25 V for 9 V), so only the 0.80 case reaches the gain check (`shape_avs_units_bug`). The guard stays as it is.
 
+**Toggle map** (`pps_toggle`, `avs_toggle`, `eavs_toggle`; `include/k2/pdspec/toggle.hpp`, `Engine::toggle_drain`). Every judged level
+of a pass feeds a streaming detector: its residual (settled level - request) against the median residual of up to 7 neighbours each
+side, and its own spread; a level 30 mV or more off (inferred) is a hit. The neighbours' median follows the K2 meter's gain drift (-40
+mV at 5 V to -20 mV at 21 V), which a line fit does not; on the UGREEN 65W 20 mV map (`tests/fixtures/pdspec/pps_map_down.txt`) it
+finds exactly the 4 levels of the offline prototype: 7.98-8.02 V toggling, 16.04 V stuck 90 mV high. A run of levels is cut at a setup
+move, at the turn of a pass and at a resume, so a level is compared only with levels reached the same way. Hits within 100 mV (AVS
+200 mV) of each other join one window per APDO (at most 8 windows). After the window's passes:
+- a hit from a 100 / 500 mV PPS pass with no 20 mV level near it gets a zoom: 20 mV levels from 100 mV over it to 100 mV under it,
+  from above, through the same detector (at most 2 per APDO; not with `--pps-full`);
+- every window is looked at again from above (five programming steps over it, then the level, read 3 s): spread over 30 mV is
+  `toggling`, a level held 30 mV or more off its neighbours' trend `stuck high` / `stuck low`, else `quiet` (at most 4 per APDO).
+Each window is reported once, at its APDO's end, as a `[PDSPEC] toggle APDO <n> <lo>-<hi> mV at <level>: <size> mV, trend <t>,
+<phase>, <off> of <looks> looks` log line (`Engine::toggles()`; the record carries the checks' cells, not the list). A default run
+reports what its zones and coarse passes land on; `--pps-full` is the complete map.
+
+**Probes** (`Engine` "probes"; one Request each, read at poll pace from the PS_RDY, never part of a pass record or the monotonic chain).
+- **Entry** (`apdo_entry`, T60): before the passes, from the fixed 5 V contract straight to each SPR window's middle (of its part from
+  5 V up) and its top. **Handoff** (`apdo_handoff`, T70): window to window, middle to middle and back, PPS to PPS and PPS to AVS, with
+  no 5 V between. Each move is judged as a PDO change: Accept (a Reject or Wait is bit 1), PS_RDY within tSrcTransReq (325 ms SPR, +2 ms
+  on the wire; bit 2; a main-loop stamp over it is only suspect), the level inside +-5 % after 350 ms (bit 4), the contract kept (bit
+  8). The value is the bits, filed under the APDO asked for; EPR AVS needs EPR mode first and is not entered.
+- **Backlash** (`pps_backlash`, `avs_backlash`, P55 / A55): at a third and two thirds of the window (of its part from 5 V up), the
+  centre reached from one programming step above, then one below, five times each (20 mV PPS, 100 mV AVS); the value is max - min of
+  the ten levels read (each the mean of the last 120 ms PPS / 150 ms AVS). Limit two programming steps, inferred.
+
+**Resume after a reset.** A Hard Reset in the programmable family (the source's, or the K2's own after a missing PS_RDY) no longer ends
+it on a host-powered K2: the level is noted (`[PDSPEC] reset at PDO <n> <mV>: resume <k>`), the K2 waits for 5 V and the settled list,
+and goes on from the next step of the pass, reached by a setup move (the level that reset is not asked again). At most 2 resumes per
+pass (and per window's probes); the third reset ends the family as before. `source_reset` counts every one. A self-powered K2 and an
+EPR AVS window keep the old way (the family ends at the first).
+
 **Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the growth of the offset is
 `behind = (request - previous request) - (settled - base)`, the base being the previous settled level, or the previous request when the output sat above
 it (an overshoot is no level the output fell from: coming back to the request is tracking); the check measures `behind` against `min(step + 50, 150)` mV, once per pass (the
@@ -462,8 +494,11 @@ The section record grew to 131 B (32 cells); the detail is split: `/jr/spd.rec` 
 `/jr/spx.rec` the rest (32 B, `0x0B [11, off]`). Records of 27 or 28 cells still load, with the cells past them skipped ("no data").
 
 **Time budget.** The run caps itself at 20 minutes. The PPS/AVS family is the long one: a move costs its Request round trip plus its
-capture window (300 / 700 ms), so a 3.3-11 V PPS window takes 60 moves at 20 mV (three windows), 154 at 100 mV, 32 at 500 mV and 2
-slams; `--pps-full` takes 770 moves at 20 mV on that window and may not fit beside the other families. `pd_spec.py run` saves the
+capture window (300 / 700 ms), so a 3.3-11 V PPS window takes its fine zones at 20 mV, 154 moves at 100 mV, 32 at 500 mV and 2
+slams; `--pps-full` takes 770 moves at 20 mV on that window. Host model of a 65 W charger (fixed 5/9/15/20 V, PPS 3.3-11 V and 3.3-21 V,
+AVS 9-20 V; `test_pdspec_engine` probes_clean_source): the family alone 554 s by default (740 moves at 20 mV, 120 before the zones:
+about +180 s), entry 6 s, handoff 3 s, backlash 38 s; a toggling source adds about 6 s per zoom and 3.5 s per look; `--pps-full` 1086 s,
+every family with `--pps-full` 1125 s of the 1200 s cap. `pd_spec.py run` saves the
 time each family took (`family_s` in result.json, the last line of report.txt).
 
 **Hardware, Anker IQ4 (2026-11-15, build 1.0.2-45-09983f46, `runs/pps-settle/iq4-run1` and `iq4-run2`).** Fixed 5/9/12/15/20 V and
@@ -565,9 +600,9 @@ that goes away leaves the run to finish within its 20 min cap.
 From the computer:
 
 ```
-python3 tools/pd_spec.py run --charger NAME --confirm [--families transitions,pps-avs,...] [--pps-full] [--wait 1500]
+python3 tools/pd_spec.py run --charger NAME --confirm [--families transitions,pps-avs,...] [--pps-full | --phone] [--wait 1500]
 python3 tools/pd_spec.py status | stop | report runs/pd-spec-NAME-STAMP/result.json [--json]
-python3 tools/k2_remote.py pd-spec start --confirm [--families all|0x3f|transitions,detach] [--pps-full]
+python3 tools/k2_remote.py pd-spec start --confirm [--families all|0x3f|transitions,detach] [--pps-full | --phone]
 python3 tools/k2_remote.py pd-spec status | result | stop        # --json for the raw values
 ```
 
@@ -584,7 +619,7 @@ to fit the PD Spec image in flash. Every value they carried is in the blob, so `
 ### Remote protocol
 
 Command 0x5A (`Cmd::PdSpec`, `include/k2/core/remote_proto.hpp`): op 0 status, 1 start (args: families mask, flags; bit 0 of the flags
-is the confirm, required: NeedConfirm without it; bit 1 asks for the full 20 mV PPS sweep; a mask beyond 0x3F or an unknown flag is
+is the confirm, required: NeedConfirm without it; bit 1 asks for the full 20 mV PPS sweep, bit 3 for the phone bands (bit 2 is retired); a mask beyond 0x3F or an unknown flag is
 BadArg; Busy when another tool owns the
 ports, other refusals in the status block's `start` byte), 2 read (offset u16; reply offset, total, n, data, 48-byte chunks; with no run
 in RAM, the newest saved run), 3 stop (never refused), 4 saved (card u16, offset u16: the run saved with that card, 0 = the newest; total 0
@@ -602,7 +637,7 @@ score u16, elapsed s u16, blob length u16, save (0 none, 1 pending, 2 saved, 3 s
 seen (save 3: how often that outcome was seen).
 
 The result blob (`result.hpp`, magic `PSC2`): a 16-byte header (state, stop, transition and pass record counts, score, elapsed,
-flags, then byte 13 the number of checks, byte 14 the caps note, byte 15 the options: bit 0 full 20 mV sweep), one 20-byte check
+flags, then byte 13 the number of checks, byte 14 the caps note, byte 15 the options: bit 0 full 20 mV sweep, bit 2 the phone bands), one 20-byte check
 aggregate per check (41 now; verdict, skip reason, where, count, fails, worst, low and high limit), 32 bytes of timer numbers (PPS and
 EPR timeout, the Hard Reset and detach times), then one 20-byte record per fixed transition (Accept, PS_RDY, start and band times,
 VBUS at PS_RDY, peak, final, sample gap, flags) and one 28-byte record per programmable pass (`PassRec`, at most 16: APDO, class with

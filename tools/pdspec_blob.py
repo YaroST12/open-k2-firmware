@@ -1341,7 +1341,7 @@ def render_text(r):
     if r.get("passes"):
         f1 = lambda v: "-" if v is None else f"{v:.1f}"
         lines.append("programmable passes (ms from Accept; band = in vPpsNew/vAvsNew, settle on the final level for 20 mV; "
-                     + ("20 mV over the whole window" if r.get("full20") else "20 mV in three 10-step windows each way") + "):")
+                     + ("20 mV over the whole window" if r.get("full20") else "20 mV over the fine zones or the phone bands") + "):")
         lines.append("  APDO kind step     window          moves band  ps_rdy err  dmin over out   fails band/rdy/mono/acc/ovs/out  status")
         for p in r["passes"]:
             fl = p["fails"]
