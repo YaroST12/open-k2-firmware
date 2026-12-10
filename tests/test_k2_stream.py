@@ -473,6 +473,235 @@ class TestRecordOverAPty(unittest.TestCase):
         os.close(master)
 
 
+class TestLinkLoss(unittest.TestCase):
+    """The K2 goes away mid-recording (a flash, a reboot, a replug) and comes back, maybe on another port."""
+
+    def _wall(self):
+        t = {"now": 5000.0}
+        return t, (lambda: t["now"])
+
+    def _session(self, wall):
+        return ks.Session(None, db_for=lambda fw: (dict(DB), f"test:{fw}", None), names=ks.Names(), wall=wall)
+
+    def test_a_reboot_behind_the_link_gap_is_a_new_boot_with_its_reset_cause(self):
+        out = []
+        t, wall = self._wall()
+        s = self._session(wall)
+        s.echo = lambda k, line: out.append(line)
+        s.feed(hello(ms=1000) + bootf(4, POR) + run(9000, 1, 1, 1))
+        s.link_lost("gone")
+        t["now"] += 60                                            # a slow flash: the new boot is already 20 s up
+        s.reconnected("/dev/ttyACM1", 60.0)
+        s.feed(hello(ms=20000) + bootf(4, SW | PIN))              # a boot id that repeats (lost backup domain) too
+        self.assertEqual(s.boot_index, 2)
+        back = [x for x in out if "LINK BACK" in x]
+        self.assertEqual(len(back), 1)
+        self.assertIn("boot 2 of this recording, boot #4, reset=PIN SW", back[0])
+
+    def test_a_link_gap_on_the_same_boot_is_not_a_new_boot(self):
+        out = []
+        t, wall = self._wall()
+        s = self._session(wall)
+        s.echo = lambda k, line: out.append(line)
+        s.feed(hello(ms=1000) + bootf(4, POR) + run(9000, 1, 1, 1) + beat(9000, ctr=(0, 0, 0, 0, 1, 0, 0, 0, 0)))
+        s.link_lost("gone")
+        t["now"] += 5
+        s.reconnected("/dev/ttyACM0", 5.0)
+        s.feed(hello(ms=14000) + bootf(4, POR) + run(14500, 1, 1, 1))
+        self.assertEqual(s.boot_index, 1)
+        self.assertTrue(any("LINK BACK" in x and "same boot 1" in x for x in out), out)
+        self.assertEqual(s.counts["run"], 1)                      # the device's counters restart with the stream
+        ok, lines = s.summary()
+        self.assertTrue(any(x.startswith("boot 1 (#4) until the link loss: complete") for x in lines), lines)
+
+    def test_firmware_without_a_boot_frame_gets_the_marker_with_an_unknown_cause(self):
+        out = []
+        t, wall = self._wall()
+        s = self._session(wall)
+        s.echo = lambda k, line: out.append(line)
+        s.feed(hello(ms=9000) + run(9000, 1, 1, 1))
+        s.link_lost("gone")
+        s.reconnected("/dev/ttyACM0", 1.0)
+        s.feed(hello(ms=100) + run(300, 1, 1, 1))
+        self.assertTrue(any("LINK BACK" in x and "boot 2" in x and "unknown" in x for x in out), out)
+
+
+class TestRecordFollowsTheK2(unittest.TestCase):
+    """`record` against ptys: the K2's CDC port vanishes, the recorder waits without the device lock and goes on
+    when the K2 comes back under another path."""
+
+    def setUp(self):
+        import os
+        from unittest import mock
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.lockfile = self.tmp.name + "/k2.lock"
+        p = mock.patch.dict(os.environ, {"K2_LOCK_FILE": self.lockfile})
+        p.start()
+        self.addCleanup(p.stop)
+        for name, val in (("CONTROL", ks.CONTROL), ("PORT_SCAN", ks.PORT_SCAN), ("POLL_S", ks.POLL_S)):
+            self.addCleanup(setattr, ks, name, val)
+        ks.POLL_S = 0.05
+
+    def _lock_free(self):
+        import fcntl
+        import os
+        fd = os.open(self.lockfile, os.O_RDWR | os.O_CREAT)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+
+    def _run(self, args, dev_a, dev_b, disappear):
+        """dev_a/dev_b: bytes each device sends on stream start. disappear(master): makes device A go away."""
+        import os
+        import pty
+        import threading
+        import k2_lock
+        import k2_remote
+        m1, s1 = pty.openpty()
+        state = {"cur": m1, "gone": False, "back": False, "calls": [], "gap_calls": 0, "gap_free": [], "scans": 0}
+        m2 = s2 = None
+
+        def control(op, **kw):       # like the real one: one HID link, under the device lock
+            with k2_lock.hold():
+                state["calls"].append(op)
+                if state["gone"] and not state["back"]:
+                    state["gap_calls"] += 1
+                if op == k2_remote.CDC_START:
+                    os.write(state["cur"], dev_a if state["cur"] == m1 else dev_b)
+                    if state["cur"] == m1:
+                        threading.Timer(0.3, go).start()
+                elif op == k2_remote.CDC_STOP and state["cur"] != m1 and state["back"] and len(state["calls"]) > 4:
+                    os.write(state["cur"], b"stream stats frames=3 trace=0/0 log=0/0 run=2/0 power=0 folded=0 same=0 stalls=0\r\n")
+                return {"err": "", "mask": 9, "log_on": False, "session": True}
+
+        def go():
+            state["gone"] = True
+            disappear(m1)
+
+        def scan(given):
+            nonlocal m2, s2
+            if not state["gone"]:
+                return [given]
+            state["scans"] += 1
+            if state["scans"] < 4 or dev_b is None:     # the K2 is in DFU: no CDC port yet
+                state["gap_free"].append(self._lock_free())
+                return []
+            if m2 is None:
+                m2, s2 = pty.openpty()
+                state["cur"], state["back"] = m2, True
+            return [os.ttyname(s2)]
+
+        ks.CONTROL, ks.PORT_SCAN = control, scan
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = ks.main(["record", "--out", self.tmp.name + "/s", "--port", os.ttyname(s1), "--kinds", "log,run",
+                            "--echo", "run", "--seconds", "8"] + args)
+        for fd in (m1, s1, m2, s2):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        return code, out.getvalue(), state, Path(self.tmp.name) / "s"
+
+    def _assert_followed(self, code, out, state, d):
+        self.assertEqual(code, 0, out)
+        self.assertTrue(state["gap_free"] and all(state["gap_free"]), state)   # the lock stays free in the gap
+        self.assertEqual(state["gap_calls"], 0)                                  # and nothing talks to the K2 in it
+        gaps = rows(d, "gaps")
+        marks = [g["marker"]["marker"] for g in gaps]
+        self.assertIn("link_lost", marks)
+        back = [g for g in gaps if g["marker"]["marker"] == "link_back"]
+        self.assertEqual(len(back), 1, gaps)
+        self.assertEqual((back[0]["marker"]["boot_index"], back[0]["marker"]["boot_id"], back[0]["marker"]["restarted"]),
+                         (2, 6, True))
+        self.assertIn("reset=PIN SW", back[0]["text"])
+        self.assertNotEqual(back[0]["marker"]["port"], d)
+        self.assertEqual([r["boot_index"] for r in rows(d, "run")], [1, 2, 2])  # the same files go on
+        self.assertIn("LINK BACK", (d / "timeline.txt").read_text())
+        self.assertIn("COMPLETE", out)
+
+    DEV_A = hello(ms=40000) + bootf(5, POR) + run(40100, 1, 1, 2) + beat(40200, ctr=(0, 0, 0, 0, 1, 0, 0, 0, 0))
+    DEV_B = hello(ms=800) + bootf(6, SW | PIN) + run(900, 1, 1, 1) + run(1000, 12, 4, 1)
+
+    def test_a_port_that_errors_is_reopened_under_its_new_path(self):
+        import os
+        r = self._run(["--until-run-end", "--settle", "0.2"], self.DEV_A, self.DEV_B, lambda m: os.close(m))
+        self._assert_followed(*r)
+
+    def test_a_port_that_reads_end_of_file_is_reopened_too(self):
+        import os
+        from unittest import mock
+        hung = set()
+        real_read = os.read
+
+        def fake_read(fd, n):
+            return b"" if fd in hung else real_read(fd, n)
+
+        def hang_up(m):              # a hung-up tty: select says readable, read gives end of file
+            hung.update(ks_fds)
+            os.write(m, b"x")
+
+        ks_fds = []
+        import sniff_stream
+        real_open = sniff_stream.open_port
+
+        def open_port(path):
+            fd = real_open(path)
+            if not ks_fds:
+                ks_fds.append(fd)
+            return fd
+
+        with mock.patch.object(sniff_stream, "open_port", open_port), mock.patch.object(ks.os, "read", fake_read):
+            r = self._run(["--until-run-end", "--settle", "0.2"], self.DEV_A, self.DEV_B, hang_up)
+        self._assert_followed(*r)
+
+    def test_a_silent_stream_that_the_k2_reports_off_is_restarted(self):
+        import os
+        import k2_remote
+        import pty
+        m, sl = pty.openpty()
+        n = {"start": 0}
+
+        def control(op, **kw):
+            if op == k2_remote.CDC_START:
+                n["start"] += 1
+                os.write(m, hello(ms=1000 if n["start"] == 1 else 3000) + bootf(5, POR) +
+                         (b"" if n["start"] == 1 else run(3100, 12, 1, 1)))
+            return {"err": "", "mask": 0, "log_on": False, "session": True}   # status: the stream is off
+
+        ks.CONTROL = control
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = ks.main(["record", "--out", self.tmp.name + "/s", "--port", os.ttyname(sl), "--kinds", "run",
+                            "--silence", "0.3", "--until-run-end", "--settle", "0.1", "--seconds", "8"])
+        os.close(m)
+        os.close(sl)
+        d = Path(self.tmp.name) / "s"
+        gaps = rows(d, "gaps")
+        self.assertEqual(n["start"], 2, out.getvalue())
+        self.assertTrue(any("stream is off" in g["text"] for g in gaps), gaps)
+        self.assertTrue(any(g["marker"]["marker"] == "link_back" and not g["marker"]["restarted"] for g in gaps), gaps)
+        self.assertNotEqual(code, 2)
+
+    def test_a_k2_that_never_comes_back_ends_at_the_reconnect_wait(self):
+        import os
+        import time
+        t0 = time.monotonic()
+        code, out, state, d = self._run(["--reconnect-wait", "0.4"], self.DEV_A, None, lambda m: os.close(m))
+        self.assertLess(time.monotonic() - t0, 5)
+        self.assertEqual(code, 1, out)
+        self.assertIn("gave up", out)
+        self.assertTrue(any(g["marker"]["marker"] == "gave_up" for g in rows(d, "gaps")))
+        self.assertTrue((d / "meta.json").exists() and (d / "timeline.txt").exists())
+        self.assertTrue(all(state["gap_free"]))
+
+
 class TestDefaultPort(unittest.TestCase):
     """The record port defaults to the logger's stable /dev/serial/by-id name (the K2's product string is
     "Open-K2 Logger"), not to /dev/ttyACM0, whose number depends on enumeration order."""

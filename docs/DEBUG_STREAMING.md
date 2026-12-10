@@ -73,6 +73,15 @@ the last row of the old one, tags every row with `boot_index`, and keeps the dev
 (`meta.json`: `boots`, `boot_id`, `reset_flags`; summary lines `boot 1 (#12): complete` ...). Firmware without a Boot
 frame still gets the clock-based boundary, with no id or cause. A `stream off` / `stream on` on the same boot is not a boundary.
 
+`k2_stream.py record` follows the K2 across a flash, reboot or replug. A read error or hang-up on the CDC port, or
+`--silence` s (default 5) with no byte and a `CDC_STREAM` status that says the K2 is gone or its stream is off, writes a
+`LINK LOST` gap row and closes that stream start's counter verdict. The recorder then looks for the port every 0.5 s
+(the logger's by-id entry first, then `--port`) without any HID call or the device lock, so the flasher runs; when the
+port is back it restarts the stream and writes `LINK BACK on PORT after N s` with the boot: `boot 2 of this recording,
+boot #13, reset=PIN SW`, or `same boot 1` when the K2 did not restart. A Hello whose clock is behind the old boot's
+clock plus the gap's wall time is a new boot even when the boot id repeats. `--reconnect-wait S` bounds the wait (default:
+the whole recording; giving up writes `GAVE UP` and exits 1).
+
 How each kind is made:
 
 - **Log.** Not text: the entries are the binary K2LOG records (`k2/core/binlog.hpp`: length, delta ms, message id, varint
