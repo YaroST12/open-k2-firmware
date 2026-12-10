@@ -437,6 +437,16 @@ inline void put_row_name(const specsec::Row& r, StrBufBase& s) {
     }
 }
 
+// A percentage (0.01 % units) in 6 cells: -9.99%, -99.9%, -327%.
+inline void put_row_pct(StrBufBase& s, std::int32_t v, bool sign) {
+    if (sign && v > 0) s.put_char('+');
+    const std::int32_t a = v < 0 ? -v : v;
+    if (a < 1000) s.put_fixed(v * 10, 2);
+    else if (a < 10000) s.put_fixed(v * 10, 1);
+    else put_int(s, v / 100);
+    s.put_char('%');
+}
+
 // The value in the check's unit: 9.21V, 4.5ms, 169ms, 1.5s; signed millivolts for a programmable pass's error; `never` for no event.
 inline void put_row_value(const specsec::Row& r, StrBufBase& s) {
     if (!row_known(r)) return;
@@ -456,7 +466,7 @@ inline void put_row_value(const specsec::Row& r, StrBufBase& s) {
             }
             return;
         case sc::Unit::Count: put_int(s, v); return;
-        case sc::Unit::Pct: s.put_fixed(v * 10, 2).put_char('%'); return;
+        case sc::Unit::Pct: put_row_pct(s, v, false); return;
     }
 }
 
@@ -477,7 +487,7 @@ inline void put_row_tail(const specsec::Row& r, StrBufBase& s) {
         case sc::Unit::Ms: rowtext::put_time(s, m * 10, true); return;
         case sc::Unit::Mv: rowtext::put_volts(s, m * 10, true); return;
         case sc::Unit::Count: if (m > 0) s.put_char('+'); put_int(s, m); return;
-        case sc::Unit::Pct: if (m > 0) s.put_char('+'); s.put_fixed(m * 10, 2).put_char('%'); return;
+        case sc::Unit::Pct: put_row_pct(s, m, true); return;
     }
 }
 #endif  // K2_SPECROWS
