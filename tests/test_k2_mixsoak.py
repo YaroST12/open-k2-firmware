@@ -210,6 +210,21 @@ class PlanTest(unittest.TestCase):
         rng = random.Random(4)
         self.assertTrue(all(ms.draw_params("pd-fixed", rng, caps)["pos"] == 1 for _ in range(50)))
 
+    def test_variants_repeat_and_replay(self):
+        plan, _ = ms.make_plan(7, CAPS, count=200, variants=3)
+        self.assertEqual(plan, ms.make_plan(7, CAPS, count=200, variants=3)[0])
+        for kind in ("ct-light", "ct-medium", "pdspec-subset"):
+            got = [json.dumps(t["params"], sort_keys=True) for t in plan if t["kind"] == kind]
+            self.assertLessEqual(len(set(got)), 3, kind)
+            self.assertGreater(len(got), len(set(got)), kind)       # a variant ran more than once
+        apdo = {}
+        for t in plan:
+            if t["kind"] == "pd-apdo":
+                apdo.setdefault(t["params"]["pos"], set()).add(t["params"]["mv"])
+        self.assertTrue(apdo and all(len(v) <= 4 for v in apdo.values()), apdo)
+        fresh, _ = ms.make_plan(7, CAPS, count=200, variants=0)
+        self.assertGreater(len({json.dumps(t["params"]) for t in fresh if t["kind"] == "ct-medium"}), 3)
+
     def test_hours_budget(self):
         plan, _ = ms.make_plan(5, CAPS, hours=0.5)
         est = sum(ms.KINDS[t["kind"]]["est"] + ms.BASELINE_EST_S for t in plan)
@@ -496,6 +511,14 @@ class TestKindsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             r = ms.t_ct(k2, {"level": "medium", "units": ["pd"]}, d, {})
         self.assertEqual(r["items"], {"ct:medium:run": "not started (ct_start exit 0)"})
+
+    def test_attach_releases_its_own_hold(self):
+        k2 = FakeK2()
+        r = ms.t_attach(k2, {}, None, {"ref_caps": ms.caps_text(CAPS)})
+        self.assertEqual(r["items"]["attach:release"], "hold released by the test")
+        self.assertIn("hold released by the test", r["verdict"])
+        self.assertEqual(k2.calls[-1], ("pd", "release"))
+        self.assertEqual(r["items"]["attach:caps"], ms.caps_text(CAPS))
 
     def test_fixed_request_reaches_and_releases(self):
         k2 = FakeK2()

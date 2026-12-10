@@ -850,7 +850,9 @@ port) and checks that each one is independent of the test before it. The pool: c
 subset, PD Spec family subsets, `pd attach` + caps, PD rescan, `pd-reread` with a random mask, a fixed request to each SPR PDO,
 PPS/AVS requests at random in-range voltages, FC triggers (QC up to 12 V, AFC, FCP, SCP) and the FC scan, the cable read, and
 the readouts (diagnose, memory, debug loop, Black Box dump, transition capture, identity). `--long` adds the Deep charger test
-and the full PD Spec run.
+and the full PD Spec run. The parameterised kinds draw from a few fixed variants per session (`--variants N`, default 3: N
+unit subsets per charger-test level, N PD Spec family subsets, N+1 voltages per APDO), so each variant repeats and is compared.
+The pd-attach kind releases its own hold (`pd attach` holds by design) as its last step.
 
 ```
 python3 tools/k2_mixsoak.py --out $PWD/runs/mixsoak-1 --hours 0.5 --seed 7

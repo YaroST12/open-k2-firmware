@@ -15,6 +15,9 @@ The pool: the charger test (Light / Medium with a random unit subset; Deep with 
 run with --long), PD attach + caps, PD rescan, pd-reread with a random step mask, a fixed request to each offered SPR PDO,
 PPS/AVS requests at random in-range voltages (each then released), FC triggers (QC2/QC3 up to 12 V, AFC, FCP, SCP) and the
 FC scan, the cable read, and the readouts (diagnose, memory, debug loop, Black Box, transition capture, identity).
+The parameterised kinds draw from a few fixed variants per session (--variants N, default 3: N unit subsets per charger-test
+level, N PD Spec family subsets, N+1 voltages per APDO), drawn from the seed, so each variant runs several times and can be
+compared. pd-attach releases the hold `pd attach` makes (the wake command holds by design) as its own last step.
 Never in the pool: anything that needs a sink on the bottom port, wipes, store erase, reboot, DFU, PD Stress, and any
 request the charger does not advertise.
 
@@ -234,13 +237,7 @@ def draw_params(kind, rng, caps):
         pos = rng.choice([i for i, c in enumerate(caps, 1) if c[0] == "fixed" and (c[2] or 0) <= CEILING_MV])
         return {"pos": pos, "mv": caps[pos - 1][2]}
     if kind == "pd-apdo":
-        pos = rng.choice([i for i, c in enumerate(caps, 1) if c[0] in ("pps", "avs")])
-        t, lo, hi, ma = caps[pos - 1]
-        step = 20 if t == "pps" else 100
-        hi = min(hi, CEILING_MV)
-        lo = max(lo, 3300 if t == "pps" else 15000 if hi > 20000 and lo >= 15000 else lo)
-        mv = lo + step * rng.randint(0, max(0, (hi - lo) // step))
-        return {"pos": pos, "type": t, "mv": mv, "ma": min(ma, 1000)}
+        return draw_apdo(rng, caps, rng.choice([i for i, c in enumerate(caps, 1) if c[0] in ("pps", "avs")]))
     if kind == "fc-trigger":
         proto = rng.choice(sorted(FC_CHOICES))
         volts = FC_CHOICES[proto]
@@ -249,13 +246,69 @@ def draw_params(kind, rng, caps):
     return {}
 
 
-def make_plan(seed, caps, count=None, hours=None, long=False, only=None, exclude=()):
+def draw_apdo(rng, caps, pos):
+    """A random in-range voltage on APDO pos (PPS 20 mV, AVS 100 mV steps), at most 1 A."""
+    t, lo, hi, ma = caps[pos - 1]
+    step = 20 if t == "pps" else 100
+    hi = min(hi, CEILING_MV)
+    lo = max(lo, 3300 if t == "pps" else 15000 if hi > 20000 and lo >= 15000 else lo)
+    mv = lo + step * rng.randint(0, max(0, (hi - lo) // step))
+    return {"pos": pos, "type": t, "mv": mv, "ma": min(ma, 1000)}
+
+
+VARIANT_KINDS = ("ct-light", "ct-medium", "ct-deep", "pdspec-subset")
+
+
+def variant_pools(rng, caps, n, use):
+    """The session's fixed variants, drawn from the seed: n parameter sets per charger-test level and for the PD Spec subset,
+    n + 1 voltages per APDO. Every draw of these kinds picks from its pool, so each variant runs several times and the
+    independence table can compare it. {kind: [params]} (pd-apdo: {pos: [params]})."""
+    pools = {}
+    for kind in VARIANT_KINDS:
+        if kind not in use:
+            continue
+        seen = []
+        for _ in range(20 * n):
+            if len(seen) >= n:
+                break
+            p = draw_params(kind, rng, caps)
+            if p not in seen:
+                seen.append(p)
+        pools[kind] = seen
+    if "pd-apdo" in use:
+        per = {}
+        for pos in [i for i, c in enumerate(caps, 1) if c[0] in ("pps", "avs")]:
+            seen = []
+            for _ in range(20 * (n + 1)):
+                if len(seen) >= n + 1:
+                    break
+                p = draw_apdo(rng, caps, pos)
+                if p not in seen:
+                    seen.append(p)
+            per[pos] = seen
+        pools["pd-apdo"] = per
+    return pools
+
+
+def draw_from(kind, rng, caps, pools):
+    """One test's parameters: from the session's variants when the kind has a pool, else a fresh draw."""
+    pool = (pools or {}).get(kind)
+    if not pool:
+        return draw_params(kind, rng, caps)
+    if kind == "pd-apdo":
+        return dict(rng.choice(pool[rng.choice(sorted(pool))]))
+    return json.loads(json.dumps(rng.choice(pool)))
+
+
+def make_plan(seed, caps, count=None, hours=None, long=False, only=None, exclude=(), variants=3):
     """The seeded plan: two coverage passes (every kind once, shuffled, so each kind meets two predecessors), then weighted
-    draws, until count tests or the estimated hours are reached. Returns (plan, skipped kinds)."""
+    draws, until count tests or the estimated hours are reached. variants > 0: the parameterised kinds draw from that many
+    fixed variants (variant_pools); 0: every draw fresh. Returns (plan, skipped kinds)."""
     rng = random.Random(seed)
     use, skip = kinds_for(caps, long, only, exclude)
     if not use:
         return [], skip
+    pools = variant_pools(rng, caps, variants, use) if variants > 0 else {}
     budget = hours * 3600 if hours else None
     plan, spent = [], 0.0
 
@@ -267,7 +320,7 @@ def make_plan(seed, caps, count=None, hours=None, long=False, only=None, exclude
         cost = KINDS[kind]["est"] + BASELINE_EST_S
         if budget is not None and spent + cost > budget and KINDS[kind]["est"] > 60:
             return False   # a long test that would overrun the budget is left out; short ones fill the rest
-        plan.append({"i": len(plan) + 1, "kind": kind, "params": draw_params(kind, rng, caps)})
+        plan.append({"i": len(plan) + 1, "kind": kind, "params": draw_from(kind, rng, caps, pools)})
         spent += cost
         return True
 
@@ -702,8 +755,12 @@ def t_attach(dev, p, d, a):
     pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
     caps = caps_text(caps_of(pdos.data) if pdos.ok else [])
     word = "same caps" if a.get("ref_caps") is None or caps == a["ref_caps"] else "other caps"
-    return {"verdict": f"attach rc {r.rc}, {caps.count(':')} PDOs, {word}", "items": {"attach:result": r.get("result", f"rc {r.rc}"),
-            "attach:caps": caps}, "nums": {}, "info": {"caps": caps}}
+    # `pd attach` is the wake command and holds the contract for the user by design: the test hands it back as its last step
+    rel = dev.k2("pd", "release")
+    held = "hold released by the test" if rel.rc == 0 else f"hold release rc {rel.rc}"
+    return {"verdict": f"attach rc {r.rc}, {caps.count(':')} PDOs, {word}; {held}",
+            "items": {"attach:result": r.get("result", f"rc {r.rc}"), "attach:caps": caps, "attach:release": held}, "nums": {},
+            "info": {"caps": caps, "hold_released": rel.rc == 0}}
 
 
 def t_rescan(dev, p, d, a):
@@ -1259,6 +1316,10 @@ def parse_args(argv):
     ap.add_argument("--long", action="store_true", help="add the Deep charger test and the full PD Spec run")
     ap.add_argument("--kinds", help="only these kinds (comma list): " + ",".join(KINDS))
     ap.add_argument("--exclude", default="", help="leave these kinds out (comma list)")
+    ap.add_argument("--variants", type=int, default=3,
+                    help="fixed variants per parameterised kind (charger-test unit subsets "
+                    "per level, PD Spec family subsets; APDO voltages: N+1 each), drawn from the seed; 0 = every draw fresh "
+                    "(default 3)")
     ap.add_argument("--keep-going", action="store_true", help="do not stop at a reboot")
     ap.add_argument("--no-record", action="store_true", help="do not start the session's k2_stream recorder")
     ap.add_argument("--plan-only", action="store_true", help="read the caps, print the plan, run nothing")
@@ -1298,7 +1359,7 @@ def main(argv=None, dev=None):
         b0 = base.check(reattach=bool(start_clean.get("confirmed")))
         caps = base.caps_list
         plan, skip = make_plan(seed, caps, a.count, a.hours, a.long, a.kinds.split(",") if a.kinds else None,
-                               [x for x in a.exclude.split(",") if x])
+                               [x for x in a.exclude.split(",") if x], a.variants)
         text = plan_text(plan, seed, caps, skip)
         print(f"# mixsoak fw {ping.get('version')}\n{text}", flush=True)
         with open(os.path.join(a.out, "plan.txt"), "w") as f:
@@ -1306,7 +1367,10 @@ def main(argv=None, dev=None):
         if a.plan_only:
             return 0
         s.write({"type": "head", "started": time.strftime("%Y-%m-%d %H:%M"), "fw": ping.get("version"), "seed": seed,
-                 "caps": caps_text(caps), "presentation": b0["pres"], "start_clean": start_clean, "planned": len(plan), "skipped_kinds": skip, "command": " ".join(["k2_mixsoak.py"] + argv)})
+                 "caps": caps_text(caps), "presentation": b0["pres"], "start_clean": start_clean, "planned": len(plan),
+                 "skipped_kinds": skip,
+                 "variants": a.variants,
+                 "command": " ".join(["k2_mixsoak.py"] + argv)})
         s.write({"type": "baseline0", "i": 0, "kind": "start", "params": {}, "baseline": b0})
         print(f"   0 baseline        {'ok' if b0['ok'] else 'FAILED ' + ','.join(b0['failed'])}", flush=True)
         if (b0["checks"].get("inline") or {}).get("ok") is False:
