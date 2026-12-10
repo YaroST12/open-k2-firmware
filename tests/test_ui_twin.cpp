@@ -180,7 +180,7 @@ void test_no_charger_and_empty() {
     add_three();
     g_stub.caps.valid = false;
     Ui &ui = open_page();
-    CHECK_STR(footer_of(ui).c_str(), "No charger: no predictions");
+    CHECK_STR(footer_of(ui).c_str(), "No charger. No predictions");
     CHECK_EQ(int(plain_of(ui, 0).marker), int(kit::Marker::None));   // nothing to predict: no marker
     CHECK_STR(note_of(ui, 0).c_str(), "no charger to predict from");
     // the detail with no charger: dim words, never "--" (user decision 2.9/2.10)
@@ -947,7 +947,7 @@ void test_ask_charger_again() {
     CHECK_EQ(ui.twin_page().list_state().count, 5);        // the new row sits after Learn
     CHECK_STR(text_of(ui, 3).c_str(), "Learn from device");
     CHECK_STR(text_of(ui, 4).c_str(), "Ask charger again");
-    CHECK_STR(footer_of(ui).c_str(), "No charger: no predictions");
+    CHECK_STR(footer_of(ui).c_str(), "No charger. No predictions");
     for (int i = 0; i < 4; i++) press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Ask");
     press(ui, Button::Ok);                                  // the first OK only arms: the reset drops VBUS
@@ -987,7 +987,7 @@ void test_ask_charger_again_unanswered_stop_and_refusals() {
     step(ui, 12000);                                        // nobody lists: said, the row is back to ask again
     CHECK_STR(footer_of(ui).c_str(), "Charger did not offer");
     step(ui, 3000);
-    CHECK_STR(footer_of(ui).c_str(), "No charger: no predictions");
+    CHECK_STR(footer_of(ui).c_str(), "No charger. No predictions");
     CHECK_EQ(ui.twin_page().list_state().count, 5);
 
     press(ui, Button::Ok);                                  // arm, then BACK disarms

@@ -165,7 +165,7 @@ static void test_check_toast() {
     spectext::check_toast(9, cell_of(sc::Verdict::Pending, 0, 0), s);
     CHECK_COND(s.view() == "Not reached");
     spectext::check_toast(static_cast<int>(sc::Check::PpsSettle), cell_of(sc::Verdict::Unverified, 0, 40), s);
-    CHECK_COND(s.view() == "Unverified: K2's own limit");
+    CHECK_COND(s.view() == "Unverified. K2's own limit");
 }
 
 // The Results page's groups: every check once, the group of each row, a label within the group.

@@ -120,7 +120,7 @@ static_assert(all_fit_p(kPresetNames, kSmallAdvPx, 150), "a preset name is wider
 static_assert(all_fit_p(kPresetNames, kSmallAdvPx, kit::kTailX - kit::kTextX - 3 * int(kSmallAdvPx) - 4), "a preset count would touch its name");
 // The planned re-attach (rdintent::plan_reattach) is announced on the footer of the START confirmation, never as a warning or a
 // stage of its own (27 characters at most): the second press goes straight on.
-constexpr const char* kReattachConfirm = K2_P("Press again, K2 blinks once");
+constexpr const char* kReattachConfirm = K2_P("Press again. K2 blinks once");
 static_assert(fits_px_p(kSmallAdvPx, kReattachConfirm, 216), "the re-attach confirmation is wider than the footer");
 // The level words on Review (charger_test::Level order: Medium, Light, Deep).
 constexpr const char *kLevelItems[ct::kLevelCount] = {K2_P("Light"), K2_P("Medium"), "Deep"};

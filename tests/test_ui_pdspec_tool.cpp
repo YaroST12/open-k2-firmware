@@ -549,7 +549,7 @@ void test_claim_line_and_row() {
         {"claim_meets", true, false, 1u << int(sc::Family::Pps), "Claims R3.2 (Revision): meets", nullptr},
         {"claim_missed", true, true, 1u << int(sc::Family::Pps), "Claims R3.2 (Revision): 1 missed", nullptr},
         {"claim_header", false, false, 1u << int(sc::Family::Pps), "Claims R3.0 (header): meets", nullptr},
-        {"claim_none", false, false, (1u << int(sc::Family::Pps)) | sc::kFamNew, "No claim: caps not judged", "Skipped: "},
+        {"claim_none", false, false, (1u << int(sc::Family::Pps)) | sc::kFamNew, "No claim. Caps not judged", "Skipped: "},
     };
     for (const Case& k : cases)
         for (uint8_t rot = 0; rot < 4; rot++) {

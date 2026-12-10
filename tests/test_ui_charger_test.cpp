@@ -6503,7 +6503,7 @@ static void test_planned_reattach() {
         press(ui, Button::Back, 1300); pick_row(ui, kBuiltinRow, 1300);
         start_press(ui, 1400); ui.tick(1450);
         CHECK_EQ(ui.charger_test_confirm_reattach(), true);
-        CHECK_EQ(footer_says("Press again, K2 blinks once", kCaution), true);
+        CHECK_EQ(footer_says("Press again. K2 blinks once", kCaution), true);
         CHECK_EQ(g_stub.rdc_begins, 0); CHECK_EQ(g_stub.glitch_begins, 0);   // nothing yet: the second press starts it
         dump_screen("planned_reattach_confirm");
         confirm_press_nowait(ui, 1500);

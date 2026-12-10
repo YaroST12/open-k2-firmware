@@ -486,7 +486,7 @@ int main() {
     CHECK_EQ(ui.link().inline_mode(), true);
     t += 3000; ui.tick(t);                                               // the refusal note times out
     key(Button::Plus);
-    render(ui, t, "twin_ask_again");                                     // the extra row after Learn, "No charger: no predictions"
+    render(ui, t, "twin_ask_again");                                     // the extra row after Learn, "No charger. No predictions"
     key(Button::Ok);
     render(ui, t, "twin_ask_again_confirm");                             // armed: "Resets the link. Confirm"
     key(Button::Ok);
