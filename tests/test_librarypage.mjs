@@ -21,7 +21,7 @@ const tc = JSON.parse(readFileSync(path.join(here, "fixtures/transcap_golden.jso
 const hexOf = (b) => Buffer.from(b).toString("hex");
 function fixture() {
   const t = links.fh22_full.slice(links.fh22_full.indexOf("#") + 1), rec = K2Card.splitLink(t).record, card = K2Card.decodeRecord(rec);
-  return { cardName: "FH22 100W", payload: hexOf(rec.subarray(4, 4 + rec[2])), fp: card.fp, pdos: [0x0A01912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC1A42164],
+  return { cardName: "FH22 100W", payload: hexOf(rec.subarray(4, 4 + rec[2])), fp: card.fp, pdos: [0x0A01912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000641F4, 0xC1A42164],
            steps: steps.cases[0].blob_hex, blob: readFileSync(path.join(here, "fixtures/pdspec/psc2_gold.hex"), "utf8").replace(/\s+/g, ""), stream: tc.streams[0].hex };
 }
 const skip = findChrome() ? false : "no chrome";
@@ -56,7 +56,7 @@ let srv;
 before(async () => { if (!skip) srv = await startServer(); });
 after(async () => { if (srv) await srv.close(); });
 
-async function open(width, height) {
+async function open(width, height, noEvents) {
   const page = await launch({ width, height, mobile: width < 700 });
   await page.goto(srv.url + "#home");
   await page.until('window.__fake && document.querySelectorAll("#rail a").length > 8', 10000, "the rail");
@@ -65,13 +65,14 @@ async function open(width, height) {
   // a second, legacy-only card (no PD list) beside the PD charger, and K2-like read times: a list read is slow (every chunk of every card)
   await page.eval(`(function () {
     var R = K2Proto.K2Remote.prototype, F = window.__fake, list = R.cardsList;
+    F.noEvents = ${noEvents ? "true" : "false"};
     F.cards.push({ no: 3, name: "", pass: 2, fail: 0, skip: 0, vid: 0, pid: 0, pdos: 0, runs: 11, state: "done", groups: ["QC2", "QC3", "AFC"] });
     F.listReads = 0; F.cardReads = 0; F.listDelay = 400;
     R.cardsList = function () { F.listReads++; return new Promise(function (r) { setTimeout(r, F.listDelay); }).then(function () { return list.call(this); }.bind(this)); };
     var pay = R.cardPayload;
     var spec = R.cardSpecBlob;
     F.seq = 0;
-    R.onChange = function (fn) { F.onChange = fn; return Promise.resolve(true); };
+    R.onChange = function (fn) { F.onChange = fn; return Promise.resolve(!F.noEvents); };
     F.fire = function (bits) { F.onChange({ bits: bits, mask: 0, seq: ++F.seq, lost: false }); };
     R.pdSpecSeen = async function (no) { return { card: no, times: no === 7 ? 3 : 1 }; };
     F.specReads = 0;
@@ -108,7 +109,7 @@ test("idle library: no DOM change in the library while nothing on the K2 changes
     await sleep(2500);   // the first reads settle
     const reads = await page.eval("__fake.cardReads");
     await page.eval(WATCH);
-    await page.eval("__fake.fire({ run: true, contract: true })");   // events the library does not follow
+    await page.eval("__fake.fire({ contract: true, settings: true })");   // events the library does not follow
     await sleep(12000);   // longer than the old 10 s list read and 5 s retry
     assert.deepEqual(await page.eval("__mut.slice(0, 8)"), [], "the library DOM stayed as it was");
     assert.equal(await page.eval("__fake.cardReads"), reads, "the card was not read again");
@@ -162,7 +163,10 @@ for (const width of [1280, 420]) {
       assert.equal(await page.eval("document.querySelectorAll('#rd-card .lb-fails li').length"), 6, "the failed checks");
       assert.match(card, /Source list/);
       const cols = await page.eval("document.querySelector('#rd-card .lb-srcw') ? 6 : 4");   // the card box's width picks the table
-      assert.equal(await page.eval("document.querySelectorAll('#rd-card .lb-srcw > .r-td, #rd-card .lb-srcn > .r-td').length"), 5 * cols, "one row per PDO");
+      assert.equal(await page.eval("document.querySelectorAll('#rd-card .lb-srcw > .r-td, #rd-card .lb-srcn > .r-td').length"), 6 * cols, "one row per PDO");
+      const src = await page.eval("document.querySelector('#rd-card .lb-srcw, #rd-card .lb-srcn').textContent");
+      assert.match(src, /12V 3A\s*12\.01V/, "each object with its own reached volts (12V at 12.01V)");
+      assert.match(src, /20V 5A\s*19\.41V/);
       assert.match(card, /Runs on this card/);
       assert.ok(await page.eval("!!document.querySelector('#rd-card .k-rg, #rd-card [class*=k-rg]')"), "the shared result grid");
       await page.eval("document.querySelector('#rd-card [data-lb-open=spec]').click()");
@@ -211,5 +215,17 @@ test("a pdspec event: the chips read again, the card itself is not", { skip, tim
     await page.eval("__fake.blob2 = " + JSON.stringify(blob2) + "; __fake.fire({ cards: true, pdspec: true })");   // a PD Spec run saved to card 7
     await page.until("!/Spec 26 · 6 fail/.test(document.getElementById('cards').textContent) && /Spec /.test(document.getElementById('cards').textContent)", 15000, "the new run's chip");
     assert.equal(await page.eval("__fake.cardReads"), reads, "the card payload is not read again");
+  } finally { await page.close(); }
+});
+
+test("a K2 without change events: the list is read once and the status says to reconnect", { skip, timeout: 90000 }, async () => {
+  const page = await open(1280, 1400, true);
+  try {
+    await pickCard(page, 7);
+    await page.until("/Reconnect to refresh\\./.test(document.getElementById('lb-status').textContent)", 10000, "the status");
+    const reads = await page.eval("__fake.listReads");
+    await page.eval("location.hash = '#home'"); await sleep(500); await page.eval("location.hash = '#cards'");
+    await sleep(3000);
+    assert.equal(await page.eval("__fake.listReads"), reads, "no timer and no re-read on page entry");
   } finally { await page.close(); }
 });

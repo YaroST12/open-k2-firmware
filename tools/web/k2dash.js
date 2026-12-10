@@ -358,7 +358,7 @@ var K2Dash = (function () {
       var attrs = ' data-id="' + c.no + '" role="option" tabindex="0" aria-selected="' + sel + '"';
       shown++;
       if (legacyRow) {
-        // c.groups (the protocol groups a charger answered) comes with the card summary once k2proto.js carries it (k2/push-events)
+        // c.groups: the protocol groups the charger answered (card summary; absent from an older page build)
         var g = (c.groups || []).filter(function (x) { return x !== "PD"; });
         return '<div class="lb-row lb-leg' + (sel ? " k-focus" : "") + '"' + attrs + '><span>#' + c.no + " " + esc(g.length ? g.join(", ") : c.groups ? "No protocol" : "Fast charge only") +
           '</span><span class="k-dim">' + esc(runsText(c.runs)) + "</span></div>";
@@ -388,6 +388,15 @@ var K2Dash = (function () {
   }
   function upFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   // PD Spec summary beside the grid: score, tally, the revision claim, the failed checks, a link to the full report.
+  // The revision claim in sentences (k2proto pdSpecClaimSum's head/body are the terse report form)
+  function claimText(c) {
+    var rv = "R" + (c.code >> 4) + "." + (c.code & 15);
+    var why = c.from === "revision" ? " in its Revision answer" : c.from === "epr" ? " because the run measured its EPR" : " in its capabilities header";
+    var t = "The charger claims " + rv + why + ". ";
+    if (c.missed) return t + "It misses " + c.missed + " of " + rv + "'s rules. The first is " + String(c.first || "").replace(/: /, " (") + (c.first ? ")." : "");
+    if (c.caps_judged || !c.caps_skip) return t + "It meets " + rv + ".";
+    return t + "It meets " + rv + " on PDO order. The PDP rules were not judged (" + c.caps_skip + ").";
+  }
   function specSummaryHtml(m) {
     if (!m || m.st === "wait" || m.st === "read") return R.hint("Reading the PD Spec run saved with this card.");
     if (m.st === "err") return '<div class="lb-err">' + esc("The PD Spec run could not be read (" + m.err + ").") + "</div>" + retryHtml();
@@ -397,7 +406,7 @@ var K2Dash = (function () {
     var counts = [(t.pass || 0) + " pass", (t.fail || 0) + " fail", (t.skip || 0) + " skip"].concat(t.unverified ? [t.unverified + " note"] : []).join(" · ");
     var h = '<div class="lb-score"><span class="lb-big ' + tone + '">' + esc(d.score) + '</span><span>' + esc("penalty (0 is ideal) · " + counts) + "</span></div>";
     if (m.seen > 1) h += '<div class="k-dim">' + esc("The K2 saw this run " + m.seen + " times.") + "</div>";
-    if (d.claim) h += '<div class="lb-claim ' + (d.claim.verdict === "fail" ? "k-u-cau" : "k-u-ok") + '">' + esc(d.claim.text || d.claim.head || "") + "</div>";
+    if (d.claim) h += '<div class="lb-claim ' + (d.claim.verdict === "fail" ? "k-u-cau" : "k-u-ok") + '">' + esc(claimText(d.claim)) + "</div>";
     var fails = (d.checks || []).filter(function (c) { return c.verdict === "fail"; });
     if (fails.length) h += '<ul class="lb-fails">' + fails.map(function (c) {
       return "<li>" + esc((R.WLABEL && R.WLABEL[c.key]) || c.label) + ": " + esc(c.text) + (c.limit_text ? '<span class="k-dim"> (pass ' + esc(c.limit_text) + ")</span>" : "") + "</li>";

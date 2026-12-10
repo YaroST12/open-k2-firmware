@@ -167,7 +167,8 @@ test("a Light or Medium run, a charger with no USB PD: Publish disabled with the
     const btn = "document.querySelector('.k-act[data-act=cdpublish]')";
     assert.equal(await ev(btn + ".disabled"), true, "Publish disabled");
     assert.ok((await ev(btn + ".title")).includes(why), "the reason on the button");
-    assert.ok((await ev("document.getElementById('lb-head').textContent")).includes(why), "the reason in view");
+    const said = word ? "This is " + word.replace(/ (\w)/, (m, c) => " " + c.toUpperCase()) + " run. The charger database takes Deep runs only" : "This charger has no USB PD. The charger database takes PD chargers only for now.";
+    assert.ok((await ev("document.getElementById('lb-head').textContent")).includes(said), "the reason in view");
     if (no === 3) continue;   // card 3 is a Deep run on the wire: forcing it would publish; card 15 is Light on the wire too
     if (process.env.K2_PUB_SHOT) await page.shot(process.env.K2_PUB_SHOT.replace(/\.png$/, "-card" + no + ".png"));
     await ev("(function (b) { b.disabled = false; b.click(); })(" + btn + ")");   // forced: the card on the wire is refused too

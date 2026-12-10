@@ -12355,7 +12355,7 @@ var K2Dash = (function () {
       var attrs = ' data-id="' + c.no + '" role="option" tabindex="0" aria-selected="' + sel + '"';
       shown++;
       if (legacyRow) {
-        // c.groups (the protocol groups a charger answered) comes with the card summary once k2proto.js carries it (k2/push-events)
+        // c.groups: the protocol groups the charger answered (card summary; absent from an older page build)
         var g = (c.groups || []).filter(function (x) { return x !== "PD"; });
         return '<div class="lb-row lb-leg' + (sel ? " k-focus" : "") + '"' + attrs + '><span>#' + c.no + " " + esc(g.length ? g.join(", ") : c.groups ? "No protocol" : "Fast charge only") +
           '</span><span class="k-dim">' + esc(runsText(c.runs)) + "</span></div>";
@@ -12385,6 +12385,15 @@ var K2Dash = (function () {
   }
   function upFirst(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   // PD Spec summary beside the grid: score, tally, the revision claim, the failed checks, a link to the full report.
+  // The revision claim in sentences (k2proto pdSpecClaimSum's head/body are the terse report form)
+  function claimText(c) {
+    var rv = "R" + (c.code >> 4) + "." + (c.code & 15);
+    var why = c.from === "revision" ? " in its Revision answer" : c.from === "epr" ? " because the run measured its EPR" : " in its capabilities header";
+    var t = "The charger claims " + rv + why + ". ";
+    if (c.missed) return t + "It misses " + c.missed + " of " + rv + "'s rules. The first is " + String(c.first || "").replace(/: /, " (") + (c.first ? ")." : "");
+    if (c.caps_judged || !c.caps_skip) return t + "It meets " + rv + ".";
+    return t + "It meets " + rv + " on PDO order. The PDP rules were not judged (" + c.caps_skip + ").";
+  }
   function specSummaryHtml(m) {
     if (!m || m.st === "wait" || m.st === "read") return R.hint("Reading the PD Spec run saved with this card.");
     if (m.st === "err") return '<div class="lb-err">' + esc("The PD Spec run could not be read (" + m.err + ").") + "</div>" + retryHtml();
@@ -12394,7 +12403,7 @@ var K2Dash = (function () {
     var counts = [(t.pass || 0) + " pass", (t.fail || 0) + " fail", (t.skip || 0) + " skip"].concat(t.unverified ? [t.unverified + " note"] : []).join(" · ");
     var h = '<div class="lb-score"><span class="lb-big ' + tone + '">' + esc(d.score) + '</span><span>' + esc("penalty (0 is ideal) · " + counts) + "</span></div>";
     if (m.seen > 1) h += '<div class="k-dim">' + esc("The K2 saw this run " + m.seen + " times.") + "</div>";
-    if (d.claim) h += '<div class="lb-claim ' + (d.claim.verdict === "fail" ? "k-u-cau" : "k-u-ok") + '">' + esc(d.claim.text || d.claim.head || "") + "</div>";
+    if (d.claim) h += '<div class="lb-claim ' + (d.claim.verdict === "fail" ? "k-u-cau" : "k-u-ok") + '">' + esc(claimText(d.claim)) + "</div>";
     var fails = (d.checks || []).filter(function (c) { return c.verdict === "fail"; });
     if (fails.length) h += '<ul class="lb-fails">' + fails.map(function (c) {
       return "<li>" + esc((R.WLABEL && R.WLABEL[c.key]) || c.label) + ": " + esc(c.text) + (c.limit_text ? '<span class="k-dim"> (pass ' + esc(c.limit_text) + ")</span>" : "") + "</li>";
@@ -13065,7 +13074,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (S.route !== r && K) { K.arm = null; K.error = ""; K.info = ""; }   // an armed press never follows you to another page
     S.route = r; S.arg = arg; S.view = r === "menu" ? "home" : r;
     if (r === "k2" && S.due) S.due.mem = 0;   // the Memory card is stale: read it now
-    if (r === "cards" && K && !(S.events === true || K.libLive)) K.libDirty = true;   // no change events: the library reads on open
     if (S.due) ["trig", "ident", "msg", "fc", "spec", "learn", "kcab", "match", "sess", "power", "twins", "lim", "bat"].forEach(function (k) { S.due[k] = 0; });   // a page asks for its own data when opened
     if (r === "twins" && K) K.twDirty = true;   // a twin renamed or learned on the K2 since the last visit
     $("main").setAttribute("data-route", r); $("shell").setAttribute("data-route", r);
@@ -13376,7 +13384,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function kitNew() {
     return { arm: null, wasArmed: false, busy: "", error: "", info: "", picked: null, sp: null, contract: null, msgs: [], bbCursor: undefined,
              ident: null, identify: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spStatus: null, spBlob: null, spSeen: null, spSeenTry: false,
-             spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, libRead: false, specEpoch: 0, libDirty: false, libBusy: false, libErr: "", libEv: false, libLive: false, lbQ: "", lbFilter: "all", lbLegacy: false, ren: { saved: null, card: null, twin: null },
+             spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, libRead: false, specEpoch: 0, libDirty: false, libBusy: false, libErr: "", lbQ: "", lbFilter: "all", lbLegacy: false, ren: { saved: null, card: null, twin: null },
              twins: null, twPred: {}, twUsb: {}, selTwin: null, twOk: null, twDirty: false, twInline: null, lim: null, limCfg: null, limDraft: null, limOk: null,
              bat: null, batRec: undefined, batKey: "", batOk: null,
              learn: null, learnSweep: false, unmatched: null, cr: null,
@@ -14147,18 +14155,25 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (!K.libRead && !K.cards.length) return noteHtml("Reading the cards from the K2.");
     return K2Dash.libraryHtml(K.cards, { sel: K.selCard === null ? undefined : K.selCard, q: K.lbQ, filter: K.lbFilter, legacyOpen: K.lbLegacy });
   }
+  // Why Publish is off, in sentences (the button's title keeps publishError's one-line form, shared with charger_export.py)
+  function pubWhyText(c) {
+    if (!(c.pdos > 0)) return "This charger has no USB PD. The charger database takes PD chargers only for now.";
+    var l = String(c.level || "medium");
+    return "This is " + (/^[aeiou]/i.test(l) ? "an " : "a ") + upFirst(l) + " run. The charger database takes Deep runs only, so run a Deep test to publish. " +
+      "The K2 keeps only the latest run of each list, so an earlier Deep run is gone.";
+  }
   function cardHeadHtml(sel) {
     if (!S.k2) return noteHtml("Not connected.");
     if (!sel) return noteHtml(K.cards.length ? "Select a card in the list." : "No card to show.");
     var why = K2ChargerFile.publishError(sel), off = why ? upFirst(why) : false;   // PD chargers, Deep runs only
     var h = '<div class="lb-idl"><div><h2 class="lb-title">' + K2Kit.esc(K2Card.title(sel).replace(/ N\d+$/, "")) + '</h2><p class="lb-facts">' + K2Kit.esc(K2Dash.factsText(sel)) + "</p></div>" +
       actions(acell("cdrename", "RENAME"), acell("cdsave", "SAVE FILE", off), acell("cdpublish", "PUBLISH", off)) + "</div>";
-    h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">' + (why ? noteHtml(upFirst(why)) : pubSetupHtml());
+    h += '<input type="text" class="k-in" id="cd-name" maxlength="20" placeholder="Enter name..." aria-label="Card name" value="' + K2Kit.esc(renameText("card")) + '">' + (why ? noteHtml(pubWhyText(sel)) : pubSetupHtml());
     if (K.pub && K.pub.no === K.selCard)
       h += actions('<a class="k-act" id="cd-issue" style="text-decoration: none" target="_blank" rel="noopener" href="' + K2Kit.esc(K.pub.url) + '">OPEN ISSUE</a>',
                    '<button type="button" class="k-act" id="cd-copy">COPY FILE</button>') +
-        noteHtml(K.pub.msg || (K.pub.text.length > PASTE_MAX ? "Too large to paste: attach " + K.pub.name + " to the Add charger issue."
-                                                             : "Paste the file into the Add charger issue (COPY FILE), or attach " + K.pub.name + "."));
+        noteHtml(K.pub.msg || (K.pub.text.length > PASTE_MAX ? "The file is too large to paste. Attach " + K.pub.name + " to the Add charger issue."
+                                                             : "Paste the file into the Add charger issue with COPY FILE, or attach " + K.pub.name + "."));
     return h;
   }
   function cardFootHtml(sel) {
@@ -14167,11 +14182,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   // The header's counts and the status line (no refresh loop: the list changes when the K2 saves a run).
   function libStatus() {
-    if (!S.k2) return { cls: "", text: "Not connected" };
+    if (!S.k2) return { cls: "", text: "Not connected." };
     if (K.libErr) return { cls: "lb-cau", text: "The cards could not be read." };
     if (!K.libRead) return { cls: "lb-rd", text: "Reading the cards from the K2." };
-    // without change events (an older K2, the HTTP link) the list is as read when the page opened
-    if (!(S.events === true || K.libLive)) return { cls: "", text: "This K2 sends no change events. The list updates when you open this page." };
+    if (S.events !== true) return { cls: "", text: "Reconnect to refresh." };   // no change events (older firmware, the HTTP link)
     return { cls: "lb-ok", text: "Up to date. The list updates when the K2 saves a run." };
   }
   // Publish: this list's test setup, stored in the file's list meta (user 2026-12-08: each list of a charger told apart; the issue
@@ -14258,7 +14272,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function paintLibrary() {
     var sel = selectedCard(), q = $("lb-q");
-    libEvents();
     if (q && q.value !== K.lbQ && document.activeElement !== q) q.value = K.lbQ;
     K2Dash.libSync(S.k2 ? K.cards : [], K.specEpoch);
     setHtml("cards", cardsPanel());
@@ -15090,26 +15103,18 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       kitPaint();
     }, true);
   }
-  // ---- the K2's cards: read when the page opens or the K2 reconnects, then only when the K2 says they changed --------------------
-  // libraryChanged(bits, e) is the one re-read entry point: the K2's change events call it (bits {cards, pdspec, resync, ...}), and
-  // so do a rename or a delete after its write (no bits). No timer: a K2 without change events is read again when the page opens.
+  // ---- the K2's cards: read when the K2 connects, then only when the K2 says they changed ----------------------------------------
+  // libraryChanged(bits, e) is the one re-read entry point. The K2's change events call it (pageChanged; a lost event has every bit
+  // set), and so do a rename or a delete after its write (no bits). No timer: without change events the list is read once.
   function libraryChanged(bits, e) {
-    if (bits && !(bits.cards || bits.pdspec || bits.resync)) return;
-    if (bits && (bits.pdspec || bits.resync)) K.specEpoch++;   // a PD Spec section can land without the card's header changing
-    K.libDirty = true;
-    return refreshLibrary();
-  }
-  // Until the change events land in the page's handshake (armEvents, k2/push-events), the library subscribes itself once per
-  // connection; with armEvents present this does nothing.
-  function libEvents() {
-    if (K.libEv || !S.k2 || typeof armEvents === "function" || typeof S.k2.onChange !== "function") return;
-    K.libEv = true;
-    var gen = S.gen;
-    Promise.resolve(S.k2.onChange(function (e) { libraryChanged(e.bits, e); })).then(function (on) { if (S.gen === gen && on) { K.libLive = true; kitPaint(); } }, function () {});
+    if (!K) return;
+    var all = !bits, list = all || bits.cards || bits.run || bits.resync, spec = bits && (bits.pdspec || bits.resync);
+    if (spec) K.specEpoch++;   // a PD Spec run saved to a card leaves the card's header as it was: its PD Spec part is read again
+    if (list) { K.libDirty = true; return refreshLibrary(); }
+    if (spec) kitPaint();
   }
   async function refreshLibrary() {
     var k2 = S.k2, gen = S.gen;
-    libEvents();
     if (!k2 || K.libBusy) return;   // a change during a read leaves libDirty set: the next tick reads again
     K.libBusy = true; K.libDirty = false;
     var ok = false;
