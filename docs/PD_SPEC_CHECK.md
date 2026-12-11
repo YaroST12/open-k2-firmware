@@ -357,7 +357,7 @@ reports what its zones and coarse passes land on; `--pps-full` is the complete m
 
 **Probe lists** (`pdspec::ProbeLists`, `toggle.hpp`): the toggle windows and P55's up/down spans, with the counts past the caps, ride
 in the version 7 record (flags bit 2, between the cells and the matrix: `docs/QR_SHARE.md`) and as the result blob's last tail, after
-the provenance (length-gated: older readers stop at the provenance). 4 B, then 9 B a window and 7 B a span (132 B at most). The web
+the provenance (length-gated: older readers stop at the provenance). 4 B, then 11 B a window and 7 B a span (148 B at most). The web
 report lists them after the matrix with `+N more`; `tools/pdspec_blob.py` (`k2_remote pd-spec`, `pd_spec.py`) prints them under the
 checks. A record too long for its buffer drops the lists first (the blob keeps them). The detector, the map, the spans and the up/down
 levels (`ProbeState`, 460 B) are lent from the charger test's deep-sweep buffer past the record pool, so they cost no `.bss`; without it

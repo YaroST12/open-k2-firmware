@@ -958,18 +958,18 @@ def decode_probe_lists(b, o=0):
         raise ValueError("PD Spec probe lists are cut short")
     end = o + 1 + b[o]
     nt, ns = b[o + 1] & 15, b[o + 1] >> 4
-    if 3 + 9 * nt + 7 * ns > b[o]:
+    if 3 + 11 * nt + 7 * ns > b[o]:
         raise ValueError("PD Spec probe lists are cut short")
     out = {"toggles": [], "toggles_more": b[o + 2], "updown": [], "updown_more": b[o + 3]}
     p = o + 4
     for _ in range(nt):
         lo = b[p + 2] | b[p + 3] << 8
         ph = b[p] >> 4 & 7
-        out["toggles"].append({"apdo": b[p] & 15, "avs": bool(b[p + 1] & 8), "lo_mv": lo, "hi_mv": lo + 10 * b[p + 4],
-                               "at_mv": lo + 10 * b[p + 5], "size_mv": 10 * b[p + 6], "trend_mv": 10 * struct.unpack_from("<b", b, p + 7)[0],
+        out["toggles"].append({"apdo": b[p] & 15, "avs": bool(b[p + 1] & 8), "lo_mv": lo, "hi_mv": b[p + 4] | b[p + 5] << 8,
+                               "at_mv": b[p + 6] | b[p + 7] << 8, "size_mv": 10 * b[p + 8], "trend_mv": 10 * struct.unpack_from("<b", b, p + 9)[0],
                                "phase": TOGGLE_PHASES[ph] if ph < len(TOGGLE_PHASES) else ph, "fine": bool(b[p + 1] & 1),
-                               "zoomed": bool(b[p + 1] & 2), "revisited": bool(b[p + 1] & 4), "looks": b[p + 8] & 15, "seen": b[p + 8] >> 4})
-        p += 9
+                               "zoomed": bool(b[p + 1] & 2), "revisited": bool(b[p + 1] & 4), "looks": b[p + 10] & 15, "seen": b[p + 10] >> 4})
+        p += 11
     for _ in range(ns):
         out["updown"].append({"apdo": b[p] & 15, "avs": bool(b[p] & 16), "lo_mv": b[p + 1] | b[p + 2] << 8, "hi_mv": b[p + 3] | b[p + 4] << 8,
                               "worst_mv": 10 * struct.unpack_from("<b", b, p + 5)[0], "n": b[p + 6]})

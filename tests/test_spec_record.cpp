@@ -434,13 +434,15 @@ void probe_lists_section() {
     CHECK_EQ(int(b[1]), 3 | 2 << 4);
     CHECK_EQ(int(b[2]), 2); CHECK_EQ(int(b[3]), 1);
     for (std::size_t i = 0; i < pl.size(); ++i) CHECK_EQ(int(b[i]), int(pl.at(i)));
-    // toggle 0: pos 5 | toggling << 4, flags, 7980, +40, +20, 40 mV (41 rounded), trend -20 (-23 toward zero), looks 3 | seen 2 << 4
-    const std::uint8_t t0[9] = {0x15, sc::kTgFine | sc::kTgRevisited, 7980 & 0xFF, 7980 >> 8, 4, 2, 4, std::uint8_t(-2), 0x23};
-    for (std::size_t i = 0; i < 9; ++i) CHECK_EQ(int(b[4 + i]), int(t0[i]));
-    const std::uint8_t t2[9] = {0x46, sc::kTgAvs | sc::kTgZoomed, 9000 & 0xFF, 9000 >> 8, 255, 50, 255, std::uint8_t(-127), 0xFF};
-    for (std::size_t i = 0; i < 9; ++i) CHECK_EQ(int(b[4 + 18 + i]), int(t2[i]));
+    // toggle 0: pos 5 | toggling << 4, flags, 7980, 8020, 8000, 40 mV (41 rounded), trend -20 (-23 toward zero), looks 3 | seen 2 << 4
+    const std::uint8_t t0[11] = {0x15, sc::kTgFine | sc::kTgRevisited, 7980 & 0xFF, 7980 >> 8, 8020 & 0xFF, 8020 >> 8, 8000 & 0xFF, 8000 >> 8, 4,
+                                 std::uint8_t(-2), 0x23};
+    for (std::size_t i = 0; i < 11; ++i) CHECK_EQ(int(b[4 + i]), int(t0[i]));
+    const std::uint8_t t2[11] = {0x46, sc::kTgAvs | sc::kTgZoomed, 9000 & 0xFF, 9000 >> 8, 12000 & 0xFF, 12000 >> 8, 9500 & 0xFF, 9500 >> 8, 255,
+                                 std::uint8_t(-127), 0xFF};   // a 3 V window whole; size, trend and the counts saturated
+    for (std::size_t i = 0; i < 11; ++i) CHECK_EQ(int(b[4 + 22 + i]), int(t2[i]));
     const std::uint8_t s1[7] = {0x16, 13900 & 0xFF, 13900 >> 8, 13900 & 0xFF, 13900 >> 8, std::uint8_t(-9), 1};
-    for (std::size_t i = 0; i < 7; ++i) CHECK_EQ(int(b[4 + 27 + 7 + i]), int(s1[i]));
+    for (std::size_t i = 0; i < 7; ++i) CHECK_EQ(int(b[4 + 33 + 7 + i]), int(s1[i]));
     for (std::size_t id = 0; id < sc::kChecks; ++id) {
         const Cell c1 = rec::cell(w.data(), w.size(), id), c2 = rec::cell(plain.data(), plain.size(), id);
         CHECK_COND(c1.code == c2.code && c1.value == c2.value && c1.n == c2.n);

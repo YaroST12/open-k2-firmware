@@ -303,8 +303,11 @@ test("cable seen: a spoof name that states the rating is not repeated", () => {
 test("PD Spec: the probe lists render with their overflow counts", () => {
   const h = readFileSync(new URL("./fixtures/pdspec/tool_v7_lists.hex", import.meta.url), "utf8").split("\n")[0];
   const d = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(h, "hex")));
+  const rd = Rec.read(link("pdspec_v7_lists"));   // the results page's path: a link, records.js, pdspec.js
+  assert.equal(rd.kind, "pdspec");
+  assert.deepEqual(rd.data.probe_lists, d.probe_lists);
   for (const n of [false, true]) {
-    const html = clean(R.specReportHtml(d, { tier: "qr", narrow: n }));
+    const html = clean(R.specReportHtml(rd.data, { tier: "qr", narrow: n }));
     assert.match(html, /Toggles and up\/down/);
     assert.match(html, /5 toggles, 3 spans/);
     assert.match(html, /APDO 5 7\.98-8\.02 V/);

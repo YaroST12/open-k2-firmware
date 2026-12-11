@@ -3007,14 +3007,14 @@ var K2Proto = (function () {
   function decodePdSpecLists(b, o) {
     if (o >= b.length || o + 1 + b[o] > b.length || b[o] < 3) throw new FrameError("PD Spec probe lists are cut short");
     var end = o + 1 + b[o], nt = b[o + 1] & 15, ns = b[o + 1] >> 4;
-    if (3 + 9 * nt + 7 * ns > b[o]) throw new FrameError("PD Spec probe lists are cut short");
+    if (3 + 11 * nt + 7 * ns > b[o]) throw new FrameError("PD Spec probe lists are cut short");
     var i8 = function (x) { return x > 127 ? x - 256 : x; };
     var out = { toggles: [], toggles_more: b[o + 2], updown: [], updown_more: b[o + 3] }, p = o + 4;
-    for (var i = 0; i < nt; i++, p += 9) {
+    for (var i = 0; i < nt; i++, p += 11) {
       var lo = b[p + 2] | b[p + 3] << 8, ph = b[p] >> 4 & 7;
-      out.toggles.push({ apdo: b[p] & 15, avs: !!(b[p + 1] & 8), lo_mv: lo, hi_mv: lo + 10 * b[p + 4], at_mv: lo + 10 * b[p + 5],
-                         size_mv: 10 * b[p + 6], trend_mv: 10 * i8(b[p + 7]), phase: ph < PDSPEC_TOGGLE_PHASES.length ? PDSPEC_TOGGLE_PHASES[ph] : ph,
-                         fine: !!(b[p + 1] & 1), zoomed: !!(b[p + 1] & 2), revisited: !!(b[p + 1] & 4), looks: b[p + 8] & 15, seen: b[p + 8] >> 4 });
+      out.toggles.push({ apdo: b[p] & 15, avs: !!(b[p + 1] & 8), lo_mv: lo, hi_mv: b[p + 4] | b[p + 5] << 8, at_mv: b[p + 6] | b[p + 7] << 8,
+                         size_mv: 10 * b[p + 8], trend_mv: 10 * i8(b[p + 9]), phase: ph < PDSPEC_TOGGLE_PHASES.length ? PDSPEC_TOGGLE_PHASES[ph] : ph,
+                         fine: !!(b[p + 1] & 1), zoomed: !!(b[p + 1] & 2), revisited: !!(b[p + 1] & 4), looks: b[p + 10] & 15, seen: b[p + 10] >> 4 });
     }
     for (var j = 0; j < ns; j++, p += 7)
       out.updown.push({ apdo: b[p] & 15, avs: !!(b[p] & 16), lo_mv: b[p + 1] | b[p + 2] << 8, hi_mv: b[p + 3] | b[p + 4] << 8,

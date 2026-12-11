@@ -229,11 +229,11 @@ private:
 // The probe lists on the wire (the version 7 record's lists section, rec::kFlagLists, and the result blob's tail after the provenance):
 // the toggle map and P55's up/down spans, each capped (kMaxToggles a run, kMaxPerApdo an APDO) with the count past the caps.
 // len u8 (the bytes after it) | nt u4 | ns u4 << 4 | toggles dropped u8 | spans dropped u8 |
-// nt x toggle (9 B): pos u4 | phase u3 << 4 | flags u8 (kTg*) | lo_mv u16 | (hi - lo) u8, (at - lo) u8 in 10 mV | size u8 in 10 mV |
-//                    trend i8 in 10 mV | looks u4 | seen u4 << 4  (each field saturates)
+// nt x toggle (11 B): pos u4 | phase u3 << 4 | flags u8 (kTg*) | lo_mv, hi_mv, at_mv u16 | size u8 in 10 mV | trend i8 in 10 mV |
+//                     looks u4 | seen u4 << 4  (size, trend and the counts saturate)
 // ns x span (7 B):   pos u4 | avs u1 << 4 | lo_mv u16 | hi_mv u16 | worst i8 in 10 mV (down minus up) | n u8
 // A reader takes the entries the counts give and skips the rest of len (a newer writer's fields).
-inline constexpr std::size_t kPlHead = 4, kPlToggle = 9, kPlSpan = 7;
+inline constexpr std::size_t kPlHead = 4, kPlToggle = 11, kPlSpan = 7;
 inline constexpr std::size_t kMaxPlBytes = kPlHead + kMaxToggles * (kPlToggle + kPlSpan);
 static_assert(kMaxPlBytes - 1 <= 0xFF && kMaxToggles <= 15, "len is a u8, the counts nibbles");
 struct ProbeLists {
@@ -264,10 +264,12 @@ struct ProbeLists {
                 case 1: return x.flags;
                 case 2: return static_cast<std::uint8_t>(x.lo_mv & 0xFF);
                 case 3: return static_cast<std::uint8_t>(x.lo_mv >> 8);
-                case 4: return sat_u8((x.hi_mv - x.lo_mv + 5) / 10);
-                case 5: return sat_u8((x.at_mv - x.lo_mv + 5) / 10);
-                case 6: return sat_u8((x.size_mv + 5) / 10);
-                case 7: return sat_i8(x.trend_mv / 10);
+                case 4: return static_cast<std::uint8_t>(x.hi_mv & 0xFF);
+                case 5: return static_cast<std::uint8_t>(x.hi_mv >> 8);
+                case 6: return static_cast<std::uint8_t>(x.at_mv & 0xFF);
+                case 7: return static_cast<std::uint8_t>(x.at_mv >> 8);
+                case 8: return sat_u8((x.size_mv + 5) / 10);
+                case 9: return sat_i8(x.trend_mv / 10);
                 default: return static_cast<std::uint8_t>(nib(x.looks) | nib(x.seen) << 4);
             }
         }

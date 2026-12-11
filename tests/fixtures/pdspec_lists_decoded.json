@@ -3,7 +3,7 @@
    "fine": true, "zoomed": false, "revisited": true, "looks": 3, "seen": 2},
   {"apdo": 5, "avs": false, "lo_mv": 16040, "hi_mv": 16040, "at_mv": 16040, "size_mv": 90, "trend_mv": -20, "phase": "stuck high",
    "fine": false, "zoomed": false, "revisited": true, "looks": 1, "seen": 1},
-  {"apdo": 6, "avs": true, "lo_mv": 9000, "hi_mv": 11550, "at_mv": 9500, "size_mv": 2550, "trend_mv": -1270, "phase": "quiet",
+  {"apdo": 6, "avs": true, "lo_mv": 9000, "hi_mv": 12000, "at_mv": 9500, "size_mv": 2550, "trend_mv": -1270, "phase": "quiet",
    "fine": false, "zoomed": true, "revisited": false, "looks": 15, "seen": 15}],
  "toggles_more": 2,
  "updown": [
