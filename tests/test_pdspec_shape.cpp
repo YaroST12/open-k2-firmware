@@ -135,53 +135,123 @@ void step_avs() {
     CHECK_EQ(s.flat_run(), 1u);
 }
 
+// RangeTrack as the engine feeds it (judge_level): each steady level of an upward pass, requested from the last request, with the level
+// before it known (the window's start, or a steady level); an unsteady level is not fed and leaves the level before the next unknown.
+struct RangeRig {
+    RangeTrack r;
+    std::int32_t req = 0, mv = 0;
+    bool known = true;
+    void start(std::int32_t lo, std::int32_t at_mv) { r.start(lo); req = lo; mv = at_mv; known = true; }
+    void level(std::int32_t to, std::int32_t settled, bool steady = true) {
+        if (steady) r.level(req, to, settled, known, mv);
+        req = to;
+        mv = settled;
+        known = steady;
+    }
+};
+
 // A clean upward pass: the whole window.
 void range_clean() {
-    RangeTrack r;
-    r.start(3300);
-    for (std::int32_t v = 3400; v <= 11000; v += 100) r.add(v - 100, v, 100);
-    CHECK_COND(r.seen());
-    CHECK_EQ(r.eff_lo(), 3300);
-    CHECK_EQ(r.eff_hi(), 11000);
-    CHECK_COND(!r.plateau() && !r.fold());
+    RangeRig g;
+    g.start(3300, 3300);
+    for (std::int32_t v = 3400; v <= 11000; v += 100) g.level(v, v);
+    CHECK_COND(g.r.seen());
+    CHECK_EQ(g.r.eff_lo(), 3300);
+    CHECK_EQ(g.r.eff_hi(), 11000);
+    CHECK_COND(!g.r.plateau() && !g.r.fold());
 }
 
 // A plateau at the top: the output stops at 20.90 V, every later move under a quarter of its request.
 void range_plateau() {
-    RangeTrack r;
-    r.start(5000);
-    for (std::int32_t v = 5100; v <= 20900; v += 100) r.add(v - 100, v, 100);
-    r.add(20900, 21000, 3);
-    CHECK_EQ(r.eff_hi(), 20900);
-    CHECK_COND(!r.plateau());   // one flat move at the very top: within one step, no plateau
-    r.start(5000);
-    for (std::int32_t v = 5020; v <= 20800; v += 20) r.add(v - 20, v, 20);
-    for (std::int32_t v = 20820; v <= 21000; v += 20) r.add(v - 20, v, 2);
-    CHECK_EQ(r.eff_hi(), 20800);
-    CHECK_COND(r.plateau() && !r.fold());
+    RangeRig g;
+    g.start(5000, 5000);
+    for (std::int32_t v = 5100; v <= 20900; v += 100) g.level(v, v);
+    g.level(21000, 20903);
+    CHECK_EQ(g.r.eff_hi(), 20900);
+    CHECK_COND(!g.r.plateau());   // one flat move at the very top: within one step, no plateau
+    g.start(5000, 5000);
+    for (std::int32_t v = 5020; v <= 20800; v += 20) g.level(v, v);
+    for (std::int32_t v = 20820, at = 20802; v <= 21000; v += 20, at += 2) g.level(v, at);
+    CHECK_EQ(g.r.eff_hi(), 20800);
+    CHECK_COND(g.r.plateau() && !g.r.fold());
+    // ... an unsteady level on the plateau changes nothing: the plateau is still a plateau.
+    g.start(5000, 5000);
+    for (std::int32_t v = 5020; v <= 20800; v += 20) g.level(v, v);
+    g.level(20820, 20900, false);
+    for (std::int32_t v = 20840; v <= 21000; v += 20) g.level(v, 20801);
+    CHECK_EQ(g.r.eff_hi(), 20800);
+    CHECK_COND(g.r.plateau() && !g.r.fold());
+    // ... and a plateau right behind an unsteady level: 19.5 V steady, 20.0 V unsteady, then 20.5 and 21.0 V both land at 20.0 V. The
+    // bridged 500 mV count in full (the 1000 mV move from 19.5 V is not a quarter of 1000 mV followed): the top stays 19.5 V.
+    g.start(5000, 5000);
+    for (std::int32_t v = 5500; v <= 19500; v += 500) g.level(v, v);
+    g.level(20000, 20000, false);
+    g.level(20500, 20000);
+    g.level(21000, 20000);
+    CHECK_EQ(g.r.eff_hi(), 19500);
+    CHECK_COND(g.r.plateau() && !g.r.fold());
 }
 
 // A fold: at 20.0 V the output falls to 19.4 V and stays (the FH22 shape).
 void range_fold() {
-    RangeTrack r;
-    r.start(5000);
-    for (std::int32_t v = 5020; v <= 19980; v += 20) r.add(v - 20, v, 20);
-    r.add(19980, 20000, -560);
-    r.add(20000, 20020, 0);
-    CHECK_EQ(r.eff_hi(), 19980);
-    CHECK_COND(r.fold() && !r.plateau());
+    RangeRig g;
+    g.start(5000, 5000);
+    for (std::int32_t v = 5020; v <= 19980; v += 20) g.level(v, v);
+    g.level(20000, 19420);
+    g.level(20020, 19420);
+    CHECK_EQ(g.r.eff_hi(), 19980);
+    CHECK_COND(g.r.fold() && !g.r.plateau());
 }
 
 // A floor: the output does not go under 3.6 V although the window starts at 3.3 V.
 void range_floor() {
-    RangeTrack r;
-    r.start(3300);
-    r.add(3300, 3400, 0);
-    r.add(3400, 3500, 0);
-    r.add(3500, 3600, 0);
-    for (std::int32_t v = 3700; v <= 11000; v += 100) r.add(v - 100, v, 100);
-    CHECK_EQ(r.eff_lo(), 3600);
-    CHECK_EQ(r.eff_hi(), 11000);
+    RangeRig g;
+    g.start(3300, 3600);
+    g.level(3400, 3600);
+    g.level(3500, 3600);
+    g.level(3600, 3600);
+    for (std::int32_t v = 3700; v <= 11000; v += 100) g.level(v, v);
+    CHECK_EQ(g.r.eff_lo(), 3600);
+    CHECK_EQ(g.r.eff_hi(), 11000);
+}
+
+// The UGREEN 65W, APDO 5 500 mV pass (hardware 2026-12-11, runs/shape-fix2/up500-apdo5): 10.0 -> 10.5 V lands at 10.49 V and steps to
+// 10.59 V ~35 ms later (unsteady: not fed), 11.0 V lands at 10.99 V. The top is 11.0 V: the level after the unsteady one is judged from
+// 10.0 V over the 1.0 V between the requests. Was "eff 5.0-10.0 V (plateau)".
+void range_unsteady_bridged() {
+    RangeRig g;
+    g.start(5000, 5000);
+    for (std::int32_t v = 5500; v <= 10000; v += 500) g.level(v, v - 7);
+    g.level(10500, 10592, false);
+    g.level(11000, 10994);
+    CHECK_EQ(g.r.eff_lo(), 5000);
+    CHECK_EQ(g.r.eff_hi(), 11000);
+    CHECK_COND(!g.r.plateau() && !g.r.fold());
+    // Two unsteady levels in a row, then a steady top: bridged over both.
+    g.start(5000, 5000);
+    for (std::int32_t v = 5500; v <= 9500; v += 500) g.level(v, v);
+    g.level(10000, 10100, false);
+    g.level(10500, 10592, false);
+    g.level(11000, 10994);
+    CHECK_EQ(g.r.eff_hi(), 11000);
+}
+
+// A high landing followed by a normal level never ends the range: up across 10.03 V lands +90 mV and holds (steady), the next request
+// lands on itself. 500 mV: 10.59 then 10.99 V (rose 400 mV of 500); 100 mV with the window's top right after: 10.19 then 10.20 V (rose
+// 10 mV of 100, but on its request).
+void range_high_landing() {
+    RangeRig g;
+    g.start(5000, 5000);
+    for (std::int32_t v = 5500; v <= 10000; v += 500) g.level(v, v);
+    g.level(10500, 10592);
+    g.level(11000, 10994);
+    CHECK_EQ(g.r.eff_hi(), 11000);
+    g.start(9500, 9500);
+    for (std::int32_t v = 9600; v <= 10000; v += 100) g.level(v, v);
+    g.level(10100, 10190);
+    g.level(10200, 10200);
+    CHECK_EQ(g.r.eff_hi(), 10200);
+    CHECK_COND(!g.r.plateau() && !g.r.fold());
 }
 
 // StepBase as the engine drives it (judge_level): each level of a 100 mV PPS pass, steady (judged from the base, a fail sets the skip)
@@ -311,6 +381,8 @@ int main() {
     range_plateau();
     range_fold();
     range_floor();
+    range_unsteady_bridged();
+    range_high_landing();
     rdy_early();
     step_base_unsteady_bridged();
     step_base_two_unsteady();
