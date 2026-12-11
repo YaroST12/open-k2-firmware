@@ -136,6 +136,8 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- **Flaky: `test_k2_web_relay` sigterm test** (2026-12-11, full gate on 78d75883, `runs/2026-12-11-gate-twopart-main2.log`): the relay exited -2 (killed by SIGINT) instead of 0 after a SIGTERM; 5 of 5 lone reruns pass. Something in the parallel test run signals it, or the SIGTERM lands before the handler is set. Not fixed.
+
 - **PD Spec matrix shows an unverified check as fail** (2026-12-11, `runs/2026-12-11-speckeys-hw/share1-link.json`): P70 `pps_settle` is `unverified` (inferred limit, no score) but its APDO 5 matrix cell reads `fail`. The matrix should carry the check's unverified state (a fourth mark, or pass/fail only for judged checks). Not fixed.
 
 - **PD Spec caps words: the page and `tools/k2_qr.py` disagree on bytes no run makes** (2026-12-11, found by `k2/two-part-link`): a
