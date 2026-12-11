@@ -92,7 +92,7 @@ frames over HTTP; `?relay` in the page URL selects it. `tools/web_qa_real.mjs` s
 Charger library list / card / idle / rename, results: the charger-test page and the card's results with its PD Spec
 report, Settings) and writes a screenshot per check and `verdict.json`:
 
-    python3 tools/k2_stream.py record --out runs/<run>/stream --kinds log,run   # first: it needs the lock for a moment to start
+    python3 tools/k2_stream.py record --out runs/<run>/stream --kinds log,trace,run   # first: it needs the lock for a moment to start
     node tools/web_qa_real.mjs --runs runs/<run>/web --idle 60
 
 The rename check renames the open card through the relay's `/relay/cmd` (k2_remote cannot run while the relay holds the
