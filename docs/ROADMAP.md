@@ -136,6 +136,8 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- **PD Stress builds: PD Spec takes the sweep buffer under a finished PD Stress result** (2026-12-11, found by `k2/spec-probes`): in `K2_PDSTRESS` builds, `PdSpecSession::start_run` can claim the charger test's deep-sweep store while a finished PD Stress result still points into it (PD Stress yields to PD Spec, not the reverse). Fix: a public drop of PD Stress's finished result, called from `start_run`. Default builds are not affected. Not fixed.
+
 - ~~**PD Spec P35 / P65 fail falsely on the UGREEN 65W**~~ (2026-12-11, `runs/2026-12-11-analysis-hw/run1`, mechanism in
   CHARGER_QUIRKS `pps-100mv-toggle-near-8v`). (a) P35: a request onto 8.0 V from above toggles (unsteady), 7.9 V lands +100 mV high
   unjudged, and the correct 7.8 V failed as a 200 mV move (`APDO 5 100 mV down to 7.8 V`, 0.202 V). Now a move past an unsteady level is
