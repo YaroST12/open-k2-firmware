@@ -118,6 +118,10 @@ struct Sim final : Env {
     // next Request (UGREEN 65W, 8.0 and 14.0 V: +100 mV, whatever PDO the K2 came from).
     std::array<int, 2> cross_at{};
     int cross_off_mv = 0;
+    // ... and one that goes up across an up_at level (from under it to it or above) lands up_off_mv high until the next Request
+    // (UGREEN 65W APDO 6, 10.03 and 16.03 V: about +90 mV; runs/2026-12-11-analysis-hw upmap-apdo6).
+    std::array<int, 2> up_at{};
+    int up_off_mv = 0;
     int reset_lo_mv = 0, reset_hi_mv = 0, reset_n = 0, entry_max_mv = 0;
     bool reset_entry = false;   // the reset_n resets answer a programmable request from a fixed contract (an entry), not the band
     std::uint32_t reset_at = 0;
@@ -270,6 +274,8 @@ struct Sim final : Env {
             if (p && backlash_mv && level(want) != int(s.mv)) vt += level(want) < int(s.mv) ? backlash_mv : -backlash_mv;
             for (const int b : cross_at)
                 if (p && cross_off_mv && b && int(s.mv) >= b && level(want) < b) vt += cross_off_mv;
+            for (const int b : up_at)
+                if (p && up_off_mv && b && int(s.mv) < b && level(want) >= b) vt += up_off_mv;
             tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
@@ -3392,6 +3398,54 @@ void updown_crossing_fails_backlash_every_phase() {
     CHECK_EQ(runs, 18);
 }
 
+// The whole UGREEN 65W map (runs/2026-12-11-analysis-hw, runs/2026-12-11-pps14v): down across 8.0 V or 14.0 V lands +100 mV high, up
+// across 10.03 V or 16.03 V lands +90 mV high, each until the next Request. P55 fails both kinds, and its spans say which leg was high:
+// just under 8.0 / 14.0 V the down leg (worst > 0), just over 10.03 / 16.03 V the up leg (worst < 0), at the measured size.
+void updown_both_directions_name_the_high_leg() {
+    int runs = 0;
+    for (const int lo : {3300, 3600, 4200})
+        for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20, kOptPhone}) {
+            Sim m;
+            m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(lo, 11000), pps(lo, 21000), avs(9000, 20000)});
+            m.noise_mv = 5;
+            m.cross_at = {8000, 14000};
+            m.cross_off_mv = 100;
+            m.up_at = {10030, 16030};
+            m.up_off_mv = 90;
+            Engine e(m);
+            CHECK_COND(e.start(0, kFamProgOnly, opts) == StartResult::Ok);
+            drive(m, e);
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == Stop::Done);
+            ++runs;
+            const Agg& b = e.agg(Check::PpsBacklash);
+            const bool fail = verdict(e, Check::PpsBacklash) == Verdict::Fail;
+            // [down high under 8.0 V, under 14.0 V, up high over 10.03 V, over 16.03 V]
+            std::array<int, 4> hit{};
+            bool off = false;   // a span away from the four boundaries
+            for (const UdSpan& u : e.spans()) {
+                const int w = u.worst_mv;
+                if (u.pos == 7) continue;   // the AVS window's own limit (200 mV) holds both
+                const bool down = w >= 85 && w <= 115, up = w <= -75 && w >= -105;
+                if (down && u.lo_mv <= 7900 && u.hi_mv >= 7800 && u.hi_mv < 8000) hit[0] = w;
+                else if (down && u.pos == 6 && u.lo_mv <= 13900 && u.hi_mv >= 13800 && u.hi_mv < 14000) hit[1] = w;
+                else if (up && u.lo_mv >= 10030 && u.lo_mv <= 10200) hit[2] = w;
+                else if (up && u.pos == 6 && u.lo_mv >= 16030 && u.lo_mv <= 16200) hit[3] = w;
+                else off = true;
+            }
+            const bool all = fail && hit[0] && hit[1] && hit[2] && hit[3] && !off;
+            CHECK_COND(all);
+            if (!all || std::getenv("K2_UPDOWN")) {
+                std::printf("  four boundaries lo %d opts %u: P55 %s worst %d n %u fails %u, %zu spans (+%u dropped)\n", lo, unsigned(opts),
+                            verdict_name(verdict(e, Check::PpsBacklash)), int(b.worst), unsigned(b.n), unsigned(b.fails), e.spans().size(),
+                            unsigned(e.spans_dropped()));
+                for (const UdSpan& u : e.spans())
+                    std::printf("    APDO %u %u-%u mV: %+d mV over %u\n", unsigned(u.pos), unsigned(u.lo_mv), unsigned(u.hi_mv), int(u.worst_mv), unsigned(u.n));
+            }
+        }
+    CHECK_EQ(runs, 9);
+}
+
 // A source that Hard Resets on requests in 7.0-7.1 V: once, the pass resumes from its next step and the family ends Done with every
 // probe; three times (each resume skips the level that reset, the next one in the band resets again), the third stops the family.
 void probes_resume_after_a_reset() {
@@ -3501,6 +3555,7 @@ int main() {
     probes_no_buffer_refused();
     probes_entry_resets();
     updown_crossing_fails_backlash_every_phase();
+    updown_both_directions_name_the_high_leg();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
     slow_toggle_reach();

@@ -220,7 +220,7 @@ var K2Report = (function () {
     if (pl.toggles_more) rows.push(["Toggles", esc("+" + pl.toggles_more + " more")]);
     pl.updown.forEach(function (x) {
       rows.push(["APDO " + x.apdo + " " + v(x.lo_mv) + "-" + v(x.hi_mv) + " V",
-                 esc("down " + (x.worst_mv > 0 ? "+" : "") + x.worst_mv + " mV off up, " + units(x.n, "level"))]);
+                 esc((x.worst_mv < 0 ? "up" : "down") + " leg " + Math.abs(x.worst_mv) + " mV high, " + units(x.n, "level"))]);
     });
     if (pl.updown_more) rows.push(["Up/down", esc("+" + pl.updown_more + " more")]);
     return sec("Toggles and up/down", units(pl.toggles.length + pl.toggles_more, "toggle") + ", " + units(pl.updown.length + pl.updown_more, "span"), kv(rows));

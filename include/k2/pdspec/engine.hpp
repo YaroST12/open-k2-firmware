@@ -54,13 +54,15 @@ inline constexpr std::size_t kPoolBytes = pool_need(kMaxNodes - 1, 0, true);
 
 // The toggle map and P55's up/down compare (RAM the main loop's stack would otherwise lose): lent like the record pool, from the same
 // buffer's bytes past kPoolBytes (Env::probe_pool). kUdLevels: per request on a 100 mV grid from the pass's lowest one, the up leg's
-// residual less the pass's first, in 10 mV units (a nibble, -7..+7; 8 = none); 224 cover a 22.3 V window (EPR AVS from 15 V to 36 V).
+// residual less the pass's first, in 5 bits (+-15 units of 10 mV, AVS 20 mV: a +90 mV high up leg is kept whole; 0 = none, value + 16);
+// 224 cover a 22.3 V window (EPR AVS from 15 V to 36 V). One byte past the cells: a cell is read as the 16 bits it starts in.
 inline constexpr std::size_t kUdLevels = 224;
+inline constexpr unsigned kUdBits = 5;
 struct ProbeState {
     ToggleDetector det{};
     ToggleMap tmap{};
     SpanList spans{};
-    std::array<std::uint8_t, kUdLevels / 2> ud{};
+    std::array<std::uint8_t, (kUdLevels * kUdBits + 7) / 8 + 1> ud{};
 };
 inline constexpr std::size_t kProbeBytes = sizeof(ProbeState);
 static_assert(alignof(ProbeState) <= 4, "lent from an int16_t buffer aligned to 4");

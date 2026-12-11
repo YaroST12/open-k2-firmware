@@ -312,7 +312,7 @@ test("PD Spec: the probe lists render with their overflow counts", () => {
     assert.match(html, /5 toggles, 3 spans/);
     assert.match(html, /APDO 5 7\.98-8\.02 V/);
     assert.match(html, /toggling, 40 mV at 8\.00 V, off in 2 of 3 looks/);
-    assert.match(html, /down -90 mV off up, 1 level</);
+    assert.match(html, /up leg 90 mV high, 1 level</);
     assert.match(html, /\+2 more/);
     assert.match(html, /\+1 more/);
   }

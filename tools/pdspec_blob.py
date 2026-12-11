@@ -1310,9 +1310,10 @@ def probe_lines(pl):
         if pl["toggles_more"]:
             out.append(f"  +{pl['toggles_more']} more")
     if pl["updown"] or pl["updown_more"]:
-        out.append("up/down (down leg against up leg):")
+        out.append("up/down (the leg that landed high):")
         for x in pl["updown"]:
-            out.append(f"  APDO {x['apdo']} {v(x['lo_mv'])}-{v(x['hi_mv'])} V: down {x['worst_mv']:+d} mV off up, {x['n']} level" + ("" if x["n"] == 1 else "s"))
+            leg = "up" if x["worst_mv"] < 0 else "down"
+            out.append(f"  APDO {x['apdo']} {v(x['lo_mv'])}-{v(x['hi_mv'])} V: {leg} leg {abs(x['worst_mv'])} mV high, {x['n']} level" + ("" if x["n"] == 1 else "s"))
         if pl["updown_more"]:
             out.append(f"  +{pl['updown_more']} more")
     return out

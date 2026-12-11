@@ -360,7 +360,7 @@ in the version 7 record (flags bit 2, between the cells and the matrix: `docs/QR
 the provenance (length-gated: older readers stop at the provenance). 4 B, then 11 B a window and 7 B a span (148 B at most). The web
 report lists them after the matrix with `+N more`; `tools/pdspec_blob.py` (`k2_remote pd-spec`, `pd_spec.py`) prints them under the
 checks. A record too long for its buffer drops the lists first (the blob keeps them). The detector, the map, the spans and the up/down
-levels (`ProbeState`, 460 B) are lent from the charger test's deep-sweep buffer past the record pool, so they cost no `.bss`; without it
+levels (`ProbeState`, 492 B) are lent from the charger test's deep-sweep buffer past the record pool, so they cost no `.bss`; without it
 (a charger test holds it) a run is refused as busy.
 
 **Probes** (`Engine` "probes"; one Request each, read at poll pace from the PS_RDY, never part of a pass record or the monotonic chain).
@@ -376,10 +376,12 @@ levels (`ProbeState`, 460 B) are lent from the charger test's deep-sweep buffer 
   centre reached from one programming step above, then one below, five times each (20 mV PPS, 100 mV AVS); the value is max - min of
   the ten levels read (each the mean of the last 120 ms PPS / 150 ms AVS). Limit two programming steps, inferred.
 - **Up/down** (P55 / A55 / E55 too, no extra moves): every pass (not the slams) keeps, on its way up, the residual (level - request)
-  of each request on a 100 mV grid from its minimum (4 bits, 10 mV units, relative to its first level: `Engine::updown`); on the way
-  down the same request's residual is compared with it. Each pair is a measurement (|down - up|, the same limit); requests over the
-  limit join spans per APDO (`[PDSPEC] up/down APDO <n> <lo>-<hi> mV: down <+d> mV off up, <k> levels`; `Engine::spans()`, capped
-  like the toggle map). The UGREEN 65W: the first level under 8.0 V and 14.0 V on the way down, +100 mV.
+  of each request on a 100 mV grid from its minimum (5 bits, +-15 units of 10 mV PPS / 20 mV AVS, relative to its first level:
+  `Engine::updown`); on the way down the same request's residual is compared with it. Each pair is a measurement (|down - up|, the
+  same limit); requests over the limit join spans per APDO, one sign each, named by the leg that landed high (`[PDSPEC] up/down APDO
+  <n> <lo>-<hi> mV: <down|up> leg <d> mV high, <k> levels`; `Engine::spans()`, capped like the toggle map). The UGREEN 65W: the first
+  level under 8.0 V and 14.0 V on the way down lands +100 mV (down leg high), the first over 10.03 V and 16.03 V on the way up +90 mV
+  (up leg high); each lasts until the next Request.
 
 **Resume after a reset.** A Hard Reset in the programmable family (the source's, or the K2's own after a missing PS_RDY) no longer ends
 it on a host-powered K2: the level is noted (`[PDSPEC] reset at PDO <n> <mV>: resume <k>`), the K2 waits for 5 V and the settled list,

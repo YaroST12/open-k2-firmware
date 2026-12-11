@@ -770,7 +770,7 @@ void Engine::pass_begin(std::uint32_t now) {
     holds_pass_ = 0;
     resumes_ = 0;
     toggle_drain(true);
-    pb_->ud.fill(0x88);
+    pb_->ud.fill(0);   // every level: not reached on the way up
     ud_based_ = false;
     ud_lo_ = static_cast<std::uint16_t>(part_lo(p, part_));
     dir_ = 0;
@@ -1329,25 +1329,42 @@ void Engine::probe_refused(std::uint32_t now) {
 
 // P55's up/down compare over a pass (not the slams): the up leg keeps each 100 mV request's residual, the down leg compares its own
 // with it. The meter's gain error is the same both ways, so the difference is the source's alone.
+namespace {
+// P55's up-leg cells: kUdBits each, packed (ProbeState::ud), the value + 16; 0 = not reached.
+int ud_get(const ProbeState& p, std::size_t i) {
+    const std::size_t bit = i * kUdBits;
+    const unsigned w = p.ud[bit / 8] | unsigned(p.ud[bit / 8 + 1]) << 8;
+    return static_cast<int>(w >> (bit % 8) & 31u);
+}
+void ud_set(ProbeState& p, std::size_t i, int cell) {
+    const std::size_t bit = i * kUdBits;
+    const unsigned sh = bit % 8;
+    unsigned w = p.ud[bit / 8] | unsigned(p.ud[bit / 8 + 1]) << 8;
+    w = (w & ~(31u << sh)) | (static_cast<unsigned>(cell) & 31u) << sh;
+    p.ud[bit / 8] = static_cast<std::uint8_t>(w);
+    p.ud[bit / 8 + 1] = static_cast<std::uint8_t>(w >> 8);
+}
+}  // namespace
+
 void Engine::updown() {
     const Level& v = lv_;
     if (v.mv.cls >= kSlam) return;
     const std::int32_t off = v.mv.to_mv - ud_lo_;
     if (off < 0 || off % 100 != 0 || static_cast<std::size_t>(off / 100) >= kUdLevels) return;
     const std::size_t i = static_cast<std::size_t>(off / 100);
-    const int sh = (i & 1) ? 4 : 0;
     const std::int32_t res = v.final_mv - v.mv.to_mv;
-    std::uint8_t& cell = pb_->ud[i / 2];
+    const std::int32_t unit = v.mv.avs ? 20 : 10;
     if (v.up) {
         if (!ud_based_) { ud_base_ = static_cast<std::int16_t>(res); ud_based_ = true; }
-        std::int32_t q = (res - ud_base_ + (res >= ud_base_ ? 5 : -5)) / 10;
-        q = q < -7 ? -7 : q > 7 ? 7 : q;
-        cell = static_cast<std::uint8_t>((cell & ~(0xF << sh)) | ((q & 0xF) << sh));
+        const std::int32_t d = res - ud_base_;
+        std::int32_t q = (d + (d >= 0 ? unit / 2 : -unit / 2)) / unit;
+        q = q < -15 ? -15 : q > 15 ? 15 : q;
+        ud_set(*pb_, i, static_cast<int>(q) + 16);
         return;
     }
-    const int nib = cell >> sh & 0xF;
-    if (nib == 8) return;   // not reached on the way up (a refused or unsteady level, a setup move)
-    const std::int32_t up = ud_base_ + (nib >= 8 ? nib - 16 : nib) * 10;
+    const int cell = ud_get(*pb_, i);
+    if (cell == 0) return;   // not reached on the way up (a refused or unsteady level, a setup move)
+    const std::int32_t up = ud_base_ + (cell - 16) * unit;
     const std::int32_t diff = res - up, lim = backlash_limit_mv(v.mv.avs);
     meas(v.mv.avs ? Check::AvsBacklash : Check::PpsBacklash, {diff < 0 ? -diff : diff, 0, 0, lim, v.a, v.b});
     if (diff > lim || diff < -lim) {

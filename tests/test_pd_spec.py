@@ -625,7 +625,7 @@ class RecordV7(unittest.TestCase):
         self.assertEqual(d["probe_lists"], want)
         self.assertIn("  APDO 5 7.98-8.02 V at 8.00 V: 40 mV, trend -20 mV, toggling, off in 2 of 3 looks", d["text"].splitlines())
         self.assertIn("  +2 more", d["text"].splitlines())
-        self.assertIn("  APDO 6 13.90-13.90 V: down -90 mV off up, 1 level", d["text"].splitlines())
+        self.assertIn("  APDO 6 13.90-13.90 V: up leg 90 mV high, 1 level", d["text"].splitlines())
         for n in range(len(rec)):   # every cut, inside the lists too
             with self.assertRaises(ValueError):
                 pb.decode_tool_record(rec[:n])
@@ -634,7 +634,7 @@ class RecordV7(unittest.TestCase):
         r = pb.decode_blob(blob + lists)
         self.assertEqual(r["probe_lists"], want)
         self.assertEqual(r["fw"], pb.decode_blob(blob)["fw"])
-        self.assertIn("up/down (down leg against up leg):", pb.render_text(r).splitlines())
+        self.assertIn("up/down (the leg that landed high):", pb.render_text(r).splitlines())
 
     def test_v7_refuses_a_cut_record(self):
         rec = bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip())
