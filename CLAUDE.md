@@ -24,7 +24,7 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 - Once free: flash gated builds (`python3 tools/k2_flasher.py flash --auto-dfu build/open_k2.k2`) and run k2_remote without asking.
 - Ask the user first before a factory wipe, a store erase or an inline Hard Reset: the K2 may sit inline with someone's device, and saved cards are the user's data.
 - The flasher always keeps its backup (no `--no-backup`): it is the only way back to the stock firmware and the calibration.
-- Before any hardware run, start `python3 tools/k2_stream.py record --out <run dir>/stream --kinds log,run` (moves to the background). The RAM log keeps ~100 lines and the flash ring has no decoder, so an unrecorded run cannot be debugged later.
+- Before any hardware run, start `python3 tools/k2_stream.py record --out <run dir>/stream --kinds log,trace,run` (moves to the background). The RAM log keeps ~100 lines and the flash ring has no decoder, so an unrecorded run cannot be debugged later.
 - Run outputs go to the main checkout's `runs/` by absolute path: worktrees are removed after merge.
 
 ## Gates and git
