@@ -170,8 +170,8 @@ inline constexpr std::size_t kToolWireV5 = kToolMoreAt + kToolCellBytes * (kTool
 // Version 4 = version 3 with the trailer byte 4 and the run's provenance record (provenance.hpp, kToolProv bytes) after the long counts;
 // version 6 is the same over version 5. A writer makes version 5 (to_wire, wire_from_aggs), put_prov 6.
 inline constexpr std::size_t kToolProv = 30;
-// The longest record of any version: a buffer holds this. Versions 1-6 are frozen; a version 7 record is written to fit it (rec::write
-// returns 0 past it), so the bound no longer grows with the checks.
+// The longest record of versions 1-6 (frozen): a buffer for those holds this. A version 7 record has its own bound (kToolRecBytes);
+// rec::write returns 0 past the buffer it is given.
 inline constexpr std::size_t kToolWireBytes = kToolWireV5 + 2 * kToolExtMax + kToolProv;
 static_assert(kToolWireBytes == 688, "the frozen bound of the stored section");
 // A version 7 record's bound on the card (report_card_store.hpp kMaxSpecStore): written straight into the store's staging buffer

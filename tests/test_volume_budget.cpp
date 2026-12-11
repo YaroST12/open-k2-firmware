@@ -138,11 +138,23 @@ bool fill_rc_runs(fs::Fs& f) {
     rc::Store s(f, card_work);
     constexpr std::size_t kRun = pdspec::kMaxBlob + pdspec::kChangeBytes + pdspec::kFpBytes + pdspec::kProvBytes;
     static_assert(kRun <= rc::kMaxRunBytes && kRun > fs::kBlockSize, "the worst run takes two data blocks");
-    std::array<pdspec::Agg, pdspec::kChecks> agg{};
-    specsec::ToolResult r;
-    specsec::fill_from_aggs(r, agg, specsec::End::Done, 0, false);
-    specsec::ToolWire w{};
-    const std::size_t wn = specsec::to_wire(r, w);
+    // The densest section a run writes: version 7, every check measured at two-byte widths, an 11-PDO matrix (973 B with its provenance, of the 1 KB bound;
+    // past 632 B a section takes a packed file of its own either way).
+    pdspec::Matrix mx;
+    for (std::size_t k = 0; k < pdspec::kCols; ++k) mx.kinds |= std::uint32_t(k < 4 ? pdspec::kColKindFix : k < 7 ? pdspec::kColKindPps : pdspec::kColKindAvs) << (2 * k);
+    for (std::size_t id = 0; id < pdspec::kChecks; ++id)
+        for (std::uint8_t pos = 1; pos <= pdspec::kCols; ++pos) mx.add(pdspec::Check(id), pos, pos % 3 == 0);
+    specsec::rec::Head h;
+    h.end = specsec::End::Done; h.families = pdspec::kFamAll;
+    const auto cell = [](const void*, std::size_t id) {
+        specsec::Cell c = specsec::make_cell(pdspec::Verdict::Fail, pdspec::Skip::None, 200, std::int16_t(8000 + id));
+        c.lo = -8000; c.hi = 8000; c.n = 8000; c.a = 0x15; c.b = 0x33;
+        return c;
+    };
+    const auto fails = [](const void*, std::size_t) { return std::uint16_t(300); };
+    std::array<std::uint8_t, rc::kMaxSpecStore> w{};
+    const std::size_t wn = specsec::rec::write(h, cell, fails, nullptr, &mx, std::span<const std::uint8_t>(std::array<std::uint8_t, specsec::rec::kProv>{}), w);
+    if (wn <= specsec::kToolWireBytes) return false;
     const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) { std::memset(out.data(), std::uint8_t(off ^ *static_cast<unsigned*>(c)), out.size()); };
     for (unsigned k = 0; k < 2; ++k)
         for (unsigned i = 1; i <= rc::kMaxSpecCards; ++i) {
@@ -225,7 +237,7 @@ const Row kRows[] = {
     {"/twin (12 x 129 B)", fill_twin, 4},
     {"/emk (140 x 98 B, packed)", fill_emk, 14},
     {"/rc (64 cards, packed, each with its list sidecar)", fill_rc, 19},
-    {"/rc PD Spec runs (4 x 2826 B + 1 in flight, 8 sections)", fill_rc_runs, 17},
+    {"/rc PD Spec runs (4 x 2826 B + 1 in flight, 8 dense sections)", fill_rc_runs, 19},
     {"/jr (largest plan)", fill_journal, 7},
 };
 constexpr Row kEmkQuirks{"/emk (64 x 517 B, every quirk block full)", fill_emk_quirks, 34};
