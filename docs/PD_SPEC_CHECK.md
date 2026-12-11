@@ -79,7 +79,7 @@ compare of two runs marks the cells that differ.
 Every limit is a named figure of the USB PD R3.2 / R3.3 or USB Type-C specification, or a sum of named figures ("derived"), or a K2
 figure where the specification names none ("inferred"). Only rows tagged verified in the two spec references are used:
 `docs/PD_PPS_AVS_SPEC_REFERENCE.md` (PPS and AVS) and `docs/PD_TYPEC_BC12_SPEC_REFERENCE.md` (Type-C attach and detach). A check
-whose whole limit is inferred (`pps_settle` and the toggle and backlash probes; `inferred` in `kDefs`) is measured and reported but never judged: its verdict
+whose whole limit is inferred (`pps_settle`; `inferred` in `kDefs`) is measured and reported but never judged: its verdict
 reads **unverified**, with the value and the count over the inferred limit, and it adds nothing to the score. The exceptions are
 noise margins around a finding far larger than them, which are judged: the track margins, the stable limits and the pass shape
 (`*_track`, `*_stable`, `*_gain`, `*_step`, `*_range`, `*_rdy_early`; their limits are marked inferred below). The numbers live in
@@ -101,7 +101,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | T20 | `ps_rdy_time` | Accept to PS_RDY | tSrcTransReq: 325 ms SPR, 760 ms EPR |
 | T30 | `src_start` | Accept to VBUS starting to move | no earlier than tSrcTransition min (25 ms) |
 | T40, T50 | `rise_time`, `fall_time` | Accept to VBUS inside vSrcNew | tSrcTransition max + tSrcSettle: 310 ms SPR, 735 ms EPR (derived); a fall that outlasts the capture window is followed live |
-| T60 | `apdo_entry` | run by the PPS/AVS family: from a fixed 5 V contract straight to the APDO's middle and its top; value = fault bits (1 Reject or Wait, 2 PS_RDY late or missing, 4 level outside +-5 %, 8 the contract lost), filed under the APDO | a PDO change: Accept as `accept_time`, PS_RDY within tSrcTransReq (325 ms SPR), the level inside vPpsNew / vAvsNew, no reset |
+| T60 | `apdo_entry` | run by the PPS/AVS family: from a fixed 5 V contract straight to the APDO's middle and its top; value = fault bits (1 Reject or Wait, 2 PS_RDY late or missing, 4 level outside +-5 %, 8 the contract lost, 16 the level more than two programming steps off the one the same Request gives again), filed under the APDO | a PDO change: Accept as `accept_time`, PS_RDY within tSrcTransReq (325 ms SPR), the level inside vPpsNew / vAvsNew, no reset |
 | T70 | `apdo_handoff` | APDO to APDO with no 5 V between (PPS to PPS, PPS to AVS and back), middle to middle; the same fault bits, filed under the APDO asked for | as `apdo_entry` |
 | F10 | `accuracy` | the settled fixed level | inside vSrcNew (+-5 %) |
 | F20 | `overshoot` | the peak (up) or the dip (down) after the Accept | inside vSrcNew widened by vSrcValid (0.5 V) |
@@ -109,14 +109,14 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | F40 | `ps_rdy_early` | down-step: VBUS when PS_RDY arrives (the first sample at or after its edge, as F30) | at or under the new level's vSrcNew top (nominal + 5 %) |
 | P10, A10, E10 | `pps_accuracy`, `avs_accuracy`, `eavs_accuracy` | each settled level | inside vPpsNew (requested +-5 %) / vAvsNew (requested +-5 %) |
 | P20, A20, E20 | `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit and the ramp's end (the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
-| P25, A25, E25 | `pps_toggle`, `avs_toggle`, `eavs_toggle` | each measured level of a pass: its residual (mean - request) against the median residual of its 7 neighbours each side, and its spread (`include/k2/pdspec/toggle.hpp`); a hit is looked at again (see "Toggle map") | 30 mV either way, inferred: a level that toggles or sits stuck off its neighbours; meter drift moves the neighbours too and stays quiet |
+| P25, A25, E25 | `pps_toggle`, `avs_toggle`, `eavs_toggle` | each measured level of a pass: its residual (mean - request) against the median residual of its 7 neighbours each side, and its spread (`include/k2/pdspec/toggle.hpp`); a hit is looked at again (see "Toggle map") | 30 mV either way, inferred (a K2 figure, judged like `*_stable`, weight 3): a level that toggles or sits stuck off its neighbours; meter drift moves the neighbours too and stays quiet |
 | P30, A30, E30 | `pps_monotonic`, `avs_monotonic`, `eavs_monotonic` | each measured move whose level held still: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
 | P15, A15, E15 | `pps_gain`, `avs_gain`, `eavs_gain` | per pass of classes 0-2: a least-squares line of the settled level on the request over the pass's steady levels (at least 4 over 1 V); the gain error (0.01 %) and the line's offset at 0 V | gain within +-2 % and offset within +-150 mV, inferred (an INA226 gain error is about 0.1 %, its slow drift over a window about 20 mV). An AVS line at -20 % or +25 % (+-3 %) is named "units bug" (20 mV and 25 mV units mixed up) |
 | P35, A35, E35 | `pps_step`, `avs_step`, `eavs_step` | each compared move of a pass (classes 0-2; not the slams, not a pass's first landing): the settled level's change in the step's direction, in mV (the cell keeps whole mV: unit `mv1`). After an unsteady level the move is judged from the last steady level of the pass, against the request between the two (8.1 -> 8.0 V toggles, 7.9 V lands high: 8.1 -> 7.9 V asked 200 mV fails, not the correct 7.8 V); the bridge holds along one run of requests in one direction. The step after a failed one is not judged: its base level was off | fine steps: PPS 20 mV -8..40 mV (-8: monitor noise as `*_monotonic`; 40: one LSB of programming error past the step), AVS 100 mV 50..150 mV; coarse steps: PPS 100 / 500 mV the request +-50 mV (about 10x the meter noise; a 2 % gain error on 500 mV is 10 mV), AVS 500 / 1000 mV the request +-100 mV (coarser regulation); inferred; a step cut at the window's end takes its own size. Catches a source that lands a crossing high (a move down across 8.0 V landing +100 mV until the next request). The fine pass's effective resolution and flat runs are logged (see "Pass shape") |
 | P40, A40, E40 | `pps_track`, `avs_track`, `eavs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
 | P45, A45, E45 | `pps_range`, `avs_range`, `eavs_range` | per upward pass of classes 0-2 that is one sweep (not the three 20 mV windows): the effective top, the last request the output followed (moved by a quarter of its step or more past the last steady level and any bridged requests, or landed within that of its request) | at most one step (the pass's step) under the advertised maximum, inferred. Read as `adv 5.0-21.0 V, eff 5.0-20.9 V`; `adv` is the swept window, the APDO's range clipped to the K2's monitor ceiling and the host floor (a 48 V EPR AVS on a 36 V K2 reads `adv 15.0-36.0 V`); a short top is named a plateau (two or more moves under a quarter of the request after it) or a fold (the output fell by more than 50 mV after it; `*_track` fails that too) |
 | P50, A50, E50 | `pps_band`, `avs_band`, `eavs_band` | 100 / 500 mV PPS steps, all AVS steps, the slams: Accept to VBUS inside vPpsNew / vAvsNew | tPpsSrcTransSmall 25 ms for a step up to vPpsSmallStep (500 mV), tPpsSrcTransLarge 275 ms above; tAvsSrcTransSmall 50 ms up to vAvsSmallStep (1000 mV), tAvsSrcTransLarge 325 ms (SPR) above |
-| P55, A55, E55 | `pps_backlash`, `avs_backlash`, `eavs_backlash` | at two levels a third and two thirds into the window: the request reached from one programming step above and one below, five times each; max - min of the levels it gave | 40 mV PPS, 200 mV AVS (two programming steps), inferred |
+| P55, A55, E55 | `pps_backlash`, `avs_backlash`, `eavs_backlash` | every request both legs of a pass reach (100 mV grid): the level on the way down against the level on the way up; and at two levels a third and two thirds into the window, the request reached from one programming step above and one below, five times each: max - min of the levels it gave (see "Probes") | 40 mV PPS, 200 mV AVS (two programming steps), inferred (judged, weight 3) |
 | P60, A60, E60 | `pps_ps_rdy`, `avs_ps_rdy`, `eavs_ps_rdy` | Accept to PS_RDY on every measured move | the same small / large limit as the band (the source sends PS_RDY once the output is in vPpsNew / vAvsNew) + 2 ms on the wire: the K2 stamps PS_RDY once it is received, so the reading carries the PS_RDY frame (149 bits, 0.50 ms), the K2's turnaround (under 0.2 ms) and its GoodCRC (0.50 ms), 1.2 ms rounded up as for `accept_time` (derived, `kPsRdyWireOverheadMs`): 27 ms on a small PPS step, 277 ms on a large one. The band check keeps the bare limit (a meter sample, not a message) |
 | P65, A65, E65 | `pps_rdy_early`, `avs_rdy_early`, `eavs_rdy_early` | every measured move with a level: VBUS when PS_RDY arrives (the first capture sample at or after its edge: the bracket's favourable end, so a gap before PS_RDY never fails a source; UGREEN 65W 2026-12-11, `runs/shape-fix2/slams6`: APDO 6 slams send PS_RDY 56-96 ms into 5 -> 21 V with VBUS at 13.3-19.3 V, 74 ms into 21 -> 5 V at 9.9 V, band at 100-107 ms, samples 1-3 ms apart around PS_RDY: a real early PS_RDY, not a capture artefact) against the settled level, how far it still had to go in the move's direction | the request's vPpsNew / vAvsNew half width (5 %): the source sends PS_RDY once the output is in range. The programmable counterpart of F40, judged both ways and against the level the output took (its offset is `*_accuracy`'s finding), inferred |
 | P70 | `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
@@ -251,8 +251,8 @@ runs four passes, each from the window's minimum up to its maximum and back down
 | 3 | the slams: minimum to maximum and back (large steps) | the slams |
 
 The 20 mV zones of a default run (`plan.hpp` `fine_zones`, joined where they touch): 10 steps at the window's start, middle and top;
-the APDO's top 2 V; +-200 mV around 9, 12, 15 and 20 V. The Phone preset (`--phone`, the web and K2 start forms) runs 20 mV over
-6.6-11 V and 13.6-21 V only, where phones park. A 3.3-11 V APDO measures 508 moves by default (248 before the zones), 958 with
+the APDO's top 2 V; +-200 mV around 9, 12, 15 and 20 V. The Phone preset (`--phone`, the web start form; remote start flag bit 3) adds 20 mV
+over 6.6-11 V and 13.6-21 V, where phones park, to those zones (the top 2 V is where folds start). A 3.3-11 V APDO measures 508 moves by default (248 before the zones), 958 with
 `--pps-full`. An APDO whose minimum is under 5 V runs its passes from 5 V up first, then the same passes under 5 V, then the slams over
 the whole window: a source that misbehaves at the low end cannot cut the rest of the APDO short.
 
@@ -345,13 +345,13 @@ side, and its own spread; a level 30 mV or more off (inferred) is a hit. The nei
 mV at 5 V to -20 mV at 21 V), which a line fit does not; on the UGREEN 65W 20 mV map (`tests/fixtures/pdspec/pps_map_down.txt`) it
 finds exactly the 4 levels of the offline prototype: 7.98-8.02 V toggling, 16.04 V stuck 90 mV high. A run of levels is cut at a setup
 move, at the turn of a pass and at a resume, so a level is compared only with levels reached the same way. Hits within 100 mV (AVS
-200 mV) of each other join one window per APDO (at most 8 windows). After the window's passes:
+200 mV) of each other join one window per APDO (at most 4 windows an APDO and 8 a run; the rest are counted). After the window's passes:
 - a hit from a 100 / 500 mV PPS pass with no 20 mV level near it gets a zoom: 20 mV levels from 100 mV over it to 100 mV under it,
   from above, through the same detector (at most 2 per APDO; not with `--pps-full`);
 - every window is looked at again from above (five programming steps over it, then the level, read 3 s): spread over 30 mV is
   `toggling`, a level held 30 mV or more off its neighbours' trend `stuck high` / `stuck low`, else `quiet` (at most 4 per APDO).
 Each window is reported once, at its APDO's end, as a `[PDSPEC] toggle APDO <n> <lo>-<hi> mV at <level>: <size> mV, trend <t>,
-<phase>, <off> of <looks> looks` log line (`Engine::toggles()`; the record carries the checks' cells, not the list). A default run
+<phase>, <off> of <looks> looks` log line (`Engine::toggles()`, `toggles_dropped()`). A default run
 reports what its zones and coarse passes land on; `--pps-full` is the complete map.
 
 **Probes** (`Engine` "probes"; one Request each, read at poll pace from the PS_RDY, never part of a pass record or the monotonic chain).
@@ -359,10 +359,18 @@ reports what its zones and coarse passes land on; `--pps-full` is the complete m
   5 V up) and its top. **Handoff** (`apdo_handoff`, T70): window to window, middle to middle and back, PPS to PPS and PPS to AVS, with
   no 5 V between. Each move is judged as a PDO change: Accept (a Reject or Wait is bit 1), PS_RDY within tSrcTransReq (325 ms SPR, +2 ms
   on the wire; bit 2; a main-loop stamp over it is only suspect), the level inside +-5 % after 350 ms (bit 4), the contract kept (bit
-  8). The value is the bits, filed under the APDO asked for; EPR AVS needs EPR mode first and is not entered.
+  8). Then the same Request again, read the same way: a level more than two programming steps (40 mV PPS, 200 mV AVS) off the first
+  is bit 16. A source whose offset holds until the next Request (the UGREEN 65W lands +100 mV after a downward crossing of 8.0 or
+  14.0 V: a handoff from AVS 14.5 V to PPS 13.0 V) shows it here, free of the meter's gain error. The value is the bits, filed under
+  the APDO asked for; EPR AVS needs EPR mode first and is not entered.
 - **Backlash** (`pps_backlash`, `avs_backlash`, `eavs_backlash`, P55 / A55 / E55): at a third and two thirds of the window (of its part from 5 V up), the
   centre reached from one programming step above, then one below, five times each (20 mV PPS, 100 mV AVS); the value is max - min of
   the ten levels read (each the mean of the last 120 ms PPS / 150 ms AVS). Limit two programming steps, inferred.
+- **Up/down** (P55 / A55 / E55 too, no extra moves): every pass (not the slams) keeps, on its way up, the residual (level - request)
+  of each request on a 100 mV grid from its minimum (4 bits, 10 mV units, relative to its first level: `Engine::updown`); on the way
+  down the same request's residual is compared with it. Each pair is a measurement (|down - up|, the same limit); requests over the
+  limit join spans per APDO (`[PDSPEC] up/down APDO <n> <lo>-<hi> mV: down <+d> mV off up, <k> levels`; `Engine::spans()`, capped
+  like the toggle map). The UGREEN 65W: the first level under 8.0 V and 14.0 V on the way down, +100 mV.
 
 **Resume after a reset.** A Hard Reset in the programmable family (the source's, or the K2's own after a missing PS_RDY) no longer ends
 it on a host-powered K2: the level is noted (`[PDSPEC] reset at PDO <n> <mV>: resume <k>`), the K2 waits for 5 V and the settled list,
@@ -497,9 +505,9 @@ The section record grew to 131 B (32 cells); the detail is split: `/jr/spd.rec` 
 **Time budget.** The run caps itself at 20 minutes. The PPS/AVS family is the long one: a move costs its Request round trip plus its
 capture window (300 / 700 ms), so a 3.3-11 V PPS window takes its fine zones at 20 mV, 154 moves at 100 mV, 32 at 500 mV and 2
 slams; `--pps-full` takes 770 moves at 20 mV on that window. Host model of a 65 W charger (fixed 5/9/15/20 V, PPS 3.3-11 V and 3.3-21 V,
-AVS 9-20 V; `test_pdspec_engine` probes_clean_source): the family alone 554 s by default; a 20 mV move costs about 0.30 s, so the zones add about 77 s on PPS 3.3-11 V (320 moves at
-20 mV, 60 before the zones) and 107 s on PPS 3.3-21 V (420 moves); AVS has no zones; entry 6 s, handoff 3 s, backlash 38 s; a toggling source adds about 6 s per zoom and 3.5 s per look; `--pps-full` 1086 s,
-every family with `--pps-full` 1125 s of the 1200 s cap. `pd_spec.py run` saves the
+AVS 9-20 V; `test_pdspec_engine` probes_clean_source): the family alone 559 s by default; a 20 mV move costs about 0.30 s, so the zones add about 77 s on PPS 3.3-11 V (320 moves at
+20 mV, 60 before the zones) and 107 s on PPS 3.3-21 V (420 moves); AVS has no zones; entry 9 s, handoff 5 s (each move asked twice), backlash 38 s; a toggling source adds about 6 s per zoom and 3.5 s per look; `--pps-full` 1092 s,
+every family 597 s by default, 926 s with `--phone`, 1130 s with `--pps-full` (of the 1200 s cap). `pd_spec.py run` saves the
 time each family took (`family_s` in result.json, the last line of report.txt).
 
 **Hardware, Anker IQ4 (2026-11-15, build 1.0.2-45-09983f46, `runs/pps-settle/iq4-run1` and `iq4-run2`).** Fixed 5/9/12/15/20 V and

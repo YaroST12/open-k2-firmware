@@ -114,6 +114,10 @@ struct Sim final : Env {
     // above a request reached from above and as far below one from below; a programmable request in [reset_lo_mv, reset_hi_mv] answered
     // by a Hard Reset of the source, reset_n times; no programmable request above entry_max_mv from a fixed contract (Reject).
     int stuck_mv = 0, stuck_off_mv = 0, backlash_mv = 0;
+    // A programmable request that goes down across a cross_at level (from it or above to under it) lands cross_off_mv high until the
+    // next Request (UGREEN 65W, 8.0 and 14.0 V: +100 mV, whatever PDO the K2 came from).
+    std::array<int, 2> cross_at{};
+    int cross_off_mv = 0;
     int reset_lo_mv = 0, reset_hi_mv = 0, reset_n = 0, entry_max_mv = 0;
     bool reset_entry = false;   // the reset_n resets answer a programmable request from a fixed contract (an entry), not the band
     std::uint32_t reset_at = 0;
@@ -256,6 +260,8 @@ struct Sim final : Env {
             up_late_at = p && pps_up_cross_mv && int(s.mv) < pps_up_cross_mv && level(want) >= pps_up_cross_mv ? t + std::uint32_t(pps_up_cross_late_ms) : 0;
             if (p && stuck_mv && level(want) == stuck_mv && level(want) < int(s.mv)) vt += stuck_off_mv;
             if (p && backlash_mv && level(want) != int(s.mv)) vt += level(want) < int(s.mv) ? backlash_mv : -backlash_mv;
+            for (const int b : cross_at)
+                if (p && cross_off_mv && b && int(s.mv) >= b && level(want) < b) vt += cross_off_mv;
             tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
@@ -2675,7 +2681,7 @@ void apdo_hook_on_failing_sources() {
     run([](Sim& m) { m.pps_overshoot_mv = 300; m.pps_overshoot_ms = 10; }, pps);
     run([](Sim& m) { m.pps_status_mode = 3; }, pps);
     // No PS_RDY on a programmable step: the K2's own Hard Reset ends the move, measured outside the step's judging.
-    const auto [rdy_fails, band_fails] = run([](Sim& m) { m.no_psrdy_pos = 5; m.no_psrdy_skip = 4; }, pps);
+    const auto [rdy_fails, band_fails] = run([](Sim& m) { m.no_psrdy_pos = 5; m.no_psrdy_skip = 7; }, pps);   // past the entry, its re-asks and the handoff
     (void)band_fails;
     CHECK_COND(rdy_fails > 0);
 }
@@ -3217,20 +3223,22 @@ void probes_clean_source() {
         CHECK_EQ(int(e.agg(Check::ApdoHandoff).n), 4);    // 2 pairs (PPS-PPS, PPS-AVS) x there and back
         CHECK_EQ(int(e.agg(Check::ApdoHandoff).fails), 0);
         CHECK_EQ(int(verdict(e, Check::ApdoEntry)), int(Verdict::Pass));
-        CHECK_EQ(int(e.agg(Check::PpsBacklash).n), 4);
-        CHECK_EQ(int(e.agg(Check::AvsBacklash).n), 2);
+        CHECK_COND(e.agg(Check::PpsBacklash).n > 300);   // 4 dither centres + every request both legs of a pass reach
+        CHECK_COND(e.agg(Check::AvsBacklash).n > 100);
         CHECK_EQ(int(e.agg(Check::PpsBacklash).fails + e.agg(Check::AvsBacklash).fails), 0);
+        CHECK_EQ(e.spans().size(), 0u);
+        CHECK_EQ(int(verdict(e, Check::PpsBacklash)), int(Verdict::Pass));
         CHECK_COND(e.agg(Check::PpsBacklash).worst <= 20);
         CHECK_COND(e.agg(Check::PpsToggle).n > 300);
         CHECK_EQ(int(e.agg(Check::PpsToggle).fails + e.agg(Check::AvsToggle).fails), 0);
-        CHECK_EQ(int(verdict(e, Check::PpsToggle)), int(Verdict::Unverified));
+        CHECK_EQ(int(verdict(e, Check::PpsToggle)), int(Verdict::Pass));
         CHECK_EQ(e.toggles().size(), 0u);
         CHECK_EQ(int(e.resumes()), 0);
         CHECK_EQ(r.stage[3] + r.stage[4], 0u);   // nothing to zoom on or look at again
         // The matrix: entry and handoff filed under the APDO asked for.
         for (std::uint8_t pos : {5, 6, 7}) CHECK_EQ(int(e.matrix().at(Check::ApdoEntry, pos - 1)), int(Mx::Pass));
     }
-    for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20}) {   // every family: the whole run inside kMaxRunMs
+    for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20, kOptPhone}) {   // every family: the whole run inside kMaxRunMs
         Sim m;
         charger65(m);
         Engine e(m);
@@ -3238,7 +3246,7 @@ void probes_clean_source() {
         const ProbeRun r = probe_drive(m, e);
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
-        print_run(opts ? "65W every family, --pps-full" : "65W every family, default", r);
+        print_run(opts == kOptFull20 ? "65W every family, --pps-full" : opts ? "65W every family, --phone" : "65W every family, default", r);
         // The stored record with the provenance (the card's section): a full run of this charger keeps its matrix and probe checks.
         specsec::ToolMeta meta;
         std::array<std::uint8_t, specsec::kToolRecBytes> w{};
@@ -3294,7 +3302,7 @@ void probes_find_the_ugreen_toggles() {
             CHECK_COND(r.stage[3] > 0);   // the 100 mV hit was zoomed on
         }
         CHECK_COND(e.agg(Check::PpsToggle).fails > 0);
-        CHECK_EQ(int(verdict(e, Check::PpsToggle)), int(Verdict::Unverified));
+        CHECK_EQ(int(verdict(e, Check::PpsToggle)), int(Verdict::Fail));
         CHECK_EQ(m.toggles.size(), e.toggles().size());   // each reported once, at its window's end
     }
 }
@@ -3309,10 +3317,52 @@ void probes_backlash_source() {
     drive(m, e);
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
-    CHECK_EQ(int(e.agg(Check::PpsBacklash).n), 4);
-    CHECK_EQ(int(e.agg(Check::PpsBacklash).fails), 4);
+    CHECK_COND(e.agg(Check::PpsBacklash).n > 300);
+    CHECK_EQ(int(e.agg(Check::PpsBacklash).fails), int(e.agg(Check::PpsBacklash).n));   // the dither and every up/down pair: 60 mV
     CHECK_COND(e.agg(Check::PpsBacklash).worst >= 55 && e.agg(Check::PpsBacklash).worst <= 65);
-    CHECK_EQ(int(verdict(e, Check::PpsBacklash)), int(Verdict::Unverified));
+    CHECK_EQ(e.spans().size(), kMaxPerApdo * 2);   // each window's spans, capped (each pass is its own span)
+    CHECK_COND(e.spans_dropped() > 0);
+    CHECK_EQ(int(verdict(e, Check::PpsBacklash)), int(Verdict::Fail));
+}
+
+// The UGREEN crossing (runs/2026-12-11-pps14v): a request that goes down across 8.0 V or 14.0 V lands +100 mV high until the next
+// Request; from below it is exact. In a pass that is the first level under the boundary on the way down, so P55's up/down compare
+// fails it in every phase of the grid (the window's minimum moves where the 500 mV levels land) and every preset; the handoff from
+// the AVS window's middle (14.5 V) back to the PPS one's (13.0 V) crosses 14.0 V and its re-asked level tells (kEnLanded).
+void updown_crossing_fails_backlash_every_phase() {
+    int runs = 0;
+    for (const int lo : {3300, 3400, 3500, 3600, 3700, 4200})
+        for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20, kOptPhone}) {
+            Sim m;
+            m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(lo, 11000), pps(lo, 21000), avs(9000, 20000)});
+            m.noise_mv = 5;
+            m.cross_at = {8000, 14000};
+            m.cross_off_mv = 100;
+            Engine e(m);
+            CHECK_COND(e.start(0, kFamProgOnly, opts) == StartResult::Ok);
+            drive(m, e);
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == Stop::Done);
+            ++runs;
+            const Agg& b = e.agg(Check::PpsBacklash);
+            const bool fail = verdict(e, Check::PpsBacklash) == Verdict::Fail && b.worst >= 85 && b.worst <= 115;
+            bool eight = false, fourteen = false;
+            for (const UdSpan& u : e.spans()) {
+                if (u.lo_mv <= 7900 && u.hi_mv >= 7900 && u.worst_mv >= 85) eight = true;
+                if (u.pos == 6 && u.lo_mv <= 13900 && u.hi_mv >= 13900 && u.worst_mv >= 85) fourteen = true;
+            }
+            const bool handoff = (e.agg(Check::ApdoHandoff).worst & kEnLanded) != 0;
+            CHECK_COND(fail && eight && fourteen && handoff);
+            if (!(fail && eight && fourteen && handoff) || std::getenv("K2_UPDOWN")) {
+                std::printf("  crossing lo %d opts %u: P55 %s worst %d n %u fails %u, handoff bits %d, %zu spans\n", lo, unsigned(opts),
+                            verdict_name(verdict(e, Check::PpsBacklash)), int(b.worst), unsigned(b.n), unsigned(b.fails),
+                            int(e.agg(Check::ApdoHandoff).worst), e.spans().size());
+                for (const UdSpan& u : e.spans())
+                    std::printf("    APDO %u %u-%u mV: %+d mV over %u\n", unsigned(u.pos), unsigned(u.lo_mv), unsigned(u.hi_mv), int(u.worst_mv), unsigned(u.n));
+            }
+            CHECK_EQ(int(e.agg(Check::ApdoEntry).fails), 0);   // from 5 V up nothing crosses down
+        }
+    CHECK_EQ(runs, 18);
 }
 
 // A source that Hard Resets on requests in 7.0-7.1 V: once, the pass resumes from its next step and the family ends Done with every
@@ -3332,7 +3382,7 @@ void probes_resume_after_a_reset() {
         if (!m.resumes.empty()) CHECK_COND(m.resumes[0].mv >= 7000 && m.resumes[0].mv <= 7100);
         if (n == 1) {
             CHECK_EQ(int(e.agg(Check::PpsAccuracy).skip), int(Skip::None));
-            CHECK_EQ(int(e.agg(Check::AvsBacklash).n), 2);   // the family went on to the AVS window
+            CHECK_COND(e.agg(Check::AvsBacklash).n > 2);   // the family went on to the AVS window
         } else {
             CHECK_EQ(int(e.agg(Check::AvsAccuracy).skip), int(Skip::Stopped));   // the family stopped at the third
             CHECK_EQ(int(e.agg(Check::AvsAccuracy).n), 0);
@@ -3369,7 +3419,7 @@ void probes_entry_resets() {
     CHECK_EQ(int(e.agg(Check::ApdoHandoff).n), 0);
     CHECK_EQ(int(e.agg(Check::PpsAccuracy).skip), int(Skip::None));
     CHECK_COND(e.agg(Check::PpsAccuracy).n > 400);
-    CHECK_EQ(int(e.agg(Check::AvsBacklash).n), 2);
+    CHECK_COND(e.agg(Check::AvsBacklash).n > 2);
 }
 
 // A source that takes no programmable Request over 5.9 V from a fixed contract: every entry fails on Reject, the passes (which start
@@ -3411,6 +3461,7 @@ int main() {
     probes_resume_after_a_reset();
     probes_entry_refused();
     probes_entry_resets();
+    updown_crossing_fails_backlash_every_phase();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
     slow_toggle_reach();

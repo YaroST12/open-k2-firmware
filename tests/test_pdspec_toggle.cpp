@@ -121,9 +121,27 @@ void map_joins_and_phases() {
     CHECK_EQ(int(t.looks), 3);
     CHECK_COND(t.flags & kTgFine);
     CHECK_EQ(int(m.list()[1].at_mv), 16040);
-    for (int i = 0; i < 8; ++i) m.add(7, false, 5000 + 1000 * i, 50, 0, true, 100);
+    for (int i = 0; i < 8; ++i) m.add(7, false, 5000 + 1000 * i, 50, 0, true, 100);   // an APDO keeps kMaxPerApdo
+    CHECK_EQ(m.size(), 3 + kMaxPerApdo);
+    CHECK_EQ(int(m.dropped()), 4);
+    for (int i = 0; i < 4; ++i) m.add(8, false, 5000 + 1000 * i, 50, 0, true, 100);   // the run keeps kMaxToggles
     CHECK_EQ(m.size(), kMaxToggles);
-    CHECK_EQ(int(m.dropped()), 3);
+    CHECK_EQ(int(m.dropped()), 7);
+    // the up/down spans: one sign joins within the join distance, the other sign is its own span; the same caps
+    SpanList u;
+    u.add(6, false, 7900, 100, 100);
+    u.add(6, false, 7800, 90, 100);
+    u.add(6, false, 7700, -60, 100);
+    u.add(6, false, 13900, 110, 100);
+    CHECK_EQ(u.size(), 3u);
+    CHECK_EQ(int(u.list()[0].lo_mv), 7800);
+    CHECK_EQ(int(u.list()[0].hi_mv), 7900);
+    CHECK_EQ(int(u.list()[0].worst_mv), 100);
+    CHECK_EQ(int(u.list()[0].n), 2);
+    CHECK_EQ(int(u.list()[1].worst_mv), -60);
+    for (int i = 0; i < 4; ++i) u.add(6, false, 3000 + 1000 * i, 50, 100);
+    CHECK_EQ(u.size(), kMaxPerApdo);
+    CHECK_EQ(int(u.dropped()), 3);
     CHECK_EQ(int(ToggleMap::judge(8000, 8050, 110, -20)), int(TogglePhase::Toggling));
     CHECK_EQ(int(ToggleMap::judge(16040, 16100, 8, -30)), int(TogglePhase::StuckHigh));
     CHECK_EQ(int(ToggleMap::judge(9000, 8940, 8, -20)), int(TogglePhase::StuckLow));

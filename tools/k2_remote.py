@@ -151,7 +151,7 @@ PSC_SEEN = 5              # the seen record of card N's saved run (no 0 = the ne
 PSC_CHUNK = 48
 PSC_FLAG_CONFIRM = 1 << 0
 PSC_FLAG_FULL20 = 1 << 1  # PPS 20 mV steps over the whole APDO window instead of the fine zones (pdspec::kOptFull20)
-PSC_FLAG_PHONE = 1 << 3   # PPS 20 mV at 6.6-11 V and 13.6-21 V only, where phones sit (pdspec::kOptPhone); full20 wins
+PSC_FLAG_PHONE = 1 << 3   # PPS 20 mV over the fine zones plus 6.6-11 V and 13.6-21 V, where phones sit (pdspec::kOptPhone); full20 wins
 # start flag bit2 is retired (was any-list; never reused, BadArg); status flags bit2 = held at the list warning, a second START goes past it
 PSC_FAMILY_MASK = 0x9FFF  # pdspec::kFamAll: the run units, the AVS and EPR AVS walks, one caps family per PD revision, bit 15 = new form; 0 = all
 PSC_UNIT_MASK = 0x3F     # the status block's u8 bits: one per k2::pdspec::Family (run unit)
@@ -5342,7 +5342,7 @@ def pdspec_status(link):
 def pdspec_start(link, families=0, confirm=False, full20=False, cable=0, phone=False):
     """Start a run over the families in the mask (0 = all). The charger is stepped through its levels, Hard Reset and detached
     (inside the PD rules, no load), so it needs `confirm`. `full20`: the PPS 20 mV pass covers the whole APDO window; `phone`: only
-    6.6-11 V and 13.6-21 V (else the fine zones). A charger whose
+    the fine zones plus 6.6-11 V and 13.6-21 V (else the fine zones alone). A charger whose
     list differs from its card's last run holds the START (the state reads "listwarn"): a second START goes past it."""
     if not confirm:
         raise SystemExit("pd-spec start steps the charger through its levels, Hard Resets it and detaches (no load): add --confirm")
@@ -7654,7 +7654,7 @@ def build_parser():
                        "saved:N (the Cable list's spoofs); a cable under 5 A makes an offer above its limit a fail")
     spcst.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: the fine "
                        "zones; the full sweep takes far longer)")
-    spcst.add_argument("--phone", action="store_true", help="PPS 20 mV steps at 6.6-11 V and 13.6-21 V only, where phones sit")
+    spcst.add_argument("--phone", action="store_true", help="PPS 20 mV steps over the fine zones plus 6.6-11 V and 13.6-21 V, where phones sit")
     spcs.add_parser("status", help="state, family and item, pass/fail/skip so far, score")
     spcr = spcs.add_parser("result", help="the result: every check with its worst value and limit, the timers, transitions, PPS/AVS "
                            "passes; the run in RAM, else the newest run saved on a card")

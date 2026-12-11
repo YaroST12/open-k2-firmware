@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <span>
 
 #include "k2/core/strpack.hpp"
@@ -116,7 +117,8 @@ inline constexpr std::uint8_t kTgFine = 1;        // a 20 mV level is in it (a p
 inline constexpr std::uint8_t kTgZoomed = 2;
 inline constexpr std::uint8_t kTgRevisited = 4;
 inline constexpr std::uint8_t kTgAvs = 8;
-inline constexpr std::size_t kMaxToggles = 8;
+inline constexpr std::size_t kMaxToggles = 8;     // a run's map (the record carries it whole) ...
+inline constexpr std::size_t kMaxPerApdo = 4;     // ... and an APDO's share of it
 struct Toggle {
     std::uint8_t pos = 0, flags = 0;
     std::uint8_t looks = 0, seen = 0;            // times looked at (hits and the revisit), and how many of those read off
@@ -127,14 +129,18 @@ struct Toggle {
 
 class ToggleMap {
 public:
-    // A hit: joins its APDO's entry whose window it lies within join_mv of (the window grows), else a new entry; past kMaxToggles it is
-    // counted in dropped(). Returns the entry, or nullptr.
+    // A hit: joins its APDO's entry whose window it lies within join_mv of (the window grows), else a new entry; past kMaxToggles, or
+    // kMaxPerApdo for its APDO, it is counted in dropped(). Returns the entry, or nullptr.
     Toggle* add(std::uint8_t pos, bool avs, std::int32_t req_mv, std::int32_t size_mv, std::int32_t trend_mv, bool fine, std::int32_t join_mv) {
         Toggle* t = nullptr;
-        for (std::size_t i = 0; i < n_ && !t; ++i)
-            if (e_[i].pos == pos && req_mv >= e_[i].lo_mv - join_mv && req_mv <= e_[i].hi_mv + join_mv) t = &e_[i];
+        std::size_t mine = 0;
+        for (std::size_t i = 0; i < n_ && !t; ++i) {
+            if (e_[i].pos != pos) continue;
+            ++mine;
+            if (req_mv >= e_[i].lo_mv - join_mv && req_mv <= e_[i].hi_mv + join_mv) t = &e_[i];
+        }
         if (!t) {
-            if (n_ == kMaxToggles) {
+            if (n_ == kMaxToggles || mine == kMaxPerApdo) {
                 if (dropped_ < 0xFF) ++dropped_;
                 return nullptr;
             }
@@ -170,6 +176,52 @@ private:
     std::array<Toggle, kMaxToggles> e_{};
     std::size_t n_ = 0;
     std::uint8_t dropped_ = 0;
+};
+
+// P55's up/down compare: a run of requests of one APDO whose level on a pass's way down differs from the level the same request gave
+// on its way up by more than the limit (the UGREEN 65W: the first level under 8.0 / 14.0 V on the way down lands +100 mV). Capped as
+// the toggle map: kMaxToggles a run, kMaxPerApdo an APDO, the rest counted.
+struct UdSpan {
+    std::uint8_t pos = 0, flags = 0;          // kTgAvs
+    std::uint8_t n = 0;                        // the requests in it
+    std::uint16_t lo_mv = 0, hi_mv = 0;        // the requests
+    std::int16_t worst_mv = 0;                 // down minus up, the largest by size
+};
+class SpanList {
+public:
+    // A request over the limit: joins its APDO's span of the same sign within join_mv, else a new one (or dropped()).
+    void add(std::uint8_t pos, bool avs, std::int32_t req_mv, std::int32_t diff_mv, std::int32_t join_mv) {
+        UdSpan* t = nullptr;
+        std::size_t mine = 0;
+        for (std::size_t i = 0; i < n_ && !t; ++i) {
+            if (e_[i].pos != pos) continue;
+            ++mine;
+            if ((e_[i].worst_mv > 0) == (diff_mv > 0) && req_mv >= e_[i].lo_mv - join_mv && req_mv <= e_[i].hi_mv + join_mv) t = &e_[i];
+        }
+        if (!t) {
+            if (n_ == kMaxToggles || mine == kMaxPerApdo) {
+                if (dropped_ < 0xFF) ++dropped_;
+                return;
+            }
+            t = &e_[n_++];
+            *t = UdSpan{};
+            t->pos = pos;
+            t->flags = avs ? kTgAvs : 0;
+            t->lo_mv = t->hi_mv = static_cast<std::uint16_t>(req_mv);
+        }
+        if (req_mv < t->lo_mv) t->lo_mv = static_cast<std::uint16_t>(req_mv);
+        if (req_mv > t->hi_mv) t->hi_mv = static_cast<std::uint16_t>(req_mv);
+        if (std::abs(diff_mv) > std::abs(int(t->worst_mv)))
+            t->worst_mv = static_cast<std::int16_t>(diff_mv < -0x7FFF ? -0x7FFF : diff_mv > 0x7FFF ? 0x7FFF : diff_mv);
+        if (t->n < 0xFF) ++t->n;
+    }
+    std::span<const UdSpan> list() const { return {e_.data(), n_}; }
+    std::size_t size() const { return n_; }
+    std::uint8_t dropped() const { return dropped_; }
+
+private:
+    std::array<UdSpan, kMaxToggles> e_{};
+    std::uint8_t n_ = 0, dropped_ = 0;
 };
 
 }  // namespace k2::pdspec

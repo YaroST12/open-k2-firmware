@@ -983,6 +983,7 @@
   "986": "[PDSPEC] toggle APDO %u %u-%u mV at %u: %d mV, trend %d, %s, %u of %u looks\n",
   "987": "[PDSPEC] reset at PDO %u %u mV: resume %u\n",
   "988": "[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u phone=%u cap_mv=%u\n",
-  "989": "[PDSPEC] record past the store's %u B: saved as version 6, no matrix or newer checks\n"
+  "989": "[PDSPEC] record past the store's %u B: saved as version 6, no matrix or newer checks\n",
+  "990": "[PDSPEC] up/down APDO %u %u-%u mV: down %d mV off up, %u levels\n"
  }
 }

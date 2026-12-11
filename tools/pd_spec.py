@@ -249,7 +249,7 @@ def build_parser():
                    "pps-timeout, epr-timeout, reset, detach, r20 r30 r31 r32 r33; groups: caps, timeouts, hard-reset, sweeps")
     r.add_argument("--cable", default="epr", help="the cable presented: off, 3a, 5a, epr (default), vendor:N, saved:N")
     r.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: the fine zones)")
-    r.add_argument("--phone", action="store_true", help="PPS 20 mV steps at 6.6-11 V and 13.6-21 V only, where phones sit")
+    r.add_argument("--phone", action="store_true", help="PPS 20 mV steps over the fine zones plus 6.6-11 V and 13.6-21 V, where phones sit")
     r.add_argument("--wait", type=float, default=1500, help="give up after this many seconds (default 1500; the K2 caps a run at "
                    "20 min)")
     r.add_argument("--out", help="output directory (default runs/pd-spec-<charger>-<stamp>)")

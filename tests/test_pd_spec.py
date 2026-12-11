@@ -178,8 +178,8 @@ class Tables(unittest.TestCase):
         self.assertEqual([(c["key"], c["weight"]) for c in t["checks"][51:63]],
                          [(f + k, w) for k, w in (("gain", 2), ("step", 1), ("range", 3), ("rdy_early", 3)) for f in ("pps_", "avs_", "eavs_")])
         self.assertEqual([(c["ref"], c["key"], c["inferred"]) for c in t["checks"][63:]],
-                         [("P25", "pps_toggle", True), ("A25", "avs_toggle", True), ("E25", "eavs_toggle", True), ("P55", "pps_backlash", True),
-                          ("A55", "avs_backlash", True), ("E55", "eavs_backlash", True), ("T60", "apdo_entry", False), ("T70", "apdo_handoff", False)])
+                         [("P25", "pps_toggle", False), ("A25", "avs_toggle", False), ("E25", "eavs_toggle", False), ("P55", "pps_backlash", False),
+                          ("A55", "avs_backlash", False), ("E55", "eavs_backlash", False), ("T60", "apdo_entry", False), ("T70", "apdo_handoff", False)])
         self.assertEqual(t["caps_keys"], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
         self.assertEqual((pb.caps_text("pdp_avs", 8, 100), pb.caps_text("pdp_fixed", 2, 65), pb.caps_text("pdp_fixed", 2, 44),
                           pb.caps_text("pdp_pps", 1 | 2, 9), pb.caps_text("pdp_epr", 0, 0), pb.caps_text("pdp_epr", 8, 140)),
@@ -194,7 +194,7 @@ class Tables(unittest.TestCase):
         self.assertEqual(t["skips"][0], "-")
         self.assertEqual(t["skips"][-2:], ["no AVS", "no SCE"])
         self.assertEqual(t["verdicts"], ["pending", "pass", "fail", "skip", "unverified"])
-        self.assertEqual([c["key"] for c in t["checks"] if c["inferred"]], ["pps_settle"] + [f + k for k in ("toggle", "backlash") for f in ("pps_", "avs_", "eavs_")])
+        self.assertEqual([c["key"] for c in t["checks"] if c["inferred"]], ["pps_settle"])
         self.assertEqual(t["steps"], {"pps": [20, 100, 500], "avs": [100, 500, 1000]})
         self.assertEqual(t["caps_notes"][1], "PPS without AVS: allowed before PD R3.3")
         # the keys (released names: a rename fails here) and the wire ids

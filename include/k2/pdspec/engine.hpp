@@ -244,6 +244,7 @@ public:
     // A toggle window of the APDO the probes just finished (Engine::toggles() keeps them all), and a resume after a reset (the level
     // the run was asking for, the resumes of this pass).
     virtual void on_toggle(const Toggle&) {}
+    virtual void on_span(const UdSpan&) {}   // an up/down span (P55) of that APDO
     virtual void on_resume(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::uint8_t /*n*/) {}
     // The main loop's longest stage since loop_stall_reset() (k2/core/stage_meter.hpp run window): START resets it, the end keeps it in
     // the result, so a K2 that stalled (host traffic) says so beside the timings it made suspect.
@@ -511,6 +512,7 @@ private:
     std::uint8_t spr_from(std::uint8_t k) const { while (k < L_.n_prog && !spr_win(k)) ++k; return k; }
     void toggle_push(std::int32_t req_mv, std::int32_t out_mv, std::int32_t spread_mv, std::uint8_t a);
     void toggle_drain(bool cut, bool landing = false);   // judge what the detector holds (all of it at a cut)
+    void updown();   // P55 (lv_): the up leg's level kept, the down leg's compared with it
     Toggle* probe_toggle(std::uint8_t skip_flags);   // the window's first toggle with none of skip_flags
     void resume_go(std::uint32_t now);
 
@@ -518,6 +520,9 @@ public:
     // The toggle windows found so far (the APDO, window, size, phase and looks of each): the carrier of the map (log lines today).
     std::span<const Toggle> toggles() const { return tmap_.list(); }
     std::uint8_t toggles_dropped() const { return tmap_.dropped(); }
+    // The up/down spans (P55): requests whose level on a pass's way down differs from the way up.
+    std::span<const UdSpan> spans() const { return spans_.list(); }
+    std::uint8_t spans_dropped() const { return spans_.dropped(); }
     std::uint8_t resumes() const { return resumes_run_; }
     bool probing() const { return running_ && pr_ != Pr::None; }   // a probe stage is in flight (not a pass)
     std::uint8_t probe_stage() const { return static_cast<std::uint8_t>(pr_); }   // 0 none, 1 entry, 2 handoff, 3 zoom, 4 revisit, 5 backlash
@@ -612,13 +617,23 @@ private:
     bool resume_ = false;               // a reset is being recovered from: resume_go, not the next family
     bool pr_acc_ = false;               // the probe level in flight got its Accept
     bool pr_judge_ = false;             // ... and is an entry / handoff move (T60 / T70)
+    bool pr_reask_ = false;             // ... the same Request again: its level is the reference of the first one (kEnLanded)
     std::uint8_t resumes_ = 0, resumes_run_ = 0;
     std::uint8_t pr_k_ = 0, pr_k2_ = 0;  // entry: the window; handoff: the pair; window probes: w_
     std::uint8_t pr_i_ = 0, pr_n_ = 0;   // the step within the item, and the items done in the stage (per-window caps)
     std::int32_t pr_bits_ = 0;           // the move's kEn* bits so far
+    std::int32_t pr_first_ = 0;          // the level the move's first PS_RDY gave
     std::int32_t pr_c_ = 0;              // zoom: the level it centres on; revisit: the level; backlash: the centre
     std::int32_t pr_lo_ = 0, pr_hi_ = 0; // backlash: the lowest and highest level read at the centre
     Toggle* pr_t_ = nullptr;             // the toggle the zoom / revisit is about
+    // P55's up/down compare: per request on a 100 mV grid from the pass's lowest one, the up leg's residual less the pass's first, in
+    // 10 mV units (a nibble, -7..+7; 8 = none). kUdLevels covers a 22.3 V window: the K2's 36 V ceiling keeps EPR AVS (15 V up) inside.
+    static constexpr std::size_t kUdLevels = 224;
+    std::array<std::uint8_t, kUdLevels / 2> ud_{};
+    std::int16_t ud_base_ = 0;
+    std::uint16_t ud_lo_ = 0;
+    bool ud_based_ = false;
+    SpanList spans_{};
     std::uint32_t pr_t1_ = 0, pr_settle_ = 0, pr_dwell_ = 0;
     std::int32_t pr_sum_ = 0, pr_ns_ = 0;
     bool st_sent_ = false;

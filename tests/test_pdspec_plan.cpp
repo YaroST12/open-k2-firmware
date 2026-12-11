@@ -273,19 +273,22 @@ void twenty_mv_zones() {
     CHECK_EQ(int(measured_moves(make_sweep(window(5000, 21000), 0, Fine::Zones))), 2 * (10 + 20 + 20 + 10 + 20 + 100));
 }
 
-// The phone preset: 20 mV at 6.6-11 V and 13.6-21 V only; a zone that does not end on the window's minimum walks back to it unmeasured.
+// The phone preset: the default zones plus 20 mV at 6.6-11 V and 13.6-21 V (the bands swallow the zones inside them).
 void phone_zones() {
     const auto v = moves(make_sweep(window(5000, 21000), 0, Fine::Phone));
-    CHECK_EQ(int(v[0].mv), 6600);
-    CHECK_COND(!v[0].measured);
-    CHECK_EQ(int(v[1].mv), 6620);
-    CHECK_EQ(int(v.back().mv), 5000);
-    CHECK_COND(!v.back().measured);
-    CHECK_EQ(int(measured_moves(make_sweep(window(5000, 21000), 0, Fine::Phone))), 2 * (220 + 370));
+    CHECK_EQ(int(v[0].mv), 5020);
+    CHECK_COND(v[0].measured);
+    const Zones w = fine_zones(window(5000, 21000), 5000, 21000, Fine::Phone, 20);
+    const int want[5][2] = {{5000, 5200}, {6600, 11000}, {11800, 12200}, {12900, 13100}, {13600, 21000}};
+    CHECK_EQ(int(w.n), 5);
+    for (std::size_t i = 0; i < 5 && i < w.n; ++i) { CHECK_EQ(int(w.a[i]), want[i][0]); CHECK_EQ(int(w.b[i]), want[i][1]); }
+    CHECK_EQ(int(measured_moves(make_sweep(window(5000, 21000), 0, Fine::Phone))), 2 * (10 + 220 + 20 + 10 + 370));
     const Zones z = fine_zones(window(3300, 11000), 5000, 11000, Fine::Phone, 20);
-    CHECK_EQ(int(z.n), 1);
-    CHECK_EQ(int(z.a[0]), 6600);
-    CHECK_EQ(int(z.b[0]), 11000);
+    CHECK_EQ(int(z.n), 2);
+    CHECK_EQ(int(z.a[0]), 5000);
+    CHECK_EQ(int(z.b[0]), 5200);
+    CHECK_EQ(int(z.a[1]), 6600);
+    CHECK_EQ(int(z.b[1]), 11000);
     CHECK_EQ(int(measured_moves(make_sweep(window(5000, 21000), 1, Fine::Phone))), 320);   // the 100 mV pass as always
 }
 

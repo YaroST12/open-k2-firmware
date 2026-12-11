@@ -320,6 +320,11 @@ void PdSpecSession::on_toggle(const sc::Toggle& t) {
     K2LOG("[PDSPEC] toggle APDO %u %u-%u mV at %u: %d mV, trend %d, %s, %u of %u looks\n", unsigned(t.pos), unsigned(t.lo_mv), unsigned(t.hi_mv),
           unsigned(t.at_mv), int(t.size_mv), int(t.trend_mv), sc::toggle_phase_name(t.phase), unsigned(t.seen), unsigned(t.looks));
 }
+// P55's up/down span: the requests whose level on the way down differs from the way up (down minus up).
+void PdSpecSession::on_span(const sc::UdSpan& u) {
+    K2LOG("[PDSPEC] up/down APDO %u %u-%u mV: down %d mV off up, %u levels\n", unsigned(u.pos), unsigned(u.lo_mv), unsigned(u.hi_mv), int(u.worst_mv),
+          unsigned(u.n));
+}
 void PdSpecSession::on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) {
     K2LOG("[PDSPEC] reset at PDO %u %u mV: resume %u\n", unsigned(pos), unsigned(mv), unsigned(n));
 }

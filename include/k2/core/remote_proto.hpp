@@ -1066,7 +1066,7 @@ constexpr size_t kPdSpecChunk = 48, kPdSpecStatusBytes = 19, kPdSpecStartArgs = 
 constexpr size_t kPdSpecStartArgsX = 5;                  // the 1.4 form: op families flags families_hi cable
 constexpr uint16_t kPdSpecFamilyMaskX = 0x9FFF;          // pdspec::kFamAll (checked where the engine is seen)
 constexpr uint8_t kPdSpecFlagFull20 = 1 << 1;         // PPS 20 mV over the whole APDO window (pdspec::kOptFull20), not the fine zones
-constexpr uint8_t kPdSpecFlagPhone = 1 << 3;          // PPS 20 mV at 6.6-11 V and 13.6-21 V only (pdspec::kOptPhone); Full20 wins
+constexpr uint8_t kPdSpecFlagPhone = 1 << 3;          // PPS 20 mV over the zones plus 6.6-11 V and 13.6-21 V (pdspec::kOptPhone); Full20 wins
 // start flag bit2 is retired (was any-list; never reused, BadArg). Status flags bit2 = held at the list warning; a second START goes past it.
 constexpr uint8_t kPdSpecFlagMask = kPdFlagConfirm | kPdSpecFlagFull20 | kPdSpecFlagPhone;   // the start flags this protocol knows
 constexpr uint8_t kPdSpecFamilyMask = 0x3F;           // pdspec::kAllFamilies (six families; checked where the engine is seen)

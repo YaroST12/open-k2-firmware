@@ -187,6 +187,7 @@ private:
     void on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t res_mv, std::uint16_t flat, std::int32_t jump_mv, std::int32_t gain_e4,
                   std::int32_t offset_mv) override;
     void on_toggle(const pdspec::Toggle& t) override;
+    void on_span(const pdspec::UdSpan& u) override;
     void on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) override;
     void on_caps(pdspec::CapsEv ev, pd::CapsFault why, std::uint8_t pos) override;
     void on_settle(std::uint8_t lists, std::uint16_t ms) override;

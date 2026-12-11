@@ -1405,7 +1405,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -1425,7 +1425,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -1445,7 +1445,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -3588,7 +3588,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -3608,7 +3608,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -3628,7 +3628,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {

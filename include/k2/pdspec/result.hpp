@@ -229,13 +229,13 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'A', 65, kColAvs, K2_P("avs_rdy_early"), K2_P("AVS rdy early"), Kind::Max, Unit::Mv, 3},
     {'E', 65, kColEavs, K2_P("eavs_rdy_early"), K2_P("EAVS early"), Kind::Max, Unit::Mv, 3},
     // value = the larger of |residual - the neighbours' median| and the level's spread, limit kToggleMv (inferred, toggle.hpp)
-    {'P', 25, kColPps, K2_P("pps_toggle"), K2_P("PPS toggle"), Kind::Max, Unit::Mv, 3, true},
-    {'A', 25, kColAvs, K2_P("avs_toggle"), K2_P("AVS toggle"), Kind::Max, Unit::Mv, 3, true},
-    {'E', 25, kColEavs, K2_P("eavs_toggle"), K2_P("EAVS toggle"), Kind::Max, Unit::Mv, 3, true},
+    {'P', 25, kColPps, K2_P("pps_toggle"), K2_P("PPS toggle"), Kind::Max, Unit::Mv, 3},
+    {'A', 25, kColAvs, K2_P("avs_toggle"), K2_P("AVS toggle"), Kind::Max, Unit::Mv, 3},
+    {'E', 25, kColEavs, K2_P("eavs_toggle"), K2_P("EAVS toggle"), Kind::Max, Unit::Mv, 3},
     // value = max - min of the levels one request gave, limit backlash_limit_mv (inferred, prog_judge.hpp)
-    {'P', 55, kColPps, K2_P("pps_backlash"), K2_P("PPS backlash"), Kind::Max, Unit::Mv, 2, true},
-    {'A', 55, kColAvs, K2_P("avs_backlash"), K2_P("AVS backlash"), Kind::Max, Unit::Mv, 2, true},
-    {'E', 55, kColEavs, K2_P("eavs_backlash"), K2_P("EAVS backlash"), Kind::Max, Unit::Mv, 2, true},
+    {'P', 55, kColPps, K2_P("pps_backlash"), K2_P("PPS backlash"), Kind::Max, Unit::Mv, 3},
+    {'A', 55, kColAvs, K2_P("avs_backlash"), K2_P("AVS backlash"), Kind::Max, Unit::Mv, 3},
+    {'E', 55, kColEavs, K2_P("eavs_backlash"), K2_P("EAVS backlash"), Kind::Max, Unit::Mv, 3},
     // value = the kEn* bits (0 = clean), filed under the APDO asked for
     {'T', 60, kColProg, K2_P("apdo_entry"), K2_P("APDO entry"), Kind::Max, Unit::Count, 3},
     {'T', 70, kColProg, K2_P("apdo_handoff"), K2_P("APDO handoff"), Kind::Max, Unit::Count, 3},
@@ -484,6 +484,7 @@ inline constexpr std::int32_t kEnReject = 1;   // Reject or Wait instead of Acce
 inline constexpr std::int32_t kEnRdy = 2;      // PS_RDY later than tSrcTransReq (325 ms SPR), or none
 inline constexpr std::int32_t kEnLevel = 4;    // VBUS not inside +-5 % of the request after PS_RDY and the settle allowance
 inline constexpr std::int32_t kEnReset = 8;    // the contract went (a Hard Reset either way, a detach)
+inline constexpr std::int32_t kEnLanded = 16;  // the level off the one the same Request gave again by more than two programming steps
 constexpr bool probe_move_check(Check c) { return c == Check::ApdoEntry || c == Check::ApdoHandoff; }
 // The checks only the version 7 record carries: the EPR AVS walk and the stable checks are the PD Spec tool's alone too.
 constexpr bool v7_only(Check c) { return static_cast<std::size_t>(c) >= kChecksV51; }
@@ -719,7 +720,7 @@ inline constexpr std::size_t kMaxRecBytes = kMaxTrans * kTransBytes;
 inline constexpr std::size_t kMaxBlob = kBlobHeader + kChecks * kAggBytes + kTimerBytes + kMaxRecBytes;
 inline constexpr std::uint8_t kOptFull20 = 1;  // opts: the 20 mV class swept the whole window (else three 10-step windows)
 inline constexpr std::uint8_t kOptEprAvs = 2;  // opts: the EPR AVS APDO the run met (Env::epr_avs) is a window too; not kept in opts()
-inline constexpr std::uint8_t kOptPhone = 4;   // opts: the 20 mV class at 6.6-11 V and 13.6-21 V only (plan.hpp Fine::Phone; kOptFull20 wins)
+inline constexpr std::uint8_t kOptPhone = 4;   // opts: the 20 mV class over the zones plus 6.6-11 V and 13.6-21 V (plan.hpp Fine::Phone; kOptFull20 wins)
 
 // The family mask: what a run judged (an engine input, kept in the result). Bits 0..5 are the run units of the first masks (a fixed
 // transition walk, the programmable sweep, the PPS and EPR timeouts, the K2 Hard Reset, the detach gap); the sweep's AVS and EPR AVS

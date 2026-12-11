@@ -766,6 +766,9 @@ void Engine::pass_begin(std::uint32_t now) {
     holds_pass_ = 0;
     resumes_ = 0;
     toggle_drain(true);
+    ud_.fill(0x88);
+    ud_based_ = false;
+    ud_lo_ = static_cast<std::uint16_t>(part_lo(p, part_));
     dir_ = 0;
     asked_top_ = false;
     fit_.start(p.lo);
@@ -932,6 +935,7 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
     // The range wants one upward pass: the 20 mV windows (unmeasured jumps between them) are not one. From the last steady level, so an
     // unsteady one in between is bridged (prog_shape.hpp RangeTrack).
     if (v.up && v.mv.cls < kSlam && !sw_.windowed()) range_.level(v.mv.from_mv, v.mv.to_mv, v.final_mv, prev_valid_, prev_mv_);
+    updown();
     if (prev_valid_) {
         const std::int32_t delta = v.up ? v.final_mv - prev_mv_ : prev_mv_ - v.final_mv;
         meas(v.mv.avs ? Check::AvsMonotonic : Check::PpsMonotonic, {delta, 0, -kMonoAllowMv, 0, v.a, v.b});
@@ -1095,6 +1099,7 @@ void Engine::probe_item_end() {
 
 void Engine::probe_next(std::uint32_t now) {
     pr_judge_ = false;
+    pr_reask_ = false;
     switch (pr_) {
         case Pr::Entry: {
             if (pr_k_ >= L_.n_prog) { probe_stage(Pr::Handoff, now); return; }
@@ -1201,6 +1206,7 @@ void Engine::probe_next(std::uint32_t now) {
 
 void Engine::probes_end(std::uint32_t now) {
     for (const Toggle& t : tmap_.list()) if (t.pos == prog().pos) env_->on_toggle(t);
+    for (const UdSpan& u : spans_.list()) if (u.pos == prog().pos) env_->on_span(u);
     pr_ = Pr::None;
     if (win_next()) { pass_go(now); return; }
     restore(now);
@@ -1233,7 +1239,7 @@ void Engine::probe_poll(const Snapshot& s, std::uint32_t now) {
         pr_sum_ = pr_ns_ = 0;
         hold_.start();
         cur_mv_ = tgt_mv_;
-        if (pr_judge_) {   // a PDO change: PS_RDY within tSrcTransReq; an edge stamp judges, a main-loop stamp over it is only suspect
+        if (pr_judge_ && !pr_reask_) {   // a PDO change: PS_RDY within tSrcTransReq; an edge stamp judges, a main-loop stamp over it is only suspect
             const bool exact = (s.accept_us & 1) && (s.ps_rdy_us & 1) && static_cast<std::int32_t>(s.ps_rdy_us - s.accept_us) > 0;
             bool known = exact;
             std::uint32_t us = exact ? s.ps_rdy_us - s.accept_us : 0;
@@ -1264,7 +1270,17 @@ void Engine::probe_done(std::uint32_t now) {
     switch (pr_) {
         case Pr::Entry:
         case Pr::Handoff:
-            if (mean < pd::programmable_floor_mv(tgt_mv_) || mean > pd::programmable_ceiling_mv(tgt_mv_)) pr_bits_ |= kEnLevel;
+            if (!pr_reask_) {
+                if (mean < pd::programmable_floor_mv(tgt_mv_) || mean > pd::programmable_ceiling_mv(tgt_mv_)) pr_bits_ |= kEnLevel;
+                if (mean >= 0) {   // the same Request again: a source whose offset sticks until the next Request shows it here
+                    pr_first_ = mean;
+                    pr_reask_ = true;
+                    probe_go(tgt_pos_, tgt_mv_, kEntrySettleMs, kEntrySettleMs + kEntryReadMs, now);
+                    return;
+                }
+            } else if (mean >= 0 && std::abs(pr_first_ - mean) > backlash_limit_mv(pdo(tgt_pos_).type == pd::PdoType::Avs)) {
+                pr_bits_ |= kEnLanded;
+            }
             move_meas(pr_bits_);
             break;
         case Pr::Zoom:
@@ -1297,13 +1313,39 @@ void Engine::probe_done(std::uint32_t now) {
 void Engine::probe_refused(std::uint32_t now) {
     if (ph_ == Ph::Probe && pr_judge_ && sent_) {
         move_meas(pr_bits_ | kEnReject);
-        if (pr_ == Pr::Handoff && pr_i_ == 2) ++pr_i_;   // the move there refused: there is no way back to judge
+        if (pr_ == Pr::Handoff && pr_i_ == 2 && !pr_reask_) ++pr_i_;   // the move there refused: there is no way back to judge
         probe_next(now);
         return;
     }
     env_->on_note(K2_P("probe level refused"));
     probe_item_end();
     probe_next(now);
+}
+
+// P55's up/down compare over a pass (not the slams): the up leg keeps each 100 mV request's residual, the down leg compares its own
+// with it. The meter's gain error is the same both ways, so the difference is the source's alone.
+void Engine::updown() {
+    const Level& v = lv_;
+    if (v.mv.cls >= kSlam) return;
+    const std::int32_t off = v.mv.to_mv - ud_lo_;
+    if (off < 0 || off % 100 != 0 || static_cast<std::size_t>(off / 100) >= kUdLevels) return;
+    const std::size_t i = static_cast<std::size_t>(off / 100);
+    const int sh = (i & 1) ? 4 : 0;
+    const std::int32_t res = v.final_mv - v.mv.to_mv;
+    std::uint8_t& cell = ud_[i / 2];
+    if (v.up) {
+        if (!ud_based_) { ud_base_ = static_cast<std::int16_t>(res); ud_based_ = true; }
+        std::int32_t q = (res - ud_base_ + (res >= ud_base_ ? 5 : -5)) / 10;
+        q = q < -7 ? -7 : q > 7 ? 7 : q;
+        cell = static_cast<std::uint8_t>((cell & ~(0xF << sh)) | ((q & 0xF) << sh));
+        return;
+    }
+    const int nib = cell >> sh & 0xF;
+    if (nib == 8) return;   // not reached on the way up (a refused or unsteady level, a setup move)
+    const std::int32_t up = ud_base_ + (nib >= 8 ? nib - 16 : nib) * 10;
+    const std::int32_t diff = res - up, lim = backlash_limit_mv(v.mv.avs);
+    meas(v.mv.avs ? Check::AvsBacklash : Check::PpsBacklash, {diff < 0 ? -diff : diff, 0, 0, lim, v.a, v.b});
+    if (diff > lim || diff < -lim) spans_.add(v.mv.pos, v.mv.avs, v.mv.to_mv, diff, std::max<std::int32_t>(100, step_mv(prog().kind, v.mv.cls)));
 }
 
 // The run of judged levels the detector holds: every one gets its toggle value (P25 / A25 / E25), a hit goes to the map.

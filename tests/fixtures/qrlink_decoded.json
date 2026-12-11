@@ -2495,7 +2495,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -2515,7 +2515,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -2535,7 +2535,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -4146,7 +4146,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -4166,7 +4166,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -4186,7 +4186,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -5793,7 +5793,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -5813,7 +5813,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -5833,7 +5833,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -7444,7 +7444,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -7464,7 +7464,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -7484,7 +7484,7 @@
      "text": "-",
      "unit": "mv",
      "verdict": "pending",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
@@ -9030,7 +9030,7 @@
      "skip": null,
      "text": "0.010 V",
      "unit": "mv",
-     "verdict": "unverified",
+     "verdict": "pass",
      "weight": 3,
      "worst": 10
     },
@@ -9070,14 +9070,14 @@
      "skip": null,
      "text": "0.010 V",
      "unit": "mv",
-     "verdict": "unverified",
+     "verdict": "pass",
      "weight": 3,
      "worst": 10
     },
     {
-     "a": 5,
-     "at_text": "APDO 5 20 mV up to 7.0 V",
-     "b": 70,
+     "a": 133,
+     "at_text": "APDO 5 20 mV down to 10.9 V",
+     "b": 109,
      "fails": 0,
      "hi": 40,
      "key": "pps_backlash",
@@ -9085,13 +9085,13 @@
      "label": "PPS backlash",
      "limit_text": "<= 0.040 V",
      "lo": 0,
-     "n": 2,
+     "n": 115,
      "penalty": 0,
      "skip": null,
      "text": "0.000 V",
      "unit": "mv",
-     "verdict": "unverified",
-     "weight": 2,
+     "verdict": "pass",
+     "weight": 3,
      "worst": 0
     },
     {
@@ -9111,13 +9111,13 @@
      "text": "-",
      "unit": "mv",
      "verdict": "skip",
-     "weight": 2,
+     "weight": 3,
      "worst": null
     },
     {
-     "a": 9,
-     "at_text": "APDO 9 100 mV up to 19.3 V",
-     "b": 193,
+     "a": 137,
+     "at_text": "APDO 9 100 mV down to 2.3 V",
+     "b": 23,
      "fails": 0,
      "hi": 200,
      "key": "eavs_backlash",
@@ -9125,13 +9125,13 @@
      "label": "EAVS backlash",
      "limit_text": "<= 0.200 V",
      "lo": 0,
-     "n": 2,
+     "n": 168,
      "penalty": 0,
      "skip": null,
      "text": "0.000 V",
      "unit": "mv",
-     "verdict": "unverified",
-     "weight": 2,
+     "verdict": "pass",
+     "weight": 3,
      "worst": 0
     },
     {
@@ -9240,10 +9240,10 @@
      "fam": "P",
      "group": "PPS",
      "notes": 0,
-     "pass": 10,
+     "pass": 12,
      "penalty": 34,
      "skip": 0,
-     "unverified": 3,
+     "unverified": 1,
      "worst": {
       "key": "pps_ps_rdy",
       "label": "PPS PS_RDY",
@@ -9268,10 +9268,10 @@
      "fam": "E",
      "group": "EPR AVS",
      "notes": 0,
-     "pass": 11,
+     "pass": 13,
      "penalty": 26,
      "skip": 0,
-     "unverified": 2,
+     "unverified": 0,
      "worst": {
       "key": "eavs_ps_rdy",
       "label": "EAVS PS_RDY",
@@ -9391,7 +9391,7 @@
       null,
       null,
       null,
-      "unverified",
+      "pass",
       null,
       null
      ],
@@ -9521,7 +9521,7 @@
       null,
       null,
       null,
-      "unverified",
+      "pass",
       null,
       null
      ],
@@ -9608,7 +9608,7 @@
       null,
       null,
       null,
-      "unverified",
+      "pass",
       null,
       null,
       null,
@@ -9790,7 +9790,7 @@
       null,
       null,
       null,
-      "unverified",
+      "pass",
       null,
       null,
       null,
@@ -9905,10 +9905,10 @@
    "seq": 7,
    "tally": {
     "fail": 5,
-    "pass": 43,
+    "pass": 47,
     "pending": 0,
     "skip": 17,
-    "unverified": 6
+    "unverified": 2
    },
    "unconfirmed": false,
    "version": 7,

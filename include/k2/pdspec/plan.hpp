@@ -372,8 +372,8 @@ struct Move {
 };
 
 // The 20 mV PPS pass: Zones (the default: the part's start, middle and top 10-step windows, the APDO's top 2 V and +-200 mV around 9,
-// 12, 15 and 20 V, where phones sit and chargers switch ranges), Full (the whole range, --pps-full) or Phone (6.6-11 V and 13.6-21 V,
-// the bands phones ask for). The 100 / 500 mV passes and the slams cover the whole window in every preset.
+// 12, 15 and 20 V, where phones sit and chargers switch ranges), Full (the whole range, --pps-full) or Phone (the Zones plus 6.6-11 V and
+// 13.6-21 V, the bands phones ask for). The 100 / 500 mV passes and the slams cover the whole window in every preset.
 enum class Fine : std::uint8_t { Zones, Full, Phone };
 inline constexpr std::size_t kMaxZones = 8;
 inline constexpr std::int32_t kTopFineMv = 2000;                  // the APDO's top this wide runs at 20 mV (Zones)
@@ -495,10 +495,8 @@ inline Zones fine_zones(const Prog& p, std::int32_t lo, std::int32_t hi, Fine fi
     Zones z;
     const std::int32_t span = kWindowSteps * step;
     if (fine == Fine::Full || hi - lo < 3 * span) return z;
-    if (fine == Fine::Phone) {
+    if (fine == Fine::Phone)   // the bands on top of the zones (the top 2 V is where folds start): 7 stretches at most
         for (std::size_t i = 0; i < kPhoneBands.size(); i += 2) z.add(kPhoneBands[i], kPhoneBands[i + 1], lo, hi, step);
-        return z;
-    }
     const std::int32_t mid = ((lo + hi) / 2 - span / 2) / step * step;
     z.add(lo, lo + span, lo, hi, step);
     z.add(mid, mid + span, lo, hi, step);

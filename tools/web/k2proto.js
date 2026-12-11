@@ -2505,12 +2505,12 @@ var K2Proto = (function () {
     ["pps_rdy_early", "PPS rdy early", "max", "mv", 3, "P65", 2],
     ["avs_rdy_early", "AVS rdy early", "max", "mv", 3, "A65", 4],
     ["eavs_rdy_early", "EAVS early", "max", "mv", 3, "E65", 8],
-    ["pps_toggle", "PPS toggle", "max", "mv", 3, "P25", 2, true],
-    ["avs_toggle", "AVS toggle", "max", "mv", 3, "A25", 4, true],
-    ["eavs_toggle", "EAVS toggle", "max", "mv", 3, "E25", 8, true],
-    ["pps_backlash", "PPS backlash", "max", "mv", 2, "P55", 2, true],
-    ["avs_backlash", "AVS backlash", "max", "mv", 2, "A55", 4, true],
-    ["eavs_backlash", "EAVS backlash", "max", "mv", 2, "E55", 8, true],
+    ["pps_toggle", "PPS toggle", "max", "mv", 3, "P25", 2],
+    ["avs_toggle", "AVS toggle", "max", "mv", 3, "A25", 4],
+    ["eavs_toggle", "EAVS toggle", "max", "mv", 3, "E25", 8],
+    ["pps_backlash", "PPS backlash", "max", "mv", 3, "P55", 2],
+    ["avs_backlash", "AVS backlash", "max", "mv", 3, "A55", 4],
+    ["eavs_backlash", "EAVS backlash", "max", "mv", 3, "E55", 8],
     ["apdo_entry", "APDO entry", "max", "count", 3, "T60", 6],
     ["apdo_handoff", "APDO handoff", "max", "count", 3, "T70", 6]
   ].map(function (r, i) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], ref: r[5], fam: r[5][0], cols: r[6], id: i, inferred: !!r[7] }; });
@@ -3316,7 +3316,7 @@ var K2Proto = (function () {
   };
   K2Remote.prototype.pdSpecStatus = async function () { return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, [0])).payload); };
   // Steps the charger through its levels, Hard Resets it and detaches it (no load, inside the PD rules): it needs `confirm`. full20 sweeps
-  // the PPS 20 mV class over the whole APDO window (else the fine zones), phone only 6.6-11 V and 13.6-21 V. A charger whose list differs from its
+  // the PPS 20 mV class over the whole APDO window (else the fine zones), phone adds 6.6-11 V and 13.6-21 V. A charger whose list differs from its
   // card's last run holds the START (the status state reads "listwarn" until it is stopped); a second START goes past it.
   // families: a unit mask (0x3F at most, bit 15 clear: every caps family runs) or the family mask with bit 15 (0x9FFF = all); cable: the pick
   // byte (0 = EPR, 1 off, 2 3 A, 3 5 A, 4 EPR, 16 + n vendor n, 64 + n saved n), which with a wide mask uses the five byte form.
