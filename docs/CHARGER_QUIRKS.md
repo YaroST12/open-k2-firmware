@@ -913,6 +913,15 @@ Ports (operator, 2026-11-10): C1 and C2 are the 120 W ports (20 V 6 A with the X
     `[FC] dcp check ... result=2` also found the pair shorted at idle on this port, against the "does not short" reading
     above; not reconciled.
 
+- **PD Spec Check, full run** (2026-12-12, 1.4.2-553-095b605e, K2 top plug straight in, `--cable vendor:4` (the built-in
+  OnePlus identity), no load, `runs/2026-12-12-oneplus120/run-all`, 323 s): score 99, 29 pass / 6 fail / 35 skip. The brick read the
+  identity (SOP' reply sent) but kept 6 PDOs at 3 A: no 20 V 3.25 A and no PPS 5-5.9 V 5.1 A, unlike the 2026-11-15 run
+  (`op120-qa/run4-stream`, 7 PDOs). PPS PS_RDY 17-18 ms on every step size (pass); PPS timeout 14.1 s (pass). Fails:
+  - Fixed steps down undershoot: 20 -> 12 V to 9.12 V (`overshoot`, 9 of 20 transitions; 2026-11-15: 20 -> 15 V to 11.93 V).
+  - PS_RDY before the level: 12 -> 5 V at 5.43 V (`ps_rdy_early`); the PPS 21 -> 5 V slam at 10.27 V, then a dip to 4.08 V.
+  - PPS levels depend on direction: down legs about 50 mV high at 17-20 V (`pps_backlash` 54 mV, 11 fails), 116 mV spread at
+    5.5 V on 500 mV steps down (`pps_stable`, 10 fails).
+
 ### VIA Labs dock (042B:0211, via TB3 dock tests)
 - `pd2-ama-identity`: ID header product type 5 (AMA), AMA VDO 0x0000000A = USB 3.2 Gen1+Gen2.
 - Advertises DP and TB SVIDs; hosts without TB enter DP only.
