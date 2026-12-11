@@ -117,12 +117,15 @@ inline constexpr std::array kCommonLimits{
     lim(C::AvsStep, sc::step_limits(true, 2, 1000).lo, sc::step_limits(true, 2, 1000).hi),
     lim(C::EAvsStep, sc::step_limits(true, 1, 500).lo, sc::step_limits(true, 1, 500).hi),
     lim(C::EAvsStep, sc::step_limits(true, 2, 1000).lo, sc::step_limits(true, 2, 1000).hi),
-    lim(C::PpsToggle, 0, sc::kToggleMv),
-    lim(C::AvsToggle, 0, sc::kToggleMv),
-    lim(C::EAvsToggle, 0, sc::kToggleMv),
+    lim(C::PpsToggle, 0, 30),    // toggle_spread_mv(false); AVS / EAVS: the one toggle limit before the spread / offset split
+    lim(C::AvsToggle, 0, 30),
+    lim(C::EAvsToggle, 0, 30),
     lim(C::PpsBacklash, 0, sc::backlash_limit_mv(false)),
     lim(C::AvsBacklash, 0, sc::backlash_limit_mv(true)),
     lim(C::EAvsBacklash, 0, sc::backlash_limit_mv(true)),
+    lim(C::PpsToggle, 0, sc::kToggleOffMv),   // the offset limit; AVS's spread limit is the same 60 mV
+    lim(C::AvsToggle, 0, sc::kToggleOffMv),
+    lim(C::EAvsToggle, 0, sc::kToggleOffMv),
 };
 // The k-th (1-based) entry of check c, nullptr when it has none.
 constexpr const CommonLimit* common_limit(sc::Check c, unsigned k) {

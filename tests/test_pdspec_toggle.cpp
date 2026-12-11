@@ -94,11 +94,11 @@ void streaming_and_cuts() {
     d.cut(false);
     CHECK_COND(!d.pop(o));
     // A 5-level run: each has 4.
-    for (int i = 0; i < 5; ++i) d.push({9020 + 20 * i, 9020 + 20 * i + (i == 2 ? 60 : 0), 0, 7});
+    for (int i = 0; i < 5; ++i) d.push({9020 + 20 * i, 9020 + 20 * i + (i == 2 ? 70 : 0), 0, 7});
     d.cut(false);
     n = 0;
     int hits = 0;
-    while (d.pop(o)) { ++n; hits += o.hit; if (o.hit) { CHECK_EQ(o.req_mv, 9060); CHECK_EQ(o.dev_mv, 60); CHECK_EQ(int(o.a), 7); } }
+    while (d.pop(o)) { ++n; hits += o.hit; if (o.hit) { CHECK_EQ(o.req_mv, 9060); CHECK_EQ(o.dev_mv, 70); CHECK_EQ(int(o.a), 7); } }
     CHECK_EQ(n, 5);
     CHECK_EQ(hits, 1);
 }
@@ -142,10 +142,16 @@ void map_joins_and_phases() {
     for (int i = 0; i < 4; ++i) u.add(6, false, 3000 + 1000 * i, 50, 100);
     CHECK_EQ(u.size(), kMaxPerApdo);
     CHECK_EQ(int(u.dropped()), 3);
-    CHECK_EQ(int(ToggleMap::judge(8000, 8050, 110, -20)), int(TogglePhase::Toggling));
-    CHECK_EQ(int(ToggleMap::judge(16040, 16100, 8, -30)), int(TogglePhase::StuckHigh));
-    CHECK_EQ(int(ToggleMap::judge(9000, 8940, 8, -20)), int(TogglePhase::StuckLow));
-    CHECK_EQ(int(ToggleMap::judge(9000, 8985, 8, -20)), int(TogglePhase::Quiet));
+    CHECK_EQ(int(ToggleMap::judge(8000, 8050, 110, -20, false)), int(TogglePhase::Toggling));
+    CHECK_EQ(int(ToggleMap::judge(16040, 16100, 8, -30, false)), int(TogglePhase::StuckHigh));
+    CHECK_EQ(int(ToggleMap::judge(9000, 8900, 8, -20, false)), int(TogglePhase::StuckLow));
+    CHECK_EQ(int(ToggleMap::judge(9000, 8985, 8, -20, false)), int(TogglePhase::Quiet));
+    // the split limits: a steady 40 mV off is quiet for both kinds; a 45 mV spread toggles on PPS, not on AVS
+    CHECK_EQ(int(ToggleMap::judge(20240, 20258, 4, -22, false)), int(TogglePhase::Quiet));
+    CHECK_EQ(int(ToggleMap::judge(10000, 10130, 4, 88, true)), int(TogglePhase::Quiet));
+    CHECK_EQ(int(ToggleMap::judge(10000, 10160, 4, 88, true)), int(TogglePhase::StuckHigh));
+    CHECK_EQ(int(ToggleMap::judge(9000, 9000, 45, 0, false)), int(TogglePhase::Toggling));
+    CHECK_EQ(int(ToggleMap::judge(9000, 9000, 45, 0, true)), int(TogglePhase::Quiet));
 }
 
 }  // namespace

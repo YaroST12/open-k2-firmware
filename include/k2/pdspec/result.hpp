@@ -229,7 +229,8 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'P', 65, kColPps, K2_P("pps_rdy_early"), K2_P("PPS rdy early"), Kind::Max, Unit::Mv, 3},
     {'A', 65, kColAvs, K2_P("avs_rdy_early"), K2_P("AVS rdy early"), Kind::Max, Unit::Mv, 3},
     {'E', 65, kColEavs, K2_P("eavs_rdy_early"), K2_P("EAVS early"), Kind::Max, Unit::Mv, 3},
-    // value = the larger of |residual - the neighbours' median| and the level's spread, limit kToggleMv (inferred, toggle.hpp)
+    // value = the level's spread (limit toggle_spread_mv: 30 mV PPS, 60 mV AVS) or |residual - the neighbours' median| (limit kToggleOffMv,
+    // 60 mV), whichever is nearer its limit (inferred, toggle.hpp ToggleOut::value)
     {'P', 25, kColPps, K2_P("pps_toggle"), K2_P("PPS toggle"), Kind::Max, Unit::Mv, 3},
     {'A', 25, kColAvs, K2_P("avs_toggle"), K2_P("AVS toggle"), Kind::Max, Unit::Mv, 3},
     {'E', 25, kColEavs, K2_P("eavs_toggle"), K2_P("EAVS toggle"), Kind::Max, Unit::Mv, 3},

@@ -1293,13 +1293,17 @@ void Engine::probe_done(std::uint32_t now) {
             break;
         case Pr::Revisit:
             if (mean >= 0 && pr_t_) {
-                const std::int32_t dev = mean - pb_->v.c - pr_t_->trend_mv, spread = hold_.spread();
-                pr_t_->phase = ToggleMap::judge(pb_->v.c, mean, spread, pr_t_->trend_mv);
+                const bool avs = prog().kind == ProgKind::Avs;
+                const std::int32_t spread = hold_.spread();
+                pr_t_->phase = ToggleMap::judge(pb_->v.c, mean, spread, pr_t_->trend_mv, avs);
                 if (pr_t_->looks < 0xFF) ++pr_t_->looks;
                 if (pr_t_->phase != TogglePhase::Quiet && pr_t_->seen < 0xFF) ++pr_t_->seen;
-                const std::int32_t size = std::max(dev < 0 ? -dev : dev, spread);
-                meas(prog().kind == ProgKind::Avs ? Check::AvsToggle : Check::PpsToggle,
-                     {size, 0, 0, kToggleMv, static_cast<std::uint8_t>(tgt_pos_ | 0x80), static_cast<std::uint8_t>(pb_->v.c / 100)});
+                ToggleOut o;   // the look as one more level against the trend its neighbours gave
+                o.dev_mv = mean - pb_->v.c - pr_t_->trend_mv;
+                o.spread_mv = spread;
+                o.avs = avs;
+                meas(avs ? Check::AvsToggle : Check::PpsToggle,
+                     {o.value(), 0, 0, o.limit(), static_cast<std::uint8_t>(tgt_pos_ | 0x80), static_cast<std::uint8_t>(pb_->v.c / 100)});
             }
             break;
         case Pr::Backlash:
@@ -1375,7 +1379,7 @@ void Engine::updown() {
 
 // The run of judged levels the detector holds: every one gets its toggle value (P25 / A25 / E25), a hit goes to the map.
 void Engine::toggle_push(std::int32_t req_mv, std::int32_t out_mv, std::int32_t spread_mv, std::uint8_t a) {
-    pb_->det.push({req_mv, out_mv, spread_mv, a});
+    pb_->det.push({req_mv, out_mv, spread_mv, a, prog().kind == ProgKind::Avs});
     toggle_drain(false);
 }
 
@@ -1384,7 +1388,7 @@ void Engine::toggle_drain(bool cut, bool landing) {
     ToggleOut o;
     while (pb_->det.pop(o)) {
         const bool avs = prog().kind == ProgKind::Avs;
-        meas(avs ? Check::AvsToggle : Check::PpsToggle, {o.size(), 0, 0, kToggleMv, o.a, static_cast<std::uint8_t>(o.req_mv / 100)});
+        meas(avs ? Check::AvsToggle : Check::PpsToggle, {o.value(), 0, 0, o.limit(), o.a, static_cast<std::uint8_t>(o.req_mv / 100)});
         if (!o.hit) continue;
         const auto pos = static_cast<std::uint8_t>(o.a & 15);
         const bool kept = pb_->tmap.add(pos, avs, o.req_mv, o.size(), o.trend_mv, (o.a >> 4 & 7) == 0, avs ? 200 : 100) != nullptr;
