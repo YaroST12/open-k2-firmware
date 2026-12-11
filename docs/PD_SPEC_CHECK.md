@@ -252,7 +252,7 @@ runs four passes, each from the window's minimum up to its maximum and back down
 
 The 20 mV zones of a default run (`plan.hpp` `fine_zones`, joined where they touch): 10 steps at the window's start, middle and top;
 the APDO's top 2 V; +-200 mV around 9, 12, 15 and 20 V. The Phone preset (`--phone`, the web start form; remote start flag bit 3) adds 20 mV
-over 6.6-11 V and 13.6-21 V, where phones park, to those zones (the top 2 V is where folds start). A 3.3-11 V APDO measures 508 moves by default (248 before the zones), 958 with
+over 6.6-11 V and 13.6-21 V, where phones park, to those zones (the top 2 V is where folds start). It has no control on the K2 itself: the remote and the web start it. A 3.3-11 V APDO measures 508 moves by default (248 before the zones), 958 with
 `--pps-full`. An APDO whose minimum is under 5 V runs its passes from 5 V up first, then the same passes under 5 V, then the slams over
 the whole window: a source that misbehaves at the low end cannot cut the rest of the APDO short.
 
@@ -369,7 +369,8 @@ levels (`ProbeState`, 492 B) are lent from the charger test's deep-sweep buffer 
   no 5 V between. Each move is judged as a PDO change: Accept (a Reject or Wait is bit 1), PS_RDY within tSrcTransReq (325 ms SPR, +2 ms
   on the wire; bit 2; a main-loop stamp over it is only suspect), the level inside +-5 % after 350 ms (bit 4), the contract kept (bit
   8). Then the same Request again, read the same way: a level more than two programming steps (40 mV PPS, 200 mV AVS) off the first
-  is bit 16. A source whose offset holds until the next Request (the UGREEN 65W lands +100 mV after a downward crossing of 8.0 or
+  is bit 16. Why the second Request: +-5 % is 400 mV at 8 V, so an offset of 100 mV passes bit 4; the same Request from the level the
+  first one gave moves nothing, so its level is the source's own for that request and the difference is the offset the move left. A source whose offset holds until the next Request (the UGREEN 65W lands +100 mV after a downward crossing of 8.0 or
   14.0 V: a handoff from AVS 14.5 V to PPS 13.0 V) shows it here, free of the meter's gain error. The value is the bits, filed under
   the APDO asked for; EPR AVS needs EPR mode first and is not entered.
 - **Backlash** (`pps_backlash`, `avs_backlash`, `eavs_backlash`, P55 / A55 / E55): at a third and two thirds of the window (of its part from 5 V up), the
@@ -627,7 +628,9 @@ python3 tools/k2_remote.py pd-spec status | result | stop        # --json for th
 ```
 
 `run` saves `result.json` (the raw blob in hex and its decode), `report.txt` and `stream.log` (the `[PDSPEC]` log lines) under
-`runs/pd-spec-<charger>-<stamp>/`; result.json also carries `family_s`, the seconds each family took (from the 2 s polls). The
+`runs/pd-spec-<charger>-<stamp>/`; result.json also carries `family_s`, the seconds each family took (from the 2 s polls). Newer keys
+are added, never changed, and written only when set: `phone` (true: the phone preset) and `probe_lists` (the toggle map and P55's
+up/down spans, from the blob's last tail); a charger file's `pdspec` is the same decode. Readers ignore keys they do not know. The
 family names are `transitions`, `pps-avs` (`pps-steps` still reads), `pps-timeout`, `epr-timeout`, `hard-reset`, `detach`. The
 report lists every check, then the transitions and one line per programmable pass: APDO, kind, step size (or slams), window, moves,
 the worst band and PS_RDY times, the worst level error, the worst monotonic delta, the worst overshoot, the worst out-of-band stretch,

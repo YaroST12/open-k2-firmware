@@ -309,6 +309,13 @@ class Decode(unittest.TestCase):
             out = json.loads(subprocess.run([node, "-e", src, tailed.hex()], capture_output=True, text=True, check=True).stdout)
             self.assertEqual(out, {"fw": r["fw"], "cable_seen": r["cable_seen"], "fp": 0})
 
+    def test_phone_key_only_when_set(self):
+        # additive (docs/PD_SPEC_CHECK.md): the phone preset (opts bit 2) adds "phone"; a run without it has no such key
+        self.assertNotIn("phone", self.r)
+        b = bytearray(self.blob)
+        b[15] |= 4
+        self.assertIs(pb.decode_blob(bytes(b))["phone"], True)
+
     def test_header(self):
         r = self.r
         self.assertEqual((r["state"], r["stop"], r["elapsed_s"], r["release_unconfirmed"]), ("finished", "done", 321, True))

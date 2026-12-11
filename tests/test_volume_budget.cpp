@@ -327,9 +327,13 @@ const Row* all_stores_on(std::uint32_t blocks, std::uint32_t& free, bool pdstres
 // not proven free) holds them all as well, with less to spare.
 void test_all_stores_on_one_volume() {
     std::uint32_t free = 0;
+    // Recorded with docs/ARCHITECTURE.md ("Measured by the test"), 2026-12-11, PD Spec sections at the 1200 B card section with the
+    // probe lists: 21 free, 9 with PD Stress. A store change that moves them updates both.
     CHECK_EQ(all_stores_on(kVolume, free) == nullptr, 1);
     CHECK_EQ(free >= 8, 1);
+    CHECK_EQ(free, 21u);
     CHECK_EQ(all_stores_on(kVolume, free, true) == nullptr, 1);
+    CHECK_EQ(free, 9u);
     CHECK_EQ(all_stores_on(kBase, free) == nullptr, 1);
 }
 

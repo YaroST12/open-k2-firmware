@@ -4294,6 +4294,7 @@ var K2Proto = (function () {
              elapsed_s: u16(b, 10), release_unconfirmed: !!(b[12] & 1), caps_note: version === 1 ? null : pdSpecName(PDSPEC_CAPS_NOTES, b[14]),
              full20: version !== 1 && !!(b[15] & 1), tally: tally, claim: pdSpecClaimSum(checks, claim), checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };
+    if (version !== 1 && (b[15] & 4)) res.phone = true;   // the phone preset (pdspec::kOptPhone): only when set, as the lists
     if (lists) res.probe_lists = lists;
     return res;
   }
@@ -11842,6 +11843,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2CardStep
 // Publish button, tools/charger_export.mjs and the charger-submission workflow (tools/charger_submission.mjs).
 // A file is {format: 2, lists: [entry]}: one entry per exported PDO list (the K2 keeps one card per list), each
 //   {exported: "YYYY-MM-DD", card (payload + list sidecar + provenance), steps, deep, lists (the sibling list sidecars), pdspec}.
+//   pdspec is K2Proto.decodePdSpecBlob's decode; its keys only grow, the new ones written only when set (phone, probe_lists):
+//   readers and validate() pass keys they do not know.
 //   read(k2, no, opts)         one entry from a connected K2 (K2Proto.K2Remote), and a note about the PD Spec part
 //   merge(entry, old, force)   the file with the entry in: replaces its own list (fingerprint), adds a sibling list, refuses another
 //                              charger's file (Refused) unless force (which starts the file over)

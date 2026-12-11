@@ -5,6 +5,8 @@
 // Publish button, tools/charger_export.mjs and the charger-submission workflow (tools/charger_submission.mjs).
 // A file is {format: 2, lists: [entry]}: one entry per exported PDO list (the K2 keeps one card per list), each
 //   {exported: "YYYY-MM-DD", card (payload + list sidecar + provenance), steps, deep, lists (the sibling list sidecars), pdspec}.
+//   pdspec is K2Proto.decodePdSpecBlob's decode; its keys only grow, the new ones written only when set (phone, probe_lists):
+//   readers and validate() pass keys they do not know.
 //   read(k2, no, opts)         one entry from a connected K2 (K2Proto.K2Remote), and a note about the PD Spec part
 //   merge(entry, old, force)   the file with the entry in: replaces its own list (fingerprint), adds a sibling list, refuses another
 //                              charger's file (Refused) unless force (which starts the file over)

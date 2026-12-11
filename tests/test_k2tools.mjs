@@ -318,6 +318,9 @@ test("pdspec: a PSC2 blob decodes to the header, checks, timers, transitions and
   const r = P.decodePdSpecBlob(blob);
   assert.deepEqual([r.version, r.state, r.stop, r.score, r.elapsed_s, r.release_unconfirmed], [2, "finished", "done", 700, 95, true]);
   assert.deepEqual([r.caps_note, r.full20], ["PPS without AVS: allowed before PD R3.3", true]);
+  assert.equal("phone" in r, false);   // additive: only a phone-preset run has the key
+  const ph = Uint8Array.from(blob); ph[15] |= 4;
+  assert.equal(P.decodePdSpecBlob(ph).phone, true);
   assert.equal(r.checks.length, n);
   assert.equal(n, 41);
   assert.deepEqual([r.checks[0].key, r.checks[0].verdict, r.checks[0].worst, r.checks[0].hi], ["accept_time", "pass", 20000, 25000]);

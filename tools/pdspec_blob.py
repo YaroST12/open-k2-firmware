@@ -863,6 +863,8 @@ def decode_blob(b):
             "groups": group_summary(checks) if version >= 3 else None,
             "caps_families": caps_families(checks, meta, cl) if version >= 3 else None,
             "claim": claim_sum(checks, cl) if version >= 2 else None}
+    if version != 1 and opts & 4:   # the phone preset (pdspec::kOptPhone): written only when set, as the lists
+        r["phone"] = True
     if lists is not None:
         r["probe_lists"] = lists
     return r

@@ -3105,6 +3105,7 @@ var K2Proto = (function () {
              elapsed_s: u16(b, 10), release_unconfirmed: !!(b[12] & 1), caps_note: version === 1 ? null : pdSpecName(PDSPEC_CAPS_NOTES, b[14]),
              full20: version !== 1 && !!(b[15] & 1), tally: tally, claim: pdSpecClaimSum(checks, claim), checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };
+    if (version !== 1 && (b[15] & 4)) res.phone = true;   // the phone preset (pdspec::kOptPhone): only when set, as the lists
     if (lists) res.probe_lists = lists;
     return res;
   }
