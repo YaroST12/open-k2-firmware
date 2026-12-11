@@ -360,8 +360,10 @@ in the version 7 record (flags bit 2, between the cells and the matrix: `docs/QR
 the provenance (length-gated: older readers stop at the provenance). 4 B, then 11 B a window and 7 B a span (148 B at most). The web
 report lists them after the matrix with `+N more`; `tools/pdspec_blob.py` (`k2_remote pd-spec`, `pd_spec.py`) prints them under the
 checks. A record too long for its buffer drops the lists first (the blob keeps them). The detector, the map, the spans and the up/down
-levels (`ProbeState`, 492 B) are lent from the charger test's deep-sweep buffer past the record pool, so they cost no `.bss`; without it
-(a charger test holds it) a run is refused as busy.
+levels, the probe stage's variables and the result matrix (`ProbeState`, 788 B) are lent from the charger test's deep-sweep store
+(`ctsweep::Store`: its point record and rows, 2128 B) past the record pool, so they cost no `.bss`; without it (a charger test holds it)
+a run is refused as busy. The store is lent only while the charger test is not running, after its card and block are saved; a run's
+start or resume takes it back and drops PD Spec's finished result first.
 
 **Probes** (`Engine` "probes"; one Request each, read at poll pace from the PS_RDY, never part of a pass record or the monotonic chain).
 - **Entry** (`apdo_entry`, T60): before the passes, from the fixed 5 V contract straight to each SPR window's middle (of its part from

@@ -58,12 +58,34 @@ inline constexpr std::size_t kPoolBytes = pool_need(kMaxNodes - 1, 0, true);
 // 224 cover a 22.3 V window (EPR AVS from 15 V to 36 V). One byte past the cells: a cell is read as the 16 bits it starts in.
 inline constexpr std::size_t kUdLevels = 224;
 inline constexpr unsigned kUdBits = 5;
+// The probe stage's variables (Engine::probe_*; the stage itself, Engine::pr_, stays: probe_stage() reads it before a start).
+struct ProbeVars {
+    bool acc = false;               // the probe level in flight got its Accept
+    bool judge = false;             // ... and is an entry / handoff move (T60 / T70)
+    bool reask = false;             // ... the same Request again: its level is the reference of the first one (kEnLanded)
+    bool ud_based = false;          // P55: the pass's first residual is in ud_base
+    std::uint8_t resumes = 0;       // the resets of the pass in flight
+    std::uint8_t k = 0, k2 = 0;     // entry: the window; handoff: the pair; window probes: w_
+    std::uint8_t i = 0, n = 0;      // the step within the item, and the items done in the stage (per-window caps)
+    std::int16_t ud_base = 0;       // P55's up/down compare (the levels in ProbeState::ud): the pass's first residual, its lowest request
+    std::uint16_t ud_lo = 0;
+    std::int32_t bits = 0;          // the move's kEn* bits so far
+    std::int32_t first = 0;         // the level the move's first PS_RDY gave
+    std::int32_t c = 0;             // zoom: the level it centres on; revisit: the level; backlash: the centre
+    std::int32_t lo = 0, hi = 0;    // backlash: the lowest and highest level read at the centre
+    std::uint32_t t1 = 0, settle = 0, dwell = 0;
+    std::int32_t sum = 0, ns = 0;
+};
+// The result matrix rides here too: like the record pool it lives as long as the result (2026-12-11: 312 B of .bss back to the PSP).
 struct ProbeState {
     ToggleDetector det{};
     ToggleMap tmap{};
     SpanList spans{};
     std::array<std::uint8_t, (kUdLevels * kUdBits + 7) / 8 + 1> ud{};
+    ProbeVars v{};
+    Matrix mx{};
 };
+inline constexpr Matrix kNoMatrix{};   // matrix() of an engine that never started
 inline constexpr std::size_t kProbeBytes = sizeof(ProbeState);
 static_assert(alignof(ProbeState) <= 4, "lent from an int16_t buffer aligned to 4");
 constexpr bool pool_fits_every_list() {
@@ -363,7 +385,7 @@ public:
     std::uint32_t elapsed_ms(std::uint32_t now_ms) const { return running_ ? now_ms - t0_ : end_ms_ - t0_; }
     const std::array<Agg, kChecks>& agg() const { return agg_; }
     const Agg& agg(Check c) const { return agg_[static_cast<std::size_t>(c)]; }
-    const Matrix& matrix() const { return mx_; }   // the verdict per (check, level): the record's matrix
+    const Matrix& matrix() const { return pb_ ? pb_->mx : kNoMatrix; }   // the verdict per (check, level): the record's matrix
     const Timers& timers() const { return tm_; }
     std::uint8_t suspects() const { return suspect_; }
     std::uint16_t holds() const { return holds_; }   // levels looked at longer (Ph::Hold) over the run
@@ -427,7 +449,7 @@ private:
     };
     enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family, Probe };
     // The probes of the programmable family: entry and handoff before the passes, per window after its passes the zooms, revisits and
-    // backlash. Pr = the stage; pr_i_ the step within its item.
+    // backlash. Pr = the stage; ProbeVars::i the step within its item.
     enum class Pr : std::uint8_t { None, Entry, Handoff, Zoom, Revisit, Backlash };
     enum class Rs : std::uint8_t { Pass, PassStart, Probe, ProbeStop };   // where a resume picks up (ProbeStop: the probe stage ends)
     // rdy_unjudged: the PS_RDY time was a suspect one over its limit (judge_time): no value for a pass record.
@@ -633,23 +655,8 @@ private:
     Pr pr_ = Pr::None;
     Rs rs_ = Rs::Pass;
     bool resume_ = false;               // a reset is being recovered from: resume_go, not the next family
-    bool pr_acc_ = false;               // the probe level in flight got its Accept
-    bool pr_judge_ = false;             // ... and is an entry / handoff move (T60 / T70)
-    bool pr_reask_ = false;             // ... the same Request again: its level is the reference of the first one (kEnLanded)
-    std::uint8_t resumes_ = 0, resumes_run_ = 0;
-    std::uint8_t pr_k_ = 0, pr_k2_ = 0;  // entry: the window; handoff: the pair; window probes: w_
-    std::uint8_t pr_i_ = 0, pr_n_ = 0;   // the step within the item, and the items done in the stage (per-window caps)
-    std::int32_t pr_bits_ = 0;           // the move's kEn* bits so far
-    std::int32_t pr_first_ = 0;          // the level the move's first PS_RDY gave
-    std::int32_t pr_c_ = 0;              // zoom: the level it centres on; revisit: the level; backlash: the centre
-    std::int32_t pr_lo_ = 0, pr_hi_ = 0; // backlash: the lowest and highest level read at the centre
-    Toggle* pr_t_ = nullptr;             // the toggle the zoom / revisit is about
-    // P55's up/down compare (the levels in ProbeState::ud): the pass's first residual, its lowest request.
-    std::int16_t ud_base_ = 0;
-    std::uint16_t ud_lo_ = 0;
-    bool ud_based_ = false;
-    std::uint32_t pr_t1_ = 0, pr_settle_ = 0, pr_dwell_ = 0;
-    std::int32_t pr_sum_ = 0, pr_ns_ = 0;
+    std::uint8_t resumes_run_ = 0;
+    Toggle* pr_t_ = nullptr;            // the toggle the zoom / revisit is about (into ProbeState::tmap)
     bool st_sent_ = false;
     std::uint8_t st_seq0_ = 0;
     CapsNote note_ = CapsNote::None;
@@ -669,7 +676,6 @@ private:
     std::uint8_t load_polls_ = 0;
     // Results.
     std::array<Agg, kChecks> agg_{};
-    Matrix mx_{};
     Timers tm_{};
     std::uint8_t suspect_ = 0;   // timings judge_time left out (saturating)
     // The record pool (borrowed via Env::record_pool(), up to kPoolBytes): n_tr_ TransRec from the front, then n_pass_ PassRec. Empty

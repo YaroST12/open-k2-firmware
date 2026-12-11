@@ -7070,6 +7070,10 @@ static void test_chained_spec_borrows_the_sweep_buffer_safely() {
     CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
     CHECK_EQ(ui.charger_test_results().sweep_view().points.empty(), true);   // lent: the charger test reads none of it
     CHECK_EQ(ui.charger_test_results().sweep_view().rows.empty(), true);
+    // Running proves the store was lent: Engine::start answers Busy without the probe state (and the runner is Done, not busy)
+    for (int i = 0; i < 100 && !ui.pd_spec().running(); i++) ui.tick(t += 100);
+    CHECK_EQ(ui.pd_spec().running(), true);
+    CHECK_EQ(ui.charger_test_busy(), false);
     for (int i = 0; i < 3000 && ui.pd_spec().active(); i++) ui.tick(t += 200);
     for (int i = 0; i < 10; i++) ui.tick(t += 100);
     CHECK_EQ(ui.pd_spec().blob_len() > 0, true);   // finished, its result still in the borrowed buffer

@@ -92,7 +92,7 @@ void Engine::plan() {
     }
     for (std::uint8_t k = 0; k < L_.n_fixed; ++k) put(L_.fixed[k], kColKindFix);
     for (std::uint8_t k = 0; k < L_.n_prog; ++k) put(L_.prog[k].pos, L_.prog[k].kind == ProgKind::Avs ? kColKindAvs : kColKindPps);
-    mx_.kinds = kinds;
+    pb_->mx.kinds = kinds;
 }
 
 // The live list against the run's, object by object. Same voltages with more current (or other bits of the object) is no change (the
@@ -221,7 +221,7 @@ void Engine::meas(Check c, const Meas& m, bool also_bad) {
     const bool bad = agg_[static_cast<std::size_t>(c)].add(def(c).kind, m, also_bad);
     // The matrix files a step's measurements under the level asked for (a fixed step: its target PDO; a programmable move: its APDO; a
     // keep-alive wait: the level it waits at).
-    if (fam_ == Family::Transitions || fam_ == Family::Pps || fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive) mx_.add(c, tgt_pos_, bad);
+    if (fam_ == Family::Transitions || fam_ == Family::Pps || fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive) pb_->mx.add(c, tgt_pos_, bad);
 #if K2_SPECROWS
     if (const std::uint8_t b = tr_bit(c)) {
         cur_.seen = static_cast<std::uint8_t>(cur_.seen | b);
@@ -241,8 +241,8 @@ void Engine::skip_family(Family f, Skip why) {
     for (std::size_t k = 0; k < kChecks; ++k) if (owns(f, Check(k))) skip(Check(k), why);
     // A family cut short (or left out): its levels' unmeasured cells read skip, not "not applicable".
     const bool cut = why == Skip::Refused || why == Skip::Stopped || why == Skip::NotReached || why == Skip::NotSelected || why == Skip::SelfPowered;
-    if (cut && f == Family::Transitions) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | mx_.cols_of(kColFix));
-    if (cut && f == Family::Pps) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | mx_.cols_of(kColPps | kColAvs | kColEavs));
+    if (cut && f == Family::Transitions) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | pb_->mx.cols_of(kColFix));
+    if (cut && f == Family::Pps) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | pb_->mx.cols_of(kColPps | kColAvs | kColEavs));
 }
 
 void Engine::next_family() {
@@ -317,7 +317,7 @@ void Engine::refused(std::uint32_t now) {
     if (after_ == After::Family && ph_ == Ph::Goto) { finish(Stop::Stuck, now); return; }   // even 5 V refused: nothing to restore to
     if (fam_ == Family::Transitions) {   // that level is left out, the walk goes on with the pairs that do not touch it
         for (std::uint8_t k = 0; k < L_.n_fixed; ++k) if (L_.fixed[k] == tgt_pos_) bad_ = static_cast<std::uint8_t>(bad_ | 1u << k);
-        if (tgt_pos_) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | 1u << (tgt_pos_ - 1));   // its cells read skip
+        if (tgt_pos_) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | 1u << (tgt_pos_ - 1));   // its cells read skip
         if (ph_ == Ph::Measure) {
             cur_.flags |= kTrRefused;
             push_tr(cur_);
@@ -347,20 +347,20 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
     }
     if (silenced_) { env_->keepalive_silence(Silence::Off); silenced_ = false; }
     env_->capture_stop();
-    if (ph_ == Ph::Probe && pr_judge_) move_meas(pr_bits_ | kEnReset);   // an entry / handoff that cost the contract: its finding
+    if (ph_ == Ph::Probe && pb_->v.judge) move_meas(pb_->v.bits | kEnReset);   // an entry / handoff that cost the contract: its finding
     toggle_drain(true);
     // A host-powered K2 survives the reset: the programmable family notes the level, recovers and goes on from the next step, at most
     // kMaxResumes times per pass (R10 counts every reset). In a probe stage the next reset ends that stage, not the family: the passes
     // ran before the probes existed and must not be lost to them. A self-powered K2 does not survive it; an EPR AVS window would need
     // EPR mode again: both keep the old way (the family ends).
     const bool epr_win = (pr_ == Pr::None || pr_ >= Pr::Zoom) && w_ < L_.n_prog && win_epr(prog());
-    if (fam_ == Family::Pps && !self_ && !epr_win && (resumes_ < kMaxResumes || pr_ != Pr::None)) {
-        const bool spent = resumes_ >= kMaxResumes;
-        ++resumes_;
+    if (fam_ == Family::Pps && !self_ && !epr_win && (pb_->v.resumes < kMaxResumes || pr_ != Pr::None)) {
+        const bool spent = pb_->v.resumes >= kMaxResumes;
+        ++pb_->v.resumes;
         if (resumes_run_ < 0xFF) ++resumes_run_;
         rs_ = pr_ != Pr::None ? (spent ? Rs::ProbeStop : Rs::Probe)
                               : after_ == After::PpsSteps && (ph_ == Ph::Goto || ph_ == Ph::Settle) ? Rs::PassStart : Rs::Pass;
-        env_->on_resume(tgt_pos_, tgt_mv_, resumes_);
+        env_->on_resume(tgt_pos_, tgt_mv_, pb_->v.resumes);
         hold_want_ = false;
         resume_ = true;
         ph_ = Ph::Recover;
@@ -768,11 +768,11 @@ void Engine::pass_begin(std::uint32_t now) {
     sw_ = make_sweep(p, cls_, fine_, part_);
     have_pend_ = false;
     holds_pass_ = 0;
-    resumes_ = 0;
+    pb_->v.resumes = 0;
     toggle_drain(true);
     pb_->ud.fill(0);   // every level: not reached on the way up
-    ud_based_ = false;
-    ud_lo_ = static_cast<std::uint16_t>(part_lo(p, part_));
+    pb_->v.ud_based = false;
+    pb_->v.ud_lo = static_cast<std::uint16_t>(part_lo(p, part_));
     dir_ = 0;
     asked_top_ = false;
     fit_.start(p.lo);
@@ -1074,12 +1074,12 @@ std::int32_t Engine::spr_mid(const Prog& p) const { return snap(p, ((split5(p) ?
 
 void Engine::probe_stage(Pr p, std::uint32_t now) {
     pr_ = p;
-    pr_i_ = pr_n_ = 0;
+    pb_->v.i = pb_->v.n = 0;
     pr_t_ = nullptr;
-    if (p == Pr::Entry || p == Pr::Zoom) resumes_ = 0;   // the entry and handoff of the family, a window's probes: one pass's budget
-    if (p == Pr::Entry || p == Pr::Handoff) pr_k_ = spr_from(0);
-    if (p == Pr::Handoff) pr_k2_ = spr_from(static_cast<std::uint8_t>(pr_k_ + 1));
-    if (p == Pr::Backlash) pr_k_ = 0;
+    if (p == Pr::Entry || p == Pr::Zoom) pb_->v.resumes = 0;   // the entry and handoff of the family, a window's probes: one pass's budget
+    if (p == Pr::Entry || p == Pr::Handoff) pb_->v.k = spr_from(0);
+    if (p == Pr::Handoff) pb_->v.k2 = spr_from(static_cast<std::uint8_t>(pb_->v.k + 1));
+    if (p == Pr::Backlash) pb_->v.k = 0;
     probe_next(now);
 }
 
@@ -1091,29 +1091,29 @@ Toggle* Engine::probe_toggle(std::uint8_t skip_flags) {
 }
 
 void Engine::probe_item_end() {
-    pr_i_ = 0;
+    pb_->v.i = 0;
     switch (pr_) {
-        case Pr::Entry: pr_k_ = spr_from(static_cast<std::uint8_t>(pr_k_ + 1)); break;
-        case Pr::Handoff: pr_k_ = pr_k2_; pr_k2_ = spr_from(static_cast<std::uint8_t>(pr_k2_ + 1)); break;
+        case Pr::Entry: pb_->v.k = spr_from(static_cast<std::uint8_t>(pb_->v.k + 1)); break;
+        case Pr::Handoff: pb_->v.k = pb_->v.k2; pb_->v.k2 = spr_from(static_cast<std::uint8_t>(pb_->v.k2 + 1)); break;
         case Pr::Zoom: toggle_drain(true); break;
-        case Pr::Backlash: ++pr_k_; break;
+        case Pr::Backlash: ++pb_->v.k; break;
         case Pr::Revisit:
         case Pr::None: break;
     }
 }
 
 void Engine::probe_next(std::uint32_t now) {
-    pr_judge_ = false;
-    pr_reask_ = false;
+    pb_->v.judge = false;
+    pb_->v.reask = false;
     switch (pr_) {
         case Pr::Entry: {
-            if (pr_k_ >= L_.n_prog) { probe_stage(Pr::Handoff, now); return; }
-            const Prog& p = L_.prog[pr_k_];
-            const std::uint8_t i = pr_i_++;
+            if (pb_->v.k >= L_.n_prog) { probe_stage(Pr::Handoff, now); return; }
+            const Prog& p = L_.prog[pb_->v.k];
+            const std::uint8_t i = pb_->v.i++;
             if (i == 0 || i == 2) { probe_setup(1, 0, now); return; }
             if (i == 1 || i == 3) {
-                pr_judge_ = true;
-                pr_bits_ = 0;
+                pb_->v.judge = true;
+                pb_->v.bits = 0;
                 probe_go(p.pos, i == 1 ? spr_mid(p) : snap(p, p.hi), kEntrySettleMs, kEntrySettleMs + kEntryReadMs, now);
                 return;
             }
@@ -1122,15 +1122,15 @@ void Engine::probe_next(std::uint32_t now) {
             return;
         }
         case Pr::Handoff: {
-            if (pr_k2_ >= L_.n_prog) { passes_begin(now); return; }
-            const Prog& a = L_.prog[pr_k_];
-            const Prog& b = L_.prog[pr_k2_];
-            const std::uint8_t i = pr_i_++;
+            if (pb_->v.k2 >= L_.n_prog) { passes_begin(now); return; }
+            const Prog& a = L_.prog[pb_->v.k];
+            const Prog& b = L_.prog[pb_->v.k2];
+            const std::uint8_t i = pb_->v.i++;
             if (i == 0) { probe_setup(a.pos, spr_mid(a), now); return; }
             if (i == 1 || i == 2) {
                 const Prog& to = i == 1 ? b : a;
-                pr_judge_ = true;
-                pr_bits_ = 0;
+                pb_->v.judge = true;
+                pb_->v.bits = 0;
                 probe_go(to.pos, spr_mid(to), kEntrySettleMs, kEntrySettleMs + kEntryReadMs, now);
                 return;
             }
@@ -1140,60 +1140,60 @@ void Engine::probe_next(std::uint32_t now) {
         }
         case Pr::Zoom: {
             const Prog& p = prog();
-            if (pr_i_ == 0) {
-                pr_t_ = fine_ != Fine::Full && pr_n_ < kZoomsPerWin ? probe_toggle(kTgFine | kTgZoomed | kTgAvs) : nullptr;
+            if (pb_->v.i == 0) {
+                pr_t_ = fine_ != Fine::Full && pb_->v.n < kZoomsPerWin ? probe_toggle(kTgFine | kTgZoomed | kTgAvs) : nullptr;
                 if (!pr_t_) { probe_stage(Pr::Revisit, now); return; }
                 pr_t_->flags = static_cast<std::uint8_t>(pr_t_->flags | kTgZoomed);
-                ++pr_n_;
-                pr_c_ = pr_t_->at_mv;
-                pr_i_ = 1;
+                ++pb_->v.n;
+                pb_->v.c = pr_t_->at_mv;
+                pb_->v.i = 1;
                 toggle_drain(true);
-                probe_setup(p.pos, std::min(pr_c_ + kZoomSpanMv + kZoomStepMv, p.hi), now);
+                probe_setup(p.pos, std::min(pb_->v.c + kZoomSpanMv + kZoomStepMv, p.hi), now);
                 return;
             }
             while (true) {   // from 100 mV over the hit down to 100 mV under it, inside the window
-                const std::int32_t mv = pr_c_ + kZoomSpanMv - (pr_i_ - 1) * kZoomStepMv;
-                if (mv < pr_c_ - kZoomSpanMv || mv < p.lo) { probe_item_end(); probe_next(now); return; }
-                ++pr_i_;
+                const std::int32_t mv = pb_->v.c + kZoomSpanMv - (pb_->v.i - 1) * kZoomStepMv;
+                if (mv < pb_->v.c - kZoomSpanMv || mv < p.lo) { probe_item_end(); probe_next(now); return; }
+                ++pb_->v.i;
                 if (mv <= p.hi) { probe_go(p.pos, mv, 250, 450, now); return; }
             }
         }
         case Pr::Revisit: {
             const Prog& p = prog();
-            if (pr_i_ == 0) {
-                pr_t_ = pr_n_ < kRevisitsPerWin ? probe_toggle(kTgRevisited) : nullptr;
+            if (pb_->v.i == 0) {
+                pr_t_ = pb_->v.n < kRevisitsPerWin ? probe_toggle(kTgRevisited) : nullptr;
                 if (!pr_t_) { probe_stage(Pr::Backlash, now); return; }
                 pr_t_->flags = static_cast<std::uint8_t>(pr_t_->flags | kTgRevisited);
-                ++pr_n_;
-                pr_c_ = pr_t_->at_mv;
-                pr_i_ = 1;
-                probe_setup(p.pos, std::min(pr_c_ + 5 * grid(p), p.hi), now);   // from above, five programming steps
+                ++pb_->v.n;
+                pb_->v.c = pr_t_->at_mv;
+                pb_->v.i = 1;
+                probe_setup(p.pos, std::min(pb_->v.c + 5 * grid(p), p.hi), now);   // from above, five programming steps
                 return;
             }
-            if (pr_i_ == 1) { pr_i_ = 2; probe_go(p.pos, pr_c_, 300, 300 + kRevisitHoldMs, now); return; }
+            if (pb_->v.i == 1) { pb_->v.i = 2; probe_go(p.pos, pb_->v.c, 300, 300 + kRevisitHoldMs, now); return; }
             probe_item_end();
             probe_next(now);
             return;
         }
         case Pr::Backlash: {
             const Prog& p = prog();
-            if (pr_k_ >= 2) { probes_end(now); return; }
+            if (pb_->v.k >= 2) { probes_end(now); return; }
             const std::int32_t d = grid(p), lo = split5(p) ? kSubFiveMv : p.lo;
-            if (pr_i_ == 0) {
-                pr_c_ = snap(p, lo + (p.hi - lo) * (pr_k_ + 1) / 3);
-                if (pr_c_ - d < p.lo || pr_c_ + d > p.hi) { probe_item_end(); probe_next(now); return; }
-                pr_lo_ = 0x7FFFFFFF;
-                pr_hi_ = -0x7FFFFFFF;
-                pr_i_ = 1;
-                probe_setup(p.pos, pr_c_ + d, now);
+            if (pb_->v.i == 0) {
+                pb_->v.c = snap(p, lo + (p.hi - lo) * (pb_->v.k + 1) / 3);
+                if (pb_->v.c - d < p.lo || pb_->v.c + d > p.hi) { probe_item_end(); probe_next(now); return; }
+                pb_->v.lo = 0x7FFFFFFF;
+                pb_->v.hi = -0x7FFFFFFF;
+                pb_->v.i = 1;
+                probe_setup(p.pos, pb_->v.c + d, now);
                 return;
             }
-            const std::uint8_t i = pr_i_++;
+            const std::uint8_t i = pb_->v.i++;
             if (i >= 4 * kBacklashCycles) {   // 2 x kBacklashCycles reads at the centre, a side step between each two
                 const bool avs = p.kind == ProgKind::Avs;
-                if (pr_hi_ >= pr_lo_)
+                if (pb_->v.hi >= pb_->v.lo)
                     meas(avs ? Check::AvsBacklash : Check::PpsBacklash,
-                         {pr_hi_ - pr_lo_, 0, 0, backlash_limit_mv(avs), p.pos, static_cast<std::uint8_t>(pr_c_ / 100)});
+                         {pb_->v.hi - pb_->v.lo, 0, 0, backlash_limit_mv(avs), p.pos, static_cast<std::uint8_t>(pb_->v.c / 100)});
                 probe_item_end();
                 probe_next(now);
                 return;
@@ -1201,8 +1201,8 @@ void Engine::probe_next(std::uint32_t now) {
             const bool avs = p.kind == ProgKind::Avs;
             // The read: from a step above, then from a step below (a 20 mV step settles in tPpsSrcTransSmall, 25 ms; the mean of the last
             // 120 ms is about six monitor polls); the side steps only need the move.
-            if (i & 1) probe_go(p.pos, pr_c_, avs ? 350 : 200, avs ? 500 : 320, now);
-            else probe_go(p.pos, (i / 2) & 1 ? pr_c_ - d : pr_c_ + d, avs ? 300 : 150, avs ? 300 : 150, now);
+            if (i & 1) probe_go(p.pos, pb_->v.c, avs ? 350 : 200, avs ? 500 : 320, now);
+            else probe_go(p.pos, (i / 2) & 1 ? pb_->v.c - d : pb_->v.c + d, avs ? 300 : 150, avs ? 300 : 150, now);
             return;
         }
         case Pr::None: return;
@@ -1224,9 +1224,9 @@ void Engine::probe_go(std::uint8_t pos, std::int32_t mv, std::uint32_t settle_ms
     const std::int32_t cur = s.pos ? level_mv(s.pos, s.mv) : 5000;
     allowed_mv_ = cur > mv ? cur : mv;
     if (ph_ == Ph::Probe && s.vbus_mv > allowed_mv_) allowed_mv_ = s.vbus_mv;
-    pr_settle_ = settle_ms;
-    pr_dwell_ = dwell_ms;
-    pr_acc_ = false;
+    pb_->v.settle = settle_ms;
+    pb_->v.dwell = dwell_ms;
+    pb_->v.acc = false;
     sent_ = false;
     phase_t_ = now;
     ph_ = Ph::Probe;
@@ -1234,17 +1234,17 @@ void Engine::probe_go(std::uint8_t pos, std::int32_t mv, std::uint32_t settle_ms
 
 void Engine::probe_poll(const Snapshot& s, std::uint32_t now) {
     if (!sent_) { (void)send(now); return; }
-    if (!pr_acc_) {
+    if (!pb_->v.acc) {
         const int o = outcome(s);
         if (o == 0) { if (now - send_t0_ > kStepMaxMs) finish(Stop::Stuck, now); return; }
         if (o == -1) { refused(now); return; }
         if (o == -2) { lost(s, now); return; }
-        pr_acc_ = true;
-        pr_t1_ = now;
-        pr_sum_ = pr_ns_ = 0;
+        pb_->v.acc = true;
+        pb_->v.t1 = now;
+        pb_->v.sum = pb_->v.ns = 0;
         hold_.start();
         cur_mv_ = tgt_mv_;
-        if (pr_judge_ && !pr_reask_) {   // a PDO change: PS_RDY within tSrcTransReq; an edge stamp judges, a main-loop stamp over it is only suspect
+        if (pb_->v.judge && !pb_->v.reask) {   // a PDO change: PS_RDY within tSrcTransReq; an edge stamp judges, a main-loop stamp over it is only suspect
             const bool exact = (s.accept_us & 1) && (s.ps_rdy_us & 1) && static_cast<std::int32_t>(s.ps_rdy_us - s.accept_us) > 0;
             bool known = exact;
             std::uint32_t us = exact ? s.ps_rdy_us - s.accept_us : 0;
@@ -1252,18 +1252,18 @@ void Engine::probe_poll(const Snapshot& s, std::uint32_t now) {
             const std::uint32_t lim =
                 ((epr_pos(tgt_pos_) ? pd::spec::kSrcTransReqEprMs : pd::spec::kSrcTransReqSprMs) + pd::spec::kPsRdyWireOverheadMs) * 1000;
             if (known && us > lim) {
-                if (exact) pr_bits_ |= kEnRdy;
+                if (exact) pb_->v.bits |= kEnRdy;
                 else bump_sat(suspect_);
             }
         }
         return;
     }
-    if (now - pr_t1_ >= pr_settle_ && s.vbus_mv >= 0) {
+    if (now - pb_->v.t1 >= pb_->v.settle && s.vbus_mv >= 0) {
         hold_.feed(s.vbus_mv);
-        pr_sum_ += s.vbus_mv;
-        ++pr_ns_;
+        pb_->v.sum += s.vbus_mv;
+        ++pb_->v.ns;
     }
-    if (now - pr_t1_ >= pr_dwell_) probe_done(now);
+    if (now - pb_->v.t1 >= pb_->v.dwell) probe_done(now);
 }
 
 void Engine::move_meas(std::int32_t bits) {
@@ -1271,41 +1271,41 @@ void Engine::move_meas(std::int32_t bits) {
 }
 
 void Engine::probe_done(std::uint32_t now) {
-    const std::int32_t mean = pr_ns_ ? pr_sum_ / pr_ns_ : -1;
+    const std::int32_t mean = pb_->v.ns ? pb_->v.sum / pb_->v.ns : -1;
     switch (pr_) {
         case Pr::Entry:
         case Pr::Handoff:
-            if (!pr_reask_) {
-                if (mean < pd::programmable_floor_mv(tgt_mv_) || mean > pd::programmable_ceiling_mv(tgt_mv_)) pr_bits_ |= kEnLevel;
+            if (!pb_->v.reask) {
+                if (mean < pd::programmable_floor_mv(tgt_mv_) || mean > pd::programmable_ceiling_mv(tgt_mv_)) pb_->v.bits |= kEnLevel;
                 if (mean >= 0) {   // the same Request again: a source whose offset sticks until the next Request shows it here
-                    pr_first_ = mean;
-                    pr_reask_ = true;
+                    pb_->v.first = mean;
+                    pb_->v.reask = true;
                     probe_go(tgt_pos_, tgt_mv_, kEntrySettleMs, kEntrySettleMs + kEntryReadMs, now);
                     return;
                 }
-            } else if (mean >= 0 && std::abs(pr_first_ - mean) > backlash_limit_mv(pdo(tgt_pos_).type == pd::PdoType::Avs)) {
-                pr_bits_ |= kEnLanded;
+            } else if (mean >= 0 && std::abs(pb_->v.first - mean) > backlash_limit_mv(pdo(tgt_pos_).type == pd::PdoType::Avs)) {
+                pb_->v.bits |= kEnLanded;
             }
-            move_meas(pr_bits_);
+            move_meas(pb_->v.bits);
             break;
         case Pr::Zoom:
             if (mean >= 0) toggle_push(tgt_mv_, mean, hold_.spread(), static_cast<std::uint8_t>(tgt_pos_ | 0x80));
             break;
         case Pr::Revisit:
             if (mean >= 0 && pr_t_) {
-                const std::int32_t dev = mean - pr_c_ - pr_t_->trend_mv, spread = hold_.spread();
-                pr_t_->phase = ToggleMap::judge(pr_c_, mean, spread, pr_t_->trend_mv);
+                const std::int32_t dev = mean - pb_->v.c - pr_t_->trend_mv, spread = hold_.spread();
+                pr_t_->phase = ToggleMap::judge(pb_->v.c, mean, spread, pr_t_->trend_mv);
                 if (pr_t_->looks < 0xFF) ++pr_t_->looks;
                 if (pr_t_->phase != TogglePhase::Quiet && pr_t_->seen < 0xFF) ++pr_t_->seen;
                 const std::int32_t size = std::max(dev < 0 ? -dev : dev, spread);
                 meas(prog().kind == ProgKind::Avs ? Check::AvsToggle : Check::PpsToggle,
-                     {size, 0, 0, kToggleMv, static_cast<std::uint8_t>(tgt_pos_ | 0x80), static_cast<std::uint8_t>(pr_c_ / 100)});
+                     {size, 0, 0, kToggleMv, static_cast<std::uint8_t>(tgt_pos_ | 0x80), static_cast<std::uint8_t>(pb_->v.c / 100)});
             }
             break;
         case Pr::Backlash:
-            if (((pr_i_ - 1) & 1) && mean >= 0) {   // a read (odd step), not a side step
-                pr_lo_ = std::min(pr_lo_, mean);
-                pr_hi_ = std::max(pr_hi_, mean);
+            if (((pb_->v.i - 1) & 1) && mean >= 0) {   // a read (odd step), not a side step
+                pb_->v.lo = std::min(pb_->v.lo, mean);
+                pb_->v.hi = std::max(pb_->v.hi, mean);
             }
             break;
         case Pr::None: break;
@@ -1316,9 +1316,9 @@ void Engine::probe_done(std::uint32_t now) {
 // A probe level not given. The source's Reject / Wait of an entry or handoff move is its finding (the old contract stays); any other
 // refusal (the sink's guards, a zoom or backlash level the source would not give) ends that probe item.
 void Engine::probe_refused(std::uint32_t now) {
-    if (ph_ == Ph::Probe && pr_judge_ && sent_) {
-        move_meas(pr_bits_ | kEnReject);
-        if (pr_ == Pr::Handoff && pr_i_ == 2 && !pr_reask_) ++pr_i_;   // the move there refused: there is no way back to judge
+    if (ph_ == Ph::Probe && pb_->v.judge && sent_) {
+        move_meas(pb_->v.bits | kEnReject);
+        if (pr_ == Pr::Handoff && pb_->v.i == 2 && !pb_->v.reask) ++pb_->v.i;   // the move there refused: there is no way back to judge
         probe_next(now);
         return;
     }
@@ -1349,14 +1349,14 @@ void ud_set(ProbeState& p, std::size_t i, int cell) {
 void Engine::updown() {
     const Level& v = lv_;
     if (v.mv.cls >= kSlam) return;
-    const std::int32_t off = v.mv.to_mv - ud_lo_;
+    const std::int32_t off = v.mv.to_mv - pb_->v.ud_lo;
     if (off < 0 || off % 100 != 0 || static_cast<std::size_t>(off / 100) >= kUdLevels) return;
     const std::size_t i = static_cast<std::size_t>(off / 100);
     const std::int32_t res = v.final_mv - v.mv.to_mv;
     const std::int32_t unit = v.mv.avs ? 20 : 10;
     if (v.up) {
-        if (!ud_based_) { ud_base_ = static_cast<std::int16_t>(res); ud_based_ = true; }
-        const std::int32_t d = res - ud_base_;
+        if (!pb_->v.ud_based) { pb_->v.ud_base = static_cast<std::int16_t>(res); pb_->v.ud_based = true; }
+        const std::int32_t d = res - pb_->v.ud_base;
         std::int32_t q = (d + (d >= 0 ? unit / 2 : -unit / 2)) / unit;
         q = q < -15 ? -15 : q > 15 ? 15 : q;
         ud_set(*pb_, i, static_cast<int>(q) + 16);
@@ -1364,7 +1364,7 @@ void Engine::updown() {
     }
     const int cell = ud_get(*pb_, i);
     if (cell == 0) return;   // not reached on the way up (a refused or unsteady level, a setup move)
-    const std::int32_t up = ud_base_ + (cell - 16) * unit;
+    const std::int32_t up = pb_->v.ud_base + (cell - 16) * unit;
     const std::int32_t diff = res - up, lim = backlash_limit_mv(v.mv.avs);
     meas(v.mv.avs ? Check::AvsBacklash : Check::PpsBacklash, {diff < 0 ? -diff : diff, 0, 0, lim, v.a, v.b});
     if (diff > lim || diff < -lim) {

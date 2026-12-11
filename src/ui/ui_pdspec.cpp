@@ -795,12 +795,13 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     if (s.inline_link) return sc::StartResult::Inline;
     if (!s.attached || !fusb302::caps().valid) return sc::StartResult::NoCaps;
     std::span<std::uint8_t> pool, probes;
-    const auto rec = ctx_.ui->charger_test_record();
-    if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
-    // the toggle map and the up/down compare: the same buffer past the records (kPoolBytes is a multiple of 4)
-    static_assert(sc::kPoolBytes % alignof(sc::ProbeState) == 0 && sc::kPoolBytes + sc::kProbeBytes <= 2 * ctsweep::kMaxPoints,
-                  "the deep-sweep buffer holds the record pool and the probe state");
-    if (rec.size_bytes() >= sc::kPoolBytes + sc::kProbeBytes) probes = {reinterpret_cast<std::uint8_t*>(rec.data()) + sc::kPoolBytes, sc::kProbeBytes};
+    // The charger test's deep-sweep store (its point record and rows), lent between runs: the record pool, then the probe state
+    // (the toggle map, the up/down levels, the probe stage's variables and the result matrix). Empty while a test runs.
+    const std::span<std::uint8_t> rec = ctx_.ui->charger_test_record();
+    if (!rec.empty()) pool = rec.first(std::min(rec.size(), sc::kPoolBytes));
+    static_assert(sc::kPoolBytes % alignof(sc::ProbeState) == 0 && sc::kPoolBytes + sc::kProbeBytes <= sizeof(ctsweep::Store),
+                  "the deep-sweep store holds the record pool and the probe state");
+    if (rec.size() >= sc::kPoolBytes + sc::kProbeBytes) probes = rec.subspan(sc::kPoolBytes, sc::kProbeBytes);
     pool_ = pool;
     probes_ = probes;
     gap_.cancel();
