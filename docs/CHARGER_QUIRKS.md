@@ -158,9 +158,12 @@ Patterns so far (names used below):
   PPS 5-11 V and 5-21 V (5 A with the spoof, 3 A without), EPR AVS 15-28 V, PDP field 100 W. Fixed levels, Hard Reset,
   detach, EPR AVS range/gain/steps, APDO entry and handoff pass. Fails:
   - PPS PS_RDY 30-31 ms on 500 mV steps (87 of 1152 moves, limit 27 ms), while VBUS is in band by 9.7 ms. The IQ4 does the same.
-  - PPS toggles 60-100 mV at 15.2-16.0 V on APDO 6, 100 mV steps down (`pps_stable`, `pps_toggle`).
+    A 1 ms capture (`cap-apdo6-16v`, 3 A contract) agrees: 16.5 -> 16.0 V is in band 0.2 ms after Accept, PS_RDY at 31.5 ms;
+    100 mV steps send PS_RDY at 21-24 ms.
+  - PPS levels 60-100 mV off at 15.2-16.0 V on APDO 6, 100 mV steps down, in 1 of 2 looks, not toggling (`pps_stable`,
+    `pps_toggle`). The 1 ms capture of 16.0 -> 15.6 V in 100 mV steps landed within 20 mV every time: intermittent.
   - EPR AVS toggles 390 mV at 21.2 V, 100 mV steps down, 2 of 2 looks (`eavs_stable`, `eavs_toggle`). Not captured at 1 ms yet.
-  - No Hard Reset 20 s after the last PPS Request (`pps_keepalive` "not seen"): the PPS timeout is not enforced.
+  - No Hard Reset within 20 s with the K2's PPS re-Requests held back (`pps_keepalive` "not seen", one try).
   The record fits one QR code (832-char link), so it does not exercise the two-part link.
 
 ### Baseus "Blade HD 100W" power bank (part number PPBLD100HD; 12000 mAh / 74 Wh; C1/C2 20 V 5 A, A1/A2 4.5 V 5 A SCP)
