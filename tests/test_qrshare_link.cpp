@@ -942,7 +942,7 @@ static Bytes spec_future(unsigned extra) {
         for (std::size_t id = 0; id < known; ++id) {
             const psc::Check c = psc::Check(id);
             const sp::rec::CommonLimit* l = sp::rec::common_limit(c, 1);
-            cs.c[id] = wide_cell(id % 5 ? psc::Verdict::Pass : psc::Verdict::Fail, std::int16_t(700 + id * 53), l ? l->lo : std::int16_t(-900 - id),
+            cs.c[id] = wide_cell(id % 5 ? psc::Verdict::Pass : psc::Verdict::Fail, std::int16_t(700 + id * 53), l ? l->lo : std::int16_t(-900 - int(id)),
                                  l ? l->hi : std::int16_t(900 + id * 3), std::uint16_t(150 + id * 41), std::uint8_t(id * 5), std::uint8_t(90 + id));
             if (psc::kDefs[id].fam == 'C') cs.c[id] = caps_cell(id);
             cs.fails[id] = id % 5 ? 0 : std::uint16_t(130 + id);
