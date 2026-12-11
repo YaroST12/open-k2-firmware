@@ -842,19 +842,30 @@ def decode_blob(b):
     if version >= 3 and len(b) >= end + FP_BYTES + PROV_BYTES:
         import report_card
         prov = report_card.decode_prov(b[end + FP_BYTES:end + FP_BYTES + PROV_BYTES])
+    # The probe lists tail (pdspec::ProbeLists, 1.4.3 on): the toggle map and the up/down spans, after the provenance; none before.
+    # Found by the length like the tails before it: bytes there that are not a whole list read as none, as an older reader takes them.
+    lists = None
+    if version >= 3 and len(b) > end + FP_BYTES + PROV_BYTES:
+        try:
+            lists, _ = decode_probe_lists(b, end + FP_BYTES + PROV_BYTES)
+        except (ValueError, IndexError):
+            lists = None
     if version >= 2:   # the word checks at today's rule tables (rejudge); the score follows their penalties
         words = lambda: sum(c["penalty"] for c in checks if c["key"] == "pdo_order" or c["key"] in t["caps_keys"])
         was = words()
         cl = rejudge(checks, (meta or {}).get("revision") or 0)
         score = max(0, min(0xFFFF, score - was + words()))
     tally = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
-    return {"version": version, "caps_change": caps_change, "fp": fp, "fw": prov["fw"] if prov else None,
+    r = {"version": version, "caps_change": caps_change, "fp": fp, "fw": prov["fw"] if prov else None,
             "cable_seen": prov["cable_seen"] if prov else None, "state": _name(STATES, state), "stop_code": stop, "stop": _name(t["stops"], stop), "score": score,
             "elapsed_s": elapsed_s, "release_unconfirmed": bool(flags & 1), "caps_note": caps_note, "full20": bool(opts & 1),
             "tally": tally, "checks": checks, "timers": timers, "transitions": trans, "pps": pps, "passes": passes, "meta": meta,
             "groups": group_summary(checks) if version >= 3 else None,
             "caps_families": caps_families(checks, meta, cl) if version >= 3 else None,
             "claim": claim_sum(checks, cl) if version >= 2 else None}
+    if lists is not None:
+        r["probe_lists"] = lists
+    return r
 
 
 def _leb(b, o):
@@ -937,14 +948,43 @@ def _raw_cells_v13(b, ver, n, tt):
     return cells, o
 
 
+TOGGLE_PHASES = ["not revisited", "toggling", "stuck high", "stuck low", "quiet"]   # pdspec::TogglePhase
+
+
+def decode_probe_lists(b, o=0):
+    """The probe lists (toggle.hpp ProbeLists: the record's lists section, the blob's tail after the provenance) at b[o]: (a dict, the
+    offset past it). toggles: the toggle map's windows; updown: P55's up/down spans; *_more: the ones past the caps (4 an APDO, 8 a run)."""
+    if o >= len(b) or o + 1 + b[o] > len(b) or b[o] < 3:
+        raise ValueError("PD Spec probe lists are cut short")
+    end = o + 1 + b[o]
+    nt, ns = b[o + 1] & 15, b[o + 1] >> 4
+    if 3 + 9 * nt + 7 * ns > b[o]:
+        raise ValueError("PD Spec probe lists are cut short")
+    out = {"toggles": [], "toggles_more": b[o + 2], "updown": [], "updown_more": b[o + 3]}
+    p = o + 4
+    for _ in range(nt):
+        lo = b[p + 2] | b[p + 3] << 8
+        ph = b[p] >> 4 & 7
+        out["toggles"].append({"apdo": b[p] & 15, "avs": bool(b[p + 1] & 8), "lo_mv": lo, "hi_mv": lo + 10 * b[p + 4],
+                               "at_mv": lo + 10 * b[p + 5], "size_mv": 10 * b[p + 6], "trend_mv": 10 * struct.unpack_from("<b", b, p + 7)[0],
+                               "phase": TOGGLE_PHASES[ph] if ph < len(TOGGLE_PHASES) else ph, "fine": bool(b[p + 1] & 1),
+                               "zoomed": bool(b[p + 1] & 2), "revisited": bool(b[p + 1] & 4), "looks": b[p + 8] & 15, "seen": b[p + 8] >> 4})
+        p += 9
+    for _ in range(ns):
+        out["updown"].append({"apdo": b[p] & 15, "avs": bool(b[p] & 16), "lo_mv": b[p + 1] | b[p + 2] << 8, "hi_mv": b[p + 3] | b[p + 4] << 8,
+                              "worst_mv": 10 * struct.unpack_from("<b", b, p + 5)[0], "n": b[p + 6]})
+        p += 7
+    return out, end
+
+
 def _raw_cells_v7(b, t):
-    """A version 7 record (spec_record.hpp): (seq, flags, the raw cells by check key, the matrix or None, the end offset). A cell or id
-    this reader does not know is read past; a matrix row past them is not."""
+    """A version 7 record (spec_record.hpp): (seq, flags, the raw cells by check key, the matrix or None, the end offset, the probe lists
+    or None). A cell or id this reader does not know is read past; a matrix row past them is not."""
     lim = limit_tables()
     if len(b) < 14:
         raise ValueError("PD Spec record is cut short")
     flags, seq, nid = b[10], b[11] | b[12] << 8, b[13]
-    if flags & ~3:
+    if flags & ~7:
         raise ValueError("PD Spec record has unknown flags")
     o = 14
     if o + nid + 3 > len(b):
@@ -989,6 +1029,9 @@ def _raw_cells_v7(b, t):
         cells[key] = (code, fails, value, lo, hi, cn, a, bb)
         if code & 7 in (1, 2, 4) and checks[i]["cols"]:
             rows.append(checks[i])
+    lists = None
+    if flags & 4:   # the probe lists, after the cells
+        lists, o = decode_probe_lists(b, o)
     matrix = None
     if flags & 2:
         col_kinds = [kinds >> (2 * c) & 3 for c in range(MATRIX_COLS)]
@@ -1009,7 +1052,7 @@ def _raw_cells_v7(b, t):
         matrix = {"kinds": [MATRIX_KINDS[k] for k in col_kinds], "rows": mrows}
         if unknown:
             o = len(b)   # a newer writer's rows follow: not read
-    return seq, flags, cells, matrix, o
+    return seq, flags, cells, matrix, o, lists
 
 
 def decode_tool_record(rec):
@@ -1031,10 +1074,10 @@ def decode_tool_record(rec):
                 _name(t["starts"], why) if end_name == "refused" else None)
     by_key = {d["key"]: d for d in t["checks"]}
     kidx = {d["key"]: j for j, d in enumerate(t["checks"])}
-    seq, matrix = 0, None
+    seq, matrix, lists = 0, None, None
     if ver == 7:
         try:
-            seq, _flags, raw, matrix, o = _raw_cells_v7(b, t)
+            seq, _flags, raw, matrix, o, lists = _raw_cells_v7(b, t)
         except IndexError:   # cut inside a cell's fields
             raise ValueError("PD Spec record is cut short") from None
     else:
@@ -1069,6 +1112,8 @@ def decode_tool_record(rec):
          "meta": meta, "groups": group_summary(checks), "caps_families": caps_families(checks, meta, cl), "claim": claim_sum(checks, cl)}
     if matrix is not None:
         d["matrix"] = matrix
+    if lists is not None:
+        d["probe_lists"] = lists
     if ver == 7:
         d["seq"] = seq
     d["text"] = render_record_text(d)
@@ -1247,7 +1292,30 @@ def render_record_text(d):
         lines.append(f"  {key_ref(c['key'])} {c['key']:<15} {c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
                      f"fails {c['fails']:<3}" + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
     lines += matrix_lines(d.get("matrix"))
+    lines += probe_lines(d.get("probe_lists"))
     return "\n".join(lines)
+
+
+def probe_lines(pl):
+    """The probe lists as text: the toggle map's windows and P55's up/down spans, each with the count past the caps."""
+    if not pl:
+        return []
+    v = lambda mv: f"{mv / 1000:.2f}"
+    out = []
+    if pl["toggles"] or pl["toggles_more"]:
+        out.append("toggles:")
+        for x in pl["toggles"]:
+            out.append(f"  APDO {x['apdo']} {v(x['lo_mv'])}-{v(x['hi_mv'])} V at {v(x['at_mv'])} V: {x['size_mv']} mV, trend {x['trend_mv']} mV, "
+                       f"{x['phase']}, off in {x['seen']} of {x['looks']} looks")
+        if pl["toggles_more"]:
+            out.append(f"  +{pl['toggles_more']} more")
+    if pl["updown"] or pl["updown_more"]:
+        out.append("up/down (down leg against up leg):")
+        for x in pl["updown"]:
+            out.append(f"  APDO {x['apdo']} {v(x['lo_mv'])}-{v(x['hi_mv'])} V: down {x['worst_mv']:+d} mV off up, {x['n']} level" + ("" if x["n"] == 1 else "s"))
+        if pl["updown_more"]:
+            out.append(f"  +{pl['updown_more']} more")
+    return out
 
 
 MATRIX_MARK = {"na": ".", "pass": "P", "fail": "F", "skip": "S", "unverified": "U", None: " "}
@@ -1316,6 +1384,7 @@ def render_text(r):
         lines.append(f"  {c['key']:<15} {c['verdict']:<10} worst {worst:<11} limit {fmt_limit(c):<22} "
                      f"n {c['n']:<3} fails {c['fails']:<3} at {fmt_at(k, c, r.get('version', 2), r.get('passes'))}"
                      + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
+    lines += probe_lines(r.get("probe_lists"))
     tm = r["timers"]
     ms = lambda v: "-" if v is None else f"{v} ms"
     lines.append(f"timers: PPS timeout {ms(tm['pps_ka_ms'])}, EPR timeout {ms(tm['epr_ka_ms'])}; Hard Reset from "

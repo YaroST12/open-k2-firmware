@@ -326,6 +326,9 @@ void PdSpecSession::on_span(const sc::UdSpan& u) {
     K2LOG("[PDSPEC] up/down APDO %u %u-%u mV: down %d mV off up, %u levels\n", unsigned(u.pos), unsigned(u.lo_mv), unsigned(u.hi_mv), int(u.worst_mv),
           unsigned(u.n));
 }
+void PdSpecSession::on_hit(bool updown, std::uint8_t pos, std::int32_t req_mv, std::int32_t size_mv, bool kept) {
+    K2LOG("[PDSPEC] %s hit APDO %u %d mV: %d mV%s\n", updown ? K2_P("up/down") : K2_P("toggle"), unsigned(pos), int(req_mv), int(size_mv), kept ? "" : K2_P(", list full"));
+}
 void PdSpecSession::on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) {
     K2LOG("[PDSPEC] reset at PDO %u %u mV: resume %u\n", unsigned(pos), unsigned(mv), unsigned(n));
 }
@@ -868,8 +871,9 @@ void PdSpecSession::prov_now(std::span<std::uint8_t, provenance::kBytes> out) co
 }
 
 // The record (up to kMaxSpecStore, 1.2 KB), written by the store straight into its staging buffer: no record-sized frame here.
-// Version 7 (cells by id, the matrix, the provenance: this build and the cable the charger saw; spoof_id: the built-in id + 1, else 0 and
-// the clone; without the matrix when that alone overflows); a run too dense for that keeps the frozen version 6 (no matrix, 51 cells).
+// Version 7 (cells by id, the probe lists, the matrix, the provenance: this build and the cable the charger saw; spoof_id: the built-in
+// id + 1, else 0 and the clone; without the lists, then the matrix, when they overflow); a run too dense for that keeps the frozen
+// version 6 (no matrix, 51 cells).
 struct WireCtx {
     const pdspec::Engine& eng;
     const specsec::ToolMeta& meta;
@@ -975,7 +979,8 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     if (e == report_card::Err::Ok) card_no_ = seed.card_no;   // the run file goes in the next pass: one flash stall per pass
 }
 
-static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes <= report_card::kMaxRunBytes, "the longest blob fits a run file");
+static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes + sc::kMaxPlBytes <= report_card::kMaxRunBytes,
+              "the longest blob fits a run file");
 
 // The blob as the remote's read serves it, in write_chunks pieces: nothing but the piece on the stack.
 void PdSpecSession::try_save_run(std::uint32_t now_ms) {
@@ -1035,15 +1040,16 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     const specsec::End end = !cut ? specsec::End::Done : stop == pdspec::Stop::Cancelled ? specsec::End::Cancelled : specsec::End::Fault;
     specsec::ToolMeta m = meta();
     const std::uint8_t why = cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0};
-    // version 7 (cells by id and the matrix, no provenance) up to the share buffer (a two-part link's 1200 B; the Share view shows one
-    // code when it fits one); without the matrix when that alone overflows; else version 3
+    // version 7 (cells by id, the probe lists and the matrix, no provenance) up to the share buffer (a two-part link's 1200 B; the Share
+    // view shows one code when it fits one); without the lists, then the matrix, when they overflow; else version 3
     if (const std::size_t n = specsec::rec_from_engine(*engine_, end, why, engine_->release_unconfirmed(), m, {}, out)) return n;
     m.ver = 3;   // the record form with the true fail counts (the card's wire has them too); the probes ride in version 7 only
     return qrshare::records::pdspec(m, end, why, engine_->release_unconfirmed(), specsec::kToolCellsV5, engine_cell, &*engine_, out, engine_fails);
 }
 
 std::uint16_t PdSpecSession::blob_len() const {
-    return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr, true))
+    return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr, true,
+                                                               engine_->probe_lists().size()))
                      : 0;
 }
 
@@ -1115,6 +1121,8 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     std::array<std::uint8_t, provenance::kBytes> prov;
     prov_now(prov);
     h.prov = prov.data();
+    const sc::ProbeLists pl = e.probe_lists();
+    h.lists = &pl;
     const sc::BlobReader r(h, e.agg(), e.timers(), e.trans(), e.passes(), e.caps_change());
     return r.read(off, out);
 }

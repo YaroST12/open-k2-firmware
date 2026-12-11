@@ -210,6 +210,21 @@ var K2Report = (function () {
     return '<div class="' + cls + '" data-mx="' + esc(key + ":" + col) + '" tabindex="0" title="' + esc(P().pdSpecRef(key) + " " + (col < 0 ? "run" : "PDO " + (col + 1)) + ": " + (cell === "na" ? "n/a" : cell) + (extra ? extra.title : "")) +
       '">' + esc(MX_MARK[cell] || "") + "</div>";
   }
+  // ---- the probe lists (d.probe_lists: the toggle map's windows and P55's up/down spans, each capped with a count past the caps) ----
+  function probeListsHtml(pl) {
+    var v = function (mv) { return (mv / 1000).toFixed(2); }, rows = [];
+    pl.toggles.forEach(function (x) {
+      rows.push(["APDO " + x.apdo + " " + v(x.lo_mv) + "-" + v(x.hi_mv) + " V",
+                 esc(x.phase + ", " + x.size_mv + " mV at " + v(x.at_mv) + " V, off in " + x.seen + " of " + x.looks + " looks")]);
+    });
+    if (pl.toggles_more) rows.push(["Toggles", esc("+" + pl.toggles_more + " more")]);
+    pl.updown.forEach(function (x) {
+      rows.push(["APDO " + x.apdo + " " + v(x.lo_mv) + "-" + v(x.hi_mv) + " V",
+                 esc("down " + (x.worst_mv > 0 ? "+" : "") + x.worst_mv + " mV off up, " + units(x.n, "level"))]);
+    });
+    if (pl.updown_more) rows.push(["Up/down", esc("+" + pl.updown_more + " more")]);
+    return sec("Toggles and up/down", units(pl.toggles.length + pl.toggles_more, "toggle") + ", " + units(pl.updown.length + pl.updown_more, "span"), kv(rows));
+  }
   // The matrix at the top of a run: rows by key, a column per PDO the list offered plus the run column; a cell opens its check.
   // cmp: the other run's decode (compare): a cell that differs is marked, its title says what it was.
   function matrixHtml(d, n, focus, focusCol, cmp) {
@@ -358,6 +373,7 @@ var K2Report = (function () {
     out += g2(n, left, facts);
     if (d.caps_change) out += capsChange(d.caps_change, n);
     if (d.matrix) out += matrixHtml(d, n, focus, o.focusCol).html;
+    if (d.probe_lists) out += probeListsHtml(d.probe_lists);
     groups.forEach(function (gr) {
       out += sec(gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
         var open = c.key === focus ? (d.matrix && o.focusCol !== undefined ? mxOpen(d, c, o.focusCol) : "") + ckOpen(c, n, qr ? undefined : o.curve) : undefined;

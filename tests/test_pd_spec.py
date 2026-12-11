@@ -616,6 +616,26 @@ class RecordV7(unittest.TestCase):
         self.assertEqual(a["matrix"], b["matrix"])
         self.assertEqual(a["matrix"]["rows"]["accuracy"][1], "fail")
 
+    def test_v7_probe_lists(self):
+        # tool_v7_lists.hex (tests/test_spec_record.cpp): a record with the probe lists (kFlagLists), then the lists alone; the json is
+        # their expected decode (fixtures/pdspec_lists_decoded.json). The blob carries the same bytes after its provenance (the Baseus 140W blob, 1.4.2, ends at it).
+        rec, lists = [bytes.fromhex(x) for x in (FIXTURES / "tool_v7_lists.hex").read_text().split()]
+        want = json.loads((FIXTURES.parent / "pdspec_lists_decoded.json").read_text())
+        d = pb.decode_tool_record(rec)
+        self.assertEqual(d["probe_lists"], want)
+        self.assertIn("  APDO 5 7.98-8.02 V at 8.00 V: 40 mV, trend -20 mV, toggling, off in 2 of 3 looks", d["text"].splitlines())
+        self.assertIn("  +2 more", d["text"].splitlines())
+        self.assertIn("  APDO 6 13.90-13.90 V: down -90 mV off up, 1 level", d["text"].splitlines())
+        for n in range(len(rec)):   # every cut, inside the lists too
+            with self.assertRaises(ValueError):
+                pb.decode_tool_record(rec[:n])
+        blob = bytes.fromhex((FIXTURES / "psc3_fh22_140w.hex").read_text().strip())
+        self.assertNotIn("probe_lists", pb.decode_blob(blob))
+        r = pb.decode_blob(blob + lists)
+        self.assertEqual(r["probe_lists"], want)
+        self.assertEqual(r["fw"], pb.decode_blob(blob)["fw"])
+        self.assertIn("up/down (down leg against up leg):", pb.render_text(r).splitlines())
+
     def test_v7_refuses_a_cut_record(self):
         rec = bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip())
         for n in range(len(rec)):   # every cut, inside a cell's fields too

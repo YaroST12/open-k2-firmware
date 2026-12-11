@@ -297,3 +297,20 @@ test("cable seen: a spoof name that states the rating is not repeated", () => {
   assert.equal(R.cableSeenText({ kind: "spoof", name: "Xiaomi", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, Xiaomi, 50V 5A, EPR");
   assert.equal(R.cableSeenText({ kind: "emarker", max_voltage_v: 20, max_current_a: 5 }), "e-marker, 20V 5A");
 });
+
+// The probe lists (tests/fixtures/pdspec/tool_v7_lists.hex, tests/test_spec_record.cpp): the toggle map and the up/down spans get a
+// section after the matrix, each row named by its APDO and window, the counts past the caps as "+N more".
+test("PD Spec: the probe lists render with their overflow counts", () => {
+  const h = readFileSync(new URL("./fixtures/pdspec/tool_v7_lists.hex", import.meta.url), "utf8").split("\n")[0];
+  const d = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(h, "hex")));
+  for (const n of [false, true]) {
+    const html = clean(R.specReportHtml(d, { tier: "qr", narrow: n }));
+    assert.match(html, /Toggles and up\/down/);
+    assert.match(html, /5 toggles, 3 spans/);
+    assert.match(html, /APDO 5 7\.98-8\.02 V/);
+    assert.match(html, /toggling, 40 mV at 8\.00 V, off in 2 of 3 looks/);
+    assert.match(html, /down -90 mV off up, 1 level</);
+    assert.match(html, /\+2 more/);
+    assert.match(html, /\+1 more/);
+  }
+});

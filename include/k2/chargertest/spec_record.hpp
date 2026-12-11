@@ -12,6 +12,8 @@
 // Cells, one per present id in id order: code u8 (verdict | skip << 3). A pending, skipped or Skip-coded cell ends there. Else fails
 // (LEB128, the engine's own count), fields u8 (bit 0 value, 1 lo, 2 hi, 3 n, 4 a, 5 b; bits 6..7 = k > 0: lo and hi are the check's
 // k-th kCommonLimits entry, bits 1 and 2 clear), then value, lo, hi as zigzag LEB128 of the cell's i16, n as LEB128, a and b as u8.
+// [The probe lists, when kFlagLists: pdspec::ProbeLists (toggle.hpp), its len byte first; after the cells, so a reader that skips a
+// newer writer's cells still finds them.]
 // [The matrix, when kFlagMatrix: rows = the present ids whose check takes columns (kDefs cols) and was measured (pass, fail or
 // unverified), in id order; per row 2 bits (pdspec::Mx) for each column whose kind the row takes; LSB first, the last byte padded.]
 #pragma once
@@ -30,7 +32,7 @@
 namespace k2::specsec::rec {
 
 inline constexpr std::uint8_t kVer = 7;
-inline constexpr std::uint8_t kFlagProv = 1, kFlagMatrix = 2;
+inline constexpr std::uint8_t kFlagProv = 1, kFlagMatrix = 2, kFlagLists = 4;
 inline constexpr std::size_t kHead = 13;           // ver .. seq
 inline constexpr std::size_t kIdBytes = (sc::kChecks + 7) / 8;   // presence bytes written: one bit per id this table has
 inline constexpr std::size_t kMaxIdBytes = 32;     // presence bytes read: every u8 id (a newer writer's table may be longer)
@@ -148,10 +150,10 @@ struct Head {
 // The cell of check id and its true fail count (the engine's u16; a Cell saturates at 255). A pending cell is left out of the record.
 using CellOf = Cell (*)(const void* ctx, std::size_t id);
 using FailsOf = std::uint16_t (*)(const void* ctx, std::size_t id);
-// Writes the record into out: the cells of ids 0..kChecks-1, the matrix when mx is given, the provenance when prov holds kProv bytes.
-// Returns the length, 0 when it does not fit out.
+// Writes the record into out: the cells of ids 0..kChecks-1, the matrix when mx is given, the provenance when prov holds kProv bytes,
+// the probe lists when pl is given and not empty. Returns the length, 0 when it does not fit out.
 std::size_t write(const Head& h, CellOf cell, FailsOf fails, const void* ctx, const sc::Matrix* mx, std::span<const std::uint8_t> prov,
-                  std::span<std::uint8_t> out);
+                  std::span<std::uint8_t> out, const sc::ProbeLists* pl = nullptr);
 
 // What parse() learned of a whole record.
 struct Index {
@@ -164,6 +166,7 @@ struct Index {
     std::size_t prov_at = 0;        // 0 = no provenance
     std::size_t cells_at = 0;
     std::size_t matrix_at = 0;      // 0 = no matrix
+    std::size_t lists_at = 0;       // 0 = no probe lists (else their len byte)
 };
 // False = not a whole version 7 record (short, cut, a verdict or skip out of range, bytes left over).
 bool parse(const std::uint8_t* w, std::size_t n, Index& ix);

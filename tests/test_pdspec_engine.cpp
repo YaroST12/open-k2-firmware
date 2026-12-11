@@ -173,6 +173,11 @@ struct Sim final : Env {
     }
     std::vector<Toggle> toggles;                // Env::on_toggle
     void on_toggle(const Toggle& x) override { toggles.push_back(x); }
+    int hits = 0, hits_dropped = 0, ud_hits = 0;   // Env::on_hit: every toggle level and every up/down level over the limit
+    void on_hit(bool updown, std::uint8_t, std::int32_t, std::int32_t, bool kept) override {
+        ++(updown ? ud_hits : hits);
+        if (!kept && !updown) ++hits_dropped;
+    }
     struct Resume { std::uint8_t pos; std::uint16_t mv; std::uint8_t n; };
     std::vector<Resume> resumes;                // Env::on_resume
     void on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) override { resumes.push_back({pos, mv, n}); }
@@ -3307,6 +3312,25 @@ void probes_find_the_ugreen_toggles() {
         CHECK_COND(e.agg(Check::PpsToggle).fails > 0);
         CHECK_EQ(int(verdict(e, Check::PpsToggle)), int(Verdict::Fail));
         CHECK_EQ(m.toggles.size(), e.toggles().size());   // each reported once, at its window's end
+        // every hit logged, the dropped ones too; the lists ride in the record (between the cells and the matrix) and the blob's tail
+        CHECK_COND(m.hits >= int(e.toggles().size()));
+        CHECK_EQ(m.hits_dropped, int(e.toggles_dropped()));
+        const ProbeLists pl = e.probe_lists();
+        CHECK_EQ(pl.size(), kPlHead + e.toggles().size() * kPlToggle + e.spans().size() * kPlSpan);
+        std::array<std::uint8_t, specsec::kToolRecBytes> w{};
+        const std::size_t n = specsec::rec_from_engine(e, specsec::End::Done, 0, false, specsec::ToolMeta{}, {}, w);
+        specsec::rec::Index x;
+        CHECK_COND(n > 0 && specsec::rec::parse(w.data(), n, x) && x.lists_at != 0 && x.matrix_at == x.lists_at + pl.size());
+        for (std::size_t i = 0; x.lists_at && i < pl.size(); ++i) CHECK_EQ(int(w[x.lists_at + i]), int(pl.at(i)));
+        std::array<std::uint8_t, kProvBytes> prov{};
+        BlobHead h;
+        h.prov = prov.data();
+        h.lists = &pl;
+        const BlobReader br(h, e.agg(), e.timers(), e.trans(), e.passes(), e.caps_change());
+        CHECK_EQ(br.size(), blob_len(e.trans().size(), e.passes().size(), false, true, pl.size()));
+        std::array<std::uint8_t, kMaxPlBytes> tail{};
+        CHECK_EQ(br.read(br.size() - pl.size(), tail), pl.size());
+        for (std::size_t i = 0; i < pl.size(); ++i) CHECK_EQ(int(tail[i]), int(pl.at(i)));
     }
 }
 

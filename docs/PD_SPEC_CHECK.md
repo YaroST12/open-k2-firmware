@@ -212,7 +212,7 @@ applies once its limit has a source). The weights are **provisional** (`kDefs` i
   (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v3 (590 B, plus 2 B for each fail count past 255 and
   a store sequence number; v2 = 587 B and v1 = 495 B still read; 1.4.3 writes v5: the 48 cells and the trailer where v3 had them, the
 three stable cells after the trailer (626 B), v6 with the provenance; a v3 / v4 record reads with its stable cells pending, and its QR
-record keeps 48 cells (the record carries its cell count); the card keeps the true fail counts, `k2/pdspec-caps`), old cards show unchanged. The remote result blob ends with the charger fingerprint (FNV-1a u32, the cards' one; length-gated, decoders accept blobs without it); the QR record is unchanged. Per group the decoders give the counts, penalty
+record keeps 48 cells (the record carries its cell count); the card keeps the true fail counts, `k2/pdspec-caps`), old cards show unchanged. The remote result blob ends with the charger fingerprint (FNV-1a u32, the cards' one; length-gated, decoders accept blobs without it), then the provenance and the probe lists (each length-gated); the QR record is unchanged. Per group the decoders give the counts, penalty
   (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/`. The results page and the dashboard draw it with one renderer (`tools/web/k2report.js`): a row per check with the verdict, what was measured, the pass window, where, the fail count and a one-line why, grouped by family, plus the caps change when the source changed its list; two runs of one charger compare check by check.
 - **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`;
   `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
@@ -351,8 +351,17 @@ move, at the turn of a pass and at a resume, so a level is compared only with le
 - every window is looked at again from above (five programming steps over it, then the level, read 3 s): spread over 30 mV is
   `toggling`, a level held 30 mV or more off its neighbours' trend `stuck high` / `stuck low`, else `quiet` (at most 4 per APDO).
 Each window is reported once, at its APDO's end, as a `[PDSPEC] toggle APDO <n> <lo>-<hi> mV at <level>: <size> mV, trend <t>,
-<phase>, <off> of <looks> looks` log line (`Engine::toggles()`, `toggles_dropped()`). A default run
+<phase>, <off> of <looks> looks` log line (`Engine::toggles()`, `toggles_dropped()`); every hit is logged as it comes
+(`[PDSPEC] toggle hit APDO <n> <mV>: <size> mV`, `, list full` past the caps), the up/down levels over P55's limit alike. A default run
 reports what its zones and coarse passes land on; `--pps-full` is the complete map.
+
+**Probe lists** (`pdspec::ProbeLists`, `toggle.hpp`): the toggle windows and P55's up/down spans, with the counts past the caps, ride
+in the version 7 record (flags bit 2, between the cells and the matrix: `docs/QR_SHARE.md`) and as the result blob's last tail, after
+the provenance (length-gated: older readers stop at the provenance). 4 B, then 9 B a window and 7 B a span (132 B at most). The web
+report lists them after the matrix with `+N more`; `tools/pdspec_blob.py` (`k2_remote pd-spec`, `pd_spec.py`) prints them under the
+checks. A record too long for its buffer drops the lists first (the blob keeps them). The detector, the map, the spans and the up/down
+levels (`ProbeState`, 460 B) are lent from the charger test's deep-sweep buffer past the record pool, so they cost no `.bss`; without it
+(a charger test holds it) a run is refused as busy.
 
 **Probes** (`Engine` "probes"; one Request each, read at poll pace from the PS_RDY, never part of a pass record or the monotonic chain).
 - **Entry** (`apdo_entry`, T60): before the passes, from the fixed 5 V contract straight to each SPR window's middle (of its part from

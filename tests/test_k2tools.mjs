@@ -534,6 +534,20 @@ test("pdspec: a version 7 record with a newer check decodes like one without it"
   assert.deepEqual(newer.matrix, plain.matrix);
   assert.equal(newer.matrix.rows.accuracy[1], "fail");
 });
+// tests/fixtures/pdspec/tool_v7_lists.hex (tests/test_spec_record.cpp): a record with the probe lists, then the lists alone (a blob's
+// tail after the provenance); fixtures/pdspec_lists_decoded.json is their expected decode, the same for tools/pdspec_blob.py.
+test("pdspec: the probe lists decode from a record and from a blob's tail", () => {
+  const [rec, lists] = readFileSync(path.join(here, "fixtures/pdspec/tool_v7_lists.hex"), "utf8").trim().split("\n")
+    .map((h) => Uint8Array.from(Buffer.from(h, "hex")));
+  const want = JSON.parse(readFileSync(path.join(here, "fixtures/pdspec_lists_decoded.json"), "utf8"));
+  assert.deepEqual(P.decodePdSpecRecord(rec).probe_lists, want);
+  for (let n = 0; n < rec.length; n++) assert.throws(() => P.decodePdSpecRecord(rec.slice(0, n)), /cut short|past|bytes/, "cut at " + n);
+  const blob = Uint8Array.from(Buffer.from(readFileSync(path.join(here, "fixtures/pdspec/psc3_fh22_140w.hex"), "utf8").trim(), "hex"));
+  assert.equal(P.decodePdSpecBlob(blob).probe_lists, undefined);
+  const both = new Uint8Array(blob.length + lists.length);
+  both.set(blob); both.set(lists, blob.length);
+  assert.deepEqual(P.decodePdSpecBlob(both).probe_lists, want);
+});
 test("pdspec: a ver 3 QR record carries the true fail counts (a check at 624 fails, not 255)", () => {
   const got = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(qrFix.pdspec_v3, "hex")));
   assert.equal(got.version, 3);

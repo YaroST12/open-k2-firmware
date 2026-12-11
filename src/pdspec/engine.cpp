@@ -1350,7 +1350,10 @@ void Engine::updown() {
     const std::int32_t up = ud_base_ + (nib >= 8 ? nib - 16 : nib) * 10;
     const std::int32_t diff = res - up, lim = backlash_limit_mv(v.mv.avs);
     meas(v.mv.avs ? Check::AvsBacklash : Check::PpsBacklash, {diff < 0 ? -diff : diff, 0, 0, lim, v.a, v.b});
-    if (diff > lim || diff < -lim) pb_->spans.add(v.mv.pos, v.mv.avs, v.mv.to_mv, diff, std::max<std::int32_t>(100, step_mv(prog().kind, v.mv.cls)));
+    if (diff > lim || diff < -lim) {
+        const bool kept = pb_->spans.add(v.mv.pos, v.mv.avs, v.mv.to_mv, diff, std::max<std::int32_t>(100, step_mv(prog().kind, v.mv.cls)));
+        env_->on_hit(true, v.mv.pos, v.mv.to_mv, diff, kept);
+    }
 }
 
 // The run of judged levels the detector holds: every one gets its toggle value (P25 / A25 / E25), a hit goes to the map.
@@ -1365,7 +1368,10 @@ void Engine::toggle_drain(bool cut, bool landing) {
     while (pb_->det.pop(o)) {
         const bool avs = prog().kind == ProgKind::Avs;
         meas(avs ? Check::AvsToggle : Check::PpsToggle, {o.size(), 0, 0, kToggleMv, o.a, static_cast<std::uint8_t>(o.req_mv / 100)});
-        if (o.hit) pb_->tmap.add(static_cast<std::uint8_t>(o.a & 15), avs, o.req_mv, o.size(), o.trend_mv, (o.a >> 4 & 7) == 0, avs ? 200 : 100);
+        if (!o.hit) continue;
+        const auto pos = static_cast<std::uint8_t>(o.a & 15);
+        const bool kept = pb_->tmap.add(pos, avs, o.req_mv, o.size(), o.trend_mv, (o.a >> 4 & 7) == 0, avs ? 200 : 100) != nullptr;
+        env_->on_hit(false, pos, o.req_mv, o.size(), kept);
     }
 }
 

@@ -274,11 +274,12 @@ record is the same bytes the card keeps as its PD Spec section (`include/k2/char
 
 | Field | Layout |
 |---|---|
-| head (13 B) | `ver` u8 (7), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `flags` u8 (bit 0 provenance follows, bit 1 matrix follows), `seq` u16 (the card store's order; 0 in a link record) |
+| head (13 B) | `ver` u8 (7), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `flags` u8 (bit 0 provenance follows, bit 1 matrix follows, bit 2 probe lists follow), `seq` u16 (the card store's order; 0 in a link record) |
 | ids | `nid` u8 (the writer's id count / 8, rounded up: 7 for 51 checks; a reader takes up to 32, every u8 id), then `nid` bytes of presence bits: bit i = the record holds check id i (the wire id, `docs/PD_SPEC_CHECK.md` "Keys and ids"). A pending check is left out. |
 | column kinds (3 B) | the kind of PDO 1..11, 2 bits each from bit 0: 0 none, 1 fixed, 2 PPS, 3 AVS (from PDO 8 on: EPR AVS) |
 | provenance (30 B) | when `flags` bit 0: the run's build and cable (the card's section only) |
 | cell, per present id, in id order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A skipped cell ends here. Else `fails` (LEB128 of the engine's u16 count), `fields` u8 (bit 0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b; bits 7:6 = k > 0: lo and hi are the check's k-th common limit, bits 1 and 2 clear), then each present field: value, lo, hi as zigzag LEB128 of the i16 (quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
+| probe lists | when `flags` bit 2: `len` u8 (the bytes after it), `nt` u4 \| `ns` u4 << 4, the toggle windows dropped u8, the spans dropped u8; `nt` toggle windows of 9 B (APDO u4 \| phase u3 << 4: 0 not revisited, 1 toggling, 2 stuck high, 3 stuck low, 4 quiet; flags u8: 1 a 20 mV level, 2 zoomed, 4 revisited, 8 AVS; `lo` mV u16; `hi - lo`, `at - lo`, size in 10 mV u8; trend in 10 mV i8; looks u4 \| off u4 << 4, each saturated), then `ns` up/down spans of 7 B (APDO u4 \| AVS << 4; `lo`, `hi` mV u16; down minus up in 10 mV i8; levels u8). A reader skips the rest of `len`. Before the matrix, so a reader that skips a newer writer's cells finds them |
 | matrix | when `flags` bit 1: rows = the present checks that take columns and were measured (pass, fail, unverified), in id order; per row 2 bits (0 n/a, 1 pass, 2 fail, 3 skip) for each column whose kind the row takes, from bit 0; the last byte padded |
 
 The common limits (`spec_record.hpp` `kCommonLimits`: the limit a check is judged against on most sources, up to three per check) are
@@ -287,12 +288,13 @@ cell of an id it does not know (its bytes are self-delimiting) but stops reading
 of the matrix (checks not tied to a PDO) is the cell's own verdict.
 
 Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
-462 B (32 of 46 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 778 B (630 B
-before the pass-shape checks P15..E65); the all-wide worst 1269 B (1299 B with the provenance). A dense check costs about 11 B: since
+462 B (32 of 46 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 869 B (778 B
+before the probes P25..T70, 630 B before the pass-shape checks P15..E65); the all-wide worst 1433 B (1463 B with the provenance); the
+probe lists add up to 132 B. A dense check costs about 11 B: since
 the pass-shape checks a dense run is past one code's 659 B; a typical run (360-480 B) fits one. One link code holds 659 B, a two-part
-link 1200 B (lent by the page arena; "Two-part link" below) and the card's section 1024 B (`kMaxSpecStore`, written straight into the
-store's staging buffer; a dense run with the pass-shape checks is ~780-940 B): a run past either is written without its
-matrix, and past that keeps the older form there (link: version 3 below; card: version 6). So the Share view tries, in order: the
+link 1200 B (lent by the page arena; "Two-part link" below) and the card's section 1200 B (`kMaxSpecStore`, written straight into the
+store's staging buffer; a dense run with the probes is ~870-1100 B): a run past either is written without its probe lists, then
+without its matrix, and past that keeps the older form there (link: version 3 below; card: version 6). So the Share view tries, in order: the
 record with its matrix in one code; in two parts; without the matrix in one code or two parts; version 3. An LZ4 block that saves a
 quarter goes first in each (`ShareRecord::begin`), so a record that packs under 659 B stays one code.
 

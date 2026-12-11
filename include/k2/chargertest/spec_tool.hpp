@@ -237,8 +237,8 @@ constexpr std::size_t wire_from_aggs(ToolWire& w, const std::array<sc::Agg, sc::
     return put_trailer(w, m, static_cast<std::uint8_t>(notes > 255 ? 255 : notes), fails);
 }
 // The version 7 record (spec_record.hpp) straight from the engine: its aggregates (the true fail counts), the matrix and, when prov holds
-// kToolProv bytes, the run's provenance. A run too long for out with its matrix is written without it. The length, 0 when it does not
-// fit out even so.
+// kToolProv bytes, the run's provenance, and the probe lists. A run too long for out drops the lists, then the matrix (the run file's
+// blob keeps the lists either way). The length, 0 when it does not fit out even so.
 inline std::size_t rec_from_engine(const sc::Engine& eng, End e, std::uint8_t why, bool unconfirmed, const ToolMeta& m,
                                    std::span<const std::uint8_t> prov, std::span<std::uint8_t> out) {
     unsigned notes = 0;
@@ -254,6 +254,8 @@ inline std::size_t rec_from_engine(const sc::Engine& eng, End e, std::uint8_t wh
         return cell_of(sc::Check(id), static_cast<const sc::Engine*>(ctx)->agg(sc::Check(id)));
     };
     const auto fails = [](const void* ctx, std::size_t id) { return static_cast<const sc::Engine*>(ctx)->agg(sc::Check(id)).fails; };
+    const sc::ProbeLists pl = eng.probe_lists();
+    if (const std::size_t n = rec::write(h, cell, fails, &eng, &eng.matrix(), prov, out, &pl)) return n;
     if (const std::size_t n = rec::write(h, cell, fails, &eng, &eng.matrix(), prov, out)) return n;
     return rec::write(h, cell, fails, &eng, nullptr, prov, out);
 }

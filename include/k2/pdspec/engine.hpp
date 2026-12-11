@@ -259,6 +259,8 @@ public:
     // the run was asking for, the resumes of this pass).
     virtual void on_toggle(const Toggle&) {}
     virtual void on_span(const UdSpan&) {}   // an up/down span (P55) of that APDO
+    // Every hit as it comes: a toggle level (updown false) or a request over P55's up/down limit; kept false = past the list's caps.
+    virtual void on_hit(bool /*updown*/, std::uint8_t /*pos*/, std::int32_t /*req_mv*/, std::int32_t /*size_mv*/, bool /*kept*/) {}
     virtual void on_resume(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::uint8_t /*n*/) {}
     // The main loop's longest stage since loop_stall_reset() (k2/core/stage_meter.hpp run window): START resets it, the end keeps it in
     // the result, so a K2 that stalled (host traffic) says so beside the timings it made suspect.
@@ -537,6 +539,7 @@ public:
     // The up/down spans (P55): requests whose level on a pass's way down differs from the way up.
     std::span<const UdSpan> spans() const { return pb_ ? pb_->spans.list() : std::span<const UdSpan>{}; }
     std::uint8_t spans_dropped() const { return pb_ ? pb_->spans.dropped() : 0; }
+    ProbeLists probe_lists() const { return {toggles(), toggles_dropped(), spans(), spans_dropped()}; }   // the record's and blob's lists
     std::uint8_t resumes() const { return resumes_run_; }
     bool probing() const { return running_ && pr_ != Pr::None; }   // a probe stage is in flight (not a pass)
     std::uint8_t probe_stage() const { return static_cast<std::uint8_t>(pr_); }   // 0 none, 1 entry, 2 handoff, 3 zoom, 4 revisit, 5 backlash

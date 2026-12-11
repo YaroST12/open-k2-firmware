@@ -90,17 +90,18 @@ std::uint16_t row_cols(std::size_t id, std::uint32_t kinds) {
 }  // namespace
 
 std::size_t write(const Head& h, CellOf cell, FailsOf fails, const void* ctx, const sc::Matrix* mx, std::span<const std::uint8_t> prov,
-                  std::span<std::uint8_t> out) {
+                  std::span<std::uint8_t> out, const sc::ProbeLists* pl) {
     std::size_t o = 0;
     bool ok = true;
     const auto put = [&](std::uint8_t v) { if (o < out.size()) out[o] = v; else ok = false; ++o; };
     const auto leb = [&](std::uint32_t v) { while (v >= 0x80) { put(static_cast<std::uint8_t>(v | 0x80)); v >>= 7; } put(static_cast<std::uint8_t>(v)); };
     const auto zig = [&](std::int16_t v) { leb(static_cast<std::uint32_t>((v << 1) ^ (v >> 15)) & 0xFFFFu); };
     const bool with_prov = prov.size() == kProv;
+    const std::size_t pl_n = pl ? pl->size() : 0;
     put(kVer); put(static_cast<std::uint8_t>(static_cast<unsigned>(h.end) | (h.unconfirmed ? 0x80u : 0u))); put(h.why);
     put(static_cast<std::uint8_t>(h.families & 0xFF)); put(static_cast<std::uint8_t>(h.families >> 8));
     put(h.cable_id); put(h.cable_ma50); put(h.cable_mv1000); put(h.rev); put(h.notes);
-    put(static_cast<std::uint8_t>((with_prov ? kFlagProv : 0) | (mx ? kFlagMatrix : 0)));
+    put(static_cast<std::uint8_t>((with_prov ? kFlagProv : 0) | (mx ? kFlagMatrix : 0) | (pl_n ? kFlagLists : 0)));
     put(static_cast<std::uint8_t>(h.seq & 0xFF)); put(static_cast<std::uint8_t>(h.seq >> 8));
     put(static_cast<std::uint8_t>(kIdBytes));
     // presence: every id with a judged or skipped cell (pending ones are left out)
@@ -133,6 +134,7 @@ std::size_t write(const Head& h, CellOf cell, FailsOf fails, const void* ctx, co
         if (c.a != 0) put(c.a);
         if (c.b != 0) put(c.b);
     }
+    for (std::size_t i = 0; ok && i < pl_n; ++i) put(pl->at(i));
     if (mx && ok) {
         std::uint32_t acc = 0;
         unsigned bits = 0;
@@ -162,7 +164,7 @@ bool parse(const std::uint8_t* w, std::size_t n, Index& ix) {
     ix.head.cable_id = r.u8(); ix.head.cable_ma50 = r.u8(); ix.head.cable_mv1000 = r.u8(); ix.head.rev = r.u8(); ix.head.notes = r.u8();
     ix.flags = r.u8();
     ix.head.seq = static_cast<std::uint16_t>(r.u8() | r.u8() << 8);
-    if ((e & 0x7F) > kEndMax || (ix.flags & ~(kFlagProv | kFlagMatrix)) || (ix.head.families & ~sc::kFamAll) ||
+    if ((e & 0x7F) > kEndMax || (ix.flags & ~(kFlagProv | kFlagMatrix | kFlagLists)) || (ix.head.families & ~sc::kFamAll) ||
         ix.head.cable_id > sc::kCableRefused)
         return false;
     const std::size_t nid = r.u8();
@@ -192,6 +194,14 @@ bool parse(const std::uint8_t* w, std::size_t n, Index& ix) {
         }
     }
     if (!r.ok) return false;
+    ix.lists_at = 0;
+    if (ix.flags & kFlagLists) {   // len, then at least the head; the counts' entries within len
+        if (r.o + sc::kPlHead > n) return false;
+        const std::size_t len = w[r.o], nt = w[r.o + 1] & 15u, ns = w[r.o + 1] >> 4;
+        if (len + 1 < sc::kPlHead + nt * sc::kPlToggle + ns * sc::kPlSpan || r.o + 1 + len > n) return false;
+        ix.lists_at = r.o;
+        r.o += 1 + len;
+    }
     ix.matrix_at = 0;
     if (ix.flags & kFlagMatrix) {
         ix.matrix_at = r.o;

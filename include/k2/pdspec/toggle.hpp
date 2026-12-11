@@ -190,7 +190,8 @@ struct UdSpan {
 class SpanList {
 public:
     // A request over the limit: joins its APDO's span of the same sign within join_mv, else a new one (or dropped()).
-    void add(std::uint8_t pos, bool avs, std::int32_t req_mv, std::int32_t diff_mv, std::int32_t join_mv) {
+    // False: past the caps, counted in dropped().
+    bool add(std::uint8_t pos, bool avs, std::int32_t req_mv, std::int32_t diff_mv, std::int32_t join_mv) {
         UdSpan* t = nullptr;
         std::size_t mine = 0;
         for (std::size_t i = 0; i < n_ && !t; ++i) {
@@ -201,7 +202,7 @@ public:
         if (!t) {
             if (n_ == kMaxToggles || mine == kMaxPerApdo) {
                 if (dropped_ < 0xFF) ++dropped_;
-                return;
+                return false;
             }
             t = &e_[n_++];
             *t = UdSpan{};
@@ -214,6 +215,7 @@ public:
         if (std::abs(diff_mv) > std::abs(int(t->worst_mv)))
             t->worst_mv = static_cast<std::int16_t>(diff_mv < -0x7FFF ? -0x7FFF : diff_mv > 0x7FFF ? 0x7FFF : diff_mv);
         if (t->n < 0xFF) ++t->n;
+        return true;
     }
     std::span<const UdSpan> list() const { return {e_.data(), n_}; }
     std::size_t size() const { return n_; }
@@ -222,6 +224,65 @@ public:
 private:
     std::array<UdSpan, kMaxToggles> e_{};
     std::uint8_t n_ = 0, dropped_ = 0;
+};
+
+// The probe lists on the wire (the version 7 record's lists section, rec::kFlagLists, and the result blob's tail after the provenance):
+// the toggle map and P55's up/down spans, each capped (kMaxToggles a run, kMaxPerApdo an APDO) with the count past the caps.
+// len u8 (the bytes after it) | nt u4 | ns u4 << 4 | toggles dropped u8 | spans dropped u8 |
+// nt x toggle (9 B): pos u4 | phase u3 << 4 | flags u8 (kTg*) | lo_mv u16 | (hi - lo) u8, (at - lo) u8 in 10 mV | size u8 in 10 mV |
+//                    trend i8 in 10 mV | looks u4 | seen u4 << 4  (each field saturates)
+// ns x span (7 B):   pos u4 | avs u1 << 4 | lo_mv u16 | hi_mv u16 | worst i8 in 10 mV (down minus up) | n u8
+// A reader takes the entries the counts give and skips the rest of len (a newer writer's fields).
+inline constexpr std::size_t kPlHead = 4, kPlToggle = 9, kPlSpan = 7;
+inline constexpr std::size_t kMaxPlBytes = kPlHead + kMaxToggles * (kPlToggle + kPlSpan);
+static_assert(kMaxPlBytes - 1 <= 0xFF && kMaxToggles <= 15, "len is a u8, the counts nibbles");
+struct ProbeLists {
+    std::span<const Toggle> t{};
+    std::uint8_t t_drop = 0;
+    std::span<const UdSpan> s{};
+    std::uint8_t s_drop = 0;
+    constexpr bool empty() const { return t.empty() && s.empty() && t_drop == 0 && s_drop == 0; }
+    // 0 when there is nothing to list: no section, no tail.
+    constexpr std::size_t size() const { return empty() ? 0 : kPlHead + t.size() * kPlToggle + s.size() * kPlSpan; }
+    constexpr std::uint8_t at(std::size_t o) const {
+        const auto sat_u8 = [](std::int32_t v) { return static_cast<std::uint8_t>(v < 0 ? 0 : v > 0xFF ? 0xFF : v); };
+        const auto sat_i8 = [](std::int32_t v) { return static_cast<std::uint8_t>(static_cast<std::int8_t>(v < -0x7F ? -0x7F : v > 0x7F ? 0x7F : v)); };
+        const auto nib = [](unsigned v) { return v > 15 ? 15u : v; };
+        if (o < kPlHead) {
+            switch (o) {
+                case 0: return static_cast<std::uint8_t>(size() - 1);
+                case 1: return static_cast<std::uint8_t>(t.size() | s.size() << 4);
+                case 2: return t_drop;
+                default: return s_drop;
+            }
+        }
+        o -= kPlHead;
+        if (o < t.size() * kPlToggle) {
+            const Toggle& x = t[o / kPlToggle];
+            switch (o % kPlToggle) {
+                case 0: return static_cast<std::uint8_t>((x.pos & 15) | (static_cast<unsigned>(x.phase) & 7) << 4);
+                case 1: return x.flags;
+                case 2: return static_cast<std::uint8_t>(x.lo_mv & 0xFF);
+                case 3: return static_cast<std::uint8_t>(x.lo_mv >> 8);
+                case 4: return sat_u8((x.hi_mv - x.lo_mv + 5) / 10);
+                case 5: return sat_u8((x.at_mv - x.lo_mv + 5) / 10);
+                case 6: return sat_u8((x.size_mv + 5) / 10);
+                case 7: return sat_i8(x.trend_mv / 10);
+                default: return static_cast<std::uint8_t>(nib(x.looks) | nib(x.seen) << 4);
+            }
+        }
+        o -= t.size() * kPlToggle;
+        const UdSpan& u = s[o / kPlSpan];
+        switch (o % kPlSpan) {
+            case 0: return static_cast<std::uint8_t>((u.pos & 15) | ((u.flags & kTgAvs) ? 0x10 : 0));
+            case 1: return static_cast<std::uint8_t>(u.lo_mv & 0xFF);
+            case 2: return static_cast<std::uint8_t>(u.lo_mv >> 8);
+            case 3: return static_cast<std::uint8_t>(u.hi_mv & 0xFF);
+            case 4: return static_cast<std::uint8_t>(u.hi_mv >> 8);
+            case 5: return sat_i8(u.worst_mv / 10);
+            default: return u.n;
+        }
+    }
 };
 
 }  // namespace k2::pdspec
