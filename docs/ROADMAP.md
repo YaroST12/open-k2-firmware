@@ -144,6 +144,17 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   crossing step. (b) P65: the last sample before PS_RDY was read; after a capture gap it was stale (`APDO 6 slams up to 21.0 V`, 9.7 V
   short with VBUS in band 1.2 ms before PS_RDY). Now the first sample at or after PS_RDY, also for F30 / F40. - **fixed on
   `k2/shape-fix`** (c2528874, 81b6c618; host-tested, **not verified on hardware**).
+  Correction (2026-12-11, `k2/shape-fix2`): (b)'s premise was wrong, the 108.6 / 109.8 ms were per-pass maxima of two slams; per
+  slam the UGREEN sent PS_RDY early (entry below). The first-sample rule stands.
+
+- ~~**PD Spec P45 false plateau on the UGREEN 65W**~~ (2026-12-11, `runs/2026-12-11-shapefix-hw/run1`: `APDO 5 500 mV pass: adv
+  5.0-11.0 V, eff 5.0-10.0 V (plateau)`). 10.0 -> 10.5 V lands at 10.49 V and steps to 10.59 V ~35 ms later, past the steady point
+  (`runs/shape-fix2/up500-apdo5`): unsteady, so judge_level skipped the range and 11.0 V was never fed. Now RangeTrack compares each
+  steady level with the pass's last steady one, and a level on its own request follows. P65 `APDO 6 slams down to 5.0 V` 5.450 V on
+  the same run is **real**: 8 slams captured (`runs/shape-fix2/slams6`), PS_RDY at 74 ms into 21 -> 5 V with VBUS 9.9 V, 56-96 ms into
+  5 -> 21 V with VBUS 13.3-19.3 V, band at 100-107 ms; no capture gap, marker and log times agree. F30 / F40 / `*_band` / `*_ps_rdy`
+  are not affected. - **fixed on `k2/shape-fix2`** (23c09694; host-tested, **not verified on hardware**). Validate: PD Spec on the
+  UGREEN 65W: `pps_range` passes with eff 5.0-11.0 V on APDO 5's 500 mV pass while `pps_stable` still fails there.
 
 - **Flaky: `test_k2_web_relay` sigterm test** (2026-12-11, full gate on 78d75883, `runs/2026-12-11-gate-twopart-main2.log`): the relay exited -2 (killed by SIGINT) instead of 0 after a SIGTERM; 5 of 5 lone reruns pass. Something in the parallel test run signals it, or the SIGTERM lands before the handler is set. Not fixed.
 
