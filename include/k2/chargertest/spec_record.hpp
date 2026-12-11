@@ -106,9 +106,15 @@ inline constexpr std::array kCommonLimits{
     lim(C::PpsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
     lim(C::AvsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
     lim(C::EAvsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
-    lim(C::PpsStep, sc::step_limits(false, 20).lo, sc::step_limits(false, 20).hi),
-    lim(C::AvsStep, sc::step_limits(true, 100).lo, sc::step_limits(true, 100).hi),
-    lim(C::EAvsStep, sc::step_limits(true, 100).lo, sc::step_limits(true, 100).hi),
+    lim(C::PpsStep, sc::step_limits(false, 0, 20).lo, sc::step_limits(false, 0, 20).hi),
+    lim(C::AvsStep, sc::step_limits(true, 0, 100).lo, sc::step_limits(true, 0, 100).hi),
+    lim(C::EAvsStep, sc::step_limits(true, 0, 100).lo, sc::step_limits(true, 0, 100).hi),
+    lim(C::PpsStep, sc::step_limits(false, 1, 100).lo, sc::step_limits(false, 1, 100).hi),
+    lim(C::PpsStep, sc::step_limits(false, 2, 500).lo, sc::step_limits(false, 2, 500).hi),
+    lim(C::AvsStep, sc::step_limits(true, 1, 500).lo, sc::step_limits(true, 1, 500).hi),
+    lim(C::AvsStep, sc::step_limits(true, 2, 1000).lo, sc::step_limits(true, 2, 1000).hi),
+    lim(C::EAvsStep, sc::step_limits(true, 1, 500).lo, sc::step_limits(true, 1, 500).hi),
+    lim(C::EAvsStep, sc::step_limits(true, 2, 1000).lo, sc::step_limits(true, 2, 1000).hi),
 };
 // The k-th (1-based) entry of check c, nullptr when it has none.
 constexpr const CommonLimit* common_limit(sc::Check c, unsigned k) {

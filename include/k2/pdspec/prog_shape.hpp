@@ -84,13 +84,18 @@ private:
     std::int64_t suu_ = 0, sur_ = 0;
 };
 
+// A range cell's a: the APDO (bits 0-3), the pass's class (bits 4-5), the window cut at the K2's monitor ceiling (bit 6), a fold (bit 7).
+inline constexpr std::uint8_t kRangeK2Max = 0x40, kRangeFold = 0x80;
+
 // ---- step ---------------------------------------------------------------------------------------------------------------------------
-// One fine step's move (the settled level's change in the step's direction) against its request: PPS 20 mV steps -8..40 mV (the
-// programming DNL is +-1 LSB, 8 mV the wrong way is monitor noise and the monotonic check's finding), AVS 100 mV steps 50..150 mV.
-// Inferred. A step cut at the window's end scales its limits with its own size.
+// A pass step's move (the settled level's change in the step's direction) against its request, by step class: the fine PPS 20 mV
+// steps -8..40 mV (the programming DNL is +-1 LSB, 8 mV the wrong way is monitor noise and the monotonic check's finding), the fine AVS
+// 100 mV steps 50..150 mV; the coarser classes the request +-50 mV (PPS 100 / 500 mV: about 10x the meter noise, a 2 % gain error on
+// 500 mV is 10 mV) or +-100 mV (AVS 500 / 1000 mV: coarser regulation). Inferred. A step cut at the window's end takes its own size.
 struct StepLimits { std::int32_t lo, hi; };
-inline constexpr std::int32_t kStepWrongMv = 8;
-constexpr StepLimits step_limits(bool avs, std::int32_t step_mv) {
+inline constexpr std::int32_t kStepWrongMv = 8, kStepPpsMv = 50, kStepAvsMv = 100;
+constexpr StepLimits step_limits(bool avs, std::uint8_t cls, std::int32_t step_mv) {
+    if (cls > 0) return avs ? StepLimits{step_mv - kStepAvsMv, step_mv + kStepAvsMv} : StepLimits{step_mv - kStepPpsMv, step_mv + kStepPpsMv};
     return avs ? StepLimits{step_mv / 2, step_mv * 3 / 2} : StepLimits{-kStepWrongMv, step_mv * 2};
 }
 
@@ -115,7 +120,7 @@ public:
         if (i >= std::int32_t(kBins)) i = kBins - 1;
         if (bins_[std::size_t(i)] < 0xFFFF) ++bins_[std::size_t(i)];
         if (moves_ < 0xFFFF) ++moves_;
-        if (flat_ && move_mv > step_limits(avs_, req_step_mv).hi && flat_ > run_) { run_ = flat_; jump_ = move_mv; }
+        if (flat_ && move_mv > step_limits(avs_, 0, req_step_mv).hi && flat_ > run_) { run_ = flat_; jump_ = move_mv; }
         flat_ = 0;
     }
     // The median non-zero move (mV, the middle of its bin), 0 when no step moved.

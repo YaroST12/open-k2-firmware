@@ -120,6 +120,7 @@ inline void put_value(StrBufBase& s, sc::Unit u, std::int32_t v) {
         case sc::Unit::Mv: s.put_fixed(v, 2).put_char('V'); return;
         case sc::Unit::Count: put_int(s, v); return;
         case sc::Unit::Pct: s.put_fixed(v * 10, 2).put_char('%'); return;   // hundredths of a percent
+        case sc::Unit::Mv1: s.put_fixed(v, 3).put_char('V'); return;          // a step's move: whole mV
     }
 }
 
@@ -210,12 +211,17 @@ inline void put_gain(StrBufBase& s, int k, const specsec::Cell& c) {
     if (k != static_cast<int>(sc::Check::PpsGain) && sc::units_bug(e4)) s.put(K2_P(", units bug"));
 }
 // A range cell's finding: "adv 5.0-21.0V, eff 5.0-20.9V" (the advertised top is the limit plus the pass's step, its bottom in hi, the
-// effective bottom in b).
+// effective bottom in b). A window cut at the K2's ceiling (a bit 6) reads "K2 max 36.0V, eff 15.0-35.0V": the 30-cell toast has no
+// room for both the advertised bottom and the mark (the web keeps both: "adv 15.0-36.0 V, eff 15.0-35.0 V, K2 max").
 inline void put_range(StrBufBase& s, int k, const specsec::Cell& c) {
     const sc::ProgKind kind = k == static_cast<int>(sc::Check::PpsRange) ? sc::ProgKind::Pps : sc::ProgKind::Avs;
-    const std::int32_t lim = specsec::dequantize(sc::Unit::Mv, c.lo), step = sc::step_mv(kind, static_cast<std::uint8_t>((c.a >> 4) & 7u));
-    s.put("adv ");
-    s.put_fixed(specsec::dequantize(sc::Unit::Mv, c.hi), 1).put_char('-');
+    const std::int32_t lim = specsec::dequantize(sc::Unit::Mv, c.lo), step = sc::step_mv(kind, static_cast<std::uint8_t>((c.a >> 4) & 3u));
+    if (c.a & sc::kRangeK2Max) {
+        s.put(K2_P("K2 max "));
+    } else {
+        s.put("adv ");
+        s.put_fixed(specsec::dequantize(sc::Unit::Mv, c.hi), 1).put_char('-');
+    }
     put_v1(s, lim + step);
     s.put(K2_P(", eff "));
     s.put_fixed(std::int32_t(c.b) * 100, 1).put_char('-');
@@ -232,7 +238,7 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     }
     const bool fixed_walk = k < static_cast<int>(sc::Check::PpsMonotonic);
     if (gain_check(k) || range_check(k)) {   // a whole pass: its APDO and step class (b is the offset / the effective bottom)
-        s.put(K2_P("APDO ")).put_u32(a & 0x0Fu).put(" c").put_u32((a >> 4) & 7u);
+        s.put(K2_P("APDO ")).put_u32(a & 0x0Fu).put(" c").put_u32((a >> 4) & 3u);
         return true;
     }
     if (fixed_walk && b < 16) {
@@ -467,6 +473,10 @@ inline void put_row_value(const specsec::Row& r, StrBufBase& s) {
             return;
         case sc::Unit::Count: put_int(s, v); return;
         case sc::Unit::Pct: put_row_pct(s, v, false); return;
+        case sc::Unit::Mv1:
+            if (v > -1000 && v < 1000) { if (v > 0) s.put_char('+'); put_int(s, v); s.put("mV"); }
+            else rowtext::put_volts(s, v, true);
+            return;
     }
 }
 
@@ -488,6 +498,7 @@ inline void put_row_tail(const specsec::Row& r, StrBufBase& s) {
         case sc::Unit::Mv: rowtext::put_volts(s, m * 10, true); return;
         case sc::Unit::Count: if (m > 0) s.put_char('+'); put_int(s, m); return;
         case sc::Unit::Pct: put_row_pct(s, m, true); return;
+        case sc::Unit::Mv1: rowtext::put_volts(s, m, true); return;
     }
 }
 #endif  // K2_SPECROWS

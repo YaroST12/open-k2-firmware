@@ -519,7 +519,8 @@ private:
     std::int8_t dir_ = 0;               // the direction of the last measured move
     std::int32_t cur_mv_ = 0;           // the level last requested
     std::int32_t prev_mv_ = 0;          // the last settled level the next move's monotonic check compares with
-    bool prev_valid_ = false;           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
+    bool prev_valid_ = false;
+    bool step_skip_ = false;            // the last pass step failed *_step: the next one is not judged (its base level was off)           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
     std::int32_t ema_mv_ = 0;
     // The level of the last measured move, judged once steady (at once, or after the hold).
     struct Level {

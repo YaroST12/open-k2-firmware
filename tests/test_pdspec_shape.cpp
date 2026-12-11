@@ -84,11 +84,17 @@ void offset_bytes() {
 }
 
 void step_limit_table() {
-    CHECK_EQ(step_limits(false, 20).lo, -8);
-    CHECK_EQ(step_limits(false, 20).hi, 40);
-    CHECK_EQ(step_limits(true, 100).lo, 50);
-    CHECK_EQ(step_limits(true, 100).hi, 150);
-    CHECK_EQ(step_limits(false, 10).hi, 20);   // a step cut at the window's end
+    CHECK_EQ(step_limits(false, 0, 20).lo, -8);
+    CHECK_EQ(step_limits(false, 0, 20).hi, 40);
+    CHECK_EQ(step_limits(true, 0, 100).lo, 50);
+    CHECK_EQ(step_limits(true, 0, 100).hi, 150);
+    CHECK_EQ(step_limits(false, 0, 10).hi, 20);   // a step cut at the window's end
+    // the coarse passes: the request +-50 mV (PPS), +-100 mV (AVS)
+    CHECK_EQ(step_limits(false, 1, 100).lo, 50);
+    CHECK_EQ(step_limits(false, 2, 500).lo, 450);
+    CHECK_EQ(step_limits(false, 2, 500).hi, 550);
+    CHECK_EQ(step_limits(true, 1, 500).lo, 400);
+    CHECK_EQ(step_limits(true, 2, 1000).hi, 1100);
 }
 
 // A fine PPS DAC: every 20 mV step moves 17-23 mV. Resolution 20 mV (its bin's middle 22.5 -> 22 mV at 5 mV bins), no flat run.

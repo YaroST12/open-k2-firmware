@@ -77,7 +77,9 @@ struct Sim final : Env {
     int pps_small_offset_mv = 0;        // a smaller programmable move tracks this far off its request (the UGREEN lands 5-12 mV low)
     int pps_gain_permille = 0;          // a programmable output this many permille of its request off (a gain error)
     int pps_dac_mv = 0;                 // > 0: a programmable output only lands on multiples of this (a coarse DAC behind 20 mV requests)
-    int pps_ceiling_mv = 0;             // > 0: a programmable output never goes over this (a plateau under the advertised top)
+    int pps_ceiling_mv = 0;
+    int pps_cross_mv = 0;               // > 0: a programmable move down from at or over this to under it lands pps_cross_high_mv HIGH until
+    int pps_cross_high_mv = 100;        // the next request (the UGREEN's 8.0 V / 14.0 V crossing)             // > 0: a programmable output never goes over this (a plateau under the advertised top)
     int pps_overshoot_mv = 0;           // a programmable step up overshoots its level by this much for pps_overshoot_ms
     int pps_overshoot_ms = 0;
     // A level that will not hold still (UGREEN 65W, 2026-12-10): a programmable request in [tog_lo_mv, tog_hi_mv] (reached from above
@@ -232,6 +234,7 @@ struct Sim final : Env {
             if (p && pps_ceiling_mv && vt > pps_ceiling_mv) vt = pps_ceiling_mv;
             if (p && pps_fold_from_mv && level(want) >= pps_fold_from_mv) vt = pps_fold_to_mv;
             if (p) vt += std::abs(level(want) - int(s.mv)) > pps_jump_min_mv ? pps_jump_high_mv : pps_small_offset_mv;
+            if (p && pps_cross_mv && int(s.mv) >= pps_cross_mv && level(want) < pps_cross_mv) vt += pps_cross_high_mv;
             tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
@@ -804,6 +807,7 @@ void shape_clean_source() {
     CHECK_EQ(int(e.agg(Check::PpsRange).n), 2);   // ... and the 20 mV windows are no one upward pass
     CHECK_EQ(e.agg(Check::PpsRange).worst, 11000);
     CHECK_EQ(e.agg(Check::PpsRange).hi, 3300);   // the advertised bottom
+    CHECK_EQ(int(e.agg(Check::PpsRange).a & kRangeK2Max), 0);   // 11 V under the 36 V ceiling
     const Sim::Shape* f = shape_of(m, 0);
     CHECK_COND(f && f->res_mv >= 17 && f->res_mv <= 23 && f->flat == 0 && f->gain_e4 == 0 && f->offset_mv == 0);
     CHECK_EQ(int(m.shapes.size()), 3);
@@ -872,7 +876,7 @@ void shape_plateau_at_top() {
     CHECK_EQ(int(e.agg(Check::PpsRange).fails), 1);
     CHECK_EQ(e.agg(Check::PpsRange).worst, 10800);
     CHECK_EQ(int(e.agg(Check::PpsRange).a & 0x80), 0);   // a plateau, not a fold
-    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Pass);    // flat 20 mV steps are inside -8..40 mV
+    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Fail);    // the 100 mV pass's moves on the plateau stay flat (20 mV ones pass)
     // The FH22 shape: a fold at 10.0 V to 9.4 V. P45 fails and names the fold.
     Sim f;
     typical(f);
@@ -942,7 +946,50 @@ void shape_range_clipped_window() {
     CHECK_COND(e.stop() == Stop::Done);
     CHECK_COND(verdict(e, Check::PpsRange) == Verdict::Pass);
     CHECK_EQ(e.agg(Check::PpsRange).worst, 15000);
+    CHECK_COND((e.agg(Check::PpsRange).a & kRangeK2Max) != 0);   // the readers add "K2 max"
     CHECK_COND(verdict(e, Check::PpsGain) == Verdict::Pass);
+}
+
+// The UGREEN crossing: a move down across 8.0 V lands 100 mV high until the next request (runs/2026-12-11-pps14v). P35 fails the
+// crossing step of every pass that steps across it (the 100 mV pass moves 0 mV, the 500 mV pass 400 mV) and passes the steps after
+// it: the step after a failed one is not judged (its base was off), the ones after that move as asked.
+void shape_step_crossing_lands_high() {
+    Sim m;
+    typical(m);
+    m.pps_cross_mv = 8000;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Fail);
+    int fails = 0, after = 0;
+    for (const auto& [c, x] : m.apdo) {
+        if (c != Check::PpsStep) continue;
+        const int to = x.b * 100, step = step_mv(ProgKind::Pps, std::uint8_t(x.a >> 4 & 7));
+        const bool crossing = (x.a & 0x80) && to < 8000 && to + step >= 8000;
+        if (excess(Kind::Range, x) > 0) {
+            ++fails;
+            CHECK_COND(crossing);
+            if (!crossing) std::printf("  P35 fail off the crossing: c%d to %d mV, move %d\n", x.a >> 4 & 7, to, x.value);
+        } else if ((x.a & 0x80) && to < 8000 - 2 * step && to >= 8000 - 3 * step) {
+            ++after;   // two steps under the crossing: judged and passed
+        }
+    }
+    CHECK_COND(fails >= 2);   // the 100 and 500 mV passes at least (the 20 mV windows may not reach 8.0 V)
+    CHECK_COND(after >= 2);
+    CHECK_EQ(int(e.agg(Check::PpsStep).fails), fails);
+}
+
+// A source that lands its window entries (and its slams) 95 mV high: the first landing of a pass is a start, not a step, so P35 passes.
+void shape_step_first_landing_not_judged() {
+    Sim m;
+    typical(m);
+    m.pps_jump_high_mv = 95;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Pass);
 }
 
 void epr_and_pps_on_one_charger() {
@@ -3047,6 +3094,8 @@ int main() {
     shape_early_ps_rdy_down();
     shape_avs_units_bug();
     shape_range_clipped_window();
+    shape_step_crossing_lands_high();
+    shape_step_first_landing_not_judged();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
     slow_toggle_reach();

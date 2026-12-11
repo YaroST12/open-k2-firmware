@@ -185,7 +185,18 @@ static void test_shape_toast() {
     CHECK_EQ(int(spectext::check_toast(int(sc::Check::EAvsRange), specsec::cell_of(sc::Check::EAvsRange, r), s)), int(FooterTone::Error));
     CHECK_STR(s.c_str(), "adv 15.0-48.0V, eff 15.0-47.0V");
     CHECK_COND(text_cells(s.view()) <= kToastCells);
+    sc::Agg k;   // an EPR AVS window cut at a 36 V K2: the mark replaces the advertised bottom (30 cells)
+    k.add(sc::Kind::Min, {35000, 0, 36000 - sc::step_mv(sc::ProgKind::Avs, 1), 15000, sc::kRangeK2Max | 0x10 | 9, 150});
+    spectext::check_toast(int(sc::Check::EAvsRange), specsec::cell_of(sc::Check::EAvsRange, k), s);
+    CHECK_STR(s.c_str(), "K2 max 36.0V, eff 15.0-35.0V");
+    sc::Agg st;   // a step's move in whole mV: 44 mV against 40 mV
+    st.add(sc::Kind::Range, {44, 0, -8, 40, 0x05, 110});
+    spectext::check_toast(int(sc::Check::PpsStep), specsec::cell_of(sc::Check::PpsStep, st), s);
+    CHECK_COND(s.view().substr(0, 6) == "0.044V");
     StrBuf<20> w;
+    CHECK_COND(spectext::put_where(int(sc::Check::EAvsRange), sc::kRangeK2Max | 0x10 | 9, 150, w));
+    CHECK_COND(w.view() == "APDO 9 c1");
+    w.clear();
     CHECK_COND(spectext::put_where(int(sc::Check::PpsRange), 0x10 | 5, 33, w));
     CHECK_COND(w.view() == "APDO 5 c1");
     std::string_view shown;

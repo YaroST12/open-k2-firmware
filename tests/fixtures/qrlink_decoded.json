@@ -2253,7 +2253,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -2273,7 +2273,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -2293,7 +2293,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -3744,7 +3744,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -3764,7 +3764,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -3784,7 +3784,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -5231,7 +5231,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -5251,7 +5251,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -5271,7 +5271,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -6722,7 +6722,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -6742,7 +6742,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -6762,7 +6762,7 @@
      "penalty": 0,
      "skip": null,
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pending",
      "weight": 1,
      "worst": null
@@ -8203,13 +8203,13 @@
      "key": "pps_step",
      "kind": "range",
      "label": "PPS step",
-     "limit_text": "-0.010 V .. 0.040 V",
-     "lo": -10,
-     "n": 55,
+     "limit_text": "-0.008 V .. 0.040 V",
+     "lo": -8,
+     "n": 241,
      "penalty": 0,
      "skip": null,
      "text": "0.020 V",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pass",
      "weight": 1,
      "worst": 20
@@ -8229,7 +8229,7 @@
      "penalty": 0,
      "skip": "no AVS",
      "text": "-",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "skip",
      "weight": 1,
      "worst": null
@@ -8245,11 +8245,11 @@
      "label": "EAVS step",
      "limit_text": "0.050 V .. 0.150 V",
      "lo": 50,
-     "n": 259,
+     "n": 337,
      "penalty": 0,
      "skip": null,
      "text": "0.100 V",
-     "unit": "mv",
+     "unit": "mv1",
      "verdict": "pass",
      "weight": 1,
      "worst": 100

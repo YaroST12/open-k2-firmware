@@ -1087,6 +1087,8 @@ def fmt_value(unit, v):
         return f"{v} ms"
     if unit == "mv":
         return f"{v / 1000:.3f} V"
+    if unit == "mv1":   # a step's move, whole mV in a cell
+        return f"{v / 1000:.3f} V"
     if unit == "pct":   # hundredths of a percent (a gain error)
         return ("+" if v > 0 else "") + f"{v / 100:.2f} %"   # a plus sign only for a positive error, as the web reader
     return str(v)
@@ -1108,12 +1110,15 @@ def units_bug(e4):
 
 def range_text(c):
     """A range cell as the K2 words it: adv 5.0-21.0 V, eff 5.0-20.9 V; a fold or a plateau named when the top fell short. The advertised
-    top is the limit (lo) plus the pass's step, its bottom in hi, the effective bottom in b (100 mV), a bit 7 = a fold."""
+    top is the limit (lo) plus the pass's step, its bottom in hi, the effective bottom in b (100 mV), a bit 7 = a fold, bit 6 = the
+    window cut at the K2's monitor ceiling."""
     kind = "pps" if c["key"] == "pps_range" else "avs"
-    top = c["lo"] + load_tables()["steps"][kind][(c["a"] >> 4) & 7]
+    top = c["lo"] + load_tables()["steps"][kind][(c["a"] >> 4) & 3]
     t = f"adv {c['hi'] / 1000:.1f}-{top / 1000:.1f} V, eff {c['b'] / 10:.1f}-{c['worst'] / 1000:.1f} V"
     if c["worst"] < c["lo"]:
         t += " (fold)" if c["a"] & 0x80 else " (plateau)"
+    if c["a"] & 0x40:   # the window cut at the K2's monitor ceiling: the APDO goes higher
+        t += ", K2 max"
     return t
 
 
@@ -1194,7 +1199,7 @@ def fmt_at(k, c, version=2, passes=None):
         return f"PDO {c['a']}" if c["a"] else "the source"
     if c["key"] in GAIN_KEYS or c["key"] in RANGE_KEYS:   # a whole pass: its APDO and step (b is the offset / the effective bottom)
         kind = "pps" if c["key"].startswith("pps_") else "avs"
-        at = f"APDO {c['a'] & 15} {step_text(kind, (c['a'] >> 4) & 7)} pass"
+        at = f"APDO {c['a'] & 15} {step_text(kind, (c['a'] >> 4) & 3)} pass"
         return at + (": " + range_text(c) if c["key"] in RANGE_KEYS and c.get("worst") is not None else "")
     walk = fam in "TF"   # the fixed transitions' checks
     shared_prog = version >= 2 and walk and c["b"] >= 16

@@ -99,7 +99,7 @@ enum class Kind : std::uint8_t { Max, Min, Range };
 // A Range limit with one open side (an overshoot is bounded only on the side the step moves to) carries this as the open bound.
 inline constexpr std::int32_t kOpenLimit = 1000000;
 inline constexpr std::int32_t kNever = 99999999;   // a value for an event that never came (fails any Max limit, reads "none")
-enum class Unit : std::uint8_t { Us, Ms, Mv, Count, Pct };   // Pct: hundredths of a percent
+enum class Unit : std::uint8_t { Us, Ms, Mv, Count, Pct, Mv1 };   // Pct: hundredths of a percent; Mv1: mV kept whole in a cell (Mv: 10 mV)
 // The PSC1 blob's checks (the first 21 of the table below).
 inline constexpr std::size_t kChecksPsc1 = 21;
 
@@ -204,9 +204,9 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'A', 15, kColAvs, K2_P("avs_gain"), K2_P("AVS gain"), Kind::Range, Unit::Pct, 2},
     {'E', 15, kColEavs, K2_P("eavs_gain"), K2_P("EAVS gain"), Kind::Range, Unit::Pct, 2},
     // value = a fine step's move (20 mV PPS, 100 mV AVS), limit -8..40 mV PPS (2 x the step), 50..150 mV AVS (0.5..1.5 x the step)
-    {'P', 35, kColPps, K2_P("pps_step"), K2_P("PPS step"), Kind::Range, Unit::Mv, 1},
-    {'A', 35, kColAvs, K2_P("avs_step"), K2_P("AVS step"), Kind::Range, Unit::Mv, 1},
-    {'E', 35, kColEavs, K2_P("eavs_step"), K2_P("EAVS step"), Kind::Range, Unit::Mv, 1},
+    {'P', 35, kColPps, K2_P("pps_step"), K2_P("PPS step"), Kind::Range, Unit::Mv1, 1},
+    {'A', 35, kColAvs, K2_P("avs_step"), K2_P("AVS step"), Kind::Range, Unit::Mv1, 1},
+    {'E', 35, kColEavs, K2_P("eavs_step"), K2_P("EAVS step"), Kind::Range, Unit::Mv1, 1},
     // value = the effective top of an upward pass (the last level asked for that the output followed), lo = the advertised top less
     // one step; hi = the advertised bottom, b = the effective bottom in 100 mV, a bit 7 = the output folded past the top (else a plateau)
     {'P', 45, kColPps, K2_P("pps_range"), K2_P("PPS range"), Kind::Min, Unit::Mv, 3},
@@ -855,7 +855,7 @@ constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg
 // Two runs' check is one outcome when it reads the same verdict and skip and the worst values lie within the check's margin: a tenth
 // of its limit (Max: hi, Min: lo, Range: the half width, or the closed side of an open one), at least the unit's floor (us 500,
 // ms 2, mV 50; a count is exact). An event that never came (kNever) matches only itself. The run's limits judge the margin.
-inline constexpr std::array<std::int32_t, 5> kSameFloor{500, 2, 50, 0, 10};   // per Unit: Us, Ms, Mv, Count, Pct (0.1 %)
+inline constexpr std::array<std::int32_t, 6> kSameFloor{500, 2, 50, 0, 10, 10};   // per Unit: Us, Ms, Mv, Count, Pct (0.1 %), Mv1
 constexpr std::int32_t same_margin(Check c, std::int32_t lo, std::int32_t hi) {
     const CheckDef& d = kDefs[static_cast<std::size_t>(c)];
     const auto mag = [](std::int32_t v) { return v < 0 ? -v : v; };

@@ -866,14 +866,20 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
         meas(v.mv.avs ? Check::AvsMonotonic : Check::PpsMonotonic, {delta, 0, -kMonoAllowMv, 0, v.a, v.b});
         if (delta < -kMonoAllowMv) bump_sat(r.mono_fails);
         if (delta < r.min_delta_mv) r.min_delta_mv = static_cast<std::int16_t>(delta);
-        // The fine pass's steps (20 mV PPS, 100 mV AVS): each move against its request, and the resolution behind them; every pass's
-        // upward moves: the effective range.
+        // Every pass's steps (not the slams): each move against its request; the step after a failed one is not judged (its base level
+        // was off, so its move is off by the same amount: the unsteady rule's twin). The fine pass (20 mV PPS, 100 mV AVS): the
+        // resolution behind its moves. Every pass's upward moves: the effective range.
         const std::int32_t req = std::abs(v.mv.to_mv - v.mv.from_mv);
-        if (v.mv.cls == 0) {
-            const StepLimits sl = step_limits(v.mv.avs, req);
-            meas(v.mv.avs ? Check::AvsStep : Check::PpsStep, {delta, 0, sl.lo, sl.hi, v.a, v.b});
-            steps_.add(delta, req, v.up);
+        if (v.mv.cls < kSlam) {
+            if (step_skip_) {
+                step_skip_ = false;
+            } else {
+                const StepLimits sl = step_limits(v.mv.avs, v.mv.cls, req);
+                meas(v.mv.avs ? Check::AvsStep : Check::PpsStep, {delta, 0, sl.lo, sl.hi, v.a, v.b});
+                step_skip_ = delta < sl.lo || delta > sl.hi;
+            }
         }
+        if (v.mv.cls == 0) steps_.add(delta, req, v.up);
         // The range wants one upward pass: the 20 mV windows (unmeasured jumps between them) are not one.
         if (v.up && v.mv.cls < kSlam && !sw_.windowed()) range_.add(v.mv.from_mv, v.mv.to_mv, delta);
         // The finding of pd/prog_track.hpp on an upward step (the slams judge the two ends of a window, not a sweep): the first one of
@@ -886,6 +892,7 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
         }
     } else {
         steps_.gap();
+        step_skip_ = false;
     }
     prev_mv_ = v.final_mv;
     prev_valid_ = true;
@@ -905,12 +912,14 @@ void Engine::judge_pass() {
         meas(avs ? Check::AvsGain : Check::PpsGain, {gain, 0, -kGainLimitE4, kGainLimitE4, a, ob}, offset_bad(ob));
         if (avs && units_bug(gain)) env_->on_note(K2_P("AVS gain: units bug"));
     }
-    // The effective top against the advertised one less one step; hi keeps the advertised bottom, b the effective one (100 mV).
+    // The effective top against the window's one less one step; hi keeps the window's bottom, b the effective one (100 mV); a bit 7 a
+    // fold, bit 6 a window cut at the K2's monitor ceiling (the APDO goes higher: "K2 max"). Bit 6 is free: a pass's class is 0..2.
     if (range_.seen()) {
-        const std::int32_t eff_lo = range_.eff_lo() / 100;
+        const std::int32_t eff_lo = range_.eff_lo() / 100, r = resolution_mv(p.kind);
+        const bool k2_max = p.hi >= static_cast<std::int32_t>(env_->cap_mv()) / r * r;
         meas(avs ? Check::AvsRange : Check::PpsRange,
-             {range_.eff_hi(), 0, p.hi - step_mv(p.kind, cls_), p.lo, static_cast<std::uint8_t>(a | (range_.fold() ? 0x80 : 0)),
-              static_cast<std::uint8_t>(eff_lo > 255 ? 255 : eff_lo)});
+             {range_.eff_hi(), 0, p.hi - step_mv(p.kind, cls_), p.lo,
+              static_cast<std::uint8_t>(a | (range_.fold() ? 0x80 : 0) | (k2_max ? kRangeK2Max : 0)), static_cast<std::uint8_t>(eff_lo > 255 ? 255 : eff_lo)});
     }
     prog_meas_ = false;
     env_->on_shape(p.pos, cls_, cls_ == 0 ? steps_.resolution_mv() : 0, cls_ == 0 ? steps_.flat_run() : 0, cls_ == 0 ? steps_.jump_mv() : 0, gain, off);

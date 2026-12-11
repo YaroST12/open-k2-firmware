@@ -145,6 +145,14 @@ def build_and_run(src, tag):
 
 
 class Tables(unittest.TestCase):
+    def test_pass_shape_texts(self):
+        # the range cell's ends, a plateau, the window cut at the K2's ceiling (a bit 6); a step's move in whole mV (mv1)
+        r = {"key": "eavs_range", "lo": 35500, "hi": 15000, "a": 0x40 | 0x10 | 9, "b": 150, "worst": 35000}
+        self.assertEqual(pb.range_text(r), "adv 15.0-36.0 V, eff 15.0-35.0 V (plateau), K2 max")
+        self.assertEqual(pb.range_text(dict(r, a=0x10 | 9, worst=35600)), "adv 15.0-36.0 V, eff 15.0-35.6 V")
+        self.assertEqual(pb.fmt_value("mv1", 44), "0.044 V")
+        self.assertEqual(pb.fmt_value("pct", -2000), "-20.00 %")
+
     def test_matrix_cell_of_an_inferred_check(self):
         # pps_settle (inferred, Unverified) never reads fail in the matrix, a stored fail bit from older firmware included
         t = pb.load_tables()

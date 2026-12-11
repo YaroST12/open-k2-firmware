@@ -108,7 +108,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | P20, A20, E20 | `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit and the ramp's end (the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
 | P30, A30, E30 | `pps_monotonic`, `avs_monotonic`, `eavs_monotonic` | each measured move whose level held still: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
 | P15, A15, E15 | `pps_gain`, `avs_gain`, `eavs_gain` | per pass of classes 0-2: a least-squares line of the settled level on the request over the pass's steady levels (at least 4 over 1 V); the gain error (0.01 %) and the line's offset at 0 V | gain within +-2 % and offset within +-150 mV, inferred (an INA226 gain error is about 0.1 %, its slow drift over a window about 20 mV). An AVS line at -20 % or +25 % (+-3 %) is named "units bug" (20 mV and 25 mV units mixed up) |
-| P35, A35, E35 | `pps_step`, `avs_step`, `eavs_step` | each compared move of the fine pass (20 mV PPS, 100 mV AVS): the settled level's change in the step's direction | PPS -8..40 mV (-8: monitor noise as `*_monotonic`; 40: one LSB of programming error past the step), AVS 50..150 mV, inferred; a step cut at the window's end scales its limits. The pass's effective resolution and flat runs are logged (see "Pass shape") |
+| P35, A35, E35 | `pps_step`, `avs_step`, `eavs_step` | each compared move of a pass (classes 0-2; not the slams, not a pass's first landing): the settled level's change in the step's direction, in mV (the cell keeps whole mV: unit `mv1`). The step after a failed one is not judged: its base level was off (beside the unsteady rule) | fine steps: PPS 20 mV -8..40 mV (-8: monitor noise as `*_monotonic`; 40: one LSB of programming error past the step), AVS 100 mV 50..150 mV; coarse steps: PPS 100 / 500 mV the request +-50 mV (about 10x the meter noise; a 2 % gain error on 500 mV is 10 mV), AVS 500 / 1000 mV the request +-100 mV (coarser regulation); inferred; a step cut at the window's end takes its own size. Catches a source that lands a crossing high (a move down across 8.0 V landing +100 mV until the next request). The fine pass's effective resolution and flat runs are logged (see "Pass shape") |
 | P40, A40, E40 | `pps_track`, `avs_track`, `eavs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
 | P45, A45, E45 | `pps_range`, `avs_range`, `eavs_range` | per upward pass of classes 0-2 that is one sweep (not the three 20 mV windows): the effective top, the last request the output followed (moved by a quarter of the request or more) | at most one step (the pass's step) under the advertised maximum, inferred. Read as `adv 5.0-21.0 V, eff 5.0-20.9 V`; `adv` is the swept window, the APDO's range clipped to the K2's monitor ceiling and the host floor (a 48 V EPR AVS on a 36 V K2 reads `adv 15.0-36.0 V`); a short top is named a plateau (two or more moves under a quarter of the request after it) or a fold (the output fell by more than 50 mV after it; `*_track` fails that too) |
 | P50, A50, E50 | `pps_band`, `avs_band`, `eavs_band` | 100 / 500 mV PPS steps, all AVS steps, the slams: Accept to VBUS inside vPpsNew / vAvsNew | tPpsSrcTransSmall 25 ms for a step up to vPpsSmallStep (500 mV), tPpsSrcTransLarge 275 ms above; tAvsSrcTransSmall 50 ms up to vAvsSmallStep (1000 mV), tAvsSrcTransLarge 325 ms (SPR) above |
@@ -276,7 +276,8 @@ pace (the monitor's last sample, about every 20 ms), without lengthening the oth
 - either hold ends as soon as the spread passes the limit; at most 8 holds per pass (a source unsteady everywhere fails anyway).
 
 The judged value is the level's worst spread (window and hold), with its place ("APDO 5 20 mV down to 8.0 V"). An unsteady level has no
-one value: its monotonic and track steps are not judged, nor is the next level compared with it, so the toggle fails `pps_stable` in
+one value: its monotonic and track steps are not judged, nor is the next level compared with it (likewise the step after a failed
+`*_step`: its base was off, so its move is off by as much), so the toggle fails `pps_stable` in
 every run where the output moves while the K2 is on a level (step window or hold), and `pps_monotonic` stays a fixed verdict. Host model (`test_pdspec_engine`; the monitor's scatter, VBUS polled every 20 ms;
 a clean PPS-only run takes 65.7 s there):
 - a free-running toggle of 300-1000 ms, 30-70 % high, every phase: all 120 runs fail `pps_stable` and pass `pps_monotonic` (the same
@@ -300,7 +301,9 @@ the levels a pass already measured: no extra request, no extra time. The engine 
   the divisor are shifted down together until the divisor fits 31 bits, then one 64-by-32 division (`math::div_i64_to_i32`): a whole
   20 mV sweep (about 1800 levels) keeps 0.01 %. The offset is the line at 0 V. One measurement per pass of classes 0-2; a slam makes no
   line. The cell keeps the gain error as its value and the offset in `b` (10 mV, signed, +-1.27 V), and fails on either.
-- Step: every compared move of the fine pass (20 mV PPS, 100 mV AVS) against its limits. Its effective resolution is the median of the
+- Step: every compared move of a pass (the slams and a pass's first landing aside) against its class's limits; the step after a failed
+  one is not judged (`shape_step_crossing_lands_high`: the crossing fails, the steps after it pass). The fine pass's (20 mV PPS, 100 mV
+  AVS) effective resolution is the median of the
   moves of at least half a step, from a 16-bin histogram a quarter step wide over 0..4 steps: a DAC moves by a few fixed sizes, so the
   median is exact to the bin (5 mV PPS, 25 mV AVS) in 32 B whatever the pass's length. A move under half a step is flat; the longest run
   of flat moves that a jump (over the step's upper limit) ended is the coarse DAC's signature, two flat steps then 60 mV. A run does not
@@ -309,7 +312,8 @@ the levels a pass already measured: no extra request, no extra time. The engine 
 - Range: the upward moves of a pass that is one sweep (the 100 / 500 mV passes, the 20 mV pass with `--pps-full`, every AVS pass). The
   effective range runs from the first request the output followed to the last; a floor shows as the moves under it that did not follow.
   The cell's value is the effective top, `lo` the advertised top less one step (the limit), `hi` the advertised bottom, `b` the effective
-  bottom (100 mV), `a` bit 7 a fold.
+  bottom (100 mV), `a` bits 4-5 the class, bit 6 the window cut at the K2's monitor ceiling (readers add "K2 max"; the K2 toast reads
+  `K2 max 36.0V, eff 15.0-35.0V`, its 30 cells hold no more), bit 7 a fold.
 - PS_RDY early: the capture's last sample at or before the PS_RDY edge (as F30 / F40), on every move with a level, slams included.
 - An AVS source that reads 25 mV units as 20 mV runs at 1.25 x its request: the step guard (the level + 10 % + 1 V) stops the run on its
   first AVS move (11.25 V for 9 V), so only the 0.80 case reaches the gain check (`shape_avs_units_bug`). The guard stays as it is.
