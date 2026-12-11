@@ -190,20 +190,45 @@ private:
 };
 
 // ---- range --------------------------------------------------------------------------------------------------------------------------
-// The effective range of an upward pass: from the first level the output followed to the last one. A move followed when the output rose
-// by at least a quarter of the request's rise. After the last followed move, two or more that did not are a plateau; a fall of more than
-// pd::kTrackFoldMv is a fold (the track check fails it already: here it only names why the top is short). The pass fails when its
-// effective top is more than one step (the pass's class step) below the advertised maximum. Inferred.
+// The effective range of an upward pass: from the first level the output followed to the last one. A level followed when the output
+// rose by at least a quarter of the request's rise, or stands within a quarter of that rise of its request (a level after a high
+// landing: UGREEN 65W, up across 10.03 V lands +90 mV, the next request lands on itself). Each steady level is compared with the last
+// steady one of the pass, against the request between them: an unsteady level (it failed *_stable: the UGREEN's 10.5 V steps to +100 mV
+// ~35 ms in, past the steady point) or one with no level in between is bridged, never the end of the range. After the last followed
+// level, two or more that did not follow are a plateau; a fall of more than pd::kTrackFoldMv is a fold (the track check fails it
+// already: here it only names why the top is short). The pass fails when its effective top is more than one step (the pass's class step)
+// below the advertised maximum. Inferred.
 inline constexpr std::int32_t kFollowDiv = 4;    // a move followed when it rose by at least 1 / kFollowDiv of the request
 inline constexpr std::int32_t kFoldMv = 50;      // pd::kTrackFoldMv (static_assert in engine.cpp)
 class RangeTrack {
 public:
     constexpr void start(std::int32_t lo_mv) { *this = RangeTrack{}; lo_ = lo_mv; }
-    // One upward move (from_mv -> to_mv requested) whose settled level rose by move_mv from the previous one.
-    constexpr void add(std::int32_t from_mv, std::int32_t to_mv, std::int32_t move_mv) {
+    // One steady level of an upward move: requested from_mv -> to_mv, settled at final_mv. Compared with the pass's last steady level fed
+    // here; the pass's first one with the level before it (prev_mv, when prev_known: the window's start), else it only becomes the base.
+    constexpr void level(std::int32_t from_mv, std::int32_t to_mv, std::int32_t final_mv, bool prev_known, std::int32_t prev_mv) {
+        const bool had = have_ || prev_known;
+        const std::int32_t base_req = have_ ? base_req_ : from_mv, base_mv = have_ ? base_mv_ : prev_mv;
+        have_ = true;
+        base_req_ = to_mv;
+        base_mv_ = final_mv;
+        if (had) add(base_req, to_mv, final_mv - base_mv, final_mv);
+    }
+    constexpr bool seen() const { return seen_; }
+    constexpr std::int32_t eff_lo() const { return eff_lo_; }
+    constexpr std::int32_t eff_hi() const { return eff_hi_; }
+    constexpr bool fold() const { return fold_; }                    // the output fell after its last followed level
+    constexpr bool plateau() const { return !fold_ && after_ >= 2; }  // ... or stayed put for two moves or more
+
+private:
+    // One upward move (from_mv -> to_mv requested) whose settled level (final_mv) rose by move_mv from the base.
+    constexpr void add(std::int32_t from_mv, std::int32_t to_mv, std::int32_t move_mv, std::int32_t final_mv) {
         if (to_mv <= from_mv) return;
-        if (move_mv * kFollowDiv >= to_mv - from_mv) {
-            if (!seen_) eff_lo_ = flat_ ? from_mv : lo_;   // a pass that followed from its first compared move starts at the window's bottom
+        const std::int32_t rise = to_mv - from_mv, off = to_mv > final_mv ? to_mv - final_mv : final_mv - to_mv;
+        const bool rose = move_mv * kFollowDiv >= rise;
+        if (rose || off * kFollowDiv <= rise) {
+            // A pass that followed from its first compared move starts at the window's bottom; after a floor, where it rose from (or the
+            // level it reached, when it did not rise: the floor's own level).
+            if (!seen_) eff_lo_ = !flat_ ? lo_ : rose ? from_mv : to_mv;
             seen_ = true;
             eff_hi_ = to_mv;
             after_ = 0;
@@ -214,17 +239,12 @@ public:
         if (after_ < 0xFF) ++after_;
         if (move_mv < -kFoldMv) fold_ = true;
     }
-    constexpr bool seen() const { return seen_; }
-    constexpr std::int32_t eff_lo() const { return eff_lo_; }
-    constexpr std::int32_t eff_hi() const { return eff_hi_; }
-    constexpr bool fold() const { return fold_; }                    // the output fell after its last followed level
-    constexpr bool plateau() const { return !fold_ && after_ >= 2; }  // ... or stayed put for two moves or more
 
-private:
     std::int32_t lo_ = 0, eff_lo_ = 0, eff_hi_ = 0;
+    std::int32_t base_req_ = 0, base_mv_ = 0;   // the last steady level fed: its request and its level
     std::uint16_t flat_ = 0;
     std::uint8_t after_ = 0;
-    bool seen_ = false, fold_ = false;
+    bool seen_ = false, fold_ = false, have_ = false;
 };
 
 // ---- PS_RDY early -------------------------------------------------------------------------------------------------------------------

@@ -872,16 +872,17 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
             if (st.move_mv < sl.lo || st.move_mv > sl.hi) step_base_.failed();
         }
     }
+    // The range wants one upward pass: the 20 mV windows (unmeasured jumps between them) are not one. From the last steady level, so an
+    // unsteady one in between is bridged (prog_shape.hpp RangeTrack).
+    if (v.up && v.mv.cls < kSlam && !sw_.windowed()) range_.level(v.mv.from_mv, v.mv.to_mv, v.final_mv, prev_valid_, prev_mv_);
     if (prev_valid_) {
         const std::int32_t delta = v.up ? v.final_mv - prev_mv_ : prev_mv_ - v.final_mv;
         meas(v.mv.avs ? Check::AvsMonotonic : Check::PpsMonotonic, {delta, 0, -kMonoAllowMv, 0, v.a, v.b});
         if (delta < -kMonoAllowMv) bump_sat(r.mono_fails);
         if (delta < r.min_delta_mv) r.min_delta_mv = static_cast<std::int16_t>(delta);
-        // The fine pass (20 mV PPS, 100 mV AVS): the resolution behind its moves. Every pass's upward moves: the effective range.
+        // The fine pass (20 mV PPS, 100 mV AVS): the resolution behind its moves.
         const std::int32_t req = std::abs(v.mv.to_mv - v.mv.from_mv);
         if (v.mv.cls == 0) steps_.add(delta, req, v.up);
-        // The range wants one upward pass: the 20 mV windows (unmeasured jumps between them) are not one.
-        if (v.up && v.mv.cls < kSlam && !sw_.windowed()) range_.add(v.mv.from_mv, v.mv.to_mv, delta);
         // The finding of pd/prog_track.hpp on an upward step (the slams judge the two ends of a window, not a sweep): the first one of
         // a pass only - after a fold every later step sits on the plateau. The value is how far the output fell behind the request.
         if (v.up && v.mv.cls < kSlam && !r.track) {

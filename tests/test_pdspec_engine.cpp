@@ -80,6 +80,9 @@ struct Sim final : Env {
     int pps_ceiling_mv = 0;
     int pps_cross_mv = 0;               // > 0: a programmable move down from at or over this to under it lands pps_cross_high_mv HIGH until
     int pps_cross_high_mv = 100;        // the next request (the UGREEN's 8.0 V / 14.0 V crossing)             // > 0: a programmable output never goes over this (a plateau under the advertised top)
+    int pps_up_cross_mv = 0;            // > 0: a programmable move up from under this to at or over it lands on its request, then
+    int pps_up_cross_late_ms = 35;      // this long after the Accept steps pps_up_cross_high_mv HIGH until the next request (the UGREEN
+    int pps_up_cross_high_mv = 100;     // at 10.03 V, runs/shape-fix2/up500-apdo5: 10.49 V, then 10.59 V from ~35 ms)
     int pps_overshoot_mv = 0;           // a programmable step up overshoots its level by this much for pps_overshoot_ms
     int pps_overshoot_ms = 0;
     // A level that will not hold still (UGREEN 65W, 2026-12-10): a programmable request in [tog_lo_mv, tog_hi_mv] (reached from above
@@ -116,6 +119,7 @@ struct Sim final : Env {
     int tog_edges = 0;
     int rate = 100;
     std::uint32_t ramp_at = 0;
+    std::uint32_t up_late_at = 0;       // pps_up_cross_mv: when the late step comes (0: none due)
     enum class Ev { None, Accept, Reject, Wait, PsRdy, Never, Stuck } ev = Ev::None;
     std::uint32_t ev_at = 0;
     pd::Choice want{};
@@ -235,6 +239,7 @@ struct Sim final : Env {
             if (p && pps_fold_from_mv && level(want) >= pps_fold_from_mv) vt = pps_fold_to_mv;
             if (p) vt += std::abs(level(want) - int(s.mv)) > pps_jump_min_mv ? pps_jump_high_mv : pps_small_offset_mv;
             if (p && pps_cross_mv && int(s.mv) >= pps_cross_mv && level(want) < pps_cross_mv) vt += pps_cross_high_mv;
+            up_late_at = p && pps_up_cross_mv && int(s.mv) < pps_up_cross_mv && level(want) >= pps_up_cross_mv ? t + std::uint32_t(pps_up_cross_late_ms) : 0;
             tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
@@ -273,6 +278,7 @@ struct Sim final : Env {
         }
         // VBUS (an overshoot sits on top of the level for its while once the ramp is there).
         if (over_until && t >= over_until) { over_until = 0; v = vt; }
+        if (up_late_at && t >= up_late_at) { up_late_at = 0; vt += pps_up_cross_high_mv; ramp_at = t; rate = rise; }
         if (t >= ramp_at && v != vt && !over_until) {
             v = v < vt ? (vt - v > rate ? v + rate : vt) : (v - vt > rate ? v - rate : vt);
             if (v == vt) {
@@ -1013,6 +1019,26 @@ void shape_step_unsteady_base_bridged() {
     CHECK_EQ(c2, 1);
     CHECK_EQ(fails, 3);
     CHECK_EQ(int(e.agg(Check::PpsStep).fails), 3);
+}
+
+// The UGREEN 65W's upward boundary (runs/shape-fix2/up500-apdo5, 2026-12-11): a move up across 10.03 V lands on its request, then
+// about 35 ms later steps 100 mV high until the next request. Past the level's steady point, so the level is unsteady (P25 fails it).
+// P45 bridges it: the 500 mV pass's last step, 10.5 -> 11.0 V, is judged from 10.0 V, and the top is 11.0 V, not a plateau at 10.0 V
+// (hardware run 2026-12-11: "eff 5.0-10.0 V (plateau)").
+void shape_range_unsteady_level_bridged() {
+    Sim m;
+    m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000)});
+    m.pps_up_cross_mv = 10030;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsStable) == Verdict::Fail);
+    CHECK_COND(verdict(e, Check::PpsRange) == Verdict::Pass);
+    CHECK_EQ(int(e.agg(Check::PpsRange).n), 2);   // the 100 and 500 mV passes
+    CHECK_EQ(e.agg(Check::PpsRange).worst, 11000);
+    for (const auto& [c, x] : m.apdo)
+        if (c == Check::PpsRange && x.value != 11000) std::printf("  P45 pass c%d: eff top %d mV\n", x.a >> 4 & 3, int(x.value));
 }
 
 // A source that lands its window entries (and its slams) 95 mV high: the first landing of a pass is a start, not a step, so P35 passes.
@@ -3131,6 +3157,7 @@ int main() {
     shape_range_clipped_window();
     shape_step_crossing_lands_high();
     shape_step_unsteady_base_bridged();
+    shape_range_unsteady_level_bridged();
     shape_step_first_landing_not_judged();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
