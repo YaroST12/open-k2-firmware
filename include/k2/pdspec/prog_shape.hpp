@@ -193,7 +193,7 @@ private:
 // The effective range of an upward pass: from the first level the output followed to the last one. A level followed when the output
 // rose by at least a quarter of the request's rise, or stands within a quarter of that rise of its request (a level after a high
 // landing: UGREEN 65W, up across 10.03 V lands +90 mV, the next request lands on itself). Each steady level is compared with the last
-// steady one of the pass, against the request between them: an unsteady level (it failed *_stable: the UGREEN's 10.5 V steps to +100 mV
+// steady one of the pass (the requests bridged in between count in full, the move's own step gets the quarter): an unsteady level (it failed *_stable: the UGREEN's 10.5 V steps to +100 mV
 // ~35 ms in, past the steady point) or one with no level in between is bridged, never the end of the range. After the last followed
 // level, two or more that did not follow are a plateau; a fall of more than pd::kTrackFoldMv is a fold (the track check fails it
 // already: here it only names why the top is short). The pass fails when its effective top is more than one step (the pass's class step)
@@ -211,7 +211,7 @@ public:
         have_ = true;
         base_req_ = to_mv;
         base_mv_ = final_mv;
-        if (had) add(base_req, to_mv, final_mv - base_mv, final_mv);
+        if (had) add(base_req, from_mv, to_mv, final_mv - base_mv, final_mv);
     }
     constexpr bool seen() const { return seen_; }
     constexpr std::int32_t eff_lo() const { return eff_lo_; }
@@ -220,15 +220,18 @@ public:
     constexpr bool plateau() const { return !fold_ && after_ >= 2; }  // ... or stayed put for two moves or more
 
 private:
-    // One upward move (from_mv -> to_mv requested) whose settled level (final_mv) rose by move_mv from the base.
-    constexpr void add(std::int32_t from_mv, std::int32_t to_mv, std::int32_t move_mv, std::int32_t final_mv) {
+    // One upward move (from_mv -> to_mv requested) whose settled level (final_mv) rose by move_mv from the base (requested base_req). The
+    // requests bridged since the base (base_req -> from_mv) count in full: only the move's own rise gets the quarter, so a plateau right
+    // behind an unsteady level still reads as one.
+    constexpr void add(std::int32_t base_req, std::int32_t from_mv, std::int32_t to_mv, std::int32_t move_mv, std::int32_t final_mv) {
         if (to_mv <= from_mv) return;
-        const std::int32_t rise = to_mv - from_mv, off = to_mv > final_mv ? to_mv - final_mv : final_mv - to_mv;
-        const bool rose = move_mv * kFollowDiv >= rise;
+        const std::int32_t rise = to_mv - from_mv, bridged = from_mv > base_req ? from_mv - base_req : 0;
+        const std::int32_t off = to_mv > final_mv ? to_mv - final_mv : final_mv - to_mv;
+        const bool rose = (move_mv - bridged) * kFollowDiv >= rise;
         if (rose || off * kFollowDiv <= rise) {
             // A pass that followed from its first compared move starts at the window's bottom; after a floor, where it rose from (or the
             // level it reached, when it did not rise: the floor's own level).
-            if (!seen_) eff_lo_ = !flat_ ? lo_ : rose ? from_mv : to_mv;
+            if (!seen_) eff_lo_ = !flat_ ? lo_ : rose ? base_req : to_mv;
             seen_ = true;
             eff_hi_ = to_mv;
             after_ = 0;

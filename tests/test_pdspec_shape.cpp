@@ -181,6 +181,15 @@ void range_plateau() {
     for (std::int32_t v = 20840; v <= 21000; v += 20) g.level(v, 20801);
     CHECK_EQ(g.r.eff_hi(), 20800);
     CHECK_COND(g.r.plateau() && !g.r.fold());
+    // ... and a plateau right behind an unsteady level: 19.5 V steady, 20.0 V unsteady, then 20.5 and 21.0 V both land at 20.0 V. The
+    // bridged 500 mV count in full (the 1000 mV move from 19.5 V is not a quarter of 1000 mV followed): the top stays 19.5 V.
+    g.start(5000, 5000);
+    for (std::int32_t v = 5500; v <= 19500; v += 500) g.level(v, v);
+    g.level(20000, 20000, false);
+    g.level(20500, 20000);
+    g.level(21000, 20000);
+    CHECK_EQ(g.r.eff_hi(), 19500);
+    CHECK_COND(g.r.plateau() && !g.r.fold());
 }
 
 // A fold: at 20.0 V the output falls to 19.4 V and stays (the FH22 shape).
