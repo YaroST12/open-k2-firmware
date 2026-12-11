@@ -723,6 +723,7 @@ void Engine::pass_begin(std::uint32_t now) {
     asked_top_ = false;
     fit_.start(p.lo);
     steps_.start(step_mv(p.kind, cls_), p.kind == ProgKind::Avs);
+    if (cls_ == 0) step_base_.start();   // a window's first pass; a later class starts from the last one's final level, as prev_mv_
     range_.start(p.lo);
     PassRec r;
     r.pos = p.pos;
@@ -855,30 +856,29 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
     const std::int32_t lim = stable_limit_mv(v.mv.avs);
     if (spread_known) meas(v.mv.avs ? Check::AvsStable : Check::PpsStable, {spread_mv, 0, 0, lim, v.a, v.b});
     // An unsteady level has no one value: its own monotonic / track step and the next one's are not judged (the stable check owns the
-    // finding), else the verdict would depend on the phase the tail caught.
+    // finding), else the verdict would depend on the phase the tail caught. *_step judges the next one from the last steady level.
     if (spread_known && spread_mv > lim) {
         prev_valid_ = false;
+        if (v.mv.cls < kSlam) step_base_.unsteady(v.mv.from_mv, v.mv.to_mv);
         return;
     }
-    if (v.mv.cls < kSlam) fit_.add(v.mv.to_mv, v.final_mv);   // a steady level of a pass: the gain line
+    if (v.mv.cls < kSlam) {
+        fit_.add(v.mv.to_mv, v.final_mv);   // a steady level of a pass: the gain line
+        // Every pass's steps (not the slams): each move against its request, from step_base_ (the last steady level; prog_shape.hpp).
+        const StepBase::Step st = step_base_.steady(v.mv.from_mv, v.mv.to_mv, v.final_mv);
+        if (st.judged) {
+            const StepLimits sl = step_limits(v.mv.avs, v.mv.cls, st.req_mv);
+            meas(v.mv.avs ? Check::AvsStep : Check::PpsStep, {st.move_mv, 0, sl.lo, sl.hi, v.a, v.b});
+            if (st.move_mv < sl.lo || st.move_mv > sl.hi) step_base_.failed();
+        }
+    }
     if (prev_valid_) {
         const std::int32_t delta = v.up ? v.final_mv - prev_mv_ : prev_mv_ - v.final_mv;
         meas(v.mv.avs ? Check::AvsMonotonic : Check::PpsMonotonic, {delta, 0, -kMonoAllowMv, 0, v.a, v.b});
         if (delta < -kMonoAllowMv) bump_sat(r.mono_fails);
         if (delta < r.min_delta_mv) r.min_delta_mv = static_cast<std::int16_t>(delta);
-        // Every pass's steps (not the slams): each move against its request; the step after a failed one is not judged (its base level
-        // was off, so its move is off by the same amount: the unsteady rule's twin). The fine pass (20 mV PPS, 100 mV AVS): the
-        // resolution behind its moves. Every pass's upward moves: the effective range.
+        // The fine pass (20 mV PPS, 100 mV AVS): the resolution behind its moves. Every pass's upward moves: the effective range.
         const std::int32_t req = std::abs(v.mv.to_mv - v.mv.from_mv);
-        if (v.mv.cls < kSlam) {
-            if (step_skip_) {
-                step_skip_ = false;
-            } else {
-                const StepLimits sl = step_limits(v.mv.avs, v.mv.cls, req);
-                meas(v.mv.avs ? Check::AvsStep : Check::PpsStep, {delta, 0, sl.lo, sl.hi, v.a, v.b});
-                step_skip_ = delta < sl.lo || delta > sl.hi;
-            }
-        }
         if (v.mv.cls == 0) steps_.add(delta, req, v.up);
         // The range wants one upward pass: the 20 mV windows (unmeasured jumps between them) are not one.
         if (v.up && v.mv.cls < kSlam && !sw_.windowed()) range_.add(v.mv.from_mv, v.mv.to_mv, delta);
@@ -892,7 +892,6 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
         }
     } else {
         steps_.gap();
-        step_skip_ = false;
     }
     prev_mv_ = v.final_mv;
     prev_valid_ = true;

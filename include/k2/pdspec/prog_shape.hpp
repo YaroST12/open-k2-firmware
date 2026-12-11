@@ -99,6 +99,50 @@ constexpr StepLimits step_limits(bool avs, std::uint8_t cls, std::int32_t step_m
     return avs ? StepLimits{step_mv / 2, step_mv * 3 / 2} : StepLimits{-kStepWrongMv, step_mv * 2};
 }
 
+// The level a pass step is judged from. Normally the previous level. An unsteady level (it failed *_stable) has no one value, so the
+// step after it is judged from the last steady level of the pass, against the request between the two: UGREEN 65W, 8.1 -> 8.0 V
+// toggles, 7.9 V lands +100 mV high, and the high landing fails as 8.1 -> 7.9 V (asked 200 mV, moved 110 mV) instead of making the
+// correct 7.8 V look like a 200 mV move. The bridge holds only while every level since the base followed on the last request in one
+// direction (no turn of the pass, no unmeasured jump, no move that ended with no level); else the level is a fresh start, not judged
+// (as a pass's first landing). The step after a failed one is not judged (its base was off), past unsteady levels too.
+class StepBase {
+public:
+    struct Step { bool judged; std::int32_t move_mv, req_mv; };   // the move in the step's direction from the base, the request between
+    constexpr void start() { *this = StepBase{}; }
+    // An unsteady level: requested from_mv -> req_mv.
+    constexpr void unsteady(std::int32_t from_mv, std::int32_t req_mv) {
+        if (follows(from_mv, req_mv)) {
+            dir_ = dir(from_mv, req_mv);
+            bridged_ = true;
+        } else {
+            have_ = false;
+        }
+        last_req_ = req_mv;
+    }
+    // A steady level: requested from_mv -> req_mv, settled at final_mv. It becomes the base.
+    constexpr Step steady(std::int32_t from_mv, std::int32_t req_mv, std::int32_t final_mv) {
+        Step s{false, 0, 0};
+        if (!follows(from_mv, req_mv)) skip_ = false;
+        else if (skip_) skip_ = false;
+        else s = {true, req_mv > base_req_ ? final_mv - base_mv_ : base_mv_ - final_mv, req_mv > base_req_ ? req_mv - base_req_ : base_req_ - req_mv};
+        have_ = true;
+        bridged_ = false;
+        base_req_ = last_req_ = req_mv;
+        base_mv_ = final_mv;
+        return s;
+    }
+    constexpr void failed() { skip_ = true; }   // the step just judged failed: the next one is not judged
+
+private:
+    static constexpr std::int8_t dir(std::int32_t from_mv, std::int32_t req_mv) { return req_mv > from_mv ? 1 : -1; }
+    constexpr bool follows(std::int32_t from_mv, std::int32_t req_mv) const {
+        return have_ && from_mv == last_req_ && (!bridged_ || dir(from_mv, req_mv) == dir_);
+    }
+    std::int32_t base_req_ = 0, base_mv_ = 0, last_req_ = 0;
+    std::int8_t dir_ = 0;
+    bool have_ = false, bridged_ = false, skip_ = false;
+};
+
 // The effective resolution is the median of the non-zero moves (at least half a step), streamed into 16 bins a quarter step wide over
 // 0..4 steps (the last one open): a fine DAC or a coarse one moves by a few fixed sizes, so the median is exact to the bin (5 mV PPS,
 // 25 mV AVS) for 32 bytes, whatever the pass's length. A flat move is under half a step; a jump is a move over the step's upper limit.
