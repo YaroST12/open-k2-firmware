@@ -9015,9 +9015,9 @@
      "worst": 0
     },
     {
-     "a": 165,
-     "at_text": "APDO 5 500 mV down to 10.5 V",
-     "b": 105,
+     "a": 5,
+     "at_text": "APDO 5 20 mV up to 5.0 V",
+     "b": 50,
      "fails": 0,
      "hi": 30,
      "key": "pps_toggle",
@@ -9025,14 +9025,14 @@
      "label": "PPS toggle",
      "limit_text": "<= 0.030 V",
      "lo": 0,
-     "n": 498,
+     "n": 474,
      "penalty": 0,
      "skip": null,
-     "text": "0.010 V",
+     "text": "0.000 V",
      "unit": "mv",
      "verdict": "pass",
      "weight": 3,
-     "worst": 10
+     "worst": 0
     },
     {
      "a": 0,
@@ -9055,24 +9055,24 @@
      "worst": null
     },
     {
-     "a": 169,
-     "at_text": "APDO 9 1000 mV down to 1.4 V",
-     "b": 14,
+     "a": 9,
+     "at_text": "APDO 9 100 mV up to 15.1 V",
+     "b": 151,
      "fails": 0,
-     "hi": 30,
+     "hi": 60,
      "key": "eavs_toggle",
      "kind": "max",
      "label": "EAVS toggle",
-     "limit_text": "<= 0.030 V",
+     "limit_text": "<= 0.060 V",
      "lo": 0,
-     "n": 338,
+     "n": 260,
      "penalty": 0,
      "skip": null,
-     "text": "0.010 V",
+     "text": "0.000 V",
      "unit": "mv",
      "verdict": "pass",
      "weight": 3,
-     "worst": 10
+     "worst": 0
     },
     {
      "a": 133,
