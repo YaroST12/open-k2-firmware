@@ -26,6 +26,7 @@
 #include "k2/loopprobe/loop_probe.hpp"
 #include "k2/ui/qr.hpp"
 #include "k2/ui/qrshare.hpp"
+#include "k2/ui/qrshare_link.hpp"
 #include "k2/ui/qrshare_records.hpp"
 #include "qr_decode.hpp"
 #include "qrshare_fixtures.h"
@@ -315,9 +316,9 @@ static void test_pdspec() {
         c.lo = kind == k2::pdspec::Kind::Max ? 0 : -8000;
         c.hi = kind == k2::pdspec::Kind::Min ? 0 : 8000;
     }
-    // Since the pass-shape checks (63 cells) a dense run needs two links (the two-part link, ROADMAP): within twice the buffer.
+    // Since the pass-shape checks (63 cells) a dense run needs two links: within the two-part link's record.
     const Bytes dr = qsfx::pdspec_record(dense, specsec::kToolCells);
-    CHECK(!dr.empty() && dr.size() <= 2 * qs::records::kMaxCardDeepV2);
+    CHECK(!dr.empty() && dr.size() <= qs::link::kMaxPartsRecord);
     CHECK(wr.size() > qs::records::kMaxCardDeepV2);
     Bytes share(qs::records::kMaxCardDeepV2);
     CHECK_EQ(qs::records::pdspec(worst.meta, worst.end, worst.why, worst.unconfirmed, specsec::kToolCells, qsfx::pdspec_cell_at, &worst, share), 0u);

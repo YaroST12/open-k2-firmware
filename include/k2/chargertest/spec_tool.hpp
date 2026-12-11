@@ -174,6 +174,9 @@ inline constexpr std::size_t kToolProv = 30;
 // returns 0 past it), so the bound no longer grows with the checks.
 inline constexpr std::size_t kToolWireBytes = kToolWireV5 + 2 * kToolExtMax + kToolProv;
 static_assert(kToolWireBytes == 688, "the frozen bound of the stored section");
+// A version 7 record's bound on the card (report_card_store.hpp kMaxSpecStore): written straight into the store's staging buffer
+// (report_card::hw::put_spec_fill), so it is no stack frame. A dense run with the pass-shape checks is ~780 B, ~900 B with ~8 more.
+inline constexpr std::size_t kToolRecBytes = 1024;
 inline constexpr std::uint8_t kToolVer = 5;
 using ToolWire = std::array<std::uint8_t, kToolWireBytes>;
 // Where cell i sits (version 5 and 6 for the cells past kToolCellsV4).
@@ -406,7 +409,7 @@ constexpr void put_seq(std::uint8_t* w, std::size_t n, std::uint16_t seq) {
 constexpr bool wire_valid(const std::uint8_t* w, std::size_t n) {
     if (rec::is_v7(w, n)) {
         rec::Index ix;
-        return n <= kToolWireBytes && rec::parse(w, n, ix);
+        return n <= kToolRecBytes && rec::parse(w, n, ix);
     }
     if (n < kToolWireV1 || w[0] > kEndMax || (w[2] & ~1u)) return false;
     const unsigned ver = wire_version(w, n);

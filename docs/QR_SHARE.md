@@ -290,7 +290,8 @@ Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run
 462 B (32 of 46 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 778 B (630 B
 before the pass-shape checks P15..E65); the all-wide worst 1269 B (1299 B with the provenance). A dense check costs about 11 B: since
 the pass-shape checks a dense run is past one code's 659 B; a typical run (360-480 B) fits one. One link code holds 659 B, a two-part
-link 1200 B (lent by the page arena; "Two-part link" below) and the card's section 688 B: a run past either is written without its
+link 1200 B (lent by the page arena; "Two-part link" below) and the card's section 1024 B (`kMaxSpecStore`, written straight into the
+store's staging buffer; a dense run with the pass-shape checks is ~780-940 B): a run past either is written without its
 matrix, and past that keeps the older form there (link: version 3 below; card: version 6). So the Share view tries, in order: the
 record with its matrix in one code; in two parts; without the matrix in one code or two parts; version 3. An LZ4 block that saves a
 quarter goes first in each (`ShareRecord::begin`), so a record that packs under 659 B stays one code.

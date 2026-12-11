@@ -1011,6 +1011,46 @@ static bool spec_is(Store& s, std::uint16_t no, unsigned tag) {
     return std::memcmp(b.data(), want.data(), b.size()) == 0;
 }
 
+// A dense version 7 section (every check measured at two-byte widths, an 11-PDO matrix: past the frozen 688 B, under kMaxSpecStore)
+// is kept whole on the card, written by a fill into the staging buffer as the PD Spec session does; a fill that writes nothing valid
+// is refused.
+static void test_dense_v7_section_kept() {
+    Vol v;
+    Store& s = *v.s;
+    rc::Card c = card(0x7101);
+    CHECK_EQ(int(s.put(c)), int(rc::Err::Ok));
+    pdspec::Matrix mx;
+    for (std::size_t k = 0; k < pdspec::kCols; ++k) mx.kinds |= std::uint32_t(k < 4 ? pdspec::kColKindFix : k < 7 ? pdspec::kColKindPps : pdspec::kColKindAvs) << (2 * k);
+    for (std::size_t id = 0; id < pdspec::kChecks; ++id)
+        for (std::uint8_t pos = 1; pos <= pdspec::kCols; ++pos) mx.add(pdspec::Check(id), pos, pos % 3 == 0);
+    specsec::rec::Head h;
+    h.end = specsec::End::Done; h.families = pdspec::kFamAll;
+    const auto cell = [](const void*, std::size_t id) {
+        specsec::Cell c = specsec::make_cell(pdspec::Verdict::Fail, pdspec::Skip::None, 200, std::int16_t(8000 + id));
+        c.lo = -8000; c.hi = 8000; c.n = 8000; c.a = 0x15; c.b = 0x33;
+        return c;
+    };
+    const auto fails = [](const void*, std::size_t) { return std::uint16_t(300); };
+    std::vector<std::uint8_t> w(rc::kMaxSpecStore);
+    const std::size_t n = specsec::rec::write(h, cell, fails, nullptr, &mx, {}, w);
+    std::printf("  dense v7 section: %zu B (store bound %zu)\n", n, rc::kMaxSpecStore);
+    CHECK_COND(n > specsec::kToolWireBytes && n <= rc::kMaxSpecStore);
+    rc::Card seed = card(0x7101);
+    struct Src { const std::vector<std::uint8_t>& w; std::size_t n; } src{w, n};
+    CHECK_EQ(int(s.put_spec(seed, [](void* ctx, std::span<std::uint8_t> out) {
+        const Src& x = *static_cast<const Src*>(ctx);
+        std::memcpy(out.data(), x.w.data(), x.n);
+        return x.n;
+    }, &src)), int(rc::Err::Ok));
+    std::array<std::uint8_t, rc::kMaxSpecStore> buf{};
+    const auto b = s.spec_blob(c.card_no, buf);
+    CHECK_EQ(b.size(), n);
+    CHECK_EQ(specsec::wire_version(b.data(), b.size()), 7u);
+    CHECK_COND(specsec::rec::matrix_at(b.data(), b.size(), 0, 2) == pdspec::Mx::Fail);
+    CHECK_EQ(int(s.put_spec(seed, [](void*, std::span<std::uint8_t>) { return std::size_t{0}; }, nullptr)), int(rc::Err::Invalid));
+    CHECK_EQ(s.spec_blob(c.card_no, buf).size(), n);   // the refused one left the stored section as it was
+}
+
 static void test_spec_section_lifecycle() {
     Vol v;
     Store& s = *v.s;
@@ -2200,6 +2240,7 @@ int main() {
     test_spec_cap_keeps_the_newest();
     test_spec_true_fail_counts();
     test_spec_section_lifecycle();
+    test_dense_v7_section_kept();
     test_run_file_lifecycle();
     test_run_files_capped();
     test_orphan_run_file_is_dropped();

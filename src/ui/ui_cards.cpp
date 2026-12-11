@@ -1231,8 +1231,8 @@ bool CardsPage::load_spec(uint16_t no) {
     steps_clobbered_ = true;
     steps_n_ = 0;
     rows_ok_ = false;
-    static_assert(sizeof(steps_) >= specsec::kToolWireBytes);
-    const std::size_t n = rc::hw::spec_blob(no, std::span<std::uint8_t>(spec_w(), specsec::kToolWireBytes));
+    static_assert(sizeof(steps_) >= rc::kMaxSpecStore);
+    const std::size_t n = rc::hw::spec_blob(no, std::span<std::uint8_t>(spec_w(), rc::kMaxSpecStore));
     if (!specsec::wire_valid(spec_w(), n)) return false;
     spec_n_ = std::uint16_t(n);
     spec_no_ = no;

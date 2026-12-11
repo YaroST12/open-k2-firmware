@@ -229,7 +229,8 @@ void sizes() {
     const auto d = write_v({}, dense, &mx);
     std::printf("  v7 dense: %zu B (head %zu, matrix %zu)\n", d.size(), rec::kCellsAt, d.size() - [&] { rec::Index x; rec::parse(d.data(), d.size(), x); return x.matrix_at; }());
     // One link code up to the analysis checks (P15..E65); since them a dense run takes two (the two-part link, ROADMAP brief 3).
-    CHECK_COND(d.size() <= 2 * k2::qrshare::link::kMaxRecord);
+    CHECK_COND(d.size() <= k2::qrshare::link::kMaxPartsRecord);
+    CHECK_COND(d.size() <= kToolRecBytes);   // the card keeps it whole (report_card::kMaxSpecStore)
 
     Cells worst;
     sc::Matrix wm;
@@ -247,10 +248,10 @@ void sizes() {
         worst.fails[id] = 65535;
     }
     const auto x = write_v({}, worst, &wm, std::span<const std::uint8_t>(std::array<std::uint8_t, rec::kProv>{}));
-    std::printf("  v7 worst: %zu B with provenance (store cap %zu)\n", x.size(), kToolWireBytes);
+    std::printf("  v7 worst: %zu B with provenance (store cap %zu)\n", x.size(), kToolRecBytes);
     CHECK_COND(!x.empty());
     // a record past the store's bound is not written there: the store falls back to version 6
-    std::array<std::uint8_t, kToolWireBytes> small{};
+    std::array<std::uint8_t, kToolRecBytes> small{};
     CHECK_EQ(rec::write({}, cell_at, fails_at, &worst, &wm, {}, small), x.size() - rec::kProv <= small.size() ? x.size() - rec::kProv : 0u);
 }
 
