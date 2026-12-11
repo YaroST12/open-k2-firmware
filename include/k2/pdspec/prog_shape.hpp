@@ -231,6 +231,7 @@ private:
 // How far VBUS still had to go to its settled level when PS_RDY came (positive: short of it, in the move's direction) may be at most the
 // request's vPpsNew / vAvsNew half width (5 %): the source sends PS_RDY once the output is in range. F40 ps_rdy_early judges a fixed
 // down-step against the new level's vSrcNew; this is its programmable counterpart, both directions, against the level the output took.
+// VBUS is the first capture sample at or after PS_RDY (analyze.hpp): a gap in the K2's samples before it never fails a source.
 constexpr std::int32_t rdy_early_limit_mv(bool avs, std::int32_t target_mv) {
     return target_mv * std::int32_t(avs ? pd::spec::kAvsNewPermille : pd::spec::kPpsNewPermille) / 1000;
 }

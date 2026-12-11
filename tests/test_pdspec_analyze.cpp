@@ -13,6 +13,7 @@
 #include "k2/pd/prog_track.hpp"
 #include "k2/pd/transcap_calc.hpp"
 #include "k2/pdspec/analyze.hpp"
+#include "k2/pdspec/prog_judge.hpp"
 #include "test_util.h"
 
 using namespace k2;
@@ -367,6 +368,47 @@ void stream_round_trip() {
 
 }  // namespace
 
+// P65 on a 5 -> 21 V PPS slam (UGREEN 65W APDO 6, 2026-12-11): VBUS rises 160 mV/ms from 15 ms after the Request and is in the band
+// at 109 ms; PS_RDY at 109.8 ms. A 30 ms hole in the samples before PS_RDY (79 -> 110 ms) left a sample 5.8 V short of the level:
+// the K2's own gap, not an early PS_RDY. The judged sample is the first at or after PS_RDY (VBUS only rises on a move up), 0.8 V
+// short: a pass. PS_RDY at 59.8 ms is still 8.8 V short at the sample after it: a fail, after the same hole or none.
+constexpr int slam_mv(int ms) { return ms < 15 ? 5000 : ms < 115 ? 5000 + (ms - 15) * 160 : 21000; }
+ProgMeas slam_rdy(int psrdy_ms, bool hole) {
+    Trace t;
+    t.fill(-50, hole ? psrdy_ms - 31 : 700, slam_mv);
+    if (hole) t.fill(psrdy_ms, 700, slam_mv);
+    const StepOut o = analyze_step(t.view(), {kT0 + 5000, 5000, 21000, 275000, kT0 + std::uint32_t(psrdy_ms * 1000 - 200), true});
+    CHECK_COND(o.valid && o.psrdy_known);
+    return measure_prog({6, false, kSlam, 5000, 21000}, o);
+}
+void rdy_early_sample_gap() {
+    const ProgMeas gap = slam_rdy(110, true);
+    CHECK_COND(gap.rdy_known);
+    CHECK_EQ(gap.rdy.value, 21000 - slam_mv(110));           // 800 mV short, not 5760
+    CHECK_EQ(gap.rdy.hi, 1050);
+    CHECK_COND(passes(Kind::Max, gap.rdy));
+    for (const bool hole : {false, true}) {
+        const ProgMeas early = slam_rdy(60, hole);
+        CHECK_EQ(early.rdy.value, 21000 - slam_mv(60));       // 8800 mV short
+        CHECK_COND(!passes(Kind::Max, early.rdy));
+    }
+    // F30 / F40 read the same sample: a 20 -> 5 V fall at 10 mV/ms, at 5 V from 1540 ms, PS_RDY at 1599.8 ms with the samples missing
+    // from 1300 ms. The last one before (7410 mV) is over vSrcNew (5.25 V); the first after (5000 mV) is in: PS_RDY was not early.
+    Trace f;
+    const auto fall = [](int ms) { return ms < 40 ? 20000 : std::max(5000, 20000 - (ms - 40) * 10); };
+    f.fill(-50, 1299, fall);
+    f.fill(1600, 1800, fall);
+    Edges e = edges(10, 1600);
+    e.psrdy_us -= 200;   // 1599.8 ms: between the two samples
+    const TransitionOut o = analyze_transition(f.view(), {e, 20000, 5000});
+    CHECK_COND(o.psrdy_known);
+    CHECK_EQ(o.vbus_at_psrdy_mv, 5000);
+    // No sample at or after PS_RDY: unknown, never the stale one.
+    Trace n;
+    n.fill(-50, 1299, fall);
+    CHECK_COND(!analyze_transition(n.view(), {edges(10, 1600), 20000, 5000}).psrdy_known);
+}
+
 int main() {
     clean_up_step();
     slow_fall_with_early_ps_rdy();
@@ -382,5 +424,6 @@ int main() {
     hold_track();
     reset_track();
     stream_round_trip();
+    rdy_early_sample_gap();
     return test_report("test_pdspec_analyze");
 }
