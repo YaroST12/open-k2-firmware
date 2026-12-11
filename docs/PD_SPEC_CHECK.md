@@ -360,7 +360,7 @@ reports what its zones and coarse passes land on; `--pps-full` is the complete m
   no 5 V between. Each move is judged as a PDO change: Accept (a Reject or Wait is bit 1), PS_RDY within tSrcTransReq (325 ms SPR, +2 ms
   on the wire; bit 2; a main-loop stamp over it is only suspect), the level inside +-5 % after 350 ms (bit 4), the contract kept (bit
   8). The value is the bits, filed under the APDO asked for; EPR AVS needs EPR mode first and is not entered.
-- **Backlash** (`pps_backlash`, `avs_backlash`, P55 / A55): at a third and two thirds of the window (of its part from 5 V up), the
+- **Backlash** (`pps_backlash`, `avs_backlash`, `eavs_backlash`, P55 / A55 / E55): at a third and two thirds of the window (of its part from 5 V up), the
   centre reached from one programming step above, then one below, five times each (20 mV PPS, 100 mV AVS); the value is max - min of
   the ten levels read (each the mean of the last 120 ms PPS / 150 ms AVS). Limit two programming steps, inferred.
 
@@ -368,7 +368,8 @@ reports what its zones and coarse passes land on; `--pps-full` is the complete m
 it on a host-powered K2: the level is noted (`[PDSPEC] reset at PDO <n> <mV>: resume <k>`), the K2 waits for 5 V and the settled list,
 and goes on from the next step of the pass, reached by a setup move (the level that reset is not asked again). At most 2 resumes per
 pass (and per window's probes); the third reset ends the family as before. `source_reset` counts every one. A self-powered K2 and an
-EPR AVS window keep the old way (the family ends at the first).
+EPR AVS window keep the old way (the family ends at the first). In a probe stage the third reset ends that stage, not the family: the entry and handoff give way
+to the passes, a window's probes to the next window.
 
 **Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the growth of the offset is
 `behind = (request - previous request) - (settled - base)`, the base being the previous settled level, or the previous request when the output sat above
@@ -496,8 +497,8 @@ The section record grew to 131 B (32 cells); the detail is split: `/jr/spd.rec` 
 **Time budget.** The run caps itself at 20 minutes. The PPS/AVS family is the long one: a move costs its Request round trip plus its
 capture window (300 / 700 ms), so a 3.3-11 V PPS window takes its fine zones at 20 mV, 154 moves at 100 mV, 32 at 500 mV and 2
 slams; `--pps-full` takes 770 moves at 20 mV on that window. Host model of a 65 W charger (fixed 5/9/15/20 V, PPS 3.3-11 V and 3.3-21 V,
-AVS 9-20 V; `test_pdspec_engine` probes_clean_source): the family alone 554 s by default (740 moves at 20 mV, 120 before the zones:
-about +180 s), entry 6 s, handoff 3 s, backlash 38 s; a toggling source adds about 6 s per zoom and 3.5 s per look; `--pps-full` 1086 s,
+AVS 9-20 V; `test_pdspec_engine` probes_clean_source): the family alone 554 s by default; a 20 mV move costs about 0.30 s, so the zones add about 77 s on PPS 3.3-11 V (320 moves at
+20 mV, 60 before the zones) and 107 s on PPS 3.3-21 V (420 moves); AVS has no zones; entry 6 s, handoff 3 s, backlash 38 s; a toggling source adds about 6 s per zoom and 3.5 s per look; `--pps-full` 1086 s,
 every family with `--pps-full` 1125 s of the 1200 s cap. `pd_spec.py run` saves the
 time each family took (`family_s` in result.json, the last line of report.txt).
 
