@@ -115,6 +115,7 @@ struct Sim final : Env {
     // by a Hard Reset of the source, reset_n times; no programmable request above entry_max_mv from a fixed contract (Reject).
     int stuck_mv = 0, stuck_off_mv = 0, backlash_mv = 0;
     int reset_lo_mv = 0, reset_hi_mv = 0, reset_n = 0, entry_max_mv = 0;
+    bool reset_entry = false;   // the reset_n resets answer a programmable request from a fixed contract (an entry), not the band
     std::uint32_t reset_at = 0;
     // ---- state ----
     std::uint32_t t = 0;
@@ -414,7 +415,8 @@ struct Sim final : Env {
         mark_tx(ch.pos >= 8 || s.epr_mode ? 0x2089 : 0x1082, std::uint32_t(ch.pos) << 28);   // EPR_Request (RDO + PDO) / Request
         want = ch;
         const bool prog_to = c.pdos[ch.pos - 1].type != pd::PdoType::Fixed;
-        if (prog_to && reset_n > 0 && level(ch) >= reset_lo_mv && level(ch) <= reset_hi_mv) { --reset_n; reset_at = t + 20; }
+        const bool from_fixed = s.pos && c.pdos[s.pos - 1].type == pd::PdoType::Fixed;
+        if (prog_to && reset_n > 0 && (reset_entry ? from_fixed : level(ch) >= reset_lo_mv && level(ch) <= reset_hi_mv)) { --reset_n; reset_at = t + 20; }
         if (prog_to && entry_max_mv && level(ch) > entry_max_mv && s.pos && c.pdos[s.pos - 1].type == pd::PdoType::Fixed) ev = Ev::Reject;
         else if (ch.pos == reject_pos) ev = Ev::Reject;
         else if (ch.pos == wait_pos) ev = Ev::Wait;
@@ -3205,6 +3207,11 @@ void probes_clean_source() {
         CHECK_COND(e.stop() == Stop::Done);
         print_run(opts ? "65W clean, --pps-full" : "65W clean, default", r);
         std::printf("    measured levels: PPS %u (20 mV %u), AVS %u\n", unsigned(e.agg(Check::PpsAccuracy).n), unsigned(e.agg(Check::PpsSettle).n), unsigned(e.agg(Check::AvsAccuracy).n));
+        for (std::uint8_t pos : {5, 6}) {   // the 20 mV moves per PPS window (the three 10-step windows before the zones: 60)
+            unsigned n20 = 0;
+            for (const PassRec& p : e.passes()) if (p.pos == pos && p.cls == 0) n20 += p.steps;
+            std::printf("    APDO %u: %u moves at 20 mV\n", unsigned(pos), n20);
+        }
         CHECK_EQ(int(e.agg(Check::ApdoEntry).n), 6);      // 3 windows x middle and top
         CHECK_EQ(int(e.agg(Check::ApdoEntry).fails), 0);
         CHECK_EQ(int(e.agg(Check::ApdoHandoff).n), 4);    // 2 pairs (PPS-PPS, PPS-AVS) x there and back
@@ -3330,8 +3337,39 @@ void probes_resume_after_a_reset() {
             CHECK_EQ(int(e.agg(Check::AvsAccuracy).skip), int(Skip::Stopped));   // the family stopped at the third
             CHECK_EQ(int(e.agg(Check::AvsAccuracy).n), 0);
         }
-        // A self-powered K2 keeps the old way: the first reset ends the family.
     }
+    {   // A self-powered K2 keeps the old way: the first reset ends the family.
+        Sim m;
+        charger65(m);
+        m.self = true;
+        m.reset_lo_mv = 7000; m.reset_hi_mv = 7100; m.reset_n = 1;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamProgOnly) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(int(m.resumes.size()), 0);
+        CHECK_EQ(int(e.agg(Check::AvsAccuracy).skip), int(Skip::Stopped));
+    }
+}
+
+// A source that Hard Resets on every direct entry (3 times): two resumes, and the third ends the entry and handoff stage, not the
+// family: the passes still run (before the probes they always did).
+void probes_entry_resets() {
+    Sim m;
+    charger65(m);
+    m.reset_entry = true; m.reset_n = 3;
+    Engine e(m);
+    CHECK_COND(e.start(0, kFamProgOnly) == StartResult::Ok);
+    drive(m, e);
+    check_safe_end(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_EQ(int(e.agg(Check::SourceReset).worst), 3);
+    CHECK_EQ(int(e.agg(Check::ApdoEntry).n), 3);
+    CHECK_EQ(int(e.agg(Check::ApdoEntry).fails), 3);
+    CHECK_COND(e.agg(Check::ApdoEntry).worst & kEnReset);
+    CHECK_EQ(int(e.agg(Check::ApdoHandoff).n), 0);
+    CHECK_EQ(int(e.agg(Check::PpsAccuracy).skip), int(Skip::None));
+    CHECK_COND(e.agg(Check::PpsAccuracy).n > 400);
+    CHECK_EQ(int(e.agg(Check::AvsBacklash).n), 2);
 }
 
 // A source that takes no programmable Request over 5.9 V from a fixed contract: every entry fails on Reject, the passes (which start
@@ -3372,6 +3410,7 @@ int main() {
     probes_backlash_source();
     probes_resume_after_a_reset();
     probes_entry_refused();
+    probes_entry_resets();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
     slow_toggle_reach();

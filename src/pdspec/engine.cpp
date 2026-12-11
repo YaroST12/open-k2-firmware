@@ -346,13 +346,16 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
     if (ph_ == Ph::Probe && pr_judge_) move_meas(pr_bits_ | kEnReset);   // an entry / handoff that cost the contract: its finding
     toggle_drain(true);
     // A host-powered K2 survives the reset: the programmable family notes the level, recovers and goes on from the next step, at most
-    // kMaxResumes times per pass (R10 counts every reset). A self-powered K2 does not survive it; an EPR AVS window would need EPR
-    // mode again: both keep the old way (the family ends).
+    // kMaxResumes times per pass (R10 counts every reset). In a probe stage the next reset ends that stage, not the family: the passes
+    // ran before the probes existed and must not be lost to them. A self-powered K2 does not survive it; an EPR AVS window would need
+    // EPR mode again: both keep the old way (the family ends).
     const bool epr_win = (pr_ == Pr::None || pr_ >= Pr::Zoom) && w_ < L_.n_prog && win_epr(prog());
-    if (fam_ == Family::Pps && !self_ && !epr_win && resumes_ < kMaxResumes) {
+    if (fam_ == Family::Pps && !self_ && !epr_win && (resumes_ < kMaxResumes || pr_ != Pr::None)) {
+        const bool spent = resumes_ >= kMaxResumes;
         ++resumes_;
         if (resumes_run_ < 0xFF) ++resumes_run_;
-        rs_ = pr_ != Pr::None ? Rs::Probe : after_ == After::PpsSteps && (ph_ == Ph::Goto || ph_ == Ph::Settle) ? Rs::PassStart : Rs::Pass;
+        rs_ = pr_ != Pr::None ? (spent ? Rs::ProbeStop : Rs::Probe)
+                              : after_ == After::PpsSteps && (ph_ == Ph::Goto || ph_ == Ph::Settle) ? Rs::PassStart : Rs::Pass;
         env_->on_resume(tgt_pos_, tgt_mv_, resumes_);
         hold_want_ = false;
         resume_ = true;
@@ -1329,6 +1332,10 @@ void Engine::resume_go(std::uint32_t now) {
         case Rs::Probe:
             if (pr_ != Pr::Entry) probe_item_end();   // an entry goes on with its next step (from 5 V, as it is)
             probe_next(now);
+            return;
+        case Rs::ProbeStop:   // the entry and handoff give way to the passes; a window's probes to the next window
+            if (pr_ == Pr::Entry || pr_ == Pr::Handoff) passes_begin(now);
+            else probes_end(now);
             return;
         case Rs::Pass: {
             // The move after the one that reset, reached by a setup move: the level that reset is not asked again.

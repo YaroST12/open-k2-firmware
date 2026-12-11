@@ -410,7 +410,7 @@ private:
     // The probes of the programmable family: entry and handoff before the passes, per window after its passes the zooms, revisits and
     // backlash. Pr = the stage; pr_i_ the step within its item.
     enum class Pr : std::uint8_t { None, Entry, Handoff, Zoom, Revisit, Backlash };
-    enum class Rs : std::uint8_t { Pass, PassStart, Probe };   // where a resume picks up
+    enum class Rs : std::uint8_t { Pass, PassStart, Probe, ProbeStop };   // where a resume picks up (ProbeStop: the probe stage ends)
     // rdy_unjudged: the PS_RDY time was a suspect one over its limit (judge_time): no value for a pass record.
     struct Lat {
         bool acc = false, rdy = false, never = false, rdy_bad = false, rdy_unjudged = false, acc_exact = false;
