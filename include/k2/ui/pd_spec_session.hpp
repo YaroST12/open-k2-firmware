@@ -188,6 +188,7 @@ private:
     void on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t res_mv, std::uint16_t flat, std::int32_t jump_mv, std::int32_t gain_e4,
                   std::int32_t offset_mv) override;
     void on_toggle(const pdspec::Toggle& t) override;
+    void on_unheld(std::uint8_t pos, std::uint16_t n) override;
     void on_span(const pdspec::UdSpan& u) override;
     void on_hit(bool updown, std::uint8_t pos, std::int32_t req_mv, std::int32_t size_mv, bool kept) override;
     void on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) override;

@@ -94,13 +94,44 @@ void streaming_and_cuts() {
     d.cut(false);
     CHECK_COND(!d.pop(o));
     // A 5-level run: each has 4.
-    for (int i = 0; i < 5; ++i) d.push({9020 + 20 * i, 9020 + 20 * i + (i == 2 ? 60 : 0), 0, 7});
+    for (int i = 0; i < 5; ++i) d.push({9020 + 20 * i, 9020 + 20 * i + (i == 2 ? 70 : 0), 0, 7});
     d.cut(false);
     n = 0;
     int hits = 0;
-    while (d.pop(o)) { ++n; hits += o.hit; if (o.hit) { CHECK_EQ(o.req_mv, 9060); CHECK_EQ(o.dev_mv, 60); CHECK_EQ(int(o.a), 7); } }
+    while (d.pop(o)) { ++n; hits += o.hit; if (o.hit) { CHECK_EQ(o.req_mv, 9060); CHECK_EQ(o.dev_mv, 70); CHECK_EQ(int(o.a), 7); } }
     CHECK_EQ(n, 5);
     CHECK_EQ(hits, 1);
+}
+
+// The neighbour span (700 mV): a 500 mV pass leaves no level with 4 neighbours (not judged), so an offset band 2 V wide on it trips
+// nothing; on a 100 mV pass the same band shows only at its edges, at half its size (under kToggleOffMv); a 100 mV toggle still hits.
+void span_caps_the_window() {
+    const auto band = [](int req) { return req >= 14000 && req <= 16000 ? 100 : 0; };
+    std::vector<Row> coarse, fine;
+    for (int req = 9000; req <= 20000; req += 500) coarse.push_back({req, req + 50 + band(req), 5});
+    for (int req = 9000; req <= 20000; req += 100) fine.push_back({req, req + 50 + band(req), 5});
+    int judged = -1;
+    CHECK_EQ(int(run(coarse, false, &judged).size()), 0);
+    CHECK_EQ(judged, 0);
+    const auto hits = run(fine, false, &judged);
+    CHECK_EQ(judged, int(fine.size()));
+    CHECK_EQ(int(hits.size()), 0);
+    fine[50].spread = 100;                       // 14.0 V toggles while read (AVS limit 60: the caller marks the kind)
+    ToggleDetector d;
+    ToggleOut o;
+    int n = 0;
+    for (const Row& r : fine) { d.push({r.req, r.out, r.spread, 0, true}); while (d.pop(o)) n += o.hit; }
+    d.cut(false);
+    while (d.pop(o)) n += o.hit;
+    CHECK_EQ(n, 1);
+    // the cell's value / limit: the clause nearer its limit
+    ToggleOut c;
+    c.dev_mv = -50; c.spread_mv = 15;
+    CHECK_EQ(c.value(), 50); CHECK_EQ(c.limit(), kToggleOffMv);   // PPS: 50 - 60 > 15 - 30
+    c.spread_mv = 28;
+    CHECK_EQ(c.value(), 28); CHECK_EQ(c.limit(), 30);             // 28 - 30 > 50 - 60
+    c.avs = true;
+    CHECK_EQ(c.value(), 50); CHECK_EQ(c.limit(), 60);             // AVS: one 60 mV limit, the larger value
 }
 
 // The map: hits join into windows per APDO, the largest one names the level; a full map counts what it drops; the revisit's phase.
@@ -142,10 +173,16 @@ void map_joins_and_phases() {
     for (int i = 0; i < 4; ++i) u.add(6, false, 3000 + 1000 * i, 50, 100);
     CHECK_EQ(u.size(), kMaxPerApdo);
     CHECK_EQ(int(u.dropped()), 3);
-    CHECK_EQ(int(ToggleMap::judge(8000, 8050, 110, -20)), int(TogglePhase::Toggling));
-    CHECK_EQ(int(ToggleMap::judge(16040, 16100, 8, -30)), int(TogglePhase::StuckHigh));
-    CHECK_EQ(int(ToggleMap::judge(9000, 8940, 8, -20)), int(TogglePhase::StuckLow));
-    CHECK_EQ(int(ToggleMap::judge(9000, 8985, 8, -20)), int(TogglePhase::Quiet));
+    CHECK_EQ(int(ToggleMap::judge(8000, 8050, 110, -20, false)), int(TogglePhase::Toggling));
+    CHECK_EQ(int(ToggleMap::judge(16040, 16100, 8, -30, false)), int(TogglePhase::StuckHigh));
+    CHECK_EQ(int(ToggleMap::judge(9000, 8900, 8, -20, false)), int(TogglePhase::StuckLow));
+    CHECK_EQ(int(ToggleMap::judge(9000, 8985, 8, -20, false)), int(TogglePhase::Quiet));
+    // the split limits: a steady 40 mV off is quiet for both kinds; a 45 mV spread toggles on PPS, not on AVS
+    CHECK_EQ(int(ToggleMap::judge(20240, 20258, 4, -22, false)), int(TogglePhase::Quiet));
+    CHECK_EQ(int(ToggleMap::judge(10000, 10130, 4, 88, true)), int(TogglePhase::Quiet));
+    CHECK_EQ(int(ToggleMap::judge(10000, 10160, 4, 88, true)), int(TogglePhase::StuckHigh));
+    CHECK_EQ(int(ToggleMap::judge(9000, 9000, 45, 0, false)), int(TogglePhase::Toggling));
+    CHECK_EQ(int(ToggleMap::judge(9000, 9000, 45, 0, true)), int(TogglePhase::Quiet));
 }
 
 }  // namespace
@@ -154,6 +191,7 @@ int main() {
     real_map_four_hits();
     drift_and_scatter_are_quiet();
     streaming_and_cuts();
+    span_caps_the_window();
     map_joins_and_phases();
     std::printf("test_pdspec_toggle: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

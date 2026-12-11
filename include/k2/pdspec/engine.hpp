@@ -282,6 +282,8 @@ public:
     // A toggle window of the APDO the probes just finished (Engine::toggles() keeps them all), and a resume after a reset (the level
     // the run was asking for, the resumes of this pass).
     virtual void on_toggle(const Toggle&) {}
+    // The levels of that APDO's passes whose step window spread in doubt with the pass's holds used up: not judged on spread by P25.
+    virtual void on_unheld(std::uint8_t /*pos*/, std::uint16_t /*n*/) {}
     virtual void on_span(const UdSpan&) {}   // an up/down span (P55) of that APDO
     // Every hit as it comes: a toggle level (updown false) or a request over P55's up/down limit; kept false = past the list's caps.
     virtual void on_hit(bool /*updown*/, std::uint8_t /*pos*/, std::int32_t /*req_mv*/, std::int32_t /*size_mv*/, bool /*kept*/) {}
@@ -483,7 +485,7 @@ private:
     void judge_transition(const TransitionOut& o, const Edges& e, bool acc_exact, std::uint32_t now);
     void judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, const Snapshot& s, PassRec& r);
     // The level of the move judge_prog left in lv_: stable (spread over its steady part or the hold), then monotonic and track.
-    void judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known);
+    void judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known, std::int32_t tog_spread_mv);
     void hold_poll(const Snapshot& s, std::uint32_t now);
     void next_item(std::uint32_t now);
     void restore(std::uint32_t now);
@@ -643,6 +645,7 @@ private:
     HoldTrack hold_{};
     bool hold_want_ = false;
     std::uint8_t holds_pass_ = 0;
+    std::uint16_t unheld_ = 0;          // the window's levels in doubt not held (holds_pass_ used up): logged at its probes' end
     // The pass's shape, fed by judge_level and judged at its end (pass_end): running sums only.
     GainFit fit_{};
     StepStats steps_{};

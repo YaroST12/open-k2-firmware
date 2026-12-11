@@ -58,8 +58,11 @@ E35	eavs_step	1	50	150
 E35	eavs_step	2	400	600
 E35	eavs_step	3	900	1100
 P25	pps_toggle	1	0	3
+P25	pps_toggle	2	0	6
 A25	avs_toggle	1	0	3
+A25	avs_toggle	2	0	6
 E25	eavs_toggle	1	0	3
+E25	eavs_toggle	2	0	6
 P55	pps_backlash	1	0	4
 A55	avs_backlash	1	0	20
 E55	eavs_backlash	1	0	20
