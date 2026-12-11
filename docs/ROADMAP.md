@@ -136,6 +136,9 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- **PD Spec caps: a captive cable reads as a 3 A cable, so >3 A offers fail "over cable"** (2026-12-12, 67 W charger with built-in cables, `runs/2026-12-12-67w/run-all`): with `--cable off` the K2 assumes 3 A, so the 20 V 3.35 A fixed PDO fails `pdp_fixed` (bit 32) and the PPS 5-11 V 5 A APDO fails `pdp_pps` (bit 64). A charger's own captive cable is rated by the charger, and the K2 cannot read it. Options: a `captive` cable choice that lifts the limit, or make the cable rule a note when no cable was read. Not fixed.
+- **PD Spec caps: headline words the wrong bit's value** (same run): `pdp_fixed` carries bits 8 (`12V out of spec`, b = 12) and 32 (`over cable`) in one cell; the claim headline names bit 32 with the 12 V value and prints `Fixed per PDP: ?A over cable`, while the check line says `12V out of spec`. The cell keeps one a/b pair for several bits. Not fixed (related: the caps words decoder drift bug below).
+
 - **PD Stress builds: PD Spec takes the sweep buffer under a finished PD Stress result** (2026-12-11, found by `k2/spec-probes`): in `K2_PDSTRESS` builds, `PdSpecSession::start_run` can claim the charger test's deep-sweep store while a finished PD Stress result still points into it (PD Stress yields to PD Spec, not the reverse). Fix: a public drop of PD Stress's finished result, called from `start_run`. Default builds are not affected. Not fixed.
 
 - ~~**PD Spec P35 / P65 fail falsely on the UGREEN 65W**~~ (2026-12-11, `runs/2026-12-11-analysis-hw/run1`, mechanism in
