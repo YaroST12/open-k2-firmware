@@ -321,6 +321,10 @@ void PdSpecSession::on_toggle(const sc::Toggle& t) {
     K2LOG("[PDSPEC] toggle APDO %u %u-%u mV at %u: %d mV, trend %d, %s, %u of %u looks\n", unsigned(t.pos), unsigned(t.lo_mv), unsigned(t.hi_mv),
           unsigned(t.at_mv), int(t.size_mv), int(t.trend_mv), sc::toggle_phase_name(t.phase), unsigned(t.seen), unsigned(t.looks));
 }
+// The levels whose step window spread in doubt after the pass's holds ran out: P25 took them as settling (no spread hit).
+void PdSpecSession::on_unheld(std::uint8_t pos, std::uint16_t n) {
+    K2LOG("[PDSPEC] toggle APDO %u: %u levels in doubt not held, spread not judged\n", unsigned(pos), unsigned(n));
+}
 // P55's up/down span: the requests whose level on the way down differs from the way up, named by the leg that landed high (down
 // minus up > 0: the down leg).
 void PdSpecSession::on_span(const sc::UdSpan& u) {

@@ -31,6 +31,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     running_ = true;
     t0_ = now_ms;
     suspect_ = 0;
+    unheld_ = 0;
     env_->loop_stall_reset();
     n_tr_ = 0;
     n_pass_ = 0;
@@ -911,12 +912,16 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
         hold_want_ = true;
         return;
     }
-    judge_level(r, o.spread_mv, o.spread_known);
+    // In doubt with the pass's holds used up: the window's spread may be a slow settle (UGREEN 65W near 20 V: 31-41 mV, steady over a
+    // hold), so the toggle detector does not judge it; a spread no hold would have been asked for (under the doubt, over the limit) it does.
+    if (doubt && unheld_ < 0xFFFF) ++unheld_;
+    judge_level(r, o.spread_mv, o.spread_known, o.spread_known && !doubt ? o.spread_mv : 0);
 }
 
-void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) {
+// tog_spread_mv: the spread the toggle detector judges: a hold's own, or the step window's when no hold was due (judge_prog).
+void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known, std::int32_t tog_spread_mv) {
     const Level& v = lv_;
-    toggle_push(v.mv.to_mv, v.final_mv, spread_known ? spread_mv : 0, v.a);
+    toggle_push(v.mv.to_mv, v.final_mv, tog_spread_mv, v.a);
     const std::int32_t lim = stable_limit_mv(v.mv.avs);
     if (spread_known) meas(v.mv.avs ? Check::AvsStable : Check::PpsStable, {spread_mv, 0, 0, lim, v.a, v.b});
     // An unsteady level has no one value: its own monotonic / track step and the next one's are not judged (the stable check owns the
@@ -999,7 +1004,8 @@ void Engine::hold_poll(const Snapshot& s, std::uint32_t now) {
     PassRec scratch;
     PassRec* slot = pass_slot();
     prog_meas_ = true;
-    judge_level(slot ? *slot : scratch, std::max(lv_.spread_mv, hold_.spread()), lv_.spread_known || hold_.known());   // the level's worst
+    judge_level(slot ? *slot : scratch, std::max(lv_.spread_mv, hold_.spread()), lv_.spread_known || hold_.known(),   // the level's worst
+                hold_.known() ? hold_.spread() : 0);
     prog_meas_ = false;
     prog_next(now);
 }
@@ -1210,6 +1216,8 @@ void Engine::probe_next(std::uint32_t now) {
 }
 
 void Engine::probes_end(std::uint32_t now) {
+    if (unheld_) env_->on_unheld(prog().pos, unheld_);
+    unheld_ = 0;
     for (const Toggle& t : pb_->tmap.list()) if (t.pos == prog().pos) env_->on_toggle(t);
     for (const UdSpan& u : pb_->spans.list()) if (u.pos == prog().pos) env_->on_span(u);
     pr_ = Pr::None;

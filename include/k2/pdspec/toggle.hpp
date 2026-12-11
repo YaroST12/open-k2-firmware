@@ -4,7 +4,9 @@
 // tests/test_pdspec_toggle.cpp over a real 20 mV map).
 //
 // Each level of a pass is its residual (output minus request) and its spread. A level is a hit when its residual is more than kToggleOffMv
-// off the median residual of up to kToggleNb neighbours on each side, or its own spread is over toggle_spread_mv(). The neighbours' median
+// off the median residual of up to kToggleNb neighbours on each side within kToggleSpanMv, or its own spread is over toggle_spread_mv()
+// (the engine hands it a hold's spread, none for a level in doubt no hold reached: a slow settle is not a toggle). The span keeps
+// a coarse pass's level from being judged against levels volts away (an offset band 2 V wide would read as off). The neighbours' median
 // follows the meter's slow gain drift (-40 mV at 5 V to -20 mV at 21 V on the K2), which a global line fit does not. Streaming: a level
 // is judged once kToggleNb levels after it are in, or when its run of levels is cut. A run is cut at a jump (the first level after
 // one is a landing and is left out: a source may land a jump 95 mV high and hold it until the next request), at the turn of a pass and
@@ -26,8 +28,9 @@ namespace k2::pdspec {
 // by more than toggle_spread_mv: 1.5 PPS steps, 60 mV AVS.
 inline constexpr std::int32_t kToggleOffMv = 60;
 constexpr std::int32_t toggle_spread_mv(bool avs) { return avs ? 60 : 30; }
-inline constexpr std::size_t kToggleNb = 7;          // neighbours each side
-inline constexpr std::size_t kToggleMinNb = 4;       // fewer in the whole run: the level is not judged (a slam, a short zone)
+inline constexpr std::size_t kToggleNb = 7;          // neighbours each side ...
+inline constexpr std::int32_t kToggleSpanMv = 700;   // ... no further than this from the level's request (a 100 mV pass: all 7)
+inline constexpr std::size_t kToggleMinNb = 4;       // fewer: the level is not judged (a slam, a short zone, a 500 mV / 1 V pass)
 
 struct ToggleIn {
     std::int32_t req_mv = 0, out_mv = 0, spread_mv = 0;
@@ -83,15 +86,17 @@ public:
         while (next_ < n_) {
             if (!closed_ && n_ - next_ - 1 < kToggleNb) return false;
             const std::uint32_t i = next_++;
+            const Lvl& l = ring_[i % kRing];
             std::int32_t nb[2 * kToggleNb];
             std::size_t k = 0;
-            for (std::uint32_t j = i >= base_ + kToggleNb ? i - kToggleNb : base_; j < n_ && j <= i + kToggleNb; ++j)
-                if (j != i) nb[k++] = ring_[j % kRing].res;
+            for (std::uint32_t j = i >= base_ + kToggleNb ? i - kToggleNb : base_; j < n_ && j <= i + kToggleNb; ++j) {
+                const Lvl& o = ring_[j % kRing];
+                if (j != i && std::abs(int(o.req) - int(l.req)) <= kToggleSpanMv) nb[k++] = o.res;
+            }
             if (k < kToggleMinNb) continue;
             for (std::size_t x = 1; x < k; ++x)
                 for (std::size_t y = x; y > 0 && nb[y] < nb[y - 1]; --y) { const std::int32_t t = nb[y]; nb[y] = nb[y - 1]; nb[y - 1] = t; }
             const std::int32_t trend = k & 1 ? nb[k / 2] : (nb[k / 2 - 1] + nb[k / 2]) / 2;
-            const Lvl& l = ring_[i % kRing];
             out.req_mv = l.req;
             out.trend_mv = trend;
             out.dev_mv = l.res - trend;
@@ -106,7 +111,7 @@ public:
 
 private:
     static constexpr std::size_t kRing = 2 * kToggleNb + 1;
-    struct Lvl { std::uint16_t req; std::int16_t res; std::uint16_t spread; std::uint8_t a, avs; };   // 8 B: the ring lives in a lent buffer
+    struct Lvl { std::uint16_t req; std::int16_t res; std::uint16_t spread; std::uint8_t a, avs; };   // 8 B: in a lent buffer
     static_assert(sizeof(Lvl) == 8);
     std::array<Lvl, kRing> ring_{};
     std::uint32_t n_ = 0, next_ = 0, base_ = 0;

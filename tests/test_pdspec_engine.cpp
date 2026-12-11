@@ -123,6 +123,17 @@ struct Sim final : Env {
     std::array<int, 2> up_at{};
     int up_off_mv = 0;
     int reset_lo_mv = 0, reset_hi_mv = 0, reset_n = 0, entry_max_mv = 0;
+    // A slow second stage (UGREEN 65W near 20 V, runs/2026-12-11-probes-hw: step windows spread 31-41 mV, then 2-6 mV over a 1 s hold):
+    // a programmable move to a request in [creep_lo_mv, creep_hi_mv] lands creep_mv short of it, on the side it came from, and closes
+    // the gap linearly over creep_ms.
+    int creep_lo_mv = 0, creep_hi_mv = 0, creep_mv = 0, creep_ms = 0;
+    std::int32_t creep_off = 0;
+    // The same run's AVS (A25, 500 mV and 1 V passes): requests in a band read off mV high ({lo, hi, off}, AVS only); and a second
+    // toggle band (tog2: the period and size of tog_*), here 14.0 V on PPS and AVS alike. quirks_pps: stuck / cross_at / up_at act on
+    // PPS requests only.
+    std::array<std::array<int, 3>, 2> avs_band{};
+    int tog2_lo_mv = 0, tog2_hi_mv = 0;
+    bool quirks_pps = false;
     bool reset_entry = false;   // the reset_n resets answer a programmable request from a fixed contract (an entry), not the band
     std::uint32_t reset_at = 0;
     // ---- state ----
@@ -177,6 +188,8 @@ struct Sim final : Env {
     }
     std::vector<Toggle> toggles;                // Env::on_toggle
     void on_toggle(const Toggle& x) override { toggles.push_back(x); }
+    int unheld = 0;                             // Env::on_unheld: levels in doubt the holds did not reach
+    void on_unheld(std::uint8_t, std::uint16_t n) override { unheld += n; }
     int hits = 0, hits_dropped = 0, ud_hits = 0;   // Env::on_hit: every toggle level and every up/down level over the limit
     void on_hit(bool updown, std::uint8_t, std::int32_t, std::int32_t, bool kept) override {
         ++(updown ? ud_hits : hits);
@@ -220,6 +233,7 @@ struct Sim final : Env {
     }
     void start_reset() {
         tog_on = false;
+        creep_off = 0;
         if (s.pos) old_pos = s.pos;
         s.attached = false;
         s.state = pd::SinkState::Idle;
@@ -270,13 +284,20 @@ struct Sim final : Env {
             if (p) vt += std::abs(level(want) - int(s.mv)) > pps_jump_min_mv ? pps_jump_high_mv : pps_small_offset_mv;
             if (p && pps_cross_mv && int(s.mv) >= pps_cross_mv && level(want) < pps_cross_mv) vt += pps_cross_high_mv;
             up_late_at = p && pps_up_cross_mv && int(s.mv) < pps_up_cross_mv && level(want) >= pps_up_cross_mv ? t + std::uint32_t(pps_up_cross_late_ms) : 0;
-            if (p && stuck_mv && level(want) == stuck_mv && level(want) < int(s.mv)) vt += stuck_off_mv;
+            const bool avs_req = c.pdos[want.pos - 1].type == pd::PdoType::Avs;
+            const bool q = p && !(quirks_pps && avs_req);
+            if (q && stuck_mv && level(want) == stuck_mv && level(want) < int(s.mv)) vt += stuck_off_mv;
             if (p && backlash_mv && level(want) != int(s.mv)) vt += level(want) < int(s.mv) ? backlash_mv : -backlash_mv;
             for (const int b : cross_at)
-                if (p && cross_off_mv && b && int(s.mv) >= b && level(want) < b) vt += cross_off_mv;
+                if (q && cross_off_mv && b && int(s.mv) >= b && level(want) < b) vt += cross_off_mv;
             for (const int b : up_at)
-                if (p && up_off_mv && b && int(s.mv) < b && level(want) >= b) vt += up_off_mv;
-            tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
+                if (q && up_off_mv && b && int(s.mv) < b && level(want) >= b) vt += up_off_mv;
+            for (const auto& b : avs_band)
+                if (avs_req && b[2] && level(want) >= b[0] && level(want) <= b[1]) vt += b[2];
+            const bool in_tog = (level(want) >= tog_lo_mv && level(want) <= tog_hi_mv) || (tog2_hi_mv && level(want) >= tog2_lo_mv && level(want) <= tog2_hi_mv);
+            tog_on = p && tog_period_ms > 0 && in_tog && (!tog_from_above || level(want) < int(s.mv));
+            creep_off = p && creep_ms > 0 && level(want) >= creep_lo_mv && level(want) <= creep_hi_mv && level(want) != int(s.mv)
+                            ? (level(want) > int(s.mv) ? -creep_mv : creep_mv) : 0;
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
             if (p && pps_overshoot_mv && vt > v) over_v = vt + pps_overshoot_mv;
@@ -382,6 +403,8 @@ struct Sim final : Env {
             else s.epr_mode = false;
         }
         std::int32_t out = v;
+        if (creep_off && v == vt && t - reached_at < std::uint32_t(creep_ms))
+            out += creep_off * (creep_ms - std::int32_t(t - reached_at)) / creep_ms;
         if (tog_on && v == vt) {
             const std::uint32_t at = t + std::uint32_t(tog_phase_ms);
             std::int32_t off = 0;
@@ -3272,6 +3295,73 @@ void probes_clean_source() {
     }
 }
 
+// The UGREEN 65W's run of 2026-12-11 (runs/2026-12-11-probes-hw, default preset): PPS toggles / lands +100 mV at 7.9-8.02, 10.04-10.5,
+// 13.9-14.0 and 16.04-16.5 V; every move into 19.7-20.4 V settles in two stages (step windows spread 31-41 mV, steady over a 1 s hold);
+// AVS toggles at 14.0 V and reads about 100 mV high over 9-10 V and 14-16 V (its 500 mV / 1 V passes). P25 / A25 find the boundaries and
+// AVS 14.0 V, nothing else: not the slow settle (the old detector: 17 hits at 20.02-20.30 V), not the AVS band edges (+-50 mV), not the
+// AVS bands on the coarse passes (levels volts apart, outside the 700 mV span).
+void ugreen_run(Sim& m, bool faults) {
+    charger65(m);
+    m.noise_mv = 5;
+    m.creep_lo_mv = 19700; m.creep_hi_mv = 20400; m.creep_mv = 40; m.creep_ms = 250;
+    if (!faults) return;
+    m.quirks_pps = true;
+    m.tog_lo_mv = 7980; m.tog_hi_mv = 8020; m.tog2_lo_mv = 13960; m.tog2_hi_mv = 14000;
+    m.tog_from_above = false; m.tog_period_ms = 600; m.tog_high_ms = 300; m.tog_phase_ms = 77;
+    m.cross_at = {8000, 14000}; m.cross_off_mv = 100;
+    m.up_at = {10030, 16030}; m.up_off_mv = 90;
+    m.stuck_mv = 16040; m.stuck_off_mv = 90;
+    m.avs_band = {{{9000, 10000, 100}, {14000, 16000, 100}}};
+}
+void probes_ugreen_run_2026_12_11() {
+    {   // the slow settle alone: no hit, no window; the levels in doubt past the pass's holds are counted
+        Sim m;
+        ugreen_run(m, false);
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamProgOnly, 0) == StartResult::Ok);
+        probe_drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        std::printf("  UGREEN 20 V settle: holds %zu, unheld %d, hits %d, pps_stable worst %d, pps_toggle worst %d n %u\n", m.holds.size(), m.unheld, m.hits,
+                    int(e.agg(Check::PpsStable).worst), int(e.agg(Check::PpsToggle).worst), unsigned(e.agg(Check::PpsToggle).n));
+        CHECK_COND(e.agg(Check::PpsStable).worst > 30);   // the window spreads as on the K2 ...
+        CHECK_COND(!m.holds.empty() && m.unheld > 0);      // ... the holds read it steady, the rest are counted
+        CHECK_EQ(m.hits, 0);
+        CHECK_EQ(e.toggles().size(), 0u);
+        CHECK_EQ(int(e.agg(Check::PpsToggle).fails + e.agg(Check::AvsToggle).fails), 0);
+    }
+    Sim m;
+    ugreen_run(m, true);
+    Engine e(m);
+    CHECK_COND(e.start(0, kFamProgOnly, 0) == StartResult::Ok);
+    probe_drive(m, e);
+    check_safe_end(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    std::printf("  UGREEN run 2026-12-11: hits %d (dropped %d), unheld %d\n", m.hits, m.hits_dropped, m.unheld);
+    // The boundaries: a PPS window on each, AVS 14.0 V; every window on one of them.
+    constexpr std::array<std::array<int, 2>, 4> kPps{{{7900, 8100}, {10000, 10600}, {13800, 14100}, {16000, 16600}}};
+    std::array<bool, 4> found{};
+    bool avs14 = false;
+    for (const Toggle& t : e.toggles()) {
+        std::printf("    toggle APDO %u %u-%u mV at %u: size %d, trend %d, phase %d, looks %u/%u\n", unsigned(t.pos), unsigned(t.lo_mv), unsigned(t.hi_mv),
+                    unsigned(t.at_mv), int(t.size_mv), int(t.trend_mv), int(t.phase), unsigned(t.seen), unsigned(t.looks));
+        bool known = false;
+        if (t.flags & kTgAvs) {
+            known = t.lo_mv >= 13800 && t.hi_mv <= 14200;
+            avs14 = avs14 || known;
+        } else {
+            for (std::size_t i = 0; i < kPps.size(); ++i)
+                if (t.lo_mv >= kPps[i][0] && t.hi_mv <= kPps[i][1]) { found[i] = true; known = true; }
+        }
+        CHECK_COND(known);
+    }
+    for (const bool f : found) CHECK_COND(f);
+    CHECK_COND(avs14);
+    CHECK_EQ(int(e.toggles_dropped()), 0);
+    CHECK_COND(e.agg(Check::PpsToggle).fails > 0);
+    CHECK_COND(e.agg(Check::AvsToggle).fails > 0);
+}
+
 // The UGREEN 65W map (tests/fixtures/pdspec/pps_map_down.txt): 7.98-8.02 V toggling by 100 mV, 16.04 V stuck 90 mV high, both when
 // reached from above. --pps-full finds both and looks at them again; a default run finds 8 V on its 100 mV pass and zooms on it, and
 // says nothing of 16.04 V (no zone and no coarse level lands there).
@@ -3549,6 +3639,7 @@ int main() {
     shape_step_first_landing_not_judged();
     probes_clean_source();
     probes_find_the_ugreen_toggles();
+    probes_ugreen_run_2026_12_11();
     probes_backlash_source();
     probes_resume_after_a_reset();
     probes_entry_refused();
