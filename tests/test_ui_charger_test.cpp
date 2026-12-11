@@ -7022,6 +7022,87 @@ static void test_then_pd_spec_chains_after_a_complete_deep_run() {
     }
 }
 
+// The sweep buffer's lifetime across the chain: a chained PD Spec borrows the charger test's deep-sweep record (its record pool and its
+// toggle / up-down probe state, PdSpecSession::start_run). The card and its block are stored from the sweep before the chained START;
+// the charger test's sweep view reads empty while PD Spec holds the buffer; a card read or re-save leaves PD Spec's result alone; the
+// next charger test run drops that result before it sweeps into the buffer again.
+static std::vector<uint8_t> spec_blob(Ui& ui) {
+    std::vector<uint8_t> b(ui.pd_spec().blob_len());
+    for (std::size_t off = 0; off < b.size();) {
+        const std::size_t n = ui.pd_spec().result_read(off, std::span<uint8_t>(b).subspan(off));
+        if (n == 0) break;
+        off += n;
+    }
+    return b;
+}
+static void scp_deep_run(Ui& ui, uint32_t& t) {
+    for (; t <= 900000 && ui.charger_test_busy(); t += 100) {
+        const auto& r = ui.charger_test_results();
+        const ctsweep::Live live = r.sweep_live();
+        if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+        else if (!r.steps().empty() && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+            g_stub.pm.vbus_mv = r.steps()[r.index()].mv;
+        else g_stub.pm.vbus_mv = 5000;
+        ui.tick(t);
+    }
+    g_stub.pm.vbus_mv = 5000;
+}
+static void test_chained_spec_borrows_the_sweep_buffer_safely() {
+    fixture(); stub_cards_reset(); g_stub.prefs.spec_after = true;
+    g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 11000, .min_ma = 1000, .max_ma = 4000, .valid = true};
+    constexpr uint8_t units[] = {uint8_t(ct::Unit::Scp)};
+    Ui ui; ui.init(0); ui.set_rotation(0, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    CHECK_EQ(ui.charger_test_set_units(units), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    scp_deep_run(ui, t);
+    // the run's last tick: the card and its block are stored, built from the sweep still in the buffer; PD Spec starts on the next one
+    const uint16_t card = ui.charger_test_view().card_no;
+    CHECK_EQ(card != 0, true);
+    CHECK_EQ(ui.charger_test_results().sweep_view().points.empty(), false);
+    CHECK_EQ(ui.pd_spec().active(), false);
+    const auto e0 = report_card::hw::ext(card);
+    const std::vector<uint8_t> block(e0.begin(), e0.end());
+    CHECK_EQ(block.empty(), false);   // the SCP sweep's graph rides in it
+    for (int i = 0; i < 5 && !ui.pd_spec().active(); i++) ui.tick(t += 100);
+    CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+    CHECK_EQ(ui.charger_test_results().sweep_view().points.empty(), true);   // lent: the charger test reads none of it
+    CHECK_EQ(ui.charger_test_results().sweep_view().rows.empty(), true);
+    // Running proves the store was lent: Engine::start answers Busy without the probe state (and the runner is Done, not busy)
+    for (int i = 0; i < 100 && !ui.pd_spec().running(); i++) ui.tick(t += 100);
+    CHECK_EQ(ui.pd_spec().running(), true);
+    CHECK_EQ(ui.charger_test_busy(), false);
+    for (int i = 0; i < 3000 && ui.pd_spec().active(); i++) ui.tick(t += 200);
+    for (int i = 0; i < 10; i++) ui.tick(t += 100);
+    CHECK_EQ(ui.pd_spec().blob_len() > 0, true);   // finished, its result still in the borrowed buffer
+    const auto e1 = report_card::hw::ext(card);
+    CHECK_EQ(std::vector<uint8_t>(e1.begin(), e1.end()) == block, true);   // the chained save kept the charger test's block
+    const auto blob = spec_blob(ui);
+    CHECK_EQ(blob.size() > 0, true);
+    // the card opened and saved again (the Cards page's read, a rename's put): PD Spec's result is untouched
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::get(card, c), true);
+    CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    CHECK_EQ(report_card::hw::ext(card).size(), block.size());
+    for (int i = 0; i < 5; i++) ui.tick(t += 100);
+    CHECK_EQ(spec_blob(ui) == blob, true);
+    // the next charger test run takes the buffer back: PD Spec's result is gone before the run's first tick
+    while (ui.menu() == Menu::PdSpec) { press(ui, Button::Back, t); for (int k = 0; k < 5; k++) ui.tick(t += 100); }
+    CHECK_EQ(ui.charger_test_start(false, t).result == ChargerTestSession::RemoteStart::Result::Accepted, true);
+    for (int i = 0; i < 100 && !ui.charger_test_busy(); i++) {
+        CHECK_EQ(ui.pd_spec().blob_len() > 0, true);   // kept until the run really starts
+        ui.tick(t += 20);
+    }
+    CHECK_EQ(ui.charger_test_busy(), true);
+    CHECK_EQ(ui.pd_spec().active(), false);
+    CHECK_EQ(ui.pd_spec().blob_len(), 0);
+    scp_deep_run(ui, t);
+    CHECK_EQ(ui.charger_test_results().sweep_view().points.empty(), false);
+    stub_cards_reset();
+}
+
 // ---- remote START / CANCEL (Cmd::ChargerTest [4, flags] / [5]): the device's own START after its confirmation, and its own stop ----
 using RemoteStart = ChargerTestSession::RemoteStart;
 using Stopped = ChargerTestSession::Stopped;
@@ -8662,6 +8743,7 @@ int main() {
     test_view_says_what_the_wizard_shows();
     test_view_carries_the_wait_and_the_run();
     test_then_pd_spec_chains_after_a_complete_deep_run();
+    test_chained_spec_borrows_the_sweep_buffer_safely();
     test_waiting_plus_minus_do_nothing();
     test_waiting_footer_says_how_to_wake();
     test_waiting_names_the_line_being_tried();

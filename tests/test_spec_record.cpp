@@ -228,7 +228,7 @@ void sizes() {
     }
     const auto d = write_v({}, dense, &mx);
     std::printf("  v7 dense: %zu B (head %zu, matrix %zu)\n", d.size(), rec::kCellsAt, d.size() - [&] { rec::Index x; rec::parse(d.data(), d.size(), x); return x.matrix_at; }());
-    // One link code up to the analysis checks (P15..E65); since them a dense run takes two (the two-part link, ROADMAP brief 3).
+    // One link code up to the analysis checks (P15..E65); since them (and the probes) a dense run takes two (the two-part link, ROADMAP brief 3).
     CHECK_COND(d.size() <= k2::qrshare::link::kMaxPartsRecord);
     CHECK_COND(d.size() <= kToolRecBytes);   // the card keeps it whole (report_card::kMaxSpecStore)
 
@@ -398,6 +398,93 @@ void limit_table_fixture() {
     CHECK_COND(have == out);   // a new entry: rewrite the fixture (K2_WRITE_LIMITS=1)
 }
 
+// The probe lists (kFlagLists): after the cells, before the matrix, each field as pdspec::ProbeLists writes it (saturated where it says);
+// the cells and the matrix read the same with or without them; a cut section or a short buffer refuses. The record and the expected
+// decode go to tests/fixtures/pdspec/tool_v7_lists.hex for the host decoders, whose expected decode is tests/fixtures/pdspec_lists_decoded.json
+// (K2_WRITE_V7_LISTS=1 rewrites the hex).
+void probe_lists_section() {
+    Cells cs;
+    sc::Matrix mx = list_matrix();
+    cs.c[std::size_t(Check::PpsToggle)] = judged(sc::Verdict::Fail, 10, 0, 3, 40, 0x05, 80);
+    cs.c[std::size_t(Check::PpsBacklash)] = judged(sc::Verdict::Fail, 10, 0, 4, 30, 0x85, 79);
+    cs.c[std::size_t(Check::AcceptTime)] = judged(sc::Verdict::Pass, 52, 0, 170, 14);
+    mx.add(Check::PpsToggle, 5, true);
+    mx.add(Check::PpsBacklash, 5, true);
+    mx.add(Check::AcceptTime, 1, false);
+    std::array<sc::Toggle, 3> t{};
+    t[0] = {5, sc::kTgFine | sc::kTgRevisited, 3, 2, sc::TogglePhase::Toggling, 7980, 8020, 8000, 41, -23};
+    t[1] = {5, sc::kTgRevisited, 1, 1, sc::TogglePhase::StuckHigh, 16040, 16040, 16040, 90, -20};
+    t[2] = {6, sc::kTgAvs | sc::kTgZoomed, 20, 17, sc::TogglePhase::Quiet, 9000, 12000, 9500, 3000, -2000};   // past every field's range
+    std::array<sc::UdSpan, 2> u{};
+    u[0] = {5, 0, 3, 6500, 7900, 100};
+    u[1] = {6, sc::kTgAvs, 1, 13900, 13900, -95};
+    const sc::ProbeLists pl{t, 2, u, 1};
+    CHECK_EQ(pl.size(), sc::kPlHead + 3 * sc::kPlToggle + 2 * sc::kPlSpan);
+    rec::Head h;
+    h.end = End::Done; h.families = sc::kFamAll;
+    std::vector<std::uint8_t> w(2048);
+    w.resize(rec::write(h, cell_at, fails_at, &cs, &mx, {}, w, &pl));
+    const std::vector<std::uint8_t> plain = write_v(h, cs, &mx);
+    CHECK_EQ(w.size(), plain.size() + pl.size());
+    rec::Index x;
+    CHECK_COND(rec::parse(w.data(), w.size(), x));
+    CHECK_COND((x.flags & rec::kFlagLists) && x.lists_at != 0 && x.matrix_at == x.lists_at + pl.size());
+    const std::uint8_t* b = w.data() + x.lists_at;
+    CHECK_EQ(int(b[0]), int(pl.size() - 1));
+    CHECK_EQ(int(b[1]), 3 | 2 << 4);
+    CHECK_EQ(int(b[2]), 2); CHECK_EQ(int(b[3]), 1);
+    for (std::size_t i = 0; i < pl.size(); ++i) CHECK_EQ(int(b[i]), int(pl.at(i)));
+    // toggle 0: pos 5 | toggling << 4, flags, 7980, 8020, 8000, 40 mV (41 rounded), trend -20 (-23 toward zero), looks 3 | seen 2 << 4
+    const std::uint8_t t0[11] = {0x15, sc::kTgFine | sc::kTgRevisited, 7980 & 0xFF, 7980 >> 8, 8020 & 0xFF, 8020 >> 8, 8000 & 0xFF, 8000 >> 8, 4,
+                                 std::uint8_t(-2), 0x23};
+    for (std::size_t i = 0; i < 11; ++i) CHECK_EQ(int(b[4 + i]), int(t0[i]));
+    const std::uint8_t t2[11] = {0x46, sc::kTgAvs | sc::kTgZoomed, 9000 & 0xFF, 9000 >> 8, 12000 & 0xFF, 12000 >> 8, 9500 & 0xFF, 9500 >> 8, 255,
+                                 std::uint8_t(-127), 0xFF};   // a 3 V window whole; size, trend and the counts saturated
+    for (std::size_t i = 0; i < 11; ++i) CHECK_EQ(int(b[4 + 22 + i]), int(t2[i]));
+    const std::uint8_t s1[7] = {0x16, 13900 & 0xFF, 13900 >> 8, 13900 & 0xFF, 13900 >> 8, std::uint8_t(-9), 1};
+    for (std::size_t i = 0; i < 7; ++i) CHECK_EQ(int(b[4 + 33 + 7 + i]), int(s1[i]));
+    for (std::size_t id = 0; id < sc::kChecks; ++id) {
+        const Cell c1 = rec::cell(w.data(), w.size(), id), c2 = rec::cell(plain.data(), plain.size(), id);
+        CHECK_COND(c1.code == c2.code && c1.value == c2.value && c1.n == c2.n);
+        for (std::size_t col = 0; col < sc::kCols; ++col)
+            CHECK_EQ(int(rec::matrix_at(w.data(), w.size(), id, col)), int(rec::matrix_at(plain.data(), plain.size(), id, col)));
+    }
+    // nothing to list: no section, no flag
+    const sc::ProbeLists none{};
+    std::vector<std::uint8_t> e(2048);
+    e.resize(rec::write(h, cell_at, fails_at, &cs, &mx, {}, e, &none));
+    CHECK_COND(e == plain);
+    // a cut section: its len past the record, or counts past its len
+    std::vector<std::uint8_t> cut = w;
+    cut[x.lists_at] = 200;
+    CHECK_COND(!rec::parse(cut.data(), cut.size(), x));
+    cut = w;
+    cut[x.lists_at + 1] = 0x2F;
+    CHECK_COND(!rec::parse(cut.data(), cut.size(), x));
+    // a buffer one byte short of the lists: 0, as for any record past its buffer
+    std::vector<std::uint8_t> small(w.size() - 1);
+    CHECK_EQ(rec::write(h, cell_at, fails_at, &cs, &mx, {}, small, &pl), std::size_t(0));
+    std::string out;
+    const auto hex = [&out](const std::uint8_t* p, std::size_t n) {
+        for (std::size_t i = 0; i < n; ++i) { char hx[3]; std::snprintf(hx, sizeof hx, "%02x", p[i]); out += hx; }
+        out += '\n';
+    };
+    hex(w.data(), w.size());   // the record, then the lists alone (a blob's tail)
+    hex(b, pl.size());
+    const char* path = "tests/fixtures/pdspec/tool_v7_lists.hex";
+    if (std::getenv("K2_WRITE_V7_LISTS")) {
+        if (FILE* f = std::fopen(path, "wb")) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); }
+        return;
+    }
+    std::string have;
+    if (FILE* f = std::fopen(path, "rb")) {
+        char buf[512];
+        for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) have.append(buf, n);
+        std::fclose(f);
+    }
+    CHECK_COND(have == out);
+}
+
 int main() {
     inferred_check_never_fails_a_cell();
     round_trip();
@@ -407,5 +494,6 @@ int main() {
     real_run_size();
     unknown_ids();
     limit_table_fixture();
+    probe_lists_section();
     return test_report("test_spec_record");
 }

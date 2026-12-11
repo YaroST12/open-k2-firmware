@@ -979,7 +979,7 @@ public:
     const mi_unlock::Mode* mi_mode(const Step&) const;
     // The deep sweep (ROADMAP "PPS deep sweep"): the finished rows (one per APDO part: a PPS sweep is split at 5 V) and the whole point record
     // (one int16 error per point). The results strip, the card and the remote read it through this view.
-    [[gnu::noinline]] ctsweep::View sweep_view() const { return {{sweep_rows_.data(), n_sweep_rows_}, {sweep_err_.data(), sweep_used_}}; }
+    [[gnu::noinline]] ctsweep::View sweep_view() const { return {{sweep_.rows.data(), n_sweep_rows_}, {sweep_.err.data(), sweep_used_}}; }
     // PD Stress borrows the point buffer for its own record (no second 1.3 KB of .bss). Refused while a test runs; the last test's sweep
     // plot is gone afterwards (the view reads empty), which the caller says out loud. Empty span = refused.
     std::span<int16_t> claim_sweep_record() {
@@ -987,7 +987,12 @@ public:
         n_sweep_rows_ = 0;
         sweep_used_ = 0;
         sweep_first_ = sweep_n_ = sweep_pts_ = 0;
-        return {sweep_err_.data(), sweep_err_.size()};
+        return {sweep_.err.data(), sweep_.err.size()};
+    }
+    // PD Spec borrows the whole store (its record pool and probe state): the record and the rows, refused and emptied as above.
+    std::span<uint8_t> claim_sweep_store() {
+        if (claim_sweep_record().empty()) return {};
+        return {reinterpret_cast<uint8_t*>(&sweep_), sizeof(sweep_)};
     }
     // The sweep row under test, live: its point range, the setpoint in flight and the last recorded point (the Running view).
     WalkLive walk_live() const {
@@ -1150,12 +1155,11 @@ private:
     uint32_t walk_grant_ms_ K2_BSS_INIT(0);   // first walk_step call at the current granted level (0 = none yet)
     [[gnu::noinline]] void walk_step(const Input&, const Step& eff);   // one granted level of the walk: record it, ask for the next or judge the walk
     // The deep-sweep row in flight (is_sweep). The record: one int16 error (measured - setpoint) per point, no heap;
-    // sweep_rows_ holds one RowView per APDO part (ctsweep::part_range), filled when the row closes (sweep_close in finish()).
-    alignas(4) std::array<int16_t, ctsweep::kMaxPoints> sweep_err_;
-    std::array<ctsweep::RowView, ctsweep::kMaxRows> sweep_rows_ K2_BSS_ZERO;
+    // sweep_.rows holds one RowView per APDO part (ctsweep::part_range), filled when the row closes (sweep_close in finish()).
+    ctsweep::Store sweep_ K2_BSS_ZERO;   // .err: the point record; .rows: the finished rows (lent whole: claim_sweep_store)
     uint8_t n_sweep_rows_ K2_BSS_INIT(0);
     uint16_t sweep_used_ K2_BSS_INIT(0);                 // points recorded so far, all sweep rows together
-    uint16_t sweep_first_ K2_BSS_INIT(0), sweep_n_ K2_BSS_INIT(0);   // the row in flight: first slot in sweep_err_, cells spanned so far
+    uint16_t sweep_first_ K2_BSS_INIT(0), sweep_n_ K2_BSS_INIT(0);   // the row in flight: first slot in sweep_.err, cells spanned so far
     uint16_t sweep_mv_ K2_BSS_INIT(0), sweep_lo_ K2_BSS_INIT(0), sweep_hi_ K2_BSS_INIT(0);   // the Request out (a point or a step-back one) / the row's cell range
     // The row's depth plan and the points it measured (the record holds the on-grid ones only). The fold rule runs live over every point
     // (sweep_scan_); a finding is stepped back from once (sweep_ref_; again after the scan withdraws it), the located fold goes into
@@ -1172,7 +1176,7 @@ private:
     bool sweep_settled(const Input&) const;   // the point's early close: steady for kSweepSettleMs since PS_RDY
     [[gnu::noinline]] void sweep_point(const Input&, const Step&);   // one granted point: record it, ask the next or finish the row
     void sweep_untaken(const Input&);   // an SCP point held elsewhere ("set not taken"): counted, the next point
-    void sweep_close(Step&);                // finish(): summarize the row's points into sweep_rows_ (and mark a fold, fold_caution)
+    void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
     size_t cut_index_ = SIZE_MAX;   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on

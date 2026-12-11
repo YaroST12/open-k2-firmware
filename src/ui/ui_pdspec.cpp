@@ -12,6 +12,7 @@
 #include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
+#include "k2/chargertest/sweep.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/stage_meter.hpp"
 #include "k2/drivers/fusb302.hpp"
@@ -315,6 +316,28 @@ void PdSpecSession::on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t re
     K2LOG("[PDSPEC] shape APDO %u c%u: res %d mV, flat %u then %d mV, gain %d e-4, offset %d mV\n", unsigned(pos), unsigned(cls), int(res_mv),
           unsigned(flat), int(jump_mv), int(gain_e4), int(offset_mv));
 }
+// The toggle map (Engine::toggles): one line per window at its APDO's end. The carrier of the map today (ROADMAP "Toggle map").
+void PdSpecSession::on_toggle(const sc::Toggle& t) {
+    K2LOG("[PDSPEC] toggle APDO %u %u-%u mV at %u: %d mV, trend %d, %s, %u of %u looks\n", unsigned(t.pos), unsigned(t.lo_mv), unsigned(t.hi_mv),
+          unsigned(t.at_mv), int(t.size_mv), int(t.trend_mv), sc::toggle_phase_name(t.phase), unsigned(t.seen), unsigned(t.looks));
+}
+// P55's up/down span: the requests whose level on the way down differs from the way up, named by the leg that landed high (down
+// minus up > 0: the down leg).
+void PdSpecSession::on_span(const sc::UdSpan& u) {
+    K2LOG("[PDSPEC] up/down APDO %u %u-%u mV: %s leg %d mV high, %u levels\n", unsigned(u.pos), unsigned(u.lo_mv), unsigned(u.hi_mv),
+          u.worst_mv < 0 ? K2_P("up") : K2_P("down"), std::abs(int(u.worst_mv)), unsigned(u.n));
+}
+void PdSpecSession::on_hit(bool updown, std::uint8_t pos, std::int32_t req_mv, std::int32_t size_mv, bool kept) {
+    const char* full = kept ? "" : K2_P(", list full");
+    if (updown)
+        K2LOG("[PDSPEC] up/down hit APDO %u %d mV: %s leg %d mV high%s\n", unsigned(pos), int(req_mv), size_mv < 0 ? K2_P("up") : K2_P("down"),
+              int(size_mv < 0 ? -size_mv : size_mv), full);
+    else
+        K2LOG("[PDSPEC] toggle hit APDO %u %d mV: %d mV%s\n", unsigned(pos), int(req_mv), int(size_mv), full);
+}
+void PdSpecSession::on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) {
+    K2LOG("[PDSPEC] reset at PDO %u %u mV: resume %u\n", unsigned(pos), unsigned(mv), unsigned(n));
+}
 
 void PdSpecSession::on_caps(sc::CapsEv, pd::CapsFault why, std::uint8_t pos) {
     K2LOG("[PDSPEC] caps refused: %s pdo=%u\n", pd::caps_fault_name(why), unsigned(pos));
@@ -372,7 +395,7 @@ sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_m
     return run_now(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & sc::kOptFull20));
+    const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & (sc::kOptFull20 | sc::kOptPhone)));
     last_start_ = static_cast<std::uint8_t>(r);
     return r;
 }
@@ -771,10 +794,16 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     const sc::Snapshot s = snapshot();
     if (s.inline_link) return sc::StartResult::Inline;
     if (!s.attached || !fusb302::caps().valid) return sc::StartResult::NoCaps;
-    std::span<std::uint8_t> pool;
-    const auto rec = ctx_.ui->charger_test_record();
-    if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
+    std::span<std::uint8_t> pool, probes;
+    // The charger test's deep-sweep store (its point record and rows), lent between runs: the record pool, then the probe state
+    // (the toggle map, the up/down levels, the probe stage's variables and the result matrix). Empty while a test runs.
+    const std::span<std::uint8_t> rec = ctx_.ui->charger_test_record();
+    if (!rec.empty()) pool = rec.first(std::min(rec.size(), sc::kPoolBytes));
+    static_assert(sc::kPoolBytes % alignof(sc::ProbeState) == 0 && sc::kPoolBytes + sc::kProbeBytes <= sizeof(ctsweep::Store),
+                  "the deep-sweep store holds the record pool and the probe state");
+    if (rec.size() >= sc::kPoolBytes + sc::kProbeBytes) probes = rec.subspan(sc::kPoolBytes, sc::kProbeBytes);
     pool_ = pool;
+    probes_ = probes;
     gap_.cancel();
     forget_ = false;
     present_cable(false);
@@ -791,6 +820,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
         K2LOG("[PDSPEC] start refused: %s\n", sc::start_name(r));
         engine_.reset();
         pool_ = {};
+        probes_ = {};
         drop_cable();
     } else {
         run_no_++;
@@ -801,8 +831,9 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
         }
         const sc::Levels& L = engine_->levels();
         // (The move count is the host's to work out from the caps: sc::family_moves; not computed here, for the flash budget.)
-        K2LOG("[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u cap_mv=%u\n", unsigned(engine_->families()),
-              unsigned(L.n_fixed), unsigned(L.n_pps), unsigned(L.n_prog), unsigned(opts & sc::kOptFull20), unsigned(ctx_.cap_mv));
+        K2LOG("[PDSPEC] start families=0x%x fixed=%u pps=%u prog=%u full20=%u phone=%u cap_mv=%u\n", unsigned(engine_->families()),
+              unsigned(L.n_fixed), unsigned(L.n_pps), unsigned(L.n_prog), unsigned(opts & sc::kOptFull20), unsigned((opts & sc::kOptPhone) != 0),
+              unsigned(ctx_.cap_mv));
         // The run owns the link from here: a pd-reread attach it starts on is the run's, and the re-read's release must not fire
         // inside a step.
         fusb302::reread_take_over();
@@ -830,6 +861,7 @@ void PdSpecSession::yield_record() {
     if (engine_ && !engine_->running()) {
         engine_.reset();
         pool_ = {};
+        probes_ = {};
         if (save_ == Save::Pending) save_ = Save::Failed;   // the result went before the store could take it
         else if (save_ == Save::RunPending) { K2LOG("[PDSPEC] run file lost: result gone\n"); save_ = Save::Partial; }
     }
@@ -845,9 +877,10 @@ void PdSpecSession::prov_now(std::span<std::uint8_t, provenance::kBytes> out) co
     provenance::capture(spoofed(), spoof_id, clone, out);
 }
 
-// The record (up to kMaxSpecStore, 1 KB), written by the store straight into its staging buffer: no record-sized frame here.
-// Version 7 (cells by id, the matrix, the provenance: this build and the cable the charger saw; spoof_id: the built-in id + 1, else 0 and
-// the clone; without the matrix when that alone overflows); a run too dense for that keeps the frozen version 6 (no matrix, 51 cells).
+// The record (up to kMaxSpecStore, 1.2 KB), written by the store straight into its staging buffer: no record-sized frame here.
+// Version 7 (cells by id, the probe lists, the matrix, the provenance: this build and the cable the charger saw; spoof_id: the built-in
+// id + 1, else 0 and the clone; without the lists, then the matrix, when they overflow); a run too dense for that keeps the frozen
+// version 6 (no matrix, 51 cells).
 struct WireCtx {
     const pdspec::Engine& eng;
     const specsec::ToolMeta& meta;
@@ -857,6 +890,8 @@ static std::size_t fill_wire(void* ctx, std::span<std::uint8_t> out) {
     const WireCtx& c = *static_cast<const WireCtx*>(ctx);
     if (const std::size_t n = specsec::rec_from_engine(c.eng, specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta, c.prov, out)) return n;
     static_assert(report_card::kMaxSpecStore >= specsec::kToolWireBytes, "the staging buffer holds a version 6 record");
+    // the matrix and the checks past the version 6 cells are not kept: said, not silent
+    K2LOG("[PDSPEC] record past the store's %u B: saved as version 6, no matrix or newer checks\n", unsigned(report_card::kMaxSpecStore));
     auto& w = *reinterpret_cast<specsec::ToolWire*>(out.data());
     return specsec::put_prov(w, specsec::wire_from_aggs(w, c.eng.agg(), specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta), c.prov);
 }
@@ -951,7 +986,8 @@ void PdSpecSession::try_save(std::uint32_t now_ms) {
     if (e == report_card::Err::Ok) card_no_ = seed.card_no;   // the run file goes in the next pass: one flash stall per pass
 }
 
-static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes <= report_card::kMaxRunBytes, "the longest blob fits a run file");
+static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes + sc::kMaxPlBytes <= report_card::kMaxRunBytes,
+              "the longest blob fits a run file");
 
 // The blob as the remote's read serves it, in write_chunks pieces: nothing but the piece on the stack.
 void PdSpecSession::try_save_run(std::uint32_t now_ms) {
@@ -1011,15 +1047,16 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
     const specsec::End end = !cut ? specsec::End::Done : stop == pdspec::Stop::Cancelled ? specsec::End::Cancelled : specsec::End::Fault;
     specsec::ToolMeta m = meta();
     const std::uint8_t why = cut ? static_cast<std::uint8_t>(stop) : std::uint8_t{0};
-    // version 7 (cells by id and the matrix, no provenance) up to the share buffer (a two-part link's 1200 B; the Share view shows one
-    // code when it fits one); without the matrix when that alone overflows; else version 3
+    // version 7 (cells by id, the probe lists and the matrix, no provenance) up to the share buffer (a two-part link's 1200 B; the Share
+    // view shows one code when it fits one); without the lists, then the matrix, when they overflow; else version 3
     if (const std::size_t n = specsec::rec_from_engine(*engine_, end, why, engine_->release_unconfirmed(), m, {}, out)) return n;
-    m.ver = 3;   // the record form with the true fail counts (the card's wire has them too)
-    return qrshare::records::pdspec(m, end, why, engine_->release_unconfirmed(), specsec::kToolCells, engine_cell, &*engine_, out, engine_fails);
+    m.ver = 3;   // the record form with the true fail counts (the card's wire has them too); the probes ride in version 7 only
+    return qrshare::records::pdspec(m, end, why, engine_->release_unconfirmed(), specsec::kToolCellsV5, engine_cell, &*engine_, out, engine_fails);
 }
 
 std::uint16_t PdSpecSession::blob_len() const {
-    return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr, true))
+    return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr, true,
+                                                               engine_->probe_lists().size()))
                      : 0;
 }
 
@@ -1091,6 +1128,8 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     std::array<std::uint8_t, provenance::kBytes> prov;
     prov_now(prov);
     h.prov = prov.data();
+    const sc::ProbeLists pl = e.probe_lists();
+    h.lists = &pl;
     const sc::BlobReader r(h, e.agg(), e.timers(), e.trans(), e.passes(), e.caps_change());
     return r.read(off, out);
 }

@@ -2040,7 +2040,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_ref_ = {};
     sweep_off_ = {};
     const unsigned first = std::min<unsigned>(sweep_first_, ctsweep::kMaxPoints);
-    std::fill_n(sweep_err_.data() + first, std::min(ctsweep::point_count({sweep_lo_, sweep_hi_}), ctsweep::kMaxPoints - first), ctsweep::kHole);
+    std::fill_n(sweep_.err.data() + first, std::min(ctsweep::point_count({sweep_lo_, sweep_hi_}), ctsweep::kMaxPoints - first), ctsweep::kHole);
     stable_ = false;
     walk_steady_.clear();
 }
@@ -2088,7 +2088,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
         return;
     }
     if (const int c = ctsweep::plan_cell(sweep_plan_, mv); c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
-        sweep_err_[sweep_first_ + unsigned(c)] = int16_t(std::clamp(level - int(mv), -32767, 32767));
+        sweep_.err[sweep_first_ + unsigned(c)] = int16_t(std::clamp(level - int(mv), -32767, 32767));
         sweep_n_ = uint16_t(std::max<unsigned>(sweep_n_, unsigned(c) + 1u));
     } else if (c < 0) {
         ctsweep::Summary pt;
@@ -2142,7 +2142,7 @@ void Runner::sweep_untaken(const Input& in) {
 void Runner::sweep_close(Step& s) {
     const unsigned first = std::min<unsigned>(sweep_first_, ctsweep::kMaxPoints);
     const unsigned n = std::min<unsigned>(sweep_n_, ctsweep::kMaxPoints - first);
-    auto sum = ctsweep::summarize({sweep_err_.data() + first, n}, sweep_lo_);
+    auto sum = ctsweep::summarize({sweep_.err.data() + first, n}, sweep_lo_);
     ctsweep::merge_extrema(sum, sweep_off_);
     sum.untaken = sweep_untaken_;
     sum.dip_mv = sweep_off_.dip_mv; sum.dip_at_mv = sweep_off_.dip_at_mv;
@@ -2152,8 +2152,8 @@ void Runner::sweep_close(Step& s) {
             sum.fold_mv = l.bad_level_mv;
             uint16_t te = sweep_off_.track_err_mv;
             for (unsigned j = 0; j < n && sweep_lo_ + j * ctsweep::kStepMv < l.bad_mv; ++j)
-                if (sweep_err_[first + j] != ctsweep::kHole) {
-                    const int e = sweep_err_[first + j];
+                if (sweep_.err[first + j] != ctsweep::kHole) {
+                    const int e = sweep_.err[first + j];
                     te = std::max<uint16_t>(te, uint16_t(e < 0 ? -e : e));
                 }
             sum.track_err_mv = te;
@@ -2169,12 +2169,12 @@ void Runner::sweep_close(Step& s) {
         }
     }
     sweep_used_ = std::max(sweep_used_, uint16_t(std::min<unsigned>(sweep_first_ + n, ctsweep::kMaxPoints)));
-    for (auto& r : std::span(sweep_rows_.data(), n_sweep_rows_))
+    for (auto& r : std::span(sweep_.rows.data(), n_sweep_rows_))
         if (r.alg == uint8_t(s.algorithm) && r.pos == s.pos && (r.lo_mv < ctsweep::kSplitMv) == (sweep_lo_ < ctsweep::kSplitMv)) {
             r.n = uint16_t(n); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_; r.sum = sum; return;   // a re-run of the same part
         }
-    if (n_sweep_rows_ < sweep_rows_.size()) {
-        auto& r = sweep_rows_[n_sweep_rows_++];
+    if (n_sweep_rows_ < sweep_.rows.size()) {
+        auto& r = sweep_.rows[n_sweep_rows_++];
         r.pos = s.pos; r.alg = uint8_t(s.algorithm); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_;
         r.first = sweep_first_; r.n = uint16_t(n); r.sum = sum;
     }

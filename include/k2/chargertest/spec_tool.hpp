@@ -19,7 +19,7 @@ namespace k2::specsec {
 // The groups of the Results page, in the order they are listed (the Results labels of the lab: Caps / Fixed / PPS / AVS / Timeout / Reset,
 // then the EPR AVS walk, which came with the 1.4 record: the first 41 cells keep the old record's order, the new ones follow; then the
 // stable checks of the version 5 record, after the 48 cells of the 1.4 one).
-enum class ToolGroup : std::uint8_t { Caps, Fixed, Pps, Avs, Timeout, Reset, EprAvs, Stable, Analysis, Count };
+enum class ToolGroup : std::uint8_t { Caps, Fixed, Pps, Avs, Timeout, Reset, EprAvs, Stable, Analysis, Probes, Count };
 inline constexpr std::size_t kToolGroups = static_cast<std::size_t>(ToolGroup::Count);
 
 inline constexpr std::array kToolOrder{
@@ -42,10 +42,12 @@ inline constexpr std::array kToolOrder{
     // Analysis: gain, step, range and PS_RDY early over the levels a pass measured (version 7 only).
     C::PpsGain, C::AvsGain, C::EAvsGain, C::PpsStep, C::AvsStep, C::EAvsStep, C::PpsRange, C::AvsRange, C::EAvsRange,
     C::PpsRdyEarly, C::AvsRdyEarly, C::EAvsRdyEarly,
+    // Probes: toggles, backlash, entry and handoff (the version 7 record only).
+    C::PpsToggle, C::AvsToggle, C::EAvsToggle, C::PpsBacklash, C::AvsBacklash, C::EAvsBacklash, C::ApdoEntry, C::ApdoHandoff,
 };
 inline constexpr std::size_t kToolCells = kToolOrder.size();
 static_assert(kToolCells == sc::kChecks, "the tool judges every check");
-inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3, 12};
+inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3, 12, 8};
 // The cells of the old record (before the EPR AVS walk): the first ones of kToolOrder.
 inline constexpr std::size_t kToolCellsV1 = pdspec::kChecksV41;
 static_assert(kToolOrder[kToolCellsV1 - 1] == C::ReattachCaps && kToolOrder[kToolCellsV1] == C::EAvsMonotonic, "the old cells come first");
@@ -81,6 +83,7 @@ inline constexpr const char* tool_group_name(ToolGroup g) {
         case ToolGroup::EprAvs: return K2_P("EPR AVS");
         case ToolGroup::Stable: return K2_P("Stable");
         case ToolGroup::Analysis: return K2_P("Analysis");
+        case ToolGroup::Probes: return K2_P("Probes");
         case ToolGroup::Count: break;
     }
     return "?";
@@ -175,8 +178,9 @@ inline constexpr std::size_t kToolProv = 30;
 inline constexpr std::size_t kToolWireBytes = kToolWireV5 + 2 * kToolExtMax + kToolProv;
 static_assert(kToolWireBytes == 688, "the frozen bound of the stored section");
 // A version 7 record's bound on the card (report_card_store.hpp kMaxSpecStore): written straight into the store's staging buffer
-// (report_card::hw::put_spec_fill), so it is no stack frame. A dense run with the pass-shape checks is ~780 B, ~900 B with ~8 more.
-inline constexpr std::size_t kToolRecBytes = 1024;
+// (report_card::hw::put_spec_fill), so it is no stack frame. The densest run with the pass-shape checks and the probes (71) is ~1.1 KB:
+// the bound is the two-part link's record (qrshare_link.hpp kMaxPartsRecord), so whatever a card keeps a link carries.
+inline constexpr std::size_t kToolRecBytes = 1200;
 inline constexpr std::uint8_t kToolVer = 5;
 using ToolWire = std::array<std::uint8_t, kToolWireBytes>;
 // Where cell i sits (version 5 and 6 for the cells past kToolCellsV4).
@@ -233,8 +237,8 @@ constexpr std::size_t wire_from_aggs(ToolWire& w, const std::array<sc::Agg, sc::
     return put_trailer(w, m, static_cast<std::uint8_t>(notes > 255 ? 255 : notes), fails);
 }
 // The version 7 record (spec_record.hpp) straight from the engine: its aggregates (the true fail counts), the matrix and, when prov holds
-// kToolProv bytes, the run's provenance. A run too long for out with its matrix is written without it. The length, 0 when it does not
-// fit out even so.
+// kToolProv bytes, the run's provenance, and the probe lists. A run too long for out drops the lists, then the matrix (the run file's
+// blob keeps the lists either way). The length, 0 when it does not fit out even so.
 inline std::size_t rec_from_engine(const sc::Engine& eng, End e, std::uint8_t why, bool unconfirmed, const ToolMeta& m,
                                    std::span<const std::uint8_t> prov, std::span<std::uint8_t> out) {
     unsigned notes = 0;
@@ -250,6 +254,8 @@ inline std::size_t rec_from_engine(const sc::Engine& eng, End e, std::uint8_t wh
         return cell_of(sc::Check(id), static_cast<const sc::Engine*>(ctx)->agg(sc::Check(id)));
     };
     const auto fails = [](const void* ctx, std::size_t id) { return static_cast<const sc::Engine*>(ctx)->agg(sc::Check(id)).fails; };
+    const sc::ProbeLists pl = eng.probe_lists();
+    if (const std::size_t n = rec::write(h, cell, fails, &eng, &eng.matrix(), prov, out, &pl)) return n;
     if (const std::size_t n = rec::write(h, cell, fails, &eng, &eng.matrix(), prov, out)) return n;
     return rec::write(h, cell, fails, &eng, nullptr, prov, out);
 }

@@ -21,8 +21,8 @@ void order_covers_every_check_once() {
     for (int n : seen) CHECK_EQ(n, 1);
     // The Deep section's checks stay a subset (its wire is untouched).
     for (C c : specsec::kOrder) CHECK_COND(specsec::tool_index(c) < specsec::kToolCells);
-    CHECK_EQ(int(specsec::kToolCells), 63);
-    CHECK_EQ(int(specsec::kToolCellsV5), 51);   // versions 5 / 6 stop there: the pass-shape cells are version 7 only
+    CHECK_EQ(int(specsec::kToolCells), int(sc::kChecks));
+    CHECK_EQ(int(specsec::kToolCellsV5), 51);
     CHECK_EQ(int(specsec::kToolCellsV4), 48);
     CHECK_EQ(int(specsec::kToolCellsV1), 41);
 }

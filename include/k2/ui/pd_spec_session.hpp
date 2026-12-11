@@ -152,6 +152,7 @@ public:
 private:
     // pdspec::Env
     std::span<std::uint8_t> record_pool() override { return pool_; }
+    std::span<std::uint8_t> probe_pool() override { return probes_; }
     pdspec::Snapshot snapshot() override;
     const pd::SourceCaps& caps() override;
     std::uint32_t cap_mv() override { return ctx_.cap_mv; }
@@ -186,6 +187,10 @@ private:
     void on_hold(std::uint8_t pos, std::uint16_t mv, std::int32_t spread_mv, std::uint32_t ms) override;
     void on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t res_mv, std::uint16_t flat, std::int32_t jump_mv, std::int32_t gain_e4,
                   std::int32_t offset_mv) override;
+    void on_toggle(const pdspec::Toggle& t) override;
+    void on_span(const pdspec::UdSpan& u) override;
+    void on_hit(bool updown, std::uint8_t pos, std::int32_t req_mv, std::int32_t size_mv, bool kept) override;
+    void on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) override;
     void on_caps(pdspec::CapsEv ev, pd::CapsFault why, std::uint8_t pos) override;
     void on_settle(std::uint8_t lists, std::uint16_t ms) override;
     void on_finish(pdspec::Stop why) override;
@@ -237,6 +242,7 @@ private:
 
     UiContext& ctx_;
     std::span<std::uint8_t> pool_ K2_BSS_ZERO;     // borrowed from ChargerTestSession
+    std::span<std::uint8_t> probes_ K2_BSS_ZERO;   // its bytes past the record pool (pdspec::ProbeState)
     std::optional<pdspec::Engine> engine_;
     bool captured_ K2_BSS_INIT(false);              // the capture is ours (armed by capture_start, not yet stopped)
     bool rd_away_ K2_BSS_INIT(false);               // the detach gap is open (rd_off(true) without the matching rd_off(false))

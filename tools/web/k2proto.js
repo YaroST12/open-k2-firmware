@@ -2437,7 +2437,7 @@ var K2Proto = (function () {
   // The step of programmable classes 0..2 per kind (plan.hpp pps[3] / avs[3]); class 3 is the slams.
   var PDSPEC_STEPS = { pps: [20, 100, 500], avs: [100, 500, 1000] };
   var PDSPEC_PS_BITS = [[1, "Not_Supported"], [2, "no answer"], [4, "voltage"], [8, "current"], [16, "OMF"], [32, "flags"]];   // pdspec::kPs*
-  var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20 (bit 2 is retired, never reused)
+  var PDSPEC_FAMILY_MASK = 0x9FFF, PDSPEC_FLAG_FULL20 = 1 << 1, PDSPEC_FLAG_PHONE = 1 << 3;   // remote_proto.hpp kPdSpecFamilyMask, kPdSpecFlagFull20, kPdSpecFlagPhone (bit 2 is retired, never reused)
   // @generated pdspec-checks begin
   // From include/k2/pdspec/result.hpp kDefs (make web-sync): name, label, kind, unit, weight, key, matrix columns, inferred; the
   // index is the wire id (PSC1 blobs carry the first 21). fam = the key's family letter; cols = kCol* bits (0 = a run check).
@@ -2504,14 +2504,22 @@ var K2Proto = (function () {
     ["eavs_range", "EAVS range", "min", "mv", 3, "E45", 8],
     ["pps_rdy_early", "PPS rdy early", "max", "mv", 3, "P65", 2],
     ["avs_rdy_early", "AVS rdy early", "max", "mv", 3, "A65", 4],
-    ["eavs_rdy_early", "EAVS early", "max", "mv", 3, "E65", 8]
+    ["eavs_rdy_early", "EAVS early", "max", "mv", 3, "E65", 8],
+    ["pps_toggle", "PPS toggle", "max", "mv", 3, "P25", 2],
+    ["avs_toggle", "AVS toggle", "max", "mv", 3, "A25", 4],
+    ["eavs_toggle", "EAVS toggle", "max", "mv", 3, "E25", 8],
+    ["pps_backlash", "PPS backlash", "max", "mv", 3, "P55", 2],
+    ["avs_backlash", "AVS backlash", "max", "mv", 3, "A55", 4],
+    ["eavs_backlash", "EAVS backlash", "max", "mv", 3, "E55", 8],
+    ["apdo_entry", "APDO entry", "max", "count", 3, "T60", 6],
+    ["apdo_handoff", "APDO handoff", "max", "count", 3, "T70", 6]
   ].map(function (r, i) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], ref: r[5], fam: r[5][0], cols: r[6], id: i, inferred: !!r[7] }; });
   var PDSPEC_KEY_FAMILIES = "CTFPAERKX";   // result.hpp kKeyFamilies: the display order of the families
   var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"};
-  var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_gain", "pps_stable", "pps_monotonic", "pps_step", "pps_track", "pps_range", "pps_band", "pps_ps_rdy", "pps_rdy_early", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_gain", "avs_stable", "avs_monotonic", "avs_step", "avs_track", "avs_range", "avs_band", "avs_ps_rdy", "avs_rdy_early", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_gain", "eavs_stable", "eavs_monotonic", "eavs_step", "eavs_track", "eavs_range", "eavs_band", "eavs_ps_rdy", "eavs_rdy_early", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
+  var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "apdo_entry", "apdo_handoff", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_gain", "pps_stable", "pps_toggle", "pps_monotonic", "pps_step", "pps_track", "pps_range", "pps_band", "pps_backlash", "pps_ps_rdy", "pps_rdy_early", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_gain", "avs_stable", "avs_toggle", "avs_monotonic", "avs_step", "avs_track", "avs_range", "avs_band", "avs_backlash", "avs_ps_rdy", "avs_rdy_early", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_gain", "eavs_stable", "eavs_toggle", "eavs_monotonic", "eavs_step", "eavs_track", "eavs_range", "eavs_band", "eavs_backlash", "eavs_ps_rdy", "eavs_rdy_early", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
   // From tools/pdspec_limits.tsv (spec_record.hpp kCommonLimits): the limits a version 7 record names by index (k = 1..3),
   // [lo, hi] in the cell's units.
-  var PDSPEC_LIMITS = {"accept_time": [[0, 170]], "avs_band": [[0, 500], [0, 3250]], "avs_gain": [[-200, 200]], "avs_monotonic": [[-1, 0]], "avs_ps_rdy": [[0, 520], [0, 3270]], "avs_stable": [[0, 25]], "avs_step": [[50, 150], [400, 600], [900, 1100]], "avs_track": [[0, 15]], "avs_transient": [[0, 50]], "detach_safe0v": [[0, 670]], "eavs_band": [[0, 500], [0, 7600]], "eavs_gain": [[-200, 200]], "eavs_monotonic": [[-1, 0]], "eavs_ps_rdy": [[0, 520], [0, 7620]], "eavs_stable": [[0, 25]], "eavs_step": [[50, 150], [400, 600], [900, 1100]], "eavs_track": [[0, 15]], "eavs_transient": [[0, 50]], "epr_keepalive": [[750, 1000]], "fall_time": [[0, 3100], [0, 7350]], "hr_caps": [[0, 250]], "hr_recover": [[660, 1000], [1085, 1425]], "hr_safe0v": [[0, 685]], "hr_turn_on": [[0, 275]], "pps_band": [[0, 250], [0, 2750]], "pps_gain": [[-200, 200]], "pps_keepalive": [[12000, 15000]], "pps_monotonic": [[-1, 0]], "pps_ps_rdy": [[0, 270], [0, 2770]], "pps_settle": [[0, 250]], "pps_stable": [[0, 5]], "pps_status_time": [[0, 170]], "pps_step": [[-8, 40], [50, 150], [450, 550]], "pps_track": [[0, 7], [0, 15]], "pps_transient": [[0, 1500]], "ps_rdy_time": [[0, 3250], [0, 7600]], "reattach": [[0, 750], [0, 1175]], "reattach_caps": [[0, 250]], "rise_time": [[0, 3100], [0, 7350]], "src_start": [[250, 0]]};
+  var PDSPEC_LIMITS = {"accept_time": [[0, 170]], "avs_backlash": [[0, 20]], "avs_band": [[0, 500], [0, 3250]], "avs_gain": [[-200, 200]], "avs_monotonic": [[-1, 0]], "avs_ps_rdy": [[0, 520], [0, 3270]], "avs_stable": [[0, 25]], "avs_step": [[50, 150], [400, 600], [900, 1100]], "avs_toggle": [[0, 3]], "avs_track": [[0, 15]], "avs_transient": [[0, 50]], "detach_safe0v": [[0, 670]], "eavs_backlash": [[0, 20]], "eavs_band": [[0, 500], [0, 7600]], "eavs_gain": [[-200, 200]], "eavs_monotonic": [[-1, 0]], "eavs_ps_rdy": [[0, 520], [0, 7620]], "eavs_stable": [[0, 25]], "eavs_step": [[50, 150], [400, 600], [900, 1100]], "eavs_toggle": [[0, 3]], "eavs_track": [[0, 15]], "eavs_transient": [[0, 50]], "epr_keepalive": [[750, 1000]], "fall_time": [[0, 3100], [0, 7350]], "hr_caps": [[0, 250]], "hr_recover": [[660, 1000], [1085, 1425]], "hr_safe0v": [[0, 685]], "hr_turn_on": [[0, 275]], "pps_backlash": [[0, 4]], "pps_band": [[0, 250], [0, 2750]], "pps_gain": [[-200, 200]], "pps_keepalive": [[12000, 15000]], "pps_monotonic": [[-1, 0]], "pps_ps_rdy": [[0, 270], [0, 2770]], "pps_settle": [[0, 250]], "pps_stable": [[0, 5]], "pps_status_time": [[0, 170]], "pps_step": [[-8, 40], [50, 150], [450, 550]], "pps_toggle": [[0, 3]], "pps_track": [[0, 7], [0, 15]], "pps_transient": [[0, 1500]], "ps_rdy_time": [[0, 3250], [0, 7600]], "reattach": [[0, 750], [0, 1175]], "reattach_caps": [[0, 250]], "rise_time": [[0, 3100], [0, 7350]], "src_start": [[250, 0]]};
   // @generated pdspec-checks end
   var PDSPEC_PSC1_CHECKS = 21, PDSPEC_PASS_AVS = 0x80, PDSPEC_HEADER = 16, PDSPEC_HEADER3 = 24;
   // pdspec kFam*: the family mask bits in order [bit, short name, label]; a mask without bit 15 is an old u8 unit mask (kFamPps carried AVS).
@@ -2523,8 +2531,8 @@ var K2Proto = (function () {
   // @generated pdspec-tool begin
   // From include/k2/chargertest/spec_tool.hpp (make web-sync): the PD Spec tool's cells (kToolOrder / kToolGroupSize), the order of
   // the v1-v6 tool record and the QR records 1-3; the group names are tools/pdspec_blob.py HOST_GROUPS.
-  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels", "Pass analysis"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7, 3, 12];
-  var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy", "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "avs_track", "pps_keepalive", "epr_keepalive", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track", "pps_stable", "avs_stable", "eavs_stable", "pps_gain", "avs_gain", "eavs_gain", "pps_step", "avs_step", "eavs_step", "pps_range", "avs_range", "eavs_range", "pps_rdy_early", "avs_rdy_early", "eavs_rdy_early"];
+  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels", "Pass analysis", "Probes"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7, 3, 12, 8];
+  var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy", "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "avs_track", "pps_keepalive", "epr_keepalive", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track", "pps_stable", "avs_stable", "eavs_stable", "pps_gain", "avs_gain", "eavs_gain", "pps_step", "avs_step", "eavs_step", "pps_range", "avs_range", "eavs_range", "pps_rdy_early", "avs_rdy_early", "eavs_rdy_early", "pps_toggle", "avs_toggle", "eavs_toggle", "pps_backlash", "avs_backlash", "eavs_backlash", "apdo_entry", "apdo_handoff"];
   // @generated pdspec-tool end
   function pdSpecFamText(mask) {
     if (!(mask & PDSPEC_FAM_NEW)) mask |= 0x1F00 | PDSPEC_FAM_NEW | (mask & 2 ? 0xC0 : 0);
@@ -2993,6 +3001,26 @@ var K2Proto = (function () {
   // The blob (tools/pdspec_blob.py is the reference): magic "PSC1" .. "PSC3", a 16 byte header (PSC3: 24, with the families, cable, revision and notes), one 20 byte aggregate per check, 32 bytes
   // of timers, 20 bytes per transition, then 14 per PPS point (PSC1: 21 checks) or 28 per programmable pass (PSC2: header byte 13 is the
   // check count, 14 the caps note, 15 the options, bit 0 = the 20 mV class swept the whole window).
+  // The probe lists (toggle.hpp ProbeLists: the record's lists section, the blob's tail after the provenance) at b[o]: [the lists, the
+  // offset past them]. toggles: the toggle map's windows; updown: P55's up/down spans; *_more: past the caps (4 an APDO, 8 a run).
+  var PDSPEC_TOGGLE_PHASES = ["not revisited", "toggling", "stuck high", "stuck low", "quiet"];
+  function decodePdSpecLists(b, o) {
+    if (o >= b.length || o + 1 + b[o] > b.length || b[o] < 3) throw new FrameError("PD Spec probe lists are cut short");
+    var end = o + 1 + b[o], nt = b[o + 1] & 15, ns = b[o + 1] >> 4;
+    if (3 + 11 * nt + 7 * ns > b[o]) throw new FrameError("PD Spec probe lists are cut short");
+    var i8 = function (x) { return x > 127 ? x - 256 : x; };
+    var out = { toggles: [], toggles_more: b[o + 2], updown: [], updown_more: b[o + 3] }, p = o + 4;
+    for (var i = 0; i < nt; i++, p += 11) {
+      var lo = b[p + 2] | b[p + 3] << 8, ph = b[p] >> 4 & 7;
+      out.toggles.push({ apdo: b[p] & 15, avs: !!(b[p + 1] & 8), lo_mv: lo, hi_mv: b[p + 4] | b[p + 5] << 8, at_mv: b[p + 6] | b[p + 7] << 8,
+                         size_mv: 10 * b[p + 8], trend_mv: 10 * i8(b[p + 9]), phase: ph < PDSPEC_TOGGLE_PHASES.length ? PDSPEC_TOGGLE_PHASES[ph] : ph,
+                         fine: !!(b[p + 1] & 1), zoomed: !!(b[p + 1] & 2), revisited: !!(b[p + 1] & 4), looks: b[p + 10] & 15, seen: b[p + 10] >> 4 });
+    }
+    for (var j = 0; j < ns; j++, p += 7)
+      out.updown.push({ apdo: b[p] & 15, avs: !!(b[p] & 16), lo_mv: b[p + 1] | b[p + 2] << 8, hi_mv: b[p + 3] | b[p + 4] << 8,
+                        worst_mv: 10 * i8(b[p + 5]), n: b[p + 6] });
+    return [out, end];
+  }
   function decodePdSpecBlob(b) {
     if (b.length < 16 || b[0] !== 0x50 || b[1] !== 0x53 || b[2] !== 0x43 || b[3] < 0x31 || b[3] > 0x33) {
       throw new FrameError("not a PD Spec Check blob (magic PSC1 / PSC2 / PSC3)");
@@ -3060,6 +3088,10 @@ var K2Proto = (function () {
     var end = o + (caps_change ? 68 : 0), fp = version >= 3 && b.length >= end + 4 ? rd32(b, end) : null;
     // The provenance tail (pdspec::kProvBytes, 1.4.2 on): the build and the cable the charger saw, after the fingerprint.
     var prov = version >= 3 && b.length >= end + 34 ? decodeProv(b.slice(end + 4, end + 34)) : null;
+    // The probe lists tail (pdspec::ProbeLists, 1.4.3 on): the toggle map and the up/down spans, after the provenance. Found by the
+    // length like the tails before it: bytes there that are not a whole list read as none, as an older reader takes them.
+    var lists = null;
+    if (version >= 3 && b.length > end + 34) try { lists = decodePdSpecLists(b, end + 34)[0]; } catch (e) { if (!(e instanceof FrameError)) throw e; }
     var score = u16(b, 8), claim = null;
     if (version >= 2) {   // the word checks at today's rule tables (pdSpecRejudge); the score follows their penalties
       var words = function () { return checks.reduce(function (s, c) { return s + (pdSpecWordCheck(c.key) ? c.penalty : 0); }, 0); };
@@ -3069,10 +3101,13 @@ var K2Proto = (function () {
     }
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0 };
     checks.forEach(function (c) { if (c.verdict in tally) tally[c.verdict]++; });
-    return { version: version, caps_change: caps_change, fp: fp, fw: prov ? prov.fw : null, cable_seen: prov ? prov.cable_seen : null, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: score,
+    var res = { version: version, caps_change: caps_change, fp: fp, fw: prov ? prov.fw : null, cable_seen: prov ? prov.cable_seen : null, state: pdSpecName(PDSPEC_STATES, b[4]), stop_code: b[5], stop: pdSpecName(PDSPEC_STOPS, b[5]), score: score,
              elapsed_s: u16(b, 10), release_unconfirmed: !!(b[12] & 1), caps_note: version === 1 ? null : pdSpecName(PDSPEC_CAPS_NOTES, b[14]),
              full20: version !== 1 && !!(b[15] & 1), tally: tally, claim: pdSpecClaimSum(checks, claim), checks: checks, timers: timers, transitions: transitions, pps: pps, passes: passes,
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };
+    if (version !== 1 && (b[15] & 4)) res.phone = true;   // the phone preset (pdspec::kOptPhone): only when set, as the lists
+    if (lists) res.probe_lists = lists;
+    return res;
   }
   // The PD Spec QR record (type PDS, the compact ToolResult of qrshare_records.hpp pdspec(); tools/pdspec_blob.py decode_tool_record is the
   // reference): header ver, end | unconfirmed << 7, why, families u16, cable id, ma/50, mv/1000, revision, notes, cells; per cell code
@@ -3135,12 +3170,12 @@ var K2Proto = (function () {
       }
       return c;
     };
-    var raw = {}, matrix = null, seq = 0;
+    var raw = {}, matrix = null, seq = 0, lists = null;
     if (ver === 7) {
       if (b.length < 14) cut();
       var flags = b[10], nid = b[13];
       seq = u16(b, 11);
-      if (flags & ~3) throw new FrameError("PD Spec record has unknown flags");
+      if (flags & ~7) throw new FrameError("PD Spec record has unknown flags");
       at = 14;
       if (at + nid + 3 > b.length) cut();
       var present = [];
@@ -3159,6 +3194,10 @@ var K2Proto = (function () {
         var v = c[0] & 7;
         if ((v === 1 || v === 2 || v === 4) && d.cols) rows.push(d);
       });
+      if (flags & 4) {   // the probe lists, after the cells
+        var pl = decodePdSpecLists(b, at);
+        lists = pl[0]; at = pl[1];
+      }
       if (flags & 2) {
         var bit = 0, mrows = {};
         rows.forEach(function (d) {
@@ -3202,6 +3241,7 @@ var K2Proto = (function () {
                 endName === "refused" ? pdSpecName(PDSPEC_STARTS, why) : null, unconfirmed: !!(endb & 0x80), tally: tally, checks: checks,
                 meta: meta, groups: pdSpecGroups(checks), caps_families: pdSpecCapsFamilies(checks, meta, claim), claim: pdSpecClaimSum(checks, claim) };
     if (matrix) out.matrix = matrix;
+    if (lists) out.probe_lists = lists;
     if (ver === 7) out.seq = seq;
     return out;
   }
@@ -3308,17 +3348,17 @@ var K2Proto = (function () {
   };
   K2Remote.prototype.pdSpecStatus = async function () { return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, [0])).payload); };
   // Steps the charger through its levels, Hard Resets it and detaches it (no load, inside the PD rules): it needs `confirm`. full20 sweeps
-  // the PPS 20 mV class over the whole APDO window (else three 10-step windows). A charger whose list differs from its
+  // the PPS 20 mV class over the whole APDO window (else the fine zones), phone adds 6.6-11 V and 13.6-21 V. A charger whose list differs from its
   // card's last run holds the START (the status state reads "listwarn" until it is stopped); a second START goes past it.
   // families: a unit mask (0x3F at most, bit 15 clear: every caps family runs) or the family mask with bit 15 (0x9FFF = all); cable: the pick
   // byte (0 = EPR, 1 off, 2 3 A, 3 5 A, 4 EPR, 16 + n vendor n, 64 + n saved n), which with a wide mask uses the five byte form.
-  K2Remote.prototype.pdSpecStart = async function (families, confirm, full20, cable) {
+  K2Remote.prototype.pdSpecStart = async function (families, confirm, full20, cable, phone) {
     if (!confirm) throw new RangeError("a PD Spec Check steps the charger through its levels, Hard Resets it and detaches it: confirm needed");
     families = families || 0;
     cable = cable || 0;
     if (families & ~PDSPEC_FAMILY_MASK) throw new RangeError("families: a bit per family, 0x9FFF at most");
     if (cable < 0 || cable > 255) throw new RangeError("cable: a pick byte");
-    var fl = 1 | (full20 ? PDSPEC_FLAG_FULL20 : 0);
+    var fl = 1 | (full20 ? PDSPEC_FLAG_FULL20 : 0) | (phone ? PDSPEC_FLAG_PHONE : 0);
     var req = families < 0x100 && !cable ? [1, families, fl] : [1, families & 255, fl, families >> 8, cable];
     return decodePdSpecStatus((await this.link.call(CMD.PD_SPEC, req)).payload);
   };
@@ -4119,7 +4159,7 @@ var K2Proto = (function () {
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
-    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
+    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecLists: decodePdSpecLists, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,

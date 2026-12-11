@@ -88,6 +88,8 @@ var K2Report = (function () {
     T30: "VBUS still for 25 ms after the Accept",
     T40: "Up-step inside +-5 % within 310 ms (SPR)",
     T50: "Down-step inside +-5 % within 310 / 735 ms",
+    T60: "5 V straight to an APDO: Accept, PS_RDY, level",
+    T70: "APDO to APDO, no 5 V between: Accept, PS_RDY",
     F10: "Settled fixed level inside nominal +-5 %",
     F20: "Peak or dip inside +-5 % plus 0.5 V",
     F30: "Going up: PS_RDY over the new level - 5 %",
@@ -98,9 +100,11 @@ var K2Report = (function () {
     P45: "Up pass reaches the top less one step",
     P65: "PS_RDY with VBUS within 5 % of its level",
     P20: "Each PPS level holds still: spread 50 mV at most",
+    P25: "No level 30 mV off its neighbours (inferred)",
     P30: "Each PPS move goes the way asked (8 mV slack)",
     P40: "Level keeps up: no fold, no track break",
     P50: "In band 25 ms (small step), 275 ms (large)",
+    P55: "Same request from above and below: 40 mV apart",
     P60: "PS_RDY within the band limit + 2 ms",
     P70: "20 mV steps settle in 25 ms (below meter LSB)",
     P80: "Peak or dip inside +-5 % plus 100 mV",
@@ -111,9 +115,11 @@ var K2Report = (function () {
     A45: "Up pass reaches the top less one step",
     A65: "PS_RDY with VBUS within 5 % of its level",
     A20: "Each AVS level holds still: spread 250 mV at most",
+    A25: "No level 30 mV off its neighbours (inferred)",
     A30: "Each AVS move goes the way asked (8 mV slack)",
     A40: "Level keeps up: no fold, no track break",
     A50: "In band 50 ms (small step), 325 ms (large)",
+    A55: "Same request from above and below: 200 mV apart",
     A60: "PS_RDY within the band limit + 2 ms",
     A80: "Peak or dip inside +-5 % plus 500 mV",
     A90: "Once in band, out for 5 ms at most",
@@ -123,9 +129,11 @@ var K2Report = (function () {
     E45: "Up pass reaches the top less one step",
     E65: "PS_RDY with VBUS within 5 % of its level",
     E20: "Each EPR AVS level holds still: 250 mV spread max",
+    E25: "No level 30 mV off its neighbours (inferred)",
     E30: "Each EPR AVS move goes the way asked",
     E40: "Level keeps up: no fold, no track break",
     E50: "EPR AVS in band within its limit",
+    E55: "Same request from above and below: 200 mV apart",
     E60: "PS_RDY within the band limit + 2 ms",
     E80: "Peak or dip inside +-5 % plus 500 mV",
     E90: "Once in band, out for 5 ms at most",
@@ -201,6 +209,21 @@ var K2Report = (function () {
     var cls = "r-mxc r-mx-" + cell + (foc ? " r-mx-foc" : "") + (extra ? " " + extra.cls : "");
     return '<div class="' + cls + '" data-mx="' + esc(key + ":" + col) + '" tabindex="0" title="' + esc(P().pdSpecRef(key) + " " + (col < 0 ? "run" : "PDO " + (col + 1)) + ": " + (cell === "na" ? "n/a" : cell) + (extra ? extra.title : "")) +
       '">' + esc(MX_MARK[cell] || "") + "</div>";
+  }
+  // ---- the probe lists (d.probe_lists: the toggle map's windows and P55's up/down spans, each capped with a count past the caps) ----
+  function probeListsHtml(pl) {
+    var v = function (mv) { return (mv / 1000).toFixed(2); }, rows = [];
+    pl.toggles.forEach(function (x) {
+      rows.push(["APDO " + x.apdo + " " + v(x.lo_mv) + "-" + v(x.hi_mv) + " V",
+                 esc(x.phase + ", " + x.size_mv + " mV at " + v(x.at_mv) + " V, off in " + x.seen + " of " + x.looks + " looks")]);
+    });
+    if (pl.toggles_more) rows.push(["Toggles", esc("+" + pl.toggles_more + " more")]);
+    pl.updown.forEach(function (x) {
+      rows.push(["APDO " + x.apdo + " " + v(x.lo_mv) + "-" + v(x.hi_mv) + " V",
+                 esc((x.worst_mv < 0 ? "up" : "down") + " leg " + Math.abs(x.worst_mv) + " mV high, " + units(x.n, "level"))]);
+    });
+    if (pl.updown_more) rows.push(["Up/down", esc("+" + pl.updown_more + " more")]);
+    return sec("Toggles and up/down", units(pl.toggles.length + pl.toggles_more, "toggle") + ", " + units(pl.updown.length + pl.updown_more, "span"), kv(rows));
   }
   // The matrix at the top of a run: rows by key, a column per PDO the list offered plus the run column; a cell opens its check.
   // cmp: the other run's decode (compare): a cell that differs is marked, its title says what it was.
@@ -350,6 +373,7 @@ var K2Report = (function () {
     out += g2(n, left, facts);
     if (d.caps_change) out += capsChange(d.caps_change, n);
     if (d.matrix) out += matrixHtml(d, n, focus, o.focusCol).html;
+    if (d.probe_lists) out += probeListsHtml(d.probe_lists);
     groups.forEach(function (gr) {
       out += sec(gr.g, gSum(gr.cs), ckHead(n) + gr.cs.map(function (c) {
         var open = c.key === focus ? (d.matrix && o.focusCol !== undefined ? mxOpen(d, c, o.focusCol) : "") + ckOpen(c, n, qr ? undefined : o.curve) : undefined;

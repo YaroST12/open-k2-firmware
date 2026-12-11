@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Yaraslau Furman
 """PD Spec Check host script: start a run on the attached charger, wait for it, save the result and a report (docs/PD_SPEC_CHECK.md).
 
-    python3 tools/pd_spec.py run --charger baseus-100w-bank --confirm [--families fixed,pps,caps] [--cable off|3a|5a|epr] [--pps-full] [--wait 1500]
+    python3 tools/pd_spec.py run --charger baseus-100w-bank --confirm [--families fixed,pps,caps] [--cable off|3a|5a|epr] [--pps-full | --phone] [--wait 1500]
     python3 tools/pd_spec.py status | stop
     python3 tools/pd_spec.py report runs/pd-spec-baseus-100w-bank-20261114-180000/result.json
 
@@ -125,10 +125,10 @@ def run_dir(a, now):
     return ROOT / "runs" / f"pd-spec-{name}-{now:%Y%m%d-%H%M%S}"
 
 
-def list_warned(link, kr, families, pps_full, cable):
+def list_warned(link, kr, families, pps_full, cable, phone=False):
     """The K2 holds the START at the list warning: say so, then START again (a second START goes past it). Returns the new status."""
     print(kr.LIST_WARN_TEXT, file=sys.stderr)
-    return kr.pdspec_start(link, families, True, pps_full, cable)
+    return kr.pdspec_start(link, families, True, pps_full, cable, phone)
 
 
 def cmd_run(a):
@@ -151,14 +151,14 @@ def cmd_run(a):
                 return 2
             link.tap = frames.append
             try:
-                st = kr.pdspec_start(link, families, True, a.pps_full, cable)
+                st = kr.pdspec_start(link, families, True, a.pps_full, cable, a.phone)
             except kr.RemoteError as e:
                 print(f"start refused: {e}", file=sys.stderr)
                 return 2 if "busy" in str(e).lower() else 3
             finally:
                 link.tap = None
             if st["start"] == "ok" and st["state"] == "listwarn":
-                st = list_warned(link, kr, families, a.pps_full, cable)
+                st = list_warned(link, kr, families, a.pps_full, cable, a.phone)
             if st["start"] != "ok" or st["state"] not in ("running", "waiting"):
                 print(f"start refused: {st['start']}", file=sys.stderr)
                 return 3
@@ -188,7 +188,7 @@ def cmd_run(a):
             up = up_now
             if how == "listwarn":
                 with k2_lock.hold():
-                    st = list_warned(link, kr, families, a.pps_full, cable)
+                    st = list_warned(link, kr, families, a.pps_full, cable, a.phone)
                 how = poll_state(st, up, up_now)
             if how == "refused":
                 print(f"start refused: {st['start']}", file=sys.stderr)
@@ -248,8 +248,8 @@ def build_parser():
     r.add_argument("--families", default="all", help="all (default), a mask (0x9fff) or a comma list: fixed, pps, avs, epr-avs, "
                    "pps-timeout, epr-timeout, reset, detach, r20 r30 r31 r32 r33; groups: caps, timeouts, hard-reset, sweeps")
     r.add_argument("--cable", default="epr", help="the cable presented: off, 3a, 5a, epr (default), vendor:N, saved:N")
-    r.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: three 10-step "
-                   "windows)")
+    r.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: the fine zones)")
+    r.add_argument("--phone", action="store_true", help="PPS 20 mV steps over the fine zones plus 6.6-11 V and 13.6-21 V, where phones sit")
     r.add_argument("--wait", type=float, default=1500, help="give up after this many seconds (default 1500; the K2 caps a run at "
                    "20 min)")
     r.add_argument("--out", help="output directory (default runs/pd-spec-<charger>-<stamp>)")

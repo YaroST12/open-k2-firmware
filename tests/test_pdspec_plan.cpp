@@ -212,18 +212,18 @@ Prog window(std::int32_t lo, std::int32_t hi, ProgKind k = ProgKind::Pps) { retu
 
 // SPT.6 E.2.k: per step size, up from Vmin while a whole step fits, then the rest up to Vmax; down the same way to Vmin.
 void full_sweep_up_then_down() {
-    const auto v = moves(make_sweep(window(3300, 11000), 1, false));   // 100 mV
+    const auto v = moves(make_sweep(window(3300, 11000), 1, Fine::Zones));   // 100 mV
     CHECK_EQ(int(v.size()), 154);
     CHECK_EQ(int(v[0].mv), 3400);
     CHECK_EQ(int(v[76].mv), 11000);
     CHECK_EQ(int(v[77].mv), 10900);
     CHECK_EQ(int(v[153].mv), 3300);
     for (const Move& m : v) CHECK_COND(m.measured);
-    CHECK_EQ(int(measured_moves(make_sweep(window(3300, 11000), 1, false))), 154);
+    CHECK_EQ(int(measured_moves(make_sweep(window(3300, 11000), 1, Fine::Zones))), 154);
 }
 
 void a_step_that_does_not_fit_ends_on_the_rest() {
-    const auto v = moves(make_sweep(window(3300, 11000), 2, false));   // 500 mV: 15 steps to 10.8 V, then 200 mV to 11 V
+    const auto v = moves(make_sweep(window(3300, 11000), 2, Fine::Zones));   // 500 mV: 15 steps to 10.8 V, then 200 mV to 11 V
     CHECK_EQ(int(v.size()), 32);
     CHECK_EQ(int(v[14].mv), 10800);
     CHECK_EQ(int(v[15].mv), 11000);
@@ -233,36 +233,111 @@ void a_step_that_does_not_fit_ends_on_the_rest() {
 }
 
 void slams_are_two_moves() {
-    const auto v = moves(make_sweep(window(3300, 11000), 3, false));
+    const auto v = moves(make_sweep(window(3300, 11000), 3, Fine::Zones));
     CHECK_EQ(int(v.size()), 2);
     CHECK_EQ(int(v[0].mv), 11000);
     CHECK_EQ(int(v[1].mv), 3300);
     CHECK_COND(v[0].measured && v[1].measured);
 }
 
-// 20 mV: three windows of kWindowSteps steps (low, middle, top) up and the same down; the moves between windows are not measured.
-void twenty_mv_windows() {
-    const auto v = moves(make_sweep(window(3300, 11000), 0, false));
-    CHECK_EQ(int(v.size()), 64);
+// 20 mV (Fine::Zones): the window's start, middle and top 10-step windows, its top 2 V and +-200 mV around 9, 12, 15 and 20 V, joined
+// where they touch, up in order and down in reverse; the moves between zones are not measured.
+void twenty_mv_zones() {
+    const auto v = moves(make_sweep(window(3300, 11000), 0, Fine::Zones));   // zones 3.3-3.5, 7.04-7.24, 8.8-11.0 V (9 V +-200 joins the top 2 V)
+    CHECK_EQ(int(v.size()), 264);
     int measured = 0;
     for (const Move& m : v) measured += m.measured;
-    CHECK_EQ(measured, 60);
+    CHECK_EQ(measured, 260);
     CHECK_EQ(int(v[0].mv), 3320);
     CHECK_EQ(int(v[9].mv), 3500);
     CHECK_COND(!v[10].measured);
     CHECK_EQ(int(v[10].mv), 7040);         // (3300 + 11000) / 2 - 100, down to 20 mV
     CHECK_EQ(int(v[11].mv), 7060);
     CHECK_COND(!v[21].measured);
-    CHECK_EQ(int(v[21].mv), 10800);
-    CHECK_EQ(int(v[31].mv), 11000);
-    CHECK_EQ(int(v[32].mv), 10980);        // the top window goes down at once
-    CHECK_EQ(int(v[42].mv), 7240);         // up to the middle window's top, not measured
-    CHECK_COND(!v[42].measured);
-    CHECK_EQ(int(v[63].mv), 3300);
-    CHECK_EQ(int(measured_moves(make_sweep(window(3300, 11000), 0, false))), 60);
+    CHECK_EQ(int(v[21].mv), 8800);
+    CHECK_EQ(int(v[131].mv), 11000);
+    CHECK_EQ(int(v[132].mv), 10980);       // the top zone goes down at once
+    CHECK_EQ(int(v[241].mv), 8800);
+    CHECK_COND(!v[242].measured);
+    CHECK_EQ(int(v[242].mv), 7240);        // up to the middle zone's top, not measured
+    CHECK_EQ(int(v[263].mv), 3300);
+    CHECK_COND(v[263].measured);
     // The full 20 mV sweep (the option), and a window too narrow for three windows: the whole range.
-    CHECK_EQ(int(measured_moves(make_sweep(window(3300, 11000), 0, true))), 770);
-    CHECK_EQ(int(measured_moves(make_sweep(window(3300, 3800), 0, false))), 50);
+    CHECK_EQ(int(measured_moves(make_sweep(window(3300, 11000), 0, Fine::Full))), 770);
+    CHECK_EQ(int(measured_moves(make_sweep(window(3300, 3800), 0, Fine::Zones))), 50);
+    // 5-21 V: 5.0-5.2, 8.8-9.2, 11.8-12.2, 12.9-13.1 (the middle), 14.8-15.2, 19.0-21.0 V.
+    const Zones z = fine_zones(window(5000, 21000), 5000, 21000, Fine::Zones, 20);
+    CHECK_EQ(int(z.n), 6);
+    const int want[6][2] = {{5000, 5200}, {8800, 9200}, {11800, 12200}, {12900, 13100}, {14800, 15200}, {19000, 21000}};
+    for (std::size_t i = 0; i < 6 && i < z.n; ++i) { CHECK_EQ(int(z.a[i]), want[i][0]); CHECK_EQ(int(z.b[i]), want[i][1]); }
+    CHECK_EQ(int(measured_moves(make_sweep(window(5000, 21000), 0, Fine::Zones))), 2 * (10 + 20 + 20 + 10 + 20 + 100));
+}
+
+// The phone preset: the default zones plus 20 mV at 6.6-11 V and 13.6-21 V (the bands swallow the zones inside them).
+void phone_zones() {
+    const auto v = moves(make_sweep(window(5000, 21000), 0, Fine::Phone));
+    CHECK_EQ(int(v[0].mv), 5020);
+    CHECK_COND(v[0].measured);
+    const Zones w = fine_zones(window(5000, 21000), 5000, 21000, Fine::Phone, 20);
+    const int want[5][2] = {{5000, 5200}, {6600, 11000}, {11800, 12200}, {12900, 13100}, {13600, 21000}};
+    CHECK_EQ(int(w.n), 5);
+    for (std::size_t i = 0; i < 5 && i < w.n; ++i) { CHECK_EQ(int(w.a[i]), want[i][0]); CHECK_EQ(int(w.b[i]), want[i][1]); }
+    CHECK_EQ(int(measured_moves(make_sweep(window(5000, 21000), 0, Fine::Phone))), 2 * (10 + 220 + 20 + 10 + 370));
+    const Zones z = fine_zones(window(3300, 11000), 5000, 11000, Fine::Phone, 20);
+    CHECK_EQ(int(z.n), 2);
+    CHECK_EQ(int(z.a[0]), 5000);
+    CHECK_EQ(int(z.b[0]), 5200);
+    CHECK_EQ(int(z.a[1]), 6600);
+    CHECK_EQ(int(z.b[1]), 11000);
+    CHECK_EQ(int(measured_moves(make_sweep(window(5000, 21000), 1, Fine::Phone))), 320);   // the 100 mV pass as always
+}
+
+// Zones join where they overlap or sit one step apart, stay apart otherwise, and clip to the window.
+void zones_join() {
+    Zones z;
+    z.add(9000, 9200, 5000, 11000, 20);
+    z.add(8000, 8200, 5000, 11000, 20);
+    z.add(9220, 9400, 5000, 11000, 20);   // one step past the first: joins it
+    CHECK_EQ(int(z.n), 2);
+    CHECK_EQ(int(z.a[0]), 8000);
+    CHECK_EQ(int(z.a[1]), 9000);
+    CHECK_EQ(int(z.b[1]), 9400);
+    z.add(8100, 9100, 5000, 11000, 20);   // bridges both
+    CHECK_EQ(int(z.n), 1);
+    CHECK_EQ(int(z.a[0]), 8000);
+    CHECK_EQ(int(z.b[0]), 9400);
+    z.add(10900, 12000, 5000, 11000, 20);   // clipped to 10.9-11.0 V
+    CHECK_EQ(int(z.n), 2);
+    CHECK_EQ(int(z.b[1]), 11000);
+    z.add(4000, 5010, 5000, 11000, 20);   // 5.00-5.02 V after the clip: under two steps, nothing
+    CHECK_EQ(int(z.n), 2);
+}
+
+// An APDO that starts under 5 V: its passes from 5 V up first, then the same under 5 V, then the slams over the whole window.
+void sub_five_last() {
+    const Prog p = window(3300, 11000);
+    CHECK_COND(split5(p));
+    CHECK_COND(!split5(window(5000, 11000)));
+    CHECK_EQ(int(window_passes(p)), 7);
+    CHECK_EQ(int(window_passes(window(5000, 11000))), 4);
+    const PassStep s0 = pass_step(p, 0), s3 = pass_step(p, 3), s5 = pass_step(p, 5), s6 = pass_step(p, 6);
+    CHECK_EQ(int(s0.cls), 0);
+    CHECK_COND(s0.part == Part::Main);
+    CHECK_EQ(int(s3.cls), 0);
+    CHECK_COND(s3.part == Part::Sub);
+    CHECK_EQ(int(s5.cls), 2);
+    CHECK_EQ(int(s6.cls), int(kSlam));
+    CHECK_COND(s6.part == Part::Whole);
+    const auto up = moves(make_sweep(p, 1, Fine::Zones, Part::Main));
+    CHECK_EQ(int(up.front().mv), 5100);
+    CHECK_EQ(int(up.back().mv), 5000);
+    const auto sub = moves(make_sweep(p, 1, Fine::Zones, Part::Sub));
+    CHECK_EQ(int(sub.front().mv), 3400);
+    CHECK_EQ(int(sub[16].mv), 5000);
+    CHECK_EQ(int(sub.back().mv), 3300);
+    const auto slam = moves(make_sweep(p, kSlam, Fine::Zones));
+    CHECK_EQ(int(slam[0].mv), 11000);
+    CHECK_EQ(int(slam[1].mv), 3300);
 }
 
 // SPR AVS: 100 mV resolution, step sizes 100, 500 and 1000 mV (vAvsSmallStep), then the slams.
@@ -270,8 +345,8 @@ void avs_steps() {
     CHECK_EQ(step_mv(ProgKind::Avs, 0), 100);
     CHECK_EQ(step_mv(ProgKind::Avs, 2), 1000);
     CHECK_EQ(step_mv(ProgKind::Pps, 0), 20);
-    CHECK_EQ(int(measured_moves(make_sweep(window(9000, 20000, ProgKind::Avs), 0, false))), 220);   // no 20 mV windows for AVS
-    CHECK_EQ(int(measured_moves(make_sweep(window(9000, 20000, ProgKind::Avs), 2, false))), 22);
+    CHECK_EQ(int(measured_moves(make_sweep(window(9000, 20000, ProgKind::Avs), 0, Fine::Zones))), 220);   // no 20 mV windows for AVS
+    CHECK_EQ(int(measured_moves(make_sweep(window(9000, 20000, ProgKind::Avs), 2, Fine::Zones))), 22);
 }
 
 
@@ -422,8 +497,9 @@ void pdo_order_epr() {
 // The family's measured moves: the time budget of a run is about this many capture windows.
 void family_moves() {
     const Levels L = scan(caps({fixed(5000), fixed(9000), fixed(12000), fixed(15000), fixed(20000), pps(3300, 11000)}), 36000, false);
-    CHECK_EQ(int(family_moves(L, false)), 60 + 154 + 32 + 2);
-    CHECK_EQ(int(family_moves(L, true)), 770 + 154 + 32 + 2);
+    // Split at 5 V: 20 mV zones 260 + 60, 100 mV 120 + 34, 500 mV 24 + 8, the slams 2. Full: the same moves as one window.
+    CHECK_EQ(int(family_moves(L, Fine::Zones)), 260 + 60 + 120 + 34 + 24 + 8 + 2);
+    CHECK_EQ(int(family_moves(L, Fine::Full)), 770 + 154 + 32 + 2);
 }
 
 }  // namespace
@@ -1038,7 +1114,10 @@ int main() {
     full_sweep_up_then_down();
     a_step_that_does_not_fit_ends_on_the_rest();
     slams_are_two_moves();
-    twenty_mv_windows();
+    twenty_mv_zones();
+    phone_zones();
+    zones_join();
+    sub_five_last();
     avs_steps();
     family_moves();
     epr_avs_window();

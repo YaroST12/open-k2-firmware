@@ -334,4 +334,11 @@ size_t format_fold(const Summary&, std::span<char> out);
 // The dip note, the level to 0.1 V and the request to 10 mV: "dips to 12.3V at 13.04V"; empty without a dip. Fits kFoldTextMax.
 size_t format_dip(const Summary&, std::span<char> out);
 
+// The charger test's deep-sweep store: the point record and the finished rows in one block, so a tool that borrows it between runs
+// (PD Spec's record pool and probe state: Runner::claim_sweep_store) gets both; the runner reads neither once it lent them.
+struct Store {
+    alignas(4) std::array<int16_t, kMaxPoints> err;
+    std::array<RowView, kMaxRows> rows;
+};
+
 }  // namespace k2::ctsweep

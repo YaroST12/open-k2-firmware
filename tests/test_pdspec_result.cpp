@@ -81,7 +81,7 @@ void score_is_weight_times_fails() {
 // count over the inferred limit stay in the result, the verdict reads "unverified" and it adds nothing to the score.
 void inferred_limits_are_unverified() {
     // Since the Type-C rows came in (docs/PD_TYPEC_BC12_SPEC_REFERENCE.md) the detach pair is judged; the 20 mV PPS settle (under the
-    // meter's resolution) is the one unverified check left.
+    // meter's resolution) is the one unverified check; the toggle and backlash probes are judged on K2 limits (coordinator 2026-12-11).
     CHECK_COND(def(Check::PpsSettle).inferred);
     for (std::size_t k = 0; k < kChecks; ++k) CHECK_COND(def(Check(k)).inferred == (Check(k) == Check::PpsSettle));
     CHECK_COND(txt(verdict_name(Verdict::Unverified)) == "unverified");

@@ -817,6 +817,9 @@ void ChargerTestSession::boot_arm_cable() {
 void ChargerTestSession::resume_run(uint32_t now) {
     if (!gate_.ready(now)) { message(K2_P("Waiting for stable 5V")); return; }
     if (!reapply_cable()) { auto_resume_ = false; return; }   // the reason is on the footer; the OK press decides from here
+#if K2_PDSPEC
+    ctx_.ui->pd_spec().yield_record();   // as begin_run: a finished PD Spec result in the sweep buffer goes before the run writes it
+#endif
     const auto r = runner_.resume(input(now), true);    K2LOG("[TEST] resume -> %s\n", ct::name(r));
     if (r != ct::Reason::None) { auto_resume_ = false; message(ct::refusal_words(r)); return; }
     resume_pending_ = false; auto_resume_ = false;

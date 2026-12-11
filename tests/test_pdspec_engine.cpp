@@ -110,11 +110,27 @@ struct Sim final : Env {
     int pps_timeout_ms = 13000;         // 0 = never
     int epr_ka_timeout_ms = 900;
     int ov_at = -1, load_at = -1, src_hr_at = -1;
+    // The probes' sources: a level stuck high when reached from above (UGREEN 65W, 16.04 V: +90 mV); an output that lands backlash_mv
+    // above a request reached from above and as far below one from below; a programmable request in [reset_lo_mv, reset_hi_mv] answered
+    // by a Hard Reset of the source, reset_n times; no programmable request above entry_max_mv from a fixed contract (Reject).
+    int stuck_mv = 0, stuck_off_mv = 0, backlash_mv = 0;
+    // A programmable request that goes down across a cross_at level (from it or above to under it) lands cross_off_mv high until the
+    // next Request (UGREEN 65W, 8.0 and 14.0 V: +100 mV, whatever PDO the K2 came from).
+    std::array<int, 2> cross_at{};
+    int cross_off_mv = 0;
+    // ... and one that goes up across an up_at level (from under it to it or above) lands up_off_mv high until the next Request
+    // (UGREEN 65W APDO 6, 10.03 and 16.03 V: about +90 mV; runs/2026-12-11-analysis-hw upmap-apdo6).
+    std::array<int, 2> up_at{};
+    int up_off_mv = 0;
+    int reset_lo_mv = 0, reset_hi_mv = 0, reset_n = 0, entry_max_mv = 0;
+    bool reset_entry = false;   // the reset_n resets answer a programmable request from a fixed contract (an entry), not the band
+    std::uint32_t reset_at = 0;
     // ---- state ----
     std::uint32_t t = 0;
     Snapshot s{};
     std::int32_t v = 5000, vt = 5000;
     bool tog_on = false;
+    const Engine* eng = nullptr;        // set: the toggle edges a probe saw are not counted (the passes' view)
     std::int32_t tog_last = 0;          // the toggle's offset at the last ms on a toggling level, and its edges seen there
     int tog_edges = 0;
     int rate = 100;
@@ -132,7 +148,7 @@ struct Sim final : Env {
     enum class Rs { None, Falling, Dark, Rising, Caps, Gone } rs = Rs::None;
     std::uint32_t rs_t = 0, rs_until = 0;
     bool cap_on = false;
-    std::uint32_t cap_end = 0;
+    std::uint32_t cap_end = 0, last_end = 0;   // the capture's end, and the last one's (a new one opens before its Request goes out)
     std::array<transcap::Sample, 64> ring{};
     std::size_t ring_n = 0;
     std::vector<transcap::Sample> cs;
@@ -146,6 +162,9 @@ struct Sim final : Env {
     Stop stop = Stop::None;
     alignas(4) std::array<std::uint8_t, kPoolBytes> pool_{};
     std::span<std::uint8_t> record_pool() override { return pool_; }
+    alignas(8) std::array<std::uint8_t, kProbeBytes> probes_{};
+    bool no_probes = false;              // the lent probe buffer is held elsewhere
+    std::span<std::uint8_t> probe_pool() override { return no_probes ? std::span<std::uint8_t>{} : std::span<std::uint8_t>(probes_); }
     std::vector<std::pair<Check, Meas>> apdo;   // Env::on_apdo: the programmable moves' measurements, as reported
     void on_apdo(Check c, const Meas& x) override { apdo.push_back({c, x}); }
     struct Hold { std::uint8_t pos; std::uint16_t mv; std::int32_t spread; std::uint32_t ms; };
@@ -156,6 +175,16 @@ struct Sim final : Env {
     void on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t res, std::uint16_t flat, std::int32_t jump, std::int32_t gain, std::int32_t off) override {
         shapes.push_back({pos, cls, res, flat, jump, gain, off});
     }
+    std::vector<Toggle> toggles;                // Env::on_toggle
+    void on_toggle(const Toggle& x) override { toggles.push_back(x); }
+    int hits = 0, hits_dropped = 0, ud_hits = 0;   // Env::on_hit: every toggle level and every up/down level over the limit
+    void on_hit(bool updown, std::uint8_t, std::int32_t, std::int32_t, bool kept) override {
+        ++(updown ? ud_hits : hits);
+        if (!kept && !updown) ++hits_dropped;
+    }
+    struct Resume { std::uint8_t pos; std::uint16_t mv; std::uint8_t n; };
+    std::vector<Resume> resumes;                // Env::on_resume
+    void on_resume(std::uint8_t pos, std::uint16_t mv, std::uint8_t n) override { resumes.push_back({pos, mv, n}); }
 
     Sim() {
         s.attached = true;
@@ -219,6 +248,7 @@ struct Sim final : Env {
         if (int(t) == ov_at) { v = vt = 30000; }
         if (int(t) == load_at) s.ibus_ma = 500;
         if (int(t) == src_hr_at && s.attached) { ++s.source_hard_resets; start_reset(); }
+        if (reset_at && t >= reset_at && s.attached) { reset_at = 0; ++s.source_hard_resets; start_reset(); }
         // The answers to a Request.
         if (ev == Ev::Wait && t >= ev_at) {
             s.waits_rx = std::uint16_t(s.waits_rx + 3);
@@ -240,6 +270,12 @@ struct Sim final : Env {
             if (p) vt += std::abs(level(want) - int(s.mv)) > pps_jump_min_mv ? pps_jump_high_mv : pps_small_offset_mv;
             if (p && pps_cross_mv && int(s.mv) >= pps_cross_mv && level(want) < pps_cross_mv) vt += pps_cross_high_mv;
             up_late_at = p && pps_up_cross_mv && int(s.mv) < pps_up_cross_mv && level(want) >= pps_up_cross_mv ? t + std::uint32_t(pps_up_cross_late_ms) : 0;
+            if (p && stuck_mv && level(want) == stuck_mv && level(want) < int(s.mv)) vt += stuck_off_mv;
+            if (p && backlash_mv && level(want) != int(s.mv)) vt += level(want) < int(s.mv) ? backlash_mv : -backlash_mv;
+            for (const int b : cross_at)
+                if (p && cross_off_mv && b && int(s.mv) >= b && level(want) < b) vt += cross_off_mv;
+            for (const int b : up_at)
+                if (p && up_off_mv && b && int(s.mv) < b && level(want) >= b) vt += up_off_mv;
             tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
@@ -351,9 +387,12 @@ struct Sim final : Env {
             std::int32_t off = 0;
             if (tog_track) off = tog_track[(at / std::uint32_t(tog_slot_ms)) % tog_track_n];
             else if (at % std::uint32_t(tog_period_ms) < std::uint32_t(tog_high_ms)) off = tog_mv;
-            if (std::abs(off - tog_last) >= 50 && reached_at + 30 < t) {   // the level was held, then moved: it toggled
+            // The level was held, then moved: it toggled. An edge in the step window's last 4 samples or in the few ms between the window's
+            // end and the next Request is outside what the K2 can see (a 4-sample mean), so it is not counted.
+            const bool blind = (cap_on && t * 1000 + 4000 > cap_end) || (last_end && t * 1000 < last_end + 10000);
+            if (std::abs(off - tog_last) >= 50 && reached_at + 30 < t && !blind && !(eng && eng->probing())) {   // the passes' view only
                 ++tog_edges;
-                if (std::getenv("K2_EDGES")) std::printf("    edge %d -> %d at %u ms, level %d reached %u, accept %u\n", int(tog_last), int(off), unsigned(t), int(vt), unsigned(reached_at), unsigned(s.accept_at));
+                if (std::getenv("K2_EDGES")) std::printf("    edge %d -> %d at %u ms, level %d reached %u, accept %u, capture %d to %u, requests %d\n", int(tog_last), int(off), unsigned(t), int(vt), unsigned(reached_at), unsigned(s.accept_at), int(cap_on), unsigned(cap_end / 1000), requests);
             }
             tog_last = off;
             out += off;
@@ -395,7 +434,11 @@ struct Sim final : Env {
         s.accept_us = s.ps_rdy_us = 0;
         mark_tx(ch.pos >= 8 || s.epr_mode ? 0x2089 : 0x1082, std::uint32_t(ch.pos) << 28);   // EPR_Request (RDO + PDO) / Request
         want = ch;
-        if (ch.pos == reject_pos) ev = Ev::Reject;
+        const bool prog_to = c.pdos[ch.pos - 1].type != pd::PdoType::Fixed;
+        const bool from_fixed = s.pos && c.pdos[s.pos - 1].type == pd::PdoType::Fixed;
+        if (prog_to && reset_n > 0 && (reset_entry ? from_fixed : level(ch) >= reset_lo_mv && level(ch) <= reset_hi_mv)) { --reset_n; reset_at = t + 20; }
+        if (prog_to && entry_max_mv && level(ch) > entry_max_mv && s.pos && c.pdos[s.pos - 1].type == pd::PdoType::Fixed) ev = Ev::Reject;
+        else if (ch.pos == reject_pos) ev = Ev::Reject;
         else if (ch.pos == wait_pos) ev = Ev::Wait;
         else if (ch.pos == stuck_pos) ev = Ev::Stuck;      // never answered, never given up
         else ev = Ev::Accept;
@@ -498,7 +541,10 @@ struct Sim final : Env {
     Edges capture_edges(std::uint32_t from_us) override { return find_edges(view(), from_us); }
     TransitionOut capture_transition(const TransitionIn& in) override { return analyze_transition(view(), in); }
     StepOut capture_step(const StepIn& in) override { return analyze_step(view(), in); }
-    void capture_stop() override { cap_on = false; }
+    void capture_stop() override {
+        if (cap_on) last_end = std::min(cap_end, t * 1000);
+        cap_on = false;
+    }
     void on_note(const char*) override { ++notes; }
     std::vector<std::pair<CapsEv, pd::CapsFault>> cev;   // Env::on_caps: the list refused at START
     std::vector<std::pair<int, int>> settles;            // Env::on_settle: (lists heard, ms to the last change) of every window
@@ -581,15 +627,15 @@ void clean_source_scores_zero() {
     }
     CHECK_COND(verdict(e, Check::AcceptTime) == Verdict::Pass);
     CHECK_EQ(e.agg(Check::AcceptTime).worst, 5000);
-    // PPS 3.3-11 V: four passes over the window (plan.hpp): 20 mV in three 10-step windows up and three down (60 moves), 100 mV (154),
-    // 500 mV (32) and the two slams; every move measured and judged.
+    // PPS 3.3-11 V (plan.hpp): 5-11 V first, then 3.3-5 V, then the slams: 20 mV in zones (260 + 60 moves), 100 mV (120 + 34), 500 mV
+    // (24 + 8) and the two slams; every move measured and judged, the part under 5 V in the record of its class.
     CHECK_EQ(int(e.passes().size()), 4);
-    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 248);
-    // The monotonic check skips the first point of every entry into a window that is not reached by a step of the pass (the pass's start
-    // and the four setup moves between the 20 mV windows: that point is the first reference, not a comparison): 248 - 5.
-    CHECK_EQ(int(e.agg(Check::PpsMonotonic).n), 243);
-    CHECK_EQ(int(e.agg(Check::PpsPsRdy).n), 248);
-    CHECK_EQ(int(e.agg(Check::PpsSettle).n), 60);
+    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 508);
+    // The monotonic check skips the first point of every entry into a zone that is not reached by a step of the pass (a pass's start, a
+    // setup move between zones: that point is the first reference, not a comparison).
+    CHECK_EQ(int(e.agg(Check::PpsMonotonic).n), 498);
+    CHECK_EQ(int(e.agg(Check::PpsPsRdy).n), 508);
+    CHECK_EQ(int(e.agg(Check::PpsSettle).n), 320);
     CHECK_EQ(int(e.agg(Check::PpsBand).n), 188);
     CHECK_COND(verdict(e, Check::PpsMonotonic) == Verdict::Pass);
     CHECK_COND(verdict(e, Check::PpsBand) == Verdict::Pass);
@@ -598,18 +644,18 @@ void clean_source_scores_zero() {
     CHECK_COND(verdict(e, Check::PpsTransient) == Verdict::Pass);
     CHECK_COND(verdict(e, Check::PpsSettle) == Verdict::Unverified);   // under the meter's resolution: reported, never judged
     CHECK_EQ(int(e.agg(Check::PpsSettle).fails), 0);
-    // Get_PPS_Status at the top and the end of every pass, clean, answered in 3 ms; never inside the keep-alive silence.
-    CHECK_EQ(int(e.agg(Check::PpsStatus).n), 8);
+    // Get_PPS_Status at the top and the end of every pass (7), clean, answered in 3 ms; never inside the keep-alive silence.
+    CHECK_EQ(int(e.agg(Check::PpsStatus).n), 14);
     CHECK_COND(verdict(e, Check::PpsStatus) == Verdict::Pass);
     CHECK_EQ(e.agg(Check::PpsStatusTime).worst, 3000);
-    CHECK_EQ(m.pps_asks, 8);
+    CHECK_EQ(m.pps_asks, 14);
     CHECK_EQ(m.pps_asks_in_ka, 0);
     const PassRec& p0 = e.passes()[0];
     CHECK_EQ(int(p0.pos), 5);
     CHECK_EQ(int(p0.cls), 0);
     CHECK_EQ(int(p0.lo_mv), 3300);
     CHECK_EQ(int(p0.hi_mv), 11000);
-    CHECK_EQ(int(p0.steps), 60);
+    CHECK_EQ(int(p0.steps), 320);
     CHECK_EQ(int(e.passes()[3].cls), 3);
     CHECK_EQ(int(e.passes()[3].steps), 2);
     // A 3.3 -> 11 V slam: the ramp's first 100 mV 5 ms after the Accept, 11 V on its 77th, PS_RDY 10 ms after: 91 ms, inside
@@ -972,7 +1018,8 @@ void shape_step_crossing_lands_high() {
     for (const auto& [c, x] : m.apdo) {
         if (c != Check::PpsStep) continue;
         const int to = x.b * 100, step = step_mv(ProgKind::Pps, std::uint8_t(x.a >> 4 & 7));
-        const bool crossing = (x.a & 0x80) && to < 8000 && to + step >= 8000;
+        // b keeps the request's 100 mV: a 20 mV zone level is up to 80 mV over it (the zones put the 20 mV pass across 8.0 V)
+        const bool crossing = (x.a & 0x80) && to < 8000 && to + 99 + step >= 8000;
         if (excess(Kind::Range, x) > 0) {
             ++fails;
             CHECK_COND(crossing);
@@ -1099,7 +1146,7 @@ void capture_busy_falls_back_to_stamps_and_polling() {
     CHECK_EQ(int(e.score()), 0);
     for (const Check c : {Check::SrcStart, Check::PsRdyEarly, Check::PsRdyLow, Check::Overshoot, Check::PpsAccuracy})
         CHECK_COND(e.agg(c).skip == Skip::NoCapture);
-    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 248);
+    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 508);
     CHECK_EQ(int(e.agg(Check::RiseTime).n), 6);
     CHECK_EQ(int(e.agg(Check::FallTime).n), 6);
     for (const TransRec& r : e.trans()) CHECK_COND((r.flags & kTrNoCapture) && (r.flags & kTrLiveBand));
@@ -1118,7 +1165,7 @@ void missing_accept_stamp_falls_back_to_ms_stamps() {
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
     CHECK_EQ(int(e.score()), 0);
-    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 248);
+    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 508);
     CHECK_COND(e.agg(Check::PsRdyTime).n > 0);
     CHECK_COND(e.agg(Check::AcceptTime).skip == Skip::None);
     for (const TransRec& r : e.trans()) CHECK_COND(r.flags & kTrSuspectStamp);
@@ -1136,7 +1183,7 @@ void ms_fallback_without_a_ps_rdy_read_time_gives_no_rdy_value() {
     drive(m, e);
     check_safe_end(m, e);
     CHECK_COND(e.stop() == Stop::Done);
-    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 248);
+    CHECK_EQ(int(e.agg(Check::AcceptTime).n), 12 + 508);
     CHECK_EQ(int(e.agg(Check::PsRdyTime).n), 0);
     CHECK_EQ(int(e.agg(Check::PsRdyTime).fails), 0);
 }
@@ -1285,8 +1332,8 @@ void item_counter_never_passes_its_total() {
         CHECK_EQ(m.items_over, 0);
         CHECK_EQ(m.item_total[std::size_t(Family::Transitions)], 12);
         CHECK_EQ(m.item_last[std::size_t(Family::Transitions)], 12);
-        CHECK_EQ(m.item_total[std::size_t(Family::Pps)], 4);   // one APDO window, four passes
-        CHECK_EQ(m.item_last[std::size_t(Family::Pps)], 4);
+        CHECK_EQ(m.item_total[std::size_t(Family::Pps)], 7);   // one APDO window from 3.3 V: three passes over 5 V, three under, the slams
+        CHECK_EQ(m.item_last[std::size_t(Family::Pps)], 7);
     }
 }
 
@@ -1909,11 +1956,11 @@ void pps_status_answers() {
         CHECK_COND(e.stop() == Stop::Done);
         CHECK_COND(verdict(e, Check::PpsStatus) == Verdict::Fail);
         CHECK_EQ(e.agg(Check::PpsStatus).worst, k.bits);
-        CHECK_EQ(int(e.agg(Check::PpsStatus).n), 8);
-        CHECK_EQ(int(e.agg(Check::PpsStatus).fails), 8);
+        CHECK_EQ(int(e.agg(Check::PpsStatus).n), 14);   // 3.3-5.9 V: seven passes (split at 5 V)
+        CHECK_EQ(int(e.agg(Check::PpsStatus).fails), 14);
         CHECK_EQ(int(e.passes()[0].status), int(k.bits));
-        CHECK_EQ(int(e.agg(Check::PpsStatusTime).n), k.mode == 2 ? 0 : 8);
-        CHECK_EQ(int(e.score()), 8 * int(def(Check::PpsStatus).weight));
+        CHECK_EQ(int(e.agg(Check::PpsStatusTime).n), k.mode == 2 ? 0 : 14);
+        CHECK_EQ(int(e.score()), 14 * int(def(Check::PpsStatus).weight));
     }
     // The pure judgement: 0xFFFF / 0xFF are "not supported" fields, PTF 1 is normal, +-3 % rounded to 20 mV.
     CHECK_EQ(pps_status_faults(pd::PpsAsk::Got, 0xFFFF, 0xFF, 0x02, 5000), 0);
@@ -2406,8 +2453,8 @@ void avs_sweep_and_caps_note() {
     CHECK_EQ(int(e.agg(Check::AvsBand).n), 220 + 44 + 22 + 2);
     for (const Check c : {Check::AvsMonotonic, Check::AvsAccuracy, Check::AvsBand, Check::AvsPsRdy, Check::AvsOvershoot, Check::AvsTransient})
         CHECK_COND(verdict(e, c) == Verdict::Pass);
-    CHECK_EQ(int(e.agg(Check::PpsStatus).n), 8);         // the PPS passes only
-    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 248);
+    CHECK_EQ(int(e.agg(Check::PpsStatus).n), 14);        // the PPS passes only
+    CHECK_EQ(int(e.agg(Check::PpsAccuracy).n), 508);
     // An AVS-only list: the PPS checks say why they are empty.
     Sim m2;
     m2.list({fixed(5000), fixed(9000), avs(9000, 15000)});
@@ -2604,7 +2651,7 @@ void apdo_hook_reports_every_programmable_measurement() {
     int wrong_place = 0;
     for (const auto& [c, x] : m.apdo) {
         ++n[std::size_t(c)];
-        const bool avs_move = avs_check(c) || (c == Check::AcceptTime && (x.a & 15) == 4);
+        const bool avs_move = avs_check(c) || ((c == Check::AcceptTime || probe_move_check(c)) && (x.a & 15) == 4);
         if ((x.a & 15) != (avs_move ? 4 : 3)) ++wrong_place;
     }
     CHECK_EQ(wrong_place, 0);
@@ -2648,7 +2695,7 @@ void apdo_hook_on_failing_sources() {
     run([](Sim& m) { m.pps_overshoot_mv = 300; m.pps_overshoot_ms = 10; }, pps);
     run([](Sim& m) { m.pps_status_mode = 3; }, pps);
     // No PS_RDY on a programmable step: the K2's own Hard Reset ends the move, measured outside the step's judging.
-    const auto [rdy_fails, band_fails] = run([](Sim& m) { m.no_psrdy_pos = 5; m.no_psrdy_skip = 4; }, pps);
+    const auto [rdy_fails, band_fails] = run([](Sim& m) { m.no_psrdy_pos = 5; m.no_psrdy_skip = 7; }, pps);   // past the entry, its re-asks and the handoff
     (void)band_fails;
     CHECK_COND(rdy_fails > 0);
 }
@@ -2781,6 +2828,7 @@ StableRun stable_run(F setup, std::uint16_t families) {
     Sim m;
     setup(m);
     Engine e(m);
+    m.eng = &e;
     CHECK_COND(e.start(0, families) == StartResult::Ok);
     const std::uint32_t t = drive(m, e);
     check_safe_end(m, e);
@@ -3147,6 +3195,346 @@ void v7_record_of_a_run() {
     CHECK_COND(file("tests/fixtures/pdspec/tool_v7_gold.tsv") == tsv);
 }
 
+// ---- probes (ROADMAP "programmable-output checks, second set") ----------------------------------------------------------------------
+// A 65 W PPS + AVS charger: fixed 5 / 9 / 15 / 20 V, PPS 3.3-11 V and 3.3-21 V, SPR AVS 9-20 V.
+void charger65(Sim& m) { m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(3300, 11000), pps(3300, 21000), avs(9000, 20000)}); }
+constexpr std::uint16_t kFamProgOnly = std::uint16_t(1u << unsigned(Family::Pps));
+
+struct ProbeRun {
+    std::uint32_t total = 0, stage[6] = {};   // ms per Engine::probe_stage (0 = the passes and the rest)
+};
+ProbeRun probe_drive(Sim& m, Engine& e) {
+    ProbeRun r;
+    const std::uint32_t t0 = m.t;
+    r.total = drive(m, e, 3600000, [&](std::uint32_t) { ++r.stage[e.probe_stage() < 6 ? e.probe_stage() : 0]; }) - t0;
+    return r;
+}
+void print_run(const char* what, const ProbeRun& r) {
+    std::printf("  %s: %.1f s (passes and rest %.1f, entry %.1f, handoff %.1f, zoom %.1f, revisit %.1f, backlash %.1f)\n", what, r.total / 1000.0,
+                r.stage[0] / 1000.0, r.stage[1] / 1000.0, r.stage[2] / 1000.0, r.stage[3] / 1000.0, r.stage[4] / 1000.0, r.stage[5] / 1000.0);
+}
+
+// A clean source: every entry and handoff clean, the backlash small, no toggle; the probes' run time on the 65 W model.
+void probes_clean_source() {
+    for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20}) {
+        Sim m;
+        charger65(m);
+        m.noise_mv = 5;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamProgOnly, opts) == StartResult::Ok);
+        const ProbeRun r = probe_drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        print_run(opts ? "65W clean, --pps-full" : "65W clean, default", r);
+        std::printf("    measured levels: PPS %u (20 mV %u), AVS %u\n", unsigned(e.agg(Check::PpsAccuracy).n), unsigned(e.agg(Check::PpsSettle).n), unsigned(e.agg(Check::AvsAccuracy).n));
+        for (std::uint8_t pos : {5, 6}) {   // the 20 mV moves per PPS window (the three 10-step windows before the zones: 60)
+            unsigned n20 = 0;
+            for (const PassRec& p : e.passes()) if (p.pos == pos && p.cls == 0) n20 += p.steps;
+            std::printf("    APDO %u: %u moves at 20 mV\n", unsigned(pos), n20);
+        }
+        CHECK_EQ(int(e.agg(Check::ApdoEntry).n), 6);      // 3 windows x middle and top
+        CHECK_EQ(int(e.agg(Check::ApdoEntry).fails), 0);
+        CHECK_EQ(int(e.agg(Check::ApdoHandoff).n), 4);    // 2 pairs (PPS-PPS, PPS-AVS) x there and back
+        CHECK_EQ(int(e.agg(Check::ApdoHandoff).fails), 0);
+        CHECK_EQ(int(verdict(e, Check::ApdoEntry)), int(Verdict::Pass));
+        CHECK_COND(e.agg(Check::PpsBacklash).n > 300);   // 4 dither centres + every request both legs of a pass reach
+        CHECK_COND(e.agg(Check::AvsBacklash).n > 100);
+        CHECK_EQ(int(e.agg(Check::PpsBacklash).fails + e.agg(Check::AvsBacklash).fails), 0);
+        CHECK_EQ(e.spans().size(), 0u);
+        CHECK_EQ(int(verdict(e, Check::PpsBacklash)), int(Verdict::Pass));
+        CHECK_COND(e.agg(Check::PpsBacklash).worst <= 20);
+        CHECK_COND(e.agg(Check::PpsToggle).n > 300);
+        CHECK_EQ(int(e.agg(Check::PpsToggle).fails + e.agg(Check::AvsToggle).fails), 0);
+        CHECK_EQ(int(verdict(e, Check::PpsToggle)), int(Verdict::Pass));
+        CHECK_EQ(e.toggles().size(), 0u);
+        CHECK_EQ(int(e.resumes()), 0);
+        CHECK_EQ(r.stage[3] + r.stage[4], 0u);   // nothing to zoom on or look at again
+        // The matrix: entry and handoff filed under the APDO asked for.
+        for (std::uint8_t pos : {5, 6, 7}) CHECK_EQ(int(e.matrix().at(Check::ApdoEntry, pos - 1)), int(Mx::Pass));
+    }
+    for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20, kOptPhone}) {   // every family: the whole run inside kMaxRunMs
+        Sim m;
+        charger65(m);
+        Engine e(m);
+        CHECK_COND(e.start(0, 0, opts) == StartResult::Ok);
+        const ProbeRun r = probe_drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        print_run(opts == kOptFull20 ? "65W every family, --pps-full" : opts ? "65W every family, --phone" : "65W every family, default", r);
+        // The stored record with the provenance (the card's section): a full run of this charger keeps its matrix and probe checks.
+        specsec::ToolMeta meta;
+        std::array<std::uint8_t, specsec::kToolRecBytes> w{};
+        const std::array<std::uint8_t, specsec::rec::kProv> prov{};
+        const std::size_t n = specsec::rec_from_engine(e, specsec::End::Done, 0, false, meta, prov, w);
+        specsec::rec::Index x;
+        CHECK_COND(n > 0 && specsec::rec::parse(w.data(), n, x) && x.matrix_at != 0);
+        std::printf("    stored record: %zu B of %zu\n", n, specsec::kToolRecBytes);
+    }
+}
+
+// The UGREEN 65W map (tests/fixtures/pdspec/pps_map_down.txt): 7.98-8.02 V toggling by 100 mV, 16.04 V stuck 90 mV high, both when
+// reached from above. --pps-full finds both and looks at them again; a default run finds 8 V on its 100 mV pass and zooms on it, and
+// says nothing of 16.04 V (no zone and no coarse level lands there).
+void probes_find_the_ugreen_toggles() {
+    for (const std::uint8_t opts : {kOptFull20, std::uint8_t(0)}) {
+        Sim m;
+        charger65(m);
+        m.noise_mv = 5;
+        m.tog_lo_mv = 7980; m.tog_hi_mv = 8020; m.tog_period_ms = 600; m.tog_high_ms = 300; m.tog_phase_ms = 77;
+        m.stuck_mv = 16040; m.stuck_off_mv = 90;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamProgOnly, opts) == StartResult::Ok);
+        const ProbeRun r = probe_drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        print_run(opts ? "65W UGREEN map, --pps-full" : "65W UGREEN map, default", r);
+        const Toggle* eight = nullptr;
+        const Toggle* stuck = nullptr;
+        for (const Toggle& t : e.toggles()) {
+            std::printf("    toggle APDO %u %u-%u mV at %u: size %d, trend %d, phase %d, looks %u/%u, flags %x\n", unsigned(t.pos), unsigned(t.lo_mv),
+                            unsigned(t.hi_mv), unsigned(t.at_mv), int(t.size_mv), int(t.trend_mv), int(t.phase), unsigned(t.seen), unsigned(t.looks),
+                            unsigned(t.flags));
+            if (t.lo_mv <= 8000 && t.hi_mv >= 8000 && t.pos == 6) eight = &t;
+            if (t.lo_mv <= 16040 && t.hi_mv >= 16040) stuck = &t;
+        }
+        CHECK_COND(eight != nullptr);
+        if (eight) {
+            CHECK_COND(eight->lo_mv >= 7900 && eight->hi_mv <= 8100);
+            CHECK_EQ(int(eight->phase), int(TogglePhase::Toggling));
+            CHECK_COND(eight->looks >= 2);
+        }
+        if (opts) {
+            CHECK_COND(stuck != nullptr);
+            if (stuck) {
+                CHECK_EQ(int(stuck->lo_mv), 16040);
+                CHECK_EQ(int(stuck->hi_mv), 16040);
+                CHECK_EQ(int(stuck->phase), int(TogglePhase::StuckHigh));
+                CHECK_COND(stuck->size_mv >= 70);
+            }
+        } else {
+            CHECK_COND(stuck == nullptr);
+            CHECK_COND(r.stage[3] > 0);   // the 100 mV hit was zoomed on
+        }
+        CHECK_COND(e.agg(Check::PpsToggle).fails > 0);
+        CHECK_EQ(int(verdict(e, Check::PpsToggle)), int(Verdict::Fail));
+        CHECK_EQ(m.toggles.size(), e.toggles().size());   // each reported once, at its window's end
+        // every hit logged, the dropped ones too; the lists ride in the record (between the cells and the matrix) and the blob's tail
+        CHECK_COND(m.hits >= int(e.toggles().size()));
+        CHECK_EQ(m.hits_dropped, int(e.toggles_dropped()));
+        const ProbeLists pl = e.probe_lists();
+        CHECK_EQ(pl.size(), kPlHead + e.toggles().size() * kPlToggle + e.spans().size() * kPlSpan);
+        std::array<std::uint8_t, specsec::kToolRecBytes> w{};
+        const std::size_t n = specsec::rec_from_engine(e, specsec::End::Done, 0, false, specsec::ToolMeta{}, {}, w);
+        specsec::rec::Index x;
+        CHECK_COND(n > 0 && specsec::rec::parse(w.data(), n, x) && x.lists_at != 0 && x.matrix_at == x.lists_at + pl.size());
+        for (std::size_t i = 0; x.lists_at && i < pl.size(); ++i) CHECK_EQ(int(w[x.lists_at + i]), int(pl.at(i)));
+        std::array<std::uint8_t, kProvBytes> prov{};
+        BlobHead h;
+        h.prov = prov.data();
+        h.lists = &pl;
+        const BlobReader br(h, e.agg(), e.timers(), e.trans(), e.passes(), e.caps_change());
+        CHECK_EQ(br.size(), blob_len(e.trans().size(), e.passes().size(), false, true, pl.size()));
+        std::array<std::uint8_t, kMaxPlBytes> tail{};
+        CHECK_EQ(br.read(br.size() - pl.size(), tail), pl.size());
+        for (std::size_t i = 0; i < pl.size(); ++i) CHECK_EQ(int(tail[i]), int(pl.at(i)));
+    }
+}
+
+// An output that lands 30 mV over a request reached from above and 30 mV under one from below: the backlash check sees 60 mV.
+void probes_backlash_source() {
+    Sim m;
+    charger65(m);
+    m.backlash_mv = 30;
+    Engine e(m);
+    CHECK_COND(e.start(0, kFamProgOnly) == StartResult::Ok);
+    drive(m, e);
+    check_safe_end(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(e.agg(Check::PpsBacklash).n > 300);
+    CHECK_EQ(int(e.agg(Check::PpsBacklash).fails), int(e.agg(Check::PpsBacklash).n));   // the dither and every up/down pair: 60 mV
+    CHECK_COND(e.agg(Check::PpsBacklash).worst >= 55 && e.agg(Check::PpsBacklash).worst <= 65);
+    CHECK_EQ(e.spans().size(), kMaxPerApdo * 2);   // each window's spans, capped (each pass is its own span)
+    CHECK_COND(e.spans_dropped() > 0);
+    CHECK_EQ(int(verdict(e, Check::PpsBacklash)), int(Verdict::Fail));
+}
+
+// The UGREEN crossing (runs/2026-12-11-pps14v): a request that goes down across 8.0 V or 14.0 V lands +100 mV high until the next
+// Request; from below it is exact. In a pass that is the first level under the boundary on the way down, so P55's up/down compare
+// fails it in every phase of the grid (the window's minimum moves where the 500 mV levels land) and every preset; the handoff from
+// the AVS window's middle (14.5 V) back to the PPS one's (13.0 V) crosses 14.0 V and its re-asked level tells (kEnLanded).
+void updown_crossing_fails_backlash_every_phase() {
+    int runs = 0;
+    for (const int lo : {3300, 3400, 3500, 3600, 3700, 4200})
+        for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20, kOptPhone}) {
+            Sim m;
+            m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(lo, 11000), pps(lo, 21000), avs(9000, 20000)});
+            m.noise_mv = 5;
+            m.cross_at = {8000, 14000};
+            m.cross_off_mv = 100;
+            Engine e(m);
+            CHECK_COND(e.start(0, kFamProgOnly, opts) == StartResult::Ok);
+            drive(m, e);
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == Stop::Done);
+            ++runs;
+            const Agg& b = e.agg(Check::PpsBacklash);
+            const bool fail = verdict(e, Check::PpsBacklash) == Verdict::Fail && b.worst >= 85 && b.worst <= 115;
+            bool eight = false, fourteen = false;
+            for (const UdSpan& u : e.spans()) {
+                if (u.lo_mv <= 7900 && u.hi_mv >= 7900 && u.worst_mv >= 85) eight = true;
+                if (u.pos == 6 && u.lo_mv <= 13900 && u.hi_mv >= 13900 && u.worst_mv >= 85) fourteen = true;
+            }
+            const bool handoff = (e.agg(Check::ApdoHandoff).worst & kEnLanded) != 0;
+            CHECK_COND(fail && eight && fourteen && handoff);
+            if (!(fail && eight && fourteen && handoff) || std::getenv("K2_UPDOWN")) {
+                std::printf("  crossing lo %d opts %u: P55 %s worst %d n %u fails %u, handoff bits %d, %zu spans\n", lo, unsigned(opts),
+                            verdict_name(verdict(e, Check::PpsBacklash)), int(b.worst), unsigned(b.n), unsigned(b.fails),
+                            int(e.agg(Check::ApdoHandoff).worst), e.spans().size());
+                for (const UdSpan& u : e.spans())
+                    std::printf("    APDO %u %u-%u mV: %+d mV over %u\n", unsigned(u.pos), unsigned(u.lo_mv), unsigned(u.hi_mv), int(u.worst_mv), unsigned(u.n));
+            }
+            CHECK_EQ(int(e.agg(Check::ApdoEntry).fails), 0);   // from 5 V up nothing crosses down
+        }
+    CHECK_EQ(runs, 18);
+}
+
+// The whole UGREEN 65W map (runs/2026-12-11-analysis-hw, runs/2026-12-11-pps14v): down across 8.0 V or 14.0 V lands +100 mV high, up
+// across 10.03 V or 16.03 V lands +90 mV high, each until the next Request. P55 fails both kinds, and its spans say which leg was high:
+// just under 8.0 / 14.0 V the down leg (worst > 0), just over 10.03 / 16.03 V the up leg (worst < 0), at the measured size.
+void updown_both_directions_name_the_high_leg() {
+    int runs = 0;
+    for (const int lo : {3300, 3600, 4200})
+        for (const std::uint8_t opts : {std::uint8_t(0), kOptFull20, kOptPhone}) {
+            Sim m;
+            m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), pps(lo, 11000), pps(lo, 21000), avs(9000, 20000)});
+            m.noise_mv = 5;
+            m.cross_at = {8000, 14000};
+            m.cross_off_mv = 100;
+            m.up_at = {10030, 16030};
+            m.up_off_mv = 90;
+            Engine e(m);
+            CHECK_COND(e.start(0, kFamProgOnly, opts) == StartResult::Ok);
+            drive(m, e);
+            check_safe_end(m, e);
+            CHECK_COND(e.stop() == Stop::Done);
+            ++runs;
+            const Agg& b = e.agg(Check::PpsBacklash);
+            const bool fail = verdict(e, Check::PpsBacklash) == Verdict::Fail;
+            // [down high under 8.0 V, under 14.0 V, up high over 10.03 V, over 16.03 V]
+            std::array<int, 4> hit{};
+            bool off = false;   // a span away from the four boundaries
+            for (const UdSpan& u : e.spans()) {
+                const int w = u.worst_mv;
+                if (u.pos == 7) continue;   // the AVS window's own limit (200 mV) holds both
+                const bool down = w >= 85 && w <= 115, up = w <= -75 && w >= -105;
+                if (down && u.lo_mv <= 7900 && u.hi_mv >= 7800 && u.hi_mv < 8000) hit[0] = w;
+                else if (down && u.pos == 6 && u.lo_mv <= 13900 && u.hi_mv >= 13800 && u.hi_mv < 14000) hit[1] = w;
+                else if (up && u.lo_mv >= 10030 && u.lo_mv <= 10200) hit[2] = w;
+                else if (up && u.pos == 6 && u.lo_mv >= 16030 && u.lo_mv <= 16200) hit[3] = w;
+                else off = true;
+            }
+            const bool all = fail && hit[0] && hit[1] && hit[2] && hit[3] && !off;
+            CHECK_COND(all);
+            if (!all || std::getenv("K2_UPDOWN")) {
+                std::printf("  four boundaries lo %d opts %u: P55 %s worst %d n %u fails %u, %zu spans (+%u dropped)\n", lo, unsigned(opts),
+                            verdict_name(verdict(e, Check::PpsBacklash)), int(b.worst), unsigned(b.n), unsigned(b.fails), e.spans().size(),
+                            unsigned(e.spans_dropped()));
+                for (const UdSpan& u : e.spans())
+                    std::printf("    APDO %u %u-%u mV: %+d mV over %u\n", unsigned(u.pos), unsigned(u.lo_mv), unsigned(u.hi_mv), int(u.worst_mv), unsigned(u.n));
+            }
+        }
+    CHECK_EQ(runs, 9);
+}
+
+// A source that Hard Resets on requests in 7.0-7.1 V: once, the pass resumes from its next step and the family ends Done with every
+// probe; three times (each resume skips the level that reset, the next one in the band resets again), the third stops the family.
+void probes_resume_after_a_reset() {
+    for (const int n : {1, 3}) {
+        Sim m;
+        charger65(m);
+        m.reset_lo_mv = 7000; m.reset_hi_mv = 7100; m.reset_n = n;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamProgOnly) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(int(e.agg(Check::SourceReset).worst), n);
+        CHECK_EQ(int(m.resumes.size()), n == 1 ? 1 : 2);
+        if (!m.resumes.empty()) CHECK_COND(m.resumes[0].mv >= 7000 && m.resumes[0].mv <= 7100);
+        if (n == 1) {
+            CHECK_EQ(int(e.agg(Check::PpsAccuracy).skip), int(Skip::None));
+            CHECK_COND(e.agg(Check::AvsBacklash).n > 2);   // the family went on to the AVS window
+        } else {
+            CHECK_EQ(int(e.agg(Check::AvsAccuracy).skip), int(Skip::Stopped));   // the family stopped at the third
+            CHECK_EQ(int(e.agg(Check::AvsAccuracy).n), 0);
+        }
+    }
+    {   // A self-powered K2 keeps the old way: the first reset ends the family.
+        Sim m;
+        charger65(m);
+        m.self = true;
+        m.reset_lo_mv = 7000; m.reset_hi_mv = 7100; m.reset_n = 1;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamProgOnly) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(int(m.resumes.size()), 0);
+        CHECK_EQ(int(e.agg(Check::AvsAccuracy).skip), int(Skip::Stopped));
+    }
+}
+
+// A source that Hard Resets on every direct entry (3 times): two resumes, and the third ends the entry and handoff stage, not the
+// family: the passes still run (before the probes they always did).
+void probes_entry_resets() {
+    Sim m;
+    charger65(m);
+    m.reset_entry = true; m.reset_n = 3;
+    Engine e(m);
+    CHECK_COND(e.start(0, kFamProgOnly) == StartResult::Ok);
+    drive(m, e);
+    check_safe_end(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_EQ(int(e.agg(Check::SourceReset).worst), 3);
+    CHECK_EQ(int(e.agg(Check::ApdoEntry).n), 3);
+    CHECK_EQ(int(e.agg(Check::ApdoEntry).fails), 3);
+    CHECK_COND(e.agg(Check::ApdoEntry).worst & kEnReset);
+    CHECK_EQ(int(e.agg(Check::ApdoHandoff).n), 0);
+    CHECK_EQ(int(e.agg(Check::PpsAccuracy).skip), int(Skip::None));
+    CHECK_COND(e.agg(Check::PpsAccuracy).n > 400);
+    CHECK_COND(e.agg(Check::AvsBacklash).n > 2);
+}
+
+// A source that takes no programmable Request over 5.9 V from a fixed contract: every entry fails on Reject, the passes (which start
+// at the window's minimum) still run, the handoffs have no way in (their setup is refused) and read no data.
+// No probe buffer (the charger test holds the lent one): the run is refused as busy ports, before anything is asked of the source.
+void probes_no_buffer_refused() {
+    Sim m;
+    typical(m);
+    m.no_probes = true;
+    Engine e(m);
+    CHECK_EQ(int(e.start(0)), int(StartResult::Busy));
+    CHECK_COND(!e.running() && e.toggles().empty() && e.spans().empty());
+    CHECK_EQ(m.requests, 0);
+}
+
+void probes_entry_refused() {
+    Sim m;
+    charger65(m);
+    m.entry_max_mv = 5900;
+    m.list({fixed(5000), fixed(9000), pps(3300, 11000), pps(3300, 21000)});
+    Engine e(m);
+    CHECK_COND(e.start(0, kFamProgOnly) == StartResult::Ok);
+    drive(m, e);
+    check_safe_end(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_EQ(int(e.agg(Check::ApdoEntry).n), 4);
+    CHECK_EQ(int(e.agg(Check::ApdoEntry).fails), 4);
+    CHECK_EQ(int(e.agg(Check::ApdoEntry).worst), kEnReject);
+    CHECK_EQ(int(verdict(e, Check::ApdoEntry)), int(Verdict::Fail));
+    CHECK_EQ(int(e.agg(Check::ApdoHandoff).n), 0);
+    CHECK_EQ(int(verdict(e, Check::ApdoHandoff)), int(Verdict::Skip));
+    CHECK_COND(e.agg(Check::PpsAccuracy).n > 400);   // the passes ran
+}
+
 int main() {
     shape_clean_source();
     shape_gain_off();
@@ -3159,6 +3547,15 @@ int main() {
     shape_step_unsteady_base_bridged();
     shape_range_unsteady_level_bridged();
     shape_step_first_landing_not_judged();
+    probes_clean_source();
+    probes_find_the_ugreen_toggles();
+    probes_backlash_source();
+    probes_resume_after_a_reset();
+    probes_entry_refused();
+    probes_no_buffer_refused();
+    probes_entry_resets();
+    updown_crossing_fails_backlash_every_phase();
+    updown_both_directions_name_the_high_leg();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
     slow_toggle_reach();

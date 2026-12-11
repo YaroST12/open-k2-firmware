@@ -199,6 +199,15 @@ inline Bytes pdspec_record_v7() {
     return w;
 }
 
+// A version 7 record with the probe lists (tests/fixtures/pdspec/tool_v7_lists.hex, its first line: tests/test_spec_record.cpp writes it).
+inline Bytes pdspec_record_v7_lists() {
+    std::string h;
+    std::ifstream("tests/fixtures/pdspec/tool_v7_lists.hex") >> h;
+    Bytes w;
+    for (std::size_t i = 0; i + 1 < h.size(); i += 2) w.push_back(std::uint8_t(std::stoi(h.substr(i, 2), nullptr, 16)));
+    return w;
+}
+
 inline specsec::ToolResult pdspec_result_v1() {
     std::string h;
     std::ifstream("tests/fixtures/pdspec/tool_v1_gold.hex") >> h;

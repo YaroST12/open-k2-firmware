@@ -131,14 +131,14 @@ bool fill_rc(fs::Fs& f) {
         }
     return s.count() == rc::kMaxCards;
 }
-// PD Spec full runs: kMaxSpecCards cards with a section, the newest kMaxRuns keeping a run file of the longest blob (2826 B, two data
+// PD Spec full runs: kMaxSpecCards cards with a section, the newest kMaxRuns keeping a run file of the longest blob (2538 B, two data
 // blocks), every run saved twice (a re-run writes the new file whole before the old one goes), then seen again (its .pss count).
 // The sections ride the packed /rc.
 bool fill_rc_runs(fs::Fs& f) {
     rc::Store s(f, card_work);
-    constexpr std::size_t kRun = pdspec::kMaxBlob + pdspec::kChangeBytes + pdspec::kFpBytes + pdspec::kProvBytes;
+    constexpr std::size_t kRun = pdspec::kMaxBlob + pdspec::kChangeBytes + pdspec::kFpBytes + pdspec::kProvBytes + pdspec::kMaxPlBytes;
     static_assert(kRun <= rc::kMaxRunBytes && kRun > fs::kBlockSize, "the worst run takes two data blocks");
-    // The densest section a run writes: version 7, every check measured at two-byte widths, an 11-PDO matrix (973 B with its provenance, of the 1 KB bound;
+    // The densest section a run writes: version 7, every check measured at two-byte widths, an 11-PDO matrix, full probe lists (1091 B with its provenance, of the 1.2 KB bound;
     // past 632 B a section takes a packed file of its own either way).
     pdspec::Matrix mx;
     for (std::size_t k = 0; k < pdspec::kCols; ++k) mx.kinds |= std::uint32_t(k < 4 ? pdspec::kColKindFix : k < 7 ? pdspec::kColKindPps : pdspec::kColKindAvs) << (2 * k);
@@ -152,8 +152,15 @@ bool fill_rc_runs(fs::Fs& f) {
         return c;
     };
     const auto fails = [](const void*, std::size_t) { return std::uint16_t(300); };
+    // full probe lists (8 windows, 8 spans) when they fit the section, as rec_from_engine writes it
+    std::array<pdspec::Toggle, pdspec::kMaxToggles> tg{};
+    std::array<pdspec::UdSpan, pdspec::kMaxToggles> ud{};
+    const pdspec::ProbeLists pl{tg, 9, ud, 9};
     std::array<std::uint8_t, rc::kMaxSpecStore> w{};
-    const std::size_t wn = specsec::rec::write(h, cell, fails, nullptr, &mx, std::span<const std::uint8_t>(std::array<std::uint8_t, specsec::rec::kProv>{}), w);
+    const std::array<std::uint8_t, specsec::rec::kProv> prov{};
+    std::size_t wn = specsec::rec::write(h, cell, fails, nullptr, &mx, prov, w, &pl);
+    if (!wn) wn = specsec::rec::write(h, cell, fails, nullptr, &mx, prov, w);
+    std::printf("[budget] densest PD Spec section %zu B of %zu\n", wn, rc::kMaxSpecStore);
     if (wn <= specsec::kToolWireBytes) return false;
     const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) { std::memset(out.data(), std::uint8_t(off ^ *static_cast<unsigned*>(c)), out.size()); };
     for (unsigned k = 0; k < 2; ++k)
@@ -237,7 +244,7 @@ const Row kRows[] = {
     {"/twin (12 x 129 B)", fill_twin, 4},
     {"/emk (140 x 98 B, packed)", fill_emk, 14},
     {"/rc (64 cards, packed, each with its list sidecar)", fill_rc, 19},
-    {"/rc PD Spec runs (4 x 2826 B + 1 in flight, 8 dense sections)", fill_rc_runs, 19},
+    {"/rc PD Spec runs (4 x 2926 B + 1 in flight, 8 dense sections)", fill_rc_runs, 20},
     {"/jr (largest plan)", fill_journal, 7},
 };
 constexpr Row kEmkQuirks{"/emk (64 x 517 B, every quirk block full)", fill_emk_quirks, 34};
@@ -320,9 +327,13 @@ const Row* all_stores_on(std::uint32_t blocks, std::uint32_t& free, bool pdstres
 // not proven free) holds them all as well, with less to spare.
 void test_all_stores_on_one_volume() {
     std::uint32_t free = 0;
+    // Recorded with docs/ARCHITECTURE.md ("Measured by the test"), 2026-12-11, PD Spec sections at the 1200 B card section with the
+    // probe lists: 21 free, 9 with PD Stress. A store change that moves them updates both.
     CHECK_EQ(all_stores_on(kVolume, free) == nullptr, 1);
     CHECK_EQ(free >= 8, 1);
+    CHECK_EQ(free, 21u);
     CHECK_EQ(all_stores_on(kVolume, free, true) == nullptr, 1);
+    CHECK_EQ(free, 9u);
     CHECK_EQ(all_stores_on(kBase, free) == nullptr, 1);
 }
 

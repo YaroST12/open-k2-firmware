@@ -24,6 +24,10 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
             return StartResult::BadCaps;
         }
     }
+    // The toggle map and the up/down compare live in a lent buffer: none (the charger test holds it) refuses the run like busy ports.
+    const std::span<std::uint8_t> pp = env_->probe_pool();
+    if (pp.size() < sizeof(ProbeState) || reinterpret_cast<std::uintptr_t>(pp.data()) % alignof(ProbeState)) return StartResult::Busy;
+    pb_ = ::new (pp.data()) ProbeState{};
     running_ = true;
     t0_ = now_ms;
     suspect_ = 0;
@@ -35,7 +39,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     mask_ = fam_normal(families);
     if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
     cable_ = env_->cable();
-    full20_ = (opts & kOptFull20) != 0;
+    fine_ = (opts & kOptFull20) ? Fine::Full : (opts & kOptPhone) ? Fine::Phone : Fine::Zones;
     plan();   // preliminary (the guards and a stop stand on it): the window makes it again from the settled list
     seen_rx_ = s.caps_rx;
     chg_ = {};
@@ -88,7 +92,7 @@ void Engine::plan() {
     }
     for (std::uint8_t k = 0; k < L_.n_fixed; ++k) put(L_.fixed[k], kColKindFix);
     for (std::uint8_t k = 0; k < L_.n_prog; ++k) put(L_.prog[k].pos, L_.prog[k].kind == ProgKind::Avs ? kColKindAvs : kColKindPps);
-    mx_.kinds = kinds;
+    pb_->mx.kinds = kinds;
 }
 
 // The live list against the run's, object by object. Same voltages with more current (or other bits of the object) is no change (the
@@ -181,7 +185,9 @@ void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
     env_->on_settle(cw_lists_, static_cast<std::uint16_t>(cw_last_ - cw_t0_));
     seen_rx_ = s.caps_rx;
     if (cw_reset_) {
-        if (list_ok(now) && epr_list_ok(now)) next_family();
+        if (!list_ok(now) || !epr_list_ok(now)) return;
+        if (resume_) { resume_ = false; resume_go(now); }
+        else next_family();
         return;
     }
     if (const pd::CapsCheck k = pd::caps_check(env_->caps()); !k.ok()) {
@@ -215,7 +221,7 @@ void Engine::meas(Check c, const Meas& m, bool also_bad) {
     const bool bad = agg_[static_cast<std::size_t>(c)].add(def(c).kind, m, also_bad);
     // The matrix files a step's measurements under the level asked for (a fixed step: its target PDO; a programmable move: its APDO; a
     // keep-alive wait: the level it waits at).
-    if (fam_ == Family::Transitions || fam_ == Family::Pps || fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive) mx_.add(c, tgt_pos_, bad);
+    if (fam_ == Family::Transitions || fam_ == Family::Pps || fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive) pb_->mx.add(c, tgt_pos_, bad);
 #if K2_SPECROWS
     if (const std::uint8_t b = tr_bit(c)) {
         cur_.seen = static_cast<std::uint8_t>(cur_.seen | b);
@@ -235,8 +241,8 @@ void Engine::skip_family(Family f, Skip why) {
     for (std::size_t k = 0; k < kChecks; ++k) if (owns(f, Check(k))) skip(Check(k), why);
     // A family cut short (or left out): its levels' unmeasured cells read skip, not "not applicable".
     const bool cut = why == Skip::Refused || why == Skip::Stopped || why == Skip::NotReached || why == Skip::NotSelected || why == Skip::SelfPowered;
-    if (cut && f == Family::Transitions) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | mx_.cols_of(kColFix));
-    if (cut && f == Family::Pps) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | mx_.cols_of(kColPps | kColAvs | kColEavs));
+    if (cut && f == Family::Transitions) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | pb_->mx.cols_of(kColFix));
+    if (cut && f == Family::Pps) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | pb_->mx.cols_of(kColPps | kColAvs | kColEavs));
 }
 
 void Engine::next_family() {
@@ -256,6 +262,7 @@ void Engine::go(std::uint8_t pos, std::uint16_t mv, After a, std::uint32_t now) 
     {
         const std::int32_t cur = s.pos ? level_mv(s.pos, s.mv) : 5000, want = level_mv(pos, mv);
         allowed_mv_ = cur > want ? cur : want;
+        if (ph_ == Ph::Probe && s.vbus_mv > allowed_mv_) allowed_mv_ = s.vbus_mv;   // a probe level read before a slow fall got there
     }
     if (s.state == pd::SinkState::Ready && s.pos == pos && (mv == 0 || s.mv == mv)) { ph_ = Ph::Settle; return; }
     sent_ = false;
@@ -304,12 +311,13 @@ bool Engine::settled(const Snapshot& s) const {
 
 // A setup level the source would not give (Reject / Wait / refused by the sink): the family ends here, back to 5 V.
 void Engine::refused(std::uint32_t now) {
+    if (ph_ == Ph::Probe || (after_ == After::Probe && ph_ == Ph::Goto)) { probe_refused(now); return; }
     env_->on_note(K2_P("level refused"));
     env_->capture_stop();
     if (after_ == After::Family && ph_ == Ph::Goto) { finish(Stop::Stuck, now); return; }   // even 5 V refused: nothing to restore to
     if (fam_ == Family::Transitions) {   // that level is left out, the walk goes on with the pairs that do not touch it
         for (std::uint8_t k = 0; k < L_.n_fixed; ++k) if (L_.fixed[k] == tgt_pos_) bad_ = static_cast<std::uint8_t>(bad_ | 1u << k);
-        if (tgt_pos_) mx_.skip_cols = static_cast<std::uint16_t>(mx_.skip_cols | 1u << (tgt_pos_ - 1));   // its cells read skip
+        if (tgt_pos_) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | 1u << (tgt_pos_ - 1));   // its cells read skip
         if (ph_ == Ph::Measure) {
             cur_.flags |= kTrRefused;
             push_tr(cur_);
@@ -339,6 +347,27 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
     }
     if (silenced_) { env_->keepalive_silence(Silence::Off); silenced_ = false; }
     env_->capture_stop();
+    if (ph_ == Ph::Probe && pb_->v.judge) move_meas(pb_->v.bits | kEnReset);   // an entry / handoff that cost the contract: its finding
+    toggle_drain(true);
+    // A host-powered K2 survives the reset: the programmable family notes the level, recovers and goes on from the next step, at most
+    // kMaxResumes times per pass (R10 counts every reset). In a probe stage the next reset ends that stage, not the family: the passes
+    // ran before the probes existed and must not be lost to them. A self-powered K2 does not survive it; an EPR AVS window would need
+    // EPR mode again: both keep the old way (the family ends).
+    const bool epr_win = (pr_ == Pr::None || pr_ >= Pr::Zoom) && w_ < L_.n_prog && win_epr(prog());
+    if (fam_ == Family::Pps && !self_ && !epr_win && (pb_->v.resumes < kMaxResumes || pr_ != Pr::None)) {
+        const bool spent = pb_->v.resumes >= kMaxResumes;
+        ++pb_->v.resumes;
+        if (resumes_run_ < 0xFF) ++resumes_run_;
+        rs_ = pr_ != Pr::None ? (spent ? Rs::ProbeStop : Rs::Probe)
+                              : after_ == After::PpsSteps && (ph_ == Ph::Goto || ph_ == Ph::Settle) ? Rs::PassStart : Rs::Pass;
+        env_->on_resume(tgt_pos_, tgt_mv_, pb_->v.resumes);
+        hold_want_ = false;
+        resume_ = true;
+        ph_ = Ph::Recover;
+        phase_t_ = now;
+        asked_ = false;
+        return;
+    }
     skip_family(fam_, Skip::Stopped);
     after_ = After::Family;
     ph_ = Ph::Recover;
@@ -375,10 +404,16 @@ void Engine::begin_family(std::uint32_t now) {
                 (L_.prog[k].kind == ProgKind::Pps ? pps : win_epr(L_.prog[k]) ? eavs : avs) = true;
             }
             const bool epr_cable = cable_.id ? cable_.epr() : env_->epr_proof();
+            std::uint8_t spr_wins = 0;   // the windows entry and handoff run on (no EPR AVS: it needs EPR mode, not a 5 V contract)
+            for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (win_sel(L_.prog[k]) && !win_epr(L_.prog[k])) ++spr_wins;
             for (std::size_t k = 0; k < kChecks; ++k) {
                 if (!owns(fam_, Check(k))) continue;
                 const Check c = Check(k);
-                if (eavs_check(c)) {
+                if (probe_move_check(c)) {
+                    if (!(mask_ & (kFamPps | kFamAvs))) skip(c, Skip::NotSelected);
+                    else if (spr_wins == 0) skip(c, Skip::NoPps);
+                    else if (c == Check::ApdoHandoff && spr_wins < 2) skip(c, Skip::OneLevel);
+                } else if (eavs_check(c)) {
                     if (!(mask_ & kFamEprAvs)) skip(c, Skip::NotSelected);
                     else if (!eavs) skip(c, epr_cable ? Skip::NoAvs : Skip::NoEprProof);
                 } else if (avs_check(c)) {
@@ -392,12 +427,11 @@ void Engine::begin_family(std::uint32_t now) {
             }
             if (!pps && !avs && !eavs) { next_family(); return; }
             items_ = 0;
-            for (w_ = 0; w_ < L_.n_prog; ++w_) if (win_sel(L_.prog[w_])) items_ = static_cast<std::uint8_t>(items_ + kClasses);
+            for (w_ = 0; w_ < L_.n_prog; ++w_) if (win_sel(L_.prog[w_])) items_ = static_cast<std::uint8_t>(items_ + window_passes(L_.prog[w_]));
             w_ = 0;
             if (!win_sel(prog()) && !win_next()) { next_family(); return; }
-            cls_ = 0;
             env_->on_item(fam_, 0, items_);
-            go(prog().pos, static_cast<std::uint16_t>(prog().lo), After::PpsSteps, now);
+            probe_stage(Pr::Entry, now);   // entry and handoff first, from the 5 V contract the family starts on; then the passes
             return;
         }
         case Family::PpsKeepAlive: {
@@ -489,6 +523,10 @@ void Engine::after(const Snapshot& s, std::uint32_t now) {
             phase_t_ = now;
             return;
         case After::Family: next_family(); return;
+        case After::Probe:
+            cur_mv_ = programmable(tgt_pos_) ? tgt_mv_ : 0;
+            probe_next(now);
+            return;
     }
 }
 
@@ -714,25 +752,43 @@ void Engine::live_band(const Snapshot& s, std::uint32_t now) {
 
 const Prog& Engine::prog() const { return L_.prog[w_]; }
 
+void Engine::pass_go(std::uint32_t now) {
+    const PassStep st = pass_step(prog(), wp_);
+    const std::int32_t start = part_lo(prog(), st.part);
+    if (cur_mv_ != start || tgt_pos_ != prog().pos) { go(prog().pos, static_cast<std::uint16_t>(start), After::PpsSteps, now); return; }
+    pass_begin(now);
+}
+
 void Engine::pass_begin(std::uint32_t now) {
     const Prog& p = prog();
-    sw_ = make_sweep(p, cls_, full20_);
+    const PassStep st = pass_step(p, wp_);
+    cls_ = st.cls;
+    part_ = st.part;
+    rec_ = base_ + cls_;
+    sw_ = make_sweep(p, cls_, fine_, part_);
     have_pend_ = false;
     holds_pass_ = 0;
+    pb_->v.resumes = 0;
+    toggle_drain(true);
+    pb_->ud.fill(0);   // every level: not reached on the way up
+    pb_->v.ud_based = false;
+    pb_->v.ud_lo = static_cast<std::uint16_t>(part_lo(p, part_));
     dir_ = 0;
     asked_top_ = false;
     fit_.start(p.lo);
     steps_.start(step_mv(p.kind, cls_), p.kind == ProgKind::Avs);
     if (cls_ == 0) step_base_.start();   // a window's first pass; a later class starts from the last one's final level, as prev_mv_
     range_.start(p.lo);
-    PassRec r;
-    r.pos = p.pos;
-    r.cls = static_cast<std::uint8_t>(cls_ | (p.kind == ProgKind::Avs ? kPassAvs : 0));
-    r.lo_mv = static_cast<std::uint16_t>(p.lo);
-    r.hi_mv = static_cast<std::uint16_t>(p.hi);
-    r.min_delta_mv = 0x7FFF;
-    r.over_mv = -0x7FFF;
-    if (std::uint8_t* m = pass_raw()) ::new (m) PassRec(r);
+    if (part_ != Part::Sub) {   // the part under 5 V adds to the record its class made above it
+        PassRec r;
+        r.pos = p.pos;
+        r.cls = static_cast<std::uint8_t>(cls_ | (p.kind == ProgKind::Avs ? kPassAvs : 0));
+        r.lo_mv = static_cast<std::uint16_t>(p.lo);
+        r.hi_mv = static_cast<std::uint16_t>(p.hi);
+        r.min_delta_mv = 0x7FFF;
+        r.over_mv = -0x7FFF;
+        if (std::uint8_t* m = pass_raw()) ::new (m) PassRec(r);
+    }
     prog_next(now);
 }
 
@@ -748,7 +804,11 @@ void Engine::prog_next(std::uint32_t now) {
         pass_end(now);
         return;
     }
-    if (!m.measured) { go(prog().pos, static_cast<std::uint16_t>(m.mv), After::PpsNext, now); return; }
+    if (!m.measured) {   // a setup move: the detector's run of levels ends here
+        toggle_drain(true);
+        go(prog().pos, static_cast<std::uint16_t>(m.mv), After::PpsNext, now);
+        return;
+    }
     const std::int8_t d = m.mv > cur_mv_ ? 1 : -1;
     if (pps && dir_ == 1 && d == -1 && !asked_top_) {   // the top of the pass: ask before the first move down
         asked_top_ = true;
@@ -757,6 +817,7 @@ void Engine::prog_next(std::uint32_t now) {
         status_begin(now);
         return;
     }
+    if (dir_ && d != dir_) toggle_drain(true);   // the turn: a level reached from the other side is its own run
     dir_ = d;
     const Snapshot s = env_->snapshot();
     from_us_ = s.now_us;
@@ -766,7 +827,7 @@ void Engine::prog_next(std::uint32_t now) {
     cur_mv_ = m.mv;
     const std::int32_t step = std::abs(tgt_mv_ - from_mv_);
     captured_ = env_->capture_start(!pdspec::large_step(prog().kind == ProgKind::Avs, step) ? kPostStepUs : epr_pos(tgt_pos_) ? kPostLargeEprUs : kPostLargeUs);
-    if (captured_) env_->capture_label(tgt_pos_, tgt_mv_, n_pass_, true);
+    if (captured_) env_->capture_label(tgt_pos_, tgt_mv_, rec_, true);
     if (!captured_) for (const Check c : prog_checks_meter()) skip(c, Skip::NoCapture);
     allowed_mv_ = from_mv_ > tgt_mv_ ? from_mv_ : tgt_mv_;
     phase_t_ = now;
@@ -775,14 +836,16 @@ void Engine::prog_next(std::uint32_t now) {
 }
 
 void Engine::pass_end(std::uint32_t now) {
-    if (cls_ < kSlam) judge_pass();
-    if (pass_raw()) ++n_pass_;
+    // The part under 5 V (run last) is not analysed on its own: its top is 5 V by design, and the main part has judged the pass.
+    if (cls_ < kSlam && part_ != Part::Sub) judge_pass();
+    toggle_drain(true);
+    if (part_ != Part::Sub && pass_raw()) n_pass_ = rec_ + 1;
     ++item_;
     if (item_ < items_) env_->on_item(fam_, item_, items_);   // the next pass's number; none after the last
-    if (++cls_ < kClasses) { pass_begin(now); return; }    // the pass ended at the window's minimum: the next class starts there
-    cls_ = 0;
-    if (win_next()) { go(prog().pos, static_cast<std::uint16_t>(prog().lo), After::PpsSteps, now); return; }
-    restore(now);
+    if (++wp_ < window_passes(prog())) { pass_go(now); return; }   // a pass ends at its part's minimum: the next one of the part starts there
+    wp_ = 0;
+    base_ = n_pass_;
+    probe_stage(Pr::Zoom, now);   // the window's probes, then probes_end: the next window or 5 V
 }
 
 // The checks the meter feeds (a busy capture skips them).
@@ -853,6 +916,7 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
 
 void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) {
     const Level& v = lv_;
+    toggle_push(v.mv.to_mv, v.final_mv, spread_known ? spread_mv : 0, v.a);
     const std::int32_t lim = stable_limit_mv(v.mv.avs);
     if (spread_known) meas(v.mv.avs ? Check::AvsStable : Check::PpsStable, {spread_mv, 0, 0, lim, v.a, v.b});
     // An unsteady level has no one value: its own monotonic / track step and the next one's are not judged (the stable check owns the
@@ -875,6 +939,7 @@ void Engine::judge_level(PassRec& r, std::int32_t spread_mv, bool spread_known) 
     // The range wants one upward pass: the 20 mV windows (unmeasured jumps between them) are not one. From the last steady level, so an
     // unsteady one in between is bridged (prog_shape.hpp RangeTrack).
     if (v.up && v.mv.cls < kSlam && !sw_.windowed()) range_.level(v.mv.from_mv, v.mv.to_mv, v.final_mv, prev_valid_, prev_mv_);
+    updown();
     if (prev_valid_) {
         const std::int32_t delta = v.up ? v.final_mv - prev_mv_ : prev_mv_ - v.final_mv;
         meas(v.mv.avs ? Check::AvsMonotonic : Check::PpsMonotonic, {delta, 0, -kMonoAllowMv, 0, v.a, v.b});
@@ -983,6 +1048,374 @@ void Engine::next_item(std::uint32_t now) {
     if (item_ >= items_) { restore(now); return; }
     env_->on_item(fam_, item_, items_);
     measure_begin(now);
+}
+
+// ---- probes ----
+// Before the passes, from the 5 V contract the family starts on: entry (5 V straight to each SPR window's middle and top, T60) and
+// handoff (window to window, PPS to AVS, middle to middle and back, T70). After a window's passes: a 20 mV zoom from above over each
+// coarse-pass toggle hit (PPS), a 3 s look from above at each toggle (its phase), and the backlash at two centres (P55 / A55). A probe
+// level is one Request, read at poll pace (probe_poll); nothing of it goes to the pass records or the monotonic chain.
+
+void Engine::passes_begin(std::uint32_t now) {
+    pr_ = Pr::None;
+    wp_ = 0;
+    base_ = n_pass_;
+    pass_go(now);
+}
+
+std::int32_t Engine::snap(const Prog& p, std::int32_t mv) const {
+    const std::int32_t g = grid(p);
+    std::int32_t v = mv / g * g;
+    if (v < p.lo) v += g;
+    return v > p.hi ? p.hi : v;
+}
+
+std::int32_t Engine::spr_mid(const Prog& p) const { return snap(p, ((split5(p) ? kSubFiveMv : p.lo) + p.hi) / 2); }
+
+void Engine::probe_stage(Pr p, std::uint32_t now) {
+    pr_ = p;
+    pb_->v.i = pb_->v.n = 0;
+    pr_t_ = nullptr;
+    if (p == Pr::Entry || p == Pr::Zoom) pb_->v.resumes = 0;   // the entry and handoff of the family, a window's probes: one pass's budget
+    if (p == Pr::Entry || p == Pr::Handoff) pb_->v.k = spr_from(0);
+    if (p == Pr::Handoff) pb_->v.k2 = spr_from(static_cast<std::uint8_t>(pb_->v.k + 1));
+    if (p == Pr::Backlash) pb_->v.k = 0;
+    probe_next(now);
+}
+
+Toggle* Engine::probe_toggle(std::uint8_t skip_flags) {
+    ToggleMap& m = pb_->tmap;
+    for (std::size_t i = 0; i < m.size(); ++i)
+        if (m[i].pos == prog().pos && !(m[i].flags & skip_flags)) return &m[i];
+    return nullptr;
+}
+
+void Engine::probe_item_end() {
+    pb_->v.i = 0;
+    switch (pr_) {
+        case Pr::Entry: pb_->v.k = spr_from(static_cast<std::uint8_t>(pb_->v.k + 1)); break;
+        case Pr::Handoff: pb_->v.k = pb_->v.k2; pb_->v.k2 = spr_from(static_cast<std::uint8_t>(pb_->v.k2 + 1)); break;
+        case Pr::Zoom: toggle_drain(true); break;
+        case Pr::Backlash: ++pb_->v.k; break;
+        case Pr::Revisit:
+        case Pr::None: break;
+    }
+}
+
+void Engine::probe_next(std::uint32_t now) {
+    pb_->v.judge = false;
+    pb_->v.reask = false;
+    switch (pr_) {
+        case Pr::Entry: {
+            if (pb_->v.k >= L_.n_prog) { probe_stage(Pr::Handoff, now); return; }
+            const Prog& p = L_.prog[pb_->v.k];
+            const std::uint8_t i = pb_->v.i++;
+            if (i == 0 || i == 2) { probe_setup(1, 0, now); return; }
+            if (i == 1 || i == 3) {
+                pb_->v.judge = true;
+                pb_->v.bits = 0;
+                probe_go(p.pos, i == 1 ? spr_mid(p) : snap(p, p.hi), kEntrySettleMs, kEntrySettleMs + kEntryReadMs, now);
+                return;
+            }
+            probe_item_end();
+            probe_next(now);
+            return;
+        }
+        case Pr::Handoff: {
+            if (pb_->v.k2 >= L_.n_prog) { passes_begin(now); return; }
+            const Prog& a = L_.prog[pb_->v.k];
+            const Prog& b = L_.prog[pb_->v.k2];
+            const std::uint8_t i = pb_->v.i++;
+            if (i == 0) { probe_setup(a.pos, spr_mid(a), now); return; }
+            if (i == 1 || i == 2) {
+                const Prog& to = i == 1 ? b : a;
+                pb_->v.judge = true;
+                pb_->v.bits = 0;
+                probe_go(to.pos, spr_mid(to), kEntrySettleMs, kEntrySettleMs + kEntryReadMs, now);
+                return;
+            }
+            probe_item_end();
+            probe_next(now);
+            return;
+        }
+        case Pr::Zoom: {
+            const Prog& p = prog();
+            if (pb_->v.i == 0) {
+                pr_t_ = fine_ != Fine::Full && pb_->v.n < kZoomsPerWin ? probe_toggle(kTgFine | kTgZoomed | kTgAvs) : nullptr;
+                if (!pr_t_) { probe_stage(Pr::Revisit, now); return; }
+                pr_t_->flags = static_cast<std::uint8_t>(pr_t_->flags | kTgZoomed);
+                ++pb_->v.n;
+                pb_->v.c = pr_t_->at_mv;
+                pb_->v.i = 1;
+                toggle_drain(true);
+                probe_setup(p.pos, std::min(pb_->v.c + kZoomSpanMv + kZoomStepMv, p.hi), now);
+                return;
+            }
+            while (true) {   // from 100 mV over the hit down to 100 mV under it, inside the window
+                const std::int32_t mv = pb_->v.c + kZoomSpanMv - (pb_->v.i - 1) * kZoomStepMv;
+                if (mv < pb_->v.c - kZoomSpanMv || mv < p.lo) { probe_item_end(); probe_next(now); return; }
+                ++pb_->v.i;
+                if (mv <= p.hi) { probe_go(p.pos, mv, 250, 450, now); return; }
+            }
+        }
+        case Pr::Revisit: {
+            const Prog& p = prog();
+            if (pb_->v.i == 0) {
+                pr_t_ = pb_->v.n < kRevisitsPerWin ? probe_toggle(kTgRevisited) : nullptr;
+                if (!pr_t_) { probe_stage(Pr::Backlash, now); return; }
+                pr_t_->flags = static_cast<std::uint8_t>(pr_t_->flags | kTgRevisited);
+                ++pb_->v.n;
+                pb_->v.c = pr_t_->at_mv;
+                pb_->v.i = 1;
+                probe_setup(p.pos, std::min(pb_->v.c + 5 * grid(p), p.hi), now);   // from above, five programming steps
+                return;
+            }
+            if (pb_->v.i == 1) { pb_->v.i = 2; probe_go(p.pos, pb_->v.c, 300, 300 + kRevisitHoldMs, now); return; }
+            probe_item_end();
+            probe_next(now);
+            return;
+        }
+        case Pr::Backlash: {
+            const Prog& p = prog();
+            if (pb_->v.k >= 2) { probes_end(now); return; }
+            const std::int32_t d = grid(p), lo = split5(p) ? kSubFiveMv : p.lo;
+            if (pb_->v.i == 0) {
+                pb_->v.c = snap(p, lo + (p.hi - lo) * (pb_->v.k + 1) / 3);
+                if (pb_->v.c - d < p.lo || pb_->v.c + d > p.hi) { probe_item_end(); probe_next(now); return; }
+                pb_->v.lo = 0x7FFFFFFF;
+                pb_->v.hi = -0x7FFFFFFF;
+                pb_->v.i = 1;
+                probe_setup(p.pos, pb_->v.c + d, now);
+                return;
+            }
+            const std::uint8_t i = pb_->v.i++;
+            if (i >= 4 * kBacklashCycles) {   // 2 x kBacklashCycles reads at the centre, a side step between each two
+                const bool avs = p.kind == ProgKind::Avs;
+                if (pb_->v.hi >= pb_->v.lo)
+                    meas(avs ? Check::AvsBacklash : Check::PpsBacklash,
+                         {pb_->v.hi - pb_->v.lo, 0, 0, backlash_limit_mv(avs), p.pos, static_cast<std::uint8_t>(pb_->v.c / 100)});
+                probe_item_end();
+                probe_next(now);
+                return;
+            }
+            const bool avs = p.kind == ProgKind::Avs;
+            // The read: from a step above, then from a step below (a 20 mV step settles in tPpsSrcTransSmall, 25 ms; the mean of the last
+            // 120 ms is about six monitor polls); the side steps only need the move.
+            if (i & 1) probe_go(p.pos, pb_->v.c, avs ? 350 : 200, avs ? 500 : 320, now);
+            else probe_go(p.pos, (i / 2) & 1 ? pb_->v.c - d : pb_->v.c + d, avs ? 300 : 150, avs ? 300 : 150, now);
+            return;
+        }
+        case Pr::None: return;
+    }
+}
+
+void Engine::probes_end(std::uint32_t now) {
+    for (const Toggle& t : pb_->tmap.list()) if (t.pos == prog().pos) env_->on_toggle(t);
+    for (const UdSpan& u : pb_->spans.list()) if (u.pos == prog().pos) env_->on_span(u);
+    pr_ = Pr::None;
+    if (win_next()) { pass_go(now); return; }
+    restore(now);
+}
+
+void Engine::probe_go(std::uint8_t pos, std::int32_t mv, std::uint32_t settle_ms, std::uint32_t dwell_ms, std::uint32_t now) {
+    const Snapshot s = env_->snapshot();
+    tgt_pos_ = pos;
+    tgt_mv_ = static_cast<std::uint16_t>(mv);
+    const std::int32_t cur = s.pos ? level_mv(s.pos, s.mv) : 5000;
+    allowed_mv_ = cur > mv ? cur : mv;
+    if (ph_ == Ph::Probe && s.vbus_mv > allowed_mv_) allowed_mv_ = s.vbus_mv;
+    pb_->v.settle = settle_ms;
+    pb_->v.dwell = dwell_ms;
+    pb_->v.acc = false;
+    sent_ = false;
+    phase_t_ = now;
+    ph_ = Ph::Probe;
+}
+
+void Engine::probe_poll(const Snapshot& s, std::uint32_t now) {
+    if (!sent_) { (void)send(now); return; }
+    if (!pb_->v.acc) {
+        const int o = outcome(s);
+        if (o == 0) { if (now - send_t0_ > kStepMaxMs) finish(Stop::Stuck, now); return; }
+        if (o == -1) { refused(now); return; }
+        if (o == -2) { lost(s, now); return; }
+        pb_->v.acc = true;
+        pb_->v.t1 = now;
+        pb_->v.sum = pb_->v.ns = 0;
+        hold_.start();
+        cur_mv_ = tgt_mv_;
+        if (pb_->v.judge && !pb_->v.reask) {   // a PDO change: PS_RDY within tSrcTransReq; an edge stamp judges, a main-loop stamp over it is only suspect
+            const bool exact = (s.accept_us & 1) && (s.ps_rdy_us & 1) && static_cast<std::int32_t>(s.ps_rdy_us - s.accept_us) > 0;
+            bool known = exact;
+            std::uint32_t us = exact ? s.ps_rdy_us - s.accept_us : 0;
+            if (!exact && s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) { known = true; us = (s.ps_rdy_at - s.accept_at) * 1000; }
+            const std::uint32_t lim =
+                ((epr_pos(tgt_pos_) ? pd::spec::kSrcTransReqEprMs : pd::spec::kSrcTransReqSprMs) + pd::spec::kPsRdyWireOverheadMs) * 1000;
+            if (known && us > lim) {
+                if (exact) pb_->v.bits |= kEnRdy;
+                else bump_sat(suspect_);
+            }
+        }
+        return;
+    }
+    if (now - pb_->v.t1 >= pb_->v.settle && s.vbus_mv >= 0) {
+        hold_.feed(s.vbus_mv);
+        pb_->v.sum += s.vbus_mv;
+        ++pb_->v.ns;
+    }
+    if (now - pb_->v.t1 >= pb_->v.dwell) probe_done(now);
+}
+
+void Engine::move_meas(std::int32_t bits) {
+    meas(pr_ == Pr::Handoff ? Check::ApdoHandoff : Check::ApdoEntry, {bits, 0, 0, 0, tgt_pos_, static_cast<std::uint8_t>(tgt_mv_ / 100)});
+}
+
+void Engine::probe_done(std::uint32_t now) {
+    const std::int32_t mean = pb_->v.ns ? pb_->v.sum / pb_->v.ns : -1;
+    switch (pr_) {
+        case Pr::Entry:
+        case Pr::Handoff:
+            if (!pb_->v.reask) {
+                if (mean < pd::programmable_floor_mv(tgt_mv_) || mean > pd::programmable_ceiling_mv(tgt_mv_)) pb_->v.bits |= kEnLevel;
+                if (mean >= 0) {   // the same Request again: a source whose offset sticks until the next Request shows it here
+                    pb_->v.first = mean;
+                    pb_->v.reask = true;
+                    probe_go(tgt_pos_, tgt_mv_, kEntrySettleMs, kEntrySettleMs + kEntryReadMs, now);
+                    return;
+                }
+            } else if (mean >= 0 && std::abs(pb_->v.first - mean) > backlash_limit_mv(pdo(tgt_pos_).type == pd::PdoType::Avs)) {
+                pb_->v.bits |= kEnLanded;
+            }
+            move_meas(pb_->v.bits);
+            break;
+        case Pr::Zoom:
+            if (mean >= 0) toggle_push(tgt_mv_, mean, hold_.spread(), static_cast<std::uint8_t>(tgt_pos_ | 0x80));
+            break;
+        case Pr::Revisit:
+            if (mean >= 0 && pr_t_) {
+                const std::int32_t dev = mean - pb_->v.c - pr_t_->trend_mv, spread = hold_.spread();
+                pr_t_->phase = ToggleMap::judge(pb_->v.c, mean, spread, pr_t_->trend_mv);
+                if (pr_t_->looks < 0xFF) ++pr_t_->looks;
+                if (pr_t_->phase != TogglePhase::Quiet && pr_t_->seen < 0xFF) ++pr_t_->seen;
+                const std::int32_t size = std::max(dev < 0 ? -dev : dev, spread);
+                meas(prog().kind == ProgKind::Avs ? Check::AvsToggle : Check::PpsToggle,
+                     {size, 0, 0, kToggleMv, static_cast<std::uint8_t>(tgt_pos_ | 0x80), static_cast<std::uint8_t>(pb_->v.c / 100)});
+            }
+            break;
+        case Pr::Backlash:
+            if (((pb_->v.i - 1) & 1) && mean >= 0) {   // a read (odd step), not a side step
+                pb_->v.lo = std::min(pb_->v.lo, mean);
+                pb_->v.hi = std::max(pb_->v.hi, mean);
+            }
+            break;
+        case Pr::None: break;
+    }
+    probe_next(now);
+}
+
+// A probe level not given. The source's Reject / Wait of an entry or handoff move is its finding (the old contract stays); any other
+// refusal (the sink's guards, a zoom or backlash level the source would not give) ends that probe item.
+void Engine::probe_refused(std::uint32_t now) {
+    if (ph_ == Ph::Probe && pb_->v.judge && sent_) {
+        move_meas(pb_->v.bits | kEnReject);
+        if (pr_ == Pr::Handoff && pb_->v.i == 2 && !pb_->v.reask) ++pb_->v.i;   // the move there refused: there is no way back to judge
+        probe_next(now);
+        return;
+    }
+    env_->on_note(K2_P("probe level refused"));
+    probe_item_end();
+    probe_next(now);
+}
+
+// P55's up/down compare over a pass (not the slams): the up leg keeps each 100 mV request's residual, the down leg compares its own
+// with it. The meter's gain error is the same both ways, so the difference is the source's alone.
+namespace {
+// P55's up-leg cells: kUdBits each, packed (ProbeState::ud), the value + 16; 0 = not reached.
+int ud_get(const ProbeState& p, std::size_t i) {
+    const std::size_t bit = i * kUdBits;
+    const unsigned w = p.ud[bit / 8] | unsigned(p.ud[bit / 8 + 1]) << 8;
+    return static_cast<int>(w >> (bit % 8) & 31u);
+}
+void ud_set(ProbeState& p, std::size_t i, int cell) {
+    const std::size_t bit = i * kUdBits;
+    const unsigned sh = bit % 8;
+    unsigned w = p.ud[bit / 8] | unsigned(p.ud[bit / 8 + 1]) << 8;
+    w = (w & ~(31u << sh)) | (static_cast<unsigned>(cell) & 31u) << sh;
+    p.ud[bit / 8] = static_cast<std::uint8_t>(w);
+    p.ud[bit / 8 + 1] = static_cast<std::uint8_t>(w >> 8);
+}
+}  // namespace
+
+void Engine::updown() {
+    const Level& v = lv_;
+    if (v.mv.cls >= kSlam) return;
+    const std::int32_t off = v.mv.to_mv - pb_->v.ud_lo;
+    if (off < 0 || off % 100 != 0 || static_cast<std::size_t>(off / 100) >= kUdLevels) return;
+    const std::size_t i = static_cast<std::size_t>(off / 100);
+    const std::int32_t res = v.final_mv - v.mv.to_mv;
+    const std::int32_t unit = v.mv.avs ? 20 : 10;
+    if (v.up) {
+        if (!pb_->v.ud_based) { pb_->v.ud_base = static_cast<std::int16_t>(res); pb_->v.ud_based = true; }
+        const std::int32_t d = res - pb_->v.ud_base;
+        std::int32_t q = (d + (d >= 0 ? unit / 2 : -unit / 2)) / unit;
+        q = q < -15 ? -15 : q > 15 ? 15 : q;
+        ud_set(*pb_, i, static_cast<int>(q) + 16);
+        return;
+    }
+    const int cell = ud_get(*pb_, i);
+    if (cell == 0) return;   // not reached on the way up (a refused or unsteady level, a setup move)
+    const std::int32_t up = pb_->v.ud_base + (cell - 16) * unit;
+    const std::int32_t diff = res - up, lim = backlash_limit_mv(v.mv.avs);
+    meas(v.mv.avs ? Check::AvsBacklash : Check::PpsBacklash, {diff < 0 ? -diff : diff, 0, 0, lim, v.a, v.b});
+    if (diff > lim || diff < -lim) {
+        const bool kept = pb_->spans.add(v.mv.pos, v.mv.avs, v.mv.to_mv, diff, std::max<std::int32_t>(100, step_mv(prog().kind, v.mv.cls)));
+        env_->on_hit(true, v.mv.pos, v.mv.to_mv, diff, kept);
+    }
+}
+
+// The run of judged levels the detector holds: every one gets its toggle value (P25 / A25 / E25), a hit goes to the map.
+void Engine::toggle_push(std::int32_t req_mv, std::int32_t out_mv, std::int32_t spread_mv, std::uint8_t a) {
+    pb_->det.push({req_mv, out_mv, spread_mv, a});
+    toggle_drain(false);
+}
+
+void Engine::toggle_drain(bool cut, bool landing) {
+    if (cut) pb_->det.cut(landing);
+    ToggleOut o;
+    while (pb_->det.pop(o)) {
+        const bool avs = prog().kind == ProgKind::Avs;
+        meas(avs ? Check::AvsToggle : Check::PpsToggle, {o.size(), 0, 0, kToggleMv, o.a, static_cast<std::uint8_t>(o.req_mv / 100)});
+        if (!o.hit) continue;
+        const auto pos = static_cast<std::uint8_t>(o.a & 15);
+        const bool kept = pb_->tmap.add(pos, avs, o.req_mv, o.size(), o.trend_mv, (o.a >> 4 & 7) == 0, avs ? 200 : 100) != nullptr;
+        env_->on_hit(false, pos, o.req_mv, o.size(), kept);
+    }
+}
+
+// After the recovery from a reset the programmable family resumed (lost): at 5 V now, so every way on starts with a setup move.
+void Engine::resume_go(std::uint32_t now) {
+    cur_mv_ = 0;
+    tgt_pos_ = 1;
+    prev_valid_ = false;
+    switch (rs_) {
+        case Rs::PassStart: pass_go(now); return;
+        case Rs::Probe:
+            if (pr_ != Pr::Entry) probe_item_end();   // an entry goes on with its next step (from 5 V, as it is)
+            probe_next(now);
+            return;
+        case Rs::ProbeStop:   // the entry and handoff give way to the passes; a window's probes to the next window
+            if (pr_ == Pr::Entry || pr_ == Pr::Handoff) passes_begin(now);
+            else probes_end(now);
+            return;
+        case Rs::Pass: {
+            // The move after the one that reset, reached by a setup move: the level that reset is not asked again.
+            Move m;
+            if (have_pend_) { m = pend_; have_pend_ = false; asked_top_ = true; }
+            else if (!sw_.next(m)) { asked_end_ = true; prog_next(now); return; }   // its last move: no PPS_Status ask from 5 V
+            go(prog().pos, static_cast<std::uint16_t>(m.mv), After::PpsNext, now);
+            return;
+        }
+    }
 }
 
 // ---- timers ----
@@ -1301,7 +1734,7 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
         return false;
     }
     const std::int32_t allowed = (ph_ == Ph::Settle || ph_ == Ph::Goto || ph_ == Ph::Measure || ph_ == Ph::Frozen || ph_ == Ph::LiveBand ||
-                                  ph_ == Ph::Hold)
+                                  ph_ == Ph::Hold || ph_ == Ph::Probe)
                                      ? allowed_mv_ : top_mv_;
     if (s.vbus_mv > ov_limit_mv(allowed)) {
         if (++ov_polls_ >= kOvPolls) { note_ov(2, s.vbus_mv, ov_limit_mv(allowed)); finish(Stop::Overvoltage, now); return false; }
@@ -1402,6 +1835,7 @@ void Engine::poll(std::uint32_t now) {
             return;
         case Ph::LiveBand: live_band(s, now); return;
         case Ph::Hold: hold_poll(s, now); return;
+        case Ph::Probe: probe_poll(s, now); return;
         case Ph::Status: status_poll(s, now); return;
         case Ph::KaWait: ka_wait(s, now); return;
         case Ph::ResetWatch: reset_watch(s, now); return;

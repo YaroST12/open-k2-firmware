@@ -29,10 +29,10 @@ test("every golden link renders at both widths without bad text", () => {
   }
 });
 
-test("PD Spec QR: 63 checks by key family, each with its key and one-line why", () => {
+test("PD Spec QR: 71 checks by key family, each with its key and one-line why", () => {
   const rd = Rec.read(link("pdspec_v3"));
   const html = R.specReportHtml(rd.data, { tier: "qr" });
-  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 63);   // a 48-cell record: the stable and shape cells pending
+  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 71);   // a 48-cell record: the stable, shape and probe cells pending
   for (const f of P.PDSPEC_KEY_FAMILIES) assert.ok(html.includes(">" + P.PDSPEC_KEY_FAMILY_NAMES[f] + "<"), f);
   for (const d of P.PDSPEC_CHECKS) { assert.ok(R.WHY[d.ref], d.ref); assert.ok(R.WHY[d.ref].length <= 52, d.ref); }
   // rows in key order, each led by its key
@@ -296,4 +296,24 @@ test("cable seen: a spoof name that states the rating is not repeated", () => {
   assert.equal(R.cableSeenText({ kind: "spoof", name: "EPR 50V 5A", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, EPR 50V 5A");
   assert.equal(R.cableSeenText({ kind: "spoof", name: "Xiaomi", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, Xiaomi, 50V 5A, EPR");
   assert.equal(R.cableSeenText({ kind: "emarker", max_voltage_v: 20, max_current_a: 5 }), "e-marker, 20V 5A");
+});
+
+// The probe lists (tests/fixtures/pdspec/tool_v7_lists.hex, tests/test_spec_record.cpp): the toggle map and the up/down spans get a
+// section after the matrix, each row named by its APDO and window, the counts past the caps as "+N more".
+test("PD Spec: the probe lists render with their overflow counts", () => {
+  const h = readFileSync(new URL("./fixtures/pdspec/tool_v7_lists.hex", import.meta.url), "utf8").split("\n")[0];
+  const d = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(h, "hex")));
+  const rd = Rec.read(link("pdspec_v7_lists"));   // the results page's path: a link, records.js, pdspec.js
+  assert.equal(rd.kind, "pdspec");
+  assert.deepEqual(rd.data.probe_lists, d.probe_lists);
+  for (const n of [false, true]) {
+    const html = clean(R.specReportHtml(rd.data, { tier: "qr", narrow: n }));
+    assert.match(html, /Toggles and up\/down/);
+    assert.match(html, /5 toggles, 3 spans/);
+    assert.match(html, /APDO 5 7\.98-8\.02 V/);
+    assert.match(html, /toggling, 40 mV at 8\.00 V, off in 2 of 3 looks/);
+    assert.match(html, /up leg 90 mV high, 1 level</);
+    assert.match(html, /\+2 more/);
+    assert.match(html, /\+1 more/);
+  }
 });
