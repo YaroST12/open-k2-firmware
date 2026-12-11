@@ -136,6 +136,15 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 ## Current bugs
 
+- ~~**PD Spec P35 / P65 fail falsely on the UGREEN 65W**~~ (2026-12-11, `runs/2026-12-11-analysis-hw/run1`, mechanism in
+  CHARGER_QUIRKS `pps-100mv-toggle-near-8v`). (a) P35: a request onto 8.0 V from above toggles (unsteady), 7.9 V lands +100 mV high
+  unjudged, and the correct 7.8 V failed as a 200 mV move (`APDO 5 100 mV down to 7.8 V`, 0.202 V). Now a move past an unsteady level is
+  judged from the last steady level against the request between them: the fail lands on the high landing (8.1 -> 7.9 V). The 8 fails
+  of the run stay 8 by inference (7 down-crossings of 8.0 / 14.0 V plus a ~0 mV step at APDO 5 10.2 V up, not explained), now on the
+  crossing step. (b) P65: the last sample before PS_RDY was read; after a capture gap it was stale (`APDO 6 slams up to 21.0 V`, 9.7 V
+  short with VBUS in band 1.2 ms before PS_RDY). Now the first sample at or after PS_RDY, also for F30 / F40. - **fixed on
+  `k2/shape-fix`** (c2528874, 81b6c618; host-tested, **not verified on hardware**).
+
 - **Flaky: `test_k2_web_relay` sigterm test** (2026-12-11, full gate on 78d75883, `runs/2026-12-11-gate-twopart-main2.log`): the relay exited -2 (killed by SIGINT) instead of 0 after a SIGTERM; 5 of 5 lone reruns pass. Something in the parallel test run signals it, or the SIGTERM lands before the handler is set. Not fixed.
 
 - ~~**PD Spec matrix shows an unverified check as fail**~~ (2026-12-11, `runs/2026-12-11-speckeys-hw/share1-link.json`): P70 `pps_settle` is `unverified` (inferred limit, no score) but its APDO 5 matrix cell reads `fail`. The matrix should carry the check's unverified state (a fourth mark, or pass/fail only for judged checks). - **fixed on `k2/spec-analysis`** (8e7b0ad3; host-tested, **not verified on hardware**): the four 2-bit states are taken, so an inferred-limit check stores its cells as measured (pass bit, no fail bit); the readers (C++ `matrix_at`, Python `matrix_cell`, JS `pdSpecMatrixCell`) read a measured cell of it as unverified, a fail bit from older firmware included. The K2 grid shows verdicts only (Unverified already). Validate: share a PD Spec run, the APDO matrix's P70 cells read `i` (web) / `U` (host text), never fail.

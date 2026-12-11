@@ -40,7 +40,9 @@ struct TransitionOut {
     Timed start;                           // Accept -> VBUS has left the old level by a tenth of the step (at least kDepartMinMv)
     Timed band;                            // Accept -> the first sample from which VBUS stays inside vSrcNew of the new level
     bool psrdy_known = false;
-    std::int32_t vbus_at_psrdy_mv = 0;     // the last sample at or before the PS_RDY edge
+    // The first sample at or after the PS_RDY edge: VBUS only moves towards the new level, so that sample is the bracket's favourable
+    // end and a gap before PS_RDY never fails a source (the last sample before it could be from tens of ms earlier). None: unknown.
+    std::int32_t vbus_at_psrdy_mv = 0;
     std::int32_t peak_mv = 0;              // after the Accept: the highest VBUS of an up-step, the lowest of a down-step
     std::int32_t final_mv = 0;             // mean of the window's last kTailUs, only when that tail is inside the band
     bool final_valid = false;
@@ -76,7 +78,7 @@ struct StepOut {
     std::int32_t spread_mv = 0;
     bool spread_known = false;
     bool psrdy_known = false;
-    std::int32_t vbus_at_psrdy_mv = 0;     // the last sample at or before the PS_RDY edge (as analyze_transition's)
+    std::int32_t vbus_at_psrdy_mv = 0;     // the first sample at or after the PS_RDY edge (as analyze_transition's)
 };
 
 inline constexpr std::int32_t kDepartMinMv = 100;
@@ -157,7 +159,7 @@ TransitionOut analyze_transition(const Rec& r, const TransitionIn& in) {
         const std::uint32_t gap = have_prev ? s.t_us - prev_t : 0;
         prev_t = s.t_us;
         have_prev = true;
-        if (in.e.psrdy && !detail::after(s.t_us, in.e.psrdy_us + 1)) { o.vbus_at_psrdy_mv = s.vbus_mv; o.psrdy_known = true; }
+        if (in.e.psrdy && !o.psrdy_known && detail::after(s.t_us, in.e.psrdy_us)) { o.vbus_at_psrdy_mv = s.vbus_mv; o.psrdy_known = true; }
         if (!detail::after(s.t_us, acc)) continue;
         if (first_after == n) { first_after = i; peak = s.vbus_mv; }
         if (gap > o.max_gap_us) o.max_gap_us = gap;
@@ -233,7 +235,7 @@ StepOut analyze_step(const Rec& r, StepIn in) {
         const std::uint32_t gap = have_prev ? s.t_us - prev_t : 0;
         prev_t = s.t_us;
         have_prev = true;
-        if (in.psrdy && !detail::after(s.t_us, in.psrdy_us + 1)) { o.vbus_at_psrdy_mv = s.vbus_mv; o.psrdy_known = true; }
+        if (in.psrdy && !o.psrdy_known && detail::after(s.t_us, in.psrdy_us)) { o.vbus_at_psrdy_mv = s.vbus_mv; o.psrdy_known = true; }
         if (!detail::after(s.t_us, accept_us)) continue;
         std::int32_t& slot = win[wn % kSettleMeanN];
         if (wn >= kSettleMeanN) wsum -= slot;

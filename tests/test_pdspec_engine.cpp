@@ -980,6 +980,41 @@ void shape_step_crossing_lands_high() {
     CHECK_EQ(int(e.agg(Check::PpsStep).fails), fails);
 }
 
+// The UGREEN 65W's APDO 5 (2026-12-11, runs/2026-12-11-analysis-hw): a move down across 8.0 V lands 100 mV high, and a request ON
+// 8.0 V from above toggles (unsteady, no base). P35 judges the move after it from the last steady level against the request between
+// them, so each pass fails once, on the high landing: 20 mV 8020 -> 7980 moved -60, 100 mV 8100 -> 7900 moved 100, 500 mV 8500 ->
+// 7500 moved 900. The level after it (correct, judged from the high one before the fix: 7960 / 7800 / 7000) is spared.
+void shape_step_unsteady_base_bridged() {
+    Sim m;
+    m.list({fixed(5000), fixed(9000), pps(5000, 11000)});
+    m.pps_cross_mv = 8000;
+    m.tog_lo_mv = m.tog_hi_mv = 8000;
+    m.tog_period_ms = 200; m.tog_high_ms = 100;
+    m.snap_ms = 20;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsStable) == Verdict::Fail);
+    CHECK_COND(verdict(e, Check::PpsMonotonic) == Verdict::Pass);
+    int fails = 0, c0 = 0, c1 = 0, c2 = 0;
+    for (const auto& [c, x] : m.apdo) {
+        if (c != Check::PpsStep || excess(Kind::Range, x) <= 0) continue;
+        ++fails;
+        const int cls = x.a >> 4 & 7;
+        const bool down = (x.a & 0x80) != 0;
+        if (cls == 0 && down && x.b == 79 && x.value >= -70 && x.value <= -50) ++c0;        // 7980, not 7960 (+120)
+        else if (cls == 1 && down && x.b == 79 && x.value >= 90 && x.value <= 110) ++c1;    // 7900, not 7800 (+200)
+        else if (cls == 2 && down && x.b == 75 && x.value >= 890 && x.value <= 910) ++c2;   // 7500, not 7000 (+600)
+        else std::printf("  P35 fail off the crossing: c%d %s to %d00 mV, move %d\n", cls, down ? "down" : "up", int(x.b), int(x.value));
+    }
+    CHECK_EQ(c0, 1);
+    CHECK_EQ(c1, 1);
+    CHECK_EQ(c2, 1);
+    CHECK_EQ(fails, 3);
+    CHECK_EQ(int(e.agg(Check::PpsStep).fails), 3);
+}
+
 // A source that lands its window entries (and its slams) 95 mV high: the first landing of a pass is a start, not a step, so P35 passes.
 void shape_step_first_landing_not_judged() {
     Sim m;
@@ -3095,6 +3130,7 @@ int main() {
     shape_avs_units_bug();
     shape_range_clipped_window();
     shape_step_crossing_lands_high();
+    shape_step_unsteady_base_bridged();
     shape_step_first_landing_not_judged();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();

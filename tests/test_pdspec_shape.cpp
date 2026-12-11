@@ -184,6 +184,108 @@ void range_floor() {
     CHECK_EQ(r.eff_hi(), 11000);
 }
 
+// StepBase as the engine drives it (judge_level): each level of a 100 mV PPS pass, steady (judged from the base, a fail sets the skip)
+// or unsteady. Returns the judged move, or kNot when the level was not judged; fail is set when it is outside the class's limits.
+constexpr std::int32_t kNot = -99999;
+struct StepRig {
+    StepBase b;
+    std::uint8_t cls = 1;
+    bool fail = false;
+    std::int32_t level(std::int32_t from, std::int32_t req, std::int32_t settled, bool steady = true) {
+        fail = false;
+        if (!steady) { b.unsteady(from, req); return kNot; }
+        const StepBase::Step s = b.steady(from, req, settled);
+        if (!s.judged) return kNot;
+        const StepLimits l = step_limits(false, cls, s.req_mv);
+        fail = s.move_mv < l.lo || s.move_mv > l.hi;
+        if (fail) b.failed();
+        return s.move_mv;
+    }
+};
+
+// The UGREEN 65W run (2026-12-11): 100 mV down, 8.0 V toggles (unsteady), 7.9 V lands +90 mV high. The fail lands on 7.9 V (8.1 ->
+// 7.9 V asked 200 mV, moved 110 mV) and nowhere else: 7.8 V is spared by the skip, 7.7 V passes from 7.8 V.
+void step_base_unsteady_bridged() {
+    StepRig r;
+    r.b.start();
+    CHECK_EQ(r.level(8300, 8200, 8200), kNot);                // the pass's first landing: a start
+    CHECK_EQ(r.level(8200, 8100, 8100), 100);
+    CHECK_COND(!r.fail);
+    CHECK_EQ(r.level(8100, 8000, 0, false), kNot);            // toggles
+    CHECK_EQ(r.level(8000, 7900, 7990), 110);                 // from 8.1 V
+    CHECK_COND(r.fail);
+    CHECK_EQ(r.level(7900, 7800, 7790), kNot);                // its base was off
+    CHECK_EQ(r.level(7800, 7700, 7690), 100);
+    CHECK_COND(!r.fail);
+    // Before the fix 7.9 V was not judged and 7.8 V was, from 7.99 V: 200 mV, a fail on a correct level.
+}
+
+// Two unsteady levels in a row: the bridge spans both, against the 300 mV asked.
+void step_base_two_unsteady() {
+    StepRig r;
+    r.b.start();
+    r.level(8300, 8200, 8200);
+    r.level(8200, 8100, 8100);
+    r.level(8100, 8000, 0, false);
+    r.level(8000, 7900, 0, false);
+    CHECK_EQ(r.level(7900, 7800, 7800), 300);
+    CHECK_COND(!r.fail);
+    CHECK_EQ(r.level(7800, 7700, 7700), 100);
+    // ... and a high landing behind them fails on the level that landed high.
+    StepRig h;
+    h.b.start();
+    h.level(8200, 8100, 8100);
+    h.level(8100, 8000, 0, false);
+    h.level(8000, 7900, 0, false);
+    CHECK_EQ(h.level(7900, 7800, 7890), 210);
+    CHECK_COND(h.fail);
+    CHECK_EQ(h.level(7800, 7700, 7700), kNot);
+}
+
+// An unsteady first level: no steady base yet, so the next level is a start (the first-landing rule), judged from nothing; the one
+// after it is judged from it.
+void step_base_unsteady_first() {
+    StepRig r;
+    r.b.start();
+    CHECK_EQ(r.level(5000, 5100, 0, false), kNot);
+    CHECK_EQ(r.level(5100, 5200, 5200), kNot);
+    CHECK_EQ(r.level(5200, 5300, 5300), 100);
+    CHECK_COND(!r.fail);
+}
+
+// The bridge holds only along one run of requests in one direction: not over the pass's turn, nor over a level that never reached
+// the bridge (an unmeasured jump, a move with no level: its request is not the last one seen).
+void step_base_bridge_breaks() {
+    StepRig t;   // the top toggles: the first level down is a start
+    t.b.start();
+    t.level(10800, 10900, 10900);
+    t.level(10900, 11000, 0, false);
+    CHECK_EQ(t.level(11000, 10900, 10900), kNot);
+    CHECK_EQ(t.level(10900, 10800, 10800), 100);
+    StepRig j;   // an unmeasured jump after an unsteady level
+    j.b.start();
+    j.level(8200, 8100, 8100);
+    j.level(8100, 8000, 0, false);
+    CHECK_EQ(j.level(6000, 5900, 5900), kNot);
+    StepRig d;   // without an unsteady level the turn is a plain step from the top
+    d.b.start();
+    d.level(10800, 10900, 10900);
+    d.level(10900, 11000, 11000);
+    CHECK_EQ(d.level(11000, 10900, 10900), 100);
+}
+
+// A failed step's skip outlives an unsteady level after it: the bridged move starts from the off level, so it is not judged.
+void step_base_skip_past_unsteady() {
+    StepRig r;
+    r.b.start();
+    r.level(8300, 8200, 8200);
+    CHECK_EQ(r.level(8200, 8100, 8200), 0);                   // flat: fails, 8.1 V is off
+    CHECK_COND(r.fail);
+    r.level(8100, 8000, 0, false);
+    CHECK_EQ(r.level(8000, 7900, 7900), kNot);
+    CHECK_EQ(r.level(7900, 7800, 7800), 100);
+}
+
 void rdy_early() {
     CHECK_EQ(rdy_early_limit_mv(false, 9000), 450);
     CHECK_EQ(rdy_early_limit_mv(true, 20000), 1000);
@@ -210,5 +312,10 @@ int main() {
     range_fold();
     range_floor();
     rdy_early();
+    step_base_unsteady_bridged();
+    step_base_two_unsteady();
+    step_base_unsteady_first();
+    step_base_bridge_breaks();
+    step_base_skip_past_unsteady();
     return test_report("test_pdspec_shape");
 }

@@ -603,7 +603,7 @@ struct TransRec {
     std::uint16_t psrdy_ms = 0xFFFF;     // Accept -> PS_RDY
     std::uint16_t start_ms = 0xFFFF;     // Accept -> VBUS starts to move
     std::uint16_t band_ms = 0xFFFF;      // Accept -> VBUS inside vSrcNew
-    std::uint16_t psrdy_mv = 0;          // VBUS at PS_RDY (0 = unknown)
+    std::uint16_t psrdy_mv = 0;          // VBUS at PS_RDY: the first sample at or after it (0 = unknown)
     std::uint16_t peak_mv = 0;           // highest (up) / lowest (down) VBUS after the Accept
     std::uint16_t final_mv = 0;          // settled level (0 = not settled in the capture)
 #if K2_SPECROWS

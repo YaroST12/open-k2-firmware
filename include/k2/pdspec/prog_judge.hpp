@@ -62,7 +62,7 @@ struct ProgMeas {
     bool level_known = false;     // in the band or settled: the level is the source's, not a ramp still moving
     Check rdy_c{};
     Meas rdy{};                   // how far VBUS still was from the level when PS_RDY came, against vPpsNew / vAvsNew (prog_shape.hpp)
-    bool rdy_known = false;       // a level, and a capture sample at or before the PS_RDY edge
+    bool rdy_known = false;       // a level, and a capture sample at or after the PS_RDY edge (analyze.hpp)
 };
 
 inline ProgMeas measure_prog(const ProgMove& mv, const StepOut& o) {
