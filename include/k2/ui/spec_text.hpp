@@ -15,6 +15,7 @@
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/pdspec/plan.hpp"
+#include "k2/pdspec/prog_shape.hpp"
 #include "k2/pdspec/result.hpp"
 #include "k2/ui/kit.hpp"
 #include "k2/ui/trunc.hpp"
@@ -33,7 +34,8 @@ inline constexpr char kCheckShort[][8] = {
     "PPS set", "PPS t/o", "EPR t/o", "HR 0V",   "HR off",  "HR on",   "HR caps", "Detach",  "Re-att",  "Src rst", "PPS bnd",
     "PPS rdy", "PPS ovs", "PPS tr",  "PPS st",  "Stat t",  "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy", "AVS ovs", "AVS tr",
     "Re-caps", "PPS trk", "AVS trk", "PDO ord", "Fix PDP", "AVS PDP", "PPS PDP", "EPR PDP", "EAV mon", "EAV lvl", "EAV bnd", "EAV rdy",
-    "EAV ovs", "EAV tr",  "EAV trk", "PPS stb", "AVS stb", "EAV stb",
+    "EAV ovs", "EAV tr",  "EAV trk", "PPS stb", "AVS stb", "EAV stb", "PPS gn",  "AVS gn",  "EAV gn",  "PPS stp", "AVS stp",
+    "EAV stp", "PPS rng", "AVS rng", "EAV rng", "PPS erl", "AVS erl", "EAV erl",
 };
 // k2-plain-end
 static_assert(std::size(kCheckShort) == sc::kChecks, "one grid label per check");
@@ -44,7 +46,7 @@ inline constexpr const char* label(sc::Check c) { return kCheckShort[static_cast
 // ---- the K2's Results groups (display only: the record and the web keep specsec::kToolOrder and kCheckShort) ----------------------
 // A heading per group (kit overline), the label without the group's prefix (font 12, at most 7 characters).
 inline constexpr const char* kViewGroups[] = {"CAPS", "TIMING", "RESET", "PPS", "AVS", "EPR"};   // k2-plain: the overline draws them raw
-inline constexpr std::uint8_t kViewGroupSize[] = {5, 9, 8, 12, 8, 9};
+inline constexpr std::uint8_t kViewGroupSize[] = {5, 9, 8, 16, 12, 13};
 static_assert(std::size(kViewGroups) == std::size(kViewGroupSize), "one size per group");
 namespace view_detail {
 using C = sc::Check;
@@ -53,10 +55,11 @@ inline constexpr C kOrder[] = {
     C::AcceptTime, C::PsRdyTime, C::SrcStart, C::PsRdyEarly, C::PsRdyLow, C::RiseTime, C::FallTime, C::Overshoot, C::Accuracy,
     C::HrSafe0V, C::HrRecover, C::HrTurnOn, C::HrCaps, C::DetachSafe0V, C::Reattach, C::SourceReset, C::ReattachCaps,
     C::PpsMonotonic, C::PpsAccuracy, C::PpsSettle, C::PpsKeepAlive, C::PpsBand, C::PpsPsRdy, C::PpsOvershoot, C::PpsTransient,
-    C::PpsStatus, C::PpsStatusTime, C::PpsTrack, C::PpsStable,
+    C::PpsStatus, C::PpsStatusTime, C::PpsTrack, C::PpsStable, C::PpsGain, C::PpsStep, C::PpsRange, C::PpsRdyEarly,
     C::AvsMonotonic, C::AvsAccuracy, C::AvsBand, C::AvsPsRdy, C::AvsOvershoot, C::AvsTransient, C::AvsTrack, C::AvsStable,
+    C::AvsGain, C::AvsStep, C::AvsRange, C::AvsRdyEarly,
     C::EprKeepAlive, C::EAvsMonotonic, C::EAvsAccuracy, C::EAvsBand, C::EAvsPsRdy, C::EAvsOvershoot, C::EAvsTransient, C::EAvsTrack,
-    C::EAvsStable,
+    C::EAvsStable, C::EAvsGain, C::EAvsStep, C::EAvsRange, C::EAvsRdyEarly,
 };
 }  // namespace view_detail
 inline constexpr std::size_t kViewRows = std::size(view_detail::kOrder);
@@ -67,7 +70,8 @@ inline constexpr char kCheckGrid[][8] = {
     "Settle",  "Timeout", "Timeout", "To 0V",   "Off",     "Turn-on", "Caps",    "Detach",  "Re-att",  "Src rst", "Band",
     "PS_RDY",  "Oversh",  "Trans",   "Status",  "Stat t",  "Mono",    "Level",   "Band",    "PS_RDY",  "Oversh",  "Trans",
     "Re-caps", "Track",   "Track",   "Order",   "PD",      "AVS",     "PPS",     "EPR",     "AVS mon", "AVS lvl", "AVS bnd", "AVS rdy",
-    "AVS ovs", "AVS tr",  "AVS trk", "Stable",  "Stable",  "AVS stb",
+    "AVS ovs", "AVS tr",  "AVS trk", "Stable",  "Stable",  "AVS stb", "Gain",    "Gain",    "AVS gn",  "Step",    "Step",
+    "AVS stp", "Range",   "Range",   "AVS rng", "Early",   "Early",   "AVS erl",
 };
 // k2-plain-end
 static_assert(std::size(kCheckGrid) == sc::kChecks, "one grid label per check");
@@ -115,6 +119,8 @@ inline void put_value(StrBufBase& s, sc::Unit u, std::int32_t v) {
         case sc::Unit::Ms: put_int(s, v); s.put("ms"); return;
         case sc::Unit::Mv: s.put_fixed(v, 2).put_char('V'); return;
         case sc::Unit::Count: put_int(s, v); return;
+        case sc::Unit::Pct: s.put_fixed(v * 10, 2).put_char('%'); return;   // hundredths of a percent
+        case sc::Unit::Mv1: s.put_fixed(v, 3).put_char('V'); return;          // a step's move: whole mV
     }
 }
 
@@ -185,6 +191,43 @@ inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
     s.put(K2_P(" rule"));
 }
 
+// The pass-shape checks whose cell carries more than its value (result.hpp kDefs): the gain's offset in b, the range's ends.
+constexpr bool gain_check(int k) {
+    return k == static_cast<int>(sc::Check::PpsGain) || k == static_cast<int>(sc::Check::AvsGain) || k == static_cast<int>(sc::Check::EAvsGain);
+}
+constexpr bool range_check(int k) {
+    return k == static_cast<int>(sc::Check::PpsRange) || k == static_cast<int>(sc::Check::AvsRange) || k == static_cast<int>(sc::Check::EAvsRange);
+}
+// Volts to one decimal ("20.9V"); a level kept at 10 mV.
+inline void put_v1(StrBufBase& s, std::int32_t mv) { s.put_fixed(mv, 1).put_char('V'); }
+// A gain cell's finding: "+1.50%, off -0.05V", with ", units bug" for an AVS line near 0.80 or 1.25 (prog_shape.hpp units_bug).
+inline void put_gain(StrBufBase& s, int k, const specsec::Cell& c) {
+    const std::int32_t e4 = specsec::dequantize(sc::Unit::Pct, c.value), off = sc::offset_of_byte(c.b);
+    if (e4 > 0) s.put_char('+');
+    put_value(s, sc::Unit::Pct, e4);
+    s.put(K2_P(", off "));
+    if (off > 0) s.put_char('+');
+    put_value(s, sc::Unit::Mv, off);
+    if (k != static_cast<int>(sc::Check::PpsGain) && sc::units_bug(e4)) s.put(K2_P(", units bug"));
+}
+// A range cell's finding: "adv 5.0-21.0V, eff 5.0-20.9V" (the advertised top is the limit plus the pass's step, its bottom in hi, the
+// effective bottom in b). A window cut at the K2's ceiling (a bit 6) reads "K2 max 36.0V, eff 15.0-35.0V": the 30-cell toast has no
+// room for both the advertised bottom and the mark (the web keeps both: "adv 15.0-36.0 V, eff 15.0-35.0 V, K2 max").
+inline void put_range(StrBufBase& s, int k, const specsec::Cell& c) {
+    const sc::ProgKind kind = k == static_cast<int>(sc::Check::PpsRange) ? sc::ProgKind::Pps : sc::ProgKind::Avs;
+    const std::int32_t lim = specsec::dequantize(sc::Unit::Mv, c.lo), step = sc::step_mv(kind, static_cast<std::uint8_t>((c.a >> 4) & 3u));
+    if (c.a & sc::kRangeK2Max) {
+        s.put(K2_P("K2 max "));
+    } else {
+        s.put("adv ");
+        s.put_fixed(specsec::dequantize(sc::Unit::Mv, c.hi), 1).put_char('-');
+    }
+    put_v1(s, lim + step);
+    s.put(K2_P(", eff "));
+    s.put_fixed(std::int32_t(c.b) * 100, 1).put_char('-');
+    put_v1(s, specsec::dequantize(sc::Unit::Mv, c.value));
+}
+
 // Where the worst measurement happened (the aggregate's a / b, result.hpp "where"). false = no object ("the source").
 inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     if (is_order(k)) {   // a = the PDO; the order's b = the source's Revision (major << 4 | minor, 0 = no answer), a caps rule's the want
@@ -194,6 +237,10 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
         return true;
     }
     const bool fixed_walk = k < static_cast<int>(sc::Check::PpsMonotonic);
+    if (gain_check(k) || range_check(k)) {   // a whole pass: its APDO and step class (b is the offset / the effective bottom)
+        s.put(K2_P("APDO ")).put_u32(a & 0x0Fu).put(" c").put_u32((a >> 4) & 3u);
+        return true;
+    }
     if (fixed_walk && b < 16) {
         s.put("PDO ").put_u32(a).put(" to ").put_u32(b);
     } else if (fixed_walk || k < static_cast<int>(sc::Check::PpsKeepAlive) ||
@@ -258,9 +305,12 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
         return v == sc::Verdict::Fail ? FooterTone::Error : v == sc::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
     }
     if (v == sc::Verdict::Unverified) { s.put(K2_P("Unverified. K2's own limit")); return FooterTone::Info; }
-    put_value(s, d.unit, specsec::dequantize(d.unit, c.value));
+    const bool shape = c.detailed() && (gain_check(check) || range_check(check));
+    if (shape && gain_check(check)) put_gain(s, check, c);
+    else if (shape) put_range(s, check, c);
+    else put_value(s, d.unit, specsec::dequantize(d.unit, c.value));
     const std::size_t bare = s.size();
-    if (c.detailed()) {
+    if (c.detailed() && !shape) {
         const std::int32_t lo = specsec::dequantize_limit(d.unit, c.lo, false), hi = specsec::dequantize_limit(d.unit, c.hi, true);
         s.put(", ");
         if (d.kind == sc::Kind::Range && lo > -sc::kOpenLimit && hi < sc::kOpenLimit) s.put(K2_P("wants "));
@@ -393,6 +443,16 @@ inline void put_row_name(const specsec::Row& r, StrBufBase& s) {
     }
 }
 
+// A percentage (0.01 % units) in 6 cells: -9.99%, -99.9%, -327%.
+inline void put_row_pct(StrBufBase& s, std::int32_t v, bool sign) {
+    if (sign && v > 0) s.put_char('+');
+    const std::int32_t a = v < 0 ? -v : v;
+    if (a < 1000) s.put_fixed(v * 10, 2);
+    else if (a < 10000) s.put_fixed(v * 10, 1);
+    else put_int(s, v / 100);
+    s.put_char('%');
+}
+
 // The value in the check's unit: 9.21V, 4.5ms, 169ms, 1.5s; signed millivolts for a programmable pass's error; `never` for no event.
 inline void put_row_value(const specsec::Row& r, StrBufBase& s) {
     if (!row_known(r)) return;
@@ -412,6 +472,11 @@ inline void put_row_value(const specsec::Row& r, StrBufBase& s) {
             }
             return;
         case sc::Unit::Count: put_int(s, v); return;
+        case sc::Unit::Pct: put_row_pct(s, v, false); return;
+        case sc::Unit::Mv1:
+            if (v > -1000 && v < 1000) { if (v > 0) s.put_char('+'); put_int(s, v); s.put("mV"); }
+            else rowtext::put_volts(s, v, true);
+            return;
     }
 }
 
@@ -432,6 +497,8 @@ inline void put_row_tail(const specsec::Row& r, StrBufBase& s) {
         case sc::Unit::Ms: rowtext::put_time(s, m * 10, true); return;
         case sc::Unit::Mv: rowtext::put_volts(s, m * 10, true); return;
         case sc::Unit::Count: if (m > 0) s.put_char('+'); put_int(s, m); return;
+        case sc::Unit::Pct: put_row_pct(s, m, true); return;
+        case sc::Unit::Mv1: rowtext::put_volts(s, m, true); return;
     }
 }
 #endif  // K2_SPECROWS

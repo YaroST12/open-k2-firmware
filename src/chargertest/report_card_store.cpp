@@ -411,7 +411,16 @@ Err Store::drop_entry(unsigned i) {
 }
 
 Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
-    if (seed.id.fp == 0 || !specsec::wire_valid(blob.data(), blob.size())) return Err::Invalid;
+    if (seed.id.fp == 0 || blob.size() > kMaxSpecStore || !specsec::wire_valid(blob.data(), blob.size())) return Err::Invalid;
+    return put_spec(seed, [](void* ctx, std::span<std::uint8_t> out) {
+        const auto& b = *static_cast<const std::span<const std::uint8_t>*>(ctx);
+        std::memcpy(out.data(), b.data(), b.size());
+        return b.size();
+    }, &blob);
+}
+
+Err Store::put_spec(Card& seed, SpecFill fill, void* ctx) {
+    if (seed.id.fp == 0) return Err::Invalid;
     flush_tag();
     prov_on_ = false;   // the section carries its own; the card's sidecar keeps the charger test's
     ensure();
@@ -431,12 +440,13 @@ Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     }
     if (no >= kSpecKeyBit) return Err::Invalid;
     seed.card_no = no;
-    std::memcpy(steps_buf().data(), blob.data(), blob.size());
-    const bool numbered = specsec::wire_version(blob.data(), blob.size()) >= 3;
+    const std::size_t n = fill(ctx, steps_buf().first(kMaxSpecStore));
+    if (n == 0 || n > kMaxSpecStore || !specsec::wire_valid(steps_buf().data(), n)) return Err::Invalid;
+    const bool numbered = specsec::wire_version(steps_buf().data(), n) >= 3;
     std::uint16_t seq = std::uint16_t(last_spec_seq_ + 1);
     if (seq == 0) seq = 1;   // 0 = an older section without a number
-    if (numbered) specsec::put_seq(steps_buf().data(), blob.size(), seq);
-    const Err e = commit_spec(no, blob.size());
+    if (numbered) specsec::put_seq(steps_buf().data(), n, seq);
+    const Err e = commit_spec(no, n);
     if (e == Err::Ok) {
         drop_run(no);   // the older run is not this section's: put_run brings the new one
         if (numbered) { last_spec_no_ = no; last_spec_seq_ = seq; }

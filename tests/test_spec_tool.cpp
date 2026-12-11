@@ -21,7 +21,8 @@ void order_covers_every_check_once() {
     for (int n : seen) CHECK_EQ(n, 1);
     // The Deep section's checks stay a subset (its wire is untouched).
     for (C c : specsec::kOrder) CHECK_COND(specsec::tool_index(c) < specsec::kToolCells);
-    CHECK_EQ(int(specsec::kToolCells), 51);
+    CHECK_EQ(int(specsec::kToolCells), 63);
+    CHECK_EQ(int(specsec::kToolCellsV5), 51);   // versions 5 / 6 stop there: the pass-shape cells are version 7 only
     CHECK_EQ(int(specsec::kToolCellsV4), 48);
     CHECK_EQ(int(specsec::kToolCellsV1), 41);
 }
@@ -78,8 +79,9 @@ void wire_round_trips() {
     const std::size_t wn = specsec::to_wire(r, w);
     CHECK_EQ(wn, specsec::kToolWireV5);   // no cell failed more than 255 times: no long counts
     CHECK_EQ(int(specsec::wire_version(w.data(), wn)), 5);
-    CHECK_EQ(specsec::wire_cells(w.data(), wn), specsec::kToolCells);
+    CHECK_EQ(specsec::wire_cells(w.data(), wn), specsec::kToolCellsV5);
     CHECK_COND(specsec::from_wire(w.data(), wn, back));
+    for (std::size_t i = specsec::kToolCellsV5; i < specsec::kToolCells; ++i) back.cells[i] = r.cells[i];   // not on this wire
     CHECK_COND(back.same(r));
     CHECK_EQ(int(back.cells[specsec::tool_index(C::PpsStable)].verdict()), int(sc::Verdict::Fail));
     CHECK_EQ(int(back.cells[specsec::tool_index(C::PpsStable)].value), 10);   // 10 mV units in a cell
@@ -164,12 +166,12 @@ void long_counts_past_the_room_saturate() {
     CHECK_EQ(n, specsec::kToolWireBytes - specsec::kToolProv);   // the longest v5 record (v6 adds the provenance)
     CHECK_COND(specsec::wire_valid(w.data(), n));
     std::size_t big = 0, sat = 0;
-    for (std::size_t i = 0; i < specsec::kToolCells; ++i) {
+    for (std::size_t i = 0; i < specsec::kToolCellsV5; ++i) {
         const unsigned f = specsec::get_fails(w.data(), n, i);
         big += f == 1000; sat += f == 255;
     }
     CHECK_EQ(big, specsec::kToolExtMax);
-    CHECK_EQ(sat, specsec::kToolCells - specsec::kToolExtMax);
+    CHECK_EQ(sat, specsec::kToolCellsV5 - specsec::kToolExtMax);
 }
 
 // The 1.4 records as the 1.4.2 code (ee84fee9) wrote them: tests/fixtures/pdspec/tool_v3_gold.hex (48 cells, one long count, sequence 7)

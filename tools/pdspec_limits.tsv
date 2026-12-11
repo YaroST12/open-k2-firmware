@@ -45,3 +45,15 @@ E40	eavs_track	1	0	15
 P20	pps_stable	1	0	5
 A20	avs_stable	1	0	25
 E20	eavs_stable	1	0	25
+P15	pps_gain	1	-200	200
+A15	avs_gain	1	-200	200
+E15	eavs_gain	1	-200	200
+P35	pps_step	1	-8	40
+P35	pps_step	2	50	150
+P35	pps_step	3	450	550
+A35	avs_step	1	50	150
+A35	avs_step	2	400	600
+A35	avs_step	3	900	1100
+E35	eavs_step	1	50	150
+E35	eavs_step	2	400	600
+E35	eavs_step	3	900	1100

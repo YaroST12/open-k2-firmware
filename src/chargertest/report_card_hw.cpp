@@ -172,6 +172,13 @@ Err put_spec(Card& seed, std::span<const std::uint8_t> blob) {
     K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
     return written(e, events::kCards | events::kPdSpec);
 }
+Err put_spec_fill(Card& seed, SpecFill fill, void* ctx) {
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE(K2_P("card.spec"), Err::Busy);
+    const Err e = g_store.put_spec(seed, fill, ctx);
+    K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
+    return written(e, events::kCards | events::kPdSpec);
+}
 bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     K2_CARD_LEASE(K2_P("card.prov"), false);
     return spec ? g_store.spec_prov(card_no, out) : g_store.prov_of(card_no, out);

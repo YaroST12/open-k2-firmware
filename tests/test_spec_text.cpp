@@ -168,6 +168,42 @@ static void test_check_toast() {
     CHECK_COND(s.view() == "Unverified. K2's own limit");
 }
 
+// The pass-shape cells word their extra fields: the gain's offset (and an AVS units bug), the range's ends; the place is the pass.
+static void test_shape_toast() {
+    StrBuf<48> s;
+    sc::Agg g;
+    g.add(sc::Kind::Range, {150, 0, -sc::kGainLimitE4, sc::kGainLimitE4, 5, sc::offset_byte(-46)});
+    CHECK_EQ(int(spectext::check_toast(int(sc::Check::PpsGain), specsec::cell_of(sc::Check::PpsGain, g), s)), int(FooterTone::Ok));
+    CHECK_STR(s.c_str(), "+1.50%, off -0.05V");
+    sc::Agg u;
+    u.add(sc::Kind::Range, {-2000, 0, -sc::kGainLimitE4, sc::kGainLimitE4, 4, sc::offset_byte(-1300)}, true);
+    CHECK_EQ(int(spectext::check_toast(int(sc::Check::AvsGain), specsec::cell_of(sc::Check::AvsGain, u), s)), int(FooterTone::Error));
+    CHECK_STR(s.c_str(), "-20.00%, off -1.27V, units bug");
+    CHECK_COND(text_cells(s.view()) <= kToastCells);
+    sc::Agg r;   // the second pass of an EPR AVS 15-48 V window that stopped at 47.0 V
+    r.add(sc::Kind::Min, {47000, 0, 48000 - sc::step_mv(sc::ProgKind::Avs, 1), 15000, 0x10 | 9, 150});
+    CHECK_EQ(int(spectext::check_toast(int(sc::Check::EAvsRange), specsec::cell_of(sc::Check::EAvsRange, r), s)), int(FooterTone::Error));
+    CHECK_STR(s.c_str(), "adv 15.0-48.0V, eff 15.0-47.0V");
+    CHECK_COND(text_cells(s.view()) <= kToastCells);
+    sc::Agg k;   // an EPR AVS window cut at a 36 V K2: the mark replaces the advertised bottom (30 cells)
+    k.add(sc::Kind::Min, {35000, 0, 36000 - sc::step_mv(sc::ProgKind::Avs, 1), 15000, sc::kRangeK2Max | 0x10 | 9, 150});
+    spectext::check_toast(int(sc::Check::EAvsRange), specsec::cell_of(sc::Check::EAvsRange, k), s);
+    CHECK_STR(s.c_str(), "K2 max 36.0V, eff 15.0-35.0V");
+    sc::Agg st;   // a step's move in whole mV: 44 mV against 40 mV
+    st.add(sc::Kind::Range, {44, 0, -8, 40, 0x05, 110});
+    spectext::check_toast(int(sc::Check::PpsStep), specsec::cell_of(sc::Check::PpsStep, st), s);
+    CHECK_COND(s.view().substr(0, 6) == "0.044V");
+    StrBuf<20> w;
+    CHECK_COND(spectext::put_where(int(sc::Check::EAvsRange), sc::kRangeK2Max | 0x10 | 9, 150, w));
+    CHECK_COND(w.view() == "APDO 9 c1");
+    w.clear();
+    CHECK_COND(spectext::put_where(int(sc::Check::PpsRange), 0x10 | 5, 33, w));
+    CHECK_COND(w.view() == "APDO 5 c1");
+    std::string_view shown;
+    spectext::cell_view(int(sc::Check::PpsGain), specsec::cell_of(sc::Check::PpsGain, g), w, shown);
+    CHECK_COND(shown == "1.50%");
+}
+
 // The Results page's groups: every check once, the group of each row, a label within the group.
 static void test_view_groups() {
     bool seen[sc::kChecks] = {};
@@ -181,8 +217,8 @@ static void test_view_groups() {
     CHECK_COND(spectext::view_first(5) && spectext::view_group(5) == 1);    // TIMING
     CHECK_COND(spectext::view_first(14) && spectext::view_group(14) == 2);  // RESET
     CHECK_COND(spectext::view_first(22) && spectext::view_group(22) == 3);  // PPS
-    CHECK_COND(spectext::view_first(34) && spectext::view_group(34) == 4);  // AVS
-    CHECK_COND(spectext::view_first(42) && spectext::view_group(42) == 5);  // EPR
+    CHECK_COND(spectext::view_first(38) && spectext::view_group(38) == 4);  // AVS
+    CHECK_COND(spectext::view_first(50) && spectext::view_group(50) == 5);  // EPR
     CHECK_COND(std::string_view(spectext::kCheckGrid[static_cast<std::size_t>(sc::Check::PpsBand)]) == "Band");
     CHECK_COND(std::string_view(spectext::kCheckGrid[static_cast<std::size_t>(sc::Check::PdoOrder)]) == "Order");
 }
@@ -489,6 +525,7 @@ int main() {
     test_where_text();
     test_cell_text();
     test_check_toast();
+    test_shape_toast();
     test_view_groups();
     return test_report("test_spec_text");
 }

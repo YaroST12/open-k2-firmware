@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// The shape of a programmable pass (k2/pdspec/prog_shape.hpp) over synthetic level sequences: the gain fit, the step statistics
+// (resolution, the flat run before a jump), the effective range (plateau against fold) and the PS_RDY early figure.
+#include <cstdint>
+#include <cstdlib>
+
+#include "k2/pdspec/prog_shape.hpp"
+#include "test_util.h"
+
+using namespace k2;
+using namespace k2::pdspec;
+
+namespace {
+
+// A clean line: settled = request exactly. No gain error, no offset.
+void gain_clean() {
+    GainFit f;
+    f.start(3300);
+    for (std::int32_t v = 3300; v <= 21000; v += 100) f.add(v, v);
+    CHECK_COND(f.ready());
+    CHECK_EQ(f.gain_e4(), 0);
+    CHECK_EQ(f.offset_mv(), 0);
+}
+
+// 1 % high and 100 mV under at 0 V: settled = 1.01 x request - 100 mV.
+void gain_off() {
+    GainFit f;
+    f.start(5000);
+    for (std::int32_t v = 5000; v <= 21000; v += 500) f.add(v, v + v / 100 - 100);
+    CHECK_COND(f.ready());
+    CHECK_EQ(f.gain_e4(), 100);
+    CHECK_COND(std::abs(f.offset_mv() + 100) <= 2);
+}
+
+// The AVS units bug: an output 0.80 x the request (25 mV units read as 20 mV), and 1.25 x.
+void gain_units() {
+    GainFit f;
+    f.start(9000);
+    for (std::int32_t v = 9000; v <= 20000; v += 100) f.add(v, v * 4 / 5);
+    CHECK_EQ(f.gain_e4(), -2000);
+    CHECK_COND(std::abs(f.offset_mv()) <= 2);
+    CHECK_COND(units_bug(f.gain_e4()));
+    f.start(9000);
+    for (std::int32_t v = 9000; v <= 15000; v += 1000) f.add(v, v * 5 / 4);
+    CHECK_EQ(f.gain_e4(), 2500);
+    CHECK_COND(units_bug(f.gain_e4()));
+    CHECK_COND(!units_bug(150) && !units_bug(-200));
+}
+
+// A whole 20 mV PPS sweep up and down (1770 levels) with a +-3 mV wobble: the 64-bit sums and the shifted divide keep 0.01 %.
+void gain_long_sweep() {
+    GainFit f;
+    f.start(3300);
+    std::int32_t k = 0;
+    for (std::int32_t v = 3300; v <= 21000; v += 20) f.add(v, v + v / 200 + (k++ % 3) * 3 - 3);
+    for (std::int32_t v = 21000; v >= 3300; v -= 20) f.add(v, v + v / 200 + (k++ % 3) * 3 - 3);
+    CHECK_COND(f.levels() > 1700);
+    CHECK_EQ(f.gain_e4(), 50);
+    CHECK_COND(std::abs(f.offset_mv()) <= 2);
+    // The largest EPR AVS window: 15-48 V at 100 mV, 2 % low.
+    f.start(15000);
+    for (std::int32_t v = 15000; v <= 48000; v += 100) f.add(v, v - v / 50);
+    CHECK_EQ(f.gain_e4(), -200);
+}
+
+// Too few levels, or too narrow a span: no line.
+void gain_not_ready() {
+    GainFit f;
+    f.start(5000);
+    f.add(5000, 5000);
+    f.add(21000, 21000);
+    CHECK_COND(!f.ready());
+    f.start(5000);
+    for (std::int32_t v = 5000; v <= 5200; v += 20) f.add(v, v);
+    CHECK_COND(!f.ready());
+}
+
+void offset_bytes() {
+    CHECK_EQ(offset_of_byte(offset_byte(-46)), -50);
+    CHECK_EQ(offset_of_byte(offset_byte(154)), 150);
+    CHECK_EQ(offset_of_byte(offset_byte(5000)), 1270);
+    CHECK_EQ(offset_of_byte(offset_byte(-5000)), -1270);
+}
+
+void step_limit_table() {
+    CHECK_EQ(step_limits(false, 0, 20).lo, -8);
+    CHECK_EQ(step_limits(false, 0, 20).hi, 40);
+    CHECK_EQ(step_limits(true, 0, 100).lo, 50);
+    CHECK_EQ(step_limits(true, 0, 100).hi, 150);
+    CHECK_EQ(step_limits(false, 0, 10).hi, 20);   // a step cut at the window's end
+    // the coarse passes: the request +-50 mV (PPS), +-100 mV (AVS)
+    CHECK_EQ(step_limits(false, 1, 100).lo, 50);
+    CHECK_EQ(step_limits(false, 2, 500).lo, 450);
+    CHECK_EQ(step_limits(false, 2, 500).hi, 550);
+    CHECK_EQ(step_limits(true, 1, 500).lo, 400);
+    CHECK_EQ(step_limits(true, 2, 1000).hi, 1100);
+}
+
+// A fine PPS DAC: every 20 mV step moves 17-23 mV. Resolution 20 mV (its bin's middle 22.5 -> 22 mV at 5 mV bins), no flat run.
+void step_fine() {
+    StepStats s;
+    s.start(20, false);
+    for (int i = 0; i < 30; ++i) s.add(17 + i % 7, 20, true);
+    CHECK_EQ(s.moves(), 30u);
+    CHECK_COND(s.resolution_mv() >= 17 && s.resolution_mv() <= 23);
+    CHECK_EQ(s.flat_run(), 0u);
+}
+
+// A coarse DAC behind a fine advertisement: flat, flat, 60 mV. Resolution 60 mV, the longest flat run 2 before a 60 mV jump.
+void step_coarse() {
+    StepStats s;
+    s.start(20, false);
+    for (int i = 0; i < 30; ++i) s.add(i % 3 == 2 ? 60 : (i % 2 ? 2 : -3), 20, true);
+    CHECK_EQ(s.moves(), 10u);
+    CHECK_COND(s.resolution_mv() >= 57 && s.resolution_mv() <= 63);
+    CHECK_EQ(s.flat_run(), 2u);
+    CHECK_EQ(s.jump_mv(), 60);
+}
+
+// AVS 100 mV steps that move 200 mV every other step: resolution 200 mV (25 mV bins), flat run 1.
+void step_avs() {
+    StepStats s;
+    s.start(100, true);
+    for (int i = 0; i < 20; ++i) s.add(i % 2 ? 200 : 0, 100, true);
+    CHECK_COND(s.resolution_mv() >= 200 && s.resolution_mv() <= 225);
+    CHECK_EQ(s.flat_run(), 1u);
+    // A run does not span a gap or the pass's turn.
+    s.start(20, false);
+    s.add(0, 20, true);
+    s.gap();
+    s.add(0, 20, true);
+    s.add(0, 20, false);
+    s.add(60, 20, false);
+    CHECK_EQ(s.flat_run(), 1u);
+}
+
+// A clean upward pass: the whole window.
+void range_clean() {
+    RangeTrack r;
+    r.start(3300);
+    for (std::int32_t v = 3400; v <= 11000; v += 100) r.add(v - 100, v, 100);
+    CHECK_COND(r.seen());
+    CHECK_EQ(r.eff_lo(), 3300);
+    CHECK_EQ(r.eff_hi(), 11000);
+    CHECK_COND(!r.plateau() && !r.fold());
+}
+
+// A plateau at the top: the output stops at 20.90 V, every later move under a quarter of its request.
+void range_plateau() {
+    RangeTrack r;
+    r.start(5000);
+    for (std::int32_t v = 5100; v <= 20900; v += 100) r.add(v - 100, v, 100);
+    r.add(20900, 21000, 3);
+    CHECK_EQ(r.eff_hi(), 20900);
+    CHECK_COND(!r.plateau());   // one flat move at the very top: within one step, no plateau
+    r.start(5000);
+    for (std::int32_t v = 5020; v <= 20800; v += 20) r.add(v - 20, v, 20);
+    for (std::int32_t v = 20820; v <= 21000; v += 20) r.add(v - 20, v, 2);
+    CHECK_EQ(r.eff_hi(), 20800);
+    CHECK_COND(r.plateau() && !r.fold());
+}
+
+// A fold: at 20.0 V the output falls to 19.4 V and stays (the FH22 shape).
+void range_fold() {
+    RangeTrack r;
+    r.start(5000);
+    for (std::int32_t v = 5020; v <= 19980; v += 20) r.add(v - 20, v, 20);
+    r.add(19980, 20000, -560);
+    r.add(20000, 20020, 0);
+    CHECK_EQ(r.eff_hi(), 19980);
+    CHECK_COND(r.fold() && !r.plateau());
+}
+
+// A floor: the output does not go under 3.6 V although the window starts at 3.3 V.
+void range_floor() {
+    RangeTrack r;
+    r.start(3300);
+    r.add(3300, 3400, 0);
+    r.add(3400, 3500, 0);
+    r.add(3500, 3600, 0);
+    for (std::int32_t v = 3700; v <= 11000; v += 100) r.add(v - 100, v, 100);
+    CHECK_EQ(r.eff_lo(), 3600);
+    CHECK_EQ(r.eff_hi(), 11000);
+}
+
+void rdy_early() {
+    CHECK_EQ(rdy_early_limit_mv(false, 9000), 450);
+    CHECK_EQ(rdy_early_limit_mv(true, 20000), 1000);
+    CHECK_EQ(rdy_early_mv(false, 9900, 9000), 900);    // down: VBUS still 900 mV over the level it took
+    CHECK_EQ(rdy_early_mv(true, 19000, 21000), 2000);  // up: still 2 V short
+    CHECK_EQ(rdy_early_mv(true, 9010, 9000), -10);
+}
+
+}  // namespace
+
+int main() {
+    gain_clean();
+    gain_off();
+    gain_units();
+    gain_long_sweep();
+    gain_not_ready();
+    offset_bytes();
+    step_limit_table();
+    step_fine();
+    step_coarse();
+    step_avs();
+    range_clean();
+    range_plateau();
+    range_fold();
+    range_floor();
+    rdy_early();
+    return test_report("test_pdspec_shape");
+}

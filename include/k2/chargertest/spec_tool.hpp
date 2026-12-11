@@ -19,7 +19,7 @@ namespace k2::specsec {
 // The groups of the Results page, in the order they are listed (the Results labels of the lab: Caps / Fixed / PPS / AVS / Timeout / Reset,
 // then the EPR AVS walk, which came with the 1.4 record: the first 41 cells keep the old record's order, the new ones follow; then the
 // stable checks of the version 5 record, after the 48 cells of the 1.4 one).
-enum class ToolGroup : std::uint8_t { Caps, Fixed, Pps, Avs, Timeout, Reset, EprAvs, Stable, Count };
+enum class ToolGroup : std::uint8_t { Caps, Fixed, Pps, Avs, Timeout, Reset, EprAvs, Stable, Analysis, Count };
 inline constexpr std::size_t kToolGroups = static_cast<std::size_t>(ToolGroup::Count);
 
 inline constexpr std::array kToolOrder{
@@ -39,10 +39,13 @@ inline constexpr std::array kToolOrder{
     C::EAvsMonotonic, C::EAvsAccuracy, C::EAvsBand, C::EAvsPsRdy, C::EAvsOvershoot, C::EAvsTransient, C::EAvsTrack,
     // Stable: every programmable level held still (the version 5 record).
     C::PpsStable, C::AvsStable, C::EAvsStable,
+    // Analysis: gain, step, range and PS_RDY early over the levels a pass measured (version 7 only).
+    C::PpsGain, C::AvsGain, C::EAvsGain, C::PpsStep, C::AvsStep, C::EAvsStep, C::PpsRange, C::AvsRange, C::EAvsRange,
+    C::PpsRdyEarly, C::AvsRdyEarly, C::EAvsRdyEarly,
 };
 inline constexpr std::size_t kToolCells = kToolOrder.size();
 static_assert(kToolCells == sc::kChecks, "the tool judges every check");
-inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3};
+inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3, 12};
 // The cells of the old record (before the EPR AVS walk): the first ones of kToolOrder.
 inline constexpr std::size_t kToolCellsV1 = pdspec::kChecksV41;
 static_assert(kToolOrder[kToolCellsV1 - 1] == C::ReattachCaps && kToolOrder[kToolCellsV1] == C::EAvsMonotonic, "the old cells come first");
@@ -77,6 +80,7 @@ inline constexpr const char* tool_group_name(ToolGroup g) {
         case ToolGroup::Reset: return K2_P("Reset");
         case ToolGroup::EprAvs: return K2_P("EPR AVS");
         case ToolGroup::Stable: return K2_P("Stable");
+        case ToolGroup::Analysis: return K2_P("Analysis");
         case ToolGroup::Count: break;
     }
     return "?";
@@ -166,10 +170,13 @@ inline constexpr std::size_t kToolWireV5 = kToolMoreAt + kToolCellBytes * (kTool
 // Version 4 = version 3 with the trailer byte 4 and the run's provenance record (provenance.hpp, kToolProv bytes) after the long counts;
 // version 6 is the same over version 5. A writer makes version 5 (to_wire, wire_from_aggs), put_prov 6.
 inline constexpr std::size_t kToolProv = 30;
-// The longest record of any version: a buffer holds this. Versions 1-6 are frozen; a version 7 record is written to fit it (rec::write
-// returns 0 past it), so the bound no longer grows with the checks.
+// The longest record of versions 1-6 (frozen): a buffer for those holds this. A version 7 record has its own bound (kToolRecBytes);
+// rec::write returns 0 past the buffer it is given.
 inline constexpr std::size_t kToolWireBytes = kToolWireV5 + 2 * kToolExtMax + kToolProv;
 static_assert(kToolWireBytes == 688, "the frozen bound of the stored section");
+// A version 7 record's bound on the card (report_card_store.hpp kMaxSpecStore): written straight into the store's staging buffer
+// (report_card::hw::put_spec_fill), so it is no stack frame. A dense run with the pass-shape checks is ~780 B, ~900 B with ~8 more.
+inline constexpr std::size_t kToolRecBytes = 1024;
 inline constexpr std::uint8_t kToolVer = 5;
 using ToolWire = std::array<std::uint8_t, kToolWireBytes>;
 // Where cell i sits (version 5 and 6 for the cells past kToolCellsV4).
@@ -402,7 +409,7 @@ constexpr void put_seq(std::uint8_t* w, std::size_t n, std::uint16_t seq) {
 constexpr bool wire_valid(const std::uint8_t* w, std::size_t n) {
     if (rec::is_v7(w, n)) {
         rec::Index ix;
-        return n <= kToolWireBytes && rec::parse(w, n, ix);
+        return n <= kToolRecBytes && rec::parse(w, n, ix);
     }
     if (n < kToolWireV1 || w[0] > kEndMax || (w[2] & ~1u)) return false;
     const unsigned ver = wire_version(w, n);

@@ -224,6 +224,10 @@ public:
     // One measurement of a programmable move (its APDO in m.a & 15), the Accept and Get_PPS_Status included: a caller that keeps
     // per-APDO results (the Deep charger test's range rows) folds it in; the merged aggregates are unchanged by it.
     virtual void on_apdo(Check, const Meas&) {}
+    // A pass's shape (judge_pass): the fine pass's effective resolution, its longest flat run and the jump that ended it (0 = none;
+    // classes above 0 report 0), the fit's gain error (0.01 %) and offset (mV; both 0 = no fit). The step and gain checks' evidence.
+    virtual void on_shape(std::uint8_t /*pos*/, std::uint8_t /*cls*/, std::int32_t /*res_mv*/, std::uint16_t /*flat*/, std::int32_t /*jump_mv*/,
+                          std::int32_t /*gain_e4*/, std::int32_t /*offset_mv*/) {}
     // A level looked at longer (Ph::Hold): its APDO, set point, the spread seen and how long it was held (ms).
     virtual void on_hold(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::int32_t /*spread_mv*/, std::uint32_t /*ms*/) {}
     // The main loop's longest stage since loop_stall_reset() (k2/core/stage_meter.hpp run window): START resets it, the end keeps it in
@@ -395,7 +399,7 @@ private:
     const pd::Pdo& pdo(std::uint8_t pos) const { return env_->caps().pdos[pos - 1]; }
     std::int32_t level_mv(std::uint8_t pos, std::uint16_t mv) const { return mv ? mv : pdo(pos).max_mv; }
     bool programmable(std::uint8_t pos) const { return pos && pdo(pos).type != pd::PdoType::Fixed; }
-    void meas(Check c, const Meas& m);   // out of line (engine.cpp): the record in flight (K2_SPECROWS) and Env::on_apdo
+    void meas(Check c, const Meas& m, bool also_bad = false);   // out of line (engine.cpp): the record in flight (K2_SPECROWS) and Env::on_apdo
     void judge_move(const ProgMove& mv, const StepOut& o, const Edges& e, const Snapshot& s, PassRec& r);   // judge_prog, reported per APDO
     void skip(Check c, Skip why) { auto& a = agg_[static_cast<std::size_t>(c)]; if (a.n == 0 && a.skip == Skip::None) a.skip = why; }
     void skip_family(Family f, Skip why);
@@ -442,7 +446,8 @@ private:
     void pass_begin(std::uint32_t now);
     void prog_next(std::uint32_t now);
     void pass_end(std::uint32_t now);
-    std::array<Check, 7> prog_checks_meter() const;
+    std::array<Check, 11> prog_checks_meter() const;
+    void judge_pass();   // the pass's shape at its end (prog_shape.hpp): gain, range, the step statistics
     void status_begin(std::uint32_t now);
     void status_poll(const Snapshot& s, std::uint32_t now);
     static std::int32_t pps_status_faults(const Snapshot& s, std::int32_t target_mv);
@@ -514,7 +519,8 @@ private:
     std::int8_t dir_ = 0;               // the direction of the last measured move
     std::int32_t cur_mv_ = 0;           // the level last requested
     std::int32_t prev_mv_ = 0;          // the last settled level the next move's monotonic check compares with
-    bool prev_valid_ = false;           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
+    bool prev_valid_ = false;
+    bool step_skip_ = false;            // the last pass step failed *_step: the next one is not judged (its base level was off)           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
     std::int32_t ema_mv_ = 0;
     // The level of the last measured move, judged once steady (at once, or after the hold).
     struct Level {
@@ -529,6 +535,10 @@ private:
     HoldTrack hold_{};
     bool hold_want_ = false;
     std::uint8_t holds_pass_ = 0;
+    // The pass's shape, fed by judge_level and judged at its end (pass_end): running sums only.
+    GainFit fit_{};
+    StepStats steps_{};
+    RangeTrack range_{};
     std::uint16_t holds_ = 0;
     std::uint32_t hold_ms_ = 0;
     bool st_sent_ = false;

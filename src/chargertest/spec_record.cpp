@@ -250,7 +250,9 @@ sc::Mx matrix_at(const std::uint8_t* w, std::size_t n, std::size_t id, std::size
                 if (!(cols >> c & 1u)) continue;
                 if (k == id && c == col) {
                     const std::size_t at = ix.matrix_at + bit / 8;
-                    return at < n ? static_cast<sc::Mx>(w[at] >> (bit % 8) & 3u) : sc::Mx::Na;
+                    const auto m = at < n ? static_cast<sc::Mx>(w[at] >> (bit % 8) & 3u) : sc::Mx::Na;
+                    // An inferred-limit check never fails a cell (result.hpp Matrix::add); a record from before that rule reads measured.
+                    return m == sc::Mx::Fail && sc::kDefs[id].inferred ? sc::Mx::Pass : m;
                 }
                 bit += 2;
             }

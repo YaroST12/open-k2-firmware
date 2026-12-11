@@ -53,6 +53,8 @@ struct StepIn {
     std::uint32_t accept_us = 0;           // the Accept's RX edge on the capture's clock
     std::int32_t from_mv = 0, to_mv = 0;   // the previous and the requested set point (PPS or AVS)
     std::uint32_t steady_us = 0;           // after the Accept: the level must hold from then (the step's transition limit); 0 = not asked
+    std::uint32_t psrdy_us = 0;            // the PS_RDY's RX edge on the capture's clock, when psrdy
+    bool psrdy = false;
 };
 
 struct StepOut {
@@ -73,6 +75,8 @@ struct StepOut {
     // phase) still shows its edge.
     std::int32_t spread_mv = 0;
     bool spread_known = false;
+    bool psrdy_known = false;
+    std::int32_t vbus_at_psrdy_mv = 0;     // the last sample at or before the PS_RDY edge (as analyze_transition's)
 };
 
 inline constexpr std::int32_t kDepartMinMv = 100;
@@ -229,6 +233,7 @@ StepOut analyze_step(const Rec& r, StepIn in) {
         const std::uint32_t gap = have_prev ? s.t_us - prev_t : 0;
         prev_t = s.t_us;
         have_prev = true;
+        if (in.psrdy && !detail::after(s.t_us, in.psrdy_us + 1)) { o.vbus_at_psrdy_mv = s.vbus_mv; o.psrdy_known = true; }
         if (!detail::after(s.t_us, accept_us)) continue;
         std::int32_t& slot = win[wn % kSettleMeanN];
         if (wn >= kSettleMeanN) wsum -= slot;

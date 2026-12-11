@@ -52,7 +52,7 @@ CAPS_FAMS = [("r20", "Caps R2.0"), ("r30", "Caps R3.0"), ("r31", "Caps R3.1"), (
 # The key families' names (result.hpp kKeyFamilies: the letter of a check's key), in display order.
 KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS",
                     "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"}
-HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels"]
+HOST_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels", "Pass analysis"]
 TR_FLAGS = [(1, "epr"), (2, "live band"), (4, "refused"), (8, "no capture"), (16, "suspect stamp")]   # pdspec::kTr*
 _cache = {}
 
@@ -890,6 +890,13 @@ MATRIX_KINDS = ("none", "fixed", "pps", "avs")
 MATRIX_CELLS = ("na", "pass", "fail", "skip")
 
 
+def matrix_cell(d, code):
+    """A matrix cell's word: a measured cell of an inferred-limit check (pps_settle) reads unverified, never fail (its verdict is
+    Unverified; firmware before 2026-12-11 stored its out-of-limit cells as fail)."""
+    w = MATRIX_CELLS[code]
+    return "unverified" if d.get("inferred") and w in ("pass", "fail") else w
+
+
 def matrix_takes(d, kind, col):
     """True when check d (load_tables entry) has a matrix cell in a column of that kind (result.hpp col_bit)."""
     bit = {1: 1, 2: 2, 3: 8 if col >= 7 else 4}.get(kind, 0)
@@ -995,7 +1002,7 @@ def _raw_cells_v7(b, t):
                 at = o + bit // 8
                 if at >= len(b):
                     raise ValueError("PD Spec record matrix is cut short")
-                row.append(MATRIX_CELLS[b[at] >> (bit % 8) & 3])
+                row.append(matrix_cell(d, b[at] >> (bit % 8) & 3))
                 bit += 2
             mrows[d["key"]] = row
         o += (bit + 7) // 8
@@ -1080,7 +1087,39 @@ def fmt_value(unit, v):
         return f"{v} ms"
     if unit == "mv":
         return f"{v / 1000:.3f} V"
+    if unit == "mv1":   # a step's move, whole mV in a cell
+        return f"{v / 1000:.3f} V"
+    if unit == "pct":   # hundredths of a percent (a gain error)
+        return ("+" if v > 0 else "") + f"{v / 100:.2f} %"   # a plus sign only for a positive error, as the web reader
     return str(v)
+
+
+GAIN_KEYS = ("pps_gain", "avs_gain", "eavs_gain")
+RANGE_KEYS = ("pps_range", "avs_range", "eavs_range")
+
+
+def gain_offset_mv(b):
+    """A gain cell's b: the line's offset at 0 V in 10 mV, signed (prog_shape.hpp offset_byte)."""
+    return ((b or 0) - 256 if (b or 0) > 127 else (b or 0)) * 10
+
+
+def units_bug(e4):
+    """prog_shape.hpp units_bug: an AVS line near 0.80 or 1.25 (20 mV and 25 mV units mixed up)."""
+    return abs(e4 + 2000) <= 300 or abs(e4 - 2500) <= 300
+
+
+def range_text(c):
+    """A range cell as the K2 words it: adv 5.0-21.0 V, eff 5.0-20.9 V; a fold or a plateau named when the top fell short. The advertised
+    top is the limit (lo) plus the pass's step, its bottom in hi, the effective bottom in b (100 mV), a bit 7 = a fold, bit 6 = the
+    window cut at the K2's monitor ceiling."""
+    kind = "pps" if c["key"] == "pps_range" else "avs"
+    top = c["lo"] + load_tables()["steps"][kind][(c["a"] >> 4) & 3]
+    t = f"adv {c['hi'] / 1000:.1f}-{top / 1000:.1f} V, eff {c['b'] / 10:.1f}-{c['worst'] / 1000:.1f} V"
+    if c["worst"] < c["lo"]:
+        t += " (fold)" if c["a"] & 0x80 else " (plateau)"
+    if c["a"] & 0x40:   # the window cut at the K2's monitor ceiling: the APDO goes higher
+        t += ", K2 max"
+    return t
 
 
 def order_text(bits):
@@ -1130,6 +1169,9 @@ def cell_text(key, unit, v, b=None):
             return order_text(v)
         if key in load_tables()["caps_keys"]:
             return caps_text(key, v, b)
+        if key in GAIN_KEYS:   # the gain error and the line's offset; an AVS line near 0.80 / 1.25 is a units bug
+            off = gain_offset_mv(b)
+            return fmt_value("pct", v) + ", offset " + ("+" if off > 0 else "") + f"{off / 1000:.2f} V" + (", units bug" if key != "pps_gain" and units_bug(v) else "")
     return fmt_value(unit, v)
 
 
@@ -1155,6 +1197,10 @@ def fmt_at(k, c, version=2, passes=None):
         return (f"PDO {c['a']}" if c["a"] else "the source") + (f", rev {c['b'] >> 4}.{c['b'] & 15}" if c["b"] else "")
     if c["key"] in load_tables()["caps_keys"]:   # the PDO the finding names (b is the want, shown in the finding)
         return f"PDO {c['a']}" if c["a"] else "the source"
+    if c["key"] in GAIN_KEYS or c["key"] in RANGE_KEYS:   # a whole pass: its APDO and step (b is the offset / the effective bottom)
+        kind = "pps" if c["key"].startswith("pps_") else "avs"
+        at = f"APDO {c['a'] & 15} {step_text(kind, (c['a'] >> 4) & 3)} pass"
+        return at + (": " + range_text(c) if c["key"] in RANGE_KEYS and c.get("worst") is not None else "")
     walk = fam in "TF"   # the fixed transitions' checks
     shared_prog = version >= 2 and walk and c["b"] >= 16
     if walk and not shared_prog:
@@ -1204,7 +1250,7 @@ def render_record_text(d):
     return "\n".join(lines)
 
 
-MATRIX_MARK = {"na": ".", "pass": "P", "fail": "F", "skip": "S", None: " "}
+MATRIX_MARK = {"na": ".", "pass": "P", "fail": "F", "skip": "S", "unverified": "U", None: " "}
 
 
 def matrix_lines(mx):
@@ -1213,7 +1259,7 @@ def matrix_lines(mx):
         return []
     cols = [i for i, k in enumerate(mx["kinds"]) if k != "none"]
     abbr = {"fixed": "F", "pps": "P", "avs": "A"}
-    head = "  matrix " + " ".join(f"{i + 1}{abbr[mx['kinds'][i]]}".rjust(3) for i in cols) + "   (P pass, F fail, S skip, . n/a)"
+    head = "  matrix " + " ".join(f"{i + 1}{abbr[mx['kinds'][i]]}".rjust(3) for i in cols) + "   (P pass, F fail, S skip, U unverified, . n/a)"
     rank = {k: i for i, k in enumerate(load_tables()["by_key"])}
     out = [head]
     for key in sorted(mx["rows"], key=lambda k: rank.get(k, len(rank))):

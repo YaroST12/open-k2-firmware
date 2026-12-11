@@ -62,7 +62,9 @@ inline constexpr std::size_t kMaxStepsStore = steps::kMaxBlob < packstore::kMaxD
 inline constexpr std::uint16_t kSpecKeyBit = 0x4000u;                       // packstore key for a card's PD Spec section: card_no | 0x4000
 inline constexpr unsigned kMaxSpecCards = 8;                                // cards that keep the PD Spec section (the newest)
 static_assert(kSideProv == specsec::kToolProv, "one provenance record for both parts of a card");
-inline constexpr std::size_t kMaxSpecStore = specsec::kToolWireBytes;   // the longest section: a frozen version 6 (688 B); version 7 fits within
+inline constexpr std::size_t kMaxSpecStore = specsec::kToolRecBytes;   // the longest section: a version 7 record (a frozen version 6 is 688 B)
+// Writes a section into `out` (kMaxSpecStore bytes, the store's staging buffer): its length, 0 = none.
+using SpecFill = std::size_t (*)(void* ctx, std::span<std::uint8_t> out);
 static_assert(kMaxSpecStore <= kMaxStepsStore, "the spec section is staged in the steps buffer");
 inline constexpr unsigned kMaxRuns = 4;                                     // cards that keep their full PD Spec run file (the newest)
 static_assert(kMaxRuns <= kMaxSpecCards, "a run goes with its section");
@@ -155,6 +157,9 @@ public:
     // The PD Spec section of the charger `seed.id.fp` names: `blob` (specsec::to_wire of a ToolResult) replaces the one stored with its
     // card (found by find_card(seed.id)). A charger without a card gets `seed` as a new card first (seed comes back with card_no / runs / name as put() fills them).
     Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
+    // The same with the section written by `fill` straight into the staging buffer (no copy in the caller's frame); Invalid when it
+    // writes no valid section (the seed's card may have been made by then).
+    Err put_spec(Card& seed, SpecFill fill, void* ctx);
     bool has_spec(std::uint16_t card_no) const;
     // Every entry's card and every PD Spec section in one pass over the database (a list page's rows: one read of each file, not
     // one get() per row). Order is file order; a card and its section come in either order.

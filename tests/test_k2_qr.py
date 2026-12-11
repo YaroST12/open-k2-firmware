@@ -685,10 +685,10 @@ class Fields(unittest.TestCase):
         self.assertEqual((r["version"], r["end"], r["unconfirmed"]), (2, "done", False))
         m = r["meta"]
         self.assertEqual((m["cable"], m["cable_ma"], m["cable_mv"], m["revision_text"], m["notes"]), (4, 5000, 50000, "3.2", 2))
-        self.assertEqual(len(r["checks"]), 51)   # a 48-cell record: the stable cells read pending
+        self.assertEqual(len(r["checks"]), 63)   # a 48-cell record: the stable and pass-shape cells read pending
         # the made-up word cells (order, caps) read at the rule tables with no revision answer (the order cell's b 0), as the K2 does: the
         # header claims R3.0, so the fixed set's "needs #" (R2.0) fails; its "no # fixed" stays a note (a run from before the claim)
-        self.assertEqual(r["tally"], {"pass": 24, "fail": 7, "skip": 15, "unverified": 1, "pending": 4})   # the stable cells a 48-cell record lacks
+        self.assertEqual(r["tally"], {"pass": 24, "fail": 7, "skip": 15, "unverified": 1, "pending": 16})   # the stable and shape cells it lacks
         self.assertEqual(r["claim"]["text"], "Claims R3.1 (EPR; header says R3.0): 1 of R3.1's rules missed, first: Fixed per PDP: needs ?A")
         by = {c["key"]: c for c in r["checks"]}
         self.assertEqual((by["rise_time"]["verdict"], by["rise_time"]["fails"], by["rise_time"]["n"]), ("fail", 12, 31))
@@ -725,8 +725,8 @@ class Fields(unittest.TestCase):
         self.assertEqual((r["version"], r["end"]), (1, "done"))
         self.assertEqual(r["meta"]["cable_text"], "unset")
         self.assertEqual(r["meta"]["revision_text"], "not heard")
-        self.assertEqual(len(r["checks"]), 51)
-        self.assertEqual([c["verdict"] for c in r["checks"][41:]], ["pending"] * 10)
+        self.assertEqual(len(r["checks"]), 63)
+        self.assertEqual([c["verdict"] for c in r["checks"][41:]], ["pending"] * 22)
         self.assertEqual(r["tally"]["fail"], 6)   # PPS per PDP "needs #" (R3.0) with no revision answer: a note
 
     def test_pdspec_bad_records_are_refused(self):

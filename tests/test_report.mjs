@@ -29,10 +29,10 @@ test("every golden link renders at both widths without bad text", () => {
   }
 });
 
-test("PD Spec QR: 51 checks by key family, each with its key and one-line why", () => {
+test("PD Spec QR: 63 checks by key family, each with its key and one-line why", () => {
   const rd = Rec.read(link("pdspec_v3"));
   const html = R.specReportHtml(rd.data, { tier: "qr" });
-  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 51);   // a 48-cell record: the stable cells pending
+  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 63);   // a 48-cell record: the stable and shape cells pending
   for (const f of P.PDSPEC_KEY_FAMILIES) assert.ok(html.includes(">" + P.PDSPEC_KEY_FAMILY_NAMES[f] + "<"), f);
   for (const d of P.PDSPEC_CHECKS) { assert.ok(R.WHY[d.ref], d.ref); assert.ok(R.WHY[d.ref].length <= 52, d.ref); }
   // rows in key order, each led by its key

@@ -103,6 +103,18 @@ inline constexpr std::array kCommonLimits{
     lim(C::PpsStable, 0, sc::stable_limit_mv(false)),
     lim(C::AvsStable, 0, sc::stable_limit_mv(true)),
     lim(C::EAvsStable, 0, sc::stable_limit_mv(true)),
+    lim(C::PpsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
+    lim(C::AvsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
+    lim(C::EAvsGain, -sc::kGainLimitE4, sc::kGainLimitE4),
+    lim(C::PpsStep, sc::step_limits(false, 0, 20).lo, sc::step_limits(false, 0, 20).hi),
+    lim(C::AvsStep, sc::step_limits(true, 0, 100).lo, sc::step_limits(true, 0, 100).hi),
+    lim(C::EAvsStep, sc::step_limits(true, 0, 100).lo, sc::step_limits(true, 0, 100).hi),
+    lim(C::PpsStep, sc::step_limits(false, 1, 100).lo, sc::step_limits(false, 1, 100).hi),
+    lim(C::PpsStep, sc::step_limits(false, 2, 500).lo, sc::step_limits(false, 2, 500).hi),
+    lim(C::AvsStep, sc::step_limits(true, 1, 500).lo, sc::step_limits(true, 1, 500).hi),
+    lim(C::AvsStep, sc::step_limits(true, 2, 1000).lo, sc::step_limits(true, 2, 1000).hi),
+    lim(C::EAvsStep, sc::step_limits(true, 1, 500).lo, sc::step_limits(true, 1, 500).hi),
+    lim(C::EAvsStep, sc::step_limits(true, 2, 1000).lo, sc::step_limits(true, 2, 1000).hi),
 };
 // The k-th (1-based) entry of check c, nullptr when it has none.
 constexpr const CommonLimit* common_limit(sc::Check c, unsigned k) {
@@ -152,7 +164,8 @@ bool parse(const std::uint8_t* w, std::size_t n, Index& ix);
 // The cell of check id as the record holds it (pending when it has none; lo / hi from the common limit when indexed). fails: the true
 // count. The record must have parsed.
 Cell cell(const std::uint8_t* w, std::size_t n, std::size_t id, std::uint16_t* fails = nullptr);
-// The matrix cell of (check id, column 0..10) (Mx::Na without a matrix, a row or that column).
+// The matrix cell of (check id, column 0..10) (Mx::Na without a matrix, a row or that column). An inferred-limit check's cell reads
+// Pass when measured (a fail stored by older firmware too): its verdict is Unverified.
 sc::Mx matrix_at(const std::uint8_t* w, std::size_t n, std::size_t id, std::size_t col);
 // The record's sequence number, and setting it in place (the card store numbers the sections it keeps).
 constexpr std::uint16_t get_seq(const std::uint8_t* w) { return static_cast<std::uint16_t>(w[11] | (w[12] << 8)); }

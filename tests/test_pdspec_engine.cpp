@@ -75,6 +75,11 @@ struct Sim final : Env {
     int pps_jump_high_mv = 0;           // a programmable move of more than pps_jump_min_mv lands this far HIGH and holds there until the next request
     int pps_jump_min_mv = 500;
     int pps_small_offset_mv = 0;        // a smaller programmable move tracks this far off its request (the UGREEN lands 5-12 mV low)
+    int pps_gain_permille = 0;          // a programmable output this many permille of its request off (a gain error)
+    int pps_dac_mv = 0;                 // > 0: a programmable output only lands on multiples of this (a coarse DAC behind 20 mV requests)
+    int pps_ceiling_mv = 0;
+    int pps_cross_mv = 0;               // > 0: a programmable move down from at or over this to under it lands pps_cross_high_mv HIGH until
+    int pps_cross_high_mv = 100;        // the next request (the UGREEN's 8.0 V / 14.0 V crossing)             // > 0: a programmable output never goes over this (a plateau under the advertised top)
     int pps_overshoot_mv = 0;           // a programmable step up overshoots its level by this much for pps_overshoot_ms
     int pps_overshoot_ms = 0;
     // A level that will not hold still (UGREEN 65W, 2026-12-10): a programmable request in [tog_lo_mv, tog_hi_mv] (reached from above
@@ -142,6 +147,11 @@ struct Sim final : Env {
     struct Hold { std::uint8_t pos; std::uint16_t mv; std::int32_t spread; std::uint32_t ms; };
     std::vector<Hold> holds;                    // Env::on_hold: the levels the engine watched longer
     void on_hold(std::uint8_t pos, std::uint16_t mv, std::int32_t spread, std::uint32_t ms) override { holds.push_back({pos, mv, spread, ms}); }
+    struct Shape { std::uint8_t pos, cls; std::int32_t res_mv; std::uint16_t flat; std::int32_t jump_mv, gain_e4, offset_mv; };
+    std::vector<Shape> shapes;                  // Env::on_shape: each pass's shape (classes 0-2)
+    void on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t res, std::uint16_t flat, std::int32_t jump, std::int32_t gain, std::int32_t off) override {
+        shapes.push_back({pos, cls, res, flat, jump, gain, off});
+    }
 
     Sim() {
         s.attached = true;
@@ -219,8 +229,12 @@ struct Sim final : Env {
             s.state = pd::SinkState::Transition;
             const bool p = c.pdos[want.pos - 1].type != pd::PdoType::Fixed;
             vt = level(want) + (p ? pps_offset_mv : 0);
+            if (p && pps_dac_mv) vt = level(want) / pps_dac_mv * pps_dac_mv + pps_offset_mv;
+            if (p) vt += level(want) * pps_gain_permille / 1000;
+            if (p && pps_ceiling_mv && vt > pps_ceiling_mv) vt = pps_ceiling_mv;
             if (p && pps_fold_from_mv && level(want) >= pps_fold_from_mv) vt = pps_fold_to_mv;
             if (p) vt += std::abs(level(want) - int(s.mv)) > pps_jump_min_mv ? pps_jump_high_mv : pps_small_offset_mv;
+            if (p && pps_cross_mv && int(s.mv) >= pps_cross_mv && level(want) < pps_cross_mv) vt += pps_cross_high_mv;
             tog_on = p && tog_period_ms > 0 && level(want) >= tog_lo_mv && level(want) <= tog_hi_mv && (!tog_from_above || level(want) < int(s.mv));
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
@@ -764,6 +778,218 @@ void pps_fold_inside_a_window_is_still_a_finding() {
     CHECK_COND(e.passes()[0].mono_fails > 0);
     CHECK_COND(verdict(e, Check::PpsTrack) == Verdict::Fail);
     CHECK_COND(verdict(e, Check::PpsMonotonic) == Verdict::Fail);
+}
+
+// ---- the pass shape: gain, step, range, PS_RDY early (prog_shape.hpp) -----------------------------------------------------------
+
+const Sim::Shape* shape_of(const Sim& m, std::uint8_t cls) {
+    for (const Sim::Shape& x : m.shapes)
+        if (x.cls == cls) return &x;
+    return nullptr;
+}
+bool shape_checks_pass(const Engine& e) {
+    for (const Check c : {Check::PpsGain, Check::PpsStep, Check::PpsRange, Check::PpsRdyEarly})
+        if (verdict(e, c) != Verdict::Pass || e.agg(c).n == 0) return false;
+    return true;
+}
+
+// A clean source: every shape check measured and passed; the fine pass reads a 20 mV resolution, no flat run, a flat line; the range is
+// the whole window. Filed under the APDO's column.
+void shape_clean_source() {
+    Sim m;
+    typical(m);
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(shape_checks_pass(e));
+    CHECK_EQ(int(e.agg(Check::PpsGain).n), 3);    // the 20 / 100 / 500 mV passes; the slams make no line
+    CHECK_EQ(int(e.agg(Check::PpsRange).n), 2);   // ... and the 20 mV windows are no one upward pass
+    CHECK_EQ(e.agg(Check::PpsRange).worst, 11000);
+    CHECK_EQ(e.agg(Check::PpsRange).hi, 3300);   // the advertised bottom
+    CHECK_EQ(int(e.agg(Check::PpsRange).a & kRangeK2Max), 0);   // 11 V under the 36 V ceiling
+    const Sim::Shape* f = shape_of(m, 0);
+    CHECK_COND(f && f->res_mv >= 17 && f->res_mv <= 23 && f->flat == 0 && f->gain_e4 == 0 && f->offset_mv == 0);
+    CHECK_EQ(int(m.shapes.size()), 3);
+    CHECK_COND(e.matrix().at(Check::PpsGain, 4) == Mx::Pass && e.matrix().at(Check::PpsStep, 4) == Mx::Pass);
+    CHECK_COND(e.matrix().at(Check::PpsRange, 4) == Mx::Pass && e.matrix().at(Check::PpsRdyEarly, 4) == Mx::Pass);
+    CHECK_COND(verdict(e, Check::AvsGain) == Verdict::Skip && verdict(e, Check::EAvsRange) == Verdict::Skip);
+    CHECK_EQ(int(e.score()), 0);
+}
+
+// A 3 % gain error: every pass's line fails P15 (the levels themselves stay inside +-5 %); a 200 mV offset fails it on the offset.
+void shape_gain_off() {
+    Sim m;
+    typical(m);
+    m.pps_gain_permille = 30;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsGain) == Verdict::Fail);
+    CHECK_EQ(int(e.agg(Check::PpsGain).fails), 3);
+    CHECK_COND(e.agg(Check::PpsGain).worst >= 295 && e.agg(Check::PpsGain).worst <= 305);
+    CHECK_COND(verdict(e, Check::PpsAccuracy) == Verdict::Pass);
+    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Pass && verdict(e, Check::PpsRange) == Verdict::Pass);
+    Sim o;
+    typical(o);
+    o.pps_offset_mv = -200;
+    Engine f(o);
+    CHECK_COND(f.start(0) == StartResult::Ok);
+    drive(o, f);
+    CHECK_COND(verdict(f, Check::PpsGain) == Verdict::Fail);
+    CHECK_COND(std::abs(f.agg(Check::PpsGain).worst) <= 5);   // no gain error: the offset failed it
+    CHECK_EQ(offset_of_byte(f.agg(Check::PpsGain).b), -200);
+}
+
+// A coarse DAC: the output lands on 60 mV multiples behind 20 mV requests (flat, flat, a 60 mV jump). P35 fails on the jumps; the fine
+// pass reads a 60 mV resolution and a flat run of 2. The range and the line pass: the steps are coarse, not short.
+void shape_coarse_dac() {
+    Sim m;
+    typical(m);
+    m.pps_dac_mv = 60;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Fail);
+    CHECK_COND(e.agg(Check::PpsStep).worst >= 55 && e.agg(Check::PpsStep).worst <= 65);
+    const Sim::Shape* f = shape_of(m, 0);
+    CHECK_COND(f && f->res_mv >= 55 && f->res_mv <= 65);
+    CHECK_COND(f && f->flat == 2 && f->jump_mv >= 55 && f->jump_mv <= 65);
+    CHECK_COND(verdict(e, Check::PpsRange) == Verdict::Pass);
+    CHECK_COND(verdict(e, Check::PpsGain) == Verdict::Pass);
+    CHECK_COND(verdict(e, Check::PpsMonotonic) == Verdict::Pass);
+}
+
+// A plateau under the advertised top: nothing over 10.80 V on an 11 V APDO. The 100 mV pass fails P45 (eff 10.8 V, more than one step
+// short), a plateau (no fold); the 500 mV pass ends within its step and passes (P40 names its last 200 mV step a track break).
+void shape_plateau_at_top() {
+    Sim m;
+    typical(m);
+    m.pps_ceiling_mv = 10800;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsRange) == Verdict::Fail);
+    CHECK_EQ(int(e.agg(Check::PpsRange).fails), 1);
+    CHECK_EQ(e.agg(Check::PpsRange).worst, 10800);
+    CHECK_EQ(int(e.agg(Check::PpsRange).a & 0x80), 0);   // a plateau, not a fold
+    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Fail);    // the 100 mV pass's moves on the plateau stay flat (20 mV ones pass)
+    // The FH22 shape: a fold at 10.0 V to 9.4 V. P45 fails and names the fold.
+    Sim f;
+    typical(f);
+    f.pps_fold_from_mv = 10000;
+    f.pps_fold_to_mv = 9400;
+    Engine g(f);
+    CHECK_COND(g.start(0) == StartResult::Ok);
+    drive(f, g);
+    CHECK_COND(verdict(g, Check::PpsRange) == Verdict::Fail);
+    CHECK_COND((g.agg(Check::PpsRange).a & 0x80) != 0);
+    CHECK_COND(verdict(g, Check::PpsTrack) == Verdict::Fail);
+}
+
+// PS_RDY 20 ms after the Accept on an unloaded output that falls at 20 mV/ms: on the larger steps down VBUS is still far over the level
+// it settles on: P65 fails there; the steps up (100 mV/ms) are in by then, all but the slam (7.7 V takes 82 ms).
+void shape_early_ps_rdy_down() {
+    Sim m;
+    typical(m);
+    m.fall = 20;
+    m.early_psrdy_ms = 20;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsRdyEarly) == Verdict::Fail);
+    CHECK_COND((e.agg(Check::PpsRdyEarly).a & 0x80) != 0);   // the worst on a move down
+    CHECK_COND(e.agg(Check::PpsRdyEarly).worst > e.agg(Check::PpsRdyEarly).hi);
+    int up_fails = 0;
+    for (const auto& [c, x] : m.apdo)
+        if (c == Check::PpsRdyEarly && !(x.a & 0x80) && (x.a >> 4 & 7) < kSlam && excess(Kind::Max, x) > 0) ++up_fails;
+    CHECK_EQ(up_fails, 0);
+}
+
+// The AVS units bug: an output at 0.80 of the request fails A15 at -20 % and names it; at 1.25 the overvoltage guard (level + 10 % +
+// 1 V) stops the run on the first AVS move, before a pass is judged: that case cannot reach the gain check.
+void shape_avs_units_bug() {
+    Sim m;
+    m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), avs(9000, 20000)});
+    m.pps_gain_permille = -200;
+    Engine e(m);
+    CHECK_COND(e.start(0, 0x03) == StartResult::Ok);
+    const int notes0 = m.notes;
+    drive(m, e);
+    CHECK_COND(verdict(e, Check::AvsGain) == Verdict::Fail);
+    CHECK_COND(e.agg(Check::AvsGain).worst >= -2005 && e.agg(Check::AvsGain).worst <= -1995);
+    CHECK_COND(units_bug(e.agg(Check::AvsGain).worst));
+    CHECK_COND(m.notes > notes0);
+    Sim h;
+    h.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000), avs(9000, 20000)});
+    h.pps_gain_permille = 250;
+    Engine g(h);
+    CHECK_COND(g.start(0, 0x03) == StartResult::Ok);
+    drive(h, g);
+    CHECK_COND(g.stop() == Stop::Overvoltage);
+    CHECK_EQ(int(g.agg(Check::AvsGain).n), 0);
+}
+
+// A window clipped to the monitor ceiling (PPS 3.3-21 V on a 15 V cap): P45 judges the swept window, so a clean source passes at its
+// clipped top (no false fail); the cell's ends are the window's, not the APDO's.
+void shape_range_clipped_window() {
+    Sim m;
+    m.list({fixed(5000), fixed(9000), fixed(15000), pps(3300, 21000)});
+    m.cap = 15000;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsRange) == Verdict::Pass);
+    CHECK_EQ(e.agg(Check::PpsRange).worst, 15000);
+    CHECK_COND((e.agg(Check::PpsRange).a & kRangeK2Max) != 0);   // the readers add "K2 max"
+    CHECK_COND(verdict(e, Check::PpsGain) == Verdict::Pass);
+}
+
+// The UGREEN crossing: a move down across 8.0 V lands 100 mV high until the next request (runs/2026-12-11-pps14v). P35 fails the
+// crossing step of every pass that steps across it (the 100 mV pass moves 0 mV, the 500 mV pass 400 mV) and passes the steps after
+// it: the step after a failed one is not judged (its base was off), the ones after that move as asked.
+void shape_step_crossing_lands_high() {
+    Sim m;
+    typical(m);
+    m.pps_cross_mv = 8000;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Fail);
+    int fails = 0, after = 0;
+    for (const auto& [c, x] : m.apdo) {
+        if (c != Check::PpsStep) continue;
+        const int to = x.b * 100, step = step_mv(ProgKind::Pps, std::uint8_t(x.a >> 4 & 7));
+        const bool crossing = (x.a & 0x80) && to < 8000 && to + step >= 8000;
+        if (excess(Kind::Range, x) > 0) {
+            ++fails;
+            CHECK_COND(crossing);
+            if (!crossing) std::printf("  P35 fail off the crossing: c%d to %d mV, move %d\n", x.a >> 4 & 7, to, x.value);
+        } else if ((x.a & 0x80) && to < 8000 - 2 * step && to >= 8000 - 3 * step) {
+            ++after;   // two steps under the crossing: judged and passed
+        }
+    }
+    CHECK_COND(fails >= 2);   // the 100 and 500 mV passes at least (the 20 mV windows may not reach 8.0 V)
+    CHECK_COND(after >= 2);
+    CHECK_EQ(int(e.agg(Check::PpsStep).fails), fails);
+}
+
+// A source that lands its window entries (and its slams) 95 mV high: the first landing of a pass is a start, not a step, so P35 passes.
+void shape_step_first_landing_not_judged() {
+    Sim m;
+    typical(m);
+    m.pps_jump_high_mv = 95;
+    Engine e(m);
+    CHECK_COND(e.start(0) == StartResult::Ok);
+    drive(m, e);
+    CHECK_COND(e.stop() == Stop::Done);
+    CHECK_COND(verdict(e, Check::PpsStep) == Verdict::Pass);
 }
 
 void epr_and_pps_on_one_charger() {
@@ -2337,7 +2563,7 @@ void apdo_sums_match(const Sim& m, const Engine& e) {
         if (!owns(Family::Pps, c)) continue;
         std::uint32_t n = 0, fails = 0;
         for (const auto& [ck, x] : m.apdo)
-            if (ck == c) { ++n; fails += excess(def(c).kind, x) > 0; }
+            if (ck == c) { ++n; fails += excess(def(c).kind, x) > 0 || ((c == Check::PpsGain || c == Check::AvsGain || c == Check::EAvsGain) && offset_bad(x.b)); }
         CHECK_EQ(n, std::uint32_t(e.agg(c).n));
         CHECK_EQ(fails, std::uint32_t(e.agg(c).fails));
     }
@@ -2861,6 +3087,15 @@ void v7_record_of_a_run() {
 }
 
 int main() {
+    shape_clean_source();
+    shape_gain_off();
+    shape_coarse_dac();
+    shape_plateau_at_top();
+    shape_early_ps_rdy_down();
+    shape_avs_units_bug();
+    shape_range_clipped_window();
+    shape_step_crossing_lands_high();
+    shape_step_first_landing_not_judged();
     toggling_level_fails_stable_every_phase();
     measured_toggle_fails_stable_every_phase();
     slow_toggle_reach();

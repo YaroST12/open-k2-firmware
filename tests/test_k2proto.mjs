@@ -2911,3 +2911,16 @@ test("onChange resolves false on firmware without events and on the HTTP bridge;
   assert.equal(dev.on, false);
   assert.equal(dev.sent.at(-1)[5], 2);
 });
+
+test("pdspec matrix: an inferred-limit check's cell reads unverified, never fail", () => {
+  const settle = P.PDSPEC_CHECKS.find((c) => c.key === "pps_settle"), acc = P.PDSPEC_CHECKS.find((c) => c.key === "pps_accuracy");
+  assert.deepEqual([0, 1, 2, 3].map((k) => P.pdSpecMatrixCell(settle, k)), ["na", "unverified", "unverified", "skip"]);
+  assert.deepEqual([0, 1, 2, 3].map((k) => P.pdSpecMatrixCell(acc, k)), ["na", "pass", "fail", "skip"]);
+});
+
+test("pdspec pass shape: range ends, plateau and K2 max; a step's move in whole mV", () => {
+  const r = { key: "eavs_range", lo: 35500, hi: 15000, a: 0x40 | 0x10 | 9, b: 150, worst: 35000 };
+  assert.equal(P.pdSpecRangeText(r), "adv 15.0-36.0 V, eff 15.0-35.0 V (plateau), K2 max");
+  assert.equal(P.pdSpecRangeText({ ...r, a: 0x10 | 9, worst: 35600 }), "adv 15.0-36.0 V, eff 15.0-35.6 V");
+  assert.equal(P.pdSpecValue("mv1", 44), "0.044 V");
+});

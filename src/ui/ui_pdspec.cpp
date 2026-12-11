@@ -46,8 +46,8 @@ constexpr bool spec_section_matches_engine() {
         bool owned = false;
         for (std::size_t f = 0; f < sc::kFamilies; ++f)
             owned = owned || ((specsec::kFamilyMask >> f & 1u) && sc::owns(static_cast<sc::Family>(f), static_cast<sc::Check>(k)));
-        // The EPR AVS walk and the stable checks are the PD Spec tool's alone (the Deep section's wire is frozen), the same as the caps rules.
-        if (sc::eavs_check(static_cast<sc::Check>(k)) || sc::stable_check(static_cast<sc::Check>(k))) continue;
+        // The EPR AVS walk, the stable checks and the analysis are the PD Spec tool's alone (the Deep section's wire is frozen), as the caps rules.
+        if (sc::eavs_check(static_cast<sc::Check>(k)) || sc::tool_only(static_cast<sc::Check>(k))) continue;
         if (static_cast<sc::Check>(k) == sc::Check::SourceReset || sc::word_check(static_cast<sc::Check>(k))) owned = true;
         if (listed != owned) return false;
     }
@@ -307,6 +307,13 @@ void PdSpecSession::on_note(const char* why) { K2LOG("[PDSPEC] note %s\n", why);
 // A level watched longer (Engine::hold_poll): which, how far it spread, how long it took. The stable check's evidence in the log.
 void PdSpecSession::on_hold(std::uint8_t pos, std::uint16_t mv, std::int32_t spread_mv, std::uint32_t ms) {
     K2LOG("[PDSPEC] hold APDO %u %u mV: spread %d mV in %u ms\n", unsigned(pos), unsigned(mv), int(spread_mv), unsigned(ms));
+}
+
+// A pass's shape (Engine::judge_pass): the step and gain checks' evidence (the record keeps the worst only).
+void PdSpecSession::on_shape(std::uint8_t pos, std::uint8_t cls, std::int32_t res_mv, std::uint16_t flat, std::int32_t jump_mv, std::int32_t gain_e4,
+                             std::int32_t offset_mv) {
+    K2LOG("[PDSPEC] shape APDO %u c%u: res %d mV, flat %u then %d mV, gain %d e-4, offset %d mV\n", unsigned(pos), unsigned(cls), int(res_mv),
+          unsigned(flat), int(jump_mv), int(gain_e4), int(offset_mv));
 }
 
 void PdSpecSession::on_caps(sc::CapsEv, pd::CapsFault why, std::uint8_t pos) {
@@ -838,15 +845,25 @@ void PdSpecSession::prov_now(std::span<std::uint8_t, provenance::kBytes> out) co
     provenance::capture(spoofed(), spoof_id, clone, out);
 }
 
-// The record (up to 688 B) in a frame of its own, below the seed card's: one frame stays under the stack gate's limit.
+// The record (up to kMaxSpecStore, 1 KB), written by the store straight into its staging buffer: no record-sized frame here.
 // Version 7 (cells by id, the matrix, the provenance: this build and the cable the charger saw; spoof_id: the built-in id + 1, else 0 and
-// the clone); a run too dense for the store's bound keeps the frozen version 6 (no matrix).
+// the clone; without the matrix when that alone overflows); a run too dense for that keeps the frozen version 6 (no matrix, 51 cells).
+struct WireCtx {
+    const pdspec::Engine& eng;
+    const specsec::ToolMeta& meta;
+    std::span<const std::uint8_t, provenance::kBytes> prov;
+};
+static std::size_t fill_wire(void* ctx, std::span<std::uint8_t> out) {
+    const WireCtx& c = *static_cast<const WireCtx*>(ctx);
+    if (const std::size_t n = specsec::rec_from_engine(c.eng, specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta, c.prov, out)) return n;
+    static_assert(report_card::kMaxSpecStore >= specsec::kToolWireBytes, "the staging buffer holds a version 6 record");
+    auto& w = *reinterpret_cast<specsec::ToolWire*>(out.data());
+    return specsec::put_prov(w, specsec::wire_from_aggs(w, c.eng.agg(), specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta), c.prov);
+}
 [[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta,
                                                    std::span<const std::uint8_t, provenance::kBytes> prov) {
-    std::array<std::uint8_t, specsec::kToolWireBytes> w;
-    std::size_t n = specsec::rec_from_engine(eng, specsec::End::Done, 0, eng.release_unconfirmed(), meta, prov, w);
-    if (n == 0) n = specsec::put_prov(w, specsec::wire_from_aggs(w, eng.agg(), specsec::End::Done, 0, eng.release_unconfirmed(), meta), prov);
-    return report_card::hw::put_spec(seed, std::span<const std::uint8_t>(w.data(), n));
+    WireCtx c{eng, meta, prov};
+    return report_card::hw::put_spec_fill(seed, fill_wire, &c);
 }
 
 void PdSpecSession::note_identity(bool first) {

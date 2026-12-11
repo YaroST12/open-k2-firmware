@@ -48,6 +48,7 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
 // The PD Spec tool's section (Store::put_spec): written into the database at once (the tool has ended its run), refused while a
 // charger test or tool owns the link (poll's `may_write`; Flash) and while the scratch arena is held (Busy: retry).
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
+Err put_spec_fill(Card& seed, SpecFill fill, void* ctx);   // the same, the section written by `fill` into the store's staging buffer
 bool has_spec(std::uint16_t card_no);
 bool each_row(RowVisit v, void* ctx);   // Store::each_row; false when the scratch arena is held (nothing visited)
 // The card whose section was stored last (Store::last_spec; 0 = no card has one). False: the scratch arena is held, ask again later.

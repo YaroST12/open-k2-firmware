@@ -77,6 +77,20 @@ enum class Check : std::uint8_t {
     PpsStable,
     AvsStable,
     EAvsStable,
+    // Appended with the analysis of the levels a pass already measured (version 7 records only: cells by id). Gain: a line fitted over
+    // a pass's steady levels; step: each fine step's move; range: the top an upward pass reached; rdy_early: VBUS at PS_RDY.
+    PpsGain,
+    AvsGain,
+    EAvsGain,
+    PpsStep,
+    AvsStep,
+    EAvsStep,
+    PpsRange,
+    AvsRange,
+    EAvsRange,
+    PpsRdyEarly,
+    AvsRdyEarly,
+    EAvsRdyEarly,
     Count
 };
 inline constexpr std::size_t kChecks = static_cast<std::size_t>(Check::Count);
@@ -85,7 +99,7 @@ enum class Kind : std::uint8_t { Max, Min, Range };
 // A Range limit with one open side (an overshoot is bounded only on the side the step moves to) carries this as the open bound.
 inline constexpr std::int32_t kOpenLimit = 1000000;
 inline constexpr std::int32_t kNever = 99999999;   // a value for an event that never came (fails any Max limit, reads "none")
-enum class Unit : std::uint8_t { Us, Ms, Mv, Count };
+enum class Unit : std::uint8_t { Us, Ms, Mv, Count, Pct, Mv1 };   // Pct: hundredths of a percent; Mv1: mV kept whole in a cell (Mv: 10 mV)
 // The PSC1 blob's checks (the first 21 of the table below).
 inline constexpr std::size_t kChecksPsc1 = 21;
 
@@ -184,6 +198,24 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'P', 20, kColPps, K2_P("pps_stable"), K2_P("PPS stable"), Kind::Max, Unit::Mv, 3},
     {'A', 20, kColAvs, K2_P("avs_stable"), K2_P("AVS stable"), Kind::Max, Unit::Mv, 3},
     {'E', 20, kColEavs, K2_P("eavs_stable"), K2_P("EAVS stable"), Kind::Max, Unit::Mv, 3},
+    // The analysis (prog_shape.hpp), limits inferred but judged (findings far past the meter's noise, as *_track and *_stable):
+    // value = the gain error of the pass's line fit, limit +-2 %; b = its offset at 0 V in 10 mV (int8), over +-150 mV fails too
+    {'P', 15, kColPps, K2_P("pps_gain"), K2_P("PPS gain"), Kind::Range, Unit::Pct, 2},
+    {'A', 15, kColAvs, K2_P("avs_gain"), K2_P("AVS gain"), Kind::Range, Unit::Pct, 2},
+    {'E', 15, kColEavs, K2_P("eavs_gain"), K2_P("EAVS gain"), Kind::Range, Unit::Pct, 2},
+    // value = a fine step's move (20 mV PPS, 100 mV AVS), limit -8..40 mV PPS (2 x the step), 50..150 mV AVS (0.5..1.5 x the step)
+    {'P', 35, kColPps, K2_P("pps_step"), K2_P("PPS step"), Kind::Range, Unit::Mv1, 1},
+    {'A', 35, kColAvs, K2_P("avs_step"), K2_P("AVS step"), Kind::Range, Unit::Mv1, 1},
+    {'E', 35, kColEavs, K2_P("eavs_step"), K2_P("EAVS step"), Kind::Range, Unit::Mv1, 1},
+    // value = the effective top of an upward pass (the last level asked for that the output followed), lo = the advertised top less
+    // one step; hi = the advertised bottom, b = the effective bottom in 100 mV, a bit 7 = the output folded past the top (else a plateau)
+    {'P', 45, kColPps, K2_P("pps_range"), K2_P("PPS range"), Kind::Min, Unit::Mv, 3},
+    {'A', 45, kColAvs, K2_P("avs_range"), K2_P("AVS range"), Kind::Min, Unit::Mv, 3},
+    {'E', 45, kColEavs, K2_P("eavs_range"), K2_P("EAVS range"), Kind::Min, Unit::Mv, 3},
+    // value = how far VBUS still was from the settled level when PS_RDY came, limit vPpsNew / vAvsNew of the request (5 %)
+    {'P', 65, kColPps, K2_P("pps_rdy_early"), K2_P("PPS rdy early"), Kind::Max, Unit::Mv, 3},
+    {'A', 65, kColAvs, K2_P("avs_rdy_early"), K2_P("AVS rdy early"), Kind::Max, Unit::Mv, 3},
+    {'E', 65, kColEavs, K2_P("eavs_rdy_early"), K2_P("EAVS early"), Kind::Max, Unit::Mv, 3},
 }};
 static_assert(kDefs.size() == kChecks);
 
@@ -256,12 +288,13 @@ struct Matrix {
     constexpr std::uint8_t kind(std::size_t col) const { return static_cast<std::uint8_t>(kinds >> (2 * col) & 3u); }
     // Whether check c has a cell in column col (its row takes the column's kind).
     constexpr bool has(Check c, std::size_t col) const { return col < kCols && (def(c).cols & col_bit(kind(col), col)) != 0; }
-    // One measurement of c at position pos (1-based); a run check or a column its row does not take is not kept.
+    // One measurement of c at position pos (1-based); a run check or a column its row does not take is not kept. A check with an
+    // inferred limit (Unverified, never a fail) marks its cells measured only: they read pass here, unverified in the readers.
     constexpr void add(Check c, std::uint8_t pos, bool bad) {
         const std::size_t r = matrix_row(c), col = static_cast<std::size_t>(pos) - 1;
         if (r == kMatrixRows || !pos || !has(c, col)) return;
         rows[r].seen = static_cast<std::uint16_t>(rows[r].seen | 1u << col);
-        if (bad) rows[r].fail = static_cast<std::uint16_t>(rows[r].fail | 1u << col);
+        if (bad && !def(c).inferred) rows[r].fail = static_cast<std::uint16_t>(rows[r].fail | 1u << col);
     }
     constexpr Mx at(Check c, std::size_t col) const {
         const std::size_t r = matrix_row(c);
@@ -428,6 +461,8 @@ constexpr bool avs_check(Check c) { return family(c) == 'A'; }
 constexpr bool eavs_check(Check c) { return family(c) == 'E'; }
 // The stable checks: the PD Spec tool's alone (the Deep section's 32-check wire is frozen).
 constexpr bool stable_check(Check c) { return c == Check::PpsStable || c == Check::AvsStable || c == Check::EAvsStable; }
+// The checks the PD Spec tool alone judges (the Deep section's 32-check wire is frozen): the stable checks and everything appended after.
+constexpr bool tool_only(Check c) { return stable_check(c) || c >= Check::PpsGain; }
 // The EPR counterpart of an AVS check (the engine files an EPR AVS window's measurement there).
 constexpr Check eavs_of(Check c) {
     switch (c) {
@@ -439,6 +474,10 @@ constexpr Check eavs_of(Check c) {
         case Check::AvsTransient: return Check::EAvsTransient;
         case Check::AvsTrack: return Check::EAvsTrack;
         case Check::AvsStable: return Check::EAvsStable;
+        case Check::AvsGain: return Check::EAvsGain;
+        case Check::AvsStep: return Check::EAvsStep;
+        case Check::AvsRange: return Check::EAvsRange;
+        case Check::AvsRdyEarly: return Check::EAvsRdyEarly;
         default: return c;
     }
 }
@@ -514,17 +553,19 @@ struct Agg {
     Skip skip = Skip::None;
     bool worst_failed = false;       // the kept measurement failed (its rank is redone from worst/lo/hi: 20 bytes, RAM)
 
-    // True when the measurement failed (the engine marks the transition's record with it).
-    bool add(Kind k, const Meas& in) {
+    // True when the measurement failed (the engine marks the transition's record with it). also_bad: a finding the value does not carry
+    // failed it too (the gain check's offset, kept in b).
+    bool add(Kind k, const Meas& in, bool also_bad = false) {
         const std::int32_t ex = excess(k, in);
         const Meas m = kept(k, in);
-        if (ex > 0) ++fails;
+        const bool bad = ex > 0 || also_bad;
+        if (bad) ++fails;
         // Among passing measurements the worst is the one closest to its limit. The kept one is ranked again from its stored value
         // without its sample bracket (not kept): a kept failure can only rank higher by less than its bracket, a kept pass ranks exactly.
-        if (n++ == 0 || rank(k, m, ex > 0) > rank(k, {worst, 0, lo, hi}, worst_failed)) {
-            worst = m.value; lo = m.lo; hi = m.hi; a = m.a; b = m.b; worst_failed = ex > 0;
+        if (n++ == 0 || rank(k, m, bad) > rank(k, {worst, 0, lo, hi}, worst_failed)) {
+            worst = m.value; lo = m.lo; hi = m.hi; a = m.a; b = m.b; worst_failed = bad;
         }
-        return ex > 0;
+        return bad;
     }
     static std::int32_t rank(Kind k, const Meas& m, bool failed) {
         if (!failed) return closeness(k, m);
@@ -814,7 +855,7 @@ constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg
 // Two runs' check is one outcome when it reads the same verdict and skip and the worst values lie within the check's margin: a tenth
 // of its limit (Max: hi, Min: lo, Range: the half width, or the closed side of an open one), at least the unit's floor (us 500,
 // ms 2, mV 50; a count is exact). An event that never came (kNever) matches only itself. The run's limits judge the margin.
-inline constexpr std::array<std::int32_t, 4> kSameFloor{500, 2, 50, 0};   // per Unit: Us, Ms, Mv, Count
+inline constexpr std::array<std::int32_t, 6> kSameFloor{500, 2, 50, 0, 10, 10};   // per Unit: Us, Ms, Mv, Count, Pct (0.1 %), Mv1
 constexpr std::int32_t same_margin(Check c, std::int32_t lo, std::int32_t hi) {
     const CheckDef& d = kDefs[static_cast<std::size_t>(c)];
     const auto mag = [](std::int32_t v) { return v < 0 ? -v : v; };
