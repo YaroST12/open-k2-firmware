@@ -153,6 +153,15 @@ Patterns so far (names used below):
 - Port balancing (2026-11-10, feeding the Anker 2-way splitter): the charger re-balances its ports by cutting power 2-3
   times; the splitter's shared-bus voltage and PPS collapse were seen only behind this charger (see the splitter section).
   It stopped responding after the 2026-11-10 session (resting; not re-checked yet).
+- **PD Spec Check, full run** (2026-12-12, 1.4.2-553-095b605e, K2 top plug straight in, `--cable epr` spoof, no load,
+  `runs/2026-12-12-baseus140/run-all`, 621 s): score 212, 47 pass / 6 fail / 16 skip. This unit offers 5/9/15/20 V,
+  PPS 5-11 V and 5-21 V (5 A with the spoof, 3 A without), EPR AVS 15-28 V, PDP field 100 W. Fixed levels, Hard Reset,
+  detach, EPR AVS range/gain/steps, APDO entry and handoff pass. Fails:
+  - PPS PS_RDY 30-31 ms on 500 mV steps (87 of 1152 moves, limit 27 ms), while VBUS is in band by 9.7 ms. The IQ4 does the same.
+  - PPS toggles 60-100 mV at 15.2-16.0 V on APDO 6, 100 mV steps down (`pps_stable`, `pps_toggle`).
+  - EPR AVS toggles 390 mV at 21.2 V, 100 mV steps down, 2 of 2 looks (`eavs_stable`, `eavs_toggle`). Not captured at 1 ms yet.
+  - No Hard Reset 20 s after the last PPS Request (`pps_keepalive` "not seen"): the PPS timeout is not enforced.
+  The record fits one QR code (832-char link), so it does not exercise the two-part link.
 
 ### Baseus "Blade HD 100W" power bank (part number PPBLD100HD; 12000 mAh / 74 Wh; C1/C2 20 V 5 A, A1/A2 4.5 V 5 A SCP)
 - Label says 20 V 5 A; with no e-marked cable (direct plug) it offers 3 A only (60 W). The K2 cannot present Ra, so it cannot unlock 5 A on its own.
