@@ -56,9 +56,10 @@ public:
         if (skip_) { skip_ = false; return; }
         if (n_ - next_ > kToggleNb) next_ = n_ - kToggleNb;          // never when the caller pops after every push
         Lvl& l = ring_[n_ % kRing];
-        l.req = in.req_mv;
-        l.res = in.out_mv - in.req_mv;
-        l.spread = in.spread_mv;
+        const std::int32_t res = in.out_mv - in.req_mv;
+        l.req = static_cast<std::uint16_t>(in.req_mv < 0 ? 0 : in.req_mv > 0xFFFF ? 0xFFFF : in.req_mv);
+        l.res = static_cast<std::int16_t>(res < -0x7FFF ? -0x7FFF : res > 0x7FFF ? 0x7FFF : res);
+        l.spread = static_cast<std::uint16_t>(in.spread_mv < 0 ? 0 : in.spread_mv > 0xFFFF ? 0xFFFF : in.spread_mv);
         l.a = in.a;
         ++n_;
     }
@@ -89,7 +90,7 @@ public:
 
 private:
     static constexpr std::size_t kRing = 2 * kToggleNb + 1;
-    struct Lvl { std::int32_t req, res, spread; std::uint8_t a; };
+    struct Lvl { std::uint16_t req; std::int16_t res; std::uint16_t spread; std::uint8_t a; };   // 8 B: the ring lives in a lent buffer
     std::array<Lvl, kRing> ring_{};
     std::uint32_t n_ = 0, next_ = 0, base_ = 0;
     bool closed_ = false, skip_ = false;
@@ -174,8 +175,7 @@ private:
     static constexpr std::uint16_t u16(std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
     static constexpr std::int16_t i16(std::int32_t v) { return static_cast<std::int16_t>(v < -0x7FFF ? -0x7FFF : v > 0x7FFF ? 0x7FFF : v); }
     std::array<Toggle, kMaxToggles> e_{};
-    std::size_t n_ = 0;
-    std::uint8_t dropped_ = 0;
+    std::uint8_t n_ = 0, dropped_ = 0;
 };
 
 // P55's up/down compare: a run of requests of one APDO whose level on a pass's way down differs from the level the same request gave

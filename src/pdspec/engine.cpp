@@ -24,6 +24,10 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
             return StartResult::BadCaps;
         }
     }
+    // The toggle map and the up/down compare live in a lent buffer: none (the charger test holds it) refuses the run like busy ports.
+    const std::span<std::uint8_t> pp = env_->probe_pool();
+    if (pp.size() < sizeof(ProbeState) || reinterpret_cast<std::uintptr_t>(pp.data()) % alignof(ProbeState)) return StartResult::Busy;
+    pb_ = ::new (pp.data()) ProbeState{};
     running_ = true;
     t0_ = now_ms;
     suspect_ = 0;
@@ -766,7 +770,7 @@ void Engine::pass_begin(std::uint32_t now) {
     holds_pass_ = 0;
     resumes_ = 0;
     toggle_drain(true);
-    ud_.fill(0x88);
+    pb_->ud.fill(0x88);
     ud_based_ = false;
     ud_lo_ = static_cast<std::uint16_t>(part_lo(p, part_));
     dir_ = 0;
@@ -1080,8 +1084,9 @@ void Engine::probe_stage(Pr p, std::uint32_t now) {
 }
 
 Toggle* Engine::probe_toggle(std::uint8_t skip_flags) {
-    for (std::size_t i = 0; i < tmap_.size(); ++i)
-        if (tmap_[i].pos == prog().pos && !(tmap_[i].flags & skip_flags)) return &tmap_[i];
+    ToggleMap& m = pb_->tmap;
+    for (std::size_t i = 0; i < m.size(); ++i)
+        if (m[i].pos == prog().pos && !(m[i].flags & skip_flags)) return &m[i];
     return nullptr;
 }
 
@@ -1205,8 +1210,8 @@ void Engine::probe_next(std::uint32_t now) {
 }
 
 void Engine::probes_end(std::uint32_t now) {
-    for (const Toggle& t : tmap_.list()) if (t.pos == prog().pos) env_->on_toggle(t);
-    for (const UdSpan& u : spans_.list()) if (u.pos == prog().pos) env_->on_span(u);
+    for (const Toggle& t : pb_->tmap.list()) if (t.pos == prog().pos) env_->on_toggle(t);
+    for (const UdSpan& u : pb_->spans.list()) if (u.pos == prog().pos) env_->on_span(u);
     pr_ = Pr::None;
     if (win_next()) { pass_go(now); return; }
     restore(now);
@@ -1332,7 +1337,7 @@ void Engine::updown() {
     const std::size_t i = static_cast<std::size_t>(off / 100);
     const int sh = (i & 1) ? 4 : 0;
     const std::int32_t res = v.final_mv - v.mv.to_mv;
-    std::uint8_t& cell = ud_[i / 2];
+    std::uint8_t& cell = pb_->ud[i / 2];
     if (v.up) {
         if (!ud_based_) { ud_base_ = static_cast<std::int16_t>(res); ud_based_ = true; }
         std::int32_t q = (res - ud_base_ + (res >= ud_base_ ? 5 : -5)) / 10;
@@ -1345,22 +1350,22 @@ void Engine::updown() {
     const std::int32_t up = ud_base_ + (nib >= 8 ? nib - 16 : nib) * 10;
     const std::int32_t diff = res - up, lim = backlash_limit_mv(v.mv.avs);
     meas(v.mv.avs ? Check::AvsBacklash : Check::PpsBacklash, {diff < 0 ? -diff : diff, 0, 0, lim, v.a, v.b});
-    if (diff > lim || diff < -lim) spans_.add(v.mv.pos, v.mv.avs, v.mv.to_mv, diff, std::max<std::int32_t>(100, step_mv(prog().kind, v.mv.cls)));
+    if (diff > lim || diff < -lim) pb_->spans.add(v.mv.pos, v.mv.avs, v.mv.to_mv, diff, std::max<std::int32_t>(100, step_mv(prog().kind, v.mv.cls)));
 }
 
 // The run of judged levels the detector holds: every one gets its toggle value (P25 / A25 / E25), a hit goes to the map.
 void Engine::toggle_push(std::int32_t req_mv, std::int32_t out_mv, std::int32_t spread_mv, std::uint8_t a) {
-    det_.push({req_mv, out_mv, spread_mv, a});
+    pb_->det.push({req_mv, out_mv, spread_mv, a});
     toggle_drain(false);
 }
 
 void Engine::toggle_drain(bool cut, bool landing) {
-    if (cut) det_.cut(landing);
+    if (cut) pb_->det.cut(landing);
     ToggleOut o;
-    while (det_.pop(o)) {
+    while (pb_->det.pop(o)) {
         const bool avs = prog().kind == ProgKind::Avs;
         meas(avs ? Check::AvsToggle : Check::PpsToggle, {o.size(), 0, 0, kToggleMv, o.a, static_cast<std::uint8_t>(o.req_mv / 100)});
-        if (o.hit) tmap_.add(static_cast<std::uint8_t>(o.a & 15), avs, o.req_mv, o.size(), o.trend_mv, (o.a >> 4 & 7) == 0, avs ? 200 : 100);
+        if (o.hit) pb_->tmap.add(static_cast<std::uint8_t>(o.a & 15), avs, o.req_mv, o.size(), o.trend_mv, (o.a >> 4 & 7) == 0, avs ? 200 : 100);
     }
 }
 

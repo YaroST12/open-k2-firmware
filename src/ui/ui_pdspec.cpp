@@ -12,6 +12,7 @@
 #include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/spec_tool.hpp"
+#include "k2/chargertest/sweep.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/stage_meter.hpp"
 #include "k2/drivers/fusb302.hpp"
@@ -784,10 +785,15 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     const sc::Snapshot s = snapshot();
     if (s.inline_link) return sc::StartResult::Inline;
     if (!s.attached || !fusb302::caps().valid) return sc::StartResult::NoCaps;
-    std::span<std::uint8_t> pool;
+    std::span<std::uint8_t> pool, probes;
     const auto rec = ctx_.ui->charger_test_record();
     if (!rec.empty()) pool = {reinterpret_cast<std::uint8_t*>(rec.data()), std::min(rec.size_bytes(), sc::kPoolBytes)};
+    // the toggle map and the up/down compare: the same buffer past the records (kPoolBytes is a multiple of 4)
+    static_assert(sc::kPoolBytes % alignof(sc::ProbeState) == 0 && sc::kPoolBytes + sc::kProbeBytes <= 2 * ctsweep::kMaxPoints,
+                  "the deep-sweep buffer holds the record pool and the probe state");
+    if (rec.size_bytes() >= sc::kPoolBytes + sc::kProbeBytes) probes = {reinterpret_cast<std::uint8_t*>(rec.data()) + sc::kPoolBytes, sc::kProbeBytes};
     pool_ = pool;
+    probes_ = probes;
     gap_.cancel();
     forget_ = false;
     present_cable(false);
@@ -804,6 +810,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
         K2LOG("[PDSPEC] start refused: %s\n", sc::start_name(r));
         engine_.reset();
         pool_ = {};
+        probes_ = {};
         drop_cable();
     } else {
         run_no_++;
@@ -844,6 +851,7 @@ void PdSpecSession::yield_record() {
     if (engine_ && !engine_->running()) {
         engine_.reset();
         pool_ = {};
+        probes_ = {};
         if (save_ == Save::Pending) save_ = Save::Failed;   // the result went before the store could take it
         else if (save_ == Save::RunPending) { K2LOG("[PDSPEC] run file lost: result gone\n"); save_ = Save::Partial; }
     }

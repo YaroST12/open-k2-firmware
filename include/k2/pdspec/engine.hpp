@@ -51,6 +51,19 @@ constexpr std::size_t pool_need(std::size_t spr_fixed, std::size_t prog, bool ep
     return (n > 1 ? n * (n - 1) : 0) * sizeof(TransRec) + prog * kClasses * sizeof(PassRec);
 }
 inline constexpr std::size_t kPoolBytes = pool_need(kMaxNodes - 1, 0, true);
+
+// The toggle map and P55's up/down compare (RAM the main loop's stack would otherwise lose): lent like the record pool, from the same
+// buffer's bytes past kPoolBytes (Env::probe_pool). kUdLevels: per request on a 100 mV grid from the pass's lowest one, the up leg's
+// residual less the pass's first, in 10 mV units (a nibble, -7..+7; 8 = none); 224 cover a 22.3 V window (EPR AVS from 15 V to 36 V).
+inline constexpr std::size_t kUdLevels = 224;
+struct ProbeState {
+    ToggleDetector det{};
+    ToggleMap tmap{};
+    SpanList spans{};
+    std::array<std::uint8_t, kUdLevels / 2> ud{};
+};
+inline constexpr std::size_t kProbeBytes = sizeof(ProbeState);
+static_assert(alignof(ProbeState) <= 4, "lent from an int16_t buffer aligned to 4");
 constexpr bool pool_fits_every_list() {
     for (std::size_t s = 1; s <= kMaxNodes - 1; ++s)
         for (std::size_t p = 0; s + p <= kMaxNodes - 1 && p <= kMaxProg; ++p)
@@ -226,6 +239,7 @@ public:
     virtual void capture_label(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::size_t /*row*/, bool /*pass*/) {}
     // Reporting hooks (the firmware logs [PDSPEC] lines; the defaults do nothing).
     virtual std::span<std::uint8_t> record_pool() { return {}; }
+    virtual std::span<std::uint8_t> probe_pool() { return {}; }   // >= kProbeBytes, aligned for ProbeState; else start() answers Busy
     virtual void on_item(Family, std::uint8_t /*idx*/, std::uint8_t /*total*/) {}
     virtual void on_note(const char*) {}
     virtual void on_caps(CapsEv, pd::CapsFault, std::uint8_t /*pos of the first bad PDO*/) {}
@@ -518,11 +532,11 @@ private:
 
 public:
     // The toggle windows found so far (the APDO, window, size, phase and looks of each): the carrier of the map (log lines today).
-    std::span<const Toggle> toggles() const { return tmap_.list(); }
-    std::uint8_t toggles_dropped() const { return tmap_.dropped(); }
+    std::span<const Toggle> toggles() const { return pb_ ? pb_->tmap.list() : std::span<const Toggle>{}; }
+    std::uint8_t toggles_dropped() const { return pb_ ? pb_->tmap.dropped() : 0; }
     // The up/down spans (P55): requests whose level on a pass's way down differs from the way up.
-    std::span<const UdSpan> spans() const { return spans_.list(); }
-    std::uint8_t spans_dropped() const { return spans_.dropped(); }
+    std::span<const UdSpan> spans() const { return pb_ ? pb_->spans.list() : std::span<const UdSpan>{}; }
+    std::uint8_t spans_dropped() const { return pb_ ? pb_->spans.dropped() : 0; }
     std::uint8_t resumes() const { return resumes_run_; }
     bool probing() const { return running_ && pr_ != Pr::None; }   // a probe stage is in flight (not a pass)
     std::uint8_t probe_stage() const { return static_cast<std::uint8_t>(pr_); }   // 0 none, 1 entry, 2 handoff, 3 zoom, 4 revisit, 5 backlash
@@ -610,8 +624,7 @@ private:
     std::uint16_t holds_ = 0;
     std::uint32_t hold_ms_ = 0;
     // The probes and the toggle map.
-    ToggleDetector det_{};
-    ToggleMap tmap_{};
+    ProbeState* pb_ = nullptr;          // in the lent probe pool (start)
     Pr pr_ = Pr::None;
     Rs rs_ = Rs::Pass;
     bool resume_ = false;               // a reset is being recovered from: resume_go, not the next family
@@ -626,14 +639,10 @@ private:
     std::int32_t pr_c_ = 0;              // zoom: the level it centres on; revisit: the level; backlash: the centre
     std::int32_t pr_lo_ = 0, pr_hi_ = 0; // backlash: the lowest and highest level read at the centre
     Toggle* pr_t_ = nullptr;             // the toggle the zoom / revisit is about
-    // P55's up/down compare: per request on a 100 mV grid from the pass's lowest one, the up leg's residual less the pass's first, in
-    // 10 mV units (a nibble, -7..+7; 8 = none). kUdLevels covers a 22.3 V window: the K2's 36 V ceiling keeps EPR AVS (15 V up) inside.
-    static constexpr std::size_t kUdLevels = 224;
-    std::array<std::uint8_t, kUdLevels / 2> ud_{};
+    // P55's up/down compare (the levels in ProbeState::ud): the pass's first residual, its lowest request.
     std::int16_t ud_base_ = 0;
     std::uint16_t ud_lo_ = 0;
     bool ud_based_ = false;
-    SpanList spans_{};
     std::uint32_t pr_t1_ = 0, pr_settle_ = 0, pr_dwell_ = 0;
     std::int32_t pr_sum_ = 0, pr_ns_ = 0;
     bool st_sent_ = false;

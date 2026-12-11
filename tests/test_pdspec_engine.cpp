@@ -158,6 +158,9 @@ struct Sim final : Env {
     Stop stop = Stop::None;
     alignas(4) std::array<std::uint8_t, kPoolBytes> pool_{};
     std::span<std::uint8_t> record_pool() override { return pool_; }
+    alignas(8) std::array<std::uint8_t, kProbeBytes> probes_{};
+    bool no_probes = false;              // the lent probe buffer is held elsewhere
+    std::span<std::uint8_t> probe_pool() override { return no_probes ? std::span<std::uint8_t>{} : std::span<std::uint8_t>(probes_); }
     std::vector<std::pair<Check, Meas>> apdo;   // Env::on_apdo: the programmable moves' measurements, as reported
     void on_apdo(Check c, const Meas& x) override { apdo.push_back({c, x}); }
     struct Hold { std::uint8_t pos; std::uint16_t mv; std::int32_t spread; std::uint32_t ms; };
@@ -3424,6 +3427,17 @@ void probes_entry_resets() {
 
 // A source that takes no programmable Request over 5.9 V from a fixed contract: every entry fails on Reject, the passes (which start
 // at the window's minimum) still run, the handoffs have no way in (their setup is refused) and read no data.
+// No probe buffer (the charger test holds the lent one): the run is refused as busy ports, before anything is asked of the source.
+void probes_no_buffer_refused() {
+    Sim m;
+    typical(m);
+    m.no_probes = true;
+    Engine e(m);
+    CHECK_EQ(int(e.start(0)), int(StartResult::Busy));
+    CHECK_COND(!e.running() && e.toggles().empty() && e.spans().empty());
+    CHECK_EQ(m.requests, 0);
+}
+
 void probes_entry_refused() {
     Sim m;
     charger65(m);
@@ -3460,6 +3474,7 @@ int main() {
     probes_backlash_source();
     probes_resume_after_a_reset();
     probes_entry_refused();
+    probes_no_buffer_refused();
     probes_entry_resets();
     updown_crossing_fails_backlash_every_phase();
     toggling_level_fails_stable_every_phase();

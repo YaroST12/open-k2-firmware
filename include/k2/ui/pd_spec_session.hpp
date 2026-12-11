@@ -152,6 +152,7 @@ public:
 private:
     // pdspec::Env
     std::span<std::uint8_t> record_pool() override { return pool_; }
+    std::span<std::uint8_t> probe_pool() override { return probes_; }
     pdspec::Snapshot snapshot() override;
     const pd::SourceCaps& caps() override;
     std::uint32_t cap_mv() override { return ctx_.cap_mv; }
@@ -240,6 +241,7 @@ private:
 
     UiContext& ctx_;
     std::span<std::uint8_t> pool_ K2_BSS_ZERO;     // borrowed from ChargerTestSession
+    std::span<std::uint8_t> probes_ K2_BSS_ZERO;   // its bytes past the record pool (pdspec::ProbeState)
     std::optional<pdspec::Engine> engine_;
     bool captured_ K2_BSS_INIT(false);              // the capture is ours (armed by capture_start, not yet stopped)
     bool rd_away_ K2_BSS_INIT(false);               // the detach gap is open (rd_off(true) without the matching rd_off(false))
