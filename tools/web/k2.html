@@ -7701,7 +7701,7 @@ var K2Report = (function () {
   function ckOpen(c, n, curve) {
     var rows = [];
     if (n && shown(c)) rows.push(["Window", esc(c.limit_text)], ["Where", esc(c.at_text)], ["n / fails", ckN(c)]);
-    var out = (rows.length ? kv(rows) : "") + (n ? hint(whyOf(c)) : "") + (n && c.why_note ? hint(c.why_note) : "");
+    var out = (rows.length ? kv(rows) : "") + (n ? hint(whyOf(c)) : "") + (n && c.why_note ? hintWrap(c.why_note) : "");
     if (curve === undefined) return out;
     return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve. The web was not attached to this step"));
   }

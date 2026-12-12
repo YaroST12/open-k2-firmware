@@ -2577,6 +2577,26 @@
      "verdict": "pending",
      "weight": 3,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_rdy_spec",
+     "kind": "max",
+     "label": "PPS rdy 25ms",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "us",
+     "verdict": "pending",
+     "weight": 0,
+     "worst": null
     }
    ],
    "claim": {
@@ -2741,7 +2761,7 @@
    "tally": {
     "fail": 7,
     "pass": 24,
-    "pending": 24,
+    "pending": 25,
     "skip": 15,
     "unverified": 1
    },
@@ -4228,6 +4248,26 @@
      "verdict": "pending",
      "weight": 3,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_rdy_spec",
+     "kind": "max",
+     "label": "PPS rdy 25ms",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "us",
+     "verdict": "pending",
+     "weight": 0,
+     "worst": null
     }
    ],
    "claim": {
@@ -4392,7 +4432,7 @@
    "tally": {
     "fail": 7,
     "pass": 24,
-    "pending": 24,
+    "pending": 25,
     "skip": 15,
     "unverified": 1
    },
@@ -5875,6 +5915,26 @@
      "verdict": "pending",
      "weight": 3,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_rdy_spec",
+     "kind": "max",
+     "label": "PPS rdy 25ms",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "us",
+     "verdict": "pending",
+     "weight": 0,
+     "worst": null
     }
    ],
    "claim": {
@@ -6039,7 +6099,7 @@
    "tally": {
     "fail": 6,
     "pass": 15,
-    "pending": 30,
+    "pending": 31,
     "skip": 15,
     "unverified": 5
    },
@@ -7526,6 +7586,26 @@
      "verdict": "pending",
      "weight": 3,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_rdy_spec",
+     "kind": "max",
+     "label": "PPS rdy 25ms",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "us",
+     "verdict": "pending",
+     "weight": 0,
+     "worst": null
     }
    ],
    "claim": {
@@ -7690,7 +7770,7 @@
    "tally": {
     "fail": 8,
     "pass": 24,
-    "pending": 24,
+    "pending": 25,
     "skip": 14,
     "unverified": 1
    },
@@ -8118,7 +8198,7 @@
      "a": 181,
      "at_text": "APDO 5 slams down to 3.3 V",
      "b": 33,
-     "fails": 16,
+     "fails": 1,
      "hi": 277000,
      "key": "pps_ps_rdy",
      "kind": "max",
@@ -8126,7 +8206,7 @@
      "limit_text": "<= 277.0 ms",
      "lo": 0,
      "n": 508,
-     "penalty": 32,
+     "penalty": 2,
      "skip": null,
      "text": "399.0 ms",
      "unit": "us",
@@ -9173,6 +9253,26 @@
      "verdict": "skip",
      "weight": 3,
      "worst": null
+    },
+    {
+     "a": 165,
+     "at_text": "APDO 5 500 mV down to 10.5 V",
+     "b": 105,
+     "fails": 15,
+     "hi": 27000,
+     "key": "pps_rdy_spec",
+     "kind": "max",
+     "label": "PPS rdy 25ms",
+     "limit_text": "<= 27.0 ms",
+     "lo": 0,
+     "n": 506,
+     "penalty": 0,
+     "skip": null,
+     "text": "39.0 ms",
+     "unit": "us",
+     "verdict": "unverified",
+     "weight": 0,
+     "worst": 39000
     }
    ],
    "claim": {
@@ -9236,18 +9336,18 @@
     },
     {
      "fail": 2,
-     "fails_total": 17,
+     "fails_total": 2,
      "fam": "P",
      "group": "PPS",
      "notes": 0,
      "pass": 12,
-     "penalty": 34,
+     "penalty": 4,
      "skip": 0,
-     "unverified": 1,
+     "unverified": 2,
      "worst": {
-      "key": "pps_ps_rdy",
-      "label": "PPS PS_RDY",
-      "text": "399.0 ms"
+      "key": "pps_band",
+      "label": "PPS in band",
+      "text": "381.5 ms"
      }
     },
     {
@@ -9908,7 +10008,7 @@
     "pass": 47,
     "pending": 0,
     "skip": 17,
-    "unverified": 2
+    "unverified": 3
    },
    "unconfirmed": false,
    "version": 7,
@@ -11389,6 +11489,26 @@
      "verdict": "pending",
      "weight": 3,
      "worst": null
+    },
+    {
+     "a": 0,
+     "at_text": null,
+     "b": 0,
+     "fails": 0,
+     "hi": 0,
+     "key": "pps_rdy_spec",
+     "kind": "max",
+     "label": "PPS rdy 25ms",
+     "limit_text": null,
+     "lo": 0,
+     "n": 0,
+     "penalty": 0,
+     "skip": null,
+     "text": "-",
+     "unit": "us",
+     "verdict": "pending",
+     "weight": 0,
+     "worst": null
     }
    ],
    "claim": null,
@@ -11647,7 +11767,7 @@
    "tally": {
     "fail": 2,
     "pass": 1,
-    "pending": 68,
+    "pending": 69,
     "skip": 0,
     "unverified": 0
    },
