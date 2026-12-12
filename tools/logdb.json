@@ -1006,6 +1006,8 @@
   "1009": "[BB] noinit: cleared (%s)\n",
   "1010": "[BB] flash captures removed (RAM only now): %u found, %u sectors erased, %u left in shared sectors\n",
   "1011": "[RMT] debug flash op=%u err=%u irq_wait=%u\n",
-  "1012": "[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (SysTick missed %u ms)"
+  "1012": "[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (SysTick missed %u ms)",
+  "1013": "[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us spins=%u (SysTick missed %u ms)",
+  "1014": "[FS] pre-erase ready=%u erased=%u skipped=%u"
  }
 }

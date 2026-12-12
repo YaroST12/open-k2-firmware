@@ -564,4 +564,10 @@ which is never a free block, so B cannot take it.
   - `debug flash reset`, leave the K2 idle for about 30 s until `[FS] pre-erase ready=32` is logged.
   - Run a Medium charger test, then read `debug lcd` `erases`.
   - Expected: about 3 during the run against about 17 today, and `[FS] write ... erases=0` on the row saves.
+  - **Host result (f803a8d8, `test_run_writes`): 13 against 17.** All four data blocks the run allocates come pre-erased
+    (28 marks are left unused). The other 13 erases are metadata compactions of the journal's pair. A pair's other block
+    is in use, so B cannot take them. The expectation above was wrong.
+  - **Card saves are the case B covers.** One card write on the K2 (2026-12-12, `runs/2026-12-12-io/combined`) is
+    `[FS] write card 58 ms erases=1 bytes=1208`: a 49 ms erase, about 6 ms of programs (604 half-words at 9.7 us), and about
+    3 ms of CPU. Its one erase is the new data block, which B pre-erases.
 - **Staging ring:** with B in, folding the ring's records into `/jr` at idle (section 10, option 3) costs programs only.
