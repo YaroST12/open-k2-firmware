@@ -197,7 +197,7 @@ The K2 is passive by default, so classification is evidence-based, per arm:
 - Active capture: the sink engine's own `Plan`/`SinkStatus` (`include/k2/pd/pd_sink.hpp:158-170`) —
   pos/mv/ma, EPR mode, hard-reset count, Xiaomi auth state; logged to pdtrace as Sink records
   (`src/drivers/fusb302.cpp:638` `trace_sink()`).
-- Display: Who's attached page and `pdtrace_view` (`src/pd/pdtrace_view.cpp`, message-name table :23), PD trace
+- Display: Who's attached page and `tools/pd_trace.py` (message names), PD trace
   marks `kMarkCaps`/`kMarkAutoReq` (`include/k2/pd/pdtrace.hpp:52-53`), report-card group/range/EPR
   fields (`include/k2/chargertest/report_card.hpp:73-97`), plus `pdtrace::view::Link` for Enter_USB/TBT/DP
   (`include/k2/pd/pdtrace_link.hpp:14-44`).
@@ -232,7 +232,7 @@ The K2 is passive by default, so classification is evidence-based, per arm:
 
 ## 5. Gaps — not detected or unreliable
 
-1. **No DR_Swap / PR_Swap handling.** The decoders only *name* them (`src/pd/pdtrace_view.cpp:23`); the
+1. **No DR_Swap / PR_Swap handling.** The decoders only *name* them (`tools/pd_trace.py`); the
    engines ignore control types 20/21, so a role swap mid-session is invisible except as raw
    frames. Data role after DR_Swap is not tracked (`usblink::Classifier` never sees a "we are now
    UFP" signal).

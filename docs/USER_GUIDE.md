@@ -76,9 +76,9 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
  Tools ........ PD (PD Trigger, PD Limit, PD Spec, [PD Stress])
-                Other (FC Trigger, Battery, Spoof, Black Box,
+                Other (FC Trigger, Battery, Spoof,
                        Charger library, Sink library, [Loop probe])
- Log .......... the PD diagnosis and the Black Box
+ Log .......... the PD diagnosis
  K2 ........... version, uptime, USB mode and the settings
 ```
 
@@ -123,7 +123,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 ### Check the system
 
 1. Enter the **K2** page, then **System state** (Diag): the link, PD chip, power meter, uptime and model, with the detected hardware revision (for example `HW Q6.03`).
-2. Long OK shares the log as a QR code. The **Log** page holds the PD diagnosis and the Black Box.
+2. Long OK shares the log as a QR code. The **Log** page holds the PD diagnosis.
 
 ## Safety in one place
 
@@ -132,7 +132,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 - Every trigger above 5 V asks for a confirmation (two OK presses within a few seconds) and returns to 5 V when you leave.
 - **Spoof** and **Read e-marker** use the CC line and VCONN. Do not run them with a phone or laptop on the other port.
 - Quick Charge at 20 V failing is expected (the K2 is limited to 12 V for QC2/QC3 in normal use) and is not a fault.
-- Flash is written only by actions that say so: Save cable, Delete, Settings that are "remembered", Charger library, Black Box captures, Battery runs, Sink library. See [Where things are stored](#where-things-are-stored).
+- Flash is written only by actions that say so: Save cable, Delete, Settings that are "remembered", Charger library, Battery runs, Sink library. See [Where things are stored](#where-things-are-stored).
 
 ---
 
@@ -373,7 +373,7 @@ Entered, MINUS / PLUS select. OK opens, toggles or cycles (the label on the OK b
 
 ## Tools reference
 
-Each tool opens from **Tools** or from a slice's actions on **Link** (Test charger, Library, Read e-marker, Spoof as...); the Black Box also opens from **Log**, Diag from **K2 > System state**. BACK from a tool returns where it was opened.
+Each tool opens from **Tools** or from a slice's actions on **Link** (Test charger, Library, Read e-marker, Spoof as...); Diag from **K2 > System state**. BACK from a tool returns where it was opened.
 
 ### FC Trigger
 
@@ -459,19 +459,13 @@ The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Typ
 
 ### Black Box
 
-![Black Box](guide/img/black-box.png)
-
-Opens from **Tools > Black Box** or the last row of the **Log** page.
-
 A passive recorder of the PD conversation, always running. Trigger events freeze the recent window into a capture, one of three kept in RAM (the oldest replaced). A reboot (OK + BACK, the remote reboot, a crash) keeps them, shown with "old" for the age, and adds a **Reboot** capture with the last messages before it; a power-off loses them. Triggers: Contract (a new contract), Hard reset, VBUS dip, Detach, D+/D- edges, "6 A refused", Reboot.
 
-The list shows captures newest first and a final **Live link** row. +/- selects, OK opens.
+The K2 has no Black Box page (removed 2026-12-12). Read it on the web dashboard, **Log > Black Box captures**, or with the tools:
 
-- **Timeline**: a strip chart of VBUS with a scrollable list of messages (ATTACH, `←VDM`, `→Request`...) and relative times; received messages (power flow towards the K2) are green with a left arrow, sent ones dim with a right arrow, events red. +/- scroll, OK switches to Link, BACK returns to the list.
-
-  ![Black Box timeline](guide/img/black-box-timeline.png)
-
-- **Link**: five rows, USB, Thunderbolt, DisplayPort, Cable, Partner USB, from what the PD traffic announced ("not seen" if nothing was). This is what was announced on CC, not a live data check.
+- **Web**: each capture has **Open** (VBUS, current and the PD messages on a plot, with the link the PD traffic announced) and **Download**; captures kept over a reboot read "previous boot". **Download live ring** saves the ring as it stands; **Clear captures** drops them.
+- **Download file**: a `k2-blackbox` JSON file, the raw records plus a decoded copy. `python3 tools/pd_trace.py decode FILE` (or `diagnose FILE`) and `python3 tools/k2_remote.py blackbox decode FILE` read it, with no K2 attached.
+- **Shell**: `k2_remote.py blackbox captures` lists them, `blackbox save 0|1|2|live --out FILE` writes the same file, `blackbox noinit` says what the last reboot kept, `blackbox clear-captures` drops them.
 
 For the raw trace use `python3 tools/pd_trace.py live | dump | captures | capture N`. See [`DEBUG_STREAMING.md`](DEBUG_STREAMING.md). Status: capture **verified**; the reboot capture is **not verified**. To keep a run, record it: `python3 tools/k2_stream.py record`.
 

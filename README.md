@@ -234,13 +234,13 @@ One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`
 <td align="center"><img src="docs/img/ui/usblink.png" width="240" alt="USB Link page"></td>
 </tr>
 <tr>
-<td align="center"><sub>Log: diagnosis and Black Box</sub></td>
+<td align="center"><sub>Log: PD diagnosis</sub></td>
 <td align="center"><sub>K2: version and settings</sub></td>
 <td align="center"><sub>USB Link: replug to apply</sub></td>
 </tr>
 </table>
 
-- **Log** shows the PD diagnosis of the session (resets, refusals, data lanes) and opens the Black Box.
+- **Log** shows the PD diagnosis of the session (resets, refusals, data lanes). The Black Box captures are read on the web dashboard or with `k2_remote.py blackbox`.
 - **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep resolution, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
 - **USB Link** turns HID and WebUSB on; the change applies after a replug.
 

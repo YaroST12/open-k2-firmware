@@ -127,7 +127,7 @@ on the place page.
   "count, note") is the stamp's sub-line (font 12, y+19); with no finding to name the word is centred and the list holds
   every row. The list is the dense RowList (5.4a): a Verdict marker on every row (lanes and waiting rows the dim empty
   mark), the label (info findings dim), the count in its column one space after the longest label, the time as the tail.
-  The last row is `Black Box` (chevron, note `N captures kept`), the only row OK opens.
+  OK opens nothing (the Black Box row went with its page, 2026-12-12).
 - Status words that start a phrase are sentence case (`None on either port`, `Not read`, `No session, 3 captures`);
   units and values keep their case (`mV`, `5.27V`).
 - **K2**: the version in font 16 at (8, 25), `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`) in font 12
@@ -1161,7 +1161,7 @@ Renders: `mock_diag.png`, `mock_diagnosis_case1.png`, `mock_diagnosis_case1_r3.p
 | PD diagnosis | one row uses an icon among verdict markers (`Data lanes`) | Give it a verdict too, or the dash |
 | PD diagnosis | everything else | It is the Steps list. No change |
 
-### 7.12 Black Box, Report cards, Saved cables
+### 7.12 Black Box (page removed 2026-12-12), Report cards, Saved cables
 
 No current render in `runs/ui-all`. From the 2026-11-08 renders in `runs/user-guide/`.
 
