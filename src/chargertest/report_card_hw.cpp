@@ -23,7 +23,10 @@ Store g_store(fs::instance(), arena);
 struct ModuleState {
     bool ready = false;
     bool full = false;   // a merge refused for room: no retry (and no log line) each pass until the volume frees
+    Owner owner = Owner::None;   // the stepped write under way is this owner's (Scope)
+    Owner as = Owner::None;      // the Scope now open
     std::uint32_t gen = 0;
+    std::uint32_t last_ms = 0;   // the owner's last call
 };
 constinit ModuleState g_st;
 bool g_quiet = true;   // the main loop's last may_write: a rename or delete waits for it (no database write mid-run)
@@ -36,11 +39,43 @@ Err written(Err e, std::uint8_t what = events::kCards) {
     else K2LOG("[CARD] write refused: %d\n", int(e));
     return e;
 }
+// Another owner's stepped write is under way: this call waits (answers as for a held arena), or drops it when it went stale.
+bool locked_out() {
+    if (g_st.owner == Owner::None || g_st.owner == g_st.as) return false;
+    if (!g_store.busy()) { g_st.owner = Owner::None; return false; }
+    const std::uint32_t idle = systick::millis() - g_st.last_ms;
+    if (idle < kStaleMs) return true;
+    K2LOG("[CARD] stepped write of owner %u dropped: no step for %u ms\n", unsigned(g_st.owner), unsigned(idle));
+    g_store.abandon();
+    g_st.owner = Owner::None;
+    return false;
+}
 // Every call leases the arena; one that finds it held (a ripple stream between two loop passes) reads as no card.
-#define K2_CARD_LEASE(tag, busy)        \
-    if (scratch::held()) return busy;   \
+#define K2_CARD_LEASE(tag, busy)                        \
+    if (scratch::held() || locked_out()) return busy;   \
     const scratch::Lease lease(tag)
 }  // namespace
+
+Scope::Scope(Owner o) {
+    g_st.as = o;
+    g_store.stepped(true);
+}
+Scope::~Scope() {
+    g_store.stepped(false);
+    if (g_store.busy()) {
+        if (g_st.owner == Owner::None || g_st.owner == g_st.as) { g_st.owner = g_st.as; g_st.last_ms = systick::millis(); }
+    } else if (g_st.owner == g_st.as) {
+        g_st.owner = Owner::None;
+    }
+    g_st.as = Owner::None;
+}
+bool busy() { return g_store.busy(); }
+void abandon(Owner o) {
+    if (!g_store.busy() || (o != Owner::None && g_st.owner != o)) return;
+    K2LOG("[CARD] stepped write of owner %u dropped\n", unsigned(g_st.owner));
+    g_store.abandon();
+    g_st.owner = Owner::None;
+}
 
 std::span<std::uint8_t> work() { return arena(); }
 Store& store() { return g_store; }
@@ -59,15 +94,18 @@ bool poll(bool may_write, bool pass_taken) {
     g_quiet = may_write;
     if (!may_write || pass_taken || !g_st.ready) return false;
     if (g_st.full && !fs::instance().keeps_floor()) return false;
+    const Scope scope(Owner::Merge);   // first: past the merge's own lock
     K2_CARD_LEASE(K2_P("card.merge"), false);
     if (g_store.tag_pending()) {   // the last save's list tag: its own pass, one flash write
         const Err t = g_store.flush_tag();
+        if (t == Err::Again) return true;   // one flash step a pass
         K2LOG("[CARD] tagged the run's list -> %d\n", int(t));
         if (t == Err::Ok) bumped();
         return true;
     }
     if (!g_store.staged()) { g_st.full = false; return false; }
     const Err e = g_store.merge_step();   // one flash write a pass: the card, its steps, the run file
+    if (e == Err::Again) return true;     // one flash step a pass
     g_st.full = e == Err::Full;
     if (e == Err::Ok && g_store.merging()) return true;
     K2LOG("[CARD] merged the run's card -> %d\n", int(e));
@@ -151,7 +189,7 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
 }
 [[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list,
                           std::span<const std::uint8_t> prov) {   // the caller owns the previous Card: no second one on this stack
-    if (g_st.ready && scratch::held()) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
+    if (g_st.ready && (scratch::held() || locked_out())) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;
     if (g_st.ready) {
         const scratch::Lease lease(K2_P("card.put"));
@@ -184,6 +222,7 @@ Err spec_card(Card& seed, bool& wrote) {
     if (!g_st.ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE(K2_P("card.spec"), Err::Busy);
     const Err e = g_store.spec_card(seed, wrote);
+    if (e == Err::Again) return e;
     if (wrote) bumped();   // a new card, or the last save's tag first
     return e;
 }
@@ -191,6 +230,7 @@ Err spec_section(std::uint16_t card_no, SpecFill fill, void* ctx) {
     if (!g_st.ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE(K2_P("card.spec"), Err::Busy);
     const Err e = g_store.spec_section(card_no, fill, ctx);
+    if (e == Err::Again) return e;
     K2LOG("[CARD] spec section card=%u -> %d\n", unsigned(card_no), int(e));
     return written(e, events::kCards | events::kPdSpec);
 }
@@ -198,6 +238,7 @@ Err trim_step(std::uint16_t keep) {
     if (!g_st.ready || !g_quiet) return Err::Flash;
     K2_CARD_LEASE(K2_P("card.trim"), Err::Busy);
     if (!g_store.trim_step(keep)) return Err::NotFound;
+    if (g_store.busy()) return Err::Ok;   // the cap's write goes on next call
     bumped(events::kCards | events::kPdSpec);
     return Err::Ok;
 }
@@ -209,7 +250,7 @@ bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out) {
     K2_CARD_LEASE(K2_P("card.ident"), false);
     return g_store.ident_of(card_no, out);
 }
-bool writable() { return g_st.ready && g_quiet && !scratch::held(); }
+bool writable() { return g_st.ready && g_quiet && !scratch::held() && !locked_out(); }
 bool has_spec(std::uint16_t card_no) {
     K2_CARD_LEASE(K2_P("card.hspec"), false);
     return g_store.has_spec(card_no);
@@ -228,6 +269,7 @@ Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* c
     if (!g_st.ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE(K2_P("card.run"), Err::Busy);
     const Err e = g_store.put_run(card_no, total, fill, ctx, trim);
+    if (e == Err::Again) return e;
     K2LOG("[CARD] spec run no=%u bytes=%u -> %d\n", unsigned(card_no), unsigned(total), int(e));
     return written(e, events::kCards | events::kPdSpec);
 }

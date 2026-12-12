@@ -242,6 +242,7 @@ private:
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void update_footer();
     void wait_poll(std::uint32_t now_ms);
+    bool save_step(std::uint32_t now_ms, bool may_write);   // save_poll's work, one flash step
     [[gnu::noinline]] bool try_save(std::uint32_t now_ms);   // Pending: the card (when new), then the section; true: touched the flash
     bool try_save_run(std::uint32_t now_ms);   // RunPending: the result blob into the card's run file
     // The run file of card `no` holds this run's outcome (the same blob form, every check within pdspec::same_agg).
@@ -294,6 +295,11 @@ private:
     bool card_in_ K2_BSS_ZERO;                       // Pending: the section's card is found or made (card_no_), the section comes next
     bool trim_owed_ K2_BSS_ZERO;                     // the caps the saved section or run file may owe (report_card::hw::trim_step)
     std::uint32_t save_t_ K2_BSS_INIT(0);           // the first save try's poll time (the give-up clock; 0 = not tried yet)
+    // Latched when the run ends: a stepped write is made again each pass from the same inputs (report_card::hw::Scope).
+    report_card::Context save_cx_ K2_BSS_ZERO;       // a new card's fw, boots, uptime
+    std::array<std::uint8_t, provenance::kBytes> save_prov_ K2_BSS_ZERO;   // the section's provenance (prov_now)
+    std::uint16_t save_passes_ K2_BSS_ZERO;          // passes that wrote, for the save's end line
+    bool v6_said_ K2_BSS_ZERO;                       // the version 6 fallback was logged once this save
     std::uint16_t seen_ K2_BSS_INIT(0);
     report_card::Identity id_ K2_BSS_ZERO;           // the charger of the run (note_identity)
     report_card::ListTag list_ K2_BSS_ZERO;          // the list it saw (id_.list points at it); cls filled from cable_cls_ at the save

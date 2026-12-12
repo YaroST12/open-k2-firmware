@@ -391,6 +391,9 @@ extern unsigned k2_stub_lib_gets;    // storage::lib_get calls (the saved-cable 
 extern unsigned k2_stub_twin_gets;   // storage::twin_get calls (the device-twin reads)
 void stub_cards_reset();   // empties the RAM-backed report card store
 unsigned long long stub_card_read_bytes();   // bytes the card store's volume read since the last stub_cards_reset (flash cost proxy)
+void stub_card_cost_reset();   // the card volume's RAM disk cost model counters from zero
+double stub_card_cost_ms();    // its cost model since then (35 ms an erase, 0.2 ms a programmed half-word)
+namespace k2::report_card::hw { extern bool k2_stub_card_stepped; }   // the PD Spec save's writes go stepped, as on the K2
 void stub_ps_saved_reset();   // empties the RAM-backed PD Stress saved results
 void stub_memstat_set(const k2::memstat::Snapshot& s);   // the snapshot k2::memstat::snapshot() returns in host tests
 void stub_memstat_scrub(bool ok, uint32_t erased);       // controls k2::memstat::scrub_storage() in host tests

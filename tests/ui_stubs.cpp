@@ -1409,6 +1409,8 @@ std::uint32_t g_card_gen = 0;
 }  // namespace
 void stub_cards_reset() { g_cf = std::make_unique<CardFs>(); ++g_card_gen; }
 unsigned long long stub_card_read_bytes() { return g_cf->disk.read_bytes; }
+void stub_card_cost_reset() { g_cf->disk.reset_counters(); }
+double stub_card_cost_ms() { return g_cf->disk.cost_ms(); }   // the RAM disk cost model since stub_card_cost_reset()
 
 // PD Stress saved results: the real store over littlefs on its own RAM disk.
 namespace {
@@ -1529,11 +1531,16 @@ bool ident_of(std::uint16_t no, std::span<std::uint8_t, kSideIdent> out) { retur
 bool prov_of(std::uint16_t no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     return !scratch::held() && (spec ? g_cf->store.spec_prov(no, out) : g_cf->store.prov_of(no, out));
 }
+bool k2_stub_card_stepped = false;   // a test sets it: a Scope's writes go stepped (one flash step a call, Again), as on the K2
+Scope::Scope(Owner) { g_cf->store.stepped(k2_stub_card_stepped); }
+Scope::~Scope() { g_cf->store.stepped(false); }
+bool busy() { return g_cf->store.busy(); }
+void abandon(Owner) { g_cf->store.abandon(); }
 Err spec_card(Card& seed, bool& wrote) {
     wrote = false;
     if (scratch::held()) return Err::Busy;
     const Err e = g_cf->store.spec_card(seed, wrote);
-    if (wrote) ++g_card_gen;
+    if (wrote && e != Err::Again) ++g_card_gen;
     return e;
 }
 Err spec_section(std::uint16_t no, SpecFill fill, void* ctx) {

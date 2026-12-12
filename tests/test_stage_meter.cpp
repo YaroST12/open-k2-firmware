@@ -112,6 +112,22 @@ void test_run_window_and_stalls() {
     CHECK_EQ(m.run_worst().us, 30'000u);
 }
 
+// The PD Spec save's window: the longest specsave stage since spec_reset(), other stages left out.
+void test_spec_save_window() {
+    stage::Meter m;
+    m.mark(Id::SpecSave, 0, 0);
+    m.mark(Id::Battery, 40 * kCyc, 40);       // specsave 40 ms
+    m.spec_reset();
+    CHECK_EQ(m.spec_worst(), 0u);
+    m.mark(Id::SpecSave, 100 * kCyc, 100);
+    m.mark(Id::Battery, 112 * kCyc, 112);     // specsave 12 ms
+    m.mark(Id::Remote, 113 * kCyc, 113);
+    m.mark(Id::Service, 163 * kCyc, 163);     // remote 50 ms: not the save's
+    m.mark(Id::SpecSave, 170 * kCyc, 170);
+    m.mark(Id::Battery, 175 * kCyc, 175);     // specsave 5 ms
+    CHECK_EQ(m.spec_worst(), 12'000u);
+}
+
 // Every id has its own short name.
 void test_names() {
     for (int i = 0; i < int(Id::Count_); ++i)
@@ -127,6 +143,7 @@ int main() {
     test_reset_opens_a_window();
     test_shell_window();
     test_run_window_and_stalls();
+    test_spec_save_window();
     test_names();
     return test_report("test_stage_meter");
 }

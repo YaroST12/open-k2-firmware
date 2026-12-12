@@ -110,9 +110,10 @@ public:
     Scrub scrub(std::span<std::uint8_t> work);
 
     void floor(std::uint32_t blocks) { floor_ = blocks; }
-    // Stepped mode (see the header). busy(): a write is planned or under way (two copies of a moved record may stand meanwhile).
+    // Stepped mode (see the header). busy(): a write is planned or under way. (Two copies of a moved record left by a dropped or
+    // failed write are not: reads take the newer, the next put or remove settles them.)
     void stepped(bool on) { stepped_ = on; }
-    bool busy() const { return plan_.op != 0 || !settled_; }
+    bool busy() const { return plan_.op != 0 || owed_put_; }
     // Drops the planned write (and its file in flight): the files stay as they were.
     void abandon();
     const char* tag() const { return tag_; }

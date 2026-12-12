@@ -97,6 +97,7 @@ public:
         if (cur_ != Id::None) {
             const std::uint32_t us = (cyc - start_cyc_) / kCyclesPerUs;
             if (us > worst_.us) worst_ = {cur_, us, start_ms_ - win_ms_ < 0x80000000u ? start_ms_ - win_ms_ : 0u, ms - start_ms_};
+            if (cur_ == Id::SpecSave && us > spec_us_) spec_us_ = us;
             if (us > floor_us_ && cur_ != Id::Idle) note(us);
         }
         cur_ = next;
@@ -118,6 +119,9 @@ public:
     }
     Peak run_worst() const { return run_; }
     std::uint32_t stalls() const { return stalls_; }
+    // The longest specsave stage since spec_reset() (a PD Spec save's worst pass; PdSpecSession logs it when the save ends).
+    void spec_reset() { spec_us_ = 0; }
+    std::uint32_t spec_worst() const { return spec_us_; }
 
 private:
     // Rare: a stage longer than one window's longest so far, or a long one.
@@ -135,6 +139,7 @@ private:
     std::uint32_t start_cyc_ = 0, start_ms_ = 0, win_ms_ = 0;
     std::uint32_t floor_us_ = 0;   // below this a stage changes none of the windows below
     std::uint32_t stalls_ = 0;
+    std::uint32_t spec_us_ = 0;
     Worst worst_{};
     Peak peak_{}, run_{};
     std::array<std::uint8_t, static_cast<unsigned>(Id::Count_)> long_{};

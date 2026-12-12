@@ -134,6 +134,7 @@ void open_stores() {
 }
 
 fsmaint::Check check() {
+    report_card::hw::abandon();   // a stepped card write is not a damaged file (its .tmp); its owner starts it again
     const scratch::Lease lease(K2_P("fs.check"));
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
     const fsmaint::Check c = fsmaint::check(g_fs, report_card::hw::store().db(), emlib::Library(g_fs).db(), work);
@@ -143,6 +144,7 @@ fsmaint::Check check() {
 }
 
 fsmaint::Scrub scrub() {
+    report_card::hw::abandon();   // the repack moves the files a stepped card write stands on; its owner starts it again
     const scratch::Lease lease(K2_P("fs.scrub"));
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
     emlib::Library lib(g_fs);
