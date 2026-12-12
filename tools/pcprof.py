@@ -10,6 +10,7 @@ in the zero-wait flash window (below 0x08040000) and beyond it, then the hottest
 included), outermost functions and source lines. Needs llvm-symbolizer.
 """
 import argparse
+import bisect
 import collections
 import json
 import re
@@ -22,6 +23,7 @@ MARK, ISR = 0xE0000000, 0xF0000000
 KINDS = {1: "store", 2: "journal"}
 LINE = re.compile(r"\[PROF\] (\d+)((?: [0-9A-Fa-f]+){8})\s*$")
 DROP = re.compile(r"\[PROF\] dropped (\d+)")
+INSN = re.compile(r"^\s*([0-9a-f]{7,8}):\s+(\S+)")
 
 
 def texts(path):
@@ -81,7 +83,29 @@ def symbolise(elf, addrs):
     return table
 
 
-def report(kind, samples, table, top, out=sys.stdout):
+def disassemble(elf):
+    """{address: mnemonic} of every instruction in the ELF (llvm-objdump), and the sorted address list."""
+    res = subprocess.run(["llvm-objdump", "-d", "--no-show-raw-insn", elf], capture_output=True, text=True, check=True)
+    insn = {}
+    for ln in res.stdout.splitlines():
+        m = INSN.match(ln)
+        if m:
+            insn[int(m.group(1), 16)] = m.group(2)
+    return insn, sorted(insn)
+
+
+def is_load(mnemonic):
+    """A load from memory (not a pop, which reads the stack in RAM)."""
+    return mnemonic.startswith(("ldr", "ldm", "vldr", "vldm", "ldrex", "tbb", "tbh"))
+
+
+def previous(addrs, pc):
+    """The instruction before pc: the one the core finished when SysTick took the sample (a stalled load completes first)."""
+    i = bisect.bisect_left(addrs, pc)
+    return addrs[i - 1] if i > 0 else None
+
+
+def report(kind, samples, table, top, out=sys.stdout, insn=None):
     n = len(samples)
     isr = [s for s in samples if isinstance(s, tuple)]
     pcs = [s for s in samples if not isinstance(s, tuple)]
@@ -98,6 +122,31 @@ def report(kind, samples, table, top, out=sys.stdout):
         print("   -- by %s" % title, file=out)
         for name, k in c.most_common(top):
             print("   %5.1f %%  %4d  %s" % (pct(k), k, name), file=out)
+    if insn is None:
+        return
+    # Data or code: the instruction before each sampled PC is what had just finished (a load stalls until its data comes,
+    # then the interrupt is taken). Code past the window pays wait states on every fetch; a load pays them only when its
+    # address is in flash (the volume copy, flash tables), which the PC cannot tell: "after a load" is an upper bound.
+    mn, addrs = insn
+    by_line = collections.defaultdict(lambda: [0, 0, 0, collections.Counter()])   # samples, past window, after a load, mnemonics
+    loads = {"zero-wait": [0, 0], "past": [0, 0]}
+    for a in pcs:
+        p = previous(addrs, a)
+        m = mn.get(p, "?") if p is not None else "?"
+        region = "zero-wait" if a < ZERO_WAIT_END else "past"
+        loads[region][0] += 1
+        loads[region][1] += is_load(m)
+        row = by_line["%s (%s)" % (table[a][0][1], table[a][0][0][:60])]
+        row[0] += 1
+        row[1] += a >= ZERO_WAIT_END
+        row[2] += is_load(m)
+        row[3][m] += 1
+    for region, (k, l) in loads.items():
+        print("   %s code: %d samples, %d (%.0f %%) right after a load" % (region, k, l, 100.0 * l / k if k else 0), file=out)
+    print("   -- by line, with the instruction before the sample (past = code past the window, load = after a load)", file=out)
+    for name, (k, past, ld, ms) in sorted(by_line.items(), key=lambda x: -x[1][0])[:top]:
+        print("   %5.1f %%  %4d  past %3d  load %3d  %-24s %s" % (pct(k), k, past, ld, ",".join(m for m, _ in ms.most_common(2)), name),
+              file=out)
 
 
 def main(argv=None):
@@ -105,12 +154,14 @@ def main(argv=None):
     ap.add_argument("log", help="k2_stream log.jsonl or a text log with the [PROF] lines")
     ap.add_argument("--elf", required=True, help="the ELF of the K2_PCPROF=1 build that ran")
     ap.add_argument("--top", type=int, default=25)
+    ap.add_argument("--insn", action="store_true", help="per line: the instruction before each sample (data load or code fetch)")
     a = ap.parse_args(argv)
     by_kind, dropped, missing = parse(texts(a.log))
     table = symbolise(a.elf, [s for v in by_kind.values() for s in v if not isinstance(s, tuple)])
     print("dropped on the K2 (ring full): %d samples; lines missing from the stream: %d" % (dropped, missing))
+    insn = disassemble(a.elf) if a.insn else None
     for kind in sorted(by_kind):
-        report(kind, by_kind[kind], table, a.top)
+        report(kind, by_kind[kind], table, a.top, insn=insn)
     return 0
 
 

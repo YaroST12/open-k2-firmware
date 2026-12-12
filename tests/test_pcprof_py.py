@@ -37,5 +37,20 @@ class Parse(unittest.TestCase):
         self.assertIn("50.0 %     2  lfs_x", text)
 
 
+class Insn(unittest.TestCase):
+    def test_load_before_the_sample_is_counted(self):
+        mn = {0x08001000: "ldr", 0x08001002: "adds", 0x08090000: "bl", 0x08090004: "ldrb", 0x08090006: "pop"}
+        insn = (mn, sorted(mn))
+        self.assertEqual(pcprof.previous(insn[1], 0x08001002), 0x08001000)
+        self.assertTrue(pcprof.is_load("ldrh.w"))
+        self.assertFalse(pcprof.is_load("pop"))
+        table = {0x08001002: [("f", "a.cpp:1")], 0x08090006: [("g", "b.cpp:2")], 0x08090004: [("g", "b.cpp:2")]}
+        out = io.StringIO()
+        pcprof.report("store", [0x08001002, 0x08090006, 0x08090004], table, 5, out, insn=insn)
+        text = out.getvalue()
+        self.assertIn("zero-wait code: 1 samples, 1 (100 %) right after a load", text)
+        self.assertIn("past code: 2 samples, 1 (50 %) right after a load", text)
+
+
 if __name__ == "__main__":
     unittest.main()
