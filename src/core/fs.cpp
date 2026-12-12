@@ -263,73 +263,57 @@ Err Fs::read_at(const char* path, std::uint32_t off, std::span<std::uint8_t> out
     return r;
 }
 
-Err Fs::write_file(const char* path, std::span<const std::uint8_t> data) {
+// The one whole-file write: `total` bytes from fill (chunks of kChunk) or, fill null, straight from ctx, through a handle opened
+// with `flags`; via_tmp writes "<path>.tmp" and renames it over path (removed again on a failure).
+Err Fs::pour(const char* path, int flags, bool via_tmp, std::size_t total, Fill fill, const void* ctx) {
     char tmp[kPathMax];
-    if (!tmp_name(path, tmp)) return Err::Invalid;
-    lfs_file_t f{};
-    if (Err e = open(f, tmp, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC); e != Err::Ok) return e;
-    Err r = Err::Ok;
-    if (!data.empty()) {
-        const lfs_ssize_t w = lfs_file_write(&lfs_, &f, data.data(), lfs_size_t(data.size()));
-        if (w < 0) r = map(w);
-        else if (std::size_t(w) != data.size()) r = Err::NoSpace;
+    const char* at = path;
+    if (via_tmp) {
+        if (!tmp_name(path, tmp)) return Err::Invalid;
+        at = tmp;
     }
-    const int c = lfs_file_close(&lfs_, &f);          // commits the file
-    changed();                                        // a used_blocks() asked while the file was open is stale now
-    if (r == Err::Ok) r = map(c);
-    if (r == Err::Ok) r = map(lfs_rename(&lfs_, tmp, path));
-    if (r != Err::Ok) lfs_remove(&lfs_, tmp);
-    return r;
-}
-
-Err Fs::write_chunks(const char* path, std::size_t total, Fill fill, void* ctx) {
-    char tmp[kPathMax];
-    if (!tmp_name(path, tmp)) return Err::Invalid;
     lfs_file_t f{};
-    if (Err e = open(f, tmp, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC); e != Err::Ok) return e;
+    if (Err e = open(f, at, flags); e != Err::Ok) return e;
     Err r = Err::Ok;
     std::uint8_t buf[kChunk];
-    for (std::size_t off = 0; off < total && r == Err::Ok; off += kChunk) {
-        const std::size_t n = total - off < kChunk ? total - off : kChunk;
-        fill(ctx, off, {buf, n});
-        const lfs_ssize_t w = lfs_file_write(&lfs_, &f, buf, lfs_size_t(n));
+    for (std::size_t off = 0, n; off < total && r == Err::Ok; off += n) {
+        n = total - off;
+        const void* p = static_cast<const std::uint8_t*>(ctx) + off;
+        if (fill) {
+            if (n > kChunk) n = kChunk;
+            fill(const_cast<void*>(ctx), off, {buf, n});
+            p = buf;
+        }
+        const lfs_ssize_t w = lfs_file_write(&lfs_, &f, p, lfs_size_t(n));
         if (w < 0) r = map(w);
         else if (std::size_t(w) != n) r = Err::NoSpace;
     }
     const int c = lfs_file_close(&lfs_, &f);          // commits the file
-    changed();                                        // the fill may have asked used_blocks() mid-write
+    changed();                                        // a used_blocks() asked while the file was open (the fill's) is stale now
     if (r == Err::Ok) r = map(c);
-    if (r == Err::Ok) r = map(lfs_rename(&lfs_, tmp, path));
-    if (r != Err::Ok) lfs_remove(&lfs_, tmp);
+    if (via_tmp) {
+        if (r == Err::Ok) r = map(lfs_rename(&lfs_, tmp, path));
+        if (r != Err::Ok) lfs_remove(&lfs_, tmp);
+    }
     return r;
 }
 
+Err Fs::write_file(const char* path, std::span<const std::uint8_t> data) {
+    return pour(path, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC, true, data.size(), nullptr, data.data());
+}
+
+Err Fs::write_chunks(const char* path, std::size_t total, Fill fill, void* ctx) {
+    return pour(path, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC, true, total, fill, ctx);
+}
+
 Err Fs::rewrite_file(const char* path, std::span<const std::uint8_t> data) {
-    if (data.size() > kInlineMax || !exists(path)) return write_file(path, data);
-    lfs_file_t f{};
     // an existing file opened without O_CREAT commits nothing until the close, which writes the new inline data in one commit
-    if (Err e = open(f, path, LFS_O_WRONLY | LFS_O_TRUNC); e != Err::Ok) return e;
-    Err r = Err::Ok;
-    if (!data.empty()) {
-        const lfs_ssize_t w = lfs_file_write(&lfs_, &f, data.data(), lfs_size_t(data.size()));
-        if (w < 0) r = map(w);
-        else if (std::size_t(w) != data.size()) r = Err::NoSpace;
-    }
-    const int c = lfs_file_close(&lfs_, &f);
-    changed();
-    return r != Err::Ok ? r : map(c);
+    const bool tmp = data.size() > kInlineMax || !exists(path);
+    return pour(path, tmp ? LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC : LFS_O_WRONLY | LFS_O_TRUNC, tmp, data.size(), nullptr, data.data());
 }
 
 Err Fs::append_file(const char* path, std::span<const std::uint8_t> data) {
-    lfs_file_t f{};
-    if (Err e = open(f, path, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_APPEND); e != Err::Ok) return e;
-    Err r = Err::Ok;
-    const lfs_ssize_t w = lfs_file_write(&lfs_, &f, data.data(), lfs_size_t(data.size()));
-    if (w < 0) r = map(w);
-    else if (std::size_t(w) != data.size()) r = Err::NoSpace;
-    const int c = lfs_file_close(&lfs_, &f);
-    changed();
-    return r != Err::Ok ? r : map(c);
+    return pour(path, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_APPEND, false, data.size(), nullptr, data.data());
 }
 
 Err Fs::remove(const char* path) {
@@ -435,7 +419,6 @@ Err Fs::flight(const char* path, std::size_t total, Fill fill, void* ctx) {
     const std::uint32_t ph = fnv(kFnv, path, tl - 4);
     used_known_ = false;   // its blocks; what the files read changes only at its close (or rename)
     if (fl_phase_ == Flight::Idle) {
-        if (tl >= sizeof fl_tmp_) return Err::Invalid;
         fl_cfg_.buffer = fl_cache_;
         // An existing file is replaced in place: opened truncated, nothing is committed before its close, so the old content stands
         // until then (one commit). A new one goes through "<path>.tmp" and a rename, so a cut never leaves it empty.
@@ -453,7 +436,6 @@ Err Fs::flight(const char* path, std::size_t total, Fill fill, void* ctx) {
             fl_file_.cache.block = static_cast<lfs_block_t>(-1);   // LFS_BLOCK_NULL: no cached block
             fl_file_.cache.size = 0;
         }
-        std::memcpy(fl_tmp_, tmp, tl + 1);
         fl_path_ = ph;
         fl_sum_ = sum;
         fl_total_ = std::uint32_t(total);

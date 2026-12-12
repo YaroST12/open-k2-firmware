@@ -96,7 +96,7 @@ public:
     // block erase or one kCache window program happened, then one closes it (its last window and the metadata commit: the old content
     // stands until then) and a new file's rename takes one more. Every call passes the whole content again (the caller rebuilds it;
     // only its hash is kept): Again = call again, Ok = replaced. Another path, size or content drops the flight (Invalid). A power
-    // cut leaves the old file or the new one (a new file: none, or an empty .tmp). One file at a time (paths up to 19 chars); it has
+    // cut leaves the old file or the new one (a new file: none, or an empty .tmp). One file at a time; it has
     // its own cache, so other calls go on between two of its calls. A file over kInlineMax starts in a data block at once: its first
     // erase and its first window come in two calls. A metadata commit that compacts its pair (an erase and the pair's live data) is
     // the one cost no call bounds.
@@ -153,6 +153,7 @@ public:
 private:
     using Visit = bool (*)(void*, const Info&);
     Err list_raw(const char* dir, Visit v, void* ctx);
+    Err pour(const char* path, int flags, bool via_tmp, std::size_t total, Fill fill, const void* ctx);
     Err open(lfs_file_t& f, const char* path, int flags);
     void changed() { used_known_ = false; ++version_; }   // every mutating call: the cached used_blocks() figure is stale
     static int io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_size_t n);
@@ -179,7 +180,6 @@ private:
     lfs_file_t fl_file_ K2_BSS_ZERO;
     lfs_file_config fl_cfg_ K2_BSS_ZERO;
     alignas(4) std::uint8_t fl_cache_[kCache] K2_BSS_ZERO;
-    char fl_tmp_[24] K2_BSS_ZERO;   // "/rc/NNNN.psc.tmp"
     std::uint32_t fl_path_ K2_BSS_INIT(0), fl_sum_ K2_BSS_INIT(0), fl_total_ K2_BSS_INIT(0), fl_off_ K2_BSS_INIT(0);
     Flight fl_phase_ K2_BSS_INIT(Flight::Idle);
     bool fl_rename_ K2_BSS_ZERO;   // a new file: written as its .tmp, renamed after the close
