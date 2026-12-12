@@ -346,7 +346,12 @@
 //                                    record), bit1 frozen, bit2 the cursor was beyond head (reboot).
 //                                    Trigger-frozen captures (3 slots): op 4 list answers now_ms(4) then
 //                                    3 x trigger(1) len(2) age_ms(4), trigger 0 = empty slot, 1 contract
-//                                    change, 2 hard reset, 3 VBUS dip, 4 detach; op 5 read, req slot(1)
+//                                    change, 2 hard reset, 3 VBUS dip, 4 detach, 5 edges, 6 refusal, 7 reboot
+//                                    (the previous boot's ring tail); then (1.4.3 on, appended) 3 x flags(1)
+//                                    bit0 = kept from the previous boot over a warm reset (age 0), then
+//                                    result(1: 0 none 1 por 2 unsealed 3 bad header 4 bad crc 5 kept)
+//                                    kept(1) tail_bytes(2 LE) of this boot's retain (pdtrace::RetainInfo).
+//                                    Captures are RAM only. op 5 read, req slot(1)
 //                                    offset(2), answers like op 0 with offsets inside the slot (next, head
 //                                    = slot length) and flags bit3 = still recording; op 6 clear captures.
 //   0x71 TRANSCAP    req op(1) [args] rsp per op
