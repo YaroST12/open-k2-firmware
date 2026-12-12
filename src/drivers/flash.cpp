@@ -97,15 +97,17 @@ struct RealFlash {
 // (2, 1 or 0 = not yet known) and is logged by the store commands.
 namespace {
 
-constexpr std::uint32_t kBank2Start = 0x08080000;
+constexpr std::uint32_t kBank2Start = kBank2Base;
+static_assert(kFlashBase == kCtrlBase);
 constexpr std::uint32_t kCtrlSecErase = 1u << 1, kCtrlStart = 1u << 6;
 constexpr std::uint32_t kEraseLoops = 20'000'000;   // a 2 KB sector erases in tens of ms
 
 enum : std::uint32_t { kOpProgram = 0, kOpErase = 1, kOpProgramWord = 2 };
 
-// Runs from RAM with interrupts off. `regs` is the controller base plus 0 (bank 1) or 0x40 (bank 2).
+// Runs from RAM with interrupts off. `regs` is the controller base plus 0 (bank 1) or 0x40 (bank 2). `unmask`: the wait for
+// BSY runs with the caller's interrupt state back (wait_unmasked() decides it; the loop fetches from RAM only).
 __attribute__((section(".ramfunc"), noinline, used))
-std::uint8_t ram_store_op(std::uint32_t op, std::uint32_t regs, std::uint32_t addr, std::uint32_t value) {
+std::uint8_t ram_store_op(std::uint32_t op, std::uint32_t regs, std::uint32_t addr, std::uint32_t value, bool unmask) {
     volatile std::uint32_t* const unlock = reinterpret_cast<volatile std::uint32_t*>(regs + 0x04);
     volatile std::uint32_t* const sts = reinterpret_cast<volatile std::uint32_t*>(regs + 0x0C);
     volatile std::uint32_t* const ctrl = reinterpret_cast<volatile std::uint32_t*>(regs + 0x10);
@@ -140,7 +142,9 @@ std::uint8_t ram_store_op(std::uint32_t op, std::uint32_t regs, std::uint32_t ad
             *ctrl |= kCtrlProg;
             *reinterpret_cast<volatile std::uint16_t*>(addr) = static_cast<std::uint16_t>(value);
         }
+        if (unmask) __asm volatile("msr primask, %0" ::"r"(primask) : "memory");
         for (n = loops; (*sts & kStsBusy) && n; n--) {}
+        if (unmask) __asm volatile("cpsid i" ::: "memory");
         const std::uint32_t result = *sts;
         if (n == 0) st = static_cast<std::uint8_t>(Status::Busy);
         else if (result & kStsWrProt) st = static_cast<std::uint8_t>(Status::WriteProtect);
@@ -155,6 +159,15 @@ std::uint8_t ram_store_op(std::uint32_t op, std::uint32_t regs, std::uint32_t ad
 }
 
 std::uint8_t g_store_bank = 0;
+std::uint8_t g_irq_wait = 0;    // kIrqErase | kIrqProgram (set_irq_wait), off at boot
+bool g_op_busy = false;         // a store op is running: one started meanwhile (from an interrupt) is refused Busy
+
+// Marks a store op running for its scope; `refused` when another one already is.
+struct OpGuard {
+    bool refused;
+    OpGuard() : refused(g_op_busy) { g_op_busy = true; }
+    ~OpGuard() { if (!refused) g_op_busy = false; }
+};
 
 // Cost totals (Stats), in microseconds so a long session does not lose the sub-millisecond parts.
 struct Meter {
@@ -199,6 +212,8 @@ std::uint8_t store_bank() { return g_store_bank; }
 
 Status store_erase(std::uint32_t addr) {
     if (!erase_allowed(addr)) return Status::Refused;
+    const OpGuard guard;
+    if (guard.refused) return Status::Busy;
     if (const Status h = hick_on(); h != Status::Ok) return h;
     const std::uint32_t c0 = dpdm::cycles();
     struct Timed {
@@ -213,7 +228,7 @@ Status store_erase(std::uint32_t addr) {
     Status st = Status::VerifyFailed;
     const Tries t = tries_for(addr);
     for (int i = 0; i < t.n; i++) {
-        st = static_cast<Status>(ram_store_op(kOpErase, t.regs[i], addr, 0));
+        st = static_cast<Status>(ram_store_op(kOpErase, t.regs[i], addr, 0, wait_unmasked(t.regs[i], addr, true, g_irq_wait)));
         if (st == Status::Ok && !sector_blank(addr)) st = Status::VerifyFailed;
         if (st == Status::Ok) {
             if (addr >= kBank2Start && g_store_bank == 0) g_store_bank = t.regs[i] == kFlashBase ? 1 : 2;
@@ -226,6 +241,8 @@ Status store_erase(std::uint32_t addr) {
 Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data) {
     const std::uint32_t len = static_cast<std::uint32_t>((data.size() + 1) & ~std::size_t{1});
     if (!store_allowed(addr, len)) return Status::Refused;
+    const OpGuard guard;
+    if (guard.refused) return Status::Busy;
     if (const Status h = hick_on(); h != Status::Ok) return h;
     struct Timed {
         std::uint32_t c0, hw = 0;
@@ -243,7 +260,7 @@ Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data) {
         Status st = Status::VerifyFailed;
         const Tries t = tries_for(a);
         for (int k = 0; k < t.n; k++) {
-            st = static_cast<Status>(ram_store_op(kOpProgram, t.regs[k], a, v));
+            st = static_cast<Status>(ram_store_op(kOpProgram, t.regs[k], a, v, wait_unmasked(t.regs[k], a, false, g_irq_wait)));
             if (st == Status::Ok && peek(a) != v) st = Status::VerifyFailed;
             if (st == Status::Ok) {
                 if (a >= kBank2Start && g_store_bank == 0) g_store_bank = t.regs[k] == kFlashBase ? 1 : 2;
@@ -260,11 +277,13 @@ Status bench_program_words(std::uint32_t addr, std::span<const std::uint32_t> wo
     bad = 0;
     const std::uint32_t len = static_cast<std::uint32_t>(words.size() * 4);
     if (!bench_sector(addr & ~(kSectorSize - 1)) || addr % 4 != 0 || len > kSectorSize - (addr % kSectorSize)) return Status::Refused;
+    const OpGuard guard;
+    if (guard.refused) return Status::Busy;
     if (const Status h = hick_on(); h != Status::Ok) return h;
     const std::uint32_t regs = addr >= kBank2Start && g_store_bank != 1 ? kFlashBase + 0x40 : kFlashBase;
     for (std::size_t i = 0; i < words.size(); ++i) {
         const std::uint32_t a = addr + static_cast<std::uint32_t>(i * 4);
-        const Status st = static_cast<Status>(ram_store_op(kOpProgramWord, regs, a, words[i]));
+        const Status st = static_cast<Status>(ram_store_op(kOpProgramWord, regs, a, words[i], wait_unmasked(regs, a, false, g_irq_wait)));
         if (st != Status::Ok) return st;
         if (*reinterpret_cast<const volatile std::uint32_t*>(a) != words[i]) ++bad;
     }
@@ -278,6 +297,9 @@ Stats stats() {
 }
 
 void stats_reset() { g_meter = {}; }
+
+void set_irq_wait(std::uint8_t bits) { g_irq_wait = bits & (kIrqErase | kIrqProgram); }
+std::uint8_t irq_wait() { return g_irq_wait; }
 
 const std::uint8_t* store_view(std::uint32_t addr) { return reinterpret_cast<const std::uint8_t*>(addr); }
 

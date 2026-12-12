@@ -1366,18 +1366,21 @@ remote::LcdSnapshot Remote::debug_lcd() {
     s.prog_ms = fl.prog_ms;
     s.prog_max_us = fl.prog_max_us;
     s.bank = flash::store_bank();
+    s.irq_wait = flash::irq_wait();
     K2LOG("[RMT] debug lcd flags=%u transfers=%u stalls=%u\n", s.flags, unsigned(s.transfers), unsigned(s.stalls));
     return s;
 }
 
 // The read happens inside a remote poll, between two passes: the pass that runs it is still open, so its own length lands in
 // the counters at its end (after a reset too, the reset keeps the gap references).
-remote::FlashSnapshot Remote::debug_flash(uint8_t op, bool confirm) {
+remote::FlashSnapshot Remote::debug_flash(uint8_t op, uint8_t flags) {
     remote::FlashSnapshot s;
     s.op = op;
     if (op == remote::kFlashOpReset) {
         flash::stats_reset();
-    } else if (remote::flash_op_writes(op) && confirm) {
+    } else if (op == remote::kFlashOpIrq) {
+        flash::set_irq_wait(flags);
+    } else if (remote::flash_op_writes(op) && (flags & 1)) {
         if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running()) {
             s.err = static_cast<uint8_t>(fs::BenchErr::Busy);   // a test or a port owner: no flash bench under it
         } else {
@@ -1392,7 +1395,8 @@ remote::FlashSnapshot Remote::debug_flash(uint8_t op, bool confirm) {
             s.bad = b.bad;
         }
     }
-    K2LOG("[RMT] debug flash op=%u err=%u\n", unsigned(op), unsigned(s.err));
+    s.irq_wait = flash::irq_wait();
+    K2LOG("[RMT] debug flash op=%u err=%u irq_wait=%u\n", unsigned(op), unsigned(s.err), unsigned(s.irq_wait));
     return s;
 }
 

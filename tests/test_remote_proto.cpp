@@ -2606,7 +2606,7 @@ static void test_debug_lcd() {
     check_header(r, 0x29, 2, Status::BadLength, 0);
 }
 
-// DebugLcd op 3 [3, op, flags]: the flash stats reset (op 0) and the flash bench (op 2 half-words, op 3 words). The bench writes
+// DebugLcd op 3 [3, op, flags]: the flash stats reset (op 0), the interrupts-during-wait switch (op 1) and the flash bench (op 2 half-words, op 3 words). The bench writes
 // flash, so it needs flags bit0 (NeedConfirm, no backend call, without it); Busy when the bench is refused for a test. 21 bytes:
 // op, err, flash status, sector, irq_wait, prog_us u32, erase_us u32, erase_ms u32, units u16, bad u16.
 static void test_debug_flash() {
@@ -2619,6 +2619,12 @@ static void test_debug_flash() {
     CHECK_EQ(run(f, request(0x29, 2, {3, 2, 0}), r), 1);   // a bench without its confirm
     check_header(r, 0x29, 2, Status::NeedConfirm, 0);
     CHECK_EQ(f.calls, calls);
+    CHECK_EQ(run(f, request(0x29, 7, {3, 1, 3}), r), 1);   // op 1: the interrupts-during-wait switch, bits 0..1, no confirm
+    check_header(r, 0x29, 7, Status::Ok, 21);
+    CHECK_EQ(int(f.flash_op), 1);
+    CHECK_EQ(int(f.flash_flags), 3);
+    CHECK_EQ(run(f, request(0x29, 8, {3, 1, 4}), r), 1);
+    check_header(r, 0x29, 8, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x29, 3, {3, 4, 1}), r), 1);   // an unknown op
     check_header(r, 0x29, 3, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x29, 4, {3, 2, 3}), r), 1);   // an unknown flag bit
@@ -2628,7 +2634,7 @@ static void test_debug_flash() {
     CHECK_EQ(run(f, request(0x29, 5, {3, 2, 1}), r), 1);
     check_header(r, 0x29, 5, Status::Ok, 21);
     CHECK_EQ(int(f.flash_op), 2);
-    CHECK_EQ(f.flash_confirm, true);
+    CHECK_EQ(int(f.flash_flags), 1);
     check_bytes(r, kRspHeader, {2, 0, 0, 5, 1, 0x98, 0x3A, 0, 0, 0xE1, 0xF0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0});
     f.flash_snap.err = 2;   // refused: a test or a stepped write
     CHECK_EQ(run(f, request(0x29, 6, {3, 3, 1}), r), 1);

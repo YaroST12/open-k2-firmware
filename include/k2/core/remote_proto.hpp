@@ -1382,19 +1382,21 @@ struct StageSnapshot {
 };
 inline constexpr size_t kStageSnapshotHead = 10;
 static_assert(kStageSnapshotHead + kStageSlots <= kMaxRspPayload);
-// The flash ops (DebugLcd op 3 [3, op, flags]): reset the store totals of the LcdSnapshot, or run the bench (k2::fs::flash_bench)
+// The flash ops (DebugLcd op 3 [3, op, flags]): reset the store totals of the LcdSnapshot (op 0), set the interrupts-during-wait
+// switch (op 1, flags = k2::flash::kIrqErase | kIrqProgram, RAM only, off at boot), or run the bench (k2::fs::flash_bench)
 // on one blank debug-ring sector: program 256 half-words or 128 words (the word-programming trial), then erase it back. The
 // bench writes flash: flags bit0 is its confirm (NeedConfirm without it); Busy while a test or a port owner runs. Reply
 // [op, err (fs::BenchErr: 0 ok, 1 rings not up, 2 busy, 3 no blank sector, 4 program failed, 5 erase failed), flash status
 // (flash::Status), sector (ring index, 255 none), irq_wait, prog_us u32, erase_us u32, erase_ms u32 (the millisecond clock),
 // units u16, bad u16].
-inline constexpr uint8_t kFlashOpReset = 0, kFlashOpBenchHalf = 2, kFlashOpBenchWord = 3;
+inline constexpr uint8_t kFlashOpReset = 0, kFlashOpIrq = 1, kFlashOpBenchHalf = 2, kFlashOpBenchWord = 3;
 struct FlashSnapshot {
     uint8_t op = 0, err = 0, status = 0, sector = 0xFF, irq_wait = 0;
     uint32_t prog_us = 0, erase_us = 0, erase_ms = 0;
     uint16_t units = 0, bad = 0;
 };
-constexpr bool flash_op_known(uint8_t op) { return op == kFlashOpReset || op == kFlashOpBenchHalf || op == kFlashOpBenchWord; }
+constexpr bool flash_op_known(uint8_t op) { return op <= kFlashOpBenchWord; }
+constexpr bool flash_flags_ok(uint8_t op, uint8_t flags) { return op == kFlashOpIrq ? flags <= 3 : (flags & ~1u) == 0; }
 constexpr bool flash_op_writes(uint8_t op) { return op == kFlashOpBenchHalf || op == kFlashOpBenchWord; }
 struct RippleInfo {
     uint32_t period_ns = 0;
@@ -2728,11 +2730,11 @@ template <Backend B>
         if constexpr (requires { backend.debug_stages(true); }) {
             if (p[0] == 2 && p[1] == 0 && !(p[2] & ~1u)) return reply_ok(f, encode_stages(f.span(), backend.debug_stages((p[2] & 1) != 0)));
         }
-        if constexpr (requires { backend.debug_flash(uint8_t{}, true); }) {
+        if constexpr (requires { backend.debug_flash(uint8_t{}, uint8_t{}); }) {
             if (p[0] == 3) {
-                if (!flash_op_known(p[1]) || (p[2] & ~1u)) return reply_bad_arg(f);
+                if (!flash_op_known(p[1]) || !flash_flags_ok(p[1], p[2])) return reply_bad_arg(f);
                 if (flash_op_writes(p[1]) && !(p[2] & 1)) return reply_status(f, Status::NeedConfirm);
-                const FlashSnapshot s = backend.debug_flash(p[1], (p[2] & 1) != 0);
+                const FlashSnapshot s = backend.debug_flash(p[1], p[2]);
                 if (s.err == 2) return reply_status(f, Status::Busy);
                 return reply_ok(f, encode_flash(f.span(), s));
             }

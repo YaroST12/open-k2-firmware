@@ -1003,6 +1003,7 @@
   "1006": "[CARD] stepped write of owner %u dropped\n",
   "1007": "[PDSPEC] save end %u: %u passes, worst %u us\n",
   "1008": "[RMT] debug flash op=%u err=%u\n",
-  "1009": "[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (ms clock %u)"
+  "1009": "[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (ms clock %u)",
+  "1010": "[RMT] debug flash op=%u err=%u irq_wait=%u\n"
  }
 }

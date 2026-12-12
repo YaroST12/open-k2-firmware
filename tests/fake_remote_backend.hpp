@@ -193,8 +193,8 @@ struct Fake {
     LoopSnapshot debug_loop(uint8_t page, bool reset) { calls++; loop_page = page; loop_reset = reset; return loop_snap; }
     StageSnapshot stage_snap{}; bool stage_reset = false;
     StageSnapshot debug_stages(bool reset) { calls++; stage_reset = reset; return stage_snap; }
-    FlashSnapshot flash_snap{}; uint8_t flash_op = 255; bool flash_confirm = false;
-    FlashSnapshot debug_flash(uint8_t op, bool confirm) { calls++; flash_op = op; flash_confirm = confirm; FlashSnapshot s = flash_snap; s.op = op; return s; }
+    FlashSnapshot flash_snap{}; uint8_t flash_op = 255, flash_flags = 0;
+    FlashSnapshot debug_flash(uint8_t op, uint8_t flags) { calls++; flash_op = op; flash_flags = flags; FlashSnapshot s = flash_snap; s.op = op; return s; }
     Status debug_fake_pdos(uint8_t n) { calls++; fake_n = n; return fake_status; }
     uint8_t msg_sop = 255; uint16_t msg_header = 0; std::array<uint8_t, 28> msg_body{}; size_t msg_len = 0;
     Status msg_status = Status::Ok;

@@ -351,6 +351,12 @@ class Decoders(unittest.TestCase):
         self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 0, 0])))
         kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "bench-word"]))
         self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 3, 0])))
+        kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "irq", "both"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 1, 3])))
+        kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "irq", "erase"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 1, 1])))
+        kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "irq", "off"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 1, 0])))
 
     def test_debug_loop(self):
         # DebugLcd op 1 [1, page, flags]: elapsed u32, pass gap max u16 + 8 buckets, PD service gap max u16 + 8 buckets,

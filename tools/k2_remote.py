@@ -6139,6 +6139,9 @@ def cmd_debug(link, a):
     if a.debug_cmd == "lcd":
         return {"lcd": decode_lcd(link.call(CMD_DEBUG_LCD).payload)}
     if a.debug_cmd == "flash":
+        if a.op == "irq":
+            bits = {"off": 0, "erase": 1, "program": 2, "both": 3}[a.mode or "off"]
+            return {"flash": decode_flash(link.call(CMD_DEBUG_LCD, bytes([3, 1, bits])).payload)}
         op = {"reset": 0, "bench-half": 2, "bench-word": 3}[a.op]
         return {"flash": decode_flash(link.call(CMD_DEBUG_LCD, bytes([3, op, 1 if a.confirm else 0])).payload)}
     if a.debug_cmd == "loop":
@@ -6271,7 +6274,7 @@ def decode_flash(p):
     when SysTick ran through the erase), units u16, bad u16 (words that read back wrong)."""
     _need(p, 21, "flash")
     u32 = lambda i: int.from_bytes(p[i:i + 4], "little")
-    return {"op": {0: "reset", 2: "bench-half", 3: "bench-word"}.get(p[0], p[0]),
+    return {"op": {0: "reset", 1: "irq", 2: "bench-half", 3: "bench-word"}.get(p[0], p[0]),
             "err": FLASH_BENCH_ERRS[p[1]] if p[1] < len(FLASH_BENCH_ERRS) else p[1],
             "flash": FLASH_STATUS[p[2]] if p[2] < len(FLASH_STATUS) else p[2], "sector": p[3], "irq_wait": p[4],
             "prog_us": u32(5), "erase_us": u32(9), "erase_ms": u32(13),
@@ -7592,7 +7595,9 @@ def build_parser():
     sdf = sds.add_parser("flash", help="debug: flash store totals reset, or the flash bench on one blank debug-ring sector "
                                        "(program 256 half-words or 128 32-bit words, then erase it back; timed on the cycle "
                                        "counter and the erase also on the ms clock). Refused during a test")
-    sdf.add_argument("op", choices=["reset", "bench-half", "bench-word"])
+    sdf.add_argument("op", choices=["reset", "irq", "bench-half", "bench-word"])
+    sdf.add_argument("mode", nargs="?", choices=["off", "erase", "program", "both"],
+                     help="irq: interrupts on while a bank-2 erase / program waits (RAM only, off at every boot)")
     sdf.add_argument("--confirm", action="store_true", help="required by the benches: they program and erase flash")
     sdl = sds.add_parser("loop", help="debug: main-loop stall counters (pass gap and PD service gap histograms, the longest "
                                       "pass per page, the longest stage and each stage's passes over 20 ms); read-only "
