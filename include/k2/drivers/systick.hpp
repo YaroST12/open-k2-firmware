@@ -40,6 +40,7 @@ std::uint32_t div();
 
 // Called from SysTick_Handler once per millisecond.
 void tick();
+
 // Milliseconds since init(); wraps after ~49.7 days.
 std::uint32_t millis();
 

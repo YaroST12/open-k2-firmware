@@ -57,6 +57,7 @@ K2_HOT void tick() {
 }
 
 K2_HOT std::uint32_t millis() { return g_st.millis; }
+
 // Standard pattern: VAL and the ms count are read until no tick handler ran in between, and the
 // SysTick pending bit covers a wrap the handler has not counted yet (VAL re-read after seeing it).
 K2_HOT Sample sample() {
