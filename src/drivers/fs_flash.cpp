@@ -191,10 +191,11 @@ Bench flash_bench(bool words) {
     const bool erased = g_bb.erase(addr);
     b.erase_us = (dpdm::cycles() - c0) / per_us;
     b.lost_ms = flash::stats().lost_ms - lost0;
+    b.wait_spins = flash::last_wait_spins();
     if (!erased && b.err == BenchErr::Ok) b.err = BenchErr::Erase;
-    K2LOG("[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (SysTick missed %u ms)", words ? K2_P("words") : K2_P("half"),
+    K2LOG("[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us spins=%u (SysTick missed %u ms)", words ? K2_P("words") : K2_P("half"),
           unsigned(i), unsigned(b.err), unsigned(b.flash), unsigned(b.prog_us), unsigned(b.units), unsigned(b.bad),
-          unsigned(b.erase_us), unsigned(b.lost_ms));
+          unsigned(b.erase_us), unsigned(b.wait_spins), unsigned(b.lost_ms));
     return b;
 }
 

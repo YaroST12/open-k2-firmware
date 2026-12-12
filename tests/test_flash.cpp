@@ -46,6 +46,29 @@ struct FakeFlash {
     }
 };
 
+// A store window for program_units: 16 bytes at 0x080CB000 that only clear bits, every op recorded.
+struct FakeStore {
+    static constexpr uint32_t kBase = 0x080CB000;
+    std::array<uint8_t, 16> mem{};
+    std::vector<std::pair<uint32_t, uint32_t>> halves, words;
+    FakeStore() { mem.fill(0xFF); }
+    flash::Status program(uint32_t a, uint16_t v) {
+        halves.emplace_back(a, v);
+        mem[a - kBase] &= uint8_t(v); mem[a - kBase + 1] &= uint8_t(v >> 8);
+        return flash::Status::Ok;
+    }
+    flash::Status program_word(uint32_t a, uint32_t w) {
+        words.emplace_back(a, w);
+        for (int k = 0; k < 4; k++) mem[a - kBase + k] &= uint8_t(w >> (8 * k));
+        return flash::Status::Ok;
+    }
+    uint32_t read32(uint32_t a) const {
+        uint32_t w = 0;
+        for (int k = 0; k < 4; k++) w |= uint32_t(mem[a - kBase + k]) << (8 * k);
+        return w;
+    }
+};
+
 struct FakeEnv {
     std::string log;
     int flushes = 0, resets = 0, clears = 0, detaches = 0;
@@ -198,6 +221,46 @@ int main() {
         CHECK_EQ(flash::wait_unmasked(b2, flash::kBank2Base - 2, false, 3), false);           // bank 1: the code runs there
         CHECK_EQ(flash::wait_unmasked(b2, flash::kBank2Base, false, 3), true);
         CHECK_EQ(flash::wait_unmasked(b2, flash::kDfuMarkerAddr, false, 3), false);
+    }
+    {   // program units: words where aligned, four bytes left, both halves to program and the word erased; half-words around them
+        FakeStore s;
+        const std::array<uint8_t, 11> d{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+        flash::Units n;
+        CHECK_EQ(static_cast<int>(flash::program_units(s, FakeStore::kBase + 2, d, n)), static_cast<int>(flash::Status::Ok));
+        CHECK_EQ(n.words, 2u);                                     // 0x...04 and 0x...08
+        CHECK_EQ(n.halves, 2u);                                    // the unaligned head, then the odd tail padded with 0xFF
+        CHECK_EQ(s.halves.size(), 2u);
+        CHECK_EQ(s.halves[0].first, FakeStore::kBase + 2);
+        CHECK_EQ(s.halves[0].second, 0x0201u);
+        CHECK_EQ(s.words[0].first, FakeStore::kBase + 4);
+        CHECK_EQ(s.words[0].second, 0x06050403u);
+        CHECK_EQ(s.halves[1].first, FakeStore::kBase + 12);
+        CHECK_EQ(s.halves[1].second, 0xFF0Bu);
+        for (std::size_t i = 0; i < d.size(); i++) CHECK_EQ(s.mem[2 + i], d[i]);
+        CHECK_EQ(s.mem[13], 0xFF);
+    }
+    {   // a word with an 0xFFFF half goes by its other half alone; a word over programmed bits goes by half-words
+        FakeStore s;
+        s.mem[8] = 0x7F;                                           // a bit already cleared in the second word
+        const std::array<uint8_t, 12> d{0xFF, 0xFF, 0x12, 0x34, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08};
+        flash::Units n;
+        CHECK_EQ(static_cast<int>(flash::program_units(s, FakeStore::kBase, d, n)), static_cast<int>(flash::Status::Ok));
+        CHECK_EQ(n.words, 1u);                                     // only the middle word
+        CHECK_EQ(n.halves, 3u);                                    // 0x3412, then the two halves of the last word
+        CHECK_EQ(s.halves[0].first, FakeStore::kBase + 2);
+        CHECK_EQ(s.words[0].first, FakeStore::kBase + 4);
+        CHECK_EQ(s.halves[1].first, FakeStore::kBase + 8);
+        CHECK_EQ(s.halves[2].first, FakeStore::kBase + 10);
+    }
+    {   // a controller error stops at that unit
+        struct Failing : FakeStore {
+            flash::Status program_word(uint32_t, uint32_t) { return flash::Status::ProgramError; }
+        } s;
+        const std::array<uint8_t, 8> d{1, 2, 3, 4, 5, 6, 7, 8};
+        flash::Units n;
+        CHECK_EQ(static_cast<int>(flash::program_units(s, FakeStore::kBase, d, n)), static_cast<int>(flash::Status::ProgramError));
+        CHECK_EQ(n.words + n.halves, 0u);
+        CHECK_EQ(s.halves.size(), 0u);
     }
     {   // the flash bench works on the debug ring's sectors only: never the littlefs volume, never the kept page
         CHECK_EQ(flash::bench_sector(flash::kFsEnd - flash::kSectorSize), false);   // the last littlefs block

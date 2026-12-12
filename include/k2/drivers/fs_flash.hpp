@@ -46,6 +46,7 @@ struct Bench {
     std::uint32_t prog_us = 0;                 // the 512 bytes of programs
     std::uint32_t erase_us = 0, lost_ms = 0;   // the erase on the cycle counter; the ms SysTick missed in it
     std::uint16_t units = 0, bad = 0;          // units programmed; words that read back wrong (word trial)
+    std::uint32_t wait_spins = 0;              // the erase's busy-wait iterations (flash::last_wait_spins)
 };
 Bench flash_bench(bool words);
 
