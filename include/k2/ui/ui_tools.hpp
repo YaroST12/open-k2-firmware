@@ -21,7 +21,7 @@ struct Readiness {
 };
 
 constexpr int kToolSlots = 15;       // the per-tool tables: Loop probe, PD Stress and PD Spec are the last three slots (each built in by its flag)
-constexpr int kToolCount = K2_PDSPEC ? 15 : K2_PDSTRESS ? 14 : K2_LOOPPROBE ? 13 : K2_TWIN ? 12 : 11;   // slots up to the last one built: FC trigger, PD trigger, Spoof, (retired Cable R), Charger ID, Cable read, Device ID, Black Box, PD diagnosis, Report cards, Diag, Device twins, Loop probe, PD Stress, PD Spec (tool_menu maps to Menu)
+constexpr int kToolCount = K2_PDSPEC ? 15 : K2_PDSTRESS ? 14 : K2_LOOPPROBE ? 13 : K2_TWIN ? 12 : 11;   // slots up to the last one built: FC trigger, PD trigger, Spoof, (retired Cable R), Charger ID, Cable read, Device ID, (retired Black Box), PD diagnosis, Report cards, Diag, Device twins, Loop probe, PD Stress, PD Spec (tool_menu maps to Menu)
 constexpr int kToolSpoof = 2;        // the Spoof row opens Cable read's Spoof list, not a menu of its own
 constexpr int kToolChargerId = 4;    // Charger ID, Cable read, Device ID: the Connection page on one tab each (Tab order)
 constexpr int kToolRetiredCableR = 3;   // the passive cable resistance meter, retired in 1.4: the slot stays, never built

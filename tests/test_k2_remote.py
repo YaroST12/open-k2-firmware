@@ -1034,6 +1034,23 @@ class CableRCommands(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 kr.blackbox_file_load(old)
 
+    def test_blackbox_file_decodes_like_the_raw_dump(self):
+        # a real capture (the bbdiag fixture) through the file decodes event for event like the raw records
+        import json, tempfile
+        import pd_trace
+        raw = (ROOT / "tests" / "fixtures" / "bbdiag" / "fh22_request_5a.raw").read_bytes()[:2048]
+        n = 0
+        while n < len(raw) and raw[n] >= 6 and n + raw[n] <= len(raw):
+            n += raw[n]
+        rec = raw[:n]
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "cap.json")
+            Path(f).write_text(json.dumps(kr.blackbox_file("capture", rec, slot=0, trigger="contract")))
+            a, _, _ = pd_trace.decode_buffer(rec)
+            b, _, _ = pd_trace.decode_buffer(pd_trace.load_records(f))
+            self.assertGreater(len(a), 10)
+            self.assertEqual(json.dumps(a), json.dumps(b))
+
     def test_blackbox_previous_boot_and_noinit(self):
         # RAM-only firmware: per-slot flags (bit0 previous boot) and the boot's RetainInfo after the 25-byte list.
         p = (struct.pack("<I", 10000) + struct.pack("<BHI", 7, 1536, 0) + bytes(7) + struct.pack("<BHI", 1, 16, 5)

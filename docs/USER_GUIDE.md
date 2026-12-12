@@ -142,7 +142,7 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 
 - [Controls in detail](#controls-in-detail)
 - [The ring pages](#the-ring-pages): [Home](#home), [Graphs](#graphs), [Numbers](#numbers), [Lines](#lines), [Ripple](#ripple), [Link](#link), [Tools](#tools), [Charger test](#charger-test), [Settings](#settings)
-- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Link slices in detail](#link-slices-in-detail), [Saved cables](#saved-cables), [Black Box](#black-box), [Charger library](#charger-library), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
+- [Tools reference](#tools-reference): [FC Trigger](#fc-trigger), [PD Trigger](#pd-trigger), [PD Limit](#pd-limit), [Spoof](#spoof), [Link slices in detail](#link-slices-in-detail), [Saved cables](#saved-cables), [Black Box](#black-box) (web and tools only), [Charger library](#charger-library), [Device twins](#device-twins), [Compat](#compat), [PD Stress](#pd-stress), [PD Spec](#pd-spec), [Diag](#diag)
 - [Battery recorder](#battery-recorder)
 - [Share (QR)](#share-qr)
 - [Settings](#settings-reference): [USB Link](#usb-link), [Autorotate](#autorotate), [Other settings](#other-settings)
@@ -272,7 +272,6 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 | Battery | [Battery recorder](#battery-recorder) |
 | Spoof | [Spoof](#spoof) |
 | Charger library | [Charger library](#charger-library) |
-| Black Box | [Black Box](#black-box) |
 | Sink library | [Device twins](#device-twins) |
 | PD Stress, Loop probe | only in builds made with `K2_PDSTRESS=1` / `K2_LOOPPROBE=1` (in PD / Other respectively) |
 
@@ -459,7 +458,7 @@ The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Typ
 
 ### Black Box
 
-A passive recorder of the PD conversation, always running. Trigger events freeze the recent window into a capture, one of three kept in RAM (the oldest replaced). A reboot (OK + BACK, the remote reboot, a crash) keeps them, shown with "old" for the age, and adds a **Reboot** capture with the last messages before it; a power-off loses them. Triggers: Contract (a new contract), Hard reset, VBUS dip, Detach, D+/D- edges, "6 A refused", Reboot.
+A passive recorder of the PD conversation, always running. Trigger events freeze the recent window into a capture, one of three kept in RAM (the oldest replaced). A reboot (OK + BACK, the remote reboot, a crash) keeps them (the web marks them "previous boot") and adds a **Reboot** capture with the last messages before it; a power-off loses them. Triggers: Contract (a new contract), Hard reset, VBUS dip, Detach, D+/D- edges, "6 A refused", Reboot.
 
 The K2 has no Black Box page (removed 2026-12-12). Read it on the web dashboard, **Log > Black Box captures**, or with the tools:
 
