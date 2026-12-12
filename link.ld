@@ -315,7 +315,7 @@ SECTIONS
   PROVIDE ( end = _ebss );
   PROVIDE ( _end = _ebss );
 
-  _msp_size = 1696;
+  _msp_size = 1664;
   _psp_top = _estack - _msp_size;
 
   .stack_guard (NOLOAD) : ALIGN(128)
