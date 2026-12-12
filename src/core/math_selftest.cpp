@@ -26,6 +26,7 @@
 #include "k2/core/lz.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/core/version.hpp"
+#include "k2/core/zw_test.hpp"
 #include "k2/drivers/adc_calc.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/power_calc.hpp"
@@ -1647,6 +1648,7 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
 
     // fw= is how tools/gate.py (perf step) and the bench scripts know which image produced the numbers; hot= says whether
     // the zero-wait placement (K2_HOT_BLOCK) was built in.
+    zwtest::run(write, ctx);   // K2_ZWTEST=1 study builds only
     emit(fmt::format(line, "math selftest (arch=%s opt=%s math_errno=%s hot=%d fw=%s):\r\n", kArch, kOpt, kErrno,
                      int(K2_HOT_BLOCK), kFw));
 #if defined(__arm__) && !defined(__unix__)
