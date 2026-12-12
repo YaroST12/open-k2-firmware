@@ -2585,16 +2585,61 @@ static void test_debug_lcd() {
     f.lcd_snap.paint_px = 0x0A0B0C0D; f.lcd_snap.paint_ms = 1500; f.lcd_snap.fs_ms = 42;
     CHECK_EQ(run(f, request(0x29, 1, {}), r), 1);
     // Behind the paint totals: the SPI3 divider (4 by default), then the run's worst blocked-paint window as u16 ms (0 = none).
-    check_header(r, 0x29, 1, Status::Ok, 24);
+    check_header(r, 0x29, 1, Status::Ok, 54);
     check_bytes(r, kRspHeader, {3, 0x04, 0x03, 0x02, 0x01, 7, 0, 0, 0,
                                 0x0D, 0x0C, 0x0B, 0x0A, 0xDC, 0x05, 0, 0, 42, 0, 0, 0, 4, 0, 0});
+    // Behind them the flash store totals (k2::flash::stats): erases, erase ms, slowest erase us, half-words, program ms, slowest
+    // program call us (u32 each), then the interrupts-during-wait switch, the store register set and the ms SysTick missed.
+    f.lcd_snap.erases = 3; f.lcd_snap.erase_ms = 180; f.lcd_snap.erase_max_us = 0x010203; f.lcd_snap.prog_hw = 700;
+    f.lcd_snap.prog_ms = 21; f.lcd_snap.prog_max_us = 9000; f.lcd_snap.irq_wait = 3; f.lcd_snap.bank = 2;
+    f.lcd_snap.lost_ms = 0x0102;
+    CHECK_EQ(run(f, request(0x29, 4, {}), r), 1);
+    check_header(r, 0x29, 4, Status::Ok, 54);
+    check_bytes(r, kRspHeader + 24, {3, 0, 0, 0, 180, 0, 0, 0, 0x03, 0x02, 0x01, 0, 0xBC, 0x02, 0, 0, 21, 0, 0, 0,
+                                     0x28, 0x23, 0, 0, 3, 2, 0x02, 0x01, 0, 0});
+    f.lcd_snap = {};
     f.lcd_snap.spi_div = 8;
     f.lcd_snap.blocked_ms = 3100;
     CHECK_EQ(run(f, request(0x29, 3, {}), r), 1);
-    check_header(r, 0x29, 3, Status::Ok, 24);
+    check_header(r, 0x29, 3, Status::Ok, 54);
     check_bytes(r, kRspHeader + 21, {8, 0x1C, 0x0C});
     CHECK_EQ(run(f, request(0x29, 2, {1}), r), 1);
     check_header(r, 0x29, 2, Status::BadLength, 0);
+}
+
+// DebugLcd op 3 [3, op, flags]: the flash stats reset (op 0), the interrupts-during-wait switch (op 1) and the flash bench (op 2 half-words, op 3 words). The bench writes
+// flash, so it needs flags bit0 (NeedConfirm, no backend call, without it); Busy when the bench is refused for a test. 21 bytes:
+// op, err, flash status, sector, irq_wait, prog_us u32, erase_us u32, lost_ms u32, units u16, bad u16.
+static void test_debug_flash() {
+    Fake f; Frame r;
+    CHECK_EQ(run(f, request(0x29, 1, {3, 0, 0}), r), 1);
+    check_header(r, 0x29, 1, Status::Ok, 21);
+    CHECK_EQ(int(f.flash_op), 0);
+    f.flash_op = 255;
+    const int calls = f.calls;
+    CHECK_EQ(run(f, request(0x29, 2, {3, 2, 0}), r), 1);   // a bench without its confirm
+    check_header(r, 0x29, 2, Status::NeedConfirm, 0);
+    CHECK_EQ(f.calls, calls);
+    CHECK_EQ(run(f, request(0x29, 7, {3, 1, 3}), r), 1);   // op 1: the interrupts-during-wait switch, bits 0..1, no confirm
+    check_header(r, 0x29, 7, Status::Ok, 21);
+    CHECK_EQ(int(f.flash_op), 1);
+    CHECK_EQ(int(f.flash_flags), 3);
+    CHECK_EQ(run(f, request(0x29, 8, {3, 1, 4}), r), 1);
+    check_header(r, 0x29, 8, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x29, 3, {3, 4, 1}), r), 1);   // an unknown op
+    check_header(r, 0x29, 3, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x29, 4, {3, 2, 3}), r), 1);   // an unknown flag bit
+    check_header(r, 0x29, 4, Status::BadArg, 0);
+    f.flash_snap.sector = 5; f.flash_snap.prog_us = 15000; f.flash_snap.erase_us = 0x0000F0E1; f.flash_snap.lost_ms = 1;
+    f.flash_snap.units = 256; f.flash_snap.irq_wait = 1;
+    CHECK_EQ(run(f, request(0x29, 5, {3, 2, 1}), r), 1);
+    check_header(r, 0x29, 5, Status::Ok, 21);
+    CHECK_EQ(int(f.flash_op), 2);
+    CHECK_EQ(int(f.flash_flags), 1);
+    check_bytes(r, kRspHeader, {2, 0, 0, 5, 1, 0x98, 0x3A, 0, 0, 0xE1, 0xF0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0});
+    f.flash_snap.err = 2;   // refused: a test or a stepped write
+    CHECK_EQ(run(f, request(0x29, 6, {3, 3, 1}), r), 1);
+    check_header(r, 0x29, 6, Status::Busy, 0);
 }
 
 // DebugLcd op 1 [1, page, flags]: the main-loop stall counters (k2/core/loop_stats.hpp) instead of the DMA state. 58 bytes:
@@ -2624,7 +2669,7 @@ static void test_debug_loop() {
     CHECK_EQ(f.loop_page, 20u);
     CHECK_EQ(f.loop_reset, true);
     const unsigned calls = f.calls;
-    CHECK_EQ(run(f, request(0x29, 7, {3, 0, 0}), r), 1);   // no other op
+    CHECK_EQ(run(f, request(0x29, 7, {4, 0, 0}), r), 1);   // no other op (3 is the flash op, test_debug_flash)
     check_header(r, 0x29, 7, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x29, 7, {2, 1, 0}), r), 1);   // the stage read has no page
     check_header(r, 0x29, 7, Status::BadArg, 0);
@@ -4498,6 +4543,7 @@ int main() {
     test_debug_lcd();
     test_debug_loop();
     test_debug_stages();
+    test_debug_flash();
     test_debug_cc_probe();
     test_debug_eeprom();
     test_debug_eeprom_cal_clear();

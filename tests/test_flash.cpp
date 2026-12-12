@@ -188,5 +188,25 @@ int main() {
         CHECK_EQ(e.detaches, 0);
         CHECK_EQ(e.log.find("readback") != std::string::npos, 1);
     }
+    {   // interrupts during the wait: only the bank-2 register set, only a bank-2 address, only with the op's bit on
+        constexpr std::uint32_t b2 = flash::kCtrlBase + 0x40, b1 = flash::kCtrlBase;
+        CHECK_EQ(flash::wait_unmasked(b2, flash::kFsBase, true, flash::kIrqErase), true);
+        CHECK_EQ(flash::wait_unmasked(b2, flash::kFsBase, false, flash::kIrqErase), false);   // a program with only the erase bit
+        CHECK_EQ(flash::wait_unmasked(b2, flash::kFsBase, false, flash::kIrqProgram), true);
+        CHECK_EQ(flash::wait_unmasked(b2, flash::kFsBase, true, 0), false);                   // off at boot
+        CHECK_EQ(flash::wait_unmasked(b1, flash::kFsBase, true, 3), false);                   // a bank-2 address through bank 1's registers
+        CHECK_EQ(flash::wait_unmasked(b2, flash::kBank2Base - 2, false, 3), false);           // bank 1: the code runs there
+        CHECK_EQ(flash::wait_unmasked(b2, flash::kBank2Base, false, 3), true);
+        CHECK_EQ(flash::wait_unmasked(b2, flash::kDfuMarkerAddr, false, 3), false);
+    }
+    {   // the flash bench works on the debug ring's sectors only: never the littlefs volume, never the kept page
+        CHECK_EQ(flash::bench_sector(flash::kFsEnd - flash::kSectorSize), false);   // the last littlefs block
+        CHECK_EQ(flash::bench_sector(0x080F7800), true);                             // the debug ring's first sector
+        CHECK_EQ(flash::bench_sector(0x080FF000), true);                             // its last
+        CHECK_EQ(flash::bench_sector(0x080FF800), false);                            // the kept page
+        CHECK_EQ(flash::bench_sector(0x080F7802), false);                            // not a sector start
+        CHECK_EQ(flash::bench_sector(flash::kFsBase), false);
+        CHECK_EQ(flash::bench_sector(0x08004000), false);
+    }
     return test_report("test_flash");
 }

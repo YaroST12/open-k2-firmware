@@ -1,0 +1,159 @@
+diff --git a/include/k2/core/fs.hpp b/include/k2/core/fs.hpp
+index 5fd4df8f..a9293aea 100644
+--- a/include/k2/core/fs.hpp
++++ b/include/k2/core/fs.hpp
+@@ -25,7 +25,10 @@ extern "C" {
+ namespace k2::fs {
+ 
+ inline constexpr std::uint32_t kBlockSize = 2048;   // one flash page
+-inline constexpr std::uint32_t kCache = 256;        // read, program and file cache
++#ifndef K2_EXP_CACHE
++#define K2_EXP_CACHE 256
++#endif
++inline constexpr std::uint32_t kCache = K2_EXP_CACHE;        // read, program and file cache
+ inline constexpr std::uint32_t kLookahead = 16;     // allocator bitmap: 128 blocks
+ // Inline file limit: a file of at most kInlineMax bytes lives inside its directory's metadata pair and takes no data block;
+ // one byte more costs a whole kBlockSize block. littlefs caps it at the cache size and at an eighth of a block; the Fs
+diff --git a/src/core/fs.cpp b/src/core/fs.cpp
+index 4d7a09be..378446b1 100644
+--- a/src/core/fs.cpp
++++ b/src/core/fs.cpp
+@@ -96,6 +96,12 @@ Fs::Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks)
+     cfg_.block_size = kBlockSize;
+     cfg_.block_count = blocks_;
+     cfg_.block_cycles = 500;       // wear levelling: relocate a metadata pair after 500 erases
++#ifdef K2_EXP_MDMAX
++    cfg_.metadata_max = K2_EXP_MDMAX;
++#endif
++#ifdef K2_EXP_BC
++    cfg_.block_cycles = K2_EXP_BC;
++#endif
+     cfg_.cache_size = kCache;
+     cfg_.lookahead_size = kLookahead;
+     cfg_.inline_max = kInlineMax;
+diff --git a/tests/exp_mountcompat.cpp b/tests/exp_mountcompat.cpp
+new file mode 100644
+index 00000000..65802b45
+--- /dev/null
++++ b/tests/exp_mountcompat.cpp
+@@ -0,0 +1,25 @@
++
++#include "ramdisk.hpp"
++#include <cstdio>
++#include <cstring>
++#include <string>
++using namespace k2;
++int main(int argc, char** argv) {
++    k2test::RamDisk d(89);
++    fs::Fs f(d, 89);
++    const char* img = argv[2];
++    if (argv[1][0] == 'w') {
++        bool fm; if (f.mount_or_format(fm) != fs::Err::Ok) return 2;
++        f.mkdir("/rc");
++        for (int i = 0; i < 20; ++i) { std::string s(100 + i * 97, char('a' + i)); char p[32]; std::snprintf(p, sizeof p, "/rc/%d", i);
++            if (f.write_file(p, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(s.data()), s.size())) != fs::Err::Ok) return 3; }
++        FILE* o = std::fopen(img, "wb"); std::fwrite(d.image().data(), 1, d.image().size(), o); std::fclose(o); return 0;
++    }
++    FILE* in = std::fopen(img, "rb"); if (std::fread(d.image().data(), 1, d.image().size(), in) != d.image().size()) return 4; std::fclose(in);
++    if (f.mount() != fs::Err::Ok) { std::puts("mount FAIL"); return 5; }
++    static std::uint8_t buf[4096];
++    for (int i = 0; i < 20; ++i) { std::string s(100 + i * 97, char('a' + i)); char p[32]; std::snprintf(p, sizeof p, "/rc/%d", i); std::size_t n = 0;
++        if (f.read_file(p, buf, n) != fs::Err::Ok || n != s.size() || std::memcmp(buf, s.data(), n) != 0) { std::printf("read FAIL %d\n", i); return 6; }
++        std::string t(50 + i, char('A' + i)); if (f.write_file(p, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(t.data()), t.size())) != fs::Err::Ok) { std::printf("write FAIL %d\n", i); return 7; } }
++    std::puts("mount+read+rewrite OK"); return 0;
++}
+\ No newline at end of file
+diff --git a/tests/ramdisk.hpp b/tests/ramdisk.hpp
+index 2b746446..7c6b5fd8 100644
+--- a/tests/ramdisk.hpp
++++ b/tests/ramdisk.hpp
+@@ -41,6 +41,7 @@ public:
+     int erase(std::uint32_t b) override {
+         if (b >= blocks_) return k2::fs::kIoFail;
+         ++erases;
++        { bool blank = true; for (std::uint32_t i = 0; i < k2::fs::kBlockSize; ++i) if (mem_[std::size_t(b) * k2::fs::kBlockSize + i] != 0xFF) { blank = false; break; } if (blank) ++blank_erases; }
+         if (dead_) return k2::fs::kIoFail;
+         std::uint32_t take = k2::fs::kBlockSize;
+         if (cut_ == 0) { dead_ = true; take = k2::fs::kBlockSize / 2; }
+@@ -54,7 +55,7 @@ public:
+     bool dead() const { return dead_; }
+     // Operations since the last call (programs + erases): how many cut points a sweep must cover.
+     int ops_done() const { return int(progs + erases); }
+-    void reset_counters() { progs = erases = halfwords = read_bytes = 0; }
++    void reset_counters() { progs = erases = halfwords = read_bytes = blank_erases = 0; }
+     // What the operations since the last reset hold the main loop for on the device, in ms: about 0.2 ms per programmed
+     // half-word (interrupts off per half-word, the loop starved for the whole call) and about 35 ms per sector erase
+     // (measured 2026-11-08 on the K2: a 57-row begin of 7.5k half-words and 9 erases took 1.47 to 2.18 s).
+@@ -62,7 +63,7 @@ public:
+     std::vector<std::uint8_t>& image() { return mem_; }
+     std::uint32_t blocks() const { return blocks_; }
+ 
+-    std::uint64_t progs = 0, erases = 0, halfwords = 0;
++    std::uint64_t progs = 0, erases = 0, halfwords = 0, blank_erases = 0;
+     std::uint64_t read_bytes = 0;   // bytes littlefs read: the cost proxy of a volume walk (used_blocks reads every metadata block)
+ 
+ private:
+diff --git a/tests/test_packstore.cpp b/tests/test_packstore.cpp
+index 287460d9..78df079c 100644
+--- a/tests/test_packstore.cpp
++++ b/tests/test_packstore.cpp
+@@ -7,6 +7,7 @@
+ #include <array>
+ #include <cstdio>
+ #include <cstdlib>
++#include <string>
+ #include <cstring>
+ #include <map>
+ #include <vector>
+@@ -22,7 +23,7 @@ namespace ps = k2::packstore;
+ 
+ namespace {
+ 
+-constexpr std::uint32_t kBlocks = 129;
++const std::uint32_t kBlocks = std::getenv("BLOCKS") ? std::uint32_t(std::atoi(std::getenv("BLOCKS"))) : 129;
+ 
+ std::vector<std::uint8_t> rec(std::uint16_t key, unsigned ver, std::size_t len) {
+     std::vector<std::uint8_t> v(len);
+@@ -474,6 +475,7 @@ void test_get_remembers_the_file() {
+ 
+ // ---- stepped mode: a write over several calls, one flash step each (fs::Fs::flight) ---------------------------------------------
+ 
++struct ExpTot { std::uint64_t erases = 0, blank = 0, hw = 0, rd = 0, idle = 0, calls = 0; double worst_skip = 0; } g_exp;
+ struct Steps {
+     int calls = 0;
+     double worst = 0;        // the RAM disk cost model of the slowest call
+@@ -486,6 +488,8 @@ struct Steps {
+ template <class Op>
+ Steps drive(Vol& v, ps::Store& s, Op op) {
+     Steps r;
++    static int seq = 0; const int every = std::getenv("SCRUB_EVERY") ? std::atoi(std::getenv("SCRUB_EVERY")) : 1;
++    if (std::getenv("PREERASE") && seq++ % every == 0) { std::uint32_t e = 0; const auto se = v.f.scrub_free_blocks(e); g_exp.idle += e; if (se != fs::Err::Ok && std::getenv("EXPV")) std::printf("scrub err %d\n", int(se)); }
+     s.stepped(true);
+     for (int guard = 0; guard < 400; ++guard) {
+         v.work.fill(std::uint8_t(0xA5 + guard));
+@@ -493,6 +497,8 @@ Steps drive(Vol& v, ps::Store& s, Op op) {
+         const bool data = v.f.flight_phase() == fs::Fs::Flight::Data;
+         r.last = op(s, std::span<std::uint8_t>(v.work));
+         ++r.calls;
++        g_exp.erases += v.disk.erases; g_exp.blank += v.disk.blank_erases; g_exp.hw += v.disk.halfwords; g_exp.rd += v.disk.read_bytes; ++g_exp.calls;
++        g_exp.worst_skip = std::max(g_exp.worst_skip, v.disk.cost_ms() - 35.0 * double(v.disk.blank_erases));
+         r.worst = std::max(r.worst, v.disk.cost_ms());
+         if (data) r.worst_data = std::max(r.worst_data, v.disk.cost_ms());
+         else if (v.disk.cost_ms() > 50.0) { ++r.compactions; CHECK_EQ(unsigned(v.disk.erases), 1u); }
+@@ -507,6 +513,8 @@ Steps drive(Vol& v, ps::Store& s, Op op) {
+ 
+ void test_stepped_matches_sync() {
+     Vol a, b;   // a: stepped, b: the same operations whole
++    if (std::getenv("AGE")) { std::string junk(std::size_t(std::atoi(std::getenv("AGE"))) * 2048, char(0x5A)); a.f.write_file("/junk", std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(junk.data()), junk.size())); a.f.remove("/junk"); }
++    if (std::getenv("FILL")) { std::string fill(std::size_t(std::atoi(std::getenv("FILL"))) * 2048, char(0x33)); CHECK_EQ(int(a.f.write_file("/fill", std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(fill.data()), fill.size()))), 0); }
+     ps::Store sa(a.f, "/db", "db"), sb(b.f, "/db", "db");
+     double worst = 0, worst_data = 0;
+     int most = 0, calls = 0, compactions = 0;
+@@ -541,6 +549,7 @@ void test_stepped_matches_sync() {
+     both("merge on full", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(500, rec(500, 0, 1000), w); });
+     std::printf("  stepped saves: worst data call %.1f ms, worst call %.1f ms (a metadata compaction: %d of %d calls), most calls a save %d\n",
+                 worst_data, worst, compactions, calls, most);
++    std::printf("  EXP calls=%llu erases=%llu blank=%llu idle_erases=%llu halfwords=%llu read=%llu worst_if_blank_skipped=%.1f compactions=%d\n", (unsigned long long)g_exp.calls, (unsigned long long)g_exp.erases, (unsigned long long)g_exp.blank, (unsigned long long)g_exp.idle, (unsigned long long)g_exp.hw, (unsigned long long)g_exp.rd, g_exp.worst_skip, compactions);
+     CHECK_EQ(worst_data <= 40.0, true);   // one erase (35 ms) or one 256 B window (25.6 ms)
+ }
+ 

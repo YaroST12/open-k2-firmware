@@ -173,6 +173,9 @@ SECTIONS
     *libc.a:libc_a-strlen.o(.text .text.*)
     *(.text.strcmp .text.strcmp.* .text.memcmp .text.memcmp.*)
     *(.rodata.hot .rodata.hot.*)
+    /* Constants an interrupt handler reads: kept off bank 2, so a bank-2 erase or program with interrupts on
+       (k2::flash::set_irq_wait) never stalls or faults a handler on them (USB class table, the load's cut-off pin). */
+    *(.rodata._usbd_driver .rodata._ZN2k24pins8load_pwmE)
     /* K2_HOT_BLOCK_END */
     . = ALIGN(4);
     __hot_end = .;
@@ -312,7 +315,7 @@ SECTIONS
   PROVIDE ( end = _ebss );
   PROVIDE ( _end = _ebss );
 
-  _msp_size = 1696;
+  _msp_size = 1664;
   _psp_top = _estack - _msp_size;
 
   .stack_guard (NOLOAD) : ALIGN(128)

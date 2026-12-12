@@ -27,13 +27,23 @@
 
 namespace k2::ringlog {
 
-// CRC-16/CCITT-FALSE step (init 0xFFFF by the caller), the CRC of every record on the volume.
-constexpr std::uint16_t crc16(std::uint16_t crc, std::span<const std::uint8_t> d) {
-    for (std::uint8_t b : d) {
-        crc ^= std::uint16_t(b) << 8;
-        for (int i = 0; i < 8; i++) crc = std::uint16_t(crc & 0x8000 ? crc << 1 ^ 0x1021 : crc << 1);
-    }
+// CRC-16/CCITT-FALSE step (init 0xFFFF by the caller), the CRC of every record on the volume. At compile time bit by bit;
+// at run time a nibble table in the zero-wait block (crc16_run): the fs check and the store reads pass every byte through it.
+constexpr std::uint16_t crc16_bits(std::uint16_t crc, std::uint8_t b, int bits) {
+    crc ^= std::uint16_t(b) << 8;
+    for (int i = 0; i < bits; i++) crc = std::uint16_t(crc & 0x8000 ? crc << 1 ^ 0x1021 : crc << 1);
     return crc;
+}
+
+std::uint16_t crc16_run(std::uint16_t crc, const std::uint8_t* p, std::size_t n);   // src/core/ringlog.cpp, K2_HOT
+
+constexpr std::uint16_t crc16(std::uint16_t crc, std::span<const std::uint8_t> d) {
+    if consteval {
+        for (std::uint8_t b : d) crc = crc16_bits(crc, b, 8);
+        return crc;
+    } else {
+        return crc16_run(crc, d.data(), d.size());
+    }
 }
 
 // CRC of a 16-bit-word record, low byte first, skipping the magic and CRC words (boottrace, session).

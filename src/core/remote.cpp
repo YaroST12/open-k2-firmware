@@ -1358,12 +1358,50 @@ remote::LcdSnapshot Remote::debug_lcd() {
     s.fs_ms = t.fs_ms;
     s.spi_div = static_cast<uint8_t>(lcd::spi_div());
     s.blocked_ms = static_cast<uint16_t>(std::min<uint32_t>(gap::blocked.run_peak(systick::millis()), 0xFFFFu));
+    const flash::Stats fl = flash::stats();
+    s.erases = fl.erases;
+    s.erase_ms = fl.erase_ms;
+    s.erase_max_us = fl.erase_max_us;
+    s.prog_hw = fl.prog_hw;
+    s.prog_ms = fl.prog_ms;
+    s.prog_max_us = fl.prog_max_us;
+    s.lost_ms = fl.lost_ms;
+    s.bank = flash::store_bank();
+    s.irq_wait = flash::irq_wait();
     K2LOG("[RMT] debug lcd flags=%u transfers=%u stalls=%u\n", s.flags, unsigned(s.transfers), unsigned(s.stalls));
     return s;
 }
 
 // The read happens inside a remote poll, between two passes: the pass that runs it is still open, so its own length lands in
 // the counters at its end (after a reset too, the reset keeps the gap references).
+remote::FlashSnapshot Remote::debug_flash(uint8_t op, uint8_t flags) {
+    remote::FlashSnapshot s;
+    s.op = op;
+    if (op == remote::kFlashOpReset) {
+        flash::stats_reset();
+    } else if (op == remote::kFlashOpIrq) {
+        flash::set_irq_wait(flags);
+    } else if (remote::flash_op_writes(op) && (flags & 1)) {
+        if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
+            fctrig::ufcs_probe_running() || dpsniff::armed() || dpsniff::streaming()) {
+            s.err = static_cast<uint8_t>(fs::BenchErr::Busy);   // a test, a port owner or a sniff: no flash bench under it
+        } else {
+            const fs::Bench b = fs::flash_bench(op == remote::kFlashOpBenchWord);
+            s.err = static_cast<uint8_t>(b.err);
+            s.status = static_cast<uint8_t>(b.flash);
+            s.sector = b.sector;
+            s.prog_us = b.prog_us;
+            s.erase_us = b.erase_us;
+            s.lost_ms = b.lost_ms;
+            s.units = b.units;
+            s.bad = b.bad;
+        }
+    }
+    s.irq_wait = flash::irq_wait();
+    K2LOG("[RMT] debug flash op=%u err=%u irq_wait=%u\n", unsigned(op), unsigned(s.err), unsigned(s.irq_wait));
+    return s;
+}
+
 remote::LoopSnapshot Remote::debug_loop(uint8_t page, bool reset) {
     static_assert(remote::kLoopBuckets == loopstat::kBuckets);
     loopstat::Stats& st = loopstat::stats;

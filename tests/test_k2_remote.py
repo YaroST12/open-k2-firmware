@@ -322,6 +322,48 @@ class Decoders(unittest.TestCase):
         self.assertEqual(r["blocked_ms"], 3100)
         self.assertEqual(kr.decode_lcd(full + bytes([8, 0, 0]))["blocked_ms"], 0)
         self.assertIn("blocked_ms=3100", kr.render("debug", {"lcd": r}))
+        # Newer firmware appends the flash store totals (cycle counter), then the interrupts-during-wait switch and the bank.
+        self.assertNotIn("erases", r)
+        tail = b"".join(v.to_bytes(4, "little") for v in (3, 180, 66051, 700, 21, 9000))
+        f = kr.decode_lcd(full + bytes([4, 0, 0]) + tail)
+        self.assertEqual((f["erases"], f["erase_ms"], f["erase_max_us"]), (3, 180, 66051))
+        self.assertEqual((f["prog_hw"], f["prog_ms"], f["prog_max_us"]), (700, 21, 9000))
+        self.assertNotIn("bank", f)
+        f = kr.decode_lcd(full + bytes([4, 0, 0]) + tail + bytes([3, 2]))
+        self.assertEqual((f["irq_wait"], f["bank"]), (3, 2))
+        self.assertNotIn("lost_ms", f)
+        f = kr.decode_lcd(full + bytes([4, 0, 0]) + tail + bytes([3, 2]) + (59).to_bytes(4, "little"))
+        self.assertEqual(f["lost_ms"], 59)
+        self.assertIn("erase_max_us=66051", kr.render("debug", {"lcd": f}))
+
+    def test_debug_flash(self):
+        sent = []
+
+        class Link:
+            def call(self, cmd, payload=b""):
+                sent.append((cmd, payload))
+                return types.SimpleNamespace(payload=bytes([2, 0, 0, 5, 1]) + (15000).to_bytes(4, "little")
+                                             + (61234).to_bytes(4, "little") + (61).to_bytes(4, "little")
+                                             + (256).to_bytes(2, "little") + (0).to_bytes(2, "little"))
+        r = kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "bench-half", "--confirm"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 2, 1])))
+        f = r["flash"]
+        self.assertEqual((f["op"], f["err"], f["flash"], f["sector"], f["irq_wait"]), ("bench-half", "ok", "ok", 5, 1))
+        self.assertEqual((f["prog_us"], f["erase_us"], f["lost_ms"], f["units"], f["bad"]), (15000, 61234, 61, 256, 0))
+        self.assertIn("erase_us=61234", kr.render("debug", r))
+        kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "reset"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 0, 0])))
+        kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "bench-word"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 3, 0])))
+        kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "irq", "both"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 1, 3])))
+        kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "irq", "erase"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 1, 1])))
+        kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "irq", "off"]))
+        self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 1, 0])))
+        # Refusals say why: no confirm, or a test / stepped write running.
+        self.assertIn("add --confirm", str(kr.RemoteError(kr.STATUS_NEED_CONFIRM, kr.CMD_DEBUG_LCD)))
+        self.assertIn("flash bench refused", str(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_DEBUG_LCD)))
 
     def test_debug_loop(self):
         # DebugLcd op 1 [1, page, flags]: elapsed u32, pass gap max u16 + 8 buckets, PD service gap max u16 + 8 buckets,

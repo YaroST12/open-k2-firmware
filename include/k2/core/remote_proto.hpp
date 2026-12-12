@@ -702,7 +702,7 @@ enum class Cmd : uint8_t {
     DebugCcMatrix = 0x26, // debug: set the CC switch matrix PC13/14/15 (bit0 PC13, bit1 PC14, bit2 PC15)
     DebugVconn = 0x27,    // debug: [op] 0 status, 1 send VCONN_Swap (K2 takes the VCONN role), 2 VCONN off -> VconnSnapshot
     DebugEprInfo = 0x28,  // debug: [op] 0 status, 1 ask EPR_Get_Source_Cap (gated on the EPR bit), 2 ask regardless -> EprInfoSnapshot
-    DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls); [2, 0, flags] -> StageSnapshot
+    DebugLcd = 0x29,      // debug: LCD DMA state, no payload -> LcdSnapshot; [1, page, flags] -> LoopSnapshot (main-loop stalls); [2, 0, flags] -> StageSnapshot; [3, op, flags] -> FlashSnapshot (flash stats reset, bench; kFlashOp*)
     DebugCcProbe = 0x2A,  // debug: [sw0, pc, ms u16 (, modes u16)] hold a SWITCHES0 value on a waiting charger, sample CC -> see encode_cc_probe
     Events = 0x10,        // change events: [op] 0 status, 1 arm / keepalive, 2 off -> [on, seq, was_on, bits]; pushes A8 4B change reports (k2/core/change_events.hpp)
     CdcStream = 0x2C,     // the CDC port's binary stream and text log tap, driven over HID: [0] status, [1, mask, hz u16, history] start, [2] stop (prints its stats lines on CDC), [3, on] log tap -> [err, mask, log_on, session] (k2/core/shell_hw.hpp)
@@ -1345,13 +1345,20 @@ struct EprInfoSnapshot {
 // totals since boot (k2/core/paint_meter.hpp): pixels sent to the panel, ms inside the lcd stream calls (wire wait and the
 // service rounds served inside them included), ms inside the file-system flash writes; then the SPI3 clock divider
 // (4 at every boot, 8 or 2 after the lab switch `lcd spi <n>`); last the longest time the charger-test page sat blocked from
-// painting in the current or last run (k2/core/gap_meter.hpp BlockMeter), u16 ms, 0 = never.
+// painting in the current or last run (k2/core/gap_meter.hpp BlockMeter), u16 ms, 0 = never. Then the flash store ops since
+// boot or the last reset (k2::flash::stats, on the cycle counter, so erases count in full): erases u32, their total ms u32,
+// the slowest erase us u32, half-words programmed u32, their total ms u32, the slowest program call us u32; then the
+// interrupts-during-wait switch u8 (bit0 erase, bit1 program) and the store register set u8 (2, 1, 0 = unknown); then the ms
+// SysTick missed under masked erases u32 (k2::flash::lost_ms).
 struct LcdSnapshot {
     uint8_t flags = 0;
     uint32_t transfers = 0, stalls = 0;
     uint32_t paint_px = 0, paint_ms = 0, fs_ms = 0;
     uint8_t spi_div = 4;
     uint16_t blocked_ms = 0;
+    uint32_t erases = 0, erase_ms = 0, erase_max_us = 0, prog_hw = 0, prog_ms = 0, prog_max_us = 0;
+    uint8_t irq_wait = 0, bank = 0;
+    uint32_t lost_ms = 0;
 };
 // Main-loop stall counters (DebugLcd op 1, k2/core/loop_stats.hpp) since boot or the last reset: elapsed ms, the gap between
 // main-loop passes and between 1 ms PD services as max + 8 buckets (<=1 2 5 10 20 50 100 >100 ms, counts saturate at 65535),
@@ -1382,6 +1389,22 @@ struct StageSnapshot {
 };
 inline constexpr size_t kStageSnapshotHead = 10;
 static_assert(kStageSnapshotHead + kStageSlots <= kMaxRspPayload);
+// The flash ops (DebugLcd op 3 [3, op, flags]): reset the store totals of the LcdSnapshot (op 0), set the interrupts-during-wait
+// switch (op 1, flags = k2::flash::kIrqErase | kIrqProgram, RAM only, off at boot), or run the bench (k2::fs::flash_bench)
+// on one blank debug-ring sector: program 256 half-words or 128 words (the word-programming trial), then erase it back. The
+// bench writes flash: flags bit0 is its confirm (NeedConfirm without it); Busy while a test or a port owner runs. Reply
+// [op, err (fs::BenchErr: 0 ok, 1 rings not up, 2 busy, 3 no blank sector, 4 program failed, 5 erase failed), flash status
+// (flash::Status), sector (ring index, 255 none), irq_wait, prog_us u32, erase_us u32, lost_ms u32 (SysTick missed in the erase),
+// units u16, bad u16].
+inline constexpr uint8_t kFlashOpReset = 0, kFlashOpIrq = 1, kFlashOpBenchHalf = 2, kFlashOpBenchWord = 3;
+struct FlashSnapshot {
+    uint8_t op = 0, err = 0, status = 0, sector = 0xFF, irq_wait = 0;
+    uint32_t prog_us = 0, erase_us = 0, lost_ms = 0;
+    uint16_t units = 0, bad = 0;
+};
+constexpr bool flash_op_known(uint8_t op) { return op <= kFlashOpBenchWord; }
+constexpr bool flash_flags_ok(uint8_t op, uint8_t flags) { return op == kFlashOpIrq ? flags <= 3 : (flags & ~1u) == 0; }
+constexpr bool flash_op_writes(uint8_t op) { return op == kFlashOpBenchHalf || op == kFlashOpBenchWord; }
 struct RippleInfo {
     uint32_t period_ns = 0;
     uint16_t count = 0, min = 0, max = 0, mean = 0;
@@ -1667,7 +1690,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::Memory, ShellKind::Read}, {Cmd::UsbLink, ShellKind::Read}, {Cmd::PdMatch, ShellKind::Read},
     {Cmd::PdTriggerStatus, ShellKind::Read}, {Cmd::AdcRaw, ShellKind::Read}, {Cmd::ChargerHunt, ShellKind::Read},
     {Cmd::Diagnose, ShellKind::Read}, {Cmd::LoopProbe, ShellKind::Read}, {Cmd::TraceHid, ShellKind::Read},
-    {Cmd::DebugLcd, ShellKind::Read},
+    {Cmd::DebugLcd, ShellKind::Ops, shell_ops(3)},   // op 3: the flash stats reset and bench
     {Cmd::Button, ShellKind::Control}, {Cmd::Action, ShellKind::Control}, {Cmd::SetPage, ShellKind::Control},
     {Cmd::Reboot, ShellKind::Control}, {Cmd::DfuEnter, ShellKind::Control}, {Cmd::FactoryWipe, ShellKind::Control},
     {Cmd::DebugFault, ShellKind::Control}, {Cmd::DebugPdos, ShellKind::Control}, {Cmd::DebugLink, ShellKind::Control},
@@ -1898,7 +1921,8 @@ size_t encode_vconn(std::span<uint8_t> out, const VconnSnapshot &v);
 size_t encode_epr_info(std::span<uint8_t> out, const EprInfoSnapshot &s);
 size_t encode_lcd(std::span<uint8_t> out, const LcdSnapshot &s);
 size_t encode_loop(std::span<uint8_t> out, const LoopSnapshot &s);   // kLoopSnapshotBytes, the layout of LoopSnapshot
-size_t encode_stages(std::span<uint8_t> out, const StageSnapshot &s);   // kStageSnapshotHead + n, the layout of StageSnapshot
+size_t encode_stages(std::span<uint8_t> out, const StageSnapshot &s);
+size_t encode_flash(std::span<uint8_t> out, const FlashSnapshot &s);   // 21 bytes   // kStageSnapshotHead + n, the layout of StageSnapshot
 // DebugCcProbe reply: flags(1) n(1) sw0(1) sw1(1) pc(1) modes(2) of the snapshot that was restored, then n samples of
 // t_us(4) cc1_raw(2) cc2_raw(2) vbus_mv(2) st0_cc1(1) st0_cc2(1). At most 7 + 4 * 12 = 55 bytes.
 size_t encode_cc_probe(std::span<uint8_t> out, const ccprobe::Result &r);
@@ -2712,6 +2736,15 @@ template <Backend B>
         if (p.empty()) return reply_ok(f, encode_lcd(f.span(), backend.debug_lcd()));
         if constexpr (requires { backend.debug_stages(true); }) {
             if (p[0] == 2 && p[1] == 0 && !(p[2] & ~1u)) return reply_ok(f, encode_stages(f.span(), backend.debug_stages((p[2] & 1) != 0)));
+        }
+        if constexpr (requires { backend.debug_flash(uint8_t{}, uint8_t{}); }) {
+            if (p[0] == 3) {
+                if (!flash_op_known(p[1]) || !flash_flags_ok(p[1], p[2])) return reply_bad_arg(f);
+                if (flash_op_writes(p[1]) && !(p[2] & 1)) return reply_status(f, Status::NeedConfirm);
+                const FlashSnapshot s = backend.debug_flash(p[1], p[2]);
+                if (s.err == 2) return reply_status(f, Status::Busy);
+                return reply_ok(f, encode_flash(f.span(), s));
+            }
         }
         if (p[0] != 1 || (p[2] & ~1u)) return reply_bad_arg(f);
         return reply_ok(f, encode_loop(f.span(), backend.debug_loop(p[1], (p[2] & 1) != 0)));

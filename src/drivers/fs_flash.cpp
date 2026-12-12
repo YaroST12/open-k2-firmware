@@ -9,6 +9,8 @@
 
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/bbstore.hpp"
+#include "k2/drivers/crm.hpp"
+#include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/flash.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/core/packstore.hpp"
@@ -39,16 +41,16 @@ public:
     }
     int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) override {
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
-        const std::uint32_t t0 = systick::ticks();
+        const std::uint32_t t0 = dpdm::cycles();
         const int rc = status_to_io(flash::store_program(addr(block) + off, {static_cast<const std::uint8_t*>(buf), n}));
-        paint::meter.add_fs(systick::ticks() - t0);   // time inside the flash write (the main loop waits for it)
+        paint::meter.add_fs(dpdm::cycles() - t0);   // time inside the flash write (the main loop waits for it)
         return rc;
     }
     int erase(std::uint32_t block) override {
         if (block >= kFlashBlocks) return kIoFail;
-        const std::uint32_t t0 = systick::ticks();
+        const std::uint32_t t0 = dpdm::cycles();
         const int rc = status_to_io(flash::store_erase(addr(block)));
-        paint::meter.add_fs(systick::ticks() - t0);
+        paint::meter.add_fs(dpdm::cycles() - t0);
         return rc;
     }
 
@@ -60,15 +62,15 @@ class FlashIo final : public ringlog::Io {
 public:
     const std::uint8_t* view(std::uint32_t a) override { return flash::store_view(a); }
     bool program(std::uint32_t a, std::span<const std::uint8_t> d) override {
-        const std::uint32_t t0 = systick::ticks();
+        const std::uint32_t t0 = dpdm::cycles();
         const bool ok = flash::store_program(a, d) == flash::Status::Ok;
-        paint::meter.add_fs(systick::ticks() - t0);
+        paint::meter.add_fs(dpdm::cycles() - t0);
         return ok;
     }
     bool erase_sector(std::uint32_t a) override {
-        const std::uint32_t t0 = systick::ticks();
+        const std::uint32_t t0 = dpdm::cycles();
         const bool ok = flash::store_erase(a) == flash::Status::Ok;
-        paint::meter.add_fs(systick::ticks() - t0);
+        paint::meter.add_fs(dpdm::cycles() - t0);
         return ok;
     }
 };
@@ -114,7 +116,8 @@ Err init(bool& formatted) {
 Storage storage() { return g_storage; }
 
 namespace {
-std::uint32_t ms_clock() { return systick::millis(); }
+// The save clock: millis() plus what masked erases hid from SysTick (flash::lost_ms), so a save's ms count its erases.
+std::uint32_t ms_clock() { return systick::millis() + flash::lost_ms(); }
 void log_save(const char* tag, const packstore::Cost& c) {
     K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
 }
@@ -154,6 +157,45 @@ fsmaint::Scrub scrub() {
     K2LOG("[FS] scrub: ok=%u erased=%u merged=%u dups=%u tmps=%u used=%u/%u", s.ok, s.erased, s.merged, s.dups, s.tmps, s.used,
           s.total);
     return s;
+}
+
+Bench flash_bench(bool words) {
+    Bench b;
+    if (!g_rings || !g_fs.ready()) { b.err = BenchErr::NotReady; return b; }
+    if (g_fs.in_flight() || scratch::held()) { b.err = BenchErr::Busy; return b; }
+    unsigned i = 0;
+    while (i < g_bb.sectors() && g_bb.state(i) != ringlog::Sec::Blank) ++i;
+    if (i >= g_bb.sectors()) { b.err = BenchErr::NoSector; return b; }
+    const std::uint32_t addr = g_bb.sector_addr(i);
+    if (!flash::bench_sector(addr)) { b.err = BenchErr::NoSector; return b; }
+    b.sector = static_cast<std::uint8_t>(i);
+    const std::uint32_t per_us = crm::hclk_hz() / 1'000'000u;
+    constexpr unsigned kBytes = 512;
+    static_assert(kBytes <= scratch::kSize);
+    const scratch::Lease lease(K2_P("flash.bench"));   // the pattern: off the stack (the remote path is deep)
+    std::uint8_t* const buf = scratch::arena();
+    for (unsigned k = 0; k < kBytes; ++k) buf[k] = static_cast<std::uint8_t>(0xA5 ^ k ^ (k >> 8));
+    std::uint32_t c0 = dpdm::cycles();
+    if (words) {
+        const std::span<const std::uint32_t> w(reinterpret_cast<const std::uint32_t*>(buf), kBytes / 4);   // the arena is aligned
+        b.flash = flash::bench_program_words(addr, w, b.bad);
+        b.units = static_cast<std::uint16_t>(w.size());
+    } else {
+        b.flash = flash::store_program(addr, {buf, kBytes});
+        b.units = static_cast<std::uint16_t>(kBytes / 2);
+    }
+    b.prog_us = (dpdm::cycles() - c0) / per_us;
+    if (b.flash != flash::Status::Ok) b.err = BenchErr::Program;   // the sector is erased back below all the same
+    const std::uint32_t lost0 = flash::stats().lost_ms;
+    c0 = dpdm::cycles();
+    const bool erased = g_bb.erase(addr);
+    b.erase_us = (dpdm::cycles() - c0) / per_us;
+    b.lost_ms = flash::stats().lost_ms - lost0;
+    if (!erased && b.err == BenchErr::Ok) b.err = BenchErr::Erase;
+    K2LOG("[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (SysTick missed %u ms)", words ? K2_P("words") : K2_P("half"),
+          unsigned(i), unsigned(b.err), unsigned(b.flash), unsigned(b.prog_us), unsigned(b.units), unsigned(b.bad),
+          unsigned(b.erase_us), unsigned(b.lost_ms));
+    return b;
 }
 
 }  // namespace k2::fs

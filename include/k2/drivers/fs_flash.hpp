@@ -32,4 +32,21 @@ Storage storage();
 fsmaint::Check check();
 fsmaint::Scrub scrub();
 
+// The flash bench (debug lcd op 3, measurements M3/M4 of docs/agents/research/io-speedups.md): on one blank sector of the
+// debug ring, program 256 half-words (or, `words`, 128 32-bit words: the word-programming trial), then erase the sector
+// back through the ring, so the ring's own view stays true (blank, or dirty when that erase failed). The program and the
+// erase are timed on the cycle counter; lost_ms is what SysTick missed during the erase (0 when interrupts ran through it).
+// The caller keeps it off a test; the bench itself refuses while the rings are not up, a stepped write is open, or no
+// sector is blank.
+enum class BenchErr : std::uint8_t { Ok = 0, NotReady = 1, Busy = 2, NoSector = 3, Program = 4, Erase = 5 };
+struct Bench {
+    BenchErr err = BenchErr::Ok;
+    flash::Status flash = flash::Status::Ok;   // the controller's answer to the step that failed
+    std::uint8_t sector = 0xFF;                // ring index of the sector used
+    std::uint32_t prog_us = 0;                 // the 512 bytes of programs
+    std::uint32_t erase_us = 0, lost_ms = 0;   // the erase on the cycle counter; the ms SysTick missed in it
+    std::uint16_t units = 0, bad = 0;          // units programmed; words that read back wrong (word trial)
+};
+Bench flash_bench(bool words);
+
 }  // namespace k2::fs

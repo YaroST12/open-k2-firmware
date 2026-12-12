@@ -2,10 +2,17 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Append-only ring log on raw flash sectors, see include/k2/core/ringlog.hpp.
 #include "k2/core/ringlog.hpp"
+#include "k2/core/hot.h"
 
 namespace k2::ringlog {
 
 namespace {
+
+K2_HOT_DATA constexpr std::uint16_t kCrcNib[16] = {
+    crc16_bits(0, 0x00, 4), crc16_bits(0, 0x10, 4), crc16_bits(0, 0x20, 4), crc16_bits(0, 0x30, 4),
+    crc16_bits(0, 0x40, 4), crc16_bits(0, 0x50, 4), crc16_bits(0, 0x60, 4), crc16_bits(0, 0x70, 4),
+    crc16_bits(0, 0x80, 4), crc16_bits(0, 0x90, 4), crc16_bits(0, 0xA0, 4), crc16_bits(0, 0xB0, 4),
+    crc16_bits(0, 0xC0, 4), crc16_bits(0, 0xD0, 4), crc16_bits(0, 0xE0, 4), crc16_bits(0, 0xF0, 4)};
 
 std::uint16_t get16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
 std::uint32_t get32(const std::uint8_t* p) {
@@ -15,6 +22,16 @@ void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = st
 void put32(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; i++) p[i] = std::uint8_t(v >> (8 * i)); }
 
 }  // namespace
+
+// Two table steps a byte; the table holds the bitwise step of each high nibble (crc16_bits(0, n << 4, 4)).
+K2_HOT std::uint16_t crc16_run(std::uint16_t crc, const std::uint8_t* p, std::size_t n) {
+    for (const std::uint8_t* e = p + n; p != e; ++p) {
+        crc ^= std::uint16_t(*p) << 8;
+        crc = std::uint16_t(crc << 4 ^ kCrcNib[crc >> 12]);
+        crc = std::uint16_t(crc << 4 ^ kCrcNib[crc >> 12]);
+    }
+    return crc;
+}
 
 bool Ring::blank_range(std::uint32_t addr, std::uint32_t len) const {
     const std::uint8_t* p = io_.view(addr);

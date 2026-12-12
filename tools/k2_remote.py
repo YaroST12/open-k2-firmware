@@ -396,6 +396,10 @@ class RemoteError(RuntimeError):
             text += " (RAM results changed; retry charger-test results)"
         if cmd == CMD_PD_REREAD and status == STATUS_BUSY:
             text += " (a charger test, PD Stress or twin run owns the link, or a far sink is inline: nothing was changed; a run's end releases its own attach)"
+        if cmd == CMD_DEBUG_LCD and status == STATUS_BUSY:
+            text += " (flash bench refused: a charger test, port owner, FC scan, UFCS probe, sniff, stepped write or scratch lease is running; nothing was written)"
+        if cmd == CMD_DEBUG_LCD and status == STATUS_NEED_CONFIRM:
+            text += " (the flash bench programs and erases one debug-ring sector: add --confirm)"
         if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_BUSY:
             text += " (the K2 is not passive: a charger test, a contract, Rd, VBUS at 1 V or more; the [CCPROBE] log line names the reason)"
         if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_BAD_ARG:
@@ -6173,6 +6177,12 @@ def cmd_debug(link, a):
         return {"epr_info": decode_epr_info(link.call(CMD_DEBUG_EPR_INFO, bytes([op])).payload)}
     if a.debug_cmd == "lcd":
         return {"lcd": decode_lcd(link.call(CMD_DEBUG_LCD).payload)}
+    if a.debug_cmd == "flash":
+        if a.op == "irq":
+            bits = {"off": 0, "erase": 1, "program": 2, "both": 3}[a.mode or "off"]
+            return {"flash": decode_flash(link.call(CMD_DEBUG_LCD, bytes([3, 1, bits])).payload)}
+        op = {"reset": 0, "bench-half": 2, "bench-word": 3}[a.op]
+        return {"flash": decode_flash(link.call(CMD_DEBUG_LCD, bytes([3, op, 1 if a.confirm else 0])).payload)}
     if a.debug_cmd == "loop":
         payload = bytes([1, a.page, 1 if a.reset else 0])
         out = decode_loop(link.call(CMD_DEBUG_LCD, payload).payload)
@@ -6271,7 +6281,8 @@ def decode_lcd(p):
     paint totals since boot: [pixels sent to the panel u32, ms inside lcd stream calls u32, ms inside fs flash writes u32],
     then the LCD SPI3 clock divider u8 (4 at every boot since 2026-11-12, 8 on older firmware; 8 or 2 after the lab switch `lcd spi <n>`), then the longest time the
     charger-test page sat blocked from painting in the current or last run, u16 ms (0 = never; the key is absent on an
-    older firmware)."""
+    older firmware); then (newer firmware) the flash store totals: erases, erase_ms, erase_max_us, prog_hw, prog_ms,
+    prog_max_us (u32 each), irq_wait u8, the store register set u8 and lost_ms u32 (SysTick missed under masked erases)."""
     _need(p, 9, "lcd")
     state = "disabled" if not p[0] & 1 else ("ok" if p[0] & 2 else "stalled")
     r = {"dma": state, "transfers": int.from_bytes(p[1:5], "little"), "stalls": int.from_bytes(p[5:9], "little")}
@@ -6283,7 +6294,33 @@ def decode_lcd(p):
         r["spi_div"] = p[21]
     if len(p) >= 24:
         r["blocked_ms"] = int.from_bytes(p[22:24], "little")
+    if len(p) >= 48:   # flash store ops since boot or the last reset, timed on the cycle counter (erases count in full)
+        for i, k in enumerate(("erases", "erase_ms", "erase_max_us", "prog_hw", "prog_ms", "prog_max_us")):
+            r[k] = int.from_bytes(p[24 + 4 * i:28 + 4 * i], "little")
+    if len(p) >= 50:
+        r["irq_wait"] = p[48]   # bit0: interrupts on while a bank-2 erase waits, bit1: while a program waits
+        r["bank"] = p[49]       # store register set: 2, 1, 0 = not yet known this boot
+    if len(p) >= 54:            # ms SysTick missed under masked erases (the save clock adds them)
+        r["lost_ms"] = int.from_bytes(p[50:54], "little")
     return r
+
+
+FLASH_BENCH_ERRS = ["ok", "rings not up", "busy", "no blank debug-ring sector", "program failed", "erase failed"]
+FLASH_STATUS = ["ok", "refused", "busy", "key fail", "program error", "write protect", "verify failed"]
+
+
+def decode_flash(p):
+    """DebugLcd op 3 reply (21 bytes): op, err (FLASH_BENCH_ERRS), flash status (FLASH_STATUS), the debug-ring sector used
+    (255 none), irq_wait, prog_us u32, erase_us u32 (cycle counter), lost_ms u32 (the ms SysTick missed in the erase:
+    about erase_us / 1000 with interrupts masked, 0 or 1 when they ran through it), units u16, bad u16
+    (words that read back wrong)."""
+    _need(p, 21, "flash")
+    u32 = lambda i: int.from_bytes(p[i:i + 4], "little")
+    return {"op": {0: "reset", 1: "irq", 2: "bench-half", 3: "bench-word"}.get(p[0], p[0]),
+            "err": FLASH_BENCH_ERRS[p[1]] if p[1] < len(FLASH_BENCH_ERRS) else p[1],
+            "flash": FLASH_STATUS[p[2]] if p[2] < len(FLASH_STATUS) else p[2], "sector": p[3], "irq_wait": p[4],
+            "prog_us": u32(5), "erase_us": u32(9), "lost_ms": u32(13),
+            "units": int.from_bytes(p[17:19], "little"), "bad": int.from_bytes(p[19:21], "little")}
 
 
 LOOP_BUCKETS = ["<=1", "<=2", "<=5", "<=10", "<=20", "<=50", "<=100", ">100"]   # ms, k2/core/loop_stats.hpp kEdgesMs
@@ -7090,6 +7127,8 @@ def _render(name, r):
             return "epr-info " + " ".join(f"{k}={v}" for k, v in r["epr_info"].items())
         if "lcd" in r:
             return "lcd dma " + " ".join(f"{k}={v}" for k, v in r["lcd"].items())
+        if "flash" in r:
+            return "flash " + " ".join(f"{k}={v}" for k, v in r["flash"].items())
         if "loop" in r:
             d = dict(r["loop"])
             over = d.pop("stage_over_20ms", None)
@@ -7595,7 +7634,14 @@ def build_parser():
     sde = sds.add_parser("epr-info", help="debug: informational EPR_Get_Source_Cap (ask = only when PDO 1 has the EPR bit, "
                                           "force = ask any source; needs an active sink, never starts an EPR contract)")
     sde.add_argument("op", choices=["status", "ask", "force"])
-    sds.add_parser("lcd", help="debug: LCD DMA state (ok / stalled / disabled) and transfer count")
+    sds.add_parser("lcd", help="debug: LCD DMA state (ok / stalled / disabled) and transfer count, paint totals, flash store totals")
+    sdf = sds.add_parser("flash", help="debug: flash store totals reset, or the flash bench on one blank debug-ring sector "
+                                       "(program 256 half-words or 128 32-bit words, then erase it back; timed on the cycle "
+                                       "counter and the erase also on the ms clock). Refused during a test")
+    sdf.add_argument("op", choices=["reset", "irq", "bench-half", "bench-word"])
+    sdf.add_argument("mode", nargs="?", choices=["off", "erase", "program", "both"],
+                     help="irq: interrupts on while a bank-2 erase / program waits (RAM only, off at every boot)")
+    sdf.add_argument("--confirm", action="store_true", help="required by the benches: they program and erase flash")
     sdl = sds.add_parser("loop", help="debug: main-loop stall counters (pass gap and PD service gap histograms, the longest "
                                       "pass per page, the longest stage and each stage's passes over 20 ms); read-only "
                                       "apart from --reset, which zeroes them after the read")

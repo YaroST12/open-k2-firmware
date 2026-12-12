@@ -123,6 +123,7 @@ public:
     remote::VconnSnapshot debug_vconn(uint8_t op);   // 0 status, 1 send VCONN_Swap, 2 VCONN off
     remote::EprInfoSnapshot debug_epr_info(uint8_t op);   // 0 status, 1 ask (gated on the EPR bit), 2 ask regardless
     remote::LcdSnapshot debug_lcd();
+    remote::FlashSnapshot debug_flash(uint8_t op, uint8_t flags);   // DebugLcd op 3: flash stats reset, bench (k2::fs::flash_bench)
     remote::LoopSnapshot debug_loop(uint8_t page, bool reset);   // the main-loop stall counters (k2/core/loop_stats.hpp)
     remote::StageSnapshot debug_stages(bool reset);              // which stage stalled (k2/core/stage_meter.hpp)
     remote::AdcRawSnapshot adc_raw();

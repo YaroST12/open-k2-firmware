@@ -176,4 +176,41 @@ Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data);
 const std::uint8_t* store_view(std::uint32_t addr);       // memory-mapped read access
 std::uint8_t store_bank();                                // register set that worked: 2, 1, or 0 = unknown
 
+// ---- Interrupts while a store op waits ------------------------------------------------------------------------------
+//
+// An erase busy-waits 50-70 ms. With PRIMASK set for all of it, SysTick, the FUSB302 INT_N edge and USB wait too (the ms
+// clock falls behind by the whole erase, the load's hard timeout fires late). No interrupt handler runs code from bank 2 or
+// reads a constant there (call graph and literal pools checked on the ELF, docs/agents/research/io-speedups.md section 9;
+// link.ld pins the USB class table and the load pin in the hot block), so an op on bank 2 through the bank-2 register set
+// may wait with interrupts on: only the unlock / start writes and the final lock stay masked. RAM only, off at every boot;
+// debug lcd op 3 sets it for the measurement.
+inline constexpr std::uint32_t kCtrlBase = 0x40022000, kBank2Base = 0x08080000;
+inline constexpr std::uint8_t kIrqErase = 1, kIrqProgram = 2;
+constexpr bool wait_unmasked(std::uint32_t regs, std::uint32_t addr, bool erase, std::uint8_t bits) {
+    return regs == kCtrlBase + 0x40 && addr >= kBank2Base && addr < kFlashEnd && (bits & (erase ? kIrqErase : kIrqProgram)) != 0;
+}
+void set_irq_wait(std::uint8_t bits);   // kIrqErase | kIrqProgram; other bits are dropped
+std::uint8_t irq_wait();
+
+// The flash bench (debug lcd op 3, src/drivers/fs_flash.cpp) works on one blank sector of the debug ring only: never the
+// littlefs volume, never the kept page.
+constexpr bool bench_sector(std::uint32_t addr) {
+    return addr % kSectorSize == 0 && addr >= kRingBase && addr < kRingEnd && !kept_page(addr);
+}
+
+// The word-programming trial of the bench: 32-bit writes in program mode, each read back; stops at the first controller error.
+// `bad` counts the words that read back wrong. Inside one bench_sector() only (Refused otherwise).
+Status bench_program_words(std::uint32_t addr, std::span<const std::uint32_t> words, std::uint16_t& bad);
+
+// What the store ops cost since boot (or stats_reset), timed on the core cycle counter: it runs while an erase masks
+// SysTick, so an erase counts in full (the millisecond clock misses it). Times are converted at the core clock of the op.
+struct Stats {
+    std::uint32_t erases = 0, erase_ms = 0, erase_max_us = 0;   // sector erases, their total, the slowest one
+    std::uint32_t prog_hw = 0, prog_ms = 0, prog_max_us = 0;    // half-words programmed, the total, the slowest store_program call
+    std::uint32_t lost_ms = 0;   // ms SysTick missed under masked erases (the save clock adds them; millis() does not)
+};
+Stats stats();
+std::uint32_t lost_ms();   // Stats::lost_ms, since boot (stats_reset() keeps it: the save clock adds it)
+void stats_reset();
+
 }  // namespace k2::flash
