@@ -14,7 +14,7 @@
 //                PS_RDY within tPpsSrcTrans* / tAvsSrcTrans*, overshoot (vPpsValid / vAvsValid), transient; Get_PPS_Status at the
 //                top and the end of every PPS pass.
 //   PpsKeepAlive a PPS contract with the sink's keep-alive silenced: when does the source Hard Reset.
-//   EprKeepAlive the same in EPR mode (needs EPR and the cable proof).
+//   EprKeepAlive the same in EPR mode (needs EPR, the cable proof and an EPR fixed level at or below the cap, from the live or the EPR list).
 //   HardReset    the K2 Hard Resets the top fixed level: VBUS to vSafe0V, off time, turn-on, first capabilities.
 //   Detach       the K2 takes its Rd away at the top fixed level: VBUS to vSafe0V (the bleeder), then Rd back and a 5 V contract.
 //
@@ -475,7 +475,15 @@ private:
 
     // ---- helpers ----
     static bool due(std::uint32_t now, std::uint32_t t) { return static_cast<std::int32_t>(now - t) >= 0; }
-    const pd::Pdo& pdo(std::uint8_t pos) const { return env_->caps().pdos[pos - 1]; }
+    // An EPR position the live list does not carry (the SPR list outside EPR mode): the EPR timeout's level from the copy plan() kept
+    // (a Hard Reset drops the EPR list), any other from the EPR list heard on this attach.
+    const pd::Pdo& pdo(std::uint8_t pos) const {
+        const pd::SourceCaps& c = env_->caps();
+        if (pos <= c.num_pdos) return c.pdos[pos - 1];
+        if (pos == L_.epr_ka && ka_pdo_.max_mv) return ka_pdo_;
+        const pd::SourceCaps* el = env_->epr_list();
+        return el && pos <= el->num_pdos ? el->pdos[pos - 1] : c.pdos[pos - 1];
+    }
     std::int32_t level_mv(std::uint8_t pos, std::uint16_t mv) const { return mv ? mv : pdo(pos).max_mv; }
     bool programmable(std::uint8_t pos) const { return pos && pdo(pos).type != pd::PdoType::Fixed; }
     void meas(Check c, const Meas& m, bool also_bad = false);   // out of line (engine.cpp): the record in flight (K2_SPECROWS) and Env::on_apdo
@@ -681,6 +689,7 @@ private:
     Order order_{};                     // start(): the PDO order findings, judged once the revision is known
     bool rev_sent_ = false;
     bool epr_sent_ = false;             // EPR_Get_Source_Cap queued (the stage's one ask)
+    pd::Pdo ka_pdo_{};                  // the EPR timeout's level as plan() took it from the EPR list (kept past a Hard Reset)
     bool sce_tried_ = false;            // Get_Source_Cap_Extended was asked for (or could not get through): a SCEDB not heard by then is lost
     std::uint8_t sce_sent_ = 0;         // asks made (kSceAttempts at most)
     std::uint16_t sce0_ = 0;            // Snapshot::sce_refusals at the start: a rise is the source's Not_Supported, final

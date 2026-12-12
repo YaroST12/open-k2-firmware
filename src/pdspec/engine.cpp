@@ -41,6 +41,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
     cable_ = env_->cable();
     fine_ = (opts & kOptFull20) ? Fine::Full : (opts & kOptPhone) ? Fine::Phone : Fine::Zones;
+    ka_pdo_ = {};
     plan();   // preliminary (the guards and a stop stand on it): the window makes it again from the settled list
     seen_rx_ = s.caps_rx;
     chg_ = {};
@@ -69,7 +70,11 @@ void Engine::plan() {
     const pd::SourceCaps& c = env_->caps();
     pd::Pdo ea{};
     const std::uint8_t ea_pos = (mask_ & kFamEprAvs) ? env_->epr_avs(ea) : 0;
-    L_ = scan(c, env_->cap_mv(), env_->epr_proof(), kHostFloorMv, ea_pos ? &ea : nullptr, ea_pos);
+    const bool proof = env_->epr_proof();
+    L_ = scan(c, env_->cap_mv(), proof, kHostFloorMv, ea_pos ? &ea : nullptr, ea_pos);
+    // The EPR timeout stands on the live list's EPR level, else on the EPR list's (the live list is the SPR one outside EPR mode).
+    L_.epr_ka = L_.epr ? L_.epr : (mask_ & kFamEprTimeout) && proof ? epr_ka_level(env_->epr_list(), env_->cap_mv()) : 0;
+    if (L_.epr_ka && !L_.epr) ka_pdo_ = env_->epr_list()->pdos[L_.epr_ka - 1];
     walk_ = make_walk(L_.n_fixed);
     note_ = pdspec::caps_note(c);
     order_ = pdo_order(c, env_->epr_list());
@@ -81,6 +86,7 @@ void Engine::plan() {
         if (pdo(L_.fixed[k]).max_mv > top_mv_) top_mv_ = pdo(L_.fixed[k]).max_mv;
     }
     for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].hi > top_mv_) top_mv_ = L_.prog[k].hi;
+    if (L_.epr_ka && pdo(L_.epr_ka).max_mv > top_mv_) top_mv_ = pdo(L_.epr_ka).max_mv;   // the keep-alive wait's guard
     for (std::size_t i = 0; i < 7; ++i) run_[i] = i < c.num_pdos ? c.pdos[i].raw : 0;
     // The matrix columns: the list's kinds, then the levels the plan walks (the EPR AVS window comes from the EPR list).
     std::uint32_t kinds = 0;
@@ -93,6 +99,7 @@ void Engine::plan() {
     }
     for (std::uint8_t k = 0; k < L_.n_fixed; ++k) put(L_.fixed[k], kColKindFix);
     for (std::uint8_t k = 0; k < L_.n_prog; ++k) put(L_.prog[k].pos, L_.prog[k].kind == ProgKind::Avs ? kColKindAvs : kColKindPps);
+    if (L_.epr_ka) put(L_.epr_ka, kColKindFix);
     pb_->mx.kinds = kinds;
 }
 
@@ -489,10 +496,11 @@ void Engine::begin_family(std::uint32_t now) {
             return;
         }
         case Family::EprKeepAlive:
-            if (L_.epr == 0) { skip_family(fam_, L_.epr_offered ? Skip::NoEprProof : Skip::NoEpr); next_family(); return; }
+            // No level: no EPR offered, no cable proof, or (with the proof) no EPR list heard or no EPR level at or below the cap.
+            if (L_.epr_ka == 0) { skip_family(fam_, L_.epr_offered && !env_->epr_proof() ? Skip::NoEprProof : Skip::NoEpr); next_family(); return; }
             items_ = 1;
             env_->on_item(fam_, 0, 1);
-            go(L_.epr, 0, After::EprKa, now);
+            go(L_.epr_ka, 0, After::EprKa, now);
             return;
         case Family::HardReset:
             items_ = 1;
@@ -1696,13 +1704,13 @@ void Engine::sce_poll(std::uint32_t now) {
     begin_epr(now);
 }
 
-// The source's EPR list, asked once when the caps rules or the EPR AVS walk need it: the source flags EPR (PDO 1) and an EPR cable is
+// The source's EPR list, asked once when the caps rules, the EPR AVS walk or the EPR timeout need it: the source flags EPR (PDO 1) and an EPR cable is
 // presented, and no list was heard on this attach. A Busy sink is retried for kBusyMs; kEprListMs awaits the answer. What is heard (or
 // not) is what the rules judge: no list = "no EPR".
 void Engine::begin_epr(std::uint32_t now) {
     const pd::SourceCaps& c = env_->caps();
     const bool flags = c.valid && c.num_pdos && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw >> 23 & 1u);
-    if ((mask_ & (kFamCaps | kFamEprAvs)) && flags && !env_->epr_list() && env_->epr_proof()) {
+    if ((mask_ & (kFamCaps | kFamEprAvs | kFamEprTimeout)) && flags && !env_->epr_list() && env_->epr_proof()) {
         ph_ = Ph::Epr;
         phase_t_ = now;
         return;
