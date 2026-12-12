@@ -146,8 +146,8 @@ public:
         }
         return true;
     }
-    void freeze(bool on) { frozen_ = on; }
-    bool frozen() const { return frozen_; }
+    void freeze(bool on) { frozen_ = on ? 1 : 0; }
+    bool frozen() const { return frozen_ != 0; }
     std::uint32_t head() const { return head_; }
     std::uint32_t tail() const { return tail_; }
     std::uint32_t missed() const { return missed_; }   // records refused while frozen
@@ -160,7 +160,7 @@ private:
     void put(std::uint8_t b) { buf_[head_ % N] = b; head_++; }
     std::array<std::uint8_t, N> buf_{};
     std::uint32_t head_ = 0, tail_ = 0, missed_ = 0, pushed_ = 0, dropped_ = 0;
-    bool frozen_ = false;
+    std::uint8_t frozen_ = 0;   // a byte, not a bool: the ring sits in retained memory (any value until reset())
 };
 
 // Decides when a VBUS / current sample is worth a record: at most one per 50 ms, and only when
@@ -323,9 +323,10 @@ public:
         std::uint32_t at_ms = 0;     // millis() at the trigger
         std::uint16_t len = 0, pre = 0;
         Trigger trigger = Trigger::None;
-        bool filling = false;
-        bool stored = false;         // from the previous boot (kept over a warm reset): at_ms is meaningless
-        bool keep = false;           // protected from reuse while a newer capture can take another slot
+        // Flags are bytes, not bools: the slots sit in retained memory, which holds any value until boot() validated it.
+        std::uint8_t filling = 0;
+        std::uint8_t stored = 0;     // from the previous boot (kept over a warm reset): at_ms is meaningless
+        std::uint8_t keep = 0;       // protected from reuse while a newer capture can take another slot
         std::array<std::uint8_t, Bytes> buf{};
     };
 

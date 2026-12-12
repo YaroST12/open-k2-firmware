@@ -83,8 +83,8 @@ Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);   // St
 Context context();                               // firmware hash, boot counter and uptime for a new card
 // Main loop: merges a staged card when `may_write` (no charger test, no PD Stress run, a quiet PD link) and the scratch
 // arena is free. True when it wrote (one flash write a pass): the main loop keeps the other quiet-time writers for the next pass.
-// `pass_taken`: an earlier writer of this pass touched the flash (the Black Box): no write now, `may_write` still gates the
-// user's renames and deletes.
+// `pass_taken`: an earlier writer of this pass touched the flash: no write now, `may_write` still gates the user's renames
+// and deletes. (No caller passes it since the Black Box stopped writing flash.)
 bool poll(bool may_write, bool pass_taken = false);
 // Boot (k2::fs::open_stores): saves allowed from now on (`ready`), a leftover run file merged.
 void open(bool ready);

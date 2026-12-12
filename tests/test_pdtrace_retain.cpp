@@ -107,6 +107,29 @@ void test_full_and_repeated() {
     CHECK_EQ(r.kept, 3);
 }
 
+// Retained memory holds anything until boot() ran (a dark leaves junk; a host replay or an early writer may push before it):
+// every field must be a plain byte or integer there, so reading it is defined whatever the bytes are. Under the sanitizer a
+// bool or enum with no fixed type here fails this test (clang UBSan "load of value 65, which is not a valid value for type
+// 'bool'", world replay 2026-12-12).
+void test_junk_before_boot() {
+    static Nv nv;
+    for (const std::uint8_t fill : {std::uint8_t(0x41), std::uint8_t(0xFF), std::uint8_t(0x02)}) {
+        std::memset(static_cast<void*>(&nv), fill, sizeof nv);
+        const std::uint8_t p[5] = {kMarkCaps, 0, 0, 0, 0};
+        (void)nv.ring.frozen();
+        (void)nv.ring.push(Type::Mark, 1, p);                      // an early record into a ring nobody reset
+        unsigned flags = 0;
+        for (std::size_t i = 0; i < 3; i++) {
+            const auto& s = nv.caps.slot(i);
+            flags += unsigned(s.filling) + unsigned(s.stored) + unsigned(s.keep);
+        }
+        (void)flags;
+        nv.caps.feed(2, p);                                        // the capture path reads the slot flags too
+        CHECK_EQ(int(nv.boot(false, kPre).result), int(Retain::Por));
+        CHECK_EQ(cleared(nv), true);
+    }
+}
+
 void test_cleared_starts() {
     static Nv nv;
     populate(nv);
@@ -201,6 +224,7 @@ void test_device_instance() {
 int main() {
     test_kept();
     test_full_and_repeated();
+    test_junk_before_boot();
     test_cleared_starts();
     test_garbage();
     test_torn_parts();
