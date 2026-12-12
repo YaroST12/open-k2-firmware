@@ -22,22 +22,22 @@ class Storage(unittest.TestCase):
     def test_old_firmware_has_no_state(self):
         r = kr.decode_memory(PAYLOAD)
         self.assertIsNone(r["rings"])
-        self.assertNotIn("card/BB storage", kr.render("memory", r))
+        self.assertNotIn("debug ring storage", kr.render("memory", r))
 
     def test_on(self):
         r = kr.decode_memory(with_rings(0))
         self.assertEqual(r["rings"], "on")
-        self.assertIn("card/BB storage: on", kr.render("memory", r))
+        self.assertIn("debug ring storage: on", kr.render("memory", r))
 
     def test_not_free_from_older_firmware_names_the_sector(self):
         r = kr.decode_memory(with_rings(1, 0x080E5000))
         self.assertEqual((r["rings"], r["rings_addr"]), ("run-not-free", 0x080E5000))
         text = kr.render("memory", r)
-        self.assertIn("card/BB storage: off, run not free at 0x080E5000", text)
+        self.assertIn("debug ring storage: off, run not free at 0x080E5000", text)
         self.assertNotIn("reclaim", text)   # Store op 4 is retired
 
     def test_legacy_pending(self):
-        self.assertIn("card/BB storage: off, legacy wipe pending", kr.render("memory", kr.decode_memory(with_rings(2))))
+        self.assertIn("debug ring storage: off, legacy wipe pending", kr.render("memory", kr.decode_memory(with_rings(2))))
 
 
 class FsCall(unittest.TestCase):

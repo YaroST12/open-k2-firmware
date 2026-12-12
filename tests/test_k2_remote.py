@@ -6,6 +6,7 @@ The byte vectors are the same literals as tests/test_remote_proto.cpp, so both e
 protocol are pinned to the layout documented in include/k2/core/remote_proto.hpp.
 """
 import os
+import struct
 import contextlib
 import io
 import sys
@@ -1045,6 +1046,19 @@ class CableRCommands(unittest.TestCase):
         self.assertEqual(len(text.splitlines()), 2)
         self.assertIn("frozen", kr.render("blackbox", {"frozen": True, "oldest": 0, "head": 10, "used": 10}))
         self.assertIn("cleared", kr.render("blackbox", {"cleared": True}))
+
+    def test_blackbox_previous_boot_and_noinit(self):
+        # RAM-only firmware: per-slot flags (bit0 previous boot) and the boot's RetainInfo after the 25-byte list.
+        p = (struct.pack("<I", 10000) + struct.pack("<BHI", 7, 1536, 0) + bytes(7) + struct.pack("<BHI", 1, 16, 5)
+             + bytes([1, 0, 0]) + bytes([5, 1]) + struct.pack("<H", 1536))
+        caps = kr.blackbox_captures_of(p)
+        self.assertEqual(caps[0], {"slot": 0, "trigger": "reboot", "bytes": 1536, "age_ms": 0, "previous_boot": True})
+        self.assertEqual(caps[1]["previous_boot"], False)
+        self.assertEqual(kr.blackbox_noinit_of(p), {"result": "kept", "kept": 1, "tail_bytes": 1536})
+        self.assertIn("slot 0: reboot, 1536 bytes, previous boot", kr.render("blackbox", caps))
+        self.assertIsNone(kr.blackbox_noinit_of(p[:25]))   # older firmware
+        cleared = p[:28] + bytes([1, 0, 0, 0])
+        self.assertEqual(kr.blackbox_noinit_of(cleared)["result"], "por")
 
 
 class FcCommands(unittest.TestCase):

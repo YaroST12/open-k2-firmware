@@ -463,7 +463,7 @@ The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Typ
 
 Opens from **Tools > Black Box** or the last row of the **Log** page.
 
-A passive recorder of the PD conversation, always running. Trigger events freeze the recent window into a capture, which is kept in **flash** (up to 32, the oldest dropped) and survives power-off. Triggers: Contract (a new contract), Hard reset, VBUS dip, Detach, D+/D- edges, "6 A refused".
+A passive recorder of the PD conversation, always running. Trigger events freeze the recent window into a capture, one of three kept in RAM (the oldest replaced). A reboot (OK + BACK, the remote reboot, a crash) keeps them, shown with "old" for the age, and adds a **Reboot** capture with the last messages before it; a power-off loses them. Triggers: Contract (a new contract), Hard reset, VBUS dip, Detach, D+/D- edges, "6 A refused", Reboot.
 
 The list shows captures newest first and a final **Live link** row. +/- selects, OK opens.
 
@@ -473,7 +473,7 @@ The list shows captures newest first and a final **Live link** row. +/- selects,
 
 - **Link**: five rows, USB, Thunderbolt, DisplayPort, Cable, Partner USB, from what the PD traffic announced ("not seen" if nothing was). This is what was announced on CC, not a live data check.
 
-For the raw trace use `python3 tools/pd_trace.py live | dump | captures | capture N`. See [`DEBUG_STREAMING.md`](DEBUG_STREAMING.md). Status: capture and persistence **verified**.
+For the raw trace use `python3 tools/pd_trace.py live | dump | captures | capture N`. See [`DEBUG_STREAMING.md`](DEBUG_STREAMING.md). Status: capture **verified**; the reboot capture is **not verified**. To keep a run, record it: `python3 tools/k2_stream.py record`.
 
 ### Charger library
 
@@ -669,7 +669,7 @@ The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware
 | Cable identity for the charger test | flash, `/cable.cfg` | remembered once picked (Off included); never written while the EPR 50 V 5 A default is in force |
 | Saved cables (up to 140) | flash | `k2_remote.py emarker` exports them as JSON |
 | Charger library (up to 64 cards) | flash | `k2_remote.py cards export` |
-| Black Box captures (32) | flash | survive power-off; the live ring does not |
+| Black Box captures (3) | RAM | survive a reboot, not a power-off |
 | Orientation, Rotate buttons | RAM | reset at every boot |
 | Energy counter, trends | RAM | reset at boot (and by long OK on Home) |
 

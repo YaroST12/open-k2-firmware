@@ -9,7 +9,6 @@
 #include "k2/battery/battery_hw.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/session_store.hpp"
-#include "k2/core/bbpersist.hpp"
 #include "k2/core/bootinfo_hw.hpp"
 #include "k2/core/boottrace_store.hpp"
 #include "k2/core/build_config.h"

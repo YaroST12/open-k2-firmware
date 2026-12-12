@@ -348,6 +348,16 @@ bool matches_pattern(fs::Fs& f, const char* path, std::size_t n) {
     return true;
 }
 
+// A fill with no context (ctx null): the write never forms a pointer from ctx (UBSan: offset on a null pointer, 2026-12-12).
+void test_write_chunks_null_ctx() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    bool fm;
+    f.mount_or_format(fm);
+    CHECK_EQ(f.write_chunks("/n.bin", 200, fill_pattern, nullptr) == fs::Err::Ok, 1);
+    CHECK_EQ(matches_pattern(f, "/n.bin", 200), 1);
+}
+
 void test_write_chunks_round_trip() {
     RamDisk d(kBlocks);
     fs::Fs f(d, kBlocks);
@@ -755,6 +765,7 @@ void test_flight_fill() {
 }
 
 int main() {
+    test_write_chunks_null_ctx();
     test_blank_disk_formats();
     test_round_trip_and_replace();
     test_too_big_reports_size();

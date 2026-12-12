@@ -192,7 +192,7 @@ Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk
     if (!keep_old_steps) {
         const int j = by_no(c.card_no);
         if (j >= 0 && idx_[unsigned(j)].steps) {
-            db_.remove_step(std::uint16_t(c.card_no | kStepKeyBit), pack_work());
+            db_.remove(std::uint16_t(c.card_no | kStepKeyBit), pack_work());
             idx_[unsigned(j)].steps = false;
         }
     }
@@ -269,7 +269,7 @@ Err Store::merge_step() {
             && steps::blob_valid(steps_buf().first(sn))) {
             if (const Err e = put_steps(cno, sn); e != Err::Ok) return e;
         } else if (i < 0 || !idx_[unsigned(i)].steps) {
-            if (db_.remove_step(std::uint16_t(cno | kStepKeyBit), pack_work()) == packstore::Err::Again) return Err::Again;
+            if (db_.remove(std::uint16_t(cno | kStepKeyBit), pack_work()) == packstore::Err::Again) return Err::Again;
         }
         merge_ph_ = 2;
         return Err::Ok;
@@ -311,15 +311,22 @@ std::size_t Store::steps(std::uint16_t card_no, std::span<ct::Step> out) const {
     return b.empty() ? 0 : steps::decode(b, out);
 }
 
-Err Store::steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const {
-    n_out = 0;
-    const auto b = steps_blob(card_no, steps_buf());
-    if (b.empty()) return Err::NotFound;
+namespace {
+// Chunk `chunk` (chunk_sz bytes each) of blob b into out: the remote's chunked reads of a card's steps and Deep block.
+Err chunk_of(std::span<const std::uint8_t> b, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) {
     const std::size_t at = std::size_t(chunk) * chunk_sz;
     if (at >= b.size()) return Err::Invalid;
     n_out = std::min(chunk_sz, std::min(out.size(), b.size() - at));
     std::memcpy(out.data(), b.data() + at, n_out);
     return Err::Ok;
+}
+}  // namespace
+
+Err Store::steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const {
+    n_out = 0;
+    const auto b = steps_blob(card_no, steps_buf());
+    if (b.empty()) return Err::NotFound;
+    return chunk_of(b, chunk, chunk_sz, out, n_out);
 }
 
 Err Store::deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const {
@@ -329,11 +336,7 @@ Err Store::deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chu
     if (i < 0 || !idx_[unsigned(i)].deep) return Err::NotFound;
     const std::size_t n = raw(idx_[unsigned(i)]);
     if (n <= kRecBytes) return Err::NotFound;
-    const std::size_t len = n - kRecBytes, at = std::size_t(chunk) * chunk_sz;
-    if (at >= len) return Err::Invalid;
-    n_out = std::min(chunk_sz, std::min(out.size(), len - at));
-    std::memcpy(out.data(), rec_buf().data() + kRecBytes + at, n_out);
-    return Err::Ok;
+    return chunk_of(rec_buf().subspan(kRecBytes, n - kRecBytes), chunk, chunk_sz, out, n_out);
 }
 
 Err Store::rename(std::uint16_t card_no, std::string_view name) {
@@ -395,15 +398,15 @@ Err Store::drop_entry(unsigned i) {
         const fs::Err r = fs_.remove(kRunPath);   // stepped: a call made again finds it gone
         if (r != fs::Err::Ok && !(stepped_ && r == fs::Err::NotFound)) return Err::Flash;
     }
-    const packstore::Err r = db_.remove_step(e.card_no, pack_work());   // a staged re-test: its older record too
+    const packstore::Err r = db_.remove(e.card_no, pack_work());   // a staged re-test: its older record too
     if (r != packstore::Err::Ok && r != packstore::Err::NotFound) return err_of(r);
-    const packstore::Err es = db_.remove_step(std::uint16_t(e.card_no | kStepKeyBit), pack_work());
+    const packstore::Err es = db_.remove(std::uint16_t(e.card_no | kStepKeyBit), pack_work());
     if (es != packstore::Err::Ok && es != packstore::Err::NotFound) return err_of(es);
-    const packstore::Err ep = db_.remove_step(std::uint16_t(e.card_no | kSpecKeyBit), pack_work());
+    const packstore::Err ep = db_.remove(std::uint16_t(e.card_no | kSpecKeyBit), pack_work());
     if (ep != packstore::Err::Ok && ep != packstore::Err::NotFound) return err_of(ep);
     if (const Err er = drop_run(e.card_no); er != Err::Ok) return er;
     // every card may own a sidecar (an untagged one: its list or provenance, sid 0)
-    if (const packstore::Err ec = db_.remove_step(std::uint16_t(e.card_no | kSideKeyBit), pack_work()); ec != packstore::Err::Ok && ec != packstore::Err::NotFound)
+    if (const packstore::Err ec = db_.remove(std::uint16_t(e.card_no | kSideKeyBit), pack_work()); ec != packstore::Err::Ok && ec != packstore::Err::NotFound)
         return err_of(ec);
     if (e.card_no == tag_no_) tag_pending_ = prov_on_ = false;
     idx_[i] = idx_[--n_];
@@ -671,7 +674,7 @@ Err Store::flush_tag() {
         }
         n = side_encode(e.fp, tag_sid_, tag_, b, pv);
     }
-    if (const packstore::Err pe = db_.put_step(std::uint16_t(no | kSideKeyBit), b.first(n), pack_work()); pe != packstore::Err::Ok) {
+    if (const packstore::Err pe = db_.put(std::uint16_t(no | kSideKeyBit), b.first(n), pack_work()); pe != packstore::Err::Ok) {
         if (pe == packstore::Err::Again) return Err::Again;
         if (tag_sid_ != 0) e.sid = 0;   // not on flash: the entry stays an untagged card
         done();
@@ -897,7 +900,7 @@ void Store::ensure() const {
 
 Err Store::put_rec(std::uint16_t key, std::size_t n) {
     const auto rec = rec_buf().first(n);
-    if (const packstore::Err e = db_.put_step(key, rec, pack_work()); e != packstore::Err::Ok) return err_of(e);
+    if (const packstore::Err e = db_.put(key, rec, pack_work()); e != packstore::Err::Ok) return err_of(e);
     index(rec, false, key);
     return Err::Ok;
 }
@@ -921,7 +924,7 @@ bool Store::cap_step() {
         if (lo >= n_) return false;
         const std::uint16_t no = idx_[lo].card_no;
         for (const std::uint16_t bit : {kStepKeyBit, kSpecKeyBit, kSideKeyBit}) {
-            const packstore::Err e = db_.remove_step(std::uint16_t(no | bit), pack_work());
+            const packstore::Err e = db_.remove(std::uint16_t(no | bit), pack_work());
             if (e == packstore::Err::NotFound) continue;
             if (e == packstore::Err::Again) return true;   // under way: the same step next call
             if (e != packstore::Err::Ok) return false;
@@ -938,7 +941,7 @@ bool Store::cap_step() {
     if (deep <= kMaxDeep) return false;
     const unsigned lo = lowest(true);
     if (lo >= n_ || raw(idx_[lo]) == 0) return false;
-    const packstore::Err e = db_.put_step(idx_[lo].card_no, rec_buf().first(kRecBytes), pack_work());
+    const packstore::Err e = db_.put(idx_[lo].card_no, rec_buf().first(kRecBytes), pack_work());
     if (e == packstore::Err::Again) return true;
     if (e != packstore::Err::Ok) return false;
     idx_[lo].deep = false;
@@ -947,7 +950,7 @@ bool Store::cap_step() {
 
 Err Store::commit_spec(std::uint16_t card_no, std::size_t n) {
     const auto srec = steps_buf().first(n);
-    if (const packstore::Err e = db_.put_step(std::uint16_t(card_no | kSpecKeyBit), srec, pack_work()); e != packstore::Err::Ok) return err_of(e);
+    if (const packstore::Err e = db_.put(std::uint16_t(card_no | kSpecKeyBit), srec, pack_work()); e != packstore::Err::Ok) return err_of(e);
     if (const int i = by_no(card_no); i >= 0) idx_[unsigned(i)].spec = true;
     return Err::Ok;
 }
@@ -960,7 +963,7 @@ bool Store::spec_cap_step(std::uint16_t keep) {
         if (sc <= kMaxSpecCards) return false;
         const unsigned lo = lowest(false, false, true, keep);   // the section just stored stays, whatever its card's stamp
         if (lo >= n_) return false;
-        const packstore::Err e = db_.remove_step(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
+        const packstore::Err e = db_.remove(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
         if (e == packstore::Err::Again) return true;
         if (e != packstore::Err::Ok && e != packstore::Err::NotFound) return false;
         idx_[lo].spec = false;
@@ -1090,7 +1093,7 @@ std::size_t Store::run_read(std::uint16_t card_no, std::size_t off, std::span<st
 
 Err Store::put_steps(std::uint16_t card_no, std::size_t n) {
     const auto srec = steps_buf().first(n);
-    if (const packstore::Err e = db_.put_step(std::uint16_t(card_no | kStepKeyBit), srec, pack_work()); e != packstore::Err::Ok) return err_of(e);
+    if (const packstore::Err e = db_.put(std::uint16_t(card_no | kStepKeyBit), srec, pack_work()); e != packstore::Err::Ok) return err_of(e);
     if (const int i = by_no(card_no); i >= 0) idx_[unsigned(i)].steps = true;
     return Err::Ok;
 }
@@ -1109,7 +1112,7 @@ bool Store::steps_cap_step() {
         if (sc <= kMaxStepCards) return false;
         const unsigned lo = lowest(false, true);
         if (lo >= n_) return false;
-        const packstore::Err e = db_.remove_step(std::uint16_t(idx_[lo].card_no | kStepKeyBit), pack_work());
+        const packstore::Err e = db_.remove(std::uint16_t(idx_[lo].card_no | kStepKeyBit), pack_work());
         if (e == packstore::Err::Again) return true;
         if (e != packstore::Err::Ok && e != packstore::Err::NotFound) return false;
         idx_[lo].steps = false;

@@ -4,7 +4,6 @@
 #include "k2/core/log.hpp"
 #include "k2/pd/transcap.hpp"
 
-#include "k2/core/bbpersist.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/drivers/mode_ram.hpp"
@@ -21,7 +20,7 @@ namespace {
 // The ring is an overlay member: zero until claimed, and zeroed again by release (see mode_ram.hpp).
 K2_MODE_RAM_TRANS Rec g_rec;
 
-constexpr std::uint32_t kQuietMs = 300;          // link quiet before a flash write (as the black box)
+constexpr std::uint32_t kQuietMs = 300;          // link quiet before a flash write
 constexpr std::uint32_t kPersistMaxWaitMs = 2000;  // ... but a kept capture waits no longer than this
 
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
@@ -42,7 +41,7 @@ struct ModuleState {
 constinit ModuleState g_st;
 Tag g_tag;
 
-// In the debug ring beside the Black Box (empty until fs::rings_ready()).
+// In the debug ring (empty until fs::rings_ready()).
 Store& store() {
     static Store s(fs::bb_ring());
     return s;
@@ -93,7 +92,6 @@ std::uint32_t save_frozen(std::uint32_t run_id, std::uint16_t step) {
     const unsigned erased = store().erased();
     const std::uint32_t t0 = systick::millis();
     const Err e = store().save(g_rec, run_id, step, seq);
-    if (store().erased() != erased) bbpersist::ring_changed();   // older Black Box captures made room
     if (e != Err::Ok) {
         K2LOG("[TCAP] save failed err=%d\n", int(e));
         return 0;

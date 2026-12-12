@@ -1293,7 +1293,7 @@ def decode_memory(p):
     r["level"] = ("unknown" if not r["ok"] else "ok" if free is None or not blocks
                   else "error" if free * 100 < blocks * MEM_FS_ERROR_PCT
                   else "caution" if free * 100 < blocks * MEM_FS_CAUTION_PCT else "ok")
-    # Card / Black Box storage (k2::fs::Rings), 5 more bytes since the ring fix; None on older firmware.
+    # Debug ring storage (k2::fs::Rings: the transition captures; cards and Black Box captures before), 5 more bytes since the ring fix; None on older firmware.
     r["rings"], r["rings_addr"] = None, 0
     if len(p) >= MEMORY_PAYLOAD + 5:
         r["rings"] = _name_of(RINGS_STATES, p[47])
@@ -1315,14 +1315,14 @@ RINGS_STATES = ("on", "run-not-free", "legacy-pending", "off", "cards-pending") 
 def render_rings(r):
     s = r["rings"]
     if s == "on":
-        return "card/BB storage: on"
+        return "debug ring storage: on"
     if s == "run-not-free":   # 1, 2, 4: firmware before the 0x080CB000 volume
-        return f"card/BB storage: off, run not free at 0x{r['rings_addr']:08X}"
+        return f"debug ring storage: off, run not free at 0x{r['rings_addr']:08X}"
     if s == "legacy-pending":
-        return "card/BB storage: off, legacy wipe pending"
+        return "debug ring storage: off, legacy wipe pending"
     if s == "cards-pending":
-        return "card/BB storage: off, old cards not moved yet"
-    return "card/BB storage: off"
+        return "debug ring storage: off, old cards not moved yet"
+    return "debug ring storage: off"
 
 
 STORE_OP_SCRUB, STORE_OP_CHECK = 5, 6   # remote_proto.hpp kStoreScrub / kStoreCheck
@@ -5769,19 +5769,49 @@ def blackbox_call(link, op, arg=None):
     return p[0], struct.unpack_from("<I", p, 1)[0], struct.unpack_from("<I", p, 5)[0], bytes(p[9:])
 
 
-CAP_TRIGGERS = {0: "empty", 1: "contract", 2: "hard_reset", 3: "vbus_dip", 4: "detach", 5: "edges"}
+CAP_TRIGGERS = {0: "empty", 1: "contract", 2: "hard_reset", 3: "vbus_dip", 4: "detach", 5: "edges", 6: "refusal", 7: "reboot"}
+# The boot's look at the retained ring and slots (pdtrace::Retain), after the per-slot flags of the capture list (1.4.3 on).
+NOINIT_RESULTS = ["none", "por", "unsealed", "bad header", "bad crc", "kept"]
+BB_CAP_LIST_BYTES = 4 + 3 * 7           # now_ms, then 3 x trigger(1) len(2) age_ms(4)
+BB_RAM_NOTE = ("captures are RAM only now: previous-boot captures survive a warm reset (reboot, fault), "
+               "not a power-off; flash captures of older firmware were removed")
+
+
+def blackbox_noinit_of(p):
+    """The RetainInfo trailer of a capture list: {result, kept, tail_bytes}, None on firmware without it."""
+    if len(p) < BB_CAP_LIST_BYTES + 3 + 4:
+        return None
+    o = BB_CAP_LIST_BYTES + 3
+    return {"result": _tc_name(NOINIT_RESULTS, p[o]), "kept": p[o + 1], "tail_bytes": p[o + 2] | p[o + 3] << 8}
 
 
 def blackbox_captures(link):
-    """The trigger-frozen captures: [{slot, trigger, bytes, age_ms}], empty slots omitted."""
-    p = link.call(CMD_BLACK_BOX, bytes([BB_CAP_LIST])).payload
-    _need(p, 4 + 3 * 7, "blackbox captures")
+    """The trigger-frozen captures: [{slot, trigger, bytes, age_ms}], empty slots omitted. Firmware with RAM-only captures
+    adds previous_boot (kept over a warm reset; age_ms 0)."""
+    return blackbox_captures_of(link.call(CMD_BLACK_BOX, bytes([BB_CAP_LIST])).payload)
+
+
+def blackbox_captures_of(p):
+    _need(p, BB_CAP_LIST_BYTES, "blackbox captures")
+    flags = p[BB_CAP_LIST_BYTES:BB_CAP_LIST_BYTES + 3] if len(p) >= BB_CAP_LIST_BYTES + 3 else None
     out = []
     for k in range(3):
         trig, n, age = struct.unpack_from("<BHI", p, 4 + 7 * k)
         if trig:
-            out.append({"slot": k, "trigger": CAP_TRIGGERS.get(trig, str(trig)), "bytes": n, "age_ms": age})
+            c = {"slot": k, "trigger": CAP_TRIGGERS.get(trig, str(trig)), "bytes": n, "age_ms": age}
+            if flags is not None:
+                c["previous_boot"] = bool(flags[k] & 1)
+            out.append(c)
     return out
+
+
+def blackbox_noinit(link):
+    """What this boot kept of the previous boot's Black Box (the warm-reset check)."""
+    r = blackbox_noinit_of(link.call(CMD_BLACK_BOX, bytes([BB_CAP_LIST])).payload)
+    if r is None:
+        raise SystemExit("blackbox noinit: not in this firmware (captures were kept on flash before 1.4.3)")
+    r["note"] = BB_RAM_NOTE
+    return r
 
 
 def blackbox_capture_read(link, slot):
@@ -5799,7 +5829,12 @@ def blackbox_capture_read(link, slot):
 
 def cmd_blackbox(link, a):
     if a.bb_cmd == "captures":
-        return blackbox_captures(link)
+        p = link.call(CMD_BLACK_BOX, bytes([BB_CAP_LIST])).payload
+        if blackbox_noinit_of(p) is not None:   # RAM-only firmware: an empty list after the update is not a loss to hide
+            print(f"note: {BB_RAM_NOTE}", file=sys.stderr)
+        return blackbox_captures_of(p)
+    if a.bb_cmd == "noinit":
+        return blackbox_noinit(link)
     if a.bb_cmd == "clear-captures":
         link.call(CMD_BLACK_BOX, bytes([BB_CAP_CLEAR]))
         return {"cleared": True}
@@ -6788,8 +6823,9 @@ def _render(name, r):
     if name == "blackbox" and isinstance(r, list):   # `blackbox captures`: the frozen captures
         if not r:
             return "no captures"
-        return "\n".join(f"  slot {c['slot']}: {c['trigger']}, {c['bytes']} bytes, {c['age_ms'] / 1000:g} s ago"
-                         for c in r)
+        lines = [f"  slot {c['slot']}: {c['trigger']}, {c['bytes']} bytes, "
+                 + ("previous boot" if c.get("previous_boot") else f"{c['age_ms'] / 1000:g} s ago") for c in r]
+        return "\n".join(lines)
     if not isinstance(r, dict):
         return json.dumps(r)
     if name == "match":
@@ -7625,6 +7661,7 @@ def build_parser():
     sbbs.add_parser("resume", help="record again")
     sbbs.add_parser("captures", help="list the trigger-frozen captures (read one with pd_trace.py capture N)")
     sbbs.add_parser("clear-captures", help="drop the trigger-frozen captures")
+    sbbs.add_parser("noinit", help="what this boot kept of the previous boot: kept N captures + ring tail, or cleared (por, unsealed, bad header, bad crc)")
     sub.add_parser("diagnose", help="the Black Box diagnosis the K2 shows (verdict, findings, healthy lines; "
                                     "read-only; offline: tools/pd_trace.py diagnose)")
     stc = sub.add_parser("transcap", help="transition capture: arm / trigger / status (dump and plot: tools/pd_trace.py transition)")

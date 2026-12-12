@@ -131,8 +131,8 @@ below 3.3 ms edge to TX_START). It is NOT bounded by code alone:
   per journal pump on record ("[CJRN] begin ok ... worst=21ms" to "replan ok ... worst=38ms"), more with an erase or compaction. The app spans both flash banks, so there
   is no read-while-write. Writers that can run during a live contract: the charger journal (now gated, below), PD Stress's
   journal (exception), the phase / attempt / finish / meta records of a charger-test run (written just before the run's own
-  Request, by design). The Black Box persister (include/k2/core/bbpersist.hpp) and the Rd comeback record (src/core/rd_comeback.cpp) wait for
-  300 ms of a quiet link; other savers were not audited here.
+  Request, by design). The Rd comeback record (src/core/rd_comeback.cpp) waits for 300 ms of a quiet link (the Black Box no longer writes
+  flash); other savers were not audited here.
 - **`delay_ms`** waits do not call `service()` (`wait_hook`, src/core/main_loop.cpp:148, samples buttons and the transition
   capture only).
 

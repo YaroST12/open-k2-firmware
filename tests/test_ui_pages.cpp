@@ -2148,7 +2148,7 @@ static void test_identify_page() {
 // BACK returns to the list and a second BACK leaves the submenu.
 static void test_blackbox_submenu() {
     Ui &ui = fresh_ui();
-    pdtrace::init();
+    pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
     open_act(ui, bench::Place::Log, 7, kT0);   // Log > Black Box
     CHECK_EQ(ui.menu() == Menu::BlackBox, 1);
     CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::BlackBox));
@@ -2169,14 +2169,14 @@ static void test_blackbox_submenu() {
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 150);     // and the place to the ring
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Log));
-    pdtrace::init();
+    pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
 }
 
 // Bench > Log is the PD diagnosis as a place page: the place's title, the verdict stamp under the bar (the waiting state has
 // no verdict: the surface fill), the findings, then the Black Box row last, the only row OK opens.
 static void test_log_place() {
     Ui &ui = fresh_ui();
-    pdtrace::init();
+    pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
     ui.context().keep.place_sel[static_cast<int>(bench::Place::Log)] = 0;   // an earlier test left the place on another row
     ui.open_place(bench::Place::Log, kT0);
     const uint32_t t_open = settle(ui, kT0);
@@ -3923,7 +3923,7 @@ static void test_bbox_timeline_renders() {
     if (!std::getenv("K2_DUMP")) return;
     for (int rot = 0; rot < 4; rot++) {
         Ui &ui = fresh_ui();
-        pdtrace::init();
+        pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
         uint32_t t = kT0;
         ui.set_rotation(uint8_t(rot), t);
         open_act(ui, bench::Place::Log, 7, t);
@@ -3938,7 +3938,7 @@ static void test_bbox_timeline_renders() {
         for (int i = 0; i < 4; i++) ui.tick(t += 100);
         t = settle(ui, t);
         dump_ui("bbox_timeline", rot);
-        pdtrace::init();
+        pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
     }
 }
 
