@@ -1201,8 +1201,9 @@ var K2Proto = (function () {
       for (;;) {
         try { return await self._once(cmd, payload, o); }
         catch (e) {
-          // a Busy with a reason byte is a refusal, not a moment's wait (a screenshot during a timing run): not retried
-          var again = e instanceof RemoteError && e.status === STATUS.BUSY && !e.payload.length && o.busyMs && Date.now() - t0 < o.busyMs;
+          // a screenshot refused for a timing run is a refusal, not a moment's wait: not retried
+          var again = e instanceof RemoteError && e.status === STATUS.BUSY && o.busyMs && Date.now() - t0 < o.busyMs &&
+                      !(cmd === CMD.SCREENSHOT && e.payload.length && e.payload[0] === SHOT_REFUSED_TIMING);
           if (!again) throw e;
           await sleep(self.busyPollMs);
         }
@@ -3969,7 +3970,12 @@ var K2Proto = (function () {
     };
     t.screenshot = async function () {
       if (!f) throw new Error("fetch is not available");
-      return decodeBmp565(await check(await f(base + "/api/screenshot.bmp")).arrayBuffer());
+      var res = await f(base + "/api/screenshot.bmp");
+      if (!res.ok) {   // the device's reason (a timing run, not built in), not only the status
+        var why = ""; try { why = (await res.json()).error || ""; } catch (e) { /* no JSON body */ }
+        throw new Error("HTTP " + res.status + (why ? ": " + why : ""));
+      }
+      return decodeBmp565(await res.arrayBuffer());
     };
     return t;
   }

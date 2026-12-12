@@ -2004,6 +2004,11 @@ test("http: a network failure rejects the call", async () => {
   await assert.rejects(() => link.call(P.CMD.PING), /offline/);
 });
 
+test("http: a refused screenshot names the device's reason", async () => {
+  const { t } = httpRig(() => jsonRes({ error: "busy: a PD timing run is on the wire; screenshot after it" }, 503));
+  await assert.rejects(() => t.screenshot(), /HTTP 503: busy: a PD timing run/);
+});
+
 test("http: screenshot decodes the BMP (RGB565 top-down) into rgba", async () => {
   const w = 2, h = 2, hdr = new Uint8Array(66), dv = new DataView(hdr.buffer);
   hdr[0] = 0x42; hdr[1] = 0x4D; dv.setUint32(10, 66, true); dv.setUint32(18, w, true); dv.setInt32(22, -h, true); dv.setUint16(28, 16, true);
