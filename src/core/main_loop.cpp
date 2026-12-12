@@ -38,6 +38,7 @@
 #include "k2/drivers/buttons.hpp"
 #include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/fs_flash.hpp"
+#include "k2/chargertest/charger_journal_hw.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/pins.hpp"
@@ -263,9 +264,11 @@ constexpr uint32_t kEraseQuietMs = 1000;
         const bool card_wrote = k2::report_card::hw::poll(may_erase);
         mark(Stage::SpecSave);                   // a finished PD Spec run's save, one write a pass (it ran inside the UI tick: stage ui)
         const bool spec_wrote = c.ui.store_poll(now, may_erase && !card_wrote);
+        mark(Stage::JStage);                     // the charger-test journal's stage: the last run drained to /jr, then its sectors erased
+        const bool staged = !card_wrote && !spec_wrote && may_erase && k2::charger_journal::hw::stage_poll(now);
         mark(Stage::FsPrep);                     // pre-erase of the next free littlefs blocks, so the next saves skip their erases
-        const bool prep = !card_wrote && !spec_wrote && may_erase && k2::fs::pre_erase_poll(now);
-        const bool may_rest = !card_wrote && !spec_wrote && !prep && may_erase;
+        const bool prep = !card_wrote && !spec_wrote && !staged && may_erase && k2::fs::pre_erase_poll(now);
+        const bool may_rest = !card_wrote && !spec_wrote && !staged && !prep && may_erase;
         mark(Stage::Battery);                    // each flash writer its own stage: a stall names the one that wrote
         k2::battery::hw::poll(now, may_rest);    // battery recorder: every sample; its record only at a phase boundary
         mark(Stage::Memstat);

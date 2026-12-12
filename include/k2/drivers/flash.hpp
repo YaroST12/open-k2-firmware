@@ -80,16 +80,20 @@ Status clear_marker(Hw& hw) {
 // ---- Store regions --------------------------------------------------------------------------
 //
 //   file system  0x080CB000..0x080F7800  178 KB, 89 blocks of 2 KB: littlefs (k2/core/fs.hpp); erase and program
-//   debug ring   0x080F7800..0x080FF800   32 KB, 16 blocks of 2 KB: Black Box + transcap ringlog
+//   debug ring   0x080F7800..0x080FD800   24 KB, 12 blocks of 2 KB: transcap ringlog
+//   stage ring   0x080FD800..0x080FF800    8 KB,  4 blocks of 2 KB: the charger-test journal's staged run (k2/chargertest/journal_stage.hpp)
 //   kept page    0x080FF800..0x08100000    2 KB: untouched top page ("5A 00 00 A5")
 inline constexpr std::uint32_t kFsBase = 0x080CB000, kFsEnd = 0x080F7800;
 inline constexpr std::uint32_t kSectorSize = 0x800;          // 2 KB erase unit
 inline constexpr std::uint32_t kFsBlocks = (kFsEnd - kFsBase) / kSectorSize;           // 89
 inline constexpr std::uint32_t kFsVolumeBlocks = kFsBlocks;                            // 89
-inline constexpr unsigned kBbRingSectors = 16;
+inline constexpr unsigned kBbRingSectors = 12;
 inline constexpr std::uint32_t kBbRingBase = kFsEnd;                                   // 0x080F7800
-inline constexpr std::uint32_t kRingBase = kBbRingBase;
-inline constexpr unsigned kRingSectors = kBbRingSectors;
+inline constexpr unsigned kStageSectors = 4;
+inline constexpr std::uint32_t kStageBase = kBbRingBase + kBbRingSectors * kSectorSize; // 0x080FD800
+inline constexpr std::uint8_t kStageKind = 'J';
+inline constexpr std::uint32_t kRingBase = kBbRingBase;                                 // both rings: the raw-sector range
+inline constexpr unsigned kRingSectors = kBbRingSectors + kStageSectors;                // 16
 inline constexpr std::uint32_t kRingEnd = kRingBase + kRingSectors * kSectorSize;      // 0x080FF800
 inline constexpr std::uint8_t kBbRingKind = 'B';
 inline constexpr std::uint32_t kFlashEnd = 0x08100000;

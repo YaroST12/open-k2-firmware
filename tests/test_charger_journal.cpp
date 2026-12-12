@@ -1070,7 +1070,252 @@ static void test_the_write_gate_keeps_writes_out_of_the_post_contract_window() {
     CHECK_EQ(cj::contract_age_ms(5, 0xFFFFFFF0u, 1), 4u);           // across the millis wrap
 }
 
+
+// ---- the stage (k2/chargertest/journal_stage.hpp): the same run staged reads back like the volume's, and drains to the same files
+
+#include "ramflash.hpp"
+
+// The volume and the stage ring on one RAM flash (one cut counter for both); reboot() rebuilds everything from the bytes.
+struct StagedVol {
+    k2test::RamFlash flash;
+    std::unique_ptr<fs::Fs> fs;
+    std::unique_ptr<ringlog::RingN<flash::kStageSectors>> ring;
+    std::unique_ptr<cj::Staging> st;
+    std::unique_ptr<cj::Journal> j;
+    StagedVol() { reboot(); }
+    void reboot() {
+        j.reset(); st.reset(); ring.reset();
+        flash.revive();
+        fs = std::make_unique<fs::Fs>(flash, flash::kFsBlocks);
+        bool fm = false;
+        fs->mount_or_format(fm);
+        ring = std::make_unique<ringlog::RingN<flash::kStageSectors>>(flash, flash::kStageBase, flash::kStageKind);
+        ring->scan();
+        st = std::make_unique<cj::Staging>(*ring, *fs);
+        st->open();
+        j = std::make_unique<cj::Journal>(*fs, st.get());
+    }
+    cj::Err settle(std::span<const ct::Step> steps, std::uint32_t run = kRun) { return j->settle(run, kOpt, evidence(), steps); }
+    unsigned drain() {
+        unsigned n = 0;
+        while (n < 400 && st->step(true) != cj::Staging::Step::Idle) ++n;
+        return n;
+    }
+};
+
+// Everything a replay says, as one string (equal strings = the same resume).
+static std::string key(const cj::Replay& r) {
+    std::string s = std::to_string(r.found) + "/" + std::to_string(r.unfinished) + "/" + std::to_string(int(r.problem)) + "/" +
+                    std::to_string(r.run_id) + "/" + std::to_string(r.options.selected) + "/" + std::to_string(r.count) + "/" +
+                    std::to_string(r.resumed) + "/" + std::to_string(int(r.phase)) + "/" + std::to_string(r.phase_index) + "/" +
+                    std::to_string(r.has_meta) + "/" + std::to_string(r.meta.units.n) + "/" + std::to_string(r.meta.cable_seq) + "/" +
+                    std::to_string(r.attempt_index) + "/" + std::to_string(r.attempts) + "/" + std::to_string(r.evidence.session);
+    for (std::size_t n = 0; n < r.count; ++n) {
+        std::uint8_t b[cj::kRowBytes];
+        cj::encode_row(b, r.steps[n]);
+        for (std::uint8_t x : b) s += char('a' + (x & 15)), s += char('a' + (x >> 4));
+    }
+    return s;
+}
+template <class V>
+static std::string replay_key(V& v) {
+    auto r = std::make_unique<cj::Replay>();
+    v.j->replay(*r);
+    return key(*r);
+}
+
+// The run's journal calls, one per op, on either volume; `steps` is the live plan.
+template <class V>
+static void run_op(V& v, int op, std::vector<ct::Step>& steps) {
+    switch (op) {
+    case 0: v.j->start_arm(); v.settle(steps); break;
+    case 1: { cj::RunMeta m; m.units.add(ct::Unit::Pd); m.cable_seq = 7; v.j->meta(m); break; }
+    case 2: v.j->phase(cj::Phase::Request, steps, 8); break;
+    case 3: steps[8].verdict = ct::Verdict::Pass; steps[8].measured_mv = 4980; v.j->note(steps, 8); v.settle(steps); break;
+    case 4: v.j->phase(cj::Phase::Request, steps, 9); break;
+    case 5: steps[9].verdict = ct::Verdict::Fail; steps[9].reason = ct::Reason::NoContract; steps[9].tries = 2; v.j->note(steps, 9); v.settle(steps); break;
+    case 6: v.j->attempt(1, 1); break;
+    case 7: {   // the late AVS list goes: a replan (the PD section and the header)
+        std::vector<ct::Step> next = fh22(false);
+        for (auto& s : next) for (const auto& o : steps) if (same_row(ct::Step{s}, o) || (s.algorithm == o.algorithm && s.pos == o.pos && s.mv == o.mv && s.ma == o.ma && s.hunt == o.hunt)) { s.verdict = o.verdict; s.measured_mv = o.measured_mv; s.reason = o.reason; s.tries = o.tries; }
+        steps = next;
+        v.j->note_plan(steps); v.settle(steps);
+        break;
+    }
+    case 8: steps[12].verdict = ct::Verdict::Pass; v.j->note(steps, 12); v.settle(steps); break;
+    case 9: v.j->resumed(1); break;
+    case 10: for (std::size_t n = 21; n < 29 && n < steps.size(); ++n) { steps[n].verdict = ct::Verdict::Skip; v.j->note(steps, n); } v.settle(steps); break;
+    case 11: v.j->phase(cj::Phase::Handover, steps, steps.size()); break;
+    case 12: v.j->finish(2, 0); break;
+    }
+}
+static constexpr int kOps = 13;
+
+static void test_a_staged_run_replays_like_the_volume() {
+    Vol u;
+    StagedVol s;
+    std::vector<ct::Step> su = fh22(true), ss = fh22(true);
+    CHECK_EQ(s.st->begin(kRun), true);
+    int diverged = -1;
+    for (int op = 0; op < kOps; ++op) {
+        run_op(u, op, su);
+        run_op(s, op, ss);
+        if (replay_key(u) != replay_key(s) && diverged < 0) {
+            diverged = op;
+            const std::string ku = replay_key(u), ks = replay_key(s);
+            std::size_t at = 0;
+            while (at < ku.size() && at < ks.size() && ku[at] == ks[at]) ++at;
+            std::printf("op %d differs at %zu:\n  u=%s\n  s=%s\n", op, at, ku.substr(0, 120).c_str(), ks.substr(0, 120).c_str());
+            std::printf("  staged: broken=%d last_fs=%d records=%u bytes=%u mode=%d pending=%d u.broken=%d\n", s.j->broken(), int(s.j->last_fs()), s.st->records(), unsigned(s.st->bytes()), int(s.st->mode()), s.j->pending(), u.j->broken());
+        }
+        if (op == 6) {   // a reboot mid-run: the boot replays and adopts the run (hw::load), the stage goes on
+            s.reboot();
+            CHECK_EQ(s.st->staging(), true);
+            if (replay_key(u) != replay_key(s) && diverged < 0) diverged = 100 + op;
+            auto r = std::make_unique<cj::Replay>();
+            s.j->replay(*r);
+            s.j->adopt(*r);
+            CHECK_EQ(s.st->resume(r->run_id), true);
+        }
+    }
+    CHECK_EQ(diverged, -1);
+    CHECK_EQ(s.j->pending(), false);
+    CHECK_EQ(s.fs->exists(cj::kHeaderPath), false);    // nothing reached the volume during the run
+    CHECK_EQ(s.fs->exists("/jr"), false);
+    std::printf("[journal] staged run: %u records, %u of %u bytes\n", s.st->records(), unsigned(s.st->bytes()), unsigned(s.st->capacity()));
+    CHECK_EQ(s.st->overflowed(), false);
+    const unsigned steps = s.drain();
+    CHECK_EQ(steps > 0 && steps < 400, true);
+    CHECK_EQ(s.st->clean(), true);
+    // the drained volume holds byte for byte what the unstaged run wrote
+    Snap a = snap(u);
+    Snap b;
+    {
+        std::array<uint8_t, 2048> buf{};
+        for (const char* n : {cj::kHeaderPath, cj::section_path(S::Pd), cj::section_path(S::Pps), cj::section_path(S::Qc),
+                              cj::section_path(S::Oem), cj::section_path(S::Ext), "/jr/ph.rec", "/jr/rs.rec", "/jr/mt.rec",
+                              "/jr/at.rec", "/jr/fin.rec"}) {
+            std::size_t k = 0;
+            if (s.fs->read_file(n, buf, k) == fs::Err::Ok) b[n].assign(buf.begin(), buf.begin() + long(k));
+            if (u.fs->read_file(n, buf, k) == fs::Err::Ok) a[n].assign(buf.begin(), buf.begin() + long(k));
+        }
+    }
+    CHECK_EQ(changed(a, b) == std::string(), true);
+    if (!changed(a, b).empty()) std::printf("drained files differ: %s\n", changed(a, b).c_str());
+    CHECK_EQ(a.size(), b.size());
+    s.reboot();
+    CHECK_EQ(replay_key(u) == replay_key(s), true);
+}
+
+// A run resumed after the idle drain stages again, as patches over the volume's files.
+static void test_a_run_resumed_after_the_drain_stages_again() {
+    Vol u;
+    StagedVol s;
+    std::vector<ct::Step> su = fh22(true), ss = fh22(true);
+    CHECK_EQ(s.st->begin(kRun), true);
+    for (int op = 0; op <= 6; ++op) { run_op(u, op, su); run_op(s, op, ss); }
+    s.reboot();
+    s.drain();
+    CHECK_EQ(s.st->clean(), true);
+    auto r = std::make_unique<cj::Replay>();
+    s.j->replay(*r);
+    CHECK_EQ(r->found && r->unfinished, true);
+    s.j->adopt(*r);
+    CHECK_EQ(s.st->resume(r->run_id), true);
+    CHECK_EQ(s.st->staging(), true);
+    for (int op = 7; op < kOps; ++op) { run_op(u, op, su); run_op(s, op, ss); }
+    CHECK_EQ(replay_key(u) == replay_key(s), true);
+    s.reboot();
+    CHECK_EQ(replay_key(u) == replay_key(s), true);
+    s.drain();
+    s.reboot();
+    CHECK_EQ(replay_key(u) == replay_key(s), true);
+}
+
+// A power cut at any program or erase of a staged run (over a closed earlier run on the volume), its drain and its erases: the
+// replay is the one before the call the cut fell in or the one after it, and the drain after the reboot keeps it.
+static void test_a_staged_run_survives_a_cut_anywhere() {
+    const auto prepare = [](StagedVol& v) {   // run 4, closed, on the volume; a stale file of an older layout beside it
+        std::vector<ct::Step> old = plan(6);
+        v.j->start_arm(); v.settle(old, 4);
+        v.j->finish(2, 0);
+        v.fs->write_file("/jr/sp.rec", std::vector<uint8_t>(20, 1));
+    };
+    std::vector<std::string> keys;
+    int total = 0;
+    {
+        StagedVol p;
+        prepare(p);
+        keys.push_back(replay_key(p));
+        std::vector<ct::Step> st = fh22(true);
+        const int ops0 = p.flash.ops();
+        CHECK_EQ(p.st->begin(kRun), true);
+        for (int op = 0; op < kOps; ++op) { run_op(p, op, st); keys.push_back(replay_key(p)); }
+        p.drain();
+        CHECK_EQ(p.st->clean(), true);
+        CHECK_EQ(p.fs->exists("/jr/sp.rec"), false);
+        total = p.flash.ops() - ops0;
+    }
+    int bad = 0;
+    for (int cut = 0; cut < total; ++cut) {
+        StagedVol v;
+        prepare(v);
+        std::vector<ct::Step> st = fh22(true);
+        v.flash.cut_after(cut);
+        int in = -2;   // -1: in begin, 0..kOps-1: in that op, kOps: in the drain
+        if (!v.st->begin(kRun) || v.flash.dead()) in = -1;
+        for (int op = 0; op < kOps && in == -2; ++op) { run_op(v, op, st); if (v.flash.dead()) in = op; }
+        if (in == -2) { for (int k = 0; k < 400 && v.st->step(true) != cj::Staging::Step::Idle; ++k) if (v.flash.dead()) { in = kOps; break; } }
+        v.reboot();
+        const std::string got = replay_key(v);
+        bool ok;
+        if (in == -1) ok = got == keys[0];
+        else if (in == -2 || in == kOps) ok = got == keys.back();
+        else ok = got == keys[std::size_t(in)] || got == keys[std::size_t(in) + 1] ||
+                  ((in == 0 || in == 7) && got.rfind("0/", 0) == 0);   // the arm and the replan write several files: none found between
+        v.drain();
+        v.reboot();
+        ok = ok && replay_key(v) == got && v.st->clean();
+        if (!ok && ++bad < 5) std::printf("staged cut %d in op %d: replay not before/after\n", cut, in);
+    }
+    std::printf("[journal] staged cut sweep over %d ops: %d wrong\n", total, bad);
+    CHECK_EQ(bad, 0);
+}
+
+// A run longer than the stage: the journal drains it inside the run, one file a pump, before the ring is full; the rest of the run
+// writes to the volume; the replay matches the unstaged run's throughout.
+static void test_a_run_longer_than_the_stage_drains_inside_it() {
+    Vol u;
+    StagedVol s;
+    std::vector<ct::Step> su = plan(ct::kMaxSteps), ss = plan(ct::kMaxSteps);
+    CHECK_EQ(s.st->begin(kRun), true);
+    run_op(u, 0, su); run_op(s, 0, ss);
+    int diverged = -1;
+    for (std::size_t i = 0; i < ss.size(); ++i) {
+        u.j->phase(cj::Phase::Request, su, i); s.j->phase(cj::Phase::Request, ss, i);
+        su[i].verdict = ss[i].verdict = i % 5 ? ct::Verdict::Pass : ct::Verdict::Fail;
+        su[i].measured_mv = ss[i].measured_mv = std::uint16_t(4000 + i);
+        u.j->note(su, i); s.j->note(ss, i);
+        u.settle(su); s.settle(ss);
+        if (diverged < 0 && replay_key(u) != replay_key(s)) diverged = int(i);
+    }
+    CHECK_EQ(diverged, -1);
+    CHECK_EQ(s.st->overflowed(), false);
+    CHECK_EQ(int(s.st->mode()), int(cj::Staging::Mode::Spent));   // drained inside the run (overflowed: it would have been at once)
+    CHECK_EQ(s.j->broken(), false);
+    s.reboot();
+    CHECK_EQ(replay_key(u) == replay_key(s), true);
+    s.drain();
+    CHECK_EQ(s.st->clean(), true);
+    s.reboot();
+    CHECK_EQ(replay_key(u) == replay_key(s), true);
+}
+
 int main() {
+    test_a_run_longer_than_the_stage_drains_inside_it();
+    test_a_staged_run_replays_like_the_volume();
+    test_a_run_resumed_after_the_drain_stages_again();
+    test_a_staged_run_survives_a_cut_anywhere();
     test_the_write_gate_keeps_writes_out_of_the_post_contract_window();
     test_a_resume_mid_pd_keeps_the_planners_step_order();
     test_the_header_carries_the_plan_order(); test_plan_pending_ignores_verdicts(); test_a_transition_flag_survives_a_reboot();

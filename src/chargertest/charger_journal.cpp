@@ -15,7 +15,18 @@
 
 namespace k2::charger_journal::hw {
 namespace {
-Journal g_j(fs::instance());
+// The stage (k2/chargertest/journal_stage.hpp): a run's writes go to the stage ring, the volume gets them at idle.
+Staging g_st(fs::stage_ring(), fs::instance());
+Journal g_j(fs::instance(), &g_st);
+// The stage's log: a drain's start (its ms), the erases since the drain, the one in-run drain or overflow line per run.
+struct StageLog {
+    std::uint32_t t0, last_ms;
+    std::uint16_t erased;
+    bool draining, full_logged;
+    bool live;   // a run is on the stage and not over (armed, or adopted at boot for a resume): the idle drain waits for its finish
+} g_sl;
+constexpr std::uint32_t kStageGapMs = 200;   // one drain write or erase per gap at idle (the pre-erase's pace)
+void stage_watch();
 bool g_broken_logged;   // the first refused write after a failure is named; the rest of the run's refusals are not (a run logged 98)
 
 // The totals of one burst of writes (an arm, or the sections a plan change or a verdict made dirty), for the one line that closes it.
@@ -56,13 +67,74 @@ void slow(const char* what, std::uint32_t ms) {
 // The end of one timed journal write (started at t0): any call over kSlowMs is named, a failure is reported with its time.
 // One out-of-line tail for every write (a template per write repeated it).
 [[gnu::noinline]] void timed(const char* what, std::uint32_t t0, Err r) {
+    stage_watch();
     const std::uint32_t ms = systick::millis() - t0;
     slow(what, ms);
     report(what, r, ms);
 }
 }  // namespace
 
-void mount() { K2LOG("[CJRN] journal in /jr on littlefs\n"); }
+namespace {
+// The stage leaves the run's ring (a drain inside it, or no room at all): said once per run.
+void stage_watch() {
+    if (g_sl.full_logged || g_st.mode() != Staging::Mode::Spent || g_st.run() == 0) return;
+    if (!g_st.overflowed() && g_st.drained_files() == 0) return;
+    g_sl.full_logged = true;
+    if (g_st.overflowed()) K2LOG("[STAGE] full: no room, drained %u files at once (%s); the run writes to /jr\n", unsigned(g_st.drained_files()),
+                                 fs::err_name(g_st.last_err()));
+    else K2LOG("[STAGE] full: drained %u files in the run; the run writes to /jr\n", unsigned(g_st.drained_files()));
+}
+
+// One drain write, mark or erase; logs the drain's end and the last erase.
+Staging::Step stage_step() {
+    if (g_st.staging() && !g_sl.draining) { g_sl.draining = true; g_sl.t0 = systick::millis(); }
+    const Staging::Step s = g_st.step(true);
+    switch (s) {
+    case Staging::Step::Marked:
+        K2LOG("[STAGE] drained files=%u ms=%u\n", unsigned(g_st.drained_files()), unsigned(systick::millis() - g_sl.t0));
+        g_sl.draining = false; g_sl.full_logged = true;   // the run is over: no "full" line for this drain
+        break;
+    case Staging::Step::Failed:
+        K2LOG("[STAGE] drain failed after %u files: %s; the staged rest is dropped, /jr keeps what it got\n",
+              unsigned(g_st.drained_files()), fs::err_name(g_st.last_err()));
+        g_sl.draining = false; g_sl.full_logged = true;
+        break;
+    case Staging::Step::Erased:
+        ++g_sl.erased;
+        if (g_st.clean()) { K2LOG("[STAGE] erased %u\n", unsigned(g_sl.erased)); g_sl.erased = 0; }
+        break;
+    default:
+        break;
+    }
+    return s;
+}
+}  // namespace
+
+void mount() {
+    K2LOG("[CJRN] journal in /jr on littlefs\n");
+    if (!fs::rings_ready()) { K2LOG("[STAGE] off: the rings are not up, runs write to /jr\n"); return; }
+    const Staging::Open o = g_st.open();
+    if (o.foreign) K2LOG("[STAGE] %u sectors hold other data (debug-ring captures of an older layout): erased at idle, those captures are gone\n",
+                         o.foreign);
+    if (o.records) K2LOG("[STAGE] staged run %u: %u records, %u B, %u files, merged over /jr\n", unsigned(o.run), o.records,
+                         unsigned(o.bytes), o.files);
+}
+
+bool stage_clean() { return g_st.mode() == Staging::Mode::Off || g_st.clean(); }
+
+bool stage_poll(std::uint32_t now) {
+    if (g_sl.live || stage_clean() || now - g_sl.last_ms < kStageGapMs) return false;
+    g_sl.last_ms = now;
+    const Staging::Step s = stage_step();
+    return s != Staging::Step::Idle && s != Staging::Step::Busy;
+}
+
+Prep prep_step() {
+    if (stage_clean()) return Prep::Done;
+    const Staging::Step s = stage_step();
+    return s == Staging::Step::Failed ? Prep::Failed : stage_clean() ? Prep::Done : Prep::Busy;
+}
+
 bool load(Replay& into) {
     g_j.replay(into);
     if (!into.found) {
@@ -85,12 +157,18 @@ bool load(Replay& into) {
     // question has an answer in the log.
     if (!into.unfinished) { K2LOG("[CJRN] run %u is closed, not resumed\n", unsigned(into.run_id)); return false; }
     g_j.adopt(into);   // later changes are written as changes to the section files read here
+    g_sl.full_logged = false;
+    if (g_st.mode() != Staging::Mode::Off && !g_st.resume(into.run_id)) K2LOG("[STAGE] run %u resumes on /jr (the stage is not clear)\n", unsigned(into.run_id));
+    g_sl.live = true;   // the run waits for its resume (or its close): its staged files stay on the stage until then
     return true;
 }
 
-void arm_start() {
+void arm_start(std::uint32_t run_id) {
     g_job = {true, true, systick::millis(), 0, 0, 0, 0, 0, 0, 0, 0};
     g_broken_logged = false;
+    g_sl.full_logged = false;
+    g_sl.live = true;
+    if (g_st.mode() != Staging::Mode::Off && !g_st.begin(run_id)) K2LOG("[STAGE] run %u not staged (the stage is not clear): it writes to /jr\n", unsigned(run_id));
     g_j.start_arm();
 }
 bool working() { return g_j.working(); }
@@ -100,6 +178,7 @@ void cancel() {
     if (g_j.working()) K2LOG("[CJRN] begin cancelled after %u pumps\n", static_cast<unsigned>(g_job.pumps));
     g_j.cancel();
     g_job.active = false;
+    g_sl.live = false;
 }
 void note(std::span<const charger_test::Step> steps, std::size_t index) { g_j.note(steps, index); }
 void note_plan(std::span<const charger_test::Step> steps) { g_j.note_plan(steps); }
@@ -115,6 +194,7 @@ void pump(std::uint32_t run_id, const charger_test::Options& o, const charger_te
     pcprof::open(pcprof::Kind::Journal);
     const Err r = g_j.pump(run_id, o, e, steps);
     pcprof::close();
+    stage_watch();
     const std::uint32_t cyc = dpdm::cycles() - c0;
     const fs::IoCount io1 = fs::io_count();
     g_job.flash_us += flash::busy_us() - f0;
@@ -147,6 +227,12 @@ void phase(Phase p, std::span<const charger_test::Step> steps, std::size_t index
 void resumed(std::uint8_t count) { const std::uint32_t t0 = systick::millis(); timed(K2_P("resumed"), t0, g_j.resumed(count)); }
 void meta(const RunMeta& m) { const std::uint32_t t0 = systick::millis(); timed("meta", t0, g_j.meta(m)); }
 void attempt(std::size_t index, std::uint8_t count) { const std::uint32_t t0 = systick::millis(); timed(K2_P("attempt"), t0, g_j.attempt(index, count)); }
-void finish(std::uint8_t state, std::uint8_t reason) { const std::uint32_t t0 = systick::millis(); timed(K2_P("finish"), t0, g_j.finish(state, reason)); }
+void finish(std::uint8_t state, std::uint8_t reason) {
+    const std::uint32_t t0 = systick::millis();
+    timed(K2_P("finish"), t0, g_j.finish(state, reason));
+    g_sl.live = false;
+    if (g_st.run() != 0 && (g_st.staging() || g_sl.full_logged))
+        K2LOG("[STAGE] run=%u records=%u bytes=%u/%u\n", unsigned(g_st.run()), g_st.records(), unsigned(g_st.bytes()), unsigned(g_st.capacity()));
+}
 
 }  // namespace k2::charger_journal::hw

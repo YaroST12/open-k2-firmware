@@ -4,6 +4,8 @@
 #include "k2/core/ringlog.hpp"
 #include "k2/core/hot.h"
 
+#include <cstring>
+
 namespace k2::ringlog {
 
 namespace {
@@ -176,19 +178,46 @@ bool Ring::open_sector(bool use_reserve) {
     return true;
 }
 
-bool Ring::append(std::uint8_t type, std::span<const std::uint8_t> a, std::span<const std::uint8_t> b, bool use_reserve) {
-    if (!scanned_ || a.size() % 2 != 0) return false;
-    const std::size_t len = a.size() + b.size();
-    if (len > kMaxPayload) return false;
-    const std::uint32_t need = record_bytes(std::uint32_t(len));
+int Ring::slot(std::uint32_t need, bool use_reserve) {
     int h = newest();
     if (h >= 0 && fill_[unsigned(h)] + need <= kSector && !blank_range(sector_addr(unsigned(h)) + fill_[unsigned(h)], need))
         fill_[unsigned(h)] = std::uint16_t(kSector);   // not blank where it should be (an erase cut short): closed
     if (h < 0 || fill_[unsigned(h)] + need > kSector) {
-        if (!open_sector(use_reserve)) return false;
+        if (!open_sector(use_reserve)) return -1;
         h = newest();
-        if (!blank_range(sector_addr(unsigned(h)) + fill_[unsigned(h)], need)) { fill_[unsigned(h)] = std::uint16_t(kSector); return false; }
+        if (!blank_range(sector_addr(unsigned(h)) + fill_[unsigned(h)], need)) { fill_[unsigned(h)] = std::uint16_t(kSector); return -1; }
     }
+    return h;
+}
+
+bool Ring::fits(std::initializer_list<std::uint32_t> lens) const {
+    const int h = newest();
+    std::uint32_t room = h < 0 ? 0 : kSector - fill_[unsigned(h)];
+    unsigned blanks = blank() > reserve_ ? blank() - reserve_ : 0;
+    for (const std::uint32_t len : lens) {
+        if (len > kMaxPayload) return false;
+        const std::uint32_t need = record_bytes(len);
+        if (need <= room) { room -= need; continue; }
+        if (blanks == 0) return false;
+        --blanks;
+        room = kSector - kSectorHeader - need;
+    }
+    return true;
+}
+
+bool Ring::intact(const Record& r) const {
+    const std::uint8_t* h = io_.view(r.at);
+    const std::uint32_t body = kRecordHeader - 2 + pad2(r.len);
+    return get16(h + 2 + body) == crc16(0xFFFF, {h + 2, body});
+}
+
+bool Ring::append_fill(std::uint8_t type, std::span<const std::uint8_t> head, std::size_t total, Fill fill, void* ctx, bool use_reserve) {
+    if (!scanned_ || head.size() % 2 != 0) return false;
+    const std::size_t len = head.size() + total;
+    if (len > kMaxPayload) return false;
+    const std::uint32_t need = record_bytes(std::uint32_t(len));
+    const int h = slot(need, use_reserve);
+    if (h < 0) return false;
     const unsigned i = unsigned(h);
     const std::uint32_t at = sector_addr(i) + fill_[i];
     std::array<std::uint8_t, kRecordHeader> hd{};
@@ -199,27 +228,24 @@ bool Ring::append(std::uint8_t type, std::span<const std::uint8_t> a, std::span<
     put16(&hd[6], std::uint16_t(~len));
     put32(&hd[8], next_rec_);
     std::uint16_t crc = crc16(0xFFFF, {hd.data() + 2, kRecordHeader - 2});
-    crc = crc16(crc, a);
-    crc = crc16(crc, b);
-    // The odd last byte of b goes out with the pad byte and the CRC: every program is even in address and length.
-    const std::size_t b_even = b.size() & ~std::size_t{1};
-    std::array<std::uint8_t, 4> tr{};
-    std::size_t tn = 0;
-    if (b.size() != b_even) {
-        tr[0] = b[b_even];
-        tr[1] = 0xFF;
-        crc = crc16(crc, {&tr[1], 1});
-        tn = 2;
-    }
-    put16(&tr[tn], crc);
-    tn += 2;
     fill_[i] = std::uint16_t(fill_[i] + need);   // a failed program below leaves a torn record the scan skips
     std::uint32_t pos = at;
     bool ok = io_.program(pos, hd);
     pos += kRecordHeader;
-    if (ok && !a.empty()) { ok = io_.program(pos, a); pos += std::uint32_t(a.size()); }
-    if (ok && b_even) { ok = io_.program(pos, b.first(b_even)); pos += std::uint32_t(b_even); }
-    if (ok) ok = io_.program(pos, {tr.data(), tn});
+    if (ok && !head.empty()) { crc = crc16(crc, head); ok = io_.program(pos, head); pos += std::uint32_t(head.size()); }
+    std::array<std::uint8_t, kFillChunk + 2> buf;   // a chunk, its pad byte (odd total) or the CRC alone
+    for (std::size_t off = 0; ok && off < total;) {
+        const std::size_t n = total - off < kFillChunk ? total - off : kFillChunk;
+        fill(ctx, off, {buf.data(), n});
+        crc = crc16(crc, {buf.data(), n});
+        std::size_t out = n;
+        if (n % 2) { buf[n] = 0xFF; crc = crc16(crc, {&buf[n], 1}); out = n + 1; }   // only the last chunk is odd (kFillChunk is even)
+        ok = io_.program(pos, {buf.data(), out});
+        pos += std::uint32_t(out);
+        off += n;
+    }
+    put16(buf.data(), crc);
+    if (ok) ok = io_.program(pos, {buf.data(), 2});
     if (!ok) {
         fill_[i] = std::uint16_t(kSector);
         return false;
@@ -227,6 +253,14 @@ bool Ring::append(std::uint8_t type, std::span<const std::uint8_t> a, std::span<
     next_rec_++;
     last_ = at;
     return true;
+}
+
+// append() is append_fill() over a span: one record writer.
+bool Ring::append(std::uint8_t type, std::span<const std::uint8_t> a, std::span<const std::uint8_t> b, bool use_reserve) {
+    const auto from = [](void* c, std::size_t off, std::span<std::uint8_t> out) {
+        std::memcpy(out.data(), static_cast<const std::span<const std::uint8_t>*>(c)->data() + off, out.size());
+    };
+    return append_fill(type, a, b.size(), from, &b, use_reserve);
 }
 
 }  // namespace k2::ringlog

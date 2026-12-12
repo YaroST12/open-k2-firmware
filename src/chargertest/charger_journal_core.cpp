@@ -217,13 +217,28 @@ void apply_order(std::span<charger_test::Step> rows, const std::uint8_t* order) 
 }
 }  // namespace detail
 
-Journal::Journal(fs::Fs& f) : fs_(f) { forget(); }
+Journal::Journal(fs::Fs& f, Staging* st) : fs_(f), st_(st) { forget(); }
+
+bool Journal::staged() const { return st_ && st_->staging(); }
+fs::Err Journal::io_mkdir() const { return st_ ? st_->mkdir(kDir) : fs_.mkdir(kDir); }
+fs::Err Journal::io_remove(const char* p) const { return st_ ? st_->remove(p) : fs_.remove(p); }
+fs::Err Journal::io_write(const char* p, std::span<const std::uint8_t> d) const { return st_ ? st_->write(p, d) : fs_.write_file(p, d); }
+fs::Err Journal::io_chunks(const char* p, std::size_t total, fs::Fs::Fill fill, void* ctx) const {
+    return st_ ? st_->write_chunks(p, total, fill, ctx) : fs_.write_chunks(p, total, fill, ctx);
+}
+fs::Err Journal::io_read_file(const char* p, std::span<std::uint8_t> out, std::size_t& n) const {
+    return st_ ? st_->read_file(p, out, n) : fs_.read_file(p, out, n);
+}
+fs::Err Journal::io_read_at(const char* p, std::uint32_t off, std::span<std::uint8_t> out, std::size_t& n) const {
+    return st_ ? st_->read_at(p, off, out, n) : fs_.read_at(p, off, out, n);
+}
+fs::Err Journal::io_size_of(const char* p, std::size_t& n) const { return st_ ? st_->size_of(p, n) : fs_.size_of(p, n); }
 
 void Journal::replay(Replay& r) const {
     reset(r);
     std::array<std::uint8_t, kMaxRecord> b{};
     std::size_t n = 0;
-    const fs::Err he = fs_.read_file(kHeaderPath, b, n);
+    const fs::Err he = io_read_file(kHeaderPath, b, n);
     if (he != fs::Err::Ok) {
         if (he == fs::Err::TooBig) r.problem = Problem::OldFormat;
         return;
@@ -262,7 +277,7 @@ void Journal::start_arm() {
 }
 
 void Journal::cancel() { stage_ = Stage::Idle; clear_dirty(); }
-bool Journal::pending() const { return !broken_ && (stage_ != Stage::Idle || dirty_ != 0 || header_stale()); }
+bool Journal::pending() const { return !broken_ && (stage_ != Stage::Idle || dirty_ != 0 || header_stale() || (st_ && st_->low())); }
 bool Journal::plan_pending() const { return !broken_ && (stage_ != Stage::Idle || plan_dirty_ != 0 || header_stale()); }
 
 void Journal::note(std::span<const charger_test::Step> steps, std::size_t idx) {
@@ -297,14 +312,20 @@ void Journal::discard_old() { drop(kHeaderPath); }
 Err Journal::pump(std::uint32_t run_id, const charger_test::Options& o, const charger_test::Evidence& e,
                   std::span<const charger_test::Step> steps) {
     if (steps.size() > charger_test::kMaxSteps) { stage_ = Stage::Idle; clear_dirty(); return Err::TooBig; }
+    if (st_ && st_->low() && !broken_) {   // a stage near full drains first, one file a pump; the rest of the run writes to the volume
+        if (st_->step(false) == Staging::Step::Failed) return stop(fail(st_->last_err()));
+        return Err::Ok;
+    }
     if (stage_ == Stage::Idle) return flush(run_id, o, e, steps);
     char p[fs::kPathMax];
     for (int budget = kLookups; budget > 0; --budget) {
         bool wrote = false;
         switch (stage_) {
         case Stage::Mkdir:
-            if (const fs::Err m = fs_.mkdir(kDir); m != fs::Err::Ok) return stop(fail(m));
-            fs_.clean_tmp(kDir);
+            if (!staged()) {   // a staged arm makes no directory: the drain does
+                if (const fs::Err m = io_mkdir(); m != fs::Err::Ok) return stop(fail(m));
+                fs_.clean_tmp(kDir);
+            }
             stage_ = Stage::DropHeader;
             break;
         case Stage::DropHeader:
@@ -426,10 +447,10 @@ Err Journal::write_section(Section sec, std::span<const charger_test::Step> step
         if (flash) *flash = removed;
     } else {
         if (flash) *flash = true;
-        if (const fs::Err m = fs_.mkdir(kDir); m != fs::Err::Ok) return fail(m);
+        if (const fs::Err m = io_mkdir(); m != fs::Err::Ok) return fail(m);
         SecCtx c{steps, sec, rows, sig, 0, kNone, 0};
         c.crc = section_crc(c);
-        const fs::Err w = fs_.write_chunks(section_path(sec), kSecHeader + kRowBytes * rows, &fill_section, &c);
+        const fs::Err w = io_chunks(section_path(sec), kSecHeader + kRowBytes * rows, &fill_section, &c);
         if (w != fs::Err::Ok) return fail(w);
     }
     srows_[std::size_t(sec)] = std::uint16_t(rows);
@@ -534,16 +555,16 @@ void Journal::fill_section(void* ctx, std::size_t off, std::span<std::uint8_t> o
 [[gnu::noinline]] bool Journal::read_section(Section sec, std::size_t rows, std::uint32_t sig, charger_test::Step* out) const {
     const char* path = section_path(sec);
     std::size_t sz = 0, n = 0;
-    if (fs_.size_of(path, sz) != fs::Err::Ok || sz != kSecHeader + kRowBytes * rows) return false;
+    if (io_size_of(path, sz) != fs::Err::Ok || sz != kSecHeader + kRowBytes * rows) return false;
     std::uint8_t h[kSecHeader];
-    if (fs_.read_at(path, 0, h, n) != fs::Err::Ok || n != kSecHeader) return false;
+    if (io_read_at(path, 0, h, n) != fs::Err::Ok || n != kSecHeader) return false;
     if (h[0] != std::uint8_t(sec) || h[1] != rows || detail::get32(h + 2) != sig) return false;
     std::uint16_t crc = bbstore::crc16(0xFFFF, {h, 6});
     constexpr std::size_t kBatch = 4;
     std::uint8_t buf[kBatch * kRowBytes];
     for (std::size_t at = 0; at < rows; at += kBatch) {
         const std::size_t b = std::min(kBatch, rows - at);
-        if (fs_.read_at(path, std::uint32_t(kSecHeader + kRowBytes * at), {buf, b * kRowBytes}, n) != fs::Err::Ok || n != b * kRowBytes)
+        if (io_read_at(path, std::uint32_t(kSecHeader + kRowBytes * at), {buf, b * kRowBytes}, n) != fs::Err::Ok || n != b * kRowBytes)
             return false;
         crc = bbstore::crc16(crc, {buf, n});
         for (std::size_t k = 0; k < b; ++k) if (!decode_row(buf + kRowBytes * k, out[at + k])) return false;
@@ -554,7 +575,7 @@ void Journal::fill_section(void* ctx, std::size_t off, std::span<std::uint8_t> o
 [[gnu::noinline]] void Journal::replay_phase(Replay& r, const std::array<std::size_t, kSections>& base, const SectionInfo& si,
                                              std::array<std::uint8_t, kMaxRecord>& b) const {
     std::size_t n = 0;
-    if (fs_.read_file("/jr/ph.rec", b, n) != fs::Err::Ok || n < 4) return; // k2-plain: fs path
+    if (io_read_file("/jr/ph.rec", b, n) != fs::Err::Ok || n < 4) return; // k2-plain: fs path
     scan({b.data(), n}, [&](Type t, std::span<const std::uint8_t> p) {
         if (t != Type::Phase || p.size() != kPhasePayload || p[0] > 2) return;
         r.phase = Phase(p[0]);
@@ -574,7 +595,7 @@ void Journal::fill_section(void* ctx, std::size_t off, std::span<std::uint8_t> o
 
 bool Journal::read_small(const char* path, std::array<std::uint8_t, kMaxRecord>& b, Replay& r) const {
     std::size_t n = 0;
-    if (fs_.read_file(path, b, n) != fs::Err::Ok || n < 4) return false;
+    if (io_read_file(path, b, n) != fs::Err::Ok || n < 4) return false;
     bool any = false;
     scan({b.data(), n}, [&](Type t, std::span<const std::uint8_t> pl) { apply(r, t, pl); any = true; });
     return any;
@@ -586,6 +607,12 @@ bool Journal::is_section_file(const char* name) {
 }
 
 bool Journal::stale(char (&path)[fs::kPathMax]) {
+    if (staged()) {   // the run's own small records, as staged over the volume; files of older layouts wait for the drain's sweep
+        static constexpr const char* const kSmall[] = {"/jr/ph.rec", "/jr/rs.rec", "/jr/mt.rec", "/jr/at.rec", "/jr/fin.rec"}; // k2-plain: fs path
+        for (const char* p : kSmall)
+            if (st_->exists(p)) { std::memcpy(path, p, std::strlen(p) + 1); return true; }
+        return false;
+    }
     bool found = false;
     fs_.list(kDir, [&](const fs::Info& i) {
         if (is_section_file(i.name) || std::strlen(i.name) + 5 > fs::kPathMax) return true;
@@ -603,7 +630,7 @@ void Journal::clear_dirty() {
 }
 
 bool Journal::drop(const char* path, bool* removed) {
-    const fs::Err e = fs_.remove(path);
+    const fs::Err e = io_remove(path);
     if (e != fs::Err::Ok && e != fs::Err::NotFound) last_fs_ = e;
     if (removed) *removed = e == fs::Err::Ok;
     return e == fs::Err::Ok || e == fs::Err::NotFound;
@@ -611,8 +638,8 @@ bool Journal::drop(const char* path, bool* removed) {
 
 Err Journal::put(const char* path, std::span<const std::uint8_t> rec) {
     if (broken_) return Err::Broken;
-    if (const fs::Err m = fs_.mkdir(kDir); m != fs::Err::Ok) return fail(m);
-    const fs::Err w = fs_.write_file(path, rec);
+    if (const fs::Err m = io_mkdir(); m != fs::Err::Ok) return fail(m);
+    const fs::Err w = io_write(path, rec);
     return w == fs::Err::Ok ? Err::Ok : fail(w);
 }
 

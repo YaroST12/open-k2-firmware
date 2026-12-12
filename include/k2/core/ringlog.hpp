@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 
 namespace k2::ringlog {
@@ -97,12 +98,22 @@ struct Record {
 
 enum class Sec : std::uint8_t { Blank, Live, Dirty, Skip };
 
+// The per-sector state of a ring of N sectors (RingN): each ring's own size, not kMaxSectors of each.
+struct Slots {
+    Sec* sec;
+    std::uint32_t* seq;
+    std::uint16_t* fill;
+};
+
 class Ring {
 public:
     // `reserve`: blank sectors append() leaves alone unless asked (append(..., true)); the caller's room to carry live
-    // records forward before it erases the tail.
-    Ring(Io& io, std::uint32_t base, unsigned sectors, std::uint8_t kind, unsigned reserve = 0)
-        : io_(io), base_(base), n_(sectors <= kMaxSectors ? sectors : kMaxSectors), kind_(kind), reserve_(reserve) {}
+    // records forward before it erases the tail. `slots`: `sectors` entries each (RingN owns them).
+    constexpr Ring(Io& io, std::uint32_t base, unsigned sectors, std::uint8_t kind, Slots slots, unsigned reserve = 0)
+        : io_(io), base_(base), n_(sectors <= kMaxSectors ? sectors : kMaxSectors), kind_(kind), reserve_(reserve),
+          sec_(slots.sec), seq_(slots.seq), fill_(slots.fill) {}
+    Ring(const Ring&) = delete;
+    Ring& operator=(const Ring&) = delete;
 
     // Reads every sector; bit i of `skip` set: sector i is not looked at and never used (Sec::Skip).
     void scan(std::uint64_t skip = 0);
@@ -111,7 +122,18 @@ public:
     // Appends one record of payload a + b (a.size() even). False when it does not fit (the reserve is not touched unless
     // use_reserve), the payload is too long, or a program failed (the sector is closed then, the record lost).
     bool append(std::uint8_t type, std::span<const std::uint8_t> a, std::span<const std::uint8_t> b = {}, bool use_reserve = false);
+    // append() for a body built on the way: `head` (even), then `total` bytes asked from fill(ctx, off, out) in order, in ranges of
+    // at most kFillChunk bytes (only the chunk lives on the stack). Same answers as append().
+    static constexpr std::size_t kFillChunk = 64;
+    using Fill = void (*)(void* ctx, std::size_t off, std::span<std::uint8_t> out);
+    bool append_fill(std::uint8_t type, std::span<const std::uint8_t> head, std::size_t total, Fill fill, void* ctx,
+                     bool use_reserve = false);
+    // Whether records of these payload lengths, appended in this order, all fit now (the reserve not used).
+    bool fits(std::initializer_list<std::uint32_t> lens) const;
+    // The record's CRC holds: each(f, false) visits torn records too, a caller that needs only some of them checks those.
+    bool intact(const Record& r) const;
     std::uint32_t last() const { return last_; }   // address of the record the last successful append wrote
+    std::uint32_t next_seq() const { return next_rec_; }   // the seq the next record gets (above every record written or seen)
 
     // Visits the records oldest first; f(const Record&) returns false to stop. check = verify each CRC (a torn record is
     // skipped); false only for a second pass over records already checked.
@@ -153,9 +175,9 @@ private:
     std::uint8_t kind_;
     unsigned reserve_;
     bool scanned_ K2_BSS_INIT(false);
-    std::array<Sec, kMaxSectors> sec_ K2_BSS_ZERO;
-    std::array<std::uint32_t, kMaxSectors> seq_ K2_BSS_ZERO;
-    std::array<std::uint16_t, kMaxSectors> fill_ K2_BSS_ZERO;   // offset of the free space in a live sector (kSector = closed)
+    Sec* sec_;
+    std::uint32_t* seq_;
+    std::uint16_t* fill_;   // offset of the free space in a live sector (kSector = closed)
     std::uint32_t next_sec_ = 1, last_ K2_BSS_INIT(0);
     mutable std::uint32_t next_rec_ = 1;   // above every record seq a walk has seen
 
@@ -168,6 +190,26 @@ private:
     std::uint16_t walk(unsigned i, Visit v, void* ctx, bool check) const;
     bool blank_range(std::uint32_t addr, std::uint32_t len) const;
     bool open_sector(bool use_reserve);
+    // The live sector a record of `need` bytes goes into (a blank one opened when the head is full); -1 when none.
+    int slot(std::uint32_t need, bool use_reserve);
+};
+
+namespace detail {
+template <unsigned N>
+struct SlotsOf {
+    std::array<Sec, N> sec_n K2_BSS_ZERO;
+    std::array<std::uint32_t, N> seq_n K2_BSS_ZERO;
+    std::array<std::uint16_t, N> fill_n K2_BSS_ZERO;
+};
+}  // namespace detail
+
+// A ring of N sectors with its own per-sector state (the storage base is built before the Ring that points into it).
+template <unsigned N>
+class RingN : private detail::SlotsOf<N>, public Ring {
+    static_assert(N >= 1 && N <= kMaxSectors);
+public:
+    constexpr RingN(Io& io, std::uint32_t base, std::uint8_t kind, unsigned reserve = 0)
+        : Ring(io, base, N, kind, Slots{this->sec_n.data(), this->seq_n.data(), this->fill_n.data()}, reserve) {}
 };
 
 }  // namespace k2::ringlog

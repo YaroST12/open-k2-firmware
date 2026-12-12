@@ -67,6 +67,7 @@
 #include "k2/core/build_config.h"
 #include "k2/chargertest/charger_test.hpp"
 #include "k2/core/fs.hpp"
+#include "k2/chargertest/journal_stage.hpp"
 
 namespace k2::charger_journal {
 
@@ -237,7 +238,9 @@ void apply_order(std::span<charger_test::Step> rows, const std::uint8_t* order);
 // no link to serve.
 class Journal {
 public:
-    explicit Journal(fs::Fs& f);
+    // `st`: the stage (k2/chargertest/journal_stage.hpp): every file call goes through it, so a staged run writes to the stage
+    // ring and every read is the merged view; none = the volume alone.
+    explicit Journal(fs::Fs& f, Staging* st = nullptr);
 
     // Rebuilds the last run from the files.
     void replay(Replay& r) const;
@@ -351,7 +354,17 @@ private:
     Err fail();
     Err fail(fs::Err why);
 
+    bool staged() const;
+    fs::Err io_mkdir() const;
+    fs::Err io_remove(const char* p) const;
+    fs::Err io_write(const char* p, std::span<const std::uint8_t> d) const;
+    fs::Err io_chunks(const char* p, std::size_t total, fs::Fs::Fill fill, void* ctx) const;
+    fs::Err io_read_file(const char* p, std::span<std::uint8_t> out, std::size_t& n) const;
+    fs::Err io_read_at(const char* p, std::uint32_t off, std::span<std::uint8_t> out, std::size_t& n) const;
+    fs::Err io_size_of(const char* p, std::size_t& n) const;
+
     fs::Fs& fs_;
+    Staging* st_;
     bool broken_ K2_BSS_INIT(false), armed_ K2_BSS_INIT(false);
     fs::Err last_fs_ K2_BSS_INIT(fs::Err::Ok);
     Stage stage_ K2_BSS_INIT(Stage::Idle);

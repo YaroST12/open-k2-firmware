@@ -1012,6 +1012,20 @@
   "1015": "[CJRN] %s split: flash=%ums read=%ums/%uB crc=%ums/%uB other=%ums\n",
   "1016": "[FS] write %s %s: calls=%u busy=%ums flash=%ums read=%ums/%uB crc=%ums/%uB walk=%ums/%u other=%ums",
   "1017": "[PROF] dropped %u",
-  "1018": "[PROF] %u %X %X %X %X %X %X %X %X"
+  "1018": "[PROF] %u %X %X %X %X %X %X %X %X",
+  "1019": "[STAGE] full: no room, drained %u files at once (%s); the run writes to /jr\n",
+  "1020": "[STAGE] full: drained %u files in the run; the run writes to /jr\n",
+  "1021": "[STAGE] drained files=%u ms=%u\n",
+  "1022": "[STAGE] drain failed after %u files: %s; the staged rest is dropped, /jr keeps what it got\n",
+  "1023": "[STAGE] erased %u\n",
+  "1024": "[STAGE] off: the rings are not up, runs write to /jr\n",
+  "1025": "[STAGE] %u sectors hold other data (debug-ring captures of an older layout): erased at idle, those captures are gone\n",
+  "1026": "[STAGE] staged run %u: %u records, %u B, %u files, merged over /jr\n",
+  "1027": "[STAGE] run %u resumes on /jr (the stage is not clear)\n",
+  "1028": "[STAGE] run %u not staged (the stage is not clear): it writes to /jr\n",
+  "1029": "[STAGE] run=%u records=%u bytes=%u/%u\n",
+  "1030": "[TEST] last run not saved: the stage did not clear in %u steps\n",
+  "1031": "[TEST] last run saved in %u ms\n",
+  "1032": "[TEST] saving last run before the arm\n"
  }
 }

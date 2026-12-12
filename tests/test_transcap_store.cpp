@@ -16,12 +16,12 @@ using Rec = Recorder<1920, 64>;
 
 struct Vol {
     k2test::RamFlash flash;
-    std::unique_ptr<ringlog::Ring> ring;
+    std::unique_ptr<ringlog::RingN<flash::kBbRingSectors>> ring;
     std::unique_ptr<Store> s;
     Vol() { reboot(); }
     void reboot() {
         s.reset();
-        ring = std::make_unique<ringlog::Ring>(flash, flash::kBbRingBase, flash::kBbRingSectors, flash::kBbRingKind);
+        ring = std::make_unique<ringlog::RingN<flash::kBbRingSectors>>(flash, flash::kBbRingBase, flash::kBbRingKind);
         ring->scan();
         s = std::make_unique<Store>(*ring);
     }
@@ -220,6 +220,46 @@ static void test_power_cut_sweep() {
     CHECK_EQ(complete > 0 && absent > 0, true);
 }
 
+// The older layout's debug ring had 16 sectors; its top four are the journal's stage now. Captures written there under the old
+// layout (a chunk, a meta or a head sector in the top four) are not read through the 12-sector ring: every capture it still
+// lists reads back whole, the rest are gone, and new captures go on.
+static void test_old_16_sector_ring_read_as_12() {
+    k2test::RamFlash flash;
+    std::vector<std::uint32_t> old_seqs;
+    {
+        ringlog::RingN<16> old(flash, flash::kBbRingBase, flash::kBbRingKind);
+        old.scan();
+        Store s(old);
+        for (unsigned k = 0; k < 9; k++) {
+            std::uint32_t seq = 0;
+            CHECK_EQ(int(s.save(trace(100 + k), 50 + k, k, seq)), int(Err::Ok));
+        }
+        std::array<Meta, 8> l;
+        const std::size_t n = s.list(l);
+        for (std::size_t i = 0; i < n; i++) old_seqs.push_back(l[i].seq);
+        unsigned top = 0;
+        for (unsigned i = flash::kBbRingSectors; i < 16; i++) top += old.state(i) != ringlog::Sec::Blank;
+        CHECK_EQ(top, 16u - flash::kBbRingSectors);   // the old ring did write the top four
+    }
+    const std::uint32_t top0 = flash::kBbRingBase + flash::kBbRingSectors * ringlog::kSector;
+    const std::vector<std::uint8_t> top(flash.view(top0), flash.view(top0) + (16 - flash::kBbRingSectors) * ringlog::kSector);
+    ringlog::RingN<flash::kBbRingSectors> ring(flash, flash::kBbRingBase, flash::kBbRingKind);
+    ring.scan();
+    Store s(ring);
+    std::array<Meta, 8> l;
+    const std::size_t n = s.list(l);
+    bool newest = false;
+    for (std::size_t i = 0; i < n; i++) newest |= l[i].seq == old_seqs.front();
+    CHECK_EQ(newest, false);                           // the newest capture lay in the top four: gone (older ones may stay)
+    for (std::size_t i = 0; i < n; i++) CHECK_COND(decodes(read_all(s, l[i].seq), 1200));   // listed = whole
+    std::uint32_t seq = 0;
+    CHECK_EQ(int(s.save(trace(7), 99, 1, seq)), int(Err::Ok));
+    CHECK_COND(seq > old_seqs.front());
+    CHECK_COND(decodes(read_all(s, seq), 1200));
+    for (std::size_t i = 0; i < top.size(); i++)   // nothing of the new ring lands in the stage's sectors
+        if (flash.view(top0)[i] != top[i]) { CHECK_COND(false); break; }
+}
+
 int main() {
     test_meta_pack_roundtrip();
     test_save_list_find_and_read_back();
@@ -228,5 +268,6 @@ int main() {
     test_sequence_continues_after_reboot();
     test_boot_purge_keeps_transition_captures();
     test_power_cut_sweep();
+    test_old_16_sector_ring_read_as_12();
     return test_report("test_transcap_store");
 }

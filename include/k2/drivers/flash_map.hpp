@@ -21,9 +21,10 @@ struct Region {
 
 // Ascending address order.
 // k2-plain-begin: names only for compile-time checks, never read at run time
-inline constexpr std::array<Region, 3> kRegions{{
+inline constexpr std::array<Region, 4> kRegions{{
     {"littlefs", flash::kFsBase, flash::kFsEnd, Access::Fs},
-    {"debug ring", flash::kRingBase, flash::kRingEnd, Access::Ring},
+    {"debug ring", flash::kBbRingBase, flash::kStageBase, Access::Ring},
+    {"stage ring", flash::kStageBase, flash::kRingEnd, Access::Ring},
     {"kept top page", flash::kKeptPages[0], flash::kKeptPages[0] + flash::kSectorSize, Access::Kept},
 }};
 // k2-plain-end

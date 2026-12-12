@@ -13,6 +13,7 @@
 #include "k2/pd/pdtrace.hpp"
 #include "ramdisk.hpp"
 #include "ramflash.hpp"
+#include "k2/chargertest/journal_stage.hpp"
 #include "test_util.h"
 #include "ui_stubs.h"
 
@@ -152,9 +153,72 @@ struct Sim {
     }
 };
 
+// The same run staged (k2/chargertest/journal_stage.hpp): the journal's writes go to the stage ring, the volume gets them at idle.
+struct StagedSim {
+    k2test::RamFlash flash;
+    fs::Fs fs{flash, flash::kFsBlocks};
+    ringlog::RingN<flash::kStageSectors> ring{flash, flash::kStageBase, flash::kStageKind};
+    std::unique_ptr<cj::Staging> st;
+    std::unique_ptr<cj::Journal> j;
+    std::vector<ct::Step> steps = plan();
+    std::uint64_t run_erases = 0, run_progs = 0, run_hw = 0, vol_progs = 0, drain_erases = 0, drain_progs = 0;
+    unsigned drain_steps = 0, pumps = 0;
+    StagedSim() {
+        bool fm = false;
+        fs.mount_or_format(fm);
+        ring.scan();
+        st = std::make_unique<cj::Staging>(ring, fs);
+        st->open();
+        j = std::make_unique<cj::Journal>(fs, st.get());
+        pdtrace::init();
+        pdtrace::clear_captures();
+        g_stub.ms = 1000000;
+    }
+    void tick(unsigned ms = 50) { g_stub.ms += ms; pdtrace::vbus_sample(5000, 0); }
+    void traffic() { pdtrace::rx(0xE0, 0x0001, std::vector<std::uint8_t>(4, 0)); }
+    void play() {
+        CHECK_EQ(st->begin(kRun), true);
+        const std::uint64_t e0 = flash.erases, p0 = flash.progs, h0 = flash.halfwords;
+        const std::uint32_t v0 = fs.prog_bytes();
+        CHECK_EQ(int(j->begin(kRun, kOpt, evidence(), steps)), int(cj::Err::Ok));
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            if (steps[i].group == G::Pd) CHECK_EQ(int(j->phase(ct::Phase::Request, steps, i)), int(cj::Err::Ok));
+            for (int t = 0; t < 16; ++t) { tick(); traffic(); }
+            steps[i].verdict = i % 4 == 3 ? ct::Verdict::Fail : ct::Verdict::Pass;
+            steps[i].measured_mv = std::uint16_t(steps[i].mv - 40);
+            j->note(steps, i);
+            for (int t = 0; t < 30; ++t) {
+                tick();
+                if (j->pending() && pdtrace::since_activity_ms() >= charger_journal::kWriteQuietMs) { j->pump(kRun, kOpt, evidence(), steps); ++pumps; }
+            }
+        }
+        j->finish(2, 0);
+        run_erases = flash.erases - e0; run_progs = flash.progs - p0; run_hw = flash.halfwords - h0; vol_progs = fs.prog_bytes() - v0;
+        const std::uint64_t e1 = flash.erases, p1 = flash.progs;
+        while (drain_steps < 400 && st->step(true) != cj::Staging::Step::Idle) ++drain_steps;
+        drain_erases = flash.erases - e1; drain_progs = flash.progs - p1;
+    }
+};
+
 }  // namespace
 
 int main() {
+    {
+        StagedSim g;
+        g.play();
+        std::printf("staged:   rows=%zu run erases=%llu progs=%llu hw=%llu volume bytes=%llu; stage records=%u bytes=%u/%u; "
+                    "drain steps=%u erases=%llu progs=%llu\n", g.steps.size(), (unsigned long long)g.run_erases,
+                    (unsigned long long)g.run_progs, (unsigned long long)g.run_hw, (unsigned long long)g.vol_progs, g.st->records(),
+                    unsigned(g.st->bytes()), unsigned(g.st->capacity()), g.drain_steps, (unsigned long long)g.drain_erases,
+                    (unsigned long long)g.drain_progs);
+        CHECK_EQ(g.run_erases, 0u);          // no erase inside the run
+        CHECK_EQ(g.vol_progs, 0u);           // nor a littlefs commit
+        CHECK_EQ(g.st->overflowed(), false);
+        CHECK_EQ(g.st->clean(), true);       // drained and erased at idle
+        auto r = std::make_unique<cj::Replay>();
+        g.j->replay(*r);
+        CHECK_EQ(r->found && r->count == g.steps.size() && !r->unfinished, true);
+    }
     Sim s;
     s.play();
     // The same run after the idle pre-erase (fs::pre_erase_poll's target of 32 blocks) reached its target before START.

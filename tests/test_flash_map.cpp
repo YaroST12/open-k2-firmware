@@ -28,7 +28,11 @@ void test_unified_block_map() {
         CHECK_EQ(flash::store_allowed(a, 2), 1);
     }
     CHECK_EQ(flash::kBbRingBase, 0x080F7800u);
-    CHECK_EQ(flash::kBbRingSectors, 16u);
+    CHECK_EQ(flash::kBbRingSectors, 12u);
+    CHECK_EQ(flash::kStageBase, 0x080FD800u);
+    CHECK_EQ(flash::kStageSectors, 4u);
+    CHECK_EQ(flash::kStageBase + flash::kStageSectors * flash::kSectorSize, flash::kRingEnd);
+    CHECK_EQ(flash::kRingSectors, 16u);
     CHECK_EQ(flash::kRingEnd, 0x080FF800u);
     CHECK_EQ(flash::kept_page(0x080FF800), 1);
     CHECK_EQ(flash::kept_page(0x080FFFFE), 1);

@@ -115,7 +115,8 @@ ISRs (vector table in `src/drivers/startup.cpp`): SysTick (`systick::tick` and h
 | 0x08000000..0x08003800 | 14 KB | bootloader (+ info page 0x08003000): never touched |
 | 0x08003800..0x080CB000 | 798 KB | application (`link.ld` `FLASH`): `.isr_vector` 0x08003800, `.meta_version` 0x08004000, `.meta_model` ("K200") 0x08004010, `.meta_commit` 0x08004400, `.text` from 0x08004404 |
 | 0x080CB000..0x080F7800 | 178 KB | littlefs volume, 89 contiguous blocks of 2 KB (`flash::kFsBase`..`kFsEnd`); always erasable and programmable. Older layouts format on first boot |
-| 0x080F7800..0x080FF800 | 32 KB | debug ring, 16 sectors (`flash::kBbRingBase`..`kRingEnd`): transition captures (`ringlog`; Black Box captures until 2026-12-12) |
+| 0x080F7800..0x080FD800 | 24 KB | debug ring, 12 sectors (`flash::kBbRingBase`): transition captures (`ringlog`; Black Box captures until 2026-12-12) |
+| 0x080FD800..0x080FF800 | 8 KB | stage ring, 4 sectors (`flash::kStageBase`..`kRingEnd`): the charger-test journal's run, staged off the volume |
 | 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner (`flash::kKeptPages[0]`): refused by every erase and program |
 
 `k2::flash` refuses every erase/program outside `[0x080CB000, 0x080FF800)` (except the DFU marker allow-list at `0x08004010`), and `include/k2/drivers/flash_map.hpp` `static_assert`s that the three regions (`littlefs`, `debug ring`, `kept top page`) are sector-aligned, ordered, contiguous and disjoint (`tests/test_flash_map.cpp`).
@@ -810,7 +811,8 @@ App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `th
 | 0x08003800..0x080CB000 | 798 KB | application (vector table 0x08003800, meta 0x08004000, code from 0x08004404; the linker script ends it at 0x080CB000) |
 | 0x080CB000..0x080F7800 | 178 KB | littlefs volume: blocks 0..88 of 2 KB (`flash::kFsBase`..`kFsEnd`, `kFsVolumeBlocks` = 89) |
 | (0x080E0000..0x080E4000) | 16 KB | inside the volume: the native settings (0x080E0000), single copied-e-marker slot (0x080E3000) and 10-slot library (0x080E3800) of the original device storage. The first format overwrites them; `k2_flasher.py restore-native` puts them back from a full backup before going back to the original firmware |
-| 0x080F7800..0x080FF800 | 32 KB | debug ring, 16 sectors, kind 'B' (`flash::kBbRingBase`): transition captures (Black Box captures until 2026-12-12) |
+| 0x080F7800..0x080FD800 | 24 KB | debug ring, 12 sectors, kind 'B' (`flash::kBbRingBase`): transition captures (Black Box captures until 2026-12-12) |
+| 0x080FD800..0x080FF800 | 8 KB | stage ring, 4 sectors, kind 'J' (`flash::kStageBase`): the charger-test journal's run while it runs, drained to `/jr` at idle |
 | 0x080FF800..0x08100000 | 2 KB | kept top page, unknown owner: never erased or written |
 
 Files on the volume (compact binary records, each starts with a magic that carries the format version; the host tools turn them into JSON/Markdown):
@@ -837,9 +839,11 @@ Packed stores (`/rc`, `/emk`) refuse a save that would leave fewer than `fs::kJo
 
 | Ring | Sectors | Records | Room | Maintenance |
 | :--- | :--- | :--- | :--- | :--- |
-| debug ring (`transcap_store`) | 16 at 0x080F7800 | Transition captures: `kRecChunk` (2, seq + offset + stream bytes), `kRecMeta` (3, total + the 212 B meta), `kRecClear` (4) | the transition captures, newest 8 indexed | a transition-capture save erases ahead of itself (never the capture's own first sector or the head). Black Box captures (`kRecCapture`, 1) of older firmware: the first boot erases every sector that holds only those (`bbstore::purge_captures`, `[BB] flash captures removed ...`); one in a shared sector stays unread until that sector is erased |
+| debug ring (`transcap_store`) | 12 at 0x080F7800 | Transition captures: `kRecChunk` (2, seq + offset + stream bytes), `kRecMeta` (3, total + the 212 B meta), `kRecClear` (4) | the transition captures, newest 8 indexed | a transition-capture save erases ahead of itself (never the capture's own first sector or the head). Black Box captures (`kRecCapture`, 1) of older firmware: the first boot erases every sector that holds only those (`bbstore::purge_captures`, `[BB] flash captures removed ...`); one in a shared sector stays unread until that sector is erased |
 
-Logs: `[RING] debug ring: live=N blank=N dirty=N` at boot.
+| stage ring (`charger_journal::Staging`, `k2/chargertest/journal_stage.hpp`) | 4 at 0x080FD800, kind 'J' | `R` RunStart (run id), `F` File (a whole /jr file or its removal), `P` Patch (byte runs over the merged file, one record per write), `D` Drained | one charger-test run's journal (an FH22-shaped 39-row run: 3.0 of 8.1 KB on the host) | at idle (stage `jstage`, one step per 200 ms on a quiet link): each staged file's merged bytes to /jr, then Drained, then the sectors erased oldest first. START with a staged last run drains and erases first ("Saving last run" in the step chip). The idle drain waits while a run is live (armed, or adopted at boot for its resume). A stage that may not hold the largest file staged plus 256 B drains inside the run and the rest of the run writes to /jr; sectors of another kind (the debug ring's old top four) are erased at idle |
+
+Logs: `[RING] debug ring: live=N blank=N dirty=N` at boot. Stage: `[STAGE] staged run N: ... merged over /jr` at boot, `[STAGE] drained files=N ms=N`, `[STAGE] erased N`, `[STAGE] run=N records=N bytes=N/8144` at a staged run's finish, `[STAGE] full: ...` when a run outgrows it.
 
 #### Volume budget
 

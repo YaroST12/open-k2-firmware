@@ -11,7 +11,15 @@
 
 namespace k2::charger_journal::hw {
 
-void mount();                                  // names the volume in the log
+void mount();                                  // names the volume in the log; opens the stage (k2/chargertest/journal_stage.hpp)
+
+// The stage. A run starts staged only on a clear stage ring: START drains and erases it first (prep_step, one write or erase a
+// call; Failed once when a file did not reach /jr, the run then starts all the same). stage_poll: the same at idle (main loop, on
+// a quiet link, one step per 200 ms); true when it touched the flash.
+enum class Prep : std::uint8_t { Done, Busy, Failed };
+bool stage_clean();
+Prep prep_step();
+bool stage_poll(std::uint32_t now);
 // Replays the journal into `into` (reset first); true = an unfinished run exists, and the journal then mirrors it (later changes
 // are written as changes). A journal in an older layout is dropped here (named in the log); a run whose section does not match
 // its header is not resumable (named in the log). The Replay is ~2.8 KB, so the module keeps none: the caller supplies the
@@ -21,7 +29,8 @@ bool load(Replay& into);
 // Run start is a polled job: a write holds the main loop (and the PD engine) for 5 to 250 ms, so a plan's worth (57 rows took
 // 1.5 to 2.2 s as one call on 2026-11-08 and the source reset the link) is spread over pump() calls, one file each.
 // arm_start() only notes the work; working() says whether more is to come; cancel() drops it (a run that ends first).
-void arm_start();
+// run_id: the stage's RunStart (a stage that is not clear: the run writes to the volume, named in the log).
+void arm_start(std::uint32_t run_id);
 bool working();
 void cancel();
 

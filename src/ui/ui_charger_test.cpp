@@ -595,6 +595,17 @@ void ChargerTestSession::arm_step(uint32_t now) {
     if (!arm_) return;
     if (arm_ == 4) { claim_step(now); return; }   // no flash write: the wait is the probe's own, it does not wait for a quiet link
     if (!journal_may_write(now, now - arm_t0_, kArmWaitMs)) return;
+    if (arm_ == 1 && prep_) {   // the stage still holds the last run: drained to /jr and erased first, one step per quiet tick
+        const cj::hw::Prep p = cj::hw::prep_step();
+        if (p == cj::hw::Prep::Failed) prep_note_until_ = now + kPrepNoteMs;
+        if (p != cj::hw::Prep::Done && ++prep_steps_ < kPrepMaxSteps) return;
+        if (p != cj::hw::Prep::Done) { K2LOG("[TEST] last run not saved: the stage did not clear in %u steps\n", unsigned(prep_steps_)); prep_note_until_ = now + kPrepNoteMs; }
+        else K2LOG("[TEST] last run saved in %u ms\n", unsigned(now - arm_t0_));
+        prep_ = false;
+        arm_t0_ = now; jr_wait_ms_ = 0;   // the arm's own wait starts now (its kArmWaitMs override is not spent on the drain)
+        cj::hw::arm_start(runner_.run_id());
+        return;
+    }
     if (arm_ == 1) {
         pump_journal();
         if (!cj::hw::working()) arm_ = 2;
@@ -682,7 +693,7 @@ void ChargerTestSession::reattach_drop() {
 // nothing to close either.
 void ChargerTestSession::arm_abort() {
     charger_journal::hw::cancel();
-    arm_ = 0; journal_active_ = false; reattach_plan_ = false; reattach_ask_ = false; claim_asked_ = false;
+    arm_ = 0; journal_active_ = false; reattach_plan_ = false; reattach_ask_ = false; claim_asked_ = false; prep_ = false;
     runner_.hold(false);
     K2LOG("[TEST] journal arm abandoned: the run ended before its plan was written\n");
 }
@@ -1813,7 +1824,10 @@ void ChargerTestSession::begin_run() {
         claim_asked_ = false;
         if (reattach_ask_ && source_claim_w() != 0) decide_reattach();
         arm_meta_ = meta; arm_ = 1; arm_t0_ = ctx_.now; jr_wait_ms_ = 0;
-        charger_journal::hw::arm_start();
+        // The stage must be clear for the run: a last run still on it goes to /jr first ("Saving last run"), else the arm starts now.
+        prep_ = !charger_journal::hw::stage_clean(); prep_steps_ = 0; prep_note_until_ = 0;
+        if (prep_) K2LOG("[TEST] saving last run before the arm\n");
+        else charger_journal::hw::arm_start(runner_.run_id());
         runner_.hold(true);
         journal_active_ = true; journal_closed_ = false;
         set_stage(Stage::Running);
@@ -2353,6 +2367,8 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         if (s_.runner_.state() == ct::State::Unsafe) { msg = K2_P("Unplug. Verify 5V measured"); tone = FooterTone::Error; }
         else if (s_.runner_.reason() != ct::Reason::None) { msg = ct::refusal_words(s_.runner_.reason()); tone = FooterTone::Caution; }
         else if (steps.empty()) msg = K2_P("Starting");
+        else if (s_.prep_) msg = K2_P("Saving last run");
+        else if (s_.prep_note_until_ && static_cast<int32_t>(ctx_.now - s_.prep_note_until_) < 0) { msg = K2_P("Last run not saved"); tone = FooterTone::Caution; }
         else if (s_.fc_words_ && fctrig::paint_critical()) msg = s_.fc_words_;
         if (msg) break;
         unsigned i, n;
@@ -3035,6 +3051,8 @@ uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
     const ct::Runner &r = s_.runner_;
     const ct::Interlude il = r.interlude();
     if (hs_) { out.put(hs_); return 0; }
+    if (s_.prep_) { out.put(K2_P("Saving last run")); return 0; }   // START waits for the last run's drain (no toast over Running)
+    if (s_.prep_note_until_ && static_cast<int32_t>(ctx_.now - s_.prep_note_until_) < 0) { out.put(K2_P("Last run not saved")); return 0; }
     if (r.steps().empty()) { out.put(K2_P("Starting")); return 0; }
     if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il).view()); return 0; }
     if (line_n_ == 0) return 0;
