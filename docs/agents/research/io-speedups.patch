@@ -31,6 +31,38 @@ index 4d7a09be..378446b1 100644
      cfg_.cache_size = kCache;
      cfg_.lookahead_size = kLookahead;
      cfg_.inline_max = kInlineMax;
+diff --git a/tests/exp_mountcompat.cpp b/tests/exp_mountcompat.cpp
+new file mode 100644
+index 00000000..65802b45
+--- /dev/null
++++ b/tests/exp_mountcompat.cpp
+@@ -0,0 +1,25 @@
++
++#include "ramdisk.hpp"
++#include <cstdio>
++#include <cstring>
++#include <string>
++using namespace k2;
++int main(int argc, char** argv) {
++    k2test::RamDisk d(89);
++    fs::Fs f(d, 89);
++    const char* img = argv[2];
++    if (argv[1][0] == 'w') {
++        bool fm; if (f.mount_or_format(fm) != fs::Err::Ok) return 2;
++        f.mkdir("/rc");
++        for (int i = 0; i < 20; ++i) { std::string s(100 + i * 97, char('a' + i)); char p[32]; std::snprintf(p, sizeof p, "/rc/%d", i);
++            if (f.write_file(p, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(s.data()), s.size())) != fs::Err::Ok) return 3; }
++        FILE* o = std::fopen(img, "wb"); std::fwrite(d.image().data(), 1, d.image().size(), o); std::fclose(o); return 0;
++    }
++    FILE* in = std::fopen(img, "rb"); if (std::fread(d.image().data(), 1, d.image().size(), in) != d.image().size()) return 4; std::fclose(in);
++    if (f.mount() != fs::Err::Ok) { std::puts("mount FAIL"); return 5; }
++    static std::uint8_t buf[4096];
++    for (int i = 0; i < 20; ++i) { std::string s(100 + i * 97, char('a' + i)); char p[32]; std::snprintf(p, sizeof p, "/rc/%d", i); std::size_t n = 0;
++        if (f.read_file(p, buf, n) != fs::Err::Ok || n != s.size() || std::memcmp(buf, s.data(), n) != 0) { std::printf("read FAIL %d\n", i); return 6; }
++        std::string t(50 + i, char('A' + i)); if (f.write_file(p, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(t.data()), t.size())) != fs::Err::Ok) { std::printf("write FAIL %d\n", i); return 7; } }
++    std::puts("mount+read+rewrite OK"); return 0;
++}
+\ No newline at end of file
 diff --git a/tests/ramdisk.hpp b/tests/ramdisk.hpp
 index 2b746446..7c6b5fd8 100644
 --- a/tests/ramdisk.hpp
@@ -62,7 +94,7 @@ index 2b746446..7c6b5fd8 100644
  
  private:
 diff --git a/tests/test_packstore.cpp b/tests/test_packstore.cpp
-index 287460d9..5a3e599b 100644
+index 287460d9..78df079c 100644
 --- a/tests/test_packstore.cpp
 +++ b/tests/test_packstore.cpp
 @@ -7,6 +7,7 @@
@@ -73,6 +105,15 @@ index 287460d9..5a3e599b 100644
  #include <cstring>
  #include <map>
  #include <vector>
+@@ -22,7 +23,7 @@ namespace ps = k2::packstore;
+ 
+ namespace {
+ 
+-constexpr std::uint32_t kBlocks = 129;
++const std::uint32_t kBlocks = std::getenv("BLOCKS") ? std::uint32_t(std::atoi(std::getenv("BLOCKS"))) : 129;
+ 
+ std::vector<std::uint8_t> rec(std::uint16_t key, unsigned ver, std::size_t len) {
+     std::vector<std::uint8_t> v(len);
 @@ -474,6 +475,7 @@ void test_get_remembers_the_file() {
  
  // ---- stepped mode: a write over several calls, one flash step each (fs::Fs::flight) ---------------------------------------------
@@ -81,15 +122,16 @@ index 287460d9..5a3e599b 100644
  struct Steps {
      int calls = 0;
      double worst = 0;        // the RAM disk cost model of the slowest call
-@@ -486,6 +488,7 @@ struct Steps {
+@@ -486,6 +488,8 @@ struct Steps {
  template <class Op>
  Steps drive(Vol& v, ps::Store& s, Op op) {
      Steps r;
-+    if (std::getenv("PREERASE")) { std::uint32_t e = 0; const auto se = v.f.scrub_free_blocks(e); g_exp.idle += e; if (se != fs::Err::Ok && std::getenv("EXPV")) std::printf("scrub err %d\n", int(se)); }
++    static int seq = 0; const int every = std::getenv("SCRUB_EVERY") ? std::atoi(std::getenv("SCRUB_EVERY")) : 1;
++    if (std::getenv("PREERASE") && seq++ % every == 0) { std::uint32_t e = 0; const auto se = v.f.scrub_free_blocks(e); g_exp.idle += e; if (se != fs::Err::Ok && std::getenv("EXPV")) std::printf("scrub err %d\n", int(se)); }
      s.stepped(true);
      for (int guard = 0; guard < 400; ++guard) {
          v.work.fill(std::uint8_t(0xA5 + guard));
-@@ -493,6 +496,8 @@ Steps drive(Vol& v, ps::Store& s, Op op) {
+@@ -493,6 +497,8 @@ Steps drive(Vol& v, ps::Store& s, Op op) {
          const bool data = v.f.flight_phase() == fs::Fs::Flight::Data;
          r.last = op(s, std::span<std::uint8_t>(v.work));
          ++r.calls;
@@ -98,15 +140,16 @@ index 287460d9..5a3e599b 100644
          r.worst = std::max(r.worst, v.disk.cost_ms());
          if (data) r.worst_data = std::max(r.worst_data, v.disk.cost_ms());
          else if (v.disk.cost_ms() > 50.0) { ++r.compactions; CHECK_EQ(unsigned(v.disk.erases), 1u); }
-@@ -507,6 +512,7 @@ Steps drive(Vol& v, ps::Store& s, Op op) {
+@@ -507,6 +513,8 @@ Steps drive(Vol& v, ps::Store& s, Op op) {
  
  void test_stepped_matches_sync() {
      Vol a, b;   // a: stepped, b: the same operations whole
 +    if (std::getenv("AGE")) { std::string junk(std::size_t(std::atoi(std::getenv("AGE"))) * 2048, char(0x5A)); a.f.write_file("/junk", std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(junk.data()), junk.size())); a.f.remove("/junk"); }
++    if (std::getenv("FILL")) { std::string fill(std::size_t(std::atoi(std::getenv("FILL"))) * 2048, char(0x33)); CHECK_EQ(int(a.f.write_file("/fill", std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(fill.data()), fill.size()))), 0); }
      ps::Store sa(a.f, "/db", "db"), sb(b.f, "/db", "db");
      double worst = 0, worst_data = 0;
      int most = 0, calls = 0, compactions = 0;
-@@ -541,6 +547,7 @@ void test_stepped_matches_sync() {
+@@ -541,6 +549,7 @@ void test_stepped_matches_sync() {
      both("merge on full", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(500, rec(500, 0, 1000), w); });
      std::printf("  stepped saves: worst data call %.1f ms, worst call %.1f ms (a metadata compaction: %d of %d calls), most calls a save %d\n",
                  worst_data, worst, compactions, calls, most);

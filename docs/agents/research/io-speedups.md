@@ -24,11 +24,25 @@ Every number carries its source:
 | `bbpersist` pass 80 ms, ring maintenance erase ~70 ms | [cyc] | one erase + the pass's other work |
 
 So one 2 KB erase is about **50-70 ms [cyc]** on this K2 (an upper bound: those passes hold other work too), not the
-35 ms of the host model. Program time per half-word is at most about **33 us [ms]** (the fastest card write: 1408 B,
-704 half-words, 23 ms, CPU included), against 200 us in the host model. The ms-clock card writes do not scale with
-their byte count (1408 B in 23-47 ms, 1024 B in 46-93 ms, 1044 lines over `runs/`), so a large, variable part of them
-is CPU, not flash. Splitting a pass into erase / program / CPU on the cycle counter is measurement **M1**, and it comes
-before any ranking below is final.
+35 ms of the host model.
+
+Everything else in a write is **about 100-250 us per programmed half-word, all-in** (program + driver + littlefs +
+packstore CPU):
+
+- `[FS] write ... bytes=` counts the bytes handed to littlefs's prog, blank half-words included (the driver skips those),
+  and a whole (non-stepped) write logs its total time; a stepped write logs its slowest pass. Almost all of the 1044
+  `[FS] write card` lines in `runs/` predate the chunked save, so they are whole writes on the erase-blind clock.
+- 1024 B cards take 46-93 ms [ms]: 90-180 us a half-word. The fastest line (1408 B in 23 ms, 33 us a half-word) is a
+  floor, not a ceiling. `tests/ramdisk.hpp`'s calibration (2026-11-08: 7.5k half-words and 9 erases in 1.47-2.18 s)
+  gives 120-290 us a half-word depending on how much of it was erase.
+- So the host model's 0.2 ms a half-word is a fair **all-in** figure, and a 256 B data window (128 half-words) is about
+  **13-26 ms**, not a few ms.
+
+How that splits between the controller's own program time and CPU is unknown: the card writes do not scale with their
+byte count (1408 B in 23-47 ms, 1024 B in 46-93 ms), which points at a large CPU share (littlefs lookups, the packstore
+image rebuild and hash, the per-half-word driver path), but a long hardware program time would look the same. Splitting
+a pass into erase / program / CPU on the cycle counter is measurement **M1**, and the ranking below is provisional
+until it is done.
 
 ## 2. Internal flash
 
@@ -43,14 +57,20 @@ before any ranking below is final.
 | 0x080F7800-0x080FF800 | debug ring, 16 sectors | bank 2 |
 | 0x080FF800-0x08100000 | kept page | bank 2 |
 
-- Wait-state cost [cyc]: the selftest canaries give `ws_slow`/`ws_fast` = 127.8k/41.1k cycles = **3.1x** for code and
-  `rd_slow`/`rd_fast` = 1.3-1.6x for data reads. littlefs runs at the 3.1x rate: `lfs_dir_fetchmatch` 0x0808882C,
+- Wait-state cost [cyc] (a tight loop, so an upper bound for real code): the selftest canaries give `ws_slow`/`ws_fast` = 127.8k/41.1k cycles = **3.1x** for code and
+  `rd_slow`/`rd_fast` = 1.3-1.6x for data reads. littlefs runs from wait-state flash: `lfs_dir_fetchmatch` 0x0808882C,
   `lfs_bd_read` 0x080B3704, `lfs_dir_compact` 0x080899A8; `lfs_crc` 0x0805BB74 (bank 1, wait states); its table is
   rodata in bank 2.
 - [recalled] The zero-wait window is SRAM-backed (the part mirrors the first 256 KB of flash into SRAM at boot; the
   option byte that trades zero-wait size for SRAM exists). Bank 2 starts at 0x08080000 with its own register set at
   +0x40 (`src/drivers/flash.cpp` says it inferred this; it falls back to the bank 1 registers and remembers which
   worked). Check: `k2_remote.py store list` after any save this boot prints "flash bank 2" or "flash bank 1".
+- Flash access settings: the firmware never writes the flash controller's register at offset 0x00 (`flash.cpp` touches
+  0x04-0x14 only, `crm.cpp` / `startup.cpp` nothing), so it runs with reset defaults. [recalled, uncertain] on this family
+  that register is a performance select register with a "boost" bit for the wait-state (non-zero-wait) area. If that is
+  right, it speeds up every cold function, littlefs included. Check (M7) on a selftest image: set the bit at boot and
+  compare `ws_slow` / `rd_slow` cycles.
+- Erase and program times from the datasheet: I cannot recall them reliably; M1 and M3 measure them.
 - SPIM (memory-mapped external SPI flash): not available. [recalled] its pin options are PA8, PB1, PA11/PA12, PB6/PB7,
   PB10/PB11; on this board those are the load PWM, a D-/D+ switch, USB, the LCD reset and backlight, and the FUSB302
   I2C (`include/k2/drivers/pins.hpp`), and no SPI flash part is known on the board.
@@ -113,8 +133,14 @@ writing and removing a 100-block file first so free blocks are dirty as on a use
 - Data passes are bounded by one erase or one 256 B window (`Fs::flight`). On the device: erase 50-70 ms [cyc],
   window ~4 ms of programs (128 x ~30 us) plus CPU.
 - Compaction (about 1 call in 100) is the residual: one erase + the pair's live data.
-- CPU: 11 KB per call through `lfs_dir_fetchmatch` and `lfs_crc` (nibble table, 2 lookups a byte) at the 3.1x
-  wait-state rate. A guess of 40-50 cycles a byte gives ~2 ms a call; M5 measures it.
+- CPU: 11 KB per call through `lfs_dir_fetchmatch` and `lfs_crc` (nibble table, 2 lookups a byte), running from
+  wait-state flash at up to 3.1x the zero-wait cost (the canary is a tight loop; real code may fare better). A guess of
+  40-50 cycles a byte gives ~2 ms a call; M5 measures it. With the packstore's per-pass image rebuild and hash, CPU is
+  the likely bulk of the 100-250 us a half-word (section 1).
+- Inline files (256 B and under) live in their directory's metadata pair: a commit is a few hundred bytes of programs,
+  12-17 ms on the device (ARCHITECTURE, the journal phase marker), and every so often a compaction (130-210 ms there).
+  Records kept inline today include the charger journal's phase marker and the card store's seen record; packed
+  files and anything over 256 B take a data block.
 
 ### Config sweep [host, same workload, aged volume; ms = host model]
 
@@ -128,22 +154,29 @@ writing and removing a 100-block file first so free blocks are dirty as on a use
 
 No knob wins: metadata_max cuts reads 27 % but adds erases and compactions (and breaks the "a compaction is one erase"
 test checks); a 512 B cache makes every data pass longer and costs 1 KB of RAM; block_cycles 500 never fires in a
-save-sized workload (it only spreads wear). The current config stays. All of them mount an existing volume (none
-changes the on-flash format), so none would cost the user's cards.
+save-sized workload (it only spreads wear). The current config stays. Every variant mounts, reads and rewrites a volume
+the shipped config formatted (host test `tests/exp_mountcompat.cpp` in the patch), so none would cost the user's cards.
 
 ### Pre-erase [host]
 
 littlefs erases a block when it allocates it. If free blocks were erased earlier, at an idle moment, the in-save erase
 could be skipped. Same workload, with `Fs::scrub_free_blocks` (exists today: erase every dirty free block) run before
-each save and the RAM disk counting erases that hit an already blank block:
+every Nth save, and the RAM disk counting erases that hit an already blank block:
 
-| | In-save erases | Of them on a blank block (skippable) | Idle erases |
-|---|---|---|---|
-| aged volume, no pre-erase | 123 | 26 | 0 |
-| aged volume, pre-erase before each save | 123 | **117 (95 %)** | 182 (100 of them the one-time aging) |
+| Volume | Pre-erase | In-save erases | On a blank block (skippable) | Idle erases |
+|---|---|---|---|---|
+| 129 blocks, aged, store only | none | 123 | 26 | 0 |
+| 129 blocks, aged, store only | before every save | 123 | **117 (95 %)** | 182 (100 of them the aging) |
+| 89 blocks, 30-block filler, aged | none | 123 | 35 | 0 |
+| 89 blocks, 30-block filler, aged | every save / every 16 saves | 123 | 117 (95 %) | 102 |
+| 89 blocks, 45-block filler | every 4 saves | 123 | 116 (94 %) | 86 |
+| 89 blocks, 70-block filler (near full; the store refuses some saves, so fewer calls) | every save / 16 / 64 | 68 | 65 / 60 / **45 (66 %)** | 52 / 47 / 32 |
 
-What remains is the compaction erase (the other block of a pair in use: not free, not pre-erasable). Wear stays one
-erase per allocation (it only moves to idle time).
+littlefs's allocator walks forward through the free blocks, so a pool erased at idle lasts many saves; only a nearly
+full volume with rare idle time drops toward two thirds. A charger-test end-of-run save writes several files back to
+back with no idle pass between them: it draws on the pool erased before the run. What remains is the compaction erase
+(the other block of a pair in use: not free, not pre-erasable). Wear stays one erase per allocation (it only moves to
+idle time).
 
 ## 4. Other I/O
 
@@ -171,19 +204,20 @@ Axes: **stall** = worst single main-loop stall (the PD answer window is ~25 ms),
 | # | Idea | Stall | Save | Loop | Risk | Cost |
 |---|---|---|---|---|---|---|
 | A | Time flash ops on the cycle counter (`fs_flash.cpp` `systick::ticks` -> `dpdm::cycles`; packstore `Cost.ms` likewise) | measures it right | - | - | very low | ~0 B |
-| B | Pre-erase free blocks when idle, skip the erase of a block this boot's own erase blanked | data passes: erase (50-70 ms) -> one window (~4 ms + CPU); 95 % of save erases gone | -erases x 50-70 ms | - | low-medium | ~12 B .bss bitmap, ~400 B text |
+| B | Pre-erase free blocks when idle, skip the erase of a block this boot's own erase blanked | data passes: erase (50-70 ms) -> one window (13-26 ms); 66-95 % of save erases gone | -erases x 50-70 ms | - | low-medium | ~12 B .bss bitmap, ~400 B text |
 | C | Interrupts on while a bank-2 erase/program waits (PRIMASK only around the start) | none for the loop; ISRs, SysTick, load timeout and INT_N stamps stay on time | - | - | medium (RWW unverified) | ~0 B |
 | D | Serve PD + USB from a bank-1 wait loop during an erase (like `delay_ms`: `fusb302::service` each ms, `usb::service`) | every erase, compaction included, stops stalling PD | - | - | high | pin 16+3 functions to bank 1; a reentrancy guard |
-| E | Word (32-bit) programming | window and compaction programs ~halve | programs ~halve | - | medium (feature unverified) | ~100 B text |
-| F | littlefs CPU: `lfs_crc` (+ table) into RAM or the zero-wait window; byte table | unknown until M5 | unknown | - | low | 120 B RAM (nibble) or 1 KB (byte table) |
-| G | One unlock per `store_program` call (program loop inside the RAM routine) | ~5 % of programs [estimate] | ~5 % | - | low | ~0 B |
+| E | Word (32-bit) programming | at most the program share of a window halves (M1 says how big that share is) | same | - | medium (feature unverified) | ~100 B text |
+| F | CPU of a write: `lfs_crc` (+ table) into RAM or the zero-wait window, a byte table; the packstore per-pass image rebuild and hash; the flash boost bit if it exists (M7) | likely the largest non-erase term; M1 and M5 decide | same | - | low | 120 B RAM (nibble) or 1 KB (byte table) |
+| G | One unlock per `store_program` call (program loop inside the RAM routine) | the driver's per-half-word share (M1) | same | - | low | ~0 B |
 | H | LCD at /2 = 60 MHz | paint slices shorter | - | paint ~-35 % [estimate] | medium (signal integrity; the panel already has a hardware fault) | 0 |
 | I | INA226 at ~400 kHz | - | - | ~-1 % | medium | 0 |
 | J | Bulk (CDC) path for large remote reads | - | - | - | low | small |
 
-Order of work: **A** first (without it the device cannot show B-E), then **C** (smallest change, fixes the clock and
-the load timeout), **B** (removes nearly every erase from saves), **E** (after its trial), **F** (after M5), **D** only
-if compaction stalls still matter after B. H is the user's visual call. G, I, J are small.
+Order of work: **A** first (without it the device cannot show B-G), then **C** (smallest change, fixes the clock and
+the load timeout), **B** (removes most erases from saves), then whichever of **F**, **G**, **E** M1 shows to hold the
+non-erase time (F likely), **D** only if compaction stalls still matter after B. H is the user's visual call. I, J are
+small.
 
 Not pursued: littlefs cache, metadata_max, block_cycles changes (table above); DMA flash reads; SPIM; a faster FUSB302
 bus; skipping the 1 ms interrupt-register read.
@@ -193,17 +227,18 @@ bus; skipping the 1 ms interrupt-register read.
 Every run starts with `python3 tools/k2_stream.py record --out <main checkout>/runs/<date>-io/stream --kinds log,trace,run`
 (moves to the background), and only on a K2 that is free (`flock -n /tmp/k2-device.lock true`, no K2 tool process).
 
-- **M0 bank** (read-only): after any save this boot (or after M2), `python3 tools/k2_remote.py store list` -> "flash bank 2"
-  confirms the bank-2 register set. "flash bank 1" means every bank-2 store op goes through the bank 1 registers, and C
-  and D need a rethink.
+- **M0 bank** (read-only): after any save this boot, `python3 tools/k2_remote.py --json store list` -> `"bank": 2` confirms
+  the bank-2 register set; 1 means every bank-2 store op goes through the bank 1 registers (C and D need a rethink); 0
+  means no store op ran yet this boot.
 - **M1 erase / program / CPU split**: needs idea A (no command shows it today). With A in:
   `python3 tools/k2_remote.py debug loop --reset`, one save (M2), then `python3 tools/k2_remote.py debug lcd` (fs_ms, now
   erase-inclusive) and `python3 tools/k2_remote.py debug loop` (worst stage, [cyc]), plus the `[FS] write` lines.
   Today's partial view: the difference between the stage worst [cyc] and `[FS] write` ms [ms] of one stepped erase pass is
   the erase.
-- **M2 a save that erases** (rewrites stores with the same content; the coordinator's call):
+- **M2 a save that erases** (ask first: it repacks the user's card and cable stores):
   `python3 tools/k2_remote.py fs scrub` (repack + erase dirty free blocks; refused during a test). Log
-  `[FS] scrub: ok=1 erased=N`; `debug loop` before (`--reset`) and after: worst stage [cyc] / N bounds one erase.
+  `[FS] scrub: ok=1 erased=N`; `debug loop` before (`--reset`) and after. The scrub is one pass, so its worst stage [cyc]
+  / N is only a loose upper bound on one erase.
 - **M3 word programming**: needs a debug hook (none exists): on one blank debug-ring sector (the ring owner treats it as
   dirty afterwards and maintenance erases it), time 256 half-word programs and 128 word programs on the cycle counter,
   read back. Ask first: it writes and erases flash. Never the kept page 0x080FF800.
@@ -212,12 +247,14 @@ Every run starts with `python3 tools/k2_stream.py record --out <main checkout>/r
   through the erase; USB staying enumerated across ten such erases (`python3 tools/k2_remote.py ping` in a loop) means no
   bank-1 stall. Ask first (erases).
 - **M5 littlefs CPU** (read-only): `python3 tools/k2_remote.py debug loop --reset`, `python3 tools/k2_remote.py fs check`,
-  `python3 tools/k2_remote.py debug loop`: stage `remote` worst is a full volume walk with no flash writes, i.e. fetch +
-  CRC. `python3 tools/k2_remote.py memory` gives used blocks; with ~2 KB read per used metadata block it gives cycles a
+  `python3 tools/k2_remote.py debug loop`: the worst stage (whichever it is) is a full volume walk with no flash writes,
+  i.e. fetch + CRC. `python3 tools/k2_remote.py memory` gives used blocks; with ~2 KB read per used metadata block it gives cycles a
   byte.
 - **M6 LCD /2**: `python3 tools/k2sh.py -c 'lcd spi 2; lcd show'`, switch pages with `python3 tools/k2_remote.py page <name>`,
   then `python3 tools/k2_remote.py debug lcd` (paint totals) and the user looks at the panel; `python3 tools/k2sh.py -c 'lcd spi 4'`
   (or a reboot) restores.
+- **M7 flash boost bit**: needs a selftest image with the bit set at boot (`K2_SELFTEST=1`, `make perf-check`): compare
+  `ws_slow` / `rd_slow` cycles with and without. Read-only for the volume.
 
 ## 7. Would change (not done here)
 
@@ -229,7 +266,8 @@ Every run starts with `python3 tools/k2_stream.py record --out <main checkout>/r
    `may_erase`) and an "erased this boot" bitmap in `FlashDevice` that `erase()` consults and `prog()` clears.
 4. **E**: word path in `store_program` (half-word head and tail for odd offsets/lengths; littlefs prog_size stays 2, so no
    format change). After M3.
-5. **F**: `LFS_CRC` hook (`third_party/littlefs/lfs_util.h:233`) to a RAM or zero-wait CRC. After M5.
+5. **F**: `LFS_CRC` hook (`third_party/littlefs/lfs_util.h:233`) to a RAM or zero-wait CRC; the flash boost bit if M7
+   shows it. After M1 / M5.
 6. **D**: bank-1 wait loop + a `.text.bank1` placement list in `link.ld` for the 16 service functions; a flash-busy flag
    that refuses any nested store op.
 
@@ -254,6 +292,9 @@ $CC -c third_party/littlefs/lfs.c -o $d/lfs.o && $CC -c third_party/littlefs/lfs
 for s in core/fs core/packstore core/strpack; do $CXX -c src/$s.cpp -o $d/$(basename $s).o; done
 $CXX tests/test_packstore.cpp $d/fs.o $d/packstore.o $d/strpack.o $d/lfs.o $d/lfs_util.o -o $d/tp
 AGE=100 $d/tp | grep -E 'stepped saves|EXP'; AGE=100 PREERASE=1 $d/tp | grep EXP
+BLOCKS=89 FILL=70 AGE=2 PREERASE=1 SCRUB_EVERY=64 $d/tp | grep EXP    # near-full volume, rare idle time
+$CXX tests/exp_mountcompat.cpp $d/fs.o $d/strpack.o $d/lfs.o $d/lfs_util.o -o $d/mc && $d/mc w $d/v.img && $d/mc r $d/v.img
+# mount check: write the image with the base build, read it with a variant's mc (same -D flags as its fs.o)
 git apply -R docs/agents/research/io-speedups.patch
 ```
 
