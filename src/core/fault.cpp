@@ -12,6 +12,7 @@
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/pd/pdtrace.hpp"
 
 // Linker-script symbols (link.ld): the MPU guard under the application stack.
 extern "C" std::uint32_t _sguard, _eguard;
@@ -55,6 +56,7 @@ extern "C" [[noreturn, gnu::used]] void k2_fault_main(const std::uint32_t* frame
         report(static_cast<Kind>(kind), frame);
         usb::detach_quiet();
         crm::deinit();
+        pdtrace::seal();   // last: the Black Box ring and captures survive the reset; a fault in here resets unsealed (cleared)
     }
     reg::scb().AIRCR = reg::Scb::AIRCR_SYSRESET;
     for (;;) __asm volatile("dsb");

@@ -39,6 +39,8 @@
 #include <cstdlib>
 #include <span>
 
+#include "k2/core/strpack.hpp"
+#include "k2/pd/pd_crc.hpp"
 #include "k2/pd/pdtrace_link.hpp"
 
 namespace k2::pdtrace {
@@ -131,6 +133,20 @@ public:
     std::uint8_t byte_at(std::uint32_t off) const { return buf_[off % N]; }
 
     void clear() { tail_ = head_; dropped_ = pushed_; }   // offsets stay monotonic: a reader sees "lost", not garbage
+    // Back to empty with every counter at 0 (the bytes stay): what a boot does to a ring it does not trust.
+    void reset() { head_ = tail_ = missed_ = pushed_ = dropped_ = 0; frozen_ = false; }
+    // The records from tail to head walk whole (each length 6..255, the last one ends at the head): a ring that kept its
+    // bytes over a reset is read only when this holds.
+    bool valid() const {
+        if (head_ - tail_ > N) return false;
+        std::uint32_t c = tail_;
+        while (c != head_) {
+            const std::uint8_t len = buf_[c % N];
+            if (len < kHeader || head_ - c < len) return false;
+            c += len;
+        }
+        return true;
+    }
     void freeze(bool on) { frozen_ = on; }
     bool frozen() const { return frozen_; }
     std::uint32_t head() const { return head_; }
@@ -294,7 +310,9 @@ private:
 // Trigger-frozen captures: when something interesting happens the last kPre bytes of the ring are
 // copied into a slot, and records that follow are appended for a short while (or until the slot is
 // full). The ring keeps running. Slots hold plain records, so the host decodes them like the ring.
-enum class Trigger : std::uint8_t { None = 0, Contract = 1, HardReset = 2, VbusDip = 3, Detach = 4, Edges = 5, Refusal = 6 };
+// Reboot: the previous boot's last records, taken from its ring after a warm reset (see Retained).
+enum class Trigger : std::uint8_t { None = 0, Contract = 1, HardReset = 2, VbusDip = 3, Detach = 4, Edges = 5, Refusal = 6, Reboot = 7 };
+inline constexpr std::uint8_t kLastTrigger = 7;
 inline constexpr std::size_t kCapSlots = 3, kCapBytes = 2048, kCapPre = 1536;
 inline constexpr std::uint32_t kCapPostMs = 500, kTriggerCooldownMs = 1000;
 
@@ -307,8 +325,8 @@ public:
         std::uint16_t len = 0, pre = 0;
         Trigger trigger = Trigger::None;
         bool filling = false;
-        bool stored = false;         // loaded from flash after a boot: at_ms is meaningless
-        bool keep = false;           // a finished capture still waiting for its flash write: a new capture takes another slot
+        bool stored = false;         // from the previous boot (kept over a warm reset): at_ms is meaningless
+        bool keep = false;           // protected from reuse while a newer capture can take another slot
         std::array<std::uint8_t, Bytes> buf{};
     };
 
@@ -361,8 +379,36 @@ public:
         return true;
     }
 
-    // Put a capture read back from flash into the oldest slot. It never fills and carries no age.
-    bool restore(Trigger t, std::span<const std::uint8_t> data, std::size_t pre) {
+    // After a warm reset (see Retained): keeps the slots whose metadata and records still walk whole, as captures of the
+    // previous boot (stored, no age, not filling), numbered 1.. in their old order; empties the rest. Returns the count kept.
+    unsigned keep_previous() {
+        unsigned kept = 0;
+        for (auto& s : slots_) {
+            if (s.seq == 0 || s.trigger == Trigger::None || std::uint8_t(s.trigger) > kLastTrigger || s.len > Bytes ||
+                s.pre > s.len || !walks(s.buf.data(), s.len)) {
+                s.seq = 0; s.trigger = Trigger::None; s.len = s.pre = 0;
+            } else {
+                kept++;
+            }
+            s.filling = s.keep = false;
+            s.stored = s.seq != 0;
+            s.at_ms = 0;
+        }
+        std::array<std::uint32_t, Slots> rank{};
+        for (std::size_t i = 0; i < Slots; i++) {
+            if (slots_[i].seq == 0) continue;
+            rank[i] = 1;
+            for (std::size_t j = 0; j < Slots; j++)
+                if (slots_[j].seq != 0 && (slots_[j].seq < slots_[i].seq || (slots_[j].seq == slots_[i].seq && j < i))) rank[i]++;
+        }
+        for (std::size_t i = 0; i < Slots; i++) slots_[i].seq = rank[i];
+        seq_ = kept;
+        cool_mask_ = 0;
+        return kept;
+    }
+    // Puts whole records as a capture of the previous boot into the oldest slot (host renders and tests: fixtures; the
+    // firmware never calls it, so it is not linked). False when it does not fit a slot.
+    bool put(Trigger t, std::span<const std::uint8_t> data, std::size_t pre) {
         if (data.size() > Bytes) return false;
         Slot* pick = pick_slot();
         pick->trigger = t;
@@ -375,6 +421,27 @@ public:
         pick->pre = std::uint16_t(pre < data.size() ? pre : data.size());
         for (std::size_t i = 0; i < data.size(); i++) pick->buf[i] = data[i];
         return true;
+    }
+    // Freezes the newest records of `ring` (at most pre_max bytes) into a slot as a capture of the previous boot (stored,
+    // not filling). Returns its length, 0 when the ring is empty.
+    template <std::size_t N>
+    std::size_t take_previous(Trigger t, const Ring<N>& ring, std::size_t pre_max) {
+        if (ring.head() == ring.tail()) return 0;
+        Slot* pick = pick_slot();
+        const auto r = ring.read(ring.cursor_for_last(pre_max < Bytes ? pre_max : Bytes), pick->buf);
+        pick->trigger = t;
+        pick->seq = ++seq_;
+        pick->at_ms = 0;
+        pick->filling = pick->keep = false;
+        pick->stored = true;
+        pick->len = pick->pre = std::uint16_t(r.bytes);
+        return r.bytes;
+    }
+    // Empty slots and a fresh sequence (after a power-on reset the memory holds anything).
+    void reset() {
+        clear();
+        seq_ = 0;
+        cool_at_ = {};
     }
 
     // Append a freshly recorded record (whole) to every slot still filling.
@@ -395,6 +462,15 @@ public:
     void keep(std::size_t i, bool on) { if (i < Slots) slots_[i].keep = on; }
 
 private:
+    // Whole records from 0 to len: every length byte 6..255 and the last record ends at len.
+    static bool walks(const std::uint8_t* b, std::size_t len) {
+        std::size_t i = 0;
+        while (i < len) {
+            if (b[i] < kHeader || len - i < b[i]) return false;
+            i += b[i];
+        }
+        return true;
+    }
     // The slot a new capture takes: an empty one, else the oldest that is not kept, else the oldest of all (a run that
     // makes more captures than there are slots still loses the oldest, which the persister counts).
     Slot* pick_slot() {
@@ -431,9 +507,82 @@ private:
     std::uint32_t ref_ms_ = 0;
 };
 
+// What a boot found in the retained ring and slots (Retained::boot).
+enum class Retain : std::uint8_t { None = 0, Por = 1, Unsealed = 2, BadHeader = 3, BadCrc = 4, Kept = 5 };
+constexpr const char* retain_name(Retain r) {
+    switch (r) {
+    case Retain::Por: return "por";
+    case Retain::Unsealed: return K2_P("unsealed");
+    case Retain::BadHeader: return K2_P("bad header");
+    case Retain::BadCrc: return K2_P("bad crc");
+    case Retain::Kept: return "kept";
+    default: return "none";
+    }
+}
+struct RetainInfo {
+    Retain result = Retain::None;
+    std::uint8_t kept = 0;          // captures of the previous boot kept in their slots
+    std::uint16_t tail_bytes = 0;   // bytes of the previous ring frozen into the Reboot capture (0 = none)
+};
+
+// The ring and the capture slots of the recorder, kept over a warm reset. The firmware places one object in .noinit (link.ld:
+// not zeroed at reset, lost in a dark), so nothing initialises it but boot(). seal() runs just before a software reset (the
+// reboot paths, the fault handler): it writes the CRC of the ring and the slots and then the magic. boot() reads and drops the
+// seal: a warm reset with a good seal keeps the slots that still walk whole as captures of the previous boot and freezes the
+// ring's newest records into a Reboot capture; any other start (power-on, no seal, a wrong magic or CRC) clears both. Pure
+// logic, host-tested (tests/test_pdtrace_retain.cpp).
+template <std::size_t N, std::size_t Slots, std::size_t Bytes>
+struct Retained {
+    static constexpr std::uint32_t kMagic = 0x31424250u;   // "PBB1": layout version 1
+    std::uint32_t magic = 0;   // zero initialisers: constant-initialised, so no constructor runs (in .noinit nothing zeroes them)
+    std::uint32_t crc = 0;
+    Ring<N> ring;
+    Captures<Slots, Bytes> caps;
+
+    std::uint32_t body_crc() const {
+        std::uint32_t c = 0xFFFFFFFFu;
+        const auto* r = reinterpret_cast<const std::uint8_t*>(&ring);
+        for (std::size_t i = 0; i < sizeof ring; i++) c = pd::crc32_step(c, r[i]);
+        const auto* k = reinterpret_cast<const std::uint8_t*>(&caps);
+        for (std::size_t i = 0; i < sizeof caps; i++) c = pd::crc32_step(c, k[i]);
+        return ~c;
+    }
+    void seal() {
+        crc = body_crc();
+        magic = kMagic;
+    }
+    RetainInfo boot(bool warm, std::size_t pre_max) {
+        RetainInfo r;
+        const std::uint32_t m = magic;
+        magic = 0;   // unsealed until the next seal()
+        if (!warm) r.result = Retain::Por;
+        else if (m == 0) r.result = Retain::Unsealed;
+        else if (m != kMagic) r.result = Retain::BadHeader;
+        else if (crc != body_crc()) r.result = Retain::BadCrc;
+        else r.result = Retain::Kept;
+        if (r.result != Retain::Kept) {
+            ring.reset();
+            caps.reset();
+            return r;
+        }
+        r.kept = std::uint8_t(caps.keep_previous());
+        if (ring.valid()) r.tail_bytes = std::uint16_t(caps.take_previous(Trigger::Reboot, ring, pre_max));
+        ring.reset();
+        return r;
+    }
+};
+
 // ---- the on-device recorder (one static ring, src/pd/pdtrace.cpp) ----
 
-void init();                                   // clears the ring, writes the Boot mark
+// Once per boot, before init(): the retained ring and slots (see Retained). `warm` = sysreset::warm() of this reset.
+RetainInfo retain_boot(bool warm);
+// What retain_boot() found (the remote capture list carries it).
+RetainInfo retained();
+// Just before a software reset: seals the ring and the slots so the next boot keeps them. Interrupts off, no stack beyond a
+// few words; safe in the fault handler.
+void seal();
+
+void init();                                   // clears the ring (the captures stay), writes the Boot mark
 void freeze(bool on);
 void clear();
 void clear_captures();
@@ -453,8 +602,6 @@ std::uint32_t since_activity_ms();
 bool idle();
 // The negotiated link seen on the wire since the last hard reset or detach (k2/pd/pdtrace_link.hpp).
 const view::Link& live_link();
-// Puts a capture read back from flash into the oldest slot (see Captures::restore).
-bool restore_capture(Trigger t, std::span<const std::uint8_t> data, std::size_t pre);
 
 // Read-only view of a capture slot for the UI (slot index 0..kCapSlots-1; empty slots have
 // trigger None). `data` holds whole records; the first `pre` bytes precede the trigger.
@@ -464,13 +611,12 @@ struct CaptureInfo {
     std::uint32_t age_ms = 0;
     std::uint32_t seq = 0;       // order of capture; changes when the slot is reused
     bool filling = false;
-    bool stored = false;         // read back from flash after a boot: age_ms is meaningless
+    bool stored = false;         // from the previous boot (kept over a warm reset): age_ms is meaningless
 };
+// A fixture as a previous-boot capture (Captures::put; host renders and tests only).
+bool put_capture(Trigger t, std::span<const std::uint8_t> data, std::size_t pre);
 CaptureInfo capture_info(std::size_t slot);
 std::span<const std::uint8_t> capture_data(std::size_t slot);
-// A finished capture still waiting for its flash write is kept: a new capture takes another slot and only reuses a kept one
-// when every slot is kept (the persister's `dropped` count). The flag clears when the slot is reused or cleared.
-void keep_capture(std::size_t slot, bool on);
 
 void rx(std::uint8_t token, std::uint16_t header, std::span<const std::uint8_t> objs_and_crc);
 void rx_bad(std::uint8_t token, std::uint8_t b1, std::uint8_t b2);
@@ -512,7 +658,8 @@ void set_event_sink(EventSink s);
 // Remote command 0x70 helper. op: 0 read from `arg` (cursor), 1 clear, 2 freeze (arg 1) / unfreeze
 // (arg 0), 3 status. Writes flags(1) next(4) head(4) and, for a read, whole records into `out`;
 // returns the payload size.
-// Captures: op 4 lists them (now_ms(4), then per slot trigger(1) len(2) age_ms(4)), op 5 reads one
+// Captures: op 4 lists them (now_ms(4), then per slot trigger(1) len(2) age_ms(4), then per slot flags(1) bit0 = from the
+// previous boot (age 0), then the boot's RetainInfo: result(1) kept(1) tail_bytes(2)), op 5 reads one
 // (arg = slot << 16 | byte offset; the answer has the read layout with offsets inside the slot),
 // op 6 clears them.
 inline constexpr std::uint8_t kOpRead = 0, kOpClear = 1, kOpFreeze = 2, kOpStatus = 3, kOpCapList = 4, kOpCapRead = 5,

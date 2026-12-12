@@ -11,7 +11,6 @@
 #include "k2/ui/run_view.hpp"
 #include "k2/ui/ui_viewport.hpp"
 #include "k2/ui/text.hpp"
-#include "k2/core/bbpersist.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
@@ -1291,9 +1290,6 @@ void ChargerTestSession::poll(uint32_t now) {
     if (arm_) arm_step(now);
     if (reattach_) reattach_step(now);
     runner_tick(now);
-    // A live run: the Black Box writes nothing but the rare-event captures (hard reset, detach, refusal) until the run is over;
-    // every save stalls the main loop 100-250 ms. Renewed each tick, it also covers the arm.
-    if (journal_active_ && !journal_closed_) bbpersist::hold_run();
     journal_pump(now);   // out of the row: the held-back records go in now, one file per tick on a quiet link
     // The row that just began (the Runner has no hook for it): its first pass as Running names it for the live stream.
     if (const auto idx = runner_.index(); idx < runner_.steps().size() && idx != g_ev_row && runner_.steps()[idx].verdict == ct::Verdict::Running) {
@@ -1684,7 +1680,6 @@ void ChargerTestSession::confirmed_start() {
 }
 // After the identity is settled: Rd (and the wait for VBUS) as the last stage, then the run.
 void ChargerTestSession::press_start() {
-    bbpersist::make_room();   // the Black Box ring's spare sector is erased now, not inside the run (its rare captures need it)
     if (start_begin()) { wait_step(ctx_.now); return; }   // Waiting; a charger already up ends it on this very call
     launch();
 }

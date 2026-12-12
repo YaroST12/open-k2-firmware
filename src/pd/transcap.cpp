@@ -4,7 +4,6 @@
 #include "k2/core/log.hpp"
 #include "k2/pd/transcap.hpp"
 
-#include "k2/core/bbpersist.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/drivers/mode_ram.hpp"
@@ -93,7 +92,6 @@ std::uint32_t save_frozen(std::uint32_t run_id, std::uint16_t step) {
     const unsigned erased = store().erased();
     const std::uint32_t t0 = systick::millis();
     const Err e = store().save(g_rec, run_id, step, seq);
-    if (store().erased() != erased) bbpersist::ring_changed();   // older Black Box captures made room
     if (e != Err::Ok) {
         K2LOG("[TCAP] save failed err=%d\n", int(e));
         return 0;

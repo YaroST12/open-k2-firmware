@@ -129,7 +129,7 @@ SECTIONS
     /* Hot entry points of mostly-cold modules (keeps cold helpers under -Oz COLD_SIZE_FLAGS) */
     *(.text._ZNK2k22pd11Interrogate11sopp_window* .text._ZNK2k22pd11Interrogate7settled* .text._ZN2k22pd11Interrogate7on_sopp*)
     *(.text._ZN2k28transcap4pollEv* .text._ZN2k28transcap6sampleEv* .text._ZN2k28transcap12_GLOBAL__N_19poll_onceEv*)
-    *(.text._ZN2k29bbpersist4poll* .text._ZN2k26rescan4pollEv*)
+    *(.text._ZN2k26rescan4pollEv*)
     /* UI fonts and 12x12 icon table (zero-wait reads speed up glyph decode and badge paints) */
     *(.rodata._ZN2k29kIconBitsE*)
     *(.rodata._ZN2k27font_12E* .rodata._ZN2k27font_16E* .rodata._ZN2k27font_24E* .rodata._ZN2k27font_48E* .rodata._ZN2k27font_64E*)

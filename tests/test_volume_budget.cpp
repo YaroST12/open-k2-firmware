@@ -389,36 +389,6 @@ void test_card_store_budget() {
     CHECK_EQ(worst_tag < 300.0, 1);
 }
 
-// The Black Box ring: captures of a typical size (two to a sector) fill more than the 32 a boot lists; incompressible ones
-// (one to a sector, the worst case) keep 19 with the spare sector blank.
-void test_bb_ring_budget() {
-    const auto run = [](std::size_t raw_bytes, bool random) {
-        k2test::RamFlash disk;
-        ringlog::Ring ring(disk, flash::kBbRingBase, flash::kBbRingSectors, bbstore::kRingKind);
-        ring.scan();
-        bbstore::Ring r(ring);
-        r.mount();
-        std::vector<std::uint8_t> raw(raw_bytes), scratch(lz::bound(raw_bytes));
-        std::uint32_t x = 99;
-        for (unsigned i = 0; i < 200; ++i) {
-            for (std::size_t k = 0; k < raw.size(); ++k) {
-                x = x * 1664525u + 1013904223u;
-                raw[k] = random ? std::uint8_t(x >> 24) : std::uint8_t((k % 41 < 30 ? k * 3 : i + k / 41) + i);
-            }
-            while (r.maintain(true) >= 0) {}
-            CHECK_EQ(int(r.append({1, 0, i}, raw, scratch)), int(bbstore::Err::Ok));
-        }
-        while (r.maintain(true) >= 0) {}
-        unsigned held = 0;
-        ring.each([&](const ringlog::Record&) { ++held; return true; });
-        std::printf("[budget] Black Box ring, %s %zu B captures: %u held, %d listed\n", random ? "incompressible" : "typical",
-                    raw_bytes, held, r.stats().entries);
-        return held;
-    };
-    CHECK_EQ(run(1500, false) > bbstore::kMaxEntries, 1);
-    CHECK_EQ(run(1980, true), flash::kBbRingSectors - bbstore::kSpare);
-}
-
 }  // namespace
 
 int main() {
@@ -426,6 +396,5 @@ int main() {
     test_battery_runs_and_the_real_root();
     test_all_stores_on_one_volume();
     test_card_store_budget();
-    test_bb_ring_budget();
     return test_report("test_volume_budget");
 }

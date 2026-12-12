@@ -5,8 +5,6 @@
 #include <algorithm>
 #include <cstring>
 
-#include "k2/core/bbpersist.hpp"
-#include "k2/drivers/fs_flash.hpp"
 #include "k2/pd/pd_vdm.hpp"
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/text.hpp"
@@ -32,17 +30,17 @@ static_assert(84 + 19 * 6 <= kit::kDenseTailX, "a link value runs off the page")
 // A capture row: the trigger's marker and name, then "#id span" at kCapIdX (span right-aligned in kCapIdCells), the age right.
 constexpr int16_t kCapIdX = 98;
 constexpr std::size_t kCapIdCells = 10, kAgeCells = 3;
-constexpr const char *kTriggerNames[] = {K2_P("Contract"), K2_P("Hard reset"), K2_P("VBUS dip"), K2_P("Detach"), K2_P("D+/D- edges"), K2_P("6 A refused"), "-"};
+constexpr const char *kTriggerNames[] = {K2_P("Contract"), K2_P("Hard reset"), K2_P("VBUS dip"), K2_P("Detach"), K2_P("D+/D- edges"), K2_P("6 A refused"), K2_P("Reboot"), "-"};
 static_assert(all_fit_p(kTriggerNames, kLabelAdv, kCapIdX - kLabelAdv - kit::kDenseTextX), "a trigger name runs into the capture id");
 static_assert(kCapIdX + static_cast<int>((kCapIdCells + 1 + kAgeCells) * kLabelAdv) <= kit::kDenseTailX, "a capture row's id, span and age overrun it");
 constexpr const char *kLinkNames[] = {"USB", K2_P("Thunderbolt"), K2_P("DisplayPort"), K2_P("Cable"), K2_P("Partner USB")};
 static_assert(all_fit_p(kLinkNames, kLabelAdv, 84 - 6 - 6), "a link key is wider than its column");
 
-// The trigger's marker by its weight: a hard reset or a refusal red, a VBUS dip amber, the rest the dim empty mark.
-constexpr kit::Verdict kTrigVerdict[7] = {kit::Verdict::None, kit::Verdict::None, kit::Verdict::Fail, kit::Verdict::Partial,
-                                          kit::Verdict::None, kit::Verdict::None, kit::Verdict::Fail};
-unsigned trig_index(pdtrace::Trigger t) { const unsigned i = static_cast<unsigned>(t); return i < 7 ? i : 0; }
-const char *trigger_name(pdtrace::Trigger t) { const unsigned i = trig_index(t); return kTriggerNames[i ? i - 1 : 6]; }
+// The trigger's marker by its weight: a hard reset or a refusal red, a VBUS dip or a reboot amber, the rest the dim empty mark.
+constexpr kit::Verdict kTrigVerdict[8] = {kit::Verdict::None, kit::Verdict::None, kit::Verdict::Fail, kit::Verdict::Partial,
+                                          kit::Verdict::None, kit::Verdict::None, kit::Verdict::Fail, kit::Verdict::Partial};
+unsigned trig_index(pdtrace::Trigger t) { const unsigned i = static_cast<unsigned>(t); return i < 8 ? i : 0; }
+const char *trigger_name(pdtrace::Trigger t) { const unsigned i = trig_index(t); return kTriggerNames[i ? i - 1 : 7]; }
 kit::Verdict trigger_verdict(pdtrace::Trigger t) { return kTrigVerdict[trig_index(t)]; }
 
 // "05AC:1234 Apple" / "67W 5PDO+2PPS" / "?": the key text and, apart, the vendor name (may be empty).
@@ -158,7 +156,7 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     if (i >= p.nrows_) {
         if (i == 0) {   // no captures: a heading says why, the live row under it
             out.section_before = true;
-            out.text = fs::rings_ready() ? K2_PSV("No captures yet") : K2_PSV("Storage off. Not kept");
+            out.text = K2_PSV("No captures yet");
             return;
         }
         out.text = K2_PSV("Live link");
@@ -195,7 +193,9 @@ void BlackBoxPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     while (a.size() + cp.span.size() < kCapIdCells) a.put_char(' ');
     a.put(cp.span);
     out.col2 = pg::stash_str(abuf, acap, a.view());
-    if (!info.stored) {   // the age, coarse so the row stays still: "<1m", "46m", "2h", "3d" (a capture read back from flash has none)
+    if (info.stored) {   // from the previous boot (kept over a warm reset): no age
+        out.tail = K2_PSV("old");
+    } else {   // the age, coarse so the row stays still: "<1m", "46m", "2h", "3d"
         const uint32_t m = info.age_ms / 60000;
         StrBuf<tcap> t;
         if (m == 0) t.put("<1m");

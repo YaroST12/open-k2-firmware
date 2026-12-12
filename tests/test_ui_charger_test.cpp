@@ -4179,7 +4179,6 @@ static void interrupted_run(bool unattended, std::span<const uint8_t> units = kP
         uint32_t now = 1500;
         for (; now <= 60000 && count_pass() < 1; now += 100) ui.tick(now);
         CHECK_EQ(count_pass() >= 1, true);
-        CHECK_EQ(g_stub.bb_holds > 5, true);                 // the live run renews the Black Box's Contract hold on its ticks
         auto& r = g_stub.journal;
         r = {};
         r.found = r.unfinished = true;
@@ -4773,9 +4772,7 @@ static void test_the_plan_is_written_in_pieces_before_the_first_request() {
     fixture(); two_pdo_charger();
     Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
     review(ui); start_press(ui, 1300);
-    CHECK_EQ(g_stub.bb_make_rooms, 0);                // (the confirmation is not a START)
     press(ui, Button::Ok, 1400);
-    CHECK_EQ(g_stub.bb_make_rooms, 1);                // the journal's blocks are made free before Rd goes on
     CHECK_EQ(g_stub.journal_arms, 1);
     CHECK_EQ(g_stub.journal_pumps, 0);                // START itself writes nothing: no flash program in the press
     CHECK_EQ(g_stub.journal_writes, 0);
@@ -4795,7 +4792,6 @@ static void test_the_plan_is_written_in_pieces_before_the_first_request() {
     CHECK_EQ(h < m, true);                            // the header is the last file of the plan, the meta follows it
     CHECK_EQ(m < f, true);                            // and the first phase marker (ahead of the first request) follows both
     CHECK_EQ(g_stub.journal_log.compare(0, 1, "A"), 0);
-    CHECK_EQ(g_stub.bb_holds > 0, true);              // the Black Box was held for the whole arm
 }
 // A charger that never leaves the link quiet does not keep the plan off the flash for ever: after kArmWaitMs the pieces go in
 // anyway (still one per tick), and until then not one flash program happens on a busy link.

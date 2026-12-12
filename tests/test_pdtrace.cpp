@@ -149,26 +149,24 @@ int main() {
         c.clear();
         CHECK_EQ(c.slot(0).seq, 0u); CHECK_EQ(c.slot(1).len, 0);
     }
-    {   // restored captures: filled from flash, flagged stored, replaced like any other slot
+    {   // a previous boot's ring tail (Retained::boot): flagged stored, never appended to, replaced like any other slot
         R r;
         Captures<2, 100> c;
-        const std::uint8_t a[10] = {10, 0, 0, 0, 0, 0, 1, 1, 1, 1};
-        std::uint8_t big[101] = {};
-        CHECK_EQ(c.restore(Trigger::Contract, big, 0), 0);         // does not fit a slot
-        CHECK_EQ(c.restore(Trigger::Contract, a, 0), 1);
-        CHECK_EQ(c.restore(Trigger::Detach, a, 4), 1);
+        CHECK_EQ(c.take_previous(Trigger::Reboot, r, 50), 0u);       // an empty ring: nothing to freeze
+        for (int i = 1; i <= 3; i++) push_n(r, i, 4);
+        const std::size_t n = c.take_previous(Trigger::Reboot, r, 50);
+        CHECK_EQ(n > 0 && n <= 50, 1);
+        CHECK_EQ(c.slot(0).trigger == Trigger::Reboot, 1);
         CHECK_EQ(c.slot(0).stored, 1);
         CHECK_EQ(c.slot(0).filling, 0);
-        CHECK_EQ(c.slot(0).len, 10);
-        CHECK_EQ(c.slot(1).pre, 4);
-        CHECK_EQ(c.slot(0).seq < c.slot(1).seq, 1);               // restore the oldest first: the newest has the top seq
-        c.feed(5000, a);                                           // stored slots are never appended to
-        CHECK_EQ(c.slot(0).len, 10);
-        for (int i = 1; i <= 3; i++) push_n(r, i, 4);
-        CHECK_EQ(c.start(Trigger::HardReset, 9000, r, 50), 1);     // the older stored slot is replaced
+        CHECK_EQ(c.slot(0).len, n);
+        const std::uint8_t a[10] = {10, 0, 0, 0, 0, 0, 1, 1, 1, 1};
+        c.feed(5000, a);                                             // stored slots are never appended to
+        CHECK_EQ(c.slot(0).len, n);
+        CHECK_EQ(c.start(Trigger::Contract, 9000, r, 50), 1);        // the empty slot first
+        CHECK_EQ(c.start(Trigger::HardReset, 9000, r, 50), 1);      // then the older, stored one is replaced
         CHECK_EQ(c.slot(0).trigger == Trigger::HardReset, 1);
         CHECK_EQ(c.slot(0).stored, 0);
-        CHECK_EQ(c.slot(1).stored, 1);
     }
     {   // dip detector: steps of more than 300 mV against the reading ~20 ms earlier
         DipDetector d;
