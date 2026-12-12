@@ -427,13 +427,13 @@ static void test_caps_rule_words() {
     CHECK_COND(word(sc::Check::PdpPps, 8, 0) == "no AVS yet");
     CHECK_COND(word(sc::Check::PdpFixed, 16, 0) == "no SCE");
     CHECK_COND(word(sc::Check::PdpEpr, 16 | 8, 140) == "AVS PDP want 140W");   // the finding stays named; the note says why it is one
-    CHECK_COND(word(sc::Check::PdpFixed, 256, 67) == "3.35A no e-marker");    // Cable Off, no cable read: a note
-    {   // the tool's cells (lo kCapsNamedLo) name the lowest judged bit, b is its value; a cell without the flag names the lowest bit
+    CHECK_COND(word(sc::Check::PdpFixed, 256, 67) == "cable not read");    // Cable Off, no cable read: a note
+    {   // the tool's cells keep the named bit in lo (caps_named_lo), b is its value; a cell without it names the lowest bit
         StrBuf<24> s;
-        spectext::put_word(s, static_cast<int>(sc::Check::PdpFixed), 8 | 32, 67, sc::kCapsNamedLo | 67);
+        spectext::put_word(s, static_cast<int>(sc::Check::PdpFixed), 8 | 32, 67, sc::caps_named_lo(32) | 67);
         CHECK_COND(s.view() == "3.35A over cable");
         s.clear();
-        spectext::put_word(s, static_cast<int>(sc::Check::PdpPps), 32 | 256 | 512, 20, sc::kCapsNamedLo | 65);
+        spectext::put_word(s, static_cast<int>(sc::Check::PdpPps), 32 | 256 | 512, 20, sc::caps_named_lo(256) | 65);
         CHECK_COND(s.view() == "no 20V Prog");
         s.clear();
         spectext::put_word(s, static_cast<int>(sc::Check::PdpFixed), 8 | 32, 12, 67);
@@ -450,7 +450,7 @@ static void test_caps_rule_words() {
     CHECK_COND(note(sc::Check::PdpPps, 128, 100) == "note, R3.0-3.1");     // a rule R3.2 replaced names its span
     CHECK_COND(note(sc::Check::PdoOrder, sc::kOrdEpr, 0x30) == "note, R3.1 rule");
     CHECK_COND(note(sc::Check::PdpPps, 8, 0) == "no AVS yet");
-    CHECK_COND(note(sc::Check::PdpPps, 512, 100) == "5A no e-marker (R2.0)");
+    CHECK_COND(note(sc::Check::PdpPps, 512, 100) == "cable not read (R2.0)");
     CHECK_COND(note(sc::Check::PdpPps, 1 | sc::kCapsNoSce, 9) == "no SCE");
     CHECK_COND(note(sc::Check::PdpAvs, sc::kCapsNoSce, 0) == "no SCE");
     CHECK_COND(note(sc::Check::PdpFixed, 8, 12) == "12V out of spec (R3.2)");   // out of spec offers: notes at every revision

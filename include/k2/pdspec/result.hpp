@@ -417,16 +417,16 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpFixed, 32, 'A', K2_P("# over cable"), 0x20, false, true},   // a fixed offer above the presented cable's current
     CapsWord{Check::PdpFixed, 64, 'A', K2_P("# over PDP"), 0x20},         // above RoundUp(PDP / V) (R2.0 10.2.3, R3.2 3.2.5.1 item 4a)
     CapsWord{Check::PdpFixed, 128, 'V', K2_P("# W > next V"), 0x32},      // more power than a higher fixed PDO (R3.2 3.2.1 item 2)
-    // Over 3 A with Cable Off and no cable read on this attach ("no e-marker" read): the source saw a cable the K2 did not read, so a
+    // Over 3 A with Cable Off and no cable read on this attach (no e-marker read): the source saw a cable the K2 did not read, so a
     // note at every revision (caps_unread_bit).
-    CapsWord{Check::PdpFixed, 256, 'A', K2_P("# no e-marker"), 0x20, true},
+    CapsWord{Check::PdpFixed, 256, 0, K2_P("cable not read"), 0x20, true},
     CapsWord{Check::PdpAvs, 1, 0, K2_P("no 15V fixed"), 0x32},            // SPR AVS without the 15 V fixed PDO (Table 3.2 note 1)
     CapsWord{Check::PdpAvs, 2, 'V', K2_P("max V want #"), 0x32},         // 15 V at a Max PDP up to 45 W, else 20 V
     CapsWord{Check::PdpAvs, 4, 'A', K2_P("9-15V want #"), 0x32},         // the 9-15 V current = the 15 V fixed PDO's
     CapsWord{Check::PdpAvs, 8, 'A', K2_P("15-20V want #"), 0x32},        // the 15-20 V current = the 20 V fixed PDO's
     CapsWord{Check::PdpAvs, 16, 0, K2_P("no SCE"), 0},
     CapsWord{Check::PdpAvs, 32, 'A', K2_P("# over cable"), 0x20, false, true},
-    CapsWord{Check::PdpAvs, 64, 'A', K2_P("# no e-marker"), 0x20, true},
+    CapsWord{Check::PdpAvs, 64, 0, K2_P("cable not read"), 0x20, true},
     CapsWord{Check::PdpPps, 1, 'V', K2_P("# Prog barred"), 0x32},         // a Prog the Max PDP does not allow (Table 3.4 "-")
     CapsWord{Check::PdpPps, 2, 'A', K2_P("needs #"), 0x30},         // RoundDown(PDP / V) to 50 mA, at least 3 A; above 3 A only with 5 A (R3.0 Table 10-7)
     // R3.3 3.2.5.2 item 2: PPS needs the SPR AVS APDO. A fail only once the source read the K2's Sink_Capabilities_Extended (AVS bit)
@@ -440,7 +440,7 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpPps, 128, 'A', K2_P("Prog want #"), 0x30, false, false, 0x31},
     // A Prog the PDP's row lists is missing (R3.0 / R3.1 10.2.3.2, R3.2 3.2.5.2, R3.3 3.2.5.2: the rows Tables 3.4 and 3.5 share).
     CapsWord{Check::PdpPps, 256, 'V', K2_P("no # Prog"), 0x30},
-    CapsWord{Check::PdpPps, 512, 'A', K2_P("# no e-marker"), 0x20, true},
+    CapsWord{Check::PdpPps, 512, 0, K2_P("cable not read"), 0x20, true},
     CapsWord{Check::PdpEpr, 1, 0, K2_P("no 20V fixed"), 0x31},            // the EPR caps drop the 20 V fixed PDO (R3.1 Table 10-9, R3.2 item 6)
     CapsWord{Check::PdpEpr, 2, 0, K2_P("20V fixed want 5A"), 0x31},     // EPR caps at a PDP of 100 W and up: 20 V 5 A (R3.1 Table 10-9, R3.2 item 4)
     CapsWord{Check::PdpEpr, 4, 0, K2_P("no 20V Prog"), 0x32},             // the EPR caps drop the 20 V Prog PPS APDO (item 6)
@@ -449,7 +449,7 @@ inline constexpr std::array kCapsWords{
     CapsWord{Check::PdpEpr, 32, 0, K2_P("EPR, 3A cable"), 0x32, true},   // EPR Capable on a source that saw no 5 A cable: a note
     CapsWord{Check::PdpEpr, 64, 'A', K2_P("# over cable"), 0x20, false, true},
     CapsWord{Check::PdpEpr, 128, 'V', K2_P("# EPR barred"), 0x31},        // 36 V at a Max PDP up to 140 W, 48 V up to 180 W (R3.1 Table 10-9 note 4)
-    CapsWord{Check::PdpEpr, 256, 'A', K2_P("# no e-marker"), 0x20, true},
+    CapsWord{Check::PdpEpr, 256, 0, K2_P("cable not read"), 0x20, true},
 };
 // The revision a word's rule comes from (the families of the caps rules, one per revision that introduced them): R2.0 .. R3.3 by rev, a
 // soft word (rev 0) with the R3.2 rules it annotates.
@@ -480,19 +480,24 @@ constexpr const CapsWord* caps_word(Check c, std::int32_t bits) {
         if (w.check == c && (bits & w.bit)) return &w;
     return nullptr;
 }
-// The cable rule's note bit of each caps check (the "# no e-marker" word): Cable Off (or a refused spoof) with no cable read on this
+// The cable rule's note bit of each caps check (the "cable not read" word): Cable Off (or a refused spoof) with no cable read on this
 // attach, an offer over 3 A. The source saw the real cable and the K2 did not read it, so the offer is not judged against a guess.
 constexpr std::int32_t caps_unread_bit(Check c) {
     return c == Check::PdpFixed ? 256 : c == Check::PdpAvs ? 64 : c == Check::PdpPps ? 512 : c == Check::PdpEpr ? 256 : 0;
 }
-// caps_meas's lo flag: the cell's a / b belong to its lowest judged bit (not soft, not "no SCE"), else to its lowest bit, and the cell is
-// named by that bit. Without it (a run stored before the flag) a / b and the name are the lowest bit's.
-inline constexpr std::int32_t kCapsNamedLo = 0x400;
-constexpr std::int32_t caps_named_bit(Check c, std::int32_t bits, std::int32_t lo) {
-    const std::int32_t low = bits & -bits;
-    if (!(lo & kCapsNamedLo)) return low;
-    const std::int32_t judged = bits & ~(caps_soft(c) | kCapsNoSce);
-    return judged ? judged & -judged : low;
+// caps_meas's lo bits 10..13: the bit the cell names and its a / b belong to, as its index + 1 (caps_rules picks it: a fail at the claim,
+// else the cable-not-read note, else a judged bit, else the rest; the lowest of a rank). 0 = not kept (a run stored before it, or the
+// charger test's Deep stage, whose card forms carry no lo): the cell names its lowest bit, as a / b always did there.
+inline constexpr int kCapsNamedShift = 10;
+constexpr std::int32_t caps_named_lo(std::int32_t bit) {
+    int i = 1;
+    while (bit > 1) { bit >>= 1; ++i; }
+    return std::int32_t(i) << kCapsNamedShift;
+}
+constexpr std::int32_t caps_named_bit(Check, std::int32_t bits, std::int32_t lo) {
+    const int i = (lo >> kCapsNamedShift) & 15;
+    const std::int32_t named = i ? std::int32_t(1) << (i - 1) : 0;
+    return (named & bits) ? named : bits & -bits;
 }
 // The word a stored caps cell names (caps_named_bit), nullptr = no finding.
 constexpr const CapsWord* caps_word(Check c, std::int32_t bits, std::int32_t lo) { return caps_word(c, caps_named_bit(c, bits, lo)); }

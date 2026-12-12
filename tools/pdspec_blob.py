@@ -1179,7 +1179,7 @@ def order_text(bits):
     return next((w for bit, w in t["order_words"] if bits & bit), t["order_ok"])
 
 
-CAPS_NAMED_LO = 0x400   # result.hpp kCapsNamedLo
+CAPS_NAMED_SHIFT = 10   # result.hpp kCapsNamedShift: lo bits 10..13 = the named bit's index + 1
 
 
 def cell_lo(c):
@@ -1191,18 +1191,11 @@ def cell_lo(c):
 
 
 def caps_named_bit(key, bits, lo=0):
-    """result.hpp caps_named_bit: the bit a caps cell names and its a / b belong to. With lo's kCapsNamedLo the lowest judged bit (not
-    soft, not "no SCE"), else the lowest; a run stored before the flag: the lowest."""
-    low = bits & -bits
-    if not int(lo or 0) & CAPS_NAMED_LO:
-        return low
-    t = load_tables()
-    soft = t["caps_no_sce"]
-    for w in t["caps_words"]:
-        if w["key"] == key and (not w["rev"] or w["note"]):
-            soft |= w["bit"]
-    judged = bits & ~soft
-    return judged & -judged if judged else low
+    """result.hpp caps_named_bit: the bit a caps cell names and its a / b belong to, kept in lo bits 10..13 (index + 1) by the tool's runs;
+    0 (an older run, the charger test's Deep stage) or a bit not in the value: the lowest bit."""
+    i = (int(lo or 0) >> CAPS_NAMED_SHIFT) & 15
+    named = 1 << (i - 1) if i else 0
+    return named if named & bits else bits & -bits
 
 
 def caps_text(key, bits, b=None, lo=0):

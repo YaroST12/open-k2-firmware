@@ -193,13 +193,13 @@ class Tables(unittest.TestCase):
         self.assertEqual(pb.note_text("pdp_pps", 1 | 16), "no SCE answer: the PDP of the PDOs is a bound")
         self.assertEqual(pb.fmt_limit({"key": "pdp_fixed", "lo": 60 | 0x200, "hi": 0}), "PDP 60W, no SCE")
         self.assertEqual((pb.order_text(0), pb.order_text(1), pb.order_text(1 | 4)), ("in order", "AVS after PPS", "type order"))
-        # kCapsNamedLo (lo 0x400, the tool's runs since it): the cell names its lowest judged bit and b is that bit's; without it the lowest
-        self.assertEqual((pb.caps_text("pdp_fixed", 8 | 32, 67, 0x400 | 67), pb.caps_text("pdp_fixed", 8 | 32, 12, 67),
-                          pb.caps_text("pdp_pps", 32 | 256, 20, 0x400 | 65), pb.caps_text("pdp_fixed", 8 | 256, 12, 0x400 | 65)),
-                         ("3.35A over cable", "12V out of spec", "no 20V Prog", "12V out of spec"))
+        # the tool's runs keep the named bit in lo bits 10..13 (index + 1, result.hpp caps_named_lo); without it the lowest bit names the cell
+        self.assertEqual((pb.caps_text("pdp_fixed", 8 | 32, 67, 6 << 10 | 67), pb.caps_text("pdp_fixed", 8 | 32, 12, 67),
+                          pb.caps_text("pdp_pps", 32 | 256 | 512, 20, 9 << 10 | 65), pb.caps_text("pdp_fixed", 8 | 256, 0, 9 << 10 | 65)),
+                         ("3.35A over cable", "12V out of spec", "no 20V Prog", "cable not read"))
         # Cable Off with no cable read: the over-3 A offer is a note at every revision, and the cable line says so
         self.assertEqual((pb.caps_text("pdp_fixed", 256, 67), pb.note_text("pdp_fixed", 256), pb.word_fail_bits("pdp_fixed", 256, 0x32)),
-                         ("3.35A no e-marker", "a note at every revision", 0))
+                         ("cable not read", "a note at every revision", 0))
         self.assertEqual((pb.cable_text(1, 0, 0), pb.cable_text(6, 0, 0), pb.cable_text(1, 100, 20), pb.cable_text(2, 60, 20)),
                          ("off (no cable read: cable rules are notes)", "refused (no cable read: cable rules are notes)", "off (5 A, 20 V)", "3 A (3 A, 20 V)"))
         self.assertEqual(t["skips"][0], "-")

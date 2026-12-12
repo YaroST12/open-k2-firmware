@@ -18,12 +18,13 @@ int find_fixed(const pd::SourceCaps& c, std::size_t k, std::uint16_t mv) {
 }
 std::uint8_t amps50(std::uint32_t ma) { return static_cast<std::uint8_t>(std::min<std::uint32_t>((ma + 25) / 50, 255)); }
 
-// A finding: the bit, and the PDO (1-based, 0 = none) and wanted value of the named bit seen first (caps_named_bit: the lowest judged
-// bit, else the lowest; f.soft says which bits are not judged).
+// A finding: the bit, and the PDO (1-based, 0 = none) and wanted value of the bit the cell names (the best rank seen first, the lowest
+// bit of a rank: a fail at the claim, the cable-not-read note, a judged bit, a soft one; CapsFind's masks, all 0 = the lowest bit).
 void hit(CapsFind& f, std::int32_t bit, std::size_t pos, std::uint32_t b, std::uint16_t sel) {
     if (!(bit & sel)) return;
-    const std::int32_t all = f.bits | bit, judged = all & ~f.soft;
-    if (!(f.bits & bit) && (judged ? judged & -judged : all & -all) == bit) {
+    const auto rank = [&f](std::int32_t x) { return (x & f.fail) ? 0 : (x & f.unread) ? 1 : (x & f.soft) ? 3 : 2; };
+    if (!(f.bits & bit) && (!f.bits || rank(bit) < rank(f.named) || (rank(bit) == rank(f.named) && bit < f.named))) {
+        f.named = bit;
         f.a = static_cast<std::uint8_t>(pos);
         f.b = static_cast<std::uint8_t>(std::min<std::uint32_t>(b, 255));
     }
@@ -213,7 +214,7 @@ void epr_caps(const pd::SourceCaps& e, bool pps_src, std::uint8_t epr_pdp_w, boo
 // The presented cable: an offer above its current is a fail whatever revision the source speaks (the cable cannot carry it). The SPR
 // objects of the live list, the AVS APDO's currents, the PPS APDOs and the EPR objects of the EPR list. An EPR flag on a cable that
 // cannot take 5 A is a note (the source may offer EPR to a cable it cannot know). A cable not read (cable_unread): an offer over 3 A is
-// the "# no e-marker" note instead, and the EPR flag says nothing (the source saw a cable the K2 did not read).
+// the "cable not read" note instead, and the EPR flag says nothing (the source saw a cable the K2 did not read).
 void cable_limit(const pd::SourceCaps& c, std::size_t k, const pd::SourceCaps* e, const CapsIn& in, std::array<CapsFind, kCapsChecks>& f) {
     const std::uint32_t lim = in.cable_unread ? 3000 : in.cable_ma;
     const auto bit = [&](std::size_t i, std::int32_t over) { return in.cable_unread ? caps_unread_bit(Check(std::size_t(Check::PdpFixed) + i)) : over; };
@@ -241,12 +242,18 @@ bool epr_caps_seen(const CapsIn& in) {
 
 CapsRules caps_rules(const CapsIn& in) {
     CapsRules r;
-    // The PD Spec tool (a cable chosen) names the lowest judged bit (kCapsNamedLo); the charger test's Deep stage keeps the lowest bit:
-    // its card forms carry no lo to tell the two apart.
+    // The PD Spec tool (a cable chosen) names its cells by rank and keeps the bit in lo (caps_named_lo); the charger test's Deep stage
+    // keeps the lowest bit: its card forms carry no lo.
     r.named = in.cable_id != 0;
+    const auto heard = static_cast<std::uint8_t>(in.rev.valid ? (in.rev.rev_major << 4 | (in.rev.rev_minor & 15)) : 0);
     for (std::size_t i = 0; i < kCapsChecks; ++i) {
+        const Check c = Check(std::size_t(Check::PdpFixed) + i);
         r.f[i].skip = Skip::NoData;
-        r.f[i].soft = r.named ? caps_soft(Check(std::size_t(Check::PdpFixed) + i)) | kCapsNoSce : 0;
+        if (!r.named) continue;
+        for (const CapsWord& w : kCapsWords)
+            if (w.check == c && caps_fails(w, heard)) r.f[i].fail |= w.bit;
+        r.f[i].unread = caps_unread_bit(c);
+        r.f[i].soft = caps_soft(c) | kCapsNoSce;
     }
     const pd::SourceCaps* c = in.caps;
     if (!c || !c->valid) return r;
@@ -297,7 +304,7 @@ Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev) {
     const auto [hard, notes] = caps_judge(c, code);
     // A hard bit (the cable limit) fails at every revision; the other findings read as notes below R3.2.
     const std::int32_t hi = (f.bits & hard) || (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? std::max(kCapsNote, f.bits) : soft;
-    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0) | (r.named ? kCapsNamedLo : 0), hi, f.a, f.b};
+    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0) | (r.named && f.named ? caps_named_lo(f.named) : 0), hi, f.a, f.b};
 }
 
 }  // namespace k2::pdspec

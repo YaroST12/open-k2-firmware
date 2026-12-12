@@ -55,13 +55,13 @@ The check asks whether a charger meets the revision it says it speaks.
 | 128 | #V W > higher: more power than a higher-voltage fixed PDO | - | - | - | 3.2.1 (2), 3.2.5.1 (4b) | 3.2.1 (2), 3.2.5.1 (4b) | R3.2 | |
 | 8 | #V out of spec: optional voltage above 9 V, above the top required one, or on an EPR source | - | - | 10.2.3.1 | 3.2.5.1 (1, 3, 5) | 3.2.5.1 (1, 3, 5) | note | a note at every revision (user, 2026-11-29) |
 | 32 | #A over cable | 6.4.1 | 6.4.1 | 6.4.1 | 6.4.1.1 | 3.2.2 (2), 3.2.3 (4) | hard | the cable cannot carry it |
-| 256 | #A no e-marker: over 3 A with Cable Off (or refused) and no cable read on this attach | | | | | | note | the source saw a cable the K2 did not read |
+| 256 | cable not read: over 3 A with Cable Off (or refused) and no cable read on this attach | | | | | | note | the source saw a cable the K2 did not read |
 
 ## SPR AVS per PDP (Check pdp_avs)
 
 All R3.2 (the SPR AVS APDO is new in R3.2): 3.2.4 T3.1 / T3.2 and note 1 (bits 1, 2, 4, 8); R3.3 the same sections (T3.2 note 1;
 the AVS currents in the generalization after T3.2). R3.3 T3.2: a throttled source at Present <= 27 W may stop at 15 V. Bit 32 #A over
-cable: hard. Bit 64 #A no e-marker (no cable read, as pdp_fixed's 256): a note.
+cable: hard. Bit 64 cable not read (no cable read, as pdp_fixed's 256): a note.
 
 ## PPS per PDP (Check pdp_pps)
 
@@ -75,7 +75,7 @@ cable: hard. Bit 64 #A no e-marker (no cable read, as pdp_fixed's 256): a note.
 | 4 | no SPR AVS beside PPS | - | - | - | 3.2.5.2 (2) | R3.3 | 3.2.5.2 (2); a fail once the list came after the K2's Sink_Capabilities_Extended |
 | 8 | no AVS yet | | | | 3.2.4 (3a) | note | the source may still add it (R3.3 3.2.4 (3a)) |
 | 64 | #A over cable | 10.2.3.2 | 10.2.3.2 | 6.4.1.1 | 3.2.2 (2) | hard | |
-| 512 | #A no e-marker (no cable read, as pdp_fixed's 256) | | | | | note | |
+| 512 | cable not read (no cable read, as pdp_fixed's 256) | | | | | note | |
 
 ## EPR per PDP (Check pdp_epr)
 
@@ -88,7 +88,7 @@ cable: hard. Bit 64 #A no e-marker (no cable read, as pdp_fixed's 256): a note.
 | 4 | no 20V Prog in the EPR caps of a PPS source | - | 3.2.5.3 (6) | 3.2.5.3 (6) | R3.2 | |
 | 32 | EPR, 3A cable | | | 3.2.5.3 (5) | note | |
 | 64 | #A over cable | 10.2.3.3 | 3.2.5.3 | 3.2.5.3 | hard | |
-| 256 | #A no e-marker (no cable read, as pdp_fixed's 256; bit 32 is not set then) | | | | note | |
+| 256 | cable not read (no cable read, as pdp_fixed's 256; bit 32 is not set then) | | | | note | |
 
 ## Not judged
 

@@ -904,20 +904,22 @@ void caps_rules_masked_sel() {
     in.cable_id = 1;
     in.cable_ma = 3000;
     const CapsRules all = caps_rules(in);
-    // The tool's runs (a cable chosen) name the lowest judged bit: the over-cable PDOs, not the soft out-of-spec ones (kCapsNamedLo).
+    // The tool's runs (a cable chosen) name the fail at the claim: the over-cable PDOs, not the soft out-of-spec ones; lo keeps the bit.
     check_find(all.f[0], 8 | 32, 5, 100);
     check_find(all.f[2], 32 | 64, 7, 100);
-    CHECK_EQ(caps_meas(all, 0, rev(3, 2)).lo & kCapsNamedLo, kCapsNamedLo);
-    CHECK_EQ(caps_named_bit(Check::PdpFixed, 8 | 32, kCapsNamedLo), 32);
-    CHECK_EQ(caps_named_bit(Check::PdpFixed, 8 | 32, 0), 8);   // a run stored before the flag: the lowest bit
-    CHECK_EQ(caps_named_bit(Check::PdpPps, 32 | 256, kCapsNamedLo), 256);
-    CHECK_EQ(caps_named_bit(Check::PdpPps, 8 | 32, kCapsNamedLo), 8);   // soft bits alone: the lowest
-    CHECK_COND(txt(caps_word(Check::PdpFixed, 8 | 32, kCapsNamedLo)->text) == "# over cable");
+    CHECK_EQ(caps_meas(all, 0, rev(3, 2)).lo >> kCapsNamedShift, 6);   // bit 32: index 5, + 1
+    CHECK_EQ(caps_meas(all, 0, rev(3, 2)).lo & 0xFF, 100);
+    CHECK_EQ(caps_named_bit(Check::PdpFixed, 8 | 32, caps_named_lo(32)), 32);
+    CHECK_EQ(caps_named_bit(Check::PdpFixed, 8 | 32, 0), 8);   // a run stored before it: the lowest bit
+    CHECK_EQ(caps_named_bit(Check::PdpFixed, 8, caps_named_lo(32)), 8);   // a bit not in the value: the lowest
+    CHECK_EQ(caps_named_lo(1), 1 << kCapsNamedShift);
+    CHECK_EQ(caps_named_lo(512), 10 << kCapsNamedShift);
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 8 | 32, caps_named_lo(32))->text) == "# over cable");
     // The charger test's Deep stage (no cable chosen) keeps the lowest bit's a / b and no flag: its card forms carry no lo.
     in.cable_id = 0;
     const CapsRules ct = caps_rules(in);
     check_find(ct.f[0], 8, 3, 12);
-    CHECK_EQ(caps_meas(ct, 0, rev(3, 2)).lo & kCapsNamedLo, 0);
+    CHECK_EQ(caps_meas(ct, 0, rev(3, 2)).lo >> kCapsNamedShift, 0);
     in.cable_id = 1;
     // Mask to R2.0 cable-limit bits only: f.a/f.b must name the over-cable PDOs (5 and 7, 100 = 5.0 A), not the masked R3.2 bits.
     in.sel = {32, 32, 64, 64};
@@ -943,7 +945,11 @@ void caps_rules_cable_unread() {
         CHECK_EQ(word_fail_bits(Check::PdpPps, r.f[2].bits, h) & 512, 0);
     }
     CHECK_EQ(int(caps_verdict(r, 0, rev(3, 1))), int(Verdict::Unverified));
-    CHECK_COND(txt(caps_word(Check::PdpFixed, 256)->text) == "# no e-marker");
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 256)->text) == "cable not read");
+    // the note names the cell, ahead of the soft out-of-spec findings (12 V, 9 V Prog): visible
+    CHECK_EQ(caps_named_bit(Check::PdpFixed, r.f[0].bits, caps_meas(r, 0, rev(3, 1)).lo), 256);
+    CHECK_EQ(caps_named_bit(Check::PdpPps, r.f[2].bits, caps_meas(r, 2, rev(3, 1)).lo), 512);
+    CHECK_EQ(int(r.f[0].a), 5);
     // The same list with a 3 A cable read: the hard bits as before.
     in.cable_unread = false;
     in.cable_ma = 3000;
@@ -951,6 +957,17 @@ void caps_rules_cable_unread() {
     CHECK_EQ(r.f[0].bits & (32 | 256), 32);
     CHECK_EQ(r.f[2].bits & (64 | 512), 64);
     CHECK_EQ(int(caps_verdict(r, 0, rev(3, 1))), int(Verdict::Fail));
+    CHECK_EQ(caps_named_bit(Check::PdpFixed, r.f[0].bits, caps_meas(r, 0, rev(3, 1)).lo), 32);
+    // The strip's list (65 W, PPS 5-11 V 5 A, no 20 V Prog) at R3.1: a fail at the claim names the cell ahead of the note.
+    const auto s65 = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 3250), wpps(5000, 11000, 5000)});
+    CapsIn st{&s65, nullptr, 65, 0, false, rev(3, 1), true};
+    st.cable_id = kCableOff;
+    st.cable_unread = true;
+    r = caps_rules(st);
+    CHECK_EQ(r.f[2].bits, 32 | 256 | 512);
+    CHECK_EQ(caps_named_bit(Check::PdpPps, r.f[2].bits, caps_meas(r, 2, rev(3, 1)).lo), 256);
+    CHECK_EQ(int(r.f[2].b), 20);   // "no 20V Prog"
+    CHECK_EQ(caps_named_bit(Check::PdpFixed, r.f[0].bits, caps_meas(r, 0, rev(3, 1)).lo), 256);   // 12 V out of spec + cable not read
     // A 15 V Prog at 3.3 A on a 50 W PDP (Table 3.4: at least 3 A, more with a 5 A cable, at most PDP / V): a read 3 A cable fails it
     // ("needs 3A"), a cable not read does not (the source saw the cable): the note says it is over 3 A.
     const auto c50 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 2500), wpps(5000, 16000, 3300)});
