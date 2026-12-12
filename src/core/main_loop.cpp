@@ -24,6 +24,7 @@
 #include "k2/core/memstat.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/paint_meter.hpp"
+#include "k2/core/pc_prof.hpp"
 #include "k2/core/rd_comeback.hpp"
 #include "k2/core/remote.hpp"
 #include "k2/core/rescan.hpp"
@@ -393,6 +394,7 @@ void begin(Context& ctx) {
         slow_tasks(now);
         mark(Stage::Stack);
         watch_stack(g_stack_lowest);
+        k2::pcprof::drain();   // K2_PCPROF=1 builds only
     } else if (c.ui.painting() && !c.bootscreen.showing()) {
         // A sliced paint goes on at the pass rate: waiting for the next 20 ms tick between slices would stretch a page
         // switch to 20 ms per slice. One slice is bounded by the paint budget (about 8 ms), the pass work above is the
