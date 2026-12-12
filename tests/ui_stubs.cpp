@@ -1409,6 +1409,8 @@ std::uint32_t g_card_gen = 0;
 }  // namespace
 void stub_cards_reset() { g_cf = std::make_unique<CardFs>(); ++g_card_gen; }
 unsigned long long stub_card_read_bytes() { return g_cf->disk.read_bytes; }
+void stub_card_cost_reset() { g_cf->disk.reset_counters(); }
+double stub_card_cost_ms() { return g_cf->disk.cost_ms(); }   // the RAM disk cost model since stub_card_cost_reset()
 
 // PD Stress saved results: the real store over littlefs on its own RAM disk.
 namespace {
@@ -1514,26 +1516,54 @@ std::size_t steps(std::uint16_t no, std::span<ct::Step> out) {
     return scratch::held() ? 0 : g_cf->store.steps(no, out);
 }
 Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
+bool locked_out();
 int k2_stub_card_busy = 0;   // a test sets it: that many puts find the scratch arena held (Err::Busy)
 Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list, std::span<const std::uint8_t> prov) {
     if (k2_stub_card_busy > 0) { --k2_stub_card_busy; return Err::Busy; }
+    if (locked_out()) return Err::Busy;
     const Err e = g_cf->store.put(c, prev, had, blk, steps_list, prov);
     if (e == Err::Ok) ++g_card_gen;
     return e;
 }
 int k2_stub_spec_busy = 0;   // a test sets it: writable() reads false that many times
-bool writable() { if (k2_stub_spec_busy > 0) { --k2_stub_spec_busy; return false; } return !scratch::held(); }
+bool writable() { if (k2_stub_spec_busy > 0) { --k2_stub_spec_busy; return false; } return !scratch::held() && !locked_out(); }
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob) { const Err e = g_cf->store.put_spec(seed, blob); if (e == Err::Ok) ++g_card_gen; return e; }
 Err put_spec_fill(Card& seed, SpecFill fill, void* ctx) { const Err e = g_cf->store.put_spec(seed, fill, ctx); if (e == Err::Ok) ++g_card_gen; return e; }
 bool ident_of(std::uint16_t no, std::span<std::uint8_t, kSideIdent> out) { return !scratch::held() && g_cf->store.ident_of(no, out); }
 bool prov_of(std::uint16_t no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     return !scratch::held() && (spec ? g_cf->store.spec_prov(no, out) : g_cf->store.prov_of(no, out));
 }
+bool k2_stub_card_stepped = false;   // a test sets it: a Scope's writes go stepped (one flash step a call, Again), as on the K2
+WriterLock g_card_lock;              // the real lock (k2/chargertest/card_lock.hpp) on the stub clock
+bool locked_out() {
+    switch (g_card_lock.gate(g_cf->store.busy(), g_stub.ms)) {
+    case WriterLock::Gate::Open: return false;
+    case WriterLock::Gate::Wait: return true;
+    case WriterLock::Gate::Drop: break;
+    }
+    g_cf->store.abandon();
+    g_card_lock.dropped();
+    return false;
+}
+Scope::Scope(Owner o) {
+    g_card_lock.enter(o);
+    g_cf->store.stepped(k2_stub_card_stepped);
+}
+Scope::~Scope() {
+    g_cf->store.stepped(false);
+    g_card_lock.leave(g_cf->store.busy(), g_stub.ms);
+}
+bool busy() { return g_cf->store.busy(); }
+void abandon(Owner o) {
+    if (!g_cf->store.busy() || (o != Owner::None && g_card_lock.owner() != o)) return;
+    g_cf->store.abandon();
+    g_card_lock.dropped();
+}
 Err spec_card(Card& seed, bool& wrote) {
     wrote = false;
     if (scratch::held()) return Err::Busy;
     const Err e = g_cf->store.spec_card(seed, wrote);
-    if (wrote) ++g_card_gen;
+    if (wrote && e != Err::Again) ++g_card_gen;
     return e;
 }
 Err spec_section(std::uint16_t no, SpecFill fill, void* ctx) {

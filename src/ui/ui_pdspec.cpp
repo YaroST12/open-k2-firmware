@@ -423,6 +423,13 @@ void PdSpecSession::on_finish(sc::Stop why) {
     card_in_ = false;
     run_full_ = false;
     save_t_ = 0;   // the give-up clock starts at the first save try, on the poll's clock
+    if (save_ == Save::Pending) {   // the save's inputs that would move between its passes
+        save_cx_ = report_card::hw::context();
+        prov_now(save_prov_);
+        save_passes_ = 0;
+        v6_said_ = false;
+        stage::meter.spec_reset();
+    }
     capture_stop();
     rd_off(false);   // the engine already put the Rd back; this only closes a gap the session still thinks open
     // Every end of a run comes through here, after the 5 V release. The run gives the line back the way the charger test does: the
@@ -856,6 +863,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     forget_ = false;
     present_cable(false);
     engine_.emplace(static_cast<sc::Env&>(*this));
+    report_card::hw::abandon(report_card::hw::Owner::Spec);   // the last run's save, if a write of it is under way
     save_ = Save::None;
     cancel_asked_ = false;
     captured_ = false;
@@ -912,6 +920,7 @@ void PdSpecSession::yield_record() {
         probes_ = {};
         if (save_ == Save::Pending) save_ = Save::Failed;   // the result went before the store could take it
         else if (save_ == Save::RunPending) { K2LOG("[PDSPEC] run file lost: result gone\n"); save_ = Save::Partial; }
+        report_card::hw::abandon(report_card::hw::Owner::Spec);
     }
 }
 
@@ -933,19 +942,21 @@ struct WireCtx {
     const pdspec::Engine& eng;
     const specsec::ToolMeta& meta;
     std::span<const std::uint8_t, provenance::kBytes> prov;
+    bool& said;   // the fallback's line, once a save (a stepped write fills again each pass)
 };
 static std::size_t fill_wire(void* ctx, std::span<std::uint8_t> out) {
     const WireCtx& c = *static_cast<const WireCtx*>(ctx);
     if (const std::size_t n = specsec::rec_from_engine(c.eng, specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta, c.prov, out)) return n;
     static_assert(report_card::kMaxSpecStore >= specsec::kToolWireBytes, "the staging buffer holds a version 6 record");
     // the matrix and the checks past the version 6 cells are not kept: said, not silent
-    K2LOG("[PDSPEC] record past the store's %u B: saved as version 6, no matrix or newer checks\n", unsigned(report_card::kMaxSpecStore));
+    if (!c.said) K2LOG("[PDSPEC] record past the store's %u B: saved as version 6, no matrix or newer checks\n", unsigned(report_card::kMaxSpecStore));
+    c.said = true;
     auto& w = *reinterpret_cast<specsec::ToolWire*>(out.data());
     return specsec::put_prov(w, specsec::wire_from_aggs(w, c.eng.agg(), specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta), c.prov);
 }
 [[gnu::noinline]] static report_card::Err put_section(std::uint16_t no, const pdspec::Engine& eng, const specsec::ToolMeta& meta,
-                                                      std::span<const std::uint8_t, provenance::kBytes> prov) {
-    WireCtx c{eng, meta, prov};
+                                                      std::span<const std::uint8_t, provenance::kBytes> prov, bool& said) {
+    WireCtx c{eng, meta, prov, said};
     return report_card::hw::spec_section(no, fill_wire, &c);
 }
 
@@ -1023,12 +1034,12 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
             if (chain_card_ != 0) std::construct_at(&seed);   // a failed get() may have left part of a card in it
             seed.id = id_;
             seed.num_pdos = num_pdos_;
-            const report_card::Context cx = report_card::hw::context();
-            seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
+            seed.fw = save_cx_.fw; seed.boots = save_cx_.boots; seed.uptime_s = save_cx_.uptime_s;   // latched: the same card each pass
             report_card::set_auto_name(seed, mfr_);
         }
         bool wrote = false;
         const report_card::Err e = report_card::hw::spec_card(seed, wrote);
+        if (e == report_card::Err::Again) return true;   // a flash step: the same call next pass
         if (e == report_card::Err::Busy || e == report_card::Err::Flash) return wrote;   // not now: retried
         if (e != report_card::Err::Ok) { save_ = Save::Failed; return wrote; }
         card_no_ = seed.card_no;
@@ -1036,9 +1047,8 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
         trim_owed_ = trim_owed_ || wrote;   // a new card may owe the card cap even when its section never follows
         if (wrote) return true;   // a new card: the section in the next pass, one flash write a pass
     }
-    std::array<std::uint8_t, provenance::kBytes> prov;
-    prov_now(prov);
-    const report_card::Err e = put_section(card_no_, *engine_, meta(), prov);
+    const report_card::Err e = put_section(card_no_, *engine_, meta(), save_prov_, v6_said_);
+    if (e == report_card::Err::Again) return true;   // a flash step: the same call next pass
     if (e == report_card::Err::Busy) return false;   // not now: retried
     if (e == report_card::Err::Flash) return true;
     save_ = e == report_card::Err::Ok ? Save::RunPending : Save::Failed;   // the run file goes in a later pass: one flash stall per pass
@@ -1056,6 +1066,7 @@ bool PdSpecSession::try_save_run(std::uint32_t now_ms) {
     if (!report_card::hw::writable()) return false;
     const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) { static_cast<const PdSpecSession*>(c)->result_read(off, out); };
     const report_card::Err e = report_card::hw::put_run(card_no_, blob_len(), fill, this, false);
+    if (e == report_card::Err::Again) return true;   // a flash step: the same call next pass
     if (e == report_card::Err::Busy) return false;   // not now: retried
     if (e == report_card::Err::Flash) return true;
     trim_owed_ = true;   // the run cap
@@ -1069,8 +1080,22 @@ bool PdSpecSession::try_save_run(std::uint32_t now_ms) {
     return true;
 }
 
+// Each write of the save goes over several passes, one flash step a pass (report_card::hw::Scope); the end logs the passes that
+// wrote and the longest specsave stage meanwhile, and drops a write left under way (a give-up).
 bool PdSpecSession::save_poll(std::uint32_t now_ms, bool may_write) {
     if (running()) return false;
+    const auto on = [this] { return save_ == Save::Pending || save_ == Save::RunPending || trim_owed_; };
+    if (!on()) return false;
+    const bool wrote = save_step(now_ms, may_write);
+    save_passes_ = std::uint16_t(save_passes_ + (wrote && save_passes_ != 0xFFFF));
+    if (!on()) {
+        report_card::hw::abandon(report_card::hw::Owner::Spec);
+        K2LOG("[PDSPEC] save end %u: %u passes, worst %u us\n", unsigned(save_), unsigned(save_passes_), unsigned(stage::meter.spec_worst()));
+    }
+    return wrote;
+}
+
+bool PdSpecSession::save_step(std::uint32_t now_ms, bool may_write) {
     if (!may_write) {   // no write this pass; the give-up clock and a result gone still end the save
         if (save_ != Save::Pending && save_ != Save::RunPending) return false;
         const bool run = save_ == Save::RunPending;
@@ -1082,6 +1107,7 @@ bool PdSpecSession::save_poll(std::uint32_t now_ms, bool may_write) {
         }
         return false;
     }
+    const report_card::hw::Scope scope(report_card::hw::Owner::Spec);
     if (save_ == Save::Pending) return try_save(now_ms);
     if (trim_owed_) {   // the caps the save owes, before the run file (it may need their room)
         const report_card::Err e = report_card::hw::trim_step(card_no_);

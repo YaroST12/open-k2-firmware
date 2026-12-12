@@ -35,7 +35,7 @@ inline constexpr std::uint32_t kLookahead = 16;     // allocator bitmap: 128 blo
 inline constexpr std::uint32_t kInlineMax = kCache < kBlockSize / 8 ? kCache : kBlockSize / 8;
 inline constexpr std::size_t kPathMax = 48;
 
-enum class Err : std::uint8_t { Ok, NotFound, NoSpace, Corrupt, Io, Invalid, TooBig, Exists, NotReady };
+enum class Err : std::uint8_t { Ok, NotFound, NoSpace, Corrupt, Io, Invalid, TooBig, Exists, NotReady, Again };   // Again: flight() wants another call
 
 // The free blocks every other store leaves: the largest charger-test journal (/jr), so a run can always start (pinned by
 // tests/test_volume_budget.cpp). A save that would cut into it refuses with a "Storage full" error.
@@ -91,6 +91,23 @@ public:
     // rename: about half the log bytes, and no second entry in the directory meanwhile); a power cut leaves the old content
     // or the new. A new or larger file goes through write_file.
     Err rewrite_file(const char* path, std::span<const std::uint8_t> data);
+    // write_file over several calls (main-loop passes), each touching the flash at most once: the first call opens the file (an
+    // existing one truncated in place, nothing committed until its close; a new one as "<path>.tmp"), each later one writes until one
+    // block erase or one kCache window program happened, then one closes it (its last window and the metadata commit: the old content
+    // stands until then) and a new file's rename takes one more. Every call passes the whole content again (the caller rebuilds it;
+    // only its hash is kept): Again = call again, Ok = replaced. Another path, size or content drops the flight (Invalid). A power
+    // cut leaves the old file or the new one (a new file: none, or an empty .tmp). One file at a time (paths up to 19 chars); it has
+    // its own cache, so other calls go on between two of its calls. A file over kInlineMax starts in a data block at once: its first
+    // erase and its first window come in two calls. A metadata commit that compacts its pair (an erase and the pair's live data) is
+    // the one cost no call bounds.
+    enum class Flight : std::uint8_t { Idle, Data, Close, Rename };
+    Err flight(const char* path, std::span<const std::uint8_t> data);
+    Err flight(const char* path, std::size_t total, Fill fill, void* ctx);
+    // Drops the file in flight without touching the flash: the old file stands; a new one's .tmp keeps what its open committed
+    // (nothing), or, closed and waiting for its rename, the whole new file until the path's next flight or the boot's clean_tmp. Unmount, format, grow, compact, the free-block scrub and clean_tmp drop it first.
+    void flight_abort();
+    bool in_flight() const { return fl_phase_ != Flight::Idle; }
+    Flight flight_phase() const { return fl_phase_; }
     Err append_file(const char* path, std::span<const std::uint8_t> data);
     Err remove(const char* path);
     Err rename(const char* from, const char* to);
@@ -128,6 +145,8 @@ public:
     // Erases and programmed bytes through this volume since boot (wrapping): a save's cost is the difference.
     std::uint32_t erase_count() const { return erases_; }
     std::uint32_t prog_bytes() const { return prog_bytes_; }
+    // Counts the calls that may change what the files read (a file in flight only once it is done): equal = nothing changed.
+    std::uint32_t version() const { return version_; }
 
     lfs_t& raw() { return lfs_; }
 
@@ -135,7 +154,7 @@ private:
     using Visit = bool (*)(void*, const Info&);
     Err list_raw(const char* dir, Visit v, void* ctx);
     Err open(lfs_file_t& f, const char* path, int flags);
-    void changed() { used_known_ = false; }      // every mutating call: the cached used_blocks() figure is stale
+    void changed() { used_known_ = false; ++version_; }   // every mutating call: the cached used_blocks() figure is stale
     static int io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_size_t n);
     static int io_prog(const lfs_config* c, lfs_block_t b, lfs_off_t o, const void* buf, lfs_size_t n);
     static int io_erase(const lfs_config* c, lfs_block_t b);
@@ -148,6 +167,7 @@ private:
     std::uint32_t used_ K2_BSS_INIT(0);
     std::uint32_t erases_ K2_BSS_INIT(0);
     std::uint32_t prog_bytes_ K2_BSS_INIT(0);
+    std::uint32_t version_ K2_BSS_INIT(0);
     lfs_t lfs_ K2_BSS_ZERO;
     lfs_config cfg_ K2_BSS_ZERO;
     lfs_file_config fcfg_ K2_BSS_ZERO;
@@ -155,6 +175,14 @@ private:
     alignas(4) std::uint8_t pcache_[kCache] K2_BSS_ZERO;
     alignas(4) std::uint8_t fcache_[kCache] K2_BSS_ZERO;
     alignas(4) std::uint8_t look_[kLookahead] K2_BSS_ZERO;
+    // the file in flight (flight()): its own handle and cache, the hashes of its path and content, its size and how far it got
+    lfs_file_t fl_file_ K2_BSS_ZERO;
+    lfs_file_config fl_cfg_ K2_BSS_ZERO;
+    alignas(4) std::uint8_t fl_cache_[kCache] K2_BSS_ZERO;
+    char fl_tmp_[24] K2_BSS_ZERO;   // "/rc/NNNN.psc.tmp"
+    std::uint32_t fl_path_ K2_BSS_INIT(0), fl_sum_ K2_BSS_INIT(0), fl_total_ K2_BSS_INIT(0), fl_off_ K2_BSS_INIT(0);
+    Flight fl_phase_ K2_BSS_INIT(Flight::Idle);
+    bool fl_rename_ K2_BSS_ZERO;   // a new file: written as its .tmp, renamed after the close
 };
 
 }  // namespace k2::fs

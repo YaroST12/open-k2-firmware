@@ -124,6 +124,7 @@ const char* err_name(Err e) {
     case Err::Floor: return K2_P("journal floor");
     case Err::TooBig: return K2_P("too big");
     case Err::Flash: return K2_P("flash error");
+    case Err::Again: return K2_P("again");
     }
     return "?";
 }
@@ -245,15 +246,13 @@ Err Store::get_in(unsigned i, std::uint16_t key, std::span<std::uint8_t> out, st
     return e;
 }
 
-// each()'s order: the lowest file with a plain copy wins, so while the volume is unchanged (no program, no erase) the file a
+// each()'s order: the lowest file with a plain copy wins, so while the volume is unchanged (fs::Fs::version()) the file a
 // get found the key in stays the answer and a repeat reads that one file (a chunked card read, 2026-12-10).
 Err Store::get(std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work) const {
     n = 0;
-    const std::uint32_t prog = fs_.prog_bytes(), erases = fs_.erase_count();
-    if (prog != memo_prog_ || erases != memo_erases_) {
+    if (const std::uint32_t ver = fs_.version(); ver != memo_ver_) {
         memo_.fill(Memo{});
-        memo_prog_ = prog;
-        memo_erases_ = erases;
+        memo_ver_ = ver;
     }
     bool recovered = false;
     for (Memo& m : memo_) {
@@ -329,17 +328,20 @@ void Store::end() {
 }
 
 Err Store::commit(unsigned i, std::span<const std::uint8_t> bytes) {
+    if (bytes.empty()) return unlink(i);
     char p[fs::kPathMax];
     path(i, p);
-    fs::Err e;
-    if (bytes.empty()) {
-        e = fs_.remove(p);
-        if (e == fs::Err::NotFound) e = fs::Err::Ok;
-    } else {
-        e = fs_.mkdir(dir_);
-        if (e == fs::Err::Ok) e = fs_.write_file(p, bytes);
-    }
+    fs::Err e = fs_.mkdir(dir_);
+    if (e == fs::Err::Ok) e = fs_.write_file(p, bytes);
     return e == fs::Err::Ok ? Err::Ok : e == fs::Err::NoSpace ? Err::Full : Err::Flash;
+}
+
+// Not through commit(): the stepped paths stay off write_file's stack (the static depth counts every edge).
+Err Store::unlink(unsigned i) {
+    char p[fs::kPathMax];
+    path(i, p);
+    const fs::Err e = fs_.remove(p);
+    return e == fs::Err::Ok || e == fs::Err::NotFound ? Err::Ok : Err::Flash;
 }
 
 bool Store::floor_ok() { return fs_.keeps_floor(floor_); }
@@ -399,6 +401,24 @@ Err Store::put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<
     Err e = commit(unsigned(dst), work.first(n));
     if (e == Err::Ok && h.file >= 0 && (e = drop(unsigned(h.file), key, h.gen, work)) != Err::Ok) settled_ = false;   // two copies now
     if (e == Err::Ok) end();
+    return e;
+}
+
+// The stepped entries apart from put() and remove(): the whole writes' callers (the twin and cable libraries, deep UI chains) keep
+// the stepped code off their static stack depth.
+Err Store::put_step(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work) {
+    if (!stepped_) return put(key, data, work);
+    if (data.size() > kMaxData || work.size() < kWork) return Err::TooBig;
+    call_begin();
+    const Err e = put_stepped(key, data, work);
+    call_end(e);
+    return e;
+}
+Err Store::remove_step(std::uint16_t key, std::span<std::uint8_t> work) {
+    if (!stepped_) return remove(key, work);
+    call_begin();
+    const Err e = remove_stepped(key, work);
+    call_end(e);
     return e;
 }
 
@@ -499,19 +519,27 @@ Scrub Store::settle(std::span<std::uint8_t> work) {
     return s;
 }
 
-Err Store::merge_one(std::span<std::uint8_t> work) {
-    const Dir d = scan();
-    int a = -1, b = -1;
+namespace {
+// The two smallest files that fit one (a < 0: no such pair).
+void merge_pair(const std::uint32_t mask, const std::array<std::uint16_t, kMaxFiles>& size, int& a, int& b) {
+    a = b = -1;
     for (unsigned i = 0; i < kMaxFiles; ++i) {
-        if (!(d.mask >> i & 1)) continue;
+        if (!(mask >> i & 1)) continue;
         for (unsigned j = i + 1; j < kMaxFiles; ++j) {
-            if (!(d.mask >> j & 1) || d.size[i] + d.size[j] > kFileMax) continue;
-            if (a < 0 || d.size[i] + d.size[j] < d.size[a] + d.size[b]) {
+            if (!(mask >> j & 1) || size[i] + size[j] > kFileMax) continue;
+            if (a < 0 || size[i] + size[j] < size[a] + size[b]) {
                 a = int(i);
                 b = int(j);
             }
         }
     }
+}
+}  // namespace
+
+Err Store::merge_one(std::span<std::uint8_t> work) {
+    const Dir d = scan();
+    int a, b;
+    merge_pair(d.mask, d.size, a, b);
     if (a < 0) return Err::NotFound;
     std::size_t na, nb;
     if (!load(unsigned(a), work, na)) return Err::Flash;
@@ -577,6 +605,211 @@ Scrub Store::scrub(std::span<std::uint8_t> work) {
         end();
         ++s.merged;
     }
+}
+
+// ---- stepped mode ----------------------------------------------------------------------------------------------------------------
+
+void Store::abandon() {
+    if (plan_.op != kNone) fs_.flight_abort();
+    plan_ = {};
+    owed_put_ = false;
+    acc_ = {};
+}
+
+void Store::call_begin() { begin(); }
+
+void Store::call_end(Err e) {
+    const std::uint32_t ms = now() - t0_;
+    acc_.erases += fs_.erase_count() - e0_;
+    acc_.bytes += fs_.prog_bytes() - b0_;
+    if (ms > acc_.ms) acc_.ms = ms;
+    if (e == Err::Again) return;
+    if (e == Err::Ok && acc_.bytes != 0) {   // the write is done: its totals, and its slowest call as its time
+        last_ = acc_;
+        if (g_slowest.tag == nullptr || last_.ms > g_slowest.cost.ms) g_slowest = {last_, tag_};
+        if (g_saved) g_saved(tag_, last_);
+    }
+    acc_ = {};
+}
+
+std::size_t Store::image(std::span<const std::uint8_t> data, std::span<std::uint8_t> work) const {
+    const Plan& p = plan_;
+    std::size_t n = 0;
+    if (p.op != kPut || p.base) {
+        if (!load(p.file, work, n)) return kNoImage;
+        if (p.len != 0) {
+            if (std::size_t(p.off) + p.len > n) return kNoImage;
+            n = cut(work, n, p.off, p.len);
+        }
+        n = tidy(work, n);
+    }
+    if (p.op == kPut) {
+        const std::size_t f = frame(work.subspan(n), p.key, p.gen, p.src, data);
+        if (f == 0) return kNoImage;
+        n += f;
+    } else if (p.op == kMerge) {   // merge_one's image: a's records, then b's marked with b as their source
+        std::size_t nb;
+        if (!load(p.other, work.subspan(n), nb)) return kNoImage;
+        nb = tidy(work.subspan(n), nb);
+        walk(work.subspan(n, nb), [&](const Rec& r) {
+            if (!r.recovered) restamp(&work[n + r.off], r.size, p.other);
+            return true;
+        });
+        n += nb;
+    }
+    return n;
+}
+
+Err Store::fly(std::span<const std::uint8_t> data, std::span<std::uint8_t> work) {
+    const std::size_t n = image(data, work);
+    if (n == kNoImage) {
+        abandon();
+        return Err::Flash;
+    }
+    if (n == 0) {   // the file goes: one commit, nothing in flight
+        const Err e = unlink(plan_.file);
+        if (e != Err::Ok) plan_ = {};
+        return e;
+    }
+    char p[fs::kPathMax];
+    path(plan_.file, p);
+    fs::Err e = fs::Err::Ok;
+    if (!fs_.in_flight()) e = fs_.mkdir(dir_);
+    if (e == fs::Err::Ok) e = fs_.flight(p, work.first(n));
+    if (e == fs::Err::Again) return Err::Again;
+    if (e != fs::Err::Ok) {
+        fs_.flight_abort();
+        plan_ = {};
+    }
+    return e == fs::Err::Ok ? Err::Ok : e == fs::Err::NoSpace ? Err::Full : Err::Flash;
+}
+
+Err Store::put_stepped(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work) {
+    if (plan_.op != kNone && !fs_.in_flight()) plan_ = {};   // its flight was dropped: planned again from the files
+    if (plan_.op == kPut && plan_.key == key) {
+        if (const Err e = fly(data, work); e != Err::Ok) return e;
+        const bool move = plan_.move;
+        plan_ = {};
+        if (!move) return Err::Ok;
+        settled_ = false;   // the old copy goes before this put answers Ok
+        owed_put_ = true;
+        owed_key_ = key;
+    } else if (plan_.op == kMerge) {
+        if (const Err e = fly({}, work); e != Err::Ok) return e;
+        const std::uint8_t b = plan_.other;
+        plan_ = {};
+        if (const Err e = unlink(b); e != Err::Ok) {
+            settled_ = false;   // two copies now
+            return e;
+        }
+    } else if (plan_.op != kNone && !(plan_.op == kDrop && plan_.settle)) {
+        abandon();   // another write's plan, given up by its caller: the files stay as they were
+    }
+    if (!settled_) {
+        const Err e = settle_stepped(work);
+        if (e == Err::Again) return e;
+        if (owed_put_ && owed_key_ == key) {   // this put's move: done (a settle that failed leaves the copy to the next one)
+            owed_put_ = false;
+            return Err::Ok;
+        }
+        owed_put_ = false;
+    }
+    // Planned afresh, put()'s rules; the flight's first call (its open) never finishes it, so Again or a failure comes back.
+    const std::size_t rec = kOverhead + data.size();
+    const Dir d = scan();
+    const Hit h = find(key, d, work);
+    const bool grows = h.file < 0 || rec > h.len;
+    if (grows && !floor_ok()) return Err::Floor;
+    if (h.file >= 0 && h.n - h.len + rec <= kFileMax) {
+        plan_ = {kPut, std::uint8_t(h.file), 0, std::uint8_t(h.gen + 1), kNoSrc, true, false, false, false, key, std::uint16_t(h.off),
+                 std::uint16_t(h.len)};
+        return fly(data, work);
+    }
+    int dst = -1;
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (!(d.mask >> i & 1) || int(i) == h.file || d.size[i] + rec > kFileMax) continue;
+        if (dst < 0 || d.size[i] > d.size[dst]) dst = int(i);
+    }
+    for (unsigned i = 0; i < kMaxFiles && dst < 0; ++i)
+        if (!(d.mask >> i & 1)) dst = int(i);
+    if (dst >= 0) {
+        plan_ = {kPut, std::uint8_t(dst), 0, std::uint8_t(h.file >= 0 ? h.gen + 1 : 0), h.file >= 0 ? std::uint8_t(h.file) : kNoSrc,
+                 (d.mask >> dst & 1) != 0, h.file >= 0, false, false, key, 0, 0};
+        return fly(data, work);
+    }
+    int a, b;   // every name taken: two files merged first (it frees a name), then planned again
+    merge_pair(d.mask, d.size, a, b);
+    if (a < 0) return Err::Full;
+    plan_ = {kMerge, std::uint8_t(a), std::uint8_t(b), 0, 0, false, false, false, false, 0, 0, 0};
+    return fly({}, work);
+}
+
+Err Store::remove_stepped(std::uint16_t key, std::span<std::uint8_t> work) {
+    bool any = plan_.op == kDrop && !plan_.settle && plan_.key == key && plan_.any;
+    if (plan_.op != kNone && !fs_.in_flight()) plan_ = {};
+    if (plan_.op == kDrop && !plan_.settle && plan_.key == key) {
+        if (const Err e = fly({}, work); e != Err::Ok) return e;
+        plan_ = {};
+        any = true;
+    } else if (plan_.op != kNone) {
+        // Another write is planned: a key that is not here is answered without touching it (a caller probing keys before the one
+        // it writes); one that is means the caller went another way: its plan goes.
+        if (find(key, scan(), work).file < 0) return Err::NotFound;
+        abandon();
+    }
+    for (;;) {   // every copy, as remove()
+        const Dir d = scan();
+        const Hit h = find(key, d, work);
+        if (h.file < 0) return any ? Err::Ok : Err::NotFound;
+        plan_ = {kDrop, std::uint8_t(h.file), 0, 0, 0, false, false, false, any, key, std::uint16_t(h.off), std::uint16_t(h.len)};
+        if (const Err e = fly({}, work); e != Err::Ok) return e;
+        plan_ = {};   // the file emptied: gone in one commit
+        any = true;
+    }
+}
+
+Err Store::settle_stepped(std::span<std::uint8_t> work) {
+    if (plan_.op == kDrop && plan_.settle) {
+        if (const Err e = fly({}, work); e != Err::Ok) return e;
+        plan_ = {};
+    }
+    // settle()'s rule, one copy at a time: a record marked with its source file, whose source still holds the key at a gen not newer.
+    // No .tmp cleaning here: the boot's settle() does it.
+    const Dir d = scan();
+    for (unsigned i = 0; i < kMaxFiles; ++i) {
+        if (!(d.mask >> i & 1)) continue;
+        for (unsigned skip = 0;; ++skip) {
+            std::uint16_t key = 0;
+            std::uint8_t gen = 0, src = kNoSrc;
+            unsigned seen = 0;
+            std::size_t n;
+            if (!load(i, work, n)) break;
+            walk(work.first(n), [&](const Rec& r) {
+                if (!r.ok || r.src >= kMaxFiles || r.src == i || seen++ < skip) return true;
+                key = r.key; gen = r.gen; src = r.src;
+                return false;
+            });
+            if (src == kNoSrc) break;
+            if (!(d.mask >> src & 1) || !load(src, work, n)) continue;
+            Rec hit{};
+            bool found = false;
+            walk(work.first(n), [&](const Rec& r) {
+                if (!r.ok || r.key != key || newer(r.gen, gen)) return true;
+                hit = r;
+                found = true;
+                return false;
+            });
+            if (!found) continue;
+            plan_ = {kDrop, src, 0, 0, 0, false, false, true, false, key, std::uint16_t(hit.off), std::uint16_t(hit.size)};
+            if (const Err e = fly({}, work); e != Err::Ok) {
+                if (e != Err::Again) settled_ = false;
+                return e;
+            }
+            plan_ = {};
+        }
+    }
+    settled_ = true;
+    return Err::Ok;
 }
 
 std::uint32_t Store::blocks() const {

@@ -4,6 +4,7 @@
 // (k2/chargertest/report_card_store.hpp). Every call runs from the main loop (never from an ISR) and leases the scratch arena
 // for the store's work area. Saves are refused until open() (the boot moved the cards of an older ring layout over).
 #pragma once
+#include "k2/chargertest/card_lock.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -50,7 +51,8 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
 Err put_spec_fill(Card& seed, SpecFill fill, void* ctx);   // the same, the section written by `fill` into the store's staging buffer
 // The same save in steps, at most one flash write a call (Store::spec_card / spec_section / trim_step), under put_spec's rules.
-// trim_step: Ok = one cap written, NotFound = none owed.
+// trim_step: Ok = one cap written (or under way), NotFound = none owed. Inside a Scope each write goes over several calls, one flash
+// step a call (Store::stepped): Again until it is done, the same call (same inputs) made again the next pass.
 Err spec_card(Card& seed, bool& wrote);
 Err spec_section(std::uint16_t card_no, SpecFill fill, void* ctx);
 Err trim_step(std::uint16_t keep);
@@ -94,6 +96,20 @@ struct Info {
     bool staged = false;
 };
 Info info();
+// The writer lock of the stepped writes (k2/chargertest/card_lock.hpp). A write that takes several calls (the PD Spec save's, the
+// charger test's merge) is its owner's until done: every other write answers as for a held arena (Busy, Flash) meanwhile; reads go
+// on (they see the committed files). An owner that makes no call for kStaleMs loses it: the next other write drops it (abandon: the
+// files stay as they were, the owner's next call starts it again).
+using report_card::Owner;
+class Scope {   // the calls of `o` until the scope ends: stepped writes, past o's own lock
+public:
+    explicit Scope(Owner o);
+    ~Scope();
+    Scope(const Scope&) = delete;
+    Scope& operator=(const Scope&) = delete;
+};
+bool busy();                          // a stepped write is under way
+void abandon(Owner o = Owner::None);  // drops o's write under way (None: anyone's), the files as they were; logged
 // The store itself, for the remote scrub/check ops (under the caller's lease) and the ring move at boot.
 Store& store();
 std::span<std::uint8_t> work();

@@ -406,6 +406,92 @@ void test_the_save_is_one_write_a_pass() {
     CHECK_EQ(ui.store_poll(g_now, true), false);  // nothing owed
 }
 
+// The save as the K2 makes it (report_card::hw::Scope: each write over several passes, one flash step a pass, Again between): the same
+// card, section and run file as the whole save, the clock moving between passes (a new card's uptime and the provenance are latched
+// at the run's end); a pass holds one flash step (RAM disk cost model; a metadata compaction is the residual). A new START part way
+// through drops the write under way: the stored section stays the old one.
+void test_the_stepped_save_matches_the_whole_save() {
+    fixture();
+    stub_cards_reset();
+    report_card::hw::k2_stub_card_stepped = true;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    const std::uint8_t one = 1u << int(sc::Family::Pps);   // the fixture has no PPS: Done at once
+    double worst = 0;
+    int slow = 0, most = 0;
+    const auto save = [&](int stop_after) {
+        CHECK_EQ(int(s.start(one, g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 400000 && (s.running() || i < 400); i++) { g_now += 5; ui.tick(g_now); }
+        CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Pending));
+        int passes = 0;
+        for (; passes < 2000; ++passes) {
+            if (passes == stop_after) return passes;
+            g_now += 5;
+            ui.tick(g_now);
+            stub_card_cost_reset();
+            const bool wrote = ui.store_poll(g_now, true);
+            worst = std::max(worst, stub_card_cost_ms());
+            slow += stub_card_cost_ms() > 50.0;
+            if (!wrote && s.save() != PdSpecSession::Save::Pending && s.save() != PdSpecSession::Save::RunPending) break;
+        }
+        most = std::max(most, passes);
+        CHECK_EQ(report_card::hw::busy(), false);
+        return passes;
+    };
+    save(-1);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));   // no charger test: the section only
+    CHECK_EQ(report_card::hw::has_spec(s.card_no()), true);
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::get(s.card_no(), c), true);
+    CHECK_EQ(c.id.fp, live_card_identity().fp);
+    c.group[0].verdict = report_card::GV::Pass;
+    CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    std::array<report_card::Card, report_card::kMaxCards + 2> buf;
+    std::array<std::uint8_t, report_card::kMaxSpecStore> before{};
+    const std::size_t bn = report_card::hw::spec_blob(c.card_no, before);
+    CHECK_EQ(bn != 0, true);
+    CHECK_EQ(save(2) == 2, true);   // part way through the section's write
+    CHECK_EQ(report_card::hw::busy(), true);
+    {   // meanwhile another write waits (the charger test's card), reads see the stored card and section
+        report_card::Card x = c, prev;
+        bool had = false;
+        x.group[1].verdict = report_card::GV::Pass;
+        CHECK_EQ(int(report_card::hw::put(x, prev, had)), int(report_card::Err::Busy));
+        CHECK_EQ(report_card::hw::list(buf), 1u);
+        std::array<std::uint8_t, report_card::kMaxSpecStore> now{};
+        CHECK_EQ(report_card::hw::spec_blob(c.card_no, now), bn);
+        CHECK_EQ(std::equal(now.begin(), now.begin() + std::ptrdiff_t(bn), before.begin()), true);
+    }
+    save(-1);   // the new START dropped it; this run's save goes through
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
+    CHECK_EQ(s.card_no(), c.card_no);
+    const auto ram = ram_blob(s);
+    CHECK_EQ(ram.size() > 1000, true);
+    CHECK_COND(file_blob(s.card_no()) == ram);
+    CHECK_EQ(report_card::hw::list(buf), 1u);
+    // a save that stops making calls (a busy link) loses its write to the next writer after kStaleMs: the files as they were
+    auto other = ram;   // a different stored outcome: the next run writes its section and run file again
+    other[sc::kBlobHeader] ^= 1;
+    const auto put = [](void* x, std::size_t off, std::span<std::uint8_t> out) {
+        const auto& v = *static_cast<const std::vector<std::uint8_t>*>(x);
+        std::memcpy(out.data(), v.data() + off, out.size());
+    };
+    CHECK_EQ(int(report_card::hw::put_run(c.card_no, other.size(), put, &other)), int(report_card::Err::Ok));
+    CHECK_EQ(save(2) == 2, true);
+    CHECK_EQ(report_card::hw::busy(), true);
+    report_card::Card y = c, prev;
+    bool had = false;
+    CHECK_EQ(int(report_card::hw::put(y, prev, had)), int(report_card::Err::Busy));
+    g_stub.ms += report_card::kStaleMs;
+    CHECK_EQ(report_card::hw::busy(), true);
+    CHECK_EQ(int(report_card::hw::put(y, prev, had)), int(report_card::Err::Ok));   // the stale write dropped, this one in
+    CHECK_EQ(report_card::hw::busy(), false);
+    CHECK_COND(file_blob(c.card_no) == other);
+    std::printf("  stepped PD Spec save: at most %d passes, worst pass %.1f ms, %d passes over 50 ms (RAM disk cost model)\n", most, worst, slow);
+    CHECK_EQ(slow <= 2, true);   // the metadata compactions only
+    report_card::hw::k2_stub_card_stepped = false;
+}
+
 // The give-up clock runs on passes that may not write (a busy link, another writer's pass): a save that never gets one ends Failed, or
 // Partial once its section is in.
 void test_the_save_gives_up_on_a_busy_link() {
@@ -1646,6 +1732,7 @@ int main() {
     test_the_result_goes_on_the_card();
     test_the_full_run_goes_in_a_run_file();
     test_the_save_is_one_write_a_pass();
+    test_the_stepped_save_matches_the_whole_save();
     test_the_save_gives_up_on_a_busy_link();
     test_a_new_card_at_the_cap_is_trimmed_without_its_section();
     test_the_card_is_the_chargers_and_named();

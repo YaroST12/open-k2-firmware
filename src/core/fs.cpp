@@ -38,6 +38,14 @@ bool tmp_name(const char* path, char (&out)[kPathMax]) {
     return true;
 }
 
+// FNV-1a: tells the content of one call from another's (not a check against damage)
+constexpr std::uint32_t kFnv = 2166136261u;
+std::uint32_t fnv(std::uint32_t h, const void* p, std::size_t n) {
+    const auto* b = static_cast<const std::uint8_t*>(p);
+    for (std::size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 16777619u;
+    return h;
+}
+
 bool is_tmp(const char* name) {
     const std::size_t n = std::strlen(name);
     return n >= 4 && std::memcmp(name + n - 4, ".tmp", 4) == 0;
@@ -56,6 +64,7 @@ const char* err_name(Err e) {
         case Err::TooBig: return K2_P("too big");
         case Err::Exists: return K2_P("exists");
         case Err::NotReady: return K2_P("not ready");
+        case Err::Again: return K2_P("again");
     }
     return "?";
 }
@@ -130,6 +139,7 @@ Err Fs::grow() {
     if (!mounted_) return Err::NotReady;
     if (grown_ == 0) return Err::Invalid;
     if (lfs_.block_count == grown_) return Err::Ok;
+    flight_abort();
     changed();
     const Err e = map(lfs_fs_grow(&lfs_, grown_));
     if (e != Err::Ok) {   // lfs_fs_grow sets the new size before its commit: let the superblock decide it again
@@ -141,6 +151,7 @@ Err Fs::grow() {
 
 Err Fs::compact() {
     if (!mounted_) return Err::NotReady;
+    flight_abort();
     changed();
     // lfs_fs_gc compacts every metadata pair whose commit offset is past compact_thresh: 1 takes them all (every fetched
     // pair has at least its revision word). The value is below the documented minimum (half a block); that check is an
@@ -157,6 +168,7 @@ Err Fs::scrub_free_blocks(std::uint32_t& erased) {
     const std::uint32_t n = block_count();
     constexpr std::uint32_t kMaxScrubBlocks = 512;
     if (n > kMaxScrubBlocks) return Err::Invalid;
+    flight_abort();
     const int cons = lfs_fs_mkconsistent(&lfs_);
     if (cons < 0) return map(cons);
     changed();
@@ -199,6 +211,7 @@ Err Fs::mount_or_format(bool& formatted) {
 }
 
 void Fs::unmount() {
+    flight_abort();
     if (mounted_) lfs_unmount(&lfs_);
     mounted_ = false;
     changed();
@@ -375,6 +388,7 @@ Err Fs::list_raw(const char* dir, Visit v, void* ctx) {
 
 Err Fs::clean_tmp(const char* dir) {
     if (!mounted_) return Err::NotReady;
+    flight_abort();   // its .tmp would go under its open handle
     const std::size_t dl = std::strlen(dir);
     for (;;) {
         char victim[kPathMax];
@@ -399,6 +413,105 @@ Err Fs::clean_tmp(const char* dir) {
         changed();
         if (Err e = map(lfs_remove(&lfs_, victim)); e != Err::Ok) return e;
     }
+}
+
+Err Fs::flight(const char* path, std::span<const std::uint8_t> data) {
+    const auto copy = [](void* c, std::size_t off, std::span<std::uint8_t> out) { std::memcpy(out.data(), static_cast<const std::uint8_t*>(c) + off, out.size()); };
+    return flight(path, data.size(), copy, const_cast<std::uint8_t*>(data.data()));
+}
+
+Err Fs::flight(const char* path, std::size_t total, Fill fill, void* ctx) {
+    if (!mounted_) return Err::NotReady;
+    char tmp[kPathMax];
+    if (!tmp_name(path, tmp)) return Err::Invalid;
+    std::uint8_t buf[kChunk];
+    std::uint32_t sum = kFnv;
+    for (std::size_t off = 0; off < total; off += kChunk) {
+        const std::size_t n = total - off < kChunk ? total - off : kChunk;
+        fill(ctx, off, {buf, n});
+        sum = fnv(sum, buf, n);
+    }
+    const std::size_t tl = std::strlen(tmp);
+    const std::uint32_t ph = fnv(kFnv, path, tl - 4);
+    used_known_ = false;   // its blocks; what the files read changes only at its close (or rename)
+    if (fl_phase_ == Flight::Idle) {
+        if (tl >= sizeof fl_tmp_) return Err::Invalid;
+        fl_cfg_.buffer = fl_cache_;
+        // An existing file is replaced in place: opened truncated, nothing is committed before its close, so the old content stands
+        // until then (one commit). A new one goes through "<path>.tmp" and a rename, so a cut never leaves it empty.
+        fl_rename_ = false;
+        int r = lfs_file_opencfg(&lfs_, &fl_file_, path, LFS_O_WRONLY | LFS_O_TRUNC, &fl_cfg_);
+        if (r == LFS_ERR_NOENT) {
+            fl_rename_ = true;
+            r = lfs_file_opencfg(&lfs_, &fl_file_, tmp, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC, &fl_cfg_);
+        }
+        if (r < 0) return map(r);
+        if (total > kInlineMax) {
+            // Out of the directory now, as an empty data file: else the write that outgrows kInlineMax erases its first block and
+            // programs its first window in one call (lfs_file_outline). The next write extends it from nothing (lfs_ctz_extend).
+            fl_file_.flags &= ~std::uint32_t(LFS_F_INLINE);
+            fl_file_.cache.block = static_cast<lfs_block_t>(-1);   // LFS_BLOCK_NULL: no cached block
+            fl_file_.cache.size = 0;
+        }
+        std::memcpy(fl_tmp_, tmp, tl + 1);
+        fl_path_ = ph;
+        fl_sum_ = sum;
+        fl_total_ = std::uint32_t(total);
+        fl_off_ = 0;
+        fl_phase_ = Flight::Data;
+        return Err::Again;
+    }
+    if (ph != fl_path_ || std::uint32_t(total) != fl_total_ || sum != fl_sum_) {
+        flight_abort();
+        return Err::Invalid;
+    }
+    if (fl_phase_ == Flight::Data) {
+        // Small writes until the flash was touched: a window programmed or a block erased. None crosses a block end, where one write
+        // would program the last window and erase the next block.
+        constexpr std::size_t kSlice = 32;
+        const std::uint32_t e0 = erases_, p0 = prog_bytes_;
+        while (fl_off_ < fl_total_ && erases_ == e0 && prog_bytes_ == p0) {
+            std::size_t n = fl_total_ - fl_off_ < kSlice ? fl_total_ - fl_off_ : kSlice;
+            if ((fl_file_.flags & LFS_F_WRITING) && !(fl_file_.flags & LFS_F_INLINE) && fl_file_.off < kBlockSize && kBlockSize - fl_file_.off < n)
+                n = kBlockSize - fl_file_.off;
+            fill(ctx, fl_off_, {buf, n});
+            const lfs_ssize_t w = lfs_file_write(&lfs_, &fl_file_, buf, lfs_size_t(n));
+            if (w < 0 || std::size_t(w) != n) {
+                flight_abort();
+                return w < 0 ? map(w) : Err::NoSpace;
+            }
+            fl_off_ += std::uint32_t(n);
+        }
+        if (fl_off_ == fl_total_) fl_phase_ = Flight::Close;
+        return Err::Again;
+    }
+    if (fl_phase_ == Flight::Close) {   // the last window and the file's commit (a small file's data rides in it)
+        fl_phase_ = fl_rename_ ? Flight::Rename : Flight::Idle;
+        changed();
+        const int r = lfs_file_close(&lfs_, &fl_file_);
+        if (r >= 0) return fl_rename_ ? Err::Again : Err::Ok;
+        fl_phase_ = Flight::Idle;
+        if (fl_rename_) lfs_remove(&lfs_, tmp);
+        return map(r);
+    }
+    fl_phase_ = Flight::Idle;   // the rename's commit (it copies a small file's data once more)
+    changed();
+    const int r = lfs_rename(&lfs_, tmp, path);
+    if (r < 0) lfs_remove(&lfs_, tmp);
+    return map(r);
+}
+
+void Fs::flight_abort() {
+    const Flight ph = fl_phase_;
+    if (ph == Flight::Idle) return;
+    fl_phase_ = Flight::Idle;
+    changed();
+    // Never a flash write (a stale write is dropped on a busy link): a new file closed and waiting for its rename keeps its .tmp,
+    // which the next flight of the path opens again (truncated) and the boot's clean_tmp removes.
+    if (ph == Flight::Rename) return;
+    // An erred file closes without a write (lfs_file_sync_): its .tmp keeps what the open committed (empty), its blocks are free.
+    fl_file_.flags |= LFS_F_ERRED;
+    lfs_file_close(&lfs_, &fl_file_);
 }
 
 bool Fs::keeps_floor(std::uint32_t floor) {
