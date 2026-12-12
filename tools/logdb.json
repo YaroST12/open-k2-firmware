@@ -989,6 +989,10 @@
   "992": "[PDSPEC] up/down APDO %u %u-%u mV: %s leg %d mV high, %u levels\n",
   "993": "[PDSPEC] up/down hit APDO %u %d mV: %s leg %d mV high%s\n",
   "994": "[PDSPEC] toggle hit APDO %u %d mV: %d mV%s\n",
-  "995": "[PDSPEC] toggle APDO %u: %u levels in doubt not held, spread not judged\n"
+  "995": "[PDSPEC] toggle APDO %u: %u levels in doubt not held, spread not judged\n",
+  "996": "[PD] cable read: Get_Source_Cap for the cable's list (%u PDOs held)\n",
+  "997": "[PD] cable read: Get_Source_Cap %s, %u PDOs\n",
+  "998": "[PDSPEC] Get_Source_Cap: presented cable read (%u PDOs held)\n",
+  "999": "[PDSPEC] Get_Source_Cap %s: %u PDOs\n"
  }
 }

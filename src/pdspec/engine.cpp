@@ -57,8 +57,8 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     self_ = s.self_powered;
     sce_due_ = now_ms;
     epr_sent_ = false;
-    if (!env_->sce_heard() && env_->caps().spec_rev >= 2) ph_ = Ph::Sce;
-    else begin_epr(now_ms);
+    ask_heard_ = false;
+    caps_ask_begin(now_ms, false);
     return StartResult::Ok;
 }
 
@@ -158,6 +158,47 @@ bool Engine::caps_moved(std::uint32_t caps_rx, std::uint32_t now) {
 // The settle window: the source may send more than one list (an AVS added after the sink's capabilities were read, again after a
 // re-attach). Opened after START's stages and after every re-attach; ends when the list has not changed for kCapsSettleMs. At START the
 // settled list is the run's; after a re-attach it is compared with it.
+void Engine::start_stages(std::uint32_t now) {
+    if (!env_->sce_heard() && env_->caps().spec_rev >= 2) ph_ = Ph::Sce;
+    else begin_epr(now);
+}
+
+// A source that gates a list on the presented cable sends its first list of the attach without it (OnePlus 120W, hardware 2026-12-12):
+// the Get_Source_Cap goes before every window, so the START plans on the gated list and a re-attach is compared with it. Asked only
+// in SPR mode, through the sink's gate; an ask that fails is a note, the window then settles on what the source sent.
+void Engine::caps_ask_begin(std::uint32_t now, bool reset) {
+    cw_reset_ = reset;
+    ask_.begin(now);
+    ph_ = Ph::GetCaps;
+    caps_ask_poll(env_->snapshot(), now);   // nothing to ask: the stage after it at once, as before the ask existed
+}
+
+void Engine::caps_ask_poll(const Snapshot& s, std::uint32_t now) {
+    // A re-attach whose line drops again is a recover of its own; the sink leaving Ready for its Request on the answer is not.
+    if (cw_reset_ && (!s.attached || s.vbus_mv < pd::spec::kVSafe5VMinMv)) {
+        ask_.cancel();
+        ph_ = Ph::Recover;
+        asked_ = false;
+        return;
+    }
+    const pd::CapsAsk::In in{.now = now, .caps_rx = s.caps_rx, .ready = s.attached && s.state == pd::SinkState::Ready,
+                             .quiet = env_->cable_quiet()};
+    if (ask_.due()) {
+        // One ask per list: none when nothing came since the last answer (a window that bounced back here asks no second time).
+        const bool want = env_->caps_gated() && !s.epr_mode && !(ask_heard_ && s.caps_rx == ask_rx_);
+        if (want && !ask_.ripe(in)) return;
+        ask_.sent(want ? env_->ask_caps() : pd::Err::BadChoice, in);
+        if (ask_.active()) return;   // Busy for now, or sent: its answer next
+    } else if (ask_.poll(in) == pd::CapsAsk::End::None) {
+        return;
+    }
+    if (ask_.end() == pd::CapsAsk::End::Fresh) { ask_heard_ = true; ask_rx_ = s.caps_rx; }
+    if (ask_.end() == pd::CapsAsk::End::Unanswered) env_->on_note(K2_P("Get_Source_Cap unanswered"));
+    else if (ask_.end() == pd::CapsAsk::End::Refused) env_->on_note(K2_P("Get_Source_Cap refused"));
+    if (cw_reset_) caps_wait_begin(now, true);
+    else start_stages(now);
+}
+
 void Engine::caps_wait_begin(std::uint32_t now, bool reset) {
     cw_reset_ = reset;
     cw_t0_ = cw_last_ = now;
@@ -1553,7 +1594,7 @@ void Engine::recover(const Snapshot& s, std::uint32_t now) {
             rd_back_ = 0;
         }
         hr0_ = s.source_hard_resets;
-        caps_wait_begin(now, true);   // the source's list settles before the next family
+        caps_ask_begin(now, true);   // the cable-gated list asked for, then the source's list settles before the next family
         return;
     }
     // Back with a contract that is not 5 V (the sink re-asked an older level), or with capabilities and no contract after a while: ask
@@ -1735,7 +1776,7 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     if (now - t0_ > kMaxRunMs) { finish(Stop::Timeout, now); return false; }
     if (s.inline_link) { finish(Stop::Inline, now); return false; }
     // A new list outside the windows (and the reset phases a window follows) is judged against the run's.
-    if (s.caps_rx != seen_rx_ && ph_ != Ph::Sce && ph_ != Ph::Epr && ph_ != Ph::CapsWait && ph_ != Ph::KaWait && ph_ != Ph::ResetWatch &&
+    if (s.caps_rx != seen_rx_ && ph_ != Ph::Sce && ph_ != Ph::Epr && ph_ != Ph::CapsWait && ph_ != Ph::GetCaps && ph_ != Ph::KaWait && ph_ != Ph::ResetWatch &&
         ph_ != Ph::DetachGap && ph_ != Ph::Recover && !caps_moved(s.caps_rx, now))
         return false;
     // Over the monitor ceiling + 5 % at once; over the step's own highest level + 10 % + 1 V for kOvPolls polls in a row (an overshoot
@@ -1762,7 +1803,7 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
     if (s.source_hard_resets != hr0_ && ph_ != Ph::KaWait) {
         hr0_ = s.source_hard_resets;
         ++src_resets_;
-        if (ph_ == Ph::CapsWait && cw_reset_) { ph_ = Ph::Recover; asked_ = false; }   // the window starts over after the reset
+        if ((ph_ == Ph::CapsWait || ph_ == Ph::GetCaps) && cw_reset_) { ask_.cancel(); ph_ = Ph::Recover; asked_ = false; }   // the window starts over after the reset
         else if (ph_ != Ph::Recover) { lost(s, now); return false; }
     }
     return true;
@@ -1796,7 +1837,7 @@ void Engine::poll(std::uint32_t now) {
     track_gap(now);   // the run's longest poll gap: every live-timed value carries it as its uncertainty
     if (s.state != pd::SinkState::Ready) left_ready_ = true;
     const bool expect_dark = ph_ == Ph::KaWait || ph_ == Ph::ResetWatch || ph_ == Ph::DetachGap || ph_ == Ph::Recover ||
-                             (ph_ == Ph::CapsWait && cw_reset_);
+                             ((ph_ == Ph::CapsWait || ph_ == Ph::GetCaps) && cw_reset_);
     if (!s.attached && !expect_dark) { lost(s, now); return; }
     switch (ph_) {
         case Ph::FamStart: begin_family(now); return;
@@ -1855,6 +1896,7 @@ void Engine::poll(std::uint32_t now) {
         case Ph::Recover: recover(s, now); return;
         case Ph::Revision: revision_poll(now); return;
         case Ph::Sce: sce_poll(now); return;
+        case Ph::GetCaps: caps_ask_poll(s, now); return;
         case Ph::Epr: epr_poll(now); return;
         case Ph::CapsWait: caps_wait(s, now); return;
         case Ph::Restore:
