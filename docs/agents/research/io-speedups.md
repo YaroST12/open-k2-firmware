@@ -390,13 +390,28 @@ PD Spec records, moved to the slow store when idle and kept across a reboot. Tag
 
 | Reboot | .noinit SRAM | Backup registers | Flash |
 |---|---|---|---|
-| Warm (SYSRESETREQ, watchdog, fault) | survives (the `sr=` probe reads 32 of 32) | survives | survives |
-| Short VBUS dark of a self-powered K2 (handover, planned re-attach, charger reset) | lost: 0 of 32 probe words after a 1 s dark [measured, runs/2026-11-11-iq4-bridge]; a 30 ms dark not measured (the `[BOOT] ... sr=` line would show it) | survived the 1 s dark [measured] | survives |
+| Warm (SYSRESETREQ, watchdog, fault) | lost below 0x20000660 (the `sr=` probe reads 0 of 32 on every warm boot on record); above it, not measured | survives | survives |
+| Short VBUS dark of a self-powered K2 (handover, planned re-attach, charger reset) | **not measured**: the probe reads 0 of 32 after a dark, but it reads 0 after a warm reset too (see below) | survives [measured: power-on boots with `bp=N:1`] | survives |
 | Unplug and wait | lost | lost | survives |
 
-The reboots an in-progress run must ride out are the second row: a self-powered K2 dies with VBUS. RAM staging (`.noinit` or
-the EOPB0 RAM) covers only the warm reset, which flash already covers. Only flash, and for a few bytes the backup registers,
-bridge a dark.
+**The `sr=` probe is blind.** `g_probe` sits at the start of `.noinit` (0x200003C8-0x20000447 in 1.4.2). The bootloader
+runs before the app on every reset and zeroes 0x2000013C-0x2000065F, which covers the probe. So every device boot on record
+reads `sr=0`, whatever the reset: 664 `K2B1` lines in `runs/` (525 software resets, 72 watchdog, 67 power-on), none
+above 0. Two of them:
+
+- Warm: `runs/2026-12-11-shapefix-hw/stream/timeline.txt:7179`: `fw=1.4.2-520-c3902301 ... rf=14000000 w=1 ... sr=0 bp=12:1`.
+- Dark: `runs/cuktech-mi6a/deep1/stream/timeline.txt:28968`: `fw=1.0.2-168-8090d079 ... vb=0 rf=C000000 w=0 ri=0 sr=0 bp=3:1`
+  (power-on flag set, backup session kept: a short dark).
+
+The 2026-11-11 figure "0 of 32 after a 1 s dark" (commit 7c035f66, `runs/2026-11-11-iq4-bridge`, a directory no longer in
+`runs/`) is the same zeroing, not decay. Whether SRAM above 0x20000660 survives a self-powered dark is unknown. The
+backup registers did survive darks that raised the power-on flag, which suggests that SRAM might survive too. Only a
+measurement can settle it.
+
+The reboots an in-progress run must ride out are the second row: a self-powered K2 dies with VBUS. Flash bridges it, and so
+do the backup registers for a few bytes. RAM bridges it only if the measurement below says so.
+
+
 
 The backup registers are mostly taken:
 - `session_store` holds DR22-DR37 and `boottrace_store` holds DR4-DR10, DR19, DR20 and DR38-DR42.
@@ -426,7 +441,14 @@ The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M
    - The minimum is 2 metadata blocks plus data, about 8 KB, which is most of the fill.
    - littlefs copy-on-write keeps the same one-erase-per-verdict pattern.
    - Erase coherence of the SRAM copy is untested.
-2. **RAM staging (`.noinit`, or EOPB0 RAM).** Rejected: lost in the dark that matters (0 of 32 words after 1 s).
+2. **RAM staging (`.noinit` above 0x20000660, or EOPB0 RAM).** Open, pending one measurement.
+   - Gain: no flash writes during a run (the journal's 17 erases and about 3.6 s of modelled stall per 39-row run go).
+   - Loss: an unplug mid-run loses the run. The journal survives that today.
+   - **Measurement:** first move `.noinit` above 0x20000660 (or `ASSERT(_snoinit >= 0x20000660)` with `.data`/`.bss`
+     placed first). Then a warm reset must read `sr=32`, which proves the probe works. Then run self-powered darks of
+     about 30 ms, 1 s and 5 s and read `sr=` and `bp=` on the comeback.
+   - If SRAM survives the darks: RAM staging covers the reboot that matters, at zero flash cost. Then the choice
+     between 2 and 3 is whether a run must survive an unplug.
 3. **A pre-erased, append-only staging ring in bank 2. Recommended.**
    - **Layout:** two sectors (4 KB) on the existing `ringlog::Ring` code: kind byte, CRC per record, torn records
      skipped, power-cut tested in `test_ringlog`. Either carve them from the 16-sector debug ring, or use a record kind
@@ -457,7 +479,10 @@ The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M
    - They would replace the 17 `ph.rec` commits.
    - They survive the 1 s dark measured so far. Longer darks and the bootloader's use of DR1-DR3 are unknown.
 
-Recommendation: option 3 with the shared debug ring, after B (io-common) lands, so the fold uses the pre-erased blocks. PD
+Recommendation: first the `.noinit` move and the dark measurement in option 2. It is one link.ld change and one hardware
+run, and the Black Box captures and the battery checkpoint need the move anyway (both start below 0x20000660). If SRAM
+survives the dark and a run need not survive an unplug, take option 2. Otherwise take option 3 with the shared debug ring,
+after B lands, so the fold uses the pre-erased blocks. PD
 Spec's stepped saves (`PdSpecSession::save_poll`) already save at the end. They only need the ring if a mid-run PD Spec
 resume is wanted.
 
