@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "k2/core/lfs_cfg.h"
 #include "k2/core/ringlog.hpp"
 #include "ramflash.hpp"
 #include "test_util.h"
@@ -254,9 +255,26 @@ void test_power_cut_sweep() {
     CHECK_EQ(failures, 0);
 }
 
+// The run-time CRCs (nibble tables in the zero-wait block) against the check values and the compile-time bitwise CRC-16.
+void test_fast_crcs() {
+    static constexpr std::uint8_t kCheck[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
+    static_assert(ringlog::crc16(0xFFFF, kCheck) == 0x29B1);   // CRC-16/CCITT-FALSE check value, the bitwise path
+    volatile std::uint8_t sink = 0;                             // keeps the run-time path
+    std::vector<std::uint8_t> v(kCheck, kCheck + sizeof kCheck);
+    v[0] = std::uint8_t(v[0] + sink);
+    CHECK_EQ(ringlog::crc16(0xFFFF, v), 0x29B1);
+    CHECK_EQ(k2_lfs_crc(0xFFFFFFFFu, v.data(), v.size()) ^ 0xFFFFFFFFu, 0xCBF43926u);   // CRC-32 check value
+    std::vector<std::uint8_t> big = payload(2048, 7);
+    std::uint16_t bits = 0xFFFF;
+    for (std::uint8_t b : big) bits = ringlog::crc16_bits(bits, b, 8);
+    CHECK_EQ(ringlog::crc16(0xFFFF, big), bits);
+    CHECK_EQ(ringlog::crc16(0x1234, {big.data(), 0}), 0x1234);
+}
+
 }  // namespace
 
 int main() {
+    test_fast_crcs();
     test_append_and_rescan();
     test_records_fill_sectors_in_order();
     test_reserve_is_kept_for_the_caller();
