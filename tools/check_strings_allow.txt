@@ -8,6 +8,7 @@ include/k2/pdstress/journal_hw.hpp  header only opt-in builds include (absent fr
 include/k2/pdstress/pdstress_store.hpp  header only opt-in builds include (absent from the default build deps)
 include/k2/ui/pd_stress_session.hpp  header only opt-in builds include (absent from the default build deps)
 src/core/math_selftest.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
+src/core/zw_test.cpp  opt-in lab build (K2_ZWTEST=1, the file is empty otherwise): not in the shipping image
 src/loopprobe/host_report.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
 src/loopprobe/host_report_hw.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
 src/loopprobe/loop_probe.cpp  opt-in lab build (Makefile filter-out): not in the shipping image
