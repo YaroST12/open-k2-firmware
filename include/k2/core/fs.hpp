@@ -153,6 +153,7 @@ public:
 private:
     using Visit = bool (*)(void*, const Info&);
     Err list_raw(const char* dir, Visit v, void* ctx);
+    Err read(const char* path, std::uint32_t off, std::span<std::uint8_t> out, std::size_t& n, bool whole);
     Err pour(const char* path, int flags, bool via_tmp, std::size_t total, Fill fill, const void* ctx);
     Err open(lfs_file_t& f, const char* path, int flags);
     void changed() { used_known_ = false; ++version_; }   // every mutating call: the cached used_blocks() figure is stale

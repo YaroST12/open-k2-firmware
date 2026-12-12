@@ -311,15 +311,22 @@ std::size_t Store::steps(std::uint16_t card_no, std::span<ct::Step> out) const {
     return b.empty() ? 0 : steps::decode(b, out);
 }
 
-Err Store::steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const {
-    n_out = 0;
-    const auto b = steps_blob(card_no, steps_buf());
-    if (b.empty()) return Err::NotFound;
+namespace {
+// Chunk `chunk` (chunk_sz bytes each) of blob b into out: the remote's chunked reads of a card's steps and Deep block.
+Err chunk_of(std::span<const std::uint8_t> b, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) {
     const std::size_t at = std::size_t(chunk) * chunk_sz;
     if (at >= b.size()) return Err::Invalid;
     n_out = std::min(chunk_sz, std::min(out.size(), b.size() - at));
     std::memcpy(out.data(), b.data() + at, n_out);
     return Err::Ok;
+}
+}  // namespace
+
+Err Store::steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const {
+    n_out = 0;
+    const auto b = steps_blob(card_no, steps_buf());
+    if (b.empty()) return Err::NotFound;
+    return chunk_of(b, chunk, chunk_sz, out, n_out);
 }
 
 Err Store::deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out) const {
@@ -329,11 +336,7 @@ Err Store::deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chu
     if (i < 0 || !idx_[unsigned(i)].deep) return Err::NotFound;
     const std::size_t n = raw(idx_[unsigned(i)]);
     if (n <= kRecBytes) return Err::NotFound;
-    const std::size_t len = n - kRecBytes, at = std::size_t(chunk) * chunk_sz;
-    if (at >= len) return Err::Invalid;
-    n_out = std::min(chunk_sz, std::min(out.size(), len - at));
-    std::memcpy(out.data(), rec_buf().data() + kRecBytes + at, n_out);
-    return Err::Ok;
+    return chunk_of(rec_buf().subspan(kRecBytes, n - kRecBytes), chunk, chunk_sz, out, n_out);
 }
 
 Err Store::rename(std::uint16_t card_no, std::string_view name) {

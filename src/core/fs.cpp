@@ -223,45 +223,33 @@ Err Fs::open(lfs_file_t& f, const char* path, int flags) {
     K2_EXPECT_PLAIN(path);    return map(lfs_file_opencfg(&lfs_, &f, path, flags, &fcfg_));
 }
 
-Err Fs::read_file(const char* path, std::span<std::uint8_t> out, std::size_t& n) {
+// read_file (whole: the file must fit out, a short read is Corrupt) and read_at in one: open, size, seek, read, close.
+Err Fs::read(const char* path, std::uint32_t off, std::span<std::uint8_t> out, std::size_t& n, bool whole) {
     n = 0;
     lfs_file_t f{};
     if (Err e = open(f, path, LFS_O_RDONLY); e != Err::Ok) return e;
-    const lfs_soff_t sz = lfs_file_size(&lfs_, &f);
     Err r = Err::Ok;
+    const lfs_soff_t sz = lfs_file_size(&lfs_, &f);
     if (sz < 0) r = map(sz);
-    else if (std::size_t(sz) > out.size()) { n = std::size_t(sz); r = Err::TooBig; }
-    else if (sz > 0) {
-        const lfs_ssize_t got = lfs_file_read(&lfs_, &f, out.data(), lfs_size_t(sz));
-        if (got < 0) r = map(got);
+    else if (whole && std::size_t(sz) > out.size()) { n = std::size_t(sz); r = Err::TooBig; }
+    else if (off < std::uint32_t(sz) && !out.empty()) {
+        const lfs_soff_t at = off ? lfs_file_seek(&lfs_, &f, lfs_soff_t(off), LFS_SEEK_SET) : 0;
+        if (at < 0) r = map(at);
         else {
-            n = std::size_t(got);
-            if (got != sz) r = Err::Corrupt;   // short read: the file is not what its size says
+            const lfs_ssize_t got = lfs_file_read(&lfs_, &f, out.data(), lfs_size_t(whole ? std::size_t(sz) : out.size()));
+            if (got < 0) r = map(got);
+            else {
+                n = std::size_t(got);
+                if (whole && got != sz) r = Err::Corrupt;   // short read: the file is not what its size says
+            }
         }
     }
     lfs_file_close(&lfs_, &f);
     return r;
 }
 
-Err Fs::read_at(const char* path, std::uint32_t off, std::span<std::uint8_t> out, std::size_t& n) {
-    n = 0;
-    lfs_file_t f{};
-    if (Err e = open(f, path, LFS_O_RDONLY); e != Err::Ok) return e;
-    Err r = Err::Ok;
-    const lfs_soff_t sz = lfs_file_size(&lfs_, &f);
-    if (sz < 0) r = map(sz);
-    else if (off < std::uint32_t(sz) && !out.empty()) {
-        const lfs_soff_t at = lfs_file_seek(&lfs_, &f, lfs_soff_t(off), LFS_SEEK_SET);
-        if (at < 0) r = map(at);
-        else {
-            const lfs_ssize_t got = lfs_file_read(&lfs_, &f, out.data(), lfs_size_t(out.size()));
-            if (got < 0) r = map(got);
-            else n = std::size_t(got);
-        }
-    }
-    lfs_file_close(&lfs_, &f);
-    return r;
-}
+Err Fs::read_file(const char* path, std::span<std::uint8_t> out, std::size_t& n) { return read(path, 0, out, n, true); }
+Err Fs::read_at(const char* path, std::uint32_t off, std::span<std::uint8_t> out, std::size_t& n) { return read(path, off, out, n, false); }
 
 // The one whole-file write: `total` bytes from fill (chunks of kChunk) or, fill null, straight from ctx, through a handle opened
 // with `flags`; via_tmp writes "<path>.tmp" and renames it over path (removed again on a failure).
