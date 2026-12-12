@@ -75,9 +75,10 @@ bool tmp_name(const char* path, char (&out)[kPathMax]) {
     return true;
 }
 
-// FNV-1a: tells the content of one call from another's (not a check against damage)
+// FNV-1a: tells the content of one call from another's (not a check against damage). Zero-wait and out of line: inlined into
+// Fs::flight (wait-state flash) it took 7 % of a stepped save's samples (runs/2026-12-12-io/pcprof2).
 constexpr std::uint32_t kFnv = 2166136261u;
-std::uint32_t fnv(std::uint32_t h, const void* p, std::size_t n) {
+[[gnu::noinline]] K2_HOT std::uint32_t fnv(std::uint32_t h, const void* p, std::size_t n) {
     const auto* b = static_cast<const std::uint8_t*>(p);
     for (std::size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 16777619u;
     return h;

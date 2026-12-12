@@ -19,6 +19,7 @@ import sys
 
 FLASH_BASE = 0x08000000
 ZERO_WAIT_END = 0x08040000
+RAM_BASE = 0x20000000   # RAM functions (the flash wait loop): neither window nor wait-state flash
 MARK, ISR = 0xE0000000, 0xF0000000
 KINDS = {1: "store", 2: "journal"}
 LINE = re.compile(r"\[PROF\] (\d+)((?: [0-9A-Fa-f]+){8})\s*$")
@@ -110,9 +111,11 @@ def report(kind, samples, table, top, out=sys.stdout, insn=None):
     isr = [s for s in samples if isinstance(s, tuple)]
     pcs = [s for s in samples if not isinstance(s, tuple)]
     fast = sum(1 for a in pcs if a < ZERO_WAIT_END)
+    ram = sum(1 for a in pcs if a >= RAM_BASE)
     pct = lambda k: 100.0 * k / n if n else 0.0
-    print("== %s: %d samples; other handlers %d (%.0f %%); zero-wait %d (%.0f %%), past it %d (%.0f %%)"
-          % (kind, n, len(isr), pct(len(isr)), fast, pct(fast), len(pcs) - fast, pct(len(pcs) - fast)), file=out)
+    print("== %s: %d samples; other handlers %d (%.0f %%); zero-wait %d (%.0f %%), past it %d (%.0f %%), RAM %d (%.0f %%)"
+          % (kind, n, len(isr), pct(len(isr)), fast, pct(fast), len(pcs) - fast - ram, pct(len(pcs) - fast - ram), ram, pct(ram)),
+          file=out)
     if isr:
         irqs = collections.Counter(s[1] for s in isr)
         print("   handlers: " + ", ".join("irq %d x%d" % (q, c) for q, c in irqs.most_common()), file=out)
@@ -124,21 +127,22 @@ def report(kind, samples, table, top, out=sys.stdout, insn=None):
             print("   %5.1f %%  %4d  %s" % (pct(k), k, name), file=out)
     if insn is None:
         return
-    # Data or code: the instruction before each sampled PC is what had just finished (a load stalls until its data comes,
-    # then the interrupt is taken). Code past the window pays wait states on every fetch; a load pays them only when its
+    # Data or code: the instruction before each sampled PC is the one that was executing when SysTick fired. A load's wait
+    # often shows on the next instruction that uses its register (a str in a copy loop), so "after a load" is a lower bound
+    # for that. Code past the window pays wait states on every fetch; a load pays them only when its
     # address is in flash (the volume copy, flash tables), which the PC cannot tell: "after a load" is an upper bound.
     mn, addrs = insn
     by_line = collections.defaultdict(lambda: [0, 0, 0, collections.Counter()])   # samples, past window, after a load, mnemonics
-    loads = {"zero-wait": [0, 0], "past": [0, 0]}
+    loads = {"zero-wait": [0, 0], "past": [0, 0], "RAM": [0, 0]}
     for a in pcs:
         p = previous(addrs, a)
         m = mn.get(p, "?") if p is not None else "?"
-        region = "zero-wait" if a < ZERO_WAIT_END else "past"
+        region = "zero-wait" if a < ZERO_WAIT_END else "RAM" if a >= RAM_BASE else "past"
         loads[region][0] += 1
         loads[region][1] += is_load(m)
         row = by_line["%s (%s)" % (table[a][0][1], table[a][0][0][:60])]
         row[0] += 1
-        row[1] += a >= ZERO_WAIT_END
+        row[1] += ZERO_WAIT_END <= a < RAM_BASE
         row[2] += is_load(m)
         row[3][m] += 1
     for region, (k, l) in loads.items():

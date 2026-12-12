@@ -33,7 +33,7 @@ class Parse(unittest.TestCase):
         out = io.StringIO()
         pcprof.report("store", [0x08001000, 0x08090000, 0x08090000, ("isr", 5)], table, 5, out)
         text = out.getvalue()
-        self.assertIn("4 samples; other handlers 1 (25 %); zero-wait 1 (25 %), past it 2 (50 %)", text)
+        self.assertIn("4 samples; other handlers 1 (25 %); zero-wait 1 (25 %), past it 2 (50 %), RAM 0 (0 %)", text)
         self.assertIn("50.0 %     2  lfs_x", text)
 
 
