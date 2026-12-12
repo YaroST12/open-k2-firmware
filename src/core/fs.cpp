@@ -243,6 +243,9 @@ Err Fs::scrub_free_blocks(std::uint32_t& erased) {
             }
         }
         if (dirty) {
+#ifdef LFS_K2_FETCH_CACHE
+            lfs_k2_fc_erased(&lfs_, b);
+#endif
             if (dev_.erase(b) != 0) return Err::Io;
             ++erased;
             if (b < kPreEraseMax) blank_[b >> 3] = std::uint8_t(blank_[b >> 3] | 1u << (b & 7));
@@ -292,6 +295,9 @@ Err Fs::pre_erase_step(std::uint32_t ahead) {
         if (used[b >> 3] & (1u << (b & 7))) continue;
         ++seen;
         if (blank(b)) continue;
+#ifdef LFS_K2_FETCH_CACHE
+        lfs_k2_fc_erased(&lfs_, b);
+#endif
         if (dev_.erase(b) != 0) return Err::Io;
         ++pre_erases_;
         blank_[b >> 3] = static_cast<std::uint8_t>(blank_[b >> 3] | 1u << (b & 7));

@@ -129,7 +129,7 @@ SECTIONS
     /* littlefs's read path (third-party C, pinned by section name like TinyUSB): the K2 PC profile of store saves and journal
      * pumps (runs/2026-12-12-io/pcprof) put about half of their samples in these, running from wait-state flash. */
     *(.text.lfs_bd_read .text.lfs_bd_read.* .text.lfs_bd_cmp .text.lfs_bd_cmp.* .text.lfs_bd_crc .text.lfs_bd_crc.*)
-    *(.text.lfs_bd_read4 .text.lfs_bd_read4.*)
+    *(.text.lfs_bd_read4 .text.lfs_bd_read4.* .text.lfs_k2_map .text.lfs_k2_map.*)
     *(.text.lfs_dir_fetchmatch .text.lfs_dir_fetchmatch.* .text.lfs_dir_fetch .text.lfs_dir_fetch.*)
     *(.text.lfs_dir_traverse .text.lfs_dir_traverse.* .text.lfs_dir_traverse_filter .text.lfs_dir_traverse_filter.*)
     *(.text.lfs_dir_getslice .text.lfs_dir_getslice.* .text.lfs_dir_getread .text.lfs_dir_getread.* .text.lfs_dir_get .text.lfs_dir_get.*)

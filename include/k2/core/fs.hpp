@@ -174,8 +174,11 @@ public:
     lfs_t& raw() { return lfs_; }
 #ifdef LFS_K2_COUNT
     // Host tests: littlefs's lfs_bd_read calls, bytes it copied from the map, metadata fetches (since construction).
-    struct LfsCount { std::uint32_t bd_reads, map_bytes, fetches; };
-    LfsCount lfs_count() const { return {lfs_.k2_bd_reads, lfs_.k2_map_bytes, lfs_.k2_fetches}; }
+    // Fetch cache: fetches that skipped CRCs, the bytes not CRC'd, rescans of a block whose commits moved.
+    struct LfsCount { std::uint32_t bd_reads, map_bytes, fetches, fc_hits, fc_bytes, fc_rescans; };
+    LfsCount lfs_count() const {
+        return {lfs_.k2_bd_reads, lfs_.k2_map_bytes, lfs_.k2_fetches, lfs_.k2_fc_hits, lfs_.k2_fc_bytes, lfs_.k2_fc_rescans};
+    }
 #endif
 
 private:

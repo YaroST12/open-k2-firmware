@@ -478,9 +478,23 @@ typedef struct lfs {
     // K2 patch, host tests only: lfs_bd_read calls, bytes copied from the
     // map, lfs_dir_fetchmatch calls
     uint32_t k2_bd_reads, k2_map_bytes, k2_fetches;
+    // fetch cache: fetches that skipped CRCs, bytes not CRC'd, rescans
+    uint32_t k2_fc_hits, k2_fc_bytes, k2_fc_rescans;
+#endif
+#ifdef LFS_K2_FETCH_CACHE
+    // K2 patch: metadata blocks whose commits below off passed their CRC
+    // with no program below off or erase of the block since (most recent
+    // first); off 0 = empty
+    struct lfs_k2_fc { uint16_t block, off; } k2_fc[LFS_K2_FETCH_CACHE];
 #endif
 } lfs_t;
 
+
+#ifdef LFS_K2_FETCH_CACHE
+// K2 patch: block was erased behind littlefs's back (a pre-erase): the fetch
+// cache forgets it. lfs_mount and lfs_format forget everything.
+void lfs_k2_fc_erased(lfs_t *lfs, lfs_block_t block);
+#endif
 
 /// Filesystem functions ///
 

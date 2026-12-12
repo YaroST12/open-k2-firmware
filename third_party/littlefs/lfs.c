@@ -61,6 +61,47 @@ static inline void lfs_k2_count(lfs_t *lfs, lfs_size_t n) {
 }
 #endif
 
+#ifdef LFS_K2_FETCH_CACHE
+// K2 patch: the fetch cache (K2_PATCHES.md). A block's commits below off
+// passed their CRC; a later fetch walks their tags again but skips their CRC.
+// a program of block at off (an erase: off 0) voids what it may change
+static void lfs_k2_fc_forget(lfs_t *lfs, lfs_block_t block, lfs_off_t off) {
+    for (int i = 0; i < LFS_K2_FETCH_CACHE; i++) {
+        if (lfs->k2_fc[i].block == block && lfs->k2_fc[i].off > off) {
+            lfs->k2_fc[i].off = 0;
+        }
+    }
+}
+
+void lfs_k2_fc_erased(lfs_t *lfs, lfs_block_t block) {
+    lfs_k2_fc_forget(lfs, block, 0);
+}
+
+static lfs_off_t lfs_k2_fc_get(lfs_t *lfs, lfs_block_t block) {
+    for (int i = 0; i < LFS_K2_FETCH_CACHE; i++) {
+        if (lfs->k2_fc[i].block == block) {
+            return lfs->k2_fc[i].off;
+        }
+    }
+    return 0;
+}
+
+static void lfs_k2_fc_put(lfs_t *lfs, lfs_block_t block, lfs_off_t off) {
+    if (block > 0xffff || off > 0xffff) {
+        return;   // the slots hold 16-bit numbers
+    }
+    int i = 0;
+    while (i < LFS_K2_FETCH_CACHE-1 && lfs->k2_fc[i].block != block) {
+        i++;
+    }
+    for (; i > 0; i--) {
+        lfs->k2_fc[i] = lfs->k2_fc[i-1];
+    }
+    lfs->k2_fc[0].block = (uint16_t)block;
+    lfs->k2_fc[0].off = (uint16_t)off;
+}
+#endif
+
 static int lfs_bd_read(lfs_t *lfs,
         const lfs_cache_t *pcache, lfs_cache_t *rcache, lfs_size_t hint,
         lfs_block_t block, lfs_off_t off,
@@ -252,6 +293,9 @@ static int lfs_bd_flush(lfs_t *lfs,
     if (pcache->block != LFS_BLOCK_NULL && pcache->block != LFS_BLOCK_INLINE) {
         LFS_ASSERT(pcache->block < lfs->block_count);
         lfs_size_t diff = lfs_alignup(pcache->size, lfs->cfg->prog_size);
+#ifdef LFS_K2_FETCH_CACHE
+        lfs_k2_fc_forget(lfs, pcache->block, pcache->off);
+#endif
         int err = lfs->cfg->prog(lfs->cfg, pcache->block,
                 pcache->off, pcache->buffer, diff);
         LFS_ASSERT(err <= 0);
@@ -348,6 +392,9 @@ static int lfs_bd_prog(lfs_t *lfs,
 #ifndef LFS_READONLY
 static int lfs_bd_erase(lfs_t *lfs, lfs_block_t block) {
     LFS_ASSERT(block < lfs->block_count);
+#ifdef LFS_K2_FETCH_CACHE
+    lfs_k2_fc_forget(lfs, block, 0);
+#endif
     int err = lfs->cfg->erase(lfs->cfg, block);
     LFS_ASSERT(err <= 0);
     return err;
@@ -1217,7 +1264,19 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
     dir->off = 0; // nonzero = found some commits
 
     // now scan tags to fetch the actual dir and find possible match
+#ifdef LFS_K2_FETCH_CACHE
+    bool k2_nocache = false;
+#endif
     for (int i = 0; i < 2; i++) {
+#ifdef LFS_K2_FETCH_CACHE
+        // K2 patch: commits that start below vend passed their CRC before:
+        // k2_skip while walking one of them
+        lfs_off_t vend = k2_nocache ? 0 : lfs_k2_fc_get(lfs, dir->pair[0]);
+        bool k2_skip = vend > 0;
+        k2_nocache = false;
+#else
+        const bool k2_skip = false;
+#endif
         lfs_off_t off = 0;
         lfs_tag_t ptag = 0xffffffff;
 
@@ -1249,7 +1308,9 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
                 return err;
             }
 
-            crc = lfs_crc(crc, &tag, sizeof(tag));
+            if (!k2_skip) {
+                crc = lfs_crc(crc, &tag, sizeof(tag));
+            }
             tag = lfs_frombe32(tag) ^ ptag;
 
             // next commit not yet programmed?
@@ -1264,6 +1325,33 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
 
             ptag = tag;
 
+#ifdef LFS_K2_FETCH_CACHE
+            if (lfs_tag_type2(tag) == LFS_TYPE_CCRC && k2_skip) {
+                // K2 patch: a commit verified before, unless it now ends
+                // past what was verified: then scan the block from scratch
+                if (off + lfs_tag_dsize(tag) > vend) {
+#ifdef LFS_K2_COUNT
+                    lfs->k2_fc_rescans += 1;
+#endif
+                    besttag = -1;
+                    dir->off = 0;
+                    k2_nocache = true;
+                    i--;
+                    goto k2_rescan;
+                }
+                ptag ^= (lfs_tag_t)(lfs_tag_chunk(tag) & 1U) << 31;
+                besttag = tempbesttag;
+                dir->off = off + lfs_tag_dsize(tag);
+                dir->etag = ptag;
+                dir->count = tempcount;
+                dir->tail[0] = temptail[0];
+                dir->tail[1] = temptail[1];
+                dir->split = tempsplit;
+                crc = 0xffffffff;
+                k2_skip = dir->off < vend;
+                continue;
+            }
+#endif
             if (lfs_tag_type2(tag) == LFS_TYPE_CCRC) {
                 // check the crc attr
                 uint32_t dcrc;
@@ -1305,10 +1393,18 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
             }
 
             // crc the entry first, hopefully leaving it in the cache
-            err = lfs_bd_crc(lfs,
-                    NULL, &lfs->rcache, lfs->cfg->block_size,
-                    dir->pair[0], off+sizeof(tag),
-                    lfs_tag_dsize(tag)-sizeof(tag), &crc);
+            err = 0;
+            if (!k2_skip) {
+                err = lfs_bd_crc(lfs,
+                        NULL, &lfs->rcache, lfs->cfg->block_size,
+                        dir->pair[0], off+sizeof(tag),
+                        lfs_tag_dsize(tag)-sizeof(tag), &crc);
+            }
+#ifdef LFS_K2_COUNT
+            else {
+                lfs->k2_fc_bytes += lfs_tag_dsize(tag);
+            }
+#endif
             if (err) {
                 if (err == LFS_ERR_CORRUPT) {
                     break;
@@ -1394,6 +1490,14 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
             dir->rev = revs[(r+1)%2];
             continue;
         }
+#ifdef LFS_K2_FETCH_CACHE
+#ifdef LFS_K2_COUNT
+        if (vend) {
+            lfs->k2_fc_hits += 1;
+        }
+#endif
+        lfs_k2_fc_put(lfs, dir->pair[0], dir->off);
+#endif
 
         // did we end on a valid commit? we may have an erased block
         dir->erased = false;
@@ -1448,6 +1552,10 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
         } else {
             return 0;
         }
+#ifdef LFS_K2_FETCH_CACHE
+k2_rescan:
+        ;
+#endif
     }
 
     LFS_ERROR("Corrupted dir pair at {0x%"PRIx32", 0x%"PRIx32"}",
@@ -4267,6 +4375,12 @@ static int lfs_removeattr_(lfs_t *lfs, const char *path, uint8_t type) {
 
 // common filesystem initialization
 static int lfs_init(lfs_t *lfs, const struct lfs_config *cfg) {
+#ifdef LFS_K2_FETCH_CACHE
+    // K2 patch: the disk may have changed since
+    for (int i = 0; i < LFS_K2_FETCH_CACHE; i++) {
+        lfs->k2_fc[i].off = 0;
+    }
+#endif
     lfs->cfg = cfg;
     lfs->block_count = cfg->block_count;  // May be 0
     int err = 0;
