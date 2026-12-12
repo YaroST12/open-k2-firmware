@@ -46,7 +46,7 @@ void fixture() {
 }
 
 void run(Ui &ui, uint32_t ms) {
-    for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); }
+    for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); ui.store_poll(g_now); }   // the main loop's flash step after the tick
 }
 Ui &boot(std::unique_ptr<Ui> &h) {
     h = std::make_unique<Ui>();
@@ -377,6 +377,33 @@ static std::vector<std::uint8_t> file_blob(std::uint16_t no) {
     }
     return b;
 }
+// The save takes one flash write a main-loop pass (Ui::store_poll, the main loop's flash step): a new card, then its section, then the run
+// file; nothing in the UI tick.
+void test_the_save_is_one_write_a_pass() {
+    fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    CHECK_EQ(int(s.start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));   // the fixture has no PPS: Done at once
+    for (int i = 0; i < 400000 && (s.running() || i < 400); i++) { g_now += 5; ui.tick(g_now); }   // the tick alone saves nothing
+    CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Pending));
+    const report_card::Identity id = live_card_identity();
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::find(id.fp, c), false);
+    CHECK_EQ(ui.store_poll(g_now), true);   // pass 1: the card
+    CHECK_EQ(report_card::hw::find(id.fp, c), true);
+    CHECK_EQ(report_card::hw::has_spec(c.card_no), false);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Pending));
+    CHECK_EQ(ui.store_poll(g_now), true);   // pass 2: the section
+    CHECK_EQ(report_card::hw::has_spec(c.card_no), true);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::RunPending));
+    CHECK_EQ(ui.store_poll(g_now), true);   // pass 3: the run file (not kept: the card has no charger test)
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
+    CHECK_EQ(s.card_no(), c.card_no);
+    CHECK_EQ(ui.store_poll(g_now), false);  // nothing owed
+}
+
 void test_the_full_run_goes_in_a_run_file() {
     fixture();
     stub_cards_reset();
@@ -1563,6 +1590,7 @@ int main() {
     test_self_powered_runs();
     test_the_result_goes_on_the_card();
     test_the_full_run_goes_in_a_run_file();
+    test_the_save_is_one_write_a_pass();
     test_the_card_is_the_chargers_and_named();
     test_start_alone();
     test_a_changed_list_stops_with_the_record();

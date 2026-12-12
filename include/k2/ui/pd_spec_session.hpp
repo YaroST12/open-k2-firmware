@@ -90,6 +90,9 @@ public:
     // nothing runs.
     void cancel();
     [[gnu::noinline]] void poll(std::uint32_t now_ms);
+    // The finished run's save, one flash write a call at most (the card, the section, the caps it owes, the run file): the main loop's
+    // flash step calls it on a quiet pass no other writer took. True when it touched the flash (the later writers wait a pass).
+    [[gnu::noinline]] bool save_poll(std::uint32_t now_ms);
 
     bool running() const { return engine_ && engine_->running(); }
     bool active() const { return running() || waiting_ || warn_hold_; }
@@ -130,7 +133,7 @@ public:
     Status status(std::uint32_t now_ms) const;
     static constexpr std::uint8_t kCableWhyNotShown = 7;   // status bits4-6 beyond emkra::Refuse: no such cable / source attached
 
-    // The finished run's section on the charger's card (report_card::hw::put_spec): a Done run is saved from poll() once the card store
+    // The finished run's section on the charger's card (report_card::hw::spec_card / spec_section): a Done run is saved from save_poll() once the card store
     // may write (the link quiet; tried for kSaveGiveUpMs), a stopped or faulted one is not (its cells are partial). Pending = waiting for
     // the store, Saved, Failed = refused or gave up. None = no run to save (or the result is gone). The full run (the result blob) follows
     // the section into the card's run file (report_card::hw::put_run): RunPending = the section is in, the file waits for the store;
@@ -238,8 +241,8 @@ private:
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void update_footer();
     void wait_poll(std::uint32_t now_ms);
-    [[gnu::noinline]] void try_save(std::uint32_t now_ms);
-    void try_save_run(std::uint32_t now_ms);   // RunPending: the result blob into the card's run file
+    [[gnu::noinline]] bool try_save(std::uint32_t now_ms);   // Pending: the card (when new), then the section; true: touched the flash
+    bool try_save_run(std::uint32_t now_ms);   // RunPending: the result blob into the card's run file
     // The run file of card `no` holds this run's outcome (the same blob form, every check within pdspec::same_agg).
     [[gnu::noinline]] bool same_as_saved(std::uint16_t no) const;
     // The charger's identity and manufacturer text as the run starts (and the vendor, once the run has heard it): what the card is made
@@ -287,6 +290,8 @@ private:
     Save save_ K2_BSS_INIT(Save::None);
     bool run_full_ K2_BSS_INIT(false);
     std::uint16_t card_no_ K2_BSS_INIT(0);
+    bool card_in_ K2_BSS_ZERO;                       // Pending: the section's card is found or made (card_no_), the section comes next
+    bool trim_owed_ K2_BSS_ZERO;                     // the caps the saved section or run file may owe (report_card::hw::trim_step)
     std::uint32_t save_t_ K2_BSS_INIT(0);           // the first save try's poll time (the give-up clock; 0 = not tried yet)
     std::uint16_t seen_ K2_BSS_INIT(0);
     report_card::Identity id_ K2_BSS_ZERO;           // the charger of the run (note_identity)

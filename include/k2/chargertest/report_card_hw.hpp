@@ -49,13 +49,19 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
 // charger test or tool owns the link (poll's `may_write`; Flash) and while the scratch arena is held (Busy: retry).
 Err put_spec(Card& seed, std::span<const std::uint8_t> blob);
 Err put_spec_fill(Card& seed, SpecFill fill, void* ctx);   // the same, the section written by `fill` into the store's staging buffer
+// The same save in steps, at most one flash write a call (Store::spec_card / spec_section / trim_step), under put_spec's rules.
+// trim_step: Ok = one cap written, NotFound = none owed.
+Err spec_card(Card& seed, bool& wrote);
+Err spec_section(std::uint16_t card_no, SpecFill fill, void* ctx);
+Err trim_step(std::uint16_t keep);
 bool has_spec(std::uint16_t card_no);
 bool each_row(RowVisit v, void* ctx);   // Store::each_row; false when the scratch arena is held (nothing visited)
 // The card whose section was stored last (Store::last_spec; 0 = no card has one). False: the scratch arena is held, ask again later.
 bool last_spec(std::uint16_t& card_no);
 bool writable();   // put_spec would be tried now: the volume is open, the link quiet (poll's `may_write`), the arena free (no log line, no write)
 // The full PD Spec run of a card with a section (Store::put_run), under the same rules as put_spec (Flash: not now, retry; Busy: the arena).
-Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx);
+// trim false: the run cap is left to trim_step.
+Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx, bool trim = true);
 // The run file of `card_no` (Store::run_size / run_read; plain file reads, no arena): 0 when none or the volume is not open.
 std::size_t run_size(std::uint16_t card_no);
 std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out);

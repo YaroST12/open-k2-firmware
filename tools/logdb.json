@@ -993,6 +993,7 @@
   "996": "[PD] cable read: Get_Source_Cap for the cable's list (%u PDOs held)\n",
   "997": "[PD] cable read: Get_Source_Cap %s, %u PDOs\n",
   "998": "[PDSPEC] Get_Source_Cap: presented cable read (%u PDOs held)\n",
-  "999": "[PDSPEC] Get_Source_Cap %s: %u PDOs\n"
+  "999": "[PDSPEC] Get_Source_Cap %s: %u PDOs\n",
+  "1000": "[CARD] spec section card=%u -> %d\n"
  }
 }

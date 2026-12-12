@@ -536,10 +536,14 @@ public:
     // ---- PD Spec Check (the resident session; the remote starts and reads it through these) ----
 #if K2_PDSPEC
     PdSpecSession &pd_spec() { return pdspec_; }
+    // The main loop's flash step for the UI's stores (k2/core/main_loop.cpp, stage specsave): a finished PD Spec run's save, one write a
+    // call. True when it touched the flash.
+    bool store_poll(uint32_t now_ms) { return pdspec_.save_poll(now_ms); }
     const PdSpecSession &pd_spec() const { return pdspec_; }
     bool pdspec_active() const { return pdspec_.active(); }
 #else
     bool pdspec_active() const { return false; }     // K2_PDSPEC=0: the tool is not built in
+    bool store_poll(uint32_t) { return false; }
 #endif
     std::span<uint8_t> charger_test_record() { return charger_test_.claim_store(); }   // PD Spec's lent pool: the whole ctsweep::Store
     // Why PD Stress may not start now: another tool owns the ports. The holds, the contract and the sink state a run

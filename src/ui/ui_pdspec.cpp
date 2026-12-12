@@ -416,6 +416,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
               stage::name(static_cast<stage::Id>(t.stall_stage)), unsigned(t.suspect));
     if (id_.vid == 0) note_identity(false);
     save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
+    card_in_ = false;
     run_full_ = false;
     save_t_ = 0;   // the give-up clock starts at the first save try, on the poll's clock
     capture_stop();
@@ -938,10 +939,10 @@ static std::size_t fill_wire(void* ctx, std::span<std::uint8_t> out) {
     auto& w = *reinterpret_cast<specsec::ToolWire*>(out.data());
     return specsec::put_prov(w, specsec::wire_from_aggs(w, c.eng.agg(), specsec::End::Done, 0, c.eng.release_unconfirmed(), c.meta), c.prov);
 }
-[[gnu::noinline]] static report_card::Err put_wire(report_card::Card& seed, const pdspec::Engine& eng, const specsec::ToolMeta& meta,
-                                                   std::span<const std::uint8_t, provenance::kBytes> prov) {
+[[gnu::noinline]] static report_card::Err put_section(std::uint16_t no, const pdspec::Engine& eng, const specsec::ToolMeta& meta,
+                                                      std::span<const std::uint8_t, provenance::kBytes> prov) {
     WireCtx c{eng, meta, prov};
-    return report_card::hw::put_spec_fill(seed, fill_wire, &c);
+    return report_card::hw::spec_section(no, fill_wire, &c);
 }
 
 void PdSpecSession::note_identity(bool first) {
@@ -985,73 +986,98 @@ bool PdSpecSession::same_as_saved(std::uint16_t no) const {
     return true;
 }
 
-void PdSpecSession::try_save(std::uint32_t now_ms) {
-    if (!engine_) { save_ = Save::None; return; }
-    if (save_expired(save_t_, now_ms)) { K2LOG("[PDSPEC] card save gave up\n"); save_ = Save::Failed; return; }
-    if (!report_card::hw::writable()) return;
-    if (id_.fp == 0) { save_ = Save::Failed; return; }
-    // A chained run goes to the charger test's card (its section and run file), whatever list the wire carries now; a card that is gone
-    // falls back to the run's own key. A re-run with the stored run's outcome writes nothing but its count.
-    report_card::Card seed;   // out of line: the zeroed arrays
-    std::uint16_t prev = 0;
-    const bool target = chain_card_ != 0 && report_card::hw::get(chain_card_, seed) && seed.id.fp != 0;
-    if (target) prev = chain_card_;
-    else if (!report_card::hw::card_of(id_, prev)) return;   // the arena: next pass
-    if (prev != 0 && same_as_saved(prev)) {
-        report_card::RunSeen seen;
-        const report_card::Err e = report_card::hw::bump_run(prev, seen);
-        if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
-        if (e == report_card::Err::Ok) {
-            card_no_ = prev;
-            seen_ = seen.times;
-            save_ = Save::Same;
-            K2LOG("[PDSPEC] same as saved run no=%u seen=%u\n", unsigned(prev), unsigned(seen.times));
-            return;
+bool PdSpecSession::try_save(std::uint32_t now_ms) {
+    if (!engine_) { save_ = Save::None; return false; }
+    if (save_expired(save_t_, now_ms)) { K2LOG("[PDSPEC] card save gave up\n"); save_ = Save::Failed; return false; }
+    if (!report_card::hw::writable()) return false;
+    if (id_.fp == 0) { save_ = Save::Failed; return false; }
+    if (!card_in_) {
+        // A chained run goes to the charger test's card (its section and run file), whatever list the wire carries now; a card that is
+        // gone falls back to the run's own key. A re-run with the stored run's outcome writes nothing but its count.
+        report_card::Card seed;   // out of line: the zeroed arrays
+        std::uint16_t prev = 0;
+        const bool target = chain_card_ != 0 && report_card::hw::get(chain_card_, seed) && seed.id.fp != 0;
+        if (target) prev = chain_card_;
+        else if (!report_card::hw::card_of(id_, prev)) return false;   // the arena: next pass
+        if (prev != 0 && same_as_saved(prev)) {
+            report_card::RunSeen seen;
+            const report_card::Err e = report_card::hw::bump_run(prev, seen);
+            if (e == report_card::Err::Busy) return false;   // not now: retried
+            if (e == report_card::Err::Flash) return true;
+            if (e == report_card::Err::Ok) {
+                card_no_ = prev;
+                seen_ = seen.times;
+                save_ = Save::Same;
+                K2LOG("[PDSPEC] same as saved run no=%u seen=%u\n", unsigned(prev), unsigned(seen.times));
+                return true;
+            }
         }
-    }
-    list_.cls = cable_cls_;
-    if (target) {   // the card's own identity finds it; the run's list and stable id still tag it
-        seed.id.fp_alt = 0; seed.id.sid = id_.sid; seed.id.list = id_.list;
-    } else {
-        if (chain_card_ != 0) std::construct_at(&seed);   // a failed get() may have left part of a card in it
-        seed.id = id_;
-        seed.num_pdos = num_pdos_;
-        const report_card::Context cx = report_card::hw::context();
-        seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
-        report_card::set_auto_name(seed, mfr_);
+        list_.cls = cable_cls_;
+        if (target) {   // the card's own identity finds it; the run's list and stable id still tag it
+            seed.id.fp_alt = 0; seed.id.sid = id_.sid; seed.id.list = id_.list;
+        } else {
+            if (chain_card_ != 0) std::construct_at(&seed);   // a failed get() may have left part of a card in it
+            seed.id = id_;
+            seed.num_pdos = num_pdos_;
+            const report_card::Context cx = report_card::hw::context();
+            seed.fw = cx.fw; seed.boots = cx.boots; seed.uptime_s = cx.uptime_s;
+            report_card::set_auto_name(seed, mfr_);
+        }
+        bool wrote = false;
+        const report_card::Err e = report_card::hw::spec_card(seed, wrote);
+        if (e == report_card::Err::Busy || e == report_card::Err::Flash) return wrote;   // not now: retried
+        if (e != report_card::Err::Ok) { save_ = Save::Failed; return wrote; }
+        card_no_ = seed.card_no;
+        card_in_ = true;
+        if (wrote) return true;   // a new card: the section in the next pass, one flash write a pass
     }
     std::array<std::uint8_t, provenance::kBytes> prov;
     prov_now(prov);
-    const report_card::Err e = put_wire(seed, *engine_, meta(), prov);
-
-    if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
-    save_ = e == report_card::Err::Ok ? Save::RunPending : Save::Failed;
-    if (e == report_card::Err::Ok) card_no_ = seed.card_no;   // the run file goes in the next pass: one flash stall per pass
+    const report_card::Err e = put_section(card_no_, *engine_, meta(), prov);
+    if (e == report_card::Err::Busy) return false;   // not now: retried
+    if (e == report_card::Err::Flash) return true;
+    save_ = e == report_card::Err::Ok ? Save::RunPending : Save::Failed;   // the run file goes in a later pass: one flash stall per pass
+    trim_owed_ = e == report_card::Err::Ok;
+    return true;
 }
 
 static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes + sc::kMaxPlBytes <= report_card::kMaxRunBytes,
               "the longest blob fits a run file");
 
 // The blob as the remote's read serves it, in write_chunks pieces: nothing but the piece on the stack.
-void PdSpecSession::try_save_run(std::uint32_t now_ms) {
-    if (!engine_) { save_ = Save::Partial; return; }
-    if (save_expired(save_t_, now_ms)) { K2LOG("[PDSPEC] run file save gave up\n"); save_ = Save::Partial; return; }
-    if (!report_card::hw::writable()) return;
+bool PdSpecSession::try_save_run(std::uint32_t now_ms) {
+    if (!engine_) { save_ = Save::Partial; return false; }
+    if (save_expired(save_t_, now_ms)) { K2LOG("[PDSPEC] run file save gave up\n"); save_ = Save::Partial; return false; }
+    if (!report_card::hw::writable()) return false;
     const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) { static_cast<const PdSpecSession*>(c)->result_read(off, out); };
-    const report_card::Err e = report_card::hw::put_run(card_no_, blob_len(), fill, this);
-    if (e == report_card::Err::Busy || e == report_card::Err::Flash) return;   // not now: retried
+    const report_card::Err e = report_card::hw::put_run(card_no_, blob_len(), fill, this, false);
+    if (e == report_card::Err::Busy) return false;   // not now: retried
+    if (e == report_card::Err::Flash) return true;
+    trim_owed_ = true;   // the run cap
     if (e == report_card::Err::NotFound) {   // a card with no charger test keeps the section only
         K2LOG("[PDSPEC] full run not kept: card %u has no charger test\n", unsigned(card_no_));
         save_ = Save::Summary;
-        return;
+        return true;
     }
     save_ = e == report_card::Err::Ok ? Save::Saved : Save::Partial;
     run_full_ = e == report_card::Err::Full;
+    return true;
+}
+
+bool PdSpecSession::save_poll(std::uint32_t now_ms) {
+    if (running()) return false;
+    if (save_ == Save::Pending) return try_save(now_ms);
+    if (trim_owed_) {   // the caps the save owes, before the run file (it may need their room)
+        const report_card::Err e = report_card::hw::trim_step(card_no_);
+        if (e == report_card::Err::Ok) return true;
+        if (e != report_card::Err::NotFound) return false;   // not now
+        trim_owed_ = false;
+    }
+    if (save_ == Save::RunPending) return try_save_run(now_ms);
+    return false;
 }
 
 void PdSpecSession::poll(std::uint32_t now_ms) {
-    if (save_ == Save::Pending && !running()) try_save(now_ms);
-    else if (save_ == Save::RunPending && !running()) try_save_run(now_ms);
     if (engine_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
     if (!waiting_ && gap_.active()) dark_gap_poll(now_ms);
     if (waiting_) wait_poll(now_ms);

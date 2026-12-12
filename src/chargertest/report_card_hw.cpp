@@ -179,6 +179,28 @@ Err put_spec_fill(Card& seed, SpecFill fill, void* ctx) {
     K2LOG("[CARD] spec section fp=%08x -> %d\n", unsigned(seed.id.fp), int(e));
     return written(e, events::kCards | events::kPdSpec);
 }
+Err spec_card(Card& seed, bool& wrote) {
+    wrote = false;
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE(K2_P("card.spec"), Err::Busy);
+    const Err e = g_store.spec_card(seed, wrote);
+    if (wrote) bumped();   // a new card, or the last save's tag first
+    return e;
+}
+Err spec_section(std::uint16_t card_no, SpecFill fill, void* ctx) {
+    if (!g_st.ready || !g_quiet) return written(Err::Flash);
+    K2_CARD_LEASE(K2_P("card.spec"), Err::Busy);
+    const Err e = g_store.spec_section(card_no, fill, ctx);
+    K2LOG("[CARD] spec section card=%u -> %d\n", unsigned(card_no), int(e));
+    return written(e, events::kCards | events::kPdSpec);
+}
+Err trim_step(std::uint16_t keep) {
+    if (!g_st.ready || !g_quiet) return Err::Flash;
+    K2_CARD_LEASE(K2_P("card.trim"), Err::Busy);
+    if (!g_store.trim_step(keep)) return Err::NotFound;
+    bumped(events::kCards | events::kPdSpec);
+    return Err::Ok;
+}
 bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     K2_CARD_LEASE(K2_P("card.prov"), false);
     return spec ? g_store.spec_prov(card_no, out) : g_store.prov_of(card_no, out);
@@ -202,10 +224,10 @@ bool last_spec(std::uint16_t& card_no) {
     card_no = g_store.last_spec();
     return true;
 }
-Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx) {
+Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx, bool trim) {
     if (!g_st.ready || !g_quiet) return written(Err::Flash);
     K2_CARD_LEASE(K2_P("card.run"), Err::Busy);
-    const Err e = g_store.put_run(card_no, total, fill, ctx);
+    const Err e = g_store.put_run(card_no, total, fill, ctx, trim);
     K2LOG("[CARD] spec run no=%u bytes=%u -> %d\n", unsigned(card_no), unsigned(total), int(e));
     return written(e, events::kCards | events::kPdSpec);
 }

@@ -1528,11 +1528,30 @@ bool ident_of(std::uint16_t no, std::span<std::uint8_t, kSideIdent> out) { retur
 bool prov_of(std::uint16_t no, std::span<std::uint8_t, kSideProv> out, bool spec) {
     return !scratch::held() && (spec ? g_cf->store.spec_prov(no, out) : g_cf->store.prov_of(no, out));
 }
+Err spec_card(Card& seed, bool& wrote) {
+    wrote = false;
+    if (scratch::held()) return Err::Busy;
+    const Err e = g_cf->store.spec_card(seed, wrote);
+    if (wrote) ++g_card_gen;
+    return e;
+}
+Err spec_section(std::uint16_t no, SpecFill fill, void* ctx) {
+    if (scratch::held()) return Err::Busy;
+    const Err e = g_cf->store.spec_section(no, fill, ctx);
+    if (e == Err::Ok) ++g_card_gen;
+    return e;
+}
+Err trim_step(std::uint16_t keep) {
+    if (scratch::held()) return Err::Busy;
+    if (!g_cf->store.trim_step(keep)) return Err::NotFound;
+    ++g_card_gen;
+    return Err::Ok;
+}
 int k2_stub_run_full = 0;   // a test sets it: put_run answers Full that many times
-Err put_run(std::uint16_t no, std::size_t total, fs::Fs::Fill fill, void* ctx) {
+Err put_run(std::uint16_t no, std::size_t total, fs::Fs::Fill fill, void* ctx, bool trim) {
     if (k2_stub_run_full > 0) { --k2_stub_run_full; return Err::Full; }
     if (scratch::held()) return Err::Busy;
-    return g_cf->store.put_run(no, total, fill, ctx);
+    return g_cf->store.put_run(no, total, fill, ctx, trim);
 }
 std::size_t run_size(std::uint16_t no) { return g_cf->store.run_size(no); }
 std::size_t run_read(std::uint16_t no, std::size_t off, std::span<std::uint8_t> out) { return g_cf->store.run_read(no, off, out); }
