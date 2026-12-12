@@ -41,6 +41,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     if (opts & kOptEprAvs) mask_ |= kFamEprAvs;
     cable_ = env_->cable();
     fine_ = (opts & kOptFull20) ? Fine::Full : (opts & kOptPhone) ? Fine::Phone : Fine::Zones;
+    ka_pdo_ = {};
     plan();   // preliminary (the guards and a stop stand on it): the window makes it again from the settled list
     seen_rx_ = s.caps_rx;
     chg_ = {};
@@ -73,6 +74,7 @@ void Engine::plan() {
     L_ = scan(c, env_->cap_mv(), proof, kHostFloorMv, ea_pos ? &ea : nullptr, ea_pos);
     // The EPR timeout stands on the live list's EPR level, else on the EPR list's (the live list is the SPR one outside EPR mode).
     L_.epr_ka = L_.epr ? L_.epr : (mask_ & kFamEprTimeout) && proof ? epr_ka_level(env_->epr_list(), env_->cap_mv()) : 0;
+    if (L_.epr_ka && !L_.epr) ka_pdo_ = env_->epr_list()->pdos[L_.epr_ka - 1];
     walk_ = make_walk(L_.n_fixed);
     note_ = pdspec::caps_note(c);
     order_ = pdo_order(c, env_->epr_list());

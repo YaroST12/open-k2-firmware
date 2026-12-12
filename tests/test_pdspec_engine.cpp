@@ -241,6 +241,7 @@ struct Sim final : Env {
         s.mv = 0;
         s.epr_mode = false;
         epr_entering = false;
+        el = nullptr;                                   // a Hard Reset drops the EPR list (pd_engine reset_source)
         ev = Ev::None;
         vt = 0;
         ramp_at = t + 25;
@@ -1469,6 +1470,8 @@ void epr_keepalive_from_the_epr_list() {
         CHECK_COND(verdict(e, Check::EprKeepAlive) == Verdict::Pass);
         CHECK_COND(e.timers().epr_ka_ms >= 899 && e.timers().epr_ka_ms <= 903);
         if (all) {
+            CHECK_COND(verdict(e, Check::PpsKeepAlive) == Verdict::Pass);   // its Hard Reset dropped the EPR list before K20
+            CHECK_COND(m.el == nullptr);
             CHECK_COND(verdict(e, Check::HrSafe0V) == Verdict::Pass);
             CHECK_COND(verdict(e, Check::DetachSafe0V) == Verdict::Pass);
             CHECK_COND(e.agg(Check::EAvsAccuracy).n > 0);
