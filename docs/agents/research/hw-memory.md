@@ -1,9 +1,7 @@
 # K2 memory system: measured facts (AT32F403A)
 
 Question: is moving the SRAM/window split from 96 KB RAM + 256 KB zero-wait window to 224 KB + 128 KB worth it?
-Answer, measured: speed is not the obstacle. A window of 128 KB, filled from a whole-run profile, painted 4 % faster
-than today's hand-curated 256 KB placement and left the main loop, PD service and saves unchanged (A/B below). The cost
-is the option-byte rewrite itself, on a part whose flash access protection is on. Recommendation at the end.
+Answer: pending the corrected A/B below. The first A/B (2026-12-13) emulated the 128 KB window wrongly and is withdrawn.
 
 Study k2/hw-zw-study. Every number below was measured on the K2 unless marked otherwise; core clock 240 MHz, so
 1 us = 240 cycles (DWT cycle counter). Run directories are in the main checkout's `runs/`.
@@ -27,10 +25,24 @@ readback goes through the page's own flash address.
 
 So a runtime program or erase of window flash is visible at once to data reads and to instruction fetches, and
 the page still reads at window speed: the window never shows stale contents. It is ordinary flash for writing,
-not fast storage: a bank-1 sector erase takes 62-65 ms with bank 1 (window included) unusable for fetches, and a
-program 7.2 us per half-word (bank 2: 42-49 ms erase, 9.7 us per half-word).
+not fast storage: a bank-1 sector erase takes 62-65 ms and a program 7.2 us per half-word (bank 2: 42-49 ms erase,
+9.7 us per half-word). This run masked interrupts, so it did not test fetching from bank 1 during its own erase;
+that bank 1 stalls then is inferred from the bank-2 result below, not measured.
 
-## SRAM past 96 KB (same run)
+## Reset, power cut and erase stalls (2026-12-12, io-speed and Black Box studies)
+
+- **A reset clears 0x2000013C..0x2000065F.** This happens on every kind of reset: software, watchdog, fault and
+  power-on. The range is the bootloader's own variables and stack, and its initial stack pointer is 0x20000660.
+  Anything meant to survive a reset sits at or above 0x20000660; link.ld asserts it. Earlier reports of "SRAM lost
+  over a reset" were this range.
+- **SRAM does not survive a 0.5 s power cut.** 0 of 32 marker words above the cleared range survived; a warm reset
+  keeps 32 of 32. The battery-backed registers do survive.
+- **Bank 2 timing.** A 2 KB sector erase takes 42-49 ms. Programming takes 9.7 us per half-word and 9.3 us per
+  32-bit word.
+- **During a bank-2 erase, fetches from bank 1 stall**, the window included. Taking an erase with interrupts on gains
+  nothing; only code and vectors in RAM could run meanwhile.
+
+## SRAM past 96 KB (same run as the window write test)
 
 Each word read twice: by the CPU with precise data bus faults ignored (FAULTMASK set, CCR.BFHFNMIGN) and by DMA1
 channel 7 (memory to memory, 32-bit).
