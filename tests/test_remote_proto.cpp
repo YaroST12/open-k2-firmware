@@ -2494,6 +2494,15 @@ static void test_screenshot() {
     check_header(r, 0x0A, 8, Status::Ok, 8);
     CHECK_EQ(run(f, request(0x0A, 9, {1, 0}), r), 1);
     check_header(r, 0x0A, 9, Status::BadLength, 0);
+    f.shots = 0; f.shot_busy_value = true;                // a PD timing run: refused with the reason byte, nothing captured
+    CHECK_EQ(run(f, request(0x0A, 10, {kShotOptCdc}), r), 1);
+    check_header(r, 0x0A, 10, Status::Busy, 1);
+    CHECK_EQ(int(r[kRspHeader]), int(kShotRefusedTiming));
+    CHECK_EQ(f.shots, 0);
+    f.shot_busy_value = false;
+    CHECK_EQ(run(f, request(0x0A, 11, {}), r), 1);
+    check_header(r, 0x0A, 11, Status::Ok, 8);
+    CHECK_EQ(f.shots, 1);
     uint8_t bh[kShotBulkHeader] = {};
     build_bulk_header(bh, 4, 19, kShotFlagLast, 0x0134);
     const uint8_t want_bh[8] = {0xA6, 0x4B, 0x8A, 4, 19, kShotFlagLast, 0x34, 0x01};

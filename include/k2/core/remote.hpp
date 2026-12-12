@@ -210,6 +210,7 @@ public:
     size_t blackbox(uint8_t op, uint32_t arg, std::span<uint8_t> out);   // PD black box ring (k2::pdtrace)
     [[gnu::noinline]] bool ports_busy();   // a charger test or an FC release owns the link
     [[gnu::noinline]] bool timing_busy();  // a PD timing run or a listen window: store reads answer Busy (remote::store_read)
+    bool shot_busy();                      // a PD timing run on the wire now: screenshots answer Busy (remote::kShotRefusedTiming)
     size_t emlib(std::span<const uint8_t> req, std::span<uint8_t> out);   // saved-cable library and spoof (k2::storage, k2::emk_spoof)
     size_t mi_cable_auth(std::span<const uint8_t> req, std::span<uint8_t> out);   // Xiaomi cable-side auth config (k2::emk_spoof::MiAuthCfg); req [0] reads, [1,on,key,trailing(4),half,reply,payload] sets; out [on,key,trailing(4),half,reply,payload]
     size_t cards(std::span<const uint8_t> req, std::span<uint8_t> out);   // charger report cards (k2::report_card::hw)

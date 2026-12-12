@@ -489,6 +489,11 @@ public:
     bool pd_timing_busy() const {
         return charger_test_busy() || twin_live_busy() || pdstress_active() || pdspec_active() || loop_probe_busy();
     }
+    // pd_timing_busy() less the waits around a run (PD Spec's VBUS wait and held list warning, PD Stress waiting to resume):
+    // a run sending timed PD messages now. A remote screenshot (a 2.4 s capture) is refused then, allowed in the waits.
+    bool pd_timing_live() const {
+        return charger_test_busy() || twin_live_busy() || pdstress_running() || pdspec_running() || loop_probe_busy();
+    }
     bool twin_live_busy() const;
     // ports_busy() plus the wire's other owners (a listen window, an FC session or sniff): the gate for a feature that forges traffic.
     bool port_owner_busy() const;
@@ -530,8 +535,10 @@ public:
     PdStressSession &pd_stress() { return pdstress_; }
     const PdStressSession &pd_stress() const { return pdstress_; }
     bool pdstress_active() const { return pdstress_.active(); }
+    bool pdstress_running() const { return pdstress_.running(); }
 #else
     bool pdstress_active() const { return false; }   // K2_PDSTRESS=0: the tool is not built in
+    bool pdstress_running() const { return false; }
 #endif
     // ---- PD Spec Check (the resident session; the remote starts and reads it through these) ----
 #if K2_PDSPEC
@@ -541,8 +548,10 @@ public:
     bool store_poll(uint32_t now_ms, bool may_write) { return pdspec_.save_poll(now_ms, may_write); }
     const PdSpecSession &pd_spec() const { return pdspec_; }
     bool pdspec_active() const { return pdspec_.active(); }
+    bool pdspec_running() const { return pdspec_.running(); }
 #else
     bool pdspec_active() const { return false; }     // K2_PDSPEC=0: the tool is not built in
+    bool pdspec_running() const { return false; }
     bool store_poll(uint32_t, bool) { return false; }
 #endif
     std::span<uint8_t> charger_test_record() { return charger_test_.claim_store(); }   // PD Spec's lent pool: the whole ctsweep::Store

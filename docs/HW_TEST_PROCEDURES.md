@@ -89,7 +89,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
 6. **After every test, save the evidence:**
    ```bash
    T dump --raw "$EV/T0x.raw" --jsonl "$EV/T0x.jsonl" > "$EV/T0x-trace.txt"
-   R screenshot "$EV/T0x-screen.png" --scale 2
+   R screenshot "$EV/T0x-screen.png" --scale 2   # after the run: the K2 refuses screenshots while a PD timing run is on the wire
    R state > "$EV/T0x-state.txt"
    T captures                   # trigger-frozen captures (contract change, hard reset, VBUS dip, detach)
    ```
@@ -708,7 +708,7 @@ listed that the before / after lists do not show, or a "cable limit" skip on a c
 
 Purpose: a handover or PD reset can cut VBUS and reboot a K2 that is powered from VBUS. The run is journaled on the littlefs volume (/jr, CRC-framed record files, see docs/ARCHITECTURE.md) and offered for resume after boot.
 
-Setup: Baseus EnerCore CJ21 (PD 3.0, QC 3.0, AFC, FCP, PPS; no SCP, so expect SCP skip/fail), K2 self-powered from the charger side (no separate supply), USB HID on, `python3 tools/k2_remote.py` for `charger-test results` / `screenshot`.
+Setup: Baseus EnerCore CJ21 (PD 3.0, QC 3.0, AFC, FCP, PPS; no SCP, so expect SCP skip/fail), K2 self-powered from the charger side (no separate supply), USB HID on, `python3 tools/k2_remote.py` for `charger-test results` / `screenshot` (screenshots are refused while the run sends PD messages: take them on the Resume screen or after the run; `charger-test view` reads the screen meanwhile).
 
 1. Run a short plan (PD fixed + PPS + QC3, "Try QC after PD" on). Log shows `[CJRN] used=...`; no `[CJRN] ... failed` line.
 2. Force a reboot mid-step: while a step above 5 V is `Holding`, unplug the charger and replug within 3 s (or let the handover cut VBUS). Expected: after boot the K2 opens Charger test on "Resume run?", log `[TEST] journal: run N unfinished ... resume?`.
