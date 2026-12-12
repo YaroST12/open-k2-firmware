@@ -21,6 +21,7 @@ public:
     int read(std::uint32_t b, std::uint32_t off, void* buf, std::uint32_t n) override {
         if (b >= blocks_ || off + n > k2::fs::kBlockSize) return k2::fs::kIoFail;
         read_bytes += n;
+        ++read_calls;
         std::memcpy(buf, &mem_[std::size_t(b) * k2::fs::kBlockSize + off], n);
         return 0;
     }
@@ -55,7 +56,7 @@ public:
     bool dead() const { return dead_; }
     // Operations since the last call (programs + erases): how many cut points a sweep must cover.
     int ops_done() const { return int(progs + erases); }
-    void reset_counters() { progs = erases = halfwords = read_bytes = 0; }
+    void reset_counters() { progs = erases = halfwords = read_bytes = read_calls = 0; }
     // What the operations since the last reset hold the main loop for on the device, in ms, at the flash rates measured on
     // the K2 on 2026-12-12 (cycle counter, runs/2026-12-12-io/combined): 9.7 us per programmed half-word and 45 ms per
     // sector erase (42-49 ms). The CPU time around them (littlefs, packstore) is not in it.
@@ -66,6 +67,7 @@ public:
 
     std::uint64_t progs = 0, erases = 0, halfwords = 0;
     std::vector<std::uint32_t>* erase_log = nullptr;   // when set: every erased block, in order
+    std::uint64_t read_calls = 0;   // littlefs read callbacks (each one an io_read + FlashDevice::read on the K2)
     std::uint64_t read_bytes = 0;   // bytes littlefs read: the cost proxy of a volume walk (used_blocks reads every metadata block)
 
 private:

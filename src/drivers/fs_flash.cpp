@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Block device of the file system on the real flash (see include/k2/drivers/fs_flash.hpp).
+#include "k2/core/hot.h"
 #include "k2/core/log.hpp"
 #include "k2/core/paint_meter.hpp"
 #include "k2/core/pc_prof.hpp"
@@ -38,7 +39,7 @@ constinit ReadCount g_reads{};
 
 class FlashDevice final : public BlockDevice {
 public:
-    int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {
+    K2_HOT int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
         const std::uint32_t t0 = dpdm::cycles();
         std::memcpy(buf, flash::store_view(addr(block) + off), n);

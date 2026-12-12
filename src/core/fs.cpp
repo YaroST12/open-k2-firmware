@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // k2::fs over littlefs: see include/k2/core/fs.hpp. Pure code over a BlockDevice, host-tested (tests/test_fs.cpp).
 #include "k2/core/fs.hpp"
+#include "k2/core/hot.h"
 #include "k2/core/strpack.hpp"
 
 #include <array>
@@ -9,9 +10,38 @@
 #include <cstring>
 #include <utility>
 
+namespace {
+// CRC-32, reflected polynomial 0x04C11DB7, one entry per byte value. A byte a lookup: about half the time of the 64 B nibble table it
+// replaced (two lookups a byte) in the loop the profile put at 9-15 % of a save (runs/2026-12-12-io/pcprof).
+constexpr std::array<std::uint32_t, 256> crc_table() {
+    std::array<std::uint32_t, 256> t{};
+    for (std::uint32_t i = 0; i < 256; ++i) {
+        std::uint32_t c = i;
+        for (int k = 0; k < 8; ++k) c = (c & 1u) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+        t[i] = c;
+    }
+    return t;
+}
+K2_HOT_DATA constexpr std::array<std::uint32_t, 256> kCrcByte = crc_table();
+}  // namespace
+
 extern "C" {
-std::uint32_t k2_lfs_crc_cyc = 0, k2_lfs_crc_bytes = 0;   // k2/core/lfs_cfg.h k2_lfs_crc (cycles on the K2 only)
+std::uint32_t k2_lfs_crc_cyc = 0, k2_lfs_crc_bytes = 0;   // k2_lfs_crc below (cycles on the K2 only)
 std::uint32_t k2_lfs_walk_cyc = 0, k2_lfs_walks = 0;       // Fs::used_blocks' walks (cycles on the K2 only)
+
+// littlefs's CRC (k2/core/lfs_cfg.h LFS_CRC): no final XOR, littlefs seeds it.
+[[gnu::noinline]] K2_HOT std::uint32_t k2_lfs_crc(std::uint32_t crc, const void* buffer, std::size_t size) {
+    k2_lfs_crc_bytes += std::uint32_t(size);
+#if defined(__arm__)
+    const std::uint32_t c0 = *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u);   // DWT CYCCNT
+#endif
+    const auto* p = static_cast<const std::uint8_t*>(buffer);   // no p + size: littlefs passes (NULL, 0)
+    for (; size; --size, ++p) crc = (crc >> 8) ^ kCrcByte[(crc ^ *p) & 0xFFu];
+#if defined(__arm__)
+    k2_lfs_crc_cyc += *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u) - c0;
+#endif
+    return crc;
+}
 }
 
 namespace k2::fs {
@@ -77,7 +107,7 @@ const char* err_name(Err e) {
 }
 
 // The block device behind littlefs, counting the cost of every save.
-int Fs::io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_size_t n) {
+K2_HOT int Fs::io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_size_t n) {
     return static_cast<Fs*>(c->context)->dev_.read(b, o, buf, n);
 }
 int Fs::io_prog(const lfs_config* c, lfs_block_t b, lfs_off_t o, const void* buf, lfs_size_t n) {
@@ -104,7 +134,7 @@ Fs::Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks)
     cfg_.prog = io_prog;
     cfg_.erase = io_erase;
     cfg_.sync = cb_sync;
-    cfg_.read_size = 2;
+    cfg_.read_size = kReadSize;
     cfg_.prog_size = 2;            // half-word programming
     cfg_.block_size = kBlockSize;
     cfg_.block_count = blocks_;
