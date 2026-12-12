@@ -26,6 +26,7 @@ NM = """0800b4ec T Reset_Handler
 0800ef2c T USB_LP_CAN1_RX0_IRQHandler
 08003800 R g_pfnVectors
 08004010 R k2_model_signature
+20003000 B _snoinit
 """
 SIZE = "   text\t   data\t    bss\t    dec\t    hex\tfilename\n  83848\t      8\t  20128\t 103984\t  19630\tbuild/open_k2.elf\n"
 
@@ -85,6 +86,15 @@ class StackBudget(unittest.TestCase):
                               "_psp_top": 0x20018000, "_estack": 0x20018000}, 3000, 300, 0)
         self.assertTrue(any("only 2300 bytes" in e for e in errs), errs)
         self.assertTrue(any("PSP stack" in e for e in errs), errs)
+
+    def test_noinit_counts_as_static_ram(self):
+        # .noinit sits between .bss and the guard: the guard must clear it and the floor counts it
+        self.assertEqual(self.check(_enoinit=0x20015F80), [])
+        errs = self.check(_enoinit=0x20015FC0)
+        self.assertTrue(any("out of order" in e for e in errs), errs)
+        errs = g.check_stack({"_ebss": 0x20000800, "_enoinit": 0x20016800, "_sguard": 0x20016800,
+                              "_eguard": 0x20016880, "_psp_top": 0x20017AC0, "_estack": 0x20018000}, 1, 1, 1)
+        self.assertTrue(any("only 6144 bytes" in e for e in errs), errs)
 
     def test_missing_symbols_are_an_error(self):
         errs = g.check_stack({"_ebss": 0x20015F4C}, 1, 1, 1)
@@ -243,6 +253,17 @@ class Invariants(unittest.TestCase):
     def test_missing_section(self):
         errs = g.check_invariants(OBJDUMP.replace(".meta_model", ".meta_modex"), NM)
         self.assertTrue(any(".meta_model" in e for e in errs))
+
+    def test_noinit_in_bootloader_ram(self):
+        # 2026-12-12: .noinit at 0x200003C8 sat in the RAM the bootloader zeroes on every reset (below 0x20000660)
+        errs = g.check_invariants(OBJDUMP, NM.replace("20003000 B _snoinit", "200003c8 B _snoinit"))
+        self.assertEqual(len(errs), 1)
+        self.assertIn(".noinit", errs[0])
+        self.assertEqual(g.check_invariants(OBJDUMP, NM.replace("20003000", "20000660")), [])
+
+    def test_noinit_symbol_missing(self):
+        errs = g.check_invariants(OBJDUMP, NM.replace("20003000 B _snoinit\n", ""))
+        self.assertTrue(any("_snoinit" in e for e in errs), errs)
 
 
 class MapCheck(unittest.TestCase):
