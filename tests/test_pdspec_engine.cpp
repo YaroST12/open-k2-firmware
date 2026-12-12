@@ -1233,9 +1233,8 @@ void late_reads_are_suspect_not_failed() {
         CHECK_EQ(int(e.agg(Check::PsRdyTime).fails), 0);
         CHECK_EQ(int(e.agg(Check::PpsPsRdy).fails), 0);
         CHECK_EQ(int(e.score()), 0);
-        // A late PS_RDY read on a PPS step passes tSrcTransReq (the compliance test's limit) and adds no note: only the fixed steps'
-        // Accept times stay suspect.
-        if (k < 2) CHECK_COND(e.suspects() > 0);
+        // A late PS_RDY read on a PPS step passes tSrcTransReq (the compliance test's limit); over the spec figure it is suspect, no note.
+        CHECK_COND(e.suspects() > 0);
         CHECK_EQ(int(e.agg(Check::PpsRdySpec).fails), 0);
         for (const TransRec& r : e.trans()) CHECK_COND(r.flags & kTrSuspectStamp);
         for (const PassRec& r : e.passes()) CHECK_EQ(int(r.psrdy_fails), 0);
@@ -2137,6 +2136,9 @@ void pps_ps_rdy_wire_allowance() {
         CHECK_EQ(int(e.passes()[3].psrdy_fails), at > 277 ? 2 : 0);              // the slam pass, up and down
         CHECK_COND(verdict(e, Check::PpsPsRdy) == (at > 277 ? Verdict::Fail : Verdict::Pass));
         if (at == 280) CHECK_EQ(int(rdy.hi), 277000);                             // the worst is a slam's
+        static unsigned clean = 0;                                                // the note adds no penalty
+        if (at == 26) clean = e.score();
+        if (at == 30) CHECK_EQ(int(e.score()), int(clean));
         if (at == 330) CHECK_EQ(int(rdy.fails), small + 2);
         std::printf("  pps ps_rdy %d ms: P60 %s %u/%u, P61 %u/%u, score %u\n", at, verdict_name(verdict(e, Check::PpsPsRdy)), unsigned(rdy.fails),
                     unsigned(rdy.n), unsigned(note.fails), unsigned(note.n), unsigned(e.score()));

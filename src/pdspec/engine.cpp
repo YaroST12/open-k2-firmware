@@ -875,9 +875,9 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
                                 std::int32_t(pd::spec::kPsRdyWireOverheadMs);
     const Lat l = latencies(e, s, mv.avs ? Check::AvsPsRdy : Check::PpsPsRdy, rdy_ms * 1000, m.a, m.b);
     if (small_pps && l.rdy && !l.rdy_unjudged) {
-        // The note counts judged times only: a main-loop stamp over the spec figure may be the K2's own delay, so it is left out.
+        // A main-loop stamp over the spec figure may be the K2's own delay: counted suspect, left out of the note (judge_time).
         const Meas n{std::int32_t(l.rdy_us), l.rdy_gap, 0, std::int32_t(pd::spec::kPpsSmallStepMs + pd::spec::kPsRdyWireOverheadMs) * 1000, m.a, m.b};
-        if (l.rdy_exact || pdspec::passes(Kind::Max, n)) meas(Check::PpsRdySpec, n);
+        judge_time(Check::PpsRdySpec, n, l.rdy_exact);
     }
     if ((l.rdy && !l.rdy_unjudged) || l.never) {   // an Accept with no PS_RDY value at all (the ms fallback's inferred case) is neither
         const std::uint32_t t = l.rdy ? l.rdy_us / 100 : 0xFFFF;
