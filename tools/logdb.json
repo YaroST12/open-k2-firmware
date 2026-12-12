@@ -1001,6 +1001,9 @@
   "1004": "[CARD] spec section card=%u -> %d\n",
   "1005": "[CARD] stepped write of owner %u dropped: no step for %u ms\n",
   "1006": "[CARD] stepped write of owner %u dropped\n",
-  "1007": "[PDSPEC] save end %u: %u passes, worst %u us\n"
+  "1007": "[PDSPEC] save end %u: %u passes, worst %u us\n",
+  "1008": "[BB] noinit: kept %u captures, ring tail %u B\n",
+  "1009": "[BB] noinit: cleared (%s)\n",
+  "1010": "[BB] flash captures removed (RAM only now): %u found, %u sectors erased, %u left in shared sectors\n"
  }
 }

@@ -12,7 +12,6 @@
 #include "k2/core/fmt.hpp"
 #include "k2/core/strpack.hpp"
 #include "ui_stubs.h"
-#include "k2/core/bbpersist.hpp"
 #include "k2/core/eekeep.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/chargertest/charger_journal_hw.hpp"
@@ -532,17 +531,6 @@ bool sop_quiet() { return g_stub.sop_quiet; }
 const pd::Survey& state() { return g_stub.survey; }
 bool running() { return g_stub.survey.running(); }
 }  // namespace survey
-
-namespace bbpersist {
-void hold_run() { g_stub.bb_holds++; }
-void make_room() { g_stub.bb_make_rooms++; }
-Status status() {
-    Status s;
-    s.ready = true;
-    s.free_bytes = 64 * 1024;
-    return s;
-}
-}  // namespace bbpersist
 
 namespace storage {
 emlib::Result lib_save(const emrec::Record& rec, const emk_quirk::Quirks& quirks) {

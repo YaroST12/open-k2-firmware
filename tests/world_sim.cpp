@@ -52,7 +52,8 @@ constexpr int kRdMv = 1680, kOpenMv = 3300;   // an Rp 3 A into one Rd / an Rp w
 constexpr double kAdcFirstRingUs = 15000;     // adc::init() to the first full ring (src/core/rd_comeback.cpp host_powered_now)
 constexpr int kMaxLives = 20;
 constexpr double kCyclesReadUs = 0.02;        // a DWT CYCCNT read (a few cycles at 240 MHz)
-constexpr std::size_t kNoinitMax = 1024;      // room for the executable's .noinit (the SRAM probe is 128 B); noinit_found() checks it fits
+constexpr std::size_t kNoinitMax = 16384;     // room for the executable's .noinit (the SRAM probe 128 B, the Black Box ring and slots
+                                              // 10.4 KB, ASan redzones); noinit_found() checks it fits
 
 enum : std::uint8_t {
     kDeviceId = 0x01, kSwitches0 = 0x02, kSwitches1 = 0x03, kMeasure = 0x04, kControl0 = 0x06, kControl1 = 0x07,
@@ -1224,7 +1225,6 @@ bool armed() { return false; }
 namespace boottrace { void flush_log() {} void poll() {} }   // poll: the self-power bring-up's (src/core/boot_pd.cpp)
 namespace bootscreen { void draw_live(std::uint32_t) {} }
 namespace bootinfo { bool boot_key_held() { return false; } }
-namespace bbpersist { bool poll(bool) { return false; } }
 namespace transcap { void poll() {} void sample() {} }
 
 }  // namespace k2

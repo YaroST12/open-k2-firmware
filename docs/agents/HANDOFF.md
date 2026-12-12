@@ -62,7 +62,7 @@ Reads up to 0x08100000 are proven by complete full backups; whether the bootload
    screenshots) against `UI_DESIGN.md`. It never flashes and never triggers voltages.
 7. **Debugging PD**: there is no debugger. Use the Black Box: `python3 tools/pd_trace.py live` (or `dump`,
    `captures`, `capture N`, `decode FILE`) shows every PD message, FUSB302 event and VBUS/IBUS sample with
-   timestamps; trigger-frozen captures survive power-off. Add a `[TAG] ...` log line to make a hypothesis
+   timestamps; trigger-frozen captures survive a reboot or a fault (RAM, `.noinit`), not a power-off. Add a `[TAG] ...` log line to make a hypothesis
    observable; `[BOOT] reset=` and `[SESS] previous session` tell why and where the last run ended.
    **Fast transitions** (a charger that drops VBUS right after an Accept): `python3 tools/pd_trace.py transition
    arm` (or let the charger test arm it), reproduce, `transition trigger` when it happens, then
@@ -120,7 +120,7 @@ path; use the relay for the library checks.
 ## Verified on hardware vs not
 
 Verified: PD trigger (fixed) and PPS on a lone charger; Identify on a Pixel; e-marker read and save; Black Box
-capture and flash persistence; the inline-load loop fix; the charger test on the author's chargers (per-charger
+capture (flash persistence retired in 1.4.3); the inline-load loop fix; the charger test on the author's chargers (per-charger
 evidence in `CHARGER_QUIRKS.md`).
 
 Not verified: Spoof acceptance by a charger; Pixel replug after Identify; PPS step-down; WebHID in Chrome. (The cable

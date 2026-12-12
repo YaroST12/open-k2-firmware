@@ -33,7 +33,7 @@
 #include "k2/fastcharge/dpsniff.hpp"
 #include "k2/drivers/load.hpp"
 #include "k2/drivers/pins.hpp"
-#include "k2/core/bbpersist.hpp"
+#include "k2/core/bbstore.hpp"
 #include "k2/pd/transcap.hpp"
 #include "k2/core/boottrace_store.hpp"
 #include "k2/chargertest/session_store.hpp"
@@ -118,6 +118,7 @@ k2::bootmode::Mode sample_boot_mode() {
 }
 
 [[noreturn]] void system_reset() {
+    k2::pdtrace::seal();               // the Black Box ring and captures survive the reset (k2/pd/pdtrace.hpp Retained)
     *reinterpret_cast<volatile uint32_t *>(0xE000ED0C) = 0x05FA0004u;
     for (;;) {}
 }
@@ -163,6 +164,7 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     k2::i2c::init();
     // The Rd decision of this reset and, on a comeback, the PD service before the slow init (k2/core/boot_pd.hpp).
     const bool warm_reset = k2::sysreset::warm(k2::sysreset::reset_flags());
+    const k2::pdtrace::RetainInfo bb_kept = k2::pdtrace::retain_boot(warm_reset);   // before fusb302::init() starts the ring
     const k2::bootpd::Early pd_boot = k2::bootpd::early(keys_mode, warm_reset);
     const k2::bootmode::Mode boot_mode = pd_boot.mode;
     k2::boottrace::init(boot_mode);        // ADC + power monitor up, 50 ms power trace for the first 3 s
@@ -194,6 +196,10 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
         K2LOG("[BOOT] reset=%s\n", k2::sysreset::cause_name(k2::sysreset::cause(sts)));
         K2LOG("[RST] CTRLSTS=%08X %s\n", static_cast<unsigned>(sts), names);
     }
+    if (bb_kept.result == k2::pdtrace::Retain::Kept)
+        K2LOG("[BB] noinit: kept %u captures, ring tail %u B\n", unsigned(bb_kept.kept), unsigned(bb_kept.tail_bytes));
+    else
+        K2LOG("[BB] noinit: cleared (%s)\n", k2::pdtrace::retain_name(bb_kept.result));
     K2LOG("[LCD] LCD initialized & backlight ON\n");
     K2LOG("[I2C] Dual I2C busses initialized\n");
 
@@ -216,7 +222,12 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     }
     k2::fs::open_stores();                  // packed stores + debug ring scan
     k2::eekeep::spoof_restore();            // the spoof the user armed before this boot (a comeback's run identity wins)
-    k2::bbpersist::init();                  // black box: its ring is scanned now; reload the newest captures
+    {   // the Black Box captures older firmware kept on the debug ring: erased once, the captures are RAM only now
+        const k2::bbstore::Purge p = k2::bbstore::purge_captures(k2::fs::bb_ring());
+        if (p.records)
+            K2LOG("[BB] flash captures removed (RAM only now): %u found, %u sectors erased, %u left in shared sectors\n", p.records,
+                  p.erased, p.left);
+    }
     k2::battery::hw::init(warm_reset);      // battery recorder: a warm reset resumes its run, a cold boot closes a cut one
     k2::systick::delay_ms(20);   // let the DMA ring fill before the raw one-shot sweep
     k2::adc::log_raw();

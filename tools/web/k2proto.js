@@ -2159,7 +2159,8 @@ var K2Proto = (function () {
   // Records: len(1) type(1) ts_us(4 LE) payload; see include/k2/pd/pdtrace.hpp. ts_us is the K2's micros()
   // (wraps after about 71 minutes), only differences inside one capture mean anything.
   var BB = { LIST: 4, READ: 5, CLEAR: 6, FLAG_FILLING: 8, SLOTS: 3 };
-  var BB_TRIGGERS = ["", "contract", "hard reset", "vbus dip", "detach"];
+  var BB_TRIGGERS = ["", "contract", "hard reset", "vbus dip", "detach", "edges", "6 A refused", "reboot"];
+  var BB_NOINIT = ["none", "power-on reset", "unsealed reset", "bad header", "bad crc", "kept"];
   var BB_TYPES = ["", "rx", "rx_bad", "tx", "tx_result", "reset", "cc", "reg", "status0", "irq", "link", "sink", "vbus", "poll", "mark"];
   var PD_CTRL = ["", "GoodCRC", "GotoMin", "Accept", "Reject", "Ping", "PS_RDY", "Get_Source_Cap", "Get_Sink_Cap", "DR_Swap", "PR_Swap",
     "VCONN_Swap", "Wait", "Soft_Reset", "Data_Reset", "Data_Reset_Complete", "Not_Supported", "Get_Source_Cap_Ext", "Get_Status", "FR_Swap",
@@ -2178,15 +2179,19 @@ var K2Proto = (function () {
   function rd32(b, i) { return (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0; }
   function hex(b) { return Array.prototype.map.call(b, function (x) { return (x < 16 ? "0" : "") + x.toString(16); }).join(""); }
 
-  // List response: now_ms(4), then 3 x [trigger(1) len(2) age_ms(4)]. Empty slots are omitted.
+  // List response: now_ms(4), then 3 x [trigger(1) len(2) age_ms(4)]. Empty slots are omitted. Since the captures went RAM only
+  // (1.4.3): 3 x flags(1) (bit0 = kept from the previous boot over a warm reset, age 0), then result(1) kept(1) tail_bytes(2) of
+  // that boot's look at the retained slots; noinit is null on older firmware.
   function decodeBbCaps(p) {
     if (p.length < 4 + BB.SLOTS * 7) throw new FrameError("black box capture list too short");
     var caps = [];
     for (var k = 0; k < BB.SLOTS; k++) {
       var o = 4 + k * 7, t = p[o];
-      if (t) caps.push({ slot: k, trigger: BB_TRIGGERS[t] || String(t), bytes: p[o + 1] | p[o + 2] << 8, age_ms: rd32(p, o + 3) });
+      if (t) caps.push({ slot: k, trigger: BB_TRIGGERS[t] || String(t), bytes: p[o + 1] | p[o + 2] << 8, age_ms: rd32(p, o + 3),
+        previous_boot: p.length >= 4 + BB.SLOTS * 8 && !!(p[4 + BB.SLOTS * 7 + k] & 1) });
     }
-    return { now_ms: rd32(p, 0), captures: caps };
+    var q = 4 + BB.SLOTS * 8, noinit = p.length >= q + 4 ? { result: BB_NOINIT[p[q]] || String(p[q]), kept: p[q + 1], tail_bytes: p[q + 2] | p[q + 3] << 8 } : null;
+    return { now_ms: rd32(p, 0), captures: caps, noinit: noinit };
   }
   // Capture read response: flags(1) next(4) slot_len(4) records.
   function decodeBbCapRead(p) {

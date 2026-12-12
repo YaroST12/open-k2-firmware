@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Transition capture store (k2/pd/transcap_store.hpp) in the debug ring, on a RAM flash that can lose power at any program
-// or erase, beside Black Box captures.
+// or erase, beside the Black Box captures older firmware left there.
 #include <memory>
 #include <vector>
 
@@ -151,24 +151,30 @@ static void test_sequence_continues_after_reboot() {
     CHECK_EQ(seq, 2);
 }
 
-// Black Box captures and transition captures share the ring: both are found after a save, and the Black Box reader skips
-// the capture records.
-static void test_shares_the_ring_with_the_black_box() {
+// Older firmware kept Black Box captures (record type 1) in the same ring. The boot purge erases the sectors that hold only
+// such records; transition captures, in their own sectors or beside a leftover capture, stay found and whole.
+static void test_boot_purge_keeps_transition_captures() {
     Vol v;
-    bbstore::Ring bb(*v.ring);
-    bb.mount();
-    std::vector<std::uint8_t> raw(900, 0x11), scratch(lz::bound(900));
-    CHECK_EQ(int(bb.append({1, 0, 5}, raw, scratch)), int(bbstore::Err::Ok));
+    const std::vector<std::uint8_t> big(1800, 0x11), small(600, 0x22);
+    CHECK_EQ(v.ring->append(bbstore::kRecCapture, big), true);     // a sector of its own
+    CHECK_EQ(v.ring->append(bbstore::kRecCapture, big), true);     // and another
     std::uint32_t seq = 0;
     CHECK_EQ(int(v.s->save(trace(1), 9, 2, seq)), int(Err::Ok));
-    CHECK_EQ(int(bb.append({2, 0, 6}, raw, scratch)), int(bbstore::Err::Ok));
+    CHECK_EQ(v.ring->append(bbstore::kRecCapture, small), true);   // behind the transition capture: a shared sector
     v.reboot();
-    bbstore::Ring bb2(*v.ring);
-    bb2.mount();
-    CHECK_EQ(bb2.stats().entries, 2);
+    const bbstore::Purge p = bbstore::purge_captures(*v.ring);
+    CHECK_EQ(p.records, 3u);
+    CHECK_EQ(p.erased, 2u);
+    CHECK_EQ(p.left, 1u);
+    unsigned caps = 0;
+    v.ring->each([&](const ringlog::Record& r) { caps += r.type == bbstore::kRecCapture; return true; });
+    CHECK_EQ(caps, p.left);
+    v.reboot();
+    CHECK_EQ(bbstore::purge_captures(*v.ring).erased, 0u);   // the next boot erases nothing more
     Meta m;
     CHECK_EQ(v.s->find(9, 2, m), true);
     CHECK_EQ(decodes(read_all(*v.s, m.seq), 1200), true);
+    CHECK_EQ(int(v.s->save(trace(2), 9, 3, seq)), int(Err::Ok));   // and the ring takes new ones
 }
 
 // Power cut at every program and erase of a save onto a full ring: afterwards the store lists only whole captures, the
@@ -220,7 +226,7 @@ int main() {
     test_newest_replaces_oldest();
     test_clear();
     test_sequence_continues_after_reboot();
-    test_shares_the_ring_with_the_black_box();
+    test_boot_purge_keeps_transition_captures();
     test_power_cut_sweep();
     return test_report("test_transcap_store");
 }

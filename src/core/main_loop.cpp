@@ -9,7 +9,6 @@
 #include "k2/battery/battery_hw.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/session_store.hpp"
-#include "k2/core/bbpersist.hpp"
 #include "k2/core/bootinfo_hw.hpp"
 #include "k2/core/eekeep.hpp"
 #include "k2/core/boottrace_store.hpp"
@@ -252,21 +251,17 @@ constexpr uint32_t kEraseQuietMs = 1000;
         else if (k2::rdcomeback::emarker_landing()) c.ui.land_emarker_read(now);
     }
     // ring maintenance erases (~35 ms each) only with no charger test, PD Stress run or other port owner and a quiet link.
-    // No flash at all while the SuperVOOC trigger runs: a Black Box save stalls this loop for 95-290 ms (and masks
-    // interrupts for every half-word), so the wire's tick cannot let D- go after a reply's hold. The trigger's own edge
-    // recording (4096 edges) is a finished capture after ~72 pairs, where every hardware run of 2026-11-12 stopped.
-    // Waiting captures go out once the run is over.
+    // No flash at all while the SuperVOOC trigger runs: a flash write stalls this loop for tens of ms (and masks interrupts
+    // for every half-word), so the wire's tick cannot let D- go after a reply's hold. Waiting writes go out once it is over.
     if (!k2::fctrig::svooc_running() && !k2::fctrig::ufcs_opening()) {   // nor while a UFCS handshake is stepped (its 4th signal)
         const bool may_erase = !c.ui.ports_busy() && k2::pdtrace::since_activity_ms() >= kEraseQuietMs;
-        mark(Stage::Bbpersist);
         // A writer that touched the flash takes this pass's flash time: the writers after it wait a pass, so their stalls do not
-        // add up (a Black Box save or ring erase, then a card merge step, was one long pass).
-        const bool bb_wrote = k2::bbpersist::poll(may_erase);   // saves finished captures once the link is quiet
+        // add up. (Stage::Bbpersist keeps its id: the Black Box no longer writes flash.)
         mark(Stage::ReportCard);
-        const bool card_wrote = k2::report_card::hw::poll(may_erase, bb_wrote);
+        const bool card_wrote = k2::report_card::hw::poll(may_erase);
         mark(Stage::SpecSave);                   // a finished PD Spec run's save, one write a pass (it ran inside the UI tick: stage ui)
-        const bool spec_wrote = c.ui.store_poll(now, may_erase && !bb_wrote && !card_wrote);
-        const bool may_rest = !card_wrote && !spec_wrote && may_erase && !bb_wrote;
+        const bool spec_wrote = c.ui.store_poll(now, may_erase && !card_wrote);
+        const bool may_rest = !card_wrote && !spec_wrote && may_erase;
         mark(Stage::Battery);                    // each flash writer its own stage: a stall names the one that wrote
         k2::battery::hw::poll(now, may_rest);    // battery recorder: every sample; its record only at a phase boundary
         mark(Stage::Memstat);

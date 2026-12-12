@@ -20,7 +20,7 @@ components and their licences.
 - **Cables**: e-marker read and save, cable-identity Spoof. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
 - **Devices**: Sink library (twins) and **Compat** (offline Charger + Cable + Sink prediction) checked against the attached charger or saved lists.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
-- **Black Box**: a PD trace recorder with trigger-frozen captures that survive power-off.
+- **Black Box**: a PD trace recorder with trigger-frozen captures that survive a reboot or a crash.
 - **USB**: remote control (`tools/k2_remote.py`, `tools/k2sh.py`), a serial shell (CDC-ACM, with HID or WebUSB on), the browser dashboard over WebHID or WebUSB, and a WebHID flasher.
 
 How to use all of it: **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**, with a short Getting started part and a full reference of every page, tool and setting.
@@ -119,7 +119,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 | Battery | charge, discharge and round-trip efficiency of a power bank |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
 | Charger library | saved charger-test results, one card per charger, shareable as a QR code |
-| Black Box | the PD trace recorder: trigger-frozen captures that survive power-off |
+| Black Box | the PD trace recorder: trigger-frozen captures that survive a reboot or a crash |
 | Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 
 A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`) are build options and not in the default image.

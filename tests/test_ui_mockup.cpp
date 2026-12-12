@@ -171,9 +171,9 @@ static void blackbox_frames(Ui& ui, uint32_t& t) {
     const auto a = bb_slice("tests/fixtures/bbdiag/laptop_hub_idle.raw", 0);
     const auto b = bb_slice("tests/fixtures/bbdiag/stress_soft_resets.raw", 0);
     const auto c = bb_slice("tests/fixtures/bbdiag/fh22_request_5a.raw", 0);
-    pdtrace::restore_capture(pdtrace::Trigger::HardReset, b, b.size() / 2);   // slot 0: the list opens on it
-    pdtrace::restore_capture(pdtrace::Trigger::VbusDip, a, a.size() / 2);
-    pdtrace::restore_capture(pdtrace::Trigger::Contract, c, c.size() / 2);
+    pdtrace::put_capture(pdtrace::Trigger::HardReset, b, b.size() / 2);   // slot 0: the list opens on it
+    pdtrace::put_capture(pdtrace::Trigger::VbusDip, a, a.size() / 2);
+    pdtrace::put_capture(pdtrace::Trigger::Contract, c, c.size() / 2);
     ui.goto_page(uint8_t(Page::Lines), t + 100);
     ui.push_menu(Menu::BlackBox, t + 100); render(ui, t, "blackbox_list");
     ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100; render(ui, t, "blackbox_timeline");

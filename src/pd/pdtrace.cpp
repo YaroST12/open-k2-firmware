@@ -21,7 +21,11 @@ namespace {
 // over 2^31 us, not a stamp.
 constexpr std::uint32_t kStampBackMaxUs = 1000000;
 
-Ring<kRingBytes> g_ring;
+// The ring and the capture slots, kept over a warm reset (Retained): not zeroed at reset (.noinit, link.ld); retain_boot()
+// gives them their first state. Constant-initialised (no constructor runs), so the attribute alone keeps them out of .bss.
+constinit __attribute__((section(".noinit"))) Retained<kRingBytes, kCapSlots, kCapBytes> g_nv;
+Ring<kRingBytes>& g_ring = g_nv.ring;
+Captures<kCapSlots, kCapBytes>& g_caps = g_nv.caps;
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
     std::uint8_t last_pos{};
@@ -38,10 +42,9 @@ struct ModuleState {
     view::LinkAcc link{};
     std::size_t edge_slot{};
     EventSink sink = nullptr;
+    RetainInfo retained{};
 };
 constinit ModuleState g_st;
-Captures<kCapSlots, kCapBytes> g_caps;
-
 Collapse<kRingBytes> g_collapse;
 
 // One record into the ring and the capture slots still filling (Collapse decides which records get here).
@@ -75,11 +78,17 @@ std::uint8_t hi(unsigned v) { return std::uint8_t(v >> 8); }
 
 }  // namespace
 
+RetainInfo retain_boot(bool warm) {
+    g_st.retained = g_nv.boot(warm, kCapPre);
+    return g_st.retained;
+}
+RetainInfo retained() { return g_st.retained; }
+void seal() { g_nv.seal(); }
+
 void init() {
     g_ring.freeze(false);
     g_ring.clear();
     g_collapse.reset();
-    g_caps.clear();
     g_st.idle.touch(systick::millis());
     g_st.link.reset();
     mark(kMarkBoot);
@@ -122,8 +131,8 @@ std::size_t edges_store(std::span<const std::uint32_t> w, std::uint32_t arm_cycl
 const view::Link& live_link() { return g_st.link.link(); }
 std::uint32_t since_activity_ms() { return g_st.idle.since(systick::millis()); }
 bool idle() { return g_st.idle.idle(systick::millis()); }
-bool restore_capture(Trigger t, std::span<const std::uint8_t> data, std::size_t pre) { return g_caps.restore(t, data, pre); }
-void keep_capture(std::size_t slot, bool on) { g_caps.keep(slot, on); }
+
+bool put_capture(Trigger t, std::span<const std::uint8_t> data, std::size_t pre) { return g_caps.put(t, data, pre); }
 
 CaptureInfo capture_info(std::size_t slot) {
     CaptureInfo i;
@@ -245,7 +254,9 @@ std::size_t remote(std::uint8_t op, std::uint32_t arg, std::span<std::uint8_t> o
     flush();
     Ring<kRingBytes>::ReadResult r;
     if (op == kOpCapList) {
-        constexpr std::size_t need = kReadHeader > 4 + kCapSlots * 7 ? kReadHeader : 4 + kCapSlots * 7;
+        constexpr std::size_t list = 4 + kCapSlots * 7;   // the layout before the flags (older tools read only this)
+        constexpr std::size_t need = list + kCapSlots + 4;
+        static_assert(need >= kReadHeader);
         if (out.size() < need) return 0;
         const std::uint32_t now = systick::millis();
         for (int i = 0; i < 4; i++) out[i] = std::uint8_t(now >> (8 * i));
@@ -254,9 +265,15 @@ std::size_t remote(std::uint8_t op, std::uint32_t arg, std::span<std::uint8_t> o
             std::uint8_t* o = &out[4 + k * 7];
             o[0] = std::uint8_t(s.seq ? s.trigger : Trigger::None);
             o[1] = lo(s.len); o[2] = hi(s.len);
-            const std::uint32_t age = s.seq ? now - s.at_ms : 0;
+            const std::uint32_t age = s.seq && !s.stored ? now - s.at_ms : 0;
             for (int i = 0; i < 4; i++) o[3 + i] = std::uint8_t(age >> (8 * i));
+            out[list + k] = std::uint8_t(s.seq && s.stored ? 1 : 0);
         }
+        const RetainInfo& r = g_st.retained;
+        out[list + kCapSlots] = std::uint8_t(r.result);
+        out[list + kCapSlots + 1] = r.kept;
+        out[list + kCapSlots + 2] = lo(r.tail_bytes);
+        out[list + kCapSlots + 3] = hi(r.tail_bytes);
         return need;
     }
     if (op == kOpCapRead) {
