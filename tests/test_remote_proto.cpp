@@ -2606,6 +2606,35 @@ static void test_debug_lcd() {
     check_header(r, 0x29, 2, Status::BadLength, 0);
 }
 
+// DebugLcd op 3 [3, op, flags]: the flash stats reset (op 0) and the flash bench (op 2 half-words, op 3 words). The bench writes
+// flash, so it needs flags bit0 (NeedConfirm, no backend call, without it); Busy when the bench is refused for a test. 21 bytes:
+// op, err, flash status, sector, irq_wait, prog_us u32, erase_us u32, erase_ms u32, units u16, bad u16.
+static void test_debug_flash() {
+    Fake f; Frame r;
+    CHECK_EQ(run(f, request(0x29, 1, {3, 0, 0}), r), 1);
+    check_header(r, 0x29, 1, Status::Ok, 21);
+    CHECK_EQ(int(f.flash_op), 0);
+    f.flash_op = 255;
+    const int calls = f.calls;
+    CHECK_EQ(run(f, request(0x29, 2, {3, 2, 0}), r), 1);   // a bench without its confirm
+    check_header(r, 0x29, 2, Status::NeedConfirm, 0);
+    CHECK_EQ(f.calls, calls);
+    CHECK_EQ(run(f, request(0x29, 3, {3, 4, 1}), r), 1);   // an unknown op
+    check_header(r, 0x29, 3, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x29, 4, {3, 2, 3}), r), 1);   // an unknown flag bit
+    check_header(r, 0x29, 4, Status::BadArg, 0);
+    f.flash_snap.sector = 5; f.flash_snap.prog_us = 15000; f.flash_snap.erase_us = 0x0000F0E1; f.flash_snap.erase_ms = 1;
+    f.flash_snap.units = 256; f.flash_snap.irq_wait = 1;
+    CHECK_EQ(run(f, request(0x29, 5, {3, 2, 1}), r), 1);
+    check_header(r, 0x29, 5, Status::Ok, 21);
+    CHECK_EQ(int(f.flash_op), 2);
+    CHECK_EQ(f.flash_confirm, true);
+    check_bytes(r, kRspHeader, {2, 0, 0, 5, 1, 0x98, 0x3A, 0, 0, 0xE1, 0xF0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0});
+    f.flash_snap.err = 2;   // refused: a test or a stepped write
+    CHECK_EQ(run(f, request(0x29, 6, {3, 3, 1}), r), 1);
+    check_header(r, 0x29, 6, Status::Busy, 0);
+}
+
 // DebugLcd op 1 [1, page, flags]: the main-loop stall counters (k2/core/loop_stats.hpp) instead of the DMA state. 58 bytes:
 // elapsed_ms u32, the pass gap max u16 + 8 buckets u16, the PD service gap max u16 + 8 buckets u16, the asked page's longest pass
 // (page u8, us u32, px u32), then the longest pass on any page (page u8, us u32, px u32). flags bit0 resets the counters after the
@@ -2633,7 +2662,7 @@ static void test_debug_loop() {
     CHECK_EQ(f.loop_page, 20u);
     CHECK_EQ(f.loop_reset, true);
     const unsigned calls = f.calls;
-    CHECK_EQ(run(f, request(0x29, 7, {3, 0, 0}), r), 1);   // no other op
+    CHECK_EQ(run(f, request(0x29, 7, {4, 0, 0}), r), 1);   // no other op (3 is the flash op, test_debug_flash)
     check_header(r, 0x29, 7, Status::BadArg, 0);
     CHECK_EQ(run(f, request(0x29, 7, {2, 1, 0}), r), 1);   // the stage read has no page
     check_header(r, 0x29, 7, Status::BadArg, 0);
@@ -4507,6 +4536,7 @@ int main() {
     test_debug_lcd();
     test_debug_loop();
     test_debug_stages();
+    test_debug_flash();
     test_debug_cc_probe();
     test_debug_eeprom();
     test_debug_eeprom_cal_clear();

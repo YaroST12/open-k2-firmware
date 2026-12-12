@@ -1372,6 +1372,30 @@ remote::LcdSnapshot Remote::debug_lcd() {
 
 // The read happens inside a remote poll, between two passes: the pass that runs it is still open, so its own length lands in
 // the counters at its end (after a reset too, the reset keeps the gap references).
+remote::FlashSnapshot Remote::debug_flash(uint8_t op, bool confirm) {
+    remote::FlashSnapshot s;
+    s.op = op;
+    if (op == remote::kFlashOpReset) {
+        flash::stats_reset();
+    } else if (remote::flash_op_writes(op) && confirm) {
+        if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running()) {
+            s.err = static_cast<uint8_t>(fs::BenchErr::Busy);   // a test or a port owner: no flash bench under it
+        } else {
+            const fs::Bench b = fs::flash_bench(op == remote::kFlashOpBenchWord);
+            s.err = static_cast<uint8_t>(b.err);
+            s.status = static_cast<uint8_t>(b.flash);
+            s.sector = b.sector;
+            s.prog_us = b.prog_us;
+            s.erase_us = b.erase_us;
+            s.erase_ms = b.erase_ms;
+            s.units = b.units;
+            s.bad = b.bad;
+        }
+    }
+    K2LOG("[RMT] debug flash op=%u err=%u\n", unsigned(op), unsigned(s.err));
+    return s;
+}
+
 remote::LoopSnapshot Remote::debug_loop(uint8_t page, bool reset) {
     static_assert(remote::kLoopBuckets == loopstat::kBuckets);
     loopstat::Stats& st = loopstat::stats;

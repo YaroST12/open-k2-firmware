@@ -176,6 +176,16 @@ Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data);
 const std::uint8_t* store_view(std::uint32_t addr);       // memory-mapped read access
 std::uint8_t store_bank();                                // register set that worked: 2, 1, or 0 = unknown
 
+// The flash bench (debug lcd op 3, src/drivers/fs_flash.cpp) works on one blank sector of the debug ring only: never the
+// littlefs volume, never the kept page.
+constexpr bool bench_sector(std::uint32_t addr) {
+    return addr % kSectorSize == 0 && addr >= kRingBase && addr < kRingEnd && !kept_page(addr);
+}
+
+// The word-programming trial of the bench: 32-bit writes in program mode, each read back; stops at the first controller error.
+// `bad` counts the words that read back wrong. Inside one bench_sector() only (Refused otherwise).
+Status bench_program_words(std::uint32_t addr, std::span<const std::uint32_t> words, std::uint16_t& bad);
+
 // What the store ops cost since boot (or stats_reset), timed on the core cycle counter: it runs while an erase masks
 // SysTick, so an erase counts in full (the millisecond clock misses it). Times are converted at the core clock of the op.
 struct Stats {

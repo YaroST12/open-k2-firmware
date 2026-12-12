@@ -168,4 +168,42 @@ fsmaint::Scrub scrub() {
     return s;
 }
 
+Bench flash_bench(bool words) {
+    Bench b;
+    if (!g_rings || !g_fs.ready()) { b.err = BenchErr::NotReady; return b; }
+    if (g_fs.in_flight() || scratch::held()) { b.err = BenchErr::Busy; return b; }
+    unsigned i = 0;
+    while (i < g_bb.sectors() && g_bb.state(i) != ringlog::Sec::Blank) ++i;
+    const std::uint32_t addr = g_bb.sector_addr(i);
+    if (i >= g_bb.sectors() || !flash::bench_sector(addr)) { b.err = BenchErr::NoSector; return b; }
+    b.sector = static_cast<std::uint8_t>(i);
+    const std::uint32_t per_us = crm::hclk_hz() / 1'000'000u;
+    constexpr unsigned kBytes = 512;
+    static_assert(kBytes <= scratch::kSize);
+    const scratch::Lease lease(K2_P("flash.bench"));   // the pattern: off the stack (the remote path is deep)
+    std::uint8_t* const buf = scratch::arena();
+    for (unsigned k = 0; k < kBytes; ++k) buf[k] = static_cast<std::uint8_t>(0xA5 ^ k ^ (k >> 8));
+    std::uint32_t c0 = dpdm::cycles();
+    if (words) {
+        const std::span<const std::uint32_t> w(reinterpret_cast<const std::uint32_t*>(buf), kBytes / 4);   // the arena is aligned
+        b.flash = flash::bench_program_words(addr, w, b.bad);
+        b.units = static_cast<std::uint16_t>(w.size());
+    } else {
+        b.flash = flash::store_program(addr, {buf, kBytes});
+        b.units = static_cast<std::uint16_t>(kBytes / 2);
+    }
+    b.prog_us = (dpdm::cycles() - c0) / per_us;
+    if (b.flash != flash::Status::Ok) b.err = BenchErr::Program;   // the sector is erased back below all the same
+    const std::uint32_t m0 = systick::millis();
+    c0 = dpdm::cycles();
+    const bool erased = g_bb.erase(addr);
+    b.erase_us = (dpdm::cycles() - c0) / per_us;
+    b.erase_ms = systick::millis() - m0;
+    if (!erased && b.err == BenchErr::Ok) b.err = BenchErr::Erase;
+    K2LOG("[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (ms clock %u)", words ? K2_P("words") : K2_P("half"),
+          unsigned(i), unsigned(b.err), unsigned(b.flash), unsigned(b.prog_us), unsigned(b.units), unsigned(b.bad),
+          unsigned(b.erase_us), unsigned(b.erase_ms));
+    return b;
+}
+
 }  // namespace k2::fs

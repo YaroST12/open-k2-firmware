@@ -469,6 +469,14 @@ size_t encode_lcd(std::span<uint8_t> out, const LcdSnapshot &s) {
     return w.size();
 }
 
+size_t encode_flash(std::span<uint8_t> out, const FlashSnapshot &s) {
+    using T = FlashSnapshot;
+    Writer w(out);
+    w.fields(&s, kPack<K2_F(T, op, 1), K2_F(T, err, 1), K2_F(T, status, 1), K2_F(T, sector, 1), K2_F(T, irq_wait, 1),
+                       K2_F(T, prog_us, 4), K2_F(T, erase_us, 4), K2_F(T, erase_ms, 4), K2_F(T, units, 2), K2_F(T, bad, 2)>);
+    return w.size();
+}
+
 size_t encode_loop(std::span<uint8_t> out, const LoopSnapshot &s) {
     using T = LoopSnapshot;
     Writer w(out);

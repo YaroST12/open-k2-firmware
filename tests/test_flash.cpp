@@ -188,5 +188,14 @@ int main() {
         CHECK_EQ(e.detaches, 0);
         CHECK_EQ(e.log.find("readback") != std::string::npos, 1);
     }
+    {   // the flash bench works on the debug ring's sectors only: never the littlefs volume, never the kept page
+        CHECK_EQ(flash::bench_sector(flash::kFsEnd - flash::kSectorSize), false);   // the last littlefs block
+        CHECK_EQ(flash::bench_sector(0x080F7800), true);                             // the debug ring's first sector
+        CHECK_EQ(flash::bench_sector(0x080FF000), true);                             // its last
+        CHECK_EQ(flash::bench_sector(0x080FF800), false);                            // the kept page
+        CHECK_EQ(flash::bench_sector(0x080F7802), false);                            // not a sector start
+        CHECK_EQ(flash::bench_sector(flash::kFsBase), false);
+        CHECK_EQ(flash::bench_sector(0x08004000), false);
+    }
     return test_report("test_flash");
 }

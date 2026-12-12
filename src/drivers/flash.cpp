@@ -101,11 +101,11 @@ constexpr std::uint32_t kBank2Start = 0x08080000;
 constexpr std::uint32_t kCtrlSecErase = 1u << 1, kCtrlStart = 1u << 6;
 constexpr std::uint32_t kEraseLoops = 20'000'000;   // a 2 KB sector erases in tens of ms
 
-enum : std::uint32_t { kOpProgram = 0, kOpErase = 1 };
+enum : std::uint32_t { kOpProgram = 0, kOpErase = 1, kOpProgramWord = 2 };
 
 // Runs from RAM with interrupts off. `regs` is the controller base plus 0 (bank 1) or 0x40 (bank 2).
 __attribute__((section(".ramfunc"), noinline, used))
-std::uint8_t ram_store_op(std::uint32_t op, std::uint32_t regs, std::uint32_t addr, std::uint16_t value) {
+std::uint8_t ram_store_op(std::uint32_t op, std::uint32_t regs, std::uint32_t addr, std::uint32_t value) {
     volatile std::uint32_t* const unlock = reinterpret_cast<volatile std::uint32_t*>(regs + 0x04);
     volatile std::uint32_t* const sts = reinterpret_cast<volatile std::uint32_t*>(regs + 0x0C);
     volatile std::uint32_t* const ctrl = reinterpret_cast<volatile std::uint32_t*>(regs + 0x10);
@@ -133,9 +133,12 @@ std::uint8_t ram_store_op(std::uint32_t op, std::uint32_t regs, std::uint32_t ad
             *ctrl |= kCtrlSecErase;
             *adr = addr;
             *ctrl |= kCtrlStart;
+        } else if (op == kOpProgramWord) {
+            *ctrl |= kCtrlProg;
+            *reinterpret_cast<volatile std::uint32_t*>(addr) = value;
         } else {
             *ctrl |= kCtrlProg;
-            *reinterpret_cast<volatile std::uint16_t*>(addr) = value;
+            *reinterpret_cast<volatile std::uint16_t*>(addr) = static_cast<std::uint16_t>(value);
         }
         for (n = loops; (*sts & kStsBusy) && n; n--) {}
         const std::uint32_t result = *sts;
@@ -249,6 +252,21 @@ Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data) {
         }
         if (st != Status::Ok) return st;
         ++timed.hw;
+    }
+    return Status::Ok;
+}
+
+Status bench_program_words(std::uint32_t addr, std::span<const std::uint32_t> words, std::uint16_t& bad) {
+    bad = 0;
+    const std::uint32_t len = static_cast<std::uint32_t>(words.size() * 4);
+    if (!bench_sector(addr & ~(kSectorSize - 1)) || addr % 4 != 0 || len > kSectorSize - (addr % kSectorSize)) return Status::Refused;
+    if (const Status h = hick_on(); h != Status::Ok) return h;
+    const std::uint32_t regs = addr >= kBank2Start && g_store_bank != 1 ? kFlashBase + 0x40 : kFlashBase;
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const std::uint32_t a = addr + static_cast<std::uint32_t>(i * 4);
+        const Status st = static_cast<Status>(ram_store_op(kOpProgramWord, regs, a, words[i]));
+        if (st != Status::Ok) return st;
+        if (*reinterpret_cast<const volatile std::uint32_t*>(a) != words[i]) ++bad;
     }
     return Status::Ok;
 }
