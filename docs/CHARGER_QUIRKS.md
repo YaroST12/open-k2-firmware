@@ -165,6 +165,7 @@ Patterns so far (names used below):
   - EPR AVS toggles 390 mV at 21.2 V, 100 mV steps down, 2 of 2 looks (`eavs_stable`, `eavs_toggle`). Not captured at 1 ms yet.
   - No Hard Reset within 20 s with the K2's PPS re-Requests held back (`pps_keepalive` "not seen", one try).
   The record fits one QR code (832-char link), so it does not exercise the two-part link.
+- **Repeat after the P60 change** (2026-12-12, ee7aa736, same setup, `runs/2026-12-12-baseus140-p60/run-all`, 624 s): score 40, 47 pass / 6 fail. PS_RDY on small PPS steps 31 ms (P61 note, 87 moves). Repeats: APDO 6 levels 50-90 mV off at 15.2-16.0 V (1 of 2 looks), EPR AVS toggling 410 mV at 21.2 V (2 of 2), no Hard Reset 20 s after the PPS re-Requests stop (second run in a row).
 
 ### Baseus "Blade HD 100W" power bank (part number PPBLD100HD; 12000 mAh / 74 Wh; C1/C2 20 V 5 A, A1/A2 4.5 V 5 A SCP)
 - Label says 20 V 5 A; with no e-marked cable (direct plug) it offers 3 A only (60 W). The K2 cannot present Ra, so it cannot unlock 5 A on its own.
