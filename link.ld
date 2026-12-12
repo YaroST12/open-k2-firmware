@@ -191,6 +191,7 @@ SECTIONS
     /* K2_ZWTEST=1 study builds: one reserved 2 KB page of the window, taken from the fill below (src/core/zw_test.cpp; empty
      * in every other build, so no padding there either) */
     KEEP(*(.zw_page))
+    KEEP(*(.zw_loops_w))
     __zw_page_end = .;
 
     /* Zero-wait fill: the rest of the window takes the cold functions the hot block calls, best first, as ranked by
@@ -205,6 +206,7 @@ SECTIONS
     /* Selftest probes of the other memories (src/core/math_selftest.cpp ws_b1/rd_b1/ws_ram; empty unless K2_SELFTEST=1): the
      * fill above always runs on past 0x08040000, so these sit in bank 1 past the window (the checks fail if not). */
     KEEP(*(.ws_probe_b1))
+    KEEP(*(.zw_loops_b1))
     KEEP(*(.ws_probe_b1.data))
     KEEP(*(.ws_ramcode))
     __ws_ramcode_end = .;

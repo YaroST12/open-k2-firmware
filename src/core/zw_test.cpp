@@ -6,6 +6,7 @@
 #if defined(K2_ZWTEST) && K2_ZWTEST
 #include <array>
 #include <cstdint>
+#include <span>
 
 #include "k2/core/fmt.hpp"
 #include "k2/drivers/regs.hpp"
@@ -19,6 +20,30 @@ extern "C" [[gnu::section(".zw_page"), gnu::used, gnu::aligned(2048)]] const std
 #undef K2_FF128
 #undef K2_FF16
 };
+
+// Fetch-split loops (position independent, so the window copy runs from SRAM too): r0 = iterations, r1 = data address.
+// alu: four 32-bit ALU ops; ld: two 32-bit loads from r1 in place of two of them. Same size, same count per iteration.
+#define K2_ZW_LOOPS(S, SEC)                                                                                                    \
+    ".pushsection " SEC ",\"ax\",%progbits\n .balign 16\n .syntax unified\n .thumb\n"                                     \
+    ".global zw_alu_" S "\n .type zw_alu_" S ",%function\n .thumb_func\nzw_alu_" S ":\n"                                   \
+    " movs r2, #1\n movs r3, #3\n mov r12, r0\n"                                                                            \
+    "1: add.w r2, r2, r3\n eor.w r3, r3, r2, ror #7\n add.w r12, r12, r2\n eor.w r2, r2, r12\n subs r0, r0, #1\n bne 1b\n"  \
+    " mov r0, r12\n bx lr\n .balign 16\n"                                                                                    \
+    ".global zw_ld_" S "\n .type zw_ld_" S ",%function\n .thumb_func\nzw_ld_" S ":\n"                                      \
+    " movs r2, #1\n movs r3, #3\n mov r12, r0\n"                                                                            \
+    "1: ldr.w r2, [r1]\n ldr.w r3, [r1, #4]\n add.w r12, r12, r2\n eor.w r12, r12, r3\n subs r0, r0, #1\n bne 1b\n"         \
+    " mov r0, r12\n bx lr\n .balign 16\n"                                                                                    \
+    ".global zw_loops_end_" S "\nzw_loops_end_" S ":\n .popsection\n"
+asm(K2_ZW_LOOPS("w", ".zw_loops_w"));    // link.ld: inside the window, after the page
+asm(K2_ZW_LOOPS("b1", ".zw_loops_b1"));  // link.ld: bank 1 past the window
+#undef K2_ZW_LOOPS
+extern "C" {
+std::uint32_t zw_alu_w(std::uint32_t, const void*);
+std::uint32_t zw_ld_w(std::uint32_t, const void*);
+std::uint32_t zw_alu_b1(std::uint32_t, const void*);
+std::uint32_t zw_ld_b1(std::uint32_t, const void*);
+extern const std::uint8_t zw_loops_end_w[];
+}
 
 namespace k2::zwtest {
 
@@ -155,6 +180,88 @@ std::uint32_t dma_read(std::uint32_t a, std::uint32_t& err) {
     return dst;
 }
 
+using LoopFn = std::uint32_t (*)(std::uint32_t, const void*);
+constexpr std::uint32_t kLoopN = 4096;
+
+std::uint32_t time_loop(std::uintptr_t fn, const void* data) {
+    auto* const cyc = reinterpret_cast<volatile std::uint32_t*>(kDwtCyc);
+    const auto f = reinterpret_cast<LoopFn>(fn | 1u);
+    std::uint32_t primask, best = 0xFFFFFFFFu;
+    asm volatile("mrs %0, primask\n cpsid i\n dsb\n isb" : "=r"(primask)::"memory");
+    for (int rep = 0; rep < 3; ++rep) {
+        const std::uint32_t t0 = *cyc;
+        static_cast<void>(f(kLoopN, data));
+        const std::uint32_t t = *cyc - t0;
+        best = t < best ? t : best;
+    }
+    asm volatile("msr primask, %0" ::"r"(primask) : "memory");
+    return best;
+}
+
+alignas(16) std::uint8_t g_ram_code[128];
+alignas(8) std::uint32_t g_ram_data[2] = {1, 2};
+volatile std::uint32_t g_mark;
+
+// (f) why code from SRAM is slow: the same loops from the window, bank 1 and SRAM, pure ALU and with loads from each region.
+void fetch_split(std::span<char> line, const auto& out) {
+    const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(&zw_alu_w) & ~std::uintptr_t{1};
+    const std::size_t n = reinterpret_cast<std::uintptr_t>(zw_loops_end_w) - base;
+    const std::uintptr_t ld_off = (reinterpret_cast<std::uintptr_t>(&zw_ld_w) & ~std::uintptr_t{1}) - base;
+    if (n > sizeof g_ram_code) {
+        out(fmt::format(line, "zwfetch: loops %u B do not fit\r\n", unsigned(n)));
+        return;
+    }
+    for (std::size_t i = 0; i < n; ++i) g_ram_code[i] = reinterpret_cast<const std::uint8_t*>(base)[i];
+    asm volatile("dsb\n isb" ::: "memory");
+    const std::uintptr_t ram = reinterpret_cast<std::uintptr_t>(g_ram_code);
+    struct Code { const char* name; std::uintptr_t alu, ld; };
+    const Code codes[] = {{"window", reinterpret_cast<std::uintptr_t>(&zw_alu_w), reinterpret_cast<std::uintptr_t>(&zw_ld_w)},
+                          {"bank1", reinterpret_cast<std::uintptr_t>(&zw_alu_b1), reinterpret_cast<std::uintptr_t>(&zw_ld_b1)},
+                          {"sram", ram, ram + ld_off}};
+    const void* const data[] = {g_ram_data, k2_zw_page, reinterpret_cast<const void*>(0x08060000u),
+                                reinterpret_cast<const void*>(0x080A0000u)};
+    out(fmt::format(line, "zwfetch n=%u code at window=%08X bank1=%08X sram=%08X\r\n", unsigned(kLoopN), unsigned(codes[0].alu),
+                    unsigned(codes[1].alu), unsigned(ram)));
+    for (const Code& c : codes)
+        out(fmt::format(line, "zwfetch %s: alu=%u ld_sram=%u ld_window=%u ld_bank1=%u ld_bank2=%u\r\n", c.name,
+                        unsigned(time_loop(c.alu, nullptr)), unsigned(time_loop(c.ld, data[0])), unsigned(time_loop(c.ld, data[1])),
+                        unsigned(time_loop(c.ld, data[2])), unsigned(time_loop(c.ld, data[3]))));
+}
+
+// (g) an SRAM alias in the code region: which 1 MB blocks of 0x00000000..0x1FFFFFFF answer, and whether a marker word in
+// SRAM shows through any 64 KB-aligned base there.
+void alias_scan(std::span<char> line, const auto& out) {
+    std::uint32_t cfsr = 0, first = 0, open = 0, ranges = 0;
+    for (std::uint32_t mb = 0; mb <= 512; ++mb) {
+        const bool ok = mb < 512 && (static_cast<void>(guarded_read(mb << 20, cfsr)), cfsr == 0);
+        if (ok && !open) { first = mb; open = 1; }
+        if (!ok && open) {
+            open = 0;
+            if (++ranges <= 12) out(fmt::format(line, "zwalias answers: %08X..%08X\r\n", unsigned(first << 20), unsigned((mb << 20) - 1)));
+        }
+    }
+    std::uint32_t c0 = 0, c8 = 0;
+    const std::uint32_t v0 = guarded_read(0, c0), v8 = guarded_read(0x08000000u, c8);
+    out(fmt::format(line, "zwalias 0x00000000=%08X (bfsr %02X) 0x08000000=%08X ranges=%u\r\n", unsigned(v0), unsigned(c0 >> 8),
+                    unsigned(v8), unsigned(ranges)));
+    const std::uint32_t off = reinterpret_cast<std::uintptr_t>(&g_mark) - 0x20000000u;
+    std::uint32_t hits = 0;
+    for (std::uint32_t y = 0; y < 0x20000000u; y += 0x10000u) {
+        g_mark = 0x6B2A9C51u ^ y;
+        asm volatile("dsb" ::: "memory");
+        const std::uint32_t v = guarded_read(y + off, cfsr);
+        if (cfsr != 0 || v != (0x6B2A9C51u ^ y)) continue;
+        g_mark = ~(0x6B2A9C51u ^ y);
+        asm volatile("dsb" ::: "memory");
+        if (guarded_read(y + off, cfsr) == ~(0x6B2A9C51u ^ y) && cfsr == 0) {
+            ++hits;
+            out(fmt::format(line, "zwalias SRAM shows at %08X (base %08X)\r\n", unsigned(y + off), unsigned(y)));
+        }
+    }
+    out(fmt::format(line, "zwalias SRAM marker at %08X: %u aliases in 0x00000000..0x1FFFFFFF (64 KB steps)\r\n",
+                    unsigned(0x20000000u + off), unsigned(hits)));
+}
+
 }  // namespace
 
 void run(Emit emit, void* ctx) {
@@ -227,6 +334,8 @@ void run(Emit emit, void* ctx) {
         out(fmt::format(line, "zwtest probe %08X: cpu=%08X bfsr=%02X dma=%08X dma_err=%u\r\n", unsigned(a), unsigned(v),
                         unsigned(cfsr >> 8), unsigned(dv), unsigned(derr)));
     }
+    fetch_split(line, out);
+    alias_scan(line, out);
 }
 
 }  // namespace k2::zwtest
