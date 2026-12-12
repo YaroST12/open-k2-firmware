@@ -20,8 +20,8 @@ void poll();
 
 // The backup domain kept the previous boot's record through this reset (a valid record in DR22..DR37 now). Every boot writes
 // one (init), so this is true after a warm reset or a short VBUS dark and false after a real power loss. Measured 2026-11-11
-// (runs/2026-11-11-iq4-bridge): a 1 s dark kept it (SRAM over a dark: not measured; the old .noinit probe sat in the RAM the
-// bootloader zeroes at every reset). Side-effect free apart from the
+// (runs/2026-11-11-iq4-bridge): a 1 s dark kept it. SRAM is lost over a 0.5 s power cut (2026-12-12, sr=0 of 32 with .noinit
+// above the bootloader's zeroed range; the 2026-11-11 figure came from a probe inside that range). Side-effect free apart from the
 // BPR clock enable; callable before init() (the Rd intent marker asks it before the Rd is decided).
 bool backup_alive();
 

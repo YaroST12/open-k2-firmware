@@ -131,7 +131,7 @@ bootmode::Mode begin(bootmode::Mode keys, bool warm) {
     // the marker but not the backup registers, so that next plain boot stays passive - no Rd for whatever is on the port now
     // (hardware 2026-11-09, build b00178c). Until 1.0.0-524 the voucher was a .noinit SRAM canary, which read 0 after every reset:
     // .noinit then sat in the RAM the bootloader zeroes (below 0x20000660), so every comeback booted plain and stayed dead.
-    // SRAM over a dark is not measured; the backup domain stays the voucher.
+    // SRAM is lost over a power cut of 0.5 s (2026-12-12, sr=0 of 32 with .noinit above that range): the backup domain is the voucher.
     const bool canary = in.kind != IntentKind::None && session::backup_alive();
     if (in.kind != IntentKind::None && !canary)
         K2LOG("[RDI] record %s pin=%u ignored: the backup registers did not survive this boot (a stale record)\n", kind_name(in.kind),

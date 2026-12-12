@@ -82,7 +82,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   Cause: the `.noinit` SRAM canary of 71bd2345 (ROADMAP "Stale Rd marker") never survives a dark on this board. The
   retention probe of 29ba54a0 (`bootinfo` `sr=`) read 0 of 32 words after a 1 s PC-cable dark; the backup registers
   kept the session record (`bp=`). So every comeback judged `/rd.rec` stale. (2026-12-12: the probe and the canary sat in the
-  RAM the bootloader zeroes at every reset, below 0x20000660, so they read 0 after any reset; SRAM over a dark is not measured.) The HID-cable loop hid this, because it
+  RAM the bootloader zeroes at every reset, below 0x20000660, so they read 0 after any reset. Measured with .noinit above that range: SRAM is lost over a 0.5 s power cut, sr=0 of 32, runs/2026-12-12-io/dark.) The HID-cable loop hid this, because it
   powers the K2 through the dark.
   - Fix (7c035f66): the voucher is `session::backup_alive()`, the checksummed session record in DR22..DR37 that every
     boot writes. A short dark keeps it; a real power loss zeroes it. The SRAM canary is gone; `ri=` in `bootinfo` shows

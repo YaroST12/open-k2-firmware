@@ -93,7 +93,7 @@ are not equally removable:
 
 ## Recommendation: (b)
 
-`.noinit` over a dark: not measured (the 2026-11-11 "0 of 32 probe words after 1 s" came from a probe in the bootloader's zeroed RAM, below 0x20000660; fixed 2026-12-12). The
+`.noinit` does not survive a dark: 0 of 32 probe words after a 0.5 s power cut (2026-12-12, `.noinit` above the bootloader's zeroed RAM below 0x20000660; the 2026-11-11 figure came from a probe inside that range). The
 reset paths that keep it are the fault handler (fault.cpp:59) and the reboot chord (main.cpp:126), both plain
 SYSRESETREQ. Assumption, not yet measured: the 32-word probe is the only proof that SRAM survives a warm reset, and a
 bootloader runs before the app (it starts at 0x08003800). Nothing shows the bootloader leaves a 10 KB region alone, so

@@ -19,7 +19,7 @@
 //   * the backup domain (rd_comeback asks session::backup_alive): a cold plain boot trusts the record only when the session
 //     record the last boot wrote in the backup registers survived this reset (boot_mode's canary_ok). A marker left by a run
 //     the K2 did not come back from (a bare unplug and a wait: the backup registers lost power) is stale. A .noinit SRAM
-//     canary did this until 1.0.0-524; it sat in the bootloader's zeroed RAM and read 0 after any reset (SRAM over a dark: not measured);
+//     canary did this until 1.0.0-524; SRAM is lost over a 0.5 s power cut (2026-12-12; the 2026-11-11 figure came from a probe in the bootloader's zeroed RAM);
 //   * the comeback is judged in the first 1.5 s (judge): capabilities seen = vouched; no Rp on any line after kNoRpMs, or no
 //     capabilities after kGiveUpMs = released (Rd, Ra, spoof dropped, the record removed). One boot at most carries a stale one;
 //   * a vouched Reattach is consumed by the boot that served it: the follower rewrites it as the Session that boot now is, as
