@@ -344,3 +344,119 @@ Start the stream recorder first; same setup as `runs/2026-12-12-io/m0-m5.txt`.
 5. **M7 skipped**: setting the flash boost bit needs its register and bit from the reference manual; the tree has no
    public source for it and a wrong bit in the flash controller can stop fetches. Not worth it until A/F numbers say
    wait states still dominate.
+
+## 10. Staging store for in-progress runs
+
+The user asked about a fast "in the works" store: a temporary littlefs in the zero-wait window for in-progress charger-test and
+PD Spec records, moved to the slow store when idle and kept across a reboot. Tags as in section 2: [code] read from the tree,
+[measured] from a run or a host test, [recalled] chip knowledge with no source in the tree.
+
+### What the zero-wait window is
+
+- **Window layout** [code, gate on 1938726b]: 0x08000000-0x0803FFFF (256 KB).
+  - 17,460 B: bootloader, vectors and the meta page.
+  - 234,480 B: the curated hot block (0x08004434-0x0803D824).
+  - 10,204 B: the zero-wait fill.
+  - Another 82,660 B of ranked fill already runs past the window. The window is full only because the fill is told to
+    fill it, but the fill is just 10 KB. Freeing more than that comes out of the hot block.
+- **The window is SRAM-backed** [recalled, as the ROADMAP's parked SRAM item says]. At reset the part copies the first part
+  of flash into SRAM that is not otherwise mapped. EOPB0 splits that SRAM:
+  - Default: 96 KB RAM and a 256 KB window.
+  - Other setting: 224 KB RAM and a 128 KB window.
+  - That SRAM is not addressable as RAM. A store to 0x0800xxxx is a flash write: it needs the program bit and goes through
+    the controller like any program.
+- **A program inside the window does reach the CPU's view at once** [code + measured].
+  - The DFU entry clears the marker at 0x08004010 (inside the window) and reads it back before it resets.
+  - `dfu::enter_sequence` refuses the reset if the readback still shows the signature (`tests/test_flash.cpp`).
+  - Hands-free `--auto-dfu` works on the K2, so the readback saw the programmed word.
+  - An erase inside the window is never done by the firmware (the bootloader and the flasher do it), so whether the copy
+    follows an erase is untested.
+- **Write speed: no gain.** The window is bank-1 flash behind the same controller, so an erase still takes 50-70 ms and a
+  half-word program costs 100-250 us all-in. It is worse than bank 2 in one way:
+  - Every handler's code lives in bank 1, so a bank-1 op keeps the full PRIMASK. C (interrupts during the wait) does not
+    apply.
+  - Whether fetches from the SRAM copy keep going during a bank-1 erase is unknown; nothing relies on it today.
+- **Survival:** written into the window, the data is flash and survives everything. As RAM it does not exist.
+- **EOPB0 trade:**
+  - The 224 KB setting gives 128 KB of RAM and halves the window, so about 120 KB of the hot block (Home paint, PD service)
+    drops to wait states. Those fetches cost up to 3.1x (the `ws_slow` / `ws_fast` canary).
+  - It also needs the option-byte tool the ROADMAP parks (FAP and user bytes preserved, owner present).
+  - The RAM it gains is volatile (next part).
+- **Cost of moving the fill out:** the fill (10 KB) is cold code that hot code calls, ranked statically. It was never
+  measured on a K2 (`make perf-check` with the fill is still open, ROADMAP "Zero-wait window fill"). Its fetches would pay
+  up to 3.1x. Each freed 2 KB sector costs 2 KB of that code.
+
+### Which reboots matter and what survives them
+
+| Reboot | .noinit SRAM | Backup registers | Flash |
+|---|---|---|---|
+| Warm (SYSRESETREQ, watchdog, fault) | survives (the `sr=` probe reads 32 of 32) | survives | survives |
+| Short VBUS dark of a self-powered K2 (handover, planned re-attach, charger reset) | lost: 0 of 32 probe words after a 1 s dark [measured, runs/2026-11-11-iq4-bridge]; a 30 ms dark not measured (the `[BOOT] ... sr=` line would show it) | survived the 1 s dark [measured] | survives |
+| Unplug and wait | lost | lost | survives |
+
+The reboots an in-progress run must ride out are the second row: a self-powered K2 dies with VBUS. RAM staging (`.noinit` or
+the EOPB0 RAM) covers only the warm reset, which flash already covers. Only flash, and for a few bytes the backup registers,
+bridge a dark.
+
+The backup registers are mostly taken:
+- `session_store` holds DR22-DR37 and `boottrace_store` holds DR4-DR10, DR19, DR20 and DR38-DR42.
+- DR1-DR3, DR11-DR18 and DR21 (12 half-words) are unclaimed in the app. Whether the bootloader uses them was not checked.
+- How long they hold without VBUS past 1 s is unknown.
+
+### What the journal costs today
+
+From `tests/test_run_writes.cpp`, run on this branch: a 39-row FH22-shaped run on a counting RAM disk, with the cost model
+35 ms per erase and 0.2 ms per half-word.
+
+| Journal writer | Erases | Half-words | Model cost | Why |
+|---|---|---|---|---|
+| Arm (sections, header, meta) | 3 | 2,020 | 509 ms | at START, link at 5 V |
+| Phase marker `ph.rec` (17, before each above-5 V request) | 1 | 1,445 | 324 ms | a small inline commit each, plus a compaction |
+| Row verdicts (`/jr/<section>` rewrites) | 13 | 11,629 | 2,781 ms | a section over 256 B is copied into a fresh block: one erase per verdict |
+| Finish | 0 | 63 | 13 ms | |
+| **Inside the run** | **17** | **15,157** | **3.6 s** | the Black Box adds 0 erases and 290 half-words |
+
+The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M1 replaces the model with real numbers.
+
+### Options
+
+1. **littlefs in a freed part of the window.** Rejected.
+   - It writes no faster (same cells, same controller).
+   - Its erases must stay fully masked (bank 1).
+   - The minimum is 2 metadata blocks plus data, about 8 KB, which is most of the fill.
+   - littlefs copy-on-write keeps the same one-erase-per-verdict pattern.
+   - Erase coherence of the SRAM copy is untested.
+2. **RAM staging (`.noinit`, or EOPB0 RAM).** Rejected: lost in the dark that matters (0 of 32 words after 1 s).
+3. **A pre-erased, append-only staging ring in bank 2. Recommended.**
+   - **Layout:** two sectors (4 KB) on the existing `ringlog::Ring` code: kind byte, CRC per record, torn records
+     skipped, power-cut tested in `test_ringlog`. Either carve them from the 16-sector debug ring, or use a record kind
+     in the debug ring with a pin that keeps the Black Box maintenance off live records.
+   - **During a run, each verdict appends one record:** run id, section, ordinal and the 18-byte row, about 24 B or 12
+     half-words. That is 2.4 ms on the model, 1.2-3 ms on the device, and no erase.
+   - **Phase markers:** the 17 markers become 8-byte records the same way.
+   - **Fold:** at a unit boundary or the run's end, on a quiet link (the journal pump's rule), fold the records into the
+     `/jr` sections. B's pre-erase makes that fold a program only. The ring sectors are then erased while idle.
+   - **Resume:** replay reads the header and sections as now, then the staging records newer than them for the same run id.
+   - **Run size:** a 64-row Deep run needs about 1.5 KB, under one sector. START requires two blank sectors, and erases them
+     during Baseline at 5 V otherwise.
+   - **Effect on the 39-row run:**
+
+     | | Erases | Half-words | Model cost |
+     |---|---|---|---|
+     | Inside the run, today | 17 | 15,157 | 3.6 s |
+     | Inside the run, with the ring | 3 (the arm's) | about 2,700 | about 0.6 s |
+     | The old row cost, moved to idle after the run | about 5 (one per section) | | |
+
+   - **Cost:**
+     - Code: about 1-2 KB of text (a new record kind, the replay merge and the fold).
+     - RAM: a second `Ring` object is about 60 B for two sectors, so the shared-ring variant is preferred while .bss sits
+       near the stack guard's 128 B step (section 9).
+     - Format: a journal format bump. Old journals still load.
+4. **Add-on: backup registers for the phase marker.** Optional, after a hold-up measurement.
+   - The in-flight row index and phase fit in 2 of the 12 unclaimed half-words and write instantly.
+   - They would replace the 17 `ph.rec` commits.
+   - They survive the 1 s dark measured so far. Longer darks and the bootloader's use of DR1-DR3 are unknown.
+
+Recommendation: option 3 with the shared debug ring, after B (io-common) lands, so the fold uses the pre-erased blocks. PD
+Spec's stepped saves (`PdSpecSession::save_poll`) already save at the end. They only need the ring if a mid-run PD Spec
+resume is wanted.
