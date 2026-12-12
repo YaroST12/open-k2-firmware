@@ -423,11 +423,15 @@ public:
         return true;
     }
     // Freezes the newest records of `ring` (at most pre_max bytes) into a slot as a capture of the previous boot (stored,
-    // not filling). Returns its length, 0 when the ring is empty.
+    // not filling): the slot of an older capture with trigger `t`, else the empty or oldest one. Returns its length, 0 when
+    // the ring is empty.
     template <std::size_t N>
     std::size_t take_previous(Trigger t, const Ring<N>& ring, std::size_t pre_max) {
         if (ring.head() == ring.tail()) return 0;
-        Slot* pick = pick_slot();
+        Slot* pick = nullptr;   // an older capture of the same kind first: reboot after reboot keeps the trigger captures
+        for (auto& s : slots_)
+            if (s.seq && s.trigger == t) pick = &s;
+        if (!pick) pick = pick_slot();
         const auto r = ring.read(ring.cursor_for_last(pre_max < Bytes ? pre_max : Bytes), pick->buf);
         pick->trigger = t;
         pick->seq = ++seq_;
@@ -567,6 +571,11 @@ struct Retained {
         }
         r.kept = std::uint8_t(caps.keep_previous());
         if (ring.valid()) r.tail_bytes = std::uint16_t(caps.take_previous(Trigger::Reboot, ring, pre_max));
+        if (r.tail_bytes) {   // kept = what is still listed besides the new Reboot capture (it may have taken a kept slot)
+            unsigned n = 0;
+            for (std::size_t i = 0; i < Slots; i++) n += caps.slot(i).seq != 0;
+            r.kept = std::uint8_t(n - 1);
+        }
         ring.reset();
         return r;
     }

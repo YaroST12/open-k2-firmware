@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Transition capture store: the failed-step captures of the charger test, kept in the debug ring (k2/core/ringlog.hpp,
-// beside the Black Box captures) instead of on the littlefs volume: newest replaces oldest, and the volume's room never
-// goes to them. Pure logic over a ringlog::Ring, host-tested by tests/test_transcap_store.cpp on a RAM flash that can lose
+// Transition capture store: the failed-step captures of the charger test, kept in the debug ring (k2/core/ringlog.hpp)
+// instead of on the littlefs volume: newest replaces oldest, and the volume's room never goes to them. Pure logic over a ringlog::Ring, host-tested by tests/test_transcap_store.cpp on a RAM flash that can lose
 // power at any program or erase.
 //
-// Records (ring types beside bbstore::kRecCapture = 1):
+// Records (ring types after bbstore::kRecCapture = 1, the old Black Box record):
 //   kRecChunk  u32 seq, u32 off, then a piece of the delta stream (k2/pd/transcap_calc.hpp), as long as the head sector
 //              or a fresh one takes
 //   kRecMeta   u32 total bytes of the stream, then the kMetaBytes info record (run and step, why it froze, the 96-column
@@ -13,7 +12,7 @@
 //   kRecClear  u32 seq: every capture up to it is deleted (the ring is shared, so a clear is a record, not an erase)
 // A capture is listed only when its meta is there and its chunks add up to the total: the ring drops the oldest sector
 // first, so once the first chunk is gone the capture is gone too. A save that finds no room erases the ring's oldest
-// sectors (never one holding this capture's own chunks); the Black Box recounts after it (erased()).
+// sectors (never one holding this capture's own chunks).
 #pragma once
 #include <algorithm>
 #include <array>

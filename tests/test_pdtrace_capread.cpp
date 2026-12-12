@@ -21,6 +21,11 @@ int main() {
     std::signal(SIGALRM, on_alarm);
     alarm(5);
     std::uint8_t out[58];
+    {   // corrupt slot: a zero length byte at the read offset
+        const std::uint8_t data[16] = {0, 1, 2, 3, 4, 5, 6, 7};
+        CHECK(pdtrace::put_capture(pdtrace::Trigger::Contract, data, 0));
+        CHECK(pdtrace::remote(pdtrace::kOpCapRead, 0, out) == pdtrace::kReadHeader);   // no whole record to return
+    }
     pdtrace::retain_boot(false);
     pdtrace::init();
     pdtrace::mark(pdtrace::kMarkCaps, 0, 0);   // zero payload bytes for a mid-record offset to land on

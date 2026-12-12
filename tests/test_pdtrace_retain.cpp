@@ -74,6 +74,39 @@ void test_kept() {
     CHECK_EQ(cleared(nv), true);
 }
 
+// All three slots full: the Reboot capture takes the oldest, and kept counts what is still listed besides it. Reboot after
+// reboot replaces the previous Reboot capture, so repeated reboots never push the trigger captures out.
+void test_full_and_repeated() {
+    static Nv nv;
+    populate(nv);
+    fill(nv, 4, 20000);
+    CHECK_EQ(nv.caps.start(Trigger::Detach, 300, nv.ring, kPre), true);
+    nv.caps.tick(200000);
+    fill(nv, 6, 30000);
+    CHECK_EQ(used(nv), 3u);
+    nv.seal();
+    RetainInfo r = nv.boot(true, kPre);
+    CHECK_EQ(int(r.result), int(Retain::Kept));
+    CHECK_EQ(r.tail_bytes > 0, true);
+    CHECK_EQ(r.kept, 2);                                        // Contract (oldest) gave its slot to the Reboot capture
+    CHECK_EQ(slot_of(nv, Trigger::Contract), -1);
+    for (int boot = 0; boot < 3; boot++) {
+        fill(nv, 5, 40000 + std::uint32_t(boot) * 1000);
+        nv.seal();
+        r = nv.boot(true, kPre);
+        CHECK_EQ(int(r.result), int(Retain::Kept));
+        CHECK_EQ(r.kept, 2);
+        CHECK_EQ(r.tail_bytes > 0, true);
+        CHECK_EQ(slot_of(nv, Trigger::HardReset) >= 0 && slot_of(nv, Trigger::Detach) >= 0, true);
+        CHECK_EQ(used(nv), 3u);
+    }
+    // a reboot with an empty ring adds nothing and counts every kept capture
+    nv.seal();
+    r = nv.boot(true, kPre);
+    CHECK_EQ(r.tail_bytes, 0);
+    CHECK_EQ(r.kept, 3);
+}
+
 void test_cleared_starts() {
     static Nv nv;
     populate(nv);
@@ -167,6 +200,7 @@ void test_device_instance() {
 
 int main() {
     test_kept();
+    test_full_and_repeated();
     test_cleared_starts();
     test_garbage();
     test_torn_parts();

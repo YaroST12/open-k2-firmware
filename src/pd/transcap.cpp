@@ -20,7 +20,7 @@ namespace {
 // The ring is an overlay member: zero until claimed, and zeroed again by release (see mode_ram.hpp).
 K2_MODE_RAM_TRANS Rec g_rec;
 
-constexpr std::uint32_t kQuietMs = 300;          // link quiet before a flash write (as the black box)
+constexpr std::uint32_t kQuietMs = 300;          // link quiet before a flash write
 constexpr std::uint32_t kPersistMaxWaitMs = 2000;  // ... but a kept capture waits no longer than this
 
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
@@ -41,7 +41,7 @@ struct ModuleState {
 constinit ModuleState g_st;
 Tag g_tag;
 
-// In the debug ring beside the Black Box (empty until fs::rings_ready()).
+// In the debug ring (empty until fs::rings_ready()).
 Store& store() {
     static Store s(fs::bb_ring());
     return s;
