@@ -611,6 +611,82 @@ void test_flight_changed_content_aborts() {
     const FlightRun r = fly(d, f, "/p", nu);
     CHECK_EQ(r.last == fs::Err::Ok, 1);
     CHECK_STR(slurp(f, "/p").c_str(), nu.c_str());
+    // abort of a new file closed and waiting for its rename: no flash touched, its .tmp stays until the path's next flight
+    fs::Err e = fs::Err::Again;
+    for (int i = 0; i < 200 && f.flight_phase() != fs::Fs::Flight::Rename; ++i) e = f.flight("/n", sv(nu));
+    CHECK_EQ(e == fs::Err::Again, 1);
+    CHECK_EQ(int(f.flight_phase()), int(fs::Fs::Flight::Rename));
+    d.reset_counters();
+    f.flight_abort();
+    CHECK_EQ(int(d.progs + d.erases), 0);
+    CHECK_EQ(f.exists("/n"), 0);
+    CHECK_EQ(f.exists("/n.tmp"), 1);
+    const FlightRun rn = fly(d, f, "/n", other);
+    CHECK_EQ(rn.last == fs::Err::Ok, 1);
+    CHECK_STR(slurp(f, "/n").c_str(), other.c_str());
+    CHECK_EQ(f.exists("/n.tmp"), 0);
+}
+
+// Other writers between a flight's calls (the main loop's Black Box, /rd.rec, a card file of the same directory): each of their
+// writes lands whole, the flight ends with its own content, and a power cut anywhere leaves every file the old or a new one.
+static fs::Err fly_mixed(fs::Fs& f, const char* path, const std::string& data, int& step) {
+    fs::Err e = fs::Err::Again;
+    for (int guard = 0; guard < 200 && e == fs::Err::Again; ++guard, ++step) {
+        e = f.flight(path, sv(data));
+        if (step % 3 == 0) f.write_file("/rd.rec", sv(pattern(8, step)));
+        else if (step % 3 == 1) f.write_file("/d/q", sv(pattern(300, step)));
+        else f.remove("/d/q");
+    }
+    return e;
+}
+void test_flight_with_other_writes() {
+    const std::string old = pattern(1200, 3), nu = pattern(2600, 4);
+    int total = 0;
+    for (const bool fresh : {false, true}) {
+        RamDisk d(kBlocks);
+        fs::Fs f(d, kBlocks);
+        bool fm;
+        f.mount_or_format(fm);
+        f.mkdir("/d");
+        if (!fresh) f.write_file("/d/p", sv(old));
+        d.reset_counters();
+        int step = 0;
+        CHECK_EQ(fly_mixed(f, "/d/p", nu, step) == fs::Err::Ok, 1);
+        if (!fresh) total = int(d.ops_done());
+        CHECK_STR(slurp(f, "/d/p").c_str(), nu.c_str());
+        CHECK_STR(slurp(f, "/rd.rec").c_str(), pattern(8, ((step - 1) / 3) * 3).c_str());
+        CHECK_EQ(f.exists("/d/p.tmp"), 0);
+        f.unmount();
+        CHECK_EQ(f.mount() == fs::Err::Ok, 1);
+        CHECK_STR(slurp(f, "/d/p").c_str(), nu.c_str());
+    }
+    CHECK_EQ(total > 20, true);
+    for (int cut = 0; cut <= total; ++cut) {
+        RamDisk d(kBlocks);
+        {
+            fs::Fs f(d, kBlocks);
+            bool fm;
+            f.mount_or_format(fm);
+            f.mkdir("/d");
+            f.write_file("/d/p", sv(old));
+            d.cut_after(cut);
+            int step = 0;
+            (void)fly_mixed(f, "/d/p", nu, step);
+        }
+        d.revive();
+        fs::Fs g(d, kBlocks);
+        CHECK_EQ(g.mount() == fs::Err::Ok, 1);
+        const std::string got = slurp(g, "/d/p");
+        CHECK_EQ(got == old || got == nu, true);
+        const std::string rd = slurp(g, "/rd.rec");
+        CHECK_EQ(rd.empty() || rd.size() == 8, true);
+        const std::string q = slurp(g, "/d/q");
+        CHECK_EQ(q.empty() || q.size() == 300, true);
+        CHECK_EQ(g.clean_tmp("/d") == fs::Err::Ok, 1);
+        int step = 0;
+        CHECK_EQ(fly_mixed(g, "/d/p", nu, step) == fs::Err::Ok, 1);
+        CHECK_STR(slurp(g, "/d/p").c_str(), nu.c_str());
+    }
 }
 
 // A power cut at every program and erase of a flight (a reboot between any two calls included): the file is the old one or the new
@@ -701,6 +777,7 @@ int main() {
     test_flight_old_until_rename();
     test_flight_changed_content_aborts();
     test_flight_power_cut_sweep();
+    test_flight_with_other_writes();
     test_flight_fill();
     return test_report("test_fs");
 }

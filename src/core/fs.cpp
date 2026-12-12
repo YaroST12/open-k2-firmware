@@ -506,10 +506,9 @@ void Fs::flight_abort() {
     if (ph == Flight::Idle) return;
     fl_phase_ = Flight::Idle;
     changed();
-    if (ph == Flight::Rename) {   // closed: the whole new file is in the .tmp (its blocks too), one commit takes it away
-        lfs_remove(&lfs_, fl_tmp_);
-        return;
-    }
+    // Never a flash write (a stale write is dropped on a busy link): a new file closed and waiting for its rename keeps its .tmp,
+    // which the next flight of the path opens again (truncated) and the boot's clean_tmp removes.
+    if (ph == Flight::Rename) return;
     // An erred file closes without a write (lfs_file_sync_): its .tmp keeps what the open committed (empty), its blocks are free.
     fl_file_.flags |= LFS_F_ERRED;
     lfs_file_close(&lfs_, &fl_file_);

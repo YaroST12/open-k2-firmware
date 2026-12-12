@@ -103,8 +103,8 @@ public:
     enum class Flight : std::uint8_t { Idle, Data, Close, Rename };
     Err flight(const char* path, std::span<const std::uint8_t> data);
     Err flight(const char* path, std::size_t total, Fill fill, void* ctx);
-    // Drops the file in flight: without touching the flash (the old file stands; a new one's .tmp keeps what its open committed:
-    // nothing), or, a new file closed and waiting for its rename, its .tmp removed (one commit). Unmount, format, grow, compact, the free-block scrub and clean_tmp drop it first.
+    // Drops the file in flight without touching the flash: the old file stands; a new one's .tmp keeps what its open committed
+    // (nothing), or, closed and waiting for its rename, the whole new file until the path's next flight or the boot's clean_tmp. Unmount, format, grow, compact, the free-block scrub and clean_tmp drop it first.
     void flight_abort();
     bool in_flight() const { return fl_phase_ != Flight::Idle; }
     Flight flight_phase() const { return fl_phase_; }

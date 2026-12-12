@@ -446,19 +446,47 @@ void test_the_stepped_save_matches_the_whole_save() {
     CHECK_EQ(c.id.fp, live_card_identity().fp);
     c.group[0].verdict = report_card::GV::Pass;
     CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    std::array<report_card::Card, report_card::kMaxCards + 2> buf;
     std::array<std::uint8_t, report_card::kMaxSpecStore> before{};
     const std::size_t bn = report_card::hw::spec_blob(c.card_no, before);
     CHECK_EQ(bn != 0, true);
-    CHECK_EQ(save(6) == 6, true);   // part way through the section's write
+    CHECK_EQ(save(2) == 2, true);   // part way through the section's write
     CHECK_EQ(report_card::hw::busy(), true);
+    {   // meanwhile another write waits (the charger test's card), reads see the stored card and section
+        report_card::Card x = c, prev;
+        bool had = false;
+        x.group[1].verdict = report_card::GV::Pass;
+        CHECK_EQ(int(report_card::hw::put(x, prev, had)), int(report_card::Err::Busy));
+        CHECK_EQ(report_card::hw::list(buf), 1u);
+        std::array<std::uint8_t, report_card::kMaxSpecStore> now{};
+        CHECK_EQ(report_card::hw::spec_blob(c.card_no, now), bn);
+        CHECK_EQ(std::equal(now.begin(), now.begin() + std::ptrdiff_t(bn), before.begin()), true);
+    }
     save(-1);   // the new START dropped it; this run's save goes through
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));
     CHECK_EQ(s.card_no(), c.card_no);
     const auto ram = ram_blob(s);
     CHECK_EQ(ram.size() > 1000, true);
     CHECK_COND(file_blob(s.card_no()) == ram);
-    std::array<report_card::Card, report_card::kMaxCards + 2> buf;
     CHECK_EQ(report_card::hw::list(buf), 1u);
+    // a save that stops making calls (a busy link) loses its write to the next writer after kStaleMs: the files as they were
+    auto other = ram;   // a different stored outcome: the next run writes its section and run file again
+    other[sc::kBlobHeader] ^= 1;
+    const auto put = [](void* x, std::size_t off, std::span<std::uint8_t> out) {
+        const auto& v = *static_cast<const std::vector<std::uint8_t>*>(x);
+        std::memcpy(out.data(), v.data() + off, out.size());
+    };
+    CHECK_EQ(int(report_card::hw::put_run(c.card_no, other.size(), put, &other)), int(report_card::Err::Ok));
+    CHECK_EQ(save(2) == 2, true);
+    CHECK_EQ(report_card::hw::busy(), true);
+    report_card::Card y = c, prev;
+    bool had = false;
+    CHECK_EQ(int(report_card::hw::put(y, prev, had)), int(report_card::Err::Busy));
+    g_stub.ms += report_card::kStaleMs;
+    CHECK_EQ(report_card::hw::busy(), true);
+    CHECK_EQ(int(report_card::hw::put(y, prev, had)), int(report_card::Err::Ok));   // the stale write dropped, this one in
+    CHECK_EQ(report_card::hw::busy(), false);
+    CHECK_COND(file_blob(c.card_no) == other);
     std::printf("  stepped PD Spec save: at most %d passes, worst pass %.1f ms, %d passes over 50 ms (RAM disk cost model)\n", most, worst, slow);
     CHECK_EQ(slow <= 2, true);   // the metadata compactions only
     report_card::hw::k2_stub_card_stepped = false;

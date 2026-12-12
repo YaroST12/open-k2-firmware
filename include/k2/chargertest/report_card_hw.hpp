@@ -4,6 +4,7 @@
 // (k2/chargertest/report_card_store.hpp). Every call runs from the main loop (never from an ISR) and leases the scratch arena
 // for the store's work area. Saves are refused until open() (the boot moved the cards of an older ring layout over).
 #pragma once
+#include "k2/chargertest/card_lock.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -95,12 +96,11 @@ struct Info {
     bool staged = false;
 };
 Info info();
-// The writer lock of the stepped writes. A write that takes several calls (the PD Spec save's, the charger test's merge) is its
-// owner's until done: every other call, reads included, answers as for a held arena (Busy, empty, false) meanwhile; run_size /
-// run_read / run_seen stay open (committed files only). An owner that makes no call for kStaleMs loses it: the next other call drops
-// the write (abandon: the files stay as they were, the owner's next call starts it again).
-enum class Owner : std::uint8_t { None, Spec, Merge };
-inline constexpr std::uint32_t kStaleMs = 1000;
+// The writer lock of the stepped writes (k2/chargertest/card_lock.hpp). A write that takes several calls (the PD Spec save's, the
+// charger test's merge) is its owner's until done: every other write answers as for a held arena (Busy, Flash) meanwhile; reads go
+// on (they see the committed files). An owner that makes no call for kStaleMs loses it: the next other write drops it (abandon: the
+// files stay as they were, the owner's next call starts it again).
+using report_card::Owner;
 class Scope {   // the calls of `o` until the scope ends: stepped writes, past o's own lock
 public:
     explicit Scope(Owner o);

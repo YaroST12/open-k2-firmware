@@ -2298,6 +2298,39 @@ static void test_listed_epr_list_saved(std::uint32_t sid) {
     CHECK_EQ(alln(*v.s).size(), 1u);
 }
 
+// A stepped tag flush (the sidecar, then the group cap) dropped after any call: the sidecar is the old one or the new one with its
+// provenance, never one written again without it; a cap left over waits for the next tag.
+static void test_stepped_tag_flush_abandoned() {
+    const auto a = lt(65), b = lt(45), c3 = lt(30), d = lt(20);
+    const Prov p1 = pbytes(7);
+    for (int k = 1;; ++k) {
+        Vol v; Store& s = *v.s;
+        rc::Card ca = tcard(5, a, 0x100), cb = tcard(5, b, 0x200), cc = tcard(5, c3, 0x300), cd = tcard(5, d, 0x400), prev;
+        bool had = false;
+        s.put(ca); s.put(cb); s.put(cc); s.flush_tag();
+        CHECK_EQ(int(s.put(cd, prev, had, {}, {}, p1)), 0);
+        s.stepped(true);
+        rc::Err e = rc::Err::Again;
+        int calls = 0;
+        for (; calls < k && e == rc::Err::Again; ++calls) e = s.flush_tag();
+        const bool cut = e == rc::Err::Again;
+        s.abandon();
+        for (int i = 0; i < 400 && s.flush_tag() == rc::Err::Again; ++i) {}
+        s.stepped(false);
+        CHECK_EQ(s.busy(), false);
+        CHECK_EQ(s.tag_pending(), false);
+        v.reboot();
+        const Prov got = prov_of(*v.s, cd.card_no);
+        CHECK_EQ(got == p1, true);
+        CHECK_EQ(alln(*v.s).size() == 3u || alln(*v.s).size() == 4u, true);
+        if (!cut) {
+            CHECK_EQ(alln(*v.s).size(), 3u);
+            std::printf("  stepped tag flush: dropped after each of %d calls\n", k - 1);
+            break;
+        }
+    }
+}
+
 // ---- stepped mode: every write of the PD Spec save and of the charger test's merge over several calls, one flash step each ----
 
 struct Calls {
@@ -2308,7 +2341,10 @@ struct Calls {
         const double c = v.disk.cost_ms();
         worst = std::max(worst, c);
         if (data) worst_data = std::max(worst_data, c);
-        else if (c > 50.0) ++compactions;   // a metadata commit that compacted its pair (one erase + the pair's live data)
+        else if (c > 50.0) {   // a metadata commit that compacted its pair (one erase + the pair's live data)
+            ++compactions;
+            CHECK_EQ(unsigned(v.disk.erases), 1u);
+        }
     }
 };
 
@@ -2415,6 +2451,31 @@ static void test_stepped_merge_calls() {
     rc::Card a = card(0x6000, 2), prev;
     bool had = false;
     CHECK_EQ(int(v.s->stage(a, prev, had, {}, fx)), int(rc::Err::Ok));
+    // A power cut at every program and erase of the stepped merge (any call of any step): after the reboot the whole merge ends it
+    // the same way.
+    const std::vector<std::uint8_t> staged_img = v.disk.image();
+    int cuts = 0;
+    for (int cut = 0;; ++cut) {
+        v.disk.image() = staged_img;
+        v.reboot();
+        v.disk.cut_after(cut);
+        Calls kc;
+        for (int st = 0; st < 40 && v.s->staged() && !v.disk.dead(); ++st) stepped(v, kc, [&] { return v.s->merge_step(); });
+        const bool lost = v.disk.dead();
+        v.disk.revive();
+        v.reboot();
+        CHECK_EQ(int(v.s->merge()), int(rc::Err::Ok));
+        v.reboot();
+        rc::Card g;
+        CHECK_EQ(all(*v.s).size(), size_t(rc::kMaxCards));
+        CHECK_EQ(v.s->find(0x6000, g), 1);
+        CHECK_EQ(v.s->steps(g.card_no, out), fx.size());
+        cuts = cut;
+        if (!lost) break;
+    }
+    std::printf("  stepped merge, full store: %d cut points\n", cuts + 1);
+    v.disk.image() = staged_img;
+    v.reboot();
     Calls k;
     int steps = 0;
     do {
@@ -2527,6 +2588,7 @@ int main() {
     test_stepped_merge_calls();
     test_spec_stepped_power_cut();
     test_spec_stepped_abandon();
+    test_stepped_tag_flush_abandoned();
     test_steps_lifecycle();
     test_steps_capped_at_max();
     test_set_id_fills_only_a_missing_identity();

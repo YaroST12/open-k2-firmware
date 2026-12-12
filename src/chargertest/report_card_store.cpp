@@ -704,7 +704,10 @@ Err Store::tag_cap() {
 void Store::abandon() {
     db_.abandon();
     fs_.flight_abort();
-    tag_side_done_ = false;   // a sidecar written stays; its group cap waits for the next save's tag
+    // The sidecar written (with its provenance) stays: the tag is done but for its group cap, which the next tag's cap takes up.
+    // Pending again it would be written once more without the provenance (prov_on_ is spent).
+    if (tag_side_done_) tag_pending_ = false;
+    tag_side_done_ = false;
 }
 
 int Store::by_no(std::uint16_t no) const {
