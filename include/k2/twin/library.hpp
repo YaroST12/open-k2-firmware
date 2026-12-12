@@ -367,9 +367,7 @@ public:
             // A name still in the auto form of the days Variable / Battery sink PDOs did not count ("Lenovo 15W" for a
             // 65 W laptop) takes the corrected watts; a name the user typed, or an auto name that is still right, stays.
             if (want_w(cur) != legacy_want_w(cur) && name_is_legacy_auto(cur)) merged.name = unique_name_in(auto_name(merged), all, n);
-            std::array<std::uint8_t, kMaxFileBytes> a{}, b{};
-            const std::size_t la = encode(cur, r.seq, a), lb = encode(merged, r.seq, b);
-            if (la == lb && std::memcmp(a.data(), b.data(), la) == 0) { r.unchanged = true; return r; }
+            if (same_file(cur, merged, r.seq)) { r.unchanged = true; return r; }
             r.err = store_in(r.seq, merged);
             return r;
         }
@@ -459,6 +457,14 @@ private:
         if (db_.get(seq, s.file, n, s.work) != packstore::Err::Ok) return false;
         std::uint8_t got = 0;
         return decode({s.file.data(), n}, got, out) == Dec::Ok && got == seq;
+    }
+
+    // a and b make the same file. Out of line: the two images stay off save()'s frame, under which store_in's write runs (the
+    // main loop's deepest static stack path).
+    [[gnu::noinline]] static bool same_file(const Twin& a, const Twin& b, std::uint8_t seq) {
+        std::array<std::uint8_t, kMaxFileBytes> x{}, y{};
+        const std::size_t lx = encode(a, seq, x), ly = encode(b, seq, y);
+        return lx == ly && std::memcmp(x.data(), y.data(), lx) == 0;
     }
 
     Err store_in(std::uint8_t seq, const Twin& t) {
