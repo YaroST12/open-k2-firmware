@@ -109,7 +109,7 @@ class Ring {
 public:
     // `reserve`: blank sectors append() leaves alone unless asked (append(..., true)); the caller's room to carry live
     // records forward before it erases the tail. `slots`: `sectors` entries each (RingN owns them).
-    Ring(Io& io, std::uint32_t base, unsigned sectors, std::uint8_t kind, Slots slots, unsigned reserve = 0)
+    constexpr Ring(Io& io, std::uint32_t base, unsigned sectors, std::uint8_t kind, Slots slots, unsigned reserve = 0)
         : io_(io), base_(base), n_(sectors <= kMaxSectors ? sectors : kMaxSectors), kind_(kind), reserve_(reserve),
           sec_(slots.sec), seq_(slots.seq), fill_(slots.fill) {}
     Ring(const Ring&) = delete;
@@ -208,7 +208,7 @@ template <unsigned N>
 class RingN : private detail::SlotsOf<N>, public Ring {
     static_assert(N >= 1 && N <= kMaxSectors);
 public:
-    RingN(Io& io, std::uint32_t base, std::uint8_t kind, unsigned reserve = 0)
+    constexpr RingN(Io& io, std::uint32_t base, std::uint8_t kind, unsigned reserve = 0)
         : Ring(io, base, N, kind, Slots{this->sec_n.data(), this->seq_n.data(), this->fill_n.data()}, reserve) {}
 };
 

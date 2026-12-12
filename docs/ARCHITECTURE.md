@@ -841,7 +841,9 @@ Packed stores (`/rc`, `/emk`) refuse a save that would leave fewer than `fs::kJo
 | :--- | :--- | :--- | :--- | :--- |
 | debug ring (`transcap_store`) | 12 at 0x080F7800 | Transition captures: `kRecChunk` (2, seq + offset + stream bytes), `kRecMeta` (3, total + the 212 B meta), `kRecClear` (4) | the transition captures, newest 8 indexed | a transition-capture save erases ahead of itself (never the capture's own first sector or the head). Black Box captures (`kRecCapture`, 1) of older firmware: the first boot erases every sector that holds only those (`bbstore::purge_captures`, `[BB] flash captures removed ...`); one in a shared sector stays unread until that sector is erased |
 
-Logs: `[RING] debug ring: live=N blank=N dirty=N` at boot.
+| stage ring (`charger_journal::Staging`, `k2/chargertest/journal_stage.hpp`) | 4 at 0x080FD800, kind 'J' | `R` RunStart (run id), `F` File (a whole /jr file or its removal), `P` Patch (byte runs over the merged file, one record per write), `D` Drained | one charger-test run's journal (an FH22-shaped 39-row run: 3.0 of 8.1 KB on the host) | at idle (stage `jstage`, one step per 200 ms on a quiet link): each staged file's merged bytes to /jr, then Drained, then the sectors erased oldest first. START with a staged last run drains and erases first ("Saving last run"). A stage near full drains inside the run and the rest of the run writes to /jr; sectors of another kind (the debug ring's old top four) are erased at idle |
+
+Logs: `[RING] debug ring: live=N blank=N dirty=N` at boot. Stage: `[STAGE] staged run N: ... merged over /jr` at boot, `[STAGE] drained files=N ms=N`, `[STAGE] erased N`, `[STAGE] run=N records=N bytes=N/8144` at a staged run's finish, `[STAGE] full: ...` when a run outgrows it.
 
 #### Volume budget
 

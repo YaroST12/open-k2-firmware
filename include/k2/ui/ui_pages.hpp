@@ -620,6 +620,13 @@ private:
     // re-attach's marker and Rd gap (one more write), 4 = the source's own claim is awaited before the blink is decided (no flash
     // write, bounded by kClaimWaitMs), 0 = done.
     uint8_t arm_ K2_BSS_INIT(0);
+    // arm_ 1 with prep_: the journal's stage still holds the last run; START drains and erases it first (footer "Saving last run",
+    // at most kPrepMaxSteps steps), then the arm. A drain that failed shows "Last run not saved" until prep_note_until_.
+    static constexpr uint8_t kPrepMaxSteps = 40;
+    static constexpr uint32_t kPrepNoteMs = 4000;
+    bool prep_ K2_BSS_INIT(false);
+    uint8_t prep_steps_ K2_BSS_INIT(0);
+    uint32_t prep_note_until_ K2_BSS_INIT(0);
     // The physical cable limits the run has read: the driver forgets them at every attach (a new session per unit, one per source Hard
     // Reset), the run keeps them (the charger's own SOP' query answered by the real cable is read once, in one unit).
     mutable uint16_t seen_cable_mv_ K2_BSS_INIT(0);

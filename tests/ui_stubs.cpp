@@ -1308,7 +1308,10 @@ static void note_write() {
     if (g_stub.journal_quiet && g_stub.journal_quiet()) g_stub.journal_writes_quiet++;
 }
 // The polled jobs: a stand-in with the same shape as the real one (one write per pump, working() until the last).
-void arm_start() {
+bool stage_clean() { return true; }
+Prep prep_step() { return Prep::Done; }
+bool stage_poll(std::uint32_t) { return false; }
+void arm_start(std::uint32_t) {
     g_stub.journal_arms++;
     g_stub.journal_job = true; g_stub.journal_job_arm = true; g_stub.journal_arm_open = true;
     g_stub.journal_job_left = g_stub.arm_pumps ? g_stub.arm_pumps : -1;   // -1: sized by the plan at the first pump

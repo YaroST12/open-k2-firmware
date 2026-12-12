@@ -162,7 +162,7 @@ Staging::View Staging::view(int file, std::uint32_t off, std::span<std::uint8_t>
         if (fs_.size_of(path, n) != fs::Err::Ok) { v = {}; return; }
         v.exists = true; v.size = n;
         if (off < n && !out.empty()) {
-            const std::size_t want = std::min(out.size(), n - off);
+            const std::size_t want = std::min<std::size_t>(out.size(), n - off);
             std::size_t got = 0;
             if (fs_.read_at(path, off, out.first(want), got) != fs::Err::Ok || got != want) last_err_ = fs::Err::Corrupt;
         }
@@ -201,7 +201,7 @@ fs::Err Staging::read_at(const char* path, std::uint32_t off, std::span<std::uin
     if (f < 0 || mode_ == Mode::Off) return fs_.read_at(path, off, out, n);
     const View v = view(f, off, out);
     if (!v.exists) return fs::Err::NotFound;
-    n = off < v.size ? std::min(out.size(), v.size - off) : 0;
+    n = off < v.size ? std::min<std::size_t>(out.size(), v.size - off) : 0;
     return fs::Err::Ok;
 }
 
@@ -264,7 +264,7 @@ Staging::Diff Staging::stage_diff(int f, std::size_t total, fs::Fs::Fill fill, v
     bool whole = !old.exists || old.size != total;
     std::array<std::uint8_t, ringlog::Ring::kFillChunk> chunk;
     for (std::size_t off = 0; off < total; off += chunk.size()) {
-        const std::size_t c = std::min(chunk.size(), total - off);
+        const std::size_t c = std::min<std::size_t>(chunk.size(), total - off);
         fill(ctx, off, {chunk.data(), c});
         for (std::size_t k = 0; k < c; ++k) {
             const std::size_t pos = off + k;
@@ -314,7 +314,7 @@ bool Staging::same_on_volume(const char* path, const std::uint8_t* img, std::siz
     if (fs_.size_of(path, n) != fs::Err::Ok || n != size) return false;
     std::array<std::uint8_t, 64> b;
     for (std::size_t off = 0; off < size; off += b.size()) {
-        const std::size_t want = std::min(b.size(), size - off);
+        const std::size_t want = std::min<std::size_t>(b.size(), size - off);
         std::size_t got = 0;
         if (fs_.read_at(path, std::uint32_t(off), {b.data(), want}, got) != fs::Err::Ok || got != want) return false;
         if (std::memcmp(b.data(), img + off, want) != 0) return false;
