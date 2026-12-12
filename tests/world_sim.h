@@ -143,7 +143,7 @@ struct PowerModel {                 // the K2's supply (all inferred, see docs/T
     double bpr_hold_ms = 5000;      // the backup registers survive a dark (rail below mcu_bor_mv) up to this long, a longer one clears
                                     // them. Measured: kept over a 1 s dark, lost after a minutes-long unplug; the limit is unmeasured.
                                     // The default keeps them over the Hard Reset's ~0.7 s dark; 0 loses them in any dark.
-    bool sram_kept = false;         // .noinit survives a dark: never on this board (0 of 32 probe words after 1 s), a switch only
+    bool sram_kept = false;         // .noinit survives a dark: not measured on this board (off = the conservative case), a switch only
 };
 struct RebootEvent { double t; enum Kind { HardReset, Unplug, Replug } kind; };
 struct RebootScenario {

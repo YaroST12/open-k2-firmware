@@ -467,8 +467,8 @@ void test_a_cold_boot_trusts_the_record_only_with_a_live_canary() {
 
 // The marker across a simulated power loss, vouched by the backup domain (rd_comeback: session::backup_alive, a valid session
 // record in DR22..DR37): a short dark keeps the registers (the comeback trusts the record), a long dark zeroes them (the record
-// is stale and the boot stays plain). Hardware 2026-11-11: a 1 s dark kept the session record and lost every .noinit SRAM word,
-// which is why the voucher moved off SRAM (runs/2026-11-11-iq4-bridge).
+// is stale and the boot stays plain). Hardware 2026-11-11: a 1 s dark kept the session record (runs/2026-11-11-iq4-bridge); the
+// .noinit SRAM voucher read 0 because it sat in the RAM the bootloader zeroes at every reset (found 2026-12-12).
 void test_the_backup_domain_vouches_across_a_power_loss() {
     using bootmode::Mode;
     Vol v;

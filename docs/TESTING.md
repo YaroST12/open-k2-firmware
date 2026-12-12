@@ -142,8 +142,9 @@ A recording alone cannot replay a sink, because the K2's own messages change wha
     `pinmark::read` / `write` over its own copy;
   - the FUSB302 registers, while its supply held (power-on defaults after);
   - the world itself (clock, charger, VBUS, the log, tagged with the life number).
-- **What does not survive.** SRAM. `.noinit` holds only the 128 B diagnostic probe (`rdcomeback::kProbeWords`), and no
-  SRAM survives a VBUS dark on this board (0 of 32 words after 1 s). Each life after a dark gets a fixed garbage
+- **What does not survive.** SRAM, as modelled (the conservative case). `.noinit` holds the 128 B diagnostic probe
+  (`rdcomeback::kProbeWords`), the battery checkpoint and the Black Box; whether SRAM survives a VBUS dark on this board is
+  not measured: the old probe sat in the bootloader's zeroed RAM (below 0x20000660), so its 0 of 32 words after a 1 s dark (2026-11-11) says nothing. Each life after a dark gets a fixed garbage
   pattern in `.noinit`, so `boot_look().sram_words` reads 0. `PowerModel::sram_kept = true` copies the bytes across
   instead (a switch for what-if runs; no case sets it).
 - **The voucher.** The Rd marker (`/rd.rec`) is only a comeback's when `session::backup_alive()` is true: a valid
@@ -164,7 +165,7 @@ Model parameters. All are inferred; the hardware row says where a number comes f
 | reset to `boot()` | 1 ms | |
 | ADC first readings | 15 ms after the life's first `adc::init` | the first DMA ring |
 | Backup registers across a dark | kept up to `bpr_hold_ms` = 5000 ms (the dark is counted from the brown-out to the next reset), zeros beyond; `hr-session` variants set 0 to lose them | hardware: kept over a 1 s dark, lost after a minutes-long unplug; the actual limit is unmeasured |
-| SRAM (`.noinit`) across a dark | lost (`sram_kept` switch, off) | hardware: 0 of 32 probe words after 1 s (`runs/2026-11-11-iq4-bridge`) |
+| SRAM (`.noinit`) across a dark | lost (`sram_kept` switch, off) | hardware: not measured; the old probe sat in the bootloader's zeroed RAM (below 0x20000660), so its 0 of 32 words after 1 s (`runs/2026-11-11-iq4-bridge`) says nothing |
 | Rd on the charger's line | the chip's PDWN bits (switch closed only while a life runs), the PLUS key on CC2 while held (~5.2 kΩ, CONNECTION_MATRIX), the HID port's Rd (loop variants) | |
 | charger tCCDebounce | 150 ms Rd → VBUS on | |
 | charger tPDDebounce | 15 ms without Rd → detach, VBUS off (counted from vSafe5V) | |

@@ -77,7 +77,8 @@ bool emarker_landing();
 //   host        a USB host powers this boot (the aux rail; only sampled when a record exists)
 //   sram_words  how many of kProbeWords words of a fixed .noinit SRAM pattern survived the reset: kProbeWords on a warm
 //               reset, about 0 after a dark long enough for SRAM to decay (and after a flash: the DFU entry zeroes SRAM).
-//               Kept as a measurement: SRAM did not survive a 1 s dark (2026-11-11), so it cannot be the voucher.
+//               Kept as a measurement. SRAM over a dark is not measured yet: until 2026-12-12 the probe sat in the RAM the
+//               bootloader zeroes at every reset, so its 0 after a 1 s dark (2026-11-11) says nothing.
 inline constexpr std::uint8_t kProbeWords = 32;
 struct BootLook {
     bool looked = false;
