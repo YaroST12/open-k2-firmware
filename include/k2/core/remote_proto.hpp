@@ -1834,6 +1834,9 @@ using LeaseInfo = k2::lease::Info;
 // also accepts compact bulk chunk headers instead of 64-byte HID frames. Without the option, or when the port is not
 // open, the stream uses HID reports.
 constexpr uint8_t kShotOptCdc = 1, kShotOptCdcPacked = 2;
+// The one payload byte of a refused Screenshot (Busy): a bare Busy is a second capture in flight (worth a retry); this one
+// is a PD timing run on the wire (charger test, PD Spec, PD Stress...), which a 2.4 s capture would stall. Append-only.
+constexpr uint8_t kShotRefusedTiming = 1;
 constexpr uint8_t kShotViaHid = 0, kShotViaCdc = 1, kShotViaCdcBulk = 2;
 constexpr uint8_t kShotBulkMagic[3] = {0xA6, 0x4B, 0x8A};
 constexpr size_t kShotBulkHeader = 8;
@@ -2093,6 +2096,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.qrtest_stop() } -> std::same_as<bool>;               // pop the test page when it is showing
     { b.blackbox(u8, std::uint32_t{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // op, arg, out; returns the payload size
     { b.timing_busy() } -> std::same_as<bool>;   // a PD timing run owns the link: store_read commands answer Busy
+    { b.shot_busy() } -> std::same_as<bool>;     // a PD timing run is on the wire now: Screenshot answers Busy + kShotRefusedTiming
     { b.ports_busy() } -> std::same_as<bool>;   // a charger test or an FC release owns the link (Ui::ports_busy)
     { b.emlib(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // whole request payload (checked), out; returns the payload size
     { b.cards(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape as emlib
@@ -2339,6 +2343,7 @@ template <Backend B>
         return reply_bad_arg(f);
     }
     case Cmd::Screenshot: {
+        if (backend.shot_busy()) return reply_byte(f, Status::Busy, kShotRefusedTiming);   // refused, never queued
         if constexpr (requires { backend.screenshot_opts(uint8_t{}); }) backend.screenshot_opts(p.empty() ? uint8_t{0} : p[0]);
         const Status st = backend.screenshot();
         if (st != Status::Ok) return reply_status(f, st);

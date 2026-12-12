@@ -23,6 +23,7 @@ var K2Proto = (function () {
     "handback", "rescan", "survey", "bbpersist", "reportcard", "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave"];
   var STATUS_NAMES = ["ok", "unknown command", "bad length", "bad argument", "busy", "needs confirmation"];
   var SHOT_FLAG_LAST = 0x01, SHOT_FLAG_ABORT = 0x80, SHOT_FORMAT_RLE565 = 1;
+  var SHOT_REFUSED_TIMING = 1;   // the one byte of a refused SCREENSHOT (Busy): a PD timing run is on the wire (firmware kShotRefusedTiming)
   var BUTTONS = { back: 0, minus: 1, ok: 2, plus: 3 };
   // fc-scan raises the output above 5 V: the firmware refuses it (NEED_CONFIRM) unless action() is given confirm = true.
   var ACTIONS = { "pd-rescan": 1, "emarker": 2, "energy-reset": 3, "fc-scan": 4, "fc-reset": 5, "identify": 6,
@@ -151,6 +152,8 @@ var K2Proto = (function () {
     this.name = "RemoteError"; this.status = status; this.cmd = cmd; this.payload = payload || new Uint8Array(0);
     this.message = "command " + cmd + " failed: " + (STATUS_NAMES[status] || status);
     if (cmd === CMD.CHARGER_TEST && status === STATUS.BUSY) this.message += " (RAM results changed; retry results)";
+    if (cmd === CMD.SCREENSHOT && status === STATUS.BUSY && this.payload.length && this.payload[0] === SHOT_REFUSED_TIMING)
+      this.message = "Screenshot refused: a PD timing run is on the wire. Take it after the run.";
     if ((cmd === 0x41 || cmd === 0x42 || cmd === 0x44 || cmd === 0x48) && this.payload.length && this.payload[0] > 0 && this.payload[0] < PD_ERRS.length) {
       if (this.payload[0] !== 6) this.message += " (" + PD_ERRS[this.payload[0]] + ")";   // 6 = busy: the status name says it, the reason follows
       else if (cmd === 0x41 && this.payload.length > 1 && this.payload[1] > 0 && this.payload[1] < BUSY_WHYS.length) this.message += " (" + BUSY_WHYS[this.payload[1]] + ")";
@@ -1049,7 +1052,7 @@ var K2Proto = (function () {
     var info = null, per = 0, strips = [], buf = {}, got = 0;
     return function (rsp) {
       if (rsp.cmd === cmd) {
-        if (rsp.status !== STATUS.OK) throw new RemoteError(rsp.status, cmd);
+        if (rsp.status !== STATUS.OK) throw new RemoteError(rsp.status, cmd, rsp.payload);   // the payload: a refusal reason
         info = decodeScreenInfo(rsp.payload);
         per = info.width * info.strip_rows;
         return { more: true };
@@ -1198,7 +1201,9 @@ var K2Proto = (function () {
       for (;;) {
         try { return await self._once(cmd, payload, o); }
         catch (e) {
-          var again = e instanceof RemoteError && e.status === STATUS.BUSY && o.busyMs && Date.now() - t0 < o.busyMs;
+          // a screenshot refused for a timing run is a refusal, not a moment's wait: not retried
+          var again = e instanceof RemoteError && e.status === STATUS.BUSY && o.busyMs && Date.now() - t0 < o.busyMs &&
+                      !(cmd === CMD.SCREENSHOT && e.payload.length && e.payload[0] === SHOT_REFUSED_TIMING);
           if (!again) throw e;
           await sleep(self.busyPollMs);
         }
@@ -3965,7 +3970,12 @@ var K2Proto = (function () {
     };
     t.screenshot = async function () {
       if (!f) throw new Error("fetch is not available");
-      return decodeBmp565(await check(await f(base + "/api/screenshot.bmp")).arrayBuffer());
+      var res = await f(base + "/api/screenshot.bmp");
+      if (!res.ok) {   // the device's reason (a timing run, not built in), not only the status
+        var why = ""; try { why = (await res.json()).error || ""; } catch (e) { /* no JSON body */ }
+        throw new Error("HTTP " + res.status + (why ? ": " + why : ""));
+      }
+      return decodeBmp565(await res.arrayBuffer());
     };
     return t;
   }
@@ -4169,7 +4179,7 @@ var K2Proto = (function () {
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,
-    FC_SAFE_MV: FC_SAFE_MV, rle565Decode: rle565Decode, decodeScreenInfo: decodeScreenInfo,
+    FC_SAFE_MV: FC_SAFE_MV, rle565Decode: rle565Decode, decodeScreenInfo: decodeScreenInfo, SHOT_REFUSED_TIMING: SHOT_REFUSED_TIMING,
     rgb565ToRgba: rgb565ToRgba, httpTransport: httpTransport, decodeBmp565: decodeBmp565, Link: Link, K2Remote: K2Remote,
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,

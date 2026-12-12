@@ -1119,6 +1119,21 @@ test("screenshot: abort frame raises busy", async () => {
     (e) => e instanceof P.RemoteError && e.status === P.STATUS.BUSY);
 });
 
+test("screenshot: a timing-run refusal is not retried and names the reason", async () => {
+  const { link, sent } = rig((f) => [rsp(10, f[3], P.STATUS.BUSY, [P.SHOT_REFUSED_TIMING])], { screenshotBusyMs: 200 });
+  await assert.rejects(new P.K2Remote(link).screenshot(),
+    (e) => e instanceof P.RemoteError && e.status === P.STATUS.BUSY && /timing run/.test(e.message));
+  assert.equal(sent.length, 1);
+});
+
+test("screenshot: a bare Busy (a capture in flight) is still retried", async () => {
+  const screen = new Array(240 * 240).fill(0);
+  const { link, sent } = rig((f, n) => (n === 1 ? [rsp(10, f[3], P.STATUS.BUSY)] : screenFrames(f[3], screen, { noise: false })),
+    { screenshotBusyMs: 1000 });
+  await new P.K2Remote(link).screenshot();
+  assert.equal(sent.length, 2);
+});
+
 test("screenshot: a stalled stream times out", async () => {
   const screen = new Array(240 * 240).fill(0);
   const { link } = rig((f) => screenFrames(f[3], screen).slice(0, 5), { streamTimeoutMs: 30 });
@@ -1987,6 +2002,11 @@ test("http: a 403 from the device rejects the call with the HTTP status", async 
 test("http: a network failure rejects the call", async () => {
   const { link } = httpRig(() => { throw new Error("offline"); });
   await assert.rejects(() => link.call(P.CMD.PING), /offline/);
+});
+
+test("http: a refused screenshot names the device's reason", async () => {
+  const { t } = httpRig(() => jsonRes({ error: "busy: a PD timing run is on the wire; screenshot after it" }, 503));
+  await assert.rejects(() => t.screenshot(), /HTTP 503: busy: a PD timing run/);
 });
 
 test("http: screenshot decodes the BMP (RGB565 top-down) into rgba", async () => {

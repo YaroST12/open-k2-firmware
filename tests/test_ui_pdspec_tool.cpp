@@ -161,14 +161,17 @@ void test_start_follow_stop() {
     run(ui, 200);
     CHECK_EQ(ui.pd_spec().active(), true);
     CHECK_EQ(p.stage() == Stage::Running || p.stage() == Stage::Waiting, true);
+    CHECK_EQ(ui.pd_timing_live(), true);           // the wait and the run refuse a screenshot
     run(ui, 4000);
     CHECK_EQ(int(p.stage()), int(Stage::Running));
+    CHECK_EQ(ui.pd_timing_live(), true);
     CHECK_STR(back_label(ui).c_str(), "Stop");
     press(ui, Button::Back);                        // stops the run; the page stays and shows its end
     for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
     run(ui, 200);
     CHECK_EQ(ui.pd_spec().active(), false);
     CHECK_EQ(int(p.stage()), int(Stage::Results));
+    CHECK_EQ(ui.pd_timing_live(), false);          // Results: screenshots allowed
     CHECK_EQ(p.tally(0) + p.tally(1) + p.tally(2) > 0, true);
     CHECK_STR(ok_label(ui).c_str(), "View");
     CHECK_STR(ui.labels().b[int(Button::Ok)].lng, "Share");   // held OK reads Share (kit held_label)
@@ -793,6 +796,8 @@ void test_list_warning_stage() {
     CHECK_EQ(int(p.stage()), int(Stage::Warning));
     CHECK_EQ(ui.pd_spec().list_held(), true);
     CHECK_EQ(ui.pd_spec().running(), false);
+    CHECK_EQ(ui.pd_timing_busy(), true);                  // store reads wait for the held run ...
+    CHECK_EQ(ui.pd_timing_live(), false);                 // ... a screenshot of the warning is allowed
     CHECK_STR(ok_label(ui).c_str(), "Start");
     CHECK_STR(foot(ui).c_str(), "");                    // the hint is a line of the band, not a pill
     run(ui, 3000);

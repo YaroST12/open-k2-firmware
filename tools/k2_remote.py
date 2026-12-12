@@ -455,6 +455,9 @@ class RemoteError(RuntimeError):
             text += " (a trigger, scan or test owns D+/D-)"
         elif cmd == CMD_LAB and status == STATUS_BUSY and payload and payload[0] == SNIFF_REFUSED_SVOOC:
             text += " (the SuperVOOC trigger drives D-: `fc svooc-stop` or wait for it to end)"
+        if cmd == CMD_SCREENSHOT and status == STATUS_BUSY and payload and payload[0] == SHOT_REFUSED_TIMING:
+            text = (f"command {cmd} failed: refused: a PD timing run is on the wire (charger test, PD Spec, PD Stress, twin, "
+                    "loop probe): screenshot after the run, read `state` meanwhile")
         if cmd == CMD_QRTEST and status == STATUS_BAD_ARG and payload:
             text += f" ({payload.decode('ascii', errors='replace')})"   # the show op's reason (range / box fit)
         super().__init__(text)
@@ -4066,6 +4069,7 @@ def rle565_decode(data, expected):
 
 
 SHOT_OPT_CDC = 1                # request option: stream over the CDC bulk pipe (firmware kShotOptCdc)
+SHOT_REFUSED_TIMING = 1         # the one byte of a refused screenshot (Busy): a PD timing run is on the wire (kShotRefusedTiming)
 SHOT_OPT_CDC_PACKED = 2         # also ask for compact CDC bulk chunks (firmware kShotOptCdcPacked)
 SHOT_VIA_HID, SHOT_VIA_CDC, SHOT_VIA_CDC_BULK = 0, 1, 2
 SHOT_BULK_MAGIC = b"\xa6\x4b\x8a"

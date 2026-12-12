@@ -292,6 +292,11 @@ static void test_static_routes() {
     CHECK_EQ(off.r.status, 503);
     CHECK_EQ(off.r.body == Body::Bmp, 0);
     f.shot_enabled = true;
+    f.shot_busy_value = true;   // a PD timing run: 503 with the reason, nothing rendered
+    const auto busy = run(f, "GET /api/screenshot.bmp HTTP/1.1\r\n\r\n");
+    CHECK_EQ(busy.r.status, 503);
+    CHECK_EQ(busy.r.body == Body::Bmp, 0);
+    f.shot_busy_value = false;
     CHECK_EQ(run(f, "GET /nope HTTP/1.1\r\n\r\n").r.status, 404);
     CHECK_EQ(run(f, "garbage").r.status, 400);
     CHECK_EQ(run(f, "DELETE /api/state HTTP/1.1\r\n\r\n").r.status, 405);

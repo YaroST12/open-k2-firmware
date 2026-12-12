@@ -495,6 +495,8 @@ struct Fake {
     bool ports_busy() { return ports_busy_value; }
     bool timing_busy_value = false;   // a PD timing run owns the link: store reads answer Busy
     bool timing_busy() { return timing_busy_value; }
+    bool shot_busy_value = false;     // a PD timing run is on the wire: Screenshot answers Busy + kShotRefusedTiming
+    bool shot_busy() { return shot_busy_value; }
     std::vector<uint8_t> em_req;
     size_t emlib(std::span<const uint8_t> req, std::span<uint8_t> out) {
         calls++; em_req.assign(req.begin(), req.end());

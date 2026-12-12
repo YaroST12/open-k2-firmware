@@ -944,6 +944,19 @@ class Screenshot(unittest.TestCase):
         self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
         self.assertGreater(res["rle_bytes"], 0)
 
+    def test_timing_run_refusal(self):
+        frames = [rsp(kr.CMD_SCREENSHOT, 1, kr.STATUS_BUSY, bytes([kr.SHOT_REFUSED_TIMING]))]
+
+        class T:
+            def __init__(self): self.q = list(frames)
+            def write(self, d): pass
+            def read(self, ms): return self.q.pop(0) if self.q else b""
+        args = kr.build_parser().parse_args(["screenshot", "/dev/null"])
+        with self.assertRaises(kr.RemoteError) as cm:
+            kr.cmd_screenshot(kr.RemoteLink(T(), 1.0), args)
+        self.assertIn("PD timing run", str(cm.exception))
+        self.assertEqual(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_SCREENSHOT).args[0], f"command {kr.CMD_SCREENSHOT} failed: busy")
+
     def test_abort_frame_raises(self):
         frames = [rsp(kr.CMD_SCREENSHOT, 1, 0, bytes([240, 0, 240, 0, 16, 15, 1])),
                   rsp(kr.CMD_SCREEN_DATA, 1, 0, bytes([3, 0x80]))]
