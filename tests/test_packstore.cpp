@@ -525,20 +525,20 @@ void test_stepped_matches_sync() {
         (void)what;
     };
     for (std::uint16_t k = 1; k <= 30; ++k)
-        both("fill", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(k, rec(k, 0, 98), w); });
-    both("replace", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(3, rec(3, 1, 98), w); });
-    both("move", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(2, rec(2, 1, 600), w); });
-    both("move back", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(2, rec(2, 2, 1100), w); });
-    both("remove", [](ps::Store& s, std::span<std::uint8_t> w) { return s.remove_step(4, w); });
-    both("remove none", [](ps::Store& s, std::span<std::uint8_t> w) { return s.remove_step(4, w); });
-    both("insert", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(77, rec(77, 0, 1000), w); });
+        both("fill", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put(k, rec(k, 0, 98), w); });
+    both("replace", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(3, rec(3, 1, 98), w); });
+    both("move", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(2, rec(2, 1, 600), w); });
+    both("move back", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(2, rec(2, 2, 1100), w); });
+    both("remove", [](ps::Store& s, std::span<std::uint8_t> w) { return s.remove(4, w); });
+    both("remove none", [](ps::Store& s, std::span<std::uint8_t> w) { return s.remove(4, w); });
+    both("insert", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(77, rec(77, 0, 1000), w); });
     for (std::uint16_t k = 1; k <= 30; ++k)
-        both("empty", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.remove_step(k, w); });
+        both("empty", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.remove(k, w); });
     for (std::uint16_t k = 1; k <= ps::kMaxFiles; ++k)
-        both("one a file", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(std::uint16_t(100 + k), rec(k, 0, 1000), w); });
+        both("one a file", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put(std::uint16_t(100 + k), rec(k, 0, 1000), w); });
     for (std::uint16_t k = 1; k <= ps::kMaxFiles; ++k)
-        both("shrink", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(std::uint16_t(100 + k), rec(k, 1, 400), w); });
-    both("merge on full", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(500, rec(500, 0, 1000), w); });
+        both("shrink", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put(std::uint16_t(100 + k), rec(k, 1, 400), w); });
+    both("merge on full", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(500, rec(500, 0, 1000), w); });
     std::printf("  stepped saves: worst data call %.1f ms, worst call %.1f ms (a metadata compaction: %d of %d calls), most calls a save %d\n",
                 worst_data, worst, compactions, calls, most);
     CHECK_EQ(worst_data <= 40.0, true);   // one erase (35 ms) or one 256 B window (25.6 ms)
@@ -552,14 +552,14 @@ void test_stepped_dropped_flight() {
     fill(s, v.work);
     const auto before = dump(s, v.work);
     s.stepped(true);
-    for (int i = 0; i < 4; ++i) CHECK_EQ(int(s.put_step(2, rec(2, 1, 600), v.work)), int(ps::Err::Again));
+    for (int i = 0; i < 4; ++i) CHECK_EQ(int(s.put(2, rec(2, 1, 600), v.work)), int(ps::Err::Again));
     s.abandon();
     CHECK_EQ(s.busy(), false);
     CHECK_EQ(v.f.in_flight(), false);
     CHECK_EQ(dump(s, v.work) == before, true);
-    for (int i = 0; i < 4; ++i) CHECK_EQ(int(s.put_step(2, rec(2, 1, 600), v.work)), int(ps::Err::Again));
+    for (int i = 0; i < 4; ++i) CHECK_EQ(int(s.put(2, rec(2, 1, 600), v.work)), int(ps::Err::Again));
     v.f.flight_abort();
-    const Steps r = drive(v, s, [](ps::Store& st, std::span<std::uint8_t> w) { return st.put_step(2, rec(2, 1, 600), w); });
+    const Steps r = drive(v, s, [](ps::Store& st, std::span<std::uint8_t> w) { return st.put(2, rec(2, 1, 600), w); });
     CHECK_EQ(int(r.last), int(ps::Err::Ok));
     auto want = before;
     want[2] = rec(2, 1, 600);
@@ -576,18 +576,49 @@ void test_stepped_power_cuts() {
             s.stepped(false);
         };
     };
-    cut_sweep("stepped insert", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(77, rec(77, 1, 98), w); }), 77,
+    cut_sweep("stepped insert", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(77, rec(77, 1, 98), w); }), 77,
               rec(77, 1, 98), false);
-    cut_sweep("stepped replace", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(3, rec(3, 1, 98), w); }), 3,
+    cut_sweep("stepped replace", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(3, rec(3, 1, 98), w); }), 3,
               rec(3, 1, 98), false);
-    cut_sweep("stepped move", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(2, rec(2, 1, 600), w); }), 2,
+    cut_sweep("stepped move", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(2, rec(2, 1, 600), w); }), 2,
               rec(2, 1, 600), false);
-    cut_sweep("stepped remove", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.remove_step(4, w); }), 4, {}, true);
+    cut_sweep("stepped remove", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.remove(4, w); }), 4, {}, true);
     cut_sweep("stepped merge on full", fragmented,
-              stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(500, rec(500, 0, 1000), w); }), 500, rec(500, 0, 1000), false);
+              stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(500, rec(500, 0, 1000), w); }), 500, rec(500, 0, 1000), false);
+}
+
+// A boot settle whose drop fails leaves the store unsettled: the next put drops the copy a move left.
+void test_failed_settle_settles_later() {
+    for (int c = 0; c < 400; ++c) {
+        Vol v;
+        {
+            ps::Store s(v.f, "/db", "db");
+            fill(s, v.work);
+            v.disk.cut_after(c);
+            s.put(2, rec(2, 1, 600), v.work);   // a move cut between its two writes
+            v.disk.revive();
+        }
+        v.remount();
+        ps::Store s2(v.f, "/db", "db");
+        unsigned dups = 0;
+        dump(s2, v.work, &dups);
+        if (dups == 0) continue;
+        v.disk.cut_after(0);
+        CHECK_COND(s2.settle(v.work).err != ps::Err::Ok);
+        v.disk.revive();
+        v.remount();
+        CHECK_EQ(int(s2.put(999, rec(999, 0, 50), v.work)), int(ps::Err::Ok));
+        dups = 0;
+        const auto m = dump(s2, v.work, &dups);
+        CHECK_EQ(dups, 0u);
+        CHECK_COND(m.count(2) && m.at(2) == rec(2, 1, 600));
+        return;
+    }
+    CHECK_COND(false);   // no cut left two copies
 }
 
 int main() {
+    test_failed_settle_settles_later();
     test_one_block_holds_a_block_sized_file();
     test_round_trip_replace_remove();
     test_packs_many_records();
