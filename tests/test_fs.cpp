@@ -2,7 +2,10 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Host tests for k2::fs (littlefs over a NOR-semantics RAM disk): mount/format, whole-file round trips,
 // atomic replace, append, listing, tmp cleanup, and a power-cut sweep over every program/erase of a write.
+#include <algorithm>
 #include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -499,6 +502,182 @@ void test_scrub_free_blocks() {
 
 }  // namespace
 
+// ---- the file in flight: one file written over several calls (main-loop passes), each touching the flash at most once ----------
+
+std::string pattern(std::size_t n, unsigned seed) {
+    std::string s(n, 0);
+    for (std::size_t i = 0; i < n; ++i) s[i] = char((i * 131u + seed * 7u + (i >> 5)) & 0xFF);
+    return s;
+}
+
+struct FlightRun {
+    int passes = 0, data_passes = 0, ops = 0;
+    double worst = 0, worst_data = 0;   // the RAM disk cost model of one call (tests/ramdisk.hpp)
+    fs::Err last = fs::Err::Ok;
+};
+
+// Calls flight() until it stops answering Again; between calls the caller reads another file (the shared cache must not suffer).
+FlightRun fly(RamDisk& d, fs::Fs& f, const char* path, const std::string& data, const char* other = nullptr) {
+    FlightRun r;
+    for (int guard = 0; guard < 200; ++guard) {
+        d.reset_counters();
+        const bool writing = f.flight_phase() == fs::Fs::Flight::Data;
+        r.last = f.flight(path, sv(data));
+        ++r.passes;
+        r.worst = std::max(r.worst, d.cost_ms());
+        r.ops += d.ops_done();
+        if (std::getenv("FLIGHT_TRACE")) std::printf("    call %d phase %d: %.1f ms (%d erases)\n", r.passes, int(writing), d.cost_ms(), int(d.erases));
+        if (writing) { ++r.data_passes; r.worst_data = std::max(r.worst_data, d.cost_ms()); }
+        if (other) (void)slurp(f, other);
+        if (r.last != fs::Err::Again) break;
+    }
+    return r;
+}
+
+void test_flight_round_trip() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    bool fm;
+    f.mount_or_format(fm);
+    f.mkdir("/rc");
+    f.write_file("/rc/other", sv(std::string(600, 'x')));
+    double worst_commit = 0;
+    for (const std::size_t n : {std::size_t(100), std::size_t(256), std::size_t(257), std::size_t(1280), std::size_t(2048), std::size_t(3072)}) {
+        const std::string old = pattern(n / 2 + 1, 1), nu = pattern(n, 2);
+        f.remove("/rc/p");
+        const FlightRun fresh = fly(d, f, "/rc/p", old, "/rc/other");   // a new file: through its .tmp
+        CHECK_EQ(fresh.last == fs::Err::Ok, 1);
+        CHECK_STR(slurp(f, "/rc/p").c_str(), old.c_str());
+        CHECK_EQ(fresh.worst_data <= 40.0, true);
+        worst_commit = std::max(worst_commit, fresh.worst);
+        const FlightRun r = fly(d, f, "/rc/p", nu, "/rc/other");
+        CHECK_EQ(r.last == fs::Err::Ok, 1);
+        CHECK_STR(slurp(f, "/rc/p").c_str(), nu.c_str());
+        CHECK_STR(slurp(f, "/rc/other").c_str(), std::string(600, 'x').c_str());
+        CHECK_EQ(f.in_flight(), 0);
+        CHECK_EQ(f.exists("/rc/p.tmp"), 0);
+        CHECK_EQ(r.worst_data <= 40.0, true);   // one erase (35 ms) or one 256 B cache window (25.6 ms), never both
+        worst_commit = std::max(worst_commit, r.worst);
+        std::printf("  flight %4zu B: %2d calls, worst data call %.1f ms, worst call %.1f ms\n", n, r.passes, r.worst_data, r.worst);
+    }
+    CHECK_EQ(worst_commit <= 50.0, true);
+}
+
+// The old file reads whole until the rename: a reader between two calls never sees part of the new one.
+void test_flight_old_until_rename() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    bool fm;
+    f.mount_or_format(fm);
+    const std::string old = pattern(1500, 3), nu = pattern(2500, 4);
+    f.write_file("/run", sv(old));
+    for (int i = 0; i < 200; ++i) {
+        const fs::Err e = f.flight("/run", sv(nu));
+        if (e != fs::Err::Again) { CHECK_EQ(e == fs::Err::Ok, 1); break; }
+        CHECK_STR(slurp(f, "/run").c_str(), old.c_str());
+    }
+    CHECK_STR(slurp(f, "/run").c_str(), nu.c_str());
+}
+
+// Another content for the file in flight (the caller rebuilt it differently): refused, the flight dropped, the old file whole.
+void test_flight_changed_content_aborts() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    bool fm;
+    f.mount_or_format(fm);
+    const std::string old = pattern(900, 5), nu = pattern(2000, 6);
+    std::string other = nu;
+    other[1999] = char(other[1999] ^ 1);
+    f.write_file("/p", sv(old));
+    const std::uint32_t used0 = f.used_blocks();
+    for (int i = 0; i < 4; ++i) CHECK_EQ(f.flight("/p", sv(nu)) == fs::Err::Again, 1);
+    CHECK_EQ(f.flight("/p", sv(other)) == fs::Err::Invalid, 1);
+    CHECK_EQ(f.in_flight(), 0);
+    CHECK_STR(slurp(f, "/p").c_str(), old.c_str());
+    CHECK_EQ(f.used_blocks(), used0);   // the dropped file's blocks are free again
+    // another path while one is in flight: refused, the first one carries on
+    CHECK_EQ(f.flight("/p", sv(nu)) == fs::Err::Again, 1);
+    CHECK_EQ(f.flight("/q", sv(nu)) == fs::Err::Invalid, 1);
+    CHECK_EQ(f.in_flight(), 0);
+    // abort mid-file: no flash touched, the old file whole, the volume consistent after a remount
+    for (int i = 0; i < 5; ++i) CHECK_EQ(f.flight("/p", sv(nu)) == fs::Err::Again, 1);
+    d.reset_counters();
+    f.flight_abort();
+    CHECK_EQ(int(d.progs + d.erases), 0);
+    CHECK_EQ(f.in_flight(), 0);
+    f.unmount();
+    CHECK_EQ(f.mount() == fs::Err::Ok, 1);
+    CHECK_STR(slurp(f, "/p").c_str(), old.c_str());
+    const FlightRun r = fly(d, f, "/p", nu);
+    CHECK_EQ(r.last == fs::Err::Ok, 1);
+    CHECK_STR(slurp(f, "/p").c_str(), nu.c_str());
+}
+
+// A power cut at every program and erase of a flight (a reboot between any two calls included): the file is the old one or the new
+// one, the volume mounts, and no .tmp shows in a listing.
+void test_flight_power_cut_sweep() {
+    const std::string old = pattern(1200, 7), nu = pattern(2600, 8);
+    int total = 0;
+    {
+        RamDisk d(kBlocks);
+        fs::Fs f(d, kBlocks);
+        bool fm;
+        f.mount_or_format(fm);
+        f.write_file("/p", sv(old));
+        const FlightRun r = fly(d, f, "/p", nu);
+        CHECK_EQ(r.last == fs::Err::Ok, 1);
+        total = r.ops;
+    }
+    CHECK_EQ(total > 10, true);
+    int olds = 0, news = 0;
+    for (int cut = 0; cut <= total; ++cut) {
+        RamDisk d(kBlocks);
+        {
+            fs::Fs f(d, kBlocks);
+            bool fm;
+            f.mount_or_format(fm);
+            f.write_file("/p", sv(old));
+            d.cut_after(cut);
+            (void)fly(d, f, "/p", nu);
+        }
+        d.revive();
+        fs::Fs g(d, kBlocks);
+        CHECK_EQ(g.mount() == fs::Err::Ok, 1);
+        const std::string got = slurp(g, "/p");
+        const bool ok = got == old || got == nu;
+        CHECK_EQ(ok, true);
+        olds += got == old;
+        news += got == nu;
+        unsigned tmps = 0;
+        g.list("/", [&](const fs::Info& i) { tmps += std::strstr(i.name, ".tmp") != nullptr; return true; });
+        CHECK_EQ(tmps, 0u);
+        CHECK_EQ(g.clean_tmp("/") == fs::Err::Ok, 1);
+        CHECK_EQ(g.exists("/p.tmp"), 0);
+        // the next flight of the same file finds its way past what the cut left
+        CHECK_EQ(fly(d, g, "/p", nu).last == fs::Err::Ok, 1);
+        CHECK_STR(slurp(g, "/p").c_str(), nu.c_str());
+    }
+    CHECK_EQ(olds > 0 && news > 0, true);
+    std::printf("  flight power cut: %d cut points, old %d, new %d\n", total + 1, olds, news);
+}
+
+// The flight's content asked piece by piece (a run file built from the result): the same file as write_chunks.
+void test_flight_fill() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    bool fm;
+    f.mount_or_format(fm);
+    const std::string nu = pattern(2766, 9);
+    const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) {
+        std::memcpy(out.data(), static_cast<const std::string*>(c)->data() + off, out.size());
+    };
+    fs::Err e = fs::Err::Again;
+    int calls = 0;
+    while (e == fs::Err::Again && calls < 200) { e = f.flight("/rc.psc", nu.size(), fill, const_cast<std::string*>(&nu)); ++calls; }
+    CHECK_EQ(e == fs::Err::Ok, 1);
+    CHECK_STR(slurp(f, "/rc.psc").c_str(), nu.c_str());
+}
+
 int main() {
     test_blank_disk_formats();
     test_round_trip_and_replace();
@@ -518,5 +697,10 @@ int main() {
     test_inline_limit();
     test_used_blocks_asked_mid_write_is_not_kept();
     test_scrub_free_blocks();
+    test_flight_round_trip();
+    test_flight_old_until_rename();
+    test_flight_changed_content_aborts();
+    test_flight_power_cut_sweep();
+    test_flight_fill();
     return test_report("test_fs");
 }
