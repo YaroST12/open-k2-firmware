@@ -8326,7 +8326,7 @@ static void test_then_pd_spec_settles_after_a_legacy_last_unit() {
         if (how == 2) CHECK_EQ(g_stub.unit_attaches != wakes0, true);
         CHECK_EQ(g_stub.hard_resets, hr0);
         // the e-marker is read again on the dark line after the gap, before the Rd: the run's cable is the 5 A / 50 V one read there;
-        // a line still up is not scanned and the run keeps the unread 3 A / 20 V
+        // a line still up is not scanned and the run keeps no cable (0 / 0: Cable::unread, the cable rules are notes)
         CHECK_EQ(g_stub.scans - scans0, how == 1 || how == 3 ? 0 : 1);
         if (how == 0 || how == 2) CHECK_EQ(g_scan_rd, false);
         g_stub.on_scan = nullptr;
@@ -8339,8 +8339,8 @@ static void test_then_pd_spec_settles_after_a_legacy_last_unit() {
         std::array<std::uint8_t, 1024> rec{};
         CHECK_EQ(ui.pd_spec().share_record(rec) > 11, true);
         CHECK_EQ(int(rec[5]), int(pdspec::kCableOff));
-        CHECK_EQ(int(rec[6]), how == 1 ? 60 : 100);   // 50 mA units
-        CHECK_EQ(int(rec[7]), how == 1 ? 20 : 50);
+        CHECK_EQ(int(rec[6]), how == 1 ? 0 : 100);   // 50 mA units
+        CHECK_EQ(int(rec[7]), how == 1 ? 0 : 50);
     }
     { // a spoof run (EPR built-in) ending on a legacy unit keeps the warm re-attach that presents its identity again
         rd_fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
