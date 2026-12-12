@@ -206,6 +206,11 @@ Axes: **stall** = worst single main-loop stall (the PD answer window is ~25 ms),
 | A | Time flash ops on the cycle counter (`fs_flash.cpp` `systick::ticks` -> `dpdm::cycles`; packstore `Cost.ms` likewise) | measures it right | - | - | very low | ~0 B |
 | B | Pre-erase free blocks when idle, skip the erase of a block this boot's own erase blanked | data passes: erase (50-70 ms) -> one window (13-26 ms); 66-95 % of save erases gone | -erases x 50-70 ms | - | low-medium | ~12 B .bss bitmap, ~400 B text |
 | C | Interrupts on while a bank-2 erase/program waits (PRIMASK only around the start) | none for the loop; ISRs, SysTick, load timeout and INT_N stamps stay on time | - | - | medium (RWW unverified) | ~0 B |
+
+C on the K2 (2026-12-12, `runs/2026-12-12-io/combined/io-measure.json`): no gain. With `irq both` the bench erase (bank 2)
+still lost 38-43 ms of SysTick. `erase_us/1000 - lost_ms` is 2 on all ten runs against 1 masked: one interrupt entered and
+stalled until the erase ended, then the re-pended tick. Fetches from bank 1, the zero-wait window included, stall while bank
+2 erases, so D (serve PD from a bank-1 loop) would stall the same way. Only code and vectors in RAM would run.
 | D | Serve PD + USB from a bank-1 wait loop during an erase (like `delay_ms`: `fusb302::service` each ms, `usb::service`) | every erase, compaction included, stops stalling PD | - | - | high | pin 16+3 functions to bank 1; a reentrancy guard |
 | E | Word (32-bit) programming | at most the program share of a window halves (M1 says how big that share is) | same | - | medium (feature unverified) | ~100 B text |
 | F | CPU of a write: `lfs_crc` (+ table) into RAM or the zero-wait window, a byte table; the packstore per-pass image rebuild and hash; the flash boost bit if it exists (M7) | likely the largest non-erase term; M1 and M5 decide | same | - | low | 120 B RAM (nibble) or 1 KB (byte table) |

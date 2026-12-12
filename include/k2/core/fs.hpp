@@ -144,8 +144,9 @@ public:
     bool used_known() const { return mounted_ && used_known_; }
 
     // Pre-erase (idle work, before the saves that need the blocks): erases at most one free block per call, choosing in the
-    // allocator's own order among the next `ahead` free blocks the first one not yet known blank; a block that reads all 0xFF
-    // is only marked. littlefs's next erase of a marked block is then skipped (no device erase), and any program to it drops
+    // allocator's own order among the next `ahead` free blocks the first one not marked, and marks it. Only an erase this
+    // boot marks a block (one that merely reads all 0xFF may be a cut-short erase from before a power loss), so a boot
+    // erases its first `ahead` again. littlefs's next erase of a marked block is then skipped (no device erase), and any program to it drops
     // the mark, so a skipped erase always finds the block blank. The marks are RAM: a reboot or remount starts with none.
     // Again: it erased one, call again; Ok: the next `ahead` free blocks are all blank; NotReady: not mounted or a file in
     // flight (no flash touched); Invalid: a volume over kPreEraseMax blocks. Each call walks the tree (lfs_fs_traverse), so

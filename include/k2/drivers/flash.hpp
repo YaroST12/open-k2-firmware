@@ -221,7 +221,9 @@ std::uint8_t store_bank();                                // register set that w
 // reads a constant there (call graph and literal pools checked on the ELF, docs/agents/research/io-speedups.md section 9;
 // link.ld pins the USB class table and the load pin in the hot block), so an op on bank 2 through the bank-2 register set
 // may wait with interrupts on: only the unlock / start writes and the final lock stay masked. RAM only, off at every boot;
-// debug lcd op 3 sets it for the measurement.
+// debug lcd op 3 sets it for the measurement. Measured 2026-12-12 (bench, bank 2): no gain. SysTick saw 2 ms of a 42 ms erase
+// with interrupts on, 1 ms masked: the first interrupt's entry (vector and handler fetched from bank 1) stalls until the
+// erase ends, so flash fetches stall chip-wide. The bench's wait_spins tells it apart (about 1 ms of spins, not the erase's).
 inline constexpr std::uint32_t kCtrlBase = 0x40022000, kBank2Base = 0x08080000;
 inline constexpr std::uint8_t kIrqErase = 1, kIrqProgram = 2;
 constexpr bool wait_unmasked(std::uint32_t regs, std::uint32_t addr, bool erase, std::uint8_t bits) {
