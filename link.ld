@@ -242,21 +242,7 @@ SECTIONS
     _edata = .;
   } > RAM AT > FLASH
 
-  /* The .noinit canary of the Rd intent marker (src/core/rd_comeback.cpp): NOT zeroed at reset - Reset_Handler's zero loop
-     starts at _sbss below - so it survives warm resets and whatever dark (VBUS loss) SRAM itself survives. NOLOAD: nothing is
-     copied into it, its content at boot is whatever SRAM holds (the canary's magic+check say whether that is a live voucher).
-     sysreset::wipe_and_reset (the DFU entry) zeroes all of SRAM, so a reflashed K2 never carries one. */
-  .noinit (NOLOAD) :
-  {
-    . = ALIGN(8);
-    _snoinit = .;
-    *(.noinit)
-    *(.noinit*)
-    . = ALIGN(8);
-    _enoinit = .;
-  } > RAM
-
-  /* Zeroed RAM starts here: the USB-mode overlay first, then .bss (Reset_Handler zeroes both). */
+  /* Zeroed RAM starts here: the USB-mode overlay first, then .bss (Reset_Handler zeroes both); .noinit follows .bss. */
   . = ALIGN(8);
   _sbss = .;
   __bss_start__ = _sbss;
@@ -301,10 +287,26 @@ SECTIONS
     __bss_end__ = _ebss;
   } > RAM
 
+  /* Not zeroed at reset (NOLOAD, above _ebss where Reset_Handler's zero loop stops): the SRAM retention probe
+     (src/core/rd_comeback.cpp), the Black Box ring and captures (src/pd/pdtrace.cpp), the battery recorder checkpoint.
+     They survive a warm reset and whatever dark SRAM itself survives; each carries its own magic/check.
+     It sits above .bss, never right after .data: the bootloader runs on every reset and zeroes its own RAM below
+     0x20000660 (its stack top), so a .noinit there reads 0 after any reset (2026-12-12). Asserted below and by the gate.
+     sysreset::wipe_and_reset (the DFU entry) zeroes all of SRAM, so a reflashed K2 never carries one. */
+  .noinit (NOLOAD) :
+  {
+    . = ALIGN(8);
+    _snoinit = .;
+    *(.noinit)
+    *(.noinit*)
+    . = ALIGN(8);
+    _enoinit = .;
+  } > RAM
+
   /* No heap is used (nothing calls malloc). `end`/`_end` are kept for newlib's _sbrk reference.
      *
      * Stacks (nothing here is loaded or zeroed; Reset_Handler paints them):
-     *   .stack_guard  0x80 bytes, 128-aligned, directly above .bss: an MPU no-access region (src/core/fault.cpp)
+     *   .stack_guard  0x80 bytes, 128-aligned, directly above .noinit: an MPU no-access region (src/core/fault.cpp)
      *                 so a stack overflow faults instead of corrupting .bss
      *   PSP stack     _eguard.._psp_top: the application stack (main loop, UI, drivers); thread mode runs on PSP
      *                 and grows down from _psp_top
@@ -312,8 +314,8 @@ SECTIONS
      *                 taken after the application stack overflowed still has a stack of its own
      * The gate (tools/gate.py) checks the PSP stack (_psp_top - _eguard) against the worst call depth and
      * .msp_stack against the nested ISRs plus the fault path taken inside them. */
-  PROVIDE ( end = _ebss );
-  PROVIDE ( _end = _ebss );
+  PROVIDE ( end = _enoinit );
+  PROVIDE ( _end = _enoinit );
 
   /* MSP need (tools/gate.py): nested ISRs + exception frame 104 + [FAULT] handler 568 + margin 64. With the nested ISR path
      at 692 B (before the VOOC summary reset in place) that is 1428 B, at 540 B 1276 B; 1664 keeps 236 B over the larger.
@@ -342,6 +344,7 @@ SECTIONS
 
   ASSERT(__hot_end <= 0x08040000, "hot block (K2_HOT) overflows the zero-wait flash window (0x08000000..0x0803FFFF)")
   ASSERT(__cold_probe_start >= 0x08040000, "cold probe (.cold_probe) landed inside the zero-wait window: the placement canary would measure nothing")
+  ASSERT(_snoinit >= ORIGIN(RAM) + 0x660, ".noinit inside the RAM the bootloader zeroes at every reset (below 0x20000660)")
   ASSERT(_eguard <= _psp_top, "RAM overflow: .bss reaches the application stack")
   ASSERT(_psp_top + _msp_size == _estack, "MSP stack does not end at _estack")
 }

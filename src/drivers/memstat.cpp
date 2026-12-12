@@ -11,7 +11,7 @@
 #include "k2/drivers/fs_flash.hpp"
 
 extern "C" {
-extern std::uint32_t _estack, _psp_top, _eguard, _sdata, _ebss, _sidata, _edata, _flash_start, _flash_end;
+extern std::uint32_t _estack, _psp_top, _eguard, _sdata, _enoinit, _sidata, _edata, _flash_start, _flash_end;
 std::uint32_t k2_stack_free_bytes();
 std::uint32_t k2_msp_free_bytes();
 }
@@ -30,7 +30,7 @@ std::uint32_t addr(const std::uint32_t& sym) { return static_cast<std::uint32_t>
 
 void refresh_stack() {
     g.ram_total = addr(_estack) - addr(_sdata);
-    g.ram_static = addr(_ebss) - addr(_sdata);
+    g.ram_static = addr(_enoinit) - addr(_sdata);    // .data, .bss and .noinit (above .bss)
     g.psp_size = addr(_psp_top) - addr(_eguard);
     g.msp_size = addr(_estack) - addr(_psp_top);
     g.psp_low = k2_stack_free_bytes();

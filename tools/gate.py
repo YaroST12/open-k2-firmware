@@ -76,6 +76,7 @@ MSP_MARGIN = 64               # MSP bytes left over after the nested ISRs plus a
 REQUIRED_SECTIONS = {".isr_vector": 0x08003800, ".meta_version": 0x08004000, ".meta_model": 0x08004010,
                      ".meta_commit": 0x08004400, ".text": 0x08004404}
 REQUIRED_SYMBOLS = ("Reset_Handler", "USB_LP_CAN1_RX0_IRQHandler", "g_pfnVectors", "k2_model_signature")
+BOOT_RAM_END = 0x20000660     # the bootloader runs on every reset and zeroes its RAM below this (its stack top): no .noinit there
 FORBIDDEN_MAP = (("malloc", re.compile(r"(?<![A-Za-z0-9_])malloc\b|_malloc_r\b|a-mallocr")), ("operator new", re.compile(r"_Zn[aw][jm]|operator new")),
                  ("__cxa_", re.compile(r"__cxa_")),
                  ("_udivmoddi4", re.compile(r"\b_?_udivmoddi4\b")),
@@ -104,6 +105,12 @@ def check_invariants(objdump_h, nm):
     for s in REQUIRED_SYMBOLS:
         if s not in symbols:
             errs.append(f"symbol {s} missing or mangled")
+    noinit = parse_symbols(nm).get("_snoinit")
+    if noinit is None:
+        errs.append("symbol _snoinit missing (link.ld .noinit)")
+    elif noinit < BOOT_RAM_END:
+        errs.append(f".noinit starts at 0x{noinit:08X}, inside the RAM the bootloader zeroes at every reset "
+                    f"(below 0x{BOOT_RAM_END:08X}): nothing in it survives a reset")
     return errs
 
 
@@ -123,12 +130,17 @@ def parse_symbols(nm):
 STACK_SYMBOLS = ("_ebss", "_sguard", "_eguard", "_psp_top", "_estack")
 
 
+def static_end(sym):
+    """End of the static RAM: .noinit sits above .bss when the layout has it."""
+    return max(sym["_ebss"], sym.get("_enoinit", 0))
+
+
 def check_stack(sym, main_depth, isr_depth, fault_depth):
     """The stack budget, from the link layout (`nm` symbols) and the worst call depths of
     tools/stack_depth.py (main_depth: main loop incl. the deepest page path, without the exception frame;
     isr_depth: the nested ISRs incl. their frames; fault_depth: the [FAULT] handler, without its frame).
 
-    Layout: .bss | MPU guard (_sguard.._eguard, no-access) | PSP stack (_eguard.._psp_top, thread mode) |
+    Layout: .bss | .noinit (_enoinit, when present) | MPU guard (_sguard.._eguard, no-access) | PSP stack (_eguard.._psp_top, thread mode) |
     MSP stack (_psp_top.._estack, exceptions and the fault handler). Errors:
       - the layout symbols are missing, the guard is not a valid MPU region, the pieces are out of order
       - fewer than MIN_STACK_BYTES between the end of .bss and the top of RAM (coarse floor)
@@ -143,14 +155,15 @@ def check_stack(sym, main_depth, isr_depth, fault_depth):
     if guard < 32 or guard & (guard - 1) or sym["_sguard"] % guard:
         errs.append(f"stack guard 0x{sym['_sguard']:08X}..0x{sym['_eguard']:08X} is not a power-of-two sized, "
                     f"size-aligned MPU region (>= 32 B)")
-    if not sym["_ebss"] <= sym["_sguard"] < sym["_eguard"] <= sym["_psp_top"] <= sym["_estack"]:
-        errs.append("stack layout out of order, need _ebss <= _sguard < _eguard <= _psp_top <= _estack")
+    end = static_end(sym)
+    if not sym["_ebss"] <= end <= sym["_sguard"] < sym["_eguard"] <= sym["_psp_top"] <= sym["_estack"]:
+        errs.append("stack layout out of order, need _ebss <= _enoinit <= _sguard < _eguard <= _psp_top <= _estack")
         return errs
     if sym["_estack"] != RAM_TOP:
         errs.append(f"_estack 0x{sym['_estack']:08X} is not the top of the mapped RAM 0x{RAM_TOP:08X}")
-    total = RAM_TOP - sym["_ebss"]
+    total = RAM_TOP - end
     if total < MIN_STACK_BYTES:
-        errs.append(f"only {total} bytes between .bss and the top of RAM, need {MIN_STACK_BYTES}: "
+        errs.append(f"only {total} bytes between .bss/.noinit and the top of RAM, need {MIN_STACK_BYTES}: "
                     f"shrink .bss (nm --size-sort build/open_k2.elf)")
     psp, msp = sym["_psp_top"] - sym["_eguard"], sym["_estack"] - sym["_psp_top"]
     need = main_depth + EXC_FRAME + STACK_MARGIN
@@ -433,7 +446,7 @@ def step_stack(build="build"):
     sym = parse_symbols(docker_tool("arm-none-eabi-nm", f"{build}/open_k2.elf"))
     main, isr, fault, lower, tier_errs = stack_depths(ROOT, build)
     if sym.get("_ebss"):
-        print(f"  free RAM above .bss {RAM_TOP - sym['_ebss']} B (floor {MIN_STACK_BYTES} B)")
+        print(f"  free RAM above .bss/.noinit {RAM_TOP - static_end(sym)} B (floor {MIN_STACK_BYTES} B)")
     print(f"  main loop {main} B, nested ISR {isr} B, [FAULT] handler {fault} B "
           f"(python3 tools/stack_depth.py shows the path)")
     errs = check_stack(sym, main, isr, fault) + [f"interrupt tiers: {e}" for e in tier_errs]
