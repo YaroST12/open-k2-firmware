@@ -162,10 +162,7 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     NVIC_SetPriority(USBFS_L_CAN1_RX0_IRQn, 4);
     NVIC_SetPriority(USBFSWakeUp_IRQn, 4);
     k2_set_systick_priority(0);
-#if K2_PCPROF == 2
-    NVIC_SetPriority(TMR6_GLOBAL_IRQn, 0);   // the whole-run PC sampler (k2/core/pc_prof.hpp)
-#endif
-    k2::pcprof::start();
+    k2::pcprof::start();   // K2_PCPROF=2: the TMR6 sampler, at the reset priority (tier 0)
     k2::i2c::init();
     // The Rd decision of this reset and, on a comeback, the PD service before the slow init (k2/core/boot_pd.hpp).
     const bool warm_reset = k2::sysreset::warm(k2::sysreset::reset_flags());

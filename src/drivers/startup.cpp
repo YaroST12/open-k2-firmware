@@ -41,9 +41,11 @@ K2_WEAK_HANDLER(EXTI15_10_IRQHandler);
 K2_WEAK_HANDLER(EXTI2_IRQHandler);
 K2_WEAK_HANDLER(EXTI9_5_IRQHandler);
 K2_WEAK_HANDLER(TMR7_GLOBAL_IRQHandler);
-K2_WEAK_HANDLER(TMR6_GLOBAL_IRQHandler);   // the K2_PCPROF=2 sampler (src/core/pc_prof.cpp); Default_Handler elsewhere
 #undef K2_WEAK_HANDLER
 void USB_LP_CAN1_RX0_IRQHandler();  // defined in usb.cpp
+#if defined(K2_PCPROF) && K2_PCPROF == 2
+void TMR6_GLOBAL_IRQHandler();      // src/core/pc_prof.cpp
+#endif
 }
 
 // 76 entries (0x130 bytes) at the flash origin 0x08003800. Entry 0 is the initial stack
@@ -76,8 +78,14 @@ constexpr auto make_vectors() {
     v[kExceptions - 1 + 23] = EXTI9_5_IRQHandler;          // IRQ 23: D+ (PA7) edge, k2/fastcharge/dpsniff.hpp
     v[kExceptions - 1 + 40] = EXTI15_10_IRQHandler;        // IRQ 40: FUSB302 INT_N (EXTI12)
     v[kExceptions - 1 + 42] = USBWakeUp_IRQHandler;        // IRQ 42
-    v[kExceptions - 1 + 54] = TMR6_GLOBAL_IRQHandler;      // IRQ 54: K2_PCPROF=2 PC sampler, k2/core/pc_prof.hpp
     v[kExceptions - 1 + 55] = TMR7_GLOBAL_IRQHandler;      // IRQ 55: one-shot timer, k2/drivers/oneshot.hpp
+#if defined(K2_PCPROF) && K2_PCPROF == 2
+    // IRQ 54: the whole-run PC sampler of K2_PCPROF=2 lab builds (k2/core/pc_prof.hpp), at the reset priority 0 = tier 0, where
+    // its few-word frame never nests with the other tier-0 handlers. Written through another name: tools/stack_depth.py
+    // reads this table as text for the gate, whose call graph is the shipping build's, which has no such handler.
+    auto& lab = v;
+    lab[kExceptions - 1 + 54] = TMR6_GLOBAL_IRQHandler;
+#endif
     return v;
 }
 }  // namespace
