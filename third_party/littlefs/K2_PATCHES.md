@@ -27,6 +27,18 @@ and `lfs_bd_crc` / `lfs_bd_cmp` do that 8 bytes at a time: a metadata fetch of o
    the caller's hint. Used for the tag read in `lfs_dir_getslice` and `lfs_dir_traverse`, and for the revision, tag and commit
    CRC reads in `lfs_dir_fetchmatch` (these sites passed pcache NULL and rcache `&lfs->rcache` upstream).
 5. `lfs_dir_fetchmatch`: counts `k2_fetches` (host only).
+6. Fetch cache (`LFS_K2_FETCH_CACHE` = slot count, 4): `lfs_t.k2_fc`, (block, off) pairs, 16-bit each, most recent first.
+   - `lfs_dir_fetchmatch`: a commit that starts below the cached `off` of the block it scans was verified before: its tags are
+     walked as upstream (so every answer comes from the flash) but its tag and data CRCs and the commit CRC compare are skipped,
+     and its CRC is not folded into `lfs->seed`. A skipped commit that ends past `off` (the block changed behind the cache)
+     rescans the block with no cache. After a block with valid commits, `(block, dir->off)` goes to the front of the cache.
+   - Invalidation: `lfs_bd_flush` (every program) forgets a block's entry when it programs below its `off` (an append at
+     `off` keeps it); `lfs_bd_erase` forgets the block; `lfs_init` (mount, format) forgets all; `lfs_k2_fc_erased` (new,
+     public) for erases outside littlefs (`Fs::pre_erase_step`, `Fs::scrub_free_blocks`).
+   - `lfs->seed` only seeds the allocator at mount, after mount's own fetches, which run with an empty cache: allocation
+     matches upstream.
+   - What it gives up: a bit flip in a verified commit between two fetches goes unseen until the next remount or write to
+     that block.
 
 ## Why it is safe
 
@@ -35,3 +47,6 @@ and `lfs_bd_crc` / `lfs_bd_cmp` do that 8 bytes at a time: a metadata fetch of o
 - The rcache only ever mirrors the disk; the map is the disk, so a mapped read is never older than an rcache hit would be. The
   rcache buffer stays (scratch in `lfs_file_truncate`, inline file reads in `lfs_dir_getread` use the file cache).
 - Bounds: the same `LFS_ERR_CORRUPT` answers as upstream (`lfs_dir_fetchmatch` stops on them).
+- Fetch cache: NOR flash only clears bits on a program, and every program and erase of the volume goes through
+  `lfs_bd_flush` / `lfs_bd_erase` or calls `lfs_k2_fc_erased`, so the bytes of a verified commit are the ones that passed
+  its CRC. tests/test_lfs_map.c fails if any of the four invalidations or the rescan is taken out.

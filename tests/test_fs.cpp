@@ -58,6 +58,57 @@ void test_relocation_copies_the_unflushed_bytes() {
     }
 }
 
+// The fetch cache skips the CRC of metadata commits it verified before; every change still shows at once: a new commit in the
+// same directory, a replace by rename, an append, a removal, and writes through a second open handle.
+void test_fetch_cache_sees_every_write() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    bool formatted = false;
+    CHECK_EQ(f.mount_or_format(formatted) == fs::Err::Ok, 1);
+    lfs_t& l = f.raw();
+    auto size = [&](const char* p) { lfs_info i{}; return lfs_stat(&l, p, &i) == 0 ? long(i.size) : -1L; };
+    const auto h0 = f.lfs_count().fc_hits;
+    CHECK_EQ(f.write_file("/x", sv("one")) == fs::Err::Ok, 1);
+    CHECK_EQ(size("/x"), 3L);
+    CHECK_EQ(f.append_file("/x", sv("two")) == fs::Err::Ok, 1);
+    CHECK_EQ(size("/x"), 6L);
+    CHECK_EQ(slurp(f, "/x") == "onetwo", 1);
+    CHECK_EQ(f.write_file("/x", sv(std::string(700, 'q'))) == fs::Err::Ok, 1);   // a data block, replaced by rename
+    CHECK_EQ(size("/x"), 700L);
+    CHECK_EQ(f.write_file("/s", sv("ab")) == fs::Err::Ok, 1);
+    CHECK_EQ(f.rewrite_file("/s", sv("cd")) == fs::Err::Ok, 1);
+    CHECK_EQ(slurp(f, "/s") == "cd", 1);
+    CHECK_EQ(f.remove("/x") == fs::Err::Ok, 1);
+    CHECK_EQ(size("/x"), -1L);
+    // two handles: what one syncs, a stat and the other handle see
+    lfs_file_t a{}, b{};
+    std::array<std::uint8_t, fs::kCache> ca{}, cb{};
+    const lfs_file_config fa{.buffer = ca.data(), .attrs = nullptr, .attr_count = 0};
+    const lfs_file_config fb{.buffer = cb.data(), .attrs = nullptr, .attr_count = 0};
+    CHECK_EQ(lfs_file_opencfg(&l, &a, "/y", LFS_O_WRONLY | LFS_O_CREAT, &fa), 0);
+    CHECK_EQ(lfs_file_write(&l, &a, "0123456789", 10), 10);
+    CHECK_EQ(lfs_file_sync(&l, &a), 0);
+    CHECK_EQ(size("/y"), 10L);
+    CHECK_EQ(lfs_file_opencfg(&l, &b, "/y", LFS_O_RDONLY, &fb), 0);
+    CHECK_EQ(lfs_file_size(&l, &b), 10);
+    CHECK_EQ(lfs_file_write(&l, &a, "abcde", 5), 5);
+    CHECK_EQ(lfs_file_sync(&l, &a), 0);
+    CHECK_EQ(size("/y"), 15L);
+    char got[16] = {};
+    CHECK_EQ(lfs_file_read(&l, &b, got, sizeof got), 10);   // littlefs: a handle keeps the size it opened with
+    CHECK_EQ(lfs_file_close(&l, &b), 0);
+    CHECK_EQ(lfs_file_opencfg(&l, &b, "/y", LFS_O_RDONLY, &fb), 0);
+    CHECK_EQ(lfs_file_read(&l, &b, got, sizeof got), 15);
+    CHECK_EQ(std::string(got, 15) == "0123456789abcde", 1);
+    CHECK_EQ(lfs_file_close(&l, &b), 0);
+    CHECK_EQ(lfs_file_close(&l, &a), 0);
+    CHECK_EQ(f.lfs_count().fc_hits > h0, 1);   // the cache was in use
+    f.unmount();
+    CHECK_EQ(f.mount() == fs::Err::Ok, 1);
+    CHECK_EQ(size("/y"), 15L);
+    CHECK_EQ(slurp(f, "/s") == "cd", 1);
+}
+
 // The same work on a mapped and an unmapped disk: the same flash image, operations and CRC'd bytes, the same answers.
 void test_mapped_and_unmapped_agree() {
     struct Out { std::vector<std::uint8_t> img; std::uint64_t progs, erases, halfwords; std::uint32_t crc, used; std::string reads; };
@@ -963,6 +1014,7 @@ void test_pre_erase_mutation() {
 int main() {
     test_relocation_copies_the_unflushed_bytes();
     test_mapped_and_unmapped_agree();
+    test_fetch_cache_sees_every_write();
     test_pre_erase_skips_the_next_erases();
     test_pre_erase_refuses_unmounted_and_in_flight();
     test_pre_erase_mutation();

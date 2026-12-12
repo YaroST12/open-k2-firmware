@@ -60,11 +60,12 @@ constexpr std::uint32_t kRun = 9;
 struct Counts {
     // read_bytes / read_calls: read callbacks; mapped: bytes copied or CRC'd straight from the map; bd_reads: lfs_bd_read calls;
     // fetches: metadata block fetches (lfs_dir_fetchmatch)
-    std::uint64_t erases = 0, progs = 0, halfwords = 0, read_bytes = 0, crc_bytes = 0, read_calls = 0, mapped = 0, bd_reads = 0, fetches = 0;
+    // fc_hits: fetches the fetch cache let skip their verified commits' CRC
+    std::uint64_t erases = 0, progs = 0, halfwords = 0, read_bytes = 0, crc_bytes = 0, read_calls = 0, mapped = 0, bd_reads = 0, fetches = 0, fc_hits = 0;
     double ms = 0;
     void add(const Counts& o) {
         erases += o.erases; progs += o.progs; halfwords += o.halfwords; read_bytes += o.read_bytes; crc_bytes += o.crc_bytes; read_calls += o.read_calls; ms += o.ms;
-        mapped += o.mapped; bd_reads += o.bd_reads; fetches += o.fetches;
+        mapped += o.mapped; bd_reads += o.bd_reads; fetches += o.fetches; fc_hits += o.fc_hits;
     }
 };
 
@@ -104,7 +105,7 @@ struct Sim {
         for (std::uint32_t b : log) (used[b] ? erased_used : erased_free)++;
         const fs::Fs::LfsCount l1 = fs.lfs_count();
         return {disk.erases, disk.progs, disk.halfwords, disk.read_bytes, k2_lfs_crc_bytes - crc0, disk.read_calls, l1.map_bytes - l0.map_bytes,
-                l1.bd_reads - l0.bd_reads, l1.fetches - l0.fetches, disk.cost_ms()};
+                l1.bd_reads - l0.bd_reads, l1.fetches - l0.fetches, l1.fc_hits - l0.fc_hits, disk.cost_ms()};
     }
     void tick(unsigned ms = 50) { g_stub.ms += ms; pdtrace::vbus_sample(5000, 0); }
     void traffic() { pdtrace::rx(0xE0, 0x0001, std::vector<std::uint8_t>(4, 0)); }
@@ -168,10 +169,10 @@ int main() {
     std::printf("rows=%zu  journal: erases=%llu progs=%llu hw=%llu cost=%.0f ms\n", rows, (unsigned long long)s.journal_run.erases,
                 (unsigned long long)s.journal_run.progs, (unsigned long long)s.journal_run.halfwords, s.journal_run.ms);
     const auto line = [](const char* n, const Counts& c) {
-        std::printf("  journal %-8s erases=%llu progs=%llu hw=%llu read=%llu B in %llu calls mapped=%llu B bd_read=%llu fetches=%llu crc=%llu B cost=%.0f ms\n",
+        std::printf("  journal %-8s erases=%llu progs=%llu hw=%llu read=%llu B in %llu calls mapped=%llu B bd_read=%llu fetches=%llu (cache %llu) crc=%llu B cost=%.0f ms\n",
                     n, (unsigned long long)c.erases, (unsigned long long)c.progs, (unsigned long long)c.halfwords, (unsigned long long)c.read_bytes,
                     (unsigned long long)c.read_calls, (unsigned long long)c.mapped, (unsigned long long)c.bd_reads, (unsigned long long)c.fetches,
-                    (unsigned long long)c.crc_bytes, c.ms);
+                    (unsigned long long)c.fc_hits, (unsigned long long)c.crc_bytes, c.ms);
     };
     line("arm", s.j_arm); line("phase", s.j_phase); line("rows", s.j_rows); line("finish", s.j_finish);
     CHECK_EQ(s.journal_run.progs > 0, true);   // the journal reached the flash

@@ -34,15 +34,11 @@ int status_to_io(flash::Status st) {
     return st == flash::Status::VerifyFailed ? kIoCorrupt : kIoFail;   // corrupt: littlefs relocates the block
 }
 
-constinit std::uint32_t g_read_cyc = 0;   // time in read callbacks (none on the K2: the volume is mapped)
-
 class FlashDevice final : public BlockDevice {
 public:
     int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {   // unused: mapped()
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
-        const std::uint32_t t0 = dpdm::cycles();
         std::memcpy(buf, flash::store_view(addr(block) + off), n);
-        g_read_cyc += dpdm::cycles() - t0;
         k2_lfs_read_bytes += n;
         return 0;
     }
@@ -286,6 +282,6 @@ Bench flash_bench(bool words) {
 }
 
 
-IoCount io_count() { return {g_read_cyc, k2_lfs_read_bytes, k2_lfs_crc_cyc, k2_lfs_crc_bytes, k2_lfs_walk_cyc, k2_lfs_walks}; }
+IoCount io_count() { return {0, k2_lfs_read_bytes, k2_lfs_crc_cyc, k2_lfs_crc_bytes, k2_lfs_walk_cyc, k2_lfs_walks}; }
 
 }  // namespace k2::fs
