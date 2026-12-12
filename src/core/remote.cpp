@@ -1382,8 +1382,9 @@ remote::FlashSnapshot Remote::debug_flash(uint8_t op, uint8_t flags) {
     } else if (op == remote::kFlashOpIrq) {
         flash::set_irq_wait(flags);
     } else if (remote::flash_op_writes(op) && (flags & 1)) {
-        if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running()) {
-            s.err = static_cast<uint8_t>(fs::BenchErr::Busy);   // a test or a port owner: no flash bench under it
+        if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
+            fctrig::ufcs_probe_running() || dpsniff::armed() || dpsniff::streaming()) {
+            s.err = static_cast<uint8_t>(fs::BenchErr::Busy);   // a test, a port owner or a sniff: no flash bench under it
         } else {
             const fs::Bench b = fs::flash_bench(op == remote::kFlashOpBenchWord);
             s.err = static_cast<uint8_t>(b.err);

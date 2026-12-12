@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HEADER = ROOT / "include/k2/fastcharge/vooc_decode.hpp"
-ALLOWED = {"array", "cstddef", "cstdint", "k2/fastcharge/vooc.hpp"}
+ALLOWED = {"array", "cstddef", "cstdint", "memory", "k2/fastcharge/vooc.hpp"}   # memory: std::construct_at
 # driver namespaces, register access, and the vooc::Hw calls that move a line
 FORBIDDEN = re.compile(r"\b(dpdm|pins|reg|systick|exti|gpio|volatile|reinterpret_cast|drive_dm|release_dm|tx_reply|rx_command"
                        r"|set_dp|set_dm|wait_frame|delay_us)\b")

@@ -179,10 +179,11 @@ std::uint8_t store_bank();                                // register set that w
 // ---- Interrupts while a store op waits ------------------------------------------------------------------------------
 //
 // An erase busy-waits 50-70 ms. With PRIMASK set for all of it, SysTick, the FUSB302 INT_N edge and USB wait too (the ms
-// clock falls behind by the whole erase, the load's hard timeout fires late). No interrupt handler runs code from bank 2
-// (docs/agents/research/io-speedups.md, checked on the ELF), so an op on bank 2 through the bank-2 register set may wait with
-// interrupts on: only the unlock / start writes and the final lock stay masked. A handler that reads bank 2 meanwhile only
-// stalls until the op ends, as it does now. RAM only, off at every boot; debug lcd op 3 sets it for the measurement.
+// clock falls behind by the whole erase, the load's hard timeout fires late). No interrupt handler runs code from bank 2 or
+// reads a constant there (call graph and literal pools checked on the ELF, docs/agents/research/io-speedups.md section 9;
+// link.ld pins the USB class table and the load pin in the hot block), so an op on bank 2 through the bank-2 register set
+// may wait with interrupts on: only the unlock / start writes and the final lock stay masked. RAM only, off at every boot;
+// debug lcd op 3 sets it for the measurement.
 inline constexpr std::uint32_t kCtrlBase = 0x40022000, kBank2Base = 0x08080000;
 inline constexpr std::uint8_t kIrqErase = 1, kIrqProgram = 2;
 constexpr bool wait_unmasked(std::uint32_t regs, std::uint32_t addr, bool erase, std::uint8_t bits) {
