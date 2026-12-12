@@ -1358,6 +1358,14 @@ remote::LcdSnapshot Remote::debug_lcd() {
     s.fs_ms = t.fs_ms;
     s.spi_div = static_cast<uint8_t>(lcd::spi_div());
     s.blocked_ms = static_cast<uint16_t>(std::min<uint32_t>(gap::blocked.run_peak(systick::millis()), 0xFFFFu));
+    const flash::Stats fl = flash::stats();
+    s.erases = fl.erases;
+    s.erase_ms = fl.erase_ms;
+    s.erase_max_us = fl.erase_max_us;
+    s.prog_hw = fl.prog_hw;
+    s.prog_ms = fl.prog_ms;
+    s.prog_max_us = fl.prog_max_us;
+    s.bank = flash::store_bank();
     K2LOG("[RMT] debug lcd flags=%u transfers=%u stalls=%u\n", s.flags, unsigned(s.transfers), unsigned(s.stalls));
     return s;
 }

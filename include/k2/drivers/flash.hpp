@@ -176,4 +176,13 @@ Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data);
 const std::uint8_t* store_view(std::uint32_t addr);       // memory-mapped read access
 std::uint8_t store_bank();                                // register set that worked: 2, 1, or 0 = unknown
 
+// What the store ops cost since boot (or stats_reset), timed on the core cycle counter: it runs while an erase masks
+// SysTick, so an erase counts in full (the millisecond clock misses it). Times are converted at the core clock of the op.
+struct Stats {
+    std::uint32_t erases = 0, erase_ms = 0, erase_max_us = 0;   // sector erases, their total, the slowest one
+    std::uint32_t prog_hw = 0, prog_ms = 0, prog_max_us = 0;    // half-words programmed, the total, the slowest store_program call
+};
+Stats stats();
+void stats_reset();
+
 }  // namespace k2::flash

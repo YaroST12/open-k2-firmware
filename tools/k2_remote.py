@@ -6236,7 +6236,8 @@ def decode_lcd(p):
     paint totals since boot: [pixels sent to the panel u32, ms inside lcd stream calls u32, ms inside fs flash writes u32],
     then the LCD SPI3 clock divider u8 (4 at every boot since 2026-11-12, 8 on older firmware; 8 or 2 after the lab switch `lcd spi <n>`), then the longest time the
     charger-test page sat blocked from painting in the current or last run, u16 ms (0 = never; the key is absent on an
-    older firmware)."""
+    older firmware); then (newer firmware) the flash store totals: erases, erase_ms, erase_max_us, prog_hw, prog_ms,
+    prog_max_us (u32 each), irq_wait u8 and the store register set u8."""
     _need(p, 9, "lcd")
     state = "disabled" if not p[0] & 1 else ("ok" if p[0] & 2 else "stalled")
     r = {"dma": state, "transfers": int.from_bytes(p[1:5], "little"), "stalls": int.from_bytes(p[5:9], "little")}
@@ -6248,6 +6249,12 @@ def decode_lcd(p):
         r["spi_div"] = p[21]
     if len(p) >= 24:
         r["blocked_ms"] = int.from_bytes(p[22:24], "little")
+    if len(p) >= 48:   # flash store ops since boot or the last reset, timed on the cycle counter (erases count in full)
+        for i, k in enumerate(("erases", "erase_ms", "erase_max_us", "prog_hw", "prog_ms", "prog_max_us")):
+            r[k] = int.from_bytes(p[24 + 4 * i:28 + 4 * i], "little")
+    if len(p) >= 50:
+        r["irq_wait"] = p[48]   # bit0: interrupts on while a bank-2 erase waits, bit1: while a program waits
+        r["bank"] = p[49]       # store register set: 2, 1, 0 = not yet known this boot
     return r
 
 

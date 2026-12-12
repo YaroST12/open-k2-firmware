@@ -2585,13 +2585,22 @@ static void test_debug_lcd() {
     f.lcd_snap.paint_px = 0x0A0B0C0D; f.lcd_snap.paint_ms = 1500; f.lcd_snap.fs_ms = 42;
     CHECK_EQ(run(f, request(0x29, 1, {}), r), 1);
     // Behind the paint totals: the SPI3 divider (4 by default), then the run's worst blocked-paint window as u16 ms (0 = none).
-    check_header(r, 0x29, 1, Status::Ok, 24);
+    check_header(r, 0x29, 1, Status::Ok, 50);
     check_bytes(r, kRspHeader, {3, 0x04, 0x03, 0x02, 0x01, 7, 0, 0, 0,
                                 0x0D, 0x0C, 0x0B, 0x0A, 0xDC, 0x05, 0, 0, 42, 0, 0, 0, 4, 0, 0});
+    // Behind them the flash store totals (k2::flash::stats): erases, erase ms, slowest erase us, half-words, program ms, slowest
+    // program call us (u32 each), then the interrupts-during-wait switch and the store register set.
+    f.lcd_snap.erases = 3; f.lcd_snap.erase_ms = 180; f.lcd_snap.erase_max_us = 0x010203; f.lcd_snap.prog_hw = 700;
+    f.lcd_snap.prog_ms = 21; f.lcd_snap.prog_max_us = 9000; f.lcd_snap.irq_wait = 3; f.lcd_snap.bank = 2;
+    CHECK_EQ(run(f, request(0x29, 4, {}), r), 1);
+    check_header(r, 0x29, 4, Status::Ok, 50);
+    check_bytes(r, kRspHeader + 24, {3, 0, 0, 0, 180, 0, 0, 0, 0x03, 0x02, 0x01, 0, 0xBC, 0x02, 0, 0, 21, 0, 0, 0,
+                                     0x28, 0x23, 0, 0, 3, 2});
+    f.lcd_snap = {};
     f.lcd_snap.spi_div = 8;
     f.lcd_snap.blocked_ms = 3100;
     CHECK_EQ(run(f, request(0x29, 3, {}), r), 1);
-    check_header(r, 0x29, 3, Status::Ok, 24);
+    check_header(r, 0x29, 3, Status::Ok, 50);
     check_bytes(r, kRspHeader + 21, {8, 0x1C, 0x0C});
     CHECK_EQ(run(f, request(0x29, 2, {1}), r), 1);
     check_header(r, 0x29, 2, Status::BadLength, 0);

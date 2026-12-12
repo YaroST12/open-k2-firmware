@@ -321,6 +321,16 @@ class Decoders(unittest.TestCase):
         self.assertEqual(r["blocked_ms"], 3100)
         self.assertEqual(kr.decode_lcd(full + bytes([8, 0, 0]))["blocked_ms"], 0)
         self.assertIn("blocked_ms=3100", kr.render("debug", {"lcd": r}))
+        # Newer firmware appends the flash store totals (cycle counter), then the interrupts-during-wait switch and the bank.
+        self.assertNotIn("erases", r)
+        tail = b"".join(v.to_bytes(4, "little") for v in (3, 180, 66051, 700, 21, 9000))
+        f = kr.decode_lcd(full + bytes([4, 0, 0]) + tail)
+        self.assertEqual((f["erases"], f["erase_ms"], f["erase_max_us"]), (3, 180, 66051))
+        self.assertEqual((f["prog_hw"], f["prog_ms"], f["prog_max_us"]), (700, 21, 9000))
+        self.assertNotIn("bank", f)
+        f = kr.decode_lcd(full + bytes([4, 0, 0]) + tail + bytes([3, 2]))
+        self.assertEqual((f["irq_wait"], f["bank"]), (3, 2))
+        self.assertIn("erase_max_us=66051", kr.render("debug", {"lcd": f}))
 
     def test_debug_loop(self):
         # DebugLcd op 1 [1, page, flags]: elapsed u32, pass gap max u16 + 8 buckets, PD service gap max u16 + 8 buckets,

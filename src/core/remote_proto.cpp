@@ -463,7 +463,9 @@ size_t encode_lcd(std::span<uint8_t> out, const LcdSnapshot &s) {
     Writer w(out);
     w.fields(&s, kPack<
         K2_F(T, flags, 1), K2_F(T, transfers, 4), K2_F(T, stalls, 4), K2_F(T, paint_px, 4), K2_F(T, paint_ms, 4),
-        K2_F(T, fs_ms, 4), K2_F(T, spi_div, 1), K2_F(T, blocked_ms, 2)>);
+        K2_F(T, fs_ms, 4), K2_F(T, spi_div, 1), K2_F(T, blocked_ms, 2), K2_F(T, erases, 4), K2_F(T, erase_ms, 4),
+        K2_F(T, erase_max_us, 4), K2_F(T, prog_hw, 4), K2_F(T, prog_ms, 4), K2_F(T, prog_max_us, 4), K2_F(T, irq_wait, 1),
+        K2_F(T, bank, 1)>);
     return w.size();
 }
 

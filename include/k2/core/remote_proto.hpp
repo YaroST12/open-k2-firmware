@@ -1340,13 +1340,18 @@ struct EprInfoSnapshot {
 // totals since boot (k2/core/paint_meter.hpp): pixels sent to the panel, ms inside the lcd stream calls (wire wait and the
 // service rounds served inside them included), ms inside the file-system flash writes; then the SPI3 clock divider
 // (4 at every boot, 8 or 2 after the lab switch `lcd spi <n>`); last the longest time the charger-test page sat blocked from
-// painting in the current or last run (k2/core/gap_meter.hpp BlockMeter), u16 ms, 0 = never.
+// painting in the current or last run (k2/core/gap_meter.hpp BlockMeter), u16 ms, 0 = never. Then the flash store ops since
+// boot or the last reset (k2::flash::stats, on the cycle counter, so erases count in full): erases u32, their total ms u32,
+// the slowest erase us u32, half-words programmed u32, their total ms u32, the slowest program call us u32; then the
+// interrupts-during-wait switch u8 (bit0 erase, bit1 program) and the store register set u8 (2, 1, 0 = unknown).
 struct LcdSnapshot {
     uint8_t flags = 0;
     uint32_t transfers = 0, stalls = 0;
     uint32_t paint_px = 0, paint_ms = 0, fs_ms = 0;
     uint8_t spi_div = 4;
     uint16_t blocked_ms = 0;
+    uint32_t erases = 0, erase_ms = 0, erase_max_us = 0, prog_hw = 0, prog_ms = 0, prog_max_us = 0;
+    uint8_t irq_wait = 0, bank = 0;
 };
 // Main-loop stall counters (DebugLcd op 1, k2/core/loop_stats.hpp) since boot or the last reset: elapsed ms, the gap between
 // main-loop passes and between 1 ms PD services as max + 8 buckets (<=1 2 5 10 20 50 100 >100 ms, counts saturate at 65535),

@@ -9,6 +9,8 @@
 
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/bbstore.hpp"
+#include "k2/drivers/crm.hpp"
+#include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/flash.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/core/packstore.hpp"
@@ -39,16 +41,16 @@ public:
     }
     int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) override {
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
-        const std::uint32_t t0 = systick::ticks();
+        const std::uint32_t t0 = dpdm::cycles();
         const int rc = status_to_io(flash::store_program(addr(block) + off, {static_cast<const std::uint8_t*>(buf), n}));
-        paint::meter.add_fs(systick::ticks() - t0);   // time inside the flash write (the main loop waits for it)
+        paint::meter.add_fs(dpdm::cycles() - t0);   // time inside the flash write (the main loop waits for it)
         return rc;
     }
     int erase(std::uint32_t block) override {
         if (block >= kFlashBlocks) return kIoFail;
-        const std::uint32_t t0 = systick::ticks();
+        const std::uint32_t t0 = dpdm::cycles();
         const int rc = status_to_io(flash::store_erase(addr(block)));
-        paint::meter.add_fs(systick::ticks() - t0);
+        paint::meter.add_fs(dpdm::cycles() - t0);
         return rc;
     }
 
@@ -60,15 +62,15 @@ class FlashIo final : public ringlog::Io {
 public:
     const std::uint8_t* view(std::uint32_t a) override { return flash::store_view(a); }
     bool program(std::uint32_t a, std::span<const std::uint8_t> d) override {
-        const std::uint32_t t0 = systick::ticks();
+        const std::uint32_t t0 = dpdm::cycles();
         const bool ok = flash::store_program(a, d) == flash::Status::Ok;
-        paint::meter.add_fs(systick::ticks() - t0);
+        paint::meter.add_fs(dpdm::cycles() - t0);
         return ok;
     }
     bool erase_sector(std::uint32_t a) override {
-        const std::uint32_t t0 = systick::ticks();
+        const std::uint32_t t0 = dpdm::cycles();
         const bool ok = flash::store_erase(a) == flash::Status::Ok;
-        paint::meter.add_fs(systick::ticks() - t0);
+        paint::meter.add_fs(dpdm::cycles() - t0);
         return ok;
     }
 };
@@ -114,7 +116,17 @@ Err init(bool& formatted) {
 Storage storage() { return g_storage; }
 
 namespace {
-std::uint32_t ms_clock() { return systick::millis(); }
+// The save clock: milliseconds on the core cycle counter, because an erase masks SysTick and the millisecond clock would
+// miss it. Only differences are read (a save's start and end, well inside the counter's 17.9 s wrap at 240 MHz).
+std::uint32_t ms_clock() {
+    static std::uint32_t last = 0, rem = 0, ms = 0;
+    const std::uint32_t now = dpdm::cycles(), per_ms = crm::hclk_hz() / 1000u;
+    rem += now - last;
+    last = now;
+    ms += rem / per_ms;
+    rem %= per_ms;
+    return ms;
+}
 void log_save(const char* tag, const packstore::Cost& c) {
     K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
 }

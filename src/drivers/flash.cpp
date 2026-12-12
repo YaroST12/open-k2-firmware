@@ -13,6 +13,9 @@
 
 #include <cstdint>
 
+#include "k2/core/math_opt.hpp"
+#include "k2/drivers/crm.hpp"
+#include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/regs.hpp"
 
 namespace k2::flash {
@@ -150,6 +153,18 @@ std::uint8_t ram_store_op(std::uint32_t op, std::uint32_t regs, std::uint32_t ad
 
 std::uint8_t g_store_bank = 0;
 
+// Cost totals (Stats), in microseconds so a long session does not lose the sub-millisecond parts.
+struct Meter {
+    std::uint32_t erases = 0, erase_max_us = 0, prog_hw = 0, prog_max_us = 0;
+    std::uint64_t erase_us = 0, prog_us = 0;
+};
+constinit Meter g_meter{};
+
+std::uint32_t us_since(std::uint32_t c0) {
+    const std::uint32_t per_us = crm::hclk_hz() / 1'000'000u;
+    return (dpdm::cycles() - c0) / (per_us != 0 ? per_us : 1u);
+}
+
 Status hick_on() {
     auto& crm = reg::crm();
     crm.CTRL |= kCrmCtrlHick;
@@ -182,6 +197,16 @@ std::uint8_t store_bank() { return g_store_bank; }
 Status store_erase(std::uint32_t addr) {
     if (!erase_allowed(addr)) return Status::Refused;
     if (const Status h = hick_on(); h != Status::Ok) return h;
+    const std::uint32_t c0 = dpdm::cycles();
+    struct Timed {
+        std::uint32_t c0;
+        ~Timed() {
+            const std::uint32_t us = us_since(c0);
+            ++g_meter.erases;
+            g_meter.erase_us += us;
+            if (us > g_meter.erase_max_us) g_meter.erase_max_us = us;
+        }
+    } timed{c0};
     Status st = Status::VerifyFailed;
     const Tries t = tries_for(addr);
     for (int i = 0; i < t.n; i++) {
@@ -199,6 +224,15 @@ Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data) {
     const std::uint32_t len = static_cast<std::uint32_t>((data.size() + 1) & ~std::size_t{1});
     if (!store_allowed(addr, len)) return Status::Refused;
     if (const Status h = hick_on(); h != Status::Ok) return h;
+    struct Timed {
+        std::uint32_t c0, hw = 0;
+        ~Timed() {
+            const std::uint32_t us = us_since(c0);
+            g_meter.prog_hw += hw;
+            g_meter.prog_us += us;
+            if (us > g_meter.prog_max_us) g_meter.prog_max_us = us;
+        }
+    } timed{dpdm::cycles()};
     for (std::size_t i = 0; i < data.size(); i += 2) {
         const std::uint16_t v = static_cast<std::uint16_t>(data[i] | ((i + 1 < data.size() ? data[i + 1] : 0xFF) << 8));
         const std::uint32_t a = addr + static_cast<std::uint32_t>(i);
@@ -214,9 +248,18 @@ Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data) {
             }
         }
         if (st != Status::Ok) return st;
+        ++timed.hw;
     }
     return Status::Ok;
 }
+
+Stats stats() {
+    const Meter& m = g_meter;
+    return {m.erases, static_cast<std::uint32_t>(math::div_u64_u32(m.erase_us, 1000u)), m.erase_max_us,
+            m.prog_hw, static_cast<std::uint32_t>(math::div_u64_u32(m.prog_us, 1000u)), m.prog_max_us};
+}
+
+void stats_reset() { g_meter = {}; }
 
 const std::uint8_t* store_view(std::uint32_t addr) { return reinterpret_cast<const std::uint8_t*>(addr); }
 
