@@ -13,7 +13,8 @@ of placement), divided by the measured slowdown of where that section ran (--b1 
 so every section is scored as if it ran from the window. "rank" lists the sections by heat per byte and what a window of
 --budget bytes after __hot_start would hold, then predicts, per phase, the share of time added by the code it leaves out
 (its samples x (factor - 1)). "ld" writes that plan as a linker script: link.ld with the hot block replaced by the kept
-sections (asserted to end by --end) and the zero-wait fill replaced by never-sampled code that pads the rest of today's window,
+sections (asserted to end by --end; --force adds deadline code by name) and the zero-wait fill replaced by never-sampled code from past 0x08040000 that pads the rest of today's window (padding with today's window
+code would keep that code fast),
 so on today's chip everything sampled but not kept runs past 0x08040000, as it would under a --end window. "check" reads the
 link of that script and lists any sampled section that still sits in the padded zone. --phases is a JSON list of
 {"name", "t0", "t1"} host wall times (the stream's "wall"); without it the run is one phase.
@@ -204,7 +205,8 @@ def emit_ld(link_text, sections, kept, h, end, pad_to):
     for i, s in enumerate(sections):
         if room <= 0:
             break
-        if i in kept_set or i in h or s[0] in kept_names or not s[0].startswith(".text") or DENY.search(s[0]):
+        # Only code that already runs past today's window: padding with today's window code would keep it fast in the test.
+        if s[1] < WINDOW_END or i in kept_set or i in h or s[0] in kept_names or not s[0].startswith(".text") or DENY.search(s[0]):
             continue
         p = ld_pattern(s)
         if p in seen or any(sections[j][0] == s[0] for j in h):   # a name shared with a sampled section would pull it in
@@ -248,6 +250,7 @@ def main(argv=None):
     ap.add_argument("--out")
     ap.add_argument("--bmap", help="check: the map of the zw_plan link")
     ap.add_argument("--cg", help="the build's LTO call-graph directory (default: <map dir>/cg)")
+    ap.add_argument("--force", help="regex of section names always kept (deadline code the sampler cannot rank)")
     ap.add_argument("--data", choices=("all", "small", "none"), default="all", help="the hot block's data to keep (small: no fonts)")
     a = ap.parse_args(argv)
     phases = json.loads(pathlib.Path(a.phases).read_text()) if a.phases else None
@@ -262,6 +265,9 @@ def main(argv=None):
     nm_text = subprocess.run(["nm", "-S", "-n", a.elf], capture_output=True, text=True, check=True).stdout
     tier0 = tier0_sections(sections, nm_text, a.cg or str(pathlib.Path(a.map).parent / "cg"))
     must = must_sections(sections, hot_start, hot_end, a.data, tier0)
+    if a.force:
+        forced = re.compile(a.force)
+        must |= {i for i, s in enumerate(sections) if forced.search(s[0])}
     kept, used = plan(sections, h, a.end - hot_start, must)
     factor = a.factor or a.b1
 

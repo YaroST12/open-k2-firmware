@@ -51,7 +51,8 @@ class Ld(unittest.TestCase):
         self.assertNotIn("INCLUDE hotfill.ld", text)
         fill = text.split("K2_HOT_FILL_BEGIN")[1]
         pad, past = fill.split('__zw_pad_end = .;')
-        self.assertIn("*(.text.cold_a)", pad)
+        self.assertIn("*(.text.bank2)", pad)       # never sampled and already past today's window
+        self.assertNotIn("cold_a", pad)             # today's window code: as padding it would stay fast
         self.assertNotIn("slow_hot", pad)         # sampled: it must stay past the window ...
         self.assertIn("*(.text.slow_hot)", past)  # ... right after it, where a smaller window's fill would put it
         self.assertNotIn("delay_us", fill)        # timed at wait-state speed
