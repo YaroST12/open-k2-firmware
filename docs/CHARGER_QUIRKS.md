@@ -463,6 +463,8 @@ Same FH22 family as the 1C 100W brick above, a different converter: no 19.4 V fo
   attach's settle (1.5 s) after the comeback, the log says `[CT] port restart: VBUS back ...`; host-tested
   (`test_ufcs_after_a_port_restart_waits_like_a_fresh_attach`), **not verified on hardware**.
 
+- **PD Spec Check after the P60 change** (2026-12-12, ee7aa736, 100 W cable into the K2 bottom port, Cable Off read as 5 A, `runs/2026-12-12-ugreen65-p60/run-all`, 622 s): score 146 (489 on 2026-12-11 under the 27 ms limit), 42 pass / 12 fail. Offers: 5/9/15 V 3 A, 20 V 3.25 A, PPS 5-11 V 4.5 A, PPS 5-21 V 3 A, SPR AVS 9-20 V 3.25 A. PS_RDY on small PPS steps 30-32 ms (P61 note, 85 moves); the other fails repeat the known toggles near 8 / 14 V, the early PS_RDY on slams, entry and handoff, plus AVS listed after PPS (`pdo_order`).
+
 ### Anker Prime 100W (USB-C)
 - `placeholder-vid`: identity FFFF:FFFF.
 - Locked PD after repeated hard resets; needed a replug.
