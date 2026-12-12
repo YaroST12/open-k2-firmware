@@ -74,7 +74,7 @@ inline FooterTone claim_toast(const specsec::ClaimSum& c, const specsec::Cell* c
     const specsec::Cell& cell = cells[c.first];
     s.put(kCheckGrid[static_cast<std::size_t>(k)]).put(K2_P(" rule: "));   // the grid's label (kCheckShort is not linked on the K2)
     const sc::CapsWord* w = sc::caps_check(k) ? sc::caps_word(k, c.first_bit) : nullptr;
-    if (!w || c.first_bit == (cell.value & -cell.value)) put_word(s, static_cast<int>(k), c.first_bit, cell.b);   // b names the lowest bit
+    if (!w || c.first_bit == sc::caps_named_bit(k, cell.value, cell.lo)) put_word(s, static_cast<int>(k), c.first_bit, cell.b);   // b is the named bit's
     else strpack::for_chars(w->text, [&](char ch) { if (ch == '#') s.put_char('?').put_char(w->unit); else s.put_char(ch); });
     if (c.missed > 1) {
         const std::size_t at = s.size();

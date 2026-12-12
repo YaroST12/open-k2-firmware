@@ -989,8 +989,8 @@ void test_start_alone_with_a_spoof_does_not_detach() {
             CHECK_EQ(blob_cable(s), sc::kCableRefused);
             std::array<std::uint8_t, 2> lim{};
             s.result_read(19, lim);
-            CHECK_EQ(int(lim[0]), read ? 100 : 60);
-            CHECK_EQ(int(lim[1]), read ? 28 : 20);
+            CHECK_EQ(int(lim[0]), read ? 100 : 0);   // none read: 0 / 0, the cable rules are notes (Cable::unread)
+            CHECK_EQ(int(lim[1]), read ? 28 : 0);
             CHECK_EQ(g_stub.force_line, 0);
         }
     }

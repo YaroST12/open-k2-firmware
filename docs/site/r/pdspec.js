@@ -26,7 +26,7 @@ var K2PdSpec = (function () {
     var order = P.PDSPEC_CHECKS.map(function (c) { return c.key; });
     d.checks.forEach(function (c) {
       var shown = c.verdict !== "pending" && c.verdict !== "skip" && c.n > 0;
-      c.text = shown ? P.pdSpecCellText(c.key, c.unit, c.worst, c.b) : "-";
+      c.text = shown ? P.pdSpecCellText(c.key, c.unit, c.worst, c.b, P.pdSpecCellLo(c)) : "-";
       c.limit_text = shown ? P.pdSpecLimit(c) : null;
       c.at_text = shown ? P.pdSpecAt(c, order.indexOf(c.key)) : null;
     });
@@ -82,7 +82,7 @@ var K2PdSpec = (function () {
     }
     rows.push(row("Count", c.n), row("Fails", c.fails, c.fails ? "fail" : ""));
     if (c.penalty) rows.push(row("Penalty", c.penalty + " (weight " + c.weight + ")", "fail"));
-    if (tone === "partial") rows.push(row("Note", P.pdSpecNoteText(c.key, c.worst)));
+    if (tone === "partial") rows.push(row("Note", P.pdSpecNoteText(c.key, c.worst, P.pdSpecCellLo(c))));
     return rows;
   }
 

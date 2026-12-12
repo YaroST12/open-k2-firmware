@@ -344,7 +344,7 @@ def _spec_cell_lines(c, indent):
         if c["verdict"] == "fail":
             return [f"{indent}- {c['label']}: FAIL, {c['value_text']}{at}"]
         if c["verdict"] == "unverified":
-            return [f"{indent}- {c['label']}: note, {c['value_text']}{at} ({pdspec_blob.note_text(c['key'], c.get('value'))})"]
+            return [f"{indent}- {c['label']}: note, {c['value_text']}{at} ({pdspec_blob.note_text(c['key'], c.get('value'), pdspec_blob.cell_lo(c))})"]
         return []
     if c["verdict"] == "fail":
         return [f"{indent}- {c['label']}: FAIL, worst {c['value_text']}, {c['fails']} over{kept}"] + _spec_row_lines(c)

@@ -179,8 +179,16 @@ applies once its limit has a source). A check of weight 0 (P61) is a note: over 
 - **Notes.** An offer out of spec but good to have is a note, never a fail: "<what> out of spec (R3.x)". Notes are counted apart (the group
   summary's `note`, the result's `notes`).
 - **Cable presented** (the engine's input, stored in the result): off, 3 A, 5 A, EPR 50V 5A (default) or a vendor identity, from the charger
-  test's spoof list. Off or 3 A: an offer above 3 A is a fail (`# over cable`); an EPR flag behind such a cable is a note. The cable
-  caps the PDP "wanted" currents. A physical e-marker the K2 read still counts. A tool START on a charger that is already attached and a spoof
+  test's spoof list. Off or 3 A: an offer above the cable's current is a fail (`# over cable`); an EPR flag behind a 3 A cable is a note. The cable
+  caps the PDP "wanted" currents. Off and refused judge the physical cable when the K2 read its e-marker on this attach (a cold START's
+  scan, the settle read, a reading kept across the K2's own re-attach; `fusb302::physical_cable`): the run's cable line gives its
+  current and voltage, and the log says `[PDSPEC] cable: e-marker read on this attach`. With none read (a warm START on a line the K2
+  never scanned, a captive cable) the K2 does not guess: the result stores the cable as 0 A / 0 V (`Cable::unread`, cable line
+  `off (no cable read: cable rules are notes)`, log `cable: none read on this attach, cable rules are notes`), an offer above 3 A reads the
+  note `cable not read` (`pdp_fixed` 256, `pdp_avs` 64, `pdp_pps` 512, `pdp_epr` 256; no penalty, never a fail), the EPR flag note
+  is not set, and the PPS upper bound takes the 5 A row (the source saw the real cable). 3 A keeps assuming 3 A / 20 V when nothing was
+  read. Results stored before 2026-12-12 carry 3 A / 20 V for an unread Off cable and keep their verdicts. A tool START on a charger
+  that is already attached and a spoof
   picked (not Off / 3 A) re-attaches through the Ra mode (the Rd and wait of a cold START), so the charger reads the presented cable fresh; a
   K2 powered by the charger starts as before with the cable rules off. A Ra mode that refuses (a live contract, no source) or a START that cannot
   present the spoof runs with the cable rules off and records cable id 6 "refused" (the physical cable's e-marker, with its current and voltage,
@@ -487,12 +495,14 @@ PDO order's "at" reads "the source, rev 3.2" on a pass too (the Python text, the
 column is unchanged, its width is fixed).
 
 Each check's value is its finding bits (`kCapsWords` in `result.hpp`, one bit per row above); the lowest bit set names the cell
-(the grid, the detail's Worst, the footer), `a` is the PDO it names and `b` the value it wants (V whole volts, A 50 mA steps, W
+(the grid, the detail's Worst, the footer; a tool run names the bit lo keeps instead, see Cell naming below), `a` is the PDO it names and `b` the value it wants (V whole volts, A 50 mA steps, W
 whole watts). No bit set reads `fits PDP`. A word with rev 0 (`caps_soft`: only `pdp_pps` bit 8 now) is the highest bit of its check: it alone
 gives hi = 8 (value <= hi passes, a note), any other bit gives hi = 0. Each word names the first revision that makes it a fail (`CapsWord::rev`; 0 = a note at every revision, `caps_soft`): from a
 source reporting that revision or later a finding fails, else it is a note (unverified, no penalty; the footer names the word's own
 revision, "AVS PDP: note, R3.2 rule", "PPS PDP: note, R3.3 rule"; host tools: "(a fail from PD R3.3 on)", "(a note at every
 revision)"; a lost SCEDB: "no SCE"). They take part in the one Get_Revision the order check may send; a list with PPS and no SPR AVS asks too.
+
+**Cell naming** (tool runs): a caps cell keeps one PDO / value pair (a, b). A run of the tool keeps them for the bit it names, picked by rank: a fail at the claim, then the `cable not read` note, then a judged bit, then a soft one (out of spec, `no SCE`), the lowest bit of a rank; caps_meas keeps that bit in lo bits 10..13 as its index + 1 (`caps_named_lo`, `caps_named_bit`). The cell, Worst and the claim headline name it (`3.35A over cable`, not `12V out of spec` beside it; `cable not read` ahead of `12V out of spec`). Lo bits 10..13 at 0 (an older run, or the charger test's Deep stage, whose card forms carry no lo): the lowest bit names the cell, as before. A missed rule whose value the cell does not keep reads `?`.
 
 **USB PD R3.3 V1.0** (Oct 2026; host-tested, not HW verified). Rules the K2 judges from a source that reports Revision 3.3 or later
 (`rev_at_least(rev, 0x33)` in `plan.hpp`; with no Revision heard the R3.2 set stands, every finding a note):

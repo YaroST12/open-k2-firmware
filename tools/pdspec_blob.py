@@ -298,7 +298,7 @@ def decode_section(b, detail=None):
             if d["key"] == "pdo_order" and measured and cell["count"]:
                 order_b, order_lo = want or 0, cell["limit"][0]
             if d["key"] in t["caps_keys"] and cell["count"]:   # a caps rule's want rides in the detail's b
-                cell["value_text"] = cell_text(d["key"], d["unit"], value, want)
+                cell["value_text"] = cell_text(d["key"], d["unit"], value, want, cell["limit"][0] if cell["limit"] else 0)
         cells.append(cell)
     if detail is not None and order_b is not None:
         rejudge(cells, claim_of(order_b, order_lo, 0, epr_seen(cells)), value="value", count="count")   # the header's claim in lo since the claim
@@ -405,7 +405,10 @@ def rev_text(rev):
 
 
 def cable_text(cid, ma50, mv1000):
+    """The cable line: Off and refused with 0 / 0 read no cable on this attach (result.hpp Cable::unread), the rest the limits judged."""
     name = CABLES[cid] if cid < len(CABLES) else f"cable#{cid}"
+    if cid in (1, 6) and not ma50:
+        return f"{name} (no cable read: cable rules are notes)"
     return name if not cid else f"{name} ({ma50 * 50 / 1000:g} A, {mv1000} V)"
 
 
@@ -451,7 +454,7 @@ def group_summary(checks):
                     "unverified": sum(c["verdict"] == "unverified" for c in cells), "notes": len(notes),
                     "penalty": sum(c["penalty"] for c in cells), "fails_total": sum(c["fails"] for c in fails),
                     "worst": None if worst is None else {"key": worst["key"], "label": worst["label"],
-                                                         "text": cell_text(worst["key"], worst["unit"], worst["worst"], worst.get("b"))}})
+                                                         "text": cell_text(worst["key"], worst["unit"], worst["worst"], worst.get("b"), cell_lo(worst))}})
     return out
 
 
@@ -631,11 +634,11 @@ def claim_sum(checks, cl, value="worst", count="n"):
                     out["first_key"], out["first_bit"] = key, b
                     if key == "pdo_order":
                         txt = order_text(b)
-                    elif b == v & -v:
+                    elif b == caps_named_bit(key, v, cell_lo(c)):
                         txt = caps_text(key, b, c.get("b"))
                     else:
                         w = next((w for w in t["caps_words"] if w["key"] == key and w["bit"] == b), None)
-                        txt = w["text"].replace("#", "?" + w["unit"], 1) if w else "?"   # its value is the lowest bit's: the unit only
+                        txt = w["text"].replace("#", "?" + w["unit"], 1) if w else "?"   # its value is the named bit's: the unit only
                     out["first"] = f"{c.get('label', key)}: {txt}"
             b <<= 1
     rv = _rev_name(cl["code"])
@@ -712,8 +715,9 @@ def caps_families(checks, meta, cl=None):
                 if e["worst"] is None:
                     own = bits if key == "pdo_order" else sum(w["bit"] for w in t["caps_words"]
                                                               if w["key"] == key and bits & w["bit"] and caps_rev_index(w["rev"]) == i - 1) or bits
-                    same = own == bits or (own & -own) == (bits & -bits)   # the family's first finding is the cell's: its want is known
-                    e["worst"] = {"key": key, "label": c["label"], "text": cell_text(key, c["unit"], own, c.get("b") if same else None)}
+                    lo = cell_lo(c)
+                    same = own == bits or caps_named_bit(key, own, lo) == caps_named_bit(key, bits, lo)   # the family's first finding is the cell's: its want is known
+                    e["worst"] = {"key": key, "label": c["label"], "text": cell_text(key, c["unit"], own, c.get("b") if same else None, lo)}
             elif nl:
                 e["notes"] += 1
     return out
@@ -1100,7 +1104,7 @@ def decode_tool_record(rec):
              "skip": t["skips"][skip] if vname == "skip" else None, "n": cn, "fails": fails,
              "penalty": 0 if d["inferred"] or not measured else d["weight"] * fails,
              "worst": deq(value) if measured and cn else None, "lo": side(lo, False), "hi": side(hi, True), "a": a, "b": bb}
-        c["text"] = cell_text(key, d["unit"], c["worst"], bb) if measured and cn else "-"
+        c["text"] = cell_text(key, d["unit"], c["worst"], bb, lo) if measured and cn else "-"
         c["limit_text"] = fmt_limit(c) if measured and cn else None
         c["at_text"] = fmt_at(kidx[key], c) if measured and cn else None
         checks.append(c)
@@ -1175,11 +1179,31 @@ def order_text(bits):
     return next((w for bit, w in t["order_words"] if bits & bit), t["order_ok"])
 
 
-def caps_text(key, bits, b=None):
-    """A caps power rule's finding in the K2's words (spectext::put_word): the lowest set bit's text with b in place of '#' (V whole
-    volts, A 50 mA steps, W whole watts; '?' when the detail is not known), "fits PDP" when no bit is set."""
+CAPS_NAMED_SHIFT = 10   # result.hpp kCapsNamedShift: lo bits 10..13 = the named bit's index + 1
+
+
+def cell_lo(c):
+    """A decoded cell's lo (the record's "lo", or the section form's limit), 0 when not kept."""
+    if c.get("lo") is not None:
+        return c["lo"]
+    lim = c.get("limit")
+    return lim[0] if lim else 0
+
+
+def caps_named_bit(key, bits, lo=0):
+    """result.hpp caps_named_bit: the bit a caps cell names and its a / b belong to, kept in lo bits 10..13 (index + 1) by the tool's runs;
+    0 (an older run, the charger test's Deep stage) or a bit not in the value: the lowest bit."""
+    i = (int(lo or 0) >> CAPS_NAMED_SHIFT) & 15
+    named = 1 << (i - 1) if i else 0
+    return named if named & bits else bits & -bits
+
+
+def caps_text(key, bits, b=None, lo=0):
+    """A caps power rule's finding in the K2's words (spectext::put_word): the named bit's text (caps_named_bit) with b in place of '#'
+    (V whole volts, A 50 mA steps, W whole watts; '?' when the detail is not known), "fits PDP" when no bit is set."""
     t = load_tables()
-    w = next((w for w in t["caps_words"] if w["key"] == key and bits & w["bit"]), None)
+    named = caps_named_bit(key, bits, lo)
+    w = next((w for w in t["caps_words"] if w["key"] == key and named & w["bit"]), None)
     if w is None:
         return t["caps_pass"]
     if b is None:
@@ -1191,11 +1215,12 @@ def caps_text(key, bits, b=None):
     return w["text"].replace("#", want + w["unit"])
 
 
-def note_text(key, bits):
+def note_text(key, bits, lo=0):
     """Why a word check's finding is a note (spectext::put_note): the PD revision the named finding fails from (the caps word's own;
     the PDO order's AVS after PPS is R3.2), or a soft finding that is a note at every revision."""
     t = load_tables()
-    w = next((w for w in t["caps_words"] if w["key"] == key and (bits or 0) & w["bit"]), None)
+    named = caps_named_bit(key, bits or 0, lo) if key in t["caps_keys"] else (bits or 0)
+    w = next((w for w in t["caps_words"] if w["key"] == key and named & w["bit"]), None)
     if key in t["caps_keys"] and (bits or 0) & t["caps_no_sce"]:
         return "no SCE answer: the PDP of the PDOs is a bound"
     if w is not None and (not w["rev"] or w["note"]):
@@ -1206,16 +1231,16 @@ def note_text(key, bits):
     return f"a fail from PD R{rev >> 4}.{rev & 15} on"
 
 
-def cell_text(key, unit, v, b=None):
+def cell_text(key, unit, v, b=None, lo=0):
     """A cell's worst value as the K2 words it: PPS_Status bits, the PDO order and the caps rule findings as words, the rest by unit.
-    b: a caps rule's want (the detail's b)."""
+    b: a caps rule's want (the detail's b); lo: the detail's lo (caps_named_bit)."""
     if v is not None and v < NEVER:
         if key == "pps_status":
             return ps_text(v)
         if key == "pdo_order":
             return order_text(v)
         if key in load_tables()["caps_keys"]:
-            return caps_text(key, v, b)
+            return caps_text(key, v, b, lo)
         if key in GAIN_KEYS:   # the gain error and the line's offset; an AVS line near 0.80 / 1.25 is a units bug
             off = gain_offset_mv(b)
             return fmt_value("pct", v) + ", offset " + ("+" if off > 0 else "") + f"{off / 1000:.2f} V" + (", units bug" if key != "pps_gain" and units_bug(v) else "")
@@ -1383,7 +1408,7 @@ def render_text(r):
         if c["verdict"] == "skip":
             lines.append(f"  {c['key']:<15} skip       {c['skip'] or '-'}")
             continue
-        worst = cell_text(c["key"], c["unit"], c["worst"], c.get("b"))
+        worst = cell_text(c["key"], c["unit"], c["worst"], c.get("b"), cell_lo(c))
         lines.append(f"  {c['key']:<15} {c['verdict']:<10} worst {worst:<11} limit {fmt_limit(c):<22} "
                      f"n {c['n']:<3} fails {c['fails']:<3} at {fmt_at(k, c, r.get('version', 2), r.get('passes'))}"
                      + (f"  penalty {c['penalty']}" if c["penalty"] else ""))

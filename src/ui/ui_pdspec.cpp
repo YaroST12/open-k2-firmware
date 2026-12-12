@@ -204,15 +204,19 @@ sc::Cable PdSpecSession::cable() {
 // runs as Off does (cable_real: the physical cable's e-marker when one was read, else 3 A / 20 V) under the id "refused", so the result
 // says why. A source already attached has read the cable (or not) before this: a warm START (start_waiting) re-attaches through the Ra
 // mode, so the source's next look is the presented cable; start() alone cannot, and arming the Ra there would only detach the source.
+// Off and refused with no cable read on this attach keep 0 / 0 (pdspec::Cable::unread): the cable rules read notes; 3 A assumes 3 A / 20 V.
 void PdSpecSession::cable_real(std::uint8_t id) {
     const auto& p = fusb302::physical_cable();
     cable_id_ = id;
-    cable_ma50_ = 60; cable_v_ = 20;
+    const bool guess = id == sc::kCable3A;
+    cable_ma50_ = guess ? 60 : 0; cable_v_ = guess ? 20 : 0;
     if (p.observed) {
         cable_ma50_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_ma / 50, 255));
         cable_v_ = static_cast<std::uint8_t>(std::min<unsigned>(p.max_mv / 1000, 255));
     }
     cable_cls_ = cable_ma50_ * 50u > report_card::kClampMa ? report_card::kClsFiveA : report_card::kClsPlain;
+    if (p.observed) K2LOG("[PDSPEC] cable: e-marker read on this attach, %u mA %u V\n", unsigned(p.max_ma), unsigned(p.max_mv));
+    else K2LOG("[PDSPEC] cable: none read on this attach%s\n", guess ? K2_P(", 3 A / 20 V assumed") : K2_P(", cable rules are notes"));
 }
 void PdSpecSession::present_cable(bool may_detach) {
     if (cable_own_ && cable_id_) return;   // the cold START armed it before the Rd went on
