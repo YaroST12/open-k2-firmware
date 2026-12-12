@@ -464,8 +464,9 @@ private:
     enum class Rs : std::uint8_t { Pass, PassStart, Probe, ProbeStop };   // where a resume picks up (ProbeStop: the probe stage ends)
     // rdy_unjudged: the PS_RDY time was a suspect one over its limit (judge_time): no value for a pass record.
     struct Lat {
-        bool acc = false, rdy = false, never = false, rdy_bad = false, rdy_unjudged = false, acc_exact = false;
+        bool acc = false, rdy = false, never = false, rdy_bad = false, rdy_unjudged = false, acc_exact = false, rdy_exact = false;
         std::uint32_t acc_us = 0, rdy_us = 0;
+        std::int32_t rdy_gap = 0;   // the PS_RDY time's bracket (the ms fallback's)
     };
     // A time from edge / TX_START stamps is exact and judged. A main-loop time (a capture marker of a frame with no edge, the sink's ms
     // stamps) is late by the longest pass in between: flagged suspect; judged when it passes (it only overstates), else counted in

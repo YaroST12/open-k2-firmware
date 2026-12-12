@@ -41,7 +41,8 @@
 .r-ck .r-lead { display: flex; align-items: center; justify-content: center; min-height: 32px; }
 .r-ck .r-at { color: var(--k-dim); }
 .r-ck .r-nn { justify-content: flex-end; }
-.r-ck > .r-why { grid-column: 2 / -1; min-height: 20px; font-size: 12px; color: var(--k-dim); align-items: flex-start; }
+.r-ck > .r-why { grid-column: 2 / -1; min-height: 20px; font-size: 12px; color: var(--k-dim); align-items: flex-start; flex-wrap: wrap; }
+.r-whyn { flex-basis: 100%; }
 .r-ck.r-hd { border-top: 0; }
 .r-ck.r-hd > .r-bx { min-height: 22px; font-size: 12px; color: var(--k-faint); text-transform: uppercase; letter-spacing: .06em; }
 .r-ck:not(.r-hd) { cursor: pointer; }

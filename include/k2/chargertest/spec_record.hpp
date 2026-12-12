@@ -126,6 +126,9 @@ inline constexpr std::array kCommonLimits{
     lim(C::PpsToggle, 0, sc::kToggleOffMv),   // the offset limit; AVS's spread limit is the same 60 mV
     lim(C::AvsToggle, 0, sc::kToggleOffMv),
     lim(C::EAvsToggle, 0, sc::kToggleOffMv),
+    // A small PPS step's PS_RDY judged as the compliance test does (tSrcTransReq + the wire); the entry above (27 ms) stays for older records.
+    lim(C::PpsPsRdy, 0, std::int32_t(t::kSrcTransReqSprMs + t::kPsRdyWireOverheadMs) * kUs),
+    lim(C::PpsRdySpec, 0, std::int32_t(t::kPpsSmallStepMs + t::kPsRdyWireOverheadMs) * kUs),
 };
 // The k-th (1-based) entry of check c, nullptr when it has none.
 constexpr const CommonLimit* common_limit(sc::Check c, unsigned k) {

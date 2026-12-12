@@ -23,6 +23,7 @@ P50	pps_band	1	0	250
 P50	pps_band	2	0	2750
 P60	pps_ps_rdy	1	0	270
 P60	pps_ps_rdy	2	0	2770
+P60	pps_ps_rdy	3	0	3270
 P90	pps_transient	1	0	1500
 X20	pps_status_time	1	0	170
 A30	avs_monotonic	1	-1	0
@@ -66,3 +67,4 @@ E25	eavs_toggle	2	0	6
 P55	pps_backlash	1	0	4
 A55	avs_backlash	1	0	20
 E55	eavs_backlash	1	0	20
+P61	pps_rdy_spec	1	0	270

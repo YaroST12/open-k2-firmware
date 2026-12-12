@@ -1256,7 +1256,9 @@ void late_reads_are_suspect_not_failed() {
         CHECK_EQ(int(e.agg(Check::PsRdyTime).fails), 0);
         CHECK_EQ(int(e.agg(Check::PpsPsRdy).fails), 0);
         CHECK_EQ(int(e.score()), 0);
+        // A late PS_RDY read on a PPS step passes tSrcTransReq (the compliance test's limit); over the spec figure it is suspect, no note.
         CHECK_COND(e.suspects() > 0);
+        CHECK_EQ(int(e.agg(Check::PpsRdySpec).fails), 0);
         for (const TransRec& r : e.trans()) CHECK_COND(r.flags & kTrSuspectStamp);
         for (const PassRec& r : e.passes()) CHECK_EQ(int(r.psrdy_fails), 0);
         const Timers& tm = e.timers();
@@ -2116,20 +2118,27 @@ void slow_pps_fall_fails_the_band() {
     CHECK_EQ(int(slam.band_fails), 1);                   // the way down: 7.535 V to the top of vPpsNew (3465 mV), 377 ms + 5
     CHECK_COND(slam.band_100us >= 3800 && slam.band_100us <= 3850);
     // A 500 mV step down enters vPpsNew (+-5 %) after at most 335 mV of the fall (22 ms): in band in time, but PS_RDY comes 10 ms after
-    // the level, 40 ms after the Accept: the PS_RDY check is the one that tells (the 200 mV last step is 25 ms, on the limit).
+    // the level, 40 ms after the Accept: inside tSrcTransReq (the compliance test's limit), past tPpsSrcTransSmall (the spec figure):
+    // a note on every such step (the 200 mV last step is 25 ms, on the limit).
     CHECK_EQ(int(e.passes()[2].band_fails), 0);
-    CHECK_EQ(int(e.passes()[2].psrdy_fails), 15);
+    CHECK_EQ(int(e.passes()[2].psrdy_fails), 0);
+    CHECK_EQ(int(e.agg(Check::PpsRdySpec).fails), 15);
     CHECK_EQ(int(e.passes()[1].band_fails), 0);          // 100 mV down: 10 ms
+    CHECK_EQ(int(e.agg(Check::PpsPsRdy).fails), 1);     // only the down slam's (399 ms, past tPpsSrcTransLarge + 2 ms)
+    CHECK_EQ(int(e.agg(Check::PpsPsRdy).hi), 277000);
     CHECK_COND(verdict(e, Check::PpsPsRdy) == Verdict::Fail);
+    CHECK_COND(verdict(e, Check::PpsRdySpec) == Verdict::Unverified);
 }
 
 // An SPR AVS APDO beside the PPS one: the AVS window (9-20 V) is swept at 100 / 500 / 1000 mV and slammed, against tAvsSrcTransSmall /
 // the large-step 325 ms, vAvsNew and vAvsValid; no Get_PPS_Status for it. The caps note says both kinds are there.
-// PS_RDY is stamped when its frame has been received, so the reading carries the frame's own wire time: a small PPS step's PS_RDY
-// is judged against tPpsSrcTransSmall (25 ms) plus the 2 ms wire allowance (pd_spec_timing.hpp kPsRdyWireOverheadMs). 26 ms after
-// the Accept passes, 28 ms fails on every small step; the slams (large steps, 275 + 2 ms) pass both.
+// PS_RDY is stamped when its frame has been received, so the reading carries the frame's own wire time (pd_spec_timing.hpp
+// kPsRdyWireOverheadMs, 2 ms). A PPS step up to vPpsSmallStep is judged as the compliance test judges it: tSrcTransReq + 2 ms (327 ms,
+// CTS TEST.PD.PS.SRC.2 #2). Past the spec figure (tPpsSrcTransSmall + 2 ms, 27 ms) it is a note (PpsRdySpec: counted, no penalty).
+// A large step (the slams) keeps tPpsSrcTransLarge + 2 ms (277 ms). 26 ms: pass, no note; 30 ms: pass + a note on every small step;
+// 280 ms: the small steps pass with a note, the slams fail; 330 ms: every step fails (the small ones stay in the note's count).
 void pps_ps_rdy_wire_allowance() {
-    for (const int at : {26, 28}) {
+    for (const int at : {26, 30, 280, 310, 330}) {   // 310: past the small step's capture window (kPostStepUs)
         Sim m;
         m.list({fixed(5000), pps(3300, 11000)});
         m.early_psrdy_ms = at;
@@ -2138,16 +2147,24 @@ void pps_ps_rdy_wire_allowance() {
         drive(m, e);
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
-        CHECK_EQ(int(e.agg(Check::PpsPsRdy).hi), 27000);    // the worst is a small step's: 25 ms + 2
-        CHECK_EQ(int(e.passes()[3].psrdy_fails), 0);
-        if (at == 26) {
-            CHECK_COND(verdict(e, Check::PpsPsRdy) == Verdict::Pass);
-            CHECK_EQ(int(e.passes()[1].psrdy_fails), 0);
-        } else {
-            CHECK_COND(verdict(e, Check::PpsPsRdy) == Verdict::Fail);
-            CHECK_EQ(int(e.passes()[1].psrdy_fails), int(e.passes()[1].steps));
-            CHECK_EQ(int(e.agg(Check::PpsPsRdy).worst), 28000);
-        }
+        const Agg& rdy = e.agg(Check::PpsPsRdy);
+        const Agg& note = e.agg(Check::PpsRdySpec);
+        const int small = int(e.passes()[0].steps) + int(e.passes()[1].steps) + int(e.passes()[2].steps);   // the 20, 100 and 500 mV passes
+        CHECK_EQ(int(note.n), small);
+        CHECK_EQ(int(note.hi), 27000);
+        CHECK_EQ(int(note.fails), at > 27 ? small : 0);   // a step past 327 ms fails P60 and stays in the note's count
+        CHECK_COND(verdict(e, Check::PpsRdySpec) == (at > 27 ? Verdict::Unverified : Verdict::Pass));
+        CHECK_EQ(int(note.worst), at * 1000);
+        CHECK_EQ(int(e.passes()[1].psrdy_fails), at > 327 ? int(e.passes()[1].steps) : 0);
+        CHECK_EQ(int(e.passes()[3].psrdy_fails), at > 277 ? 2 : 0);              // the slam pass, up and down
+        CHECK_COND(verdict(e, Check::PpsPsRdy) == (at > 277 ? Verdict::Fail : Verdict::Pass));
+        if (at == 280) CHECK_EQ(int(rdy.hi), 277000);                             // the worst is a slam's
+        static unsigned clean = 0;                                                // the note adds no penalty
+        if (at == 26) clean = e.score();
+        if (at == 30) CHECK_EQ(int(e.score()), int(clean));
+        if (at == 330) CHECK_EQ(int(rdy.fails), small + 2);
+        std::printf("  pps ps_rdy %d ms: P60 %s %u/%u, P61 %u/%u, score %u\n", at, verdict_name(verdict(e, Check::PpsPsRdy)), unsigned(rdy.fails),
+                    unsigned(rdy.n), unsigned(note.fails), unsigned(note.n), unsigned(e.score()));
     }
 }
 

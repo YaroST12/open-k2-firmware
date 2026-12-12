@@ -425,6 +425,16 @@ void test_dump_renders() {
         settle(ui); dump("toast", rot);
         press(ui, Button::Plus);
         settle(ui); dump("toast_next", rot);
+        {   // a run whose small PPS steps sent PS_RDY at 30-39 ms: P60 passes (the compliance test's 327 ms), P61 reads a note
+            auto& rdy = const_cast<sc::Agg&>(ui.pd_spec().engine()->agg(sc::Check::PpsPsRdy));
+            auto& note = const_cast<sc::Agg&>(ui.pd_spec().engine()->agg(sc::Check::PpsRdySpec));
+            rdy = {}; rdy.n = 508; rdy.worst = 92000; rdy.hi = 277000; rdy.skip = sc::Skip::None;
+            note = {}; note.n = 506; note.fails = 15; note.worst = 39000; note.hi = 27000; note.skip = sc::Skip::None;
+            CHECK_COND(specsec::cell_of(sc::Check::PpsPsRdy, rdy).verdict() == sc::Verdict::Pass);
+            CHECK_COND(specsec::cell_of(sc::Check::PpsRdySpec, note).verdict() == sc::Verdict::Unverified);
+        }
+        for (int i = 0; i < 16; i++) press(ui, Button::Plus);   // the PPS group: P60 and the P61 note row under it
+        settle(ui); dump("results_pps", rot);
     }
     // Waiting (no capabilities yet) and the self-powered refusal.
     for (uint8_t rot = 0; rot < 4; rot++) {

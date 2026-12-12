@@ -145,7 +145,7 @@ test("the PD Spec run: a tile per family, every check with its verdict, limit, c
   assert.equal(v.sections[1].title, "Caps by PD revision");
   assert.equal(v.sections[1].groups.length, 6);
   // one section per key family, its checks in key order and titled by key (a 48-cell record: the stable, pass-shape and probe cells pending, still listed)
-  assert.deepEqual(v.sections.slice(2).map((s) => s.groups.length), [5, 7, 4, 15, 14, 14, 8, 2, 2]);
+  assert.deepEqual(v.sections.slice(2).map((s) => s.groups.length), [5, 7, 4, 16, 14, 14, 8, 2, 2]);
   assert.deepEqual(v.sections[3].groups.map((g) => g.title), ["T10 Accept", "T20 PS_RDY time", "T30 VBUS start", "T40 Rise time", "T50 Fall time",
     "T60 APDO entry", "T70 APDO handoff"]);
   const rows = (title) => Object.fromEntries(v.sections.flatMap((s) => s.groups).find((g) => g.title === title || g.title.slice(4) === title).rows.map((x) => [x.label, x.value]));

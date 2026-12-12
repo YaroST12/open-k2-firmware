@@ -164,7 +164,7 @@ class Tables(unittest.TestCase):
 
     def test_parsed_tables(self):
         t = pb.load_tables()
-        self.assertEqual(len(t["checks"]), 71)
+        self.assertEqual(len(t["checks"]), 72)
         self.assertEqual(t["checks"][0]["key"], "accept_time")
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["key"], "source_reset")   # PSC1 blobs end here; the new checks are appended
         self.assertEqual(t["checks"][pb.PSC1_CHECKS - 1]["weight"], 20)
@@ -179,7 +179,9 @@ class Tables(unittest.TestCase):
                          [(f + k, w) for k, w in (("gain", 2), ("step", 1), ("range", 3), ("rdy_early", 3)) for f in ("pps_", "avs_", "eavs_")])
         self.assertEqual([(c["ref"], c["key"], c["inferred"]) for c in t["checks"][63:]],
                          [("P25", "pps_toggle", False), ("A25", "avs_toggle", False), ("E25", "eavs_toggle", False), ("P55", "pps_backlash", False),
-                          ("A55", "avs_backlash", False), ("E55", "eavs_backlash", False), ("T60", "apdo_entry", False), ("T70", "apdo_handoff", False)])
+                          ("A55", "avs_backlash", False), ("E55", "eavs_backlash", False), ("T60", "apdo_entry", False), ("T70", "apdo_handoff", False),
+                          ("P61", "pps_rdy_spec", False)])
+        self.assertEqual([c["key"] for c in t["checks"] if c["weight"] == 0], ["pps_rdy_spec"])   # a note check: no penalty
         self.assertEqual(t["caps_keys"], ["pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr"])
         self.assertEqual((pb.caps_text("pdp_avs", 8, 100), pb.caps_text("pdp_fixed", 2, 65), pb.caps_text("pdp_fixed", 2, 44),
                           pb.caps_text("pdp_pps", 1 | 2, 9), pb.caps_text("pdp_epr", 0, 0), pb.caps_text("pdp_epr", 8, 140)),
@@ -201,7 +203,7 @@ class Tables(unittest.TestCase):
         refs = {c["key"]: c["ref"] for c in t["checks"]}
         self.assertEqual((refs["accept_time"], refs["pdo_order"], refs["pps_stable"], refs["source_reset"], refs["pps_status"]),
                          ("T10", "C10", "P20", "R10", "X10"))
-        self.assertEqual([c["id"] for c in t["checks"]], list(range(71)))
+        self.assertEqual([c["id"] for c in t["checks"]], list(range(72)))
         self.assertEqual((refs["pps_gain"], refs["avs_step"], refs["eavs_range"], refs["pps_rdy_early"]), ("P15", "A35", "E45", "P65"))
         self.assertEqual(t["by_key"][:2] + t["by_key"][-2:], ["pdo_order", "pdp_fixed", "pps_status", "pps_status_time"])
 
@@ -324,7 +326,7 @@ class Decode(unittest.TestCase):
         self.assertEqual(r["score"], self.fw_score - 3)
         self.assertEqual(r["score"], 6)
         self.assertEqual(r["score"], sum(c["penalty"] for c in r["checks"]))
-        self.assertEqual(r["tally"], {"pass": 3, "fail": 2, "skip": 63, "unverified": 3})
+        self.assertEqual(r["tally"], {"pass": 3, "fail": 2, "skip": 64, "unverified": 3})
         self.assertEqual((r["version"], r["caps_note"], r["full20"]), (3, "PPS without AVS: allowed before PD R3.3", True))
         m = r["meta"]
         self.assertEqual((m["families_text"], m["cable"], m["cable_ma"], m["cable_mv"], m["revision_text"], m["notes"]),
@@ -456,7 +458,7 @@ class Decode(unittest.TestCase):
         self.assertEqual(g["Fixed levels"]["worst"]["key"], "ps_rdy_early")
         self.assertEqual(g["Resets and detach"]["worst"]["key"], "hr_recover")
         self.assertEqual(sum(x["penalty"] for x in self.r["groups"]), self.r["score"])
-        self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 71)
+        self.assertEqual(sum(x["pass"] + x["fail"] + x["skip"] + x["unverified"] for x in self.r["groups"]), 72)
         self.assertIn("  Offers and power pass 0  fail 0", pb.render_text(self.r))
 
     def test_caps_families_by_revision(self):
@@ -613,6 +615,23 @@ class RecordV7(unittest.TestCase):
                 self.assertEqual(c["verdict"], "pending")
         m = sum(1 for line in (FIXTURES / "tool_v7_gold.tsv").read_text().splitlines() if line.startswith("M "))
         self.assertEqual(m, sum(1 for row in d["matrix"]["rows"].values() for x in row if x not in (None, "na")))
+
+    def test_v7_p60_compliance_limit_and_p61_note(self):
+        # A small PPS step's PS_RDY is judged against tSrcTransReq + 2 ms (P60); past the spec figure (25 + 2 ms) it is a P61 note with
+        # no penalty. The golden has 15 such steps at 39 ms: P60 fails only on the slam (399 ms over 277 ms).
+        d = pb.decode_tool_record(bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip()))
+        c = {x["key"]: x for x in d["checks"]}
+        self.assertEqual((c["pps_ps_rdy"]["verdict"], c["pps_ps_rdy"]["fails"], c["pps_ps_rdy"]["hi"]), ("fail", 1, 277000))
+        n = c["pps_rdy_spec"]
+        self.assertEqual((n["verdict"], n["fails"], n["n"], n["worst"], n["hi"], n["penalty"]), ("unverified", 15, 506, 39000, 27000, 0))
+        self.assertIn("P61 pps_rdy_spec    unverified worst 39.0 ms", d["text"])
+        self.assertEqual(pb.limit_tables()[("pps_ps_rdy", 3)], (0, 3270))   # appended: index 1 (27 ms) stays for older records
+        # The same run written before P61 (tool_v7_gold_pre_p61.hex): its stored P60 fail and penalty decode as they were.
+        old = pb.decode_tool_record(bytes.fromhex((FIXTURES / "tool_v7_gold_pre_p61.hex").read_text().strip()))
+        o = {x["key"]: x for x in old["checks"]}
+        self.assertEqual((o["pps_ps_rdy"]["verdict"], o["pps_ps_rdy"]["fails"], o["pps_ps_rdy"]["penalty"]), ("fail", 16, 32))
+        self.assertEqual(o["pps_rdy_spec"]["verdict"], "pending")
+        self.assertEqual(sum(x["penalty"] for x in d["checks"]), sum(x["penalty"] for x in old["checks"]) - 30)
 
     def test_v7_reads_past_a_newer_check(self):
         # tool_v7_unknown.hex (tests/test_spec_record.cpp): a record with a check id this table lacks (its cell and matrix row), then

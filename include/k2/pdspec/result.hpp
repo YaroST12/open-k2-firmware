@@ -102,6 +102,10 @@ enum class Check : std::uint8_t {
     EAvsBacklash,
     ApdoEntry,      // fixed 5 V straight to an APDO's middle and top: kEn* fault bits
     ApdoHandoff,    // APDO to APDO (PPS to AVS) with no 5 V between: kEn* fault bits
+    // Appended for the compliance-test limit on small PPS steps (version 7 record only): PpsPsRdy judges a step up to vPpsSmallStep against
+    // tSrcTransReq as CTS TEST.PD.PS.SRC.2 #2 does; this one keeps the spec figure (tPpsSrcTransSmall, PD R3.3 4.5.2.1, SPT 7.1.4.2.1 #11)
+    // as a note: no penalty, its fails = the small steps whose PS_RDY came later, its worst = the latest.
+    PpsRdySpec,
     Count
 };
 inline constexpr std::size_t kChecks = static_cast<std::size_t>(Check::Count);
@@ -152,7 +156,7 @@ struct CheckDef {
     const char* label;      // on the K2 (<= 13 characters, the result grid's cell)
     Kind kind;
     Unit unit;
-    std::uint8_t weight;    // penalty points per failed measurement (provisional)
+    std::uint8_t weight;    // penalty points per failed measurement (provisional); 0 = a note: a count over the limit reads Unverified
     bool inferred = false;  // the limit is a K2 figure, not the specification's: the check is reported as Unverified, no penalty
 };
 
@@ -241,6 +245,8 @@ inline constexpr std::array<CheckDef, kChecks> kDefs{{
     // value = the kEn* bits (0 = clean), filed under the APDO asked for
     {'T', 60, kColProg, K2_P("apdo_entry"), K2_P("APDO entry"), Kind::Max, Unit::Count, 3},
     {'T', 70, kColProg, K2_P("apdo_handoff"), K2_P("APDO handoff"), Kind::Max, Unit::Count, 3},
+    // value = Accept -> PS_RDY of a PPS step up to vPpsSmallStep, limit tPpsSrcTransSmall + the wire (27 ms); weight 0: a note, no penalty
+    {'P', 61, kColRun, K2_P("pps_rdy_spec"), K2_P("PPS rdy 25ms"), Kind::Max, Unit::Us, 0},
 }};
 static_assert(kDefs.size() == kChecks);
 
@@ -625,6 +631,7 @@ static_assert(sizeof(Agg) == 20, "kChecks of these live in RAM for the whole run
 constexpr Verdict verdict(Check c, const Agg& a) {
     const Verdict v = a.verdict();
     if (word_check(c) && v == Verdict::Pass && a.worst != 0) return Verdict::Unverified;
+    if (def(c).weight == 0 && v == Verdict::Fail) return Verdict::Unverified;   // a note check (PpsRdySpec): over its limit is a note
     return def(c).inferred && v != Verdict::Skip ? Verdict::Unverified : v;
 }
 

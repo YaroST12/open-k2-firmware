@@ -44,10 +44,12 @@ inline constexpr std::array kToolOrder{
     C::PpsRdyEarly, C::AvsRdyEarly, C::EAvsRdyEarly,
     // Probes: toggles, backlash, entry and handoff (the version 7 record only).
     C::PpsToggle, C::AvsToggle, C::EAvsToggle, C::PpsBacklash, C::AvsBacklash, C::EAvsBacklash, C::ApdoEntry, C::ApdoHandoff,
+    // Appended after the probes (version 7 only, cells by id): the spec figure of a small PPS step's PS_RDY, a note.
+    C::PpsRdySpec,
 };
 inline constexpr std::size_t kToolCells = kToolOrder.size();
 static_assert(kToolCells == sc::kChecks, "the tool judges every check");
-inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3, 12, 8};
+inline constexpr std::array<std::uint8_t, kToolGroups> kToolGroupSize{5, 9, 10, 7, 2, 8, 7, 3, 12, 9};
 // The cells of the old record (before the EPR AVS walk): the first ones of kToolOrder.
 inline constexpr std::size_t kToolCellsV1 = pdspec::kChecksV41;
 static_assert(kToolOrder[kToolCellsV1 - 1] == C::ReattachCaps && kToolOrder[kToolCellsV1] == C::EAvsMonotonic, "the old cells come first");
