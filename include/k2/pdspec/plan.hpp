@@ -306,6 +306,9 @@ struct CapsIn {
     std::uint8_t cable_id = 0;
     std::uint16_t cable_ma = 3000;
     bool cable_epr = false;
+    // Cable Off (or a refused spoof) with no cable read on this attach: the source saw a cable the K2 did not read. An offer over 3 A is
+    // then the "# no e-marker" note (caps_unread_bit), never "over cable", and no 3 A cable is assumed where it would fail an offer.
+    bool cable_unread = false;
     // Per-check selected finding bits (default: all bits). Unselected bits are ignored inside caps_rules() so f.a/f.b never latch
     // from a masked-out lower bit.
     std::array<std::uint16_t, kCapsChecks> sel = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
@@ -314,14 +317,16 @@ struct CapsIn {
 // (kCapsWords unit); skip != None = the family does not apply (no AVS, no PPS, no EPR list).
 struct CapsFind {
     std::int32_t bits = 0;
-    std::uint8_t a = 0, b = 0;
+    std::uint8_t a = 0, b = 0;   // the named bit's (caps_named_bit: with CapsRules::named the lowest judged bit, else the lowest)
     Skip skip = Skip::None;
+    std::int32_t soft = 0;       // CapsRules::named: the check's soft bits and "no SCE", which name the cell only when alone
 };
 struct CapsRules {
     std::array<CapsFind, kCapsChecks> f{};   // by Check::PdpFixed + i
     std::uint8_t pdp_w = 0;                  // the Max PDP the rules used (SPR, at most 100 W)
     bool pdp_ext = false;                    // ... from Source_Capabilities_Extended (else the largest SPR fixed PDO)
     bool sce_lost = false;                   // ... the SCEDB was asked for and never came (CapsIn::sce_lost): the four rules skip, "no SCE"
+    bool named = false;                      // a / b name the lowest judged bit (caps_meas lo |= kCapsNamedLo): the PD Spec tool's runs
     bool any() const { for (const CapsFind& x : f) if (x.bits) return true; return false; }
 };
 CapsRules caps_rules(const CapsIn& in);

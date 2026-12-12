@@ -548,10 +548,10 @@ void caps_rules_sbs() {
     CHECK_EQ(m.lo, 100);
     CHECK_EQ(m.hi, 0);
     CHECK_EQ(caps_meas(r, 1, rev(3, 1)).hi, kCapsNote);
-    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 8);
+    CHECK_EQ(caps_meas(r, 0, rev(3, 2)).hi, 8 | 256);
     CHECK_EQ(caps_meas(r, 0, rev(3, 1)).hi, kCapsNote);
     CHECK_EQ(caps_meas(r, 0, pd::Revision{}).hi, kCapsNote);
-    CHECK_EQ(caps_soft(Check::PdpFixed), 8);
+    CHECK_EQ(caps_soft(Check::PdpFixed), 8 | 256);
     // Bits together: 2 | 8 and 4 fail on R3.2, both bits kept; below it only the R2.0 rules (1, 2) fail.
     for (const std::int32_t bits : {2 | 8, 4, 1 | 8}) {
         CapsRules x = r;
@@ -798,8 +798,8 @@ void caps_rules_r33() {
     r = with(p65, rev(3, 3), false);
     check_find(r.f[2], 8, 0, 0);   // before it the AVS may be deferred (3.2.4 item 3a): a note at every revision
     CHECK_COND(txt(caps_word(Check::PdpPps, 8)->text) == "no AVS yet");
-    CHECK_EQ(caps_soft(Check::PdpPps), 8 | 32);
-    CHECK_EQ(caps_meas(r, 2, rev(3, 3)).hi, 8 | 32);
+    CHECK_EQ(caps_soft(Check::PdpPps), 8 | 32 | 512);
+    CHECK_EQ(caps_meas(r, 2, rev(3, 3)).hi, 8 | 32 | 512);
     CHECK_EQ(int(caps_verdict(r, 2, rev(3, 3))), int(Verdict::Unverified));
     // A judged R3.2 bit beside it still fails on R3.2 (4 | 2: the R3.3 bit is a note there, the R3.2 one is not).
     r.f[2].bits = 2 | 4;
@@ -904,13 +904,77 @@ void caps_rules_masked_sel() {
     in.cable_id = 1;
     in.cable_ma = 3000;
     const CapsRules all = caps_rules(in);
-    check_find(all.f[0], 8 | 32, 3, 12);
-    check_find(all.f[2], 32 | 64, 6, 9);
+    // The tool's runs (a cable chosen) name the lowest judged bit: the over-cable PDOs, not the soft out-of-spec ones (kCapsNamedLo).
+    check_find(all.f[0], 8 | 32, 5, 100);
+    check_find(all.f[2], 32 | 64, 7, 100);
+    CHECK_EQ(caps_meas(all, 0, rev(3, 2)).lo & kCapsNamedLo, kCapsNamedLo);
+    CHECK_EQ(caps_named_bit(Check::PdpFixed, 8 | 32, kCapsNamedLo), 32);
+    CHECK_EQ(caps_named_bit(Check::PdpFixed, 8 | 32, 0), 8);   // a run stored before the flag: the lowest bit
+    CHECK_EQ(caps_named_bit(Check::PdpPps, 32 | 256, kCapsNamedLo), 256);
+    CHECK_EQ(caps_named_bit(Check::PdpPps, 8 | 32, kCapsNamedLo), 8);   // soft bits alone: the lowest
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 8 | 32, kCapsNamedLo)->text) == "# over cable");
+    // The charger test's Deep stage (no cable chosen) keeps the lowest bit's a / b and no flag: its card forms carry no lo.
+    in.cable_id = 0;
+    const CapsRules ct = caps_rules(in);
+    check_find(ct.f[0], 8, 3, 12);
+    CHECK_EQ(caps_meas(ct, 0, rev(3, 2)).lo & kCapsNamedLo, 0);
+    in.cable_id = 1;
     // Mask to R2.0 cable-limit bits only: f.a/f.b must name the over-cable PDOs (5 and 7, 100 = 5.0 A), not the masked R3.2 bits.
     in.sel = {32, 32, 64, 64};
     const CapsRules masked = caps_rules(in);
     check_find(masked.f[0], 32, 5, 100);
     check_find(masked.f[2], 64, 7, 100);
+}
+
+// Cable Off with no cable read on this attach (CapsIn::cable_unread): an offer over 3 A is the "# no e-marker" note, never "over cable",
+// and no 3 A cable is assumed where it would fail an offer (the PPS upper bound); the EPR flag behind it says nothing.
+void caps_rules_cable_unread() {
+    const std::uint32_t k5 = wf(5000, 3000);
+    // The 67 W charger with captive cables: 20 V 3.35 A, PPS 5-11 V 5 A.
+    const auto c67 = spr({k5, wf(9000, 3000), wf(12000, 3000), wf(15000, 3000), wf(20000, 3350), wpps(5000, 11000, 5000), wpps(5000, 21000, 3200)});
+    CapsIn in{&c67, nullptr, 67, 0, false, rev(3, 1), true};
+    in.cable_id = kCableOff;
+    in.cable_unread = true;
+    CapsRules r = caps_rules(in);
+    CHECK_EQ(r.f[0].bits & (32 | 256), 256);
+    CHECK_EQ(r.f[2].bits & (64 | 512), 512);
+    for (const std::uint8_t h : {std::uint8_t(0), std::uint8_t(0x31), std::uint8_t(0x32), std::uint8_t(0x33)}) {
+        CHECK_EQ(word_fail_bits(Check::PdpFixed, r.f[0].bits, h) & 256, 0);
+        CHECK_EQ(word_fail_bits(Check::PdpPps, r.f[2].bits, h) & 512, 0);
+    }
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 1))), int(Verdict::Unverified));
+    CHECK_COND(txt(caps_word(Check::PdpFixed, 256)->text) == "# no e-marker");
+    // The same list with a 3 A cable read: the hard bits as before.
+    in.cable_unread = false;
+    in.cable_ma = 3000;
+    r = caps_rules(in);
+    CHECK_EQ(r.f[0].bits & (32 | 256), 32);
+    CHECK_EQ(r.f[2].bits & (64 | 512), 64);
+    CHECK_EQ(int(caps_verdict(r, 0, rev(3, 1))), int(Verdict::Fail));
+    // A 15 V Prog at 3.3 A on a 50 W PDP (Table 3.4: at least 3 A, more with a 5 A cable, at most PDP / V): a read 3 A cable fails it
+    // ("needs 3A"), a cable not read does not (the source saw the cable): the note says it is over 3 A.
+    const auto c50 = spr({k5, wf(9000, 3000), wf(15000, 3000), wf(20000, 2500), wpps(5000, 16000, 3300)});
+    CapsIn p{&c50, nullptr, 50, 0, false, rev(3, 2), true};
+    p.cable_id = kCableOff;
+    p.cable_ma = 3000;
+    CHECK_EQ(caps_rules(p).f[2].bits & (2 | 64 | 512), 2 | 64);
+    p.cable_unread = true;
+    CHECK_EQ(caps_rules(p).f[2].bits & (2 | 64 | 512), 512);
+    // EPR Capable behind a cable not read: no "EPR, 3A cable" note (the source saw the real cable).
+    const auto ce = spr({wf(5000, 3000, 1u << 23), wf(9000, 3000), wf(15000, 3000), wf(20000, 5000)});
+    const auto ee = epr({wf(5000, 3000, 1u << 23), wf(9000, 3000), wf(15000, 3000), wf(20000, 5000), 0, 0, 0, wf(28000, 5000)});
+    CapsIn e{&ce, &ee, 100, 140, false, rev(3, 2), true};
+    e.cable_id = kCableOff;
+    e.cable_unread = true;
+    r = caps_rules(e);
+    CHECK_EQ(r.f[3].bits & 32, 0);
+    CHECK_EQ(r.f[3].bits & 256, 256);
+    CHECK_EQ(r.f[0].bits & 256, 256);
+    // The session's cable state: Off / refused with 0 / 0 is unread, a read or assumed 3 A is not.
+    CHECK_COND((Cable{kCableOff, 0, 0}).unread());
+    CHECK_COND((Cable{kCableRefused, 0, 0}).unread());
+    CHECK_COND(!(Cable{kCableOff, 5000, 20000}).unread());
+    CHECK_COND(!(Cable{kCable3A, 0, 0}).unread());
 }
 
 // Each rule against the revision heard (docs/PD_SPEC_RULES.md): a fail from its first revision (to its last), a note below it, a note
@@ -1105,6 +1169,7 @@ int main() {
     pdo_order_by_revision();
     caps_rules_cable3a();
     caps_rules_masked_sel();
+    caps_rules_cable_unread();
     walk_covers_every_ordered_pair_once();
     walk_of_four_levels();
     levels_of_a_typical_list();

@@ -162,9 +162,10 @@ static_assert(fits_px_p(kSmallAdvPx, K2_P("Fail, R3.2 rule"), 208 - kit::kKvValu
 static_assert(fits_px_p(kSmallAdvPx, K2_P("note, R3.0-3.1"), 208 - kit::kKvValueX - 4), "the caps note text is wider than the Detail value box");
 static_assert(fits_px_p(kSmallAdvPx, K2_P("PDP 100W, no SCE"), 208 - kit::kKvValueX - 4), "the caps limit text is wider than the Detail value box");
 // The finding in words: the PDO order's name, or a caps rule's words with b in place of '#' ("15-20V want 5A"), "fits PDP" when none.
-inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
+// lo: the cell's lo (sc::caps_named_bit: which bit the cell names and b belongs to).
+inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t b, std::int32_t lo = 0) {
     if (!is_caps(check)) { s.put(sc::order_name(value)); return; }
-    const sc::CapsWord* w = sc::caps_word(static_cast<sc::Check>(check), value);
+    const sc::CapsWord* w = sc::caps_word(static_cast<sc::Check>(check), value, lo);
     if (!w) { s.put(sc::kCapsPass); return; }
     strpack::for_chars(w->text, [&](char ch) {
         if (ch != '#') { s.put_char(ch); return; }
@@ -180,13 +181,13 @@ inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
 
 // A word check's note: the soft bits alone name their finding; else "note, R3.x rule", the revision the named finding fails from (the
 // caps word's rev; the PDO order's AVS after PPS is R3.2).
-inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t b) {
+inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t b, std::int32_t lo = 0) {
     const sc::Check c = static_cast<sc::Check>(check);
     if (is_caps(check) && (value & sc::kCapsNoSce)) { s.put(K2_P("no SCE")); return; }   // the PDOs' PDP is a bound: every finding a note
-    const sc::CapsWord* w = is_caps(check) ? sc::caps_word(c, value) : nullptr;
+    const sc::CapsWord* w = is_caps(check) ? sc::caps_word(c, value, lo) : nullptr;
     const unsigned rev = w && w->rev ? w->rev : is_caps(check) ? 0x32u : sc::order_rev(value);
     if (is_caps(check) && !(value & ~sc::caps_soft(c))) {   // the soft bits alone: the finding; an out of spec offer names its revision
-        put_word(s, check, value, b);
+        put_word(s, check, value, b, lo);
         if (w && w->note) s.put(K2_P(" (R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put_char(')');
         return;
     }
@@ -273,7 +274,7 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
     text.clear();
     shown = {};
     if (is_order(check) && c.measured()) {
-        put_word(text, check, c.value, c.b);
+        put_word(text, check, c.value, c.b, c.lo);
         shown = text.view();
         return c.verdict() == sc::Verdict::Fail ? kit::Verdict::Fail : c.verdict() == sc::Verdict::Pass ? kit::Verdict::Pass : kit::Verdict::None;
     }
@@ -304,8 +305,8 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     if (v == sc::Verdict::Skip) { s.put(K2_P("Skipped: ")).put(sc::skip_name(c.skip())); return FooterTone::Info; }
     if (v == sc::Verdict::Pending) { s.put(K2_P("Not reached")); return FooterTone::Info; }
     if (is_order(check) && c.measured()) {
-        if (v == sc::Verdict::Unverified) put_note(s, check, c.value, c.b);
-        else put_word(s, check, c.value, c.b);
+        if (v == sc::Verdict::Unverified) put_note(s, check, c.value, c.b, c.lo);
+        else put_word(s, check, c.value, c.b, c.lo);
         return v == sc::Verdict::Fail ? FooterTone::Error : v == sc::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
     }
     if (v == sc::Verdict::Unverified) { s.put(K2_P("Unverified. K2's own limit")); return FooterTone::Info; }

@@ -176,7 +176,7 @@ var K2Report = (function () {
     (d.checks || []).forEach(function (c) {
       if (c.text !== undefined) return;
       var s = shown(c);
-      c.text = s ? p.pdSpecCellText(c.key, c.unit, c.worst, c.b) : "-";
+      c.text = s ? p.pdSpecCellText(c.key, c.unit, c.worst, c.b, p.pdSpecCellLo(c)) : "-";
       c.limit_text = s ? p.pdSpecLimit(c) : null;
       c.at_text = s ? p.pdSpecAt(c, keys.indexOf(c.key), d.version, d.passes) : null;
     });

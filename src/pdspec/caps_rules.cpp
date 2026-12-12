@@ -18,10 +18,12 @@ int find_fixed(const pd::SourceCaps& c, std::size_t k, std::uint16_t mv) {
 }
 std::uint8_t amps50(std::uint32_t ma) { return static_cast<std::uint8_t>(std::min<std::uint32_t>((ma + 25) / 50, 255)); }
 
-// A finding: the bit, and the PDO (1-based, 0 = none) and wanted value of the lowest selected bit seen first.
+// A finding: the bit, and the PDO (1-based, 0 = none) and wanted value of the named bit seen first (caps_named_bit: the lowest judged
+// bit, else the lowest; f.soft says which bits are not judged).
 void hit(CapsFind& f, std::int32_t bit, std::size_t pos, std::uint32_t b, std::uint16_t sel) {
     if (!(bit & sel)) return;
-    if (!f.bits || bit < (f.bits & -f.bits)) {
+    const std::int32_t all = f.bits | bit, judged = all & ~f.soft;
+    if (!(f.bits & bit) && (judged ? judged & -judged : all & -all) == bit) {
         f.a = static_cast<std::uint8_t>(pos);
         f.b = static_cast<std::uint8_t>(std::min<std::uint32_t>(b, 255));
     }
@@ -103,14 +105,15 @@ void spr_avs(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::ui
 // Table 3.4's current bounds for a Prog of v volts at a Port PDP of pdp (mW): RoundDown(PDP / V) where the row divides (div), else
 // at least 3 A and above it only with a 5 A cable.
 struct Bounds { std::uint32_t lo, hi; };
-Bounds pps_bounds(std::uint32_t v, bool div, std::uint32_t pdp, bool cable5) {
+// cable_hi: the upper bound may take a 5 A cable (one read, or a cable not read: the source saw it, the K2 did not).
+Bounds pps_bounds(std::uint32_t v, bool div, std::uint32_t pdp, bool cable5, bool cable_hi) {
     const std::uint32_t rd = pdp / v / 50 * 50;
     if (div) return {rd > 3000 && !cable5 ? 3000 : rd, rd};
-    return {3000, cable5 ? std::max<std::uint32_t>(rd, 3000) : 3000};
+    return {3000, cable5 || cable_hi ? std::max<std::uint32_t>(rd, 3000) : 3000};
 }
 
-void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32_t present, bool cable5, bool r33, bool r30, bool skedb,
-         std::uint16_t sel, CapsFind& f) {
+void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32_t present, bool cable5, bool unread, bool r33, bool r30,
+         bool skedb, std::uint16_t sel, CapsFind& f) {
     bool any = false, avs = false;
     for (std::size_t i = 0; i < k; ++i) avs = avs || (c.pdos[i].type == pd::PdoType::Avs && (c.pdos[i].raw >> 28) == 0xE);
     for (std::size_t i = 0; i < k; ++i) {
@@ -135,9 +138,9 @@ void pps(const pd::SourceCaps& c, std::size_t k, std::uint32_t pmax, std::uint32
         }
         // R3.3 bases the current on the Port Reported PDP (the largest fixed PDO, whole watts): either basis passes there.
         // R3.3 Table 3.5 (Guaranteed PDP under the Max PDP, unknown here) divides in every row, so the Reported basis does too.
-        Bounds b = pps_bounds(v, v == 9 ? pmax < 27000 : v == 15 ? pmax < 45000 : true, pmax, cable5);
+        Bounds b = pps_bounds(v, v == 9 ? pmax < 27000 : v == 15 ? pmax < 45000 : true, pmax, cable5, unread);
         if (r33) {
-            const Bounds r = pps_bounds(v, true, present / 1000 * 1000, cable5);
+            const Bounds r = pps_bounds(v, true, present / 1000 * 1000, cable5, unread);
             b = {std::min(b.lo, r.lo), std::max(b.hi, r.hi)};
         }
         // A claim of R3.0: V2.0's Table 10-7 above, or V1.1's "3 A or PDP / V" (either passes).
@@ -209,21 +212,23 @@ void epr_caps(const pd::SourceCaps& e, bool pps_src, std::uint8_t epr_pdp_w, boo
 
 // The presented cable: an offer above its current is a fail whatever revision the source speaks (the cable cannot carry it). The SPR
 // objects of the live list, the AVS APDO's currents, the PPS APDOs and the EPR objects of the EPR list. An EPR flag on a cable that
-// cannot take 5 A is a note (the source may offer EPR to a cable it cannot know).
+// cannot take 5 A is a note (the source may offer EPR to a cable it cannot know). A cable not read (cable_unread): an offer over 3 A is
+// the "# no e-marker" note instead, and the EPR flag says nothing (the source saw a cable the K2 did not read).
 void cable_limit(const pd::SourceCaps& c, std::size_t k, const pd::SourceCaps* e, const CapsIn& in, std::array<CapsFind, kCapsChecks>& f) {
-    const std::uint32_t lim = in.cable_ma;
+    const std::uint32_t lim = in.cable_unread ? 3000 : in.cable_ma;
+    const auto bit = [&](std::size_t i, std::int32_t over) { return in.cable_unread ? caps_unread_bit(Check(std::size_t(Check::PdpFixed) + i)) : over; };
     for (std::size_t i = 0; i < k; ++i) {
         const pd::Pdo& d = c.pdos[i];
-        if (d.type == pd::PdoType::Fixed && d.max_ma > lim) hit(f[0], 32, i + 1, amps50(d.max_ma), in.sel[0]);
-        else if (d.type == pd::PdoType::Pps && d.max_ma > lim) hit(f[2], 64, i + 1, amps50(d.max_ma), in.sel[2]);
+        if (d.type == pd::PdoType::Fixed && d.max_ma > lim) hit(f[0], bit(0, 32), i + 1, amps50(d.max_ma), in.sel[0]);
+        else if (d.type == pd::PdoType::Pps && d.max_ma > lim) hit(f[2], bit(2, 64), i + 1, amps50(d.max_ma), in.sel[2]);
         else if (d.type == pd::PdoType::Avs && (d.raw >> 28) == 0xE && ((d.raw >> 10 & 0x3FFu) * 10u > lim || (d.raw & 0x3FFu) * 10u > lim))
-            hit(f[1], 32, i + 1, amps50(std::max((d.raw >> 10 & 0x3FFu) * 10u, (d.raw & 0x3FFu) * 10u)), in.sel[1]);
+            hit(f[1], bit(1, 32), i + 1, amps50(std::max((d.raw >> 10 & 0x3FFu) * 10u, (d.raw & 0x3FFu) * 10u)), in.sel[1]);
     }
     if (e && e->valid)
         for (std::size_t i = 7, n = count_of(*e); i < n; ++i)
-            if (e->pdos[i].type == pd::PdoType::Fixed && e->pdos[i].max_ma > lim) hit(f[3], 64, i + 1, amps50(e->pdos[i].max_ma), in.sel[3]);
+            if (e->pdos[i].type == pd::PdoType::Fixed && e->pdos[i].max_ma > lim) hit(f[3], bit(3, 64), i + 1, amps50(e->pdos[i].max_ma), in.sel[3]);
     const bool epr_flag = k && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw >> 23 & 1u);
-    if (epr_flag && lim <= 3000) hit(f[3], 32, 0, 0, in.sel[3]);
+    if (epr_flag && lim <= 3000 && !in.cable_unread) hit(f[3], 32, 0, 0, in.sel[3]);
 }
 
 const pd::SourceCaps* epr_list(const CapsIn& in) { return in.epr ? in.epr : in.caps && in.caps->epr ? in.caps : nullptr; }
@@ -236,7 +241,13 @@ bool epr_caps_seen(const CapsIn& in) {
 
 CapsRules caps_rules(const CapsIn& in) {
     CapsRules r;
-    for (CapsFind& f : r.f) f.skip = Skip::NoData;
+    // The PD Spec tool (a cable chosen) names the lowest judged bit (kCapsNamedLo); the charger test's Deep stage keeps the lowest bit:
+    // its card forms carry no lo to tell the two apart.
+    r.named = in.cable_id != 0;
+    for (std::size_t i = 0; i < kCapsChecks; ++i) {
+        r.f[i].skip = Skip::NoData;
+        r.f[i].soft = r.named ? caps_soft(Check(std::size_t(Check::PdpFixed) + i)) | kCapsNoSce : 0;
+    }
     const pd::SourceCaps* c = in.caps;
     if (!c || !c->valid) return r;
     const std::size_t k = spr_count(*c);
@@ -264,7 +275,7 @@ CapsRules caps_rules(const CapsIn& in) {
     const bool r30 = in.rev.valid && in.rev.rev_major == 3 && in.rev.rev_minor == 0;
     fixed_set(*c, k, pmax, present, epr_src, in.cable5, r33, pre32, r.pdp_ext ? std::min<std::uint32_t>(in.pdp_w, 100) : 0, in.sel[0], r.f[0]);
     spr_avs(*c, k, pmax, present, r33, in.sel[1], r.f[1]);
-    pps(*c, k, pmax, present, in.cable5, r33, r30, in.skedb, in.sel[2], r.f[2]);
+    pps(*c, k, pmax, present, in.cable5, in.cable_unread, r33, r30, in.skedb, in.sel[2], r.f[2]);
     if (!epr_caps_seen(in)) r.f[3].skip = Skip::NoEpr;
     else epr_caps(*e, r.f[2].skip == Skip::None, in.epr_pdp_w, !in.cable5 && pmax > 60000 && !above_3a(*c) && !above_3a(*e), in.sel[3], r.f[3]);
     if (in.cable_id) {
@@ -286,7 +297,7 @@ Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev) {
     const auto [hard, notes] = caps_judge(c, code);
     // A hard bit (the cable limit) fails at every revision; the other findings read as notes below R3.2.
     const std::int32_t hi = (f.bits & hard) || (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? std::max(kCapsNote, f.bits) : soft;
-    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0), hi, f.a, f.b};
+    return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0) | (r.named ? kCapsNamedLo : 0), hi, f.a, f.b};
 }
 
 }  // namespace k2::pdspec
