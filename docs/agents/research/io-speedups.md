@@ -303,9 +303,9 @@ The bank table came from `tools/stack_depth.py`'s `Graph` over `build/cg` and `a
 
 ## 9. Built on `k2/io-speed` (A, the bench, C, F)
 
-- **A**: store erase and program timed on the cycle counter (`flash::stats`), so the masked erases count. A masked erase
-  then moves `millis()` on by what SysTick missed (`systick::catch_up`), so every ms reader, the `[FS] write ... ms`
-  line included, sees the erase. `debug lcd` gains `erases erase_ms erase_max_us prog_hw prog_ms prog_max_us irq_wait
+- **A**: store erase and program timed on the cycle counter (`flash::stats`), so the masked erases count. What a masked
+  erase hid from SysTick is counted (`lost_ms`) and the save clock adds it, so `[FS] write ... ms` includes the erases;
+  `millis()` itself is unchanged (a corrected clock could fire PD timers that the stalled loop never got to answer). `debug lcd` gains `erases erase_ms erase_max_us prog_hw prog_ms prog_max_us irq_wait
   bank lost_ms` (appended; older tools ignore them). `fs_ms` runs on the cycle counter too.
 - **Bench** (M3/M4): `k2_remote.py debug flash bench-half --confirm` programs 256 half-words into the first blank
   debug-ring sector, then erases it back through the ring; `bench-word --confirm` does the same with 128 32-bit words.
@@ -329,12 +329,13 @@ Start the stream recorder first; same setup as `runs/2026-12-12-io/m0-m5.txt`.
 
 1. **M1**: `debug flash reset`, then let one save happen (save a card, or M2's scrub if the user agrees), then
    `k2_remote.py --json debug lcd`: `erase_ms / erases` is one erase, `prog_ms * 1000 / prog_hw` one half-word all-in,
-   `fs_ms` minus both is littlefs CPU; `lost_ms` is what the clock was moved on by. `[FS] write ... ms` now includes
+   `fs_ms` minus both is littlefs CPU; `lost_ms` is the time SysTick missed. `[FS] write ... ms` now includes
    the erases.
 2. **M3**: `debug flash bench-half --confirm` three times: `prog_us / 256` per half-word. Then, last, once:
    `debug flash bench-word --confirm`: `prog_us / 128` per word, `bad` must be 0, `flash` "ok". If the K2 reboots or
    reports program error, word programming is out (the sector stays dirty; the ring's maintenance erases it).
-3. **M4**: `debug flash irq off`, `bench-half --confirm` x3: `lost_ms` close to `erase_us / 1000` (SysTick masked).
+3. **M4**: first rerun the literal-pool scan on the flashed ELF (`python3 tools/isr_bank2_scan.py build/open_k2.elf`):
+   it must print no hits, else skip the `irq` runs. `debug flash irq off`, `bench-half --confirm` x3: `lost_ms` close to `erase_us / 1000` (SysTick masked).
    `debug flash irq both`, `bench-half --confirm` x10 with `k2_remote.py ping` between: `lost_ms` 0 or 1 means
    interrupts ran through the erase; `erase_us` should stay in the off run's range, USB must stay up and `debug loop`
    show no new stall above the off run's. Then, still `irq both`, one natural save and `fs check`; then

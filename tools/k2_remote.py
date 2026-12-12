@@ -396,6 +396,10 @@ class RemoteError(RuntimeError):
             text += " (RAM results changed; retry charger-test results)"
         if cmd == CMD_PD_REREAD and status == STATUS_BUSY:
             text += " (a charger test, PD Stress or twin run owns the link, or a far sink is inline: nothing was changed; a run's end releases its own attach)"
+        if cmd == CMD_DEBUG_LCD and status == STATUS_BUSY:
+            text += " (flash bench refused: a charger test, port owner, FC scan, UFCS probe, sniff, stepped write or scratch lease is running; nothing was written)"
+        if cmd == CMD_DEBUG_LCD and status == STATUS_NEED_CONFIRM:
+            text += " (the flash bench programs and erases one debug-ring sector: add --confirm)"
         if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_BUSY:
             text += " (the K2 is not passive: a charger test, a contract, Rd, VBUS at 1 V or more; the [CCPROBE] log line names the reason)"
         if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_BAD_ARG:
@@ -6261,7 +6265,7 @@ def decode_lcd(p):
     if len(p) >= 50:
         r["irq_wait"] = p[48]   # bit0: interrupts on while a bank-2 erase waits, bit1: while a program waits
         r["bank"] = p[49]       # store register set: 2, 1, 0 = not yet known this boot
-    if len(p) >= 54:            # ms SysTick missed under masked erases, added back onto the clock
+    if len(p) >= 54:            # ms SysTick missed under masked erases (the save clock adds them)
         r["lost_ms"] = int.from_bytes(p[50:54], "little")
     return r
 
@@ -6272,8 +6276,8 @@ FLASH_STATUS = ["ok", "refused", "busy", "key fail", "program error", "write pro
 
 def decode_flash(p):
     """DebugLcd op 3 reply (21 bytes): op, err (FLASH_BENCH_ERRS), flash status (FLASH_STATUS), the debug-ring sector used
-    (255 none), irq_wait, prog_us u32, erase_us u32 (cycle counter), lost_ms u32 (the ms SysTick missed in the erase, then
-    added back onto the clock: about erase_us / 1000 with interrupts masked, 0 when they ran through it), units u16, bad u16
+    (255 none), irq_wait, prog_us u32, erase_us u32 (cycle counter), lost_ms u32 (the ms SysTick missed in the erase:
+    about erase_us / 1000 with interrupts masked, 0 or 1 when they ran through it), units u16, bad u16
     (words that read back wrong)."""
     _need(p, 21, "flash")
     u32 = lambda i: int.from_bytes(p[i:i + 4], "little")

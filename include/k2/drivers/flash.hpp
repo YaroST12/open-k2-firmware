@@ -207,9 +207,10 @@ Status bench_program_words(std::uint32_t addr, std::span<const std::uint32_t> wo
 struct Stats {
     std::uint32_t erases = 0, erase_ms = 0, erase_max_us = 0;   // sector erases, their total, the slowest one
     std::uint32_t prog_hw = 0, prog_ms = 0, prog_max_us = 0;    // half-words programmed, the total, the slowest store_program call
-    std::uint32_t lost_ms = 0;   // ms SysTick missed under masked erases, added back to the clock (systick::catch_up)
+    std::uint32_t lost_ms = 0;   // ms SysTick missed under masked erases (the save clock adds them; millis() does not)
 };
 Stats stats();
+std::uint32_t lost_ms();   // Stats::lost_ms, since boot (stats_reset() keeps it: the save clock adds it)
 void stats_reset();
 
 }  // namespace k2::flash

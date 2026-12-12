@@ -223,18 +223,15 @@ Status store_erase(std::uint32_t addr) {
     const OpGuard guard;
     if (guard.refused) return Status::Busy;
     if (const Status h = hick_on(); h != Status::Ok) return h;
-    // A masked erase stops SysTick for its 50-70 ms: the clock is moved on by what it missed, so every millis() reader
-    // (timeouts, the save log) sees the erase. With interrupts on during the wait (set_irq_wait) nothing is missed.
+    // A masked erase stops SysTick for its 50-70 ms: lost_ms counts what it missed (the save clock adds it, millis() stays
+    // as it was). With interrupts on during the wait (set_irq_wait) nothing is missed.
     struct Timed {
         std::uint32_t c0 = dpdm::cycles(), m0 = systick::millis();
         ~Timed() {
             const std::uint32_t us = us_since(c0), seen = systick::millis() - m0, ms = us / 1000u;
             ++g_st.m.erases;
             add_max(g_st.m.erase_us, g_st.m.erase_max_us, us);
-            if (ms > seen) {
-                systick::catch_up(ms - seen);
-                add_sat(g_st.m.lost_ms, ms - seen);
-            }
+            if (ms > seen) add_sat(g_st.m.lost_ms, ms - seen);
         }
     } timed;
     Status st = Status::VerifyFailed;
@@ -305,7 +302,8 @@ Stats stats() {
     return {m.erases, m.erase_us / 1000u, m.erase_max_us, m.prog_hw, m.prog_us / 1000u, m.prog_max_us, m.lost_ms};
 }
 
-void stats_reset() { g_st.m = {}; }
+void stats_reset() { g_st.m = Meter{.lost_ms = g_st.m.lost_ms}; }   // lost_ms runs on: the save clock is built on it
+std::uint32_t lost_ms() { return g_st.m.lost_ms; }
 
 void set_irq_wait(std::uint8_t bits) { g_st.irq_wait = bits & (kIrqErase | kIrqProgram); }
 std::uint8_t irq_wait() { return g_st.irq_wait; }

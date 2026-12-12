@@ -40,9 +40,6 @@ std::uint32_t div();
 
 // Called from SysTick_Handler once per millisecond.
 void tick();
-// Moves the millisecond clock on by `ms` it missed while interrupts were masked longer than a tick (a flash erase).
-void catch_up(std::uint32_t ms);
-
 // Milliseconds since init(); wraps after ~49.7 days.
 std::uint32_t millis();
 

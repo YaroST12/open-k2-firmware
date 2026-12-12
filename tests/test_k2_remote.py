@@ -360,6 +360,9 @@ class Decoders(unittest.TestCase):
         self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 1, 1])))
         kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "irq", "off"]))
         self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 1, 0])))
+        # Refusals say why: no confirm, or a test / stepped write running.
+        self.assertIn("add --confirm", str(kr.RemoteError(kr.STATUS_NEED_CONFIRM, kr.CMD_DEBUG_LCD)))
+        self.assertIn("flash bench refused", str(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_DEBUG_LCD)))
 
     def test_debug_loop(self):
         # DebugLcd op 1 [1, page, flags]: elapsed u32, pass gap max u16 + 8 buckets, PD service gap max u16 + 8 buckets,

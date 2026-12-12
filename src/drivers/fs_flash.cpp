@@ -116,8 +116,8 @@ Err init(bool& formatted) {
 Storage storage() { return g_storage; }
 
 namespace {
-// The save clock. It counts the erases: flash::store_erase moves it on by what a masked erase hid from SysTick.
-std::uint32_t ms_clock() { return systick::millis(); }
+// The save clock: millis() plus what masked erases hid from SysTick (flash::lost_ms), so a save's ms count its erases.
+std::uint32_t ms_clock() { return systick::millis() + flash::lost_ms(); }
 void log_save(const char* tag, const packstore::Cost& c) {
     K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
 }

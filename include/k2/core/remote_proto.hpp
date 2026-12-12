@@ -1344,7 +1344,7 @@ struct EprInfoSnapshot {
 // boot or the last reset (k2::flash::stats, on the cycle counter, so erases count in full): erases u32, their total ms u32,
 // the slowest erase us u32, half-words programmed u32, their total ms u32, the slowest program call us u32; then the
 // interrupts-during-wait switch u8 (bit0 erase, bit1 program) and the store register set u8 (2, 1, 0 = unknown); then the ms
-// SysTick missed under masked erases u32 (moved back onto the clock, systick::catch_up).
+// SysTick missed under masked erases u32 (k2::flash::lost_ms).
 struct LcdSnapshot {
     uint8_t flags = 0;
     uint32_t transfers = 0, stalls = 0;
