@@ -22,7 +22,7 @@
 // scratch lease: a store already holds one, and a nested lease traps). Main loop only.
 //
 // Stepped mode (stepped(true), the PD Spec save and the charger test's merge): a file write goes over several calls through
-// fs::Fs::flight(), one flash step a call. put() and remove() then answer Again until it is done; the caller makes the same call
+// fs::Fs::flight(), one flash step a call. put_step() and remove_step() (put() and remove() while it is off) then answer Again until it is done; the caller makes the same call
 // again with the same data each main-loop pass (its work buffer is a fresh scratch lease each time, so nothing of the file is kept
 // in RAM: the write's plan is, and its image is made again from the files on flash and the data). Nothing else may write the
 // store's files while a write is planned (busy()): the caller's lock. A plan whose flight was dropped (fs::Fs::flight_abort()) is
@@ -97,6 +97,9 @@ public:
     // (scrub's step, ~2 file writes more). Full: no two files fit one. TooBig: over kMaxData.
     Err put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
     Err remove(std::uint16_t key, std::span<std::uint8_t> work);
+    // put() / remove() as stepped mode has them (see the header): whole writes while it is off.
+    Err put_step(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
+    Err remove_step(std::uint16_t key, std::span<std::uint8_t> work);
     // Bulk import (a migration): `image` is records framed by frame() (at most kFileMax bytes) whose keys the store does not
     // hold yet; written as one new file. No floor.
     Err add_file(std::span<const std::uint8_t> image);
@@ -141,6 +144,7 @@ private:
                bool& recovered) const;
     // Writes bytes as file i (empty: removes it).
     Err commit(unsigned i, std::span<const std::uint8_t> bytes);
+    Err unlink(unsigned i);   // file i removed (gone already: Ok)
     bool floor_ok();
     // Removes the copy of `key` from file i unless it is newer than gen (NotFound when there is none).
     Err drop(unsigned i, std::uint16_t key, std::uint8_t gen, std::span<std::uint8_t> work);

@@ -328,17 +328,20 @@ void Store::end() {
 }
 
 Err Store::commit(unsigned i, std::span<const std::uint8_t> bytes) {
+    if (bytes.empty()) return unlink(i);
     char p[fs::kPathMax];
     path(i, p);
-    fs::Err e;
-    if (bytes.empty()) {
-        e = fs_.remove(p);
-        if (e == fs::Err::NotFound) e = fs::Err::Ok;
-    } else {
-        e = fs_.mkdir(dir_);
-        if (e == fs::Err::Ok) e = fs_.write_file(p, bytes);
-    }
+    fs::Err e = fs_.mkdir(dir_);
+    if (e == fs::Err::Ok) e = fs_.write_file(p, bytes);
     return e == fs::Err::Ok ? Err::Ok : e == fs::Err::NoSpace ? Err::Full : Err::Flash;
+}
+
+// Not through commit(): the stepped paths stay off write_file's stack (the static depth counts every edge).
+Err Store::unlink(unsigned i) {
+    char p[fs::kPathMax];
+    path(i, p);
+    const fs::Err e = fs_.remove(p);
+    return e == fs::Err::Ok || e == fs::Err::NotFound ? Err::Ok : Err::Flash;
 }
 
 bool Store::floor_ok() { return fs_.keeps_floor(floor_); }
@@ -362,12 +365,6 @@ Err Store::drop(unsigned i, std::uint16_t key, std::uint8_t gen, std::span<std::
 Err Store::put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work) {
     if (data.size() > kMaxData) return Err::TooBig;
     if (work.size() < kWork) return Err::TooBig;
-    if (stepped_) {
-        call_begin();
-        const Err e = put_stepped(key, data, work);
-        call_end(e);
-        return e;
-    }
     if (!settled_) settle(work);
     begin();
     Dir d;
@@ -407,13 +404,25 @@ Err Store::put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<
     return e;
 }
 
+// The stepped entries apart from put() and remove(): the whole writes' callers (the twin and cable libraries, deep UI chains) keep
+// the stepped code off their static stack depth.
+Err Store::put_step(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work) {
+    if (!stepped_) return put(key, data, work);
+    if (data.size() > kMaxData || work.size() < kWork) return Err::TooBig;
+    call_begin();
+    const Err e = put_stepped(key, data, work);
+    call_end(e);
+    return e;
+}
+Err Store::remove_step(std::uint16_t key, std::span<std::uint8_t> work) {
+    if (!stepped_) return remove(key, work);
+    call_begin();
+    const Err e = remove_stepped(key, work);
+    call_end(e);
+    return e;
+}
+
 Err Store::remove(std::uint16_t key, std::span<std::uint8_t> work) {
-    if (stepped_) {
-        call_begin();
-        const Err e = remove_stepped(key, work);
-        call_end(e);
-        return e;
-    }
     if (!settled_) settle(work);
     begin();
     // Every copy: a recovered one that lost to the removed record would come back.
@@ -658,7 +667,7 @@ Err Store::fly(std::span<const std::uint8_t> data, std::span<std::uint8_t> work)
         return Err::Flash;
     }
     if (n == 0) {   // the file goes: one commit, nothing in flight
-        const Err e = commit(plan_.file, {});
+        const Err e = unlink(plan_.file);
         if (e != Err::Ok) plan_ = {};
         return e;
     }
@@ -689,7 +698,7 @@ Err Store::put_stepped(std::uint16_t key, std::span<const std::uint8_t> data, st
         if (const Err e = fly({}, work); e != Err::Ok) return e;
         const std::uint8_t b = plan_.other;
         plan_ = {};
-        if (const Err e = commit(b, {}); e != Err::Ok) {
+        if (const Err e = unlink(b); e != Err::Ok) {
             settled_ = false;   // two copies now
             return e;
         }
