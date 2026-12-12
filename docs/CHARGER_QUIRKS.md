@@ -684,6 +684,14 @@ Ports (operator, 2026-11-10): C1 and C2 are the 120 W ports (20 V 6 A with the X
 - `vconn-swap-accept-then-cc-drop` (2026-11-05, same setup, `runs/emk-top/c4/s5-*`): sink VCONN_Swap -> **Accept** 6.1 ms later; the K2 then put VCONN on the non-active net (`SWITCHES0=0x25 PDWN1 MEAS_CC1 VCONN_CC2`, PC13 on, net read 3292 mV, the ADC ceiling). Within ~3 ms the charger's CC dropped (BC_LVL 1), PS_RDY retries failed and VBUS fell to 0 in ~320 ms with **no Hard Reset message**; a re-attach recovered. Signature: Accept to VCONN_Swap, then a CC fault as soon as the sink drives its own VCONN onto the net where the charger still shows Rp. Handling: `vconn_sync` only allows VCONN when the other net reads above 2000 mV (an open-Rp-like line), which is exactly the state that collapsed this charger, so the VCONN_Swap route stays a debug-only action and must not be used on this charger family outside a test.
 
 ### Power strip with 65W GaN charger CCGAN65-1ACE (2C2A; USB2 A port: 5/9/12 V 3 A, 20 V 3 A)
+- USB-C, **PD Spec Check full run** (2026-12-12, 1.4.2-573-ee7aa736, the Baseus 65 W power strip (assumed this unit) -> real
+  EPR e-marked cable -> K2 bottom port, `--cable off`, no load, `runs/2026-12-12-baseus-strip65/run-all`, 248 s): score 18, 35 pass /
+  4 fail. Offers: 5/9/12/15 V 3 A, 20 V 3.25 A, PPS 3.3-11 V 5 A, PD 3.0 header. PPS PS_RDY 20.7 ms on every step size; PPS timeout
+  13.4 s; Hard Reset clean. Fails:
+  - After a detach the source takes 2.2 s to come back (`reattach` 2203 ms, limit 750 ms; one try).
+  - `pps_step` 58 mV on a 20 mV step down to 10.1 V (2 of 494).
+  - `pdp_fixed` / `pdp_pps`: the caps power rules flag 12 V and 9 V as out of spec for a 65 W PDP; the "?A over cable" part of
+    the headline is the known Cable Off 3 A assumption (ROADMAP "Current bugs"), not the charger.
 - USB2 (A), 2026-11-07 (92d8b60, C-to-C cable + C-female-to-A-male adapter into the bottom port; D+/D- pass through it,
   orientation as first plugged; `runs/new-chargers/strip-usba-full.log`): 11 pass / 16 fail / 20 skip. **QC2 Class B
   20 V pass (20.13 V)** (also in a `--units qc2` run, 5/9/12/20 V all pass); QC3 continuous 5/9/12/9/5 V pass; FCP 5/9 V
