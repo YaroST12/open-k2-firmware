@@ -4,6 +4,9 @@
 #include "k2/core/log.hpp"
 #include "k2/chargertest/charger_journal_hw.hpp"
 
+#include "k2/drivers/crm.hpp"
+#include "k2/drivers/dpdm.hpp"
+#include "k2/drivers/flash.hpp"
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
@@ -15,9 +18,12 @@ Journal g_j(fs::instance());
 bool g_broken_logged;   // the first refused write after a failure is named; the rest of the run's refusals are not (a run logged 98)
 
 // The totals of one burst of writes (an arm, or the sections a plan change or a verdict made dirty), for the one line that closes it.
+// busy and worst are on the core cycle counter (erases included); the split sums each pump's own share: flash = store
+// erases and programs, read = copies out of the volume, crc = littlefs's CRC; the rest of busy is CPU (littlefs, the journal).
 struct JobLog {
     bool active, arm;
-    std::uint32_t t0, pumps, busy_ms, worst_ms;
+    std::uint32_t t0, pumps, busy_cyc, worst_cyc;
+    std::uint32_t flash_us, read_cyc, read_bytes, crc_cyc, crc_bytes;
 } g_job;
 
 // A write that held the main loop longer than this is named (the PD engine is starved for the whole call: a source resets the
@@ -82,7 +88,7 @@ bool load(Replay& into) {
 }
 
 void arm_start() {
-    g_job = {true, true, systick::millis(), 0, 0, 0};
+    g_job = {true, true, systick::millis(), 0, 0, 0, 0, 0, 0, 0, 0};
     g_broken_logged = false;
     g_j.start_arm();
 }
@@ -101,19 +107,31 @@ void pump(std::uint32_t run_id, const charger_test::Options& o, const charger_te
           std::span<const charger_test::Step> steps) {
     if (!g_j.pending()) return;
     const std::uint32_t t0 = systick::millis();
-    if (!g_job.active) g_job = {true, false, t0, 0, 0, 0};
+    if (!g_job.active) g_job = {true, false, t0, 0, 0, 0, 0, 0, 0, 0, 0};
     const char* what = g_job.arm ? K2_P("begin") : K2_P("replan");
+    const fs::IoCount io0 = fs::io_count();
+    const std::uint32_t f0 = flash::busy_us(), c0 = dpdm::cycles();
     const Err r = g_j.pump(run_id, o, e, steps);
+    const std::uint32_t cyc = dpdm::cycles() - c0;
+    const fs::IoCount io1 = fs::io_count();
+    g_job.flash_us += flash::busy_us() - f0;
+    g_job.read_cyc += io1.read_cyc - io0.read_cyc; g_job.read_bytes += io1.read_bytes - io0.read_bytes;
+    g_job.crc_cyc += io1.crc_cyc - io0.crc_cyc; g_job.crc_bytes += io1.crc_bytes - io0.crc_bytes;
     const std::uint32_t t1 = systick::millis();
-    const std::uint32_t ms = t1 - t0;
-    ++g_job.pumps; g_job.busy_ms += ms;
-    if (ms > g_job.worst_ms) g_job.worst_ms = ms;
+    const std::uint32_t per_ms = crm::hclk_hz() / 1000u, ms = cyc / per_ms;
+    ++g_job.pumps; g_job.busy_cyc += cyc;
+    if (cyc > g_job.worst_cyc) g_job.worst_cyc = cyc;
     slow(g_job.arm ? K2_P("begin pump") : K2_P("section pump"), ms);
     if (r != Err::Ok) { g_job.active = false; report(what, r, ms); return; }
     if (!g_j.pending()) {
+        const std::uint32_t busy_ms = g_job.busy_cyc / per_ms, read_ms = g_job.read_cyc / per_ms, crc_ms = g_job.crc_cyc / per_ms;
+        const std::uint32_t flash_ms = g_job.flash_us / 1000u, known = flash_ms + read_ms + crc_ms;
         K2LOG("[CJRN] %s ok rows=%u pumps=%u busy=%ums worst=%ums elapsed=%ums used=%u/%u\n", what, static_cast<unsigned>(steps.size()),
-              static_cast<unsigned>(g_job.pumps), static_cast<unsigned>(g_job.busy_ms), static_cast<unsigned>(g_job.worst_ms),
+              static_cast<unsigned>(g_job.pumps), static_cast<unsigned>(busy_ms), static_cast<unsigned>(g_job.worst_cyc / per_ms),
               static_cast<unsigned>(t1 - g_job.t0), static_cast<unsigned>(used()), static_cast<unsigned>(total()));
+        K2LOG("[CJRN] %s split: flash=%ums read=%ums/%uB crc=%ums/%uB other=%ums\n", what, static_cast<unsigned>(flash_ms),
+              static_cast<unsigned>(read_ms), static_cast<unsigned>(g_job.read_bytes), static_cast<unsigned>(crc_ms),
+              static_cast<unsigned>(g_job.crc_bytes), static_cast<unsigned>(busy_ms > known ? busy_ms - known : 0));
         g_job.active = false;
     }
 }

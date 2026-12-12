@@ -9,6 +9,10 @@
 #include <cstring>
 #include <utility>
 
+extern "C" {
+std::uint32_t k2_lfs_crc_cyc = 0, k2_lfs_crc_bytes = 0;   // k2/core/lfs_cfg.h k2_lfs_crc (cycles on the K2 only)
+}
+
 namespace k2::fs {
 
 namespace {

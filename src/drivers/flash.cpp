@@ -170,6 +170,7 @@ struct Meter {
 struct State {
     Meter m;
     std::uint32_t lost_at_reset = 0;   // m.lost_ms at the last stats_reset (Stats::lost_ms is the difference)
+    std::uint32_t busy_us = 0;         // busy_us(): erase and program time since boot, wrapping
     std::uint8_t store_bank = 0;   // 2, 1, 0 = not yet known
     std::uint8_t irq_wait = 0;     // kIrqErase | kIrqProgram (set_irq_wait), off at boot
     bool op_busy = false;          // a store op is running: one started meanwhile (from an interrupt) is refused Busy
@@ -235,6 +236,7 @@ Status store_erase(std::uint32_t addr) {
             const std::uint32_t us = us_since(c0), seen = systick::millis() - m0, ms = us / 1000u;
             ++g_st.m.erases;
             add_max(g_st.m.erase_us, g_st.m.erase_max_us, us);
+            g_st.busy_us += us;
             if (ms > seen) add_sat(g_st.m.lost_ms, ms - seen);
         }
     } timed;
@@ -287,7 +289,9 @@ Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data) {
         ~Timed() {
             add_sat(g_st.m.prog_hw, n.halves + 2 * n.words);
             add_sat(g_st.m.prog_words, 2 * n.words);
-            add_max(g_st.m.prog_us, g_st.m.prog_max_us, us_since(c0));
+            const std::uint32_t us = us_since(c0);
+            add_max(g_st.m.prog_us, g_st.m.prog_max_us, us);
+            g_st.busy_us += us;
         }
     } timed{dpdm::cycles(), n};
     StoreUnits hw;
@@ -321,6 +325,7 @@ Stats stats() {
 void stats_reset() { g_st.m = Meter{.lost_ms = g_st.m.lost_ms}; g_st.lost_at_reset = g_st.m.lost_ms; }
 std::uint32_t lost_ms() { return g_st.m.lost_ms; }
 std::uint32_t last_wait_spins() { return g_wait_spins; }
+std::uint32_t busy_us() { return g_st.busy_us; }
 
 void set_irq_wait(std::uint8_t bits) { g_st.irq_wait = bits & (kIrqErase | kIrqProgram); }
 std::uint8_t irq_wait() { return g_st.irq_wait; }

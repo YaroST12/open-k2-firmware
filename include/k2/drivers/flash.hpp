@@ -257,5 +257,8 @@ void stats_reset();
 // bank-2 erase with interrupts on that still spins about as many as a masked one ran on; one that spins far fewer had the core
 // stalled in an exception entry (vector or handler fetch from flash) until the erase ended.
 std::uint32_t last_wait_spins();
+// Microseconds inside store erases and programs since boot (wrapping, not cleared by stats_reset): a job's flash time is the
+// difference of two readings.
+std::uint32_t busy_us();
 
 }  // namespace k2::flash
