@@ -3,6 +3,7 @@
 #include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_setup_page.hpp"
+#include "k2/ui/fresh_caps.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/math_opt.hpp"
 #include "k2/core/round.hpp"
@@ -1067,6 +1068,7 @@ bool ChargerTestSession::present_rd(uint32_t now) {
     // new plug and does not read the presented cable (hardware 2026-11-29). The wait below runs the gap and puts the Rd on.
     const bool gapped = ra_live_;
     ra_live_ = false;
+    fresh_ = {};
     if (gapped) {
         fusb302::rd_for_run_pause();   // the Rd stays off (the Ra mode stays on)
         K2LOG("[TEST] START: warm, Ra + identity armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
@@ -1094,7 +1096,11 @@ void ChargerTestSession::wait_step(uint32_t now) {
         start_failed(ct::Reason::Inline, ctx_.ui->busy_reason(), ctx_.vbus_fast_mv);
         return;
     }
-    if (wait_tick(now) != pd::VbusWait::State::Waiting) wait_done(now);
+    const auto st = wait_tick(now);
+    if (st == pd::VbusWait::State::Waiting) return;
+    // The charger read the identity the run armed: a cable-gated list answers only a later Get_Source_Cap (OnePlus 120W, 2026-12-12).
+    if (st == pd::VbusWait::State::Ready && fresh_caps::step(fresh_, dialog_spoof_, now)) return;
+    wait_done(now);
 }
 // Waiting while the wait goes on (also during the retry's Rd-off); anything else = the wait is over (Ready or TimedOut).
 pd::VbusWait::State ChargerTestSession::wait_tick(uint32_t now) {

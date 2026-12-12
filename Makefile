@@ -562,6 +562,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/chargertest/provenance.cpp $(SRC_DIR)/chargertest/pr
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/report_card_json.cpp $(SRC_DIR)/chargertest/result_layout.cpp $(SRC_DIR)/chargertest/step_label.cpp $(SRC_DIR)/core/fs.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/sweep.cpp $(SRC_DIR)/chargertest/report_card_deep.cpp $(SRC_DIR)/chargertest/report_card_steps.cpp $(SRC_DIR)/core/ringlog.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/charger_test.cpp $(SRC_DIR)/ui/ui_charger_test.cpp $(SRC_DIR)/ui/ui_cable_list.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/ui/fresh_caps.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/qr.cpp $(SRC_DIR)/ui/qrview.cpp $(SRC_DIR)/core/bootinfo.cpp $(SRC_DIR)/ui/bootscreen.cpp $(SRC_DIR)/ui/qrshare.cpp $(SRC_DIR)/ui/qrshare_records.cpp $(SRC_DIR)/ui/qrshare_link.cpp $(SRC_DIR)/ui/ui_share.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_twin.cpp $(SRC_DIR)/ui/ui_places.cpp $(SRC_DIR)/ui/ui_compat.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_pdstress.cpp

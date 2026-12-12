@@ -30,6 +30,7 @@
 #include <span>
 
 #include "k2/core/strpack.hpp"
+#include "k2/pd/caps_ask.hpp"
 #include "k2/pd/caps_sane.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/pd/prog_track.hpp"
@@ -238,7 +239,10 @@ public:
     // The SCEDB was heard on this attach, and one Get_Source_Cap_Extended through the sink's guards (Ok = queued; the default refuses, as
     // does a PD 2.0 source: no SCEDB to ask for). The stage asks until it is heard, a few times (kSceAttempts).
     virtual bool sce_heard() { return ext_pdp_w(false) != 0 || ext_pdp_w(true) != 0; }
-    virtual pd::Err ask_sce() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
+    virtual pd::Err ask_sce() { return pd::Err::BadChoice; }
+    // Get_Source_Cap before each settle window (START and every re-attach) when the run presented a cable the source read: a cable-gated
+    // list (pd/caps_ask.hpp) answers only that. BadChoice = nothing to ask (no presented cable, or not read): no ask, no note.
+    virtual pd::Err ask_caps() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
     // One EPR_Get_Source_Cap through the sink's guards (Ok = queued; BadChoice = PDO 1 has no EPR bit, nothing to ask; the default refuses)
     // and whether its answer is still awaited. The stage asks it when the source flags EPR and the cable is an EPR one.
     virtual pd::Err ask_epr_list() { return pd::Err::BadChoice; }
@@ -447,7 +451,8 @@ private:
         Sce,       // before that: the source's Source_Capabilities_Extended (the PDP of the caps power rules), asked until heard
         CapsWait,  // between those and the first family, and after every re-attach: the source's list settles (kCapsSettleMs unchanged)
         Hold,      // a programmable level that looked unsteady: watched live before its level is judged (judge_level)
-        Probe      // a probe level (entry, handoff, zoom, revisit, backlash): asked, then read at poll pace (probe_poll)
+        Probe,     // a probe level (entry, handoff, zoom, revisit, backlash): asked, then read at poll pace (probe_poll)
+        GetCaps    // before the START stages and every re-attach window: Env::ask_caps's Get_Source_Cap and its answer (caps_ask_poll)
     };
     enum class After : std::uint8_t { Measure, PpsSteps, PpsNext, PpsKa, EprKa, HardReset, Detach, Family, Probe };
     // The probes of the programmable family: entry and handoff before the passes, per window after its passes the zooms, revisits and
@@ -531,6 +536,9 @@ private:
     void sce_poll(std::uint32_t now);
     void epr_poll(std::uint32_t now);
     void begin_epr(std::uint32_t now);     // after the SCEDB: the EPR list when it is wanted, then begin_order
+    void caps_ask_begin(std::uint32_t now, bool reset);   // GetCaps, then the START stages (reset false) or the re-attach window
+    void caps_ask_poll(const Snapshot& s, std::uint32_t now);
+    void start_stages(std::uint32_t now);  // the SCEDB, else begin_epr
     bool epr_list_ok(std::uint32_t now);   // false = a corrupt EPR list stopped the run
     void begin_order(std::uint32_t now);   // after the SCEDB: the one Get_Revision when the order or the caps rules want it, else judged now
     void track_gap(std::uint32_t now);
@@ -606,6 +614,7 @@ private:
     std::uint32_t cw_t0_ = 0, cw_last_ = 0, cw_sig_ = 0, cw_rx_ = 0;
     std::uint8_t cw_lists_ = 0;
     bool cw_reset_ = false;   // after a re-attach (compared with the run's list), else the start (the run's list is made from it)
+    pd::CapsAsk ask_{};       // GetCaps (cw_reset_ says which window follows it)
 #if K2_SPECROWS
     std::array<std::uint16_t, kMaxNodes> fixed_mv_{};   // the mV of L_.fixed[k]
 #endif

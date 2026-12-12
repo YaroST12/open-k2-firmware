@@ -599,6 +599,53 @@ void test_warm_start_presents_the_cable() {
     CHECK_EQ(g_stub.ra_run, false);
 }
 
+// The source read the presented cable, but a cable-gated list answers only a later Get_Source_Cap (OnePlus 120W, hardware 2026-12-12: 6
+// PDOs at the attach, 7 after the ask). The wait asks once the caps are up, holds for the answer, and the run plans on it; the engine's
+// START ask is not sent again for the same list. Unanswered: the run starts at the ask's bound on the list it has.
+void test_warm_start_asks_the_cable_gated_list() {
+    for (const bool answers : {true, false}) {
+        warm_fixture();
+        g_stub.needs_gap = true; g_stub.clock = &g_now;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        const std::uint32_t reads0 = g_stub.spoof_requests;
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, k2::pd::kRdOffGapMs + 40);
+        CHECK_EQ(g_stub.spoof_requests, reads0 + 1);   // the cable read
+        for (int i = 0; i < 300 && g_stub.refresh_asks == 0; ++i) run(ui, 10);
+        CHECK_EQ(g_stub.refresh_asks, 1);
+        CHECK_EQ(s.waiting(), true);   // held for the answer
+        CHECK_EQ(s.running(), false);
+        if (answers) {
+            g_stub.caps.rx_count++;   // the cable-gated list
+            run(ui, 100);
+            CHECK_EQ(s.waiting(), false);
+            CHECK_EQ(s.running(), true);
+            run(ui, 1000);
+            CHECK_EQ(g_stub.refresh_asks, 1);   // asked once
+        } else {
+            run(ui, k2::pd::kCapsAskMs + 100);
+            CHECK_EQ(s.waiting(), false);
+            CHECK_EQ(s.running(), true);
+        }
+        s.cancel();
+        finish(ui);
+    }
+    {   // Off presents nothing: no ask
+        warm_fixture();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickOff);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, 4000);
+        CHECK_EQ(s.running(), true);
+        CHECK_EQ(g_stub.refresh_asks, 0);
+        s.cancel();
+        finish(ui);
+    }
+}
+
 // A warm START emulates a fresh plug (hardware 2026-11-29: after `pd attach` the zero-length Ra blink was never a detach, so UGREEN, Xiaomi
 // and OnePlus never read the cable): the Ra and the spoof go on, the Rd is then really off for kRdOffGapMs, and only after it the Rd comes
 // back and the source reads the cable. needs_gap: the stub source reads it only after a real gap, measured on the test's clock.
@@ -1501,6 +1548,7 @@ void test_wait_start_holds_after_the_caps() {
 
 int main() {
     test_warm_start_real_rd_off_gap();
+    test_warm_start_asks_the_cable_gated_list();
     test_warm_start_gap_fallback_hard_reset();
     test_warm_start_back_inside_the_gap();
     test_end_forgets_the_presented_cable();

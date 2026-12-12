@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "k2/core/log.hpp"
+#include "k2/ui/fresh_caps.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/spec_section.hpp"
@@ -150,6 +151,14 @@ std::uint8_t PdSpecSession::ext_pdp_w(bool epr) {
 }
 bool PdSpecSession::sce_heard() { return fusb302::ext().caps_ext.valid; }
 pd::Err PdSpecSession::ask_sce() { return fusb302::request_source_cap_ext(); }   // no log line: the Black Box shows the message
+// Only for a presented cable the source read; not at START when the wait's own ask was answered and no list came since.
+pd::Err PdSpecSession::ask_caps() {
+    if (!fresh_caps::cable_read(spoofed())) return pd::Err::BadChoice;
+    if (fresh_.end() == pd::CapsAsk::End::Fresh && fusb302::caps_count() == fresh_rx_) return pd::Err::BadChoice;
+    const pd::Err e = fusb302::refresh_source_caps();
+    if (e == pd::Err::Ok) K2LOG("[PDSPEC] Get_Source_Cap: presented cable read (%u PDOs held)\n", unsigned(fusb302::caps().num_pdos));
+    return e;
+}
 bool PdSpecSession::caps_after_skedb() { return fusb302::caps_after_skedb(); }
 bool PdSpecSession::cable_5a() {
     const auto& p = fusb302::physical_cable();
@@ -466,6 +475,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     }
     gap_.cancel();   // a give-up's pending re-attach is over: this START owns the line
     forget_ = false;
+    fresh_ = {};
     if (warm) wait_.begin_gapped(now_ms, gap_); else wait_.begin(now_ms);   // (the first attach scan is due at once)
     wait_t0_ = now_ms;
     wait_woken_ = wait_hr_ = false;
@@ -751,6 +761,10 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             }
         }
         if (st == State::Waiting) return;
+        // The source read the presented cable: a cable-gated list answers only a later Get_Source_Cap (OnePlus 120W, 2026-12-12), asked
+        // before the list check and the plan.
+        if (st == State::Ready && fresh_caps::step(fresh_, spoofed(), now)) return;
+        if (fresh_.end() == pd::CapsAsk::End::Fresh) fresh_rx_ = fusb302::caps_count();
     }
     waiting_ = false;
     wake_ = Wake::None;

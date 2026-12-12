@@ -172,6 +172,7 @@ private:
     std::uint8_t ext_pdp_w(bool epr) override;
     bool sce_heard() override;
     pd::Err ask_sce() override;
+    pd::Err ask_caps() override;
     bool cable_5a() override;
     pdspec::Cable cable() override;
     bool caps_after_skedb() override;
@@ -258,6 +259,8 @@ private:
     report_card::ListWarn warn_ K2_BSS_ZERO;                                                          // what differs (12 B)
     bool wait_hr_ K2_BSS_INIT(false);                                       // the Hard Reset for the cable went out (one per START, plus the wake's)
     Wake wake_ K2_BSS_INIT(Wake::None);
+    pd::CapsAsk fresh_{};                       // the wait's Get_Source_Cap once the source read the presented cable (fresh_caps)
+    std::uint32_t fresh_rx_ K2_BSS_INIT(0);     // fusb302::caps_count() after its answer: the engine's START ask is not sent again
     std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out / the warm gap ended
     std::uint16_t wait_families_ K2_BSS_INIT(0);
     std::uint8_t wait_opts_ K2_BSS_INIT(0);

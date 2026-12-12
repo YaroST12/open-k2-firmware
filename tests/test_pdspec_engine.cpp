@@ -344,6 +344,12 @@ struct Sim final : Env {
                 if (over_v) { v = over_v; over_v = 0; over_until = t + std::uint32_t(pps_overshoot_ms); }
             }
         }
+        if (caps_answer_at && t >= caps_answer_at) {   // the answer to a Get_Source_Cap: the cable-gated list
+            caps_answer_at = 0;
+            c.num_pdos = 0;
+            for (const pd::Pdo& p : gated) c.pdos[c.num_pdos++] = p;
+            ++s.caps_rx;
+        }
         // Get_PPS_Status.
         if (s.pps_ask == pd::PpsAsk::Pending && pps_status_mode == 2 && t >= pps_ask_t + 200) { s.pps_ask = pd::PpsAsk::Timeout; ++s.pps_seq; }
         if (s.pps_ask == pd::PpsAsk::Pending && pps_status_mode != 2 && t >= pps_status_at) {
@@ -536,6 +542,18 @@ struct Sim final : Env {
         sce_ask_reqs = requests;
         if (sce_refuse) ++s.sce_refusals;
         else if (sce_asks > sce_lose) pdp_w = sce_answer_w;
+        return pd::Err::Ok;
+    }
+    // Get_Source_Cap: caps_can = the run presented a cable the source read (off = the Env default, BadChoice); the answer (gated, the
+    // cable-gated list) comes caps_answer_ms later as a new Source_Capabilities; caps_lose = asks with no answer.
+    bool caps_can = false;
+    std::vector<pd::Pdo> gated;
+    int caps_asks = 0, caps_lose = 0, caps_answer_ms = 5;
+    std::uint32_t caps_answer_at = 0;
+    pd::Err ask_caps() override {
+        if (!caps_can) return pd::Err::BadChoice;
+        if (s.state != pd::SinkState::Ready || ev != Ev::None) return pd::Err::Busy;
+        if (++caps_asks > caps_lose) caps_answer_at = t + std::uint32_t(caps_answer_ms);
         return pd::Err::Ok;
     }
     pd::Err ask_pps_status() override {
@@ -3625,6 +3643,67 @@ void probes_entry_refused() {
     CHECK_COND(e.agg(Check::PpsAccuracy).n > 400);   // the passes ran
 }
 
+// A cable-gated list (OnePlus 120W, hardware 2026-12-12): the first Source_Capabilities of every attach is the six-object list, the seventh
+// object only answers a Get_Source_Cap after the source read the presented cable. The run asks before the START window and before every
+// re-attach window: it plans on seven and the resets do not end it on the six.
+void caps_ask_for_a_cable_gated_list() {
+    int levels7 = 0;
+    {
+        Sim m;
+        m.list(kList7);
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamAll) == StartResult::Ok);
+        drive(m, e);
+        levels7 = int(e.levels().n_prog);
+    }
+    {
+        Sim m;
+        m.list(kList6);
+        m.gated = kList7;
+        m.caps_can = true;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamAll) == StartResult::Ok);
+        int resets = 0;
+        bool dark = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            const bool d = m.rs == Sim::Rs::Dark || m.rs == Sim::Rs::Rising;
+            if (d && !dark) { ++resets; m.list(kList6); }   // the source starts over on its first list
+            dark = d;
+        });
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_COND(e.caps_change() == nullptr);
+        CHECK_EQ(int(e.levels().n_prog), levels7);
+        CHECK_COND(resets >= 2);   // the Hard Reset and the Detach families at least
+        CHECK_EQ(m.caps_asks, 1 + resets);
+        CHECK_EQ(int(m.c.num_pdos), 7);
+    }
+    {   // Nothing presented (the Env default): no ask, the six-object run as before.
+        Sim m;
+        m.list(kList6);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.caps_asks, 0);
+        CHECK_EQ(m.notes, 0);
+    }
+    {   // An ask the source never answers: a note, and the run goes on with the list it has.
+        Sim m;
+        m.list(kList6);
+        m.gated = kList7;
+        m.caps_can = true;
+        m.caps_lose = 99;
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_COND(m.caps_asks >= 1);
+        CHECK_COND(m.notes >= m.caps_asks);
+        CHECK_EQ(int(m.c.num_pdos), 6);
+    }
+}
+
 int main() {
     shape_clean_source();
     shape_gain_off();
@@ -3686,6 +3765,7 @@ int main() {
     family_selection();
     start_refusals();
     caps_guard();
+    caps_ask_for_a_cable_gated_list();
     self_powered_run();
     cancel_anywhere_ends_safe();
     slow_detach_fails_the_type_c_limits();
