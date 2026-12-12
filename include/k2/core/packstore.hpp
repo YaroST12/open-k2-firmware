@@ -22,7 +22,7 @@
 // scratch lease: a store already holds one, and a nested lease traps). Main loop only.
 //
 // Stepped mode (stepped(true), the PD Spec save and the charger test's merge): a file write goes over several calls through
-// fs::Fs::flight(), one flash step a call. put_step() and remove_step() (put() and remove() while it is off) then answer Again until it is done; the caller makes the same call
+// fs::Fs::flight(), one flash step a call. put() and remove() then answer Again until it is done; the caller makes the same call
 // again with the same data each main-loop pass (its work buffer is a fresh scratch lease each time, so nothing of the file is kept
 // in RAM: the write's plan is, and its image is made again from the files on flash and the data). Nothing else may write the
 // store's files while a write is planned (busy()): the caller's lock. A plan whose flight was dropped (fs::Fs::flight_abort()) is
@@ -95,11 +95,9 @@ public:
     Err get(std::uint16_t key, std::span<std::uint8_t> out, std::size_t& n, std::span<std::uint8_t> work) const;
     // Saves (adds or replaces) record `key`. With every file name taken and no file with room it first merges two files
     // (scrub's step, ~2 file writes more). Full: no two files fit one. TooBig: over kMaxData.
+    // In stepped mode (see the header) both answer Again until the write is done.
     Err put(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
     Err remove(std::uint16_t key, std::span<std::uint8_t> work);
-    // put() / remove() as stepped mode has them (see the header): whole writes while it is off.
-    Err put_step(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
-    Err remove_step(std::uint16_t key, std::span<std::uint8_t> work);
     // Bulk import (a migration): `image` is records framed by frame() (at most kFileMax bytes) whose keys the store does not
     // hold yet; written as one new file. No floor.
     Err add_file(std::span<const std::uint8_t> image);
@@ -146,18 +144,14 @@ private:
     Err commit(unsigned i, std::span<const std::uint8_t> bytes);
     Err unlink(unsigned i);   // file i removed (gone already: Ok)
     bool floor_ok();
-    // Removes the copy of `key` from file i unless it is newer than gen (NotFound when there is none).
-    Err drop(unsigned i, std::uint16_t key, std::uint8_t gen, std::span<std::uint8_t> work);
     // A recovered copy of key at off in file `file` loses to another copy (reads the files into work).
     bool shadowed(std::uint16_t key, unsigned file, std::size_t off, std::span<std::uint8_t> work) const;
     // Rewrites damaged file i with its good records, the losing recovered copies left out (NotFound: clean).
     Err repair(unsigned i, std::span<std::uint8_t> work);
     // Merges the two smallest files that fit one (NotFound: no such pair).
     Err merge_one(std::span<std::uint8_t> work);
-    void begin();
-    void end();
 
-    // Stepped mode: the write in flight and how its image is made again from the files (and the caller's data).
+    // The write under way (whole: within one call; stepped: over several) and how its image is made from the files and the data.
     enum Op : std::uint8_t { kNone, kPut, kDrop, kMerge };
     struct Plan {
         Op op = kNone;
@@ -165,16 +159,21 @@ private:
         std::uint8_t gen = 0, src = 0;      // kPut: the new record's frame
         bool base = false;                  // kPut: the file exists (its records stay, the cut one out)
         bool move = false;                  // kPut: the old copy is in file `src`: a settle follows
-        bool settle = false;                // kDrop: settle()'s (else remove()'s)
+        bool settle = false;                // kDrop: a settle's (else remove()'s)
         bool any = false;                   // kDrop of remove(): an earlier copy is gone already
         std::uint16_t key = 0, off = 0, len = 0;   // the record cut from `file` (len 0: none)
     };
     static constexpr std::size_t kNoImage = ~std::size_t{0};
     std::size_t image(std::span<const std::uint8_t> data, std::span<std::uint8_t> work) const;   // kNoImage: a file did not read
     Err fly(std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
-    Err put_stepped(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
-    Err remove_stepped(std::uint16_t key, std::span<std::uint8_t> work);
-    Err settle_stepped(std::span<std::uint8_t> work);
+    Err step(std::span<const std::uint8_t> img);
+    bool settle_plan(std::span<std::uint8_t> work);
+    Err settle_run(std::span<std::uint8_t> work, unsigned& dups);
+    bool merge_plan(const Dir& d);
+    Err merged();
+    Err plan_put(std::uint16_t key, std::size_t rec, std::span<std::uint8_t> work);
+    Err put_once(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
+    Err remove_once(std::uint16_t key, std::span<std::uint8_t> work);
     void call_begin();
     void call_end(Err e);
 
@@ -187,7 +186,7 @@ private:
     bool owed_put_ = false;          // a put's move settles the old copy before the put answers Ok
     std::uint16_t owed_key_ = 0;
     Plan plan_{};
-    Cost acc_{};                     // stepped mode: the write so far (ms: its slowest call)
+    Cost acc_{};                     // the write so far (ms: its slowest call)
     Cost last_{};
     std::uint32_t t0_ = 0, e0_ = 0, b0_ = 0;
     // The files the last gets found their keys in, valid while the volume stands still (fs::Fs::version()).
