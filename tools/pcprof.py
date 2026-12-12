@@ -53,7 +53,7 @@ def parse(lines):
         at = int(m.group(1))
         if at not in (0, expect):
             missing += 1   # a line the stream lost (or the ring restarted mid-window)
-        expect = at + 8
+        expect = (at + 8) & 0xFFFF   # the K2 counts the words it logged since boot, mod 65536
         for w in (int(x, 16) for x in m.group(2).split()):
             if w == 0:
                 continue

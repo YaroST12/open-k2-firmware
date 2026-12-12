@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The PC sampler of a K2_PCPROF=1 build (off by default): while a store save call or a charger-journal pump runs, SysTick
-// records the interrupted PC each millisecond; the main loop logs the samples afterwards as "[PROF] <index> <word> x8", and
+// records the interrupted PC each millisecond; the main loop logs the samples afterwards as "[PROF] <seq> <word> x8" (seq: words logged since boot, mod 65536), and
 // tools/pcprof.py symbolises them against the build's ELF into a profile per kind. K2_PCPROF=2 profiles the whole run instead
 // (Kind::Loop): TMR6 samples every kLoopPeriodUs, a period off the 1 ms grid, because the main loop sleeps until SysTick and a
 // SysTick sample would see that wfi, never a pass shorter than 1 ms; store and journal windows still mark their samples. A word is a thread PC as an offset from

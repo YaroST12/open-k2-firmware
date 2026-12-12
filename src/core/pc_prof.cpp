@@ -23,6 +23,7 @@ constexpr std::uint32_t kLinesPerDrain = 8;   // 64 samples a 20 ms loop tick: f
 Ring<128> g_ring;              // appended by the sampler while g_open, drained by the main loop while not (K2_PCPROF=2: any time)
 volatile bool g_open;
 std::uint8_t g_depth;
+std::uint16_t g_seq;           // words logged so far (wraps): the first index of each line, so a lost line shows as a gap
 
 // The lowest active IRQ (NVIC IABR0..2), 0xFFF when the sampler preempted a system exception instead.
 std::uint32_t active_irq() {
@@ -99,8 +100,10 @@ void drain() {
             more = g_ring.next(w, at);
         }
         if (!more) break;
-        K2LOG("[PROF] %u %X %X %X %X %X %X %X %X", unsigned(at), unsigned(w[0]), unsigned(w[1]), unsigned(w[2]), unsigned(w[3]),
+        (void)at;
+        K2LOG("[PROF] %u %X %X %X %X %X %X %X %X", unsigned(g_seq), unsigned(w[0]), unsigned(w[1]), unsigned(w[2]), unsigned(w[3]),
               unsigned(w[4]), unsigned(w[5]), unsigned(w[6]), unsigned(w[7]));
+        g_seq = std::uint16_t(g_seq + kPerLine);
     }
 }
 

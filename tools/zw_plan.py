@@ -29,14 +29,17 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import pcprof  # noqa: E402
-from hotfill import parse_map, pattern  # noqa: E402
+from hotfill import parse_map, parse_nm, pattern  # noqa: E402
+from stack_depth import ci_files, load_text, source_tiers  # noqa: E402
 
 WINDOW_END, BANK2 = 0x08040000, 0x08080000
 DENY = re.compile(r"^\.text\.(startup|unlikely|exit)|_ZN2k27systick8delay_(us|ms)E")   # boot-only, or timed at wait-state speed
-# Kept whatever the samples say: tables an interrupt handler reads (link.ld keeps them off bank 2), the K2_HOT_DATA tables
-# (PC samples cannot see data reads) and the handlers that tier 0 runs (the sampler never preempts them).
-MUST = re.compile(r"^\.rodata\.(hot\.|_usbd_driver|_ZN2k24pins8load_pwmE)|^\.text\.(SysTick_Handler|EXTI\w+_IRQHandler|TMR7_GLOBAL_IRQHandler)$"
-                  r"|^\.text\.hot\.(systick|oneshot|dpsniff|fusb302_isr)\.cpp")
+# Kept whatever the samples say: tables an interrupt handler reads (link.ld keeps them off bank 2) and the K2_HOT_DATA tables
+# (PC samples cannot see data reads). The code the tier-0 handlers reach is added from the call graph (tier0_sections): the
+# sampler shares their tier, so it never sees them run.
+MUST = re.compile(r"^\.rodata\.(hot\.|_usbd_driver|_ZN2k24pins8load_pwmE)")
+# Hot-block data that is not K2_HOT_DATA: the fonts and glyph tables (--data small leaves these out, --data none all of it).
+FONTS = re.compile(r"font_(12|16|24|48|64)E|_GLOBAL__N_1L6(bitmap|glyphs)E|kIconBitsE")
 
 
 def phase_lines(log, phases):
@@ -100,12 +103,49 @@ def heat(sections, addrs, b1, b2, idle):
     return h, n, idle_n, outside
 
 
-def plan(sections, h, budget):
-    """Kept section indices: MUST first, then by heat per byte until the budget is spent (a section that does not fit is
-    skipped, a smaller one may still go in)."""
-    kept, used = [], 0
+def section_index(sections):
+    starts = [s[1] for s in sections]
+
+    def of(addr):
+        i = bisect.bisect_right(starts, addr) - 1
+        return i if i >= 0 and sections[i][1] <= addr < sections[i][1] + sections[i][2] else None
+    return of
+
+
+def tier0_sections(sections, nm_text, cg_dir):
+    """Indices of the sections holding the tier-0 handlers and everything they call (direct calls, GCC call graph)."""
+    funcs, _ = parse_nm(nm_text)
+    _, _, edges = load_text(p.read_text(errors="replace") for p in ci_files([cg_dir], pathlib.Path(cg_dir).parent))
+    tiers = source_tiers()[0]
+    roots = [h for p, hs in tiers if p == min(q for q, _ in tiers) for h in hs] if tiers else []
+    seen, todo = set(roots), list(roots)
+    while todo:
+        for t in edges.get(todo.pop(), ()):
+            if t not in seen:
+                seen.add(t)
+                todo.append(t)
+    of = section_index(sections)
+    return {i for a, _, n in funcs if n in seen for i in [of(a)] if i is not None}
+
+
+def must_sections(sections, hot_start, hot_end, data, tier0):
+    """MUST, the tier-0 code and the hot block's other data per --data (all / small = without the fonts / none)."""
+    out = set(tier0)
     for i, s in enumerate(sections):
         if MUST.search(s[0]):
+            out.add(i)
+        elif data != "none" and hot_start <= s[1] < hot_end and not s[0].startswith(".text"):
+            if data == "all" or not FONTS.search(s[0]):
+                out.add(i)
+    return out
+
+
+def plan(sections, h, budget, must=()):
+    """Kept section indices: the must set first, then by heat per byte until the budget is spent (a section that does not fit
+    is skipped, a smaller one may still go in)."""
+    kept, used = [], 0
+    for i, s in enumerate(sections):
+        if MUST.search(s[0]) or i in must:
             kept.append(i)
             used += s[2]
     order = sorted((i for i in h if i not in kept and sections[i][0].startswith(".text") and not DENY.search(sections[i][0])),
@@ -177,8 +217,12 @@ def emit_ld(link_text, sections, kept, h, end, pad_to):
     block += ['    ASSERT(. <= 0x%08X, "zw_plan: the kept set overflows the planned window")' % end, "    /* K2_HOT_BLOCK_END */"]
     fill = ["    /* K2_HOT_FILL_BEGIN (tools/zw_plan.py: never-sampled code, padding the rest of today's window) */"]
     fill += ["    " + p for p in filler]
-    fill += ['    ASSERT(. >= 0x%08X, "zw_plan: the padding ends inside the window: sampled code would run zero-wait")' % pad_to,
-             "    /* K2_HOT_FILL_END */"]
+    fill += ['    ASSERT(. >= 0x%08X, "zw_plan: the padding ends inside the window: sampled code would run zero-wait")' % pad_to]
+    # The sampled code left out, hottest first, right past the window: where a smaller window's ranked fill would put it.
+    demoted = sorted((i for i in h if i not in kept_set and sections[i][0].startswith(".text") and sections[i][0] not in kept_names),
+                     key=lambda i: (-h[i] / sections[i][2], sections[i][0]))
+    fill += ["    " + p for p in dict.fromkeys(ld_pattern(sections[i]) for i in demoted)]
+    fill += ["    /* K2_HOT_FILL_END */"]
     text = re.sub(r"[ \t]*/\* K2_HOT_BLOCK_BEGIN.*?K2_HOT_BLOCK_END \*/\n", lambda m: "\n".join(block) + "\n", link_text, flags=re.S)
     text = re.sub(r"[ \t]*/\* K2_HOT_FILL_BEGIN.*?K2_HOT_FILL_END \*/\n", lambda m: "\n".join(fill) + "\n", text, flags=re.S)
     return text
@@ -200,6 +244,8 @@ def main(argv=None):
     ap.add_argument("--link", default="link.ld")
     ap.add_argument("--out")
     ap.add_argument("--bmap", help="check: the map of the zw_plan link")
+    ap.add_argument("--cg", help="the build's LTO call-graph directory (default: <map dir>/cg)")
+    ap.add_argument("--data", choices=("all", "small", "none"), default="all", help="the hot block's data to keep (small: no fonts)")
     a = ap.parse_args(argv)
     phases = json.loads(pathlib.Path(a.phases).read_text()) if a.phases else None
     sections = sorted(set(parse_map(pathlib.Path(a.map).read_text(errors="replace"))), key=lambda s: (s[1], s[0]))
@@ -209,7 +255,11 @@ def main(argv=None):
     by_phase = samples(a.log, phases)
     every = [x for v in by_phase.values() for x in v]
     h, n, idle_n, outside = heat(sections, every, a.b1, a.b2, idle)
-    kept, used = plan(sections, h, a.end - hot_start)
+    hot_end = next((addr for addr, nm in syms if nm == "__hot_end"), WINDOW_END)
+    nm_text = subprocess.run(["nm", "-S", "-n", a.elf], capture_output=True, text=True, check=True).stdout
+    tier0 = tier0_sections(sections, nm_text, a.cg or str(pathlib.Path(a.map).parent / "cg"))
+    must = must_sections(sections, hot_start, hot_end, a.data, tier0)
+    kept, used = plan(sections, h, a.end - hot_start, must)
     factor = a.factor or a.b1
 
     if a.cmd == "check":
@@ -218,6 +268,7 @@ def main(argv=None):
         bad = [(s[0], hex(s[1]), s[2]) for s in bsecs if s[0] in hot_names and a.end <= s[1] < WINDOW_END]
         kept_names = {sections[i][0] for i in kept}
         out_kept = [(s[0], hex(s[1])) for s in bsecs if s[0] in kept_names and s[1] >= a.end and s[2]]
+        out_kept += [(n, "absent from the link") for n in sorted(kept_names - {s[0] for s in bsecs})]
         print("sampled sections inside the padded zone [0x%08X, 0x%08X): %d" % (a.end, WINDOW_END, len(bad)))
         for b in bad[:20]:
             print("   ", *b)
@@ -235,6 +286,9 @@ def main(argv=None):
     total = len(every)
     print("samples %d: idle (wfi) %d (%.1f %%), outside .text %d; window budget %d B from 0x%08X, kept %d B in %d sections"
           % (total, idle_n, 100.0 * idle_n / max(total, 1), outside, a.end - hot_start, hot_start, used, len(kept)))
+    data_now = [s for s in sections if hot_start <= s[1] < hot_end and not s[0].startswith(".text")]
+    print("hot block data today: %d B (fonts and glyphs %d B); tier-0 code kept by the call graph: %d B in %d sections"
+          % (sum(s[2] for s in data_now), sum(s[2] for s in data_now if FONTS.search(s[0])), sum(sections[i][2] for i in tier0), len(tier0)))
     busy = sum(h.values()) or 1.0
     in_window_now = sum(s[2] for s in sections if hot_start <= s[1] < WINDOW_END)
     print("today's window holds %d B of sections; the hottest %d B hold this share of the busy (non-idle) heat:" % (in_window_now, used))
