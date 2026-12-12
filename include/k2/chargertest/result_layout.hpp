@@ -180,6 +180,9 @@ struct OemNotes {
     // every level. One ident proves the family, not the variant. nullptr = none heard.
     const char* vooc_ident = nullptr;
     unsigned rebalanced = 0;   // how often the source re-announced its list mid-run (budget-reannounce-mid-run): a passive "SOURCE rebalanced Nx" row
+    // Pd attaches whose cable-gated list ask (Get_Source_Cap) went unanswered or was refused: a "SOURCE list ask failed Nx" caution row
+    // (the run went on with the list it had). Live only: the card does not carry it.
+    unsigned caps_ask_miss = 0;
     // OEM levels by their watts (oem_watts.hpp): the VOOC family's units (VOOC, SVOOC, SVOOC65; one shared detection) read as
     // level rows, "VOOC" [detection, 20W] and "SVOOC" [50W 65W 100W 120W], each level chip claimed (Noted), not reached (Dim) or
     // not tested (Skip) by vooc_claims (oem_watts::claims of the ceiling stage; 0 = every level not tested). A family that never
