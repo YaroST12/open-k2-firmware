@@ -266,11 +266,12 @@ Err Fs::pour(const char* path, int flags, bool via_tmp, std::size_t total, Fill 
     std::uint8_t buf[kChunk];
     for (std::size_t off = 0, n; off < total && r == Err::Ok; off += n) {
         n = total - off;
-        const void* p = static_cast<const std::uint8_t*>(ctx) + off;
-        if (fill) {
+        const void* p = buf;
+        if (fill) {   // ctx is the fill's (it may be null): no pointer is formed from it
             if (n > kChunk) n = kChunk;
             fill(const_cast<void*>(ctx), off, {buf, n});
-            p = buf;
+        } else {
+            p = static_cast<const std::uint8_t*>(ctx) + off;
         }
         const lfs_ssize_t w = lfs_file_write(&lfs_, &f, p, lfs_size_t(n));
         if (w < 0) r = map(w);
