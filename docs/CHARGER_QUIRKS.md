@@ -932,6 +932,8 @@ Ports (operator, 2026-11-10): C1 and C2 are the 120 W ports (20 V 6 A with the X
   - PS_RDY before the level: 12 -> 5 V at 5.43 V (`ps_rdy_early`); the PPS 21 -> 5 V slam at 10.27 V, then a dip to 4.08 V.
   - PPS levels depend on direction: down legs about 50 mV high at 17-20 V (`pps_backlash` 54 mV, 11 fails), 116 mV spread at
     5.5 V on 500 mV steps down (`pps_stable`, 10 fails).
+- **PD Spec Check with the plain EPR spoof** (2026-12-12, 93b7e51e, top plug, `--cable epr`, `runs/2026-12-12-oneplus120-ct/pdspec-epr`, 327 s): score 108, 30 pass / 7 fail. The EPR identity also unlocks the 7-PDO list (Get_Source_Cap answered 7), so PPS 5-5.9 V 5.1 A is offered over a 5 A EPR cable too: `pdp_pps` "5.1A over cable" stays a fail with either identity. Repeats: overshoot 20 -> 12 V to 9.09 V, early PS_RDY at 5.55 V, PPS slam PS_RDY at 10.04 V, backlash 54 mV, pps_stable 157 mV.
+- **Charger test with the OnePlus identity** (2026-12-12, 93b7e51e, `ct_start.py --cable builtin:oneplus`, `runs/2026-12-12-oneplus120-ct`): every PD unit attach asks Get_Source_Cap after the cable read and gets 7 PDOs; 26 pass / 0 fail (PD 20 V 3.25 A, PPS 5-5.9 V 5.1 A, PPS 5-21 V 3.25 A, QC2/QC3 to 12 V); VOOC blocked by PD, UFCS/FCP/SCP/AFC/VIVO no reply.
 
 ### VIA Labs dock (042B:0211, via TB3 dock tests)
 - `pd2-ama-identity`: ID header product type 5 (AMA), AMA VDO 0x0000000A = USB 3.2 Gen1+Gen2.
