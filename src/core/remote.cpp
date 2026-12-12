@@ -1366,6 +1366,7 @@ remote::LcdSnapshot Remote::debug_lcd() {
     s.prog_ms = fl.prog_ms;
     s.prog_max_us = fl.prog_max_us;
     s.lost_ms = fl.lost_ms;
+    s.prog_words = fl.prog_words;
     s.bank = flash::store_bank();
     s.irq_wait = flash::irq_wait();
     K2LOG("[RMT] debug lcd flags=%u transfers=%u stalls=%u\n", s.flags, unsigned(s.transfers), unsigned(s.stalls));
@@ -1395,6 +1396,7 @@ remote::FlashSnapshot Remote::debug_flash(uint8_t op, uint8_t flags) {
             s.lost_ms = b.lost_ms;
             s.units = b.units;
             s.bad = b.bad;
+            s.wait_spins = b.wait_spins;
         }
     }
     s.irq_wait = flash::irq_wait();

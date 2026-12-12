@@ -1108,6 +1108,7 @@ void write(std::uint16_t raw) { world::S->pin_mark = raw; }
 namespace fs {   // the volume on the world's flash bytes (src/drivers/fs_flash.cpp without the log lines and the legacy wipe)
 Fs& instance() { return world::g_fs; }
 Err init(bool& formatted) { return world::g_fs.mount_or_format(formatted); }
+bool pre_erase_poll(std::uint32_t) { return false; }   // no idle pre-erase in the world: its flash writes stay the writers' own
 }  // namespace fs
 
 namespace adc {

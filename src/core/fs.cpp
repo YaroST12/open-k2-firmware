@@ -4,6 +4,8 @@
 #include "k2/core/fs.hpp"
 #include "k2/core/strpack.hpp"
 
+#include <array>
+#include <bit>
 #include <cstring>
 #include <utility>
 
@@ -76,10 +78,16 @@ int Fs::io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_
 int Fs::io_prog(const lfs_config* c, lfs_block_t b, lfs_off_t o, const void* buf, lfs_size_t n) {
     Fs& f = *static_cast<Fs*>(c->context);
     f.prog_bytes_ += n;
+    f.unmark(b);
     return f.dev_.prog(b, o, buf, n);
 }
 int Fs::io_erase(const lfs_config* c, lfs_block_t b) {
     Fs& f = *static_cast<Fs*>(c->context);
+    if (f.blank(b)) {   // pre-erased, nothing programmed since: already what an erase leaves
+        f.unmark(b);
+        ++f.skipped_;
+        return 0;
+    }
     ++f.erases_;
     return f.dev_.erase(b);
 }
@@ -108,6 +116,7 @@ Fs::Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks)
 Err Fs::mount() {
     if (mounted_) return Err::Ok;
     changed();
+    unmark_all();
     // littlefs takes the size from the superblock only when the config says 0, and then trusts any count it finds; an
     // explicit count refuses a mismatch (LFS_ERR_INVAL) after reading just the superblock pair. So: the base size, then
     // then the grown one.
@@ -141,6 +150,7 @@ Err Fs::grow() {
     if (lfs_.block_count == grown_) return Err::Ok;
     flight_abort();
     changed();
+    unmark_all();
     const Err e = map(lfs_fs_grow(&lfs_, grown_));
     if (e != Err::Ok) {   // lfs_fs_grow sets the new size before its commit: let the superblock decide it again
         unmount();
@@ -197,6 +207,7 @@ Err Fs::scrub_free_blocks(std::uint32_t& erased) {
         if (dirty) {
             if (dev_.erase(b) != 0) return Err::Io;
             ++erased;
+            if (b < kPreEraseMax) blank_[b >> 3] = std::uint8_t(blank_[b >> 3] | 1u << (b & 7));
         }
     }
     return Err::Ok;
@@ -215,6 +226,41 @@ void Fs::unmount() {
     if (mounted_) lfs_unmount(&lfs_);
     mounted_ = false;
     changed();
+    unmark_all();
+}
+
+std::uint32_t Fs::blank_marked() const {
+    std::uint32_t n = 0;
+    for (std::uint8_t v : blank_) n += static_cast<std::uint32_t>(std::popcount(v));
+    return n;
+}
+
+Err Fs::pre_erase_step(std::uint32_t ahead) {
+    if (!mounted_ || in_flight()) return Err::NotReady;
+    const std::uint32_t n = block_count();
+    if (n > kPreEraseMax) return Err::Invalid;
+    std::array<std::uint8_t, kPreEraseMax / 8> used{};
+    const int tr = lfs_fs_traverse(&lfs_, [](void* c, lfs_block_t b) -> int {
+        auto* u = static_cast<std::uint8_t*>(c);
+        if (b < kPreEraseMax) u[b >> 3] = static_cast<std::uint8_t>(u[b >> 3] | 1u << (b & 7));
+        return 0;
+    }, used.data());
+    if (tr < 0) return map(tr);
+    // littlefs v2.11.0 allocates upward from lookahead.start + lookahead.next (lfs_alloc), wrapping at the volume's end.
+    const std::uint32_t start = (lfs_.lookahead.start + lfs_.lookahead.next) % n;
+    std::uint32_t seen = 0;
+    for (std::uint32_t k = 0; k < n && seen < ahead; ++k) {
+        const std::uint32_t b = (start + k) % n;
+        if (used[b >> 3] & (1u << (b & 7))) continue;
+        ++seen;
+        if (blank(b)) continue;
+        if (dev_.erase(b) != 0) return Err::Io;
+        ++pre_erases_;
+        blank_[b >> 3] = static_cast<std::uint8_t>(blank_[b >> 3] | 1u << (b & 7));
+        if (lfs_.rcache.block == b) lfs_.rcache.block = static_cast<lfs_block_t>(-1);   // its cached bytes are gone (LFS_BLOCK_NULL)
+        return Err::Again;
+    }
+    return Err::Ok;
 }
 
 Err Fs::open(lfs_file_t& f, const char* path, int flags) {

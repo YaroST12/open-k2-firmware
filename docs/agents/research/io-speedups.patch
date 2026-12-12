@@ -1,5 +1,5 @@
 diff --git a/include/k2/core/fs.hpp b/include/k2/core/fs.hpp
-index 5fd4df8f..a9293aea 100644
+index b3d25e74..f1d6f68a 100644
 --- a/include/k2/core/fs.hpp
 +++ b/include/k2/core/fs.hpp
 @@ -25,7 +25,10 @@ extern "C" {
@@ -15,7 +15,7 @@ index 5fd4df8f..a9293aea 100644
  // Inline file limit: a file of at most kInlineMax bytes lives inside its directory's metadata pair and takes no data block;
  // one byte more costs a whole kBlockSize block. littlefs caps it at the cache size and at an eighth of a block; the Fs
 diff --git a/src/core/fs.cpp b/src/core/fs.cpp
-index 4d7a09be..378446b1 100644
+index 85c43bcc..19e9cc3d 100644
 --- a/src/core/fs.cpp
 +++ b/src/core/fs.cpp
 @@ -96,6 +96,12 @@ Fs::Fs(BlockDevice& dev, std::uint32_t block_count, std::uint32_t grown_blocks)
@@ -94,7 +94,7 @@ index 2b746446..7c6b5fd8 100644
  
  private:
 diff --git a/tests/test_packstore.cpp b/tests/test_packstore.cpp
-index 287460d9..78df079c 100644
+index 2eeecf47..4fc9b2ec 100644
 --- a/tests/test_packstore.cpp
 +++ b/tests/test_packstore.cpp
 @@ -7,6 +7,7 @@
@@ -150,7 +150,7 @@ index 287460d9..78df079c 100644
      double worst = 0, worst_data = 0;
      int most = 0, calls = 0, compactions = 0;
 @@ -541,6 +549,7 @@ void test_stepped_matches_sync() {
-     both("merge on full", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put_step(500, rec(500, 0, 1000), w); });
+     both("merge on full", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(500, rec(500, 0, 1000), w); });
      std::printf("  stepped saves: worst data call %.1f ms, worst call %.1f ms (a metadata compaction: %d of %d calls), most calls a save %d\n",
                  worst_data, worst, compactions, calls, most);
 +    std::printf("  EXP calls=%llu erases=%llu blank=%llu idle_erases=%llu halfwords=%llu read=%llu worst_if_blank_skipped=%.1f compactions=%d\n", (unsigned long long)g_exp.calls, (unsigned long long)g_exp.erases, (unsigned long long)g_exp.blank, (unsigned long long)g_exp.idle, (unsigned long long)g_exp.hw, (unsigned long long)g_exp.rd, g_exp.worst_skip, compactions);

@@ -159,6 +159,37 @@ fsmaint::Scrub scrub() {
     return s;
 }
 
+namespace {
+struct PreErase {
+    std::uint32_t ready_version = 0;   // g_fs.version() when the target was last reached (valid with `ready`)
+    std::uint32_t last_ms = 0;         // the last pre-erase (one per kPreEraseGapMs)
+    bool ready = false;
+};
+constinit PreErase g_pre{};
+}  // namespace
+
+bool pre_erase_poll(std::uint32_t now_ms) {
+    if (!g_fs.ready() || g_fs.in_flight()) return false;
+    if (g_pre.ready && g_pre.ready_version == g_fs.version()) return false;   // nothing written since: no walk
+    if (now_ms - g_pre.last_ms < kPreEraseGapMs) return false;
+    const Err e = g_fs.pre_erase_step(kPreEraseAhead);
+    if (e == Err::Again) {
+        g_pre.ready = false;
+        g_pre.last_ms = now_ms;
+        return true;
+    }
+    if (e == Err::Ok) {
+        if (!g_pre.ready)
+            K2LOG("[FS] pre-erase ready=%u erased=%u skipped=%u", unsigned(g_fs.blank_marked()), unsigned(g_fs.pre_erases()),
+                  unsigned(g_fs.erases_skipped()));
+        g_pre.ready = true;
+        g_pre.ready_version = g_fs.version();
+        return false;
+    }
+    g_pre.last_ms = now_ms;   // NotReady / Invalid / an error: try again later, never every pass
+    return false;
+}
+
 Bench flash_bench(bool words) {
     Bench b;
     if (!g_rings || !g_fs.ready()) { b.err = BenchErr::NotReady; return b; }
@@ -191,10 +222,11 @@ Bench flash_bench(bool words) {
     const bool erased = g_bb.erase(addr);
     b.erase_us = (dpdm::cycles() - c0) / per_us;
     b.lost_ms = flash::stats().lost_ms - lost0;
+    b.wait_spins = flash::last_wait_spins();
     if (!erased && b.err == BenchErr::Ok) b.err = BenchErr::Erase;
-    K2LOG("[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (SysTick missed %u ms)", words ? K2_P("words") : K2_P("half"),
+    K2LOG("[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us spins=%u (SysTick missed %u ms)", words ? K2_P("words") : K2_P("half"),
           unsigned(i), unsigned(b.err), unsigned(b.flash), unsigned(b.prog_us), unsigned(b.units), unsigned(b.bad),
-          unsigned(b.erase_us), unsigned(b.lost_ms));
+          unsigned(b.erase_us), unsigned(b.wait_spins), unsigned(b.lost_ms));
     return b;
 }
 

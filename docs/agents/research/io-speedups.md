@@ -206,6 +206,11 @@ Axes: **stall** = worst single main-loop stall (the PD answer window is ~25 ms),
 | A | Time flash ops on the cycle counter (`fs_flash.cpp` `systick::ticks` -> `dpdm::cycles`; packstore `Cost.ms` likewise) | measures it right | - | - | very low | ~0 B |
 | B | Pre-erase free blocks when idle, skip the erase of a block this boot's own erase blanked | data passes: erase (50-70 ms) -> one window (13-26 ms); 66-95 % of save erases gone | -erases x 50-70 ms | - | low-medium | ~12 B .bss bitmap, ~400 B text |
 | C | Interrupts on while a bank-2 erase/program waits (PRIMASK only around the start) | none for the loop; ISRs, SysTick, load timeout and INT_N stamps stay on time | - | - | medium (RWW unverified) | ~0 B |
+
+C on the K2 (2026-12-12, `runs/2026-12-12-io/combined/io-measure.json`): no gain. With `irq both` the bench erase (bank 2)
+still lost 38-43 ms of SysTick. `erase_us/1000 - lost_ms` is 2 on all ten runs against 1 masked: one interrupt entered and
+stalled until the erase ended, then the re-pended tick. Fetches from bank 1, the zero-wait window included, stall while bank
+2 erases, so D (serve PD from a bank-1 loop) would stall the same way. Only code and vectors in RAM would run.
 | D | Serve PD + USB from a bank-1 wait loop during an erase (like `delay_ms`: `fusb302::service` each ms, `usb::service`) | every erase, compaction included, stops stalling PD | - | - | high | pin 16+3 functions to bank 1; a reentrancy guard |
 | E | Word (32-bit) programming | at most the program share of a window halves (M1 says how big that share is) | same | - | medium (feature unverified) | ~100 B text |
 | F | CPU of a write: `lfs_crc` (+ table) into RAM or the zero-wait window, a byte table; the packstore per-pass image rebuild and hash; the flash boost bit if it exists (M7) | likely the largest non-erase term; M1 and M5 decide | same | - | low | 120 B RAM (nibble) or 1 KB (byte table) |
@@ -289,11 +294,11 @@ v=base; d=host-build/exp-$v; mkdir -p $d            # variants: -DK2_EXP_CACHE=5
 CXX="g++ -std=c++23 -O1 -w -Iinclude -Itests -Ithird_party/littlefs -DK2_PDSPEC=1 -DK2_TWIN=1"
 CC="gcc -O2 -w -Iinclude -Ithird_party/littlefs -include k2/core/lfs_cfg.h"
 $CC -c third_party/littlefs/lfs.c -o $d/lfs.o && $CC -c third_party/littlefs/lfs_util.c -o $d/lfs_util.o
-for s in core/fs core/packstore core/strpack; do $CXX -c src/$s.cpp -o $d/$(basename $s).o; done
-$CXX tests/test_packstore.cpp $d/fs.o $d/packstore.o $d/strpack.o $d/lfs.o $d/lfs_util.o -o $d/tp
+for s in core/fs core/packstore core/strpack core/ringlog; do $CXX -c src/$s.cpp -o $d/$(basename $s).o; done
+$CXX tests/test_packstore.cpp $d/fs.o $d/packstore.o $d/strpack.o $d/ringlog.o $d/lfs.o $d/lfs_util.o -o $d/tp
 AGE=100 $d/tp | grep -E 'stepped saves|EXP'; AGE=100 PREERASE=1 $d/tp | grep EXP
 BLOCKS=89 FILL=70 AGE=2 PREERASE=1 SCRUB_EVERY=64 $d/tp | grep EXP    # near-full volume, rare idle time
-$CXX tests/exp_mountcompat.cpp $d/fs.o $d/strpack.o $d/lfs.o $d/lfs_util.o -o $d/mc && $d/mc w $d/v.img && $d/mc r $d/v.img
+$CXX tests/exp_mountcompat.cpp $d/fs.o $d/strpack.o $d/ringlog.o $d/lfs.o $d/lfs_util.o -o $d/mc && $d/mc w $d/v.img && $d/mc r $d/v.img
 # mount check: write the image with the base build, read it with a variant's mc (same -D flags as its fs.o)
 git apply -R docs/agents/research/io-speedups.patch
 ```
@@ -344,3 +349,230 @@ Start the stream recorder first; same setup as `runs/2026-12-12-io/m0-m5.txt`.
 5. **M7 skipped**: setting the flash boost bit needs its register and bit from the reference manual; the tree has no
    public source for it and a wrong bit in the flash controller can stop fetches. Not worth it until A/F numbers say
    wait states still dominate.
+
+## 10. Staging store for in-progress runs
+
+The user asked about a fast "in the works" store: a temporary littlefs in the zero-wait window for in-progress charger-test and
+PD Spec records, moved to the slow store when idle and kept across a reboot. Tags as in section 2: [code] read from the tree,
+[measured] from a run or a host test, [recalled] chip knowledge with no source in the tree.
+
+### What the zero-wait window is
+
+- **Window layout** [code, gate on 1938726b]: 0x08000000-0x0803FFFF (256 KB).
+  - 17,460 B: bootloader, vectors and the meta page.
+  - 234,480 B: the curated hot block (0x08004434-0x0803D824).
+  - 10,204 B: the zero-wait fill.
+  - Another 82,660 B of ranked fill already runs past the window. The window is full only because the fill is told to
+    fill it, but the fill is just 10 KB. Freeing more than that comes out of the hot block.
+- **The window is SRAM-backed** [recalled, as the ROADMAP's parked SRAM item says]. At reset the part copies the first part
+  of flash into SRAM that is not otherwise mapped. EOPB0 splits that SRAM:
+  - Default: 96 KB RAM and a 256 KB window.
+  - Other setting: 224 KB RAM and a 128 KB window.
+  - That SRAM is not addressable as RAM. A store to 0x0800xxxx is a flash write: it needs the program bit and goes through
+    the controller like any program.
+- **A program inside the window does reach the CPU's view at once** [code + measured].
+  - The DFU entry clears the marker at 0x08004010 (inside the window) and reads it back before it resets.
+  - `dfu::enter_sequence` refuses the reset if the readback still shows the signature (`tests/test_flash.cpp`).
+  - Hands-free `--auto-dfu` works on the K2, so the readback saw the programmed word.
+  - An erase inside the window is never done by the firmware (the bootloader and the flasher do it), so whether the copy
+    follows an erase is untested.
+- **Write speed: no gain.** The window is bank-1 flash behind the same controller, so an erase still takes 50-70 ms and a
+  half-word program costs 100-250 us all-in. It is worse than bank 2 in one way:
+  - Every handler's code lives in bank 1, so a bank-1 op keeps the full PRIMASK. C (interrupts during the wait) does not
+    apply.
+  - Whether fetches from the SRAM copy keep going during a bank-1 erase is unknown; nothing relies on it today.
+- **Survival:** written into the window, the data is flash and survives everything. As RAM it does not exist.
+- **EOPB0 trade:**
+  - The 224 KB setting gives 128 KB of RAM and halves the window, so about 120 KB of the hot block (Home paint, PD service)
+    drops to wait states. Those fetches cost up to 3.1x (the `ws_slow` / `ws_fast` canary).
+  - It also needs the option-byte tool the ROADMAP parks (FAP and user bytes preserved, owner present).
+  - The RAM it gains is volatile (next part).
+- **Cost of moving the fill out:** the fill (10 KB) is cold code that hot code calls, ranked statically. It was never
+  measured on a K2 (`make perf-check` with the fill is still open, ROADMAP "Zero-wait window fill"). Its fetches would pay
+  up to 3.1x. Each freed 2 KB sector costs 2 KB of that code.
+
+### Which reboots matter and what survives them
+
+| Reboot | .noinit SRAM | Backup registers | Flash |
+|---|---|---|---|
+| Warm (SYSRESETREQ, watchdog, fault) | lost below 0x20000660 (the `sr=` probe reads 0 of 32 on every warm boot on record); above it, not measured | survives | survives |
+| Short VBUS dark of a self-powered K2 (handover, planned re-attach, charger reset) | **not measured**: the probe reads 0 of 32 after a dark, but it reads 0 after a warm reset too (see below) | survives [measured: power-on boots with `bp=N:1`] | survives |
+| Unplug and wait | lost | lost | survives |
+
+**The `sr=` probe is blind.** `g_probe` sits at the start of `.noinit` (0x200003C8-0x20000447 in 1.4.2). The bootloader
+runs before the app on every reset and zeroes 0x2000013C-0x2000065F, which covers the probe. So every device boot on record
+reads `sr=0`, whatever the reset: 664 `K2B1` lines in `runs/` (525 software resets, 72 watchdog, 67 power-on), none
+above 0. Two of them:
+
+- Warm: `runs/2026-12-11-shapefix-hw/stream/timeline.txt:7179`: `fw=1.4.2-520-c3902301 ... rf=14000000 w=1 ... sr=0 bp=12:1`.
+- Dark: `runs/cuktech-mi6a/deep1/stream/timeline.txt:28968`: `fw=1.0.2-168-8090d079 ... vb=0 rf=C000000 w=0 ri=0 sr=0 bp=3:1`
+  (power-on flag set, backup session kept: a short dark).
+
+The 2026-11-11 figure "0 of 32 after a 1 s dark" (commit 7c035f66, `runs/2026-11-11-iq4-bridge`, a directory no longer in
+`runs/`) is the same zeroing, not decay. Whether SRAM above 0x20000660 survives a self-powered dark is unknown. The
+backup registers did survive darks that raised the power-on flag, which suggests that SRAM might survive too. Only a
+measurement can settle it.
+
+The reboots an in-progress run must ride out are the second row: a self-powered K2 dies with VBUS. Flash bridges it, and so
+do the backup registers for a few bytes. RAM bridges it only if the measurement below says so.
+
+
+
+The backup registers are mostly taken:
+- `session_store` holds DR22-DR37 and `boottrace_store` holds DR4-DR10, DR19, DR20 and DR38-DR42.
+- DR1-DR3, DR11-DR18 and DR21 (12 half-words) are unclaimed in the app. Whether the bootloader uses them was not checked.
+- How long they hold without VBUS past 1 s is unknown.
+
+### What the journal costs today
+
+From `tests/test_run_writes.cpp`, run on this branch: a 39-row FH22-shaped run on a counting RAM disk, with the cost model
+35 ms per erase and 0.2 ms per half-word.
+
+| Journal writer | Erases | Half-words | Model cost | Why |
+|---|---|---|---|---|
+| Arm (sections, header, meta) | 3 | 2,020 | 509 ms | at START, link at 5 V |
+| Phase marker `ph.rec` (17, before each above-5 V request) | 1 | 1,445 | 324 ms | a small inline commit each, plus a compaction |
+| Row verdicts (`/jr/<section>` rewrites) | 13 | 11,629 | 2,781 ms | a section over 256 B is copied into a fresh block: one erase per verdict |
+| Finish | 0 | 63 | 13 ms | |
+| **Inside the run** | **17** | **15,157** | **3.6 s** | the Black Box adds 0 erases and 290 half-words |
+
+The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M1 replaces the model with real numbers.
+
+### Options
+
+1. **littlefs in a freed part of the window.** Rejected.
+   - It writes no faster (same cells, same controller).
+   - Its erases must stay fully masked (bank 1).
+   - The minimum is 2 metadata blocks plus data, about 8 KB, which is most of the fill.
+   - littlefs copy-on-write keeps the same one-erase-per-verdict pattern.
+   - Erase coherence of the SRAM copy is untested.
+2. **RAM staging (`.noinit` above 0x20000660, or EOPB0 RAM).** Open, pending one measurement.
+   - Gain: no flash writes during a run (the journal's 17 erases and about 3.6 s of modelled stall per 39-row run go).
+   - Loss: an unplug mid-run loses the run. The journal survives that today.
+   - **Measurement:** first move `.noinit` above 0x20000660 (or `ASSERT(_snoinit >= 0x20000660)` with `.data`/`.bss`
+     placed first). Then a warm reset must read `sr=32`, which proves the probe works. Then run self-powered darks of
+     about 30 ms, 1 s and 5 s and read `sr=` and `bp=` on the comeback.
+   - If SRAM survives the darks: RAM staging covers the reboot that matters, at zero flash cost. Then the choice
+     between 2 and 3 is whether a run must survive an unplug.
+3. **A pre-erased, append-only staging ring in bank 2. Recommended.**
+   - **Layout:** two sectors (4 KB) on the existing `ringlog::Ring` code: kind byte, CRC per record, torn records
+     skipped, power-cut tested in `test_ringlog`. Either carve them from the 16-sector debug ring, or use a record kind
+     in the debug ring with a pin that keeps the Black Box maintenance off live records.
+   - **During a run, each verdict appends one record:** run id, section, ordinal and the 18-byte row, about 24 B or 12
+     half-words. That is 2.4 ms on the model, 1.2-3 ms on the device, and no erase.
+   - **Phase markers:** the 17 markers become 8-byte records the same way.
+   - **Fold:** at a unit boundary or the run's end, on a quiet link (the journal pump's rule), fold the records into the
+     `/jr` sections. B's pre-erase makes that fold a program only. The ring sectors are then erased while idle.
+   - **Resume:** replay reads the header and sections as now, then the staging records newer than them for the same run id.
+   - **Run size:** a 64-row Deep run needs about 1.5 KB, under one sector. START requires two blank sectors, and erases them
+     during Baseline at 5 V otherwise.
+   - **Effect on the 39-row run:**
+
+     | | Erases | Half-words | Model cost |
+     |---|---|---|---|
+     | Inside the run, today | 17 | 15,157 | 3.6 s |
+     | Inside the run, with the ring | 3 (the arm's) | about 2,700 | about 0.6 s |
+     | The old row cost, moved to idle after the run | about 5 (one per section) | | |
+
+   - **Cost:**
+     - Code: about 1-2 KB of text (a new record kind, the replay merge and the fold).
+     - RAM: a second `Ring` object is about 60 B for two sectors, so the shared-ring variant is preferred while .bss sits
+       near the stack guard's 128 B step (section 9).
+     - Format: a journal format bump. Old journals still load.
+4. **Add-on: backup registers for the phase marker.** Optional, after a hold-up measurement.
+   - The in-flight row index and phase fit in 2 of the 12 unclaimed half-words and write instantly.
+   - They would replace the 17 `ph.rec` commits.
+   - They survive the 1 s dark measured so far. Longer darks and the bootloader's use of DR1-DR3 are unknown.
+
+Recommendation: first the `.noinit` move and the dark measurement in option 2. It is one link.ld change and one hardware
+run, and the Black Box captures and the battery checkpoint need the move anyway (both start below 0x20000660). If SRAM
+survives the dark and a run need not survive an unplug, take option 2. Otherwise take option 3 with the shared debug ring,
+after B lands, so the fold uses the pre-erased blocks. PD
+Spec's stepped saves (`PdSpecSession::save_poll`) already save at the end. They only need the ring if a mid-run PD Spec
+resume is wanted.
+
+## 11. B: patch plan on main after io-common (5d7a7be3)
+
+The experiment patch was refreshed onto the merged tree (`git apply --check` ok) and rerun there. With io-common's one
+packstore engine and `Fs::pour`, the figures hold:
+
+| Run | Erases | Hit a blank block |
+|---|---|---|
+| `AGE=100`, base | 123 | 26 |
+| `AGE=100 PREERASE=1` | 123 | 117 (95 %) |
+| `BLOCKS=89 FILL=70 AGE=2`, base | 68 | 13 |
+| the same with `PREERASE=1 SCRUB_EVERY=64` | 68 | 45 (66 %) |
+
+The worst single call stays the metadata compaction: 119.6 ms, and 85 ms near-full. It erases a metadata pair's other block,
+which is never a free block, so B cannot take it.
+
+### Changes
+
+1. **`include/k2/core/fs.hpp`**
+   - Add, next to `scrub_free_blocks` (line 136):
+     - `Err pre_erase_step(std::uint32_t ahead)`: at most one erase per call.
+     - `std::uint32_t pre_erased() const` and `std::uint32_t erases_skipped() const`.
+   - New members beside `erases_` (line 170): `std::array<std::uint8_t, 16> blank_ K2_BSS_ZERO` (volumes up to 128
+     blocks; a larger one gets no pre-erase) and `std::uint32_t skipped_ K2_BSS_INIT(0)`. That is 20 B of .bss; main gained
+     slack from bb-review (-144 B) and io-common (-24 B).
+   - Contract: a bit is set only by a completed erase this boot, and any program to that block clears it.
+2. **`src/core/fs.cpp`**
+   - `io_erase` (line 81): a block whose bit is set clears the bit, counts `skipped_` and returns 0 with no device erase.
+     `erases_` keeps counting real erases only, so the `[FS] write ... erases=` cost and packstore's cost use stay true.
+   - `io_prog` (line 76): clears the block's bit.
+   - `mount` (108), `format` (129), `grow` (138) and `unmount` (213) clear the bitmap.
+   - `scrub_free_blocks` (165) sets the bit of each block it erased.
+   - `pre_erase_step(ahead)`:
+     - Returns `NotReady` when the volume is not mounted, a file is `in_flight()`, or it has more than 128 blocks.
+     - Runs `lfs_fs_mkconsistent` once per mount, as the scrub does.
+     - Runs `lfs_fs_traverse` into a 16 B stack bitmap of used blocks. It traverses again on every call: no cached free
+       set, so a block allocated since the last call can never be taken for free. The main loop is single-threaded, so
+       nothing allocates between that traverse and the erase.
+     - Walks the free blocks in allocator order, starting at `(lfs_.lookahead.start + lfs_.lookahead.next) % block_count`
+       (littlefs v2.11.0, pinned). The first free block without its bit set, among the next `ahead` free ones, is erased
+       through `dev_.erase`. Its bit is set and the call returns `Again`.
+     - Returns `Ok` when all `ahead` are ready.
+   - Reads that `lfs_t` field are pinned by a host test, so a littlefs upgrade that changes the allocator fails the test,
+     not the device.
+3. **`src/drivers/fs_flash.cpp` and `include/k2/drivers/fs_flash.hpp`**
+   - Add `bool pre_erase_poll()` with `kPreEraseAhead = 32`. A 39-row run allocates 17 blocks, and a Deep run more.
+   - It returns true when it erased, so that writer takes the pass.
+   - It logs `[FS] pre-erase ready=N skipped=M` once each time the target is reached.
+4. **`src/core/main_loop.cpp`** (lines 257-271)
+   - Call it after `store_poll`, under `may_rest`: `const bool prep = may_rest && k2::fs::pre_erase_poll();`.
+   - The battery, memstat and eekeep writers then get `may_rest && !prep`.
+   - `may_erase` already keeps it out of any charger test, PD Stress run or port owner, and off a link with PD traffic in
+     the last second.
+   - Add a new `stage::Id::FsPrep` (`stage_meter.hpp:25`) mirrored in `tools/k2_remote.py` `STAGE_NAMES`, so a stall
+     names it.
+5. **Tests**
+   - **`tests/test_fs.cpp`:**
+     - Pre-erase K blocks, then write: the RamDisk sees no erase for those allocations, and `erases_skipped` is K.
+     - A block programmed after its pre-erase is erased again on reuse.
+     - A fresh `Fs` on the same disk (a reboot) erases as today.
+     - `in_flight` gives `NotReady` with no erase.
+     - Mutation check: random volumes filled to near full, `pre_erase_step` run to `Ok` with `ahead` equal to every free
+       block, then every file reads back and `fs check` passes.
+   - **`tests/test_run_writes.cpp`:** pre-erase before START, then assert the journal's in-run erases fall from 17 to the
+     arm's 3 plus compactions.
+   - **`tests/test_packstore.cpp`:** turn the `PREERASE` experiment into an assertion of at least 60 % blank-hit erases
+     near full. Then the patch's experiment hooks can go.
+6. **Wear:** an erase only moves earlier in time. A pre-erased block that a reboot finds unused gets erased once more at its
+   allocation (the bitmap is RAM). With `ahead` 32 and one boot per hour, that is at most 32 extra erases an hour over
+   about 57 free blocks.
+
+### Costs and checks
+
+- **Estimate:** text +0.7-1 KB, .bss +20 B. Each idle step is one traverse (a metadata walk, well under the 53.6 ms fs
+  check) plus one 50-70 ms erase. It only runs on a quiet link.
+- **Device check:**
+  - `debug flash reset`, leave the K2 idle for about 30 s until `[FS] pre-erase ready=32` is logged.
+  - Run a Medium charger test, then read `debug lcd` `erases`.
+  - Expected: about 3 during the run against about 17 today, and `[FS] write ... erases=0` on the row saves.
+  - **Host result (f803a8d8, `test_run_writes`): 13 against 17.** All four data blocks the run allocates come pre-erased
+    (28 marks are left unused). The other 13 erases are metadata compactions of the journal's pair. A pair's other block
+    is in use, so B cannot take them. The expectation above was wrong.
+  - **Card saves are the case B covers.** One card write on the K2 (2026-12-12, `runs/2026-12-12-io/combined`) is
+    `[FS] write card 58 ms erases=1 bytes=1208`: a 49 ms erase, about 6 ms of programs (604 half-words at 9.7 us), and about
+    3 ms of CPU. Its one erase is the new data block, which B pre-erases.
+- **Staging ring:** with B in, folding the ring's records into `/jr` at idle (section 10, option 3) costs programs only.

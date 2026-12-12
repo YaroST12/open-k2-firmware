@@ -764,7 +764,134 @@ void test_flight_fill() {
     CHECK_STR(slurp(f, "/rc.psc").c_str(), nu.c_str());
 }
 
+// ---- Pre-erase ---------------------------------------------------------------------------------------------------------
+
+// Every block the Fs marks blank reads all 0xFF on the disk: the contract that makes a skipped erase safe.
+bool marks_hold(const fs::Fs& f, RamDisk& d) {
+    for (std::uint32_t b = 0; b < d.blocks() && b < fs::Fs::kPreEraseMax; ++b) {
+        if (!f.marked(b)) continue;
+        const std::uint8_t* p = &d.image()[std::size_t(b) * fs::kBlockSize];
+        if (std::any_of(p, p + fs::kBlockSize, [](std::uint8_t v) { return v != 0xFF; })) return false;
+    }
+    return true;
+}
+
+int pre_erase_until_ok(fs::Fs& f, std::uint32_t ahead) {
+    int again = 0;
+    fs::Err e;
+    while ((e = f.pre_erase_step(ahead)) == fs::Err::Again) ++again;
+    CHECK_EQ(e == fs::Err::Ok, 1);
+    return again;
+}
+
+void test_pre_erase_skips_the_next_erases() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    bool formatted = false;
+    CHECK_EQ(f.mount_or_format(formatted) == fs::Err::Ok, 1);
+    CHECK_EQ(f.pre_erase_step(4) == fs::Err::Again, 1);       // one erase per call
+    CHECK_EQ(f.pre_erases(), 1u);
+    CHECK_EQ(pre_erase_until_ok(f, 4), 3);
+    CHECK_EQ(f.blank_marked(), 4u);
+    CHECK_EQ(f.pre_erase_step(4) == fs::Err::Ok, 1);         // ready: no erase
+    CHECK_EQ(f.pre_erases(), 4u);
+    // The allocator takes exactly the marked blocks next: a file in one data block costs no device erase.
+    d.reset_counters();
+    const std::string one(1000, 'a');
+    CHECK_EQ(f.write_file("/one", sv(one)) == fs::Err::Ok, 1);
+    CHECK_EQ(int(d.erases), 0);
+    CHECK_EQ(f.erases_skipped() >= 1, 1);
+    CHECK_EQ(slurp(f, "/one") == one, 1);
+    CHECK_EQ(marks_hold(f, d), 1);
+    // A fresh Fs on the same disk (a reboot) has no marks: its erases go to the device as before.
+    fs::Fs g(d, kBlocks);
+    CHECK_EQ(g.mount() == fs::Err::Ok, 1);
+    CHECK_EQ(g.blank_marked(), 0u);
+    d.reset_counters();
+    CHECK_EQ(g.write_file("/two", sv(one)) == fs::Err::Ok, 1);
+    CHECK_EQ(int(d.erases) >= 1, 1);
+    CHECK_EQ(g.erases_skipped(), 0u);
+}
+
+void test_pre_erase_refuses_unmounted_and_in_flight() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    CHECK_EQ(f.pre_erase_step(8) == fs::Err::NotReady, 1);
+    bool formatted = false;
+    CHECK_EQ(f.mount_or_format(formatted) == fs::Err::Ok, 1);
+    const std::string big(3000, 'b');
+    CHECK_EQ(f.flight("/fl", sv(big)) == fs::Err::Again, 1);
+    d.reset_counters();
+    CHECK_EQ(f.pre_erase_step(8) == fs::Err::NotReady, 1);
+    CHECK_EQ(int(d.erases + d.progs), 0);
+    fs::Err e;
+    while ((e = f.flight("/fl", sv(big))) == fs::Err::Again) {}
+    CHECK_EQ(e == fs::Err::Ok, 1);
+    CHECK_EQ(f.pre_erase_step(8) == fs::Err::Again, 1);
+    f.unmount();
+    CHECK_EQ(f.blank_marked(), 0u);                          // marks never outlive the mount
+}
+
+// Random writes, replaces, appends and removes on a volume driven near full, with pre-erase passes in between: the marks
+// always read blank, every file reads back, and the erases littlefs asked for are split into device erases and skipped ones.
+void pre_erase_mutation(unsigned seed, bool pre, bool swap) {
+    {
+        std::srand(seed);
+        RamDisk d(kBlocks);
+        fs::Fs f(d, kBlocks);
+        bool formatted = false;
+        CHECK_EQ(f.mount_or_format(formatted) == fs::Err::Ok, 1);
+        std::array<std::string, 24> want{};
+        for (int step = 0; step < 400; ++step) {
+            const unsigned i = unsigned(std::rand()) % want.size();
+            char path[16];
+            std::snprintf(path, sizeof path, "/f%u", i);
+            const int op = std::rand() % 6;
+            if (op == 0) {
+                if (f.remove(path) == fs::Err::Ok) want[i].clear();
+            } else if (op == 1 && !want[i].empty() && want[i].size() + 300 <= 4096) {   // slurp() reads up to 4 KB
+                const int r1 = std::rand(), r2 = std::rand();
+                const std::string more(std::size_t(1 + (swap ? r2 : r1) % 300), char('A' + (swap ? r1 : r2) % 26));
+                if (f.append_file(path, sv(more)) == fs::Err::Ok) want[i] += more;
+            } else if (op == 2) {
+                const unsigned ahead = 1 + unsigned(std::rand()) % kBlocks;
+                if (pre) pre_erase_until_ok(f, ahead);
+            } else {
+                const int r1 = std::rand(), r2 = std::rand();
+                const std::string s(std::size_t(1 + (swap ? r2 : r1) % 4000), char('a' + (swap ? r1 : r2) % 26));
+                const fs::Err e = f.write_file(path, sv(s));
+                if (e == fs::Err::Ok) want[i] = s;
+                else CHECK_EQ(e == fs::Err::NoSpace, 1);
+            }
+            if (!marks_hold(f, d)) { CHECK_EQ(step, -1); break; }
+        }
+        if (pre) CHECK_EQ(f.erases_skipped() > 0, 1);
+        f.unmount();
+        CHECK_EQ(f.mount() == fs::Err::Ok, 1);
+        for (unsigned i = 0; i < want.size(); ++i) {
+            char path[16];
+            std::snprintf(path, sizeof path, "/f%u", i);
+            fs::Err e;
+            const std::string got = slurp(f, path, &e);
+            if (want[i].empty()) CHECK_EQ(e == fs::Err::NotFound, 1);
+            else if (got != want[i]) {
+                std::printf("pre-erase mutation seed %u pre %d swap %d: %s holds %zu bytes, want %zu (err %s)\n", seed, pre, swap,
+                            path, got.size(), want[i].size(), fs::err_name(e));
+                CHECK_EQ(got == want[i], 1);
+            }
+        }
+    }
+}
+void test_pre_erase_mutation() {
+    for (unsigned seed = 1; seed <= 6; ++seed)
+        for (bool swap : {false, true})
+            for (bool pre : {false, true}) pre_erase_mutation(seed, pre, swap);
+}
+
 int main() {
+    test_pre_erase_skips_the_next_erases();
+    test_pre_erase_refuses_unmounted_and_in_flight();
+    test_pre_erase_mutation();
     test_write_chunks_null_ctx();
     test_blank_disk_formats();
     test_round_trip_and_replace();

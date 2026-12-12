@@ -159,6 +159,44 @@ Status store_program_guarded(Hw& hw, std::uint32_t addr, std::span<const std::ui
     return Status::Ok;
 }
 
+// ---- Program units -----------------------------------------------------------------------------------------------------
+//
+// A store program in the fewest controller ops: a 32-bit word (one program, the same 9-10 us as a half-word on the K2,
+// measured 2026-12-12) where the address is word aligned, four data bytes remain, neither half is 0xFFFF and the word reads
+// erased; a half-word otherwise. A 0xFFFF half-word is skipped (nothing to clear), and a word over programmed bits goes by
+// half-words as before, so what reaches the cells is the same as with half-words only. An odd last byte pads with 0xFF.
+template <class Hw>
+concept UnitOps = requires(Hw& hw, std::uint32_t addr, std::uint16_t h, std::uint32_t w) {
+    { hw.program(addr, h) } -> std::same_as<Status>;
+    { hw.program_word(addr, w) } -> std::same_as<Status>;
+    { hw.read32(addr) } -> std::convertible_to<std::uint32_t>;
+};
+struct Units { std::uint32_t words = 0, halves = 0; };   // the ops that went to the controller
+template <UnitOps Hw>
+Status program_units(Hw& hw, std::uint32_t addr, std::span<const std::uint8_t> data, Units& n) {
+    const std::size_t size = data.size();
+    auto byte = [&](std::size_t i) -> std::uint32_t { return i < size ? data[i] : 0xFFu; };
+    for (std::size_t i = 0; i < size;) {
+        const std::uint32_t a = addr + static_cast<std::uint32_t>(i);
+        if (a % 4 == 0 && i + 4 <= size) {
+            const std::uint32_t w = byte(i) | byte(i + 1) << 8 | byte(i + 2) << 16 | byte(i + 3) << 24;
+            if ((w & 0xFFFFu) != 0xFFFFu && (w >> 16) != 0xFFFFu && hw.read32(a) == 0xFFFFFFFFu) {
+                if (const Status st = hw.program_word(a, w); st != Status::Ok) return st;
+                ++n.words;
+                i += 4;
+                continue;
+            }
+        }
+        const auto h = static_cast<std::uint16_t>(byte(i) | byte(i + 1) << 8);
+        if (h != 0xFFFF) {
+            if (const Status st = hw.program(a, h); st != Status::Ok) return st;
+            ++n.halves;
+        }
+        i += 2;
+    }
+    return Status::Ok;
+}
+
 // ---- Real controller (src/drivers/flash.cpp) --------------------------------------------------------
 
 // Programs the marker word to zero on the real flash. Interrupts are off for the few tens of
@@ -183,7 +221,9 @@ std::uint8_t store_bank();                                // register set that w
 // reads a constant there (call graph and literal pools checked on the ELF, docs/agents/research/io-speedups.md section 9;
 // link.ld pins the USB class table and the load pin in the hot block), so an op on bank 2 through the bank-2 register set
 // may wait with interrupts on: only the unlock / start writes and the final lock stay masked. RAM only, off at every boot;
-// debug lcd op 3 sets it for the measurement.
+// debug lcd op 3 sets it for the measurement. Measured 2026-12-12 (bench, bank 2): no gain. SysTick saw 2 ms of a 42 ms erase
+// with interrupts on, 1 ms masked: the first interrupt's entry (vector and handler fetched from bank 1) stalls until the
+// erase ends, so flash fetches stall chip-wide. The bench's wait_spins tells it apart (about 1 ms of spins, not the erase's).
 inline constexpr std::uint32_t kCtrlBase = 0x40022000, kBank2Base = 0x08080000;
 inline constexpr std::uint8_t kIrqErase = 1, kIrqProgram = 2;
 constexpr bool wait_unmasked(std::uint32_t regs, std::uint32_t addr, bool erase, std::uint8_t bits) {
@@ -207,10 +247,15 @@ Status bench_program_words(std::uint32_t addr, std::span<const std::uint32_t> wo
 struct Stats {
     std::uint32_t erases = 0, erase_ms = 0, erase_max_us = 0;   // sector erases, their total, the slowest one
     std::uint32_t prog_hw = 0, prog_ms = 0, prog_max_us = 0;    // half-words programmed, the total, the slowest store_program call
-    std::uint32_t lost_ms = 0;   // ms SysTick missed under masked erases (the save clock adds them; millis() does not)
+    std::uint32_t lost_ms = 0;   // ms SysTick missed under masked erases since stats_reset (the save clock adds them)
+    std::uint32_t prog_words = 0;   // of prog_hw: half-words that went out as part of a 32-bit word program (2 per word)
 };
 Stats stats();
-std::uint32_t lost_ms();   // Stats::lost_ms, since boot (stats_reset() keeps it: the save clock adds it)
+std::uint32_t lost_ms();   // the ms SysTick missed since boot: stats_reset() does not clear it (the save clock adds it)
 void stats_reset();
+// Busy-wait iterations of the last store op's wait for the controller (the RAM loop, about 4 core cycles each). The C check: a
+// bank-2 erase with interrupts on that still spins about as many as a masked one ran on; one that spins far fewer had the core
+// stalled in an exception entry (vector or handler fetch from flash) until the erase ended.
+std::uint32_t last_wait_spins();
 
 }  // namespace k2::flash

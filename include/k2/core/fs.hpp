@@ -13,6 +13,7 @@
 #include "k2/core/bss_zero.hpp"
 #include "k2/core/lfs_cfg.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -142,6 +143,21 @@ public:
     // True while used_blocks() answers from memory (no walk): a caller that must never walk asks this first.
     bool used_known() const { return mounted_ && used_known_; }
 
+    // Pre-erase (idle work, before the saves that need the blocks): erases at most one free block per call, choosing in the
+    // allocator's own order among the next `ahead` free blocks the first one not marked, and marks it. Only an erase this
+    // boot marks a block (one that merely reads all 0xFF may be a cut-short erase from before a power loss), so a boot
+    // erases its first `ahead` again. littlefs's next erase of a marked block is then skipped (no device erase), and any program to it drops
+    // the mark, so a skipped erase always finds the block blank. The marks are RAM: a reboot or remount starts with none.
+    // Again: it erased one, call again; Ok: the next `ahead` free blocks are all blank; NotReady: not mounted or a file in
+    // flight (no flash touched); Invalid: a volume over kPreEraseMax blocks. Each call walks the tree (lfs_fs_traverse), so
+    // the free set is never stale.
+    static constexpr std::uint32_t kPreEraseMax = 128;
+    Err pre_erase_step(std::uint32_t ahead);
+    std::uint32_t pre_erases() const { return pre_erases_; }         // device erases pre_erase_step made (not in erase_count)
+    std::uint32_t erases_skipped() const { return skipped_; }       // littlefs erases answered by a mark
+    std::uint32_t blank_marked() const;                             // blocks marked blank now
+    bool marked(std::uint32_t b) const { return blank(b); }
+
     // Erases and programmed bytes through this volume since boot (wrapping): a save's cost is the difference.
     std::uint32_t erase_count() const { return erases_; }
     std::uint32_t prog_bytes() const { return prog_bytes_; }
@@ -157,6 +173,9 @@ private:
     Err pour(const char* path, int flags, bool via_tmp, std::size_t total, Fill fill, const void* ctx);
     Err open(lfs_file_t& f, const char* path, int flags);
     void changed() { used_known_ = false; ++version_; }   // every mutating call: the cached used_blocks() figure is stale
+    bool blank(std::uint32_t b) const { return b < kPreEraseMax && (blank_[b >> 3] & (1u << (b & 7))) != 0; }
+    void unmark(std::uint32_t b) { if (b < kPreEraseMax) blank_[b >> 3] = std::uint8_t(blank_[b >> 3] & ~(1u << (b & 7))); }
+    void unmark_all() { blank_.fill(0); }
     static int io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_size_t n);
     static int io_prog(const lfs_config* c, lfs_block_t b, lfs_off_t o, const void* buf, lfs_size_t n);
     static int io_erase(const lfs_config* c, lfs_block_t b);
@@ -170,6 +189,9 @@ private:
     std::uint32_t erases_ K2_BSS_INIT(0);
     std::uint32_t prog_bytes_ K2_BSS_INIT(0);
     std::uint32_t version_ K2_BSS_INIT(0);
+    std::uint32_t pre_erases_ K2_BSS_INIT(0);
+    std::uint32_t skipped_ K2_BSS_INIT(0);
+    std::array<std::uint8_t, kPreEraseMax / 8> blank_ K2_BSS_ZERO;   // pre_erase_step's marks: blank since, nothing programmed
     lfs_t lfs_ K2_BSS_ZERO;
     lfs_config cfg_ K2_BSS_ZERO;
     lfs_file_config fcfg_ K2_BSS_ZERO;

@@ -4512,7 +4512,7 @@ SVOOC_MASKED_MS = 5             # a stage this much longer than the ms clock mov
 STAGE_NAMES = ["none", "idle", "usb", "shell", "msc", "remote", "capture", "fctrig", "transcap", "service", "buttons",
                "fusb302", "power", "psource", "dpsniff", "pdtrace", "diaglive", "adc", "loopguard", "accel", "fastcharge",
                "boottrace", "session", "rdcomeback", "handback", "rescan", "survey", "bbpersist", "reportcard",
-               "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave"]   # k2::stage::Id (include/k2/core/stage_meter.hpp)
+               "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave", "fsprep"]   # k2::stage::Id (include/k2/core/stage_meter.hpp)
 SVOOC_START_EXT = 10            # the start request with the responder parameters (op 5 / 1 / flags / cap / 6 bytes)
 SVOOC_I86_DEFAULT, SVOOC_I86_MIN, SVOOC_I86_MAX = 0x005, 1, 0x023   # the 0x86 answer, a count of about 100 mA
 SVOOC_R82_DEFAULT, SVOOC_R82_MAX = 0x051, 0x07E                    # the steady 0x82 answer (0x07F is the escape word)
@@ -6362,7 +6362,8 @@ def decode_lcd(p):
     then the LCD SPI3 clock divider u8 (4 at every boot since 2026-11-12, 8 on older firmware; 8 or 2 after the lab switch `lcd spi <n>`), then the longest time the
     charger-test page sat blocked from painting in the current or last run, u16 ms (0 = never; the key is absent on an
     older firmware); then (newer firmware) the flash store totals: erases, erase_ms, erase_max_us, prog_hw, prog_ms,
-    prog_max_us (u32 each), irq_wait u8, the store register set u8 and lost_ms u32 (SysTick missed under masked erases)."""
+    prog_max_us (u32 each), irq_wait u8, the store register set u8, lost_ms u32 (SysTick missed under masked erases since the
+    reset) and prog_words u32 (the half-words of prog_hw that went out as 32-bit word programs)."""
     _need(p, 9, "lcd")
     state = "disabled" if not p[0] & 1 else ("ok" if p[0] & 2 else "stalled")
     r = {"dma": state, "transfers": int.from_bytes(p[1:5], "little"), "stalls": int.from_bytes(p[5:9], "little")}
@@ -6380,8 +6381,10 @@ def decode_lcd(p):
     if len(p) >= 50:
         r["irq_wait"] = p[48]   # bit0: interrupts on while a bank-2 erase waits, bit1: while a program waits
         r["bank"] = p[49]       # store register set: 2, 1, 0 = not yet known this boot
-    if len(p) >= 54:            # ms SysTick missed under masked erases (the save clock adds them)
+    if len(p) >= 54:            # ms SysTick missed under masked erases since the reset (the save clock adds them)
         r["lost_ms"] = int.from_bytes(p[50:54], "little")
+    if len(p) >= 58:            # half-words of prog_hw programmed as 32-bit words
+        r["prog_words"] = int.from_bytes(p[54:58], "little")
     return r
 
 
@@ -6393,14 +6396,16 @@ def decode_flash(p):
     """DebugLcd op 3 reply (21 bytes): op, err (FLASH_BENCH_ERRS), flash status (FLASH_STATUS), the debug-ring sector used
     (255 none), irq_wait, prog_us u32, erase_us u32 (cycle counter), lost_ms u32 (the ms SysTick missed in the erase:
     about erase_us / 1000 with interrupts masked, 0 or 1 when they ran through it), units u16, bad u16
-    (words that read back wrong)."""
+    (words that read back wrong), then (newer firmware) wait_spins u32: the erase's busy-wait iterations. With interrupts on,
+    spins far below a masked erase's (per erase_us) mean the core sat stalled in an interrupt entry until the erase ended."""
     _need(p, 21, "flash")
     u32 = lambda i: int.from_bytes(p[i:i + 4], "little")
     return {"op": {0: "reset", 1: "irq", 2: "bench-half", 3: "bench-word"}.get(p[0], p[0]),
             "err": FLASH_BENCH_ERRS[p[1]] if p[1] < len(FLASH_BENCH_ERRS) else p[1],
             "flash": FLASH_STATUS[p[2]] if p[2] < len(FLASH_STATUS) else p[2], "sector": p[3], "irq_wait": p[4],
             "prog_us": u32(5), "erase_us": u32(9), "lost_ms": u32(13),
-            "units": int.from_bytes(p[17:19], "little"), "bad": int.from_bytes(p[19:21], "little")}
+            "units": int.from_bytes(p[17:19], "little"), "bad": int.from_bytes(p[19:21], "little"),
+            **({"wait_spins": u32(21)} if len(p) >= 25 else {})}
 
 
 LOOP_BUCKETS = ["<=1", "<=2", "<=5", "<=10", "<=20", "<=50", "<=100", ">100"]   # ms, k2/core/loop_stats.hpp kEdgesMs

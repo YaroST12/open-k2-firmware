@@ -104,6 +104,8 @@ constexpr std::uint32_t kEraseLoops = 20'000'000;   // a 2 KB sector erases in t
 
 enum : std::uint32_t { kOpProgram = 0, kOpErase = 1, kOpProgramWord = 2, kOpUnmask = 4 };
 
+constinit std::uint32_t g_wait_spins = 0;   // ram_store_op: iterations of its last BSY wait (last_wait_spins)
+
 // Runs from RAM with interrupts off. `regs` is the controller base plus 0 (bank 1) or 0x40 (bank 2). kOpUnmask in `op`: the
 // wait for BSY runs with the caller's interrupt state back (wait_unmasked() decides it; the loop fetches from RAM only).
 __attribute__((section(".ramfunc"), noinline, used))
@@ -147,6 +149,7 @@ std::uint8_t ram_store_op(std::uint32_t op_bits, std::uint32_t regs, std::uint32
         if (unmask) __asm volatile("msr primask, %0" ::"r"(primask) : "memory");
         for (n = loops; (*sts & kStsBusy) && n; n--) {}
         if (unmask) __asm volatile("cpsid i" ::: "memory");
+        g_wait_spins = loops - n;
         const std::uint32_t result = *sts;
         if (n == 0) st = static_cast<std::uint8_t>(Status::Busy);
         else if (result & kStsWrProt) st = static_cast<std::uint8_t>(Status::WriteProtect);
@@ -162,10 +165,11 @@ std::uint8_t ram_store_op(std::uint32_t op_bits, std::uint32_t regs, std::uint32
 
 // Cost totals (Stats); microsecond sums saturate (2^32 us is 71 min of flash ops).
 struct Meter {
-    std::uint32_t erases = 0, erase_us = 0, erase_max_us = 0, prog_hw = 0, prog_us = 0, prog_max_us = 0, lost_ms = 0;
+    std::uint32_t erases = 0, erase_us = 0, erase_max_us = 0, prog_hw = 0, prog_us = 0, prog_max_us = 0, lost_ms = 0, prog_words = 0;
 };
 struct State {
     Meter m;
+    std::uint32_t lost_at_reset = 0;   // m.lost_ms at the last stats_reset (Stats::lost_ms is the difference)
     std::uint8_t store_bank = 0;   // 2, 1, 0 = not yet known
     std::uint8_t irq_wait = 0;     // kIrqErase | kIrqProgram (set_irq_wait), off at boot
     bool op_busy = false;          // a store op is running: one started meanwhile (from an interrupt) is refused Busy
@@ -247,37 +251,47 @@ Status store_erase(std::uint32_t addr) {
     return st;
 }
 
+// The program units (flash::program_units) through the register sets of tries_for(), each unit read back.
+namespace {
+struct StoreUnits {
+    Status op(std::uint32_t kind, std::uint32_t a, std::uint32_t v) {
+        Status st = Status::VerifyFailed;
+        const Tries t = tries_for(a);
+        for (int k = 0; k < t.n; k++) {
+            st = static_cast<Status>(ram_store_op(op_bits(kind, t.regs[k], a), t.regs[k], a, v));
+            if (st == Status::Ok && (kind == kOpProgramWord ? read32(a) != v : peek(a) != v)) st = Status::VerifyFailed;
+            if (st == Status::Ok) {
+                if (a >= kBank2Start && g_st.store_bank == 0) g_st.store_bank = t.regs[k] == kFlashBase ? 1 : 2;
+                break;
+            }
+        }
+        return st;
+    }
+    Status program(std::uint32_t a, std::uint16_t v) { return op(kOpProgram, a, v); }
+    Status program_word(std::uint32_t a, std::uint32_t w) { return op(kOpProgramWord, a, w); }
+    static std::uint32_t read32(std::uint32_t a) { return *reinterpret_cast<const volatile std::uint32_t*>(a); }
+};
+static_assert(UnitOps<StoreUnits>);
+}  // namespace
+
 Status store_program(std::uint32_t addr, std::span<const std::uint8_t> data) {
     const std::uint32_t len = static_cast<std::uint32_t>((data.size() + 1) & ~std::size_t{1});
     if (!store_allowed(addr, len)) return Status::Refused;
     const OpGuard guard;
     if (guard.refused) return Status::Busy;
     if (const Status h = hick_on(); h != Status::Ok) return h;
+    Units n;
     struct Timed {
-        std::uint32_t c0, hw = 0;
+        std::uint32_t c0;
+        const Units& n;
         ~Timed() {
-            add_sat(g_st.m.prog_hw, hw);
+            add_sat(g_st.m.prog_hw, n.halves + 2 * n.words);
+            add_sat(g_st.m.prog_words, 2 * n.words);
             add_max(g_st.m.prog_us, g_st.m.prog_max_us, us_since(c0));
         }
-    } timed{dpdm::cycles()};
-    for (std::size_t i = 0; i < data.size(); i += 2) {
-        const std::uint16_t v = static_cast<std::uint16_t>(data[i] | ((i + 1 < data.size() ? data[i + 1] : 0xFF) << 8));
-        const std::uint32_t a = addr + static_cast<std::uint32_t>(i);
-        if (v == 0xFFFF) continue;
-        Status st = Status::VerifyFailed;
-        const Tries t = tries_for(a);
-        for (int k = 0; k < t.n; k++) {
-            st = static_cast<Status>(ram_store_op(op_bits(kOpProgram, t.regs[k], a), t.regs[k], a, v));
-            if (st == Status::Ok && peek(a) != v) st = Status::VerifyFailed;
-            if (st == Status::Ok) {
-                if (a >= kBank2Start && g_st.store_bank == 0) g_st.store_bank = t.regs[k] == kFlashBase ? 1 : 2;
-                break;
-            }
-        }
-        if (st != Status::Ok) return st;
-        ++timed.hw;
-    }
-    return Status::Ok;
+    } timed{dpdm::cycles(), n};
+    StoreUnits hw;
+    return program_units(hw, addr, data, n);
 }
 
 Status bench_program_words(std::uint32_t addr, std::span<const std::uint32_t> words, std::uint16_t& bad) {
@@ -299,11 +313,14 @@ Status bench_program_words(std::uint32_t addr, std::span<const std::uint32_t> wo
 
 Stats stats() {
     const Meter& m = g_st.m;
-    return {m.erases, m.erase_us / 1000u, m.erase_max_us, m.prog_hw, m.prog_us / 1000u, m.prog_max_us, m.lost_ms};
+    return {m.erases, m.erase_us / 1000u, m.erase_max_us, m.prog_hw, m.prog_us / 1000u, m.prog_max_us, m.lost_ms - g_st.lost_at_reset,
+            m.prog_words};
 }
 
-void stats_reset() { g_st.m = Meter{.lost_ms = g_st.m.lost_ms}; }   // lost_ms runs on: the save clock is built on it
+// m.lost_ms runs on (the save clock is built on it); Stats::lost_ms counts from here.
+void stats_reset() { g_st.m = Meter{.lost_ms = g_st.m.lost_ms}; g_st.lost_at_reset = g_st.m.lost_ms; }
 std::uint32_t lost_ms() { return g_st.m.lost_ms; }
+std::uint32_t last_wait_spins() { return g_wait_spins; }
 
 void set_irq_wait(std::uint8_t bits) { g_st.irq_wait = bits & (kIrqErase | kIrqProgram); }
 std::uint8_t irq_wait() { return g_st.irq_wait; }
