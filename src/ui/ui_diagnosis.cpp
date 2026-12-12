@@ -7,7 +7,6 @@
 #include <string_view>
 
 #include "k2/pd/diag_live.hpp"
-#include "k2/pd/pdtrace.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_style.hpp"
@@ -38,7 +37,6 @@ static_assert(DiagnosisPage::kStampWordX + static_cast<int>(screen::kLabelChars)
 static_assert(DiagnosisPage::kStampWordX + static_cast<int>(screen::kNoteChars * kLabelAdv) <= kTwinContentW - 2, "the stamp's sub-line runs off the page");
 static_assert(DiagnosisPage::kStampSubY + 12 <= DiagnosisPage::kStampH, "the stamp's sub-line leaves the stamp");
 
-constexpr const char *kBlackBox = K2_P("Black Box");
 // The Log place's list: the findings from under the stamp to the list bottom.
 constexpr int16_t kPlaceListY = kit::kBelowBar + DiagnosisPage::kStampH + 2;
 
@@ -154,19 +152,6 @@ void DiagnosisPage::row_fn(void *self, int index, bool focused, kit::RowSpec &ou
     auto *p = static_cast<DiagnosisPage *>(self);
     out = kit::RowSpec{};
     const diag::Report &r = live::report();
-    if (p->place_ && index == p->rows()) {   // the Log place's last row: the Black Box, with its captures in the note
-        unsigned caps = 0;
-        for (std::size_t i = 0; i < pdtrace::kCapSlots; i++) caps += pdtrace::capture_info(i).trigger != pdtrace::Trigger::None;
-        strpack::assign_sv(out.text, kBlackBox);
-        out.chevron = true;
-        if (focused) {
-            p->bb_note_.clear();
-            if (caps) p->bb_note_.put_u32(caps).put(caps == 1 ? K2_P(" capture kept") : K2_P(" captures kept"));
-            else p->bb_note_.put(K2_P("no captures yet"));
-            out.note = p->bb_note_.view();
-        }
-        return;
-    }
     if (!screen::row(r, static_cast<unsigned>(index) + p->skip(), p->row_)) {   // no session yet: the waiting row
         out.marker = kit::Marker::Verdict;   // the dim empty mark (Verdict::None)
         strpack::assign_sv(out.text, kWaitText);
@@ -223,19 +208,15 @@ FooterTone DiagnosisPage::verdict_tone(const diag::Report &r) {
 bool DiagnosisPage::on_event(Event e) {
     if (e.press == Press::Short && (e.button == Button::Plus || e.button == Button::Minus)) {
         sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, list_rows() - 1);
-        update(ctx_.now);   // the Ui re-reads labels() after the event: the OK verb comes and goes with the Black Box row
-        return true;
-    }
-    if (e.press == Press::Short && e.button == Button::Ok && on_blackbox()) {
-        ctx_.ui->push_menu(Menu::BlackBox, ctx_.now);
+        update(ctx_.now);
         return true;
     }
     return false;
 }
 
 Strip DiagnosisPage::labels() const {
-    Strip l = list_strip(base_labels(), sel_, list_rows());   // short [+]/[-] move the selection; OK opens only the Black Box row
-    l[Button::Ok] = on_blackbox() ? sl::Open : sl::None;
+    Strip l = list_strip(base_labels(), sel_, list_rows());   // short [+]/[-] move the selection; OK does nothing
+    l[Button::Ok] = sl::None;
     return l;
 }
 

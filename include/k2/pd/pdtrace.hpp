@@ -41,7 +41,6 @@
 
 #include "k2/core/strpack.hpp"
 #include "k2/pd/pd_crc.hpp"
-#include "k2/pd/pdtrace_link.hpp"
 
 namespace k2::pdtrace {
 
@@ -609,8 +608,6 @@ std::size_t edges_store(std::span<const std::uint32_t> words, std::uint32_t arm_
 // since the last one; idle() is true after bbstore::kIdleMs without any.
 std::uint32_t since_activity_ms();
 bool idle();
-// The negotiated link seen on the wire since the last hard reset or detach (k2/pd/pdtrace_link.hpp).
-const view::Link& live_link();
 
 // Read-only view of a capture slot for the UI (slot index 0..kCapSlots-1; empty slots have
 // trigger None). `data` holds whole records; the first `pre` bytes precede the trigger.

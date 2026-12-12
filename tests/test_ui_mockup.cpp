@@ -154,41 +154,6 @@ static void ring_frames(Ui& ui, uint32_t& t) {
     }
 }
 
-// The Black Box: three captures restored from the bbdiag fixtures (a hard reset, a VBUS dip, a contract), the list, the
-// newest capture's timeline, that capture's link and the live link.
-static std::vector<uint8_t> bb_slice(const char* path, std::size_t from) {
-    const auto raw = diag_fixture::load(path);
-    std::vector<uint8_t> out;
-    std::size_t i = 0;
-    while (i < raw.size() && raw[i] >= pdtrace::kHeader && i + raw[i] <= raw.size()) {
-        if (i >= from && out.size() + raw[i] <= pdtrace::kCapBytes) out.insert(out.end(), raw.begin() + long(i), raw.begin() + long(i + raw[i]));
-        i += raw[i];
-    }
-    return out;
-}
-static void blackbox_frames(Ui& ui, uint32_t& t) {
-    pdtrace::clear_captures();
-    const auto a = bb_slice("tests/fixtures/bbdiag/laptop_hub_idle.raw", 0);
-    const auto b = bb_slice("tests/fixtures/bbdiag/stress_soft_resets.raw", 0);
-    const auto c = bb_slice("tests/fixtures/bbdiag/fh22_request_5a.raw", 0);
-    pdtrace::put_capture(pdtrace::Trigger::HardReset, b, b.size() / 2);   // slot 0: the list opens on it
-    pdtrace::put_capture(pdtrace::Trigger::VbusDip, a, a.size() / 2);
-    pdtrace::put_capture(pdtrace::Trigger::Contract, c, c.size() / 2);
-    ui.goto_page(uint8_t(Page::Lines), t + 100);
-    ui.push_menu(Menu::BlackBox, t + 100); render(ui, t, "blackbox_list");
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100; render(ui, t, "blackbox_timeline");
-    for (int i = 0; i < 4; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
-    render(ui, t, "blackbox_timeline_down");
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100; render(ui, t, "blackbox_link");
-    ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
-    ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
-    for (int i = 0; i < 4; i++) { ui.on_button(Button::Plus, ButtonEvent::Short, t); t += 100; }
-    render(ui, t, "blackbox_list_live");
-    ui.on_button(Button::Ok, ButtonEvent::Short, t); t += 100; render(ui, t, "blackbox_live");
-    ui.on_button(Button::Back, ButtonEvent::Short, t); t += 100;
-    pdtrace::clear_captures();
-}
-
 int main() {
     if (const char* r = std::getenv("K2_ROT")) g_rot = std::atoi(r) & 3;
     fixture();
@@ -647,7 +612,6 @@ int main() {
     sink.empty = false; sink.link = 0; sink.power = pd::diag::kPowerActive;
     g_stub.diag_report = sink;
     render(ui, t, "place_log_sink");
-    blackbox_frames(ui, t);
     g_stub.diag_report = {};
     g_stub.diag_state = 0;
     static const struct { const pd::diag::Report* r; uint8_t state; const char* name; } kHome[] = {

@@ -14,9 +14,9 @@
 #include <cstdint>
 #include <span>
 
-#include "k2/pd/pdtrace_view.hpp"
-
 namespace k2::pdtrace::view {
+
+inline constexpr std::size_t kJsonLine = 128;   // json_link's line: space padded, newline last
 
 struct Link {
     bool eusb = false;                    // an Enter_USB was seen

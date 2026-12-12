@@ -40,10 +40,11 @@ static void test_only_the_visible_pages_exist() {
     CHECK_EQ(int(ui.page_bytes()), int(sizeof(DetailPage)));   // Home is gone, Detail took its place
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 1300);
     CHECK_EQ(int(ui.page_bytes()), int(sizeof(LinesPage)));
-    CHECK(ui.push_menu(Menu::BlackBox, 1400));
+    CHECK(!ui.push_menu(Menu::BlackBox, 1400));            // the Black Box page is gone (2026-12-12): its id refuses
+    CHECK(ui.push_menu(Menu::Cards, 1400));
     CHECK_EQ(int(ui.live_pages()), 2);                 // the base stays under its menu
     const std::size_t two = ui.page_bytes();
-    CHECK(two > sizeof(LinesPage) + sizeof(BlackBoxPage) - 1);
+    CHECK(two > sizeof(LinesPage) + sizeof(CardsPage) - 1);
     CHECK(ui.pop_menu(1500));
     CHECK_EQ(int(ui.live_pages()), 1);
     CHECK_EQ(int(ui.page_bytes()), int(sizeof(LinesPage)));   // the menu is destroyed, the arena is given back
@@ -67,7 +68,7 @@ static void test_the_deepest_chain_fits() {
     CHECK_EQ(int(ui.menu_depth()), 0);
     // The deepest base with the largest menu on it.
     ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1800);
-    CHECK(ui.push_menu(Menu::BlackBox, 1900));
+    CHECK(ui.push_menu(Menu::Cards, 1900));
     CHECK_EQ(int(ui.live_pages()), 2);
 }
 

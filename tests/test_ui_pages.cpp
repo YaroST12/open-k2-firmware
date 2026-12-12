@@ -416,17 +416,7 @@ static void test_still_pages_dim_arrows() {
     CHECK_EQ(ui.push_menu(Menu::Cards, t += 100), 1);   // no cards on the host
     both_dim("Report cards (empty)");
     ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
-    CHECK_EQ(ui.push_menu(Menu::BlackBox, t += 100), 1);   // no captures: the Live link row alone
-    both_dim("Black Box (Live link only)");
-    key(Button::Plus);
-    key(Button::Minus);
-    CHECK_EQ(ui.menu() == Menu::BlackBox, 1);
-    key(Button::Ok);                                       // the Live link page: five static rows, no cursor, so blank
-    CHECK_EQ(int(ui.labels().b[static_cast<int>(Button::Minus)].shrt[0]), 0);
-    CHECK_EQ(int(ui.labels().b[static_cast<int>(Button::Plus)].shrt[0]), 0);
-    key(Button::Back);
-    CHECK_EQ(int(ui.labels().b[static_cast<int>(Button::Plus)].shrt[0] != 0), 1);   // back in the list: Dn is a label again
-    ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
+    CHECK_EQ(ui.push_menu(Menu::BlackBox, t += 100), 0);   // the Black Box page is gone (2026-12-12): its id stays reserved
     CHECK_EQ(ui.push_menu(Menu::Emarker, t += 100), 1);   // no saved cable: nothing to move to
     both_dim("Saved cables (empty)");
     fill_pdos(3);
@@ -2144,39 +2134,10 @@ static void test_identify_page() {
     g_stub.self_powered = false;
 }
 
-// Tools -> Black Box: an empty list says so; a hard-reset capture shows up, OK opens its timeline,
-// BACK returns to the list and a second BACK leaves the submenu.
-static void test_blackbox_submenu() {
-    Ui &ui = fresh_ui();
-    pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
-    open_act(ui, bench::Place::Log, 7, kT0);   // Log > Black Box
-    CHECK_EQ(ui.menu() == Menu::BlackBox, 1);
-    CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::BlackBox));
-    CHECK_EQ(ui.list_state().count, 0);                         // the empty card is painted, not a list row
-    pdtrace::rx(0xE0, 0x1181, std::span<const uint8_t>{});
-    pdtrace::reset(pdtrace::ResetKind::HardRx);
-    ui.tick(kT0 + 100);
-    CHECK_EQ(pdtrace::capture_info(0).trigger == pdtrace::Trigger::HardReset, 1);
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 120);       // open the timeline
-    CHECK_STR(label(ui, Button::Ok), "Link");
-    CHECK_EQ(ui.list_state().count >= 1, 1);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 130);     // back to the list, still in the menu
-    CHECK_EQ(ui.menu() == Menu::BlackBox, 1);
-    CHECK_STR(label(ui, Button::Ok), "Open");
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 140);     // the list leaves to the Log place it was opened from
-    CHECK_EQ(ui.menu() == Menu::Diagnosis, 1);
-    CHECK_EQ(ui.diagnosis_page().place(), true);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 150);     // and the place to the ring
-    CHECK_EQ(ui.ring_view(), true);
-    CHECK_EQ(int(ui.ring_position()), int(ring::Pos::Log));
-    pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
-}
-
 // Bench > Log is the PD diagnosis as a place page: the place's title, the verdict stamp under the bar (the waiting state has
-// no verdict: the surface fill), the findings, then the Black Box row last, the only row OK opens.
+// no verdict: the surface fill) and the findings; OK opens nothing (the Black Box row went with its page, 2026-12-12).
 static void test_log_place() {
     Ui &ui = fresh_ui();
-    pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
     ui.context().keep.place_sel[static_cast<int>(bench::Place::Log)] = 0;   // an earlier test left the place on another row
     ui.open_place(bench::Place::Log, kT0);
     const uint32_t t_open = settle(ui, kT0);
@@ -2186,10 +2147,9 @@ static void test_log_place() {
     CHECK_EQ(g_panel[(kit::kBelowBar + 2) * LCD_WIDTH + 100], kSurface);   // the stamp's ground (no verdict yet)
     CHECK_STR(label(ui, Button::Ok), "");                                   // a finding opens nothing
     for (int i = 0; i < 12; i++) press(ui, Button::Plus, ButtonEvent::Short, t_open + 10 + i);
-    CHECK_EQ(ui.diagnosis_page().selected(), act_row(bench::Place::Log, 7));
-    CHECK_STR(label(ui, Button::Ok), "Open");
+    CHECK_STR(label(ui, Button::Ok), "");                                   // the last row too
     press(ui, Button::Ok, ButtonEvent::Short, t_open + 40);
-    CHECK_EQ(ui.menu() == Menu::BlackBox, 1);
+    CHECK_EQ(ui.menu() == Menu::Diagnosis, 1);
     // the stamp's verdict: nothing seen, none; a healthy link that had its power, pass
     pd::diag::Report r{};
     r.empty = true;
@@ -3918,29 +3878,6 @@ static void test_list_end_renders() {
     }
 }
 
-// K2_DUMP=dir: the Black Box timeline (messages in and out, a hard reset) at every rotation.
-static void test_bbox_timeline_renders() {
-    if (!std::getenv("K2_DUMP")) return;
-    for (int rot = 0; rot < 4; rot++) {
-        Ui &ui = fresh_ui();
-        pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
-        uint32_t t = kT0;
-        ui.set_rotation(uint8_t(rot), t);
-        open_act(ui, bench::Place::Log, 7, t);
-        const uint8_t obj[8] = {0x2C, 0x91, 0x01, 0x04, 0, 0, 0, 0};
-        pdtrace::rx(0xE0, 0x1181, std::span<const uint8_t>(obj, 8));   // Source_Capabilities
-        pdtrace::tx(0x1082, std::span<const uint8_t>(obj, 4));         // Request
-        pdtrace::rx(0xE0, 0x0343, std::span<const uint8_t>(obj + 4, 4));   // Accept
-        pdtrace::rx(0xE0, 0x0646, std::span<const uint8_t>(obj + 4, 4));   // PS_RDY
-        pdtrace::reset(pdtrace::ResetKind::HardRx);
-        ui.tick(t += 100);
-        press(ui, Button::Ok, ButtonEvent::Short, t += 20);   // open the timeline
-        for (int i = 0; i < 4; i++) ui.tick(t += 100);
-        t = settle(ui, t);
-        dump_ui("bbox_timeline", rot);
-        pdtrace::init(); pdtrace::clear_captures();   // init() keeps the captures (retained over a warm reset)
-    }
-}
 
 static void test_lines_numbers_entered_renders() {
     for (int rot = 0; rot < 4; rot++) {
@@ -3980,9 +3917,9 @@ static void test_strip_fix_renders() {
         const auto key = [&](Button b) { ui.on_button(b, ButtonEvent::Short, t += 50); t = settle(ui, t); };
         ui.goto_page(kDiagPage, t += 100);
         shot("sysstate");
-        const Menu menus[] = {Menu::Memory, Menu::Cards, Menu::BlackBox, Menu::Emarker};
-        const char *names[] = {"memory", "cards_empty", "bbox_live_only", "saved_cables_empty"};
-        for (int i = 0; i < 4; i++) {
+        const Menu menus[] = {Menu::Memory, Menu::Cards, Menu::Emarker};
+        const char *names[] = {"memory", "cards_empty", "saved_cables_empty"};
+        for (int i = 0; i < 3; i++) {
             ui.goto_page(static_cast<uint8_t>(Page::Lines), t += 100);
             ui.push_menu(menus[i], t += 100);
             shot(names[i]);
@@ -4164,7 +4101,6 @@ int main() {
     test_trigger_state_word();
     test_pd_limit_renders();
     test_strip_fix_renders();
-    test_bbox_timeline_renders();
     test_lines_numbers_entered_renders();
     test_list_end_renders();
     test_pd_limit_live_contract_resets_then_arms();
@@ -4253,7 +4189,6 @@ int main() {
     test_emarker_listen_miss_marks_the_read_stale();
     test_trigger_remote_and_refusals();
     test_identify_page();
-    test_blackbox_submenu();
     test_log_place();
     test_k2_place();
     test_ct_settings_from_k2();

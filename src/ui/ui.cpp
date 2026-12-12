@@ -100,7 +100,6 @@ PageIf *Ui::build_menu(Menu m) {
         conn_overview_next_ = false;
         return p;
     }
-    case Menu::BlackBox: return pages_.push<BlackBoxPage>(ctx_);
     case Menu::Spoof: return pages_.push<SpoofPage>(ctx_);
     case Menu::Cards: return pages_.push<CardsPage>(ctx_);
     case Menu::Share: return pages_.push<SharePage>(ctx_, share_rec_);
@@ -141,7 +140,6 @@ ListState Ui::list_state() {
         case Menu::Trigger: return top_as<TriggerPage>().list_state();
         case Menu::Emarker: return top_as<EmarkerPage>().list_state();
         case Menu::Connection: return top_as<ConnectionPage>().list_state();
-        case Menu::BlackBox: return top_as<BlackBoxPage>().list_state();
         case Menu::Cards: return top_as<CardsPage>().list_state();
 #if K2_TWIN
         case Menu::Twin: return top_as<TwinPage>().list_state();
@@ -653,7 +651,7 @@ Ui::Session Ui::session() {
         case Menu::Battery: case Menu::Compat:
             rows = list_state().count > 0;
             break;
-        case Menu::Spoof: case Menu::UsbLink: case Menu::BlackBox: case Menu::Tools: case Menu::CtSettings: rows = true; break;
+        case Menu::Spoof: case Menu::UsbLink: case Menu::Tools: case Menu::CtSettings: rows = true; break;
         case Menu::Connection: {
             const ConnectionPage &cp = connection_page();
             s.sub = static_cast<uint8_t>(static_cast<uint8_t>(cp.tab()) & kSubTabMask);
@@ -843,7 +841,8 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
         K2LOG("[TEST] menu refused: test/release in progress\n");
         return false;
     }
-    if (m >= Menu::Count || m == Menu::CableR) return false;   // CableR: retired in 1.4, the id stays reserved
+    // CableR: retired in 1.4; BlackBox: the page went 2026-12-12 (captures on the web and k2_remote). The ids stay reserved.
+    if (m >= Menu::Count || m == Menu::CableR || m == Menu::BlackBox) return false;
     // Autorotate, Display, Home boxes, Memory and Diag are K2 page rows since 1.4: their ids (remote page names, tool slot 10)
     // open the K2 page on their section (Diag on its FUSB302 row).
     if (const int row = SettingsPage::alias_row(m); row >= 0) {

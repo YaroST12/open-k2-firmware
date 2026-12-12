@@ -24,7 +24,6 @@ constexpr WalkDest kWalkDests[] = {
     {"Connection", kPdPage, false}, {"Diag", kDiagPage, true},
     {"Trigger", kMenuPageBase + static_cast<uint8_t>(Menu::Trigger), false},
     {"PdTrigger", kMenuPageBase + static_cast<uint8_t>(Menu::PdTrigger), false},
-    {"BlackBox", kMenuPageBase + static_cast<uint8_t>(Menu::BlackBox), false},
     {"Spoof", kMenuPageBase + static_cast<uint8_t>(Menu::Spoof), false},
     {"UsbLink", kMenuPageBase + static_cast<uint8_t>(Menu::UsbLink), false},
     {"CtSettings", kMenuPageBase + static_cast<uint8_t>(Menu::CtSettings), false},
