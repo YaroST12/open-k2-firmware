@@ -197,6 +197,13 @@ SECTIONS
     /* K2_HOT_FILL_END */
     __hot_fill_end = .;
 
+    /* Selftest probes of the other memories (src/core/math_selftest.cpp ws_b1/rd_b1/ws_ram; empty unless K2_SELFTEST=1): the
+     * fill above always runs on past 0x08040000, so these sit in bank 1 past the window (the checks fail if not). */
+    KEEP(*(.ws_probe_b1))
+    KEEP(*(.ws_probe_b1.data))
+    KEEP(*(.ws_ramcode))
+    __ws_ramcode_end = .;
+
     *(.text)
     *(.text*)
     *(.rodata)

@@ -26,6 +26,7 @@ typedef enum {
     EXTI9_5_IRQn          = 23,
     EXTI15_10_IRQn        = 40,
     USBFSWakeUp_IRQn      = 42,
+    TMR6_GLOBAL_IRQn      = 54,
     TMR7_GLOBAL_IRQn      = 55,
     /* Remapped USB IRQs: unused, see above. */
     USBFS_MAPH_IRQn       = 19,

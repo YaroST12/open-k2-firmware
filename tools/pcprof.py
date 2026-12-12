@@ -19,7 +19,7 @@ import sys
 FLASH_BASE = 0x08000000
 ZERO_WAIT_END = 0x08040000
 MARK, ISR = 0xE0000000, 0xF0000000
-KINDS = {1: "store", 2: "journal"}
+KINDS = {1: "store", 2: "journal", 3: "loop"}
 LINE = re.compile(r"\[PROF\] (\d+)((?: [0-9A-Fa-f]+){8})\s*$")
 DROP = re.compile(r"\[PROF\] dropped (\d+)")
 
