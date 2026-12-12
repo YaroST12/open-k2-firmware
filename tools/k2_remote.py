@@ -6243,7 +6243,7 @@ def decode_lcd(p):
     then the LCD SPI3 clock divider u8 (4 at every boot since 2026-11-12, 8 on older firmware; 8 or 2 after the lab switch `lcd spi <n>`), then the longest time the
     charger-test page sat blocked from painting in the current or last run, u16 ms (0 = never; the key is absent on an
     older firmware); then (newer firmware) the flash store totals: erases, erase_ms, erase_max_us, prog_hw, prog_ms,
-    prog_max_us (u32 each), irq_wait u8 and the store register set u8."""
+    prog_max_us (u32 each), irq_wait u8, the store register set u8 and lost_ms u32 (SysTick missed under masked erases)."""
     _need(p, 9, "lcd")
     state = "disabled" if not p[0] & 1 else ("ok" if p[0] & 2 else "stalled")
     r = {"dma": state, "transfers": int.from_bytes(p[1:5], "little"), "stalls": int.from_bytes(p[5:9], "little")}
@@ -6261,6 +6261,8 @@ def decode_lcd(p):
     if len(p) >= 50:
         r["irq_wait"] = p[48]   # bit0: interrupts on while a bank-2 erase waits, bit1: while a program waits
         r["bank"] = p[49]       # store register set: 2, 1, 0 = not yet known this boot
+    if len(p) >= 54:            # ms SysTick missed under masked erases, added back onto the clock
+        r["lost_ms"] = int.from_bytes(p[50:54], "little")
     return r
 
 
@@ -6270,14 +6272,15 @@ FLASH_STATUS = ["ok", "refused", "busy", "key fail", "program error", "write pro
 
 def decode_flash(p):
     """DebugLcd op 3 reply (21 bytes): op, err (FLASH_BENCH_ERRS), flash status (FLASH_STATUS), the debug-ring sector used
-    (255 none), irq_wait, prog_us u32, erase_us u32 (cycle counter), erase_ms u32 (millisecond clock: equal to erase_us / 1000
-    when SysTick ran through the erase), units u16, bad u16 (words that read back wrong)."""
+    (255 none), irq_wait, prog_us u32, erase_us u32 (cycle counter), lost_ms u32 (the ms SysTick missed in the erase, then
+    added back onto the clock: about erase_us / 1000 with interrupts masked, 0 when they ran through it), units u16, bad u16
+    (words that read back wrong)."""
     _need(p, 21, "flash")
     u32 = lambda i: int.from_bytes(p[i:i + 4], "little")
     return {"op": {0: "reset", 1: "irq", 2: "bench-half", 3: "bench-word"}.get(p[0], p[0]),
             "err": FLASH_BENCH_ERRS[p[1]] if p[1] < len(FLASH_BENCH_ERRS) else p[1],
             "flash": FLASH_STATUS[p[2]] if p[2] < len(FLASH_STATUS) else p[2], "sector": p[3], "irq_wait": p[4],
-            "prog_us": u32(5), "erase_us": u32(9), "erase_ms": u32(13),
+            "prog_us": u32(5), "erase_us": u32(9), "lost_ms": u32(13),
             "units": int.from_bytes(p[17:19], "little"), "bad": int.from_bytes(p[19:21], "little")}
 
 

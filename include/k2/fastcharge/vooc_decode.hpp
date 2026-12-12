@@ -25,6 +25,7 @@
 // the main loop: it closes the frame, pair and session whose gap has passed, and forgets old timestamps.
 #pragma once
 #include <array>
+#include <memory>
 #include <cstddef>
 #include <cstdint>
 
@@ -196,7 +197,7 @@ private:
 
     unsigned start_session() {
         const Summary keep = s_;
-        s_ = Summary{};
+        std::construct_at(&s_);   // in place: `s_ = Summary{}` copied a constant from bank 2, which this EXTI path must not read
         s_.edges = keep.edges; s_.frames = keep.frames; s_.wakes = keep.wakes; s_.partials = keep.partials;
         s_.sessions = std::uint16_t(keep.sessions + 1);
         s_.active = true;

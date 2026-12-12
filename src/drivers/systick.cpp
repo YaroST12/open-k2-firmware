@@ -3,6 +3,7 @@
 // SysTick time base: 1 ms interrupt from the 240 MHz core clock, plus real-time busy-wait delays on the DWT cycle counter.
 #include "k2/drivers/systick.hpp"
 
+#include "k2/core/critical.hpp"
 #include "k2/core/hot.h"
 #include "k2/drivers/regs.hpp"
 #include "k2/drivers/usb.hpp"
@@ -57,6 +58,11 @@ K2_HOT void tick() {
 }
 
 K2_HOT std::uint32_t millis() { return g_st.millis; }
+
+void catch_up(std::uint32_t ms) {
+    const Critical cs;
+    g_st.millis = g_st.millis + ms;
+}
 
 // Standard pattern: VAL and the ms count are read until no tick handler ran in between, and the
 // SysTick pending bit covers a wrap the handler has not counted yet (VAL re-read after seeing it).

@@ -1343,7 +1343,8 @@ struct EprInfoSnapshot {
 // painting in the current or last run (k2/core/gap_meter.hpp BlockMeter), u16 ms, 0 = never. Then the flash store ops since
 // boot or the last reset (k2::flash::stats, on the cycle counter, so erases count in full): erases u32, their total ms u32,
 // the slowest erase us u32, half-words programmed u32, their total ms u32, the slowest program call us u32; then the
-// interrupts-during-wait switch u8 (bit0 erase, bit1 program) and the store register set u8 (2, 1, 0 = unknown).
+// interrupts-during-wait switch u8 (bit0 erase, bit1 program) and the store register set u8 (2, 1, 0 = unknown); then the ms
+// SysTick missed under masked erases u32 (moved back onto the clock, systick::catch_up).
 struct LcdSnapshot {
     uint8_t flags = 0;
     uint32_t transfers = 0, stalls = 0;
@@ -1352,6 +1353,7 @@ struct LcdSnapshot {
     uint16_t blocked_ms = 0;
     uint32_t erases = 0, erase_ms = 0, erase_max_us = 0, prog_hw = 0, prog_ms = 0, prog_max_us = 0;
     uint8_t irq_wait = 0, bank = 0;
+    uint32_t lost_ms = 0;
 };
 // Main-loop stall counters (DebugLcd op 1, k2/core/loop_stats.hpp) since boot or the last reset: elapsed ms, the gap between
 // main-loop passes and between 1 ms PD services as max + 8 buckets (<=1 2 5 10 20 50 100 >100 ms, counts saturate at 65535),
@@ -1387,12 +1389,12 @@ static_assert(kStageSnapshotHead + kStageSlots <= kMaxRspPayload);
 // on one blank debug-ring sector: program 256 half-words or 128 words (the word-programming trial), then erase it back. The
 // bench writes flash: flags bit0 is its confirm (NeedConfirm without it); Busy while a test or a port owner runs. Reply
 // [op, err (fs::BenchErr: 0 ok, 1 rings not up, 2 busy, 3 no blank sector, 4 program failed, 5 erase failed), flash status
-// (flash::Status), sector (ring index, 255 none), irq_wait, prog_us u32, erase_us u32, erase_ms u32 (the millisecond clock),
+// (flash::Status), sector (ring index, 255 none), irq_wait, prog_us u32, erase_us u32, lost_ms u32 (SysTick missed in the erase),
 // units u16, bad u16].
 inline constexpr uint8_t kFlashOpReset = 0, kFlashOpIrq = 1, kFlashOpBenchHalf = 2, kFlashOpBenchWord = 3;
 struct FlashSnapshot {
     uint8_t op = 0, err = 0, status = 0, sector = 0xFF, irq_wait = 0;
-    uint32_t prog_us = 0, erase_us = 0, erase_ms = 0;
+    uint32_t prog_us = 0, erase_us = 0, lost_ms = 0;
     uint16_t units = 0, bad = 0;
 };
 constexpr bool flash_op_known(uint8_t op) { return op <= kFlashOpBenchWord; }

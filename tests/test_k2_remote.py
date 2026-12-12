@@ -330,6 +330,9 @@ class Decoders(unittest.TestCase):
         self.assertNotIn("bank", f)
         f = kr.decode_lcd(full + bytes([4, 0, 0]) + tail + bytes([3, 2]))
         self.assertEqual((f["irq_wait"], f["bank"]), (3, 2))
+        self.assertNotIn("lost_ms", f)
+        f = kr.decode_lcd(full + bytes([4, 0, 0]) + tail + bytes([3, 2]) + (59).to_bytes(4, "little"))
+        self.assertEqual(f["lost_ms"], 59)
         self.assertIn("erase_max_us=66051", kr.render("debug", {"lcd": f}))
 
     def test_debug_flash(self):
@@ -345,7 +348,7 @@ class Decoders(unittest.TestCase):
         self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 2, 1])))
         f = r["flash"]
         self.assertEqual((f["op"], f["err"], f["flash"], f["sector"], f["irq_wait"]), ("bench-half", "ok", "ok", 5, 1))
-        self.assertEqual((f["prog_us"], f["erase_us"], f["erase_ms"], f["units"], f["bad"]), (15000, 61234, 61, 256, 0))
+        self.assertEqual((f["prog_us"], f["erase_us"], f["lost_ms"], f["units"], f["bad"]), (15000, 61234, 61, 256, 0))
         self.assertIn("erase_us=61234", kr.render("debug", r))
         kr.COMMANDS["debug"](Link(), kr.build_parser().parse_args(["debug", "flash", "reset"]))
         self.assertEqual(sent[-1], (kr.CMD_DEBUG_LCD, bytes([3, 0, 0])))

@@ -116,17 +116,8 @@ Err init(bool& formatted) {
 Storage storage() { return g_storage; }
 
 namespace {
-// The save clock: milliseconds on the core cycle counter, because an erase masks SysTick and the millisecond clock would
-// miss it. Only differences are read (a save's start and end, well inside the counter's 17.9 s wrap at 240 MHz).
-std::uint32_t ms_clock() {
-    static std::uint32_t last = 0, rem = 0, ms = 0;
-    const std::uint32_t now = dpdm::cycles(), per_ms = crm::hclk_hz() / 1000u;
-    rem += now - last;
-    last = now;
-    ms += rem / per_ms;
-    rem %= per_ms;
-    return ms;
-}
+// The save clock. It counts the erases: flash::store_erase moves it on by what a masked erase hid from SysTick.
+std::uint32_t ms_clock() { return systick::millis(); }
 void log_save(const char* tag, const packstore::Cost& c) {
     K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
 }
@@ -174,8 +165,9 @@ Bench flash_bench(bool words) {
     if (g_fs.in_flight() || scratch::held()) { b.err = BenchErr::Busy; return b; }
     unsigned i = 0;
     while (i < g_bb.sectors() && g_bb.state(i) != ringlog::Sec::Blank) ++i;
+    if (i >= g_bb.sectors()) { b.err = BenchErr::NoSector; return b; }
     const std::uint32_t addr = g_bb.sector_addr(i);
-    if (i >= g_bb.sectors() || !flash::bench_sector(addr)) { b.err = BenchErr::NoSector; return b; }
+    if (!flash::bench_sector(addr)) { b.err = BenchErr::NoSector; return b; }
     b.sector = static_cast<std::uint8_t>(i);
     const std::uint32_t per_us = crm::hclk_hz() / 1'000'000u;
     constexpr unsigned kBytes = 512;
@@ -194,15 +186,15 @@ Bench flash_bench(bool words) {
     }
     b.prog_us = (dpdm::cycles() - c0) / per_us;
     if (b.flash != flash::Status::Ok) b.err = BenchErr::Program;   // the sector is erased back below all the same
-    const std::uint32_t m0 = systick::millis();
+    const std::uint32_t lost0 = flash::stats().lost_ms;
     c0 = dpdm::cycles();
     const bool erased = g_bb.erase(addr);
     b.erase_us = (dpdm::cycles() - c0) / per_us;
-    b.erase_ms = systick::millis() - m0;
+    b.lost_ms = flash::stats().lost_ms - lost0;
     if (!erased && b.err == BenchErr::Ok) b.err = BenchErr::Erase;
-    K2LOG("[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (ms clock %u)", words ? K2_P("words") : K2_P("half"),
+    K2LOG("[FLASH] bench %s sector=%u err=%u st=%u prog=%u us units=%u bad=%u erase=%u us (SysTick missed %u ms)", words ? K2_P("words") : K2_P("half"),
           unsigned(i), unsigned(b.err), unsigned(b.flash), unsigned(b.prog_us), unsigned(b.units), unsigned(b.bad),
-          unsigned(b.erase_us), unsigned(b.erase_ms));
+          unsigned(b.erase_us), unsigned(b.lost_ms));
     return b;
 }
 
