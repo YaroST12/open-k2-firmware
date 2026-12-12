@@ -349,7 +349,10 @@ struct Sim final : Env {
             c.num_pdos = 0;
             for (const pd::Pdo& p : gated) c.pdos[c.num_pdos++] = p;
             ++s.caps_rx;
+            s.state = pd::SinkState::Requesting;   // the sink asks the same 5 V again on the new list
+            caps_ready_at = t + 130;
         }
+        if (caps_ready_at && t >= caps_ready_at) { caps_ready_at = 0; s.state = pd::SinkState::Ready; s.pos = 1; s.mv = 5000; }
         // Get_PPS_Status.
         if (s.pps_ask == pd::PpsAsk::Pending && pps_status_mode == 2 && t >= pps_ask_t + 200) { s.pps_ask = pd::PpsAsk::Timeout; ++s.pps_seq; }
         if (s.pps_ask == pd::PpsAsk::Pending && pps_status_mode != 2 && t >= pps_status_at) {
@@ -550,6 +553,8 @@ struct Sim final : Env {
     std::vector<pd::Pdo> gated;
     int caps_asks = 0, caps_lose = 0, caps_answer_ms = 5;
     std::uint32_t caps_answer_at = 0;
+    std::uint32_t caps_ready_at = 0;   // the sink's Request on the answer: Ready again (PS_RDY) ~130 ms later
+    bool caps_gated() override { return caps_can; }
     pd::Err ask_caps() override {
         if (!caps_can) return pd::Err::BadChoice;
         if (s.state != pd::SinkState::Ready || ev != Ev::None) return pd::Err::Busy;

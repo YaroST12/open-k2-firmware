@@ -241,7 +241,10 @@ public:
     virtual bool sce_heard() { return ext_pdp_w(false) != 0 || ext_pdp_w(true) != 0; }
     virtual pd::Err ask_sce() { return pd::Err::BadChoice; }
     // Get_Source_Cap before each settle window (START and every re-attach) when the run presented a cable the source read: a cable-gated
-    // list (pd/caps_ask.hpp) answers only that. BadChoice = nothing to ask (no presented cable, or not read): no ask, no note.
+    // list (pd/caps_ask.hpp) answers only that. caps_gated() = there is such a cable (false: no ask, no wait, no note); cable_quiet() = the
+    // source's cable talk is over (the ask waits for it, bounded); ask_caps() sends (Ok = queued, Busy = retried).
+    virtual bool caps_gated() { return false; }
+    virtual bool cable_quiet() { return true; }
     virtual pd::Err ask_caps() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
     // One EPR_Get_Source_Cap through the sink's guards (Ok = queued; BadChoice = PDO 1 has no EPR bit, nothing to ask; the default refuses)
     // and whether its answer is still awaited. The stage asks it when the source flags EPR and the cable is an EPR one.
@@ -615,6 +618,8 @@ private:
     std::uint8_t cw_lists_ = 0;
     bool cw_reset_ = false;   // after a re-attach (compared with the run's list), else the start (the run's list is made from it)
     pd::CapsAsk ask_{};       // GetCaps (cw_reset_ says which window follows it)
+    std::uint32_t ask_rx_ = 0;   // caps_rx of the last answered ask: one ask per list (ask_heard_)
+    bool ask_heard_ = false;
 #if K2_SPECROWS
     std::array<std::uint16_t, kMaxNodes> fixed_mv_{};   // the mV of L_.fixed[k]
 #endif

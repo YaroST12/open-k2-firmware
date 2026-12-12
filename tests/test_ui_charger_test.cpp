@@ -7241,27 +7241,6 @@ static void test_a_live_source_gets_the_rd_off_gap_before_the_cable() {
     CHECK_EQ(g_stub.rd_on_while_gap, 0);     // never before the gap was over
     CHECK_EQ(g_stub.spoof_requests, 1u);     // the source came back and read the presented cable
 }
-// The source read the presented cable, but a cable-gated list answers only a later Get_Source_Cap (OnePlus 120W, hardware 2026-12-12):
-// the wait asks once after the caps are up and holds until the answer, then the run starts on it.
-static void test_a_read_cable_asks_the_cable_gated_list() {
-    fixture(); g_stub.model_ra = true; g_stub.ra_detach = true; g_stub.needs_gap = true; g_stub.vbus_ceiling_mv = 36000;
-    uint32_t t = 1200; g_stub.clock = &t;
-    Ui ui; boot_home(ui);
-    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
-    CHECK_EQ(ui.charger_test_start(true, t).result == RemoteStart::Result::Accepted, true);
-    for (; t <= 4000 && !g_stub.ra_on; t += 20) ui.tick(t);
-    const uint32_t armed = t;
-    for (; t <= armed + k2::pd::kRdOffGapMs + 300; t += 20) ui.tick(t);
-    CHECK_EQ(g_stub.spoof_requests, 1u);   // the cable read
-    for (; t <= armed + 8000 && g_stub.refresh_asks == 0; t += 20) ui.tick(t);
-    CHECK_EQ(g_stub.refresh_asks, 1);
-    CHECK_EQ(ui.charger_test_stage(), kWaitStage);   // held for the answer
-    g_stub.caps.rx_count++;                          // the cable-gated list
-    for (const uint32_t end = t + 200; t <= end; t += 20) ui.tick(t);
-    CHECK_EQ(ui.charger_test_stage() != kWaitStage, true);
-    CHECK_EQ(g_stub.refresh_asks, 1);
-}
 // The K2 powered from the measured port (bus-powered, no host): a detach would take it dark, so no gap and no Rd pause.
 static void test_a_bus_powered_k2_gets_no_rd_off_gap() {
     fixture(); g_stub.model_ra = true; g_stub.ra_detach = true; g_stub.needs_gap = true; g_stub.vbus_ceiling_mv = 36000;

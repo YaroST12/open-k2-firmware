@@ -57,6 +57,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     self_ = s.self_powered;
     sce_due_ = now_ms;
     epr_sent_ = false;
+    ask_heard_ = false;
     caps_ask_begin(now_ms, false);
     return StartResult::Ok;
 }
@@ -173,19 +174,25 @@ void Engine::caps_ask_begin(std::uint32_t now, bool reset) {
 }
 
 void Engine::caps_ask_poll(const Snapshot& s, std::uint32_t now) {
-    if (cw_reset_ && !(s.attached && s.state == pd::SinkState::Ready && s.vbus_mv >= pd::spec::kVSafe5VMinMv)) {   // the line dropped again
+    // A re-attach whose line drops again is a recover of its own; the sink leaving Ready for its Request on the answer is not.
+    if (cw_reset_ && (!s.attached || s.vbus_mv < pd::spec::kVSafe5VMinMv)) {
         ask_.cancel();
         ph_ = Ph::Recover;
         asked_ = false;
         return;
     }
-    const pd::CapsAsk::In in{.now = now, .caps_rx = s.caps_rx, .ready = s.attached && s.state == pd::SinkState::Ready};
+    const pd::CapsAsk::In in{.now = now, .caps_rx = s.caps_rx, .ready = s.attached && s.state == pd::SinkState::Ready,
+                             .quiet = env_->cable_quiet()};
     if (ask_.due()) {
-        ask_.sent(s.epr_mode ? pd::Err::BadChoice : env_->ask_caps(), in);
+        // One ask per list: none when nothing came since the last answer (a window that bounced back here asks no second time).
+        const bool want = env_->caps_gated() && !s.epr_mode && !(ask_heard_ && s.caps_rx == ask_rx_);
+        if (want && !ask_.ripe(in)) return;
+        ask_.sent(want ? env_->ask_caps() : pd::Err::BadChoice, in);
         if (ask_.active()) return;   // Busy for now, or sent: its answer next
     } else if (ask_.poll(in) == pd::CapsAsk::End::None) {
         return;
     }
+    if (ask_.end() == pd::CapsAsk::End::Fresh) { ask_heard_ = true; ask_rx_ = s.caps_rx; }
     if (ask_.end() == pd::CapsAsk::End::Unanswered) env_->on_note(K2_P("Get_Source_Cap unanswered"));
     else if (ask_.end() == pd::CapsAsk::End::Refused) env_->on_note(K2_P("Get_Source_Cap refused"));
     if (cw_reset_) caps_wait_begin(now, true);

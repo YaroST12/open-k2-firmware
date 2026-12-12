@@ -43,7 +43,8 @@ void test_a_busy_sink_is_retried_then_refused() {
     a.sent(Err::Ok, at(kCapsAskBusyMs - 1, 1));
     CHECK_EQ(int(a.poll(at(kCapsAskBusyMs + 50, 2))), int(CapsAsk::End::Fresh));
     a.begin(0);
-    a.sent(Err::Busy, at(kCapsAskBusyMs, 1));
+    a.sent(Err::Busy, at(50, 1));
+    a.sent(Err::Busy, at(50 + kCapsAskBusyMs, 1));
     CHECK_EQ(int(a.end()), int(CapsAsk::End::Refused));
     a.begin(0);
     a.sent(Err::Inline, at(1, 1));
@@ -70,9 +71,36 @@ void test_no_answer_ends_at_the_bound() {
     CHECK_EQ(int(a.poll(at(kCapsAskMs, 5, false))), int(CapsAsk::End::Fresh));
 }
 
+// The ask waits for the line to settle: Ready and the cable talk quiet for kCapsAskSettleMs (a drop or SOP' talk starts it over), or the bound.
+void test_the_ask_waits_for_a_quiet_line() {
+    CapsAsk a;
+    a.begin(0);
+    CapsAsk::In in = at(10, 1);
+    CHECK_EQ(a.ripe(in), false);
+    in.now = 10 + kCapsAskSettleMs - 1;
+    CHECK_EQ(a.ripe(in), false);
+    in.now = 500;
+    in.quiet = false;   // the source talks to the cable again
+    CHECK_EQ(a.ripe(in), false);
+    in.quiet = true;
+    in.now = 600;
+    CHECK_EQ(a.ripe(in), false);
+    in.now = 600 + kCapsAskSettleMs;
+    CHECK_EQ(a.ripe(in), true);
+    a.begin(0);
+    in.quiet = false;
+    in.now = kCapsAskHoldMs - 1;
+    CHECK_EQ(a.ripe(in), false);
+    in.now = kCapsAskHoldMs;
+    CHECK_EQ(a.ripe(in), true);   // never quiet: asked at the bound
+    a.sent(Err::Busy, in);         // the Busy window runs from the first try, not from begin()
+    CHECK_EQ(a.due(), true);
+}
+
 }  // namespace
 
 int main() {
+    test_the_ask_waits_for_a_quiet_line();
     test_the_answer_after_the_read_is_awaited();
     test_a_busy_sink_is_retried_then_refused();
     test_nothing_to_ask_is_skipped();

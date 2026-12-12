@@ -8,7 +8,7 @@
 #include <memory>
 
 #include "k2/core/log.hpp"
-#include "k2/ui/fresh_caps.hpp"
+#include "k2/core/survey.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/spec_section.hpp"
@@ -151,13 +151,39 @@ std::uint8_t PdSpecSession::ext_pdp_w(bool epr) {
 }
 bool PdSpecSession::sce_heard() { return fusb302::ext().caps_ext.valid; }
 pd::Err PdSpecSession::ask_sce() { return fusb302::request_source_cap_ext(); }   // no log line: the Black Box shows the message
-// Only for a presented cable the source read; not at START when the wait's own ask was answered and no list came since.
+// The cable-gated list (pd/caps_ask.hpp): only for a presented cable the source read (a SOP' Discover Identity answered since this START
+// armed it), and not again for the list the wait's own ask brought.
+bool PdSpecSession::cable_read() const { return spoofed() && emk_spoof::active() && emk_spoof::requests() > 0; }
+bool PdSpecSession::caps_gated() {
+    return cable_read() && !(fresh_.end() == pd::CapsAsk::End::Fresh && fusb302::caps_count() == fresh_rx_);
+}
+bool PdSpecSession::cable_quiet() { return survey::sop_quiet(); }
 pd::Err PdSpecSession::ask_caps() {
-    if (!fresh_caps::cable_read(spoofed())) return pd::Err::BadChoice;
-    if (fresh_.end() == pd::CapsAsk::End::Fresh && fusb302::caps_count() == fresh_rx_) return pd::Err::BadChoice;
     const pd::Err e = fusb302::refresh_source_caps();
     if (e == pd::Err::Ok) K2LOG("[PDSPEC] Get_Source_Cap: presented cable read (%u PDOs held)\n", unsigned(fusb302::caps().num_pdos));
     return e;
+}
+// The wait's ask, before the list check and the plan. True = still asking (the wait holds).
+bool PdSpecSession::fresh_poll(std::uint32_t now) {
+    if (!fresh_.active() && fresh_.end() != pd::CapsAsk::End::None) return false;
+    if (!fresh_.active()) fresh_.begin(now);
+    const pd::CapsAsk::In in{.now = now, .caps_rx = fusb302::caps_count(),
+                             .ready = fusb302::sink_status().state == pd::SinkState::Ready && fusb302::caps().valid, .quiet = survey::sop_quiet()};
+    if (fresh_.due()) {
+        const bool want = cable_read() && fusb302::caps().valid;
+        if (want && !fresh_.ripe(in)) return true;
+        fresh_.sent(want ? ask_caps() : pd::Err::BadChoice, in);
+        if (fresh_.active()) return true;
+    } else if (fresh_.poll(in) == pd::CapsAsk::End::None) {
+        return true;
+    }
+    using E = pd::CapsAsk::End;
+    const E e = fresh_.end();
+    if (e == E::Fresh) fresh_rx_ = fusb302::caps_count();
+    if (e != E::Skipped)
+        K2LOG("[PDSPEC] Get_Source_Cap %s: %u PDOs\n", e == E::Fresh ? K2_P("answered") : e == E::Unanswered ? K2_P("unanswered") : K2_P("refused"),
+              unsigned(fusb302::caps().num_pdos));
+    return false;
 }
 bool PdSpecSession::caps_after_skedb() { return fusb302::caps_after_skedb(); }
 bool PdSpecSession::cable_5a() {
@@ -763,8 +789,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         if (st == State::Waiting) return;
         // The source read the presented cable: a cable-gated list answers only a later Get_Source_Cap (OnePlus 120W, 2026-12-12), asked
         // before the list check and the plan.
-        if (st == State::Ready && fresh_caps::step(fresh_, spoofed(), now)) return;
-        if (fresh_.end() == pd::CapsAsk::End::Fresh) fresh_rx_ = fusb302::caps_count();
+        if (st == State::Ready && fresh_poll(now)) return;
     }
     waiting_ = false;
     wake_ = Wake::None;

@@ -172,7 +172,11 @@ private:
     std::uint8_t ext_pdp_w(bool epr) override;
     bool sce_heard() override;
     pd::Err ask_sce() override;
+    bool caps_gated() override;
+    bool cable_quiet() override;
     pd::Err ask_caps() override;
+    bool cable_read() const;               // the source read the cable this START presented
+    bool fresh_poll(std::uint32_t now);    // the wait's Get_Source_Cap (caps_gated): true = still asking
     bool cable_5a() override;
     pdspec::Cable cable() override;
     bool caps_after_skedb() override;
