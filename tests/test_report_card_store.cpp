@@ -1185,6 +1185,75 @@ static void test_run_costs() {
     std::printf("  cost: repeat check (7 reads) %.0f ms, count record write %.0f ms\n", cmp, v.disk.cost_ms());
 }
 
+// The stepped PD Spec save (PdSpecSession::save_poll): the card, the section, the run file and every cap the save owes come one flash
+// write a call, so one loop pass holds one write. A full store owes them all: a new charger's card evicts the oldest card, the section
+// cap and the run cap each take one more. The end state is the one put_spec + put_run leave.
+static std::size_t blob_fill(void* ctx, std::span<std::uint8_t> out) {
+    const auto& b = *static_cast<const std::vector<std::uint8_t>*>(ctx);
+    std::memcpy(out.data(), b.data(), b.size());
+    return b.size();
+}
+static void test_spec_save_steps() {
+    Vol v, ref;   // ref: the same saves through put_spec + put_run
+    for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+        rc::Card c = card(0x8000 + i, 1 + i % 4);
+        v.put(c);
+        rc::Card d = card(0x8000 + i, 1 + i % 4);
+        ref.put(d);
+    }
+    double worst_db = 0, worst_run = 0, worst_whole = 0, ref_run = 0;
+    unsigned most_calls = 0;
+    for (unsigned k = 0; k < 2 * (rc::kMaxRuns + 3); ++k) {
+        const bool fresh = k % 2 != 0;   // a charger with no card (its card is made, no run file kept) or one with its charger test
+        rc::Card seed = fresh ? card(0x9000 + k, 0) : card(0x8000 + 1 + k);
+        std::vector<std::uint8_t> blob = spec_blob_of(k);
+        double whole = 0;
+        unsigned calls = 0;
+        const auto step = [&](double& worst, auto&& f) {
+            v.disk.reset_counters();
+            f();
+            worst = std::max(worst, v.disk.cost_ms());
+            whole += v.disk.cost_ms();
+            ++calls;
+        };
+        bool wrote = false;
+        step(worst_db, [&] { CHECK_EQ(int(v.s->spec_card(seed, wrote)), int(rc::Err::Ok)); });
+        CHECK_EQ(wrote, fresh);
+        step(worst_db, [&] { CHECK_EQ(int(v.s->spec_section(seed.card_no, blob_fill, &blob)), int(rc::Err::Ok)); });
+        for (bool more = true; more;) step(worst_db, [&] { more = v.s->trim_step(seed.card_no); });
+        RunBytes r = run_of(k, 2766);
+        step(worst_run, [&] { CHECK_EQ(int(v.s->put_run(seed.card_no, r.b.size(), run_fill, &r, false)), int(fresh ? rc::Err::NotFound : rc::Err::Ok)); });
+        for (bool more = true; more;) step(worst_db, [&] { more = v.s->trim_step(seed.card_no); });
+        worst_whole = std::max(worst_whole, whole);
+        most_calls = std::max(most_calls, calls);
+        CHECK_EQ(spec_is(*v.s, seed.card_no, k), true);
+        CHECK_EQ(v.s->run_size(seed.card_no) != 0, !fresh);
+        rc::Card rseed = fresh ? card(0x9000 + k, 0) : card(0x8000 + 1 + k);
+        CHECK_EQ(int(ref.s->put_spec(rseed, blob_fill, &blob)), int(rc::Err::Ok));
+        CHECK_EQ(rseed.card_no, seed.card_no);
+        ref.disk.reset_counters();
+        CHECK_EQ(int(put_run(*ref.s, rseed.card_no, r)), int(fresh ? rc::Err::NotFound : rc::Err::Ok));
+        ref_run = std::max(ref_run, ref.disk.cost_ms());
+    }
+    v.reboot();
+    ref.reboot();
+    const auto cards = all(*v.s), want = all(*ref.s);
+    CHECK_EQ(cards.size(), want.size());
+    unsigned specs = 0, runs = 0;
+    for (std::size_t i = 0; i < cards.size() && i < want.size(); ++i) {
+        CHECK_EQ(cards[i] == want[i], true);
+        CHECK_EQ(v.s->has_spec(cards[i].card_no), ref.s->has_spec(want[i].card_no));
+        CHECK_EQ(v.s->run_size(cards[i].card_no), ref.s->run_size(want[i].card_no));
+        specs += v.s->has_spec(cards[i].card_no);
+        runs += v.s->run_size(cards[i].card_no) != 0;
+    }
+    CHECK_EQ(specs, rc::kMaxSpecCards);
+    std::printf("  stepped PD Spec save: %u cards, %u sections, %u run files (as put_spec + put_run)\n", unsigned(cards.size()), specs, runs);
+    std::printf("  cost: stepped PD Spec save: worst database write %.0f ms, run file (2766 B) %.0f ms, whole save %.0f ms in %u calls (put_run with its trim: %.0f ms)\n",
+                worst_db, worst_run, worst_whole, most_calls, ref_run);
+    CHECK_EQ(worst_db <= 250.0, true);   // one pack file (packstore.hpp: under ~250 ms at the 1280 B cap)
+}
+
 // Only the kMaxRuns newest cards keep their run; the section cap (kMaxSpecCards) takes a run with its section.
 static void test_run_files_capped() {
     Vol v;
@@ -2255,6 +2324,7 @@ int main() {
     test_spec_section_capped();
     test_spec_section_goes_with_an_evicted_card();
     test_spec_section_power_cut();
+    test_spec_save_steps();
     test_steps_lifecycle();
     test_steps_capped_at_max();
     test_set_id_fills_only_a_missing_identity();

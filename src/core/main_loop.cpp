@@ -263,7 +263,10 @@ constexpr uint32_t kEraseQuietMs = 1000;
         // add up (a Black Box save or ring erase, then a card merge step, was one long pass).
         const bool bb_wrote = k2::bbpersist::poll(may_erase);   // saves finished captures once the link is quiet
         mark(Stage::ReportCard);
-        const bool may_rest = !k2::report_card::hw::poll(may_erase, bb_wrote) && may_erase && !bb_wrote;
+        const bool card_wrote = k2::report_card::hw::poll(may_erase, bb_wrote);
+        mark(Stage::SpecSave);                   // a finished PD Spec run's save, one write a pass (it ran inside the UI tick: stage ui)
+        const bool spec_wrote = c.ui.store_poll(now, may_erase && !bb_wrote && !card_wrote);
+        const bool may_rest = !card_wrote && !spec_wrote && may_erase && !bb_wrote;
         mark(Stage::Battery);                    // each flash writer its own stage: a stall names the one that wrote
         k2::battery::hw::poll(now, may_rest);    // battery recorder: every sample; its record only at a phase boundary
         mark(Stage::Memstat);

@@ -55,7 +55,7 @@ void fixture() {
 }
 
 void run(Ui &ui, uint32_t ms) {
-    for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); }
+    for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); ui.store_poll(g_now, true); }   // the main loop's flash step after the tick
 }
 void press(Ui &ui, Button b, ButtonEvent e = ButtonEvent::Short) {
     g_now += 30;

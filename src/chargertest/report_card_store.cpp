@@ -422,12 +422,33 @@ Err Store::put_spec(Card& seed, std::span<const std::uint8_t> blob) {
 Err Store::put_spec(Card& seed, SpecFill fill, void* ctx) {
     if (seed.id.fp == 0) return Err::Invalid;
     flush_tag();
+    bool wrote = false;
+    if (const Err e = spec_card(seed, wrote, false); e != Err::Ok) return e;
+    if (const Err e = spec_section(seed.card_no, fill, ctx); e != Err::Ok) return e;
+    while (spec_cap_step(seed.card_no)) {}
+    return Err::Ok;
+}
+
+Err Store::spec_card(Card& seed, bool& wrote) { return spec_card(seed, wrote, true); }
+
+Err Store::spec_card(Card& seed, bool& wrote, bool defer) {
+    wrote = false;
+    if (seed.id.fp == 0) return Err::Invalid;
+    if (tag_pending_) {   // the last save's tag first: its own write (set_tag below would replace it)
+        flush_tag();
+        wrote = true;
+        return Err::Busy;
+    }
     prov_on_ = false;   // the section carries its own; the card's sidecar keeps the charger test's
     ensure();
     int i = find_entry(seed.id);
     std::uint16_t no;
     if (i < 0) {
-        if (const Err e = put(seed); e != Err::Ok) return e;
+        defer_caps_ = defer;   // a stepped save leaves the card cap to trim_step: one write this call
+        const Err e = put(seed);
+        defer_caps_ = false;
+        wrote = true;
+        if (e != Err::Ok) return e;
         i = by_fp(seed.id.fp);
         if (i < 0) return Err::Flash;
         no = idx_[unsigned(i)].card_no;
@@ -440,6 +461,12 @@ Err Store::put_spec(Card& seed, SpecFill fill, void* ctx) {
     }
     if (no >= kSpecKeyBit) return Err::Invalid;
     seed.card_no = no;
+    return Err::Ok;
+}
+
+Err Store::spec_section(std::uint16_t no, SpecFill fill, void* ctx) {
+    ensure();
+    if (no == 0 || no >= kSpecKeyBit || by_no(no) < 0) return Err::Invalid;
     const std::size_t n = fill(ctx, steps_buf().first(kMaxSpecStore));
     if (n == 0 || n > kMaxSpecStore || !specsec::wire_valid(steps_buf().data(), n)) return Err::Invalid;
     const bool numbered = specsec::wire_version(steps_buf().data(), n) >= 3;
@@ -851,8 +878,13 @@ Err Store::put_rec(std::uint16_t key, std::size_t n) {
 
 Err Store::commit(std::uint16_t key, std::size_t n) {
     if (const Err e = put_rec(key, n); e != Err::Ok) return e;
-    while (cap_step()) {}
+    if (!defer_caps_) while (cap_step()) {}
     return Err::Ok;
+}
+
+bool Store::trim_step(std::uint16_t keep) {
+    ensure();
+    return cap_step() || spec_cap_step(keep) || trim_runs_step(keep);
 }
 
 bool Store::cap_step() {
@@ -887,19 +919,23 @@ Err Store::commit_spec(std::uint16_t card_no, std::size_t n) {
     const auto srec = steps_buf().first(n);
     if (const packstore::Err e = db_.put(std::uint16_t(card_no | kSpecKeyBit), srec, pack_work()); e != packstore::Err::Ok) return err_of(e);
     if (const int i = by_no(card_no); i >= 0) idx_[unsigned(i)].spec = true;
+    return Err::Ok;
+}
+
+bool Store::spec_cap_step(std::uint16_t keep) {
     // Only the kMaxSpecCards newest cards keep the PD Spec section.
     for (;;) {
         unsigned sc = 0;
         for (unsigned k = 0; k < n_; ++k) sc += idx_[k].spec && !idx_[k].staged;
-        if (sc <= kMaxSpecCards) break;
-        const unsigned lo = lowest(false, false, true, card_no);   // the section just stored stays, whatever its card's stamp
-        if (lo >= n_) break;
+        if (sc <= kMaxSpecCards) return false;
+        const unsigned lo = lowest(false, false, true, keep);   // the section just stored stays, whatever its card's stamp
+        if (lo >= n_) return false;
         const packstore::Err e = db_.remove(std::uint16_t(idx_[lo].card_no | kSpecKeyBit), pack_work());
-        if (e != packstore::Err::Ok && e != packstore::Err::NotFound) break;
+        if (e != packstore::Err::Ok && e != packstore::Err::NotFound) return false;
         idx_[lo].spec = false;
-        drop_run(idx_[lo].card_no);   // the run goes with its section
+        drop_run(idx_[lo].card_no);   // the run goes with its section (same call: a cut never leaves a run without its section)
+        if (e == packstore::Err::Ok) return true;   // one write a call; a record already gone costs none: on to the next
     }
-    return Err::Ok;
 }
 
 Err Store::drop_run(std::uint16_t card_no) const {
@@ -911,7 +947,11 @@ Err Store::drop_run(std::uint16_t card_no) const {
 }
 
 void Store::trim_runs(std::uint16_t keep) const {
-    for (;;) {
+    while (trim_runs_step(keep)) {}
+}
+
+bool Store::trim_runs_step(std::uint16_t keep) const {
+    {
         unsigned count = 0;
         int lo = -1;           // the index entry of the oldest run kept by a card
         std::uint16_t gone = 0;   // a run of no card / no section: removed first
@@ -927,12 +967,12 @@ void Store::trim_runs(std::uint16_t keep) const {
             if (no != keep && (lo < 0 || idx_[unsigned(k)].stamp < idx_[unsigned(lo)].stamp)) lo = k;
             return true;
         });
-        if (orphan) { if (drop_run(gone) != Err::Ok) return; continue; }
-        if (count <= kMaxRuns || lo < 0 || drop_run(idx_[unsigned(lo)].card_no) != Err::Ok) return;
+        if (orphan) return drop_run(gone) == Err::Ok;
+        return count > kMaxRuns && lo >= 0 && drop_run(idx_[unsigned(lo)].card_no) == Err::Ok;
     }
 }
 
-Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx) {
+Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx, bool trim) {
     if (total == 0 || total > kMaxRunBytes) return Err::Invalid;
     ensure();
     const int i = by_no(card_no);
@@ -950,7 +990,7 @@ Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, 
     if (e != fs::Err::Ok) return Err::Flash;
     const auto ps = run_path(card_no, true);   // a new outcome starts its count again
     if (fs_.exists(ps.data())) fs_.remove(ps.data());
-    trim_runs(card_no);
+    if (trim) trim_runs(card_no);
     return Err::Ok;
 }
 

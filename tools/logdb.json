@@ -997,6 +997,7 @@
   "1000": "[PDSPEC] cable: e-marker read on this attach, %u mA %u V\n",
   "1001": "[PDSPEC] cable: none read on this attach%s\n",
   "1002": "[CT] Get_Source_Cap %s: %u PDOs\n",
-  "1003": "[CT] Get_Source_Cap: cable read (%u PDOs held)\n"
+  "1003": "[CT] Get_Source_Cap: cable read (%u PDOs held)\n",
+  "1004": "[CARD] spec section card=%u -> %d\n"
  }
 }

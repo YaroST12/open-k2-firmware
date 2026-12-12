@@ -160,6 +160,14 @@ public:
     // The same with the section written by `fill` straight into the staging buffer (no copy in the caller's frame); Invalid when it
     // writes no valid section (the seed's card may have been made by then).
     Err put_spec(Card& seed, SpecFill fill, void* ctx);
+    // put_spec in steps, at most one flash write a call (PdSpecSession: one write a main-loop pass). spec_card: the card the section
+    // goes on, found (tagged in the index, no write) or made from `seed` (one write; the card cap it may owe is left to trim_step);
+    // seed.card_no set. Busy: a staged tag was written first (its own write), call again.
+    Err spec_card(Card& seed, bool& wrote);
+    // The section of card `no` from `fill` (one write) and the card's older run file gone; the section cap is left to trim_step.
+    Err spec_section(std::uint16_t no, SpecFill fill, void* ctx);
+    // One write of the caps a stepped save owes (cards and Deep blocks, sections, run files; `keep`: the card just saved). False: none owed.
+    bool trim_step(std::uint16_t keep);
     bool has_spec(std::uint16_t card_no) const;
     // Every entry's card and every PD Spec section in one pass over the database (a list page's rows: one read of each file, not
     // one get() per row). Order is file order; a card and its section come in either order.
@@ -174,7 +182,8 @@ public:
     // NotFound: the card has no charger test (Card::tested; only the section is kept);
     // Full: the write would leave less than the journal floor free (the card's older run goes too: the file is its section's run);
     // Flash: the write failed.
-    Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx);
+    // trim false: the run cap is left to trim_step (a stepped save).
+    Err put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, void* ctx, bool trim = true);
     // The run file of `card_no`: its length (0 = none), and bytes [off, off + out.size()) of it (the count read, 0 past its end).
     // Plain file reads: no index, no work buffer.
     std::size_t run_size(std::uint16_t card_no) const;
@@ -224,7 +233,8 @@ private:
     ListTag tag_;
     std::uint32_t tag_sid_ = 0;
     std::uint16_t tag_no_ = 0;
-    bool tag_pending_ = false;   // the staged tag's sidecar and group cap are not written yet (flush_tag)
+    bool tag_pending_ = false;
+    bool defer_caps_ = false;    // commit() leaves the card cap to trim_step (spec_card of a stepped save)   // the staged tag's sidecar and group cap are not written yet (flush_tag)
     bool prov_on_ = false;       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
     std::uint8_t prov_n_ = 0;    // kSideProv, or kSideTail with the identity record behind it
     std::array<std::uint8_t, kSideTail> prov_{};
@@ -280,6 +290,9 @@ private:
     bool steps_cap_step();   // one step of the kMaxStepCards cap, as cap_step()
     // Commits the section in steps_buf()[0, n) under card_no | kSpecKeyBit and enforces kMaxSpecCards.
     Err commit_spec(std::uint16_t card_no, std::size_t n);
+    bool spec_cap_step(std::uint16_t keep);   // one removal of the kMaxSpecCards cap (the section and its run); false when none owed
+    Err spec_card(Card& seed, bool& wrote, bool defer);
+    bool trim_runs_step(std::uint16_t keep) const;   // one run file (or an orphan's) over the kMaxRuns cap gone; false when none
     Err drop_run(std::uint16_t card_no) const;   // its run file and seen record gone (Ok when it had none)
     // Run files beyond kMaxRuns (the lowest card stamps first, `keep` never) and those of no card or no section, removed.
     void trim_runs(std::uint16_t keep) const;
