@@ -544,6 +544,10 @@ FlightRun fly(RamDisk& d, fs::Fs& f, const char* path, const std::string& data, 
     return r;
 }
 
+// RAM disk cost bounds (ramdisk.hpp, measured rates): one erase with at most a few half-words (an erase and a 256 B window
+// together exceed it), and one erase plus at most one cache window.
+constexpr double kOneOp = RamDisk::kEraseMs + 0.5, kEraseAndWindow = RamDisk::kEraseMs + 128 * RamDisk::kHalfwordMs + 0.3;
+
 void test_flight_round_trip() {
     RamDisk d(kBlocks);
     fs::Fs f(d, kBlocks);
@@ -558,7 +562,7 @@ void test_flight_round_trip() {
         const FlightRun fresh = fly(d, f, "/rc/p", old, "/rc/other");   // a new file: through its .tmp
         CHECK_EQ(fresh.last == fs::Err::Ok, 1);
         CHECK_STR(slurp(f, "/rc/p").c_str(), old.c_str());
-        CHECK_EQ(fresh.worst_data <= 40.0, true);
+        CHECK_EQ(fresh.worst_data <= kOneOp, true);
         worst_commit = std::max(worst_commit, fresh.worst);
         const FlightRun r = fly(d, f, "/rc/p", nu, "/rc/other");
         CHECK_EQ(r.last == fs::Err::Ok, 1);
@@ -566,11 +570,11 @@ void test_flight_round_trip() {
         CHECK_STR(slurp(f, "/rc/other").c_str(), std::string(600, 'x').c_str());
         CHECK_EQ(f.in_flight(), 0);
         CHECK_EQ(f.exists("/rc/p.tmp"), 0);
-        CHECK_EQ(r.worst_data <= 40.0, true);   // one erase (35 ms) or one 256 B cache window (25.6 ms), never both
+        CHECK_EQ(r.worst_data <= kOneOp, true);   // one erase or one 256 B cache window, never both
         worst_commit = std::max(worst_commit, r.worst);
         std::printf("  flight %4zu B: %2d calls, worst data call %.1f ms, worst call %.1f ms\n", n, r.passes, r.worst_data, r.worst);
     }
-    CHECK_EQ(worst_commit <= 50.0, true);
+    CHECK_EQ(worst_commit <= kEraseAndWindow, true);
 }
 
 // The old file reads whole until the rename: a reader between two calls never sees part of the new one.

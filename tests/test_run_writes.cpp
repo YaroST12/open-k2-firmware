@@ -58,9 +58,11 @@ const ct::Options kOpt{.selected = ct::kAllAlgorithms};
 constexpr std::uint32_t kRun = 9;
 
 struct Counts {
-    std::uint64_t erases = 0, progs = 0, halfwords = 0, read_bytes = 0;
+    std::uint64_t erases = 0, progs = 0, halfwords = 0, read_bytes = 0, crc_bytes = 0;
     double ms = 0;
-    void add(const Counts& o) { erases += o.erases; progs += o.progs; halfwords += o.halfwords; read_bytes += o.read_bytes; ms += o.ms; }
+    void add(const Counts& o) {
+        erases += o.erases; progs += o.progs; halfwords += o.halfwords; read_bytes += o.read_bytes; crc_bytes += o.crc_bytes; ms += o.ms;
+    }
 };
 
 struct Sim {
@@ -80,10 +82,23 @@ struct Sim {
         g_stub.ms = 1000000;
     }
     // What f() made on the journal's volume.
+    // With `classify`: each erase sorted by what its block held before the call (in the tree: a metadata pair's other block;
+    // free: a block the allocator took).
+    bool classify = false;
+    std::uint64_t erased_used = 0, erased_free = 0;
     template <class F> Counts spend(F&& f) {
         disk.reset_counters();
+        const std::uint32_t crc0 = k2_lfs_crc_bytes;
+        std::vector<std::uint8_t> used(disk.blocks(), 0);
+        std::vector<std::uint32_t> log;
+        if (classify) {
+            lfs_fs_traverse(&fs.raw(), [](void* c, lfs_block_t b) -> int { (*static_cast<std::vector<std::uint8_t>*>(c))[b] = 1; return 0; }, &used);
+            disk.erase_log = &log;
+        }
         f();
-        return {disk.erases, disk.progs, disk.halfwords, disk.read_bytes, disk.cost_ms()};
+        disk.erase_log = nullptr;
+        for (std::uint32_t b : log) (used[b] ? erased_used : erased_free)++;
+        return {disk.erases, disk.progs, disk.halfwords, disk.read_bytes, k2_lfs_crc_bytes - crc0, disk.cost_ms()};
     }
     void tick(unsigned ms = 50) { g_stub.ms += ms; pdtrace::vbus_sample(5000, 0); }
     void traffic() { pdtrace::rx(0xE0, 0x0001, std::vector<std::uint8_t>(4, 0)); }
@@ -137,16 +152,19 @@ int main() {
     s.play();
     // The same run after the idle pre-erase (fs::pre_erase_poll's target of 32 blocks) reached its target before START.
     Sim p;
+    p.classify = true;
     while (p.fs.pre_erase_step(32) == fs::Err::Again) {}
     p.play();
-    std::printf("pre-erased 32: journal erases=%llu (skipped %u, marks left %u) cost=%.0f ms\n",
-                (unsigned long long)p.journal_run.erases, unsigned(p.fs.erases_skipped()), unsigned(p.fs.blank_marked()), p.journal_run.ms);
+    std::printf("pre-erased 32: journal erases=%llu (skipped %u, marks left %u; of the erases %llu in the tree, %llu free) cost=%.0f ms\n",
+                (unsigned long long)p.journal_run.erases, unsigned(p.fs.erases_skipped()), unsigned(p.fs.blank_marked()),
+                (unsigned long long)p.erased_used, (unsigned long long)p.erased_free, p.journal_run.ms);
     const std::size_t rows = s.steps.size();
     std::printf("rows=%zu  journal: erases=%llu progs=%llu hw=%llu cost=%.0f ms\n", rows, (unsigned long long)s.journal_run.erases,
                 (unsigned long long)s.journal_run.progs, (unsigned long long)s.journal_run.halfwords, s.journal_run.ms);
     const auto line = [](const char* n, const Counts& c) {
-        std::printf("  journal %-8s erases=%llu progs=%llu hw=%llu read=%llu B cost=%.0f ms\n", n, (unsigned long long)c.erases,
-                    (unsigned long long)c.progs, (unsigned long long)c.halfwords, (unsigned long long)c.read_bytes, c.ms);
+        std::printf("  journal %-8s erases=%llu progs=%llu hw=%llu read=%llu B crc=%llu B cost=%.0f ms\n", n, (unsigned long long)c.erases,
+                    (unsigned long long)c.progs, (unsigned long long)c.halfwords, (unsigned long long)c.read_bytes,
+                    (unsigned long long)c.crc_bytes, c.ms);
     };
     line("arm", s.j_arm); line("phase", s.j_phase); line("rows", s.j_rows); line("finish", s.j_finish);
     CHECK_EQ(s.journal_run.progs > 0, true);   // the journal reached the flash

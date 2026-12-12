@@ -32,11 +32,17 @@ int status_to_io(flash::Status st) {
     return st == flash::Status::VerifyFailed ? kIoCorrupt : kIoFail;   // corrupt: littlefs relocates the block
 }
 
+struct ReadCount { std::uint32_t cyc, bytes; };
+constinit ReadCount g_reads{};
+
 class FlashDevice final : public BlockDevice {
 public:
     int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
+        const std::uint32_t t0 = dpdm::cycles();
         std::memcpy(buf, flash::store_view(addr(block) + off), n);
+        g_reads.cyc += dpdm::cycles() - t0;
+        g_reads.bytes += n;
         return 0;
     }
     int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) override {
@@ -118,13 +124,58 @@ Storage storage() { return g_storage; }
 namespace {
 // The save clock: millis() plus what masked erases hid from SysTick (flash::lost_ms), so a save's ms count its erases.
 std::uint32_t ms_clock() { return systick::millis() + flash::lost_ms(); }
+// A save's time split on the core cycle counter, over its timed calls (a stepped save: one a main-loop pass): flash = store erases
+// and programs, read = copies out of the volume, crc = littlefs's CRC, walk = used-blocks tree walks (their reads and CRC are in
+// read and crc too), other = the rest of busy (littlefs and packstore CPU). worst: the slowest call's own split.
+struct Split {
+    std::uint32_t cyc, flash_us, read_cyc, read_bytes, crc_cyc, crc_bytes, walk_cyc, walks;
+};
+struct SaveSplit {
+    Split at, sum, worst;   // at: the reading at the call's start; sum, worst: the save's calls so far (kept after Done for Saved)
+    std::uint16_t calls;
+    bool done;              // the next Begin starts a new save
+} g_split;
+
+Split split_now() {
+    const IoCount io = io_count();
+    return {dpdm::cycles(), flash::busy_us(), io.read_cyc, io.read_bytes, io.crc_cyc, io.crc_bytes, io.walk_cyc, io.walks};
+}
+
+void split_call(packstore::Edge e) {
+    SaveSplit& s = g_split;
+    if (e == packstore::Edge::Begin) {
+        if (s.done) s = {};
+        s.at = split_now();
+        return;
+    }
+    const Split n = split_now(), a = s.at;
+    const Split d{n.cyc - a.cyc, n.flash_us - a.flash_us, n.read_cyc - a.read_cyc, n.read_bytes - a.read_bytes,
+                  n.crc_cyc - a.crc_cyc, n.crc_bytes - a.crc_bytes, n.walk_cyc - a.walk_cyc, n.walks - a.walks};
+    s.sum = {s.sum.cyc + d.cyc, s.sum.flash_us + d.flash_us, s.sum.read_cyc + d.read_cyc, s.sum.read_bytes + d.read_bytes,
+             s.sum.crc_cyc + d.crc_cyc, s.sum.crc_bytes + d.crc_bytes, s.sum.walk_cyc + d.walk_cyc, s.sum.walks + d.walks};
+    if (d.cyc >= s.worst.cyc) s.worst = d;
+    ++s.calls;
+    s.done = e == packstore::Edge::Done;
+}
+
+void log_split(const char* tag, const char* what, const Split& p, unsigned calls) {
+    const std::uint32_t per_ms = crm::hclk_hz() / 1000u;
+    const std::uint32_t busy = p.cyc / per_ms, flash_ms = p.flash_us / 1000u, read = p.read_cyc / per_ms, crc = p.crc_cyc / per_ms;
+    const std::uint32_t known = flash_ms + read + crc;
+    K2LOG("[FS] write %s %s: calls=%u busy=%ums flash=%ums read=%ums/%uB crc=%ums/%uB walk=%ums/%u other=%ums", tag, what, calls,
+          unsigned(busy), unsigned(flash_ms), unsigned(read), unsigned(p.read_bytes), unsigned(crc), unsigned(p.crc_bytes),
+          unsigned(p.walk_cyc / per_ms), unsigned(p.walks), unsigned(busy > known ? busy - known : 0));
+}
+
 void log_save(const char* tag, const packstore::Cost& c) {
     K2LOG("[FS] write %s %u ms erases=%u bytes=%u", tag, unsigned(c.ms), unsigned(c.erases), unsigned(c.bytes));
+    log_split(tag, K2_P("split"), g_split.sum, g_split.calls);
+    if (g_split.calls > 1) log_split(tag, K2_P("worst"), g_split.worst, 1);
 }
 }  // namespace
 
 void open_stores() {
-    packstore::set_hooks(ms_clock, log_save);
+    packstore::set_hooks(ms_clock, log_save, split_call);
     if (!g_fs.ready()) return;
     const emlib::Library::Moved m = emlib::Library(g_fs).migrate();
     if (m.files != 0 || m.err != packstore::Err::Ok)
@@ -229,5 +280,8 @@ Bench flash_bench(bool words) {
           unsigned(b.erase_us), unsigned(b.wait_spins), unsigned(b.lost_ms));
     return b;
 }
+
+
+IoCount io_count() { return {g_reads.cyc, g_reads.bytes, k2_lfs_crc_cyc, k2_lfs_crc_bytes, k2_lfs_walk_cyc, k2_lfs_walks}; }
 
 }  // namespace k2::fs

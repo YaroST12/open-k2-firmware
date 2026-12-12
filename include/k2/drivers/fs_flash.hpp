@@ -54,6 +54,12 @@ Bench flash_bench(bool words);
 // take them skip their erases. One erase per call and at most one per kPreEraseGapMs; once the target is reached, nothing
 // (no tree walk) until a write changes the volume. Main loop, on a quiet link only. True when it erased (the pass's flash time).
 inline constexpr std::uint32_t kPreEraseAhead = 32, kPreEraseGapMs = 200;
+
+// Running totals since boot (wrapping; a cost is the difference of two readings): core cycles and bytes of the volume's reads
+// (the memory-mapped copy out of bank 2) and of littlefs's CRC over them (k2/core/lfs_cfg.h); the used-blocks tree walks (their
+// reads and CRC counted in both).
+struct IoCount { std::uint32_t read_cyc = 0, read_bytes = 0, crc_cyc = 0, crc_bytes = 0, walk_cyc = 0, walks = 0; };
+IoCount io_count();
 bool pre_erase_poll(std::uint32_t now_ms);
 
 }  // namespace k2::fs

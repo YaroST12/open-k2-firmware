@@ -9,6 +9,11 @@
 #include <cstring>
 #include <utility>
 
+extern "C" {
+std::uint32_t k2_lfs_crc_cyc = 0, k2_lfs_crc_bytes = 0;   // k2/core/lfs_cfg.h k2_lfs_crc (cycles on the K2 only)
+std::uint32_t k2_lfs_walk_cyc = 0, k2_lfs_walks = 0;       // Fs::used_blocks' walks (cycles on the K2 only)
+}
+
 namespace k2::fs {
 
 namespace {
@@ -540,7 +545,14 @@ bool Fs::keeps_floor(std::uint32_t floor) {
 std::uint32_t Fs::used_blocks() {
     if (!mounted_) return 0;
     if (used_known_) return used_;
+#if defined(__arm__)
+    const std::uint32_t c0 = *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u);   // DWT CYCCNT
+#endif
     const lfs_ssize_t n = lfs_fs_size(&lfs_);
+    ++k2_lfs_walks;
+#if defined(__arm__)
+    k2_lfs_walk_cyc += *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u) - c0;
+#endif
     if (n < 0) return 0;                          // a failed walk is not cached
     used_ = std::uint32_t(n);
     used_known_ = true;

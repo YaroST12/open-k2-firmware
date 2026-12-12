@@ -301,7 +301,7 @@ static void test_a_verdict_rewrites_only_its_section_and_not_the_header() {
     cj::Replay r; v.j->replay(r);
     CHECK_EQ(rows_are(r, steps), true);
 }
-// A pump is one file; the cost model of the RAM disk (0.2 ms a half-word, 35 ms an erase) bounds what it holds the main loop for.
+// A pump is one file; the cost model of the RAM disk (measured flash rates) bounds what it holds the main loop for.
 static void test_a_pump_writes_one_file_and_its_cost_is_bounded() {
     Vol v;
     auto steps = fh22(false);

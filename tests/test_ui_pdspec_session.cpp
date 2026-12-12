@@ -14,6 +14,7 @@
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/ui/ui.hpp"
 #include "test_util.h"
+#include "ramdisk.hpp"
 #include "ui_stubs.h"
 
 using namespace k2;
@@ -431,7 +432,7 @@ void test_the_stepped_save_matches_the_whole_save() {
             stub_card_cost_reset();
             const bool wrote = ui.store_poll(g_now, true);
             worst = std::max(worst, stub_card_cost_ms());
-            slow += stub_card_cost_ms() > 50.0;
+            slow += stub_card_cost_ms() > k2test::RamDisk::kEraseMs + 128 * k2test::RamDisk::kHalfwordMs;   // past an erase and a window
             if (!wrote && s.save() != PdSpecSession::Save::Pending && s.save() != PdSpecSession::Save::RunPending) break;
         }
         most = std::max(most, passes);
@@ -487,7 +488,7 @@ void test_the_stepped_save_matches_the_whole_save() {
     CHECK_EQ(int(report_card::hw::put(y, prev, had)), int(report_card::Err::Ok));   // the stale write dropped, this one in
     CHECK_EQ(report_card::hw::busy(), false);
     CHECK_COND(file_blob(c.card_no) == other);
-    std::printf("  stepped PD Spec save: at most %d passes, worst pass %.1f ms, %d passes over 50 ms (RAM disk cost model)\n", most, worst, slow);
+    std::printf("  stepped PD Spec save: at most %d passes, worst pass %.1f ms, %d passes over an erase and a window (RAM disk cost model)\n", most, worst, slow);
     CHECK_EQ(slow <= 2, true);   // the metadata compactions only
     report_card::hw::k2_stub_card_stepped = false;
 }
