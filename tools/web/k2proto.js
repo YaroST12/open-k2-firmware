@@ -2324,9 +2324,24 @@ var K2Proto = (function () {
     out.text = parts.length ? parts.join(" | ") : "not seen";
     return out;
   }
-  function bbJson(meta, events) {
-    return JSON.stringify({ source: "open-k2 PD black box", slot: meta.slot, trigger: meta.trigger, age_ms_at_read: meta.age_ms, bytes: meta.bytes, identity: bbIdentity(events), link: bbLink(events), events: events }, null, 1);
+  // The Black Box download (k2-blackbox v1; tools/k2_remote.py BB_FILE): the raw ring records base64 in records_b64, read by
+  // pd_trace.py decode / diagnose and k2_remote blackbox decode, plus decoded extras (identity, link, events) for a plain reader.
+  // kind "capture" (slot, trigger, previous_boot, age_ms_at_read, filling) or "live" (the ring snapshot: head, overwritten).
+  function bbB64(u8) {
+    var s = "";
+    for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
   }
+  function bbFile(meta, data, events) {
+    var d = { format: "k2-blackbox", version: 1, kind: meta.kind || "capture" };
+    if (d.kind === "capture") { d.slot = meta.slot; d.trigger = meta.trigger; d.previous_boot = !!meta.previous_boot; d.age_ms_at_read = meta.age_ms; d.filling = !!meta.filling; }
+    else { d.head = meta.head; d.overwritten = !!meta.overwritten; }
+    d.bytes = data ? data.length : meta.bytes;
+    if (data) d.records_b64 = bbB64(data);
+    d.source = "open-k2 PD black box"; d.identity = bbIdentity(events); d.link = bbLink(events); d.events = events;
+    return JSON.stringify(d, null, 1);
+  }
+  function bbJson(meta, events, data) { return bbFile(meta, data, events); }
 
   K2Remote.prototype.blackboxCaptures = async function () { return decodeBbCaps((await this.link.call(CMD.BLACK_BOX, [BB.LIST])).payload); };
   // All records of one slot. -> { events, filling }
@@ -2340,7 +2355,7 @@ var K2Proto = (function () {
     }
     var all = new Uint8Array(chunks.reduce(function (n, c) { return n + c.length; }, 0)), at = 0;
     chunks.forEach(function (c) { all.set(c, at); at += c.length; });
-    return { events: parseBbRecords(all), filling: filling };
+    return { events: parseBbRecords(all), filling: filling, data: all };
   };
   K2Remote.prototype.blackboxClearCaptures = async function () { await this.link.call(CMD.BLACK_BOX, [BB.CLEAR]); };
 
@@ -2353,7 +2368,22 @@ var K2Proto = (function () {
     var p = (await this.link.call(CMD.BLACK_BOX, b)).payload;
     if (p.length < 9) throw new FrameError("black box read too short");
     return { overwritten: !!(p[0] & 1), frozen: !!(p[0] & 2), rebooted: !!(p[0] & 4), next: rd32(p, 1), head: rd32(p, 5),
-             events: parseBbRecords(p.slice(9)) };
+             events: parseBbRecords(p.slice(9)), data: p.slice(9) };
+  };
+  // The whole live ring once, oldest record first (k2_remote blackbox_live). -> { data, events, head, overwritten }; overwritten:
+  // the ring dropped records between two reads, so the snapshot has a gap.
+  K2Remote.prototype.blackboxSnapshot = async function () {
+    var chunks = [], cur = null, over = false, r = null;
+    for (var guard = 0; guard < 512; guard++) {
+      r = await this.blackboxRead(cur);
+      if (cur !== null && r.overwritten) over = true;
+      chunks.push(r.data);
+      if (r.next >= r.head || !r.data.length) break;
+      cur = r.next;
+    }
+    var all = new Uint8Array(chunks.reduce(function (n, c) { return n + c.length; }, 0)), at = 0;
+    chunks.forEach(function (c) { all.set(c, at); at += c.length; });
+    return { data: all, events: parseBbRecords(all), head: r ? r.head : 0, overwritten: over };
   };
   // The PD messages of a record list as rows for a table: the last `max`, GoodCRC left out unless o.goodCrc.
   function bbMessageRows(events, o) {
@@ -4187,7 +4217,7 @@ var K2Proto = (function () {
     FC_SAFE_MV: FC_SAFE_MV, rle565Decode: rle565Decode, decodeScreenInfo: decodeScreenInfo, SHOT_REFUSED_TIMING: SHOT_REFUSED_TIMING,
     rgb565ToRgba: rgb565ToRgba, httpTransport: httpTransport, decodeBmp565: decodeBmp565, Link: Link, K2Remote: K2Remote,
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
-    formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
+    formatBbDelta: formatBbDelta, bbJson: bbJson, bbFile: bbFile, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecLists: decodePdSpecLists, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,

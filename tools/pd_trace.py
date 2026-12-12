@@ -14,7 +14,8 @@ JSONL file (one JSON object per event).
                                                                            live over the HID port (0x73): the K2
                                                                            mutes its log text, packs whole records
                                                                            into 64 B reports, names every loss
-  pd_trace.py decode FILE [--jsonl FILE]                                   decode a raw ring dump (--raw)
+  pd_trace.py decode FILE [--jsonl FILE]                                   decode a raw ring dump (--raw) or a
+                                                                           k2-blackbox file (web Download)
   pd_trace.py diagnose FILE [--twin JSON] [--json] [--power FILE]          "why is PD failing": the K2's own
                                                                            Black Box diagnosis over a saved capture
                                                                            (trace.raw or a --raw dump), per session;
@@ -1141,6 +1142,12 @@ def power_windows(jsonl_path):
     return bytes(out)
 
 
+def load_records(path):
+    """Raw ring records of a --raw dump, a k2_stream trace.raw or a k2-blackbox file (the web's Download, k2_remote blackbox save)."""
+    import k2_remote
+    return k2_remote.blackbox_file_load(path)[1]
+
+
 def run_diagnose(a):
     import subprocess
     import tempfile
@@ -1161,6 +1168,10 @@ def run_diagnose(a):
                 power = str(win)
             cmd += ["--power", power]
             print(f"power windows: {a.power or 'power.jsonl next to the trace'}", file=sys.stderr)
+        if Path(a.file).read_bytes()[:1] == b"{":   # a k2-blackbox download: the analyser reads raw records
+            raw = Path(tmp) / "trace.raw"
+            raw.write_bytes(load_records(a.file))
+            cmd[1] = str(raw)
         r = subprocess.run(cmd, timeout=120)
     return r.returncode
 
@@ -1194,7 +1205,7 @@ def main(argv=None):
     hst.add_argument("--all", action="store_true", help="start at the oldest record in the ring instead of now")
     hst.add_argument("--timeout-ms", type=int, default=3000,
                      help="keepalive timeout the device enforces (250..60000, default 3000); the reader renews it")
-    d = sub.add_parser("decode", help="decode a raw dump written with --raw")
+    d = sub.add_parser("decode", help="decode a raw dump written with --raw, or a k2-blackbox file (web Download)")
     d.add_argument("file")
     d.add_argument("--jsonl", metavar="FILE")
     dg = sub.add_parser("diagnose", help="Black Box diagnosis of a saved capture (runs the device's analyser)")
@@ -1235,7 +1246,7 @@ def main(argv=None):
 
     if a.cmd == "decode":
         sink = Sink(a.jsonl)
-        evs, rest, _ = decode_buffer(Path(a.file).read_bytes())
+        evs, rest, _ = decode_buffer(load_records(a.file))
         for ev in evs:
             sink.event(ev)
         sink.close()

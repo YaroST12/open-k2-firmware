@@ -1142,13 +1142,13 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <section class="k-sec" id="log-find" aria-label="Findings"></section>
     <section class="k-sec" id="c-bb" aria-label="PD black box" hidden><div class="k-shd"><span>Black Box captures</span><span class="k-shd-r" id="bb-count">-</span></div>
       <div class="k-pad">
-        <div class="note">A contract change, Hard Reset, VBUS dip or detach freezes a capture. It holds the seconds before the event and 0.5 s after it. The wheel zooms, a drag pans and a double-click resets the view.</div>
+        <div class="note">A contract change, Hard Reset, VBUS dip or detach freezes a capture. It holds the seconds before the event and 0.5 s after it. Captures live in the K2's RAM: a reboot keeps them (marked previous boot, with a reboot capture of the last messages), a power-off clears them. Download saves one as a k2-blackbox file; pd_trace.py decode and k2_remote blackbox decode read it. The wheel zooms, a drag pans and a double-click resets the view.</div>
         <div id="bb-list" class="empty">No captures.</div>
         <canvas id="bb-plot" class="plot" style="height:220px" role="img" aria-label="VBUS, current and PD messages of one capture" hidden></canvas>
         <div id="bb-events"></div>
         <div class="row">
           <button id="bb-refresh" class="needs-link" disabled>Refresh</button>
-          <button id="bb-json" class="needs-link" disabled>Download JSON</button>
+          <button id="bb-live" class="needs-link" disabled>Download live ring</button>
           <button id="bb-clear" class="needs-link danger" disabled>Clear captures</button>
         </div>
         <div class="msg" id="m-bb"></div>
@@ -3514,9 +3514,24 @@ var K2Proto = (function () {
     out.text = parts.length ? parts.join(" | ") : "not seen";
     return out;
   }
-  function bbJson(meta, events) {
-    return JSON.stringify({ source: "open-k2 PD black box", slot: meta.slot, trigger: meta.trigger, age_ms_at_read: meta.age_ms, bytes: meta.bytes, identity: bbIdentity(events), link: bbLink(events), events: events }, null, 1);
+  // The Black Box download (k2-blackbox v1; tools/k2_remote.py BB_FILE): the raw ring records base64 in records_b64, read by
+  // pd_trace.py decode / diagnose and k2_remote blackbox decode, plus decoded extras (identity, link, events) for a plain reader.
+  // kind "capture" (slot, trigger, previous_boot, age_ms_at_read, filling) or "live" (the ring snapshot: head, overwritten).
+  function bbB64(u8) {
+    var s = "";
+    for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
   }
+  function bbFile(meta, data, events) {
+    var d = { format: "k2-blackbox", version: 1, kind: meta.kind || "capture" };
+    if (d.kind === "capture") { d.slot = meta.slot; d.trigger = meta.trigger; d.previous_boot = !!meta.previous_boot; d.age_ms_at_read = meta.age_ms; d.filling = !!meta.filling; }
+    else { d.head = meta.head; d.overwritten = !!meta.overwritten; }
+    d.bytes = data ? data.length : meta.bytes;
+    if (data) d.records_b64 = bbB64(data);
+    d.source = "open-k2 PD black box"; d.identity = bbIdentity(events); d.link = bbLink(events); d.events = events;
+    return JSON.stringify(d, null, 1);
+  }
+  function bbJson(meta, events, data) { return bbFile(meta, data, events); }
 
   K2Remote.prototype.blackboxCaptures = async function () { return decodeBbCaps((await this.link.call(CMD.BLACK_BOX, [BB.LIST])).payload); };
   // All records of one slot. -> { events, filling }
@@ -3530,7 +3545,7 @@ var K2Proto = (function () {
     }
     var all = new Uint8Array(chunks.reduce(function (n, c) { return n + c.length; }, 0)), at = 0;
     chunks.forEach(function (c) { all.set(c, at); at += c.length; });
-    return { events: parseBbRecords(all), filling: filling };
+    return { events: parseBbRecords(all), filling: filling, data: all };
   };
   K2Remote.prototype.blackboxClearCaptures = async function () { await this.link.call(CMD.BLACK_BOX, [BB.CLEAR]); };
 
@@ -3543,7 +3558,22 @@ var K2Proto = (function () {
     var p = (await this.link.call(CMD.BLACK_BOX, b)).payload;
     if (p.length < 9) throw new FrameError("black box read too short");
     return { overwritten: !!(p[0] & 1), frozen: !!(p[0] & 2), rebooted: !!(p[0] & 4), next: rd32(p, 1), head: rd32(p, 5),
-             events: parseBbRecords(p.slice(9)) };
+             events: parseBbRecords(p.slice(9)), data: p.slice(9) };
+  };
+  // The whole live ring once, oldest record first (k2_remote blackbox_live). -> { data, events, head, overwritten }; overwritten:
+  // the ring dropped records between two reads, so the snapshot has a gap.
+  K2Remote.prototype.blackboxSnapshot = async function () {
+    var chunks = [], cur = null, over = false, r = null;
+    for (var guard = 0; guard < 512; guard++) {
+      r = await this.blackboxRead(cur);
+      if (cur !== null && r.overwritten) over = true;
+      chunks.push(r.data);
+      if (r.next >= r.head || !r.data.length) break;
+      cur = r.next;
+    }
+    var all = new Uint8Array(chunks.reduce(function (n, c) { return n + c.length; }, 0)), at = 0;
+    chunks.forEach(function (c) { all.set(c, at); at += c.length; });
+    return { data: all, events: parseBbRecords(all), head: r ? r.head : 0, overwritten: over };
   };
   // The PD messages of a record list as rows for a table: the last `max`, GoodCRC left out unless o.goodCrc.
   function bbMessageRows(events, o) {
@@ -5377,7 +5407,7 @@ var K2Proto = (function () {
     FC_SAFE_MV: FC_SAFE_MV, rle565Decode: rle565Decode, decodeScreenInfo: decodeScreenInfo, SHOT_REFUSED_TIMING: SHOT_REFUSED_TIMING,
     rgb565ToRgba: rgb565ToRgba, httpTransport: httpTransport, decodeBmp565: decodeBmp565, Link: Link, K2Remote: K2Remote,
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
-    formatBbDelta: formatBbDelta, bbJson: bbJson, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
+    formatBbDelta: formatBbDelta, bbJson: bbJson, bbFile: bbFile, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecLists: decodePdSpecLists, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
@@ -15710,14 +15740,16 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (!r.captures.length) { box.className = "empty"; box.textContent = r.noinit ? "No captures yet. Captures are kept in RAM: a reboot keeps them, a power-off does not." : "No captures yet."; return; }
     box.className = "";
     var t = el("table"), h = el("tr");
-    ["Trigger", "Age", "Bytes", ""].forEach(function (c) { h.appendChild(el("th", c)); });
+    ["Trigger", "Age", "Bytes", "", ""].forEach(function (c) { h.appendChild(el("th", c)); });
     t.appendChild(h);
     function ageKey(c) { return c.previous_boot ? Infinity : c.age_ms; }
     r.captures.slice().sort(function (a, b) { return ageKey(a) - ageKey(b); }).forEach(function (c) {
-      var tr = el("tr"), b = el("button", "Open");
+      var tr = el("tr"), b = el("button", "Open"), dl = el("button", "Download");
       b.onclick = function () { openBb(c); };
+      dl.onclick = function () { downloadBb(c); };
       tr.appendChild(el("td", c.trigger)); tr.appendChild(el("td", c.previous_boot ? "previous boot" : bbAge(c.age_ms), "mono")); tr.appendChild(el("td", String(c.bytes), "mono"));
       var td = el("td"); td.appendChild(b); tr.appendChild(td);
+      td = el("td"); td.appendChild(dl); tr.appendChild(td);
       if (BBV.meta && BBV.meta.slot === c.slot) tr.style.fontWeight = "600";
       t.appendChild(tr);
     });
@@ -15727,7 +15759,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     await guarded("black box", async function () {
       var r = await S.k2.blackboxCapture(c.slot);
       BBV.meta = c; BBV.events = r.events; BBV.t0 = 0; BBV.t1 = bbSpan();
-      $("bb-plot").hidden = false; $("bb-json").disabled = false;
+      $("bb-plot").hidden = false;
       msg("m-bb", r.filling ? "The K2 is still recording the part after the trigger. Refresh later." : "");
       renderBbList({ captures: BBV.caps }); drawBb(); renderBbEvents();
     });
@@ -15816,19 +15848,35 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.due.bb = Date.now();
     return guarded("black box", async function () {
       renderBbList(await S.k2.blackboxCaptures());
-      if (BBV.meta) { var c = BBV.caps.filter(function (x) { return x.slot === BBV.meta.slot; })[0]; if (!c) { BBV.meta = null; BBV.events = []; $("bb-plot").hidden = true; $("bb-events").textContent = ""; $("bb-json").disabled = true; } }
+      if (BBV.meta) { var c = BBV.caps.filter(function (x) { return x.slot === BBV.meta.slot; })[0]; if (!c) { BBV.meta = null; BBV.events = []; $("bb-plot").hidden = true; $("bb-events").textContent = ""; } }
     }, true);
   }
   $("bb-refresh").onclick = function () { btnBusy("bb-refresh", bbRefresh); };
   async function bbRefresh() { await refreshBb(); if (BBV.meta) { var c = BBV.caps.filter(function (x) { return x.slot === BBV.meta.slot; })[0]; if (c) await openBb(c); } };
-  $("bb-json").onclick = function () {
-    if (!BBV.meta) return;
-    var blob = new Blob([P.bbJson(BBV.meta, BBV.events)], { type: "application/json" }), a = el("a");
-    a.href = URL.createObjectURL(blob); a.download = "k2-blackbox-" + BBV.meta.trigger.replace(/ /g, "-") + "-slot" + BBV.meta.slot + ".json";
+  function saveBb(name, text) {
+    var blob = new Blob([text], { type: "application/json" }), a = el("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  // A capture as a k2-blackbox file: read whole from the K2 (the list may not have it open).
+  async function downloadBb(c) {
+    await guarded("black box", async function () {
+      var r = await S.k2.blackboxCapture(c.slot);
+      saveBb("k2-blackbox-" + c.trigger.replace(/ /g, "-") + "-slot" + c.slot + (c.previous_boot ? "-prev" : "") + ".json",
+             P.bbFile({ kind: "capture", slot: c.slot, trigger: c.trigger, previous_boot: c.previous_boot, age_ms: c.age_ms, filling: r.filling }, r.data, r.events));
+      msg("m-bb", r.filling ? "Saved. The K2 was still recording after the trigger: download again later for the rest." : "Saved.");
+    });
+  }
+  $("bb-live").onclick = function () {
+    btnBusy("bb-live", function () { return guarded("black box", async function () {
+      var r = await S.k2.blackboxSnapshot();
+      saveBb("k2-blackbox-live-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".json",
+             P.bbFile({ kind: "live", head: r.head, overwritten: r.overwritten }, r.data, r.events));
+      msg("m-bb", r.overwritten ? "Saved with a gap: the ring moved faster than the read." : "Saved.");
+    }); });
   };
   $("bb-clear").onclick = function () {
-    btnBusy("bb-clear", function () { return guarded("black box", async function () { await S.k2.blackboxClearCaptures(); BBV.meta = null; BBV.events = []; $("bb-plot").hidden = true; $("bb-events").textContent = ""; $("bb-json").disabled = true; renderBbList(await S.k2.blackboxCaptures()); }); });
+    btnBusy("bb-clear", function () { return guarded("black box", async function () { await S.k2.blackboxClearCaptures(); BBV.meta = null; BBV.events = []; $("bb-plot").hidden = true; $("bb-events").textContent = ""; renderBbList(await S.k2.blackboxCaptures()); }); });
   };
 
   // ---- Charger Test: read-only snapshots; all activation remains in the physical wizard -------------------------
