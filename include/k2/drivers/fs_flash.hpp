@@ -50,4 +50,10 @@ struct Bench {
 };
 Bench flash_bench(bool words);
 
+// Pre-erase at idle (Fs::pre_erase_step): keeps the next kPreEraseAhead free blocks of the volume erased, so the saves that
+// take them skip their erases. One erase per call and at most one per kPreEraseGapMs; once the target is reached, nothing
+// (no tree walk) until a write changes the volume. Main loop, on a quiet link only. True when it erased (the pass's flash time).
+inline constexpr std::uint32_t kPreEraseAhead = 32, kPreEraseGapMs = 200;
+bool pre_erase_poll(std::uint32_t now_ms);
+
 }  // namespace k2::fs

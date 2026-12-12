@@ -135,6 +135,12 @@ struct Sim {
 int main() {
     Sim s;
     s.play();
+    // The same run after the idle pre-erase (fs::pre_erase_poll's target of 32 blocks) reached its target before START.
+    Sim p;
+    while (p.fs.pre_erase_step(32) == fs::Err::Again) {}
+    p.play();
+    std::printf("pre-erased 32: journal erases=%llu (skipped %u, marks left %u) cost=%.0f ms\n",
+                (unsigned long long)p.journal_run.erases, unsigned(p.fs.erases_skipped()), unsigned(p.fs.blank_marked()), p.journal_run.ms);
     const std::size_t rows = s.steps.size();
     std::printf("rows=%zu  journal: erases=%llu progs=%llu hw=%llu cost=%.0f ms\n", rows, (unsigned long long)s.journal_run.erases,
                 (unsigned long long)s.journal_run.progs, (unsigned long long)s.journal_run.halfwords, s.journal_run.ms);
@@ -145,5 +151,7 @@ int main() {
     line("arm", s.j_arm); line("phase", s.j_phase); line("rows", s.j_rows); line("finish", s.j_finish);
     CHECK_EQ(s.journal_run.progs > 0, true);   // the journal reached the flash
     CHECK_EQ(s.j->pending(), false);           // and nothing is left for after the run
+    CHECK_EQ(p.j->pending(), false);
+    CHECK_EQ(p.journal_run.erases + p.fs.erases_skipped(), s.journal_run.erases);   // the same erases asked, most answered by marks
     return test_report("test_run_writes");
 }
