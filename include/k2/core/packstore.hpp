@@ -20,6 +20,13 @@
 // Saves refuse (Err::Floor) when the volume would keep fewer than floor free blocks after them: the room the charger-test
 // journal needs (k2::fs::kJournalFloor on the device). The caller passes the work buffer (>= kWork bytes, from its own
 // scratch lease: a store already holds one, and a nested lease traps). Main loop only.
+//
+// Stepped mode (stepped(true), the PD Spec save and the charger test's merge): a file write goes over several calls through
+// fs::Fs::flight(), one flash step a call. put() and remove() then answer Again until it is done; the caller makes the same call
+// again with the same data each main-loop pass (its work buffer is a fresh scratch lease each time, so nothing of the file is kept
+// in RAM: the write's plan is, and its image is made again from the files on flash and the data). Nothing else may write the
+// store's files while a write is planned (busy()): the caller's lock. A plan whose flight was dropped (fs::Fs::flight_abort()) is
+// planned again from the files. A move (a record that outgrew its file) settles the old copy in the same put before it answers Ok.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -43,7 +50,7 @@ inline constexpr std::uint8_t kNoSrc = 0xFF;
 inline constexpr std::uint8_t kRecovered = 0xFE;   // src of a record a rewrite kept from a damaged file
 inline constexpr std::uint32_t kJournalFloor = fs::kJournalFloor;
 
-enum class Err : std::uint8_t { Ok, NotFound, Full, Floor, TooBig, Flash };
+enum class Err : std::uint8_t { Ok, NotFound, Full, Floor, TooBig, Flash, Again };   // Again: stepped mode, call again
 const char* err_name(Err e);
 
 // What one save did on the volume (the [FS] write log line, the slowest-save readout).
@@ -103,6 +110,11 @@ public:
     Scrub scrub(std::span<std::uint8_t> work);
 
     void floor(std::uint32_t blocks) { floor_ = blocks; }
+    // Stepped mode (see the header). busy(): a write is planned or under way (two copies of a moved record may stand meanwhile).
+    void stepped(bool on) { stepped_ = on; }
+    bool busy() const { return plan_.op != 0 || !settled_; }
+    // Drops the planned write (and its file in flight): the files stay as they were.
+    void abandon();
     const char* tag() const { return tag_; }
     const char* dir() const { return dir_; }
     // Volume blocks the store's files take (one per file over fs::kInlineMax, inline files count 0).
@@ -140,17 +152,43 @@ private:
     void begin();
     void end();
 
+    // Stepped mode: the write in flight and how its image is made again from the files (and the caller's data).
+    enum Op : std::uint8_t { kNone, kPut, kDrop, kMerge };
+    struct Plan {
+        Op op = kNone;
+        std::uint8_t file = 0, other = 0;   // the file written; kMerge: the file merged into it (removed after)
+        std::uint8_t gen = 0, src = 0;      // kPut: the new record's frame
+        bool base = false;                  // kPut: the file exists (its records stay, the cut one out)
+        bool move = false;                  // kPut: the old copy is in file `src`: a settle follows
+        bool settle = false;                // kDrop: settle()'s (else remove()'s)
+        bool any = false;                   // kDrop of remove(): an earlier copy is gone already
+        std::uint16_t key = 0, off = 0, len = 0;   // the record cut from `file` (len 0: none)
+    };
+    static constexpr std::size_t kNoImage = ~std::size_t{0};
+    std::size_t image(std::span<const std::uint8_t> data, std::span<std::uint8_t> work) const;   // kNoImage: a file did not read
+    Err fly(std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
+    Err put_stepped(std::uint16_t key, std::span<const std::uint8_t> data, std::span<std::uint8_t> work);
+    Err remove_stepped(std::uint16_t key, std::span<std::uint8_t> work);
+    Err settle_stepped(std::span<std::uint8_t> work);
+    void call_begin();
+    void call_end(Err e);
+
     fs::Fs& fs_;
     const char* dir_;
     const char* tag_;
     std::uint32_t floor_;
     bool settled_ = true;
+    bool stepped_ = false;
+    bool owed_put_ = false;          // a put's move settles the old copy before the put answers Ok
+    std::uint16_t owed_key_ = 0;
+    Plan plan_{};
+    Cost acc_{};                     // stepped mode: the write so far (ms: its slowest call)
     Cost last_{};
     std::uint32_t t0_ = 0, e0_ = 0, b0_ = 0;
-    // The files the last gets found their keys in, valid while the volume's program and erase counts stand still.
+    // The files the last gets found their keys in, valid while the volume stands still (fs::Fs::version()).
     struct Memo { std::uint16_t key = 0; std::uint8_t file = kNoSrc; };
     mutable std::array<Memo, 4> memo_{};
-    mutable std::uint32_t memo_prog_ = 0, memo_erases_ = 0;
+    mutable std::uint32_t memo_ver_ = 0;
     mutable std::uint8_t memo_next_ = 0;
 };
 

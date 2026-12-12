@@ -3,8 +3,10 @@
 // Host tests for the packed record store (k2/core/packstore.hpp) on a littlefs RAM disk: round trips, packing, the journal
 // floor, a power cut at every program and erase of a save, a move, a delete and a scrub merge, and the flash cost of the
 // stores at their caps (the cost model of tests/ramdisk.hpp: 0.2 ms per programmed half-word, 35 ms per erase).
+#include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <vector>
@@ -470,6 +472,121 @@ void test_get_remembers_the_file() {
     CHECK_EQ(n, 600u);
 }
 
+// ---- stepped mode: a write over several calls, one flash step each (fs::Fs::flight) ---------------------------------------------
+
+struct Steps {
+    int calls = 0;
+    double worst = 0;        // the RAM disk cost model of the slowest call
+    double worst_data = 0;   // of the slowest call that wrote file data (flight phase Data)
+    int compactions = 0;     // calls over 50 ms: a metadata commit that compacted its pair (one erase + the pair's live data)
+    ps::Err last = ps::Err::Ok;
+};
+
+// Calls op until it stops answering Again, with the work buffer scribbled over between calls (a fresh scratch lease each pass).
+template <class Op>
+Steps drive(Vol& v, ps::Store& s, Op op) {
+    Steps r;
+    s.stepped(true);
+    for (int guard = 0; guard < 400; ++guard) {
+        v.work.fill(std::uint8_t(0xA5 + guard));
+        v.disk.reset_counters();
+        const bool data = v.f.flight_phase() == fs::Fs::Flight::Data;
+        r.last = op(s, std::span<std::uint8_t>(v.work));
+        ++r.calls;
+        r.worst = std::max(r.worst, v.disk.cost_ms());
+        if (data) r.worst_data = std::max(r.worst_data, v.disk.cost_ms());
+        else if (v.disk.cost_ms() > 50.0) { ++r.compactions; CHECK_EQ(unsigned(v.disk.erases), 1u); }
+        if (std::getenv("STEP_TRACE") && v.disk.cost_ms() > 50.0)
+            std::printf("    call %d: %.1f ms, %u erases, %u half-words, flight phase %d, result %d\n", r.calls, v.disk.cost_ms(),
+                        unsigned(v.disk.erases), unsigned(v.disk.halfwords), int(v.f.flight_phase()), int(r.last));
+        if (r.last != ps::Err::Again) break;
+    }
+    s.stepped(false);
+    return r;
+}
+
+void test_stepped_matches_sync() {
+    Vol a, b;   // a: stepped, b: the same operations whole
+    ps::Store sa(a.f, "/db", "db"), sb(b.f, "/db", "db");
+    double worst = 0, worst_data = 0;
+    int most = 0, calls = 0, compactions = 0;
+    const auto both = [&](const char* what, auto op) {
+        const Steps r = drive(a, sa, op);
+        const ps::Err e = op(sb, std::span<std::uint8_t>(b.work));
+        CHECK_EQ(int(r.last), int(e));
+        CHECK_EQ(dump(sa, a.work) == dump(sb, b.work), true);
+        CHECK_EQ(sa.busy(), false);
+        CHECK_EQ(a.f.in_flight(), false);
+        worst = std::max(worst, r.worst);
+        worst_data = std::max(worst_data, r.worst_data);
+        most = std::max(most, r.calls);
+        calls += r.calls;
+        compactions += r.compactions;
+        (void)what;
+    };
+    for (std::uint16_t k = 1; k <= 30; ++k)
+        both("fill", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put(k, rec(k, 0, 98), w); });
+    both("replace", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(3, rec(3, 1, 98), w); });
+    both("move", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(2, rec(2, 1, 600), w); });
+    both("move back", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(2, rec(2, 2, 1100), w); });
+    both("remove", [](ps::Store& s, std::span<std::uint8_t> w) { return s.remove(4, w); });
+    both("remove none", [](ps::Store& s, std::span<std::uint8_t> w) { return s.remove(4, w); });
+    both("insert", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(77, rec(77, 0, 1000), w); });
+    for (std::uint16_t k = 1; k <= 30; ++k)
+        both("empty", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.remove(k, w); });
+    for (std::uint16_t k = 1; k <= ps::kMaxFiles; ++k)
+        both("one a file", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put(std::uint16_t(100 + k), rec(k, 0, 1000), w); });
+    for (std::uint16_t k = 1; k <= ps::kMaxFiles; ++k)
+        both("shrink", [k](ps::Store& s, std::span<std::uint8_t> w) { return s.put(std::uint16_t(100 + k), rec(k, 1, 400), w); });
+    both("merge on full", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(500, rec(500, 0, 1000), w); });
+    std::printf("  stepped saves: worst data call %.1f ms, worst call %.1f ms (a metadata compaction: %d of %d calls), most calls a save %d\n",
+                worst_data, worst, compactions, calls, most);
+    CHECK_EQ(worst_data <= 40.0, true);   // one erase (35 ms) or one 256 B window (25.6 ms)
+}
+
+// The plan's flight dropped from outside (another fs call that drops it): planned again from the files, the same end state. A
+// dropped plan (the caller gave up) leaves the files as they were.
+void test_stepped_dropped_flight() {
+    Vol v;
+    ps::Store s(v.f, "/db", "db");
+    fill(s, v.work);
+    const auto before = dump(s, v.work);
+    s.stepped(true);
+    for (int i = 0; i < 4; ++i) CHECK_EQ(int(s.put(2, rec(2, 1, 600), v.work)), int(ps::Err::Again));
+    s.abandon();
+    CHECK_EQ(s.busy(), false);
+    CHECK_EQ(v.f.in_flight(), false);
+    CHECK_EQ(dump(s, v.work) == before, true);
+    for (int i = 0; i < 4; ++i) CHECK_EQ(int(s.put(2, rec(2, 1, 600), v.work)), int(ps::Err::Again));
+    v.f.flight_abort();
+    const Steps r = drive(v, s, [](ps::Store& st, std::span<std::uint8_t> w) { return st.put(2, rec(2, 1, 600), w); });
+    CHECK_EQ(int(r.last), int(ps::Err::Ok));
+    auto want = before;
+    want[2] = rec(2, 1, 600);
+    unsigned dups = 0;
+    CHECK_EQ(dump(s, v.work, &dups) == want, true);
+    CHECK_EQ(dups, 0u);
+}
+
+void test_stepped_power_cuts() {
+    const auto stepped = [](auto op) {
+        return [op](ps::Store& s, std::span<std::uint8_t> w) {
+            s.stepped(true);
+            for (int i = 0; i < 400 && op(s, w) == ps::Err::Again; ++i) {}
+            s.stepped(false);
+        };
+    };
+    cut_sweep("stepped insert", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(77, rec(77, 1, 98), w); }), 77,
+              rec(77, 1, 98), false);
+    cut_sweep("stepped replace", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(3, rec(3, 1, 98), w); }), 3,
+              rec(3, 1, 98), false);
+    cut_sweep("stepped move", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(2, rec(2, 1, 600), w); }), 2,
+              rec(2, 1, 600), false);
+    cut_sweep("stepped remove", fill, stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.remove(4, w); }), 4, {}, true);
+    cut_sweep("stepped merge on full", fragmented,
+              stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(500, rec(500, 0, 1000), w); }), 500, rec(500, 0, 1000), false);
+}
+
 int main() {
     test_one_block_holds_a_block_sized_file();
     test_round_trip_replace_remove();
@@ -486,5 +603,8 @@ int main() {
     test_scrub_repairs_without_merge();
     test_cost_model();
     test_get_remembers_the_file();
+    test_stepped_matches_sync();
+    test_stepped_dropped_flight();
+    test_stepped_power_cuts();
     return test_report("test_packstore");
 }

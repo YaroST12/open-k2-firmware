@@ -145,6 +145,8 @@ public:
     // Erases and programmed bytes through this volume since boot (wrapping): a save's cost is the difference.
     std::uint32_t erase_count() const { return erases_; }
     std::uint32_t prog_bytes() const { return prog_bytes_; }
+    // Counts the calls that may change what the files read (a file in flight only once it is done): equal = nothing changed.
+    std::uint32_t version() const { return version_; }
 
     lfs_t& raw() { return lfs_; }
 
@@ -152,7 +154,7 @@ private:
     using Visit = bool (*)(void*, const Info&);
     Err list_raw(const char* dir, Visit v, void* ctx);
     Err open(lfs_file_t& f, const char* path, int flags);
-    void changed() { used_known_ = false; }      // every mutating call: the cached used_blocks() figure is stale
+    void changed() { used_known_ = false; ++version_; }   // every mutating call: the cached used_blocks() figure is stale
     static int io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_size_t n);
     static int io_prog(const lfs_config* c, lfs_block_t b, lfs_off_t o, const void* buf, lfs_size_t n);
     static int io_erase(const lfs_config* c, lfs_block_t b);
@@ -165,6 +167,7 @@ private:
     std::uint32_t used_ K2_BSS_INIT(0);
     std::uint32_t erases_ K2_BSS_INIT(0);
     std::uint32_t prog_bytes_ K2_BSS_INIT(0);
+    std::uint32_t version_ K2_BSS_INIT(0);
     lfs_t lfs_ K2_BSS_ZERO;
     lfs_config cfg_ K2_BSS_ZERO;
     lfs_file_config fcfg_ K2_BSS_ZERO;

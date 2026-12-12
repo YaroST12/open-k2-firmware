@@ -433,7 +433,7 @@ Err Fs::flight(const char* path, std::size_t total, Fill fill, void* ctx) {
     }
     const std::size_t tl = std::strlen(tmp);
     const std::uint32_t ph = fnv(kFnv, path, tl - 4);
-    changed();
+    used_known_ = false;   // its blocks; what the files read changes only at its close (or rename)
     if (fl_phase_ == Flight::Idle) {
         if (tl >= sizeof fl_tmp_) return Err::Invalid;
         fl_cfg_.buffer = fl_cache_;
@@ -487,6 +487,7 @@ Err Fs::flight(const char* path, std::size_t total, Fill fill, void* ctx) {
     }
     if (fl_phase_ == Flight::Close) {   // the last window and the file's commit (a small file's data rides in it)
         fl_phase_ = fl_rename_ ? Flight::Rename : Flight::Idle;
+        changed();
         const int r = lfs_file_close(&lfs_, &fl_file_);
         if (r >= 0) return fl_rename_ ? Err::Again : Err::Ok;
         fl_phase_ = Flight::Idle;
@@ -494,6 +495,7 @@ Err Fs::flight(const char* path, std::size_t total, Fill fill, void* ctx) {
         return map(r);
     }
     fl_phase_ = Flight::Idle;   // the rename's commit (it copies a small file's data once more)
+    changed();
     const int r = lfs_rename(&lfs_, tmp, path);
     if (r < 0) lfs_remove(&lfs_, tmp);
     return map(r);
