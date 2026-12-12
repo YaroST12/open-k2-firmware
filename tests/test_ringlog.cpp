@@ -57,7 +57,7 @@ bool add(ringlog::Ring& r, unsigned salt, unsigned len, bool reserve = false) {
 void test_append_and_rescan() {
     RamFlash f;
     {
-        ringlog::Ring r(f, kBase, 4, kKind);
+        ringlog::RingN<4> r(f, kBase, kKind);
         r.scan();
         CHECK_EQ(r.blank(), 4u);
         CHECK_EQ(add(r, 1, 100), 1);
@@ -66,7 +66,7 @@ void test_append_and_rescan() {
         CHECK_EQ(r.blank(), 3u);
         CHECK_EQ(r.live(), 1u);
     }
-    ringlog::Ring r(f, kBase, 4, kKind);
+    ringlog::RingN<4> r(f, kBase, kKind);
     r.scan();
     const Seen s = read_all(r);
     CHECK_EQ(s.salts.size(), 3u);
@@ -80,7 +80,7 @@ void test_append_and_rescan() {
 
 void test_records_fill_sectors_in_order() {
     RamFlash f;
-    ringlog::Ring r(f, kBase, 4, kKind);
+    ringlog::RingN<4> r(f, kBase, kKind);
     r.scan();
     const unsigned per = ringlog::per_sector(480);
     CHECK_EQ(per, 4u);
@@ -91,7 +91,7 @@ void test_records_fill_sectors_in_order() {
     const auto e0 = f.erases;
     CHECK_EQ(add(r, 99, 480), 0);  // full: refused, nothing erased
     CHECK_EQ(f.erases, e0);
-    ringlog::Ring q(f, kBase, 4, kKind);
+    ringlog::RingN<4> q(f, kBase, kKind);
     q.scan();
     const Seen s = read_all(q);
     CHECK_EQ(s.salts.size(), n);
@@ -101,7 +101,7 @@ void test_records_fill_sectors_in_order() {
 
 void test_reserve_is_kept_for_the_caller() {
     RamFlash f;
-    ringlog::Ring r(f, kBase, 3, kKind, 1);
+    ringlog::RingN<3> r(f, kBase, kKind, 1);
     r.scan();
     unsigned n = 0;
     while (add(r, n + 1, 1000)) ++n;
@@ -113,7 +113,7 @@ void test_reserve_is_kept_for_the_caller() {
 
 void test_wrap_erases_the_oldest_sector() {
     RamFlash f;
-    ringlog::Ring r(f, kBase, 3, kKind);
+    ringlog::RingN<3> r(f, kBase, kKind);
     r.scan();
     unsigned salt = 1;
     for (int round = 0; round < 7; ++round) {
@@ -123,7 +123,7 @@ void test_wrap_erases_the_oldest_sector() {
         CHECK_EQ(r.erase(t), 1);
         CHECK_EQ(r.blank(), 1u);
     }
-    ringlog::Ring q(f, kBase, 3, kKind);
+    ringlog::RingN<3> q(f, kBase, kKind);
     q.scan();
     const Seen s = read_all(q);
     CHECK_EQ(s.salts.size(), 2u * ringlog::per_sector(900));   // two full sectors survive, the newest
@@ -135,17 +135,17 @@ void test_wrap_erases_the_oldest_sector() {
 // A record torn by a power cut is skipped by its length; the records around it are intact and the ring goes on.
 void test_torn_record_is_skipped() {
     RamFlash f;
-    ringlog::Ring r(f, kBase, 2, kKind);
+    ringlog::RingN<2> r(f, kBase, kKind);
     r.scan();
     CHECK_EQ(add(r, 1, 300), 1);
     f.cut_after(1);                  // header written, the payload torn half way
     CHECK_EQ(add(r, 2, 300), 0);
     f.revive();
-    ringlog::Ring q(f, kBase, 2, kKind);
+    ringlog::RingN<2> q(f, kBase, kKind);
     q.scan();
     CHECK_EQ(read_all(q).salts.size(), 1u);
     CHECK_EQ(add(q, 3, 300), 1);
-    ringlog::Ring z(f, kBase, 2, kKind);
+    ringlog::RingN<2> z(f, kBase, kKind);
     z.scan();
     const Seen s = read_all(z);
     CHECK_EQ(s.salts.size(), 2u);
@@ -156,14 +156,14 @@ void test_torn_record_is_skipped() {
 // A sector whose header was torn (or that holds anything not ours) is Dirty: never appended to, erased by maintenance.
 void test_dirty_sectors() {
     RamFlash f;
-    ringlog::Ring r(f, kBase, 3, kKind);
+    ringlog::RingN<3> r(f, kBase, kKind);
     r.scan();
     f.cut_after(0);                  // the very first program (the sector header) is torn
     CHECK_EQ(add(r, 1, 100), 0);
     f.revive();
     std::uint8_t junk[4] = {1, 2, 3, 4};
     f.program(kBase + 2 * flash::kSectorSize + 100, junk);   // a stray write in another sector
-    ringlog::Ring q(f, kBase, 3, kKind);
+    ringlog::RingN<3> q(f, kBase, kKind);
     q.scan();
     CHECK_EQ(q.dirty(), 2u);
     CHECK_EQ(q.blank(), 1u);
@@ -173,7 +173,7 @@ void test_dirty_sectors() {
     CHECK_EQ(q.erase(d), 1);
     CHECK_EQ(q.dirty(), 1u);
     // another kind's sector is not ours either
-    ringlog::Ring other(f, kBase, 3, 'X');
+    ringlog::RingN<3> other(f, kBase, 'X');
     other.scan();
     CHECK_EQ(other.live(), 0u);
     CHECK_EQ(other.dirty(), 2u);
@@ -184,7 +184,7 @@ void test_skip_mask() {
     RamFlash f;
     std::uint8_t junk[4] = {1, 2, 3, 4};
     f.program(kBase + 100, junk);
-    ringlog::Ring r(f, kBase, 3, kKind);
+    ringlog::RingN<3> r(f, kBase, kKind);
     r.scan(0b001);
     CHECK_EQ(r.dirty(), 0u);
     CHECK_EQ(r.blank(), 2u);
@@ -196,12 +196,12 @@ void test_skip_mask() {
 // record goes to the next one.
 void test_non_blank_tail_closes_the_sector() {
     RamFlash f;
-    ringlog::Ring r(f, kBase, 2, kKind);
+    ringlog::RingN<2> r(f, kBase, kKind);
     r.scan();
     CHECK_EQ(add(r, 1, 100), 1);
     std::uint8_t junk[2] = {0, 0};
     f.program(kBase + 1500, junk);
-    ringlog::Ring q(f, kBase, 2, kKind);
+    ringlog::RingN<2> q(f, kBase, kKind);
     q.scan();
     CHECK_EQ(add(q, 2, 1600), 1);
     CHECK_EQ(q.blank(), 0u);
@@ -214,7 +214,7 @@ void test_non_blank_tail_closes_the_sector() {
 // gap-free run of the records written (the newest maybe lost, never a torn one), and takes appends again.
 void test_power_cut_sweep() {
     auto run = [](RamFlash& f, int& done) {
-        ringlog::Ring r(f, kBase, 3, kKind);
+        ringlog::RingN<3> r(f, kBase, kKind);
         r.scan();
         for (unsigned salt = 1; salt <= 30; ++salt) {
             if (r.blank() == 0) {
@@ -236,7 +236,7 @@ void test_power_cut_sweep() {
         int done = 0;
         run(f, done);
         f.revive();
-        ringlog::Ring r(f, kBase, 3, kKind);
+        ringlog::RingN<3> r(f, kBase, kKind);
         r.scan();
         const Seen s = read_all(r);
         bool ok = !s.bad;

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The file system on the real flash: littlefs over 0x080CB000..0x080F7800 (89 blocks of 2 KB, k2/drivers/flash.hpp);
-// the top 16 sectors (0x080F7800..0x080FF800) are the debug ring (k2/core/ringlog.hpp, bb_ring()).
+// above it the debug ring (12 sectors from 0x080F7800, k2/core/ringlog.hpp, bb_ring()) and the journal's stage ring (4 sectors
+// from 0x080FD800, stage_ring(), k2/chargertest/journal_stage.hpp).
 // init() mounts it at boot; a mount failure formats it, logs the event and carries on.
 #pragma once
 #include "k2/core/fs.hpp"
@@ -18,6 +19,7 @@ Err init(bool& formatted);      // mount, else format and mount
 bool formatted_at_boot();       // init() had to format
 
 ringlog::Ring& bb_ring();
+ringlog::Ring& stage_ring();
 bool rings_ready();
 
 void open_stores();

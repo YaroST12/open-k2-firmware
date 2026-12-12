@@ -16,12 +16,12 @@ using Rec = Recorder<1920, 64>;
 
 struct Vol {
     k2test::RamFlash flash;
-    std::unique_ptr<ringlog::Ring> ring;
+    std::unique_ptr<ringlog::RingN<flash::kBbRingSectors>> ring;
     std::unique_ptr<Store> s;
     Vol() { reboot(); }
     void reboot() {
         s.reset();
-        ring = std::make_unique<ringlog::Ring>(flash, flash::kBbRingBase, flash::kBbRingSectors, flash::kBbRingKind);
+        ring = std::make_unique<ringlog::RingN<flash::kBbRingSectors>>(flash, flash::kBbRingBase, flash::kBbRingKind);
         ring->scan();
         s = std::make_unique<Store>(*ring);
     }

@@ -87,13 +87,15 @@ FlashDevice g_dev;
 Fs g_fs(g_dev, kFlashBlocks);
 bool g_formatted = false;
 FlashIo g_io;
-ringlog::Ring g_bb(g_io, flash::kBbRingBase, flash::kBbRingSectors, bbstore::kRingKind);
+ringlog::RingN<flash::kBbRingSectors> g_bb(g_io, flash::kBbRingBase, bbstore::kRingKind);
+ringlog::RingN<flash::kStageSectors> g_stage(g_io, flash::kStageBase, flash::kStageKind);
 bool g_rings = false;
 Storage g_storage;
 
 void init_rings() {
     if (g_rings || !g_fs.ready()) return;
     g_bb.scan();
+    g_stage.scan();
     g_rings = true;
     g_storage = {Rings::On, 0};
     K2LOG("[RING] debug ring: live=%u blank=%u dirty=%u", g_bb.live(), g_bb.blank(), g_bb.dirty());
@@ -104,6 +106,7 @@ void init_rings() {
 Fs& instance() { return g_fs; }
 bool formatted_at_boot() { return g_formatted; }
 ringlog::Ring& bb_ring() { return g_bb; }
+ringlog::Ring& stage_ring() { return g_stage; }
 bool rings_ready() { return g_rings; }
 
 Err init(bool& formatted) {
