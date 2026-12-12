@@ -46,7 +46,7 @@ void fixture() {
 }
 
 void run(Ui &ui, uint32_t ms) {
-    for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); ui.store_poll(g_now); }   // the main loop's flash step after the tick
+    for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); ui.store_poll(g_now, true); }   // the main loop's flash step after the tick
 }
 Ui &boot(std::unique_ptr<Ui> &h) {
     h = std::make_unique<Ui>();
@@ -391,17 +391,72 @@ void test_the_save_is_one_write_a_pass() {
     const report_card::Identity id = live_card_identity();
     report_card::Card c;
     CHECK_EQ(report_card::hw::find(id.fp, c), false);
-    CHECK_EQ(ui.store_poll(g_now), true);   // pass 1: the card
+    CHECK_EQ(ui.store_poll(g_now, false), false);   // a pass the link was busy or another writer took: nothing
+    CHECK_EQ(report_card::hw::find(id.fp, c), false);
+    CHECK_EQ(ui.store_poll(g_now, true), true);   // pass 1: the card
     CHECK_EQ(report_card::hw::find(id.fp, c), true);
     CHECK_EQ(report_card::hw::has_spec(c.card_no), false);
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Pending));
-    CHECK_EQ(ui.store_poll(g_now), true);   // pass 2: the section
+    CHECK_EQ(ui.store_poll(g_now, true), true);   // pass 2: the section
     CHECK_EQ(report_card::hw::has_spec(c.card_no), true);
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::RunPending));
-    CHECK_EQ(ui.store_poll(g_now), true);   // pass 3: the run file (not kept: the card has no charger test)
+    CHECK_EQ(ui.store_poll(g_now, true), true);   // pass 3: the run file (not kept: the card has no charger test)
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Summary));
     CHECK_EQ(s.card_no(), c.card_no);
-    CHECK_EQ(ui.store_poll(g_now), false);  // nothing owed
+    CHECK_EQ(ui.store_poll(g_now, true), false);  // nothing owed
+}
+
+// The give-up clock runs on passes that may not write (a busy link, another writer's pass): a save that never gets one ends Failed, or
+// Partial once its section is in.
+void test_the_save_gives_up_on_a_busy_link() {
+    fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    const auto done = [&] {
+        CHECK_EQ(int(s.start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 400000 && (s.running() || i < 400); i++) { g_now += 5; ui.tick(g_now); }
+        CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
+    };
+    const auto busy = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 20) { g_now += 20; ui.tick(g_now); ui.store_poll(g_now, false); } };
+    done();
+    busy(kSaveGiveUpMs - 1000);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Pending));
+    busy(2000);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Failed));
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::find(live_card_identity().fp, c), false);
+    done();
+    CHECK_EQ(ui.store_poll(g_now, true), true);   // the card
+    CHECK_EQ(ui.store_poll(g_now, true), true);   // the section
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::RunPending));
+    busy(kSaveGiveUpMs + 1000);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Partial));
+}
+
+// A new card made at the card cap owes the cap even when its section never follows (the charger test took the result first).
+void test_a_new_card_at_the_cap_is_trimmed_without_its_section() {
+    fixture();
+    stub_cards_reset();
+    for (unsigned i = 1; i <= report_card::kMaxCards; ++i) {
+        report_card::Card c;
+        c.id.fp = 0x5000 + i; c.fw = 0xABCD; c.uptime_s = i;
+        c.group[0] = {report_card::GV::Pass, 9000, 0, 0};
+        CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    }
+    std::array<report_card::Card, report_card::kMaxCards + 2> buf;
+    CHECK_EQ(report_card::hw::list(buf), std::size_t(report_card::kMaxCards));
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    CHECK_EQ(int(s.start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 400000 && (s.running() || i < 400); i++) { g_now += 5; ui.tick(g_now); }
+    CHECK_EQ(ui.store_poll(g_now, true), true);   // the new card: one over the cap
+    CHECK_EQ(report_card::hw::list(buf), std::size_t(report_card::kMaxCards + 1));
+    s.yield_record();
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Failed));
+    CHECK_EQ(ui.store_poll(g_now, true), true);   // the cap
+    CHECK_EQ(report_card::hw::list(buf), std::size_t(report_card::kMaxCards));
+    CHECK_EQ(ui.store_poll(g_now, true), false);
 }
 
 void test_the_full_run_goes_in_a_run_file() {
@@ -1591,6 +1646,8 @@ int main() {
     test_the_result_goes_on_the_card();
     test_the_full_run_goes_in_a_run_file();
     test_the_save_is_one_write_a_pass();
+    test_the_save_gives_up_on_a_busy_link();
+    test_a_new_card_at_the_cap_is_trimmed_without_its_section();
     test_the_card_is_the_chargers_and_named();
     test_start_alone();
     test_a_changed_list_stops_with_the_record();

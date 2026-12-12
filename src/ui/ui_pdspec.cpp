@@ -1029,6 +1029,7 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
         if (e != report_card::Err::Ok) { save_ = Save::Failed; return wrote; }
         card_no_ = seed.card_no;
         card_in_ = true;
+        trim_owed_ = trim_owed_ || wrote;   // a new card may owe the card cap even when its section never follows
         if (wrote) return true;   // a new card: the section in the next pass, one flash write a pass
     }
     std::array<std::uint8_t, provenance::kBytes> prov;
@@ -1037,7 +1038,7 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
     if (e == report_card::Err::Busy) return false;   // not now: retried
     if (e == report_card::Err::Flash) return true;
     save_ = e == report_card::Err::Ok ? Save::RunPending : Save::Failed;   // the run file goes in a later pass: one flash stall per pass
-    trim_owed_ = e == report_card::Err::Ok;
+    trim_owed_ = trim_owed_ || e == report_card::Err::Ok;
     return true;
 }
 
@@ -1064,8 +1065,19 @@ bool PdSpecSession::try_save_run(std::uint32_t now_ms) {
     return true;
 }
 
-bool PdSpecSession::save_poll(std::uint32_t now_ms) {
+bool PdSpecSession::save_poll(std::uint32_t now_ms, bool may_write) {
     if (running()) return false;
+    if (!may_write) {   // no write this pass; the give-up clock and a result gone still end the save
+        if (save_ != Save::Pending && save_ != Save::RunPending) return false;
+        const bool run = save_ == Save::RunPending;
+        if (!engine_) save_ = run ? Save::Partial : Save::None;
+        else if (save_expired(save_t_, now_ms)) {
+            if (run) K2LOG("[PDSPEC] run file save gave up\n");
+            else K2LOG("[PDSPEC] card save gave up\n");
+            save_ = run ? Save::Partial : Save::Failed;
+        }
+        return false;
+    }
     if (save_ == Save::Pending) return try_save(now_ms);
     if (trim_owed_) {   // the caps the save owes, before the run file (it may need their room)
         const report_card::Err e = report_card::hw::trim_step(card_no_);

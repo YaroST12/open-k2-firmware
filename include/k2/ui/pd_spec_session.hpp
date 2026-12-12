@@ -92,7 +92,8 @@ public:
     [[gnu::noinline]] void poll(std::uint32_t now_ms);
     // The finished run's save, one flash write a call at most (the card, the section, the caps it owes, the run file): the main loop's
     // flash step calls it on a quiet pass no other writer took. True when it touched the flash (the later writers wait a pass).
-    [[gnu::noinline]] bool save_poll(std::uint32_t now_ms);
+    // may_write false: no write this pass (the link is not quiet, another writer took the pass); the give-up clock still runs.
+    [[gnu::noinline]] bool save_poll(std::uint32_t now_ms, bool may_write);
 
     bool running() const { return engine_ && engine_->running(); }
     bool active() const { return running() || waiting_ || warn_hold_; }
