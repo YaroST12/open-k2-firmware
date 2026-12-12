@@ -67,7 +67,11 @@ const Slowest& slowest();
 // line; host tests leave both null or set their own).
 using Clock = std::uint32_t (*)();
 using Saved = void (*)(const char* tag, const Cost& c);
-void set_hooks(Clock c, Saved s);
+// Told at each timed call's edges (the device's cycle split of a save): Begin, then Step (a stepped call answered Again) or
+// Done (the write is over, before Saved, which only an Ok write with bytes gets).
+enum class Edge : std::uint8_t { Begin, Step, Done };
+using Call = void (*)(Edge e);
+void set_hooks(Clock c, Saved s, Call call = nullptr);
 
 struct Stats {
     unsigned records = 0, files = 0, bad = 0;   // bad: bad CRCs, skipped runs, breaks, records marked kRecovered

@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "k2/core/fs.hpp"
@@ -617,7 +618,27 @@ void test_failed_settle_settles_later() {
     CHECK_COND(false);   // no cut left two copies
 }
 
+// The call hook brackets every timed call: Begin, then Step while a stepped write answers Again, Done before Saved.
+std::string g_edges;
+void test_call_edges() {
+    ps::set_hooks(nullptr, [](const char*, const ps::Cost&) { g_edges += 'S'; },
+                  [](ps::Edge e) { g_edges += e == ps::Edge::Begin ? 'b' : e == ps::Edge::Step ? 's' : 'd'; });
+    Vol v;
+    ps::Store s(v.f, "/db", "db");
+    CHECK_EQ(int(s.put(1, rec(1, 0, 40), v.work)), int(ps::Err::Ok));
+    CHECK_EQ(g_edges == "bdS", true);
+    g_edges.clear();
+    const Steps r = drive(v, s, [](ps::Store& st, std::span<std::uint8_t> w) { return st.put(1, rec(1, 1, 600), w); });
+    CHECK_EQ(int(r.last), int(ps::Err::Ok));
+    std::string want;
+    for (int i = 1; i < r.calls; ++i) want += "bs";
+    CHECK_EQ(g_edges == want + "bdS", true);
+    CHECK_EQ(r.calls > 1, true);
+    ps::set_hooks(nullptr, nullptr);
+}
+
 int main() {
+    test_call_edges();
     test_failed_settle_settles_later();
     test_one_block_holds_a_block_sized_file();
     test_round_trip_replace_remove();

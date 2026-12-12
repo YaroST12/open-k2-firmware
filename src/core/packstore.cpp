@@ -15,6 +15,7 @@ namespace {
 
 Clock g_clock = nullptr;
 Saved g_saved = nullptr;
+Call g_call = nullptr;
 Slowest g_slowest;
 
 std::uint32_t now() { return g_clock ? g_clock() : 0; }
@@ -130,9 +131,10 @@ const char* err_name(Err e) {
 }
 
 const Slowest& slowest() { return g_slowest; }
-void set_hooks(Clock c, Saved s) {
+void set_hooks(Clock c, Saved s, Call call) {
     g_clock = c;
     g_saved = s;
+    g_call = call;
 }
 
 std::size_t frame(std::span<std::uint8_t> out, std::uint16_t key, std::uint8_t gen, std::uint8_t src, std::span<const std::uint8_t> data) {
@@ -364,6 +366,7 @@ void Store::abandon() {
 }
 
 void Store::call_begin() {
+    if (g_call) g_call(Edge::Begin);
     t0_ = now();
     e0_ = fs_.erase_count();
     b0_ = fs_.prog_bytes();
@@ -375,6 +378,7 @@ void Store::call_end(Err e) {
     acc_.erases += fs_.erase_count() - e0_;
     acc_.bytes += fs_.prog_bytes() - b0_;
     if (ms > acc_.ms) acc_.ms = ms;
+    if (g_call) g_call(e == Err::Again ? Edge::Step : Edge::Done);
     if (e == Err::Again) return;
     if (e == Err::Ok && acc_.bytes != 0) {
         last_ = acc_;

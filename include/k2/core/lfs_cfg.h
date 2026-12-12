@@ -22,6 +22,8 @@
 extern "C" {
 #endif
 extern uint32_t k2_lfs_crc_cyc, k2_lfs_crc_bytes;
+/* The tree walks behind fs::Fs::used_blocks (src/core/fs.cpp): how many, and on the K2 their core cycles (reads and CRC included). */
+extern uint32_t k2_lfs_walk_cyc, k2_lfs_walks;
 #ifdef __cplusplus
 }
 #endif

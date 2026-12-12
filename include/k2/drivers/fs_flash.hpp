@@ -56,8 +56,9 @@ Bench flash_bench(bool words);
 inline constexpr std::uint32_t kPreEraseAhead = 32, kPreEraseGapMs = 200;
 
 // Running totals since boot (wrapping; a cost is the difference of two readings): core cycles and bytes of the volume's reads
-// (the memory-mapped copy out of bank 2) and of littlefs's CRC over them (k2/core/lfs_cfg.h).
-struct IoCount { std::uint32_t read_cyc = 0, read_bytes = 0, crc_cyc = 0, crc_bytes = 0; };
+// (the memory-mapped copy out of bank 2) and of littlefs's CRC over them (k2/core/lfs_cfg.h); the used-blocks tree walks (their
+// reads and CRC counted in both).
+struct IoCount { std::uint32_t read_cyc = 0, read_bytes = 0, crc_cyc = 0, crc_bytes = 0, walk_cyc = 0, walks = 0; };
 IoCount io_count();
 bool pre_erase_poll(std::uint32_t now_ms);
 
