@@ -1736,9 +1736,19 @@ test("black box capture list skips empty slots", () => {
   const p = u8(0x10, 0x27, 0, 0,  2, 0x20, 0x01, 0xE8, 0x03, 0, 0,  0, 0, 0, 0, 0, 0, 0,  4, 0x00, 0x02, 0x05, 0, 0, 0);
   const r = P.decodeBbCaps(p);
   assert.equal(r.now_ms, 10000);
-  assert.deepEqual(r.captures, [{ slot: 0, trigger: "hard reset", bytes: 288, age_ms: 1000 },
-                                { slot: 2, trigger: "detach", bytes: 512, age_ms: 5 }]);
+  assert.deepEqual(r.captures, [{ slot: 0, trigger: "hard reset", bytes: 288, age_ms: 1000, previous_boot: false },
+                                { slot: 2, trigger: "detach", bytes: 512, age_ms: 5, previous_boot: false }]);
+  assert.equal(r.noinit, null);   // older firmware: no flags, no boot readout
   assert.throws(() => P.decodeBbCaps(u8(1, 2, 3)), /too short/);
+});
+
+test("black box capture list: previous-boot flags and the boot's noinit readout", () => {
+  const p = u8(0x10, 0x27, 0, 0,  7, 0x00, 0x06, 0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0,  1, 0x10, 0x00, 0x05, 0, 0, 0,
+               1, 0, 0,  5, 1, 0x00, 0x06);
+  const r = P.decodeBbCaps(p);
+  assert.deepEqual(r.captures, [{ slot: 0, trigger: "reboot", bytes: 1536, age_ms: 0, previous_boot: true },
+                                { slot: 2, trigger: "contract", bytes: 16, age_ms: 5, previous_boot: false }]);
+  assert.deepEqual(r.noinit, { result: "kept", kept: 1, tail_bytes: 1536 });
 });
 
 test("black box capture read header", () => {
