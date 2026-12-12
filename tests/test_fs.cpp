@@ -30,6 +30,73 @@ std::string slurp(fs::Fs& f, const char* path, fs::Err* e = nullptr) {
     return r == fs::Err::Ok ? std::string(reinterpret_cast<char*>(buf.data()), n) : std::string();
 }
 
+// A bad spot mid-file: littlefs moves the file's block, copying what was written so far: the start from the flash, the rest
+// from the file's cache (programmed, not flushed yet). A mapped volume must still take those bytes from the cache.
+void test_relocation_copies_the_unflushed_bytes() {
+    for (int mapped = 0; mapped < 2; ++mapped) {
+        RamDisk d(kBlocks);
+        d.map_on(mapped != 0);
+        fs::Fs f(d, kBlocks);
+        bool formatted = false;
+        CHECK_EQ(f.mount_or_format(formatted) == fs::Err::Ok, 1);
+        lfs_file_t file{};
+        std::array<std::uint8_t, fs::kCache> cache{};
+        const lfs_file_config cfg{.buffer = cache.data(), .attrs = nullptr, .attr_count = 0};
+        CHECK_EQ(lfs_file_opencfg(&f.raw(), &file, "/big", LFS_O_WRONLY | LFS_O_CREAT, &cfg), 0);
+        std::string data(600, 0);
+        for (std::size_t i = 0; i < data.size(); ++i) data[i] = char(i * 13 + 1);
+        // 200 + 200 bytes: the first 256 are flushed, 144 wait in the cache; the third write fills it and that flush fails
+        CHECK_EQ(lfs_file_write(&f.raw(), &file, data.data(), 200), 200);
+        CHECK_EQ(lfs_file_write(&f.raw(), &file, data.data() + 200, 200), 200);
+        d.corrupt_prog = 0;
+        CHECK_EQ(lfs_file_write(&f.raw(), &file, data.data() + 400, 200), 200);
+        CHECK_EQ(d.corrupt_prog, -1);   // the bad spot was hit
+        CHECK_EQ(lfs_file_close(&f.raw(), &file), 0);
+        fs::Err e{};
+        CHECK_EQ(slurp(f, "/big", &e) == data, 1);
+        CHECK_EQ(e == fs::Err::Ok, 1);
+    }
+}
+
+// The same work on a mapped and an unmapped disk: the same flash image, operations and CRC'd bytes, the same answers.
+void test_mapped_and_unmapped_agree() {
+    struct Out { std::vector<std::uint8_t> img; std::uint64_t progs, erases, halfwords; std::uint32_t crc, used; std::string reads; };
+    auto run = [](bool mapped) {
+        RamDisk d(kBlocks);
+        d.map_on(mapped);
+        fs::Fs f(d, kBlocks);
+        const std::uint32_t crc0 = k2_lfs_crc_bytes;
+        bool formatted = false;
+        CHECK_EQ(f.mount_or_format(formatted) == fs::Err::Ok, 1);
+        CHECK_EQ(f.mkdir("/d") == fs::Err::Ok, 1);
+        std::string reads;
+        for (int i = 0; i < 40; ++i) {
+            const std::string p = "/d/f" + std::to_string(i % 13);
+            const std::string body(std::size_t(i * 97 % 3000 + 1), char('a' + i % 26));
+            CHECK_EQ(f.write_file(p.c_str(), sv(body)) == fs::Err::Ok, 1);
+            CHECK_EQ(f.append_file("/log", sv(std::to_string(i))) == fs::Err::Ok, 1);
+            if (i % 7 == 3) CHECK_EQ(f.remove(("/d/f" + std::to_string(i % 5)).c_str()) != fs::Err::Io, 1);
+            if (i % 9 == 4) CHECK_EQ(f.rename(p.c_str(), "/d/moved") == fs::Err::Ok, 1);
+            reads += slurp(f, p.c_str()) + "|" + slurp(f, "/log") + "|";
+        }
+        while (f.pre_erase_step(8) == fs::Err::Again) {}
+        CHECK_EQ(f.write_file("/after", sv(std::string(2500, 'z'))) == fs::Err::Ok, 1);
+        const std::uint32_t used = f.used_blocks();
+        f.unmount();
+        CHECK_EQ(f.mount() == fs::Err::Ok, 1);
+        reads += slurp(f, "/after") + slurp(f, "/d/moved");
+        return Out{d.image(), d.progs, d.erases, d.halfwords, k2_lfs_crc_bytes - crc0, used, reads};
+    };
+    const Out m = run(true), u = run(false);
+    CHECK_EQ(m.img == u.img, 1);
+    CHECK_EQ(m.progs, u.progs);
+    CHECK_EQ(m.erases, u.erases);
+    CHECK_EQ(m.halfwords, u.halfwords);
+    CHECK_EQ(m.crc, u.crc);
+    CHECK_EQ(m.used, u.used);
+    CHECK_EQ(m.reads == u.reads, 1);
+}
+
 void test_blank_disk_formats() {
     RamDisk d(kBlocks);
     fs::Fs f(d, kBlocks);
@@ -426,17 +493,18 @@ void test_used_blocks_walks_once_until_a_write() {
     CHECK_EQ(f.mount_or_format(formatted) == fs::Err::Ok, 1);
     const std::string big(3000, 'b');
     for (int i = 0; i < 20; ++i) CHECK_EQ(f.write_file(("/f" + std::to_string(i)).c_str(), sv(big)) == fs::Err::Ok, 1);
-    d.reset_counters();
+    auto read = [&] { return d.read_bytes + f.lfs_count().map_bytes; };   // read callbacks + copies from the map
+    auto r0 = read();
     const std::uint32_t u0 = f.used_blocks();
-    CHECK_EQ(d.read_bytes > 0, 1);                       // the first call walks
-    d.reset_counters();
+    CHECK_EQ(read() > r0, 1);                            // the first call walks
+    r0 = read();
     CHECK_EQ(f.used_blocks(), u0);
-    CHECK_EQ(d.read_bytes, 0u);                          // the second answers from memory
+    CHECK_EQ(read() - r0, 0u);                           // the second answers from memory
     // Each kind of write makes the next call walk again, and the figure follows the volume.
     auto walks_and_matches = [&](const char* what) {
-        d.reset_counters();
+        const auto r1 = read();
         const std::uint32_t cached = f.used_blocks();
-        const bool walked = d.read_bytes > 0;
+        const bool walked = read() > r1;
         const auto truth = std::uint32_t(lfs_fs_size(&f.raw()));
         if (!walked || cached != truth) std::printf("  used_blocks stale after %s: walked=%d %u vs %u\n", what, walked, cached, truth);
         CHECK_EQ(walked, 1);
@@ -893,6 +961,8 @@ void test_pre_erase_mutation() {
 }
 
 int main() {
+    test_relocation_copies_the_unflushed_bytes();
+    test_mapped_and_unmapped_agree();
     test_pre_erase_skips_the_next_erases();
     test_pre_erase_refuses_unmounted_and_in_flight();
     test_pre_erase_mutation();

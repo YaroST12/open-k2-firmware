@@ -41,15 +41,41 @@ static inline void lfs_cache_zero(lfs_t *lfs, lfs_cache_t *pcache) {
     pcache->block = LFS_BLOCK_NULL;
 }
 
+#ifdef LFS_K2_MAPPED
+// K2 patch: the mapped address of block, or NULL to read through the
+// callback (no map, a bad block, or the block count not known yet)
+static inline const uint8_t *lfs_k2_map(lfs_t *lfs, lfs_block_t block) {
+    if (!lfs->cfg->mapped || block >= lfs->block_count) {
+        return NULL;
+    }
+    return lfs->cfg->mapped + (size_t)block*lfs->cfg->block_size;
+}
+
+static inline void lfs_k2_count(lfs_t *lfs, lfs_size_t n) {
+    k2_lfs_read_bytes += n;
+#ifdef LFS_K2_COUNT
+    lfs->k2_map_bytes += n;
+#else
+    (void)lfs;
+#endif
+}
+#endif
+
 static int lfs_bd_read(lfs_t *lfs,
         const lfs_cache_t *pcache, lfs_cache_t *rcache, lfs_size_t hint,
         lfs_block_t block, lfs_off_t off,
         void *buffer, lfs_size_t size) {
     uint8_t *data = buffer;
+#ifdef LFS_K2_COUNT
+    lfs->k2_bd_reads += 1;
+#endif
     if (off+size > lfs->cfg->block_size
             || (lfs->block_count && block >= lfs->block_count)) {
         return LFS_ERR_CORRUPT;
     }
+#ifdef LFS_K2_MAPPED
+    const uint8_t *map = lfs_k2_map(lfs, block);
+#endif
 
     while (size > 0) {
         lfs_size_t diff = size;
@@ -70,6 +96,19 @@ static int lfs_bd_read(lfs_t *lfs,
             // pcache takes priority
             diff = lfs_min(diff, pcache->off-off);
         }
+
+#ifdef LFS_K2_MAPPED
+        if (map) {
+            // K2 patch: the map is the disk, so no rcache (pcache still wins)
+            memcpy(data, map + off, diff);
+            lfs_k2_count(lfs, diff);
+
+            data += diff;
+            off += diff;
+            size -= diff;
+            continue;
+        }
+#endif
 
         if (block == rcache->block &&
                 off < rcache->off + rcache->size) {
@@ -131,6 +170,16 @@ static int lfs_bd_cmp(lfs_t *lfs,
     const uint8_t *data = buffer;
     lfs_size_t diff = 0;
 
+#ifdef LFS_K2_MAPPED
+    // K2 patch: compare in place when nothing is pending in a pcache
+    const uint8_t *map = lfs_k2_map(lfs, block);
+    if (map && !pcache && size && off+size <= lfs->cfg->block_size) {
+        lfs_k2_count(lfs, size);
+        int res = memcmp(map + off, data, size);
+        return res < 0 ? LFS_CMP_LT : res > 0 ? LFS_CMP_GT : LFS_CMP_EQ;
+    }
+#endif
+
     for (lfs_off_t i = 0; i < size; i += diff) {
         uint8_t dat[8];
 
@@ -156,6 +205,16 @@ static int lfs_bd_crc(lfs_t *lfs,
         lfs_block_t block, lfs_off_t off, lfs_size_t size, uint32_t *crc) {
     lfs_size_t diff = 0;
 
+#ifdef LFS_K2_MAPPED
+    // K2 patch: CRC in place when nothing is pending in a pcache
+    const uint8_t *map = lfs_k2_map(lfs, block);
+    if (map && !pcache && size && off+size <= lfs->cfg->block_size) {
+        lfs_k2_count(lfs, size);
+        *crc = lfs_crc(*crc, map + off, size);
+        return 0;
+    }
+#endif
+
     for (lfs_off_t i = 0; i < size; i += diff) {
         uint8_t dat[8];
         diff = lfs_min(size-i, sizeof(dat));
@@ -170,6 +229,21 @@ static int lfs_bd_crc(lfs_t *lfs,
     }
 
     return 0;
+}
+
+// K2 patch: a 4-byte read with no pcache (tags, revisions, CRCs); one load
+// from the map when there is one
+static inline int lfs_bd_read4(lfs_t *lfs, lfs_size_t hint,
+        lfs_block_t block, lfs_off_t off, void *buffer) {
+#ifdef LFS_K2_MAPPED
+    const uint8_t *map = lfs_k2_map(lfs, block);
+    if (map && off+4 <= lfs->cfg->block_size) {
+        memcpy(buffer, map + off, 4);
+        lfs_k2_count(lfs, 4);
+        return 0;
+    }
+#endif
+    return lfs_bd_read(lfs, NULL, &lfs->rcache, hint, block, off, buffer, 4);
 }
 
 #ifndef LFS_READONLY
@@ -736,9 +810,8 @@ static lfs_stag_t lfs_dir_getslice(lfs_t *lfs, const lfs_mdir_t *dir,
     while (off >= sizeof(lfs_tag_t) + lfs_tag_dsize(ntag)) {
         off -= lfs_tag_dsize(ntag);
         lfs_tag_t tag = ntag;
-        int err = lfs_bd_read(lfs,
-                NULL, &lfs->rcache, sizeof(ntag),
-                dir->pair[0], off, &ntag, sizeof(ntag));
+        int err = lfs_bd_read4(lfs, sizeof(ntag),
+                dir->pair[0], off, &ntag);
         if (err) {
             return err;
         }
@@ -929,9 +1002,8 @@ static int lfs_dir_traverse(lfs_t *lfs,
         {
             if (off+lfs_tag_dsize(ptag) < dir->off) {
                 off += lfs_tag_dsize(ptag);
-                int err = lfs_bd_read(lfs,
-                        NULL, &lfs->rcache, sizeof(tag),
-                        dir->pair[0], off, &tag, sizeof(tag));
+                int err = lfs_bd_read4(lfs, sizeof(tag),
+                        dir->pair[0], off, &tag);
                 if (err) {
                     return err;
                 }
@@ -1111,6 +1183,9 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
     // we can find tag very efficiently during a fetch, since we're already
     // scanning the entire directory
     lfs_stag_t besttag = -1;
+#ifdef LFS_K2_COUNT
+    lfs->k2_fetches += 1;
+#endif
 
     // if either block address is invalid we return LFS_ERR_CORRUPT here,
     // otherwise later writes to the pair could fail
@@ -1123,9 +1198,8 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
     uint32_t revs[2] = {0, 0};
     int r = 0;
     for (int i = 0; i < 2; i++) {
-        int err = lfs_bd_read(lfs,
-                NULL, &lfs->rcache, sizeof(revs[i]),
-                pair[i], 0, &revs[i], sizeof(revs[i]));
+        int err = lfs_bd_read4(lfs, sizeof(revs[i]),
+                pair[i], 0, &revs[i]);
         revs[i] = lfs_fromle32(revs[i]);
         if (err && err != LFS_ERR_CORRUPT) {
             return err;
@@ -1165,9 +1239,8 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
             // extract next tag
             lfs_tag_t tag;
             off += lfs_tag_dsize(ptag);
-            int err = lfs_bd_read(lfs,
-                    NULL, &lfs->rcache, lfs->cfg->block_size,
-                    dir->pair[0], off, &tag, sizeof(tag));
+            int err = lfs_bd_read4(lfs, lfs->cfg->block_size,
+                    dir->pair[0], off, &tag);
             if (err) {
                 if (err == LFS_ERR_CORRUPT) {
                     // can't continue?
@@ -1194,9 +1267,8 @@ static lfs_stag_t lfs_dir_fetchmatch(lfs_t *lfs,
             if (lfs_tag_type2(tag) == LFS_TYPE_CCRC) {
                 // check the crc attr
                 uint32_t dcrc;
-                err = lfs_bd_read(lfs,
-                        NULL, &lfs->rcache, lfs->cfg->block_size,
-                        dir->pair[0], off+sizeof(tag), &dcrc, sizeof(dcrc));
+                err = lfs_bd_read4(lfs, lfs->cfg->block_size,
+                        dir->pair[0], off+sizeof(tag), &dcrc);
                 if (err) {
                     if (err == LFS_ERR_CORRUPT) {
                         break;

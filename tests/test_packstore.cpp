@@ -453,10 +453,10 @@ void test_get_remembers_the_file() {
     std::array<std::uint8_t, 700> out{};
     std::size_t n = 0;
     auto cost = [&](std::uint16_t key, unsigned ver) {
-        const std::uint64_t r0 = v.disk.read_bytes;
+        const std::uint64_t r0 = k2test::volume_read_bytes(v.disk, v.f);
         CHECK_EQ(int(s.get(key, out, n, v.work)), int(ps::Err::Ok));
         CHECK_COND(n == 600 && std::equal(out.begin(), out.begin() + 600, rec(key, ver, 600).begin()));
-        return v.disk.read_bytes - r0;
+        return k2test::volume_read_bytes(v.disk, v.f) - r0;
     };
     const std::uint64_t first = cost(24, 0), again = cost(24, 0);
     std::printf("get of the 24th key: first %llu B read, repeat %llu B\n", (unsigned long long)first, (unsigned long long)again);

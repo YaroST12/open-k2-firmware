@@ -8,6 +8,7 @@
 // later call fails until revive(). Sweeping the cut point over a whole sequence proves it power-cut safe.
 #pragma once
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -41,6 +42,8 @@ public:
     }
 
     // ---- by littlefs block (fs::BlockDevice) ----
+    // Mapped like the K2's store unless K2_LFS_UNMAPPED is set (make test runs the littlefs suites both ways).
+    const std::uint8_t* mapped() override { return std::getenv("K2_LFS_UNMAPPED") ? nullptr : mem_.data(); }
     int read(std::uint32_t b, std::uint32_t off, void* buf, std::uint32_t n) override {
         if (b >= kSectors || off + n > kSize) return k2::fs::kIoFail;
         std::memcpy(buf, &mem_[std::size_t(b) * kSize + off], n);

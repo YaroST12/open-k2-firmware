@@ -283,6 +283,13 @@ struct lfs_config {
     // Set to -1 to disable inlined files.
     lfs_size_t inline_max;
 
+#ifdef LFS_K2_MAPPED
+    // K2 patch (K2_PATCHES.md): the volume mapped into memory, block b at
+    // mapped + b*block_size; reads then copy from it instead of calling read.
+    // NULL reads through read as upstream does.
+    const uint8_t *mapped;
+#endif
+
 #ifdef LFS_MULTIVERSION
     // On-disk version to use when writing in the form of 16-bit major version
     // + 16-bit minor version. This limiting metadata to what is supported by
@@ -466,6 +473,11 @@ typedef struct lfs {
 
 #ifdef LFS_MIGRATE
     struct lfs1 *lfs1;
+#endif
+#ifdef LFS_K2_COUNT
+    // K2 patch, host tests only: lfs_bd_read calls, bytes copied from the
+    // map, lfs_dir_fetchmatch calls
+    uint32_t k2_bd_reads, k2_map_bytes, k2_fetches;
 #endif
 } lfs_t;
 

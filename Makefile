@@ -520,6 +520,8 @@ TEST_SRCS     = $(wildcard tests/test_*.c)
 TEST_BINS     = $(patsubst tests/%.c, $(HOST_DIR)/%, $(TEST_SRCS))
 
 HOST_TESTC_CMD = $(HOST_CC) $(HOST_CFLAGS) $< $(TEST_LIB_SRCS) -o $@
+# test_lfs_map compiles lfs.c in (white-box tests of the K2 littlefs patch)
+$(HOST_DIR)/test_lfs_map: $(LFS_DIR)/lfs.c $(LFS_DIR)/lfs.h $(LFS_DIR)/lfs_util.h $(INC_DIR)/k2/core/lfs_cfg.h
 $(HOST_DIR)/%: tests/%.c $(TEST_LIB_SRCS) $(wildcard tests/*.h) $(wildcard $(INC_DIR)/*.h)
 	@$(call RUN,HOST_TESTC_CMD)
 
@@ -751,6 +753,13 @@ TEST_STAMPS    = $(patsubst $(HOST_DIR)/%, $(HOST_DIR)/run/%.ok, $(TEST_ALL_BINS
 $(HOST_DIR)/run/%.ok: $(HOST_DIR)/%
 	@mkdir -p $(dir $@)
 	@K2_DUMP=$(HOST_DIR) timeout -k 10 $(K2_TEST_TIMEOUT) $< && touch $@ || { rc=$$?; [ $$rc -eq 124 ] && echo "*** $< hung: killed after $(K2_TEST_TIMEOUT) s (K2_TEST_TIMEOUT)"; exit $$rc; }
+# The littlefs suites run again on an unmapped RAM disk (K2_LFS_UNMAPPED=1): the read-callback path of the K2 littlefs patch
+# (third_party/littlefs/K2_PATCHES.md); the plain run is the mapped path, as on the K2.
+LFS_UNMAPPED_TESTS = test_fs test_fs_put test_fs_maint test_packstore test_charger_journal test_run_writes test_volume_budget test_report_card_store
+TEST_STAMPS   += $(patsubst %, $(HOST_DIR)/run/%.unmapped.ok, $(LFS_UNMAPPED_TESTS))
+$(HOST_DIR)/run/%.unmapped.ok: $(HOST_DIR)/%
+	@mkdir -p $(dir $@)
+	@K2_LFS_UNMAPPED=1 K2_DUMP=$(HOST_DIR) timeout -k 10 $(K2_TEST_TIMEOUT) $< && touch $@ || { rc=$$?; [ $$rc -eq 124 ] && echo "*** $< (unmapped) hung: killed after $(K2_TEST_TIMEOUT) s (K2_TEST_TIMEOUT)"; exit $$rc; }
 test-run: $(TEST_STAMPS)
 	@$(COMPDB)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)

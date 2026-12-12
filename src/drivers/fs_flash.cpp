@@ -34,17 +34,16 @@ int status_to_io(flash::Status st) {
     return st == flash::Status::VerifyFailed ? kIoCorrupt : kIoFail;   // corrupt: littlefs relocates the block
 }
 
-struct ReadCount { std::uint32_t cyc, bytes; };
-constinit ReadCount g_reads{};
+constinit std::uint32_t g_read_cyc = 0;   // time in read callbacks (none on the K2: the volume is mapped)
 
 class FlashDevice final : public BlockDevice {
 public:
-    K2_HOT int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {
+    int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {   // unused: mapped()
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
         const std::uint32_t t0 = dpdm::cycles();
         std::memcpy(buf, flash::store_view(addr(block) + off), n);
-        g_reads.cyc += dpdm::cycles() - t0;
-        g_reads.bytes += n;
+        g_read_cyc += dpdm::cycles() - t0;
+        k2_lfs_read_bytes += n;
         return 0;
     }
     int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) override {
@@ -54,6 +53,7 @@ public:
         paint::meter.add_fs(dpdm::cycles() - t0);   // time inside the flash write (the main loop waits for it)
         return rc;
     }
+    const std::uint8_t* mapped() override { return flash::store_view(addr(0)); }
     int erase(std::uint32_t block) override {
         if (block >= kFlashBlocks) return kIoFail;
         const std::uint32_t t0 = dpdm::cycles();
@@ -286,6 +286,6 @@ Bench flash_bench(bool words) {
 }
 
 
-IoCount io_count() { return {g_reads.cyc, g_reads.bytes, k2_lfs_crc_cyc, k2_lfs_crc_bytes, k2_lfs_walk_cyc, k2_lfs_walks}; }
+IoCount io_count() { return {g_read_cyc, k2_lfs_read_bytes, k2_lfs_crc_cyc, k2_lfs_crc_bytes, k2_lfs_walk_cyc, k2_lfs_walks}; }
 
 }  // namespace k2::fs

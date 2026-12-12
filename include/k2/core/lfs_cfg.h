@@ -10,6 +10,11 @@
 #define LFS_NO_WARN
 #define LFS_NO_ERROR
 #define LFS_NAME_MAX 40     /* lfs_info lives on the stack: 41 bytes instead of 256 */
+/* K2 patch (third_party/littlefs/K2_PATCHES.md): reads copy and CRC straight from a memory-mapped volume (lfs_config.mapped). */
+#define LFS_K2_MAPPED
+#ifndef __arm__
+#define LFS_K2_COUNT        /* host tests: per-volume read counters in lfs_t */
+#endif
 
 #include <stddef.h>
 #include <stdint.h>
@@ -22,6 +27,8 @@ extern "C" {
 extern uint32_t k2_lfs_crc_cyc, k2_lfs_crc_bytes;
 /* The tree walks behind fs::Fs::used_blocks (src/core/fs.cpp): how many, and on the K2 their core cycles (reads and CRC included). */
 extern uint32_t k2_lfs_walk_cyc, k2_lfs_walks;
+/* Bytes littlefs read out of the volume: copies from the map (lfs.c) plus read callbacks (src/drivers/fs_flash.cpp). */
+extern uint32_t k2_lfs_read_bytes;
 uint32_t k2_lfs_crc(uint32_t crc, const void *buffer, size_t size);
 #ifdef __cplusplus
 }

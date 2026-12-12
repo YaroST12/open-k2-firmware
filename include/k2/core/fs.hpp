@@ -54,6 +54,9 @@ public:
     virtual int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) = 0;
     virtual int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) = 0;
     virtual int erase(std::uint32_t block) = 0;
+    // The volume mapped into memory (block b at mapped() + b * kBlockSize, every block below the grown size), or nullptr.
+    // With a map littlefs copies and CRCs straight from it and read() goes unused (third_party/littlefs/K2_PATCHES.md).
+    virtual const std::uint8_t* mapped() { return nullptr; }
 protected:
     ~BlockDevice() = default;
 };
@@ -169,6 +172,11 @@ public:
     std::uint32_t version() const { return version_; }
 
     lfs_t& raw() { return lfs_; }
+#ifdef LFS_K2_COUNT
+    // Host tests: littlefs's lfs_bd_read calls, bytes it copied from the map, metadata fetches (since construction).
+    struct LfsCount { std::uint32_t bd_reads, map_bytes, fetches; };
+    LfsCount lfs_count() const { return {lfs_.k2_bd_reads, lfs_.k2_map_bytes, lfs_.k2_fetches}; }
+#endif
 
 private:
     using Visit = bool (*)(void*, const Info&);

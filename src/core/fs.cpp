@@ -28,6 +28,7 @@ K2_HOT_DATA constexpr std::array<std::uint32_t, 256> kCrcByte = crc_table();
 extern "C" {
 std::uint32_t k2_lfs_crc_cyc = 0, k2_lfs_crc_bytes = 0;   // k2_lfs_crc below (cycles on the K2 only)
 std::uint32_t k2_lfs_walk_cyc = 0, k2_lfs_walks = 0;       // Fs::used_blocks' walks (cycles on the K2 only)
+std::uint32_t k2_lfs_read_bytes = 0;                       // bytes littlefs read: map copies (lfs.c) and read callbacks
 
 // littlefs's CRC (k2/core/lfs_cfg.h LFS_CRC): no final XOR, littlefs seeds it.
 [[gnu::noinline]] K2_HOT std::uint32_t k2_lfs_crc(std::uint32_t crc, const void* buffer, std::size_t size) {
@@ -107,7 +108,7 @@ const char* err_name(Err e) {
 }
 
 // The block device behind littlefs, counting the cost of every save.
-K2_HOT int Fs::io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_size_t n) {
+int Fs::io_read(const lfs_config* c, lfs_block_t b, lfs_off_t o, void* buf, lfs_size_t n) {
     return static_cast<Fs*>(c->context)->dev_.read(b, o, buf, n);
 }
 int Fs::io_prog(const lfs_config* c, lfs_block_t b, lfs_off_t o, const void* buf, lfs_size_t n) {
@@ -156,6 +157,7 @@ Err Fs::mount() {
     // explicit count refuses a mismatch (LFS_ERR_INVAL) after reading just the superblock pair. So: the base size, then
     // then the grown one.
     cfg_.block_count = blocks_;
+    cfg_.mapped = dev_.mapped();
     int r = lfs_mount(&lfs_, &cfg_);
     if (r == LFS_ERR_INVAL && grown_ != 0) {
         cfg_.block_count = grown_;
@@ -176,6 +178,7 @@ Err Fs::format(std::uint32_t blocks) {
     if (blocks == 0) blocks = blocks_;
     if (blocks != blocks_ && blocks != grown_) return Err::Invalid;
     cfg_.block_count = blocks;
+    cfg_.mapped = dev_.mapped();
     return map(lfs_format(&lfs_, &cfg_));
 }
 
