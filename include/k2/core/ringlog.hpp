@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 
 namespace k2::ringlog {
@@ -121,7 +122,18 @@ public:
     // Appends one record of payload a + b (a.size() even). False when it does not fit (the reserve is not touched unless
     // use_reserve), the payload is too long, or a program failed (the sector is closed then, the record lost).
     bool append(std::uint8_t type, std::span<const std::uint8_t> a, std::span<const std::uint8_t> b = {}, bool use_reserve = false);
+    // append() for a body built on the way: `head` (even), then `total` bytes asked from fill(ctx, off, out) in order, in ranges of
+    // at most kFillChunk bytes (only the chunk lives on the stack). Same answers as append().
+    static constexpr std::size_t kFillChunk = 64;
+    using Fill = void (*)(void* ctx, std::size_t off, std::span<std::uint8_t> out);
+    bool append_fill(std::uint8_t type, std::span<const std::uint8_t> head, std::size_t total, Fill fill, void* ctx,
+                     bool use_reserve = false);
+    // Whether records of these payload lengths, appended in this order, all fit now (the reserve not used).
+    bool fits(std::initializer_list<std::uint32_t> lens) const;
+    // The record's CRC holds: each(f, false) visits torn records too, a caller that needs only some of them checks those.
+    bool intact(const Record& r) const;
     std::uint32_t last() const { return last_; }   // address of the record the last successful append wrote
+    std::uint32_t next_seq() const { return next_rec_; }   // the seq the next record gets (above every record written or seen)
 
     // Visits the records oldest first; f(const Record&) returns false to stop. check = verify each CRC (a torn record is
     // skipped); false only for a second pass over records already checked.
@@ -178,6 +190,8 @@ private:
     std::uint16_t walk(unsigned i, Visit v, void* ctx, bool check) const;
     bool blank_range(std::uint32_t addr, std::uint32_t len) const;
     bool open_sector(bool use_reserve);
+    // The live sector a record of `need` bytes goes into (a blank one opened when the head is full); -1 when none.
+    int slot(std::uint32_t need, bool use_reserve);
 };
 
 namespace detail {
