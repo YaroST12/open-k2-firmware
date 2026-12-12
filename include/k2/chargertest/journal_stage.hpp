@@ -48,6 +48,7 @@ public:
     static constexpr std::size_t kMaxImage = ringlog::kMaxPayload - 2;   // the largest file a File record holds
     static constexpr std::size_t kMaxRuns = 16;                          // more changed ranges than this: a whole File
     static constexpr std::uint32_t kLowWater = 1024;                     // room below this: drain inside the run
+    static constexpr std::uint32_t kGrowSlack = 256;                     // a file may grow this much past the largest staged one
 
     Staging(ringlog::Ring& ring, fs::Fs& fs) : ring_(ring), fs_(fs) {}
     Staging(const Staging&) = delete;
@@ -74,7 +75,13 @@ public:
     std::uint32_t capacity() const { return ring_.sectors() * (ringlog::kSector - ringlog::kSectorHeader); }
     bool overflowed() const { return overflowed_; }   // the last run's appends ran out of room (drained at once, then the volume)
     bool undrained() const { return undrained_ != 0; }
-    bool low() const { return staging() && !ring_.fits({kLowWater}); }
+    // Drain inside the run (one file a pump) once the room left may not hold the largest file staged so far plus kGrowSlack, or
+    // kLowWater: the journal's next write then never meets a full ring (overflow() is the rare fallback).
+    bool low() const { return staging() && !ring_.fits({low_water(), 0}); }
+    std::uint32_t low_water() const {
+        const std::uint32_t w = 2u + peak_ + kGrowSlack;
+        return w < kLowWater ? kLowWater : w > ringlog::kMaxPayload ? ringlog::kMaxPayload : w;
+    }
 
     // ---- the journal's file calls: staged while staging(), else the volume's
     fs::Err mkdir(const char* dir);
@@ -106,9 +113,9 @@ private:
     Diff stage_diff(int file, std::size_t total, fs::Fs::Fill fill, void* ctx);
     bool stage_file_record(int file, bool removed, std::span<const std::uint8_t> data);
     bool append(std::uint8_t type, std::span<const std::uint8_t> head, std::span<const std::uint8_t> body);
-    void noted(int file, std::uint32_t len);
+    void noted(int file, std::uint32_t len, std::size_t size);
     bool start(std::uint32_t run_id);
-    void overflow();
+    bool overflow();
     void void_records();
     Step drain_one();
     bool sweep_one();
@@ -122,6 +129,7 @@ private:
     bool armed_ K2_BSS_INIT(false);              // a RunStart since the last Drained: the drain also sweeps /jr
     std::uint16_t undrained_ K2_BSS_INIT(0);    // bit per file: staged bytes the volume does not have
     std::uint16_t drained_ K2_BSS_INIT(0);
+    std::uint16_t peak_ K2_BSS_INIT(0);         // the largest file image staged in this run (sizes low())
     std::uint16_t records_ K2_BSS_INIT(0);
     std::uint32_t bytes_ K2_BSS_INIT(0);
     std::uint32_t run_ K2_BSS_INIT(0);

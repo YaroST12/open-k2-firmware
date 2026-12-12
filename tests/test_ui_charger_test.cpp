@@ -712,6 +712,7 @@ static void test_back_ends_an_unsafe_run() {
 static bool footer_says(std::string_view text, uint16_t color);
 static bool footer_shows(std::string_view text, uint16_t color = kText);
 static bool view_says(Ui& ui, std::string_view text);
+static bool chip_says(std::string_view words);
 static std::string_view toast_says(Ui& ui);
 static void test_full_help_text() {
     // Each stage's copy: the focused row opens a 12 px dim note under its text; the footer says what is picked.
@@ -4856,6 +4857,66 @@ static void test_a_cancel_during_the_plan_leaves_no_run() {
     for (int i = 0; i < 20; ++i) ui.tick(now += 100);
     CHECK_EQ(g_stub.journal_pumps, pumps);            // the job is gone, nothing keeps writing
 }
+// START with the last run still on the stage: the chip (and the remote's view) say "Saving last run" while the drain and the
+// erases go one per quiet tick; no request and no arm until the stage is clear, then the run arms as usual.
+static void test_start_saves_the_last_run_first() {
+    fixture(); two_pdo_charger(); g_stub.stage_busy = 30;   // a long drain: the Running screen is in place before it ends
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    CHECK_EQ(g_stub.journal_arms, 0);                 // the stage holds the last run: no arm in the press
+    uint32_t now = 1500;
+    bool chip = false, view = false;
+    for (; now <= 30000 && g_stub.journal_arms == 0; now += 100) {
+        ui.tick(now);
+        if (g_stub.journal_arms) break;
+        chip |= chip_says("Saving last run");
+        view |= view_says(ui, "Saving last run");
+        if (now == 4000) dump_panel("prep_saving");
+        CHECK_EQ(g_stub.requests, 0);
+    }
+    CHECK_EQ(chip, true);
+    CHECK_EQ(view, true);
+    CHECK_EQ(g_stub.journal_arms, 1);
+    CHECK_EQ(g_stub.prep_steps, 30);                  // one step a tick, Done on the last
+    settle_arm(ui, now += 100);
+    dump_panel("prep_after_arm");
+    for (int i = 0; i < 5; ++i) ui.tick(now += 100);
+    CHECK_EQ(chip_says("Saving last run"), false);
+    CHECK_EQ(chip_says("Last run not saved"), false);
+}
+// A drain that fails: the run still starts, and the chip says "Last run not saved" for kPrepNoteMs.
+static void test_a_failed_save_of_the_last_run_is_said() {
+    fixture(); two_pdo_charger(); g_stub.stage_fail = true;
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t now = 1500;
+    for (; now <= 30000 && g_stub.journal_arms == 0; now += 100) ui.tick(now);
+    CHECK_EQ(g_stub.journal_arms, 1);
+    bool said = false;
+    for (int i = 0; i < 35; ++i) { ui.tick(now += 100); said |= chip_says("Last run not saved"); }
+    dump_panel("prep_not_saved");
+    CHECK_EQ(said, true);
+    for (uint32_t end = now + 2000; now < end; now += 100) ui.tick(now);   // past kPrepNoteMs (4 s from the arm)
+    CHECK_EQ(chip_says("Last run not saved"), false);   // the note lapses
+}
+// BACK while the last run drains: no arm, no run, nothing journaled; the stage drains on at idle.
+static void test_a_stop_during_the_save_leaves_no_run() {
+    fixture(); two_pdo_charger(); g_stub.stage_busy = 1000;
+    Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    ui.tick(1500); ui.tick(1600);
+    CHECK_EQ(g_stub.prep_steps > 0, true);
+    press(ui, Button::Back, 1700);
+    uint32_t now = 1800;
+    for (; now <= 20000 && ui.charger_test_busy(); now += 100) ui.tick(now);
+    CHECK_EQ(ui.charger_test_busy(), false);
+    const int steps = g_stub.prep_steps;
+    for (int i = 0; i < 20; ++i) ui.tick(now += 100);
+    CHECK_EQ(g_stub.prep_steps, steps);               // the page stops stepping the stage
+    CHECK_EQ(g_stub.journal_arms, 0);
+    CHECK_EQ(g_stub.journal_finishes, 0);
+    CHECK_EQ(g_stub.requests, 0);
+}
 // ---- the Running page in flight: a bounded paint budget, the grid follows the step, a manual scroll holds ----
 // An all-tests run (many rows: the verdict grid does not fit its window), started the way the user does and ticked at 100 ms.
 static void start_all_run(Ui& ui) {
@@ -8812,7 +8873,8 @@ int main() {
     test_resume_host_powered_back_drops_the_rd();
     test_a_final_stop_closes_the_journal_before_it_skips();
     test_a_row_in_flight_writes_no_journal_record(); test_a_row_in_flight_paints_inside_the_budget();
-    test_the_plan_is_written_in_pieces_before_the_first_request(); test_a_busy_link_defers_the_plan_but_not_for_ever(); test_a_cancel_during_the_plan_leaves_no_run(); test_a_replan_is_polled_and_done_before_the_first_phase_marker();
+    test_the_plan_is_written_in_pieces_before_the_first_request(); test_a_busy_link_defers_the_plan_but_not_for_ever(); test_a_cancel_during_the_plan_leaves_no_run();
+    test_start_saves_the_last_run_first(); test_a_failed_save_of_the_last_run_is_said(); test_a_stop_during_the_save_leaves_no_run(); test_a_replan_is_polled_and_done_before_the_first_phase_marker();
     test_a_row_in_an_engine_window_paints_nothing(); test_the_unit_row_shows_the_step_under_test(); test_a_light_run_bar_starts_empty_and_only_fills();
     test_the_gap_line_names_the_blocked_window(); test_a_started_row_that_ends_as_a_skip_still_logs_its_gap();
     test_the_vooc_chip_names_the_unit();

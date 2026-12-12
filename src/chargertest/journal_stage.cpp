@@ -12,6 +12,8 @@
 
 namespace k2::charger_journal {
 
+static_assert(Staging::kMaxImage <= scratch::kSize, "a staged file image (drain, diff) is built in the scratch arena");
+
 namespace {
 // k2-plain-begin: fs paths
 constexpr const char* const kPaths[kStageFiles] = {"/jr/h.rec",  "/jr/pd.sec", "/jr/pps.sec", "/jr/qc.sec", "/jr/oem.sec", "/jr/ext.sec",
@@ -62,16 +64,18 @@ int stage_file(const char* path) {
 Staging::Open Staging::open() {
     Open o;
     from_seq_ = 0; undrained_ = 0; records_ = 0; bytes_ = 0; run_ = 0; drained_ = 0; overflowed_ = false; armed_ = false;
-    last_err_ = fs::Err::Ok;
+    last_err_ = fs::Err::Ok; peak_ = 0;
     if (!ring_.scanned()) { mode_ = Mode::Off; return o; }
     ring_.each([&](const ringlog::Record& r) {
         if (!ring_.intact(r)) return true;
         if (r.type == kRecDrained) {
-            from_seq_ = r.seq + 1; undrained_ = 0; records_ = 0; bytes_ = 0; armed_ = false;
+            from_seq_ = r.seq + 1; undrained_ = 0; records_ = 0; bytes_ = 0; armed_ = false; peak_ = 0;
         } else if (r.type == kRecRun && r.len == 4) {
             run_ = get32(r.data); armed_ = true; ++records_; bytes_ += ringlog::record_bytes(r.len);
         } else if ((r.type == kRecFile || r.type == kRecPatch) && r.len >= 2 && r.data[0] < kStageFiles) {
             undrained_ |= bit(r.data[0]); ++records_; bytes_ += ringlog::record_bytes(r.len);
+            const std::size_t size = r.type == kRecFile ? r.len - 2u : r.len >= 4 ? std::size_t(r.data[2] | r.data[3] << 8) : 0u;
+            if (size > peak_) peak_ = std::uint16_t(size);
         }
         return true;
     }, false);
@@ -85,7 +89,7 @@ bool Staging::clean() const { return ring_.scanned() && ring_.blank() == ring_.s
 
 bool Staging::start(std::uint32_t run_id) {
     const std::uint8_t p[4] = {std::uint8_t(run_id), std::uint8_t(run_id >> 8), std::uint8_t(run_id >> 16), std::uint8_t(run_id >> 24)};
-    run_ = run_id; records_ = 0; bytes_ = 0; drained_ = 0; overflowed_ = false; last_err_ = fs::Err::Ok;
+    run_ = run_id; records_ = 0; bytes_ = 0; drained_ = 0; overflowed_ = false; last_err_ = fs::Err::Ok; peak_ = 0;
     if (!append(kRecRun, p, {})) { mode_ = clean() ? Mode::Ready : Mode::Spent; return false; }
     ++records_; bytes_ += ringlog::record_bytes(4);
     mode_ = Mode::Staging; armed_ = true;
@@ -122,8 +126,9 @@ bool Staging::append(std::uint8_t type, std::span<const std::uint8_t> head, std:
     return ring_.fits({std::uint32_t(head.size() + body.size()), 0}) && ring_.append(type, head, body);
 }
 
-void Staging::noted(int file, std::uint32_t len) {
+void Staging::noted(int file, std::uint32_t len, std::size_t size) {
     undrained_ |= bit(std::size_t(file));
+    if (size > peak_) peak_ = std::uint16_t(size);
     ++records_;
     bytes_ += ringlog::record_bytes(len);
 }
@@ -131,21 +136,26 @@ void Staging::noted(int file, std::uint32_t len) {
 bool Staging::stage_file_record(int file, bool removed, std::span<const std::uint8_t> data) {
     const std::uint8_t h[2] = {std::uint8_t(file), std::uint8_t(removed ? 1 : 0)};
     if (data.size() > kMaxImage || !append(std::uint8_t(kRecFile), h, data)) return false;
-    noted(file, std::uint32_t(2 + data.size()));
+    noted(file, std::uint32_t(2 + data.size()), data.size());
     return true;
 }
 
 // No room (or a failed program): everything staged goes to the volume now, the ring is marked, the rest of the run writes to the
-// volume. One long call, the price of a run longer than the ring; overflowed() tells the caller to say so.
-void Staging::overflow() {
+// volume. One long call; low() drains ahead of it (room for the largest file staged), so only a file that grew past that lands
+// here; overflowed() tells the caller to say so. False: a file did not reach the volume (the arena is taken, a write failed):
+// nothing is voided, the caller's write fails (the journal stops, logged) and the records drain at idle after the run.
+bool Staging::overflow() {
     overflowed_ = true;
     for (unsigned k = 0; k < 2 * kStageFiles + 8; ++k) {
         const Step s = drain_one();
         if (s == Step::Drained) continue;
         if (s == Step::Busy) last_err_ = fs::Err::Again;
-        break;
+        if (s != Step::Idle) return false;   // a file is not on the volume yet: the records stay, this write fails
+        void_records();
+        return true;
     }
-    void_records();
+    last_err_ = fs::Err::Again;
+    return false;
 }
 
 Staging::View Staging::view(int file, std::uint32_t off, std::span<std::uint8_t> out) {
@@ -239,7 +249,7 @@ fs::Err Staging::remove(const char* path) {
     if (!staging() || f < 0) return fs_.remove(path);
     if (!view(f, 0, {}).exists) return fs::Err::NotFound;
     if (stage_file_record(f, true, {})) return fs::Err::Ok;
-    overflow();
+    if (!overflow()) return last_err_;
     return fs_.remove(path);
 }
 
@@ -247,7 +257,7 @@ fs::Err Staging::write(const char* path, std::span<const std::uint8_t> data) {
     const int f = stage_file(path);
     if (!staging() || f < 0) return fs_.write_file(path, data);
     if (stage_file_record(f, false, data)) return fs::Err::Ok;
-    overflow();
+    if (!overflow()) return last_err_;
     if (const fs::Err m = fs_.mkdir(kStageDir); m != fs::Err::Ok) return m;
     return fs_.write_file(path, data);
 }
@@ -284,7 +294,7 @@ Staging::Diff Staging::stage_diff(int f, std::size_t total, fs::Fs::Fill fill, v
         Runs r{runs.data(), n, img};
         if (!ring_.fits({std::uint32_t(4 + body), 0}) || !ring_.append_fill(std::uint8_t(kRecPatch), h, body, fill_runs, &r))
             return Diff::NoRoom;
-        noted(f, std::uint32_t(4 + body));
+        noted(f, std::uint32_t(4 + body), total);
         return Diff::Done;
     }
     return stage_file_record(f, false, {img, total}) ? Diff::Done : Diff::NoRoom;
@@ -299,12 +309,12 @@ fs::Err Staging::write_chunks(const char* path, std::size_t total, fs::Fs::Fill 
         if (d == Diff::NoArena) {
             const std::uint8_t h[2] = {std::uint8_t(f), 0};
             if (ring_.fits({std::uint32_t(2 + total), 0}) && ring_.append_fill(std::uint8_t(kRecFile), h, total, fill, ctx)) {
-                noted(f, std::uint32_t(2 + total));
+                noted(f, std::uint32_t(2 + total), total);
                 return fs::Err::Ok;
             }
         }
     }
-    overflow();
+    if (!overflow()) return last_err_;
     if (const fs::Err m = fs_.mkdir(kStageDir); m != fs::Err::Ok) return m;
     return fs_.write_chunks(path, total, fill, ctx);
 }

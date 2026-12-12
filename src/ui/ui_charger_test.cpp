@@ -3051,6 +3051,8 @@ uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
     const ct::Runner &r = s_.runner_;
     const ct::Interlude il = r.interlude();
     if (hs_) { out.put(hs_); return 0; }
+    if (s_.prep_) { out.put(K2_P("Saving last run")); return 0; }   // START waits for the last run's drain (no toast over Running)
+    if (s_.prep_note_until_ && static_cast<int32_t>(ctx_.now - s_.prep_note_until_) < 0) { out.put(K2_P("Last run not saved")); return 0; }
     if (r.steps().empty()) { out.put(K2_P("Starting")); return 0; }
     if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il).view()); return 0; }
     if (line_n_ == 0) return 0;

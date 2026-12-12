@@ -23,6 +23,7 @@ struct StageLog {
     std::uint32_t t0, last_ms;
     std::uint16_t erased;
     bool draining, full_logged;
+    bool live;   // a run is on the stage and not over (armed, or adopted at boot for a resume): the idle drain waits for its finish
 } g_sl;
 constexpr std::uint32_t kStageGapMs = 200;   // one drain write or erase per gap at idle (the pre-erase's pace)
 void stage_watch();
@@ -122,7 +123,7 @@ void mount() {
 bool stage_clean() { return g_st.mode() == Staging::Mode::Off || g_st.clean(); }
 
 bool stage_poll(std::uint32_t now) {
-    if (stage_clean() || now - g_sl.last_ms < kStageGapMs) return false;
+    if (g_sl.live || stage_clean() || now - g_sl.last_ms < kStageGapMs) return false;
     g_sl.last_ms = now;
     const Staging::Step s = stage_step();
     return s != Staging::Step::Idle && s != Staging::Step::Busy;
@@ -158,6 +159,7 @@ bool load(Replay& into) {
     g_j.adopt(into);   // later changes are written as changes to the section files read here
     g_sl.full_logged = false;
     if (g_st.mode() != Staging::Mode::Off && !g_st.resume(into.run_id)) K2LOG("[STAGE] run %u resumes on /jr (the stage is not clear)\n", unsigned(into.run_id));
+    g_sl.live = true;   // the run waits for its resume (or its close): its staged files stay on the stage until then
     return true;
 }
 
@@ -165,6 +167,7 @@ void arm_start(std::uint32_t run_id) {
     g_job = {true, true, systick::millis(), 0, 0, 0, 0, 0, 0, 0, 0};
     g_broken_logged = false;
     g_sl.full_logged = false;
+    g_sl.live = true;
     if (g_st.mode() != Staging::Mode::Off && !g_st.begin(run_id)) K2LOG("[STAGE] run %u not staged (the stage is not clear): it writes to /jr\n", unsigned(run_id));
     g_j.start_arm();
 }
@@ -175,6 +178,7 @@ void cancel() {
     if (g_j.working()) K2LOG("[CJRN] begin cancelled after %u pumps\n", static_cast<unsigned>(g_job.pumps));
     g_j.cancel();
     g_job.active = false;
+    g_sl.live = false;
 }
 void note(std::span<const charger_test::Step> steps, std::size_t index) { g_j.note(steps, index); }
 void note_plan(std::span<const charger_test::Step> steps) { g_j.note_plan(steps); }
@@ -226,6 +230,7 @@ void attempt(std::size_t index, std::uint8_t count) { const std::uint32_t t0 = s
 void finish(std::uint8_t state, std::uint8_t reason) {
     const std::uint32_t t0 = systick::millis();
     timed(K2_P("finish"), t0, g_j.finish(state, reason));
+    g_sl.live = false;
     if (g_st.run() != 0 && (g_st.staging() || g_sl.full_logged))
         K2LOG("[STAGE] run=%u records=%u bytes=%u/%u\n", unsigned(g_st.run()), g_st.records(), unsigned(g_st.bytes()), unsigned(g_st.capacity()));
 }

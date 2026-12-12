@@ -151,6 +151,11 @@ RESOLVE = [
     # The packed store's record visitor: each<F>'s thunk; Store::each_row (report cards) hands its visitor a page's row_visit.
     (r"k2::packstore::Store::each_raw", r"^k2::packstore::Store::each<.*_FUN\(", ("each",)),
     (r"k2::report_card::Store::each_row", r"^k2::\w+Page::row_visit\(", ("rowvisit",)),
+    # The ring log's record visitors (Ring::each<F>'s thunk under walk) and the record fill of append_fill: the journal's
+    # section fill, the stage's patch runs, append()'s span copy.
+    (r"k2::ringlog::Ring::walk", r"^k2::ringlog::Ring::each<.*_FUN\(", ("each",)),
+    (r"k2::ringlog::Ring::append_fill",
+     r"^k2::charger_journal::.*\(void\*, unsigned int, std::span<unsigned char|^k2::ringlog::Ring::append\(.*_FUN\(", ("fill",)),
     # Fs::list_raw's callback is a storage/journal-layer Fs::list<F> thunk (never a UI page lambda)
     (r"k2::fs::Fs::list_raw", r"^k2::fs::Fs::list<(?!.*Page::).*_FUN\(", ("list",)),
     (r"^(tud_task_ext|invoke_class_control|configuration_reset)",

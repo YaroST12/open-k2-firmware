@@ -250,16 +250,51 @@ void test_low_and_overflow() {
     Rig o;
     CHECK_EQ(o.st->begin(1), true);
     Model mo{};
+    unsigned refused = 0;
     for (unsigned j = 0; j < 30; ++j) {
-        mo[j % 5 + 1] = bytes(1900, j);
-        const scratch::Lease lease("test");          // whole Files, the fastest way to fill it
-        CHECK_EQ(int(chunks(*o.st, j % 5 + 1, *mo[j % 5 + 1])), int(fs::Err::Ok));
+        const Bytes b = bytes(1900, j);
+        fs::Err e;
+        {
+            const scratch::Lease lease("test");      // whole Files, the fastest way to fill it
+            e = chunks(*o.st, j % 5 + 1, b);
+        }
+        if (e == fs::Err::Again) {   // the drain needs the arena: this write fails, nothing staged is voided
+            ++refused;
+            CHECK_EQ(o.st->staging(), true);
+            CHECK_EQ(o.merged_is(mo), true);
+            e = chunks(*o.st, j % 5 + 1, b);         // the arena free: the overflow drains, the write goes to the volume
+        }
+        CHECK_EQ(int(e), int(fs::Err::Ok));
+        mo[j % 5 + 1] = b;
     }
+    CHECK_EQ(refused, 1u);
     CHECK_EQ(o.st->overflowed(), true);
     CHECK_EQ(o.merged_is(mo), true);
     o.boot();
     CHECK_EQ(o.merged_is(mo), true);
     CHECK_EQ(o.volume_is(mo), true);
+}
+
+// The low water follows the largest file staged: room for it (grown by kGrowSlack) and a Drained, so the journal's next write of
+// that file never meets a full ring and overflow() stays the fallback.
+void test_low_water_follows_the_largest_file() {
+    Rig r;
+    CHECK_EQ(r.st->begin(1), true);
+    CHECK_EQ(r.st->low_water(), cj::Staging::kLowWater);
+    CHECK_EQ(int(chunks(*r.st, kPd, bytes(300, 1))), int(fs::Err::Ok));
+    CHECK_EQ(r.st->low_water(), cj::Staging::kLowWater);   // small files: the fixed floor
+    CHECK_EQ(int(chunks(*r.st, kPps, bytes(1500, 2))), int(fs::Err::Ok));
+    CHECK_EQ(r.st->low_water(), 2u + 1500u + cj::Staging::kGrowSlack);
+    r.boot();                                                // an adopted run keeps it (the scan sees the File)
+    CHECK_EQ(r.st->low_water(), 2u + 1500u + cj::Staging::kGrowSlack);
+    unsigned k = 0;
+    while (!r.st->low() && k < 50) { CHECK_EQ(int(chunks(*r.st, kPps, bytes(1500, 3 + k))), int(fs::Err::Ok)); ++k; }
+    CHECK_EQ(r.st->low(), true);
+    CHECK_EQ(r.st->overflowed(), false);                     // low came before any write met a full ring
+    unsigned n = 0;
+    while (r.st->staging() && n < 20) { r.st->step(false); ++n; }   // the journal's drain, one file a pump
+    CHECK_EQ(int(r.st->mode()), int(cj::Staging::Mode::Spent));
+    CHECK_EQ(r.st->overflowed(), false);
 }
 
 // A power cut at any program or erase: staged writes read back as before or after the write the cut fell in; a cut in the drain
@@ -342,6 +377,7 @@ int main() {
     test_foreign_sectors_are_erased();
     test_begin_over_staged_records_voids_them();
     test_low_and_overflow();
+    test_low_water_follows_the_largest_file();
     test_power_cut_everywhere();
     return test_report("test_journal_stage");
 }

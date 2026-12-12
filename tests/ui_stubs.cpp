@@ -1308,8 +1308,13 @@ static void note_write() {
     if (g_stub.journal_quiet && g_stub.journal_quiet()) g_stub.journal_writes_quiet++;
 }
 // The polled jobs: a stand-in with the same shape as the real one (one write per pump, working() until the last).
-bool stage_clean() { return true; }
-Prep prep_step() { return Prep::Done; }
+bool stage_clean() { return g_stub.stage_busy == 0 && !g_stub.stage_fail; }
+Prep prep_step() {
+    ++g_stub.prep_steps;
+    if (g_stub.stage_fail) { g_stub.stage_fail = false; g_stub.stage_busy = std::max(g_stub.stage_busy, 1); return Prep::Failed; }
+    if (g_stub.stage_busy > 0) --g_stub.stage_busy;
+    return g_stub.stage_busy ? Prep::Busy : Prep::Done;
+}
 bool stage_poll(std::uint32_t) { return false; }
 void arm_start(std::uint32_t) {
     g_stub.journal_arms++;
