@@ -18,12 +18,13 @@ are not equally removable:
 
 | Build | text | .bss (_ebss) | PSP stack |
 |---|---|---|---|
-| main 713d3141 | 803304 | 0x20015774 | 8544 |
+| main 713d3141 (the main checkout's 1.4.2-611-bd24e3a6 gate build; same code, shorter version string, so deltas hold to a few tens of bytes) | 803304 | 0x20015774 | 8544 |
 | A: persistence stubbed | 800872 (-2432) | -156 B | +128 |
 | B: A + captures + page stubbed (live ring kept) | 791036 (-12268) | -6316 B | +6272 |
 
 - Of B's -9836 B over A, the page and its decoders (`BlackBoxPage`, `pdtrace::view` row/identity code) are ~7.5 KB.
-  The capture code is ~2 KB.
+  The capture code is ~2 KB. So the page, not persistence, is the big text item. "Page off, captures still readable
+  by remote and web" is the next text lever (about -7.5 KB, RAM unchanged).
 - Zero-wait block: `bbpersist::poll` (948 B) is pinned there (link.ld:132), along with the `Captures` templates
   (link.ld:99).
 - Stack: the deepest main-loop path through `bbpersist` is 1880 B (tools/stack_depth.py `--via bbpersist`). The
@@ -59,16 +60,21 @@ are not equally removable:
 - Web: the `c-bb` capture list, timeline and JSON use ops 4-5. "Recent PD messages" uses op 0 (live ring).
 - k2_stream: the `trace` kind streams every ring record (dbg_stream_hw.cpp:96,111). A capture is a copy of ring
   records (1.5 KB before the trigger plus 500 ms after), so a recorded run already holds every capture's content. The
-  exception is Edges, which only reach the slot or virtual slot 3. The standing rule (record before HW runs) makes the
-  stream the primary record.
+  exception is Edges, which only reach the slot or virtual slot 3. That holds only while the stream keeps up with the
+  4 KB ring; captures exist to survive a wrap. On record, every stream heartbeat in runs/ (294,101 lines) reads
+  `lost: trace=0`. The standing rule (record before HW runs) makes the stream the primary record. Captures matter when
+  no host records.
 - PD Spec, charger test, PD Stress: no verdict reads a pdtrace capture. Their timing comes from INT_N stamps and
   transcap (`Recorder<1920,64>`). They use `pdtrace::mark` and `since_activity_ms` only.
 - Forensics:
   - Every Black Box finding in CHARGER_QUIRKS and ROADMAP (hard-reset-on-late-request, epr-entry, avs-after-skedb,
     budget-reannounce-mid-run, the PD Stress soft-reset unplug, and others) came from a live-ring dump or a RAM capture
     read while the K2 was up (runs/*/bb*.txt, runs/ct-dialog/captures*.txt, runs/kowsi/capture_*.txt).
-  - No artifact in runs/ shows a flash-reloaded capture used for a finding. The one boot line with stored entries
-    (`[BBSTORE] ring=1 entries=15`, runs/2026-12-10-recorder-hw) is a feature check.
+  - No identifiable finding used a flash-reloaded capture. A reloaded slot has `at_ms = 0`, so reloaded slots in one
+    listing share one `age_ms`. Of the 11 capture listings in runs/, only fh22-final/s1/bb_captures.json shows it (two
+    `vbus_dip` at 36960 ms). The FH22 record in CHARGER_QUIRKS cites the ring dump from that folder, not those
+    captures. The one boot line with stored entries (`[BBSTORE] ring=1 entries=15`, runs/2026-12-10-recorder-hw) is a
+    feature check.
   - The self-powered VBUS-loss study (runs/2026-11-09-vbus-loss/analysis.md) found that persistence cannot cover the
     case it would matter for. A save needs the 500 ms post window, then 300 ms of quiet, and a held run defers
     `VbusDip` to the run's end. A self-powered K2 dies first.
@@ -87,8 +93,11 @@ are not equally removable:
 
 ## Recommendation: (b)
 
-`.noinit` survives a warm reset (fault handler SYSRESET, reboot chord, remote reset) and does not survive a dark:
-0 of 32 probe words after 1 s (rd_comeback.cpp:132, session_store.hpp:23). So (b) covers exactly the crash and reboot
+`.noinit` does not survive a dark: 0 of 32 probe words after 1 s (rd_comeback.cpp:132, session_store.hpp:23). The
+reset paths that keep it are the fault handler (fault.cpp:59) and the reboot chord (main.cpp:126), both plain
+SYSRESETREQ. Assumption, not yet measured: the 32-word probe is the only proof that SRAM survives a warm reset, and a
+bootloader runs before the app (it starts at 0x08003800). Nothing shows the bootloader leaves a 10 KB region alone, so
+the first hardware step checks that. So (b) covers exactly the crash and reboot
 case. DFU entry wipes SRAM (dfu.cpp:66), so a flash starts clean. Flash persistence never covered a power loss
 before the save either.
 
@@ -97,7 +106,8 @@ before the save either.
 1. The live ring stays in every build. No flag.
 2. Flash persistence goes completely. No trigger-only variant, so the open 80 ms stall bug closes with it rather than
    needing a stepped write.
-3. `g_ring` and `g_caps` move to `.noinit` behind a header (magic, layout version), so RAM is unchanged.
+3. `g_ring` and `g_caps` move to `.noinit` behind a header (magic, layout version, CRC over the ring indices, the slot
+   metadata and the slot bytes; a record walk alone accepts corrupted payload), so RAM is unchanged.
    - Boot after a warm reset (`sysreset::warm()`, main.cpp:165, and a valid header): keep the slots that pass
      a record walk (the same checks as `remote` cap read) and flag them "previous boot". Then freeze the old ring's
      last 1.5 KB into a slot with a new `Trigger::Reboot = 7` (appended), and only then clear the ring.
@@ -115,15 +125,25 @@ before the save either.
 
 ### Migration (one k2-dev branch)
 
-- Delete `include/k2/core/bbpersist.hpp`, `src/core/bbpersist.cpp`, `include/k2/core/bbstore.hpp`,
-  `tests/test_bbpersist.cpp` and `tests/test_bbstore.cpp`. Move `IdleGate` into pdtrace.hpp.
+- Delete `include/k2/core/bbpersist.hpp`, `src/core/bbpersist.cpp`, `tests/test_bbpersist.cpp` and
+  `tests/test_bbstore.cpp`. `bbstore.hpp` is shared: 41 files name it, for the `crc16` alias (cards, journals, twin
+  library, transcap store, loop probe), `IdleGate` / `kIdleMs` (pdtrace) and `kRingKind` (fs_flash.cpp:80). Keep those
+  and delete only `bbstore::Ring`, `Entry`, `Meta`, `Stats`; or move them to ringlog.hpp and pdtrace.hpp and update
+  every include. Derive the list with `rg -l 'bbstore|bbpersist' src include tests tools`.
 - Remove the callers: main.cpp:219, main_loop.cpp:259-264 (`bb_wrote` goes to false), ui_charger_test.cpp:1296 and
   1687, transcap.cpp:96, and the link.ld:132 pin.
-- Host tests: `test_run_writes` (its Black Box rows), and a new noinit restore test (garbage, a valid header,
-  torn slots).
+- UI: ui_blackbox.cpp:161 ("Storage off. Not kept": the empty list just says "No captures yet") and :198 (the
+  `stored` branch becomes "previous boot").
+- Host tests: `test_run_writes` (its Black Box rows), `world_sim.cpp`, `test_volume_budget.cpp`, `ui_stubs.{h,cpp}`,
+  and a new noinit restore test (garbage, a valid header with a bad CRC, torn slots).
+- Tools: the "Card / Black Box storage" readout in k2_remote.py and k2proto.js / k2.html (the `rings` byte stays,
+  because transcap uses it; only the wording changes).
 - Docs: ROADMAP "Black Box" table (the stale "/bb files (32)" row), ARCHITECTURE "Flash writes during a charger test"
   and "Ring logs", USER_GUIDE "persistence across power-off", and `[BB]` / `[BBSTORE]` in logdb.
 - Hardware validate:
+  - First, before any code: a full-region SRAM pattern check (10 KB at the planned `.noinit` address) over an OK+Back
+    reboot and over a forced fault. If the bootloader touches it, (b) falls back to "RAM-only, cleared at boot", which
+    saves the same bytes.
   - Trigger a capture, then do an OK+Back reboot. The list shows it as previous boot, plus a Reboot capture holding
     the last PD records.
   - Unplug for 2 s: nothing restored, and no garbage.
