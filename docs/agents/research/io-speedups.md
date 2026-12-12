@@ -10,7 +10,7 @@ Every number carries its source:
 - **[ms]** measured on the K2 with the SysTick clock (`systick::millis` / `ticks`). **Blind to erases**: an erase runs with
   PRIMASK set, SysTick delivers at most one tick for the whole erase.
 - **[host]** RAM-disk counts from the host tests (`tests/ramdisk.hpp`). Only counts are firm; its ms (35 ms an erase,
-  0.2 ms a half-word) are a model, and two device figures already disagree with it (below).
+  0.2 ms a half-word) were a model; since 2026-12-12 it uses the measured flash rates (9.7 us a half-word, 45 ms an erase).
 - **[code]** read from the tree or from `build/open_k2.elf` / `.map` of `bd24e3a6`.
 - **[recalled]** from memory of the MCU documentation, which is not in the tree. Not a fact until the listed device check.
 
@@ -22,6 +22,11 @@ Every number carries its source:
 | `paint::meter` `fs_ms` (`debug lcd`) | [ms] (`systick::ticks` deltas in `src/drivers/fs_flash.cpp`) | the same: erase-blind |
 | `[PDSPEC] save end: 9 passes, worst 58.8 ms` | [cyc] (stage meter) | the whole pass, erase included |
 | `bbpersist` pass 80 ms, ring maintenance erase ~70 ms | [cyc] | one erase + the pass's other work |
+
+**Superseded 2026-12-12** (cycle counter, `runs/2026-12-12-io/combined`): an erase is 42-49 ms, a half-word program 9.7 us
+(a word program 9.3 us), and one card write (`[FS] write card 58 ms erases=1 bytes=1208`, now on the save clock that counts
+erases) is a 49 ms erase, about 6 ms of programs and about 3 ms of everything else. The all-in figures below came from older
+firmware on the erase-blind clock.
 
 So one 2 KB erase is about **50-70 ms [cyc]** on this K2 (an upper bound: those passes hold other work too), not the
 35 ms of the host model.
@@ -395,8 +400,8 @@ PD Spec records, moved to the slow store when idle and kept across a reboot. Tag
 
 | Reboot | .noinit SRAM | Backup registers | Flash |
 |---|---|---|---|
-| Warm (SYSRESETREQ, watchdog, fault) | lost below 0x20000660 (the `sr=` probe reads 0 of 32 on every warm boot on record); above it, not measured | survives | survives |
-| Short VBUS dark of a self-powered K2 (handover, planned re-attach, charger reset) | **not measured**: the probe reads 0 of 32 after a dark, but it reads 0 after a warm reset too (see below) | survives [measured: power-on boots with `bp=N:1`] | survives |
+| Warm (SYSRESETREQ, watchdog, fault) | lost below 0x20000660 (the bootloader zeroes it); kept above it (`sr=32` on a warm reboot of 4d012861) | survives | survives |
+| Short VBUS dark of a self-powered K2 (handover, planned re-attach, charger reset) | **lost**: 0 of 32 after a 0.5 s dark, with the probe above the bootloader's range [measured, below] | survives [measured: power-on boots with `bp=N:1`] | survives |
 | Unplug and wait | lost | lost | survives |
 
 **The `sr=` probe is blind.** `g_probe` sits at the start of `.noinit` (0x200003C8-0x20000447 in 1.4.2). The bootloader
@@ -409,12 +414,15 @@ above 0. Two of them:
   (power-on flag set, backup session kept: a short dark).
 
 The 2026-11-11 figure "0 of 32 after a 1 s dark" (commit 7c035f66, `runs/2026-11-11-iq4-bridge`, a directory no longer in
-`runs/`) is the same zeroing, not decay. Whether SRAM above 0x20000660 survives a self-powered dark is unknown. The
-backup registers did survive darks that raised the power-on flag, which suggests that SRAM might survive too. Only a
-measurement can settle it.
+`runs/`) was the same zeroing, not decay.
 
-The reboots an in-progress run must ride out are the second row: a self-powered K2 dies with VBUS. Flash bridges it, and so
-do the backup registers for a few bytes. RAM bridges it only if the measurement below says so.
+**Measured 2026-12-12** (1.4.2-658-4d012861, `.noinit` moved to 0x20012C70, `runs/2026-12-12-io/dark/A.txt`): a warm
+reboot reads `sr=32`, so the probe works. Then every cable was pulled for about 0.5 s and the PC cable put back. The boot
+read `rf=C000000 w=0 ... sr=0 bp=13:1`: a cold reset, all 32 SRAM words lost, and the backup-register session kept.
+SRAM does not ride out even a short dark; the backup registers do.
+
+The reboots an in-progress run must ride out are the second row: a self-powered K2 dies with VBUS. Only flash bridges it,
+and the backup registers for a few bytes.
 
 
 
@@ -425,18 +433,20 @@ The backup registers are mostly taken:
 
 ### What the journal costs today
 
-From `tests/test_run_writes.cpp`, run on this branch: a 39-row FH22-shaped run on a counting RAM disk, with the cost model
-35 ms per erase and 0.2 ms per half-word.
+From `tests/test_run_writes.cpp`: a 39-row FH22-shaped run on a counting RAM disk, with the measured rates of 45 ms per
+erase and 9.7 us per half-word (flash only: the CPU around it is not in the model).
 
 | Journal writer | Erases | Half-words | Model cost | Why |
 |---|---|---|---|---|
-| Arm (sections, header, meta) | 3 | 2,020 | 509 ms | at START, link at 5 V |
-| Phase marker `ph.rec` (17, before each above-5 V request) | 1 | 1,445 | 324 ms | a small inline commit each, plus a compaction |
-| Row verdicts (`/jr/<section>` rewrites) | 13 | 11,629 | 2,781 ms | a section over 256 B is copied into a fresh block: one erase per verdict |
-| Finish | 0 | 63 | 13 ms | |
-| **Inside the run** | **17** | **15,157** | **3.6 s** | the Black Box adds 0 erases and 290 half-words |
+| Arm (sections, header, meta) | 3 | 2,020 | 155 ms | at START, link at 5 V |
+| Phase marker `ph.rec` (17, before each above-5 V request) | 1 | 1,445 | 59 ms | a small inline commit each, plus a compaction |
+| Row verdicts (`/jr/<section>` rewrites) | 13 | 11,629 | 698 ms | metadata commits; the erases are mostly compactions of the journal's pairs (below) |
+| Finish | 0 | 63 | 1 ms | |
+| **Inside the run** | **17** | **15,157** | **0.91 s** | the Black Box adds 0 erases and 290 half-words |
 
-The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M1 replaces the model with real numbers.
+The 3.6 s this table gave before 2026-12-12 came from the old 0.2 ms a half-word, about 20 times the measured program time.
+The device does more than the model: the arm logged `[TEST] journal armed in 336 ms` (2026-12-12, `runs/2026-12-12-io/combined`)
+against 155 ms of flash, so about 180 ms of the arm is CPU (being split on the K2).
 
 ### Options
 
@@ -446,20 +456,14 @@ The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M
    - The minimum is 2 metadata blocks plus data, about 8 KB, which is most of the fill.
    - littlefs copy-on-write keeps the same one-erase-per-verdict pattern.
    - Erase coherence of the SRAM copy is untested.
-2. **RAM staging (`.noinit` above 0x20000660, or EOPB0 RAM).** Open, pending one measurement.
-   - Gain: no flash writes during a run (the journal's 17 erases and about 3.6 s of modelled stall per 39-row run go).
-   - Loss: an unplug mid-run loses the run. The journal survives that today.
-   - **Measurement:** first move `.noinit` above 0x20000660 (or `ASSERT(_snoinit >= 0x20000660)` with `.data`/`.bss`
-     placed first). Then a warm reset must read `sr=32`, which proves the probe works. Then run self-powered darks of
-     about 30 ms, 1 s and 5 s and read `sr=` and `bp=` on the comeback.
-   - If SRAM survives the darks: RAM staging covers the reboot that matters, at zero flash cost. Then the choice
-     between 2 and 3 is whether a run must survive an unplug.
+2. **RAM staging (`.noinit` above 0x20000660, or EOPB0 RAM).** Rejected: SRAM lost all 32 probe words over a 0.5 s dark
+   (measured 2026-12-12, above), so it covers only the warm reset, which flash covers already.
 3. **A pre-erased, append-only staging ring in bank 2. Recommended.**
    - **Layout:** two sectors (4 KB) on the existing `ringlog::Ring` code: kind byte, CRC per record, torn records
      skipped, power-cut tested in `test_ringlog`. Either carve them from the 16-sector debug ring, or use a record kind
      in the debug ring with a pin that keeps the Black Box maintenance off live records.
    - **During a run, each verdict appends one record:** run id, section, ordinal and the 18-byte row, about 24 B or 12
-     half-words. That is 2.4 ms on the model, 1.2-3 ms on the device, and no erase.
+     half-words. That is about 0.1 ms of programs and no erase.
    - **Phase markers:** the 17 markers become 8-byte records the same way.
    - **Fold:** at a unit boundary or the run's end, on a quiet link (the journal pump's rule), fold the records into the
      `/jr` sections. B's pre-erase makes that fold a program only. The ring sectors are then erased while idle.
@@ -470,8 +474,8 @@ The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M
 
      | | Erases | Half-words | Model cost |
      |---|---|---|---|
-     | Inside the run, today | 17 | 15,157 | 3.6 s |
-     | Inside the run, with the ring | 3 (the arm's) | about 2,700 | about 0.6 s |
+     | Inside the run, today | 17 | 15,157 | 0.91 s |
+     | Inside the run, with the ring | 3 (the arm's) | about 2,700 | about 0.16 s |
      | The old row cost, moved to idle after the run | about 5 (one per section) | | |
 
    - **Cost:**
@@ -484,10 +488,8 @@ The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M
    - They would replace the 17 `ph.rec` commits.
    - They survive the 1 s dark measured so far. Longer darks and the bootloader's use of DR1-DR3 are unknown.
 
-Recommendation: first the `.noinit` move and the dark measurement in option 2. It is one link.ld change and one hardware
-run, and the Black Box captures and the battery checkpoint need the move anyway (both start below 0x20000660). If SRAM
-survives the dark and a run need not survive an unplug, take option 2. Otherwise take option 3 with the shared debug ring,
-after B lands, so the fold uses the pre-erased blocks. PD
+Recommendation: option 3 with the shared debug ring, now that B is in, so the fold uses the pre-erased blocks. Option 2 is
+out (SRAM is lost over a 0.5 s dark). PD
 Spec's stepped saves (`PdSpecSession::save_poll`) already save at the end. They only need the ring if a mid-run PD Spec
 resume is wanted.
 
@@ -569,9 +571,10 @@ which is never a free block, so B cannot take it.
   - `debug flash reset`, leave the K2 idle for about 30 s until `[FS] pre-erase ready=32` is logged.
   - Run a Medium charger test, then read `debug lcd` `erases`.
   - Expected: about 3 during the run against about 17 today, and `[FS] write ... erases=0` on the row saves.
-  - **Host result (f803a8d8, `test_run_writes`): 13 against 17.** All four data blocks the run allocates come pre-erased
-    (28 marks are left unused). The other 13 erases are metadata compactions of the journal's pair. A pair's other block
-    is in use, so B cannot take them. The expectation above was wrong.
+  - **Host result (f803a8d8, `test_run_writes`): 13 against 17.** Four erases land on marked blocks (28 marks are left
+    unused). Of the 13 left, 12 erase a block that was in the tree before the call: a metadata pair's other block,
+    compacted. B cannot take those. One erases a free block freed during the run itself; no pre-erase runs during a test.
+    The expectation above was wrong.
   - **Card saves are the case B covers.** One card write on the K2 (2026-12-12, `runs/2026-12-12-io/combined`) is
     `[FS] write card 58 ms erases=1 bytes=1208`: a 49 ms erase, about 6 ms of programs (604 half-words at 9.7 us), and about
     3 ms of CPU. Its one erase is the new data block, which B pre-erases.

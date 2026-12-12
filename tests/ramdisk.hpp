@@ -41,6 +41,7 @@ public:
     int erase(std::uint32_t b) override {
         if (b >= blocks_) return k2::fs::kIoFail;
         ++erases;
+        if (erase_log) erase_log->push_back(b);
         if (dead_) return k2::fs::kIoFail;
         std::uint32_t take = k2::fs::kBlockSize;
         if (cut_ == 0) { dead_ = true; take = k2::fs::kBlockSize / 2; }
@@ -55,14 +56,16 @@ public:
     // Operations since the last call (programs + erases): how many cut points a sweep must cover.
     int ops_done() const { return int(progs + erases); }
     void reset_counters() { progs = erases = halfwords = read_bytes = 0; }
-    // What the operations since the last reset hold the main loop for on the device, in ms: about 0.2 ms per programmed
-    // half-word (interrupts off per half-word, the loop starved for the whole call) and about 35 ms per sector erase
-    // (measured 2026-11-08 on the K2: a 57-row begin of 7.5k half-words and 9 erases took 1.47 to 2.18 s).
-    double cost_ms() const { return 0.2 * double(halfwords) + 35.0 * double(erases); }
+    // What the operations since the last reset hold the main loop for on the device, in ms, at the flash rates measured on
+    // the K2 on 2026-12-12 (cycle counter, runs/2026-12-12-io/combined): 9.7 us per programmed half-word and 45 ms per
+    // sector erase (42-49 ms). The CPU time around them (littlefs, packstore) is not in it.
+    static constexpr double kHalfwordMs = 0.0097, kEraseMs = 45.0;
+    double cost_ms() const { return kHalfwordMs * double(halfwords) + kEraseMs * double(erases); }
     std::vector<std::uint8_t>& image() { return mem_; }
     std::uint32_t blocks() const { return blocks_; }
 
     std::uint64_t progs = 0, erases = 0, halfwords = 0;
+    std::vector<std::uint32_t>* erase_log = nullptr;   // when set: every erased block, in order
     std::uint64_t read_bytes = 0;   // bytes littlefs read: the cost proxy of a volume walk (used_blocks reads every metadata block)
 
 private:

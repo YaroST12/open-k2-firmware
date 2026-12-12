@@ -2341,7 +2341,7 @@ struct Calls {
         const double c = v.disk.cost_ms();
         worst = std::max(worst, c);
         if (data) worst_data = std::max(worst_data, c);
-        else if (c > 50.0) {   // a metadata commit that compacted its pair (one erase + the pair's live data)
+        else if (v.disk.erases > 0) {   // a metadata commit that compacted its pair (one erase + the pair's live data)
             ++compactions;
             CHECK_EQ(unsigned(v.disk.erases), 1u);
         }
@@ -2435,7 +2435,7 @@ static void test_spec_save_stepped() {
     }
     std::printf("  stepped PD Spec save: %d calls, worst data call %.1f ms, worst call %.1f ms (%d metadata compactions)\n", k.calls,
                 k.worst_data, k.worst, k.compactions);
-    CHECK_EQ(k.worst_data <= 40.0, true);
+    CHECK_EQ(k.worst_data <= k2test::RamDisk::kEraseMs + 0.5, true);   // one erase or one 256 B window, never both
 }
 
 // The charger test's merge in stepped mode on a full store: the same end state as the whole merge.
@@ -2491,7 +2491,7 @@ static void test_stepped_merge_calls() {
     CHECK_EQ(v.s->find(0x6000, g), 1);
     CHECK_EQ(v.s->steps(g.card_no, out), fx.size());
     std::printf("  stepped merge, full store: %d calls, worst data call %.1f ms, worst call %.1f ms\n", k.calls, k.worst_data, k.worst);
-    CHECK_EQ(k.worst_data <= 40.0, true);
+    CHECK_EQ(k.worst_data <= k2test::RamDisk::kEraseMs + 0.5, true);   // one erase or one 256 B window, never both
 }
 
 // A power cut at every program and erase of a stepped section save and run file: the section is the old one or the new one, the

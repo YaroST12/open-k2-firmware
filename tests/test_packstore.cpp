@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Host tests for the packed record store (k2/core/packstore.hpp) on a littlefs RAM disk: round trips, packing, the journal
 // floor, a power cut at every program and erase of a save, a move, a delete and a scrub merge, and the flash cost of the
-// stores at their caps (the cost model of tests/ramdisk.hpp: 0.2 ms per programmed half-word, 35 ms per erase).
+// stores at their caps (the cost model of tests/ramdisk.hpp: the measured flash rates).
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -495,8 +495,8 @@ Steps drive(Vol& v, ps::Store& s, Op op) {
         ++r.calls;
         r.worst = std::max(r.worst, v.disk.cost_ms());
         if (data) r.worst_data = std::max(r.worst_data, v.disk.cost_ms());
-        else if (v.disk.cost_ms() > 50.0) { ++r.compactions; CHECK_EQ(unsigned(v.disk.erases), 1u); }
-        if (std::getenv("STEP_TRACE") && v.disk.cost_ms() > 50.0)
+        else if (v.disk.erases > 0) { ++r.compactions; CHECK_EQ(unsigned(v.disk.erases), 1u); }
+        if (std::getenv("STEP_TRACE") && v.disk.erases > 0)
             std::printf("    call %d: %.1f ms, %u erases, %u half-words, flight phase %d, result %d\n", r.calls, v.disk.cost_ms(),
                         unsigned(v.disk.erases), unsigned(v.disk.halfwords), int(v.f.flight_phase()), int(r.last));
         if (r.last != ps::Err::Again) break;
@@ -541,7 +541,7 @@ void test_stepped_matches_sync() {
     both("merge on full", [](ps::Store& s, std::span<std::uint8_t> w) { return s.put(500, rec(500, 0, 1000), w); });
     std::printf("  stepped saves: worst data call %.1f ms, worst call %.1f ms (a metadata compaction: %d of %d calls), most calls a save %d\n",
                 worst_data, worst, compactions, calls, most);
-    CHECK_EQ(worst_data <= 40.0, true);   // one erase (35 ms) or one 256 B window (25.6 ms)
+    CHECK_EQ(worst_data <= k2test::RamDisk::kEraseMs + 0.5, true);   // one erase or one 256 B window, never both
 }
 
 // The plan's flight dropped from outside (another fs call that drops it): planned again from the files, the same end state. A
