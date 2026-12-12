@@ -10230,6 +10230,51 @@ static unsigned rows_at(const ct::Runner& r, uint8_t pos, ct::Unit u) {
     return n;
 }
 static unsigned asks_note(const ct::Runner& r) { return r.evidence().caps_ask_miss; }
+// The OnePlus 120W's own lists (runs/2026-12-12-oneplus120-capsfix, top plug, OnePlus identity): the first list of the attach has
+// 6 PDOs; the answer to Get_Source_Cap inserts PPS 5-5.9 V 5.1 A at slot 6 and moves PPS 5-21 V 3.25 A to slot 7.
+static pd::SourceCaps oneplus_caps(bool gated) {
+    const uint32_t first[] = {0x0001912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x00064145, 0xC1A43241};
+    const uint32_t full[] = {0x0001912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x00064145, 0xC0763266, 0xC1A43241};
+    pd::SourceCaps c; c.valid = true; c.spec_rev = 2; c.active_cc = 1;
+    c.raw_header = gated ? 0x79A1 : 0x61A1; c.num_pdos = gated ? 7 : 6;
+    for (unsigned n = 0; n < c.num_pdos; ++n) c.pdos[n] = pd::decode_pdo(gated ? full[n] : first[n]);
+    return c;
+}
+static void test_cable_gated_list_on_the_oneplus_lists() {
+    Fake f; f.first_list = oneplus_caps(false); f.gated_list = oneplus_caps(true); f.caps = f.first_list; f.ask_mode = 1;
+    f.in.cable_read = true; f.in.pd.state = pd::SinkState::Ready;
+    f.in.spoof_on = true; f.in.spoof_mv = 20000; f.in.spoof_ma = 5000; f.in.cable_observed = false;   // the presented OnePlus cable
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+    f.tick(r, 300000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.caps_asks, 1);   // one PD unit: these APDOs start at 5 V, so there is no PdLow attach
+    CHECK_EQ(r.evidence().num_pdos, 7);
+    unsigned wide = 0, low51 = 0;
+    for (const auto& s : r.steps()) {
+        if (s.algorithm != A::Pps) continue;
+        if (s.pos == 7) { ++wide; CHECK_EQ(pd::decode_pdo(s.pdo).max_mv, 21000u); }
+        if (s.pos == 6) { ++low51; CHECK_EQ(pd::decode_pdo(s.pdo).max_mv, 5900u); }
+    }
+    std::printf("[caps-ask] OnePlus lists: %u rows on PPS 5-21V (slot 7), %u on PPS 5-5.9V 5.1A (slot 6)\n", wide, low51);
+    CHECK_EQ(wide > 0, true); CHECK_EQ(low51 > 0, true);
+    CHECK_EQ(count_reason_all(r, ct::Reason::Withdrawn), 0u);
+    CHECK_EQ(count_reason_all(r, ct::Reason::CapsChanged), 0u);
+    CHECK_EQ(unsigned(r.evidence().rebalanced), 0u);
+    CHECK_EQ(asks_note(r), 0u);
+}
+// Open limit: the read is sampled when the contract settles. A source that reads the cable only after that gets no ask (the hardware
+// read comes ~170 ms before the first list, runs/2026-12-12-oneplus120-capsfix).
+static void test_cable_gated_read_after_the_contract_is_not_asked() {
+    Fake f; gated_fake(f, 1, false); ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd}), f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Baseline && f.detaches > 0; }, 30000), true);
+    f.in.cable_read = true;   // too late: the attach is over
+    f.tick(r, 300000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.caps_asks, 0);
+    CHECK_EQ(r.evidence().num_pdos, 6);
+}
 // Both PD units (Pd, PdLow) re-attach and each asks once: the plan has the gated APDO in both units, nothing is withdrawn.
 static void test_cable_gated_list_is_asked_at_every_pd_attach() {
     Fake f; gated_fake(f, 1, true); ct::Runner r(f);
@@ -10322,6 +10367,7 @@ static void test_cable_gated_list_is_asked_after_a_hold() {
 }
 int main() {
     test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();
+    test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();
     test_cable_gated_ask_costs_about_a_second_per_attach(); test_cable_gated_ask_unanswered_or_refused_is_a_note();
     test_cable_gated_ask_answered_by_a_hard_reset_recovers(); test_cable_gated_list_is_asked_after_a_hold();
     test_an_above_5v_request_waits_for_the_journal_without_blocking();

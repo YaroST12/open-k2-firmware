@@ -2693,7 +2693,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     }
     // The source read the cable on this attach: its first list may lack the cable-gated PDOs (OnePlus 120W, 2026-12-12), which only a
     // Get_Source_Cap brings. Asked once per Pd attach, before the plan follows the list; the contract is checked again after it.
-    if (att_ == Att::Contract && mode_ == Mode::Pd && in.cable_read && caps.valid) {
+    if (att_ == Att::Contract && settled && mode_ == Mode::Pd && in.cable_read) {
         att_ = Att::Ask; ask_.begin(in.now);
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
