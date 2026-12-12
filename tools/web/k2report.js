@@ -105,7 +105,8 @@ var K2Report = (function () {
     P40: "Level keeps up: no fold, no track break",
     P50: "In band 25 ms (small step), 275 ms (large)",
     P55: "Same request from above and below: 40 mV apart",
-    P60: "PS_RDY within the band limit + 2 ms",
+    P60: "PS_RDY in 325 ms (small step), 275 ms (large) + 2 ms",
+    P61: "Small-step PS_RDY within 25 ms + 2 ms (note only)",
     P70: "20 mV steps settle in 25 ms (below meter LSB)",
     P80: "Peak or dip inside +-5 % plus 100 mV",
     P90: "Once in band, out for 150 ms at most",
@@ -151,8 +152,24 @@ var K2Report = (function () {
     X20: "PPS_Status within 15 ms + 2 ms on the wire"
   };
   function shown(c) { return c.verdict !== "skip" && c.verdict !== "pending" && c.n > 0; }
+  // P60 judges a small PPS step as the compliance test does (325 ms); P61 keeps the spec figure (25 ms) as a note. A record without the
+  // P61 cell judged P60 at 25 ms + 2 ms on a small step: a fail there says so.
+  var RDY_NOTE = "The USB PD spec figure is 25 ms (4.5.2.1). The compliance test allows 325 ms.";
+  var RDY_NOTE_OLD = "This run judged small steps at the USB PD spec figure, 25 ms + 2 ms. The compliance test allows 325 ms.";
+  function rdyNote(d) {
+    var by = {};
+    (d.checks || []).forEach(function (c) { by[c.key] = c; });
+    var c = by.pps_ps_rdy, s = by.pps_rdy_spec;
+    if (!c) return;
+    if (s && s.verdict !== "pending") c.why_note = s.verdict === "unverified" ? RDY_NOTE : null;   // an older record reads P61 pending
+    else {
+      c.why = "PS_RDY within the band limit + 2 ms";
+      c.why_note = shown(c) && c.fails ? RDY_NOTE_OLD : null;
+    }
+  }
+  function whyOf(c) { return c.why || WHY[P().pdSpecRef(c.key)] || ""; }
   // Web names where the K2's short label was cut to fit its row.
-  var WLABEL = { pps_status_time: "PPS_Status time" };
+  var WLABEL = { pps_status_time: "PPS_Status time", pps_rdy_spec: "PPS PS_RDY 25 ms" };
   // The checks' words for a blob decode (the QR decode, pdspec.js, already carries them): text, limit_text, at_text.
   function withWords(d) {
     var p = P(), keys = p.PDSPEC_CHECKS.map(function (c) { return c.key; });
@@ -163,6 +180,7 @@ var K2Report = (function () {
       c.limit_text = s ? p.pdSpecLimit(c) : null;
       c.at_text = s ? p.pdSpecAt(c, keys.indexOf(c.key), d.version, d.passes) : null;
     });
+    rdyNote(d);
     return d;
   }
   // The checks by key family (k2proto PDSPEC_KEY_FAMILIES), each family in key order: the display order.
@@ -280,7 +298,7 @@ var K2Report = (function () {
     var foc = open !== undefined;
     return '<div class="r-ck' + (foc ? " r-foc" : "") + '" data-ck="' + esc(c.key) + '" tabindex="0">' + '<div class="r-lead">' + vcell(c.verdict) + "</div>" +
       bx("r-nm", ckName(c)) + bx("r-ms", ckMeas(c)) + (n ? "" : bx("r-wn", shown(c) ? esc(c.limit_text) : "") + bx("r-at", shown(c) ? esc(c.at_text) : "") +
-      bx("r-nn", ckN(c)) + bx("r-why", esc(WHY[P().pdSpecRef(c.key)] || ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
+      bx("r-nn", ckN(c)) + bx("r-why", esc(whyOf(c)) + (c.why_note ? '<span class="r-whyn">' + esc(c.why_note) + "</span>" : ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
   }
   function ckHead(n) {
     return n ? "" : '<div class="r-ck r-hd">' + bx("r-lead", "") + bx("r-nm", "check") + bx("r-ms", "measured, worst") + bx("r-wn", "pass window") +
@@ -290,7 +308,7 @@ var K2Report = (function () {
   function ckOpen(c, n, curve) {
     var rows = [];
     if (n && shown(c)) rows.push(["Window", esc(c.limit_text)], ["Where", esc(c.at_text)], ["n / fails", ckN(c)]);
-    var out = (rows.length ? kv(rows) : "") + (n ? hint(WHY[P().pdSpecRef(c.key)] || "") : "");
+    var out = (rows.length ? kv(rows) : "") + (n ? hint(whyOf(c)) : "") + (n && c.why_note ? hint(c.why_note) : "");
     if (curve === undefined) return out;
     return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve. The web was not attached to this step"));
   }

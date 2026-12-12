@@ -340,7 +340,8 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
         const bool epr = (cur_.flags & kTrEpr) != 0;
         if (fam_ == Family::Pps) {   // a programmable step: its own PS_RDY check and window
             const bool avs = prog().kind == ProgKind::Avs;
-            const std::int32_t ms = step_limit_ms(avs, pdspec::large_step(avs, std::abs(tgt_mv_ - from_mv_)), epr_pos(tgt_pos_));
+            const bool large = pdspec::large_step(avs, std::abs(tgt_mv_ - from_mv_));
+            const std::int32_t ms = !avs && !large ? std::int32_t(pd::spec::kSrcTransReqSprMs) : step_limit_ms(avs, large, epr_pos(tgt_pos_));
             meas(avs ? Check::AvsPsRdy : Check::PpsPsRdy, {kNever, 0, 0, ms * 1000, tgt_pos_, static_cast<std::uint8_t>(tgt_mv_ / 100)});
         } else {
             meas(Check::PsRdyTime, {kNever, 0, 0, std::int32_t((epr ? pd::spec::kSrcTransReqEprMs : pd::spec::kSrcTransReqSprMs) * 1000), tgt_pos_, 0});
@@ -604,6 +605,8 @@ Engine::Lat Engine::latencies(const Edges& e, const Snapshot& s, Check rdy_c, st
     if (have_acc && have_rdy) {
         l.rdy = true;
         if (!rdy_gap) l.rdy_us = rdy - acc;
+        l.rdy_exact = rdy_exact;
+        l.rdy_gap = rdy_gap;
         const Meas m{std::int32_t(l.rdy_us), rdy_gap, 0, rdy_lim_us, a, b};
         if (judge_time(rdy_c, m, rdy_exact)) l.rdy_bad = !pdspec::passes(Kind::Max, m);
         else l.rdy_unjudged = true;
@@ -865,8 +868,17 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
     const ProgMeas m = measure_prog(mv, o);
     cur_ = {};
     // PS_RDY is a received message: its limit carries the wire allowance (pd_spec_timing.hpp kPsRdyWireOverheadMs); the band does not.
-    const std::int32_t rdy_ms = step_limit_ms(mv.avs, m.large, epr_pos(mv.pos)) + std::int32_t(pd::spec::kPsRdyWireOverheadMs);
+    // A PPS step up to vPpsSmallStep is judged as the compliance test judges it (tSrcTransReq, CTS TEST.PD.PS.SRC.2 #2; #9 checks only
+    // VBUS); the spec figure (tPpsSrcTransSmall) stays a note in PpsRdySpec. A large step keeps tPpsSrcTransLarge (#10 checks both).
+    const bool small_pps = !mv.avs && !m.large;
+    const std::int32_t rdy_ms = (small_pps ? std::int32_t(pd::spec::kSrcTransReqSprMs) : step_limit_ms(mv.avs, m.large, epr_pos(mv.pos))) +
+                                std::int32_t(pd::spec::kPsRdyWireOverheadMs);
     const Lat l = latencies(e, s, mv.avs ? Check::AvsPsRdy : Check::PpsPsRdy, rdy_ms * 1000, m.a, m.b);
+    if (small_pps && l.rdy && !l.rdy_unjudged) {
+        // The note counts judged times only: a main-loop stamp over the spec figure may be the K2's own delay, so it is left out.
+        const Meas n{std::int32_t(l.rdy_us), l.rdy_gap, 0, std::int32_t(pd::spec::kPpsSmallStepMs + pd::spec::kPsRdyWireOverheadMs) * 1000, m.a, m.b};
+        if (l.rdy_exact || pdspec::passes(Kind::Max, n)) meas(Check::PpsRdySpec, n);
+    }
     if ((l.rdy && !l.rdy_unjudged) || l.never) {   // an Accept with no PS_RDY value at all (the ms fallback's inferred case) is neither
         const std::uint32_t t = l.rdy ? l.rdy_us / 100 : 0xFFFF;
         if (t > r.psrdy_100us) r.psrdy_100us = static_cast<std::uint16_t>(t > 0xFFFF ? 0xFFFF : t);

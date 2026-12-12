@@ -176,7 +176,7 @@ void keys_are_released() {
     for (std::size_t k = 0; k < kChecks; ++k) {
         const Check c = Check(k);
         if (family(c) == 'A') CHECK_COND(key(eavs_of(c)).substr(1) == key(c).substr(1));
-        if (family(c) == 'P' && c != Check::PpsSettle) {
+        if (family(c) == 'P' && c != Check::PpsSettle && c != Check::PpsRdySpec) {   // P61: the PPS small step's spec figure only
             bool twin = false;
             for (std::size_t j = 0; j < kChecks; ++j) twin = twin || (family(Check(j)) == 'A' && def(Check(j)).num == def(c).num);
             CHECK_COND(twin);

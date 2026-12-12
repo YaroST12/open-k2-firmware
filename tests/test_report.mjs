@@ -29,10 +29,10 @@ test("every golden link renders at both widths without bad text", () => {
   }
 });
 
-test("PD Spec QR: 71 checks by key family, each with its key and one-line why", () => {
+test("PD Spec QR: every check by key family, each with its key and one-line why", () => {
   const rd = Rec.read(link("pdspec_v3"));
   const html = R.specReportHtml(rd.data, { tier: "qr" });
-  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, 71);   // a 48-cell record: the stable, shape and probe cells pending
+  assert.equal((html.match(/class="r-ck( r-foc)?" data-ck=/g) || []).length, P.PDSPEC_CHECKS.length);   // a 48-cell record: the later cells pending
   for (const f of P.PDSPEC_KEY_FAMILIES) assert.ok(html.includes(">" + P.PDSPEC_KEY_FAMILY_NAMES[f] + "<"), f);
   for (const d of P.PDSPEC_CHECKS) { assert.ok(R.WHY[d.ref], d.ref); assert.ok(R.WHY[d.ref].length <= 52, d.ref); }
   // rows in key order, each led by its key
@@ -296,6 +296,38 @@ test("cable seen: a spoof name that states the rating is not repeated", () => {
   assert.equal(R.cableSeenText({ kind: "spoof", name: "EPR 50V 5A", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, EPR 50V 5A");
   assert.equal(R.cableSeenText({ kind: "spoof", name: "Xiaomi", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, Xiaomi, 50V 5A, EPR");
   assert.equal(R.cableSeenText({ kind: "emarker", max_voltage_v: 20, max_current_a: 5 }), "e-marker, 20V 5A");
+});
+
+// P60 judges a small PPS step as the compliance test does (325 ms + 2); P61 keeps the spec figure (25 ms + 2) as a note. The engine-run
+// golden (tests/fixtures/pdspec/tool_v7_gold.hex) has 15 small steps at 39 ms: P60 fails only on the slam, P61 notes the 15 and the P60
+// row says why. An older record (tool_v7_gold_pre_p61.hex: the same run before P61, no P61 cell) keeps its stored fail and score; its
+// P60 row says it was judged at 25 ms.
+test("PD Spec P60: compliance-test limit on small PPS steps, the spec figure as a note", () => {
+  const h = readFileSync(new URL("./fixtures/pdspec/tool_v7_gold.hex", import.meta.url), "utf8").split("\n")[0].replace(/\s+/g, "");
+  const d = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(h, "hex")));
+  const by = Object.fromEntries(d.checks.map((c) => [c.key, c]));
+  assert.equal(by.pps_ps_rdy.fails, 1);
+  assert.equal(by.pps_ps_rdy.hi, 277000);
+  assert.equal(by.pps_rdy_spec.verdict, "unverified");
+  assert.equal(by.pps_rdy_spec.fails, 15);
+  assert.equal(by.pps_rdy_spec.worst, 39000);
+  assert.equal(by.pps_rdy_spec.hi, 27000);
+  assert.equal(by.pps_rdy_spec.penalty, 0);
+  for (const n of [false, true]) {
+    const html = clean(R.specReportHtml(d, { tier: "qr", narrow: n, focus: n ? "pps_ps_rdy" : undefined }));
+    if (n) assert.match(html, /The USB PD spec figure is 25 ms/);   // narrow: the why opens with the row
+    if (!n) assert.match(html, /The USB PD spec figure is 25 ms \(4\.5\.2\.1\)\. The compliance test allows 325 ms\./);
+    assert.match(html, /data-ck="pps_rdy_spec"[^]*?NOTE/);
+  }
+  const oh7 = readFileSync(new URL("./fixtures/pdspec/tool_v7_gold_pre_p61.hex", import.meta.url), "utf8").replace(/\s+/g, "");
+  const old = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(oh7, "hex")));
+  const o = Object.fromEntries(old.checks.map((c) => [c.key, c]));
+  assert.equal(o.pps_ps_rdy.verdict, "fail");
+  assert.equal(o.pps_ps_rdy.fails, 16);
+  assert.ok(!o.pps_rdy_spec || o.pps_rdy_spec.verdict === "pending");
+  const oh = clean(R.specReportHtml(old, { tier: "qr" }));
+  assert.match(oh, /This run judged small steps at the USB PD spec figure, 25 ms \+ 2 ms\. The compliance test allows 325 ms\./);
+  assert.doesNotMatch(oh, /The USB PD spec figure is 25 ms/);
 });
 
 // The probe lists (tests/fixtures/pdspec/tool_v7_lists.hex, tests/test_spec_record.cpp): the toggle map and the up/down spans get a

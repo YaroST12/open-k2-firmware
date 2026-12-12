@@ -538,7 +538,8 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-ck .r-lead { display: flex; align-items: center; justify-content: center; min-height: 32px; }
 .r-ck .r-at { color: var(--k-dim); }
 .r-ck .r-nn { justify-content: flex-end; }
-.r-ck > .r-why { grid-column: 2 / -1; min-height: 20px; font-size: 12px; color: var(--k-dim); align-items: flex-start; }
+.r-ck > .r-why { grid-column: 2 / -1; min-height: 20px; font-size: 12px; color: var(--k-dim); align-items: flex-start; flex-wrap: wrap; }
+.r-whyn { flex-basis: 100%; }
 .r-ck.r-hd { border-top: 0; }
 .r-ck.r-hd > .r-bx { min-height: 22px; font-size: 12px; color: var(--k-faint); text-transform: uppercase; letter-spacing: .06em; }
 .r-ck:not(.r-hd) { cursor: pointer; }
@@ -3701,14 +3702,15 @@ var K2Proto = (function () {
     ["avs_backlash", "AVS backlash", "max", "mv", 3, "A55", 4],
     ["eavs_backlash", "EAVS backlash", "max", "mv", 3, "E55", 8],
     ["apdo_entry", "APDO entry", "max", "count", 3, "T60", 6],
-    ["apdo_handoff", "APDO handoff", "max", "count", 3, "T70", 6]
+    ["apdo_handoff", "APDO handoff", "max", "count", 3, "T70", 6],
+    ["pps_rdy_spec", "PPS rdy 25ms", "max", "us", 0, "P61", 0]
   ].map(function (r, i) { return { key: r[0], label: r[1], kind: r[2], unit: r[3], weight: r[4], ref: r[5], fam: r[5][0], cols: r[6], id: i, inferred: !!r[7] }; });
   var PDSPEC_KEY_FAMILIES = "CTFPAERKX";   // result.hpp kKeyFamilies: the display order of the families
   var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"};
-  var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "apdo_entry", "apdo_handoff", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_gain", "pps_stable", "pps_toggle", "pps_monotonic", "pps_step", "pps_track", "pps_range", "pps_band", "pps_backlash", "pps_ps_rdy", "pps_rdy_early", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_gain", "avs_stable", "avs_toggle", "avs_monotonic", "avs_step", "avs_track", "avs_range", "avs_band", "avs_backlash", "avs_ps_rdy", "avs_rdy_early", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_gain", "eavs_stable", "eavs_toggle", "eavs_monotonic", "eavs_step", "eavs_track", "eavs_range", "eavs_band", "eavs_backlash", "eavs_ps_rdy", "eavs_rdy_early", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
+  var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "apdo_entry", "apdo_handoff", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_gain", "pps_stable", "pps_toggle", "pps_monotonic", "pps_step", "pps_track", "pps_range", "pps_band", "pps_backlash", "pps_ps_rdy", "pps_rdy_spec", "pps_rdy_early", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_gain", "avs_stable", "avs_toggle", "avs_monotonic", "avs_step", "avs_track", "avs_range", "avs_band", "avs_backlash", "avs_ps_rdy", "avs_rdy_early", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_gain", "eavs_stable", "eavs_toggle", "eavs_monotonic", "eavs_step", "eavs_track", "eavs_range", "eavs_band", "eavs_backlash", "eavs_ps_rdy", "eavs_rdy_early", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
   // From tools/pdspec_limits.tsv (spec_record.hpp kCommonLimits): the limits a version 7 record names by index (k = 1..3),
   // [lo, hi] in the cell's units.
-  var PDSPEC_LIMITS = {"accept_time": [[0, 170]], "avs_backlash": [[0, 20]], "avs_band": [[0, 500], [0, 3250]], "avs_gain": [[-200, 200]], "avs_monotonic": [[-1, 0]], "avs_ps_rdy": [[0, 520], [0, 3270]], "avs_stable": [[0, 25]], "avs_step": [[50, 150], [400, 600], [900, 1100]], "avs_toggle": [[0, 3], [0, 6]], "avs_track": [[0, 15]], "avs_transient": [[0, 50]], "detach_safe0v": [[0, 670]], "eavs_backlash": [[0, 20]], "eavs_band": [[0, 500], [0, 7600]], "eavs_gain": [[-200, 200]], "eavs_monotonic": [[-1, 0]], "eavs_ps_rdy": [[0, 520], [0, 7620]], "eavs_stable": [[0, 25]], "eavs_step": [[50, 150], [400, 600], [900, 1100]], "eavs_toggle": [[0, 3], [0, 6]], "eavs_track": [[0, 15]], "eavs_transient": [[0, 50]], "epr_keepalive": [[750, 1000]], "fall_time": [[0, 3100], [0, 7350]], "hr_caps": [[0, 250]], "hr_recover": [[660, 1000], [1085, 1425]], "hr_safe0v": [[0, 685]], "hr_turn_on": [[0, 275]], "pps_backlash": [[0, 4]], "pps_band": [[0, 250], [0, 2750]], "pps_gain": [[-200, 200]], "pps_keepalive": [[12000, 15000]], "pps_monotonic": [[-1, 0]], "pps_ps_rdy": [[0, 270], [0, 2770]], "pps_settle": [[0, 250]], "pps_stable": [[0, 5]], "pps_status_time": [[0, 170]], "pps_step": [[-8, 40], [50, 150], [450, 550]], "pps_toggle": [[0, 3], [0, 6]], "pps_track": [[0, 7], [0, 15]], "pps_transient": [[0, 1500]], "ps_rdy_time": [[0, 3250], [0, 7600]], "reattach": [[0, 750], [0, 1175]], "reattach_caps": [[0, 250]], "rise_time": [[0, 3100], [0, 7350]], "src_start": [[250, 0]]};
+  var PDSPEC_LIMITS = {"accept_time": [[0, 170]], "avs_backlash": [[0, 20]], "avs_band": [[0, 500], [0, 3250]], "avs_gain": [[-200, 200]], "avs_monotonic": [[-1, 0]], "avs_ps_rdy": [[0, 520], [0, 3270]], "avs_stable": [[0, 25]], "avs_step": [[50, 150], [400, 600], [900, 1100]], "avs_toggle": [[0, 3], [0, 6]], "avs_track": [[0, 15]], "avs_transient": [[0, 50]], "detach_safe0v": [[0, 670]], "eavs_backlash": [[0, 20]], "eavs_band": [[0, 500], [0, 7600]], "eavs_gain": [[-200, 200]], "eavs_monotonic": [[-1, 0]], "eavs_ps_rdy": [[0, 520], [0, 7620]], "eavs_stable": [[0, 25]], "eavs_step": [[50, 150], [400, 600], [900, 1100]], "eavs_toggle": [[0, 3], [0, 6]], "eavs_track": [[0, 15]], "eavs_transient": [[0, 50]], "epr_keepalive": [[750, 1000]], "fall_time": [[0, 3100], [0, 7350]], "hr_caps": [[0, 250]], "hr_recover": [[660, 1000], [1085, 1425]], "hr_safe0v": [[0, 685]], "hr_turn_on": [[0, 275]], "pps_backlash": [[0, 4]], "pps_band": [[0, 250], [0, 2750]], "pps_gain": [[-200, 200]], "pps_keepalive": [[12000, 15000]], "pps_monotonic": [[-1, 0]], "pps_ps_rdy": [[0, 270], [0, 2770], [0, 3270]], "pps_rdy_spec": [[0, 270]], "pps_settle": [[0, 250]], "pps_stable": [[0, 5]], "pps_status_time": [[0, 170]], "pps_step": [[-8, 40], [50, 150], [450, 550]], "pps_toggle": [[0, 3], [0, 6]], "pps_track": [[0, 7], [0, 15]], "pps_transient": [[0, 1500]], "ps_rdy_time": [[0, 3250], [0, 7600]], "reattach": [[0, 750], [0, 1175]], "reattach_caps": [[0, 250]], "rise_time": [[0, 3100], [0, 7350]], "src_start": [[250, 0]]};
   // @generated pdspec-checks end
   var PDSPEC_PSC1_CHECKS = 21, PDSPEC_PASS_AVS = 0x80, PDSPEC_HEADER = 16, PDSPEC_HEADER3 = 24;
   // pdspec kFam*: the family mask bits in order [bit, short name, label]; a mask without bit 15 is an old u8 unit mask (kFamPps carried AVS).
@@ -3720,8 +3722,8 @@ var K2Proto = (function () {
   // @generated pdspec-tool begin
   // From include/k2/chargertest/spec_tool.hpp (make web-sync): the PD Spec tool's cells (kToolOrder / kToolGroupSize), the order of
   // the v1-v6 tool record and the QR records 1-3; the group names are tools/pdspec_blob.py HOST_GROUPS.
-  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels", "Pass analysis", "Probes"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7, 3, 12, 8];
-  var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy", "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "avs_track", "pps_keepalive", "epr_keepalive", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track", "pps_stable", "avs_stable", "eavs_stable", "pps_gain", "avs_gain", "eavs_gain", "pps_step", "avs_step", "eavs_step", "pps_range", "avs_range", "eavs_range", "pps_rdy_early", "avs_rdy_early", "eavs_rdy_early", "pps_toggle", "avs_toggle", "eavs_toggle", "pps_backlash", "avs_backlash", "eavs_backlash", "apdo_entry", "apdo_handoff"];
+  var PDSPEC_TOOL_GROUPS = ["Caps", "Fixed steps", "PPS walk", "AVS walk", "Timeouts", "Hard Reset", "EPR AVS walk", "Stable levels", "Pass analysis", "Probes"], PDSPEC_TOOL_SIZES = [5, 9, 10, 7, 2, 8, 7, 3, 12, 9];
+  var PDSPEC_TOOL_ORDER = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "ps_rdy_early", "ps_rdy_low", "rise_time", "fall_time", "overshoot", "accuracy", "pps_monotonic", "pps_accuracy", "pps_settle", "pps_band", "pps_ps_rdy", "pps_overshoot", "pps_transient", "pps_status", "pps_status_time", "pps_track", "avs_monotonic", "avs_accuracy", "avs_band", "avs_ps_rdy", "avs_overshoot", "avs_transient", "avs_track", "pps_keepalive", "epr_keepalive", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "eavs_monotonic", "eavs_accuracy", "eavs_band", "eavs_ps_rdy", "eavs_overshoot", "eavs_transient", "eavs_track", "pps_stable", "avs_stable", "eavs_stable", "pps_gain", "avs_gain", "eavs_gain", "pps_step", "avs_step", "eavs_step", "pps_range", "avs_range", "eavs_range", "pps_rdy_early", "avs_rdy_early", "eavs_rdy_early", "pps_toggle", "avs_toggle", "eavs_toggle", "pps_backlash", "avs_backlash", "eavs_backlash", "apdo_entry", "apdo_handoff", "pps_rdy_spec"];
   // @generated pdspec-tool end
   function pdSpecFamText(mask) {
     if (!(mask & PDSPEC_FAM_NEW)) mask |= 0x1F00 | PDSPEC_FAM_NEW | (mask & 2 ? 0xC0 : 0);
@@ -7496,7 +7498,8 @@ var K2Report = (function () {
     P40: "Level keeps up: no fold, no track break",
     P50: "In band 25 ms (small step), 275 ms (large)",
     P55: "Same request from above and below: 40 mV apart",
-    P60: "PS_RDY within the band limit + 2 ms",
+    P60: "PS_RDY in 325 ms (small step), 275 ms (large) + 2 ms",
+    P61: "Small-step PS_RDY within 25 ms + 2 ms (note only)",
     P70: "20 mV steps settle in 25 ms (below meter LSB)",
     P80: "Peak or dip inside +-5 % plus 100 mV",
     P90: "Once in band, out for 150 ms at most",
@@ -7542,8 +7545,24 @@ var K2Report = (function () {
     X20: "PPS_Status within 15 ms + 2 ms on the wire"
   };
   function shown(c) { return c.verdict !== "skip" && c.verdict !== "pending" && c.n > 0; }
+  // P60 judges a small PPS step as the compliance test does (325 ms); P61 keeps the spec figure (25 ms) as a note. A record without the
+  // P61 cell judged P60 at 25 ms + 2 ms on a small step: a fail there says so.
+  var RDY_NOTE = "The USB PD spec figure is 25 ms (4.5.2.1). The compliance test allows 325 ms.";
+  var RDY_NOTE_OLD = "This run judged small steps at the USB PD spec figure, 25 ms + 2 ms. The compliance test allows 325 ms.";
+  function rdyNote(d) {
+    var by = {};
+    (d.checks || []).forEach(function (c) { by[c.key] = c; });
+    var c = by.pps_ps_rdy, s = by.pps_rdy_spec;
+    if (!c) return;
+    if (s && s.verdict !== "pending") c.why_note = s.verdict === "unverified" ? RDY_NOTE : null;   // an older record reads P61 pending
+    else {
+      c.why = "PS_RDY within the band limit + 2 ms";
+      c.why_note = shown(c) && c.fails ? RDY_NOTE_OLD : null;
+    }
+  }
+  function whyOf(c) { return c.why || WHY[P().pdSpecRef(c.key)] || ""; }
   // Web names where the K2's short label was cut to fit its row.
-  var WLABEL = { pps_status_time: "PPS_Status time" };
+  var WLABEL = { pps_status_time: "PPS_Status time", pps_rdy_spec: "PPS PS_RDY 25 ms" };
   // The checks' words for a blob decode (the QR decode, pdspec.js, already carries them): text, limit_text, at_text.
   function withWords(d) {
     var p = P(), keys = p.PDSPEC_CHECKS.map(function (c) { return c.key; });
@@ -7554,6 +7573,7 @@ var K2Report = (function () {
       c.limit_text = s ? p.pdSpecLimit(c) : null;
       c.at_text = s ? p.pdSpecAt(c, keys.indexOf(c.key), d.version, d.passes) : null;
     });
+    rdyNote(d);
     return d;
   }
   // The checks by key family (k2proto PDSPEC_KEY_FAMILIES), each family in key order: the display order.
@@ -7671,7 +7691,7 @@ var K2Report = (function () {
     var foc = open !== undefined;
     return '<div class="r-ck' + (foc ? " r-foc" : "") + '" data-ck="' + esc(c.key) + '" tabindex="0">' + '<div class="r-lead">' + vcell(c.verdict) + "</div>" +
       bx("r-nm", ckName(c)) + bx("r-ms", ckMeas(c)) + (n ? "" : bx("r-wn", shown(c) ? esc(c.limit_text) : "") + bx("r-at", shown(c) ? esc(c.at_text) : "") +
-      bx("r-nn", ckN(c)) + bx("r-why", esc(WHY[P().pdSpecRef(c.key)] || ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
+      bx("r-nn", ckN(c)) + bx("r-why", esc(whyOf(c)) + (c.why_note ? '<span class="r-whyn">' + esc(c.why_note) + "</span>" : ""))) + (foc ? '<div class="r-open">' + open + "</div>" : "") + "</div>";
   }
   function ckHead(n) {
     return n ? "" : '<div class="r-ck r-hd">' + bx("r-lead", "") + bx("r-nm", "check") + bx("r-ms", "measured, worst") + bx("r-wn", "pass window") +
@@ -7681,7 +7701,7 @@ var K2Report = (function () {
   function ckOpen(c, n, curve) {
     var rows = [];
     if (n && shown(c)) rows.push(["Window", esc(c.limit_text)], ["Where", esc(c.at_text)], ["n / fails", ckN(c)]);
-    var out = (rows.length ? kv(rows) : "") + (n ? hint(WHY[P().pdSpecRef(c.key)] || "") : "");
+    var out = (rows.length ? kv(rows) : "") + (n ? hint(whyOf(c)) : "") + (n && c.why_note ? hint(c.why_note) : "");
     if (curve === undefined) return out;
     return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve. The web was not attached to this step"));
   }

@@ -425,6 +425,8 @@ void test_dump_renders() {
         settle(ui); dump("toast", rot);
         press(ui, Button::Plus);
         settle(ui); dump("toast_next", rot);
+        for (int i = 0; i < 16; i++) press(ui, Button::Plus);   // the PPS group: P60 and the P61 note row under it
+        settle(ui); dump("results_pps", rot);
     }
     // Waiting (no capabilities yet) and the self-powered refusal.
     for (uint8_t rot = 0; rot < 4; rot++) {
