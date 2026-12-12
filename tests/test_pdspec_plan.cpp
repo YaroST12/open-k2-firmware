@@ -117,6 +117,21 @@ void epr_needs_the_proof_and_the_ceiling() {
     CHECK_EQ(int(proof.top_spr), 4);
 }
 
+// The EPR timeout's level from the EPR list (the live list is the SPR one): the lowest EPR fixed level at or below the cap, SPR
+// positions and AVS objects never; none without a list.
+void epr_ka_level_from_the_epr_list() {
+    pd::SourceCaps el = caps({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(5000, 21000)});
+    el.pdos[7] = fixed(36000);
+    el.pdos[8] = fixed(28000);
+    el.pdos[9] = avs(28000);
+    el.num_pdos = 10;
+    CHECK_EQ(int(epr_ka_level(&el, 36000)), 9);   // 28 V
+    CHECK_EQ(int(epr_ka_level(&el, 27000)), 0);   // every EPR level over the cap
+    CHECK_EQ(int(epr_ka_level(nullptr, 36000)), 0);
+    el.pdos[8] = fixed(48000);
+    CHECK_EQ(int(epr_ka_level(&el, 36000)), 8);   // 36 V
+}
+
 // The programmable windows: the SPR PPS APDOs (list order), then the SPR AVS APDO; each one from its minimum (the floor when it is
 // higher) to its maximum (the ceiling when it is lower), on its own resolution.
 void windows_of_a_list() {
@@ -1110,6 +1125,7 @@ int main() {
     levels_of_a_typical_list();
     levels_unsorted_and_capped();
     epr_needs_the_proof_and_the_ceiling();
+    epr_ka_level_from_the_epr_list();
     windows_of_a_list();
     full_sweep_up_then_down();
     a_step_that_does_not_fit_ends_on_the_rest();

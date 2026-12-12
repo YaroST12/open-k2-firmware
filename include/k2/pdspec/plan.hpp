@@ -59,7 +59,21 @@ struct Levels {
     std::array<Prog, kMaxProg> prog{};              // the windows swept: PPS first (list order), then the SPR and the EPR AVS APDO
     std::uint8_t n_prog = 0;
     std::uint8_t n_avs = 0;                         // SPR AVS APDOs in the list (the caps note: PPS with or without AVS)
+    std::uint8_t epr_ka = 0;                        // the EPR timeout's level: epr, else the EPR list's (epr_ka_level), not walked
 };
+
+// The EPR timeout's level when the live list is the SPR one (the run left EPR mode, or never entered it): the lowest EPR fixed level at
+// or below the cap in the EPR list heard on this attach (its position, 0 = none). Not a walk node: only the keep-alive family stands on it.
+inline std::uint8_t epr_ka_level(const pd::SourceCaps* el, std::uint32_t cap_mv) {
+    std::uint8_t best = 0;
+    const std::size_t n = el ? (el->num_pdos < el->pdos.size() ? el->num_pdos : el->pdos.size()) : 0;
+    for (std::size_t i = 7; i < n; ++i) {
+        const pd::Pdo& d = el->pdos[i];
+        if (d.type == pd::PdoType::Fixed && d.max_mv && d.max_mv <= cap_mv && (best == 0 || d.max_mv < el->pdos[best - 1].max_mv))
+            best = static_cast<std::uint8_t>(i + 1);
+    }
+    return best;
+}
 
 // The window of a programmable APDO: [max(min, floor), min(max, cap)], rounded inwards to the kind's resolution.
 inline Prog prog_window(const pd::Pdo& d, std::uint8_t pos, std::uint32_t cap_mv, std::int32_t floor_mv) {

@@ -240,6 +240,7 @@ struct Sim final : Env {
         s.pos = 0;
         s.mv = 0;
         s.epr_mode = false;
+        epr_entering = false;
         ev = Ev::None;
         vt = 0;
         ramp_at = t + 25;
@@ -328,11 +329,13 @@ struct Sim final : Env {
             s.pos = want.pos;
             s.mv = std::uint16_t(level(want));
             if (want.pos >= 8) s.epr_mode = true;           // EPR stays on until a release, a reset or a detach
+            epr_entering = false;
             if (releasing) { s.epr_mode = false; releasing = false; }
             last_req = last_ka = t;
             if (s.epr_mode) s.epr_ka_at = t;
             ev = Ev::None;
         }
+        live_swap();
         // VBUS (an overshoot sits on top of the level for its while once the ramp is there).
         if (over_until && t >= over_until) { over_until = 0; v = vt; }
         if (up_late_at && t >= up_late_at) { up_late_at = 0; vt += pps_up_cross_high_mv; ramp_at = t; rate = rise; }
@@ -446,7 +449,24 @@ struct Sim final : Env {
         r.inline_link = inl;
         return r;
     }
-    const pd::SourceCaps& caps() override { return c; }
+    // The hardware's split (Baseus 140W, 2026-12-12): outside EPR mode the live list is the SPR one (split_epr) and the EPR objects are
+    // only in the EPR list; a request at 8 and up enters EPR mode, where the live list is the EPR one. Each swap is a list heard.
+    bool spr_live = false, epr_entering = false, live_epr = false;
+    pd::SourceCaps spr{}, epr_full{};
+    void split_epr() {
+        epr_full = c;
+        spr = {};
+        spr.valid = true;
+        for (std::size_t i = 0; i < 7 && i < c.num_pdos; ++i) if (c.pdos[i].raw || c.pdos[i].max_mv) spr.num_pdos = std::uint8_t(i + 1);
+        for (std::size_t i = 0; i < spr.num_pdos; ++i) spr.pdos[i] = c.pdos[i];
+        spr_live = true;
+        el_answer = &epr_full;
+    }
+    void live_swap() {
+        const bool e = spr_live && (s.epr_mode || epr_entering);
+        if (e != live_epr) { live_epr = e; ++s.caps_rx; }
+    }
+    const pd::SourceCaps& caps() override { return spr_live && !live_epr ? spr : c; }
     std::uint32_t cap_mv() override { return cap; }
     bool epr_proof() override { return proof; }
     std::uint8_t epr_avs(pd::Pdo& out) override {   // the Deep run's EPR AVS APDO: the one in the list
@@ -466,6 +486,7 @@ struct Sim final : Env {
         s.accept_us = s.ps_rdy_us = 0;
         mark_tx(ch.pos >= 8 || s.epr_mode ? 0x2089 : 0x1082, std::uint32_t(ch.pos) << 28);   // EPR_Request (RDO + PDO) / Request
         want = ch;
+        if (ch.pos >= 8) epr_entering = true;
         const bool prog_to = c.pdos[ch.pos - 1].type != pd::PdoType::Fixed;
         const bool from_fixed = s.pos && c.pdos[s.pos - 1].type == pd::PdoType::Fixed;
         if (prog_to && reset_n > 0 && (reset_entry ? from_fixed : level(ch) >= reset_lo_mv && level(ch) <= reset_hi_mv)) { --reset_n; reset_at = t + 20; }
@@ -1427,6 +1448,62 @@ void epr_level_and_keepalive() {
     // The source times out 900 ms after the last EPR_KeepAlive (the sink's stamp).
     CHECK_COND(e.timers().epr_ka_ms >= 899 && e.timers().epr_ka_ms <= 903);
     CHECK_EQ(int(e.score()), 0);
+}
+
+// Baseus 140W, hardware 2026-12-12 (runs/2026-12-12-baseus140-p60): the live list is the SPR one (no PDO 8), the 28 V level only in the
+// EPR list, the EPR cable presented. K20 read "no EPR proof"; it stands on the EPR list's 28 V level, alone or after the whole run.
+void baseus140(Sim& m);
+void epr_keepalive_from_the_epr_list() {
+    const auto setup = [](Sim& m) { baseus140(m); m.split_epr(); };
+    for (int all = 0; all < 2; ++all) {
+        Sim m;
+        setup(m);
+        Engine e(m);
+        CHECK_COND(all ? e.start(0, kFamAll, kOptEprAvs) == StartResult::Ok : e.start(0, kFamNew | kFamEprTimeout) == StartResult::Ok);
+        drive(m, e);
+        CHECK_EQ(int(e.levels().epr), 0);       // no walk node: the live list has no PDO 8
+        CHECK_EQ(int(e.levels().epr_ka), 8);    // 28 V from the EPR list (asked for at START)
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        CHECK_EQ(m.max_req_mv, 28000);
+        CHECK_COND(verdict(e, Check::EprKeepAlive) == Verdict::Pass);
+        CHECK_COND(e.timers().epr_ka_ms >= 899 && e.timers().epr_ka_ms <= 903);
+        if (all) {
+            CHECK_COND(verdict(e, Check::HrSafe0V) == Verdict::Pass);
+            CHECK_COND(verdict(e, Check::DetachSafe0V) == Verdict::Pass);
+            CHECK_COND(e.agg(Check::EAvsAccuracy).n > 0);
+        }
+        if (!all) CHECK_EQ(int(e.score()), 0);   // (the whole run's caps rules judge the test's list: not this test's business)
+    }
+    {   // No cable proof: the one reason the proof is missing.
+        Sim m;
+        setup(m);
+        m.proof = false;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamNew | kFamEprTimeout) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.agg(Check::EprKeepAlive).skip == Skip::NoEprProof);
+        CHECK_COND(m.max_req_mv <= 5000);
+    }
+    {   // The proof, but no EPR list answered: no EPR level to stand on.
+        Sim m;
+        setup(m);
+        m.el_answer = nullptr;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamNew | kFamEprTimeout) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.agg(Check::EprKeepAlive).skip == Skip::NoEpr);
+    }
+    {   // The proof and the list, every EPR level over the ceiling.
+        Sim m;
+        setup(m);
+        m.cap = 21000;
+        Engine e(m);
+        CHECK_COND(e.start(0, kFamNew | kFamEprTimeout) == StartResult::Ok);
+        drive(m, e);
+        CHECK_COND(e.agg(Check::EprKeepAlive).skip == Skip::NoEpr);
+        CHECK_COND(m.max_req_mv <= 21000);
+    }
 }
 
 void pps_keepalive_never_times_out() {
@@ -3781,6 +3858,7 @@ int main() {
     refused_level_is_left_out();
     ceiling_keeps_levels_out();
     epr_level_and_keepalive();
+    epr_keepalive_from_the_epr_list();
     pps_keepalive_never_times_out();
     source_reset_mid_walk_is_counted();
     stops();
