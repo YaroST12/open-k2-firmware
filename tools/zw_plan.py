@@ -214,10 +214,10 @@ def emit_ld(link_text, sections, kept, h, end, pad_to):
         room -= s[2]
     block = ["    /* K2_HOT_BLOCK_BEGIN (tools/zw_plan.py: the kept sections of a %d B window) */" % (end - 0x08000000)]
     block += ["    " + p for p in keep_lines]
-    block += ['    ASSERT(. <= 0x%08X, "zw_plan: the kept set overflows the planned window")' % end, "    /* K2_HOT_BLOCK_END */"]
+    block += ['    __zw_kept_end = .;', "    /* K2_HOT_BLOCK_END */"]
     fill = ["    /* K2_HOT_FILL_BEGIN (tools/zw_plan.py: never-sampled code, padding the rest of today's window) */"]
     fill += ["    " + p for p in filler]
-    fill += ['    ASSERT(. >= 0x%08X, "zw_plan: the padding ends inside the window: sampled code would run zero-wait")' % pad_to]
+    fill += ['    __zw_pad_end = .;']
     # The sampled code left out, hottest first, right past the window: where a smaller window's ranked fill would put it.
     demoted = sorted((i for i in h if i not in kept_set and sections[i][0].startswith(".text") and sections[i][0] not in kept_names),
                      key=lambda i: (-h[i] / sections[i][2], sections[i][0]))
@@ -225,6 +225,9 @@ def emit_ld(link_text, sections, kept, h, end, pad_to):
     fill += ["    /* K2_HOT_FILL_END */"]
     text = re.sub(r"[ \t]*/\* K2_HOT_BLOCK_BEGIN.*?K2_HOT_BLOCK_END \*/\n", lambda m: "\n".join(block) + "\n", link_text, flags=re.S)
     text = re.sub(r"[ \t]*/\* K2_HOT_FILL_BEGIN.*?K2_HOT_FILL_END \*/\n", lambda m: "\n".join(fill) + "\n", text, flags=re.S)
+    text += ('ASSERT(__zw_kept_end <= 0x%08X, "zw_plan: the kept set overflows the planned window")\n'
+             'ASSERT(__zw_pad_end >= 0x%08X, "zw_plan: the padding ends inside the window: sampled code would run zero-wait")\n'
+             % (end, pad_to))
     return text
 
 

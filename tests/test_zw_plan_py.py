@@ -47,10 +47,10 @@ class Ld(unittest.TestCase):
     def test_kept_block_and_unsampled_padding(self):
         text = zw_plan.emit_ld(self.LINK, SECS, [0, 1], {0: 3.0, 5: 1.0}, 0x08020000, 0x08040000)
         self.assertIn("*(.text.hot.kit.cpp?12)", text)
-        self.assertIn('ASSERT(. <= 0x08020000', text)
+        self.assertIn('ASSERT(__zw_kept_end <= 0x08020000', text)
         self.assertNotIn("INCLUDE hotfill.ld", text)
         fill = text.split("K2_HOT_FILL_BEGIN")[1]
-        pad, past = fill.split('ASSERT(. >= 0x08040000')
+        pad, past = fill.split('__zw_pad_end = .;')
         self.assertIn("*(.text.cold_a)", pad)
         self.assertNotIn("slow_hot", pad)         # sampled: it must stay past the window ...
         self.assertIn("*(.text.slow_hot)", past)  # ... right after it, where a smaller window's fill would put it

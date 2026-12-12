@@ -110,6 +110,11 @@ LINK_LD = $(BUILD_DIR)/link_nohot.ld
 else
 LINK_LD = link.ld
 endif
+# K2_LINK_LD=<path> links another script (study builds only, e.g. tools/zw_plan.py ld output); empty = the above.
+K2_LINK_LD ?=
+ifneq ($(K2_LINK_LD),)
+LINK_LD = $(K2_LINK_LD)
+endif
 
 # K2_WERROR=1 (set by `make gate`): our own sources build with -Werror; third_party never does.
 K2_WERROR ?= 0
@@ -861,7 +866,7 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
+	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
 
 # The Xiaomi auth host test in the builder image (its g++ 14), in its own host-build dir: release.yml runs it to prove the
 # key table in priv/ arrived intact (with priv/xiaomi_vectors_priv.h the digests must match) without a host compiler.
