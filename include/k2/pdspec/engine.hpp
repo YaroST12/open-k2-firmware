@@ -239,13 +239,13 @@ public:
     // The SCEDB was heard on this attach, and one Get_Source_Cap_Extended through the sink's guards (Ok = queued; the default refuses, as
     // does a PD 2.0 source: no SCEDB to ask for). The stage asks until it is heard, a few times (kSceAttempts).
     virtual bool sce_heard() { return ext_pdp_w(false) != 0 || ext_pdp_w(true) != 0; }
-    virtual pd::Err ask_sce() { return pd::Err::BadChoice; }
+    virtual pd::Err ask_sce() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
     // Get_Source_Cap before each settle window (START and every re-attach) when the run presented a cable the source read: a cable-gated
     // list (pd/caps_ask.hpp) answers only that. caps_gated() = there is such a cable (false: no ask, no wait, no note); cable_quiet() = the
     // source's cable talk is over (the ask waits for it, bounded); ask_caps() sends (Ok = queued, Busy = retried).
     virtual bool caps_gated() { return false; }
     virtual bool cable_quiet() { return true; }
-    virtual pd::Err ask_caps() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
+    virtual pd::Err ask_caps() { return pd::Err::BadChoice; }   // BadChoice: no cable-gated list to ask for
     // One EPR_Get_Source_Cap through the sink's guards (Ok = queued; BadChoice = PDO 1 has no EPR bit, nothing to ask; the default refuses)
     // and whether its answer is still awaited. The stage asks it when the source flags EPR and the cable is an EPR one.
     virtual pd::Err ask_epr_list() { return pd::Err::BadChoice; }
