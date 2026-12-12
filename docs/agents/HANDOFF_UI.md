@@ -75,7 +75,7 @@ Device screenshot (final on-hardware check only):
 1. Triage the 100 pre-existing `test_ui_extremes` failures (present at `fd809b5`, before the
    strip fix). Baseline output: `/tmp/k2runs/ext_before.out`.
 2. Restyle the leftover old-card submenu pages to the micro-GUI density spec:
-   `src/ui/ui_emarker.cpp`, `src/ui/ui_blackbox.cpp`, `src/ui/ui_cards.cpp`, `src/ui/ui_spoof.cpp`,
+   `src/ui/ui_emarker.cpp`, `src/ui/ui_cards.cpp`, `src/ui/ui_spoof.cpp`,
    PD-trigger pages in `src/ui/ui_pages.cpp` / `src/ui/ui_pdtrig.cpp`
    (26 px hairline rows are the model — see `7bf3544`, `9a5973a`, `eec5949`).
 3. Build the golden-PNG validation harness (`tests/fixtures/ui/`) that was planned but never

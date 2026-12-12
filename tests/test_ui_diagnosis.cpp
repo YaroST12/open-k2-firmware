@@ -155,7 +155,7 @@ static void test_place_stamp_replaces_top() {
     ui.tick(t += 100);
     while (ui.painting()) ui.tick(t += 20);
     const unsigned rows = diag::screen::row_count(case1);
-    CHECK_EQ(ui.diagnosis_page().list_state().count, int(rows));   // the screen rows less the stamped one, plus the Black Box row
+    CHECK_EQ(ui.diagnosis_page().list_state().count, int(rows) - 1);   // the screen rows less the stamped one
     // the stamp's sub-line (y = stamp + 31 .. 43) carries ink: the top finding's note
     const int y0 = kit::kBelowBar + DiagnosisPage::kStampSubY;
     int ink = 0;
@@ -172,7 +172,7 @@ static void test_place_stamp_replaces_top() {
     ui.tick(t += 100);
     ui.tick(t += 100);
     while (ui.painting()) ui.tick(t += 20);
-    CHECK_EQ(ui.diagnosis_page().list_state().count, int(diag::screen::row_count(healthy)) + 1);
+    CHECK_EQ(ui.diagnosis_page().list_state().count, int(diag::screen::row_count(healthy)));
     ui.on_button(Button::Back, ButtonEvent::Short, t + 100);
 }
 

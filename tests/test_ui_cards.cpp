@@ -1038,7 +1038,7 @@ static void test_storage_off() {
     const char *dir = std::getenv("K2_DUMP");
     uint32_t t = 80000;
     for (uint8_t rot = 0; rot < 4; ++rot) {
-        for (Menu m : {Menu::Cards, Menu::BlackBox}) {
+        for (Menu m : {Menu::Cards}) {
             Ui &ui = open_cards(t += 1000);
             ui.set_rotation(rot, t += 50);
             ui.goto_page(uint8_t(Page::Lines), t += 50);

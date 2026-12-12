@@ -1742,6 +1742,17 @@ test("black box capture list skips empty slots", () => {
   assert.throws(() => P.decodeBbCaps(u8(1, 2, 3)), /too short/);
 });
 
+test("black box download file: k2-blackbox v1 with the raw records", () => {
+  const data = u8(...bbRec(14, 1000, 1, 0, 0, 0), ...bbRec(14, 2000, 2, 0, 0, 0));
+  const ev = P.parseBbRecords(data);
+  const j = JSON.parse(P.bbFile({ kind: "capture", slot: 1, trigger: "reboot", previous_boot: true, age_ms: 0 }, data, ev));
+  assert.equal(j.format, "k2-blackbox"); assert.equal(j.version, 1); assert.equal(j.kind, "capture");
+  assert.equal(j.previous_boot, true); assert.equal(j.bytes, data.length);
+  assert.deepEqual(Array.from(Buffer.from(j.records_b64, "base64")), Array.from(data));
+  const l = JSON.parse(P.bbFile({ kind: "live", head: 4096, overwritten: false }, data, ev));
+  assert.equal(l.kind, "live"); assert.equal(l.head, 4096); assert.equal(l.slot, undefined);
+});
+
 test("black box capture list: previous-boot flags and the boot's noinit readout", () => {
   const p = u8(0x10, 0x27, 0, 0,  7, 0x00, 0x06, 0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0,  1, 0x10, 0x00, 0x05, 0, 0, 0,
                1, 0, 0,  5, 1, 0x00, 0x06);

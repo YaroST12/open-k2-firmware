@@ -7,6 +7,7 @@ Protocol: include/k2/core/remote_proto.hpp (requests A5 4B, responses A6 4B, 64-
 Device discovery and the HID transport come from tools/k2_flasher.py.
 """
 import argparse
+import base64
 import json
 import os
 import struct
@@ -261,7 +262,7 @@ CONN_ALIASES = {"source": CONN_ALIAS_BASE, "pd": CONN_ALIAS_BASE,
                 "sink": CONN_ALIAS_BASE + 2, "identify": CONN_ALIAS_BASE + 2}
 # Menu pages `page` can open directly: every menu but Share (needs a record), QrTest (needs its params) and the retired Cable R
 # ("cabler", 1.4: the slot stays so later numbers hold), as Ui::goto_page refuses those (tests/test_page_names.py pins them).
-RETIRED_MENUS = {"cabler": "1.4"}
+RETIRED_MENUS = {"cabler": "1.4", "blackbox": "1.4.3 (captures: k2_remote blackbox, the web)"}
 OPENABLE_MENUS = tuple(m for m in PAGES[ROTATION_PAGES:] if m not in ("share", "qrtest") and m not in RETIRED_MENUS)
 
 
@@ -5827,7 +5828,86 @@ def blackbox_capture_read(link, slot):
         off = nxt
 
 
+# The Black Box download file (the web dashboard's Download buttons and "blackbox save" write it): JSON, the raw ring records
+# base64 in records_b64, so pd_trace.py decode / diagnose and "blackbox decode" read it. kind "capture" (slot, trigger,
+# previous_boot, age_ms_at_read) or "live" (the ring snapshot: head, overwritten). Writers may add decoded extras (identity,
+# link, events); readers ignore unknown keys.
+BB_FILE = "k2-blackbox"
+BB_FILE_VERSION = 1
+
+
+def blackbox_file(kind, data, **meta):
+    return {"format": BB_FILE, "version": BB_FILE_VERSION, "kind": kind, **meta, "bytes": len(data),
+            "records_b64": base64.b64encode(bytes(data)).decode("ascii")}
+
+
+def blackbox_file_load(path):
+    """A Black Box file -> (meta or None, record bytes). Reads the k2-blackbox JSON and a raw ring dump (pd_trace.py --raw)."""
+    b = Path(path).read_bytes()
+    if b[:1] != b"{":
+        return None, b
+    d = json.loads(b)
+    if d.get("format") != BB_FILE or "records_b64" not in d:
+        raise SystemExit(f"{path}: not a {BB_FILE} file with records (a download from before the RAM-only captures holds "
+                         "decoded events only)")
+    if d.get("version", 1) > BB_FILE_VERSION:
+        raise SystemExit(f"{path}: {BB_FILE} version {d['version']} is newer than this tool reads ({BB_FILE_VERSION})")
+    meta = {k: v for k, v in d.items() if k not in ("records_b64", "events", "identity", "link")}
+    return meta, base64.b64decode(d["records_b64"])
+
+
+def blackbox_live(link):
+    """The whole live ring once, oldest record first. -> (bytes, head, overwritten)"""
+    data, cur, over, head = bytearray(), None, False, 0
+    for _ in range(512):
+        flags, nxt, head, recs = blackbox_call(link, BB_READ, cur)
+        over |= bool(flags & 1) and cur is not None   # the ring overwrote records between two reads: a gap in the file
+        data += recs
+        if nxt >= head or not recs:
+            break
+        cur = nxt
+    return bytes(data), head, over
+
+
+def blackbox_save(link, what, out):
+    if what == "live":
+        data, head, over = blackbox_live(link)
+        doc = blackbox_file("live", data, head=head, overwritten=over)
+    else:
+        slot = int(what)
+        caps = {c["slot"]: c for c in blackbox_captures(link)}
+        if slot not in caps:
+            raise SystemExit(f"blackbox save: slot {slot} is empty")
+        c = caps[slot]
+        data, filling = blackbox_capture_read(link, slot)
+        doc = blackbox_file("capture", data, slot=slot, trigger=c["trigger"], previous_boot=c.get("previous_boot", False),
+                            age_ms_at_read=c["age_ms"], filling=filling)
+    Path(out).write_text(json.dumps(doc, indent=1) + "\n")
+    return {"saved": str(out), "kind": doc["kind"], "bytes": doc["bytes"]}
+
+
+def blackbox_decode_main(a):
+    """blackbox decode FILE: offline, no K2. Prints the timeline as pd_trace.py decode does (--json: meta + events)."""
+    import pd_trace
+    meta, data = blackbox_file_load(a.file)
+    evs, _, _ = pd_trace.decode_buffer(data)
+    if a.json:
+        print(json.dumps({"meta": meta, "events": evs}))
+        return 0
+    if meta:
+        what = (f"slot {meta.get('slot')} {meta.get('trigger')}" + (", previous boot" if meta.get("previous_boot") else "")
+                if meta.get("kind") == "capture" else "live ring" + (", with a gap" if meta.get("overwritten") else ""))
+        print(f"# {what}, {len(data)} bytes")
+    sink = pd_trace.Sink(None)
+    for ev in evs:
+        sink.event(ev)
+    sink.close()
+    return 0
+
+
 def cmd_blackbox(link, a):
+    if a.bb_cmd == "save":
+        return blackbox_save(link, a.what, a.out)
     if a.bb_cmd == "captures":
         p = link.call(CMD_BLACK_BOX, bytes([BB_CAP_LIST])).payload
         if blackbox_noinit_of(p) is not None:   # RAM-only firmware: an empty list after the update is not a loss to hide
@@ -7661,6 +7741,11 @@ def build_parser():
     sbbs.add_parser("resume", help="record again")
     sbbs.add_parser("captures", help="list the trigger-frozen captures (read one with pd_trace.py capture N)")
     sbbs.add_parser("clear-captures", help="drop the trigger-frozen captures")
+    sbsv = sbbs.add_parser("save", help="save a capture slot (0-2) or the live ring as a k2-blackbox JSON file (the web's Download)")
+    sbsv.add_argument("what", choices=["0", "1", "2", "live"])
+    sbsv.add_argument("--out", required=True, metavar="FILE")
+    sbdc = sbbs.add_parser("decode", help="decode a k2-blackbox file (web Download or blackbox save) or a raw dump; no K2 needed")
+    sbdc.add_argument("file")
     sbbs.add_parser("noinit", help="what this boot kept of the previous boot: kept N captures + ring tail, or cleared (por, unsealed, bad header, bad crc)")
     sub.add_parser("diagnose", help="the Black Box diagnosis the K2 shows (verdict, findings, healthy lines; "
                                     "read-only; offline: tools/pd_trace.py diagnose)")
@@ -7828,6 +7913,8 @@ def confirm_reset(command, enumerate_fn=None, sleep=time.sleep, clock=time.monot
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
+    if a.command == "blackbox" and a.bb_cmd == "decode":   # offline: a file, no K2
+        return blackbox_decode_main(a)
     try:
         with k2_lock.hold():     # one command = one hold; the transport open re-enters it
             return _main(a)
