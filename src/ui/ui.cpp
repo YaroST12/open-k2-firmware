@@ -841,8 +841,8 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
         K2LOG("[TEST] menu refused: test/release in progress\n");
         return false;
     }
-    // CableR: retired in 1.4; BlackBox: the page went 2026-12-12 (captures on the web and k2_remote). The ids stay reserved.
-    if (m >= Menu::Count || m == Menu::CableR || m == Menu::BlackBox) return false;
+    if (m >= Menu::Count || m == Menu::CableR) return false;   // CableR: retired in 1.4, the id stays reserved
+    if (m == Menu::BlackBox) return false;   // the page went 2026-12-12 (captures on the web and k2_remote); the id stays reserved
     // Autorotate, Display, Home boxes, Memory and Diag are K2 page rows since 1.4: their ids (remote page names, tool slot 10)
     // open the K2 page on their section (Diag on its FUSB302 row).
     if (const int row = SettingsPage::alias_row(m); row >= 0) {
@@ -2067,6 +2067,7 @@ bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
         const Menu m = static_cast<Menu>(page - kMenuPageBase);
         if (m == Menu::Share || m == Menu::QrTest) return false;   // Share needs a record, QrTest its params: only their openers make them
         if (m == Menu::CableR) return false;   // retired in 1.4 (the passive cable resistance meter); the slot stays reserved
+        if (m == Menu::BlackBox) return false;   // retired 2026-12-12 (the Black Box page; captures on the web and k2_remote)
         if (m == Menu::Connection && menu() == Menu::Connection) return true;   // already there
         if ((m == Menu::Trigger || m == Menu::PdTrigger) && menu() == Menu::Trigger) return true;   // one Trigger (PdTrigger: its alias)
         if (m == Menu::CtSettings && menu() == Menu::CtSettings) return true;
