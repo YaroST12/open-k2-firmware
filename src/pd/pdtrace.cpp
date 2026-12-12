@@ -39,7 +39,6 @@ struct ModuleState {
     SampleGate gate{};
     DipDetector dip{};
     bbstore::IdleGate idle{};
-    view::LinkAcc link{};
     std::size_t edge_slot{};
     EventSink sink = nullptr;
     RetainInfo retained{};
@@ -90,7 +89,6 @@ void init() {
     g_ring.clear();
     g_collapse.reset();
     g_st.idle.touch(systick::millis());
-    g_st.link.reset();
     mark(kMarkBoot);
 }
 void freeze(bool on) {
@@ -128,7 +126,6 @@ std::size_t edges_store(std::span<const std::uint32_t> w, std::uint32_t arm_cycl
     }
     return from;
 }
-const view::Link& live_link() { return g_st.link.link(); }
 std::uint32_t since_activity_ms() { return g_st.idle.since(systick::millis()); }
 bool idle() { return g_st.idle.idle(systick::millis()); }
 
@@ -167,7 +164,6 @@ K2_HOT void rx(std::uint8_t token, std::uint16_t header, std::span<const std::ui
     std::size_t n = 0;
     b[n++] = token; b[n++] = lo(header); b[n++] = hi(header);
     for (std::uint8_t v : objs_and_crc) if (n < b.size()) b[n++] = v;
-    g_st.link.feed_message(true, {b.data(), n});
     g_st.rx_us = g_st.have_stamp ? g_st.stamp_us : systick::micros();
     rec_buf(Type::Rx, b.data(), n);
     g_st.have_stamp = false;
@@ -182,7 +178,6 @@ K2_HOT void tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::ui
     b[n++] = lo(header); b[n++] = hi(header);
     for (std::uint8_t v : objs) if (n + 1 < b.size()) b[n++] = v;
     b[n++] = sop_token;
-    g_st.link.feed_message(false, {b.data(), n});
     rec_buf(Type::Tx, b.data(), n);
     if (g_st.sink) g_st.sink(kEvTx, header, first_object(objs));
 }
@@ -192,12 +187,12 @@ K2_HOT void tx_result(TxResult r, std::uint32_t elapsed_ms, std::uint8_t interru
 K2_HOT void reset(ResetKind k) {
     rec(Type::Reset, {std::uint8_t(k)});
     if (g_st.sink) g_st.sink(kEvReset, std::uint16_t(k), 0);
-    if (k == ResetKind::HardRx || k == ResetKind::HardTx) { trigger(Trigger::HardReset); g_st.link.reset(); }
+    if (k == ResetKind::HardRx || k == ResetKind::HardTx) trigger(Trigger::HardReset);
 }
 K2_HOT void cc(CcEvent e, std::uint8_t cc_line, std::uint8_t s0) {
     rec(Type::Cc, {std::uint8_t(e), cc_line, s0});
     if (g_st.sink) g_st.sink(kEvCc, std::uint16_t(e), cc_line);
-    if (e == CcEvent::Detach) { trigger(Trigger::Detach); g_st.last_pos = 0; g_st.link.reset(); }
+    if (e == CcEvent::Detach) { trigger(Trigger::Detach); g_st.last_pos = 0; }
 }
 K2_HOT void reg_write(std::uint8_t reg, std::uint8_t value, bool ok) {
     rec(Type::Reg, {std::uint8_t(ok ? reg : reg | 0x80), value});

@@ -18,7 +18,6 @@
 #include "k2/ui/ui_labels.hpp"
 #include "k2/ui/ui_ring.hpp"
 #include "k2/ui/ui_layout.hpp"
-#include "k2/ui/ui_blackbox.hpp"
 #include "k2/ui/ui_spoof.hpp"
 #include "k2/ui/ui_cards.hpp"
 #if K2_TWIN
@@ -111,10 +110,10 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<ConnectionPage, PdSpecPage>(), arena_bytes<ConnectionPage, PdSpecPage, CardsPage>(),   // + "Last result" opens Cards
 #endif
               arena_bytes<TriggerPage, EmarkerPage, ConnectionPage>(), arena_bytes<CardsPage, SharePage>(),
-              arena_bytes<DiagnosisPage, BlackBoxPage, SharePage>(), arena_bytes<BlackBoxPage, SharePage>(),
+              arena_bytes<DiagnosisPage, SharePage>(),
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
               arena_bytes<UsbLinkPage>(), arena_bytes<CtSettingsPage>(), arena_bytes<ToolsPage, TriggerPage>(),
-              arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, BlackBoxPage, SharePage>(),
+              arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, DiagnosisPage>(),
               arena_bytes<ToolsPage, SpoofPage>()
 #if K2_TWIN
               , arena_bytes<ToolsPage, TwinPage>(),
@@ -152,7 +151,6 @@ static_assert(kPageArenaBytes >= arena_bytes<DetailPage, ConnectionPage, LoopPro
 static_assert(kPageArenaBytes >= arena_bytes<HomePage, ConnectionPage, LoopProbePage, SharePage>(), "home + loop probe card");
 #endif
 static_assert(kPageArenaBytes >= arena_bytes<LinesPage, ConnectionPage, EmarkerPage, SharePage>(), "the deepest ring-page chain fits");
-static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, BlackBoxPage>(), "black box opens over charger test");
 static_assert(kPageArenaBytes >= arena_bytes<LinesPage, QrTestPage>(), "the qrtest page fits over Lines");
 static_assert(kPageArenaBytes >= arena_bytes<SettingsPage, SharePage>(), "K2 page > share (log, boot info) fits");
 static_assert(kMaxMenuDepth == 3, "the chain lists above are at most three menus deep");

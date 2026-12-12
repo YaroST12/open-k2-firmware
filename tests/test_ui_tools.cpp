@@ -58,7 +58,7 @@ static void test_fc() {
     CHECK_STR(tool_readiness(0, st(true, true, true), true).tag, "load");
 }
 
-// Charger ID, Cable read, Device ID, Black Box, PD diagnosis, Report cards and Diag never block: Connection's own actions carry the inline confirm.
+// Charger ID, Cable read, Device ID, PD diagnosis, Report cards and Diag never block: Connection's own actions carry the inline confirm.
 static void test_always_ready_tools() {
     for (int t = 4; t < kToolCount; t++) {
         if (t == 3 || t == kToolLoopProbe || t == kToolPdStress || t == kToolPdSpec) continue;   // the ones that need the power monitor (and PD Stress a charger)
@@ -147,7 +147,7 @@ static void test_hurt_table() {
         ToolHurt::Nothing,   // 4 Charger ID: reads, Refresh confirms on its own
         ToolHurt::Nothing,   // 5 Cable read: its read carries the inline confirm
         ToolHurt::Nothing,   // 6 Device ID: Identify carries the inline confirm
-        ToolHurt::Nothing,   // 7 Black Box: passive recorder
+        ToolHurt::Nothing,   // 7 retired (Black Box page, 2026-12-12): never built
         ToolHurt::Nothing,   // 8 PD diagnosis: reads the Black Box records
         ToolHurt::Nothing,   // 9 Report cards: read-only
         ToolHurt::Nothing,   // 10 Diag: counters
@@ -172,7 +172,7 @@ static void test_hurt_table() {
 }
 
 // The Bench: every tool of the old hub is exactly one place's action, the Meter has none, every name fits a row. Battery, Log
-// and K2 are pages of their own (Battery: the efficiency recorder, no tool of the old hub): the PD diagnosis (tool 8) with its Black Box row (tool 7), the settings with System state (tool 10).
+// and K2 are pages of their own (Battery: the efficiency recorder, no tool of the old hub): the PD diagnosis (tool 8; the Black Box, tool 7, is retired), the settings with System state (tool 10).
 static void test_bench_places_cover_every_tool() {
     using namespace bench;
     int seen[kToolSlots] = {};
@@ -190,23 +190,23 @@ static void test_bench_places_cover_every_tool() {
         }
     }
     // Trigger (0; 1 retired) lives at the top of 7 TOOLS; Spoof, Charger ID, Cable read and Device ID are the place pages
-    // themselves (conn::place_actions below); Black Box (7), PD diagnosis (8) and System state (10) are Log / K2 rows.
+    // themselves (conn::place_actions below); PD diagnosis (8) and System state (10) are Log / K2 rows; 7 (Black Box) is retired.
     for (int t = 0; t < kToolCount; t++) {
         const int want = (t == 0 || t == 1 || t == kToolSpoof || t == kToolRetiredCableR || (t >= kToolChargerId && t <= kToolDeviceId) || t == 7 || t == 8 || t == 10) ? 0
                        : (t == kToolPdSpec && !K2_PDSPEC) ? 0 : 1;
         CHECK_EQ(seen[t], want);
     }
     const Acts tl = tools();
-    CHECK_EQ(tl.n >= 7, true);
+    CHECK_EQ(tl.n >= 6, true);
     CHECK_STR(tl.a[0].name, "Trigger");   // PD offers and FC modes in one tool (2026-12-05)
     CHECK_EQ(tl.a[0].kind == ActKind::Tool && tl.a[0].arg == 0, true);
     CHECK_STR(tl.a[kToolsPdBase].name, "Battery");
     CHECK_EQ(tl.a[kToolsPdBase].kind == ActKind::Menu && tl.a[kToolsPdBase].arg == static_cast<uint8_t>(Menu::Battery), true);
     CHECK_STR(tl.a[kToolsPdBase + 1].name, "Spoof");   // Resistance (Cable R) went in 1.4
-    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Black Box");
-    CHECK_STR(tl.a[kToolsPdBase + 3].name, "Charger library");   // next to the Sink library (user walk 2026-12-05)
-    CHECK_EQ(tl.a[kToolsPdBase + 3].arg, 9);
-    if (K2_TWIN) CHECK_STR(tl.a[kToolsPdBase + 4].name, "Sink library");
+    CHECK_STR(tl.a[kToolsPdBase + 2].name, "Charger library");   // next to the Sink library (user walk 2026-12-05)
+    CHECK_EQ(tl.a[kToolsPdBase + 2].arg, 9);
+    if (K2_TWIN) CHECK_STR(tl.a[kToolsPdBase + 3].name, "Sink library");
+    for (int i = 0; i < tl.n; i++) CHECK_EQ(tl.a[i].kind == ActKind::Tool && tl.a[i].arg == kToolRetiredBlackBox, false);
     for (int i = 0; i < tl.n; i++) CHECK_EQ(tl.a[i].kind == ActKind::Tool && tl.a[i].arg == kToolRetiredPdTrigger, false);
     for (int i = 0; i < tl.n; i++) {
         CHECK_EQ(std::strlen(tl.a[i].name) <= 16, true);

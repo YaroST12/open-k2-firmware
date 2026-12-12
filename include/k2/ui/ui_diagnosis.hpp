@@ -30,8 +30,8 @@ public:
     int selected() const { return sel_; }
     // The ring view shows the page as it stands (browse mutes the focus), so the focused row and scroll stay.
     bool ring_rest() const { return true; }
-    // The Log place (Bench > Log): the title and icon of the place, the verdict as a stamp over the findings, and a last row
-    // that drills into the Black Box. Called before enter() and the first paint.
+    // The Log place (Bench > Log): the title and icon of the place and the verdict as a stamp over the findings. Called before
+    // enter() and the first paint.
     void as_place();
     bool place() const { return place_; }
     // The stamp: kStampH tall in the verdict's fill (kSurface when it has none), its 12 px marker at x5 and the word
@@ -56,15 +56,13 @@ private:
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);
     int rows() const;                     // the listed screen rows (less a finding the stamp names), or the one waiting row
     unsigned skip() const;                // screen rows the stamp already shows: 0, or 1 in the Log place
-    int list_rows() const { return rows() + (place_ ? 1 : 0); }   // ... and the Black Box row of the Log place
-    bool on_blackbox() const { return place_ && sel_ == rows(); }
+    int list_rows() const { return rows(); }
     void paint_stamp();
 
     int sel_ = 0;
     bool place_ = false;
     Elem stamp_;                          // the stamp on screen
     pd::diag::screen::Row row_{};         // the row row_fn is building (the RowSpec views point into it)
-    StrBuf<24> bb_note_;                  // the Black Box row's note
     uint32_t toast_sig_ = 0;              // the Ok / Info verdict last floated as a toast (status_toast)
     uint8_t static_step_ = 0;
 };

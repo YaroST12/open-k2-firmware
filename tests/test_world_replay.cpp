@@ -28,6 +28,7 @@
 #include "ui_stubs.h"
 #include "world_sim.h"
 #include "k2/core/boot_pd.hpp"
+#include "k2/pd/pdtrace.hpp"
 #include "k2/core/bootmode.hpp"
 #include "k2/core/loop_stats.hpp"
 #include "k2/core/main_loop.hpp"
@@ -105,6 +106,7 @@ k2::Ui* g_ui = nullptr;
 k2::Ui* boot(int page) {
     const std::uint8_t held = world::plus_held() ? k2::bootmode::kPlus : 0;
     const k2::bootmode::Mode keys = k2::bootmode::decide(held);
+    (void)k2::pdtrace::retain_boot(false);   // as main.cpp: the retained Black Box first (a cold boot: cleared), before any record
     const k2::bootpd::Early pd_boot = k2::bootpd::early(keys, false);
     note_boot_look();       // right after the marker decision: a boot the rail does not outlive still tells what it decided
     k2::adc::init();        // boottrace::init: the ADC and the power monitor

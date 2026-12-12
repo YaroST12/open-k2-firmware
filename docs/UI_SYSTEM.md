@@ -74,7 +74,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   host-powered; other standalone/detached states run rescan + survey), followed by the slice's own interrogation & tool entries
   (including `Spec & offers` / `Sink details` opening the full scrollable `View::Spec` sheet; on Cable `Read e-marker` opens it once the read ends, also on a failed read when a cable record is held).
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): full-height `kit::RowList`
-  grouped under two dim non-selectable section headers: **PD** (`Trigger` [`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias], `PD Limit`, `PD Spec`, and opt-in `PD Stress`) and **Other** (`Battery` [`Menu::Battery`], `Spoof`, `Black Box`, `Charger library`, `Sink library`, and opt-in `Loop probe`) with live readiness tags/notes.
+  grouped under two dim non-selectable section headers: **PD** (`Trigger` [`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias], `PD Limit`, `PD Spec`, and opt-in `PD Stress`) and **Other** (`Battery` [`Menu::Battery`], `Spoof`, `Charger library`, `Sink library`, and opt-in `Loop probe`) with live readiness tags/notes.
 - Link Charger, Cable, and Sink saved lists are named `Library` (opening Charger library, Saved cables, and Sink library respectively); `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from Charger card, Saved cable Detail, and Sink twin Detail with a 3-slice `kit::Stack` Setup (`SOURCE` / `CABLE` / `SINK`, no CHECK button — auto-evaluates into Result once all 3 slots are filled). Result: the kit verdict band (word + watts the sink gets), a 2-row KvTable (`Pick` without watts, `Limit` coloured only when the cable or the charger holds the sink back) and a RowList of the offers with verdict markers, no tails and no notes (the marker is the verdict). A charger with no saved PD list keeps Compat on Setup with the focus on SOURCE (the slice shows `NO PD` and `No saved PD list`); the Source and Sink slices show the name only, no count row (user, 2026-12-04). Entry points are drill-in rows: the Charger card's `Compat` stop before Delete (left out when the card is already the third menu, PD Spec > Last result), the Saved cable's Actions list (`Compat`, `Delete cable`; in the Detail +/- step the cables and OK reads `Actions`), the twin's `Compat` action.
 - Passive offer stability (`pd::HeldOffers::capture_settled`): 800 ms quiet-wire settle gate + high-water-mark protection prevents
   rapid multi-port renegotiation flicker and stops transient low fallback offers (e.g. 15 W / 60 W) from overwriting a known peak.
@@ -127,7 +127,7 @@ on the place page.
   "count, note") is the stamp's sub-line (font 12, y+19); with no finding to name the word is centred and the list holds
   every row. The list is the dense RowList (5.4a): a Verdict marker on every row (lanes and waiting rows the dim empty
   mark), the label (info findings dim), the count in its column one space after the longest label, the time as the tail.
-  The last row is `Black Box` (chevron, note `N captures kept`), the only row OK opens.
+  OK opens nothing (the Black Box row went with its page, 2026-12-12).
 - Status words that start a phrase are sentence case (`None on either port`, `Not read`, `No session, 3 captures`);
   units and values keep their case (`mV`, `5.27V`).
 - **K2**: the version in font 16 at (8, 25), `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`) in font 12
@@ -446,7 +446,7 @@ Markers (`kit::Marker`):
 
 Every marker state rewrites its whole 12 x 12 box.
 
-### 5.4a Dense rows: `RowList::init_dense` (user 2026-12-04: the Log and the Black Box)
+### 5.4a Dense rows: `RowList::init_dense` (user 2026-12-04: the Log and the Black Box; the Black Box page went 2026-12-12)
 
 The same RowList, selection and note, drawn by the same painter from a second geometry (`kRowGeo` in `kit_hot.cpp`).
 Level-2 close-up pages only; a page names it on purpose.
@@ -1161,7 +1161,7 @@ Renders: `mock_diag.png`, `mock_diagnosis_case1.png`, `mock_diagnosis_case1_r3.p
 | PD diagnosis | one row uses an icon among verdict markers (`Data lanes`) | Give it a verdict too, or the dash |
 | PD diagnosis | everything else | It is the Steps list. No change |
 
-### 7.12 Black Box, Report cards, Saved cables
+### 7.12 Black Box (page removed 2026-12-12), Report cards, Saved cables
 
 No current render in `runs/ui-all`. From the 2026-11-08 renders in `runs/user-guide/`.
 
@@ -1182,7 +1182,7 @@ Scope: every interactive page takes the unified design; the read-only instrument
    trigger, FC trigger). OK is free: `View` where there is something to open, otherwise blank. BACK stops first; a
    second BACK leaves.
 2. **Tables: one named dense variant.** The kit table stays 26 px with font-16 keys; 16 px font-12 rows
-   (`kit::kDenseRowH`, lists 5.4a) are the dense variant, chosen per page on purpose (Log, Black Box).
+   (`kit::kDenseRowH`, lists 5.4a) are the dense variant, chosen per page on purpose (Log; the Black Box until its page went, 2026-12-12).
 3. **Tools, blocked rows: option A.** The name dims, the tail word lower case in `kDim`; only the footer
    carries the red.
 4. **Who's attached tabs: option B.** The active tab is filled `kFocusT`, so it reads as focus, not progress.

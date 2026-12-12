@@ -1047,6 +1047,52 @@ class CableRCommands(unittest.TestCase):
         self.assertIn("frozen", kr.render("blackbox", {"frozen": True, "oldest": 0, "head": 10, "used": 10}))
         self.assertIn("cleared", kr.render("blackbox", {"cleared": True}))
 
+    def test_blackbox_file_round_trip_and_offline_decode(self):
+        # the web's Download and "blackbox save" write one format; decode reads it (and raw dumps) with no K2
+        import json, tempfile
+        import pd_trace
+        rec = bytes([10, 14]) + struct.pack("<I", 1000) + bytes([1, 0, 0, 0])   # one Mark record
+        doc = kr.blackbox_file("capture", rec + rec, slot=2, trigger="reboot", previous_boot=True, age_ms_at_read=0)
+        self.assertEqual((doc["format"], doc["version"], doc["bytes"]), ("k2-blackbox", 1, 20))
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "bb.json")
+            Path(f).write_text(json.dumps(dict(doc, events=[], identity={})))   # the web adds decoded extras
+            meta, data = kr.blackbox_file_load(f)
+            self.assertEqual(data, rec + rec)
+            self.assertEqual((meta["kind"], meta["slot"], meta["previous_boot"]), ("capture", 2, True))
+            self.assertNotIn("events", meta)
+            self.assertEqual(pd_trace.load_records(f), rec + rec)
+            raw = os.path.join(d, "bb.raw")
+            Path(raw).write_bytes(rec)
+            self.assertEqual(kr.blackbox_file_load(raw), (None, rec))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(kr.main(["--json", "blackbox", "decode", f]), 0)
+            out = json.loads(buf.getvalue())
+            self.assertEqual(len(out["events"]), 2)
+            self.assertEqual(out["meta"]["trigger"], "reboot")
+            old = os.path.join(d, "old.json")   # a download from before: decoded events only
+            Path(old).write_text(json.dumps({"source": "open-k2 PD black box", "events": []}))
+            with self.assertRaises(SystemExit):
+                kr.blackbox_file_load(old)
+
+    def test_blackbox_file_decodes_like_the_raw_dump(self):
+        # a real capture (the bbdiag fixture) through the file decodes event for event like the raw records
+        import json, tempfile
+        import pd_trace
+        raw = (ROOT / "tests" / "fixtures" / "bbdiag" / "fh22_request_5a.raw").read_bytes()[:2048]
+        n = 0
+        while n < len(raw) and raw[n] >= 6 and n + raw[n] <= len(raw):
+            n += raw[n]
+        rec = raw[:n]
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "cap.json")
+            Path(f).write_text(json.dumps(kr.blackbox_file("capture", rec, slot=0, trigger="contract")))
+            a, _, _ = pd_trace.decode_buffer(rec)
+            b, _, _ = pd_trace.decode_buffer(pd_trace.load_records(f))
+            self.assertGreater(len(a), 10)
+            self.assertEqual(json.dumps(a), json.dumps(b))
+
     def test_blackbox_previous_boot_and_noinit(self):
         # RAM-only firmware: per-slot flags (bit0 previous boot) and the boot's RetainInfo after the 25-byte list.
         p = (struct.pack("<I", 10000) + struct.pack("<BHI", 7, 1536, 0) + bytes(7) + struct.pack("<BHI", 1, 16, 5)

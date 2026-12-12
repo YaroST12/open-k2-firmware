@@ -164,16 +164,5 @@ int main() {
         acc.reset();
         CHECK_STR(text(acc.link()).c_str(), "not seen");
     }
-    {   // live: the recorder keeps the link as messages arrive and forgets it on a hard reset or detach
-        k2::pdtrace::init();
-        const std::uint32_t d = kEudo(2, 3, 0, 3);
-        k2::pdtrace::tx(hdr(8, 1, kSrc), {reinterpret_cast<const std::uint8_t*>(&d), 4});
-        CHECK_STR(text(k2::pdtrace::live_link()).c_str(), "USB4 Gen3 40G | cable 40G 5A");
-        k2::pdtrace::reset(k2::pdtrace::ResetKind::HardRx);
-        CHECK_STR(text(k2::pdtrace::live_link()).c_str(), "not seen");
-        k2::pdtrace::tx(hdr(8, 1, kSrc), {reinterpret_cast<const std::uint8_t*>(&d), 4});
-        k2::pdtrace::cc(k2::pdtrace::CcEvent::Detach, 0, 0);
-        CHECK_STR(text(k2::pdtrace::live_link()).c_str(), "not seen");
-    }
     return test_report("test_pdtrace_link");
 }

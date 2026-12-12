@@ -80,7 +80,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    mkdir -p "$EV"
    ```
    If the `ping` JSON key differs, use the hash by hand. Evidence file names below are `$EV/<test-id>-*`.
-5. **Before every test, start the Black Box clean** (the ring is RAM, the captures persist):
+5. **Before every test, start the Black Box clean** (the ring and the captures are RAM; a warm reboot keeps the captures):
    ```bash
    T clear                      # empty the PD / FUSB302 / VBUS ring
    T status                     # ring fill, frozen or not
@@ -96,7 +96,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    Stop the background `live` (`kill %1`). `T decode FILE` re-reads a `--raw` dump later.
 7. **Page and menu names.** Rotation pages: `R page home|detail|chargertest|pd|diag|lines|tools|settings` (or 0..7). Menus open from
    Tools: select with short `minus`/`plus` (Up/Down), `ok` opens, short `back` returns. Menu order:
-   FC trigger, E-marker, Identify, PD trigger, Black Box, Spoof (USB Link and Autorotate are under Settings).
+   FC trigger, E-marker, Identify, PD trigger, Spoof (USB Link and Autorotate are under Settings).
 8. **Remote vs on-device.** Each test lists both. The remote variants never replace looking at the screen once
    per release: take the screenshot.
 9. **Equipment, minimum set:** one known USB-C PD charger with a PPS APDO; a Type-C-only 5 V source (plain
@@ -601,10 +601,10 @@ coverage must demonstrate real measured transitions, not merely a reset log.
 
 The cable resistance test went with the meter in 1.4. The number stays so T17 and later keep theirs.
 
-### T17 Black Box capture and persistence
+### T17 Black Box capture and warm-reset retention
 
-- **Risk:** PASSIVE (flash writes by the ring, when the link is quiet). **Status:** **verified**
-  (2026-11-01): capture and persistence across power-off.
+- **Risk:** PASSIVE (no flash writes since 2026-12-12). **Status:** capture **verified** (2026-11-01); retention over a
+  warm reset and the downloads **not verified**.
 - **Steps:**
   ```bash
   T status                      # ring fill / frozen
@@ -615,12 +615,14 @@ The cable resistance test went with the meter in 1.4. The number stays so T17 an
   T freeze; T dump; T resume    # freeze keeps the ring for a later dump
   R blackbox status
   ```
-  Persistence: do a T01 request, wait 30 s with the PC link idle, unplug the K2 completely, replug, then
-  `T captures` and `T dump` again; on the device: Tools, `Black Box` (list, OK = Open; timeline, OK = Link).
-- **Expected:** records `RX`, `TX`, `CC`, `LINK`, `SINK`, `VBUS` with timestamps; the capture slots survive
-  power-off. `T clear-captures` / `R blackbox clear-captures` drop them.
-- **Pass:** the contract change appears in a capture before and after the power cycle. **Fail:** empty after
-  replug. **Cleanup:** `T clear-captures` if you need a clean state (it erases evidence: save it first).
+  Retention: do a T01 request, then `R reboot`; `R blackbox noinit` (kept N, ring tail M B) and `T captures`
+  (previous_boot true, plus a reboot capture). Unplug the K2 completely and replug: `noinit` says `por`, no captures.
+  Files: `R blackbox save 0 --out "$EV/T17-cap0.json"`, `R blackbox save live --out "$EV/T17-live.json"`, then
+  `R blackbox decode "$EV/T17-cap0.json"`; on the web, Log > Black Box captures: Download on a row, Download live ring.
+- **Expected:** records `RX`, `TX`, `CC`, `LINK`, `SINK`, `VBUS` with timestamps; the capture slots survive a
+  reboot, not a power-off. `T clear-captures` / `R blackbox clear-captures` drop them.
+- **Pass:** the contract change appears in a capture before and after the reboot, and the saved files decode.
+  **Fail:** empty after the reboot. **Cleanup:** `T clear-captures` if you need a clean state (it erases evidence: save it first).
 
   **Record a whole charger run (the ring wraps in seconds, HID is busy with `ct_start.py`):** the debug shell
   port carries the records live, so two terminals work in parallel (needs a USB build with the CDC shell: HID

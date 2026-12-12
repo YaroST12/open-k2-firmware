@@ -141,7 +141,7 @@ static void test_captures_and_keys() {
         ui.set_rotation(r, 6000);
         constexpr uint8_t pages = static_cast<uint8_t>(Page::Count);
         for (uint8_t p = 0; p < pages + static_cast<uint8_t>(Menu::Count); ++p) {
-            if (p >= pages && static_cast<Menu>(p - pages) == Menu::CableR) continue;   // retired in 1.4: never opens
+            if (p >= pages && (static_cast<Menu>(p - pages) == Menu::CableR || static_cast<Menu>(p - pages) == Menu::BlackBox)) continue;   // retired: never open
             CHECK_EQ(ui.goto_page(p < pages ? p : static_cast<uint8_t>(Page::Lines), 6000), true);
             if (p >= pages) CHECK_EQ(ui.push_menu(static_cast<Menu>(p - pages), 6000), true);
             while (ui.painting()) ui.tick(6000);
