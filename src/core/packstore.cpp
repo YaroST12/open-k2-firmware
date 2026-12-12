@@ -551,10 +551,13 @@ Err Store::put_once(std::uint16_t key, std::span<const std::uint8_t> data, std::
     for (;;) {
         if (!settled_ && (plan_.op == kNone || plan_.op == kDrop)) {
             unsigned dups = 0;
-            if (settle_run(work, dups) == Err::Again) return Err::Again;
-            if (owed_put_) {   // this put's move is done with its old copy (a settle that failed leaves it to the next one)
+            const Err s = settle_run(work, dups);
+            if (s == Err::Again) return s;
+            // This put's move is done with its old copy. A failed drop leaves two copies (reads may take the old one) until the
+            // next write settles them: a whole put says so; a stepped one answers Ok (its caller would only write it again).
+            if (owed_put_) {
                 owed_put_ = false;
-                if (owed_key_ == key) return Err::Ok;
+                if (owed_key_ == key) return stepped_ ? Err::Ok : s;
             }
         }
         if (plan_.op == kNone)
@@ -576,6 +579,10 @@ Err Store::put_once(std::uint16_t key, std::span<const std::uint8_t> data, std::
 Err Store::remove(std::uint16_t key, std::span<std::uint8_t> work) {
     if (!stepped_ && plan_.op != kNone) abandon();
     call_begin();
+    if (!stepped_ && !settled_) {   // a whole remove settles first (a failed drop: the next write tries again)
+        unsigned dups = 0;
+        settle_run(work, dups);
+    }
     const Err e = remove_once(key, work);
     call_end(e);
     return e;
@@ -657,6 +664,7 @@ Scrub Store::settle(std::span<std::uint8_t> work) {
     });
     if (s.tmps) fs_.clean_tmp(dir_);
     if (plan_.op != kNone) abandon();   // a whole settle: a stepped write left under way starts again from the files
+    settled_ = false;                   // until every copy is dropped: a failed drop leaves it to the next write
     s.err = settle_run(work, s.dups);
     return s;
 }

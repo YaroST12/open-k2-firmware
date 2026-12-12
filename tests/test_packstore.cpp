@@ -587,7 +587,38 @@ void test_stepped_power_cuts() {
               stepped([](ps::Store& s, std::span<std::uint8_t> w) { return s.put(500, rec(500, 0, 1000), w); }), 500, rec(500, 0, 1000), false);
 }
 
+// A boot settle whose drop fails leaves the store unsettled: the next put drops the copy a move left.
+void test_failed_settle_settles_later() {
+    for (int c = 0; c < 400; ++c) {
+        Vol v;
+        {
+            ps::Store s(v.f, "/db", "db");
+            fill(s, v.work);
+            v.disk.cut_after(c);
+            s.put(2, rec(2, 1, 600), v.work);   // a move cut between its two writes
+            v.disk.revive();
+        }
+        v.remount();
+        ps::Store s2(v.f, "/db", "db");
+        unsigned dups = 0;
+        dump(s2, v.work, &dups);
+        if (dups == 0) continue;
+        v.disk.cut_after(0);
+        CHECK_COND(s2.settle(v.work).err != ps::Err::Ok);
+        v.disk.revive();
+        v.remount();
+        CHECK_EQ(int(s2.put(999, rec(999, 0, 50), v.work)), int(ps::Err::Ok));
+        dups = 0;
+        const auto m = dump(s2, v.work, &dups);
+        CHECK_EQ(dups, 0u);
+        CHECK_COND(m.count(2) && m.at(2) == rec(2, 1, 600));
+        return;
+    }
+    CHECK_COND(false);   // no cut left two copies
+}
+
 int main() {
+    test_failed_settle_settles_later();
     test_one_block_holds_a_block_sized_file();
     test_round_trip_replace_remove();
     test_packs_many_records();
