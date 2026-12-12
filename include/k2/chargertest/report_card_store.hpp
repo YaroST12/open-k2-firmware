@@ -86,7 +86,7 @@ inline constexpr std::size_t kWorkBuf = kMaxRec > kMaxStepsStore ? kMaxRec : kMa
 inline constexpr std::size_t kWork = packstore::kWork + kWorkBuf;
 static_assert(kMaxRec <= packstore::kMaxData, "a card with its worst Deep block is one record");
 
-enum class Err : std::uint8_t { Ok, Invalid, NotFound, Flash, Full, Busy };   // Busy: the scratch arena is held, retry
+enum class Err : std::uint8_t { Ok, Invalid, NotFound, Flash, Full, Busy, Again };   // Busy: the scratch arena is held, retry; Again: see stepped()
 
 // each_row's visitor: one call per entry with its card (spec empty), one per PD Spec section (card null); card_no names the entry.
 using RowVisit = void (*)(void* ctx, std::uint16_t card_no, const Card* card, std::span<const std::uint8_t> spec);
@@ -212,6 +212,17 @@ public:
     // Boot, before any save: the packed store's settle() (a move cut short, .tmp leftovers).
     packstore::Scrub settle();
     packstore::Store& db() { return db_; }
+    // Stepped mode (the PD Spec save, the charger test's merge): spec_card, spec_section, trim_step, put_run, flush_tag and merge_step
+    // write their file over several calls (packstore stepped mode, fs::Fs::flight), one flash step each, and answer Again (trim_step:
+    // true) until it is done; the caller makes the same call again each main-loop pass with the same inputs. The index changes only
+    // when a write is done. busy(): a write is under way; nothing else may write the store meanwhile (the caller's lock). abandon()
+    // drops it: the files stay as they were.
+    void stepped(bool on) {
+        stepped_ = on;
+        db_.stepped(on);
+    }
+    bool busy() const { return db_.busy() || fs_.in_flight() || tag_side_done_; }
+    void abandon();
 
 private:
     // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
@@ -234,6 +245,8 @@ private:
     std::uint32_t tag_sid_ = 0;
     std::uint16_t tag_no_ = 0;
     bool tag_pending_ = false;
+    bool stepped_ = false;
+    bool tag_side_done_ = false;   // flush_tag: the sidecar is written, the group cap goes on (stepped mode)
     bool defer_caps_ = false;    // commit() leaves the card cap to trim_step (spec_card of a stepped save)   // the staged tag's sidecar and group cap are not written yet (flush_tag)
     bool prov_on_ = false;       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
     std::uint8_t prov_n_ = 0;    // kSideProv, or kSideTail with the identity record behind it
@@ -263,6 +276,8 @@ public:
     // thing by the writes that would replace the tag). Ok when nothing is staged.
     Err flush_tag();
     bool tag_pending() const { return tag_pending_; }
+private:
+    Err tag_cap();   // flush_tag's group cap (one drop a call in stepped mode)
 private:
     // Entry i out of the database (card, steps, section, sidecar) and the index.
     Err drop_entry(unsigned i);

@@ -2298,6 +2298,204 @@ static void test_listed_epr_list_saved(std::uint32_t sid) {
     CHECK_EQ(alln(*v.s).size(), 1u);
 }
 
+// ---- stepped mode: every write of the PD Spec save and of the charger test's merge over several calls, one flash step each ----
+
+struct Calls {
+    int calls = 0, compactions = 0;
+    double worst_data = 0, worst = 0;   // RAM disk cost model: the slowest call that wrote file data, the slowest call
+    void note(Vol& v, bool data) {
+        ++calls;
+        const double c = v.disk.cost_ms();
+        worst = std::max(worst, c);
+        if (data) worst_data = std::max(worst_data, c);
+        else if (c > 50.0) ++compactions;   // a metadata commit that compacted its pair (one erase + the pair's live data)
+    }
+};
+
+// f() until it stops answering Again (each call a main-loop pass: the work area scribbled over between two calls).
+template <class F>
+static rc::Err stepped(Vol& v, Calls& k, F f) {
+    v.s->stepped(true);
+    rc::Err e = rc::Err::Again;
+    for (int guard = 0; guard < 400 && e == rc::Err::Again; ++guard) {
+        g_work.fill(std::uint8_t(0x5A + guard));
+        v.disk.reset_counters();
+        const bool data = v.f->flight_phase() == fs::Fs::Flight::Data;
+        e = f();
+        k.note(v, data);
+    }
+    v.s->stepped(false);
+    return e;
+}
+template <class F>
+static void stepped_trim(Vol& v, Calls& k, F f) {
+    v.s->stepped(true);
+    for (int guard = 0; guard < 400; ++guard) {
+        g_work.fill(std::uint8_t(0xC3 + guard));
+        v.disk.reset_counters();
+        const bool data = v.f->flight_phase() == fs::Fs::Flight::Data;
+        const bool more = f();
+        k.note(v, data);
+        if (!more) break;
+    }
+    v.s->stepped(false);
+    CHECK_EQ(v.s->busy(), false);
+}
+
+// The PD Spec save in stepped mode on a full store: the same end state as put_spec + put_run, no call over one erase or one
+// window of file data; the stored sections read whole between two calls.
+static void test_spec_save_stepped() {
+    Vol v, ref;
+    for (unsigned i = 1; i <= rc::kMaxCards; ++i) {
+        rc::Card c = card(0x8000 + i, 1 + i % 4);
+        v.put(c);
+        rc::Card d = card(0x8000 + i, 1 + i % 4);
+        ref.put(d);
+    }
+    Calls k;
+    for (unsigned n = 0; n < 2 * (rc::kMaxRuns + 3); ++n) {
+        const bool fresh = n % 2 != 0;
+        std::vector<std::uint8_t> blob = spec_blob_of(n);
+        bool wrote = false;
+        rc::Card seed;
+        CHECK_EQ(int(stepped(v, k, [&] { seed = fresh ? card(0x9000 + n, 0) : card(0x8000 + 1 + n); return v.s->spec_card(seed, wrote); })),
+                 int(rc::Err::Ok));
+        CHECK_EQ(wrote, fresh);
+        CHECK_EQ(v.s->busy(), false);
+        const std::uint16_t no = seed.card_no;
+        const bool had = v.s->has_spec(no);
+        std::vector<std::uint8_t> old(rc::kMaxSpecStore);
+        const std::size_t on = had ? v.s->spec_blob(no, old).size() : 0;
+        CHECK_EQ(int(stepped(v, k, [&] {
+                     if (had) {   // what the remote reads between two calls: the stored section, whole
+                         std::vector<std::uint8_t> got(rc::kMaxSpecStore);
+                         const auto s = v.s->spec_blob(no, got);
+                         CHECK_EQ(s.size() == on && std::equal(s.begin(), s.end(), old.begin()), true);
+                     }
+                     return v.s->spec_section(no, blob_fill, &blob);
+                 })),
+                 int(rc::Err::Ok));
+        stepped_trim(v, k, [&] { return v.s->trim_step(no); });
+        RunBytes r = run_of(n, 2766);
+        CHECK_EQ(int(stepped(v, k, [&] { return v.s->put_run(no, r.b.size(), run_fill, &r, false); })), int(fresh ? rc::Err::NotFound : rc::Err::Ok));
+        stepped_trim(v, k, [&] { return v.s->trim_step(no); });
+        CHECK_EQ(v.s->busy(), false);
+        CHECK_EQ(spec_is(*v.s, no, n), true);
+        CHECK_EQ(v.s->run_size(no) != 0, !fresh);
+        if (!fresh) CHECK_EQ(run_is(*v.s, no, r), true);
+        rc::Card rseed = fresh ? card(0x9000 + n, 0) : card(0x8000 + 1 + n);
+        CHECK_EQ(int(ref.s->put_spec(rseed, blob_fill, &blob)), int(rc::Err::Ok));
+        CHECK_EQ(rseed.card_no, no);
+        CHECK_EQ(int(put_run(*ref.s, rseed.card_no, r)), int(fresh ? rc::Err::NotFound : rc::Err::Ok));
+    }
+    v.reboot();
+    ref.reboot();
+    const auto cards = all(*v.s), want = all(*ref.s);
+    CHECK_EQ(cards.size(), want.size());
+    for (std::size_t i = 0; i < cards.size() && i < want.size(); ++i) {
+        CHECK_EQ(cards[i] == want[i], true);
+        CHECK_EQ(v.s->has_spec(cards[i].card_no), ref.s->has_spec(want[i].card_no));
+        CHECK_EQ(v.s->run_size(cards[i].card_no), ref.s->run_size(want[i].card_no));
+    }
+    std::printf("  stepped PD Spec save: %d calls, worst data call %.1f ms, worst call %.1f ms (%d metadata compactions)\n", k.calls,
+                k.worst_data, k.worst, k.compactions);
+    CHECK_EQ(k.worst_data <= 40.0, true);
+}
+
+// The charger test's merge in stepped mode on a full store: the same end state as the whole merge.
+static void test_stepped_merge_calls() {
+    const auto fx = stepsfx::example_100w();
+    std::array<rc::ct::Step, rc::ct::kMaxSteps> out{};
+    Vol v;
+    for (unsigned i = 0; i < rc::kMaxCards; ++i) {
+        rc::Card c = card(0x5000 + i), prev;
+        bool had = false;
+        CHECK_EQ(int(v.s->put(c, prev, had, {}, fx)), int(rc::Err::Ok));
+    }
+    rc::Card a = card(0x6000, 2), prev;
+    bool had = false;
+    CHECK_EQ(int(v.s->stage(a, prev, had, {}, fx)), int(rc::Err::Ok));
+    Calls k;
+    int steps = 0;
+    do {
+        CHECK_EQ(int(stepped(v, k, [&] { return v.s->merge_step(); })), int(rc::Err::Ok));
+        rc::Card g;
+        CHECK_EQ(v.s->find(0x6000, g), 1);   // staged or merged, it reads between two steps
+    } while (v.s->merging() && ++steps < 200);   // a step answers Ok part way through a cap's write: the next one goes on
+    CHECK_EQ(v.s->staged(), 0);
+    CHECK_EQ(v.s->busy(), false);
+    v.reboot();
+    rc::Card g;
+    CHECK_EQ(all(*v.s).size(), size_t(rc::kMaxCards));
+    CHECK_EQ(v.s->find(0x6000, g), 1);
+    CHECK_EQ(v.s->steps(g.card_no, out), fx.size());
+    std::printf("  stepped merge, full store: %d calls, worst data call %.1f ms, worst call %.1f ms\n", k.calls, k.worst_data, k.worst);
+    CHECK_EQ(k.worst_data <= 40.0, true);
+}
+
+// A power cut at every program and erase of a stepped section save and run file: the section is the old one or the new one, the
+// run file the old or the new or none, and the store saves again.
+static void test_spec_stepped_power_cut() {
+    int total = 0;
+    for (int cut = 0;; ++cut) {
+        Vol v;
+        rc::Card c = card(0x7501), seed = card(0x7501);
+        v.s->put(c);
+        CHECK_EQ(int(v.s->put_spec(seed, spec_blob_of(6))), int(rc::Err::Ok));
+        RunBytes r6 = run_of(6, 2766), r7 = run_of(7, 2900);
+        CHECK_EQ(int(put_run(*v.s, seed.card_no, r6)), int(rc::Err::Ok));
+        std::vector<std::uint8_t> blob = spec_blob_of(7);
+        v.disk.cut_after(cut);
+        Calls k;
+        stepped(v, k, [&] { return v.s->spec_section(seed.card_no, blob_fill, &blob); });
+        stepped(v, k, [&] { return v.s->put_run(seed.card_no, r7.b.size(), run_fill, &r7, false); });
+        const bool lost = v.disk.dead();
+        total = cut;
+        v.disk.revive();
+        v.reboot();
+        rc::Card g;
+        CHECK_EQ(v.s->find(0x7501, g), true);
+        CHECK_EQ(v.s->has_spec(g.card_no), true);
+        CHECK_EQ(spec_is(*v.s, g.card_no, 6) || spec_is(*v.s, g.card_no, 7), true);
+        CHECK_EQ(run_is(*v.s, g.card_no, r6) || run_is(*v.s, g.card_no, r7) || v.s->run_size(g.card_no) == 0, true);
+        CHECK_EQ(int(v.s->put_spec(seed, spec_blob_of(8))), int(rc::Err::Ok));
+        CHECK_EQ(int(put_run(*v.s, seed.card_no, r6)), int(rc::Err::Ok));
+        if (!lost) break;
+    }
+    std::printf("  stepped section + run file: %d cut points\n", total + 1);
+    CHECK_EQ(total > 20, true);
+}
+
+// A stepped write dropped part way (the save gave up, a new run took the result): the files stay as they were, the next save
+// goes through.
+static void test_spec_stepped_abandon() {
+    Vol v;
+    rc::Card c = card(0x7601), seed = card(0x7601);
+    v.s->put(c);
+    CHECK_EQ(int(v.s->put_spec(seed, spec_blob_of(1))), int(rc::Err::Ok));
+    RunBytes r1 = run_of(1, 2766), r2 = run_of(2, 2766);
+    CHECK_EQ(int(put_run(*v.s, seed.card_no, r1)), int(rc::Err::Ok));
+    std::vector<std::uint8_t> blob = spec_blob_of(2);
+    v.s->stepped(true);
+    for (int i = 0; i < 3; ++i) CHECK_EQ(int(v.s->spec_section(seed.card_no, blob_fill, &blob)), int(rc::Err::Again));
+    CHECK_EQ(v.s->busy(), true);
+    v.s->abandon();
+    CHECK_EQ(v.s->busy(), false);
+    CHECK_EQ(spec_is(*v.s, seed.card_no, 1), true);
+    for (int i = 0; i < 5; ++i) CHECK_EQ(int(v.s->put_run(seed.card_no, r2.b.size(), run_fill, &r2, false)), int(rc::Err::Again));
+    v.s->abandon();
+    v.s->stepped(false);
+    CHECK_EQ(run_is(*v.s, seed.card_no, r1), true);
+    v.reboot();
+    CHECK_EQ(spec_is(*v.s, seed.card_no, 1), true);
+    CHECK_EQ(run_is(*v.s, seed.card_no, r1), true);
+    Calls k;
+    CHECK_EQ(int(stepped(v, k, [&] { return v.s->spec_section(seed.card_no, blob_fill, &blob); })), int(rc::Err::Ok));
+    CHECK_EQ(int(stepped(v, k, [&] { return v.s->put_run(seed.card_no, r2.b.size(), run_fill, &r2, false); })), int(rc::Err::Ok));
+    CHECK_EQ(spec_is(*v.s, seed.card_no, 2), true);
+    CHECK_EQ(run_is(*v.s, seed.card_no, r2), true);
+}
+
 int main() {
     test_repeat_card_get_reads_one_file();
     test_listed_epr_list_saved(7);
@@ -2325,6 +2523,10 @@ int main() {
     test_spec_section_goes_with_an_evicted_card();
     test_spec_section_power_cut();
     test_spec_save_steps();
+    test_spec_save_stepped();
+    test_stepped_merge_calls();
+    test_spec_stepped_power_cut();
+    test_spec_stepped_abandon();
     test_steps_lifecycle();
     test_steps_capped_at_max();
     test_set_id_fills_only_a_missing_identity();

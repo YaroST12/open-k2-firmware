@@ -743,6 +743,9 @@ Err Store::remove_stepped(std::uint16_t key, std::span<std::uint8_t> work) {
         plan_ = {};
         any = true;
     } else if (plan_.op != kNone) {
+        // Another write is planned: a key that is not here is answered without touching it (a caller probing keys before the one
+        // it writes); one that is means the caller went another way: its plan goes.
+        if (find(key, scan(), work).file < 0) return Err::NotFound;
         abandon();
     }
     for (;;) {   // every copy, as remove()
