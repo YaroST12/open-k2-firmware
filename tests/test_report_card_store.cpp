@@ -189,11 +189,11 @@ static void test_repeat_card_get_reads_one_file() {
     Store& s = *vol.s;
     CHECK_EQ(s.count(), 40u);   // the index is built
     rc::Card first, again;
-    const uint64_t r0 = vol.disk.read_bytes;
+    const uint64_t r0 = k2test::volume_read_bytes(vol.disk, *vol.f);
     CHECK_EQ(s.get(40, first), 1);
-    const uint64_t r1 = vol.disk.read_bytes;
+    const uint64_t r1 = k2test::volume_read_bytes(vol.disk, *vol.f);
     CHECK_EQ(s.get(40, again), 1);
-    const uint64_t r2 = vol.disk.read_bytes;
+    const uint64_t r2 = k2test::volume_read_bytes(vol.disk, *vol.f);
     CHECK_EQ(first == again, 1);
     std::printf("card 40 of 40: first get %llu B read, repeat %llu B\n", (unsigned long long)(r1 - r0), (unsigned long long)(r2 - r1));
     CHECK_COND((r2 - r1) * 4 < r1 - r0);

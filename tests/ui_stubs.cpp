@@ -1396,7 +1396,7 @@ std::unique_ptr<CardFs> g_cf = std::make_unique<CardFs>();
 std::uint32_t g_card_gen = 0;
 }  // namespace
 void stub_cards_reset() { g_cf = std::make_unique<CardFs>(); ++g_card_gen; }
-unsigned long long stub_card_read_bytes() { return g_cf->disk.read_bytes; }
+unsigned long long stub_card_read_bytes() { return g_cf->disk.read_bytes + g_cf->fs.lfs_count().map_bytes; }
 void stub_card_cost_reset() { g_cf->disk.reset_counters(); }
 double stub_card_cost_ms() { return g_cf->disk.cost_ms(); }   // the RAM disk cost model since stub_card_cost_reset()
 
