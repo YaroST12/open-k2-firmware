@@ -300,3 +300,42 @@ git apply -R docs/agents/research/io-speedups.patch
 
 The bank table came from `tools/stack_depth.py`'s `Graph` over `build/cg` and `arm-none-eabi-nm -S` of
 `build/open_k2.elf` (run in the `open-k2-builder` image), walking each root's direct and resolved indirect calls.
+
+## 9. Built on `k2/io-speed` (A, the bench, C, F)
+
+- **A**: store erase and program timed on the cycle counter (`flash::stats`), so the masked erases count. `debug lcd` gains
+  `erases erase_ms erase_max_us prog_hw prog_ms prog_max_us irq_wait bank` (appended; older tools ignore them).
+  `fs_ms` and the packstore clock (`[FS] write ... ms`) moved to the cycle counter too.
+- **Bench** (M3/M4): `k2_remote.py debug flash bench-half --confirm` programs 256 half-words into the first blank
+  debug-ring sector, then erases it back through the ring; `bench-word --confirm` does the same with 128 32-bit words.
+  The reply gives `prog_us`, `erase_us` (cycles) and `erase_ms` (ms clock), `bad` (words that read back wrong).
+  Never the littlefs volume or the kept page (`flash::bench_sector`, host-tested at its edges). Busy during a test, a
+  port owner, an FC scan, a stepped write or a scratch lease; refused with no blank sector or the rings down.
+  `debug flash reset` zeroes the A totals.
+- **C**: `k2_remote.py debug flash irq off|erase|program|both`. Interrupts come back during the BSY wait of a bank-2
+  erase / program issued through the bank-2 registers (`flash::wait_unmasked`, host-tested); unlock, start and lock stay
+  masked. RAM only, off at boot. A store op started while another runs is refused Busy. `ram_store_op` calls nothing
+  (disassembly checked). ISR reach on this ELF: no handler runs bank-2 code, but three read bank-2 constants and so
+  still wait out a bank-2 erase: the USB handlers (`_usbd_driver`), the load's SysTick hard-timeout off path
+  (`pins::load_pwm`) and the VOOC decoder (EXTI). Pinning `pins::load_pwm` in the hot block would free the cut-off.
+- **F**: littlefs's CRC-32 (`LFS_CRC` in `lfs_cfg.h`) and the CRC-16 run-time path (`ringlog::crc16_run`, nibble table)
+  live in the zero-wait block; the CRC-16 stays bitwise at compile time. Host test: check values and bitwise equality.
+
+### Device steps (coordinator)
+
+Start the stream recorder first; same setup as `runs/2026-12-12-io/m0-m5.txt`.
+
+1. **M1**: `debug flash reset`, then let one save happen (save a card, or M2's scrub if the user agrees), then
+   `k2_remote.py --json debug lcd`: `erase_ms / erases` is one erase, `prog_ms * 1000 / prog_hw` one half-word all-in,
+   `fs_ms` minus both is littlefs CPU. `[FS] write ... ms` lines now include the erases.
+2. **M3**: `debug flash bench-half --confirm` three times: `prog_us / 256` per half-word. Then, last, once:
+   `debug flash bench-word --confirm`: `prog_us / 128` per word, `bad` must be 0, `flash` "ok". If the K2 reboots or
+   reports program error, word programming is out (the sector stays dirty; the ring's maintenance erases it).
+3. **M4**: `debug flash irq off`, `bench-half --confirm` x3: `erase_ms` stays far under `erase_us / 1000` (SysTick
+   masked). `debug flash irq both`, `bench-half --confirm` x10 with `k2_remote.py ping` between: `erase_ms` ~=
+   `erase_us / 1000` means interrupts ran through the erase; USB must stay up and `debug loop` show no new stall
+   above the off run's. Then leave `irq both` on for one natural save and `fs check`, then `debug flash irq off`.
+4. **M5 again**: the same `debug loop --reset`, `fs check`, `debug loop` as before: worst stage vs 53.6 ms.
+5. **M7 skipped**: setting the flash boost bit needs its register and bit from the reference manual; the tree has no
+   public source for it and a wrong bit in the flash controller can stop fetches. Not worth it until A/F numbers say
+   wait states still dominate.
