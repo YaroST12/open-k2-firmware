@@ -504,6 +504,8 @@ private:
     void hold(charger_test::Mode) override;
     bool probe_identity(bool) override;
     pd::Err epr_info_ask() override;
+    pd::Err ask_caps() override;       // the cable-gated list's Get_Source_Cap (Input::cable_read)
+    bool cable_read() const;           // the source read the presented cable identity on this attach
     void record(const charger_test::Step&) override;
     void amend(const charger_test::Step&) override;   // a row's reason changed after it ended (a fold marks its APDO's fixed rows)
     void log_row_gap(size_t idx, uint32_t now);   // the row's `[CT] gap` line: loop / ui gaps, paint cost, blocked-paint window
@@ -642,6 +644,7 @@ private:
     bool oppo_user_ K2_BSS_INIT(false);             // ... and the user's own Tools spoof (the run's pick) was armed when the OPPO window began: it comes back after
     uint16_t oppo_seen_ K2_BSS_INIT(0);             // unanswered OPPO cable challenges of the closed OPPO windows (this run)
     uint16_t oppo_base_ K2_BSS_INIT(0);             // emk_spoof::oppo_auth() when the open window began
+    uint32_t att_req0_ K2_BSS_INIT(0);              // emk_spoof::requests() at the last unit attach (0 at START: since the arm)
     bool confirming_ K2_BSS_INIT(false);
     report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
     uint8_t vid_read_ K2_BSS_INIT(0);                // the ID read before START's list check and run: 0 not asked, 1 reading, 2 done (start_begin clears it)

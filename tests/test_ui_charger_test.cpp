@@ -7214,6 +7214,33 @@ static uint32_t finished_spoof_run(Ui& ui) {
     CHECK_EQ(int(g_stub.sink.pos), 1); CHECK_EQ(g_stub.sink.held, false);
     return t;
 }
+// The cable-gated list (OnePlus 120W, 2026-12-12): every Pd unit attach whose source read the presented cable asks Get_Source_Cap once;
+// the stub source never answers (or the line stays Busy), so each ask is a note: the Results grid's "SOURCE list ask failed Nx" row.
+static void test_a_unit_attach_that_read_the_cable_asks_for_the_list() {
+    for (const bool busy : {false, true}) for (uint8_t rot = 0; rot < 4; ++rot) {
+        fixture(); g_stub.model_ra = true; g_stub.vbus_ceiling_mv = 36000; g_stub.unit_asks = true;
+        if (busy) g_stub.refresh_err = pd::Err::Busy;
+        Ui ui; boot_home(ui); ui.set_rotation(rot, 1100);
+        CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+        CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+        CHECK_EQ(ui.charger_test_start(true, 1200).result == RemoteStart::Result::Accepted, true);
+        uint32_t t = 1200;
+        for (; t <= 4000 && !ui.charger_test_busy(); t += 20) ui.tick(t);
+        for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        ui.tick(t); ui.tick(t + 200); t += 300;
+        CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
+        // One ask per Pd unit attach (the run's closing attach after the Results is no unit's and asks nothing).
+        const unsigned miss = ui.charger_test_results().evidence().caps_ask_miss;
+        CHECK_EQ(miss, unsigned(g_stub.spoof_requests) - 1u);
+        CHECK_EQ(miss >= 1u, true);
+        CHECK_EQ(busy ? g_stub.refresh_asks > int(miss) : g_stub.refresh_asks == int(miss), true);   // Busy is retried for a second
+        CHECK_EQ(ui.charger_test_stage(), 6);   // Results
+        top(ui, t); settle(ui, t);
+        char name[64];
+        std::snprintf(name, sizeof name, "capsask_%s_rot%u_results", busy ? "refused" : "unanswered", unsigned(rot));
+        dump_panel(name);
+    }
+}
 static void started_again(Ui& ui) {
     CHECK_EQ(g_stub.ra_ons, 2); CHECK_EQ(g_stub.ra_on, true);
     CHECK_EQ(int(g_stub.ra_why), int(emkra::Refuse::None));
@@ -8733,6 +8760,7 @@ static void test_every_results_row_opens_only_its_own_steps() {
 }
 
 int main() {
+    test_a_unit_attach_that_read_the_cable_asks_for_the_list();
     overlap_enable();
     test_hidden_legacy_units_leave_the_tests_step();
     test_legacy_switch_flips_the_draft_without_losing_picks();

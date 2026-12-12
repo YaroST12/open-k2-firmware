@@ -13,6 +13,7 @@
 #include "k2/chargertest/sweep.hpp"
 #include "k2/fastcharge/fc_engine.hpp"
 #include "k2/pdspec/prog_judge.hpp"
+#include "k2/pd/caps_ask.hpp"
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/pd/pd_sink.hpp"
 #include "k2/core/strpack.hpp"
@@ -454,6 +455,11 @@ struct Input {
     int vbus_mv = -1, ibus_ma = 0;   // ibus_ma: magnitude; above kLoadAbortMa during a raised row means a load
     uint32_t pd_quiet_ms = UINT32_MAX;   // ms since the last PD frame was received (since the handover began)
     bool inline_load = false, fake = false, busy = false, cable_observed = false, pd_traffic = false, spoof_on = false;
+    // The cable-gated list (pd/caps_ask.hpp): the source read the presented cable identity on this attach (its SOP' Discover Identity
+    // was answered), its cable talk is over (no SOP' to the spoof for pd::kSopQuietMs), and the count of
+    // Source_Capabilities received (fusb302::caps_count()) that tells an answer apart.
+    bool cable_read = false, cable_quiet = true;
+    uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
     bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
@@ -575,6 +581,8 @@ struct Evidence {
     uint8_t mi_chain = 0, mi_n = 0;
     std::array<mi_unlock::Mode, mi_unlock::kMaxModes> mi{};
     bool epr_list = false;   // the EPR list was heard (EPR caps or the informational list): PD3.1 in the headline; not journaled
+    // The cable-gated list asks (Env::ask_caps) that ended unanswered or refused, one per attach at most; not journaled, not on the card.
+    uint8_t caps_ask_miss = 0;
 };
 // The Results headline's PD version from what the run saw (the charger page's rule: pd_version::derive over the same proofs).
 inline pd_version::Version run_version(const Evidence& e) {
@@ -733,6 +741,9 @@ struct Env {
     // Input::pd.epr_info and Input::epr_info), Busy = the line is occupied (the runner retries briefly), anything else = no answer
     // to wait for.
     virtual pd::Err epr_info_ask() { return pd::Err::NoCaps; }
+    // One Get_Source_Cap on a Pd attach whose source read the cable (Input::cable_read): a cable-gated list answers only that (OnePlus
+    // 120W, 2026-12-12). Ok = queued (the answer moves Input::caps_rx), Busy = retried, BadChoice = nothing to ask (the default).
+    virtual pd::Err ask_caps() { return pd::Err::BadChoice; }
     // The PD rows were planned again from a list heard later and the row layout changed (rows after the PD block moved, or the
     // count differs): a journal that already holds the plan has to be written again. Not called for an identical re-plan.
     virtual void plan_changed() {}
@@ -1278,7 +1289,11 @@ private:
     uint32_t time_ms_ K2_BSS_INIT(0);                                    // the poll the split last counted to (0 = idle)
     bool time_pending_ K2_BSS_INIT(false);                               // a run started and its split is not logged yet
     uint32_t pre_ms_ K2_BSS_INIT(0);                 // extra quiet before the unit's first handshake, on top of the 500 ms baseline settle
-    enum class Att : uint8_t { Caps, Contract } att_ K2_BSS_INIT(Att::Caps);
+    // Caps: the list; Contract: the 5 V contract on it; Ask: the cable-gated list's Get_Source_Cap (attach_ask); Asked: the contract
+    // checked again after it.
+    enum class Att : uint8_t { Caps, Contract, Ask, Asked } att_ K2_BSS_INIT(Att::Caps);
+    pd::CapsAsk ask_{};
+    bool attach_ask(const Input&, const pd::SourceCaps&);   // true = the ask is over (or there was none)
     bool rp_restart_ K2_BSS_INIT(false);   // the attach wait was restarted once after a source-side Rp drop (pattern slow-rp-wake)
     bool contract_wrong_ K2_BSS_INIT(false);   // latched in poll_attach: PS_RDY at PDO 1 was seen during this attach wait with VBUS outside vSafe5V
                                     // (pattern shared-bus-split). The source may tear the port down before the timeout, so the

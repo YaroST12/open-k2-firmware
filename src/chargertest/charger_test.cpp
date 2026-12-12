@@ -2675,6 +2675,10 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         rp_restart_ = true; att_ = Att::Caps; att_ms_ = in.now; wait_ = pd::VbusWait(); wait_.begin(in.now);
         return;
     }
+    if (att_ == Att::Ask) {
+        if (!attach_ask(in, caps)) return;
+        att_ = Att::Asked; att_ms_ = in.now;   // the contract wait again, on its own clock (the sink's Request on the answer)
+    }
     // Caps are in (the attach requested PDO 1): wait for the 5 V contract, bounded.
     const bool settled = caps.valid && safe5(in.vbus_mv) && in.pd.state == pd::SinkState::Ready;
     const bool late = in.now - att_ms_ >= kAttachContractMs;
@@ -2687,12 +2691,39 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         }
         return;
     }
+    // The source read the cable on this attach: its first list may lack the cable-gated PDOs (OnePlus 120W, 2026-12-12), which only a
+    // Get_Source_Cap brings. Asked once per Pd attach, before the plan follows the list; the contract is checked again after it.
+    if (att_ == Att::Contract && mode_ == Mode::Pd && in.cable_read && caps.valid) {
+        att_ = Att::Ask; ask_.begin(in.now);
+        if (!attach_ask(in, caps)) return;
+        att_ = Att::Asked;
+    }
     regrow_plan(caps, in);
     attached_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;
     // EPR PDOs only exist after EPR entry: an EPR-capable source on an EPR cable is entered first, then the rows are rebuilt.
     // A cable that cannot carry EPR gets no entry, only the informational list (stage 4).
     if (epr_stage_ == 3 && unit_ == Unit::Pd) decide_epr_stage(caps, in);
     state_ = State::Baseline; stable_ = false; phase_ms_ = in.now;   // the usual 500 ms of vSafe5V, then the first row
+}
+// The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, 3 s bound; Busy retried 1 s; the answer
+// within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
+bool Runner::attach_ask(const Input& in, const pd::SourceCaps& caps) {
+    const pd::CapsAsk::In a{.now = in.now, .caps_rx = in.caps_rx, .ready = caps.valid && in.pd.state == pd::SinkState::Ready,
+                            .quiet = in.cable_quiet};
+    if (ask_.due()) {
+        if (!ask_.ripe(a)) return false;
+        ask_.sent(env_.ask_caps(), a);
+        if (ask_.active()) return false;
+    } else if (ask_.poll(a) == pd::CapsAsk::End::None) {
+        return false;
+    }
+    using E = pd::CapsAsk::End;
+    const E e = ask_.end();
+    if (e == E::Skipped) return true;
+    if (e != E::Fresh && evidence_.caps_ask_miss < 255) ++evidence_.caps_ask_miss;
+    K2LOG("[CT] Get_Source_Cap %s: %u PDOs\n", e == E::Fresh ? K2_P("answered") : e == E::Unanswered ? K2_P("unanswered") : K2_P("refused"),
+          unsigned(caps.valid ? caps.num_pdos : 0));
+    return true;
 }
 // The SVOOC ceiling stage (svooc_ceiling.hpp). One stage per run, queued by finish() once the VOOC family was detected and the
 // plan holds an SVOOC row. NO LOAD: the guarded trigger asks the adapter for 1.5 / 4 / 6.3 / 10.9 A in protocol words only, and

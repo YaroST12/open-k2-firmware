@@ -15,6 +15,7 @@
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/core/survey.hpp"
 #include "k2/core/paint_meter.hpp"
 #include "k2/core/rd_comeback.hpp"
 #include "k2/core/rescan_bridge.hpp"
@@ -325,6 +326,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.fc_adapter_mv = fs.adapter_mv; in.fc_held = fs.held;
     { const auto d = fastcharge::dcp_lines(); in.lines = d == fastcharge::DcpCheck::Open ? ct::Lines::Open : d == fastcharge::DcpCheck::Shorted ? ct::Lines::Short : ct::Lines::Unknown; }
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
+    in.caps_rx = fusb302::caps_count(); in.cable_quiet = survey::sop_quiet(); in.cable_read = cable_read();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
     // D+/D- free for the ceiling stage (only the release before it waits on this).
     if (runner_.state() == ct::State::Releasing) in.lines_free = svooc_trig::lines_free();
@@ -394,6 +396,7 @@ void ChargerTestSession::detach() {
 void ChargerTestSession::attach(ct::Mode m) {
     K2LOG("[TEST] unit attach: Rd on, %s\n", m == ct::Mode::Legacy ? K2_P("PD-silent") : "PD");
     runev::emit(runev::Code::Attach, ctx_.now, static_cast<uint8_t>(m));
+    att_req0_ = emk_spoof::requests();   // after identity(): a re-arm has just zeroed the count
     fusb302::unit_attach(m == ct::Mode::Legacy);
 }
 // A self-powered K2's boundary: the pinned Rd stays, CC stays closed, VBUS stays up (Soft_Reset for a Pd unit, PD-silent for a Legacy one).
@@ -444,6 +447,15 @@ bool ChargerTestSession::probe_identity(bool on) {
 }
 // EPR_Get_Source_Cap in SPR mode: the charger lists its EPR levels without an EPR entry (a cable that cannot carry EPR).
 pd::Err ChargerTestSession::epr_info_ask() { return fusb302::epr_info_request(); }
+// A source that read the cable may send its first list without the cable-gated PDOs (pd/caps_ask.hpp): the presented identity's SOP'
+// Discover Identity was asked since this attach (a hold keeps the count: a Soft_Reset does not make the source forget the cable). A
+// real e-marker is not asked for: the driver cannot tell a read on this attach from one kept across the re-attach (emark_keep).
+bool ChargerTestSession::cable_read() const { return emk_spoof::active() && emk_spoof::requests() > att_req0_; }
+pd::Err ChargerTestSession::ask_caps() {
+    const pd::Err e = fusb302::refresh_source_caps();
+    if (e == pd::Err::Ok) K2LOG("[CT] Get_Source_Cap: cable read (%u PDOs held)\n", unsigned(fusb302::caps().num_pdos));
+    return e;
+}
 void ChargerTestSession::release(bool pd) {
     if (pd) fusb302::sink_release();
     else fctrig::stop();
@@ -1763,6 +1775,7 @@ void ChargerTestSession::begin_run() {
 #endif
     seen_cable_ = false;   // a new run reads its own cable
     oppo_seen_ = 0;        // the OPPO challenge count is per run
+    att_req0_ = 0;         // until the first unit attach: the reads since the arm
     auto in = input(ctx_.now);
     // VBUS up with no Rp anywhere on the line: a USB-A style port, whose output a detach never turns off.
     in.no_cc = in.vbus_mv >= pd::kVSafe0Mv && !in.self_powered && !fusb302::rp_on_line();
@@ -1890,6 +1903,7 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     // Identity facts (QC label, OEM name, OPPO SVID, SCP cap, Mi auth) stay in the record and the shell.
     oem.headers = false;   // the grid is units only: no separator rows between the sections
     oem.rebalanced = s_.runner_.evidence().rebalanced;
+    oem.caps_ask_miss = s_.runner_.evidence().caps_ask_miss;
     char svooc_note[svooc_ceiling::kRowChars] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),

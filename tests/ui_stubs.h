@@ -157,6 +157,7 @@ struct StubState {
     // (ra_set) or the K2 took the Rd off (rd_for_run_pause / unit_detach); a shorter Rd-off is no detach to the source and it stays as it
     // was (dark, no caps). Without needs_gap the source is back at the first Rd and reads the cable at once.
     bool needs_gap = false;
+    bool unit_asks = false;                  // every Pd unit attach makes the source ask the cable (spoof_requests++ with the Ra and the spoof on)
     bool no_ask = false, hr_asks = false;    // the returning source never asks the cable / a Hard Reset makes it ask (spoof_requests++ with the Ra and the spoof on)
     const std::uint32_t* clock = nullptr;
     std::uint32_t rd_off_t0 = 0;

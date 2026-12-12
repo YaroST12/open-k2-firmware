@@ -260,6 +260,7 @@ void unit_attach(bool legacy) {
     // else: neither the CC cycle nor an immediate Rd while the Rd stays presented did. ra_deaf: not even that.
     if (g_stub.ra_back && g_stub.ra_dark && !g_stub.ra_on && gap && !g_stub.ra_deaf) { g_stub.ra_wakes++; ra_source_back(); }
     g_stub.unit_attaches++; g_stub.legacy_attach = legacy;
+    if (!legacy && g_stub.unit_asks && g_stub.ra_on && g_stub.spoof_on && !g_stub.no_ask) { g_stub.spoof_requests++; g_stub.spoof_replies++; }
     if (g_stub.model_units && !(g_stub.ra_back && (g_stub.ra_dark || g_stub.ra_unseen))) {
         g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
         if (!legacy) { g_stub.sink.state = k2::pd::SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1; }

@@ -556,6 +556,21 @@ struct Fake final : ct::Env {
     // A source that lists more PDOs once we answered its Get_Sink_Cap_Extended (UGREEN X865, 2026-11-04): after a Pd attach the
     // first list is `saved`; grow_after_ms later it announces `grown`.
     pd::SourceCaps grown; uint32_t grow_after_ms = 0, grow_at = 0;
+    // A source that gates a list on the cable it read (OnePlus 120W, hardware 2026-12-12): every Pd attach starts on first_list; a
+    // Get_Source_Cap (Env::ask_caps) is answered ask_answer_ms later with gated_list, and the sink then Requests on it (Ready drops
+    // for ask_req_ms). ask_mode: 0 = the Env default (nothing to ask), 1 = answered, 2 = silent, 3 = the line stays Busy,
+    // 4 = answered by a source Hard Reset. in.caps_rx counts every list the source sends.
+    pd::SourceCaps first_list, gated_list;
+    int ask_mode = 0, caps_asks = 0; uint32_t ask_answer_ms = 100, ask_req_ms = 100, ask_answer_at = 0, ask_ready_at = 0;
+    std::vector<uint32_t> ask_times;
+    pd::Err ask_caps() override {
+        if (!alive()) return pd::Err::Busy;
+        ++caps_asks; ask_times.push_back(in.now);
+        if (ask_mode == 0) return pd::Err::BadChoice;
+        if (ask_mode == 3) return pd::Err::Busy;
+        if (ask_mode == 1 || ask_mode == 4) ask_answer_at = in.now + ask_answer_ms;
+        return pd::Err::Ok;
+    }
     void detach() override {
         if (!alive()) return;
         if (caps.valid) saved = caps;
@@ -648,6 +663,8 @@ struct Fake final : ct::Env {
                 else if (in.now - rd_on_at >= (keep_vbus ? hold_ms : back_ms)) {
                     back_done = true; keep_vbus = false; in.vbus_mv = attach_mode == ct::Mode::Legacy ? vbus_after_handover : 5000;
                     ++in.session; if (!silent_after_rd && saved.valid) { caps = saved; caps.valid = true; caps.active_cc = 1; }
+                    if (first_list.valid && attach_mode == ct::Mode::Pd && !silent_after_rd) { caps = first_list; caps.active_cc = 1; }
+                    if (caps.valid) ++in.caps_rx;
                     if (grow_after_ms && attach_mode == ct::Mode::Pd && saved.valid) grow_at = in.now + grow_after_ms;
                     if (attach_mode == ct::Mode::Pd) {
                         if (!silent_after_rd && saved.valid && !no_contract) {
@@ -675,6 +692,12 @@ struct Fake final : ct::Env {
                 else in.pd_quiet_ms = std::min<uint32_t>(in.pd_quiet_ms + 100, 1000000);
             }
             if (grow_at && in.now >= grow_at) { grow_at = 0; caps = grown; caps.valid = true; caps.active_cc = 1; }
+            if (ask_answer_at && in.now >= ask_answer_at) {
+                ask_answer_at = 0;
+                if (ask_mode == 4) source_hard_reset();
+                else { caps = gated_list; caps.active_cc = 1; ++in.caps_rx; in.pd.state = pd::SinkState::Requesting; in.pd.result = pd::SinkResult::None; ask_ready_at = in.now + ask_req_ms; }
+            }
+            if (ask_ready_at && in.now >= ask_ready_at) { ask_ready_at = 0; in.pd.state = pd::SinkState::Ready; in.pd.result = pd::SinkResult::Ok; in.pd.pos = 1; in.pd.mv = 5000; }
             if (handed && silent_off_ms && in.now - handed_at >= silent_off_ms) {
                 if (silent_off_seen != handed_at) { silent_off_seen = handed_at; ++in.session; }
                 in.vbus_mv = 0; in.pd_quiet_ms = 1000000;
@@ -10180,7 +10203,127 @@ static void test_pps_full_current_row_follows_a_reannounced_current() {
     }
 }
 
+// ---- cable-gated list (OnePlus 120W, hardware 2026-12-12) -------------------------------------------------------------------------
+// The source reads the presented cable but sends its first list of every attach without the cable-gated PDOs (6 PDOs at 3 A); only
+// a later Get_Source_Cap brings them (7 PDOs: 20 V 3.25 A, PPS 3.3-21 V 5 A). Each unit's attach starts on the first list again.
+static pd::SourceCaps gated_first() {
+    pd::SourceCaps c; c.valid = true; c.spec_rev = 2; c.active_cc = 1; c.num_pdos = 6; c.raw_header = 0x6181;
+    const unsigned volts[] = {5000, 9000, 12000, 15000, 20000};
+    for (unsigned n = 0; n < 5; ++n) c.pdos[n] = pd::decode_pdo(((volts[n] / 50) << 10) | 300);
+    c.pdos[5] = pd::decode_pdo(0xc0000000u | (110u << 17) | (33u << 8) | 60);   // PPS 3.3-11 V 3 A
+    return c;
+}
+static pd::SourceCaps gated_full() {
+    pd::SourceCaps c = gated_first(); c.num_pdos = 7; c.raw_header = 0x7181;
+    c.pdos[4] = pd::decode_pdo(((20000u / 50) << 10) | 325);                      // 20 V 3.25 A
+    c.pdos[6] = pd::decode_pdo(0xc0000000u | (210u << 17) | (33u << 8) | 100);  // PPS 3.3-21 V 5 A
+    return c;
+}
+static Fake& gated_fake(Fake& f, int ask_mode, bool read) {
+    f.first_list = gated_first(); f.gated_list = gated_full(); f.caps = gated_first(); f.ask_mode = ask_mode;
+    f.in.cable_read = read; f.in.pd.state = pd::SinkState::Ready;
+    return f;
+}
+static unsigned rows_at(const ct::Runner& r, uint8_t pos, ct::Unit u) {
+    unsigned n = 0;
+    for (const auto& s : r.steps()) n += s.group == ct::Group::Pd && s.pos == pos && ct::unit_of(s) == u;
+    return n;
+}
+static unsigned asks_note(const ct::Runner& r) { return r.evidence().caps_ask_miss; }
+// Both PD units (Pd, PdLow) re-attach and each asks once: the plan has the gated APDO in both units, nothing is withdrawn.
+static void test_cable_gated_list_is_asked_at_every_pd_attach() {
+    Fake f; gated_fake(f, 1, true); ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+    f.tick(r, 300000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.attaches_pd, 3);    // Pd, PdLow, and the run's closing attach (no ask there: not a unit's)
+    CHECK_EQ(f.caps_asks, 2);      // one per unit attach
+    CHECK_EQ(r.evidence().num_pdos, 7);
+    CHECK_EQ(rows_at(r, 7, ct::Unit::Pd) > 0, true);
+    CHECK_EQ(rows_at(r, 7, ct::Unit::PdLow) > 0, true);
+    CHECK_EQ(count_reason_all(r, ct::Reason::Withdrawn), 0u);
+    CHECK_EQ(count_reason_all(r, ct::Reason::CapsChanged), 0u);
+    CHECK_EQ(unsigned(r.evidence().rebalanced), 0u);
+    CHECK_EQ(asks_note(r), 0u);
+    CHECK_EQ(only_pass_or_skip(r), true);
+    bool full = false;   // the 20 V row asks the gated 3.25 A
+    for (const auto& s : r.steps()) full |= s.algorithm == A::Pd3Fixed && s.mv == 20000 && pd::decode_pdo(s.pdo).max_ma == 3250;
+    CHECK_EQ(full, true);
+}
+// No cable read on the attach: nothing is asked and the run plans on the first list, as before.
+static void test_cable_gated_list_not_asked_without_a_read() {
+    Fake f; gated_fake(f, 1, false); ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+    f.tick(r, 300000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.caps_asks, 0);
+    CHECK_EQ(r.evidence().num_pdos, 6);
+    CHECK_EQ(rows_at(r, 7, ct::Unit::Pd), 0u);
+    CHECK_EQ(count_reason_all(r, ct::Reason::Withdrawn), 0u);
+    CHECK_EQ(asks_note(r), 0u);
+}
+// The cost: the first row waits for the settle (800 ms) and the answer, once per PD attach.
+static void test_cable_gated_ask_costs_about_a_second_per_attach() {
+    Fake a; gated_fake(a, 1, false); ct::Runner ra(a);
+    CHECK_EQ(ra.start(a.caps, with_units(kPd.selected, {ct::Unit::Pd}), a.in, true), ct::Reason::None);
+    const uint32_t plain = first_request_ms(a, ra);
+    Fake b; gated_fake(b, 1, true); ct::Runner rb(b);
+    CHECK_EQ(rb.start(b.caps, with_units(kPd.selected, {ct::Unit::Pd}), b.in, true), ct::Reason::None);
+    const uint32_t asked = first_request_ms(b, rb);
+    std::printf("[caps-ask] first PD request %u ms plain, %u ms with the ask (+%u ms)\n", unsigned(plain), unsigned(asked), unsigned(asked - plain));
+    CHECK_EQ(asked >= plain, true);
+    // The settle and the answer (~1 s), then the restart rules' 1.5 s window for the list that differs from START's (Baseline overlaps 0.5 s).
+    CHECK_EQ(asked - plain <= 2000, true);
+    // The whole run (two PD attaches; the second one's list matches the run's, so no window there).
+    uint32_t total[2] = {};
+    for (int read = 0; read < 2; ++read) {
+        Fake f; gated_fake(f, 1, read != 0); ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+        const uint32_t t0 = f.in.now;
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 400000), true);
+        total[read] = f.in.now - t0;
+    }
+    std::printf("[caps-ask] Pd + PdLow run %u ms plain (6 PDOs), %u ms asked (7 PDOs, more rows)\n", unsigned(total[0]), unsigned(total[1]));
+}
+// An ask nobody answers, or that the line never lets out, is a note (counted on the evidence); the unit runs on the first list.
+static void test_cable_gated_ask_unanswered_or_refused_is_a_note() {
+    for (int mode : {2, 3}) {
+        Fake f; gated_fake(f, mode, true); ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd, ct::Unit::PdLow}), f.in, true), ct::Reason::None);
+        f.tick(r, 300000);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(asks_note(r), 2u);   // one per attach
+        CHECK_EQ(mode == 2 ? f.caps_asks == 2 : f.caps_asks > 2, true);   // Busy is retried for a second
+        CHECK_EQ(r.evidence().num_pdos, 6);
+        CHECK_EQ(count_reason_all(r, ct::Reason::Withdrawn), 0u);
+        CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach), 0u);
+    }
+}
+// A source that answers the ask with a Hard Reset: the attach waits for its contract again (no NoReattach), the run goes on.
+static void test_cable_gated_ask_answered_by_a_hard_reset_recovers() {
+    Fake f; gated_fake(f, 4, true); ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd}), f.in, true), ct::Reason::None);
+    f.tick(r, 300000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.caps_asks, 1);
+    CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach), 0u);
+    CHECK_EQ(only_pass_or_skip(r), true);
+}
+// A self-powered K2's unit boundary is a hold (Soft_Reset): the ask follows it too.
+static void test_cable_gated_list_is_asked_after_a_hold() {
+    Fake f; gated_fake(f, 1, true); f.in.self_powered = true; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd}), f.in, true), ct::Reason::None);
+    f.tick(r, 300000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.holds_pd >= 1, true);
+    CHECK_EQ(f.caps_asks, 1);
+    CHECK_EQ(rows_at(r, 7, ct::Unit::Pd) > 0, true);
+    CHECK_EQ(count_reason_all(r, ct::Reason::Withdrawn), 0u);
+}
 int main() {
+    test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();
+    test_cable_gated_ask_costs_about_a_second_per_attach(); test_cable_gated_ask_unanswered_or_refused_is_a_note();
+    test_cable_gated_ask_answered_by_a_hard_reset_recovers(); test_cable_gated_list_is_asked_after_a_hold();
     test_an_above_5v_request_waits_for_the_journal_without_blocking();
     test_reannounce_before_the_first_row_replans(); test_reannounce_during_the_first_row_follows_the_new_slots();
     test_a_genuinely_different_list_replans_per_row_but_another_revision_is_caps_changed();

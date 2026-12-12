@@ -864,19 +864,25 @@ uint8_t display_rank(A a) {
 // The run's facts after every unit row (user, 2026-12-10): the source re-split its budget mid-run (a caution), and the SuperVOOC
 // ceiling stage's result (the stage's only output). Identity facts stay in the record and the shell.
 [[gnu::noinline]] void emit_facts(Sink& b, const OemNotes& oem, void (*header)(Sink&, const OemNotes&, Section)) {
-    if (!(oem.svooc_cap || oem.rebalanced)) return;
+    if (!(oem.svooc_cap || oem.rebalanced || oem.caps_ask_miss)) return;
     header(b, oem, Section::OemPd);
-    if (oem.rebalanced) {
+    // "SOURCE <word> [<lead>]Nx", a caution (N up to 255): two grid cells, the count joined to the second ("failed 2x").
+    auto times = [&b](const char* word, const char* lead, unsigned v) {
         b.begin(CompactKind::Fact, K2_P("SOURCE"), Tone::Caution, A::Count);
-        b.word(K2_P("rebalanced"), Tone::Caution);
-        char nx[5] = {};
+        b.word(word, Tone::Caution);
+        char nx[12] = {}, dec[12];
+        unsigned n = 0;
+        const std::string_view l = lead ? strpack::unpack(lead, dec) : std::string_view{};
+        for (; n < l.size() && n < 7; ++n) nx[n] = l[n];
         char rev[3] = {};
-        unsigned v = oem.rebalanced, n = 0;
-        do { rev[n++] = char('0' + v % 10); v /= 10; } while (v && n < sizeof rev);
-        for (unsigned i = 0; i < n; ++i) nx[i] = rev[n - 1 - i];
+        unsigned k = 0;
+        do { rev[k++] = char('0' + v % 10); v /= 10; } while (v && k < sizeof rev);
+        while (k) nx[n++] = rev[--k];
         nx[n] = 'x';
         b.word(nx, Tone::Caution);
-    }
+    };
+    if (oem.rebalanced) times(K2_P("rebalanced"), nullptr, oem.rebalanced);
+    if (oem.caps_ask_miss) times(K2_P("list ask"), K2_P("failed "), oem.caps_ask_miss);
     if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.fact(FactOf::Vooc); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
 }
 

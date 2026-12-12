@@ -997,6 +997,7 @@ void test_card_screens() {
                         rl::OemNotes oem;   // the Results' facts at their widest (no QC / OEM / OPPO / SCP rows since 2026-12-10)
                         oem.headers = false;
                         oem.rebalanced = 255;
+                        oem.caps_ask_miss = 255;
                         oem.svooc_cap = "<=36.0V 51.1A 1840W aborted";
                         rl::Layout l;
                         rl::build(l, {}, oem);
