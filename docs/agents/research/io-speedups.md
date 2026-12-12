@@ -289,11 +289,11 @@ v=base; d=host-build/exp-$v; mkdir -p $d            # variants: -DK2_EXP_CACHE=5
 CXX="g++ -std=c++23 -O1 -w -Iinclude -Itests -Ithird_party/littlefs -DK2_PDSPEC=1 -DK2_TWIN=1"
 CC="gcc -O2 -w -Iinclude -Ithird_party/littlefs -include k2/core/lfs_cfg.h"
 $CC -c third_party/littlefs/lfs.c -o $d/lfs.o && $CC -c third_party/littlefs/lfs_util.c -o $d/lfs_util.o
-for s in core/fs core/packstore core/strpack; do $CXX -c src/$s.cpp -o $d/$(basename $s).o; done
-$CXX tests/test_packstore.cpp $d/fs.o $d/packstore.o $d/strpack.o $d/lfs.o $d/lfs_util.o -o $d/tp
+for s in core/fs core/packstore core/strpack core/ringlog; do $CXX -c src/$s.cpp -o $d/$(basename $s).o; done
+$CXX tests/test_packstore.cpp $d/fs.o $d/packstore.o $d/strpack.o $d/ringlog.o $d/lfs.o $d/lfs_util.o -o $d/tp
 AGE=100 $d/tp | grep -E 'stepped saves|EXP'; AGE=100 PREERASE=1 $d/tp | grep EXP
 BLOCKS=89 FILL=70 AGE=2 PREERASE=1 SCRUB_EVERY=64 $d/tp | grep EXP    # near-full volume, rare idle time
-$CXX tests/exp_mountcompat.cpp $d/fs.o $d/strpack.o $d/lfs.o $d/lfs_util.o -o $d/mc && $d/mc w $d/v.img && $d/mc r $d/v.img
+$CXX tests/exp_mountcompat.cpp $d/fs.o $d/strpack.o $d/ringlog.o $d/lfs.o $d/lfs_util.o -o $d/mc && $d/mc w $d/v.img && $d/mc r $d/v.img
 # mount check: write the image with the base build, read it with a variant's mc (same -D flags as its fs.o)
 git apply -R docs/agents/research/io-speedups.patch
 ```
@@ -460,3 +460,83 @@ The device also logged worse figures: the arm took 1.5-2.2 s on a 57-row plan. M
 Recommendation: option 3 with the shared debug ring, after B (io-common) lands, so the fold uses the pre-erased blocks. PD
 Spec's stepped saves (`PdSpecSession::save_poll`) already save at the end. They only need the ring if a mid-run PD Spec
 resume is wanted.
+
+## 11. B: patch plan on main after io-common (5d7a7be3)
+
+The experiment patch was refreshed onto the merged tree (`git apply --check` ok) and rerun there. With io-common's one
+packstore engine and `Fs::pour`, the figures hold:
+
+| Run | Erases | Hit a blank block |
+|---|---|---|
+| `AGE=100`, base | 123 | 26 |
+| `AGE=100 PREERASE=1` | 123 | 117 (95 %) |
+| `BLOCKS=89 FILL=70 AGE=2`, base | 68 | 13 |
+| the same with `PREERASE=1 SCRUB_EVERY=64` | 68 | 45 (66 %) |
+
+The worst single call stays the metadata compaction: 119.6 ms, and 85 ms near-full. It erases a metadata pair's other block,
+which is never a free block, so B cannot take it.
+
+### Changes
+
+1. **`include/k2/core/fs.hpp`**
+   - Add, next to `scrub_free_blocks` (line 136):
+     - `Err pre_erase_step(std::uint32_t ahead)`: at most one erase per call.
+     - `std::uint32_t pre_erased() const` and `std::uint32_t erases_skipped() const`.
+   - New members beside `erases_` (line 170): `std::array<std::uint8_t, 16> blank_ K2_BSS_ZERO` (volumes up to 128
+     blocks; a larger one gets no pre-erase) and `std::uint32_t skipped_ K2_BSS_INIT(0)`. That is 20 B of .bss; main gained
+     slack from bb-review (-144 B) and io-common (-24 B).
+   - Contract: a bit is set only by a completed erase this boot, and any program to that block clears it.
+2. **`src/core/fs.cpp`**
+   - `io_erase` (line 81): a block whose bit is set clears the bit, counts `skipped_` and returns 0 with no device erase.
+     `erases_` keeps counting real erases only, so the `[FS] write ... erases=` cost and packstore's cost use stay true.
+   - `io_prog` (line 76): clears the block's bit.
+   - `mount` (108), `format` (129), `grow` (138) and `unmount` (213) clear the bitmap.
+   - `scrub_free_blocks` (165) sets the bit of each block it erased.
+   - `pre_erase_step(ahead)`:
+     - Returns `NotReady` when the volume is not mounted, a file is `in_flight()`, or it has more than 128 blocks.
+     - Runs `lfs_fs_mkconsistent` once per mount, as the scrub does.
+     - Runs `lfs_fs_traverse` into a 16 B stack bitmap of used blocks. It traverses again on every call: no cached free
+       set, so a block allocated since the last call can never be taken for free. The main loop is single-threaded, so
+       nothing allocates between that traverse and the erase.
+     - Walks the free blocks in allocator order, starting at `(lfs_.lookahead.start + lfs_.lookahead.next) % block_count`
+       (littlefs v2.11.0, pinned). The first free block without its bit set, among the next `ahead` free ones, is erased
+       through `dev_.erase`. Its bit is set and the call returns `Again`.
+     - Returns `Ok` when all `ahead` are ready.
+   - Reads that `lfs_t` field are pinned by a host test, so a littlefs upgrade that changes the allocator fails the test,
+     not the device.
+3. **`src/drivers/fs_flash.cpp` and `include/k2/drivers/fs_flash.hpp`**
+   - Add `bool pre_erase_poll()` with `kPreEraseAhead = 32`. A 39-row run allocates 17 blocks, and a Deep run more.
+   - It returns true when it erased, so that writer takes the pass.
+   - It logs `[FS] pre-erase ready=N skipped=M` once each time the target is reached.
+4. **`src/core/main_loop.cpp`** (lines 257-271)
+   - Call it after `store_poll`, under `may_rest`: `const bool prep = may_rest && k2::fs::pre_erase_poll();`.
+   - The battery, memstat and eekeep writers then get `may_rest && !prep`.
+   - `may_erase` already keeps it out of any charger test, PD Stress run or port owner, and off a link with PD traffic in
+     the last second.
+   - Add a new `stage::Id::FsPrep` (`stage_meter.hpp:25`) mirrored in `tools/k2_remote.py` `STAGE_NAMES`, so a stall
+     names it.
+5. **Tests**
+   - **`tests/test_fs.cpp`:**
+     - Pre-erase K blocks, then write: the RamDisk sees no erase for those allocations, and `erases_skipped` is K.
+     - A block programmed after its pre-erase is erased again on reuse.
+     - A fresh `Fs` on the same disk (a reboot) erases as today.
+     - `in_flight` gives `NotReady` with no erase.
+     - Mutation check: random volumes filled to near full, `pre_erase_step` run to `Ok` with `ahead` equal to every free
+       block, then every file reads back and `fs check` passes.
+   - **`tests/test_run_writes.cpp`:** pre-erase before START, then assert the journal's in-run erases fall from 17 to the
+     arm's 3 plus compactions.
+   - **`tests/test_packstore.cpp`:** turn the `PREERASE` experiment into an assertion of at least 60 % blank-hit erases
+     near full. Then the patch's experiment hooks can go.
+6. **Wear:** an erase only moves earlier in time. A pre-erased block that a reboot finds unused gets erased once more at its
+   allocation (the bitmap is RAM). With `ahead` 32 and one boot per hour, that is at most 32 extra erases an hour over
+   about 57 free blocks.
+
+### Costs and checks
+
+- **Estimate:** text +0.7-1 KB, .bss +20 B. Each idle step is one traverse (a metadata walk, well under the 53.6 ms fs
+  check) plus one 50-70 ms erase. It only runs on a quiet link.
+- **Device check:**
+  - `debug flash reset`, leave the K2 idle for about 30 s until `[FS] pre-erase ready=32` is logged.
+  - Run a Medium charger test, then read `debug lcd` `erases`.
+  - Expected: about 3 during the run against about 17 today, and `[FS] write ... erases=0` on the row saves.
+- **Staging ring:** with B in, folding the ring's records into `/jr` at idle (section 10, option 3) costs programs only.
