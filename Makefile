@@ -80,6 +80,10 @@ K2_SCREENSHOT ?= 1
 # interrupted PC / LR at each new low, the main loop logs "[STK] low=<free> pc=0x.. lr=0x..". Off by default (diagnosis builds
 # only; give one its own BUILD_DIR).
 K2_STACKPROBE ?= 0
+# K2_PCPROF=1 builds the PC sampler in (include/k2/core/pc_prof.hpp): SysTick samples the interrupted PC during store saves and
+# charger-journal pumps, the main loop logs "[PROF] ..." lines, tools/pcprof.py turns them into a profile. Off by default (512 B
+# of .bss come out of the stack; give the build its own BUILD_DIR).
+K2_PCPROF ?= 0
 # K2_SELFTEST=1 builds the on-device math selftest in (src/core/math_selftest.cpp, the shell `selftest` command, the
 # link.ld placement canaries; docs/MATH_SELFTEST.md): the perf gate's data source. Off by default (12 KB flash): the shipping
 # image answers "selftest not available". Pre-release flow: make gate K2_SELFTEST=1 -> flash -> make perf-check.
@@ -242,7 +246,7 @@ CFLAGS += -Os -g3 -Wall -Wextra -Wdouble-promotion -Wundef -Wformat=2 -ffunction
 # Measured -800 B text under LTO.
 CFLAGS += -fmerge-all-constants
 CFLAGS += -I$(INC_DIR)
-CFLAGS += -DK2_NET=$(K2_NET) -DK2_WEBUSB=$(K2_WEBUSB) -DK2_PDSTRESS=$(K2_PDSTRESS) -DK2_PDSPEC=$(K2_PDSPEC) -DK2_LOOPPROBE=$(K2_LOOPPROBE) -DK2_TWIN=$(K2_TWIN) -DK2_OPPO_PROBE=$(K2_OPPO_PROBE) -DK2_EEPROM_READ=$(K2_EEPROM_READ) -DK2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) -DK2_EEPROM_WRITE=$(K2_EEPROM_WRITE) -DK2_SPECROWS=$(K2_SPECROWS) -DK2_SCREENSHOT=$(K2_SCREENSHOT) -DK2_STACKPROBE=$(K2_STACKPROBE) -DK2_SELFTEST=$(K2_SELFTEST) -DK2_LAB=$(K2_LAB)
+CFLAGS += -DK2_NET=$(K2_NET) -DK2_WEBUSB=$(K2_WEBUSB) -DK2_PDSTRESS=$(K2_PDSTRESS) -DK2_PDSPEC=$(K2_PDSPEC) -DK2_LOOPPROBE=$(K2_LOOPPROBE) -DK2_TWIN=$(K2_TWIN) -DK2_OPPO_PROBE=$(K2_OPPO_PROBE) -DK2_EEPROM_READ=$(K2_EEPROM_READ) -DK2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) -DK2_EEPROM_WRITE=$(K2_EEPROM_WRITE) -DK2_SPECROWS=$(K2_SPECROWS) -DK2_SCREENSHOT=$(K2_SCREENSHOT) -DK2_STACKPROBE=$(K2_STACKPROBE) -DK2_PCPROF=$(K2_PCPROF) -DK2_SELFTEST=$(K2_SELFTEST) -DK2_LAB=$(K2_LAB)
 CFLAGS += -DK2_HOST_REPORT=$(K2_HOST_REPORT)
 CFLAGS += -DK2_HOT_BLOCK=$(K2_HOT_BLOCK)
 CFLAGS += -MMD -MP
@@ -857,7 +861,7 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
+	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
 
 # The Xiaomi auth host test in the builder image (its g++ 14), in its own host-build dir: release.yml runs it to prove the
 # key table in priv/ arrived intact (with priv/xiaomi_vectors_priv.h the digests must match) without a host compiler.

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Charger-test journal on the littlefs volume, see k2/chargertest/charger_journal_hw.hpp.
 #include "k2/core/log.hpp"
+#include "k2/core/pc_prof.hpp"
 #include "k2/chargertest/charger_journal_hw.hpp"
 
 #include "k2/drivers/crm.hpp"
@@ -111,7 +112,9 @@ void pump(std::uint32_t run_id, const charger_test::Options& o, const charger_te
     const char* what = g_job.arm ? K2_P("begin") : K2_P("replan");
     const fs::IoCount io0 = fs::io_count();
     const std::uint32_t f0 = flash::busy_us(), c0 = dpdm::cycles();
+    pcprof::open(pcprof::Kind::Journal);
     const Err r = g_j.pump(run_id, o, e, steps);
+    pcprof::close();
     const std::uint32_t cyc = dpdm::cycles() - c0;
     const fs::IoCount io1 = fs::io_count();
     g_job.flash_us += flash::busy_us() - f0;

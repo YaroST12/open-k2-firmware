@@ -255,7 +255,7 @@ void test_power_cut_sweep() {
     CHECK_EQ(failures, 0);
 }
 
-// The run-time CRCs (nibble tables in the zero-wait block) against the check values and the compile-time bitwise CRC-16.
+// The run-time CRCs (zero-wait tables: CRC-16 nibbles, littlefs CRC-32 bytes) against the check values and the compile-time bitwise CRC-16.
 void test_fast_crcs() {
     static constexpr std::uint8_t kCheck[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
     static_assert(ringlog::crc16(0xFFFF, kCheck) == 0x29B1);   // CRC-16/CCITT-FALSE check value, the bitwise path
@@ -269,6 +269,14 @@ void test_fast_crcs() {
     for (std::uint8_t b : big) bits = ringlog::crc16_bits(bits, b, 8);
     CHECK_EQ(ringlog::crc16(0xFFFF, big), bits);
     CHECK_EQ(ringlog::crc16(0x1234, {big.data(), 0}), 0x1234);
+    std::uint32_t bit32 = 0xFFFFFFFFu;   // littlefs's CRC-32 against a bitwise one, whole and in two calls (as littlefs chains it)
+    for (std::uint8_t b : big) {
+        bit32 ^= b;
+        for (int k = 0; k < 8; ++k) bit32 = (bit32 & 1u) ? (bit32 >> 1) ^ 0xEDB88320u : bit32 >> 1;
+    }
+    CHECK_EQ(k2_lfs_crc(0xFFFFFFFFu, big.data(), big.size()), bit32);
+    CHECK_EQ(k2_lfs_crc(k2_lfs_crc(0xFFFFFFFFu, big.data(), 777), big.data() + 777, big.size() - 777), bit32);
+    CHECK_EQ(k2_lfs_crc(0x1234u, nullptr, 0), 0x1234u);
 }
 
 }  // namespace

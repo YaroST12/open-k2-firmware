@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Block device of the file system on the real flash (see include/k2/drivers/fs_flash.hpp).
+#include "k2/core/hot.h"
 #include "k2/core/log.hpp"
 #include "k2/core/paint_meter.hpp"
+#include "k2/core/pc_prof.hpp"
 #include "k2/drivers/fs_flash.hpp"
 
 #include <cstring>
@@ -37,7 +39,7 @@ constinit ReadCount g_reads{};
 
 class FlashDevice final : public BlockDevice {
 public:
-    int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {
+    K2_HOT int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
         const std::uint32_t t0 = dpdm::cycles();
         std::memcpy(buf, flash::store_view(addr(block) + off), n);
@@ -146,9 +148,11 @@ void split_call(packstore::Edge e) {
     if (e == packstore::Edge::Begin) {
         if (s.done) s = {};
         s.at = split_now();
+        pcprof::open(pcprof::Kind::Store);
         return;
     }
     const Split n = split_now(), a = s.at;
+    pcprof::close();
     const Split d{n.cyc - a.cyc, n.flash_us - a.flash_us, n.read_cyc - a.read_cyc, n.read_bytes - a.read_bytes,
                   n.crc_cyc - a.crc_cyc, n.crc_bytes - a.crc_bytes, n.walk_cyc - a.walk_cyc, n.walks - a.walks};
     s.sum = {s.sum.cyc + d.cyc, s.sum.flash_us + d.flash_us, s.sum.read_cyc + d.read_cyc, s.sum.read_bytes + d.read_bytes,

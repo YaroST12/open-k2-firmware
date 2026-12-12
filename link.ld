@@ -126,6 +126,14 @@ SECTIONS
     *(.text.setModule .text.setModule.* .text.setModuleBounded .text.setModuleBounded.*)
     *(.text.getTotalBits .text.getTotalBits.* .text.numCharCountBits .text.numCharCountBits.*)
     *(.rodata.ECC_CODEWORDS_PER_BLOCK .rodata.ECC_CODEWORDS_PER_BLOCK.* .rodata.NUM_ERROR_CORRECTION_BLOCKS .rodata.NUM_ERROR_CORRECTION_BLOCKS.*)
+    /* littlefs's read path (third-party C, pinned by section name like TinyUSB): the K2 PC profile of store saves and journal
+     * pumps (runs/2026-12-12-io/pcprof) put about half of their samples in these, running from wait-state flash. */
+    *(.text.lfs_bd_read .text.lfs_bd_read.* .text.lfs_bd_cmp .text.lfs_bd_cmp.* .text.lfs_bd_crc .text.lfs_bd_crc.*)
+    *(.text.lfs_dir_fetchmatch .text.lfs_dir_fetchmatch.* .text.lfs_dir_fetch .text.lfs_dir_fetch.*)
+    *(.text.lfs_dir_traverse .text.lfs_dir_traverse.* .text.lfs_dir_traverse_filter .text.lfs_dir_traverse_filter.*)
+    *(.text.lfs_dir_getslice .text.lfs_dir_getslice.* .text.lfs_dir_getread .text.lfs_dir_getread.* .text.lfs_dir_get .text.lfs_dir_get.*)
+    *(.text.lfs_dir_find .text.lfs_dir_find.* .text.lfs_dir_find_match .text.lfs_dir_find_match.* .text.lfs_tag_dsize .text.lfs_tag_dsize.*)
+    *(.text.lfs_file_flushedread .text.lfs_file_flushedread.* .text.lfs_ctz_find .text.lfs_ctz_find.*)
     /* Hot entry points of mostly-cold modules (keeps cold helpers under -Oz COLD_SIZE_FLAGS) */
     *(.text._ZNK2k22pd11Interrogate11sopp_window* .text._ZNK2k22pd11Interrogate7settled* .text._ZN2k22pd11Interrogate7on_sopp*)
     *(.text._ZN2k28transcap4pollEv* .text._ZN2k28transcap6sampleEv* .text._ZN2k28transcap12_GLOBAL__N_19poll_onceEv*)

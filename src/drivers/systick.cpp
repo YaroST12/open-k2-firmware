@@ -128,9 +128,14 @@ K2_HOT void delay_ms(std::uint32_t ms) {
 
 }  // namespace k2::systick
 
-#if K2_STACKPROBE
+#include "k2/core/pc_prof.hpp"
 #include "k2/core/stack_probe.hpp"
-extern "C" K2_HOT void SysTick_Handler() { k2::systick::tick(); k2::stackprobe::sample(); }   // the PSP probe's 1 kHz sample
-#else
-extern "C" K2_HOT void SysTick_Handler() { k2::systick::tick(); }
+extern "C" K2_HOT void SysTick_Handler() {
+    k2::systick::tick();
+#if K2_STACKPROBE
+    k2::stackprobe::sample();   // the PSP probe's 1 kHz sample
 #endif
+#if defined(K2_PCPROF) && K2_PCPROF
+    k2::pcprof::sample();       // the PC sampler's
+#endif
+}

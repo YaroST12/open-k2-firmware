@@ -27,6 +27,10 @@ namespace k2::fs {
 
 inline constexpr std::uint32_t kBlockSize = 2048;   // one flash page
 inline constexpr std::uint32_t kCache = 256;        // read, program and file cache
+// littlefs read_size: a read of at least this many aligned bytes skips the read cache. 2 measured best on the host
+// (tests/test_run_writes, journal arm, 2026-12-12): 16 / 32 / 256 cut the read callbacks 2106 -> 1443 / 1068 / 584 but raise the
+// bytes copied out of the volume 45 -> 63 / 71 / 150 KB, and on the K2 the copy out of bank 2 costs more than a callback.
+inline constexpr std::uint32_t kReadSize = 2;
 inline constexpr std::uint32_t kLookahead = 16;     // allocator bitmap: 128 blocks
 // Inline file limit: a file of at most kInlineMax bytes lives inside its directory's metadata pair and takes no data block;
 // one byte more costs a whole kBlockSize block. littlefs caps it at the cache size and at an eighth of a block; the Fs
