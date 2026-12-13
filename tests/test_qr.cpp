@@ -59,6 +59,7 @@ int main() {
         CHECK_EQ(n, qr::kMaxModules);
         CHECK(read_back(w, n).text == s);
         CHECK_EQ(qr::encode(payload(qr::kMaxBytes + 1), w), 0);
+        CHECK_EQ(qr::encode(payload(2000), w), 0);   // longer than the work buffer: refused before the copy (ASan overflow before)
         CHECK_EQ(qr::encode("", w), 0);
     }
     // Alphanumeric mode: an upper-case text of N characters picks the alphanumeric segment, reads back, and the capacity

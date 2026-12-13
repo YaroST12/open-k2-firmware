@@ -25,6 +25,7 @@ int encode_version(std::string_view text, std::uint8_t* code, std::uint8_t* data
     if (text.empty() || max_version < 1 || max_version > kMaxVersionAny) return 0;
     K2_EXPECT_PLAIN(text);
     if (buf_len < buf_len_for(max_version)) return 0;   // the payload plus the working storage must fit
+    if (text.size() > buf_len) return 0;                // longer than the buffer: no version can hold it, and the copy would overrun
     std::memcpy(data_temp, text.data(), text.size());
     return encode_placed(code, data_temp, text.size(), max_version);
 }
