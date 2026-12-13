@@ -1,18 +1,21 @@
 # K2 memory system: measured facts (AT32F403A)
 
+Updated 2026-12-13: prose pass.
+
 > **Status:** decided 2026-12-13. The facts are in [hardware/K2.md](../hardware/K2.md); this is the measurement record.
 
 Question: is moving the SRAM/window split from 96 KB RAM + 256 KB zero-wait window to 224 KB + 128 KB worth it?
-Decision (user, 2026-12-13): the split stays at 96 KB RAM + 256 KB window; no option byte is ever written (option
-bytes below). The study's answer for that window: placement, not size, limits speed today. A 128 KB window filled from a
-whole-run profile painted 5 % faster than today's hand-curated 256 KB block, with equal PD timing and charger-test
-verdicts. Force-keeping whole PD and FC modules in that 128 KB cost 9.5 % instead. The plan is C: narrow deadline pins,
-then today's 256 KB filled by the profile ranking (end of this document).
+Decision (user, 2026-12-13): the split stays at 96 KB RAM + 256 KB window. No option byte is ever written (option bytes
+below).
+The study's answer for that window: placement, not size, limits speed today. A 128 KB window filled from a whole-run
+profile painted 5 % faster than today's hand-curated 256 KB block, with equal PD timing and charger-test verdicts.
+Force-keeping whole PD and FC modules in that 128 KB cost 9.5 % instead. The plan is C: narrow deadline pins, then
+today's 256 KB filled by the profile ranking (end of this document).
 
-Study k2/hw-zw-study. Every number below was measured on the K2 unless marked otherwise; core clock 240 MHz, so
-1 us = 240 cycles (DWT cycle counter). Run directories are in the main checkout's `runs/`.
+Study k2/hw-zw-study. Every number below was measured on the K2 unless marked otherwise. The core clock is 240 MHz, so
+1 us = 240 cycles (DWT cycle counter). The run data is local and not tracked.
 
-## Window write test (2026-12-13, `runs/2026-12-12-hwstudy/zwtest`)
+## Window write test (2026-12-13)
 
 Build: 1.4.2-687-6085052c, `K2_SELFTEST=1 K2_PDSPEC=0 K2_SCREENSHOT=0 EXTRA_CFLAGS="-DK2_SELFTEST_COLD=1 -DK2_ZWTEST=1"`
 (`src/core/zw_test.cpp`, run first by the `selftest` shell command). The build reserves the 2 KB page
@@ -63,7 +66,7 @@ channel 7 (memory to memory, 32-bit).
 With the current option bytes nothing answers past 0x20017FFF: every probed address up to 0x20040000 is a bus
 error for the CPU and for DMA, so there is no readable (let alone writable) alias of the window's SRAM.
 
-## Option bytes (read only, 2026-12-13, `runs/2026-12-12-hwstudy/probe/selftest.txt`)
+## Option bytes (read only, 2026-12-13)
 
 User system data at 0x1FFFF800, 8 words: `FFFFFF00 FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF FFFFFFFF`;
 flash controller USD register (0x4002201C): 0x03FFFFFE. The first half-word is 0x00 with its complement 0xFF, and the
@@ -74,7 +77,7 @@ Changing it means erasing and reprogramming this block, which also holds the pro
 Decision (user, 2026-12-13): the split is not changed and no option byte is written, ever. Rewriting the block with flash
 access protection on is too risky for what the RAM would buy. No option byte was written in this study.
 
-## Wait states (2026-12-13, `runs/2026-12-12-hwstudy/probe/selftest.txt`)
+## Wait states (2026-12-13)
 
 Build 1.4.2-686-21c64b01, `K2_SELFTEST=1 K2_PDSPEC=0 K2_SCREENSHOT=0 EXTRA_CFLAGS=-DK2_SELFTEST_COLD=1` (on main a
 `K2_SELFTEST=1` image no longer fits: hot block 9.6 KB and flash 13.6 KB over). Selftest x3, IRQs masked, minima;
@@ -93,7 +96,7 @@ fetches share the system bus with the loads), so copying hot code into RAM is no
 word reads timed from RAM code (window test above): 2 KB from the window 7676 cycles, from bank 1 42 237 (5.5x), from
 SRAM 7165.
 
-## Why code from SRAM is slow (2026-12-13, `runs/2026-12-12-hwstudy/zwfetch/run1.txt`)
+## Why code from SRAM is slow (2026-12-13)
 
 Build 1.4.2-693-8102c864 (the K2_ZWTEST lab build: `K2_SELFTEST=1 K2_PDSPEC=0 K2_SCREENSHOT=0`, cold selftest checks;
 the hw-memory.md edit in the tree marked it dirty). Two position-independent loops, 4096 iterations, IRQs masked, best
@@ -119,14 +122,14 @@ bank 1 and bank 2.
 
 The code region was scanned with fault-proof reads: one per 1 MB block, plus an SRAM marker word looked up through every
 64 KB base. Only 0x00000000..0x000FFFFF (the boot alias of flash: 0x0 reads 0x20000660, the same as 0x08000000),
-0x08000000..0x080FFFFF and 0x08400000..0x1FFFFFFF answer. That scan logged only fault or no fault, not the values,
-so nothing is known yet about what 0x08400000..0x1FFFFFFF returns (zeros, a pattern, a mirror). Do not treat it as
-memory; the probe now also prints the words at nine fixed points of the range (K2_ZWTEST, `zwalias peek`
-lines) for the next run. The marker shows through no base: SRAM has no alias in the
-code region, so SRAM code always fetches over the system bus. A remap selected at reset by the boot pins was not
-tested.
+0x08000000..0x080FFFFF and 0x08400000..0x1FFFFFFF answer.
+That scan logged only fault or no fault, not the values, so nothing is known yet about what 0x08400000..0x1FFFFFFF
+returns (zeros, a pattern, a mirror). Do not treat it as memory. The probe now also prints the words at nine fixed
+points of the range (K2_ZWTEST, `zwalias peek` lines) for the next run.
+The marker shows through no base: SRAM has no alias in the code region, so SRAM code always fetches over the system
+bus. A remap selected at reset by the boot pins was not tested.
 
-## Whole-run profile (2026-12-12, `runs/2026-12-12-hwstudy/prof`)
+## Whole-run profile (2026-12-12)
 
 Method: a `K2_PCPROF=2` build, 1.4.2-686-21c64b01. TMR6 samples the interrupted PC every 3997 us. The period is off
 the 1 ms grid on purpose: the main loop sleeps until SysTick, so a sample on SysTick would always land on the wfi.
@@ -135,11 +138,11 @@ the 1 ms grid on purpose: the main loop sleeps until SysTick, so a sample on Sys
   them; `tools/zw_plan.py` keeps their call-graph closure (2.5 KB) regardless.
 - **Workloads**, on the UGREEN 65W on the bottom port: idle on Home, 3 rounds of 11 pages, a light and a medium
   charger test, and PD Spec caps.
-- **Phases.** Cut by wall time (`phases.json`); the PD Spec phase was then re-cut by its own [PDSPEC] start and end
-  lines (`phases2.json`). The caps run lasted 3 s; the 597 s after it are labelled idle2.
+- **Phases.** Cut by wall time; the PD Spec phase was then re-cut by its own [PDSPEC] start and end
+  lines. The caps run lasted 3 s; the 597 s after it are labelled idle2.
 - **Coverage.** 220 713 samples, 250 per second, none dropped and no line lost; every log line carries a running
   sequence.
-- **Scoring.** `zw_plan.py rank` (`rank2.txt`) divides each sample taken past the window by 3.07, so every
+- **Scoring.** `zw_plan.py rank` divides each sample taken past the window by 3.07, so every
   section is scored at window speed.
 
 Findings:
@@ -154,7 +157,7 @@ Findings:
 - **A 128 KB plan.** The hottest 113.5 KB (what a 128 KB window leaves after the bootloader) hold 99.5 % of the busy
   samples. This includes the hot block's 16.4 KB of data (fonts 13.8 KB), which PC samples cannot see.
 
-## A/B on the K2 (2026-12-13, `runs/2026-12-12-hwstudy/ab2`)
+## A/B on the K2 (2026-12-13)
 
 Builds from 1.4.2-692-44a72cd7, all at the same commit. `zw_plan.py ld` writes a link.ld variant, linked with
 `make docker-build BUILD_DIR=... K2_LINK_LD=...`. In both B builds the window's back half (0x08020000..0x0803FFFF) is
@@ -215,7 +218,7 @@ What B2 demoted was only checked on paths this workload ran. Each item below nee
 
 Code kept in the window for a deadline, whatever its heat. B3 showed that pinning whole modules (87 KB) pushes paint
 code out and costs more than it saves, so this list names functions. Sizes and samples are from the profile build's
-map and run (`runs/hw-zw-study/pins.py`, regex in `runs/2026-12-12-hwstudy/prof/pins-regex.txt`).
+map and run.
 
 | Pin | Deadline | Bytes | Sampled by the profile? |
 | :--- | :--- | ---: | :--- |
@@ -226,7 +229,7 @@ map and run (`runs/hw-zw-study/pins.py`, regex in `runs/2026-12-12-hwstudy/prof/
 | UFCS keep-alive (`fc::Engine::keep_alive`) | UFCS keep-alive interval | 252 | no |
 | **Total** | | **29 264** | 14 210 B never sampled |
 
-**B4 = B2 + pins** (128 KB, not built): `zw_plan.py rank --force <pins>` (`prof/rank-B4.txt`) keeps 113 602 B
+**B4 = B2 + pins** (128 KB, not built): `zw_plan.py rank --force <pins>` keeps 113 602 B
 of the 113 612 B budget, of which 29.3 KB are pins and 16.4 KB the hot block's data. That holds 99.2 % of the busy
 samples; the predicted cost is +0.1 to +1.2 % per workload against the all-window ideal. It matters only if a 128 KB
 window ever returns. The split decision rules that out, so C below is the build to try.
@@ -235,7 +238,7 @@ window ever returns. The split decision rules that out, so C below is the build 
 
 1. **C: pins + ranked fill, in today's 256 KB window. The next build to A/B.**
    - Layout: the pins above (29.3 KB), the hot block's data (16.4 KB, fonts included), then every sampled section,
-     hottest per byte first. `zw_plan.py rank --force <pins> --end 0x08040000` (`prof/rank-C.txt`): 240 862 B kept
+     hottest per byte first. `zw_plan.py rank --force <pins> --end 0x08040000`: 240 862 B kept
      of the 244 684 B window, 3.8 KB to spare, 100 % of the busy samples in the window. Today's block keeps 143 KB never
      sampled, and 113.5 KB of sampled code runs past the window.
    - Expected: at least B2's gain over A (paint -5 %, pages loop peak -20 %, a third fewer charger-test stages over
@@ -340,5 +343,5 @@ littlefs caches (about 20 % off a card save). The user declined it on 2026-12-13
 - `K2_SELFTEST_COLD=1`: selftest checks out of the window.
 - `K2_ZWTEST=1`: the window write test, the fetch split and the alias scan.
 
-Withdrawn: a first 128 KB A/B (2026-12-13, `runs/2026-12-12-hwstudy/ab`) padded the window's back half with
+Withdrawn: a first 128 KB A/B (2026-12-13) padded the window's back half with
 unsampled code from today's hot block, so code it demoted kept running zero-wait. It is replaced by the A/B above.

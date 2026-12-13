@@ -1,12 +1,15 @@
 # Documentation index
 
-Start here to find the doc for a job. The project overview, build, flash and recovery steps are in the root
-[`README.md`](../README.md). Where a doc and the code disagree, the code is right; numbers that live in the code
-(pins, geometry, colours, opcodes) are pointed to, not copied.
+Updated 2026-12-13: prose pass.
 
-Naming: a reference doc is named by its theme and holds facts; dates go inside it (a status line, "measured on", a
-short changelog line in its header). Dated names (handoffs, working notes) live only in [`handoff/`](handoff/);
-`tools/check_doc_links.py` (gate step "doc links") fails a dated name anywhere else under `docs/` except the data folders.
+Find the doc for a job here. The root [`README.md`](../README.md) holds the project overview and the build, flash and
+recovery steps. Where a doc and the code disagree, the code is right. Docs point to numbers that live in the code
+(pins, geometry, colours, opcodes) and do not copy them.
+
+Naming: a reference doc takes its theme as its name and holds facts. Dates go inside it (a status line, "measured on",
+a short changelog line in its header). Dated names (handoffs, working notes) belong only in [`handoff/`](handoff/).
+The gate step "doc links" (`tools/check_doc_links.py`) fails a dated name anywhere else under `docs/`, except in the
+data folders.
 
 ## Hardware
 

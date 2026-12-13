@@ -1,5 +1,7 @@
 # Main-loop architecture rework
 
+Updated 2026-12-13: prose pass.
+
 > **Status (2026-12-13):** phase 1, E1, E2 and step 4 (overdraw) are done (`k2/arch-e1`); E3's key queue is in
 > `src/core/main_loop.cpp`. Steps 5 to 7 are open.
 
@@ -10,9 +12,10 @@ replay.
 ## The problem in one paragraph
 
 The firmware runs one cooperative loop (`src/core/main_loop.cpp`, ARCHITECTURE §2.2). Every 20 ms it runs `Ui::tick`,
-and a page paint runs to completion inside that call. A full page costs about 1.07 us of SPI wire time per pixel at
-/8 (the divider when this was measured; the boot divider is /4 since 2026-11-12, 0.53 us per pixel), plus about 1.65 us of CPU rendering per pixel (calibrated on the bench). A full repaint (clear plus page,
-115 200 px) therefore holds the pass for about 215 ms.
+and a page paint runs to completion inside that call.
+A full page costs about 1.07 us of SPI wire time per pixel at /8 (the divider when this was measured; the boot divider is
+/4 since 2026-11-12, 0.53 us per pixel), plus about 1.65 us of CPU rendering per pixel (calibrated on the bench).
+A full repaint (clear plus page, 115 200 px) therefore holds the pass for about 215 ms.
 
 During a paint only the LCD idle hook runs, from inside `lcd.cpp`. It runs `fusb302::service`, the UFCS and HVDCP
 services and the unattached CC scan. Everything else waits for the paint to end: the buttons, `fusb302::poll`,
@@ -99,10 +102,11 @@ All 18 scenario pages are over the ceilings. The full table is at the end of `ru
 - **Detail** never has a long pass, but its service gap equals its pass gap: on Detail the idle hook never runs.
 - **The `[LINK]` verdict undercount** is a loop-gap bug, not a PD-service bug. In this run set it shows on 15 Home runs
   and 0 Detail runs. Detail's PD service is worse, but its pass gap stays under 50 ms. The link layer samples driver
-  state in `Ui::tick` (`src/ui/ui.cpp:1135` `link_.update(in)`). Corrected in phase 2 (E2): the counter it samples
-  (`fusb302::rx_count()`) was already monotonic, so no increment was lost; the count's baseline was. `Link` took it at
-  the attach edge, the first tick that saw VBUS, and on Home that tick came after a 200 ms repaint during which the
-  driver had decoded the new source's caps, so they counted for nobody.
+  state in `Ui::tick` (`src/ui/ui.cpp:1135` `link_.update(in)`).
+  - Corrected in phase 2 (E2): the counter it samples (`fusb302::rx_count()`) was already monotonic, so no increment
+    was lost. The count's baseline was the problem. `Link` took it at the attach edge, the first tick that saw VBUS.
+    On Home that tick came after a 200 ms repaint during which the driver had decoded the new source's caps, so they
+    counted for nobody.
 
 ## Duty table
 
@@ -285,24 +289,27 @@ their tables; `tools/loop_survey.py` on hardware confirms it. When a ceiling hol
      | Diag | 45.8 | 1.2 |
      | CT wizard / running / results | 15.7 / 41.0 / 29.3 | 1.3 / 1.3 / 1.3 |
 
-     The 10 ms PD service ceiling is now enforced in `test_paint_survey` (part of `make gate`). The world replay's
-     service max went from 28-30 ms (Home) and 29-47 ms (Detail) to 23-24 ms on all 18 pages, and stays report-only
-     there: every remaining gap over 10 ms (one per phase, 13-24 ms) is a blocking CC scan (`detect_cc_orientation`,
-     from the pass or from the hook's `scan_service`), which is step 6. The cost: each 1 ms round reads the FUSB302
-     over I2C, so the longest pass grows (Home 186-194 → 211-232 ms, Detail 29-47 → 36-68 ms in the model).
-     `kServiceUs` is the knob if the hardware shows the same.
+     The 10 ms PD service ceiling is now enforced in `test_paint_survey` (part of `make gate`).
+     The world replay's service max went from 28-30 ms (Home) and 29-47 ms (Detail) to 23-24 ms on all 18 pages, and
+     stays report-only there. Every remaining gap over 10 ms (one per phase, 13-24 ms) is a blocking CC scan
+     (`detect_cc_orientation`, from the pass or from the hook's `scan_service`), which is step 6.
+     The cost: each 1 ms round reads the FUSB302 over I2C, so the longest pass grows (Home 186-194 → 211-232 ms,
+     Detail 29-47 → 36-68 ms in the model). `kServiceUs` is the knob if the hardware shows the same.
 2. **E2: caps counted at the driver.**
    - Change: a driver-side serial number per Source_Capabilities. The link layer counts the serial numbers it has
      not yet seen.
    - Expected: the 15 undercounting Home runs reach the expected `verdict_caps`.
    - Then: turn on `verdict_caps_min` for the late-attach episodes.
    - **Done (k2/arch-e1), with a corrected diagnosis.** The driver serial existed already (`fusb302::rx_count()`,
-     monotonic since boot) and `Link` already counted deltas of it. The bug was the baseline: `set_attached(true)` took
+     monotonic since boot) and `Link` already counted deltas of it.
+     The bug was the baseline: `set_attached(true)` took
      it at the first tick that saw VBUS, after a Home repaint during which the caps had arrived (`[DEBUG-e2]` trace of
      `late-attach-cycles:rise420.8:Home:53`: caps 1 decoded at 420928 while the link was detached with a stale 165 mV
-     sample, caps 2 inside the 400 ms tick gap, attach edge at 421462 with baseline 2 → `caps=0`). The baseline is now
+     sample, caps 2 inside the 400 ms tick gap, attach edge at 421462 with baseline 2 → `caps=0`).
+     The baseline is now
      the counter at the last detach (the same one `waiting()` uses). `test_pd_verdict` covers it; `verdict_caps>=1` is
-     on for the 8 late-attach and the h-side-inline episodes. World replay: `verdict_caps=0` on 15 runs (11 after E1)
+     on for the 8 late-attach and the h-side-inline episodes.
+     World replay: `verdict_caps=0` on 15 runs (11 after E1)
      → 0; 110 runs count 1, 70 count 2. With the fix reverted the scenario expects fail 11 runs.
 3. **E3: buttons from the hook.**
    - Change: the detectors also run in the idle hook, and their events are queued for the pass.
@@ -312,13 +319,18 @@ their tables; `tools/loop_survey.py` on hardware confirms it. When a ceiling hol
      (render tests).
    - **Done (k2/arch-e1).** `Ui::repaint` of an opaque page or menu (`page_opaque` / `menu_opaque`: Home, Detail, Lines,
      Tools, Settings, Diag, UsbLink) skips `lcd::fill(kBg)` and paints over the screen (`paint_incoming(blank=false)`,
-     the path an opaque switch already takes). The rest (Charger test, Connection, the other menus, the full-panel QR
-     pages) keep the clear: their paint relies on a kBg ground. `test_ui_capture` `test_repaint_opaque` repaints every
+     the path an opaque switch already takes).
+     The rest (Charger test, Connection, the other menus, the full-panel QR
+     pages) keep the clear: their paint relies on a kBg ground.
+     `test_ui_capture` `test_repaint_opaque` repaints every
      walk page over a magenta screen in the four rotations and requires a clean paint's pixels and no clear (opaque) or
-     exactly one (the rest); red before (57 600 px cleared). Pixels sent by a forced repaint, before → after: Home
+     exactly one (the rest); red before (57 600 px cleared).
+     Pixels sent by a forced repaint, before → after: Home
      115 200 → 57 600, Detail 87 024 → 58 800, Diag 89 192 → 58 272; the paint survey's worst call: Home 214.5 →
      153.0 ms, Detail 135.0 → 106.6, Lines 128.7 → 95.3, Tools 160.2 → 99.9, Settings 162.8 → 102.6, Diag 140.0 →
-     108.4. All 543 host render dumps (`K2_DUMP`, 17 UI tests) are byte-identical. `test_ui_overdraw` now holds an
+     108.4.
+     All 543 host render dumps (`K2_DUMP`, 17 UI tests) are byte-identical.
+     `test_ui_overdraw` now holds an
      opaque page's repaint to the opaque switch bound; the tests that use a repaint as the clean reference clear first.
 5. **A, page by page.**
    - Change: a kit-level `Budget` (`kFlightPx` generalised) and a dirty-item queue. Home first (cells are already
@@ -353,7 +365,7 @@ python3 tools/loop_survey.py                      # home detail chargertest line
 python3 tools/loop_survey.py --dwell 20 --pages home,detail
 ```
 
-- Output goes to `runs/loop-survey/<git>/survey.json` and `report.md`.
+- Output goes to `runs/<topic>/<git>/survey.json` and `report.md`.
 - A mid-run reboot (uptime against the wall clock) fails the run, with a note.
 - For a single reading: `python3 tools/k2_remote.py --json debug loop --page 1 [--reset]`.
 

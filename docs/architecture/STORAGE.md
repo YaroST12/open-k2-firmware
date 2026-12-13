@@ -1,15 +1,15 @@
 # Storage: flash layout, littlefs volume, rings and report cards
 
+Updated 2026-12-13: prose pass.
+
 How the firmware uses the 1 MB of flash. The physical side (banks, erase and program timings, what stalls during an
 erase) is in [hardware/K2.md](../hardware/K2.md) section 3; the code overview in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Flash guard and the device storage
 
-`k2::flash` refuses every erase/program outside `[0x080CB000, 0x080FF800)` (except the DFU marker allow-list at `0x08004010`), and `include/k2/drivers/flash_map.hpp` `static_assert`s that the three regions (`littlefs`, `debug ring`, `kept top page`) are sector-aligned, ordered, contiguous and disjoint (`tests/test_flash_map.cpp`).
-The volume covers the native pages 0x080E0000..0x080E3FFF of the original device storage; the full backup keeps them and `k2_flasher.py restore-native` writes them back (README "Going back to the original firmware").
-Read-only access to the pre-existing device storage: `tools/k2_flasher.py backup` (bootloader read, full by default) and
-the app command FLASH_DUMP 0x34 (`tools/k2_remote.py flash-dump DIR`, 48 bytes per request); first-contact procedure in
-`README.md`, section "Recovery".
+`k2::flash` refuses every erase/program outside `[0x080CB000, 0x080FF800)` (except the DFU marker allow-list at `0x08004010`). `include/k2/drivers/flash_map.hpp` `static_assert`s that the three regions (`littlefs`, `debug ring`, `kept top page`) are sector-aligned, ordered, contiguous and disjoint (`tests/test_flash_map.cpp`).
+The volume covers the native pages 0x080E0000..0x080E3FFF of the original device storage. The full backup keeps them, and `k2_flasher.py restore-native` writes them back (README "Going back to the original firmware").
+`tools/k2_flasher.py backup` (bootloader read, full by default) and the app command FLASH_DUMP 0x34 (`tools/k2_remote.py flash-dump DIR`, 48 bytes per request) read the pre-existing device storage without writing. The first-contact procedure is in `README.md`, section "Recovery".
 
 
 ## Flash store
@@ -21,7 +21,7 @@ the remote (HID, WebUSB) and the web page: `k2_remote.py` `state` and `log` (liv
 
 ### Flash map
 
-App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `third_party/littlefs`, options in `include/k2/core/lfs_cfg.h`: no malloc, no asserts, 256 B cache, 16 B lookahead, 2 KB blocks) and one append-only ring log on raw sectors, the debug ring for the Black Box and transition captures ("Ring logs" below). `k2::fs` (`k2/core/fs.hpp`) is the thin wrapper (atomic whole-file write = tmp file + rename, append, list, read, remove, mkdir); `k2/drivers/fs_flash.hpp` binds it to the real flash and mounts it at boot (a mount failure formats the volume, logs `[FS] mounted (formatted)` and carries on). `k2::flash` guards every erase and program: the volume and the debug ring, 0x080CB000..0x080FF800, are erasable and programmable; the kept top page 0x080FF800 and everything else (bootloader, info page 0x08003000, application) are refused before a register is touched. The DFU marker allow-list is separate and unchanged.
+App-owned persistent data lives in one littlefs volume (v2.11.0, vendored in `third_party/littlefs`, options in `include/k2/core/lfs_cfg.h`: no malloc, no asserts, 256 B cache, 16 B lookahead, 2 KB blocks) and one append-only ring log on raw sectors, the debug ring for the Black Box and transition captures ("Ring logs" below). `k2::fs` (`k2/core/fs.hpp`) is the thin wrapper (atomic whole-file write = tmp file + rename, append, list, read, remove, mkdir). `k2/drivers/fs_flash.hpp` binds it to the real flash and mounts it at boot (a mount failure formats the volume, logs `[FS] mounted (formatted)` and carries on). `k2::flash` guards every erase and program. It allows the volume and the debug ring, 0x080CB000..0x080FF800, and refuses the kept top page 0x080FF800 and everything else (bootloader, info page 0x08003000, application) before a register is touched. The DFU marker allow-list is separate and unchanged.
 
 | Address | Size | Use |
 | :--- | :--- | :--- |
@@ -53,7 +53,14 @@ Packed stores (`/rc`, `/emk`) refuse a save that would leave fewer than `fs::kJo
 
 #### Ring logs
 
-`k2::ringlog` (`k2/core/ringlog.hpp`, pure code over a three-call seam: view, half-word program, sector erase; host test `tests/test_ringlog.cpp` with a power cut at every call) keeps records in a run of 2 KB sectors. Sector header (12 B): magic 0x4C52, kind byte ('B' debug ring; 'C' was the older card ring), version, u32 sequence number, CRC-16 of the header. Record: magic 0x4352, type, len and ~len, u32 sequence number, payload padded to even, CRC-16/CCITT. The boot scan sorts the sectors into live (a valid header of this ring's kind, ordered by sequence), blank (all 0xFF) and dirty (anything else: a header torn by a cut, an erase cut short, old littlefs blocks after the move). Inside a live sector a len/~len mismatch closes the sector, a CRC mismatch is a torn record skipped by its length. `append()` writes into the head or opens a blank sector and never erases; with no room it fails, the owner logs it. Erasing is the owner's `maintain()`, one sector per call, only when the main loop says erasing is fine (`may_erase` in `main_loop.cpp`: no charger test, PD Stress run or other port owner, `!Ui::ports_busy()`, and no PD traffic or VBUS change for 1 s, `pdtrace::since_activity_ms()`). The ring is run sectors: written only once the run is open on proof, wiped by the factory wipe with the volume, never the kept pages.
+`k2::ringlog` (`k2/core/ringlog.hpp`, pure code over a three-call seam: view, half-word program, sector erase; host test `tests/test_ringlog.cpp` with a power cut at every call) keeps records in a run of 2 KB sectors.
+
+- Sector header (12 B): magic 0x4C52, kind byte ('B' debug ring; 'C' was the older card ring), version, u32 sequence number, CRC-16 of the header.
+- Record: magic 0x4352, type, len and ~len, u32 sequence number, payload padded to even, CRC-16/CCITT.
+- The boot scan sorts the sectors into live (a valid header of this ring's kind, ordered by sequence), blank (all 0xFF) and dirty (anything else: a header torn by a cut, an erase cut short, old littlefs blocks after the move). Inside a live sector a len/~len mismatch closes the sector, and a CRC mismatch is a torn record skipped by its length.
+- `append()` writes into the head or opens a blank sector and never erases. With no room it fails, and the owner logs it.
+- Erasing is the owner's `maintain()`, one sector per call, only when the main loop says erasing is fine (`may_erase` in `main_loop.cpp`: no charger test, PD Stress run or other port owner, `!Ui::ports_busy()`, and no PD traffic or VBUS change for 1 s, `pdtrace::since_activity_ms()`).
+- The ring is run sectors: written only once the run is open on proof, wiped by the factory wipe with the volume, never the kept pages.
 
 | Ring | Sectors | Records | Room | Maintenance |
 | :--- | :--- | :--- | :--- | :--- |
@@ -97,13 +104,13 @@ Rules for a new store or record:
 
 RAM: littlefs state and its 256 B caches are static (`bss` +1.5 KB), no heap. Stack: the deepest littlefs path (rename, orphaning commit, relocating commit, compact, traverse) uses about 0.9 KB, the largest caller frame (`emlib::Library::save`) about 0.7 KB.
 
-The regions are described in `include/k2/drivers/flash_map.hpp` (littlefs, debug ring, kept top page), which static_asserts at compile time that they are sector aligned, ordered, contiguous and disjoint (checked again by `tests/test_flash_map.cpp`).
+`include/k2/drivers/flash_map.hpp` defines the regions (see "Flash guard and the device storage" above).
 
 The Black Box writes no flash: its captures are RAM only (see "Black Box").
 
 #### Flash writes during a charger test
 
-A littlefs erase runs from RAM with interrupts off and takes tens of ms per 2 KB sector, a program about 50 us per half-word; while one runs USB, the 1 ms PD service and SysTick stand still, and the sink must answer a source within ~25 ms. So between START and the end of Releasing a write is only allowed when power-cut safety needs it on flash at that moment; everything else waits for the end of the run. `tests/test_run_writes.cpp` plays a 39-row run (a Baseus-FH22-shaped plan, 17 PD rows, a hard reset every 4th row, a detach per unit, a refusal per hunt row) on a counting RAM disk and attributes every erase and program to its store and to "during the run" or "after it" (device cost model: 35 ms per erase, 0.2 ms per half-word).
+A littlefs erase runs from RAM with interrupts off and takes tens of ms per 2 KB sector. A program takes about 50 us per half-word. While either runs, USB, the 1 ms PD service and SysTick stand still, and the sink must answer a source within ~25 ms. Between START and the end of Releasing, a write is therefore allowed only when power-cut safety needs it on flash at that moment. Everything else waits for the end of the run. `tests/test_run_writes.cpp` plays a 39-row run (a Baseus-FH22-shaped plan, 17 PD rows, a hard reset every 4th row, a detach per unit, a refusal per hunt row) on a counting RAM disk and attributes every erase and program to its store and to "during the run" or "after it" (device cost model: 35 ms per erase, 0.2 ms per half-word).
 
 | Writer | Trigger | Bytes / erases (39-row run) | Needed on flash mid-run? | Handling |
 |---|---|---|---|---|
@@ -117,13 +124,26 @@ A littlefs erase runs from RAM with interrupts off and takes tens of ms per 2 KB
 | Report card | the Done transition (`save_card`) | one staged file `/rc.run` (inline); merged into `/rc` once the link is quiet (worst 454 ms on the cost model: a new charger's card file, then its list sidecar) | Not mid-run | Staged at the end, merged while idle; a save that finds the scratch arena held retries on the next poll |
 | Settings, logs, loop probe | explicit user or remote actions only | none during a run | n/a | n/a |
 
-Journal options (not changed; the journal's reboot-bridging role is the reason it writes mid-run): (a) write a row's verdict as a tiny per-row append record that stays inline (about 12 ms) and fold the section into one data file at a unit boundary (journal format change, the per-row erase goes away, a resume replays the records); (b) write the section files only at unit boundaries and keep the in-flight unit's rows in the loss counter (a power cut inside a unit then repeats the whole unit, `kRebootBudget` stays the guard); (c) pre-erase spare blocks while the link is idle between runs so a section rewrite is a program only (needs a block allocator under littlefs, outside `flash.cpp`'s current contract); (d) an append-only file does not help: appending to a file over the 256 B inline limit copies its last block, an erase every time.
+Journal options (not changed; the journal's reboot-bridging role is the reason it writes mid-run):
+
+- (a) Write a row's verdict as a tiny per-row append record that stays inline (about 12 ms) and fold the section into one data file at a unit boundary. This changes the journal format and removes the per-row erase, and a resume replays the records.
+- (b) Write the section files only at unit boundaries and keep the in-flight unit's rows in the loss counter. A power cut inside a unit then repeats the whole unit, and `kRebootBudget` stays the guard.
+- (c) Pre-erase spare blocks while the link is idle between runs, so a section rewrite is a program only. This needs a block allocator under littlefs, outside `flash.cpp`'s current contract.
+- (d) An append-only file does not help: appending to a file over the 256 B inline limit copies its last block, an erase every time.
 
 Wear: flash is written only by explicit remote commands (`store save-emarker | save-log`, `emarker save | delete | rename`; `store list` is read-only). The EmLib writes (save, delete, rename, learn-save) are refused by the dispatcher with status Busy + `kEmErrBusy` while `Ui::ports_busy()` (a charger test or an FC release) holds the link, before the backend runs: the test saves its own card at the end and the flash is shared. The sector registers for 0x08080000 and above are the bank-2 set; `flash::store_bank()` reports which set worked (2, 1 or 0 = no write yet) and every write failure ends in an error code, not a hang. Programming runs from RAM with interrupts masked and bounded waits.
 
 ## Charger report cards
 
-Every Done charger-test run is saved as a card (a fixed-size record, format version in `report_card.hpp`) keyed by the charger's fingerprint: FNV-1a 32 over the little-endian raw PDO list plus the spec revision byte (`k2/chargertest/report_card.hpp`). While the charger sits in its 5 V contract the runner asks it once who it is (`k2/pd/pd_probe.hpp`, driven by `fusb302::probe_start`): Discover Identity, Get_Manufacturer_Info and Get_Source_Cap_Extended on SOP, one try each, 250 ms per answer, 900 ms in total (the runner waits at most `kProbeMaxMs` = 1000 ms); a NAK, Not_Supported or silence just skips that question, nothing is retried and no hard reset is sent. The card keeps VID/PID (Identify, else Manufacturer_Info or Source_Cap_Extended) and `pdp_w` (the Source_Cap_Extended PDP, else the largest PDO in watts). Format 2 stores `pdp_w` at payload byte 54 and a flags byte at 55 (bit0 name_auto) in the two bytes after the 20 name characters, so the record stays 150 B; older cards decode with both 0. A card without a user name gets `<Brand> <PDP>W` (`report_card::auto_name`: the small verified VID table, else the Manufacturer_Info text, else `VID xxxx`); a name set with rename is never replaced, an automatic name is replaced by a newer automatic one. The card holds per-group verdicts with reason codes, up to four PD/PPS ranges (100 mV units, max measured V), and (v4) per-EPR-level verdicts for the 28/36/48 V fixed supplies, the handover outcome and PD give-up time (100 ms units), final state, firmware token, boot count, uptime, run count and a 20 character name.
+Every Done charger-test run is saved as a card (a fixed-size record, format version in `report_card.hpp`) keyed by the charger's fingerprint: FNV-1a 32 over the little-endian raw PDO list plus the spec revision byte (`k2/chargertest/report_card.hpp`).
+
+While the charger sits in its 5 V contract, the runner asks it once who it is (`k2/pd/pd_probe.hpp`, driven by `fusb302::probe_start`): Discover Identity, Get_Manufacturer_Info and Get_Source_Cap_Extended on SOP, one try each, 250 ms per answer, 900 ms in total (the runner waits at most `kProbeMaxMs` = 1000 ms). A NAK, Not_Supported or silence skips that question. The probe retries nothing and sends no hard reset.
+
+The card keeps VID/PID (Identify, else Manufacturer_Info or Source_Cap_Extended) and `pdp_w` (the Source_Cap_Extended PDP, else the largest PDO in watts). Format 2 stores `pdp_w` at payload byte 54 and a flags byte at 55 (bit0 name_auto) in the two bytes after the 20 name characters, so the record stays 150 B. Older cards decode with both 0.
+
+A card without a user name gets `<Brand> <PDP>W` (`report_card::auto_name`: the small verified VID table, else the Manufacturer_Info text, else `VID xxxx`). A name set with rename is never replaced, and a newer automatic name replaces an automatic one.
+
+The card holds per-group verdicts with reason codes, up to four PD/PPS ranges (100 mV units, max measured V), and (v4) per-EPR-level verdicts for the 28/36/48 V fixed supplies, the handover outcome and PD give-up time (100 ms units), final state, firmware token, boot count, uptime, run count and a 20 character name.
 
 Storage (`k2/chargertest/report_card_store.hpp`): records in the report-card ring log (see "Ring logs"): a save appends the card under its fingerprint, the latest record wins, a delete appends a tombstone; a power cut leaves the old or the new card. Capacity 64 cards; a new charger beyond that drops the card with the lowest save stamp. A save never erases; with no room it is refused and logged until the ring's maintenance (while idle) makes room. The host test (`tests/test_report_card_store.cpp`) cuts power at every operation, holds 64 cards and re-tests them on a full ring.
 

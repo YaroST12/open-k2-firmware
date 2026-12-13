@@ -1,5 +1,7 @@
 # Debug streaming
 
+Updated 2026-12-13: prose pass.
+
 Goal: read one recorded log of a hardware run (charger test, PD session, cable check) instead of pulling rings off
 the device afterwards. This page has two parts: what the device holds and how it was read before
 (the inventory), and the one live stream that now carries the debugging-relevant sources, with how to record and read it.
@@ -7,16 +9,16 @@ the device afterwards. This page has two parts: what the device holds and how it
 Short version:
 
 ```
-python3 tools/k2_stream.py record --out runs/ct-NAME --until-run-end     # terminal 1, CDC port, no device lock
+python3 tools/k2_stream.py record --out runs/<name> --until-run-end     # terminal 1, CDC port, no device lock
 python3 tools/ct_start.py --wait 560                                      # terminal 2, HID, holds the device lock
-python3 tools/k2_stream.py view runs/ct-NAME --kind run,gap               # afterwards
+python3 tools/k2_stream.py view runs/<name> --kind run,gap               # afterwards
 ```
 
 The stream needs the debug shell (CDC), which exists in the HID and WebUSB modes (`docs/architecture/REMOTE.md`, "Debug
-shell"). Left port, C-to-A cable. The CDC port takes no device lock (`/tmp/k2-device.lock` guards HID only), so the
-recorder runs next to `ct_start.py`, `k2_remote.py` and `pd_trace.py`. Since 2026-12-04 the stream is started and
-stopped over HID (remote 0x2C CDC_STREAM, one short call that takes the lock): start the recorder before `ct_start.py`
-takes the lock for its run; a stop that cannot get the lock falls back to closing the port (no stats line).
+shell"). Use the left port with a C-to-A cable. The CDC port takes no device lock (`/tmp/k2-device.lock` guards HID only), so the
+recorder runs next to `ct_start.py`, `k2_remote.py` and `pd_trace.py`. Since 2026-12-04 the stream starts and stops over HID
+(remote 0x2C CDC_STREAM, one short call that takes the lock). Start the recorder before `ct_start.py` takes the lock for its
+run. A stop that cannot get the lock falls back to closing the port (no stats line).
 
 ## 1. Inventory: what the device holds and how it was read
 
@@ -73,20 +75,13 @@ the last row of the old one, tags every row with `boot_index`, and keeps the dev
 (`meta.json`: `boots`, `boot_id`, `reset_flags`; summary lines `boot 1 (#12): complete` ...). Firmware without a Boot
 frame still gets the clock-based boundary, with no id or cause. A `stream off` / `stream on` on the same boot is not a boundary.
 
-`k2_stream.py record` follows the K2 across a flash, reboot or replug. A read error or hang-up on the CDC port, or
-`--silence` s (default 5) with no byte and a `CDC_STREAM` status that says the K2 is gone or its stream is off, writes a
-`LINK LOST` gap row and closes that stream start's counter verdict. The recorder then looks for the port every 0.5 s
-(the logger's by-id entry first, then `--port`) without any HID call or the device lock, so the flasher runs; when the
-port is back it restarts the stream and writes `LINK BACK on PORT after N s` with the boot: `boot 2 of this recording,
-boot #13, reset=PIN SW`, or `same boot 1` when the K2 did not restart. A Hello whose clock is behind the old boot's
-clock plus the gap's wall time is a new boot even when the boot id repeats. `--reconnect-wait S` bounds the wait (default:
-the whole recording; giving up writes `GAVE UP` and exits 1).
-A reconnect always asks for the history, so a new boot's first seconds (boot lines, reset cause, early faults) are
-recorded; on the same boot the reader skips what it already has (log by sequence, run events and trace records by K2
-time), counts them as received, and the summary says how many it skipped (`trace.raw` keeps the raw replay). A segment
-cut by a link loss is judged against its last heartbeat's counters with what had arrived by then; rows after that Beat
-are expected. Each gap is its own `link gap N:` summary line and does not make the recording incomplete; a real loss
-inside a segment or `GAVE UP` does.
+`k2_stream.py record` follows the K2 across a flash, reboot or replug.
+
+- Link loss: a read error or hang-up on the CDC port, or `--silence` s (default 5) with no byte and a `CDC_STREAM` status that says the K2 is gone or its stream is off, writes a `LINK LOST` gap row and closes that stream start's counter verdict.
+- Search: the recorder then looks for the port every 0.5 s (the logger's by-id entry first, then `--port`) without any HID call or the device lock, so the flasher runs. `--reconnect-wait S` bounds the wait (default: the whole recording; giving up writes `GAVE UP` and exits 1).
+- Return: when the port is back, the recorder restarts the stream and writes `LINK BACK on PORT after N s` with the boot: `boot 2 of this recording, boot #13, reset=PIN SW`, or `same boot 1` when the K2 did not restart. A Hello whose clock is behind the old boot's clock plus the gap's wall time is a new boot even when the boot id repeats.
+- History: a reconnect always asks for the history, so a new boot's first seconds (boot lines, reset cause, early faults) are recorded. On the same boot the reader skips what it already has (log by sequence, run events and trace records by K2 time), counts them as received, and the summary says how many it skipped (`trace.raw` keeps the raw replay).
+- Verdict: a segment cut by a link loss is judged against its last heartbeat's counters with what had arrived by then, and rows after that Beat are expected. Each gap is its own `link gap N:` summary line and leaves the recording complete. A real loss inside a segment or `GAVE UP` makes it incomplete.
 
 How each kind is made:
 
@@ -100,10 +95,10 @@ How each kind is made:
   newest values), and an unchanged window is skipped except for a keepalive.
 - **Run.** The charger-test page emits one 12-byte event per stage change, row start, row end (verdict, reason, measured mV),
   row end details (tries, requested mV and mA), unit attach/detach/hold, identity arm/disarm, suspend/resume, run start
-  and end, and each PD phase it saw. Names are parsed on the host from `charger_test.hpp` and `ui_pages.hpp`.
+  and end, and each PD phase it saw. The host parses the names from `charger_test.hpp` and `ui_pages.hpp`.
   The rows a failure skips come as ONE `RowSkips` event per run of equal reason (rows a..b, reason c, d rows; the host
   prints `rows 43..58 end Skip reason=Inline (16 rows)`) instead of one row end each, and the page writes one `[TEST] rows
-  from N skipped` log line per range: 55 skip rows in one pass overflowed both the 16-event run ring and the 1 KB log
+  from N skipped` log line per range. Reason: 55 skip rows in one pass overflowed both the 16-event run ring and the 1 KB log
   ring (hardware 2026-11-07). Any other event closes an open range first, so the order is kept.
 - **Beat.** Once a second: the device's own counters, so the host can compare what was sent with what arrived even if the
   `stream stats` line never comes (the port was closed first).
@@ -128,11 +123,10 @@ compares the device's own sent counters with what it received (section 4).
 
 ### Why no compression
 
-The stream is not LZ4 compressed. LZ4 needs a hash table (512 B on the stack, `lz::compress`) and a block buffer, gains
-little on 6 to 12 byte records that are already domain encoded, adds latency (a record waits for its block), and turns one
-lost block into many lost records. Instead: ids and delta timestamps, zigzag/varint arguments, repeat collapsing as in the
-Black Box (`RxRepeat`), and change-only or windowed min/max power samples when saturated. LZ4 stays for batch records only
-(QR share, stored captures).
+LZ4 needs a hash table (512 B on the stack, `lz::compress`) and a block buffer. It gains little on 6 to 12 byte records that are
+already domain encoded, adds latency (a record waits for its block), and turns one lost block into many lost records. The stream
+uses these instead: ids and delta timestamps, zigzag/varint arguments, repeat collapsing as in the Black Box (`RxRepeat`), and
+change-only or windowed min/max power samples when saturated. LZ4 stays for batch records only (QR share, stored captures).
 
 ### Cost and memory
 
@@ -190,9 +184,9 @@ reading) the End report is skipped and the mode ends anyway, so a dead reader ca
 
 **Throughput (estimate, not measured on hardware).** The HID IN endpoint polls every 1 ms, so the ceiling is one 64 byte
 report per millisecond: up to 56 KB/s of ring bytes, against about 16 KB/s on the 16 B CDC bulk pipe. The real figure is
-lower because whole-record packing wastes the tail of a report (a 41 byte record leaves 15 bytes unused), and the K2 queues
-at most 8 reports per main-loop pass and keeps three queue slots free for command responses. The ring itself (4 KB, a
-chatty source fills it in seconds) is the limit that matters: the mode exists so the reader can keep up, and when it cannot,
+lower. Whole-record packing wastes the tail of a report (a 41 byte record leaves 15 bytes unused), and the K2 queues
+at most 8 reports per main-loop pass and keeps three queue slots free for command responses. The ring itself (4 KB; a
+chatty source fills it in seconds) is the limit that matters. The mode exists so the reader can keep up, and when it cannot,
 the Lost report says by how much. The summary line prints the payload rate achieved.
 
 Pure logic (`include/k2/core/trace_hid.hpp`: packing, sequence, deadline, loss) is covered by `tests/test_trace_hid.cpp`
@@ -201,7 +195,7 @@ with a fake ring; the reader by `tests/test_pd_trace_hid_stream.py` with a scrip
 ## 3. Recording a session
 
 ```
-python3 tools/k2_stream.py record --out runs/NAME [--kinds all|log,trace,power=50,run] [--old]
+python3 tools/k2_stream.py record --out runs/<name> [--kinds all|log,trace,power=50,run] [--old]
                                 [--seconds N] [--until-run-end] [--settle 3] [--port /dev/ttyACM0]
                                 [--echo run,log,start | --quiet]
 ```
@@ -223,13 +217,13 @@ Session folder:
 Read it:
 
 ```
-python3 tools/k2_stream.py view runs/NAME                          # the whole timeline
-python3 tools/k2_stream.py view runs/NAME --kind run,gap           # one kind at a time (start,boot,trace,log,power,run,beat,gap)
-python3 tools/k2_stream.py view runs/NAME --grep 'row 7|reason='   # regex over the timeline lines
-python3 tools/k2_stream.py view runs/NAME --from 62000 --to 65000 --wall
-python3 tools/k2_stream.py view runs/NAME --summary                # completeness only
-python3 tools/k2_stream.py replies runs/NAME                       # the K2's answers to the source: owed, given, latency (docs/protocols/PD_SINK_REPLIES.md)
-grep -E ' RUN | GAP ' runs/NAME/timeline.txt                       # plain grep works: every line starts with time and kind
+python3 tools/k2_stream.py view runs/<name>                          # the whole timeline
+python3 tools/k2_stream.py view runs/<name> --kind run,gap           # one kind at a time (start,boot,trace,log,power,run,beat,gap)
+python3 tools/k2_stream.py view runs/<name> --grep 'row 7|reason='   # regex over the timeline lines
+python3 tools/k2_stream.py view runs/<name> --from 62000 --to 65000 --wall
+python3 tools/k2_stream.py view runs/<name> --summary                # completeness only
+python3 tools/k2_stream.py replies runs/<name>                       # the K2's answers to the source: owed, given, latency (docs/protocols/PD_SINK_REPLIES.md)
+grep -E ' RUN | GAP ' runs/<name>/timeline.txt                       # plain grep works: every line starts with time and kind
 ```
 
 Every hole is a row in the timeline: `GAP ... DEVICE LOST n log entries` (a ring wrapped), `GAP ... n log entries missing between

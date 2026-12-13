@@ -1,6 +1,9 @@
 # Prog-unify: one pass over each PPS / AVS APDO in a Deep run
 
-Status: **historical since 2026-11-28**: the Deep run's spec stage this describes was retired (the checks are Tools > PD Spec, `k2/pdspec-tool`); the charger test's own PPS / AVS passes stand. Was: implemented on branch k2/prog-unify (2026-11-19); layout B, the cover pass and EPR AVS on k2/prog-unify-b (see "Follow-up").
+Updated 2026-12-13: prose pass.
+
+Status: **historical since 2026-11-28**. The Deep run's spec stage this describes was retired (the checks are Tools > PD Spec, `k2/pdspec-tool`). The charger test's own PPS / AVS passes stand.
+Was: implemented on branch k2/prog-unify (2026-11-19); layout B, the cover pass and EPR AVS on k2/prog-unify-b (see "Follow-up").
 Goal (user, 2026-11-19): a Deep charger-test run touches each PPS / AVS APDO once.
 
 ## Today
@@ -110,12 +113,11 @@ is not an option bit).
 ## Results layout
 
 Unchanged (range chips + the PD spec cells, fed by the merged aggregates). Two unified alternatives (one PPS / AVS
-check row per range) are rendered for the user in `runs/prog-unify/png`; see "Layout alternatives" below.
+check row per range) are rendered as host-kit mockups; see "Layout alternatives" below.
 
 ## Layout alternatives
 
-Renders (host kit, real Results page behind, 2x): `runs/prog-unify/png/{results,alt_a,alt_b,alt_b_spec}_rot0..3.png`,
-from `tests/test_ui_prog_unify_mockups.cpp` (`K2_DUMP=<dir>`, then `tools/panel2png.py`). The fixture has two PPS
+Renders (host kit, real Results page behind, 2x: results, alt_a, alt_b, alt_b_spec, rotations 0..3) come from `tests/test_ui_prog_unify_mockups.cpp` (`K2_DUMP=<dir>`, then `tools/panel2png.py`). The fixture has two PPS
 ranges (no AVS); an AVS range draws the same row.
 
 - **A, a spec row per range.** The spec section keeps Transitions and the observer; the PPS / AVS checks become one row
@@ -138,7 +140,7 @@ User decisions: layout B, a short cover pass per covered range, EPR AVS judged i
   (verdict, fails, worst, limit, count, place). Word = the worst slot's group, "spec" when all passed, "-" when none judged.
 - **Layout B.** Results range line `PPS | 3.3-21V 5A | shape` (Caution / Fail fill); a kind's merged block leaves the spec
   section only when every measured range of it has a line (`specsec::split`). Range Steps page lists its checks; OK opens
-  SpecDetail. Renders: `runs/prog-unify-b/png/b_*_rot0..3.png` (`test_ui_charger_test`).
+  SpecDetail. Renders: `test_ui_charger_test`, rotations 0..3.
 - **Cover pass** (`make_cover_sweep`): a covered window runs three large steps up and back (500 mV PPS, 1 V AVS) and five
   resolution steps onto each end before its slams. Engine Sim, whole stage: IQ4 20.4 -> 26.3 s, FH22 34.2 -> 46.3 s, Xiaomi bank
   11.4 -> 17.3 s.

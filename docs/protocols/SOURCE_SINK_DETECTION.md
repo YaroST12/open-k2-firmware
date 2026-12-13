@@ -1,38 +1,42 @@
 # Source/sink detection: per-arm engineering map
 
-How the firmware tells, for each connected arm (top captive male USB-C plug, bottom female
-receptacle; `docs/hardware/PORTS.md`), what the partner is: power role, data role, CC orientation,
-Rp/Rd advertisement, VCONN, the negotiated PD contract, e-marker identity, and the negotiated USB
-data protocol. Complements `docs/architecture/ARCHITECTURE.md` ("PD driver model"); this document covers what
-our firmware does.
+Updated 2026-12-13: prose pass.
+
+This page maps, per connected arm (top captive male USB-C plug, bottom female receptacle; `docs/hardware/PORTS.md`),
+how the firmware tells what the partner is: power role, data role, CC orientation, Rp/Rd advertisement, VCONN, the
+negotiated PD contract, e-marker identity and the negotiated USB data protocol. It complements
+`docs/architecture/ARCHITECTURE.md` ("PD driver model") and covers what our firmware does.
 
 > **Ground truth:** every connection combination (K2 power, partners, cables, orientation), the reaction the K2 must
 > have and the evidence or test plan per row is [`docs/features/CONNECTION_MATRIX.md`](../features/CONNECTION_MATRIX.md). Where this page
 > disagrees with it, the matrix wins. In particular the K2 does present Rd (passive plain boots excepted) and, in Ra
 > mode, an Ra on CC1; it never presents Rp.
 
-> **Review status (2026-11-07):** reviewed against the code and the hardware results. Known corrections to the text below: Xiaomi 120 W needs the
-> SVID 0x2717 auth chain (the 6 A APDOs appear only after it); VOOC clocks without a load (frames are 9 clocks, accept
-> 0x04D); UFCS: D+/D- on USB-A (what the K2 implements, USART2) and CC/BMC on USB-C per
-> `docs/protocols/CHARGING_PROTOCOL_MAP.md` §14; DR_Swap/PR_Swap are control types 9/10; several file:line citations moved.
+> **Review status (2026-11-07):** reviewed against the code and the hardware results. Known corrections to the text below:
+> - Xiaomi 120 W needs the SVID 0x2717 auth chain (the 6 A APDOs appear only after it).
+> - VOOC clocks without a load (frames are 9 clocks, accept 0x04D).
+> - UFCS runs as a D+/D- UART on both USB-A and USB-C ports (what the K2 implements, USART2), per
+>   `docs/protocols/CHARGING_PROTOCOL_MAP.md` §14.
+> - DR_Swap/PR_Swap are control types 9/10.
+> - Several file:line citations moved.
 
 ## 0. Hardware facts that shape everything
 
 - One FUSB302B at I2C 0x22 (`src/drivers/fusb302.cpp:55`), INT_N on PB12/EXTI12 (`include/k2/drivers/pins.hpp:38`,
-  `src/drivers/fusb302.cpp:1562`). One chip, one BMC codec, one RX FIFO — the K2 can only *listen actively* on
+  `src/drivers/fusb302.cpp:1562`). One chip, one BMC codec, one RX FIFO, the K2 can only *listen actively* on
   one CC line at a time.
 - CC routing: PC14 = CC1 switch, PC15 = CC2 switch (high = closed), PC13 = VCONN/Ra control
   (`include/k2/drivers/pins.hpp:27-29`, `src/drivers/fusb302.cpp:198` `cc_switches()`). Each port's CC pair reaches the
   K2 nets; the switch mask (3/1/2, `include/k2/pd/pd_ccscan.hpp:12`) selects which port's live line the
-  FUSB302 sees. `active_cc` is **not** an orientation label — it is whichever line the scan chose
+  FUSB302 sees. `active_cc` is **not** an orientation label, it is whichever line the scan chose
   (`docs/hardware/PORTS.md`, "Electrical identity").
 - ADC: PA4 = CC1, PA5 = CC2 (ADC1_IN4/5, no divider, 3.3 V full scale), PA2/PA3 = D-/D+
   (`include/k2/drivers/pins.hpp:49-54`, `include/k2/drivers/adc_calc.hpp:20`). A 5 V net reads as ~3.3 V (saturated).
 - FUSB302 register bits used for sensing (`include/k2/pd/pd_phy.hpp:14-45`): SWITCHES0 PDWN1/2 (Rd),
   MEAS_CC1/2, VCONN_CC1/2; SWITCHES1 TX_CC + Auto-CRC; MEASURE MDAC 210 mV (`kMdac210mV`, :35) or
   2.6 V (`kMdacVconnMv`, :34); STATUS0 COMP (bit 5, line above MDAC) and BC_LVL (bits 1:0 = Rp current
-  1 = 500 mA, 2 = 1.5 A, 3 = 3 A — `include/k2/pd/pd_passive.hpp:167-170` `typec_ma`); CONTROL1 ENSOP1/2.
-- D+/D- go through a switch network (PA7, PB0, PB1, PB2 — `include/k2/drivers/pins.hpp:41-44`,
+  1 = 500 mA, 2 = 1.5 A, 3 = 3 A, `include/k2/pd/pd_passive.hpp:167-170` `typec_ma`); CONTROL1 ENSOP1/2.
+- D+/D- go through a switch network (PA7, PB0, PB1, PB2, `include/k2/drivers/pins.hpp:41-44`,
   `include/k2/drivers/dpdm.hpp`) used for BC1.2/proprietary probing and edge sniffing (`src/fastcharge/dpsniff.cpp:34`
   EXTI7 = PA7 = D+, EXTI2 = PB2 = D-). **SuperSpeed lanes are not wired to the K2 at all**
   (`include/k2/pd/usb_link.hpp:14-16`).
@@ -50,7 +54,7 @@ our firmware does.
 | Detach | `include/k2/pd/pd_passive.hpp:87-121` `DetachTracker` (VBUS < 3.0 V for 1 s, or no COMP on the active line for 500 ms, or inline sink-Rd gone for 500 ms); driven in `poll()` `src/drivers/fusb302.cpp:1778-1793`; `src/drivers/fusb302.cpp:1574` `pdtrace::cc(Detach,...)` | Passive; Rd then held off `kRdHoldMs` = 1.5 s (`pd_passive.hpp:20`, `RdHold`) |
 | CC voltages (both nets) | `fusb302::sink_cc(cc1_mv, cc2_mv)` (`include/k2/drivers/fusb302.hpp:283`), fed from ADC; shown on the Lines page `src/ui/ui_pages.cpp:1369`; sink-band test `include/k2/pd/pd_passive.hpp:14-17` `sink_present` (~1.5 V ± 700 mV = a real sink's Rd against an Rp) | |
 
-### 1.2 PD sniffing (passive decode — how a *foreign* contract is seen)
+### 1.2 PD sniffing (passive decode: how a *foreign* contract is seen)
 
 - Boot is fully passive: Auto-CRC off, no Rd, SOP/SOP'/SOP'' receive on
   (`src/drivers/fusb302.cpp:353` `configure_passive()`, `include/k2/pd/pd_phy.hpp:68` `passive_config`,
@@ -58,7 +62,7 @@ our firmware does.
 - RX path: INT_N ISR sets a flag (`src/drivers/fusb302.cpp:1562`); `service()` every 1 ms (`src/drivers/fusb302.cpp:1797-1868`)
   drains up to 4 frames per pass from the FIFO, records each to pdtrace (`pdtrace::rx`,
   `include/k2/pd/pdtrace.hpp:318`), and hands it to `handle_frame()` (`src/drivers/fusb302.cpp:651`) →
-  `pd::Engine::on_message()` (`src/pd/pd_engine.cpp:33`) — the pure decoder — plus the transmit-side
+  `pd::Engine::on_message()` (`src/pd/pd_engine.cpp:33`), the pure decoder, plus the transmit-side
   engines (`pd_sink`, `pd_identify`, `pd_probe`, `pd_reread`, `pd_vconn`).
 - `poll()` every 20 ms (`src/drivers/fusb302.cpp:1755`) runs the attach scan, detach tracker, STATUS0 watch and `service()`.
 - Decoders: PDO/APDO (`src/pd/pd.cpp:96` `decode_pdo`), RDO (`src/pd/pd.cpp:8` `decode_rdo`),
@@ -88,7 +92,7 @@ our firmware does.
 
 ### 1.4 VCONN and e-marker
 
-- E-marker mode choice: `include/k2/pd/pd_emarker_plan.hpp:13-19` — Vconn (nothing supplying VBUS:
+- E-marker mode choice: `include/k2/pd/pd_emarker_plan.hpp:13-19`, Vconn (nothing supplying VBUS:
   the K2 powers the cable and sends SOP' Discover Identity itself) vs Sniff (a source is attached:
   listen only, never fight it for VCONN).
 - Vconn scan: `src/drivers/fusb302.cpp:295` `scan_orientation(sw0, sw1)` (SWITCHES0 0x24/0x25 then 0x18/0x26
@@ -127,28 +131,29 @@ our firmware does.
   :43-52, `Fail::Detected` :85), pin driving `include/k2/drivers/dpdm.hpp:114-181` (`set_dp/set_dm`,
   `play`, VOOC `rx_command`/`tx_reply`, `discharge`/`start_reset`). Passive D+/D- observation is
   limited to voltage levels and edge timing.
-- BC1.2 is read, not probed: a dedicated charger (D+ shorted to D-) shows as an equal, steady pair of
-  levels. There is no SDP / CDP probe (no charging-downstream-port negotiation is attempted). The K2's
-  passive idle releases both lines (`dpdm::kIdle`; until 2026-11-11 it drove both to 0.6 V, which put QC
-  chargers into HVDCP, see `idle-0.6V-enters-hvdcp` in `docs/features/CHARGER_QUIRKS.md`), so a floating short reads
-  equal and low, and an equal pair in the 0.5 .. 0.79 V window proves nothing on its own either; the one
-  active step is `fastcharge`'s DCP check (three polls once per attach, only when the K2 is alone on a 5 V
-  source and the pair is quiet: D+ 0 V, then D- 0.6 V with D+ released as the reference, then D+ 0 V with
-  D- still driven, D- read back), see `dcp_check_allowed()` in `include/k2/fastcharge/fastcharge_classify.hpp`
-  and `dpdm::kDcpProbe`. An equal low pair is never read as AFC/FCP (those drive D+ and D- apart), and the verdict is
-  held while VBUS sags below 4.75 V or is cut (`SagGuard`), see `docs/protocols/FASTCHARGE_PROTOCOLS.md` "Passive classifier rules".
-  The shell and remote `fc` word and the Home protocol row share one SVOOC rule (`vooc_session_live`).
+- BC1.2 is read, not probed: a dedicated charger (D+ shorted to D-) shows as an equal, steady pair of levels. The K2 runs
+  no SDP / CDP probe (no charging-downstream-port negotiation is attempted).
+  - The K2's passive idle releases both lines (`dpdm::kIdle`; until 2026-11-11 it drove both to 0.6 V, which put QC
+    chargers into HVDCP, see `idle-0.6V-enters-hvdcp` in `docs/features/CHARGER_QUIRKS.md`). A floating short therefore
+    reads equal and low, and an equal pair in the 0.5 .. 0.79 V window proves nothing on its own either.
+  - The one active step is `fastcharge`'s DCP check (three polls once per attach, only when the K2 is alone on a 5 V
+    source and the pair is quiet: D+ 0 V, then D- 0.6 V with D+ released as the reference, then D+ 0 V with D- still
+    driven, D- read back). See `dcp_check_allowed()` in `include/k2/fastcharge/fastcharge_classify.hpp` and
+    `dpdm::kDcpProbe`.
+  - An equal low pair is never read as AFC/FCP (those drive D+ and D- apart). The verdict is held while VBUS sags below
+    4.75 V or is cut (`SagGuard`), see `docs/protocols/FASTCHARGE_PROTOCOLS.md` "Passive classifier rules".
+  - The shell and remote `fc` word and the Home protocol row share one SVOOC rule (`vooc_session_live`).
 
 ### 1.6 Where results surface
 
 - PD trace / Black Box: binary record ring `include/k2/pd/pdtrace.hpp` (Rx/Tx/TxResult/Reset/Cc/Reg/
   Status0/Irq/Link/Sink/Vbus/Poll/Mark records, trigger captures), host-decoded by `tools/pd_trace.py`
   (remote cmd 0x70). `pdtrace::link` records the inline/auto-sink verdict (`pdtrace.hpp:321`).
-- UI: Home/Detail/Charger/PD/Diag/Lines pages (`src/ui/ui_pages.cpp`; bar names :176) — PDO list,
+- UI: Home/Detail/Charger/PD/Diag/Lines pages (`src/ui/ui_pages.cpp`; bar names :176), PDO list,
   contract (`pd::Contract`), cable (`emarker_kv`, :703-711), Type-C current (:502), D+/D-/CC mV
   Lines page (:1369), Diag (`fusb302::rx_count()`, `device_id()`, `active_cc()` —
   `include/k2/drivers/fusb302.hpp:292-294`).
-- Report cards: `include/k2/chargertest/report_card.hpp` — `Identity` (VID/PID/PDP), per-group verdicts,
+- Report cards: `include/k2/chargertest/report_card.hpp`, `Identity` (VID/PID/PDP), per-group verdicts,
   APDO `Range`s, per-EPR-level `EprLevel`s (28/36/48 V), and the v5 `Cable` block
   (VID/PID, max V/A, kind: real/clone/built-in, observed/spoofed/self-powered flags, :99-109).
 
@@ -159,23 +164,23 @@ The K2 is passive by default, so classification is evidence-based, per arm:
 - **Arm is a source** when its CC line shows an Rp: STATUS0 COMP above 210 mV in the attach scan
   (`src/drivers/fusb302.cpp:436-530`), BC_LVL giving the advertised current. If Source_Capabilities arrive on
   that line, it is a PD source and `pd::Engine::caps` holds its offer (`src/pd/pd_engine.cpp:33-70`).
-  If no PD traffic within 3 s of attach, it is a Type-C-only source (`typec_only_ma`,
-  `include/k2/pd/pd_passive.hpp:176-183`) — a BC1.2-only charger looks exactly like this until the
+  If no PD traffic arrives within 3 s of attach, it is a Type-C-only source (`typec_only_ma`,
+  `include/k2/pd/pd_passive.hpp:176-183`). A BC1.2-only charger looks exactly like this until the
   D+/D- probe runs.
 - **Arm is a sink** when its CC line sits in the Rd band (~1.5 V ± 700 mV with none of our own Rd
-  on it — `pd::sink_present`, `include/k2/pd/pd_passive.hpp:14-17`, fed by `sink_cc`) or when a
+  on it, `pd::sink_present`, `include/k2/pd/pd_passive.hpp:14-17`, fed by `sink_cc`) or when a
   Request the K2 did not send is sniffed (`contract.requests != g_requests_base`,
   `src/drivers/fusb302.cpp:76, 1871` `trigger_refusal()`). VBUS rising above 5.5 V without the K2 causing
   it, or > 50 mA flowing, latches **inline mode** (`include/k2/pd/pd_link.hpp:44-64`, `Link::inline_mode`;
   published to the guard via `link::set_inline_mode`, `src/ui/ui.cpp:790`, `src/pd/link.cpp:13`).
 - Inline mode is the "source on one arm, sink on the other" verdict: while latched, every active
   operation (trigger, Identify, Get_Source_Cap, VCONN scan, rescan) refuses or needs a confirm
-  (`pd::can_trigger`, `include/k2/pd/pd_passive.hpp:123-146`; `pd_rescan.hpp:26-28` — an inline rescan
+  (`pd::can_trigger`, `include/k2/pd/pd_passive.hpp:123-146`; `pd_rescan.hpp:26-28`, an inline rescan
   plan is empty by construction).
 - **Both arms sources (charger-to-charger)**: each port's Rp reaches the nets; the scan picks one
   live line (`choose_cc`, ties to CC1), the other arm is visible only through its CC mV on the
-  Lines page and the lack of VBUS/PD. Neither side sees an Rd, so no VBUS and no PD contract —
-  the K2 reports "attached, Type-C source, no PD" per `typec_only_ma`, and any VBUS that *does*
+  Lines page and the lack of VBUS/PD. Neither side sees an Rd, so there is no VBUS and no PD contract.
+  The K2 reports "attached, Type-C source, no PD" per `typec_only_ma`, and any VBUS that *does*
   appear (a Try.SRC brick) shows up as VBUS + a foreign Request → inline. There is no explicit
   source-to-source state; quirks per charger are logged in `docs/features/CHARGER_QUIRKS.md`.
 - **Both arms sinks**: no Rp anywhere → the scan finds nothing, `active_cc = 0` (`src/drivers/fusb302.cpp:523`),
@@ -191,7 +196,7 @@ The K2 is passive by default, so classification is evidence-based, per arm:
 - Passive capture: `pd::Engine` keeps `caps` (Source_Capabilities, incl. EPR chunked reassembly
   `src/pd/pd_engine.cpp:165-...`, `epr_partial` flag), `contract` (`include/k2/pd/pd_engine.hpp:47-60`:
   RDO position/current/voltage, `accepted`, `rejected`, `ready` = PS_RDY seen after the latest
-  Request), `vdm`, `ext`, `cable`, `usb` — even when the K2 missed the caps, a sniffed Request +
+  Request), `vdm`, `ext`, `cable`, `usb`, even when the K2 missed the caps, a sniffed Request +
   PS_RDY still shows the contract.
 - Active capture: the sink engine's own `Plan`/`SinkStatus` (`include/k2/pd/pd_sink.hpp:158-170`) —
   pos/mv/ma, EPR mode, hard-reset count, Xiaomi auth state; logged to pdtrace as Sink records
@@ -209,7 +214,7 @@ The K2 is passive by default, so classification is evidence-based, per arm:
 
 ## 4. State machines relevant to role/protocol detection
 
-- `pd::CcChoice` attach scan: pure, `include/k2/pd/pd_ccscan.hpp` — masks {3,1,2}, isolated-COMP,
+- `pd::CcChoice` attach scan: pure, `include/k2/pd/pd_ccscan.hpp`, masks {3,1,2}, isolated-COMP,
   highest BC_LVL; executed in `detect_cc_orientation()` `src/drivers/fusb302.cpp:436-530`. Transitions:
   none → live line (attach, `pdtrace::cc(Attach)`) / nothing (`active_cc = 0`).
 - `pd::DetachTracker` (`include/k2/pd/pd_passive.hpp:87-121`): attached → detached on VBUS-low-1 s,
@@ -229,7 +234,7 @@ The K2 is passive by default, so classification is evidence-based, per arm:
 - `pd::AutoCrcGate`/`ContractLinger` (`include/k2/pd/pd_passive.hpp:185-234`): when the chip may ACK /
   when a contract expires (30 s idle linger).
 
-## 5. Gaps — not detected or unreliable
+## 5. Gaps: not detected or unreliable
 
 1. **No DR_Swap / PR_Swap handling.** The decoders only *name* them (`tools/pd_trace.py`); the
    engines ignore control types 20/21, so a role swap mid-session is invisible except as raw
@@ -247,11 +252,11 @@ The K2 is passive by default, so classification is evidence-based, per arm:
    idle levels (:31-33). BC1.2 detection (DCP short, CDP, SDP) is only exercised by active probes.
 6. **Single-arm listening**: only one CC line reaches the FUSB302 at a time; the *other* arm's PD
    traffic is invisible while the scan sits on the first (relevant for charger-to-charger and for
-   a sink on the far port that speaks PD — only its Rd band / foreign Request / current are seen).
+   a sink on the far port that speaks PD, only its Rd band / foreign Request / current are seen).
 7. **Rp vs Rd ambiguity with our own Rd presented**: BC_LVL then reads the Rp/Rd divider; the code
    keeps the highest level since attach (`g_bc_max`) but a source/sink decision made while our Rd is
    on the line is heuristic. `active_cc` is not an orientation label (hardware/PORTS.md).
-8. **E-marker sniffing through a cable is untested** whether the K2 hears the charger's SOP' on the
+8. **E-marker sniffing through a cable is untested:** whether the K2 hears the charger's SOP' on the
    shared CC wire when a real e-marked cable is on the bottom port (hardware/PORTS.md table row
    "Unknown"); blind-receiver bug history (ENSOP1 under Auto-CRC, fixed 2026-11-05) means old logs
    with Auto-CRC on cannot be trusted for SOP' counts.
@@ -262,7 +267,7 @@ For each scenario (charger alone on top plug; charger + cable on bottom; charger
 charger-to-charger; sink-only; e-marked cable alone; EPR source) capture:
 
 1. **PD trace ring or trigger capture** (`k2_remote` cmd 0x70 / `tools/pd_trace.py`; captures via
-   `pdtrace::Captures`, `include/k2/pd/pdtrace.hpp:118-176`) — must include the Cc Attach/Detach
+   `pdtrace::Captures`, `include/k2/pd/pdtrace.hpp:118-176`), must include the Cc Attach/Detach
    records, every Rx/Tx with SOP token, Reg writes (SWITCHES0/1, MEASURE, CONTROL1), Sink records,
    and Mark records (caps/auto-req/VCONN).
 2. **K2LOG lines**: `[FUSB302] Active CC detected` / `Detach:` (`src/drivers/fusb302.cpp:520, 1788`),
@@ -275,6 +280,6 @@ charger-to-charger; sink-only; e-marked cable alone; EPR source) capture:
 4. **VBUS/current samples** (pdtrace Vbus records or `[PWR]` heartbeats) to distinguish source
    (VBUS up) from sink-only and to catch foreign contracts (inline latch evidence).
 
-With those five artifacts per scenario, every row of §1-§2 can be pinned to observed records, and
+With those artifacts per scenario, every row of §1-§2 can be pinned to observed records, and
 the §5 gaps become either confirmed-absent (raw frames show the message was sent and ignored) or
 confirmed-missed (decoder never fired).

@@ -1,5 +1,7 @@
 # Open-K2 firmware architecture
 
+Updated 2026-12-13: prose pass.
+
 Bare-metal C++23 for the WITRN K2 (Artery AT32F403A, Cortex-M4F, no OS, no heap). Everything under
 `src/` is C++; only TinyUSB, lwIP and littlefs (under `third_party/`) are C. Rules are in
 [CODING_STANDARDS.md](../dev/CODING_STANDARDS.md), feature status in [ROADMAP.md](../ROADMAP.md), the document index in
@@ -14,8 +16,8 @@ littlefs, rings, report cards): [STORAGE.md](STORAGE.md). USB, the remote protoc
 Paths are relative to the repo root. Sources live in `src/<group>/x.cpp` with the header at
 `include/k2/<group>/x.hpp`; the groups are `drivers`, `pd`, `fastcharge`, `chargertest`, `ui` (fonts in
 `src/ui/fonts`), `core` and `net` (K2_NET=1 only). Only `at32f403a_407.h`, `lwipopts.h`, `tusb_config.h` and
-`arch/cc.h` stay at the `include/` root, where the vendor map, lwIP and TinyUSB find them. Items marked *(unverified)* were not
-checked against the code or hardware when this was written.
+`arch/cc.h` stay at the `include/` root, where the vendor map, lwIP and TinyUSB find them. Items marked *(unverified)* are not
+checked against the code or hardware.
 
 ## 1. At a glance
 
@@ -57,29 +59,35 @@ checked against the code or hardware when this was written.
    region; `.noinit` sits above `_ebss` and is deliberately NOT zeroed), paint both stacks with 0xA5A5A5A5 (the watermark behind `stack_free` / `msp_free`), switch
    thread mode to the PSP (CONTROL.SPSEL, top `_psp_top`; the naked trampoline then calls `k2_reset_main`),
    run `.preinit_array` / `.init_array`, call `main`. `main` enables the MPU stack guard in `fault::init()`.
-3. `main` (`src/core/main.cpp`), in this order: `sysreset::capture_flags` (reset cause), VTOR again,
-   `sample_boot_mode` (buttons: PLUS / OK held at reset select the self-powered boot modes),
-   `usb::hold_detached` (SE0 on the HID port until `usb::init`: its D+ reads high from power-up, so an undriven bus
-   looks attached and the host's descriptor reads fail with -71 through the whole boot), `crm::init`,
-   `systick::init`, `i2c::init`, optional `fusb302::self_power_early`, `boottrace::init`, `lcd::init`,
-   buttons, `dpdm::init`, `load::init`, `fault::init`, `board::init`, `fs::init` (mount or format the
-   littlefs volume; a 145-block volume moves into the ring layout here, once), `usbcfg::init`, `usb::init` only when a link mode is enabled (USB is off by
-   default; it runs last, just before the loop, and with the link off `usb::park` resets and gates the core the
-   bootloader left, powers its PHY down and keeps PA11/PA12 driven low: the host sees an empty port), `shell_hw::init`, `http_server::init` (Net, K2_NET=1 builds), a 50 ms delay, the `[BOOT]` /
-   `[RST]` lines, `fusb302::init`, `boottrace::report_previous`, `session::init`,
-   `uiprefs::stored`, `bbstore::purge_captures`, `adc::log_raw`, `fastcharge::init`, `Ui::init`,
-   accelerometer init, then the LCD idle hook and the loop. The PD half of this (the Rd decision of a reset, the
-   self-powered comeback, the bring-up loop) is `bootpd::early(keys, warm)` right after `i2c::init` and
-   `bootpd::late(early)` where `fusb302::init` runs (`src/core/boot_pd.cpp`), so the host world replay boots its
-   firmware lives through the same calls. `lcd.cpp` calls `usb::service()` and the hook once 1 ms
-   (`lcd::kServiceUs`) has passed since the last round ended, on elapsed time (`lcd::ServicePacer` over the cycle counter):
-   it checks after every stream call's pixels, every 256 px of a polled fill and inside every DMA wait, and the cadence
-   runs on across stream windows (a new window does not reset it), so a redraw never leaves the bus unserved for more
-   than about 1 ms plus one round. A round is never nested. The hook runs at most once per
-   ms: `fusb302::service()` (drains PD frames), `fctrig::service_ufcs()` (the UFCS message exchange),
-   `fctrig::service_hs()` (the QC2 / QC3 / QC3+ handshake steps, `fc::Engine::hs_step`; the engine's `busy_` flag keeps it
-   from re-entering `poll()`, and it never logs or aborts) and `transcap::poll()`. Engine phases it does not serve stay
-   in `Engine::paint_critical()`, and the charger-test page paints nothing while one is open.
+3. `main` (`src/core/main.cpp`) runs these steps in order:
+   - `sysreset::capture_flags` (reset cause), VTOR again, `sample_boot_mode` (buttons: PLUS / OK held at reset select the
+     self-powered boot modes);
+   - `usb::hold_detached` (SE0 on the HID port until `usb::init`). The port's D+ reads high from power-up, so an undriven
+     bus looks attached and the host's descriptor reads fail with -71 through the whole boot;
+   - `crm::init`, `systick::init`, `i2c::init`, optional `fusb302::self_power_early`, `boottrace::init`, `lcd::init`,
+     buttons, `dpdm::init`, `load::init`, `fault::init`, `board::init`;
+   - `fs::init` (mount or format the littlefs volume; a 145-block volume moves into the ring layout here, once),
+     `usbcfg::init`;
+   - `usb::init` only when a link mode is enabled. USB is off by default. `usb::init` runs last, just before the loop.
+     With the link off, `usb::park` resets and gates the core the bootloader left, powers its PHY down and keeps
+     PA11/PA12 driven low, so the host sees an empty port;
+   - `shell_hw::init`, `http_server::init` (Net, K2_NET=1 builds), a 50 ms delay, the `[BOOT]` / `[RST]` lines,
+     `fusb302::init`, `boottrace::report_previous`, `session::init`, `uiprefs::stored`, `bbstore::purge_captures`,
+     `adc::log_raw`, `fastcharge::init`, `Ui::init`, accelerometer init, then the LCD idle hook and the loop.
+
+   The PD half of this (the Rd decision of a reset, the self-powered comeback, the bring-up loop) is
+   `bootpd::early(keys, warm)` right after `i2c::init` and `bootpd::late(early)` where `fusb302::init` runs
+   (`src/core/boot_pd.cpp`). The host world replay therefore boots through the same calls as the firmware.
+
+   The LCD idle hook: `lcd.cpp` calls `usb::service()` and the hook once 1 ms (`lcd::kServiceUs`) has passed since the
+   last round ended. It measures elapsed time (`lcd::ServicePacer` over the cycle counter) and checks after every stream
+   call's pixels, every 256 px of a polled fill and inside every DMA wait. The cadence runs on across stream windows (a
+   new window does not reset it), so a redraw leaves the bus unserved for at most about 1 ms plus one round. A round is
+   never nested. The hook runs at most once per ms: `fusb302::service()` (drains PD frames), `fctrig::service_ufcs()`
+   (the UFCS message exchange), `fctrig::service_hs()` (the QC2 / QC3 / QC3+ handshake steps, `fc::Engine::hs_step`; the
+   engine's `busy_` flag keeps it from re-entering `poll()`, and it never logs or aborts) and `transcap::poll()`. Engine
+   phases the hook does not serve stay in `Engine::paint_critical()`, and the charger-test page paints nothing while one
+   is open.
 
 ### 2.2 Main loop
 
@@ -97,8 +105,8 @@ LCD idle hook live in `src/core/main_loop.cpp` (`k2::mainloop::Context`, `instal
 
 Long blocking work (LCD streaming, `systick::delay_ms`, the e-marker scan, screenshot transfers) calls
 `usb::service()` / `usb::poll()` so enumeration and log delivery keep running. `[USB] gap=` reports the
-longest time between two `usb::poll()` calls; about 3 ms is the healthy baseline. Never block the loop
-for long; add a state machine with a `poll()` instead.
+longest time between two `usb::poll()` calls; about 3 ms is the healthy baseline. Keep the loop unblocked: add a
+state machine with a `poll()` instead of a long wait.
 
 The loop keeps stall counters (`include/k2/core/loop_stats.hpp`): the gap between passes, the gap between 1 ms PD
 services (the 1 ms block and the LCD idle hook), and the longest pass per page with the pixels it sent. Read them with
@@ -123,13 +131,13 @@ RAM is 96 KB at 0x20000000 (`link.ld`); never touch SRAM above it. Layout, low t
 | `.data` | initialised data and `.ramfunc` (flash programming runs from RAM); 728 B at 8090d079 |
 | `OVERLAY` `.mode_net` / `.mode_sniff` / `.mode_trans` | one shared region at the same address, sized to the largest tenant. Default build (`K2_NET=0`): 16 KB, the D+/D- edge buffer (`.mode_sniff`) is the largest, the transition recorder is 15.9 KB. `K2_NET=1` build: about 24 KB, lwIP + NCM + DHCP + HTTP (`.mode_net`) is the largest, which is the ~8 KB the default build gets back |
 | `.bss` | everything else: 71 496 B in the shipping build (`K2_WEBUSB=1 K2_PDSPEC=1`) at 8090d079. It holds the scratch arena (`k2::scratch`, 3432 B, owned by core) and the `Ui` object (21 952 B, which carries the page arena and `share_rec_`) |
-| `.noinit` | above `.bss` (NOLOAD, **not zeroed at reset**: the zero loop stops at `_ebss`): the SRAM retention probe (`src/core/rd_comeback.cpp`, `bootinfo` `sr=`, 32 words), the battery recorder's checkpoint (`src/battery/battery_hw.cpp`) and the Black Box `pdtrace::Retained` (10.4 KB). Never right after `.data`: the bootloader runs on every reset and zeroes its own RAM below 0x20000660, so anything there reads 0 after any reset (link.ld ASSERT and the gate's layout step; found 2026-12-12, when `.noinit` at 0x200003C8 lost the Black Box seal and the probe on a plain software reset). SRAM is lost over a power cut of 0.5 s (2026-12-12, sr=0 of 32 with .noinit above the bootloader's zeroed range); the 2026-11-11 figure came from a probe inside that range (runs/2026-12-12-io/dark), so the Rd marker's stale-record voucher is the backup-register session record (`session::backup_alive`), not SRAM |
+| `.noinit` | above `.bss` (NOLOAD, **not zeroed at reset**: the zero loop stops at `_ebss`): the SRAM retention probe (`src/core/rd_comeback.cpp`, `bootinfo` `sr=`, 32 words), the battery recorder's checkpoint (`src/battery/battery_hw.cpp`) and the Black Box `pdtrace::Retained` (10.4 KB). Never place it right after `.data`: the bootloader runs on every reset and zeroes its own RAM below 0x20000660, so anything there reads 0 after any reset (link.ld ASSERT and the gate's layout step; found 2026-12-12, when `.noinit` at 0x200003C8 lost the Black Box seal and the probe on a plain software reset). A power cut of 0.5 s loses SRAM (2026-12-12, sr=0 of 32 with .noinit above the bootloader's zeroed range). The 2026-11-11 figure came from a probe inside that range. The Rd marker's stale-record voucher is therefore the backup-register session record (`session::backup_alive`), not SRAM |
 | `.stack_guard` | 128 B no-access MPU region (`_sguard`..`_eguard`, 128-aligned) right above `.noinit` (`end`/`_end` symbols for newlib's `_sbrk`) |
 | PSP stack | `_eguard`..`_psp_top`, the remainder above `.bss` (7744 B on the shipping build at 8090d079: every `.bss` byte comes out of it; `make gate` prints the current figure): thread mode (main loop, UI, drivers), grows down from `_psp_top` |
 | `.msp_stack` | `_psp_top`..`_estack` = 0x20018000, 1664 B: exceptions (nested ISRs) and the `[FAULT]` handler on top of them; MSP starts at `_estack` |
 
 The numbers come from `arm-none-eabi-objdump -h build/open_k2.elf` on one build and drift with every
-commit; read them from your own build, do not copy them.
+commit. Read them from your own build.
 
 **Mode overlay and lease API** (`include/k2/drivers/mode_ram.hpp`, `src/drivers/mode_ram.cpp`). Tenants that never hold the
 region at the same time share RAM; Net claims it at boot for the session. The linker
@@ -141,14 +149,16 @@ region at the same time share RAM; Net claims it at boot for the session. The li
 | `.mode_sniff` | `Tenant::Sniff` | objects marked `K2_MODE_RAM_SNIFF` (`dpsniff` edge buffer, `src/fastcharge/dpsniff.cpp`) |
 | `.mode_trans` | `Tenant::Trans` | the transition-capture recorder (`k2::transcap`, 15.9 KB), claimed only while a capture is armed, recording or being written out |
 
-Rules: every tenant calls `mode_ram::claim(Tenant)` before touching its buffer; the first claim wins for the
-session and a second tenant is refused (a log line, not corrupted memory: Sniff is refused while Net owns
-the region). The region is inside the range `Reset_Handler`
-zeroes, so the owner starts from zeros; overlay objects carry no initialiser and the owner constructs them
-after `claim()`. Only buffers nothing touches outside their own mode belong here (TinyUSB's
-`ncm_interface` is reset by `tud_init()` in every mode and stays in `.bss`). Host tests:
-`tests/test_mode_ram.cpp`. `size` double counts the overlay (three sections at one address), so its `bss`
-figure exceeds the real RAM use: at 8090d079 it reports 114264 B = `.bss` 71496 + `.noinit` 456 + the four overlay sections summed 40840 (the region itself is 16384) + the 128 B guard + the 1344 B MSP stack, i.e. the overlay alone is counted about 24 KB too high.
+Rules: every tenant calls `mode_ram::claim(Tenant)` before touching its buffer. The first claim wins for the session,
+and a second tenant is refused with a log line and no memory corruption (Sniff is refused while Net owns the region).
+The region lies inside the range `Reset_Handler` zeroes, so the owner starts from zeros. Overlay objects carry no
+initialiser, and the owner constructs them after `claim()`. Only buffers that nothing touches outside their own mode
+belong here (TinyUSB's `ncm_interface` is reset by `tud_init()` in every mode and stays in `.bss`). Host tests:
+`tests/test_mode_ram.cpp`.
+
+`size` double counts the overlay (three sections at one address), so its `bss` figure exceeds the real RAM use. At
+8090d079 it reports 114264 B = `.bss` 71496 + `.noinit` 456 + the four overlay sections summed 40840 (the region itself
+is 16384) + the 128 B guard + the 1344 B MSP stack. The overlay alone is counted about 24 KB too high.
 
 **Stack layout.** Memory above `.bss` is, from low to high: the MPU guard (`_sguard`..`_eguard`, 128 B), the PSP
 stack (`_eguard`..`_psp_top`, the application) and the MSP stack (`.msp_stack`, `_psp_top`..`_estack`,
@@ -161,45 +171,54 @@ into silent `.bss` corruption. Four layers:
 
 * Trap: `fault::init()` (`mpu::guard`, `src/drivers/mpu.cpp`, pure region maths in `k2/drivers/mpu_calc.hpp`) makes the guard a
   no-access region (MPU CTRL ENABLE | PRIVDEFENA; HFNMIENA stays clear, so HardFault and NMI run unprotected). A
-  push into it raises MemManage; `fault::classify` reports it as `[FAULT] SO PC= LR= ...` (DACCVIOL with MMFAR in the
+  push into it raises MemManage, and `fault::classify` reports it as `[FAULT] SO PC= LR= ...` (DACCVIOL with MMFAR in the
   guard, or MSTKERR: the exception frame itself did not fit). The handler switches the MPU off first, logs on the
-  MSP and resets. A single frame bigger than the guard (128 B) can jump over it; the frame limit
-  (`-Wframe-larger-than=1024` in the Makefile, `-Werror` under the gate) keeps that unlikely but not impossible,
-  which is why the gate also checks depth. `k2_remote.py fault --confirm stack` (`DEBUG_FAULT` kind 2) recurses
-  until the guard trips: expect `[MPU] stack guard ... on` at boot and `[FAULT] SO` on the trigger.
+  MSP and resets. A single frame bigger than the guard (128 B) can jump over it. The frame limit
+  (`-Wframe-larger-than=1024` in the Makefile, `-Werror` under the gate) makes that unlikely but possible, so the gate
+  also checks depth. `k2_remote.py fault --confirm stack` (`DEBUG_FAULT` kind 2) recurses until the guard trips: expect
+  `[MPU] stack guard ... on` at boot and `[FAULT] SO` on the trigger.
 * Runtime: both stacks are painted with 0xA5A5A5A5; `k2_stack_free_bytes()` / `k2_msp_free_bytes()`
   (`src/drivers/startup.cpp`) count the untouched words from the guard / the MSP bottom, printed as `stack_free=` and
   `msp_free=` in every `[SYS] Heartbeat` (`stack_free` counts the PSP stack only; it no longer includes the old
   1 KB gap). When `stack_free` falls below 1024 B a new low-water mark logs `[STACK] low: free=<n> page=<index>`
   once per new minimum, so a deep page path is named before it overflows.
 * Build gate: `tools/gate.py` step "stack budget" reads the layout symbols (`nm`) and the worst call depth from the
-  `.ci` call graphs of the last build (`tools/stack_depth.py`, the main loop root `k2_reset_main` with the deepest
-  page path, the ISRs, `k2_fault_main`) and fails when the PSP stack is smaller than depth + 104 B exception frame +
-  1024 B, or the MSP stack smaller than max(deepest ISR, `[FAULT]` handler) + 64 B, or the guard is not a valid MPU
-  region, or fewer than `MIN_STACK_BYTES` = 8192 B lie between `.bss` and the RAM top. It also fails when the worst
-  path holds an indirect call the analysis cannot resolve (the depth would be a lower bound) and when a source sets
-  an interrupt priority (the analysis assumes no nesting). Fix by shrinking frames on the printed path or `.bss`
-  (`nm --size-sort build/open_k2.elf`), not by lowering a number.
-* Analysis: `make stack-report` (or `python3 tools/stack_depth.py` after a build) prints the worst path. The
-  Makefile compiles with `-fcallgraph-info=su,da`, `-Wframe-larger-than=1024 -Wstack-usage=1024` (ratchet to 512 is a
-  TODO), and `--param=large-stack-frame=256 --param=large-stack-frame-growth=100` so the optimiser does not merge
-  big frames. The analyzer follows page virtuals, `ListView` row callbacks, the remote `handle_request`
-  dispatch, littlefs / TinyUSB / lwIP callbacks through `RESOLVE` rules, with a per-class nesting limit
-  (`LIMITS`), and abstract interfaces through `INTERFACES` (the implementer's methods with the interface's virtual
-  names, read from the header: `charger_test::Env` -> `ChargerTestSession`). The LCD stream's idle hook
-  (`run_round` -> `mainloop::idle_hook`) and the systick wait hook are followed too: every long paint carries the PD
-  service, the fast-charge service and the transition capture's sampling on top (the capture's write runs from the
-  main loop only, `transcap::sample()` in the hooks). A rule whose caller matches but whose callee pattern finds
-  nothing (a renamed seam) counts as unresolved. `make stack-report STACK_ARGS="--scenario charger-test"` models a
-  charger-test run (that page only, no key presses), `--via REGEX` names the deepest chain through a function.
-  Add a rule when a new callback table appears. Rule: no big arrays on the stack; transient
-  buffers use the main-loop scratch arena (`include/k2/core/scratch.hpp`, one owner tag at a time).
-  Three habits keep the deep paths shallow (worst main-loop depth 5192 B at b1f99de7, 4524 B after the trim):
-  a TinyUSB callback never renders (the LCD waits and `systick::delay_ms` run `usb::service()` nested under a
-  paint, so a callback only queues work for the main loop); a row of pixels is rendered and streamed in 80 px windows
-  (`render_row_span`, `gfx_text`, `home::paint`), never through a full-width buffer; and a function that holds a
-  big local is `noinline` when its callee chain is deep (`report_card::build_into`, `Store::read_entry`), so the
-  local's slot is not kept in the outer frame while the callees run.
+  `.ci` call graphs of the last build (`tools/stack_depth.py`: the main loop root `k2_reset_main` with the deepest page
+  path, the ISRs, `k2_fault_main`). It fails when any of these holds:
+  - the PSP stack is smaller than depth + 104 B exception frame + 1024 B;
+  - the MSP stack is smaller than max(deepest ISR, `[FAULT]` handler) + 64 B;
+  - the guard is not a valid MPU region;
+  - fewer than `MIN_STACK_BYTES` = 8192 B lie between `.bss` and the RAM top;
+  - the worst path holds an indirect call the analysis cannot resolve (the depth would be a lower bound);
+  - a source sets an interrupt priority (the analysis assumes no nesting).
+
+  Fix a failure by shrinking frames on the printed path or `.bss` (`nm --size-sort build/open_k2.elf`), and leave the
+  number as it is.
+* Analysis: `make stack-report` (or `python3 tools/stack_depth.py` after a build) prints the worst path.
+  - The Makefile compiles with `-fcallgraph-info=su,da`, `-Wframe-larger-than=1024 -Wstack-usage=1024` (ratchet to 512 is
+    a TODO), and `--param=large-stack-frame=256 --param=large-stack-frame-growth=100` so the optimiser keeps big frames
+    apart.
+  - The analyzer follows page virtuals, `ListView` row callbacks, the remote `handle_request` dispatch, and littlefs /
+    TinyUSB / lwIP callbacks through `RESOLVE` rules, with a per-class nesting limit (`LIMITS`). It follows abstract
+    interfaces through `INTERFACES` (the implementer's methods with the interface's virtual names, read from the header:
+    `charger_test::Env` -> `ChargerTestSession`).
+  - It follows the LCD stream's idle hook (`run_round` -> `mainloop::idle_hook`) and the systick wait hook too. Every long
+    paint carries the PD service, the fast-charge service and the transition capture's sampling on top (the capture's
+    write runs from the main loop only, `transcap::sample()` in the hooks).
+  - A rule whose caller matches but whose callee pattern finds nothing (a renamed seam) counts as unresolved. Add a rule
+    when a new callback table appears.
+  - `make stack-report STACK_ARGS="--scenario charger-test"` models a charger-test run (that page only, no key
+    presses). `--via REGEX` names the deepest chain through a function.
+
+  Rule: keep big arrays off the stack; transient buffers use the main-loop scratch arena
+  (`include/k2/core/scratch.hpp`, one owner tag at a time). Three habits keep the deep paths shallow (worst main-loop
+  depth 5192 B at b1f99de7, 4524 B after the trim):
+  - A TinyUSB callback never renders. The LCD waits and `systick::delay_ms` run `usb::service()` nested under a paint, so
+    a callback only queues work for the main loop.
+  - A row of pixels is rendered and streamed in 80 px windows (`render_row_span`, `gfx_text`, `home::paint`), never through
+    a full-width buffer.
+  - A function that holds a big local is `noinline` when its callee chain is deep (`report_card::build_into`,
+    `Store::read_entry`), so the local's slot is not kept in the outer frame while the callees run.
 
 ### 2.5 Invariants checked after every build
 
@@ -220,17 +239,15 @@ no `malloc`, `operator new` or `__cxa_*`. A wrong layout leaves the K2 in DFU.
 The version is ONE string, `<major>.<minor>.<patch>-<iteration>-<hash>`, for example `1.0.0-435-26b245ac`, with
 `-dirty` appended on a dirty tree. `tools/fw_version.py` derives it from `git describe --tags --long --always
 --dirty --match 'v[0-9]*'`: the newest `v*` tag (lightweight or annotated) normalised to three numbers (`v1.0` gives `1.0.0`, `v1.1` gives
-`1.1.0`, `v1.2.3` stays), the commit count since the tag, the short hash without git's `g`. With no usable tag it
-reads `0.0.0-0-<hash>`, with no git at all `0.0.0-0-unknown`. The Makefile calls the tool once (`K2_FW_VERSION`; an
-environment or command-line value wins; `make docker-build` forwards it because the container has no git view) and
-`src/core/version.cpp` bakes it into the image (`kFwVersion`, at most 29 characters, `static_assert`ed: that is what
-fits PING's 58-byte payload after proto, uptime and git). The raw `git describe --always --dirty` stays as `kGitHash`
-for traceability.
+`1.1.0`, `v1.2.3` stays), the commit count since the tag, and the short hash without git's `g`. With no usable tag it
+reads `0.0.0-0-<hash>`, and with no git at all `0.0.0-0-unknown`.
+
+The Makefile calls the tool once (`K2_FW_VERSION`; an environment or command-line value wins; `make docker-build` forwards it because the container has no git view). `src/core/version.cpp` bakes it into the image (`kFwVersion`, at most 29 characters, `static_assert`ed: that is what fits PING's 58-byte payload after proto, uptime and git). The raw `git describe --always --dirty` stays as `kGitHash` for traceability.
 
 Where it shows: PING (`version` is the full string, `git` the raw describe in 24 bytes, so the raw form is cut at 1000
 commits since the tag); the boot-screen line `fw <version> p<proto>` and the `K2B1 fw=<version> g=<git> p=<proto>`
 text (`bootinfo::Snapshot::fw` holds 31 characters); the web dashboard; the Python and WebHID flashers (installed
-version, "Device upgraded from vX to vY", backup names, `pack --version`). Not carried: the
+version, "Device upgraded from vX to vY", backup names, `pack --version`). The version string is absent from the
 report card's firmware token (a fixed 4-byte commit-hash token, `fw_hash(kGitHash)`), the QR log record and the
 stream hello (both carry the raw git).
 
@@ -257,22 +274,27 @@ shown as `major.minor`.
 | Host tools (`tools/`) | `k2_remote.py` (remote client), `k2_flasher.py` (DFU flasher, `--auto-dfu`, `monitor`), `pd_trace.py` (Black Box), `hw_smoke.py` (`make smoke`), `gate.py` (`make gate`), `check_cmd_ids.py`, `logdb.py`, `stack_depth.py`, `static_check.sh`, `embed_web.py`, `gen_font.py`, `gen_icons.py`, `report_card.py`, `charger_summary.py`, `ct_start.py`, `ui_walk.py`, `proto_lab.py`, `sniff_stream.py`, `vooc_edges.py`, `panel2png.py`, `home_sheet.py`, `k2_lock.py`, `web/` (dashboard) | One owner of the device: `k2_lock.py` flock |
 
 **Page indices.** `include/k2/ui/ui_types.hpp`: `Page` = Home 0, Detail 1, ChargerTest 2, Lines 3, Tools 4,
-Settings 5, Graphs 6 (`Count` = 7); `Menu` (modal submenus, never in the rotation) = Trigger, Emarker (the cable e-marker/saved-cables list, opened
-from Connection), PdTrigger, CableR (retired in 1.4: the slot stays, never opens), BlackBox (page removed 2026-12-12: the id refuses, tool slot 7 retired), Spoof, UsbLink, Autorotate, Cards, Share, Connection, Diag, QrTest, Twin, LoopProbe,
-PdStress, Diagnosis, Battery, Memory (`Count` = 19). `GET_STATE.page` reports `kMenuPageBase` (= `Page::Count` = 7) + `Menu` while a submenu is open, so Connection is 17,
-Diag 18 and PdStress 22 (remote page name `pdstress`).
-(The Connection page is shown in Tools as three single tools, Charger ID / Cable read / Device ID: `ConnectionPage::lock(tab)`
-via `Ui::open_connection`, which passes the tab to `build_menu` through `conn_lock_` so the page is locked before its
-first paint. With `K2_WHOS_ATTACHED=1` it is the tabbed page titled "Who's attached" again. The identifiers
-`Menu::Connection`, `ConnectionPage`, the remote id `tools/connection` and the page name `connection` keep the old name.)
-The Connection tabs have remote-only aliases `kConnTabAlias` (= `kMenuPageBase` 7 + `Menu::Count` 19) + 0 Source, 1 Cable, 2 Sink, today 26 / 27 / 28 (SET_PAGE opens
-Connection on that tab; `k2_remote.py` maps pd/source, emarker/cable, identify/sink to them). The offers-versus-request comparison lives in
-`ui_connection_page.cpp`; the pure row model
-(tabs, actions, default tab, port-aware empty states, protocol names) is `include/k2/ui/ui_connection.hpp`.
-Identify is an action of the Sink tab (`Ui::identify`) and the e-marker read an action of the Cable tab, neither
-has a Tools row any more; Spoof opens Connection on its Cable tab. Page names live in four places that
-`tests/test_page_names.py` keeps equal: `ui_types.hpp`, `tools/k2_remote.py` (`PAGES`), `tools/web/k2proto.js`
-and the copy in `tools/web/k2.html` (`make web-sync`).
+Settings 5, Graphs 6 (`Count` = 7). `Menu` (modal submenus, never in the rotation) = Trigger, Emarker (the cable
+e-marker/saved-cables list, opened from Connection), PdTrigger, CableR (retired in 1.4: the slot stays and never opens),
+BlackBox (page removed 2026-12-12: the id refuses, tool slot 7 retired), Spoof, UsbLink, Autorotate, Cards, Share,
+Connection, Diag, QrTest, Twin, LoopProbe, PdStress, Diagnosis, Battery, Memory (`Count` = 19). `GET_STATE.page` reports
+`kMenuPageBase` (= `Page::Count` = 7) + `Menu` while a submenu is open, so Connection is 17, Diag 18 and PdStress 22
+(remote page name `pdstress`).
+
+- The Connection page appears in Tools as three single tools, Charger ID / Cable read / Device ID.
+  `ConnectionPage::lock(tab)` via `Ui::open_connection` passes the tab to `build_menu` through `conn_lock_`, so the page is
+  locked before its first paint. With `K2_WHOS_ATTACHED=1` it is the tabbed page titled "Who's attached" again. The
+  identifiers `Menu::Connection`, `ConnectionPage`, the remote id `tools/connection` and the page name `connection` keep
+  the old name.
+- The Connection tabs have remote-only aliases `kConnTabAlias` (= `kMenuPageBase` 7 + `Menu::Count` 19) + 0 Source, 1 Cable,
+  2 Sink, today 26 / 27 / 28. SET_PAGE opens Connection on that tab, and `k2_remote.py` maps pd/source, emarker/cable,
+  identify/sink to them.
+- The offers-versus-request comparison lives in `ui_connection_page.cpp`. The pure row model (tabs, actions, default tab,
+  port-aware empty states, protocol names) is `include/k2/ui/ui_connection.hpp`.
+- Identify is an action of the Sink tab (`Ui::identify`) and the e-marker read an action of the Cable tab; neither has a
+  Tools row any more. Spoof opens Connection on its Cable tab.
+- Page names live in four places that `tests/test_page_names.py` keeps equal: `ui_types.hpp`, `tools/k2_remote.py`
+  (`PAGES`), `tools/web/k2proto.js` and the copy in `tools/web/k2.html` (`make web-sync`).
 
 **Charger-test setup / wizard pages.** `ChargerTestPage` (`src/ui/ui_charger_test.cpp`) has a three-step setup body
 (Tests, Cable, Review; Custom and Group are sub-lists of Tests) and a results view; `include/k2/ui/ui_setup_page.hpp` is
@@ -284,19 +306,26 @@ step and Tools -> Spoof (`include/k2/ui/ui_spoof.hpp`) are two views of it. The 
 `include/k2/ui/ui_wizard.hpp` (OFFER, VOLTAGE, CURRENT, CONFIRM, LIVE).
 
 **Page arena.** `Ui` does not hold its pages as members. The base (rotation) page and up to three open menus are built in
-one `StackArena` (`include/k2/ui/page_arena.hpp`, `Ui::pages_`) when they are entered and destroyed when they are left;
-arena index 0 is the base page, `stack_[i]` lives at index i + 1. The arena size is a constexpr maximum over the page
-types (`kPageArenaBytes` in `ui.hpp`: the largest base plus the largest menu, or the deepest menu chain, whichever is
-bigger, `static_assert`ed), so adding a page type grows it only if that page is the largest. Every visit builds a page
-fresh: nothing a page paints from a cache survives, a full `invalidate()` repaints it, and `enter()` sets its defaults
-(Connection starts on its default tab each time). A page switch keeps the old order: `leave()`, an erase pass over
-the outgoing paint while the page still exists, destroy, build, `enter()`, paint. What must outlive a page is not in
-it: the remembered cursors and the trend window and the FC trigger draft are `UiContext::keep` (`Remembered`), the QR
-share record is `ShareRecord` (`Ui::share_rec_`, a `ShareRecord`), the charger test's runner, results and cursor are
-`ChargerTestSession` (`Ui::charger_test_`, the page is only its view and binds itself with `bind_view`), the armed
-spoof cable is `ctx_.cables` and the `emk_spoof` driver, and the black box is the `pdtrace` globals. Code that reaches
-a page from outside (`share()`, `connection_page()`, the trigger poll) finds it on the stack and must tolerate its
-absence; remote commands use the resident owners.
+one `StackArena` (`include/k2/ui/page_arena.hpp`, `Ui::pages_`) when entered and destroyed when left. Arena index 0 is the
+base page, and `stack_[i]` lives at index i + 1. The arena size is a constexpr maximum over the page types
+(`kPageArenaBytes` in `ui.hpp`: the largest base plus the largest menu, or the deepest menu chain, whichever is bigger,
+`static_assert`ed), so adding a page type grows it only if that page is the largest.
+
+Every visit builds a page fresh. No cached paint survives a visit, a full `invalidate()` repaints the page, and `enter()`
+sets its defaults (Connection starts on its default tab each time). A page switch keeps the old order: `leave()`, an
+erase pass over the outgoing paint while the page still exists, destroy, build, `enter()`, paint.
+
+State that must outlive a page lives elsewhere:
+
+- the remembered cursors, the trend window and the FC trigger draft: `UiContext::keep` (`Remembered`);
+- the QR share record: `ShareRecord` (`Ui::share_rec_`);
+- the charger test's runner, results and cursor: `ChargerTestSession` (`Ui::charger_test_`; the page is only its view and
+  binds itself with `bind_view`);
+- the armed spoof cable: `ctx_.cables` and the `emk_spoof` driver;
+- the black box: the `pdtrace` globals.
+
+Code that reaches a page from outside (`share()`, `connection_page()`, the trigger poll) finds it on the stack and must
+tolerate its absence. Remote commands use the resident owners.
 
 **Fonts.** All text is anti-aliased monospace (Atkinson Hyperlegible Mono, SIL OFL 1.1; the four arrows come
 from JetBrains Mono), drawn row by row through one 240-pixel line buffer (`gfx.hpp`); `text.hpp` does UTF-8
@@ -382,7 +411,7 @@ confirm flag (`Status::NeedConfirm`).
  host: decodes RLE565 strips (flags bit0 = last chunk of strip, bit7 = abort) -> PNG
 ```
 
-The panel content is untouched during a capture; only the USB IN queue is busy for a few hundred ms. The HTTP
+A capture leaves the panel content as it is and keeps only the USB IN queue busy for a few hundred ms. The HTTP
 path pulls one strip at a time (`capture_begin` / `capture_strip` / `capture_end`).
 
 ## 5. Common helpers
@@ -490,7 +519,7 @@ Reuse these before writing a new one. Headers under `include/k2/<group>/` unless
 | :--- | :--- |
 | `make docker-build` | Firmware in the `open-k2-builder` image (the host has no ARM toolchain); output `build/open_k2.elf` / `.k2` |
 | `make test` | Host unit tests: C++ (`tests/test_*.cpp`, native g++, run in parallel), Python (`tests/test_*.py`) and node (`tests/test_k2proto.mjs`) |
-| `make gate` | `tools/gate.py`: build with -Werror, bootloader invariants, stack budget, map check, command-id uniqueness, 64-bit guard, all tests, **sanitizers**, size report: image free (WARNING under 4096 B, failure under 512 B), deltas against the branch's last passing gate (`runs/size-track/last-gate-<branch>.txt`; text growth over 1024 B is a warning: explain it in the commit body) and HEAD~1's size_track snapshot, `tools/size_baseline.txt` reported as the release reference; a passing gate rewrites the last-gate file and snapshots its build. The sanitizer step (`tools/static_check.sh sanitize`) builds and runs every host test in the `open-k2-builder` image under ASan + UBSan, once with g++ (plus float-divide-by-zero, float-cast-overflow) and once with clang (the same plus local-bounds and implicit-integer-sign-change; unsigned-integer-overflow and the truncation checks stay off because the firmware wraps counters on purpose). All checks are fatal; a report from our code or a failed test fails the gate. Builds are incremental in `build/san-gcc` and `build/san-clang`, logs in `build/static/sanitize-{gcc,clang}.log`; a changed flag set or image starts clean. The web page tests (node and the Python checks of tools/web and the WebHID flasher, the JS id table) always run, as do the net host tests; `make K2_NET=1 gate` / `make K2_SPECROWS=1 gate` add that variant's firmware build (in `build-net/` / `build-specrows/`) |
+| `make gate` | `tools/gate.py`: build with -Werror, bootloader invariants, stack budget, map check, command-id uniqueness, 64-bit guard, all tests, **sanitizers**, size report. The size report shows image free (WARNING under 4096 B, failure under 512 B), deltas against the branch's last passing gate (`runs/size-track/last-gate-<branch>.txt`; text growth over 1024 B is a warning: explain it in the commit body) and HEAD~1's size_track snapshot, with `tools/size_baseline.txt` as the release reference. A passing gate rewrites the last-gate file and snapshots its build. The sanitizer step (`tools/static_check.sh sanitize`) builds and runs every host test in the `open-k2-builder` image under ASan + UBSan, once with g++ (plus float-divide-by-zero, float-cast-overflow) and once with clang (the same plus local-bounds and implicit-integer-sign-change). The unsigned-integer-overflow and truncation checks stay off because the firmware wraps counters on purpose. All checks are fatal: a report from our code or a failed test fails the gate. Builds are incremental in `build/san-gcc` and `build/san-clang`, with logs in `build/static/sanitize-{gcc,clang}.log`; a changed flag set or image starts clean. The web page tests (node and the Python checks of tools/web and the WebHID flasher, the JS id table) always run, as do the net host tests. `make K2_NET=1 gate` / `make K2_SPECROWS=1 gate` add that variant's firmware build (in `build-net/` / `build-specrows/`) |
 | `python3 tools/gate.py --static` | The gate plus `tools/static_check.sh all`: clang-tidy, ARM g++ `-fanalyzer` and cppcheck, counts printed (report only, never a failure) |
 | `make perf-check` / `make perf-baseline` | `tools/gate.py --perf-only` / `--perf-baseline`: the gate's `perf` step alone (device `selftest` x3 against `tools/perf_baseline.json`; it never flashes and is SKIPPED, loudly, with no device, an unseeded baseline or another build on the K2), and the baseline refresh (5 runs, minimum). Details in [MATH_SELFTEST.md](../dev/MATH_SELFTEST.md). `K2_HOT_BLOCK=0` builds the no-placement comparison image (gate skips its `hot` and `perf` steps) |
 | `python3 tools/gate.py --update-baseline` | Rewrite `tools/size_baseline.txt` from the current build (do it deliberately, in its own commit) |
@@ -543,8 +572,8 @@ Write the host test first for pure logic (`tests/test_<name>.cpp`; add the sourc
 4. Mirror the id and name in `tools/k2_remote.py` and `tools/web/k2proto.js` (`tools/web/sync_proto.py` helps);
    `tools/check_cmd_ids.py` (part of `make gate`) fails on a collision or an id outside every range.
 5. Anything that drives VBUS, D+/D- is refused inline and above 5 V needs the confirm flag; anything that
-   transmits on CC (PD messages, SOP' cable reads) is refused inline outright - a confirm does not override
-   that, an inline K2 has no PD role of its own. Add the CLI subcommand with `--confirm`. Document it in the
+   transmits on CC (PD messages, SOP' cable reads) is refused inline outright, and a confirm cannot override
+   that: an inline K2 has no PD role of its own. Add the CLI subcommand with `--confirm`. Document it in the
    "Protocol" section below.
 
 **A new driver or module**
@@ -594,7 +623,7 @@ One namespace per subsystem, headers in `include/k2/<group>/`, sources in `src/<
 | `k2::emk_spoof` | E-marker emulation: pure `respond()` (quirk rows in order, first match wins, then the implicit Discover Identity answer, then the unmatched policy), plus arm/disarm over `fusb302::set_sop_prime_hook()` / `send_sop_prime_frame()`; unmatched SOP'/SOP'' requests are logged as `[EMK] unmatched ...` and the last 4 are kept (`emk_quirk::SeenLog`, remote EmLib op 7) | `emrec`, `emk_quirk`, `fusb302`, `usb` |
 | `k2::emk_quirk` | Pure per-cable quirk table (Linux-kernel style): a `Row` is sop + request match (header value/mask, up to 2 data-word value/mask) + reply (Ack / Nak / Busy / Raw words); `Quirks` = flags (`kQSopPP`, `kQMsgIdEcho`), unmatched policy (Ignore / Nak / NotSupported), up to 8 rows; block codec (3-byte head + 52-byte rows, 419 B max); built-in rows for the two OnePlus cables | none |
 | `k2::emk_learn`, `emk_learn_hw` | Learn: pure plan (Discover Identity, Discover SVIDs, Discover Modes per SVID, seeded vendor commands, optional header sweep) that records every reply as a quirk row; `emk_learn_hw` runs it over `fusb302::cable_session()` / `cable_exchange()` (32 ms reply timeout, blocks the main loop for the run) and keeps one transcript for `emarker learn` / `learned` / `save` (EmLib op 6). RAM: the learned record and quirk table live in the armed spoof's own buffers (`emk_spoof::scratch_record()` / `scratch_quirks()`; learn is refused while a spoof is armed, and arming afterwards invalidates `last()`, so save a clone before arming), and the transcript is a packed 320-byte buffer (`Result::entry(i)` decodes; a seed with 6 VDOs and a 7-object answer is 63 bytes), so the tool costs about 350 bytes of static RAM. A seed is structured (SVID + command, up to 6 VDOs) or raw (the exact VDM header word, up to 6 VDOs; the request payload limit of one frame, 57 option bytes, holds one full raw seed plus a smaller one), and an entry bigger than a 58-byte response is fetched in word chunks (`[6, 2, i, first]`); the stack budget gate has little slack | `emk_quirk`, `fusb302`, `storage` |
-| `k2::pd::oppo::Probe` (`oppo_probe.hpp`), `pd::Sink::request_dr_swap` / `oppo_start`, `fusb302::oppo_start/stop/result` | **Built only with `K2_OPPO_PROBE=1`** (`include/k2/core/build_config.h`, default 0; `make docker-build K2_OPPO_PROBE=1`; about +4.5 KB text, +232 B .bss): without it the sequencer, `oppo_probe.cpp`, the sink's DR_Swap and role plumbing (the role bit in `take_tx`, the SWITCHES1 sync), the `[OPPO]` logs and the remote handlers are not compiled, `Cmd::OppoProbe` 0x4D stays reserved (the id table) and answers UnknownCmd, and the image matches the one without this feature; `k2_remote pd oppo-probe` / `oppo-power` then say "not in this build". The host tests build it only with the flag too: `make test K2_OPPO_PROBE=1` (its own `host-build-oppo/`; `make gate K2_OPPO_PROBE=1` builds the firmware and runs the same). Lab OPPO / OnePlus probe (SVID 0x22D9). The sink can now start a DR_Swap itself (`request_dr_swap`: one AMS, answer window `kDrSwapMs` = 200 ms, Accept flips `dfp()`; Reject / Wait / Not_Supported / timeout / no GoodCRC keep the role; any hard reset, Soft_Reset or detach restores UFP; every SOP header the sink sends carries the role bit, and the driver mirrors `dfp()` into SWITCHES1 right after the frame that moved it so the chip's GoodCRCs match). The pure `Probe` sequencer (owned by the sink, cold) asks for one message at a time - DR_Swap to DFP (`--skip-swap` skips both swaps), AUTH `0x22D9A11F` + 4 host-drawn words, POWER `0x22D90001` + 0, EXAPDO `0x22D90002` + 0, DR_Swap back, Get_Source_Cap - only when the line has no open AMS (ours or the source's), nothing of the sink's is queued, and it has been quiet for `kGapMs` = 60 ms; while it waits for an answer the sink starts nothing of its own (`ams_open()` gates its Get_Source_Cap, PPS status, EPR info, the Xiaomi opener, Discover SVIDs and the Apple tick; `trigger()` is Busy). Each step records ack / nak / busy / reply / not_supported / timeout / tx_fail with the raw words (`[OPPO] step=...` lines); the result holds the caps before and after and their per-slot diff. The probe counts as a CRC demand while it runs. Remote: `Cmd::OppoProbe` 0x4D (`[0, part]` status in six parts, `[1, flags, steps, 4 x u32]` start, `[2]` stop, `[3, flags, mv, ma]` `oppo-power` through `pick_power` + the UI trigger, lease above 5 V); refusals carry `pd::oppo::Refusal` (busy, inline, not partner, no contract, not at 5 V, running). `Remote::ports_busy()` is true while it runs. `k2_remote.py pd oppo-probe` attaches at 5 V first when there is no contract (`--no-attach` refuses instead) | `pd_sink`, `fusb302`, `remote` |
+| `k2::pd::oppo::Probe` (`oppo_probe.hpp`), `pd::Sink::request_dr_swap` / `oppo_start`, `fusb302::oppo_start/stop/result` | **Built only with `K2_OPPO_PROBE=1`** (`include/k2/core/build_config.h`, default 0; `make docker-build K2_OPPO_PROBE=1`; about +4.5 KB text, +232 B .bss). Without it the sequencer, `oppo_probe.cpp`, the sink's DR_Swap and role plumbing (the role bit in `take_tx`, the SWITCHES1 sync), the `[OPPO]` logs and the remote handlers are not compiled, `Cmd::OppoProbe` 0x4D stays reserved (the id table) and answers UnknownCmd, and the image matches the one without this feature. `k2_remote pd oppo-probe` / `oppo-power` then say "not in this build". The host tests build it only with the flag too: `make test K2_OPPO_PROBE=1` (its own `host-build-oppo/`; `make gate K2_OPPO_PROBE=1` builds the firmware and runs the same). This is the lab OPPO / OnePlus probe (SVID 0x22D9). The sink can start a DR_Swap itself (`request_dr_swap`: one AMS, answer window `kDrSwapMs` = 200 ms, Accept flips `dfp()`; Reject / Wait / Not_Supported / timeout / no GoodCRC keep the role; any hard reset, Soft_Reset or detach restores UFP; every SOP header the sink sends carries the role bit, and the driver mirrors `dfp()` into SWITCHES1 right after the frame that moved it so the chip's GoodCRCs match). The pure `Probe` sequencer (owned by the sink, cold) asks for one message at a time - DR_Swap to DFP (`--skip-swap` skips both swaps), AUTH `0x22D9A11F` + 4 host-drawn words, POWER `0x22D90001` + 0, EXAPDO `0x22D90002` + 0, DR_Swap back, Get_Source_Cap - only when the line has no open AMS (ours or the source's), nothing of the sink's is queued, and it has been quiet for `kGapMs` = 60 ms. While it waits for an answer the sink starts nothing of its own (`ams_open()` gates its Get_Source_Cap, PPS status, EPR info, the Xiaomi opener, Discover SVIDs and the Apple tick; `trigger()` is Busy). Each step records ack / nak / busy / reply / not_supported / timeout / tx_fail with the raw words (`[OPPO] step=...` lines); the result holds the caps before and after and their per-slot diff. The probe counts as a CRC demand while it runs. Remote: `Cmd::OppoProbe` 0x4D (`[0, part]` status in six parts, `[1, flags, steps, 4 x u32]` start, `[2]` stop, `[3, flags, mv, ma]` `oppo-power` through `pick_power` + the UI trigger, lease above 5 V); refusals carry `pd::oppo::Refusal` (busy, inline, not partner, no contract, not at 5 V, running). `Remote::ports_busy()` is true while it runs. `k2_remote.py pd oppo-probe` attaches at 5 V first when there is no contract (`--no-attach` refuses instead) | `pd_sink`, `fusb302`, `remote` |
 | `k2::eeprom` (`eeprom.hpp`, pure rules in `eeprom_calc.hpp`), `i2c::probe` / `i2c::read_word` | Lab dump of the external 24Cxx EEPROM (8-bit address 0xA0 = 7-bit 0x50..0x57), **`K2_EEPROM_READ`** (Makefile default 1, about +620 B; 0 = ops 0/1 answer UnknownCmd, `eeprom.cpp` is not built unless the next flag is 1). The read path is an address-only probe [S dev+W P] and a random-address read [S dev+W word... Sr dev+R n P]. At boot `check_calibration()` performs one fixed 12-byte read at 0x04 on the INA bus and classifies the three settings EEPROM calibration trims for the detected power-monitor chip. Gain trims must be within 10% of their chip's full-scale count and the current-zero trim within 1%; a missing EEPROM or unknown chip is "absent", not a warning. The trims never alter Open-K2's readings. Corruption logs once (`[CAL] stored trims corrupt ...`) and arms one calm caution footer the first time a page with a footer is opened: `Trim issue. Readouts OK`. `GET_STATE` part 4 and `k2_remote.py info --json` expose `cal.status` (`absent|ok|corrupt`) and all three signed values. The one write is op 2 `cal-clear`, **`K2_EEPROM_CAL_CLEAR`** (Makefile default 0: the shipping image has no EEPROM write; 1 = lab build): a compare-and-swap on the 12 calibration trim bytes 0x04..0x0F of the 24C16 on the INA bus (0x50, one-byte word address), the page-aligned range ending at the 16-byte page boundary (`static_assert`). The payload is only the 12 expected old bytes; the firmware reads the area, refuses (`Mismatch`, nothing written, replies what it read) unless it equals them, then writes 12 zero bytes in one page write (address, range and value are `constexpr` in `eeprom_calc.hpp`, no host-supplied address, length or data), polls ACK for the write cycle (at most 10 ms, calling `fusb302::service()`), reads back and replies `[err, flags, before[12], after[12]]` (err 0 ok, 1 mismatch, 2 read failed, 3 write NACK, 4 write-cycle timeout, 5 readback not zero; flags bit0/bit1 = before/after valid). Busy while a charger test runs, BadLength for any other payload size. The op reuses the existing register-write routine `i2c::write(bus, dev, word, data)` (word address, then the data bytes); only `eeprom.cpp`'s `CalChip` calls it with the EEPROM address, and only when `K2_EEPROM_CAL_CLEAR=1`. Remote `DebugEeprom` 0x2B: `[0, bus]` probe (bus 0 = FUSB302 bus PB10/PB11, 1 = power-monitor bus PB8/PB9) answers `[bus, ack_mask, dev7, 4 x 4 sample bytes]` (the four samples are 1-byte-address reads at word address 0 from the lowest answering device); `[1, bus, abytes, sel, off u16, len <= 32]` read answers `[err, off u16, n, data]` (`locate()` refuses before the bus: abytes 1 = 24C01..24C16 with address bits 8..10 in the device address and no read across a 256-byte block, 2 = 24C32 and larger). Busy while a charger test runs. The addressing guess is the host's (`tools/eeprom_dump.py`: a one-byte chip repeats its window, a two-byte chip's advances; a blank chip needs `--addr-bytes`), so it costs no flash. `k2_remote debug eeprom probe [--bus fusb|ina]`, `debug eeprom dump --out FILE [--size N] [--addr-bytes 1|2] [--sel 0-7]`, `debug eeprom cal-clear --expect HEX24 --yes` (the host first reads 0x00..0x0F and refuses unless 0x04..0x0F match, then sends op 2, then reads 0x00..0x0F again and checks that 0x00..0x03 are unchanged and 0x04..0x0F are zero) | `remote`, `i2c` |
 | `k2::pd::Listen` (`pd_listen.hpp`), `fusb302::listen_start/stop/status` | Lab listen attach: first a forced detach (Rd off, both CC lines open, held until VBUS < vSafe0V = 0.8 V from `sink_vbus()` or 1.5 s, the wait a `dropping` phase advanced from `poll()`; the scan and the idle wake stand still meanwhile; `no_detach` skips it), then Rd on (legacy attach), Auto-CRC off, CONTROL1 passive profile (receive SOP, SOP', SOP''), for 1..30 s (default 10), and nothing is ever transmitted: `g_tx_allowed` is forced false, `service()` counts each frame (`pdtrace::rx` already logged it, so the Black Box and `k2_stream timeline` show it) and skips `handle_frame` and `active_tick`. Purpose: a brick queries its genuine cable with SOP' Discover Identity and a vendor challenge that a normal sink never hears answered. VBUS is logged at Rd off, at Rd on (with which condition ended the wait) and at the end. The pure `Listen` class holds the phases (`state()`: 0 idle, 1 listening, 2 dropping; `settle()` ends the detach wait, the window counts from Rd on), the refusals (`ListenRefusal`: bad arg, busy, inline, Rd pinned at boot, spoof or Ra armed, already running) and the end reason (`ListenEnd`: done, stopped, lost the port); another owner calling `unit_detach/attach/hold` or `rd_for_run*` ends the window as Lost, and the spoof hook, Ra or an inline link appearing mid-window does the same. At the end Rd goes off and the K2 is in passive idle; the normal passive scan re-attaches. Remote: `Cmd::Lab` op 2 (`[2, 1, secs, port]` start, a fifth flags byte with bit 0 = no detach, `[2, 0]` stop, `[2, 2]` status, reply state 2 while Rd is dropped; `Remote::ports_busy()` is true while a window runs); `k2_remote.py lab listen-attach [--secs N] [--port top\|bottom] [--no-detach]` (the port is only a label: the top plug and bottom receptacle share the CC nets). Cold code | `fusb302`, `pdtrace`, `remote` |
 | `k2::net` (HID+Net mode, `K2_NET=1` only) | lwIP netif over CDC-NCM, DHCP server, `[NET]` counters | `usb` |
@@ -625,7 +654,7 @@ Pure logic (`pd`, `fmt`, `power_calc`, `net_frame`, `ui_calc`, `ui_layout`, `tex
 
 The FUSB302 is passive by default: on the meter screen the chip only listens, with Auto-CRC off and SOP, SOP' and SOP'' receive enabled, so a charger-to-device conversation is decoded without the K2 answering and without disturbing it. The register profiles live in `pd_phy`; `pd_passive` holds the policy for that mode and `pd_link` the attach, detach and inline detection (a device load inline with a source) that decides what the K2 may do. `link` / `link_guard` refuse any active operation while a live sink or an inline load makes it unsafe.
 
-**Passive mode means no CC transmit at all.** While passive, the driver never puts a frame on CC: no GoodCRC auto-reply (Auto-CRC stays off), no Reject/Accept/Soft_Reset answer, not even a Hard Reset — including the window before the inline/topology decision and every CC re-selection, where a link between two other devices is live. The only sends come from an active user feature (trigger, charger test, spoof, Read cable, Identify, probe, re-read, Get_Source_Cap, VCONN swap, self-powered sink mode). The choke point is the driver's `transmit()` / `send_sop_prime_frame()`, which refuse and log (`[FUSB302] TX refused (passive)`) whenever no active feature demands the wire: the flag is the same `pd::crc_demand` that drives Auto-CRC, recomputed in `active_tick()` (default false, cleared on detach/init).
+**Passive mode means no CC transmit at all.** While passive, the driver never puts a frame on CC. It sends no GoodCRC auto-reply (Auto-CRC stays off), no Reject/Accept/Soft_Reset answer and not even a Hard Reset. This holds in the window before the inline/topology decision and at every CC re-selection, where a link between two other devices is live. The only sends come from an active user feature (trigger, charger test, spoof, Read cable, Identify, probe, re-read, Get_Source_Cap, VCONN swap, self-powered sink mode). The choke point is the driver's `transmit()` / `send_sop_prime_frame()`. They refuse and log (`[FUSB302] TX refused (passive)`) whenever no active feature demands the wire. The flag is the same `pd::crc_demand` that drives Auto-CRC, recomputed in `active_tick()` (default false, cleared on detach/init).
 
 **Who may keep Rd (CC pull-down) presented.** Rd is demand-driven (`pd::rd_demand`, `pd::rd_lines`); Auto-CRC is a wider demand (`pd::crc_demand` = Rd demand plus the armed e-marker spoof, which needs the GoodCRC but must never present Rd). Each owner has a lifetime and none may outlive it:
 
@@ -644,7 +673,16 @@ The FUSB302 is passive by default: on the meter screen the chip only listens, wi
 
 `fusb302::cc_detach()` (`debug detach`) is the real CC-level detach: every owner above is dropped, the sink forgotten, and Rd stays off for `kRdHoldMs` (1.5 s, longer than the source's detach debounce) before the idle Rd returns.
 
-**When the unattached CC scan runs** (`detect_cc_orientation`, paced by `pd::ScanPace` in `k2/pd/pd_scanpace.hpp`, host test `tests/test_scan_pace.cpp`). Every `kScanPeriodMs` (500 ms) while no line is attached, and on the next poll, at least `kScanKickMinMs` (60 ms) after the last scan, after a kick: a no-Rp detach (`DetachReason::Cc`), VBUS rising through 3.5 V (`sink_vbus`), or the ADC Rd window naming a new line (`sink_cc`); only edges seen while unattached count. Every detach first restarts the period (no scan runs while attached), so a VBUS-low or dark detach, whose Rp is still there, waits a steady 500 ms before the same line is latched again (the old 25-poll tick gave 0..500 ms by chance). A kick only moves the scan earlier; the Rd hold and the idle wake's reading window still gate it, and it never changes what the scan picks. Why: a source sends its offers within a few hundred ms of seeing a sink's Rd; at the old fixed 2 Hz the K2 routed its receiver after Source_Caps / Request / Accept had passed, decoded PS_RDY first, had no caps and fell back to "USB DATA" (NOVOO -> K2 -> Legion side port, 2026-11-11). The Rd-window re-check of an attached line (`cc_window_recheck`, `pd::rd_window_override`) also moves a line that itself reads low (no Rp) to the other net when that net sits in the window, confirmed by the comparator; the scan's own first choice (`pd::rd_window_line`) still treats a low other net as ambiguous. Inline, the sink's second Rd grounds the unused net through the K2, so "one net in the window, the other at 0 mV" is the normal look of a latch on the wrong line.
+**When the unattached CC scan runs** (`detect_cc_orientation`, paced by `pd::ScanPace` in `k2/pd/pd_scanpace.hpp`, host test `tests/test_scan_pace.cpp`):
+
+- The scan runs every `kScanPeriodMs` (500 ms) while no line is attached.
+- A kick brings the scan to the next poll, at least `kScanKickMinMs` (60 ms) after the last scan. The kicks are a no-Rp detach (`DetachReason::Cc`), VBUS rising through 3.5 V (`sink_vbus`), and the ADC Rd window naming a new line (`sink_cc`). Only edges seen while unattached count.
+- Every detach first restarts the period (no scan runs while attached). A VBUS-low or dark detach, whose Rp is still there, therefore waits a steady 500 ms before the same line is latched again (the old 25-poll tick gave 0..500 ms by chance).
+- A kick only moves the scan earlier. The Rd hold and the idle wake's reading window still gate it, and the scan's pick stays the same.
+
+Reason: a source sends its offers within a few hundred ms of seeing a sink's Rd. At the old fixed 2 Hz the K2 routed its receiver after Source_Caps / Request / Accept had passed, decoded PS_RDY first, had no caps and fell back to "USB DATA" (NOVOO -> K2 -> Legion side port, 2026-11-11).
+
+The Rd-window re-check of an attached line (`cc_window_recheck`, `pd::rd_window_override`) also moves a line that itself reads low (no Rp) to the other net when that net sits in the window, confirmed by the comparator. The scan's own first choice (`pd::rd_window_line`) still treats a low other net as ambiguous. Inline, the sink's second Rd grounds the unused net through the K2, so "one net in the window, the other at 0 mV" is the normal look of a latch on the wrong line.
 
 Active operations exist for three things only:
 
@@ -670,7 +708,14 @@ The hazard: the K2 on a charger, and a cable from its PD-bus port back into its 
 | Clear: rail gone | aux < `kAuxGoneMv` 3.5 V (`rdintent::kHostAuxMv`, the HID port is empty) for `kClearMs` 1 s | unlocks |
 | Clear: host | an active host for 1 s with aux <= `kHostMaxMv` 5.5 V | unlocks; a host never clears a lock while aux is above what a host gives |
 
-Why this rule: in a loop the HID rail is fed from VBUS, so the two rise and fall together. A passive K2 presents no Rd, so the charger only switches VBUS on when the loop cable brings the HID port's Rd: the K2 then boots with both rails up, which the boot rule takes. Never suspected: a rail that was up before VBUS appeared (a PC plugged in first, a K2 running from a PC and then a charger attached, a charger that cuts VBUS while the rail stays, such as a USB-A port that switches off every ~6.5 s with no load) and VBUS up long before the rail (a charger first, then a PC or a 5 V brick on HID). That holds with the K2's USB link off (`usbcfg`, the default), where a PC never becomes an active host, so an HID-powered K2 runs charger tests unlocked. An earlier rule (both up with no host for 3 s) locked exactly that setup and was replaced (user decision 2026-11-11).
+Why this rule: in a loop the HID rail is fed from VBUS, so the two rise and fall together. A passive K2 presents no Rd, so the charger switches VBUS on only when the loop cable brings the HID port's Rd. The K2 then boots with both rails up, which the boot rule takes.
+
+Never suspected:
+
+- a rail that was up before VBUS appeared (a PC plugged in first, a K2 running from a PC and then a charger attached, a charger that cuts VBUS while the rail stays, such as a USB-A port that switches off every ~6.5 s with no load);
+- VBUS up long before the rail (a charger first, then a PC or a 5 V brick on HID).
+
+That holds with the K2's USB link off (`usbcfg`, the default), where a PC never becomes an active host, so an HID-powered K2 runs charger tests unlocked. An earlier rule (both up with no host for 3 s) locked exactly that setup and was replaced (user decision 2026-11-11).
 
 Both rails use hysteresis (up at 4 V, down below 3.5 V), so a sag into the band is no fall and its return is no rise. A reading that is unknown (negative) is skipped: it neither moves the order nor proves a clear. The certain rule's 5.8 V sits above the host clear band's 5.5 V. `events()` counts the lock events (None -> locked) since boot; `rise_gap_ms()` is the time between the two rises at the last both-up edge (-1 = no order known); `last_clear()` names what ended the last lock.
 
@@ -705,7 +750,10 @@ World replay: `tests/test_world_replay.cpp` runs the real guard in the reboot wo
 A charger-powered K2 with no USB has no log, and the K2LOG lines of the first seconds are gone before a host attaches, so the self-powered boot decision (which key, which Rd, whether the single Rd moved, whether the Ra went on for a cable identity: `ra=<0|1>:<verdict>` from `bootra::last()` and `fusb302::ra_active()`, rules in `include/k2/pd/boot_ra.hpp`) is kept as data and shown two ways. The collector `bootinfo::collect` (`src/core/bootinfo_hw.cpp`) reads only the drivers' own records (`fusb302::boot_record` / `boot_note_at`, `boottrace::move_record` / `sample_count`, `sysreset`, `adc`, `power`); the pure formatter `bootinfo::format` (`src/core/bootinfo.cpp`) turns the `Snapshot` into one ASCII line, at most 240 characters, that starts with the firmware identity (`K2B1 fw=<version> g=<git describe, -dirty when dirty> p=<remote proto>`, the strings PING answers) and carries the fields documented in `include/k2/core/bootinfo.hpp`. The name K2B1 is also the Black Box file header's magic (`.bbe`); the two never meet (one is a text prefix, the other a file header).
 
 - **Remote:** `BOOT_INFO` 0x35, `python3 tools/k2_remote.py bootinfo [--json]`. Request `part, off`; part 0 is the text in 48-byte chunks (the text is frozen at the first chunk so the chunks of one read agree), part 1 the first-seconds power samples (9 bytes each). The reply echoes part, off, total, count. The same ids are in `tools/web/k2proto.js`.
-- **LCD:** in a key-mode boot (`bootmode::self_powered`, which a marker's comeback is not: it has no key) `main` starts a `bootscreen::Controller`, but the screen appears only when the key that chose the mode stays down for `kShowAfterMs` (3 s) from the reset. A key released sooner (an ordinary PLUS or OK plug-in) ends the Controller silently and the normal UI is on the panel from the start: no QR, no 30 s takeover. The key picks the mode at reset either way, and until it is up its own button events (Long, Hold = the reboot gesture) are swallowed in `main`, the other keys work at once. The first frame is drawn by the main loop (never from the boot path, so the SWITCHES0 write and the move rule keep their timing). Once shown, while the key is held, one frame every 500 ms; after release the last frame stays 30 s, then `Ui::repaint` hands the panel back. A frame is the K2B1 text wrapped as a `qrshare` BootInfo frame (`K2:BI1:<base45>`, see `docs/features/QR_SHARE.md`) and drawn by `qrview` as a QR code (alphanumeric mode, level L, automatic mask, version <= 10, at least 3 px per module, a 4-module quiet zone, black on white, centred) with three lines under it: `fw <version> p<proto>` (the version string carries the hash; the raw git is in the K2B1 text), `up <s> s  frame <n>`, `<mode>  Rd <from>><to> at <ms> ms` or `Rd <pin>, no move`. The K2B1 text, the frame text, the QR workspace and one pixel line (about 2.3 KB) come from the scratch arena for one draw. While the screen is up the UI neither ticks nor takes buttons, so nothing paints over the code; a short BACK press closes it early, and a remote screenshot request closes it first (a capture repaints the UI's fields over the code). The web dashboard's screenshot does not know about the screen: it shows the UI underneath.
+- **LCD:** in a key-mode boot (`bootmode::self_powered`, which a marker's comeback is not: it has no key) `main` starts a `bootscreen::Controller`. The screen appears only when the key that chose the mode stays down for `kShowAfterMs` (3 s) from the reset. A key released sooner (an ordinary PLUS or OK plug-in) ends the Controller silently, and the normal UI is on the panel from the start: no QR, no 30 s takeover. The key picks the mode at reset either way. Until the key is up, `main` swallows its own button events (Long, Hold = the reboot gesture) and the other keys work at once.
+  - The main loop draws the first frame (never the boot path, so the SWITCHES0 write and the move rule keep their timing). Once shown, one frame is drawn every 500 ms while the key is held. After release the last frame stays 30 s, then `Ui::repaint` hands the panel back.
+  - A frame is the K2B1 text wrapped as a `qrshare` BootInfo frame (`K2:BI1:<base45>`, see `docs/features/QR_SHARE.md`) and drawn by `qrview` as a QR code (alphanumeric mode, level L, automatic mask, version <= 10, at least 3 px per module, a 4-module quiet zone, black on white, centred) with three lines under it: `fw <version> p<proto>` (the version string carries the hash; the raw git is in the K2B1 text), `up <s> s  frame <n>`, `<mode>  Rd <from>><to> at <ms> ms` or `Rd <pin>, no move`. The K2B1 text, the frame text, the QR workspace and one pixel line (about 2.3 KB) come from the scratch arena for one draw.
+  - While the screen is up, the UI neither ticks nor takes buttons, so nothing paints over the code. A short BACK press closes it early, and a remote screenshot request closes it first (a capture repaints the UI's fields over the code). The web dashboard's screenshot does not know about the screen and shows the UI underneath.
 - **Rate-limited log:** the `[PD] Source_Capabilities` K2LOG block of a source that repeats its caps every few hundred ms is logged once per 10 s per attach session (and at once on a change), with a count of the repeats held back (`pd::CapsLogGate`, `include/k2/pd/caps_log_gate.hpp`). The Black Box records every message regardless.
 
 Host tests: `tests/test_bootinfo.cpp` (format), `tests/test_bootscreen.cpp` (layout rule, timeline, lines, and the whole path text -> QR -> panel pixels -> an independent reader, `tests/qr_decode.hpp`, -> the same text), `tests/test_qr.cpp`, `tests/test_caps_log_gate.cpp`, `tests/test_remote_proto.cpp`. The screen as the host test renders it: `docs/img/ui/bootscreen.png`.
@@ -814,8 +862,8 @@ USB or log while consuming the spans; the result is logged only after writing fi
 the `Remote` instance rather than a separate namespace global.
 
 Persistent driver/IRQ state, protocol rings, USB/network pools and the screenshot strip still need
-static lifetime. Eliminating their storage or moving kilobyte arrays onto the stack would not be a
-safe RAM optimization. The temporary-buffer changes above remove 3616 bytes of `.bss` before the
+static lifetime. Removing their storage or moving kilobyte arrays onto the stack is an unsafe
+RAM optimization. The temporary-buffer changes above remove 3616 bytes of `.bss` before the
 sensor/reader additions; use the final ELF size for the integrated total.
 ARM `-Os -fstack-usage` checks put `gfx_text` at 568 bytes and rotated text at 160 bytes;
 band/footer functions peak at 632 bytes per function (plus callees), below the 1024-byte

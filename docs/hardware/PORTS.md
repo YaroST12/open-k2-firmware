@@ -1,10 +1,12 @@
 # K2 USB-C ports: per-port capability spec
 
+Updated 2026-12-13: prose pass.
+
 What each of the K2's USB-C connections (top plug, bottom receptacle, left PC port) can do electrically and in
 firmware. Written 2026-11-05.
 
 Sources: our firmware (`src/pd/emk_spoof.cpp`, `src/drivers/fusb302.cpp`, `include/k2/drivers/pins.hpp`), hardware runs
-2026-11-04/05 (`docs/features/CHARGER_QUIRKS.md`; top-port evidence is the local run recording `runs/emk-top/`, which is not in the repository).
+2026-11-04/05 (`docs/features/CHARGER_QUIRKS.md`).
 
 The per-combination ground truth (power, partners, cables, orientation, with a status per row) is
 [`CONNECTION_MATRIX.md`](../features/CONNECTION_MATRIX.md); where this page disagrees with it, the matrix wins.
@@ -17,48 +19,57 @@ no direct witness.
 Verdict: PC13 puts an Ra of about 1 kOhm on CC1 (cc1 about 322 mV with the charger waiting and the K2
 passive, as a real cable's Ra). With it high before Rd appears on CC2 alone, a source sees a sink plus a
 powered cable, sends SOP' Discover Identity, and the armed e-marker spoof answers on the Rd line
-[measured 2026-11-06, local run recording `runs/emk-ra/`].
-- Recipe (Ra mode: `fusb302::ra_set(true)`, then `rd_for_run(true)`): PC13 high, then Rd on CC2 only; the
-  e-marker scan is skipped (VCONN would fight the Ra); spoof armed; the VCONN switches never close. Ra
-  survives the units' detach/attach cycles until the run ends. `k2_remote pd-reread --ra on|off` is the
-  manual route. Refused with a sink inline, in a contract (the K2's own self-hold contract of a pinned Rd does not count; `fusb302::ra_refusal()` names the reason and `emkra::refuse_footer` words it), while busy, with a boot pin that reaches CC1 (OK key) or VCONN applied. A PLUS pin (Rd on CC2 alone) is the very Rd this mode presents, so a charger-powered run may spoof; the Ra guard cannot judge a PLUS boot (PLUS pulls CC2 down, the lines never both read Rp) and assumes a direct receptacle charger on the top plug. Caveat: a charger that reads the cable at its attach (`cable-look-at-attach`) never sees an Ra raised by a K2 that boots from its VBUS, so on a PLUS boot the spoof reaches only a charger that looks later, unless the charger test plans a re-attach (the Rd drops for 30 ms with the Ra kept, the K2 dies in the VBUS dark and the comeback boot answers the charger's fresh attach; `/rd.rec`, `k2/core/rd_comeback.hpp`). `k2_remote pd-reread --pin N` / `--relook` / `--rd-glitch MS` are the lab ops for measuring this.
-- Evidence: Baseus 140 W run with the spoof armed passes "EPR fixed: 28 V, all pass" (28.28 V measured,
-  `runs/emk-ra/c3/ct.txt`); the same trigger on the bottom/passive path negotiates 28 V 5 A
-  (`runs/emk-ra/b/run4.txt`).
-- UI, one identity list in the wizard's Cable step (step 3 of 5): rows Next, OFF, the four captured built-ins
-  below (their chip labels), then one row per saved clone in the e-marker library. The built-ins are always
-  there, even with an empty library. The chosen row wears the "USE" pill; OK on a row only selects it, nothing is
-  armed. OFF is the old behaviour (no Ra, no spoof). START (Review) is two OKs: the first opens the confirm window
-  and touches nothing; the second runs the Ra guard (a refusal opens the Refuse stage, nothing armed yet), arms the
-  chosen identity, turns Ra mode on until the run ends and presents Rd with the wait for the charger as the last
-  stage; the run then starts by itself. The last choice is the default (remembered across power cycles in `/cable.cfg`). Review shows it as the "Spoof"
-  row and the card header shows "SPOOF: <name>". There is no dialog at START any more.
-  Remote: `k2_remote charger-cable [off|builtin|builtin:<id|name>|saved:N]` (CMD 0x0D, kind Builtin carries
-  the built-in id in seq) and `ct_start.py --cable` (default off).
-- Ra guard (`include/k2/pd/ra_guard.hpp`, host-tested in `tests/test_ra_guard.cpp`; built, not yet on hardware): the
-  Ra spoof is only meaningful with a receptacle charger plugged DIRECTLY into the top plug (the charger then sees
-  Ra + Rd = sink on a powered cable). Through a cable the single CC wire carries one Rp: on CC1 the charger sees an
-  Ra alone ("cable, no sink") and never turns VBUS on, on CC2 it cannot see our Ra and the e-marked cable answers
-  SOP' itself. Field report 2026-11-06: hub PD output, USB 3.2 C-to-C cable on the bottom port, a saved clone chosen
-  -> nothing came up, the K2 froze about 2 s in START and dropped back. The dialog therefore reads the topology
-  BEFORE any Ra goes on (K2 passive, source waiting unattached) and classifies: Rp on both CC lines = direct
-  receptacle (allowed), Rp on one line = cable (refused), none = no source (refused), no reading / not passive /
-  VBUS up = unknown (never blocks). Thresholds [measured 2026-11-06]: Rp present at >= 2400 mV (waiting charger
-  Rp 3.2 to 3.3 V on both lines; idle CC2 net 1.7 V, Ra 0.3 V, idle CC1 0 V), "already attached" at VBUS >= 1000 mV,
-  sampled every 100 ms into a peak window of 8 samples (~0.8 s) so a PLUS press that sags a line never turns a
-  direct charger into a "cable". Refusal: a full-width message ("Spoof needs the charger plugged in the K2 directly
-  (top plug). Through a cable the cable itself answers.") with "Run with OFF" and "Cancel"; BACK is Cancel and
-  leaves the refusal on Review. The guard now speaks on the SECOND OK (the first only opens the confirm window), still
-  before anything is armed. OFF is never refused. `ct_start.py --cable ...` prints the same text and exits 6
-  after cancelling the refusal.
+[measured 2026-11-06].
+- Recipe (Ra mode: `fusb302::ra_set(true)`, then `rd_for_run(true)`): PC13 high, then Rd on CC2 only. The e-marker scan is
+  skipped (VCONN would fight the Ra), the spoof is armed, and the VCONN switches never close. Ra survives the units'
+  detach/attach cycles until the run ends. `k2_remote pd-reread --ra on|off` is the manual route.
+  - The mode refuses with a sink inline, in a contract, while busy, with a boot pin that reaches CC1 (OK key), or with
+    VCONN applied. The K2's own self-hold contract of a pinned Rd does not count as a contract.
+    `fusb302::ra_refusal()` names the reason and `emkra::refuse_footer` words it.
+  - A PLUS pin (Rd on CC2 alone) is the very Rd this mode presents, so a charger-powered run may spoof. The Ra guard
+    cannot judge a PLUS boot: PLUS pulls CC2 down, so the lines never both read Rp. It assumes a direct receptacle
+    charger on the top plug.
+  - Caveat: a charger that reads the cable at its attach (`cable-look-at-attach`) never sees an Ra raised by a K2 that
+    boots from its VBUS. On a PLUS boot the spoof therefore reaches only a charger that looks later, unless the charger
+    test plans a re-attach. In a re-attach the Rd drops for 30 ms with the Ra kept, the K2 dies in the VBUS dark, and
+    the comeback boot answers the charger's fresh attach (`/rd.rec`, `k2/core/rd_comeback.hpp`). The lab ops for
+    measuring this are `k2_remote pd-reread --pin N`, `--relook` and `--rd-glitch MS`.
+- Evidence: Baseus 140 W run with the spoof armed passes "EPR fixed: 28 V, all pass" (28.28 V measured); the same trigger on the bottom/passive path negotiates 28 V 5 A.
+- UI: one identity list in the wizard's Cable step (step 3 of 5). Its rows are Next, OFF, the four captured built-ins
+  below (with their chip labels), then one row per saved clone in the e-marker library. The built-ins show even with an
+  empty library. The chosen row wears the "USE" pill. OK on a row only selects it and arms nothing. OFF means no Ra and
+  no spoof.
+  - START (Review) takes two OKs. The first opens the confirm window and changes nothing. The second runs the Ra guard
+    (a refusal opens the Refuse stage with nothing armed), arms the chosen identity, turns Ra mode on until the run ends
+    and presents Rd. The wait for the charger is the last stage, and the run then starts by itself.
+  - The last choice is the default and persists across power cycles in `/cable.cfg`. Review shows it as the "Spoof" row
+    and the card header shows "SPOOF: <name>".
+  - Remote: `k2_remote charger-cable [off|builtin|builtin:<id|name>|saved:N]` (CMD 0x0D; kind Builtin carries the
+    built-in id in seq) and `ct_start.py --cable` (default off).
+- Ra guard (`include/k2/pd/ra_guard.hpp`, host-tested in `tests/test_ra_guard.cpp`; built, not yet on hardware): the Ra
+  spoof works only with a receptacle charger plugged DIRECTLY into the top plug (the charger then sees Ra + Rd = sink
+  on a powered cable). Through a cable the single CC wire carries one Rp. On CC1 the charger sees an Ra alone ("cable,
+  no sink") and never turns VBUS on. On CC2 it cannot see our Ra, and the e-marked cable answers SOP' itself.
+  - Field report 2026-11-06: hub PD output, USB 3.2 C-to-C cable on the bottom port, a saved clone chosen. Nothing came
+    up, and the K2 froze about 2 s in START and dropped back.
+  - The guard therefore reads the topology BEFORE any Ra goes on (K2 passive, source waiting unattached) and
+    classifies: Rp on both CC lines = direct receptacle (allowed); Rp on one line = cable (refused); none = no source
+    (refused); no reading, not passive or VBUS up = unknown (allowed).
+  - Thresholds [measured 2026-11-06]: Rp present at >= 2400 mV (a waiting charger shows Rp 3.2 to 3.3 V on both lines;
+    idle CC2 net 1.7 V, Ra 0.3 V, idle CC1 0 V). "Already attached" means VBUS >= 1000 mV. The guard samples every
+    100 ms into a peak window of 8 samples (~0.8 s), so a PLUS press that sags a line cannot turn a direct charger
+    into a "cable".
+  - Refusal: a full-width message ("Spoof needs the charger plugged in the K2 directly (top plug). Through a cable the
+    cable itself answers.") with "Run with OFF" and "Cancel". BACK is Cancel and leaves the refusal on Review. The
+    guard speaks on the SECOND OK (the first only opens the confirm window), still before anything is armed. OFF is
+    always allowed. `ct_start.py --cable ...` prints the same text and exits 6 after cancelling the refusal.
 - START wait (non-blocking): the second START OK with Rd needed (an identity, or a sink-less charger alone) used to
-  block the main loop up to ~21 s (VBUS 5 to 10 s, caps 2 s, one Rd re-present). It is now the "Waiting for
-  charger" stage, driven by `poll()`: `fusb302::service()` and the UI tick keep running, the screen shows
-  "Rd on Ns" and the VBUS reading, and OK or BACK cancels the START with the Rd released (remote stage name
-  `waiting`, index 13). A press in that stage cancels, so remote callers poll the stage and press OK only
-  at `review` (`ct_start.py` does, twice). Waiting is the LAST stage before the tests: when it ends the final
-  preflight runs on the fresh reading and the run starts by itself, with no third press; a refusal there lands on
-  Review with the reason on the footer and a passive K2.
+  block the main loop up to ~21 s (VBUS 5 to 10 s, caps 2 s, one Rd re-present). It is now the "Waiting for charger"
+  stage, driven by `poll()`. `fusb302::service()` and the UI tick keep running, and the screen shows "Rd on Ns" and the
+  VBUS reading. OK or BACK cancels the START and releases the Rd (remote stage name `waiting`, index 13). Because a
+  press in that stage cancels, remote callers poll the stage and press OK only at `review` (`ct_start.py` does, twice).
+  Waiting is the LAST stage before the tests. When it ends, the final preflight runs on the fresh reading and the run
+  starts by itself with no third press. A refusal there lands on Review with the reason on the footer and a passive K2.
 - Built-in cable identities (`k2::emrec::builtin_info`, `emarker spoof builtin:<id|name>`, spoof sub-command
   `[5, 3, id]`). All answer SOP' Discover Identity as PD spec rev 2 passive cables. Provenance: ids 1 and 4
   are captured from the user's cables 2026-11-06, id 2 from a Xiaomi-VID 0x2717 cable 2026-11-11 (every VDO word is
@@ -72,29 +83,28 @@ powered cable, sends SOP' Discover Identity, and the armed e-marker spoof answer
   | 3 | (retired alias of 4) | `oneplus-mag` | as id 4 | no |
   | 4 | OnePlus 100W | `oneplus` | 30 V 5 A | yes |
 
-  Id 3 was a second capture of the OnePlus cable ("OnePlus 100W (mag)"); it duplicated id 4 (same VID, same
-  ratings) and is retired. The id stays reserved so stored data keeps working: a remote `[5, 3, 3]`, a CHARGER_CABLE
-  seq 3, an old `/cable.cfg` record or a journal-resumed run with 3 all read as id 4 (OnePlus 100W), and every reply,
-  stored record and report card kind then carries 4. Ids are never renumbered.
+  Id 3 was a second capture of the OnePlus cable ("OnePlus 100W (mag)"). It duplicated id 4 (same VID, same ratings)
+  and is retired. The id stays reserved so stored data keeps working: a remote `[5, 3, 3]`, a CHARGER_CABLE seq 3, an
+  old `/cable.cfg` record or a journal-resumed run with 3 all read as id 4 (OnePlus 100W), and every reply, stored
+  record and report card kind then carries 4. Ids are never renumbered.
 
   Ids 5, 6 and 7 were sniffed identities on test builds (5 the Xiaomi-VID cable whose words id 2 now carries, 6 a
-  Xiaomi-VID EPR variant, 7 a Kowsi clone); removed 2026-11-17, they read as id 1 wherever they arrive. Until
+  Xiaomi-VID EPR variant, 7 a Kowsi clone). Removed 2026-11-17, they read as id 1 wherever they arrive. Until
   2026-11-17 id 2 was "CUKTECH 6A", the CUKTECH bundled cable 0x2B01:0x4051 (50 V 5 A, EPR); those words are gone.
-  While id 2 is armed the K2 also answers the source's SOP' 0x27170104 cable-auth challenge (reply 0x27170204 + a
+  While id 2 is armed, the K2 also answers the source's SOP' 0x27170104 cable-auth challenge (reply 0x27170204 + a
   4-word digest; the shape is inferred, not hardware-proven). `k2_remote mi-cable-auth` overrides the shape or turns
-  the answer off until the next set or a reboot; no other identity answers the challenge.
+  the answer off until the next set or a reboot. No other identity answers the challenge.
 
-  The OnePlus USB-C to USB-A SUPERVOOC cable has no e-marker (no answer to Discover Identity in either
-  orientation), so identifying an A-to-C SUPERVOOC cable is out of scope; id 4 is the e-marked
-  USB-C to USB-C OnePlus cable only. The report card's cable kind records the built-in id (0 = saved clone).
-- The investigation below (parked 2026-11-05) is kept for its evidence; routes 0 to 3 are superseded.
+  The OnePlus USB-C to USB-A SUPERVOOC cable has no e-marker (it gives no answer to Discover Identity in either
+  orientation). Identifying an A-to-C SUPERVOOC cable is therefore out of scope, and id 4 is the e-marked USB-C to
+  USB-C OnePlus cable only. The report card's cable kind records the built-in id (0 = saved clone).
+- The investigation below (parked 2026-11-05) is kept for its evidence. Routes 0 to 3 are superseded.
 
-Earlier verdict (2026-11-05, parked): with the chargers on hand (Baseus 140 W, CUKTECH 10/120 W) no
-software route made a charger query the top captive plug's "cable" (SOP'), so the spoof had nothing to answer.
-- Both chargers run cable discovery only after seeing Ra at attach. Baseus: EPR bit set,
-  Enter_Failed data 2 (not VCONN source), VCONN_Swap Not_Supported. CUKTECH: no SOP' on a fresh
-  attach, VCONN_Swap Accept then VBUS drop.
-- No existing K2 configuration presented Ra; an MCU-driven pull-down is unsafe (C3 below).
+Earlier verdict (2026-11-05, parked): with the chargers on hand (Baseus 140 W, CUKTECH 10/120 W), no software route
+made a charger query the top captive plug's "cable" (SOP'), so the spoof had nothing to answer.
+- Both chargers run cable discovery only after seeing Ra at attach. Baseus: EPR bit set, Enter_Failed data 2 (not
+  VCONN source), VCONN_Swap Not_Supported. CUKTECH: no SOP' on a fresh attach, VCONN_Swap Accept then VBUS drop.
+- No existing K2 configuration presented Ra, and an MCU-driven pull-down is unsafe (C3 below).
 
 Routes considered at the time:
 0. **Ra-only adapter (best route, needs a cheap part, no K2 change)** [inferred]. Use a male-to-female USB-C
@@ -110,7 +120,7 @@ Routes considered at the time:
 1. Bottom port, CUKTECH + a cable known to have no e-marker, spoof armed. This settles the unlogged
    2026-11-04 "CUKTECH sent SOP', spoof answered" report and proves the spoof end to end.
 2. TRIED 2026-11-05, no route: the keys cannot present Ra. Baseus on the top plug, K2 passive, polled
-   with raw ADC and VBUS (`runs/epr/buttons/hold2.tsv`) [measured]: at rest cc1 = cc2 = about 3.2 V (the
+   with raw ADC and VBUS [measured]: at rest cc1 = cc2 = about 3.2 V (the
    3 A Rp). PLUS held about 5 s: CC2 steady 1.72 V, CC1 unchanged at 3.2 V, about 5.2 kOhm against the
    3 A Rp (330 uA), i.e. an Rd. The Baseus took it as a sink and raised VBUS to 5.12 V with no load, and
    fell back on release. OK held: no change on either net (minimum 3199 / 3200 mV). The earlier
@@ -122,9 +132,9 @@ Routes considered at the time:
 
 ## Connector gender
 
-- **Top port: captive male USB-C plug** on the K2's own lead — the charger plugs into it directly, no
+- **Top port: captive male USB-C plug** on the K2's own lead, the charger plugs into it directly, no
   intermediate cable. The "cable e-marker" the charger sees is whatever chip is in that captive plug.
-- **Bottom port: female USB-C receptacle** — takes any cable; the charger sees that cable's e-marker.
+- **Bottom port: female USB-C receptacle**, takes any cable; the charger sees that cable's e-marker.
 
 The spoof rule below therefore applies with the captive top plug as the "cable" on the top port.
 
@@ -140,7 +150,7 @@ Both USB-C ports are **electrically identical** from firmware's point of view:
   about 3.2 V each (Baseus 3208 mV, CUKTECH saturated at the 3.3 V ADC limit) [measured].
 - **The FUSB302B's VBUSOK comparator does not see the bottom receptacle's VBUS** [measured 2026-11-11, NOVOO RG100 on
   the bottom receptacle, K2 sink contracts at 5.10 V and 19.96 V]: STATUS0 stayed 0x23 / 0x33 (COMP, BC_LVL) and the trace
-  logged no VBUSOK change, while the power monitor read the full voltage (`runs/2026-11-11-novoo-alone/b6-vbusok/`).
+  logged no VBUSOK change, while the power monitor read the full voltage.
   The chip's VBUS pin is not wired to this port's VBUS (top plug not checked). The power monitor is the only VBUS source
   of truth; VBUSOK stays an extra "VBUS present" sign in the CC and Ra probes (`cc_probe.hpp` `vbus_abort`), where a
   0 only removes one refusal reason, never adds one.
@@ -177,11 +187,10 @@ applied VCONN there [inferred from the Type-C rules; consistent with every obser
 | Real e-marked cable on the bottom port | The charger queries the cable chip; whether the K2 also hears it on the shared CC wire is **not tested** with the fixed receiver | Unknown |
 | Bottom port + cable, PLUS/OK-held boot (2026-11-04 note) | Reported yes (CUKTECH), log not retained, cable type not recorded, not reproduced | Reported yes |
 
-So the earlier table row "Dumb ... Yes, on re-attach (observed CUKTECH)" is **not established**: the one
-report rests on a note whose evidence was not kept (`bc4d78a`, "PLUS/OK boot both engage a CC resistor"),
-and on the top port the same charger was silent in today's runs. The two can both be true if the PLUS/OK
-key coupling (below) produces an Ra-like level at attach, or if the cable used then was e-marked; neither
-is shown.
+So the earlier table row "Dumb ... Yes, on re-attach (observed CUKTECH)" is **not established**. The one report rests
+on a note whose evidence was not kept (`bc4d78a`, "PLUS/OK boot both engage a CC resistor"), and on the top port the same
+charger was silent in the 2026-11-05 runs. Both can be true if the PLUS/OK key coupling (below) produces an Ra-like
+level at attach, or if the cable used then was e-marked. Neither is shown.
 
 ### Top-port results, 2026-11-05 (post-fix receiver) [measured]
 
@@ -196,19 +205,18 @@ is shown.
   dropped (BC_LVL 1) and VBUS fell to 0 within ~320 ms with no Hard Reset message; a later re-attach
   recovered. See "C3" for what this implies.
 
-### Baseus 140 W on the top captive plug, earlier entry (2026-11-05, build e1692fa) — corrected
+### Baseus 140 W on the top captive plug, earlier entry (2026-11-05, build e1692fa), corrected
 
-Spoof armed (saved cable 1 USB4G3-240W, then builtin `generic-epr`), then each provocation tried:
-plug-in, Hard Reset (`pd reset`), Get_Caps reread (`pd-reread`), `debug detach`/`attach`,
-`debug cc-matrix` CC pulses (both orientations, 0.3-1.5 s low), and a full QC2+QC3 run. Result every time:
-spoof requests=0, replies=0. **That run was blind** (ENSOP1 off under Auto-CRC), so it does not show the
-charger stayed silent; the post-fix runs above do. Its caps list of 6 PDOs (5/9/12/15/20 V 3 A + PPS
-3.3-11 V 3 A) means **no EPR PDOs in the SPR capability list** — the old wording "no EPR" was wrong: the
-charger sets the EPR bit in PDO1 and offers EPR (28 V 5 A, PDO8) over a path where it is satisfied about the
-cable (`docs/features/CHARGER_QUIRKS.md`, Baseus 140W). 28 V is reached when the charger accepts the cable
-check; with the captive plug it answers Enter_Failed data 2. QC2/QC3 over D+/D- pass at 5/9/12 V and do
-not change the PD caps. Report card 28 (v5) records the cable block as not observed, default limit
-20000 mV / 3000 mA.
+Spoof armed (saved cable 1 USB4G3-240W, then builtin `generic-epr`), then each provocation tried: plug-in, Hard Reset
+(`pd reset`), Get_Caps reread (`pd-reread`), `debug detach`/`attach`, `debug cc-matrix` CC pulses (both orientations,
+0.3-1.5 s low), and a full QC2+QC3 run. Result every time: spoof requests=0, replies=0. **That run was blind** (ENSOP1
+off under Auto-CRC), so it does not show that the charger stayed silent. The post-fix runs above do.
+- Its caps list of 6 PDOs (5/9/12/15/20 V 3 A + PPS 3.3-11 V 3 A) holds no EPR PDOs in the SPR capability list. The
+  old wording "no EPR" was wrong: the charger sets the EPR bit in PDO1 and offers EPR (28 V 5 A, PDO8) over a path where
+  the cable satisfies it (`docs/features/CHARGER_QUIRKS.md`, Baseus 140W).
+- 28 V is reached when the charger accepts the cable check. With the captive plug it answers Enter_Failed data 2.
+- QC2/QC3 over D+/D- pass at 5/9/12 V and leave the PD caps unchanged. Report card 28 (v5) records the cable block as not
+  observed, default limit 20000 mV / 3000 mA.
 
 ## C3: Ra on the plug's second CC pin — safety and feasibility study (2026-11-05)
 
@@ -404,7 +412,7 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
 
 ## Known port-specific quirk
 
-- The **PLUS button (PA13) is galvanically coupled to the CC2 net** — presses pull CC2 toward 0 V
+- The **PLUS button (PA13) is galvanically coupled to the CC2 net**, presses pull CC2 toward 0 V
   (hard low unplugged, ~480-660 mV sag with a charger attached). Runtime firmware has no PLUS-to-CC
   logic; CC2 readings glitch on every PLUS press (details + measurements: `docs/features/CHARGER_QUIRKS.md`,
   "PLUS key is coupled to CC2"). CC1 is unaffected.
@@ -412,10 +420,13 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
 ## Hardware findings: PB13, PB15, PC14/PC15, VCONN, and Baseus 140W CC detach (2026-12-06/07)
 
 - **`PB13` must stay low (`OutPp50`)**: driving `PB13` high at boot biases `D+`, `D-`, `CC1`, and `CC2` up to ~1.71–1.99 V (`dp`/`dm`/`cc1`/`cc2`), triggering false `active_cc=1`, false `wake-sniff`, and probe refusals (`emarker probe`, `cc-probe`, pull-down probe) with no e-marker read benefit.
-- **`PB15` high + `PC14`/`PC15` `Mode::Analog` standalone VCONN boost**: during standalone (`!attached`) VCONN e-marker scans, driving `PB15` high (`OutPp50`) and floating `PC14`/`PC15` (`Mode::Analog`) prevents the 3.3 V push-pull drivers from clamping the CC switch gates, raising measured VCONN by `+405 mV` (`VCONN_CC2` `2.64 V -> 3.04 V` (`cc2_raw=3775`), `VCONN_CC1` `2.87 V -> 3.28 V` (`cc1_raw=4067`)). Driving `PC14`/`PC15` push-pull low disconnects the FUSB302 from CC and causes `SOP' RETRYFAIL`.
-- **The `PB15` boost on an attached read does nothing** (2026-12-07, build `92f711a9` with the boost forced on for `plan.attached`, Baseus 140W + `CONVPOWER` 240W cable, K2 on HID, `pd attach 5000`): `sw0=0x1A` (VCONN on CC1, Rd on CC2) still got `SOP' RETRYFAIL` on all 3 variants, the same as without it; the CC cycle then read the cable as before. Evidence `runs/emk-boost/`. The boost stays standalone only.
-- **`systick::delay_ms()` cause**: `delay_us()` (0x08054584, wait-state flash) is a 60-iterations-per-us nop loop, and `delay_ms()` runs `usb::service()` and two hooks after every 1000 us. The earlier measurement was `delay_ms(1)` ~2.7 ms (2026-11-13, `fusb302.cpp` inline TX wait). Not a regression: `delay_us` was never in the zero-wait block.
-- **Standalone `Ra`-on-`CC2` `SOP' RETRYFAIL` checks**: on `CONVPOWER` (`315C:0000`) 240W, `ra-probe` (`0x44`/`0x88`) measured `cc1_st0=0x23 cc2_st0=0x01` (`Ra` on `CC2`) with the cable plugged in vs `0x23/0x23` unplugged (confirming `Ra` is the cable, not a board load). Ruled out on hardware: `SWITCHES0=0x65` (`PU_EN1|PDWN1`, `180 uA`), `PC14`/`PC15` push-pull low, `PB13` high, and `POWER=0x07` / `CONTROL3=0x06` / `CONTROL1=0x03` / `RESET=0x03` — all still returned `SOP' RETRYFAIL` standalone (requires scope/logic-analyzer capture on `CC1`/`CC2`).
+- **`PB15` high + `PC14`/`PC15` `Mode::Analog` standalone VCONN boost**: during standalone (`!attached`) VCONN e-marker scans, the firmware
+  drives `PB15` high (`OutPp50`) and floats `PC14`/`PC15` (`Mode::Analog`). The 3.3 V push-pull drivers then stop clamping the CC switch
+  gates, and the measured VCONN rises by `+405 mV` (`VCONN_CC2` `2.64 V -> 3.04 V` (`cc2_raw=3775`), `VCONN_CC1` `2.87 V -> 3.28 V`
+  (`cc1_raw=4067`)). Driving `PC14`/`PC15` push-pull low disconnects the FUSB302 from CC and causes `SOP' RETRYFAIL`.
+- **The `PB15` boost has no effect on an attached read** (2026-12-07, build `92f711a9` with the boost forced on for `plan.attached`, Baseus 140W + `CONVPOWER` 240W cable, K2 on HID, `pd attach 5000`): `sw0=0x1A` (VCONN on CC1, Rd on CC2) still got `SOP' RETRYFAIL` on all 3 variants, the same as without it. The CC cycle then read the cable as before. The boost stays standalone only.
+- **`systick::delay_ms()` cause**: `delay_us()` (0x08054584, wait-state flash) is a 60-iterations-per-us nop loop, and `delay_ms()` runs `usb::service()` and two hooks after every 1000 us. The earlier measurement was `delay_ms(1)` ~2.7 ms (2026-11-13, `fusb302.cpp` inline TX wait). This is no regression, because `delay_us` was never in the zero-wait block.
+- **Standalone `Ra`-on-`CC2` `SOP' RETRYFAIL` checks**: on `CONVPOWER` (`315C:0000`) 240W, `ra-probe` (`0x44`/`0x88`) measured `cc1_st0=0x23 cc2_st0=0x01` (`Ra` on `CC2`) with the cable plugged in and `0x23/0x23` unplugged, which confirms `Ra` is the cable and no board load. On hardware, `SWITCHES0=0x65` (`PU_EN1|PDWN1`, `180 uA`), `PC14`/`PC15` push-pull low, `PB13` high, and `POWER=0x07` / `CONTROL3=0x06` / `CONTROL1=0x03` / `RESET=0x03` all still returned `SOP' RETRYFAIL` standalone. A scope or logic-analyzer capture on `CC1`/`CC2` is required to go further.
 - **`systick::delay_ms()` vs `systick::millis()` timing**: blocking `systick::delay_ms()` runs ~5.25x longer than nominal (`delay_ms(300)` held CC open for ~1.58 s real time). `fusb302::cc_open()` now times the open window with `systick::millis()` on target builds.
 - **Baseus 140W (`Rp = 3.0 A`, `vOPEN = 2.60 V`) detach thresholds (`131cff7b`)**:
   - `rd_glitch` (`SWITCHES0 = 0`, `PC14`/`PC15` closed) at `30 ms`, `60 ms`, and `150 ms`: VBUS remained `4996..5003 mV` (`0 ms` below 4 V), no detach.
@@ -423,4 +434,4 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
   - `cc_open(300)` (`PC14`/`PC15` open for 300 real ms): cleanly dropped VBUS `5000 -> 0 mV` (`63590 -> 63909 ms`), re-attached (`64213 ms`), and decoded `SOP'` (`64336 ms`: `CONVPOWER` `315C:0000` `50 V 5 A 240 W`).
 - **Self-powered comeback & `+`-key port-side `Rd` constraint**:
   - The `+` button connects a 5.1 kΩ `Rd` pull-down directly on the USB-C port side of `PC14`/`PC15`, so opening `PC14`/`PC15` cannot detach a charger while `+` is held down.
-  - Because the K2 has no unpowered hardware `Rd` once Baseus 140W drops VBUS to `0 V` and enters `Unattached.SRC`, the K2 stays off until `+` is pressed; cold `Mode::Plus` boots consume any saved `IntentKind::EmarkerRead` marker, arm `attach_sniff`, and land on **Connection → Cable** with the decoded cable (`131cff7b`).
+  - The K2 has no unpowered hardware `Rd`. Once Baseus 140W drops VBUS to `0 V` and enters `Unattached.SRC`, the K2 stays off until `+` is pressed. Cold `Mode::Plus` boots consume any saved `IntentKind::EmarkerRead` marker, arm `attach_sniff`, and land on **Connection → Cable** with the decoded cable (`131cff7b`).

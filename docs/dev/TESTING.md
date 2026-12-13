@@ -1,5 +1,7 @@
 # Testing
 
+Updated 2026-12-13: prose pass.
+
 `make gate` runs everything: the firmware build with `-Werror`, the layout invariants, the map and command-id checks,
 the host tests (`make test`: C++ under `tests/test_*.cpp`, Python `tests/test_*.py`, node `tests/*.mjs`) and the
 size check against `tools/size_baseline.txt`. Rules for writing host tests are in
@@ -31,13 +33,13 @@ It has two modes:
 | Scenarios | a bench recording turned into the world the K2 sat in (VBUS, Rp levels, ADC, every PD frame) with per-episode expectations | `tools/trace2scenario.py` → `tests/scenarios/*.scn` |
 | Driver | one forked process per run (scenario × episode × page × loop phase); the reboot cases fork one process per firmware life | `tests/test_world_replay.cpp` |
 
-Build: the world objects are compiled with `-DK2_HOST_PINS -DK2_WORLD_STUBS` and come first on the link line;
-`tests/ui_stubs.cpp` leaves out its clock, FUSB302, power, ADC and Rd-comeback stand-ins under `K2_WORLD_STUBS`.
-What a power loss keeps is modelled as the hardware keeps it: the flash volume and the backup registers (session record
-and pin mark, up to a hold time per scenario; the host world supplies `session::init` / `backup_alive` over the same
-record) survive a dark; SRAM does not (the `.noinit` probe reads back as garbage; hardware: 0 of 32 words after a 0.5 s power cut, 2026-12-12). The Rd marker's voucher
-(`session::backup_alive`) is thus decided by the firmware itself, see "Reboot world" below.
-The world must stay a model of hardware: any firmware logic the test needs is called, never copied. When a test needs a
+Build: the world objects are compiled with `-DK2_HOST_PINS -DK2_WORLD_STUBS` and come first on the link line. Under
+`K2_WORLD_STUBS`, `tests/ui_stubs.cpp` leaves out its clock, FUSB302, power, ADC and Rd-comeback stand-ins.
+A power loss keeps what the hardware keeps. The flash volume and the backup registers (session record and pin mark, up to
+a hold time per scenario; the host world supplies `session::init` / `backup_alive` over the same record) survive a dark.
+SRAM does not: the `.noinit` probe reads back as garbage (hardware figure: see the model parameters below). The firmware
+itself therefore decides the Rd marker's voucher (`session::backup_alive`), see "Reboot world" below.
+The world stays a model of hardware. Call any firmware logic the test needs and never copy it. When a test needs a
 firmware sequence that only exists inline in `main.cpp`, move it behind a function both call (as `main_loop` and
 `boot_pd` were).
 
@@ -71,7 +73,7 @@ Record the bench session with `tools/k2_stream.py`. That gives a directory with 
 `meta.json`. Then:
 
 ```
-python3 tools/trace2scenario.py runs/<date>/<recording> -o tests/scenarios/<name>.scn [--template runs/<date>/<other>]
+python3 tools/trace2scenario.py runs/<name> -o tests/scenarios/<name>.scn [--template runs/<other>]
 ```
 
 The scenario is the world, not what the K2 did:
@@ -113,8 +115,7 @@ the last round, checked inside DMA waits and after every stream call (`lcd::Serv
 
 **Calibration.**
 
-- The CPU share per pixel was fitted to the Home repaint at the VBUS rise of the 421.4 s attach in
-  `runs/2026-11-11-late-attach/cycles`.
+- The CPU share per pixel was fitted to the Home repaint at the VBUS rise of the 421.4 s attach (recorded 2026-11-11).
 - The model gives 151.1 ms.
 - The recording bounds that repaint to between about 132 ms and 152.5 ms. The bounds come from the frames the K2 did
   and did not hear around it.
@@ -163,9 +164,9 @@ A recording alone cannot replay a sink, because the K2's own messages change wha
   - the FUSB302 registers, while its supply held (power-on defaults after);
   - the world itself (clock, charger, VBUS, the log, tagged with the life number).
 - **What does not survive.** SRAM. `.noinit` holds the 128 B diagnostic probe (`rdcomeback::kProbeWords`), the battery
-  checkpoint and the Black Box; SRAM is lost over a power cut of 0.5 s (2026-12-12, sr=0 of 32 with .noinit above the bootloader's zeroed range); the 2026-11-11 figure came from a probe inside that range. Each life after a dark gets a fixed garbage
+  checkpoint and the Black Box. Each life after a dark gets a fixed garbage
   pattern in `.noinit`, so `boot_look().sram_words` reads 0. `PowerModel::sram_kept = true` copies the bytes across
-  instead (a switch for what-if runs; no case sets it).
+  instead (a switch for what-if runs; no case sets it). The hardware figure is in the parameter table below.
 - **The voucher.** The Rd marker (`/rd.rec`) is only a comeback's when `session::backup_alive()` is true: a valid
   session record in the backup registers, which every boot rewrites. So a short dark (the Hard Reset's) keeps the
   record and the marker is believed; a long one (an unplug and a wait) loses it and the marker is judged stale.
@@ -184,14 +185,14 @@ Model parameters. All are inferred; the hardware row says where a number comes f
 | reset to `boot()` | 1 ms | |
 | ADC first readings | 15 ms after the life's first `adc::init` | the first DMA ring |
 | Backup registers across a dark | kept up to `bpr_hold_ms` = 5000 ms (the dark is counted from the brown-out to the next reset), zeros beyond; `hr-session` variants set 0 to lose them | hardware: kept over a 1 s dark, lost after a minutes-long unplug; the actual limit is unmeasured |
-| SRAM (`.noinit`) across a dark | lost (`sram_kept` switch, off) | hardware: 0 of 32 probe words after a 0.5 s power cut (`runs/2026-12-12-io/dark`, `.noinit` above the bootloader's zeroed range); the 2026-11-11 figure came from a probe inside that range |
+| SRAM (`.noinit`) across a dark | lost (`sram_kept` switch, off) | hardware: 0 of 32 probe words after a 0.5 s power cut (2026-12-12, `.noinit` above the bootloader's zeroed range); the 2026-11-11 figure came from a probe inside that range |
 | Rd on the charger's line | the chip's PDWN bits (switch closed only while a life runs), the PLUS key on CC2 while held (~5.2 kΩ, CONNECTION_MATRIX), the HID port's Rd (loop variants) | |
 | charger tCCDebounce | 150 ms Rd → VBUS on | |
 | charger tPDDebounce | 15 ms without Rd → detach, VBUS off (counted from vSafe5V) | |
 | VBUS slew | +250 mV/ms on, −20 mV/ms off (the K2 as load) | CHARGER_QUIRKS: 0 V ~300 ms after a cut |
 | caps | first 100 ms after vSafe5V, every 150 ms, 50 times | |
 | tSenderResponse | 27 ms, else Hard Reset | |
-| Accept / PS_RDY | 6 ms / 90 ms after the Request | `runs/selfpwr-drop/e8`: 5.9 ms, 90.1 ms |
+| Accept / PS_RDY | 6 ms / 90 ms after the Request | measured 2026-11-09, self-powered CUKTECH 120 W re-attach: 5.9 ms, 90.1 ms |
 | Hard Reset | VBUS off 800 ms, back without a CC check | |
 | K2 TX | TXSENT 1.2 ms after TX_START if the charger hears it, else RETRYFAIL at 4 ms | |
 
