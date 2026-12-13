@@ -7,7 +7,7 @@
 // keep() so the compiler cannot fold the loop, validates the result against an independent reference or invariants, and hashes everything it saw into
 // one FNV sum. A deterministic check passes only when its sum equals the golden below (harvested on the host from this very
 // code, so a device FAIL is a real host/target difference); the float check one_euro and the device-only systick check are
-// judged by their own tolerance or invariants, and so are the device-only hardware reads (ina_read, lfs_read).
+// judged by their own tolerance or invariants, and so are the device-only hardware reads (ina_read, adc_poll, lfs_read).
 // Hardware: reads only (the INA226 over I2C, littlefs on the internal flash, the ADC ring); nothing is written, transmitted or
 // switched. Drawing goes to a RAM sink (the previous lcd::Sink is put back), buffers come from the scratch arena, and each check
 // runs with IRQs masked.
@@ -64,7 +64,7 @@
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/systick.hpp"
 #include "tusb.h"
-#define K2_SELFTEST_TUFIFO 1   // the device-only checks: tu_fifo, systick, ina_read, lfs_read, adc::poll (the host links none)
+#define K2_SELFTEST_TUFIFO 1   // the device-only checks: tu_fifo, systick, ina_read, adc_poll, lfs_read (the host links none)
 #else
 #define K2_SELFTEST_TUFIFO 0
 #endif
@@ -239,10 +239,9 @@ inline std::uint32_t read_cycles() {
 // adc_calc, power_calc: the original arithmetic checks
 
 
-K2_ST_BODY("07_adc") bool check_adc(Out& o) {
+K2_ST_COLD("adc_calc") bool check_adc(Out& o) {
     // adc::make_reading: the conversion adc::poll() runs on each averaged sweep (its averaging, average_sweeps, ships only as a
-    // clone bound to the live DMA ring). On the device adc::poll() itself then runs once on the live ring: it refreshes the
-    // reading the main loop would refresh on its next pass, so nothing is left changed.
+    // clone bound to the live DMA ring: the device-only adc_poll check runs it there).
     const auto make = opaque(&adc::make_reading);
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
@@ -258,10 +257,6 @@ K2_ST_BODY("07_adc") bool check_adc(Out& o) {
         acc = fnv_step(acc, static_cast<std::uint32_t>(rd.vdd_mv));
     }
     touch(o, &adc::make_reading);
-#if K2_SELFTEST_TUFIFO
-    opaque(&adc::poll)();
-    touch(o, &adc::poll);
-#endif
     o.crc = acc;
     return ok;
 }
@@ -1171,16 +1166,27 @@ K2_ST_BODY("12_buttons") bool check_buttons(Out& o) {
 // register they touch changes on a read, and nothing is written.
 
 // ina_read: power::sample_now(), two INA226 register reads (shunt and bus voltage) over the bit-banged I2C bus and their
-// conversion, four times; then power::read(), the averaged readout the pages show.
+// conversion, once; then power::read(), the averaged readout the pages show. Once only: the INA bus times its half-bits on
+// systick::ticks(), whose wrap is seen for one missed SysTick (the pending bit) and not two, so the IRQ-masked read must stay
+// well under 1 ms (one sample is about 0.3 ms of wire).
 K2_ST_COLD("ina_read") bool check_ina_read(Out& o) {
-    const auto sample = opaque(&power::sample_now);
-    std::uint32_t got = 0;
-    for (int i = 0; i < 4; ++i) got += sample().has_value() ? 1u : 0u;
+    const bool got = opaque(&power::sample_now)().has_value();
     const bool avg = opaque(&power::read)().has_value();
     touch(o, &power::sample_now);
     touch(o, &power::read);
     o.crc = fnv_step(fnv_step(kFnvBasis, got), avg);
-    return got == 4;
+    return got;
+}
+
+// adc_poll: adc::poll() once on the live DMA ring: the sweep averaging (average_sweeps, shipped as a clone bound to that
+// ring) and make_reading. It refreshes the reading the main loop refreshes on its next pass, so nothing is left changed; it
+// returns early while the ring fills after a start (15 ms) or while D+/D- belong to UART2, so its cycles depend on the
+// device state (class io: zw judged, cycles info).
+K2_ST_COLD("adc_poll") bool check_adc_poll(Out& o) {
+    opaque(&adc::poll)();
+    touch(o, &adc::poll);
+    o.crc = fnv_step(kFnvBasis, 1u);
+    return true;
 }
 
 // lfs_read: fs::Fs::read_file of the UI preferences record (/prefs.cfg, 11 bytes) through littlefs from the internal flash: the
@@ -1524,7 +1530,8 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
 #endif
         {"buttons", check_buttons, 0x8DED5CE2u, false},
 #if K2_SELFTEST_TUFIFO
-        {"ina_read", check_ina_read, 0u, true},   // device only, io: reads the INA226 (invariants: every read answers)
+        {"ina_read", check_ina_read, 0u, true},   // device only, io: reads the INA226 (invariants: the read answers)
+        {"adc_poll", check_adc_poll, 0u, true},   // device only, io: averages the live ADC ring
         {"lfs_read", check_lfs_read, 0u, true},   // device only, io: reads a littlefs file (invariants: Ok or NotFound)
 #endif
         {"ws_fast", check_ws_fast, 0x7B1CE946u, false},

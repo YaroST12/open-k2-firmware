@@ -937,8 +937,11 @@ class PerfBaselineFile(unittest.TestCase):
             want = {"deadline": "K2_ST_BODY", "hot": "K2_ST_BODY", "cold": "K2_ST_COLD", "io": "K2_ST_COLD"}.get(classes[name])
             self.assertEqual(m.group(1) if m else None, want, name)
         self.assertEqual(set(classes) - set(cases), set())         # no class for a check that no longer exists
-        for name in pg.load_baseline().get("zw_gaps", {}):
+        for name, gaps in pg.load_baseline().get("zw_gaps", {}).items():
             self.assertEqual(classes.get(name), "deadline", name)
+            body = re.search(r"bool " + cases[name] + r"\(Out& o\) \{\n(.*?)\n\}\n", src, re.S).group(1)
+            for gap in gaps:                                        # a gap the check stopped naming would lower the bar
+                self.assertIn(f"touch(o, &{gap});", body, f"{name}: {gap}")
         ranks = re.findall(r'K2_ST_BODY\("(\d+)_\w+"\) bool check_', src)
         self.assertEqual(len(ranks), len(set(ranks)))               # one rank per check body (its helpers may share it)
 

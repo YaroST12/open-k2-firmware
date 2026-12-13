@@ -1,6 +1,6 @@
 # Selftest (`selftest`)
 
-Updated 2026-12-13: checks classed by the zero-wait profile (deadline, hot, io, cold, canary); every check calls only shipping entry points ([Entry points](#entry-points)); fpu_sqrt, scale_div, readout_fmt, pdtrace_ring and lz_pack removed; systick, buttons, ina_read and lfs_read added.
+Updated 2026-12-13: checks classed by the zero-wait profile (deadline, hot, io, cold, canary); every check calls only shipping entry points ([Entry points](#entry-points)); fpu_sqrt, scale_div, readout_fmt, pdtrace_ring and lz_pack removed; systick, buttons, ina_read, adc_poll and lfs_read added.
 
 On-device correctness check and DWT cycle benchmark: the PD decoders, the PD sink and UFCS framing (deadline paths), the clock reads, power and ADC conversion, `mem*`, the TinyUSB FIFO, text rasterisation, the D+/D- waveform reader and the button debounce (hot paths), INA226 and littlefs reads (hardware reads), divide helpers, formatting, filtering, blending, fills, sweeps and protocol helpers (cold paths), and flash placement. Each check has a class from the zero-wait profile that decides how the perf gate judges it ([Classes](#classes)).
 
@@ -15,9 +15,9 @@ Every check calls production functions that ship out of line, at their shipping 
 
 - **Timing source**: CoreDebug `DEMCR.TRCENA` (`0xE000EDFC` bit 24) and DWT `CTRL.CYCCNTENA` (`0xE0001000` bit 0); `DWT->CYCCNT` (`0xE0001004`) is read around each check. On host builds (`!__arm__` or `__unix__`) `read_cycles()` returns `0`. Each check runs with IRQs masked (`primask`), so a cycle count is the check alone.
 - **Constant-folding barriers**: `keep()` uses `asm volatile("" : "+r"(v) :: "memory")` (values up to 4 B) or a `volatile` copy, so every loop iteration runs at run time.
-- **Golden sums**: a deterministic check passes only when its sum equals the golden in the `kCases` table. The goldens were harvested from the host build of the same source (the host test prints the report with `K2_SELFTEST_REPORT=1`), and `tests/test_math_selftest.cpp` asserts the same constants. A device FAIL (the report adds a `want=0x...` line) therefore means a real host/target difference. `tu_fifo`, `systick`, `ina_read` and `lfs_read` exist only on the target; the `tu_fifo` golden is computed from the byte pattern.
-- **Tolerance checks**: `one_euro` (float state may round differently) is judged by its two filters' finals (host 5014.95 / 1985.05, window +/-3). The device-only checks are judged by invariants, since their values depend on the time or the device: `systick` (256 `ticks()` and 256 `micros()` reads never step back and `ticks()` advances), `ina_read` (four INA226 samples all answer), `lfs_read` (the file reads, or is not found after the same walk).
-- **Hardware: reads only** (user decision 2026-12-13: the selftest may read the hardware, never change the link or the user's data). `ina_read` reads two INA226 registers over I2C (shunt and bus voltage; no register clears on a read), `lfs_read` reads a littlefs file from the internal flash, `adc_calc` runs `adc::poll()` once on the live DMA ring (it refreshes the reading the main loop refreshes on its next pass). Nothing transmits PD, switches Rd/Ra/VCONN, drives VBUS or D+/D-, or writes or erases flash; no FUSB302 register is read (its interrupt registers clear on a read). Drawing goes to the selftest's own RAM sink through `lcd::set_sink`, and `SinkGuard` puts the previous sink back when the check ends, so nothing reaches the panel. The PD sink check runs a local `pd::Sink`, never wired to the driver: what it queues never reaches the wire. The arena checks (`text_aa`, `text_big`, `gfx_fill`, `mem_ops`, `pd_sink`, `qr_encode`, `tu_fifo`) need the scratch arena free and the main-loop context. With the arena held they report FAIL instead of using it.
+- **Golden sums**: a deterministic check passes only when its sum equals the golden in the `kCases` table. The goldens were harvested from the host build of the same source (the host test prints the report with `K2_SELFTEST_REPORT=1`), and `tests/test_math_selftest.cpp` asserts the same constants. A device FAIL (the report adds a `want=0x...` line) therefore means a real host/target difference. `tu_fifo`, `systick`, `ina_read`, `adc_poll` and `lfs_read` exist only on the target; the `tu_fifo` golden is computed from the byte pattern.
+- **Tolerance checks**: `one_euro` (float state may round differently) is judged by its two filters' finals (host 5014.95 / 1985.05, window +/-3). The device-only checks are judged by invariants, since their values depend on the time or the device: `systick` (256 `ticks()` and 256 `micros()` reads never step back and `ticks()` advances), `ina_read` (the INA226 sample answers), `adc_poll` (none: it runs), `lfs_read` (the file reads, or is not found after the same walk).
+- **Hardware: reads only** (user decision 2026-12-13: the selftest may read the hardware, never change the link or the user's data). `ina_read` reads two INA226 registers over I2C (shunt and bus voltage; no register clears on a read), once: the INA bus times its half-bits on `systick::ticks()`, which sees one missed SysTick wrap but not two, so a masked read stays well under 1 ms. `lfs_read` reads a littlefs file from the internal flash. `adc_poll` runs `adc::poll()` once on the live DMA ring (it refreshes the reading the main loop refreshes on its next pass). Nothing transmits PD, switches Rd/Ra/VCONN, drives VBUS or D+/D-, or writes or erases flash; no FUSB302 register is read (its interrupt registers clear on a read). Drawing goes to the selftest's own RAM sink through `lcd::set_sink`, and `SinkGuard` puts the previous sink back when the check ends, so nothing reaches the panel. The PD sink check runs a local `pd::Sink`, never wired to the driver: what it queues never reaches the wire. The arena checks (`text_aa`, `text_big`, `gfx_fill`, `mem_ops`, `pd_sink`, `qr_encode`, `tu_fifo`) need the scratch arena free and the main-loop context. With the arena held they report FAIL instead of using it.
 - **`zw=k/n`**: `k` of the `n` production functions the check names with `touch()` (the canaries: their own loop or table) sit below `0x08040000` (zero-wait flash). A check that names none reports its own body, where its inlined code runs (`1/1` or `0/1`). `k < n`: part of the path runs with flash wait states; see Known gaps. A member function is named with `touch_member()` (its address from the member pointer). A deadline check names the functions of its deadline path, and its accepted gaps ([Known gaps](#known-gaps)).
 
 ## Running on the K2
@@ -34,7 +34,7 @@ selftest
 
 ```text
 math selftest (arch=m4f opt=Os math_errno=off hot=1 fw=1.0.1-105-aaaa1111):
-  [PASS] adc_calc     sum=0xXXXXXXXX  cyc=... zw=2/2
+  [PASS] adc_calc     sum=0xXXXXXXXX  cyc=... zw=1/1
   [PASS] power_calc   sum=0xXXXXXXXX  cyc=... zw=4/4
   [PASS] math_opt     sum=0xXXXXXXXX  cyc=... zw=1/4
   [PASS] one_euro     sum=0xXXXXXXXX  cyc=... zw=1/1
@@ -57,6 +57,7 @@ math selftest (arch=m4f opt=Os math_errno=off hot=1 fw=1.0.1-105-aaaa1111):
   [PASS] systick      sum=0xXXXXXXXX  cyc=... zw=2/2
   [PASS] buttons      sum=0xXXXXXXXX  cyc=... zw=1/1
   [PASS] ina_read     sum=0xXXXXXXXX  cyc=... zw=1/2
+  [PASS] adc_poll     sum=0xXXXXXXXX  cyc=... zw=1/1
   [PASS] lfs_read     sum=0xXXXXXXXX  cyc=... zw=0/1
   [PASS] ws_fast      sum=0xXXXXXXXX  cyc=... zw=1/1
   [PASS] ws_slow      sum=0xXXXXXXXX  cyc=... zw=0/1
@@ -64,7 +65,7 @@ math selftest (arch=m4f opt=Os math_errno=off hot=1 fw=1.0.1-105-aaaa1111):
   [PASS] ws_ram       sum=0xXXXXXXXX  cyc=... zw=0/1
   [PASS] rd_b1        sum=0xXXXXXXXX  cyc=... zw=0/1
   [PASS] rd_ram       sum=0xXXXXXXXX  cyc=... zw=0/1
-PASS 30/30 checks, total_cyc=...
+PASS 31/31 checks, total_cyc=...
 ```
 
 The `zw` values above are what the 2026-12-13 placement gives by the selftest image's symbol table, not device readings (the checks above have not run on a K2 yet). The header prints:
@@ -84,9 +85,9 @@ A check the build cannot run prints `  [SKIP] name` (for example `math_opt` on a
 - **What it measures**: the shipping code where the shipping image puts it. `tools/zw_place.py --match` (Makefile `K2_ZW_REF`, default `build`) fills the zero-wait window with the functions that start in `build/`'s window, in `build/`'s order, puts the one that crosses `0x08040000` at its `build/` address, and pads the rest of the window, so nothing else enters it. The padding first takes the out-of-line copies of `K2_HOT` code that the shipping image inlines and the checks reach, as many as fit (since the checks call only shipping entry points there are none: 0 copies, 2026-12-13). `link.ld` asserts that this set ends inside the window. The gate then compares both images: every function out of line in both must sit on the same side of `0x08040000` in both (start and end); its line also counts the ones the checks reach (the call-graph closure of the `check_*` functions). The hot block is the same list of pins plus the two canaries (128 B).
 - **Why the copy is needed**: the selftest's extra callers change GCC's inlining and cloning, so code before the window end shrinks or grows by a few hundred bytes (2026-12-13: pins -222 B, ranked fill -538 B). The window end falls inside unlisted `K2_HOT` code, so with the hot list alone `fmt::vformat`, `pd::cable_limits` and `power::sample_now` ran zero-wait in the selftest image and not in the shipping one.
 - **What it leaves out**: Device twins (`K2_TWIN=0`, 38 KB; the Makefile refuses `K2_TWIN=1` with `K2_SELFTEST=1`) and every CDC shell word but `selftest` (the parser and its words, about 14 KB; `K2_LAB=1` still builds the whole shell). The checks measure neither. The stored `/twin` library stays (by code reading: `K2_TWIN` gates the page, remote, shell and store calls; the file system's mount migration and scrub, `src/drivers/fs_flash.cpp`, handle the twin store in every build). Compare `k2_remote twin list` before and after the round trip.
-- **Check bodies**: a deadline or hot check's body sits in a `.text.selftest_body.<rank>_<name>` section (`K2_ST_BODY` in `math_selftest.cpp`), not `K2_HOT`: as `K2_HOT` code the bodies joined the fill's catch-all and pushed shipping code past the window. `zw_place.py --match` puts them in the window slack (after any `K2_HOT` copies), in rank order, skipping one that does not fit for a smaller one after it. Rank: `fnv_step` (the hash helper most loops call), the deadline checks (`pd_sink`, `pd_codec`, `ufcs_codec`), then the hot checks by profile share (`systick`, `power_calc`, `mem_ops`, `adc_calc`, `tu_fifo`, `fc_classify`, `text_aa`, `text_big`, `buttons`, `qr_encode`). A cold check's body (`K2_ST_COLD`, `.text.selftest_cold.<name>`) never takes the slack; a canary keeps its own probe section. 2026-12-13 (entry points): `fnv_step`, `pd_sink` (1032 B; its rig constructor is a separate cold function) and `ufcs_codec` (268 B) fit; `pd_codec` does not fit beside them, so it and the hot bodies run with wait states: their cycles carry a fixed harness share, and a regression in the measured code shows smaller in percent. The gate's selftest step lists the deadline and hot bodies past the window. `tests/test_gate.py` checks that every check's class and body section agree. The link iterates (at most three links) until the placement is stable, so a fresh build and an incremental one place the same bodies. `K2_SELFTEST_COLD=0` in `EXTRA_CFLAGS` makes them `K2_HOT` for studies.
+- **Check bodies**: a deadline or hot check's body sits in a `.text.selftest_body.<rank>_<name>` section (`K2_ST_BODY` in `math_selftest.cpp`), not `K2_HOT`: as `K2_HOT` code the bodies joined the fill's catch-all and pushed shipping code past the window. `zw_place.py --match` puts them in the window slack (after any `K2_HOT` copies), in rank order, skipping one that does not fit for a smaller one after it. Rank: `fnv_step` (the hash helper most loops call), the deadline checks (`pd_sink`, `pd_codec`, `ufcs_codec`), then the hot checks by profile share (`systick`, `power_calc`, `mem_ops`, `tu_fifo`, `fc_classify`, `text_aa`, `text_big`, `buttons`, `qr_encode`). A cold check's body (`K2_ST_COLD`, `.text.selftest_cold.<name>`) never takes the slack; a canary keeps its own probe section. 2026-12-13 (entry points): `fnv_step`, `pd_sink` (1032 B; its rig constructor is a separate cold function) and `ufcs_codec` (268 B) fit; `pd_codec` does not fit beside them, so it and the hot bodies run with wait states: their cycles carry a fixed harness share, and a regression in the measured code shows smaller in percent. The gate's selftest step lists the deadline and hot bodies past the window. `tests/test_gate.py` checks that every check's class and body section agree. The link iterates (at most three links) until the placement is stable, so a fresh build and an incremental one place the same bodies. `K2_SELFTEST_COLD=0` in `EXTRA_CFLAGS` makes them `K2_HOT` for studies.
 - **Study builds** that change the window themselves (`K2_ZWTEST=1`, a `K2_LINK_LD` script) pass `K2_ZW_REF=` to use the hot list instead.
-- **Size, 2026-12-13** (main 744ec346): shipping text 787608 B, 26784 B free; selftest image text 770732 B, 43660 B free (the gate's "image free"); 7 `K2_HOT` copies in the window slack, 1768 B of padding left. After the class re-rank and the entry-point rule (`k2/selftest-realign`, from 07f042ee): selftest image text 767196 B, 47196 B free (-4768 B against 07f042ee's 771964 B: no inlined-code copies, five checks out, four in); shipping image unchanged (the pinned-version build's sha256 equals 07f042ee's).
+- **Size, 2026-12-13** (main 744ec346): shipping text 787608 B, 26784 B free; selftest image text 770732 B, 43660 B free (the gate's "image free"); 7 `K2_HOT` copies in the window slack, 1768 B of padding left. After the class re-rank and the entry-point rule (`k2/selftest-realign`, from 07f042ee): selftest image text 767244 B, 47148 B free (-4720 B against 07f042ee's 771964 B: no inlined-code copies, five checks out, five in); shipping image unchanged (the pinned-version build's sha256 equals 07f042ee's).
 
 ## Classes
 
@@ -94,7 +95,7 @@ Each check has a class in `tools/perf_baseline.json` (`classes`, set by hand, ke
 
 - **deadline**: measures code pinned for its timing (PD message handling, the sink's request path, UFCS framing). Cycles within 1 % or 25 cycles (the larger); `zw` must be `n/n` less the check's accepted gaps (`zw_gaps` in the baseline, [Known gaps](#known-gaps)), and must not drop below the baseline.
 - **hot**: measures sampled code with a real share (at least 0.1 %), or code pinned for speed (QR, pinned in b38f0e30 from the io profile). Cycles within 2 % or 50 cycles; `zw` must not drop below the baseline.
-- **io**: a hardware read (`ina_read`: I2C; `lfs_read`: flash). The bus sets its time, so cycles are info (a notice past 2x); `zw` must not drop below the baseline: a placement guard, not a cycle guard.
+- **io**: a hardware read (`ina_read`: I2C; `adc_poll`: the live ADC ring; `lfs_read`: flash). The bus or the device state sets its time, so cycles are info (a notice past 2x); `zw` must not drop below the baseline: a placement guard, not a cycle guard.
 - **cold**: no real share. Cycles and `zw` are printed as info and never fail; a change past 2x either way prints a notice.
 - **canary** (`ws_*`, `rd_*`): the flash-timing probes, judged as hot.
 
@@ -108,15 +109,16 @@ Every class still fails on a `[FAIL]` row, a `SKIP`, a missing row or an unfinis
 | `systick` | hot | **`systick::ticks`** H 6850, **`systick::micros`** H 231 | 2 H | 10.87 % |
 | `power_calc` | hot | **`power::Average::mean`** H 4310, **`raw_to_mv`** H 132, **`raw_to_ma`** H 42, **`mw`** H 30; `Average::push`, `reset` | 4 H | 6.93 % |
 | `mem_ops` | hot | **`memset`** H 440, **`memcpy`** H 133, **`strlen`** H 41, **`memmove`** H 26 | 4 H | 0.98 % |
-| `adc_calc` | hot | **`make_reading`** H 15; on the device **`adc::poll`** (runs `average_sweeps` H 580 on the live ring) | 2 H | 0.91 % |
 | `tu_fifo` | hot | **`tu_fifo_read_n_access_mode`** H 208, **`tu_fifo_write_n_access_mode`** H 4 | 2 H | 0.33 % |
 | `fc_classify` | hot | **`fastcharge::bucket`** H 76 | 1 H | 0.12 % |
 | `text_aa` | hot | **`gfx_text`** H; run: `render_rows_fast` 57, `render_row_span` 32, `next_codepoint` 8, `text_width` 5, `blend565` 4, glyph lookup 3 | 8 H | 0.18 % |
 | `text_big` | hot | **`gfx_text`** H; the same render path | 8 H | 0.18 % |
 | `buttons` | hot | **`ButtonDetector::update`** H 76 | 1 H | 0.12 % |
 | `qr_encode` | hot | `qr::encode_placed` and the vendored generator P (pinned for speed, b38f0e30; this profile did not open the share page) | 14 P | 0.00 % |
-| `ina_read` | io | **`power::sample_now`** (two INA226 reads: the I2C bit-bang P, `read_reg`), **`power::read`** H 407 | P and H | 54.3 % (the I2C wait) |
+| `ina_read` | io | **`power::sample_now`** (two INA226 reads: the I2C bit-bang P, `read_reg`), **`power::read`** H 407 | P and H | 54.3 %, nearly all of it the I2C wire |
+| `adc_poll` | io | **`adc::poll`** (runs `average_sweeps` H 580 and `make_reading` H 15 on the live ring) | 2 H | 0.91 % |
 | `lfs_read` | io | **`fs::Fs::read_file`** (the littlefs read path: `lfs_bd_read` 100, `lfs_dir_fetchmatch`, ...; 12 pins) | P and H | 0.28 % |
+| `adc_calc` | cold | **`make_reading`** H 15 | 1 H | 0.02 % |
 | `one_euro` | cold | **`smoothing::OneEuro::update`** H 13 | 1 H | 0.02 % |
 | `blend565` | cold | **`blend565`** H 4 | 1 H | 0.01 % |
 | `gfx_fill` | cold | **`gfx_fill`** H 2, **`kit::fill_except`** H 1 | 2 H | 0.00 % |
@@ -126,7 +128,7 @@ Every class still fails on a `[FAIL]` row, a `SKIP`, a missing row or an unfinis
 | `fc_proto` | cold | **`qc::qc2_levels`** P (heat 0; the gate's hot block guards its place); **`accp::crc8`**, **`fcp_vout_code`**, **`afc::afc_byte`** not listed | 1 P | 0.00 % |
 | `ws_*`, `rd_*` | canary | their own loop or table | - | - |
 
-`fc_proto` is classed by what dominates it: one of its four functions is pinned, and that pin's place is already asserted by the gate's hot block. `ina_read` carries the largest share of the profile, but that share is the I2C wire (`half_bit` waits on the SysTick): it is classed io, not hot.
+`fc_proto` is classed by what dominates it: one of its four functions is pinned, and that pin's place is already asserted by the gate's hot block. `ina_read` runs the largest share of the profile, but that share is the I2C wire (`half_bit` waits on the SysTick: one sample is about 0.3 ms, nearly all of it waiting), so it is classed io, not hot. `adc_poll` returns early while the ring fills or while D+/D- belong to UART2, so its cycles depend on the device state: io too. The io checks name only their entry points (`sample_now` sits past the window, `read_file` too), so perf-check guards the placement of those, not of the I2C or littlefs pins under them: the gate's hot step guards the pins. `qr_encode` names nothing (see [Entry points](#entry-points)), so its `zw` reports its body and only its cycles guard it.
 
 ### Who guards what
 
@@ -140,7 +142,7 @@ Profile entries no check measures, by heat (share of 65151), and every pin group
 
 | Entry | Heat (share) | Kind | Why not measured |
 |---|---|---|---|
-| `i2c` bit-bang (`half_bit` 28447, `scl_high_stretch` 3372, `write_byte` 1841, `read_byte` 919, `start`, `stop`, `read_once`, ...) | 34934 (53.6 %) | P | measured since 2026-12-13 by `ina_read` (INA bus only; its time is the wire) |
+| `i2c` bit-bang (`half_bit` 28447, `scl_high_stretch` 3372, `write_byte` 1841, `read_byte` 919, `start`, `stop`, `read_once`, ...) | 34934 (53.6 %) | P | run since 2026-12-13 by `ina_read` (INA bus only; class io: its time is the wire, so its cycles are info; the gate's hot step guards the pins) |
 | `reg::Pin` `clear`/`set`/`write`/`mode`/`pull_up` | 2591 (4.0 %) | H | GPIO writes |
 | `mainloop::pass`, `mark`, `sample_buttons`, ... | 1684 (2.6 %) | H | the main loop itself |
 | `fusb302::service`, `poll`, `detail::*` (`reread`, `sink`, `iq_running`, ...) | 2520 (3.9 %) | P and H | FUSB302 over I2C: `service` reads the interrupt registers, which clear on a read |
@@ -156,7 +158,7 @@ Profile entries no check measures, by heat (share of 65151), and every pin group
 
 Proposed, not added: `result_rows` (the `result_layout` builders over a fixed charger-test result, 1.4 %; a fixture as in `tests/test_ui_charger_test.cpp`), `stack_free` (`k2_stack_free_bytes` on the live stack, device only, invariants), `trace_body` (`trace_stream` framing over a local ring), and an LCD paint (a real SPI paint and a repaint after; class io). The paint waits for the pixel DMA in `lcd::dma_wait`, which runs the main loop's idle hook (PD and USB service) while it waits, so its time would include the loop's own work; it needs a paint path without that hook first.
 
-Added 2026-12-13 (hardware reads allowed): `ina_read` (the I2C pins and `power::read`) and `lfs_read` (the littlefs read path).
+Added 2026-12-13 (hardware reads allowed): `ina_read` (runs the I2C pins and `power::read`), `adc_poll` (`average_sweeps` on the live ring) and `lfs_read` (runs the littlefs read path). Not added: FUSB302 register reads (the readable status registers are reached only through `fusb302::service`, which also reads the interrupt registers, and those clear on a read).
 
 Removed: `fpu_sqrt`. It timed `vsqrt.f32` on its own; no production path uses `std::sqrt` (the one root, `ripple`'s RMS, is the integer `isqrt32`), and the header's `math_errno` field still shows the flag the check was guarding. `scale_div`, `readout_fmt`, `pdtrace_ring` and `lz_pack`: no shipping entry point to call ([Entry points](#entry-points)).
 
@@ -171,7 +173,7 @@ Two shipping functions are specialised for their callers' argument ranges (`qr::
 | `pd_sink` | `plan_request` (shipping: a clone only), `lookup_held`, `rdo_fixed`/`rdo_pps`/`rdo_avs`, `make_skedb`, `request_cap_mv` (inlined) | a local `pd::Sink`: `trigger`, `tick`, `detach` (`send_request`, `queue` under them); `lookup_held` |
 | `pd_codec` | `decode_source_caps`, `apple_model`, `rdo_fixed`/`rdo_pps` (inlined), `cable_limits` (clone only), `decode_pdo`, `decode_rdo`, `parse_vdm`, `parse_emarker` | `decode_pdo`, `decode_rdo`, `current_limit_ma`, `parse_vdm`, `parse_emarker` (direct) |
 | `ufcs_codec` | `encode_control`, `encode_data`, `decode`, `decode_caps`, `pick` (the last four clones only), `frame_crc` | `encode_control`, `frame_crc` |
-| `adc_calc` | `to_mv`, `vdd_mv`, `ntc_temp` (inlined), `average_sweeps`, `sample_period_ns` (clones only), `make_reading` (another size) | `make_reading`; on the device `adc::poll()` on the live ring |
+| `adc_calc` | `to_mv`, `vdd_mv`, `ntc_temp` (inlined), `average_sweeps`, `sample_period_ns` (clones only), `make_reading` (another size) | `make_reading` |
 | `fc_classify` | `classify`, `handshake_pattern`, `equal_pair_moving` (clones only), `Ring::push`, `dcp_check_*` (inlined), `bucket` | `bucket` |
 | `fc_proto` | `accp::read_frame`, `write_frame`, `parse_read`, `scp_caps_decode`, `qc::pulses_for` (inlined), `crc8`, `fcp_vout_code`, `afc_byte`, `qc2_levels` | `crc8`, `fcp_vout_code`, `afc_byte`, `qc2_levels` |
 | `text_aa` | `gfx_text`, `gfx_text_rot` (clone only), `make_blend_lut`, `PixelSink` methods (inlined) | `gfx_text` into the selftest's own RAM sink; `blend565` for the ramp |
@@ -184,17 +186,18 @@ Two shipping functions are specialised for their callers' argument ranges (`qr::
 | `qr_encode` | `encode_placed` (another size), `dark_code` (inlined) | `encode_placed` (direct; judged by its golden) |
 | `power_calc`, `mem_ops`, `fmt_line`, `tu_fifo`, `systick`, `buttons` | already shipping entry points | unchanged |
 | `ina_read` (new) | - | `power::sample_now`, `power::read` |
+| `adc_poll` (new) | - | `adc::poll` |
 | `lfs_read` (new) | - | `fs::Fs::read_file` |
 
 Cannot follow the rule, removed: `scale_div` and `readout_fmt` (`readout::power_half` and `fmt3` ship inlined into the pages that paint them, and a page paint needs the live UI), `lz_pack` (`lz::compress` ships only as a clone bound to the share record), `pdtrace_ring` (the shipping `Ring<4096>` push writes the live Black Box, the user's capture). Reached only through what the rule keeps out: the UFCS decode, `encode_data` and `pick`, the D+/D- classifier and the ACCP frame helpers (only the fast-charge engine, which drives D+/D-, calls them), `pd::Engine::on_message` (a clone bound to the live engine).
 
-Moved to real callers because hardware reads are allowed: `adc_calc` (`adc::poll`, which runs `average_sweeps` on the live ring), `ina_read` (`power::sample_now` over I2C, `power::read`) and `lfs_read` (`Fs::read_file`). None of these has run on a K2 yet.
+Moved to real callers because hardware reads are allowed: `adc_poll` (`adc::poll`, which runs `average_sweeps` on the live ring; `adc_calc` keeps `make_reading` on canned sweeps), `ina_read` (`power::sample_now` over I2C, `power::read`) and `lfs_read` (`Fs::read_file`). None of these has run on a K2 yet.
 
 ## Kernel coverage
 
 | Kernel | What it verifies and benchmarks | Hot path covered |
 |---|---|---|
-| `adc_calc` | `adc::make_reading` over 32 canned averaged sweeps (VDD from the reference, aux, D+, temperature); on the device `adc::poll()` once on the live DMA ring | ADC conversion |
+| `adc_calc` | `adc::make_reading` over 32 canned averaged sweeps (VDD from the reference, aux, D+, temperature) | ADC conversion |
 | `power_calc` | signed `power::mw`, 64 swept `Ina226`/`Ina228`/`Ina237` conversions; mV x mA above 2^32 (`udiv64_by_u16` with `hi != 0`), the `raw_to_ma` clamp rows (`|raw| >= 20'000'000` and the rounding clamp), `Average` over 5 samples past 2^32, negative, and a full 128 ring | Reciprocal multiplies, signed scaling, 64-bit slow paths, clamps |
 | `math_opt` | `div_u64_u32` and `div_u64_u32_slow` over eight dividends (multiply-back check, no 64-bit divide), den = 0 and num < den, `div_i64_to_i32`, `mw_of`, `div_u64_to_u32` | The 64-bit divide helpers the loops above stay clear of |
 | `one_euro` | `smoothing::OneEuro::update` (`Preset::Low`) on two filters over 32 alternating `+/-15` samples at 10 ms; tolerance | Hard-float filtering |
@@ -214,7 +217,8 @@ Moved to real callers because hardware reads are allowed: `adc_calc` (`adc::poll
 | `fc_classify` | `fastcharge::bucket` over six steady D+/D- levels, a pulse train and a rail with ripple | D+/D- waveform reader |
 | `ufcs_codec` | `ufcs::encode_control` over 16 commands and `frame_crc` over each and a 16-byte payload | UFCS framing |
 | `fc_proto` | `accp::crc8`, `fcp_vout_code`, `afc::afc_byte`, `qc::qc2_levels` at 9 V | Protocol helpers |
-| `ina_read` (device only) | `power::sample_now` four times (two INA226 register reads over I2C each), `power::read` | INA226 reads (class io) |
+| `ina_read` (device only) | `power::sample_now` once (two INA226 register reads over I2C), `power::read` | INA226 reads (class io) |
+| `adc_poll` (device only) | `adc::poll` once on the live DMA ring | ADC averaging (class io) |
 | `lfs_read` (device only) | `fs::Fs::read_file("/prefs.cfg")` through littlefs on the internal flash | littlefs read path (class io) |
 | `rd_fast` / `rd_slow` | The same 256 B table read byte by byte, 16 passes, once from the hot block (`K2_HOT_DATA`) and once from `.cold_probe.data` past `0x08040000`. Sums are identical; the `cyc` ratio is what a data read from wait-state flash costs (font bitmaps and other `K2_HOT_DATA` candidates). The check fails if either table is not where it should be | Data placement canary |
 | `ws_fast` / `ws_slow` | The same integer loop, once in the hot block and once in `.cold_probe` at the end of `.text` (above `0x08040000`; `link.ld` asserts it). Sums are identical; the `cyc` ratio is the wait-state cost. The check fails if either function is not where it should be | Placement canary |
@@ -249,12 +253,12 @@ The same `src/core/math_selftest.cpp` compiles on three trees, so one suite comp
 
 `make hard-gate` ends with a `perf` step that guards against swings in the per-check cycle counts of the selftest image (`make perf-check` runs it alone). The step never flashes. It runs only when a K2 answers on `/dev/ttyACM0` (override with `K2_PORT`) and its `fw=` equals the version of the image the gate just built. Otherwise the step prints `SKIPPED (reason)`, and the gate summary repeats it under `*** SKIPPED`. Skip reasons: `unseeded` (no baseline yet), `no device`, `version mismatch`, `device busy` (another tool holds `/tmp/k2-device.lock`), `not built into this image` (the K2 runs the shipping image: flash `build-selftest/open_k2.k2`). The selftest image carries the version of `build/`, so a version match means "the selftest image of this tree".
 
-- **Baseline**: `tools/perf_baseline.json`, per check the minimum `cyc` over the baseline runs, its `zw` and `zw_n`, and an optional `tol` (twice the run-to-run spread when that exceeds the class tolerance); `classes` maps each check to its [class](#classes). Class tolerance: deadline the larger of 1 % and 25 cycles, hot and canary the larger of 2 % and 50 cycles, cold none.
+- **Baseline**: `tools/perf_baseline.json`, per check the minimum `cyc` over the baseline runs, its `zw` and `zw_n`, and an optional `tol` (twice the run-to-run spread when that exceeds the class tolerance); `classes` maps each check to its [class](#classes); `zw_gaps` lists a deadline check's accepted out-of-window functions ([Known gaps](#known-gaps)). Class tolerance: deadline the larger of 1 % and 25 cycles, hot and canary the larger of 2 % and 50 cycles, io and cold none.
 - **Measure**: 3 runs under the device lock, per-check minimum, compared with the baseline.
-- **Fails on**: any `[FAIL]` row or a run that does not reach its summary line; a check that is `SKIP` or missing against the baseline (every class). Deadline: `zw` below `n`, or slower than baseline + tolerance. Hot and canary: a `zw` count below the baseline's (same `n`), or slower than baseline + tolerance. Cold: never on cycles or `zw`.
-- **Notices (no failure)**: a check faster than baseline - tolerance (refresh the baseline), a check not in the baseline yet, a check that names another number of functions than the baseline, a check without a class (judged as hot), a cold check whose cycles moved past 2x either way. A baseline `zw` without `zw_n` (the old 0/1 flag, before 2026-12-13) is not compared.
-- **The deadline tolerance is unproven on hardware**: 1 % assumes a deadline check's cycles barely move between builds. Only `pd_sink`'s body runs zero-wait; `pd_codec`'s and `ufcs_codec`'s bodies run with wait states and shift with the cold code before them. If a K2 shows false failures across builds, widen `DEADLINE_PCT` (`tools/perf_gate.py`).
-- **Refresh**: flash the selftest image (`build-selftest/open_k2.k2`), then `make perf-baseline` (5 runs, minimum; refuses unless the device runs the built image and every run passes). It keeps `classes` and names the checks that have none; a new check gets its class by hand, with its body section (`K2_ST_BODY` for deadline and hot, `K2_ST_COLD` for cold; `tests/test_gate.py` checks they agree). Commit the file in its own commit, with the reason.
+- **Fails on**: any `[FAIL]` row or a run that does not reach its summary line; a check that is `SKIP` or missing against the baseline (every class). Deadline: `zw` below `n` minus its `zw_gaps`, a `zw` count below the baseline's, or slower than baseline + tolerance. Hot and canary: a `zw` count below the baseline's (same `n`), or slower than baseline + tolerance. Io: a `zw` count below the baseline's, never on cycles. Cold: never on cycles or `zw`.
+- **Notices (no failure)**: a check faster than baseline - tolerance (refresh the baseline), a check not in the baseline yet, a check that names another number of functions than the baseline, a check without a class (judged as hot), a cold or io check whose cycles moved past 2x either way. A baseline `zw` without `zw_n` (the old 0/1 flag, before 2026-12-13) is not compared.
+- **The deadline tolerance is unproven on hardware**: 1 % assumes a deadline check's cycles barely move between builds. `pd_sink`'s and `ufcs_codec`'s bodies run zero-wait; `pd_codec`'s runs with wait states and shifts with the cold code before it. If a K2 shows false failures across builds, widen `DEADLINE_PCT` (`tools/perf_gate.py`).
+- **Refresh**: flash the selftest image (`build-selftest/open_k2.k2`), then `make perf-baseline` (5 runs, minimum; refuses unless the device runs the built image and every run passes). It keeps `classes` and `zw_gaps` and names the checks that have no class; a new check gets its class by hand, with its body section (`K2_ST_BODY` for deadline and hot, `K2_ST_COLD` for io and cold; `tests/test_gate.py` checks they agree, and that each gap is still named by its check). Commit the file in its own commit, with the reason.
 - **Check without a full gate**: `make gate` (or `make docker-build` then `make docker-build K2_SELFTEST=1`), flash `build-selftest/open_k2.k2`, `make perf-check` (`python3 tools/gate.py --perf-only`), then flash `build/open_k2.k2` back.
 - The baseline is seeded from the device, not from the host: host `cyc` is 0. An `unseeded` file keeps the step at `SKIPPED (unseeded)`.
-- Tests: `tests/test_gate.py` (parser, comparison, judging by class, skip paths, baseline refresh, the class map against the check bodies' sections, with synthesised `selftest` text and a fake serial runner and lock).
+- Tests: `tests/test_gate.py` (parser, comparison, judging by class and gaps, skip paths, baseline refresh, the class map against the check bodies' sections, the entry-point check on synthesised `objdump` and `readelf` text, with synthesised `selftest` text and a fake serial runner and lock).
