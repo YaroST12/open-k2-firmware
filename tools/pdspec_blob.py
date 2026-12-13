@@ -714,7 +714,7 @@ def caps_families(checks, meta, cl=None):
                 e["fail"] += 1
                 if e["worst"] is None:
                     own = bits if key == "pdo_order" else sum(w["bit"] for w in t["caps_words"]
-                                                              if w["key"] == key and bits & w["bit"] and caps_rev_index(w["rev"]) == i - 1) or bits
+                                                              if w["key"] == key and bits & w["bit"] and caps_rev_index(w["rev"]) == i) or bits
                     lo = cell_lo(c)
                     same = own == bits or caps_named_bit(key, own, lo) == caps_named_bit(key, bits, lo)   # the family's first finding is the cell's: its want is known
                     e["worst"] = {"key": key, "label": c["label"], "text": cell_text(key, c["unit"], own, c.get("b") if same else None, lo)}

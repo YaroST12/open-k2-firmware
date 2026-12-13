@@ -906,8 +906,11 @@ static void test_full_screen_centred(uint8_t rotation) {
         for (int y = 0; y < 120; y++)
             for (int x = 0; x < 240; x++)
                 if (g_panel[y * 240 + x] == 0x0000) { top = std::min(top, y); left = std::min(left, x); right = std::max(right, x); }
+        // a box whose centred margin holds no line is centred with the caption line under it, as one block (versions 12, 21)
+        const bool fits = qrview::caption_fits(box, SharePage::kTextH);
+        const int th = qrview::caption_block_h(box, SharePage::kTextH);
         CHECK_EQ(left, (240 - box) / 2 + lo.quiet * lo.px);
-        CHECK_EQ(top, left);
+        CHECK_EQ(top, (240 - box - th) / 2 + lo.quiet * lo.px);
         CHECK(std::abs(left - (239 - right)) <= 1);
         for (const int c : {0, 239, 239 * 240, 239 * 240 + 239}) CHECK_EQ(int(g_panel[c]), 0xFFFF);   // no strip, no chrome
 
@@ -916,9 +919,14 @@ static void test_full_screen_centred(uint8_t rotation) {
         CHECK(std::memcmp(got.data(), want.data(), len) == 0);
 
         // the caption sits in the margin under the box when the margin holds a line, else nothing is drawn there
-        CHECK_EQ(int(ui.share().caption_shown()), int(qrview::caption_fits(box, SharePage::kTextH)));
+        CHECK_EQ(int(ui.share().caption_shown()), int(fits || th != 0));
+        if (th) {   // a code moved up for its caption, dumped per rotation
+            char nm[32];
+            std::snprintf(nm, sizeof nm, "k2_share_block_v%d_r%u", v, unsigned(rotation));
+            dump_panel(nm);
+        }
         bool below = false;
-        for (int y = (240 - box) / 2 + box; y < 240; y++) below = below || row_has_black(y);
+        for (int y = (240 - box - th) / 2 + box; y < 240; y++) below = below || row_has_black(y);
         CHECK_EQ(int(below), int(ui.share().caption_shown()));
 
         static std::array<std::uint16_t, 240 * 240> snap;
@@ -966,12 +974,13 @@ static void test_info_view() {
     ui.on_button(Button::Back, ButtonEvent::Short, 2200);
     CHECK_EQ(int(ui.menu_depth()), 0);
 
-    fill_record(ui, 210);   // 330 characters: version 12, box 219 px, the caption does not fit
+    fill_record(ui, 210);   // 330 characters: version 12, box 219 px: no line in the centred margin, so box + caption centred
     CHECK(ui.open_share(qs::Type::Emarker, 1, "Cable", 210, 3000));
     ui.tick(3100);
     for (uint32_t ts = 3102; ui.painting(); ts += 2) ui.tick(ts);
     CHECK_EQ(qrview::version_of(ui.share().modules()), 12);
-    CHECK(!ui.share().caption_shown());
+    CHECK(ui.share().caption_shown());
+    CHECK_EQ(ui.share().plan().y0, (240 - 219 - SharePage::kTextH) / 2);
     CHECK(!ui.share().info());
     std::copy(g_panel, g_panel + 240 * 240, code_panel.begin());
     const unsigned enc = ui.share().encodes();
@@ -1181,6 +1190,8 @@ static void test_left_out_caption(uint8_t rotation) {
     std::array<std::uint8_t, 2 + 300> deep{};   // a Deep block the size of a three-sweep run
     deep[0] = std::uint8_t(300 * 8); deep[1] = std::uint8_t((300 * 8) >> 8);
     for (std::size_t i = 2; i < deep.size(); i++) deep[i] = std::uint8_t(0x5A ^ (i * 37));
+    static std::array<std::uint8_t, 2 + 500> big{};   // larger Deep blocks: links up to version 21 and past (ROADMAP: v21 caption)
+    for (std::size_t i = 2; i < big.size(); i++) big[i] = std::uint8_t(0x5A ^ (i * 37));
     std::array<charger_test::Step, 62> steps{};
     for (std::size_t i = 0; i < steps.size(); i++) {
         steps[i].algorithm = charger_test::Algorithm::Pd3Fixed;
@@ -1223,6 +1234,18 @@ static void test_left_out_caption(uint8_t rotation) {
     ui.on_button(Button::Ok, ButtonEvent::Long, 2600);
     ui.on_button(Button::Back, ButtonEvent::Short, 2700);
     CHECK_EQ(int(ui.menu_depth()), 0);
+
+    // left-out cards of larger Deep blocks (links to version 20): the caption is always on the panel
+    for (std::size_t dn = 320; dn <= 500; dn += 20) {
+        big[0] = std::uint8_t(dn * 8); big[1] = std::uint8_t((dn * 8) >> 8);
+        rec::card(c, ui.share_buffer());
+        CHECK(ui.open_share(qs::Type::Card, qrshare::kSchemaCard, "SOUTHCHIP 67W N15", wl, 2800, std::span<const std::uint8_t>(big.data(), 2 + dn),
+                            std::span<const std::uint8_t>(sbuf.data(), sn)));
+        for (uint32_t ts = 2802; ui.painting(); ts += 2) ui.tick(ts);
+        const int v = ui.share().version();
+        if (v > 0 && v <= 22) CHECK(ui.share().caption_shown());
+        ui.on_button(Button::Back, ButtonEvent::Short, 2900);
+    }
 
     // the same card without its Deep block: the steps fit, the caption is the plain one and nothing is left out
     rec::card(c, ui.share_buffer());

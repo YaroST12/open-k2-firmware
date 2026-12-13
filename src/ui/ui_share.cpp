@@ -135,8 +135,8 @@ void SharePage::wipe() {
 }
 
 // The code, full screen and centred as the look policy of its version says (k2/ui/qrview.hpp look_for): the box alone is centred
-// on the panel; the caption goes in the margin under it when that holds a line, otherwise it is left out (the text view, Long OK,
-// has it). A code of version 18 or more says "Preparing code..." before the encode and polls USB through it.
+// on the panel; the caption goes in the margin under it when that holds a line, else box and caption are centred as one block
+// when both fit (qrview::caption_block_h: versions 12, 21, 22), else it is left out (the text view, Long OK, has it). A code of version 18 or more says "Preparing code..." before the encode and polls USB through it.
 void SharePage::paint(bool clear) {
     ContentViewport::Pause unscaled;   // the code is drawn in panel pixels, not through the 224 x 240 mapping
     const qrview::Area a = area();
@@ -193,9 +193,15 @@ void SharePage::paint(bool clear) {
     code_epoch_ = scratch::epoch();
     code_key_ = key;
     code_n_ = static_cast<std::uint8_t>(n_ > 0 && n_ < 256 ? n_ : 0);
+    int text_h = 0;   // the caption's line in the centred block (0: the box alone is centred)
     if (n_ > 0) {
         look_ = qrview::look_for(qrview::version_of(n_));
         plan_ = qrview::plan_in(a, n_, 0, kMinModulePx, look_.quiet, look_.px);
+        // the centred box leaves no line under it (versions 21, 22): the box and the caption centred as one block, when it fits
+        if (plan_.px && qrview::caption_block_h(plan_.box, kTextH)) {
+            const qrview::Plan up = qrview::plan_in(a, n_, kTextH, kMinModulePx, look_.quiet, look_.px);
+            if (up.px) { plan_ = up; text_h = kTextH; }
+        }
     }
     if (clear || busy_shown_ || plan_.px == 0 || n_ != drawn_n_) wipe();
     drawn_n_ = n_;
@@ -203,8 +209,8 @@ void SharePage::paint(bool clear) {
         qrview::draw_line_in(a, mid, K2_P("Code too big for the panel"));
         return;
     }
-    const int y = qrview::draw_code_raw_in(a, code, n_, 0, kMinModulePx, line, look_.quiet, look_.px);
-    caption_shown_ = qrview::caption_fits(plan_.box, kTextH);
+    const int y = qrview::draw_code_raw_in(a, code, n_, text_h, kMinModulePx, line, look_.quiet, look_.px);
+    caption_shown_ = text_h != 0 || qrview::caption_fits(plan_.box, kTextH);
     if (!caption_shown_) return;
 
     char text[qrview::kCells + 1];

@@ -87,6 +87,7 @@ struct Sweep {
     uint8_t rows[kCols] = {};
     uint8_t cursor = 0;
     uint8_t n = kCols;
+    uint16_t steps = 0;   // steps taken (wraps): the painter's lag in whole laps too, which the cursor alone cannot show
 
     void clear() {
         for (auto &r : rows) r = 0;
@@ -98,6 +99,7 @@ struct Sweep {
         const int first = cursor;
         rows[cursor] = level;
         cursor = static_cast<uint8_t>((cursor + 1) % n);
+        steps++;
         return first;
     }
     // Place up to n levels, oldest first, from column 0; the cursor lands after them (wrapping to 0 when full).
@@ -111,6 +113,12 @@ struct Sweep {
 
 // Pixel x ranges (inclusive) of the strip a step() touched, as one or two pieces when it wraps (`cols` = the sweep's n).
 struct XRange { int16_t x0, x1; };
+// The columns a late repaint covers: the steps since the painted count, at most n (a lap or more: the whole strip).
+constexpr int catch_up_steps(uint16_t painted, uint16_t now, int n) {
+    const int lag = static_cast<uint16_t>(now - painted);
+    return lag < n ? lag : n;
+}
+
 struct Strip { XRange r[2]; int n; };
 constexpr Strip strip_of(int first_col, int steps = 1, int cols = kCols, int16_t x0 = kColX0) {
     Strip s{{{0, 0}, {0, 0}}, 0};
