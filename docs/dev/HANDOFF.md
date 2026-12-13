@@ -72,6 +72,17 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    powered off. Undo them, or power-cycle the charger before judging any of its limits or results; a raw SCP
    session on the FH22 left its UFCS 11 V cap at 1820 mA instead of 4000 mA until a power cycle (2026-12-08).
 8. **Commits**: `<type>(<scope>): <summary>`, sections Summary / Rationale / Key Changes, explicit `git add`.
+9. **Zero-wait placement** (`tools/zw_hot.txt`, measured basis: `docs/research/hw-memory.md`): the link puts the
+   list's pins (P) and the hot tables in the asserted hot block, then its sampled code (H) hottest first; what does
+   not fit runs past 0x08040000. Gate step "hot" prints the names matched, the bytes kept and the share of the
+   profile's samples in the window: refresh when it drops or once per release (about 15 min):
+   `make docker-build BUILD_DIR=build-prof K2_PCPROF=2`, flash it, `k2_stream.py record --out runs/<run>/stream
+   --kinds log` and `python3 tools/zw_workload.py --out runs/<run>/work --phases idle,pages,ct,ctm,pdspec` (charger
+   on the bottom port), then `python3 tools/zw_plan.py list --log runs/<run>/stream/log.jsonl --map
+   build-prof/open_k2.map --elf build-prof/open_k2.elf --b1 3.07 --b2 3.07 --keep-pins tools/zw_hot.txt --out
+   tools/zw_hot.txt`. P lines carry over by name; add a deadline function by hand as `P 0 0 <mangled name>`.
+   `K2_HOT` still picks -Os over -Oz for its file; its code goes into the window after the list, so new code
+   takes the room left until the next profile.
 
 ## Headless dashboard QA on a real K2
 

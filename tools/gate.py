@@ -9,10 +9,11 @@
             ISRs across the priority tiers read from the source, the [FAULT] handler on top of them) must fit the
             PSP / MSP stacks with margin; fails on a priority write it cannot map or a handler with no tier
   4 map     no malloc / operator new / __cxa_ / 64-bit divmod linked
-  5 hot     the hot block (K2_HOT code and K2_HOT_DATA, link.ld __hot_start..__hot_end) ends inside the zero-wait
-            flash window (below 0x08040000); prints its size and headroom; fails on a lambda of a hot-block function
-            that landed past the window (pins and K2_HOT do not carry over to lambdas); SKIPPED with K2_HOT_BLOCK=0.
-            Also prints, as info only, how much of the window the ranked fill (tools/hotfill.py) covers
+  5 hot     the hot block (the pins of tools/zw_hot.txt, the tier-0 closure and the hot tables, link.ld
+            __hot_start..__hot_end) ends inside the zero-wait flash window (below 0x08040000); prints its size and
+            headroom; fails on a lambda of a hot-block function that landed past the window; SKIPPED with
+            K2_HOT_BLOCK=0. Also prints, as info only, the fill and what the hot list still covers: names matched,
+            listed bytes kept in the window and the share of the profile's samples they hold (drift since the profile)
   6 ids     remote command ids unique across remote_proto.hpp, k2_remote.py, k2proto.js
   7 64bit   no unallowlisted 64-bit integer types in src/ or include/k2/ (tools/check_64bit.py)
   8 strings no plain text literal in src/ or include/k2/ outside K2_P(...), a `// k2-plain: <reason>` mark or
@@ -216,14 +217,14 @@ def check_hot(nm_text):
     info += fill_info(sym)
     slow = slow_hot_lambdas(nm_text, sym["__hot_start"], sym["__hot_end"])
     if slow:
-        errs.append(f"{len(slow)} lambdas of hot-block functions lie past 0x{FAST_FLASH_END:08x} (mark them K2_HOT "
-                    "or add a .text._ZZ pin next to the enclosing pin in link.ld):\n    "
+        errs.append(f"{len(slow)} lambdas of hot-block functions lie past 0x{FAST_FLASH_END:08x} (tools/zw_place.py "
+                    "pins the lambdas of every pin; check its name match):\n    "
                     + "\n    ".join(f"0x{a:08x} {n}" for a, n in slow))
     return info, errs
 
 
 def fill_info(sym):
-    """Info lines on the zero-wait fill (link.ld __hot_fill_start..__hot_fill_end, ranked by tools/hotfill.py): how much
+    """Info lines on the zero-wait fill (link.ld __hot_fill_start..__hot_fill_end, the hot list's sampled code): how much
     of the window after the hot block holds ranked code. Never an error: a short fill only warns."""
     start, end = sym.get("__hot_fill_start"), sym.get("__hot_fill_end")
     if start is None or end is None:
@@ -237,6 +238,42 @@ def fill_info(sym):
              f"{100 * placed / window:.1f} % of the {window} B window, unranked {other} B, free {free} B"]
     if other or free:
         lines.append(f"  WARNING (info only): {other + free} B of the zero-wait window hold no hot or ranked code")
+    return lines
+
+
+def list_coverage(nm_sized, list_text):
+    """Info lines: what tools/zw_hot.txt still covers in this image. `nm_sized` is "nm -S" output. An entry matches every
+    function of its name with clone/LTO suffixes dropped; it counts as kept when one of them lies below the window end."""
+    funcs = {}
+    for line in nm_sized.splitlines():
+        f = line.split()
+        if len(f) == 4 and f[2] in "tTwW":
+            funcs.setdefault(f[3].split(".")[0], []).append((int(f[0], 16) & ~1, int(f[1], 16)))
+    entries = [f.split() for f in list_text.splitlines() if f.split("#", 1)[0].split()[:1] in (["P"], ["H"])]
+    total = sum(float(e[1]) for e in entries) or 1.0
+    kept_heat = kept_b = past_b = 0.0
+    missing = pins_out = 0
+    missing_heat = 0.0
+    for kind, heat, _, name in (e[:4] for e in entries):
+        hits = funcs.get(name.split(".")[0], [])
+        if not hits:
+            missing += 1
+            missing_heat += float(heat)
+            continue
+        inside = [s for a, s in hits if a < FAST_FLASH_END]
+        kept_b += sum(inside)
+        past_b += sum(s for a, s in hits if a >= FAST_FLASH_END)
+        if inside:
+            kept_heat += float(heat)
+        elif kind == "P":
+            pins_out += 1
+    lines = [f"  hot list {len(entries)} names, {len(entries) - missing} matched; {int(kept_b)} B kept in the window, "
+             f"{int(past_b)} B past it; {100 * kept_heat / total:.1f} % of the profile's samples in the window"]
+    if missing:
+        lines.append(f"  WARNING (info only): {missing} hot-list names match nothing ({100 * missing_heat / total:.1f} % of "
+                     "the samples): renamed or removed since the profile (refresh: docs/dev/HANDOFF.md)")
+    if pins_out:
+        lines.append(f"  WARNING (info only): {pins_out} pins lie past the window")
     return lines
 
 
@@ -476,6 +513,9 @@ def step_hot():
         print("  SKIPPED (K2_HOT_BLOCK=0: this image has no hot block)")
         return
     info, errs = check_hot(docker_tool("arm-none-eabi-nm", ELF))
+    hot_list = ROOT / "tools" / "zw_hot.txt"
+    if hot_list.exists():
+        info += list_coverage(docker_tool("arm-none-eabi-nm", "-S", ELF), hot_list.read_text())
     print("\n".join(info))
     if errs:
         raise GateError("hot block:\n  " + "\n  ".join(errs))

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Zero-wait window planner: rank the code a K2_PCPROF=2 run executed and plan a smaller window (a study tool, never in a build).
+"""Zero-wait window planner: rank the code a K2_PCPROF=2 run executed; write the tracked hot list or plan a smaller window.
+
+    python3 tools/zw_plan.py list --log RUN/stream/log.jsonl --map build-prof/open_k2.map --elf build-prof/open_k2.elf \
+        --b1 3.07 --keep-pins tools/zw_hot.txt [--force REGEX] --out tools/zw_hot.txt
 
     python3 tools/zw_plan.py rank --log RUN/stream/log.jsonl --map build-prof/open_k2.map --elf build-prof/open_k2.elf \
         [--phases RUN/phases.json] [--budget 113612] [--b1 2.5] [--b2 3.3] [--json OUT]
@@ -30,8 +33,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import pcprof  # noqa: E402
-from hotfill import parse_map, parse_nm, pattern  # noqa: E402
-from stack_depth import ci_files, load_text, source_tiers  # noqa: E402
+from stack_depth import ci_files, load_text  # noqa: E402
+from zw_place import base, parse_map, parse_nm, pattern, read_list, tier0_names  # noqa: E402
 
 WINDOW_END, BANK2 = 0x08040000, 0x08080000
 DENY = re.compile(r"^\.text\.(startup|unlikely|exit)|_ZN2k27systick8delay_(us|ms)E")   # boot-only, or timed at wait-state speed
@@ -117,14 +120,7 @@ def tier0_sections(sections, nm_text, cg_dir):
     """Indices of the sections holding the tier-0 handlers and everything they call (direct calls, GCC call graph)."""
     funcs, _ = parse_nm(nm_text)
     _, _, edges = load_text(p.read_text(errors="replace") for p in ci_files([cg_dir], pathlib.Path(cg_dir).parent))
-    tiers = source_tiers()[0]
-    roots = [h for p, hs in tiers if p == min(q for q, _ in tiers) for h in hs] if tiers else []
-    seen, todo = set(roots), list(roots)
-    while todo:
-        for t in edges.get(todo.pop(), ()):
-            if t not in seen:
-                seen.add(t)
-                todo.append(t)
+    seen = tier0_names(edges)
     of = section_index(sections)
     return {i for a, _, n in funcs if n in seen for i in [of(a)] if i is not None}
 
@@ -159,10 +155,8 @@ def plan(sections, h, budget, must=()):
 
 
 def ld_pattern(sec):
-    """The input-section pattern; a ':' (K2_HOT names end in <file>:<line>) becomes the one-character wildcard."""
-    p = pattern(sec)
-    head, _, rest = p.partition("(")
-    return head + "(" + rest.replace(":", "?")
+    """The input-section pattern (zw_place.pattern: a ':' becomes the one-character wildcard)."""
+    return pattern(sec) or f"*({sec[0]})"
 
 
 def predict(phase_addrs, sections, kept, b1, b2, idle, factor):
@@ -233,9 +227,36 @@ def emit_ld(link_text, sections, kept, h, end, pad_to):
     return text
 
 
+PROFILER = re.compile(r"^_ZN2k26pcprof")    # the sampler itself: absent from every other build
+
+
+def write_list(sections, h, funcs, pins, out, head, extra_pins=()):
+    """tools/zw_hot.txt: the pin sections (P), then every sampled code section by heat per byte (H), one function name
+    each (the one at the section's start, suffixes dropped). extra_pins: pin names the profile build lacks, kept as P."""
+    at = {}
+    for a, size, nm in funcs:
+        at.setdefault(a & ~1, base(nm))     # Thumb functions carry bit 0
+    lines = ["# Zero-wait hot list, read by tools/zw_place.py at link time (docs/dev/HANDOFF.md, zero-wait placement).",
+             "# " + head, "# kind (P pin, H sampled) heat (window-speed samples) bytes function"]
+    done = set()
+    order = sorted(pins, key=lambda i: sections[i][1]) + sorted(
+        (i for i in h if i not in pins and sections[i][0].startswith(".text") and not DENY.search(sections[i][0])),
+        key=lambda i: (-h[i] / sections[i][2], sections[i][0]))
+    for i in order:
+        s = sections[i]
+        nm = at.get(s[1])
+        if nm is None or (nm, i in pins) in done or PROFILER.match(nm):
+            continue
+        done.add((nm, i in pins))
+        lines.append("%s %.1f %d %s" % ("P" if i in pins else "H", h.get(i, 0.0), s[2], nm))
+    lines += ["P 0.0 0 %s" % n for n in sorted(extra_pins)]
+    pathlib.Path(out).write_text("\n".join(lines) + "\n")
+    return len(lines) - 3
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=("rank", "ld", "check"))
+    ap.add_argument("cmd", choices=("rank", "ld", "check", "list"))
     ap.add_argument("--log", required=True)
     ap.add_argument("--map", required=True, help="the map of the K2_PCPROF=2 build that ran")
     ap.add_argument("--elf", required=True)
@@ -251,6 +272,7 @@ def main(argv=None):
     ap.add_argument("--bmap", help="check: the map of the zw_plan link")
     ap.add_argument("--cg", help="the build's LTO call-graph directory (default: <map dir>/cg)")
     ap.add_argument("--force", help="regex of section names always kept (deadline code the sampler cannot rank)")
+    ap.add_argument("--keep-pins", help="list: an earlier tools/zw_hot.txt whose P entries stay pins")
     ap.add_argument("--data", choices=("all", "small", "none"), default="all", help="the hot block's data to keep (small: no fonts)")
     a = ap.parse_args(argv)
     phases = json.loads(pathlib.Path(a.phases).read_text()) if a.phases else None
@@ -270,6 +292,25 @@ def main(argv=None):
         must |= {i for i, s in enumerate(sections) if forced.search(s[0])}
     kept, used = plan(sections, h, a.end - hot_start, must)
     factor = a.factor or a.b1
+
+    if a.cmd == "list":
+        funcs, _ = parse_nm(nm_text)
+        pins = set()
+        if a.force:
+            forced = re.compile(a.force)
+            pins |= {i for i, s in enumerate(sections) if forced.search(s[0])}
+        extra = set()
+        if a.keep_pins:
+            keep = {base(n) for k, _, _, n in read_list(pathlib.Path(a.keep_pins).read_text()) if k == "P"}
+            of = section_index(sections)
+            pins |= {i for addr, _, nm in funcs if base(nm) in keep for i in [of(addr)] if i is not None}
+            extra = keep - {base(nm) for addr, _, nm in funcs if of(addr) is not None}
+            for n in sorted(extra):
+                print("warning: pin %s is not in the profile build: kept as a pin" % n, file=sys.stderr)
+        head = "from %s (%d samples, --b1 %.2f)" % (pathlib.Path(a.log).parent.parent.name or a.log, len(every), a.b1)
+        n_lines = write_list(sections, h, funcs, pins, a.out, head, extra)
+        print("wrote %s: %d entries (%d pin sections)" % (a.out, n_lines, len(pins)))
+        return 0
 
     if a.cmd == "check":
         bsecs = parse_map(pathlib.Path(a.bmap).read_text(errors="replace"))

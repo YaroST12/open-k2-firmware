@@ -554,6 +554,16 @@ class HotBlock(unittest.TestCase):
 """
         self.assertEqual(g.check_hot(nm)[1], [])
 
+    def test_hot_list_coverage_counts_kept_bytes_samples_and_drift(self):
+        nm = ("08004435 0000004c t _ZN2k23i2c4pollEv\n08010001 00000010 t _ZN2k23lcd4fillEv.isra.0\n"
+              "08050001 00000020 t _ZN2k24menu4openEv\n08060001 00000008 t _ZN2k25pinned4tickEv\n")
+        lst = ("# header\nP 6.0 76 _ZN2k23i2c4pollEv\nP 0.0 8 _ZN2k25pinned4tickEv\nH 2.0 16 _ZN2k23lcd4fillEv\n"
+               "H 1.0 32 _ZN2k24menu4openEv\nH 1.0 4 _ZN2k23old4goneEv\n")
+        info = g.list_coverage(nm, lst)
+        self.assertIn("5 names, 4 matched; 92 B kept in the window, 40 B past it; 80.0 % of the profile's samples", info[0])
+        self.assertIn("1 hot-list names match nothing (10.0 %", info[1])
+        self.assertIn("1 pins lie past the window", info[2])
+
 
 import contextlib
 import json
