@@ -153,6 +153,10 @@ bool caps_this_attach();
 // Link has a tick to latch). While true the K2 presents no Rd, sends no Request and no reply for the device behind it, and
 // opens no CC line. The far-sink half ends with the attach; the latch is the Link's to clear.
 bool sink_downstream();
+// The hand-back's Hard Reset went out (k2/core/handback.hpp): the K2 counts as downstream (no Rd, no self-hold, no Request,
+// tools refused) until a detach at least pd::kHandbackQuietMs after it, so the latch clearing alone never brings the pin back.
+void handback_silence();
+bool handback_silent();
 
 // A run start (charger test START, PD trigger / request) presents Rd itself while no sink is inline: on the
 // line that sees Rp, both lines while none is detected, so a charger alone on the bottom port turns VBUS on

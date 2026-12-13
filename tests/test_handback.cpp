@@ -158,6 +158,29 @@ static void test_auto_second_latch_same_attach_is_refused() {
     CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::Allowed));
 }
 
+static void test_auto_contract_owned_just_before_the_latch_counts() {
+    // the driver drops its sink state on the latch itself (downstream_edge): the contract the K2 held a pass ago is still
+    // the source's, so it is handed back
+    handback::Gate g;
+    g.tick(0, live(false, false, true));
+    const auto e = g.tick(20, live(false, true, false));
+    CHECK_EQ(e.edge, true);
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::Allowed));
+    handback::Gate g2;                                            // no contract before either: nothing to hand back
+    g2.tick(0, live(false, false, false));
+    CHECK_EQ(int(g2.tick(20, live(false, true, false)).verdict), int(pd::HandbackVerdict::RefusedNoContract));
+}
+
+static void test_auto_driver_silence_keeps_the_attach() {
+    handback::Gate g;
+    g.tick(0, live(false, false));
+    CHECK_EQ(int(g.tick(10, live()).verdict), int(pd::HandbackVerdict::Allowed));
+    g.mark();
+    g.tick(100, live(false, false), true);                        // the latch clears, the driver still silent
+    g.tick(100 + 3 * handback::kGoneMs, live(false, false), true);
+    CHECK_EQ(int(g.tick(100 + 3 * handback::kGoneMs + 10, live()).verdict), int(pd::HandbackVerdict::RefusedAgain));
+}
+
 static void test_sequence_sink_left_before_reset_sends_none() {
     g_calls.clear(); g_send_ok = true;
     handback::Seq s;
@@ -199,6 +222,8 @@ int main() {
     test_auto_never_during_or_just_after_a_run();
     test_auto_second_latch_same_attach_is_refused();
     test_sequence_sink_left_before_reset_sends_none();
+    test_auto_contract_owned_just_before_the_latch_counts();
+    test_auto_driver_silence_keeps_the_attach();
     test_replug_hint_after_no_request_until_the_far_sink_asks();
     return test_report("test_handback");
 }

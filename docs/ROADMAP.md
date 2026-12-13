@@ -997,8 +997,12 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     sequence with no prompt, then stays silent for the rest of the attach. Never while a run owns the ports
     (`Ui::ports_busy`: charger test, PD Spec, PD Stress, twin proof, loop probe, FC release) or within 2 s after one:
     those runs end on the latch as before (charger test `Reason::Inline`, PD Spec `Stop::Inline`) and leave the
-    contract where it is. Edge only: a latch refused at its edge stays refused for that attach. One attach = the latch
-    on, through any gap under 5 s (the reset's own VBUS gap); after it, the inline latch keeps every other K2 TX off.
+    contract where it is. Edge only: a latch refused at its edge stays refused for that attach. The contract counts when the K2 held it on the
+    pass before the latch: the driver drops its sink state on the latch itself (`downstream_edge`), so the phase-1 lab
+    command read "no contract owned" after every latch until now. Silence: after the reset the driver counts as downstream
+    (`fusb302::handback_silence`: no Rd, no self-hold, no Request, tools refused) until a detach at least 5 s after the
+    reset, so a latch that clears with the far sink still there does not bring the pinned Rd back; one attach = until
+    then (and the latch off 5 s).
     The one exception to the inline do-not-disturb rule. Display: toast "Handed back to the charger" when the reset
     goes out; 60 s later the `[LINK] handback result` line; if the far sink made no Request, the Sink slice's second
     line says "Replug for fast charge" (a hint, no band, no TX) until it asks or leaves. A self-powered K2 dies in the
@@ -1006,7 +1010,9 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     the same sequence early, or refuses "already handed back this attach". Done in bbc1a2cd, not verified on hardware.
     Host-tested (`tests/test_handback.cpp`: fires once on the latch with a contract; not with no contract, a far
     Request, a second latch in the same attach, or during or just after a run; record gone before the reset; 10 s
-    record-wait and a far sink leaving abort without a reset; the replug hint).
+    record-wait and a far sink leaving abort without a reset; the contract held just before the latch; the replug hint),
+    `tests/test_fusb302_scan.cpp` (`test_handback_silence_keeps_the_pin_off_until_a_real_detach`),
+    `tests/test_ui_connection_page.cpp` (`test_replug_hint_on_the_sink_slice`).
   - Validate: host tests (red first) on the decision: contract owned + inline -> record removed before the reset is
     queued; no contract / far Request seen / second latch -> no reset. Hardware (automatic hand-back): PLUS-boot (or
     self-hold) K2 on the Baseus 140W, a phone plugged on the bottom port, `k2_stream record` running. Expect

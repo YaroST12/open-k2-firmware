@@ -935,7 +935,7 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
     const bool confirm = (flags & remote::kPdFlagConfirm) != 0;
     const pd::SinkStatus& sk = fusb302::sink_status();
     const pd::HandbackFacts facts{ui_.charger_test_busy(), ui_.link().inline_mode(),
-                                  sk.state == pd::SinkState::Ready || sk.held,   // an explicit contract the K2 owns
+                                  sk.state == pd::SinkState::Ready || sk.held || handback::contract_at_latch(),   // the K2's own contract (the latch drops the sink state)
                                   fusb302::far_sink_seen(), handback::done()};
     const pd::HandbackVerdict v = pd::handback_verdict(facts, confirm);
     K2LOG("[LINK] handback verdict=%s (busy=%d inline=%d contract=%d far_req=%d done=%d confirm=%d)\n",

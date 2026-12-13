@@ -21,32 +21,38 @@ namespace k2::handback {
 
 inline constexpr std::uint32_t kRecordWaitMs = 10000;   // the follower scrubs /rd.rec on the inline latch; past this the sequence gives up WITHOUT a reset
 inline constexpr std::uint32_t kResultMs = 60000;       // the [LINK] handback result line comes this long after the reset
-inline constexpr std::uint32_t kGoneMs = 5000;          // the inline latch off this long = the far sink left: the next latch is a new attach
+inline constexpr std::uint32_t kGoneMs = pd::kHandbackQuietMs;   // the inline latch off this long (and no driver silence) = a new attach
 inline constexpr std::uint32_t kBusyGraceMs = 2000;     // a run that owned the ports this recently still counts (the latch may end it first)
 
 // The automatic trigger: the inline latch's rising edge, once per far-sink attach, never while (or just after) a run
 // owns the ports. One attach = the latch on, through any flap shorter than kGoneMs (the reset's own VBUS gap, a
-// session bump), until it has been off for kGoneMs. Edge only: a latch refused at its edge (a run, no contract, a far
-// Request) stays refused for that attach.
+// session bump), until it has been off for kGoneMs and the driver's silence (fusb302::handback_silent) is over. Edge only:
+// a latch refused at its edge (a run, no contract, a far Request) stays refused for that attach. The contract counts as
+// owned when the K2 held it on the last pass before the latch: the driver drops its sink state on the latch itself
+// (downstream_edge), while the source still holds the contract.
 struct Gate {
     bool handed = false;          // a hand-back was armed this attach (automatic or lab): never a second one
     bool prev_inline = false;
     std::uint32_t off_since = 0, busy_at = 0;
     bool busy_seen = false;
+    bool owned_before = false;    // the K2 owned a contract on the last pass before the latch
 
     struct Edge { bool edge; pd::HandbackVerdict verdict; };
     // One pass. f.inline_mode = the latch now; f.charger_test_busy = a run owns the ports now; f.handback_done is ours.
-    Edge tick(std::uint32_t now, pd::HandbackFacts f) {
+    // `silent` = the driver still keeps the hand-back's silence (fusb302::handback_silent).
+    Edge tick(std::uint32_t now, pd::HandbackFacts f, bool silent = false) {
         if (f.charger_test_busy) { busy_seen = true; busy_at = now; }
         else if (busy_seen && now - busy_at < kBusyGraceMs) f.charger_test_busy = true;
         if (!f.inline_mode) {
             if (prev_inline) off_since = now;
             prev_inline = false;
-            if (handed && now - off_since >= kGoneMs) handed = false;
+            owned_before = f.contract_owned;
+            if (handed && !silent && now - off_since >= kGoneMs) handed = false;
             return {false, pd::HandbackVerdict::RefusedNotInline};
         }
         const bool edge = !prev_inline;
         prev_inline = true;
+        f.contract_owned = f.contract_owned || owned_before;
         f.handback_done = handed;
         return {edge, pd::handback_verdict(f, true)};
     }
@@ -106,5 +112,6 @@ void arm(std::uint32_t now);
 Note poll(std::uint32_t now, bool ports_busy);
 bool done();          // a hand-back was already armed this attach (a HandbackFacts input)
 bool replug_hint();   // the far sink made no Request after the reset: "Replug for fast charge" on the Sink slice
+bool contract_at_latch();   // the K2 owned a contract when the latch fired (the lab command's contract fact)
 
 }  // namespace k2::handback

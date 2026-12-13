@@ -28,11 +28,12 @@ void arm(std::uint32_t now) {
 }
 
 bool done() { return g_gate.handed; }
+bool contract_at_latch() { return g_gate.prev_inline && g_gate.owned_before; }
 bool replug_hint() { return g_seq.replug_hint && g_gate.handed; }
 
 Note poll(std::uint32_t now, bool ports_busy) {
     const pd::HandbackFacts f = facts(ports_busy);
-    const Gate::Edge e = g_gate.tick(now, f);
+    const Gate::Edge e = g_gate.tick(now, f, fusb302::handback_silent());
     if (!g_gate.handed) g_seq.replug_hint = false;   // the far sink left: its hint goes with it
     if (e.edge) {
         K2LOG("[LINK] handback auto: verdict=%s (busy=%d contract=%d far_req=%d done=%d)\n", pd::handback_verdict_name(e.verdict),
@@ -48,6 +49,7 @@ Note poll(std::uint32_t now, bool ports_busy) {
                             f.inline_mode);
     switch (ev) {
     case Ev::RecordGone:
+        fusb302::handback_silence();   // silent for the rest of the attach, whatever the latch does
         K2LOG("[LINK] handback: /rd.rec gone after %u ms, Rd dropped, hard reset sent\n", unsigned(now - g_seq.t0));
         return Note::HandedBack;
     case Ev::ResetRefused:
