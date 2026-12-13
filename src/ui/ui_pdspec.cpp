@@ -1079,6 +1079,9 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
         list_.cls = cable_cls_;
         if (target) {   // the card's own identity finds it; the run's list and stable id still tag it
             seed.id.fp_alt = 0; seed.id.sid = id_.sid; seed.id.list = id_.list;
+            // A run that read another VID:PID than the card's: the card is the target all the same, the run's id does not tag it (the
+            // store would take it for another charger's card).
+            if (seed.id.vid != 0 && (seed.id.vid != id_.vid || seed.id.pid != id_.pid)) { seed.id.sid = 0; seed.id.list = nullptr; }
         } else {
             if (chain_card_ != 0) std::construct_at(&seed);   // a failed get() may have left part of a card in it
             seed.id = id_;
