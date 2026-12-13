@@ -16,7 +16,8 @@ failure, but gate.py repeats it after "GATE PASSED" so nobody reads a skipped st
 With IRQs masked the cycle counts are deterministic to a few cycles, so the tolerance is small: per check the larger of
 PCT % of the baseline value and MIN_CYCLES, and at `make perf-baseline` also twice the spread seen over its 5 runs.
 
-Intended flow: `make gate` -> flash -> `make perf-check` (= `python3 tools/gate.py --perf-only`).
+Intended flow: `make gate` -> flash build-selftest/open_k2.k2 (the K2_SELFTEST=1 image the gate builds; its version is build/'s)
+-> `make perf-check` (= `python3 tools/gate.py --perf-only`) -> flash build/open_k2.k2 back.
 
   python3 tools/perf_gate.py            check (what `make perf-check` runs)
   python3 tools/perf_gate.py --baseline re-take the baseline (5 runs, minimum) from the device"""
@@ -34,6 +35,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BASELINE = ROOT / "tools/perf_baseline.json"
 IMAGE_BIN = ROOT / "build/open_k2.bin"
+# Written by the gate's selftest step (tools/gate.py): per check, the functions it reaches that the shipping image inlines and
+# that still run with wait states in the selftest image, so the check reads slower than that code runs in shipping.
+WS_NOTES = ROOT / "build-selftest/selftest_ws.json"
 FWID_OFFSET = 3076        # "K2FW" + version text, app offset (src/core/version.cpp; 0x08004404 - 0x08003800)
 FWID_SIZE = 48
 PORT = os.environ.get("K2_PORT", "/dev/ttyACM0")
@@ -44,7 +48,8 @@ MIN_CYCLES = 50           # ... or this many cycles, whichever is larger
 SERIAL_TIMEOUT_S = 15.0
 # The shell's answer from an image built without K2_SELFTEST=1 (shell.hpp Backend::selftest default).
 NOT_AVAILABLE = "selftest not available"
-NOT_BUILT = "the selftest is not built into this image (K2_SELFTEST=0): build with K2_SELFTEST=1, flash, then make perf-check"
+NOT_BUILT = ("the selftest is not built into this image (K2_SELFTEST=0): flash build-selftest/open_k2.k2 (make gate or "
+             "make docker-build K2_SELFTEST=1 builds it), then make perf-check")
 
 HEADER_RE = re.compile(r"^math selftest \((?P<kv>[^)]*)\):\s*$", re.M)
 CHECK_RE = re.compile(r"^\s*\[(?P<st>PASS|FAIL|SKIP)\]\s+(?P<name>\w+)"
@@ -300,6 +305,26 @@ def hold_device():
         cm.__exit__(None, None, None)
 
 
+def slow_checks(fw, path=WS_NOTES):
+    """{check: [function, ...]} from the gate's selftest_ws.json when it describes the image `fw`, else {}."""
+    try:
+        d = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+    return d.get("checks", {}) if d.get("version") == fw else {}
+
+
+def mark_slow(lines, slow):
+    """The compare() lines, each check that reaches wait-state copies of code the shipping image inlines marked."""
+    out = []
+    for line in lines:
+        name = line.split()[0] if line.strip() else ""
+        fns = slow.get(name)
+        out.append(line + (f"  [may read slow: {len(fns)} function{'s' * (len(fns) > 1)} inlined in shipping run "
+                           f"with wait states here]" if fns else ""))
+    return out
+
+
 def perf_check(built_version=None, baseline_path=BASELINE, say=print, runner=None, lock=hold_device):
     """The gate step. Returns the skip reason, or None when the numbers were checked. Raises PerfError on a
     regression. Prints its findings. `runner` (a function returning selftest text) and `lock` are test seams."""
@@ -325,7 +350,7 @@ def perf_check(built_version=None, baseline_path=BASELINE, say=print, runner=Non
         return f"device busy: {e}"
     errs, notes, lines = compare(baseline, runs)
     say(f"  device {first['fw']}, {len(runs)} runs, per-check minimum vs baseline {baseline.get('version')}")
-    say("\n".join(lines))
+    say("\n".join(mark_slow(lines, slow_checks(first["fw"]))))
     for n in notes:
         say(f"  NOTICE {n}")
     if errs:

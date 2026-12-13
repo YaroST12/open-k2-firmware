@@ -33,6 +33,7 @@
 #include "k2/fastcharge/vooc.hpp"
 #include "k2/core/lab.hpp"
 #include "k2/core/main_loop.hpp"
+#include "k2/core/idle_hw.hpp"
 #if K2_SELFTEST
 #include "k2/core/math_selftest.hpp"
 #endif
@@ -180,7 +181,7 @@ const char* stream_set(unsigned mask, unsigned hz, bool history) {
     return nullptr;
 }
 
-#if K2_SHELL_CMDS   // the CDC command parser and its backend: K2_LAB=1 or K2_SELFTEST=1 (k2sh runs the shipping words over HID)
+#if K2_SHELL_CMDS   // the CDC command parser and its backend: K2_LAB=1 only (k2sh runs the shipping words over HID)
 
 // ---- protocol lab (k2/core/lab.hpp): the table is parsed and confirm-checked by the shell; this runs it ----
 
@@ -268,7 +269,7 @@ struct Line {
     }
 };
 
-#if K2_LAB   // the lab families and the raw dp/dm, cc open, pd silent/rescan, sniff words; a K2_SELFTEST=1 build has the parser only
+#if K2_LAB   // the lab families and the raw dp/dm, cc open, pd silent/rescan, sniff words
 // Which numeric options / flags a command honours. The grammar accepts all of them; an option a command
 // does not use is refused instead of being silently ignored.
 enum : std::uint8_t { kRetries = 1, kTimeout = 2, kPulse = 4, kHold = 8, kWatch = 16, kKeep = 64 };
@@ -1258,6 +1259,42 @@ void raw_to_hiz() { raw_to_hiz_impl(); }
 void silent_end() { silent_end_impl(); }
 #endif
 void session_end() { session_end_impl(); }
+
+#if K2_SELFTEST && !K2_SHELL_CMDS
+// The perf gate's image (K2_SELFTEST=1, no K2_LAB): one typed word, `selftest`, as the shell's (shell.cpp) prints it. The
+// parser and its words stay out, so the image is the shipping code plus the selftest (tools/perf_gate.py sends only this).
+namespace {
+struct SelftestLine {
+    char b[16];
+    std::uint8_t n;
+    bool over;   // the line outgrew b: refused at its end
+};
+constinit SelftestLine g_stl{};
+}  // namespace
+
+void selftest_feed(const char* p, std::uint32_t n) {
+    idle_hw::request(true, systick::millis());   // typed input is a command: wake the screen, full clock
+    for (std::uint32_t i = 0; i < n; i++) {
+        const char c = p[i];
+        if (c != '\r' && c != '\n') {
+            if (g_stl.n < sizeof g_stl.b) g_stl.b[g_stl.n++] = c;
+            else g_stl.over = true;
+            continue;
+        }
+        const std::string_view line(g_stl.b, g_stl.n);
+        const bool any = g_stl.n || g_stl.over;
+        const bool run = !g_stl.over && line == "selftest";   // k2-plain: typed command word
+        g_stl.n = 0;
+        g_stl.over = false;
+        if (run) {
+            if (!selftest::run_math([](std::string_view s, void*) { put(s); mainloop::idle_hook(); }, nullptr))
+                put(K2_P("err: math selftest failed\r\n"));
+        } else if (any) {
+            put(K2_P("err: this image answers `selftest` only (the shell needs K2_LAB=1)\r\n"));
+        }
+    }
+}
+#endif
 }  // namespace detail
 
 }  // namespace k2::shell_hw

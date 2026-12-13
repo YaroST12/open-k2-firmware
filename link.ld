@@ -263,6 +263,7 @@ SECTIONS
   }
 
   ASSERT(__hot_end <= 0x08040000, "hot block (K2_HOT) overflows the zero-wait flash window (0x08000000..0x0803FFFF)")
+  ASSERT((DEFINED(__zw_match_end) ? __zw_match_end : 0) <= 0x08040000, "K2_SELFTEST=1 image: the shipping image's zero-wait fill (tools/zw_place.py --match) does not fit the window, so measured code would run with wait states")
   ASSERT(__zw_page_end <= 0x08040000, "the K2_ZWTEST page (.zw_page) is not inside the zero-wait window")
   ASSERT(__cold_probe_start >= 0x08040000, "cold probe (.cold_probe) landed inside the zero-wait window: the placement canary would measure nothing")
   ASSERT(_snoinit >= ORIGIN(RAM) + 0x660, ".noinit inside the RAM the bootloader zeroes at every reset (below 0x20000660)")
