@@ -1,6 +1,8 @@
 # Open-K2 user guide
 
-How to use the K2 with this firmware. Part 1 gets you running in a few minutes. Part 2 is the full reference: one section per page, tool and setting.
+How to use the K2 with this firmware. Part 1 gets you running in a few minutes. Part 2 is the full reference, with one section per page, tool and setting.
+
+Updated 2026-12-13: prose pass.
 
 - [Part 1: Getting started](#part-1-getting-started)
 - [Part 2: Reference](#part-2-reference)
@@ -15,7 +17,7 @@ Status words used below: **verified** means it was checked on real hardware, **p
 
 The K2 is a pocket USB-C power meter and USB Power Delivery (PD) analyzer with a 240x240 screen and four buttons. It sits between a charger and a device (or in front of a charger alone) and shows voltage, current, power, what the charger offers, what the cable can carry, and what the lines (CC, D+, D-) are doing.
 
-Open-K2 is a free replacement application for it. It is **passive by default**: the PD chip only listens, so plugging the K2 in never changes what a charger or device does. Features that talk to the charger (triggers, the charger test, cable reading, spoofing) run only when you start them.
+Open-K2 is a free replacement application for it. It is **passive by default**: the PD chip only listens, so plugging the K2 in leaves the charger and the device as they were. Features that talk to the charger (triggers, the charger test, cable reading, spoofing) run when you start them.
 
 ## Install it
 
@@ -24,27 +26,27 @@ You need a Chrome or Edge browser and a USB cable.
 1. Open <https://yarost12.github.io/open-k2-firmware/>.
 2. Press **Connect** and pick the K2 in the browser dialog.
 3. Leave **Back up this K2 first (full backup)** ticked. It is ticked every time the page loads.
-4. Press **Flash release vX.Y**. The page first makes a full backup and downloads it as `K2_BACKUP_<version>_<UTC time>.zip`, then checks the image's SHA-256, writes the firmware, verifies it and restarts the K2. Keep the ZIP somewhere safe: it lets you put the K2 back the way it was.
+4. Press **Flash release vX.Y**. The page makes a full backup and downloads it as `K2_BACKUP_<version>_<UTC time>.zip`. It then checks the image's SHA-256, writes the firmware, verifies it and restarts the K2. Keep the ZIP somewhere safe. It restores the K2 to its previous state.
 
-If the K2 is running the app when you press Flash, the page sends it into the bootloader first; press **Connect** again when it reappears as `WITRN.K2`, then press Flash again. The backup runs at that point.
+If the K2 is running the app when you press Flash, the page sends it into the bootloader. Press **Connect** again when it reappears as `WITRN.K2`, then press Flash again. The backup runs at that point.
 
-If you untick the box, the page warns you: the flash erases the firmware that is on the K2 now, and without a backup it cannot be brought back.
+If you untick the box, the page warns you that the flash erases the current firmware, and without a backup you cannot restore it.
 
-If the K2 is not recognised (it runs nothing useful, or USB is off), hold **MINUS** while plugging in the USB cable. That always puts it in the bootloader, ready to flash.
+If the K2 is not recognised (it runs nothing useful, or USB is off), hold **MINUS** while you plug in the USB cable. This puts it in the bootloader, ready to flash.
 
 Other ways: pick a `.k2` file with the page's file picker, or use the Python flasher: `python3 tools/k2_flasher.py flash open_k2.k2 --auto-dfu` (it also makes the full backup first, into `runs/k2-backup-<UTC time>`; `--backup-dir <folder>` chooses the place, `--no-backup` skips it). Details: [Backup, restore and recovery](#backup-restore-and-recovery).
 
 ## Turn USB on (once)
 
-USB is **off** after a fresh flash. Without it the K2 still works as a meter, but the remote control and the browser tools have nothing to talk to.
+USB is **off** after a fresh flash. The K2 still works as a meter, but the remote control and the browser tools need USB.
 
-1. On the K2 press MINUS once from Home: that is the **K2** page (the last page of the ring). Press OK to enter it.
+1. On the K2 press MINUS once from Home. This opens the **K2** page, the last page of the ring. Press OK to enter it.
 2. Open **USB Link**, select **HID** (or **WebUSB** for the browser dashboard on Android), press OK to toggle.
 3. Unplug and replug the K2 (the left port, C-to-A or C-to-C).
 
 ## The four buttons
 
-The strip along the button edge **always shows what each button does right now**; a blank slot does nothing. The opposite edge shows the page name and live V, A and W.
+The strip along the button edge **always shows what each button does right now**. A blank slot does nothing. The opposite edge shows the page name and live V, A and W.
 
 | Button | In the ring | On an entered page |
 | :--- | :--- | :--- |
@@ -55,9 +57,9 @@ The strip along the button edge **always shows what each button does right now**
 
 - **Long BACK** (0.5 s): in the ring, jump to the page chosen in Settings > Long Back (Home by default); on an entered page, back to the ring on the same page.
 - **Long OK**: a second action where the strip shows one (Share, Reset, Delete...).
-- **OK and BACK held together for 3 s** reboot the K2 from any page. A card ("Reboot in N", "release to cancel") appears after 1 s; let go of either button to cancel.
+- **OK and BACK held together for 3 s** reboot the K2 from any page. A card ("Reboot in N", "release to cancel") appears after 1 s. Release either button to cancel.
 - **MINUS and PLUS held together** rotate the screen through the four orientations (remembered across boots).
-- A BACK held for 5 s stops a running charger test.
+- BACK held for 5 s stops a running charger test.
 
 ## Navigation map
 
@@ -95,27 +97,27 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 ### See what a charger offers over PD
 
 1. Plug the charger in.
-2. Go to **Link** (MINUS five times from Home, or PLUS five times): the Charger slice shows the best offer, the PD revision and the offers. Opening it sends nothing; inline, the offers are read from the wire. Before any read it says so.
+2. Go to **Link** (MINUS five times from Home, or PLUS five times). The Charger slice shows the best offer, the PD revision and the offers. Opening it sends nothing. Inline, the K2 reads the offers from the wire, and before any read it says so.
 3. Enter Link, select Charger and press OK: **Reset & re-read** asks the charger again, **Spec & offers** opens the full list.
 
 ### Run the charger test and share the result
 
 1. Plug the charger in with **no load** and nothing on the other port. Go to **Link**, enter it, select **Charger**, press OK and choose **Test charger**.
 2. Pick the depth and a preset (for example **PD only**), then a cable identity, then the Review step.
-3. Press OK on START, then OK again within 5 seconds. Wait: the K2 steps through voltages and holds each briefly.
+3. Press OK on START, then OK again within 5 seconds. Wait while the K2 steps through voltages and holds each briefly.
 4. On Results, long OK shows a QR code. A phone camera opens a results page with badges for what the charger achieved. The result is kept in **Tools > Charger library**.
 
 ### Read a cable's e-marker
 
 1. Plug the cable into the bottom port alone, or with its other end in a charger. No phone or laptop on the other port.
-2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**: when the read ends the chip details open. The record stays until a different cable identity is read, through sleep and unplug. With a device inline the K2 never transmits: the cable read only listens (no VCONN).
+2. Go to **Link**, enter it, select **Cable**, press OK and choose **Read e-marker**. When the read ends, the chip details open. The record stays through sleep and unplug until the K2 reads a different cable identity. With a device inline the K2 never transmits. The cable read only listens and uses no VCONN.
    - Cable alone and no answer: the K2 keeps asking ("Reading. Wiggle cable") until it reads or you press BACK. A chip that stays silent ("Chip, no answer": "Wiggle, or use a charger") often answers on a charger. Silent beside a charger that waits on the cable unpowered: "Actions: Reset & re-read" wakes the charger, which asks the cable when it attaches.
    - On a charger and no answer: the K2 cycles the line so the charger asks the cable itself. A K2 powered only by the charger asks first (REBOOT CHARGER). A read that only listens and hears nothing, and the Cable tab with a device inline, say "Replug charger to read": the charger asks the cable when it is plugged in.
 3. **Save cable** keeps it. Saved cables are listed under **Saved cables** and exported as JSON with `k2_remote.py emarker`.
 
 ### Ask a charger for a voltage
 
-1. Plug a PD charger in. Make sure **nothing is connected to the output**.
+1. Plug a PD charger in. Leave the output **empty**.
 2. **Tools > PD Trigger**: pick the offer, the voltage and the current, then press OK on Send. Anything above 5 V needs a confirm.
 3. BACK ends it and returns the charger to 5 V.
 For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with **SCAN**).
@@ -127,12 +129,12 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 
 ## Safety in one place
 
-- Check your unit's voltage rating: the K2 comes as a **36 V** or a **48 V** model, and this firmware is tested on the 36 V one. Never trigger above your model's limit.
+- Check your unit's voltage rating. The K2 comes as a **36 V** or a **48 V** model, and this firmware is tested on the 36 V one. Never trigger above your model's limit.
 - Only these features can put more than 5 V on the port: **FC Trigger**, **PD Trigger**, the **Charger test**, **PD Spec** and **Sink library** (Prove live). All of them expect **no load** on the output.
 - Every trigger above 5 V asks for a confirmation (two OK presses within a few seconds) and returns to 5 V when you leave.
 - **Spoof** and **Read e-marker** use the CC line and VCONN. Do not run them with a phone or laptop on the other port.
-- Quick Charge at 20 V failing is expected (the K2 is limited to 12 V for QC2/QC3 in normal use) and is not a fault.
-- Flash is written only by actions that say so: Save cable, Delete, Settings that are "remembered", Charger library, Battery runs, Sink library. See [Where things are stored](#where-things-are-stored).
+- Quick Charge at 20 V fails as expected, because the K2 limits QC2 and QC3 to 12 V in normal use. This is not a fault.
+- Only these actions write flash: Save cable, Delete, Settings that are "remembered", Charger library, Battery runs and Sink library. See [Where things are stored](#where-things-are-stored).
 
 ---
 
@@ -156,36 +158,36 @@ For QC, AFC, FCP, SCP and VOOC chargers use **Tools > FC Trigger** (start with *
 
 ## Controls in detail
 
-Every press has three kinds: **short** (acts on release), **long** (fires at 0.5 s, while still held) and **hold** (5 s).
+A press is **short** (acts on release), **long** (fires at 0.5 s while still held) or **hold** (5 s).
 
-- **Ring view** (a page is shown, its name in grey on the rail): short PLUS / MINUS show the next / previous page, wrapping round. Short OK enters the page. Short BACK goes Home. Long BACK jumps to the page set in Settings > Long Back (Home by default). A page that is not entered shows no focused row.
-- **Entered** (the page name on a navy cell): the page takes the keys: PLUS / MINUS scroll or step its rows (on Link: the Charger, Cable and Sink slices), OK runs the focused row. Short BACK steps up one level (out of a detail, a tool, a menu) and at the top leaves to the ring on the same page. Long BACK returns to the ring on the same page.
+- **Ring view** (a page is shown, its name in grey on the rail): short PLUS / MINUS show the next / previous page, wrapping round. Short OK enters the page. Short BACK goes Home. Long BACK jumps to the page set in Settings > Long Back (Home by default). A page that is not entered has no focused row.
+- **Entered** (the page name on a navy cell): the page takes the keys. PLUS / MINUS scroll or step its rows (on Link, the Charger, Cable and Sink slices), and OK runs the focused row. Short BACK steps up one level (out of a detail, a tool, a menu) and, at the top, leaves to the ring on the same page. Long BACK also returns to the ring on the same page.
 - **Tools** opened from Link or Tools return there on BACK.
-- **OK + BACK held together (3 s)** works everywhere and reboots the K2. After 1 s a counting card ("Reboot in N", "release to cancel") appears; let go of either button before it reaches zero to cancel. While both are held, neither button does its own action; each works again from its next press.
-- **A BACK hold (5 s)** stops a running charger test. While any test runs, BACK reads **Stop** in red and stops it first; a second BACK leaves.
+- **OK + BACK held together (3 s)** reboots the K2 from any page. After 1 s a counting card ("Reboot in N", "release to cancel") appears. Release either button before it reaches zero to cancel. While both are held, each button's own action is off until its next press.
+- **A BACK hold (5 s)** stops a running charger test. While any test runs, BACK reads **Stop** in red and stops the test first. A second BACK leaves.
 - **MINUS and PLUS held together** cycle the screen orientation (remembered across boots).
-- **Label strip**: lists read Up and Dn, value pages - and +; OK reads one verb. A blank slot means the button does nothing there.
+- **Label strip**: lists read Up and Dn, value pages read - and +, and OK reads one verb. A blank slot means the button has no action there.
 
-Colours follow one scheme everywhere: green = good or ready, amber = caution, red = fault or failed, grey = not applicable or stale.
+Colours mean the same everywhere: green is good or ready, amber is caution, red is fault or failed, and grey is not applicable or stale.
 
 ## The ring pages
 
-The K2 starts on **Home** in the ring view. Home, Lines, Numbers, Graph and Ripple are live meter pages; they never change what the charger or device does.
+The K2 starts on **Home** in the ring view. Home, Lines, Numbers, Graph and Ripple are live meter pages and leave the charger and device as they are.
 
 ### Home
 
 ![Home](img/ui/home.png)
 
-The live meter; the K2 boots into it.
+The live meter. The K2 boots into it.
 
 - **One big number** at the top: power (W) by default, with `Max/Peak` (the contract maximum and the session peak) at the top right, the flow arrow, and a **limit bar** with a tick at 90 % of the contract. On entered Home, PLUS / MINUS make V or A the big number instead.
 - **V and A** below: each with its contract value and live value (`20V/20.04V`, `5A/1.83A`) and a trend.
 - **Three info boxes**: by default PD CHG/SNK (what the charger offers and what the sink took), ENERGY (Wh and Ah) and E-MARKER (the cable rating and USB speed). Settings > Home boxes picks each from PD CHG/SNK, ENERGY, DROP, E-MARKER, CC1/2, D+/D-, BATT and LOAD R. A box whose reading starts to move shows a small cyan dot for 5 s.
-- **Alarms**: power turns amber from 90 % of the contract ("93% OF 100W") and red above it ("OVER 100W LIMIT"); the
+- **Alarms**: power turns amber from 90 % of the contract ("93% OF 100W") and red above it ("OVER 100W LIMIT"). The
   current does the same against the contract current, except on PPS, where the charger runs at its current limit by design.
   Volts have no alarm.
 - Two info rows at the bottom: the trend window, the protocol and CC line and the elapsed time; then the PD diagnosis.
-- **NO VBUS** pill (top right) when the port has no voltage; the K2's role as a dim word at the bottom right: `inline`
+- **NO VBUS** pill (top right) when the port has no voltage. A dim word at the bottom right gives the K2's role: `inline`
   while it is passive, `sink` while it draws power itself.
 
 | Button | In the ring | Entered |
