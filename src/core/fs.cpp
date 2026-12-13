@@ -12,7 +12,7 @@
 
 namespace {
 // CRC-32, reflected polynomial 0x04C11DB7, one entry per byte value. A byte a lookup: about half the time of the 64 B nibble table it
-// replaced (two lookups a byte) in the loop the profile put at 9-15 % of a save (runs/2026-12-12-io/pcprof).
+// replaced (two lookups a byte) in the loop the profile put at 9-15 % of a save.
 constexpr std::array<std::uint32_t, 256> crc_table() {
     std::array<std::uint32_t, 256> t{};
     for (std::uint32_t i = 0; i < 256; ++i) {
@@ -77,7 +77,7 @@ bool tmp_name(const char* path, char (&out)[kPathMax]) {
 }
 
 // FNV-1a: tells the content of one call from another's (not a check against damage). Zero-wait and out of line: inlined into
-// Fs::flight (wait-state flash) it took 7 % of a stepped save's samples (runs/2026-12-12-io/pcprof2).
+// Fs::flight (wait-state flash) it took 7 % of a stepped save's samples.
 constexpr std::uint32_t kFnv = 2166136261u;
 [[gnu::noinline]] K2_HOT std::uint32_t fnv(std::uint32_t h, const void* p, std::size_t n) {
     const auto* b = static_cast<const std::uint8_t*>(p);

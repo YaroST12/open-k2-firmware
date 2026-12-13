@@ -215,7 +215,7 @@ void range_floor() {
     CHECK_EQ(g.r.eff_hi(), 11000);
 }
 
-// The UGREEN 65W, APDO 5 500 mV pass (hardware 2026-12-11, runs/shape-fix2/up500-apdo5): 10.0 -> 10.5 V lands at 10.49 V and steps to
+// The UGREEN 65W, APDO 5 500 mV pass (hardware 2026-12-11): 10.0 -> 10.5 V lands at 10.49 V and steps to
 // 10.59 V ~35 ms later (unsteady: not fed), 11.0 V lands at 10.99 V. The top is 11.0 V: the level after the unsteady one is judged from
 // 10.0 V over the 1.0 V between the requests. Was "eff 5.0-10.0 V (plateau)".
 void range_unsteady_bridged() {

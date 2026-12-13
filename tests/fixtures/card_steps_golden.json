@@ -3623,7 +3623,7 @@
    ]
   }
  ],
- "generator": "runs/web-report/gen_steps.cpp (report_card::steps::encode over tests/card_steps_fixture.h) -> runs/web-report/steps_blobs.txt -> runs/web-report/gen_golden.py (report_card.decode_steps)",
+ "generator": "gen_steps.cpp (report_card::steps::encode over tests/card_steps_fixture.h) -> steps_blobs.txt -> gen_golden.py (report_card.decode_steps)",
  "truncated": {
   "blob_hex": "6304d1184b6400004bb400004bf000004b2c01007d900100590869b02010c8138140902282c1204504044294080a056b1b84c518224aa28c50895ab2270aaa9b29ededa5b79b02400194110a514b14443c79c000928882a82505229ed87040b52c39c1100010401e4800514001ca48814966c9093600b0206540a6011804641aa04140a6011c202073000f023207",
   "name": "example_100w_truncated",

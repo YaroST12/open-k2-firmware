@@ -147,5 +147,11 @@ class Trace2ScenarioTest(unittest.TestCase):
         self.assertEqual(rows(text, "episode")[0][4:6], ["line", "1"])
 
 
+class ShortTest(unittest.TestCase):
+    def test_header_names_the_folder_only(self):
+        # runs/ is local: a scenario header carries the recording's base name, never a path
+        self.assertEqual(t2s.short(Path("/x/runs/2026-11-11-late-attach/cycles")), "cycles")
+
+
 if __name__ == "__main__":
     unittest.main()

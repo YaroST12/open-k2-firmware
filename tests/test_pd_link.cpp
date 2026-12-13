@@ -465,8 +465,8 @@ static void test_a_voltage_the_k2_set_itself_is_never_foreign() {
 }
 
 // A sink's Rd on a CC line while the K2 itself presents none and has no contract (a phone or laptop on the far side) is no longer
-// a latch: hardware 2026-11-15 read ~1.75 V on CC2 of a USB-A charger with nothing plugged in (runs/cuktech-usba/cc-flip.txt in the
-// main checkout), so a CC level proves nothing. The levels still reach the Link for the waiting classifier; the latch ignores them.
+// a latch: hardware 2026-11-15 read ~1.75 V on CC2 of a USB-A charger with nothing plugged in (CUKTECH USB-A port, through
+// every no-load cut), so a CC level proves nothing. The levels still reach the Link for the waiting classifier; the latch ignores them.
 static void test_a_sink_band_cc_level_never_latches() {
     Link l;
     for (std::uint32_t t = 0; t < 60000; t += 100) {

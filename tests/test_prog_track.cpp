@@ -146,7 +146,7 @@ static void test_a_withdrawn_deep_fold_is_a_dip() {
     f.feed(10100, 10090); f.feed(10200, 9500); f.feed(10300, 9500);
     CHECK_COND(f.found()); CHECK_COND(!f.dipped());
 }
-// UGREEN Nexode Air 65W, 2026-12-09 (runs/2026-12-09-ugreen65-ct-chain/run2): 20 mV sweeps that track within -12..+8 mV except
+// UGREEN Nexode Air 65W, 2026-12-09: 20 mV sweeps that track within -12..+8 mV except
 // one overshoot point read before it settled. Measured: the requests, 10.032 V at 10.04 V and 16.042 V at 16.06 V (the logged
 // "fold" and its level), the 100 mV cells (card 13: -11..0 mV on 5-11 V, -32..+8 on 5-21 V), the tops (10.993 V at 11 V,
 // 20.975 V at 21 V). Assumed: the overshoot point's level (only bounded below: >= 10.083 V and >= 16.093 V, the rule fired) and

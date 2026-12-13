@@ -1050,7 +1050,7 @@ static void test_plan_pending_ignores_verdicts() {
 }
 
 // ---- The write gate: no journal write while the source's own requests are due (docs/protocols/PD_SINK_REPLIES.md, latency) ----
-// runs/ugreen-qa/r2-stream: the arm's writes ran 80 ms after the link went quiet, 226 ms after PS_RDY; the source's Get_Sink_Cap
+// UGREEN X865: the arm's writes ran 80 ms after the link went quiet, 226 ms after PS_RDY; the source's Get_Sink_Cap
 // came in mid-write and its answer left 14.8 ms after the frame.
 static void test_the_write_gate_keeps_writes_out_of_the_post_contract_window() {
     namespace cj = k2::charger_journal;

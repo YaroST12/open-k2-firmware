@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The Graphs page's pure model (lab runs/ui-home/graphs-lab.html v5, approved 2026-11-14): band geometry, the fixed Y
+// The Graphs page's pure model (graphs lab v5, approved 2026-11-14): band geometry, the fixed Y
 // scales, the Wh scale, the header and span texts, the W limit of a contract and the info line's layout. No hardware,
 // no drawing: tests/test_graphs_model.cpp covers it.
 //

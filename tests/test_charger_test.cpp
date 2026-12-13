@@ -97,7 +97,7 @@ struct Fake final : ct::Env {
     int serve_caps_from = 1;   // the first fc request that reads the limits: the engine clears them at a session start, so a first attempt that a cut ends before the read leaves none
     std::vector<fc::Proto> protocols;
     fc::Proto no_response_proto = fc::Proto::Count;   // a protocol whose engine fails with NoResponse on the first raised request
-    // A unit that acks every setpoint and never moves VBUS (Baseus 140W SCP, runs/newcharger-2026-11-17/deep1): a request at least
+    // A unit that acks every setpoint and never moves VBUS (Baseus 140W SCP): a request at least
     // 300 mV off 5 V stays Negotiating at 5 V; with no_change_early the engine ends it as NoChange kScpNoChangeMs later (without,
     // the old engine: the Runner's row timeout decides). restart_after_flat: that session's release is followed by the source's
     // own output restart (restart_*), as that charger's was after every write session.
@@ -513,17 +513,17 @@ struct Fake final : ct::Env {
     int vbus_after_handover = 5000;
     uint32_t chatter_until = 0;   // a charger that still sends caps until this time, then goes quiet
     uint32_t chatter_from = 0;    // ... starting at this time (0 = from the attach)
-    // pattern output-reset-after-unanswered-scp (UGREEN X865, runs/ugreen-qa/r1a-stream, 2026-11-15): restart_on_release'th fc release
+    // pattern output-reset-after-unanswered-scp (UGREEN X865, 2026-11-15): restart_on_release'th fc release
     // (0 = never) is followed restart_delay_ms later by a cut of the source's own output (VBUS 0.1 V for restart_dark_ms, the attach
     // session unchanged: the Rp stays), then VBUS is back at 5 V and restart_caps_ms after that the source announces its list to the
     // PD-silent sink for restart_chatter_ms (r1a: ~300 ms after VBUS; the same charger's PD-silent attach announced for ~6.1 s).
     int restart_on_release = 0; uint32_t restart_delay_ms = 30, restart_dark_ms = 1000, restart_caps_ms = 100, restart_chatter_ms = 0;
     uint32_t restart_at = 0, restart_back_at = 0;
-    // The same charger's restart as a whole (runs/2026-12-10-loopstalls-hw/soak test 30): after a cut or a restart its D+/D- block is
+    // The same charger's restart as a whole (2026-12-10 soak test 30): after a cut or a restart its D+/D- block is
     // back only port_boot_ms after VBUS (a handshake before that gets no answer: D+ still high, pre=1), and a cut's comeback announces the
     // list to the PD-silent sink for cut_chatter_ms (from restart_caps_ms after VBUS). port_back_at = the last comeback of either.
     uint32_t port_boot_ms = 0, cut_chatter_ms = 0, port_back_at = 0; int boot_refused = 0;
-    // pattern reannounce-after-own-release (Anker IQ4, runs/qc2b-2026-11-21): the source reads every D+/D- release (the fc engine's reset to
+    // pattern reannounce-after-own-release (Anker IQ4): the source reads every D+/D- release (the fc engine's reset to
     // 5 V) as a re-plug and announces its list to the PD-silent sink reannounce_after_ms later, for reannounce_ms, VBUS never below 5 V.
     // attach_flood_ms: the same announcement after every PD-silent attach (the IQ4's first attach: ~7.4 s of caps).
     uint32_t reannounce_after_ms = 0, reannounce_ms = 0, attach_flood_ms = 0; int reannounces = 0;
@@ -5013,7 +5013,7 @@ static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
         if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
 }
 
-// UGREEN Nexode Air 65W, 2026-12-09 (runs/2026-12-09-ugreen65-ct-chain/run2): both PPS rows ended Pass with "folds back" at a
+// UGREEN Nexode Air 65W, 2026-12-09: both PPS rows ended Pass with "folds back" at a
 // 20 mV point after a short overshoot (10.02 V read >= 10.083 V, 10.04 V read 10.032 V; 16.04 V / 16.06 V -> 16.042 V), yet both
 // ranges track and reach their top. The overshoot level is assumed (+70 / +60 mV, the log only bounds it); the rest is measured.
 // No fold, no caution, no located fold; the overshoot still counts in the record's extrema.
@@ -5534,7 +5534,7 @@ static void test_pps_deep_sweep_records_the_mean_of_a_noisy_point() {
     CHECK_EQ(int(rw7->sum.worst_err) >= -10 && int(rw7->sum.worst_err) <= 10, true);   // the level, not the +-40 mV swing
     CHECK_EQ(int(rw7->sum.max_err) <= 10 && int(rw7->sum.min_err) >= -10, true);
 }
-// ROADMAP "PPS step walk judged by total + trend" (hardware 2026-11-10, runs/2026-11-10-pps13): a good PPS source's
+// ROADMAP "PPS step walk judged by total + trend" (hardware 2026-11-10): a good PPS source's
 // output keeps creeping up 20-36 mV for ~2 s after each PS_RDY, so one 20 mV step reads anywhere from <= 0 to ~+36 mV
 // while the 5-step total is right (~95 mV). The walk is judged by the total and the upward trend of all six levels; only
 // a jump of 2 x kStepMv or more (coarse rounding) fails a single step.
@@ -6307,7 +6307,7 @@ static void test_a_retried_first_ufcs_row_replans_like_an_unretried_one() {
     CHECK_EQ(rr.evidence().cut_retries, 1);
     expect_same_plan(all_rows(rc), all_rows(rr));
 }
-// pattern output-reset-after-huawei-release (UGREEN X865, runs/2026-12-10-loopstalls-hw/soak test 30): in a PD-silent Legacy attach the source
+// pattern output-reset-after-huawei-release (UGREEN X865, 2026-12-10 soak test 30): in a PD-silent Legacy attach the source
 // cuts its output for ~1 s (VBUS 0.18 V) after an FCP/SCP session, restarts and announces its list again. Its D+/D- block comes back later
 // than VBUS: the cut retry that went ~0.2 s after the comeback found D+ high and got no handshake, and the UFCS rows were skipped. A
 // retry (or the next row) after such a restart waits like a fresh PD-silent attach (SteadyMs + FirstWaitMs from the comeback) and passes.
@@ -7323,7 +7323,7 @@ static bool run_to_second_legacy_baseline(Fake& f, ct::Runner& r) {
     return run_until(f, r, [&] { return f.handed && r.state() == ct::State::Baseline && r.unit() == ct::Unit::Qc3; }, 120000) &&
            count_unit_verdict(r, ct::Unit::Qc2, ct::Verdict::Pass) > 0;
 }
-// OnePlus 120 W SUPERVOOC brick on USB-C, 2026-11-11 (runs/2026-11-11-integ-hw/oneplus-usbc): the vendor units ran in the PD-silent
+// OnePlus 120 W SUPERVOOC brick on USB-C, 2026-11-11: the vendor units ran in the PD-silent
 // attach; at the next unit's Baseline the source took its Rp and its output away (VBUS 4.08 V, then bleeding down, no current, the
 // session changed). That is the source's own cut, not an elevated source. The Baseline only ever waited that out before the first
 // legacy row of the RUN: the earlier units' rows switched the wait off ("UNSAFE: unplug source / 5V release failed", every later unit
@@ -7476,7 +7476,7 @@ static void test_pd_attach_without_vbus_or_caps_is_no_reattach() {
 // Reason::WrongVoltage (#43, after Withdrawn): a 5 V contract (PS_RDY at PDO 1) held at the wrong voltage
 // on VBUS when kAttachContractMs runs out (pattern shared-bus-split).
 constexpr ct::Reason kWrongVoltage = ct::Reason::WrongVoltage;
-// pattern shared-bus-split (2026-11-09, runs/2026-11-09-splitter): the attach's 5 V contract is granted
+// pattern shared-bus-split (2026-11-09): the attach's 5 V contract is granted
 // (PS_RDY at PDO 1) but the source holds 7.6 V on VBUS the whole time (the other output's PPS level),
 // decaying to 1.63 V before the timeout. When kAttachContractMs runs out the unit's rows must fail with
 // WrongVoltage and the HIGHEST VBUS seen during the wait (7600), not the reading at the timeout (1633).
@@ -7498,7 +7498,7 @@ static void test_pd_attach_5v_contract_held_at_wrong_voltage_fails_wrong_voltage
     CHECK_EQ(wrong > 0, true);
     CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach), 0u);
 }
-// The streamB2 replay (2026-11-09, runs/2026-11-09-splitter/streamB2/timeline.txt): the attach's 5 V contract is
+// The streamB2 replay (2026-11-09): the attach's 5 V contract is
 // granted at 7.6 V (PS_RDY at PDO 1, the other output's PPS level) and ~2 s into the 3 s kAttachContractMs wait
 // the splitter cuts VBUS and Rp and never comes back. PS_RDY was SEEN during the wait, so the rows must fail
 // WrongVoltage with the highest VBUS of the wait (7600) - not NoReattach. Today the teardown wins: the Rp-restart
@@ -7547,8 +7547,8 @@ static void test_pd_attach_rp_drop_restarts_the_wait_once() {
     CHECK_EQ(count_reason_all(r, kWrongVoltage), 0u);
     CHECK_EQ(count_unit_verdict(r, ct::Unit::Pd, ct::Verdict::Pass) > 0, true);   // the unit ran
 }
-// (B5, pattern shared-bus-split; the streamB2 replay values of runs/2026-11-09-splitter/streamB2 - PS_RDY at PDO 1
-// with VBUS held at 7600 - and the B5 run runs/2026-11-10-splitter-wrongv, VBUS 8470): with a live PDO 1 contract and
+// (B5, pattern shared-bus-split; the streamB2 replay values of 2026-11-09 - PS_RDY at PDO 1
+// with VBUS held at 7600 - and the B5 run of 2026-11-10, VBUS 8470): with a live PDO 1 contract and
 // VBUS outside vSafe5V, START's preflight refuses WrongVoltage, and the refusal's log line names the measured level
 // ("VBUS 8.5 V on a 5 V contract (shared bus)") - not Release with a bare mV. Without the contract (a source holding
 // 7.6 V with no PD) it stays Release, and a safe 5 V under the contract runs.
@@ -8506,7 +8506,7 @@ static void test_a_genuinely_different_list_replans_per_row_but_another_revision
 }
 
 // ---- pattern budget-reannounce-mid-run: a mid-run re-announce that drops one offer re-plans the PD rows per row ----
-// Anker 2-way splitter behind a Baseus 140 W (2026-11-09, runs/anker-split): first list 5/9/15 V 1.5 A + 20 V 2.5 A; ~4 s into
+// Anker 2-way splitter behind a Baseus 140 W (2026-11-09): first list 5/9/15 V 1.5 A + 20 V 2.5 A; ~4 s into
 // the run it re-split its budget with the dock on its other output and re-announced 5 V 1.5 A, 9 V 3 A, 15 V 3 A (20 V gone).
 static pd::SourceCaps splitter_caps() {
     pd::SourceCaps c; c.valid = true; c.spec_rev = 2; c.active_cc = 1; c.num_pdos = 4; c.raw_header = 0x7181;
@@ -8635,7 +8635,7 @@ static void test_a_reannounce_that_places_no_row_is_a_resplit_not_offers_changed
     CHECK_EQ(r.evidence().rebalanced, 1u);
 }
 
-// ---- k2/resplit-all (2026-11-17): the Anker 2-way splitter trace, runs/splitter-offers/r1/old/timeline.txt ----
+// ---- k2/resplit-all (2026-11-17): the Anker 2-way splitter trace ----
 // Caps 5/9/12/15/20 V at 1.5 A. The rows run top-down; after the 20 V row passed the splitter re-announced 5 V 1.5 A + 9 V 3 A (the
 // other port took the budget): 15 V and 12 V were gone. That is a re-split like any other:
 // those rows are Withdrawn, the 9 V and 5 V rows run on the new list, then the unit stays open for kWithdrawnWaitMs for the offer to
@@ -9130,7 +9130,7 @@ static void test_an_inline_refusal_names_what_latched_it() {
     CHECK_EQ(g_stub.log_text.find("[TEST] preflight refused: load attached (5100 mV)") != std::string::npos, true);
 }
 
-// Legacy early end (Baseus 140W deep run, runs/newcharger-2026-11-17/deep1): the unit acked the setpoints of its SCP raise rows and VBUS
+// Legacy early end (Baseus 140W deep run): the unit acked the setpoints of its SCP raise rows and VBUS
 // never left 5 V; each row cost the 12 s row timeout and the source's own restart after it. The engine's NoChange ends the first raise row,
 // the unit's other raise rows are skipped with the same reason, and the 4.5 V / 5 V rows still run.
 struct FlatScp { uint32_t total_ms = 0; int requests = 0; std::vector<int> mvs; std::vector<ct::Step> steps; };
@@ -9168,7 +9168,7 @@ static void test_scp_ack_without_voltage_ends_early_and_skips_the_raises() {
     std::printf("legacy early end: unit %u ms -> %u ms (requests %d -> %d)\n", then_.total_ms, now_.total_ms, then_.requests, now_.requests);
     CHECK_EQ(then_.total_ms > now_.total_ms + 30000, true);
 }
-// Baseus FH22 USB-A (runs/scp-hv, 2026-12-08): 10 V and 4.5 V acked, VBUS flat, and the set readback never showed the target (the
+// Baseus FH22 USB-A (2026-12-08): 10 V and 4.5 V acked, VBUS flat, and the set readback never showed the target (the
 // 16-bit set is stored, not applied; 0xCA is held at the 5 V floor). Not proven a charger fault: those rows are skipped "set not taken",
 // the 12 V row (the same 16-bit set) is skipped with them, 4.5 V (the 8-bit set) still runs, and nothing reads as a fail.
 static void test_scp_set_not_taken_is_a_skip_not_a_fail() {
@@ -9329,7 +9329,7 @@ static void test_scp_no_change_without_restart_does_not_wait() {
     }
 }
 
-// pattern output-reset-after-unanswered-scp (UGREEN X865, runs/ugreen-qa/r1a-stream, 2026-11-15; user decision 2026-11-15: the row
+// pattern output-reset-after-unanswered-scp (UGREEN X865, 2026-11-15; user decision 2026-11-15: the row
 // waits): 27 ms after a Legacy row's reset to 5 V the source cut its output (0.1 V for ~1 s) and announced Source_Capabilities to the
 // PD-silent sink ~300 ms after VBUS was back. The next row went out ~100 ms after the return and the fc engine's link guard refused it
 // "PD or load active" (or, a tick later, the Runner skipped the unit as PD active). The row waits through the restart: VBUS back, then
@@ -9462,7 +9462,7 @@ static void test_legacy_restart_wait_is_bounded_and_a_load_still_refuses() {
     }
 }
 
-// pattern reannounce-after-own-release (Anker IQ4, runs/qc2b-2026-11-21): the source reads every D+/D- release as a re-plug and announces
+// pattern reannounce-after-own-release (Anker IQ4): the source reads every D+/D- release as a re-plug and announces
 // its list to the PD-silent sink again, VBUS at 5 V all along. That announcement is the source's answer to our own release, not PD
 // traffic of its own: the unit waits in place until it stops (the link guard lets the next request through after 2 s of quiet) instead of
 // detaching, attaching and waiting out the attach's announcement again; the SCP rows no longer read it as "PD active".
@@ -9590,7 +9590,7 @@ static void test_load_during_the_reannounce_wait_stops_the_run() {
     CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Stopped; }, 20000), true);
     CHECK_EQ(f.fc_times.size(), size_t(1));
 }
-// pattern legacy-start-races-announcement (Baseus 140W, runs/legacy-speed): quiet_ms 0 starts the first handshake inside the source's
+// pattern legacy-start-races-announcement (Baseus 140W): quiet_ms 0 starts the first handshake inside the source's
 // announcement, which now and then spoils it (guard refusal, dropped handshake). The unit's first step is asked once more after real
 // PD quiet before it gets a verdict; one log line says so. Only a guard refusal (Inline) is retried: a handshake that got nothing back is
 // the charger's answer (14 of 14 retries failed again on the soak, coordinator decision 2026-12-08).
@@ -10230,7 +10230,7 @@ static unsigned rows_at(const ct::Runner& r, uint8_t pos, ct::Unit u) {
     return n;
 }
 static unsigned asks_note(const ct::Runner& r) { return r.evidence().caps_ask_miss; }
-// The OnePlus 120W's own lists (runs/2026-12-12-oneplus120-capsfix, top plug, OnePlus identity): the first list of the attach has
+// The OnePlus 120W's own lists (top plug, OnePlus identity): the first list of the attach has
 // 6 PDOs; the answer to Get_Source_Cap inserts PPS 5-5.9 V 5.1 A at slot 6 and moves PPS 5-21 V 3.25 A to slot 7.
 static pd::SourceCaps oneplus_caps(bool gated) {
     const uint32_t first[] = {0x0001912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x00064145, 0xC1A43241};
@@ -10264,7 +10264,7 @@ static void test_cable_gated_list_on_the_oneplus_lists() {
     CHECK_EQ(asks_note(r), 0u);
 }
 // Open limit: the read is sampled when the contract settles. A source that reads the cable only after that gets no ask (the hardware
-// read comes ~170 ms before the first list, runs/2026-12-12-oneplus120-capsfix).
+// read comes ~170 ms before the first list).
 static void test_cable_gated_read_after_the_contract_is_not_asked() {
     Fake f; gated_fake(f, 1, false); ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, with_units(kPd.selected, {ct::Unit::Pd}), f.in, true), ct::Reason::None);

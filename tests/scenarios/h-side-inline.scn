@@ -1,7 +1,7 @@
 scenario 1
 name h-side-inline
-recording runs/2026-11-11-integ-hw/twin/h-side-inline fw v1.0-509-g0061d3a2
-template runs/2026-11-11-integ-hw/twin/g-legion-inline
+recording h-side-inline fw v1.0-509-g0061d3a2
+template g-legion-inline
 mode inline
 # vbus <t_ms> <mV>: linear between points
 vbus 2534254.000 0

@@ -1394,7 +1394,7 @@ private:
 
 // Charger test settings (K2 page > Charger test, and the charger test's Tests > Settings; one page, Back returns to the opener):
 // Test level and Sweep step (kit value editors), Huawei/Samsung and Wake port (OK toggles), four one-line rows over the kit help
-// window (kit::paint_help) that explains the focused row's shown value. Lab runs/ui-ct-settings (user 2026-12-05).
+// window (kit::paint_help) that explains the focused row's shown value. CT settings lab (user 2026-12-05).
 class CtSettingsPage final : public PageBase {
 public:
     // SpecAfter ("Then PD Spec") only with PD Spec built in; it acts only while Test level is Deep (else dim, "Deep only").

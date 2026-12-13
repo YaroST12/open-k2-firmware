@@ -82,7 +82,7 @@ struct Sim final : Env {
     int pps_cross_high_mv = 100;        // the next request (the UGREEN's 8.0 V / 14.0 V crossing)             // > 0: a programmable output never goes over this (a plateau under the advertised top)
     int pps_up_cross_mv = 0;            // > 0: a programmable move up from under this to at or over it lands on its request, then
     int pps_up_cross_late_ms = 35;      // this long after the Accept steps pps_up_cross_high_mv HIGH until the next request (the UGREEN
-    int pps_up_cross_high_mv = 100;     // at 10.03 V, runs/shape-fix2/up500-apdo5: 10.49 V, then 10.59 V from ~35 ms)
+    int pps_up_cross_high_mv = 100;     // at 10.03 V, APDO 5 500 mV pass: 10.49 V, then 10.59 V from ~35 ms)
     int pps_overshoot_mv = 0;           // a programmable step up overshoots its level by this much for pps_overshoot_ms
     int pps_overshoot_ms = 0;
     // A level that will not hold still (UGREEN 65W, 2026-12-10): a programmable request in [tog_lo_mv, tog_hi_mv] (reached from above
@@ -119,11 +119,11 @@ struct Sim final : Env {
     std::array<int, 2> cross_at{};
     int cross_off_mv = 0;
     // ... and one that goes up across an up_at level (from under it to it or above) lands up_off_mv high until the next Request
-    // (UGREEN 65W APDO 6, 10.03 and 16.03 V: about +90 mV; runs/2026-12-11-analysis-hw upmap-apdo6).
+    // (UGREEN 65W APDO 6, 10.03 and 16.03 V: about +90 mV; up-map of 2026-12-11).
     std::array<int, 2> up_at{};
     int up_off_mv = 0;
     int reset_lo_mv = 0, reset_hi_mv = 0, reset_n = 0, entry_max_mv = 0;
-    // A slow second stage (UGREEN 65W near 20 V, runs/2026-12-11-probes-hw: step windows spread 31-41 mV, then 2-6 mV over a 1 s hold):
+    // A slow second stage (UGREEN 65W near 20 V, 2026-12-11: step windows spread 31-41 mV, then 2-6 mV over a 1 s hold):
     // a programmable move to a request in [creep_lo_mv, creep_hi_mv] lands creep_mv short of it, on the side it came from, and closes
     // the gap linearly over creep_ms.
     int creep_lo_mv = 0, creep_hi_mv = 0, creep_mv = 0, creep_ms = 0;
@@ -1070,7 +1070,7 @@ void shape_range_clipped_window() {
     CHECK_COND(verdict(e, Check::PpsGain) == Verdict::Pass);
 }
 
-// The UGREEN crossing: a move down across 8.0 V lands 100 mV high until the next request (runs/2026-12-11-pps14v). P35 fails the
+// The UGREEN crossing: a move down across 8.0 V lands 100 mV high until the next request. P35 fails the
 // crossing step of every pass that steps across it (the 100 mV pass moves 0 mV, the 500 mV pass 400 mV) and passes the steps after
 // it: the step after a failed one is not judged (its base was off), the ones after that move as asked.
 void shape_step_crossing_lands_high() {
@@ -1101,7 +1101,7 @@ void shape_step_crossing_lands_high() {
     CHECK_EQ(int(e.agg(Check::PpsStep).fails), fails);
 }
 
-// The UGREEN 65W's APDO 5 (2026-12-11, runs/2026-12-11-analysis-hw): a move down across 8.0 V lands 100 mV high, and a request ON
+// The UGREEN 65W's APDO 5 (2026-12-11): a move down across 8.0 V lands 100 mV high, and a request ON
 // 8.0 V from above toggles (unsteady, no base). P35 judges the move after it from the last steady level against the request between
 // them, so each pass fails once, on the high landing: 20 mV 8020 -> 7980 moved -60, 100 mV 8100 -> 7900 moved 100, 500 mV 8500 ->
 // 7500 moved 900. The level after it (correct, judged from the high one before the fix: 7960 / 7800 / 7000) is spared.
@@ -1136,7 +1136,7 @@ void shape_step_unsteady_base_bridged() {
     CHECK_EQ(int(e.agg(Check::PpsStep).fails), 3);
 }
 
-// The UGREEN 65W's upward boundary (runs/shape-fix2/up500-apdo5, 2026-12-11): a move up across 10.03 V lands on its request, then
+// The UGREEN 65W's upward boundary (2026-12-11): a move up across 10.03 V lands on its request, then
 // about 35 ms later steps 100 mV high until the next request. Past the level's steady point, so the level is unsteady (P25 fails it).
 // P45 bridges it: the 500 mV pass's last step, 10.5 -> 11.0 V, is judged from 10.0 V, and the top is 11.0 V, not a plateau at 10.0 V
 // (hardware run 2026-12-11: "eff 5.0-10.0 V (plateau)").
@@ -1451,7 +1451,7 @@ void epr_level_and_keepalive() {
     CHECK_EQ(int(e.score()), 0);
 }
 
-// Baseus 140W, hardware 2026-12-12 (runs/2026-12-12-baseus140-p60): the live list is the SPR one (no PDO 8), the 28 V level only in the
+// Baseus 140W, hardware 2026-12-12: the live list is the SPR one (no PDO 8), the 28 V level only in the
 // EPR list, the EPR cable presented. K20 read "no EPR proof"; it stands on the EPR list's 28 V level, alone or after the whole run.
 void baseus140(Sim& m);
 void epr_keepalive_from_the_epr_list() {
@@ -3006,7 +3006,7 @@ void toggling_level_fails_stable_every_phase() {
     CHECK_COND(runs >= 100);
 }
 
-// The measured toggle (runs/2026-12-10-pps8v, UGREEN 65W, `pd request` 20 mV down through 8.02-7.92 V, APDO 5 and 6, two passes each):
+// The measured toggle (UGREEN 65W, `pd request` 20 mV down through 8.02-7.92 V, APDO 5 and 6, two passes each):
 // the offset above the request of each of the 4 reads per level, about 0.5 s apart (negative readings as 0; the model adds its own
 // scatter). Replayed as a clock of 500 ms slots that runs whatever level is asked, from any phase.
 constexpr int kUgreenReads[] = {
@@ -3415,7 +3415,7 @@ void probes_clean_source() {
     }
 }
 
-// The UGREEN 65W's run of 2026-12-11 (runs/2026-12-11-probes-hw, default preset): PPS toggles / lands +100 mV at 7.9-8.02, 10.04-10.5,
+// The UGREEN 65W's run of 2026-12-11 (default preset): PPS toggles / lands +100 mV at 7.9-8.02, 10.04-10.5,
 // 13.9-14.0 and 16.04-16.5 V; every move into 19.7-20.4 V settles in two stages (step windows spread 31-41 mV, steady over a 1 s hold);
 // AVS toggles at 14.0 V and reads about 100 mV high over 9-10 V and 14-16 V (its 500 mV / 1 V passes). P25 / A25 find the boundaries and
 // AVS 14.0 V, nothing else: not the slow settle (the old detector: 17 hits at 20.02-20.30 V), not the AVS band edges (+-50 mV), not the
@@ -3568,7 +3568,7 @@ void probes_backlash_source() {
     CHECK_EQ(int(verdict(e, Check::PpsBacklash)), int(Verdict::Fail));
 }
 
-// The UGREEN crossing (runs/2026-12-11-pps14v): a request that goes down across 8.0 V or 14.0 V lands +100 mV high until the next
+// The UGREEN crossing: a request that goes down across 8.0 V or 14.0 V lands +100 mV high until the next
 // Request; from below it is exact. In a pass that is the first level under the boundary on the way down, so P55's up/down compare
 // fails it in every phase of the grid (the window's minimum moves where the 500 mV levels land) and every preset; the handoff from
 // the AVS window's middle (14.5 V) back to the PPS one's (13.0 V) crosses 14.0 V and its re-asked level tells (kEnLanded).
@@ -3608,7 +3608,7 @@ void updown_crossing_fails_backlash_every_phase() {
     CHECK_EQ(runs, 18);
 }
 
-// The whole UGREEN 65W map (runs/2026-12-11-analysis-hw, runs/2026-12-11-pps14v): down across 8.0 V or 14.0 V lands +100 mV high, up
+// The whole UGREEN 65W map: down across 8.0 V or 14.0 V lands +100 mV high, up
 // across 10.03 V or 16.03 V lands +90 mV high, each until the next Request. P55 fails both kinds, and its spans say which leg was high:
 // just under 8.0 / 14.0 V the down leg (worst > 0), just over 10.03 / 16.03 V the up leg (worst < 0), at the measured size.
 void updown_both_directions_name_the_high_leg() {

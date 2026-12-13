@@ -8,7 +8,7 @@
 // and the main loop (PD, USB, LCD) stops. Every user of the ISR is guarded: the inline VOOC monitor (automatic) and the
 // Black Box `sniff arm` / `sniff stream` (explicit), because they share the handler.
 //
-// The numbers (reverse-engineered from runs/2026-11-11-op15-svooc/cap1.edges, 81,980 interrupts over 95 s):
+// The numbers (reverse-engineered from the 2026-11-11 OnePlus 15 + SUPERVOOC edge capture, 81,980 interrupts over 95 s):
 //   VOOC peaks at 9 interrupts in any 1 ms (the phone's wake burst: both lines every ~300 us) and 1,340 in any 1 s
 //   (handshake plus the 0x82 poll); steady ~1,030 edges/s.
 //   - short window 1 ms, more than 32 interrupts trips (3.5x the VOOC peak): catches a back-to-back ISR train within

@@ -137,7 +137,7 @@ static void test_summary_of_a_clean_track_names_peak_and_errors() {
     CHECK_STR(std::string(buf, n).c_str(), "peak 20.85 V at 21.0 V");
 }
 
-// The FH22 shape (runs/2026-11-10-merge2-hw/fh22-sweep.tsv, pattern in docs/features/CHARGER_QUIRKS.md): tracks about -150 mV
+// The FH22 shape (pattern in docs/features/CHARGER_QUIRKS.md): tracks about -150 mV
 // up to 19.75 V delivered at the 19.9 V request, then every request >= 20.0 V folds back to 19.42 V. The sweep does
 // NOT stop at the first out-of-band point: all 161 points are recorded, the summary names the peak and the fold-back.
 static void test_fh22_fold_back_is_recorded_not_a_stop() {
@@ -312,7 +312,7 @@ static void test_avs_point_current_never_above_the_pdp_limit_or_1a() {
     CHECK_EQ(sw::point_ma(spr, 12000, 5000), 500u);                    // the SPR AVS <= 15 V current tier
     CHECK_EQ(sw::point_ma(spr, 18000, 5000), 1000u);                   // above 15 V: the 1 A cap binds (2 A offered)
 }
-// The FH22 AVS shape (host-side reference 2026-11-10, runs/.../fh22-avs-sweep.tsv): all 111 steps 9.0..20.0 V follow,
+// The FH22 AVS shape (host-side reference 2026-11-10): all 111 steps 9.0..20.0 V follow,
 // the offset -94 mV at 9.2 V grows to -150 mV at 19.9 V, peak 19.75 V, and 20.0 V gives 19.66 V - it folds onto its
 // fixed-20 V level. The summary reports the peak and the fold-back exactly like the PPS sweep; every point is recorded.
 static void test_fh22_avs_sweep_shape() {

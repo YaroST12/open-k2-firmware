@@ -1360,6 +1360,17 @@ def parse_args(argv):
     return a
 
 
+def command_args(argv):
+    """argv for the head record with --out cut to its base name (runs/ is local: no paths in recorded files)."""
+    out = list(argv)
+    for i, x in enumerate(out):
+        if x == "--out" and i + 1 < len(out):
+            out[i + 1] = os.path.basename(out[i + 1].rstrip("/"))
+        elif x.startswith("--out="):
+            out[i] = "--out=" + os.path.basename(x[6:].rstrip("/"))
+    return out
+
+
 def main(argv=None, dev=None):
     argv = sys.argv[1:] if argv is None else argv
     a = parse_args(argv)
@@ -1397,7 +1408,7 @@ def main(argv=None, dev=None):
                  "caps": caps_text(caps), "presentation": b0["pres"], "start_clean": start_clean, "planned": len(plan),
                  "skipped_kinds": skip,
                  "variants": a.variants,
-                 "command": " ".join(["k2_mixsoak.py"] + argv)})
+                 "command": " ".join(["k2_mixsoak.py"] + command_args(argv))})
         s.write({"type": "baseline0", "i": 0, "kind": "start", "params": {}, "baseline": b0})
         print(f"   0 baseline        {'ok' if b0['ok'] else 'FAILED ' + ','.join(b0['failed'])}", flush=True)
         if (b0["checks"].get("inline") or {}).get("ok") is False:

@@ -58,7 +58,7 @@ bool Remote::button_down(Button, uint32_t) { return false; }
 
 namespace {
 
-// Calibrated on the 421.4 s Home repaint of runs/2026-11-11-late-attach/cycles (docs/dev/TESTING.md "World replay").
+// Calibrated on the 421.4 s Home repaint of the 2026-11-11 late-attach cycles (docs/dev/TESTING.md "World replay").
 constexpr double kPxCpuUs = 1.65;
 // Loop phase against the world: boot 0..477 ms later in 53 ms steps, which spreads the runs over the 500 ms scan period and
 // lands each on a different millisecond of the 20 ms slow-task tick and the 10 ms poll (50 ms steps hit only two).

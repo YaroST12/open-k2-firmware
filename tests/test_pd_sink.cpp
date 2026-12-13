@@ -569,7 +569,7 @@ int main() {
         CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
     }
 
-    // ---- pattern budget-reannounce-mid-run (hardware 2026-11-09, Anker 2-way splitter, runs/anker-split/bb9.txt): the source
+    // ---- pattern budget-reannounce-mid-run (hardware 2026-11-09, Anker 2-way splitter): the source
     // re-announces a shorter list while the K2 holds 15 V; the sink answers it with a Request for the held position and the
     // runner's release arrives while that Request is in flight. Exactly one Request is ever outstanding: the release waits
     // for the PS_RDY, then goes out, and VBUS ends at 5 V. ----

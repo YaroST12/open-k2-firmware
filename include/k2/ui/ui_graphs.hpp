@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The Graphs page (lab runs/ui-home/graphs-lab.html v5, approved 2026-11-14): four stacked full-width graphs, W, V, A and
+// The Graphs page (graphs lab v5, approved 2026-11-14): four stacked full-width graphs, W, V, A and
 // Wh, over the session's trend (UiContext::trend, recorded while any page shows), and one info line. No title bar, no
 // footer. The pure parts (geometry, scales, texts) are graphs_model.hpp; this class decides what to repaint.
 //

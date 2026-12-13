@@ -132,7 +132,7 @@ def test_a_skipped_sibling_says_the_engine_words_not_request_failed():
     run["steps"] = [dict(row("scp", "skip"), detail_reason="acked, no change", detail=16)]
     text = charger_summary.summarize(run)
     assert "request failed" not in text and "SCP: skipped, acked, no change" in text
-    # FH22 USB-A, 1.4.2-115-55e57bff (runs/scp-hv/ct-scp-fix): the mixed line names why each raise was skipped
+    # FH22 USB-A, 1.4.2-115-55e57bff: the mixed line names why each raise was skipped
     def scp(mv, res, why, detail):
         return {"protocol": "scp", "pos": 0, "result": res, "reason": "request failed" if res == "skip" else "none", "detail": detail,
                 "detail_reason": why, "target_mv": mv, "measured_mv": 5008, "continuous": False, "raw_pdo": 0}
@@ -167,7 +167,7 @@ def test_scp_and_ufcs_rows_read_watts():
 
 
 def test_scp_sweep_row_reads_its_range():
-    # FH22 USB-A deep run, 1.4.2-181-6debcb6c (runs/scp-sweep/hw/deep1-results.json): the sweep row read "12V 36W"
+    # FH22 USB-A deep run, 1.4.2-181-6debcb6c: the sweep row read "12V 36W"
     def scp(mv, ma, **kw):
         return dict({"protocol": "scp", "pos": 0, "result": "pass", "reason": "none", "detail_reason": "none", "target_mv": mv,
                      "measured_mv": mv, "continuous": False, "raw_pdo": 0, "request_ma": ma, "detail": 0}, **kw)

@@ -563,7 +563,7 @@ test("fcStepLevel: walks the offered levels and stops at both ends", () => {
   assert.equal(K.fcStepLevel(offer, 7777, -1), 5000);
 });
 
-// ---- page bodies and models (lab runs/ui-web-mirror) ------------------------------------------------------------------------
+// ---- page bodies and models (the web mirror lab) ------------------------------------------------------------------------
 const PD8 = [
   { type: "fixed", min_mv: 5000, max_mv: 5000, max_ma: 3000, max_mw: 15000, raw: (1 << 27) | (1 << 23) | 0x0001912C },
   { type: "fixed", min_mv: 20000, max_mv: 20000, max_ma: 5000, max_mw: 100000, raw: 0 },

@@ -629,5 +629,12 @@ class SessionTest(unittest.TestCase):
             ms.parse_args(["--out", "runs/x", "--count", "1"])
 
 
+class CommandArgsTest(unittest.TestCase):
+    def test_out_is_cut_to_its_base_name(self):
+        # runs/ is local: the head record keeps only the --out folder's name
+        self.assertEqual(ms.command_args(["--out", "/abs/runs/soak-1/", "--seed", "7"]), ["--out", "soak-1", "--seed", "7"])
+        self.assertEqual(ms.command_args(["--out=/abs/runs/soak-2"]), ["--out=soak-2"])
+
+
 if __name__ == "__main__":
     unittest.main()

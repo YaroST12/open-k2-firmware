@@ -1730,7 +1730,7 @@ void Runner::finish(const Input& in, Verdict v, Reason r, uint8_t detail) {
 // A unit that started inside the source's announcement (quiet under kLegacyQuietMs) and whose first step the link guard refused (Inline)
 // is asked once more after real quiet; the row goes back to Pending and waits in Releasing (race_wait_), where a load behind the K2 still
 // ends the run. A handshake that got nothing back (NoHandshake) is the charger's own answer: 14 of 14 such retries failed again on the
-// soak and cost 8-11 s on a DCP-short PD port (runs/legacy-detect, coordinator decision 2026-12-08). "Unsupported" / "no response" alike.
+// soak and cost 8-11 s on a DCP-short PD port (coordinator decision 2026-12-08). "Unsupported" / "no response" alike.
 bool Runner::race_hold(const Input& in, Verdict v, Reason r, uint8_t detail) {
     if (lines_open_cause(in)) return false;   // open lines: the retry cannot hear anything either
     if (v != Verdict::Fail || r != Reason::Request || !race_fast_ || race_tried_ || race_wait_ || cut_wait_ || index_ != race_idx_ || index_ >= count_ ||

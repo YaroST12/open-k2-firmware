@@ -66,7 +66,7 @@ public:
     int ops_done() const { return int(progs + erases); }
     void reset_counters() { progs = erases = halfwords = read_bytes = read_calls = 0; }
     // What the operations since the last reset hold the main loop for on the device, in ms, at the flash rates measured on
-    // the K2 on 2026-12-12 (cycle counter, runs/2026-12-12-io/combined): 9.7 us per programmed half-word and 45 ms per
+    // the K2 on 2026-12-12 (cycle counter): 9.7 us per programmed half-word and 45 ms per
     // sector erase (42-49 ms). The CPU time around them (littlefs, packstore) is not in it.
     static constexpr double kHalfwordMs = 0.0097, kEraseMs = 45.0;
     double cost_ms() const { return kHalfwordMs * double(halfwords) + kEraseMs * double(erases); }

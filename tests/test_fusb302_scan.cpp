@@ -1011,7 +1011,7 @@ void test_rd_window_recheck_never_runs_after_pd_traffic() {
     detach_and_forget_levels();
 }
 
-// The late attach (runs/2026-11-11-integ-hw/twin/h-side-inline, NOVOO -> K2 -> Legion side port): attached on CC2, which
+// The late attach (NOVOO -> K2 -> Legion side port): attached on CC2, which
 // reads 0 mV (the inline sink's second Rd grounds it), while CC1 reads 1678 mV (Rp over the sink's Rd). The plain Rd-window
 // rule calls a low other net ambiguous, so the K2 sat on CC2 for 630 ms until the no-Rp detach. The override now moves a
 // line that itself reads low to the live net next to it, the comparator confirming.
@@ -5889,7 +5889,7 @@ void test_rig_with_vbus_up_is_not_a_dark_attach() {
     rig_end();
 }
 
-// ---- idle-wake-2: the splitter replay (bench 2026-11-10, runs/2026-11-10-merge2-hw/wake2) ----
+// ---- idle-wake-2: the splitter replay (bench 2026-11-10) ----
 // IQ4 -> 2-way splitter (other output empty, port asleep) -> K2 top plug. The sleeping port reads its standby level (3040 mV)
 // open on one line and collapses under our Rd until ~1.1 s of one steady Rd wake it; the board's CC2 net idles at ~1.7 V with
 // nothing on it (the PLUS-key bias net: a 3 A Rp over a sink's Rd reads the same) and spikes to 3.28 V for a tick once a
@@ -6037,7 +6037,7 @@ void test_wake2_an_unanswered_hold_re_reads_and_follows_the_signature_to_the_oth
     sp_end();
 }
 
-// ---- wake-vs-test: the idle wake against a charger-test run (bench 2026-11-10, runs/2026-11-10-merge2-hw/wake-ct) ----
+// ---- wake-vs-test: the idle wake against a charger-test run (bench 2026-11-10) ----
 // A normal charger direct on the plug (CC2): the wake's Rd made the attach, VBUS came up, caps were heard. Then a charger test
 // ran its unit cycle: unit_detach() drops the run's Rd but leaves the attach, the PD bookkeeping is cleared, VBUS goes dark -
 // and the wake read that as a dark port, released the attach and put its own Rd back, every unit, so no row ever saw PD.
@@ -7923,7 +7923,7 @@ std::vector<unsigned> tx_headers() {
     return out;
 }
 
-// The Canon on its own charger (runs/clone-canon): a fresh contract sniffed, the device asked with the next MessageID, each
+// The Canon on its own charger: a fresh contract sniffed, the device asked with the next MessageID, each
 // question sent once with the chip's retries off and Auto-CRC never on, the device's answers taken; a stop sends the final
 // Hard Reset. Red first: the driver had no inline transmitter at all.
 void test_inline_interrogation_asks_once_per_question_without_auto_crc() {

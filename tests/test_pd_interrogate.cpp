@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The inline interrogation sequencer (k2/pd/pd_interrogate.hpp). The wire is replayed from the bench capture of 2026-11-13
-// (runs/clone-canon/reneg_pdtrace.txt: OnePlus 120 W charger, Canon dual-battery charger as the device, K2 inline): after a
+// (OnePlus 120 W charger, Canon dual-battery charger as the device, K2 inline, renegotiation trace): after a
 // Hard Reset the charger lists 6 PDOs (id 0, PD 3.x, src/dfp), the Canon asks for PDO 4 (RDO 0x4344B12C, id 0, PD 3.x),
 // Accept (id 1), PS_RDY (id 2), every message GoodCRC'd by the other side with a PD 2.0 header.
 #include <string>

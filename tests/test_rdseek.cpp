@@ -238,7 +238,7 @@ void test_a_dark_attach_needs_the_setting_no_vbus_no_pd_and_the_dwell() {
     CHECK_EQ(w.dark_attach(5000, 4000, 0, false), false);                   // measured from the attach, not from boot
 }
 
-// ---- idle-wake-2 (bench 2026-11-10, runs/2026-11-10-merge2-hw/wake2): the open levels the wake decides from ----
+// ---- idle-wake-2 (bench 2026-11-10): the open levels the wake decides from ----
 // The UI feeds the ADC levels one tick late. A level taken under our Rd, or in the first moments after the Rd went on or
 // came off, is the K2's own divider (or the old Rd's tail), never the line's open level; and a one-sample spike (CC2's
 // ~1 Hz 3.28 V pulse during a FUSB302 measurement) is no standby signature.

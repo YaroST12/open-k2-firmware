@@ -363,7 +363,7 @@ private:
 
 // ---- HelpBox ---------------------------------------------------------------------------------------------------------------
 // A fixed help window under a short one-line list (init_rows) that explains the focused row and the value it shows (lab
-// runs/ui-ct-settings): a 2 px kRule rule at y, a kFocus font-12 head "<Setting>: <value>", then up to kHelpLines font-12
+// CT settings lab): a 2 px kRule rule at y, a kFocus font-12 head "<Setting>: <value>", then up to kHelpLines font-12
 // lines in kText. One paint per new signature (head and lines); the ground is laid around the text, each pixel once.
 constexpr int kHelpLines = 4;
 constexpr int16_t kHelpX = kMarkX;
@@ -493,7 +493,7 @@ bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig,
 // The identity block's closing rows at dy: the dashed rule, then a ground row.
 void ident_dash(const Surface &c, int16_t dy);
 
-// ---- Stack slice: a Link Overview slice (UI_SYSTEM 5.17, the Stack layout of runs/ui-link-offers) ----------------------
+// ---- Stack slice: a Link Overview slice (UI_SYSTEM 5.17, the Stack layout of the Link offers lab) -------------------
 // The tag line (the overline left, chips right-aligned before the drill lane), a left column (the hero in font 24, a dim
 // "now " + live watts, a dim foot line), a 1 px rule, then up to kStackRows rows of font 12: a filled kind badge, the value
 // (volts in kVolt, then the tail), the watts right-aligned and dim. The active row carries the compat mark (Stack::mark): a

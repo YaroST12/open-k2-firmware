@@ -558,7 +558,7 @@ static void test_report_label_follows_a_live_vooc_session() {
     CHECK_EQ(int(report_label(Protocol::NoInput, true)), int(Protocol::NoInput));   // no VBUS: nothing is live
 }
 
-// Hardware 2026-11-11 (1.0.0-564, CUKTECH USB-A port, runs/idle_check.txt): after `dm 0` then `dm hiz` the pair read
+// Hardware 2026-11-11 (1.0.0-564, CUKTECH USB-A port): after `dm 0` then `dm hiz` the pair read
 // 420 / 387 mV, equal and steady for ~3 s, and the verdict was AFC FCP. The 0.3 V bucket edge put D+ in "0.6 V" and D- in
 // "0 V", which the FCP/AFC rule reads as a handshake. FCP and AFC drive D+ and D- to different levels, so a pair that
 // is equal within the steady-pair tolerance (0.2 V, every sample, the whole window) is never a handshake.

@@ -183,7 +183,7 @@ def make_record(rid, mode, kind, end, secs, uwh_in, uwh_out, uah_in, uah_out, ve
     return bytes(b) + struct.pack("<H", br.crc16(b))
 
 
-# The runs of 2026-11-24/25 (runs/battery): ids 3..5 are version 1, the discharge from before the in/out fix with its energy
+# The runs of 2026-11-24/25: ids 3..5 are version 1, the discharge from before the in/out fix with its energy
 # in the "in" column; the same vectors as tests/test_battery_synth.cpp test_real_runs_pair.
 REAL = {
     3: make_record(3, "discharge", "discharge", "auto", 3170, 30994272, 0, 1538604, 0, ver=1),

@@ -7,7 +7,7 @@
 // sees a sink's Rd (tTypeCSendSourceCap after VBUS), so a scan up to 500 ms after the Rp appeared routed the receiver
 // after the Source_Caps, the Request and the Accept had gone by: the first decoded frame was a PS_RDY, the K2 had no caps
 // and the Link fell back to "USB DATA" (hardware 2026-11-11, NOVOO -> K2 -> Legion side port, three times;
-// runs/2026-11-11-integ-hw/twin/h-side-inline: detach 2539057, VBUS 1.88 V at 2539078, 20 V at 2539388, scan 2539410).
+// the h-side-inline capture: detach 2539057, VBUS 1.88 V at 2539078, 20 V at 2539388, scan 2539410).
 //
 // Now a scan is due on the period as before, or soon after a kick:
 //   - a no-Rp detach (the partner may already be back, or the line was the wrong one: the live net is scanned at once);

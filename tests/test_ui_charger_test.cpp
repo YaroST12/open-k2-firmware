@@ -1335,7 +1335,7 @@ static void test_preflight_refusal_is_logged() {
         CHECK_EQ(g_stub.log_text.find("preflight refused") == std::string::npos, true);
     }
 }
-// (B5, pattern shared-bus-split; the B5 run runs/2026-11-10-splitter-wrongv read VBUS 8.47 V under a PDO 1 contract):
+// (B5, pattern shared-bus-split; the B5 run of 2026-11-10 read VBUS 8.47 V under a PDO 1 contract):
 // with the sink holding a contract at PDO 1 and VBUS outside vSafe5V, the START's preflight refuses WrongVoltage -
 // the footer names the measured level and the log line says "VBUS 8.5 V on a 5 V contract (shared bus)", which
 // ct_start.py prints when the run id stays 0.
@@ -2106,7 +2106,7 @@ static FamilyPick pick_family(Ui& ui, const char* label) {
     }
     return pick;
 }
-// K2_DUMP: a Deep SCP-only run with the sweep (limits 3.4-11 V): its Results grid and the SCP row's Steps (runs/scp-sweep).
+// K2_DUMP: a Deep SCP-only run with the sweep (limits 3.4-11 V): its Results grid and the SCP row's Steps.
 static int family_list_top();
 static void test_scp_sweep_results_scene() {
     fixture();
@@ -5560,7 +5560,7 @@ static unsigned window_red() {
     return ink_px(runlay::kLadderX, runlay::kLadderY, runlay::kLadderX + runlay::kLadderW, runlay::kLadderY + runlay::kLadderH, kError) +
            ink_px(runlay::kRightX, runlay::kSetY, runlay::kRightEnd, runlay::kErrY + kSmall.height, kError);
 }
-// K2_DUMP: every Running state the view has, in the four rotations (runs/running-view): a fixed hold inside and outside its window,
+// K2_DUMP: every Running state the view has, in the four rotations: a fixed hold inside and outside its window,
 // a PPS and an AVS sweep, a handshake window, the spec stage, the SVOOC ceiling, the identity probe, a limit in watts, a level with
 // no rating, and a charger that answers no handshake. The source follows each request (the hold-out scene asks 1.5 V below it).
 static unsigned g_hs_rot = 0, g_hs_dumped = 0, g_ufcs_dumped = 0, g_oppo_dumped = 0;
@@ -6877,7 +6877,7 @@ static void test_waiting_names_the_line_being_tried() {
     ui.tick(1700); settle(ui, 1700);
     CHECK_EQ(footer_says("CC1 picked. Waking charger", kText), true);
     check_text_at(kSmall, 146, "Rd on CC1", kText, kBg, 28);
-    dump_screen("wait_line_picked");   // K2_DUMP: the screen for the design review (runs/ui-wait-line)
+    dump_screen("wait_line_picked");   // K2_DUMP: the screen for the design review
     g_stub.cc = 2; g_stub.trial_line = 2; g_stub.trial_moves = 1;   // one move made
     ui.tick(1800); settle(ui, 1800);
     CHECK_EQ(footer_says("Now on CC2. Waking charger", kText), true);

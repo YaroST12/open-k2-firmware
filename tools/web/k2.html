@@ -850,7 +850,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 #ctr-gridbox { display: flex; flex-direction: column; gap: 8px; --k-rg-max: 720px; }
 #ctr-summary { display: flex; flex-direction: column; gap: 6px; }
 #ctr-summary h3 { margin: 0; font-size: 15px; }
-/* the Charger library (approved mockup runs/2026-12-10-library-mockup): list left, the selected card right; one column when narrow */
+/* the Charger library (approved mockup 2026-12-10): list left, the selected card right; one column when narrow */
 .lb-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--k-rule); }
 .lb-h { margin: 0; font: 700 20px var(--k-font); }
 .lb-h .k-dim { font-size: 13px; font-weight: 400; margin-left: 8px; }
@@ -6042,7 +6042,7 @@ var K2Kit = (function () {
     };
   }
 
-  // ---- page bodies (approved lab runs/ui-web-mirror): edge-to-edge sections, the id block, tag-over-value cells, a picker, bars,
+  // ---- page bodies (approved web mirror lab): edge-to-edge sections, the id block, tag-over-value cells, a picker, bars,
   // tallies, the Link slices, plain item rows and the SVG trends. Strings in, strings out; html fields are kit markup (unitHtml).
   function unitHtml(k, value, unit) {
     return '<span class="k-u-' + k + '">' + esc(value) + "</span>" + (unit ? '<span class="k-un k-u-' + k + '">' + esc(unit) + "</span>" : "");
@@ -14748,7 +14748,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return h + actions(acell("svrename", "RENAME", none), acell("spoof", "SPOOF", noSpoof), acell("spoofoff", "SPOOF OFF", K.spoof && K.spoof.active ? false : "No spoof active"),
                        acell("svdel", "DELETE", none));
   }
-  // ---- Charger library (approved mockup runs/2026-12-10-library-mockup): the list (#cards), the selected card's head (#lb-head:
+  // ---- Charger library (approved mockup 2026-12-10): the list (#cards), the selected card's head (#lb-head:
   // name, facts, actions, rename, this list's Publish setup) and its foot (Delete set apart); K2Dash paints the card itself (#rd-card).
   var LB_FILTERS = [{ id: "all", label: "All" }, { id: "spec", label: "With PD Spec" }];
   function cardsPanel() {
@@ -14900,7 +14900,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
 
 
-  // ---- page bodies (the approved lab, runs/ui-web-mirror): every value from a reply; no reply, a dim word ------------------------
+  // ---- page bodies (the approved lab): every value from a reply; no reply, a dim word ------------------------
   var KK = K2Kit, CABLE_ROUTES = ["cable", "cards", "home", "link", "charger", "tools"];
   var WINS = [{ id: "1", label: "1 min" }, { id: "5", label: "5 min" }, { id: "15", label: "15 min" }, { id: "60", label: "60 min" }];
   var POLLS = [250, 500, 1000, 2000];

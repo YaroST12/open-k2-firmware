@@ -227,7 +227,7 @@ inline constexpr std::uint32_t kVerifyFreshMs = 1000;
 // exchange makes the charger drop the chain (no 0x27170208, no Get_Source_Cap, no 6 A caps for the session). While the
 // chain runs the sink holds back its own Requests / EPR entry / Get_Source_Cap; answers to the source's messages go out.
 // The chain is over when no 0x2717 exchange happened for this long. The CUKTECH C1 chain pauses up to ~336 ms between two of
-// its own steps (hardware 2026-11-06, runs/cuktech6a-scheme1/bb.txt: RX 0x2717 335.9 ms after our TX), so 300 ms let a Request
+// its own steps (hardware 2026-11-06, Black Box: RX 0x2717 335.9 ms after our TX), so 300 ms let a Request
 // slip into the gap; 600 ms covers it with margin and kXiaomiChainBoundMs still caps a stalled chain.
 inline constexpr std::uint32_t kXiaomiChainQuietMs = 600;
 inline constexpr std::uint32_t kXiaomiChainBoundMs = 2500;   // absolute bound from the SVID 0x2717 listing: a stalled chain never holds longer

@@ -804,7 +804,7 @@ static void test_cards_source_draws_firmware_text_through_checked_helpers() {
 
 // Rings off: the Report cards and Black Box pages say "Storage off" in every rotation (the truncation walk checks the copy);
 // Baseus FH22 (2026-12-08): a Class A charger's QC units as the open card shows them: QC3B is one dim "Class A" word, never amber
-// partial chips. K2_DUMP=dir writes dir/k2_cards_qc3b_class_a_r<rot>.panel (the before/after renders of runs/qc3b-scp).
+// partial chips. K2_DUMP=dir writes dir/k2_cards_qc3b_class_a_r<rot>.panel (the before/after renders).
 static void test_qc3b_class_a_card() {
     g_stub = StubState();
     stub_cards_reset();

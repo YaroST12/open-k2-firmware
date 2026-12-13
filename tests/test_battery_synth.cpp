@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Synthetic battery runs: the recorder fed made-up V/I streams (constant power, ramps, CC/CV taper, pauses that trip the end
 // rule, both signs and wirings, gaps, a continue, a round trip, runs split in two) checked against closed-form integrals; the
-// efficiency of separate runs (view::pair); and a replay of the real curves of 2026-11-24/25 (runs/battery, ids 1..6).
+// efficiency of separate runs (view::pair); and a replay of the real curves of 2026-11-24/25 (ids 1..6).
 //
 // Tolerances, from the arithmetic rather than tuned: constant segments integrate exactly (trapezoid of a constant; mW, mA
 // whole numbers), so they are checked to 1 uWh / 1 uAh (the uJ -> uWh cut). A ramp's samples are rounded to 1 mV / 1 mA and
