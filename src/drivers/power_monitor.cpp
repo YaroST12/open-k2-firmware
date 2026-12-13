@@ -167,13 +167,9 @@ K2_HOT std::optional<Metrics> sample_now() {
     if (!read_reg(g_st.chip, ina226 ? kIna226Shunt : kVshunt, reg_i) ||
         !read_reg(g_st.chip, ina226 ? kIna226Bus : kVbus, reg_v))
         return std::nullopt;
-    Metrics m;
-    m.die_id = g_st.die_id;
-    m.vbus_mv = raw_to_mv(g_st.chip, align_vbus(g_st.chip, reg_v));
-    m.current_ma = forward_ma(raw_to_ma(g_st.chip, align_shunt(g_st.chip, reg_i)));
-    m.flow = flow_of(m.current_ma);
-    m.power_mw = mw(m.vbus_mv, m.current_ma);
-    return m;
+    const std::int32_t vbus_mv = raw_to_mv(g_st.chip, align_vbus(g_st.chip, reg_v));
+    const std::int32_t current_ma = forward_ma(raw_to_ma(g_st.chip, align_shunt(g_st.chip, reg_i)));
+    return Metrics{g_st.die_id, vbus_mv, current_ma, mw(vbus_mv, current_ma), flow_of(current_ma)};
 }
 
 K2_HOT bool fast_begin() {
@@ -224,24 +220,15 @@ K2_HOT std::optional<std::int32_t> vbus_fast_mv() {
 
 K2_HOT std::optional<Metrics> read() {
     if (g_st.chip == Chip::None || g_st.avg_v.count() == 0) return std::nullopt;
-    Metrics m;
-    m.die_id = g_st.die_id;
-    m.vbus_mv = raw_to_mv(g_st.chip, g_st.avg_v.mean());
-    m.current_ma = apply_deadband(forward_ma(raw_to_ma(g_st.chip, g_st.avg_i.mean())));
-    m.flow = flow_of(m.current_ma);
-    m.power_mw = mw(m.vbus_mv, m.current_ma);
-    return m;
+    const std::int32_t vbus_mv = raw_to_mv(g_st.chip, g_st.avg_v.mean());
+    const std::int32_t current_ma = apply_deadband(forward_ma(raw_to_ma(g_st.chip, g_st.avg_i.mean())));
+    return Metrics{g_st.die_id, vbus_mv, current_ma, mw(vbus_mv, current_ma), flow_of(current_ma)};
 }
 
 namespace {
 K2_HOT Metrics metrics_of(std::int32_t vbus_mv, std::int32_t forward_current_ma) {
-    Metrics m;
-    m.die_id = g_st.die_id;
-    m.vbus_mv = vbus_mv;
-    m.current_ma = apply_deadband(forward_current_ma);
-    m.flow = flow_of(m.current_ma);
-    m.power_mw = mw(m.vbus_mv, m.current_ma);
-    return m;
+    const std::int32_t current_ma = apply_deadband(forward_current_ma);
+    return Metrics{g_st.die_id, vbus_mv, current_ma, mw(vbus_mv, current_ma), flow_of(current_ma)};
 }
 }  // namespace
 

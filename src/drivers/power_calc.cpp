@@ -23,7 +23,7 @@ K2_HOT constexpr Scale scale(Chip chip) {
 }
 
 // Exact x / d for any 64-bit x and 1 <= d <= 65535 using 32-bit UDIV/reciprocal only.
-K2_HOT
+K2_HOT inline
 std::uint64_t udiv64_by_u16(std::uint64_t x, std::uint16_t d) {
     const std::uint32_t hi = static_cast<std::uint32_t>(x >> 32);
     const std::uint32_t lo = static_cast<std::uint32_t>(x);
@@ -140,8 +140,9 @@ K2_HOT std::int32_t raw_to_ma(Chip chip, std::int32_t raw_i) {
     if (mag >= 20'000'000u) {
         ma = s.clamp_ma;
     } else {
-        const std::uint32_t den = (chip == Chip::Ina237) ? 1536u : 768u;
-        const std::uint32_t rounded = (mag * 5u + den / 2u) / den;
+        const std::uint32_t num = mag * 5u + (chip == Chip::Ina237 ? 768u : 384u);
+        const std::uint32_t shifted = (chip == Chip::Ina237) ? (num >> 9) : (num >> 8);
+        const std::uint32_t rounded = shifted / 3u;
         ma = rounded > static_cast<std::uint32_t>(s.clamp_ma) ? s.clamp_ma : static_cast<std::int32_t>(rounded);
     }
     return raw_i < 0 ? -ma : ma;
@@ -167,16 +168,20 @@ K2_HOT std::uint32_t magnitude(std::int32_t v) {
 }
 
 K2_HOT void Average::push(std::int32_t v) {
+    if (count_ == kAvgLen) {
+        sum_ -= buf_[head_];
+    } else {
+        count_++;
+    }
     buf_[head_] = v;
-    head_ = (head_ + 1) % kAvgLen;
-    if (count_ < kAvgLen) count_++;
+    sum_ += v;
+    head_ = (head_ + 1) & (kAvgLen - 1);
 }
 
 K2_HOT std::int32_t Average::mean() const {
     if (count_ == 0) return 0;
-    std::int64_t sum = 0;
-    for (std::size_t i = 0; i < count_; i++) sum += buf_[i];
-    const std::uint64_t mag = sum < 0 ? static_cast<std::uint64_t>(-sum) : static_cast<std::uint64_t>(sum);
+    const std::int64_t sum = sum_;
+    const std::uint64_t mag = sum < 0 ? 0ULL - static_cast<std::uint64_t>(sum) : static_cast<std::uint64_t>(sum);
     const std::uint64_t q = (count_ == kAvgLen) ? (mag >> 7) : udiv64_by_u16(mag, static_cast<std::uint16_t>(count_));
     return sum < 0 ? -static_cast<std::int32_t>(q) : static_cast<std::int32_t>(q);
 }
