@@ -73,7 +73,7 @@ Record the bench session with `tools/k2_stream.py`. That gives a directory with 
 `meta.json`. Then:
 
 ```
-python3 tools/trace2scenario.py runs/<date>/<recording> -o tests/scenarios/<name>.scn [--template runs/<date>/<other>]
+python3 tools/trace2scenario.py runs/<name> -o tests/scenarios/<name>.scn [--template runs/<other>]
 ```
 
 The scenario is the world, not what the K2 did:
