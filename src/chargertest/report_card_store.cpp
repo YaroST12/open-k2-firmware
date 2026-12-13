@@ -445,7 +445,7 @@ Err Store::spec_card(Card& seed, bool& wrote, bool defer) {
     }
     prov_on_ = false;   // the section carries its own; the card's sidecar keeps the charger test's
     ensure();
-    int i = find_entry(seed.id);
+    int i = find_entry(seed.id, true);
     std::uint16_t no;
     if (i < 0) {
         defer_caps_ = defer;   // a stepped save leaves the card cap to trim_step: one write this call
@@ -460,6 +460,12 @@ Err Store::spec_card(Card& seed, bool& wrote, bool defer) {
         no = idx_[unsigned(i)].card_no;
         set_tag(seed.id);
         if (tag_sid_ == 0) tag_ = {};   // an untagged card keeps the charger test's list (its cable class)
+        if (const Ent& e = idx_[unsigned(i)]; tag_sid_ != 0 && e.sid != 0 && e.tested && (e.lh != list_hash(tag_) || e.cls != tag_.cls)) {
+            // Another list on a charger test's card (its 6 PDOs, PD Spec's cable-gated 7): the card keeps the test's list and class, so its
+            // next run finds it; the section carries its own. A card of PD Spec runs only takes the newest list (the START warning's).
+            K2LOG("[CARD] spec joins card %u of the charger: its list kept\n", unsigned(no));
+            tag_sid_ = 0; tag_ = {};
+        }
         tag_no_ = no;
         apply_tag(no);   // an older card of the charger is tagged by this run
     }
@@ -566,14 +572,42 @@ int Store::find_card(const Identity& id) const {
     return i >= 0 ? i : j;
 }
 
-int Store::find_entry(const Identity& id) const {
+namespace {
+// The run's VID:PID key for a card with no sidecar: only for an id stable_id made from the VID:PID alone (a chip maker's VID needs the
+// XID, which no card stores). 16 bits of the stable id: it sits in Ent's padding.
+std::uint16_t vid_key(std::uint32_t sid) { return sid == 0 ? std::uint16_t(0) : std::uint16_t(std::uint16_t(sid ^ (sid >> 16)) | 1u); }
+std::uint16_t run_key(const Identity& id) {
+    return id.sid != 0 && id.sid == stable_id(id.vid, id.pid, 0, false) ? vid_key(id.sid) : std::uint16_t(0);
+}
+}  // namespace
+
+int Store::find_entry(const Identity& id, bool spec) const {
     const bool tagged = id.sid != 0 && id.list != nullptr;
-    if (tagged) {
-        const std::uint16_t lh = list_hash(*id.list);
+    const std::uint16_t lh = tagged ? list_hash(*id.list) : 0;
+    const std::uint16_t vk = run_key(id);
+    if (tagged && !spec) {
         for (unsigned i = 0; i < n_; ++i)
             if (idx_[i].sid == id.sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
     }
-    const int i = find_card(id);
+    int i = find_card(id);
+    if (i >= 0 && id.sid != 0) {   // the same list from another charger is not its card (the default lists are shared: 5/9/15/20 V)
+        const Ent& e = idx_[unsigned(i)];
+        if (e.sid != 0 ? e.sid != id.sid : vk != 0 && e.vk != 0 && e.vk != vk) i = -1;
+    }
+    if (spec && id.sid != 0) {
+        // PD Spec joins the charger's card whatever list it saw (a cable-gated list, EPR on or off): the run file needs a charger test,
+        // so a tested entry first, then the run's own list, then its cable class, then the newest.
+        int best = -1;
+        unsigned best_r = 0;
+        for (unsigned k = 0; k < n_; ++k) {
+            const Ent& e = idx_[k];
+            if (!of_charger(e, id.sid, vk)) continue;
+            const unsigned r = (e.tested ? 8u : 0u) | (tagged && e.lh == lh && e.cls == id.list->cls ? 4u : 0u) | (tagged && e.cls == id.list->cls ? 2u : 0u);
+            if (best < 0 || r > best_r || (r == best_r && e.stamp > idx_[unsigned(best)].stamp)) { best = int(k); best_r = r; }
+        }
+        if (best >= 0) return best;
+        return i;   // no card of the charger: an untagged card of the list (no id on it) is adopted, as before
+    }
     // The card of the same raw list behind another cable class is another entry; an older card (no sidecar) is adopted whatever the cable.
     if (i >= 0 && tagged && idx_[unsigned(i)].sid != 0 && idx_[unsigned(i)].cls != id.list->cls) return -1;
     return i;
@@ -762,6 +796,7 @@ bool Store::load(const Ent& e, Card& c) const {
     const bool deep = rec.size() > kRecBytes && deep::blob_valid(rec.subspan(kRecBytes));
     Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false, c.worth()};
     e.tested = c.tested();
+    e.vk = vid_key(stable_id(c.id.vid, c.id.pid, 0, false));
     auto keep = [this](unsigned at, const Ent& old) {
         idx_[at].steps = old.steps; idx_[at].spec = old.spec;
         if (old.fp == idx_[at].fp) { idx_[at].sid = old.sid; idx_[at].lh = old.lh; idx_[at].w = old.w; idx_[at].cls = old.cls; idx_[at].listed = old.listed; }   // the sidecar names the card's fingerprint
@@ -1038,7 +1073,7 @@ std::size_t Store::run_size(std::uint16_t card_no) const {
 
 std::uint16_t Store::card_of(const Identity& id) const {
     ensure();
-    const int i = find_card(id);
+    const int i = find_entry(id, true);
     return i < 0 ? 0 : idx_[unsigned(i)].card_no;
 }
 
