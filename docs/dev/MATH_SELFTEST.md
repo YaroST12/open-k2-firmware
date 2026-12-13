@@ -61,7 +61,7 @@ math selftest (arch=m4f opt=Os math_errno=off hot=1 fw=1.0.1-105-aaaa1111):
 PASS 24/24 checks, total_cyc=...
 ```
 
-The `zw` values above are what the placement is expected to give, not measurements (`?`: the fast-flash candidates report where link order put them; they are not pinned unless a row below says so). The header prints:
+The `zw` values above are what the placement is expected to give, not measurements (`?`: the fast-flash candidates report where the hot list (`tools/zw_hot.txt`) put them). The header prints:
 
 - `arch` (`m4f` / `host`);
 - the TU optimization macro (`Os` / `O2+` / `O0`);
@@ -120,7 +120,7 @@ The same `src/core/math_selftest.cpp` compiles on three trees, so one suite comp
 | B `noplace` | `make docker-build K2_HOT_BLOCK=0 BUILD_DIR=build/noplace K2_FW_VERSION=<version>-noplace` | the optimised code without the zero-wait placement |
 | C `all` | `make docker-build` | optimised code and placement |
 
-`K2_HOT_BLOCK=0` makes `K2_HOT` / `K2_HOT_DATA` expand to nothing and drops the hot block (the `K2_HOT_BLOCK_BEGIN` .. `K2_HOT_BLOCK_END` region of `link.ld`, filtered into `$(BUILD_DIR)/link_nohot.ld`) from the link; the gate skips its `hot` step for such a build and says so. The default is `1`. Give B its own `BUILD_DIR` and a distinct version label so it never overwrites or masquerades as C.
+`K2_HOT_BLOCK=0` makes `K2_HOT` / `K2_HOT_DATA` expand to nothing and drops the hot block and the ranked fill (the `K2_HOT_BLOCK_*` and `K2_HOT_FILL_*` regions of `link.ld`, filtered into `$(BUILD_DIR)/link_nohot.ld`) from the link; the gate skips its `hot` step for such a build and says so. The default is `1`. Give B its own `BUILD_DIR` and a distinct version label so it never overwrites or masquerades as C.
 
 ### Perf gate
 
