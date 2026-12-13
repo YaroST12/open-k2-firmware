@@ -646,7 +646,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | Repaints | dirty rows only (a row bitmap), each sending only the columns whose ink differs from what the panel shows: a needle move costs its old and new rows of the scale column; a new scale (a new row, a new spec level, a sweep's next point) diffs every row against the old one, plus the labels that moved, over several ticks of the page budget (a row a cut-short pass already painted repaints whole); the whole box only for the first scale, new decimals, or after `bind` / `invalidate` |
 | Pure logic | `include/k2/ui/run_view.hpp` (scales, bounds, side), `kit::ladder_row` / `ladder_label_tops`; tests `test_run_view`, `test_kit` |
 
-### 5.14 InfoBlock: `kit::draw_info_row`
+### 5.14 InfoBlock: `kit::kInfoPitch`, `kInfoTagX`, `kInfoValueX` (painted through a `KvLayout`)
 
 | | |
 |---|---|

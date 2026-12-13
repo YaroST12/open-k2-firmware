@@ -1,21 +1,14 @@
 # K2 UI design (240 x 240 ST7789)
 
-The screen design of the firmware: geometry, palette, components, navigation and the layout of every page. Last
-reviewed against the code on 2026-11-08 (`include/k2/ui/`, `src/ui/`). The host capture harness
-`tests/test_ui_capture.cpp` pins the layouts. Where this document and the code differ, the code is right; the
-deliberate differences from the mock-ups are recorded in section 6.
+Why the K2 screen looks and behaves as it does: the hardware facts behind the layout, rotation, posture, drawing
+costs, the Home decisions, the charger-test screens, keys, interaction and copy rules. The numbers live in the code
+(`include/k2/ui/kit.hpp`, `ui_style.hpp`, `theme.hpp`, `home_model.hpp`); the component and page reference is
+[UI_SYSTEM.md](UI_SYSTEM.md); the design loop and rules for a change are the `k2-micro-gui` skill. Where this document
+and the code differ, the code is right. Host renders: `tests/test_ui_capture.cpp` with `K2_DUMP`.
 
-- Mockups: `python3 docs/ui/render_mockups.py` renders the 2026-11-08 v2 screens (240 x 240, saved at x2) and
-  their pixel tables into `runs/ui_mockups/`. The pages have moved on since; the host renders below are current.
-- This document holds the system, the rules, the reasons and the change list.
-- Re-render on the host with `python3 docs/ui/render_mockups.py`. It never touches the device.
-
-Changes from v1, driven by user feedback:
-1. **More shape, less prose.** Outlined icon badges, pills, cards with accent stripes, gauges,
-   sparklines and 12 px icons replace most sentences.
-2. **No IN/OUT.** The ports are unmarked and either one can face the source. Direction is a vertical
-   arrow between the physical top and bottom ports.
-3. **Ah and load resistance on Home** (approved).
+The first two designs (v1 text-led, v2 shapes and gauges, 2026-11-08) are history: `python3 docs/ui/render_mockups.py`
+still renders v2 into `runs/ui_mockups/` and holds the 12 x 12 icon masks (`tools/gen_icons.py`). What v2 decided and
+still holds: shape over prose, no IN/OUT port names (direction is an arrow between the physical top and bottom ports).
 
 ---
 
@@ -125,75 +118,8 @@ the restored sensor and rotated controller offsets still need hardware validatio
 
 ## 3 Design system
 
-### 3.1 Grid and spacing
-- Content area **224 x 240** (x 0..223). The label panel is x 224..239, with slots 66/54/54/66 px and
-  12 px labels rotated CCW in the upright posture; section 1.1 specifies its rotated geometry.
-- The base unit is **2 px**. Spacing steps are 2/4/6/8/12. The gutter is 4 px and right-aligned
-  numbers end at x = 216-220. The scrollbar is 3 px at x 221.
-- Fixed regions:
-
-  | region | y | content |
-  |---|---|---|
-  | Status bar | 0..17 | icon + title (or Home chips), mini V/A + flow ↑↓, page dots or LAST pill |
-  | Body | 20..219 | cards (r = 5), 2-4 px apart |
-  | Footer | 222..239 | tone-filled band, S12 message from x4 (≤ 27 chars), no icon |
-
-- Rows: B16 lists 20-21 px, two-line list items 40 px (5 tools without scrolling), S12 13-14 px.
-- **Tool layout**: a flow-diagram column at x 0..63 (the physical port picture) and a card column at
-  x 68..223 (checklist, values or step cards).
-
-### 3.2 Type scale
-| token | font | use |
-|---|---|---|
-| `type-meter` | D48 (digits only) | Home V/A/W |
-| `type-headline` | T24 | units, verdicts (`5A 50V 240W`), badge glyphs, request values |
-| `type-body` | B16 | rows, checklist, values in cards |
-| `type-caption` | S12 | pills, overlines (`TARGET`, `CONTRACT`), footer, panel |
-
-At most 3 sizes per screen, plus D48 on Home. The glyph limits are known: S12 has no `° Ω ↑ ↓`, so
-those glyphs appear only in B16/T24, or as icons.
-
-### 3.3 Colour tokens (RGB565)
-Each hue has a **tint** (about 15 % of the hue on black). Pills, tiles and selected rows use the tint as fill.
-
-| token | value | tint | use |
-|---|---|---|---|
-| `bg` | 0x0000 | | background |
-| `surface` | 0x18E3 | | cards, flow-diagram panel |
-| `surface2` | 0x2124 | | overlays (HoldCard) |
-| `bar` | 0x08A9 | | status bar, footer |
-| `rule` | 0x2945 | | dividers, gauge tracks, sparkline grid |
-| `text` / `dim` / `faint` | 0xFFFF / 0x8410 / 0x4208 | | primary / labels / "no data" |
-| `volt` | 0xFFE0 yellow | 0x2120 | V, CC pill, VBUS trace |
-| `amp` | 0x07FF cyan | 0x0124 | A, FIX PDO, protocol pills |
-| `watt` | 0xFB2C coral | 0x3083 | W, PPS PDO, W bars (coral stays clear of `error`) |
-| `energy` | 0x07E0 green | 0x0120 | Wh, active contract, PD pill |
-| `charge` | 0x5D1F blue | 0x0866 | Ah |
-| `ohm` | 0xB5B6 silver | | load R |
-| `dplus` / `dminus` | 0xFB20 orange / 0x2D7F blue | | D+ / D- tags |
-| `flow` | 0x07E0 green | | ↑/↓ chevrons. **One colour for both directions**, because direction is shape, not hue |
-| `ok` / `caution` / `error` | green / 0xFC00 amber / 0xF800 red | tints | state dots, tags, check icons, footer band (tinted fill + text) |
-| `stale` | 0xC618 light grey | 0x2104 | frozen values, LAST pill |
-| `focus` | 0x07FF | 0x0146 | selected row fill + bar, edit underline, current page dot |
-
-Colour is never the only signal (WCAG 1.4.1). Every state also has a shape (✓ / ✗ / ⚠ icon, arrow
-direction) and a word (`READY`, `NO PD`, `LAST`).
-
-#### Menu selection language
-- Focus is the cyan-tinted row and cyan left rail; it moves with short +/- and is not an applied
-  setting. OK performs the action named on the physical button strip; BACK retreats or stops as
-  specified below. Keep text left aligned and reserve the right edge for the scrollbar.
-- A persistent enabled/selected state uses green text **and a word**, independent of focus:
-  charger algorithms use `ON` / `OFF` / `PART` and counts, cable identities (wizard and Tools -> Spoof,
-  one list) use `USE` for the selected row and the amber `ARMED` for the identity answering now, and
-  Autorotate uses `ACTIVE`. A selected identity is not necessarily armed; an active spoof may use a
-  different identity (the card then reads "external identity"). Green indicates state, not permission to energize or proof of cable capabilities.
-- Fit names within the available row width with the existing text fitter, leaving state prefixes
-  visible. No checkbox or leading selection arrow is needed in these menus. Explicit warning and
-  result icons remain appropriate elsewhere. USB Link shows `ON`/`OFF` as a right-aligned value (RowList tail), not a pill.
-- Home, Tools, Who's attached and PD trigger remain the visual references. E-marker actions,
-  FC protocol choices, charger setup, Spoof and settings now use the same focus treatment;
-  read-only lists use scrolling rather than a false selectable focus.
+Grid, bands, type and colour tokens: [UI_SYSTEM.md](UI_SYSTEM.md) sections 2 to 4, values in `kit.hpp`, `ui_style.hpp` and
+`theme.hpp`. The shared components (the kit) are UI_SYSTEM.md section 5. What stays here is why the kit is built the way it is.
 
 ### 3.4 Primitives and their drawing cost (no framebuffer)
 
@@ -229,28 +155,6 @@ Rules:
 - Budget: a full Home repaint is about 57 k px; at the current 7.5 MHz SPI clock the pixel transfer
   alone takes about 122 ms (not the previous 25 ms estimate). Steady-state updates aim to stay under 6 k px
   per 100 ms tick.
-
-### 3.5 Components
-| component | anatomy (from `render_mockups.py`) | states |
-|---|---|---|
-| **StatusBar** | 12 px icon + S12 title; MiniReadout at x 100 (`20.01V 2.99A ↑`); page dots (5 x 5, pitch 8, right-aligned to 220) or static LAST pill (no age counter) | live / none / stale |
-| **HomeChips** | ther icon + `32.8C`, solid `CC1` pill (volt), solid `PD3.0 65W` pill (energy), PC icon when HID is enumerated, page dots | live (solid) / stale (tinted grey) |
-| **MeterRow** | 26 x 26 outlined badge (2 px, r 6) at x 2 · D48 value right-aligned at 178 · T24 unit at 180 · 3 px gauge at y + 38 over x 34..194, filled to value/contract | live / zero (faint) / none (`--.--`) / stale (grey) |
-| **A badge** | the badge glyph is the **flow arrow ↑/↓** instead of "A" while current is outside the deadband | ↑ / ↓ / `A` in the deadband |
-| **Direction** (Home) | one static arrow beside the current (Home 2c, `ui_home.cpp`): 13 px at (50, row top + 9) in the IBUS ledger row, or 22 px at (8, 33) when A is the hero | the IBUS cell; no USB-C port drawings. `draw_physical_arrow` rotates it to point at the receiving physical port in all four orientations (up at rotation 0 toward the top port, left at 1, down at 2, right at 3; the bottom port is the opposite) | no animation, repaint only when mode, direction or rotation changes; idle (inside the current deadband) = short faint dash (`draw_physical_dash`, 2 x 8 along the port axis); stale = the frozen direction in grey; no meter / no source = nothing |
-| **FlowDiagram** (tools) | 64 x h panel: male port at the top, female port at the bottom, chevron column between, a role pill next to each port (`K2`, `CBL`, `DEV`, `?`), S12 caption mid (`VCON`, `1.2A`) | flow ↑ / ↓ / none |
-| **Pill** | 14 px, r 3, S12; *solid* = state you should notice, *tint* = attribute | ok / caution / error / quantity / dim |
-| **Card** | `surface`, r 5, optional 3 px accent stripe (colour = section meaning) | |
-| **RowList** (kit) | `include/k2/ui/kit.hpp`, one shared instance `ctx_.rows` in the `UiContext` (one page is visible at a time; a page binds it with `init(surface, y, row_fn, ctx)` and re-applies count and selection in `update()`). 26 px rows, hairline at the row top, 12 px marker at x 8 (none / radio / box / check / verdict / icon), 16 px text at x 28, value or count right-aligned to x 214 (S16, 112 px max) or a drill chevron; selected = `focus_t` fill + 3 px cyan bar at x 0..2 and, when the row has a note, it opens to 40 px with a 12 px dim note line (rows below shift down, the thumb lane is the full width until the list overflows). `RowFn` fills a `RowSpec` per row (`data = true` makes the text a data cell: it is cut with `fit_data` and, past the width, ends in an ellipsis instead of failing the no-truncation gate; used for user-named identities and cable names). A focus move repaints the two rows involved, a value change one, idle writes nothing. Built on `ListView` (`set_focus_extra`, `set_full_lane`, `set_offset`) | selected / idle |
-| **KvTable / VerdictCell / AlertBand / ActionCell / ProgressBar / InfoBlock / TopBar** (kit) | same header: `kv_static` + `kv_cells` (hairline rows, dim key, fixed value cell, optional per-cell width), `draw_verdict` (pass / partial / fail / none / skip / stopped / pending / running; partial = amber tint, ink and a 2 px bar under a label, a tilde as a glyph; skip = dim ink struck through by a 1 px line under a label, a dash as a glyph; `strike_px` is its extra cost, `draw_struck_text` the same strike for a name; running = the pending look plus a steady 5 x 5 px `kFocus` dot against the cell's top-right corner, clear of the label, `dot_px` its cost, 25 px, and `ResultGrid::sync_dots` moves it from cell to cell without repainting the rows), `draw_alert_band`, `ActionCell` (idle / armed with draining bar), `ProgressBar`, `draw_info_row`, `draw_top_bar` + `draw_progress_rule`. Footers use `draw_footer_cached`. The charger test adds three more: `ResultGrid` (60 px label strip, up to 5 verdict cells per row, 40 px rows carry current brackets, signature-cached slots, scroll by pixel height), `Ladder` (Running: a volts axis zoomed on the step, the pass window as a bracket, the target tick and the live VBUS needle; docs/ui/UI_SYSTEM.md 5.13) and `HeroReadout` (one big value with its unit, repainted only when the text or colour changes). `RowSpec` has a second column (`col2`) and a pill tail (the ARMED cable) | |
-| **ListRow2** | outlined 24 x 24 icon badge, B16 name, S12 hint; selected = `focus_t` rounded fill + 3 px focus bar + solid status pill, otherwise an 8 px state dot (superseded everywhere by the kit `RowList`) | ready / caution / error |
-| **Checklist** | ✓ (ok) or ✗ (error/caution) icon + B16 text ≤ 12 chars; met items dimmed | |
-| **StepCard** | 22 x 22 numbered tile (ok = done, caution = to do) + S12 overline + B16 value | |
-| **Gauge / GradeScale** | 3-6 px track + fill; grade = 3 coloured segments + ▲ marker | |
-| **Sparkline** | `bg` box, 3 `rule` grid lines, 25 % fill + 1 px line | |
-| **Footer** | 12 px icon (✓ ⚠ ⚡ ⏲) in the state colour + S12 message | |
-| **HoldCard** | 200 x 84 overlay, 2 px error frame, ⚠ + `Reboot in N`, `Release to cancel`, 6 px progress; shown from 1 s of the OK + BACK chord, reboot at 3 s | |
-| **Icons** | 25 glyphs, 12 x 12 1-bit (300 B): bolt, cable, phone, plug, ohm, therm, warn, check, cross, clock, chip, pc, brick, anon, pd, res, ... plus emark, blackbox, report, ghost, usb, rotate, keys, camera, wave for the Tools and Settings rows. Source: `ICONS` in `docs/ui/render_mockups.py`, generated by `tools/gen_icons.py` | |
 
 ### 3.6 UI Reuse Rule (Anti-Pattern: Single-Use Elements)
 
@@ -295,16 +199,10 @@ Hierarchy changed from Home v7 (V and A heroes) to one W hero with a ledger and 
 geometry in `include/k2/ui/home_model.hpp`, the pure logic (ledger, extremes, sag, card cycler) in
 `include/k2/ui/home_cards.hpp` (host-tested in `tests/test_home_cards.cpp`).
 
-| Rows (y) | Content |
-|---|---|
-| 0..73 hero | 4 px status edge; label in font 12 dim at (10, 3), then the trend span (`10s` / `60s` / `10m`, faint); 64 px digits right-aligned at x 197, baseline 63; unit in font 24 at x 200; `max NNW` badge upper right (or the exception pill); 3 px contract bar with a 90 % tick (none for V); faint sweep trend behind |
-| 74 | 2 px rule |
-| 76..135, 137..193 | left x 0..139: the ledger, the two quantities that are not the hero (48 px digits, unit in font 16, `max` badge, a trend behind each row, the flow arrow at x 50 in the IBUS row); 1 px row rule at y 136; 1 px vertical rule at x 140; right x 141..223: two card cells |
-| 194 | 2 px rule |
-| 196..239 | InfoBlock (`USB <link>` and elapsed time; `<tag> <contract>` and boot role; `No source` when idle) |
-
-The 1 px row rule sits on y 136, not 135: the landscape mapping squeezes 240 logical rows into 224 and drops y 135
-(`test_ui_home_landscape` checks that every rule keeps a physical row).
+Bands from the top: the hero (status edge, label and trend span, digits, unit, `max` badge, contract bar), a 2 px rule, the
+ledger (the two quantities that are not the hero) beside two card cells, a 2 px rule, the InfoBlock. The y bands and x
+positions are `home_model.hpp` and `ui_home.cpp` constants; the hero digits are `kHero` (48 px since the layout reorg). Rules
+must keep a physical row in landscape, which squeezes 240 logical rows into 224 (`test_ui_home_landscape`).
 
 - **Hero cycle.** Long BACK cycles the hero W → V → A and the choice is kept across boots (`uiprefs` bits 5..6, default
   W). The ledger shows the other two in W, V, A order (hero W: V then A; hero V: W then A; hero A:
@@ -344,51 +242,6 @@ The 1 px row rule sits on y 136, not 135: the landscape mapping squeezes 240 log
   keep their own BACK hold).
 - **Cost.** Idle steady tick 0 px; flat live tick mean 613 px, worst 2,060 px per 100 ms; idle first paint 1,376 px.
 
-### 4.0 Home v3 and the status bar v3 (replaces the layouts of 4.1 where they differ)
-
-Home, top to bottom (224 x 240 content area):
-
-| Rows (y) | Content |
-|---|---|
-| bar 0..17 | page name, three chevrons, boot mode and session time, page dots |
-| 22 | line 1 `15.0V x 2.04A`, 24 px font, V yellow, A cyan |
-| 48 | line 2 `= 30.6W`, 48 px digits, coral; `=` and `W` in the 24 px font |
-| 84, 118, 152 | strips V, A, W (32 px high, 84 two-pixel columns), each auto-ranged to its own min/max with small min/max labels at x 198; one shared time axis; short OK cycles the window 10 s, 60 s, 10 min |
-| 188 | negotiated row `data half / power half`, always both halves, unknown shown as `?` (data half: `usblink::format_ui`) |
-| 205 | energy row `Wh 1.23  Ah 0.084`, no time |
-| 222.. | footer (cause line, unchanged) |
-
-Number format (`k2::readout::fmt3`, constexpr, host-tested): three total digits with a floating decimal
-point, never mA or mW: `15.0V 5.08V 2.04A 0.12A 30.6W 100W 0.62W`.
-
-Home idle and flat (host-tested in `tests/test_ui_home.cpp`, `tests/test_ui_perf.cpp`):
-
-- **No source** (meter present, VBUS below 1 V): the hero shows real zeros (`0.00V 0.00A 0.00` plus the W glyph) in dim grey,
-  not `--`; the info row says one dim `No source` (no `max` half); the top strip says `waiting for VBUS` in the
-  faint colour and no axis label reads `--`; the footer says why (`Connect top or bottom port`, `No VBUS: hold
-  PLUS at boot`, or `No VBUS`) and is repainted when that cause changes inside the state (a cable attaches).
-  A steady tick paints 0 px.
-- **Flat range** (a trace whose min equals max): the strip prints that one value centred vertically at the axis
-  column instead of two equal labels.
-- **No meter** (error state) keeps `--` in the hero: a zero would claim a measurement.
-- An incremental repaint must equal a forced full repaint (0 differing pixels), checked for idle and flat in
-  `test_convergence`; a steady idle or flat tick stays under 6000 px per 100 ms.
-
-Status bar v3 (all rotation pages; menus keep the old bar): 6x12 font, page name at x 4, three animated
-chevrons at x 56 (they run the way the power flows, speed and trail from the load against the largest
-PDO, no motion while idle, never a sign), a middle field at x 78, page dots at the right.
-Home middle field: `PASSIVE` / `SINK +` / `SINK OK` and the session time (grey when the reading is frozen).
-Other pages: `19.1Vx2.04A=39.0W` (3 digits each) or `no meter`. The Home flow rail is removed.
-Long OK on Home still resets the energy; short OK cycles the strip window.
-
-Status bar v6 (current chrome): the live `fmt3(V) x fmt3(A)` readout carries one small static
-physical-direction chevron in the 10 px slot x140..149 (before the V text at x152): `BandRow::chevron`
-paints it inside the band stream so a band repaint cannot erase it. Same rule as Home: it points at the
-receiving physical port (the 10 x 6 chevron becomes 6 x 10 in landscape), `kFlow` green, one colour for
-both directions; no chevron while idle (inside the deadband), stale (LAST pill) or without a meter.
-The readout repaints on a direction or rotation change as well as on a value change. Home has no bar
-readout, so only the hero arrow shows there.
-
 ### 4.0.1 Who's attached tabs: rows per tab
 
 The Source / Cable / Sink tabs of the Who's attached page (section 5.1) replace the former PD, E-marker and Identify
@@ -418,46 +271,6 @@ charger's identity.
 Colour: negotiated or used = green, advertised = amber (`Alt`), unknown or none = faint. `USB` is the data speed only
 (`usblink::format_speed`); `Alt` is `usblink::format_alt`: entered modes green (`DP 2-lane`, `DP 4-lane`, `TB3/4`),
 else advertised ones amber, `-` for none. Home keeps the combined `usblink::format_ui` in its data half.
-
-### 4.1 Home: per-element rationale
-
-**Layout variants.** `g_home_variant` (ui_pages.hpp, `home_layout()`) picks the geometry: 1 = compact, existing content (default); 2 = plus a one-line strip (contract, active CC, cable e-marker); 3 = two-line strip (contract, cable, CC1, CC2, protocol). The V/A/W digits are Spleen 12x24 scaled x2. Images: `tools/home_sheet.py`.
-```
-  0   34                178 194 216 224
-0 [therm 32.8C][CC1][PD3.0 65W] pc ●○○○○]  chips: what is negotiated, at a glance
-22 (V)   20.01        V                  badge + D48 + unit
-60       ═══════════gauge══════════      gauge = V / contract V; width 186
-66 (A)   2.990        A   ↑              one static physical-direction arrow
-110(W)   59.83        W
-154 [D+ 0.60 ][ 12.345 Wh      QC3 ]       left: lines card; right: totals card
-176 [D- 0.60 ][ 0.617 Ah   1:23:45 ]
-198 [Ω 6.69Ω ][ ~~~~ W 60 s ~~~~~~ ]
-222 [✓ Power flows up  avg 1 s     ]
-```
-- **Badges, D48 and gauges.** The three values carry the page (visual hierarchy). Each badge repeats
-  the quantity's colour. The gauge shows headroom against the PD contract (V,
-  A and W of the active PDO). A full bar means "at the limit".
-- **PD and PC chips.** The PD pill ends before the PC icon, including for three-digit wattages:
-  e.g. `PD3.x240W` or `PD2 240W`. Unknown revisions use `PD?`. Values too large for the
-  revision-qualified form use `PD` or `P` plus the complete wattage and `W`, never a clipped number;
-  the PC icon keeps its meaning and position. In self-powered boot mode the `SELF-PWR` pill uses
-  two-pixel side padding so its full label and border fit before the CC pill.
-- **Direction has one dedicated arrow beside the current.** The A badge stays A; no USB-C
-  port drawings or animated rail. The arrow follows the receiving physical port in all four
-  orientations. Idle is a faint dash. Gauges use the freed width (186 pixels, formerly 160).
-- **Lines card.** It uses the D+/D- tags. It holds load R (approved) with an Ω icon.
-- **Totals card.** Wh (green) and Ah (blue, approved) are left-aligned in a stable column. The FC
-  protocol pill is top right. Elapsed time is right-aligned. A 116 x 20 W sparkline (60 s) shows
-  trends that a number cannot, such as a step after a PD renegotiation or thermal throttling.
-- **Stale.**
-  - Everything goes grey and the values are kept, because the last reading is the point.
-  - The pill reads `LAST m:ss`.
-  - The A badge stays "A"; the last direction arrow is frozen in grey.
-  - The sparkline freezes.
-  - Home alone freezes. The Detail page is a live instrument and never shows the LAST snapshot: unplugged it reads
-    0.00 V, 0.00 A and the live CC and D+/D- levels (a waiting charger's Rp shows with VBUS dark), with no LAST pill.
-- **Idle vs error.** Idle shows faint zeros (measured, and zero). Error shows dashes (nothing to measure
-  with), with a red footer.
 
 ### 4.2 Other pages: key decisions
 - **Who's attached.** The offers-versus-request comparison, the e-marker reader and Identify are tabs and actions of
@@ -542,77 +355,79 @@ User decisions 2026-11-12. Source: `include/k2/ui/ui_pdstress_page.hpp`, `src/ui
 Paint: the Running tick stays within `PdStressPage::kRunBudgetPx` (6000 px) after the layout, plus the TopBar readout and the footer (`kChromePx`); the host test measures the maximum (4694 px over 4000 ticks).
 RAM: the page lives in the page arena (1184 B on the target, below `LoopProbePage`, so `kPageArenaBytes` did not grow). The result blob (1376 B) is decoded into the scratch lease (`pdstress` tag) only while a result loads; the page keeps a 4-byte summary per sequence.
 
-## 5 Navigation map
+## 5 Navigation, keys and the charger test
+
+The ring of view pages, OK to enter, BACK and long BACK: [UI_SYSTEM.md](UI_SYSTEM.md) 0.2. Remote page names: `tools/k2_remote.py`
+`PAGES` (kept equal to `ui_types.hpp` by `tests/test_page_names.py`).
+
+### 5.1 Charger test screens
+
+Written against the 2026-11 code; the settings page (`CtSettingsPage`, 2026-12-05) is UI_SYSTEM.md 7.10a.
+
+Charger test: a three-step wizard, Tests (presets, `Custom...` opens the family checklists) -> Spoof cable (the identity) -> Review, then Run/Results. Each session of the run reads "Detach charger" while the K2 holds the source dark, then "Initializing..." while it waits for the source (PD-silent for the D+/D- units); the run follows the company families: the vendor modes share one PD-silent session first (Huawei FCP/SCP, Samsung AFC, OPPO/OnePlus/vivo VOOC...), the PD unit follows (its Mi 6A probes read under Xiaomi), then QC/UFCS in a second PD-silent session, and the low PPS/AVS rows last.
+Entering Charger Test always starts at the Tests step (selection retained, confirmation cleared).
+Wizard pages (Tests, Custom, Group, Spoof cable, Review) are on the kit and share include/k2/ui/ui_setup_page.hpp for the side
+labels Up/Dn/OK and Back (Back on every step since the strip vocabulary, 6.10): the top bar reads the title with the
+three-step rule (`1/3` ... `3/3`), the footer states a fact (never the keys); Results, Running and the other stages carry
+no step count. The wizard advances on a pick and has no `Next` row (every remote `cursor` is a 0-based row). The Tests
+step rows are four presets (`All tests`, `PD only`, `Legacy only`, `Vendor modes`), `Custom...` and, after a run,
+`Last results` (six rows); the solid square marks the preset matching the mask, else `Custom...`; OK on a preset selects it
+and opens Spoof cable. `Custom...` opens the family list (rows 0..5 are the families in run order: Huawei / Honor, Samsung,
+OPPO / OnePlus / vivo, Xiaomi / Redmi (mirrors USB PD, not toggleable), USB PD, QC / UFCS (Class B 20 V included)); a
+short OK toggles the family, a long OK opens its Group page (a short OK there toggles a row).
+Back retreats one level (Group -> Custom -> Tests, Spoof cable -> Tests on the preset in force, Review -> Spoof cable on the identity
+in force).
+The preset rows carry a one-line note: `PD only` reads "PD fixed, PPS, EPR, Xiaomi", `Legacy only` reads
+"QC, UFCS, vendor modes" (the Xiaomi rows belong to the PD set; every D+/D- family belongs to the legacy
+set), `Vendor modes` reads "Huawei, Samsung, OPPO, vivo" and `All tests` "PD, QC, UFCS, vendor modes".
+**Step labels.** Every place that names a step uses one label from `step_label::label` (include/k2/chargertest/step_label.hpp, host
+golden vectors in tests/fixtures/step_labels.txt, mirrored by tools/step_label.py): `<protocol> <V> <A>`, e.g. `PD 9V 3A`,
+`PPS 20V 5A`, `PPS 11→8V` (a ramp row), `EPR 28V 5A`, `AVS 15V`, `Mi 55W` (a Xiaomi mode, named by the watts it asks), `QC3 12V`, `SCP 10V 2.25A`, `VOOC 5V`,
+`PD3.1 rev`. Amps appear only when the step has a meaningful one, never invented; the PDO position is not in the row
+text (it stays on the detail page). A Running/Steps row is the label (`data=true` text, shortened to fit), the measured
+voltage as the tail and the verdict marker.
+The Spoof cable step and Tools -> Spoof are the same list (`CableIdentityList`): one set of rows (`Off (real cable)` — no rating
+column, its note says what it means —, built-in chips, saved clones), one selection, one armed marker. A row is a short name with its rating in a second column; the solid square marks
+the pick, the amber `ARMED` pill the identity answering right now (the only tail pill), and a saved clone carries its
+library name in data colour with a dim `saved` tail.
+Results, step list and changes scroll like every other list: [+]/[-] move the
+highlight one row and the view scrolls only when the highlight would leave it; OK opens the detail of that row. The
+Results screen is the kit `ResultGrid`: counters (`16 pass` kOk, `4 fail` kError, `3 skip` kDim, each led by its
+shape, which is the legend; the word drops when it does not fit), one summary strip, then unit rows (26 px volt-only,
+40 px with a current line, a 2 px rule opens each family; a 60 px label strip, up to five verdict cells). A row is the
+protocol label and its cells, wrapped to display lines (a continuation line has no label and is selectable). Every
+cell is tinted by its verdict with a shape (check pass, cross fail, `-` skip), then the volt text, and the current under
+a bracket per run of equal current (`3A`). A **skipped** cell has no tint, so it carries its own shape: the label in dim
+ink with a 1 px `kDim` strike-through across it (on the x-height centre, the text width plus 1 px each side, clipped to the
+cell; only the volt label, never the bracket or the current). Pending stays faint with no strike, and "None" (a mode the
+source never offered) stays dim with no strike, so the three read apart: faint = not yet, struck = skipped, plain dim = not
+offered. The strike is the one pixel row painted over text (the cell's cost is its area plus the label width + 2 px,
+`kit::strike_px`, charged by the budgeted `draw_some` on both its paths). A label-less skip cell (the 12 px glyph of the
+report card) keeps the dash, so the card strikes the unit's name instead. Legacy D+/D- modes have volts only (the data model keeps
+no current for them, none is invented) and a Xiaomi mode chip shows its watts (`55W`, the chain chip `auth`). The footer explains the focused unit
+(`PPS: 2 pass 1 fail`), OK opens its steps. The strip holds the best passing mode of up to three protocol families by
+watts (`PD 20V 3A  Mi 55W`), families that do not fit are dropped from the end. The grid has no section header
+rows. A protocol with nothing to show yet (EPR held back by the cable) folds into the "Skipped" row instead
+of leaving a bare label. The long [+]/[-]
+page switch is global, so scrolling cannot use a long press. Remote `cursor` is the setup row (0-based).
+USB PD has exactly two selectable entries: PD fixed (SPR/EPR fixed) and PPS (PPS/SPR AVS/EPR AVS).
+Subtests cover observed offers, not independently forced protocol revisions.
+Short -/+ selects rows; OK opens/toggles. All 13 visible entries start selected, including
+unavailable entries with explicit SKIP reasons. Cable identity (Off, built-in chips, saved clones) is the list shared
+with Tools -> Spoof; on the Cable step picking a row selects it and goes to Review, never arms spoof, START on Review arms it.
+Review has START as its only selectable row, focused on entry, with the setup summary as plain, tightly spaced, non-selectable lines below it (+/- do nothing). It requires two deliberate OK presses within five seconds; BACK/OK stops a live run.
+Resume run? (on a host-powered K2 the resume presents the Rd itself, like START, so a USB-C source turns VBUS on; the status says "Self-powered" only when the K2 is self-supplied now; texts in include/k2/chargertest/resume_text.hpp, every one fits its field; opens by itself after a reboot that cut a journaled run, remote stage "resume"): three rows (run N: d/t steps done, the interrupted phase "rebooted during request/handover", VBUS state), heading "Resume run?", footer "OK resumes; BACK keeps results". OK is refused ("Waiting for stable 5V") until VBUS has been 4.75-5.5 V for 500 ms; one OK continues from the next pending step (never re-detaches, never auto-requests above 5 V); BACK abandons, writes the finish record and shows the rebuilt results.
+Help uses the full body width, not the 24-character numeric-field limit. Instruction footers
+omit decorative icons; warnings retain theirs. Revision-only rows are absent. Results show the
+run's observed PD version from source RMDO, or PD2.0/PD3.x from the header when RMDO is absent.
+Review explains when an SPR PPS request reaches 21 V on a 20 V wire; the wire rating remains
+distinct from the allowable PPS request.
+BACK stops first; leaving also cancels, with verified 5V cleanup.
+
+### 5.2 Keys per page
+
 ```
-          long +  ─────────────────────────────────────►   (no wrap; the end -/+ label is dim)
-  Home <-> Detail <-> Charger test <-> Lines <-> Tools <-> Settings (six dots)
-  PD and Diag left the carousel: the PD view is the Who's attached page (Source tab), Diag is a Tools row.
-  Charger test: a three-step wizard, Tests (presets, `Custom...` opens the family checklists) -> Spoof cable (the identity) -> Review, then Run/Results. Each session of the run reads "Detach charger" while the K2 holds the source dark, then "Initializing..." while it waits for the source (PD-silent for the D+/D- units); the run follows the company families: the vendor modes share one PD-silent session first (Huawei FCP/SCP, Samsung AFC, OPPO/OnePlus/vivo VOOC...), the PD unit follows (its Mi 6A probes read under Xiaomi), then QC/UFCS in a second PD-silent session, and the low PPS/AVS rows last.
-  Entering Charger Test always starts at the Tests step (selection retained, confirmation cleared).
-  Wizard pages (Tests, Custom, Group, Spoof cable, Review) are on the kit and share include/k2/ui/ui_setup_page.hpp for the side
-  labels Up/Dn/OK and Back (Back on every step since the strip vocabulary, 6.10): the top bar reads the title with the
-  three-step rule (`1/3` ... `3/3`), the footer states a fact (never the keys); Results, Running and the other stages carry
-  no step count. The wizard advances on a pick and has no `Next` row (every remote `cursor` is a 0-based row). The Tests
-  step rows are four presets (`All tests`, `PD only`, `Legacy only`, `Vendor modes`), `Custom...` and, after a run,
-  `Last results` (six rows); the solid square marks the preset matching the mask, else `Custom...`; OK on a preset selects it
-  and opens Spoof cable. `Custom...` opens the family list (rows 0..5 are the families in run order: Huawei / Honor, Samsung,
-  OPPO / OnePlus / vivo, Xiaomi / Redmi (mirrors USB PD, not toggleable), USB PD, QC / UFCS (Class B 20 V included)); a
-  short OK toggles the family, a long OK opens its Group page (a short OK there toggles a row).
-  Back retreats one level (Group -> Custom -> Tests, Spoof cable -> Tests on the preset in force, Review -> Spoof cable on the identity
-  in force).
-  The preset rows carry a one-line note: `PD only` reads "PD fixed, PPS, EPR, Xiaomi", `Legacy only` reads
-  "QC, UFCS, vendor modes" (the Xiaomi rows belong to the PD set; every D+/D- family belongs to the legacy
-  set), `Vendor modes` reads "Huawei, Samsung, OPPO, vivo" and `All tests` "PD, QC, UFCS, vendor modes".
-  **Step labels.** Every place that names a step uses one label from `step_label::label` (include/k2/chargertest/step_label.hpp, host
-  golden vectors in tests/fixtures/step_labels.txt, mirrored by tools/step_label.py): `<protocol> <V> <A>`, e.g. `PD 9V 3A`,
-  `PPS 20V 5A`, `PPS 11→8V` (a ramp row), `EPR 28V 5A`, `AVS 15V`, `Mi 55W` (a Xiaomi mode, named by the watts it asks), `QC3 12V`, `SCP 10V 2.25A`, `VOOC 5V`,
-  `PD3.1 rev`. Amps appear only when the step has a meaningful one, never invented; the PDO position is not in the row
-  text (it stays on the detail page). A Running/Steps row is the label (`data=true` text, shortened to fit), the measured
-  voltage as the tail and the verdict marker.
-  The Spoof cable step and Tools -> Spoof are the same list (`CableIdentityList`): one set of rows (`Off (real cable)` — no rating
-  column, its note says what it means —, built-in chips, saved clones), one selection, one armed marker. A row is a short name with its rating in a second column; the solid square marks
-  the pick, the amber `ARMED` pill the identity answering right now (the only tail pill), and a saved clone carries its
-  library name in data colour with a dim `saved` tail.
-  Results, step list and changes scroll like every other list: [+]/[-] move the
-  highlight one row and the view scrolls only when the highlight would leave it; OK opens the detail of that row. The
-  Results screen is the kit `ResultGrid`: counters (`16 pass` kOk, `4 fail` kError, `3 skip` kDim, each led by its
-  shape, which is the legend; the word drops when it does not fit), one summary strip, then unit rows (26 px volt-only,
-  40 px with a current line, a 2 px rule opens each family; a 60 px label strip, up to five verdict cells). A row is the
-  protocol label and its cells, wrapped to display lines (a continuation line has no label and is selectable). Every
-  cell is tinted by its verdict with a shape (check pass, cross fail, `-` skip), then the volt text, and the current under
-  a bracket per run of equal current (`3A`). A **skipped** cell has no tint, so it carries its own shape: the label in dim
-  ink with a 1 px `kDim` strike-through across it (on the x-height centre, the text width plus 1 px each side, clipped to the
-  cell; only the volt label, never the bracket or the current). Pending stays faint with no strike, and "None" (a mode the
-  source never offered) stays dim with no strike, so the three read apart: faint = not yet, struck = skipped, plain dim = not
-  offered. The strike is the one pixel row painted over text (the cell's cost is its area plus the label width + 2 px,
-  `kit::strike_px`, charged by the budgeted `draw_some` on both its paths). A label-less skip cell (the 12 px glyph of the
-  report card) keeps the dash, so the card strikes the unit's name instead. Legacy D+/D- modes have volts only (the data model keeps
-  no current for them, none is invented) and a Xiaomi mode chip shows its watts (`55W`, the chain chip `auth`). The footer explains the focused unit
-  (`PPS: 2 pass 1 fail`), OK opens its steps. The strip holds the best passing mode of up to three protocol families by
-  watts (`PD 20V 3A  Mi 55W`), families that do not fit are dropped from the end. The grid has no section header
-  rows. A protocol with nothing to show yet (EPR held back by the cable) folds into the "Skipped" row instead
-  of leaving a bare label. The long [+]/[-]
-  page switch is global, so scrolling cannot use a long press. Remote `cursor` is the setup row (0-based).
-  USB PD has exactly two selectable entries: PD fixed (SPR/EPR fixed) and PPS (PPS/SPR AVS/EPR AVS).
-  Subtests cover observed offers, not independently forced protocol revisions.
-  Short -/+ selects rows; OK opens/toggles. All 13 visible entries start selected, including
-  unavailable entries with explicit SKIP reasons. Cable identity (Off, built-in chips, saved clones) is the list shared
-  with Tools -> Spoof; on the Cable step picking a row selects it and goes to Review, never arms spoof, START on Review arms it.
-  Review has START as its only selectable row, focused on entry, with the setup summary as plain, tightly spaced, non-selectable lines below it (+/- do nothing). It requires two deliberate OK presses within five seconds; BACK/OK stops a live run.
-  Resume run? (on a host-powered K2 the resume presents the Rd itself, like START, so a USB-C source turns VBUS on; the status says "Self-powered" only when the K2 is self-supplied now; texts in include/k2/chargertest/resume_text.hpp, every one fits its field; opens by itself after a reboot that cut a journaled run, remote stage "resume"): three rows (run N: d/t steps done, the interrupted phase "rebooted during request/handover", VBUS state), heading "Resume run?", footer "OK resumes; BACK keeps results". OK is refused ("Waiting for stable 5V") until VBUS has been 4.75-5.5 V for 500 ms; one OK continues from the next pending step (never re-detaches, never auto-requests above 5 V); BACK abandons, writes the finish record and shows the rebuilt results.
-  Help uses the full body width, not the 24-character numeric-field limit. Instruction footers
-  omit decorative icons; warnings retain theirs. Revision-only rows are absent. Results show the
-  run's observed PD version from source RMDO, or PD2.0/PD3.x from the header when RMDO is absent.
-  Review explains when an SPR PPS request reaches 21 V on a 20 V wire; the wire rating remains
-  distinct from the allowable PPS request.
-                BACK stops first; leaving also cancels, with verified 5V cleanup.
-  Home: long OK resets energy.
-  Tools: short -/+ selects; ten rows, scrolling, in this order: FC trigger, PD trigger, Spoof,
-         Who's attached, PD diagnosis, Report cards, Diag, Device twins. OK opens the row. BACK returns to
-         Tools (selection kept).
-         Spoof is a shortcut into Who's attached on the Cable tab's Spoof list (same list, same arming rules).
-         Diag: long OK shares the log.
-  Who's attached (5.1): three tabs Source / Cable / Sink; short +/- switch tabs, OK opens the Actions pop-up,
+  Who's attached (5.3): three tabs Source / Cable / Sink; short +/- switch tabs, OK opens the Actions pop-up,
          BACK closes the pop-up, else leaves to Tools. Long OK = Share.
   Report cards: list; -/+ select, OK opens a card.
          Card: -/+ move over the units, BACK returns to the list; + past the last row is Delete (ActionCell: OK arms, OK confirms). An empty store shows an explanation.
@@ -633,13 +448,9 @@ RAM: the page lives in the page arena (1184 B on the target, below `LoopProbePag
        already-issued stop. Both keys' own actions are suppressed until each is pressed afresh.
   Home: long BACK cycles the hero W → V → A (kept across boots); short OK cycles the trend span; long OK
        resets the energy, the extremes and the card deck.
-  Remote `page` takes home detail chargertest lines tools settings or 0..5, the menu pages connection (16) and
-         diag (17), and the old names as aliases: pd/source = Connection Source tab (18), emarker/cable = Cable
-         tab (19), identify/sink = Sink tab (20). Other menus open from Tools/Settings.
-  Open question: should the lightning + key open PD trigger from any page?
 ```
 
-### 5.1 Who's attached page
+### 5.3 Who's attached page
 
 One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure row model in
 `include/k2/ui/ui_connection.hpp` (`conn::`), page in `src/ui/ui_connection_page.cpp`.

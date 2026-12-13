@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The K2 UI component kit (docs/ui/UI_DESIGN.md "Component kit", skill k2-micro-gui section 6): one implementation of every
+// The K2 UI component kit (docs/ui/UI_SYSTEM.md section 5, skill k2-micro-gui section 6): one implementation of every
 // shared piece, so a page states WHAT it shows and never how to draw it. Painters are stateless; the few caches
 // (RowList, ActionCell, ProgressBar) are small value types that skip a repaint when nothing changed.
 //
