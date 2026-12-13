@@ -1538,6 +1538,18 @@ class ActivePd(unittest.TestCase):
         self.assertIn("busy", str(e))
         self.assertIn("charger test", str(e))
 
+    def test_emarker_spoof_status_names_a_builtin(self):
+        # a built-in identity has no library id: byte 8 names it (id + 1); an 8-byte reply (older firmware) prints no "id 0"
+        st = kr._em_status(bytes([0, 1, 3, 0, 3, 0, 0, 0, 2]))
+        self.assertEqual(st["builtin"], 1)
+        out = kr._render("emarker", {"emlib": "spoof", **st})
+        self.assertIn("ARMED built-in EPR 50V 5A (builtin:1)", out)
+        self.assertNotIn("id 0", out)
+        old = kr._render("emarker", {"emlib": "spoof", **kr._em_status(bytes([0, 1, 3, 0, 3, 0, 0, 0]))})
+        self.assertIn("ARMED (identity not named)", old)
+        saved = kr._render("emarker", {"emlib": "spoof", **kr._em_status(bytes([0, 1, 0, 0, 0, 0, 7, 0, 0]))})
+        self.assertIn("ARMED id 7", saved)
+
     def test_store_busy_refusal_names_the_owner(self):
         # a store save during a charger test or an FC release is Busy with no payload
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_STORE)
@@ -2394,6 +2406,10 @@ class PdLimitCli(unittest.TestCase):
         sent = []
         self.run_cmd(["set", "--fixed", "15V", "--keep-cut-low"], self.status(0), sent)
         self.assertEqual(sent[0][1][:2], bytes([3, 0x0F]))
+
+    def test_not_built_in(self):
+        # K2_PDLIMIT=0 (the default build): the K2 answers UnknownCmd; the tool says why instead of a bare status.
+        self.assertIn("compiled in only with K2_PDLIMIT=1", str(kr.RemoteError(kr.STATUS_UNKNOWN_CMD, kr.CMD_PD_LIMIT)))
 
     def test_refusal_text(self):
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_LIMIT, bytes([2]))   # Busy + LimRefusal::Busy

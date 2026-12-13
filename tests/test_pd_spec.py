@@ -510,6 +510,16 @@ class CapsFamilies(unittest.TestCase):
         for i, bits, heard, fail, note in rows:
             self.assertEqual(pb.caps_split(keys[int(i)], int(bits), int(heard)), (int(fail), int(note)), (i, bits, heard))
 
+    def test_family_worst_is_its_own_finding(self):
+        # Baseus 65W strip, cable off, R3.0 header: the pdp_pps cell holds "no 20V Prog" (R3.0, fail), "cable not read" (R2.0 note) and
+        # "9V out of spec" (R3.2 note), lo naming the Prog bit. R3.0's worst is its own finding, not R2.0's note (ROADMAP: family line).
+        order = {"key": "pdo_order", "label": "PDO order", "unit": "count", "verdict": "pass", "worst": 0, "lo": 48, "b": 0, "a": 0, "n": 1}
+        pps = {"key": "pdp_pps", "label": "PPS per PDP", "unit": "count", "verdict": "fail", "worst": 800, "lo": 9537, "b": 20, "a": 0}
+        f = pb.caps_families([order, pps], {"revision": 0x30, "families": 0x9F00})
+        self.assertEqual([(x["fail"], x["notes"]) for x in f], [(0, 0), (0, 1), (1, 0), (0, 0), (0, 1), (0, 0)])
+        self.assertEqual(f[2]["worst"]["text"], "no 20V Prog")
+        self.assertIn("Caps R3.0    fail 1  note 0  worst PPS per PDP: no 20V Prog", "\n".join(pb.caps_family_lines(f)))
+
     def test_word_verdicts_match_the_engine(self):
         # word_verdicts.tsv (test_pdspec_plan, result.hpp word_fail_bits): the fail mask of every word check at every heard revision.
         keys = ["pdo_order"] + pb.load_tables()["caps_keys"]

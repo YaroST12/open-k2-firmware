@@ -2658,6 +2658,21 @@ static void test_home_stale() {
 
 // Detail is a live instrument: with Home frozen on its LAST state (unplugged after a live reading), Detail still shows the
 // live metrics (no grey, no LAST pill) and follows the analog lines as they move. Only Home keeps the frozen snapshot.
+// Every page reads the fast-charge verdict Home and the remote state use (fastcharge::label): a live, proven VOOC session is SVOOC
+// while the passive classifier reads USB DATA, and the verdict returns when the session ends (ROADMAP: fast-charge says USB DATA).
+static void test_fc_is_the_label_home_uses() {
+    Ui &ui = fresh_ui();
+    const fastcharge::Protocol fc0 = g_stub.fc;
+    g_stub.fc = fastcharge::Protocol::UsbData;
+    g_stub.vooc.seen = true; g_stub.vooc.r82 = 0x6B;
+    ui.tick(90000);
+    CHECK_EQ(int(ui.context().fc), int(fastcharge::Protocol::Svooc));
+    g_stub.vooc = {};
+    ui.tick(90200);
+    CHECK_EQ(int(ui.context().fc), int(fastcharge::Protocol::UsbData));
+    g_stub.fc = fc0;
+}
+
 static void test_detail_is_live_while_home_holds_last() {
     Ui &ui = fresh_ui();
     g_stub.pm = {};
@@ -4122,6 +4137,7 @@ int main() {
     test_home_animation();
     test_home_stale();
     test_detail_is_live_while_home_holds_last();
+    test_fc_is_the_label_home_uses();
     test_fc_pill_text();
     test_home_gauges_and_footer();
     test_cable_tab_save_and_list();

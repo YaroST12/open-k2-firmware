@@ -11,7 +11,9 @@
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/hot.h"
+#if K2_PDLIMIT
 #include "k2/core/lim_comeback.hpp"
+#endif
 #include "k2/core/log.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/paint_meter.hpp"
@@ -231,11 +233,13 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     if (hr_recover_.armed()) hr_recover_poll(now_ms);
     if (present_.active()) present_poll(now_ms);
     if (em_step_ != EmStep::Off) [[unlikely]] em_poll(now_ms);   // Read cable in flight: its result before the page updates
+#if K2_PDLIMIT
     if (lim_comeback_scrub_ && static_cast<int32_t>(now_ms - lim_comeback_scrub_at_ms_) >= 0) {
         lim_comeback_scrub_ = false;
         limcomeback::consume();
     }
     lim_refused_poll();
+#endif
     const auto previous_release = fc_release_.state();
     if (TriggerPage *trigger = find<TriggerPage>(Menu::Trigger)) trigger->poll();   // no page, no session: leave() ended it
 #if K2_LOOPPROBE
@@ -307,7 +311,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
             alert_over_ = false;
         }
     }
-    ctx_.fc = fastcharge::read();
+    ctx_.fc = fastcharge::label();   // Home's rule (SVOOC while a proven session is live), so every page and the remote state agree
     ctx_.fc_lines = fastcharge::lines();
     ctx_.vooc = fastcharge::vooc_live();
     {   // hard cap for requests and the measured VBUS for the engine's over-voltage abort

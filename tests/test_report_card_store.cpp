@@ -1862,23 +1862,22 @@ static void test_spec_sections_follow_their_list() {
     const auto a = lt(65), b = lt(45), c3 = lt(30);
     rc::Card ca = tcard(8, a, 0x100); s.put(ca);
     const auto w = spec_blob_of(1);
-    rc::Card sb = tcard(8, b, 0x200);
-    CHECK_EQ(int(s.put_spec(sb, w)), 0);        // another list: its own card, the section on that entry
-    CHECK_COND(sb.card_no != ca.card_no);
-    CHECK_EQ(s.has_spec(sb.card_no), 1); CHECK_EQ(s.has_spec(ca.card_no), 0);
-    CHECK_EQ(nums(s).size(), 1u);
-    rc::Card sa = tcard(8, a, 0x100);
-    CHECK_EQ(int(s.put_spec(sa, w)), 0);
-    CHECK_EQ(sa.card_no, ca.card_no); CHECK_EQ(s.has_spec(ca.card_no), 1);
-    CHECK_EQ(alln(s).size(), 2u);
-    // an older card of the charger is tagged by its section run
+    rc::Card sb = tcard(8, b, 0x200); sb.group = {};
+    CHECK_EQ(int(s.put_spec(sb, w)), 0);        // another list of the charger: its card (the charger test's), not a new entry (user 2026-12-13)
+    CHECK_EQ(sb.card_no, ca.card_no);
+    CHECK_EQ(s.has_spec(ca.card_no), 1);
+    CHECK_EQ(alln(s).size(), 1u);
+    s.flush_tag();
+    std::uint32_t sid; rc::ListTag t;
+    CHECK_EQ(s.list_of(ca.card_no, sid, t), 1); CHECK_EQ(t.same_list(a), 1);   // the card keeps the charger test's list
+    // an older card (no sidecar) of a charger with no card yet is tagged by its section run
     rc::Card old = card(0x300); s.put(old);
-    rc::Card so = tcard(8, c3, 0x300);
+    rc::Card so = tcard(9, c3, 0x300); so.group = {};
     CHECK_EQ(int(s.put_spec(so, w)), 0);
     CHECK_EQ(so.card_no, old.card_no);
-    std::uint32_t sid; rc::ListTag t;
-    CHECK_EQ(s.list_of(old.card_no, sid, t), 1); CHECK_EQ(sid, 8u);
-    CHECK_EQ(nums(s).size(), 1u);
+    s.flush_tag();
+    CHECK_EQ(s.list_of(old.card_no, sid, t), 1); CHECK_EQ(sid, 9u);
+    CHECK_EQ(nums(s).size(), 2u);
 }
 
 static void test_staged_list_is_tagged_when_it_merges() {
@@ -2557,6 +2556,115 @@ static void test_spec_stepped_abandon() {
     CHECK_EQ(run_is(*v.s, seed.card_no, r2), true);
 }
 
+// ---- cards keyed by the charger's VID:PID (Identity::sid from stable_id): both tools, one card ----
+static constexpr std::uint16_t kOpVid = 0x22D9, kOpPid = 0x0015;
+static rc::Card vcard(const rc::ListTag& t, uint32_t fp, int pass = 1, uint16_t vid = kOpVid, uint16_t pid = kOpPid) {
+    rc::Card c = card(fp, pass);
+    c.id.vid = vid; c.id.pid = pid; c.id.sid = rc::stable_id(vid, pid, 0, false); c.id.list = &t;
+    return c;
+}
+static rc::Card vseed(const rc::ListTag& t, uint32_t fp, uint16_t vid = kOpVid, uint16_t pid = kOpPid) {
+    rc::Card c;   // a PD Spec seed: no charger-test results
+    c.id.fp = fp; c.id.vid = vid; c.id.pid = pid; c.id.sid = vid ? rc::stable_id(vid, pid, 0, false) : 0; c.id.list = &t;
+    return c;
+}
+
+// 2026-12-12 OnePlus 120W: the charger test saw 6 PDOs, PD Spec (EPR identity) 7: one card, the section and the run file on it.
+static void test_two_tools_two_lists_one_card() {
+    Vol v; Store& s = *v.s;
+    const auto six = lt(65, rc::kClsOnePlus), seven = lt(80, rc::kClsFiveA);
+    rc::Card ct = vcard(six, 0x600);
+    CHECK_EQ(int(s.put(ct)), 0);
+    rc::Card sp = vseed(seven, 0x700);
+    CHECK_EQ(int(s.card_of(sp.id)), int(ct.card_no));     // the save's lookup agrees with the save
+    CHECK_EQ(int(s.put_spec(sp, spec_blob_of(1))), 0);
+    CHECK_EQ(sp.card_no, ct.card_no);
+    CHECK_EQ(s.has_spec(ct.card_no), 1);
+    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(alln(s).size(), 1u);
+    RunBytes r = run_of(1, 1500);
+    CHECK_EQ(int(put_run(s, ct.card_no, r)), int(rc::Err::Ok));   // a tested card keeps the full run
+    s.flush_tag();
+    std::uint32_t sid = 0; rc::ListTag t;
+    CHECK_EQ(s.list_of(ct.card_no, sid, t), 1);
+    CHECK_EQ(t.same_list(six), 1); CHECK_EQ(int(t.cls), int(rc::kClsOnePlus));   // the charger test's list stays on the card
+    // the charger test again on its own list: the same entry, no split
+    v.reboot();
+    rc::Card ct2 = vcard(six, 0x600, 2);
+    CHECK_EQ(int(v.s->put(ct2)), 0);
+    CHECK_EQ(ct2.card_no, ct.card_no);
+    CHECK_EQ(alln(*v.s).size(), 1u);
+    CHECK_EQ(v.s->has_spec(ct.card_no), 1);
+}
+
+// PD Spec first: its card; the charger test's other list is the group's second entry (one row); the next PD Spec run goes to the tested one.
+static void test_pdspec_first_then_the_charger_test() {
+    Vol v; Store& s = *v.s;
+    const auto six = lt(65, rc::kClsOnePlus), seven = lt(80, rc::kClsFiveA);
+    rc::Card sp = vseed(seven, 0x700);
+    CHECK_EQ(int(s.put_spec(sp, spec_blob_of(1))), 0);
+    rc::Card ct = vcard(six, 0x600);
+    CHECK_EQ(int(s.put(ct)), 0);
+    CHECK_EQ(nums(s).size(), 1u);
+    rc::Card sp2 = vseed(seven, 0x700);
+    CHECK_EQ(int(s.put_spec(sp2, spec_blob_of(2))), 0);
+    CHECK_EQ(sp2.card_no, ct.card_no);
+    RunBytes r = run_of(2, 1500);
+    CHECK_EQ(int(put_run(s, sp2.card_no, r)), int(rc::Err::Ok));
+}
+
+// No VID (a charger that never answers Discover Identity, or no PD): the fingerprint keys the card as before.
+static void test_unknown_vid_keeps_the_fingerprint_key() {
+    Vol v; Store& s = *v.s;
+    const auto six = lt(65), seven = lt(80);
+    rc::Card ct = vcard(six, 0x600, 1, 0, 0); ct.id.sid = 0;
+    CHECK_EQ(int(s.put(ct)), 0);
+    rc::Card other = vseed(seven, 0x700, 0, 0);
+    CHECK_EQ(int(s.put_spec(other, spec_blob_of(1))), 0);
+    CHECK_COND(other.card_no != ct.card_no);   // another list, no id: another card
+    rc::Card same = vseed(six, 0x600, 0, 0);
+    CHECK_EQ(int(s.put_spec(same, spec_blob_of(2))), 0);
+    CHECK_EQ(same.card_no, ct.card_no);        // the same list: its card
+    CHECK_EQ(all(s).size(), 2u);
+}
+
+// A card from before the lists (no sidecar) with the VID:PID on it is found by a later run with another list; a card that
+// PD Spec keyed without a VID (VID 0) does not pull the run away from the charger's tested card.
+static void test_an_old_card_is_found_by_its_vid_pid() {
+    Vol v; Store& s = *v.s;
+    rc::Card old = card(0x600); old.id.vid = kOpVid; old.id.pid = kOpPid;
+    CHECK_EQ(int(s.put(old)), 0);
+    v.reboot();
+    const auto seven = lt(80, rc::kClsFiveA);
+    rc::Card sp = vseed(seven, 0x700);
+    CHECK_EQ(int(v.s->put_spec(sp, spec_blob_of(1))), 0);
+    CHECK_EQ(sp.card_no, old.card_no);
+    CHECK_EQ(all(*v.s).size(), 1u);
+    // card 17 of 2026-12-12: PD Spec's earlier card of the 7-PDO list, no VID; card 16 is the charger test's
+    Vol w; Store& t = *w.s;
+    const auto six = lt(65, rc::kClsOnePlus);
+    rc::Card c16 = vcard(six, 0x600);
+    CHECK_EQ(int(t.put(c16)), 0);
+    rc::Card c17 = vseed(seven, 0x700, 0, 0);
+    CHECK_EQ(int(t.put_spec(c17, spec_blob_of(1))), 0);
+    CHECK_COND(c17.card_no != c16.card_no);
+    rc::Card again = vseed(seven, 0x700);
+    CHECK_EQ(int(t.put_spec(again, spec_blob_of(2))), 0);
+    CHECK_EQ(again.card_no, c16.card_no);
+    CHECK_EQ(t.has_spec(c17.card_no), 1);    // the old card keeps its section: nothing is dropped
+}
+
+// The same list from another charger (another VID:PID) is not that charger's card.
+static void test_same_list_other_charger_is_its_own_card() {
+    Vol v; Store& s = *v.s;
+    const auto six = lt(65);
+    rc::Card a = vcard(six, 0x600);
+    CHECK_EQ(int(s.put(a)), 0);
+    rc::Card b = vseed(six, 0x600, 0x2B01, 0x0042);
+    CHECK_EQ(int(s.put_spec(b, spec_blob_of(1))), 0);
+    CHECK_COND(b.card_no != a.card_no);
+    CHECK_EQ(s.has_spec(a.card_no), 0);
+}
+
 int main() {
     test_repeat_card_get_reads_one_file();
     test_listed_epr_list_saved(7);
@@ -2638,5 +2746,10 @@ int main() {
     test_cap_eviction_takes_the_sidecar();
     test_runs_without_identity_stay_as_before();
     test_a_list_without_a_stable_id_is_kept();
+    test_two_tools_two_lists_one_card();
+    test_pdspec_first_then_the_charger_test();
+    test_unknown_vid_keeps_the_fingerprint_key();
+    test_an_old_card_is_found_by_its_vid_pid();
+    test_same_list_other_charger_is_its_own_card();
     return test_report("test_report_card_store");
 }

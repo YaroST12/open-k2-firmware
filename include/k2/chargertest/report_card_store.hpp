@@ -188,7 +188,7 @@ public:
     // Plain file reads: no index, no work buffer.
     std::size_t run_size(std::uint16_t card_no) const;
     std::size_t run_read(std::uint16_t card_no, std::size_t off, std::span<std::uint8_t> out) const;
-    // The card a save of `id` goes to (put_spec's find_card), 0 when none.
+    // The card a PD Spec save of `id` goes to (spec_card's find_entry), 0 when none.
     std::uint16_t card_of(const Identity& id) const;
     // The newest card (save stamp) with a run file, 0 when none.
     std::uint16_t last_run() const;
@@ -227,7 +227,7 @@ public:
 private:
     // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
     // spec: has a card_no | 0x4000 record; worth: Card::worth() (a name or group results); sid, lh, w, cls: the sidecar (sid 0 = none)
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; bool listed = false; bool tested = false; };   // listed: the sidecar's EPR list was heard only (ListTag::listed)
+    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; bool tested = false; std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; bool listed = false; std::uint16_t vk = 0; };   // listed: the sidecar's EPR list was heard only (ListTag::listed); vk: vid_key of the card's own VID:PID (0 = none), in the padding: 28 B as before
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -261,8 +261,11 @@ private:
     // unless it is an empty shell (no name, no results) and the alternate is not. -1 = none.
     int find_card(const Identity& id) const;
     int by_no(std::uint16_t no) const;
-    // The entry of a run with this identity (see entry_for()); -1 = a new one.
-    int find_entry(const Identity& id) const;
+    // The entry of a run with this identity (see entry_for()); -1 = a new one. A charger known by its VID:PID (Identity::sid) is never
+    // given another charger's card for a shared list. spec (a PD Spec save): any list of the charger joins its card, the charger test's first.
+    int find_entry(const Identity& id, bool spec = false) const;
+    // Entry e is of the charger the run names: its sidecar's stable id, else (a card with no sidecar) the VID:PID on the card (vk).
+    bool of_charger(const Ent& e, std::uint32_t sid, std::uint16_t vk) const { return e.sid != 0 ? e.sid == sid : vk != 0 && e.vk == vk; }
     // Entry i leads its group (the most power, then the newest): numbers() shows it for the group.
     bool is_rep(unsigned i) const;
     int rep_of(std::uint32_t sid) const;

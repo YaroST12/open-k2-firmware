@@ -1033,6 +1033,9 @@
   "1036": "[SHARE] card %u: Deep block left out, needs %u bits, one code holds %u\n",
   "1037": "[SHARE] card %u: steps left out, needs %u bits, one code holds %u\n",
   "1038": "[PDSPEC] hr for cable skipped: source never offered PD\n",
-  "1039": "[PDSPEC] give up: source up, Rd kept, no PD: Get_Source_Cap skipped\n"
+  "1039": "[PDSPEC] give up: source up, Rd kept, no PD: Get_Source_Cap skipped\n",
+  "1040": "[CARD] spec joins card %u of the charger: its list kept\n",
+  "1041": "[PDSPEC] VID read: 0x%04X (%u ms)\n",
+  "1042": "[PDSPEC] VID read refused\n"
  }
 }

@@ -1363,7 +1363,9 @@ Strip SettingsPage::labels() const {
 // Ring position 7 TOOLS: PD tools (PD Trigger, PD Limit, PD Spec, PD Stress) and Other tools (FC Trigger, Battery, ...)
 // ---------------------------------------------------------------------------------------
 
-int ToolsPage::items() const { return bench::tools().n + 1; }   // PD Trigger, PD Limit (item 1), then the remaining tools
+int ToolsPage::items() const { return bench::tools().n + kLimRows; }   // PD Trigger, PD Limit (item 1, K2_PDLIMIT=1), then the remaining tools
+static_assert(ToolsPage::tool_index(0) == 0 && ToolsPage::tool_index(ToolsPage::kPdItems) == bench::kToolsPdBase,
+              "the Tools list maps around the PD Limit row only when it is built");
 int ToolsPage::rows() const { return items() + 2; }             // +2 non-selectable section header rows ("PD", "Other")
 
 void ToolsPage::enter() {
@@ -1371,14 +1373,19 @@ void ToolsPage::enter() {
     edit_ = Edit::None;
     title_ = rail::kTools;
     sel_ = std::clamp(sel_, 0, items() - 1);
+#if K2_PDLIMIT
     seen_ = fusb302::limit_status().state;   // a give-up while elsewhere shows on the Charger slice, not as a late result
+#endif
 }
 
 kit::OppRailSpec ToolsPage::opp_rail() const {
-    if (view_ == View::List) return {rail::kTools, 0, 0, kit::OppTelemetry::Vaw};
-    return {rail::kLimit, 2, static_cast<uint8_t>(view_ == View::Confirm), kit::OppTelemetry::Vaw};
+#if K2_PDLIMIT
+    if (view_ != View::List) return {rail::kLimit, 2, static_cast<uint8_t>(view_ == View::Confirm), kit::OppTelemetry::Vaw};
+#endif
+    return {rail::kTools, 0, 0, kit::OppTelemetry::Vaw};
 }
 
+#if K2_PDLIMIT
 // A view change repaints the body: the List is a RowList, the limit views paint their grid.
 void ToolsPage::show(View v) {
     view_ = v;
@@ -1395,13 +1402,17 @@ void ToolsPage::show(View v) {
     invalidate();
     update(ctx_.now);
 }
+#endif  // K2_PDLIMIT
 
 void ToolsPage::draw_static() {
     title_bar();
+#if K2_PDLIMIT
     lim_inval();
+#endif
     if (view_ == View::List) pick_list_init(&ToolsPage::row_fn, rows(), sel_);
 }
 
+#if K2_PDLIMIT
 // The PD Limit row of the Tools list: the armed limit's label as its tail, Off without one.
 void ToolsPage::list_limit_row(bool focused, kit::RowSpec &out) const {
     namespace tx = text::tools;
@@ -1428,6 +1439,7 @@ void ToolsPage::list_limit_row(bool focused, kit::RowSpec &out) const {
         }
     }
 }
+#endif  // K2_PDLIMIT
 void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
     auto *self = static_cast<ToolsPage *>(ctx);
     if (index == 0 || index == kPdItems + 1) {
@@ -1438,12 +1450,14 @@ void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
         return;
     }
     const int item = row_to_item(index);
+#if K2_PDLIMIT
     if (item == kLimitRow) {
         self->list_limit_row(focused, out);
         return;
     }
+#endif
     const bench::Acts b = bench::tools();
-    const int ti = item > kLimitRow ? item - 1 : item;
+    const int ti = tool_index(item);
     if (ti < 0 || ti >= b.n) return;
     const bench::Act &a = b.a[ti];
     strpack::assign_sv(out.text, a.name);
@@ -1468,11 +1482,13 @@ void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
 
 void ToolsPage::update(uint32_t) {
     title_badge(false);
+#if K2_PDLIMIT
     limit_edge();
     if (view_ != View::List) {
         lim_paint();
         return;
     }
+#endif
     sel_ = std::clamp(sel_, 0, items() - 1);
     if (sel_ == 0 && ctx_.rows.state().offset > 0) ctx_.rows.restart();
     ctx_.rows.set_count(rows());
@@ -1482,13 +1498,16 @@ void ToolsPage::update(uint32_t) {
 
 bool ToolsPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
+#if K2_PDLIMIT
     if (view_ != View::List) return lim_event(e.button);
+#endif
     if (e.button == Button::Plus || e.button == Button::Minus) {
         sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, items() - 1);
         update(ctx_.now);
         return true;
     }
     if (e.button != Button::Ok) return false;
+#if K2_PDLIMIT
     if (sel_ == kLimitRow) {
         const pd::LimStatus &s = fusb302::limit_status();
         if (s.state != pd::LimState::Off) {
@@ -1503,18 +1522,21 @@ bool ToolsPage::on_event(Event e) {
         if (!lim_caps()) ctx_.toast.show(FooterTone::Info, text::tools::kLimToastNoOffers, ctx_.now);
         return true;
     }
+#endif
     const bench::Acts b = bench::tools();
-    const int ti = sel_ > kLimitRow ? sel_ - 1 : sel_;
+    const int ti = tool_index(sel_);
     if (ti >= 0 && ti < b.n) open_bench_act(*ctx_.ui, b.a[ti], ctx_.now);
     return true;
 }
 
 Strip ToolsPage::labels() const {
+#if K2_PDLIMIT
     if (view_ != View::List) return lim_labels();
+#endif
     Strip l = list_strip(base_labels(), sel_, items());
     const bench::Acts b = bench::tools();
     bool blocked = false;
-    const int ti = sel_ > kLimitRow ? sel_ - 1 : sel_;
+    const int ti = tool_index(sel_);
     if (sel_ != kLimitRow && ti >= 0 && ti < b.n && b.a[ti].kind == bench::ActKind::Tool)
         blocked = tool_readiness(b.a[ti].arg, setup_state(ctx_), ctx_.pm_online).level == ToolLevel::Blocked;
     l[Button::Ok] = sel_ == kLimitRow ? sl::Open : sl::dim_if(sl::Open, blocked);

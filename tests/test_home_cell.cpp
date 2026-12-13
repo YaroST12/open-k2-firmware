@@ -469,7 +469,28 @@ static void test_digit_field_changed_range() {
     CHECK_EQ(f.right(), 38 + 5 * 32 - 1);
 }
 
+// The strip a late sweep repaint covers: the steps taken since the painted count, a whole lap or more being the full strip
+// (ROADMAP: Home sweep strip may lose a lap). The cursor alone wraps every n steps, so a lag of n read as 0 and n + 3 as 3.
+static void test_catch_up_counts_laps() {
+    home::Sweep s;
+    s.n = 10;
+    const uint16_t painted = s.steps;
+    for (int i = 0; i < 10; i++) s.step(1);
+    CHECK_EQ(int(s.cursor), 0);                                          // a whole lap: the cursor is back where it was painted
+    CHECK_EQ(home::catch_up_steps(painted, s.steps, s.n), 10);           // and the whole strip is due
+    for (int i = 0; i < 3; i++) s.step(1);
+    CHECK_EQ(home::catch_up_steps(painted, s.steps, s.n), 10);
+    CHECK_EQ(home::catch_up_steps(uint16_t(s.steps - 2), s.steps, s.n), 2);
+    CHECK_EQ(home::catch_up_steps(s.steps, s.steps, s.n), 0);
+    CHECK_EQ(home::catch_up_steps(0xFFFF, 1, 110), 2);                   // the count wraps
+    const home::Strip st = home::strip_of(3, 10, 10);                    // a full strip covers every column
+    CHECK_EQ(st.n, 2);
+    CHECK_EQ(int(st.r[0].x0), int(home::x_of_col(3)));
+    CHECK_EQ(st.r[1].x1 >= home::x_of_col(3) ? 1 : 0, 1);
+}
+
 int main() {
+    test_catch_up_counts_laps();
     test_arrow_masks();
     test_arrow_follows_rotation();
     test_warn_mask();

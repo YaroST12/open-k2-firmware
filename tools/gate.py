@@ -34,19 +34,20 @@
             selftest (the shipping image; flash build-selftest/open_k2.k2 from step 13 for it).
             `make perf-check` (`gate.py --perf-only`) runs just this step after a flash; `make perf-baseline`
             (`gate.py --perf-baseline`) re-takes the baseline (5 runs); see tools/perf_gate.py, docs/dev/MATH_SELFTEST.md
-
  13 selftest the K2_SELFTEST=1 image (the perf gate's, docs/dev/MATH_SELFTEST.md) in build-selftest/, its zero-wait fill
             copied from build/ (tools/zw_place.py --match): -Werror build, layout invariants, stack, map, hot block; fails
             when a function out of line in both images sits on another side of 0x08040000 than in build/ (the
             measured ones are counted apart), or under 512 B free
-            (a WARNING under 4096 B). Not in --ci. `make gate K2_SELFTEST=1` is the same gate
+            (a WARNING under 4096 B). On gate and gate-quick, not --ci. `make gate K2_SELFTEST=1` is the same gate
+ 14 nowebusb the K2_WEBUSB=0 variant in build-nowebusb/: -Werror build and layout invariants; on make gate and
+            hard-gate (not gate-quick), incremental after the first run
 
   Each only when its own flag is given (`make K2_NET=1 gate`, `make K2_SPECROWS=1 gate`, or the env); the flag then
   reaches only its variant step, the steps above still check the default image:
- 14 net     the K2_NET=1 variant (off by default) in build-net/: -Werror build, layout invariants, stack budget, map
- 15 specrows the K2_PDSPEC=1 K2_SPECROWS=1 variant (off by default: the per-transition list does not fit the shipping
+ 15 net     the K2_NET=1 variant (off by default) in build-net/: -Werror build, layout invariants, stack budget, map
+ 16 specrows the K2_PDSPEC=1 K2_SPECROWS=1 variant (off by default: the per-transition list does not fit the shipping
             image) in build-specrows/: the same checks
- 16 lab     the K2_LAB=1 variant (the CDC command shell and the protocol lab, off by default) in build-lab/: the same checks;
+ 17 lab     the K2_LAB=1 variant (the CDC command shell and the protocol lab, off by default) in build-lab/: the same checks;
             also on every --hard run, so the lab path cannot rot
 
   --static  (opt-in, appended as the last step) tools/static_check.sh all: clang-tidy, ARM g++ -fanalyzer and
@@ -56,7 +57,7 @@
             hot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
             coordinator runs the full gate before every push
 
-The printed `== gate i/N` lines count the steps that run (N = 12 on make gate, 11 on make gate-quick), not the numbers above.
+The printed `== gate i/N` lines count the steps that run (N = 13 on make gate, 11 on make gate-quick), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
 import os
@@ -725,6 +726,21 @@ def step_static():
     print("  " + r.stdout.strip().replace("\n", "\n  "))
 
 
+def variant_image(build, *flags, full=True):
+    """One build variant in its own directory (incremental after the first run): -Werror build and layout invariants,
+    plus the stack and map checks with `full`. Returns its ELF path."""
+    step_build(build, *flags)
+    step_invariants(build)
+    if full:
+        step_stack(build)
+        step_map(build)
+    return f"{build}/open_k2.elf"
+
+
+def variant_size(name, elf):
+    print(f"  {name} variant ({elf}): " + parse_size_line(docker_tool("arm-none-eabi-size", elf)))
+
+
 NET_BUILD = "build-net"       # the K2_NET=1 variant's own build directory (the default build is K2_NET=0)
 
 
@@ -732,11 +748,7 @@ def step_net_variant():
     """The K2_NET=1 build (lwIP, NCM, the web dashboard) is off by default, so nothing else compiles it: build it in
     its own directory (incremental after the first run) and hold it to the same -Werror, layout, stack and map
     checks. Its size is not compared against the baseline (that is the default image's)."""
-    step_build(NET_BUILD, "K2_NET=1")
-    step_invariants(NET_BUILD)
-    step_stack(NET_BUILD)
-    step_map(NET_BUILD)
-    print(f"  K2_NET=1 variant ({NET_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{NET_BUILD}/open_k2.elf")))
+    variant_size("K2_NET=1", variant_image(NET_BUILD, "K2_NET=1"))
 
 
 SPECROWS_BUILD = "build-specrows"  # the K2_SPECROWS=1 variant's own build directory
@@ -747,11 +759,7 @@ def step_specrows_variant():
     is off by default, so nothing else compiles the firmware with it: build it in its own directory (the flag changes
     struct layouts, so never share a directory with a K2_SPECROWS=0 build) and hold it to the same checks. Size is
     reported, not compared."""
-    step_build(SPECROWS_BUILD, "K2_PDSPEC=1", "K2_SPECROWS=1")
-    step_invariants(SPECROWS_BUILD)
-    step_stack(SPECROWS_BUILD)
-    step_map(SPECROWS_BUILD)
-    print(f"  K2_SPECROWS=1 variant ({SPECROWS_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{SPECROWS_BUILD}/open_k2.elf")))
+    variant_size("K2_SPECROWS=1", variant_image(SPECROWS_BUILD, "K2_PDSPEC=1", "K2_SPECROWS=1"))
 
 
 SELFTEST_BUILD = "build-selftest"  # the K2_SELFTEST=1 variant's own build directory
@@ -765,12 +773,8 @@ def step_selftest_variant():
         SKIPPED.append(("K2_SELFTEST=1 variant", "K2_HOT_BLOCK=0: the selftest image copies the shipping placement"))
         print("  SKIPPED (K2_HOT_BLOCK=0)")
         return
-    step_build(SELFTEST_BUILD, "K2_SELFTEST=1", "K2_ZW_REF=build")
-    step_invariants(SELFTEST_BUILD)
-    step_stack(SELFTEST_BUILD)
-    step_map(SELFTEST_BUILD)
+    elf = variant_image(SELFTEST_BUILD, "K2_SELFTEST=1", "K2_ZW_REF=build")
     step_hot(SELFTEST_BUILD)
-    elf = f"{SELFTEST_BUILD}/open_k2.elf"
     files = ci_files([ROOT / SELFTEST_BUILD / "cg"], ROOT / SELFTEST_BUILD)
     measured = selftest_measured(load_text(p.read_text(errors="replace") for p in files)[2])
     if not measured:
@@ -780,7 +784,7 @@ def step_selftest_variant():
     info += check_selftest_placement(ship_nm, st_nm, measured)[0]
     line, low, fail = image_free(parse_symbols(docker_tool("arm-none-eabi-nm", elf)))
     print("\n".join(info + [line.replace("image free", "selftest image free", 1)]))
-    print(f"  K2_SELFTEST=1 variant ({elf}): " + parse_size_line(docker_tool("arm-none-eabi-size", elf)))
+    variant_size("K2_SELFTEST=1", elf)
     if errs:
         raise GateError("the selftest image does not measure the shipping placement (tools/zw_place.py --match):\n  "
                         + "\n  ".join(errs))
@@ -790,17 +794,22 @@ def step_selftest_variant():
         print(f"  WARNING: selftest image free under {FREE_WARN} B")
 
 
+NOWEBUSB_BUILD = "build-nowebusb"  # the K2_WEBUSB=0 variant's own build directory
+
+
+def step_nowebusb_variant():
+    """K2_WEBUSB=0 (no vendor interface, no WebUSB descriptors) is not shipped, so nothing else compiles it and it rotted
+    once (2026-12-12): build it in its own directory, incremental after the first run. Full gate only, not gate-quick."""
+    variant_size("K2_WEBUSB=0", variant_image(NOWEBUSB_BUILD, "K2_WEBUSB=0", full=False))
+
+
 LAB_BUILD = "build-lab"  # the K2_LAB=1 variant's own build directory
 
 
 def step_lab_variant():
     """K2_LAB=1 (the CDC command parser, its backend and the protocol lab; off in the shipping image): build it in its own
     directory and hold it to the same checks as the default image."""
-    step_build(LAB_BUILD, "K2_LAB=1")
-    step_invariants(LAB_BUILD)
-    step_stack(LAB_BUILD)
-    step_map(LAB_BUILD)
-    print(f"  K2_LAB=1 variant ({LAB_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{LAB_BUILD}/open_k2.elf")))
+    variant_size("K2_LAB=1", variant_image(LAB_BUILD, "K2_LAB=1"))
 
 
 def parse_size_line(text):
@@ -842,11 +851,12 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
          ("plain string literal guard", step_strings), ("doc links", step_doclinks),
          ("tests (C++, Python, node)", step_tests),
-         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size)] + (
+         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size),
+         ("K2_SELFTEST=1 variant (-Werror, layout, stack, map, hot, placement, free)", step_selftest_variant),
+         ("K2_WEBUSB=0 variant (-Werror build, layout)", step_nowebusb_variant)] + (
          [("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] if HARD else []) + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
          [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else []) + (
-         [("K2_SELFTEST=1 variant (-Werror, layout, stack, map, hot, placement, free)", step_selftest_variant)]) + (
          [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else [])
 
 CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_size)
@@ -862,7 +872,7 @@ def main():
         return 0
     steps = [s for s in STEPS if s[1] is step_perf] if "--perf-only" in sys.argv else STEPS   # make perf-check
     if QUICK:
-        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf)]
+        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf, step_nowebusb_variant)]
     if CI:
         steps = [s for s in steps if s[1] in CI_STEPS]
     steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])

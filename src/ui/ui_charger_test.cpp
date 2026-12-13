@@ -1753,19 +1753,24 @@ uint8_t ChargerTestSession::provisional_cls() const {
 // the list check knows the charger only by its id (user, 2026-11-30), and the VOOC family and VIVO rows run only on OPPO / OnePlus / vivo
 // chargers (ct::bbk_vid, user 2026-11-29). No answer leaves the VID unknown: no list warning, and those rows run (with the quick give-up).
 // true = still reading.
+VidRead vid_read_start() {
+    if (!fusb302::caps().valid || pd::real_vid(live_card_identity().vid)) return VidRead::Skip;
+    if (!fusb302::reread_start(pd::kRereadIdentity | pd::kRereadCapsExt)) return VidRead::Refused;
+    return fusb302::reread_status().state == pd::RereadState::Running ? VidRead::Started : VidRead::Skip;   // over at once: nothing to ask
+}
+bool vid_read_busy(std::uint32_t elapsed_ms) { return fusb302::reread_status().state == pd::RereadState::Running && elapsed_ms < kVidReadMs; }
 bool ChargerTestSession::vid_wait() {
-    constexpr uint32_t kVidReadMs = 4000;
     if (vid_read_ == 2) return false;
     if (vid_read_ == 1) {
-        if (fusb302::reread_status().state == pd::RereadState::Running && ctx_.now - vid_t0_ < kVidReadMs) return true;
+        if (vid_read_busy(ctx_.now - vid_t0_)) return true;
         vid_read_ = 2;
         K2LOG("[TEST] VID read: 0x%04X (%u ms)\n", unsigned(live_card_identity().vid), unsigned(ctx_.now - vid_t0_));
         return false;
     }
     vid_read_ = 2;
-    if (!fusb302::caps().valid || pd::real_vid(live_card_identity().vid)) return false;
-    if (!fusb302::reread_start(pd::kRereadIdentity | pd::kRereadCapsExt)) { K2LOG("[TEST] VID read refused\n"); return false; }
-    if (fusb302::reread_status().state != pd::RereadState::Running) return false;   // over at once (nothing to ask): start now
+    const VidRead g = vid_read_start();
+    if (g == VidRead::Refused) K2LOG("[TEST] VID read refused\n");
+    if (g != VidRead::Started) return false;
     vid_read_ = 1; vid_t0_ = ctx_.now;
     message(K2_P("Reading charger VID"));
     return true;

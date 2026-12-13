@@ -450,6 +450,8 @@ class RemoteError(RuntimeError):
             text += f" ({OPPO_REFUSALS[payload[1]]}{': nothing advertised serves that point' if payload[1] == 7 else ''})"
         elif cmd == CMD_OPPO_PROBE and len(payload) >= 1 and payload[0] < len(PD_ERRS) and payload[0] != 0:
             text += f" ({PD_ERRS[payload[0]]})"
+        if cmd == CMD_PD_LIMIT and status == STATUS_UNKNOWN_CMD:
+            text += " (not in this build: the PD limiter is compiled in only with K2_PDLIMIT=1)"
         if cmd == CMD_PD_LIMIT and len(payload) == 1 and payload[0] < len(LIM_REFUSALS):
             text += f" ({LIM_REFUSALS[payload[0]]})"   # the arm refusal (pd::LimRefusal)
         if cmd == CMD_APPLE_READ and payload and payload[0] < len(APPLE_REFUSALS):
@@ -3147,7 +3149,8 @@ def _em_get(link, seq):
 def _em_status(p):
     _need(p, 8, "emarker spoof")
     return {"active": bool(p[1]), "requests": int.from_bytes(p[2:4], "little"),
-            "replies": int.from_bytes(p[4:6], "little"), "seq": int.from_bytes(p[6:8], "little")}
+            "replies": int.from_bytes(p[4:6], "little"), "seq": int.from_bytes(p[6:8], "little"),
+            "builtin": p[8] - 1 if len(p) > 8 and p[8] else None}   # byte 8: built-in id + 1 (older firmware: absent)
 
 
 # ---- emarker learn / unmatched (k2/pd/emk_learn.hpp wire forms) ----
@@ -7092,8 +7095,13 @@ def _render(name, r):
             return f"deleted id {r['seq']}"
         if k == "rename":
             return f"id {r['seq']} is now {r['cable']['name']}"
-        return (f"spoof {'ARMED' if r['active'] else 'off'} id {r['seq']} "
-                f"requests={r['requests']} replies={r['replies']}")
+        if not r["active"]:
+            who = "off"
+        elif r.get("builtin") is not None:
+            who = f"ARMED built-in {BUILTIN_LABELS.get(r['builtin'], '?')} (builtin:{r['builtin']})"
+        else:
+            who = f"ARMED id {r['seq']}" if r["seq"] else "ARMED (identity not named)"
+        return f"spoof {who} requests={r['requests']} replies={r['replies']}"
     if name == "emarker":
         vdos = " ".join(f"0x{v:08X}" for v in r["vdos"])
         return (f"e-marker valid={r['valid']} active={r['active']} vendor={r['vendor']!r} "

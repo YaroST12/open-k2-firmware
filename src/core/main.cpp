@@ -43,7 +43,9 @@
 #include "k2/core/handback.hpp"
 #include "k2/core/hw_revision.hpp"
 #include "k2/core/boot_pd.hpp"
+#if K2_PDLIMIT
 #include "k2/core/lim_comeback.hpp"
+#endif
 #include "k2/core/rd_comeback.hpp"
 #include "k2/core/rescan.hpp"
 #include "k2/core/survey.hpp"
@@ -183,7 +185,9 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
         bool formatted = false;
         k2::fs::init(formatted);
     }
+#if K2_PDLIMIT
     k2::limcomeback::consume();    // Hard Reset comeback record is one-shot (armed in bootpd::early())
+#endif
     k2::idle_hw::load_config();   // saved backlight levels and idle timeouts (/idle.cfg)
     k2::eekeep::init();   // the settings EEPROM's slots (USB link copy, the user's spoof), before usbcfg reads its copy
     k2::usbcfg::init();   // the USB link itself is connected last, just before the main loop (see there)

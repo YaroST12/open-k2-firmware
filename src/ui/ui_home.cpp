@@ -527,6 +527,7 @@ struct HomePage::QtyCommit {
     if (!cell_valid_[si] || sig[0] != qc.base) {   // a new state: the whole cell
         if (slice_y_[si] < 0 || slice_sig_[si] != qc.base) {
             painted_cursor_[si] = qc.sweep ? static_cast<int8_t>(sw_[si].cursor) : -1;
+            painted_steps_[si] = sw_[si].steps;
             slice_dirty_ &= static_cast<uint8_t>(~(1u << si));
             slice_parts_[si][0] = qc.head;
             slice_parts_[si][1] = qc.arrow_sig;
@@ -554,7 +555,7 @@ struct HomePage::QtyCommit {
         }
         if (!qc.digits_changed && sig[1] == qc.head && sig[2] == qc.arrow_sig && sig[3] == qc.bar_sig && sig[4] == qc.htext &&
             bar_fw_[si] == qc.fw &&
-            (!qc.sweep || painted_cursor_[si] == static_cast<int8_t>(sw_[si].cursor)))
+            (!qc.sweep || painted_steps_[si] == sw_[si].steps))
             return;
     }
     // The digits first: they are the reading. The head, arrow, bar and sweep that a refusal leaves behind keep their old
@@ -630,10 +631,12 @@ struct HomePage::QtyCommit {
     }
     if (qc.sweep) {
         const int cur = static_cast<int>(sw_[si].cursor);
-        if (painted_cursor_[si] < 0) painted_cursor_[si] = static_cast<int8_t>(cur);
-        else if (painted_cursor_[si] != cur) {
+        if (painted_cursor_[si] < 0) {
+            painted_cursor_[si] = static_cast<int8_t>(cur);
+            painted_steps_[si] = sw_[si].steps;
+        } else if (painted_steps_[si] != sw_[si].steps) {
             const int first = painted_cursor_[si];
-            const int steps = (cur - first + sw_[si].n) % sw_[si].n;
+            const int steps = hm::catch_up_steps(painted_steps_[si], sw_[si].steps, sw_[si].n);   // a lap or more: the whole strip
             const hm::Strip st = hm::strip_of(first, steps, sw_[si].n, qc.sweep_x0);
             int cost = 0;
             for (int i = 0; i < st.n; i++)
@@ -642,6 +645,7 @@ struct HomePage::QtyCommit {
             for (int i = 0; i < st.n; i++)
                 hm::paint(cell, st.r[i].x0, qc.t0, st.r[i].x1, qc.t1);
             painted_cursor_[si] = static_cast<int8_t>(cur);
+            painted_steps_[si] = sw_[si].steps;
         }
     }
 }
@@ -1011,10 +1015,12 @@ void HomePage::paint_info(const Frame &f) {
             pkind = kit::kind_of_word(pt.tag.view());
             const uint8_t cc = fusb302::active_cc();
             if (cc == 1 || cc == 2) pt.value.put("CC").put_char(static_cast<char>('0' + cc));
+#if K2_PDLIMIT
             if (live) {   // the armed PD limit: the amber pill Link shows too (the K2 is altering the offer)
                 const pd::LimStatus &ls = fusb302::limit_status();
                 if (ls.state != pd::LimState::Off) put_lim_chip(lim, ls.cfg);
             }
+#endif
         } else if (!pt.tag.view().empty()) {
             // Non-PD: tag + short value ("CC 3A"); a fast-charge tag is the blue badge before the value ([QC2] 9V)
             fcw = kit::fc_badge_word(pt.tag.view());

@@ -4,6 +4,7 @@ build-webusb/
 build-specrows/
 build-lab/
 build-selftest/
+build-nowebusb/
 *.o
 *.elf
 *.bin
