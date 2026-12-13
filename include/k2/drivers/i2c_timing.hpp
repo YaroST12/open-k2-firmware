@@ -51,8 +51,28 @@ inline constexpr std::uint32_t kHighNeedNs =
            max_of(kTSuDat + kTr, kPeriod - ns_floor(kLowCycles - kSkewCycles)));
 inline constexpr std::uint32_t kHighCycles = cycles_ceil(kHighNeedNs) + kSkewCycles;
 
-// INA bus (INA226/INA228/INA237): 2 us minimum half-bit (~200 kHz with line-write overhead), timed on DWT cyc().
-inline constexpr std::uint32_t kInaHalfBitCycles = cycles_ceil(2000) + kSkewCycles;
+// INA bus (INA226 SBOS547A §7.6, INA228/INA237 SBOSA10/SBOSA11, LIS2DH12/SC7A20 at 0x18, 24C16 at 3.3 V):
+// standard I2C Fast-mode (400 kHz max), timed on DWT cyc().
+inline constexpr std::uint32_t kInaTLow = 1300;    // SCL low period
+inline constexpr std::uint32_t kInaTHigh = 600;    // SCL high period
+inline constexpr std::uint32_t kInaTHdSta = 600;   // (repeated) START hold time
+inline constexpr std::uint32_t kInaTSuSta = 600;   // repeated START set-up time
+inline constexpr std::uint32_t kInaTSuSto = 600;   // STOP set-up time
+inline constexpr std::uint32_t kInaTBuf = 1300;    // bus free time, STOP to START
+inline constexpr std::uint32_t kInaTSuDat = 100;   // data set-up time
+inline constexpr std::uint32_t kInaTr = 300;       // rise time, max
+inline constexpr std::uint32_t kInaTf = 300;       // fall time, max
+inline constexpr std::uint32_t kInaTVdDat = 900;   // slave data valid after SCL low, max
+inline constexpr std::uint32_t kInaPeriod = 2500;  // 1 / fSCL max (400 kHz)
+
+inline constexpr std::uint32_t kInaLowNeedNs = max_of(kInaTLow + kInaTf, kInaTVdDat + kInaTSuDat);
+inline constexpr std::uint32_t kInaLowCycles = cycles_ceil(kInaLowNeedNs) + kSkewCycles;
+inline constexpr std::uint32_t kInaHighNeedNs =
+    max_of(max_of(max_of(kInaTHigh + kInaTr, kInaTHdSta), max_of(kInaTSuSta, kInaTSuSto)),
+           max_of(kInaTSuDat + kInaTr, kInaPeriod - ns_floor(kInaLowCycles - kSkewCycles)));
+inline constexpr std::uint32_t kInaHighCycles = cycles_ceil(kInaHighNeedNs) + kSkewCycles;
+// Symmetric INA delay (used by recover() / bus_free()).
+inline constexpr std::uint32_t kInaHalfBitCycles = kInaLowCycles;
 
 static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTLow + kTf, "SCL low period");
 static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTHigh && ns_floor(kHalfBitCycles - kSkewCycles) >= kTHdSta &&
@@ -73,7 +93,17 @@ static_assert(2 * ns_floor(kHighCycles - kSkewCycles) >= kTBuf, "asymmetric bus 
 static_assert(ns_floor(kLowCycles - kSkewCycles) + ns_floor(kHighCycles - kSkewCycles) >= kPeriod, "asymmetric fSCL <= 1 MHz");
 static_assert(ns_floor(kLowCycles - kSkewCycles - 1) < kTLow + kTf, "asymmetric low count is minimal");
 static_assert(ns_floor(kHighCycles - kSkewCycles - 1) < kHighNeedNs, "asymmetric high count is minimal");
-static_assert(ns_floor(kInaHalfBitCycles - kSkewCycles) >= 2000, "INA half-bit >= 2 us");
+static_assert(ns_floor(kInaLowCycles - kSkewCycles) >= kInaTLow + kInaTf, "INA Fast-mode SCL low period");
+static_assert(ns_floor(kInaLowCycles - kSkewCycles) >= kInaTVdDat + kInaTSuDat, "INA Fast-mode slave data valid");
+static_assert(ns_floor(kInaHighCycles - kSkewCycles) >= kInaTHigh + kInaTr, "INA Fast-mode SCL high period");
+static_assert(ns_floor(kInaHighCycles - kSkewCycles) >= kInaTHdSta &&
+              ns_floor(kInaHighCycles - kSkewCycles) >= kInaTSuSta &&
+              ns_floor(kInaHighCycles - kSkewCycles) >= kInaTSuSto, "INA Fast-mode START / STOP");
+static_assert(ns_floor(kInaHighCycles - kSkewCycles) >= kInaTSuDat + kInaTr, "INA Fast-mode SDA set-up");
+static_assert(2 * ns_floor(kInaHighCycles - kSkewCycles) >= kInaTBuf, "INA Fast-mode bus free time");
+static_assert(ns_floor(kInaLowCycles - kSkewCycles) + ns_floor(kInaHighCycles - kSkewCycles) >= kInaPeriod, "INA Fast-mode fSCL <= 400 kHz");
+static_assert(ns_floor(kInaLowCycles - kSkewCycles - 1) < kInaLowNeedNs, "INA Fast-mode low count is minimal");
+static_assert(ns_floor(kInaHighCycles - kSkewCycles - 1) < kInaHighNeedNs, "INA Fast-mode high count is minimal");
 
 // The fallback keeps the old bit-bang: 30 passes of a volatile-counter loop with a nop (about 11 core cycles a pass in the
 // shipping build, so about 1.4 us a delay, about 350 kHz).

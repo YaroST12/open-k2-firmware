@@ -108,8 +108,8 @@ struct BusCtx {
             scl_m,
             sda_m,
             is_ina ? 0u : scl_m,
-            is_ina ? timing::kInaHalfBitCycles : timing::kLowCycles,
-            is_ina ? timing::kInaHalfBitCycles : timing::kHighCycles,
+            is_ina ? timing::kInaLowCycles : timing::kLowCycles,
+            is_ina ? timing::kInaHighCycles : timing::kHighCycles,
 #ifndef K2_HOST_PINS
             gpio(Port::B),
             reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt),

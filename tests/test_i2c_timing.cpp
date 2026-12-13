@@ -37,7 +37,19 @@ int main() {
     CHECK_EQ(2 * high_ns >= kTBuf, true);
     CHECK_EQ(low_ns + high_ns >= kPeriod, true);
     CHECK_EQ(kLowCycles + kHighCycles < 2 * kHalfBitCycles, true);
-    // INA 2 us half-bit on DWT cyc().
-    CHECK_EQ(ns_floor(kInaHalfBitCycles - kSkewCycles) >= 2000, true);
+    // Asymmetric 400 kHz Fast-mode INA bus timing on DWT cyc().
+    const std::uint32_t ina_low_ns = ns_floor(kInaLowCycles - kSkewCycles);
+    const std::uint32_t ina_high_ns = ns_floor(kInaHighCycles - kSkewCycles);
+    const std::uint32_t ina_khz = 1'000'000 / (ina_low_ns + ina_high_ns);
+    CHECK_EQ(ina_low_ns >= kInaTLow + kInaTf, true);
+    CHECK_EQ(ina_low_ns >= kInaTVdDat + kInaTSuDat, true);
+    CHECK_EQ(ina_high_ns >= kInaTHigh + kInaTr, true);
+    CHECK_EQ(ina_high_ns >= kInaTHdSta && ina_high_ns >= kInaTSuSta && ina_high_ns >= kInaTSuSto, true);
+    CHECK_EQ(ina_high_ns >= kInaTSuDat + kInaTr, true);
+    CHECK_EQ(2 * ina_high_ns >= kInaTBuf, true);
+    CHECK_EQ(ina_low_ns + ina_high_ns >= kInaPeriod, true);
+    CHECK_EQ(ina_khz <= 400 && ina_khz >= 350, true);
+    CHECK_EQ(ns_floor(kInaLowCycles - kSkewCycles - 1) < kInaLowNeedNs, true);
+    CHECK_EQ(ns_floor(kInaHighCycles - kSkewCycles - 1) < kInaHighNeedNs, true);
     return test_report("test_i2c_timing");
 }
