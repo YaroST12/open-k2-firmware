@@ -150,6 +150,7 @@ Format 12 lets a card of any level carry a block, and adds the **Xiaomi section*
 - A Medium or Light card with a block writes its level byte as 0, so the block has its place behind it.
 - The worst blob (format 11's worst plus four modes) is 3638 bits = 457 B.
 - A block that would push the packed record past `kMaxCardDeepV2` (659 B, one code) is left out whole. A worst Deep card with four Xiaomi modes sheds its block in the link, and the K2 keeps it.
+- The steps block rides after the Deep block only when both still fit one code; otherwise the steps are left out whole. Whatever is left out (`records::LeftOut`) is logged on open (`[SHARE] card N: steps left out, needs X bits, one code holds 5272`, the same for the Deep block), the link caption reads `Scan: results w/o steps` (`w/o Deep data`, `w/o Deep, steps`) and the text view (long OK) adds `Steps left out. Too big`. A link of QR version 21 has no room for the caption: then only the text view and the log say it.
 - The card record itself carries no Xiaomi row.
 - Readers: `tools/report_card.py` (`deep.xiaomi`), `tools/charger_summary.py` (a Xiaomi line with each mode "Mi 55W: before → after ✓"), `docs/site/r/deep.js` / `card.js` (a "Xiaomi" section).
 - The store's repeat check also compares the Xiaomi sections, so a re-run with other modes is a new save.
