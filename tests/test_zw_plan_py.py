@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import zw_plan
 
-# (name, address, size, file) as hotfill.parse_map returns them, address-sorted
+# (name, address, size, file) as zw_place.parse_map returns them, address-sorted
 SECS = [
     (".text.hot.kit.cpp:12", 0x08004440, 0x100, "a.o"),
     (".rodata.hot.text.cpp:3", 0x08004540, 0x40, "a.o"),
@@ -38,6 +38,23 @@ class Heat(unittest.TestCase):
 
     def test_pattern_escapes_colons(self):
         self.assertEqual(zw_plan.ld_pattern(SECS[0]), "*(.text.hot.kit.cpp?12)")
+
+
+class List(unittest.TestCase):
+    def test_pins_then_heat_per_byte_profiler_skipped_missing_pins_kept(self):
+        import tempfile
+        secs = SECS + [(".text._ZN2k26pcprof4pushEv", 0x08051000, 0x20, "a.o")]
+        funcs = [(0x08004441, 0x100, "_Z3kitv"), (0x08030001, 0x200, "cold_a.constprop.0"), (0x08030201, 0x80, "cold_b"),
+                 (0x08050001, 0x40, "slow_hot"), (0x08051001, 0x20, "_ZN2k26pcprof4pushEv")]
+        h = {0: 3.0, 2: 1.0, 3: 2.0, 5: 4.0, 7: 9.0}
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "zw_hot.txt"
+            n = zw_plan.write_list(secs, h, funcs, {2}, out, "test", {"gone_pin"})
+            rows = [l.split() for l in out.read_text().splitlines() if not l.startswith("#")]
+        self.assertEqual([r[0] + " " + r[3] for r in rows],
+                         ["P cold_a", "H slow_hot", "H cold_b", "H _Z3kitv", "P gone_pin"])
+        self.assertEqual(rows[0][1:3], ["1.0", "512"])     # a pin keeps its heat and size
+        self.assertEqual(n, 5)
 
 
 class Ld(unittest.TestCase):
