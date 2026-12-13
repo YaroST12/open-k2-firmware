@@ -2,6 +2,8 @@
      Copyright (C) 2026 Yaraslau Furman -->
 # WITRN K2 (AT32F403A) - Handoff
 
+Updated 2026-12-13: prose pass.
+
 Entry point for a new contributor: how to build, test, flash and debug, the hardware facts the firmware relies
 on, and the open issues. Feature status and what is verified on hardware: [`ROADMAP.md`](../ROADMAP.md). Code layout,
 flash map, USB modes, PD driver model: [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md). Screen design:
@@ -45,32 +47,19 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
 4. **Smoke**: `make smoke` = gate + flash + `tools/hw_smoke.py`, results in `build/smoke/<hash>/`. It needs the K2
    on the HID port (C-to-A cable) with USB enabled (Settings > USB Link > HID), because the USB link is **off by
    default**. The K2 is a shared device with one owner, the coordinator: nobody flashes it or changes VBUS
-   unattended, and there are no ad-hoc flash loops.
+   unattended, and run no ad-hoc flash loops.
 5. **Flash by hand**: `python3 tools/k2_flasher.py flash build/open_k2.k2 --auto-dfu` (app running, no button). If
    the app does not answer, hold MINUS while plugging in USB. Log: `build/k2_flasher.log`.
 6. **UI check**: the `k2-qa` agent drives `tools/k2_remote.py` (press, `page home|pd|diag|lines|tools`,
    screenshots) against `ui/UI_SYSTEM.md` and the `k2-micro-gui` rules. It never flashes and never triggers voltages.
-7. **Debugging PD**: there is no debugger. Use the Black Box: `python3 tools/pd_trace.py live` (or `dump`,
-   `captures`, `capture N`, `decode FILE`) shows every PD message, FUSB302 event and VBUS/IBUS sample with
-   timestamps; trigger-frozen captures survive a reboot or a fault (RAM, `.noinit`), not a power-off. Add a `[TAG] ...` log line to make a hypothesis
-   observable; `[BOOT] reset=` and `[SESS] previous session` tell why and where the last run ended.
-   **Fast transitions** (a charger that drops VBUS right after an Accept): `python3 tools/pd_trace.py transition
-   arm` (or let the charger test arm it), reproduce, `transition trigger` when it happens, then
-   `transition dump --png out.png` (CSV with `--csv`; `transition list` / `dump --seq N` for the files the charger
-   test kept; `transition decode FILE` for a raw dump). About 1 kHz, 1.92 s window.
-   **Whole-run record** (log, PD records, power samples, charger-test run events, heartbeat, in one timeline, no
-   device lock, runs next to `ct_start.py`): `python3 tools/k2_stream.py record --out runs/<name> --until-run-end`,
-   read with `k2_stream.py view runs/<name>`; see `docs/architecture/DEBUG_STREAMING.md` (also the inventory of every source the
-   device holds) and `HW_TEST_PROCEDURES.md` T25. Hardware test procedures (safety rules, setup, one section per
-   protocol or feature, results log): `docs/dev/HW_TEST_PROCEDURES.md`.
-   **Interactive terminal**: `python3 tools/k2sh.py` (prompt `k2> `, history `~/.k2sh_history`, Tab completion
-   from the k2_remote argparse tree). Every k2_remote subcommand runs in-process; each one opens the link and takes
-   the device lock for itself, so other tools run between commands and a replugged K2 is picked up. `help [cmd]`,
-   `:json`, `watch [-n s] <cmd>`, `!<line>` / `sh <line>` to the CDC shell (msg# decoded; closing it resets the
-   shell's D+/D-/FC/PD overrides, back to 5 V), `-c 'state; pdos'` for scripts.
-   **Raw register writes** (lab `accp raw`, shell register pokes): the adapter keeps what was written until it is
-   powered off. Undo them, or power-cycle the charger before judging any of its limits or results; a raw SCP
-   session on the FH22 left its UFCS 11 V cap at 1820 mA instead of 4000 mA until a power cycle (2026-12-08).
+7. **Debug PD**: the board has no debugger, so use these:
+   - **Black Box**: `python3 tools/pd_trace.py live` (or `dump`, `captures`, `capture N`, `decode FILE`) shows every PD message, FUSB302 event and VBUS/IBUS sample with timestamps. Trigger-frozen captures survive a reboot or a fault (RAM, `.noinit`) and are lost at power-off.
+   - **Log lines**: add a `[TAG] ...` log line to make a hypothesis observable. `[BOOT] reset=` and `[SESS] previous session` tell why and where the last run ended.
+   - **Fast transitions** (a charger that drops VBUS right after an Accept): `python3 tools/pd_trace.py transition arm` (or let the charger test arm it), reproduce, `transition trigger` when it happens, then `transition dump --png out.png` (CSV with `--csv`; `transition list` / `dump --seq N` for the files the charger test kept; `transition decode FILE` for a raw dump). The window is 1.92 s at about 1 kHz.
+   - **Whole-run record** (log, PD records, power samples, charger-test run events, heartbeat, in one timeline; no device lock, so it runs next to `ct_start.py`): `python3 tools/k2_stream.py record --out runs/<name> --until-run-end`, then read with `k2_stream.py view runs/<name>`. `docs/architecture/DEBUG_STREAMING.md` also inventories every source the device holds. See `HW_TEST_PROCEDURES.md` T25.
+   - **Hardware test procedures** (safety rules, setup, one section per protocol or feature, results log): `docs/dev/HW_TEST_PROCEDURES.md`.
+   - **Interactive terminal**: `python3 tools/k2sh.py` (prompt `k2> `, history `~/.k2sh_history`, Tab completion from the k2_remote argparse tree). Every k2_remote subcommand runs in-process. Each one opens the link and takes the device lock for itself, so other tools run between commands and a replugged K2 is picked up. Use `help [cmd]`, `:json`, `watch [-n s] <cmd>`, `!<line>` / `sh <line>` to the CDC shell (msg# decoded; closing it resets the shell's D+/D-/FC/PD overrides, back to 5 V), and `-c 'state; pdos'` for scripts.
+   - **Raw register writes** (lab `accp raw`, shell register pokes): the adapter keeps what was written until it is powered off. Undo them, or power-cycle the charger, before judging any of its limits or results. A raw SCP session on the FH22 left its UFCS 11 V cap at 1820 mA instead of 4000 mA until a power cycle (2026-12-08).
 8. **Commits**: `<type>(<scope>): <summary>`, sections Summary / Rationale / Key Changes, explicit `git add`.
 
 ## Headless dashboard QA on a real K2
@@ -82,8 +71,8 @@ frames over HTTP; `?relay` in the page URL selects it. `tools/web_qa_real.mjs` s
 Charger library list / card / idle / rename, results: the charger-test page and the card's results with its PD Spec
 report, Settings) and writes a screenshot per check and `verdict.json`:
 
-    python3 tools/k2_stream.py record --out runs/<run>/stream --kinds log,trace,run   # first: it needs the lock for a moment to start
-    node tools/web_qa_real.mjs --runs runs/<run>/web --idle 60
+    python3 tools/k2_stream.py record --out runs/<name>/stream --kinds log,trace,run   # first: it needs the lock for a moment to start
+    node tools/web_qa_real.mjs --runs runs/<name>/web --idle 60
 
 The rename check renames the open card through the relay's `/relay/cmd` (k2_remote cannot run while the relay holds the
 lock) and names it back; a card without a given name is skipped unless `--rename-any`. Card reads are counted from the
@@ -114,7 +103,7 @@ The full list is [`ROADMAP.md`](../ROADMAP.md) (Current bugs, Not verified). The
 
 | Issue | State | Next step |
 |---|---|---|
-| Self-powered boot (PLUS held at plug-in) | `bootmode` presents Rd on CC2 (PLUS) or CC1 (OK) and shows a `SELF-PWR` chip. Hardware result (2026-11-01, charger alone on the bottom port): the K2 runs only while PLUS is held and dies on release. `SELF-PWR` only stays up when the K2 is plugged into a laptop's USB-C port (which supplies 5 V on its own). A key mode pins one Rd and moves it once; Rd on both lines is never presented (it is the Debug Accessory signature, and a OnePlus brick latched its Rp off). A warm reset keeps the pin only when the pin mark (backup register DR21, written by a pinned boot) says the K2 was pinned; the chip register is never read. HID-powered regression check: T24. A charger run survives power loss by resuming from the `/jr` journal (`mt.rec` = self-supplied flag, units, cable, seq; `at.rec` = per-unit loss count; a reboot always auto-resumes after 0.5 s of steady VBUS, the 3rd loss in one unit skips it as "rebooted 3x" and the run goes on; BACK at boot cancels; a K2 running from the measured port's VBUS with no key is "bus-powered" (`power_source`, `[PWR] supply:`) and runs like a self-powered one). Procedure: `HW_TEST_PROCEDURES.md` T23. | Run the boot power trace (`[BOOT] t=.. vbus=.. cc1=.. cc2=..`, `[SESS] last boot trace`) with PLUS held, with the HID cable attached through a C-to-A cable whose 5 V is cut (data only), so the trace is visible while the charger is the only supply. Open question: whether the charger ever sees our Rd on the bottom port and whether the K2's supply runs from that port's VBUS at all. |
+| Self-powered boot (PLUS held at plug-in) | `bootmode` presents Rd on CC2 (PLUS) or CC1 (OK) and shows a `SELF-PWR` chip. Hardware result (2026-11-01, charger alone on the bottom port): the K2 runs only while PLUS is held and dies on release. `SELF-PWR` stays up only when the K2 is plugged into a laptop's USB-C port (which supplies 5 V on its own). A key mode pins one Rd and moves it once; Rd on both lines is never presented (it is the Debug Accessory signature, and a OnePlus brick latched its Rp off). A warm reset keeps the pin only when the pin mark (backup register DR21, written by a pinned boot) says the K2 was pinned; the chip register is never read. HID-powered regression check: T24. A charger run survives power loss by resuming from the `/jr` journal (`mt.rec` = self-supplied flag, units, cable, seq; `at.rec` = per-unit loss count; a reboot always auto-resumes after 0.5 s of steady VBUS, the 3rd loss in one unit skips it as "rebooted 3x" and the run goes on; BACK at boot cancels; a K2 running from the measured port's VBUS with no key is "bus-powered" (`power_source`, `[PWR] supply:`) and runs like a self-powered one). Procedure: `HW_TEST_PROCEDURES.md` T23. | Run the boot power trace (`[BOOT] t=.. vbus=.. cc1=.. cc2=..`, `[SESS] last boot trace`) with PLUS held, with the HID cable attached through a C-to-A cable whose 5 V is cut (data only), so the trace is visible while the charger is the only supply. Open question: whether the charger ever sees our Rd on the bottom port and whether the K2's supply runs from that port's VBUS at all. |
 
 ## Protocol and format references
 
