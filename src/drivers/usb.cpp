@@ -49,7 +49,9 @@ struct ModuleState {
     bool hid_off{};                     // the build's mode has no HID function (init() copies !usbcfg::current.hid)
     TxQueue<kQueueSize, kSlotSize> queue{};
     Route route = Route::Hid; // where remote frames go (set_reply_route)
+#if K2_WEBUSB
     remote::FrameAssembler assembler{};   // bulk OUT byte stream -> 64-byte request frames
+#endif
     LogRing<2048> ring{};
     BinLog<kLogBinBytes> bin{};
     Tap bus_tap = nullptr;
