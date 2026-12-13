@@ -72,6 +72,9 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    tools/zw_hot.txt`. P lines carry over by name; add a deadline function by hand as `P 0 0 <mangled name>`.
    `K2_HOT` still picks -Os over -Oz for its file; its code goes into the window after the list, so new code
    takes the room left until the next profile.
+10. **Perf check** (the selftest image, `docs/dev/MATH_SELFTEST.md`): `make gate` also builds `build-selftest/`, which copies
+   `build/`'s zero-wait placement. With the K2 free: flash `build-selftest/open_k2.k2`, `make perf-check`, then flash
+   `build/open_k2.k2` back.
 
 ## Headless dashboard QA on a real K2
 

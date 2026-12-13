@@ -55,6 +55,9 @@ K2_HOT void poll() {
         idle_hw::request(true, systick::millis());   // typed input is a command: wake the screen, full clock for the lab timing
         for (std::uint32_t i = 0; i < n; i++) g_shell_ptr->feed(buf[i]);
     }
+#elif K2_SELFTEST
+    std::array<char, 32> buf;   // the perf gate's image: the one word `selftest` (shell_hw.cpp), no parser
+    for (std::uint32_t n; (n = tud_cdc_read(buf.data(), buf.size())) > 0;) selftest_feed(buf.data(), n);
 #else
     std::array<char, 32> buf;
     while (tud_cdc_read(buf.data(), buf.size()) > 0) {}   // no parser: typed bytes are dropped

@@ -16,7 +16,8 @@ failure, but gate.py repeats it after "GATE PASSED" so nobody reads a skipped st
 With IRQs masked the cycle counts are deterministic to a few cycles, so the tolerance is small: per check the larger of
 PCT % of the baseline value and MIN_CYCLES, and at `make perf-baseline` also twice the spread seen over its 5 runs.
 
-Intended flow: `make gate` -> flash -> `make perf-check` (= `python3 tools/gate.py --perf-only`).
+Intended flow: `make gate` -> flash build-selftest/open_k2.k2 (the K2_SELFTEST=1 image the gate builds; its version is build/'s)
+-> `make perf-check` (= `python3 tools/gate.py --perf-only`) -> flash build/open_k2.k2 back.
 
   python3 tools/perf_gate.py            check (what `make perf-check` runs)
   python3 tools/perf_gate.py --baseline re-take the baseline (5 runs, minimum) from the device"""
@@ -44,7 +45,8 @@ MIN_CYCLES = 50           # ... or this many cycles, whichever is larger
 SERIAL_TIMEOUT_S = 15.0
 # The shell's answer from an image built without K2_SELFTEST=1 (shell.hpp Backend::selftest default).
 NOT_AVAILABLE = "selftest not available"
-NOT_BUILT = "the selftest is not built into this image (K2_SELFTEST=0): build with K2_SELFTEST=1, flash, then make perf-check"
+NOT_BUILT = ("the selftest is not built into this image (K2_SELFTEST=0): flash build-selftest/open_k2.k2 (make gate or "
+             "make docker-build K2_SELFTEST=1 builds it), then make perf-check")
 
 HEADER_RE = re.compile(r"^math selftest \((?P<kv>[^)]*)\):\s*$", re.M)
 CHECK_RE = re.compile(r"^\s*\[(?P<st>PASS|FAIL|SKIP)\]\s+(?P<name>\w+)"

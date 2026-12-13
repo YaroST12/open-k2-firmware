@@ -10,10 +10,10 @@
 #include "k2/core/shell.hpp"
 #include "tusb.h"
 
-// The CDC command parser is built only for the lab (K2_LAB=1) and the perf gate's selftest (K2_SELFTEST=1, parser only: the
-// lab families and the raw dp/dm, cc open, pd silent/rescan, sniff words need K2_LAB=1); the shipping
-// image keeps the port for the log tap and the debug stream, and tools/k2sh.py runs the shell words over HID.
-#define K2_SHELL_CMDS (K2_LAB || K2_SELFTEST)
+// The CDC command parser is built only for the lab (K2_LAB=1); the shipping image keeps the port for the log tap and the debug
+// stream, and tools/k2sh.py runs the shell words over HID. A K2_SELFTEST=1 image without the lab answers the one word
+// `selftest` (the perf gate's), so it carries the shipping code plus the selftest and nothing else.
+#define K2_SHELL_CMDS K2_LAB
 
 namespace k2 {
 class Remote;
@@ -45,5 +45,8 @@ void put(std::string_view s);
 void raw_to_hiz();
 void silent_end();
 void session_end();
+#if K2_SELFTEST && !K2_SHELL_CMDS
+void selftest_feed(const char* p, std::uint32_t n);   // typed bytes; a line `selftest` runs it, any other line is refused
+#endif
 
 }  // namespace k2::shell_hw::detail

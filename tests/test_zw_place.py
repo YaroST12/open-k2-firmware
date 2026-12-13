@@ -109,5 +109,34 @@ class Resolve(unittest.TestCase):
         self.assertEqual(text.splitlines()[1:], ["*(.text.hot.a.cpp?1)", "*(.text.big)"])
 
 
+class Match(unittest.TestCase):
+    """--match: the selftest image copies the shipping image's window fill, pads to the window end, then the rest."""
+    REF = ("0800f000 T __hot_fill_start\n"
+           "0800f000 00000010 t small\n"            # in the window: kept, in the reference's order
+           "0800f010 00000200 T _ZN2k23foo4pollEv\n"
+           "0803ff00 00000200 t big.isra.0\n"       # crosses 0x08040000: last, at its reference address
+           "08040100 00000010 t far\n")             # past the window in the reference: not copied
+
+    def fill(self):
+        funcs, _ = z.parse_nm(NM)
+        secs = sorted(z.parse_map(MAP), key=lambda s: (s[1], s[0]))
+        pins, ranked, _ = z.resolve(z.read_list(LIST), secs, funcs)
+        items, n, lost = z.match_fill(self.REF, secs, funcs, pins, ranked, 0x08004404)
+        return z.fragment("x", secs, items).splitlines()[1:], n, lost
+
+    def test_reference_order_then_padding_then_the_list(self):
+        lines, n, lost = self.fill()
+        self.assertEqual(lines, ["*(.text.small)", "*(.text._ZN2k23foo4pollEv)",
+                                 "__zw_match_end = .;   /* link.ld asserts it inside the window */",
+                                 ". = MAX(., 0x3bafc);   /* 0x0803ff00 */", "*(.text.big)",
+                                 ". = MAX(., 0x3bbfc);   /* 0x08040000 */", "*(.text.shared)",
+                                 "*libgcc.a:_udivsi3.o(.text)"])
+        self.assertEqual((n, lost), (3, 0))
+
+    def test_a_reference_without_placement_fails(self):
+        with self.assertRaises(SystemExit):
+            z.match_fill("08004000 00000010 t small\n", [], [], [], [], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

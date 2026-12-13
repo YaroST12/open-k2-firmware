@@ -532,6 +532,21 @@ class HotBlock(unittest.TestCase):
         self.assertIn("_ZZN2k27cable_r8fmt_mohmESt4spanIcLj4294967295EEmENKUlmE_clEm", errs[0])
         self.assertIn("_ZZZN2k27cable_r8fmt_mohm", errs[0])     # nested: its enclosing lambda belongs in the block
 
+    def test_selftest_measured_is_the_closure_of_the_checks(self):
+        edges = {"_ZN2k28selftest12_GLOBAL__N_19check_fooERNS1_3OutE": ["_ZN2k21aEv", "_ZN2k28selftest3refEv"],
+                 "_ZN2k21aEv": ["_ZN2k21bEv.isra.0"], "_ZN2k21bEv.isra.0": [], "_ZN2k21cEv": ["_ZN2k21dEv"]}
+        self.assertEqual(g.selftest_measured(edges), {"_ZN2k21aEv", "_ZN2k21bEv"})
+
+    def test_selftest_placement_compares_sides_of_measured_functions(self):
+        ship = "0803ff00 00000040 t a\n08040000 00000010 t b.isra.0\n0803f000 00000010 t c\n08000000 00000010 t z\n"
+        st = "0803ffe0 00000040 t a\n08040010 00000010 t b\n08050000 00000010 t c\n08050000 00000010 t d\n"
+        info, errs = g.check_selftest_placement(ship, st, {"a", "b", "c", "d"})
+        self.assertEqual(len(errs), 2)      # a: zero-wait -> across the end; c: zero-wait -> wait-state; b same side
+        self.assertIn("a: zero-wait in the shipping image, across the window end in the selftest image", errs[0])
+        self.assertIn("c: zero-wait", errs[1])
+        self.assertIn("3 measured functions out of line in both images, 2 on another side", info[0])
+        self.assertIn("1 out of line only in the selftest image", info[0])
+
     def test_fill_is_reported_never_failed(self):
         info, errs = g.check_hot(NM_HOT.replace("0801694c T __hot_end", "0801694c T __hot_end\n0801694c T __hot_fill_start\n"
                                                 "08050000 T __hot_fill_end\n080b0000 T _etext"))
