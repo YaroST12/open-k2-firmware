@@ -327,6 +327,72 @@ def check_selftest_placement(ship_nm, st_nm, measured):
     return info, errs
 
 
+def elf_funcs(readelf_s):
+    """({address: name}, {name: size}) of the FUNC symbols in "readelf -sW" output (the Thumb bit cleared). Data objects in
+    .text (constant tables, literal strings) are left out: a check may read them, they are no entry point."""
+    at, size = {}, {}
+    for line in readelf_s.splitlines():
+        f = line.split()
+        if len(f) >= 8 and f[3] == "FUNC" and f[6] != "UND":
+            a = int(f[1], 16) & ~1
+            at.setdefault(a, f[7])
+            size[f[7]] = int(f[2], 0)
+    return at, size
+
+
+def selftest_entries(disasm, at):
+    """{check name: [production functions]}: what each selftest check (check_* in k2::selftest) calls or names, from
+    "objdump -d" of the selftest image: the targets of bl / b.w / b and the literal-pool words that start a function
+    (a call through opaque() or a touch() leaves only the word), following the selftest's own helpers. `at` from
+    elf_funcs."""
+    refs, cur = {}, None
+    head = re.compile(r"^([0-9a-f]{8}) <(.+)>:$")
+    for line in disasm.splitlines():
+        m = head.match(line)
+        if m:
+            cur = refs.setdefault(m.group(2), set())
+            continue
+        if cur is None:
+            continue
+        for t in re.findall(r"\b(?:bl|blx|b\.w|b)\s+([0-9a-f]+) <", line):
+            if int(t, 16) in at:
+                cur.add(at[int(t, 16)])
+        for w in re.findall(r"\.word\s+0x([0-9a-f]{8})", line):
+            if int(w, 16) & ~1 in at:
+                cur.add(at[int(w, 16) & ~1])
+    out = {}
+    for root in refs:
+        m = re.fullmatch(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE", root)
+        if not m:
+            continue
+        seen, todo, prod = {root}, [root], set()
+        while todo:
+            for t in refs.get(todo.pop(), ()):
+                if t not in seen:
+                    seen.add(t)
+                    if "selftest" in t:
+                        todo.append(t)
+                    else:
+                        prod.add(t)
+        out[m.group(1)] = sorted(prod)
+    return out
+
+
+def selftest_entry_faults(entries, st_size, ship_size):
+    """{check name: [(function, why)]}: the entry points of selftest_entries that the shipping image does not have out of line
+    under the same name (a clone, an inlined helper: the selftest image grew a copy of it for the check) or has at another
+    size (the selftest image compiled it differently). Such a check would time code that does not ship. Sizes from
+    elf_funcs."""
+    faults = {}
+    for check, names in sorted(entries.items()):
+        for n in names:
+            if n not in ship_size:
+                faults.setdefault(check, []).append((n, "not out of line in the shipping image"))
+            elif ship_size[n] != st_size.get(n):
+                faults.setdefault(check, []).append((n, f"{ship_size[n]} B in the shipping image, {st_size.get(n)} B here"))
+    return faults
+
+
 def selftest_bodies(st_nm):
     """(in the window, past it): the selftest's check bodies (check_* in k2::selftest) by where they run, "nm -S" output.
     tools/zw_place.py --match puts what fits of them in the window slack, the least real work first."""
@@ -833,8 +899,22 @@ def step_selftest_variant():
     slow = selftest_slow_checks(edges, (ROOT / "src/core/math_selftest.cpp").read_text(), ship_nm, st_nm)
     (ROOT / SELFTEST_BUILD / "selftest_ws.json").write_text(json.dumps(
         {"version": perf_gate.image_version(ROOT / SELFTEST_BUILD / "open_k2.bin"), "checks": slow}, indent=1) + "\n")
+    # Entry points: every check calls only what ships out of line, at the shipping size (docs/dev/MATH_SELFTEST.md).
+    ship_at, ship_size = elf_funcs(docker_tool("arm-none-eabi-readelf", "-sW", ELF))
+    st_at, st_size = elf_funcs(docker_tool("arm-none-eabi-readelf", "-sW", elf))
+    entries = selftest_entries(docker_tool("arm-none-eabi-objdump", "-d", elf), st_at)
+    faults = selftest_entry_faults(entries, st_size, ship_size)
+    info.append(f"  selftest entry points: {len({n for v in entries.values() for n in v})} shipping functions called by "
+                f"{len(entries)} checks, {sum(map(len, faults.values()))} not in the shipping image as called")
+    errs += [f"{check}: {n}: {why}" for check, v in faults.items() for n, why in v]
     hot, cold = selftest_bodies(st_nm)
-    info.append(f"  selftest bodies in the window slack: {', '.join(hot) or 'none'}; cold: {len(cold)}")
+    # By class (tools/perf_baseline.json): the deadline and hot bodies rank for the slack, the cold ones never do.
+    src = (ROOT / "src/core/math_selftest.cpp").read_text()
+    check_of = {fn[len("check_"):]: name for name, fn in re.findall(r'\{"(\w+)", (check_\w+),', src)}
+    classes = perf_gate.load_baseline().get("classes", {})
+    ranked_out = [b for b in cold if classes.get(check_of.get(b, b)) in ("deadline", "hot")]
+    info.append(f"  selftest bodies in the window slack: {', '.join(hot) or 'none'}; deadline/hot bodies past it (wait "
+                f"states): {', '.join(ranked_out) or 'none'}; {len(cold) - len(ranked_out)} other bodies past it")
     fns = sorted({f for v in slow.values() for f in v})
     info.append(f"  selftest: {len(fns)} functions inlined in shipping still run with wait states here, so "
                 f"{len(slow)} checks may read slow (perf-check marks them): " + (", ".join(sorted(slow)) or "none"))
@@ -842,8 +922,8 @@ def step_selftest_variant():
     print("\n".join(info + [line.replace("image free", "selftest image free", 1)]))
     variant_size("K2_SELFTEST=1", elf)
     if errs:
-        raise GateError("the selftest image does not measure the shipping placement (tools/zw_place.py --match):\n  "
-                        + "\n  ".join(errs))
+        raise GateError("the selftest image does not measure the shipping code at its shipping place (tools/zw_place.py "
+                        "--match; entry points: src/core/math_selftest.cpp opaque()):\n  " + "\n  ".join(errs))
     if fail:
         raise GateError(f"selftest image free under {FREE_FAIL} B: the perf gate's image will stop linking")
     if low:

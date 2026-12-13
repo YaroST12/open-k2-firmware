@@ -604,6 +604,7 @@ class HotBlock(unittest.TestCase):
 
 import contextlib
 import json
+import re
 import tempfile
 
 import perf_gate as pg
@@ -611,7 +612,7 @@ import perf_gate as pg
 # `selftest` output as the shell prints it (CRLF, the shell's own `err:` echo line first, a FAIL's want= row), numbers
 # from the hot-text device runs; the header carries the build (fw=) since the perf step needs it.
 ROWS = [("scale_div", 59172, "1/1"), ("adc_calc", 41540, "1/1"), ("power_calc", 17403, "2/2"), ("readout_fmt", 17579, "1/1"),
-        ("fpu_sqrt", 3354, "1/1"), ("one_euro", 15826, "1/1"), ("blend565", 18420, "1/1"), ("ws_fast", 20100, "1/1"),
+        ("buttons", 3354, "1/1"), ("one_euro", 15826, "1/1"), ("blend565", 18420, "1/1"), ("ws_fast", 20100, "1/1"),
         ("ws_slow", 61020, "0/1")]
 
 
@@ -634,9 +635,12 @@ def selftest_text(fw="1.0.1-105-aaaa1111", rows=ROWS, hot=1, fail=(), skip=(), s
     return "\r\n".join(out) + "\r\n"
 
 
-def seeded_baseline(version="1.0.1-105-aaaa1111", extra=None):
+def seeded_baseline(version="1.0.1-105-aaaa1111", extra=None, classes=None):
+    """Every ROWS check hot (the canaries canary) unless `classes` says otherwise."""
     runs = [pg.parse_selftest(selftest_text(fw=version)) for _ in range(3)]
-    b = pg.make_baseline(runs, version)
+    prev = {"classes": {n: "canary" if n.startswith("ws_") else "hot" for n, _, _ in ROWS}}
+    prev["classes"].update(classes or {})
+    b = pg.make_baseline(runs, version, prev=prev)
     b["checks"].update(extra or {})
     return b
 
@@ -692,7 +696,7 @@ class PerfCompare(unittest.TestCase):
 
     def test_pass_within_tolerance(self):
         # 2 % of 59172 is 1184 cycles; 3354 cycles gets the 50-cycle floor, so +40 is inside it
-        errs, notes, _ = pg.compare(seeded_baseline(), self.runs(scale={"scale_div": 1.01, "fpu_sqrt": 1.0119}))
+        errs, notes, _ = pg.compare(seeded_baseline(), self.runs(scale={"scale_div": 1.01, "buttons": 1.0119}))
         self.assertEqual((errs, notes), ([], []))
 
     def test_regression_fails(self):
@@ -702,9 +706,9 @@ class PerfCompare(unittest.TestCase):
         self.assertTrue(any("SLOWER" in l and "adc_calc" in l for l in info))
 
     def test_small_check_regression_uses_the_cycle_floor(self):
-        errs, _, _ = pg.compare(seeded_baseline(), self.runs(scale={"fpu_sqrt": 1.05}))   # +167 > 67, tol is 67
+        errs, _, _ = pg.compare(seeded_baseline(), self.runs(scale={"buttons": 1.05}))   # +167 > 67, tol is 67
         self.assertEqual(len(errs), 1)
-        self.assertIn("fpu_sqrt", errs[0])
+        self.assertIn("buttons", errs[0])
 
     def test_improvement_is_a_notice_not_a_failure(self):
         errs, notes, _ = pg.compare(seeded_baseline(), self.runs(scale={"blend565": 0.8}))
@@ -756,6 +760,134 @@ class PerfCompare(unittest.TestCase):
         self.assertTrue(any("blend565: not in the baseline" in n for n in notes))
 
 
+class PerfClasses(unittest.TestCase):
+    """Judging by class (tools/perf_baseline.json `classes`, docs/dev/MATH_SELFTEST.md)."""
+    def runs(self, **kw):
+        return [pg.parse_selftest(selftest_text(**kw)) for _ in range(3)]
+
+    def test_deadline_has_the_tight_tolerance(self):
+        # 1.5 % of 41540: inside the hot 2 %, past the deadline 1 % (416 cycles)
+        errs, _, _ = pg.compare(seeded_baseline(), self.runs(scale={"adc_calc": 1.015}))
+        self.assertEqual(errs, [])
+        errs, _, info = pg.compare(seeded_baseline(classes={"adc_calc": "deadline"}), self.runs(scale={"adc_calc": 1.015}))
+        self.assertEqual(len(errs), 1)
+        self.assertIn("adc_calc: slower than the baseline", errs[0])
+        self.assertIn("deadline", errs[0])
+        self.assertTrue(any("adc_calc" in l and "tol 416, deadline" in l for l in info))
+        self.assertEqual(pg.tolerance({"cyc": 1000}, "deadline"), 25)
+
+    def test_deadline_must_be_fully_zero_wait_even_when_the_baseline_was_not(self):
+        rows = [(n, c, "1/2" if n == "power_calc" else z) for n, c, z in ROWS]
+        base = pg.make_baseline(self.runs(rows=rows), "v", prev={"classes": {"power_calc": "deadline"}})
+        errs, _, _ = pg.compare(base, self.runs(rows=rows))
+        self.assertEqual(len(errs), 1)
+        self.assertIn("power_calc: deadline check at zw 1/2", errs[0])
+        base["classes"]["power_calc"] = "hot"                       # hot: the same count as the baseline is fine
+        self.assertEqual(pg.compare(base, self.runs(rows=rows))[0], [])
+
+    def test_cold_never_fails_on_cycles_or_zw(self):
+        rows = [(n, c, "0/1" if n == "scale_div" else z) for n, c, z in ROWS]
+        base = seeded_baseline(classes={"scale_div": "cold"})
+        errs, notes, info = pg.compare(base, self.runs(rows=rows, scale={"scale_div": 1.5}))
+        self.assertEqual((errs, notes), ([], []))
+        self.assertTrue(any("scale_div" in l and "cold: info" in l and "zw 0/1" in l for l in info))
+
+    def test_cold_gross_change_is_a_notice(self):
+        base = seeded_baseline(classes={"scale_div": "cold"})
+        for s in (2.5, 0.4):
+            errs, notes, info = pg.compare(base, self.runs(scale={"scale_div": s}))
+            self.assertEqual(errs, [])
+            self.assertEqual(len(notes), 1)
+            self.assertIn("scale_div: cold check moved past 2x", notes[0])
+            self.assertTrue(any("scale_div" in l and "MOVED" in l for l in info))
+
+    def test_cold_still_fails_on_a_fail_line_or_a_missing_row(self):
+        base = seeded_baseline(classes={"one_euro": "cold"})
+        errs, _, _ = pg.compare(base, self.runs(fail=("one_euro",)))
+        self.assertTrue(any("one_euro: FAIL" in e for e in errs))
+        errs, _, _ = pg.compare(base, self.runs(rows=[r for r in ROWS if r[0] != "one_euro"]))
+        self.assertTrue(any("one_euro: missing" in e for e in errs))
+
+    def test_no_class_is_judged_hot_with_a_notice(self):
+        base = seeded_baseline()
+        del base["classes"]["adc_calc"]
+        errs, notes, _ = pg.compare(base, self.runs(scale={"adc_calc": 1.10}))
+        self.assertTrue(any("adc_calc: slower" in e for e in errs))
+        self.assertTrue(any("adc_calc: no class in the baseline, judged as hot" in n for n in notes))
+        base["classes"]["blend565"] = "lukewarm"                   # an unknown class: the same
+        notes = pg.compare(base, self.runs())[1]
+        self.assertTrue(any("blend565: no class" in n for n in notes))
+
+    def test_io_cycles_are_info_but_zw_must_hold(self):
+        base = seeded_baseline(classes={"power_calc": "io"})
+        errs, notes, info = pg.compare(base, self.runs(scale={"power_calc": 1.5}))
+        self.assertEqual((errs, notes), ([], []))
+        self.assertTrue(any("power_calc" in l and "io: info" in l for l in info))
+        rows = [(n, c, "1/2" if n == "power_calc" else z) for n, c, z in ROWS]
+        errs, _, _ = pg.compare(base, self.runs(rows=rows))
+        self.assertEqual(len(errs), 1)
+        self.assertIn("power_calc: zw 2/2 -> 1/2", errs[0])
+
+    def test_deadline_gaps_lower_the_bar_by_their_count(self):
+        rows = [(n, c, "1/2" if n == "power_calc" else z) for n, c, z in ROWS]
+        base = pg.make_baseline(self.runs(rows=rows), "v", prev={"classes": {"power_calc": "deadline"},
+                                                                 "zw_gaps": {"power_calc": ["pd::parse_vdm"]}})
+        self.assertEqual(pg.compare(base, self.runs(rows=rows))[0], [])
+        rows = [(n, c, "0/2" if n == "power_calc" else z) for n, c, z in ROWS]
+        errs = pg.compare(base, self.runs(rows=rows))[0]
+        self.assertTrue(any("deadline check at zw 0/2" in e and "1 accepted gap(s) (pd::parse_vdm)" in e for e in errs))
+
+    def test_refresh_keeps_the_classes_and_gaps(self):
+        b = seeded_baseline(classes={"adc_calc": "deadline", "gone": "cold"})
+        b["zw_gaps"] = {"adc_calc": ["x"]}
+        again = pg.make_baseline(self.runs(), "v2", prev=b)
+        self.assertEqual((again["classes"], again["zw_gaps"]), (b["classes"], b["zw_gaps"]))
+        self.assertEqual((pg.make_baseline(self.runs(), "v")["classes"], pg.make_baseline(self.runs(), "v")["zw_gaps"]), ({}, {}))
+
+
+class SelftestEntries(unittest.TestCase):
+    """The selftest calls only what ships out of line, at the shipping size (g.selftest_entries / selftest_entry_faults)."""
+    CHECK = "_ZN2k28selftest12_GLOBAL__N_118check_pd_codecERNS1_3OutE"
+    READELF = "\n".join([
+        "Symbol table '.symtab' contains 6 entries:",
+        "   Num:    Value  Size Type    Bind   Vis      Ndx Name",
+        f"     1: 08001001   120 FUNC    LOCAL  DEFAULT    2 {CHECK}",
+        "     2: 08002001    40 FUNC    LOCAL  DEFAULT    2 _ZN2k28selftest12_GLOBAL__N_18run_textEv",
+        "     3: 08003001    64 FUNC    LOCAL  DEFAULT    2 _ZN2k22pd10decode_pdoEm",
+        "     4: 08004001    90 FUNC    LOCAL  DEFAULT    2 _ZN2k22pd9parse_vdmEv",
+        "     5: 08005000    16 OBJECT  LOCAL  DEFAULT    2 kColors.2",
+        "     6: 08006001    30 FUNC    LOCAL  DEFAULT    2 _ZN2k22pd8inlined_Ev",
+    ])
+    DISASM = "\n".join([
+        f"08001000 <{CHECK}>:",
+        " 8001000:\tf000 f800 \tbl\t8002000 <_ZN2k28selftest12_GLOBAL__N_18run_textEv>",
+        " 8001004:\t4b01      \tldr\tr3, [pc, #4]",
+        " 8001010:\t08003001 \t.word\t0x08003001",
+        " 8001014:\t08005000 \t.word\t0x08005000",
+        "",
+        "08002000 <_ZN2k28selftest12_GLOBAL__N_18run_textEv>:",
+        " 8002000:\tf000 f800 \tbl\t8004000 <_ZN2k22pd9parse_vdmEv>",
+        " 8002004:\tf000 f800 \tb.w\t8006000 <_ZN2k22pd8inlined_Ev>",
+    ])
+
+    def test_calls_words_and_helpers_are_followed_data_is_not(self):
+        at, size = g.elf_funcs(self.READELF)
+        self.assertNotIn(0x08005000, at)                            # an OBJECT is no entry point
+        self.assertEqual(size["_ZN2k22pd10decode_pdoEm"], 64)
+        e = g.selftest_entries(self.DISASM, at)
+        self.assertEqual(e, {"pd_codec": ["_ZN2k22pd10decode_pdoEm", "_ZN2k22pd8inlined_Ev", "_ZN2k22pd9parse_vdmEv"]})
+
+    def test_faults_are_missing_or_resized_functions(self):
+        at, size = g.elf_funcs(self.READELF)
+        e = g.selftest_entries(self.DISASM, at)
+        ship = {"_ZN2k22pd10decode_pdoEm": 64, "_ZN2k22pd9parse_vdmEv": 80}
+        f = g.selftest_entry_faults(e, size, ship)
+        self.assertEqual(f, {"pd_codec": [("_ZN2k22pd8inlined_Ev", "not out of line in the shipping image"),
+                                          ("_ZN2k22pd9parse_vdmEv", "80 B in the shipping image, 90 B here")]})
+        ship.update({"_ZN2k22pd8inlined_Ev": 30, "_ZN2k22pd9parse_vdmEv": 90})
+        self.assertEqual(g.selftest_entry_faults(e, size, ship), {})
+
+
 class PerfSlowMarks(unittest.TestCase):
     def test_marks_follow_the_notes_of_the_same_image(self):
         with tempfile.TemporaryDirectory() as d:
@@ -790,6 +922,28 @@ class PerfBaselineFile(unittest.TestCase):
             self.assertTrue(b["checks"] and b["version"])
             for name, e in b["checks"].items():
                 self.assertGreater(e["cyc"], 0, name)
+
+    def test_every_check_has_a_class_that_matches_its_body_section(self):
+        # The class (tools/perf_baseline.json) and the body's section (src/core/math_selftest.cpp) are set together: a
+        # deadline or hot check ranks for the zero-wait slack (K2_ST_BODY), a cold or io one never does (K2_ST_COLD), a
+        # canary keeps its own probe section. Accepted zw gaps belong to deadline checks only.
+        src = (Path(pg.ROOT) / "src/core/math_selftest.cpp").read_text()
+        classes = pg.load_baseline()["classes"]
+        cases = dict(re.findall(r'\{"(\w+)", (check_\w+),', src))
+        self.assertTrue(cases)
+        for name, fn in cases.items():
+            self.assertIn(classes.get(name), pg.CLASSES, name)
+            m = re.search(r"(K2_ST_BODY|K2_ST_COLD)\(\"[^\"]*\"\) bool " + fn + r"\(", src)
+            want = {"deadline": "K2_ST_BODY", "hot": "K2_ST_BODY", "cold": "K2_ST_COLD", "io": "K2_ST_COLD"}.get(classes[name])
+            self.assertEqual(m.group(1) if m else None, want, name)
+        self.assertEqual(set(classes) - set(cases), set())         # no class for a check that no longer exists
+        for name, gaps in pg.load_baseline().get("zw_gaps", {}).items():
+            self.assertEqual(classes.get(name), "deadline", name)
+            body = re.search(r"bool " + cases[name] + r"\(Out& o\) \{\n(.*?)\n\}\n", src, re.S).group(1)
+            for gap in gaps:                                        # a gap the check stopped naming would lower the bar
+                self.assertIn(f"touch(o, &{gap});", body, f"{name}: {gap}")
+        ranks = re.findall(r'K2_ST_BODY\("(\d+)_\w+"\) bool check_', src)
+        self.assertEqual(len(ranks), len(set(ranks)))               # one rank per check body (its helpers may share it)
 
     def test_image_version_from_the_fwid_record(self):
         with tempfile.TemporaryDirectory() as d:
@@ -840,8 +994,8 @@ class PerfStep(unittest.TestCase):
     def test_fail_line_raises(self):
         self.seed(seeded_baseline())
         with self.assertRaises(pg.PerfError) as cm:
-            self.check("1.0.1-105-aaaa1111", lambda: selftest_text(fail=("fpu_sqrt",)))
-        self.assertIn("fpu_sqrt: FAIL", str(cm.exception))
+            self.check("1.0.1-105-aaaa1111", lambda: selftest_text(fail=("buttons",)))
+        self.assertIn("buttons: FAIL", str(cm.exception))
 
     def test_skip_on_version_mismatch(self):
         self.seed(seeded_baseline())

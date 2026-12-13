@@ -517,6 +517,7 @@ public:
     bool take_resume() { const bool r = resume_; resume_ = false; return r; }
 
 private:
+    friend struct SinkSelftest;   // the math selftest names send_request and queue (src/core/math_selftest.cpp)
     // `may_defer`: a sink-initiated Request waits while a Xiaomi chain runs (tick sends it when the chain ends). Answers to the
     // source (re-announced caps) and the safety abort pass false and always go out.
     void send_request(std::uint32_t now, bool may_defer = false);
