@@ -227,9 +227,12 @@ def emit_ld(link_text, sections, kept, h, end, pad_to):
     return text
 
 
-def write_list(sections, h, funcs, pins, out, head):
+PROFILER = re.compile(r"^_ZN2k26pcprof")    # the sampler itself: absent from every other build
+
+
+def write_list(sections, h, funcs, pins, out, head, extra_pins=()):
     """tools/zw_hot.txt: the pin sections (P), then every sampled code section by heat per byte (H), one function name
-    each (the one at the section's start, suffixes dropped)."""
+    each (the one at the section's start, suffixes dropped). extra_pins: pin names the profile build lacks, kept as P."""
     at = {}
     for a, size, nm in funcs:
         at.setdefault(a & ~1, base(nm))     # Thumb functions carry bit 0
@@ -242,10 +245,11 @@ def write_list(sections, h, funcs, pins, out, head):
     for i in order:
         s = sections[i]
         nm = at.get(s[1])
-        if nm is None or (nm, i in pins) in done:
+        if nm is None or (nm, i in pins) in done or PROFILER.match(nm):
             continue
         done.add((nm, i in pins))
         lines.append("%s %.1f %d %s" % ("P" if i in pins else "H", h.get(i, 0.0), s[2], nm))
+    lines += ["P 0.0 0 %s" % n for n in sorted(extra_pins)]
     pathlib.Path(out).write_text("\n".join(lines) + "\n")
     return len(lines) - 3
 
@@ -295,12 +299,16 @@ def main(argv=None):
         if a.force:
             forced = re.compile(a.force)
             pins |= {i for i, s in enumerate(sections) if forced.search(s[0])}
+        extra = set()
         if a.keep_pins:
-            keep = {n for k, _, _, n in read_list(pathlib.Path(a.keep_pins).read_text()) if k == "P"}
+            keep = {base(n) for k, _, _, n in read_list(pathlib.Path(a.keep_pins).read_text()) if k == "P"}
             of = section_index(sections)
             pins |= {i for addr, _, nm in funcs if base(nm) in keep for i in [of(addr)] if i is not None}
+            extra = keep - {base(nm) for addr, _, nm in funcs if of(addr) is not None}
+            for n in sorted(extra):
+                print("warning: pin %s is not in the profile build: kept as a pin" % n, file=sys.stderr)
         head = "from %s (%d samples, --b1 %.2f)" % (pathlib.Path(a.log).parent.parent.name or a.log, len(every), a.b1)
-        n_lines = write_list(sections, h, funcs, pins, a.out, head)
+        n_lines = write_list(sections, h, funcs, pins, a.out, head, extra)
         print("wrote %s: %d entries (%d pin sections)" % (a.out, n_lines, len(pins)))
         return 0
 

@@ -91,7 +91,7 @@ The `zw` values above are what the placement is expected to give, not measuremen
 ## Known gaps
 
 - Not covered: the Sink state machine (it needs a live FUSB302 or a full fake wire; the `Fake`-env tests cover it on the host) and `pdtrace::Captures` (flash-backed).
-- Pinned into the hot block (K2_HOT, or a section-name pattern in `link.ld` for header-inline code): `fmt::format` and its helpers, the codec in `pd.cpp` / `pd_vdm.cpp`, `plan_request` / `rdo_*` / `make_skedb` in `pd_sink.cpp`, and all of `k2::math` (`.text._ZN2k24math*`, including `div_u64_u32_slow`). `zw` is expected to read 1 for every check; a `zw=0` after a later change means a production function has slipped out of the block. `ws_slow` reads 0 on purpose. `systick::delay_*` stays unpinned: its timing is calibrated against flash speed.
+- Placement (since 2026-12-13): `tools/zw_hot.txt` decides what runs zero-wait (pins, then the code a `K2_PCPROF=2` profile sampled, hottest first; docs/agents/HANDOFF.md). A check whose code the profile did not sample may read `zw=0`; that is the list, not a slip. Pin it in the list (`P` line) if it has a deadline. `ws_slow` reads 0 on purpose. `systick::delay_*` is never placed: its timing is calibrated against flash speed.
 - Goldens come from the host. A mismatch on the device is a finding about host versus target, not a flaw of the check.
 
 ## A/B Comparison Workflow
