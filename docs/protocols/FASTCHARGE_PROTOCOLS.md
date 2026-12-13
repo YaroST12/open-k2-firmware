@@ -2,6 +2,8 @@
      Copyright (C) 2026 Yaraslau Furman -->
 # Fast-charge protocols: what the firmware does and what was measured
 
+Updated 2026-12-13: prose pass.
+
 Facts about the D+/D- and UFCS fast-charge protocols as this firmware uses them, plus wire captures taken from
 the author's own chargers. The code is the reference for frame and timing constants (`include/k2/fastcharge/`);
 this file records the decisions behind them and the evidence. Provenance tags: "measured" (own capture or
@@ -27,12 +29,13 @@ to finish before deciding again:
   records one `qc3-batch` mark per batch (VBUS and signed pulse count).
 
 QC2.0 is 5/9/12 V and QC3.0 is 3.6-12 V. The Class A algorithms therefore have no 20 V rows (they fail on every
-charger and are noise). QC3 ramps 5 -> 9 -> 12 -> 9 -> 5 V. Class B (20 V) sources are covered by two separate
-algorithms, "QC2 Class B" (one 20 V row) and "QC3 Class B" (ramp 5 -> 12 -> 20 -> 12 -> 5 V). They are part of
-the default selection (`kDefaultAlgorithms`); on a Class A charger they read as a neutral skip (`ClassAOnly`), and a
-Class B row that finds the output stuck at 12 V ends early as the same skip (QC2: 3 s after the request with VBUS
-inside 11.4-12.6 V the whole time; QC3: two settle batches that moved less than two pulses' worth while at 11.4 V or
-more) instead of waiting out the 15 s / 12 s timers.
+charger and are noise). QC3 ramps 5 -> 9 -> 12 -> 9 -> 5 V.
+Two separate algorithms cover Class B (20 V) sources: "QC2 Class B" (one 20 V row) and "QC3 Class B" (ramp
+5 -> 12 -> 20 -> 12 -> 5 V). They are part of the default selection (`kDefaultAlgorithms`). On a Class A charger they
+read as a neutral skip (`ClassAOnly`).
+A Class B row that finds the output stuck at 12 V ends early as the same skip, instead of waiting out the 15 s / 12 s
+timers. QC2: 3 s after the request, with VBUS inside 11.4-12.6 V the whole time. QC3: two settle batches that moved
+less than two pulses' worth while at 11.4 V or more.
 
 | Protocol | Class A | Class B | Step |
 |---|---|---|---|
@@ -47,16 +50,18 @@ algorithms enabled. It is the reference for what a real Class B source looks lik
 ## 2. SCP capability readout (2026-11-08)
 
 The detect script reads the adapter's limit registers (0x90..0x97) in the unit's first SCP session.
-`accp::scp_caps_decode` turns them into `accp::ScpCaps {min_mv, max_mv, min_ma, max_ma, valid}`; the decode is
-fixed by the register dumps of a 20 V 6 A adapter, a 12 V adapter and an adapter that reads its limits but not
-its type bits (Anker A2343, register 0x7E is not a gate there), all in `tests/test_accp.cpp`. `valid` needs a
-plausible window (top level 3.3 V to 40 V, minimum not above maximum, at least 500 mA). The engine keeps the
-result in `fc::Caps` (reset at the start of an SCP session, kept after it) and refuses any target above the
-reported top level or current (`fc::Fail::OverLimit`): the K2 never asks an SCP adapter for more than it said it
-can give, whatever the planner asked. `fctrig::caps()` hands the result to the charger test, which plans the SCP
-rows from it (CHARGER_TEST_FLOW.md, "SCP and UFCS rows follow what the charger reported") and shows it as "SCP cap
-20V 6A" in Results, on the card and in the card JSON. The extended-current register is not read on purpose: a NACK
-there would abort the detect script on adapters without it. Not yet seen on a second adapter family.
+`accp::scp_caps_decode` turns them into `accp::ScpCaps {min_mv, max_mv, min_ma, max_ma, valid}`.
+The register dumps in `tests/test_accp.cpp` fix the decode: a 20 V 6 A adapter, a 12 V adapter and an adapter that
+reads its limits but not its type bits (Anker A2343, register 0x7E is not a gate there). `valid` needs a plausible
+window (top level 3.3 V to 40 V, minimum not above maximum, at least 500 mA).
+The engine keeps the result in `fc::Caps` (reset at the start of an SCP session, kept after it). It refuses any target
+above the reported top level or current (`fc::Fail::OverLimit`): the K2 never asks an SCP adapter for more than it
+said it can give, whatever the planner asked.
+`fctrig::caps()` hands the result to the charger test, which plans the SCP rows from it (CHARGER_TEST_FLOW.md, "SCP
+and UFCS rows follow what the charger reported") and shows it as "SCP cap 20V 6A" in Results, on the card and in the
+card JSON.
+The extended-current register is not read on purpose: a NACK there would abort the detect script on adapters without
+it. Not yet seen on a second adapter family.
 
 A running SCP session needs ACCP traffic at least every 500 ms or the adapter drops back to 5 V; the engine polls
 voltage and current every 100 ms.
@@ -274,21 +279,24 @@ current. Remote only, no UI entry:
   (fastcharge::poll's `lines_free`), and resumes by itself after the run when its normal conditions hold. A Black Box arm
   or stream still refuses the start, and a Black Box arm / stream during the run is refused (`SniffRefusal::Svooc`).
 - Legacy A port waiver (`--usb-a`, start flags bit 2, `svooc::StartFacts::usb_a`): for a charger's USB-A port wired
-  through an A-to-C cable into the K2's bottom (female) port, nothing on the other port. The K2 then sees a far sink (the
-  adapter side looks like a load) and would refuse. The operator's flag waives ONLY that far-sink refusal, at the start and
-  as the in-run abort "sink appeared", and only while no PD is active anywhere (link `pd_active` false and no contract,
-  `Contract::None`); with PD active the start is refused as "USB-A waiver but PD is active". Since 2026-11-15 the
-  inline latch no longer needs a waiver (user decision): `pd::Link` latches only on certain evidence (`Load`: current
-  over 50 mA, `Request`: a sink's Request or sink-only PD message; `pd::InlineCause`, `include/k2/pd/inline_cause.hpp`),
-  and `FarRd` / `Vbus` / `Rise` (a Rd on CC, VBUS above 5.5 V, a rise the K2 did not cause) are retired: nothing sets
-  them, the values stay for the wire and old records. So an A-to-C cable's Rp, or the A port simply being on, never
-  latches and never refuses a start or aborts a run; a latch with `Load` / `Request` still does ("inline mode (cause:
-  load)" ...). The charger test's SuperVOOC ceiling stage has no waiver of its own: its `usb-a` mode runs as `on`.
-  Every other guard stays:
-  |I| <= 50 mA, VBUS 4.5-5.5 V at the start, the 12 V ceiling, off-script, host loss, the cap, the exit watch, and the
-  PD-appears aborts. The passive VOOC monitor holding D+/D- in Sniff is not a line conflict (`svooc::lines_off_idle`);
-  the trigger takes the lines over from it. The report (`usb_a_waiver`, summary flags bit 4, the summary's cause byte,
-  state byte 53 `inline_cause`) and the `[SVOOC] start` log line say "far-sink / inline check waived (USB-A)".
+  through an A-to-C cable into the K2's bottom (female) port, nothing on the other port.
+  - The K2 then sees a far sink (the adapter side looks like a load) and would refuse. The operator's flag waives ONLY
+    that far-sink refusal, at the start and as the in-run abort "sink appeared". It applies only while no PD is active
+    anywhere (link `pd_active` false and no contract, `Contract::None`). With PD active the start is refused as
+    "USB-A waiver but PD is active".
+  - Since 2026-11-15 the inline latch needs no waiver (user decision). `pd::Link` latches only on certain evidence
+    (`Load`: current over 50 mA, `Request`: a sink's Request or sink-only PD message; `pd::InlineCause`,
+    `include/k2/pd/inline_cause.hpp`). `FarRd` / `Vbus` / `Rise` (a Rd on CC, VBUS above 5.5 V, a rise the K2 did not
+    cause) are retired: nothing sets them, and the values stay for the wire and old records.
+  - So an A-to-C cable's Rp, or the A port simply being on, never latches and never refuses a start or aborts a run.
+    A latch with `Load` / `Request` still does ("inline mode (cause: load)" ...). The charger test's SuperVOOC ceiling
+    stage has no waiver of its own: its `usb-a` mode runs as `on`.
+  - Every other guard stays: |I| <= 50 mA, VBUS 4.5-5.5 V at the start, the 12 V ceiling, off-script, host loss, the
+    cap, the exit watch, and the PD-appears aborts.
+  - The passive VOOC monitor holding D+/D- in Sniff is not a line conflict (`svooc::lines_off_idle`). The trigger takes
+    the lines over from it.
+  - The report (`usb_a_waiver`, summary flags bit 4, the summary's cause byte, state byte 53 `inline_cause`) and the
+    `[SVOOC] start` log line say "far-sink / inline check waived (USB-A)".
 - Full pair list (`fc svooc-log`, FC op 5 sub-op 3 `[5, 3, from_lo, from_hi]`): the wire keeps up to 512 command>reply
   pairs of the latest wake (6 B each in RAM, plus 2 B of VBUS), each with the command's start in ms since that wake
   (u16, saturating) and the monitor's VBUS when the pair closed (0 = none); 7 rows (49 B) per reply page, so a whole
@@ -314,24 +322,32 @@ current. Remote only, no UI entry:
     the charger then sends a fresh 0x86 instead of the next 0x82); that 0x86 is answered with N (default 0x005, range as
     above); every later 0x86 too. The outcome is `armed` (not reached), `sent`, `got 86` (the charger's next command
     was 0x86) or `no 86`, with the time of the 0x07F in ms since the wake.
-  - Profiles (`Params::profile`: Fixed, Phone, Probe; the charger test's ceiling stage runs Probe). Phone and Probe answer
-    with a OnePlus 15's own post-accept words (`0x84` 0x020 x4 then 0x030, `0x82` a slowly moving word) and re-ask `0x86`
-    on an escape (0x07F answering a 0x82 poll, the first one on the 12th poll after the ramp-end ask, 0.52 s). The `0x86`
-    word is the current limit asked for, 100 mA per count (0x00F 1.5 A, 0x028 4.0 A, 0x03F 6.3 A, 0x06D 10.9 A). Phone's
-    later escapes come every 34 polls (1.5 s: 0x06D, 0x00F, then the second ask). Probe asks upward, 0x00F, 0x028, 0x03F,
-    0x06D, and escapes every 6 polls (`kProbeEscGapPolls`, 0.26 s) after the first, because a no-load session ends about 3.3 s
-    after the wake (hardware 2026-11-15, OnePlus 120 W; at 34 polls only 0x00F and 0x028 were asked before the stop and
-    the result read "4.0A claimed"; with a 12-poll gap 0x06D came at about 3.25 s, with no room for its 4 kept polls; the Phone profile's 0x06D at the ramp end kept the adapter polling at 11.02 V, which
-    is the 120 W claim, 11 V x 10.9 A). With 6 polls the four asks go out at 0, 0.52, 0.78 and 1.04 s after the ramp end (0x06D about 2.6 s after the wake).
+  - Profiles (`Params::profile`: Fixed, Phone, Probe; the charger test's ceiling stage runs Probe).
+    - Phone and Probe answer with a OnePlus 15's own post-accept words (`0x84` 0x020 x4 then 0x030, `0x82` a slowly
+      moving word). They re-ask `0x86` on an escape (0x07F answering a 0x82 poll, the first one on the 12th poll after
+      the ramp-end ask, 0.52 s).
+    - The `0x86` word is the current limit asked for, 100 mA per count (0x00F 1.5 A, 0x028 4.0 A, 0x03F 6.3 A, 0x06D
+      10.9 A).
+    - Phone's later escapes come every 34 polls (1.5 s: 0x06D, 0x00F, then the second ask).
+    - Probe asks upward, 0x00F, 0x028, 0x03F, 0x06D, and escapes every 6 polls (`kProbeEscGapPolls`, 0.26 s) after the
+      first, because a no-load session ends about 3.3 s after the wake. With 6 polls the four asks go out at 0, 0.52,
+      0.78 and 1.04 s after the ramp end (0x06D about 2.6 s after the wake).
+    - Evidence (hardware 2026-11-15, OnePlus 120 W): at 34 polls only 0x00F and 0x028 were asked before the stop and
+      the result read "4.0A claimed". With a 12-poll gap 0x06D came at about 3.25 s, with no room for its 4 kept polls.
+      The Phone profile's 0x06D at the ramp end kept the adapter polling at 11.02 V, which is the 120 W claim,
+      11 V x 10.9 A.
   - Remote protocol (append-only, length-gated): the start request is `[5, 1, flags, cap]` (every parameter at its
-    default) or ten bytes `[5, 1, flags, cap, i86_first, i86_esc, r82, vtarget_lo, vtarget_hi, esc_at_s]`; any other
-    length is BadLength. The summary grew from 36 to 45 bytes (36..44: the effective i86_first, i86_esc, r82, vtarget
-    u16, esc_at_s, the escape state and its time u16), so a decoder takes the base from a 36-byte payload and the rest
-    when 45 arrive (`tools/k2_remote.py` does). Then to 54 bytes (45..53, diagnostics): the edge words the ISR handed
-    the wire since the wake (u16, saturating), when the last one came (u16, ms since the wake), the longest main-loop
-    gap while the lines were held (u16 ms, `Report::poll_gap_max_ms`), and the run's Black Box edge recording: edges
-    kept (u16) and how it ended (`edges::End`). `svooc-status` prints them as one `diag:` line, and the release logs
-    `[SVOOC] diag: edges= last_edge= poll_gap_max= rec= end=`.
+    default) or ten bytes `[5, 1, flags, cap, i86_first, i86_esc, r82, vtarget_lo, vtarget_hi, esc_at_s]`. Any other
+    length is BadLength.
+    - The summary grew from 36 to 45 bytes (36..44: the effective i86_first, i86_esc, r82, vtarget u16, esc_at_s, the
+      escape state and its time u16). A decoder takes the base from a 36-byte payload and the rest when 45 arrive
+      (`tools/k2_remote.py` does).
+    - Then it grew to 54 bytes (45..53, diagnostics): the edge words the ISR handed the wire since the wake (u16,
+      saturating), when the last one came (u16, ms since the wake), the longest main-loop gap while the lines were held
+      (u16 ms, `Report::poll_gap_max_ms`), and the run's Black Box edge recording: edges kept (u16) and how it ended
+      (`edges::End`).
+    - `svooc-status` prints them as one `diag:` line, and the release logs
+      `[SVOOC] diag: edges= last_edge= poll_gap_max= rec= end=`.
 - Hardware findings, OnePlus 120 W USB-A port through an A-to-C cable (`--usb-a`), no load, runs 5-7 (2026-11-12):
   - The 0x86 answer after the handshake governs the ramp. With 0x005 VBUS climbed about 10 mV per 0x82 poll (8.73 V to
     9.09 V in 36 polls); with 0x00A about 158 mV per poll to 11.0 V; with 0x023 about 169 mV per poll to 11.1 V. The
@@ -341,17 +357,20 @@ current. Remote only, no UI entry:
   - `--i86-at 2 --i86 0x00A`: 0x82 > 07F at 2000 ms, the charger sent 0x86 on the next frame (2043 ms), it was answered
     0x00A, and VBUS then climbed to 11.0 V.
   - Every run, whatever the cap (8, 10, 20 s), logged exactly 72 pairs (73 with the escape), about 3.3-3.4 s after the
-    wake, then nothing until the cap: no missed slot, no cut, no partial frame, VBUS held. The bit layer is not the
-    cause (`test_long_run_answers_every_pair` answers 434 pairs, about 19,500 edges, of the same script). What coincides:
-    the run's own Black Box edge recording holds 4096 edges (about 57 per pair over 72 pairs) and is a finished capture
-    when full; a passive capture of a phone's handshake and polls has about 3,350 edges in 72 pairs (46 per pair), and
-    the K2's own D- drive and release may add edges it lacks (not measured). A finished capture is saved
-    to flash at once on a quiet link, and a save blocks the main loop for 95-290 ms, so the wire's tick cannot let D-
-    go after a reply's 2.4 ms hold and D- stays driven with the last bit (0x051 ends in 1) when the adapter starts its
-    next command. Fix: no Black Box save and no ring erase while the trigger runs (`src/core/main_loop.cpp`); the
-    capture is saved after the run. Unproven on hardware: the next run must pass 72 pairs, and its `diag:` line tells
-    which part held (recording ended `full` with a small poll gap = the gate worked; the last edge right after the last
-    pair = the adapter itself went quiet).
+    wake, then nothing until the cap: no missed slot, no cut, no partial frame, VBUS held.
+    - The bit layer is not the cause (`test_long_run_answers_every_pair` answers 434 pairs, about 19,500 edges, of the
+      same script).
+    - What coincides: the run's own Black Box edge recording holds 4096 edges (about 57 per pair over 72 pairs) and is a
+      finished capture when full. A passive capture of a phone's handshake and polls has about 3,350 edges in 72 pairs
+      (46 per pair), and the K2's own D- drive and release may add edges it lacks (not measured).
+    - A finished capture is saved to flash at once on a quiet link, and a save blocks the main loop for 95-290 ms. The
+      wire's tick then cannot let D- go after a reply's 2.4 ms hold, and D- stays driven with the last bit (0x051 ends
+      in 1) when the adapter starts its next command.
+    - Fix: no Black Box save and no ring erase while the trigger runs (`src/core/main_loop.cpp`). The capture is saved
+      after the run.
+    - Unproven on hardware: the next run must pass 72 pairs. Its `diag:` line tells which part held: recording ended
+      `full` with a small poll gap = the gate worked; the last edge right after the last pair = the adapter itself went
+      quiet.
   - A start right after a run ended "charger off-script after 0.0 s, wakes 0" with the previous run's counts: the run's
     first poll came before the wake re-began the wire, so the last run's stopped wire counted. Fixed: the run ignores
     the wire's facts until its first wake, and an accepted start re-begins the wire.
@@ -396,13 +415,16 @@ Three pure parts (host-tested) and one glue file:
   contract changing to anything else aborts as "PD contract changed", and losing it (hard reset, detach) as "PD contract
   lost": the D+/D- session is meaningless then. The report carries the contract at the start and at the end
   (`none` / `own 5 V` / `other`). The exit never touches the contract or the Rd pin; the main session releases them
-  (`pd-reread --pin 0`). Wake / listen as the detection (burst, 1.5 s listen, 3 s
+  (`pd-reread --pin 0`).
+  Wake / listen as the detection (burst, 1.5 s listen, 3 s
   rest, 3 tries: `svooc_run` keeps its own constants, not the detection's), "no adapter answer" after that.
 - Exit, always: stop answering, release D-, both lines to the passive idle; then watch VBUS for 5 s. Back at or under
   5.5 V is reported as such (the log says "VBUS gone" under 4.5 V: the adapter switched its output off), still higher as
-  "STILL ABOVE 5.5 V" with the reading. The exit line logs the run's highest VBUS (`vmax`, the exit watch included); the
+  "STILL ABOVE 5.5 V" with the reading.
+  The exit line logs the run's highest VBUS (`vmax`, the exit watch included); the
   release line's `vmax_held` is the same field read when the lines were let go. While the trigger runs, the Link counts
-  its VBUS as the K2's own (`own_contract`), so the adapter's ramp on a PD-silent link is no "sink behind the K2". Report: highest VBUS, highest |I|,
+  its VBUS as the K2's own (`own_contract`), so the adapter's ramp on a PD-silent link is no "sink behind the K2".
+  Report: highest VBUS, highest |I|,
   commands / replies / missed / cut, the command > reply pairs (the first 40 in the report, all through `svooc-log`), the abort or refusal reason. Log lines
   `[SVOOC] start / wake / release / exit`.
 - Glue (`src/fastcharge/svooc_trig.cpp`). The dpsniff ISR (EXTI7 D+ / EXTI2 D-) calls the wire through a hook; the
@@ -516,12 +538,12 @@ current when that is higher, never above its maximum), within the monitor ceilin
 reach above the ceiling (the 30 V band of a 100 W source) are asked up to the ceiling only. Before the first row
 ran, and for a source that sent no usable modes, the fixed levels 5 / 9 / 11 V and back to 5 V apply.
 
-**Open points.** Not yet seen on a source: a Refuse, an NCK, the source's own Ping, Get_Sink_Info and Get_Device_Info. Engine rule (TOPADRE 65 W, 2026-11-08,
-Soft_Reset between our Accept and its Power_Ready): a Soft_Reset from the source in any live phase (Request, Power
-wait, Keep) is ACKed, numbering restarts at 0 and the opening runs again (opener, Get_Output_Capabilities, the
-Request for the current target); a second Soft_Reset before the next Power_Ready ends the attempt (`SourceLost`
-once the Request was accepted, else `NoResponse`), never the 600 ms Power_Ready timer. The cable information
-(Cable_Information, Detect_Cable_Info) is not read, so the current stays at 2 A.
+**Open points.** Not yet seen on a source: a Refuse, an NCK, the source's own Ping, Get_Sink_Info and Get_Device_Info.
+Engine rule (TOPADRE 65 W, 2026-11-08, Soft_Reset between our Accept and its Power_Ready): a Soft_Reset from the
+source in any live phase (Request, Power wait, Keep) is ACKed, numbering restarts at 0 and the opening runs again
+(opener, Get_Output_Capabilities, the Request for the current target). A second Soft_Reset before the next Power_Ready
+ends the attempt (`SourceLost` once the Request was accepted, else `NoResponse`), never the 600 ms Power_Ready timer.
+The cable information (Cable_Information, Detect_Cable_Info) is not read, so the current stays at 2 A.
 
 ### Bring-up diagnostics (inferred; firmware logging, no behaviour change)
 
