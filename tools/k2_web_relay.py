@@ -285,9 +285,12 @@ def main(argv=None):
     port_ref[0] = srv.server_address[1]
     pump = threading.Thread(target=relay.pump, daemon=True)
     pump.start()
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-    print(f"relay: {device} K2 at http://127.0.0.1:{port_ref[0]}/?relay", flush=True)
-    try:
+    def on_term(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)   # one stop: a second SIGTERM must not break the cleanup below
+        raise KeyboardInterrupt
+    try:   # the handler and the ready line inside the try: a SIGTERM right after the line still ends in the cleanup, exit 0
+        signal.signal(signal.SIGTERM, on_term)
+        print(f"relay: {device} K2 at http://127.0.0.1:{port_ref[0]}/?relay", flush=True)
         srv.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
         pass
