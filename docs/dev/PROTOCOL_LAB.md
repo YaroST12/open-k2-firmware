@@ -1,5 +1,7 @@
 # Protocol lab
 
+Updated 2026-12-13: prose pass.
+
 One command family on the CDC debug shell (`/dev/ttyACM0`, USB shell enabled in Tools -> USB link) to
 drive every charging protocol by hand or from a script. Needs a `make docker-build K2_LAB=1` build: the shipping image has no
 CDC command parser (its port carries the log and the debug stream; `tools/k2sh.py` runs the shell words over HID). Grammar: `include/k2/core/lab.hpp`, `src/core/lab.cpp`
@@ -12,17 +14,18 @@ Status: built and host-tested, NOT yet verified on hardware.
 
 - Anything that can raise VBUS needs a trailing `confirm` or `--confirm`. Without it the shell answers
   `err: this can raise VBUS: ...` and does nothing. The HID remote follows the same rule: `k2_remote action fc-scan`
-  (the QC scan) is answered `need-confirm` unless `--confirm` rides along; the other actions never raise VBUS. `k2_remote pd attach [mv [ma]]` follows it too: no target means 5 V, a target above
-  5 V needs `--confirm` (the `pd request` flag), and inline or during a charger test it is refused with no Rd and nothing sent.
+  (the QC scan) is answered `need-confirm` unless `--confirm` rides along, and the other actions never raise VBUS.
+  `k2_remote pd attach [mv [ma]]` follows it too: no target means 5 V, and a target above 5 V needs `--confirm` (the
+  `pd request` flag). Inline or during a charger test, it is refused with no Rd and nothing sent.
 - Refused while a charger-test run, the sniff or a scan is active. Line-driving commands also refuse with
   a sink attached or without a power monitor.
 - Lab commands (not `fc trigger`) abort at 12 V VBUS and drop the lines; the INA ceiling applies as for `dp`/`dm`.
 - A session drop (port closed, USB lost) sends `fc reset` and releases D+/D- to HiZ.
-- The shell (and so `tools/proto_lab.py`) never arms the HID dead-man lease: only a HID/HTTP command accepted by the
-  dispatcher does (`pd request` / `pd attach` / `fc trigger` above 5 V, `fc scan`; see docs/architecture/REMOTE.md, LEASE 0x4C).
-  A lab session that also holds a voltage armed through `k2_remote.py` must keep talking over HID (`--hold`) or the K2
-  stops after the lease (30 s by default); closing the shell port releases only what the shell started and neither
-  stops the lease nor a charger test.
+- The shell (and so `tools/proto_lab.py`) never arms the HID dead-man lease. Only a HID/HTTP command accepted by the
+  dispatcher arms it (`pd request` / `pd attach` / `fc trigger` above 5 V, `fc scan`; see docs/architecture/REMOTE.md, LEASE 0x4C).
+  A lab session that also holds a voltage armed through `k2_remote.py` must keep talking over HID (`--hold`), or the K2
+  stops after the lease (30 s by default). Closing the shell port releases only what the shell started, and it stops
+  neither the lease nor a charger test.
 - Commands run in the main loop: long ones (dump, `--watch`, `--hold-ms`) block the UI meanwhile.
 - Numbers are decimal or `0x` hex. Voltages are mV (max 36000), currents mA.
 
@@ -109,6 +112,6 @@ never adds load. See [`PD_SPEC_CHECK.md`](../features/PD_SPEC_CHECK.md), appendi
 
 `proto_lab.py list`; `proto_lab.py script <name> [--mv --ma]`; `proto_lab.py run "<cmd>" ...`.
 Scripts: accp-dump, scp-sweep, fcp-steps, qc3-steps, qc2, afc, vooc, ufcs, vivo, pd. Add one to the
-`SCRIPTS` dict. Lab commands go out with `--json`; the shell's own words (`fc reset`, `stop`, `pd reset`, `cc open`, `dp`/`dm` ...)
-go plain (`fc reset` takes `--json` too since 2026-11-30, older firmware refuses it). Each run writes `build/lab/<name>-<time>.log` (TX/RX lines and a VBUS/IBUS sample after
+`SCRIPTS` dict. Lab commands go out with `--json`. The shell's own words (`fc reset`, `stop`, `pd reset`, `cc open`, `dp`/`dm` ...)
+go plain (`fc reset` takes `--json` too since 2026-11-30; older firmware refuses it). Each run writes `build/lab/<name>-<time>.log` (TX/RX lines and a VBUS/IBUS sample after
 each command) and ends with `fc reset`, `dp hiz`, `dm hiz`.
