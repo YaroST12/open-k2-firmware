@@ -26,6 +26,10 @@ constexpr std::uint32_t reload_for(std::uint32_t div) { return kReload / div; }
 constexpr std::uint32_t ticks_of(Sample s, std::uint32_t div = 1) {
     return (s.ms + (s.pending ? 1u : 0u)) * kReload + (reload_for(div) - 1 - s.val) * div;
 }
+// Exact elapsed / 240 for elapsed in [0, kReload): q = elapsed >> 4 <= 14999, 15 * 4369 = 65535.
+constexpr std::uint32_t div240_fast(std::uint32_t elapsed) {
+    return (((elapsed >> 4) + 1u) * 4369u) >> 16;
+}
 constexpr std::uint32_t micros_of(Sample s, std::uint32_t div = 1) {
     return (s.ms + (s.pending ? 1u : 0u)) * 1000u + (reload_for(div) - 1 - s.val) * div / (kSysclkHz / 1'000'000);
 }

@@ -86,6 +86,12 @@ static void test_deadline_reached() {
     CHECK_EQ(reached(0xFFFF'FFF0u, 5), 0);          // the deadline wrapped, the counter not yet
 }
 
+static void test_div240_fast() {
+    for (std::uint32_t x = 0; x < kReload; ++x) {
+        CHECK_EQ(div240_fast(x), x / 240u);
+    }
+}
+
 int main() {
     test_delay_cycles();
     test_deadline_reached();
@@ -93,5 +99,6 @@ int main() {
     test_mid_millisecond();
     test_wrap_not_yet_counted();
     test_divided_clock_keeps_nominal_units();
+    test_div240_fast();
     return test_report("test_systick");
 }

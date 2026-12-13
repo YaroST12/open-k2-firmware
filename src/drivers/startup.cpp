@@ -114,7 +114,12 @@ constexpr std::uint32_t kStackPaint = 0xA5A5A5A5;
 // (link.ld .stack_guard). 0 means the stack reached the guard: it overflowed (the MPU traps that).
 std::uint32_t k2_stack_free_bytes() {
     const std::uint32_t* p = &_eguard;
-    while (p < &_psp_top && *p == kStackPaint) p++;
+    const std::uint32_t* const end = &_psp_top;
+    while (p + 4 <= end && ((p[0] ^ kStackPaint) | (p[1] ^ kStackPaint) |
+                            (p[2] ^ kStackPaint) | (p[3] ^ kStackPaint)) == 0) {
+        p += 4;
+    }
+    while (p < end && *p == kStackPaint) p++;
     return static_cast<std::uint32_t>(p - &_eguard) * 4;
 }
 
