@@ -30,8 +30,8 @@ it, so its first boot formats over those pages. The full backup taken before tha
    `refused_at`): the dump is partial, and `flash` refuses this firmware after it.
 3. Keep the dump safe (copy it off the machine). Only then use the firmware normally.
 
-Reads up to 0x08100000 are proven by complete full backups; whether the bootloader erases and writes above
-0x080E0000 (`restore-native`) is not yet checked on hardware.
+Reads up to 0x08100000 are proven by complete full backups, and `restore-native` writing above 0x080E0000 was
+verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
 
 ## How to work
 
