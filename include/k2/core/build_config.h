@@ -81,10 +81,11 @@
  *                0 = none of it (the default: saves the 1920 B strip buffer and ~3 KB Flash). Remote answers UnknownCmd
  *                    and screenshot_enabled() returns false. The host tests pass -DK2_SCREENSHOT=1 explicitly;
  *                    `make K2_SCREENSHOT=1` builds screenshot capture back in. */
-/* K2_SELFTEST  1 = the on-device math selftest (src/core/math_selftest.cpp, docs/dev/MATH_SELFTEST.md) is linked: the shell `selftest`
- *                  command, the cycle benchmark behind `make perf-check`, the link.ld placement canaries.
- *              0 = none of it (the default: 12 KB flash, pre-release builds only): the shell answers "selftest not available" and the
- *                  perf gate reports SKIPPED. The host tests pass -DK2_SELFTEST=1; `make K2_SELFTEST=1` builds it in. */
+/* K2_SELFTEST  1 = the perf gate's image (docs/dev/MATH_SELFTEST.md): the on-device math selftest (src/core/math_selftest.cpp) is
+ *                  linked, the CDC port answers the word `selftest` (the cycle benchmark behind `make perf-check`), the link.ld
+ *                  placement canaries are in. Without K2_LAB it has no other shell word; the Makefile leaves Device twins out.
+ *              0 = none of it (the default: about 16 KB flash): the CDC port takes no words and the perf gate reports
+ *                  SKIPPED. The host tests pass -DK2_SELFTEST=1; `make docker-build K2_SELFTEST=1` builds it in build-selftest/. */
 #ifndef K2_BUILD_CONFIG_H_
 #define K2_BUILD_CONFIG_H_
 
@@ -150,8 +151,8 @@
 /* K2_LAB  1 = the CDC command shell (src/core/shell.cpp parser, shell_hw.cpp backend) and its lab families (accp, qc2, cc, pd
  *             silent, dp/dm, sniff, ...; docs/dev/PROTOCOL_LAB.md) are built in.
  *         0 = none of it (the default): the CDC port carries the log tap and the debug stream only; tools/k2sh.py runs the
- *             shipping shell words over HID remote ids. K2_SELFTEST=1 builds the parser only (its selftest),
- *             no lab families and no raw dp/dm, cc open, pd silent/rescan or sniff. */
+ *             shipping shell words over HID remote ids. A K2_SELFTEST=1 image answers the one word `selftest` on the
+ *             CDC port (src/core/shell_hw.cpp selftest_feed), without the parser. */
 #ifndef K2_LAB
 #define K2_LAB 0
 #endif

@@ -90,8 +90,9 @@ extern "C" const std::uint8_t __ws_ramcode_end[];
 #define K2_RAM_CODE
 #endif
 
-// K2_SELFTEST_COLD=1 (EXTRA_CFLAGS, study builds only): the checks themselves leave the zero-wait window, for images whose hot
-// block cannot take them; the wait-state and data-read canaries below keep their own window sections.
+// The checks themselves are cold (K2_HOT dropped below): as K2_HOT code they joined the zero-wait fill's catch-all and pushed
+// shipping code across 0x08040000, so the image would no longer measure the shipping placement. Only the wait-state and
+// data-read canaries below keep their own window sections. K2_SELFTEST_COLD=0 (EXTRA_CFLAGS, study builds) keeps them K2_HOT.
 #if defined(__arm__) && K2_HOT_BLOCK
 #define K2_PROBE_HOT_WS [[gnu::section(".text.hot.selftest_probe_ws")]]
 #define K2_PROBE_HOT_RD [[gnu::section(".text.hot.selftest_probe_rd")]]
@@ -99,7 +100,7 @@ extern "C" const std::uint8_t __ws_ramcode_end[];
 #define K2_PROBE_HOT_WS
 #define K2_PROBE_HOT_RD
 #endif
-#if defined(K2_SELFTEST_COLD) && K2_SELFTEST_COLD
+#if !defined(K2_SELFTEST_COLD) || K2_SELFTEST_COLD
 #undef K2_HOT
 #define K2_HOT
 #endif

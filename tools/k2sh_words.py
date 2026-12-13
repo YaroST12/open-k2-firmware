@@ -7,7 +7,8 @@ src/core/shell_hw.cpp. tests/fixtures/shell_words.json (tests/test_shell_words.c
 base printers) pins both; tools/web/k2term.js carries the same words for the web Terminal.
 
 Words with no remote request (the protocol lab families, dp / dm, cc open, pd silent, pd rescan, sniff, selftest) stay in the
-CDC shell of K2_LAB=1 / K2_SELFTEST=1 builds: parse() answers LAB for them and the caller sends the line to the CDC port.
+CDC shell of K2_LAB=1 builds (a K2_SELFTEST=1 image answers `selftest` alone there): parse() answers LAB for them and the
+caller sends the line to the CDC port.
 
   out, action = parse(line)            the parser's own text (usage, refusals) and the action ("" = none, "LAB;" = CDC)
   text = run(action, call)             call(cmd, payload) -> (status, payload): one remote request

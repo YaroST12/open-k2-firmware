@@ -7,7 +7,7 @@ On-device correctness check and DWT cycle benchmark of the hot paths: conversion
 - Implementation: [`include/k2/core/math_selftest.hpp`](../../include/k2/core/math_selftest.hpp), [`src/core/math_selftest.cpp`](../../src/core/math_selftest.cpp)
 - Shell wiring: [`include/k2/core/shell.hpp`](../../include/k2/core/shell.hpp), [`src/core/shell.cpp`](../../src/core/shell.cpp), [`src/core/shell_hw.cpp`](../../src/core/shell_hw.cpp)
 - Host tests: [`tests/test_math_selftest.cpp`](../../tests/test_math_selftest.cpp)
-- **Build switch**: the selftest is linked only with `K2_SELFTEST=1` (Makefile, default 0; -16208 B text). A default image answers `err: selftest not available` and the perf gate reports SKIPPED. Pre-release flow: `make gate K2_SELFTEST=1` -> flash -> `make perf-check`. The host tests always compile it.
+- **Build switch**: the selftest is linked only with `K2_SELFTEST=1` (Makefile, default 0). The shipping image takes no CDC word, so the perf gate reports SKIPPED on it. The host tests always compile it. See [The selftest image](#the-selftest-image) for what that image keeps, drops and how it is checked.
 
 ## Design
 
@@ -71,6 +71,17 @@ The `zw` values above are what the placement is expected to give, not measuremen
 
 A check the build cannot run prints `  [SKIP] name` (for example `math_opt` on a tree older than `math_opt.hpp`), and the summary reads `PASS 18/18 checks (1 skipped), total_cyc=...`.
 
+## The selftest image
+
+`make docker-build K2_SELFTEST=1` builds it in `build-selftest/` from the shipping image of the same tree in `build/` (run `make docker-build` first: the link refuses a missing or other-version `build/`). `make gate` and `make gate-quick` build and check it on every run (step "K2_SELFTEST=1 variant"), so it cannot stop linking unnoticed again.
+
+- **What it measures**: the shipping code where the shipping image puts it. `tools/zw_place.py --match` (Makefile `K2_ZW_REF`, default `build`) fills the zero-wait window with the functions that start in `build/`'s window, in `build/`'s order, puts the one that crosses `0x08040000` at its `build/` address, and pads the rest of the window, so nothing else enters it. The padding first takes the out-of-line copies of `K2_HOT` code that the shipping image inlines and the checks reach (the selftest forces the copies), as many as fit, the ones most checks reach first. `link.ld` asserts that this set ends inside the window. The gate then compares both images: every function out of line in both must sit on the same side of `0x08040000` in both (start and end); its line also counts the ones the checks reach (the call-graph closure of the `check_*` functions). The hot block is the same list of pins plus the two canaries (128 B).
+- **Why the copy is needed**: the selftest's extra callers change GCC's inlining and cloning, so code before the window end shrinks or grows by a few hundred bytes (2026-12-13: pins -222 B, ranked fill -538 B). The window end falls inside unlisted `K2_HOT` code, so with the hot list alone `fmt::vformat`, `pd::cable_limits` and `power::sample_now` ran zero-wait in the selftest image and not in the shipping one.
+- **What it leaves out**: Device twins (`K2_TWIN=0`, 38 KB; the Makefile refuses `K2_TWIN=1` with `K2_SELFTEST=1`) and every CDC shell word but `selftest` (the parser and its words, about 14 KB; `K2_LAB=1` still builds the whole shell). The checks measure neither. The stored `/twin` library stays (by code reading: `K2_TWIN` gates the page, remote, shell and store calls; the file system's mount migration and scrub, `src/drivers/fs_flash.cpp`, handle the twin store in every build). Compare `k2_remote twin list` before and after the round trip.
+- **Check bodies**: cold (`K2_HOT` dropped in `math_selftest.cpp`; `K2_SELFTEST_COLD=0` in `EXTRA_CFLAGS` keeps them hot for studies). As `K2_HOT` code they joined the fill's catch-all and pushed shipping code past the window.
+- **Study builds** that change the window themselves (`K2_ZWTEST=1`, a `K2_LINK_LD` script) pass `K2_ZW_REF=` to use the hot list instead.
+- **Size, 2026-12-13** (main 744ec346): shipping text 787608 B, 26784 B free; selftest image text 770732 B, 43660 B free (the gate's "image free"); 7 `K2_HOT` copies in the window slack, 1768 B of padding left.
+
 ## Kernel coverage
 
 | Kernel | What it verifies and benchmarks | Hot path covered |
@@ -103,6 +114,7 @@ A check the build cannot run prints `  [SKIP] name` (for example `math_opt` on a
 - Not covered: the Sink state machine (it needs a live FUSB302 or a full fake wire; the `Fake`-env tests cover it on the host) and `pdtrace::Captures` (flash-backed).
 - Placement (since 2026-12-13): `tools/zw_hot.txt` decides what runs zero-wait (pins, then the code a `K2_PCPROF=2` profile sampled, hottest first; docs/dev/HANDOFF.md). A check whose code the profile did not sample may read `zw=0`; that is the list, not a slip. Pin it in the list (`P` line) if it has a deadline. `ws_slow` reads 0 on purpose. `systick::delay_*` is never placed: its timing is calibrated against flash speed.
 - Goldens come from the host. A mismatch on the device is a finding about host versus target, not a flaw of the check.
+- Code the shipping image inlines has no shipping place. The selftest image keeps an out-of-line copy of it (2026-12-13: 30 measured functions, about 3 KB). The `K2_HOT` ones (7, e.g. `pd::decode_source_caps`, `pd::rdo_*`) go into the window slack; the rest run with wait states (2026-12-13: 23 functions in 13 checks, e.g. `math::mul_div_u32`, `accp::read_frame`, `make_blend_lut`, `PixelSink::window`). The gate's selftest step lists the checks that reach them and writes `build-selftest/selftest_ws.json`; `make perf-check` marks those checks `[may read slow]` when the K2 runs that build. Where the shipping image inlines that code into wait-state hosts too, the check reads the same speed. Which copies exist depends on GCC's inlining, so a change in that set moves those checks' numbers.
 
 ## A/B comparison workflow
 
@@ -124,13 +136,13 @@ The same `src/core/math_selftest.cpp` compiles on three trees, so one suite comp
 
 ### Perf gate
 
-`make gate` ends with a `perf` step that guards against swings in the per-check cycle counts of the default build. The step never flashes. It runs only when a K2 answers on `/dev/ttyACM0` (override with `K2_PORT`) and its `fw=` equals the version of the image the gate just built. Otherwise the step prints `SKIPPED (reason)`, and the gate summary repeats it under `*** SKIPPED`. Skip reasons: `unseeded` (no baseline yet), `no device`, `version mismatch`, `device busy` (another tool holds `/tmp/k2-device.lock`), `not built into this image` (the K2 runs a default build: build with `K2_SELFTEST=1`).
+`make hard-gate` ends with a `perf` step that guards against swings in the per-check cycle counts of the selftest image (`make perf-check` runs it alone). The step never flashes. It runs only when a K2 answers on `/dev/ttyACM0` (override with `K2_PORT`) and its `fw=` equals the version of the image the gate just built. Otherwise the step prints `SKIPPED (reason)`, and the gate summary repeats it under `*** SKIPPED`. Skip reasons: `unseeded` (no baseline yet), `no device`, `version mismatch`, `device busy` (another tool holds `/tmp/k2-device.lock`), `not built into this image` (the K2 runs the shipping image: flash `build-selftest/open_k2.k2`). The selftest image carries the version of `build/`, so a version match means "the selftest image of this tree".
 
 - **Baseline**: `tools/perf_baseline.json`, per check the minimum `cyc` over the baseline runs, its `zw`, and an optional `tol` (twice the run-to-run spread when that exceeds the default). Default tolerance: the larger of 2 % and 50 cycles.
 - **Measure**: 3 runs under the device lock, per-check minimum, compared with the baseline.
 - **Fails on**: any `[FAIL]` row or a run that does not reach its summary line; a check that is `SKIP` or missing against the baseline; `zw` 1 -> 0; a check slower than baseline + tolerance.
 - **Notices (no failure)**: a check faster than baseline - tolerance (refresh the baseline), a check not in the baseline yet.
-- **Refresh**: flash the default build, then `make perf-baseline` (5 runs, minimum; refuses unless the device runs the built image and every run passes). Commit the file in its own commit, with the reason.
-- **Check without a full gate**: gate, flash, then `make perf-check` (`python3 tools/gate.py --perf-only`).
+- **Refresh**: flash the selftest image (`build-selftest/open_k2.k2`), then `make perf-baseline` (5 runs, minimum; refuses unless the device runs the built image and every run passes). Commit the file in its own commit, with the reason.
+- **Check without a full gate**: `make gate` (or `make docker-build` then `make docker-build K2_SELFTEST=1`), flash `build-selftest/open_k2.k2`, `make perf-check` (`python3 tools/gate.py --perf-only`), then flash `build/open_k2.k2` back.
 - The baseline is seeded from the device, not from the host: host `cyc` is 0. An `unseeded` file keeps the step at `SKIPPED (unseeded)`.
 - Tests: `tests/test_gate.py` (parser, comparison, skip paths, baseline refresh, with synthesised `selftest` text and a fake serial runner and lock).

@@ -52,7 +52,14 @@ K2_PDSPEC ?= 1
 # 0x57; docs/features/LOOP_PROBE.md). Off by default since 2026-11-16 (flash); the host tests always build it (HOST_CXXFLAGS).
 K2_LOOPPROBE ?= 0
 # K2_TWIN=1 builds Device twins (TwinPage, twin_hw, /twin library, remote Cmd::Twin, shell `twin`). Default 1
-# (fits since the app region grew to 750 KB, now 798 KB); K2_TWIN=0 drops it.
+# (fits since the app region grew to 750 KB, now 798 KB); K2_TWIN=0 drops it. A K2_SELFTEST=1 image leaves them out (38 KB) to fit
+# beside the selftest; the selftest measures none of it and the stored twins stay as they are (docs/dev/MATH_SELFTEST.md).
+ifeq ($(K2_SELFTEST),1)
+ifeq ($(K2_TWIN),1)
+$(error K2_SELFTEST=1 builds without Device twins (the image would not fit): drop K2_TWIN=1)
+endif
+K2_TWIN ?= 0
+endif
 K2_TWIN ?= 1
 # K2_OPPO_PROBE=1 builds the OPPO charger-protocol lab probe in: the probe sequencer (src/pd/oppo_probe.cpp), the shell commands
 # `pd oppo-probe` / `pd oppo-power`, the remote command 0x4D, the [OPPO] logs, the sink-initiated DR_Swap and the FUSB302
@@ -88,19 +95,30 @@ K2_STACKPROBE ?= 0
 # charger-journal pumps, the main loop logs "[PROF] ..." lines, tools/pcprof.py turns them into a profile. Off by default (512 B
 # of .bss come out of the stack; give the build its own BUILD_DIR).
 K2_PCPROF ?= 0
-# K2_SELFTEST=1 builds the on-device math selftest in (src/core/math_selftest.cpp, the shell `selftest` command, the
-# link.ld placement canaries; docs/dev/MATH_SELFTEST.md): the perf gate's data source. Off by default (12 KB flash): the shipping
-# image answers "selftest not available". Pre-release flow: make gate K2_SELFTEST=1 -> flash -> make perf-check.
-# The host tests always compile it.
+# K2_SELFTEST=1 builds the perf gate's image (docs/dev/MATH_SELFTEST.md): the on-device math selftest (src/core/math_selftest.cpp,
+# the CDC word `selftest`, the link.ld placement canaries). Off by default (about 16 KB flash). The image measures the shipping
+# placement: tools/zw_place.py --match copies the zero-wait fill of the shipping image built from the same tree (K2_ZW_REF,
+# default build/: run make docker-build first; K2_ZW_REF= turns it off for study builds), and its BUILD_DIR defaults to
+# build-selftest. To fit it leaves out Device twins (K2_TWIN above) and every CDC shell word but `selftest` (K2_LAB=1 keeps the
+# shell). The gate builds and checks it on every run; the host tests always compile it.
 K2_SELFTEST ?= 0
+ifeq ($(K2_SELFTEST),1)
+ifneq ($(origin BUILD_DIR),command line)
+BUILD_DIR = build-selftest
+endif
+ifneq ($(K2_HOT_BLOCK),0)
+K2_ZW_REF ?= build
+endif
+endif
+K2_ZW_REF ?=
 # K2_HOST_REPORT=1 builds the loop probe's Host report prototype (the PD interrogation of a USB-C host port through the HID
 # loop, docs/features/LOOP_PROBE.md): its K2 binding, the FUSB302 loop-host line, the USB enumeration tap and the Loop probe page's
 # Host view. Off by default (flash). Its pure logic is host-tested either way (TEST_CXX_LIB).
 K2_HOST_REPORT ?= 0
 # K2_LAB=1 builds the CDC command shell back in: its parser, its backend and the lab families (accp, qc2, cc open, pd silent,
 # dp/dm, sniff, ...; docs/dev/PROTOCOL_LAB.md, tools/proto_lab.py). Off by default since 2026-12-04 (about 21 KB): the CDC port
-# carries the log and the debug stream, tools/k2sh.py runs the shell words over HID. K2_SELFTEST=1 keeps
-# the parser for its selftest command (not the lab). The host tests always build it (HOST_CXXFLAGS).
+# carries the log and the debug stream, tools/k2sh.py runs the shell words over HID. A K2_SELFTEST=1 image answers the one
+# word `selftest` on the CDC port, without the parser. The host tests always build it (HOST_CXXFLAGS).
 K2_LAB ?= 0
 
 # K2_HOT_BLOCK=0 builds without the zero-wait flash placement (include/k2/core/hot.h): K2_HOT expands to nothing and
@@ -487,17 +505,25 @@ $(BUILD_DIR)/link_nohot.ld: link.ld | $(BUILD_DIR)
 ZW_PINS_LD = $(BUILD_DIR)/zw_pins.ld
 ZW_FILL_LD = $(BUILD_DIR)/zw_fill.ld
 ZW_PLACE = $(K2_HOT_BLOCK)
+# K2_SELFTEST=1: the shipping image whose window fill this one copies (zw_place.py --match), checked to carry this version.
+ZW_REF_ELF = $(if $(K2_ZW_REF),$(K2_ZW_REF)/$(TARGET).elf)
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_hot.txt $(CFG_STAMP)
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF))
 	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
 	@echo "  LD    $@"
 	@mkdir -p $(CG_DIR) && rm -f $(CG_DIR)/*.ci
 	@touch $(ZW_PINS_LD) $(ZW_FILL_LD)
 	@$(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp
 ifeq ($(ZW_PLACE),1)
+ifneq ($(K2_ZW_REF),)
+	@test "$(abspath $(K2_ZW_REF))" != "$(abspath $(BUILD_DIR))" || { echo "K2_ZW_REF: the shipping image's build dir, not this one"; exit 1; }
+	@test -f $(ZW_REF_ELF) && grep -qaF -- '$(K2_FW_VERSION)' $(K2_ZW_REF)/$(TARGET).bin \
+	  || { echo "K2_ZW_REF: no shipping image of $(K2_FW_VERSION) in $(K2_ZW_REF)/ (make docker-build first, same tree)"; exit 1; }
+	@$(NM) -S -n $(ZW_REF_ELF) > $(BUILD_DIR)/zw_ref.nm
+endif
 	@$(NM) -S -n $@.tmp > $(BUILD_DIR)/zw_place.nm
 	@$(PYTHON) tools/zw_place.py --list tools/zw_hot.txt --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/zw_place.nm \
-	  --cg $(CG_DIR) --pins $(ZW_PINS_LD).new --fill $(ZW_FILL_LD).new
+	  --cg $(CG_DIR) --pins $(ZW_PINS_LD).new --fill $(ZW_FILL_LD).new $(if $(K2_ZW_REF),--match $(BUILD_DIR)/zw_ref.nm)
 	@if cmp -s $(ZW_PINS_LD).new $(ZW_PINS_LD) && cmp -s $(ZW_FILL_LD).new $(ZW_FILL_LD); then rm -f $(ZW_PINS_LD).new $(ZW_FILL_LD).new; \
 	  else mv $(ZW_PINS_LD).new $(ZW_PINS_LD) && mv $(ZW_FILL_LD).new $(ZW_FILL_LD) \
 	  && echo "  LD    $@ (zero-wait placement changed: second link)" && rm -f $(CG_DIR)/*.ci \
@@ -886,7 +912,7 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDLIMIT=$(K2_PDLIMIT) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
+	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDLIMIT=$(K2_PDLIMIT) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_ZW_REF=$(K2_ZW_REF) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
 
 # The Xiaomi auth host test in the builder image (its g++ 14), in its own host-build dir: release.yml runs it to prove the
 # key table in priv/ arrived intact (with priv/xiaomi_vectors_priv.h the digests must match) without a host compiler.
@@ -909,10 +935,11 @@ hard-gate:
 gate-quick:
 	@$(PYTHON) tools/gate.py --quick
 
-# Pre-release flow: make gate K2_SELFTEST=1 -> flash -> make perf-check. The selftest is not in the default (shipping) image, so
-# without K2_SELFTEST=1 the perf step reports SKIPPED. The perf step of the gate only looks at the build that is on the
-# K2 already, so after a flash this runs just that step (on-device selftest vs tools/perf_baseline.json, 3 runs).
-# perf-baseline re-takes the baseline (5 runs, minimum) from a K2 that runs the image in $(BUILD_DIR). Both take the device lock.
+# Pre-release flow: make gate (it builds build-selftest/ too) -> flash build-selftest/open_k2.k2 -> make perf-check -> flash
+# build/open_k2.k2 back. The selftest is not in the shipping image, so on it the perf step reports SKIPPED. The perf step only
+# looks at the build that is on the K2 already (its fw= must equal build/'s version, which the selftest image shares), so after
+# a flash this runs just that step (on-device selftest vs tools/perf_baseline.json, 3 runs). perf-baseline re-takes the
+# baseline (5 runs, minimum) from a K2 that runs the selftest image of this tree. Both take the device lock.
 .PHONY: perf-check perf-baseline
 perf-check:
 	@$(PYTHON) tools/gate.py --perf-only
