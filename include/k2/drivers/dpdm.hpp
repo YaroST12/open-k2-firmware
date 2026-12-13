@@ -67,7 +67,7 @@ struct Pair {
 // CUKTECH 10 USB-A, 5.1 -> 11.75 V). The released pair is neither (see hvdcp_entry_level, qc2_code).
 inline constexpr Pair kIdle{Drive::HiZ, Drive::HiZ};
 
-// D+ driven to a level inside the HVDCP entry window (0.325 .. 2 V): a
+// D+ driven to a level inside the HVDCP entry window (0.325 .. 2 V, docs/research/QC_RESEARCH.md section 1): a
 // Quick Charge adapter that sees D+ there for about 1 s leaves BC1.2 mode. 2.0 V sits on the window's top edge and
 // counts as inside. An undriven line (HiZ, Listen, Sniff) is not a level the K2 sets.
 constexpr bool hvdcp_entry_level(Drive dp) { return dp == Drive::V0p6 || dp == Drive::V2p0; }
