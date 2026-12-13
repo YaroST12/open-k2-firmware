@@ -621,20 +621,32 @@ void Analyzer::feed_record(std::uint8_t type, std::uint32_t ts_us, std::span<con
         return;
     }
     case Type::TxResult:
+        if (s.open && p.size() >= 1 && (p[0] == std::uint8_t(pdtrace::TxResult::TxSent) || p[0] == std::uint8_t(pdtrace::TxResult::RxGoodCrc)))
+            s.heard = true;   // the partner GoodCRC'd the K2's frame
         if (s.open && p.size() >= 1 && (p[0] == std::uint8_t(pdtrace::TxResult::RetryFail) || p[0] == std::uint8_t(pdtrace::TxResult::Timeout) ||
                                          p[0] == std::uint8_t(pdtrace::TxResult::Collision)))
             inc(s.tx_fail);   // TxSent and RxGoodCrc were delivered
         return;
-    case Type::Reset:
+    case Type::Reset: {
         if (p.size() < 1 || p[0] > 1) return;   // soft resets count from the Soft_Reset messages (SOP only)
-        if (!s.open) begin(false);
-        if (cur_.hard++ == 0) cur_.hard_ms = now_ms_;
-        if (cur_.over_first_ms) cur_.over_fault |= 2;
+        // HardRx: the partner reset the link. HardTx: the K2's own; the source's fault only as the sink's recovery from a missing
+        // Accept / PS_RDY. A test step's or a cable read's Hard Reset (PD Spec, the cable presentation, a re-read) is no finding
+        // against the charger, and on a port that never spoke PD it is no PD (hardware 2026-12-13: a red "Hard reset" on a USB-A port).
+        const bool counts = p[0] == std::uint8_t(pdtrace::ResetKind::HardRx) || (s.open && (pend_ == kPendRequest || wait_psrdy_));
+        if (!s.open) {
+            if (!counts) return;
+            begin(false);
+        }
+        if (counts) {
+            if (cur_.hard++ == 0) cur_.hard_ms = now_ms_;
+            if (cur_.over_first_ms) cur_.over_fault |= 2;
+        }
         cur_.contract = false;
         pend_ = kPendNone;
         wait_psrdy_ = false;
         last_pwr_ms_ = now_ms_;
         return;
+    }
     case Type::RxBad:
         if (s.open) inc(s.rx_bad);
         return;
@@ -779,6 +791,7 @@ void Analyzer::message(bool rx, std::uint8_t token, std::uint16_t hdr, std::span
     if (!cur_.open) begin(false);
     Session& s = cur_;
     if (!rx) s.active = true;
+    else s.heard = true;
 
     if (!ext && n == 0 && type == kGoodCrc) {
         if ((frame_open_ >> sop & 1) && (frame_[sop].hdr >> 9 & 7) == id) frame_open_ &= std::uint8_t(~(1u << sop));
@@ -1018,8 +1031,9 @@ Report evaluate(const Session& s, const TwinHint* twin, std::uint32_t now_ms) {
     r.dur_ms = end - s.start_ms;
     r.lanes = s.link.link();
     if (s.eusb_refused) r.lanes.eusb = false;   // seen, not agreed
-    // PD seen: any SOP message, a reset, or the cable asked on SOP'; VBUS above 5 V means a contract was made earlier
-    r.no_pd = s.msgs == 0 && s.caps == 0 && s.hard == 0 && s.cable_frames == 0 && s.up_mv == 0;
+    // PD seen: anything heard from the partner (a frame, a GoodCRC to the K2's), its caps, a counted Hard Reset; VBUS above 5 V means
+    // a contract was made earlier. The K2's own unanswered frames (a Get_Source_Cap, a Hard Reset into a USB-A port) are not PD.
+    r.no_pd = !s.heard && s.caps == 0 && s.hard == 0 && s.up_mv == 0;
     auto at = [&](std::uint32_t ms) { return at_off(s, ms); };
 
     r.offer_mw = s.offer_mw;

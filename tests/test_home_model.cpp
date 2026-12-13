@@ -4,8 +4,10 @@
 #include <cstdio>
 #include <initializer_list>
 #include <string>
+#include <vector>
 #include "test_util.h"
 #include "k2/pd/diag_screen.hpp"
+#include "k2/pd/pdtrace.hpp"
 #include "k2/ui/home_model.hpp"
 #include "diag_fixture.h"
 
@@ -334,6 +336,33 @@ static void test_diag_row() {
     legacy.empty = false;
     legacy.no_pd = true;
     CHECK_EQ(format_diag(Mode::Live, legacy, d), false);
+    // Hardware 2026-12-13, a USB-A port: the K2's own Hard Reset and an unanswered Get_Source_Cap into it, nothing heard back.
+    // Through the real analyser: no PD, so no Diag word (it showed a red "Hard reset").
+    {
+        std::vector<std::uint8_t> b;
+        std::uint32_t t_us = 1'000'000;
+        auto put = [&](pdtrace::Type type, std::initializer_list<std::uint8_t> p) {
+            b.push_back(std::uint8_t(pdtrace::kHeader + p.size()));
+            b.push_back(std::uint8_t(type));
+            for (int i = 0; i < 4; i++) b.push_back(std::uint8_t(t_us >> 8 * i));
+            b.insert(b.end(), p.begin(), p.end());
+        };
+        put(pdtrace::Type::Cc, {1, 2, 0});
+        for (int i = 0; i < 40; i++) { put(pdtrace::Type::Vbus, {0x96, 0x14, 0, 0}); t_us += 100'000; }   // 5270 mV, 0 mA
+        put(pdtrace::Type::Reset, {std::uint8_t(pdtrace::ResetKind::HardTx)});
+        t_us += 4'000'000;
+        put(pdtrace::Type::Tx, {0x87, 0x00, 0xE0});   // Get_Source_Cap
+        put(pdtrace::Type::TxResult, {std::uint8_t(pdtrace::TxResult::RetryFail), 6, 0});
+        t_us += 1'000'000;
+        static pd::diag::Analyzer a;
+        a.reset();
+        a.feed(b);
+        a.advance(t_us);
+        const pd::diag::Report r = pd::diag::evaluate(a.shown(), nullptr, a.now_ms());
+        CHECK_EQ(r.empty, false);
+        CHECK_EQ(r.no_pd, true);
+        CHECK_EQ(format_diag(Mode::Live, r, d), false);
+    }
 }
 
 // The LAST snapshot keeps a reading only when it held for a window: a falling VBUS or a released contract is no snapshot.

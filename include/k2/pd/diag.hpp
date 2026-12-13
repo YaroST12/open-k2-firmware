@@ -191,7 +191,8 @@ struct Session {
     std::uint8_t epr_reason = 0;
     std::uint8_t cable_frames = 0, cable_tries = 0;
     bool cable_answered = false;
-    bool have_v = false;
+    bool have_v : 1 = false;
+    bool heard : 1 = false;                // the partner said anything: a frame received, or a GoodCRC to one the K2 sent
     std::uint8_t over_fault = 0;           // bit0 VBUS fell out of band or was lost after the first over-draw, bit1 hard
                                            // reset after it, bit2 a peak above the offer's own maximum current
     std::uint8_t lost = 0;

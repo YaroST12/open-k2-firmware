@@ -1442,6 +1442,36 @@ void test_warm_wait_up_give_up_keeps_the_rd_and_the_contract() {
     }
 }
 
+// A source that never offered PD (hardware 2026-12-13: OnePlus 120W over its USB-A to C cable, link verdict none-never, no caps): no
+// Hard Reset for the cable and no Get_Source_Cap at the give-up, both logged as skipped; the Rd stays. The same silent source whose PD
+// the link did see before START (a bank that kept its contract over the gap) still gets its one Hard Reset.
+void test_warm_wait_no_pd_source_skips_the_hard_reset() {
+    for (const bool pd_seen : {false, true}) {
+        warm_fixture();
+        g_stub.caps.valid = false;
+        g_stub.caps.active_cc = 2;
+        g_stub.ra_unseen = g_stub.ra_deaf = true;
+        g_stub.pd_seen_attach = pd_seen;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        run(ui, 2000);   // the link's verdict settles (kPdVerdictSettleMs)
+        CHECK_EQ(int(ui.link().pd_verdict()), int(pd_seen ? pd::PdVerdict::Present : pd::PdVerdict::None));
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        g_stub.pd_seen_attach = false;   // the K2's own re-attach starts a fresh driver attach: nothing heard on it
+        run(ui, 12000);
+        CHECK_EQ(s.waiting(), false);
+        CHECK_EQ(s.running(), false);
+        CHECK_EQ(int(s.status(g_now).start), int(sc::StartResult::NoCaps));
+        CHECK_EQ(g_stub.hard_resets, pd_seen ? 1 : 0);
+        CHECK_EQ(g_stub.getcaps, pd_seen ? 1 : 0);
+        CHECK_EQ(g_stub.rd_run, true);   // the Rd stays either way
+        CHECK_EQ(g_stub.ra_on, false);
+        CHECK_EQ(emk_spoof::active(), false);
+        CHECK_EQ(g_stub.run_owner, false);
+    }
+}
+
 // A source that never wakes: one plain wake only, the wait gives up, then the K2 leaves the plain Rd (no Ra, the forced line and the
 // run's claims gone, the source not hit by a Hard Reset).
 void test_dark_source_gives_up_and_is_reattached_plainly() {
@@ -1749,6 +1779,7 @@ int main() {
     test_warm_wait_wrong_line_is_refused();
     test_warm_wait_unseen_blink_hard_resets_for_the_cable();
     test_warm_wait_unseen_blink_cable_not_read_is_refused();
+    test_warm_wait_no_pd_source_skips_the_hard_reset();
     test_warm_wait_up_give_up_keeps_the_rd_and_the_contract();
     test_dark_source_gives_up_and_is_reattached_plainly();
     test_back_in_a_dark_wait_reattaches_plainly();

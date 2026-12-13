@@ -877,13 +877,72 @@ void test_hard_reset() {
     t.cc(true);
     t.contract(kHubCaps, rdo(2, 2000, 3000));
     t.hold(9000, 500, 1000);
-    t.reset(1);
+    t.reset(1);   // the K2's own on a settled contract (a test step): not counted
     t.reset(0);
     Run run;
     run.go(t);
     EXPECT_CODE(run, Code::HardReset, Sev::Fail);
-    CHECK_EQ(run.find(Code::HardReset)->a, 2);
+    CHECK_EQ(run.find(Code::HardReset)->a, 1);
     CHECK_COND(run.lines[0].find("unstable") != std::string::npos);
+}
+
+// The K2's own Hard Reset on a settled contract (PD Spec's check, the cable presentation, a re-read) is no finding against the charger;
+// the source's own one stays a Fail.
+void test_hard_reset_by_k2_step_is_no_finding() {
+    Trace t;
+    t.cc(true);
+    t.rx(true, false, Source_Cap, kHubCaps);
+    t.tx(false, false, Request, {rdo(1, 3000, 3000)});
+    t.rx(true, false, Accept, {});
+    t.wait(40);
+    t.rx(true, false, PS_RDY, {});
+    t.hold(5000, 0, 2000);
+    t.reset(1);
+    t.hold(5000, 0, 2000);
+    Run run;
+    run.go(t);
+    EXPECT_NO(run, Code::HardReset);
+    CHECK_EQ(run.r.no_pd, false);
+}
+
+// The K2's sink resets the link because the source never sent PS_RDY after its Accept: the source's fault, a Fail as before.
+void test_hard_reset_by_k2_after_missing_ps_rdy_counts() {
+    Trace t;
+    t.cc(true);
+    t.rx(true, false, Source_Cap, kHubCaps);
+    t.tx(false, false, Request, {rdo(2, 3000, 3000)});
+    t.rx(true, false, Accept, {});
+    t.hold(5000, 0, 600);
+    t.reset(1);
+    t.hold(5000, 0, 2000);
+    Run run;
+    run.go(t);
+    EXPECT_CODE(run, Code::HardReset, Sev::Fail);
+}
+
+// Hardware 2026-12-13 (OnePlus 120W over its USB-A to C cable, a port with no PD): PD Spec's cable step sent a Hard Reset, then its give-up a
+// Get_Source_Cap that got no GoodCRC. Nothing came back from the port: no PD, no finding (Home's Diag band showed a red "Hard reset").
+void test_no_pd_k2_frames_into_a_silent_port() {
+    Trace t;
+    t.cc(true);
+    t.hold(5270, 0, 3000);
+    t.reset(1);
+    t.hold(5270, 0, 4000);
+    t.tx(false, false, 7, {});   // Get_Source_Cap
+    t.tx_result(1);              // RetryFail: no GoodCRC
+    t.hold(5270, 0, 2000);
+    Run run;
+    run.go(t);
+    CHECK_EQ(run.r.no_pd, true);
+    EXPECT_NO(run, Code::HardReset);
+    CHECK_STR(run.lines[0].c_str(), "No PD seen, VBUS 5.3 V");
+    // the same frames answered (a GoodCRC to the Get_Source_Cap) are PD
+    Trace u = t;
+    u.tx(false, false, 7, {});
+    u.tx_result(0);   // TxSent: GoodCRC'd
+    Run b;
+    b.go(u);
+    CHECK_EQ(b.r.no_pd, false);
 }
 
 void test_soft_reset_sop_only() {
@@ -2019,6 +2078,9 @@ int main() {
     test_vdm_loop_not_supported();
     test_no_session();
     test_no_pd();
+    test_no_pd_k2_frames_into_a_silent_port();
+    test_hard_reset_by_k2_step_is_no_finding();
+    test_hard_reset_by_k2_after_missing_ps_rdy_counts();
     test_boot_mark_finishes();
     test_lines_fit_and_codes_named();
     test_copy_counts_and_codes();

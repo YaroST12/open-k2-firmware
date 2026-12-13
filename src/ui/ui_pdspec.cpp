@@ -469,6 +469,10 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     if (waiting_) return sc::StartResult::Running;
     reattach_ = false;
     cable_why_ = 0;
+    {   // a source that never offered PD (a USB-A port, a plain Type-C Rp): a Hard Reset cannot make it ask the cable (hardware 2026-12-13)
+        const pd::Link& l = ctx_.ui->link();
+        wait_no_pd_ = !fusb302::caps().valid && l.pd_verdict() == pd::PdVerdict::None && l.pd_none_why() == pd::PdNoneWhy::SourceNeverOffered;
+    }
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
     const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
     // A chained START right after the charger test let go of the line (Rd off at Done): VBUS still decays from 5 V and a last legacy unit
@@ -679,6 +683,13 @@ sc::StartResult PdSpecSession::refuse_cable(bool detached) {
 // The source is back at 5 V after the plain wake and has not seen the presented cable: arm the Ra on the attached source (a detach would
 // darken it again) and send a Hard Reset, after which a source asks the cable again (SOP' Discover Identity).
 bool PdSpecSession::cable_rearm(std::uint32_t now) {
+    // A source that never offered PD before this START and sent no caps since has no PD stack to restart: the Hard Reset would bring no
+    // cable read, and it is a PD message into a non-PD port. A PD source that kept its contract over the gap (a bank, its caps seen
+    // before START) still gets it.
+    if (wait_no_pd_ && !fusb302::caps().valid) {
+        K2LOG("[PDSPEC] hr for cable skipped: source never offered PD\n");
+        return false;
+    }
     // The Ra already on (the warm START armed it; the source never saw the detach and the K2 has no caps) needs no contract; arming it on an
     // attached source does.
     if (!fusb302::ra_active() && (!fusb302::caps().valid || !fusb302::ra_set_attached())) {
@@ -834,6 +845,10 @@ void PdSpecSession::wait_give_up_up() {
     drop_cable();
     if (forget_) return;   // the charger read the cable: drop_cable's detach and plain re-attach stand in for the kept Rd
     if (!fusb302::rd_for_run_on()) fusb302::rd_for_run(true);
+    if (wait_no_pd_ && !fusb302::caps().valid) {   // nothing to ask back from a source that never offered PD
+        K2LOG("[PDSPEC] give up: source up, Rd kept, no PD: Get_Source_Cap skipped\n");
+        return;
+    }
     const bool asked = !fusb302::caps().valid && fusb302::get_source_caps();
     K2LOG("[PDSPEC] give up: source up, Rd kept%s\n", asked ? K2_P(", Get_Source_Cap") : "");
 }
