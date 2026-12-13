@@ -58,6 +58,12 @@ struct PackWork {
 
 bool ShareRecord::begin(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext,
                         std::span<const std::uint8_t> steps_blk) {
+    stage(type, schema, title, len, ext, steps_blk);
+    return finish();
+}
+
+void ShareRecord::stage(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext,
+                        std::span<const std::uint8_t> steps_blk) {
     type_ = type;
     schema_ = schema;
     char dec[kTitleMax + 1];
@@ -79,6 +85,10 @@ bool ShareRecord::begin(qrshare::Type type, std::uint8_t schema, std::string_vie
             v2_ = true;
         }
     }
+}
+
+bool ShareRecord::finish() {
+    std::uint8_t* const rec = data();
     if (!v2_ && len_ != 0) {   // LZ4 the record in place when that saves a quarter (the block is built in the scratch arena)
         scratch::Lease lease(K2_P("share"));
         auto &z = scratch::as<PackWork>();

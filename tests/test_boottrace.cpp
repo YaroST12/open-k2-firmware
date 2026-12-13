@@ -24,6 +24,19 @@ int main() {
     CHECK_EQ(pack({0, 0, 0, 0, false}), 0);
     CHECK_EQ(pack(s) >> 24, 0);   // 24 bits only
 
+    // This boot's samples in RAM: 8 bytes each, exact (mV), the CC lines clamped at the 12-bit full scale.
+    static_assert(sizeof(Kept) == 8);
+    const Sample e = unkeep(keep({48123, 36001, 3299, 4095, true}));
+    CHECK_EQ(e.vbus_mv, 48123);
+    CHECK_EQ(e.aux_mv, 36001);
+    CHECK_EQ(e.cc1_mv, 3299);
+    CHECK_EQ(e.cc2_mv, 4095);
+    CHECK_EQ(e.plus, 1);
+    const Sample c = unkeep(keep({0, 0, 60000, 4096, false}));
+    CHECK_EQ(c.cc1_mv, 4095);
+    CHECK_EQ(c.cc2_mv, 4095);
+    CHECK_EQ(c.plus, 0);
+
     // Recorder: three samples, then wraps the 7-slot ring.
     Trace t;
     CHECK_EQ(t.count, 0);

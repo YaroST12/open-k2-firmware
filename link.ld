@@ -340,10 +340,11 @@ SECTIONS
   PROVIDE ( end = _enoinit );
   PROVIDE ( _end = _enoinit );
 
-  /* MSP need (tools/gate.py): nested ISRs + exception frame 104 + [FAULT] handler 568 + margin 64. With the nested ISR path
-     at 692 B (before the VOOC summary reset in place) that is 1428 B, at 540 B 1276 B; 1664 keeps 236 B over the larger.
-     1696 -> 1664 (2026-12-12): the 32 B keep the 128-aligned stack guard under its step, so the PSP stays 8448 B. */
-  _msp_size = 1664;
+  /* MSP need (tools/gate.py): nested ISRs 540 + exception frame 104 + [FAULT] handler 568 + margin 64 = 1276 B, with the
+     SuperVOOC edge/timer hooks and the USB SOF call resolved (tools/stack_depth.py). 1344 = that + 64 B, 8-aligned; the
+     692 B ISR path (a Summary temporary, ae6f5c38) is gone, and a deeper one fails the gate. 1664 -> 1344 (2026-12-13):
+     the 320 B go to the PSP. */
+  _msp_size = 1344;
   _psp_top = _estack - _msp_size;
 
   .stack_guard (NOLOAD) : ALIGN(128)

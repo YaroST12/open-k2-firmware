@@ -56,6 +56,28 @@ constexpr Sample unpack(std::uint32_t v) {
     return s;
 }
 
+// This boot's samples as RAM keeps them (k2/core/boottrace_store.hpp, `bootinfo`, the remote): exact mV in 8 bytes instead of
+// Sample's 10. The CC lines read at most VDD (3.3 V) on the 12-bit ADC, so 12 bits hold them; 4095 is the clamp.
+struct Kept {
+    std::uint16_t vbus_mv = 0, aux_mv = 0;
+    std::uint32_t cc = 0;   // cc1 bits 0-11, cc2 bits 12-23, PLUS bit 24
+};
+
+constexpr Kept keep(const Sample& s) {
+    const auto c12 = [](std::uint16_t mv) { return std::uint32_t(mv > 4095 ? 4095 : mv); };
+    return {s.vbus_mv, s.aux_mv, c12(s.cc1_mv) | c12(s.cc2_mv) << 12 | (s.plus ? 1u : 0u) << 24};
+}
+
+constexpr Sample unkeep(const Kept& k) {
+    Sample s;
+    s.vbus_mv = k.vbus_mv;
+    s.aux_mv = k.aux_mv;
+    s.cc1_mv = std::uint16_t(k.cc & 0xFFF);
+    s.cc2_mv = std::uint16_t(k.cc >> 12 & 0xFFF);
+    s.plus = (k.cc >> 24 & 1) != 0;
+    return s;
+}
+
 struct Trace {
     std::uint16_t count = 0;        // samples taken (wraps)
     std::uint8_t mode = 0;          // bootmode::Mode of that boot

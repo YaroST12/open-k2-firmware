@@ -873,7 +873,17 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
 
 bool Ui::open_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, uint32_t now_ms,
                     std::span<const std::uint8_t> ext, std::span<const std::uint8_t> steps_blk) {
-    if (!share_rec_.begin(type, schema, title, len, ext, steps_blk)) {
+    stage_share(type, schema, title, len, ext, steps_blk);
+    return show_share(len, now_ms);
+}
+
+void Ui::stage_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext,
+                     std::span<const std::uint8_t> steps_blk) {
+    share_rec_.stage(type, schema, title, len, ext, steps_blk);
+}
+
+bool Ui::show_share(std::size_t len, uint32_t now_ms) {
+    if (!share_rec_.finish()) {
         K2LOG("[SHARE] nothing to share (%u bytes)\n", unsigned(len));
         share_release();
         return false;
@@ -883,7 +893,7 @@ bool Ui::open_share(qrshare::Type type, std::uint8_t schema, std::string_view ti
         share_release();   // push_menu logged why
         return false;
     }
-    K2LOG("[SHARE] type=%u %uB in %u part(s)\n", unsigned(type), unsigned(len), share_rec_.parts());
+    K2LOG("[SHARE] type=%u %uB in %u part(s)\n", unsigned(share_rec_.type()), unsigned(len), share_rec_.parts());
     return true;
 }
 

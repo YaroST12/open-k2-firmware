@@ -72,6 +72,11 @@ public:
     // `ext` is the Deep card's block (report_card::deep, length prefix included; outside the buffer): the v2 card carries it.
     bool begin(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext = {},
                std::span<const std::uint8_t> steps_blk = {});
+    // begin() in two halves: stage() is the only one that reads `ext` and `steps_blk` (so they may sit in the scratch arena under
+    // the caller's lease); finish() may lease the arena itself (the LZ4 pass), so it runs after that lease is dropped.
+    void stage(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext = {},
+               std::span<const std::uint8_t> steps_blk = {});
+    bool finish();
 
     qrshare::Type type() const { return type_; }
     std::uint8_t schema() const { return schema_; }
