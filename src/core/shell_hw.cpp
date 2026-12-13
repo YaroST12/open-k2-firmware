@@ -1063,8 +1063,8 @@ struct Hw final : shell::Backend {
     }
 #if K2_SELFTEST
     const char* selftest() override {
-        // One line per check: each check runs with IRQs masked (the longest about 3.5 ms), PD gets its service in between
-        // instead of once after the whole run (about 13 ms of checks plus the output).
+        // One line per check: each check runs with IRQs masked (the longest about 3.5 ms; fusb_read and lcd_paint run with IRQs on), PD gets its service in between
+        // instead of once after the whole run (the checks plus the output; lcd_paint alone holds about 31 ms of SPI wire).
         return selftest::run_math([](std::string_view s, void*) { put(s); mainloop::idle_hook(); }, nullptr) ? nullptr
                                                                                                            : K2_P("math selftest failed");
     }
