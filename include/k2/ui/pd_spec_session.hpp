@@ -267,6 +267,7 @@ private:
     bool warn_hold_ K2_BSS_INIT(false), warn_wait_ K2_BSS_INIT(false);   // the list warning holds / it came after a wait (the Rd is ours)
     report_card::ListWarn warn_ K2_BSS_ZERO;                                                          // what differs (12 B)
     bool wait_hr_ K2_BSS_INIT(false);                                       // the Hard Reset for the cable went out (one per START, plus the wake's)
+    bool wait_no_pd_ K2_BSS_ZERO;   // at START the link had settled on "source never offered PD" and no caps were held: no Hard Reset for the cable
     Wake wake_ K2_BSS_INIT(Wake::None);
     pd::CapsAsk fresh_{};                       // the wait's Get_Source_Cap once the source read the presented cable (fresh_caps)
     std::uint32_t fresh_rx_ K2_BSS_INIT(0);     // fusb302::caps_count() after its answer: the engine's START ask is not sent again
