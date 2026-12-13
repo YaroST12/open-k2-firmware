@@ -186,7 +186,48 @@ static void test_non_pd_continuous_light_run() {
     CHECK_EQ(v2n > 0 && v2n <= qrshare::link::kMaxRecord, true);
 }
 
+// A Deep card whose block plus steps pass one code: the steps are left out, and the packer says so (LeftOut) with the sizes,
+// so the share can log and show it. A card that fits says nothing.
+static void test_left_out_reported() {
+    namespace r = qrshare::records;
+    const auto steps = stepsfx::realistic_112();
+    const auto sblob = enc(steps);
+    report_card::Card c = report_card::build(steps, {}, {}, {.fp = 0x12345678, .vid = 0x2B01, .pid = 0x0001, .pdp_w = 67},
+                                             {.fw = 0x01020304, .boots = 1, .uptime_s = 10}, ct::State::Done, ct::Reason::None);
+    c.level = ct::Level::Deep;
+    c.card_no = 15;
+    std::array<uint8_t, report_card::kMaxRecord> v1{};
+    const size_t v1n = report_card::encode_card(v1, c);
+    // a Deep block the size of a three-sweep run (~300 B)
+    std::vector<uint8_t> deep(2 + 300);
+    const unsigned nbits = 300 * 8;
+    deep[0] = uint8_t(nbits); deep[1] = uint8_t(nbits >> 8);
+    for (size_t i = 2; i < deep.size(); i++) deep[i] = uint8_t(0x5A ^ (i * 37));
+    std::array<uint8_t, r::kMaxCardDeepV2> v2{};
+    r::LeftOut lo{};
+    const size_t n = r::pack_v2(qrshare::Type::Card, {v1.data(), v1n}, v2, deep, sblob, &lo);
+    CHECK_EQ(n > 0 && n <= r::kMaxCardDeepV2, true);
+    CHECK_EQ(lo.any(), true);
+    CHECK_EQ(!lo.deep, true);
+    CHECK_EQ(lo.steps, true);
+    CHECK_EQ(unsigned(lo.card_no), 15u);
+    CHECK_EQ(unsigned(lo.cap_bits), unsigned(r::kMaxCardDeepV2 * 8));
+    CHECK_EQ(lo.steps_need_bits > lo.cap_bits, true);
+    CHECK_EQ(lo.deep_need_bits <= lo.cap_bits, true);
+    std::array<uint8_t, r::kMaxCardDeepV2> v2d{};
+    CHECK_EQ(r::pack_v2(qrshare::Type::Card, {v1.data(), v1n}, v2d, deep, {}), n);   // the same record as with no steps given
+    std::printf("[left-out] deep %u B + %zu steps (%zu B): steps need %u bits, one code holds %u\n", 300u, steps.size(), sblob.size(),
+                unsigned(lo.steps_need_bits), unsigned(lo.cap_bits));
+
+    // the same card without its Deep block carries the steps: nothing is left out
+    r::LeftOut none{};
+    none.steps = true;   // pack_v2 clears it
+    CHECK_EQ(r::pack_v2(qrshare::Type::Card, {v1.data(), v1n}, v2, {}, sblob, &none) > 0, true);
+    CHECK_EQ(!none.any(), true);
+}
+
 int main() {
+    test_left_out_reported();
     test_round_trips();
     test_non_pd_continuous_light_run();
     test_empty_and_malformed();

@@ -19,6 +19,7 @@
 
 #include "k2/battery/battery.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
+#include "k2/chargertest/report_card_steps.hpp"
 #include "k2/chargertest/spec_tool.hpp"
 #include "k2/core/binlog.hpp"
 #include "k2/core/bootinfo.hpp"
@@ -404,6 +405,29 @@ static std::vector<Fixture> fixtures() {
             f.push_back({"card_mi_v2", qs::Type::Card, r::kSchemaV2, v2});
         }
     }
+    // A card with its steps block (55 PD fixed steps): the K2 data frames carry it as the link does (tools/k2_qr.py decodes both).
+    {
+        const Bytes rec = build([](auto o) { return r::card(card_v5(), o); }, r::kMaxCard);
+        std::vector<ct::Step> steps(55);
+        for (std::size_t i = 0; i < steps.size(); i++) {
+            ct::Step& s = steps[i];
+            s.algorithm = ct::Algorithm::Pd3Fixed;
+            s.group = ct::Group::Pd;
+            s.pos = std::uint8_t(1 + i % 7);
+            s.mv = std::uint16_t(5000 + (i % 15) * 1000 + (i / 15) * 100);
+            s.verdict = i % 3 == 0 ? ct::Verdict::Fail : ct::Verdict::Pass;
+            s.measured_mv = s.mv;
+            s.ma = std::uint16_t(3000 + (i % 4) * 500);
+        }
+        Bytes sblob(rc::steps::kMaxBlob);
+        sblob.resize(rc::steps::encode(steps, sblob));
+        Bytes v2(r::kMaxCardDeepV2);
+        r::LeftOut lo{};
+        const std::size_t n = r::pack_v2(qs::Type::Card, rec, v2, {}, sblob, &lo);
+        CHECK(n != 0 && !lo.any());
+        v2.resize(n);
+        f.push_back({"card_steps_v2", qs::Type::Card, r::kSchemaV2, v2});
+    }
     return f;
 }
 
@@ -742,7 +766,8 @@ static void test_golden() {
 static void test_part_counts() {
     for (const Fixture& x : fixtures()) {
         // the eight-row clone is two parts plain (its packed and v2 forms are one); the 399-byte loop probe result is two; so is a dense PD Spec run
-        const unsigned want = x.name == "emk_rows" || x.name == "loop" || x.name == "pdspec" || x.name == "pdspec_v3" || x.name == "pdspec_v7" ? 2u : 1u;
+        const unsigned want = x.name == "emk_rows" || x.name == "loop" || x.name == "pdspec" || x.name == "pdspec_v3" || x.name == "pdspec_v7" ||
+                               x.name == "card_steps_v2" ? 2u : 1u;
         CHECK_EQ(qs::part_count(x.rec.size()), want);
         if (x.packed) CHECK(x.rec.size() * 4 <= (x.name == "emk_rows_lz" ? 510u : 184u) * 3);
         if (x.name == "loop") {   // pack() declines it: the share view cycles the two parts

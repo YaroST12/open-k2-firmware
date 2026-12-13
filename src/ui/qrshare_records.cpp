@@ -102,7 +102,7 @@ bool valid_v1(Type type, std::span<const std::uint8_t> rec) {
 // alias `in` (the varints can run the write pointer a few bytes ahead of the read pointer); an older, shorter record is
 // zero-padded, so its v8 byte reads 0.
 static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext,
-                                std::span<const std::uint8_t> steps_blk) {
+                                std::span<const std::uint8_t> steps_blk, LeftOut* left) {
     std::array<std::uint8_t, rc::kPayload> pl{};
     std::memcpy(pl.data(), rec.data() + 4, std::min<std::size_t>(rc::kPayload, rec.size() > 4 ? rec.size() - 4 : 0));
     const std::uint16_t crc16 = rc::detail::get16(rec.data() + rc::kMaxRecord - 2);
@@ -229,6 +229,14 @@ static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std
     const unsigned after_deep = w.bits() + 8u + (deep_fits ? deep_bits : 1u);
     const bool steps_fits = valid_steps && after_deep + steps_bits + 16u <= cap_bits;
     const bool has_level = p[33] >= 8 && (p[rc::off::kV8 + 1] != 0 || deep_fits || steps_fits);
+    if (left) {   // judged on what is written: a block that fits but has no level byte to ride behind is left out too
+        left->card_no = rc::detail::get16(p + 8);
+        left->cap_bits = static_cast<std::uint16_t>(cap_bits);
+        left->deep = want_deep && !(has_level && deep_fits);
+        left->steps = valid_steps && !(has_level && steps_fits);
+        left->deep_need_bits = static_cast<std::uint16_t>(w.bits() + 8u + deep_bits + 16u);
+        left->steps_need_bits = static_cast<std::uint16_t>(after_deep + steps_bits + 16u);
+    }
     if (has_level) w.put(p[rc::off::kV8 + 1], 8);
     if (has_level && (deep_fits || steps_fits)) {
         if (deep_fits) {
@@ -303,9 +311,10 @@ static std::size_t pack_emk_v2(std::span<const std::uint8_t> rec, std::span<std:
 }
 
 std::size_t pack_v2(Type type, std::span<const std::uint8_t> in, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext,
-                    std::span<const std::uint8_t> steps_blk) {
+                    std::span<const std::uint8_t> steps_blk, LeftOut* left) {
+    if (left) *left = {};
     if (!valid_v1(type, in)) return 0;
-    if (type == Type::Card) return pack_card_v2(in, out, ext, steps_blk);
+    if (type == Type::Card) return pack_card_v2(in, out, ext, steps_blk, left);
     return pack_emk_v2(in, out);
 }
 

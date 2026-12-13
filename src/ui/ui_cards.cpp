@@ -765,7 +765,7 @@ void CardsPage::share_cur() {
     const std::size_t len = qrshare::records::card(cur_, ctx_.ui->share_buffer());
     if (scratch::held()) {   // no Deep block nor steps without the arena: the plain card, as before
         K2LOG("[SHARE] card without its Deep block and steps: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");
-        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now);
+        ctx_.ui->open_share_busy(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now);
         return;
     }
     {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()

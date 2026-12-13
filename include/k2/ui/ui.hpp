@@ -313,6 +313,8 @@ public:
     void stage_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len,
                      std::span<const std::uint8_t> ext = {}, std::span<const std::uint8_t> steps_blk = {});
     bool show_share(std::size_t len, uint32_t now_ms);
+    // The card opener's arena-busy path: the plain card, said on screen as without its Deep block and steps (no silent drop).
+    bool open_share_busy(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, uint32_t now_ms);
     // The open Share view (host tests); it exists only while Menu::Share is on the stack.
     const SharePage &share() const { return *find<SharePage>(Menu::Share); }
     // The open QR scan-test page (host tests); it exists only while Menu::QrTest is on the stack.

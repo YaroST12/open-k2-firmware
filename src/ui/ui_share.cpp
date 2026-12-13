@@ -75,14 +75,17 @@ void ShareRecord::stage(qrshare::Type type, std::uint8_t schema, std::string_vie
     len_ = len <= cap() ? len : 0;
     packed_ = false;
     v2_ = false;
+    left_ = {};
     if (len_ != 0 && qrshare::records::has_v2(type)) {
         // the card and the cable re-pack to schema v2 in place, in the one share record buffer (never longer than the v1
         // record, and smaller than any LZ4 block of it): the link form comes out as the smaller code
-        const std::size_t n = qrshare::records::pack_v2(type, {rec, len_}, {rec, cap()}, ext, steps_blk);
+        const std::size_t n = qrshare::records::pack_v2(type, {rec, len_}, {rec, cap()}, ext, steps_blk, &left_);
         if (n != 0) {
             len_ = n;
             schema_ = qrshare::records::kSchemaV2;
             v2_ = true;
+        } else {
+            left_ = {};
         }
     }
 }
@@ -205,7 +208,12 @@ void SharePage::paint(bool clear) {
     if (!caption_shown_) return;
 
     char text[qrview::kCells + 1];
-    qrview::draw_line_in(a, y, caption(text, link_ ? link_caption(type()) : title()));
+    qrview::draw_line_in(a, y, caption(text, link_ ? shown_caption() : title()));
+}
+
+std::string_view SharePage::shown_caption() const {
+    const qrshare::records::LeftOut &l = r_.left_out();
+    return l.any() ? left_caption(l.deep, l.steps) : link_caption(type());
 }
 
 // The line that names the code on show: `shown` with " i/n" for a part of the K2 data frames, "Scan i of n: <what>" for a part of
@@ -242,8 +250,10 @@ void SharePage::paint_info() {
     int y = 16;
     qrview::draw_line_in(a, y, link_ ? title().data() : caption(text, title()));   // title() is NUL terminated (ShareRecord::begin)
     y += kPitch;
-    qrview::draw_line_in(a, y, link_ ? caption(text, link_caption(type())) : K2_P("K2 data code"));
+    qrview::draw_line_in(a, y, link_ ? caption(text, shown_caption()) : K2_P("K2 data code"));
     y += kPitch;
+    const qrshare::records::LeftOut &l = r_.left_out();
+    if (l.any()) qrview::draw_line_in(a, 16 + 4 * kPitch, left_note(l.deep, l.steps, l.busy).data());   // a fixed row, under the hint's
     if (n_ > 0) {
         fmt::format(text, K2_P("QR version %d, %d px modules"), version(), look_.px);
         qrview::draw_line_in(a, y, text);

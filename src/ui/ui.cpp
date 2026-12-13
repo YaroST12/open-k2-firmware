@@ -894,7 +894,21 @@ bool Ui::show_share(std::size_t len, uint32_t now_ms) {
         return false;
     }
     K2LOG("[SHARE] type=%u %uB in %u part(s)\n", unsigned(share_rec_.type()), unsigned(len), share_rec_.parts());
+    const qrshare::records::LeftOut &lo = share_rec_.left_out();   // no silent drop: what the one code had no room for
+    if (lo.busy) return true;   // the opener logged why (scratch held)
+    if (lo.deep)
+        K2LOG("[SHARE] card %u: Deep block left out, needs %u bits, one code holds %u\n", unsigned(lo.card_no), unsigned(lo.deep_need_bits),
+              unsigned(lo.cap_bits));
+    if (lo.steps)
+        K2LOG("[SHARE] card %u: steps left out, needs %u bits, one code holds %u\n", unsigned(lo.card_no), unsigned(lo.steps_need_bits),
+              unsigned(lo.cap_bits));
     return true;
+}
+
+bool Ui::open_share_busy(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, uint32_t now_ms) {
+    stage_share(type, schema, title, len, {}, {});
+    share_rec_.mark_busy();
+    return show_share(len, now_ms);
 }
 
 #if K2_TWIN
