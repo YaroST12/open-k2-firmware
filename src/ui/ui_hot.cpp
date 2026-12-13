@@ -307,7 +307,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
             alert_over_ = false;
         }
     }
-    ctx_.fc = fastcharge::read();
+    ctx_.fc = fastcharge::label();   // Home's rule (SVOOC while a proven session is live), so every page and the remote state agree
     ctx_.fc_lines = fastcharge::lines();
     ctx_.vooc = fastcharge::vooc_live();
     {   // hard cap for requests and the measured VBUS for the engine's over-voltage abort
