@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The stepped UFCS handshake (k2/fastcharge/ufcs_hs.hpp) against modelled sources on a fake clock: every step stays short (no
-// main-loop pass over 20 ms, runs/2026-12-10-loopstalls-hw/soak test 30 blocked 220 ms), real sources still pass, and the
+// main-loop pass over 20 ms; UGREEN X865 2026-12-10 soak test 30 blocked 220 ms), real sources still pass, and the
 // failures still fail after every attempt.
 #include "k2/fastcharge/ufcs_hs.hpp"
 

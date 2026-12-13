@@ -381,7 +381,7 @@ private:
 // with interrupts masked; the app spans both banks, so no read-while-write). A source's own requests (Discover Identity,
 // Get_Sink_Cap, Get_Sink_Cap_Extended, VDMs) follow a new contract: 104 on record (2026-11) came a median 208 ms and 95 % within
 // 510 ms after PS_RDY, so a quiet link alone (kWriteQuietMs) lets a write start right inside that window
-// (runs/ugreen-qa/r2-stream: Get_Sink_Cap mid-write, answered 14.8 ms after the frame). A write starts once the link was quiet
+// (UGREEN X865: Get_Sink_Cap mid-write, answered 14.8 ms after the frame). A write starts once the link was quiet
 // for kWriteQuietMs AND the last Accept / PS_RDY is kAfterContractMs old, or after `max_wait_ms` of waiting whatever the link
 // does (a source that never goes quiet must not keep the records out for ever). A request a source makes later than that, or
 // during a forced write, still waits for the write: no time gate can bound it (docs/protocols/PD_SINK_REPLIES.md).

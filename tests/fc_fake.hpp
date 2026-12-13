@@ -45,7 +45,7 @@ struct FakeCharger : k2::fc::Env {
     // 0xB0/0xB1 pair is stored and never applied (scp_multi_set adds the multi-byte 0xB8 set it does apply).
     bool scp_set8_only = false;
     int scp_floor_mv = 0;
-    // FH22 USB-A (hardware 2026-12-08, runs/scp-unlock): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
+    // FH22 USB-A (hardware 2026-12-08): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
     bool scp_multi_set = false;
     std::uint32_t last_xfer = 0;
     bool stuck_at_12v = false;     // misbehaving charger: ignores requests and sits at 12 V once opened

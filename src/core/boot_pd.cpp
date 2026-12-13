@@ -49,7 +49,7 @@ namespace {
 
 // The init after fusb302::init() (report cards, the first UI build) keeps the main loop away for about a
 // second with a full store: Auto-CRC came on late, an acknowledged capabilities message went unanswered, the source sent a
-// Hard Reset and cut VBUS, and a K2 without another supply died (CUKTECH 120 W, 2026-11-09, runs/selfpwr-drop/cap1). So the
+// Hard Reset and cut VBUS, and a K2 without another supply died (CUKTECH 120 W, 2026-11-09). So the
 // PD link is served here, before that init, until the self-hold contract is Ready or kBringupMs pass.
 [[gnu::noinline]] void self_power_bringup() { bringup_loop(3000, true); }
 

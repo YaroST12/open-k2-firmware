@@ -946,7 +946,7 @@ int main() {
         g_stub.lim = {};
     }
 
-    // Trigger (runs/ui-trigger): the merged list (PD offers, then Scan and the FC modes), the shared Value / Confirm / Live
+    // Trigger: the merged list (PD offers, then Scan and the FC modes), the shared Value / Confirm / Live
     // screens for FC and for PD, then the list with a load behind the K2 and with no PD offers.
     {
         fixture();

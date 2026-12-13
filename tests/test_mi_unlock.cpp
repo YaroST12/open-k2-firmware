@@ -12,13 +12,13 @@
 namespace mu = k2::mi_unlock;
 
 namespace {
-// (a) Xiaomi 20K bank, 5 A cable identity (runs/xiaomi20k/2026-11-18-pd-epr-5a): PPS 5-11 V 3 A -> 5 A after the chain. PDO 1
+// (a) Xiaomi 20K bank, 5 A cable identity: PPS 5-11 V 3 A -> 5 A after the chain. PDO 1
 // also lost its DRD bit, which is no unlock.
 constexpr std::array<uint32_t, 7> kBankBefore = {0x0201912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000640C8, 0xC0DC323C, 0xC1903228};
 constexpr std::array<uint32_t, 7> kBankAfter = {0x0001912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000640C8, 0xC0DC3264, 0xC1903228};
-// (b) Baseus FH22 2C1A (runs/newcharger-2026-11-17/mi-fix-cuk6a): the chain completes and the list stays the same.
+// (b) Baseus FH22 2C1A: the chain completes and the list stays the same.
 constexpr std::array<uint32_t, 6> kFh22 = {0x0A81912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0xC9A43264};
-// (c) CUKTECH 120 W (runs/xiaomi-handoff-2026-11-17/reference-cuktech-c1-6a-worked): both APDOs 5 A -> 6 A.
+// (c) CUKTECH 120 W: both APDOs 5 A -> 6 A.
 constexpr std::array<uint32_t, 7> kCukBefore = {0x0A01912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000641F4, 0xC8DC3264, 0xC9903264};
 constexpr std::array<uint32_t, 7> kCukAfter = {0x0A01912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000641F4, 0xC8DC3278, 0xC9903278};
 

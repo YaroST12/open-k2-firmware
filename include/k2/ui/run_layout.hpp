@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The charger-test Running view's layout in the 208 x 240 body ("ladder", lab runs/running-view/blank-lab.html concept 6b), as
+// The charger-test Running view's layout in the 208 x 240 body ("ladder", Running view lab concept 6b), as
 // constants the page and its tests share. Under the run strip the body splits in two columns at a 1 px rule (x66):
 //   Run strip : "done/total", the pass / fail / skip counters, the clock (y3), the progress bar as its rule (y22..24, 3 px).
 //   Ladder    : x0..65, y28..237: a vertical volts axis zoomed on the step (kit::Ladder): the pass window as a bracket, the

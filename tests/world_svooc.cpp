@@ -23,7 +23,7 @@
 namespace wsvooc {
 namespace {
 
-// Hardware run 8 (2026-11-12, runs/svooc-trigger-hw/run8_long.log.txt): the commands up to the 0x86 and their start, ms after
+// Hardware run 8 (2026-11-12): the commands up to the 0x86 and their start, ms after
 // the wake; then 0x82 every 44 ms.
 struct Cmd { std::uint8_t cmd; double t_ms; };
 constexpr std::array<Cmd, 34> kRun8{{

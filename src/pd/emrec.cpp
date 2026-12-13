@@ -58,7 +58,7 @@ constexpr std::array<BuiltinInfo, kBuiltinRows> kBuiltins{{
     // Captured 2026-11-06 from the user's cables (reverse-engineered), cable VDO 0x000A2640: 5 A, 50 V, EPR, Type-C plug.
     {"[EPR 50V 5A]", "EPR 50V 5A", "Passive cable, EPR 50V 5A",
      {0xFF00A041u, 0x18002B01u, 0x00000910u, 0x40516910u, 0x000A2640u}, 2},
-    // A sniffed Xiaomi-VID cable (runs/kowsi captures, 2026-11-11, reverse-engineered): passive, 20 V 5 A, no EPR. Until
+    // A sniffed Xiaomi-VID cable (2026-11-11, reverse-engineered): passive, 20 V 5 A, no EPR. Until
     // 2026-11-17 id 2 was "CUKTECH 6A" (0x2B01:0x4051, 50 V 5 A EPR).
     {"[Xiaomi 6A]", "Xiaomi 6A", "Xiaomi VID 20V 5A",
      {0xFF00A041u, 0x18602717u, 0x00000000u, 0x00000000u, 0x00082040u}, 2},

@@ -6,7 +6,7 @@
 // kHsGapUs apart. Hardware-verified on UFCS sources (Baseus FH22, CUKTECH 10, UGREEN X865).
 //
 // The old handshake ran all of it in one call (61 ms per failed attempt, three attempts in a row: a 220 ms main-loop stall,
-// runs/2026-12-10-loopstalls-hw/soak test 30). Here the 50 ms low, the 4th-signal watch, the release watch and the gap
+// UGREEN X865, 2026-12-10 soak test 30). Here the 50 ms low, the 4th-signal watch, the release watch and the gap
 // between attempts are steps; only the two pulses run as one burst (kBurstMaxUs), because their 2 ms / 8 ms widths are
 // timed against the D+ edges in microseconds. A burst ends at the first edge D+ misses: the attempt has failed by then.
 //

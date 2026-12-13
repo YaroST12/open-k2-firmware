@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The inline VOOC frame decoder (k2/fastcharge/vooc_decode.hpp) against the two OnePlus 15 + SUPERVOOC 120 W slices of
-// runs/2026-11-11-op15-svooc/cap1.edges that tests/test_vooc_edges.py decodes with tools/vooc_edges.py: the numbers below
+// the 2026-11-11 edge capture (tests/fixtures/op15_svooc_*.edges) that tests/test_vooc_edges.py decodes with tools/vooc_edges.py: the numbers below
 // are the tool's summary of the same files, so the firmware and the tool share one set of framing rules.
 #include <cstdio>
 #include <fstream>

@@ -621,7 +621,7 @@ var K2Kit = (function () {
     };
   }
 
-  // ---- page bodies (approved lab runs/ui-web-mirror): edge-to-edge sections, the id block, tag-over-value cells, a picker, bars,
+  // ---- page bodies (approved web mirror lab): edge-to-edge sections, the id block, tag-over-value cells, a picker, bars,
   // tallies, the Link slices, plain item rows and the SVG trends. Strings in, strings out; html fields are kit markup (unitHtml).
   function unitHtml(k, value, unit) {
     return '<span class="k-u-' + k + '">' + esc(value) + "</span>" + (unit ? '<span class="k-un k-u-' + k + '">' + esc(unit) + "</span>" : "");

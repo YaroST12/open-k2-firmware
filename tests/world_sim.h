@@ -132,7 +132,7 @@ struct ChargerModel {               // a PD source on one CC line (its Rp), the 
     double caps_period_ms = 150;    // tTypeCSendSourceCap while nobody acknowledges
     int caps_count = 50;            // nCapsCount: then no PD (VBUS stays at 5 V)
     double sender_response_ms = 27; // tSenderResponse: acknowledged caps with no Request = Hard Reset
-    double accept_ms = 6, ps_rdy_ms = 90;   // Request -> Accept -> PS_RDY (runs/selfpwr-drop/e8: 5.9 ms, 90.1 ms)
+    double accept_ms = 6, ps_rdy_ms = 90;   // Request -> Accept -> PS_RDY (self-powered experiment E8: 5.9 ms, 90.1 ms)
     double hr_off_ms = 800;         // a Hard Reset: VBUS off, then back after tSrcRecover (0.66-1 s) without a CC check
 };
 struct PowerModel {                 // the K2's supply (all inferred, see docs/dev/TESTING.md)

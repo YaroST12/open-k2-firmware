@@ -36,7 +36,7 @@ Every agent working on this repository must reference and maintain `docs/ROADMAP
 
 - **Before starting work**: Search `docs/ROADMAP.md` (`rg -n`) for existing entries under `## Current bugs`, `## Specified work (not started)`, `## Not verified on hardware`, or feature tables so work aligns with prior specs, root-cause notes, and priorities.
 - **After completing work or finding bugs**: Update `docs/ROADMAP.md` with your progress — mark completed/partial items with the commit hash, add newly discovered bugs or follow-ups under `## Current bugs`, and move items between sections as appropriate.
-- **Hardware verification honesty**: Only mark an item `verified` / move it to `## Verified on hardware` (with date, hardware setup, and evidence) after observing it on a real K2; passing host tests alone stays `not verified`.
+- **Hardware verification honesty**: Only mark an item `verified` / move it to `## Verified on hardware` (with date, hardware setup, and evidence) after observing it on a real K2, with the evidence as facts (numbers, log lines); `runs/` is local, so never cite its paths in tracked files. Passing host tests alone stays `not verified`.
 
 ## Critical Workflow & Hardware Guardrails
 

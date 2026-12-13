@@ -45,7 +45,7 @@ std::vector<ToggleOut> run(const std::vector<Row>& rows, bool landing = true, in
     return hits;
 }
 
-// The UGREEN 65W's APDO 6 down-map: 4 of 799 levels, nothing else (the prototype's finding, runs/2026-12-10-pps-map).
+// The UGREEN 65W's APDO 6 down-map: 4 of 799 levels, nothing else (the prototype's finding).
 void real_map_four_hits() {
     const std::vector<Row> rows = load_map();
     CHECK_EQ(int(rows.size()), 800);

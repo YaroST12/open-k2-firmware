@@ -5,7 +5,7 @@
 // edge) one at a time and keeps a small live summary of what a phone and its adapter say to each other. It only reads
 // words: it has no pin, register or driver in reach (tests/test_vooc_decode_isolation.py checks the includes).
 //
-// The framing rules are tools/vooc_edges.py's (reverse-engineered from runs/2026-11-11-op15-svooc/cap1.edges):
+// The framing rules are tools/vooc_edges.py's (reverse-engineered from the 2026-11-11 OnePlus 15 + SUPERVOOC edge capture):
 //   - edges that repeat the previous (dm, dp) state are dropped (the two EXTI lines race);
 //   - a pulse is a D+ fall then a rise; pulses whose rises are at most kGroupGapUs apart form one frame;
 //   - bit k of a frame is D- just before pulse k+1 falls, the last bit D- kLastBitDelayUs after the last rise;

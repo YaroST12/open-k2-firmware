@@ -1048,7 +1048,7 @@ static void test_kind_pref_record() {
 }
 
 // An inline interrogation's answers as a twin: identity, sink PDOs, the PD 3 answers, the USB words, and the contract it
-// sniffed before asking (the Canon on its own charger, runs/clone-canon).
+// sniffed before asking (the Canon on its own charger).
 static void test_from_interrogated() {
     pd::IqStatus st;
     st.phase = pd::IqPhase::Done;

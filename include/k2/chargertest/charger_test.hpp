@@ -221,7 +221,7 @@ inline constexpr uint32_t kLegacyNoVbusMs = 2000;
 // (was a 20 s wait ending "blocked by PD").
 inline constexpr uint32_t kOppoNoVbusMs = 2000;
 // pattern output-reset-after-unanswered-scp: a source that cuts its own output between two rows of a PD-silent Legacy unit and
-// announces Source_Capabilities again when VBUS is back (UGREEN X865, runs/ugreen-qa/r1a-stream: first frame ~300 ms after the
+// announces Source_Capabilities again when VBUS is back (UGREEN X865, 2026-11-15: first frame ~300 ms after the
 // return; its PD-silent attach announced for ~6.1 s). The next row waits after the return: kRestartCapsMs with no frame means the
 // source is not announcing; a frame means kLegacyQuietMs of quiet after the last one (the driver drops stale caps after 2 s, so the
 // fc engine's link guard passes). kRestartSettleMs from the return bounds the wait (~0.3 + 6.1 + 2.5 s = 8.9 s on the X865); a
@@ -251,7 +251,7 @@ void legacy_tune_reset();
 // source's own announcements as a PD contract and refuses the fast-charge start. quiet_ms under it (link::kCapsStaleMs) means the run
 // starts inside that window, so the guard's "PD contract" (and only that one, never a load) must not stop the Runner's own Legacy request.
 bool legacy_guard_override();
-// pattern reannounce-after-own-release (Anker IQ4, runs/qc2b-2026-11-21): a source that reads the engine's D+/D- release as a re-plug
+// pattern reannounce-after-own-release (Anker IQ4): a source that reads the engine's D+/D- release as a re-plug
 // announces its list to the PD-silent sink again (first frame 0.1 to 0.5 s after the release, VBUS at 5 V all along). The first release of
 // a silent Legacy attach is watched for kOwnReleaseCapsMs (the 500 ms line discharge + kRestartCapsMs); a frame in it is the source's
 // answer to our own release, not PD traffic: the unit waits in place for kLegacyQuietMs of quiet (at most kRestartSettleMs) instead of
@@ -286,7 +286,7 @@ inline constexpr uint32_t kCutMinMs = 200, kCutWindowMs = 2000;
 inline constexpr uint8_t kCutRetries = 3;
 // A 5 V-held legacy step on a port with a learned cut period must end inside one clean window. The CUKTECH USB-A port cuts every
 // 7.04 s with a dark of ~1.0 s; a retry starts ~0.15 s after the comeback, so the next fall comes ~5.86 s after the retry's start
-// (measured, runs/cuktech-usba/medium3-stream, 2026-11-15): 5500 ms is what a step may take, with ~0.3 s to spare.
+// (measured, 2026-11-15): 5500 ms is what a step may take, with ~0.3 s to spare.
 inline constexpr uint32_t kCutStepBudgetMs = 5500;
 inline constexpr unsigned kCutOnsets = 8;   // the onsets kept to read the cut period from (the median gap between them)
 // pattern usb-a-cuts-on-low-dpdm: a USB-A port drops VBUS to ~2-2.5 V for ~4 s when D+/D- are held near 0 V for about a second or

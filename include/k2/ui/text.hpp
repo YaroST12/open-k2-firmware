@@ -28,7 +28,7 @@ const Glyph *find_glyph(const Font &f, uint32_t cp);
 // colours, place and ground). Every glyph lies inside its advance cell, so outside the union of the two ink boxes the cell is
 // ground either way. The box is in cell pixels (x from the cell's left, y from the line-box top, inclusive); false when neither
 // glyph has ink. Font metadata only (no decode); for digit pairs it is 47 % of a 24 px cell and 72 % of a 48 px one, and equals
-// the exact box of the differing pixels (runs/draw-protocol/glyphstat.cpp).
+// the exact box of the differing pixels.
 struct CellBox { int16_t x0, y0, x1, y1; };
 bool glyph_change_box(const Font &f, uint32_t was, uint32_t now, CellBox &box);
 

@@ -437,7 +437,7 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual((step["result"], step["reason"], step["explanation"]), ("skip", "D+/D- open: flip or data cable", "lines open"))
 
     def test_reason_42_withdrawn_by_source_decodes(self):
-        # Hardware-run item 8 (2026-11-09, runs/2026-11-09-splitter): the re-plan row's new Reason::Withdrawn (#42)
+        # Hardware-run item 8 (2026-11-09): the re-plan row's new Reason::Withdrawn (#42)
         # must decode, not raise FrameError("invalid charger-test row") - ct_start.py crashed at the summary with it.
         self.assertEqual(len(kr.TEST_REASONS), 59)   # + NotBbk (#55) + NoVbusOppo (#56) + Dips (#57) + CutNoReply (#58); 43 reasons + WrongVoltage (#43) + NeedsLoad (#44) + Floored (#45) + StepResolution (#46) + Loop (#47) + Advertised (#48) + LightLevel (#49) + PortCuts (#50) + Folded (#51) + MiChain (#52) + ProgCheck (#53) + LinesOpen (#54)
         self.assertEqual(kr.TEST_REASONS[42], "withdrawn by source")
@@ -450,7 +450,7 @@ class ChargerTest(unittest.TestCase):
             kr.decode_charger_test(page(HEADER2, 0, [bytes(bad)]))
 
     def test_reason_43_wrong_voltage_on_5v_contract_decodes(self):
-        # ROADMAP 2026-11-09 (runs/2026-11-09-splitter/streamB2): a 5 V contract (PS_RDY at PDO 1) held at the
+        # ROADMAP 2026-11-09: a 5 V contract (PS_RDY at PDO 1) held at the
         # wrong voltage (pattern shared-bus-split) fails the unit as Reason::WrongVoltage (#43), not "no PD
         # after re-attach" - the row must decode with the measured (highest) VBUS, not raise FrameError.
         self.assertEqual(kr.TEST_REASONS[43], "wrong voltage on 5V contract")

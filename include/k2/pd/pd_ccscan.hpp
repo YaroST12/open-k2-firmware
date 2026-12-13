@@ -112,7 +112,7 @@ constexpr std::uint8_t ra_rule_line(std::int32_t cc1_mv, std::int32_t cc2_mv) {
 // the scan's first choice; for a line already attached and showing nothing, the live net next to it is the better line.
 // Inline it is the normal look of a wrong latch: the sink's second Rd grounds the unused net through the K2 (hardware
 // 2026-11-11, NOVOO -> K2 -> Legion side port: attached CC2 at 0 mV, CC1 1678 mV for 630 ms until the no-Rp detach,
-// runs/2026-11-11-integ-hw/twin/h-side-inline). The caller still confirms the new line with the comparator.
+// the twin h-side-inline capture). The caller still confirms the new line with the comparator.
 // `ra_ok`: the K2 has no Rd or VCONN of its own on the nets, so ra_rule_line() may name the line too.
 constexpr std::uint8_t rd_window_override(std::int32_t cc1_mv, std::int32_t cc2_mv, std::uint8_t active, bool ra_ok = false) {
     if (active == 0) return 0;

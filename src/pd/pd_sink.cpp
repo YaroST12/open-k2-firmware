@@ -867,7 +867,7 @@ K2_HOT void Sink::release(std::uint32_t now) {
     // Another Request is in flight (for a voltage above 5 V): the sink is the single gate, so the release is queued behind it
     // and goes out at its PS_RDY / Reject (settle_release). A second Request now would be sent before the first one's PS_RDY, the
     // source's Accept and PS_RDY for the first would be taken as the answer to the second, and the sink would believe in 5 V while
-    // VBUS stays up (Anker splitter after its mid-run re-announce, hardware 2026-11-09, runs/anker-split/bb9.txt).
+    // VBUS stays up (Anker splitter after its mid-run re-announce, hardware 2026-11-09).
     // (A Request that is only waiting - the Wait retry timer, the Xiaomi chain guard - has not gone out: nothing to queue behind.)
     const bool in_flight = st_.state == SinkState::Transition ||
                            (st_.state == SinkState::Requesting && !retry_pending_ && deferred_ == Deferred::None);

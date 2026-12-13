@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // tools/web/transcap.js against the Python decoder: the frozen streams in tests/fixtures/transcap_golden.json
-// (made by runs/web-report/gen_transcap_golden.py from a mirror of the C++ encoder, decoded by tools/transcap.py).
+// (made by a local generator from a mirror of the C++ encoder, decoded by tools/transcap.py).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

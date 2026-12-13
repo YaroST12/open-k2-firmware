@@ -1326,7 +1326,7 @@ static void scp_unkept_or_stale_sessions_release() {
         CHECK(e.state() == State::Failed && e.fail() == Fail::Detected && !e.held() && c.resets == 2);
     }
 }
-// Baseus FH22 USB-A (runs/scp-hv, 2026-12-08; limits 0x92..0x95 = B2 CC 5E 9E: 5-12 V, 3 A): the 16-bit set is stored and never
+// Baseus FH22 USB-A (2026-12-08; limits 0x92..0x95 = B2 CC 5E 9E: 5-12 V, 3 A): the 16-bit set is stored and never
 // applied (0xB0/0xB1 = 0x2710 read back, 0xB8/0xB9 stay 0x1388), and 0xCA below the 5 V floor is held at 5 V. A flat row whose
 // readback never showed the target is "set not taken", not the charger's "acked, no change".
 static FakeCharger* fh22_usba(FakeCharger& c) {
@@ -1340,7 +1340,7 @@ static FakeCharger* fh22_usba(FakeCharger& c) {
     c.regs[0x94] = 0x5E;
     return &c;
 }
-// FH22 USB-A, 2026-12-08 (runs/scp-unlock t8): the multi-byte write 0x1B 0xB8 len 2 applies the 16-bit set; 10 V follows.
+// FH22 USB-A, 2026-12-08: the multi-byte write 0x1B 0xB8 len 2 applies the 16-bit set; 10 V follows.
 static void scp_fh22_follows_10v_through_the_multibyte_set() {
     FakeCharger c;
     fh22_usba(c)->scp_multi_set = true;

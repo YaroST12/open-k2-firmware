@@ -8,7 +8,7 @@
 // charger) leaves its CC lines open, and a coupled net (the PLUS key shares CC2) can read 1.2 V or more with nothing behind
 // it. The scan then reports an attach on that line. The first Rd the K2 presents (a re-read, the charger test START, a PD
 // trigger) goes on the same wrong line, reads 0 V, and ended in a "no Rp on the active line" detach after 500 ms without
-// the other line ever being tried (hardware 2026-11-09, runs/anker-split). A real sink presents its Rd on the line, and on
+// the other line ever being tried (hardware 2026-11-09). A real sink presents its Rd on the line, and on
 // no answer toggles to the other one: this does the same, one Rd at a time (never Rd on both lines: that pair is the Debug
 // Accessory signature, a source that sees it turns its Rp off).
 //
@@ -23,7 +23,7 @@ namespace k2::pd {
 
 inline constexpr std::uint32_t kRdSeekDwellMs = 200;   // Rd on, no Rp this long: the line is wrong (a sink's tCCDebounce is 100-200 ms; the pin path's Rp came ~20 ms after the Rd)
 inline constexpr std::uint8_t kRdSeekMoves = 3;        // A -> B -> A -> B; then the ordinary 500 ms no-Rp detach on the last line
-// pattern slow-rp-wake (2026-11-09, Anker 2-way splitter behind a Baseus 140 W, runs/2026-11-09-splitter): a source that is
+// pattern slow-rp-wake (2026-11-09, Anker 2-way splitter behind a Baseus 140 W): a source that is
 // there but asleep reads ~3.0-3.3 V OPEN (its standby sink-detect pull-up, high impedance) and collapses below 200 mV
 // (BC_LVL=0) under our Rd - a real Rp never does that (even the default-USB Rp holds ~0.4 V against 5.1 kOhm). Its 3 A Rp
 // showed 1072 ms after the Rd landed on its line (bb-pin2b.txt). So a line that read the standby signature open gets
@@ -39,7 +39,7 @@ inline constexpr std::int32_t kStandbyOpenHiMv = 3150;   // at/above this an ope
 // "Source asleep" hint (ui_connection) decides from this window; the seek's own standby() keeps its open-ended
 // bound, the one it was hardware-verified with.
 constexpr bool standby_signature(std::int32_t open_mv) { return open_mv >= kStandbyOpenMv && open_mv < kStandbyOpenHiMv; }
-// idle-wake-2 (bench 2026-11-10, runs/2026-11-10-merge2-hw/wake2): the open levels the idle wake decides from. The UI feeds
+// idle-wake-2 (bench 2026-11-10): the open levels the idle wake decides from. The UI feeds
 // the ADC levels one tick late (a ~15 ms average, refreshed every ~20 ms), so the first samples after our Rd went on or came
 // off carry the old Rd's tail (cc1 = 6 mV under the old Rd, noted as "open"), and CC2 spikes to 3.28 V for a tick during a
 // FUSB302 measurement pulse. An open level is noted only after the Rd has been in its present state for kOpenSettleMs, and
@@ -125,7 +125,7 @@ private:
 };
 
 // The direct-plug line fallback (pattern direct-plug-one-line-wake, 2026-11-11, a 100 W charger plugged straight into the K2's
-// top port, runs/2026-11-11-vidless-6a/novoo-rg100): with the source's receptacle against ours BOTH CC lines carry its Rp, the
+// top port): with the source's receptacle against ours BOTH CC lines carry its Rp, the
 // scan picks one of them, and a charger that wakes only with the Rd on the other line stayed dark for ever (Rd on CC1: the Rp
 // divider read 1.64 V, no VBUS for 7.5 s; Rd on CC2: Source_Capabilities 210 ms later). The old seek moves only off a line
 // with no Rp, and the key-mode move "a direct plug stays". So when our single Rd sits on a line that shows the Rp, the other

@@ -251,12 +251,12 @@ The host tests draw each page to a 240x240 buffer. With `K2_DUMP=<dir>` set, the
 ```bash
 make host-build/test_ui_mockup host-build/test_ui_charger_test host-build/test_ui_pdspec_tool host-build/test_ui_cards \
      host-build/test_ui_pages host-build/test_ui_connection_page host-build/test_ui_capture
-mkdir -p runs/shots runs/png
-for t in capture mockup charger_test pdspec_tool cards pages connection_page; do K2_DUMP=runs/shots ./host-build/test_ui_$t; done
-python3 tools/panel2png.py runs/shots runs/png --scale 2
+mkdir -p host-build/shots host-build/png
+for t in capture mockup charger_test pdspec_tool cards pages connection_page; do K2_DUMP=host-build/shots ./host-build/test_ui_$t; done
+python3 tools/panel2png.py host-build/shots host-build/png --scale 2
 ```
 
-Each picture is one frame of `runs/png` (the dump name without `k2_` and `.panel`), reduced to 128 colours (`Image.quantize(128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)` in PIL):
+Each picture is one frame of `host-build/png` (the dump name without `k2_` and `.panel`), reduced to 128 colours (`Image.quantize(128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)` in PIL):
 
 | Picture in `docs/img/ui` | Frame | Driver |
 | :--- | :--- | :--- |
