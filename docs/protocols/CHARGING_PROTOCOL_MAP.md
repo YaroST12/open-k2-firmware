@@ -1,12 +1,14 @@
 # Charging protocol map: proprietary fast-charge families vs. open standards
 
+Updated 2026-12-13: prose pass.
+
 A vendor-by-vendor map of the fast-charging protocol **families** in the phone/laptop ecosystem, written for the
 K2 tester and spoofer. Where `docs/protocols/FASTCHARGE_PROTOCOLS.md` covers the **wire-level**
-D+/D- protocols the K2 speaks, this document maps the **families**: who owns them, what transport they run on,
-their power tiers, and, critically for a tester, whether they need a special cable or are just PD/PPS in disguise.
+D+/D- protocols the K2 speaks, this document maps the **families**.
+For each family it lists the owner, the transport, the power tiers, and whether it needs a special cable or is just
+PD/PPS in disguise. A tester needs that last fact most.
 
-Sources are inline markdown links; community/Reddit claims are marked *(community)* and anything not verified
-against a primary or reputable secondary source is marked *(uncertain)*. Compiled 2026-11 from web research.
+Sources are inline markdown links. Community/Reddit claims carry the mark *(community)*. Anything not verified against a primary or reputable secondary source carries the mark *(uncertain)*. Compiled 2026-11 from web research.
 
 ---
 
@@ -52,11 +54,14 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
   **150W** on the Ace 5 Ultra (20V/7.5A).
 - **Transport on USB-C**: still **D+/D-** (the USB 2.0 pair exists in C-to-C cables): OPPO's own technical paper
   states "D+ 用于传输握手信号的 CLK 数据，D– 用于传输握手信号的 DATA", charger clocks D+, phone answers on
-  D-. Confirmed on our hardware: 71k-edge D+/D- capture of a OnePlus 15 on a SUPERVOOC 120W brick
-  (`docs/protocols/FASTCHARGE_PROTOCOLS.md` §3). The brick also advertises PD on CC (capped at 65W: 20V/3.25A +
+  D-.
+  - Confirmed on our hardware: 71k-edge D+/D- capture of a OnePlus 15 on a SUPERVOOC 120W brick
+  (`docs/protocols/FASTCHARGE_PROTOCOLS.md` §3).
+  - The brick also advertises PD on CC (capped at 65W: 20V/3.25A +
   PPS 5–21V/3.25A, oneplus.com, ChargerLAB teardown of OSABBCBBAC) and lists **SVID 0x22D9** on Discover SVIDs
-  *(HW capture, OSABBCBBAE)*; **no public source documents a 0x22D9 VDM unlock**, realme's GPL kernel
-  (`oppo_vooc.c`) has no PD-VDM path, so treat 0x22D9 as discovery-only *(uncertain, open item §18.5)*.
+  *(HW capture, OSABBCBBAE)*.
+  - **No public source documents a 0x22D9 VDM unlock.** realme's GPL kernel
+    (`oppo_vooc.c`) has no PD-VDM path, so treat 0x22D9 as discovery-only *(uncertain, open item §18.5)*.
 - **Cable e-marker**: C-to-C SuperVOOC cables carry an e-marker with **VID 0x22D9**; whatcable #525 shows the
   12A cable's Cable VDO 0x700A2E40 = standard **5A @ 50V** field, the "12A" is marketing/vendor handshake, there
   is no PD-standard >5A field. USB-A cables use an extra plug pin (USB3 GND_DRAIN) + TI single-wire auth IC.
@@ -71,13 +76,16 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
   per [tinkervault HyperCharge](https://www.tinkervault.com/usb-fast-charging-protocols/hypercharge)), **300W demoed
   at MWC 2023-02-28** (not production). mi.com official for the 120W combo: 11V/6A, 20V/6A.
 - **Transport on USB-C (validated 2026-11)**: standard PD PPS **plus an unstructured-VDM authentication chain
-  under SVID 0x2717** — primary code in [MiCode/Xiaomi_Kernel_OpenSource](https://github.com/MiCode/Xiaomi_Kernel_OpenSource)
+  under SVID 0x2717**.
+  - Primary code in [MiCode/Xiaomi_Kernel_OpenSource](https://github.com/MiCode/Xiaomi_Kernel_OpenSource)
   (`courbet-r-oss` branch, `drivers/usb/pd/usbpd.h`: `USB_PD_MI_SVID 0x2717`, uVDM cmds 1–10 = version/voltage/
-  temp/session-seed/auth-digest/VERIFIED/…; 4-word payloads byte-swapped; on `pd_verifed=1` the phone sends
-  Get_Source_Cap and re-reads caps). The charger raises its PPS APDO current **5A→6A only after VERIFIED**
+  temp/session-seed/auth-digest/VERIFIED/…; 4-word payloads byte-swapped). On `pd_verifed=1` the phone sends
+    Get_Source_Cap and re-reads caps.
+  - The charger raises its PPS APDO current **5A→6A only after VERIFIED**
   *(HW: CUKTECH 10 GaN 120W, VID 0x2B01, opener `0x27170101`, chain `0x27170201..0A`, then APDOs at 6A)*.
-  Public reimplementations with published digest keys: [ianchb/xiaomi-mipps-auth](https://github.com/ianchb/xiaomi-mipps-auth)
-  (HMAC-SHA256 over challenge‖adapter_id) and forks. On USB-A it is the proprietary "Surge Charge / MiPPS"
+  - Public reimplementations with published digest keys: [ianchb/xiaomi-mipps-auth](https://github.com/ianchb/xiaomi-mipps-auth)
+  (HMAC-SHA256 over challenge‖adapter_id) and forks.
+  - On USB-A it is the proprietary "Surge Charge / MiPPS"
   D+/D- protocol.
 - **Cable gating**: 120W needs a **proprietary 6A USB-C cable**; with a standard 5A (100W/240W) cable the phone
   caps at 100W ([tinkervault HyperCharge](https://www.tinkervault.com/usb-fast-charging-protocols/hypercharge)).
@@ -87,16 +95,19 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
 ## 4. Huawei SuperCharge (SCP / FCP)
 
 - **FCP** (Fast Charge Protocol, 9V/2A) and **SCP** (SuperCharge Protocol) run a **D+/D- ACCP single-wire
-  register protocol** (D+ held 0.6V at BC1.2 entry, frames on D-, 160µs UI, odd parity, CRC-8/0x39; regs 0x80 =
-  SCP-supported, 0xA0 = control (0xC0 = output enable), 0xB0/B1 = voltage boundary mV, 0xB8/B9 = applied voltage mV (multi-byte write 0x1B on the FH22), 0xB2/B3 = current mA), the K2 spec
-  covers the wire patterns (`docs/protocols/FASTCHARGE_PROTOCOLS.md` §2) and the register map is now public in
+  register protocol**.
+  - Wire: D+ held 0.6V at BC1.2 entry, frames on D-, 160µs UI, odd parity, CRC-8/0x39.
+  - Registers: 0x80 =
+    SCP-supported, 0xA0 = control (0xC0 = output enable), 0xB0/B1 = voltage boundary mV, 0xB8/B9 = applied voltage mV (multi-byte write 0x1B on the FH22), 0xB2/B3 = current mA.
+  - The K2 spec
+    covers the wire patterns (`docs/protocols/FASTCHARGE_PROTOCOLS.md` §2). The register map is now public in
   [Huawei's GPL kernel `adapter_protocol_scp.c`](https://github.com/Huawei-Dev/android_kernel_huawei_kirin970),
   the public [CCSA draft App. B](https://qxb-img-osscache.qixin.com/standards/cffee4628ca228767edbc6482c25ca32.pdf)
   and [kralonur/embedded-charging-protocols-rs](https://github.com/kralonur/embedded-charging-protocols-rs).
-  Tiers: 22.5W (FCP 9V/2A), **40W** (10V/4A), **66W** (SCP 11V/6A), **100W** "Super Turbo" (= **20V/5A** on C)
+  - Tiers: 22.5W (FCP 9V/2A), **40W** (10V/4A), **66W** (SCP 11V/6A), **100W** "Super Turbo" (= **20V/5A** on C)
   ([PowerRadix roundup](https://www.powerradix.com/blog/usb-fast-charging-protocols-everything-you-need-to-know/);
-  [tinkervault FCP/SCP](https://www.tinkervault.com/usb-fast-charging-protocols/huawei-fcp-scp)). Laptop bricks go
-  higher over C: SCP 3.3–21V up to **127W** (HONOR HN-200500CP0, MateBook X Pro 140W —
+  [tinkervault FCP/SCP](https://www.tinkervault.com/usb-fast-charging-protocols/huawei-fcp-scp))
+  - Laptop bricks go higher over C: SCP 3.3–21V up to **127W** (HONOR HN-200500CP0, MateBook X Pro 140W —
   [ChargerLAB teardown](https://www.chargerlab.com/teardown-of-honor-100w-gan-charger-for-laptop-hn-200500cp0/)).
 - USB-C Huawei bricks (65W+) are largely **PD/PPS** with SCP layered on the C port. No proprietary cable needed on
   USB-C beyond a 5A e-marked cable for 100W. 0x12D1 is Huawei's **USB VID** (usb.ids), not a documented PD SVID —
@@ -186,7 +197,7 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
   3.6–12V (Class A) / up to 20V (Class B). **QC 3+** (2020): **20mV steps**.
 - **QC 4 / 4+** (2018/2020): mandates **USB PD 3.0 PPS** (20mV steps, 3.3–21V), i.e. QC4+ chargers are PD PPS
   chargers with QC branding ([szapphone QC4 guide](https://www.szapphone.com/blog/qualcomm-qc-4-0-guide/)).
-- **QC 5** (2020): up to **100W+**, 3.3–20V, PD PPS-compatible; QC 5 with **PD 3.1** supports **SPR AVS** (15–20V,
+- **QC 5** (2020): up to **100W+**, 3.3–20V, PD PPS-compatible. QC 5 with **PD 3.1** supports **SPR AVS** (15–20V,
   100mV steps) and **EPR up to 240W** ([Qualcomm QC5 page](https://www.qualcomm.com/products/features/quick-charge);
   [androxus standards explainer](https://androxus.com/blog/images/ampere-watt-volt-explained/hero.webp/)). QC5's own
   finer-grained mode is sometimes described as AVS-style 10mV-class adjustment *(uncertain, Qualcomm does not
@@ -211,10 +222,10 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
   [CAICT/TAF 2025 conference](https://gma.caict.ac.cn/plat/news/ufcs-2025-industry-promotion-meeting-held-in-shenzhen)).
   ITU-T **L.1004 (07/2025)** internationalized UFCS ([ITU-T L.1004](https://www.itu.int/rec/T-REC-L.1004)).
 - **Signalling transport (validated against the standard PDFs 2026-11)**: **D+/D- full-duplex UART on both USB-A
-  and USB-C ports**, the standard states devices communicate over the D+/D- channel (8N1 frame, 115200 bps
-  default; the 2022 revision adds 57600/38400 fallbacks). CC is *not* used by UFCS; on C ports, plain PD/PPS runs
-  on CC alongside. This matches what the K2 implements: UFCS on USART2 (PA2/PA3 = D-/D+, 115200 8N1) —
-  `docs/protocols/FASTCHARGE_PROTOCOLS.md` §4. *(Earlier revision of this doc said "CC-line BMC", that was wrong.)*
+  and USB-C ports**. The standard states that devices communicate over the D+/D- channel (8N1 frame, 115200 bps
+  default; the 2022 revision adds 57600/38400 fallbacks). UFCS does not use CC; on C ports, plain PD/PPS runs
+  on CC alongside. This matches what the K2 implements: UFCS on USART2 (PA2/PA3 = D-/D+, 115200 8N1), see
+  `docs/protocols/FASTCHARGE_PROTOCOLS.md` §4.
 - Voltage档: **5V: 3.4–5.5V, 10V: 5.5–12V, 20V: 12–21V, 30V: 21–36V** (30V档 reserved for >200W supplies) —
   per the T/TAF 083 standard text.
 - **Authentication**: per the standard, when UFCS power exceeds a vendor-set threshold the sink must perform
@@ -290,7 +301,7 @@ version of the research brief; every claim was re-checked by a dedicated subagen
   `usbpd.h` (`USB_PD_MI_SVID 0x2717`, uVDM type byte 1=REQ/2=ACK, cmds 1–10), 4-word byte-swapped seed/digest
   payloads, `pd_verifed=1` → Get_Source_Cap → charger re-advertises APDOs at 6A (our CUKTECH capture: opener
   `0x27170101`, chain `0x27170201..0A`, then 5–11V/6A and 5–20V/6A). The phone never requests above the
-  advertised APDO, the "unlock" is the charger's reaction to VERIFIED + cable [I]. Public reimplementations
+  advertised APDO. The "unlock" is the charger's reaction to VERIFIED + cable [I]. Public reimplementations
   with published digest keys: [ianchb/xiaomi-mipps-auth](https://github.com/ianchb/xiaomi-mipps-auth) and forks
   (rponeawa, blu-sharky/piano-mipps-auth, yzddmr6 mainline PRs).
 - **OPPO 0x22D9**: SVID advertised (our OSABBCBBAE capture) but no public VDM unlock; SuperVOOC is D+/D-
@@ -328,22 +339,30 @@ version of the research brief; every claim was re-checked by a dedicated subagen
 ### 18.5 Cable marking for >5A (Q5) + validation log + open items
 - PD has **no standard >5A cable field** [P]: e-marker Cable VDO VBUS-current bits 6..5 encode only
   default/3A/5A (`CABLE_CURR_DEF/3A/5A`, torvalds/linux `include/linux/usb/pd_vdo.h`); sources cap at 3A without
-  a 5A e-marker. Vendor practice: vendor VID in the e-marker ID header (OPPO **0x22D9**, Cable VDO 0x700A2E40
+  a 5A e-marker.
+  - Vendor practice: vendor VID in the e-marker ID header (OPPO **0x22D9**, Cable VDO 0x700A2E40
   still reads 5A@50V, "12A" is marketing; Zimi/CUKTECH **0x2B01** PID 0x4051/0x4092 likewise; a Kowsi "Mi 6A"
   clone reports **0x2717** [HW]) + optional vendor SOP' VDM exchange with the cable (CUKTECH gates 6A on it
-  [HW]). VOOC USB-A cables: extra GND_DRAIN pin + TI single-wire auth IC [F chongdiantou]. Xiaomi's official 6A
+    [HW]).
+  - VOOC USB-A cables: extra GND_DRAIN pin + TI single-wire auth IC [F chongdiantou].
+  - Xiaomi's official 6A
   cable contains an unmarked Xiaomi-custom chip (the "TUSB546" listing claim is a misidentification, TUSB546 is
-  a DP-altmode redriver) [F teardowns]. [I] A compliant 5A e-marker is still required for any PD >3A.
-- **Validation log (2026-11, 9 subagents, one per protocol)**: all claims re-checked publicly; corrections folded
-  into §1–§14 above, key ones: UFCS PHY is D+/D- full-duplex UART (not CC BMC), standard is T/TAF **083** (not
-  113), no 240W UFCS cap, e-label >6.5A; VOOC on C is D+/D- (not CC); Samsung SFC 3.0 = 60W on S26, SFC 2.0 ≤4.5A
-  (OEM 4.05A); Honor 0x339B is a documented USB VID; Honor laptop bricks do SCP >5A (120W/127W); RedMagic 165W =
-  exactly 20V/8.25A, no 210W RedMagic; Moto 125W = private 6.25A mode on top of standard PPS-5A APDOs; MiPPS
-  digest keys are public in `ianchb/xiaomi-mipps-auth` (kernel itself closed); whatcable "12A/6A" cable labels
-  are marketing, the e-marker field stays 5A@50V.
-- **Open items**: OPPO 0x22D9 PD-VDM role (settle with a CC-line capture of a SuperVOOC session); vivo VFCP and
-  RedMagic 165W wire formats (no public primary source; our [HW] RE is the only evidence); USB-IF SVID registry
-  check for 0x12D1/0x2D95/0x339B/0x19D2/0x22D9 (all evidence says USB VIDs only, except 0x2717).
+  a DP-altmode redriver) [F teardowns].
+  - [I] A compliant 5A e-marker is still required for any PD >3A.
+- **Validation log (2026-11, 9 subagents, one per protocol)**: the agents re-checked all claims against public sources and
+  folded the results into §1–§14 above. Key corrections:
+  - UFCS PHY is D+/D- full-duplex UART (not CC BMC). The standard is T/TAF **083** (not 113). UFCS has no 240W cap, and the e-label is mandatory above 6.5A.
+  - VOOC on C is D+/D- (not CC).
+  - Samsung SFC 3.0 = 60W on S26. SFC 2.0 ≤4.5A (OEM 4.05A).
+  - Honor 0x339B is a documented USB VID. Honor laptop bricks do SCP >5A (120W/127W).
+  - RedMagic 165W = exactly 20V/8.25A, with no 210W RedMagic.
+  - Moto 125W = private 6.25A mode on top of standard PPS-5A APDOs.
+  - MiPPS digest keys are public in `ianchb/xiaomi-mipps-auth` (kernel itself closed).
+  - whatcable "12A/6A" cable labels are marketing. The e-marker field stays 5A@50V.
+- **Open items**:
+  - OPPO 0x22D9 PD-VDM role (settle with a CC-line capture of a SuperVOOC session).
+  - vivo VFCP and RedMagic 165W wire formats (no public primary source; our [HW] RE is the only evidence).
+  - USB-IF SVID registry check for 0x12D1/0x2D95/0x339B/0x19D2/0x22D9 (all evidence says USB VIDs only, except 0x2717).
 
 ---
 
