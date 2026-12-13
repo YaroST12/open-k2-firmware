@@ -818,11 +818,74 @@ class PerfClasses(unittest.TestCase):
         notes = pg.compare(base, self.runs())[1]
         self.assertTrue(any("blend565: no class" in n for n in notes))
 
-    def test_refresh_keeps_the_classes(self):
+    def test_io_cycles_are_info_but_zw_must_hold(self):
+        base = seeded_baseline(classes={"power_calc": "io"})
+        errs, notes, info = pg.compare(base, self.runs(scale={"power_calc": 1.5}))
+        self.assertEqual((errs, notes), ([], []))
+        self.assertTrue(any("power_calc" in l and "io: info" in l for l in info))
+        rows = [(n, c, "1/2" if n == "power_calc" else z) for n, c, z in ROWS]
+        errs, _, _ = pg.compare(base, self.runs(rows=rows))
+        self.assertEqual(len(errs), 1)
+        self.assertIn("power_calc: zw 2/2 -> 1/2", errs[0])
+
+    def test_deadline_gaps_lower_the_bar_by_their_count(self):
+        rows = [(n, c, "1/2" if n == "power_calc" else z) for n, c, z in ROWS]
+        base = pg.make_baseline(self.runs(rows=rows), "v", prev={"classes": {"power_calc": "deadline"},
+                                                                 "zw_gaps": {"power_calc": ["pd::parse_vdm"]}})
+        self.assertEqual(pg.compare(base, self.runs(rows=rows))[0], [])
+        rows = [(n, c, "0/2" if n == "power_calc" else z) for n, c, z in ROWS]
+        errs = pg.compare(base, self.runs(rows=rows))[0]
+        self.assertTrue(any("deadline check at zw 0/2" in e and "1 accepted gap(s) (pd::parse_vdm)" in e for e in errs))
+
+    def test_refresh_keeps_the_classes_and_gaps(self):
         b = seeded_baseline(classes={"adc_calc": "deadline", "gone": "cold"})
+        b["zw_gaps"] = {"adc_calc": ["x"]}
         again = pg.make_baseline(self.runs(), "v2", prev=b)
-        self.assertEqual(again["classes"], b["classes"])
-        self.assertEqual(pg.make_baseline(self.runs(), "v")["classes"], {})
+        self.assertEqual((again["classes"], again["zw_gaps"]), (b["classes"], b["zw_gaps"]))
+        self.assertEqual((pg.make_baseline(self.runs(), "v")["classes"], pg.make_baseline(self.runs(), "v")["zw_gaps"]), ({}, {}))
+
+
+class SelftestEntries(unittest.TestCase):
+    """The selftest calls only what ships out of line, at the shipping size (g.selftest_entries / selftest_entry_faults)."""
+    CHECK = "_ZN2k28selftest12_GLOBAL__N_118check_pd_codecERNS1_3OutE"
+    READELF = "\n".join([
+        "Symbol table '.symtab' contains 6 entries:",
+        "   Num:    Value  Size Type    Bind   Vis      Ndx Name",
+        f"     1: 08001001   120 FUNC    LOCAL  DEFAULT    2 {CHECK}",
+        "     2: 08002001    40 FUNC    LOCAL  DEFAULT    2 _ZN2k28selftest12_GLOBAL__N_18run_textEv",
+        "     3: 08003001    64 FUNC    LOCAL  DEFAULT    2 _ZN2k22pd10decode_pdoEm",
+        "     4: 08004001    90 FUNC    LOCAL  DEFAULT    2 _ZN2k22pd9parse_vdmEv",
+        "     5: 08005000    16 OBJECT  LOCAL  DEFAULT    2 kColors.2",
+        "     6: 08006001    30 FUNC    LOCAL  DEFAULT    2 _ZN2k22pd8inlined_Ev",
+    ])
+    DISASM = "\n".join([
+        f"08001000 <{CHECK}>:",
+        " 8001000:\tf000 f800 \tbl\t8002000 <_ZN2k28selftest12_GLOBAL__N_18run_textEv>",
+        " 8001004:\t4b01      \tldr\tr3, [pc, #4]",
+        " 8001010:\t08003001 \t.word\t0x08003001",
+        " 8001014:\t08005000 \t.word\t0x08005000",
+        "",
+        "08002000 <_ZN2k28selftest12_GLOBAL__N_18run_textEv>:",
+        " 8002000:\tf000 f800 \tbl\t8004000 <_ZN2k22pd9parse_vdmEv>",
+        " 8002004:\tf000 f800 \tb.w\t8006000 <_ZN2k22pd8inlined_Ev>",
+    ])
+
+    def test_calls_words_and_helpers_are_followed_data_is_not(self):
+        at, size = g.elf_funcs(self.READELF)
+        self.assertNotIn(0x08005000, at)                            # an OBJECT is no entry point
+        self.assertEqual(size["_ZN2k22pd10decode_pdoEm"], 64)
+        e = g.selftest_entries(self.DISASM, at)
+        self.assertEqual(e, {"pd_codec": ["_ZN2k22pd10decode_pdoEm", "_ZN2k22pd8inlined_Ev", "_ZN2k22pd9parse_vdmEv"]})
+
+    def test_faults_are_missing_or_resized_functions(self):
+        at, size = g.elf_funcs(self.READELF)
+        e = g.selftest_entries(self.DISASM, at)
+        ship = {"_ZN2k22pd10decode_pdoEm": 64, "_ZN2k22pd9parse_vdmEv": 80}
+        f = g.selftest_entry_faults(e, size, ship)
+        self.assertEqual(f, {"pd_codec": [("_ZN2k22pd8inlined_Ev", "not out of line in the shipping image"),
+                                          ("_ZN2k22pd9parse_vdmEv", "80 B in the shipping image, 90 B here")]})
+        ship.update({"_ZN2k22pd8inlined_Ev": 30, "_ZN2k22pd9parse_vdmEv": 90})
+        self.assertEqual(g.selftest_entry_faults(e, size, ship), {})
 
 
 class PerfSlowMarks(unittest.TestCase):
@@ -862,8 +925,8 @@ class PerfBaselineFile(unittest.TestCase):
 
     def test_every_check_has_a_class_that_matches_its_body_section(self):
         # The class (tools/perf_baseline.json) and the body's section (src/core/math_selftest.cpp) are set together: a
-        # deadline or hot check ranks for the zero-wait slack (K2_ST_BODY), a cold one never does (K2_ST_COLD), a canary
-        # keeps its own probe section.
+        # deadline or hot check ranks for the zero-wait slack (K2_ST_BODY), a cold or io one never does (K2_ST_COLD), a
+        # canary keeps its own probe section. Accepted zw gaps belong to deadline checks only.
         src = (Path(pg.ROOT) / "src/core/math_selftest.cpp").read_text()
         classes = pg.load_baseline()["classes"]
         cases = dict(re.findall(r'\{"(\w+)", (check_\w+),', src))
@@ -871,11 +934,13 @@ class PerfBaselineFile(unittest.TestCase):
         for name, fn in cases.items():
             self.assertIn(classes.get(name), pg.CLASSES, name)
             m = re.search(r"(K2_ST_BODY|K2_ST_COLD)\(\"[^\"]*\"\) bool " + fn + r"\(", src)
-            want = {"deadline": "K2_ST_BODY", "hot": "K2_ST_BODY", "cold": "K2_ST_COLD"}.get(classes[name])
+            want = {"deadline": "K2_ST_BODY", "hot": "K2_ST_BODY", "cold": "K2_ST_COLD", "io": "K2_ST_COLD"}.get(classes[name])
             self.assertEqual(m.group(1) if m else None, want, name)
         self.assertEqual(set(classes) - set(cases), set())         # no class for a check that no longer exists
-        ranks = re.findall(r'K2_ST_BODY\("(\d+)_\w+"\)', src)
-        self.assertEqual(len(ranks), len(set(ranks)))               # one rank per body
+        for name in pg.load_baseline().get("zw_gaps", {}):
+            self.assertEqual(classes.get(name), "deadline", name)
+        ranks = re.findall(r'K2_ST_BODY\("(\d+)_\w+"\) bool check_', src)
+        self.assertEqual(len(ranks), len(set(ranks)))               # one rank per check body (its helpers may share it)
 
     def test_image_version_from_the_fwid_record(self):
         with tempfile.TemporaryDirectory() as d:

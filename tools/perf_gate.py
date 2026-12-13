@@ -17,8 +17,12 @@ Every check fails on a FAIL line, an unfinished run, a SKIP or a missing row. Be
   hot       code with a real profile share, or pinned for speed: zw must not drop below the baseline, cycles within the
             normal tolerance (PCT %, MIN_CYCLES)
   canary    the flash-timing probes (ws_*, rd_*): judged as hot
+  io        a hardware read (I2C, flash): the bus sets the cycles, so they are info only (a notice past COLD_NOTICE_X
+            times the baseline); zw must not drop below the baseline (a placement guard)
   cold      no real profile share: cycles and zw are info only, never a failure; a change past COLD_NOTICE_X times the
             baseline (either way) prints a notice
+A deadline check's `zw_gaps` (tools/perf_baseline.json) are names it carries on purpose that run past the window (accepted
+gaps, docs/dev/MATH_SELFTEST.md): its zw must reach n minus their count.
 A check without a class is judged as hot, with a notice. Faster than baseline - tolerance only prints a notice (refresh the
 baseline). A skip is never a failure, but gate.py repeats it after "GATE PASSED" so nobody reads a skipped step as a passed
 one.
@@ -59,7 +63,7 @@ MIN_CYCLES = 50           # ... or this many cycles, whichever is larger
 DEADLINE_PCT = 1.0        # deadline checks: half of it (the code under test runs zero-wait, so its cycles barely move) ...
 DEADLINE_MIN_CYCLES = 25  # ... with half the floor
 COLD_NOTICE_X = 2.0       # cold checks: a notice when the cycles change by more than this factor
-CLASSES = ("deadline", "hot", "canary", "cold")
+CLASSES = ("deadline", "hot", "canary", "io", "cold")
 DEFAULT_CLASS = "hot"     # a check without a class: never the lenient cold
 SERIAL_TIMEOUT_S = 15.0
 # The shell's answer from an image built without K2_SELFTEST=1 (shell.hpp Backend::selftest default).
@@ -178,17 +182,23 @@ def compare(baseline, runs):
         d = m["cyc"] - b["cyc"]
         pct = 100.0 * d / b["cyc"] if b["cyc"] else 0.0
         zw = f"zw {m['zw']}/{m['zw_n']}" if m["zw"] is not None and m["zw_n"] is not None else "zw ?"
-        if cls == "cold":
-            line = f"  {name:13} {m['cyc']:8} cyc (baseline {b['cyc']:8}, {d:+d}, {pct:+.1f} %, cold: info) {zw}"
+        if cls in ("cold", "io"):
+            line = f"  {name:13} {m['cyc']:8} cyc (baseline {b['cyc']:8}, {d:+d}, {pct:+.1f} %, {cls}: info) {zw}"
             if b["cyc"] and (m["cyc"] > COLD_NOTICE_X * b["cyc"] or COLD_NOTICE_X * m["cyc"] < b["cyc"]):
-                notes.append(f"{name}: cold check moved past {COLD_NOTICE_X:g}x: {m['cyc']} cyc vs {b['cyc']} (info only)")
+                notes.append(f"{name}: {cls} check moved past {COLD_NOTICE_X:g}x: {m['cyc']} cyc vs {b['cyc']} (info only)")
                 line += "  MOVED"
+            if cls == "io" and b.get("zw_n") is not None and m["zw"] is not None and m["zw_n"] == b["zw_n"] and m["zw"] < b["zw"]:
+                errs.append(f"{name}: zw {b['zw']}/{b['zw_n']} -> {m['zw']}/{m['zw_n']}, a function slipped out of the "
+                            f"zero-wait flash window")
+                line += "  ZW"
             info.append(line)
             continue
         # zw = how many of the zw_n functions the check names sit in the zero-wait window. A baseline without zw_n holds
         # the old 0/1 flag (the highest address of the check and its callees), which is not comparable: not checked.
-        if cls == "deadline" and m["zw"] is not None and m["zw_n"] is not None and m["zw"] < m["zw_n"]:
-            errs.append(f"{name}: deadline check at zw {m['zw']}/{m['zw_n']}: every function it names must run zero-wait")
+        gaps = len(baseline.get("zw_gaps", {}).get(name, ()))
+        if cls == "deadline" and m["zw"] is not None and m["zw_n"] is not None and m["zw"] < m["zw_n"] - gaps:
+            errs.append(f"{name}: deadline check at zw {m['zw']}/{m['zw_n']}: every function it names must run zero-wait"
+                        + (f" but its {gaps} accepted gap(s) ({', '.join(baseline['zw_gaps'][name])})" if gaps else ""))
         if b.get("zw_n") is not None and m["zw"] is not None:
             if m["zw_n"] != b["zw_n"]:
                 notes.append(f"{name}: names {m['zw_n']} functions, the baseline {b['zw_n']}: refresh with `make perf-baseline`")
@@ -216,6 +226,7 @@ def make_baseline(runs, version, today=None, prev=None):
     is carried over from `prev` (the baseline it replaces): it is set by hand, from the profile."""
     merged = merge_runs(runs)
     classes = dict((prev or {}).get("classes", {}))
+    gaps = dict((prev or {}).get("zw_gaps", {}))
     checks = {}
     for name, m in merged.items():
         if m["status"] != "PASS" or m["cyc"] is None:
@@ -231,11 +242,12 @@ def make_baseline(runs, version, today=None, prev=None):
             "taken": (today or datetime.date.today()).isoformat(),
             "tolerance_default": {"pct": PCT, "min_cycles": MIN_CYCLES},
             "tolerance_deadline": {"pct": DEADLINE_PCT, "min_cycles": DEADLINE_MIN_CYCLES},
-            "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, cold) sets how each "
-                    "check is judged (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md), is set by hand and survives a refresh; "
+            "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each "
+                    "check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, "
+                    "docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; "
                     "entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make "
                     "perf-baseline (needs the K2 on this build).",
-            "classes": classes, "checks": checks}
+            "classes": classes, "zw_gaps": gaps, "checks": checks}
 
 
 UNSEEDED = {"status": "unseeded", "version": None, "hot": None, "checks": {},
