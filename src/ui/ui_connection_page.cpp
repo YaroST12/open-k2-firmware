@@ -2243,11 +2243,13 @@ Stack::Mark live_mark(const TabData &d) {
     std::array<pd::Pdo, pd::kMaxPdos> all{};
     const std::span<const pd::Pdo> p = link_offers(caps, r.rows, all);
     // First, so the 3-chip cap never drops it: the user's PD limit hides offers (a chip that explains a short list).
+#if K2_PDLIMIT
     if (const pd::LimStatus &ls = fusb302::limit_status(); ls.state != pd::LimState::Off) {
         StrBuf<12> lim;
         put_lim_chip(lim, ls.cfg);
         s.add(lim.view(), Ident::Warn);
     }
+#endif
     // The charger holds its offers at 3 A for the cable (the K2's own contract: inline the offers are the sink's business).
     const bool limited = !f.inline_sink && !d.stale_charger && rdintent::link_cable_limited(caps, claim_w());
     if (limited) s.add(K2_P("CABLE 3A"), Ident::Warn);
@@ -2413,11 +2415,13 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
     sl.tag = text::conn::kSliceTagCharger;
     const MatchResult &r = *d.r;
     // First, so the 3-chip cap never drops it: the user's PD limit hides offers (a chip that explains a short list).
+#if K2_PDLIMIT
     if (const pd::LimStatus &ls = fusb302::limit_status(); ls.state != pd::LimState::Off) {
         StrBuf<12> lim;
         put_lim_chip(lim, ls.cfg);
         sl.add(lim.view(), Ident::Warn);
     }
+#endif
     const bool live_inline = f.inline_sink || d.in_use || (d.vbus_mv > pd::kVSafe5MaxMv && !d.k2_sink);
     if (live_inline) {
         if (d.vbus_mv >= 1000 && d.live_mw >= 500u) {

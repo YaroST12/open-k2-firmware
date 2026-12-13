@@ -2395,6 +2395,10 @@ class PdLimitCli(unittest.TestCase):
         self.run_cmd(["set", "--fixed", "15V", "--keep-cut-low"], self.status(0), sent)
         self.assertEqual(sent[0][1][:2], bytes([3, 0x0F]))
 
+    def test_not_built_in(self):
+        # K2_PDLIMIT=0 (the default build): the K2 answers UnknownCmd; the tool says why instead of a bare status.
+        self.assertIn("compiled in only with K2_PDLIMIT=1", str(kr.RemoteError(kr.STATUS_UNKNOWN_CMD, kr.CMD_PD_LIMIT)))
+
     def test_refusal_text(self):
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_LIMIT, bytes([2]))   # Busy + LimRefusal::Busy
         self.assertIn("another feature is running", str(e))

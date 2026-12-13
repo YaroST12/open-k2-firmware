@@ -179,7 +179,7 @@ applies once its limit has a source). A check of weight 0 (P61) is a note: over 
 - **Cable presented** (the engine's input, stored in the result): off, 3 A, 5 A, EPR 50V 5A (default) or a vendor identity, from the charger test's spoof list.
   - Off or 3 A: an offer above the cable's current is a fail (`# over cable`). An EPR flag behind a 3 A cable is a note. The cable caps the PDP "wanted" currents.
   - Off and refused judge the physical cable when the K2 read its e-marker on this attach (a cold START's scan, the settle read, a reading kept across the K2's own re-attach; `fusb302::physical_cable`). The run's cable line gives its current and voltage, and the log says `[PDSPEC] cable: e-marker read on this attach`.
-  - With none read (a warm START on a line the K2 never scanned, a captive cable), the K2 does not guess.
+  - With none read (a warm START on a line the K2 never scanned, a captive cable with no e-marker), the K2 does not guess: a cable it cannot read is a warning, not a fail (user decision 2026-12-13).
     - The result stores the cable as 0 A / 0 V (`Cable::unread`, cable line `off (no cable read: cable rules are notes)`, log `cable: none read on this attach, cable rules are notes`).
     - An offer above 3 A reads the note `cable not read` (`pdp_fixed` 256, `pdp_avs` 64, `pdp_pps` 512, `pdp_epr` 256; no penalty, never a fail).
     - The EPR flag note is not set, and the PPS upper bound takes the 5 A row (the source saw the real cable).

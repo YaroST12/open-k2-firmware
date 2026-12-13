@@ -2016,7 +2016,10 @@ pd::IqRefusal interrogate_start(const pd::IqFacts& outside) {
     pd::IqFacts f = outside;
     f.cc = g_st.active_cc != 0;
     f.inline_link = inline_now();
-    f.busy = f.busy || engines_busy() || (g_st.lim_on && lim().armed());
+    f.busy = f.busy || engines_busy();
+#if K2_PDLIMIT
+    f.busy = f.busy || (g_st.lim_on && lim().armed());
+#endif
     const pd::SinkStatus& ss = sink().status();
     f.own_contract = f.own_contract || ss.held || (ss.state != pd::SinkState::Idle && ss.state != pd::SinkState::Failed);
     f.self_powered = f.self_powered || self_powered();
@@ -2037,6 +2040,7 @@ void interrogate_abort() {
     if (iq_running()) iq().abort(pd::IqWhy::Stopped, systick::millis());
 }
 
+#if K2_PDLIMIT
 pd::LimRefusal limit_arm(const pd::LimConfig& cfg, const pd::LimFacts& outside, bool seed) {
     pd::LimFacts f = outside;
     f.busy = f.busy || engines_busy() || iq_running();
@@ -2103,6 +2107,7 @@ void lim_report() {
     if (!lim().armed() && !lim().sink_holds_forged()) g_st.lim_on = false;   // fed on until the sink has a real list again
 }
 }  // namespace detail
+#endif  // K2_PDLIMIT
 
 bool vconn_request() {
     if (g_st.active_cc == 0 || inline_now() || g_st.legacy_only || sink().status().state != pd::SinkState::Ready || !emkra::vconn_switch_allowed(g_st.ra)) {
@@ -3179,7 +3184,9 @@ void detach_reset(std::uint8_t status0) {
     g_st.vconn.reset(pd::VconnWhy::Abort);
     if (iq_running()) iq().abort(pd::IqWhy::Detached, systick::millis());
     if (g_st.iq_inited) iq().on_hard_reset(systick::millis());
+#if K2_PDLIMIT
     if (g_st.lim_on) lim().on_detach();
+#endif
     wr(kReset, kPdReset);
     rebase_far_sink();
     if (g_st.detach.reason() == pd::DetachReason::Sink && g_st.lab_pin) {

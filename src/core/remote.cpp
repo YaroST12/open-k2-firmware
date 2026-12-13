@@ -728,6 +728,7 @@ remote::AppleReadResult Remote::apple_read(uint8_t op) {
     return r;
 }
 
+#if K2_PDLIMIT
 // PD limiter: arm / off / status. RAM only (short-lived comeback record if UI resets bus-powered); off resets a held list;
 // refusal is pd::LimRefusal, BadArg for invalid config, Busy for port owner.
 remote::LimitView Remote::pd_limit(uint8_t op, const pd::LimConfig &cfg) {
@@ -748,6 +749,7 @@ remote::LimitView Remote::pd_limit(uint8_t op, const pd::LimConfig &cfg) {
     v.s = &fusb302::limit_status();
     return v;
 }
+#endif
 
 #if K2_OPPO_PROBE
 // Lab-only OPPO / OnePlus probe (k2/pd/oppo_probe.hpp). The remote's half of the gate: the port owners and the UI's inline latch;

@@ -22,7 +22,9 @@ enum class Tri : uint8_t { Unknown, No, Yes };
 void put_a(StrBufBase &s, uint32_t ma);   // "3A", "1.5A", "3.25A"
 void put_v(StrBufBase &s, uint32_t mv);
 // The armed PD limit's pill word ("LIM 27W", "LIM 9V3A"), the same on Link and Home.
+#if K2_PDLIMIT
 void put_lim_chip(StrBufBase &s, const pd::LimConfig &cfg);
+#endif
 
 struct MatchInput {
     const pd::SourceCaps &caps;

@@ -450,6 +450,8 @@ class RemoteError(RuntimeError):
             text += f" ({OPPO_REFUSALS[payload[1]]}{': nothing advertised serves that point' if payload[1] == 7 else ''})"
         elif cmd == CMD_OPPO_PROBE and len(payload) >= 1 and payload[0] < len(PD_ERRS) and payload[0] != 0:
             text += f" ({PD_ERRS[payload[0]]})"
+        if cmd == CMD_PD_LIMIT and status == STATUS_UNKNOWN_CMD:
+            text += " (not in this build: the PD limiter is compiled in only with K2_PDLIMIT=1)"
         if cmd == CMD_PD_LIMIT and len(payload) == 1 and payload[0] < len(LIM_REFUSALS):
             text += f" ({LIM_REFUSALS[payload[0]]})"   # the arm refusal (pd::LimRefusal)
         if cmd == CMD_APPLE_READ and payload and payload[0] < len(APPLE_REFUSALS):
