@@ -25,8 +25,11 @@ status: `docs/ROADMAP.md`.
    deltas against the branch's last passing gate and HEAD~1's snapshot, `tools/size_baseline.txt` as the release reference), and the
    perf check (device selftest; SKIPPED without a matching K2). Text growth over 1024 B since the last passing gate
    is a WARNING: explain it in the commit body. All host, Python and node tests always run; `make K2_NET=1 gate` /
-   `make K2_SPECROWS=1 gate` add that firmware variant's build. Commit format: `type(scope): summary` plus Summary / Rationale / Key Changes sections
-   ([agents/COMMITS.md](COMMITS.md)).
+   `make K2_SPECROWS=1 gate` add that firmware variant's build.
+6b. **Commit messages.** Header `<type>(<scope>): <summary>`, at most 72 characters, imperative. Body: Summary (what
+   changed), Rationale (the problem, what was measured or seen on the wire, why this change), Key Changes (register
+   names, bits and formulas where they matter). Trailer: a `Co-Authored-By:` line naming the model that wrote the
+   change, when one did. Stage with explicit `git add <paths>`.
 6a. **Text literals are packed.** Every text literal of 5 or more characters in `src/` and `include/k2/` is `K2_P("...")`
    (`include/k2/core/strpack.hpp`, about 38 % smaller in flash). Sinks decode: `gfx_text` and the fit/width helpers,
    `StrBuf::put`, `fmt`, `K2_TPUT`, K2LOG `%s` arguments, shell output, remote wire text, `strpack::for_chars` copiers.

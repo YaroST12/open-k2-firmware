@@ -24,7 +24,7 @@ Open only the doc section relevant to the current task:
 - Feature status, known bugs, and next-up priorities: `docs/ROADMAP.md` (1,400+ lines — search with `rg -n` and read only relevant sections)
 - Build, gate, debug, and hardware summary: `docs/dev/HANDOFF.md`
 - Coding standards: `docs/dev/CODING_STANDARDS.md`
-- Commit message format: `docs/dev/COMMITS.md`
+- Commit message format: `docs/dev/CODING_STANDARDS.md` rule 6b
 - UI layout & design spec: `docs/ui/UI_DESIGN.md`
 - Hardware test procedures: `docs/dev/HW_TEST_PROCEDURES.md`
 

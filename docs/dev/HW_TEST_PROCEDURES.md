@@ -7,8 +7,8 @@ nothing here changes VBUS without someone watching.
 Every command below exists in the CLI (`python3 tools/k2_remote.py <command> --help`,
 `python3 tools/pd_trace.py <command> --help`) and every menu name is the one on the device (`docs/ui/UI_DESIGN.md`,
 section 5, and `src/ui/ui_pages.cpp`). Where the CLI or menu does not exist, the section says so.
-Status per feature is kept in [`ROADMAP.md`](../ROADMAP.md); this file holds the "how" and the results log
-(section 3). Protocol background: [`FASTCHARGE_PROTOCOLS.md`](../protocols/FASTCHARGE_PROTOCOLS.md).
+Status per feature is kept in [`ROADMAP.md`](../ROADMAP.md); this file holds the "how"; results go in the
+ROADMAP row they verify. Protocol background: [`FASTCHARGE_PROTOCOLS.md`](../protocols/FASTCHARGE_PROTOCOLS.md).
 
 Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`.
 
@@ -73,7 +73,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
    R ping            # firmware version, git hash, uptime
    R state           # page, VBUS/IBUS, chip, fc name, link state
    ```
-   Record the git hash from `ping` in the results log (section 3). `R --json <cmd>` gives machine-readable output.
+   Record the git hash from `ping` with the result. `R --json <cmd>` gives machine-readable output.
 4. **Evidence directory** (once per session; keep it out of the repo):
    ```bash
    EV=~/k2-evidence/$(date +%F)-$(R ping --json | python3 -c 'import sys,json;print(json.load(sys.stdin).get("git","x"))')
@@ -884,9 +884,10 @@ python3 tools/k2_mixsoak.py report $PWD/runs/mixsoak-1          # rebuild summar
 
 Handover (T20) and journal (T21) were built on the host only; nothing here is hardware-verified yet. First hardware run: T20 with the CJ21 (confirm the 300 ms CC detach makes the charger drop PD and offer QC3/AFC/FCP; measure the 20 s timeout), then T21 steps 1 to 5.
 
-## 3. Results log
+## 3. Results log (to 2026-11-11)
 
-Copy one row per run. Evidence names follow `$EV/<test-id>-*` (section 1.6).
+New results go in the ROADMAP row they verify (date, firmware hash, setup, evidence path). The PPS step-down
+measurements below are the evidence sections 2 T02 and the charging suite cite.
 
 | Date | Firmware hash | Charger model | Test | Result (pass / fail / partial) | Evidence file |
 |---|---|---|---|---|---|
@@ -898,11 +899,3 @@ Copy one row per run. Evidence names follow `$EV/<test-id>-*` (section 1.6).
 | 2026-11-02 | `2aeff99` | 67 W PD/PPS charger, no load | Grouped PPS, 21 V endpoint | partial: 21 V passed at 20.945 V with a 1 A request and 30 s hold; direct 11-to-8 V and 21-to-13 V step-downs failed the +10% guard; 6 pass, 2 fail, 4 skip overall | recording not kept in the repository |
 | 2026-11-02 | `4d396cd` | 67 W PD/PPS charger, no load | Grouped PD fixed + PPS + QC2/3 | partial: 11 pass, 2 fail, 15 skip; fixed 5/9/12/15/20 V passed; 11-to-8 V and 20-to-12.5 V PPS step-downs tripped the +10% guard 1.5 s after PS_RDY; 21 V and QC skipped | recording not kept in the repository |
 | 2026-11-02 | `4d396cd` | same | Supplemental PPS step-down | pass: 1 V down-steps 11-to-5 V and 20-to-13 V plus 13-to-12.5 V, with samples in the +/-5% band for 5.5 s per target; each range returned to 5 V | recording not kept in the repository |
-| 2026-11-01 | not recorded | lone PD charger | T01 PD fixed 9 V | pass: PS_RDY, VBUS 9.34 V | (commit messages) |
-| 2026-11-01 | not recorded | lone PD charger (PPS) | T02 PPS 9 V | pass | (commit messages) |
-| 2026-11-01 | not recorded | Pixel on top | T14 Identify | pass: VID 18D1 PID 4EE1 | (commit messages) |
-| 2026-11-01 | not recorded | none | T18 USB network + dashboard | pass | |
-| 2026-11-01 | not recorded | none | T15 e-marker read + save | pass | |
-| 2026-11-01 | not recorded | lone PD charger | T17 Black Box capture + persist | pass | |
-| 2026-11-01 | not recorded | lone PD charger + load | inline loop fix | pass | |
-| | | | | | |
