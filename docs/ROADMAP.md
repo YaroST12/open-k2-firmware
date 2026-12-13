@@ -1003,7 +1003,7 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     goes out; 60 s later the `[LINK] handback result` line; if the far sink made no Request, the Sink slice's second
     line says "Replug for fast charge" (a hint, no band, no TX) until it asks or leaves. A self-powered K2 dies in the
     reset's VBUS gap and comes back as a passive plain boot: no toast, no result line, no hint. The lab command arms
-    the same sequence early, or refuses "already handed back this attach". Done in <HASH>, not verified on hardware.
+    the same sequence early, or refuses "already handed back this attach". Done in bbc1a2cd, not verified on hardware.
     Host-tested (`tests/test_handback.cpp`: fires once on the latch with a contract; not with no contract, a far
     Request, a second latch in the same attach, or during or just after a run; record gone before the reset; 10 s
     record-wait and a far sink leaving abort without a reset; the replug hint).
