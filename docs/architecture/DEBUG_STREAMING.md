@@ -7,9 +7,9 @@ the device afterwards. This page has two parts: what the device holds and how it
 Short version:
 
 ```
-python3 tools/k2_stream.py record --out runs/ct-NAME --until-run-end     # terminal 1, CDC port, no device lock
+python3 tools/k2_stream.py record --out runs/<name> --until-run-end     # terminal 1, CDC port, no device lock
 python3 tools/ct_start.py --wait 560                                      # terminal 2, HID, holds the device lock
-python3 tools/k2_stream.py view runs/ct-NAME --kind run,gap               # afterwards
+python3 tools/k2_stream.py view runs/<name> --kind run,gap               # afterwards
 ```
 
 The stream needs the debug shell (CDC), which exists in the HID and WebUSB modes (`docs/architecture/REMOTE.md`, "Debug
@@ -201,7 +201,7 @@ with a fake ring; the reader by `tests/test_pd_trace_hid_stream.py` with a scrip
 ## 3. Recording a session
 
 ```
-python3 tools/k2_stream.py record --out runs/NAME [--kinds all|log,trace,power=50,run] [--old]
+python3 tools/k2_stream.py record --out runs/<name> [--kinds all|log,trace,power=50,run] [--old]
                                 [--seconds N] [--until-run-end] [--settle 3] [--port /dev/ttyACM0]
                                 [--echo run,log,start | --quiet]
 ```
@@ -223,13 +223,13 @@ Session folder:
 Read it:
 
 ```
-python3 tools/k2_stream.py view runs/NAME                          # the whole timeline
-python3 tools/k2_stream.py view runs/NAME --kind run,gap           # one kind at a time (start,boot,trace,log,power,run,beat,gap)
-python3 tools/k2_stream.py view runs/NAME --grep 'row 7|reason='   # regex over the timeline lines
-python3 tools/k2_stream.py view runs/NAME --from 62000 --to 65000 --wall
-python3 tools/k2_stream.py view runs/NAME --summary                # completeness only
-python3 tools/k2_stream.py replies runs/NAME                       # the K2's answers to the source: owed, given, latency (docs/protocols/PD_SINK_REPLIES.md)
-grep -E ' RUN | GAP ' runs/NAME/timeline.txt                       # plain grep works: every line starts with time and kind
+python3 tools/k2_stream.py view runs/<name>                          # the whole timeline
+python3 tools/k2_stream.py view runs/<name> --kind run,gap           # one kind at a time (start,boot,trace,log,power,run,beat,gap)
+python3 tools/k2_stream.py view runs/<name> --grep 'row 7|reason='   # regex over the timeline lines
+python3 tools/k2_stream.py view runs/<name> --from 62000 --to 65000 --wall
+python3 tools/k2_stream.py view runs/<name> --summary                # completeness only
+python3 tools/k2_stream.py replies runs/<name>                       # the K2's answers to the source: owed, given, latency (docs/protocols/PD_SINK_REPLIES.md)
+grep -E ' RUN | GAP ' runs/<name>/timeline.txt                       # plain grep works: every line starts with time and kind
 ```
 
 Every hole is a row in the timeline: `GAP ... DEVICE LOST n log entries` (a ring wrapped), `GAP ... n log entries missing between

@@ -156,7 +156,7 @@ read-while-write (the app in one bank) or a write split into sub-10 ms pieces wo
 ## Checking a recording
 
 ```
-python3 tools/k2_stream.py replies runs/NAME                  # one k2_stream session folder
+python3 tools/k2_stream.py replies runs/<name>                  # one k2_stream session folder
 python3 tools/pd_reply_audit.py <run dir A> <run dir B>/trace.jsonl     # several; --files LIST, --limit-ms N, --ignore TEXT, --json
 ```
 

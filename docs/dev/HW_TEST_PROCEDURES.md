@@ -857,9 +857,9 @@ unit subsets per charger-test level, N PD Spec family subsets, N+1 voltages per 
 The pd-attach kind releases its own hold (`pd attach` holds by design) as its last step.
 
 ```
-python3 tools/k2_mixsoak.py --out $PWD/runs/mixsoak-1 --hours 0.5 --seed 7
-python3 tools/k2_mixsoak.py --out $PWD/runs/mixsoak-2 --count 60 --long
-python3 tools/k2_mixsoak.py report $PWD/runs/mixsoak-1          # rebuild summary.md
+python3 tools/k2_mixsoak.py --out $PWD/runs/<name> --hours 0.5 --seed 7
+python3 tools/k2_mixsoak.py --out $PWD/runs/<name> --count 60 --long
+python3 tools/k2_mixsoak.py report $PWD/runs/<name>          # rebuild summary.md
 ```
 
 - The start: a clean re-attach (runs ended, a left spoof or Ra mode taken off, the K2's Rd released so the charger goes dark,

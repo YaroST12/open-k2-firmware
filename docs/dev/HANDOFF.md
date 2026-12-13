@@ -59,8 +59,8 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    `transition dump --png out.png` (CSV with `--csv`; `transition list` / `dump --seq N` for the files the charger
    test kept; `transition decode FILE` for a raw dump). About 1 kHz, 1.92 s window.
    **Whole-run record** (log, PD records, power samples, charger-test run events, heartbeat, in one timeline, no
-   device lock, runs next to `ct_start.py`): `python3 tools/k2_stream.py record --out runs/NAME --until-run-end`,
-   read with `k2_stream.py view runs/NAME`; see `docs/architecture/DEBUG_STREAMING.md` (also the inventory of every source the
+   device lock, runs next to `ct_start.py`): `python3 tools/k2_stream.py record --out runs/<name> --until-run-end`,
+   read with `k2_stream.py view runs/<name>`; see `docs/architecture/DEBUG_STREAMING.md` (also the inventory of every source the
    device holds) and `HW_TEST_PROCEDURES.md` T25. Hardware test procedures (safety rules, setup, one section per
    protocol or feature, results log): `docs/dev/HW_TEST_PROCEDURES.md`.
    **Interactive terminal**: `python3 tools/k2sh.py` (prompt `k2> `, history `~/.k2sh_history`, Tab completion
