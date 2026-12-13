@@ -202,6 +202,12 @@ public:
     // or vid is 0 / 0xFFFF. An auto or empty name is redone from the new vid.
     Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);
     Err remove(std::uint16_t card_no);   // this entry (one list) only
+    // Card `src` (with the other lists of its charger) joins the charger of card `dst`: one row, every list kept (no card data moves, only
+    // the list sidecars take dst's stable id; dst without one gets src's, else a made-up one). The group's name: a user name, src's first.
+    // dst's sidecar is written first, then src's: a cut between leaves two rows, never a loss; a merge made again finishes it.
+    // Invalid: src == dst, or two of the lists are the same list through the same cable class (delete one); NotFound: no such card;
+    // Full: more than kMaxLists lists; Busy: a charger-test save or its list tag is pending, or a stepped write runs.
+    Err merge_into(std::uint16_t src, std::uint16_t dst);
     // A ring record of an older build (stamp, framed card, Deep block) as card `card_no`, skipped when the database holds
     // that number already (a move cut short). Records are packed into whole new files (one write per file, not per card);
     // adopt_end() writes the last one. Nothing else may run on the store between the first adopt() and adopt_end().
@@ -227,7 +233,14 @@ public:
 private:
     // deep: the record carries a Deep block; steps: has a card_no | 0x8000 record; staged: the record is the run file's;
     // spec: has a card_no | 0x4000 record; worth: Card::worth() (a name or group results); sid, lh, w, cls: the sidecar (sid 0 = none)
-    struct Ent { std::uint32_t fp, stamp; std::uint16_t card_no; bool deep, steps, staged, spec, worth; bool tested = false; std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; bool listed = false; std::uint16_t vk = 0; };   // listed: the sidecar's EPR list was heard only (ListTag::listed); vk: vid_key of the card's own VID:PID (0 = none), in the padding: 28 B as before
+    // merged: the sidecar's ListTag::merged (the entry keeps the group's sid whatever id its runs bring).
+    // vid0: the card's VID when its PID is 0: ensure() derives the stable id from its sidecar's list (stable_id with a list).
+    struct Ent {
+        std::uint32_t fp, stamp; std::uint16_t card_no;
+        bool deep : 1, steps : 1, staged : 1, spec : 1, worth : 1, tested : 1 = false, listed : 1 = false, merged : 1 = false;
+        std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; std::uint16_t vk = 0, vid0 = 0;
+    };   // listed: the sidecar's EPR list was heard only (ListTag::listed); vk: vid_key of the card's own VID:PID (0 = none); 28 B as before
+    static_assert(sizeof(Ent) <= 28, "the index stays 65 x 28 B");
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -272,6 +285,8 @@ private:
     std::uint32_t group_stamp(unsigned i) const;
     unsigned group_size(std::uint32_t sid) const;
     void set_tag(const Identity& id);
+    // A run joining entry i that merge_into put in another charger's group: the run's tag takes the group's sid (the merge stays).
+    void adopt_group(unsigned i);
     // The run's sidecar for card `no` (kept in tag_), the entry's index fields, then the group cap. Ok when there is no list to tag.
     Err apply_tag(std::uint16_t no);
 public:
@@ -284,6 +299,11 @@ private:
 private:
     // Entry i out of the database (card, steps, section, sidecar) and the index.
     Err drop_entry(unsigned i);
+    // Entry i's sidecar rewritten with stable id `sid`, marked merged (its list, class and tail kept; a card without one gets an empty list).
+    [[gnu::noinline]] Err set_sid(unsigned i, std::uint32_t sid);
+    // The user-given name of card `no` into out (kNameMax + 1); false when its name is automatic or empty.
+    [[gnu::noinline]] bool user_name(std::uint16_t no, char* out) const;
+    [[gnu::noinline]] bool v1_side(unsigned i) const;   // entry i's sidecar is a legacy v1 list (3 A clamped)
     Err rename_one(std::uint16_t card_no, std::string_view name);
     Err rewrite(unsigned i, const Card& c);   // re-encode card idx_[i] in place: the stamp and the block stay
     // The entry with the lowest stamp among those that hold what the flags ask for (n_ when none); card `keep` is never the one.

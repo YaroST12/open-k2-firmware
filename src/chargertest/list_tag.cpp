@@ -88,10 +88,17 @@ bool keep_epr(ListTag& now, const ListTag& stored) {
     return true;
 }
 
-std::uint16_t list_hash(const ListTag& t) {
+namespace {
+std::uint32_t list_hash32(const ListTag& t) {
     const unsigned m = spr_count(t);   // an old 1-7 word list hashes as before (no trailing empty slot was ever stored)
     std::uint32_t h = fnv(2166136261u, std::uint8_t(m));
     for (unsigned i = 0; i < m; ++i) h = fnv32(h, normalise(t.pdo[i]));
+    return h;
+}
+}  // namespace
+
+std::uint16_t list_hash(const ListTag& t) {
+    const std::uint32_t h = list_hash32(t);
     return std::uint16_t(h ^ (h >> 16));
 }
 
@@ -103,16 +110,20 @@ std::uint8_t cable_class(const Cable& c) {
     return c.max_ma > kClampMa ? kClsFiveA : kClsPlain;
 }
 
-std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak) {
+std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak, const ListTag* list) {
     if (vid == 0 || vid == 0xFFFF) return 0;
     std::uint32_t h = fnv32(fnv(2166136261u, 'S'), vid);
     if (!weak) {
         if (pid != 0) h = fnv32(h, pid);
         else if (xid != 0) h = fnv32(fnv(h, 'X'), xid);
+        else if (list != nullptr && spr_count(*list) != 0) h = fnv32(fnv(h, 'L'), list_hash32(*list));   // PID 0: the list names the model
         else return 0;
-    } else {
-        if (pid == 0 || xid == 0) return 0;   // a chip maker's VID alone names no charger
+    } else if (pid != 0 && xid != 0) {
         h = fnv32(fnv32(h, pid), xid);
+    } else if (pid == 0 && xid == 0 && list != nullptr && spr_count(*list) != 0) {
+        h = fnv32(fnv(h, 'L'), list_hash32(*list));   // a shared VID with PID 0 (ISMARTWARE 0x2FE6): the same, VID and list
+    } else {
+        return 0;   // a chip maker's VID alone names no charger
     }
     return h ? h : 1;
 }
@@ -128,7 +139,7 @@ std::size_t side_encode(std::uint32_t fp, std::uint32_t sid, const ListTag& t, s
     const std::size_t tail = tail_of(v);
     const std::size_t len = kSideHead + 4u * t.n + tail;
     if (out.size() < len) return 0;
-    out[0] = v; out[1] = t.cls; out[2] = t.n; out[3] = t.listed && t.n > kSprSlots ? 1 : 0;
+    out[0] = v; out[1] = t.cls; out[2] = t.n; out[3] = std::uint8_t((t.listed && t.n > kSprSlots ? 1 : 0) | (t.merged ? 2 : 0));
     put32le(&out[4], fp);
     put32le(&out[8], sid);
     put16(&out[12], t.w);
@@ -146,6 +157,7 @@ bool side_decode(std::span<const std::uint8_t> in, std::uint32_t& fp, std::uint3
     t.cls = in[1]; t.n = in[2];
     t.clamped = in[0] == 1;
     t.listed = t.n > kSprSlots && (in[3] & 1);
+    t.merged = (in[3] & 2) != 0;
     fp = get32le(&in[4]);
     sid = get32le(&in[8]);
     t.w = std::uint16_t(in[12] | in[13] << 8);

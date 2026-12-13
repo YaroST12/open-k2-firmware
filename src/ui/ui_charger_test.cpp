@@ -913,16 +913,17 @@ void ChargerTestSession::abandon_run() {
     if (fusb302::rd_inherited()) fusb302::self_power_release();
     set_stage(Stage::Results);
 }
-std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid) {
-    bool weak = false;
-    (void)pd::vendor_find(vid, &weak);
-    const auto& e = fusb302::ext().caps_ext;
-    return report_card::stable_id(vid, pid, e.valid ? e.xid : 0u, weak);
-}
 report_card::ListTag live_list(std::uint8_t cls) {
     const auto& caps = fusb302::caps();
     if (!caps.valid) return {};
     return report_card::make_list(std::span<const pd::Pdo>(&caps.pdos[0], caps.num_pdos), caps.num_pdos, cls);
+}
+std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid) {
+    bool weak = false;
+    (void)pd::vendor_find(vid, &weak);
+    const auto& e = fusb302::ext().caps_ext;
+    const auto list = live_list(report_card::kClsPlain);   // PID 0: the list names the model (the class is not part of the id)
+    return report_card::stable_id(vid, pid, e.valid ? e.xid : 0u, weak, &list);
 }
 // The list now offered through cable class `cls` differs from what the charger's card ran on last: `w` says how. Only the identity decoded
 // now names the charger (stable id): the PD default voltages (5/9/15/20 V) are shared by most chargers, so a list says nothing (user, 2026-11-30).

@@ -8,11 +8,13 @@
 // entries sharing the stable id `sid`); this header says what "the same list" means and what to show when two differ.
 //   - normalise(): the volatile flags of a fixed PDO are masked and the currents clamped at 3 A, so a cable alone never makes a
 //     new list (the cable class is a separate key). EPR AVS stays as listed.
-//   - stable_id(): VID/PID (an unlisted-chip VID needs the PID and the XID too), never the PDP: that follows the list.
+//   - stable_id(): VID/PID (an unlisted-chip VID needs the PID and the XID too), never the PDP: that follows the list. PID 0 and no XID:
+//     the VID and the normalised SPR list.
 //   - the sidecar: a card's list, the id and the cable class in one small record (key card_no | kSideKeyBit, a CRC from the packstore).
 //     Its tail after the list: v3 the run's provenance (kSideProv), v4 that and the charger's Discover Identity record (kSideIdent).
 //     v5: the v4 layout; a run that entered EPR keeps the whole EPR_Source_Capabilities (1-7 SPR, empty slots included, 8-11 EPR).
 //     Header byte 3 bit 0 (0 before): the EPR list was heard in SPR mode only (EPR_Get_Source_Cap, "listed only"); 0 = entered.
+//     Bit 1: the entry was merged into its charger's group by hand (ListTag::merged; older builds ignore it).
 //   - the list key (same_list, list_hash, diff_lists, make_warn) is the SPR part alone (1-7, trailing empty slots out): an EPR run of a
 //     charger is the same list as its SPR-only runs and its live Source_Caps.
 #pragma once
@@ -53,6 +55,7 @@ struct ListTag {
     std::array<std::uint32_t, pd::kMaxPdos> pdo{};   // raw PDO words (v2); normalised on the fly by same_list/list_hash/diff_lists/make_warn
     bool clamped = false;                       // true when decoded from a legacy v1 sidecar (3 A-clamped)
     bool listed = false;                        // n > 7 heard in SPR mode only, never entered (not part of same_list())
+    bool merged = false;                        // the entry joined its charger by Store::merge_into: its sid is the group's, not its own (header byte 3 bit 1)
     bool same_list(const ListTag& o) const;
 };
 
@@ -83,7 +86,9 @@ ListTag make_list(std::span<const pd::Pdo> pdos, unsigned n, std::uint8_t cls);
 std::uint16_t list_hash(const ListTag& t);
 std::uint8_t cable_class(const Cable& c);
 // The stable id of a charger from its identity: 0 = not known. `weak`: the VID is a chip or cable maker's (pd::vendor_find), shared by many products.
-std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak);
+// PID 0 and no XID (a strong or a shared VID): the VID and the normalised SPR part of `list` (cable-independent: a 3 A and a 5 A run of
+// one charger give one id; two models of one vendor split by their lists); no list: 0.
+std::uint32_t stable_id(std::uint16_t vid, std::uint16_t pid, std::uint32_t xid, bool weak, const ListTag* list = nullptr);
 
 // The sidecar names the fingerprint of its card: one left behind by a cut (its card removed, the number used again) never tags another card.
 // `prov` (kSideProv bytes, else empty) makes a version 3 sidecar; side_decode hands it back in `prov` (empty for a v1 / v2 one). A sidecar with

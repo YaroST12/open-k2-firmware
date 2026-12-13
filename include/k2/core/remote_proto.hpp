@@ -950,6 +950,7 @@ inline constexpr uint8_t kCardsTag = 6;     // [6, no u16]: the card's list side
 inline constexpr uint8_t kCardsDeep = 7;    // [7, no u16, chunk u8]: chunked Deep block (48 B chunks, as kCardsSteps)
 inline constexpr uint8_t kCardsProv = 8;    // [8, no u16, part u8]: provenance of the test (0) or the PD Spec section (1): build, cable seen, spoof name
 inline constexpr uint8_t kCardsIdent = 9;   // [9, no u16]: the charger's Discover Identity record of the test (outcome, ACK VDOs)
+inline constexpr uint8_t kCardsMerge = 10;  // [10, src u16, dst u16, 1]: card src into card dst (Store::merge_into); the trailing 1 confirms
 inline constexpr uint8_t kCardsErrBusy = 5;   // Ok + [kCardsErrBusy]: a rename / delete while a run or an FC release owns the link (report_card::remote::kErrBusy)
 inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 48 = 5.2 -> 6 chunks (v10 payload; report_card::remote::kChunks, static_asserted in remote.cpp)
 

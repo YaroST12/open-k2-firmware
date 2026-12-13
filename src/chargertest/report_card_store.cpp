@@ -92,8 +92,11 @@ bool Store::list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const
     std::size_t n = 0;
     std::uint32_t fp = 0;
     // sid 0: the list of a charger with no stable id (untagged); a provenance-only sidecar holds none
-    return db_.get(std::uint16_t(card_no | kSideKeyBit), steps_buf(), n, pack_work()) == packstore::Err::Ok &&
-           side_decode(steps_buf().first(n), fp, sid, t) && fp == idx_[unsigned(i)].fp && t.n != 0;
+    if (!(db_.get(std::uint16_t(card_no | kSideKeyBit), steps_buf(), n, pack_work()) == packstore::Err::Ok &&
+          side_decode(steps_buf().first(n), fp, sid, t) && fp == idx_[unsigned(i)].fp && t.n != 0))
+        return false;
+    if (sid == 0) sid = idx_[unsigned(i)].sid;   // a PID 0 charger's id, made from the list by ensure()
+    return true;
 }
 
 bool Store::prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const {
@@ -356,6 +359,7 @@ Err Store::rename_one(std::uint16_t card_no, std::string_view name) {
     const int i = by_no(card_no);
     Card c;
     if (i < 0 || !load(idx_[unsigned(i)], c)) return Err::NotFound;
+    if (!c.name_auto && std::string_view(c.name) == name) return Err::Ok;   // already so: no write
     set_name(c, name);
     c.name_auto = false;
     return rewrite(unsigned(i), c);
@@ -459,6 +463,7 @@ Err Store::spec_card(Card& seed, bool& wrote, bool defer) {
     } else {
         no = idx_[unsigned(i)].card_no;
         set_tag(seed.id);
+        adopt_group(unsigned(i));
         if (tag_sid_ == 0) tag_ = {};   // an untagged card keeps the charger test's list (its cable class)
         if (const Ent& e = idx_[unsigned(i)]; tag_sid_ != 0 && e.sid != 0 && e.tested && (e.lh != list_hash(tag_) || e.cls != tag_.cls)) {
             // Another list on a charger test's card (its 6 PDOs, PD Spec's cable-gated 7): the card keeps the test's list and class, so its
@@ -582,26 +587,29 @@ std::uint16_t run_key(const Identity& id) {
 }  // namespace
 
 int Store::find_entry(const Identity& id, bool spec) const {
-    const bool tagged = id.sid != 0 && id.list != nullptr;
+    // A list merge_into put in another charger's group: the run's id stands for that group (both tools, every lookup below).
+    std::uint32_t sid = id.sid;
+    if (const int m = sid != 0 ? find_card(id) : -1; m >= 0 && idx_[unsigned(m)].merged && idx_[unsigned(m)].sid != 0) sid = idx_[unsigned(m)].sid;
+    const bool tagged = sid != 0 && id.list != nullptr;
     const std::uint16_t lh = tagged ? list_hash(*id.list) : 0;
     const std::uint16_t vk = run_key(id);
     if (tagged && !spec) {
         for (unsigned i = 0; i < n_; ++i)
-            if (idx_[i].sid == id.sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
+            if (idx_[i].sid == sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
     }
     int i = find_card(id);
-    if (i >= 0 && id.sid != 0) {   // the same list from another charger is not its card (the default lists are shared: 5/9/15/20 V)
+    if (i >= 0 && sid != 0) {   // the same list from another charger is not its card (the default lists are shared: 5/9/15/20 V)
         const Ent& e = idx_[unsigned(i)];
-        if (e.sid != 0 ? e.sid != id.sid : vk != 0 && e.vk != 0 && e.vk != vk) i = -1;
+        if (e.sid != 0 ? e.sid != sid && !e.merged : vk != 0 && e.vk != 0 && e.vk != vk) i = -1;   // merged: its fingerprint names it
     }
-    if (spec && id.sid != 0) {
+    if (spec && sid != 0) {
         // PD Spec joins the charger's card whatever list it saw (a cable-gated list, EPR on or off): the run file needs a charger test,
         // so a tested entry first, then the run's own list, then its cable class, then the newest.
         int best = -1;
         unsigned best_r = 0;
         for (unsigned k = 0; k < n_; ++k) {
             const Ent& e = idx_[k];
-            if (!of_charger(e, id.sid, vk)) continue;
+            if (!of_charger(e, sid, vk)) continue;
             const unsigned r = (e.tested ? 8u : 0u) | (tagged && e.lh == lh && e.cls == id.list->cls ? 4u : 0u) | (tagged && e.cls == id.list->cls ? 2u : 0u);
             if (best < 0 || r > best_r || (r == best_r && e.stamp > idx_[unsigned(best)].stamp)) { best = int(k); best_r = r; }
         }
@@ -641,6 +649,10 @@ unsigned Store::group_size(std::uint32_t sid) const {
     return n;
 }
 
+void Store::adopt_group(unsigned i) {
+    if (tag_sid_ != 0 && idx_[i].merged && idx_[i].sid != 0 && idx_[i].sid != tag_sid_) { tag_sid_ = idx_[i].sid; tag_.merged = true; }
+}
+
 void Store::set_tag(const Identity& id) {
     tag_sid_ = 0; tag_no_ = 0; tag_ = {};
     if (id.list != nullptr) { tag_sid_ = id.sid; tag_ = *id.list; }   // no stable id: the list is kept untagged (sid 0)
@@ -657,8 +669,8 @@ Err Store::apply_tag(std::uint16_t no) {
     if (tag_sid_ == 0) return Err::Ok;
     Ent& e = idx_[unsigned(i)];
     const std::uint16_t lh = list_hash(tag_);
-    if (!(e.sid == tag_sid_ && e.lh == lh && e.cls == tag_.cls && e.w == tag_.w && e.listed == tag_.listed)) {   // listed: entered replaces it
-        e.sid = tag_sid_; e.lh = lh; e.w = tag_.w; e.cls = tag_.cls; e.listed = tag_.listed;
+    if (!(e.sid == tag_sid_ && e.lh == lh && e.cls == tag_.cls && e.w == tag_.w && e.listed == tag_.listed && e.merged == tag_.merged)) {   // listed: entered replaces it
+        e.sid = tag_sid_; e.lh = lh; e.w = tag_.w; e.cls = tag_.cls; e.listed = tag_.listed; e.merged = tag_.merged;
         tag_pending_ = true;
     } else if (group_size(tag_sid_) > kMaxLists) {
         tag_pending_ = true;   // an earlier cut left the cap undone
@@ -716,7 +728,7 @@ Err Store::flush_tag() {
     }
     prov_on_ = false;
     if (tag_sid_ == 0) { done(); return Err::Ok; }
-    e.sid = tag_sid_; e.lh = list_hash(tag_); e.w = tag_.w; e.cls = tag_.cls; e.listed = tag_.listed;   // tag_ may be the kept stored list
+    e.sid = tag_sid_; e.lh = list_hash(tag_); e.w = tag_.w; e.cls = tag_.cls; e.listed = tag_.listed; e.merged = tag_.merged;   // tag_ may be the kept stored list
     tag_side_done_ = true;
     return tag_cap();
 }
@@ -797,9 +809,10 @@ bool Store::load(const Ent& e, Card& c) const {
     Ent e{c.id.fp, detail::get32(rec.data()), key, deep, false, staged, false, c.worth()};
     e.tested = c.tested();
     e.vk = vid_key(stable_id(c.id.vid, c.id.pid, 0, false));
+    if (c.id.pid == 0 && c.id.vid != 0 && c.id.vid != 0xFFFF) e.vid0 = c.id.vid;
     auto keep = [this](unsigned at, const Ent& old) {
         idx_[at].steps = old.steps; idx_[at].spec = old.spec;
-        if (old.fp == idx_[at].fp) { idx_[at].sid = old.sid; idx_[at].lh = old.lh; idx_[at].w = old.w; idx_[at].cls = old.cls; idx_[at].listed = old.listed; }   // the sidecar names the card's fingerprint
+        if (old.fp == idx_[at].fp) { idx_[at].sid = old.sid; idx_[at].lh = old.lh; idx_[at].w = old.w; idx_[at].cls = old.cls; idx_[at].listed = old.listed; idx_[at].merged = old.merged; }   // the sidecar names the card's fingerprint
     };
     if (const int i = by_fp(e.fp); i >= 0) {
         const Ent old = idx_[unsigned(i)];
@@ -848,9 +861,11 @@ void Store::ensure() const {
             const int i = by_no(std::uint16_t(key & ~kSideKeyBit));
             ListTag t;
             std::uint32_t fp = 0, sid = 0;
-            if (i >= 0 && side_decode(rec, fp, sid, t) && fp == idx_[unsigned(i)].fp && sid != 0) {   // sid 0: a provenance-only sidecar
+            if (i >= 0 && side_decode(rec, fp, sid, t) && fp == idx_[unsigned(i)].fp && sid == 0 && idx_[unsigned(i)].vid0 != 0)
+                sid = stable_id(idx_[unsigned(i)].vid0, 0, 0, false, &t);   // a PID 0 charger saved before its list named it: no write
+            if (i >= 0 && fp == idx_[unsigned(i)].fp && sid != 0) {   // sid 0: a provenance-only sidecar
                 Ent& e = idx_[unsigned(i)];
-                e.sid = sid; e.lh = list_hash(t); e.w = t.w; e.cls = t.cls; e.listed = t.listed;
+                e.sid = sid; e.lh = list_hash(t); e.w = t.w; e.cls = t.cls; e.listed = t.listed; e.merged = t.merged;
             }
             return true;
         });
@@ -889,6 +904,7 @@ void Store::ensure() const {
     prov_n_ = prov_on_ ? std::uint8_t(prov.size()) : 0;
     if (prov_on_) std::copy(prov.begin(), prov.end(), prov_.begin());
     if (i >= 0) {
+        adopt_group(unsigned(i));
         c.id.fp = idx_[unsigned(i)].fp;   // joined by the alternate: the card keeps the fingerprint it was stored under
         had = load(idx_[unsigned(i)], prev);   // rec_buf() holds the stored record now
     } else if (tag_sid_ != 0) {
@@ -1153,6 +1169,90 @@ bool Store::steps_cap_step() {
         idx_[lo].steps = false;
         if (e == packstore::Err::Ok) return true;   // one write a call; a record already gone costs no write: on to the next
     }
+}
+
+Err Store::set_sid(unsigned i, std::uint32_t sid) {
+    Ent& e = idx_[i];
+    const auto b = steps_buf();
+    std::size_t n = 0;
+    ListTag t;
+    std::array<std::uint8_t, kSideTail> tail{};
+    std::size_t tn = 0;
+    if (db_.get(std::uint16_t(e.card_no | kSideKeyBit), b, n, pack_work()) == packstore::Err::Ok) {
+        std::uint32_t fp = 0, old = 0;
+        if (!side_decode(b.first(n), fp, old, t) || fp != e.fp) t = {};   // another card's leftover: replaced
+        else if (t.clamped) return Err::Invalid;   // a legacy v1 list (3 A clamped) cannot be written again as it was
+        else if (const auto sp = side_tail(b.first(n), e.fp); !sp.empty()) { tn = sp.size(); std::copy(sp.begin(), sp.end(), tail.begin()); }
+    }
+    t.merged = true;
+    const std::size_t m = side_encode(e.fp, sid, t, b, std::span<const std::uint8_t>(tail).first(tn));
+    if (m == 0) return Err::Invalid;
+    if (const packstore::Err pe = db_.put(std::uint16_t(e.card_no | kSideKeyBit), b.first(m), pack_work()); pe != packstore::Err::Ok) return err_of(pe);
+    e.sid = sid; e.lh = list_hash(t); e.w = t.w; e.cls = t.cls; e.listed = t.listed; e.merged = true;
+    return Err::Ok;
+}
+
+bool Store::v1_side(unsigned i) const {
+    std::size_t n = 0;
+    ListTag t;
+    std::uint32_t fp = 0, sid = 0;
+    return db_.get(std::uint16_t(idx_[i].card_no | kSideKeyBit), steps_buf(), n, pack_work()) == packstore::Err::Ok &&
+           side_decode(steps_buf().first(n), fp, sid, t) && fp == idx_[i].fp && t.clamped;
+}
+
+bool Store::user_name(std::uint16_t no, char* out) const {
+    Card c;
+    const int i = by_no(no);
+    if (i < 0 || !load(idx_[unsigned(i)], c) || c.name_auto || c.name[0] == 0) return false;
+    std::memcpy(out, c.name, kNameMax + 1);
+    return true;
+}
+
+Err Store::merge_into(std::uint16_t src, std::uint16_t dst) {
+    ensure();
+    if (staged() || tag_pending_ || busy()) return Err::Busy;
+    if (src == dst) return Err::Invalid;
+    const int si = by_no(src), di = by_no(dst);
+    if (si < 0 || di < 0) return Err::NotFound;
+    const std::uint32_t ss = idx_[unsigned(si)].sid, ds = idx_[unsigned(di)].sid;
+    std::uint32_t g = ds != 0 ? ds : ss;
+    if (g == 0) {   // neither charger has an id: one made from dst's fingerprint (never 0)
+        g = (idx_[unsigned(di)].fp * 16777619u) ^ 0x4D455247u;
+        if (g == 0) g = 1;
+    }
+    // The lists of the merged charger: dst's group and src's group.
+    const auto in = [&](const Ent& e) {
+        return e.card_no == src || e.card_no == dst || (ss != 0 && e.sid == ss) || (ds != 0 && e.sid == ds) || e.sid == g;
+    };
+    unsigned n = 0;
+    for (unsigned k = 0; k < n_; ++k) {
+        if (!in(idx_[k])) continue;
+        ++n;
+        for (unsigned j = k + 1; j < n_; ++j)   // two entries of one key: a re-run of the same list would find either
+            if (in(idx_[j]) && idx_[k].sid != 0 && idx_[j].sid != 0 && idx_[k].w != 0 && idx_[j].w != 0 && idx_[k].lh == idx_[j].lh && idx_[k].cls == idx_[j].cls) {
+                K2LOG("[CARD] merge %u into %u refused: cards %u and %u are the same list and cable\n", unsigned(src), unsigned(dst),
+                      unsigned(idx_[k].card_no), unsigned(idx_[j].card_no));
+                return Err::Invalid;
+            }
+    }
+    if (n > kMaxLists) {
+        K2LOG("[CARD] merge %u into %u refused: %u lists, a charger keeps %u\n", unsigned(src), unsigned(dst), n, kMaxLists);
+        return Err::Full;
+    }
+    for (unsigned k = 0; k < n_; ++k)   // a legacy v1 list cannot be written again: refused before the first write
+        if (in(idx_[k]) && idx_[k].sid != g && v1_side(k)) {
+            K2LOG("[CARD] merge %u into %u refused: card %u holds a v1 list\n", unsigned(src), unsigned(dst), unsigned(idx_[k].card_no));
+            return Err::Invalid;
+        }
+    // dst first: a cut after it leaves src a row of its own, as before the merge.
+    if (idx_[unsigned(di)].sid != g)
+        if (const Err e = set_sid(unsigned(di), g); e != Err::Ok) return e;
+    for (unsigned k = 0; k < n_; ++k)
+        if (in(idx_[k]) && idx_[k].sid != g)
+            if (const Err e = set_sid(k, g); e != Err::Ok) return e;
+    std::array<char, kNameMax + 1> name{};
+    if (!user_name(src, name.data()) && !user_name(dst, name.data())) return Err::Ok;
+    return rename(dst, std::string_view(name.data()));   // the whole group: a list that already reads so is written again (a few hundred bytes)
 }
 
 }  // namespace k2::report_card

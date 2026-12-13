@@ -88,6 +88,7 @@ std::size_t spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf);
 Err rename(std::uint16_t card_no, std::string_view name);
 Err remove(std::uint16_t card_no);
 Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid);   // Store::set_id
+Err merge_into(std::uint16_t src, std::uint16_t dst);                      // Store::merge_into (Busy while a save is pending)
 Context context();                               // firmware hash, boot counter and uptime for a new card
 // Main loop: merges a staged card when `may_write` (no charger test, no PD Stress run, a quiet PD link) and the scratch
 // arena is free. True when it wrote (one flash write a pass): the main loop keeps the other quiet-time writers for the next pass.

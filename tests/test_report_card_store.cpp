@@ -2225,7 +2225,8 @@ static void test_card_behind_an_erased_run_comes_back() {
     rc::Card prev; bool had = false;
     CHECK_EQ(int(v.s->put(c, prev, had, {}, {}, pbytes(3))), 0); CHECK_EQ(unsigned(c.card_no), 1u);
     CHECK_EQ(int(v.s->flush_tag()), 0); v.reboot();
-    CHECK_EQ(v.s->list_of(1, sid, t), 1); CHECK_EQ(unsigned(t.n), 9u); CHECK_EQ(sid, 0u);
+    CHECK_EQ(v.s->list_of(1, sid, t), 1); CHECK_EQ(unsigned(t.n), 9u);
+    CHECK_EQ(sid, old.id.pid == 0 ? rc::stable_id(old.id.vid, 0, 0, false, &l) : 0u);   // a PID 0 charger: the id from its list (none stored)
     CHECK_EQ(prov_of(*v.s, 1) == pbytes(3), 1);
     const auto sc2 = v.s->db().scrub(wk);
     CHECK_EQ(int(sc2.err), 0); v.reboot();
@@ -2665,7 +2666,188 @@ static void test_same_list_other_charger_is_its_own_card() {
     CHECK_EQ(s.has_spec(a.card_no), 0);
 }
 
+// ---- PID 0 chargers: the list names the model (stable_id with a list); cards merge_into ----
+// The real pairs of 2026-12-13 (one charger each, the same list through a plain and a 5 A cable): the PDO words as the K2 saved them.
+static rc::ListTag raw_list(std::initializer_list<std::uint32_t> w, std::uint8_t cls, std::uint16_t watts) {
+    rc::ListTag t;
+    for (std::uint32_t x : w) t.pdo[t.n++] = x;
+    t.cls = cls; t.w = watts;
+    return t;
+}
+static const rc::ListTag kMiFive = raw_list({176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u, 0u, 573940u, 3526399628u}, rc::kClsFiveA, 140);
+static const rc::ListTag kMiPlain = raw_list({176263468u, 184620u, 307500u, 409900u, 3369873980u, 3382981180u, 0u, 573940u, 3526399628u}, rc::kClsPlain, 140);
+static const rc::ListTag kIsFive = raw_list({134320428u, 184620u, 307500u, 1458501u, 3369874010u, 3382981180u, 3758403909u}, rc::kClsFiveA, 65);
+static const rc::ListTag kIsPlain = raw_list({134320428u, 184620u, 307500u, 1458476u, 3369873980u, 3382981180u, 3758403884u}, rc::kClsPlain, 63);
+static constexpr std::uint16_t kMiVid = 0x2717, kIsVid = 0x2FE6;
+// A card as an older build saved it: VID with PID 0, no stable id, its list in an untagged sidecar.
+static rc::Card old_pid0(const rc::ListTag& t, std::uint32_t fp, std::uint16_t vid, const char* name = nullptr) {
+    rc::Card c = card(fp);
+    c.id.vid = vid; c.id.sid = 0; c.id.list = &t;
+    if (name) { rc::set_name(c, name); c.name_auto = false; }
+    else { rc::set_name(c, "AUTO"); c.name_auto = true; }
+    return c;
+}
+// The same charger's run on this build: the id from the list.
+static rc::Card new_pid0(const rc::ListTag& t, std::uint32_t fp, std::uint16_t vid, int pass = 2) {
+    rc::Card c = card(fp, pass);
+    c.id.vid = vid; c.id.sid = rc::stable_id(vid, 0, 0, false, &t); c.id.list = &t;
+    return c;
+}
+
+static void test_pid0_pairs_group_by_their_list() {
+    CHECK_EQ(kMiFive.same_list(kMiPlain), 1); CHECK_EQ(kIsFive.same_list(kIsPlain), 1);
+    CHECK_COND(rc::stable_id(kMiVid, 0, 0, false, &kMiFive) != 0);
+    CHECK_EQ(rc::stable_id(kMiVid, 0, 0, false, &kMiFive), rc::stable_id(kMiVid, 0, 0, false, &kMiPlain));   // the cable does not count
+    CHECK_EQ(rc::stable_id(kIsVid, 0, 0, false, &kIsFive), rc::stable_id(kIsVid, 0, 0, false, &kIsPlain));
+    CHECK_COND(rc::stable_id(kMiVid, 0, 0, false, &kMiFive) != rc::stable_id(kIsVid, 0, 0, false, &kIsFive));
+    CHECK_EQ(rc::stable_id(kIsVid, 0, 0, true, &kIsFive), rc::stable_id(kIsVid, 0, 0, false, &kIsFive));   // 0x2FE6 is a shared VID: the list counts the same
+    CHECK_EQ(rc::stable_id(kIsVid, 0, 0, true), 0u);   // a shared VID alone names no charger
+    // pinned: the id is stored with every new save, so a change to normalise() or the hash would split these chargers again
+    CHECK_EQ(rc::stable_id(kMiVid, 0, 0, false, &kMiFive), 0x8D914E60u);
+    CHECK_EQ(rc::stable_id(kIsVid, 0, 0, false, &kIsFive), 0xB84BD25Cu);
+    CHECK_EQ(rc::stable_id(kMiVid, 0, 0, false), 0u);
+    Vol v;
+    rc::Card c1 = old_pid0(kMiFive, 0xF9B73CB9u, kMiVid, "Baseus 140W"), c19 = old_pid0(kMiPlain, 0x3E74A691u, kMiVid);
+    rc::Card c13 = old_pid0(kIsFive, 0x0A26A804u, kIsVid), c14 = old_pid0(kIsPlain, 0x779A94F6u, kIsVid);
+    for (rc::Card* c : {&c1, &c19, &c13, &c14}) { CHECK_EQ(int(v.s->put(*c)), 0); v.s->flush_tag(); }
+    CHECK_EQ(nums(*v.s).size(), 4u);   // as the K2 holds them: no id, four rows
+    v.reboot();                        // the new build mounts: the ids come from the lists, no write
+    Store& s = *v.s;
+    CHECK_EQ(nums(s).size(), 2u); CHECK_EQ(alln(s).size(), 4u);
+    std::array<std::uint16_t, 4> g{};
+    CHECK_EQ(s.group(c19.card_no, g), 2u);
+    rc::Card lead;
+    CHECK_EQ(s.get(nums(s)[0] == c1.card_no || nums(s)[1] == c1.card_no ? c1.card_no : 0, lead), 1);   // the 5 A list leads the row
+    CHECK_STR(lead.name, "Baseus 140W");
+    std::uint32_t sid = 0; rc::ListTag t;
+    CHECK_EQ(s.list_of(c19.card_no, sid, t), 1);
+    CHECK_EQ(sid, rc::stable_id(kMiVid, 0, 0, false, &kMiPlain));
+    // this build's runs through either cable join their own list: no third entry
+    rc::Card r19 = new_pid0(kMiPlain, 0x3E74A691u, kMiVid), r1 = new_pid0(kMiFive, 0xF9B73CB9u, kMiVid), r14 = new_pid0(kIsPlain, 0x779A94F6u, kIsVid);
+    CHECK_EQ(int(s.put(r19)), 0); s.flush_tag();
+    CHECK_EQ(r19.card_no, c19.card_no);
+    CHECK_EQ(int(s.put(r1)), 0); s.flush_tag();
+    CHECK_EQ(r1.card_no, c1.card_no);
+    CHECK_STR(r1.name, "Baseus 140W");
+    CHECK_EQ(int(s.put(r14)), 0); s.flush_tag();
+    CHECK_EQ(r14.card_no, c14.card_no);
+    v.reboot();
+    CHECK_EQ(nums(*v.s).size(), 2u); CHECK_EQ(alln(*v.s).size(), 4u);
+}
+
+static void test_pid0_chargers_of_one_vid_stay_apart() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card x = new_pid0(a, 0x650, kIsVid), y = new_pid0(b, 0x450, kIsVid);
+    CHECK_EQ(int(s.put(x)), 0); s.flush_tag();
+    CHECK_EQ(int(s.put(y)), 0); s.flush_tag();
+    CHECK_COND(x.card_no != y.card_no);
+    CHECK_EQ(nums(s).size(), 2u);
+    rc::Card o = old_pid0(lt(30), 0x300, kIsVid);   // an old card of a third model: its own row after the mount too
+    CHECK_EQ(int(s.put(o)), 0); s.flush_tag();
+    v.reboot();
+    CHECK_EQ(nums(*v.s).size(), 3u);
+}
+
+// cards merge: different lists of one charger (the automatic rule cannot see them) become one row; every list stays.
+static void test_merge_groups_different_lists() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45, rc::kClsFiveA);
+    rc::Card x = new_pid0(a, 0x650, kIsVid), y = new_pid0(b, 0x450, kIsVid);
+    CHECK_EQ(int(s.put(x)), 0); s.flush_tag();
+    CHECK_EQ(int(s.put(y)), 0); s.flush_tag();
+    CHECK_EQ(int(s.rename(y.card_no, "Desk brick")), 0);
+    CHECK_EQ(int(s.merge_into(y.card_no, x.card_no)), 0);
+    CHECK_EQ(nums(s).size(), 1u); CHECK_EQ(alln(s).size(), 2u);
+    rc::Card g;
+    CHECK_EQ(s.get(x.card_no, g), 1); CHECK_STR(g.name, "Desk brick");   // src's user name names the charger
+    CHECK_EQ(g.runs, x.runs);                                           // card data stays per list
+    CHECK_EQ(int(s.merge_into(y.card_no, x.card_no)), 0);               // made again (a cut, a retry): nothing to do
+    v.reboot();
+    Store& t = *v.s;
+    CHECK_EQ(nums(t).size(), 1u);
+    // the next run of either list joins its entry, and the merge holds (the run's own id differs from the group's)
+    rc::Card ry = new_pid0(b, 0x450, kIsVid, 3), rx = new_pid0(a, 0x650, kIsVid, 3);
+    CHECK_EQ(int(t.put(ry)), 0); t.flush_tag();
+    CHECK_EQ(ry.card_no, y.card_no); CHECK_STR(ry.name, "Desk brick");
+    CHECK_EQ(int(t.put(rx)), 0); t.flush_tag();
+    CHECK_EQ(rx.card_no, x.card_no);
+    v.reboot();
+    CHECK_EQ(nums(*v.s).size(), 1u); CHECK_EQ(alln(*v.s).size(), 2u);
+    // a charger with no id at all (VID 0): the group gets a made-up id
+    Vol w; Store& u = *w.s;
+    rc::Card p = card(0x111), q = card(0x222);
+    CHECK_EQ(int(u.put(p)), 0); CHECK_EQ(int(u.put(q)), 0);
+    CHECK_EQ(int(u.merge_into(q.card_no, p.card_no)), 0);
+    w.reboot();
+    CHECK_EQ(nums(*w.s).size(), 1u); CHECK_EQ(alln(*w.s).size(), 2u);
+    rc::Card pq = card(0x222, 3);
+    CHECK_EQ(int(w.s->put(pq)), 0); w.s->flush_tag();
+    CHECK_EQ(pq.card_no, q.card_no);
+    CHECK_EQ(nums(*w.s).size(), 1u);
+    CHECK_EQ(int(w.s->merge_into(q.card_no, p.card_no)), 0);   // again: nothing to do (two empty lists are no duplicate)
+    rc::Card r3 = card(0x333);
+    CHECK_EQ(int(w.s->put(r3)), 0);
+    CHECK_EQ(int(w.s->merge_into(r3.card_no, p.card_no)), 0);   // a third list-less card joins
+    CHECK_EQ(nums(*w.s).size(), 1u); CHECK_EQ(alln(*w.s).size(), 3u);
+}
+
+// PD Spec after a merge: a run of the merged list goes to the charger's tested card (its run file is kept), not to the merged list.
+static void test_merge_then_pdspec_finds_the_tested_card() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card x = new_pid0(a, 0x650, kIsVid);
+    CHECK_EQ(int(s.put(x)), 0); s.flush_tag();
+    rc::Card sp = vseed(b, 0x450, kIsVid, 0); sp.id.sid = rc::stable_id(kIsVid, 0, 0, false, &b);
+    CHECK_EQ(int(s.put_spec(sp, spec_blob_of(1))), 0);
+    CHECK_COND(sp.card_no != x.card_no);   // another list, another id: its own card until the merge
+    CHECK_EQ(int(s.merge_into(sp.card_no, x.card_no)), int(rc::Err::Busy));   // its list tag is not written yet (the idle poll's)
+    s.flush_tag();
+    CHECK_EQ(int(s.merge_into(sp.card_no, x.card_no)), 0);
+    v.reboot();
+    rc::Card again = vseed(b, 0x450, kIsVid, 0); again.id.sid = sp.id.sid;
+    CHECK_EQ(int(v.s->card_of(again.id)), int(x.card_no));
+    CHECK_EQ(int(v.s->put_spec(again, spec_blob_of(2))), 0);
+    CHECK_EQ(again.card_no, x.card_no);
+    CHECK_EQ(nums(*v.s).size(), 1u);
+}
+
+static void test_merge_refusals() {
+    Vol v; Store& s = *v.s;
+    const std::uint32_t sid = 0x5A5A;
+    const auto a = lt(65), b = lt(45), c = lt(30), d = lt(20);
+    rc::Card x = tcard(sid, a, 0x650), y = tcard(sid, b, 0x450), z = tcard(sid, c, 0x300), o = card(0x200);
+    for (rc::Card* k : {&x, &y, &z, &o}) { CHECK_EQ(int(s.put(*k)), 0); s.flush_tag(); }
+    CHECK_EQ(alln(s).size(), 4u); CHECK_EQ(nums(s).size(), 2u);
+    CHECK_EQ(int(s.merge_into(x.card_no, x.card_no)), int(rc::Err::Invalid));
+    CHECK_EQ(int(s.merge_into(99, x.card_no)), int(rc::Err::NotFound));
+    CHECK_EQ(int(s.merge_into(x.card_no, 99)), int(rc::Err::NotFound));
+    CHECK_EQ(int(s.merge_into(o.card_no, x.card_no)), int(rc::Err::Full));   // 3 lists + 1: over kMaxLists, nothing written
+    CHECK_EQ(nums(s).size(), 2u);
+    // the same list through the same cable class twice: refused (delete one instead)
+    Vol w; Store& t = *w.s;
+    rc::Card p = tcard(0x1111, d, 0x201), q = tcard(0x2222, d, 0x202);
+    CHECK_EQ(int(t.put(p)), 0); t.flush_tag();
+    CHECK_EQ(int(t.put(q)), 0); t.flush_tag();
+    CHECK_EQ(int(t.merge_into(q.card_no, p.card_no)), int(rc::Err::Invalid));
+    CHECK_EQ(nums(t).size(), 2u);
+    // a save pending (a staged charger-test card, its tag not written): Busy
+    Vol u; Store& r = *u.s;
+    rc::Card e = card(0x301), f2 = card(0x302), prev;
+    CHECK_EQ(int(r.put(e)), 0);
+    bool had = false;
+    CHECK_EQ(int(r.stage(f2, prev, had)), 0);
+    CHECK_EQ(int(r.merge_into(f2.card_no, e.card_no)), int(rc::Err::Busy));
+    CHECK_EQ(int(r.merge()), 0);
+    CHECK_EQ(int(r.merge_into(f2.card_no, e.card_no)), 0);
+}
+
 int main() {
+    test_pid0_pairs_group_by_their_list();
+    test_pid0_chargers_of_one_vid_stay_apart();
+    test_merge_groups_different_lists();
+    test_merge_refusals();
+    test_merge_then_pdspec_finds_the_tested_card();
     test_repeat_card_get_reads_one_file();
     test_listed_epr_list_saved(7);
     test_listed_epr_list_saved(0);

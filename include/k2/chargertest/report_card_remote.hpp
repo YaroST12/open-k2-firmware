@@ -21,6 +21,7 @@
 //                                    saved clone's name, none when unknown); NotFound for a card or part without one (an older save).
 //   IDENT   req [9, no u16]          rsp [err, ident[28]]                     the charger test's Discover Identity record (list_tag.hpp
 //                                    kSideIdent: outcome, the ACK's VDOs); NotFound for a card without one (saved before it).
+//   MERGE   req [10, src u16, dst u16, 1]  rsp [err, dst u16]             card src into card dst (Store::merge_into); the trailing 1 confirms
 // err: report_card::Err (0 Ok, 1 Invalid, 2 NotFound, 3 Flash, 4 Full) or kCardsErrBusy (a charger test runs).
 #pragma once
 #include <array>
@@ -35,7 +36,7 @@
 
 namespace k2::report_card::remote {
 
-inline constexpr std::uint8_t kList = 0, kGet = 1, kRename = 2, kDelete = 3, kSetId = 4, kSteps = 5, kTag = 6, kDeep = 7, kProv = 8, kIdent = 9;
+inline constexpr std::uint8_t kList = 0, kGet = 1, kRename = 2, kDelete = 3, kSetId = 4, kSteps = 5, kTag = 6, kDeep = 7, kProv = 8, kIdent = 9, kMerge = 10;
 inline constexpr std::size_t kProvName = 24;   // a spoof name's bytes at most (a built-in label is 24, a clone's 20)
 static_assert(1 + kSideProv + kProvName <= 58, "a provenance reply fits one response payload");
 static_assert(1 + kSideIdent <= 58, "an identity reply fits one response payload");
@@ -47,7 +48,7 @@ static_assert(kChunk + 2 <= 58, "a chunk fits one response payload (kMaxRspPaylo
 static_assert(kSideMax <= 58, "a sidecar (without its version byte, behind the status byte) fits one response payload");
 
 // Api: size_t numbers(span<uint16_t>, bool every) (every entry: Store::all_numbers; else the leads: Store::numbers), bool list_of(uint16_t, uint32_t& sid, ListTag&) (optional: TAG), bool get(uint16_t, Card&), Err rename(uint16_t, string_view), Err remove(uint16_t),
-// Err set_id(uint16_t, uint16_t vid, uint16_t pid).
+// Err set_id(uint16_t, uint16_t vid, uint16_t pid), Err merge_into(uint16_t src, uint16_t dst) (optional: MERGE).
 // `p` was length-checked by the dispatcher; `out` holds at least 58 bytes. Returns the response size.
 template <class Api>
 std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
@@ -134,6 +135,12 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
         }
         return err(unsigned(Err::NotFound));
     }
+    case kMerge:
+        if constexpr (requires { api.merge_into(std::uint16_t{}, std::uint16_t{}); }) {
+            out[0] = std::uint8_t(api.merge_into(le16(&p[1]), le16(&p[3]))); out[1] = p[3]; out[2] = p[4];
+            return 3;
+        }
+        return err(unsigned(Err::Invalid));
     default:   // kDelete
         return err(unsigned(api.remove(le16(&p[1]))));
     }

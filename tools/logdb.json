@@ -1039,6 +1039,10 @@
   "1042": "[PDSPEC] VID read refused\n",
   "1043": "[LINK] handback auto: verdict=%s (busy=%d contract=%d far_req=%d done=%d)\n",
   "1044": "[LINK] handback aborted: the far sink left before the reset, none sent\n",
-  "1045": "[PD] hand-back silence over: detach\n"
+  "1045": "[PD] hand-back silence over: detach\n",
+  "1046": "[CARD] merge %u into %u -> %d\n",
+  "1047": "[CARD] merge %u into %u refused: cards %u and %u are the same list and cable\n",
+  "1048": "[CARD] merge %u into %u refused: %u lists, a charger keeps %u\n",
+  "1049": "[CARD] merge %u into %u refused: card %u holds a v1 list\n"
  }
 }
