@@ -1161,6 +1161,80 @@ static void test_multipart_link_vs_data_caption(uint8_t rotation) {
     g_stub = old;
 }
 
+// A Deep card whose block plus steps pass one code: the steps are left out, and the screen says so. The link caption reads
+// "Scan: results w/o steps" in the caption's place, the text view (Long OK) adds "Steps left out. Too big"; every rotation, dumped.
+static void test_left_out_caption(uint8_t rotation) {
+    const auto old = g_stub;
+    g_stub = {};
+    static Ui ui;
+    ui.init(1000);
+    ui.set_rotation(rotation, 1000);
+    ui.tick(1100);
+    rc::Card c{};
+    c.id = {0x1A2B3C4D, 0x0B05, 0x1234};
+    c.num_pdos = 5; c.spec_rev = 2; c.boots = 4; c.fw = 0x0FF2C610; c.uptime_s = 300; c.card_no = 15;
+    c.level = charger_test::Level::Deep;
+    c.group[0] = {rc::GV::Pass, 20000, 0, 0};
+    rc::set_name(c, "SOUTHCHIP 67W N15");
+    const std::size_t wl = rec::card(c, ui.share_buffer());
+    CHECK(wl > 0);
+    std::array<std::uint8_t, 2 + 300> deep{};   // a Deep block the size of a three-sweep run
+    deep[0] = std::uint8_t(300 * 8); deep[1] = std::uint8_t((300 * 8) >> 8);
+    for (std::size_t i = 2; i < deep.size(); i++) deep[i] = std::uint8_t(0x5A ^ (i * 37));
+    std::array<charger_test::Step, 62> steps{};
+    for (std::size_t i = 0; i < steps.size(); i++) {
+        steps[i].algorithm = charger_test::Algorithm::Pd3Fixed;
+        steps[i].group = charger_test::Group::Pd;
+        steps[i].pos = static_cast<std::uint8_t>(1 + (i % 7));
+        steps[i].mv = static_cast<std::uint16_t>(5000 + (i % 15) * 1000 + (i / 15) * 100);
+        steps[i].verdict = (i % 3 == 0) ? charger_test::Verdict::Fail : charger_test::Verdict::Pass;
+        steps[i].measured_mv = steps[i].mv;
+        steps[i].ma = static_cast<std::uint16_t>(3000 + (i % 4) * 500);
+    }
+    std::array<std::uint8_t, rc::steps::kMaxBlob> sbuf{};
+    const std::size_t sn = rc::steps::encode(steps, sbuf);
+    CHECK(ui.open_share(qs::Type::Card, qrshare::kSchemaCard, "SOUTHCHIP 67W N15", wl, 2000, deep,
+                        std::span<const std::uint8_t>(sbuf.data(), sn)));
+    for (uint32_t ts = 2002; ui.painting(); ts += 2) ui.tick(ts);
+    const qs::records::LeftOut& lo = ui.share_rec().left_out();
+    CHECK(lo.steps && !lo.deep);
+    CHECK_EQ(int(lo.card_no), 15);
+    CHECK(lo.steps_need_bits > lo.cap_bits);
+    CHECK(ui.share().link());
+    CHECK(ui.share().caption_shown());
+    check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan: results w/o steps");
+    char nm[40];
+    std::snprintf(nm, sizeof nm, "k2_share_left_steps_r%u", unsigned(rotation));
+    dump_panel(nm);
+    if (rotation == 0) std::printf("  left-out card: QR version %d, box %d, steps need %u bits of %u\n", ui.share().version(),
+                                   ui.share().plan().box, unsigned(lo.steps_need_bits), unsigned(lo.cap_bits));
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2200);
+    CHECK(ui.share().info());
+    check_panel_line(16 + qrview::kLineH + 4, "Scan: results w/o steps");
+    check_panel_line(16 + 4 * (qrview::kLineH + 4), "Steps left out. Too big");
+    std::snprintf(nm, sizeof nm, "k2_share_left_info_r%u", unsigned(rotation));
+    dump_panel(nm);
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2300);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 2400);   // the K2 data frames hold the same record: the note stays in the text view
+    for (uint32_t ts = 2402; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK(!ui.share().link());
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2500);
+    check_panel_line(16 + 4 * (qrview::kLineH + 4), "Steps left out. Too big");
+    ui.on_button(Button::Ok, ButtonEvent::Long, 2600);
+    ui.on_button(Button::Back, ButtonEvent::Short, 2700);
+    CHECK_EQ(int(ui.menu_depth()), 0);
+
+    // the same card without its Deep block: the steps fit, the caption is the plain one and nothing is left out
+    rec::card(c, ui.share_buffer());
+    CHECK(ui.open_share(qs::Type::Card, qrshare::kSchemaCard, "SOUTHCHIP 67W N15", wl, 3000, {},
+                        std::span<const std::uint8_t>(sbuf.data(), sn)));
+    for (uint32_t ts = 3002; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK(!ui.share_rec().left_out().any());
+    if (ui.share().caption_shown()) check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan: full results");
+    ui.on_button(Button::Back, ButtonEvent::Short, 3100);
+    g_stub = old;
+}
+
 // ---- the two-part link --------------------------------------------------------------------------------------------------------
 
 // The record of a row of tests/fixtures/qrlink_parts.tsv (test_qrshare_link writes it from the firmware's encoder): a real version
@@ -1366,5 +1440,6 @@ int main() {
     test_log_opener();
     for (uint8_t r = 0; r < 4; r++) test_multipart_link_vs_data_caption(r);
     for (uint8_t r = 0; r < 4; r++) test_two_part_link(r);
+    for (uint8_t r = 0; r < 4; r++) test_left_out_caption(r);
     return test_report("test_ui_share");
 }

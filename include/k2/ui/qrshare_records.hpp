@@ -115,8 +115,17 @@ bool valid_v1(Type type, std::span<const std::uint8_t> rec);
 // `out` (the v2 record of a Deep card is longer than its v1 record).
 // `steps_blk` (a card only) is the per-step block (report_card::steps::encode, length prefix included): appended after the Deep
 // block when the whole record fits one code (kMaxCardDeepV2); left out otherwise. Must not alias `out`.
+// What pack_v2 left out of a card for room (no silent drop): a whole Deep block or steps block the record had no space for.
+// need_bits is what the record would have taken with it, cap_bits what one code holds.
+struct LeftOut {
+    bool deep = false;
+    bool steps = false;
+    std::uint16_t card_no = 0;
+    std::uint16_t deep_need_bits = 0, steps_need_bits = 0, cap_bits = 0;
+    bool any() const { return deep || steps; }
+};
 std::size_t pack_v2(Type type, std::span<const std::uint8_t> in, std::span<std::uint8_t> out, std::span<const std::uint8_t> ext = {},
-                    std::span<const std::uint8_t> steps_blk = {});
+                    std::span<const std::uint8_t> steps_blk = {}, LeftOut* left = nullptr);
 // The same, packing `rec` into its own front: the share record buffer holds the v2 record afterwards. Returns the new length.
 // (No block: a Deep card with one packs with pack_v2 into a buffer longer than the v1 record.)
 std::size_t pack_v2_in_place(Type type, std::span<std::uint8_t> rec);

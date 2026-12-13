@@ -1029,6 +1029,8 @@
   "1032": "[TEST] saving last run before the arm\n",
   "1033": "[CARD] Deep block read refused: no scratch lease held\n",
   "1034": "[CARD] Xiaomi section not read: scratch held by %s\n",
-  "1035": "[SHARE] card without its Deep block and steps: scratch held by %s\n"
+  "1035": "[SHARE] card without its Deep block and steps: scratch held by %s\n",
+  "1036": "[SHARE] card %u: Deep block left out, needs %u bits, one code holds %u\n",
+  "1037": "[SHARE] card %u: steps left out, needs %u bits, one code holds %u\n"
  }
 }

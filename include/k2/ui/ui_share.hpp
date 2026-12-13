@@ -87,6 +87,8 @@ public:
     unsigned parts() const { return parts_; }   // its K2 data frames
     // Its link codes: 1 (one code), 2 (a two-part link) or 0 (no link form: the K2 data frames only).
     unsigned link_parts() const { return parts_ != 0 ? qrshare::link::link_parts(type_, len_) : 0; }
+    // What the v2 card packing left out for room (stage(); none for any other record): logged and shown on the share screen.
+    const qrshare::records::LeftOut& left_out() const { return left_; }
 
 private:
     std::uint8_t* data() { return lent_ ? lent_ : rec_.data(); }
@@ -103,6 +105,7 @@ private:
     std::uint8_t schema_ = 1;
     bool packed_ K2_BSS_INIT(false);
     bool v2_ K2_BSS_INIT(false);
+    qrshare::records::LeftOut left_{};
 };
 
 class SharePage final : public PageBase {
@@ -139,6 +142,17 @@ public:
             default: return "Scan: full results";   // the report card
             // k2-plain-end
         }
+    }
+    // A card the packing left a part of out (ShareRecord::left_out): the caption says what is missing, the text view why.
+    static constexpr std::string_view left_caption(bool deep, bool steps) {
+        // k2-plain-begin: copied with memcpy (ui_share.cpp)
+        return deep && steps ? "Scan: results w/o Deep, steps" : deep ? "Scan: results w/o Deep data" : "Scan: results w/o steps";
+        // k2-plain-end
+    }
+    static constexpr std::string_view left_note(bool deep, bool steps) {
+        // k2-plain-begin: string_view note
+        return deep && steps ? "Deep data, steps left out. Too big" : deep ? "Deep data left out. Too big" : "Steps left out. Too big";
+        // k2-plain-end
     }
 
     void draw_static() override;
@@ -184,6 +198,7 @@ private:
     void paint(bool clear);
     void paint_info();                                 // the text view: what the code is, the camera hint, the keys
     const char *caption(char (&text)[qrview::kCells + 1], std::string_view shown) const;   // the code's name line, part included
+    std::string_view shown_caption() const;            // the link caption, or what a card left out
     void wipe();                                       // the whole panel white (in an erase pass: the background)
 
     ShareRecord &r_;
@@ -205,6 +220,13 @@ private:
     std::uint16_t code_key_ = 0;
     std::uint8_t code_n_ = 0;
 };
+
+static_assert(SharePage::left_caption(true, true).size() <= 37 && SharePage::left_caption(true, false).size() <= 37 &&
+                  SharePage::left_caption(false, true).size() <= 37 && SharePage::left_caption(true, true).starts_with(SharePage::kScanPrefix),
+              "a left-out caption fits the 224 px line and reads like a link caption");
+static_assert(SharePage::left_note(true, true).size() <= 37 && SharePage::left_note(true, false).size() <= 37 &&
+                  SharePage::left_note(false, true).size() <= 37,
+              "a left-out note fits one text-view line");
 
 // A two-part link's codes are at most version 20, where the "Scan 1 of 2: ..." caption still fits under the box.
 static_assert(qrview::caption_fits(qrview::box_of(qrshare::link::kPartMaxVersion, qrview::look_for(qrshare::link::kPartMaxVersion)),
