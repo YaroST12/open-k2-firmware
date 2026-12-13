@@ -4,6 +4,8 @@
 default image has no Loop probe row and the remote answers command 0x57 UnknownCmd; the host tests always build it; the Host
 report below also needs `K2_HOST_REPORT=1`).
 
+Updated 2026-12-13: prose pass
+
 A research lab on the K2 (Tools > Loop probe). It reads what a cable looped from the K2's PD-bus port back into its own
 HID port shows, at 5 V only, and keeps the raw numbers. It gives no verdict on the K2: the reading of the numbers is
 done on the host, with this page as the guide.
@@ -45,8 +47,12 @@ Code:
    result again, also after a reboot.
 5. `python3 tools/k2_remote.py loop-probe` reads the same record from flash as JSON (`--json` as with every command).
 
-The step timers add up to about 7.5 s: baseline 16 x 40 ms, drop 8 x (300 ms + 6 x 40 ms), D+/D- 6 x 200 ms plus two
-50 ms pull rows, e-marker at once, CC 1.5 s of warning plus 5 x 3 ms of hold. The UI tick adds a little to each.
+The step timers add up to about 7.5 s. The UI tick adds a little to each.
+- baseline: 16 x 40 ms
+- drop: 8 x (300 ms + 6 x 40 ms)
+- D+/D-: 6 x 200 ms plus two 50 ms pull rows
+- e-marker: at once
+- CC: 1.5 s of warning plus 5 x 3 ms of hold
 
 ## Steps
 
@@ -55,13 +61,15 @@ step whose precondition fails is skipped with the reason and the run goes on; a 
 
 ### 1 Baseline
 
-- **Measures**: 16 samples, 40 ms apart, of VBUS and IBUS (power monitor) and aux, D+, D-, CC1, CC2 (ADC), each as
-  avg/min/max; the HID port's line state and USB frame counter at the start and the end; the PD side's attach state
-  (active CC, inline, downstream sink, caps, contract, the inline guard's reason); BC_LVL on each CC line with the K2's
-  CC switches as found (one CC hold of the as-found state).
-- **Hypothesis**: with an intact loop, aux (the HID-side supply, inferred) follows VBUS within the cable's drop, the
-  HID PHY sees D+ / D- at the bus levels, and the active CC line sits at the charger's Rp against the HID port's Rd
-  (about 0.41 V for default USB power, 0.92 V for 1.5 A, 1.68 V for 3 A, inferred from the Rp currents into 5.1 kΩ).
+- **Measures**:
+  - 16 samples, 40 ms apart, of VBUS and IBUS (power monitor) and aux, D+, D-, CC1, CC2 (ADC), each as avg/min/max.
+  - The HID port's line state and USB frame counter at the start and the end.
+  - The PD side's attach state: active CC, inline, downstream sink, caps, contract, the inline guard's reason.
+  - BC_LVL on each CC line with the K2's CC switches as found (one CC hold of the as-found state).
+- **Hypothesis**: with an intact loop, three things hold.
+  - Aux (the HID-side supply, inferred) follows VBUS within the cable's drop.
+  - The HID PHY sees D+ / D- at the bus levels.
+  - The active CC line sits at the charger's Rp against the HID port's Rd: about 0.41 V for default USB power, 0.92 V for 1.5 A, 1.68 V for 3 A (inferred from the Rp currents into 5.1 kΩ).
 - **Host on HID**: the frame counter moving between the two HID snapshots (SOFs arriving) or a configured device means a
   real host is on the HID port. The D+/D- and CC steps then skip (`host on HID`): the far end is not this K2.
 
@@ -89,19 +97,20 @@ step whose precondition fails is skipped with the reason and the run goes on; a 
   D- in mV, the HID PHY's D+ and D- receiver state and the PA11 / PA12 input levels (`Hid::bits`), and the highest VBUS
   seen during the hold. Then the bus lines are released and the HID D+ pull-up is switched off and on (the USB core's
   1.5 kΩ pull-up, or a PA12 weak pull-up when the core is off), reading the bus-side D+ / D- each time.
-- **The safe subset**: only plain levels (released, 0 V, 0.6 V, 3.3 V); none of the QC2 high-voltage codes (9, 12, 20 V)
-  and not the QC3 entry (0.6 / 3.3); a released line only beside a released or 0 V line, because a charger's D+/D- short
-  would carry the driven level onto it and could form one of those codes. A compile-time check rejects any plan with a
-  state outside this subset (`dp_state_safe`, `static_assert` in `loop_probe.hpp`). Every hold is 100 ms, far below the
-  1 s an HVDCP handshake needs, and every 0/0 frame ends any HVDCP mode. The step watches VBUS through every hold and ends
-  the run above 5.5 V.
+- **The safe subset**: only plain levels (released, 0 V, 0.6 V, 3.3 V).
+  - None of the QC2 high-voltage codes (9, 12, 20 V) and not the QC3 entry (0.6 / 3.3).
+  - A released line sits only beside a released or 0 V line, because a charger's D+/D- short would carry the driven level onto it and could form one of those codes.
+  - A compile-time check rejects any plan with a state outside this subset (`dp_state_safe`, `static_assert` in `loop_probe.hpp`).
+  - Every hold is 100 ms, far below the 1 s an HVDCP handshake needs, and every 0/0 frame ends any HVDCP mode.
+  - The step watches VBUS through every hold and ends the run above 5.5 V.
 - **Hypothesis**: through an intact D+ wire, 3.3 V on the bus D+ reads high on the HID PHY's D+ receiver and 0 / 0.6 V
   reads low; the same for D-. The pull-up rows: the HID 1.5 kΩ pull-up switched on raises the bus-side D+ (towards 3.3 V,
   or to a divider against the charger's own D+ network); switched off, it falls back.
 - **Good**: each receiver follows its own line, the other line stays put, and the pull-up shows up on the bus-side D+.
-- **Broken**: a receiver that never changes (open wire); both receivers moving together (a short between D+ and D-, or a
-  charger's DCP short seen through the loop: check the baseline D+ / D- for a charger network first); the pull-up not
-  reaching the bus side.
+- **Broken**:
+  - a receiver that never changes (open wire);
+  - both receivers moving together (a short between D+ and D-, or a charger's DCP short seen through the loop: check the baseline D+ / D- for a charger network first);
+  - the pull-up not reaching the bus side.
 - Skipped with `host on HID` when a host is on the HID port.
 
 ### 4 E-marker
@@ -122,18 +131,19 @@ step whose precondition fails is skipped with the reason and the run goes on; a 
   CC-switch pins and SWITCHES0 as found, and whether SWITCHES0 read back as found at the end.
 - **The HID port's own Rd is not switchable**: it is a fixed part of the left port; the MCU has only D+ / D- of that port
   (`include/k2/drivers/pins.hpp:58-61`). So "drop the Rd one line at a time" is done on the K2's own (PD-bus side) Rd.
-- **Hypothesis**: with the loop cable's CC wire intact, the active CC line stays at the charger's Rp against the HID
-  port's Rd whatever the K2's own Rd does, with the K2's Rd in parallel halving it (2.55 kΩ); with the wire broken, the
-  only Rd is the K2's own, so dropping it leaves the line open (Rp pulled to its open level) and the charger may start to
-  drop VBUS, which the 3 ms hold keeps below a source's CC debounce.
+- **Hypothesis**: with the loop cable's CC wire intact, the active CC line stays at the charger's Rp against the HID port's Rd, whatever the K2's own Rd does. The K2's Rd in parallel halves it (2.55 kΩ).
+  - With the wire broken, the only Rd is the K2's own. Dropping it leaves the line open (Rp pulled to its open level), and the charger may start to drop VBUS.
+  - The 3 ms hold keeps the drop below a source's CC debounce.
 - **Warning and reboot record**: the step is announced for 1.5 s first (`CC step may drop VBUS`, row `running`) and
   only then holds the lines; a cancel in that window touches nothing. Right before the hold the record is saved with
   "in progress" set. If the K2 loses power in the hold, the next boot closes that record as CC `interrupted` /
   `rebooted` (`[LPRB] boot: closed the run interrupted in CC`); the page shows `rebooted` on the CC row and the footer
   `Last run rebooted in CC`. The run does not resume: the record reports the last completed step.
-- Skipped with `no 5V` (VBUS below 4.5 V), `host on HID`, `save failed` (the in-progress record could not be written:
-  the hold never runs without it) or `refused` (the driver's refusal is in the record: a contract, a PD engine busy,
-  VCONN on, VBUS high, the I2C bus).
+- Skipped with one of these reasons:
+  - `no 5V`: VBUS below 4.5 V.
+  - `host on HID`.
+  - `save failed`: the in-progress record could not be written, and the hold never runs without it.
+  - `refused`: the driver's refusal is in the record (a contract, a PD engine busy, VCONN on, VBUS high, the I2C bus).
 
 ### 6 Timing and identity
 
@@ -193,10 +203,9 @@ and records how the host enumerates the K2's HID device. Off in the default buil
  host USB-C port ──cable A──> [K2 PD-bus input]  meter  [K2 PD-bus output] ──loop cable──> [K2 left HID port]
 ```
 
-The HID port has a fixed Rd and no PD controller (only D+/D- reach the MCU, `pins.hpp`), so the host sees one sink,
-becomes source + DFP, powers the K2 and enumerates its HID device. The K2's FUSB302 on the measured CC line is the only PD
-speaker: the general rule "an inline K2 never transmits" stays, and this session is its one exception, on proof that the
-far sink is the K2's own HID port (the start refusal below).
+The HID port has a fixed Rd and no PD controller (only D+/D- reach the MCU, `pins.hpp`). So the host sees one sink, becomes source + DFP, powers the K2 and enumerates its HID device.
+
+The K2's FUSB302 on the measured CC line is the only PD speaker. The general rule "an inline K2 never transmits" stays. This session is its one exception, on proof that the far sink is the K2's own HID port (the start refusal below).
 
 Code:
 - pure, host-tested: `include/k2/loopprobe/host_report.hpp` / `src/loopprobe/host_report.cpp` (sequencer, refusal,
@@ -209,18 +218,19 @@ Code:
 
 ### Flow
 
-1. HID on (Tools > USB link), the loop as above, the host powering the K2. Tools > Loop probe, MINUS: the Host view
-   (rows Host, PD, Ident, DR swap, USB). PLUS twice arms it: the start refusal runs now (USB link on, a host enumerated
-   the HID device or sends SOFs, VBUS 4.0-5.5 V, |IBUS| at most 400 mA, no other sink's Request, no Rd of the K2's own,
-   no PD tool busy, no contract), and the journal `/lp/host.rec` is saved as Armed.
-2. Replug the host end of the loop. A host that went unanswered stops sending caps after its retry count, and a sink
-   cannot restart PD without a Hard Reset, so the session starts on the next boot instead: the K2 reboots on the host's
-   VBUS, reads the journal, records the enumeration from the first request, waits up to 6 s for the transient refusals
-   (no host yet, no CC attach, no VBUS) and takes the line.
-3. The line, while the session owns it: sole sink (the HID port's Rd is not a sink behind the K2; another sink's Request
-   still ends the run), no Rd of the K2's own (5.1k beside the HID port's 5.1k reads as 2.55k), Auto-CRC on, PDO 1 at
-   5 V asked on every acked caps message, never a Hard Reset from the K2 (sink never_hard_reset; the Env has no Hard
-   Reset; the loop guard's 5 V lock stays in force).
+1. HID on (Tools > USB link), the loop as above, the host powering the K2.
+   - Tools > Loop probe, MINUS: the Host view (rows Host, PD, Ident, DR swap, USB).
+   - PLUS twice arms it. The start refusal runs now: USB link on, a host enumerated the HID device or sends SOFs, VBUS 4.0-5.5 V, |IBUS| at most 400 mA, no other sink's Request, no Rd of the K2's own, no PD tool busy, no contract.
+   - The journal `/lp/host.rec` is saved as Armed.
+2. Replug the host end of the loop.
+   - A host that went unanswered stops sending caps after its retry count, and a sink cannot restart PD without a Hard Reset. So the session starts on the next boot instead.
+   - The K2 reboots on the host's VBUS, reads the journal and records the enumeration from the first request.
+   - It waits up to 6 s for the transient refusals (no host yet, no CC attach, no VBUS) and takes the line.
+3. The line, while the session owns it:
+   - The K2 is the sole sink. The HID port's Rd is not a sink behind the K2, and another sink's Request still ends the run.
+   - The K2 holds no Rd of its own (5.1k beside the HID port's 5.1k reads as 2.55k).
+   - Auto-CRC is on, and PDO 1 at 5 V is asked on every acked caps message.
+   - The K2 never sends a Hard Reset (sink never_hard_reset; the Env has no Hard Reset; the loop guard's 5 V lock stays in force).
 4. After the contract settles (200 ms), one question at a time on an idle line: Discover Identity as UFP (PD 3.x),
    Get_Source_Cap_Extended, Get_Revision, Get_Manufacturer_Info (chunked), Get_Status; then, only when no identity came
    as UFP, DR_Swap (journal saved first, after the host's enumeration has gone quiet), Discover Identity / SVIDs / Modes as
@@ -232,18 +242,18 @@ Code:
 6. After the run the line stays owned until the host goes away: dropping Auto-CRC under a live contract makes a host
    Hard Reset, which cuts VBUS and the K2 with it.
 
-The record keeps the host's Rp (BC_LVL), VBUS and the idle D+/D- at the start (passive: the BC1.2 hint only; active
-primary detection would disturb the live enumeration), all PDOs as advertised (PPS / EPR never requested; the EPR list
-is not asked), and up to 24 enumeration events (SETUP fields, bus reset, suspend, resume; SOF as a flag).
+The record keeps:
+- the host's Rp (BC_LVL), VBUS and the idle D+/D- at the start (passive: the BC1.2 hint only; active primary detection would disturb the live enumeration);
+- all PDOs as advertised (PPS / EPR never requested; the EPR list is not asked);
+- up to 24 enumeration events (SETUP fields, bus reset, suspend, resume; SOF as a flag).
 
 ### OS guess (UNVERIFIED)
 
-`usbfp::classify` maps the trace to Windows / macOS / Linux / Android / iOS / ChromeOS / charge-only / unknown. Every
-rule is a guess from commonly described enumeration habits, pinned by synthetic traces only; re-derive them from real
-captures before trusting a label: MS OS string (0xEE) or 64-byte first device read + second reset + qualifier = Windows;
-8-byte first read or short string reads first = Apple (configured: macOS, else iOS); 64-byte first read, no qualifier,
-255-byte string reads = Linux, plus strings re-read after configuration = Android, plus a suspend = ChromeOS; no
-requests and no SOF = charge-only.
+`usbfp::classify` maps the trace to Windows / macOS / Linux / Android / iOS / ChromeOS / charge-only / unknown. Every rule is a guess from commonly described enumeration habits, pinned by synthetic traces only. Re-derive them from real captures before trusting a label.
+- Windows: MS OS string (0xEE), or 64-byte first device read + second reset + qualifier.
+- Apple: 8-byte first read or short string reads first (configured: macOS, else iOS).
+- Linux: 64-byte first read, no qualifier, 255-byte string reads. Plus strings re-read after configuration = Android. Plus a suspend = ChromeOS.
+- Charge-only: no requests and no SOF.
 
 ### Reading it
 
@@ -266,6 +276,9 @@ coordinator decides otherwise: this plan needs that decision first.
    was made, the phone still charging-or-host afterwards.
 4. Compare with Identify-alone on the same phone: identity VDOs equal, extra facts (revision, manufacturer info, status,
    source caps extended, SVIDs / modes as DFP) listed, failures (Hard Reset, reboot) counted for both paths.
-5. Proof wanted from the hardware: the SETUP peek reads real requests (packet-memory layout), SOF and suspend flags,
-   GoodCRC with the DFP data role after a swap, the boot timing (caps still coming when the session takes the line),
-   and the journal resume after a pulled cable.
+5. Proof wanted from the hardware:
+   - the SETUP peek reads real requests (packet-memory layout);
+   - SOF and suspend flags;
+   - GoodCRC with the DFP data role after a swap;
+   - the boot timing (caps still coming when the session takes the line);
+   - the journal resume after a pulled cable.
